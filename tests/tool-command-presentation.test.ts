@@ -70,7 +70,7 @@ test("非零退出码与具体执行错误不能被成功标签掩盖", () => {
     assert.equal(dom.window.document.querySelector('.command-result-summary .tool-execution-status')?.getAttribute("data-status"), "failed");
     assert.equal(dom.window.document.querySelector('[role="alert"]')?.textContent, "spawn permission denied");
     assert.equal((dom.window.document.body.textContent?.match(/退出码 126/g) ?? []).length, 1);
-    assert.doesNotMatch(dom.window.document.body.textContent ?? "", /Success|已完成/);
+    assert.doesNotMatch(dom.window.document.body.textContent ?? "", /成功|已完成/);
   } finally { dom.window.close(); }
 });
 
@@ -83,7 +83,7 @@ for (const status of ["running", "waiting", "cancelled", "aborted", "skipped", "
     try {
       assert.equal(dom.window.document.querySelector('.command-result-summary .tool-execution-status')?.getAttribute("data-status"), status);
       assert.equal(dom.window.document.querySelector('[aria-label="命令输出"]')?.textContent, "partial");
-      assert.doesNotMatch(dom.window.document.body.textContent ?? "", /Success|已完成/);
+      assert.doesNotMatch(dom.window.document.body.textContent ?? "", /成功|已完成/);
     } finally { dom.window.close(); }
   });
 }
