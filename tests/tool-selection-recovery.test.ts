@@ -132,7 +132,7 @@ async function testSelectionRecovery(mode: "none" | "manual" | "discovered", ste
       assert.ok(receipt?.type === "user_message" && receipt.metadata?.queuedDelivery === "steer", "steering receipt records its delivery source");
       assert.ok(canonical?.type === "user_message", "steering must be delivered as a canonical message before interruption");
       assert.equal(canonical.metadata?.capabilitySelection, undefined, "canonical steering has no new selection authority");
-      assert.equal(canonical.metadata?.queuedDelivery, undefined, "delivery evidence stays on the separate durable receipt");
+      assert.equal(canonical.metadata?.queuedDelivery, "steer", "canonical steering carries its delivery source for the timeline");
       assert.equal(receipt.runtime?.turnId, original.runtime.turnId);
       assert.equal(canonical.runtime?.turnId, original.runtime.turnId, "steering belongs to the original task turn");
     }
