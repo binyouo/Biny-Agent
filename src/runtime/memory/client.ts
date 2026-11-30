@@ -4,7 +4,6 @@ import type { MemoryEmbeddingRuntimeStatus } from "../../agent/context/MemoryEmb
 import type { EmbeddingModelDescriptor, EmbeddingModelRuntime, EmbeddingResult, LocalEmbeddingModelId } from "../../llm/embedding/types.js";
 import { discoverMemoryOwner, memoryRequest } from "./transport.js";
 
-/** 无资源所有权的调用上下文；销毁会话不会关闭全局 owner 或取消维护。 */
 export class AgentMemoryClient {
   constructor(readonly root = globalAgentDir(), readonly configRoot = globalConfigDir()) {}
 

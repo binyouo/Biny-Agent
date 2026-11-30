@@ -43,7 +43,6 @@ const retriever = new SemanticMemoryRetriever({
   rewriteQuery: async () => "rewritten terms"
 });
 
-// Out-of-scope facts cannot consume the scoped top-K window.
 const filtered = await retriever.retrieve("question", [], { limit: 2, userIds: ["alice"], tags: ["Work"] });
 assert.deepEqual(filtered.matches.map(({ entry }) => entry.id), ["public", "alice"]);
 assert.deepEqual(usage, [["public", "alice"]]);
@@ -52,18 +51,15 @@ assert.equal(searched[0]?.limit, 2);
 assert.equal(searched[0]?.minimumSimilarity, 0.1);
 assert.deepEqual(embeddedQueries, ["rewritten terms"]);
 
-// Automatic recall has no trusted actor; private facts must not consume the shared top-K slot.
 const automatic = await retriever.retrieve("question", [], {
   limit: 1, automatic: true, allowEntry: (item) => item.userId === undefined
 });
 assert.deepEqual(automatic.matches.map(({ entry }) => entry.id), ["public"]);
 assert.deepEqual([...searched.at(-1)!.entryIds!], ["public"]);
 
-// Tags remain exact and thread scope is applied before top-K.
 assert.deepEqual((await retriever.retrieve("question", [], { limit: 4, tags: ["work"] })).matches, []);
 assert.deepEqual((await retriever.retrieve("question", [], { limit: 4, threadId: "thread-a", userId: "alice" })).matches.map(({ entry }) => entry.id), ["public", "alice"]);
 
-// An omitted context entry was already a successful search hit.
 const budgeted = await retriever.retrieve("question", [], { limit: 2, maxChars: 1 });
 assert.deepEqual(budgeted.matches, []);
 assert.deepEqual(usage.at(-1), ["bob", "public"]);

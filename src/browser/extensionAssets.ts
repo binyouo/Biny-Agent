@@ -1,4 +1,3 @@
-/** 随发行包提供浏览器扩展，复制到稳定目录供浏览器加载；配对凭据不写入扩展资源。 */
 import { cp, mkdir, access } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

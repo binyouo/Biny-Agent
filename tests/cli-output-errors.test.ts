@@ -1,5 +1,4 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
-/** Failed output delivery must be observable to scripts without interrupting runtime cleanup. */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer } from "node:http";
@@ -13,7 +12,6 @@ const root = await mkdtemp(path.join(os.tmpdir(), "biny-output-errors-"));
 const agent = path.join(root, "agent");
 const entry = path.resolve("src/cli/index.ts");
 const preload = path.join(root, "output-fault.mjs");
-// Only the external Writable boundary is replaced; console, CLI, runtime and storage stay real.
 await writeFile(preload, `
 for (const stream of process.env.BINY_TEST_FAILED_OUTPUT.split(",")) {
   if (!stream) continue;
@@ -43,7 +41,6 @@ try {
     thinking: { ...defaultConfig.thinking, enabled: false },
     context: { ...defaultConfig.context, memory: { ...defaultConfig.context.memory, useMemories: false, generateMemories: false } }
   }));
-  // A stderr delivery failure must fail a command that otherwise succeeds.
   for (const fail of [false, true]) {
     const result = await run(["--version"], fail ? "stderr" : "", undefined, true);
     assert.equal(result.code, fail ? 1 : 0, "stderr output failure must promote successful status");
@@ -63,11 +60,9 @@ try {
       } else {
         assert.match(result.stdout, /OUTPUT_MARKER/u);
       }
-      // 全局记忆 owner 可继续读取配置；会话执行租约必须在输出前释放。
       assert.deepEqual((await readdir(agent, { recursive: true })).filter((file) => file.endsWith(".lock") && path.basename(file) !== ".config.write.lock"), [], "output errors must not prevent normal lease cleanup");
     }
   }
-  // Parser exits also write asynchronously; a successful help/version status cannot hide lost output.
   for (const args of [["--help"], ["--version"], ["run", "--help"], ["help", "run"]]) {
     for (const fail of [false, true]) {
       const result = await run(args, fail ? "stdout" : "");

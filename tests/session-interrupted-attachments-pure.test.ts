@@ -4,8 +4,6 @@ import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { withMessageSentAt } from "../src/agent/modelMessages.js";
 
-// Static extraction only: never import AgentSession, replay, Recorder, Runtime,
-// attachment IO, SDKs, or a model. The executed functions are fixed pure projections.
 const parse = (file: string) => ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 const source = parse("src/agent/AgentSession.ts");
 const tree = parse("src/session/messageTree.ts");

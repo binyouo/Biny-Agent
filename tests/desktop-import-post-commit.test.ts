@@ -37,7 +37,6 @@ test("successful MCP imports refresh after commit while holding admission until 
   try {
     assert.equal(await Promise.race([started.promise.then(() => true), importing.then(() => false)]), true,
       "the import must not finish before its MCP refresh begins");
-    // The service write is immediately observable through its public snapshot.
     const committed = await controller.snapshot();
     assert.equal(committed.history[0]?.results[0]?.status, "imported");
     await assert.rejects(controller.withRuntimeAdmission(async () => "run"), /导入正在进行/u);

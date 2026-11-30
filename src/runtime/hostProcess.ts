@@ -1,9 +1,3 @@
-/**
- * 独立 Runtime Host 进程入口。
- *
- * 这个文件只负责 composition root 和进程信号；协议、owner 选举、生命周期和 runtime
- * 重建都留在 `runtime/host/`，便于 CLI、Desktop 和测试共享同一套边界。
- */
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AgentConfigStore } from "../config/store.js";
@@ -33,7 +27,6 @@ export async function runRuntimeHostProcess(
   dependencies: RuntimeHostProcessDependencies = {}
 ): Promise<void> {
   const options = parseOptions(argv);
-  // 启动者退出后诊断管道会断开；Worker 的 stderr 转发不能因此终止仍服务其他客户端的 Host。
   process.stderr.on("error", (error: NodeJS.ErrnoException) => {
     if (error.code !== "EPIPE") throw error;
   });
@@ -43,7 +36,6 @@ export async function runRuntimeHostProcess(
   let shutdownDeadline: ReturnType<typeof setTimeout> | undefined;
   let checkingIdle = false;
   const armShutdownDeadline = (): void => {
-    // 期限属于整个独立进程，覆盖资源关闭、日志刷盘卡住等情况；不能提前删 owner 锁。
     shutdownDeadline ??= setTimeout(() => process.exit(1), 10_000);
   };
   const closeOwner = (): void => {
@@ -62,7 +54,6 @@ export async function runRuntimeHostProcess(
     try {
       if (await server.retireIfIdle(options.idleGraceMs)) process.exit(0);
     } catch {
-      // 已经开始关闭时由硬期限兜底；空闲证明失败不能被当作可以终止任务的证据。
       if (shutdownDeadline) process.exit(1);
     } finally {
       checkingIdle = false;
@@ -80,7 +71,6 @@ export async function runRuntimeHostProcess(
           console.error("Runtime Host could not remove a disconnected Desktop browser capability.");
         }
       }
-      // 还没 ready 就失去启动者时，给初始化一个有界的收尾机会。
       if (!server && options.lifecycleMode === "ephemeral") armShutdownDeadline();
       else if (options.lifecycleMode === "ephemeral") void checkIdle();
     });

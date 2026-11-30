@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** 精简常驻定义后，真实 Session 仍能无辅助模型地发现工具、搜索文件、管理进程。 */
 import assert from "node:assert/strict";
 import { mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -25,7 +24,6 @@ for (const withPreselection of [true, false]) {
   const processes = new ManagedProcessService({ workspaceRoot: root });
   const registry = createToolRegistry({ workspaceRoot: root, ignore: [] }, undefined, processes);
   registry.registerBuiltinTool(createAskUserQuestionTool(new UserInputRequests()));
-  // 直接嵌入 AgentSession 且缺少选择器时也必须走大目录的保守回退。
   for (let index = 0; index < 45; index++) registry.registerBuiltinTool({ ...registry.get("Read"), name: `optional_read_${index}` });
   const core = ["Read", "Write", "Edit", "Bash", "ToolSearch", "ProcessStatus", "KillShell"];
   const helpers = ["Glob", "Grep", "AskUserQuestion"];
@@ -100,7 +98,6 @@ for (const withPreselection of [true, false]) {
     await writeFile(path.join(root, "background.cjs"), "console.log('READY'); setInterval(() => {}, 1000); process.on('SIGTERM', () => process.exit(0));\n");
     await writeFile(path.join(root, "note.txt"), "fixture-note\n");
     await agent.initialize();
-    // 真实子进程需要调度及日志就绪，使用 readiness 和整个回合的硬截止时间。
     const outcome = await agent.runTask("Inspect the workspace and manage a temporary service", {
       emotionAnalysis: false, capabilitySelection: { tools: "auto", skills: "none" }, abortSignal: AbortSignal.timeout(20_000)
     });

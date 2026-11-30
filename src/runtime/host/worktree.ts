@@ -1,10 +1,3 @@
-/**
- * Runtime Host 的 git worktree 子系统。
- *
- * worktree 是代码隔离层，session JSONL 和运行账本仍归 persistenceRoot。所有自动清理都
- * 只允许处理“干净且已合并”的树；只要无法证明安全，就登记为 orphaned/kept，绝不删除用户工作。
- * worktree 检出目录仍是项目本地显式产物，生命周期登记则放在全局运行目录。
- */
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { execFile } from "node:child_process";
@@ -33,13 +26,9 @@ export interface WorktreeRecord {
   createdAt: string;
   status: WorktreeLifecycleStatus;
   mergeStrategy?: "merge" | "squash";
-  /** merge 成功后基线分支的新 HEAD；squash 清理不能用源分支祖先关系证明。 */
   mergedCommit?: string;
-  /** 被合并的源分支版本；新增提交后旧 squash 证据不再允许清理。 */
   mergedSourceCommit?: string;
-  /** 子任务拥有的工作树不由 Session catalog 的缺失触发回收。 */
   taskRunId?: string;
-  /** 子任务的合并目标仍是创建它的父检出。 */
   sourceRoot?: string;
   cleanupError?: string;
 }
@@ -182,7 +171,6 @@ export class WorktreeManager {
     return await this.readRecords();
   }
 
-  /** 判断当前仓库能否创建隔离工作树；不可用时普通 shared session 仍可继续运行。 */
   async isAvailable(): Promise<boolean> {
     try {
       await this.currentBranch();
@@ -287,7 +275,6 @@ export class WorktreeManager {
     });
   }
 
-  /** 只在子任务已停稳且成功交回后调用；新增提交也属于必须保留的成果。 */
   async releaseUnchangedTask(sessionId: string): Promise<void> {
     await this.enqueue(async () => {
       const records = await this.readRecords();
@@ -307,7 +294,6 @@ export class WorktreeManager {
     });
   }
 
-  /** 启动时对注册表、git worktree 和 session catalog 做三方对账。 */
   async reconcile(): Promise<WorktreeReconcileResult> {
     return await this.enqueue(async () => {
       const records = await this.readRecords();
@@ -380,7 +366,6 @@ export class WorktreeManager {
       await this.git(["worktree", "remove", record.worktreePath], this.repoRoot, 30_000);
     }
     if (branchExists) {
-      // squash 不会让源分支成为基线祖先；仅在已记录的 squash commit 仍位于基线时强制删源分支。
       await this.git(["branch", squashMerged ? "-D" : "-d", record.branch], this.repoRoot, 10_000);
     }
     records.splice(records.indexOf(record), 1);
@@ -438,7 +423,6 @@ export class WorktreeManager {
       && await this.isBranchAncestor(record.mergedCommit, record.baseBranch);
   }
 
-  /** Status and unforced removal both trust index flags that may hide local edits. */
   private async hasHiddenIndexEntries(directory: string): Promise<boolean> {
     const entries = await this.git(["ls-files", "-v", "-z"], directory);
     return entries.split("\0").some(entry => entry[0] === "S" || /^[a-z]/u.test(entry));
@@ -473,8 +457,6 @@ export class WorktreeManager {
     try {
       return new Set((await listSessionCatalog(this.persistenceRoot)).map((item) => item.id));
     } catch (error) {
-      // Host 首次启动时 session 目录可能尚未建立；对账应把它视为“没有 catalog”，
-      // 不能因为一个空目录把整个 Host 启动打失败。
       if (isNotFound(error)) return new Set();
       throw error;
     }
@@ -522,7 +504,6 @@ export class WorktreeManager {
 
   private async git(args: readonly string[], cwd = this.repoRoot, timeout = 10_000): Promise<string> {
     const env = gitInspectionEnvironment();
-    // Keep caller commit metadata without restoring Git routing or configuration overrides.
     for (const key of ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_AUTHOR_DATE", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_DATE"] as const) {
       const value = process.env[key];
       if (value !== undefined) env[key] = value;

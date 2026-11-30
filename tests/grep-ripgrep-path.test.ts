@@ -5,8 +5,6 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Exercise the complete source through its spawn argument, without importing the
-// ripgrep package or starting a process. The sentinel stops before child handlers.
 const source = readFileSync(path.join(process.env.BINY_GREP_SOURCE_ROOT ?? process.cwd(), "src/tools/search/ripgrep.ts"), "utf8");
 const compiled = ts.transpileModule(source, {
   reportDiagnostics: true,

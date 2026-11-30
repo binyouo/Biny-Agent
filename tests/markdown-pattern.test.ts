@@ -1,4 +1,3 @@
-/** 音乐代码通过不具宿主权限的播放器显式播放；外部音频边界使用真实 API 协议替身。 */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
@@ -116,7 +115,7 @@ test("停止未完成的求值不重放；更新源码后不能并发求值，�
 
 test("播放器不自动初始化或求值；用户点击才使用真实播放 API、音频分析器，停止与错误有可观察结果", async () => {
   let playerSource = "";
-  try { playerSource = readFileSync(new URL("../src/desktop/renderer/src/pattern-player.js", import.meta.url), "utf8"); } catch { /* 初始播放器尚未实现。 */ }
+  try { playerSource = readFileSync(new URL("../src/desktop/renderer/src/pattern-player.js", import.meta.url), "utf8"); } catch {}
   const fakeEngine = `window.calls=[];window.strudel={
     getAudioContext(){return {resume:async()=>{calls.push('resume')},suspend:async()=>{calls.push('suspend')}}},
     async initStrudel(options){calls.push('init');window.options=options;return {start(){calls.push('start')}}},

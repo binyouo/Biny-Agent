@@ -1,4 +1,3 @@
-/** AST-extracted UI handlers only; no component import, React, bridge, memory store or deletion. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -49,7 +48,6 @@ function deferred<T>() {
   const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
   return { promise, resolve, reject };
 }
-// Flush cross-realm Promise continuations; this fixture never mounts React.
 const flush = (): Promise<void> => new Promise(resolve => setImmediate(resolve));
 interface Match { id: string; excerpt: string }
 interface Handlers {
@@ -78,7 +76,6 @@ function fixture(options: { confirm?: boolean; holdReload?: boolean } = {}) {
     setSaving: (value: boolean) => { context.saving = value; state.saving = value; },
     onNotify: (message: string) => { state.notifications.push(message); }
   }, { codeGeneration: { strings: false, wasm: false } });
-  // This limits synchronous loading only; the runner still needs an external watchdog.
   script.runInContext(context, { timeout: 1_000 });
   const handlers = context.handlers as Handlers;
   return { state, searches, clear, reload, handlers };
@@ -113,7 +110,6 @@ for (const timing of ["before", "during"] as const) {
         const clearing = h.handlers.clearAll();
         const pending = old ?? h.handlers.search();
         h.clear.resolve({ total: 0 }); await clearing;
-        // Same query must be accepted again: the retired pending dedupe key is gone.
         const fresh = h.handlers.search();
         assert.equal(h.searches.length, 2);
         if (freshState === "settled") { h.searches[1]!.gate.resolve([freshMatch]); await fresh; }
@@ -170,7 +166,7 @@ test("successful clear clears settled results and retires searches before reload
   const clearing = h.handlers.clearAll();
   const old = h.handlers.search();
   h.clear.resolve({ total: 0 });
-  await flush(); // clearAll has entered the inert, still-pending reload.
+  await flush();
   assert.equal(h.state.reloadCalls, 1);
   assert.deepEqual(h.state.results, []);
   assert.equal(h.state.searching, false);

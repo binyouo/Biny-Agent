@@ -98,7 +98,6 @@ for (const mode of modes) {
       assert.equal(record.sourceRoot, task?.sourceRoot);
       const after = { a: await snapshot(a), b: await snapshot(b), source: await snapshot(sourceRoot) };
       const digest = (value: Buffer): string => createHash("sha256").update(value).digest("hex");
-      // Save bounded synthetic observations before the preservation assertions.
       t.diagnostic(JSON.stringify({
         mode,
         record,
@@ -123,8 +122,6 @@ for (const mode of modes) {
   });
 }
 
-// Diagnostic seam: exercise the original private Git subprocess boundary with read-only git var.
-// This is not a merge/commit lifecycle test and does not create a worktree.
 for (const emptyAuthorName of [false, true]) {
   test(`worktree Git preserves explicit author metadata; empty name=${emptyAuthorName}`, async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "biny-worktree-author-"));

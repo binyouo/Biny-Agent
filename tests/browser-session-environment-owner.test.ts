@@ -56,8 +56,6 @@ class View {
   setVisible() {}
   setBounds() {}
 }
-// Only the socket boundary is inert. The real connection parser, authentication,
-// queue, cancellation, navigation and input routing run unchanged; no OS listen.
 class Wire extends EventEmitter {
   destroyed = false;
   setEncoding(encoding: string) { assert.equal(encoding, "utf8"); }
@@ -178,7 +176,6 @@ test("session environment changes transfer only the current action target", { ti
           if (outcome === "cancel") pending.cancel();
           release.resolve();
           if (outcome === "failure") await assert.rejects(pending.response, /navigation failed/u);
-          // A later queued request joins the cancelled server operation before testing ownership.
           await assertOwner(browser, current);
           assert.deepEqual(personal.inputs, []);
           await request(browser, "close", context).response;

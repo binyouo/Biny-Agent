@@ -1,9 +1,3 @@
-/**
- * 应用菜单。
- *
- * 自定义菜单项统一转成 `DesktopMenuAction` 发给渲染进程处理，主进程这边不实现业务动作；
- * 编辑、窗口、缩放等交给 Electron 的内置 role。
- */
 import { app, BrowserWindow, Menu, type MenuItemConstructorOptions } from "electron";
 import type { DesktopMenuAction } from "../../protocol.js";
 import { desktopIpc } from "../../protocol.js";
@@ -13,11 +7,9 @@ export function installApplicationMenu(getWindow: () => BrowserWindow | undefine
     const window = getWindow();
     if (!window) return;
     const focused = BrowserWindow.getFocusedWindow();
-    // QuickChat 等次级窗口聚焦时，不把新建/搜索/聚焦输入快捷键劫持回主窗口。
     if (focused && focused !== window && (action === "new-task" || action === "search" || action === "focus-composer" || action === "toggle-sidebar")) {
       return;
     }
-    // 窗口被显式隐藏时先显示出来，否则用户点了菜单看不到任何反应。
     if (!window.isVisible()) window.show();
     window.webContents.send(desktopIpc.menuAction, action);
   };

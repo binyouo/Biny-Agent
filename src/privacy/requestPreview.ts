@@ -2,7 +2,6 @@ import { walkJsonValues, type MaskJsonResult, type MaskJsonSegment } from "./jso
 
 interface Leaf { path: string[]; value: string; role?: string }
 
-/** 按请求顺序展开全部字段，保留数字字面量；这里只生成观测视图，不改写出站正文。 */
 function leaves(source: string, prefix: string[] = [], inheritedRole?: string): Leaf[] {
   const root: unknown = JSON.parse(source);
   const out: Leaf[] = [];

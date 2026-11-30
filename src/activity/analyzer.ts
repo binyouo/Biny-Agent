@@ -1,14 +1,3 @@
-/**
- * Activity 分析层：把单个已结束 session 的脱敏事件与 OCR 投影归纳成结构化 SessionAnalysis 落库，
- * 并把指定日期的分析结果聚合成可追溯的工作日记骨架。
- *
- * 模型输入边界：
- * - 送给分析模型的只有 store.listSessionEventSummaries 提供的时间、应用、事件摘要和已脱敏
- *   OCR。它们在写入 SQLite 前已经过了 redactActivityText；原始截图和 snapshot 路径从查询层
- *   就不在这条链路上。选到云工具模型时，脱敏文字会发送给对应 Provider。
- * - 只有同时满足“时长小于 30 秒、事件少于 20 条、截图少于 3 张”的 session 才直接落一条低
- *   置信度占位记录；短 session 中有足够事件或截图时仍允许分析。
- */
 import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
@@ -28,22 +17,16 @@ import type {
   ActivityStore
 } from "./store.js";
 
-/** 零星 session 判定：三个条件同时成立才跳过模型。 */
 export const ACTIVITY_ANALYSIS_MIN_SESSION_DURATION_MS = 30_000;
 export const ACTIVITY_ANALYSIS_MIN_EVENTS = 20;
 export const ACTIVITY_ANALYSIS_MIN_SNAPSHOTS = 3;
-/** 单个 session 放进分析 prompt 的 OCR 字符预算。 */
 export const ACTIVITY_ANALYSIS_MAX_OCR_CHARS = 18_000;
-/** 单个 session 放进分析 prompt 的事件上限。 */
 export const ACTIVITY_ANALYSIS_MAX_EVENTS_IN_PROMPT = 80;
-/** 心跳/零星 session 的占位摘要；报告渲染会把这类占位过滤掉。 */
 export const ACTIVITY_TRIVIAL_SUMMARY = "零星活动";
-/** 模型两次输出都无法解析时落库的占位摘要；同样不进报告。 */
 export const ACTIVITY_ANALYSIS_FAILED_SUMMARY = "活动分析失败";
 
 const KNOWN_PROJECT_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000;
 const KNOWN_PROJECT_LIMIT = 20;
-/** 进入 inputHash 的 prompt/解析版本；改动它会让已分析 session 因 hash 变化而重跑。 */
 const ACTIVITY_ANALYSIS_VERSION = "activity-session-analysis/v5";
 
 const analysisReferenceSchema = z.object({
@@ -91,7 +74,6 @@ const analysisEntityDetailsSchema = z.object({
   urls: z.array(z.string().trim().min(1).max(500)).max(64).default([])
 });
 
-/** 模型输出的结构契约；解析前先做宽松归一化，避免格式噪声把有效 session 丢回未知状态。 */
 const analysisOutputSchema = z.object({
   project: z.string().trim().min(1).max(120).nullish(),
   title: z.string().trim().min(1).max(160).optional(),
@@ -103,7 +85,6 @@ const analysisOutputSchema = z.object({
   people: z.array(analysisPersonSchema).max(32).default([]),
   versions: z.array(z.string().trim().min(1).max(60)).max(32).default([]),
   decisions: z.array(z.string().trim().min(1).max(500)).max(32).default([]),
-  // 使用分组对象；旧版本 Biny 曾使用 string[]，两种形态都接受并在落库前归一化。
   entities: z.union([
     z.array(z.string().trim().min(1).max(200)).max(64),
     analysisEntityDetailsSchema
@@ -141,7 +122,6 @@ export interface ActivityMemoryWriteContext {
   sessionId: string;
   analyzedAt: string;
   project?: string;
-  /** Activity 分析和记忆写入共用同一个模型实例，避免模型漂移和重复创建。 */
   model: AgentModel;
   signal?: AbortSignal;
   checkpoint?: () => Promise<void>;
@@ -149,23 +129,15 @@ export interface ActivityMemoryWriteContext {
 
 export interface ActivityAnalyzerDeps {
   store: ActivityStore;
-  /**
-   * 分析所用模型。省略时需要模型的 session 标记为 skipped，不生成伪分析内容；
-   * 配置工具模型后可显式重分析。
-   */
   model?: AgentModel;
   signal?: AbortSignal;
   checkpoint?: () => Promise<void>;
-  /** 可注入时钟，便于测试固定 analyzedAt 与「今天」。 */
   now?: () => Date;
-  /** 分析完成后把模型挑出的稳定事实写入统一记忆库；失败不能影响 Activity 分析结果。 */
   writeMemories?: (
     candidates: readonly ActivityMemoryCandidate[],
     context: ActivityMemoryWriteContext
   ) => Promise<void>;
-  /** 分析完成后的统一主题投影；重复调用必须由下游锚点去重。 */
   onAnalyzed?: (analysis: ActivitySessionAnalysis, session: ActivityPendingAnalysisSession, signal?: AbortSignal) => Promise<void>;
-  /** 有资源所有者时收集投影任务；未提供时调用方等待投影完成。 */
   deferProjection?: (task: Promise<void>) => void;
 }
 
@@ -188,24 +160,16 @@ export interface ActivityReportResult {
   startIso: string;
   endIso: string;
   markdown: string;
-  /** 有模型叙事时记录来源；缺失表示确定性的结构化骨架。 */
   narrativeModel?: string;
-  /** 范围内可入报告的分析行数（已过滤零星/失败占位）。 */
   sessionCount: number;
-  /** 报告不触发会话分析，保持零值以兼容已有结果结构。 */
   analyzedNow: number;
-  /** 范围内尚未保存分析的已结束 session 数。 */
   pendingModel: number;
-  /** 是否有已结束 session 尚未完成独立分析。 */
   blocked: boolean;
-  /** blocked 时携带的原因说明。 */
   message?: string;
-  /** SQLite 日报缓存命中，叙事层据此避免再次调用模型。 */
   cached?: boolean;
   stats: ActivityReportStats;
 }
 
-// 仅进程内传递原骨架所有权，不改变 CLI JSON、REST 或 Desktop IPC 的结果字段。
 const reportCacheGenerations = new WeakMap<ActivityReportResult, { generation?: string; sourceHash?: string }>();
 
 export interface ActivityReportStats {
@@ -293,11 +257,6 @@ DO NOT emit candidates for any of the following — emit [] instead:
 When in doubt, emit []. One clean durable fact is worth more than ten plausible ones; a noisy memory store is far worse than a sparse one.
 `;
 
-/**
- * 分析单个已结束 session。幂等：输入 hash 未变时直接返回已落库结果，不重复调用模型。
- * 存储故障交给调用方处理；模型失败记录 failed，供显式重试。
- * 模型等待中输入或已有结果发生变化时不提交旧结果，保留最新状态。
- */
 export async function analyzeActivitySession(
   deps: ActivityAnalyzerDeps,
   sessionId: string,
@@ -361,12 +320,10 @@ export async function analyzeActivitySession(
     deps.signal?.throwIfAborted();
     if (!parsed) failure = "LLM did not return parseable JSON";
   } catch (error) {
-    // 取消不是分析失败，保留 pending 以便恢复，不保存迟到的状态或结果。
     await deps.checkpoint?.();
     deps.signal?.throwIfAborted();
     failure = errorMessage(error);
   }
-  // 提交不在模型 catch 内：数据库故障不能再尝试写 failed，覆盖更新的状态。
   if (!parsed) {
     const error = failure ?? "LLM did not return parseable JSON";
     if (!store.commitAnalysisIfCurrent(snapshot, { status: "failed", details: { model: model.modelId, error, analyzedAt } })) {
@@ -412,7 +369,6 @@ export async function analyzeActivitySession(
     events: entityDetails.events,
     urls: entityDetails.urls,
     entityDetails,
-    // 只有通过 session worth 门控的分析才允许进入长期记忆或知识标记。
     worthMemory: parsed.worth && memoryCandidates.length > 0,
     worthKnowledge: parsed.worth && parsed.worthKnowledge,
     isMeeting: parsed.isMeeting,
@@ -433,7 +389,6 @@ export async function analyzeActivitySession(
   return { status: "analyzed", analysis, cached: false };
 }
 
-/** 分析提交后直接通知消费者；写入失败记录日志，不保存重放队列。 */
 async function projectActivityAnalysis(deps: ActivityAnalyzerDeps, analysis: ActivitySessionAnalysis,
   session: ActivityPendingAnalysisSession, memoryCandidates: ActivityMemoryCandidate[]): Promise<void> {
   await deps.checkpoint?.();
@@ -459,7 +414,6 @@ async function projectActivityAnalysis(deps: ActivityAnalyzerDeps, analysis: Act
   deps.signal?.throwIfAborted();
 }
 
-/** 兜底 sweep：每轮从最新的已结束 pending session 开始处理。 */
 export async function analyzePendingActivitySessions(
   deps: ActivityAnalyzerDeps,
   limit = 10
@@ -473,7 +427,6 @@ export async function analyzePendingActivitySessions(
   const scopedDeps: ActivityAnalyzerDeps = {
     ...deps,
     deferProjection: (task) => {
-      // 立即安装拒绝处理器，避免任务先于本轮分析完成而形成 unhandled rejection。
       projections.push(task.then(undefined, () => {
         if (!deps.signal?.aborted) console.error("[ActivityAnalyzer] projection failed");
       }));
@@ -492,21 +445,15 @@ export async function analyzePendingActivitySessions(
         deps.signal?.throwIfAborted();
         result.errors += 1;
       }
-      // 积压会话逐条处理，给前台交互与模型服务留出间隔；停止时直接取消等待。
       if (session !== pending.at(-1)) await delay(3_000, undefined, { signal: deps.signal });
     }
   } finally {
-    // 调用方在返回后关闭 ActivityStore；取消和异常退出也要先收齐在途写入。
     await Promise.all(projections);
   }
   deps.signal?.throwIfAborted();
   return result;
 }
 
-/**
- * 生成指定日期的工作日记。只读取已保存分析并按项目分组渲染确定性骨架；
- * 待分析会话由显式分析或周期 sweep 处理，叙事由 reportNarrative 单独负责。
- */
 export async function buildActivityReport(
   deps: ActivityAnalyzerDeps,
   date: string,
@@ -519,7 +466,6 @@ export async function buildActivityReport(
   const remaining = deps.store.listSessionsPendingAnalysisForDateRange(range.startIso, range.endIso, 200);
   const source = deps.store.listReportSourceForDateRange(range.startIso, range.endIso);
   const sourceHash = createHash("sha256").update(JSON.stringify([source, remaining.length])).digest("hex");
-  // 明确请求骨架时仍渲染结构化分析，避免复用此前缓存的叙事正文。
   if (!options.force && !options.skeletonOnly) {
     const cached = deps.store.getSummary("daily", range.label)?.stats;
     const generatedAt = cached?.reportGeneratedAt;
@@ -565,14 +511,12 @@ export async function buildActivityReport(
   return result;
 }
 
-/** 失败退回原骨架前只核对所有权，不刷新缓存、时间戳或 generation。 */
 export function isActivityReportCurrent(store: ActivityStore, source: ActivityReportResult): boolean {
   const expectedGeneration = reportCacheGenerations.get(source)?.generation;
   return expectedGeneration !== undefined
     && store.getSummary("daily", source.date)?.stats.reportState?.generation === expectedGeneration;
 }
 
-/** 日报和日结保存在同一 SQLite 行；迟到叙事不得撤销日结刷新或覆盖较新的日报。 */
 export function persistActivityReport(
   store: ActivityStore,
   result: ActivityReportResult,
@@ -580,7 +524,6 @@ export function persistActivityReport(
   source?: ActivityReportResult
 ): boolean {
   const expectedGeneration = source === undefined ? undefined : reportCacheGenerations.get(source)?.generation;
-  // 有持久化目标的叙事只能提交当前进程实际生成的原骨架，不能猜测旧缓存的所有权。
   if (source !== undefined && expectedGeneration === undefined) return false;
   const generation = randomUUID();
   const sourceHash = reportCacheGenerations.get(source ?? result)?.sourceHash;
@@ -602,10 +545,6 @@ export function persistActivityReport(
   return committed;
 }
 
-/**
- * 把日报结果和未完成原因渲染成工具/CLI 都能直接输出的文本。
- * 这里仅输出已经选定的骨架或叙事，避免不同入口再改写一次。
- */
 export function formatActivityReportResult(result: ActivityReportResult): string {
   const notes: string[] = [];
   if (result.blocked && result.message) notes.push(result.message);
@@ -615,20 +554,14 @@ export function formatActivityReportResult(result: ActivityReportResult): string
   return [result.markdown, ...notes].join("\n\n");
 }
 
-/**
- * 生成写入 `memory/YYYY-MM-DD.md` 的每日摘要。
- * 文件是按日的可重建投影；session 仍保留在 ActivityStore 中作为可追溯来源。
- */
 export function formatActivityDailyNote(result: ActivityReportResult): string {
   const report = formatActivityReportResult(result)
     .replace(/^# [^\n]+\n*/u, "")
-    // 日报的二级主题嵌入「活动记录」后必须降为三级，避免被每日摘要当作同级 section。
     .replace(/^## /gmu, "### ")
     .trim();
   return [`# ${result.date} 每日摘要`, "", report].join("\n");
 }
 
-/** 1000 条最新 session 聚合为主题；OCR 和窗口标题不参与日报骨架或叙事输入。 */
 export function renderActivityReport(
   sessions: readonly ActivityReportSourceSession[],
   label: string
@@ -683,17 +616,12 @@ export function renderActivityReport(
   return { markdown: lines.join("\n").trim(), stats };
 }
 
-/**
- * 解析 activity report 的日期参数。`today`/`yesterday` 相对当前本地时间，`YYYY-MM-DD`
- * 按本地日界解析；start/end 转为 UTC ISO，存储层会将其转换为 epoch-ms 查询参数。
- */
 export function resolveActivityReportRange(date: string, now: Date = new Date()): ActivityReportRange {
   const trimmed = date.trim().toLowerCase();
   let base: Date;
   if (trimmed === "today") {
     base = now;
   } else if (trimmed === "yesterday") {
-    // 昨日末尾的小时可能被夏令时跳过；按日历构造，不继承当前时刻。
     base = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
   } else {
     const match = /^(\d{4})-(\d{2})-(\d{2})$/u.exec(trimmed);
@@ -704,18 +632,15 @@ export function resolveActivityReportRange(date: string, now: Date = new Date())
     const month = Number(match[2]);
     const day = Number(match[3]);
     base = new Date(year, month - 1, day);
-    // Date 构造对越界日期（如 2026-02-31）会进位成另一天而非得到 NaN，必须回读组件校验。
     if (base.getFullYear() !== year || base.getMonth() !== month - 1 || base.getDate() !== day) {
       throw new Error(`无效日期：${date}。`);
     }
   }
   const start = new Date(base.getFullYear(), base.getMonth(), base.getDate());
-  // 午夜可能被时区跳变推到 01:00；次日边界须独立构造，不能沿用该小时。
   const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1);
   return { startIso: start.toISOString(), endIso: end.toISOString(), label: formatLocalDate(start) };
 }
 
-/** 输入指纹：版本、session 应用名单与每条事件的脱敏输入。 */
 function activityAnalysisInputHash(appNames: readonly string[], events: readonly ActivityEventSummary[]): string {
   const hash = createHash("sha256");
   hash.update(ACTIVITY_ANALYSIS_VERSION);
@@ -915,10 +840,6 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/**
- * 调用分析模型并校验输出；解析失败重试一次，再失败交给调用方记录 failed 状态。
- * 网络错误、中止等不在此兜底，直接抛给调用方保持「待分析」。
- */
 async function requestSessionAnalysis(
   model: AgentModel,
   session: ActivityPendingAnalysisSession,
@@ -936,14 +857,11 @@ async function requestSessionAnalysis(
       const parsed = parseActivityAnalysisOutput(result.text);
       if (!parsed) throw new Error("analysis output is not parseable");
       return parsed;
-    } catch {
-      // 解析失败重试一次；第二次仍失败由调用方记录 failed 状态。
-    }
+    } catch {}
   }
   return undefined;
 }
 
-/** 按四段结构组装事件、窗口标题、浏览器访问和已脱敏 OCR。 */
 function buildAnalysisPrompt(
   session: ActivityPendingAnalysisSession,
   events: readonly ActivityEventSummary[],
@@ -1039,7 +957,6 @@ function isoTimestamp(value: string): string {
   return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : value;
 }
 
-/** OCR 相邻帧高度重复；只和上一帧比较，保持既定的时序去重语义。 */
 function dedupeOcrTexts(texts: readonly string[]): string[] {
   const result: string[] = [];
   let previous: string | undefined;
@@ -1069,7 +986,6 @@ function truncateOcrText(value: string, maxChars: number): string {
 function normalizeProject(project: string | null | undefined, knownProjects: readonly string[]): string | undefined {
   const trimmed = project?.trim();
   if (!trimmed) return undefined;
-  // 归一化：模型若写出了已知项目的大小写/空格变体，归一到已存储的写法，避免同一项目多个名字。
   const known = knownProjects.find((candidate) => candidate.toLowerCase() === trimmed.toLowerCase());
   return known ?? trimmed;
 }
@@ -1197,7 +1113,7 @@ function reportTokens(session: ActivityReportSourceSession): Set<string> {
     try {
       const host = new URL(url).host.replace(/^www\./u, "");
       if (!/^(google\.com|bing\.com|duckduckgo\.com)$/iu.test(host)) tokens.add(`host:${host}`);
-    } catch { /* 无效或脱敏后的 URL 不参与聚合。 */ }
+    } catch {}
   }
   return tokens;
 }
@@ -1313,7 +1229,6 @@ function renderReportEntities(entities: ReportEntities): string {
 
 function reportPerson(value: ActivityAnalysisPerson): { handle: string; name?: string } {
   if (typeof value !== "string") return { ...value };
-  // 旧分析把结构化人物保存成 handle (name)，读取时恢复其身份以避免重复聚合。
   const legacy = /^(\S+) \(([^()]+)\)$/u.exec(value);
   return legacy ? { handle: legacy[1]!, name: legacy[2] } : { handle: value };
 }

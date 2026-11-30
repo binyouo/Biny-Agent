@@ -48,7 +48,6 @@ test("existing damaged or denied ciphertext is never converted into an empty sto
   const denied: SafeStorageCipher = { ...fixtureCipher([]), decrypt: () => { throw new Error("synthetic permission denied"); } };
   await assert.rejects(new DesktopSafeStorageCredentialStore(root, () => denied).get(account), /模型凭据解密失败.*permission denied/);
   await assert.rejects(new DesktopSafeStorageCredentialStore(root, () => { throw new Error("synthetic authentication refused"); }).get(account), /authentication refused/);
-  // An existing empty file also keeps the previous availability policy.
   await fs.writeFile(file, "");
   await assert.rejects(new DesktopSafeStorageCredentialStore(root, () => fixtureCipher([], false)).get(account), /系统加密存储不可用/);
 });

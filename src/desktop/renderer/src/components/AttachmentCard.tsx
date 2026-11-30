@@ -1,4 +1,3 @@
-/** 草稿和历史消息共用附件卡片；图片内联预览，文档交给系统应用打开。 */
 import React, { useRef, useState } from "react";
 import type { AttachmentReference } from "../../../attachmentReferences.js";
 import { useInlineImage, useInlineImageState } from "../inlineImage.js";

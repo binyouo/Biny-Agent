@@ -1,9 +1,3 @@
-/**
- * QuickChat 主页面路由。
- *
- * 这是一个轻量的聊天壳，但仍然复用 Desktop 的模型选择、Markdown 和 agent 事件协议。
- * 屏幕上下文只作为本轮 promptContext 传给 Runtime，用户气泡始终显示用户原文。
- */
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import type { Dispatch } from "react";
 import type { AgentHostEvent } from "../../../../runtime/agentEvents.js";
@@ -278,8 +272,6 @@ export function QuickChatApp(): React.JSX.Element {
       }
       if (event.sessionId !== sessionIdRef.current) return;
       if (activeRunIdRef.current && event.runId !== activeRunIdRef.current) return;
-      // A terminal event can arrive before sendPrompt resolves. Invalidate its
-      // receipt so it cannot revive a finished run or overwrite a newer chat.
       if (isTerminalRunEvent(event)) pendingSendRef.current = undefined;
       handleQuickChatEvent(event, dispatch, setBusy, activeRunIdRef, setActiveRunId);
     });
@@ -304,7 +296,6 @@ export function QuickChatApp(): React.JSX.Element {
       if (event.key === "Escape") {
         if (modelMenuOpen) return;
         event.preventDefault();
-        // Escape 只隐藏悬浮窗并保留对话与草稿，不销毁窗口。
         void window.biny.hideQuickChat();
       } else if (event.key === " " && (event.metaKey || event.ctrlKey) && event.shiftKey) {
         event.preventDefault();
@@ -349,9 +340,6 @@ export function QuickChatApp(): React.JSX.Element {
         runtimeModelAliasRef.current = info.modelAlias;
         runtimeThinkingRef.current = info.thinking;
       }
-      // Another window may have disabled capture since this window bootstrapped.
-      // Recheck the committed preference, and never override a local opt-out
-      // made while the model switch or preference read was pending.
       const committedSettings = contextAttached ? await window.biny.quickChatSettings() : undefined;
       const attachContext = contextAttached
         && committedSettings?.injectScreenContext === true
@@ -384,7 +372,6 @@ export function QuickChatApp(): React.JSX.Element {
           attachContext ? context.promptContext : undefined
         );
       } catch (sendPromptError) {
-        // 发送失败时撤销假成功气泡并恢复草稿，避免消息丢失。
         dispatch({ type: "remove-message", id: userMessageId });
         setInput(text);
         throw sendPromptError;
@@ -409,7 +396,6 @@ export function QuickChatApp(): React.JSX.Element {
     const next = models.find((model) => model.alias === alias);
     if (!next) return;
     setModelAlias(alias);
-    // 切换模型保留当前档位；新模型不支持时降到它支持的最近较低档。
     setThinking((current) => thinkingSelectionForModel(current, next) ?? "off");
     setModelMenuOpen(false);
   }, [models]);
@@ -429,8 +415,6 @@ export function QuickChatApp(): React.JSX.Element {
     try {
       await window.biny.setQuickChatSettings(next);
     } catch (settingsError) {
-      // Preserve the user's explicit choice (especially opt-out). An older
-      // failed write must not re-enable context after a newer disable.
       if (contextPreferenceRevisionRef.current === revision) {
         setError(`${errorText(settingsError)}。保存尚未确认，当前选择仅在本窗口保留。`);
       }

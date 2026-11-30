@@ -1,4 +1,3 @@
-/** 握手异常在子进程中验证，确保错误输入不会终止宿主进程。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { execFile } from "node:child_process";

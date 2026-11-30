@@ -1,4 +1,3 @@
-/** 本机日期引用：把明确范围编码进消息，并用本地密钥拒绝被改写的引用。 */
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { lstatSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -42,13 +41,11 @@ function key(root: string, create: boolean): Buffer {
   return bytes;
 }
 
-/** 索引版本包含密钥指纹；密钥被删除或轮换后旧引用投影必须重算。 */
 export function dateReferenceKeyFingerprint(root = globalAgentDir()): string {
   try { return createHash("sha256").update(key(root, false)).digest("hex"); }
   catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return "missing"; throw error; }
 }
 
-/** endDate 为不包含的结束日，与 timeline 查询保持一致。 */
 export function createDateReference(range: DateReferenceRange, label = range.startDate, root = globalAgentDir()): string {
   validateDateReferenceRange(range);
   if (!label.trim() || label.length > 80 || /[\]\n]/u.test(label)) throw new Error("Invalid date reference label.");

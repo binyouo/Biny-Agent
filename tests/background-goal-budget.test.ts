@@ -113,7 +113,6 @@ for (const tokenBudget of [8, 6]) {
       await bounded(f.started);
       assert.equal(f.commands.taskRuns.get("background-child")?.status, "running");
       f.commands.runtimeAuthority.finishRun({ runId: "parent-run", status: "completed" });
-      // Direct Store pause isolates the detached request gate; this is not a Host cancellation test.
       f.commands.sessionGoals.pause(sessionId, goal);
       f.release();
       await bounded(Promise.allSettled([launched.completion]));

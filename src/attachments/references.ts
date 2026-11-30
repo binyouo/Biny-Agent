@@ -1,4 +1,3 @@
-/** 会话文本中可读的附件清单，以及 Desktop/TUI 共用的展示解析。 */
 import type { AttachmentReference } from "./store.js";
 
 export type { AttachmentReference } from "./store.js";
@@ -21,7 +20,6 @@ export function withAttachmentReferences(
   ].join("\n");
 }
 
-/** 格式不完整时原样返回，避免为了美观吞掉用户输入。 */
 export function splitAttachmentReferences(content: string): { text: string; attachments: AttachmentReference[] } {
   const headingStart = content.lastIndexOf(`\n${referenceHeading}\n`);
   if (headingStart === -1) return { text: content, attachments: [] };
@@ -42,7 +40,6 @@ export function splitAttachmentReferences(content: string): { text: string; atta
   return { text: content.slice(0, headingStart).trimEnd(), attachments };
 }
 
-/** Only rewrite the complete generated list, preserving ordinary user text verbatim. */
 export function rewriteAttachmentReferences(content: string, pathBySource: ReadonlyMap<string, string>): string {
   if (!splitAttachmentReferences(content).attachments.length) return content;
   const start = content.lastIndexOf(`\n${referenceHeading}\n`);

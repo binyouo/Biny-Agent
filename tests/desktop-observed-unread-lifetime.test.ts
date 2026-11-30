@@ -1,4 +1,3 @@
-/** Real observed-recovery/read ordering contracts; private scheduling adapter never starts a Host. */
 import assert from 'node:assert/strict';
 import { promises as fs } from 'node:fs';
 import os from 'node:os';
@@ -55,7 +54,7 @@ for (const mode of ['new-run', 'terminal', 'unsubscribe', 'dispose', 'recreate',
         const reads: ReturnType<DesktopProjectService['markSessionRead']>[] = [];
         const mark = projects.markSessionRead.bind(projects);
         t.mock.method(projects, 'markSessionRead', (...args: Parameters<typeof mark>) => { const pending = mark(...args); reads.push(pending); return pending; });
-        const manager = resources.manager = new DesktopAgentManager(state, projects, config, () => { });
+        const manager = resources.manager = new DesktopAgentManager(state, projects, config, () => {});
         const adapter = manager as unknown as {
             scheduleSessionRead(project: DesktopProject, sessionId: string, revision: string): void;
             wireRuntimeEvents(projectId: string, runtime: RuntimeHostClient): () => void;
@@ -107,8 +106,8 @@ for (const mode of ['new-run', 'terminal', 'unsubscribe', 'dispose', 'recreate',
         });
         let receive!: (update: AgentRuntimeUpdate) => void;
         const stop = adapter.wireRuntimeEvents(project.id, {
-            subscribeAllRuntimeEvents(callback: typeof receive) { receive = callback; return () => { }; },
-            runtimeSnapshots: () => [], releaseSessionClaim: async () => { }
+            subscribeAllRuntimeEvents(callback: typeof receive) { receive = callback; return () => {}; },
+            runtimeSnapshots: () => [], releaseSessionClaim: async () => {}
         } as unknown as RuntimeHostClient);
         t.after(stop);
         const snapshot: AgentRuntimeUpdate['snapshot'] = { revision: 1, permissionMode: 'ask', state: { kind: 'runs', activeRun: { sessionId: recorder.sessionId, runId: 'observed-run', messageId: 'user', input: 'Synthetic', status: 'running', startedAt: '2026-11-13T00:00:00Z' } }, info: { sessionId: recorder.sessionId, workspaceRoot: project.path, sessionFile: recorder.filePath, provider: 'synthetic', modelLabel: 'Synthetic', reasoningLabel: 'Off', modelAlias: 'synthetic', thinking: 'off' } };
@@ -129,7 +128,7 @@ for (const mode of ['new-run', 'terminal', 'unsubscribe', 'dispose', 'recreate',
                 await manager.disposeProject(project.id);
                 if (mode === 'recreate') {
                     const stopReplacement = adapter.wireRuntimeEvents(project.id, {
-                        subscribeAllRuntimeEvents() { return () => { }; }, runtimeSnapshots: () => [], releaseSessionClaim: async () => { }
+                        subscribeAllRuntimeEvents() { return () => {}; }, runtimeSnapshots: () => [], releaseSessionClaim: async () => {}
                     } as unknown as RuntimeHostClient);
                     t.after(stopReplacement);
                 }

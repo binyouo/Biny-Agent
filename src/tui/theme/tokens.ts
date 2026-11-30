@@ -1,11 +1,3 @@
-/**
- * 主题 token 定义。
- *
- * Token 集按语义命名前景色，背景色单独成组，
- * 主题文件通过 `vars` 间接引用具体色值，组件只使用 token，不接触十六进制。
- */
-
-/** 前景色 token。 */
 export type ThemeColor =
   | "accent"
   | "border"
@@ -54,7 +46,6 @@ export type ThemeColor =
   | "thinkingMax"
   | "bashMode";
 
-/** 背景色 token。 */
 export type ThemeBg =
   | "selectedBg"
   | "userMessageBg"
@@ -63,19 +54,14 @@ export type ThemeBg =
   | "toolSuccessBg"
   | "toolErrorBg";
 
-/** 组件可用的全部颜色 token。 */
 export type ColorToken = ThemeColor | ThemeBg;
 
-/** 主题文件中的色值：十六进制、`vars` 引用名，或 256 色索引。 */
 export type ColorValue = string | number;
 
-/** 主题定义，基础色和语义色分层维护。 */
 export interface ThemeDefinition {
   name: string;
-  /** 命名色板，`colors` 中可直接引用这些名字。 */
   vars?: Record<string, ColorValue>;
   colors: Record<ThemeColor, ColorValue> & Record<ThemeBg, ColorValue>;
-  /** 导出到桌面端 / HTML 分享时使用的页面色，TUI 本身不渲染。 */
   export?: {
     pageBg?: ColorValue;
     cardBg?: ColorValue;

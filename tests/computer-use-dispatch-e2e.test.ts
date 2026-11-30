@@ -32,8 +32,6 @@ import { createComputerUseMcpServer } from "../src/computer/mcpServer.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 
-// 验证工具、Desktop、审批、driver 与进程协议装配；Electron 和原生 helper 是外部替身，
-// 此处通过不能证明真实 macOS 的窗口选择、权限、输入投递或业务效果。
 const previewWindows: WindowFixture[] = [];
 let previewUserData = "";
 class WindowFixture extends EventEmitter {
@@ -1872,7 +1870,6 @@ test("Desktop preview captures only pixels of the exact target and leaves model 
   const observed = await f.invoke("ComputerObserve", target);
   try {
     f.service.controller.setPreview(true);
-    // 帧泵依赖真实进程调度；按请求日志等待下一次捕获，上限三秒。
     const deadline = Date.now() + 3_000;
     let captures: JournalEntry[] = [];
     while (Date.now() < deadline) {
@@ -1936,7 +1933,6 @@ test("pixel captures clean their files, preserve direct-client refs, and reject 
   assert.equal(action.data.effect, "confirmed", "post-action pixel capture must not clear direct-client references");
 });
 
-// 原有端到端替身直接提供效果字段，不能发现原生回包与领域状态的转换缺口。
 test("原生无障碍成功回包保留已完成投递，明确权限拒绝后仍可重新观察", { timeout: 8_000 }, async t => {
   const f = await fixture(t, undefined, {});
   const observed = await f.invoke("ComputerObserve", target);
@@ -2420,7 +2416,6 @@ for (const route of ["builtin", "standalone", "desktop-mcp"] as const) {
         assert.equal(reads.at(-1)!.args.interactive_only, false);
         const ref = `e${reads.length}`;
         const captureId = (observation as Record<string, unknown>).capture_id;
-        // Invalid payloads must not dispatch or consume this valid observation.
         for (const invalid of [{ ref: "REF", value: "x".repeat(4001) }, { ref: "e".repeat(257), value: 0 }]) {
           await assert.rejects(invoke("set_value", invalid, ref, captureId));
         }

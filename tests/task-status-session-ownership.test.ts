@@ -76,7 +76,6 @@ for (const mode of ["unchanged", "draft-owned", "draft-foreign", "resume-owned",
     channel.send(task.taskRunId, "Owned mailbox marker", "mailbox-fixture");
     channel.close();
     const artifacts = host.commands.taskRuns.get(task.taskRunId)!.attempts.at(-1)!.artifacts as Record<string, unknown>;
-    // No worker execution. The public task store holds an inert terminal result.
     if (!waiting) host.commands.taskRuns.transition(task.taskRunId, "completed", { attemptId: attempt.attemptId, artifacts: { ...artifacts, output: "Owned result marker" } });
     if (mode === "cold-resume-owned") {
       await host.runtime.close(); host = undefined;
@@ -112,7 +111,6 @@ for (const mode of ["unchanged", "draft-owned", "draft-foreign", "resume-owned",
       if (waitMode === "wait-cancel") { assert.equal(host.commands.taskRuns.get(taskId)!.status, "running"); return; }
     } else await run();
     if (mode === "draft-foreign") {
-      // 后台模型请求不携带工具结果，不能清空前台请求已捕获的证据。
       await generateNativeText(new ProviderRegistry(config).createModelSettings("fixture").model,
         [{ role: "user", content: "Summarize the fixture conversation." }]);
     }

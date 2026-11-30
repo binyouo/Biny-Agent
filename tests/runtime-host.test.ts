@@ -77,7 +77,6 @@ async function waitForTaskStatus(read: () => Promise<unknown>, status: string, t
 }
 
 async function main(): Promise<void> {
-  // CLI 的 cwd 会解析 /var -> /private/var；测试宿主也使用同一规范路径，避免另起 daemon。
   const workspace = await fs.realpath(await mkdtemp(path.join(os.tmpdir(), "biny-runtime-host-test-")));
   const listeners = new Set<(update: AgentRuntimeUpdate) => void>();
   let currentSnapshot = snapshot;
@@ -390,7 +389,6 @@ async function main(): Promise<void> {
   const hostSocket = await fs.lstat(hostPaths.endpoint);
   assert.equal(hostSocket.mode & 0o077, 0, "Runtime Host socket must not be group/world accessible");
   assert.equal(interruptedStarts, 0, "普通 Host 启动不得自动恢复中断回合");
-  // registration 落盘前 lock 就必须携带 owner pid；注册窗口内的竞争进程据此判活。
   const ownerRegistration = JSON.parse(await readFile(hostPaths.registrationPath, "utf8")) as { pid?: unknown };
   assert.equal((await readFile(hostPaths.lockPath, "utf8")).trim(), String(ownerRegistration.pid));
   const client = await readyHostClient(await connectRuntimeHost(workspace, { clientId: "test-client", surface: "tui" }));
@@ -602,7 +600,6 @@ async function main(): Promise<void> {
   assert.equal((await permissionUpdate).snapshot.permissionMode, "full-access", "权限切换必须广播给已连接的 TUI/App");
   assert.equal(client.getSnapshot().permissionMode, "full-access");
 
-  // Runtime 重建后 revision 从 0 重新开始；客户端应刷新 Host 快照并重试幂等的权限写入。
   const staleRevision = client.getSnapshot().revision;
   assert.notEqual(staleRevision, 0);
   currentSnapshot = { ...currentSnapshot, revision: 0, permissionMode: "ask" };
@@ -788,8 +785,6 @@ async function main(): Promise<void> {
   assert.equal(embeddingRebuilds, 1);
   assert.deepEqual(await client.cancelMemoryEmbeddingRebuild(), { cancelled: true, status: embeddingStatus() });
 
-
-  // 同一 run 的取消可绕过滞后的 revision；Host 改为按 runId 匹配而不是取消当前运行。
   currentSnapshot = { ...currentSnapshot, revision: currentSnapshot.revision + 1 };
   client.cancelCurrentRun("interrupted");
   await waitUntil(() => cancellationRequests === 1);
@@ -798,15 +793,12 @@ async function main(): Promise<void> {
   assert.equal(cancellationRequests, 2);
   assert.deepEqual(cancellationReasons, ["interrupted", "interrupted"]);
 
-  // 旧客户端晚到的取消不能停止已经替换为新 run 的 Host 当前运行。
   activeRunId = "new-run";
   currentSnapshot = { ...currentSnapshot, revision: currentSnapshot.revision + 1 };
   const staleCancellation = await client.cancelRunRequest("run-host-test", "cancelled");
   assert.equal(staleCancellation.accepted, false, "Host must reject a cancellation for a superseded run");
   assert.equal(cancellationRequests, 2, "a stale cancellation must not reach the newer run");
 
-  // startInterruptedTurn 非瞬时失败时，调用方拿不到的 completion 不得成为 unhandled rejection。
-  // 前面的取消用例绕过了 revision 断言；这里先广播一次快照把客户端 revision 对齐到 Host。
   runtime.publish({ snapshot: currentSnapshot });
   await waitUntil(() => client.getSnapshot().revision === currentSnapshot.revision);
   const originalStartInterrupted = runtime.startInterruptedTurn;
@@ -839,7 +831,6 @@ async function main(): Promise<void> {
   assert.equal(replayedTypes.includes("run.started"), true);
   unsubscribeReplay();
   await secondClient.close();
-  // close() 必须了结挂起的 waitForIdle：busy 快照下挂起的等待不能永久悬置、泄漏 listener。
   runtime.publish({ snapshot: { ...currentSnapshot, state: runningSnapshot.state } });
   await waitUntil(() => client.getSnapshot().state.kind === "runs");
   const idleWait = client.waitForIdle();
@@ -856,7 +847,6 @@ async function main(): Promise<void> {
   await explicitResumeHost.close();
   assert.equal(await readyHostClient(await connectRuntimeHost(workspace, { clientId: "after-close", surface: "tui" })), undefined);
 
-  // 注册窗口回归：registration 尚未落盘时，lock 内的活 pid 必须阻止第二个 owner 接管。
   await fs.writeFile(hostPaths.lockPath, `${String(process.pid)}\n`, { mode: 0o600 });
   await assert.rejects(startRuntimeHost(workspace, async () => ({ runtime: runtime, commands: commands }), { createRuntime: async () => { throw new Error("Unexpected session runtime creation in this fixture."); } }), /already running/u);
   assert.equal(await readFile(hostPaths.lockPath, "utf8"), `${String(process.pid)}\n`, "存活 owner 的 lock 不得被当作 stale 删除");
@@ -920,8 +910,6 @@ async function main(): Promise<void> {
   const previousReplacementAgentRoot = process.env.BINY_AGENT_DIR;
   process.env.BINY_AGENT_DIR = replacementAgentRoot;
   try {
-    // configDir 里可能短暂存在由 Runtime Host 读写锁创建的 .config.write.lock；
-    // 它不是配置数据，复制整个目录会与锁的释放形成 TOCTOU，替换环境只复制稳定配置文件。
     await fs.mkdir(replacementConfigRoot, { recursive: true });
     await fs.copyFile(path.join(configDir, "config.json"), path.join(replacementConfigRoot, "config.json"));
     const replacementClient = await readyHostClient(await connectRuntimeHost(spawnedWorkspace, {
@@ -964,11 +952,9 @@ async function main(): Promise<void> {
   assert.ok(restartedEpoch);
   assert.notEqual(restartedEpoch, initialEpoch);
   assert.equal(reattached.getSnapshot().info.workspaceRoot, spawnedWorkspace);
-  // 模拟 owner 被系统杀掉：不会执行 Host.close，验证 registration/lock 的接管路径。
   const restartedRegistration = JSON.parse(await readFile(runtimeHostPaths(spawnedWorkspace).registrationPath, "utf8")) as { pid?: unknown };
   if (typeof restartedRegistration.pid === "number") process.kill(restartedRegistration.pid, "SIGKILL");
   const takeoverDeadline = Date.now() + 10_000;
-  // hello 发布新 epoch 时会清空旧快照；gap/subscribe 帧到达后 focused session 才可读取。
   while (!isRuntimeHostTakeoverReady(reattached, restartedEpoch) && Date.now() < takeoverDeadline) {
     await new Promise<void>((resolve) => setTimeout(resolve, 100));
   }
@@ -986,8 +972,6 @@ async function main(): Promise<void> {
     if (typeof replacementRegistration.pid === "number") {
       const pid = replacementRegistration.pid;
       process.kill(pid, "SIGTERM");
-      // 最后一次镜像属于 graceful shutdown；独立 Host 的进程级硬期限为 10 秒，
-      // 全量测试并发时还需留出事件循环调度余量，不能在期限前误报未退出。
       await waitUntil(() => {
         try { process.kill(pid, 0); return false; }
         catch (error) { return (error as NodeJS.ErrnoException).code === "ESRCH"; }

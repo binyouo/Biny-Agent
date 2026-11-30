@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** 普通运行自然收尾，不通过额外模型请求或完成声明证明任务达成。 */
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, } from "node:fs/promises";
 import os from "node:os";

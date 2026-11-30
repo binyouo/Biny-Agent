@@ -47,7 +47,6 @@ async function main(): Promise<void> {
     const show = await runSoulCommand(storage, ["show"]);
     assert.match(show, /Soul source: user override/u);
 
-    // 显式命令不受自动成长频率建议限制，满额时替换最早的特征。
     const core = "# Soul\n\nCore stays here.\n\n";
     const suffix = "\n\n## Appearance\n\nKeep this section too.";
     await storage.set(core + "## Evolved Traits\n\n- Legacy trait\n<!-- biny-soul-growth:2026-10-18 -->\n" +

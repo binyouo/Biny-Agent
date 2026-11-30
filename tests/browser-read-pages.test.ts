@@ -146,7 +146,6 @@ test("浏览器批量正文读取等待实际内容，独立导航并清理页�
       let opened = 0;
       onLoad = () => { if (++opened === 2) controller.abort(); };
       await assert.rejects(read(["https://example.org/a", "https://example.org/b"], controller.signal), e => e instanceof Error && !(e instanceof ToolOutcomeUnknownError));
-      // 排空原有操作队列，确认服务完成 finally 后再检查释放。
       await requestBrowser(endpoint, "list_environments", {});
       assert.equal(opened, 2);
       assert.ok(pages.every(p => p.destroyed));

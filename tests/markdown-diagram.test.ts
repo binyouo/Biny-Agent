@@ -1,4 +1,3 @@
-/** 图表公开输出与控件回归；外部渲染器用协议替身，视觉效果由用户人工验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { registerHooks } from "node:module";

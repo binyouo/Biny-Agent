@@ -1,4 +1,3 @@
-/** Full serialized page program; geometry and hit testing are controlled, not native-browser acceptance. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { JSDOM } from "jsdom";

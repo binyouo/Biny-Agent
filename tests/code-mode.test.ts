@@ -40,7 +40,6 @@ async function waitForSessionReady(agent: AgentSession): Promise<void> {
   const signal = AbortSignal.timeout(3_000);
   while (true) {
     try {
-      // 只读状态命令也受会话隔离保护；结果落盘后仍需等完整 settlement 解除隔离。
       await agent.runPermissionCommand(["status"]);
       return;
     } catch (error) {
@@ -100,7 +99,6 @@ try {
   assert.equal((result.details as { value?: string }).value, "HELLO CODE MODE\n");
   assert.equal(reads, 1);
   assert.equal(writes, 0);
-
 
   const unselected = await exec.execute("parent-2", { description: "parent-2", code: "return await tools.Edit({});" });
   assert.equal(unselected.isError, true);
@@ -320,7 +318,7 @@ try {
     parameters: { type: "object", properties: {}, required: [], additionalProperties: false },
     schema: z.object({}), resolveExecution: () => ({ approvalRule: "Read", async execute() {
       lateCalls++;
-      await lateGate; // Deliberately ignores abort to exercise the bounded drain.
+      await lateGate;
       return { content: "late" };
     } })
   });
@@ -342,7 +340,6 @@ try {
     await lateCoordinator.waitForIdle();
     assert.ok(Date.now() - idleAt < 1_000, "quarantined child must not hang turn finalization");
     releaseLate();
-    // waitForIdle 排除已隔离子调用，解除底层 gate 后仍须等目标结果实际落盘。
     await waitForPersistedToolResult(lateRecorder.filePath, "parent-late:nested:1");
     await lateRecorder.flush();
     const lateEvents = (await readFile(lateRecorder.filePath, "utf8")).trim().split("\n")
@@ -548,7 +545,7 @@ try {
   const crossRunRecall = createMemoryQueryFixture(() => localMemory, async (query) => {
       crossRunCalls++;
       crossRunStarted();
-      await crossRunGate; // The first run cannot cancel this underlying promise.
+      await crossRunGate;
       return { matches: [], storeRevision: 8, report: { omitted: [] }, originalQuery: query };
   });
   assert.ok(crossRunRecall);

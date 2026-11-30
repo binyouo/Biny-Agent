@@ -1,4 +1,3 @@
-/** Late local startup must preserve the Host shutdown deadline after terminal exit. */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -21,8 +20,6 @@ async function worker(mode: Mode): Promise<void> {
     runtimeCloseCalls += 1;
     if (mode === "failed-client") throw new Error("Synthetic client close failure");
   } });
-  // Replace only process startup/connection boundaries; BinyTui run/start/exit
-  // execute normally with a memory terminal and cannot access a provider or UI.
   mock.module("../src/runtime/RuntimeHost.js", { namedExports: {
     ...hostBoundary,
     connectOrSpawnRuntimeHost: async () => { starting.resolve(); await started.promise; return runtime; },
@@ -65,8 +62,6 @@ if (process.argv[2] === workerFlag) {
 } else {
   for (const mode of ["successful-client", "failed-client"] as const) {
     test(`late local Host cleanup preserves shutdown boundaries (${mode})`, { timeout: 10_000 }, async () => {
-      // Module-boundary mocks require Node's explicit opt-in and an isolated
-      // process. The child deadline also bounds failures before a startup barrier.
       await promisify(execFile)(process.execPath, [
         "--experimental-test-module-mocks", ...process.execArgv,
         fileURLToPath(import.meta.url), workerFlag, mode

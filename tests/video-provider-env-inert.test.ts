@@ -5,8 +5,6 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Only these audited pure helpers execute. No CLI/module imports, config reads,
-// uploads, provider transports, credential stores or real process.env access.
 const source = ts.createSourceFile("video.ts", readFileSync(new URL("../src/cli/commands/video.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
 const names = ["providerApiKey", "isGeminiProvider", "normalizeGeminiBaseUrl", "splitModelReference", "resolveGeminiModel"];
 const declarations = names.map(name => {
@@ -45,7 +43,6 @@ interface Api {
 function fixture() {
   const forbidden = () => { throw new Error("Unexpected network/config/video operation"); };
   const env = Object.freeze({ GEMINI_API_KEY: " synthetic-gemini ", CUSTOM: " synthetic-custom ", BLANK: "  " });
-  // Metadata stub only. The authoritative built-in literal is checked separately below.
   const api = runInNewContext(compiled.outputText, {
     canonicalProviderType,
     process: { env }, URL,
@@ -64,7 +61,6 @@ test("metadata fixture matches the registered Gemini default without executing t
   assert.ok(initializer && ts.isArrayLiteralExpression(initializer));
   const gemini = initializer.elements.filter((node): node is ts.CallExpression => ts.isCallExpression(node) && node.expression.getText(registry) === "definition" && node.arguments[0]?.getText(registry) === '"gemini"');
   assert.equal(gemini.length, 1);
-  // 默认端点取自入口表中 Gemini 的主入口（同类型第一个入口），这里核对两处源码。
   assert.equal(gemini[0]!.arguments[1]?.getText(registry), 'accessBaseUrl("gemini")');
   assert.equal(gemini[0]!.arguments[2]?.getText(registry), '"GEMINI_API_KEY"');
   const access = ts.createSourceFile("providerAccess.ts", readFileSync(new URL("../src/ai/providerAccess.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);

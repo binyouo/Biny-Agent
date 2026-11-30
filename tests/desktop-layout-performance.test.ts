@@ -1,4 +1,3 @@
-/** 使用可控 ResizeObserver 复现开合逐帧回传 React；不测量真实浏览器 FPS。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { registerHooks } from "node:module";
@@ -88,7 +87,6 @@ test("侧栏与工具栏点击复用未变化的文件和工具内容，窗口�
     options.sidebarFlowWidth = 260;
     await render();
     assert.equal(inspector.layout.width, 280, "仍需为聊天保留 360px");
-    // 文件面板已经访问后，开合插值不能重排文件树或改写用户选择的树宽。
     width = 1800;
     options.sidebarFlowWidth = 0;
     await render();
@@ -115,7 +113,6 @@ test("侧栏与工具栏点击复用未变化的文件和工具内容，窗口�
     options.filePanelWidth = 600;
     await render();
     assert.equal(document.querySelector<HTMLElement>(".file-browser-tree")!.style.width, "200px");
-    // 已读取的文件在左右栏开合时保持内容与滚动位置；只重新计算外层布局。
     width = 1400;
     await resize(shell);
     await React.act(async () => inspector.previewFile("file-1.ts"));

@@ -1,4 +1,3 @@
-/** 项目终端标签持有 PTY，隐藏视图只暂停尺寸同步；关闭标签才终止对应 shell。 */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -119,7 +118,6 @@ function TerminalScreen({ projectId, slotId, active, onHandle }: { projectId: st
     observer.observe(container);
     const data = term.onData((value) => { if (terminalId) window.biny.writeTerminal(terminalId, value); });
     const resize = term.onResize(({ cols, rows }) => { if (terminalId) window.biny.resizeTerminal(terminalId, cols, rows); });
-    // 先订阅再连接；用输出序号排除 replay 已包含的事件，覆盖 IPC 回执前的输出窗口。
     const pending: import("../../../protocol.js").DesktopTerminalEvent[] = [];
     const applyEvent = (event: import("../../../protocol.js").DesktopTerminalEvent): void => {
       if (event.terminalId !== terminalId) return;
@@ -131,8 +129,6 @@ function TerminalScreen({ projectId, slotId, active, onHandle }: { projectId: st
       if (!acceptingEvents) return;
       if (!terminalId) pending.push(event); else applyEvent(event);
     });
-    // A failed connection has no handle to drain this buffer. Retire the listener
-    // immediately; an explicit retry creates its own subscription and replay.
     const stopEvents = (): void => {
       if (!acceptingEvents) return;
       acceptingEvents = false;

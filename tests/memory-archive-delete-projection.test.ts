@@ -1,7 +1,6 @@
 import { readyHostClient } from "./helpers/readyHostClient.js";
 import { createHostTestStores } from "./helpers/hostStores.js";
 import { testModel } from "./helpers/model.js";
-/** Archive-row deletion must not invalidate the separately active version of the fact. */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -170,7 +169,6 @@ async function fixture() {
     }
   };
   try {
-    // Product modules load only after the per-case filesystem/network boundary is installed.
     const { LocalMemory } = await import("../src/agent/context/LocalMemory.js");
     const { MemoryEmbeddingService } = await import("../src/agent/context/MemoryEmbeddingService.js");
     const { MemoryVectorIndex } = await import("../src/agent/context/MemoryVectorIndex.js");
@@ -220,9 +218,6 @@ async function fixture() {
       closeVectorIndex: false
     });
     retriever = search;
-    // The unrelated interactive-runtime boundary stays idle. Domain mutation, storage,
-    // projection, CLI routing and authenticated Host transport are all real implementations.
-    // Background repair is deliberately outside this immediate post-mutation contract.
     const commands = { ...await createHostTestStores(root), agent: {
       getLocalMemory: () => localMemory,
       getPersonalizationState: async () => ({ memory: { enabled: false, sleepEnabled: false } })
@@ -286,7 +281,6 @@ async function fixture() {
   }
 }
 
-/** 构造存量 updated 归档；当前自动写入不再生成这种历史行。 */
 async function saveHistoricalVersion(f: Awaited<ReturnType<typeof fixture>>, id: string): Promise<void> {
   const database = new DatabaseSync(f.databasePath);
   try {

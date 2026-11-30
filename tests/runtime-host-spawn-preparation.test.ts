@@ -1,4 +1,3 @@
-/** Public spawn admission with a held filesystem boundary; no process or listener runs. */
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import { promises as fs } from "node:fs";

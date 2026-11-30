@@ -1,4 +1,3 @@
-/** 显式启用的 MCP 文件变更契约；远端报告始终保留服务器来源，不能作为本地文件事实。 */
 import { z } from "zod";
 import { assertMatchingFileChange, committedFileChangeSchema, type CommittedFileChange, type PreparedFileChange } from "../tools/file/fileChange.js";
 

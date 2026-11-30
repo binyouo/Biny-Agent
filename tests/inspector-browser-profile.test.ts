@@ -1,4 +1,3 @@
-/** 临时 Chromium 配置验证发现和本地 Cookie 解密，不读取真实浏览器凭据。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createCipheriv, createHash, pbkdf2Sync } from "node:crypto";
@@ -26,7 +25,6 @@ test("仅发现已知浏览器配置，解密其 Cookie 并忽略过期条目", 
     const hashed = Buffer.concat([Buffer.from("v10"), hashedCipher.update(Buffer.concat([createHash("sha256").update(".example.test").digest(), Buffer.from("hashed-value")])), hashedCipher.final()]);
     database.prepare("INSERT INTO cookies VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(".example.test", "hashed", "", hashed, "/", 0, 1, 0, 1);
     database.prepare("INSERT INTO cookies VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(".example.test", "old", "expired", Buffer.alloc(0), "/", 1, 1, 0, 0);
-    // Chromium 的微秒时间戳超过 JS 安全整数，真实配置会在 SQLite 读取时直接抛 RangeError。
     database.prepare("INSERT INTO cookies VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(".example.test", "future", "persistent", Buffer.alloc(0), "/", 13_454_407_831_095_631n, 1, 0, 0);
     database.prepare("INSERT INTO cookies VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").run(".example.test", "no-expiry", "persistent", Buffer.alloc(0), "/", 9_223_372_036_854_775_807n, 1, 0, 0);
     database.close();

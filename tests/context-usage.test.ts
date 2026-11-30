@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** 请求计量回归：最新请求、来源分类、缓存完整性和恢复后的展示不能相互冒充。 */
 import assert from "node:assert/strict";
 import { mkdtemp, } from "node:fs/promises";
 import os from "node:os";
@@ -173,7 +172,7 @@ async function testDirectProviderSampling(): Promise<void> {
     vercelModel, tools: [], maxSteps: 1,
     transformContext: async () => [{ role: "user", content: "actual projected message" }],
     onRequestContext: (context) => { observed.push(context); }
-  })) { /* 消费真实 loop，SDK mock 只替换网络边界。 */ }
+  })) continue;
   assert.equal(observed.length, 1);
   assert.equal(observed[0]?.messages[0]?.content, "actual projected message");
   assert.ok(JSON.stringify(vercelModel.doStreamCalls[0]?.prompt).includes("actual projected message"));

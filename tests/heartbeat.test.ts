@@ -245,7 +245,6 @@ async function testHeartbeatEnabledGateAndCustomSchedule(): Promise<void> {
     assert.equal(prompts.length, 0, "文件读取完成前不调用执行回调");
     timers[0]?.callback();
     assert.equal(read.mock.callCount(), 1, "等待文件读取时不重入心跳");
-    // 定时器只启动异步 tick；等待实际 run 事件，不假设一个计时器轮次足以完成文件 I/O。
     releaseRead.resolve();
     await bounded(runStarted.promise, "定时心跳进入执行回调");
     assert.equal(prompts.length, 1, "启用后按配置节奏触发");
@@ -257,7 +256,6 @@ async function testHeartbeatEnabledGateAndCustomSchedule(): Promise<void> {
     disabled?.stop();
     read.mock.restore();
     ensure.mock.restore();
-    // start() 的初始化不返回 Promise；删除目录前必须排空其真实 I/O。
     await Promise.allSettled(initializations);
     await rm(root, { recursive: true, force: true });
   }
@@ -285,7 +283,6 @@ async function bounded<T>(promise: Promise<T>, label: string): Promise<T> {
     return await Promise.race([
       promise,
       new Promise<never>((_resolve, reject) => {
-        // 仅作缺失事件的失败上限；成功路径由事件推进，不依赖经过多少毫秒。
         timer = setTimeout(() => reject(new Error(`${label} 超时`)), 4_000);
       })
     ]);

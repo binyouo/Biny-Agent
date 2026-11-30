@@ -1,4 +1,3 @@
-/** 编译只读日历辅助程序，并把隐私用途说明嵌入 Mach-O 供 EventKit 权限检查。 */
 import { chmodSync, copyFileSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

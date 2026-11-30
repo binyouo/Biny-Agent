@@ -1,5 +1,4 @@
 import { testModel } from "./helpers/model.js";
-/** Preserve model-selected and accumulated tools without widening MCP servers. */
 import assert from "node:assert/strict";
 import { preselectCapabilities } from "../src/agent/capabilityPreselection.js";
 import { defaultConfig } from "../src/config/schema.js";

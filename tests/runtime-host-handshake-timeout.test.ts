@@ -1,4 +1,3 @@
-/** Runtime Host client 握手必须有界：owner 进程活着但不响应时，connect 要有界失败而不是永久挂起。 */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
@@ -19,7 +18,6 @@ try {
   const listenAt = (server: net.Server): Promise<void> =>
     new Promise<void>((resolve, reject) => {
       server.once("error", reject);
-      // 修复前 client 永不断开；close 之前必须先掐断已 accept 的连接，否则收尾会跟着挂起。
       server.on("connection", (socket) => {
         acceptedSockets.add(socket);
         socket.once("close", () => acceptedSockets.delete(socket));
@@ -41,7 +39,6 @@ try {
     createdAt: new Date().toISOString()
   };
 
-  /** 把 connect 的结果压成一句话：挂起（超上限）、成功、或带原因的拒绝。 */
   async function connectOutcome(handshakeTimeoutMs: number): Promise<string> {
     const attempt = RuntimeHostClient.connect({ registration, clientId: "probe", surface: "tui", handshakeTimeoutMs });
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -58,17 +55,12 @@ try {
     return outcome;
   }
 
-  // Given owner 进程的事件循环卡死（socket 可连但 hello 永不应答），When client connect，
-  // Then 必须在握手超时内有界失败，而不是让 TUI/Desktop 的启动流程永久停在「runtime 未就绪」。
-  const silent = net.createServer(() => {
-    // 故意不回应任何帧。
-  });
+  const silent = net.createServer(() => {});
   servers.push(silent);
   await listenAt(silent);
   const silentOutcome = await connectOutcome(300);
   assert.match(silentOutcome, /handshake timed out/iu);
 
-  // Given hello 已应答但 subscribe 永不应答，When client connect，Then 同样必须有界失败。
   await rm(paths.endpoint, { force: true });
   const answersHelloOnly = net.createServer((socket) => {
     let buffer = "";
@@ -106,7 +98,6 @@ try {
             }
           })}\n`);
         }
-        // subscribe 请求保持沉默。
       }
     });
   });

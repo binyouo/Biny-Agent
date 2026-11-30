@@ -1,4 +1,3 @@
-/** 主进程装配回归；Electron 剪贴板为外部边界 fake，不执行界面自动化。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { registerHooks } from "node:module";

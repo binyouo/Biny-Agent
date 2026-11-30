@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** Real canonical session files and SQLite, with a deterministic deferred model; no provider/network. */
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, realpath, stat } from "node:fs/promises";
 import os from "node:os";
@@ -19,8 +18,6 @@ import { SessionRecorder, type SessionEvent } from "../src/session/recorder.js";
 import { ensureAgentDirs, resolveSessionFile } from "../src/session/store.js";
 import { ThreadBriefStore } from "../src/session/threadBriefStore.js";
 
-// Only the model acquisition seam is substituted. readThread, canPersist,
-// canonical projection, queueing, generation, and SQLite remain production code.
 interface EngineModelSeam { options: { getModel(): Promise<AgentModel | undefined> } }
 function deferred() {
   let resolve!: () => void;
@@ -63,8 +60,6 @@ async function fixture(name: string) {
   const sessionId = recorder.sessionId;
   try {
     recorder.record({ type: "user_message", messageId: "user", slotId: "user", content: quote, time });
-    // Same visible text, distinct canonical identities. An identity-only branch
-    // switch must still retire the original generation input.
     for (const messageId of ["answer-a", "answer-b"]) recorder.record({ type: "agent_message", messageId,
       parentMessageId: "user", slotId: "answer", message: { role: "assistant", content: [{ type: "text", text: "完成检查" }] }, time });
     recorder.record({ type: "message_version_selected", slotId: "answer", messageId: "answer-a", time });
@@ -101,7 +96,6 @@ async function fixture(name: string) {
   function start() {
     const gate = { entered: deferred(), release: deferred(), finished: deferred() };
     gates.push(gate);
-    // Observe rejection immediately, including jobs rejected by close().
     const job: Promise<{ error?: unknown }> = service.engine.enqueue(sessionId, true).then(() => ({}), (error: unknown) => ({ error }));
     jobs.push(job);
     return { gate, job };
@@ -147,7 +141,6 @@ try {
     assert.equal(f.store.brief(f.sessionId)?.status, "todo");
     assert.equal(f.store.brief(f.sessionId)?.autoTodo?.quote, quote);
     assert.ok(!f.prompts[0]!.includes("非活动版本"));
-    // Existing bounded-material deduplication remains intact.
     await bounded(f.service.engine.enqueue(f.sessionId, true), "unchanged deduplication");
     assert.equal(f.calls(), 1);
   });
@@ -162,7 +155,6 @@ try {
     assert.equal(f.store.brief(f.sessionId), undefined, "stale generation must not insert a brief or autoTodo");
     assert.equal(f.store.snapshot().lastError, undefined, "freshness rejection is not a model error");
     assert.equal(f.store.suggestions().length, 0);
-    // The rejected job has settled and the ordinary queue remains usable.
     const fresh = f.start();
     await entered(fresh);
     await f.finish(fresh);
@@ -177,7 +169,6 @@ try {
     await f.append({ type: "user_message", messageId: "next-user", parentMessageId: "answer-a", slotId: "next-user", content: "继续检查新的发布范围" });
     const run = f.start();
     await entered(run);
-    // A real manual status edit while the replacement is in flight.
     await f.service.request({ action: "status", sessionId: f.sessionId, status: "done" });
     const previous = f.store.brief(f.sessionId);
     assert.equal(previous?.statusManual, true);
@@ -219,8 +210,6 @@ try {
     const active = f.start();
     await entered(active);
     const queued = f.start();
-    // close() aborts the active request and rejects queued work; release the
-    // injected producer explicitly so no generator remains suspended.
     const closing = f.service.close();
     active.gate.release.resolve();
     queued.gate.release.resolve();

@@ -1,4 +1,3 @@
-/** Soul CLI 只负责编辑器和参数路由，正文读写复用 Agent 的共享 Soul 存储。 */
 import { spawnSync } from "node:child_process";
 import type { Command } from "commander";
 import { runSoulCommand } from "../../agent/context/soulCommands.js";
@@ -53,7 +52,6 @@ async function editSoulCommand(): Promise<void> {
   console.log("Soul file: " + snapshot.path);
 }
 
-/** Argv grouping only: no shell expansion; backslashes are literal except before double quotes. */
 function parseEditorCommand(value: string): string[] {
   const args: string[] = [];
   let token = "";

@@ -1,4 +1,3 @@
-/** Actual diagnostic capture flags with synthetic completed shell results; never a shell process. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -83,8 +82,6 @@ const failed = (stdout: string, stderr = "", flags: Partial<ShellResult> = {}): 
   stdout, stderr, stdoutTruncated: false, stderrTruncated: false,
   exitCode: 2, status: "failed", ...flags
 });
-// The ordinary shell capture cap and allowed diagnostics maximum are both 1 MiB.
-// The fake result already contains the shell's retained tail, not original output.
 for (const [name, flags] of [
   ["stdout", { stdoutTruncated: true }],
   ["stderr", { stderrTruncated: true }],
@@ -120,7 +117,6 @@ test("capture-only marker preserves the original replacement character", async (
   await check(failed(" ".repeat(cap - 5) + "�Z\n", "", { stdoutTruncated: true }), 256);
 });
 test("complete original replacement character stays unchanged", async () => { await check(failed("original � text"), 256); });
-// These two injected-boundary controls are not claims about normal shell decoder output.
 test("unclipped synthetic lone surrogate is not normalized by metadata handling", async () => {
   await check(failed("synthetic\ud800value", "", { stdoutTruncated: true }), 256);
 });

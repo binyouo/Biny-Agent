@@ -1,4 +1,3 @@
-/** Synthetic local bundle roundtrips and compatibility with the former Base64 grammar. */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
@@ -25,7 +24,6 @@ async function fixture(t: TestContext) {
   await ensureAgentDirs(target);
   t.after(async () => {
     t.mock.restoreAll();
-    // Imports schedule an index refresh; drain it before removing synthetic state.
     await Promise.all([refreshSessionIndex(source), refreshSessionIndex(target)]);
     if (previous === undefined) delete process.env.BINY_AGENT_DIR;
     else process.env.BINY_AGENT_DIR = previous;
@@ -51,7 +49,6 @@ function bundle(attachments: BinySessionBundleAttachment[]): BinySessionBundle {
   };
 }
 
-// The previous production predicate is safe as an oracle only for these short cases.
 function oldGrammar(value: string): boolean {
   assert.ok(value.length <= 256, "never run the repeated-group oracle on large data");
   return value.length % 4 === 0
@@ -106,7 +103,6 @@ test("public import preserves alphabet, Unicode rejection, padding and noncanoni
   const values = ["", "AA==", "AB==", "A/==", "AAA=", "AAB=", "AA/=", "AAAA", "/+/+", "====", "A===", "=AAA",
     "A=AA", "AA=A", "AA==AAAA", "AAA=AAAA", "AAA", "AA", "A", "AAAA=", "AAAA==", "AAAA===", "AAAA====",
     "AAAA\n", "AAAA\r\n", "AA==\n", "AAA=\r", "AAAA\u2028", "AAAA\u2029"];
-  // Every ASCII/Latin-1 byte in each quartet position, plus non-BMP/unpaired UTF-16.
   for (let code = 0; code <= 255; code += 1) {
     for (let index = 0; index < 4; index += 1) {
       values.push("AAAA".slice(0, index) + String.fromCharCode(code) + "AAAA".slice(index + 1));

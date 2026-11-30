@@ -1,4 +1,3 @@
-/** Retain a detected external file version if rollback cannot safely restore it. */
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import os from "node:os";
@@ -72,7 +71,6 @@ async function assertOutcome(recorder: SessionRecorder, coordinator: ToolExecuti
   } else assert.doesNotThrow(() => coordinator.assertCanContinue());
   return events;
 }
-
 
 for (const boundary of ["restore-error", "unsafe-target-binding", "restored", "ambiguous-restoration"] as const) {
   test(`detected external version survives ${boundary}`, async (t) => {

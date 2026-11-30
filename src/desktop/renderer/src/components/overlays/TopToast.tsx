@@ -1,4 +1,3 @@
-/** 顶部悬浮通知：全圆角药丸 toast，可叉掉，超时自动消失（带滑出动画）。 */
 import { useCallback, useEffect, useState } from "react";
 import { Icon } from "../Icon.js";
 
@@ -7,7 +6,6 @@ const EXIT_MS = 180;
 
 interface TopToastProps {
   message: string;
-  /** warning 显示琥珀色警告图标；不填则无图标（成功/信息类提示）。 */
   icon?: "warning";
   onDismiss(): void;
 }

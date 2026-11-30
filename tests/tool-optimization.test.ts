@@ -83,7 +83,6 @@ console.error('fixture build failure: missing export'); process.exit(7);
     assert.ok(Number.isSafeInteger(result.rtk?.durationMs) && result.rtk!.durationMs! >= 0);
     assert.equal(await readFile(marker, "utf8"), "once\n");
     assert.ok(result.executedCommand?.includes("rtk"));
-    // A missing statistics database must not replay an already executed command.
     await writeFile(path.join(root, "rtk"), `#!${process.execPath}
 const fs = require('node:fs');
 if (process.argv[2] === '--version') { console.log('rtk 0.29.0'); process.exit(0); }
@@ -133,7 +132,6 @@ console.log('x'.repeat(2000));
     await rm(root, { recursive: true, force: true });
   }
 });
-
 
 test("RTK discovery continues past an incompatible executable", async () => {
   if (process.platform === "win32") return;

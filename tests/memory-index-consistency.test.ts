@@ -1,4 +1,3 @@
-/** 用真实共享 SQLite 和可控 embedding 返回顺序验证派生索引的一致性。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -50,7 +49,6 @@ for (const outcome of ["updated", "deleted", "archived"] as const) {
     const created = await memory.writeEntry({ content: "initial content" });
     const id = created.entry!.id;
     pending = memory.updateEntry(id, { content: "older content" });
-    // 事件是成功条件；硬超时只负责避免回归导致测试永久挂起。
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([began, new Promise<never>((_resolve, reject) => {
@@ -72,7 +70,6 @@ for (const outcome of ["updated", "deleted", "archived"] as const) {
       }]), /changed before embedding projection commit/u);
       assert.equal(index.search([0, 1], { modelFingerprint: descriptor.fingerprint, minimumSimilarity: 0.8 })[0]?.entryId, id,
         "过期的完整重建必须保留当前有效投影");
-      // 模拟事实已提交但进程还没来得及清理派生数据就退出；重开索引也不能读旧向量。
       await secondWriter.updateEntry(id, { content: "not indexed yet" });
       const reopened = MemoryVectorIndex.openReadOnly(memoryRoot)!;
       try {
@@ -97,7 +94,6 @@ for (const outcome of ["updated", "deleted", "archived"] as const) {
     await rm(root, { recursive: true, force: true });
   }
 }
-// 重建快照的每条事实可以仍然有效，但另一写入者已新增事实；提交时必须拒绝不完整投影。
 {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-memory-rebuild-race-"));
   const previous = process.env.BINY_AGENT_DIR;

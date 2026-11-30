@@ -57,14 +57,12 @@ const demoEntry = {
 async function main(): Promise<void> {
   const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "biny-plugin-registry-"));
   try {
-    // 1. registry 解析：合法条目 + 默认值填充
     const parsed = parsePluginRegistry({ format: 1, plugins: [demoEntry] });
     assert.equal(parsed.plugins[0]?.id, "demo-plugin");
     assert.equal(parsed.plugins[0]?.featured, false);
     assert.deepEqual(parsed.plugins[0]?.tags, []);
     assert.equal(parsed.plugins[0]?.details, "");
 
-    // 2. 非 GitHub 仓库地址在解析阶段就被拒绝
     assert.throws(
       () => parsePluginRegistry({ format: 1, plugins: [{ ...demoEntry, repository: "https://example.com/owner/repo" }] }),
       /GitHub HTTPS/
@@ -78,7 +76,6 @@ async function main(): Promise<void> {
       /重复 id/
     );
 
-    // 3. 目录式安装：目录外文件不落地，目录内文件按相对路径写入
     const repo: MockRepo = {
       tree: [
         { path: "plugins/demo/index.mjs", type: "blob", size: 45 },
@@ -102,7 +99,6 @@ async function main(): Promise<void> {
     );
     await assert.rejects(fs.stat(path.join(workspaceRoot, ".biny", "plugins", "demo-plugin", "..", "evil.mjs")));
 
-    // 4. 启用后进入加载路径；损坏插件被跳过
     assert.deepEqual(await listEnabledProjectPlugins(workspaceRoot), []);
     await setProjectPluginEnabled(workspaceRoot, "demo-plugin", true);
     const enabledPaths = await listEnabledProjectPlugins(workspaceRoot);
@@ -116,7 +112,6 @@ async function main(): Promise<void> {
     });
     assert.deepEqual(await listEnabledProjectPlugins(workspaceRoot), enabledPaths);
 
-    // 5. tree 里的路径穿越条目被过滤（目录前缀拼不上）/ assertSafeRelativePath 双重兜底
     const traversalRepo: MockRepo = {
       tree: [
         { path: "plugins/demo/index.mjs", type: "blob" },
@@ -124,7 +119,6 @@ async function main(): Promise<void> {
       ],
       files: { "plugins/demo/index.mjs": "export default function register() {}\n" }
     };
-    // "../" 条目不满足 isSafeRepoPath，被过滤后不参与下载——安装正常完成且只有合法文件
     const ws2 = await mkdtemp(path.join(os.tmpdir(), "biny-plugin-registry-2-"));
     try {
       await installPluginFromRepository({
@@ -140,7 +134,6 @@ async function main(): Promise<void> {
       await rm(ws2, { recursive: true, force: true });
     }
 
-    // 6. entry 自动探测：目录内只有一个 js 模块时可省略 entry
     const ws3 = await mkdtemp(path.join(os.tmpdir(), "biny-plugin-registry-3-"));
     try {
       const auto = await installPluginFromRepository({
@@ -153,7 +146,6 @@ async function main(): Promise<void> {
       await rm(ws3, { recursive: true, force: true });
     }
 
-    // 7. 仓库里不存在该目录 → 明确报错
     await assert.rejects(
       () => installPluginFromRepository({
         workspaceRoot,
@@ -163,7 +155,6 @@ async function main(): Promise<void> {
       /找不到目录/
     );
 
-    // 8. 清单写操作串行化：并发安装与并发启停都不能丢失更新
     const ws4 = await mkdtemp(path.join(os.tmpdir(), "biny-plugin-registry-4-"));
     try {
       await Promise.all([
@@ -188,7 +179,6 @@ async function main(): Promise<void> {
       await rm(ws4, { recursive: true, force: true });
     }
 
-    // 9. 全局 Plugin 使用 ~/.config/biny/plugins 的独立 manifest，并可被当前工作区加载。
     const previousAgentDir = process.env[BINY_AGENT_DIR_ENV];
     const globalRoot = await mkdtemp(path.join(os.tmpdir(), "biny-global-plugin-"));
     process.env[BINY_AGENT_DIR_ENV] = globalRoot;

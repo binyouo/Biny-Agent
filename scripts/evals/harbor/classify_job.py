@@ -193,8 +193,6 @@ def main():
             rows.append(row)
             job_rows.append(row)
 
-        # result.json 可能已有任务记录，但 Harbor 因异常/取消没有留下 task 目录。
-        # 这类任务不能静默从最终报告中消失。
         for b in sorted((passed | failed | tmo | rte | cancelled) - seen):
             reward_conflict = b in passed and b in failed
             if reward_conflict:

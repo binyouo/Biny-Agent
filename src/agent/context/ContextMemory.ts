@@ -42,30 +42,18 @@ class CompactionSummaryError extends Error {
 }
 
 export interface ContextCompactionOptions {
-  /** 在每次摘要请求前复核宿主预算；拒绝保留原历史，不记录摘要失败。 */
   canRequestSummary?: () => boolean;
-  /** 注入时钟用于确定性验证失败冷却，不进入用户配置。 */
   now?: () => number;
-  /** Provider endpoint、模型配置等发生变化后，旧 usage 和失败键不能复用。 */
   configurationIdentity?: () => string;
-  /** 失败冷却须先落盘，再尝试后续模型请求。 */
   onFailure?: () => Promise<void>;
   enabled?: boolean;
   reserveTokens?: number;
-  /** 触发阈值 = 当前输入预算 × 该百分比；显式 reserveTokens 优先。 */
   triggerPercent?: number;
   keepRecentTokens?: number;
-  /** 保留段的消息条数上限；与 keepRecentTokens 双上限，取更保守的切分点。 */
   keepRecentMessages?: number;
   maxSummaryTokens?: number;
-  /**
-   * 运行时注入的压缩摘要模型；缺省回退当前对话模型。属于注入能力而非持久化配置，
-   * 解析失败由注入方负责降级，这里不做额外校验。
-   */
   resolveSummaryModel?: () => AgentModel;
-  /** Request-owned alias/pricing, captured before summary generation can yield. */
   getUsageModelInfo?: UsageModelInfoResolver;
-  /** 与已解析摘要模型配套的容量；直接注入的宿主可显式提供。 */
   resolveSummaryBudget?: (model: AgentModel) => ModelContextBudget | undefined;
 }
 
@@ -77,10 +65,6 @@ interface ResolvedCompactionLimits {
   maxSummaryTokens: number;
 }
 
-/**
- * Stateful model context for one agent session. It owns conversation history,
- * compaction and prompt assembly; workspace discovery stays in WorkspaceContext.
- */
 export class ContextMemory {
   private readonly history: AgentMessage[] = [];
   private summary: string | undefined;
@@ -121,7 +105,6 @@ export class ContextMemory {
     private readonly memoryRetriever?: SemanticMemoryRetriever,
     private readonly allowActivity: () => boolean = () => true,
     private readonly perfTimingRoot?: string,
-    /** 自动召回只取全局事实和该工作区的事实。 */
     private readonly memoryWorkspaceId?: string
   ) {
     this.resolveBudget = getBudgetLimits ?? (() => ({
@@ -173,7 +156,6 @@ export class ContextMemory {
     return next.value;
   }
 
-  /** 逐阶段交还控制权，让宿主在耗时检索和压缩期间即可显示真实进度。 */
   async *prepareTurnProgress(
     input: string,
     prompt: PromptBundle | string | Promise<PromptBundle | string>,
@@ -182,7 +164,6 @@ export class ContextMemory {
     useMemories = true,
     includeInput = true
   ): AsyncGenerator<import("./types.js").PreparationStage, PreparedAgentContext> {
-    // 能力筛选与工作区和记忆准备并行；拼装前才汇合。
     const promptPromise = Promise.resolve(prompt);
     void promptPromise.catch(() => undefined);
     const preparing: Promise<unknown>[] = [promptPromise];
@@ -205,7 +186,6 @@ export class ContextMemory {
       void workspacePromise.catch(() => undefined);
       if (useMemories) yield "memory";
       signal?.throwIfAborted();
-      // 自动召回不依赖工作区路径；先发布进度，再与已经启动的扫描并行。
       const recallPerfStartedAt = perfNow();
       const recallPromise = (useMemories ? this.findRelevantMemory(input, signal) : Promise.resolve({ matches: [], report: emptyMemoryRecallReport(), entries: [] })).then((recalled) => {
         recordPerfPhase("context.memoryRecall", recallPerfStartedAt, { matches: recalled.matches.length }, this.perfTimingRoot);
@@ -240,7 +220,6 @@ export class ContextMemory {
         dateContext
       );
       let compaction = noCompaction(this.summary, estimateMessageTokens(this.history));
-      // 有实测锚点时延迟到最终请求：此处还没有本轮工具 schema，不能判定旧 usage 是否适用。
       if (!this.usageAnchor && this.shouldCompact(assembly.budget.requestedTokens ?? assembly.budget.usedTokens, limits)) {
         yield "compacting";
         const compactPerfStartedAt = perfNow();
@@ -302,7 +281,6 @@ export class ContextMemory {
         compaction: compaction.compacted ? compaction : undefined
       };
     } finally {
-      // 失败/取消也等本轮准备收敛，避免下一轮读写仍被上一轮的筛选回调污染。
       await Promise.allSettled(preparing);
     }
   }
@@ -311,10 +289,6 @@ export class ContextMemory {
     this.history.splice(0, this.history.length, ...messages);
   }
 
-  /**
-   * checkpoint 是历史事实的低权限模型投影，不进入 system prompt，也不写回 canonical history。
-   * 当前用户要求与系统规则始终优先；原始证据仍由 append-only session 保存。
-   */
   projectCompactionCheckpoint(messages: AgentMessage[]): AgentMessage[] {
     if (!this.checkpointProjectionEnabled) return messages;
     const checkpointMessage = this.currentCheckpointMessage();
@@ -329,14 +303,6 @@ export class ContextMemory {
     return compactionCheckpointMessage(state, evidence);
   }
 
-  /**
-   * 每次 provider 请求前的轻量上下文治理。把较早的 tool result 正文替换成一个占位说明，从最旧的
-   * 开始，直到估算落回预算内。消息条数、角色、toolCallId 全部不变，配对关系天然保住；
-   * 原文早就在 session JSONL；超出回合预算的结果则有 `.biny/tool-results` 引用。占位符
-   * 会保留可重新读取的 archivePath 或一小段预览，只影响下一次推理，不改写持久化事实。
-   *
-   * 保留 `keepRecentToolResults` 条最近的结果不动：模型当下正要用的就是它们。
-   */
   pruneToolResultsForStep(messages: AgentMessage[], keepRecentToolResults = 2): AgentMessage[] {
     const limit = Math.floor(this.inputBudget() * midTurnPruneThreshold);
     let total = estimateMessageTokens(messages);
@@ -418,7 +384,6 @@ export class ContextMemory {
 
   setCheckpoint(checkpoint: SessionContextCheckpoint): void {
     contextCheckpointSchema.parse(checkpoint);
-    // replay 会在 restore 后再次设置同一 checkpoint；不能抹掉压缩后已实测的请求锚点。
     const changed = JSON.stringify(this.checkpoint) !== JSON.stringify(checkpoint);
     if (changed) {
       this.usageAnchor = undefined;
@@ -432,8 +397,6 @@ export class ContextMemory {
     this.checkpointEvidenceDraft = undefined;
     this.compactedMessages = Math.max(this.compactedMessages, checkpoint.compactedMessages);
     this.lastCompactedAt = checkpoint.createdAt;
-    // checkpoint 之后，压缩前那次 provider usage 已经陈旧；改回当前摘要 + retained history 的估算，
-    // 否则 resume 后会被旧高水位立即触发第二次压缩。
     if (changed || !this.usageAnchor) this.refreshEstimatedBudget();
   }
 
@@ -449,7 +412,6 @@ export class ContextMemory {
     return this.promptEpochCreatedAt;
   }
 
-  /** 稳定前缀发生不可忽略的变化时开启新 epoch；旧 JSONL 消息仍保持 append-only。 */
   advancePromptEpoch(reason: PromptEpochReason): void {
     this.promptEpoch += 1;
     this.promptEpochReason = reason;
@@ -476,15 +438,10 @@ export class ContextMemory {
     return await this.compactMessages(this.history, hint, signal, "manual");
   }
 
-  /**
-   * Provider 在长回合中拒绝上下文时，只压缩已经闭合的消息前缀。
-   * 保留段按 assistant + tool-result 批次切分，不能把工具调用和结果从中间拆开。
-   */
   async compactRunContext(messages: AgentMessage[], signal?: AbortSignal): Promise<RunContextCompaction | undefined> {
     return await this.compactClosedRunContext(messages, signal, "overflow");
   }
 
-  /** 完整 step 落库后，用下一请求的真实候选形状判断是否需要主动压缩闭合消息前缀。 */
   shouldCompactRunContext(context: AgentContext): boolean {
     const requestedTokens = anchoredRequestTokens(this.usageAnchor, this.getModel(), context, this.compactionOptions.configurationIdentity?.()) ?? estimateRunContextTokens(context);
     return this.shouldCompact(requestedTokens, this.compactionLimits(), context.messages.length > 0);
@@ -529,7 +486,6 @@ export class ContextMemory {
   }
 
   restore(messages: AgentMessage[], contextState?: SessionContextState): void {
-    // 必须先验证再改内存；快照恢复也会走这里，不能只依赖 JSONL 解析器。
     if (contextState !== undefined) contextStateSchema.parse(contextState);
     this.memoryRecall = emptyMemoryRecallReport();
     this.memoryInjectedSummaries = [];
@@ -565,7 +521,6 @@ export class ContextMemory {
     if (useMemories !== undefined) this.memoryUseEnabled = useMemories;
   }
 
-  /** 丢弃缓存的工作区快照与 repo map；新会话或工作区在会话外被改动（如切分支）时调用。 */
   invalidateWorkspace(): void {
     this.workspace.invalidateSnapshot();
   }
@@ -594,7 +549,6 @@ export class ContextMemory {
     };
   }
 
-  /** 在投影、剪枝和动态工具刷新之后采样，每一步替换上一请求的用量。 */
   recordRequest(input: ContextTokenInput): void {
     this.syncBudgetMetadata();
     this.pendingRequest = requestFingerprints(this.getModel(), input, this.compactionOptions.configurationIdentity?.());
@@ -611,7 +565,6 @@ export class ContextMemory {
     };
   }
 
-  /** 工具变化必须在构建 requestContext 前推进缓存 epoch；token 只在 recordRequest 统计。 */
   recordToolSchema(tools: readonly AgentTool[]): void {
     const next = canonicalToolSchemaHash(tools);
     if (this.toolSchemaHash !== undefined && this.toolSchemaHash !== next) this.advancePromptEpoch("tool_schema_changed");
@@ -634,12 +587,10 @@ export class ContextMemory {
     const previousCheckpoint = this.currentCheckpointMessage();
     const previousCheckpointTokens = previousCheckpoint ? estimateMessageTokens([previousCheckpoint]) : 0;
     const estimatedTokens = requestedTokens ?? estimateMessageTokens(messages) + previousCheckpointTokens;
-    // requestedTokens 已由最终请求匹配 usage anchor；不能再混入不属于这份请求的旧 usage。
     const tokensBefore = estimatedTokens;
     if (!messages.length) return noCompaction(this.summary, tokensBefore);
     const limits = this.compactionLimits();
     const historyTokens = estimateMessageTokens(messages);
-    // 自动压缩争取回到窗口的 60%，给下一轮留出余量；固定提示词无法靠反复压缩历史消除。
     const fixedTokens = Math.max(0, estimatedTokens - historyTokens - previousCheckpointTokens);
     const keepRecentTokens = mode === "manual" ? limits.keepRecentTokens : Math.min(
       limits.keepRecentTokens,
@@ -651,7 +602,6 @@ export class ContextMemory {
     const attemptKey = createHash("sha256").update(JSON.stringify([
       plan.compacted, this.summary, hint, limits.maxSummaryTokens, this.inputBudget(), summaryModel.provider, summaryModel.providerAlias, summaryModel.modelId, this.compactionOptions.resolveSummaryBudget?.(summaryModel), this.compactionOptions.configurationIdentity?.()
     ])).digest("hex");
-    // 同一输入失败后短暂冷却；输入、模型或预算变化，以及冷却到期后都会重新评估。
     const now = this.compactionOptions.now?.() ?? Date.now();
     if (mode === "automatic" && this.compactionFailure?.inputFingerprint === attemptKey && now < this.compactionFailure.retryAfter) return noCompaction(this.summary, tokensBefore);
 
@@ -661,10 +611,8 @@ export class ContextMemory {
       return noCompaction(this.summary, tokensBefore);
     }
     const summary = created.summary;
-    // claim ID、来源和引用也是实际请求的一部分，不能只用 Markdown 正文判断压缩收益。
     const tokensAfter = estimateMessageTokens(plan.retained) + estimateMessageTokens([compactionCheckpointMessage(created.state, created.evidence)]);
     if (mode !== "manual" && tokensAfter >= historyTokens + previousCheckpointTokens) {
-      // 不持久化没有节省 token 的摘要，也不推进 checkpoint/epoch。
       this.compactionFailure = { inputFingerprint: attemptKey, kind: "no_savings", failedAt: now, retryAfter: now + 60_000 };
       await this.compactionOptions.onFailure?.();
       return noCompaction(this.summary, tokensBefore);
@@ -716,14 +664,9 @@ export class ContextMemory {
     const inputBudget = budget.maxInputTokens;
     const maximumReserve = Math.max(0, inputBudget - 1);
     const dynamicReserve = Math.min(piReserveTokens, Math.max(16, Math.floor(inputBudget * 0.15)));
-    // 有模型窗口元数据时采用固定的自动压缩参考线；直接注入 AgentModel 的旧
-    // fallback 没有这项元数据，继续使用原来的动态压缩余量。
     const modelReserve = budget.autoCompactTokenLimit === undefined
       ? undefined
       : Math.max(0, inputBudget - budget.autoCompactTokenLimit);
-    // 触发阈值优先级：显式 reserveTokens > triggerPercent > 模型参考线/动态推导。
-    // triggerPercent 换算成等价 reserve（inputBudget - floor(inputBudget × percent)），
-    // 保留段预算与主请求组装遵循同一条用户阈值线；摘要请求使用自己的模型容量。
     const triggerReserve = this.compactionOptions.triggerPercent === undefined
       ? undefined
       : Math.max(0, inputBudget - Math.floor(inputBudget * this.compactionOptions.triggerPercent));
@@ -771,11 +714,9 @@ export class ContextMemory {
     try {
       const budget = this.compactionOptions.resolveSummaryBudget?.(summaryModel)
         ?? (summaryModel === this.getModel() ? this.currentBudget() : undefined);
-      // 独立模型没有容量时不能借用主模型窗口；宿主必须同时提供模型和预算。
       if (!budget) throw new CompactionSummaryError("input_budget");
       const outputTokens = Math.min(maxSummaryTokens, budget.maxOutputTokens ?? maxSummaryTokens);
       const inputLimit = Math.min(budget.maxInputTokens, (budget.effectiveContextWindow ?? budget.contextWindow) - outputTokens - (budget.protocolSafetyMarginTokens ?? 32));
-      // 截断与契约错误共用一次修复机会；预留最长修复指令，保持材料和可引用来源不变。
       const promptOverhead = Math.max(...Object.values(repairPrompts).map(estimateTokens)) + estimateTokens(buildCompactionDataPrompt("", previousSummary, previousSources.text, hint)) + 8;
       if (outputTokens <= 0 || inputLimit <= promptOverhead) throw new CompactionSummaryError("input_budget");
       const compactedMessages = retainEmotionHistory(plan.compacted);
@@ -789,7 +730,6 @@ export class ContextMemory {
         const result = await generateNativeText(summaryModel, [{ role: "user", content: prompt }], {
           systemPrompt: instructions,
           signal,
-          // 活跃输出不能被 30 秒总期限切断；空闲仍有限，持续输出也受总期限保护。
           timeoutMs: summaryModel.vercelOptions?.timeoutMs ?? 300_000,
           idleTimeoutMs: 30_000,
           reasoning: "off",
@@ -834,8 +774,6 @@ export class ContextMemory {
       const now = this.compactionOptions.now?.() ?? Date.now();
       this.compactionFailure = { inputFingerprint: attemptKey, kind: error instanceof CompactionSummaryError ? error.kind : "provider_error", failedAt: now, retryAfter: now + 60_000 };
       await this.compactionOptions.onFailure?.();
-      // 普通自动压缩保持原历史；手动压缩把错误交给调用方。只有 provider 已明确拒绝
-      // 当前上下文时才允许确定性恢复，而且不能把 assistant 文本推断成已完成事实。
       if (mode === "manual") throw error;
       if (mode !== "overflow") return undefined;
     }
@@ -846,7 +784,6 @@ export class ContextMemory {
     return { summary, state: grounded.state, evidence: grounded.evidence };
   }
 
-  /** 语义召回条目；向量不可用时自动召回保持为空。 */
   private async findRelevantMemory(
     input: string,
     signal?: AbortSignal
@@ -865,7 +802,6 @@ export class ContextMemory {
         maxChars: memoryRecallMaxChars,
         signal,
         automatic: true,
-        // Session 尚无可信 actor ID；自动注入只允许共享事实，不能泄露显式归属其他用户或其他工作区的事实。
         allowEntry: (entry) => entry.userId === undefined && memoryVisibleInWorkspace(entry, this.memoryWorkspaceId)
           && (this.allowActivity() || !isActivityMemory(entry))
       });
@@ -1004,20 +940,15 @@ function prepareCompaction(
     suffixTokens[index] = accumulated;
     suffixMessageCounts[index] = messageCount;
   }
-  // 取“能落进 recent budget 的最早安全边界”，从而优先保留完整最近回合；如果最后一个
-  // assistant + tool-result 批次本身就超限，也整批保留，绝不把调用和结果拆开。
   const cutByTokens = validCutPoints.find((candidate) => (suffixTokens[candidate] ?? Number.MAX_SAFE_INTEGER) <= keepRecentTokens)
     ?? validCutPoints.at(-1)
     ?? 0;
-  // keepRecentMessages 是第二个上限：同样取满足条数约束的最早安全边界，最后一个批次
-  // 本身超过条数时整批保留。运行时状态计入 token，但不挤占近期对话条数。
   const cutByMessages = keepRecentMessages === undefined
     ? undefined
     : validCutPoints.find((candidate) => (suffixMessageCounts[candidate] ?? Number.MAX_SAFE_INTEGER) <= keepRecentMessages)
       ?? validCutPoints.at(-1)
       ?? 0;
   let cutIndex = Math.max(cutByTokens, cutByMessages ?? 0);
-  // 前置运行时状态没有独立的会话事实，不能单独成为一次压缩材料。
   if (messages.slice(0, cutIndex).every(isRuntimeContext)) cutIndex = 0;
 
   if (cutIndex <= 0) {
@@ -1115,12 +1046,10 @@ function formatMessageForSummary(message: AgentMessage, index: number): string {
   ].filter(Boolean).join("\n");
 }
 
-/** 摘要请求自身也必须有界；同时保留最早目标与最近进展，避免只截头或只截尾。 */
 function boundedCompactionTranscript(messages: AgentMessage[], maxTokens: number): CompactionSources & { text: string } {
   const blocks = messages.map(formatMessageForSummary);
   const selected = new Set<number>();
   const omission = "[Some message blocks were omitted to fit the summary request; do not infer their contents.]";
-  // 按完整消息块选择，保留开头目标后优先取最近进展；ID 不重排，也不截断来源标签。
   let used = estimateTokens(omission) + 2;
   for (const index of [0, ...blocks.map((_, index) => index).slice(1).reverse()]) {
     const block = blocks[index];
@@ -1255,7 +1184,6 @@ const modifiedToolNames = new Set(["Write", "Edit"]);
 
 function extractSummaryPaths(value: unknown): string[] {
   const serialized = safeJson(value);
-  // File claims must preserve complete extensions and never invent paths from longer suffixes.
   return [...new Set(serialized.match(/[A-Za-z0-9_./-]+\.(?:ts|tsx|js|jsx|mjs|cjs|json|md|yml|yaml|css|html|py|rs|go|java|kt|swift|sh)(?![A-Za-z0-9_/\\-]|\.+[A-Za-z0-9_/\\-])/gu) ?? [])].slice(0, 32);
 }
 
@@ -1292,7 +1220,6 @@ function checkpointRawItems(summary: string): Record<SessionContextCheckpointFie
         currentItem = item ? result.push(item) - 1 : undefined;
       } else if (currentItem !== undefined && /^[\t ]+/u.test(line)
         && trimmed.startsWith("<!--") && !trimmed.replace(evidenceCitationPattern, "").trim()) {
-        // Markdown 列表允许 citation 缩进续行；只合并紧邻条目的完整 evidence 标记。
         result[currentItem] += ` ${trimmed}`;
       } else {
         currentItem = undefined;
@@ -1598,7 +1525,6 @@ function compactionCheckpointMessage(
 
 function truncateStructuredSummary(value: string, maxTokens: number): string {
   if (estimateTokens(value) <= maxTokens) return value;
-  // 截断发生在 citation 校验之前，必须保留每条 bullet 尾部的 evidence 标记。
   const raw = checkpointRawItems(value);
   const state: SessionContextCheckpointState = {
     goal: raw.goal,
@@ -1695,10 +1621,6 @@ function cloneBudget(budget: ContextBudgetStatus): ContextBudgetStatus {
   };
 }
 
-
-
-
-
 const memoryRecallMaxChars = 12_000;
 
 function emptyMemoryRecallReport(): MemoryRecallReport {
@@ -1712,7 +1634,6 @@ function memoryRecallForAssembly(
 ): MemoryRecallReport {
   const omitted = report.omitted.map((item) => ({ ...item }));
   if (entries.length > includedMatches.length) {
-    // 逐条记下未进入 Prompt 的命中；搜索访问统计仍按检索时点计算。
     const includedIds = new Set(includedMatches.map((match) => match.entry.id));
     for (const id of entries) {
       if (!includedIds.has(id) && !omitted.some((omission) => omission.id === id)) {
@@ -1815,7 +1736,6 @@ export interface RunContextCompaction {
 }
 
 function estimateRunContextTokens(context: AgentContext): number {
-  // 主动压缩只关心总量；工具来源只影响展示分类，不影响各项 token 之和。
   const breakdown = estimateContextBreakdown({ ...context, toolSources: new Map() });
   return Object.values(breakdown).reduce((total, tokens) => total + tokens, 0);
 }
@@ -1838,7 +1758,6 @@ function assembleContext(
 ): ContextAssembly {
   const omitted: string[] = [];
   const components: ContextComponentUsage[] = [];
-  // reserveTokens 是下一次 provider 输出前的运行时安全余量，不应该在 prompt 组装时重新花掉。
   const usableTokens = Math.max(1, maxTokens - reserveTokens);
   const task = input.trim() || (hasNativeMediaContent(attachments) ? "" : "(empty task)");
   const taskBudget = Math.max(1, Math.min(estimateTokens(task), Math.floor(usableTokens * 0.35)));
@@ -1866,7 +1785,6 @@ function assembleContext(
     disposition: taskContent === task ? "included" : "trimmed"
   });
   const dateTokens = dateContext ? estimateTokens(dateContext) + 4 : 0;
-  // 日期在实际请求前采样并追加；这里只预留空间，不计为已经发送的内容。
   const emotionContext = includeInput
     ? turnContext.match(/<!-- biny-emotion:start -->[\s\S]*?<!-- biny-emotion:end -->/u)?.[0] ?? "" : "";
   const auxiliaryContext = emotionContext ? turnContext.replace(emotionContext, "").trim() : turnContext;
@@ -1942,7 +1860,6 @@ function assembleContext(
     projectSnapshot
   ].filter(Boolean).reduce((total, content) => total + estimateTokens(content) + 4, 0);
 
-  // 三类真值各有上限，避免超长系统提示把项目约束或压缩 checkpoint 完全挤掉。
   addSystem("system rules", systemPrompt, true, Math.max(1, Math.floor(usableTokens * 0.45)));
   addSystem("project instructions", projectInstructions, true, Math.max(1, Math.floor(usableTokens * 0.30)));
   const stableSystemParts = systemParts.length;
@@ -1974,8 +1891,6 @@ function assembleContext(
     });
   }
 
-  // 每轮上下文必须先于 recalled memory，且不能挤掉用户原文；超长的日报/Activity
-  // 只在本轮截断，不写回 history。这样模型能看到交错的动态顺序，历史仍保持干净。
   let includedTurnContext = emotionContext;
   if (includeInput && auxiliaryContext) {
     const requestedTurnContextTokens = estimateTokens(auxiliaryContext) + 4;
@@ -2008,8 +1923,6 @@ function assembleContext(
     }
   }
 
-  // 记忆不是 system instruction，而是本轮 user message 前的参考资料。按排名逐条
-  // 装入完整事实；第一条放不下就不跳到更低排名，也不截断事实正文。
   let includedMemory = "";
   let includedMemoryMatches: MemoryMatch[] = [];
   if (stableMemory) {
@@ -2027,7 +1940,6 @@ function assembleContext(
     remaining -= usedTokens;
   }
 
-  // 空输入续接沿用历史事实，不把占位文字或动态参考资料伪装成用户新消息。
   const messages: AgentMessage[] = [...selectedHistory];
   appendRuntimeContext(messages, "workspace", workspaceContext);
   if (includeInput) messages.push(withUserContext(userContent, includedTurnContext, includedMemory));
@@ -2054,7 +1966,6 @@ function assembleContext(
   };
 }
 
-/** Price the exact memory envelope and separators added to the existing user message. */
 function recalledMemoryTokenCost(content: AgentUserMessage["content"], turnContext: string, memory: string): number {
   return messageTokenCost(withUserContext(content, turnContext, memory))
     - messageTokenCost(withUserContext(content, turnContext, ""));
@@ -2164,7 +2075,6 @@ function groupConversationTurns(messages: AgentMessage[]): AgentMessage[][] {
   return turns;
 }
 
-/** 回合内剪枝的触发线：越过输入预算的这个比例就开始把旧工具结果换成占位符。 */
 const midTurnPruneThreshold = 0.7;
 const prunedToolResultMarker = "[earlier tool result compacted for this model step]";
 const archivedToolResultPathPattern = /\.biny\/tool-results\/tool-result-[0-9a-f]{64}\.json/u;

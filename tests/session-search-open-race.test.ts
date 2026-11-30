@@ -1,4 +1,3 @@
-/** 删除发生在 stat 与 open 之间时，历史搜索仍应返回其余有效会话。 */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { promises as fs } from "node:fs";

@@ -1,4 +1,3 @@
-/** 表格控件按当前可见数据复制、下载；界面效果仍由人工验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import React from "react";

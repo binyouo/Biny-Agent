@@ -9,7 +9,6 @@ import { McpToolHost } from "../src/extensions/mcp.js";
 function transportFixture(context: TestContext, close?: () => Promise<void>): string[] {
   const starts: string[] = [];
   const endpoint = (transport: StreamableHTTPClientTransport): string => (transport as unknown as { _url: URL })._url.pathname;
-  // Keep the real SDK handshake and host connection lifecycle; control only transport I/O.
   context.mock.method(StreamableHTTPClientTransport.prototype, "start", async function (this: StreamableHTTPClientTransport) {
     starts.push(endpoint(this));
   });
@@ -117,7 +116,6 @@ test("concurrent updates to one server retain the latest configuration", { timeo
     pending.push(host.configureServers(os.tmpdir(), configuration("https://configure-fixture.invalid/v2"), ["target"]));
     await closing;
     pending.push(host.configureServers(os.tmpdir(), configuration("https://configure-fixture.invalid/v3"), ["target"]));
-    // A separate server must remain independently configurable while target drains.
     const other = configuration("https://configure-fixture.invalid/other");
     other.extensions.mcp.other = other.extensions.mcp.target!;
     delete other.extensions.mcp.target;

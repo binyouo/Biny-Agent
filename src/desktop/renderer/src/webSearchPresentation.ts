@@ -1,17 +1,8 @@
-/**
- * WebSearch 工具结果的桌面端展示投影。
- *
- * 纯函数模块：把工具的 args/result 转换为搜索卡片视图模型，
- * 供 ToolActivity 渲染，也供 tests/desktop.test.ts 直接断言。
- */
-
 export interface WebSearchResultView {
   title: string;
   url: string;
-  /** 展示用域名（去掉 www. 前缀）。 */
   domain: string;
   snippet?: string;
-  /** 依次尝试的站点图标地址；全部失败后渲染首字母徽标。 */
   faviconCandidates: string[];
   fallbackLetter: string;
 }
@@ -64,10 +55,6 @@ function projectResult(value: unknown): WebSearchResultView | undefined {
   };
 }
 
-/**
- * 图标回退链：provider 自带 favicon → DuckDuckGo 图标服务 → Google s2。
- * favicon 由结果站点自行控制，只放行 https，避免渲染端向明文地址发请求。
- */
 function faviconCandidates(hostname: string, favicon: string | undefined): string[] {
   const candidates = [
     favicon && parseHttpUrl(favicon)?.protocol === "https:" ? favicon : undefined,

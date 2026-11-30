@@ -1,4 +1,3 @@
-/** HTML 文件默认阅读源码，运行需显式进入浏览器。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

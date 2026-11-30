@@ -171,7 +171,6 @@ test("failed preview append repairs from the current window and close drains que
   assert.deepEqual(repairedRows.map(row => args(row)), [{}, {}, { title: "Preview 3", html: "First recovered" }]);
   await repaired.close();
 
-  // Gate the real filesystem append while later previews supersede and evict queued inputs.
   let release!: () => void;
   let entered!: () => void;
   const gate = new Promise<void>(resolve => { release = resolve; });

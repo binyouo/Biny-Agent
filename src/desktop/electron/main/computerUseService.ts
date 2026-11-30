@@ -17,7 +17,6 @@ import { ComputerPreviewWindow } from "./ComputerPreviewWindow.js";
 import type { DesktopBrowserService } from "./DesktopBrowserService.js";
 import { createDesktopRemoteScreenHost, type AgentWindow } from "./remoteScreenHost.js";
 
-/** 授权引导用的浮层；停用服务时统一收掉。 */
 const guideOverlays = new Set<ComputerPermissionOverlay>();
 const nativeAppsSchema = z.object({ apps: z.array(z.object({
   pid: windowTargetSchema.shape.pid.optional(),
@@ -58,7 +57,6 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
   let nativeSourceEpoch = 0;
   let computerFrame: ComputerPreview | undefined; let computerError: string | undefined; let computerShown = false;
   let computerLabel = "电脑"; let computerApp: { pid: number; name: string } | undefined;
-  // Biny 最近获准操作的窗口；手机「电脑」面板默认看它。10 分钟没有新操作就视为结束。
   let agentWindow: (AgentWindow & { at: number }) | undefined;
   const sessionProjects = new Map<string, { projectId: string }>();
   const dismissed = new Map<string, number>();
@@ -218,7 +216,6 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
     const permission = z.enum(["granted", "denied", "unknown"]);
     const screen = process.platform === "darwin" ? systemPreferences.getMediaAccessStatus("screen") : undefined;
     const policy = await approvals.read();
-    // 「文件不在」和「还没启动」是两回事，别让用户去重装一个已经在的组件。
     let helperPresent = false;
     try { helperPresent = existsSync(driver.workerPath()); } catch { helperPresent = false; }
     const result: ComputerDiagnostics = {
@@ -227,9 +224,6 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
       strictApproval: policy.strictApproval, approvals: policy.apps, audit: controller.audit(), error: setupError, actionLimits: []
     };
     try {
-      // daemon 的 doctor 返回的是扁平字段（accessibility / screenRecording），
-      // 不是嵌套的 permissions 对象。之前这里要求嵌套形状，导致每次 parse 都抛，
-      // 于是 helper 明明在跑也一律报「组件不可用」。
       const data = z.object({
         version: z.string().optional(), uptime: z.number().optional(),
         focusGuard: z.enum(["armed", "unavailable"]).optional(),
@@ -239,7 +233,6 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
         ...result,
         sdkLoaded: true, runtimeReady: true,
         driverVersion: data.version, uptimeSeconds: data.uptime, focusGuard: data.focusGuard,
-        // daemon 自己的权限判断优先；它没报就沿用宿主进程的。
         permissions: {
           accessibility: data.accessibility ?? result.permissions.accessibility,
           screenRecording: data.screenRecording ?? result.permissions.screenRecording
@@ -293,7 +286,6 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
     if (!enabled) nativeSourceEpoch++;
     await updateConfig(configStore, undefined, current => ({ ...current, computer: { ...current.computer, previewEnabled: enabled } }));
     assertSender(event);
-    // Also retire admissions made while the preference write was pending.
     if (!enabled) nativeSourceEpoch++;
     if (enabled) dismissed.clear();
     controller.setPreview(enabled);
@@ -304,7 +296,6 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
   async function changeApproval(update: () => Promise<void>): Promise<ComputerDiagnostics> {
     clearNativeSources(); controller.authorizationChanged();
     const write = approvalWrites.then(update).finally(() => {
-      // Invalidate sources and admissions made while the approval write was pending too.
       clearNativeSources(); controller.authorizationChanged();
     });
     approvalWrites = write.catch(() => undefined);
@@ -323,15 +314,9 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
   ipcMain.handle(computerIpc.diagnostics, async event => { assertSender(event); return await diagnostics(); });
   ipcMain.handle(computerIpc.accessibility, async event => {
     assertSender(event);
-    // Only this explicit button requests AX. Passive refresh never requests either grant.
     if (process.platform !== "darwin") throw new Error("Accessibility setup is available on macOS only");
-    // 弹窗必须由守护进程发起：TCC 授的是发起调用的那个进程。在宿主里调
-    // isTrustedAccessibilityClient(true) 会把辅助功能授给 Electron 宿主，
-    // 而真正需要它的是独立签名的 helper —— 用户授完仍然不能用。
     await driver.grantAccessibility().catch(() => undefined);
     const result = await diagnostics();
-    // 系统弹窗被关掉、或用户在设置里找不到那一行时，把引导浮层指过去。
-    // 只在用户明确点了这个按钮之后才发生，不主动弹。
     if (result.permissions.accessibility !== "granted") {
       const overlay = new ComputerPermissionOverlay(undefined, { intervalMs: 1200 });
       guideOverlays.add(overlay);
@@ -374,7 +359,6 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
     const sourceEpoch = nativeSourceEpoch;
     const externalPreviewCurrent = (): boolean => {
       const status = controller.status();
-      // Stop takes effect before its saved intent; browser previews use a separate gate.
       return !closed && sourceEpoch === nativeSourceEpoch && status.state !== "disabled" && status.preview;
     };
     if (method === "computer_release") {
@@ -421,12 +405,9 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
   });
   return { controller, remoteScreen, close: async () => {
     closed = true; nativeSourceEpoch++; clearInterval(sourceTimer); for (const timer of pendingSources.values()) clearTimeout(timer); pendingSources.clear(); browser.attachPreviewActivity(undefined); sources.clear(); dismissed.clear(); sessionProjects.clear();
-    // Abort input before destroying the preview; a failing surface must not keep control alive.
     const cleanup: Promise<unknown>[] = [controller.disable()];
     try { preview.close(); } catch (error) { cleanup.push(Promise.reject(error)); }
-    // 授权引导浮层是「点一下才出现」的临时窗口，服务停用时必须一起收掉，
-    // 否则会一直浮在用户屏幕上。
-    for (const overlay of guideOverlays) { try { overlay.close(); } catch { /* 已经关掉了 */ } }
+    for (const overlay of guideOverlays) { try { overlay.close(); } catch {} }
     guideOverlays.clear();
     cleanup.push(driver.dispose(), ...[...probes].map(probe => probe.dispose()), ...intentWrites);
     const results = await Promise.allSettled(cleanup);

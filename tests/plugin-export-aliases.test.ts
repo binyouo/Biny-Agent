@@ -40,7 +40,6 @@ async function fixture(t: TestContext, format: Format, body: string, exports: st
     ? "export function getEvents() { return [...events]; }"
     : "module.exports.getEvents = () => [...events];";
   await writeFile(filepath, `${toolHelper}\n${body}\n${exports}\n${getEvents}\n`, "utf8");
-  // Use Node's actual module namespace, including its CommonJS named-export detection.
   const imported = await import(pathToFileURL(filepath).href) as ProbeModule;
   return { workspaceRoot, filename, imported };
 }

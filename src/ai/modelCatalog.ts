@@ -1,12 +1,3 @@
-/**
- * 模型目录拉取与解析。
- *
- * 各服务商的 `/models` 响应字段命名很不统一（下划线/驼峰、context_window/context_length
- * 等），这里把它们归一成 `ModelCatalogEntry`。解析对未知字段一律宽容：识别不了就留空，
- * 不抛错，避免一个模型的异常字段导致整份目录不可用。
- *
- * 这里只读取凭据用于请求，不写配置、不落盘 key。
- */
 import type { ModelLimits, ReasoningEffort, ThinkingLevelMap } from "../config/schema.js";
 import { inferReasoningEfforts } from "./capabilities.js";
 import { openAiCodexHeaders } from "./codexAuth.js";
@@ -31,7 +22,6 @@ export interface ModelCatalogFetchResult {
   lastModified?: number;
 }
 
-/** `/models` 非 2xx 时保留服务商的 HTTP 状态、地址和错误正文，供桌面端给出可行动提示。 */
 export class ModelCatalogRequestError extends Error {
   readonly statusCode: number;
   readonly url: string;
@@ -46,7 +36,6 @@ export class ModelCatalogRequestError extends Error {
   }
 }
 
-/** 带 HTTP 校验信息拉取目录，Provider Runtime 用它实现跨进程缓存复用。 */
 export async function fetchModelCatalogSnapshot(
   request: CatalogProviderRequest,
   signal?: AbortSignal,
@@ -60,22 +49,18 @@ export async function fetchModelCatalogSnapshot(
   const catalogEndpoint = codex && !/[?&]client_version=/u.test(endpoint)
     ? `${endpoint}${endpoint.includes("?") ? "&" : "?"}client_version=1.0.0`
     : endpoint;
-  // key 的取值顺序：配置里的明文 → 配置指定的环境变量 → provider 定义的默认环境变量。
   const apiKey = request.config.apiKey
     ?? (request.config.apiKeyEnv ? process.env[request.config.apiKeyEnv] : undefined)
     ?? (request.definition.apiKeyEnv ? process.env[request.definition.apiKeyEnv] : undefined);
   if (requiresModelCatalogApiKey(request, catalogEndpoint) && !apiKey) {
     throw new Error(`No credentials available for provider ${request.alias}.`);
   }
-  // 鉴权头按请求形状与鉴权方式统一决定（见 ai/providerRules.ts）；自定义头不能覆盖已配置的凭据。
   const authMode = request.config.authMode ?? request.definition.authModes[0];
   const wire = resolveProviderRequestRoute(undefined, request.config, request.definition).wire;
   const headers: Record<string, string> = codex
     ? { ...mergeProviderHeaders([request.config.headers], providerAuthHeaders("responses", "oauth-bearer", apiKey)), ...openAiCodexHeaders(apiKey), "content-type": "application/json" }
     : mergeProviderHeaders([request.config.headers], providerAuthHeaders(wire, authMode, apiKey));
   if (protocol === "anthropic") headers["anthropic-version"] = "2023-06-01";
-  // Anthropic validators describe one page, not the assembled catalog. Even a
-  // first-page 304 cannot prove that later pages (or an old partial cache) are current.
   const paginated = protocol === "anthropic";
   if (!paginated && validators.etag) headers["If-None-Match"] = validators.etag;
   if (!paginated && validators.lastModified) headers["If-Modified-Since"] = new Date(validators.lastModified).toUTCString();
@@ -94,7 +79,6 @@ export async function fetchModelCatalogSnapshot(
     requestSignal.throwIfAborted();
     const response = await requestFetch(pageEndpoint, { headers, signal: requestSignal });
     const notModified = response.status === 304;
-    // Only unpaginated protocols can reuse a cached body's validators.
     const responseValidators = paginated ? {} : {
       etag: response.headers.get("etag") ?? (notModified ? validators.etag : undefined),
       lastModified: httpTimestamp(response.headers.get("last-modified")) ?? (notModified ? validators.lastModified : undefined)
@@ -127,11 +111,9 @@ export async function fetchModelCatalogSnapshot(
     const next = new URL(catalogEndpoint);
     if (next.searchParams.has("before_id")) throw new Error("Model catalog reverse pagination (before_id) is not supported.");
     cursors.add(cursor);
-    // A continuation is an opaque query value, never a server-controlled URL.
     next.searchParams.set("after_id", cursor);
     pageEndpoint = next.href;
   }
-  // No prefix escapes to ProviderRuntime, so it cannot replace the previous cache.
   throw new Error(`Model catalog pagination is incomplete after ${maxModelCatalogPages} pages.`);
 }
 
@@ -154,26 +136,18 @@ async function readErrorPrefix(response: Response, signal: AbortSignal): Promise
     while (text.length < limit && !interrupted) {
       const chunk = await Promise.race([reader.read(), aborted]);
       if (chunk.done) { completed = !interrupted; break; }
-      // 单次响应块也可能很大，只解码足够形成显示前缀的字节。
       const bytes = chunk.value.subarray(0, (limit - text.length) * 4);
       text += decoder.decode(bytes, { stream: true }).slice(0, limit - text.length);
     }
-  } catch {
-    // 错误正文是尽力获取的诊断；读取尾部失败不能抹掉已收到的内容。
-  } finally {
+  } catch {} finally {
     text += decoder.decode().slice(0, limit - text.length);
     signal.removeEventListener("abort", onAbort);
-    // 取消由外部流决定何时完成，不能延迟原 HTTP 错误。
     if (!completed) void reader.cancel().catch(() => {});
     reader.releaseLock();
   }
   return text || undefined;
 }
 
-/**
- * 解析 `/models` 响应。响应体或条目形状不符合预期时跳过，不抛错，因此返回空数组既可能是
- * 「没有模型」也可能是「响应不认识」。
- */
 export function parseModelCatalog(
   value: unknown,
   provider: string,
@@ -187,18 +161,13 @@ export function parseModelCatalog(
       : isRecord(value) && Array.isArray(value.models)
         ? value.models
         : [];
-  // 用 flatMap 而不是 map+filter：无效条目直接返回空数组丢弃。
   return items.flatMap((item) => {
     if (!isRecord(item)) return [];
     const sources = modelMetadataSources(item);
     const visibility = stringValue(item.visibility)?.toLowerCase();
     if (visibility === "hide" || visibility === "hidden") return [];
     const slug = stringValue(item.slug);
-    // Google 风格的目录只给资源名（name: "models/gemini-x"）；从 name 取 id 时剥掉资源段，
-    // 让模型 id 保持可直接用于请求的形状。
     const resourceName = stringValue(item.name)?.replace(/^models\//u, "");
-    // 显式 id/model 是服务商真正用于请求的 ID，不能像 Google 的 resource name 一样
-    // 无条件剥掉 `models/`；只有从 name 取出的资源名才做归一化。
     const id = firstString(sources, ["id", "model"]) ?? resourceName ?? slug;
     if (!id) return [];
     const contextWindow = firstNumber(sources, [
@@ -275,7 +244,6 @@ export function parseModelCatalog(
 function requiresModelCatalogApiKey(request: CatalogProviderRequest, endpoint: string): boolean {
   if (request.config.modelsRequiresApiKey !== undefined) return request.config.modelsRequiresApiKey;
   if (request.definition.modelsRequiresApiKey !== undefined) return request.definition.modelsRequiresApiKey;
-  // OpenCode 的两个 Zen /models 端点是公开目录，聊天接口仍然可以继续要求 Key。
   if (isPublicOpenCodeCatalogEndpoint(endpoint)) return false;
   return request.config.requiresApiKey ?? request.definition.requiresApiKey;
 }
@@ -289,8 +257,6 @@ function isPublicOpenCodeCatalogEndpoint(endpoint: string): boolean {
   }
 }
 
-// 以下取值函数统一策略：类型不对或明显无意义（空串、非正整数）就返回 undefined，
-// 交给上层的 `??` 链继续尝试下一个字段名。
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -407,10 +373,6 @@ function firstNonNegativeInteger(sources: readonly Record<string, unknown>[], ke
   return undefined;
 }
 
-/**
- * 只在 modality 出现时返回 true。不返回 false 是故意的：`modalities` 缺项不代表不支持，
- * 返回 undefined 才能让上层继续按默认值处理。
- */
 function modalityCapability(modalities: unknown[], modality: string): boolean | undefined {
   return modalities.includes(modality) ? true : undefined;
 }

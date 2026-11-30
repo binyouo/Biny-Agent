@@ -1,4 +1,3 @@
-/** Chrome 边界：仅执行白名单操作；失去连接后不排队重放，网页确认框留给用户。 */
 import { performBrowserCommand } from "./commands.js";
 import { trackFrameEvent } from "./frames.js";
 
@@ -8,7 +7,6 @@ let retryDelay = 1000;
 let status = "未连接";
 let busy = false;
 let generation = 0;
-// attached 清空后，连续重连仍须等之前已开始的调试连接释放。
 let cleanup = Promise.resolve();
 const attached = new Set();
 const dialogs = new Set();
@@ -48,7 +46,6 @@ async function connect() {
       const result = await performBrowserCommand(chrome, command, { attached, dialogs, contexts, connected: () => current === socket && current.readyState === WebSocket.OPEN });
       if (current === socket && current.readyState === WebSocket.OPEN) current.send(JSON.stringify({ id: command.id, ok: true, result }));
     } catch (error) {
-      // 派发后的错误不能证明没有副作用；不让后续连接接收旧响应。
       if (current === socket && current.readyState === WebSocket.OPEN) current.send(JSON.stringify({ id: command.id, ok: false, unknown: mutation, error: String(error.message || "浏览器操作失败").slice(0, 1000) }));
     } finally { busy = false; }
   };
@@ -57,7 +54,6 @@ async function connect() {
     if (current !== socket) return;
     socket = undefined;
     setStatus("未连接：检查 Biny 是否运行，或重新复制配对地址。");
-    // 只重连通道，不重发命令。
     retry = setTimeout(() => void connect(), retryDelay);
     retryDelay = Math.min(retryDelay * 2, 30000);
     cleanup = Promise.all([cleanup, ...[...attached].map((tabId) => chrome.debugger.detach({ tabId }).catch(() => {}))]).then(() => undefined);

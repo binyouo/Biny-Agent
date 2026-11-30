@@ -110,7 +110,6 @@ test("已保存密钥只显示打码输入，不展示存储说明或删除入�
   assert.doesNotMatch(html, /已存入 macOS 钥匙串|修改后自动保存|删除已保存密钥|再次点击确认删除密钥/u);
 });
 
-/** Real component ownership only: no SettingsDraftProvider, App, or native IPC. */
 async function loginFixture(t: TestContext, modelCount?: number) {
   const restore: Array<() => void> = [];
   const forbidden: string[] = [];

@@ -11,7 +11,6 @@ test("辅助应用构建产物声明并包含可读取的应用图标，原生�
     for (const name of ["scripts", "build", "bin"]) await mkdir(path.join(directory, name));
     await copyFile("scripts/build-activity-sidecar.mjs", path.join(directory, "scripts/build-activity-sidecar.mjs"));
     await copyFile("build/icon.icns", path.join(directory, "build/icon.icns"));
-    // 只隔离编译和签名工具；实际运行打包脚本，核对生成的应用资源。
     await writeFile(path.join(directory, "bin/xcrun"), `#!/bin/sh
 while [ "$#" -gt 0 ]; do
   if [ "$1" = "-o" ]; then shift; touch "$1"; exit 0; fi

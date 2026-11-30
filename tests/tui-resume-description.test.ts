@@ -5,10 +5,6 @@ import { resolve } from "node:path";
 import { createContext, Script } from "node:vm";
 import ts from "typescript";
 
-// Source-only fixture: never initialize app.ts, a Runtime, session storage or a
-// terminal. Execute only the actual items.map arrow and sanitizer declaration.
-// Run with the candidate repository as cwd, including when this fixture is
-// emitted into a separate compiled/tests directory. Read the real source tree.
 function sourceFile(repositoryRelative: string): ts.SourceFile {
   const filePath = resolve(process.cwd(), repositoryRelative);
   return ts.createSourceFile(filePath, readFileSync(filePath, "utf8"), ts.ScriptTarget.ES2022, true, ts.ScriptKind.TS);
@@ -84,8 +80,6 @@ function createProjection(): (input: string, fileName?: string) => ProjectionRes
   }).outputText;
   new Script(compiled, { filename: "resume-description-pure-source.js" }).runInContext(context, { timeout: 1000 });
   return (input, fileName = "session.jsonl") => {
-    // All calls into the extracted product functions stay inside this bounded
-    // VM evaluation; no exported function is called from the host context.
     const summary = JSON.stringify({ fileName, firstUserMessage: input, updatedAt: "fixed-time" });
     const result: unknown = new Script(`(() => {
       const summary = Object.freeze(${summary});

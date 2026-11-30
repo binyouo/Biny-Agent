@@ -1,10 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// 深色界面的颜色与常用控件。中性色统一取同一冷灰色相，按层级逐级提亮：
-/// 页面底色 → 浮层/代码块 → Sheet → 控件 → 选中态；语义色只用于状态，不做装饰。
 enum Palette {
-    // 中性层级
     static let background = Color(hex: 0x111317)
     static let raised = Color(hex: 0x191C21)
     static let pageSheet = Color(hex: 0x1D2025)
@@ -18,11 +15,9 @@ enum Palette {
     static let traceLine = Color(hex: 0x2A2D33)
     static let controlBorder = Color.white.opacity(0.08)
     static let hairline = Color.white.opacity(0.08)
-    // 文字
     static let text = Color(hex: 0xF2F3F5)
     static let secondary = Color(hex: 0x8E929A)
     static let tertiary = Color(hex: 0x5F636B)
-    // 语义色
     static let blue = Color(hex: 0x5BA4EA)
     static let green = Color(hex: 0x4CC38A)
     static let amber = Color(hex: 0xF5A623)
@@ -37,7 +32,6 @@ extension Color {
     }
 }
 
-/// 44pt 圆形按钮：主页、列表与对话页顶栏共用。
 struct RoundButton: View {
     let systemImage: String
     var label: String
@@ -63,7 +57,6 @@ struct RoundButton: View {
     }
 }
 
-/// Sheet 顶部的胶囊按钮（完成）与圆形关闭按钮。
 struct DonePill: View {
     let action: () -> Void
     var body: some View {
@@ -78,7 +71,6 @@ struct DonePill: View {
     }
 }
 
-/// Biny 白兔头像；空闲时偶尔眨眼，系统减少动态效果时保持睁眼。
 struct BunnyAvatar: View {
     var size: CGFloat = 72
     var blinks = true
@@ -106,7 +98,6 @@ struct BunnyAvatar: View {
     }
 }
 
-/// 主机返回的 ISO 时间转成「3 周前」这样的相对时间。
 enum RelativeTime {
     private static let precise: ISO8601DateFormatter = {
         let formatter = ISO8601DateFormatter()

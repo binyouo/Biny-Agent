@@ -1,4 +1,3 @@
-/** Actual closure, verification, communication and SQLite; only Worker/provider execution is injected. */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";

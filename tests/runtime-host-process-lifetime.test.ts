@@ -1,5 +1,4 @@
 import { readyHostClient } from "./helpers/readyHostClient.js";
-/** 真实子进程与 IPC 断连测试；只用本地无网络模型配置，不执行模型请求。 */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtemp, rm, access } from "node:fs/promises";
@@ -44,7 +43,6 @@ for (const crash of [false, true]) {
     if (crash) launcher.kill("SIGKILL");
     else launcher.send("exit");
     await waitUntil(() => launcher.exitCode !== null || launcher.signalCode !== null);
-    // 必须跨过真实进程的空闲宽限，证明另一个客户端不会随启动者被杀。最长 300ms。
     await new Promise<void>((resolve) => setTimeout(resolve, 300));
     assert.equal(isProcessAlive(hostPid), true);
     assert.ok(await client.listSessions());
@@ -58,7 +56,6 @@ for (const crash of [false, true]) {
 
     try {
       await service.client.close();
-      // 常驻模式的契约就是跨过空闲窗口仍存活；等待上限 100ms，不以它证明退出成功。
       await new Promise<void>((resolve) => setTimeout(resolve, 100));
       assert.equal(isProcessAlive(service.process.pid!), true);
     } finally {

@@ -1,11 +1,5 @@
 import { summarizeToolOptimizations } from "../../../../session/toolOptimization.js";
 import { useChatResponseSettings } from "../chatResponseSettings.js";
-/**
- * 对话时间线：逐轮渲染用户消息、思考过程、助手回复和工具活动。
- *
- * 数据由 `buildSessionTimeline` 算好，这里只做渲染和局部交互（展开思考、复制、编辑重发、
- * 回滚文件等）。整体用 memo 包住，因为流式输出期间父组件会高频重渲染。
- */
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createPortal } from "react-dom";
 import type { PermissionResult } from "../../../../permission/PermissionManager.js";
@@ -43,7 +37,6 @@ interface MessageTimelineProps {
   skillDescriptions?: ReadonlyMap<string, string>;
   skillLabels?: ReadonlyMap<string, string>;
   pendingUserMessage?: PendingUserMessage;
-  /** Runtime snapshot 里当前会话的活动 run；live 回合丢了 run.started（状态停在 idle）时以它兜底。 */
   runtimeActiveRunId?: string;
   onPreviewFile(path: string): void;
   onOpenExternal(url: string): void;
@@ -55,18 +48,14 @@ interface MessageTimelineProps {
   compacting?: boolean;
   onRetry?(targetMessageId: string, input: string, attachments: AttachmentReference[], idempotencyKey: string): Promise<void>;
   onSwitchVersion?(messageId: string, direction: "prev" | "next"): Promise<void>;
-  /** 点「编辑」：把消息文本交给底部输入框，提交由 Composer 走 App 回调。 */
   onEditRequest?(turn: TimelineTurn): void;
-  /** 进行中的编辑重写：App 提交时置位，替换回合出现后由 App 清除。 */
   editInFlight?: { turnId: string; user: string; userMessageIndex?: number };
   onCreateBranch?(): void;
   onRollbackFiles?(turn: TimelineTurn): void;
-  /** 非暂停的可恢复中断（崩溃、长度上限、带进度的失败等）在最后一个回合下提供继续入口。 */
   recovery?: { canContinue: boolean; message: string; paused: boolean };
   onResume?(): Promise<void>;
 }
 
-/** 失败、阻塞和无正文的未完成回合在时间线内保留原因；重发新消息后仍能看出上一条为何没有回复。 */
 function turnOutcomeNotice(turn: Pick<TimelineTurn, "status" | "error" | "assistant">): string | undefined {
   if (turn.status === "failed") return generationErrorSummary(turn.error ?? "");
   if (turn.status === "blocked") return turn.error?.trim() || "本轮已阻塞，需要处理后再继续。";
@@ -99,7 +88,6 @@ interface QuoteSelectionOwner {
   endOffset: number;
 }
 
-/** live 回合的 id 是 runId；状态停在 idle 说明 run.started 被丢过，由 runtime 的活动 run 兜底。 */
 function turnIsRunning(turn: TimelineTurn, runtimeActiveRunId: string | undefined): boolean {
   if (turn.status === "running" || turn.status === "waiting_permission") return true;
   return runtimeActiveRunId !== undefined && ((turn.status === "idle" && turn.id === runtimeActiveRunId)
@@ -111,7 +99,6 @@ function christmasSeasonActive(now = new Date()): boolean {
     || now.getDate() === 24 && (now.getHours() > 18 || now.getHours() === 18 && now.getMinutes() >= 30));
 }
 
-/** A delivered user step owns its quote source even inside an assistant article. */
 function messageQuoteSource(markdown: Element | null | undefined): { element: HTMLElement; messageId: string } | undefined {
   const userSource = markdown?.closest<HTMLElement>('.execution-user-step[data-quote-source="user"]');
   if (userSource) {
@@ -124,14 +111,11 @@ function messageQuoteSource(markdown: Element | null | undefined): { element: HT
 }
 
 export const MessageTimeline = memo(function MessageTimeline({ localDecisions, sessionId, readOnly = false, externalAgent = false, projectId, turns, skillDescriptions, skillLabels, pendingUserMessage, runtimeActiveRunId, onPreviewFile, onOpenExternal, onReferenceMessage, onShowMessageReferences, onAddQuoteToConversation, onResolvePermission, thinking, compacting = false, onRetry, onSwitchVersion, onEditRequest, editInFlight, onCreateBranch, onRollbackFiles, recovery, onResume }: MessageTimelineProps): React.JSX.Element {
-  // 重试会先把目标之后的消息从视图中撤掉，再等待新回合流入；这里保留同样的乐观投影。
-  // 编辑的重写投影来自 App（editInFlight），提交入口在底部输入框，不经过本组件状态。
   const [optimisticRewrite, setOptimisticRewrite] = useState<OptimisticRewrite>();
   const [quoteSelection, setQuoteSelection] = useState<{ owner: QuoteSelectionOwner; top: number; left: number }>();
   const [addingQuote, setAddingQuote] = useState(false);
   const addingQuoteRef = useRef(false);
   const timelineRef = useRef<HTMLDivElement>(null);
-  // 关闭浮层不取消原生选区；只有新选择才重新唤起，滚动和延迟事件只更新几何。
   const dismissedQuoteSelection = useRef<{
     startContainer: Node; startOffset: number; endContainer: Node; endOffset: number; quote: string;
   } | undefined>(undefined);
@@ -203,9 +187,7 @@ export const MessageTimeline = memo(function MessageTimeline({ localDecisions, s
     dismissQuoteSelection();
     let selectionTimer: number | undefined;
     const scheduleSelectionUpdate = (): void => {
-      // 原生选区变化立即解除旧关闭状态；显示仍防抖，避免快速取消重选被合并成旧选区。
       if (!isDismissedQuoteSelection(window.getSelection())) dismissedQuoteSelection.current = undefined;
-      // 同步观察取消和重选；120 ms 防抖只延迟显示，不能合并两轮选区的归属。
       captureQuoteSelection();
       if (selectionTimer !== undefined) window.clearTimeout(selectionTimer);
       selectionTimer = window.setTimeout(updateQuoteSelection, 120);
@@ -217,7 +199,6 @@ export const MessageTimeline = memo(function MessageTimeline({ localDecisions, s
         dismissQuoteSelection();
       } else if (event.button === 0 && target instanceof Element && target.closest(".markdown-body")
         && !target.closest("a, button, input, textarea, select, [contenteditable='true']")) {
-        // 主动重新拖选同一段文字，也是一轮新选择。
         dismissedQuoteSelection.current = undefined;
         quoteSelectionOwnerRef.current = undefined;
       }
@@ -256,7 +237,6 @@ export const MessageTimeline = memo(function MessageTimeline({ localDecisions, s
     });
   }, []);
 
-  // 编辑投影与重试投影共用同一套渲染；编辑投影的清除（替换回合已出现）由 App 负责。
   const rewrite: OptimisticRewrite | undefined = useMemo(
     () => optimisticRewrite ?? (editInFlight
       ? { turnId: editInFlight.turnId, user: editInFlight.user, userMessageIndex: editInFlight.userMessageIndex, mode: "edit", settled: false }
@@ -326,7 +306,6 @@ export const MessageTimeline = memo(function MessageTimeline({ localDecisions, s
     }, pending.user)];
   }, [rewrite, turns]);
 
-  // 临时消息和确认事件共用消息 ID、回合结构与气泡节点，确认时只更新数据。
   const visibleTurns: TimelineTurn[] = pendingUserMessage && !hasRealPendingMessage
     ? [...displayedTurns, {
       id: pendingUserMessage.id,
@@ -342,12 +321,10 @@ export const MessageTimeline = memo(function MessageTimeline({ localDecisions, s
     }]
     : displayedTurns;
   const busy = compacting || thinking || Boolean(rewrite) || visibleTurns.some((turn) => turnIsRunning(turn, runtimeActiveRunId));
-  // 暂停由输入框的继续按钮承接；其他可继续的中断把入口放在出问题的回合下。
   const resumeAction = !busy && !readOnly && !externalAgent && onResume && recovery?.canContinue && !recovery.paused
     ? { message: recovery.message, onResume } : undefined;
   const lastTurnId = visibleTurns.at(-1)?.id;
   const christmasThread = christmasSeasonActive() && visibleTurns.some((turn) => turn.assistant.includes("<--Christmas-->"));
-  // 失败状态跟随对应消息，切会话、重启后仍可定位和重试。
   return (
     <div className="message-timeline" data-christmas={christmasThread ? "true" : undefined} ref={timelineRef} onMouseUp={updateQuoteSelection}>
       {visibleTurns.map((turn) => (
@@ -483,7 +460,6 @@ const Turn = memo(function Turn({
   skillDescriptions?: ReadonlyMap<string, string>;
   skillLabels?: ReadonlyMap<string, string>;
   projectId: string;
-  /** Runtime snapshot 里当前会话的活动 run；回合状态停在 idle 时以它兜底。 */
   runtimeActiveRunId?: string;
   turn: TimelineTurn;
   onPreviewFile(path: string): void;
@@ -529,13 +505,11 @@ const Turn = memo(function Turn({
     return onSwitchVersion(turn.assistantMessageId, direction);
   }, [onSwitchVersion, readOnly, turn.assistantMessageId]);
   const canRetry = Boolean(onRetry) && !externalAgent && !readOnly && !running && !busy && Boolean(turn.user && (turn.assistantMessageId ?? turn.userMessageId));
-  // 开始事件不证明收到过思考；等待由状态行展示，避免出现点开后为空的活动记录。
   const executionSteps = turn.steps.filter((step) => {
     if (step.kind === "reasoning") return step.notice || step.content.trim();
     if (step.kind === "assistant") return step.content.trim();
     return true;
   });
-  // 收尾的「修改文件」卡：只在本轮真正落定（非运行态）且存在完成写入/编辑时出现。
   const completedChangedFiles = useMemo(
     () => running ? [] : listChangedFiles(turn).filter((file) => file.status === "completed"),
     [running, turn]
@@ -543,7 +517,6 @@ const Turn = memo(function Turn({
   const emptyCompletedTurn = !running && turn.status === "completed" && !turn.assistant.trim()
     && !executionSteps.some((step) => step.kind === "reasoning" && step.notice === "compaction");
   const outcomeNotice = running ? undefined : turnOutcomeNotice(turn) ?? resumeAction?.message;
-  // 没有任何工具或正文进度的失败，继续与重试等价，只保留重试一个入口。
   const continueAction = !running && resumeAction && !(turn.status === "failed" && !turn.tools.length && !turn.assistant.trim())
     ? resumeAction.onResume : undefined;
   const retryAction = turn.status === "failed" && canRetry ? retry : undefined;
@@ -569,7 +542,6 @@ const Turn = memo(function Turn({
           time={turn.timestamp}
         />
       ) : null}
-      {/* 运行中保留状态反馈；结束后不凭空补出助手内容。 */}
       {running || executionSteps.length > 0 || turn.assistant.trim() || completedChangedFiles.length > 0 || emptyCompletedTurn ? (
       <article className="chat-message desktop-assistant-message" data-message-id={turn.assistantMessageId} data-sender="assistant" tabIndex={-1}>
         <div className="agent-response">
@@ -623,11 +595,9 @@ const Turn = memo(function Turn({
           />
         ) : null}
 
-
         </div>
       </article>
       ) : null}
-      {/* 失败原因是回合状态，不伪装成助手回复。 */}
       {outcomeNotice ? <TurnOutcomeNotice message={outcomeNotice} onContinue={continueAction} onRetry={retryAction} /> : null}
       {turn.savedMessages?.length ? <SavedMessageRecovery messages={turn.savedMessages} /> : null}
       {running && turn.pendingSteering?.length ? <section aria-label="待补充本轮" aria-live="polite">{turn.pendingSteering.map(message => <div key={message.messageId} className="user-message"><small className="steering-message-label">待补充本轮</small><div className="user-bubble">{message.content}</div></div>)}</section> : null}
@@ -647,7 +617,6 @@ function TurnOutcomeNotice({ message, onContinue, onRetry }: {
   const run = (action: () => Promise<void>): void => {
     if (pending) return;
     setPending(true);
-    // 失败原因由 App 的错误提示承接；这里只负责防重复点击。
     void action().catch(() => undefined).finally(() => setPending(false));
   };
   return (
@@ -663,7 +632,6 @@ function TurnOutcomeNotice({ message, onContinue, onRetry }: {
   );
 }
 
-/** 流式打字机版 Markdown：仅 reveal 新增量，历史/完结内容直出 */
 const TypewriterMarkdown = memo(function TypewriterMarkdown({ active, content, onOpenExternal, onPreviewFile, projectId }: {
   active: boolean;
   content: string;
@@ -700,14 +668,12 @@ export function ExecutionTimeline({ readOnly, keepActivitiesOpen = false,
   keepActivitiesOpen?: boolean;
   running: boolean;
   steps: TimelineStep[];
-  /** 轮次级思考耗时（秒）；纯思考段的「已思考 N 秒」兜底。 */
   thinkingSeconds?: number;
 }): React.JSX.Element {
   const entries = groupExecutionSteps(steps);
   return (
     <div className="execution-timeline">
       {entries.map((entry, index) => {
-        // 普通工具和思考聚合进活动段；委派与提问保留独立入口。
         if (Array.isArray(entry)) {
           return (
             <ActivitySegment
@@ -727,12 +693,10 @@ export function ExecutionTimeline({ readOnly, keepActivitiesOpen = false,
           return <SubagentActivity key={step.id} tool={step.tool} projectId={projectId} sessionId={sessionId} onPreviewFile={onPreviewFile} onOpenExternal={onOpenExternal} onResolvePermission={onResolvePermission} />;
         }
         if (step.kind === "reasoning") {
-          // 上下文压缩标记渲染为独立的压缩分隔条（居中药丸）。
           if (step.notice === "compaction") {
             const notice = step.compaction ?? parseCompactionNotice(step.status);
             return <CompactionDivider count={notice.count} key={step.id} savedTokens={notice.savedTokens} summary={step.content || undefined} projectId={projectId} onPreviewFile={onPreviewFile} onOpenExternal={onOpenExternal} />;
           }
-          // 孤立思考也走活动段（纯思考段：一枚头像 + 「已思考 N 秒」）。
           return (
             <ActivitySegment
               key={step.id}
@@ -767,13 +731,6 @@ export function ExecutionTimeline({ readOnly, keepActivitiesOpen = false,
   );
 }
 
-/**
- * 把连续的可聚合步骤（工具调用 + 思考）收成一组；其余步骤原样保留顺序。
- *
- * 思考不把工具组切断：reasoning 步骤与相邻 tool 步骤进同一个活动段。压缩标记
- * （notice === "compaction"）、委派、提问、assistant 正文/摘要、用户插话是分组断点。
- * 单个步骤也保留为活动段，使思考或工具调用与多步骤活动使用同一套展开行为。
- */
 function groupExecutionSteps(steps: TimelineStep[]): Array<TimelineStep | ActivitySegmentStep[]> {
   const grouped: Array<TimelineStep | ActivitySegmentStep[]> = [];
   for (const step of steps) {
@@ -825,14 +782,11 @@ function UserMessage({
   onReference?(): void;
   onShowReferences?(): void;
   projectId: string;
-  /** 消息时间（ISO 字符串）；存在时操作行前置 hover 揭示的日期感知时钟。 */
   time?: string;
   attachments?: AttachmentReference[];
 }): React.JSX.Element {
   const [animateEntry] = useState(pending);
-  // 更多菜单走 portal fixed 定位（与助手菜单共用 hook），内联渲染会把消息列表往下挤。
   const { open: menuOpen, position: menuPosition, anchorRef: moreAnchorRef, menuRef, toggle, close: closeMenu } = useAnchoredMenu({ width: 248, estimatedHeight: 196, align: "end" });
-  // 发送时追加给模型的附件清单不该原样显示，拆出来渲染成附件卡片。
   const message = useMemo(() => {
     const legacy = splitAttachmentReferences(content);
     return { text: legacy.text, attachments: attachments?.length ? attachments : legacy.attachments };
@@ -875,11 +829,6 @@ function plainTextFromMarkdown(content: string): string {
   return markdownPlainText(content);
 }
 
-/** 助手回复下方的操作条：
- *  复制/朗读/重新生成/更多 四个图标按钮 hover 揭示；日期感知时钟 + 运行指标
- *  （LLM 用时 / 首 token / 解码吞吐）常显。更多菜单与用量悬浮卡都走 portal
- *  fixed 定位：用量项悬停出详情卡（80ms 悬停意图防抖），结束原因带语义色点，
- *  复制成功后图标变勾并延迟收菜单。 */
 function AssistantActions({ projectId, sessionId, turn, skillDescriptions, skillLabels, content, timestamp, metrics, runMs, usage, finishReason, onCreateBranch, onReference, onShowReferences, onRegenerate, onSwitchVersion, versionIndex, versionCount }: {
   projectId?: string;
   sessionId?: string;
@@ -912,7 +861,6 @@ function AssistantActions({ projectId, sessionId, turn, skillDescriptions, skill
       { key: "ptc", label: "脚本筛选与聚合", value: `${optimization.ptcTokens.toLocaleString()} tokens` });
   }
   const tone = finishReason ? finishReasonTone(finishReason) : undefined;
-  // 更多菜单走 portal fixed 定位；条目数按需增减（用量/结束原因 + 分隔线），高度用于弹出方向判断。
   const menuItemCount = 5 + Number(Boolean(onReference)) + Number(Boolean(onShowReferences)) + (usageRows.length ? 1 : 0) + (finishReason ? 1 : 0) + ((usageRows.length || finishReason) ? 1 : 0);
   const { open: menuOpen, position: menuPosition, anchorRef: moreButtonRef, menuRef, toggle: toggleMenu, close: closeMenu } = useAnchoredMenu({ width: 248, estimatedHeight: menuItemCount * 28 + 8 });
   const usageItemRef = useRef<HTMLButtonElement>(null);
@@ -924,7 +872,6 @@ function AssistantActions({ projectId, sessionId, turn, skillDescriptions, skill
   const copyRequestRef = useRef<{ pending: boolean } | undefined>(undefined);
   const copyCloseTimerRef = useRef<number | undefined>(undefined);
 
-  // 菜单或回复更换后，旧写入可以完成，但不能更新新操作的反馈或收起新菜单。
   useEffect(() => {
     setCopiedKind(undefined);
     setCopyingKind(undefined);
@@ -936,13 +883,11 @@ function AssistantActions({ projectId, sessionId, turn, skillDescriptions, skill
     };
   }, [menuOpen, content, projectId, sessionId, turn.assistantMessageId]);
 
-  // 同一用户回合切换回复版本时操作条不会卸载，朗读必须跟随原回复结束。
   useEffect(() => () => {
     stopSpeechRef.current?.();
     stopSpeechRef.current = undefined;
   }, [content, projectId, sessionId, turn.assistantMessageId]);
 
-  // 悬浮卡定时器只在操作条卸载时清理，不随回复切换重置菜单交互。
   useEffect(() => () => {
     if (usageHideTimerRef.current !== undefined) window.clearTimeout(usageHideTimerRef.current);
   }, []);
@@ -970,7 +915,6 @@ function AssistantActions({ projectId, sessionId, turn, skillDescriptions, skill
     }, 80);
   }, [cancelUsageHide]);
 
-  // 用量悬浮卡贴用量菜单项右侧（放不下换左侧），垂直方向与条目居中对齐。
   const showUsagePopover = useCallback((): void => {
     if (!usageRows.length) return;
     cancelUsageHide();
@@ -984,7 +928,6 @@ function AssistantActions({ projectId, sessionId, turn, skillDescriptions, skill
     setUsagePopover({ top, left });
   }, [usageRows.length, cancelUsageHide]);
 
-  // 菜单收起时悬浮卡一并复位。
   useEffect(() => {
     if (menuOpen) return;
     cancelUsageHide();
@@ -1029,7 +972,6 @@ function AssistantActions({ projectId, sessionId, turn, skillDescriptions, skill
     }
     return parts.join(" · ");
   }, [runMs, metrics, timestamp]);
-  // 失败轮可能没有任何正文：复制/朗读无从作用，只保留重试、版本与更多菜单。
   const hasContent = content.trim().length > 0;
   const hasInfoSection = usageRows.length > 0 || Boolean(finishReason);
   return (
@@ -1144,7 +1086,6 @@ function AssistantActions({ projectId, sessionId, turn, skillDescriptions, skill
   );
 }
 
-/** 消息版本控件：箭头、当前版本/总版本，跟随回复操作条显示。 */
 function VersionSwitcher({ onSwitchVersion, versionIndex, versionCount }: {
   onSwitchVersion(direction: "prev" | "next"): Promise<void>;
   versionIndex: number;
@@ -1183,7 +1124,6 @@ function VersionSwitcher({ onSwitchVersion, versionIndex, versionCount }: {
   );
 }
 
-/** 用户消息里的附件：图片直接显示缩略图，其他类型退回成带文件名的卡片。 */
 function MessageAttachments({ attachments, projectId }: { attachments: AttachmentReference[]; projectId: string }): React.JSX.Element {
   return (
     <div className="message-attachments">
@@ -1194,12 +1134,6 @@ function MessageAttachments({ attachments, projectId }: { attachments: Attachmen
   );
 }
 
-/**
- * 消息"更多"菜单的开合与 fixed 定位：菜单通过 portal 挂到 document.body（脱离消息列表文档流，
- * 不会被滚动容器裁剪），打开时按锚点按钮的视口位置算坐标，下方放不下就向上弹；
- * 点击锚点/菜单以外、Esc、滚动或缩放窗口时收起。portal 不在组件 DOM 树内，
- * 外部点击判断必须显式比对锚点和菜单两个 ref。
- */
 function useAnchoredMenu({ width, estimatedHeight, align = "start" }: { width: number; estimatedHeight: number; align?: "start" | "end" }): {
   open: boolean;
   position: { direction: "up" | "down"; style: CSSProperties } | undefined;
@@ -1250,7 +1184,6 @@ function useAnchoredMenu({ width, estimatedHeight, align = "start" }: { width: n
     };
     const dismiss = (event: Event): void => {
       const target = event.target;
-      // 菜单自身滚动或工具日志自动滚动不应把正在操作的消息菜单强行关掉。
       if (target instanceof Node && (menuRef.current?.contains(target) || (target instanceof Element && target.closest(".message-context-submenu, .tool-output-surface, .chat-activity")))) {
         return;
       }

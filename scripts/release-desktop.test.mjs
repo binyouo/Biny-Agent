@@ -13,7 +13,6 @@ test("desktop release builds only Apple Silicon", () => {
   assert.deepEqual(workflow.jobs.build.strategy.matrix.include.map(entry => entry.arch), ["arm64"]);
 });
 
-// 执行发布工作流的真实检查；应用测试不覆盖无 Apple 凭据的显式发布。
 for (const [name, unsigned, tag, credentials, expected] of [
   ["unsigned Beta can build without Apple credentials", "true", "v0.0.1-beta.1", false, 0],
   ["unsigned stable release can build without Apple credentials", "true", "v0.0.1", false, 0],
@@ -30,7 +29,6 @@ for (const [name, unsigned, tag, credentials, expected] of [
   });
 }
 
-// 首次发布的版本可能已经写入包元数据，不能因版本未变而阻止创建首个 tag。
 test("prepare release accepts the current package version without changing it", () => {
   const prepare = parse(readFileSync(new URL("../.github/workflows/prepare-release.yml", import.meta.url), "utf8"));
   const update = prepare.jobs.prepare.steps.find(step => step.name === "Update package version").run;
@@ -48,7 +46,6 @@ test("prepare release accepts the current package version without changing it", 
   }
 });
 
-// 未配置的 GitHub Secrets 会成为空环境变量，打包器仍会把空证书路径解析为工作目录。
 test("unsigned packager does not receive empty signing credential variables", () => {
   const build = workflow.jobs.build.steps.find(step => step.name === "Build macOS package").run.replaceAll("${{ matrix.arch }}", "arm64");
   const cwd = mkdtempSync(path.join(os.tmpdir(), "biny-release-packager-"));

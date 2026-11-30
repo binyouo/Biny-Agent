@@ -1,4 +1,3 @@
-/** Local registry JSON and deferred fetch/file operations; no plugin is installed or executed. */
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import os from "node:os";
@@ -121,7 +120,6 @@ test("request order survives delayed workspace identity lookup", async (t) => {
     return await realpath(...args);
   });
   const old = h.service.pluginRegistry("project", true);
-  // On the baseline there is no identity lookup; observe whichever first step occurs.
   const firstFetch = h.nextFetch();
   const firstStep = await Promise.race([started.promise.then(() => "identity" as const), firstFetch]);
   const latest = h.service.pluginRegistry("project", true);
@@ -179,8 +177,6 @@ for (const rejectOlderWrite of [false, true]) {
     const h = await fixture(t); const directory = await h.project("project"); await h.seed(directory, "seed");
     const biny = path.join(directory, ".biny"); const pluginRoot = path.join(biny, "plugins");
     const cacheFile = path.join(pluginRoot, "registry-cache.json");
-    // Only cache writes are virtual, so every step after fetch is a resolved
-    // microtask except the explicit older-commit barrier. No elapsed-time wait.
     const stats = new Map(await Promise.all([biny, pluginRoot, cacheFile].map(async file => [file, await fs.lstat(file)] as const)));
     const lstat = fs.lstat; const open = fs.open; const rename = fs.rename; const readFile = fs.readFile; const rm = fs.rm;
     let cached = await fs.readFile(cacheFile, "utf8"); const staged = new Map<string, string>();

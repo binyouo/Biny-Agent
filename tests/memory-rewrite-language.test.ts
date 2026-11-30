@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** 自动记忆查询改写经过实际 Session 入口，并用确定性向量验证跨语言召回。 */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, } from "node:fs/promises";
 import os from "node:os";
@@ -29,7 +28,6 @@ try {
   config.context.memory.generateMemories = false;
   config.context.memory.queryRewrite = true;
   config.context.memory.maxRecalled = 1;
-  // 改写与召回只走注入的 fixture 模型；清空默认目录，避免宿主环境里的真实凭据接管辅助模型选择。
   config.providers = {};
   config.models = {};
   let rewritePrompt = "";
@@ -80,7 +78,6 @@ try {
     } finally {
       index.close();
     }
-    // 只替代外部 embedding 模型；Session、改写请求、事实库和 SQLite 向量搜索均走真实链路。
     const service = (agent as unknown as { memoryEmbeddingService: { embeddingRuntime: () => Promise<EmbeddingModelRuntime | undefined> } }).memoryEmbeddingService;
     service.embeddingRuntime = async () => runtime;
     const recalled = await agent.searchMemory("我做什么工作", [], { limit: 2 });

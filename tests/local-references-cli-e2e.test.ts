@@ -1,4 +1,3 @@
-/** ref CLI 的文本与 JSON 入口复用引用库。 */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdtemp, mkdir, realpath, rm, writeFile } from "node:fs/promises";

@@ -1,5 +1,4 @@
 import { testModel } from "./helpers/model.js";
-/** A nonempty invalid selector answer must not poison the semantic no-match cache. */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { z } from "zod";

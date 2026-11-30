@@ -22,7 +22,6 @@ function deferred<T>() {
 
 for (const failures of [...Array.from({length:8}, (_,i) => i), -1, -2, -3, -4]) {
 test(`context opt-out survives write failures ${failures}`, async t => {
-      // Mount the production component; adapt only IPC, DOM facilities and assets.
       const unexpected: string[] = [];
       const saved = new Map<string, PropertyDescriptor | undefined>();
       const resources: {
@@ -211,7 +210,6 @@ test(`context opt-out survives write failures ${failures}`, async t => {
           });
         }
       } else if (failures === -1) {
-        // Main settings window commits opt-out while QuickChat stays mounted.
         intercept.mock.restore();
         const settingsContainer = w.document.createElement("div");
         w.document.body.append(settingsContainer);
@@ -237,7 +235,7 @@ test(`context opt-out survives write failures ${failures}`, async t => {
       }
       if (failures === -4) {
         assert.equal(calls.length, 0);
-        await toggle(); // local opt-out while authoritative read is pending
+        await toggle();
         await act(async () => readGate.resolve({...store.quickChatSettings(), injectScreenContext:true}));
         for (let spin=0; !settingGates[0] && spin<1000; spin++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 2)); });
         await act(async () => { settingGates[0]!.reject(new Error("WRITE FAILED")); await writes[0]!.catch(() => undefined); });

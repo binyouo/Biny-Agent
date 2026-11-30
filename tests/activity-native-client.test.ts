@@ -1,4 +1,3 @@
-/** 真实 daemon/socket 验证持久连接、共享连接地址和并发请求 ID 路由。 */
 import assert from 'node:assert/strict';
 import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import path from 'node:path';

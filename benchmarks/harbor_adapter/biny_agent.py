@@ -65,9 +65,6 @@ class BinyAgent(BaseAgent):
         self._validate_model_binding()
         attachments = await self._image_attachments(instruction, environment)
         command = self._run_command(instruction, attachments)
-        # Harbor 在外层 deadline 到达时会取消整个 run；先记录启动事实，避免超时样例只剩
-        # 一个空 AgentContext。若 BINY_AGENT_DIR 位于 /logs/agent 下，对应 session 也会随
-        # Harbor agent logs 一起持久化，便于区分慢模型、循环执行和工具阻塞。
         existing_metadata = dict(context.metadata or {})
         existing_metadata["biny"] = {
             "status": "running",
@@ -187,8 +184,6 @@ class BinyAgent(BaseAgent):
             raise RuntimeError("BINY_RUN_LOG_DIR must be an absolute path.")
         stdout_path = shlex.quote(f"{log_dir.rstrip('/')}/biny.stdout")
         stderr_path = shlex.quote(f"{log_dir.rstrip('/')}/biny.stderr")
-        # environment.exec 会缓存子进程输出；Harbor 外层超时取消 exec 时，缓存内容无法返回。
-        # 先写到持久日志目录，正常结束后再回放，既保留原有 JSON 解析，也让超时样例留下诊断。
         return (
             f"mkdir -p {shlex.quote(log_dir)} && "
             f"{command} > {stdout_path} 2> {stderr_path}; "
@@ -248,9 +243,6 @@ class BinyAgent(BaseAgent):
         return parsed
 
     def _timeout_seconds(self) -> int:
-        # 外层 Harbor exec 的 deadline 要和 Biny/任务的长命令 deadline 分开配置。
-        # 优先使用专门的 adapter deadline，避免把默认的短运行时配置误当成
-        # 整个 trial 的命令执行上限。
         value = self._env("BINY_AGENT_EXEC_TIMEOUT_SEC") or self._env("BINY_TIMEOUT_SEC")
         if value is None:
             return 5_400

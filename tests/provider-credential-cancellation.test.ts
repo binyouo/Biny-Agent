@@ -1,4 +1,3 @@
-/** Shared credential preparation belongs to all live callers, including callers without a signal. */
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentModel } from "../src/agent/core/types.js";
@@ -18,7 +17,6 @@ for (const cancelledCaller of [0, 1]) {
       const requests = signals.map((signal) => f.request(signal));
       const cancelled = assert.rejects(requests[cancelledCaller]!, (error: unknown) => error === reason);
       const survivor = requests[1 - cancelledCaller]!;
-      // Observe failures immediately; the survivor is also awaited below for its full result.
       void survivor.catch(() => undefined);
       try {
         await boundary(f.refreshStarted.promise, Promise.all(requests));

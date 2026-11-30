@@ -7,27 +7,16 @@ import type { PermissionMode } from "../permission/PermissionManager.js";
 import type { UsageSummary } from "../session/metadata.js";
 import type { ModelRequestSummary } from "../observability/modelRequests.js";
 export interface RunCommandOptions {
-  /** 已在 Biny 配置中的模型 alias；不接受裸 provider model ID。 */
   model?: string;
-  /** 覆盖本次运行的 hard step limit。 */
   maxSteps?: number;
-  /** 覆盖本次运行的 soft step limit。 */
   softSteps?: number;
-  /** 覆盖本次运行的权限模式。 */
   permissionMode?: PermissionMode;
-  /** 无交互运行；会关闭 critical confirmation，并自动批准权限请求。 */
   headless?: boolean;
-  /** 只输出一行 JSON，并允许非 completed 的 agent 终态交给外部 verifier 判定。 */
   json?: boolean;
-  /** 在 Runtime Host 中创建独立 worktree session。 */
   isolated?: boolean;
-  /** 随首条用户消息发送给模型的工作区图片路径。 */
   attachment?: string[];
-  /** 确定性产物验收契约 JSON；省略时显式报告未验收。 */
   verification?: string;
-  /** 外部执行环境提供的 Unix 毫秒绝对截止时间。 */
   deadlineAtMs?: number;
-  /** 为检查、落盘和回报保留的时间预算。 */
   finalizationReserveMs?: number;
 }
 
@@ -72,8 +61,6 @@ export function createRunConfigStore(
       const config = await base.load(requestedWorkspaceRoot);
       return applyRunConfig(config, options);
     },
-    // --model/--permission-mode/--headless 只覆盖本次运行；持久化写入必须走下面的
-    // versioned 接口，才能在保存 OAuth 等真实配置更新时剥离这些临时覆盖。
     save: async () => {
       throw new Error("Run configuration overrides must be saved with a versioned update.");
     },
@@ -265,7 +252,6 @@ function validateStepLimit(name: string, value: number | undefined): void {
   }
 }
 
-/** Throwing here lets the CLI composition root set a non-zero exit status. */
 export function assertCompletedCliRun(outcome: AgentTurnOutcome): void {
   if (outcome.status === "completed") return;
   const detail = outcome.error ?? `Agent task stopped with ${outcome.stopReason} after ${String(outcome.steps)} steps.`;

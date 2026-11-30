@@ -1,4 +1,3 @@
-/** Slash command 的结构化结果浮层。 */
 import { useEffect, useState } from "react";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import type { DesktopSlashResult } from "../../../../protocol.js";
@@ -10,7 +9,6 @@ export function SlashResultOverlay({
   result?: DesktopSlashResult;
   onClose(): void;
 }): React.JSX.Element | null {
-  // Dialog 退场期间 result 已被清空，保留上一次内容直到组件完成关闭。
   const [lastResult, setLastResult] = useState<DesktopSlashResult>();
   useEffect(() => {
     if (result) setLastResult(result);

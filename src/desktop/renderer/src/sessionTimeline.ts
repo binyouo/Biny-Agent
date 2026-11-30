@@ -2,17 +2,6 @@ import { confirmedLoadedSkill, scopeHistoricalLoadedSkills } from "./loadedSkill
 import { appendCommandOutput } from "./commandOutput.js";
 import type { ToolOptimization } from "../../../session/toolOptimization.js";
 import { toolDisplayName } from "../../../tools/presentation.js";
-/**
- * 会话时间线构建。
- *
- * 把两路事件合成界面用的「一问一答」轮次：`events` 是已落盘的历史事件，`liveEvents` 是本轮
- * 正在进行的实时事件。
- *
- * 关键难点是去重——实时事件先发出、随后才被写进 session，直接拼接会让同一轮出现两次。
- * `historicalPrefix` 负责找出历史里与首条实时用户消息对应的那条，从那里截断。
- *
- * 这里只做数据整形，不含任何渲染逻辑，方便单独测试。
- */
 import type { ToolInputDisplay, ToolUpdate } from "../../../tools/types.js";
 import type { CommittedFileChange } from "../../../tools/file/fileChange.js";
 import { parseFileChange } from "../../../tools/file/fileChange.js";
@@ -54,7 +43,6 @@ export interface TimelineCommand {
   cwd?: string;
   stdout: string;
   stderr: string;
-  /** 实时展示仅保留末尾；完整内容仍在所属工具的 updates 中。 */
   stdoutTruncated?: boolean;
   stderrTruncated?: boolean;
   exitCode?: number;
@@ -96,7 +84,6 @@ export interface TimelineReasoningStep {
   startedAt?: string;
   durationMs?: number;
   completed?: boolean;
-  /** 上下文压缩标记：渲染为独立的压缩通知行而非思考行。 */
   notice?: "compaction";
   compaction?: { count?: number; savedTokens?: number };
 }
@@ -105,9 +92,7 @@ export interface TimelineAssistantStep {
   kind: "assistant";
   id: string;
   content: string;
-  /** 正文流已结束；用于区分流式回复与等待下一步的空档。 */
   completed?: boolean;
-  /** 工具前的完整公开正文，保留原位置与格式，不计入最终 assistant 正文。 */
   summary?: boolean;
 }
 
@@ -120,7 +105,6 @@ export interface TimelineToolStep {
 export interface TimelineUserStep {
   kind: "user";
   id: string;
-  /** Canonical delivered user identity. */
   messageId: string;
   content: string;
   attachments?: AttachmentReference[];
@@ -142,7 +126,6 @@ export interface TimelineTurn {
   savedMessages?: SavedQueuedMessage[];
   userAttachments?: AttachmentReference[];
   recoveryOnly?: boolean;
-  /** 已落盘的主回合模型请求；旧记录缺失时不推算。 */
   modelRequests?: TimelineModelRequest[];
   preparationStage?: import("../../../agent/context/types.js").PreparationStage;
   id: string;
@@ -154,7 +137,6 @@ export interface TimelineTurn {
   versionSlotId?: string;
   versionIndex?: number;
   versionCount?: number;
-  /** 实时重新生成尚未落盘时，用目标消息把新 run 合并回原 turn。 */
   retryOfMessageId?: string;
   reasoning: string;
   reasoningStatus?: string;
@@ -164,7 +146,6 @@ export interface TimelineTurn {
   capabilitySelection?: AgentCapabilitySelection;
   memoryInjectedCount?: number;
   memoryInjectedSummaries?: string[];
-  /** 本轮自动记忆召回的降级原因；存在时回复上下文行应提示用户。 */
   memoryRecallDegraded?: string;
   status: TimelineRunStatus;
   model?: AgentRunModel;
@@ -175,17 +156,11 @@ export interface TimelineTurn {
   usage?: SessionUsage;
   timestamp?: string;
   resumable?: boolean;
-  /** 本轮首个模型输出增量（reasoning/assistant delta）的时间戳；用于首 token 延迟。 */
   firstTokenAt?: string;
-  /** 本轮开始时间（run.started）；终态事件会覆盖 `timestamp`，TTFT 必须锚定它。 */
   startedAt?: string;
-  /** 首 token 延迟（firstTokenAt − startedAt），实时轮次在终态时计算。 */
   ttftMs?: number;
-  /** 解码耗时（durationMs − ttftMs），实时轮次在终态时计算。 */
   decodeMs?: number;
-  /** 解码 token 数（usage.outputTokens），实时轮次在终态时计算。 */
   decodeTokens?: number;
-  /** Turn 结束原因（provider 原始 finishReason 优先，缺省用归一化 stopReason）；驱动消息菜单里的色点展示。 */
   finishReason?: string;
 }
 
@@ -198,7 +173,6 @@ export interface TimelineChangedFile {
 type LiveTextDelta = Extract<AgentHostEvent, { type: "reasoning.delta" | "assistant.delta" }>;
 const liveTextChunkCharacters = 16 * 1024;
 
-/** 小块归并保留完整文本，也限制增量投影校验前缀时需要扫描的长度。 */
 export function mergeLiveTimelineEvent(previous: AgentHostEvent | undefined, next: AgentHostEvent): LiveTextDelta | Extract<AgentHostEvent, { type: "tool.input" }> | undefined {
   if (next.type === "tool.input" && previous?.type === "tool.input" && previous.sessionId === next.sessionId
     && previous.runId === next.runId && previous.toolCallId === next.toolCallId && previous.tool === next.tool) return { ...next, timestamp: previous.timestamp };
@@ -221,17 +195,14 @@ export function appendLiveTimelineEvents(current: AgentHostEvent[], events: Agen
   return result;
 }
 
-/** 归并连续文本增量；工具、运行和会话边界仍按原序保留。 */
 export function liveTimelineEvents(events: AgentHostEvent[]): AgentHostEvent[] {
   return appendLiveTimelineEvents([], events);
 }
 
-/** 合并实时思考增量；终态刷新后仍会从 session 回放同一份完整内容。 */
 function appendLiveReasoning(existing: string, next: string): string {
   return next ? existing + next : existing;
 }
 
-/** 完全空的轮次（只有元信息、没有任何可展示内容）不进时间线。 */
 function isVisibleTimelineTurn(turn: TimelineTurn): boolean {
   return Boolean(turn.user || turn.assistant || turn.steps.length || turn.tools.length || turn.error || turn.savedMessages?.length || turn.pendingSteering?.length);
 }
@@ -257,8 +228,6 @@ function manualCheckpointTurn(checkpoint: Extract<SessionEvent, { type: "context
   return turn;
 }
 
-/** 合成完整时间线；末尾过滤掉完全空的轮次（只有元信息、没有任何可展示内容）。 */
-// 通知保留在消息树中；仅在展示时跳过，避免切断 canonical 祖先链。
 function isSubagentNotice(event: SessionEvent): boolean {
   return event.type === "user_message"
     && Boolean(event.messageId?.startsWith("worker:") || event.messageId?.startsWith("task-result:"))
@@ -271,7 +240,6 @@ export function buildSessionTimeline(events: SessionEvent[], liveEvents: AgentHo
   const historicalTurns = hasVersionMetadata(history)
     ? buildVersionedHistoricalTurns(history)
     : buildHistoricalTurns(history);
-  // 实时轮次的用户消息序号要接着历史的算，「编辑消息」功能依赖这个序号定位。
   const historicalUserMessages = history.filter((event) => event.type === "user_message" && !event.auditOnly && !isSubagentNotice(event)).length;
   const liveTurns = buildLiveTurns(liveEvents, historicalUserMessages).map(attachLiveRequestMetrics(events));
   return appendSavedMessageRecovery(mergeLiveRetryTurns(historicalTurns, liveTurns, activeSessionMessageIds(events)), savedQueuedMessages(events), liveTurns)
@@ -313,7 +281,6 @@ function appendSavedMessageRecovery(turns: TimelineTurn[], saved: SavedQueuedMes
   return result;
 }
 
-/** 旧 session 和旧 Host 事件里可能残留内部通知块，时间线只投影公开正文。 */
 function publicTimelineStep(step: TimelineStep): TimelineStep {
   if (step.kind !== "assistant") return step;
   const content = publicAssistantMessage(step.content).trimEnd();
@@ -323,12 +290,10 @@ function publicTimelineStep(step: TimelineStep): TimelineStep {
 function publicTimelineTurn(turn: TimelineTurn, steps = turn.steps.map(publicTimelineStep)): TimelineTurn {
   const assistant = publicAssistantMessage(turn.assistant).trimEnd();
   let changed = assistant !== turn.assistant || steps.some((step, index) => step !== turn.steps[index]);
-  // 工具前说明与最终答复完全相同时只保留答复；不同的进度说明和真实工具事件不受影响。
   const visibleSteps = turn.status === "completed" && assistant
     ? steps.filter((step) => !(step.kind === "assistant" && step.summary && step.content.trim() === assistant.trim()))
     : steps;
   changed ||= visibleSteps.length !== steps.length;
-  // 发布公开快照，不能修改增量 fold 的累积文本，否则分片标签会失去前缀而泄漏后半段。
   return changed ? { ...turn, assistant, steps: visibleSteps } : turn;
 }
 
@@ -343,21 +308,6 @@ function hasVersionMetadata(events: SessionEvent[]): boolean {
   ));
 }
 
-/**
- * 找出历史事件中应当保留的前缀，避免与实时事件重复。
- *
- * 实时事件先发出、随后才写进 session，直接拼接会让同一回合出现两次，所以要在历史里找到
- * 当前运行的起点并从那里截断。对齐按可靠性递减的三级进行，任一级命中即返回：
- *
- * 1. messageId：实时 message.user 与落盘 user_message 共用同一消息 ID，时钟偏差、
- *    事件重发都不影响；
- * 2. 内容 + 时间：老会话可能没有 messageId，退回内容匹配——实时先于落盘发出，只有时间
- *    不早于实时消息的记录才可能是「同一条」，更早的同样内容必须留在历史里。内容比较用
- *    `publicUserMessage`，因为落盘的内容可能带 harness 脚手架；
- * 3. runId：以上都失配（渲染端丢过 message.user、或时钟偏差盖过了内容兜底）时，历史里
- *    任何属于实时 runId 的事件都来自当前运行。锚点缺失时实时回合没有用户消息，历史里的
- *    user_message 要保留下来承担气泡。
- */
 function historicalPrefix(events: SessionEvent[], liveEvents: AgentHostEvent[]): SessionEvent[] {
   const firstLiveUser = liveEvents.find((event): event is Extract<AgentHostEvent, { type: "message.user" }> => event.type === "message.user");
   if (firstLiveUser) {
@@ -396,7 +346,6 @@ function buildHistoricalTurns(events: SessionEvent[]): TimelineTurn[] {
   return scopeHistoricalLoadedSkills(events, createHistoricalTimelineFold(events).append(events));
 }
 
-/** Execution evidence attaches to the first call with an ID, unlike tool results. */
 function createHistoricalToolLookup(): (turn: TimelineTurn, id: string) => TimelineTool | undefined {
   const indexes = new WeakMap<TimelineTurn, { count: number; firstById: Map<string, TimelineTool> }>();
   return (turn, id) => {
@@ -405,8 +354,6 @@ function createHistoricalToolLookup(): (turn: TimelineTurn, id: string) => Timel
       index = { count: 0, firstById: new Map() };
       indexes.set(turn, index);
     }
-    // Historical folds only append tools. Index lazily so histories without execution
-    // evidence pay no indexing cost, and incremental appends retain their prior work.
     while (index.count < turn.tools.length) {
       const tool = turn.tools[index.count++]!;
       if (!index.firstById.has(tool.id)) index.firstById.set(tool.id, tool);
@@ -586,7 +533,6 @@ interface HistoricalVersionRecord {
   eventIndex: number;
 }
 
-/** 新消息树的历史投影：同一 user turn 下只展示活动版本，工具事件按 runId 回填。 */
 function buildVersionedHistoricalTurns(events: SessionEvent[]): TimelineTurn[] {
   const appendAssistant = createHistoricalAssistantAppender();
   const appendModelRequest = createHistoricalModelRequestAppender();
@@ -803,17 +749,6 @@ function buildVersionedHistoricalTurns(events: SessionEvent[]): TimelineTurn[] {
   return scopeHistoricalLoadedSkills(events, turns);
 }
 
-/**
- * 实时事件的可增量折叠器。
- *
- * 实时事件以 `runId` 归属轮次、以 `toolCallId` 归属工具，所以这里用 Map 建索引，`order`
- * 单独记录出现顺序（Map 的插入序不适合在后续补写时依赖）。
- * `activeReasoning` / `activeAssistant` 保存当前正在流式追加的步骤，增量内容要续写而不是新建。
- *
- * 状态在闭包里只建一次：`apply` 逐个吸收事件，`snapshot` 产出当前轮次数组。增量复用的关键在
- * `snapshot`——自上次快照以来没有被事件触及的轮次/工具直接复用上次发布的对象引用，被触及的才克隆，
- * 这样 React.memo 能跳过没有变化的子树（ToolActivity 按 `tool` 引用记忆）。
- */
 interface LiveTimelineFold {
   apply(event: AgentHostEvent): void;
   snapshot(): TimelineTurn[];
@@ -823,16 +758,13 @@ function createLiveTimelineFold(initialUserMessageIndex: number): LiveTimelineFo
   const turns = new Map<string, TimelineTurn>();
   const order: string[] = [];
   const toolMaps = new Map<string, Map<string, TimelineTool>>();
-  // Counts belong to this fold, including retry notices and removal of empty assistant steps.
   const stepCounts = new Map<string, { reasoning: number; assistant: number }>();
   const activeReasoning = new Map<string, TimelineReasoningStep>();
   const activeAssistant = new Map<string, TimelineAssistantStep>();
   let userMessageIndex = initialUserMessageIndex;
-  /** 自上次 snapshot 以来被事件触及的轮次/工具；决定哪些对象需要发布新引用。 */
   const dirtyTurns = new Set<string>();
   const dirtyTools = new Set<string>();
   const dirtySteps = new Set<TimelineStep>();
-  /** 上次 snapshot 对外发布的对象；未变化的轮次/工具原样复用，保持引用稳定。 */
   const publishedTurns = new Map<string, TimelineTurn>();
   const publishedTools = new Map<string, TimelineTool>();
   const publishedSteps = new WeakMap<TimelineStep, TimelineStep>();
@@ -884,12 +816,10 @@ function createLiveTimelineFold(initialUserMessageIndex: number): LiveTimelineFo
     activeReasoning.delete(runId);
   };
 
-  /** 记录本轮首个输出增量时间（首个 reasoning/assistant delta），TTFT 的分子。 */
   const noteFirstToken = (turn: TimelineTurn, timestamp: string): void => {
     if (!turn.firstTokenAt) turn.firstTokenAt = timestamp;
   };
 
-  /** 终态结算：从已记录的时间戳与 usage 派生 TTFT / 解码耗时 / 解码 token。 */
   const settleMetrics = (turn: TimelineTurn): void => {
     const start = Date.parse(turn.startedAt ?? turn.timestamp ?? "");
     const firstToken = turn.firstTokenAt ? Date.parse(turn.firstTokenAt) : Number.NaN;
@@ -1223,7 +1153,6 @@ function createLiveTimelineFold(initialUserMessageIndex: number): LiveTimelineFo
           publishedTools.set(tool.id, next);
           return next;
         });
-      // 工作对象继续吸收增量；公开步骤只在内容变化时重新投影，历史正文不随每个 token 再解析。
       const nextSteps = working.steps.map((step) => {
         const previousStep = publishedSteps.get(step);
         const tool = step.kind === "tool" ? publishedTools.get(step.tool.id)! : undefined;
@@ -1261,7 +1190,6 @@ function buildLiveTurns(events: AgentHostEvent[], initialUserMessageIndex: numbe
   return fold.snapshot();
 }
 
-/** 重新生成没有新的 user 事件，实时 assistant 需要替换原回答所在的视觉位置。 */
 function mergeLiveRetryTurns(history: TimelineTurn[], live: TimelineTurn[], activeIds: ReadonlySet<string>): TimelineTurn[] {
   const result = [...history];
   for (const liveTurn of live) {
@@ -1292,23 +1220,13 @@ function mergeLiveRetryTurns(history: TimelineTurn[], live: TimelineTurn[], acti
       versionIndex: target.versionCount ?? 1,
       versionCount: (target.versionCount ?? 1) + 1
     };
-    // 重试会切换当前活动分支；目标之后的历史轮次属于旧分支，不能继续留在实时视图中。
     result.splice(targetIndex + 1);
   }
-  // 先合并连续重试，再校验最终轮次，避免清理旧 ID 后无法定位下一次重试。
   return result.map(turn => turn.retryOfMessageId !== undefined && turn.assistantMessageId !== undefined
     && !["running", "waiting_permission", "thinking"].includes(turn.status) && !activeIds.has(turn.assistantMessageId)
     ? { ...turn, assistantMessageId: undefined } : turn);
 }
 
-/**
- * 增量时间线投影器。
- *
- * 历史段按 `events` 数组引用记忆（引用不变就不重算），实时段用 LiveTimelineFold 只增量折叠
- * 新增的 liveEvents。会话切换、`events` 引用变化、`liveEvents` 变短或首条实时用户消息变化时整体重置。
- * 输出内容与 `buildSessionTimeline` 完全一致，但未变化的轮次保持对象引用稳定，配合 React.memo
- * 让流式期间每帧只重算、只重渲染变化的轮次。
- */
 export type TimelineActivityEvent =
   | Pick<Extract<SessionEvent, { type: "user_message" }>, "type" | "content" | "time">
   | Pick<Extract<SessionEvent, { type: "assistant_message" }>, "type" | "content" | "reasoningContent" | "time">
@@ -1430,8 +1348,6 @@ function historicalTurnStatusSummary(event: Extract<SessionEvent, { type: "turn_
   return event.requiredAction ? `${summary}\nRequired action: ${event.requiredAction}` : summary;
 }
 
-/** 落盘事件没有独立的思考区间，用「上一条事件时间 → 携带该思考的事件时间」补算时长；
- * 事件缺失时间戳时保持 undefined，头部退化为不带秒数的「已思考」。 */
 function appendHistoricalReasoning(turn: TimelineTurn, content: string | undefined, startedAt?: string, finishedAt?: string): void {
   if (!content || turn.reasoning.endsWith(content)) return;
   turn.reasoning = appendReasoning(turn.reasoning, content);
@@ -1453,7 +1369,6 @@ function appendHistoricalReasoning(turn: TimelineTurn, content: string | undefin
   if (windowMs !== undefined) turn.reasoningDurationMs = (turn.reasoningDurationMs ?? 0) + windowMs;
 }
 
-/** 索引只属于本次历史构建；按 turn 对象隔离，不能跨版本或会话复用。 */
 function createHistoricalAssistantAppender(): (turn: TimelineTurn, content: string | undefined, summary?: boolean) => void {
   const byTurn = new Map<TimelineTurn, { summaries: Set<string>; messages: Set<string> }>();
   return (turn, content, summary = false) => {
@@ -1464,7 +1379,6 @@ function createHistoricalAssistantAppender(): (turn: TimelineTurn, content: stri
       seen = { summaries: new Set(), messages: new Set() };
       byTurn.set(turn, seen);
     }
-    // 跨工具步骤去重，但工具前说明与最终正文仍是两个独立类别。
     const contents = summary ? seen.summaries : seen.messages;
     if (contents.has(visibleContent)) return;
     const index = seen.summaries.size + seen.messages.size;
@@ -1473,7 +1387,6 @@ function createHistoricalAssistantAppender(): (turn: TimelineTurn, content: stri
   };
 }
 
-/** 追加思考内容。已经以同样内容结尾时跳过：session 里同一段思考可能被重复记录。 */
 function appendReasoning(existing: string, next: string | undefined): string {
   if (!next) return existing;
   if (!existing) return next;
@@ -1481,7 +1394,6 @@ function appendReasoning(existing: string, next: string | undefined): string {
   return `${existing}\n\n${next}`;
 }
 
-/** Skill 工具结果已成功，或 prompt 加载元数据已确认后，才计入本轮已加载列表。 */
 function appendLoadedSkill(turn: TimelineTurn, tool: TimelineTool): void {
   const skill = confirmedLoadedSkill(tool);
   if (skill && !turn.skills.includes(skill)) turn.skills = [...turn.skills, skill];
@@ -1541,7 +1453,6 @@ function timelineToolStatus(
   return resultFailed(result) ? "failed" : "success";
 }
 
-// 只保留真实错误文本；「失败」本身由状态字形表达，不值得一段占位文案。
 function resultError(result: unknown): string | undefined {
   return resultString(result, "error");
 }
@@ -1642,7 +1553,6 @@ function changedFileOperation(tool: TimelineTool): TimelineChangedFile["operatio
   return undefined;
 }
 
-/** 只索引本次历史投影会查询的 user ID，避免长工具回合为全部 assistant 消息复制 metadata。 */
 function historicalUserMetadata(events: SessionEvent[], projectedEvents: SessionEvent[]): ReadonlyMap<string, Record<string, unknown>> {
   const userIds = new Set<string>();
   for (const event of projectedEvents) {
@@ -1651,7 +1561,6 @@ function historicalUserMetadata(events: SessionEvent[], projectedEvents: Session
   return sessionMessageMetadataForIds(events, userIds);
 }
 
-/** 预选结果是消息元数据，不能用启动时全部可用技能冒充本轮选择。 */
 function selectedCapabilities(metadataById: ReadonlyMap<string, Record<string, unknown>>, messageId?: string): AgentCapabilitySelection | undefined {
   if (!messageId) return undefined;
   const selected = resolvedCapabilitySelectionSchema.safeParse(metadataById.get(messageId)?.capabilitySelection);
@@ -1667,16 +1576,13 @@ function loadedSkillNamesFromValue(value: unknown): string[] {
   return [...new Set(value.filter((item): item is string => typeof item === "string").map((item) => item.trim()).filter(Boolean))];
 }
 
-/** Session 元数据可能来自旧版本或手工编辑文件，只接受非空字符串摘要。 */
 function injectedMemorySummaries(value: unknown): string[] | undefined {
   if (!Array.isArray(value)) return undefined;
   const summaries = value.filter((item): item is string => typeof item === "string" && Boolean(item.trim()));
   return summaries.length ? summaries : undefined;
 }
 
-/** 后台压缩/记忆请求不属于聊天执行 Trace；重复落盘只保留一次。 */
 function createHistoricalModelRequestAppender(): (turn: TimelineTurn, metrics: TimelineModelRequest) => void {
-  // Keep the index private to this history fold, including incremental appends.
   const byTurn = new WeakMap<TimelineTurn, Map<string, TimelineModelRequest>>();
   return (turn, metrics) => {
     if (metrics.requestContext?.operation && metrics.requestContext.operation !== "agent") return;
@@ -1690,7 +1596,6 @@ function createHistoricalModelRequestAppender(): (turn: TimelineTurn, metrics: T
   };
 }
 
-/** 终态仍保留实时正文时，把同 run 的已落盘指标附回去；按输入引用缓存，避免逐帧扫描 session。 */
 function attachLiveRequestMetrics(events: SessionEvent[]): (turn: TimelineTurn) => TimelineTurn {
   const byRun = new Map<string, { requests: NonNullable<TimelineTurn["modelRequests"]>; positions: Map<string, number> }>();
   for (const event of events) {
@@ -1720,9 +1625,6 @@ function attachLiveRequestMetrics(events: SessionEvent[]): (turn: TimelineTurn) 
   };
 }
 
-/** 请求记录先于 canonical 输出落盘；只关联同 run 的下一条真实 assistant 输出。
- * relatedToolCallIds 是请求输入中的历史结果，不能作为本步新工具；不读取 reasoning 作为正文预览。
- */
 function traceOutputEvents(events: SessionEvent[]): SessionEvent[] {
   const result = [...events];
   const pending = new Map<string, number>();

@@ -1,5 +1,4 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
-/** 暂停使旧监督检查点过期；恢复后仍须交付当前依赖状态，不重新执行节点。 */
 import assert from "node:assert/strict";
 import { mkdtemp, } from "node:fs/promises";
 import os from "node:os";
@@ -57,7 +56,6 @@ async function testResumeCheckpoint(checkpoint: SupervisorCheckpoint, finishWhil
     assert.deepEqual(prompts, [], "paused graphs must not dispatch supervision");
     assert.deepEqual(graphs.listSupervisorWakes(), [], "pre-pause revision wakes are discarded");
 
-    // 重新打开持久状态，覆盖暂停期间重启后再恢复的同一入口。
     taskRuns.close();
     graphs.close();
     authority.close();

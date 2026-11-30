@@ -1,4 +1,3 @@
-/** 后台文本任务共用的工具模型：显式选择优先，否则从已配置且可用的模型中自动选择。 */
 import { anthropicVersionedBaseUrl, mergeProviderHeaders, normalizeBaseUrl, providerAuthHeaders } from "../ai/providerRules.js";
 import type { AgentModel } from "../agent/core/types.js";
 import type { AgentConfig, ModelAliasConfig } from "../config/schema.js";
@@ -8,7 +7,6 @@ import { ProviderRegistry, type ProviderCredentialPersistence, type ProviderRunt
 import { resolveProviderRequestRoute } from "./providerRequest.js";
 import { openAiCodexHeaders } from "./subscriptionAuth.js";
 
-// 稳定的辅助型号偏好：provider 类型决定探测顺序与候选型号，不读远端目录。
 const toolModelPreferences: Record<string, readonly string[]> = {
   openai: ["gpt-4o-mini", "gpt-4o-mini-2024-07-18", "gpt-4o", "gpt-4o-2024-11-20"],
   anthropic: ["claude-haiku-4-5-20251001", "claude-3-5-haiku-20241022", "claude-3-haiku-20240307"],
@@ -33,7 +31,6 @@ export interface ToolModelReference {
   model: ModelAliasConfig;
 }
 
-/** 候选 ref 是已配置别名或 `provider/model-id` 动态引用；后者不要求 models 里有对应条目。 */
 export function resolveToolModelReference(registry: ProviderRegistry, config: AgentConfig, ref: string): ToolModelReference | undefined {
   if (config.models[ref]) return registry.forModel(ref);
   const slash = ref.indexOf("/");
@@ -53,7 +50,6 @@ export function resolveToolModelCandidates(config: AgentConfig, credentials?: Pr
       const { provider, model } = resolved;
       const apiKey = provider.config.apiKey
         ?? process.env[provider.config.apiKeyEnv ?? provider.definition.apiKeyEnv ?? ""];
-      // 失败域按真实请求的端点与鉴权头计算，规则与对话请求一致（见 ai/providerRules.ts）。
       const { wire } = resolveProviderRequestRoute(model, provider.config, provider.definition);
       const headers = new Headers({
         ...(provider.config.type === "openai-codex" ? openAiCodexHeaders(apiKey) : {}),
@@ -69,13 +65,11 @@ export function resolveToolModelCandidates(config: AgentConfig, credentials?: Pr
       })).digest("hex");
       return [{ model: provider.createModelSettings(config, model).model, failureDomain }];
     } catch {
-      // 配置失效不产生可执行候选；显式选择只有这一项，不会越过用户指定的连接。
       return [];
     }
   });
 }
 
-/** 记忆可覆盖全局辅助模型；清空覆盖后回到全局选择，不随聊天模型切换。 */
 export function resolveMemoryModelAlias(config: AgentConfig, field: MemoryModelField = "memoryModel"): string | undefined {
   return resolveToolModelAlias({
     ...config,
@@ -99,7 +93,6 @@ function toolModelAliases(config: AgentConfig): string[] {
     const index = providerOrder.indexOf(config.providers[provider]?.type ?? "custom");
     return index < 0 ? providerOrder.length : index;
   };
-  // 先按 provider 类型探测首选型号：`provider/model-id` 动态引用不要求 models 里有别名。
   const providerAliases = Object.keys(config.providers).sort((left, right) => typeIndex(left) - typeIndex(right));
   const dynamic = providerAliases.flatMap((providerAlias) => {
     const type = config.providers[providerAlias]?.type ?? "custom";
@@ -116,7 +109,6 @@ function toolModelAliases(config: AgentConfig): string[] {
     const modelIndex = Object.hasOwn(toolModelPreferences, type) ? toolModelPreferences[type]!.indexOf(model) : -1;
     return [modelIndex < 0 ? 1 : 0, providerIndex < 0 ? providerOrder.length : providerIndex, modelIndex < 0 ? Number.MAX_SAFE_INTEGER : modelIndex];
   };
-  // 已配置 alias 排在动态探测之后，同一 provider/model 对去重。
   const candidates = Object.keys(config.models).flatMap((alias) => {
     const model = registry.resolve(alias);
     return model && config.providers[model.providerAlias]?.type !== "acp" && registry.isAvailable(model) ? [model] : [];
@@ -126,7 +118,6 @@ function toolModelAliases(config: AgentConfig): string[] {
   configured.sort((left, right) => {
     const a = priority(left.providerAlias, left.model.model);
     const b = priority(right.providerAlias, right.model.model);
-    // 没有辅助型号偏好时，当前默认模型优先于遗留配置；显式工具选择在上方已返回。
     return a[0] - b[0]
       || (a[0] === 1 ? Number(right.alias === defaultAlias) - Number(left.alias === defaultAlias) : 0)
       || a[1] - b[1] || a[2] - b[2];
@@ -142,7 +133,6 @@ export function resolveToolModel(config: AgentConfig, credentials?: ProviderCred
     const resolved = resolveToolModelReference(registry, config, ref);
     return resolved ? resolved.provider.createModelSettings(config, resolved.model).model : undefined;
   } catch {
-    // 显式模型失效时不偷偷切换；配置修正后，下一轮后台任务重新解析。
     return undefined;
   }
 }

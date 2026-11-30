@@ -1,4 +1,3 @@
-/** 回合开始前保留基础与显式点名工具，辅助模型筛选其他能力与 Skill；不授予权限或执行工具。 */
 import { z } from "zod";
 import type { AgentMessage, ModelRequestContext, ModelRequestObserver } from "./core/types.js";
 import type { AgentConfig } from "../config/schema.js";
@@ -64,7 +63,6 @@ export async function preselectCapabilities(options: CapabilityPreselectionInput
   const currentTools = new Set<string>();
   const selectedSkills = new Set<string>(skillsMode === "auto"
     ? [...alwaysSelectedSkills, ...skills.filter((skill) => options.previousSkills?.includes(skill.id)).map((skill) => skill.id)] : []);
-  // 显式点名的技能不依赖模型猜测；选择器故障也不能丢掉用户明确指定的能力。
   if (skillsMode === "auto" || Array.isArray(skillsMode)) for (const skill of explicitlyRequestedSkills) selectedSkills.add(skill.id);
   if (options.models?.length && options.input.trim() && (optionalTools.length || skills.length)) {
     const history = options.history.filter((message) => message.role === "user" || message.role === "assistant").slice(-6).map((message) => ({
@@ -73,7 +71,6 @@ export async function preselectCapabilities(options: CapabilityPreselectionInput
     }));
     const models = options.models;
     const messages: AgentMessage[] = [{ role: "user", content: redactSecrets(JSON.stringify({ history, input: options.input })) }];
-    // 两份目录独立分析并同时发起；一侧失败不能抹掉另一侧的有效选择。
     await Promise.all([
       (async () => {
         if (toolsMode !== "auto" || !optionalTools.length) return;
@@ -94,7 +91,6 @@ export async function preselectCapabilities(options: CapabilityPreselectionInput
           for (const name of parsed.tools) if (optionalTools.some((tool) => tool.name === name)) currentTools.add(name);
         } catch {
           options.signal?.throwIfAborted();
-          // 保留历史能力，不把筛选失败变成启用全部工具。
         }
       })(),
       (async () => {
@@ -118,7 +114,6 @@ export async function preselectCapabilities(options: CapabilityPreselectionInput
           }
         } catch {
           options.signal?.throwIfAborted();
-          // 显式点名的技能仍有效，自动分析失败不影响工具分析。
         }
       })()
     ]);

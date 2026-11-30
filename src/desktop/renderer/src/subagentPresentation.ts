@@ -20,7 +20,6 @@ export function subagentStatusLabel(status: unknown): string {
   return typeof status === "string" && Object.hasOwn(subagentStatusLabels, status) ? subagentStatusLabels[status]! : "状态待确认";
 }
 
-/** 早期失败结果将部分回答拼在错误后面；展示时分开，不能把回答当作失败原因重复输出。 */
 export function subagentFailurePresentation(error: string | undefined): { reason?: string; output?: string } {
   if (!error) return {};
   const incomplete = /^Subagent did not complete \(stopReason=([^)]*)\)\.\s*/.exec(error);
@@ -35,12 +34,10 @@ export function subagentTaskRunId(tool: TimelineTool, sessionId?: string): strin
   if (progress?.taskId) return progress.taskId;
   if (!sessionId || tool.tool !== "Task" || !tool.id || tool.id.startsWith("history-tool-")) return undefined;
   const prefix = `agent-task:${sessionId}:`;
-  // 仅恢复真实调用的确定性查询身份；存在性、会话归属和 Attempt 准入仍由后端验证。
   if (tool.id.startsWith("agent-task:")) return tool.id.startsWith(prefix) ? tool.id : undefined;
   return `${prefix}${tool.id}`;
 }
 
-/** 颜色跟随执行身份，重命名、翻页与状态刷新均不重新分配。 */
 export function subagentColor(identity: string): string {
   const colors = ["teal", "purple", "amber", "green", "rose", "blue"];
   let hash = 0;

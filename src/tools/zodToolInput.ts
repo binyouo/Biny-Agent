@@ -2,14 +2,11 @@ import { zodSchema } from "ai";
 import type { z } from "zod";
 import { normalizeToolParameters, type JsonObjectSchema, type JsonSchema } from "./schema.js";
 
-/** Zod owns local input rules; JSON Schema is the model-facing input projection. */
 export function zodToolInput<T>(schema: z.ZodType<T, unknown>): {
   schema: typeof schema;
   parameters: JsonObjectSchema;
 } {
   const generated = normalizeDisjointUnions(zodSchema(schema, { useReferences: false }).jsonSchema) as JsonSchema;
-  // Function-tool providers require an object root. Keep the complete union and
-  // expose its property names without weakening any branch's required fields.
   let parameters: JsonObjectSchema;
   if ("type" in generated && generated.type === "object") parameters = generated;
   else {
@@ -31,7 +28,6 @@ function isSchemaRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
-/** Keep the existing anyOf wire format only when oneOf branches cannot overlap. */
 function normalizeDisjointUnions(value: unknown, path = "parameters"): unknown {
   if (!isSchemaRecord(value)) return value;
   const normalized = { ...value };
@@ -59,7 +55,6 @@ function normalizeDisjointUnions(value: unknown, path = "parameters"): unknown {
     delete normalized.oneOf;
     normalized.anyOf = branches;
   }
-  // Visit only schema-bearing keywords, never literal defaults, consts or examples.
   if (isSchemaRecord(normalized.properties)) {
     normalized.properties = Object.fromEntries(Object.entries(normalized.properties)
       .map(([key, schema]) => [key, normalizeDisjointUnions(schema, `${path}.properties.${key}`)]));

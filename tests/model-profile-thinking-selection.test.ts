@@ -1,4 +1,3 @@
-/** Public config/picker/settings regressions; no Host, UI or external model request. */
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";
 import os from "node:os";
@@ -124,7 +123,6 @@ for (const scenario of unsupported) {
   test(scenario.name + ": unsupported low is projected at runtime and rejected as an explicit choice", async () => {
     const config = configuration();
     scenario.change(config);
-    // 配置层不再拒绝继承的档位；运行时投影到模型支持的档位，不会把 low 发给模型。
     const inherited = configSchema.parse({ ...config, thinking: { enabled: true, effort: "low" } });
     assert.notEqual(modelRuntimeInfo(inherited).thinking, "low");
     await withConfig("file", config, async (f) => {
@@ -185,7 +183,6 @@ for (const route of ["upsert", "profiles"] as const) {
       assert.deepEqual(picker?.efforts, ["low", "high"]);
       assert.equal((await f.agents.switchModel(f.projectId, "selected", "low")).thinking, "low");
       await saveProfile(highProfile);
-      // 收窄后继承的 low 原样保存，运行时投影到模型支持的 high。
       assert.deepEqual((await f.reload()).thinking, { enabled: true, effort: "low" });
       assert.equal(modelRuntimeInfo(await f.reload()).thinking, "high");
       await saveProfile(expandedProfile);
@@ -298,7 +295,6 @@ test("Desktop preserves already-valid historical preferences across narrowing an
 test("Desktop alias or profile disabling reasoning keeps the inherited preference and runs without thinking", async () => {
   await withDesktop(configuration(), async (f) => {
     await f.agents.switchModel(f.projectId, "selected", "low");
-    // 继承的档位不因模型能力变化被拒绝或改写；不支持思考的模型在运行时按关闭处理。
     const incompatible = modelOptions({});
     incompatible.compatibility = { supportsReasoning: false };
     const aliasDisabled = await f.save({ upserts: [incompatible], removeAliases: [] });

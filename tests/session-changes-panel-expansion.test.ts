@@ -1,4 +1,3 @@
-/** 变更详情按需读取，默认突出实际增删，后续内容分批可达；DOM 断言不代替视觉验收。 */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { after, test } from "node:test";

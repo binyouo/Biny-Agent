@@ -7,7 +7,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
-// Rebuild from reviewed TypeScript. The generated/minified inline worker is never edited.
 const projectRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const artifactRoot = join(projectRoot, 'patches/runtime-timing');
 const identityPath = join(artifactRoot, 'identity.json');
@@ -116,8 +115,6 @@ try {
   const reusedToolchain = argument('--reuse-toolchain');
   if (reusedToolchain !== undefined) {
     assert.equal(sha256(readFileSync(join(reusedToolchain, 'pnpm-lock.yaml'))), identity.upstream.lockfileSha256);
-    // Copy the locked pnpm layout so esbuild's dependency paths match a fresh
-    // install. Linking this tree would put machine-specific paths in serde maps.
     cpSync(join(reusedToolchain, 'node_modules'), join(source, 'node_modules'), { recursive: true, verbatimSymlinks: true });
     cpSync(join(reusedToolchain, 'packages/run/node_modules'), join(runSource, 'node_modules'), { recursive: true, verbatimSymlinks: true });
   } else {

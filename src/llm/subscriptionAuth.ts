@@ -1,4 +1,3 @@
-/** 订阅登录与模型请求共用的协议常量和请求头。 */
 import { extractOpenAiAccountId } from "../ai/codexAuth.js";
 import { createProxyAwareFetch } from "../network/proxyFetch.js";
 
@@ -30,10 +29,6 @@ export class SubscriptionOAuthRefreshError extends Error {
   }
 }
 
-/**
- * 模型请求前只对实际使用且需要续期的 Provider 调用。登录授权仍由宿主 UI 负责，
- * 这里只维护模型请求必须共用的 refresh_token 协议。
- */
 export async function refreshSubscriptionOAuthTokens(
   provider: SubscriptionOAuthProvider,
   tokens: SubscriptionOAuthTokens,
@@ -122,7 +117,6 @@ function mergeRefreshedSubscriptionOAuthTokens(
   };
 }
 
-/** OAuth 刷新没有 HTTP 响应时补充阶段、域名和底层错误码，并统一限制等待时间。 */
 async function fetchSubscriptionEndpoint(label: string, url: string, init: RequestInit, fetcher: typeof globalThis.fetch): Promise<Response> {
   try {
     const timeout = AbortSignal.timeout(15_000);

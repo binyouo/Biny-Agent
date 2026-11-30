@@ -1,4 +1,3 @@
-/** 睡眠整理的设置页状态会随外部维护运行刷新；DOM 回归不替代视觉验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { defaultConfig } from "../src/config/schema.js";

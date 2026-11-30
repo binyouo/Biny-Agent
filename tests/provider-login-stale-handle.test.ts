@@ -1,4 +1,3 @@
-/** Source-closure proof only. Synthetic opaque handles; no React/auth/IPC/store execution. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -27,7 +26,7 @@ function between(text: string, from: string, until: string): string {
 }
 const resetSource = between(source, "  const resetLogin = useCallback(", "  useEffect(() => {\n    cancelLoginRef.current");
 const completeSource = between(source, "  const completeLoginRequest = useCallback(", "  const startLogin = useCallback(");
-const closeSource = between(source, "  useEffect(() => {\n    // 设置面板整体关闭时放弃未完成的登录请求。", "\n\n  // ── 测试连接");
+const closeSource = between(source, "  useEffect(() => {\n    if (active) return;\n    cancelLoginRef.current();", "\n\n  const [testingAlias, setTestingAlias]");
 const viewSource = between(source, "  useLayoutEffect(() => {\n    if (loginViewKeyRef.current === loginViewKey)", "\n\n  const completeLoginRequest");
 const wrapped = `(function extractedControls() {
 type DesktopModelLoginProvider = "claude-code" | "openai-codex";
@@ -66,7 +65,6 @@ function fixture() {
   const saveEntered = deferred<void>();
   const dependencies = {
     useCallback: <T>(value: T, _deps: unknown[]): T => value,
-    // Invoked explicitly as committed effects, not a React scheduling simulation.
     useEffect: (effect: () => void, _deps: unknown[]): void => effect(),
     useLayoutEffect: (effect: () => void, _deps: unknown[]): void => effect(),
     loginGenerationRef, loginRequestRef, loginProviderRef, loginActionRef,
@@ -104,7 +102,6 @@ function fixture() {
   }
   return { ...controls, begin, state, completions, saves, releases, added, cancelled, notices, saveEntered, loginGenerationRef, loginRequestRef, loginProviderRef, loginActionRef };
 }
-// Await only a bounded number of promise continuations; no timers or product event loop.
 async function continuations(): Promise<void> { for (let n = 0; n < 8; n++) await Promise.resolve(); }
 function noSave(h: ReturnType<typeof fixture>): void {
   assert.deepEqual(h.added, []); assert.deepEqual(h.saves, []); assert.deepEqual(h.notices, []);
@@ -186,6 +183,6 @@ test("source contracts: staging ownership, idempotent release and lazy TTL, not 
   assert.equal(manager.split("this.pruneStagedSettingsCredentials();").length - 1, 2);
   const requireHandle = between(manager, "  private requireStagedCredential(", "  private requireApiKeyHandle(");
   assert.match(requireHandle, /this\.pruneStagedSettingsCredentials\(\);[\s\S]*?stagedSettingsCredentials\.get\(handle\)/u);
-  const prune = between(manager, "  private pruneStagedSettingsCredentials(", "  /**\n   * 只写 providers");
+  const prune = between(manager, "  private pruneStagedSettingsCredentials(", "  private buildConfigWithCustomProvider(");
   assert.match(prune, /if \(staged\.expiresAt <= now\) this\.stagedSettingsCredentials\.delete\(handle\);/u);
 });

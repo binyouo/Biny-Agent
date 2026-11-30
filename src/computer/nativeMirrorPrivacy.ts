@@ -5,7 +5,6 @@ import os from "node:os";
 
 export interface NativeMirrorPrivacy { active: boolean; epoch: string }
 
-/** 跨进程镜像的可见期；不启动 daemon，不读取图片或应用内容。 */
 export async function readNativeMirrorPrivacy(directory = path.join(os.tmpdir(), `biny-mirror-privacy-${process.getuid?.() ?? 0}`)): Promise<NativeMirrorPrivacy> {
   if (process.platform !== "darwin") return { active: false, epoch: "" };
   let entries: string[];

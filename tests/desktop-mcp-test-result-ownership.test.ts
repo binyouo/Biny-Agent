@@ -1,4 +1,3 @@
-/** Real MCP editor and detail-layer events; every desktop request is inert. */
 import assert from "node:assert/strict";
 import { after, test, type TestContext } from "node:test";
 import { JSDOM } from "jsdom";
@@ -17,7 +16,6 @@ for (const [name, value] of Object.entries({
   savedGlobals.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
   Object.defineProperty(globalThis, name, { configurable: true, value });
 }
-// React DOM must discover the DOM before installing its real input event handling.
 const { createRoot } = await import("react-dom/client");
 const { McpServersView } = await import("../src/desktop/renderer/src/components/McpServersView.js");
 const { SettingsDetailHostContext } = await import("../src/desktop/renderer/src/components/settings/SettingsDetailHostContext.js");
@@ -206,9 +204,6 @@ for (const label of ["命令", "环境变量值 1"] as const) {
   });
 }
 
-// SettingsOverlay's native Dialog keeps its children mounted when closed and
-// provides a null detail host. A native outer-backdrop click can take this path
-// without first invoking the nested editor's onClose callback.
 for (const outcome of ["success", "failure", "throw"] as const) {
   test(`outer settings dismissal retires connection-test ${outcome} without discarding its draft`, async t => {
     const h = await fixture(t); await h.click("编辑 A"); await h.fill("命令", "unsaved command");
@@ -245,7 +240,6 @@ for (const outcome of ["success", "failure", "throw"] as const) {
     assert.match(h.presentation(), /current project B/); assert.deepEqual(h.notices, [{ kind: "success", message: "current project B" }]);
   });
 }
-
 
 test("MCP 重连迟到完成仍只失效原项目工具目录", async t => {
   const gate = deferred<DesktopMcpServerSummary>();

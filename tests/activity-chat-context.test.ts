@@ -1,4 +1,3 @@
-/** 从真实 ActivityStore 组装对话引用；只有本地向量负责匹配，OCR 原文不进入模型请求。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";

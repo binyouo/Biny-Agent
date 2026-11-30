@@ -6,7 +6,6 @@ import { after, test, type TestContext } from "node:test";
 import type { AgentSession } from "../src/agent/AgentSession.js";
 import type { CommandRuntime } from "../src/runtime/CommandRuntime.js";
 
-// Real Runtime and lease store; the command/model and UI boundaries are inert.
 const suiteRoot = await fs.mkdtemp(path.join(os.tmpdir(), "biny-maintenance-claim-"));
 const previousAgentDir = process.env.BINY_AGENT_DIR;
 process.env.BINY_AGENT_DIR = path.join(suiteRoot, "agent");
@@ -64,7 +63,6 @@ for (const mode of ["exclusive", "background"] as const) {
         const completion = mode === "exclusive"
           ? f.runtime.runExclusiveOperation("mcp", execute)
           : f.runtime.startBackgroundOperation("mcp", () => ({ completion: execute() })).completion;
-        // Observe rejection before releasing the controlled operation.
         const settled = completion.then(() => undefined, (error: unknown) => error);
         try {
           await entered.promise;
@@ -80,13 +78,10 @@ for (const mode of ["exclusive", "background"] as const) {
         const error = await settled;
         if (failed) assert.match(String(error), /Controlled maintenance failure/u);
         else assert.equal(error, undefined);
-        // Check at operation completion: waitForIdle's final cleanup must not
-        // mask a lease left behind by the operation's own release path.
         assert.equal(f.runtime.getSnapshot().state.kind, "idle");
         if (handoff === "release" || handoff === "unclaimed") f.assertReleased();
         else {
           f.assertLocked();
-          // Reusing the claim must keep the real lease, not a closed JS handle.
           await f.runtime.runExclusiveOperation("mcp", async () => { f.assertLocked(); });
           f.assertLocked();
           await f.runtime.releaseSessionClaim(f.sessionId);
@@ -118,8 +113,6 @@ for (const mode of ["exclusive", "background"] as const) {
     const unsubscribe = f.runtime.subscribe(update => {
       if (update.snapshot.state.kind !== "idle" || started) return;
       started = true;
-      // beginMaintenanceOperation runs synchronously, inside the first
-      // operation's idle notification, before its release callback returns.
       secondCompletion = start(async () => {
         secondEntered.resolve();
         await secondGate.promise;
@@ -135,8 +128,6 @@ for (const mode of ["exclusive", "background"] as const) {
       await secondEntered.promise;
       assert.ok(secondCompletion);
       assert.equal(f.runtime.getSnapshot().state.kind, "maintenance");
-      // Old completion and an already waiting waitForIdle must neither
-      // release the successor's lease nor report idle while it is running.
       f.assertLocked();
       assert.equal(idleResolved, false);
       secondGate.resolve();

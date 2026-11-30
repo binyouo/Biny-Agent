@@ -5,8 +5,6 @@ import { stripTypeScriptTypes } from "node:module";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 
-// Standalone portable inert proof. No product modules, providers or I/O adapters
-// are imported. Native strip-only compilation; unsupported syntax must fail.
 const root = new URL("../", import.meta.url);
 const sourcePaths = ["src/agent/toolResultProjection.ts", "src/session/toolResultArchive.ts"] as const;
 const sources = new Map(sourcePaths.map(path => [path, readFileSync(new URL(path, root), "utf8")]));
@@ -20,8 +18,6 @@ function declaration(path: SourcePath, name: string, kind: "function" | "constan
   assert.equal(matches.length, 1, `${path}: unique ${name}`);
   const match = matches[0]!;
   if (kind === "constant") return match[0];
-  // Selected declarations are full top-level functions. Every nested closing
-  // brace is indented; the first column-zero close terminates the declaration.
   const start = match.index!;
   const ending = /^}/gm;
   ending.lastIndex = start;
@@ -92,8 +88,6 @@ interface Api {
 }
 const api = runInNewContext(compiled + "\n({projectSingleToolResultForModel,projectValue,projectReadFile,tailTextWithHead});", {
   Buffer, Error, createHash,
-  // Explicit inert serialization boundary for frozen synthetic plain records.
-  // This does not exercise production serialization/redaction or archive storage.
   serializeToolResult: (value: unknown): string => JSON.stringify(value),
   archiveDirectory: ".biny/tool-results",
   projectFileChange: forbidden, projectRunCommand: forbidden,
@@ -128,7 +122,6 @@ const cases: Case[] = [
   { name: "surrogate-head", content: "A".repeat(4999) + "😀X" + "B".repeat(5000), expected: "A".repeat(4999) + marker + "B".repeat(5000) },
   { name: "surrogate-tail", content: "A".repeat(5000) + "X😀" + "B".repeat(4999), expected: "A".repeat(5000) + marker + "B".repeat(4999) },
   { name: "surrogate-both", content: "A".repeat(4999) + "😀X😀" + "B".repeat(4999), expected: "A".repeat(4999) + marker + "B".repeat(4999) },
-  // Synthetic already-formatted line, not execution of the hashline producer.
   { name: "hashline-shaped", content: "1#12345678:" + "A".repeat(4989) + "X" + "B".repeat(5000), expected: "1#12345678:" + "A".repeat(4989) + marker + "B".repeat(5000) },
   { name: "threshold-equality", content: ascii("X"), expected: ascii("X"), equalThreshold: true, bypass: true },
   { name: "nonaggressive-guard", content: ascii("X"), expected: ascii("X"), nonaggressive: true, bypass: true },
@@ -168,10 +161,8 @@ for (const fixture of cases) {
       assert.equal(requests.length, 0);
       return;
     }
-    // Expected bodies are explicit fixture text, not a copied projection algorithm.
     assert.equal(api.tailTextWithHead(fixture.content, 10000), fixture.expected);
     const omitted = fixture.content.length > 10000;
-    // Same correct assertions for unchanged baseline and separately repaired source.
     assert.equal(result.contentTruncated, omitted ? true : undefined, fixture.name + " flag");
     assert.equal(result.contentOriginalBytes, omitted ? Buffer.byteLength(fixture.content) : undefined);
     assert.equal(result.contentRetainedBytes, omitted ? Buffer.byteLength(fixture.expected) : undefined);

@@ -1,4 +1,3 @@
-/** Real Composer input events, draft identity, and submission; only search IPC is faked. */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { setTimeout as delay } from "node:timers/promises";
@@ -18,7 +17,6 @@ interface Request {
   reject(error: Error): void;
 }
 
-// Imported dependencies can retain RAF identity across sequential DOM fixtures.
 let nextFrameId = 0;
 let frameHost: { request(callback: FrameRequestCallback): number; cancel(id: number): void } | undefined;
 function requestFrame(callback: FrameRequestCallback): number {
@@ -57,7 +55,6 @@ async function withFixture(t: TestContext, run: (fixture: Fixture) => Promise<vo
     for (const undo of restore.reverse()) await attempt(undo);
     if (errors.length) throw new AggregateError(errors, "Failed to restore reference-results fixture");
   };
-  // Register before imports, DOM/global changes, loader hooks, or createRoot.
   t.after(close);
   let failed = false;
   let failure: unknown;
@@ -69,14 +66,13 @@ async function withFixture(t: TestContext, run: (fixture: Fixture) => Promise<vo
         const details = error.errors.slice(0, 6).map((nested: unknown) => nested instanceof Error
           ? `${nested.name}: ${nested.message}\n${nested.stack ?? ""}`.slice(0, 1_000) : String(nested).slice(0, 300));
         t.diagnostic(`Composer fixture nested errors:\n${details.join("\n")}`);
-      } catch { /* Diagnostics must never replace the same original error. */ }
+      } catch {}
     }
   }
   try { await close(); }
   catch (error) {
     if (!failed) throw error;
-    // A cleanup problem must not replace the original setup/body assertion.
-    try { t.diagnostic(`Cleanup also failed: ${String(error).slice(0, 1_000)}`); } catch { /* Preserve failure. */ }
+    try { t.diagnostic(`Cleanup also failed: ${String(error).slice(0, 1_000)}`); } catch {}
   }
   if (failed) throw failure;
 }
@@ -141,7 +137,6 @@ async function setupFixture(resources: Resources, restore: Array<() => void>) {
     return Reflect.get(target, key, receiver);
   } }));
   resources.assets = registerHooks({ resolve(specifier, context, next) {
-    // Keep real package implementations when Node otherwise selects UMD main.
     if (specifier === "@xterm/xterm") return next("@xterm/xterm/lib/xterm.mjs", context);
     if (specifier === "@xterm/addon-fit") return next("@xterm/addon-fit/lib/addon-fit.mjs", context);
     return next(specifier, context);
@@ -215,7 +210,6 @@ async function setupFixture(resources: Resources, restore: Array<() => void>) {
     .map(element => element.textContent ?? "");
   const edit = async (value: string): Promise<void> => {
     await React.act(() => input.focus());
-    // Each edit commits before the next distinct keyboard or pointer event.
     await React.act(() => {
       Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(input, value);
       input.setSelectionRange(value.length, value.length);

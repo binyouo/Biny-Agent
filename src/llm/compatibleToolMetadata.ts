@@ -1,7 +1,6 @@
 import { wrapLanguageModel } from "ai";
 import type { LanguageModelV4, LanguageModelV4Prompt } from "@ai-sdk/provider";
 
-/** The compatible SDK reads Google call signatures from a fixed outgoing namespace. */
 export function withCompatibleToolMetadata(model: LanguageModelV4): LanguageModelV4 {
   return wrapLanguageModel({
     model,
@@ -12,7 +11,6 @@ export function withCompatibleToolMetadata(model: LanguageModelV4): LanguageMode
   });
 }
 
-/** Alias-independent, call-local projection; canonical provider metadata is never rewritten. */
 export function projectCompatibleToolMetadata(prompt: LanguageModelV4Prompt): LanguageModelV4Prompt {
   let changed = false;
   const projected = prompt.map((message) => {
@@ -21,11 +19,7 @@ export function projectCompatibleToolMetadata(prompt: LanguageModelV4Prompt): La
     const content = message.content.map((part) => {
       if (part.type !== "tool-call" || !part.providerOptions) return part;
       const options = part.providerOptions;
-      // Even an explicitly empty/invalid Google value belongs to the caller: do not replace it.
       if (options.google && Object.hasOwn(options.google, "thoughtSignature")) return part;
-      // The pinned compatible SDK produces this field only from extra_content.google,
-      // under the configured raw/camel-case alias. Historical
-      // aliases can differ from today's configuration; never guess between conflicting values.
       const signatures = new Set(Object.values(options)
         .map((metadata) => metadata.thoughtSignature)
         .filter((value): value is string => typeof value === "string" && value.length > 0));

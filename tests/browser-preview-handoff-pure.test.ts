@@ -1,4 +1,3 @@
-/** Actual request control flow with inert transport/schema boundaries; no server or browser. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -117,8 +116,6 @@ for (const method of ["click", "read"] as const) {
       else f.relay.connections.set(f.connection.id, { ...f.connection, pending: undefined });
       frame.pending.reject(new f.api.BrowserRelayError("unavailable", "synthetic preview ended"));
       await frame.result; await flush();
-      // The old implementation can dispatch on a stale-but-open object. Settle it
-      // so the regression is an assertion failure rather than a hanging fixture.
       if (f.connection.pending) f.finish();
       const result = await action;
       assert.equal(result.error?.code, "invalid");

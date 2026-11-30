@@ -1,4 +1,3 @@
-/** Startup read failures must not turn valid preferences into a corrupt-file recovery. */
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import os from "node:os";

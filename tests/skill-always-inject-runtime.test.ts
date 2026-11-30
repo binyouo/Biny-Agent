@@ -53,7 +53,7 @@ await test("常驻技能只将元数据放入真实回合提示，明确全关�
     assert.ok(loaded.length >= 2);
     assert.ok(loaded.every(names => names.length === 0));
     bundle = await loadSkills({ ...options, globalDefaults: { [definition.ref]: false } });
-    for await (const _event of agent.prompt("Reply again", { capabilitySelection: { tools: "none", skills: [] }, emotionAnalysis: false })) { /* Drain the real turn. */ }
+    for await (const _event of agent.prompt("Reply again", { capabilitySelection: { tools: "none", skills: [] }, emotionAnalysis: false })) continue;
     assert.doesNotMatch(prompts.at(-1)!, /Runtime fixture|Always-on runtime instruction/u);
   } finally {
     await agent?.close();

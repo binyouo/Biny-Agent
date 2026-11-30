@@ -1,7 +1,3 @@
-/** Inert producer/consumer contract: no product imports, filesystem fixtures, Host or storage.
- * Execute AST-selected production functions and graph regex with only an in-memory resolver.
- * This verifies serialization/composition, not actual filesystem resolution or graph persistence.
- */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";

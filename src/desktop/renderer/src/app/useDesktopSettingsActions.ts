@@ -1,9 +1,3 @@
-/**
- * 设置面板使用的 Desktop 命令集合。
- *
- * 模型、记忆、联网搜索和登录都通过 preload API 执行；这里统一补上当前项目与 API 版本边界，
- * 并只在服务端快照真正变化时回写根状态。
- */
 import { useCallback, useRef, type Dispatch, type RefObject, type SetStateAction } from "react";
 import type { ThinkingSelection } from "../../../../llm/ModelManager.js";
 import type { LocalEmbeddingModelId } from "../../../../llm/embedding/types.js";
@@ -31,10 +25,8 @@ export function useDesktopSettingsActions({
   const switchModel = useCallback(async (alias: string, thinking: ThinkingSelection): Promise<void> => {
     const projectId = projectIdRef.current;
     if (!projectId) return;
-    // 队列属于 App，切换会话不会重置顺序；项目在选择时捕获，不能随导航改变请求目标。
     const request = modelSwitchQueueRef.current.then(async () => {
       const info = await window.biny.switchModel(projectId, alias, thinking);
-      // 当前回合的模型与上下文用量保持不变；新回合由 Runtime 事件更新实际预算。
       setWorkspace((current) => current?.project.id === projectId ? updateRuntimeInfo(current, info) : current);
     });
     modelSwitchQueueRef.current = request.catch(() => undefined);

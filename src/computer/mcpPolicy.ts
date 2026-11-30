@@ -46,7 +46,6 @@ async function waitForWindow(pid: number, bundle: string, list: (signal: AbortSi
     throw error;
   }
 }
-/** MCP 和 Desktop 共用启用选择、应用审批与日志；没有 Desktop 时仍执行同一策略。 */
 export class LocalComputerMcpPolicy implements ComputerMcpPolicy {
   private readonly approvals: ComputerAppApprovals;
   private last?: WindowTarget;
@@ -76,7 +75,6 @@ export class LocalComputerMcpPolicy implements ComputerMcpPolicy {
   }
   private async execute(tool: string, args: Record<string, unknown>, operation: () => Promise<CallToolResult>, signal?: AbortSignal): Promise<CallToolResult> {
     if (["permissions", "grant"].includes(tool)) return await operation();
-    // 一旦接入桌面控制面，连接中断也不能退回独立输入绕过暂停。
     this.desktop ??= await this.getDesktop();
     if (this.desktop && !tool.startsWith("pip_")) return await this.runDesktop(tool, args, signal);
     if (args.waitFor !== undefined || tool === "sequence") throw new Error("computer_desktop_required: 文字等待和连续动作需要正在运行的 Desktop 控制器");
@@ -139,7 +137,6 @@ export class LocalComputerMcpPolicy implements ComputerMcpPolicy {
     }
     const text = result.content.find(part => part.type === "text");
     if (tool === "get_app_state" && !result.isError && result.content.some(part => part.type === "image")) {
-      // 只有结果包含图片的观察才可用于后续输入。
       const data = result.structuredContent;
       if (!data || data.pid !== args.pid || Number(data.window_id ?? data.windowId) !== Number(args.window_id)) throw new Error("capture_target_mismatch: 观察结果与请求目标不一致");
       this.last = { pid: Number(data.pid), windowId: String(data.window_id ?? data.windowId) };

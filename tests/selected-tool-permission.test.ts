@@ -1,4 +1,3 @@
-/** 能力名单只决定可见性，不替代真实权限门禁；迟到批准不能执行或记住授权。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -53,7 +52,6 @@ try {
     await coordinator.waitForIdle();
     assert.equal(executions, 0, "选中的工具也不能越过拒绝或取消");
     assert.equal(approvals, mode === "ask" ? 1 : 0);
-    // 取消后的批准若被记住，下一次不会再进入 confirmPermission。
     if (mode === "ask") {
       const second = tool.execute("second-call", { command: "npm install" });
       for (let attempt = 0; approvals < 2 && attempt < 1_000; attempt++) await new Promise((resolve) => setTimeout(resolve, 1));

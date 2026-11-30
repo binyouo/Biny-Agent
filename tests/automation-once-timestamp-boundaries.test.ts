@@ -42,7 +42,6 @@ const timestampCases = [
 for (const [label, at, expectedAt] of timestampCases) {
   await test(`once automation fires at the exact instant for ${label}`, async () => {
     await withStore((store) => {
-      // Host validation is the public create path used by the automation CLI.
       const input = readAutomationCreateInput({
         name: label,
         triggerType: "once",
@@ -79,7 +78,6 @@ for (const [label, at, expectedAt] of timestampCases) {
       assert.equal(beforeDiscovery.schedule.at, at, "resume must preserve the user's timestamp representation");
       assert.equal(beforeDiscovery.fireCount, 0);
       assert.deepEqual(store.resume(automation.automationId), beforeDiscovery, "repeated active resume is unchanged");
-      // Discovery consumes the one-shot cursor; completion and resume must not recreate it.
       const fire = store.claimDue(new Date("2037-01-01T00:00:00.000Z"))[0];
       assert.ok(fire);
       assert.ok(store.claimFire(fire.fireId));

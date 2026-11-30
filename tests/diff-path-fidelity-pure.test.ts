@@ -1,4 +1,3 @@
-/** Actual diff producer/parser/formatter; only the structured-change boundary is inert. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -78,13 +77,11 @@ const emitted = ts.transpileModule(source, {
 });
 assert.equal(emitted.diagnostics?.length ?? 0, 0);
 assert.equal(/\brequire\s*\(|\bimport\s*\(|\bprocess\b|\bfetch\s*\(|\beval\s*\(/u.test(emitted.outputText), false);
-// Synthetic fixtures are already typed; this does not test the Zod contract or import its product dependencies.
 const context = createContext({ parseFileChange: (value: unknown): unknown => value }, { codeGeneration: { strings: false, wasm: false } });
 new Script(emitted.outputText).runInContext(context, { timeout: 1000 });
 const api = context.api as Api;
 const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
-// Newline-bearing filenames are outside the raw line-header format.
 for (const filePath of ["ordinary.md", "dev/null", "a/prefix name.md", "docs/release notes.md", "docs/tab\tname.md", " leading.md", "trailing.md ", "资料/发布 说明.md", 'docs/"quoted name".md']) {
   for (const operation of ["create", "update", "delete"] as const) {
     test(`actual producer and summary preserve ${JSON.stringify(filePath)} for ${operation}`, () => {

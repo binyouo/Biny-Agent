@@ -5,8 +5,6 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Source-only extraction: no product module, Host, scheduler, database, socket,
-// provider, SDK, Recorder, or process is imported or instantiated.
 const operationsSource = readFileSync(new URL("../src/runtime/host/operations.ts", import.meta.url), "utf8");
 const serverSource = readFileSync(new URL("../src/runtime/host/server.ts", import.meta.url), "utf8");
 const executionSource = readFileSync(new URL("../src/runtime/host/composition.ts", import.meta.url), "utf8");
@@ -104,7 +102,6 @@ function harness() {
       if (typeof value !== "string" || !value.trim()) throw new Error(name + " is required.");
       return value;
     },
-    // operationLane's command-only helper is deliberately unavailable.
     runtimeCommandOperation: () => { throw new Error("Unexpected command classification"); }
   };
   const extractedApi = runInNewContext(compiled, bindings, {
@@ -126,8 +123,6 @@ function harness() {
     create: (input) => { controls.push("create:" + String(input.automationId)); return input; }
   } };
   instance.businessComposition = {
-    // The real runNow durably creates/enqueues its fire before its first await.
-    // This fake models that synchronous entry only, not scheduler behavior.
     runAutomation: async (id) => {
       if (id === "missing") throw new Error("Automation missing does not exist.");
       const gate = deferred<unknown>();
@@ -156,7 +151,6 @@ function harness() {
       return result;
     },
     async close() {
-      // Release both currently started gates and gates admitted by that release.
       for (let turn = 0; turn < 100; turn++) {
         for (const gate of runs.values()) gate.resolve("cleanup");
         await Promise.resolve();
@@ -165,9 +159,6 @@ function harness() {
     }
   };
 }
-// These pure methods have bounded promise chains and no timer or I/O. Give all
-// already runnable microtasks ample turns; never release a run to satisfy a
-// control-progress assertion.
 async function flush() {
   for (let turn = 0; turn < 40; turn++) await Promise.resolve();
 }

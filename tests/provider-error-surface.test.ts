@@ -1,5 +1,4 @@
 import { testModel } from "./helpers/model.js";
-/** Provider 在首个输出前失败时，用户和请求审计都必须保留原始错误。 */
 import assert from "node:assert/strict";
 import { APICallError, type LanguageModelV4 } from "@ai-sdk/provider";
 import { vercelAgentLoopContinue } from "../src/agent/core/vercelAgentLoop.js";
@@ -16,7 +15,6 @@ const apiError = (message: string, statusCode?: number): APICallError => new API
   responseBody: "private-response-sentinel", responseHeaders: { authorization: "private-header-sentinel" }
 });
 
-// Missing provider text must still produce a fatal event; raw request/response fields are not diagnostics.
 for (const scenario of [
   { error: new TypeError("synthetic network failure"), expected: "synthetic network failure", status: undefined, code: "network_error" },
   { error: apiError("", 500), expected: "Provider request failed (500).", status: 500, code: "http_error" },
@@ -56,7 +54,6 @@ for (const scenario of [
   assert.equal(requests, 1);
   assert.doesNotMatch(JSON.stringify({ events, metrics }), /private-(?:url|request|response|header)-sentinel/);
 }
-// The real adapter and SDK retry path wrap the final APICallError in RetryError.
 for (const scenario of [
   { name: "blank", body: "private-response-sentinel", expected: "Provider request failed (500).", exact: true },
   { name: "nonblank", body: JSON.stringify({ error: { message: "Provider temporarily unavailable." }, private: "private-response-sentinel" }),

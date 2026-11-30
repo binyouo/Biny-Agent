@@ -197,8 +197,6 @@ try {
     "执行失败不能覆盖用户在执行期间设置的暂停状态"
   );
 
-  // Keep the current invalid-date case below, and independently cover valid leap advancement
-  // plus malformed stored syntax without weakening either queue-isolation contract.
   {
     const scheduledAt = "2024-02-29T00:00:00.000Z";
     const dueAt = new Date("2024-03-01T00:00:01.000Z");
@@ -244,7 +242,6 @@ try {
     executionTemplate: { prompt: "must not execute", mode: "plan" } as unknown as AutomationExecutionTemplate
   }), /unsupported field: mode/u);
 
-  // 持久化的无效日期 cron 无下次触发：推进失败只能暂停自己，不能阻塞其他 automation。
   const leapDay = new Date(2024, 1, 29, 0, 0, 0).toISOString();
   const afterLeapDay = new Date(2024, 2, 1, 0, 0, 0);
   const leapCron = automations.create({
@@ -315,7 +312,6 @@ try {
   assert.equal(lateGraph.nodes[0]!.status, "cancelled");
   assert.throws(() => graphs.resumeGraph(cancelledGraph.graphId), /cannot transition from cancelled/);
 
-
   const registration = capabilities.register({
     registrationId: "cap-1",
     ownerType: "client",
@@ -348,7 +344,6 @@ try {
   assert.deepEqual(hostResult, { value: "host" });
   assert.equal(capabilities.list().find((candidate) => candidate.capabilityName === "host:test.echo")?.status, "admitted");
 
-  // result() 自身失败（超大 payload）时，调用方必须拿到明确的 unknown，不能把可能已发生的副作用误报为普通失败。
   await assert.rejects(
     capabilities.executeHostCapability(
       {
@@ -398,10 +393,8 @@ async function testMemoryMetadataProjectionRecovery(): Promise<void> {
     const message = recorder.record({ type: "agent_message", message: { role: "assistant", content: [{ type: "text", text: "Complete" }] } });
     assert.ok("messageId" in message && message.messageId);
     const metadata = { memoryExtracted: true, memoryExtractedAt: "2026-09-06T00:00:00.000Z", createdMemories: [{ id: "memory-1", content: "A durable preference", type: "created" }] };
-    // 投影只在 fsync 之后写，失败不会抛给写入事实的调用方。
     recorder.record({ type: "message_metadata", messageId: message.messageId, metadata });
     await recorder.close();
-    // 投影写入异常不抹掉已追加的事实，重新打开时应补齐而非生成新事件身份。
     const update = (await readSessionEvents(recorder.filePath)).find((event) => event.type === "message_metadata");
     assert.ok(update);
     assert.equal(current.readEvents({ sessionId: recorder.sessionId }).events.length, 1);
@@ -481,11 +474,9 @@ async function testGraphSupervisorDefersOnBusyRuntime(): Promise<void> {
     });
     const tickAndSettle = async (): Promise<void> => {
       await supervisor.tick();
-      // executeNode 归还串行槽位的 finally 在微任务里跑；等一个 macrotask 让下一次 tick 不被占住。
       await new Promise<void>((resolve) => setTimeout(resolve, 0));
     };
     try {
-      // 快照已 busy：不认领、不反复改写 revision，后续空闲通知再推进。
       const prechecked = isolatedGraphs.createSupervisedGraph({ supervisorSessionId: "supervisor", nodes: [{ nodeKey: "prechecked", prompt: "prechecked" }] });
       const started = isolatedGraphs.startGraph(prechecked.graphId);
       await tickAndSettle();
@@ -493,8 +484,6 @@ async function testGraphSupervisorDefersOnBusyRuntime(): Promise<void> {
       assert.equal(isolatedGraphs.inspectGraph(prechecked.graphId).revision, started.revision);
       assert.equal(isolatedGraphs.inspectGraph(prechecked.graphId).status, "running", "runtime busy 不得终结整个 graph");
 
-      // 空闲检查后的 busy 竞态（submit 同步抛错/Host 异步拒绝）同样退回 ready。
-      // supervisor 串行调度且按创建顺序扫描，先取消旧 graph 保证本轮 claim 落到新节点。
       behavior = "busy_throw";
       isolatedGraphs.cancelGraph(prechecked.graphId);
       const raced = isolatedGraphs.createSupervisedGraph({ supervisorSessionId: "supervisor", nodes: [{ nodeKey: "raced", prompt: "raced" }] });
@@ -503,7 +492,6 @@ async function testGraphSupervisorDefersOnBusyRuntime(): Promise<void> {
       assert.equal(isolatedGraphs.inspectGraph(raced.graphId).nodes[0]!.status, "ready");
       assert.equal(isolatedGraphs.inspectGraph(raced.graphId).status, "running");
 
-      // 真实执行失败仍然判 failed。
       behavior = "explode";
       isolatedGraphs.cancelGraph(raced.graphId);
       const failing = isolatedGraphs.createSupervisedGraph({ supervisorSessionId: "supervisor", nodes: [{ nodeKey: "failing", prompt: "failing" }] });

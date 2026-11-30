@@ -174,8 +174,6 @@ try {
   await goalOwnerClient.request("client.pause-owned-runs", {});
   assert.equal((await goalOwnerClient.request<{ status: string }>("session.goal.get", { sessionId: "goal-session" })).status, "paused");
 
-  // A real Host and provider boundary must suppress textual automatic spinning,
-  // persist the reason, and allow explicit recovery through the same public RPC.
   await goalOwnerClient.close();
   goalOwnerClient = await readyHostClient(await connectRuntimeHost(root));
   hold = false; noWork = true;

@@ -21,7 +21,6 @@ export interface SessionGoalRunnerOptions {
   onChange?(): void;
 }
 
-/** 目标只决定何时提交新回合；权限、执行、事件和副作用恢复仍属于现有 Runtime。 */
 export class SessionGoalRunner {
   private stopped = true;
   private scheduled: NodeJS.Immediate | undefined;
@@ -110,12 +109,10 @@ export class SessionGoalRunner {
       this.block(initial, unavailable);
       return;
     }
-    // idle 事件可先于 completion.finally；等待真正释放执行权及已有用户队列。
     await runtime.waitForIdle();
     if (this.stopped || !this.options.canStart() || !this.current(initial)) return;
     await this.options.admit(initial.sessionId, async () => {
       if (this.stopped || !this.options.canStart()) return;
-      // 排队期间会话可能重建；恢复事实必须在同一会话准入队列内从当前实例读取。
       const [runtime, commands] = await Promise.all([
         this.options.resolveRuntime(initial.sessionId), this.options.resolveCommands(initial.sessionId)
       ]);
@@ -165,7 +162,6 @@ export class SessionGoalRunner {
           return;
         }
       }
-      // 首次用户输入可留下一次续跑审计；自动回合的文字或状态查询不能无限触发下一轮。
       if (previous && payload?.stopReason !== "provider_error" && (previous.payload as { supervision?: boolean } | undefined)?.supervision === true) {
         const recentRuns = commands.runtimeAuthority.databaseHandle().prepare(`
           SELECT run_id, continuation_source, terminal_status, json_extract(payload_json, '$.supervision') AS supervision,
@@ -203,11 +199,9 @@ export class SessionGoalRunner {
       }
       const id = createHash("sha256").update(`${source}:${previous?.runId ?? "start"}`).digest("hex");
       const runId = `goal-${id}`;
-      // 同一持久来源只认领同一个 child；重启不会重派已经准入的回合。
       if (previous) commands.runtimeAuthority.claimContinuation(previous.runId, runId);
       const latest = this.current(goal);
       if (!latest || this.stopped || !this.options.canStart() || runtimeIsBusy(runtime.getSnapshot()) || runtime.getSnapshot().queuedMessages?.length) return;
-      // generation 在恢复时也会递增；用已准入的原始输入区分恢复和目标编辑，避免伪造或重复用户消息。
       const lastInput = commands.runtimeAuthority.databaseHandle().prepare(`
         SELECT json_extract(payload_json, '$.input') AS input FROM agent_runs
         WHERE workspace_id = ? AND session_id = ? AND continuation_source LIKE ?
@@ -233,7 +227,6 @@ export class SessionGoalRunner {
     `);
     let previous: string | undefined;
     for (const runId of runIds) {
-      // 按调用匹配返回值；调用 ID、宿主耗时不代表新观察，未结算操作也不能证明空转。
       const pending = new Map<string, Extract<SessionEvent, { type: "tool_call" }>>();
       const observed = new Map<string, unknown>();
       const digest = createHash("sha256");
@@ -302,7 +295,6 @@ export class SessionGoalRunner {
   }
 }
 
-// 只有能与已记录子调用逐字段核对的异常信封才能去除宿主耗时；脚本自定义异常必须保留。
 function comparableScriptError(error: string, children: Array<{ tool: string; toolCallId: string }>, observed: Map<string, unknown>): string {
   const separator = error.indexOf(": {");
   if (separator < 0) return error;

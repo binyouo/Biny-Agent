@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** 快照恢复、模型输出、落盘与聊天投影共用真实消息父链。 */
 import assert from "node:assert/strict";
 import { appendFile, mkdtemp, stat } from "node:fs/promises";
 import os from "node:os";
@@ -38,7 +37,6 @@ for (const mode of ["cold", "snapshot", "selected"] as const) {
         recorder.record({ type: "message_version_selected", messageId: "answer-first", slotId: "user-first" });
       }
       await recorder.close();
-      // 历史中的大块诊断不进入模型上下文，但计入完整会话文件大小。
       const diagnostic = JSON.stringify({ type: "error", message: "历史诊断", detail: "x".repeat(512 * 1024) }) + "\n";
       await appendFile(recorder.filePath, diagnostic.repeat(34));
       assert.ok((await stat(recorder.filePath)).size > 16 * 1024 * 1024);

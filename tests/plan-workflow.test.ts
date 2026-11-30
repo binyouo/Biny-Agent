@@ -1,4 +1,3 @@
-/** 从草稿、工作包、评审打回到替代门的持久化行为，不依赖真实模型。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";

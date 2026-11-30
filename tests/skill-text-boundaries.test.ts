@@ -50,7 +50,6 @@ for (const item of cases(200)) {
     assert.equal(execution.display?.kind, "generic");
     assert.equal(typeof execution.display?.detail, "string");
     check(execution.display!.detail as string, item, 200);
-    // Deliberately never invoke execute: display preparation must need no file or provider.
   });
 }
 

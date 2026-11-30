@@ -37,7 +37,6 @@ export interface PrivacyPreviewResult {
   uniqueKinds: string[];
 }
 
-/** 仅用于设置页本地实时预览的确定性 8 位占位符哈希，不读取本机 redact.key。 */
 function previewTag(kind: string, value: string): string {
   let h1 = 0x811c9dc5;
   let h2 = 0x9e3779b9;
@@ -56,10 +55,6 @@ function previewTag(kind: string, value: string): string {
   return `{{${kind}_${code}}}`;
 }
 
-/**
- * 调用真实规则引擎生成设置页交互式透视预览的片段序列。
- * 与出站引擎保持一致的重叠消除规则：起点靠前优先，同起点更长优先，已脱敏占位符不重复替换。
- */
 export function previewPrivacyMask(text: string): PrivacyPreviewResult {
   if (!text) return { tokens: [], hits: [], uniqueKinds: [] };
   const placeholders = [...text.matchAll(PLACEHOLDER_RE)].map((match) => ({

@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** 回合后技能提取管线：阈值跳过、两步辅助模型、校验落盘与进度通知。 */
 import assert from "node:assert/strict";
 import { lstat, mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -25,7 +24,6 @@ const skillMarkdown = [
   "2. Deploy and verify."
 ].join("\n");
 
-/** 按调用顺序回放回答：第一次 analyst JSON，第二次 author SKILL.md。 */
 function replayModel(answers: string[]): { model: AgentModel; calls: string[] } {
   const calls: string[] = [];
   const model: AgentModel = testModel({
@@ -55,7 +53,6 @@ function turnEvents(toolCallCount: number): SessionEvent[] {
 async function main(): Promise<void> {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-skill-extraction-"));
   try {
-    // 阈值未达：不调模型、不落盘、不通知。
     const below = replayModel([]);
     const belowOutcome = await runSkillExtraction({
       messageId: "m1", events: turnEvents(3), installedSkills: [], model: below.model, minToolCalls: 5, homeDir: root
@@ -63,7 +60,6 @@ async function main(): Promise<void> {
     assert.equal(below.calls.length, 0);
     assert.equal(belowOutcome.installedPath, undefined);
 
-    // analyst 判定不值得：只调一次模型，不落盘。
     const rejected = replayModel([JSON.stringify({ worthy: false, skillName: "", skillDescription: "", reasoning: "one-off fix" })]);
     const rejectedOutcome = await runSkillExtraction({
       messageId: "m1", events: turnEvents(6), installedSkills: [], model: rejected.model, minToolCalls: 5, homeDir: root
@@ -71,7 +67,6 @@ async function main(): Promise<void> {
     assert.equal(rejected.calls.length, 1);
     assert.equal(rejectedOutcome.installedPath, undefined);
 
-    // 成功链路：analyst worthy → author 生成 → 原子落盘 + 通知阶段 + 强制刷新。
     const notices: SkillExtractionNotice[] = [];
     let refreshed = 0;
     const accepted = replayModel([
@@ -97,10 +92,8 @@ async function main(): Promise<void> {
     assert.match(saved, /^---\nname: deploy-staging\n/u);
     assert.equal(refreshed, 1, "保存后必须强制刷新技能目录");
     assert.deepEqual(notices.map((notice) => notice.stage), ["analyzing", "extracting", "saving", "done"], "进度通知覆盖分析、生成与保存");
-    // analyst 提示词带已有技能清单，供重叠判断。
     assert.match(accepted.calls[0]!, /daily-report/u);
 
-    // 同名技能已存在：覆盖写入并标记 updated。
     const updateNotices: SkillExtractionNotice[] = [];
     const update = replayModel([
       JSON.stringify({ worthy: true, skillName: "deploy-staging", skillDescription: "Updated staging deploy.", reasoning: "improved", existingSkillToUpdate: "deploy-staging" }),
@@ -116,7 +109,6 @@ async function main(): Promise<void> {
     assert.equal(updateNotices.at(-1)?.updated, true);
     assert.match(await readFile(updatedOutcome.installedPath!, "utf8"), /Deploy the workspace/u);
 
-    // 官方版本入口：自动提取不得穿透 alias 改写 V2；之后更新/回滚仍能使用。
     const managedRoot = path.join(root, ".config", "biny", "skills");
     const versionedName = "versioned-workflow";
     const versionedPath = path.join(managedRoot, versionedName, "SKILL.md");
@@ -169,7 +161,6 @@ async function main(): Promise<void> {
     assert.equal(thirdVersion.previous, firstVersion.id, "跳过提取后，官方发布仍可更新");
     assert.equal(await readFile(versionedPath, "utf8"), thirdMarkdown);
 
-    // author 生成的 name 非法：拒绝落盘。
     const invalid = replayModel([
       JSON.stringify({ worthy: true, skillName: "Deploy Staging", skillDescription: "x", reasoning: "r", existingSkillToUpdate: null }),
       skillMarkdown.replace("name: deploy-staging", "name: Deploy_Staging")
@@ -178,7 +169,6 @@ async function main(): Promise<void> {
       messageId: "m1", events: turnEvents(6), installedSkills: [], model: invalid.model, minToolCalls: 5, homeDir: root
     }), /无效|name/u);
 
-    // 输出含敏感内容时经 redactSecrets 进入素材（间接由 summarizeValue 保证）；缺辅助模型直接跳过。
     const noModel = await runSkillExtraction({ messageId: "m1", events: turnEvents(9), installedSkills: [], minToolCalls: 5, homeDir: root });
     assert.equal(noModel.installedPath, undefined);
     console.log("skill extraction tests passed");

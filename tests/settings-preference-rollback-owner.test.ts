@@ -1,4 +1,3 @@
-/** Real preferences transaction and CLI command services; no config/model/native execution. */
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import os from "node:os";

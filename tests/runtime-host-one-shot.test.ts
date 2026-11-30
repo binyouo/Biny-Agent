@@ -23,7 +23,6 @@ test("one-shot Host runs isolate overrides, persist one terminal and support ver
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "biny-one-shot-")));
   const config = structuredClone(defaultConfig);
   config.defaultModel = "normal";
-  // This positive verification fixture permits its Node command; sandbox denial has separate coverage.
   config.permission.denyPaths = [];
   config.providers = { fixture: { type: "openai-compatible", baseUrl: "https://fixture.invalid/v1", requiresApiKey: false } };
   config.models = { normal: { provider: "fixture", model: "normal" }, alternate: { provider: "fixture", model: "alternate" } };
@@ -34,7 +33,6 @@ test("one-shot Host runs isolate overrides, persist one terminal and support ver
   const primaryModels: string[] = [];
   let pendingRequest: ReturnType<typeof Promise.withResolvers<void>> | undefined;
   t.mock.method(globalThis, "fetch", async (_input, init) => {
-    // 辅助请求可以复用主模型，按请求用途验证主回合次数与取消边界。
     const primary = new Headers(init?.headers).get("x-biny-operation") === "agent";
     if (primary) primaryModels.push(JSON.parse(String(init?.body)).model);
     if (primary && pendingRequest) {

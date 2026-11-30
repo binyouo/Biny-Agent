@@ -325,7 +325,6 @@ async function testCancellationAfterCanonicalTerminalDoesNotLeaveBusySnapshot():
           turnId: options.turnId!
         }
       };
-      // AgentSession 已经持久化 canonical status，但 Host 还没拿到 done 时，用户点击停止。
       yield { type: "status", status: "incomplete" };
       streamReachedCanonical?.();
       await streamRelease;

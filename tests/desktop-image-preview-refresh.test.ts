@@ -1,4 +1,3 @@
-/** Real Inspector controls with inert IPC, plus actual temporary-file read boundaries. */
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
@@ -113,8 +112,6 @@ async function fixture(t: TestContext) {
   });
   await render();
   return { act, render, click, reads, fileReads, projectId, cleanup, gate,
-    // Main has no invalidation entrypoint; reach the same visible assertion there
-    // instead of failing the regression fixture during setup.
     invalidate: () => images.invalidateInlineImage?.(projectId, "picture.svg"),
     ready: async (revision: number) => act(() => root.render(React.createElement(FilePreviewPanel, {
       width: 800, projectId, preview: { source: options.source, path: "picture.svg", status: "ready", file: metadata("picture.svg"), revision },
@@ -152,7 +149,6 @@ test("explicit file refresh displays changed on-disk image bytes, even for equal
   h.setFileReader(async path => service.readWorkspaceFile(project, path));
   h.setImageReader(async (_project, path, thumbnail) => service.readInlineImage(project, path, thumbnail));
   await h.open();
-  // Real filesystem continuations need bounded observable waiting, not sleeps.
   const until = async (condition: () => boolean) => {
     const deadline = performance.now() + 3_000;
     while (!condition()) { assert.ok(performance.now() < deadline, `Image should settle: ${document.body.textContent}; reads=${JSON.stringify(h.reads)}`); await h.act(() => new Promise<void>(resolve => setImmediate(resolve))); }
@@ -294,9 +290,6 @@ test("the shared image cache retains its existing 32-entry FIFO bound", async t 
   await h.probes([]); await h.probes([{ ...probes[0]!, key: "evicted" }]); assert.equal(h.reads.length, 34);
 });
 
-
-// A defensive component contract, not evidence that the Inspector batches away
-// its loading render. The explicit UI/real-filesystem regression is above.
 test("ready-to-ready file preview revision re-subscribes without resetting image controls", async t => {
   const h = await fixture(t); let version = "old";
   h.setImageReader(async () => image(version));

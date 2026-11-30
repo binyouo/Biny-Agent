@@ -46,8 +46,6 @@ const retriever = new SemanticMemoryRetriever({
   getThreshold: () => 0.1
 });
 
-// Given a higher ranked memory outside the requested users, When search takes top 2,
-// Then the public and requested-user memories fill the window.
 const result = await retriever.retrieve("work", [], { limit: 2, userIds: ["alice"], tags: ["Work"], maxChars: 1 });
 assert.deepEqual(result.matches, [], "the context budget may omit a searched memory");
 assert.equal(searches[0]?.limit, 2);
@@ -96,7 +94,6 @@ const failedIndex = new SemanticMemoryRetriever({
 });
 assert.equal((await failedIndex.retrieve("work", [], { limit: 2 })).report.degraded, "no_vector_index");
 
-// Public retriever call must persist a selected hit even when its text does not fit the result budget.
 const root = await mkdtemp(path.join(os.tmpdir(), "biny-memory-search-"));
 const previousRoot = process.env.BINY_AGENT_DIR;
 process.env.BINY_AGENT_DIR = root;

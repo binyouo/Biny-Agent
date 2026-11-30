@@ -1,4 +1,3 @@
-/** 消息资源下载按钮；原始 Blob 不重编码，保留 GIF 等动画。 */
 import React, { useState } from "react";
 import { Icon } from "./Icon.js";
 
@@ -14,7 +13,6 @@ export function DownloadButton({ label, filename, getContent, showLabel }: {
       const url = URL.createObjectURL(content);
       const link = document.createElement("a");
       link.href = url; link.download = filename; document.body.append(link); link.click(); link.remove();
-      // 下载导航需要先消费 URL，下一事件循环再释放。
       setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch { setError(true); }
     finally { setBusy(false); }

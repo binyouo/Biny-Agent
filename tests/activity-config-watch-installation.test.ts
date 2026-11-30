@@ -1,4 +1,3 @@
-/** Atomic saves at watcher admission, using only temporary files and disabled capture. */
 import assert from "node:assert/strict";
 import fs, { type FSWatcher } from "node:fs";
 import { EventEmitter } from "node:events";
@@ -11,7 +10,6 @@ import test, { type TestContext } from "node:test";
 import { defaultConfig, type AgentConfig } from "../src/config/schema.js";
 import type { AgentConfigStore } from "../src/config/store.js";
 import { ActivityRecorderService } from "../src/desktop/electron/main/ActivityRecorderService.js";
-
 
 for (const method of ["initialize", "refresh"] as const) {
   test(`${method} reconciles a save between its first snapshot and watcher installation`, { timeout: 5_000 }, async (context) => {
@@ -202,8 +200,6 @@ async function createFixture(context: TestContext, options: { watchPath?: boolea
   let afterRead: ((read: number) => Promise<void>) | undefined;
   let nativeCalls = 0;
   const forbidden = async (): Promise<never> => { nativeCalls++; throw new Error("capture must remain disabled"); };
-  // Only OS delivery is fake: the production watcher callback, debounce,
-  // operation queue, real atomic files and SQLite store still execute.
   const subscriptions: Array<{ closed: boolean; notify: () => void }> = [];
   const watchMock = context.mock.method(fs, "watch", ((watchedDirectory, _options, listener) => {
     assert.equal(watchedDirectory, directory);
@@ -245,7 +241,6 @@ async function createFixture(context: TestContext, options: { watchPath?: boolea
       for (const subscription of subscriptions) if (!subscription.closed) subscription.notify();
     },
     async drain() {
-      // A public read joins the same operation queue without changing runtime settings.
       await fixture.service.search("fixture queue barrier").catch(() => undefined);
       await immediate();
     },

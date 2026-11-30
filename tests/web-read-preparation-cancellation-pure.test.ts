@@ -1,4 +1,3 @@
-/** Exercise the real browser service with isolated Electron and DNS boundaries. */
 import assert from "node:assert/strict";
 import { getEventListeners } from "node:events";
 import { registerHooks } from "node:module";

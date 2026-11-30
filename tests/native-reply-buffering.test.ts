@@ -1,4 +1,3 @@
-/** Fixed AST selections only: no native driver import, socket, process, or real cleanup. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { StringDecoder } from "node:string_decoder";

@@ -1,9 +1,3 @@
-/**
- * 工具资源访问声明模块。
- *
- * ToolScheduler 通过这些声明判断工具能否并发运行。读和搜索可以重叠，写入同一路径或其父子
- * 路径时会串行，未知副作用用 all() 保守处理。
- */
 import path from "node:path";
 
 export type ToolFileOperation = "read" | "write" | "readwrite" | "search";

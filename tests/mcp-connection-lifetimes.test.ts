@@ -20,8 +20,6 @@ const config = configSchema.parse({ ...defaultConfig, computer: { ...defaultConf
   fixture: { enabled: true, type: "http", url: "https://mcp-lifecycle.invalid/mcp", transportProtocol: "streamable-http", timeoutMs: 2_000 }
 } } });
 
-// Only the transport boundary is faked: production Host, SDK Client, handshake,
-// notification dispatch and pending-request rejection stay intact. No sockets.
 function fakeServer() {
   const promptsEntered = deferred<void>();
   const resourcesEntered = deferred<void>();

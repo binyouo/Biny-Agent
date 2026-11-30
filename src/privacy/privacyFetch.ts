@@ -39,7 +39,6 @@ async function readBody(body: ReadableStream<Uint8Array>): Promise<string> {
   finally { reader.releaseLock(); }
 }
 
-/** 未能处理的请求直接报错，调用下层 fetch 前完成全部脱敏。 */
 export function createPrivacyFetch(baseFetch: typeof globalThis.fetch, context: PrivacyFetchContext): typeof globalThis.fetch {
   if (!redactionWanted(context.settings)) return baseFetch;
   return async (input, init) => {
@@ -57,15 +56,12 @@ export function createPrivacyFetch(baseFetch: typeof globalThis.fetch, context: 
     const store = sessionStore(sessionId);
     const values = store.snapshot();
     const requestUrl = input instanceof Request ? input.url : String(input);
-    // 只隔离历史替换决定；同一会话继续共享已知值及回复还原映射。
     const route = JSON.stringify([context.provider, context.protocol ?? "chat", (context.baseUrl ?? requestUrl).replace(/\/+$/u, "")]);
     const result = maskJson(body, context.settings, store, route);
-    // 捕获所属会话已知值与本次发送值；后续请求、容量淘汰均不改变正在返回的回复。
     for (const group of result.segments) for (const segment of group.segments) values.set(segment.masked, segment.original);
     const restore = (text: string, json = false): string => restorePlaceholders(text, values, json);
     const kinds = [...new Set([...values.keys()].map(tag => tag.slice(2, tag.lastIndexOf("_"))))];
     const noted = withPlaceholderNote(body, result, values, context);
-    // 无论是否命中敏感内容都记录一次请求，便于在设置里观测实际发出去的内容；未命中的计数为 0。
     recordMask({ provider: context.provider, model: typeof request?.model === "string" ? request.model : context.model,
       sessionId, operation: headers.get("x-biny-operation") ?? "agent", segments: result.segments,
       preview: requestPreview(noted.source, noted.result), requestBytes: Buffer.byteLength(noted.source, "utf8") });

@@ -1,4 +1,3 @@
-/** 浏览器配对由主进程管理；安装与配对操作即时生效。 */
 import { useEffect, useRef, useState } from "react";
 import type { DesktopApi } from "../../../../protocol.js";
 import { redactSecrets } from "../../../../../utils/redaction.js";
@@ -47,7 +46,6 @@ export function SettingsBrowser({ active = true }: { active?: boolean }): React.
           || status.browsers.some(browser => typeof browser?.browserId !== "string" || typeof browser.browserName !== "string")) throw new Error("连接状态无效");
         if (!cancelled) {
           setConnection({ kind: "ready", status });
-          // 仅在有效状态下刷新；桥接故障停止轮询，由用户重试，避免持续发出失败请求。
           timer = setTimeout(() => void update(), 3000);
         }
       } catch (reason) {

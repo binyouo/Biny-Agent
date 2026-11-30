@@ -1,9 +1,3 @@
-/**
- * 会话执行租约。
- *
- * 一个 session 同时只能被一个 Desktop、TUI 或 CLI 运行时写入。这里仅负责跨进程互斥，
- * 对话和运行历史继续以 session JSONL 为准，不再维护第二套 root-run 生命周期。
- */
 import { randomBytes, randomUUID } from "node:crypto";
 import {
   closeSync,
@@ -24,10 +18,6 @@ import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { agentDir, ensureAgentDirs } from "../session/store.js";
 
-// Keep the v1 envelope readable by older binaries, so a normally published live
-// writer is still protected there. The authority field identifies gated owners.
-// Old binaries' unsafe partial/stale reclaim cannot be made safe by this reader;
-// all concurrently competing writers must be upgraded for the full guarantee.
 const leaseVersion = 1;
 const maxLeaseBytes = 16 * 1024;
 const leasePrefix = "session-";
@@ -58,12 +48,6 @@ interface OwnedLease {
   authority: LeaseAuthority;
 }
 
-/**
- * session 已经被另一个 surface/process 以 writer 身份持有。
- *
- * 这个错误在 Runtime Host 和本地 SessionLease 两条路径上共用，
- * 让 Desktop/TUI 不需要解析一段不稳定的自然语言错误。
- */
 export interface SessionWriterConflictInfo {
   sessionId: string;
   ownerPid?: number;
@@ -203,21 +187,16 @@ export class SessionLeaseStore {
           try {
             existing = this.readLease(leasePath, sessionId);
           } catch {
-            // Only the elected owner can observe/reclaim a partial publication.
-            // A live publisher holds the same gate even before writing its first byte.
             authority.assertBinding();
             this.retireStaleLease(leasePath);
             continue;
           }
           if (!existing.authority && isProcessAlive(existing.pid)) {
-            // Legacy writers did not take the kernel gate; preserve their live marker.
             throw new SessionLeaseError(existing.pid, sessionId);
           }
           if (existing.authority && !sameIdentity(existing.authority, authority.identity)) {
             throw new Error("Session lease authority changed; refusing to reclaim the owner marker.");
           }
-          // For gated markers, the unchanged kernel gate proves the old owner released or
-          // crashed. Its recorded PID may now belong to an unrelated process.
           authority.assertBinding();
           this.retireStaleLease(leasePath);
         }
@@ -250,10 +229,7 @@ export class SessionLeaseStore {
       if (!sameIdentity(currentIdentity, identity)) return;
       if (this.readLease(leasePath, sessionId).runtimeId !== runtimeId) return;
       unlinkSync(leasePath);
-    } catch {
-      // Never delete an unknown replacement. Always release the kernel gate below,
-      // including when the marker or directory has disappeared or been replaced.
-    } finally {
+    } catch {} finally {
       owned.authority.close();
     }
   }
@@ -262,8 +238,6 @@ export class SessionLeaseStore {
     const databasePath = `${leasePath}.authority.sqlite`;
     this.assertDirectoryBinding();
     try {
-      // The stable authority inode is NEVER renamed, retired, or deleted. A new
-      // inode would be a different kernel lock and could elect a second writer.
       const descriptor = openSync(databasePath, constants.O_CREAT | constants.O_EXCL | constants.O_RDWR | constants.O_NOFOLLOW, 0o600);
       closeSync(descriptor);
     } catch (error) {
@@ -278,18 +252,13 @@ export class SessionLeaseStore {
     const database = new DatabaseSync(databasePath, { timeout: 0 });
     try {
       assertBinding();
-      // One dedicated, empty database per session; never a business/global DB.
-      // No writes or journal side files are needed: BEGIN IMMEDIATE itself owns
-      // a kernel lock until close/crash. MEMORY also prevents journal creation.
-      // timeout=0 is essential: a second store in this process must not wait for
-      // its own event loop to close the first lease. Only active leases retain FDs.
       database.exec("PRAGMA journal_mode = MEMORY; BEGIN IMMEDIATE");
       assertBinding();
     } catch (error) {
       database.close();
       if (isSqliteBusy(error)) {
         let existing: LeaseRecord | undefined;
-        try { existing = this.readLease(leasePath, sessionId); } catch { /* Publication may not have started. */ }
+        try { existing = this.readLease(leasePath, sessionId); } catch {}
         if (existing) throw new SessionLeaseError(existing.pid, sessionId);
         throw new SessionWriterConflictError(sessionId);
       }
@@ -315,8 +284,6 @@ export class SessionLeaseStore {
     if (stat.size !== 0 || (stat.mode & 0o077) !== 0 || (uid !== undefined && stat.uid !== uid)) {
       throw new Error("Session lease authority must be an empty, private, owned file.");
     }
-    // This gate never writes SQLite data. Any side file is unexpected; fail
-    // closed rather than let SQLite inspect a forged journal/WAL outside it.
     for (const suffix of ["-journal", "-wal", "-shm"]) {
       try { lstatSync(`${databasePath}${suffix}`); } catch (error) {
         if (isErrorCode(error, "ENOENT")) continue;

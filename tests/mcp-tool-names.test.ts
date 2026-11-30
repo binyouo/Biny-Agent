@@ -31,7 +31,6 @@ const config = (servers: string[]) => configSchema.parse({ ...defaultConfig, ext
   mcp: Object.fromEntries(servers.map(server => [server, { url: "https://tool-names.invalid/mcp", transportProtocol: "streamable-http" }]))
 } });
 
-// 原实现将长名称截断、将不同分隔符替换成下划线，现有短名称用例发现不了目录丢项。
 await test("long and lossy MCP names remain distinct, stable and callable after catalog reordering", async () => {
   const names = [`${"x".repeat(42)}_read`, `${"x".repeat(42)}_write`, "path/read", "path read", "normal_read", "inner_normal_read"];
   const fake = fixture(names);
@@ -57,7 +56,6 @@ await test("long and lossy MCP names remain distinct, stable and callable after 
   } finally { await host.close(); mock.restoreAll(); }
 });
 
-// 普通短名称也可能撞上内置资源或模板工具，不能只检查远端工具彼此重名。
 await test("remote short names cannot shadow generic MCP resource and prompt tools", async () => {
   fixture(["resources", "resource", "prompts", "prompt"]);
   const host = new McpToolHost();
@@ -71,7 +69,6 @@ await test("remote short names cannot shadow generic MCP resource and prompt too
   } finally { await host.close(); mock.restoreAll(); }
 });
 
-// 重复的远端原名无法区分调用目标；共享 Host 也必须去重并报告，不能依赖可选 Registry。
 for (const attachRegistry of [false, true]) {
   await test(`duplicate remote definitions are excluded and reported (${attachRegistry ? "attached registry" : "shared host"})`, async () => {
     const fake = fixture(["echo", "echo"]);

@@ -1,4 +1,3 @@
-/** 文件区已有可见名称，避免重复的鼠标悬停提示。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

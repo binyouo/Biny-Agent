@@ -67,7 +67,6 @@ try {
       pid = Number(await readFile(entered, "utf8"));
       assert.equal(host.listServers()[0]?.connecting, true);
       assert.equal(host.listServers()[0]?.connected, false);
-      // 真实子进程验证启动超时也会回收资源，而不是仅把等待者放行；请求期限仍为 30 秒。
       if (stop === "close") await withinDeadline(host.close());
       await withinDeadline(starting);
       assert.equal(existsSync(closed), true, `${stop} must release the stdio child while ${stage} is pending`);
@@ -78,7 +77,7 @@ try {
       await withinDeadline(host.close());
     } finally {
       if (pid !== undefined && !existsSync(closed)) {
-        try { process.kill(pid, "SIGTERM"); } catch { /* The fixture may have already exited. */ }
+        try { process.kill(pid, "SIGTERM"); } catch {}
       }
       await host.close();
       await withinDeadline(starting);
@@ -86,7 +85,6 @@ try {
   }
 
   for (const transportProtocol of [undefined, "sse"] as const) {
-    // Close both HTTP initialization and SSE's earlier, pre-endpoint startup wait.
     const requests: string[] = [];
     let initialized!: () => void;
     const initializing = new Promise<void>((resolve) => { initialized = resolve; });

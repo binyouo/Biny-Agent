@@ -21,7 +21,6 @@ export function embeddingModelFingerprint(input: {
   })).digest("hex");
 }
 
-/** 隐私确认只绑定 provider alias 与脱敏后的 endpoint，不随具体模型变化。 */
 export function embeddingProviderEndpointHash(provider: string, endpoint: string): string {
   return createHash("sha256").update(`${provider}\0${normalizedEndpoint(endpoint)}`).digest("hex");
 }

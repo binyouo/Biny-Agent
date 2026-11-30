@@ -5,10 +5,6 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Only declarations read from this checkout execute, inside an isolated VM.
-// Schema validation, configuration persistence and Desktop transport are inert
-// collaborators. This is not a real schema, CLI process, Host, socket, Keychain,
-// safeStorage or provider integration. Never import application modules here.
 const root = new URL("../", import.meta.url);
 function declarations(relative: string, names: readonly string[], optional: readonly string[] = []): string {
   const source = ts.createSourceFile(relative, readFileSync(new URL(relative, root), "utf8"),
@@ -140,8 +136,6 @@ function harness(route: "file" | "desktop", input = seed()) {
     structuredClone,
     globalConfigDir: () => "/synthetic-config-root",
     z: { string: () => stringSchema() },
-    // Identity is deliberately not real Zod validation. Only synthetic
-    // projection/update shapes are modeled, not complete schema validity.
     configSchema: { parse: (value: unknown) => value },
     ConfigRevisionConflictError: class ConfigRevisionConflictError extends Error {},
     FileModelsStore: forbidden, restoreProviderCatalogs: forbidden,
@@ -154,8 +148,6 @@ function harness(route: "file" | "desktop", input = seed()) {
       assert.equal(action, "configuration");
       desktopCalls += 1;
       const result = await api.executeConfigurationCommand(store, String(args.operation), record(args.input));
-      // Simulated JSON transport plus the existing receiving projection. The
-      // real Desktop service and requestBrowser are source-reviewed, not run.
       const response = JSON.parse(JSON.stringify({ result })) as { result?: unknown };
       return api.redactSensitiveValue(response.result);
     },

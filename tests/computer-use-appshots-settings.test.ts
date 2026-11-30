@@ -62,7 +62,6 @@ function fixture(options: { holdSaveAcknowledgement?: boolean; firstStartError?:
     },
     detach: () => { detached = true; }
   };
-  // Only the three injected inert methods above can execute. Never instantiate a native driver.
   const appshots = new Appshots(driver as NativeProcessDriver, store, () => assert.fail("Unexpected capture event"));
   const holdNextLoad = () => {
     const gate = { entered: deferred(), released: deferred() };
@@ -314,7 +313,6 @@ test("Appshots close during arming stops the pending monitor without rearming", 
   await assert.rejects(f.appshots.prewarm(), /appshots_closed/);
 });
 
-
 test("Appshots target-only changes update the result without restarting the pending monitor", async () => {
   const f = fixture();
   const initial = f.appshots.prewarm();
@@ -392,7 +390,6 @@ test("Appshots close while reloading saved settings prevents a queued monitor re
   await setImmediate();
   const gate = f.holdNextLoad();
   f.released.resolve();
-  // Old implementations do not reload; check completion without leaving the gate pending.
   const reachedReload = await Promise.race([gate.entered.promise.then(() => true), saving.then(() => false)]);
   const closing = f.appshots.close();
   gate.released.resolve();
@@ -401,7 +398,6 @@ test("Appshots close while reloading saved settings prevents a queued monitor re
   assert.deepEqual(f.calls.map(call => call.cmd), ["appshot_monitor_start", "appshot_monitor_stop"]);
   assert.deepEqual(f.cleanup(), { unsubscribed: true, detached: true });
 });
-
 
 test("Appshots unchanged joins share a failed start, while a later explicit prewarm retries", async () => {
   const f = fixture({ firstStartError: new Error("test_monitor_unavailable") });

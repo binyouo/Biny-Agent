@@ -76,8 +76,6 @@ for (const pipeline of pipelines) {
 
 test("regular interpretation preserves an already established clipping flag without clipping again", async () => fixture(textResult("short prefix"), async f => {
   const { output } = await f.invoke("envelope-script");
-  // Explicit intermediate-projection control: this flag is staged locally,
-  // not represented as evidence of a remote server sending this metadata.
   const staged = structuredClone(output) as Projection;
   staged.content![0]!.resource!.truncated = true;
   const original = structuredClone(staged);

@@ -116,7 +116,6 @@ test("heartbeat Todo refresh stays separate while the foreground session changes
       }
     }
   });
-  // Fully inert provider boundary: no HTTP server, credential, or model tool call.
   context.mock.method(globalThis, "fetch", async (input: unknown) => {
     const url = input instanceof Request ? input.url : String(input);
     assert.equal(url, "http://todo-fixture.invalid/v1/chat/completions");

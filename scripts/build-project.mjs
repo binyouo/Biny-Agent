@@ -8,8 +8,6 @@ const repository = fileURLToPath(new URL("..", import.meta.url));
 const generatedIcons = ["build/icon-master.png", "build/icon-blink.png", "build/icon.icns", "build/icon.ico",
   "src/desktop/renderer/public/favicon.png", "src/desktop/renderer/src/assets/app-icon.png", "src/desktop/renderer/src/assets/app-icon-blink.png"];
 
-// Source/output bytes detect edits and deletions. Installed dependencies use file metadata
-// so an unchanged build does not reread gigabytes of binaries. This cache stays local.
 export function fingerprint(root, files, metadataOnly = false, excluded = []) {
   const hash = createHash("sha256");
   const visited = new Set();
@@ -58,7 +56,6 @@ export async function cachedBuild({ root, target, inputs, outputs, toolchain, bu
   rmSync(stamp, { force: true });
   await build();
   if (!outputs.every(file => existsSync(path.join(root, file)))) throw new Error(`${target} build omitted an output`);
-  // An editor may change inputs while the compiler is running; never cache that result.
   if (source() === before && dependencies() === installed) {
     mkdirSync(path.dirname(stamp), { recursive: true });
     writeFileSync(stamp, JSON.stringify({ key, output: fingerprint(root, outputs) }));
@@ -105,7 +102,6 @@ async function main() {
       script("copy-browser-extension.mjs", "dist/browser-extension");
     }
   };
-  // Hosted jobs start with a fresh checkout; scanning the cache inputs there adds no reuse.
   if (process.env.CI === "true") build();
   else await cachedBuild({ root: repository, target, inputs, outputs, toolchain, force: process.argv.includes("--force"), build });
 }

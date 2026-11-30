@@ -1,4 +1,3 @@
-/** Codex 新导入的文本身份贯通日期、引用与回放，工具事实保持为来源事实。 */
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";

@@ -1,4 +1,3 @@
-/** 按当前 checkpoint 的 claim ID 回查原文；会话和文件目标完全由宿主闭包绑定。 */
 import { z } from "zod";
 import { ToolAccesses } from "../tools/access.js";
 import type { Tool } from "../tools/types.js";

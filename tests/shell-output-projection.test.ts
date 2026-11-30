@@ -90,14 +90,12 @@ assert.equal(failed.stdoutCaptureTruncated, false);
 const background = { background: true, process: { processId: "fixture" } };
 assert.strictEqual(await projectSingleToolResultForModel("Bash", {}, background), background);
 
-// Redact before cutting: the prefix would otherwise no longer match a credential pattern.
 const credential = "sk-" + "S".repeat(20_000);
 const redacted = await projectSingleToolResultForModel("Bash", {}, {
   ...original, stdout: "prefix\n" + credential + "\nsafe " + "z".repeat(20_000)
 }) as Record<string, unknown>;
 assert.ok(String(redacted.stdout).includes("[redacted]"));
 assert.ok(!JSON.stringify(redacted).includes("S".repeat(20)), "no credential fragments in a head/tail excerpt");
-
 
 const replacementMessages: AgentMessage[] = [
   { role: "user", content: "inspect repository" },

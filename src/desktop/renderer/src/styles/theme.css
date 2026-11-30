@@ -1,4 +1,3 @@
-/* 中性表面、蓝色强调与独立状态色。首帧、主界面、快速对话和 portal 共用明暗配色。 */
 :root {
   color-scheme: light dark;
   --bg: light-dark(#f5f5f5, #1a1a1a);
@@ -22,8 +21,6 @@
   --border: light-dark(#dedede, #3b3b3b);
   --border-subtle: light-dark(#e8e8e8, #303030);
   --border-strong: light-dark(#bdbdbd, #525252);
-  /* 语义状态色使用固定值，不随主题调色板变化。
-     亮色文本加深以保证淡底上的小字号可读；暗色文本、实心色与淡底保持独立。 */
   --green: #00bc7d;
   --green-text: light-dark(#007a55, #00d492);
   --green-bg: rgb(0 188 125 / 10%);
@@ -33,14 +30,12 @@
   --session-delete-muted: light-dark(#64748b, #8b92a4);
   --session-delete-danger: light-dark(#c45c5c, #b56b6f);
   --session-delete-foreground: #ffffff;
-  /* 小号标题保留独立 token，默认与状态正文使用同一可读文本色。 */
   --green-text-small: light-dark(#007a55, #00d492);
   --red-text-small: light-dark(#c10007, #ff6467);
   --amber: #fe9a00;
   --amber-text: light-dark(#a65f00, #ffb900);
   --amber-bg: rgb(254 154 0 / 10%);
   --info: #2b7fff;
-  /* 子代理身份色与运行状态无关，保持明暗主题中的文字对比度。 */
   --agent-teal: light-dark(#087e8b, #67d4df);
   --agent-purple: light-dark(#7951b0, #bd9aee);
   --agent-amber: light-dark(#956000, #efbd5b);
@@ -62,7 +57,6 @@
   --code: light-dark(#f0f0f0, #1f1f1f);
   --user-bubble: light-dark(#ededed, #2b2b2b);
   --text-selection: light-dark(#cfe3f6, #294968);
-  /* Token savings charts retain their categorical palette in the shared theme. */
   --savings-emerald: #10b981;
   --savings-cyan: #06b6d4;
   --savings-blue: #3b82f6;
@@ -102,7 +96,6 @@
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
 
-/* 组件库在自身主题节点定义 token；在相同边界映射，保证弹层与主界面一致。 */
 :root,
 [data-astryx-theme],
 .desktop-root.biny-root {
@@ -111,7 +104,6 @@
   --font-family-code: var(--font-mono);
   --biny-backplate: var(--surface);
   --biny-sidebar-surface: var(--sidebar);
-  /* 左栏边界走弱化线：深色下按前景色低透明度提亮，不用实线色直接上墙。 */
   --biny-sidebar-border: light-dark(color-mix(in srgb, var(--border) 45%, transparent), color-mix(in srgb, var(--text) 8%, transparent));
   --biny-surface: var(--surface);
   --biny-surface-elevated: var(--surface-raised);
@@ -133,7 +125,6 @@
   --biny-send-bg: var(--accent);
   --biny-send-icon: var(--accent-foreground);
   --biny-pill: var(--surface-soft);
-  /* 用户气泡：强调色 10%→15% 的淡渐变，自上偏右略斜向下偏左，正文保持常规文字色。 */
   --biny-chat-user-bg: linear-gradient(190deg, color-mix(in srgb, var(--accent) 10%, transparent), color-mix(in srgb, var(--accent) 15%, transparent));
   --biny-chat-user-fg: var(--text);
   --biny-selection-surface: var(--surface-selected);

@@ -31,8 +31,6 @@ test("unmapped keys preserve previous text behavior without Unicode or prototype
   }
 });
 
-// Exercise complete original service method bodies, not a rewritten dispatcher.
-// Only Electron/page boundaries are inert; no native UI behavior is simulated.
 const serviceFile = new URL("../src/desktop/electron/main/DesktopBrowserService.ts", import.meta.url);
 const source = ts.createSourceFile(serviceFile.pathname, readFileSync(serviceFile, "utf8"), ts.ScriptTarget.Latest, true);
 const cls = source.statements.find((node): node is ts.ClassDeclaration => ts.isClassDeclaration(node) && node.name?.text === "DesktopBrowserService");

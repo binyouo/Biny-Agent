@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** 工具发现只返回匹配注册项，并由协调器显式扩展下一步工具白名单。 */
 import assert from "node:assert/strict";
 import { mkdtemp, } from "node:fs/promises";
 import os from "node:os";
@@ -407,7 +406,6 @@ async function testFailureClassification(): Promise<void> {
   }
 }
 
-/** 保留 prose/围栏包裹的 JSON；缺字段或类型错误不能伪装成空结果并进入缓存。 */
 async function testTolerantResponseParsing(): Promise<void> {
   const testRoot = await mkdtemp(path.join(os.tmpdir(), "biny-tool-search-tolerant-"));
   await ensureAgentDirs(testRoot);
@@ -460,7 +458,6 @@ async function testTolerantResponseParsing(): Promise<void> {
           assert.equal((result.details as ToolSearchResult).status, "completed", scenario.name);
           assert.deepEqual(toolSearchResultNames(result.details), scenario.expected, scenario.name);
         } else {
-          // 错误选择不能缓存成无匹配；仅验证 JSON 语法无法覆盖这个故障。
           assert.equal(result.isError, true, scenario.name);
           assert.equal((result.details as ToolSearchResult).code, "tool_search_invalid_response", scenario.name);
           assert.deepEqual(toolSearchResultNames(result.details), [], scenario.name);
@@ -543,7 +540,6 @@ async function testDiscoveredToolsResumeFromReplayedMessages(): Promise<void> {
       }
     }
   ];
-  // 续跑消息来自 JSONL 重放；这里的 messages 即重放出的已落盘对话。
 
   const registry = new ToolRegistry();
   registry.register(createToolSearchTool(() => registry.listEntries()));

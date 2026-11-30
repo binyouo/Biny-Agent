@@ -1,6 +1,5 @@
 import { readyHostClient } from "./helpers/readyHostClient.js";
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
-/** 真实 socket、Runtime、模型协议与 JSONL；模型只使用本机 HTTP 替身。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createServer } from "node:http";

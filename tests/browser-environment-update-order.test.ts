@@ -96,8 +96,6 @@ for (const mode of ["success", "setProxy", "closeConnections", "compensation", "
       let settled = false;
       const b = observe(commands.execute({ action: "browser.env.update", id: mode === "differentId" ? other.id : original.id,
         input: system(mode === "aba" ? "Original" : "Confirmed") })).then(result => { settled = true; return result; });
-      // A real subsequent store mutation drains already admitted disk writes. It
-      // cannot admit B through the service's per-environment queue.
       await store.create(system("Admission barrier"));
       let guard: ReturnType<typeof setTimeout> | undefined;
       if (mode === "differentId") {

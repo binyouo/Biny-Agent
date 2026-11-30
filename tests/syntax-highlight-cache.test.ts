@@ -5,7 +5,6 @@ import { after, test } from "node:test";
 import React from "react";
 import { JSDOM } from "jsdom";
 
-// Count the real Shiki engine, keeping its parsing, escaping and themes unchanged.
 const coreUrl = pathToFileURL(createRequire(import.meta.url).resolve("shiki/core")).href;
 const probe = { calls: 0, fail: false };
 Object.assign(globalThis, { syntaxHighlightCacheProbe: probe });

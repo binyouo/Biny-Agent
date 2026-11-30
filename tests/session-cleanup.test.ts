@@ -21,7 +21,6 @@ try {
   await assert.rejects(access(sessionFilePath(root, recorder.sessionId)));
   await assert.rejects(access(path.join(agentDir(root), "turns", `${recorder.sessionId}.json`)));
 
-  // 单步失败不能留下半删除状态：JSONL 已被并发删掉时，其余产物仍要清理，最后如实报错。
   const partial = new SessionRecorder(root, "cleanup-partial");
   partial.record({ type: "user_message", content: "partial" });
   await partial.close();
@@ -30,7 +29,6 @@ try {
   await assert.rejects(deleteSessionArtifacts(root, partial.sessionId), /Session not found/);
   await assert.rejects(access(path.join(agentDir(root), "turns", `${partial.sessionId}.json`)));
 
-  // 并发 save 共用固定临时名会互相截断；随机临时名下落盘的必须是其中一份完整数据。
   const concurrent = new TurnStore(root, "cleanup-concurrent");
   await Promise.all([
     concurrent.save("first", undefined, 1),

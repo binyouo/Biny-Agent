@@ -1,4 +1,3 @@
-/** 应用名称选择映射到既有排除标识；DOM 回归不代替桌面人工验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { defaultActivitySettings } from "../src/activity/settings.js";

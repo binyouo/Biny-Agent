@@ -1,9 +1,3 @@
-/**
- * 文件读取工具模块。
- *
- * `Read` 读取工作区内通过路径校验的 UTF-8 文本文件；桌面端还可读取由应用保存的
- * `@attachments/` 虚拟路径。工具结果归档使用受限的虚拟引用和字符分页。
- */
 import { z } from "zod";
 import { zodSchema } from "ai";
 import { isToolResultArchiveReference, readToolResultArchive, resolveToolResultArchivePath } from "../../session/toolResultArchive.js";
@@ -38,7 +32,6 @@ export interface ReadArchivedResult {
   archivedAt: string;
   totalCharacters: number;
   offset: number;
-  /** Next UTF-16 code-unit offset; pass it unchanged for the next page. */
   nextOffset: number;
   content: string;
   hasMore: boolean;
@@ -51,7 +44,6 @@ const maxLineCount = 2_000;
 const maxPageBytes = 1024 * 1024;
 
 export function createReadFileTool(context: ToolContext, hashline = false): Tool<ReadFileArgs, ReadFileResult | ReadArchivedResult> {
-  // 实验模式才附加编辑锚点；原始路径仍用于展示和后续 Edit。
   return {
     name: "Read",
     description: [

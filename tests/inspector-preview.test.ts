@@ -1,4 +1,3 @@
-/** PTY 外部边界替身验证开发服务器启动去重与显式停止后的重启。 */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { createServer } from "node:http";

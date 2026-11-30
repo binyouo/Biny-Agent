@@ -1,8 +1,3 @@
-// 独立 OCR 工具：读取图像并输出 Vision 的逐行识别结果。
-//
-// 默认输出与历史上一致（每行一段文字），Activity 等既有调用方不受影响。
-// 传 --coords 时改为输出 `x,y,w,h<TAB>文字`：计算机操控要靠这个把引导浮层
-// 对到界面上的那个控件旁边，只有文字没有位置是定位不了的。
 import Foundation
 import Vision
 import AppKit
@@ -29,7 +24,6 @@ do {
         let width = CGFloat(cg.width), height = CGFloat(cg.height)
         for observation in results {
             guard let text = observation.topCandidates(1).first?.string else { continue }
-            // Vision 的 boundingBox 是左下原点归一化坐标；调用方要的是左上原点像素。
             let box = observation.boundingBox
             let x = Int((box.origin.x * width).rounded())
             let y = Int(((1 - box.origin.y - box.height) * height).rounded())

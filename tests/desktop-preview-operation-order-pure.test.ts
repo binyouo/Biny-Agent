@@ -1,4 +1,3 @@
-/** Actual service class with inert ports: no project disk reads, PTYs, servers or network. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -104,7 +103,6 @@ function fixture(kind: "script" | "static" = "script") {
     },
     stop: async (id: string) => {
       events.push(`close-enter:${id}`);
-      // Match StaticPreviewServer: wait only for a listen already registered for this id.
       const pending = pendingServers.get(id);
       if (pending) await pending.catch(() => undefined);
       await gates.close;

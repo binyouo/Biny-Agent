@@ -1,4 +1,3 @@
-/** Public rollout summaries must survive EOF and must not cross a user boundary. */
 import assert from "node:assert/strict";
 import { codexLinesToBinyEvents } from "../src/session/import/codex.js";
 import type { SessionEvent } from "../src/session/recorder.js";
@@ -44,7 +43,6 @@ function pair(events: SessionEvent[], offset: number, text: string, record: numb
 }
 
 check("supported rollout fixture truncated after public summary", () => {
-  // Same public record shape as session-transfer.test.ts, truncated before its call.
   const lines = [
     { timestamp: "2026-08-26T09:59:59.000Z", type: "session_meta", payload: { session_id: "fixture" } },
     { type: "response_item", timestamp: "2026-08-26T10:00:00.000Z", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "codex 你好" }] } },

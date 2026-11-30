@@ -1,4 +1,3 @@
-/** Whole page program in DOM; geometry is controlled, not native input or full accessibility acceptance. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { JSDOM } from "jsdom";
@@ -41,7 +40,6 @@ test("a real labeled input remains uniquely actionable beside placeholder/title/
     Object.defineProperty(f.window.document, "elementFromPoint", { value: () => input });
     await f.run("fill", { selector: target.selector });
     assert.equal(f.window.document.activeElement, input);
-    // fill prepares focus/selection; native typing belongs to the outer dispatcher and is not simulated here.
     assert.equal((f.window.document.getElementById("placeholder") as HTMLInputElement).value, "");
   } finally { f.close(); }
 });
@@ -133,7 +131,6 @@ test("multiple valid IDREFs retain combined-name matching and ignore missing IDs
   const f = fixture('<span id="first">Work</span><span id="second">Email</span><input id="real" aria-labelledby="first missing second">');
   try {
     assert.equal(await f.count("Work Email"), 1);
-    // Existing API semantics remain exact combined IDREF text, not new substring behavior.
     assert.equal(await f.count("Work"), 0);
   } finally { f.close(); }
 });

@@ -5,8 +5,6 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Only selected accounting bodies execute. AgentSession, Recorder, SDK, storage,
-// and model modules are read as source or not loaded at all.
 const root = new URL("../", import.meta.url);
 const source = (file: string) => ts.createSourceFile(file, readFileSync(new URL(file, root), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 const agent = source("src/agent/AgentSession.ts");
@@ -89,7 +87,6 @@ interface Accounting {
   recordHostedToolResult(tool: string, result: unknown, id: string, sequence: number): void;
   settle(mode: "success" | "failure" | "cancelled", records: SessionUsage[]): Promise<void>;
 }
-// This timeout applies only to VM setup; no asynchronous provider or process is created.
 const extracted = runInNewContext(stripTypeScriptTypes(code, { mode: "strip" }), {}, {
   timeout: 1000, contextCodeGeneration: { strings: false, wasm: false }
 }) as {

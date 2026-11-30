@@ -1,12 +1,3 @@
-/**
- * Runtime-owned long-lived process manager.
- *
- * Unlike `Bash`, managed processes have no command deadline. Their output is
- * collected into bounded log segments and stays addressable by an opaque process ID
- * until they exit or the owning runtime closes. Runtime owns every process by
- * default. Callers may explicitly assign lifetime to an enclosing disposable
- * execution environment.
- */
 import { randomUUID } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
 import { defaultShell, shellCommandInvocation, type ShellPlan } from "../tools/shell/shell.js";
@@ -92,7 +83,6 @@ export interface ManagedProcessSnapshot {
 export interface StartManagedProcessOptions {
   shell?: ShellPlan;
   command: string;
-  /** 实际命令经过沙箱包装时，快照仍展示用户批准的原始命令。 */
   displayCommand?: string;
   description?: string;
   cwd?: string;
@@ -116,7 +106,6 @@ export interface ManagedProcessOutput {
   totalBytes: number;
   omittedBefore: boolean;
   hasMore: boolean;
-  /** Unconsumed live UTF-8 prefix; wait for output or exit, then retry nextOffset. */
   pendingUtf8Bytes?: number;
   gap?: { startOffset: number; endOffset: number };
   droppedBytes?: number;
@@ -152,7 +141,6 @@ interface ProbeObservation {
   httpStatus?: number;
 }
 
-/** Error returned when a caller references an unknown runtime process ID. */
 export class UnknownManagedProcessError extends Error {
   constructor(readonly processId: string) {
     super(`Unknown managed process: ${processId}`);
@@ -202,7 +190,7 @@ export class ManagedProcessService {
 
   private notifyChange(): void {
     for (const listener of [...this.listeners]) {
-      try { listener(); } catch { /* 订阅方异常不能破坏进程生命周期管理。 */ }
+      try { listener(); } catch {}
     }
   }
 
@@ -229,7 +217,6 @@ export class ManagedProcessService {
     let record: ManagedProcessRecord;
     let spawned: Promise<void>;
     try {
-      // Shutdown may have completed while the filesystem preparation was pending.
       if (this.closing) throw new Error("Managed process service is closing.");
       options.signal?.throwIfAborted();
       const shell = options.shell ?? defaultShell();
@@ -243,7 +230,6 @@ export class ManagedProcessService {
         env: invocation?.env
       };
       const child = invocation ? spawn(invocation.executable, invocation.args, spawnOptions) : spawn(options.command, spawnOptions);
-      // Install spawn/error listeners before yielding to the event loop.
       spawned = waitForSpawn(child, options.signal);
       void spawned.catch(() => undefined);
 
@@ -275,7 +261,6 @@ export class ManagedProcessService {
           : undefined,
         cleanup: { status: "pending" }
       };
-      // Publish ownership before yielding again so close() cannot miss a spawned child.
       record = { snapshot, log, child, stopRequested: false, leaderExitObserved: false, outputClosed: false };
       this.records.set(processId, record);
       this.notifyChange();
@@ -316,7 +301,6 @@ export class ManagedProcessService {
         }
         if (changed) this.notifyChange();
         await this.recordLifecycle("start_failed", snapshot, errorMessage(error));
-        // 启动检查失败后仍由 Runtime 回收进程，避免返回错误时留下失去所有权的服务。
         if (isRunningState(snapshot.state)) {
           await this.stop(processId, "readiness probe failed").catch(() => undefined);
         }
@@ -360,7 +344,6 @@ export class ManagedProcessService {
   async readOutput(processId: string, options: ReadManagedProcessOutputOptions = {}, signal?: AbortSignal): Promise<ManagedProcessOutput> {
     const record = this.requireRecord(processId);
     if (this.refreshRecord(record)) this.notifyChange();
-    // Freeze before any log await: exit after the size snapshot cannot finalize that snapshot.
     const final = !isRunningState(record.snapshot.state);
     const output = await record.log.read(options, signal, final && record.outputClosed);
     return { processId, ...output, logError: output.logError ?? this.lifecycleError };
@@ -575,7 +558,6 @@ export class ManagedProcessService {
         }
         return;
       }
-      // 孙进程可能继承管道；等待排空有明确期限，不能把 shell 退出当成 stdout 已关闭。
       record.outputDeadline = setTimeout(() => { void this.finishOutput(record, true).catch(error => { record.snapshot.cleanup = { status: "failed", message: errorMessage(error) }; }); }, 2_000);
       record.outputDeadline.unref();
       record.snapshot.exitCode = code ?? undefined;
@@ -642,8 +624,6 @@ export class ManagedProcessService {
         lastObservation = probe.type === "log"
           ? await this.probeLog(record, probe, undefined, signal)
           : await runReadinessProbe(probe, Math.max(1, deadline - Date.now()), signal);
-        // A probe can finish after exit, stop, or cancellation. Revalidate its owner
-        // before accepting either readiness or timeout from that observation.
         signal?.throwIfAborted();
         this.refreshRecord(record);
       }
@@ -706,7 +686,6 @@ export class ManagedProcessService {
     const deadlineReason = new Error("Readiness deadline reached.");
     const probeSignal = signal ? AbortSignal.any([signal, deadlineController.signal]) : deadlineController.signal;
     let deadlineTimer: ReturnType<typeof setTimeout>;
-    // Internal callers may use durations beyond Node's signed 32-bit timer range.
     const armDeadline = (): void => {
       const remaining = deadline - Date.now();
       if (remaining <= 0) deadlineController.abort(deadlineReason);
@@ -722,7 +701,6 @@ export class ManagedProcessService {
     const matchLog = async (pattern: string, contents: string): Promise<boolean> => {
       checkDeadline();
       try {
-        // One decoded raw-log tail may expand to three UTF-8 bytes per source byte.
         matcher ??= await CancellableRegexMatcher.create(pattern, "u", probeSignal, 3 * maxReadinessLogBytes);
         checkDeadline();
         const indexes = await matcher.match([contents], {
@@ -759,8 +737,6 @@ export class ManagedProcessService {
     } catch (error) {
       if (error !== deadlineReason) failure = { error };
     } finally {
-      // A timely observation stays timely while termination completes. Cancellation
-      // and process ownership must still be rechecked after this new await boundary.
       clearTimeout(deadlineTimer!);
       try { await matcher?.close(); }
       catch (error) { failure ??= { error: new Error(`Log readiness regex cleanup failed: ${errorMessage(error)}`, { cause: error }) }; }
@@ -976,7 +952,6 @@ function isRunningState(state: ManagedProcessState): boolean {
 
 function managedProcessExists(record: ManagedProcessRecord): boolean {
   const pid = record.snapshot.pid;
-  // After the shell exits, its surviving group remains owned; a reused PID does not.
   return process.platform === "win32" ? pidExists(pid)
     : processGroupExists(pid) || (!record.leaderExitObserved && pidExists(pid));
 }
@@ -1004,8 +979,6 @@ function signalProcessGroup(pid: number, signal: NodeJS.Signals): void {
   try {
     process.kill(-pid, signal);
   } catch (error) {
-    // macOS 对 detached 进程组可能返回 EPERM；逐 PID 信号和后续 SIGKILL
-    // 仍会继续执行，不能因为组信号这条 best-effort 路径失败而提前放弃收口。
     if (!isNoSuchProcessError(error) && !isPermissionError(error)) throw error;
   }
 }
@@ -1015,9 +988,7 @@ function signalTrackedProcesses(pids: ReadonlySet<number>, signal: NodeJS.Signal
     try {
       process.kill(pid, signal);
     } catch (error) {
-      if (!isNoSuchProcessError(error)) {
-        // The process group signal and bounded settle still provide cleanup.
-      }
+      if (isNoSuchProcessError(error)) continue;
     }
   }
 }

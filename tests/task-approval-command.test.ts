@@ -11,7 +11,6 @@ import { createCommandRuntime, type CommandRuntime } from "../src/runtime/Comman
 import { approveTaskVerification, runTaskClosure } from "../src/runtime/TaskClosure.js";
 import { pendingTaskVerificationApproval, readTaskVerificationContract, type TaskVerificationEvidence } from "../src/runtime/taskVerification.js";
 
-/** CommandRuntime 的审批、验证、权限、持久化与任务投影；模型与网络不参与。 */
 test("CommandRuntime approval advances and completes real permission-gated verification", { timeout: 20_000 }, async t => {
   await fixture(t, async ({ commands, taskRunId, approve, root }) => {
     await approve(approvalId(commands, taskRunId));
@@ -47,8 +46,6 @@ test("CommandRuntime approval rejects a delayed duplicate before rewriting a new
       const result = await delayed;
       const after = commands.taskRuns.get(taskRunId)!;
       const newEvents = commands.taskRuns.events(taskRunId).slice(eventsBefore.length);
-      // Durable events retain transient rewrites even if command-result recovery
-      // later reconstructs the second check before the command returns.
       t.diagnostic(JSON.stringify({
         delayed: result,
         beforeRevision: before.revision,

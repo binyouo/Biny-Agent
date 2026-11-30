@@ -1,11 +1,3 @@
-/**
- * Source-isolated regression. Only dispatchTaskRun's executeAttempt arrow is
- * extracted and executed. The product module is read as text, never imported.
- * Every collaborator is an inert in-memory fake. No TaskClosure, WorkerSession,
- * task manager, Host, recorder, database, SDK, process or model is initialized.
- * VM compilation disables generated strings/Wasm and has a 1s timeout. Returned
- * callbacks run afterward; all awaited promises below are explicitly settled.
- */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -34,7 +26,6 @@ const property = unique(dispatch, ts.isPropertyAssignment, node => node.name.get
 assert.ok(ts.isArrowFunction(property.initializer));
 const arrow = property.initializer;
 
-// Fail closed if the extracted source gains an unreviewed call or constructor.
 const permittedCalls = new Set([
   "workerContinuations.set", "workerContinuations.delete",
   "startSubagentTask", "subagentAccessMode", "finishTaskAttempt",
@@ -80,8 +71,6 @@ function fixture(closureRequired: boolean, submitFailure?: Error, hasContinuatio
     resolveCompletion = resolve;
     rejectCompletion = reject;
   });
-  // An unused completion in the synchronous-rejection case is intentionally
-  // resolved immediately; no fixture leaves a pending external operation.
   if (submitFailure) resolveCompletion("not dispatched");
   const prepared: Prepared = {
     async close() {
@@ -129,8 +118,6 @@ function fixture(closureRequired: boolean, submitFailure?: Error, hasContinuatio
       assert.equal(attemptId, attempt.attemptId);
       failures.push({ status, input });
     },
-    // These are not referenced by the reviewed arrow. Guards make an accidental
-    // broader extraction fail rather than initialize any product service.
     runTaskClosure: forbidden, prepareSubagentTask: forbidden,
     WorkerSession: forbidden, SubagentTaskManager: forbidden,
     SessionRecorder: forbidden, RuntimeEventAuthority: forbidden,
@@ -210,8 +197,6 @@ test("a close rejection still removes the handle and preserves the recorded admi
 });
 
 test("static contract: repeated WorkerSession.close calls reuse the resource-closing promise", () => {
-  // The outer resume completion callback already closes prepared workers again.
-  // Inspect its underlying idempotency contract without instantiating a session.
   const worker = ts.createSourceFile("WorkerSession.ts",
     readFileSync(new URL("../src/runtime/WorkerSession.ts", import.meta.url), "utf8"),
     ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);

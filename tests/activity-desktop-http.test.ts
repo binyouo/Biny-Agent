@@ -1,4 +1,3 @@
-/** Desktop 采集宿主经认证 REST 复用真实配置与运行态。 */
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";

@@ -4,7 +4,6 @@ export function isRuntimeContext(message: AgentMessage): boolean {
   return message.role === "user" && (message.runtimeDateContext === true || message.runtimeContext !== undefined);
 }
 
-/** 宿主来源单独标记；正文中的同名标签不能伪造状态或抑制更新。 */
 export function appendRuntimeContext(messages: AgentMessage[], kind: string, content: string): AgentUserMessage | undefined {
   const previous = [...messages].reverse().find(message => message.role === "user" && message.runtimeContext === kind);
   const body = renderRuntimeContext(kind, content);

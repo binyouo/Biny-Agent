@@ -16,7 +16,6 @@ function CurtainTokens({ tokens, maskedLayer }: { tokens: readonly PrivacyPrevie
   return <>
     {tokens.map((token, index) => {
       if (token.type === "text") return <span key={index}>{token.text}</span>;
-      // 两层共用同一 inline-grid 槽位，占位符条铺满槽宽，拖动滑幕时零换行跳动、零留缝。
       return (
         <span key={index} className={`privacy-lens-slot ${maskedLayer ? "is-masked" : "is-original"}`} data-kind={token.kind}>
           <span className="privacy-lens-slot-ghost" aria-hidden="true">{maskedLayer ? token.original : token.masked}</span>
@@ -32,9 +31,6 @@ function CurtainTokens({ tokens, maskedLayer }: { tokens: readonly PrivacyPrevie
   </>;
 }
 
-/**
- * 隐私脱敏主控台（方案 A）：精简总开关 + 视口内居中透视滑幕 + 本地规则试测。
- */
 export function PrivacyLensHero({ enabled, onToggle }: PrivacyLensHeroProps): React.JSX.Element {
   const [presetId, setPresetId] = useState<string>(PRIVACY_PREVIEW_PRESETS[0]!.id);
   const [customMode, setCustomMode] = useState(false);

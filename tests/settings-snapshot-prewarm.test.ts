@@ -1,7 +1,3 @@
-/**
- * 设置快照预热：点击设置入口先发出一次 IPC，Provider 挂载时复用同一个 promise，
- * 既不能让"加载中"抢镜，也不能重复读盘。
- */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { after, test } from "node:test";
@@ -134,7 +130,6 @@ test("预热 resolve 后快照进模块缓存，打开即用 stale 渲染并后�
     }
   });
   warmSettingsSnapshot("project", "session");
-  // 等 warm promise 完成并写进 persisted 缓存（其 .then 在 microtask 跑）。
   await act(async () => { await Promise.resolve(); });
   const view = mount("project", "session");
   await view.render(true);
@@ -174,7 +169,6 @@ test("预热失败且 Provider 未消费时，打开设置回退到正常加载�
     }
   });
   warmSettingsSnapshot("project", "session");
-  // 等热请求失败后从 map 里自清。
   await new Promise(resolve => setImmediate(resolve));
   const view = mount("project", "session");
   await view.render(true);
@@ -213,7 +207,6 @@ test("Provider 卸载重挂后用模块缓存先渲染，不发 loading 态", as
   second = true;
   const secondView = mount("project", "session");
   await secondView.render(true);
-  // 第二次挂载应直接用上次快照渲染（revalidating），不发 loading。
   assert.equal(secondView.context().snapshot?.projectId, "project");
   assert.equal(secondView.context().loading, false);
   assert.equal(secondView.context().revalidating, true);

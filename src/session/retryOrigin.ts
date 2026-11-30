@@ -1,4 +1,3 @@
-/** Checkpoint-owned retry intent. It never changes the JSONL event protocol. */
 import { activeSessionEventsForPath, activeSessionMessageIds, sessionMessageTree } from "./messageTree.js";
 import type { SessionEvent } from "./recorder.js";
 import { sameRuntimeHighWater, validateRuntimeEventRecord, validateRuntimeEventStream, type RuntimeHighWater } from "./runtimeEvent.js";
@@ -17,7 +16,6 @@ export interface RetryOrigin {
   targetSlotId: string;
   replyToMessageId: string;
   finalMessageId: string;
-  /** Immutable intent boundary, independent of the advancing execution checkpoint. */
   admissionHighWater: RuntimeHighWater;
 }
 
@@ -43,7 +41,6 @@ function isWitness(value: unknown): value is RuntimeHighWater {
 
 export interface RetryScope {
   status: "active" | "superseded" | "finished";
-  /** Actual persisted cursor on the owned replacement chain, never the selected old answer. */
   cursor: string;
   final?: Extract<SessionEvent, { type: "agent_message" }>;
   selectedFinal: boolean;
@@ -51,7 +48,6 @@ export interface RetryScope {
   ownedEvents: SessionEvent[];
 }
 
-/** Full physical log validation precedes all scoped projections and recovery decisions. */
 export function resolveRetryScope(
   events: readonly SessionEvent[], origin: RetryOrigin,
   expected?: { sessionId?: string; turnId?: string; runtimeHighWater?: RuntimeHighWater }
@@ -100,8 +96,6 @@ export function resolveRetryScope(
   }
   const baseNode = byId.get(origin.baseParentMessageId);
   if (!baseNode) throw new Error("Retry base is not a persisted canonical message.");
-  // Preserve the exact historical selected prefix. The replaced answer and all
-  // sibling/future events are excluded, without changing generic branch rules.
   const throughBase = new Set(historical.slice(0, baseNode.eventIndex + 1));
   const prefixEvents = activeSessionEventsForPath(historical).filter(event =>
     throughBase.has(event) && event.type !== "message_version_selected");
@@ -173,7 +167,6 @@ export function resolveRetryScope(
   return { status, cursor, final, selectedFinal, prefixEvents, ownedEvents };
 }
 
-/** Recovered results are reordered by replay; membership remains grounded in native call identity. */
 export function retryProjectionEvents(events: readonly SessionEvent[], scope: RetryScope, origin: RetryOrigin): SessionEvent[] {
   const prefix = new Set(scope.prefixEvents);
   const calls = new Set(scope.ownedEvents.flatMap(event => event.type === "tool_call" && event.toolCallId ? [event.toolCallId] : []));

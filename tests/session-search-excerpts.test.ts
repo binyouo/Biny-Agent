@@ -1,4 +1,3 @@
-/** 历史命中摘要保留查询附近的原话，不能只返回与中文查询无关的开头。 */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -107,7 +106,6 @@ test("a hidden legacy-only match cannot fabricate a visible body anchor or leak 
   await f.index.refreshAll();
   const database = new DatabaseSync(path.join(f.root, "search", "sessions-v2.sqlite"));
   try {
-    // 模拟旧版本已缓存但尚未清理的协议行；权威 JSONL 不做任何修改。
     database.prepare("UPDATE session_transcripts SET body = ?, tokens = ? WHERE message_id = ?")
       .run("公开答复。<biny_notification>部署回滚</biny_notification>", "部署 署回 回滚", "decision");
     const hits = await search(f.index, "部署回滚");

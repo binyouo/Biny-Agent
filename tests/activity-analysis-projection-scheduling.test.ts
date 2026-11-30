@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** 分析与记忆投影的调度边界：慢投影不能占住后续待分析会话，退出前须收齐投影。 */
 import assert from "node:assert/strict";
 import { mkdtemp, } from "node:fs/promises";
 import os from "node:os";
@@ -40,7 +39,6 @@ try {
   }, 2);
   try {
     await projectionStarted.promise;
-    // sweep 有固定的 3s 让步间隔；硬超时只限制测试，成功条件是第二条实际落库。
     const deadline = Date.now() + 3_800;
     while (!store.getAnalysis(second) && Date.now() < deadline) {
       await new Promise<void>((resolve) => setTimeout(resolve, 25));

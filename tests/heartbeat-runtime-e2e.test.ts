@@ -1,4 +1,3 @@
-/** 真实 Runtime、HTTP provider 协议和 session 落盘；不调用真实模型或用户配置。 */
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";

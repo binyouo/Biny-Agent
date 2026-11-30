@@ -1,10 +1,3 @@
-/**
- * 服务商图标选择器：触发按钮、搜索框和 7 列图标网格。
- *
- * 两点照参照的 `w-[var(--radix-popover-trigger-width)] min-w-[300px]`：
- * 弹层宽度跟随触发按钮且不小于 300px；弹层走 portal——设置面板本身是滚动容器，
- * 就地定位会被裁掉。
- */
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useClosingPresence } from "../../useClosingPresence.js";
@@ -28,7 +21,6 @@ export function ProviderIconPicker({ value, onChange, className, defaultIcon, di
   className?: string;
   disabled?: boolean;
   defaultIcon?: React.ReactNode;
-  /** 触发按钮的 id，供外层 <label htmlFor> 关联；不传就没有关联。 */
   triggerId?: string;
 }): React.JSX.Element {
   const [open, setOpen] = useState(false);
@@ -43,7 +35,6 @@ export function ProviderIconPicker({ value, onChange, className, defaultIcon, di
   useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
   const popoverId = useId();
 
-  // 数据只在第一次打开时拉；已加载过就直接用缓存，避免重复解析 480KB。
   useEffect(() => {
     if (!open || list) return;
     let active = true;
@@ -51,12 +42,10 @@ export function ProviderIconPicker({ value, onChange, className, defaultIcon, di
     return () => { active = false; };
   }, [open, list]);
 
-  // 每次打开都从空查询开始，沿用上一次的搜索词会让人以为图标丢了。
   useEffect(() => { if (open) setSearch(""); }, [open]);
 
   useLayoutEffect(() => {
     if (!open || typeof document === "undefined") return;
-    // 设置中心用原生 <dialog> 承载时，弹层必须挂进 dialog 内部才不会被顶层盖住。
     setPortalTarget(triggerRef.current?.closest("dialog") ?? document.body);
   }, [open]);
 
@@ -83,7 +72,6 @@ export function ProviderIconPicker({ value, onChange, className, defaultIcon, di
       });
     };
     measure();
-    // 首帧量到的高度可能是 0（字体/网格还没排完），面板自身尺寸变化要能触发重算。
     const observer = typeof ResizeObserver === "undefined" ? undefined : new ResizeObserver(measure);
     if (observer) {
       observer.observe(anchor);
@@ -98,7 +86,6 @@ export function ProviderIconPicker({ value, onChange, className, defaultIcon, di
     };
   }, [presence.present]);
 
-  // 点外部或 Esc 关闭。pointerdown 早于 click，先判定再让触发按钮自己切换开关。
   useEffect(() => {
     if (!open) return;
     const closeOnOutsidePointer = (event: PointerEvent): void => {
@@ -125,7 +112,6 @@ export function ProviderIconPicker({ value, onChange, className, defaultIcon, di
     return list.filter((item) => item.title.toLowerCase().includes(query) || item.id.toLowerCase().includes(query));
   }, [list, search]);
 
-  // 数据未加载时用 value 自身兜底，别把图标显示成空字符串。
   const selectedTitle = useMemo(() => list?.find((item) => item.id === value)?.title ?? value, [list, value]);
   const defaultGlyph = defaultIcon ?? <Icon className="provider-icon-trigger-glyph is-default" name="layout-grid" size={20} />;
 

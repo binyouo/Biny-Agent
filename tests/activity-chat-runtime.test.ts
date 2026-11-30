@@ -4,7 +4,6 @@ import { globalConfigDir } from "../src/config/paths.js";
 import { stopTestMemoryOwners } from "./helpers/memoryOwnerCleanup.js";
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** 真实 AgentSession 请求链路：Activity 只在本轮提供引用，关闭后连日报派生段也不可见。 */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, } from "node:fs/promises";
 import os from "node:os";
@@ -110,7 +109,6 @@ try {
     LocalEmbeddingManager.prototype.isReady = originalIsReady;
     LocalEmbeddingManager.prototype.createRuntime = originalCreateRuntime;
   }
-  // close 等待后台称呼抽取结束；旁路请求不能覆盖主聊天请求的捕获。
   assert.match(requestText(coldRequests.at(-1)?.messages ?? []), /登录排查完成/u);
   assert.equal(coldRequests.length, 2, "只捕获两轮主聊天请求，不包含后台模型调用");
 

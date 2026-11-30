@@ -50,7 +50,6 @@ async function withCleanup(work: () => Promise<void>, ...cleanup: Array<() => Pr
   if (failures.length > 1) throw new AggregateError(failures, "Fixture work and cleanup failures");
 }
 
-// Observation only: use the real host's current SDK client, not a fake implementation.
 function currentClient(host: McpToolHost, name = "fixture"): Client {
   const client = (host as unknown as { servers: Map<string, { client?: Client }> }).servers.get(name)?.client;
   assert.ok(client);
@@ -133,7 +132,6 @@ async function fixture(options: { stateless?: boolean; expireStartupPrompts?: bo
       await transport.handleRequest(request, response);
       return;
     }
-    // Standalone SSE is optional. Declining GET avoids unrelated SSE retry timers.
     if (request.method !== "POST") { request.resume(); response.writeHead(405).end(); return; }
     let body = "";
     for await (const chunk of request) {
@@ -154,10 +152,6 @@ async function fixture(options: { stateless?: boolean; expireStartupPrompts?: bo
       return;
     }
     let transport = sessionId ? sessions.get(sessionId) : undefined;
-    // Route premise: a NEW no-session initialize gets a NEW SDK server/transport.
-    // Old issued IDs remain mapped to their closed transport, whose real SDK
-    // handleRequest returns 404 before dispatch. This is not a permanently broken
-    // URL or the upstream example that returns 400 for missing registry entries.
     if (!sessionId && (message.method === "initialize" || options.stateless)) {
       if (message.method === "initialize") initializations += 1;
       const id = `fixture-session-${initializations}`;
@@ -177,8 +171,6 @@ async function fixture(options: { stateless?: boolean; expireStartupPrompts?: bo
       await expire(sessionId);
     }
     if (sessionId && expired.has(sessionId) && state.expiryText !== undefined) {
-      // Separate redaction case: a spec-faithful expired-session 404 containing
-      // hostile diagnostic text, still rejected before any business dispatch.
       fail(response, 404, state.expiryText);
       return;
     }
@@ -270,13 +262,9 @@ for (const operation of operations) {
       assert.equal(host.listServers()[0]?.connected, true);
       assert.equal(remote.requests.at(-1)?.method, operation.method);
       assert.equal(remote.requests.at(-1)?.sessionId, replacement.sessionId);
-      // Startup itself discovers prompts, so only tools/call has a zero-startup
-      // dispatch count and represents the side-effect/no-replay assertion.
       if (operation.method === "tools/call") assert.equal(remote.dispatched.filter(method => method === "tools/call").length, 1);
       const initializeRequests = remote.requests.filter(request => request.method === "initialize");
       assert.deepEqual(initializeRequests.map(request => request.sessionId), [undefined, undefined]);
-      // Deterministic late-callback delivery seam: reuse the ACTUAL SDK 404 above
-      // after normal reconnect/cleanup, rather than fabricating its type/message.
       onerror?.(rawError);
       assert.equal(host.listServers()[0]?.connected, true, "re-delivery of actual error to old callback cannot invalidate its replacement");
       assert.equal(currentClient(host).transport, replacement);
@@ -308,8 +296,6 @@ await test("a tool-list notification refresh invalidates an expired HTTP session
         timer = setTimeout(() => reject(new Error("HTTP refresh did not invalidate the expired session")), 3_000);
         unsubscribe = host.subscribe(() => { if (!host.listServers()[0]?.connected) resolve(); });
       });
-      // Notification-delivery seam only; the resulting tools/list uses real HTTP
-      // and the closed SDK server transport, with no send/close replacements.
       transport.onmessage?.({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
       await disconnected;
       assert.deepEqual(remote.requests.slice(before), [{ method: "tools/list", sessionId: transport.sessionId }]);

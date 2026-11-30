@@ -25,8 +25,6 @@ test("runtime batch copies the session dictionary only once", () => {
   const ast = ts.createSourceFile("desktopState.ts", source, ts.ScriptTarget.Latest, true);
   const declaration = ast.statements.find((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === "applyUpdatesToWorkspace");
   assert.ok(declaration);
-  // Instrument only native object-spread operands to count dictionary entries copied.
-  // The public function is also executed below; no timing or compiler helper is asserted.
   let spreads = 0;
   const instrumented = declaration.getText(ast).replace(/\.\.\.sessionRuntimes\b/gu, () => { spreads++; return "...countCopy(sessionRuntimes)"; });
   assert.ok(spreads > 0);
@@ -36,7 +34,6 @@ test("runtime batch copies the session dictionary only once", () => {
   let copied = 0;
   const sandbox = { project: undefined as typeof applyUpdatesToWorkspace | undefined,
     countCopy(value: DesktopWorkspaceSnapshot["sessionRuntimes"]) { copied += Object.keys(value ?? {}).length; return value; },
-    // These are snapshot-only envelopes; the real session reducer is verified unchanged below.
     applyUpdatesToProjectSessions(_id: string, sessions: DesktopWorkspaceSnapshot["sessions"]) { return sessions; }
   };
   runInNewContext(js, sandbox, { timeout: 1000 });

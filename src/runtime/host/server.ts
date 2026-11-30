@@ -1,8 +1,3 @@
-/**
- * Runtime Host Server：连接接入、请求入口和 owner 侧事件发布。
- *
- * 生命周期由 lifecycle/bootstrap 负责，业务调度器由 composition 负责，线协议由 protocol 负责。
- */
 import { randomUUID } from "node:crypto";
 import net from "node:net";
 import path from "node:path";
@@ -36,17 +31,13 @@ export interface HostConnection {
   surface: HostSurface;
   subscribed: boolean;
   hostSubscribed?: boolean;
-  /** Suppress only sequenced live events while this owner catches up; completions remain live. */
   eventReplay?: AbortController;
   authenticated: boolean;
   keepAlive: boolean;
   decoder: RuntimeHostFrameDecoder;
-  /** 握手协商出的本连接生效 capability 子集；未协商前为空。 */
   negotiatedCapabilities: readonly string[];
-  /** undefined 表示订阅全部 session；空集合表示不接收 session 事件。 */
   sessionFilter?: ReadonlySet<string>;
   ownerNotificationsSubscribed?: boolean;
-  /** 该连接已选择退出；在其任务暂停期间拒绝新的工作。 */
   exitingForPause?: boolean;
 }
 
@@ -65,7 +56,6 @@ export class RuntimeHostServer {
   sequence = 0;
   private eventSequenceError: RangeError | undefined;
   readonly dispatcher = new OperationDispatcher();
-  /** 已解码但尚未完成准入的直接提交；run.inspect 不能把暂时缺失误判为未提交。 */
   private readonly pendingRunAdmissions = new Map<string, Set<Promise<void>>>();
   private ownerNotificationSubscriber: HostConnection | undefined;
   private readonly pendingOwnerNotifications = new Map<string, PendingOwnerNotification>();
@@ -186,7 +176,6 @@ export class RuntimeHostServer {
     };
   }
 
-  /** 载入最近的持久事件；session JSONL 和 turnStore 仍是恢复事实来源。 */
   async initialize(createInitialRuntime?: (resources: RuntimeHostResourceRegistry, signal: AbortSignal) => Promise<import("../InteractiveAgentRuntime.js").InteractiveAgentHost>): Promise<void> {
     if (this.lifecycle === "ready") return;
     if (this.closePromise) throw new Error("Runtime Host is shutting down.");
@@ -204,16 +193,12 @@ export class RuntimeHostServer {
   private async initializeOnce(createInitialRuntime?: (resources: RuntimeHostResourceRegistry, signal: AbortSignal) => Promise<import("../InteractiveAgentRuntime.js").InteractiveAgentHost>): Promise<void> {
     const loaded = await this.journal.initialize();
     if (this.closePromise) throw new Error("Runtime Host is shutting down.");
-    // 后台资源在 journal 读取期间也会发布快照；已有 bounded history 暂存这些更新，
-    // 恢复 high-water 后再分配最终序号，不能让临时序号覆盖旧 journal 或丢失更新。
     const pendingSequence = this.sequence;
     this.sequence = loaded.sequence;
     this.sequenceRecovered = true;
     this.assertEventSequenceAvailable();
     if (pendingSequence > Number.MAX_SAFE_INTEGER - this.sequence) throw this.markEventSequenceExhausted();
     const pending = this.history.splice(0).map((record) => ({ ...record, sequence: record.sequence + loaded.sequence }));
-    // 启动窗口已被裁剪时，旧 journal 与保留的新尾部之间有缺口；只保留连续尾部，
-    // 让现有 canReplay / gap 协议对过旧 cursor 明确走快照恢复。
     if (pendingSequence === pending.length) this.history.push(...loaded.records);
     this.history.push(...pending);
     if (this.history.length > eventHistoryLimit) this.history.splice(0, this.history.length - eventHistoryLimit);
@@ -253,28 +238,23 @@ export class RuntimeHostServer {
     }
   }
 
-  /** 由显式恢复入口触发续跑；普通 Host 启动不会调用此方法。 */
   async resumeInterruptedTurn(): Promise<void> {
     const submitted = await this.runtime.startInterruptedTurn();
     if (submitted) this.trackCompletion(submitted);
   }
 
-  /** 返回 Host 当前的主会话运行时。 */
   getCurrentRuntime(): InteractiveRuntimeHandle {
     return this.runtime;
   }
 
-  /** 当前 owner command runtime；与 getCurrentRuntime() 成对使用。 */
   getCurrentCommands(): CommandRuntime {
     return this.commands;
   }
 
-  /** 独立 Host 进程退出时同时关闭当前 owner runtime。 */
   async closeOwner(): Promise<void> {
     await this.close();
   }
 
-  /** 退出权威留在 Host；客户端断开不等于后台任务结束，也不能误杀另一个 surface。 */
   async retireIfIdle(graceMs = 30_000): Promise<boolean> {
     if (this.closePromise || this.lifecycle !== "ready") return false;
     if (this.hasRetainingConnections() || this.pendingRequests || this.businessComposition.hasActiveWork()) {
@@ -286,7 +266,6 @@ export class RuntimeHostServer {
       this.idleSince = undefined;
       return false;
     }
-    // 上面的进程查询有 await；必须重新核对连接和活动代次，然后同步关闭 admission。
     if (this.closePromise || this.hasRetainingConnections() || this.pendingRequests || this.businessComposition.hasActiveWork() || revision !== this.activityRevision) {
       this.idleSince = undefined;
       return false;
@@ -339,7 +318,6 @@ export class RuntimeHostServer {
       this.execution?.beginDrain();
       this.ownerNotificationSubscriber = undefined;
       this.rejectPendingOwnerNotifications(new Error("Runtime Host is shutting down."));
-      // 执行者真正退出时由 Runtime 释放 lease，不能在取消刚发出时提前放行新 writer。
       this.sessionWriterOwners.clear();
       const runtimeClose = (async () => {
         await this.initializationPromise?.catch(() => undefined);
@@ -366,7 +344,6 @@ export class RuntimeHostServer {
       ]);
       if (shutdownTimer) clearTimeout(shutdownTimer);
       void runtimeClose.catch(() => undefined);
-      // JSONL writer 退出后补写最后一批；派生导出失败不能阻止宿主释放连接和 owner 锁。
 
       for (const connection of this.connections) connection.socket.destroy();
       this.connections.clear();
@@ -375,7 +352,6 @@ export class RuntimeHostServer {
         this.listening = false;
       }
       await this.journal.close();
-      // 执行者还没确认结束时不能释放 owner 锁；独立进程的硬期限会结束旧进程，再由选举清理。
       if (shutdownTimedOut) throw new Error(`Runtime Host shutdown exceeded ${String(this.shutdownDrainMs)}ms; ownership remains held until the process exits.`);
       if (shutdownError) throw shutdownError;
       await removeRegistration(this.registration);
@@ -388,7 +364,6 @@ export class RuntimeHostServer {
     if (!this.endpointReady || this.closePromise) { socket.destroy(); return; }
     this.idleSince = undefined;
     this.activityRevision += 1;
-    // 未完成握手的连接也算占用，但不能无限保活一个无人使用的 Host。
     const handshakeTimeout = setTimeout(() => { if (!connection.authenticated) socket.destroy(); }, 8_000);
     handshakeTimeout.unref();
     socket.setEncoding("utf8");
@@ -436,14 +411,9 @@ export class RuntimeHostServer {
     this.publish(update);
   }
 
-  /**
-   * writer claim 只保护实际写入和运行窗口。Runtime 回到 idle 后继续长期持有 claim，
-   * 会让已经结束的会话无法被 LRU 回收，最终把内部缓存上限错误暴露成用户会话上限。
-   */
   private async releaseIdleSessionWriter(sessionId: string, managed: ManagedSessionRuntime): Promise<void> {
     const owner = this.sessionWriterOwners.get(sessionId);
     if (!owner || owner.pendingCompletions > 0) return;
-    // idle 快照可能先于 completion 的资源收尾；原执行真正排空之前仍保留占用。
     await managed.runtime.waitForIdle();
     if (managed.runtime.getSnapshot().state.kind !== "idle" || this.sessionWriterOwners.get(sessionId) !== owner || owner.pendingCompletions > 0) return;
     await managed.runtime.releaseSessionClaim(sessionId);
@@ -485,9 +455,6 @@ export class RuntimeHostServer {
         return;
       }
       if (!authenticateRuntimeHostHello(frame, this.registration, protocolVersion)) {
-        // 拒绝（含版本不匹配、凭据错）必须先回一帧带 actionable 指引的错误，再关连接——
-        // 直接 destroy 会让 client 只拿到 "connection closed during handshake"，违反
-        // §4.2「拒绝的组合必须给明确错误，不允许静默降级」。
         const protocolMismatch = frame.protocolVersion !== protocolVersion;
         const message = protocolMismatch
           ? new RuntimeHostProtocolMismatchError(protocolVersion, frame.protocolVersion, this.registration.pid).message
@@ -505,9 +472,6 @@ export class RuntimeHostServer {
       connection.authenticated = true;
       connection.clientId = frame.clientId;
       connection.surface = frame.surface;
-      // 取 client 声明与 host 支持的交集作为本连接生效集。
-      // 版本严格相等才能走到这里（见 authenticateRuntimeHostHello），client 声明了 host
-      // 不认识的 capability 不报错，只是不进生效集（前向兼容骨架）。
       connection.negotiatedCapabilities = negotiateRuntimeHostCapabilities(frame.capabilities, hostCapabilities);
       connection.keepAlive = frame.keepAlive !== false || !connection.negotiatedCapabilities.includes("host.idle-retirement");
       this.send(connection, {
@@ -548,10 +512,8 @@ export class RuntimeHostServer {
       const runId = optionalString(payload.runId);
       if ((frame.operation === "run.execute" || frame.operation === "run.submit" || frame.operation === "start-interrupted")
         && runId !== undefined && runId.trim()) {
-        // 在 dispatch 让出执行之前登记；重连的查询仍走独立 query lane。
         finishPendingAdmission = this.registerPendingRunAdmission(runId);
       }
-      // 新会话先分配身份，避免所有未命名草稿挤进 primary 的准入队列。
       if (frame.operation === "session.ensure" && payload.sessionId === undefined) {
         payload.sessionId = randomUUID();
       }
@@ -565,7 +527,6 @@ export class RuntimeHostServer {
             const result = await this.execute(connection, request);
             const owner = sessionKey === undefined ? undefined : this.sessionWriterOwners.get(sessionKey);
             if (result instanceof OperationCompletion && sessionKey !== undefined && owner?.clientId === connection.clientId) {
-              // RPC 等最终结果，准入队列不等模型；准备阶段也保留 owner，避免 idle 快照提前放行。
               owner.pendingCompletions += 1;
               detached = true;
               return new OperationCompletion(result.completion.finally(async () => {
@@ -575,9 +536,7 @@ export class RuntimeHostServer {
             }
             return result;
           } finally {
-            // 只等 execute 返回准入结果，不等 OperationCompletion 或运行/模型结束。
             finishPendingAdmission?.();
-            // 在同会话队列放行下一请求之前释放短写入权，不能留到响应发送之后。
             if (!detached && sessionKey !== undefined) {
               const managed = this.registry.get(sessionKey);
               if (managed?.runtime.getSnapshot().state.kind === "idle") {
@@ -599,10 +558,8 @@ export class RuntimeHostServer {
         errorData: publicErrorData(error)
       });
     } finally {
-      // dispatch 本身也可能拒绝；重复清理不会影响同 runId 的其它待准入请求。
       finishPendingAdmission?.();
       this.pendingRequests -= 1;
-      // CLI 的 Graph/审批操作也可能改变 readiness；查询本身不触发调度扫描。
       if ((frame.operation.startsWith("graph.") || frame.operation.startsWith("task.") || frame.operation.startsWith("plan."))
         && operationLane(frame.operation) !== "query" && this.execution) {
         this.businessComposition.scheduleGraphs();
@@ -647,7 +604,6 @@ export class RuntimeHostServer {
   async waitForPendingRunAdmissions(runId: string): Promise<void> {
     let pending = this.pendingRunAdmissions.get(runId);
     while (pending !== undefined) {
-      // 不拒绝的 token 只代表准入已结束；每轮重新读取，覆盖等待期间新增的同 ID 请求。
       await Promise.all(pending);
       pending = this.pendingRunAdmissions.get(runId);
     }
@@ -670,7 +626,6 @@ export class RuntimeHostServer {
       this.admission.assertAdmission();
       const result = await execute();
       if (result instanceof OperationCompletion) {
-        // 与普通操作保持相同的最终成功/失败封装及完成时 revision，不再次准入已启动的工作。
         return new OperationCompletion(this.executeControl(async () => await result.completion, runtime));
       }
       return { accepted: true, sessionId: runtime.getSnapshot().info.sessionId, revision: runtime.getSnapshot().revision, result };
@@ -737,12 +692,9 @@ export class RuntimeHostServer {
     const sameEpoch = afterHostEpoch === undefined || afterHostEpoch === this.registration.hostEpoch;
     let replayed = sameEpoch && (afterSequence === undefined || this.canReplay(afterSequence));
     let needsGap = !replayed;
-    // A new subscriber starts at the retained window, including after prior eviction.
     let cursor = afterSequence ?? (this.history[0] === undefined ? this.sequence : this.history[0].sequence - 1);
     try {
       for (;;) {
-        // Recheck after every await: responses/completions share this writer and
-        // may have filled it before this replay continuation gets the CPU.
         while (!connection.writer.ready) await connection.writer.waitForReady(replay.signal);
         replay.signal.throwIfAborted();
         if (this.closePromise) throw new Error("Runtime Host is shutting down.");
@@ -759,8 +711,6 @@ export class RuntimeHostServer {
           needsGap = false;
           continue;
         }
-        // Never retain a whole replay copy or an array index across a drain;
-        // publication may splice the shared bounded history while we yield.
         const first = this.history[0];
         const item = first === undefined ? undefined : this.history[Math.max(0, cursor - first.sequence + 1)];
         if (item) {
@@ -776,7 +726,6 @@ export class RuntimeHostServer {
           replayed,
           capabilities: hostCapabilities
         };
-        // Sampling and handing off to live events are one synchronous boundary.
         connection.eventReplay = undefined;
         return result;
       }
@@ -903,7 +852,6 @@ export class RuntimeHostServer {
     this.registerSessionWriter(connection, sessionId);
   }
 
-  /** 写入型协议即使没有先显式打开 session，也必须先进入同 session writer 互斥。 */
   async ensureSessionWriter(connection: HostConnection, runtime: InteractiveRuntimeHandle): Promise<void> {
     const sessionId = runtime.getSnapshot().info.sessionId;
     if (this.sessionWriterOwners.get(sessionId)?.clientId === connection.clientId) return;
@@ -933,7 +881,6 @@ export class RuntimeHostServer {
     const owner = this.sessionWriterOwners.get(sessionId);
     if (!owner || owner.clientId !== connection.clientId || owner.pendingCompletions > 0) return;
     const managed = this.registry.get(sessionId);
-    // 客户端离开不代表副作用已经收敛；运行结束的 idle 更新才释放执行占用。
     if (managed?.runtime.getSnapshot().state.kind !== "idle") return;
     await this.releaseIdleSessionWriter(sessionId, managed);
   }
@@ -969,7 +916,6 @@ export class RuntimeHostServer {
       }
       const previous = this.history[index];
       if (previous?.update.event?.type === "tool.input") {
-        // 保留连续传输序号；旧预览不是执行事实，不重复保存整份增长中的 HTML。
         this.history[index] = { ...previous, update: { ...previous.update, event: { ...previous.update.event, args: {} } } };
       }
     }

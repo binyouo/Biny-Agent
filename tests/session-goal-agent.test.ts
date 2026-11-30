@@ -52,7 +52,7 @@ try {
   });
   try {
     await agent.initialize();
-    for await (const _event of agent.prompt("Continue the work", { runId: "goal-run", turnId: "goal-turn" })) { /* real Agent loop */ }
+    for await (const _event of agent.prompt("Continue the work", { runId: "goal-run", turnId: "goal-turn" })) continue;
     assert.ok(captured);
     const prompt = `${captured.systemPrompt}\n${JSON.stringify(captured.messages)}`;
     assert.ok(prompt.includes("Preserve the exact objective: finish all 3 artifacts."), "active goal objective must be injected from durable state");
@@ -109,7 +109,7 @@ for (const scenario of ["complete", "edited", "unknown-budget", "code-mode", "cr
   for (const tool of createSessionGoalTools(goals, () => sessionId, () => agent.currentSessionGoalRequest())) registry.registerBuiltinTool(tool);
   try {
     await agent.initialize();
-    for await (const _event of agent.prompt("Perform the work", { runId: `run-${scenario}`, turnId: `turn-${scenario}` })) { /* stable public Agent entry */ }
+    for await (const _event of agent.prompt("Perform the work", { runId: `run-${scenario}`, turnId: `turn-${scenario}` })) continue;
     const stored = goals.get(sessionId);
     assert.ok(stored);
     if (scenario === "unknown-budget") {
@@ -181,12 +181,12 @@ for (const scenario of ["complete", "edited", "unknown-budget", "code-mode", "cr
   try {
     await agent.initialize();
     for (let turn = 0; turn < 2; turn += 1) {
-      for await (const _event of agent.prompt("Perform the work.", { runId: `before-${turn}`, turnId: `before-turn-${turn}` })) { /* material for compaction */ }
+      for await (const _event of agent.prompt("Perform the work.", { runId: `before-${turn}`, turnId: `before-turn-${turn}` })) continue;
     }
     await agent.compactConversation();
     assert.equal(summaries, 1, "manual compaction must actually request a checkpoint");
     assert.ok((await agent.contextStatus()).compaction.compactedMessages > 0, "the checkpoint must replace history");
-    for await (const _event of agent.prompt("Continue after compaction.", { runId: "after-compaction", turnId: "after-compaction-turn" })) { /* new sampling reads durable target */ }
+    for await (const _event of agent.prompt("Continue after compaction.", { runId: "after-compaction", turnId: "after-compaction-turn" })) continue;
     assert.match(mainPrompts.at(-1) ?? "", /Deliver every one of the three artifacts and run their acceptance checks/u);
     assert.equal(goals.get(sessionId)?.tokensUsed, 29, "the goal accounts main requests plus the compaction request");
     assert.equal(goals.get(sessionId)?.objective, "Deliver every one of the three artifacts and run their acceptance checks.");

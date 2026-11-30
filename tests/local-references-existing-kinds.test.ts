@@ -1,4 +1,3 @@
-/** 已有配置与 Host authority 的对象可引用；消失后不能继续解析，敏感配置不外露。 */
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import os from "node:os";

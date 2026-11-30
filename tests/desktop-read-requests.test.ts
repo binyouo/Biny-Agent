@@ -1,4 +1,3 @@
-/** preload 的读取并发预算：同参共享在途请求，不跨请求缓存结果或失败。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createDesktopReadRequest } from "../src/desktop/readRequests.js";

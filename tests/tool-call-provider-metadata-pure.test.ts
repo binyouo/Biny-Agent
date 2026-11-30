@@ -1,4 +1,3 @@
-/** Only selected pure declarations run. No product/provider module is imported. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createRequire, stripTypeScriptTypes } from "node:module";
@@ -17,7 +16,6 @@ const directCalls = new Set([
   "resolveFullMediaType", "convertToBase64", "resolveProviderReference", "isFullMediaType", "secureJsonParse",
   "appendToolResultParts", "appendLegacyToolResultParts", "onWarning", "loadedToolSchemas", "deferredArguments", "anthropicToolReferenceResult"
 ]);
-// Calls must be native operations on these reviewed local roots, not arbitrary imported APIs.
 const propertyCalls: Readonly<Record<string, readonly string[]>> = {
   Array: ["isArray", "from"], Date: ["now", "parse"], Number: ["isFinite"], JSON: ["stringify", "parse"],
   Buffer: ["byteLength"], performance: ["now"], content: ["push", "map"],
@@ -61,7 +59,6 @@ function select(file: string, names: readonly string[], google = false): string 
         else {
           assert.ok(ts.isPropertyAccessExpression(callee), `unreviewed computed call ${callee.getText(source)}`);
           const receiver = receiverRoot(callee.expression);
-          // Local array map/filter chains in the converter stay on their original root.
           const allowed = propertyCalls[receiver];
           assert.ok(allowed?.includes(callee.name.text)
             || google && callee.getText(source) === "part.data.url.toString"
@@ -77,7 +74,6 @@ function select(file: string, names: readonly string[], google = false): string 
   }).join("\n");
 }
 
-/** Select only the real successful-return suffix, not the async repair algorithm or SDK. */
 function repairReturnProjection(): string {
   const file = path.join(root, "src/agent/core/toolCallRepair.ts");
   const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
@@ -288,7 +284,6 @@ test("actual repair return suffix drops original metadata only on successful loc
       }
     }
   }
-  // This deliberately does not run name matching, schema coercion, SDK error taxonomy or async repair.
 });
 
 test("non-record input normalization drops metadata in completed and streamed calls", () => {

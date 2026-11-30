@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** 用真实文件、公开会话入口及硬退出验证断点故障不会越过执行或终态边界。 */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { appendFile, mkdir, mkdtemp, readFile, rename, writeFile } from "node:fs/promises";
@@ -79,7 +78,6 @@ async function stepCheckpointFailure(root: string): Promise<void> {
     resolveExecution: () => ({
       approvalRule: "write_once", retrySafety: "unsafe", execute: async () => {
         await appendFile(effects, "committed\n");
-        // 模拟工具执行后断点目录不可写，原断点保留在旁边，便于解除故障后重启。
         await rename(turns, savedTurns);
         await writeFile(turns, "unavailable");
         disrupted = true;
@@ -129,7 +127,6 @@ async function stepCheckpointFailure(root: string): Promise<void> {
   } finally { await resumed.close(); }
 }
 
-/** Given 正在等待模型；When 关闭导致暂停；Then 重开保留任务且等待用户继续。 */
 async function pausedTurn(root: string, beforeExecution = false): Promise<void> {
   const controller = new AbortController();
   const sessionId = beforeExecution ? "paused-before-execution" : "paused-turn";
@@ -166,7 +163,6 @@ async function pausedTurn(root: string, beforeExecution = false): Promise<void> 
   } finally { await resumed.close(); }
 }
 
-/** 工具已开始写入但没有确认结果时，暂停后不能重复执行。 */
 async function pauseUnknownSideEffect(root: string): Promise<void> {
   const controller = new AbortController();
   const effects = path.join(root, "paused-unknown-effects");
@@ -237,7 +233,6 @@ async function terminalCrashWorker(root: string): Promise<void> {
   await ensureAgentDirs(root);
   const recorder = new SessionRecorder(root, "terminal-crash", undefined, {
     appendSessionEvent: ({ event }) => {
-      // sink 在 JSONL fsync 后执行；此时立即退出，不运行 finally 或断点清理。
       if (event.type === "turn_status" && event.status === "completed") process.exit(73);
     }
   });
@@ -254,7 +249,6 @@ async function terminalCrash(root: string): Promise<void> {
   let stderr = "";
   child.stderr.on("data", (data: Buffer) => { stderr += data.toString(); });
   const code = await new Promise<number | null>((resolve, reject) => {
-    // 子进程调度依赖真实时间，20 秒硬上限只判超时，不作为成功条件。
     const timeout = setTimeout(() => { child.kill("SIGKILL"); reject(new Error(stderr || "terminal crash worker timed out")); }, 20_000);
     child.once("error", (error) => { clearTimeout(timeout); reject(error); });
     child.once("exit", (status) => { clearTimeout(timeout); resolve(status); });
@@ -267,7 +261,7 @@ async function terminalCrash(root: string): Promise<void> {
     await resumed.initialize();
     await resumed.resume("terminal-crash");
     assert.equal(await resumed.interruptedTurn(), undefined, "已落盘终态必须压过陈旧断点");
-    await assert.rejects(async () => { for await (const _event of resumed.continueInterruptedTurn()) { /* 消费公开流 */ } }, /no interrupted turn/i);
+    await assert.rejects(async () => { for await (const _event of resumed.continueInterruptedTurn()) continue; }, /no interrupted turn/i);
     await assert.rejects(readFile(marker), { code: "ENOENT" });
   } finally { await resumed.close(); }
 }
@@ -334,7 +328,6 @@ async function desktopRecovery(root: string): Promise<void> {
   } finally { await recorder.close(); }
 }
 
-/** 新回合只写完初始检查点就重启时，内部恢复不能退回到旧暂停 turn。 */
 async function emptyFollowupCheckpointRestart(root: string): Promise<void> {
   const sessionId = "empty-followup-restart";
   const recorder = new SessionRecorder(root, sessionId);

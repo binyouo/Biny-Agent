@@ -4,7 +4,6 @@ import type { ModelMessage } from "ai";
 import type { AgentMessage } from "../src/agent/core/types.js";
 import { toModelMessages } from "../src/agent/core/vercelModelAdapter.js";
 
-// Additional Green coverage; the separately published Red regression stays frozen.
 function batch(suffix: string): AgentMessage[] {
   return [
     { role: "assistant", content: [

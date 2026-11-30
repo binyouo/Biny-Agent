@@ -11,7 +11,6 @@ import { AiRegistry } from "../src/llm/AiRegistry.js";
 import { configSchema, defaultConfig } from "../src/config/schema.js";
 import { vercelAgentLoopContinue } from "../src/agent/core/vercelAgentLoop.js";
 
-// Opaque synthetic response metadata, never a real provider signature or credential.
 const signature = "synthetic-thought-token-A";
 const otherSignature = "synthetic-thought-token-B";
 const parameters = { type: "object" as const, properties: { query: { type: "string" as const } }, required: ["query"], additionalProperties: false };

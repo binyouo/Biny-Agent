@@ -74,7 +74,6 @@ test("new child pages project only their appended activities", async (t) => {
   assert.match(fixture.document.body.textContent!, /New report/);
 });
 
-// SSR cannot expose a closed panel re-arming its polling timer after a late IPC response.
 test("switching or closing the child observer discards late IPC responses and releases polling", async (t) => {
   const f = panelFixture(t);
   await f.render("old"); await f.render("current");
@@ -93,7 +92,6 @@ test("switching or closing the child observer discards late IPC responses and re
   assert.equal(f.calls.length, 3, "closing releases polling even when IPC finishes afterwards");
 });
 
-// A terminal task may have many historical pages; it must not stop at the first page or require a button.
 test("the observer automatically drains terminal history one page at a time and stops at the final cursor", async (t) => {
   const f = panelFixture(t); await f.render("history");
   const first = { ...f.inspection("history"), status: "completed" as const, cursor: 100, hasMore: true, activity: [{ id: "model-request", sequence: 90, createdAt: "2026-10-07T00:00:00Z", kind: "model" as const, model: { id: "worker-model", provider: "test-provider" } }] };
@@ -191,7 +189,6 @@ test("reading older child output suspends following until the reader returns to 
   assert.equal(f.document.querySelector(".subagent-card-latest"), null);
 });
 
-// A tool-call event precedes TaskRun admission; querying immediately can strand a new card on a not-found error.
 test("a new child waits for TaskRun admission before reading its execution record", async (t) => {
   const f = panelFixture(t);
   const tool: TimelineTool = { id: "call", tool: "Task", args: { task: "inspect" }, status: "running", updates: [] };

@@ -1,10 +1,3 @@
-/**
- * 桌面端扩展目录服务。
- *
- * Renderer 只拿 catalog 和文件内容；每次读写前重新扫描所属范围并按 id
- * 解析真实目录，避免把页面初始快照当成长期授权。插件展示只读取清单和文件统计，不会
- * 为了展示而 import 或执行代码；市场下载、解包和启停仍由受管目录服务负责。
- */
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -116,7 +109,6 @@ export class DesktopSkillService {
     };
   }
 
-
   async importExistingSkills(skillIds: string[]): Promise<DesktopSkillImportResult[]> {
     return await importUnmanagedSkills({ ids: skillIds, projectRoots: this.projectRoots() });
   }
@@ -154,7 +146,6 @@ export class DesktopSkillService {
     const request = ++this.registryRequestSequence;
     this.registryRequestsPending += 1;
     try {
-      // Different project IDs (or symlink aliases) can share the same cache.
       const key = await fs.realpath(project.path).catch(() => path.resolve(project.path));
       let reload = this.registryReloads.get(key);
       if (!reload) {
@@ -164,7 +155,6 @@ export class DesktopSkillService {
       return await this.loadPluginRegistry(project.path, refresh, request, reload);
     } finally {
       this.registryRequestsPending -= 1;
-      // Keep ownership while any earlier identity/cache lookup may still resume.
       if (this.registryRequestsPending === 0) this.registryReloads.clear();
     }
   }
@@ -179,8 +169,6 @@ export class DesktopSkillService {
       const cache = await readPluginRegistryCache(workspaceRoot).catch(() => undefined);
       if (cache) return { registryUrl: BINY_PLUGIN_REGISTRY_URL, fetchedAt: cache.fetchedAt, stale: false, loadingError: undefined, plugins: cache.document.plugins };
     }
-    // Cache hits must not supersede a refresh. A delayed cache miss keeps its
-    // original request order, even if a newer explicit refresh already finished.
     reload.latestRequest = Math.max(reload.latestRequest, request);
     try {
       const response = await this.fetcher(BINY_PLUGIN_REGISTRY_URL, { signal: AbortSignal.timeout(15_000) });
@@ -191,8 +179,6 @@ export class DesktopSkillService {
       const write = reload.writeTail.then(async () => {
         if (reload.latestRequest === request) await writePluginRegistryCache(workspaceRoot, { fetchedAt, document });
       });
-      // Serialize commits, not fetches: an already-started older write must
-      // settle before a newer result commits, including when that write fails.
       reload.writeTail = write.catch(() => undefined);
       await write;
       return { registryUrl: BINY_PLUGIN_REGISTRY_URL, fetchedAt, stale: false, loadingError: undefined, plugins: document.plugins };

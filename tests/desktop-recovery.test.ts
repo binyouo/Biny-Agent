@@ -1,5 +1,4 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
-/** 真实 Desktop Manager → Host → Agent → 磁盘，模型由本地 HTTP 屏障控制。 */
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { mkdtemp, } from "node:fs/promises";
@@ -70,7 +69,6 @@ try {
   manager = createManager();
   const original = await manager.sendPrompt(project.id, undefined, "preserve this unfinished task", []);
   await waitFor(() => providerReached);
-  // 窗口关闭调用相同的公开入口，不能把任务作为用户放弃来清理。
   await manager.pauseAllForExit();
   await manager.closeAll();
   const file = sessionFilePath(root, original.sessionId);
@@ -108,7 +106,6 @@ try {
   assert.equal(terminals[1]?.status, "completed");
   assert.equal((await manager.openSession(project.id, original.sessionId)).recovery, undefined);
   assert.equal(await manager.resumeInterruptedTurn(project.id, original.sessionId), undefined, "重复点击不能重开已完成任务");
-  // Composer 的暂停按钮走 cancelRun；暂停后也必须保留同一任务供继续。
   providerReached = false;
   resumeRequested = false;
   const buttonTask = await manager.sendPrompt(project.id, undefined, "pause from composer", []);
@@ -136,7 +133,6 @@ try {
   const buttonTerminals = buttonFacts.filter((event) => event.type === "turn_status");
   assert.equal(buttonTerminals[0]?.stopReason, "paused");
   assert.notEqual(buttonTerminals[0]?.runtime?.turnId, buttonTerminals[1]?.runtime?.turnId);
-  // 暂停后输入自由文本应成为同一会话的新回合；模型仍能理解刚被暂停的工作。
   providerReached = false;
   resumeRequested = false;
   const naturalTask = await manager.sendPrompt(project.id, undefined, "inspect old task", []);
@@ -170,7 +166,6 @@ try {
 }
 
 async function waitFor(condition: () => boolean): Promise<void> {
-  // HTTP/Host 的进程调度需要真实轮询；条件满足即返回，15 秒仅作硬超时。
   const deadline = Date.now() + 15_000;
   while (!condition()) {
     if (Date.now() >= deadline) throw new Error("Desktop recovery condition timed out");

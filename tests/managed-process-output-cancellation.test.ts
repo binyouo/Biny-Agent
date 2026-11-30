@@ -1,4 +1,3 @@
-/** Cancellation races use only retained temporary log files and mocked handle methods. */
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import os from "node:os";

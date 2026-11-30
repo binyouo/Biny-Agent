@@ -1,4 +1,3 @@
-/** Deferred IPC fakes exercise visible settings state; no plugins are installed or executed. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { registerHooks } from "node:module";
@@ -244,7 +243,6 @@ test("a current load failure releases loading and allows a successful retry", as
     assert.match(h.text(), /recovered-plugin/);
   } finally { await h.close(); }
 });
-
 
 test("an older successful refresh cannot release the latest request's loading state", async () => {
   const old = deferred<DesktopPluginRegistrySnapshot>();

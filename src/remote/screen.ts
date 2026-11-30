@@ -1,7 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 
-/** 手机「电脑」面板看什么：Biny 正在操作的窗口，或整个桌面（远程控制）。 */
 export type RemoteScreenTarget = "agent" | "desktop";
 export type RemoteScreenQuality = "low" | "balanced" | "high";
 
@@ -9,9 +8,7 @@ export interface RemoteScreenFrame {
   image: { mimeType: "image/jpeg"; dataBase64: string };
   width: number;
   height: number;
-  /** 画面标题，例如应用名或「整个桌面」。 */
   label: string;
-  /** 光标在画面中的比例位置。 */
   cursor?: { x: number; y: number };
 }
 
@@ -25,20 +22,15 @@ export const remoteScreenInputSchema = z.discriminatedUnion("kind", [
 ]);
 export type RemoteScreenInput = z.infer<typeof remoteScreenInputSchema>;
 
-/** 宿主提供的屏幕能力；macOS 桌面端由 computer-use 守护进程实现。 */
 export interface RemoteScreenHost {
-  /** Biny 最近在操作的窗口；没有时返回 undefined。 */
   agentWindow(): { label: string } | undefined;
   capture(target: RemoteScreenTarget, quality: RemoteScreenQuality): Promise<RemoteScreenFrame | undefined>;
-  /** 在电脑上弹出原生确认框。 */
   requestControl(deviceName: string, timeoutMs: number): Promise<{ allowed: boolean; always: boolean; timedOut?: boolean }>;
-  /** 登记或撤销某个会话的屏幕提示；text 为 undefined 时撤销。返回当前的停止计数。 */
   indicator(key: string, text: string | undefined): Promise<{ stopEpoch: number }>;
   status(): Promise<{ stopEpoch: number; localActive: boolean }>;
   input(event: RemoteScreenInput): Promise<void>;
 }
 
-/** 这台手机的远程控制授权；「始终允许」由设备记录保存，移除设备即失效。 */
 export interface RemoteScreenDevice {
   name: string;
   controlAlwaysAllowed(): boolean;
@@ -46,7 +38,6 @@ export interface RemoteScreenDevice {
 }
 
 export interface RemoteScreenOptions {
-  /** 测试注入；默认用真实计时器。 */
   setTimer?: (callback: () => void, ms: number) => () => void;
   now?: () => number;
 }
@@ -54,15 +45,10 @@ export interface RemoteScreenOptions {
 const tickMs: Record<RemoteScreenQuality, number> = { low: 500, balanced: 333, high: 500 };
 const consentTimeoutMs = 30_000;
 const maxInFlight = 2;
-// 手机切到后台或断网后不再确认帧；超过这个时间没有确认就结束，免得电脑一直显示「正在查看」。
 const ackTimeoutMs = 60_000;
 
 export type RemoteScreenEnd = "stopped" | "stopped_on_computer" | "phone_inactive" | "agent_window_gone" | "capture_failed" | "closed";
 
-/**
- * 每个手机连接最多一个画面会话。主机按节奏取帧，只在画面变化时推送；手机逐帧确认，在途最多 2 帧，
- * 网速慢时自然降帧。整个桌面需要电脑上确认（或已对这台手机始终允许）后才开始，并且只有这时才接受输入。
- */
 export function createRemoteScreenSession(host: RemoteScreenHost, device: RemoteScreenDevice, emit: (value: unknown) => void, options: RemoteScreenOptions = {}) {
   const setTimer = options.setTimer ?? ((callback, ms) => { const timer = setTimeout(callback, ms); return () => clearTimeout(timer); });
   const now = options.now ?? Date.now;

@@ -93,15 +93,12 @@ try {
   await client.request("session.ensure", { sessionId: "other-session" });
   await ownerClient.request("session.ensure", { sessionId: "owned-session" });
 
-  // Given the primary store has closed but its replacement factory is still pending,
-  // When another session sets a Goal, Then scheduling must wait for the new authority owner.
   restarting = client.request("runtime.restart", { sessionId: "primary-session" });
   await bounded(factoryEntered.promise, "the replacement factory");
   const created = await client.request<{ accepted: boolean }>("session.goal.set", {
     sessionId: "other-session", objective: "Wait for a fresh user decision before completing the work."
   });
   assert.equal(created.accepted, true, JSON.stringify(created));
-  // Goal ticks run at setImmediate; crossing that boundary observes an already-scheduled scan.
   await new Promise<void>(resolve => setImmediate(resolve));
   assert.deepEqual(uncaught.map(error => error.message), [], "A scheduled Goal tick cannot read the closed primary store during replacement.");
   assert.equal(goalRequests, 0, "The replacement window cannot admit new Goal work.");

@@ -1,6 +1,5 @@
 import type { AgentMessage } from "../agent/core/types.js";
 import { maxComputerImageBytes } from "./protocol.js";
-/** Retain at most two recent observation frames (2 MiB) in each actual model request. */
 export function boundComputerFrames(messages: AgentMessage[]): AgentMessage[] {
   let remaining = 2; let bytes = 0;
   return [...messages].reverse().map((message): AgentMessage => {

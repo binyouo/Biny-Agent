@@ -1,4 +1,3 @@
-/** Only reviewed source slices and inert document fields execute; no product imports or DOM. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -47,7 +46,6 @@ assert.equal(tails.length, 1);
 const template = templates[0]; assert.ok(template);
 assert.deepEqual(template.templateSpans.map(span => span.expression.getText(parsed)), ["JSON.stringify(args.engine ?? null)", "maxBytes", "maxBytes", "maxBytes"]);
 const tail = tails[0]; assert.ok(tail);
-// Review the complete selected code before running it. Do not execute interpolation expressions.
 const approvedCalls = new Set(["document.querySelector", "document.documentElement.cloneNode", "content.querySelectorAll", "content.querySelectorAll('script, style, noscript, template, svg, img, link, meta').forEach", "node.remove", "encoder.encode", "decoder.decode", "htmlBytes.subarray", "textBytes.subarray"]);
 function checkPage(script: string): void {
   const file = ts.createSourceFile("page.js", script, ts.ScriptTarget.Latest, true, ts.ScriptKind.JS);
@@ -147,7 +145,6 @@ test("ready Google challenge metadata survives XHTML body selection", () => {
   assert.equal(value.selected?.googleChallenge, true);
 });
 
-// Inspect the real consumer, without importing or running its factory/transport/parser.
 const fetchPath = path.join(root, "src/tools/web/fetch.ts");
 const fetchSource = readFileSync(fetchPath, "utf8");
 const fetchAst = ts.createSourceFile(fetchPath, fetchSource, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);

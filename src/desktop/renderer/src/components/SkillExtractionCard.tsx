@@ -1,8 +1,3 @@
-/**
- * 技能提取进度卡（自进化）。
- *
- * 回合后旁路管线的界面反馈：展示提取、保存及结束状态；新一轮开始时清除。
- */
 import React from "react";
 import type { SkillExtractionCardState } from "../app/useDesktopEventBridge.js";
 import { Icon } from "./Icon.js";

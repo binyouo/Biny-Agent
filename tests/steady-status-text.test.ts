@@ -1,4 +1,3 @@
-/** 运行中状态文字每秒最多换一次：首次变化立即显示，之后一秒内的变化只在到期后显示最新一条。 */
 import assert from "node:assert/strict";
 import { mock, test } from "node:test";
 
@@ -8,7 +7,6 @@ test("「思考中」占位后的第一条状态立即显示，之后每秒最�
   const globals = globalThis as unknown as Record<string, unknown>;
   for (const key of ["window", "document", "Node", "Element", "HTMLElement"]) globals[key] = (dom.window as unknown as Record<string, unknown>)[key];
   globals.IS_REACT_ACT_ENVIRONMENT = true;
-  // 时钟不从 0 开始，避免「从未切换」与「0 时刻切换过」混为一谈。
   mock.timers.enable({ apis: ["setTimeout", "Date"], now: 1_700_000_000_000 });
   t.after(() => { mock.timers.reset(); dom.window.close(); });
 

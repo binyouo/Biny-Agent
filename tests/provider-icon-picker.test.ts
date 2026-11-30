@@ -1,14 +1,3 @@
-/**
- * 服务商图标选择器：数据完整性 + 渲染器 + 选择器交互。
- *
- * 断言只依赖图标集自身与组件契约：期望值都从 PROVIDER_ICON_LIST 推导，
- * 不硬编码图标名，也不读用户机器上的任何状态。
- *
- * ⚠️ 导入顺序是硬要求：react-dom 必须在 jsdom 全局装好**之后**才被首次求值
- * （与 tests/desktop-ergonomics.test.ts 同一个做法）。否则 React 的 canUseDOM 恒为 false，
- * 会走 input 事件的 IE 兜底路径，onChange 永远不派发——测试会静默地测不到任何输入。
- * 所以组件一律走 loadComponents() 动态导入，不在文件顶部静态引入。
- */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { JSDOM } from "jsdom";
@@ -24,7 +13,6 @@ type Components = {
 
 let components: Components | undefined;
 
-/** 只能在 setupDom() 之后调用——首次求值时机决定 React 走哪条事件路径。 */
 async function loadComponents(): Promise<Components> {
   if (!components) {
     components = {
@@ -68,7 +56,6 @@ async function setupDom() {
 
 type Harness = Awaited<ReturnType<typeof setupDom>>;
 
-/** 与组件同构的过滤规则；用来独立算出"应该渲染哪些"，而不是抄一份硬编码名字。 */
 function expectedTitles(query: string): string[] {
   const needle = query.trim().toLowerCase();
   const matched = needle
@@ -77,7 +64,6 @@ function expectedTitles(query: string): string[] {
   return matched.map((entry) => entry.title).sort();
 }
 
-/** 打开选择器：同步 act，不 await 动态 import，这样加载态才可观测。 */
 function openPicker(harness: Harness): HTMLButtonElement {
   const trigger = harness.dom.window.document.querySelector<HTMLButtonElement>(".provider-icon-trigger");
   assert.ok(trigger, "应当渲染出触发按钮");
@@ -85,14 +71,12 @@ function openPicker(harness: Harness): HTMLButtonElement {
   return trigger;
 }
 
-/** 排除第一格「默认图标」：它不属于图标集，不该混进过滤结果里比较。 */
 function renderedTitles(harness: Harness): string[] {
   return [...harness.dom.window.document.querySelectorAll<HTMLButtonElement>(".provider-icon-cell[title]:not(.is-default)")]
     .map((cell) => cell.title)
     .sort();
 }
 
-/** 与仓库里既有测试一致：原生 setter 赋值 + 异步 act，React 才会派发 onChange。 */
 async function typeInto(dom: JSDOM, input: HTMLInputElement, value: string): Promise<void> {
   const setter = Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value")!.set!;
   await act(async () => {
@@ -177,16 +161,13 @@ test("ProviderIconPicker 按标题和 id 过滤，没有命中时给出空结果
     const input = document.querySelector<HTMLInputElement>(".provider-icon-search input");
     assert.ok(input, "弹层里应当有搜索框");
 
-    // 空查询等于整份清单。
     assert.deepEqual(renderedTitles(harness), expectedTitles(""));
 
-    // 按 id 查，且大小写不敏感。
     const byId = expectedTitles("zhipu");
     assert.ok(byId.length > 0 && byId.length < PROVIDER_ICON_LIST.length, "zhipu 应当命中一部分而不是全部");
     await typeInto(harness.dom, input!, "zhipu");
     assert.deepEqual(renderedTitles(harness), byId);
 
-    // 按标题查：拿一个真实标题当查询词。
     const sampleTitle = PROVIDER_ICON_LIST.find((entry) => entry.id === "Zhipu")!.title;
     await typeInto(harness.dom, input!, sampleTitle);
     assert.deepEqual(renderedTitles(harness), expectedTitles(sampleTitle));
@@ -237,23 +218,18 @@ test("ProviderIconPicker 选图标回传 id，选默认格回传 null", async ()
 });
 
 test("图标边界：自带品牌图标的服务商一律用自带的，只有自定义服务商才受选择影响", () => {
-  // 映射表里每一个 id 都必须真实存在于图标集 —— 防的是手打错大小写。
   for (const [catalogId, iconId] of Object.entries(PROVIDER_CATALOG_ICON_IDS)) {
     assert.ok(PROVIDER_ICON_DATA[iconId], catalogId + " 映射到的图标 " + iconId + " 在图标集里不存在");
   }
 
-  // 自带图标：不该给选择入口。
   for (const catalogId of ["deepseek", "openai", "anthropic", "ollama"]) {
     assert.equal(hasBuiltInProviderIcon(catalogId), true, catalogId + " 应当算自带图标");
   }
-  // 没有品牌的服务商（自定义端点）才给入口。
   for (const catalogId of ["custom", "openai-compatible", "不存在的目录 id", undefined]) {
     assert.equal(hasBuiltInProviderIcon(catalogId), false, String(catalogId) + " 不该算自带图标");
   }
 
-  // 关键一条：自带图标优先于配置里存的值（DeepSeek 就是用他自带的）。
   assert.equal(resolveProviderIconId("Zhipu", "deepseek"), "DeepSeek");
-  // 自定义服务商才用存下来的选择；没选过就交回手写字形。
   assert.equal(resolveProviderIconId("Zhipu", "custom"), "Zhipu");
   assert.equal(resolveProviderIconId(undefined, "custom"), undefined);
   assert.equal(resolveProviderIconId(undefined, undefined), undefined);
@@ -277,7 +253,6 @@ test("模型家族图标：认不出服务商时按模型 id 识别品牌，认�
     ["grok-4", "Grok"],
     ["devstral-medium", "Mistral"],
     ["meta-llama/llama-4-maverick", "Meta"],
-    // 名字中间出现字母 o 加数字时，不能误认成 OpenAI 推理模型。
     ["solar-pro2", undefined],
     ["my-local-model", undefined],
     ["omni-7b", undefined],

@@ -1,10 +1,3 @@
-/**
- * Activity 的日/周聚合。
- *
- * 日报只统计 session 的开始时间落在日期范围内的记录；session 时长、应用切换和
- * 截图/OCR 计数都以完整 session 为单位，不按日期边界裁剪。周结按结束日逐日
- * 聚合七天，以 ISO 周键持久化；周键和结束日期属于不同的参数域。
- */
 import type { ActivitySessionAnalysis, ActivityStore } from "./store.js";
 import type { AgentModel } from "../agent/core/types.js";
 import type { ActivityReportStats } from "./analyzer.js";
@@ -40,12 +33,10 @@ export interface ActivitySummaryStats {
   apps: ActivitySummaryApplication[];
   hours: ActivitySummaryHour[];
   keyMoments: ActivitySummaryKeyMoment[];
-  /** 日报与日结共用 SQLite 行；刷新日结后旧日报须重新生成。 */
   report?: string;
   reportGeneratedAt?: number;
   reportStats?: ActivityReportStats;
   reportState?: {
-    /** 内部日报缓存所有权；新写入使用唯一值，旧缓存无需迁移。 */
     generation?: string;
     sourceHash?: string;
     sessionCount: number;
@@ -60,7 +51,6 @@ export interface ActivitySummaryRecord {
   kind: "daily";
   dateKey: string;
   summary: string;
-  /** 只有 narrative 成功生成时才有值；确定性 fallback 不伪装成模型摘要。 */
   model?: string;
   stats: ActivitySummaryStats;
   isPartial: boolean;
@@ -79,7 +69,6 @@ export interface ActivityWeeklySummaryStats {
 
 export interface ActivityWeeklySummaryRecord {
   kind: "weekly";
-  /** ISO week key，例如 2026-W53；不是周一或结束日的日期键。 */
   dateKey: string;
   summary: string | null;
   model?: string;
@@ -105,9 +94,7 @@ export interface ActivitySummarySourceSession {
   snapshotCount: number;
   ocrCharCount: number;
   appNames: string[];
-  /** 起点真实点击的应用；仅补足首个 focus 之前的已知归属。 */
   initialClickApplication?: string;
-  /** 只包含 event_type = app_focus 的切换事件，顺序与 perAppDurationsForSession 一致。 */
   applicationEvents: Array<{ occurredAt: string; application?: string }>;
   analysis?: ActivitySessionAnalysis;
 }
@@ -119,10 +106,8 @@ export interface ActivitySummarySource {
 const MAX_APPS = 10;
 const MAX_KEY_MOMENTS = 10;
 
-/** 构造指定本地日报范围。 */
 export function activitySummaryRange(kind: "daily", dateKey: string): { start: Date; end: Date } {
   const start = parseLocalDateKey(dateKey);
-  // 午夜可能被时区跳变推到 01:00；次日边界须独立构造，不能沿用该小时。
   const end = new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1);
   return { start, end };
 }
@@ -143,8 +128,6 @@ export function buildActivitySummary(
     dateKey,
     summary: renderActivitySummary(stats),
     stats,
-    // 只按日期是否仍在今天/未来标记 partial；缺分析的历史 session 仍会出现在统计里，
-    // 但不会冒充 analyzed/key moment。
     isPartial: kind === "daily"
       ? dateKey >= formatLocalDateKey(now)
       : range.end.getTime() > now.getTime(),
@@ -163,10 +146,6 @@ export function refreshActivitySummary(
   return summary;
 }
 
-/**
- * 生成并持久化 narrative 日结。模型只接收聚合后的日期统计和 session 标题，
- * 不接触截图/OCR 原文；无模型或调用失败时保留本地确定性摘要。
- */
 export function refreshActivitySummaryWithNarrative(
   store: ActivityStore, kind: "daily", dateKey: string, options?: ActivitySummaryNarrativeOptions
 ): Promise<ActivitySummaryRecord>;
@@ -209,9 +188,7 @@ export async function refreshActivitySummaryWithNarrative(
         summary = text;
         model = options.model.modelId;
       }
-    } catch {
-      // 日报是派生缓存；模型瞬时失败时先保留统计 fallback，下一轮自动检查可重试。
-    }
+    } catch {}
   }
   await options.checkpoint?.();
   options.signal?.throwIfAborted();
@@ -222,7 +199,6 @@ export async function refreshActivitySummaryWithNarrative(
   return result;
 }
 
-/** 周报按区间结束日统计；结束日不能当作周一或 ISO 周键。 */
 async function refreshActivityWeeklySummary(
   store: ActivityStore,
   endDateKey: string,
@@ -247,7 +223,6 @@ async function refreshActivityWeeklySummary(
     const dayKey = formatLocalDateKey(day);
     const range = activitySummaryRange("daily", dayKey);
     const source = store.getActivitySummarySource(range.start.toISOString(), range.end.toISOString(), 1000);
-    // 日结的前十应用只是展示上限；周结须先合计同一批有界源里的全部应用。
     const stats = aggregateActivitySummaryStats(dayKey, source, now, Number.POSITIVE_INFINITY);
     daily.push({ dateKey: dayKey, activeMs: stats.totalActiveMs, sessionCount: stats.sessionCount });
     totalActiveMs += stats.totalActiveMs;
@@ -280,9 +255,7 @@ async function refreshActivityWeeklySummary(
       );
       summary = result.text.trim() || null;
       if (summary !== null) model = options.model.modelId;
-    } catch {
-      // 周结可在模型不可用时只保留确定性统计；取消和宿主失效仍在写入前检查。
-    }
+    } catch {}
   }
   await options.checkpoint?.();
   options.signal?.throwIfAborted();
@@ -385,7 +358,6 @@ function aggregateActivitySummaryStats(
   };
 }
 
-/** 有 app_focus 按切换边界分配；没有时把 session 时长平均分给 appNames。 */
 function perAppDurationsForSession(
   session: ActivitySummarySourceSession,
   now: Date

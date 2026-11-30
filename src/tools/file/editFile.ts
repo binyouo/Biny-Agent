@@ -1,8 +1,3 @@
-/**
- * 单文件变更工具，默认搜索替换，实验模式使用 Hashline 锚点。
- *
- * update、delete、move 共用同一准备和结果协议；每次调用只提交一个源文件，避免制造跨文件伪事务。
- */
 import { z } from "zod";
 import { createUnifiedDiff } from "../../utils/diff.js";
 import { resolveWorkspaceFileEntry, resolveWorkspacePath, toWorkspaceRelative } from "../../workspace/resolvePath.js";

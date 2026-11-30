@@ -1,4 +1,3 @@
-/** Real runtime assembly with disposable state; no model, Desktop or socket service is used. */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import net from "node:net";
@@ -91,7 +90,6 @@ await test("Desktop Computer Use is registered as an owned MCP server, not a dup
 await test("Desktop host initialization may reapply its bootstrapped browser endpoint", async (t) => {
   const runtime = await fixture(t, firstEndpoint, true, true);
   assertDesktopTools(runtime, true);
-  // hostProcess.createRuntime does this immediately after createInteractiveAgentHost.
   runtime.setBrowserAutomation!(firstEndpoint);
   runtime.setBrowserAutomation!(firstEndpoint);
   assertDesktopTools(runtime, true);

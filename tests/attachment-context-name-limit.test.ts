@@ -59,7 +59,6 @@ test("historical Desktop and CLI attachments remain readable when only the optio
     const [cli] = await loadRunAttachments(f.workspace, f.workspace, [], [name]);
     assert.ok(cli);
     for (const reference of [desktop, cli]) {
-      // Recreate a historical writer's name, independent of the current writer budget.
       const legacyPath = reference.path!.replace(/(^@attachments\/\d+-[a-f0-9]{6}-).+$/u, `$1${name}`);
       await fs.rename(attachmentFilePath(attachmentRoot(f.workspace), reference.path!)!, attachmentFilePath(attachmentRoot(f.workspace), legacyPath)!);
       reference.path = legacyPath;

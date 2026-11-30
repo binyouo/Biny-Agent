@@ -5,8 +5,6 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Execute only reviewed actual declarations, never import a product module.
-// The store below is an inert Map: no disk, SDK, Host, credentials or requests.
 const root = process.env.BINY_CATALOG_SOURCE_ROOT ?? process.cwd();
 const sourceRoot = process.env.BINY_CATALOG_BASELINE_ROOT ?? root;
 function parse(relative: string): ts.SourceFile {
@@ -27,8 +25,6 @@ const rulesSource = parse("src/ai/providerRules.ts");
 selected.push([rulesSource, declaration(rulesSource, "defaultModelsEndpoint")], [providerSource, declaration(providerSource, "providerProtocol")], [providerSource, declaration(providerSource, "providerApiBackend")],
   [rulesSource, declaration(rulesSource, "anthropicVersionedBaseUrl")], [rulesSource, declaration(rulesSource, "normalizeBaseUrl")]);
 
-// Take the real URL-selection statements from fetchModelCatalogSnapshot, not a
-// hand-written equivalent. Only protocol/endpoint declarations are admitted.
 const requestBody = declaration(catalogSource, "fetchModelCatalogSnapshot").body!;
 const endpointStatements = ["protocol", "endpoint"].map(name => {
   const matches = requestBody.statements.filter(node => ts.isVariableStatement(node)
@@ -135,8 +131,6 @@ test("resource-sensitive normalization and existing endpoint equivalence stay un
   assert.notEqual(key({ ...base, modelsEndpoint: "https://gateway.example/models/" }), key({ ...base, modelsEndpoint: "https://gateway.example/models" }));
   assert.equal(key({ ...base, modelsEndpoint: base.baseUrl }), key(base));
   assert.equal(api.normalizeCatalogEndpoint("HTTPS://HOST:0443/Case?Team=A#Part"), "https://host:0443/Case?Team=A#Part");
-  // Counterexamples: /v1 and an explicit endpoint need not change URL. Conservative
-  // protocol partitioning is still intentional; this test claims no URL change.
   const definition = { protocol: "openai-compatible" as const };
   assert.equal(api.requestEndpoint({ config: { ...a, baseUrl: "https://gateway.example/v1" }, definition }), api.requestEndpoint({ config: { ...b, baseUrl: "https://gateway.example/v1" }, definition }));
   assert.equal(api.requestEndpoint({ config: { ...a, modelsEndpoint: "https://gateway.example/catalog" }, definition }), api.requestEndpoint({ config: { ...b, modelsEndpoint: "https://gateway.example/catalog" }, definition }));

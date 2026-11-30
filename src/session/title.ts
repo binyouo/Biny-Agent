@@ -1,4 +1,3 @@
-/** 从会话开头生成标题；目录的乐观锁保证慢请求不会覆盖用户重命名或已删除的会话。 */
 import type { AgentModel } from "../agent/core/types.js";
 import { generateNativeText } from "../llm/nativeJson.js";
 import { resolveSessionFile } from "./store.js";
@@ -37,7 +36,6 @@ export async function generateSessionTitle(
   signal?.throwIfAborted();
   const title = redactSecrets(result.text).trim().replace(/^["'“”]+|["'“”]+$/gu, "").trim();
   if (!title || title.length > 100 || /[\r\n\u0000-\u001f]/u.test(title)) return undefined;
-  // 生成期间可继续聊天；只要标题仍为空，就用最新元数据 revision 提交。
   const current = await readSessionCatalogRecord(workspaceRoot, sessionId);
   if (current?.title !== undefined) return undefined;
   try {

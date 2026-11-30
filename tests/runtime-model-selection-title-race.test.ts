@@ -1,6 +1,5 @@
 import { readyHostClient } from "./helpers/readyHostClient.js";
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
-/** Real Desktop/Runtime model isolation with a controlled post-turn title race; only transport and provider I/O are in memory. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
@@ -195,8 +194,6 @@ test("next model-selection turn survives a real background-title revision race",
     assert.deepEqual(f.mainModels, ["chat-old", "chat-old", "chat-old"]);
     assert.ok(f.auxiliaryModels.length > 0);
     assert.ok(f.auxiliaryModels.every((model) => model === "aux-old"), "运行中变更不影响当前回合内后续工具筛选");
-    // Create the catalog record before releasing the title request so this test
-    // controls the title revision race rather than a concurrent record creation.
     await updateSessionCatalogMetadata(persistenceRoot, first.sessionId, { pinned: false });
     notifyCompleted = deferred<void>();
     const next = await agents.sendPrompt(project.id, first.sessionId, "Discover again", [], undefined, undefined, undefined, undefined, selection);

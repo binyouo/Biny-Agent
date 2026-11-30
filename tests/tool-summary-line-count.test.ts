@@ -1,5 +1,3 @@
-/** Extract only the reviewed pure helper; never import or initialize the coordinator.
- * This is an inert regression fixture, not a general security sandbox. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -8,7 +6,6 @@ import { createContext, Script } from "node:vm";
 import ts from "typescript";
 
 const filename = "src/agent/toolExecutionCoordinator.ts";
-// Exact historical declaration, including its field ordering and strict flags.
 const baseline = String.raw`function attachToolSummary(result: unknown, durationMs: number): unknown {
   if (typeof result !== "object" || result === null || Array.isArray(result)) return { result, durationMs };
   const record = result as Record<string, unknown>;
@@ -50,8 +47,6 @@ extract(baseline);
 type Counts = { joins: number; joinedCharacters: number; splits: number; splitElements: number };
 function fixture(code: string) {
   const counts: Counts = { joins: 0, joinedCharacters: 0, splits: 0, splitElements: 0 };
-  // Inspect either implementation identically, wrapping its actual native call nodes.
-  // The native operation still runs and its exact result is returned by the observer.
   const source = ts.createSourceFile(filename, extract(code), ts.ScriptTarget.Latest, true);
   const wrappers: Array<{ start: number; end: number; observer: string }> = [];
   function observe(node: ts.Node): void {
@@ -65,7 +60,6 @@ function fixture(code: string) {
     ts.forEachChild(node, observe);
   }
   observe(source);
-  // Insert at AST boundaries rather than matching source text or implementation identity.
   const insertions = wrappers.flatMap(({ start, end, observer }) => [
     { position: start, text: `${observer}(` }, { position: end, text: ")" }
   ]).sort((left, right) => right.position - left.position);
@@ -90,7 +84,6 @@ function fixture(code: string) {
       context.duration = duration;
       const result: unknown = invoke.runInContext(context, { timeout: 1000 });
       assert.ok(typeof result === "object" && result !== null && !Array.isArray(result));
-      // Copy cross-realm result without JSON: undefined own fields must survive.
       return { ...result };
     }
   };
@@ -158,6 +151,5 @@ test("1 MiB newline-dense retained output avoids joined text and per-line split 
   assert.deepEqual(after, before);
   assert.equal(after.outputLines, 524290);
   assert.deepEqual(old.counts, { joins: 1, joinedCharacters: 1048577, splits: 1, splitElements: 524290 });
-  // Allocation-work evidence only: no elapsed-time or peak-memory claim, both are O(n).
   assert.deepEqual(next.counts, { joins: 0, joinedCharacters: 0, splits: 0, splitElements: 0 });
 });

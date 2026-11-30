@@ -1,9 +1,3 @@
-/**
- * 配置读写边界。
- *
- * 运行时只依赖这个接口，不直接读文件：CLI/TUI 与 Electron 都通过全局配置和统一凭据存储
- * 获取模型设置，项目覆盖由 workspaceRoot 决定。
- */
 import path from "node:path";
 import { CONFIG_FILE, applyProjectSettings, loadConfig, loadEffectiveProjectSettings, saveConfig, type ConfigPathOptions } from "./loader.js";
 import {
@@ -30,20 +24,14 @@ import { globalConfigDir } from "./paths.js";
 
 const configUpdateMaxAttempts = 3;
 
-/** 运行时面向的配置存储接口。 */
 export interface AgentConfigStore {
-  /** 文件型配置的监听入口；内存实现无需提供。 */
   configPath?(): string;
   load(workspaceRoot?: string): Promise<AgentConfig>;
   save(config: AgentConfig, workspaceRoot?: string): Promise<void>;
-  /** 凭据是否能被独立 Runtime Host 进程读取；Desktop safeStorage 只在主进程可用。 */
   supportsDetachedRuntimeHost?: boolean;
-  /** 当前进程内成功写入配置的版本号；runtime 用它避免每次 prompt 都重新读盘。 */
   revision?(): number;
-  /** 跨进程配置 CAS；个性化和记忆策略的 UI/RPC 写入必须使用这组接口。 */
   loadVersioned?(workspaceRoot?: string): Promise<VersionedConfigSnapshot>;
   saveVersioned?(config: AgentConfig, expectedRevision: string, workspaceRoot?: string): Promise<VersionedConfigSnapshot>;
-  /** Desktop 外层设置事务使用：保存后保留 Keychain before/target，直到显式 finalize/rollback。 */
   saveVersionedDeferred?(
     config: AgentConfig,
     expectedRevision: string,
@@ -72,20 +60,11 @@ export interface FileConfigStoreOptions {
   globalDir?: string;
 }
 
-/**
- * 在共享全局配置上执行一个只改自己字段的更新。
- *
- * Desktop、TUI 和 Runtime Host 可能各自持有不同的配置快照。普通的 load + save
- * 只能保证单次写入不互相覆盖，不能保证两次读改写之间没有第三方更新；带版本存储
- * 的实现用 CAS 检测冲突，重读后重新计算候选配置，避免模型切换和权限更新互相回滚。
- */
 export async function updateConfig(
   store: AgentConfigStore,
   workspaceRoot: string | undefined,
   update: (config: AgentConfig) => AgentConfig
 ): Promise<AgentConfig> {
-  // AgentConfigStore 同时支持闭包实现和 class 实现；绑定实例后统一调用，避免桌面端的
-  // DesktopConfigStore 在取出方法后丢失 this，导致权限等即时设置只改了内存而没有落盘。
   const loadVersioned = store.loadVersioned?.bind(store);
   const saveVersioned = store.saveVersioned?.bind(store);
   if (loadVersioned === undefined || saveVersioned === undefined) {
@@ -109,7 +88,6 @@ export function createFileConfigStore(workspaceRoot: string, options: FileConfig
   return new FileConfigStore(workspaceRoot, options);
 }
 
-/** CLI 与 Desktop 共用的配置事务；平台差异只在凭据 adapter 和 Host 能力。 */
 export class FileConfigStore implements AgentConfigStore {
   readonly supportsDetachedRuntimeHost: boolean;
   private currentRevision = 0;
@@ -122,13 +100,11 @@ export class FileConfigStore implements AgentConfigStore {
   constructor(private readonly workspaceRoot: string, options: FileConfigStoreOptions = {}) {
     this.credentials = options.credentialStore ?? createCredentialStore();
     this.configRoot = options.globalDir ?? globalConfigDir();
-    // 默认根目录的配置解析归 loader 所有，两种入口走同一读取规则。
     this.pathOptions = { globalDir: path.resolve(this.configRoot) === path.resolve(globalConfigDir()) ? undefined : this.configRoot };
     this.journalPath = path.join(this.configRoot, CREDENTIAL_TRANSACTION_JOURNAL);
     this.supportsDetachedRuntimeHost = options.credentialStore === undefined;
   }
 
-  // 保留 File store 的闭包调用约定：方法解构后仍绑定同一个事务实例。
   configPath = (): string => path.join(this.configRoot, CONFIG_FILE);
   revision = (): number => this.currentRevision;
 
@@ -161,7 +137,6 @@ export class FileConfigStore implements AgentConfigStore {
     const previous = await this.loadUnlocked(workspaceRoot);
     if (deferredFor !== undefined) {
       const effective = applyProjectSettings(config, await loadEffectiveProjectSettings(workspaceRoot, this.pathOptions));
-      // 外层恢复只持有有效 before 快照，无法还原被项目遮住的全局旧值；在写入前拒绝。
       if (configDocumentRevision(effective) !== configDocumentRevision(config)) {
         throw new Error("延迟配置事务不能修改被项目设置覆盖的字段；请使用全局配置视图修改。");
       }
@@ -199,7 +174,6 @@ export class FileConfigStore implements AgentConfigStore {
     return this.transaction(async () => {
       assertConfigRevision(expectedRevision, await this.loadUnlocked(workspaceRoot));
       await this.saveUnlocked(config, workspaceRoot, deferredFor);
-      // 项目覆盖可能遮住刚保存的全局值；普通及 deferred 保存都返回锁内重读的有效快照。
       const saved = await this.loadUnlocked(workspaceRoot);
       return { config: saved, revision: configDocumentRevision(saved) };
     });

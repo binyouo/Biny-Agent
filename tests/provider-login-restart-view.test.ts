@@ -13,8 +13,6 @@ const imports = registerHooks({ load(url, context, next) {
   if (/\.(svg|png|css)$/u.test(url)) return { format: "module", source: 'export default "asset";', shortCircuit: true };
   return next(url, context);
 } });
-// React DOM detects input-event support at import time. Supply a DOM before
-// loading it so synthetic textarea autofocus uses the modern event path.
 const bootstrap = new JSDOM("<!doctype html>");
 const bootstrapGlobals = ["window", "document"].map(key => [key, Object.getOwnPropertyDescriptor(globalThis, key)] as const);
 Object.assign(globalThis, { window: bootstrap.window, document: bootstrap.window.document });
@@ -28,7 +26,6 @@ const { ProviderSettings } = await import("../src/desktop/renderer/src/component
 const previousReact = Object.getOwnPropertyDescriptor(globalThis, "React");
 Object.assign(globalThis, { React });
 
-/** Real component ownership only: no SettingsDraftProvider, App, or native IPC. */
 async function loginFixture(t: TestContext) {
   const restore: Array<() => void> = [];
   const forbidden: string[] = [];

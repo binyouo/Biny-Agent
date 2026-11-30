@@ -153,8 +153,6 @@ server.listen(socketPath,()=>console.log('ready'));
   const event = new Promise<AppshotEvent>(resolve => { complete = resolve; });
   let hotkeyCues = 0;
   const appshots = new Appshots(driver, store, (value, cue) => { if (cue?.type === "hotkey") hotkeyCues++; if (value.type === "captured" || value.type === "failed") complete(value); });
-  // Appshots.close intentionally detaches a shared daemon. This private fixture
-  // retains its own child handle so teardown never relies on the job runner.
   type Exit = { code: number | null; signal: NodeJS.Signals | null } | { spawnError: Error };
   const owned: Array<{ child: ChildProcess; exit: Promise<Exit>; result?: Exit }> = [];
   const originalSpawn = childProcess.spawn;
@@ -166,7 +164,6 @@ server.listen(socketPath,()=>console.log('ready'));
       owned.push(entry);
       child.once("exit", (code, signal) => { entry.result = { code, signal }; settle(entry.result); });
       child.once("error", error => {
-        // A failed spawn has no process and is not guaranteed to emit exit.
         if (child.pid === undefined) { entry.result = { spawnError: error }; settle(entry.result); }
       });
     }
@@ -187,8 +184,6 @@ server.listen(socketPath,()=>console.log('ready'));
     for (const entry of owned) {
       try {
         if (entry.result) continue;
-        // Use the actual ChildProcess, never a remembered numeric PID. killed
-        // means a signal was requested; only observed exit completes teardown.
         if (entry.child.exitCode === null && entry.child.signalCode === null) entry.child.kill("SIGTERM");
         if (!await waitForExit(entry)) {
           if (entry.child.exitCode === null && entry.child.signalCode === null) entry.child.kill("SIGKILL");

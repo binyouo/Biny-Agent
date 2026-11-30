@@ -1,4 +1,3 @@
-/** Prompt 缓存标记：协议路由、instructions 包装与尾部断言点都按请求形状稳定。 */
 import assert from "node:assert/strict";
 import type { ModelMessage } from "ai";
 import { applyCacheMarkers, cacheMarkerPlanFor, markInstructions } from "../src/agent/core/cacheMarkers.js";
@@ -33,7 +32,6 @@ function testOpenAICompatibleTail(): void {
   assert.equal(marked[0]?.providerOptions, undefined);
   assert.equal(marked[1]?.providerOptions?.openaiCompatible?.cache_control?.type, "ephemeral");
   assert.equal(marked[2]?.providerOptions?.openaiCompatible?.cache_control?.type, "ephemeral");
-  // canonical 消息不能被改写
   assert.equal(messages[1]?.providerOptions, undefined);
 }
 
@@ -44,7 +42,6 @@ function testAnthropicTail(): void {
     { role: "user", content: "follow-up" }
   ];
   const marked = applyCacheMarkers(messages, { protocol: "anthropic" });
-  // 断言点在倒数第二条（assistant）的最后一个稳定块，思考分块被跳过；末条消息不打标
   const assistant = marked[1];
   assert.ok(Array.isArray(assistant?.content));
   if (Array.isArray(assistant?.content)) {
@@ -63,13 +60,11 @@ function testAnthropicStringContent(): void {
     { role: "assistant", content: [{ type: "text", text: "answer" }] }
   ];
   const marked = applyCacheMarkers(messages, { protocol: "anthropic" });
-  // 字符串内容（user 消息）转为单 text part 携带断言点
   const user = marked[0];
   assert.ok(Array.isArray(user?.content));
   if (Array.isArray(user?.content)) {
     assert.equal((user.content[0] as { providerOptions?: { anthropic?: { cacheControl?: { type?: string } } } }).providerOptions?.anthropic?.cacheControl?.type, "ephemeral");
   }
-  // 最后一条消息不打标；单条消息无需标记
   assert.equal(marked[1]?.providerOptions, undefined);
   assert.equal(applyCacheMarkers([{ role: "user", content: "only" }], { protocol: "anthropic" }).length, 1);
 }

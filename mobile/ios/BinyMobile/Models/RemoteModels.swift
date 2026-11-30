@@ -1,6 +1,5 @@
 import Foundation
 
-/// 与 src/remote/api.ts 的响应形状对应；只声明客户端用到的字段。
 struct RemoteProject: Codable, Identifiable, Hashable {
     let id: String
     let name: String
@@ -9,7 +8,6 @@ struct RemoteProject: Codable, Identifiable, Hashable {
 
 struct ProjectList: Codable { let items: [RemoteProject] }
 
-/// 会话列表的一行；跨项目的「最近 / 置顶」与单个项目的会话页共用。
 struct RemoteSession: Codable, Identifiable, Hashable {
     let id: String
     let title: String
@@ -60,7 +58,6 @@ struct RemoteView: Codable {
     }
     let sessionId: String
     let model: String
-    /// 旧版主机不返回别名；模型选择页据此标出当前模型。
     let modelAlias: String?
     let state: State
 
@@ -72,7 +69,6 @@ struct TimelinePage: Codable {
     let total: Int
 }
 
-/// 主机经桌面端同一投影生成的回合（src/desktop/renderer/src/sessionTimeline.ts 的 TimelineTurn）。
 struct TimelineTurn: Codable, Identifiable, Equatable {
     struct Model: Codable, Equatable { let label: String? }
     let id: String
@@ -154,7 +150,6 @@ struct PermissionRequest: Codable, Equatable {
     let diff: String?
     let preview: String?
 
-    /// 与 src/permission/permissionScope.ts 的 permissionScopeForAlways 一致。
     var alwaysScope: String { command != nil || secondaryTargetPath != nil ? "command" : targetPath != nil ? "path" : "tool" }
 }
 
@@ -171,7 +166,6 @@ struct TimelineTool: Codable, Identifiable, Equatable {
     let id: String
     let runId: String?
     let tool: String
-    /// 主机附带的桌面端工具显示名。
     let label: String?
     let args: JSONValue?
     let result: JSONValue?
@@ -189,7 +183,6 @@ struct TimelineTool: Codable, Identifiable, Equatable {
     var isActive: Bool { status == "running" || status == "waiting" }
 }
 
-/// agent 提问工具（AskUserQuestion）的参数与回答，对应 src/runtime/userInput.ts。
 struct UserInputQuestion: Codable, Identifiable, Equatable {
     struct Option: Codable, Equatable, Hashable { let label: String; let description: String? }
     let id: String
@@ -204,7 +197,6 @@ struct UserInputAnswer: Codable, Equatable {
     let text: String?
 }
 
-/// 个人助手主对话的位置；主机首次被问到时创建。
 struct PersonalMain: Codable {
     let projectId: String
     let sessionId: String

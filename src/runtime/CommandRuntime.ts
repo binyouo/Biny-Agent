@@ -1,9 +1,3 @@
-/**
- * 命令运行时装配模块。
- *
- * 每个 CLI/TUI 入口最终都会通过这里创建一个 AgentSession。这里是 composition
- * root，只装配配置、provider、工具和权限，不向宿主泄露可变 conversation 或 recorder。
- */
 import { assertSupervisionCommand, isGoalControlCommand } from "./supervisionCommand.js";
 import { createHash, randomUUID } from "node:crypto";
 import { createFileConfigStore, type AgentConfigStore } from "../config/store.js";
@@ -98,7 +92,6 @@ import {
 
 export interface CommandRuntime {
   workspaceRoot: string;
-  /** Location that owns durable runtime/session state. Project work uses the workspace; desktop may pass a global root for non-project sessions. */
   persistenceRoot: string;
   config: AgentConfig;
   agent: AgentSession;
@@ -121,48 +114,35 @@ export interface CommandRuntime {
   setUserInputRun?(run?: { sessionId: string; runId: string }, offer?: (decision: BrowserDecision) => void): void;
   setOwnerNotificationSink?(sink: ((notification: string) => Promise<void>) | undefined): void;
   extensionReport(section?: ExtensionSection): string;
-  /** 扩展实时状态的快照；`/status` 等命令的卡片和文本报告共用。 */
   extensionStatus(): ExtensionStatus;
-  /** 当前可用于 TUI 补全的 Skill 元数据；正文仍按需加载。 */
   listSkills(): SkillDefinition[];
-  /** 供下一回合能力选择使用的实时工具目录，不修改活动回合的执行注册表。 */
   listTools(): RuntimeToolCatalogEntry[];
-  /** 按目录缓存有效期刷新 Skill；显式强制刷新使文件修改立即生效。 */
   refreshSkills(force?: boolean): Promise<void>;
-  /** 刷新共享 MCP/Skill 代理；回合开始前调用，避免活动回合看到半套工具。 */
   refreshExtensionTools?(): void;
-  /** Desktop 客户端能力可在 Host 生命周期内挂载或撤销。 */
   setBrowserAutomation?(endpoint?: BrowserAutomationEndpoint): void;
-  /** 固定本轮 Skill 可见集；后续资源变化只影响下一回合。 */
   captureRunResourceSnapshot?(runId: string): void;
   runSkillPaths?(runId: string): string[];
   releaseRunResourceSnapshot?(runId: string): void;
   resourceSnapshot?(): RuntimeResourceReadiness;
   subscribeResourceChanges?(listener: (snapshot: RuntimeResourceSnapshot) => void): () => void;
-  /** 实时重新扫描具名子代理定义（会话期间可编辑生效）。 */
   listSubagentAgents(): Promise<SubagentDefinition[]>;
   startSubagentTask(task: string, options?: SubagentTaskRunOptions): SubmittedSubagentTask;
-  /** Host 与模型可见 Task 共用的唯一 TaskRun 派发入口。 */
   startTaskRun(taskRunId: string, options?: { retrySafety?: TaskRetrySafety }): Promise<{
     task: TaskRunWithAttempts;
     completion: Promise<TaskClosureResult>;
   }>;
-  /** Attach to a live TaskRun or continue only a persisted verification/retry boundary. */
   resumeTaskRun(taskRunId: string): Promise<{
     task: TaskRunWithAttempts;
     completion: Promise<TaskClosureResult>;
   }>;
   continueTaskRun(taskRunId: string, message: string, requestId?: string, signal?: AbortSignal): Promise<Record<string, unknown>>;
   canResumeWorkerTask(taskRunId: string): Promise<boolean>;
-  /** Exact validated resume admission, before its durable owner can be reconciled. */
   pendingTaskResume?(taskRunId: string): { attemptId: string; sessionId: string } | undefined;
-  /** 一次性主任务通过同一份 TaskRun 验收闭环执行，不把回合完成当作产物已验证。 */
   runTaskWithVerification(input: {
     prompt: string;
     attachments?: AgentAttachment[];
     verification: TaskVerificationContract;
     signal?: AbortSignal;
-    /** Stops model work before the full run deadline so verification can use the reserve. */
     attemptSignal?: AbortSignal;
     confirmPermission?: (request: AgentPermissionRequest) => Promise<AgentPermissionResult>;
   }): Promise<{
@@ -173,7 +153,6 @@ export interface CommandRuntime {
   cancelTaskRun(taskRunId: string, reason?: string): TaskRunWithAttempts;
   startPlanDraft(graphId: string, revision: number, signal?: AbortSignal): Promise<unknown>;
   sessionCommand(command: string, input: unknown, scope?: string, revision?: number, signal?: AbortSignal, onEvent?: (event: AgentSessionEvent) => void): Promise<unknown>;
-  /** Task 验收只允许通过与 Agent 相同的 Bash 权限、调度、审计和取消链执行。 */
   executeTaskCheck(input: {
     command: string;
     checkId: string;
@@ -186,7 +165,6 @@ export interface CommandRuntime {
     signal?: AbortSignal;
   }): Promise<TaskCommandExecution>;
   refreshDailyDiary(dateKey: string, options?: { force?: boolean }): Promise<unknown>;
-  /** 不依赖前台 session 状态的进程内工作，防止空闲回收打断日报或子代理。 */
   hasBackgroundWork(): boolean;
   setSubagentParentRunId(parentRunId?: string, supervision?: boolean): void;
   close(): Promise<void>;
@@ -203,28 +181,18 @@ export interface RuntimeToolCatalogEntry {
   outputSchema?: ToolCatalogDefinition["outputSchema"];
 }
 
-// 日报和心跳是进程级后台工作；增加 Session 不能增加相同工作的计时器。
-// 当前承载实例关闭后交给下一个存活实例，避免 LRU/配置重建停掉后台工作。
 const backgroundOwners = new Set<{ start(): void; stop(): void }>();
 
 export interface CommandRuntimeOptions {
   persistenceRoot?: string;
-  /** Host 的主 checkout，避免在父隔离工作树内部再创建可被父级清理删除的目录。 */
   worktreeRoot?: string;
-  /** Defaults to Runtime ownership; only a disposable enclosing environment may outlive it. */
   processLifetime?: ManagedProcessLifetime;
   configStore?: AgentConfigStore;
-  /** 附件物理目录；未指定时从 persistenceRoot 解析。 */
   attachmentRoot?: string;
-  /** Host 为新 session 预先分配的 id；历史 session 仍由 InteractiveAgentRuntime.resumeSession 载入。 */
   sessionId?: string;
-  /** Runtime Host 注入的 workspace 级共享扩展资源。 */
   resourceScope?: RuntimeHostResourceScope;
-  /** Host 后台启动扩展；私有 CLI/TUI runtime 默认阻塞到首个能力快照。 */
   resourceBoot?: "blocking" | "background";
-  /** Runtime Host 内部传递的 scope 注册表。 */
   resourceRegistry?: RuntimeHostResourceRegistry;
-  /** Desktop 可见浏览器的控制端点；其它入口不设置则不注册 browser_* 工具。 */
   browserAutomation?: BrowserAutomationEndpoint;
 }
 
@@ -239,12 +207,10 @@ export async function createCommandRuntime(workspaceRoot: string, options: Comma
   try {
     return await initializeCommandRuntime(workspaceRoot, options, cleanup);
   } catch (error) {
-    // Stop producers first; all borrowed views must close before their authority.
-    // Read each slot when reached: a successful Agent close owns the recorder.
     for (const owner of ["background", "subagents", "heartbeatAgent", "agent", "processes", "recorder", "resources",
       "automation", "graphs", "sessionGoals", "capabilities", "communication", "taskRuns", "authority"] as const) {
       try { await cleanup[owner]?.(); }
-      catch { /* Cleanup must neither mask the startup error nor skip another owner. */ }
+      catch {}
     }
     throw error;
   }
@@ -255,7 +221,6 @@ async function initializeCommandRuntime(
   options: CommandRuntimeOptions,
   cleanup: CommandRuntimeStartupCleanup
 ): Promise<CommandRuntime> {
-  // Session store 和其余运行组件都根据 workspace 定位全局按项目隔离的持久化分区。
   const persistenceRoot = options.persistenceRoot ?? workspaceRoot;
   const projectAttachmentRoot = options.attachmentRoot ?? attachmentRoot(persistenceRoot);
   const configStore = options.configStore ?? createFileConfigStore(persistenceRoot);
@@ -335,7 +300,6 @@ async function initializeCommandRuntime(
   const managedProcesses = options.resourceRegistry?.createManagedProcesses(managedProcessOptions) ?? new ManagedProcessService(managedProcessOptions);
   cleanup.processes = () => managedProcesses.close();
   await managedProcesses.initialize();
-  // 选择状态只属于本 Runtime；配置变更替换状态，迟到请求不能污染新配置。
   let toolModelSelectionState: ToolModelSelectionState = { unavailableConnections: new Map() };
   let toolModelConfigHash: string | undefined;
   let toolModelConfig = config;
@@ -398,7 +362,6 @@ async function initializeCommandRuntime(
     }
   };
   setBrowserAutomation(options.browserAutomation);
-  // 快照挂在工作区的 git 仓库上；非 git 目录下这项能力直接不可用。
   const checkpoints = config.checkpoints.enabled ? await CheckpointStore.open(workspaceRoot) : undefined;
   const todos = new TodoStore(persistenceRoot, recorder.sessionId);
   await todos.initialize();
@@ -460,18 +423,13 @@ async function initializeCommandRuntime(
         registeredMcpTools.push(tool.name);
         try {
           capabilities.ensureHostCapability(`host:mcp:${tool.name}`, tool.parameters);
-        } catch {
-          // 非法 schema 保留现有工具行为；调用时由统一 coordinator 记录失败。
-        }
-      } catch {
-        // session 内的 plugin/builtin 同名工具优先，单个 MCP 工具不影响其它能力。
-      }
+        } catch {}
+      } catch {}
     }
     for (const name of previous) {
       if (registered.get(name)?.source === "mcp") toolRegistry.unregister(name);
     }
   };
-  // 具名子代理定义每次委派时重新读取（会话期间可编辑生效）；启动时读一次用于 prompt 与报告。
   const loadAgentDefinitions = (): Promise<SubagentDefinition[]> => loadSubagentDefinitions({
     workspaceRoot,
     projectPaths: config.extensions.subagent.agentPaths
@@ -546,7 +504,7 @@ async function initializeCommandRuntime(
         }
       });
       const abort = (): void => {
-        try { cancelTaskRun(taskRunId, "Parent Agent run was cancelled."); } catch { /* 终态或并发取消以持久化状态为准。 */ }
+        try { cancelTaskRun(taskRunId, "Parent Agent run was cancelled."); } catch {}
       };
       context.signal?.addEventListener("abort", abort, { once: true });
       const unsubscribe = subagentTaskManager?.subscribe((snapshot) => {
@@ -561,7 +519,6 @@ async function initializeCommandRuntime(
         context.signal?.throwIfAborted();
         const started = await startTaskRun(taskRunId);
         if (input.background) {
-          // 父回合正常结束不撤销已准入任务；显式取消仍通过 CLI / Host 传递。
           void started.completion.finally(() => context.signal?.removeEventListener("abort", abort)).catch(() => undefined);
           detached = true;
           return { ...taskRunToolResult(taskRuns.get(taskRunId)), worktree: await taskWorktreeReport(taskRunId) };
@@ -590,7 +547,6 @@ async function initializeCommandRuntime(
           const admittedTask = taskRuns.get(binding?.taskRunId ?? snapshot.taskId);
           const parentSessionId = admittedTask?.sessionId ?? agent?.getInfo().sessionId ?? recorder.sessionId;
           const goal = sessionGoals.get(parentSessionId);
-          // Routing identity must not grant communication to an unbound slash child.
           workerGoalBindings.set(snapshot.taskId, { parentSessionId, parentRunId: snapshot.parentRunId, sessionGoalId: goal?.status === "active" ? goal.goalId : undefined,
             communication: admittedTask?.sessionId === recorder.sessionId });
         }
@@ -641,11 +597,9 @@ async function initializeCommandRuntime(
     const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error);
     console.warn(`[biny] Plugin ${pluginPath} ${phase} failed: ${redactSecrets(detail).slice(0, 500)}`);
   });
-  // Desktop Host 的 MCP/Skill 启动在后台进行；私有 CLI/TUI runtime 仍在这里等待首个稳定快照。
   if (resourceBoot === "blocking") await resourceStart;
   toolRegistry.registerUserTool(createSkillTool(currentSkillBundle, async (force) => {
     await resourceScope.refreshSkills(force);
-    // 显式激活更新本回合的技能元数据，后续资源读取也能定位刚安装的技能。
     if (subagentParentRunId !== undefined) runSkillSnapshots.set(subagentParentRunId, structuredClone(resourceScope.skills));
   }));
   toolRegistry.registerHostReadQuery(createSkillResourceTool(currentSkillBundle), "read_skill_resource");
@@ -662,7 +616,6 @@ async function initializeCommandRuntime(
         workspaceRoot, [plugin], config, toolRegistry, ai, pluginLifecycle
       ));
     } catch (error) {
-      // 单个 Plugin 失败只影响它自己；主 Runtime、其它 Plugin 和内置工具仍可用。
       loadedPlugins.push(`${label} (failed: ${error instanceof Error ? error.message : String(error)})`);
     }
   }
@@ -681,7 +634,6 @@ async function initializeCommandRuntime(
     }
   }
   recordPerfPhase("host.loadPlugins", pluginsPerfStartedAt, { count: loadedPlugins.length }, workspaceRoot);
-  // 插件必须先完成 Provider/API 注册，默认模型才能使用插件提供的新类型。
   const modelManagerPerfStartedAt = perfNow();
   modelManager = await ModelManager.create(workspaceRoot, config, configStore, ai);
   recordPerfPhase("host.modelManagerCreate", modelManagerPerfStartedAt, undefined, workspaceRoot);
@@ -699,7 +651,7 @@ async function initializeCommandRuntime(
         for (const taskRunId of activeTaskRunIds) {
           const task = taskRuns.get(taskRunId);
           if (!task || isTaskRunTerminal(task.status)) continue;
-          try { cancelTaskRun(taskRunId, reason ?? "Supervised plan stopped."); } catch { /* Graph 终态已经阻止晚到结果，取消竞态以 TaskRun 当前事实为准。 */ }
+          try { cancelTaskRun(taskRunId, reason ?? "Supervised plan stopped."); } catch {}
         }
         return cancelled;
       }
@@ -713,14 +665,11 @@ async function initializeCommandRuntime(
     if (!agent) throw new Error("Session is unavailable.");
     return await agent.readCheckpointEvidence(args, signal);
   }));
-  // MCP/Plugin 仍由 Host 持有连接和执行权；共享 MCP 工具在回合开始前按最新快照同步。
   for (const entry of toolRegistry.listEntries()) {
     if (entry.source !== "mcp" && entry.source !== "plugin") continue;
     try {
       capabilities.ensureHostCapability(`host:${entry.source}:${entry.tool.name}`, entry.tool.parameters);
-    } catch {
-      // 扩展 schema 不合法时保留原有工具加载行为；实际调用会由 coordinator 记录失败。
-    }
+    } catch {}
   }
   agent = new AgentSession({
     releaseSessionResources,
@@ -781,7 +730,6 @@ async function initializeCommandRuntime(
     signal?.throwIfAborted();
     const cloned = structuredClone(currentConfig);
     if (!cloned.models[alias]) {
-      // 自动探测返回 `provider/model-id` 动态引用；合成等价条目让 ModelManager 按别名解析。
       const slash = alias.indexOf("/");
       if (slash > 0) cloned.models[alias] = { provider: alias.slice(0, slash), model: alias.slice(slash + 1) };
     }
@@ -933,7 +881,6 @@ async function initializeCommandRuntime(
   };
   if (backgroundOwners.size === 1) backgroundOwner.start();
 
-  // MCP 连接状态与工具集合在运行期会变（断线、重连、list_changed），报告每次实时取。
   const extensionStatus = (): ExtensionStatus => ({
     mcp: mcpHost.listServers(),
     skills: [...resourceScope.skills.skills],
@@ -1004,9 +951,6 @@ async function initializeCommandRuntime(
     ).finally(() => {
       durableSubagentBindings.delete(taskId);
     });
-    // Background CLI starts intentionally do not await completion. Attaching a
-    // rejection observer keeps cancellation/failure from becoming unhandled;
-    // foreground callers can still await the original completion promise.
     void completion.catch(() => undefined);
     return { ...submitted, completion };
   };
@@ -1156,7 +1100,7 @@ async function initializeCommandRuntime(
         constraints: definition.constraints, agent: definition.agent, isolation: definition.isolation, communication: true, notifyParent: true,
         continuedFrom: taskRunId, continuation: message } });
     const abort = (): void => {
-      try { cancelTaskRun(nextId, "Parent Agent run was cancelled."); } catch { /* 终态取消由持久记录判定。 */ }
+      try { cancelTaskRun(nextId, "Parent Agent run was cancelled."); } catch {}
     };
     signal?.addEventListener("abort", abort, { once: true });
     try {
@@ -1199,7 +1143,6 @@ async function initializeCommandRuntime(
             if (!task.sessionId) throw new Error("Worker task has no persisted session owner.");
             controller.signal.throwIfAborted();
             if (durableTaskControllers.has(taskRunId)) throw new Error("TaskRun acquired another execution during resume admission.");
-            // Reuse the closure's cancellation controller across preparation and dispatch.
             pending.sessionId = task.sessionId;
             durableTaskControllers.set(taskRunId, controller);
             const workerOptions = await taskWorkerOptions(taskRunId, false);
@@ -1261,7 +1204,6 @@ async function initializeCommandRuntime(
     if (!current) throw new Error(`TaskRun ${taskRunId} does not exist.`);
     if (isTaskRunTerminal(current.status)) return current;
     const cancelled = taskRuns.transition(taskRunId, "cancelled", { attemptId: current.attempts.at(-1)?.attemptId });
-    // Parked verification has no live closure left to project its cancellation.
     if (current.status === "needs_approval") graphs.projectTaskClosure(taskRunId, { status: "cancelled", reason });
     taskCommunication.notify(taskRunId);
     return cancelled;
@@ -1316,8 +1258,6 @@ async function initializeCommandRuntime(
         recorder: checkRecorder,
         toolRegistry: verificationOptions.toolRegistry,
         permissionManager,
-        // 后台验收不能弹出隐藏的交互确认；task.approve 已绑定到当前检查及候选版本，
-        // 因此它本身就是这一次调用的显式强确认，不产生工具级或会话级授权。
         confirmPermission: async (request) => {
           if (approvalMatches) {
             return { approved: true, action: "allow_once", scope: "once", confirmation: request.requireFullYes ? "yes" : undefined };
@@ -1507,7 +1447,6 @@ async function initializeCommandRuntime(
     runSkillPaths: (runId: string): string[] => skillPathsForSelection(skillsForRun(runId)),
     releaseRunResourceSnapshot: (runId: string): void => { runSkillSnapshots.delete(runId); },
     listTools: (): RuntimeToolCatalogEntry[] => {
-      // MCP 以共享资源的当前目录投影；执行注册表仍在回合开始或显式发现时刷新。
       const sessionMcpTools = new Set(registeredMcpTools);
       const entries = toolRegistry.listEntries().filter(({ source, tool }) => source !== "mcp" || !sessionMcpTools.has(tool.name));
       const knownNames = new Set(entries.map(({ tool }) => tool.name));
@@ -1629,7 +1568,6 @@ async function initializeCommandRuntime(
       if (graph.mode !== "supervised" || graph.supervisorSessionId !== agent.getInfo().sessionId || graph.status !== "draft" || graph.revision !== revision) {
         throw new Error("Plan draft is stale, started, or belongs to another session.");
       }
-      // 仍通过同一个 PlanStart 工具入口，保留权限、审计和调度检查。
       const coordinator = new ToolExecutionCoordinator({
         workspaceRoot, config: { ...config, agent: { ...config.agent, toolExecutionMode: "direct" } }, recorder: agent.getSessionRecorder(), toolRegistry: managementTools, permissionManager,
         confirmPermission: async (request) => ({ approved: !request.requireFullYes, action: "allow_once", scope: "once" }),
@@ -1669,8 +1607,6 @@ async function initializeCommandRuntime(
         if (wasOwner) backgroundOwners.values().next().value?.start();
         await Promise.allSettled([...workerResumeAdmissions.values()].map(pending => pending.promise));
         await subagentTaskManager?.close();
-        // Task closures also own snapshot and verification writes outside the
-        // child scheduler. Keep their recorder and stores open until they settle.
         await Promise.allSettled([...durableTaskPromises.values()]);
         await cleanup.heartbeatAgent?.();
         await agent.close();
@@ -1791,9 +1727,7 @@ function finishTaskAttempt(
     } else if (current?.status === status) {
       taskRuns.transition(taskRunId, status, { attemptId, ...input });
     }
-  } catch {
-    // Worker 结果已由 Session 事件记录；过时回调不能覆盖更新的 TaskRun 状态。
-  }
+  } catch {}
 }
 
 class VerifiedTaskTurnStopped extends Error {
@@ -1938,7 +1872,6 @@ async function buildHeartbeatTaskReview(
 }
 
 function subagentModelSettings(config: AgentConfig, modelManager: ModelManager, modelAlias?: string): ModelSettings {
-  // 具名定义的 model 覆盖优先于全局 subagent model；两者都未配置时沿用当前会话模型。
   const alias = modelAlias ?? config.extensions.subagent.model;
   if (!alias) return modelManager.getModelSettings();
   const model = config.models[alias];

@@ -1,5 +1,3 @@
-// Source-only regression. Reads repository TypeScript as text, never imports product modules.
-// Native records are documented provider fixtures, not measured ripgrep output.
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
@@ -7,8 +5,6 @@ import { pathToFileURL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { StringDecoder } from 'node:string_decoder';
 import { stripTypeScriptTypes } from 'node:module';
-
-
 
 interface NativeMatch { line: number; column: number; text: string }
 interface ContextLine { line: number; text: string }
@@ -35,7 +31,6 @@ interface HashlineFunctions {
   applyHashlineEdits: (content: string, edits: Array<{op: 'replace'; pos: string; lines: string[]}>) => {content: string; firstChangedLine: number};
 }
 
-// Optional source root is for out-of-tree review; checked-in usage defaults to repository root.
 const root = process.env.BINY_SOURCE_ROOT ? pathToFileURL(process.env.BINY_SOURCE_ROOT.replace(/\/$/, '') + '/') : new URL('../', import.meta.url);
 const read = (name: string): string => readFileSync(new URL(name, root), 'utf8');
 const rg = read('src/tools/search/ripgrep.ts');
@@ -53,9 +48,9 @@ const sources = {
   parser: select(rg, '    const matches = new Map<string, RipgrepMatch[]>();', '  } finally {'),
   verifier: select(grep, '              const hits = new Map(found.map', '              if (stopSearch) break;'),
   iterator: select(io, 'export async function visitBoundUtf8Lines(', 'export class FileReadLimitError'),
-  binding: select(io, 'async function assertFileBinding(', '/** 取目标文件快照'),
+  binding: select(io, 'async function assertFileBinding(', 'async function snapshotTarget('),
   snapshot: select(io, 'function fileSnapshot(', 'export function sameOptionalFileSnapshot'),
-  same: select(io, 'export function sameFileSnapshot(', '/**\n * 比 `sameFileSnapshot`'),
+  same: select(io, 'export function sameFileSnapshot(', 'function sameStableFileVersion('),
   hash: hash.replace('import { createHash } from "node:crypto";', '')
 };
 
@@ -110,8 +105,6 @@ async function run(fixture: Fixture): Promise<RunResult> {
   return result;
 }
 
-// Fixtures deliberately spell native text/byte offsets separately from raw source.
-// rg15 removes one initial EF BB BF, not an embedded/later FEFF; CRLF stays in JSON.
 const fixtures: Fixture[] = [
   {name:'first BOM',raw:'\uFEFFneedle\n',native:[[1,'needle\n',0]],columns:[2]},
   {name:'BOM CRLF astral',raw:'\uFEFF😀 needle\r\nnext\r\n',native:[[1,'😀 needle\r\n',5]],columns:[5]},

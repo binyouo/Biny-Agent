@@ -1,7 +1,3 @@
-/**
- * A live input child must receive a usable operation lifetime after refresh.
- * The child is a protocol-only fixture: no screen capture, OCR, browser or model.
- */
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -23,8 +19,6 @@ for (const action of ["refresh", "same-value settings", "normalized settings"] a
     const oldSignal = service.getOperationSignal();
     assert.equal(oldSignal.aborted, false);
 
-    // A report already waiting on configuration belongs to the old lifetime.
-    // Renewing the service must not let this request attach to the new signal.
     const blocked = fixture.holdNextConfigLoad();
     const oldReport = service.buildReport("2026-10-01");
     const rejectedOldReport = assert.rejects(oldReport, { name: "AbortError" });
@@ -54,7 +48,6 @@ for (const action of ["refresh", "same-value settings", "normalized settings"] a
     assert.equal(oldSignal.aborted, true, "renewal cannot revive an old operation");
     assert.equal(fixture.notes.length, 0, "the old report must not reach its downstream writer");
 
-    // Public user-visible work must succeed, not merely report a running child.
     const report = await service.buildReport("2026-10-01");
     assert.equal(report.date, "2026-10-01");
     assert.equal(report.sessionCount, 0);
@@ -103,7 +96,6 @@ async function createFixture(context: TestContext) {
   const owner: { service?: ActivityRecorderService } = {};
   const releases = new Set<() => void>();
   const cleanupTasks: Promise<unknown>[] = [];
-  // Register cleanup before starting a child or opening a store.
   context.after(async () => {
     for (const release of releases) release();
     try {
@@ -200,7 +192,6 @@ createInterface({ input: process.stdin }).on("line", (line) => {
     inputMonitorPath,
     embeddingSchedulerTimers: embeddingTimers,
     dailySummaryTimers: dailyTimers,
-    // No capture, encoding, OCR, browser or embedding adapters are supplied.
     writeDailyNote: async (date, content, options) => {
       await options?.checkpoint?.();
       notes.push(content);
@@ -215,7 +206,6 @@ createInterface({ input: process.stdin }).on("line", (line) => {
   return {
     service, notes, commands, waitForStarts, embeddingTimers, dailyTimers,
     settleOnCleanup(task: Promise<unknown>) {
-      // Attach rejection handling immediately, including when an earlier assertion fails.
       cleanupTasks.push(task.catch(() => undefined));
     },
     holdNextConfigLoad() {

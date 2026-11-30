@@ -1,4 +1,3 @@
-/** Source-only regression: the extracted synchronous callback sees inert records, never native rejected Promises. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";

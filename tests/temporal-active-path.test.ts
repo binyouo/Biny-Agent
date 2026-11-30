@@ -1,4 +1,3 @@
-/** 日期索引只展示会话当前消息树路径，改选分支后立即收回旧投影。 */
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -48,7 +47,6 @@ try {
     racing.close();
   }
 
-  // Native user inputs and their assistant answer versions share the user slot.
   const nativeUser = (messageId: string, content: string) => ({
     ...message(messageId, content), slotId: "u1"
   });
@@ -91,7 +89,6 @@ try {
     nativeIndex.close();
   }
 
-  // 改变原文以触发一次新的显式提取，并检查 await 后的来源校验。
   u1.content += " updated";
   await writeNative();
   let nativeExtractions = 0;

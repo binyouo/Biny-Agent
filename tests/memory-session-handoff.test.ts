@@ -1,5 +1,4 @@
 import { testModel } from "./helpers/model.js";
-/** Real same-runtime transitions with one controlled background memory-model request. */
 import assert from "node:assert/strict";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import os from "node:os";
@@ -49,8 +48,6 @@ async function fixture(t: TestContext) {
   let foregroundCalls = 0;
   let memoryReleased = false;
 
-  // The hook is separate from the test body, so cleanup cannot replace its assertion error.
-  // Release the provider first, join transitions, then close the real runtime/resources.
   t.after(async () => {
     memoryReleased = true;
     releaseMemory.resolve();
@@ -105,7 +102,6 @@ async function fixture(t: TestContext) {
   const recorder = new SessionRecorder(root);
   recorders.push(recorder);
   const recordWithRuntimeContext = recorder.recordWithRuntimeContext.bind(recorder);
-  // Observe the real append; do not replace recording, persistence, or extraction behavior.
   recorder.recordWithRuntimeContext = (event, context) => {
     const recorded = recordWithRuntimeContext(event, context);
     if (event.type === "message_metadata" && event.metadata.memoryExtracted === true) {
@@ -120,8 +116,6 @@ async function fixture(t: TestContext) {
   });
   owned.agent = agent;
   await agent.initialize();
-  // Only availability is synthetic. NO_MEMORY avoids vector writes; the real LocalMemory
-  // extraction, native metrics callback, usage callback and metadata append still execute.
   agent.getEmbeddingRuntime = async () => ({} as Awaited<ReturnType<AgentSession["getEmbeddingRuntime"]>>);
   const currentAgent = agent;
   const commands = { agent: currentAgent, persistenceRoot: root, refreshSkills: async () => undefined,
@@ -199,7 +193,6 @@ for (const route of ["same session", "different session"] as const) {
     const beforeRequests = f.agent.modelRequestSummary();
     assert.ok(beforeUsage.inputTokens >= 101);
     assert.equal(memoryUsage(await f.events(original)).length, 0, "the memory bill is still awaiting an audit");
-    // Deterministic regression: resume previously discarded this already-completed relatedUsage.
     await f.track(f.runtime.resumeSession(target));
     assertOldOwnership(await f.events(original), original, assistantId);
     if (route === "same session") {
@@ -232,8 +225,6 @@ for (const route of ["new session", "different session", "same session"] as cons
     const transition = f.track(route === "new session"
       ? f.runtime.startDraft().then((info) => info.sessionId)
       : f.runtime.resumeSession(target).then(() => target));
-    // Public maintenance entry is a scheduling barrier, not proof that a private drain started.
-    // This is integrity/liveness coverage; only the completed-usage tests above claim stable Red.
     await entered.promise;
     assert.equal(f.memoryReleased(), false);
     f.releaseMemory();

@@ -9,7 +9,6 @@ import { MemoryEmbeddingService } from "../src/agent/context/MemoryEmbeddingServ
 import { LocalEmbeddingManager } from "../src/llm/embedding/LocalEmbeddingRuntime.js";
 import type { EmbeddingModelDescriptor, EmbeddingModelRuntime } from "../src/llm/embedding/types.js";
 
-/** The gate models an OS scheduling pause after commit, not an additional production await. */
 {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-memory-update-order-"));
   const previous = process.env.BINY_AGENT_DIR;
@@ -84,7 +83,6 @@ import type { EmbeddingModelDescriptor, EmbeddingModelRuntime } from "../src/llm
     assert.equal(index.status().active?.vectorCount, 1);
     assert.equal(index.listActiveEmbeddings({ modelFingerprint: descriptor.fingerprint }).length, 1);
 
-    // Retaining a physical stale vector after failure cannot recall old text or old scope.
     const failed = await second.updateEntry(seed.id, {
       content: "embedding unavailable after scope change", userId: "bob", tags: ["private"]
     });

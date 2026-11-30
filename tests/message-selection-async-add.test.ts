@@ -1,13 +1,3 @@
-/**
- * Renderer integration candidate, authored against main
- * 0639cfa307cfbb8e4bb3738cfdb107934b214a62. Not executed during preparation.
- *
- * Mount the real App -> Workspace -> MessageTimeline and Composer -> PromptInput.
- * Only window.biny is the external business boundary. Asset loading and missing
- * JSDOM layout APIs are platform shims, never replacements for product modules.
- * The two failure cases exercise App's real catch, including its fulfilled-void
- * result, rather than reproducing that catch in a fake parent component.
- */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test, type TestContext } from "node:test";
@@ -32,8 +22,6 @@ const TIME = "2026-10-17T12:00:00.000Z";
 type Reference = Awaited<ReturnType<DesktopApi["referenceForMessage"]>>;
 type Gate = "referenceForMessage" | "referenceCaptureSelectionQuote";
 
-// Dependencies may retain RAF's function identity when first imported. Keep
-// these forwarding functions stable across the file's sequential DOM fixtures.
 let nextFrameId = 0;
 let frameHost: { request(callback: FrameRequestCallback): number; cancel(id: number): void } | undefined;
 function requestFrame(callback: FrameRequestCallback): number {
@@ -111,7 +99,7 @@ async function fixture(t: TestContext, gate: Gate) {
   } catch (error) {
     if (error instanceof AggregateError) {
       try { t.diagnostic(`Quote fixture setup nested errors:\n${aggregateErrorDetails(error)}`); }
-      catch { /* Diagnostics must never replace the original failure. */ }
+      catch {}
     }
     throw error;
   }
@@ -138,8 +126,6 @@ async function setupFixture(t: TestContext, gate: Gate) {
     content: QUOTE_A, projectId: PROJECT, threadId: SESSION, messageId: MESSAGE
   };
 
-  // Register before imports, globals, loader hooks or createRoot: a partial setup
-  // failure must receive exactly the same cleanup as a failed assertion.
   t.after(async () => {
     const { dom, root, React, assets } = resources;
     const errors: unknown[] = [];
@@ -148,8 +134,6 @@ async function setupFixture(t: TestContext, gate: Gate) {
         if (!pendingSettled) { pendingSettled = true; pending.resolve(gate === "referenceForMessage" ? source : captured); }
         await pending.promise.then(() => undefined, () => undefined);
       };
-      // Drain the real async handlers through act before unmounting/restoring
-      // globals, even when an earlier assertion left the external gate pending.
       if (React) await React.act(release);
       else await release();
     } catch (error) {
@@ -233,8 +217,6 @@ async function setupFixture(t: TestContext, gate: Gate) {
   replace(document, "fonts", { addEventListener() {}, removeEventListener() {}, ready: Promise.resolve() });
   replace(window.HTMLCanvasElement.prototype, "getContext", () => null);
   replace(window.HTMLElement.prototype, "scrollIntoView", () => {});
-  // Keep native Selection/Range text, containers and offsets. Only supply the
-  // positive rectangle which JSDOM cannot calculate without a layout engine.
   replace(window.Range.prototype, "getBoundingClientRect", () => new window.DOMRect(120, 180, 220, 24));
 
   const calls = { source: [] as Array<Parameters<DesktopApi["referenceForMessage"]>>,
@@ -283,9 +265,6 @@ async function setupFixture(t: TestContext, gate: Gate) {
   } }));
 
   const assets = registerHooks({ resolve(specifier, context, next) {
-    // Node selects these packages' UMD main instead of the renderer bundler's
-    // module entry. Resolve only to their real published ESM builds; no terminal
-    // implementation or product component is replaced by the fixture.
     if (specifier === "@xterm/xterm") return next("@xterm/xterm/lib/xterm.mjs", context);
     if (specifier === "@xterm/addon-fit") return next("@xterm/addon-fit/lib/addon-fit.mjs", context);
     return next(specifier, context);
@@ -301,8 +280,6 @@ async function setupFixture(t: TestContext, gate: Gate) {
   const { createRoot } = await import("react-dom/client");
   const { App } = await import("../src/desktop/renderer/src/App.js");
   const { act, createElement } = React;
-  // Freeze selection debounce and toast expiry. Test input is observed through
-  // actual mouseup; a later timer must not resurrect the toolbar and mask Red.
   t.mock.timers.enable({ apis: ["setTimeout"] });
   timersEnabled = true;
   const root = createRoot(document.getElementById("root")!);
@@ -338,9 +315,6 @@ async function setupFixture(t: TestContext, gate: Gate) {
     });
     return ran;
   };
-  // Drain startup layout work before establishing focus observations. Each
-  // invocation runs one snapshot; RAFs scheduled during it await the next frame.
-  // The bound fails setup instead of silently discarding a perpetual RAF loop.
   for (let count = 0; frames.size; count += 1) {
     assert.equal(count < 100, true, "Startup RAF queue must become idle before testing append focus");
     await frame();
@@ -398,7 +372,7 @@ async function setupFixture(t: TestContext, gate: Gate) {
         + `focusConnected=${selection?.focusNode?.isConnected ?? false}; text=${JSON.stringify((selection?.toString() ?? "").slice(0, 80))}; `
         + `activeSentinel=${document.activeElement === sentinel}; activeInput=${document.activeElement === input}; `
         + `activeTag=${document.activeElement?.tagName ?? "none"}; inputFocusCalls=${inputCalls.focus}; inputSelectionRangeCalls=${inputCalls.selectionRange}`);
-    } catch { /* Optional diagnostics must not replace the original assertion. */ }
+    } catch {}
   };
   const assertSelection = (expected: Awaited<ReturnType<typeof select>>): void => {
     const selection = window.getSelection();

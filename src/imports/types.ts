@@ -47,7 +47,6 @@ export interface ApplicationImportSnapshot {
     selections?: Array<{ source: ApplicationImportSource; label: string; workspaceRoot: string; itemIds: string[] }> };
 }
 
-/** Effects confirmed during this invocation, independent of retained display history. */
 export interface ApplicationImportSyncOutcome {
   snapshot: ApplicationImportSnapshot;
   effects: {

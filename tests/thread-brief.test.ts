@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** 后台摘要契约：开启时间、预算、用户意图、手动状态和项目草稿的副作用边界。 */
 import assert from "node:assert/strict";
 import { mkdtemp, } from "node:fs/promises";
 import os from "node:os";
@@ -29,7 +28,6 @@ const makeThread = (id: string, date = "2026-09-23T00:00:00Z"): BriefThread => (
 try {
   await service.initialize();
   service.setConfig({ ...store.config(), projectSuggestions: false });
-  // Given 开启前的旧对话，When 自动处理，Then 不读模型、不写摘要；显式补写可以处理。
   threads.set("old", makeThread("old", "2026-09-21T00:00:00Z"));
   await service.enqueue("old");
   assert.equal(store.brief("old"), undefined);
@@ -42,7 +40,6 @@ try {
   assert.deepEqual(store.brief("old"), previous, "相同材料必须复用持久化摘要");
   fail = false;
 
-  // Given 用户手工改回收件箱，When 有新的明确后续意图，Then 不覆盖用户状态。
   store.setStatus("old", "inbox");
   threads.get("old")!.messages.push({ role: "user", text: "稍后我会处理移动端" });
   output = { ...output as object, followUp: { what: "处理移动端", quote: "稍后我会处理移动端" } };
@@ -50,7 +47,6 @@ try {
   assert.equal(store.brief("old")?.status, "inbox");
   assert.equal(store.brief("old")?.statusManual, true);
 
-  // 模型输出的引用必须能在用户材料中找到，助手承诺不得成为待办。
   threads.set("assistant", { ...makeThread("assistant"), messages: [{ role: "user", text: "现在修复" }, { role: "assistant", text: "明天我会发布编辑器" }] });
   output = { topic: "修复", goal: "", objects: [], conclusions: [], followUp: { what: "发布", quote: "明天我会发布编辑器" } };
   await service.enqueue("assistant", true);
@@ -73,7 +69,6 @@ try {
   assert.equal(store.brief("invalid"), undefined);
   fail = false;
   assert.throws(() => service.setConfig({ ...store.config(), minUserTurns: Number.NaN }));
-  // 预算只限制自动增量，明确补写可以越过预算；失败不替换上一次有效摘要。
   output = { topic: "预算检查", goal: "", objects: [], conclusions: [], followUp: null };
   threads.set("budget", makeThread("budget"));
   await service.enqueue("budget");
@@ -99,7 +94,6 @@ try {
   store.close();
 } finally { await service.close(); await rm(root, { recursive: true, force: true }); }
 
-// Given Provider 还没有返回，When 关闭开关，Then 请求被取消，迟到结果不能写入。
 const cancellationRoot = await mkdtemp(path.join(os.tmpdir(), "biny-brief-cancel-"));
 let started!: () => void;
 let finish!: () => void;
@@ -124,7 +118,6 @@ try {
   assert.equal(cancelledStore.brief("cancel"), undefined);
 } finally { finish(); await cancellation.close(); await rm(cancellationRoot, { recursive: true, force: true }); }
 
-// 即使三个摘要提到同一对象，也要达到跨天门槛；模型筛选成员后再检查一次门槛。
 const clusterRoot = await mkdtemp(path.join(os.tmpdir(), "biny-brief-cluster-"));
 const clusterStore = new ThreadBriefStore(clusterRoot, now);
 const clusterThreads = new Map(["a", "b", "c"].map((id) => [id, makeThread(id)]));

@@ -31,7 +31,6 @@ test("parent tools, Host and CLI coordinate an asynchronous Worker through durab
   cleanup(async () => { await rm(root, { recursive: true, force: true }); });
   root = await realpath(root);
   const previousAgentDir = process.env.BINY_AGENT_DIR;
-  // 工作区参数不决定全局配置位置；直接运行也必须隔离配置、Host 和派生 CLI。
   process.env.BINY_AGENT_DIR = path.join(root, "agent");
   cleanup(() => {
     if (previousAgentDir === undefined) delete process.env.BINY_AGENT_DIR;
@@ -58,7 +57,6 @@ test("parent tools, Host and CLI coordinate an asynchronous Worker through durab
       if (system.includes("tool search assistant")) result = { text: '{"tools":["Task","Bash","TaskStatus"]}' };
       else if (system.includes("选择需要的工具") || system.includes("选择需要的技能")) result = { text: '{"tools":[],"skillIds":[]}' };
       else if (system.includes("为这段对话生成简短、具体的标题")) result = { text: "Independent inspection" };
-      // 情绪分析是用户消息落地后的防抖旁路请求，不属于父会话回合，不计入 parentRequests。
       else if (system.includes("chat conversation sentiment")) result = { text: '{"mood":"neutral","valence":5,"reason":"fixture"}' };
       else if (system.includes("focused, bounded worker inside Biny")) {
         const messages = JSON.stringify(body.messages);

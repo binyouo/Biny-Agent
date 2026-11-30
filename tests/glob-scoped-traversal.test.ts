@@ -72,9 +72,6 @@ try {
   await fs.rm(outsideRoot, { recursive: true, force: true });
 }
 
-
-// Exercise ordinary cursor continuation through the public Glob entrypoint.
-// Filesystem fixtures run only in CI; the audit harness does not execute this file.
 await testCursorPruning();
 
 async function testCursorPruning(): Promise<void> {

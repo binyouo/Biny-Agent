@@ -101,7 +101,6 @@ await test("automation create surfaces invalid cron input through the CLI withou
       persistenceRoot: root, hostEpoch: "cron-cli-fixture", token: "synthetic-cron-token",
       pid: process.pid, createdAt: new Date().toISOString()
     }), { mode: 0o600 });
-    // Preserve CLI parsing, client serialization, Host validation and SQLite; replace the transport and admission boundary.
     await writeFile(preload, `
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";

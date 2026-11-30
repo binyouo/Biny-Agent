@@ -1,5 +1,4 @@
 import { testModel } from "../helpers/model.js";
-/** Real process-crash fixture. All providers and tools are local injected stand-ins. */
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
@@ -31,7 +30,6 @@ const sink = { appendSessionEvent(input: { event: unknown }) {
   if (!toolMessage) return;
   persisted += 1;
   if (persisted === crashAt) {
-    // recordAndFlush invokes the sink only after fsync. No private function is patched.
     writeFileSync(marker, JSON.stringify({ persisted, event, providerCalls }));
     process.kill(process.pid, "SIGKILL");
   }

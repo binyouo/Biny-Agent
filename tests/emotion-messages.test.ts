@@ -6,7 +6,6 @@ import { activeSessionMessageIds, sessionMessageTree } from "../src/session/mess
 import type { SessionEvent } from "../src/session/recorder.js";
 import { redactSecrets } from "../src/utils/redaction.js";
 
-// Previous projection: intentionally transform the whole active path before taking its tail.
 function previousProjection(events: readonly SessionEvent[]): EmotionAnalysisMessage[] {
   const activeIds = activeSessionMessageIds(events);
   return sessionMessageTree(events)
@@ -81,7 +80,6 @@ equivalent([user("a", "a", "b"), user("b", "b", "a"),
   { type: "message_version_selected", messageId: "a", slotId: "cycle" }]);
 equivalent([user("self", "self", "self")]);
 
-// Every credential-like value here is synthetic, and no external services are used.
 const secretSamples = [
   ["sk-syntheticabcdefgh", "[redacted]"],
   ["Bearer synthetic-token", "Bearer [redacted]"],
@@ -115,8 +113,6 @@ assert.equal(messageText({ role: "user", content: [{ type: "text", text: "图" }
   { type: "image", data: "synthetic", mimeType: "image/png" }, { type: "audio", data: "synthetic", mimeType: "audio/wav" }] }),
 "图[image/png image][audio/wav audio]");
 
-// Full text acceptance happens before downstream truncation. Do not backfill an older
-// message if a selected message becomes blank after its first 150 code points.
 const leading = linear(11);
 leading.push(user("space", " ".repeat(150) + "visible beyond limit", "10"));
 const projected = equivalent(leading);
@@ -129,8 +125,6 @@ assert.equal(normalized.length, 9);
 assert.equal(normalized[0]?.text, "message-2");
 assert.equal(equivalent([user("unicode", "😀".repeat(151))])[0]?.text, "😀".repeat(151));
 
-// Differential graphs include forward parents, cycles, duplicate IDs, blanks,
-// ignored roles, and competing version selections. All inputs are generated.
 let seed = 0x52ab17;
 const random = (limit: number): number => {
   seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;

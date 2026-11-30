@@ -7,8 +7,6 @@ import vm from "node:vm";
 import ts from "typescript";
 import { z } from "zod";
 
-// Extract only ingress orchestration and state serialization. Importing the CLI
-// would initialize unrelated Runtime Host, provider and native dependencies.
 interface Update { update_id: number; message: { message_id: number; date: number; from: { id: number }; chat: { id: number; type: "private" }; text?: string; caption?: string; media_group_id?: string; photo?: Array<{ file_id: string }> } }
 interface State { version: 1; ownerId?: string; nextUpdateId?: number; sessions: Record<string, string>; groups: Record<string, unknown>; pendingUpdates?: Update[] }
 interface Store { read(): Promise<State>; write(state: State): Promise<void>; path: string; workspaceRoot: string }
@@ -77,8 +75,6 @@ async function fixture(body: (f: Fixture) => Promise<void>): Promise<void> {
             f.queue = f.queue.filter(item => offset === undefined || item.update_id >= offset);
             f.polls++;
             f.afterAcknowledge?.(f.polls);
-            // A bounded fixture guard, not a completion signal: failed recovery
-            // still fails its handoff assertions after this guard stops the loop.
             if (f.polls > 8) f.controller.abort(new Error("fixture made no recovery progress"));
             return structuredClone(f.queue);
           },
@@ -204,8 +200,6 @@ const tests: Array<[string, () => Promise<void>]> = [
     await assert.rejects(f.run(), /injected checkpoint failure/u);
     assert.deepEqual(f.handedOff, [[69]]);
     f.restart();
-    // The first handoff may repeat because its checkpoint failed. This test
-    // intentionally does not promise exactly-once processing or side effects.
     f.stopAfterHandoffs = 3;
     await f.run();
     assert.ok(f.handedOff.some(group => JSON.stringify(group) === "[70,71]"), "album must remain recoverable after earlier checkpoint failure");

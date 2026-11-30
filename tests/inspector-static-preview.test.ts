@@ -1,4 +1,3 @@
-/** 真实本地 HTTP 验证静态预览、工作区边界与停止语义。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdtemp, writeFile, symlink, rm } from "node:fs/promises";
@@ -35,7 +34,6 @@ test("静态预览提供 HTML 和资源，拒绝目录逃逸与外部符号链�
     assert.match(await (await fetch(nested.url)).text(), /Nested/);
   } finally { await preview.disposeAll(); await rm(dir, { recursive: true, force: true }); }
 });
-
 
 test("文件交互预览复用同项目服务并解析相对资源，同时阻止隐藏文件和越界读取", async () => {
   const dir = await mkdtemp(path.join(os.tmpdir(), "biny-html-preview-"));

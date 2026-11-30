@@ -1,4 +1,3 @@
-/** 验证显示边界与位置对应组件的公开输出；视觉和点击验收仍交给用户。 */
 import assert from "node:assert/strict";
 import React, { createElement, type ComponentProps } from "react";
 import { registerHooks } from "node:module";
@@ -21,7 +20,6 @@ assert.match(banner, /看看草稿/u);
 assert.doesNotMatch(banner, /<dialog|项目理解/u, "草稿只能点击当前对话的提示打开");
 snapshot.suggestions[0]!.status = "dismissed";
 assert.equal(render(createElement(ProjectSuggestionBanner, { sessionId: "related" })), "", "已忽略建议不重复出现");
-// Main removed the brief status badge/menu; test the current production Sidebar instead.
 const unexpected = (): never => { throw new Error("static rendering must not invoke a desktop action"); };
 const pointerHandlers = { onPointerEnter: unexpected, onPointerLeave: unexpected, onPointerMove: unexpected };
 const sidebarProps: ComponentProps<typeof Sidebar> = {

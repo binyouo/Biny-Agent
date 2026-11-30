@@ -12,7 +12,6 @@ const previousReact = Object.getOwnPropertyDescriptor(globalThis, "React");
 Object.assign(globalThis, { React });
 const unavailable = async (): Promise<never> => { throw new Error("Rendering cannot start or save an Agent"); };
 
-// 捕获 React 元素公开的回调，直接验证业务动作；不生成点击事件或替代人工界面验收。
 function connectionAction(props: React.ComponentProps<typeof AcpProviderPanel>): () => Promise<void> {
   let action: (() => Promise<void>) | undefined;
   const currentReact = Reflect.get(globalThis, "React");

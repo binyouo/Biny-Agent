@@ -1,4 +1,3 @@
-/** A REST history deletion must retire old OCR without disabling future fallback OCR. */
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -10,7 +9,6 @@ import type { ActivityStore as ActivityStoreType } from "../src/activity/store.j
 import type { ActivityRecorderService as RecorderType } from "../src/desktop/electron/main/ActivityRecorderService.js";
 import type { ActivityHttpEndpoint } from "../src/activity/httpEndpoint.js";
 
-// Establish storage isolation before importing product modules. No user model or screen is used.
 const suiteRoot = await mkdtemp(path.join(os.tmpdir(), "biny-activity-fallback-revision-"));
 const previousAgentDir = process.env.BINY_AGENT_DIR;
 process.env.BINY_AGENT_DIR = suiteRoot;
@@ -46,7 +44,6 @@ try {
       ? readFileSync(callsPath, "utf8").trim().split("\n").filter(Boolean).map(line => JSON.parse(line) as OcrCall)
       : [];
     t.after(async () => {
-      // Release even a failed test's fake OCR before shutting down its real subprocess.
       await writeFile(releasePath, "release");
       try {
         await resources.endpoint?.close();
@@ -58,8 +55,6 @@ try {
           await new Promise<void>(resolve => setImmediate(resolve));
           await resources.service?.search("cleanup-queue-barrier");
         } finally {
-          // The service has no public dispose. Read its owned store only to close it after stop;
-          // no private field or method drives the scenario or any behavioral assertion.
           const ownedStore = (resources.service as unknown as { store?: ActivityStoreType } | undefined)?.store;
           await ownedStore?.close();
           await resources.store?.close();
@@ -68,7 +63,6 @@ try {
       }
     });
 
-    // This protocol-only monitor exits deliberately; it cannot read real input or permissions.
     await writeFile(inputMonitorPath, [
       "#!" + process.execPath,
       "import { createInterface } from 'node:readline';",
@@ -114,8 +108,6 @@ try {
       now: () => captureNow,
       readFrontmostBundle: async () => "test.activity.editor",
       hasScreenRecordingPermission: async () => true,
-      // No computer-use executable exists in this isolated directory; native capture fails closed.
-      // The fallback and encoder below only return synthetic bytes, never an Electron screen.
       captureDesktopScreen: async () => Buffer.from("synthetic-fallback-jpeg"),
       encodeFrame: async jpeg => ({ jpeg, width: 1, height: 1, pixels: Buffer.from([0, 0, 0, 255]) }),
       captureTimers: {
@@ -158,8 +150,6 @@ try {
     const pulse = (): void => {
       captureNow += settings.captureDebounceMs + 1;
       const heartbeat = [...intervals.values()].find(entry => entry.ms === settings.heartbeatMs);
-      // Revision recovery may temporarily unregister and replace the heartbeat.
-      // Only reaching the next real OCR within the deadline is required.
       heartbeat?.callback();
     };
     const enterOcr = async (ordinal: number): Promise<OcrCall> => {
@@ -226,8 +216,6 @@ try {
     assert.ok(f.store.getSessionDetail(first.sessionId)?.snapshots.some(snapshot => snapshot.id === oldSnapshot.id),
       "The late OCR target itself must survive; otherwise removing the revision guard could falsely pass");
     await f.release();
-    // Seeing the next real OCR invocation proves the old capture passed its finally block;
-    // an OCR child 'done' marker alone would not establish host-side settlement.
     await f.enterOcr(3);
     assert.deepEqual(await f.hits(2), [], "A pre-deletion OCR result must not be revived in the new revision");
     const third = await f.savedOcr(3);

@@ -1,4 +1,3 @@
-/** 浏览器搜索：Google 与小红书共用受限浏览器读取协议，结果不携带 Cookie。 */
 import { z } from "zod";
 import type { WebCookiesConfig, WebSearchConfig } from "../../config/schema.js";
 import { ToolAccesses } from "../access.js";
@@ -99,12 +98,10 @@ async function searchWeb(config: WebSearchConfig, args: WebSearchArgs, browser: 
   if (typeof page?.html !== "string") throw new Error("浏览器返回了无效的搜索页面。");
   const results = config.provider === "google" ? parseGoogleResults(page.html, maxResults) : parseXiaohongshuResults(page.html, maxResults);
   if (config.provider === "google") {
-    // 旧 Desktop 没有结构化标记，保留其保守检测；查询词和结果正文不是新协议的验证证据。
     const challengeText = /consent\.google\.com|\/sorry\/|captcha-form|unusual traffic from your computer/i;
     let challenge: boolean;
     if (typeof page.googleChallenge === "boolean") {
       const finalUrl = new URL(page.finalUrl);
-      // 与 resolveGoogleUrl 的导航域名启发式保持一致；只检查主机和路径，不检查查询词或 fragment。
       const challengeUrl = finalUrl.hostname === "consent.google.com"
         || (/(^|\.)google(\.[a-z]{2,3})+$/.test(finalUrl.hostname) && /^\/sorry(?:\/|$)/i.test(finalUrl.pathname));
       challenge = page.googleChallenge || challengeUrl;
@@ -120,7 +117,6 @@ async function searchWeb(config: WebSearchConfig, args: WebSearchArgs, browser: 
 export function parseXiaohongshuResults(html: string, maxResults: number): WebSearchResult[] {
   const results: WebSearchResult[] = [];
   const seen = new Set<string>();
-  // 搜索卡片保留带安全参数的链接，避免丢失 xsec_token 导致详情无法打开。
   for (const match of html.matchAll(/<section\b[^>]*class=["'][^"']*note-item[^"']*["'][^>]*>([\s\S]*?)<\/section>/gi)) {
     const card = match[1] ?? "";
     const href = /href=["']([^"']*\/(?:explore|search_result)\/[a-z0-9]+[^"']*)["']/i.exec(card)?.[1];
@@ -168,7 +164,6 @@ export function parseGoogleResults(html: string, maxResults: number): WebSearchR
   return results;
 }
 
-/** 解开 `/url?q=` 跳板，并丢掉 Google 自家的导航链接（登录、设置、缓存快照等）。 */
 function resolveGoogleUrl(rawUrl: string): string | undefined {
   const decoded = decodeHtmlEntities(rawUrl).trim();
   if (!decoded || decoded.startsWith("#")) return undefined;

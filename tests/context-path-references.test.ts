@@ -37,7 +37,6 @@ const model: AgentModel = testModel({
 test("explicit paths preserve complete supported extensions and reject longer suffixes", () => {
   assert.deepEqual(extractPathReferences("`src/App.tsx`, (src/View.jsx); package.json. src/core.ts... src/legacy.js!"), exactPaths);
   assert.deepEqual(extractPathReferences(unsupportedPaths.join(" ")), []);
-  // Preserve the existing leaf-only convention for backslash-separated input.
   assert.deepEqual(extractPathReferences(String.raw`C:\src\App.tsx C:\src\View.jsx C:\repo\package.json`), ["App.tsx", "View.jsx", "package.json"]);
 });
 

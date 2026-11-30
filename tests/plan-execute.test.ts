@@ -1,6 +1,5 @@
 import { readyHostClient } from "./helpers/readyHostClient.js";
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
-/** supervised GoalGraph、模型工具入口与 Host 监督唤醒的最小闭环。 */
 import { createRequire } from "node:module";
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, realpath, readFile, writeFile } from "node:fs/promises";
@@ -197,7 +196,6 @@ async function testBusyCheckpointDoesNotBlockOtherGraphs(): Promise<void> {
     } }) as unknown as CommandRuntime
   });
   try {
-    // Given 监督检查点所属会话繁忙；Then 保留待处理 wake，但允许其他空闲会话推进。
     const waiting = graphs.createSupervisedGraph({ supervisorSessionId: "owner", nodes: [node("a", []), node("b", ["a"])] });
     graphs.startGraph(waiting.graphId);
     const first = graphs.readyNodes(waiting.graphId)[0]!;
@@ -212,7 +210,6 @@ async function testBusyCheckpointDoesNotBlockOtherGraphs(): Promise<void> {
     assert.equal(graphs.listSupervisorWakes().find((item) => item.wakeId === wake.wakeId)?.status, "pending");
     assert.deepEqual(dispatchedTasks, [graphs.inspectGraph(fixed.graphId).nodes[0]?.taskRunId]);
 
-    // When 原会话空闲；Then 先完成监督 wake，下一次扫描才能认领第二项工作。
     busy = false;
     await supervisor.tick();
     await waitUntil(() => !graphs.listSupervisorWakes().some((item) => item.wakeId === wake.wakeId));
@@ -320,7 +317,6 @@ async function testNaturalLanguagePlanStartAndInternalWakeTurn(): Promise<void> 
   }
 }
 
-/** 真实 Host/会话/工具/文件与审批链路，仅替换不稳定的模型协议边界。 */
 async function testHostPlanApprovalRestartAndDelivery(planning = false, independent = false, cancelParked?: TestContext, pausedCancellation = false): Promise<void> {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "biny-plan-host-")));
   const originalFetch = globalThis.fetch;
@@ -505,8 +501,6 @@ async function testHostPlanApprovalRestartAndDelivery(planning = false, independ
       throw new Error(JSON.stringify({ graphs: commands!.graphs.listGraphs(), tasks: commands!.taskRuns.list({ limit: 20 }), workerWrites }), { cause: error });
     });
     if (independent) {
-      // Given 第一项等待审批且另一项独立工作可运行；When Host 继续扫描；
-      // Then 先把准确审批对象报告给原会话，再执行独立工作，不让工作队列饿死监督通知。
       await waitUntil(() => workerWrites.includes("second.txt"), 15_000);
       assert.ok(schedulingEvents.indexOf("approval-report") < schedulingEvents.indexOf("worker:second.txt"), JSON.stringify(schedulingEvents));
       assert.ok(reports[0]!.includes(JSON.stringify(check("first.txt")).slice(1, -1)));
@@ -524,7 +518,6 @@ async function testHostPlanApprovalRestartAndDelivery(planning = false, independ
     assert.ok(reports[0]!.includes(JSON.stringify(check("first.txt")).slice(1, -1)), reports[0]);
     await client.waitForIdle();
     if (cancelParked) {
-      // The real Worker/verification closure has returned; no active completion can repair cancellation.
       await waitUntil(() => !commands!.hasBackgroundWork() && commands!.graphs.listSupervisorWakes().length === 0);
       const before = commands!.graphs.inspectGraph(graphId);
       const predecessor = before.nodes.find((node) => node.taskRunId === first.taskRunId)!;
@@ -545,7 +538,6 @@ async function testHostPlanApprovalRestartAndDelivery(planning = false, independ
       const cancelled = commands!.taskRuns.get(first.taskRunId)!;
       assert.equal(cancelled.status, "cancelled");
       if (pausedCancellation) {
-        // Independent subtests expose all three derived-approval failures on the same baseline.
         await cancelParked.test("PlanStatus no longer offers approval for the cancelled task", async () => {
           const plan = (await client!.planList(sessionId!)).find((item) => item.graphId === graphId)!;
           assert.deepEqual(plan.pendingApprovals, []);
@@ -595,7 +587,6 @@ async function testHostPlanApprovalRestartAndDelivery(planning = false, independ
       assert.equal(inspection.approval, undefined);
       assert.deepEqual(inspection.verification, originalEvidence);
       await waitUntil(() => reports.length === 2, 15_000);
-      // The fresh model turn has inspected the cancellation, but its PlanUpdate waits for assertions below.
       assert.equal(taskStatusReads[1]?.status, "cancelled");
       assert.equal(taskStatusReads[1]?.approval, undefined, "TaskStatus must not advertise the cancelled approval");
       const checkpointEvents = commands!.graphs.listGraphEvents(graphId, { limit: 1000 }).events
@@ -630,7 +621,6 @@ async function testHostPlanApprovalRestartAndDelivery(planning = false, independ
     await host.close();
     host = undefined;
 
-    // 重新装配 Host 和所有 stores，从同一持久 Session 恢复等待审批的节点。
     host = await startRuntimeHost(root, factory, { createRuntime: async () => { throw new Error("Unexpected session runtime creation in this fixture."); } });
     client = await readyHostClient(await connectRuntimeHost(root, { clientId: "plan-test-restarted", surface: "cli" }));
     assert.equal(commands!.taskRuns.get(first.taskRunId)?.status, "needs_approval");
@@ -665,7 +655,6 @@ async function testHostPlanApprovalRestartAndDelivery(planning = false, independ
   }
 }
 
-/** 从自然语言建草稿、重启、确认执行到报告交付；只有模型 HTTP 协议边界使用 fake。 */
 async function testHostReadOnlyReportPlan(): Promise<void> {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "biny-plan-reports-host-")));
   const originalFetch = globalThis.fetch;
@@ -805,7 +794,6 @@ function config(): AgentConfig {
         displayName: "Plan Execute Test"
       }
     },
-    // 该套件验证计划调度和验收；默认路径禁令依赖 macOS Seatbelt，Linux 上无法执行验收命令。
     permission: { ...defaultConfig.permission, mode: "full-access", criticalAlwaysAsk: false, denyPaths: [] },
     checkpoints: { enabled: false },
     extensions: { ...defaultConfig.extensions, subagent: { ...defaultConfig.extensions.subagent, enabled: true, maxSteps: 2 } },

@@ -1,4 +1,3 @@
-/** 新导入的消息身份贯通 JSONL、父链、日期详情、引用及导出/分叉。 */
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -163,7 +162,6 @@ test("mixed assistant tool blocks and user result blocks have independent parent
     assert.ok(unknownEvents.some(event => event.type === "tool_result" && event.auditOnly));
   });
 });
-
 
 test("old identity-free logs remain untouched and shared user/assistant slots never redirect a user reference", async () => {
   await fixture(async (root, workspace) => {

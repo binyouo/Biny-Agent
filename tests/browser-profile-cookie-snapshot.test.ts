@@ -1,4 +1,3 @@
-/** Real temporary SQLite only; plaintext synthetic cookies, no browser or Keychain access. */
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import { registerHooks } from "node:module";
@@ -8,8 +7,6 @@ import sqlite, { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
 import type { BrowserProfileRecord } from "../src/desktop/electron/main/browserProfileCookies.js";
 
-// Wrap only the SQLite backup export used by the real importer. Native SQLite,
-// source files and the complete production module remain real.
 const sqliteBoundary = "data:text/javascript," + encodeURIComponent(`
   import sqlite from 'node:sqlite';
   export const DatabaseSync = sqlite.DatabaseSync;
@@ -69,7 +66,6 @@ for (const wal of [false, true]) test(`reads complete stable ${wal ? "WAL" : "ro
 
 test("checkpoint during snapshot creation cannot omit already committed cookies", async t => {
   const f = await fixture(t, true);
-  // Both rows exist before the call. Checkpoint changes physical storage only.
   const originalCopy = fs.copyFile;
   const originalBackup = sqlite.backup;
   let checkpoints = 0;
@@ -100,7 +96,6 @@ for (const failureAt of ["backup", "copy-open"] as const) test(`${failureAt} fai
     sourceConnection = args[0];
     if (failureAt === "backup") throw failure;
     const result = await originalBackup(...args);
-    // Remove only the private completed snapshot, making read-only open fail.
     await fs.unlink(String(args[1]));
     return result;
   });

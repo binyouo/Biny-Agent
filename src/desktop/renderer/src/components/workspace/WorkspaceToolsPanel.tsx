@@ -29,8 +29,6 @@ const ToolRun = React.memo(function ToolRun({ tool }: { tool: TimelineTool }): R
   </li>;
 });
 
-// Snapshot only display primitives: tool objects and nested args may be mutated in place.
-// Keep input serialization and child reconciliation outside this memo boundary.
 const ToolRunContent = React.memo(function ToolRunContent({ id, tool, status, timestamp: rawTimestamp, durationMs, error, input }: Pick<TimelineTool, "id" | "tool" | "status" | "durationMs" | "error"> & { timestamp?: string; input?: string }): React.JSX.Element {
   const timestamp = rawTimestamp && Number.isFinite(Date.parse(rawTimestamp)) ? rawTimestamp : undefined;
   return <>

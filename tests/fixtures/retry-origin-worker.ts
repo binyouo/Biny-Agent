@@ -1,5 +1,4 @@
 import { testModel } from "../helpers/model.js";
-/** Public retry/process-crash fixture; all providers and tools are isolated local stand-ins. */
 import assert from "node:assert/strict";
 import { appendFileSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
@@ -50,8 +49,6 @@ const sink = { appendSessionEvent({ event: raw }: { event: unknown }) {
 function capture(): never {
   const checkpoint = existsSync(checkpointPath) ? readFileSync(checkpointPath, "utf8") : undefined;
   writeFileSync(marker!, JSON.stringify({ log: readFileSync(finalPath, "utf8"), checkpoint, requests, owner, finalPath, checkpointPath }));
-  // Final/selection/terminal sinks run after recordAndFlush fsync. Public admission,
-  // provider and tool callbacks explicitly flush before they invoke this helper.
   process.kill(process.pid, "SIGKILL");
   throw new Error("SIGKILL returned");
 }

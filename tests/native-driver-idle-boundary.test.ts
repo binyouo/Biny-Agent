@@ -4,8 +4,6 @@ import { StringDecoder } from "node:string_decoder";
 import { test, type TestContext } from "node:test";
 import { NativeProcessDriver } from "../src/computer/nativeDriver.js";
 
-// Exercise the real driver, substituting only the external transport and clock.
-// No native binary, Unix socket listener or macOS permissions are required.
 async function fixture(t: TestContext, requestTimeoutMs = 10_000) {
   let now = 0;
   t.mock.timers.enable({ apis: ["setTimeout"] });
@@ -35,7 +33,6 @@ async function fixture(t: TestContext, requestTimeoutMs = 10_000) {
   const driver = new NativeProcessDriver(() => {}, {
     binaryPath: "/inert/native-driver-test", idleTimeoutMs: 100, requestTimeoutMs
   });
-  // The private adapter seam is used only to supply a connected transport.
   const internal = driver as unknown as {
     adoptExisting(): Promise<ReturnType<typeof makeHost>>;
     onData(host: ReturnType<typeof makeHost>, chunk: Buffer): void;
@@ -50,7 +47,6 @@ async function fixture(t: TestContext, requestTimeoutMs = 10_000) {
     const host = hosts.at(-1)!;
     const completion = driver.actRaw("type_text", { text: "hello" }, 42, signal)
       .then(value => ({ value, error: undefined }), (error: unknown) => ({ value: undefined, error }));
-    // ensureHost admission is async even when the host is already connected.
     await Promise.resolve(); await Promise.resolve();
     const id = host.writes.filter(frame => frame.id).at(-1)!.id!;
     return { completion, id, host };
@@ -144,7 +140,6 @@ test("an old host deadline does not retire a replacement host", async t => {
   f.tick(80);
   await f.driver.stop();
   await f.driver.start();
-  // Simulate an already queued callback even though stop cancelled its timer.
   f.idleCallbacks[0]!();
   f.tick(20);
   assert.equal(f.hosts[1]!.destroyed, false);

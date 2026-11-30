@@ -1,4 +1,3 @@
-/** In-memory provider streams must hand off only complete, validated tool inputs. */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -61,12 +60,10 @@ function fixture(calls: Call[], options: { transport?: Transport; noArguments?: 
       return new Response(new ReadableStream<Uint8Array>({ async start(controller) {
         const send = (value: unknown) => {
           const bytes = new TextEncoder().encode(`data: ${JSON.stringify(value)}\n\n`);
-          // Split actual UTF-8 bytes and SSE/JSON syntax, not just logical argument deltas.
           for (let offset = 0; offset < bytes.length; offset += 3) controller.enqueue(bytes.slice(offset, offset + 3));
         };
         const delta = (toolCalls: unknown[]) => send({ choices: [{ index: 0, delta: { tool_calls: toolCalls }, finish_reason: null }] });
         calls.forEach((call, index) => delta([{ index, id: call.id, type: "function", function: { name: call.name ?? "Inspect", arguments: "" } }]));
-        // Interleave separate IDs, including splits inside escaped JSON and surrogate pairs.
         for (let offset = 0; offset < Math.max(0, ...calls.map(call => call.input.length)); offset += 2) {
           calls.forEach((call, index) => {
             if (offset < call.input.length) delta([{ index, function: { arguments: call.input.slice(offset, offset + 2) } }]);
@@ -200,7 +197,6 @@ for (const transport of ["direct", "compatible"] as const) {
     const expected = [{ id: "first", args: { path: "文件🦋\\quoted\"\n", count: 2 } }, { id: "second", args: { path: "second☃", count: 3 } }];
     const run = fixture(expected.map(call => ({ id: call.id, input: JSON.stringify(call.args) })), { transport, finishGate });
     try {
-      // Allow provider deltas and SDK transformations to drain before the terminal chunk.
       for (let i = 0; i < 3; i++) await new Promise<void>(resolve => setImmediate(resolve));
       assert.deepEqual(run.executions, [], "complete JSON alone cannot release tool execution before provider completion");
     } finally {
@@ -323,7 +319,6 @@ for (const mode of ["raw-validation", "approved", "denied", "collision", "duplic
     }
   });
 }
-
 
 const openInput = {
   path: "fixture", count: "2", scope: "only-this-folder", dryRun: true, filepath: "independent metadata",
@@ -457,7 +452,6 @@ for (const shape of [
     });
   }
 }
-
 
 for (const [label, properties, input] of [
   ["normalized schema keys", { fooBar: { type: "string" }, foo_bar: { type: "string" } }, { "FOO-BAR": "ambiguous" }],

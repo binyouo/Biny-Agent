@@ -1,4 +1,3 @@
-/** Actual lifecycle methods, inert transport/clock/discovery boundaries; no product imports. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -246,8 +245,6 @@ for (const scenario of ["timeout", "hello-reject", "connect-error", "early-close
       const closeCountAtFailure = f.closes();
       const timerCountAtFailure = f.clock.timers.size;
       assert.equal(f.state.pending.size, 0);
-      // Give the now-responsive, still-registered owner a chance to expose the
-      // original leak. Both registration lookup and transport remain inert.
       f.ready(); f.clock.advance(1_000); await flush();
       assert.equal(f.sockets.length, 1, "a failed initial client must not open a replacement transport");
       assert.equal(f.registrations.length, 0, "no post-failure discovery retry");

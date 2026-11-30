@@ -1,9 +1,3 @@
-/**
- * 输入框上方的待发送附件标记。
- *
- * 终端不能可靠地嵌入位图，因此用类似聊天界面的 `[Image #1]` 标记替代文件路径；
- * 真正的二进制仍只由 runtime 传给 Agent，不让展示组件参与附件读写。
- */
 import { type Component, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import type { AgentAttachment } from "../../agent/AgentSession.js";
 import { theme } from "../theme/index.js";
@@ -15,9 +9,7 @@ export class PendingAttachmentsComponent implements Component {
     this.attachments = [...attachments];
   }
 
-  invalidate(): void {
-    // 每次 render 都按当前终端宽度截断，无缓存需要失效。
-  }
+  invalidate(): void {}
 
   render(width: number): string[] {
     if (!this.attachments.length) return [];

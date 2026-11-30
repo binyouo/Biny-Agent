@@ -34,12 +34,10 @@
 .computer-use-settings details[open] > summary { margin-bottom: 12px; }
 .computer-use-settings details .cu-description { margin-bottom: 12px; }
 
-/* 总开关作为卡片首行，与下方组件/权限/审批之间留一道分隔线。 */
 .computer-use-settings .cu-master { padding-bottom: var(--st-card-gap); border-bottom: 1px solid var(--border-subtle); }
 .computer-use-settings .cu-master .settings-switch-row { padding: 0; }
 .computer-use-settings .cu-master .settings-switch-copy strong { font-size: calc(1 * var(--st-rem)); font-weight: 500; }
 
-/* 三个运行时开关是瓷贴网格，不走 row-group 的分隔线容器。 */
 .computer-use-settings .cu-toggles { display: grid; gap: var(--st-card-gap); }
 .computer-use-settings .cu-toggle { display: flex; align-items: flex-start; gap: 8px; padding: var(--st-control-py) var(--st-control-px); border: 1px solid var(--border-subtle); border-radius: var(--st-radius); background: var(--surface); }
 .computer-use-settings .cu-toggle > svg { flex: none; margin-top: 3px; color: var(--text-secondary); }
@@ -62,12 +60,10 @@
   word-break: break-all;
 }
 
-/* 「测试我的配置」的逐项结果：每行一项，失败项要能一眼扫到。 */
 .computer-use-settings .cu-checkup { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .computer-use-settings .cu-checkup li { font-size: calc(12px * var(--font-scale, 1)); color: var(--text-secondary); }
 .computer-use-settings .cu-checkup li[data-ok="false"] { color: var(--red-text); }
 
-/* Appshots：介绍、偏好行和操作反馈。 */
 .appshot-settings .appshot-hero {
   display: flex;
   flex-direction: row;
@@ -78,7 +74,6 @@
 .appshot-settings .appshot-hero-copy h3 { margin: 0; }
 .appshot-settings .appshot-hero-copy strong { color: var(--text); font-weight: 550; }
 
-/* 行卡片不撑开 gap，使用 border-top 显示分隔线；内边距交给各行，权重须高于通用卡片的 section 规则。 */
 .desktop-settings-dialog .settings-modal .settings-sections.appshot-settings > section.appshot-rows { padding: 0; gap: 0; }
 .appshot-settings .appshot-row {
   display: flex;
@@ -120,11 +115,8 @@
 }
 .appshot-settings .appshot-link:disabled { opacity: .55; }
 
-/* 快捷键下拉沿用设置页统一的 .settings-field 外观与主题化弹出面板（不另设 appearance），
-   外框只负责与右侧分段控件、按钮右缘对齐；加载指示器的位置与动画由 settings-controls 提供。 */
 .appshot-settings .appshot-field { display: inline-flex; flex: none; position: relative; }
 
-/* 监听未开启时显示警示卡，使用琥珀色边框和淡色背景。 */
 .appshot-settings .appshot-notice {
   display: flex;
   align-items: flex-start;
@@ -143,7 +135,6 @@
 }
 
 .appshot-settings .appshot-foot { gap: calc(12px * var(--font-scale, 1)); }
-/* 介绍与底部说明同用次要文字色和 12px，与其它设置卡片的说明一致。 */
 .appshot-settings .cu-description { margin: 0; color: var(--text-secondary); font-size: calc(12px * var(--font-scale, 1)); line-height: 1.5; }
 
 @container settings (max-width: 560px) {
@@ -151,8 +142,6 @@
   .appshot-settings .appshot-field { align-self: flex-start; }
 }
 
-/* 嵌套在小节里的标题拿不到 `.settings-sections > section > h3` 那条规则（它要求
-   直接子元素），这里补一条与其它卡片标题相同的 14px/600。 */
 .desktop-settings-dialog .settings-modal .appshot-settings .appshot-hero-copy h3 {
   margin: 0;
   color: var(--text);
@@ -160,5 +149,4 @@
   font-weight: 600;
   letter-spacing: 0;
 }
-/* 行卡片自己管分隔线，不要父级的 gap。 */
 .desktop-settings-dialog .settings-modal .appshot-settings .appshot-rows > * + * { margin-top: 0; }

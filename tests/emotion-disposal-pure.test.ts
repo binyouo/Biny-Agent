@@ -7,8 +7,6 @@ import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { z } from "zod";
 
-// Read product source as text only. Native strip mode evaluates selected declarations
-// against fake model, filesystem, recorder and timer boundaries; no product imports.
 function source(file: string): ts.SourceFile {
   return ts.createSourceFile(file, readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
 }
@@ -82,8 +80,6 @@ function fixture(gate: Gate = "rename", activityPending = false) {
     rename: async (from: string, to: string) => { await stage("rename"); files.set(to, files.get(from)!); files.delete(from); log.push("committed"); },
     unlink: async (file: string) => { files.delete(file); log.push("unlink"); }
   };
-  // This scaffold replaces only external boundaries of the extracted methods.
-  // The actual lifecycle methods decide when fake recorders close and usage resets.
   const setup = `
     const timers = new Map(); let nextTimer = 0;
     class SessionRecorder {
@@ -183,7 +179,7 @@ test("final close seals scheduler synchronously before unrelated activity join",
 
 test("rescheduled and ordinarily cancelled older work remains owned", { timeout: 5000 }, async () => {
   const f = fixture(); await begin(f);
-  f.scheduler.cancel(); // Must remain synchronous and not drop the blocked task.
+  f.scheduler.cancel();
   f.scheduler.schedule("old-session", "new-message");
   let closed = false; const closing = f.session.close().then(() => { closed = true; });
   await microtasks(); assert.equal(closed, false); assert.equal(f.timerCount(), 0);
@@ -216,7 +212,6 @@ test("normal valid model success still commits and records metadata", { timeout:
 });
 
 test("synchronous analysis throw is isolated and admitted task settles", { timeout: 5000 }, async () => {
-  // A separate context handle exposes only the injected timer, never real timers.
   let fire: (() => void) | undefined;
   const actual = runInNewContext(`${selectedJs}\nnew EmotionAnalysisScheduler({analyze() {throw new Error('synthetic sync error');}, timers: timers})`, {
     z, Promise, AbortController, Set, Error,

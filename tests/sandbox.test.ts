@@ -22,11 +22,9 @@ async function main(): Promise<void> {
   console.log("sandbox tests passed");
 }
 
-/** 从公开工具入口执行到真实子进程和持久化事件，审批放行不能取消路径禁令。 */
 async function testRuntimeBoundary(): Promise<void> {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-sandbox-runtime-"));
   const config = structuredClone(defaultConfig);
-  // 刻意让运行时 config 与权限权威不同，防止 Bash 偷用默认配置而丢掉用户策略。
   config.permission.denyPaths = [];
   const manager = new PermissionManager({ mode: "full-access", denyPaths: ["secrets/"] });
   await ensureAgentDirs(root);
@@ -59,7 +57,6 @@ async function testRuntimeBoundary(): Promise<void> {
       assert.equal(output.content.includes("PRIVATE_SENTINEL"), false);
       await processes.stop(processId);
     } else {
-      // 其他平台没有 shell 沙箱：denyPaths 只能约束文件类工具，命令照常执行且结果必须如实说明。
       const disclosed = await bash.execute("disclosed", { command: "echo ordinary; exit 3" });
       const details = disclosed.details as { exitCode?: number; stdout?: string; sandbox?: string };
       assert.equal(details.exitCode, 3, JSON.stringify(disclosed));
@@ -83,7 +80,6 @@ async function testRuntimeBoundary(): Promise<void> {
   }
 }
 
-/** Given 可读的依赖和敏感文件，When 命令间接读取或改写，Then 内核拒绝敏感路径且普通命令仍可运行。 */
 async function testDeniedPaths(): Promise<void> {
   if (process.platform !== "darwin") return;
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-denied-paths-"));
@@ -107,7 +103,6 @@ async function testDeniedPaths(): Promise<void> {
       assert.equal(result.stdout.includes("SECRET_SENTINEL"), false, command);
       assert.equal(await readFile(path.join(root, "nested/.env.local"), "utf8"), "SECRET_SENTINEL");
     }
-    // 显式路径按字面量而非正则解释；在工作区可写时，拒绝仍必须优先。
     const unusual = 'nested/key.[x](a)+"quote';
     await writeFile(path.join(root, unusual), "QUOTED_SENTINEL");
     await symlink(path.join(root, unusual), path.join(root, "key-alias"));
@@ -125,7 +120,6 @@ async function testDeniedPaths(): Promise<void> {
   }
 }
 
-/** 沙箱没生效时必须说出来，不能让"沙箱模式"这个名字暗示一个不存在的保护。 */
 function testOffAndUnsupportedPlatformsAreHonest(): void {
   const environment = { platform: "darwin" as NodeJS.Platform, home: "/Users/x", temporaryDirectory: "/tmp" };
   const off = sandboxCommand("echo hi", "/ws", { mode: "off", allowNetwork: true }, environment);
@@ -133,10 +127,8 @@ function testOffAndUnsupportedPlatformsAreHonest(): void {
   assert.equal(off.command, "echo hi");
   assert.equal(typeof off.reason, "string");
 
-  // 显式要求的沙箱在无法强制的平台上拒绝执行。
   assert.throws(() => sandboxCommand("echo hi", "/ws", { mode: "workspace-write", allowNetwork: true }, { ...environment, platform: "linux" }), /Cannot enforce.*linux/);
   assert.throws(() => sandboxCommand("echo hi", "/ws", { mode: "off", allowNetwork: false, denyPaths: [".env"] }, { ...environment, platform: "win32" }), /Cannot enforce.*win32/);
-  // 只有 denyPaths 时命令照常执行，并说明 denyPaths 约束不到 shell。
   const policyOnly = sandboxCommand("echo hi", "/ws", { mode: "off", allowNetwork: true, denyPaths: [".env"] }, { ...environment, platform: "linux" });
   assert.deepEqual(policyOnly, { command: "echo hi", applied: false, reason: "denied paths cannot be enforced for shell commands on linux" });
   assert.equal(describeSandbox({ mode: "workspace-write", allowNetwork: true }, "linux"), "requested but unavailable on linux");
@@ -152,17 +144,12 @@ function testProfileShape(): void {
   assert.equal(networked.includes("(deny network*)"), false);
 }
 
-/**
- * 真正跑一次。前面那些断言只证明字符串拼对了，证明不了内核真的挡住了写入 —— 而这正是这
- * 个功能唯一的价值所在。
- */
 async function testRealBoundaryOnMacOs(): Promise<void> {
   if (process.platform !== "darwin") {
     console.log("sandbox boundary check skipped: not macOS");
     return;
   }
   const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "biny-sandbox-ws-"));
-  // 必须建在临时目录之外：临时目录本身在白名单里（构建工具需要），拿它当"外部"验证不到东西。
   const outside = await mkdtemp(path.join(os.homedir(), ".biny-sandbox-outside-"));
   try {
     await writeFile(path.join(outside, "victim.txt"), "original\n");
@@ -175,14 +162,12 @@ async function testRealBoundaryOnMacOs(): Promise<void> {
     assert.equal(allowedRun.exitCode, 0, `writing inside the workspace must work: ${allowedRun.stderr}`);
     assert.equal((await readFile(path.join(workspaceRoot, "inside.txt"), "utf8")).trim(), "written");
 
-    // 关键断言：工作区之外的写入必须被内核拒绝，而不是被某条正则拦下。
     const victim = path.join(outside, "victim.txt");
     const denied = sandboxCommand(`echo pwned > ${JSON.stringify(victim)}`, workspaceRoot, options, environment);
     const deniedRun = await runShellCommand(workspaceRoot, denied.command, { timeoutMs: 30_000 });
     assert.notEqual(deniedRun.exitCode, 0, "writing outside the workspace must fail");
     assert.equal(await readFile(victim, "utf8"), "original\n", "the file outside the workspace must be untouched");
 
-    // 判定绕过也一样挡住：这正是正则做不到的部分。
     const obfuscated = sandboxCommand(
       `sh -c "$(echo 'ZWNobyBwd25lZCA+ICcnJHtWSUNUSU19JycK' | base64 --decode)"`,
       workspaceRoot,

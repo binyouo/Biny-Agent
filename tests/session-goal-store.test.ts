@@ -9,7 +9,6 @@ const previousAgentDir = process.env.BINY_AGENT_DIR;
 process.env.BINY_AGENT_DIR = path.join(root, "agent");
 let authority = await RuntimeEventAuthority.open(root, { reconcileSessions: false });
 try {
-  // Given a new authority, When it migrates, Then session goals have their own durable domain.
   assert.ok(authority.databaseHandle().prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'session_goals'").get(), "authority must migrate the session goal table");
   const sourcePlan = authority.databaseHandle().prepare("EXPLAIN QUERY PLAN SELECT run_id FROM agent_runs WHERE workspace_id = ? AND session_id = ? AND continuation_source = ? ORDER BY rowid DESC LIMIT 1")
     .all(authority.workspaceId, "session", "goal:identity:1") as Array<{ detail: string }>;
@@ -80,7 +79,6 @@ try {
   assert.throws(() => store.pause("no-progress", stopped, stopEvidence), /revision|changed/u);
   assert.equal(store.resume("no-progress", automaticPause).evidence, undefined, "Explicit resume clears the previous stop reason.");
 
-  // Given a budgeted goal, When provider usage arrives twice, Then charged usage is counted once.
   const budgeted = store.set("session-budget", "Finish within the explicit token budget", { tokenBudget: 100 });
   const usage = { goalId: budgeted.goalId, usageId: "request-one", inputTokens: 50, cachedInputTokens: 20, outputTokens: 30, timeUsedMs: 1250 };
   const counted = store.recordUsage("session-budget", usage)!;

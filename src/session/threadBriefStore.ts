@@ -1,4 +1,3 @@
-/** 摘要索引独立于会话事实；SQLite 事务保留用户状态，开关与首次启用时间原子保存。 */
 import { DatabaseSync } from "node:sqlite";
 import { mkdir, chmod } from "node:fs/promises";
 import path from "node:path";
@@ -47,7 +46,6 @@ export class ThreadBriefStore {
   putBrief(value: ThreadBriefRecord): void {
     this.db.exec("BEGIN IMMEDIATE");
     try {
-      // 模型生成期间用户可能改过待办状态，提交时必须重新读取控制面。
       const current = this.brief(value.sessionId);
       const next = current ? { ...value, status: current.status, statusManual: current.statusManual, autoTodo: current.autoTodo } : value;
       if (this.config().autoTodo && next.brief.followUp && next.status === "inbox" && !next.statusManual && !next.autoTodo) {
@@ -70,7 +68,6 @@ export class ThreadBriefStore {
   }
 
   suggestions(): BriefProjectSuggestion[] { return this.db.prepare("SELECT value FROM brief_suggestions ORDER BY rowid DESC LIMIT 500").all().map((row) => JSON.parse(String(row.value)) as BriefProjectSuggestion); }
-  /** Historical decisions must not consume the pending-suggestion display budget. */
   private openSuggestions(): BriefProjectSuggestion[] {
     return this.db.prepare("SELECT value FROM brief_suggestions WHERE json_extract(value, '$.status') = 'open' ORDER BY rowid DESC LIMIT 500")
       .all().map((row) => JSON.parse(String(row.value)) as BriefProjectSuggestion);

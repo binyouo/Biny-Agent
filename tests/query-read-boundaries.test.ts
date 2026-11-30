@@ -1,4 +1,3 @@
-/** Defensive read boundaries use only disposable local text files, never launched processes. */
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import { mock } from "node:test";
@@ -83,7 +82,6 @@ try {
     await assert.rejects(readManagedProcessLog(original), /original single-link regular file/u);
   }
 
-  // Deterministic safe file-only races, before open and after read, cannot return replacement bytes.
   for (const stage of ["before-open", "after-read"] as const) {
     const original = await logFixture();
     const realOpen = fs.open;
@@ -137,7 +135,6 @@ try {
   const stale = runnable(await resourceTool.resolveExecution(args));
   await fs.writeFile(resourcePath, "changed temporary fixture");
   await assert.rejects(stale.execute({ toolCallId: "stale", operationId: "stale" }), /changed after the tool call was prepared/u);
-  // A newly prepared ordinary read remains compatible after normal edits.
   assert.equal((await runnable(await resourceTool.resolveExecution(args)).execute({ toolCallId: "fresh", operationId: "fresh" }) as { content: string }).content, "changed temporary fixture");
 
   const resourceRegistry = new ToolRegistry(); resourceRegistry.registerUserTool(resourceTool);
@@ -145,7 +142,6 @@ try {
     const result = await makeCoordinator(resourceRegistry, [denied]).createAgentTools()[0]!.execute(`denied-${denied}`, args);
     assert.equal((result.details as { status: string }).status, "denied", "denyPaths must see the resolved global resource target");
   }
-  // Force the usual serialized permission gate to verify the prepared resource is still the approved one.
   const approved = makeCoordinator(resourceRegistry, [], new AskResourcePermission({ denyPaths: [] }), async (request) => {
     assert.equal(request.targetPath, resourcePath);
     return { approved: true, scope: "once" };

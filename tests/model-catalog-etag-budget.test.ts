@@ -31,7 +31,6 @@ async function responseEntry(etag: string): Promise<ModelsStoreEntry> {
 test("catalog response with oversized ETag cannot erase another provider during scoped and alias writes", () => fixture(async (store, file) => {
   const other = entry(otherKey, '"other"'); await store.write(otherKey, other);
   const incoming = await responseEntry(oversized); assert.equal(incoming.etag?.length, 1025);
-  // These are the two existing writes in ConfiguredProviderRuntime.refreshModels.
   await store.write(key, incoming); await store.write("gateway", incoming);
   const disk = JSON.parse(await readFile(file, "utf8")) as { providers: Record<string, ModelsStoreEntry> };
   assert.deepEqual(Object.keys(disk.providers).sort(), [key, "gateway", otherKey].sort());

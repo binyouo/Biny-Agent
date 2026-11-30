@@ -1,19 +1,11 @@
-/**
- * 内置服务商的接入入口：一个类型可以有多个入口（官方 API、编程套餐、国内/国际站）。
- *
- * 这是入口事实的唯一来源：后端定义的默认端点、桌面目录、连接名、图标和标签都从这里派生。
- * 入口 id 标识入口本身；类型决定协议定义。每个类型第一个入口是主入口，它的端点就是该类型的默认端点。
- */
 export interface ProviderAccessPath {
   id: string;
   type: string;
   label: string;
   baseUrl: string;
-  /** 只有与类型默认协议不同的入口才声明。 */
   protocol?: "anthropic" | "openai-compatible";
   requiresApiKey: boolean;
   apiKeyUrl?: string;
-  /** `assets/provider-icon-data` 中的图标 id，大小写敏感。 */
   iconId?: string;
   connectionMode: "api" | "login";
 }
@@ -40,20 +32,14 @@ export function providerAccessPath(id: string): ProviderAccessPath | undefined {
   return PROVIDER_ACCESS_PATHS.find((path) => path.id === id);
 }
 
-/** 类型的主入口：同类型第一个入口，它的端点是该类型的默认端点。 */
 export function primaryAccessPath(type: string): ProviderAccessPath | undefined {
   return PROVIDER_ACCESS_PATHS.find((path) => path.type === type);
 }
 
-/**
- * 入口保存成连接时使用的连接名：主入口沿用类型名（与已有配置一致），其余入口用入口 id，
- * 同一类型的多个入口因此不会保存到同一个连接上互相覆盖。
- */
 export function accessConnectionAlias(path: ProviderAccessPath): string {
   return primaryAccessPath(path.type)?.id === path.id ? path.type : path.id;
 }
 
-/** 连接所属类型的展示名：取主入口名称，未知类型返回 undefined。 */
 export function providerTypeLabel(type: string): string | undefined {
   return primaryAccessPath(type)?.label;
 }

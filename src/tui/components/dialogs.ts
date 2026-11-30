@@ -1,10 +1,3 @@
-/**
- * 弹层组件。
- *
- * 选择器、权限确认和长文本查看都以叠层形式出现在输入框之上：
- * 顶部一条分隔线加标题，中间是内容，底部是键位提示。键盘输入由终端框架的
- * 焦点机制直接投递给组件的 `handleInput`。
- */
 import { permissionPresentation } from "../../permission/presentation.js";
 import {
   Container,
@@ -29,7 +22,6 @@ import {
 } from "../permissionOptions.js";
 import type { PermissionChoice, TuiPermissionRequest } from "../types.js";
 
-/** 弹层外框：上下分隔线 + 标题 + 提示。 */
 class DialogFrame implements Component {
   constructor(
     private readonly title: string,
@@ -37,9 +29,7 @@ class DialogFrame implements Component {
     private readonly position: "top" | "bottom"
   ) {}
 
-  invalidate(): void {
-    // 无缓存。
-  }
+  invalidate(): void {}
 
   render(width: number): string[] {
     const rule = theme.fg("border", "─".repeat(Math.max(1, width)));
@@ -51,7 +41,6 @@ class DialogFrame implements Component {
   }
 }
 
-/** 通用列表选择弹层。 */
 export class SelectDialog extends Container {
   private list: SelectList;
   private readonly search?: Input;
@@ -111,7 +100,6 @@ export class SelectDialog extends Container {
   }
 }
 
-/** 权限确认：选项列表 + 强确认输入行。 */
 export class PermissionDialog extends Container {
   private selectedIndex = DEFAULT_PERMISSION_SELECTION;
   private confirmation = "";
@@ -210,7 +198,6 @@ export class PermissionDialog extends Container {
       this.refresh();
       return;
     }
-    // 非文本输入焦点下支持数字键 1-4 快速切换选项，与列表编号一致。
     const typingText = choice === "deny_with_reason" || (this.request.requireFullYes && (choice === "allow_once" || choice === "allow_always"));
     if (!typingText && /^[1-4]$/u.test(data)) {
       const targetIndex = Number(data) - 1;
@@ -221,7 +208,6 @@ export class PermissionDialog extends Container {
         return;
       }
     }
-    // 拒绝理由与强确认接受多字符中文输入法上屏及粘贴文本，过滤掉控制序列。
     if (choice === "deny_with_reason" && isPrintableText(data)) {
       this.denialReason = appendPermissionReason(this.denialReason, data);
       this.refresh();
@@ -308,7 +294,6 @@ export class PermissionDialog extends Container {
   }
 }
 
-/** 保留权限动作区，避免长预览把 Enter/yes 提示裁掉。 */
 function truncatePermissionDetails(details: string[], maxLines: number, width: number, expanded = false): string[] {
   if (details.length <= maxLines) return details;
   if (maxLines <= 0) return [];
@@ -318,7 +303,6 @@ function truncatePermissionDetails(details: string[], maxLines: number, width: n
   return [...details.slice(0, maxLines - 1), marker];
 }
 
-/** 可打印输入文本：支持单字符、中文输入法整词上屏与粘贴，过滤 C0/DEL 与 ESC 转义序列。 */
 function isPrintableText(data: string): boolean {
   if (!data || data.includes("\u001b")) return false;
   for (const char of data) {
@@ -328,11 +312,6 @@ function isPrintableText(data: string): boolean {
   return true;
 }
 
-/** Show control characters in approval text rather than silently hiding them.
- * LF/TAB retain layout; every CR reaching this boundary is visible, even in CRLF.
- * This is display notation, not reversible encoding: literal backslash-u text
- * can look identical. Never rewrite the request or filter already styled text.
- */
 function escapePermissionText(text: string): string {
   return text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/gu,
     char => `\\u${char.charCodeAt(0).toString(16).padStart(4, "0")}`);

@@ -13,7 +13,6 @@ import { createFileConfigStore } from "../src/config/store.js";
 import { connectRuntimeHost } from "../src/runtime/host/connection.js";
 import { runtimeHostLaunchPlan, runtimeHostPaths, waitForHostRegistration } from "../src/runtime/host/lifecycle.js";
 
-// The small Electron probe cannot detect failures in the built Desktop entry and real Host assembly.
 test("构建后的 Desktop 后台入口提供真实 Host socket，并在空闲后正常退出", {
   skip: process.platform !== "darwin" && process.platform !== "win32", timeout: 180_000
 }, async () => {

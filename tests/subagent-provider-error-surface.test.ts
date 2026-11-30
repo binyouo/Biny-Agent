@@ -12,7 +12,6 @@ import { DurableTaskRunStore } from "../src/runtime/TaskRunStore.js";
 import { TaskCommunication } from "../src/runtime/TaskCommunication.js";
 import type { ModelRequestMetrics } from "../src/agent/core/types.js";
 
-// HTTP permits an empty reason phrase; a failed Worker must still report the actual HTTP failure.
 for (const response of [
   { name: "blank HTTP reason", statusText: "", contentType: "text/plain", body: "private-response-body-sentinel", reason: "Provider request failed (500).", attempts: 2 },
   { name: "nonblank provider message", statusText: "Internal Server Error", contentType: "application/json",

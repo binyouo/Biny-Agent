@@ -1,4 +1,3 @@
-/** Complete page program in JSDOM; controlled geometry/hit tests are not native browser acceptance. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { JSDOM } from "jsdom";

@@ -1,7 +1,5 @@
-/* 布局基准：14px 根字号；放在 Dialog 上，让关闭确认层也继承相同的控件参数。 */
 .desktop-settings-dialog {
   --st-rem: calc(14px * var(--font-scale, 1));
-  /* 行组与独立卡片共用同一内缩，跨页的文字左缘对齐。 */
   --st-content-inset: calc(20px * var(--font-scale, 1));
   --st-card-padding: var(--st-content-inset);
   --st-card-gap: calc(12px * var(--font-scale, 1));
@@ -18,10 +16,7 @@
   --st-button-font-size: calc(13px * var(--font-scale, 1));
   --st-button-padding: calc(12px * var(--font-scale, 1));
   --st-button-radius: var(--biny-radius-control);
-  /* 文字操作用控件圆角；胶囊形只留给分段控件轨道、开关和滑块这类天生圆形的控件。 */
   --st-action-radius: var(--st-button-radius);
-  /* 主操作用正文墨色实底，次要操作用前景色淡填充；强调色只留给焦点、链接与状态。
-     全部从 --text 派生，跟随明暗主题。 */
   --st-primary: var(--text);
   --st-on-primary: var(--surface-raised);
   --st-primary-hover: color-mix(in srgb, var(--text) 84%, var(--surface-raised));
@@ -33,30 +28,25 @@
   --st-action-bg: color-mix(in srgb, var(--text) 7%, transparent);
   --st-action-bg-hover: color-mix(in srgb, var(--text) 12%, transparent);
   --st-action-bg-active: color-mix(in srgb, var(--text) 16%, transparent);
-  /* 底栏次要操作用实底 + 细描边，与主操作拉开层级；页面内次要操作仍是无描边淡填充。 */
   --st-footer-secondary-bg: var(--surface-raised);
   --st-footer-secondary-bg-hover: var(--surface);
   --st-footer-secondary-border: var(--border-strong);
   --st-muted-foreground: var(--text-secondary);
   --st-card: var(--surface-raised);
-  /* 输入控件比所在卡片低一层：浅色近白、深色更暗，靠细边界定形。 */
   --st-field-bg: var(--surface);
   --st-field-border: var(--border-subtle);
   --st-field-border-hover: var(--border);
   --st-sidebar-bg: var(--sidebar);
   --st-sidebar-border: var(--border-subtle);
   --st-ease: cubic-bezier(0.4, 0, 0.2, 1);
-  /* 动效分档：即时反馈 80ms、颜色/透明度 150ms、尺寸与入场 200ms；入场曲线快起慢收。 */
   --st-motion-instant: 80ms;
   --st-motion-fast: 150ms;
   --st-motion-base: 200ms;
   --st-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
-  /* 按压收缩比例：按下即缩、松开按 fast 档回弹，宽按钮与图标按钮共用。 */
   --st-press-scale: 0.97;
   --st-scrollbar-thumb: color-mix(in srgb, var(--text) 30%, transparent);
 }
 
-/* 所有设置页和独立主题弹窗共用控件；页面样式只负责布局。 */
 .settings-action {
   display: inline-flex;
   box-sizing: border-box;
@@ -97,11 +87,8 @@
 .settings-action:disabled { opacity: .5; cursor: default; }
 .settings-action.settings-save-button:disabled { opacity: 1; color: var(--text-tertiary); background: var(--surface-soft); }
 .settings-action > svg { width: 16px; height: 16px; flex: none; }
-/* 横排工具栏里的按钮与同排控件居中对齐，不沿用纵向堆叠时的顶端对齐。 */
 .settings-plugin-toolbar > .settings-action { align-self: center; }
 
-/* 按压反馈：设置内的文字按钮、分段选项和图标按钮统一按下即缩、底色加深，松开回弹。
-   只列可点击的操作控件；导航行、开关、滑块和说明行各自处理。 */
 .desktop-settings-dialog :is(.settings-action, .settings-page-footer button, .settings-confirm-actions button, .settings-primary-button, .settings-secondary-button, .activity-secondary-button, .danger-button, .activity-danger-button, .web-search-action, .biny-mcp-add-button, .biny-mcp-primary-button, .biny-mcp-install-button, .biny-mcp-toolbar-add-button, .biny-mcp-secondary-button, .biny-mcp-clipboard-button, .settings-plugin-install-button, .settings-plugin-action, .settings-plugin-danger-button, .settings-choice-tabs > button, .settings-plugin-categories > button, .settings-close-button, .icon-button, .activity-icon-button, .biny-mcp-icon-button, .provider-test-button, .provider-delete-button) {
   transition:
     background-color var(--st-motion-fast) var(--st-ease),
@@ -151,7 +138,6 @@ textarea.settings-field { min-height: calc(88px * var(--font-scale, 1)); resize:
   background: color-mix(in srgb, var(--surface-soft) 70%, transparent);
   box-shadow: none;
 }
-/* 页面内的列表搜索（技能、插件市场）用标准控件高度；侧栏搜索保持紧凑。 */
 .settings-search-field.settings-extension-search {
   min-height: var(--st-control-h);
   height: var(--st-control-h);
@@ -189,8 +175,6 @@ textarea.settings-field { min-height: calc(88px * var(--font-scale, 1)); resize:
 .settings-search > .settings-field { font-size: calc(12px * var(--font-scale, 1)); line-height: 1.4; }
 .settings-model-picker-search > .settings-field { padding: var(--st-control-py) 0; }
 
-/* 原生复选框与 button 开关共用同一轨道，不再分别维护滑块子节点。
-   圆点按 ease-out 滑动；按下时圆点向行进方向拉长，松开后回弹，给出明确的按压手感。 */
 .settings-switch {
   --sw-w: calc(36px * var(--font-scale, 1));
   --sw-h: calc(21px * var(--font-scale, 1));
@@ -241,8 +225,6 @@ textarea.settings-field { min-height: calc(88px * var(--font-scale, 1)); resize:
 .settings-switch:focus-visible { outline: 1px solid var(--accent); outline-offset: 0px; }
 .settings-switch:disabled { opacity: .5; cursor: default; }
 
-/* 滑块：已完成段与圆点同用正文墨色；圆点靠 2px 卡片底色描边从轨道上分离。
-   两者都从 --text / --st-card 派生，跟随明暗主题。 */
 .settings-range {
   width: 100%;
   height: 22px;
@@ -299,7 +281,6 @@ textarea.settings-field { min-height: calc(88px * var(--font-scale, 1)); resize:
   user-select: none;
   transition: color var(--st-motion-fast) var(--st-ease), background-color var(--st-motion-fast) var(--st-ease), transform var(--st-motion-fast) var(--st-ease-out);
 }
-/* 分段选中片是独立滑块（共享 layoutId），在选项之间滑动；选项自身保持透明。 */
 .settings-segmented input:checked + span { color: var(--text); background: transparent; border-color: transparent; box-shadow: none; }
 .settings-segmented-thumb {
   position: absolute;
@@ -323,7 +304,6 @@ textarea.settings-field { min-height: calc(88px * var(--font-scale, 1)); resize:
   .desktop-settings-dialog :is(button, .settings-segmented label > span):active { transform: none !important; }
 }
 
-/* 组间距由容器统一管理，不叠加卡片自身的 margin。 */
 .settings-sections:not([hidden]),
 .settings-preferences:not([hidden]) {
   display: grid;
@@ -334,7 +314,6 @@ textarea.settings-field { min-height: calc(88px * var(--font-scale, 1)); resize:
 .settings-sections > *,
 .settings-preferences > * { margin-block: 0; }
 
-/* 标题位于分组外；同一组内容只保留一个表面。 */
 .desktop-settings-dialog .settings-modal :is(.settings-section, .settings-preference-section) {
   display: flex;
   min-width: 0;
@@ -379,7 +358,6 @@ textarea.settings-field { min-height: calc(88px * var(--font-scale, 1)); resize:
   align-items: center;
   justify-content: space-between;
   gap: var(--st-control-gap);
-  /* 标题行右侧的开关与卡片内控件同一右缘。 */
   padding-inline: 2px var(--st-content-inset);
 }
 .settings-section > :is(header, .section-heading-row, .activity-section-heading, .activity-section-title, .activity-memory-heading-row, .browser-connection-heading, .cu-approvals-heading) {
@@ -391,7 +369,6 @@ textarea.settings-field { min-height: calc(88px * var(--font-scale, 1)); resize:
 .settings-section > header > p { margin: 4px 0 0; color: var(--text-secondary); font-size: calc(12px * var(--font-scale, 1)); }
 .settings-section > header h3 > span { display: none; }
 .settings-section-body > .settings-switch-row { padding-inline: 0; }
-/* 聊天参数卡：温度与输出额度各成一块，块内标题、控件、说明紧贴，块间用留白分开。 */
 .chat-params-settings .settings-form-group { gap: 0; padding-block: calc(16px * var(--font-scale, 1)); }
 .chat-params-settings .settings-form-group .compaction-threshold-field { gap: 8px; }
 .chat-params-settings .settings-form-group .compaction-hint { margin-top: 8px; font-size: calc(12px * var(--font-scale, 1)); line-height: 1.5; }

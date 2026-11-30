@@ -113,7 +113,6 @@ test("remote settings show connection state, the pairing block, paired devices, 
     assert.equal(ui.copied(), link);
     assert.ok(ui.button("已复制"), "the copy button confirms in place");
 
-    // 每台手机单独设置远程控制整台电脑时是否每次在电脑上确认，默认每次询问。
     assert.equal(ui.input("Work laptop 的远程控制").value, "ask");
     await ui.type("Work laptop 的远程控制", "always");
     assert.deepEqual(ui.calls.at(-1), ["setRemoteControl", "laptop", "always"]);
@@ -177,7 +176,6 @@ test("connecting to another computer opens a paste-only handoff and manages reme
     assert.deepEqual(ui.calls.at(-1), ["clientOpen", { hostId: "8a0f3c55-27f7-4a6b-9b4b-3f6f1d2b9c10" }]);
     await ui.type("启动时打开", "last");
     assert.deepEqual(ui.calls.at(-1), ["openOnLaunch", "last"]);
-    // 移除记住的电脑会清除本地加密保存的配对链接，需二次确认避免误删。
     await ui.React.act(async () => ui.button("移除 relay.example.test").click());
     assert.ok(!ui.calls.some(([name]) => name === "clientForget"), "declining confirmation keeps the remembered host");
     ui.state.confirm = true;

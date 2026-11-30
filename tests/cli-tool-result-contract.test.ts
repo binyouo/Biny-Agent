@@ -1,4 +1,3 @@
-/** Actual CLI registration and Commander parsing; Host transport is inert, never imported. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";

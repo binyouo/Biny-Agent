@@ -1,4 +1,3 @@
-/** 记忆设置的可见状态与清理入口；DOM 测试不替代人工视觉验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { defaultConfig } from "../src/config/schema.js";

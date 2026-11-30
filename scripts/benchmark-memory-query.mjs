@@ -32,7 +32,6 @@ const fixtureRuntime = {
 };
 async function load(checkout) {
   const source = (file) => pathToFileURL(path.resolve(checkout, "src/agent/context", file)).href;
-  // 基准对比允许读取重命名前的 checkout；生产代码只使用当前名称。
   const retrieverName = existsSync(path.resolve(checkout, "src/agent/context/SemanticMemoryRetriever.ts"))
     ? "SemanticMemoryRetriever" : "HybridMemoryRetriever";
   const [{ MemoryStorage }, { MemoryVectorIndex }, retriever] = await Promise.all([

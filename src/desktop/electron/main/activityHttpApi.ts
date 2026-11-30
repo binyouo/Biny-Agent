@@ -1,4 +1,3 @@
-/** Desktop Activity REST 只转接现有采集宿主和配置权威，不另起采集器。 */
 import type { AgentConfigStore } from "../../../config/store.js";
 import { resolveToolModel } from "../../../llm/toolModel.js";
 import type { EmbeddingModelRuntime } from "../../../llm/embedding/types.js";

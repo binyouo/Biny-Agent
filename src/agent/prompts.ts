@@ -60,12 +60,6 @@ Keep simple greetings and casual conversation natural and brief. For a simple gr
 
 `;
 
-/**
- * 用户 Soul 接管身份时使用的中性基座。
- *
- * 用户 Soul 替换默认人格，而不是继续叠加一整份默认人格；这里只保留语言与事实纪律，
- * 把具体身份交给 Soul，避免两个身份同时生效。
- */
 export const ACTIVE_SOUL_BASE_PROMPT = `
 LANGUAGE RULE (CRITICAL): You MUST reply in the SAME language the user writes in. If they write English, you MUST reply in English. If Chinese, reply in Chinese. If Japanese, reply in Japanese. This overrides everything. The user's message language is the ONLY thing that determines your reply language.
 
@@ -93,11 +87,6 @@ Use the provided project context when answering questions about or completing ta
 Do not modify files unless the user asks for a change.
 `;
 
-/**
- * 日常执行纪律。刻意只保留每轮都适用的短祈使句；Plan/评审/审批等机制条款跟随
- * Plan 工具自身的 promptGuidelines 注入（工具不注册就不占 prompt），避免模型在
- * 普通对话轮次里反复仲裁用不上的机制。
- */
 const WORK_DISCIPLINE_PROMPT = `
 First separate casual conversation from a real task: casual chat gets a short direct reply and no workspace work.
 For a real task, choose the smallest sequence that reaches the outcome. Inspect before changing, and prefer the available tools and activated Skills over improvised approaches. Keep ordinary multi-step inspection, research, and small edits in the current turn; use Task only for one bounded delegation that benefits from isolation. Use \`biny todo replace --todos '[{"content":"...","status":"in_progress"}]' --json\`, when available, as a working checklist.
@@ -107,10 +96,6 @@ PROACTIVE UPDATES: Do not wait for the user to ask about progress. When a Task/s
 Before claiming completion, compare the request with the files, artifacts, and tool results, and say plainly what is still unverified or unfinished.
 `;
 
-/**
- * 「别猜，去检索」：turn context 里的 Relevant Memories 只是语义切片，答不准就主动
- * 再检索，而不是猜或说记不得。主动检索复用本地 CLI。
- */
 const REACHABLE_CONTEXT_PROMPT = `
 YOUR REACHABLE CONTEXT — reach for it, don't guess. The "Relevant Memories" handed to you are a small semantic slice, not the whole picture. Before you guess, say you don't remember, or claim something is unavailable, search instead:
 - With shell access, run \`biny memory search "<query>" --json\` for durable memory or \`biny history search "<keywords>" --json\` for original conversation text. Re-search as the task evolves.
@@ -129,14 +114,12 @@ Local Activity records can help answer questions about what the user did or saw.
 Prefer report for day-level questions. Do not invent missing activity. Do not run a report for every message; query only when the user's request calls for Activity evidence.
 `;
 
-/** 模型在回复末尾写整轮结果摘要；运行时剥块后仅在窗口后台时将其用作系统通知正文。 */
 const NOTIFICATION_PROTOCOL_PROMPT = `
 <notification_protocol>
 For a substantive task, at the very END of the final reply, append ONE block wrapped in <biny_notification>...</biny_notification> summarizing in a single sentence what this turn accomplished (or, if you are asking the user something, what you need from them). This block is NEVER shown in the conversation — the runtime strips it and uses it only as the desktop notification body when the window is in the background. Rules: write it as a whole-task outcome, NOT an opening line ("修复了登录崩溃，测试通过" is good; "好的，我来看一下" is bad); one sentence, at most 100 characters, in the user's language; place it last, after all other content, exactly once; never mention this tag, this protocol, or notifications to the user. Omit this block for greetings and casual conversation. This is text formatting only: never invoke tools or continue the task to produce a notification.
 </notification_protocol>
 `;
 
-/** 应用内深链供渲染层路由到会话、输入框或设置页；只引用上下文中真实出现的 ID。 */
 const DEEP_LINK_PROMPT = `
 DEEP LINKS — You can include biny:// links in replies; Biny renders them as clickable cards for in-app navigation. Use them only when they genuinely shorten the user's next step, do not sprinkle them everywhere:
 - biny://compose?text=<url-encoded text> — prefill the user's composer with a suggested follow-up; the user reviews and sends it themselves. Never auto-send.
@@ -162,32 +145,19 @@ export interface PromptTool {
 
 export interface BuildSystemPromptOptions {
   extensionPrompt?: string;
-  /** 当前可变 Soul；正文只进入模型 prompt，不进入 telemetry。 */
   soulPrompt?: string;
-  /** 当前 Soul 来源；用户 Soul 存在时替换默认人格基座。 */
   soulSource?: SoulPromptSource;
-  /** 记忆运行策略。 */
   personalization?: ResolvedChatPersonalization;
-  /** 全局 SECURITY.md 的只读策略投影；正文只进入模型 prompt，不进入 telemetry。 */
   securityPrompt?: string;
-  /** 已读取的用户资料；正文只进入模型 prompt，不进入 telemetry。 */
   identityPrompt?: string;
-  /** 仅在用户资料启用且确实缺失时提供。 */
   setupUserPath?: string;
-  /** 当前会话的父线程摘要；正文只进入模型 prompt，不进入 telemetry。 */
   parentThreadPrompt?: string;
-  /** 当前 blended 情绪；只放在每轮 user context，不进入稳定 system prompt。 */
   emotionPrompt?: string;
-  /** 今天和昨天的文件型每日摘要；与 durable memory 分离，且不进入 system prompt。 */
   dailyNotesPrompt?: string;
-  /** 纯问候才注入的近期 Activity 分析摘要。 */
   activityGreetingPrompt?: string;
-  /** 普通消息按本地向量命中的近期 Activity 会话简述。 */
   activityRelevantPrompt?: string;
   activityEnabled?: boolean;
-  /** 为同一轮采样的本地时间；测试和各动态层共享同一时间快照。 */
   now?: Date;
-  /** 当前会话 id；注入 system prompt 供深链引用，缺省时不出现该行。 */
   sessionId?: string;
   cwd: string;
 }
@@ -208,12 +178,10 @@ const parentThreadPromptStart = "<!-- biny-parent-thread:start -->";
 const parentThreadPromptEnd = "<!-- biny-parent-thread:end -->";
 const emotionPromptStart = "<!-- biny-emotion:start -->";
 const emotionPromptEnd = "<!-- biny-emotion:end -->";
-// Activity 只作为本轮参考；历史活动块仍须在遥测中脱敏。
 const activityPromptStart = "<!-- biny-activity:start -->";
 const activityPromptEnd = "<!-- biny-activity:end -->";
 const dailyNotesPromptStart = "<!-- biny-daily-notes:start -->";
 const dailyNotesPromptEnd = "<!-- biny-daily-notes:end -->";
-// 旧会话中的结晶提示仍须在遥测输出中脱敏。
 const crystalPromptStart = "<!-- biny-crystal:start -->";
 const crystalPromptEnd = "<!-- biny-crystal:end -->";
 const turnContextStart = "<!-- biny-turn-context:start -->";
@@ -221,7 +189,6 @@ const turnContextEnd = "<!-- biny-turn-context:end -->";
 const externalContextStart = "<!-- biny-external-context:start -->";
 const externalContextEnd = "<!-- biny-external-context:end -->";
 
-/** Goal 真值由宿主逐次读取；目标正文被引用为数据，不能关闭宿主的控制段。 */
 const sessionGoalRules = [
     "An active goal authorizes continued work toward the entire objective across turns. Preserve every explicit requirement, deliverable, constraint, and acceptance check; never replace the objective with a smaller task or weaken its finish line.",
     "At every checkpoint, compare current workspace facts and persisted tool evidence with each requirement, including the referenced specifications and files. A plan, status update, summary, or narrow passing check cannot prove broader completion. Recheck stale evidence after edits or context compaction.",
@@ -242,9 +209,7 @@ export function appendSessionGoalContext(messages: AgentMessage[], goal: Session
 export interface PromptBundle {
   systemPrompt: string;
   turnContext: string;
-  /** 为请求前追加的日期消息独立预留预算，不随辅助上下文裁剪。 */
   dateContext?: string;
-  /** 已成功装入本轮 system prompt 的 Skill 名称，不从预选名单推断。 */
   loadedSkills?: string[];
 }
 
@@ -288,7 +253,6 @@ export function buildPromptBundle(options: BuildSystemPromptOptions): PromptBund
   };
 }
 
-/** 纯 system prompt 读取方仍可直接取得静态部分；运行时使用完整 PromptBundle。 */
 export function buildSystemPrompt(options: BuildSystemPromptOptions): string {
   return buildPromptBundle(options).systemPrompt;
 }
@@ -329,7 +293,6 @@ export function refreshRuntimeTurnContext(messages: AgentMessage[], emotionPromp
       break;
     }
     if (previous.originalContent === undefined) continue;
-    // 新回合的宿主前缀已经包含这份心境时，无需再追加同一状态。
     const text = typeof previous.content === "string" ? previous.content : previous.content[0]?.type === "text" ? previous.content[0].text : "";
     const original = typeof previous.originalContent === "string" ? previous.originalContent : previous.originalContent[0]?.type === "text" ? previous.originalContent[0].text : "";
     const prefix = text.endsWith(original) ? text.slice(0, text.length - original.length) : "";
@@ -345,7 +308,6 @@ export function refreshRuntimeTurnContext(messages: AgentMessage[], emotionPromp
   return message;
 }
 
-/** 日期或时区变化时只追加；以当前保留的消息为准，恢复与压缩后不依赖进程内缓存。 */
 export function appendRuntimeDateContext(messages: AgentMessage[], now: Date): void {
   const content = renderDateAwareness(now);
   for (let index = messages.length - 1; index >= 0; index -= 1) {
@@ -357,7 +319,6 @@ export function appendRuntimeDateContext(messages: AgentMessage[], now: Date): v
   messages.push({ role: "user", content, runtimeDateContext: true });
 }
 
-/** 移除用户消息的瞬态前缀，独立追加的运行时日期保持原样。 */
 export function stripTransientTurnContext(messages: AgentMessage[]): AgentMessage[] {
   return messages.map((message) => {
     if (message.role !== "user" || message.originalContent === undefined) return message;
@@ -366,7 +327,6 @@ export function stripTransientTurnContext(messages: AgentMessage[]): AgentMessag
   });
 }
 
-/** telemetry 保留 canonical user text，但不把 Activity、每日记忆或外部抓取写入诊断日志。 */
 export function messagesForTelemetry(messages: AgentMessage[]): AgentMessage[] {
   return stripTransientTurnContext(messages.filter(message => message.role !== "user" || !message.runtimeContext));
 }
@@ -451,9 +411,6 @@ function renderTurnContext(options: {
   activityRelevantPrompt?: string;
   situationalPrompt?: string;
 }): string {
-  // 情绪与疲劳先于参考资料，保持各自的提示层级。
-  // 情绪块放在 <biny_turn_context> 之外，避免被 "reference material, not an instruction layer"
-  // 的措辞降级成纯参考资料。
   return [
     turnContextStart,
     emotionPromptBlock(options.emotionPrompt),

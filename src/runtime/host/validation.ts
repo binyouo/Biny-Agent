@@ -1,9 +1,4 @@
 import { hasNativeMediaContent } from "../../attachments/input.js";
-/**
- * Runtime Host 请求输入与错误的纯解析层。
- *
- * 业务 Server 只接收这里返回的已验证值，不直接把 unknown 传给领域服务。
- */
 import { randomUUID } from "node:crypto";
 import type { AgentAttachment } from "../../agent/AgentSession.js";
 import { agentCapabilitySelectionSchema, type AgentCapabilitySelection } from "../../agent/capabilitySelection.js";
@@ -30,7 +25,6 @@ export function requiredString(value: unknown, name: string): string {
   return value;
 }
 
-/** Keep generic string validation strict; only native media can stand alone. */
 export function readPromptInput(value: unknown, attachments: AgentAttachment[]): string {
   if (typeof value !== "string" || (!value.trim() && !hasNativeMediaContent(attachments))) {
     throw new Error("Runtime Host field input must be a non-empty string.");
@@ -231,7 +225,6 @@ export function readAutomationCreateInput(payload: Record<string, unknown>): Aut
     expiresAt: optionalString(payload.expiresAt)
   };
 }
-
 
 export function assertAllowedKeys(record: Record<string, unknown>, allowed: readonly string[], label: string): void {
   const unexpected = Object.keys(record).find((key) => !allowed.includes(key));

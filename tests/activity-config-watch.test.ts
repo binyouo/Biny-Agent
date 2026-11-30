@@ -1,4 +1,3 @@
-/** 真实文件原子替换驱动采集配置更新，不启动系统截图，也不读取用户配置。 */
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -39,7 +38,6 @@ try {
   config.activity.enabled = true;
   await save();
   await waitFor(async () => (await starts()).length === 1);
-  // 配置变化重启录制，重新尝试原生截图；相同配置不重启。
   config.activity.sensitiveApplications = [...config.activity.sensitiveApplications, "test.private.app"];
   await save();
   await waitFor(async () => (await starts()).length === 2);
@@ -52,7 +50,6 @@ try {
   await waitFor(async () => service.snapshot().state === "error");
   await save();
   await waitFor(async () => (await starts()).length === 3);
-  // 反复切换真实子进程和配置监听，确认旧停止回调不会关掉新一代采集或重复启动。
   for (let cycle = 0; cycle < 20; cycle++) {
     config.activity.enabled = false;
     await save();

@@ -15,7 +15,7 @@ export class AppshotFeedback {
     try {
       const child = spawn("/usr/bin/afplay", ["-v", "0.7", "/System/Library/Components/CoreAudio.component/Contents/SharedSupport/SystemSounds/system/Shutter.aif"], { stdio: "ignore", detached: true });
       child.on("error", () => undefined); child.unref();
-    } catch { /* Feedback cannot prevent capture. */ }
+    } catch {}
   }
 
   async animate(main: BrowserWindow, frame: SourceFrame, bytes: Buffer, icon?: string, signal?: AbortSignal): Promise<boolean> {
@@ -28,7 +28,7 @@ export class AppshotFeedback {
         main.webContents.executeJavaScript("(() => { const form=document.querySelector('form.biny-composer'); if(!form)return null; const r=form.getBoundingClientRect(); if(r.width<80||r.height<40)return null; const list=form.querySelector('.biny-composer-attachments'); const last=list?.lastElementChild?.getBoundingClientRect(); if(list&&last){const area=list.getBoundingClientRect();let x=last.right+15,y=last.top+9;if(x+240>area.right){x=area.left+9;y=last.bottom+15}return {x,y,width:40,height:40}}const shift=window.innerHeight-r.bottom<80?69:34; return {x:r.left+21,y:r.top-shift+21,width:40,height:40}; })()") as Promise<Rect | null>,
         new Promise<null>(resolve => { timer = setTimeout(() => resolve(null), 300); })
       ]);
-    } catch { /* The attachment can still be delivered without a measured composer. */ }
+    } catch {}
     finally { if (timer) clearTimeout(timer); }
     if (this.closed || main.isDestroyed() || signal?.aborted) return false;
     const parent = main.getContentBounds();

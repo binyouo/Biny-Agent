@@ -31,7 +31,6 @@ export function applyRuntimeControlReceipt(projection: DesktopRuntimeProjection 
   const current: unknown = rows[index];
   if (!isRecord(current) || typeof current.revision !== "number" || current.revision >= receipt.row.revision) return projection;
   const nextRows = rows.slice();
-  // 回执是完整记录；不合并旧行，以免保留 authority 已移除的字段。
   nextRows[index] = receipt.row;
   return receipt.kind === "task"
     ? { ...projection, tasks: { ...taskPage, tasks: nextRows } }
@@ -39,7 +38,6 @@ export function applyRuntimeControlReceipt(projection: DesktopRuntimeProjection 
 }
 
 export function taskCancellationNeedsGraphRefresh(projection: DesktopRuntimeProjection | undefined, taskRunId: unknown): boolean {
-  // GraphSupervisor 为新派发任务使用 graph:<graphId>:<nodeId>；旧快照可能尚无节点关联。
   if (typeof taskRunId !== "string" || taskRunId.startsWith("graph:") || !Array.isArray(projection?.graphs)) return true;
   return projection.graphs.some(graph => !isRecord(graph) || !Array.isArray(graph.nodes)
     || graph.nodes.some(node => !isRecord(node) || node.taskRunId === taskRunId));

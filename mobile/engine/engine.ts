@@ -1,7 +1,3 @@
-/**
- * Biny iOS 协议引擎：在原生 App 的后台 WKWebView 中运行，复用 Biny 的远程连接与端到端加密实现。
- * Swift 通过 handle() 发送 JSON 命令，结果与主机推送经 post() 回到原生侧；引擎不持久化任何数据。
- */
 import { parseRemotePairingUrl, remotePairingUrl } from "../../src/remote/address.js";
 import type { RemoteDeviceInfo } from "../../src/remote/api.js";
 import { connectRemoteHost, type RemoteHostConnection, type RemoteRequestInput } from "../../src/remote/client.js";

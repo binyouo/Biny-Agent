@@ -1,8 +1,3 @@
-/**
- * Runtime Host 的本地生命周期与文件系统边界。
- *
- * 这里负责 endpoint、registration、owner lock 和候选进程，不装配 Agent 业务，也不处理请求协议。
- */
 import { createHash, randomUUID } from "node:crypto";
 import { spawn, type ChildProcess } from "node:child_process";
 import { constants, existsSync, readFileSync, promises as fs, type Stats } from "node:fs";
@@ -49,7 +44,6 @@ function captureStartupOutput(child: ChildProcess): void {
 function startupError(child: ChildProcess, reason: "timeout" | "process_exit", detail: number | null): RuntimeHostStartupError {
   const state = startupOutput.get(child);
   let output = state?.bytes.toString("utf8") ?? "";
-  // 丢弃截断后的首个残行，避免只剩密钥尾部而无法识别和脱敏。
   if (state?.truncated) output = output.includes("\n") ? output.slice(output.indexOf("\n") + 1) : "";
   output = redactSecrets(output).replace(/[\u0000-\u0008\u000b-\u001f\u007f]/gu, "").trim();
   return new RuntimeHostStartupError(reason, detail, {
@@ -80,7 +74,6 @@ export function runtimeHostPaths(
   const preferredDirectory = path.join(temporaryRoot, runtimeHostDirectoryName);
   const fallbackDirectory = path.join("/tmp", runtimeHostDirectoryName);
   const preferred = path.join(preferredDirectory, `${baseName}.sock`);
-  // macOS 的临时目录有时很深，Unix socket 路径过长会直接返回 ENAMETOOLONG。
   const directory = preferred.length <= maxUnixSocketPathLength ? preferredDirectory : fallbackDirectory;
   const endpoint = path.join(directory, `${baseName}.sock`);
   return {
@@ -95,18 +88,15 @@ export function spawnRuntimeHostProcess(
   persistenceRoot: string,
   options: RuntimeHostSpawnOptions
 ): ChildProcess {
-  // spawn 熔断：同一 workspace 连续即死达上限后拒绝再起新进程，把风暴拦在 spawn 之前。
   const endpoint = runtimeHostPaths(persistenceRoot).endpoint;
   const circuitError = runtimeHostSpawnCircuitFor(endpoint).failureError();
   if (circuitError) throw circuitError;
   const plan = runtimeHostLaunchPlan(persistenceRoot, options);
   const moduleRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../..");
   const child = spawn(plan.executable, plan.args, {
-    // Desktop 打包后的模块根可能是 app.asar 文件；源码 Node 入口仍需模块根解析 tsx。
     cwd: options.electronAppPath === undefined ? moduleRoot : path.resolve(options.workspaceRoot),
     detached: true,
     windowsHide: true,
-    // 控制 socket 可以重连；这条 IPC 仅代表启动者寿命，不能与业务连接混为一谈。
     stdio: ["ignore", "ignore", "pipe", "ipc"],
     env: plan.env
   });
@@ -127,7 +117,6 @@ export interface RuntimeHostLaunchPlan {
   env: NodeJS.ProcessEnv;
 }
 
-/** 共享可验证的启动边界；浏览器令牌只经私有 IPC，不进入 argv 或继承环境。 */
 export function runtimeHostLaunchPlan(
   persistenceRoot: string,
   options: RuntimeHostSpawnOptions,
@@ -155,7 +144,6 @@ export function runtimeHostLaunchPlan(
   if (options.electronAppPath !== undefined) {
     delete env.ELECTRON_RUN_AS_NODE;
     return {
-      // Chromium Helper 只能承载子进程；作为主进程启动会在 GPU/网络服务初始化后崩溃。
       executable: environment.execPath,
       args: [path.resolve(options.electronAppPath), "--biny-runtime-host", ...hostArgs],
       env
@@ -171,7 +159,6 @@ export function runtimeHostLaunchPlan(
   return { executable: environment.execPath, args: [...nodeArgs, ...hostArgs], env };
 }
 
-/** 加密凭据留在 Electron owner 内，Node 客户端只通过现有 Host 协议提交消息。 */
 export function desktopApplicationLaunch(configDir = globalConfigDir(), platform: NodeJS.Platform = process.platform): { executable: string; appPath: string } {
   const remembered = path.join(configDir, "desktop-host.json");
   if (existsSync(remembered)) {
@@ -200,7 +187,6 @@ export function desktopApplicationLaunch(configDir = globalConfigDir(), platform
   throw new Error("模型凭据保存在 Desktop 加密存储中，需要可启动的 Biny Desktop。开发工作区请先运行 pnpm build；安装后请打开一次 Biny Desktop 以登记启动位置。");
 }
 
-/** CLI 冷启动复用同一安装的 Electron，避免把加密凭据交给无法解密的 Node owner。 */
 export async function registerDesktopRuntimeHost(launch: { executable: string; appPath: string; configDir: string }): Promise<void> {
   await fs.mkdir(launch.configDir, { recursive: true });
   const target = path.join(launch.configDir, "desktop-host.json");
@@ -227,7 +213,6 @@ export async function waitForHostRegistration(
   const startedAt = Date.now();
   while (Date.now() - startedAt < timeoutMs) {
     if (child.exitCode !== null || child.signalCode !== null) {
-      // 进程起来后立刻退出（spawn-即死）：计入熔断，越限即抛终结错误停止 respawn。
       const failure = startupError(child, "process_exit", child.exitCode);
       circuit.recordFailure(failure);
       const circuitError = circuit.failureError();
@@ -237,7 +222,6 @@ export async function waitForHostRegistration(
     const registration = await readRegistration(runtimeHostPaths(persistenceRoot));
     if (registration) {
       if (isProcessAlive(registration.pid)) {
-        // host 真正 ready：清零连续失败计数。
         circuit.recordSuccess();
         return registration;
       }
@@ -252,8 +236,6 @@ export async function waitForHostRegistration(
     if (circuitError) throw circuitError;
     throw failure;
   }
-  // 候选进程可能仍存活但已经失去注册能力（例如加载 provider 卡死）。超时后必须回收
-  // 这个候选，否则每次重连都会留下一个 detached Host，最终与 launchd KeepAlive 叠加成进程风暴。
   const finalRegistration = await readRegistration(runtimeHostPaths(persistenceRoot));
   if (finalRegistration && isProcessAlive(finalRegistration.pid)) {
     circuit.recordSuccess();
@@ -267,7 +249,6 @@ export async function waitForHostRegistration(
   throw failure;
 }
 
-/** 超时候选只允许短暂优雅退出，随后强制回收；不会触碰 registration 中的其他 owner。 */
 export async function terminateSpawnedHost(child: ChildProcess, graceMs = 250): Promise<void> {
   if (child.exitCode !== null || child.signalCode !== null) return;
   try {
@@ -294,12 +275,9 @@ export async function terminateSpawnedHost(child: ChildProcess, graceMs = 250): 
       if (child.exitCode === null && child.signalCode === null) {
         try {
           child.kill("SIGKILL");
-        } catch {
-          // 子进程可能恰好在 kill 前退出；exit/error 事件会完成收尾。
-        }
+        } catch {}
       }
     }, graceMs);
-    // 正常情况下 SIGTERM/SIGKILL 很快产生 exit；最坏情况下也不能让候选回收阻塞主流程。
     const hardTimer = setTimeout(finish, Math.max(graceMs + 1_000, 1_000));
     child.once("exit", finish);
     child.once("error", finish);
@@ -400,8 +378,6 @@ export async function acquireHostLock(paths: RuntimeHostPaths, persistenceRoot: 
       throw alreadyRunningError(persistenceRoot);
     }
     if (lockStat && lockPid === undefined) {
-      // An absent/partial PID can mean that another process has just created the
-      // legacy marker and has not published its identity yet. Never infer staleness.
       throw new Error("Runtime Host lock exists without a valid owner PID; refusing to remove it.");
     }
     if (lockPid !== undefined && isProcessAlive(lockPid)) throw alreadyRunningError(persistenceRoot);
@@ -422,7 +398,6 @@ function alreadyRunningError(persistenceRoot: string): Error {
   return new Error(`Runtime Host is already running or starting for ${path.resolve(persistenceRoot)}.`);
 }
 
-/** The SQLite write transaction is the kernel-released, process-wide owner election gate. */
 async function acquireHostLockGate(paths: RuntimeHostPaths, persistenceRoot: string): Promise<RuntimeHostLock> {
   const databasePath = `${paths.lockPath}.authority.sqlite`;
   await ensurePrivateHostLockDatabase(databasePath);
@@ -431,7 +406,7 @@ async function acquireHostLockGate(paths: RuntimeHostPaths, persistenceRoot: str
     database.exec("BEGIN IMMEDIATE");
     database.exec("PRAGMA user_version = 1");
   } catch (error) {
-    try { database.exec("ROLLBACK"); } catch { /* BEGIN may not have succeeded. */ }
+    try { database.exec("ROLLBACK"); } catch {}
     database.close();
     if (isSqliteBusy(error)) throw new RuntimeHostLockBusyError(alreadyRunningError(persistenceRoot).message);
     throw error;
@@ -478,8 +453,6 @@ async function publishHostLock(lockPath: string, pid: number): Promise<void> {
     await handle.writeFile(`${String(pid)}\n`, "utf8");
     if (process.platform !== "win32") await handle.chmod(0o600);
     await handle.sync();
-    // link() publishes a fully written file and fails atomically if another
-    // implementation wins the legacy lock path while this owner is starting.
     await fs.link(temporaryPath, lockPath);
   } finally {
     await handle?.close().catch(() => undefined);
@@ -500,7 +473,6 @@ async function removeAbandonedHostLockTemps(paths: RuntimeHostPaths): Promise<vo
   }
 }
 
-/** lock 文件内容是 owner pid；可见的空文件不等于 stale，调用方必须 fail closed。 */
 export async function readLockPid(lockPath: string): Promise<number | undefined> {
   let handle: FileHandle | undefined;
   try {
@@ -594,8 +566,6 @@ export async function removeRegistration(registration: HostRegistration): Promis
     lockPath: registration.lockPath,
     rootHash: registration.rootHash
   });
-  // registration/lock/socket 都可能已被新 owner 接管；只删除仍能证明归属自己的文件，
-  // 否则旧 owner 退出时会删掉新 owner 的 endpoint，造成双 owner 之外的另一种断连。
   const ownsRegistration = current?.hostEpoch === registration.hostEpoch;
   const lockPid = await readLockPid(registration.lockPath);
   const ownsLock = lockPid === undefined || lockPid === registration.pid;

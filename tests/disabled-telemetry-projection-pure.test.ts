@@ -5,8 +5,6 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Execute only the real thinking yield/start call and pure projection/serialization
-// functions. No AgentSession imports, filesystem sink, provider, or Host is loaded.
 const root = process.env.BINY_TELEMETRY_SOURCE_ROOT ?? process.cwd();
 const sessionPath = process.env.BINY_TELEMETRY_SESSION_SOURCE ?? path.join(root, "src/agent/AgentSession.ts");
 const baselinePath = process.env.BINY_TELEMETRY_BASELINE;
@@ -50,7 +48,6 @@ function checkCalls(nodes: readonly ts.Node[], source: ts.SourceFile): void {
     }
     ts.forEachChild(node, visit);
   };
-  // The remaining redactSecrets chain contains String.replace calls rooted at value.
   const replaceRoot = (node: ts.Expression): boolean => ts.isIdentifier(node) && node.text === "value"
     || ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression)
       && node.expression.name.text === "replace" && replaceRoot(node.expression.expression);
@@ -167,8 +164,6 @@ function receiver(selected: Configuration, active = selected) {
 }
 async function verifyLines(f: ReturnType<typeof fixture>, selected: Configuration, label: string, input = { prompt: prompt as string | undefined, messages }): Promise<void> {
   const { prompt: selectedPrompt, messages: selectedMessages } = input;
-  // Locally the comparison executes the unchanged, independently mirrored producer.
-  // CI additionally checks the full serialized line via the unchanged real sink/helpers.
   const reference = fixture(baselineProgram ?? program);
   await reference.api.recordNativeTelemetry(selected, "/inert/workspace", {
     type: "start", provider: "fixture-provider", modelId: "fixture-model",

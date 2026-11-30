@@ -1,9 +1,3 @@
-/**
- * 后台文本任务的统一模型入口，复用模型设置事务与已有模型选择器。
- *
- * 布局沿用成熟的模型设置模式：标题与说明在上，选择器与测试按钮同行，
- * 测试结果以状态卡片展示；避免把动态状态混进说明文案后居中悬空。
- */
 import { useEffect, useRef, useState } from "react";
 import { useSettingsDraft } from "./SettingsDraftContext.js";
 import { SettingsModelPicker } from "./SettingsModelPicker.js";

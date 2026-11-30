@@ -140,7 +140,6 @@ async function fixture(
     });
     await saveConfigFile(globalRoot, globalConfig);
     await saveProjectSettings(workspace, project);
-    // 本组用例验证已生效的项目诊断命令如何与全局保存交互，因此先信任项目内容。
     await trustProject(workspace, globalRoot);
     const projectBytes = await fs.readFile(path.join(workspace, ".biny", "settings.json"), "utf8");
     const store = kind === "file"

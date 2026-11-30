@@ -1,4 +1,3 @@
-/** Nonregular pipes must reach the existing type check without waiting for a writer. */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 import { constants, promises as fs } from "node:fs";
@@ -45,8 +44,6 @@ function observePipeOpen(t: TestContext, target: string, abort?: AbortController
     if (String(args[0]) !== target) return originalOpen(...args);
     assert.equal(typeof args[1], "number");
     const flags = Number(args[1]);
-    // This guard prevents a regression test itself hanging; separate evidence
-    // demonstrates the original real blocking open and its controlled release.
     assert.ok(flags & constants.O_NONBLOCK, "unsupported-file checks must not issue a blocking FIFO open");
     assert.ok(flags & constants.O_NOFOLLOW, "retain final-component symlink protection");
     assert.equal(flags & (constants.O_WRONLY | constants.O_RDWR | constants.O_CREAT | constants.O_TRUNC | constants.O_APPEND), 0, "a read must not acquire write/create permissions");

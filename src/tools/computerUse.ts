@@ -68,8 +68,6 @@ function execution(call: ComputerToolCaller, method: string, args: Record<string
       const error = reply.errorCode;
       const image = reply.errorCode ? undefined : reply.images[0];
       const imageReturned = image ? context.onImage?.({ type: "image", mimeType: image.mimeType, data: image.dataBase64 }) === true : false;
-      // 无障碍树按行集交给模型：同样 301 个元素，紧凑 JSON 要 40KB，行集只要 12.7KB，
-      // 而观察是要反复做的。element_token 留在行首括号里，动作仍按 token 引用。
       const { elements, ...rest } = reply.data as { elements?: ElementLike[] } & Record<string, unknown>;
       const tree = renderElementTree(elements);
       return { ...rest, ...(tree ? { tree } : {}), error, imageReturned, ...(reply.images.length && !imageReturned ? { observationImageUnavailable: true, observationRequired: true, doNotRepeat: mutation } : {}) };

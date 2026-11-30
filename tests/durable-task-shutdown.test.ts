@@ -1,9 +1,3 @@
-/**
- * Real CommandRuntime task admission and Host restart, with only a filesystem
- * result-delivery gate and a synthetic model transport. Intended for normal CI.
- * Lifecycle observers call the original methods unchanged. No closure, store,
- * cancellation or lifecycle implementation is replaced by a fake.
- */
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import { syncBuiltinESMExports } from "node:module";
@@ -39,8 +33,6 @@ function holdWorkspaceStat(root: string, eligible: () => boolean) {
       const result = Reflect.apply(target, receiver, args) as Promise<unknown>;
       if (held || String(args[0]) !== root || !eligible()) return result;
       held = true;
-      // lstat has no AbortSignal parameter. Preserve its real result and delay
-      // only delivery, like a filesystem call already pending during shutdown.
       return result.then(async (metadata) => {
         entered.resolve();
         await released.promise;
@@ -62,7 +54,6 @@ await test("durable task shutdown ownership", { timeout: 90_000 }, async (suite)
   const originalFetch = globalThis.fetch;
   process.env.BINY_AGENT_DIR = path.join(isolated, "agent");
   try {
-    // Product imports occur only after all global persistence is isolated.
     const { defaultConfig } = await import("../src/config/schema.js");
     const { createInteractiveAgentHost } = await import("../src/runtime/InteractiveAgentRuntime.js");
     const { RuntimeHostServer } = await import("../src/runtime/host/server.js");
@@ -132,8 +123,6 @@ await test("durable task shutdown ownership", { timeout: 90_000 }, async (suite)
             lockPath: path.join(root, "unused-owner.lock"), rootHash: "test",
             hostEpoch: "test", token: "test", pid: process.pid, createdAt: new Date().toISOString()
           };
-          // This exercises the real Host constructor, registry and public restart
-          // method in process. No socket listener or process-election lock is needed.
           const host = action === "restart"
             ? new RuntimeHostServer(initial.runtime, commands, registration, { close: async () => undefined }, factory)
             : undefined;
@@ -157,7 +146,6 @@ await test("durable task shutdown ownership", { timeout: 90_000 }, async (suite)
               task: { prompt: "Must not be admitted during close", reportOnly: true }
             });
             taskCompletion = (await commands.startTaskRun(task.taskRunId)).completion;
-            // Observe rejection immediately, including the intentionally broken baseline.
             const outcome = taskCompletion.then(
               (value) => { closureSettled = true; return { value }; },
               (error: unknown) => { closureSettled = true; return { error }; }
@@ -173,14 +161,11 @@ await test("durable task shutdown ownership", { timeout: 90_000 }, async (suite)
             let shutdownSettled = false;
             shutdown = (host ? host.restartRuntime() : initial.runtime.close()).finally(() => { shutdownSettled = true; });
             void shutdown.catch(() => undefined);
-            // Observe the real scheduler close, then allow its caller's continuation
-            // to run. An abort-only fix would already enter agent.close here.
             await bounded(managerDrained.promise, "child scheduler shutdown");
             await new Promise<void>((resolve) => setImmediate(resolve));
             assert.equal(agentCloseStarted, false, "agent and recorder shutdown must wait for the task closure, not just its worker");
             assert.equal(shutdownSettled, false, "uninterruptible snapshot delivery still owns storage");
             assert.ok(commands.taskRuns.get(task.taskRunId), "the old store stays readable until its admitted closure settles");
-            // Admission must close even though the store intentionally remains usable.
             let lateError: unknown;
             try {
               const admitted = await commands.startTaskRun(late.taskRunId);

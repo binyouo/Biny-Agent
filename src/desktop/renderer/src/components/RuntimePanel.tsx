@@ -1,9 +1,3 @@
-/**
- * Desktop 后台运行面板。
- *
- * 面板只消费主进程提供的 projection，并通过统一 mutation 回调请求动作；它不读取
- * SQLite，也不持有 RuntimeHost。这样断线后刷新 projection 仍然是 authority 的结果。
- */
 import { useEffect, useState } from "react";
 import type { DesktopRuntimeMutation, DesktopRuntimeProjection } from "../../../protocol.js";
 import { useClosingPresence } from "../useClosingPresence.js";

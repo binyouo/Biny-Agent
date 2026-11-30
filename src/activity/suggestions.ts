@@ -1,9 +1,3 @@
-/**
- * Activity 新对话建议。
- *
- * 建议只从最近三天的已分析 session 生成，输入是分析层的项目、标题、描述和部分主题、亮点，
- * 不把截图/OCR 原文直接送给模型，统一使用配置选出的工具模型。
- */
 import type { AgentModel } from "../agent/core/types.js";
 import { generateNativeText, nativeJsonMessages, parseNativeJson } from "../llm/nativeJson.js";
 import type { ActivityStore } from "./store.js";

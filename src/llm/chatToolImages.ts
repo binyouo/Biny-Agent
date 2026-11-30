@@ -1,9 +1,7 @@
 import { wrapLanguageModel } from "ai";
 import type { LanguageModelV4, LanguageModelV4Prompt, LanguageModelV4TextPart, LanguageModelV4FilePart } from "@ai-sdk/provider";
 
-/** Chat Completions accepts images in user messages, not in tool-result text. */
 export function withChatToolImages(model: LanguageModelV4, supportsVision?: boolean): LanguageModelV4 {
-  // Preserve the existing non-visual route; this adapter does not grant vision capability.
   if (supportsVision === false) return model;
   return wrapLanguageModel({
     model,
@@ -14,7 +12,6 @@ export function withChatToolImages(model: LanguageModelV4, supportsVision?: bool
   });
 }
 
-/** Request-only projection: keep result batches contiguous and leave canonical messages untouched. */
 export function projectChatToolImages(prompt: LanguageModelV4Prompt): LanguageModelV4Prompt {
   const projected: LanguageModelV4Prompt = [];
   let images: Array<LanguageModelV4TextPart | LanguageModelV4FilePart> = [];

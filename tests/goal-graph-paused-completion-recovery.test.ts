@@ -1,7 +1,3 @@
-/**
- * Paused report recovery through real PlanStart, TaskClosure and persistent stores.
- * The companion Host crash regression covers the public RPC/process boundary.
- */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -42,7 +38,6 @@ for (const control of ["complete", "missing-output", "pause-before-projection"] 
     const taskRunId = `graph:${graph.graphId}:${first.nodeId}`;
     tasks.create({ taskRunId, task: first.intent, parentRunId: `graph:${graph.graphId}` });
     assert.ok(graphs.claimIntent(graph.graphId, first.nodeId, "before-crash", taskRunId));
-    // Missing-output is a negative persisted-evidence control, not the crash reproduction.
     const missingAttempt = control === "missing-output" ? tasks.createAttempt(taskRunId) : undefined;
     if (missingAttempt) {
       tasks.transition(taskRunId, "completed", { attemptId: missingAttempt.attemptId });
@@ -60,8 +55,6 @@ for (const control of ["complete", "missing-output", "pause-before-projection"] 
     const completed = tasks.get(taskRunId)!;
     assert.equal(completed.status, "completed");
     assert.equal(graphs.inspectGraph(graph.graphId).nodes[0]?.status, "running");
-    // Production has exactly this durable cut before executeNode projects result.
-    // Do not invoke projectTaskClosure; close/reopen only the stores.
     graphs.close(); tasks.close(); authority.close();
     authority = await RuntimeEventAuthority.open(root, { backfillLegacySessions: false });
     graphs = await GoalGraphStore.open(root, authority);
@@ -86,8 +79,6 @@ for (const control of ["complete", "missing-output", "pause-before-projection"] 
     assert.equal(graphs.inspectGraph(graph.graphId).nodes[0]?.status, "running");
     assert.equal(downstreamWorkerCalls, 0);
     graphs.resumeGraph(graph.graphId);
-    // Enqueue before entering tick without yielding first: it lands while
-    // completed-report reconciliation awaits, and is also valid on the baseline.
     if (control === "pause-before-projection") queueMicrotask(() => graphs.pauseGraph(graph.graphId));
     const done = (): boolean => {
       const current = graphs.inspectGraph(graph.graphId);
@@ -119,8 +110,6 @@ for (const control of ["complete", "missing-output", "pause-before-projection"] 
     assert.deepEqual(tasks.get(taskRunId)?.attempts, completed.attempts);
   } finally {
     supervisor?.stop();
-    // Runtime completions in this fixture are immediate; join every scheduled closure
-    // before closing its stores, including assertion-failure paths.
     while (supervisor?.hasActiveWork()) await new Promise<void>((resolve) => setImmediate(resolve));
     graphs.close(); tasks.close(); authority.close();
     await rm(root, { recursive: true, force: true });
@@ -170,7 +159,6 @@ test("ordinary pause/resume does not reconcile a still-active report Worker", { 
     await supervisor.tick();
     assert.deepEqual(graphs.inspectGraph(graphId).nodes[0], before);
     assert.equal(calls, 1);
-    // Keep the required downstream node dormant while the existing A finishes.
     graphs.pauseGraph(graphId);
     release();
     const deadline = Date.now() + 2_000;

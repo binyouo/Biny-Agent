@@ -219,7 +219,6 @@ async function testProjectOverridesAndGlobalPersistence(): Promise<void> {
     assert.equal(effective.context.compaction.keepRecentTokens, 8_192);
     assert.equal(effective.context.compaction.maxSummaryTokens, 1_024);
     assert.deepEqual(effective.context.identity, defaultConfig.context.identity);
-    // 个性化和记忆策略只从全局配置与会话设置读取。
     assert.equal(effective.context.memory.maxRecalled, defaultConfig.context.memory.maxRecalled);
     assert.equal(effective.sandbox.mode, "workspace-write");
 
@@ -765,13 +764,11 @@ async function testMacKeychainCredentialStoreCachesReads(): Promise<void> {
     return { stdout: "" };
   });
 
-  // 第一次读会 fork security；之后命中进程内缓存，不再产生子进程——这是设置保存提速的关键。
   assert.equal(await store.get("provider:cached:apiKey"), "cached-secret");
   assert.equal(await store.get("provider:cached:apiKey"), "cached-secret");
   assert.equal(await store.get("provider:cached:apiKey"), "cached-secret");
   assert.equal(findCalls, 1, "重复读取同一 account 必须命中缓存，不应重复 fork security");
 
-  // set/delete 之后缓存同步，下一读反映最新值。
   await store.set("provider:cached:apiKey", "rotated-secret");
   assert.equal(await store.get("provider:cached:apiKey"), "rotated-secret");
   assert.equal(findCalls, 1, "set 之后应直接命中更新后的缓存");
@@ -782,7 +779,6 @@ async function testMacKeychainCredentialStoreCachesReads(): Promise<void> {
 async function testOldActivityEmbeddingConfigIsRejected(): Promise<void> {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "biny-config-activity-embedding-"));
   try {
-    // 复刻历史文件形态：配置已版本化，但嵌入字段还留在 activity.*（版本门内迁移够不到）。
     const document = JSON.parse(JSON.stringify(defaultConfig)) as Record<string, any>;
     document.format = "biny-config";
     document.configVersion = 1;
@@ -814,7 +810,6 @@ async function testOldMemoryPolicyConfigIsRejected(): Promise<void> {
       driftDetection: true,
       proactivePrompts: false
     };
-    // 旧版记忆策略的向量生命周期字段（806cb2d 前的 schema）仍可能留在存量配置里。
     document.context.memory.similarityThresholds = { memory: 0.2, activity: 0.3 };
     document.context.memory.dedupAcrossUserIds = false;
     await fs.mkdir(root, { recursive: true });

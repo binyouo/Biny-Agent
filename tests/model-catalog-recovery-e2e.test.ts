@@ -1,4 +1,3 @@
-/** 目录来源升级后，真实回合须恢复当前端点容量，再记录预算；旧缓存隔离测试未覆盖发送链路。 */
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -58,7 +57,6 @@ for (const mode of ["unknown", "supported", "disabled"] as const) test(`旧目�
       heartbeat: { ...defaultConfig.heartbeat, enabled: false }
     });
     const modelsStore = new FileModelsStore();
-    // 旧目录无法区分服务商声明的 false 与 Biny 补出的 false，按历史键格式构造落盘数据。
     const provider = config.providers.gateway!;
     const legacyIdentity = legacyVersion === "v2" ? `${provider.type}\u0000${provider.baseUrl}`
       : JSON.stringify([provider.type, provider.protocol ?? null, provider.baseUrl]);
@@ -94,7 +92,6 @@ for (const mode of ["unknown", "supported", "disabled"] as const) test(`旧目�
       for (const input of inputs) assert.deepEqual(input.attachments, [reference]);
       return;
     }
-    // user_message 先保存上一轮预算；本轮组装后的预算由 assistant contextState 持久化。
     const replies = events.filter(e => e.type === "assistant_message" && e.content === "Done.");
     assert.equal(replies.length, 2);
     for (const reply of replies) {

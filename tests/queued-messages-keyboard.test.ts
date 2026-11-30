@@ -1,4 +1,3 @@
-/** 排队消息键盘重排的 DOM 回归；视觉验收由用户完成。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

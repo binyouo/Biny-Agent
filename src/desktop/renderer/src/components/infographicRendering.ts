@@ -1,4 +1,3 @@
-/** 信息图只接收 DSL 与静态资源，第三方原始 SVG 不进入聊天正文。 */
 import type { Data, InfographicOptions, ItemDatum } from "@antv/infographic";
 import createDOMPurify from "dompurify";
 
@@ -9,7 +8,6 @@ let libraryPromise: Promise<typeof import("@antv/infographic")> | undefined;
 
 async function infographicLibrary() {
   return libraryPromise ??= import("@antv/infographic").then(library => {
-    // 图形字体使用已有系统字体；库默认会向 head 插入所有注册字体的远程 CSS。
     for (const font of library.getFonts()) library.registerFont({ ...font, fontFamily: font.fontFamily.replace(/^(['"])(.*)\1$/u, "$2"), fontWeight: {} });
     library.setDefaultFont("sans-serif");
     return library;
@@ -34,7 +32,6 @@ export function normalizeInfographicSource(source: string): string {
   return result.join("\n");
 }
 
-/** 净化 SVG 图形，栅格资源只允许已读取并有界的内联图片。 */
 export async function sanitizeInfographicSvg(source: string): Promise<string> {
   const { sanitizeDiagramSvg } = await import("./diagram/diagramRendering.js");
   const parsed = new DOMParser().parseFromString(source, "image/svg+xml");
@@ -204,7 +201,6 @@ export async function renderInfographic(code: string, width: number, theme: Info
       const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("信息图渲染超时")), 1_000); });
       const aborted = new Promise<never>((_, reject) => { onAbort = () => reject(signal.reason); signal.addEventListener("abort", onAbort, { once: true }); if (signal.aborted) onAbort(); });
       await Promise.race([loaded, timeout, aborted]);
-      // 同一原始节点经净化后才参与尺寸测量，让库的 DOM 观察器正常收尾。
       const safe = new DOMParser().parseFromString(await sanitizeInfographicSvg(svg.outerHTML), "image/svg+xml").documentElement;
       for (const attribute of Array.from(svg.attributes)) svg.removeAttributeNode(attribute);
       for (const attribute of Array.from(safe.attributes)) svg.setAttribute(attribute.name, attribute.value);
@@ -218,7 +214,6 @@ export async function renderInfographic(code: string, width: number, theme: Info
       instance.off("loaded", complete);
       const abandoned = staging.querySelector("svg");
       if (abandoned && !staging.isConnected) {
-        // 库的观察器只在原始 SVG 接入文档时收尾；取消时接入空白节点再销毁。
         for (const attribute of Array.from(abandoned.attributes)) abandoned.removeAttributeNode(attribute);
         abandoned.setAttribute("xmlns", "http://www.w3.org/2000/svg");
         abandoned.setAttribute("width", "40");
@@ -230,7 +225,6 @@ export async function renderInfographic(code: string, width: number, theme: Info
     }
   };
   try {
-    // 解析器提供模板、设计和数据；容器、主动属性、编辑和主题控制由展示层持有。
     await stage(() => instance.render({ template: parsed.options.template, design: parsed.options.design, data }));
     await stage(() => instance.update(themeOptions));
     const svg = staging.querySelector("svg");
@@ -241,7 +235,6 @@ export async function renderInfographic(code: string, width: number, theme: Info
   } finally { instance.destroy(); staging.remove(); }
 }
 
-/** 静态文字图形使用内联 SVG 地址绘制，两倍像素并限制极端画布尺寸。 */
 export async function infographicPng(diagram: RenderedInfographic, signal: AbortSignal): Promise<Blob> {
   signal.throwIfAborted();
   const library = await infographicLibrary();

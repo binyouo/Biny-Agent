@@ -15,7 +15,6 @@ type RtkShell = "posix" | "pwsh" | "powershell";
 
 const compressibleCommands = new Set(["git", "npm", "pnpm", "cargo", "rg", "grep", "find", "ls", "tree", "cat", "tsc", "eslint", "vitest", "pytest", "curl", "wget", "docker", "pip"]);
 
-/** 只接受单条命令；带引号的字面参数可用，Shell 展开与机器输出保持原样。 */
 function splitRtkCommand(command: string, shell: RtkShell): { prefix: string; invocation: string } {
   const prefix = shell === "posix" ? command.match(/^(?:\s*[A-Za-z_][A-Za-z0-9_]*=(?:'[^']*'|"[^"]*"|[^\s'"\\]+)+\s+)+/u)?.[0] ?? "" : "";
   return { prefix, invocation: command.slice(prefix.length).trim() };
@@ -36,7 +35,6 @@ export function rtkCommand(command: string, executable: string, shell: RtkShell 
   const args = tokens.slice(1).map(token => token.replace(/^['"]|['"]$/gu, ""));
   if (args.some(arg => /^(?:--(?:porcelain|short|format|pretty|numstat|name-only|name-status|raw|binary|output|json|reporter|null|files|count)|-[zsU])/u.test(arg))) return undefined;
   if ((tokens[0] === "rg" || tokens[0] === "grep") && args.some(arg => /^-(?:[clm]|-[a-z-]*(?:count|files|null))/u.test(arg))) return undefined;
-  // 已知会改变原命令含义的别名不交给压缩器，例如把 Jest 替换成 Vitest。
   if (tokens[0] === "git" && !["status", "diff", "log", "show"].includes(tokens[1] ?? "")) return undefined;
   const binary = `'${executable.replaceAll("'", "'\\''")}'`;
   return shell === "posix" ? `${prefix}${binary} ${invocation}` : `& '${executable.replaceAll("'", "''")}' ${invocation}`;
@@ -60,7 +58,6 @@ export async function findRtk(): Promise<{ path?: string; version?: string; reas
   return { reason: reason ?? `未安装 ${supportedRtkVersion}` };
 }
 
-/** 每个命令独立统计库，避免并发命令或其他应用的记录混入本次结果。 */
 export async function prepareRtk(command: string, shell: RtkShell = "posix"): Promise<{
   command: string;
   env?: Record<string, string>;
@@ -87,7 +84,6 @@ export async function prepareRtk(command: string, shell: RtkShell = "posix"): Pr
       : `& '${executable.path.replaceAll("'", "''")}' ${rewritten.slice(4)}`,
     env: { RTK_DB_PATH: database, RTK_TEE: "0" },
     readReceipt() {
-      // 只读打开：没有记录就是未取得计量，不能创建空库伪装成零节省。
       const db = new DatabaseSync(database, { readOnly: true });
       try {
         const rows = db.prepare("SELECT input_tokens, output_tokens FROM commands").all();

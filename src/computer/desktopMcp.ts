@@ -32,7 +32,6 @@ export function attachNativeComputerMcp(host: McpToolHost): Promise<void> {
         const failures: unknown[] = [];
         try { await client.close(); } catch (error) { failures.push(error); }
         try { await server.close(); } catch (error) { failures.push(error); }
-        // daemon 由多个客户端共用；会话退出只断开自己的 driver，不终止其他会话的进程。
         try { driver.detach(); } catch (error) { failures.push(error); }
         if (failures.length) throw new AggregateError(failures, "Native Computer Use session cleanup failed.");
       })();

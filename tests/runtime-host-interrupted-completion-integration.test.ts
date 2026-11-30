@@ -1,5 +1,4 @@
 import { readyHostClient } from "./helpers/readyHostClient.js";
-/** CI-only production client/JSONL integration; in-memory sockets, no Host or model execution. */
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import net from "node:net";
@@ -69,7 +68,7 @@ async function fixture(t: TestContext, scenario: Scenario) {
         if (scenario === "success") reply(ids);
         else if (scenario === "empty") reply(undefined);
         else if (scenario === "nontransient") transport.deliver({ kind: "response", requestId: frame.requestId, ok: false, error: "Cannot continue while busy." });
-        else transport.destroy(); // Real client close callback creates the transient RPC error.
+        else transport.destroy();
       } else if (frame.operation === "run.inspect") {
         if (scenario === "absent") reply(undefined);
         else if (scenario === "ownerless") reply({ runId: ids.runId });
@@ -93,8 +92,6 @@ async function fixture(t: TestContext, scenario: Scenario) {
   const originalCreate = internal.createCompletion.bind(client);
   t.mock.method(internal, "createCompletion", (runId: string) => {
     completion = originalCreate(runId);
-    // Test-only safety observer deliberately bypasses the product catch spy. It
-    // prevents baseline failure from escaping node:test, without making it pass.
     safetyObservation = Promise.prototype.then.call(completion,
       (value: AgentRunOutcome) => { settled = { value }; },
       (error: unknown) => { settled = { error }; }) as Promise<void>;
@@ -129,7 +126,6 @@ for (const scenario of ["absent", "ownerless", "inactive", "close", "terminal", 
     const observersBeforeSettlement = f.observers();
     if (scenario === "close") await f.client.close();
     else {
-      // Reconnect transport deterministically; omit discovery/spawn/filesystem.
       await f.internal.openSocket();
       await f.internal.recoverCompletions();
       if (scenario === "active") {
@@ -166,8 +162,6 @@ for (const scenario of ["success", "empty", "nontransient"] as const) {
         assert.deepEqual(await handle?.completion, outcome);
       } else {
         assert.equal(handle, undefined); assert.equal(f.internal.completions.size, 0);
-        // Undefined results intentionally leave an inaccessible never-settled
-        // Promise; do not await this test's safety observation in cleanup.
         const pending = f.completion();
         assert.ok(pending);
       }

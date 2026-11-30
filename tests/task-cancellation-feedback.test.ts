@@ -27,7 +27,6 @@ for (const status of ["created", "queued", "running", "verifying"] as const) {
       assert.equal(cancelled.attempts.length, before.attempts.length, "cancellation must not create an Attempt");
       assert.deepEqual(cancelled.attempts.at(-1)?.artifacts, before.attempts.at(-1)?.artifacts);
       assert.deepEqual(commands.subagents!.listSnapshots(), [], "readers must not cause a Worker to be started");
-      // 同步取消提交后，等待者应在下一轮事件循环前得到持久终态，不依赖等待超时。
       assert.deepEqual(await Promise.race([Promise.all([waiting, laterRevision]), setImmediate("still waiting")]), [cancelled, cancelled]);
       const authority = await RuntimeEventAuthority.openReadOnly(root);
       assert.ok(authority);

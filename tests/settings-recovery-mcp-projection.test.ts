@@ -18,8 +18,6 @@ import { DesktopStateStore } from "../src/desktop/electron/main/DesktopStateStor
 import { DesktopSettingsTransaction } from "../src/desktop/electron/main/DesktopSettingsTransaction.js";
 import { InMemoryModelsStore } from "../src/llm/ModelsStore.js";
 
-// Real config/manager/transaction methods with temporary files and an in-memory
-// credential store only. No Runtime, OS Keychain, or provider request is started.
 let networkAttempts = 0;
 const originalFetch = globalThis.fetch;
 after(() => { globalThis.fetch = originalFetch; assert.equal(networkAttempts, 0); });
@@ -119,7 +117,6 @@ async function setup(root: string) {
     rollbackPendingSettingsConfig: manager.rollbackPendingSettingsConfig.bind(manager),
     rollbackSettingsChat: manager.rollbackSettingsChat.bind(manager),
     consumeSettingsCredentials: manager.consumeSettingsCredentials.bind(manager)
-    // Do not launch derived runtime refresh work in this bounded file audit.
   };
   const captured: Array<{ envPresent: boolean; headerPresent: boolean; providerPresent: boolean; mode: number; payloadPath: string; before: AgentConfig; after: AgentConfig }> = [];
   class ProbeTransaction extends DesktopSettingsTransaction {
@@ -221,8 +218,6 @@ for (const legacyPayload of [false, true]) {
       assert.equal((await fs.stat(payloadPath)).mode & 0o777, 0o600);
       assert.equal((await f.store.load(f.workspace)).chat.temperature, 0.3);
       if (legacyPayload) {
-        // Simulate bytes produced by an older writer. No production parser or
-        // validator is replaced: the coordinator verifies this fixture's hash.
         const payload = JSON.parse(raw) as { config: { before: AgentConfig; after: AgentConfig } };
         for (const key of ["before", "after"] as const) {
           const original = structuredClone(payload.config[key]);

@@ -13,9 +13,6 @@ import { agentDir } from "../../src/session/store.js";
 import { assertExactEvents, assertLegalAggregate, bashReplayEvents, createReplayFixture,
   replaySessionId, terminalReplayEvent, type ReplayInternals } from "./host-replay-backpressure-fixture.js";
 
-// Real same-process Host/client Unix sockets and the raw journal. The test never
-// pauses/throttles either peer, replaces socket.write, emits drain, shrinks the
-// production buffer cap, or requires an OS-specific kernel buffer capacity.
 function observeTransport(internals: ReplayInternals) {
   const observations: Array<{ socket: Socket; backpressuredSends: number; drains: number; aggregateOverflow: boolean;
     individualOversize: boolean; maxBufferedBytes: number; sentEventSequences: number[] }> = [];
@@ -63,16 +60,12 @@ async function connectAndCheck(
     const confirmedAggregateOverflow = observed.some((entry) => entry.aggregateOverflow && !entry.individualOversize);
     t.diagnostic(`${stage}: connect failed; confirmed aggregate writer overflow=${confirmedAggregateOverflow}; `
       + `observed backpressure=${observed.reduce((sum, entry) => sum + entry.backpressuredSends, 0)}`);
-    // A timeout, bad endpoint, denied socket, dependency failure or handshake
-    // mismatch is fixture/environment failure, never evidence of the target bug.
     if (!confirmedAggregateOverflow) throw new Error(`${stage}: setup or connection failure, not diagnosed aggregate replay overflow`, { cause: error });
     throw new Error(`${stage}: legal aggregate replay destroyed a healthy Unix connection at the unchanged writer budget`, { cause: error });
   }
   clients.push(client);
   const initialSocket = (client as unknown as { socket: Socket }).socket;
   const updates: AgentRuntimeUpdate[] = [];
-  // Initial replay is buffered for the focused listener. subscribeAllRuntimeEvents
-  // would miss that backlog and would make this a misleading empty assertion.
   const stop = client.subscribe((update) => updates.push(update));
   try {
     assert.equal((await client.listRuntimeSessions())[0]?.sessionId, replaySessionId);

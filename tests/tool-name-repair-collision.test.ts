@@ -5,9 +5,6 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Read product sources as text; never import the product, AI SDK or MCP SDK.
-// The allowlist evaluates only pure name/argument helpers and the repair hook.
-// MCP construction, registry, permissions, host, transport and execution do not run.
 const root = new URL("../", import.meta.url);
 function sourceFile(path: string): ts.SourceFile {
   return ts.createSourceFile(path, readFileSync(new URL(path, root), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -32,8 +29,6 @@ function extract(source: ts.SourceFile, functions: readonly string[], constants:
 const mcpSource = sourceFile("src/extensions/mcp.ts");
 const createMcpTool = namedFunction(mcpSource, "createMcpTool");
 assert.ok(createMcpTool.body);
-// Extract the actual naming statements, not a handwritten approximation of
-// sanitization, prefixing, reservation checks or lossless/hash branch choice.
 const namingVariables = ["serverPart", "toolPart", "baseName", "reserved", "name"];
 const namingStatements = createMcpTool.body.statements.filter((node): node is ts.VariableStatement => ts.isVariableStatement(node)
   && node.declarationList.declarations.some(declaration => ts.isIdentifier(declaration.name) && namingVariables.includes(declaration.name.text)));
@@ -115,8 +110,6 @@ test("actual prompt-cache ordering puts the underscore candidate last", () => {
   }) as (left: string, right: string) => number;
   assert.deepEqual([...pair].sort(compare), pair);
   assert.deepEqual([...pair].reverse().sort(compare), pair);
-  // This models the actual order only. Reverse-order repair cases below are
-  // generic order-independence checks, not an assertion about MCP discovery.
 });
 
 for (const names of [pair, [...pair].reverse()]) {

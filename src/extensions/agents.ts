@@ -1,12 +1,3 @@
-/**
- * 具名子代理定义模块。
- *
- * 每个定义是一个带 YAML frontmatter 的 markdown 文件：frontmatter 提供
- * name/description/tools/model/runtime/isolation 元数据，正文即该子代理的附加 system prompt。
- * 项目定义放在 extensions.subagent.agentPaths（默认 .biny/agents），全局定义放在
- * ~/.config/biny/agents，项目级同名覆盖全局。定义在每次委派时重新读取，
- * 允许会话期间编辑生效。
- */
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -22,25 +13,19 @@ export type SubagentDefinitionScope = "project" | "global";
 export interface SubagentDefinition {
   name: string;
   description: string;
-  /** 定义正文，作为子代理的附加 system prompt。 */
   prompt: string;
-  /** frontmatter tools 声明的工具子集；省略表示使用全局 allowedTools。 */
   tools?: string[];
-  /** 内置与 ACP 使用 Biny 模型别名；直接 CLI 使用原始模型 ID。 */
   model?: string;
   runtime?: "auto" | "builtin" | "codex" | "claude-code" | "acp";
   isolation?: "worktree";
   scope: SubagentDefinitionScope;
-  /** 展示路径：项目定义为 workspace 相对路径，全局定义以 ~ 开头。 */
   path: string;
   filePath: string;
 }
 
 export interface LoadSubagentDefinitionsOptions {
   workspaceRoot: string;
-  /** workspace 相对目录，来自 extensions.subagent.agentPaths。 */
   projectPaths: string[];
-  /** 全局定义目录；默认 ~/.config/biny/agents。 */
   globalRoot?: string;
 }
 
@@ -55,16 +40,13 @@ export async function loadSubagentDefinitions(options: LoadSubagentDefinitionsOp
     await collectDefinitions(definitions, usedNames, canonicalWorkspace, directory, "project");
   }
 
-  // 全局定义在项目定义之后加载，同名时项目级优先。全局目录异常只放弃全局定义。
   const globalRoot = options.globalRoot ?? path.join(globalConfigDir(), "agents");
   try {
     const canonicalGlobalRoot = await resolveGlobalAgentRoot(globalRoot);
     if (canonicalGlobalRoot) {
       await collectDefinitions(definitions, usedNames, canonicalGlobalRoot, canonicalGlobalRoot, "global");
     }
-  } catch {
-    // 共享目录里的软链/权限问题不能阻止工作区启动；项目内路径仍保持硬失败。
-  }
+  } catch {}
   return definitions;
 }
 
@@ -74,7 +56,6 @@ export function findSubagentDefinition(definitions: readonly SubagentDefinition[
     ?? definitions.find((definition) => definition.name.toLowerCase() === requested.toLowerCase());
 }
 
-/** system prompt 里的具名子代理元数据段（正文不进入主上下文，保持渐进披露）。 */
 export function buildSubagentDefinitionsPrompt(definitions: readonly SubagentDefinition[]): string {
   if (!definitions.length) return "";
   return [
@@ -106,7 +87,6 @@ async function collectDefinitions(
   } catch {
     return;
   }
-  // 只认目录下第一层的 *.md，不递归，避免把附属文档误当定义。
   const files = entries
     .filter((entry) => entry.isFile() && entry.name.toLowerCase().endsWith(".md"))
     .map((entry) => entry.name)
@@ -125,7 +105,6 @@ async function readDefinition(rootPath: string, filePath: string, scope: Subagen
   try {
     content = await readBoundedRegularFile(rootPath, filePath, maxAgentFileBytes);
   } catch {
-    // 单个异常定义（软链/硬链/越界/超限）直接跳过，不拖垮其余定义。
     return undefined;
   }
   return parseDefinition(content, rootPath, filePath, scope);
@@ -136,7 +115,6 @@ function parseDefinition(content: string, rootPath: string, filePath: string, sc
   const name = normalizeAgentName(frontmatter.name ?? path.basename(filePath, path.extname(filePath)));
   const description = (frontmatter.description ?? "").trim();
   const prompt = body.trim();
-  // 没有 description 或正文的定义视为无效。
   if (!name || !description || !prompt) return undefined;
   if (frontmatter.runtime && !parseRuntime(frontmatter.runtime)) throw new Error(`Invalid subagent runtime: ${frontmatter.runtime}`);
   if (frontmatter.isolation && frontmatter.isolation !== "worktree") throw new Error(`Invalid subagent isolation: ${frontmatter.isolation}`);
@@ -209,7 +187,6 @@ function splitAgentFrontmatter(content: string): { frontmatter: AgentFrontmatter
   if (closing === -1) return { frontmatter: {}, body: content };
   const closingLineEnd = content.indexOf("\n", closing + 1);
   const lines = content.slice(firstLineEnd + 1, closing).split("\n");
-  // 只有 fence 之间全部是 "key: value" 才当 frontmatter，避免误吞以分割线开头的正文。
   if (!lines.every((line) => !line.trim() || /^\s*[A-Za-z0-9_-]+\s*:/.test(line))) {
     return { frontmatter: {}, body: content };
   }
@@ -268,7 +245,6 @@ async function resolveProjectAgentDirectory(rootPath: string, configuredPath: st
   }
 }
 
-/** 全局根目录允许经符号链接到达（如 macOS 的 /tmp），目录内部仍禁止软链文件。 */
 async function resolveGlobalAgentRoot(globalRoot: string): Promise<string | undefined> {
   try {
     const canonical = await fs.realpath(path.resolve(globalRoot));

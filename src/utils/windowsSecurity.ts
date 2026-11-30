@@ -1,7 +1,6 @@
 import { execFile } from "node:child_process";
 import path from "node:path";
 
-/** Windows 没有 POSIX mode；本地控制端点和凭据目录必须用 DACL 限制到当前账号。 */
 export async function restrictWindowsPathAccess(target: string, kind: "directory" | "file" | "pipe"): Promise<void> {
   if (kind === "pipe" && !/^\\\\\.\\pipe\\[^\\/\0]+$/iu.test(target)) throw new Error("Local IPC access requires a local named pipe.");
   const systemRoot = process.env.SystemRoot ?? process.env.SYSTEMROOT;

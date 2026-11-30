@@ -203,42 +203,29 @@ export interface AgentSessionOptions {
   configStore?: AgentConfigStore;
   config: AgentConfig;
   model?: AgentModel;
-  /** Activity 本地嵌入边界；宿主可共享已加载运行时，测试可注入协议 fake。 */
   getActivityEmbeddingRuntime?: (signal?: AbortSignal) => Promise<EmbeddingModelRuntime | undefined>;
   toolRegistry: ToolRegistry;
   permissionManager: PermissionManager;
   recorder: SessionRecorder;
-  /** 旧 recorder 被放弃时，由装配层收回该会话的外部资源。 */
   releaseSessionResources?: () => Promise<void>;
   modelManager?: ModelManager;
   skillPrompt?: string | ((selection?: AgentCapabilitySelection["skills"], runId?: string) => string | undefined | Promise<string | undefined>);
   skillNames?: (selection?: AgentCapabilitySelection["skills"], runId?: string) => string[];
-  /** 具名子代理定义元数据段（Task 可用的 agent 列表）。 */
   subagentPrompt?: string;
   skillPaths?: string[] | ((selection?: AgentCapabilitySelection["skills"], runId?: string) => string[]);
   selectCapabilities?: (input: CapabilityPreselectionInput, runId?: string) => Promise<AgentCapabilitySelection>;
   prepareToolDiscovery?: AgentRuntimeContext["prepareToolDiscovery"];
-  /** MCP 服务器 initialize 返回的 instructions 汇总；重连后会变化，因此每回合实时读取。 */
   mcpPrompt?: () => string;
-  /** 模型自己维护的计划清单；每回合实时读取，历史压缩不会让它丢失。 */
   todoPrompt?: () => string | undefined;
-  /** Todo 真值源；session resume 与模型计划工具共用同一个实例。 */
   todoStore?: TodoStore;
   sessionGoals?: SessionGoalStore;
   taskCommunication?: TaskCommunication;
-  /** 回合内首次改动工作区前建快照，供 /undo 回退；不在 git 仓库时省略。 */
   createCheckpoint?: (label: string) => Promise<unknown>;
-  /** 已解析的附件物理目录；工具读取、重试与会话恢复共用，不是项目持久化根。 */
   attachmentRoot?: string;
-  /** Host composition root 注入 SQLite authority；独立 AgentSession 可省略。 */
   runtimeEventSink?: RuntimeEventSink;
-  /** Host-owned MCP/Plugin 调用的统一 Capability authority。 */
   capabilities?: CapabilityStore;
-  /** Optional plugin hooks for automatic turn context and post-turn synchronization. */
   pluginLifecycle?: PluginLifecycleRegistry;
-  /** 回合完成后识别出可复用 Recipe；只通知界面，不创建任何对象。 */
   onRecipeReady?: (notice: { recipe: import("../session/recipes.js").RecipeSuggestion; runId?: string }) => void;
-  /** 回合后技能提取（自进化）；由宿主装配辅助模型、技能目录与刷新，失败静默。 */
   extractSkill?: (input: {
     messageId: string;
     events: readonly SessionEvent[];
@@ -246,7 +233,6 @@ export interface AgentSessionOptions {
     onAnalyzed: (toolCallCount: number) => Promise<void>;
     onNotice: (notice: SkillExtractionNotice) => void;
   }) => Promise<SkillExtractionOutcome | undefined>;
-  /** 提取进度只通知界面，不进入消息时间线。 */
   onSkillExtractionUpdate?: (notice: SkillExtractionNotice & { runId: string; sessionId: string }) => void;
   onTitleGenerated?: (sessionId: string, title: string) => void;
 }
@@ -254,59 +240,34 @@ export interface AgentSessionOptions {
 export interface AgentRunOptions {
   browserChoices?: boolean;
   abortSignal?: AbortSignal;
-  /** Selects one run's model and metadata without changing the saved chat selection. */
   modelOverride?: ModelManager;
   fastMode?: boolean;
-  /** 后台发起的消息保留来源，防止被当成用户原话建立日期索引。 */
   source?: "heartbeat" | "auto";
   confirmPermission?: (request: AgentPermissionRequest) => Promise<AgentPermissionResult>;
-  /** 本次调用可消费的硬 step 上限；普通根回合默认使用配置的 hardStepLimit。 */
   maxSteps?: number;
-  /**
-   * 从已有 context 直接续跑，跳过上下文组装，也不再记一条用户消息。
-   * 续跑的是同一个回合，不是新的一轮对话。
-   */
   continueFrom?: AgentMessage[];
-  /** 与 continueFrom 对应的系统提示词；普通根回合由 ContextMemory 生成。 */
   continueSystemPrompt?: string;
-  /** 续跑同一 Turn 时不重复追加公开用户消息。 */
   recordSessionUserMessage?: boolean;
-  /** 空输入启动新回合，只使用当前会话历史，不生成可见用户消息。 */
   emptyTurn?: boolean;
   attachments?: AgentAttachment[];
-  /** Runtime host 为本次执行分配的 invocation identity。 */
   runId?: string;
-  /** Runtime host 为本次 assistant 版本分配的消息 identity。 */
   messageId?: string;
-  /** 同一个根任务及其 continuation 共用的稳定 turn identity。 */
   turnId?: string;
-  /** 重新生成的目标消息；存在时沿同一会话版本槽生成，不追加新的 user_message。 */
   retryOfMessageId?: string;
-  /** 编辑时替换的原用户消息 ID；与 retryOfMessageId 相同但会记录新的用户消息版本。 */
   replaceUserMessageId?: string;
-  /** 编辑时使用的新用户输入；普通重试仍从目标用户消息读取原输入。 */
   replacementInput?: string;
-  /** 编辑时预先分配的新用户消息 ID，供实时事件和 canonical 事件共用。 */
   replacementUserMessageId?: string;
-  /** 编辑时要写入的用户消息版本元数据。 */
   replacementUserMessage?: {
     messageId?: string;
     parentMessageId?: string;
     slotId?: string;
   };
-  /** 新版本在消息树中的父节点。 */
   retryParentMessageId?: string;
-  /** 新版本所属的消息槽。 */
   retrySlotId?: string;
-  /** 新版本回复的原始用户消息。 */
   replyToMessageId?: string;
-  /** 本轮临时附加到 system context 的外部上下文，不改写要记录的用户原文。 */
   promptContext?: string;
-  /** 当前回合临时选择的工具与 Skill；未提供时读取 chat 默认值。 */
   capabilitySelection?: AgentCapabilitySelection;
-  /** 原始工具选择与自动筛选的模型声明名单分离；续跑从消息元数据恢复。 */
   toolAccessSelection?: AgentCapabilitySelection["tools"];
-  /** 是否允许普通根回合完成后触发低频 context 情绪分析；内部自动任务显式关闭。 */
   emotionAnalysis?: boolean;
 }
 
@@ -327,14 +288,11 @@ export interface AgentSessionInfo {
   modelAlias: string;
   thinking: ThinkingSelection;
   contextWindow?: number;
-  /** 上下文窗口未由模型元数据声明时为 true。 */
   contextWindowIsFallback?: boolean;
-  /** 按模型有效窗口比例计算的可用输入窗口。 */
   effectiveContextWindow?: number;
   effectiveContextWindowPercent?: number;
   contextReserveTokens?: number;
   autoCompactTokenLimit?: number;
-  /** 单轮允许注入的输入 token 预算；`getInfo()` 一直带着它，界面用它算上下文用量。 */
   maxInputTokens?: number;
   skills?: string[];
 }
@@ -393,10 +351,6 @@ interface ActiveRunMessageQueues {
 
 const maxQueuedRunMessages = 100;
 
-/**
- * Stateful core agent for one workspace. Hosts use this public surface instead
- * of reaching into the model, recorder, tools or mutable conversation directly.
- */
 export class AgentSession {
   private acpClient?: AcpClient;
   private acpClientKey?: string;
@@ -423,7 +377,6 @@ export class AgentSession {
   private readonly memoryRetriever: SemanticMemoryRetriever;
   private readonly memoryEmbeddingService: AgentMemoryClient;
   private usageRecords: SessionUsage[] = [];
-  // Selection-time handoff only: callers capture before awaiting, even when adapters are shared.
   private readonly auxiliaryUsageModels = new WeakMap<AgentModel, Readonly<UsageModelInfo>>();
   private sessionGoalRequest?: SessionGoalExpectation & { runId: string; generation: number };
   private runSessionGoalId?: string;
@@ -438,20 +391,14 @@ export class AgentSession {
   private readonly lingeringExternalTools = new Map<Promise<unknown>, { tool: string; toolCallId: string }>();
   private pendingSkillExtraction: Promise<void> = Promise.resolve();
   private readonly pendingMemoryTasks = new Set<Promise<unknown>>();
-  /** Runtime 已接纳的普通发送；让 canonical user_message 先于前台 generating 状态落盘。 */
   private readonly admittedUserMessages = new Map<string, { input: string; reference: SessionMessageReference; identity: UserAdmissionOptions }>();
   private readonly pendingUserAdmissions = new Map<string, { input: string; identity: UserAdmissionOptions; promise: Promise<void> }>();
-  /** Only a hint to read fresh selected facts before leaving an owned retry view. */
   private retryScopedView = false;
   private closed = false;
-  /** checkpoint 持久化结果不确定后只能关闭重开，禁止继续使用已经压缩的内存视图。 */
   private checkpointPersistenceError: Error | undefined;
-  /** 与 ContextMemory history 一一对应；内部 steering 消息没有持久化引用。 */
   private contextMessageReferences: Array<SessionMessageReference | undefined> = [];
   private nextSessionMessageIndex = 0;
-  /** 新 root turn 开始时替换；同一 turn 的所有 model step 固定使用这份快照。 */
   private activeConfig: AgentConfig;
-  /** 手动压缩独占期间的摘要配置，不改写对话回合或其它功能的 activeConfig。 */
   private manualCompactionConfig?: AgentConfig;
   private activeModelOverride?: ModelManager;
   private activePersonalization: ResolvedChatPersonalization;
@@ -484,8 +431,6 @@ export class AgentSession {
     const onModelRequest = async (metrics: ModelRequestMetrics): Promise<void> => {
       await this.recordModelRequest(metrics);
     };
-    // 所有辅助任务从同一份回合配置解析模型；仅记忆允许专用覆盖。
-    // 不按 alias 永久缓存 adapter，避免同名供应商更新凭据后仍使用旧配置。
     const providerCredentials = options.configStore ? createProviderCredentialPersistence(options.configStore, options.workspaceRoot) : undefined;
     const auxiliaryModel = (alias: string | undefined): AgentModel | undefined => {
       if (!alias) return undefined;
@@ -505,7 +450,6 @@ export class AgentSession {
     this.toolModel = () => {
       const alias = resolveToolModelAlias(this.activeConfig);
       if (alias) return auxiliaryModel(alias);
-      // 自动模式在凭据尚未落盘时仍可使用宿主已注入的当前模型；显式失效配置必须保留不可用状态。
       return this.activeConfig.toolModel === undefined ? currentModel() : undefined;
     };
     const memoryModel = (field: MemoryModelField): AgentModel => {
@@ -577,8 +521,6 @@ export class AgentSession {
         return result.text;
       }
     });
-    // 压缩摘要读取 root-turn 快照或本次手动压缩的独立快照；解析失败只
-    // 打 warning 并回退当前对话模型。模型和容量来自同一配置快照，避免 endpoint 更新后复用旧模型。
     const summaryModels = new Map<string, { model: AgentModel; usage: UsageModelInfo }>();
     const currentSummaryModel = (): AgentModel => {
       const model = getModel();
@@ -637,7 +579,6 @@ export class AgentSession {
       () => {
         const manager = this.currentModelManager();
         if (manager) return manager.getContextBudget();
-        // 直接注入 AgentModel 的宿主没有 ModelManager，只能使用显式上下文上限；这里不猜测模型能力。
         const fallback = options.config.context.maxInputTokens ?? defaultModelContextWindow;
         return { contextWindow: fallback, contextWindowIsFallback: true, maxInputTokens: fallback, maxOutputTokens: undefined };
       },
@@ -668,7 +609,6 @@ export class AgentSession {
     await this.fatigueService.initialize();
   }
 
-  /** 技能元数据、具名子代理清单与 MCP instructions 共同构成 system prompt 的扩展段。 */
   private async extensionPrompt(capabilitySelection?: AgentCapabilitySelection, runId?: string): Promise<{ prompt?: string; loadedSkills: string[] }> {
     const selectedSkillPrompt = await this.skillPrompt(capabilitySelection?.skills, runId);
     await this.options.todoStore?.refresh();
@@ -712,7 +652,6 @@ export class AgentSession {
   }
 
   private closeActivityContext(): Promise<void> {
-    // Seal admission before yielding; a timed-out prompt may still be starting its owner.
     this.activityContextAbort.abort();
     return this.activityContextClose ??= Promise.allSettled([...this.pendingActivityContextTasks]).then(() => undefined);
   }
@@ -743,17 +682,12 @@ export class AgentSession {
         signal
       });
     } catch {
-      // 辅助上下文读取失败时，对话仍可正常发送。
       return undefined;
     } finally {
       await store.close();
     }
   }
 
-  /**
-   * Fork 会话只补充父线程的轻量摘要；分支后的真实历史仍由 ContextMemory 管理，避免把父会话
-   * 全量重新塞进每次请求。父线程读取失败时不阻断当前会话。
-   */
   private async parentThreadPrompt(): Promise<string | undefined> {
     try {
       const current = await readSessionCatalogRecord(this.persistenceRoot(), this.recorder.sessionId);
@@ -778,7 +712,6 @@ export class AgentSession {
     }
   }
 
-  /** 重新生成也要使用和普通回合相同的稳定系统提示词，只替换消息上下文。 */
   private async baseSystemPrompt(
     input: string,
     personalization: ResolvedChatPersonalization,
@@ -787,7 +720,6 @@ export class AgentSession {
     runId?: string
   ): Promise<PromptBundle> {
     const promptNow = new Date();
-    // 人格文件和辅助上下文互不依赖，与能力筛选一起准备；只有最终拼装等待筛选结果。
     const contextPromise = Promise.all([
       this.activeConfig.context.identity.enabled
         ? this.identityStorage.promptText(this.activeConfig.context.identity.userEnabled)
@@ -834,14 +766,11 @@ export class AgentSession {
     return appendLocalReferenceContext(bundle, await localReferenceContext(input, service, projectId));
   }
 
-  /** 将上下文准备阶段透传给宿主；完成后清除临时状态，包括未命中记忆的轮次。 */
   private async *prepareContext(...args: Parameters<ContextMemory["prepareTurnProgress"]>): AsyncGenerator<AgentSessionEvent, Awaited<ReturnType<ContextMemory["prepareTurn"]>>> {
     const progress = this.contextMemory.prepareTurnProgress(...args);
     try {
       let next = await progress.next();
       while (!next.done) {
-        // workspace/memory 的内部进度仍供 ContextMemory 直接调用者观察；AgentSession
-        // 对外使用统一的优先级阶段，避免同一轮重复刷出旧阶段。
         if (next.value !== "workspace" && next.value !== "memory") {
           yield { type: "preparation.updated", stage: next.value };
         }
@@ -866,7 +795,6 @@ export class AgentSession {
       return resolved && mode !== "none" ? new Set([...resolved, ...goalTools]) : resolved ?? (mode === "auto"
         ? new Set(this.options.toolRegistry.list().filter((tool) => getToolExposure(tool) === "direct" || getToolExposure(tool) === "model-only").map((tool) => tool.name)) : undefined);
     }
-    // auto 筛选器缺失或异常时绝不能把大目录整体下发；保留基础编码能力和自助发现入口。
     const fallback = new Set([...stableCodingToolNames, ...(this.activeConfig.agent.toolExecutionMode === "direct" ? [toolSearchToolName] : []), ...goalTools]);
     return completeToolSelection(fallback, new Set(this.options.toolRegistry.list()
       .filter((tool) => isToolModelVisibleInMode(tool, this.activeConfig.agent.toolExecutionMode)).map((tool) => tool.name)));
@@ -921,7 +849,6 @@ export class AgentSession {
         history, previousTools, previousSkills,
         requestContext: this.sideModelRequestContext(), onRequestMetrics: async (metrics) => {
           await this.recordModelRequest(metrics);
-          // 候选切换也属于新的请求；目标预算停止后不能继续辅助采样。
           if (this.sessionGoalBudgetStopped()) selectionController.abort(this.sessionGoalUsageFailure ?? new Error("The session goal budget stopped further auxiliary model work."));
         }
       }, options.runId);
@@ -941,7 +868,6 @@ export class AgentSession {
     }
   }
 
-  /** 每次 provider 请求前重新读取情绪，但只替换动态 prompt，不触发上下文重建。 */
   private async currentEmotionPrompt(now = new Date()): Promise<string | undefined> {
     const fatigue = await this.fatigueService.currentStatus();
     const blended = await this.emotionStorage.readBlended(this.recorder.sessionId, fatigue.fatigue, now);
@@ -1021,7 +947,6 @@ export class AgentSession {
         }
       });
     } catch {
-      // 自动分析是旁路能力；模型、解析和文件异常都不能改变已完成回合。
       return;
     }
   }
@@ -1031,7 +956,6 @@ export class AgentSession {
     return recentEmotionMessagesFromEvents(events);
   }
 
-  /** 上次被打断、尚未收尾的回合；没有则为 undefined。 */
   async interruptedTurn(): Promise<InterruptedTurn | undefined> {
     const turn = await this.turnStore.load();
     if (!turn) return undefined;
@@ -1041,14 +965,12 @@ export class AgentSession {
     return plan.action === "finished" ? undefined : turn;
   }
 
-  /** Desktop 的空输入入口仅对已暂停的断点改用会话历史；其他恢复仍走原有精确规则。 */
   async isPausedInterruptedTurn(turn: InterruptedTurn): Promise<boolean> {
     await this.recorder.flush();
     const events = await readSessionEvents(this.recorder.filePath);
     return pausedTurnAvailable(turn, { events });
   }
 
-  /** 只补齐 session 中缺失的协议结果；恢复过程不调用任何工具执行函数。 */
   private async reconcileInterruptedToolExecutions(turn: InterruptedTurn): Promise<SessionReplay> {
     await this.recorder.flush().catch(() => undefined);
     const events = await readSessionEvents(this.recorder.filePath);
@@ -1067,12 +989,6 @@ export class AgentSession {
   private readonly capabilityOutcomeResolver = new CapabilityOutcomeResolver(() => this.options.capabilities);
   private readonly resolveDurableToolOutcome = this.capabilityOutcomeResolver.resolve;
 
-  /**
-   * 从被打断的地方继续同一个回合。
-   *
-   * 用的是断点时的完整 context，所以已完成步骤的工具结果都还在，模型不需要重跑它们。
-   * 没有可续跑的状态时抛错而不是静默开一个新回合 —— 后者会让用户以为续上了，其实是重来。
-   */
   async *continueInterruptedTurn(runOptions: AgentRunOptions = {}): AsyncGenerator<AgentSessionEvent> {
     const turn = await this.interruptedTurn();
     if (!turn) throw new Error("There is no interrupted turn to continue.");
@@ -1097,7 +1013,6 @@ export class AgentSession {
           requiredAction: "Inspect the session facts and explicitly start a new turn after resolving the recovery mismatch."
         };
         this.recordError(message);
-        // 校验失败时保留原断点供检查；阻塞恢复不等于放弃用户任务。
         await this.recordTurnOutcome(outcome);
         yield { type: "error", message };
         yield { type: "status", status: "blocked" };
@@ -1146,12 +1061,10 @@ export class AgentSession {
         replay.contextStartUserMessageIndex,
         replay.retrySourceEvents ? replay.messageReferences : undefined
       );
-      // 精确续跑沿用暂停前的断点；暂停标记只供之后发起的新回合读取。
       const replayIndexes = replayMessages.map((_, index) => index).filter((index) =>
         !(replay.messageReferences[index]?.id === undefined
           && replayMessages[index]?.role === "user"
           && replayMessages[index].content === pausedTurnMarker));
-      // 续跑内容只来自 JSONL；日志里没有可用消息时不能凭断点另起一个回合。
       if (!replayIndexes.length) throw new Error("The session log has no conversation to continue this turn from.");
       const recoveredMessages = replayIndexes.map((index) => replayMessages[index]!);
       const recoveredReferences = replayIndexes.map((index) => replay.messageReferences[index]);
@@ -1204,7 +1117,6 @@ export class AgentSession {
           && event.auditOnly && event.metadata?.turnTrigger === "resume_interrupted_task"
           && event.runtime?.turnId === turnId);
         if (emptyFollowup) {
-          // 新回合刚写入初始检查点就崩溃时，仍使用其新 turn 身份和历史，不能重试旧用户输入。
           this.contextMemory.restore(replayMessages, replay.contextState);
           this.contextMessageReferences = replay.messageReferences.map((reference) => reference === undefined ? undefined : { ...reference });
           yield* this.runTurn("", {
@@ -1215,7 +1127,6 @@ export class AgentSession {
           });
           return;
         }
-        // 只有输入已确认、准备尚未完成的断点，复用原消息的准备路径，避免裸上下文绕过工作区指令。
         const userId = recoveryUserId;
         if (!userId) throw new Error("无法找到中断任务的原始输入，恢复已阻塞。");
         yield* this.retry(userId, { ...runOptions, runId, turnId, maxSteps: recoveryPlan.remainingSteps, emotionAnalysis: false });
@@ -1276,7 +1187,6 @@ export class AgentSession {
     } finally { release(); }
   }
 
-  /** 暂停后的空输入沿会话历史开始新回合，不使用旧 turn 的执行断点。 */
   async *startInterruptedFollowup(runOptions: AgentRunOptions = {}): AsyncGenerator<AgentSessionEvent> {
     const turn = await this.interruptedTurn();
     if (!turn) throw new Error("There is no interrupted turn to continue.");
@@ -1288,8 +1198,6 @@ export class AgentSession {
       throw new Error("The previous turn is no longer paused.");
     }
     if (turn.retryOrigin) {
-      // This public action starts a new task from visible session history. The
-      // exact continuation entrypoint above retains its checkpoint-owned view.
       yield* this.runTurn("", { ...runOptions, turnId: runOptions.turnId ?? randomUUID(),
         recordSessionUserMessage: false, emptyTurn: true, rebindPausedFollowup: true });
       return;
@@ -1314,23 +1222,19 @@ export class AgentSession {
     });
   }
 
-  /** 持久记忆存储句柄；读取/自动贡献开关不影响显式 /memory 管理操作。 */
   getLocalMemory(): LocalMemory {
     return this.localMemory;
   }
 
-  /** 会话原文检索索引（派生数据，可重建）。 */
   getSessionSearchIndex(): SessionSearchIndex {
     return this.sessionSearchIndex;
   }
 
-  /** 把当前会话 JSONL 的新增消息增量刷入检索索引。 */
   async flushSessionSearchIndex(signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted();
     await this.sessionSearchIndex.indexSessionFile(this.recorder.sessionId, this.recorder.filePath, signal);
   }
 
-  /** 显式刷新聊天工作摘要；人格自省由正常 Agent 按 Skill 执行。 */
   async refreshDailyDiary(
     dateKey: string,
     options: { signal?: AbortSignal; force?: boolean } = {}
@@ -1338,9 +1242,7 @@ export class AgentSession {
     let model: AgentModel | undefined;
     try {
       model = this.memoryModelFor("memoryModel");
-    } catch {
-      // 没有可用模型时由 diary 模块写确定性 fallback，避免日报依赖聊天模型配置。
-    }
+    } catch {}
     const usageModel = model ? this.auxiliaryUsageModels.get(model) : undefined;
     return await refreshChatDailyDiary(dateKey, {
       model,
@@ -1353,17 +1255,14 @@ export class AgentSession {
     });
   }
 
-  /** 当前长期记忆配置下的嵌入运行时；自动选择仅使用已配置且可用的 Provider。 */
   async getEmbeddingRuntime(): Promise<EmbeddingModelRuntime | undefined> {
     return this.memoryEmbeddingService.embeddingRuntime();
   }
 
-  /** 身份资料由同一个 AgentSession 读取，Desktop 也可通过本地存储服务复用这份权威。 */
   getIdentityStorage(): IdentityStorage {
     return this.identityStorage;
   }
 
-  /** 返回当前 session 的疲劳值，供状态展示和测试观察。 */
   getFatigue(): number {
     return this.fatigueService.getFatigue();
   }
@@ -1375,7 +1274,6 @@ export class AgentSession {
     }
   }
 
-  /** 手动搜索与自动召回共用语义检索；显式 scope 缺省时搜索共享记忆库。 */
   async searchMemory(query: string, paths: string[], options: MemorySearchOptions = {}): Promise<MemorySearchResult> {
     const result = await this.memoryRetriever.retrieve(query, paths, {
       limit: options.limit ?? this.localMemory.recallLimit,
@@ -1449,8 +1347,6 @@ export class AgentSession {
   }
 
   async indexMemoryEntry(entry: MemoryEntry): Promise<void> {
-    // SQLite 事实已在调用前提交。配置瞬时读取失败也只能让该条目留待重建，不能把成功写入
-    // 对外伪装成失败并诱发重复提交；查询按当前事实 revision 过滤旧向量，避免召回旧内容。
     await this.refreshMemoryConfig().catch(() => undefined);
     await this.memoryEmbeddingService.indexEntry(entry);
   }
@@ -1468,12 +1364,10 @@ export class AgentSession {
     await this.memoryEmbeddingService.call("embedding.remove-entries", { ids: entryIds });
   }
 
-  /** 三端共享的读模型；正文只在 global/chat 配置中，resolved 元数据可安全投影到 session。 */
   async getPersonalizationState(): Promise<AgentPersonalizationState> {
     return (await this.readPersonalizationState()).state;
   }
 
-  /** 更新当前聊天覆盖。catalog 的内容哈希是跨进程 CAS，过期界面不能覆盖新值。 */
   async updateChatPersonalization(
     patch: ChatPersonalizationOverridePatch,
     expectedRevision: string
@@ -1516,10 +1410,6 @@ export class AgentSession {
     }
   }
 
-  /**
-   * 更新全局基础策略。调用方必须带 overview 返回的 configRevision；不支持 versioned CAS 的
-   * 嵌入式测试 store 只能读取，不能通过这个入口执行可能丢更新的写入。
-   */
   async updateGlobalPersonalization(
     update: GlobalPersonalizationUpdate,
     expectedRevision: string
@@ -1565,18 +1455,10 @@ export class AgentSession {
     return await executeSoulCommand(this.soulStorage, args);
   }
 
-  /** Desktop/TUI 的公开交互入口。 */
   async *prompt(input: string, options: AgentPromptOptions = {}): AsyncGenerator<AgentSessionEvent> {
     yield* this.runTurn(input, options);
   }
 
-  /**
-   * 在同一会话中重新生成指定 assistant 版本。
-   *
-   * 只把目标之前的活动路径交给模型，新的回答沿原消息的 parent/slot 追加；普通重试不追加
-   * user_message，编辑则会在同一用户 slot 写入新的用户版本。原 JSONL 版本仍保留，回放时由
-   * 消息树选择活动路径，因此不会产生侧栏子会话。
-   */
   async *retry(targetMessageId: string, options: AgentRunOptions = {}): AsyncGenerator<AgentSessionEvent> {
     if (!targetMessageId.trim()) throw new Error("Retry target message is required.");
     await this.recorder.flush();
@@ -1637,8 +1519,6 @@ export class AgentSession {
     const personalization = snapshot.state.resolved;
     this.contextMemory.restore(prefixMessages, replay.contextState);
     this.contextMessageReferences = prefixReferences;
-    // Mark the installed view before preflight/admission can fail. An edit
-    // replaces any earlier retry-scoped view at this same installation boundary.
     this.retryScopedView = !replacingUser;
     const originalActiveIds = activeSessionMessageIds(recordedEvents);
     const referenceHistory = nodes.filter((node) => originalActiveIds.has(node.id)
@@ -1667,8 +1547,6 @@ export class AgentSession {
       personalization.useMemories
     );
     if (prepared.compaction) {
-      // The compacted input is the persisted source prefix shared by both versions.
-      // Save its retained boundary before a replacement user or reply starts a branch.
       await this.persistContextCheckpoint(prepared.compaction, "threshold", prefixReferences);
     }
     await this.recordLoadedSkills(userNode.id, prepared.loadedSkills ?? [], true);
@@ -1691,7 +1569,6 @@ export class AgentSession {
       ? preparedHistoryReferences.findIndex((reference) => reference?.id === userNode.id)
       : -1;
     if (sourceUserIndex >= 0 && preparedUser?.role === "user") {
-      // 更新原用户位置的瞬态上下文，保留其后已完成的工具步骤，不追加重复用户消息。
       continuationMessages[sourceUserIndex] = preparedUser;
       continuationMessages.pop();
       continuationReferences.pop();
@@ -1750,7 +1627,6 @@ export class AgentSession {
     });
   }
 
-  /** 选择同一消息槽的上一/下一回答版本，并立即让新的活动路径生效。 */
   async switchMessageVersion(messageId: string, direction: "prev" | "next"): Promise<void> {
     const release = this.beginOperation("message version");
     try {
@@ -1802,12 +1678,6 @@ export class AgentSession {
     await this.queueRunMessage(messageId, input, attachments, "queue");
   }
 
-  /**
-   * 在 Host 发布 run.started 前持久化普通用户消息。
-   *
-   * 这一步只负责 durable admission，不读取 workspace、记忆或模型；真正的上下文准备仍由
-   * runTurn 统一完成。runTurn 会复用这里产生的 reference，避免重复写入 user_message。
-   */
   async admitUserMessage(input: string, options: UserAdmissionOptions): Promise<void> {
     this.assertNotQuarantined("user message admission");
     if (!input.trim() && !(options.attachments?.length)) throw new Error("Agent prompt cannot be empty.");
@@ -1864,7 +1734,6 @@ export class AgentSession {
         ? this.referenceForRecordedMessage((await this.admitTurnFromSelectedRetryView("ordinary", create))!)
         : this.recordCanonicalMessage(create());
       await this.recorder.flush();
-      // 接收确认也要留下任务意图；上下文准备尚未完成时崩溃，仍能恢复这次输入。
       await this.turnStore.save(input, undefined, 0,
         undefined, undefined, undefined, this.recorder.runtimeHighWater(), options.turnId);
       this.admittedUserMessages.set(options.runId, { input, reference, identity: options });
@@ -1887,8 +1756,6 @@ export class AgentSession {
         messages.push({ role: "user", content: pausedMarker });
         references.push(undefined);
       }
-      // Normalize with the same restore logic in an unused workspace view.
-      // No preparation, initialization, provider or memory work runs here.
       const stagedContext = this.createStagingContextMemory();
       stagedContext.restore(messages, selected.contextState);
       if (selected.contextCheckpoint) stagedContext.setCheckpoint(selected.contextCheckpoint);
@@ -2031,7 +1898,6 @@ export class AgentSession {
       previousTerminals?: InterruptedTurnTerminal[];
       continueMessageReferences?: Array<SessionMessageReference | undefined>;
       emptyTurnAuditRecorded?: boolean;
-      /** Only the public paused new-turn entrypoint may request this native audit variant. */
       rebindPausedFollowup?: boolean;
       restoreAdmittedFollowup?: boolean;
       recoveryCheckpoint?: InterruptedTurn;
@@ -2119,7 +1985,6 @@ export class AgentSession {
         skills: this.skillPaths(runOptions.capabilitySelection?.skills, runOptions.runId),
         contextState: selected ? selected.contextState : this.checkpointPersistenceError ? undefined : this.contextMemory.persistedState(),
         preparationUsage: this.usageRecords.slice(usageBeforePreparation),
-        // 普通发送沿用回执/实时事件的 ID，避免落盘后变成另一条用户消息。
         messageId: runOptions.replacementUserMessage?.messageId ?? (retrying ? undefined : runOptions.messageId),
         parentMessageId: runOptions.replacementUserMessage?.parentMessageId,
         slotId: runOptions.replacementUserMessage?.slotId
@@ -2155,7 +2020,6 @@ export class AgentSession {
       if (fatigueRecorded || runOptions.recordSessionUserMessage === false) return;
       const isNewUserMessage = (!continuing && !retrying) || runOptions.replacementUserMessage !== undefined;
       if (!isNewUserMessage) return;
-      // retry 的编辑版本仍然是用户新消息；heartbeat/automation 由 runtime 显式关闭 emotionAnalysis。
       if (runOptions.emotionAnalysis === false && runOptions.replacementUserMessage === undefined) return;
       fatigueRecorded = true;
       await this.fatigueService.recordMessage().catch(() => undefined);
@@ -2177,7 +2041,6 @@ export class AgentSession {
         messageId: runOptions.messageId, auditOnly: true, metadata: { turnTrigger: "resume_interrupted_task" } }));
       runOptions.emptyTurnAuditRecorded = true;
     }
-    // 新输入用新断点替换旧任务；在准备模型/上下文之前保存，覆盖刚发送就关闭的窗口。
     if (!continuing && !admitted) {
       if (runOptions.retryOrigin) {
         await this.recorder.flush();
@@ -2195,7 +2058,6 @@ export class AgentSession {
       recordUserMessage();
       try {
         if (runOptions.emptyTurn && !runOptions.emptyTurnAuditRecorded) {
-          // 只记录新回合的持久身份；审计消息不进入模型历史或聊天时间线。
           await this.recorder.recordAndFlush({
             type: "user_message",
             content: "",
@@ -2219,8 +2081,6 @@ export class AgentSession {
         return;
       }
     }
-    // 用户消息一落地就防抖调度情绪分析，不等回合完成：回复生成期间的后续模型
-    // 请求能通过 refreshRuntimeTurnContext 读到刚写入的状态，失败回合同样覆盖。
     if (ordinaryRootMessage && runOptions.emotionAnalysis !== false) {
       this.emotionAnalysisScheduler.schedule(this.recorder.sessionId, userMessageReference?.id ?? runOptions.messageId);
     } else if (ordinaryRootMessage) {
@@ -2239,8 +2099,6 @@ export class AgentSession {
     }
     if (runOptions.recoveryCheckpoint?.turnId && runOptions.recoveryCheckpoint.runtimeHighWater) {
       const turn = runOptions.recoveryCheckpoint;
-      // Reconstruct durable copies under both the operation exclusion and recorder
-      // barrier. Neither the input nor output of this path trusts mutable parse caches.
       await this.recorder.flush();
       const source = await readSessionEventsForBackfill(this.recorder.filePath, 0);
       const canonical = await this.recorder.materializeRecoveredToolSuffix({
@@ -2263,8 +2121,6 @@ export class AgentSession {
       }
     }
     if (runOptions.restoreAdmittedFollowup && continuing) {
-      // Materialization may restore generic history; re-prove the native marker
-      // after that boundary without hiding any intervening execution evidence.
       await this.admitTurnFromSelectedRetryView("admitted-followup", () => undefined);
       runOptions.continueFrom = this.contextMemory.getHistory();
       runOptions.continueMessageReferences = [...this.contextMessageReferences];
@@ -2283,7 +2139,6 @@ export class AgentSession {
     }
     const preparePromptPerfStartedAt = perfNow();
     try {
-      // 执行路径选择前已读取配置；失败仍通过本轮持久化入口报告。
       if (refreshError) throw refreshError;
       await this.currentModelManager()?.preparePrompt(abortSignal, false);
     } catch (error) {
@@ -2321,13 +2176,10 @@ export class AgentSession {
     let messageReferences: Array<SessionMessageReference | undefined>;
     let selectionMessageId: string | undefined;
     if (runOptions.continueFrom?.length) {
-      // 续跑用的是被打断那一刻的 context，重新组装会丢掉已完成步骤的工具结果。
       messages = [...runOptions.continueFrom];
       messageReferences = [...(runOptions.continueMessageReferences ?? messages.map(() => undefined))];
       systemPrompt = runOptions.continueSystemPrompt;
       if (runOptions.replacementUserMessage !== undefined) {
-        // 编辑版本的 context 最后一条已经是新用户输入；把它的 reference 从旧版本替换成
-        // 刚写入的 canonical user message，后续 assistant 才能挂到新的父节点上。
         const replacementReference = recordUserMessage();
         if (replacementReference) {
           messageReferences = [
@@ -2362,8 +2214,6 @@ export class AgentSession {
       runOptions.capabilitySelection = await selection;
       yield { type: "preparation.updated", stage: "waiting" };
     } else {
-    // 先把用户原始输入（以及附件引用）写进 JSONL，再组装上下文或检查模型能力。
-    // 这样即使模型不支持图片、上下文构建失败或进程随后中断，恢复会话时仍能看到这次输入。
     try {
       const personalizationPerfStartedAt = perfNow();
       const snapshot = await this.readPersonalizationState(this.currentModelManager()
@@ -2379,9 +2229,7 @@ export class AgentSession {
       );
       recordUserMessage();
       selectionMessageId = userMessageReference?.id;
-      // 拒绝附件必须早于异步能力筛选和 prompt 准备，避免失败回合遗留未等待的工作。
       const attachments = this.supportedAttachments(runOptions.attachments);
-      // 本轮共享一份持久消息快照；筛选和引用解析不再各自重读整份 JSONL。
       await this.recorder.flush();
       const events = await readSessionEvents(this.recorder.filePath);
       const nodes = sessionMessageTree(events);
@@ -2429,7 +2277,6 @@ export class AgentSession {
       await this.recordLoadedSkills(userMessageReference?.id, prepared.loadedSkills ?? []);
       recordPerfPhase("turn.prepareTurn", prepareTurnPerfStartedAt, { runId: runtimeRunId, compacted: prepared.compaction !== undefined }, this.options.workspaceRoot);
       yield { type: "preparation.updated", stage: "waiting" };
-      // 压缩边界持久化成功后才发布上下文状态，不向外暴露未确认的 checkpoint。
       yield { type: "context.updated", context: { ...await this.contextStatus(), capabilitySelection: runOptions.capabilitySelection, loadedSkills: prepared.loadedSkills ?? [] } };
       systemPrompt = prepared.systemPrompt;
       messages = prepared.messages;
@@ -2466,8 +2313,6 @@ export class AgentSession {
       recordUserMessage();
       const outcome = cancelledTurn("Current turn cancelled during context preparation.", completedStepsBeforeRun, turnCancellationReason(abortSignal));
       this.recordError(outcome.error);
-      // Request-budget selection is temporary until a real compaction commits.
-      // Preserve unselected history, but keep the prepared user's attachments.
       const currentInput = runOptions.emptyTurn ? [] : messages.slice(-1);
       const currentInputReferences = runOptions.emptyTurn ? [] : messageReferences.slice(-1);
       await this.recordCancelledTurn(outcome,
@@ -2497,7 +2342,6 @@ export class AgentSession {
         );
         recordPerfPhase("turn.persistCheckpoint", persistPerfStartedAt, { runId: runtimeRunId }, this.options.workspaceRoot);
       } catch (error) {
-        // 没有可恢复断点就不能发出首个模型请求，更不能让后续工具产生副作用。
         const message = `初始检查点持久化失败：${errorMessage(error)}`;
         const outcome = failedTurn(message, completedStepsBeforeRun, "provider_error");
         this.recordError(message);
@@ -2555,7 +2399,6 @@ export class AgentSession {
           }
         }
       } finally {
-        // 正文先获得模型请求机会，标题在回合结束后生成，不抢占首字响应。
         if (ordinaryRootMessage && this.options.onTitleGenerated) this.scheduleTitle();
         this.recorder.setRuntimeContext(undefined);
         this.sessionGoalRequest = undefined;
@@ -2658,7 +2501,6 @@ export class AgentSession {
       messageQueues,
       personalization: turnPersonalization
     } = args;
-    // Notice ownership follows this turn's recorder, not the runtime's initial session.
     const taskNotificationSessionId = this.recorder.sessionId;
     let noticeCharacters = 0;
     let noticeCount = 0;
@@ -2685,8 +2527,6 @@ export class AgentSession {
         referenceByMessage.set(message, reference);
         if (runOptions.retryOrigin) retryCursor = reference.id;
         await this.recorder.flush();
-        // Preserve every durably recorded member if a later receipt in this
-        // batch fails before the loop can receive the returned messages.
         next.push(message);
         channel.acknowledge(notice, taskNotificationSessionId);
         receivedNotices.add(notice.id);
@@ -2750,7 +2590,6 @@ export class AgentSession {
     type CallbackDisplayEvent = AgentToolEvent | Extract<AgentSessionEvent, {
       type: "preparation.updated" | "context.updated" | "error";
     }>;
-    // 这里只桥接工具和运行状态回调；消息里程碑与终态始终由下方控制流直接 yield。
     const pendingEvents = new EventQueue<CallbackDisplayEvent>();
     const emitUpdate = (event: CallbackDisplayEvent): void => {
       pendingEvents.push(event);
@@ -2763,7 +2602,6 @@ export class AgentSession {
     let toolDiscoveryFailure: ToolSearchResult | undefined;
     let toolResultCheckpointBarrier = Promise.resolve();
     const coordinatorRef: { current?: ToolExecutionCoordinator } = {};
-    // 工具结果已在 JSONL 落盘；断点只推进步数、工具发现快照和高水位，续跑内容从日志重放。
     const persistToolResultCheckpoint = (): Promise<void> => {
       const current = toolResultCheckpointBarrier.then(async () => {
         const coordinator = coordinatorRef.current;
@@ -2790,7 +2628,6 @@ export class AgentSession {
       permissionManager,
       emitUpdate,
       () => ({
-        // 工具审计必须绑定到发起它的模型 step，不能等整个 run 结束后再取累计 reasoning。
         assistantContent: publicAssistantMessage(stepAssistantContent) || undefined,
         reasoningContent: stepReasoningOutput || undefined,
         reasoningBlocks: stepReasoningBlocks
@@ -2861,11 +2698,8 @@ export class AgentSession {
       coordinator.allowTools(runOptions.initialToolDiscovery?.toolDiscovery?.tools ?? []);
     }
     if (runOptions.toolAccessSelection === "auto" && runOptions.capabilitySelection?.tools !== "none") {
-      // 仅复用当前活动上下文中的成功发现；用户手选范围不继承旧发现，权限仍逐次检查。
       coordinator.allowTools(toolSearchResultNamesFromMessages(messages));
     } else if (runOptions.continueFrom?.length) {
-      // ToolSearch 的成功结果已经属于 continuation 事实；重建 coordinator 后恢复 schema，
-      // allowTools 会再次按当前注册表精确校验，已注销或伪造名称保持不可见。
       const start = messageReferences.findIndex((reference) => reference?.id !== undefined && reference.id === args.selectionMessageId);
       if (runOptions.capabilitySelection?.tools !== "none" && runOptions.toolAccessSelection !== "none" && start >= 0) {
         coordinator.allowTools(toolSearchResultNamesFromMessages(runOptions.continueFrom.slice(start + 1)));
@@ -2919,7 +2753,6 @@ export class AgentSession {
       systemPrompt = refreshRuntimeSystemPrompt(systemPrompt);
       await refreshEmotion(messages);
       loopContext = { systemPrompt, messages: [...messages], tools: initialTools };
-      // schema 在首轮 provider 请求与任何 tool.started 之前统一规范化并校验。
       this.contextMemory.recordToolSchema(declaredTools(initialTools, messages, supportsNativeToolSearch(activeModelSettings.model)));
     } catch (error) {
       const message = errorMessage(error);
@@ -2982,7 +2815,6 @@ export class AgentSession {
           blockedReason: outcome.blockedReason, requiredAction: outcome.requiredAction } : undefined;
       const phase: RetryCommit = { version: 1, replyMessageId: runOptions.retryWindow.replyMessageId, runId: runOptions.runId!,
         parentMessageId: retryCursor, runtimeHighWater: highWater, message, outcome };
-      // 从检查点写入开始由提交恢复接管终态，失败不能回到普通运行收尾。
       retryReply.state = { phase: "committing", message };
       await this.turnStore.save(input, systemPrompt, terminal ? 0 : outcome.steps, coordinator.getToolDiscoverySnapshot(),
         terminal, runOptions.previousTerminals, highWater, runOptions.turnId, runOptions.retryOrigin, runOptions.retryWindow, phase);
@@ -2998,8 +2830,6 @@ export class AgentSession {
       referenceByMessage.set(message, reference);
       retryCursor = reference.id;
       this.contextMessageReferences = history.map((message, index) => referenceByMessage.get(message) ?? this.contextMessageReferences[index]);
-      // Canonical identity exists before its rich audit, and the audit precedes
-      // terminal. Re-enter the same checkpoint-validated barrier to finish it.
       await recordAudit();
       await this.recorder.commitRetryReply({ ...commit, stage: "terminal" });
       retryReply.state = { phase: "committed" };
@@ -3010,8 +2840,6 @@ export class AgentSession {
     let reasoningActive = false;
     let lastStepReasoningOutput = "";
     const stepUsageRecords: SessionUsage[] = [];
-    // Foreground steps are serial, but auxiliary requests may finish between
-    // their metrics and usage. Keep this request's diagnostics out of that log.
     let foregroundRequest: Pick<ModelRequestMetrics, "requestId" | "promptShape"> | undefined;
     const onForegroundRequest = async (metrics: ModelRequestMetrics): Promise<void> => {
       foregroundRequest = { requestId: metrics.requestId, promptShape: metrics.promptShape };
@@ -3101,8 +2929,6 @@ export class AgentSession {
         maxRetries: activeModelSettings.maxRetries,
         tools: loopContext.tools,
         modelOptions: {
-          // 与 prepareNextTurn 对齐：全局聊天参数显式配置时覆盖模型别名默认；未配置则不下发温度。
-          // 首个请求也必须带，否则纯单步问答永远用不上用户配置。
           maxOutputTokens: this.activeConfig.chat.maxOutputTokens ?? activeModelSettings.maxOutputTokens,
           temperature: this.activeConfig.chat.temperature,
           reasoning: activeModelSettings.reasoning,
@@ -3148,7 +2974,6 @@ export class AgentSession {
             if (finalMessage) {
               finalAssistantReference = reference;
               if (runOptions.retryOfMessageId !== undefined && reference.id && reference.slotId) {
-                // 重试旧版本时覆盖此前的选择标记，让新回答立即成为活动版本。
                 if (runOptions.retryOrigin) await this.recorder.recordAndFlush({ type: "message_version_selected", messageId: reference.id, slotId: reference.slotId });
                 else this.recorder.record({ type: "message_version_selected", messageId: reference.id, slotId: reference.slotId });
               }
@@ -3173,7 +2998,6 @@ export class AgentSession {
           lastStepReasoningOutput = stepReasoningOutput;
           lastAssistant = message;
           const usage = message.usage;
-          // 未回报 usage 的步骤也要保留“未知”，否则恢复后会把部分缓存数据当作完整平均值。
           stepUsageRecords.push(this.recordModelUsage(usage ?? {}, "agent", undefined, promptShape));
           this.contextMemory.recordProviderUsage(
             usage ?? {},
@@ -3188,8 +3012,6 @@ export class AgentSession {
             usage,
             output: agentMessageText(message)
           });
-          // 保存每个已完成的工具步。进程可能在下一次 provider 请求前退出，
-          // 续跑必须从最后一个完整的 assistant + tool result context 开始。
           if (toolResults.length > 0 && completedStepsBeforeRun + observedSteps < runBudget.hardStepLimit) {
             try {
               await this.turnStore.save(
@@ -3205,13 +3027,11 @@ export class AgentSession {
                 runOptions.retryWindow
               );
             } catch (error) {
-              // 工具事实已落盘，但不能带着陈旧预算和上下文进入下一步。
               throw new Error(`步骤检查点持久化失败：${errorMessage(error)}`, { cause: error });
             }
           }
           emitUpdate({ type: "context.updated", context: await this.contextStatus() });
         },
-        // 不可恢复的发现故障不能靠继续请求模型取得新事实。
         shouldStopAfterTurn: () => {
           if (this.sessionGoalUsageFailure) throw this.sessionGoalUsageFailure;
           return toolDiscoveryFailure !== undefined || this.sessionGoalBudgetStopped();
@@ -3242,7 +3062,6 @@ export class AgentSession {
             maxRetries: settings.maxRetries,
             tools,
             modelOptions: {
-              // 全局聊天参数显式配置时覆盖模型别名默认；未配置则不下发温度。
               maxOutputTokens: this.activeConfig.chat.maxOutputTokens ?? settings.maxOutputTokens,
               temperature: this.activeConfig.chat.temperature,
               reasoning: settings.reasoning,
@@ -3332,7 +3151,6 @@ export class AgentSession {
         }
       }, abortSignal);
 
-      // 核心 loop 已在完成事件前提交 step；这里仅把工具进度与核心显示事件汇合。
       try {
         let nextLoopEvent = loop.next();
         const publicStream = new PublicAssistantStream();
@@ -3366,14 +3184,12 @@ export class AgentSession {
               yield { type: "error", message: streamFailure, fatal: true };
             }
           } else if (event.type === "turn_start") {
-            // 每个 provider step 都重新开始计数，后续 tool_call 才能携带对应的 Thought。
             stepAssistantContent = "";
             publicStream.reset();
             stepReasoningOutput = "";
             stepReasoningBlocks = undefined;
           } else if (event.type === "message_end" && event.message.role === "assistant") {
             if (event.message.stopReason !== "error" && event.message.stopReason !== "aborted") {
-              // persistStep 已完成 canonical 清理；这里只补齐保守扣留的公开尾部。
               const visibleDelta = publicStream.finish(agentMessageText(event.message));
               if (visibleDelta) yield { type: "assistant.delta", content: visibleDelta };
             }
@@ -3415,7 +3231,6 @@ export class AgentSession {
         try {
           await loop.return([]);
         } finally {
-          // An aborted model stream can finish before admitted native tools.
           await coordinator.waitForIdle();
         }
       }
@@ -3466,7 +3281,6 @@ export class AgentSession {
         replyToMessageId: runOptions.replyToMessageId ?? lastUserMessageReference?.id,
         retryOfMessageId: runOptions.retryOfMessageId
       };
-        // A recorder can append the audit before throwing; never settle its usage twice.
         usageAuditStarted = true;
         if (runOptions.retryOrigin && retryCommitOwnsTerminal()) return this.recorder.recordAndFlush(audit).then(() => undefined);
         this.recorder.record(audit);
@@ -3494,7 +3308,6 @@ export class AgentSession {
       await commitTerminalRetryReply(outcome, finalMessages, recordAssistantAudit);
       this.contextMessageReferences = finalMessages.map((message, index) => {
         const reference = referenceByMessage.get(message) ?? finalReferences[index];
-        // Completed history is cloned; retain this turn's sources for detached extraction.
         if (reference) referenceByMessage.set(message, reference);
         return reference;
       });
@@ -3509,7 +3322,6 @@ export class AgentSession {
           pluginMessages = replay.messages.flatMap((message, index) => {
             if (message.role !== "user" && message.role !== "assistant") return [];
             const id = replay.messageReferences[index]?.id;
-            // Plugin history is visible conversation text, not reasoning or tool arguments.
             const messageContent = message.role === "assistant"
               ? message.content.filter((part) => part.type === "text").map((part) => part.text).join("")
               : messageText(message);
@@ -3522,7 +3334,7 @@ export class AgentSession {
         } catch {
           try {
             console.warn("[biny] Plugin afterTurn history preparation failed; skipping optional sync.");
-          } catch { /* Optional diagnostics must not change the turn outcome. */ }
+          } catch {}
         }
         if (pluginMessages !== undefined) {
           yield* waitForPluginLifecycle(pluginLifecycle.afterTurn({
@@ -3571,12 +3383,10 @@ export class AgentSession {
       }
       await this.recordTurnOutcome(outcome);
       if (outcome.status !== "blocked" && !(outcome.status === "incomplete" && outcome.resumable === true)) {
-        // 先提交终态，再回收断点；清理失败也不能把已提交的成功改写为失败。
         await this.turnStore.clear().catch(() => undefined);
       }
       if (outcome.status === "completed") {
         if (runOptions.retryOrigin || runOptions.retryOfMessageId !== undefined) this.retryScopedView = false;
-        // 记忆整理是完成回合后的旁路；不等待模型请求，也不让它改变当前回合终态。
         void this.flushSessionSearchIndex().catch(() => undefined);
         if (turnPersonalization.contributeMemories || finalAssistantReference?.id !== undefined) {
           const memoryRecorder = this.recorder;
@@ -3612,7 +3422,6 @@ export class AgentSession {
                 return [{ messageId, sentAt: event.time,
                   timeZone: typeof event.metadata?.sentAtTimeZone === "string" ? event.metadata.sentAtTimeZone : "unknown" }];
               });
-            // 自动抽取依赖后续语义写入；先确认 embedding 可用，避免无意义地发送对话给抽取模型。
             const embeddingAvailable = await this.getEmbeddingRuntime().then(Boolean, () => false);
             const changes = embeddingAvailable ? await this.localMemory.summarizeAndStoreMemories(extractionMessages, {
               sessionId: memoryRecorder.sessionId,
@@ -3648,8 +3457,6 @@ export class AgentSession {
         ? [...activeRequestContext.messages, ...undeliveredTaskNotices]
         : loopContext.messages;
       if (undeliveredTaskNotices.length) {
-        // Keep only the active context plus this not-yet-returned batch. Replaying
-        // the entire journal here could resurrect compacted or inactive branches.
         this.contextMemory.replaceHistory(retainEmotionHistory(failureContext));
         this.contextMessageReferences = failureContext.map(item => referenceByMessage.get(item));
       }
@@ -3699,7 +3506,6 @@ export class AgentSession {
     return outcome ?? failedTurn("Agent stream ended without a terminal result.", 0);
   }
 
-  /** Finish the old session's memory work and usage before replacing its recorder. */
   private async settleSessionMemory(recorder: SessionRecorder): Promise<void> {
     await Promise.allSettled([...this.pendingMemoryTasks]);
     const relatedUsage = this.takeRelatedUsage();
@@ -3740,15 +3546,10 @@ export class AgentSession {
       }
       replacementRecorder = new SessionRecorder(this.persistenceRoot(), sessionIdFromFile(filePath), filePath, this.options.runtimeEventSink);
       replacementRecorder.repairTailForAppend();
-      // 解析走缓存：openSession 刚 parse 过的文件这里直接命中。recorder 构造（O_NOFOLLOW + 绑定
-      // 校验）和 repairTailForAppend 已在上面照常执行；缓存只替代"读字节 + JSON.parse + zod"这一步，
-      // 大小上限校验不能省——超限会话即使曾经命中也必须照常拒绝。
       const resumeRecorder = replacementRecorder;
       const resumeStat = await fs.stat(resumeRecorder.filePath);
       assertSessionFileSize(resumeStat.size, resumeRecorder.filePath);
 
-      // 快照跳过领域事件重放；仍读取完整验证事件以恢复父链和版本选择。
-      // 指纹不匹配或快照损坏时自动回退到完整重放，并在重放后异步写入新快照。
       const fingerprint = sessionFileFingerprint(resumeStat);
       const retryCheckpoint = await new TurnStore(this.persistenceRoot(), resumeRecorder.sessionId).load();
       const snapshot: SessionSnapshotData | undefined = retryCheckpoint?.retryOrigin ? undefined
@@ -3764,14 +3565,12 @@ export class AgentSession {
           { sessionId: resumeRecorder.sessionId, resolveToolOutcome: this.resolveDurableToolOutcome,
             retryOrigin: retryCheckpoint?.retryOrigin, expectedRuntimeHighWater: retryCheckpoint?.retryOrigin ? retryCheckpoint.runtimeHighWater : undefined }
         );
-        // 写完快照就完事，不阻塞 resume。
         if (!retryCheckpoint?.retryOrigin) writeSessionSnapshot(resumeRecorder.filePath, fingerprint, replay).catch(() => {});
       }
       const catalogRecord = await readSessionCatalogRecord(this.persistenceRoot(), replacementRecorder.sessionId);
       replacementRecorder.restoreToolCallSequence(
         snapshot ? snapshot.maxToolCallSequence : maxToolCallSequence(replay.events)
       );
-      // 快照不携带 events；父链与版本选择必须从同一文件指纹对应的持久事件恢复。
       const resumedActiveIds = activeSessionMessageIds(resumeEvents);
       replacementRecorder.restoreMessageParent(
         retryCheckpoint?.retryOrigin && resolveRetryScope(resumeEvents, retryCheckpoint.retryOrigin, retryCheckpoint).status === "active"
@@ -3805,7 +3604,6 @@ export class AgentSession {
       this.unpersistedRelatedUsage = [];
       const messages = await this.rehydrateSessionMessages(
         replay.messages,
-        // Snapshots omit events; attachment references remain in the validated JSONL.
         replay === snapshotReplay ? activeSessionEventsForPath(resumeEvents) : replay.events,
         replay.contextStartUserMessageIndex,
         replay.retrySourceEvents ? replay.messageReferences : undefined
@@ -3836,17 +3634,6 @@ export class AgentSession {
     }
   }
 
-  /**
-   * 开始一个全新的空会话，但不销毁这个 AgentSession。
-   *
-   * 常驻 runtime 的昂贵基础设施（MCP 连接、记忆索引、技能、工具注册、模型管理）全部保留，
-   * 只把会话级状态重置到「刚构造」的样子：换一个全新的 SessionRecorder（新 sessionId）、
-   * 清空用量与上下文、丢掉上一会话的权限授予和计划清单。这样 Desktop 点「新聊天」时不必
-   * 付出整量重建（重连 MCP、重开 store、重扫 skill）的代价。
-   *
-   * 只能在空闲时调用——由 InteractiveAgentRuntime 的 maintenance 临界区保证没有进行中的回合。
-   * 返回新会话的 sessionId。
-   */
   async startNewSession(): Promise<string> {
     const release = this.beginOperation("new session");
     const previousRecorder = this.recorder;
@@ -3855,22 +3642,16 @@ export class AgentSession {
       await this.emotionAnalysisScheduler.cancelAndDrain();
       await this.drainRecipeSuggestions();
       await ensureAgentDirs(this.persistenceRoot());
-      // 先打开新会话的 recorder，再收尾旧会话；若这里失败，当前会话保持原样。
       nextRecorder = new SessionRecorder(this.persistenceRoot(), undefined, undefined, this.options.runtimeEventSink);
-      // 旧会话的后台记忆任务仍会追加 metadata 和用量；先结算，再关闭旧 recorder。
       await this.settleSessionMemory(previousRecorder);
-      // 旧 recorder 只是被丢弃；关闭失败不阻断切换到新会话（空草稿关闭时会顺带删除草稿文件）。
       await previousRecorder.close().catch(() => undefined);
       await this.options.releaseSessionResources?.();
-      // 会话级状态全部回到「刚构造」：历史、用量、权限授予、计划清单都不带入新会话。
       this.options.permissionManager.resetSession();
       this.usageRecords = [];
       this.modelRequestRecords = [];
       this.unpersistedRelatedUsage = [];
       this.contextMemory.restore([], undefined);
-      // 工作区快照缓存可能已陈旧（如切了分支）；标记脏，让下一回合重新扫描，而不在切换时扫描。
       this.contextMemory.invalidateWorkspace();
-      // 新会话没有聊天级覆盖；用当前全局记忆配置按默认覆盖重新解析，避免沿用上一会话的策略。
       this.activePersonalization = resolveChatPersonalization(
         this.activeConfig.context.memory,
         defaultChatPersonalizationOverride
@@ -3887,7 +3668,6 @@ export class AgentSession {
       this.turnStore = new TurnStore(this.persistenceRoot(), nextRecorder.sessionId);
       return nextRecorder.sessionId;
     } catch (error) {
-      // 还没到切换点就失败时，丢掉半成品新 recorder，当前会话保持原样。
       await nextRecorder?.close().catch(() => undefined);
       throw error;
     } finally {
@@ -3895,7 +3675,6 @@ export class AgentSession {
     }
   }
 
-  /** 后台验收与当前会话共用记录器；恢复或切换会话后不得继续持有构造时的实例。 */
   getSessionRecorder(): SessionRecorder {
     return this.recorder;
   }
@@ -3908,12 +3687,10 @@ export class AgentSession {
     return await this.contextMemory.status();
   }
 
-  /** 本会话累计用量的快照；evals 和宿主用它做度量，拿到的是副本不是内部数组。 */
   usageSummary(): UsageSummary {
     return summarizeUsage(this.usageRecords);
   }
 
-  /** 当前 AgentSession 内原生 Provider 请求的性能快照；正文不进入该汇总。 */
   modelRequestSummary(): ModelRequestSummary {
     return summarizeModelRequests(this.modelRequestRecords);
   }
@@ -3959,7 +3736,6 @@ export class AgentSession {
     return formatUsageSummary(summarizeUsage(this.usageRecords));
   }
 
-  /** 当前激活模型不支持媒体时返回明确错误；输入本身已先写入会话，方便恢复和切换模型后重试。 */
   assertAttachmentsSupported(attachments: AgentAttachment[]): void {
     if (!attachments.length) return;
     const unsupported = attachments.find((attachment) => !attachment.mimeType.startsWith("image/") && !attachment.mimeType.startsWith("audio/")
@@ -3969,7 +3745,6 @@ export class AgentSession {
     const modelAlias = manager?.getInfo().modelAlias ?? this.options.config.defaultModel;
     const model = this.activeConfig.models[modelAlias];
     if (!manager && !model) throw new Error(`当前模型配置不存在：${modelAlias}`);
-    // 原始配置可以省略能力；附件检查必须与请求端使用同一份补全后的元数据。
     const capabilities = manager?.getCapabilities()
       ?? modelCapabilities(new ProviderRegistry(this.options.config).forModel(modelAlias).model);
     const image = attachments.find((attachment) => attachment.mimeType.startsWith("image/"));
@@ -3993,7 +3768,6 @@ export class AgentSession {
     this.recordModelUsage(usage, operation, model);
   }
 
-  /** 回合终态后的旁路检测；它读取 canonical session，不增加模型请求或改变回合结果。 */
   private async enqueueRecipeSuggestions(runOptions: AgentRunOptions): Promise<void> {
     if (this.recipeSuggestionsClosed) return;
     const recorder = this.recorder;
@@ -4020,20 +3794,13 @@ export class AgentSession {
       await store.set(sessionId, recipe.id, "notified");
       try {
         this.options.onRecipeReady?.({ recipe, runId });
-      } catch {
-        // 界面通知失败不影响已完成的会话和已记录的提示状态。
-      }
+      } catch {}
     }
   }
 
-  /**
-   * 回合后技能提取（自进化）：只在成功回合触发，由宿主装配的辅助模型与技能目录
-   * 完成分析；保存成功后向本回合消息记 metadata 留审计痕迹。任何失败静默。
-   */
   private async enqueueSkillExtraction(runOptions: AgentRunOptions, recorder: SessionRecorder): Promise<void> {
     const config = this.activeConfig.chat.skillExtraction;
     if (!config.enabled || !this.options.extractSkill || !runOptions.messageId) return;
-    // 后台监督回合显式关闭技能，自进化分析也不应在其上运行。
     if (runOptions.capabilitySelection?.skills === "none") return;
     await recorder.flush();
     const events = await readSessionEvents(recorder.filePath);
@@ -4050,9 +3817,7 @@ export class AgentSession {
         if (notice.stage === "done") return;
         try {
           this.options.onSkillExtractionUpdate?.({ ...notice, runId: runOptions.runId ?? "", sessionId: recorder.sessionId });
-        } catch {
-          // 界面通知失败不影响提取本身。
-        }
+        } catch {}
       }
     });
     if (!outcome?.installedPath || !outcome.skillName || outcome.stage !== "done") return;
@@ -4074,7 +3839,6 @@ export class AgentSession {
     await this.recorder.flush();
     const events = await readSessionEvents(this.recorder.filePath);
     signal?.throwIfAborted();
-    // 保留当前分支选择，只移除压缩边界以读回原文；绝不按外部传入路径访问其他会话。
     const retryOrigin = (await this.turnStore.load())?.retryOrigin;
     const full = replaySessionEvents(events, { sessionId: this.recorder.sessionId, includeCompactedMessages: true, retryOrigin });
     const sources = claim.references.map((reference) => {
@@ -4086,7 +3850,6 @@ export class AgentSession {
       if (!message) return { reference, status: "unavailable" };
       if (reference.kind === "tool_result" && (message.role !== "toolResult" || message.toolCallId !== reference.toolCallId)) return { reference, status: "unavailable" };
       if (reference.kind === "tool_call" && (message.role !== "assistant" || !message.content.some((part) => part.type === "toolCall" && part.id === reference.toolCallId))) return { reference, status: "unavailable" };
-      // 仅返回文本和调用参数；不回传图片、音频、推理签名或原始二进制。
       const content = typeof message.content === "string" ? message.content : message.content.flatMap((part) =>
         part.type === "text" ? [part.text] : part.type === "toolCall" ? [JSON.stringify({ tool: part.name, arguments: part.arguments })] : []
       ).join("\n");
@@ -4110,10 +3873,8 @@ export class AgentSession {
       if (result.compacted) await this.persistContextCheckpoint(result, "manual", this.contextMessageReferences);
       return this.contextMemory.formatCompaction(result);
     } finally {
-      // 手动失败也要保存冷却原因，否则重启会立即重复请求同一摘要。
       try {
         if (!this.checkpointPersistenceError) {
-          // 摘要修复也有独立用量；后台记忆/子代理仍由 relatedUsage 单独持久化。
           const compactionUsage = this.usageRecords.slice(usageBeforeCompaction).filter((record) => record.operation === "compaction");
           this.recorder.record({ type: "assistant_message", content: "", usage: compactionUsage.length ? sumSessionUsage(compactionUsage) : undefined, contextState: this.contextMemory.snapshot() });
           await this.recorder.flush();
@@ -4157,7 +3918,6 @@ export class AgentSession {
             checkpointCreatedAt: item.checkpointCreatedAt
           }];
         }) ?? [];
-        // 无法绑定到 append-only session 的条目不能进入持久化 checkpoint。
         if (!state || !references.length) continue;
         const persistedIndex = state[field].length;
         state[field].push(text);
@@ -4250,7 +4010,6 @@ export class AgentSession {
     return this.options.permissionManager.getStatus().mode;
   }
 
-  /** 装配期 AgentSession 先于宿主 Runtime 构造；宿主构造完成后再用 setter 接上事件通道。 */
   setOnRecipeReady(callback: AgentSessionOptions["onRecipeReady"]): void {
     this.options.onRecipeReady = callback;
   }
@@ -4267,7 +4026,6 @@ export class AgentSession {
     if (this.closed || this.titleAbort.signal.aborted) return;
     const recorder = this.recorder;
     if (this.titleTask) {
-      // 单 runtime 切换会话时，只保留最新请求；同一会话仍合并为一个在飞任务。
       this.pendingTitleSessionId = this.titleTaskSessionId === recorder.sessionId ? undefined : recorder.sessionId;
       return;
     }
@@ -4283,7 +4041,6 @@ export class AgentSession {
       this.titleTaskSessionId = undefined;
       const pendingSessionId = this.pendingTitleSessionId;
       this.pendingTitleSessionId = undefined;
-      // 不重试原请求，也不为已切走的会话排队；关闭后的取消由入口挡住。
       if (pendingSessionId === this.recorder.sessionId) this.scheduleTitle();
     });
   }
@@ -4367,9 +4124,7 @@ export class AgentSession {
       : undefined;
     try {
       this.recorder.recordWithRuntimeContext({ type: "model_request", metrics: recordedMetrics }, runtime);
-    } catch {
-      // 请求观测是旁路；session/authority 写入失败不能改变 provider 结果。
-    }
+    } catch {}
     await recordNativeTelemetry(this.options.config, this.options.workspaceRoot, {
       type: "request",
       provider: recordedMetrics.provider,
@@ -4396,10 +4151,6 @@ export class AgentSession {
     return recorded.runtime;
   }
 
-  /**
-   * 取消前先把当时的模型上下文固定下来。暂停与显式停止保留模型可见边界，
-   * 让后续自由输入知道上轮未完成；replaced 只保留真实上下文，避免误称用户放弃任务。
-   */
   private async recordCancelledTurn(
     outcome: AgentTurnOutcome,
     messages: AgentMessage[],
@@ -4422,14 +4173,9 @@ export class AgentSession {
     this.contextMessageReferences = historyReferences;
     await this.recorder.flush();
     await this.recordTurnOutcome(outcome);
-    // 关闭只结束当前执行，任务的断点仍由用户下一次主动继续。
     if (outcome.stopReason !== "paused") await this.turnStore.clear().catch(() => undefined);
   }
 
-  /**
-   * Host 层收尾时的幂等终态入口。正常 Agent Loop 已经写过 turn_status；
-   * 未捕获异常等宿主级失败则由这里补一条 canonical terminal fact。
-   */
   async readTerminalOutcome(
     runId: string,
     turnId: string
@@ -4547,7 +4293,6 @@ export class AgentSession {
   private recordCanonicalMessage(
     event: Extract<SessionEvent, { type: "user_message" | "agent_message" }>
   ): SessionMessageReference {
-    // 相对日期以后只能以用户发送时的时区解释，不能用检索时的机器时区回填。
     const recorded = this.recorder.record(event.type === "user_message"
       ? { ...event, metadata: { ...event.metadata, sentAtTimeZone: event.metadata?.sentAtTimeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone } }
       : event);
@@ -4580,7 +4325,6 @@ export class AgentSession {
     });
   }
 
-  /** 已完成回合的记忆写入仍在进行时，Host 不能把会话视为空闲进程。 */
   hasPendingMemoryWork(): boolean {
     return this.pendingMemoryTasks.size > 0;
   }
@@ -4588,7 +4332,6 @@ export class AgentSession {
   async close(): Promise<void> {
     this.activeModelOverride?.cancelCatalogRefresh();
     this.recipeSuggestionsClosed = true;
-    // 先同步封死调度器，再进入任何 await；晚到的调度不得在关闭后创建新分析。
     const recipeClose = this.drainRecipeSuggestions();
     const emotionClose = this.emotionAnalysisScheduler.close();
     await this.options.modelManager?.close();
@@ -4652,10 +4395,8 @@ export class AgentSession {
     }
     const managedInfo = this.currentModelManager()?.getInfo();
     if (!managedInfo && modelAlias === undefined && model) {
-      // Injected adapters can be usable without any configured default. Optional metadata
-      // resolution must not gate the request or borrow prices from a different adapter.
       let resolved: ReturnType<ModelRuntime["resolve"]> | undefined;
-      try { resolved = new ModelRuntime(config).resolve(config.defaultModel); } catch { /* no matching metadata */ }
+      try { resolved = new ModelRuntime(config).resolve(config.defaultModel); } catch {}
       const matching = resolved && config.providers[resolved.providerAlias]?.type === model.provider
         && resolved.model.model === modelIdentifier(model)
         && (model.providerAlias === undefined || model.providerAlias === resolved.providerAlias) ? resolved : undefined;
@@ -4680,7 +4421,6 @@ export class AgentSession {
     const catalogPricing = this.currentModelManager()?.listModels().find((choice) => choice.alias === resolvedAlias
       && (!resolved || choice.provider === resolved.provider && choice.model === resolved.model))?.pricing;
     const provider = resolved ? config.providers[resolved.provider] : undefined;
-    // A different, unpriced auxiliary alias cannot inherit the chat model's price.
     const pricing = resolvedModel ? resolvedModel.pricing
       : resolved?.pricing ?? catalogPricing ?? (resolvedAlias === info.modelAlias ? info.pricing : undefined);
     return {
@@ -4698,7 +4438,6 @@ export class AgentSession {
     promptShape?: ModelRequestMetrics["promptShape"]
   ): SessionUsage {
     const modelInfo = typeof model === "object" ? model : this.usageModelInfo(model);
-    // Auxiliary/aggregate usage has no request-owned shape unless supplied explicitly.
     const record = createSessionUsage(usage, operation, modelInfo, new Date().toISOString(), promptShape);
     this.usageRecords.push(record);
     if (operation === "subagent" || operation === "memory" || operation === "vision"
@@ -4785,15 +4524,6 @@ export class AgentSession {
     this.activePersonalization = snapshot.state.resolved;
   }
 
-
-  /**
-   * 只把权限模式写回配置文件。
-   *
-   * 内存里的 config 是运行时创建时读到的快照，之后可能已经落后于磁盘（桌面端多个项目共用
-   * 同一份配置，别的运行时切模型、刷新 OAuth token 都会改盘上的内容）。整份写回会把这些改动
-   * 覆盖掉——表现出来就是「改一次权限模式，模型被切回旧的默认模型」。因此这里读盘后只改
-   * `permission.mode` 再保存。
-   */
   private async savePermissionMode(mode: PermissionMode): Promise<void> {
     const store = this.configStore();
     await updateConfig(store, this.options.workspaceRoot, (persisted) => ({
@@ -4824,8 +4554,6 @@ export class AgentSession {
     for (const event of userEvents) {
       if (event.messageId !== undefined && !userEventById.has(event.messageId)) userEventById.set(event.messageId, event);
     }
-    // 普通回放按模型 user 槽计数：中断标记占位但没有附件，压缩偏移也包含这些槽。
-    // retry 的 reference 身份属于其自有投影，不能先按公开活动分支筛掉来源。
     const userSlots = references ? [] : activeSessionEventsForPath(events).filter((event) =>
       event.type === "turn_interrupted" || (event.type === "user_message" && !event.auditOnly));
     let userIndex = firstUserEventIndex;
@@ -4861,7 +4589,6 @@ export class AgentSession {
         ]
       });
     }
-    // 已组装的续跑消息保留本轮资料；仅为原始回放消息补上历史心境。
     return hydrated.map(message => message.role === "user" && message.emotionSnapshot && message.originalContent === undefined
       ? withEmotionHistory(message, message.emotionSnapshot) : message);
   }
@@ -4874,10 +4601,6 @@ function agentMessageText(message: AgentAssistantMessage): string {
     .join("");
 }
 
-/**
- * 清理所有 assistant 文本段的通知协议，最后一个完整非空块可用作通知摘要。
- * 模型可能在工具步或正文中间输出协议，不能只清理最后一段，否则 canonical 回放会重新泄漏。
- */
 function extractNotificationBlock(message: AgentAssistantMessage): string | undefined {
   let notification: string | undefined;
   for (const part of message.content) {

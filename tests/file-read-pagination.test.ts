@@ -44,7 +44,6 @@ try {
     assert.equal(last.hasMore, false);
   }
 
-  // The page can end exactly on a read chunk, or leave a partial UTF-8 character in the decoder.
   for (const firstLine of ["x".repeat(64 * 1024 - 1), "x".repeat(64 * 1024 - 2)]) {
     await writeFile(target, `${firstLine}\n😀`);
     assert.equal((await readPage({ lineCount: 1 })).hasMore, true);
@@ -69,7 +68,6 @@ try {
     assert.equal(drained.hasRemaining, !content.endsWith("\n"), "batch drain retains the unterminated final line until visited");
   }
 
-  // Early page completion must still enforce the shared reader's cancellation and version checks.
   await writeFile(target, "one\ntwo\n");
   const controller = new AbortController();
   await assert.rejects(visitBoundUtf8Lines(target, () => {

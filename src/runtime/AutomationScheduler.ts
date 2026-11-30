@@ -1,10 +1,3 @@
-/**
- * 本地 Host Automation 调度器。
- *
- * 调度器只负责 durable fire、唯一 claim 和失败策略；真正的 AgentRun 仍由 Host
- * admission 入口创建。这样 Host 重启时可以从 pending fire 继续，而不会用内存 timer
- * 作为“已经执行”的依据。
- */
 import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { nextCron, nextCronOccurrence } from "./AutomationCron.js";
@@ -50,7 +43,6 @@ export interface AutomationPendingFire {
   fireId: string;
   automationId: string;
   scheduledAt: string;
-  /** Deferred discovery deadline; scheduledAt remains the durable fire identity. */
   retryAt?: string;
   claimToken?: string;
   claimedAt?: string;
@@ -70,7 +62,6 @@ export interface AutomationCreateInput {
   expiresAt?: string;
 }
 
-/** Host 已经找到目标 session，但它正在运行；调度器应延后 fire，而不是把它记成失败。 */
 export class AutomationTargetBusyError extends Error {
   readonly code = "automation_target_busy";
 
@@ -123,7 +114,6 @@ export class AutomationStore {
     private readonly database: DatabaseSync,
     private readonly authority: RuntimeEventAuthority
   ) {
-    // 使用同一解析契约覆盖时区偏移、毫秒和扩展年份；SQLite 日期函数的输入范围更窄。
     database.function("automation_time_ms", { deterministic: true }, (value) => {
       const time = typeof value === "string" ? Date.parse(value) : NaN;
       return Number.isFinite(time) ? time : null;
@@ -195,12 +185,9 @@ export class AutomationStore {
   resume(automationId: string): AutomationRecord {
     const automation = this.require(automationId);
     const now = new Date().toISOString();
-    // Discovery consumes a once schedule's cursor; resume must not create another fire.
     let next = automation.nextFireAt;
     if (next === undefined && automation.triggerType !== "once") {
       if (automation.triggerType === "cron") {
-        // Keep the legacy missing-cursor fallback, but do not rewind past durable
-        // fire/discovery instants and resurrect an exhausted finite schedule.
         const latest = this.database.prepare(
           "SELECT MAX(automation_time_ms(scheduled_at)) AS scheduled_ms, MAX(automation_time_ms(created_at)) AS created_ms FROM automation_pending_fires WHERE automation_id = ?"
         ).get(automationId) as { scheduled_ms: number | null; created_ms: number | null };
@@ -273,7 +260,6 @@ export class AutomationStore {
     for (const automation of invalid) {
       this.updateStatus(automation.automation_id, "paused", `Invalid automation ${automation.field} timestamp.`);
     }
-    // once 已产生 fire 后没有 next_fire_at；定义仍须按自身截止时间过期。
     const expiring = this.database.prepare(
       "SELECT automation_id, expires_at FROM automations WHERE workspace_id = ? AND status = 'active' AND expires_at IS NOT NULL"
     ).all(this.authority.workspaceId) as Array<{ automation_id: string; expires_at: string }>;
@@ -284,10 +270,7 @@ export class AutomationStore {
     }
     const fires: AutomationPendingFire[] = [];
     let newFireCount = 0;
-    // 当前 owner 的内存队列仍返回给 tick 等待，但不占用新发现预算；重启后集合为空。
     const scanLimit = Math.min(Number.MAX_SAFE_INTEGER, limit + knownFireIds.size);
-    // 暂停或已耗尽预算的定义保留自己的 pending fire，但不能占满其他任务的恢复窗口。
-    // 这里只筛选候选；领取时仍由 canClaimFire 和事务内条件重新验证执行权。
     const recoverable = this.database.prepare(
       `SELECT fire_id, automation_id, scheduled_at, retry_at, claim_token, claimed_at, status, run_id, error, created_at
        FROM automation_pending_fires
@@ -357,8 +340,6 @@ export class AutomationStore {
           this.updateStatus(automationId, "expired");
           continue;
         }
-        // 单个 automation 推进失败（如持久化的 cron 表达式或时区无效）不能
-        // 中断整轮 claim，否则它按 next_fire_at 永远排在最前，让后面的 automation 全部停摆。
         this.updateStatus(automationId, "paused", error instanceof Error ? error.message : String(error));
         continue;
       }
@@ -390,7 +371,6 @@ export class AutomationStore {
                 AND (max_fires IS NULL OR fire_count < max_fires)
             )
         `).run(claimToken, now, fireId, this.authority.workspaceId);
-        // 抛错会回滚同一事务里刚写入的 claimed 事件，避免留下并未取得执行权的假事实。
         if (result.changes === 0) throw new AutomationClaimRejectedError();
       });
     } catch (error) {
@@ -423,7 +403,6 @@ export class AutomationStore {
     const status = failures >= pauseAfter ? "failed" : "active";
     return this.withAutomationEvent(automation, "automation.fire.failed", { fireId, error, failures }, now, () => {
       this.database.prepare("UPDATE automation_pending_fires SET status = 'failed', error = ? WHERE fire_id = ?").run(error, fireId);
-      // 用户可能在本次执行期间手动暂停；失败回调只推动仍为 active 的任务，不能覆盖人工或终态状态。
       this.database.prepare("UPDATE automations SET status = CASE WHEN status = 'active' THEN ? ELSE status END, consecutive_failures = ?, last_fire_at = ?, updated_at = ?, revision = revision + 1 WHERE automation_id = ?").run(status, failures, now, now, automation.automationId);
       return this.requireFire(fireId);
     });
@@ -453,7 +432,6 @@ export class AutomationStore {
     });
   }
 
-  /** Host 新 owner 启动时回收上一个 owner 的在途 fire；无法证明结果时停在 needs_approval。 */
   recoverInFlight(): void {
     const rows = this.database.prepare("SELECT fire_id, automation_id, scheduled_at, retry_at, claim_token, claimed_at, status, run_id, error, created_at FROM automation_pending_fires WHERE status = 'running'").all() as unknown as PendingRow[];
     for (const row of rows) {
@@ -507,7 +485,6 @@ export class AutomationStore {
     const automation = this.require(automationId);
     if (automation.status === status) return automation;
     const now = new Date().toISOString();
-    // error 只作为事件 payload 的诊断信息；undefined 时序列化结果与原先完全一致。
     return this.withAutomationEvent(automation, "automation.status", { status, error }, now, () => {
       this.database.prepare("UPDATE automations SET status = ?, revision = revision + 1, updated_at = ? WHERE automation_id = ?").run(status, now, automationId);
       return this.require(automationId);
@@ -540,9 +517,7 @@ export class AutomationStore {
 export interface AutomationSchedulerOptions {
   onActivity?(): void;
   getRuntime: () => InteractiveRuntimeHandle;
-  /** 重建 runtime 后数据库连接会替换；scheduler 必须取当前 authority projection。 */
   getStore: () => AutomationStore;
-  /** 为某个 fire 取得专属 session runtime；不传目标时创建新的自动化 session。 */
   createFreshRuntime: (sessionId?: string) => Promise<InteractiveRuntimeHandle>;
   onRuntimeReplaced?: (runtime: InteractiveRuntimeHandle) => void;
   canStartRun?: () => boolean;
@@ -578,9 +553,7 @@ export class AutomationScheduler {
     if (this.timer || this.closed) return;
     this.ensureRecovered();
     const poll = (): void => {
-      // Timer ticks discover work without retaining another completion waiter for
-      // every queued fire. Each fire has one shared promise until it settles.
-      try { this.queueDueFires(); } catch { /* Retry discovery on the next tick. */ }
+      try { this.queueDueFires(); } catch {}
     };
     this.timer = setInterval(poll, this.tickMs);
     this.timer.unref?.();
@@ -603,8 +576,6 @@ export class AutomationScheduler {
     this.closed = true;
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
-    // Only submitted/in-preparation work remains active while Host drains.
-    // Unclaimed queued fires stay durable for the next scheduler owner.
     for (const queued of this.fireQueue.splice(0)) {
       this.pendingFires.delete(queued.fire.fireId);
       queued.resolve();
@@ -629,8 +600,6 @@ export class AutomationScheduler {
       return;
     }
     const current = this.options.getRuntime();
-    // 非 heartbeat fire 会创建独立 runtime；primary 忙不应挡住它，否则自动化仍会
-    // 退化成“所有任务都排在交互 session 后面”的单 runtime 语义。
     if (!usesDedicatedRuntime && current.getSnapshot().state.kind !== "idle") {
       store.deferFire(claimed.fireId, new Date(Date.now() + deferDelay(automation)), "Runtime Host is busy; fire deferred.");
       return;
@@ -639,8 +608,6 @@ export class AutomationScheduler {
     try {
       let target = current;
       if (usesDedicatedRuntime) {
-        // 目标 session 由模板决定；没有目标的非 heartbeat fire 使用独立的新 session，
-        // 绝不能复用当前 UI session。heartbeat 沿用 primary，避免每次心跳都创建新会话。
         target = await this.options.createFreshRuntime(targetSessionId);
         this.options.onRuntimeReplaced?.(target);
       }
@@ -653,8 +620,6 @@ export class AutomationScheduler {
       if (targetSessionId !== undefined && target.getSnapshot().info.sessionId !== targetSessionId) {
         throw new Error(`Automation runtime does not own session ${targetSessionId}.`);
       }
-      // Preparation may await a pause, deletion, or Store replacement. Recheck
-      // this unbound claim and Host admission with no await before submission.
       const ready = this.revalidateUnsubmittedFire(claimed);
       if (!ready) return;
       store = ready.store;
@@ -676,8 +641,6 @@ export class AutomationScheduler {
       if (outcome.status === "completed") store.completeFire(claimed.fireId, submitted.runId);
       else store.failFire(claimed.fireId, outcome.error ?? "Automation run ended as " + outcome.status + ".");
     } catch (error) {
-      // Submitted runs keep their existing outcome handling. Preparation errors
-      // cannot fail or defer a deleted, replaced, or no-longer-eligible claim.
       const ready = didSubmit ? undefined : this.revalidateUnsubmittedFire(claimed);
       if (!didSubmit && !ready) return;
       const currentStore = ready?.store ?? this.store();
@@ -714,8 +677,6 @@ export class AutomationScheduler {
     const queued: QueuedAutomationFire = { fire, completion, resolve, reject };
     this.pendingFires.set(fire.fireId, queued);
     this.fireQueue.push(queued);
-    // Timer discovery has no caller awaiting the result; explicit callers still
-    // receive the original promise and observe a rejection normally.
     void completion.catch(() => undefined);
     this.options.onActivity?.();
     this.dispatchQueuedFires();
@@ -730,8 +691,6 @@ export class AutomationScheduler {
 
   private ensureRecovered(): void {
     if (this.recovered) return;
-    // Recover the previous owner before this instance can create or claim work.
-    // Store replacement within the same owner must not reclassify its live fires.
     this.store().recoverInFlight();
     this.recovered = true;
   }
@@ -743,8 +702,6 @@ export class AutomationScheduler {
       const automation = this.store().get(queued.fire.automationId);
       const sessionId = automation?.executionTemplate.sessionId
         ?? (automation?.triggerType === "heartbeat" ? this.options.getRuntime().getSnapshot().info.sessionId : undefined);
-      // Serializing an automation preserves maxFires and failure policy: a
-      // second claim must see the first fire's committed outcome/counter.
       if (this.activeAutomations.has(queued.fire.automationId) || (sessionId !== undefined && this.activeSessions.has(sessionId))) {
         index += 1;
         continue;
@@ -860,7 +817,6 @@ function canClaimFire(automation: AutomationRecord, fire: AutomationPendingFire)
   const expiry = automation.expiresAt === undefined ? undefined : Date.parse(automation.expiresAt);
   if (expiry !== undefined && (!Number.isFinite(expiry) || Date.parse(fire.createdAt) >= expiry)) return false;
   if (automation.status === "active") return true;
-  // 定义到期只阻止新 fire，不撤销截止前已落库的执行权。
   return automation.status === "expired"
     && expiry !== undefined
     && Date.parse(fire.createdAt) < expiry;

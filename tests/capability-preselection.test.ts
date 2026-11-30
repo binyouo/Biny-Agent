@@ -1,5 +1,4 @@
 import { testModel } from "./helpers/model.js";
-/** 自动筛选的能力边界、配套工具、累计历史、显式选择和失败处理。 */
 import assert from "node:assert/strict";
 import { preselectCapabilities } from "../src/agent/capabilityPreselection.js";
 import type { AgentModel, ModelStreamEvent } from "../src/agent/core/types.js";
@@ -146,7 +145,6 @@ const fallbackSelection = await preselectCapabilities(failoverOptions);
 assert.ok(Array.isArray(fallbackSelection.tools) && fallbackSelection.tools.includes("WebSearch"), "Automatic selection must try an eligible backup after an account balance failure.");
 assert.deepEqual(fallbackSelection.skills, ["review-id"], "Skill selection must use the same bounded fallback policy.");
 
-// 既有目录省略了常驻辅助工具，无法发现普通请求仍携带这些无关定义。
 const coreNames = ["Read", "Write", "Edit", "Bash", "ToolSearch", "ProcessStatus", "KillShell"];
 const optionalNames = ["Glob", "Grep", "AskUserQuestion", "read_checkpoint_evidence"];
 const completeCatalog = [...coreNames, ...optionalNames].map((name) => ({ name, description: name }));
@@ -172,7 +170,6 @@ const scriptSelection = await preselectCapabilities({ ...minimalOptions,
   config: { ...defaultConfig, agent: { ...defaultConfig.agent, toolExecutionMode: "code_mode" } }, input: "ToolSearch", previousTools: ["ToolSearch"] });
 assert.deepEqual(new Set(scriptSelection.tools), new Set(["Read", "Write", "Edit", "Bash", "ProcessStatus", "KillShell"]), "script discovery removes the standalone search schema even when named or retained");
 
-// Skill history and declared dependencies survive an empty selection result.
 const skillHistoryOptions = { ...options, models: [], input: "continue", previousTools: [],
   previousSkills: ["review-id", "disabled-id"],
   skills: [{ id: "review-id", name: "review", description: "Review changes", allowedTools: ["Task", "unregistered"] }]

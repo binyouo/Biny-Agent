@@ -42,7 +42,6 @@ console.log("memory lifecycle tests passed");
 
 async function testEntryFieldsAndAccessCount(): Promise<void> {
   const storage = new MemoryStorage(workspaceRoot);
-  // 扁平 sanitize 规则：trim、去空、去重、单条 ≤120 字符、最多保留 12 条。
   const sanitizedTags = [
     "release",
     "verification",
@@ -129,7 +128,6 @@ async function testEntryFieldsAndAccessCount(): Promise<void> {
   }
 }
 
-/** 不再自动升级历史库；拒绝打开时必须保留事实、归档和 Activity。 */
 async function testUnversionedAndOldAgentDatabaseArePreserved(): Promise<void> {
   for (const version of [5, 0]) {
     const root = await mkdtemp(path.join(os.tmpdir(), `biny-agent-compatible-v${String(version)}-`));
@@ -166,7 +164,6 @@ async function testUnversionedAndOldAgentDatabaseArePreserved(): Promise<void> {
   }
 }
 
-/** 未知结构或带 workspace 范围的旧事实不能被扁平化为全局可见，也不能建议删共库。 */
 async function testUnknownAgentDatabaseSchemaIsRejected(): Promise<void> {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-agent-old-schema-"));
   const agentDir = path.join(root, "agent");

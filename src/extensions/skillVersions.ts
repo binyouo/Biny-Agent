@@ -1,4 +1,3 @@
-/** 受管 Skill 版本：不可变目录保存来源与摘要，唯一的当前入口通过原子软链切换。 */
 import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -85,7 +84,6 @@ export async function rollbackSkillVersion(root: string, name: string, expectedV
 async function readVersion(root: string, name: string, id: string): Promise<ManagedSkillVersion> {
   nameSchema.parse(name); z.string().uuid().parse(id);
   const directory = path.join(root, ".biny-versions", name, id);
-  // 每一层都禁止软链，避免版本入口经中间目录跳出受管根。
   for (const target of [path.join(root, ".biny-versions"), path.dirname(directory), directory, path.join(directory, name)]) {
     if (!(await fs.lstat(target)).isDirectory()) throw new Error("Skill 版本目录不安全。");
   }

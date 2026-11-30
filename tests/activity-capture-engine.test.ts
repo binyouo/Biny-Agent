@@ -20,7 +20,6 @@ engine.resetBaseline();
 assert.ok(await engine.capture({ ...defaultActivitySettings, captureDebounceMs: 0 }, "app_focus"));
 assert.equal(nativeCalls, 1, "应用切换只重置基线，不恢复原生尝试");
 
-// 两帧颜色分布相同，但窗口内容换位；直方图接近时必须继续比较像素。
 let pixels = Buffer.from([0,0,0,255,255,255,255,255]);
 const changes = new ActivityCaptureEngine({
   native: async () => Buffer.from("frame"), desktop: async () => Buffer.from("frame"),
@@ -30,7 +29,6 @@ assert.ok(await changes.capture({ ...defaultActivitySettings, captureDebounceMs:
 pixels = Buffer.from([255,255,255,255,0,0,0,255]);
 assert.ok(await changes.capture({ ...defaultActivitySettings, captureDebounceMs: 0 }, "click"), "颜色分布相同不能吞掉位置变化");
 
-// 新一轮录制重试原生；视觉探测只先取缩略图，有变化才取完整图。
 engine.restart();
 await engine.capture({ ...defaultActivitySettings, captureDebounceMs: 0 }, "heartbeat");
 assert.equal(nativeCalls, 2);
@@ -65,7 +63,6 @@ clock += 500;
 await assert.rejects(failing.capture(fast,'click'));
 assert.equal(attempts,2);
 
-// 低清探测成功但完整截图失败，不能把未保存的画面当成去重基线。
 let fullAttempt = 0;
 const retryFull = new ActivityCaptureEngine({now:()=>clock,
  native:async width=>{if(width===2560)throw new Error('native full failed');return Buffer.from('preview');},

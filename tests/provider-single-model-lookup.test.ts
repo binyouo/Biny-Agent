@@ -21,7 +21,6 @@ function resolve(_name: string, target: ConfiguredProviderRuntime, model: Partia
   return value;
 }
 
-// Last baseline duplicate wins completely before live overlays inherit missing fields.
 const baseline = [entry("fixture-model", { contextWindow: 99999, description: "discarded" }),
   entry("fixture-model", { contextWindow: 12000, maxOutputTokens: 4000, description: "baseline",
     capabilities: { tools: true, vision: true }, limits: { maxInputTokens: 9000, reasoningReserveTokens: 40 },
@@ -54,7 +53,6 @@ assert.equal(resolve("baseline-only", runtime(baseline)).contextWindow, 12000);
 assert.equal(resolve("live-only", runtime([], live)).contextWindow, 16000);
 assert.equal(resolve("unknown", runtime(baseline, live), { model: "absent-fixture" }).contextWindow, undefined);
 
-// Codex starts from the LAST live duplicate, then folds ALL live entries in order.
 const codexConfig: ProviderConfig = { type: "openai-codex", baseUrl: endpoint };
 const codexBaseline = [entry("fixture-model", { contextWindow: 99999, description: "not inherited" })];
 const codexLive = [entry("fixture-model", { contextWindow: 17000 }),
@@ -65,7 +63,6 @@ assert.equal(resolve("codex-no-baseline-description", codex).description, undefi
 assert.equal(resolve("codex-empty-live", runtime(codexBaseline, [], codexConfig)).contextWindow, 99999);
 assert.equal(resolve("codex-nonempty-no-target", runtime(codexBaseline, [entry("different")], codexConfig)).contextWindow, undefined);
 
-// Declared empty reasoning is meaningful; inferred metadata follows production normalization.
 for (const source of [undefined, "declared", "inferred"] as const) {
   const r = runtime([entry("fixture-model", { reasoningEfforts: ["low", "high"], capabilities: { reasoning: true } })],
     [entry("fixture-model", { reasoningEffortsSource: source, reasoningEfforts: [], capabilities: { reasoning: false } })]);
@@ -89,7 +86,6 @@ assert.equal(generated.contextWindow, 400000);
 assert.equal(generated.maxOutputTokens, 128000);
 assert.deepEqual(generated.reasoning?.efforts, ["minimal", "low", "medium", "high"]);
 
-// The same object remains live: profiles, provider compatibility/type and endpoint can mutate.
 const config: ProviderConfig = { type: "openai-compatible", baseUrl: endpoint,
   modelProfiles: { "fixture-model": { contextWindow: 22000, capabilities: { tools: false } } } };
 const mutable = runtime(baseline, live, config);
@@ -111,7 +107,6 @@ assert.equal(resolve("restore-replacement", mutable).contextWindow, 31000);
 mutable.restoreModels([]);
 assert.equal(resolve("restore-empty", mutable).contextWindow, 12000);
 
-// No private-field hooks: constructor preserves nested capability objects by shallow copy.
 let unrelatedReads = 0;
 const countedCapabilities = new Proxy<ModelCatalogEntry["capabilities"]>({ tools: true }, {
   get(target, key, receiver) {

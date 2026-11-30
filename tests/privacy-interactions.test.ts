@@ -10,7 +10,6 @@ import { privacyView, privacyDay } from "../src/desktop/renderer/src/components/
 import { privacyExcerpt } from "../src/desktop/renderer/src/components/settings/privacyExcerpt.js";
 import { PRIVACY_PREVIEW_PRESETS, previewPrivacyMask } from "../src/desktop/renderer/src/components/settings/privacyPreview.js";
 
-// 服务商品牌图标按需引用静态 SVG 资源；测试环境没有打包器，用加载钩子把资源换成占位模块。
 registerHooks({ load(url, context, next) {
   if (/.(svg|png)$/u.test(url)) return { format: "module", source: 'export default "asset";', shortCircuit: true };
   return url.endsWith(".css") ? { format: "module", source: "export {}", shortCircuit: true } : next(url, context);
@@ -19,7 +18,6 @@ registerHooks({ load(url, context, next) {
 const now = new Date(2026, 9, 28, 12);
 const day = (offset: number): string => { const date = new Date(now); date.setDate(date.getDate() - offset); date.setMinutes(0, 0, 0); return date.toISOString(); };
 
-// 直接构造脱敏摘要，不依赖任何内置示例数据。
 function summary(id: string, overrides: Partial<DesktopMaskRecordSummary> = {}): DesktopMaskRecordSummary {
   return { id, time: day(0), provider: "OpenAI", model: "gpt-4.1", sessionId: "session-alpha", operation: "agent", count: 1, uniqueValues: 1, kinds: { API_KEY: 1 }, ...overrides };
 }
@@ -68,7 +66,6 @@ test("records list filters, pages, inspects a request and returns without mutati
     saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
     Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
   }
-  // 25 条同一天记录，全部可被命中；覆盖分页、筛选和详情。
   const records: DesktopMaskRecordSummary[] = Array.from({ length: 25 }, (_, index) => summary(`record-${index}`, {
     provider: index % 2 ? "Anthropic" : "OpenAI",
     sessionId: index % 3 === 0 ? "session-alpha" : "session-beta",
@@ -159,7 +156,6 @@ test("records list filters, pages, inspects a request and returns without mutati
   assert.equal(refresh.disabled, false);
   assert.equal(refresh.getAttribute("aria-busy"), "false");
 
-  // 透视滑幕支持键盘调节与自定义试测，且不修改持久化设置。
   const slider = document.querySelector<HTMLElement>('.privacy-lens-divider[role="slider"]')!;
   const beforeSplit = Number(slider.getAttribute("aria-valuenow"));
   await act(async () => slider.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })));

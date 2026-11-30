@@ -8,7 +8,6 @@ import { acpConfigSchema } from "../src/acp/config.js";
 import { runAcpTurn } from "../src/acp/turn.js";
 import { PermissionManager } from "../src/permission/PermissionManager.js";
 
-// Existing session tests cover a single ordinary write; these requests exercise denied secondary paths and sensitive reads.
 test("ACP checks every reported path and asks before reading credentials", { timeout: 10000 }, async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-acp-policy-"));
   const client = new AcpClient({ cwd: root, launch: acpConfigSchema.parse({ command: process.execPath, args: [path.resolve("tests/fixtures/acp-security-agent.mjs")] }) });
@@ -27,7 +26,6 @@ test("ACP checks every reported path and asks before reading credentials", { tim
   } finally { await client.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-// A buggy agent can finish its prompt while the user still sees an approval card.
 test("ACP cancels an approval answered after its prompt has ended", { timeout: 10000 }, async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-acp-late-"));
   const client = new AcpClient({ cwd: root, launch: acpConfigSchema.parse({ command: process.execPath, args: [path.resolve("tests/fixtures/acp-security-agent.mjs")] }) });
@@ -48,7 +46,6 @@ test("ACP cancels an approval answered after its prompt has ended", { timeout: 1
   } finally { await client.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-// A terminal prompt response is not evidence that an already-started tool has finished.
 test("ACP reports an incomplete turn when an external tool has no terminal result", { timeout: 10000 }, async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-acp-unknown-"));
   const client = new AcpClient({ cwd: root, launch: acpConfigSchema.parse({ command: process.execPath, args: [path.resolve("tests/fixtures/acp-security-agent.mjs")] }) });
@@ -62,7 +59,6 @@ test("ACP reports an incomplete turn when an external tool has no terminal resul
   } finally { await client.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-// The launch environment must not expose unrelated provider credentials merely because Biny has them.
 test("ACP inherits only runtime environment and explicitly mapped variables", { timeout: 10000 }, async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-acp-env-"));
   const previous = process.env.BINY_ACP_AUDIT_SENTINEL;
@@ -86,7 +82,6 @@ test("ACP inherits only runtime environment and explicitly mapped variables", { 
   }
 });
 
-// Runtime has a single approval card; concurrent protocol requests must not replace an unanswered card.
 test("ACP serializes simultaneous permission requests without overwriting the pending approval", { timeout: 10000 }, async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-acp-parallel-"));
   const client = new AcpClient({ cwd: root, launch: acpConfigSchema.parse({ command: process.execPath, args: [path.resolve("tests/fixtures/acp-security-agent.mjs")] }) });

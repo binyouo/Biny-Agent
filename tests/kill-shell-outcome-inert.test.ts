@@ -1,4 +1,3 @@
-/** Review-only candidate: no product module imports and no real process service. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";

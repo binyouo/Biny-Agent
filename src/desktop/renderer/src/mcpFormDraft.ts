@@ -1,9 +1,3 @@
-/**
- * MCP 服务器编辑表单的草稿模型与纯转换逻辑。
- *
- * 只负责表单值与协议草稿之间的折算（字段 mutation、参数拆分、剪贴板导入），
- * 不含任何渲染逻辑，方便单独测试。
- */
 import type {
   DesktopMcpCatalogInstallation,
   DesktopMcpFieldAction,
@@ -39,7 +33,6 @@ export interface McpDraftForm {
   timeoutMs: string;
   env: FieldRow[];
   headers: FieldRow[];
-  /** 编辑已保存服务器时原有的持久化字段 key；行被删除或改名后，保存时要对这些 key 显式 clear。 */
   savedEnvKeys: string[];
   savedHeaderKeys: string[];
 }
@@ -108,7 +101,6 @@ export function toFieldMutations(rows: FieldRow[], persistedKeys: string[]): Des
     if (row.action === "set" && !row.value) continue;
     mutations.push({ key, action: row.action, value: row.action === "set" ? row.value : undefined });
   }
-  // 主进程对未提及的 key 一律保留旧值；被删除或改名的持久化 key 必须显式 clear，否则删除不生效。
   for (const key of persistedKeys) {
     if (!remaining.has(key)) mutations.push({ key, action: "clear" });
   }
@@ -117,7 +109,6 @@ export function toFieldMutations(rows: FieldRow[], persistedKeys: string[]): Des
 
 export function parseArguments(value: string): string[] {
   const lines = value.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0);
-  // 多行时每行即一个参数，含空格的路径不能被拆开；单行输入保留空格分隔的兼容行为。
   if (lines.length <= 1) return lines[0]?.split(/\s+/) ?? [];
   return lines;
 }
@@ -143,7 +134,6 @@ export function parseClipboardConfig(value: unknown): McpDraftForm | undefined {
     cwd: typeof config.cwd === "string" ? config.cwd : "",
     stderr: config.stderr === "inherit" || config.stderr === "pipe" ? config.stderr : "ignore",
     url: typeof config.url === "string" ? config.url : "",
-    // 部分客户端用 "type": "sse" 声明传输协议，与 transportProtocol 写法一并兼容。
     remoteProtocol: config.transportProtocol === "sse" || config.type === "sse" ? "sse" : "streamable-http",
     oauthEnabled: isRecord(config.oauth),
     oauthClientId: isRecord(config.oauth) && typeof config.oauth.clientId === "string" ? config.oauth.clientId : "",

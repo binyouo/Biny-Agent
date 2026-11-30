@@ -1,10 +1,3 @@
-/**
- * QuickChat 的前台应用上下文服务。
- *
- * Activity 记录器负责长期记录，QuickChat 只在唤起时读取一次当前前台应用；两条链路不能
- * 互相借缓存，否则用户看到的窗口和模型实际拿到的上下文很容易错位。macOS 的 AX 查询放在
- * 一个按需编译并缓存的 Swift helper 中，Node 只负责生命周期、浏览器 URL 和结果整形。
- */
 import { execFile } from "node:child_process";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -72,7 +65,6 @@ export class QuickChatContextService {
     this.cached = next;
     this.publish();
 
-    // 前台应用快照先返回让窗口立即出现，AX 树在后台补齐。
     void this.traverseAndPublish(front.pid, sequence);
     return this.cachedContext();
   }
@@ -297,10 +289,6 @@ const BROWSER_URL_SCRIPTS: Record<string, string> = {
   "org.mozilla.firefox": 'tell application "System Events" to return ""'
 };
 
-/**
- * 这个 helper 只做两种查询：front 返回前台应用/焦点控件，traverse 返回当前窗口的 AX 文本树。
- * 文本和节点数量都在 helper 内限流，避免权限异常或大型网页把 Electron 主进程拖住。
- */
 const FOCUSED_WINDOW_PROBE_SOURCE = String.raw`
 import AppKit
 import ApplicationServices

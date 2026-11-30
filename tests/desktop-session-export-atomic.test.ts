@@ -1,4 +1,3 @@
-/** Saving a full conversation must not destroy the old export or expose partial bytes. */
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import os from "node:os";
@@ -40,7 +39,6 @@ for (const code of ["ENOSPC", "EIO"]) {
       await fs.writeFile(target, "OLD EXPORT", { mode: 0o640 });
       const write = fs.writeFile.bind(fs);
       t.mock.method(fs, "writeFile", async (...args: Parameters<typeof fs.writeFile>) => {
-        // Real truncation and partial disk write, with only the OS failure controlled.
         await write(args[0], "PRIVATE", args[2]);
         throw Object.assign(new Error(code), { code });
       });

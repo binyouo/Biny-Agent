@@ -1,10 +1,3 @@
-/**
- * Desktop 工作树的用户可见状态。
- *
- * 这里刻意只把生命周期和安全边界翻译成短文案；路径、分支名和 base commit
- * 属于诊断信息，不进入普通会话 UI。按钮是否出现也在这里统一决定，避免组件
- * 各自对 dirty / orphaned 做出不同判断。
- */
 import type { DesktopWorktreeStatus } from "../../protocol.js";
 
 export type DesktopWorktreeTone = "neutral" | "positive" | "warning" | "danger";

@@ -1,7 +1,3 @@
-/**
- * chatModel 纯函数测试：活动相位、工具摘要、指标格式化（token/时长/时钟/吞吐）、
- * 轮次指标派生，以及 sessionTimeline 的 TTFT/解码指标与压缩标记。
- */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createElement } from "react";
@@ -39,7 +35,6 @@ test("sessionTimeline 保留历史工具的原始名称", () => {
 test("sessionTimeline 从落盘事件补算各思考段时长，头部能显示「已思考 N 秒」", () => {
   const timeline = buildSessionTimeline([
     { type: "user_message", content: "查一下", messageId: "u1", time: "2026-09-10T10:00:00.000Z" },
-    // 第一段思考：随 tool_call 落盘，窗口 = user_message → tool_call = 9s。
     {
       type: "tool_call",
       tool: "Read",
@@ -49,7 +44,6 @@ test("sessionTimeline 从落盘事件补算各思考段时长，头部能显示�
       time: "2026-09-10T10:00:09.000Z"
     },
     { type: "tool_result", tool: "Read", toolCallId: "t1", result: { path: "a.ts", status: "completed" }, time: "2026-09-10T10:00:10.000Z" },
-    // 第二段思考：窗口 = tool_result → assistant_message = 4s。
     {
       type: "assistant_message",
       content: "读完了。",
@@ -261,9 +255,7 @@ test("增量投影：追加实时事件时历史轮次与未触及工具引用�
     { ...base, type: "run.started", messageId: "m1", input: "实时问题", mode: "normal", model: { alias: "a", provider: "p", label: "p/m", reasoning: "" }, skills: [] },
     { ...base, type: "tool.started", toolCallId: "tool-a", tool: "Bash", args: { command: "ls" }, display: { kind: "command", command: "ls", cwd: "/w" } },
   ];
-  // 追加的 assistant.delta 只触及实时轮次正文，不触及工具。
   const assistantDelta = { ...base, type: "assistant.delta", timestamp: "2026-05-15T10:00:01.000Z", content: "你好" };
-  // 追加的 tool.progress 触及 tool-a。
   const toolProgress = { ...base, type: "tool.progress", toolCallId: "tool-a", tool: "Bash", update: { kind: "stdout", text: "out\n" } };
 
   const projector = createSessionTimelineProjector();
@@ -273,15 +265,15 @@ test("增量投影：追加实时事件时历史轮次与未触及工具引用�
   const liveAfterDelta = [...liveStart, assistantDelta];
   const second = projector.update({ sessionId: "s1", events, liveEvents: liveAfterDelta });
   assert.deepEqual(second, buildSessionTimeline(events, liveAfterDelta));
-  assert.equal(second[0], first[0]); // 历史轮次对象引用不变（Turn memo 跳过子树）
-  assert.notEqual(second[1], first[1]); // 进行中的实时轮次发布了新引用
-  assert.equal(second[1]?.tools[0], first[1]?.tools[0]); // 未触及的工具引用不变（ToolActivity memo 生效）
+  assert.equal(second[0], first[0]);
+  assert.notEqual(second[1], first[1]);
+  assert.equal(second[1]?.tools[0], first[1]?.tools[0]);
 
   const liveAfterProgress = [...liveAfterDelta, toolProgress];
   const third = projector.update({ sessionId: "s1", events, liveEvents: liveAfterProgress });
   assert.deepEqual(third, buildSessionTimeline(events, liveAfterProgress));
-  assert.equal(third[0], first[0]); // 历史轮次依旧稳定
-  assert.notEqual(third[1]?.tools[0], second[1]?.tools[0]); // 被触及的工具发布了新引用
+  assert.equal(third[0], first[0]);
+  assert.notEqual(third[1]?.tools[0], second[1]?.tools[0]);
   assert.equal(third[1]?.tools[0]?.command?.stdout, "out\n");
 });
 
@@ -316,17 +308,14 @@ test("增量投影：events 引用变化或实时流收缩时整体重置", () =
   const projector = createSessionTimelineProjector();
   const first = projector.update({ sessionId: "s1", events, liveEvents: live });
 
-  // liveEvents 变短（会话刷新/切换）→ 重置，历史轮次重新计算得到新引用。
   const reset = projector.update({ sessionId: "s1", events, liveEvents: [] });
   assert.deepEqual(reset, buildSessionTimeline(events, []));
   assert.notEqual(reset[0], first[0]);
 
-  // events 换了引用（终态刷新后 openSession 返回新数组）→ 同样整体重置。
   const newEvents = [...events];
   const afterReload = projector.update({ sessionId: "s1", events: newEvents, liveEvents: [] });
   assert.notEqual(afterReload[0], reset[0]);
 
-  // 切到另一个会话 → 重置。
   const other = projector.update({ sessionId: "s2", events: [], liveEvents: [] });
   assert.deepEqual(other, []);
 });
@@ -413,8 +402,6 @@ test("实时 run.completed 的 finishReason 进轮次", () => {
   ]);
   assert.equal(timeline[0]?.finishReason, "stop");
 });
-
-/* ============ 活动相位模型（聚合组头部/轨道行） ============ */
 
 import { activityPhaseKindOf, activityToolRow, buildActivityPhases, parseCompactionNotice, phaseLabel, type ActivityPhaseItem } from "../src/desktop/renderer/src/chatModel.js";
 import type { TimelineReasoningStep, TimelineToolStep } from "../src/desktop/renderer/src/sessionTimeline.js";
@@ -517,8 +504,6 @@ test("parseCompactionNotice 解析压缩条数与节省 token", () => {
   assert.deepEqual(parseCompactionNotice(undefined), {});
 });
 
-/* ============ 聊天展示组件静态渲染冒烟（活动段 / 技能指示器 / 压缩分隔条） ============ */
-
 import { ActivitySegment } from "../src/desktop/renderer/src/components/chat/ActivitySegment.js";
 import { reasoningExpandable, reasoningSummaryLine } from "../src/desktop/renderer/src/reasoningPresentation.js";
 import { RecipeReadyBanner } from "../src/desktop/renderer/src/components/RecipeReadyBanner.js";
@@ -582,10 +567,8 @@ test("ActivitySegment 工具次数不包含思考相位", () => {
     onResolvePermission: noopAsync,
   }));
   assert.match(markup, /chat-activity/u);
-  // 1 个思考相位不能算作工具调用。
   assert.match(markup, /用了 3 个工具/u);
   assert.match(markup, /chat-phase-avatar/u);
-  // 多相位段提供时间线视图切换；默认收起。
   assert.match(markup, /时间线视图/u);
   assert.match(markup, /aria-expanded="false"/u);
 });
@@ -660,7 +643,6 @@ test("ActivitySegment 运行时展开完整的思考与工具时间线", () => {
   assert.match(running, /previous\.ts/u);
   assert.match(running, /再确认当前调用/u);
   assert.match(running, /current-call/u);
-  // 最新执行相位头像挂活相标记（呼吸光环动画的稳定钩子）。
   assert.match(running, /disabled="" class="chat-phase-avatar is-active is-alive"/u);
   assert.match(running, /biny-collapse is-open chat-activity-collapse/u);
   assert.match(running, /class="chat-tool-row" data-activity-toggle/u);
@@ -671,7 +653,6 @@ test("ActivitySegment 运行时展开完整的思考与工具时间线", () => {
 });
 
 test("思考一行摘要：落定取首个非空行、运行中取最新行，并去掉 Markdown 标记", () => {
-  // 摘要只用于 chip 的一行展示：首行错取或保留 ** 标记，都会让用户看不懂这一段在想什么。
   const text = "\n## **确认范围**\n\n- 读取 `theme.ts`\n第三行";
   assert.equal(reasoningSummaryLine(text, "settled"), "确认范围");
   assert.equal(reasoningSummaryLine(text, "live"), "第三行");
@@ -679,14 +660,12 @@ test("思考一行摘要：落定取首个非空行、运行中取最新行，�
 });
 
 test("思考展开入口：多行或超过一行宽度的思考才可展开，一句话说完的不显示箭头", () => {
-  // 短思考展开后与摘要相同，多一步点击没有信息增量；多行或长句被截断时必须能看到全文。
   assert.equal(reasoningExpandable("检查 Read 工具的返回值"), false);
   assert.equal(reasoningExpandable("先检查相关文件\n\n第二段"), true);
   assert.equal(reasoningExpandable("这是一段非常长的单行思考内容，一行放不下，需要在展开后完整阅读，不能只留下被截断的前半句"), true);
 });
 
 test("ActivitySegment 思考相位收成一行 chip，全文在点击后才渲染", () => {
-  // 落定的长思考只保留首行和耗时；正文不进入 DOM，避免版面和渲染成本随思考长度增长。
   const markup = renderToStaticMarkup(createElement(ActivitySegment, {
     steps: [
       reasoningStep("r1", { content: "先检查相关文件\n\n第二段正文很长不应默认展开", completed: true, durationMs: 400 }),
@@ -702,7 +681,6 @@ test("ActivitySegment 思考相位收成一行 chip，全文在点击后才渲�
   assert.match(markup, /class="chat-think-chip[^"]*"[^>]*aria-expanded="false"/u);
   assert.match(markup, /先检查相关文件/u);
   assert.doesNotMatch(markup, /第二段正文很长不应默认展开/u);
-  // 运行中的思考只显示最新一行，且不可展开。
   assert.match(markup, /再确认当前调用/u);
   assert.doesNotMatch(markup, /旧的思考/u);
   assert.equal((markup.match(/chat-think-chip[^"]*"[^>]*aria-expanded=/gu) ?? []).length, 1, "只有已落定的思考 chip 带展开状态");
@@ -777,7 +755,6 @@ test("RecipeReadyBanner 渲染提取横幅（标题、槽位、提取与忽略�
   assert.match(markup, /忽略此提示/u);
 });
 
-
 test("历史回复保留本轮实际注入数量，旧会话不推测命中", () => {
   const history = [
     { type: "user_message" as const, content: "继续", time: "2026-09-12T00:00:00Z" },
@@ -787,7 +764,6 @@ test("历史回复保留本轮实际注入数量，旧会话不推测命中", ()
   assert.deepEqual(buildSessionTimeline(history, [])[0]?.memoryInjectedSummaries, ["第一条", "第二条"]);
   assert.equal(buildSessionTimeline([{ type: "user_message", content: "旧会话" }, { type: "assistant_message", content: "好的" }], [])[0]?.memoryInjectedCount, undefined);
 });
-
 
 test("发送占位与忙碌状态在对应用户消息落盘后一起退场，不能按同文误合并", () => {
   const turns = buildSessionTimeline([
@@ -800,7 +776,6 @@ test("发送占位与忙碌状态在对应用户消息落盘后一起退场，�
   assert.equal(hasSubmittedUserMessage(turns, undefined), false);
 });
 
-
 test("预选工具和 Skill 保留在回合元数据", () => {
   const turns = buildSessionTimeline([
     { type: "user_message", content: "检查网页", messageId: "u" },
@@ -809,7 +784,6 @@ test("预选工具和 Skill 保留在回合元数据", () => {
   ], []);
   assert.deepEqual(turns[0]?.capabilitySelection, { tools: ["Read", "WebSearch"], skills: ["browser", "web-fetch"] });
 });
-
 
 test("已有会话的发送占位追加在历史后，同文消息按身份接管", () => {
   const history = [

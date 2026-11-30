@@ -1,4 +1,3 @@
-/** Converts Claude JSONL conversation records without inferring ambiguous tool links. */
 import type { AgentAssistantMessage } from "../../agent/core/types.js";
 import type { SessionEvent, SessionImportSource } from "../recorder.js";
 import { createImportedMessageIdentity } from "./identity.js";
@@ -62,7 +61,6 @@ export function claudeLinesToBinyEvents(lines: readonly unknown[]): SessionEvent
         if (event.type === "user_message") {
           events.push({ ...event, ...identity(), importSource });
         } else if (event.type === "tool_result") {
-          // Missing invocation IDs are not evidence of a link to a preceding call.
           if (canonicalToolId(event.toolCallId)) {
             events.push({ type: "agent_message", ...identity(), importSource, time, message: {
               role: "toolResult", toolCallId: event.toolCallId, toolName: event.tool,
@@ -81,7 +79,6 @@ export function claudeLinesToBinyEvents(lines: readonly unknown[]): SessionEvent
           if (event.reasoningContent) content.push({ type: "reasoning", text: event.reasoningContent });
           if (event.content) content.push({ type: "text", text: event.content });
         } else if (event.type === "tool_call") {
-          // Reused source IDs retain every flat fact, without choosing a winning invocation.
           if (event.toolCallId && (callCounts.get(event.toolCallId) ?? 0) > 1) toolNameByCallId.delete(event.toolCallId);
           if (canonicalToolId(event.toolCallId)) content.push({ type: "toolCall", id: event.toolCallId, name: event.tool,
             arguments: isRecord(event.args) ? event.args : {} });
@@ -91,7 +88,6 @@ export function claudeLinesToBinyEvents(lines: readonly unknown[]): SessionEvent
       if (linked) events.push({ type: "agent_message", ...linked, importSource, time,
         message: { role: "assistant", content } });
       for (const event of translated) {
-        // The display projection shares its canonical identity; it is not a second message.
         events.push(event.type === "assistant_message" && linked
           ? { ...event, ...linked, importSource }
           : event.type === "tool_call" ? { ...event, importSource, auditOnly: !canonicalToolId(event.toolCallId) } : { ...event, importSource });
@@ -120,7 +116,6 @@ function pushClaudeUserContent(
     }
     if (!isRecord(block)) continue;
     if (block.type === "tool_result") {
-      // 工具结果在外部格式里以 user 角色承载；只有真正执行过才单独翻译，避免伪造结果。
       const result = block as ClaudeContentToolResult;
       const toolCallId = typeof result.tool_use_id === "string" ? result.tool_use_id : undefined;
       events.push({
@@ -210,7 +205,6 @@ function nonEmpty(value: string): string | undefined {
   return value.length > 0 ? value : undefined;
 }
 
-/** 文本块收窄守卫：`isRecord` 给的是宽 Record，这里单独判定 `type:"text"` 且 `text` 是字符串。 */
 function isClaudeTextBlock(block: unknown): block is ClaudeContentText {
   return isRecord(block) && block.type === "text" && typeof block.text === "string";
 }

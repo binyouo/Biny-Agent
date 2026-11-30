@@ -9,7 +9,6 @@ struct MenuShortcut<Element> {
     let enabled: Bool
 }
 
-/// AX 的菜单修饰位默认包含 Command，NoCommand 位表示不含 Command。
 func menuShortcutFlags(_ modifiers: UInt32) -> CGEventFlags {
     var flags = CGEventFlags()
     if modifiers & 1 != 0 { flags.insert(.maskShift) }

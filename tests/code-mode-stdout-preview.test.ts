@@ -3,8 +3,6 @@ import { test } from "node:test";
 import { codeModePolicy, executeCodeModeCell } from "../src/agent/codeMode.js";
 import type { AgentTool } from "../src/agent/core/types.js";
 
-// Real QuickJS console capture, with in-memory archives and no filesystem,
-// network, provider or shell tools. Only the identity check uses an inert tool.
 const archivePath = `.biny/tool-results/tool-result-${"a".repeat(64)}.json`;
 const archiveError = "Stdout archiving failed: Error: synthetic archive failure. Do not replay this cell.";
 const captureMarker = "\n[Console capture limit reached; additional output is not retained.]";
@@ -82,7 +80,6 @@ await test("stdout without an archive callback remains complete above the previe
 for (const surrogate of ["\ud800", "\udfff"]) {
   await test(`stdout retains the runtime's existing lone-surrogate behavior (${surrogate.charCodeAt(0)})`, async () => {
     const text = "a".repeat(15_999) + surrogate + "tail";
-    // The pinned runtime already replaces lone surrogates during console capture.
     const captured = "a".repeat(15_999) + "\ufffdtail\n";
     const archives: string[] = [];
     const result = await executeCodeModeCell({

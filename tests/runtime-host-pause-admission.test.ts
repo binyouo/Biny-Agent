@@ -5,11 +5,6 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Inert product source only. Never import/construct Host, providers, sockets,
-// SQLite, Recorder or checkpoint code. This fixture covers explicit session lanes;
-// omitted-session run.continue routing and ownership during later interrupted-turn
-// awaits are separate deferred issues. Queue fakes represent
-// an already running session; they do not claim that idle queues auto-start.
 const kernel = readFileSync(new URL("../src/runtime/host/server.ts", import.meta.url), "utf8");
 const execution = readFileSync(new URL("../src/runtime/host/composition.ts", import.meta.url), "utf8").replaceAll("this.host.", "this.");
 const kernelAst = ts.createSourceFile("server.ts", kernel, ts.ScriptTarget.Latest, true);
@@ -48,8 +43,6 @@ const switches = statements.filter((node): node is ts.SwitchStatement =>
 assert.equal(switches.length, 1);
 const operationSwitch = switches[0]!;
 const switchIndex = statements.indexOf(operationSwitch);
-// Keep the whole common routing segment, including any newly inserted fence.
-// Baseline has 3 statements; candidate has 4. Do not synthesize the new check.
 const routeIndex = statements.findIndex((node) =>
   node.getText(parsed) === "const managed = await this.runtimeEntry(frame.operation, payload);");
 assert.ok(routeIndex > 0);
@@ -293,7 +286,6 @@ for (const operation of operations) {
     const f = fixture();
     const claim = gate();
     f.controls.claimGate = claim.promise;
-    // Keep queue controls realistic; no idle-queue acceptance is asserted.
     if (operation.includes("queue")) f.controls.kind = "runs";
     const rejected = expectRejected(f.request(operation), operation);
     await f.controls.claimEntered.promise;
@@ -352,8 +344,6 @@ for (const operation of [...operations, ...goals]) {
     await rejected;
     assert.equal(f.counts.claim, 0);
     assert.equal(f.counts.mutations, 0);
-    // handleFrame's outer catch turns this rejection into wire ok:false.
-    // This is intentionally different from a post-claim inner accepted:false.
   });
   test(`${operation}: an already-paused client rejects at the original entry fence`, { timeout: 5_000 }, async () => {
     const f = fixture();

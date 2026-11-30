@@ -1,13 +1,3 @@
-/**
- * 会话原文的 FTS5 检索索引。
- *
- * 会话 JSONL 本身不做任何改写；本模块在全局目录维护一份可重建的派生索引，把每条
- * user_message / assistant_message 追加进 SQLite FTS5。索引按文件字节偏移增量推进，
- * 与 session recorder 的追加写天然同步；索引缺失或损坏时直接删除重建即可。
- *
- * 中文检索不依赖 FTS5 分词器：写入与查询两侧都用 memoryFormat 的 CJK bigram 分词
- * 生成 token 列，原文另存一列用于摘要展示。
- */
 import { open, realpath, stat } from "node:fs/promises";
 import { mkdirSync, statSync, type Stats } from "node:fs";
 import { performance } from "node:perf_hooks";
@@ -44,7 +34,6 @@ const sessionSearchBatchEvents = 128;
 export const sessionSearchRefreshMaxAgeMs = 1_000;
 
 export interface SessionSearchRefreshOptions {
-  /** 跳过此窗口内已成功完成的全目录刷新；省略时始终检查文件系统。 */
   maxAgeMs?: number;
   signal?: AbortSignal;
 }
@@ -108,14 +97,12 @@ export class SessionSearchStore {
     };
   }
 
-  /** 按需补齐旧会话；并发调用共享一次扫描，调用方可声明可接受的新鲜窗口。 */
   async refreshAll(options: SessionSearchRefreshOptions = {}): Promise<void> {
     const signal = options.signal;
     signal?.throwIfAborted();
     const pending = this.refreshFlight;
     if (pending) {
       if (!pending.controller.signal.aborted) return await this.joinRefresh(pending, signal);
-      // 上一次扫描已失去全部调用方；等 reader 清理后再启动，不能复用被取消的扫描。
       try { await this.joinRefresh(pending, signal); }
       catch { signal?.throwIfAborted(); }
       return await this.refreshAll(options);
@@ -130,7 +117,6 @@ export class SessionSearchStore {
     ) return;
     const controller = new AbortController();
     const flight: SessionSearchRefreshFlight = { controller, promise: Promise.resolve(), waiters: 0, settled: false };
-    // 先登记调用方，再开始扫描，避免同步依赖触发取消时留下无人等待的后台工作。
     flight.promise = Promise.resolve().then(() => this.scanAll(controller.signal)).then(() => {
       controller.signal.throwIfAborted();
       this.lastFullRefreshAt = performance.now();
@@ -159,7 +145,6 @@ export class SessionSearchStore {
         const reason: unknown = signal?.reason;
         if (!flight.waiters && !flight.settled) {
           flight.controller.abort(reason);
-          // 唯一调用方取消时等 I/O 边界与文件关闭；共享扫描仍有调用方时只退出自身等待。
           void flight.promise.then(() => reject(reason), () => reject(reason));
         } else reject(reason);
       };
@@ -182,7 +167,6 @@ export class SessionSearchStore {
     signal?.throwIfAborted();
   }
 
-  /** 按原文子串检索，不把正则元字符或中文单字交给 FTS 分词器。 */
   grep(query: string, limit = 20): SessionTranscriptHit[] {
     if (!query.trim()) return [];
     const rows = this.open().prepare(
@@ -200,10 +184,6 @@ export class SessionSearchStore {
     }));
   }
 
-  /**
-   * 增量索引一个会话 JSONL：只解析上次索引偏移之后的完整行。半行（正在写入）会留到
-   * 下次再处理；文件被截断或轮转时回退为重建该会话的索引。
-   */
   async indexSessionFile(sessionId: string, filePath: string, signal?: AbortSignal): Promise<number> {
     signal?.throwIfAborted();
     const sourcePath = await canonicalSessionSearchSource(filePath);
@@ -228,14 +208,13 @@ export class SessionSearchStore {
       || file.ino !== Number(previous.source_ino)
       || file.size === Number(previous.source_size) && file.mtimeMs !== Number(previous.source_mtime_ms)
     )) {
-      // 文件被截断或重写：丢弃旧索引与偏移状态后从头重建，否则会无限递归。
       database.exec("BEGIN IMMEDIATE");
       try {
         this.deleteSource(database, sourcePath);
         signal?.throwIfAborted();
         database.exec("COMMIT");
       } catch (error) {
-        try { database.exec("ROLLBACK"); } catch { /* 保留原始错误。 */ }
+        try { database.exec("ROLLBACK"); } catch {}
         throw error;
       }
       return await this.indexSessionFile(sessionId, sourcePath, signal);
@@ -253,15 +232,12 @@ export class SessionSearchStore {
       signal?.throwIfAborted();
       database.exec("BEGIN IMMEDIATE");
       try {
-        // 每批都核对已提交偏移；另一个连接推进后，释放当前 reader 再从新位置继续。
         const current = database.prepare("SELECT byte_offset FROM session_index_state WHERE source_path = ?").get(sourcePath) as IndexStateRow | undefined;
         if (Number(current?.byte_offset ?? 0) !== offset) {
           database.exec("ROLLBACK");
           retry = true;
           break;
         }
-        // reader 可能已缓存被删除会话的字节；首次扫描的偏移同为 0，单靠偏移无法识别清理。
-        // 在写锁内同步核对原文件仍绑定该 reader，确保删除后的清理与批次提交有确定顺序。
         const source = statSync(sourcePath, { throwIfNoEntry: false });
         if (
           !source
@@ -270,7 +246,6 @@ export class SessionSearchStore {
           || source.size < (batch.events.at(-1)?.endOffset ?? offset)
           || source.size === batch.source.size && source.mtimeMs !== batch.source.mtimeMs
         ) {
-          // 原文已失效，旧批次和已提交前缀都不能沿用；一起清掉后重读现存文件。
           this.deleteSource(database, sourcePath);
           signal?.throwIfAborted();
           database.exec("COMMIT");
@@ -289,7 +264,6 @@ export class SessionSearchStore {
             event.type === "user_message" ? "user" : "assistant",
             event.time ?? null,
             content,
-            // 完整行已受会话事件上限约束；正文词数预算不能沿用记忆的 64 词截断。
             tokenizeMemoryText(content, maxSessionEventLineBytes).join(" ")
           );
           insertSource.run(inserted.lastInsertRowid, sourcePath);
@@ -307,9 +281,7 @@ export class SessionSearchStore {
       } catch (error) {
         try {
           database.exec("ROLLBACK");
-        } catch {
-          // 保留原始错误。
-        }
+        } catch {}
         throw error;
       }
     }
@@ -318,7 +290,6 @@ export class SessionSearchStore {
     return indexed;
   }
 
-  /** 全文检索会话原文；query 为空或索引为空时返回空数组。 */
   search(query: string, options: { limit?: number; sessionIds?: readonly string[]; signal?: AbortSignal } = {}): SessionTranscriptHit[] {
     options.signal?.throwIfAborted();
     const tokens = tokenizeMemoryText(query).slice(0, 24);
@@ -340,7 +311,6 @@ export class SessionSearchStore {
       ).all(match, JSON.stringify(options.sessionIds), limit)) as Array<Record<string, unknown>>;
     return rows.flatMap((row) => {
       options.signal?.throwIfAborted();
-      // 旧索引可能带协议；先清理完整正文，不能等 snippet 把标签截断后再过滤。
       const body = typeof row.body === "string" ? row.body : "";
       const publicBody = row.role === "assistant" ? publicAssistantMessage(body) : body;
       const excerpt = publicBody === body ? row.excerpt : publicBody;
@@ -357,7 +327,6 @@ export class SessionSearchStore {
     });
   }
 
-  /** sourcePath 是删除前捕获的 canonical 来源身份，不能重新跟随已替换的路径。 */
   async forgetSession(sessionId: string, scope: SessionSearchCleanupScope): Promise<void> {
     const canonicalScope = "sourcePath" in scope
       ? { sourcePath: path.resolve(scope.sourcePath) }
@@ -381,7 +350,6 @@ export class SessionSearchStore {
     try {
       database = new DatabaseSync(databasePath, { timeout: sqliteBusyTimeoutMs });
     } catch (error) {
-      // 目录缺失或路径不可写时把真实路径带出来，避免裸的 unable to open database file。
       throw new Error(`Failed to open session search index at ${databasePath}: ${String(error)}`);
     }
     try {
@@ -393,7 +361,6 @@ export class SessionSearchStore {
         "SELECT COUNT(*) AS count FROM sqlite_schema WHERE type = 'table' " +
         "AND name IN ('session_index_state', 'session_transcripts', 'transcript_rows')"
       ).get()?.count ?? 0);
-      // 已升级且结构完整的缓存只读打开，不抢占另一个 WAL 连接的写锁。
       if (version !== sessionSearchIndexVersion || tables !== 3) {
         if (version !== 0 && version !== sessionSearchIndexVersion) throw new Error(`Unsupported session search index version: ${String(version)}`);
         if (tables !== 0 && tables !== 3 || version === sessionSearchIndexVersion && tables !== 3) {
@@ -416,7 +383,7 @@ export class SessionSearchStore {
         database.exec("COMMIT");
       }
     } catch (error) {
-      try { database.exec("ROLLBACK"); } catch { /* 保留原始错误。 */ }
+      try { database.exec("ROLLBACK"); } catch {}
       database.close();
       throw error;
     }
@@ -425,7 +392,6 @@ export class SessionSearchStore {
   }
 }
 
-/** FTS 的 body 列不含中文 bigram 位置，摘要缺词时从公开原文定位上下文。 */
 function transcriptSearchExcerpt(body: string, excerpt: string, query: string, tokens: readonly string[]): string {
   const original = excerpt.replaceAll("\n", " ").trim().slice(0, 500);
   body = body.replaceAll("\n", " ").trim();
@@ -443,14 +409,12 @@ function transcriptSearchExcerpt(body: string, excerpt: string, query: string, t
   const segments = new Intl.Segmenter(undefined, { granularity: "grapheme" }).segment(body);
   const first = segments.containing(start);
   if (first && first.index < start) start = first.index + first.segment.length;
-  // 沿用 500 个 UTF-16 code unit 上限，给两端省略号各留一个位置。
   let end = Math.min(body.length, start + 498);
   const last = segments.containing(end);
   if (last && last.index < end) end = last.index;
   return `${start > 0 ? "…" : ""}${body.slice(start, end)}${end < body.length ? "…" : ""}`;
 }
 
-/** 分块读取追加数据；每批仅保留有限事件，半行等下次追加后再读。 */
 async function* readAppendedEventBatches(
   filePath: string,
   startOffset: number,
@@ -459,7 +423,6 @@ async function* readAppendedEventBatches(
   signal?.throwIfAborted();
   const handle = await open(filePath, "r").catch((error: unknown) => {
     signal?.throwIfAborted();
-    // 会话可能在 stat 后被正常删除；只忽略 reader 尚未打开时的缺失。
     if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") return undefined;
     throw error;
   });
@@ -545,7 +508,6 @@ function parseAppendedEventLine(
     const [event] = parseSessionEvents(trimmed);
     return event ? { event, endOffset } : { endOffset };
   } catch {
-    // 单行损坏只跳过该行，不阻断索引推进；偏移仍要前移避免反复重读坏行。
     return { event: { type: "error", message: "unparsable" } as SessionEvent, endOffset };
   }
 }

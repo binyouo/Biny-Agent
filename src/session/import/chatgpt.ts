@@ -1,10 +1,8 @@
-/** 官方导出中的明确活动链只转换公开文本，来源身份不参与 Biny 消息导航。 */
 import type { SessionEvent, SessionImportSource } from "../recorder.js";
 import { maxSessionEvents, maxSessionFileBytes } from "../limits.js";
 import { createImportedMessageIdentity } from "./identity.js";
 
 export interface ChatGptConversationSummary {
-  /** 缺少官方 ID 时，source-record 仅用于选择当前文件中的记录。 */
   id: string;
   title: string;
   createdAt?: string;
@@ -35,7 +33,6 @@ interface Conversation {
 }
 interface NodeRecord { key: string; parent: string | null; message: unknown; record: number }
 
-/** One bounded source snapshot; raw records stay private and events are materialized only on selection. */
 export interface PreparedChatGptSource {
   list(): ChatGptConversationSummary[];
   records(digest: (serialized: string) => string): Iterable<{ summary: ChatGptConversationSummary; stableId: boolean; contentHash: () => string }>;
@@ -151,7 +148,6 @@ function activeChain(conversation: Record<string, unknown>): NodeRecord[] {
       parents.add(node.parent);
     }
   }
-  // 检查全部父链，避免缺少 current_node 时把孤立循环误当成唯一分支。
   const checked = new Set<string>();
   for (const node of nodes.values()) {
     const visiting = new Set<string>();

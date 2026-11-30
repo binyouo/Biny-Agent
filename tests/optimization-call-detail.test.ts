@@ -1,4 +1,3 @@
-/** Actual stats/detail/layer/timeline components, isolated storage, and inert external boundaries. */
 import { testModel } from './helpers/model.js';
 import { buildToolOptimizationOverview } from '../src/session/toolOptimizationOverview.js';
 import assert from 'node:assert/strict';
@@ -26,12 +25,9 @@ import { DesktopProjectService } from '../src/desktop/electron/main/DesktopProje
 import { vercelAgentLoopContinue } from '../src/agent/core/vercelAgentLoop.js';
 import { replaySessionEvents } from '../src/session/replay.js';
 
-
 import { z } from 'zod';
 import { ToolAccesses } from '../src/tools/access.js';
 import type { RunCommandToolResult } from '../src/tools/shell/runCommand.js';
-
-
 
 type Origin = NonNullable<ToolOptimizationEntry['origin']>;
 const origin = (projectId: string, sessionId = `session-${projectId}`, toolCallId = 'same-call'): Origin => ({ projectId, sessionId, toolCallId });
@@ -148,11 +144,6 @@ for (const failure of [false, true]) test(`component origin replacement ignores 
   assert.match(h.detailText(), /beta-result/); assert.doesNotMatch(h.detailText(), /alpha-result|old-origin-error/);
 });
 
-/**
- * Real SDK model loop, coordinator, operation IDs, recorder, fork, index, service, and timeline.
- * Only model and Bash system-tool boundary are inert. No real command or RTK execution is claimed.
- * Product Linux deny-path sandbox was respected; this helper neither invokes nor disables it.
- */
 async function createRtkIdentityFixture() {
   const root = await mkdtemp(path.join(os.tmpdir(), 'biny-inert-rtk-identity-'));
   const prior = process.env.BINY_AGENT_DIR;
@@ -170,7 +161,7 @@ async function createRtkIdentityFixture() {
   try {
     const projectRoot = path.join(root, 'project');
     await mkdir(projectRoot); await ensureAgentDirs(projectRoot);
-    const config = structuredClone(defaultConfig); // No permission/sandbox changes.
+    const config = structuredClone(defaultConfig);
     const calls: string[] = [];
     const registry = new ToolRegistry();
     registry.registerBuiltinTool({
@@ -250,7 +241,6 @@ async function createRtkIdentityFixture() {
     return { service, stats, oldEntry, newEntry, close };
   } catch(error) { await close(); throw error; }
 }
-
 
 test('clicking a fork RTK receipt with a reused tool call ID renders that operation, not its copied ancestor', async t => {
   const data = await createRtkIdentityFixture();

@@ -1,4 +1,3 @@
-/** 通过 DOM 与 IPC 替身验证操作契约；视觉及原生网页焦点由用户验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DesktopBrowserAction, DesktopBrowserEnvironment, DesktopBrowserSnapshot } from "../src/desktop/protocol.js";

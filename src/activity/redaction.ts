@@ -1,10 +1,5 @@
 import { redactSecrets } from "../utils/redaction.js";
 
-/**
- * Activity 原始 OCR 只在 独立 OCR 进程到主进程的短暂内存链路中存在；写入 SQLite 前先做规则脱敏和
- * 展示裁剪。OCR 保留完整脱敏文本，模型输入在消费端按预算截取，避免长屏幕内容永久丢失。
- * 输入监听不接收具体键值，因此不会把按键内容带入这条链路。
- */
 export function redactActivityText(value: string | undefined): string | undefined {
   if (!value?.trim()) return undefined;
   const redacted = redactSensitiveText(value)
@@ -13,7 +8,6 @@ export function redactActivityText(value: string | undefined): string | undefine
   return redacted ? redacted.slice(0, 2_000) : undefined;
 }
 
-/** OCR 是逐行文本；保留换行，避免代码、表格和多语言界面在落库时变成一行。 */
 export function redactActivityOcrText(value: string | undefined): string | undefined {
   if (!value?.trim()) return undefined;
   const redacted = redactSensitiveText(value)
@@ -28,7 +22,6 @@ function redactSensitiveText(value: string): string {
   return redactSecrets(value)
     .replace(/\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/gu, "[redacted token]")
     .replace(/\b\d{3}-\d{2}-\d{4}\b/gu, "[redacted number]")
-    // 保留可定位工作的站点和路径；URL 中的账号、查询参数和片段不进入活动文字。
     .replace(/https?:\/\/[^\s<>"']+/giu, (value) => {
       try {
         const url = new URL(value);

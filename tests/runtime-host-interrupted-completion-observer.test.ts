@@ -1,4 +1,3 @@
-/** Read source as data; never import the product, open sockets, or reject an unobserved native Promise. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";

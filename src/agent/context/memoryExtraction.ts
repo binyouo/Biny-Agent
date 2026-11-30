@@ -1,5 +1,4 @@
 import { isRuntimeContext } from "./runtimeContext.js";
-/** 对话记忆提取、临时记忆清理指令及容错操作数组协议。 */
 import type { AgentMessage } from "../core/types.js";
 import { parse, disableErrorLogging } from "best-effort-json-parser";
 
@@ -39,14 +38,11 @@ export function parseMemoryOperations(response: string): MemoryOperation[] {
         }
         if (operations.length) return operations;
       }
-    } catch {
-      // 无法恢复的数组不降级成普通记忆，避免把损坏协议写入事实库。
-    }
+    } catch {}
   }
   return text.includes("NO_MEMORY") || text.includes("[") ? [] : [{ content: text, operation: "add", durability: "permanent" }];
 }
 
-/** 工具往返属于同一条助手回复，不占用独立的对话消息名额。 */
 export function recentMemoryConversation(messages: readonly AgentMessage[]): AgentMessage[] {
   const conversation: AgentMessage[] = [];
   for (let index = messages.length - 1; index >= 0; index -= 1) {

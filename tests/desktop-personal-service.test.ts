@@ -14,7 +14,6 @@ async function fixture(): Promise<{ root: string; dataRoot: string; registered: 
   const statePath = path.join(root, "state", "personal-assistant.json");
   const service = new DesktopPersonalService({
     createProject: async (projectPath, _icon, name) => { registered.push(`${projectPath}|${name}`); return { id: "personal-project", path: projectPath }; },
-    // 与桌面项目存储一致：数据目录在交给会话存储前已经建好。
     dataRoot: async () => { await mkdir(dataRoot, { recursive: true }); await ensureAgentDirs(dataRoot); return dataRoot; }
   }, path.join(root, "personal"), statePath);
   return { root, dataRoot, registered, service, statePath, cleanup: () => rm(root, { recursive: true, force: true }) };

@@ -1,4 +1,3 @@
-/** Malformed Host archive requests must not be interpreted as a restore. */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";

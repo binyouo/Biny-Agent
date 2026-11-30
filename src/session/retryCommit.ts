@@ -1,11 +1,9 @@
-/** Strict checkpoint-only identity for one reply budget window and its terminal commit. */
 import { z } from "zod";
 import type { SessionEvent } from "./recorder.js";
 import type { RetryOrigin } from "./retryOrigin.js";
 import type { AgentAssistantMessage, AgentStopReason } from "../agent/core/types.js";
 import type { AgentTurnOutcome, AgentTurnStatus, AgentTurnStopReason } from "../agent/types.js";
 import { sameRuntimeHighWater, type RuntimeHighWater } from "./runtimeEvent.js";
-// Both unknown additions and omitted domain variants fail compilation.
 const exhaustiveEnum = <T extends string>() => <const Values extends readonly [T, ...T[]]>(
   values: Values & ([T] extends [Values[number]] ? unknown : never)
 ): Values => values;

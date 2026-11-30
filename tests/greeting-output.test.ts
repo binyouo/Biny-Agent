@@ -1,4 +1,3 @@
-/** 问候不生成日记；畸形思考协议在完整消息和任意流式分片中都不能进入正文。 */
 import assert from "node:assert/strict";
 import { publicAssistantMessage } from "../src/session/publicMessage.js";
 import { buildSessionTimeline, createSessionTimelineProjector } from "../src/desktop/renderer/src/sessionTimeline.js";

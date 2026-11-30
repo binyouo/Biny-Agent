@@ -1,4 +1,3 @@
-/** A committed file write must not become a definite failure if later filesystem checks fail. */
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import os from "node:os";

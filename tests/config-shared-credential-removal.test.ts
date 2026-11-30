@@ -43,7 +43,6 @@ for (const removed of ["TOKEN", "ALIAS"] as const) {
       delete setup.extensions.mcp.second;
       setup.extensions.mcp.first!.env!.ALIAS = "synthetic-secret";
       setup.extensions.mcp.first!.credentialRefs!.env!.ALIAS = account;
-      // Persist setup through the same public store, with the shared field added.
       await store.saveVersioned!(setup, before.revision);
       const current = await store.loadVersioned!();
       const next = structuredClone(current.config);

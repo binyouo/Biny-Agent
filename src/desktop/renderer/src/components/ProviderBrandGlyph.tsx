@@ -1,9 +1,3 @@
-/**
- * 服务商标识。
- *
- * 两种来源：需要精确品牌形状的走 `providerBrandAssets` 里的 SVG 资源文件，其余直接内联路径
- * （便于用 `currentColor` 跟随主题变色）。都认不出来时返回一个中性的模型芯片图标。
- */
 import { useId } from "react";
 
 import openRouterBrand from "../assets/provider-brands/openrouter.svg";
@@ -12,7 +6,6 @@ const providerBrandAssets: Record<string, string> = {
   openrouter: openRouterBrand
 };
 
-// 这些静态品牌图形内置于本仓库，运行时不依赖外部源码树。
 export function ProviderBrandGlyph({ type }: { type: string }): React.JSX.Element {
   const gradientPrefix = useId().replace(/:/g, "");
 
@@ -82,12 +75,6 @@ export function ProviderBrandGlyph({ type }: { type: string }): React.JSX.Elemen
     );
   }
 
-
-
-
-
-
-
   if (type === "zai") {
     return (
       <svg aria-hidden="true" className="provider-logo" fill="currentColor" fillRule="evenodd" viewBox="0 0 24 24">
@@ -96,14 +83,11 @@ export function ProviderBrandGlyph({ type }: { type: string }): React.JSX.Elemen
     );
   }
 
-
   const asset = providerBrandAssets[type];
   if (asset) {
     return <img alt="" aria-hidden="true" className="provider-logo provider-logo-image" draggable={false} src={asset} />;
   }
 
-
-  // `compatible` 指中转站和自建网关，它们说的是 OpenAI 协议，所以共用 OpenAI 的标识。
   if (type === "openai" || type === "compatible") {
     return (
       <svg aria-hidden="true" className="provider-logo" fill="currentColor" viewBox="0 0 24 24">

@@ -1,4 +1,3 @@
-/** 按需读取受管版本，更新和回滚都携带当前版本，拒绝覆盖并发切换或用户文件修改。 */
 import { useEffect, useRef, useState } from "react";
 import type { ManagedSkillVersion } from "../../../../extensions/skillVersions.js";
 
@@ -10,7 +9,6 @@ export function SkillVersionControls({ skillId, projectId, disabled, onChanged, 
   useEffect(() => () => { generation.current += 1; }, []);
   useEffect(() => {
     let active = true;
-    // Recheck a refreshed catalog entry before offering versioned actions.
     if (refreshKey !== undefined) setVersion(undefined);
     void window.biny.skillVersion(skillId, projectId).then((next) => { if (active) setVersion(next); }).catch((error) => { if (active) onError(String(error)); });
     return () => { active = false; };
@@ -32,8 +30,6 @@ export function SkillVersionControls({ skillId, projectId, disabled, onChanged, 
           setNotice(updated.version.id === version.id ? "已是最新版本。" : "已更新。");
         }
       }
-      // A committed mutation outlives these controls; the parent owns cache
-      // invalidation and decides whether its own lifetime is still active.
       onChanged(skillId);
     } catch (error) { if (current === generation.current) onError(error instanceof Error ? error.message : String(error)); }
     finally { if (current === generation.current) setBusy(false); }

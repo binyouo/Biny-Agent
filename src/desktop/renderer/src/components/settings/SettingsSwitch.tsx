@@ -2,7 +2,6 @@ import React, { useId } from "react";
 
 interface SettingsSwitchProps {
   checked: boolean;
-  /** 说明文案可省略：开关含义已由 label 自明时不再重复解释。 */
   detail?: string;
   disabled?: boolean;
   label: string;

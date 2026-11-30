@@ -1,4 +1,3 @@
-/** Tracking provider settlement must preserve the source stream's terminal state. */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { JSONParseError, type LanguageModelV4, type LanguageModelV4StreamPart } from "@ai-sdk/provider";

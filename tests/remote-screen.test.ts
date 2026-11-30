@@ -26,7 +26,6 @@ function harness(options: { agent?: string; consent?: { allowed: boolean; always
     setTimer: (callback) => { timers.push(callback); return () => { const index = timers.indexOf(callback); if (index >= 0) timers.splice(index, 1); }; }
   });
   const settle = async (): Promise<void> => { for (let i = 0; i < 10; i++) await new Promise(resolve => setImmediate(resolve)); };
-  // 推进一拍：触发当前排队的计时器，等它取完帧并排好下一拍。
   const step = async (ms = 400): Promise<void> => { time += ms; const due = timers.splice(0); for (const callback of due) callback(); await settle(); };
   const frames = () => pushed.filter(value => value.t === "screen");
   return { session, state, calls, pushed, frames, settle, step };

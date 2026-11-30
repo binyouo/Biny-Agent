@@ -10,10 +10,8 @@ export default defineConfig({
   main: {
     plugins: [codeModeRuntimeProvenancePlugin(root)],
     build: {
-      // Carry the exact reviewed executor in the normal Desktop and re-entry host.
       externalizeDeps: { exclude: ["@ai-sdk/code-mode", "run"] },
       rollupOptions: {
-        // Preserve the SDK package boundary: its native library resolver is relative to the package.
         input: {
           index: path.join(root, "src/desktop/electron/main/index.ts"),
           searchIndexWorker: path.join(root, "src/session/searchIndexWorker.ts"),

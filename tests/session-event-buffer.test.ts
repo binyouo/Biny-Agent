@@ -1,4 +1,3 @@
-/** 会话事件缓冲：草稿首发时未选中会话的头部事件先暂存，选中后原序回放或按文档覆盖作废。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createSessionEventBuffer } from "../src/desktop/renderer/src/app/sessionEventBuffer.js";

@@ -133,7 +133,6 @@ function testScopedGrants(): void {
   manager.resetSession();
   assert.equal(manager.evaluate(baseRequest).decision, "ask");
 
-  // Always Allow 动作由权限层落成当前请求的最小稳定范围；不传 scope 也不能退化成一次性批准。
   const actionManager = new PermissionManager({ mode: "ask", allowTools: [], denyPaths: [] });
   actionManager.applyResult(baseRequest, { approved: true, action: "allow_always", scope: undefined });
   assert.equal(actionManager.evaluate(baseRequest).decision, "allow");
@@ -154,14 +153,12 @@ function testMoveChangeEvaluatesBothPaths(): void {
   const manager = new PermissionManager({ mode: "full-access", allowTools: [], denyPaths: ["release/"] });
   const input = { toolName: "Edit", args: {}, sessionId: "test-session", projectRoot: "/workspace" };
 
-  // denyPaths 必须同时看 from 和 to:只看 from 会让「移动到受保护路径」绕过项目策略。
   const bypass = analyzePermissionRequest({ ...input, fileChange: { operation: "move", path: "ok.txt", destinationPath: "release/config.yaml" } });
   assert.deepEqual(manager.evaluate(bypass), {
     decision: "deny",
     reason: "Target path is denied by project policy: release/"
   });
 
-  // 风险取 from/to 两者较高者。
   const toSensitive = analyzePermissionRequest({ ...input, fileChange: { operation: "move", path: "ok.txt", destinationPath: ".env" } });
   assert.equal(toSensitive.riskLevel, "high");
   assert.equal(toSensitive.reason, "modifies a sensitive file");
@@ -183,16 +180,12 @@ function testMoveChangeEvaluatesBothPaths(): void {
 
 function testPathRulesMatchAnyDepth(): void {
   const manager = new PermissionManager({ mode: "ask", allowTools: [], denyPaths: [".env", "secrets/"] });
-  // 无斜杠规则按 basename 匹配任意层级。
   assert.equal(manager.evaluate({ ...baseRequest, targetPath: "packages/api/.env" }).decision, "deny");
-  // 顶层行为不变。
   assert.equal(manager.evaluate({ ...baseRequest, targetPath: ".env" }).decision, "deny");
   assert.equal(manager.evaluate({ ...baseRequest, targetPath: ".env.local" }).decision, "deny");
-  // 带尾斜杠的目录规则匹配任意层级同名目录。
   assert.equal(manager.evaluate({ ...baseRequest, targetPath: "packages/api/secrets/key.pem" }).decision, "deny");
   assert.equal(manager.evaluate({ ...baseRequest, targetPath: "packages/api/secrets" }).decision, "deny");
   assert.equal(manager.evaluate({ ...baseRequest, targetPath: "secrets/key.pem" }).decision, "deny");
-  // 不命中时不误伤:basename 不同或目录名只是前缀都不算。
   assert.equal(manager.evaluate({ ...baseRequest, targetPath: "src/config/env.ts" }).decision, "ask");
   assert.equal(manager.evaluate({ ...baseRequest, targetPath: "packages/api/secretsmith/key.pem" }).decision, "ask");
   assert.equal(manager.evaluate({ ...baseRequest, targetPath: "src/.env.example" }).decision, "deny");
@@ -226,12 +219,6 @@ function testDefaultPermissionMode(): void {
   assert.equal(configSchema.parse(legacy).permission.mode, "full-access");
 }
 
-/**
- * 改权限模式不能把配置文件里别处的改动写回旧值。
- *
- * 运行时内存里的 config 是创建时的快照；桌面端多个项目共用同一份配置，别的运行时切完模型后
- * 这份快照就落后了。整份写回会让「改一次权限模式，模型被切回去」。
- */
 async function testPermissionModeWriteKeepsOtherSettings(): Promise<void> {
   const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "biny-permission-config-"));
   const globalRoot = await mkdtemp(path.join(os.tmpdir(), "biny-permission-global-"));
@@ -342,7 +329,6 @@ async function testConcurrentModelAndPermissionUpdates(): Promise<void> {
   }
 }
 
-/** OAuth 刷新只能写回当前 provider，不能把内存快照里的旧权限模式一并覆盖。 */
 async function testCredentialRefreshKeepsConcurrentPermissionMode(): Promise<void> {
   const onDisk = configSchema.parse({
     ...defaultConfig,

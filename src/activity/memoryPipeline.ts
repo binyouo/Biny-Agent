@@ -1,8 +1,3 @@
-/** Activity 分析结果的统一记忆投影。
- *
- * 分析结果先保存在 Activity 数据库，再由这里把稳定候选写入 SQLite 记忆。
- * 投影失败不回滚已落库的 Activity 分析。
- */
 import { LocalMemory } from "../agent/context/LocalMemory.js";
 import type {
   ActivityAnalyzerDeps,

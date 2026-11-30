@@ -1,4 +1,3 @@
-/** Worker 的普通工具声明遵守暴露策略，同时保留来源、风险和具名白名单边界。 */
 import assert from "node:assert/strict";
 import { z } from "zod";
 import { createReadOnlyTools, createSubagentTools } from "../src/extensions/subagent.js";

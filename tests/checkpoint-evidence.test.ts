@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** 用真实本地日志验证长会话证据分页；耗时仅报告，不以机器速度作为测试门槛。 */
 import assert from "node:assert/strict";
 import { mkdtemp, writeFile, } from "node:fs/promises";
 import os from "node:os";

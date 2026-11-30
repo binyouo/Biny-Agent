@@ -1,4 +1,3 @@
-/** Completed turns retain an ephemeral Host until their asynchronous memory writes settle. */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -89,7 +88,6 @@ async function fixture() {
         }
         assert.equal(body.model, "memory");
         const prompt = JSON.stringify(body.messages);
-        // If the optional emotion debounce fires on a slow runner, a non-decision produces no update.
         if (prompt.includes("You analyze chat conversation sentiment")) return textResponse("No emotion update.");
         if (prompt.includes("Extract memories from this conversation:")) {
           calls.extraction += 1;
@@ -98,7 +96,6 @@ async function fixture() {
         assert.ok(prompt.includes("New memory to add:"), "only the real extraction and duplicate-check requests are expected");
         calls.duplicateCheck += 1;
         entered.resolve();
-        // This is a normal second auxiliary request, still within its own 30-second timeout.
         await bounded(release.promise);
         init?.signal?.throwIfAborted();
         return textResponse(JSON.stringify({ isDuplicate: false }));
@@ -141,7 +138,6 @@ async function fixture() {
       configStore
     });
     resources.local = local;
-    // The public callback controls title generation; omit unrelated title notifications in this fixture.
     local.commands.agent.setOnTitleGenerated(undefined);
     const host = new RuntimeHostServer(local.runtime, local.commands, {
       protocolVersion: runtimeHostProtocolVersion, endpoint: path.join(root, "unused.sock"),
@@ -169,7 +165,6 @@ async function completedTurn(f: Awaited<ReturnType<typeof fixture>>) {
   const events = await readSessionEvents(f.local.commands.agent.getInfo().sessionFile);
   const answer = events.findLast((event) => event.type === "agent_message" && event.message.role === "assistant");
   assert.ok(answer?.type === "agent_message" && answer.messageId, "the completed public turn has a canonical assistant message");
-  // submitted.messageId is the admitted user message; automatic memory belongs to the final assistant.
   assert.notEqual(answer.messageId, submitted.messageId);
   return { assistantMessageId: answer.messageId };
 }
@@ -193,7 +188,6 @@ test("a completed turn retains the Host while its memory duplicate check is pend
   try {
     const submitted = await completedTurn(f);
     const sessionFile = f.local.commands.agent.getInfo().sessionFile;
-    // First assertion gives the old code a direct business failure without starting shutdown on a held model.
     assert.equal(f.local.commands.hasBackgroundWork(), true, "post-turn memory is still active background work");
     assert.equal(await f.host.retireIfIdle(0), false, "natural idle retirement must not enter bounded shutdown yet");
     f.release.resolve();

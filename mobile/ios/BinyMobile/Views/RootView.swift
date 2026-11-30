@@ -7,7 +7,6 @@ struct RootView: View {
     var body: some View {
         @Bindable var app = app
         ZStack {
-            // 协议引擎所在的 WebView 留在视图层级里但不可见，避免系统挂起它的网络连接。
             EngineHostView(webView: app.engine.webView)
                 .frame(width: 1, height: 1)
                 .opacity(0.01)
@@ -41,8 +40,6 @@ struct RootView: View {
     }
 }
 
-/// 连接状态胶囊：首次连接、断线重连时浮在各页顶部控件下方，轻点立即重连。
-/// 自动重连只重建通道，不重发未完成的操作；自动重连用尽后在胶囊下方说明原因。
 struct ConnectionPill: View {
     @Environment(AppModel.self) private var app
 
@@ -94,7 +91,6 @@ struct ConnectionPill: View {
                 .shadow(color: .black.opacity(0.35), radius: 10, y: 6)
             }
             .buttonStyle(.plain)
-            // 正在连接时不响应轻点，但保持原样显示，不做禁用变灰。
             .allowsHitTesting(app.phase != .connecting)
             .accessibilityLabel("\(title)，\(detail)")
             .accessibilityHint("未完成的操作不会自动重发。")

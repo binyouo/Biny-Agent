@@ -88,7 +88,7 @@ export async function run(args: string[]): Promise<void> {
         await recorder.flush();
         const events = (await readFile(recorder.filePath, "utf8")).trim().split("\n").map(line => JSON.parse(line) as SessionEvent);
         let answer: unknown;
-        try { answer = JSON.parse(outcome.output.replace(/^```(?:json)?\s*/u, "").replace(/\s*```$/u, "").trim()); } catch { /* verifier records invalid JSON as a failure */ }
+        try { answer = JSON.parse(outcome.output.replace(/^```(?:json)?\s*/u, "").replace(/\s*```$/u, "").trim()); } catch {}
         const readFiles = events.flatMap(event => event.type === "tool_call" && event.tool === "Read" && typeof (event.args as { path?: unknown } | undefined)?.path === "string" ? [path.basename((event.args as { path: string }).path)] : []);
         const success = Object.keys(task.files).every(file => readFiles.includes(file)) && outcome.status === "completed" && JSON.stringify(answer && Object.fromEntries(Object.entries(answer).sort())) === JSON.stringify(Object.fromEntries(Object.entries(task.expected).sort()));
         const tokens = requests.map(request => request.usage?.inputTokens.total !== undefined && request.usage.outputTokens.total !== undefined ? request.usage.inputTokens.total + request.usage.outputTokens.total : undefined);

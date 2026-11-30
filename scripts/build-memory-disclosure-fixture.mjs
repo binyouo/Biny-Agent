@@ -17,7 +17,6 @@ for (const phase of baseline ? ["before", "after"] : ["after"]) {
   const previous = new Map(phase === "before" ? sources.map(file => [path.join(root, file),
     execFileSync("git", ["show", `${baseline}:${file}`], { encoding: "utf8" })]) : []);
   if (phase === "before") {
-    // CSS @imports are read by PostCSS, outside Vite's module load hooks.
     const baselineCss = path.join(root, ".memory-disclosure-build/baseline-input/desktop-v2.css");
     await mkdir(path.dirname(baselineCss), { recursive: true });
     await writeFile(baselineCss, previous.get(path.join(root, sources[1])));

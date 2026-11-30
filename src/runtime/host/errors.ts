@@ -1,4 +1,3 @@
-/** 发现阶段与握手阶段使用同一错误契约，避免第二次启动的撞锁错误掩盖版本冲突。 */
 export class RuntimeHostProtocolMismatchError extends Error {
   readonly code = "protocol_version_mismatch";
 

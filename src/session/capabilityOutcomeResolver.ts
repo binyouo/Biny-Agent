@@ -2,7 +2,6 @@ import { CapabilityIdempotencyConflictError, type CapabilityStore } from "../run
 import type { SensitiveValueRedactionOptions } from "../utils/secrets.js";
 import type { SessionReplayOptions } from "./replay.js";
 
-/** Carries host-verified response context only for the exact resolved object. */
 export class CapabilityOutcomeResolver {
   private readonly recoveredMcpResults = new WeakSet<object>();
 

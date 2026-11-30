@@ -1,7 +1,3 @@
-/**
- * 流式正文末尾未闭合的行内标记：生成中按闭合后的格式显示，不先闪出原始符号；
- * 流结束后按原文解析，模型确实没闭合的标记照原样保留。
- */
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 

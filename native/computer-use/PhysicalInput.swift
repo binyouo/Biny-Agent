@@ -20,7 +20,6 @@ func keyboardEventPair<Event>(create: (Bool) -> Event?) throws -> (down: Event, 
 
 enum PhysicalInput {
     static func autoRoute(axWritable: Bool, physicalAvailable: Bool) -> String { axWritable ? "ax" : physicalAvailable ? "physical" : "unicode" }
-    /// 先翻译完整文本再派发；不可表达的后缀不能留下已输入的前缀。
     static func plan(_ text: String, lookup: (String) -> PhysicalStroke?) throws -> [PhysicalStroke] {
         var result: [PhysicalStroke] = []
         for (index, character) in text.enumerated() {

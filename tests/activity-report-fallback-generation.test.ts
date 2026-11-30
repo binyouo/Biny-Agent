@@ -1,9 +1,4 @@
 import { testModel } from "./helpers/model.js";
-/**
- * Natural-CI regression: public HTTP and CLI/Desktop export paths, isolated real
- * SQLite and Markdown files. Only model/provider I/O is controlled. Do not run
- * this file in source-only review environments.
- */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -27,7 +22,6 @@ globalThis.fetch = async () => {
 };
 
 try {
-  // Product imports happen only after the state directory and network guard exist.
   const { ActivityStore } = await import("../src/activity/store.js");
   const { defaultActivitySettings } = await import("../src/activity/settings.js");
   const { defaultConfig } = await import("../src/config/schema.js");
@@ -38,8 +32,6 @@ try {
   const { activityReportCommand } = await import("../src/cli/commands/activity.js");
   const { ActivityRecorderService } = await import("../src/desktop/electron/main/ActivityRecorderService.js");
   const { DatabaseSync } = await import("node:sqlite");
-  // A distinct post-import function identity keeps proxyFetch on its injected
-  // fetch path even if the CI environment supplies proxy variables.
   globalThis.fetch = async (input, init) => {
     if (!providerHandler) throw new Error("Unexpected network request in report fallback fixture.");
     return await providerHandler(input, init);
@@ -129,7 +121,6 @@ try {
                 }
                 old.release();
                 const response = await work;
-                // Establish the database boundary even on Red: fallback did not overwrite the newer row.
                 assert.equal(f.row(), current, "late fallback must leave the newer SQLite row unchanged");
                 assert.equal(old.calls(), 1);
                 assert.equal(response.status, 409, JSON.stringify({
@@ -199,7 +190,6 @@ try {
                 ? new ActivityRecorderService({ agentDir: f.agentDir, configStore: f.configStore, inputMonitorPath: undefined })
                 : undefined;
               try {
-                // buildReport owns its own connection and reads config without starting the recorder.
                 await mkdir(path.dirname(f.notePath), { recursive: true });
                 await writeFile(f.notePath, "# " + dateKey + " 每日摘要\n\n## 聊天摘要\n\nKeep this separate chat entry.\n");
                 const work = (entry === "CLI"
@@ -213,7 +203,6 @@ try {
                   assert.equal(f.first.getSummary("daily", dateKey)?.stats.reportStats?.analyzedCount, 1);
                   if (superseded) {
                     seed(f.second, 10, newerTitle);
-                    // This is the real CLI forced-report entry and real daily-note writer, not a helper composition.
                     await activityReportCommand(f.root, dateKey, { force: true, skeleton: true, json: true });
                   }
                   const current = f.row();
@@ -272,8 +261,6 @@ try {
         const before = f.row();
         const database = new DatabaseSync(path.join(f.agentDir, "agent.sqlite"));
         try {
-          // An AFTER trigger exercises rollback after SQLite has applied the UPDATE.
-          // No product storage method is mocked or replaced.
           database.exec("CREATE TRIGGER report_fixture_failure AFTER UPDATE ON activity_summaries BEGIN SELECT RAISE(ABORT, 'synthetic report write failure'); END;");
           const result = await narrateActivityReport(original, { store: f.first, model: immediateModel(newerText()) });
           assert.equal(result.markdown, original.markdown);

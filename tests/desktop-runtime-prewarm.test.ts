@@ -46,7 +46,6 @@ async function fixture(context: TestContext) {
 
 type LoadFn = ReturnType<typeof createFileConfigStore>["load"];
 
-/** 只卡住 Host 初始化读配置的那次调用（来自 CommandRuntime 装配），界面自己的读取不受阻。 */
 function gateRuntimeInitialization(configStore: ReturnType<typeof createFileConfigStore>, failure?: Error) {
   const load = configStore.load.bind(configStore) as LoadFn;
   let release!: () => void;
@@ -77,13 +76,11 @@ test("准备工作区不等待 Host 冷启动；消费操作复用同一次进�
   const gated = gateRuntimeInitialization(configStore);
   const preparedPromise = manager.prepareWorkspace(project.id);
   await gated.enteredPromise;
-  // Host 初始化还卡在配置加载上，工作区快照必须先返回，不能把首屏和输入框冻结在冷启动上。
   const prepared = await Promise.race([
     preparedPromise.then(() => "resolved" as const),
     new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), 1_000))
   ]);
   assert.equal(prepared, "resolved", "prepareWorkspace 不得在 Host 初始化未完成时阻塞");
-  // 真实消费入口（此处用不触发模型调用的权限操作代替发送）等待的是同一次预热，而非再次冷启动。
   const consumed = manager.setPermissionMode(project.id, "ask");
   assert.equal(await settled(consumed, 500), false, "消费入口应等待进行中的预热，而不是另起初始化或立即失败");
   gated.release();
@@ -96,11 +93,9 @@ test("打开历史会话触发项目 Host 预热；同项目重复打开复用�
   context.after(() => { gated.release(); gated.restore(); });
   const { project, manager, configStore, sessionId } = await fixture(context);
   const gated = gateRuntimeInitialization(configStore);
-  // 打开会话是准备继续的信号：冷态下后台预热该项目的 Host。
   const document = await manager.openSession(project.id, sessionId);
   assert.equal(document.runtimeError, undefined);
   assert.ok(document.events.length > 0, "预热在后台进行，不阻塞历史正文");
-  // 仅打开会话、尚未触碰任何消费入口，就应已有进行中的 Host 初始化（预热）。
   await Promise.race([
     gated.enteredPromise,
     new Promise<"timeout">((resolve) => setTimeout(() => resolve("timeout"), 1_000)).then((value) => {
@@ -110,7 +105,6 @@ test("打开历史会话触发项目 Host 预热；同项目重复打开复用�
   await manager.openSession(project.id, sessionId);
   assert.equal(gated.calls, 1, "初始化中重复打开历史会话不得另起 Host 装配");
   gated.release();
-  // Host 按工作区复用：等待预热完成后再次打开会话，复用同一驻留 runtime，不重复初始化。
   await manager.retryRuntime(project.id);
   const calls = gated.calls;
   await manager.openSession(project.id, sessionId);
@@ -121,10 +115,8 @@ test("预热失败不阻塞快照；错误经 runtimeError 透出，正文仍可
   const { project, manager, configStore, sessionId } = await fixture(context);
   const load = configStore.load.bind(configStore);
   configStore.load = async () => { throw new Error("credential backend unavailable"); };
-  // 预热失败必须异步处理：prepareWorkspace 正常返回快照（不 reject），历史与模型设置可读。
   const prepared = await manager.prepareWorkspace(project.id);
   assert.ok(prepared.sessions.some(session => session.id === sessionId), "预热失败仍返回持久化历史列表");
-  // 失败经 runtimeError 透出（可能在快照返回时已记录，或随后的只读快照可见）。
   let after = await manager.workspaceSnapshot(project.id, false);
   const deadline = performance.now() + 1_000;
   while (after.runtimeError === undefined && performance.now() < deadline) {
@@ -134,7 +126,6 @@ test("预热失败不阻塞快照；错误经 runtimeError 透出，正文仍可
   assert.equal(after.runtimeError?.message, "credential backend unavailable");
   configStore.load = load;
 });
-
 
 test("预热就绪后的保活请求失败仍返回历史，并通过 runtimeError 报告", { timeout: 30_000 }, async (context) => {
   const setKeepAlive = RuntimeHostClient.prototype.setKeepAlive;
@@ -153,7 +144,6 @@ test("预热就绪后的保活请求失败仍返回历史，并通过 runtimeErr
   const snapshot = await manager.workspaceSnapshot(project.id, false);
   assert.equal(snapshot.runtimeError?.message, "keep-alive connection unavailable");
 });
-
 
 test("切换项目的准备不等待旧项目释放保活", { timeout: 10_000 }, async (context) => {
   const { root, projects, project, manager } = await fixture(context);
@@ -192,15 +182,12 @@ test("removing the last project owns its pending Host initialization", { timeout
     assert.ok(initialization, "the real Host assembly must still be pending");
     const settledInitialization = Promise.allSettled([initialization]);
     assert.equal(manager.isProjectRunning(project.id), false);
-    // Match removeProject IPC ordering. Let a nonblocking disposal settle while
-    // startup is held, but also permit a correct disposal to join that startup.
     removal = manager.disposeProject(project.id).then(() => state.removeProject(project.id));
     await nextTurn();
     gated.release();
     await Promise.all([settledInitialization, removal]);
     assert.equal(state.project(project.id), undefined);
     assert.equal(state.activeProjectId(), undefined);
-    // Check the real owned fallback Host, not just a display/cache entry.
     await assert.rejects(access(runtimeHostPaths(dataRoot).registrationPath), { code: "ENOENT" },
       "removing a project must close the Host owned by its late initializer");
     assert.equal(manager["runtimes"].has(project.id), false,
@@ -223,13 +210,11 @@ test("a removed project's late startup failure cannot restore its error cache", 
     await prepared;
     initialization = manager["runtimeInitializations"].get(project.id);
     assert.ok(initialization, "the failing real Host assembly must still be pending");
-    // Observe rejection before releasing the gate, including on assertion failure.
     const settledInitialization = Promise.allSettled([initialization]);
     removal = manager.disposeProject(project.id).then(() => state.removeProject(project.id));
     await nextTurn();
     gated.release();
     await Promise.all([settledInitialization, removal]);
-    // prewarmRuntime has its own rejection continuation in addition to getRuntime.
     await nextTurn();
     assert.equal(state.project(project.id), undefined);
     assert.equal(manager["runtimeErrors"].has(project.id), false,
@@ -254,7 +239,6 @@ test("disposing a pending project leaves another project's real Host usable", { 
     initialization = manager["runtimeInitializations"].get(project.id);
     assert.ok(initialization);
     const settledInitialization = Promise.allSettled([initialization]);
-    // Only the first assembly remains held; a separate project uses real startup.
     gated.restore();
     const other = await projects.createEmptyProject(path.join(root, "unrelated"));
     await manager.prepareWorkspace(other.id);
@@ -297,8 +281,6 @@ test("same-ID replacement cannot inherit disposed initialization or its old wait
     waiter = manager["getRuntime"](project.id, true);
     const settledWaiter = Promise.allSettled([waiter]);
     disposal = manager.disposeProject(project.id);
-    // Deliberately restore the exact persisted fields while old startup is held.
-    // Membership or addedAt alone cannot distinguish this replacement lifetime.
     await state.removeProject(project.id);
     await state.upsertProject({ ...project });
     let admissionSettled = false;

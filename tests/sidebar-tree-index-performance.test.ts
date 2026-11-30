@@ -1,4 +1,3 @@
-/** Count actual topology reads in the production Sidebar, not jsdom timing. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import React, { act } from "react";
@@ -55,7 +54,6 @@ test("sidebar reuses topology across presentation updates and invalidates on new
     await render();
     assert.equal(parentReads, before, "selection does not change topology");
     assert.equal(document.querySelector(".biny-sidebar-session-item[aria-current=page]")?.textContent?.includes("s2"), true);
-    // A fresh immutable snapshot must rebuild relationships, not retain stale row objects.
     sessions = sessions.map((s, i) => i === 1 ? session("s1", "s2") : i === 2 ? { ...session("s2"), hasChildren: true } : s);
     props.sessions = sessions;
     await render();

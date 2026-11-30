@@ -1,4 +1,3 @@
-/** Skill 开关的纯解析逻辑，供配置、catalog 和 runtime 共用。 */
 import type { SkillRef } from "./skillTypes.js";
 
 export type SkillActivationSource = "default" | "global" | "project";

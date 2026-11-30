@@ -1,13 +1,3 @@
-/**
- * 订阅制模型的 OAuth 登录。
- *
- * 走 PKCE 授权码流程，不同订阅入口的回调方式不同：一种由用户把授权码粘回来，另一种需要在本地
- * localhost:1455 起一个临时回调服务器接收重定向。
- *
- * 安全约束：`state` 用常量时间比较，防止时序侧信道；待处理的授权有 10 分钟有效期；本地回调
- * 服务器只接受预期的 state，用完立即关闭。拿到的 token 由调用方交给 DesktopConfigStore
- * 写入统一凭据存储（macOS Keychain），这里不落盘。
- */
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import {
@@ -29,8 +19,6 @@ const CLAUDE_REDIRECT_URI = "https://platform.claude.com/oauth/code/callback";
 const CLAUDE_SCOPE = "user:sessions:claude_code user:mcp_servers user:file_upload";
 const CODEX_AUTHORIZE_ENDPOINT = "https://auth.openai.com/oauth/authorize";
 const CODEX_REDIRECT_URI = "http://localhost:1455/auth/callback";
-// 回调 URI 使用 localhost；在 macOS 上 localhost 可能优先解析到 ::1，监听同名主机
-// 才不会出现浏览器已经完成授权、但本地服务没有收到重定向的情况。
 const CODEX_CALLBACK_HOST = "localhost";
 const CODEX_CALLBACK_PORT = 1455;
 
@@ -86,7 +74,6 @@ export class DesktopModelLoginService {
     return provider === "claude-code" ? await this.startClaudeAuthorization() : await this.startCodexAuthorization();
   }
 
-  /** 换取 token。provider 与待处理记录不匹配、记录不存在或已过期都直接失败，不做兜底重试。 */
   async complete(provider: DesktopModelLoginProvider, authRequestId: string, pastedAuthorization?: string): Promise<AuthenticatedModelLogin> {
     const pending = this.pending.get(authRequestId);
     if (!pending || pending.provider !== provider) throw new Error("授权会话不存在，请重新点击登录。");
@@ -105,7 +92,6 @@ export class DesktopModelLoginService {
     return await pending.completion;
   }
 
-  /** OAuth 只负责换取并提交 token；模型目录是后续可重试的同步动作。 */
   async discoverModels(provider: DesktopModelLoginProvider, accessToken: string, signal?: AbortSignal): Promise<AuthenticatedModel[]> {
     return provider === "claude-code"
       ? await discoverClaudeModels(accessToken, this.fetcher, signal)
@@ -117,10 +103,8 @@ export class DesktopModelLoginService {
     if (pending?.provider === provider) this.dispose(authRequestId);
   }
 
-  /** 当前入口回调落在外部页面上，拿不到重定向，只能让用户把授权码粘回来（paste-code）。 */
   private async startClaudeAuthorization(): Promise<DesktopModelLoginStartResult> {
     const verifier = base64url(randomBytes(32));
-    // 当前授权流要求 state 与 verifier 一致。
     const state = verifier;
     const url = new URL(CLAUDE_AUTHORIZE_ENDPOINT);
     url.searchParams.set("code", "true");
@@ -141,15 +125,10 @@ export class DesktopModelLoginService {
     }, "paste-code");
   }
 
-  /**
-   * 当前入口的回调地址固定是 http://localhost:1455/auth/callback，所以必须先把本地服务器起好
-   * 再打开浏览器，否则回调会落空。
-   */
   private async startCodexAuthorization(): Promise<DesktopModelLoginStartResult> {
     const verifier = base64url(randomBytes(32));
     const state = base64url(randomBytes(16));
     const authRequestId = randomUUID();
-    // 回调是异步到达的，用一个 deferred 把它接到 complete() 里去等待。
     const callback = deferredCallback();
     const server = await startCodexCallbackServer(state, callback.resolve);
     const url = new URL(CODEX_AUTHORIZE_ENDPOINT);
@@ -203,7 +182,6 @@ export class DesktopModelLoginService {
       const tokens = await this.exchangeClaudeCode(pasted.code, pending.verifier, pasted.state, pending.abort.signal);
       return { provider: "claude-code", ...tokens };
     } finally {
-      // 成功与否都要清掉待处理记录：授权码是一次性的，留着只会造成误用。
       this.dispose(authRequestId);
     }
   }
@@ -348,11 +326,9 @@ function pkceChallenge(verifier: string): string {
   return base64url(createHash("sha256").update(verifier, "utf8").digest());
 }
 
-/** state 校验用常量时间比较，避免通过比较耗时逐字节猜出正确值。 */
 function constantTimeEqual(left: string, right: string): boolean {
   const leftBytes = Buffer.from(left);
   const rightBytes = Buffer.from(right);
-  // 外部回调可能包含多字节字符；比较字节长度后才可交给 timingSafeEqual。
   if (leftBytes.length !== rightBytes.length) return false;
   return timingSafeEqual(leftBytes, rightBytes);
 }
@@ -363,10 +339,6 @@ function deferredCallback(): { promise: Promise<{ code: string; state: string } 
   return { promise, resolve };
 }
 
-/**
- * 起本地回调服务器接收授权重定向。只绑定 localhost，且路径、code、state 三者都必须对得上
- * 才认，任何不匹配的请求一律回 400，不透露任何信息。
- */
 async function startCodexCallbackServer(expectedState: string, resolveCallback: (value: { code: string; state: string } | undefined) => void): Promise<Server> {
   return await new Promise<Server>((resolve, reject) => {
     const server = createServer((request, response) => {
@@ -398,7 +370,6 @@ async function startCodexCallbackServer(expectedState: string, resolveCallback: 
   });
 }
 
-/** 把错误响应压成一行短文本用于提示；服务商的错误体可能很长且带换行。 */
 async function compactResponse(response: Response): Promise<string> {
   const text = (await response.text().catch(() => "")).replace(/\s+/g, " ").trim();
   return text ? text.slice(0, 240) : "服务商未返回错误详情";
@@ -408,7 +379,6 @@ function safeMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** fetch 失败没有 HTTP 响应，补上阶段、域名和 Node 底层错误码，避免只显示笼统的 fetch failed。 */
 async function fetchLoginEndpoint(label: string, url: string, init: RequestInit, fetcher: typeof globalThis.fetch): Promise<Response> {
   try {
     const timeout = AbortSignal.timeout(15_000);

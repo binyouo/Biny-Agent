@@ -15,7 +15,6 @@ import { DesktopUserDataStore } from "../src/desktop/electron/main/DesktopUserDa
 import type { DesktopApi } from "../src/desktop/protocol.js";
 import { createSessionFile } from "../src/session/store.js";
 
-// Exercise preload, schema, confirmation and real session storage; renderer fakes cannot prove deletion boundaries.
 test("batch-delete IPC confirms once, cancels without side effects, validates targets, and isolates failures", async () => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "biny-child-pin-ipc-")));
   const previousAgentDir = process.env.BINY_AGENT_DIR;

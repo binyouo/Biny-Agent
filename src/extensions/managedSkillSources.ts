@@ -1,4 +1,3 @@
-/** 受管 Skill 的安装目录与本地文档校验。 */
 import path from "node:path";
 import { globalConfigDir } from "../config/paths.js";
 import { parseSkillDocument, readSkillMetadataFields } from "./skillDocument.js";

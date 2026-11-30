@@ -1,6 +1,5 @@
 import type { AgentMessage, AgentUserMessage } from "../core/types.js";
 
-/** 保存这一轮的心境事实，不把情绪命令和当前行为指引重复带入历史。 */
 export function emotionSnapshotFromPrompt(prompt: string): string | undefined {
   return prompt.match(/Current state:\n([\s\S]*?)\n+HOW TO USE/u)?.[1]?.trim();
 }
@@ -17,7 +16,6 @@ export function withEmotionHistory(message: AgentUserMessage, snapshot: string):
 export function retainEmotionHistory(messages: AgentMessage[]): AgentMessage[] {
   return messages.map(message => {
     if (message.role !== "user") return message;
-    // 已发送的上下文不能在回合结束时重写；原始用户正文仍单独保留。
     if (message.originalContent !== undefined || message.runtimeContext) return message;
     if (message.emotionSnapshot) return withEmotionHistory(message, message.emotionSnapshot);
     return message;

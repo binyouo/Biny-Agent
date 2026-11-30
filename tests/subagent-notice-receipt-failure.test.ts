@@ -66,7 +66,7 @@ for (const mode of ["warm", "cold", "batch-warm", "batch-cold", "compacted", "br
     }
     if (mode === "branch") {
       const originalAnswer = (await replaySession(file)).messageTree.at(-1)!;
-      for await (const _event of runtime.agent.retry(originalAnswer.id)) { /* drain public retry */ }
+      for await (const _event of runtime.agent.retry(originalAnswer.id)) continue;
       const replacement = (await replaySession(file)).messageTree.at(-1)!;
       await interactive.submitPrompt(excluded).completion;
       await interactive.switchMessageVersion(replacement.id, "prev");

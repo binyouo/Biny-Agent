@@ -60,7 +60,6 @@ check("priority, provider type, trim, terminal slash and empty alias stay stable
 for (const batch of [true, false]) {
   const mode = batch ? "batch" : "single";
   check(`explicit endpoint terminal slashes cannot reuse another resource's models or validators (${mode})`, async () => {
-    // Existing case-only checks cannot detect stripping a resource path or query value suffix.
     for (const endpoint of ["https://gateway.example/models", "https://gateway.example/models?tenant=A"]) {
       const store = batch ? new InMemoryModelsStore() : single(new InMemoryModelsStore());
       const source = { ...upper, modelsEndpoint: `${endpoint}/` };

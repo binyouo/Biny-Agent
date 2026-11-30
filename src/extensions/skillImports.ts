@@ -1,9 +1,3 @@
-/**
- * 从其他 Agent 的全局 Skill 目录导入到 Biny。
- *
- * 导入只复制，不删除也不改写来源目录；软链本身继续由 Skill catalog/runtime 保留，
- * 用户可以先观察来源是否正常，再决定是否把副本作为 Biny 的稳定受管版本。
- */
 import { randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";

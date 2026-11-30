@@ -1,4 +1,3 @@
-/** JSON object members, not JavaScript prototype members, determine tool argument validity. */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -19,7 +18,6 @@ import { normalizeToolParameters, validateJsonSchema, type JsonObjectSchema, typ
 const closed: JsonObjectSchema = {
   type: "object", properties: { path: { type: "string" } }, required: ["path"], additionalProperties: false
 };
-// Include every built-in Object.prototype property, including shadowed hasOwnProperty.
 const prototypeNames = Object.getOwnPropertyNames(Object.prototype);
 const transported = (value: unknown): Record<string, unknown> => JSON.parse(JSON.stringify(value)) as Record<string, unknown>;
 const specialInput = (key: string, value: unknown): Record<string, unknown> => transported(Object.fromEntries([[key, value]]));
@@ -106,7 +104,6 @@ test("own enumerable extras remain permitted by default and explicit open object
 });
 
 test("in-memory inherited argument members do not stand in for missing JSON members", () => {
-  // This characterizes the helper's object boundary, not transported class/proxy support.
   const input = Object.create({ path: "inherited" }) as Record<string, unknown>;
   assert.deepEqual(validateJsonSchema(closed, input), { ok: false, errors: ["arguments.path is required"] });
   input.path = "own";
@@ -296,7 +293,6 @@ for (const additionalProperties of [undefined, true]) {
 }
 
 test("SDK's independent forbidden __proto__ parsing boundary stays rejected before the coordinator", async () => {
-  // The helper/coordinator support a declared own __proto__; this SDK parser does not transport it.
   const fixture = await coordinatorFixture(declared("__proto__"));
   try {
     const run = await runSdk(fixture.agentTool, specialInput("__proto__", "explicit"));

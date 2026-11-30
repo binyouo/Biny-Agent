@@ -1,4 +1,3 @@
-/** 无界面计算回归：换行/滚动不产生斜向拖尾，技能删除不吞正文。 */
 import assert from "node:assert/strict";
 import { promptCaretMotion, promptCaretPosition, promptCaretOffset, promptSkillDeletion, promptSkillTokens } from "../src/desktop/renderer/src/components/composer/promptDecorations.js";
 
@@ -21,14 +20,12 @@ assert.deepEqual(promptCaretMotion(first, first), { snap: false });
 assert.deepEqual(promptCaretMotion(first, { ...first, y: 0.5 }), { snap: true });
 assert.deepEqual(promptCaretMotion(first, { ...first, x: 11.5 }), { snap: false });
 
-// Given 拼音组合区暂时是非折叠选区；When 确认成更短的汉字；Then 从拼音尾端向左过渡，而不是首次定位。
 assert.equal(promptCaretOffset(0, 6, true), 6);
 assert.equal(promptCaretOffset(2, 2, false), 2);
 assert.equal(promptCaretOffset(0, 6, false), undefined);
 const pinyin = { x: 54, y: 22, height: 18 };
 const chinese = { x: 30, y: 22, height: 18 };
 assert.deepEqual(promptCaretMotion(pinyin, chinese), { snap: false, trail: { left: 30, width: 24, direction: "left" } });
-// 取消候选同样保留回退过渡；真正换行或失焦后重新开始才瞬移。
 assert.equal(promptCaretMotion(pinyin, { ...pinyin, x: 0 }).snap, false);
 assert.equal(promptCaretMotion(pinyin, { ...chinese, y: 44 }).snap, true);
 assert.equal(promptCaretMotion(undefined, chinese).snap, true);

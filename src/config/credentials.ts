@@ -1,11 +1,3 @@
-/**
- * 统一模型凭据存储。
- *
- * macOS 命令行存储通过 `security` 访问 Keychain；Desktop 与独立 Electron Host 使用
- * DesktopSafeStorageCredentialStore 的加密文件。引用必须在当前入口使用的存储中保存。
- * 不支持持久存储的平台使用配置声明的环境变量。凭据值不会进入普通 IPC、session 或 config.json；
- * 模型设置页查看时通过受控的按需 IPC 读取。
- */
 import { createHash, randomUUID } from "node:crypto";
 import { spawn } from "node:child_process";
 import { promises as fs } from "node:fs";
@@ -24,7 +16,6 @@ export interface CredentialStore {
   get(account: string): Promise<string | undefined>;
   set(account: string, value: string): Promise<void>;
   delete(account: string): Promise<void>;
-  /** 文件配置的凭据 nonce 变化时，让缓存实现丢弃相应槽位；nonce 只作相等比较。 */
   observeCredentialRevisions?(revisions: Readonly<Record<string, string>> | undefined): void;
 }
 
@@ -47,7 +38,6 @@ interface CredentialTransactionMutation {
 interface CredentialTransactionJournal {
   version: 1;
   id: string;
-  /** Desktop 外层设置事务 id；存在时必须由外层显式 finalize/rollback。 */
   deferredFor?: string;
   stage: CredentialTransactionStage;
   beforeRevision: string;
@@ -78,12 +68,6 @@ export type KeychainCommand = (command: string, args: string[], input?: string) 
 
 export class MacKeychainCredentialStore implements CredentialStore {
   readonly persistent = true;
-  /**
-   * 进程内凭据缓存。`security` 每次调用都要 fork 一个子进程、在钥匙串锁定/等授权时还会
-   * 阻塞到超时；设置保存一次要全量水合配置好几轮，逐 provider 同步进程是主要卡顿来源。
-   * 这里把读到的值缓存进内存：之后的 get 命中内存、不再 fork；set/delete 仍真实落 Keychain
-   * 并同步缓存。其它进程的配置提交由凭据 nonce 使对应槽位失效。
-   */
   private readonly cache = new Map<string, string | undefined>();
   private readonly cacheReadGenerations = new Map<string, symbol>();
   private observedCredentialRevisions = new Map<string, string>();
@@ -94,7 +78,6 @@ export class MacKeychainCredentialStore implements CredentialStore {
     }
   ) {}
 
-  // nonce 是失效信号，不是有序版本或 config/Keychain 的原子快照。
   observeCredentialRevisions(revisions: Readonly<Record<string, string>> | undefined): void {
     const next = new Map(Object.entries(revisions ?? {}));
     for (const account of new Set([...this.observedCredentialRevisions.keys(), ...next.keys()])) {
@@ -110,7 +93,6 @@ export class MacKeychainCredentialStore implements CredentialStore {
 
   async get(account: string): Promise<string | undefined> {
     if (this.cache.has(account)) return this.cache.get(account);
-    // 迟到的读取仍可返回给原调用者，但不能覆盖失效或已被新读取接管的缓存。
     const generation = Symbol();
     this.cacheReadGenerations.set(account, generation);
     try {
@@ -132,7 +114,6 @@ export class MacKeychainCredentialStore implements CredentialStore {
 
   async set(account: string, value: string): Promise<void> {
     try {
-      // `security` 会在 `-w` 没有参数且位于末尾时从 stdin 读取，避免密钥出现在子进程 argv。
       await this.run("security", ["add-generic-password", "-U", "-s", BINY_KEYCHAIN_SERVICE, "-a", account, "-w"], `${value}\n`);
       this.invalidateCache(account);
       this.cache.set(account, value);
@@ -155,7 +136,6 @@ export class MacKeychainCredentialStore implements CredentialStore {
   }
 }
 
-/** 非 macOS 的显式无持久化实现，避免误把凭据写入一个看似安全但未审计的文件。 */
 export class EnvironmentCredentialStore implements CredentialStore {
   readonly persistent = false;
 
@@ -167,13 +147,10 @@ export class EnvironmentCredentialStore implements CredentialStore {
     throw new Error("当前平台不支持持久化模型凭据，请改用 providers.<alias>.apiKeyEnv 环境变量。");
   }
 
-  async delete(_account: string): Promise<void> {
-    // 环境变量不是由 Biny 管理的，删除操作没有持久化副作用。
-  }
+  async delete(_account: string): Promise<void> {}
 }
 
 export function createCredentialStore(platform = process.platform): CredentialStore {
-  // 配置目录隔离不会隔离系统 Keychain。持久凭据测试必须显式注入自己的存储。
   return platform === "darwin" && !isTestProcess() ? new MacKeychainCredentialStore() : new EnvironmentCredentialStore();
 }
 
@@ -190,9 +167,6 @@ export async function loadStoredCredentials(config: AgentConfig, store: Credenti
   const next = structuredClone(config);
   const providers = Object.entries(next.providers);
   const mcpServers = Object.values(next.extensions.mcp);
-  // 每次 store.get 都是一次独立的 `security` 子进程；顺序 await 会把凭据水合拖成 O(n) 次
-  // 子进程往返，是切换模型卡顿的来源之一。这里一次性并行发起全部读取，拿到结果后再按
-  // 「有值才覆盖」落回配置，返回形状与优先级语义保持不变。
   const [providerCredentials, mcpEnvValues, mcpHeaderValues] = await Promise.all([
     Promise.all(providers.map(async ([alias]) => ({
       apiKey: await store.get(providerCredentialAccount(alias, "apiKey")),
@@ -235,13 +209,6 @@ function applyReferencedCredentials(
   }
 }
 
-/**
- * Keychain 与 config.json 的补偿事务。
- *
- * journal 只保存 account 名和配置 revision；旧值与目标值都写入事务专用临时 Keychain
- * account。进程在任何一步退出后，下一次 load 都能根据 config 文档 revision 完成目标或恢复
- * 旧值，而无需让密钥正文落入文件。
- */
 export async function saveConfigAndStoredCredentials(
   config: AgentConfig,
   previous: AgentConfig,
@@ -292,13 +259,6 @@ export async function saveConfigAndStoredCredentials(
   }
 }
 
-/**
- * 给每个凭据槽位维护一个不含密钥正文的随机版本。
- *
- * 公共配置字段的 revision 不能直接哈希 Keychain 正文，否则 revision 会变成凭据指纹；
- * 但完全忽略凭据又会让旧配置快照覆盖并发写入的新密钥。随机 nonce 由配置事务随同
- * config.json 原子保存，足以让旧快照在 saveVersioned 的 CAS 预检阶段失败。
- */
 export function synchronizeCredentialRevisions(config: AgentConfig, previous: AgentConfig): void {
   const targetValues = storedCredentialValues(config, previous);
   const previousValues = storedCredentialValues(previous, previous);
@@ -309,7 +269,6 @@ export function synchronizeCredentialRevisions(config: AgentConfig, previous: Ag
     if (target === previousValues.get(account)) {
       revisions[account] = candidateRevision ?? previousRevision ?? randomUUID();
     } else if (candidateRevision !== undefined && candidateRevision !== previousRevision) {
-      // Desktop settings prepares this nonce before starting its outer transaction.
       revisions[account] = candidateRevision;
     } else {
       revisions[account] = randomUUID();
@@ -318,7 +277,6 @@ export function synchronizeCredentialRevisions(config: AgentConfig, previous: Ag
   config.credentialRevisions = revisions;
 }
 
-/** load 边界先恢复未完成的凭据事务；无法证明方向时 fail closed，不返回混合状态。 */
 export async function recoverStoredCredentialTransaction(
   store: CredentialStore,
   journalPath: string,
@@ -340,7 +298,6 @@ export async function recoverStoredCredentialTransaction(
   }
 }
 
-/** 复读并校准延迟事务，但保留临时 Keychain account 供外层最终提交或补偿。 */
 export async function deferredCredentialTransactionStatus(
   store: CredentialStore,
   journalPath: string,
@@ -354,7 +311,6 @@ export async function deferredCredentialTransactionStatus(
   return credentialTransactionSide(journal, configDocumentRevision(await loadConfigDocument()));
 }
 
-/** 外层设置事务完成复读后才清理 Keychain 备份。 */
 export async function finalizeDeferredCredentialTransaction(
   store: CredentialStore,
   journalPath: string,
@@ -374,10 +330,6 @@ export async function finalizeDeferredCredentialTransaction(
   await cleanupCredentialTransaction(journal, store, journalPath);
 }
 
-/**
- * 外层事务补偿凭据，并可在同一个配置写锁内恢复 config 文档。
- * rolling_back/rolled_back 让 before==target 时也能在崩溃后继续沿补偿方向恢复。
- */
 export async function rollbackDeferredCredentialTransaction(
   store: CredentialStore,
   journalPath: string,
@@ -478,9 +430,6 @@ function storedCredentialValues(config: AgentConfig, previous: AgentConfig): Map
 
 function mcpCredentialValues(config: AgentConfig): Array<{ account: string; value: string | undefined }> {
   const values: Array<{ account: string; value: string | undefined }> = [];
-  // Collect live references first. Removed aliases must not overwrite a live
-  // reference to the same account with undefined; the caller removes accounts
-  // only after checking that no current provider or MCP reference remains.
   for (const current of Object.values(config.extensions.mcp)) {
     for (const location of ["env", "headers"] as const) {
       for (const [key, account] of Object.entries(current.credentialRefs?.[location] ?? {})) {
@@ -538,7 +487,6 @@ async function writeCredentialJournal(journalPath: string, journal: CredentialTr
   await fs.rename(temporary, journalPath);
 }
 
-/** 钥匙串锁定或等待用户授权时 security 可能一直不退出,必须有超时,避免凭据水合永久挂起。 */
 const KEYCHAIN_COMMAND_TIMEOUT_MS = 30_000;
 
 function runKeychainCommand(command: string, args: string[], input?: string): Promise<KeychainCommandResult> {
@@ -573,13 +521,10 @@ function runKeychainCommand(command: string, args: string[], input?: string): Pr
         settle(() => resolve({ stdout, stderr }));
         return;
       }
-      // 非零退出时优先报退出码错误(带 code/stderr),调用方靠它识别「条目不存在」等场景。
       const error = new Error(`Keychain command exited with ${code === null ? signal ?? "unknown status" : `code ${String(code)}`}.`);
       Object.assign(error, { code: code ?? signal, stderr, stdout });
       settle(() => reject(error));
     });
-    // security 提前退出时写 stdin 会触发 EPIPE,没有 error 监听会让整个进程 uncaughtException;
-    // 这里只记录,最终结论仍以 close 的退出码为准。
     child.stdin.once("error", (error: Error) => { stdinError = error; });
     child.stdin.end(input);
   });

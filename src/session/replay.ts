@@ -1,13 +1,3 @@
-/**
- * Session 回放：事件流 → 模型对话历史。
- *
- * 会话同时记录模型消息和界面/审计事件；导入对话及尚未提交的工具批次
- * 仍需要从审计事实重建模型消息。已提交模型消息按身份去重，
- * 同时根据工具生命周期补齐被中断的工具调用、抽出消息树、最近上下文状态和用量。
- *
- * 恢复出来的历史会直接发回模型，所以宁可丢弃可疑内容（如缺签名的思考块），也不能拼出
- * 服务端会拒绝的消息序列。
- */
 import { sessionMessageMetadataForIds } from "./messageTree.js";
 import path from "node:path";
 import { withMessageSentAt } from "../agent/modelMessages.js";
@@ -23,16 +13,11 @@ export { activeSessionEventsForPath, activeSessionMessageIds, sessionMessageTree
 
 export interface SessionReplay {
   events: SessionEvent[];
-  /** 会话超过大小上限、只回放了最近部分时为 true。 */
   truncated?: boolean;
   messages: AgentMessage[];
-  /** 与 messages 一一对应，index 是完整 session 模型消息流中的绝对位置。 */
   messageReferences: SessionMessageReference[];
-  /** 当前 checkpoint 之前一共跳过了多少条模型消息。 */
   contextStartMessageIndex: number;
-  /** 当前 checkpoint 之前一共跳过了多少条 user 消息，用于恢复附件与用户事件的对应关系。 */
   contextStartUserMessageIndex: number;
-  /** 应用 checkpoint 之前，完整 session 可以重放出的模型消息数。 */
   totalMessageCount: number;
   contextState?: SessionContextState;
   contextCheckpoint?: SessionContextCheckpoint;
@@ -42,12 +27,10 @@ export interface SessionReplay {
   discardedToolCalls: SessionDiscardedToolCall[];
   messageTree: SessionMessageNode[];
   runtimeHighWater?: RuntimeHighWater;
-  /** Physical evidence retained only for a checkpoint-scoped retry projection. */
   retrySourceEvents?: SessionEvent[];
 }
 
 export interface SessionReplayOptions {
-  /** 只读证据回查需要压缩前原文，仍完整验证日志与当前消息分支。 */
   includeCompactedMessages?: boolean;
   sessionId?: string;
   retryOrigin?: RetryOrigin;
@@ -105,8 +88,6 @@ export function replaySessionEvents(recordedEvents: SessionEvent[], options: Ses
   const messageTree = sessionMessageTree(events);
   const checkpointPath = contextCheckpointPath(events, messageTree, projection, projectionOptions,
     activeRetry && options.retryOrigin ? prefix => {
-      // A compaction written during this retry must be judged against the same
-      // owned prefix that the model saw, not the still-selected replaced answer.
       const witness = options.retryOrigin!.admissionHighWater;
       if (!prefix.some(event => event.runtime?.eventId === witness.eventId)) {
         return projectSessionConversation(activeSessionEventsForPath(prefix), projectionOptions, prefix);
@@ -153,7 +134,6 @@ export function replaySessionEvents(recordedEvents: SessionEvent[], options: Ses
   };
 }
 
-/** 本地执行事件核对 operation 身份；导入记录没有本地运行 metadata。 */
 function validateCanonicalToolPairing(events: readonly SessionEvent[]): void {
   for (const event of events) {
     if ((event.type === "tool_call" || event.type === "tool_result") && !event.auditOnly && !event.toolCallId) {
@@ -202,11 +182,6 @@ function validateCanonicalToolPairing(events: readonly SessionEvent[]): void {
 
 type ToolResultEvent = Extract<SessionEvent, { type: "tool_result" }>;
 
-/**
- * recovery result 物理上是在发现中断时追加到 JSONL 尾部的，但模型协议要求它紧跟原调用。
- * 这里只调整回放顺序，不改写事实文件；这样即使恢复结果已经持久化且后来又追加了新用户消息，
- * 重放仍能得到合法的 assistant tool-call → tool-result → user 顺序。
- */
 function orderRecoveredToolResults(recordedEvents: SessionEvent[], newResults: ToolResultEvent[]): SessionEvent[] {
   const recoveryEvents: ToolResultEvent[] = [];
   const seen = new Set<ToolResultEvent>();
@@ -266,13 +241,6 @@ function findRecoveryBoundary(events: SessionEvent[], callIndex: number): number
   return events.length;
 }
 
-/**
- * 补齐没有结果的工具调用。
- *
- * 进程被 Ctrl+C 或崩溃打断时，session 里会留下只有 tool_call 没有 tool_result 的记录，
- * 而模型协议要求每个 tool-call 必须有对应结果，缺一个整段历史就会被拒。这里根据审计账本
- * 补一条成功、取消、失败或 unknown 的结果；未提交执行证据的调用保守处理为 unknown。
- */
 interface RecoveryLedgerEntry {
   tool: string;
   toolCallId?: string;
@@ -470,11 +438,6 @@ function resultStatus(value: unknown): string | undefined {
   return typeof status === "string" ? status : undefined;
 }
 
-/**
- * 有完整 canonical 身份的日志用树索引定位压缩时的活动叶子。选择约束是各节点后代区间的
- * 交集；区间内最后写入的节点与 activeSessionMessageIds 的规则一致。导入记录或不完整父链
- * 不猜测身份，交给下面的原事件投影路径。索引构建 O((消息 + 选择 + checkpoint) log 消息)。
- */
 function canonicalCheckpointPath(
   events: SessionEvent[],
   nodes: SessionMessageNode[],
@@ -509,7 +472,6 @@ function canonicalCheckpointPath(
     }
     if (event.type === "assistant_message" && !event.auditOnly && (event.content || event.reasoningContent)) {
       const canonical = event.messageId === undefined ? undefined : byId.get(event.messageId);
-      // 无身份的扁平回答可能在其兄弟 canonical 节点被过滤后重新出现。
       if (canonical === undefined || nodes[canonical]!.message.role !== "assistant" || nodes[canonical]!.eventIndex >= index) return undefined;
     }
     if (event.type === "agent_message" && event.message.role === "assistant") {
@@ -529,7 +491,6 @@ function canonicalCheckpointPath(
       if (!event.toolCallId) return undefined;
       if (!canonicalResults.has(event.toolCallId)) pendingResults.add(event.toolCallId);
     }
-    // 后写入的 canonical 工具消息不能倒过来抹掉 checkpoint 当时的扁平消息槽。
     if (event.type === "context_checkpoint" && (pendingCalls.size || pendingResults.size)) return undefined;
   }
   const parents = new Int32Array(nodes.length).fill(-1);
@@ -610,8 +571,6 @@ function canonicalCheckpointPath(
       }
     }
     if (event.type !== "context_checkpoint") continue;
-    // Conflicting historical choices need the canonical recency-aware prefix projection.
-    // Leave only this checkpoint unindexed; compatible prefixes retain the fast path.
     if (selectedStart[1]! >= selectedEnd[1]!) continue;
     let left = size + selectedStart[1]!;
     let right = size + selectedEnd[1]!;
@@ -636,9 +595,6 @@ function canonicalCheckpointPath(
       start = lengths[kept]! - 1;
     }
     if (unindexed || audits) {
-      // 暂停标记等无 ID 消息仍占真实槽位。这里只使用可证明的兄弟前缀反证；接受或计算
-      // 保留偏移仍走原始投影。来源路径深度加此前潜在无 ID 槽数给出位置上界；已确认在
-      // 该祖先链上、先审计后 canonical 的工具记录不会重新投影为无 ID 消息，不重复计数。
       if (activeIds.has(nodes[leaf]!.id)) return undefined;
       let divergent = leaf;
       for (let level = ancestors.length - 1; level >= 0; level -= 1) {
@@ -669,11 +625,6 @@ function canonicalCheckpointPath(
   };
 }
 
-/**
- * 手动 checkpoint 没有 runId，不能仅按运行归属筛选。保留边界仍在活动路径上时可直接
- * 使用；切换了保留段或压缩了全部消息时，从原事件位置还原被覆盖的前缀，再比较稳定 ID。
- * 只拒绝能证明属于其他分支的摘要；尚未提交消息身份的审计批次使用索引边界。
- */
 function contextCheckpointPath(
   events: SessionEvent[],
   nodes: SessionMessageNode[],
@@ -704,7 +655,6 @@ function contextCheckpointPath(
   const cache = new Map<number, { applicable: boolean; start?: number }>();
   return (checkpoint, source) => {
     const sourceIndex = eventIndexes.get(source)!;
-    // 同毫秒可以出现两个不同分支的同文摘要；独立事件按位置识别，快照只匹配它之前的记录。
     const matches = source.type === "context_checkpoint" ? [] : indexes.get(key(checkpoint)) ?? [];
     let left = 0;
     let right = matches.length;
@@ -796,7 +746,6 @@ function latestContextCheckpoint(
   return undefined;
 }
 
-/** 最新 checkpoint 是恢复上下文的真值；旧消息仍保留在 JSONL 中供审计和分支展示。 */
 function applyContextCheckpoint(
   projection: SessionConversationProjection,
   checkpoint: SessionContextCheckpoint | undefined,
@@ -815,10 +764,6 @@ function applyContextCheckpoint(
   };
 }
 
-/**
- * 汇总所有用量记录。一次对话的开销可能挂在三处：assistant 消息本身、user 消息上的准备
- * 阶段（如上下文压缩、记忆检索），以及事件附带的 `relatedUsage`（如子 agent）。
- */
 export function sessionUsage(events: SessionEvent[]): SessionUsage[] {
   return events.flatMap((event) => {
     const usage = event.type === "assistant_message" && event.usage !== undefined ? [event.usage] : [];
@@ -832,13 +777,6 @@ function sessionModelRequests(events: SessionEvent[]): ModelRequestMetrics[] {
   return events.flatMap((event) => event.type === "model_request" ? [event.metrics] : []);
 }
 
-/**
- * 事件流重组为对话消息。
- *
- * 核心难点是「一条 assistant 消息可能对应多个 tool_call」：事件是逐个记录的，而消息要把
- * 同一批调用合并进一条 assistant 消息。因此这里维护一组 pending 状态，遇到 tool_result 或
- * 新的对话消息时才 flush 出去；`callsFlushed` 防止同一批调用被写入两次。
- */
 export function sessionEventsToConversation(
   events: SessionEvent[],
   options: {
@@ -854,11 +792,6 @@ interface SessionConversationProjection {
   references: SessionMessageReference[];
 }
 
-/**
- * Canonical assistant 提交覆盖此前的工具批次，不覆盖后续尚未提交的步骤。边界必须取自
- * 筛选消息分支前的原事件；否则被隐藏的 canonical 消息会让旧审计重新成为候选。
- * toolResult 只覆盖自己的结果，不能推进整批边界。无工具的审计回答按消息边界处理。
- */
 function uncoveredCanonicalToolCalls(
   events: readonly SessionEvent[],
   sourceEvents: readonly SessionEvent[]
@@ -909,7 +842,6 @@ function projectSessionConversation(
   const references: SessionMessageReference[] = [];
   const pendingCalls: Array<{ id: string; name: string; args: unknown }> = [];
   const openCalls = new Map<string, { id: string; name: string; args: unknown }>();
-  // Canonical agent_message 与审计事件会同时记录同一次调用；无论落盘顺序如何都只投影一次。
   const canonicalCallIds = new Set(events.flatMap((event) => event.type === "agent_message" && event.message.role === "assistant"
     ? event.message.content.flatMap((part) => part.type === "toolCall" ? [part.id] : [])
     : []));
@@ -985,7 +917,6 @@ function projectSessionConversation(
   };
 
   for (const event of events) {
-    // auditOnly 事件只为审计留痕（例如被拒绝的调用），不能回放给模型。
     if (
       (event.type === "user_message"
         || event.type === "assistant_message"
@@ -1007,7 +938,6 @@ function projectSessionConversation(
     }
 
     if (event.type === "turn_interrupted") {
-      // 中断事实只进入模型上下文，不成为一条可编辑、可分叉的公开用户消息。
       flushPendingCalls();
       appendRecoveredResultsForOpenCalls();
       resetPendingCalls();
@@ -1044,7 +974,6 @@ function projectSessionConversation(
         ...replayReasoningParts(event.reasoningBlocks),
         ...(event.content ? [{ type: "text" as const, text: event.content }] : [])
       ];
-      // 无签名 reasoning 被丢弃后，assistant 审计事件可能不再有任何可回放内容。
       if (!content.length) continue;
       appendMessage({
         role: "assistant",
@@ -1056,7 +985,6 @@ function projectSessionConversation(
     if (event.type === "tool_call") {
       if (event.toolCallId && options.discardedToolCallIds?.has(event.toolCallId)) continue;
       if (event.toolCallId && canonicalCallIds.has(event.toolCallId)) continue;
-      // 上一批调用已经 flush 且全部收到结果，说明这是新一批调用，重新开始累积。
       if (canonicalTurn && event.importSource === undefined && !uncoveredCalls.has(event)) {
         const id = event.toolCallId!;
         if (!openCalls.has(id)) openCalls.set(id, { id, name: event.tool, args: event.args });
@@ -1081,7 +1009,6 @@ function projectSessionConversation(
       if (event.toolCallId && options.discardedToolCallIds?.has(event.toolCallId)) continue;
       if (event.toolCallId && canonicalResultIds.has(event.toolCallId)) continue;
       if (event.recovered && recoveredResults.has(event) && consumedRecoveredResults.has(event)) continue;
-      // 已提交批次继续使用 canonical；未提交尾批次的持久结果随已投影的调用一起保留。
       if (canonicalTurn && !event.recovered && event.importSource === undefined
         && !(event.toolCallId && projectedTailCallIds.has(event.toolCallId))) continue;
       const toolCallId = event.toolCallId!;
@@ -1118,13 +1045,6 @@ function completeCanonicalStepResults(events: SessionEvent[]): SessionEvent[] {
   });
 }
 
-/**
- * 还原思考块。
- *
- * Anthropic 这类服务商的 reasoning 块必须带着它自己的签名元数据才能回放，而且签名是按块
- * 独立生成的，所以要逐块输出，缺签名的直接丢掉——拼出服务端会拒绝的历史比少一段思考更糟。
- *
- */
 function replayReasoningParts(blocks: ReasoningBlock[] | undefined): AgentReasoningContent[] {
   return (blocks ?? [])
     .filter((block) => block.text && block.providerOptions)

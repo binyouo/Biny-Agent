@@ -123,7 +123,6 @@ test("enumeration reports the first traversal error and drains started metadata 
     try {
       await firstReady.promise;
       firstRelease.resolve();
-      // 让被控制的失败沿 Promise 链传播；其它文件仍由门闩保持未完成。
       await nextTurn();
       if (waitingOthers > 0) assert.equal(settled, false, "a failure must await in-flight metadata work");
       othersRelease.resolve();

@@ -1,9 +1,3 @@
-/**
- * 云端 Embedding 传输层。
- *
- * 只接受 ProviderDefinition 明确声明的 wire；鉴权、代理和重试继续沿用 provider 配置，
- * 不会把聊天模型名称当作 embedding 能力探针。
- */
 import { DEFAULT_PROVIDER_RETRY } from "../../ai/providerRules.js";
 import type {
   ProviderDefinition,
@@ -103,7 +97,6 @@ export class ProviderEmbeddingRuntime implements EmbeddingModelRuntime {
       signal: requestSignal(signal, this.config.timeoutMs)
     });
     if (!response.ok) {
-      // 此正文不会被消费；清理失败或阻塞不能覆盖原始 HTTP 错误。
       void response.body?.cancel().catch(() => undefined);
       throw new Error(`Embedding request failed for provider ${this.providerAlias} (${String(response.status)}).`);
     }
@@ -151,7 +144,6 @@ export class ProviderEmbeddingRuntime implements EmbeddingModelRuntime {
         signal: requestSignal(signal, this.config.timeoutMs)
       });
       if (!response.ok) {
-        // 此正文不会被消费；清理失败或阻塞不能覆盖原始 HTTP 错误。
         void response.body?.cancel().catch(() => undefined);
         throw new Error(`Embedding request failed for provider ${this.providerAlias} (${String(response.status)}).`);
       }
@@ -187,7 +179,6 @@ function embeddingModels(
 ): ProviderEmbeddingModelDefinition[] {
   const models = new Map(definition.models.map((model) => [model.id, { ...model }]));
   for (const model of catalog) {
-    // 名称只用于缺少用途声明时发现候选；wire 仍必须由连接的 Provider 定义提供。
     if (model.embedding === false) {
       models.delete(model.id);
     } else if (model.embedding === true || /embed|bge-|e5-|gte-|instructor|minilm/iu.test(model.id)) {

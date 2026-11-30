@@ -1,14 +1,5 @@
 import { readToolOptimizationSnapshot, type StoredToolOptimizationOverview } from "../../../session/toolOptimizationStore.js";
 import { refreshToolOptimizationSnapshot } from "../../../session/toolOptimizationWorkerClient.js";
-/**
- * 桌面端项目与会话服务。
- *
- * 负责项目的增删改查、git 分支/脏状态探测、会话列表与复制/删除/分叉、附件保存，以及工作区
- * 文件浏览。IPC 层只做参数转发，实际的文件系统和 session 操作都在这里。
- *
- * 所有工作区路径都经过 `resolveWorkspacePath` / `resolveWorkspaceDirectory` 收敛，渲染层传来的
- * 相对路径不能逃出项目目录。
- */
 import { createHash, randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promises as fs } from "node:fs";
@@ -78,7 +69,6 @@ import { DesktopUserDataStore } from "./DesktopUserDataStore.js";
 
 const execFileAsync = promisify(execFile);
 
-/** 会话状态派生的运行时输入：单快照（旧调用方）或并行多快照（桌面端会话池）。 */
 export type RuntimeSnapshotsInput = InteractiveRuntimeSnapshot | readonly InteractiveRuntimeSnapshot[] | undefined;
 
 function runtimeSnapshotList(input: RuntimeSnapshotsInput): readonly InteractiveRuntimeSnapshot[] {
@@ -86,7 +76,6 @@ function runtimeSnapshotList(input: RuntimeSnapshotsInput): readonly Interactive
   return Array.isArray(input) ? input as readonly InteractiveRuntimeSnapshot[] : [input as InteractiveRuntimeSnapshot];
 }
 const filePreviewLimit = 512 * 1024;
-/** 内联图片要整张塞进 data URL，超过这个大小就不给了，免得 IPC 和 DOM 里挂着几十兆的 base64。 */
 const inlineImageLimit = 8 * 1024 * 1024;
 const imageMediaTypes: Record<string, string> = {
   avif: "image/avif",
@@ -108,10 +97,6 @@ export class DesktopProjectService {
     private readonly configStore: AgentConfigStore
   ) {}
 
-  /**
-   * 打开（或重新打开）一个项目目录。同一路径已存在时沿用原有 id、名称、置顶状态和加入时间，
-   * 只更新最后打开时间，这样重复打开不会变成一个新项目、也不会丢掉用户改过的名字。
-   */
   async createProject(projectPath: string, iconDataUrl?: string, defaultName?: string): Promise<DesktopProject> {
     const resolvedPath = path.resolve(projectPath);
     const stat = await fs.stat(resolvedPath);
@@ -146,10 +131,6 @@ export class DesktopProjectService {
     return await this.createProject(resolvedPath, iconDataUrl);
   }
 
-  /**
-   * 刷新项目的实时信息（分支、是否有未提交改动）。目录已不存在时标记 `missing` 但保留记录，
-   * 让用户能在列表里看到并自行移除，而不是悄悄消失。
-   */
   async inspectProject(project: DesktopProject, refreshGit = true): Promise<DesktopProject> {
     const missing = !await directoryExists(project.path);
     if (missing) return { ...project, branch: undefined, dirty: false, missing: true };
@@ -185,15 +166,10 @@ export class DesktopProjectService {
     return this.state.projects();
   }
 
-  /**
-   * 只枚举本地 refs/heads。远程跟踪分支不属于当前工作区的可直接切换列表，避免一次打开菜单
-   * 就触发网络同步或把一个并不存在的本地分支伪装成可用选项。
-   */
   async listProjectBranches(projectIdValue: string): Promise<DesktopGitBranch[]> {
     const project = this.requireProject(projectIdValue);
     if (project.missing || !await directoryExists(project.path)) return [];
     try {
-      // Strip only the refs/heads namespace; :short depends on other ref names.
       const result = await runGit(project.path, ["for-each-ref", "--format=%(refname:strip=2)%00%(HEAD)", "refs/heads"]);
       return result.stdout
         .split(/\r?\n/u)
@@ -204,14 +180,11 @@ export class DesktopProjectService {
         })
         .filter((branch) => branch.name.length > 0);
     } catch (error) {
-      // 分支清单只是侧栏辅助信息。恢复到外置卷项目时，macOS 可能尚未给新客户端进程
-      // 恢复目录访问权；此时按“无可用分支”降级，真正的切换操作仍会严格报错。
       if (isGitRepositoryMissing(error) || isWorkspaceAccessDenied(error)) return [];
       throw new Error(`读取本地 Git 分支失败：${gitErrorText(error)}`);
     }
   }
 
-  /** 切换已有本地分支；所有保护都在真正执行 git switch 前重新检查。 */
   async switchProjectBranch(projectIdValue: string, branchName: string): Promise<void> {
     const project = this.requireProject(projectIdValue);
     const name = normalizeBranchName(branchName);
@@ -229,7 +202,6 @@ export class DesktopProjectService {
     }
   }
 
-  /** 创建并立即检出本地分支；不 stash、不 reset，也不强制覆盖工作区。 */
   async createProjectBranch(projectIdValue: string, branchName: string): Promise<void> {
     const project = this.requireProject(projectIdValue);
     const name = normalizeBranchName(branchName);
@@ -247,11 +219,9 @@ export class DesktopProjectService {
     }
   }
 
-  /** NUL 分隔保留空格、换行和非 ASCII 文件名；禁用重命名合并，让选择范围明确。 */
   async projectGitStatus(projectIdValue: string): Promise<DesktopGitStatus> {
     const project = this.requireProject(projectIdValue);
     await assertGitRepository(project);
-    // Git appends one LF; any other trailing whitespace belongs to the path.
     const top = (await runGit(project.path, ["rev-parse", "--show-toplevel"])).stdout.replace(/\n$/u, "");
     if (await fs.realpath(top) !== await fs.realpath(project.path)) throw new Error("请打开 Git 仓库根目录后操作提交。");
     const [status, branch, head] = await Promise.all([
@@ -280,7 +250,6 @@ export class DesktopProjectService {
     } finally { this.gitMutations.delete(project.path); }
   }
 
-  /** 只提交明确选择的整文件；不夹带其他已暂存内容，失败时保留暂存区供用户检查。 */
   async commitProjectFiles(projectIdValue: string, input: DesktopGitCommitInput): Promise<DesktopGitStatus> {
     const project = this.requireProject(projectIdValue);
     if (this.gitMutations.has(project.path)) throw new Error("Git 操作进行中，请等待完成。");
@@ -295,9 +264,6 @@ export class DesktopProjectService {
       for (const file of paths) {
         if (!files.has(file) || file.includes("\0") || path.isAbsolute(file) || file.split("/").includes("..")) throw new Error("选择的文件路径无效，请刷新。");
         if (/U|AA|DD/u.test(files.get(file)!.status)) throw new Error("请先解决合并冲突再提交。");
-        // Literal pathspecs still recurse into directories. A tracked file
-        // replaced by a directory appears as a deletion plus untracked children;
-        // selecting that deletion must not stage those unselected descendants.
         const current = await fs.lstat(path.join(project.path, file)).catch((error: unknown) => {
           if (isNotFound(error)) return undefined;
           throw error;
@@ -339,7 +305,6 @@ export class DesktopProjectService {
     const staticEntry = async (): Promise<{ available: true; kind: "static"; entry: string; entries: string[] } | undefined> => {
       const files: string[] = [];
       const pending = [""];
-      // 不跟随目录符号链接；限定遍历量，避免在依赖目录或巨大工作区中无界扫描。
       let scanned = 0;
       while (pending.length && files.length < 100 && scanned < 500) {
         const relative = pending.shift()!;
@@ -430,7 +395,6 @@ export class DesktopProjectService {
     return await this.buildSessionSummaries(project, catalog, runtime, liveEvents, latestRunBySession);
   }
 
-  /** 置顶区域独立于最近会话分页；只投影可见条目，避免处理隐藏会话的运行记录。 */
   async listSidebarSessions(
     project: DesktopProject,
     runtime: RuntimeSnapshotsInput,
@@ -445,7 +409,6 @@ export class DesktopProjectService {
     return visible.map((item) => desktopSessionSummary(project.id, item, runtime, liveEvents, latestRuns.get(item.id)));
   }
 
-  /** workspace 首屏同时需要完整摘要和分页页，复用同一份 catalog/SQLite 读取结果。 */
   async listWorkspaceSessions(
     project: DesktopProject,
     runtime: RuntimeSnapshotsInput,
@@ -492,7 +455,6 @@ export class DesktopProjectService {
     };
   }
 
-  /** 只读取某一层的一个页面；子节点由 Renderer 在展开父节点时再请求。 */
   async listSessionTreePage(
     project: DesktopProject,
     runtime: RuntimeSnapshotsInput,
@@ -555,7 +517,6 @@ export class DesktopProjectService {
       liveEvents,
       latestRunBySession.get(item.id)
     ));
-    // 每个并行 runtime 绑定的草稿/新会话都可能还没进 catalog，逐个补合成条目。
     for (const snapshot of runtimes) {
       const runtimeInfo = snapshot.info;
       if (isHeartbeatSessionId(runtimeInfo.sessionId)) continue;
@@ -627,11 +588,8 @@ export class DesktopProjectService {
       metadataRevision: catalogRecord === undefined ? undefined : sessionCatalogRecordRevision(catalogRecord),
       hasChildren: false
     };
-    // latestRun 只用于侧栏批量投影；打开正文不再为一个 session 扫描整个 run ledger。
-    // 正文状态由 JSONL 的 turn_status 与当前 live events 投影，运行中的实时状态仍优先。
     const session = {
       ...desktopSessionSummary(project.id, item, runtime, liveEvents, undefined),
-      // 正文读取未查询子树，不能用 false 覆盖侧栏已加载的目录事实。
       hasChildren: undefined
     };
     const sizeBytes = stored.sizeBytes;
@@ -665,7 +623,6 @@ export class DesktopProjectService {
       recovery,
       events: stored.events,
       liveEvents: [...(liveEvents.get(sessionId) ?? [])],
-      // 接近上限时让渲染层提示分叉；一个会话越接近 16MB，每次打开/回放的 IO 与解析就越贵。
       limits: {
         nearSizeLimit: isSessionNearLimit(sizeBytes, eventCount),
         sizeBytes,
@@ -704,7 +661,6 @@ export class DesktopProjectService {
     const content = duplicatedEvents.length ? `${duplicatedEvents.map((event) => JSON.stringify(event)).join("\n")}\n` : "";
     const sourceCatalog = await readSessionCatalogRecord(dataRoot, sessionId);
     await createSessionFile(dataRoot, targetSessionId, Buffer.from(content, "utf8"), {
-      // Publish the inherited policy and metadata before exposing copied history.
       beforeWrite: async () => {
         await registerSessionBranch(dataRoot, {
           sessionId: targetSessionId,
@@ -717,7 +673,6 @@ export class DesktopProjectService {
     return targetSessionId;
   }
 
-  /** 按时间线中的用户消息序号解析 canonical ID，编辑和重试都以 ID 而不是事件下标定位。 */
   async sessionUserMessageIdAtIndex(project: DesktopProject, sessionId: string, userMessageIndex: number): Promise<string> {
     const dataRoot = await this.storage.ensureProjectData(project);
     const stored = await readStoredSessionEvents(dataRoot, sessionId);
@@ -741,7 +696,6 @@ export class DesktopProjectService {
     }
   }
 
-  /** 生成导出内容（不落盘）；文件位置由 IPC 层的保存对话框决定，再交给 writeSessionExport。 */
   async buildSessionExport(project: DesktopProject, sessionId: string, format: "biny" | "claude"): Promise<ExportedSessionFile> {
     const dataRoot = await this.storage.ensureProjectData(project);
     return format === "claude"
@@ -749,17 +703,13 @@ export class DesktopProjectService {
       : await exportSessionBundle(dataRoot, sessionId);
   }
 
-  /** 把导出内容写到用户在保存对话框里选定的路径，权限按 0600（含完整对话）。 */
   async writeSessionExport(filePath: string, exported: ExportedSessionFile): Promise<void> {
-    // Never truncate the previous export or put private bytes into its possibly public inode.
-    // A same-directory rename publishes the complete, private file in one step.
     const temporary = path.join(path.dirname(filePath), `.biny-export-${randomUUID()}.tmp`);
     let created = false;
     try {
       const handle = await fs.open(temporary, "wx", 0o600);
       created = true;
       try {
-        // Restore the owner bits if a restrictive umask removed them at creation.
         await handle.chmod(0o600);
         await fs.writeFile(handle, exported.content, { encoding: "utf8" });
         await handle.sync();
@@ -773,7 +723,6 @@ export class DesktopProjectService {
     }
   }
 
-  /** 从外部文件导入一条新会话，返回新建会话 id；选中它由 DesktopAgentManager 负责。 */
   async importSessionFromFile(project: DesktopProject, sourcePath: string): Promise<ImportedSession> {
     const dataRoot = await this.storage.ensureProjectData(project);
     return await importSessionFile(dataRoot, sourcePath);
@@ -794,12 +743,7 @@ export class DesktopProjectService {
     });
   }
 
-  /**
-   * 保存附件到项目的附件目录。文件名先做安全化处理，再加时间戳和随机串前缀，
-   * 既避免同名覆盖，也避免用户提供的名字里带路径分隔符写到目录之外。
-   */
   async saveAttachment(project: DesktopProject, name: string, mimeType: string, bytes: Uint8Array, hiddenContext?: string, contextPending = false): Promise<DesktopAttachment> {
-    // 先迁移旧版 userData 附件，再使用和 TUI/CLI 相同的项目级存储器写入。
     await this.storage.ensureProjectData(project);
     const attachment = await saveProjectAttachment(project.path, name, mimeType, bytes);
     if (hiddenContext) {
@@ -825,7 +769,6 @@ export class DesktopProjectService {
         path: directoryRelativePath === "." ? entry.name : `${directoryRelativePath.split(path.sep).join("/")}/${entry.name}`,
         kind: entry.isDirectory() ? "directory" : "file"
       } satisfies DesktopWorkspaceDirectoryEntry))
-      // 目录在前、文件在后，同类按名称排序。
       .sort((left, right) => {
         if (left.kind !== right.kind) return left.kind === "directory" ? -1 : 1;
         return left.name.localeCompare(right.name);
@@ -842,10 +785,6 @@ export class DesktopProjectService {
     return await readDesktopWorkspaceFileIndex(project.path, config.workspace.ignore);
   }
 
-  /**
-   * 读取文件预览：最多读 `filePreviewLimit` 字节，`truncated` 告诉界面内容不完整。
-   * 内容里出现 0 字节即判为二进制，此时不返回文本（界面改为提示不可预览）。
-   */
   async readWorkspaceFile(project: DesktopProject, relativePath: string): Promise<DesktopWorkspaceFilePreview> {
     const filePath = this.workspaceFile(project, relativePath);
     const isDailyNote = path.isAbsolute(relativePath) && path.dirname(relativePath) === path.join(globalConfigDir(), "memory");
@@ -871,7 +810,6 @@ export class DesktopProjectService {
     const truncated = stat.size > bytesRead;
     return {
       path: isDailyNote || relativePath.startsWith(attachmentPathPrefix) ? relativePath : toWorkspaceRelative(project.path, filePath),
-      // Only a byte-limited preview may end mid-character; preserve the BOM and real malformed bytes.
       content: binary ? undefined : truncated && bytesRead === filePreviewLimit
         ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(content, { stream: true })
         : content.toString("utf8"),
@@ -881,13 +819,6 @@ export class DesktopProjectService {
     };
   }
 
-  /**
-   * 读取消息里引用的图片，转成 data URL 交给界面内联显示。
-   *
-   * 渲染进程的 CSP 只放行 self / data: / https:，本地图片没法直接用 file:// 加载，只能由主进程
-   * 读出来转码。附件在全局按项目隔离的运行目录而非工作区可见文件，所以要按 `@attachments/` 前缀分流。
-   * 这是展示用的旁路加载，任何失败都返回 undefined 让界面退回文件名，不往上抛错。
-   */
   async readInlineImage(project: DesktopProject, relativePath: string, thumbnail = false): Promise<string | undefined> {
     const mediaType = imageMediaTypes[relativePath.toLowerCase().split(".").at(-1) ?? ""];
     if (!mediaType) return undefined;
@@ -906,11 +837,9 @@ export class DesktopProjectService {
     }
   }
 
-  // 文件浏览统一屏蔽 node_modules 和 .git：既没有查看价值，也避免误改仓库内部数据。
   workspaceFile(project: DesktopProject, relativePath: string): string {
     const configRoot = globalConfigDir();
     const globalRelative = path.relative(configRoot, relativePath);
-    // 预览与系统打开共用同一条显式日记边界；以配置根校验软链接，不能读取任意外部文件。
     if (path.isAbsolute(relativePath) && /^memory[/\\]\d{4}-\d{2}-\d{2}\.md$/u.test(globalRelative)) {
       return resolveWorkspacePath(configRoot, globalRelative, []);
     }
@@ -933,12 +862,10 @@ export class DesktopProjectService {
     return project;
   }
 
-  /** 项目运行根；session store 会据此定位全局项目会话目录。 */
   async dataRoot(project: DesktopProject): Promise<string> {
     return await this.storage.ensureProjectData(project);
   }
 
-  /** 手机远程访问可选项目清单；workspaceRoot 为会话持久化根，列会话不需要启动 Host。 */
   async remoteWorkspaces(): Promise<{ id: string; name: string; path: string; workspaceRoot: string }[]> {
     const entries = await Promise.all(this.state.projects()
       .filter(project => !project.missing)
@@ -948,7 +875,6 @@ export class DesktopProjectService {
     return entries.filter((entry): entry is { id: string; name: string; path: string; workspaceRoot: string } => entry !== undefined);
   }
 
-  /** Global (non-project) persistence root under desktop userData. */
   async globalDataRoot(): Promise<string> {
     return await this.storage.ensureGlobalData();
   }
@@ -962,7 +888,6 @@ function branchSessionTitle(title: string | undefined): string | undefined {
   if (title === undefined) return undefined;
   const suffix = " 分支";
   let end = Math.min(title.length, 120 - suffix.length);
-  // Catalog limits use UTF-16 units; keep a valid surrogate pair intact at the cut.
   const before = title.charCodeAt(end - 1);
   const after = title.charCodeAt(end);
   if (before >= 0xd800 && before <= 0xdbff && after >= 0xdc00 && after <= 0xdfff) end -= 1;
@@ -1118,7 +1043,6 @@ function sessionStatus(
   events: AgentHostEvent[] | undefined,
   latestRunStatus: RuntimeRunRecord["status"] | undefined
 ): DesktopSessionStatus {
-  // 并行池化后同一项目可能有多个 runtime 各自忙自己的 session。
   const runtimes = runtimeSnapshotList(runtime);
   if (runtimes.some((snapshot) => pendingPermission(snapshot)?.sessionId === sessionId)) return "waiting_permission";
   if (runtimes.some((snapshot) => activeRun(snapshot)?.sessionId === sessionId)) return "running";

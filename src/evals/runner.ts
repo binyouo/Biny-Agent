@@ -1,10 +1,3 @@
-/**
- * Eval 执行与对照模块。
- *
- * 每个任务在自己的临时工作区里跑，跑完用可执行判据验证，再汇总成可对照的报告。
- * 真正跑 agent 的部分通过 `EvalAgentRunner` 注入，这样评测逻辑本身可以被测试，
- * 而不需要真的连模型。
- */
 import { mkdtemp, mkdir, rm, writeFile, readFile, lstat, realpath } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
@@ -18,7 +11,6 @@ import type {
   EvalTaskResult
 } from "./types.js";
 
-/** 在给定工作区里跑一次任务。实现方负责创建 runtime、发 prompt、收集用量。 */
 export type EvalAgentRunner = (
   workspaceRoot: string,
   task: EvalTask,
@@ -65,7 +57,6 @@ export async function runEvalSuite(options: RunEvalSuiteOptions): Promise<EvalRe
         metrics
       });
     } catch (error) {
-      // 运行期异常算未通过，但要留下原因 —— 把崩溃和"做错了"混为一谈会掩盖真正的回归。
       results.push({
         taskId: task.id,
         passed: false,
@@ -100,7 +91,6 @@ export function summarize(results: readonly EvalTaskResult[]): EvalSummary {
     passRate: results.length ? passed / results.length : 0,
     totalSteps: results.reduce((total, result) => total + result.metrics.steps, 0),
     ...(tokenValues.length ? { totalTokens: tokenValues.reduce((total, value) => total + value, 0) } : {}),
-    // 任一任务缺价格就不给总成本：一个偏低的假数字比没有数字更容易误导决策。
     ...(pricingKnown
       ? { totalCostUsd: results.reduce((total, result) => total + (result.metrics.costUsd ?? 0), 0) }
       : {}),
@@ -121,7 +111,6 @@ export function compareReports(baseline: EvalReport, candidate: EvalReport): Eva
   if (baselineTasks.size !== candidateTasks.size || [...baselineTasks].some((id) => !candidateTasks.has(id))) {
     throw new Error("Cannot compare reports: task sets differ.");
   }
-  // 汇总值从逐任务证据重算，避免读取过期或手动修改过的 summary。
   const baselineSummary = summarize(baseline.results);
   const candidateSummary = summarize(candidate.results);
 
@@ -156,8 +145,6 @@ export function formatComparison(comparison: EvalComparison): string {
 async function writeFixture(workspaceRoot: string, task: EvalTask): Promise<void> {
   for (const file of task.fixture) {
     const target = path.resolve(workspaceRoot, file.path);
-    // fixture 来自评测定义而不是模型，但仍然校验一次：一个写到工作区外的 fixture
-    // 会污染跑评测的机器，而且很难排查。
     if (target !== workspaceRoot && !target.startsWith(`${workspaceRoot}${path.sep}`)) {
       throw new Error(`Fixture path escapes the eval workspace: ${file.path}`);
     }
@@ -166,7 +153,6 @@ async function writeFixture(workspaceRoot: string, task: EvalTask): Promise<void
   }
 }
 
-/** 禁止修改的 fixture 必须仍是原位置的普通文件，不能用软链或删除绕过校验。 */
 async function verifyProtectedFixtures(workspaceRoot: string, task: EvalTask): Promise<void> {
   const root = await realpath(workspaceRoot);
   for (const file of task.fixture.filter((entry) => entry.protected)) {

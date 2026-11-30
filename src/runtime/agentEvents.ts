@@ -89,12 +89,9 @@ export type AgentHostEvent =
     })
   | (AgentEventBase & { type: "run.incomplete"; durationMs: number; reason: string; resumable?: boolean; stopReason: AgentTurnStopReason; finishReason?: string; steps: number; usage?: SessionUsage })
   | (AgentEventBase & { type: "run.cancelled"; durationMs: number; reason: string; stopReason?: AgentTurnStopReason; finishReason?: string; steps?: number; usage?: SessionUsage })
-  /** 旧宿主仍可能发布 aborted；新用户取消应优先发布 run.cancelled。 */
   | (AgentEventBase & { type: "run.aborted"; durationMs: number; reason: string; stopReason?: AgentTurnStopReason; finishReason?: string; steps?: number })
   | (AgentEventBase & { type: "run.failed"; durationMs: number; error: string; stopReason?: AgentTurnStopReason; finishReason?: string; steps?: number })
-  /** 会话事实满足 Recipe 槽位后的界面入口；不进入时间线，仅触发聊天内提示卡。 */
   | (AgentEventBase & { type: "recipe.ready"; recipe: import("../session/recipes.js").RecipeSuggestion })
-  /** 回合后技能提取进度；不进入时间线，仅触发聊天内提示卡。 */
   | (AgentEventBase & {
     type: "skill_extraction.updated";
     stage: "analyzing" | "extracting" | "saving" | "done" | "skipped" | "failed";
@@ -158,7 +155,6 @@ export interface ActiveRunSnapshot {
   startedAt: string;
 }
 
-/** InteractiveAgentRuntime 是实时运行状态的唯一所有者；界面只消费这个闭合状态。 */
 export type InteractiveRunState =
   | { kind: "idle" }
   | {
@@ -177,7 +173,6 @@ export interface BackgroundProcessReadinessSnapshot {
   message?: string;
 }
 
-/** 会话级后台 Shell 进程的轻量展示快照；日志正文按需经独立接口读取。 */
 export interface BackgroundProcessSnapshot {
   processId: string;
   command: string;
@@ -197,12 +192,9 @@ export interface InteractiveRuntimeSnapshot {
   info: AgentSessionInfo;
   permissionMode: PermissionMode;
   state: InteractiveRunState;
-  /** 当前回合结束后待发送的消息；排序即实际发送顺序。 */
   queuedMessages?: QueuedRunMessageSnapshot[];
-  /** Host 级 MCP/Skill 基线；旧客户端缺省时按未知处理。 */
   resourceReadiness?: RuntimeResourceReadiness;
   sessionGoal?: { objective: string; status: SessionGoalStatus };
-  /** 当前会话启动的后台 Shell 进程摘要；无记录时省略。 */
   backgroundProcesses?: BackgroundProcessSnapshot[];
 }
 
@@ -212,7 +204,6 @@ export interface QueuedRunMessageSnapshot {
   attachmentCount: number;
 }
 
-/** Runtime 发布的唯一实时信封；没有 event 时表示维护操作等纯状态变化。 */
 export interface AgentRuntimeUpdate {
   event?: AgentHostEvent;
   snapshot: InteractiveRuntimeSnapshot;
@@ -230,7 +221,6 @@ export function runtimeIsBusy(snapshot: InteractiveRuntimeSnapshot | undefined):
   return snapshot !== undefined && snapshot.state.kind !== "idle";
 }
 
-/** 仅供 InteractiveAgentRuntime 更新自己的闭合状态，客户端不得重复实现生命周期。 */
 export function reduceInteractiveRunState(
   state: InteractiveRunState,
   event: AgentHostEvent

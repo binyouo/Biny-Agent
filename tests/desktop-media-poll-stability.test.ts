@@ -4,8 +4,6 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Read the integration fixture as text only: no Desktop, Host, session module,
-// provider, attachment or filesystem-backed session reader is executed here.
 const source = ts.createSourceFile("desktop-imported-media.test.ts",
   readFileSync("tests/desktop-imported-media.test.ts", "utf8"),
   ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -34,7 +32,6 @@ assert.equal((compiled.diagnostics ?? []).filter(item => item.category === ts.Di
 const filePath = "/inert/own-session.jsonl";
 type Events = Array<{ type: string; runtime?: { runId: string } }>;
 function reader(readSessionEvents: (file: string) => Promise<Events>) {
-  // The sole awaited dependency is the supplied, immediately settling fake.
   return runInNewContext(compiled.outputText, { readSessionEvents, Error }, {
     timeout: 1_000, contextCodeGeneration: { strings: false, wasm: false }
   }) as (file: string) => Promise<Events | undefined>;

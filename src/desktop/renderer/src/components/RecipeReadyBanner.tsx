@@ -1,8 +1,3 @@
-/**
- * 会话 Recipe 提示卡。
- *
- * 卡片只呈现检测结果并把提取指令交给 Composer；它不直接创建 Skill、任务或文件。
- */
 import type { RecipeNotice } from "../app/useDesktopEventBridge.js";
 import React from "react";
 import { Icon } from "./Icon.js";

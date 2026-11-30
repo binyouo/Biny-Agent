@@ -1,4 +1,3 @@
-/** Actual importer with inert boundaries: no product imports, profile I/O, SQLite or cryptography. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -29,7 +28,6 @@ function inspect(node: ts.Node): void {
   ts.forEachChild(node, inspect);
 }
 functions.forEach(inspect);
-// Keep full function text; remove only its module export keyword and erasable types.
 const extracted = functions.map(node => node.getText(source).replace(/^export /u, "")).join("\n");
 const executable = stripTypeScriptTypes(`${extracted}\nreadBrowserProfileCookies;`, { mode: "strip" });
 
@@ -115,11 +113,9 @@ async function read(rowsInput: readonly Row[]): Promise<ImportResult> {
     },
     decryptCookie: () => assert.fail("plaintext-only fixture must not call decryption")
   };
-  // Timeout bounds definition loading, not later async function calls; test timeouts bound each case.
   const importer = runInNewContext(executable, boundary, { contextCodeGeneration: { strings: false, wasm: false }, timeout: 1000 }) as Importer;
   try {
     const result = await importer(profile, secret);
-    // Convert only cross-realm containers, preserving undefined expiration and exact Number values.
     return { cookies: Array.from(result.cookies, cookie => ({ ...cookie })), failed: result.failed };
   } finally {
     assert.deepEqual(rows, before, "synthetic input rows remain unchanged");

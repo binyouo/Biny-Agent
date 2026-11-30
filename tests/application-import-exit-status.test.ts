@@ -5,7 +5,6 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-// Existing import tests check result bodies; scripts also need a failing exit status for partial failures.
 await test("registered import CLI fails partial imports without hiding history or duplicating successful items", async () => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "biny-import-exit-")));
   const workspace = path.join(root, "workspace");

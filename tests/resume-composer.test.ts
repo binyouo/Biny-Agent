@@ -1,4 +1,3 @@
-/** 验证输入语义与按钮的可访问标记，不执行界面交互；视觉仍由用户验收。 */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import React, { createElement } from "react";
@@ -34,7 +33,6 @@ assert.match(editingWhileRunning, /aria-label="保存并重新生成"/u, "运行
 assert.doesNotMatch(editingWhileRunning, /加入队列/u);
 assert.match(render({ resume: false, hasDraft: true }), /aria-label="发送消息"/u);
 
-// 空输入的继续按钮只承接用户暂停；失败、崩溃等中断的继续入口在对应回合下，输入框保持普通发送。
 const imports = registerHooks({ load(url, context, next) {
   if (/\.(svg|png)$/u.test(url)) return { format: "module", source: 'export default "asset";', shortCircuit: true };
   return url.endsWith(".css") ? { format: "module", source: "export {};", shortCircuit: true } : next(url, context);

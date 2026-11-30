@@ -1,4 +1,3 @@
-/** 镜像的公开行为：补写、更新、半行重试、失败隔离、并发与关闭收尾。 */
 import assert from "node:assert/strict";
 import { appendFile, mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -41,7 +40,6 @@ try {
   await restarted.start();
   assert.match(await readFile(target, "utf8"), /下次启动补写/u);
   await restarted.close();
-  // 时间只推进调度器；等待真实文件结果，不把等待时长当作成功条件。
   mock.timers.enable({ apis: ["setInterval"] });
   const scheduled = new ConversationMarkdownMirror(root);
   try {
@@ -63,7 +61,6 @@ try {
   await archiveConversationMarkdown(root);
   await assert.rejects(stat(target), { code: "ENOENT" });
   assert.equal(await readFile(path.join(root, "threads", "personal.md"), "utf8"), "用户自己的文件");
-  // 导出目录不能用符号链接把对话带出 agent root。
   await rm(path.join(root, "threads"), { recursive: true });
   await symlink(sessions, path.join(root, "threads"));
   await assert.rejects(archiveConversationMarkdown(root), /real directory/u);

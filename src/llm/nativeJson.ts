@@ -11,14 +11,11 @@ export interface NativeTextGenerationOptions {
   systemPrompt?: string;
   signal?: AbortSignal;
   maxOutputTokens?: number;
-  /** 覆盖模型默认的 provider 请求重试次数；不传时沿用模型配置。 */
   maxRetries?: number;
   providerOptions?: Record<string, unknown>;
   reasoning?: "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
   timeoutMs?: number;
-  /** 首个事件和相邻流事件的最长等待；有持续进展时不消耗这个空闲期限。 */
   idleTimeoutMs?: number;
-  /** Await provider requests and local stream cleanup after abort/timeout; this cannot prove remote I/O stopped. */
   awaitModelSettlementOnAbort?: boolean;
   onRequestMetrics?: ModelRequestObserver;
   requestContext?: ModelRequestContext;
@@ -30,7 +27,6 @@ export interface NativeTextGenerationResult {
   finishReason?: string;
 }
 
-/** Small text helper for structured side tasks such as memory and compaction. */
 export async function generateNativeText(
   model: AgentModel,
   messages: AgentMessage[],
@@ -44,8 +40,6 @@ export async function generateNativeText(
     reported = true;
     await options.onRequestMetrics?.(metrics);
   };
-  // Resolve the provider default before credential preparation and request cancellation are wired.
-  // An explicit undefined keeps callers that own a shared deadline from starting another timer.
   const timeoutMs = Object.hasOwn(options, "timeoutMs") ? options.timeoutMs : model.vercelOptions?.timeoutMs;
   const timeout = timeoutMs === undefined && options.idleTimeoutMs === undefined ? undefined : new AbortController();
   const timer = timeout && timeoutMs !== undefined
@@ -68,7 +62,6 @@ export async function generateNativeText(
       onAbort = () => reject(signal?.reason);
       signal?.addEventListener("abort", onAbort, { once: true });
     });
-    // 默认辅助任务不等待忽略取消的 Provider；需要完整生命周期的调用方显式选择等待。
     const result = (async () => {
       const prepared = await model.prepareTextRequest?.(signal) ?? model;
       signal?.throwIfAborted();
@@ -85,7 +78,6 @@ export async function generateNativeText(
       throw error;
     }
   } catch (error) {
-    // 外层取消可能先于忽略 signal 的 Provider 返回；先结算未知用量，迟到结果不得重复计账。
     await reportVercelMetrics(model, { ...options, onRequestMetrics }, startedAtMs, undefined, { error });
     throw error;
   } finally {
@@ -95,7 +87,6 @@ export async function generateNativeText(
   }
 }
 
-/** Caller-native options retain their existing whole-map precedence over per-request defaults. */
 function nativeTextRequestOptions(model: AgentModel, options: NativeTextGenerationOptions): NativeTextGenerationOptions {
   const defaults = model.vercelOptions;
   if (options.reasoning === undefined || !model.resolveTextReasoning) return { ...defaults, ...options };
@@ -105,7 +96,6 @@ function nativeTextRequestOptions(model: AgentModel, options: NativeTextGenerati
     providerOptions = { ...providerOptions };
     for (const [namespace, fields] of Object.entries(resolved.providerOptions)) {
       const inherited = providerOptions[namespace];
-      // One namespace level only: replacing thinking also removes a stale enabled budget.
       providerOptions[namespace] = typeof inherited === "object" && inherited !== null && !Array.isArray(inherited)
         && typeof fields === "object" && fields !== null && !Array.isArray(fields)
         ? { ...inherited, ...fields } : fields;
@@ -126,7 +116,6 @@ async function consumeVercelText(
     ? trackProviderModel(model.vercelModel!, options.signal)
     : undefined;
   try {
-    // 辅助请求也使用 SSE，以支持仅提供流式响应的 OpenAI 兼容服务。
     const result = streamText({
       model: tracked?.model ?? model.vercelModel!,
       headers: modelRequestHeaders(options.requestContext, "auxiliary"),
@@ -137,23 +126,18 @@ async function consumeVercelText(
       ...(options.reasoning === undefined ? {} : { reasoning: toVercelReasoning(options.reasoning) }),
       providerOptions: providerOptionsForSdk(options.providerOptions, model.vercelModel!.provider, model.provider) as LanguageModelV4CallOptions["providerOptions"],
       maxRetries: options.maxRetries ?? model.vercelOptions?.maxRetries ?? 0,
-      // 接管 SDK 默认的 console.error；错误仍通过 fullStream 的 error 部件抛出。
       onError: () => undefined
     });
-    // result.text 的拒绝不携带原始错误（NoOutputGeneratedError），错误保真必须直接消费 fullStream。
     let text = "";
     let finishReason: string | undefined;
     let cacheMissTokens: number | undefined;
     let cacheMissComplete = true;
-    // Presence must be separate from payload: SDK error parts may contain undefined or null.
     let failure: { error: unknown } | undefined;
     for await (const part of result.fullStream) {
       options.signal?.throwIfAborted();
       onProgress();
       if (part.type === "text-delta") text += part.text;
       else if (part.type === "finish-step") {
-        // SDK totalUsage omits raw metadata. Read one final measurement per
-        // step, and keep the aggregate unknown if any step omitted it.
         const stepCacheMissTokens = fromVercelUsage(part.usage).cacheMissTokens;
         if (stepCacheMissTokens === undefined) cacheMissComplete = false;
         else cacheMissTokens = (cacheMissTokens ?? 0) + stepCacheMissTokens;
@@ -175,8 +159,6 @@ async function consumeVercelText(
     await reportVercelMetrics(model, options, startedAtMs, usage, { error });
     throw error;
   } finally {
-    // fullStream may close synthetically on abort without closing the provider stream.
-    // Strict callers also await request settlement and the real local reader's cleanup.
     await tracked?.settle(options.signal?.reason);
   }
 }
@@ -221,9 +203,7 @@ function trackProviderModel(provider: LanguageModelV4, signal?: AbortSignal): {
       consumptionEnded = true;
       endReason = reason;
       await Promise.allSettled(cancellations.map((cancel) => cancel(reason)));
-      // Requests still waiting for doStream register their stream cleanup when they return.
       await Promise.all(settlements);
-      // A rejected cancel hook is locally settled, but never evidence that cleanup or remote I/O succeeded.
       if (cleanupErrors.length) throw new AggregateError(cleanupErrors, "Auxiliary provider stream cleanup failed.");
     }
   };
@@ -259,7 +239,6 @@ function trackProviderStream(
       catch (error) { onFailure(error); throw error; }
       finally { await finish(); }
     })();
-    // Abort events cannot await async cancellation hooks; strict consumption waits separately.
     void cancellation.catch(() => undefined);
     return cancellation;
   };
@@ -270,8 +249,6 @@ function trackProviderStream(
         if (cancellation === undefined) void finish().catch(() => undefined);
       }, (error) => {
         if (cancellation !== undefined) return;
-        // A source can already be errored before our first pull. Mirror that
-        // terminal state before cleanup marks the reader finished and closes it.
         controller.error(error);
         void finish().catch(() => undefined);
       });
@@ -322,9 +299,7 @@ async function reportVercelMetrics(
       eventCount: failure === undefined ? 1 : 0,
       requestContext: options.requestContext
     });
-  } catch {
-    // 观测失败不应覆盖已完成或已失败的辅助模型请求。
-  }
+  } catch {}
 }
 
 export function nativeJsonMessages(systemPrompt: string, prompt: string): AgentMessage[] {

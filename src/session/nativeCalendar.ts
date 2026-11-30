@@ -1,4 +1,3 @@
-/** 经用户显式动作读取 macOS EventKit；结果只返回给调用方，不进入记忆或会话索引。 */
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { existsSync } from "node:fs";
@@ -54,8 +53,6 @@ function localMidnight(day: string, timeZone: string): number {
   let instant = target;
   for (let attempt = 0; attempt < 4; attempt += 1) instant += target - observe(instant);
   observe(instant);
-  // 缺失的午夜会让迭代在前一日和当日之间摆动；只收紧已观察到的跨日区间。
-  // 保留普通/重复午夜以及整日缺失时原有的解析行为，不假设跳时正好为一小时。
   if (!foundMidnight && before !== undefined && within !== undefined && before < within) {
     let low = before;
     let high = within;

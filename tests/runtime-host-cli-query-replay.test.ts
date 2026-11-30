@@ -6,7 +6,6 @@ import { createReplayFixture } from "./helpers/host-replay-backpressure-fixture.
 
 test("a one-shot CLI query does not replay unrelated session history; observers still synchronize", async context => {
   const fixture = await createReplayFixture(context);
-  // The actual CLI connects with the process environment rather than an override.
   fixture.registration.configRoot = fixture.registration.agentRoot;
   const host = await fixture.start(true);
   const snapshot = host.runtime.getSnapshot();

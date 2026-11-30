@@ -7,8 +7,6 @@ import type { SessionSummary } from "../src/session/events.js";
 import type { SessionCatalogPage, SessionCatalogQuery } from "../src/session/catalog.js";
 import type { SessionsCommandOptions } from "../src/cli/commands/sessions.js";
 
-// Read source text only. No production module, CLI, directory or catalog executes.
-// Use identical fixture bytes in independent baseline and repaired source directories.
 const sourcePath = new URL("../src/cli/commands/sessions.ts", import.meta.url);
 let source = readFileSync(sourcePath, "utf8");
 for (const declaration of [

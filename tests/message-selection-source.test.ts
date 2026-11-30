@@ -1,8 +1,3 @@
-/**
- * Real timeline projection and mounted Selection/Range attribution.
- * IPC is an external callback seam; no reference service, model, or local DB runs.
- * The edit overlay is cleared through MessageTimeline's public prop contract.
- */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test, type TestContext } from "node:test";
@@ -58,7 +53,6 @@ function ordinaryEvents(delivery: "steer" | "queue"): AgentHostEvent[] {
   ];
 }
 
-// Read the optional new field without making the tests-only baseline fail to typecheck.
 function stepMessageId(step: TimelineStep | undefined): unknown {
   return step === undefined ? undefined : Reflect.get(step, "messageId");
 }
@@ -103,7 +97,6 @@ async function withFixture(t: TestContext, run: (fixture: Fixture) => Promise<vo
     for (const undo of restore.reverse()) await attempt(undo);
     if (errors.length) throw new AggregateError(errors, "Failed to restore quote-source fixture");
   };
-  // Cleanup is registered before imports, DOM/global changes, asset hooks, or createRoot.
   t.after(close);
   let failed = false;
   let failure: unknown;
@@ -112,7 +105,7 @@ async function withFixture(t: TestContext, run: (fixture: Fixture) => Promise<vo
   try { await close(); }
   catch (error) {
     if (!failed) throw error;
-    try { t.diagnostic(`Cleanup also failed: ${String(error).slice(0, 500)}`); } catch { /* Preserve the original failure. */ }
+    try { t.diagnostic(`Cleanup also failed: ${String(error).slice(0, 500)}`); } catch {}
   }
   if (failed) throw failure;
 }
@@ -129,7 +122,6 @@ async function setup(resources: Resources, restore: Array<() => void>) {
   const { JSDOM } = await import("jsdom");
   const dom = resources.dom = new JSDOM('<!doctype html><div id="root"></div>', { url: "https://biny.test", pretendToBeVisual: true });
   const React = resources.React = await import("react");
-  // ResizeObserver, canvas drawing, and layout rectangles are unavailable in JSDOM.
   class LayoutObserver {
     observe(): void { return undefined; }
     unobserve(): void { return undefined; }
@@ -142,12 +134,10 @@ async function setup(resources: Resources, restore: Array<() => void>) {
     requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window),
     cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window)
   })) replace(globalThis, key, value);
-  // Keep real RunStatus/ThinkingOrb mounted; a browser without a 2D context is supported.
   replace(dom.window.HTMLCanvasElement.prototype, "getContext", () => null);
   resources.assets = registerHooks({ load(url, context, next) {
     return url.endsWith(".png") ? { format: "module", source: `export default ${JSON.stringify(url)};`, shortCircuit: true } : next(url, context);
   } });
-  // On import failure, registered cleanup removes the hook without masking that failure.
   const { MessageTimeline } = await import("../src/desktop/renderer/src/components/MessageTimeline.js");
   resources.assets.deregister();
   resources.assets = undefined;
@@ -226,7 +216,6 @@ test("edited prefix and cleared edit overlay expose a real user step whose quote
     const { turns } = projection(prefix, events);
     const replacement = turns.find(turn => turn.userMessageId === EDIT_USER);
     assert.ok(replacement);
-    // These are the current App effect's public replacement conditions, not a copied fold.
     assert.notEqual(replacement.id, editInFlight.turnId);
     assert.equal(replacement.userMessageIndex, editInFlight.userMessageIndex);
     assert.equal(replacement.user, editInFlight.user);
@@ -266,7 +255,6 @@ for (const identity of [undefined, ""] as const) {
     await withFixture(t, async h => {
       const { prefix, events } = editedFixture();
       const { turns } = projection(prefix, events);
-      // Compatibility fixture: remove only the identity from a genuinely projected user step.
       const anonymous = turns.map(turn => ({ ...turn, steps: turn.steps.map(step =>
         step.kind === "user" ? { ...step, messageId: identity } : step) }));
       assert.equal(anonymous.at(-1)?.assistantMessageId, ASSISTANT);
@@ -333,7 +321,6 @@ test("real subagent transcript remains excluded under an otherwise valid assista
     ];
     const turns = buildSessionTimeline(history, []);
     assert.equal(turns[0]?.assistantMessageId, "parent-answer");
-    // A historical record with no session inspection identity uses TaskInspector's real recorded output.
     await h.render(turns, { sessionId: undefined });
     const selected = await h.select(h.body(".subagent-card .markdown-body"));
     assert.equal(selected, "Worker-only text.");

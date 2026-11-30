@@ -1,4 +1,3 @@
-/** 官方会话 mapping 从明确活动链进入持久化、引用与回放，不按时间猜分支。 */
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -120,7 +119,6 @@ for (const mode of ["ambiguous", "missing-parent", "cycle", "unknown-current"] a
     });
   });
 }
-
 
 test("listing is read-only, returns source dates and reports invalid branches without hiding other conversations", async () => {
   await fixture(async (_root, workspace, source) => {

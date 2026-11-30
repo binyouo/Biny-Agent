@@ -9,13 +9,9 @@ export interface RuleHit {
 interface Rule {
   kind: string;
   re: RegExp;
-  /** 正则里取第几个捕获组做值；0 表示整个匹配。 */
   group?: number;
-  /** 值两侧不得紧挨这些字符（避免命中更长单词里的片段）。 */
   bound?: string;
-  /** 额外的语义校验。 */
   ok?: (value: string) => boolean;
-  /** 按上下文判断（如 IP 前是 version/build 就不算）。 */
   at?: (text: string, start: number, end: number, field?: string) => boolean;
 }
 
@@ -23,10 +19,8 @@ const ALNUM = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 const TOKEN_CH = `${ALNUM}_-`;
 const DIGITS = "0123456789";
 const MONTHS = String.raw`(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?`;
-/** 标签与值之间可选的冒号/等号/空格。 */
 const SEP = String.raw`["']?[ \t]*(?:[:#=：][ \t]*)?`;
 
-/** 字段名里表示「这是密钥」的名字。 */
 const SECRET_FIELD = String.raw`(?:secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credential)`;
 const QUOTE = String.raw`(?:\\?["'])?`;
 const SECRET_CH = String.raw`[A-Za-z0-9_\-./+=~!@#%^&*]`;
@@ -42,7 +36,6 @@ function secretValue(value: string): boolean {
   return /[0-9]/u.test(value) && /[A-Za-z]/u.test(value);
 }
 
-/** 显式密码标签不猜测强度；排除可辨识的变量引用、类型声明和占位符。 */
 function passwordHits(text: string): RuleHit[] {
   const labels = /(?<![A-Za-z0-9_.-])(?:[A-Za-z_][A-Za-z0-9_.-]*[_.-])?(?:password|passwd)["']?[ \t]*([:=：])[ \t]*/giu;
   const hits: RuleHit[] = [];
@@ -74,7 +67,6 @@ const FILE_EXT = new Set([
 
 const DOC_FILES = new Set(["agents.md", "claude.md", "readme.md", "gemini.md", "skill.md", "license.md", "contributing.md", "todo.md"]);
 
-/** 邮箱：排除 git@、文件扩展名、示例域名、文档文件名。 */
 function realEmail(value: string): boolean {
   const at = value.lastIndexOf("@");
   if (at < 1) return false;
@@ -88,7 +80,6 @@ function realEmail(value: string): boolean {
   return /^[a-z]{2,}$/u.test(tld);
 }
 
-/** 中国大陆身份证：18 位 + 校验位。 */
 function chineseId(value: string): boolean {
   if (!/^[1-9]\d{5}(?:18|19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx]$/u.test(value)) return false;
   const weights = [7, 9, 10, 5, 8, 4, 2, 1, 6, 3, 7, 9, 10, 5, 8, 4, 2];
@@ -97,7 +88,6 @@ function chineseId(value: string): boolean {
   return String(value[17]).toUpperCase() === "10X98765432"[sum % 11];
 }
 
-/** 银行卡：Luhn 校验，15–19 位。 */
 function luhn(value: string): boolean {
   const digits = value.replace(/\D/gu, "");
   if (digits.length < 15 || digits.length > 19) return false;
@@ -113,7 +103,6 @@ function luhn(value: string): boolean {
   return sum % 10 === 0;
 }
 
-/** 美国社会安全号：在 SSA 发放的号段里。 */
 function ssnOk(value: string): boolean {
   const d = value.replace(/[-\s]/gu, "");
   if (d.length !== 9) return false;
@@ -122,13 +111,11 @@ function ssnOk(value: string): boolean {
   return new Set(["123456789", "078051120", "219099999"]).has(d) === false && d.replace(new RegExp(d[0]!, "giu"), "") !== "";
 }
 
-/** 护照号：6–9 位字母数字，至少 5 位数字。 */
 function passportOk(value: string): boolean {
   const digits = value.replace(/[^0-9]/gu, "").length;
   return digits >= 5 && value.replace(new RegExp(value[0]!, "giu"), "") !== "";
 }
 
-/** 各国 IBAN 的长度。 */
 const IBAN_LEN: Record<string, number> = {
   AD: 24, AE: 23, AL: 28, AT: 20, AZ: 28, BA: 20, BE: 16, BG: 22, BH: 22, BR: 29, BY: 28, CH: 21, CR: 22,
   CY: 28, CZ: 24, DE: 22, DK: 18, DO: 28, EE: 20, EG: 29, ES: 24, FI: 18, FO: 18, FR: 27, GB: 22, GE: 22,
@@ -138,7 +125,6 @@ const IBAN_LEN: Record<string, number> = {
   SE: 24, SI: 19, SK: 24, SM: 27, ST: 25, SV: 28, TL: 23, TN: 24, TR: 26, UA: 29, VA: 22, VG: 24, XK: 20
 };
 
-/** IBAN：长度匹配且 mod 97 == 1。 */
 function ibanOk(raw: string): boolean {
   const v = raw.replace(/\s/gu, "");
   const len = IBAN_LEN[v.slice(0, 2)];
@@ -152,7 +138,6 @@ function ibanOk(raw: string): boolean {
   return m === 1;
 }
 
-/** 生日：真实月日、1900–2099 年、且早于一年前（今天/未来多半是日志或截止日）。 */
 function birthdayOk(value: string): boolean {
   const ns = (value.match(/\d+/gu) ?? []).map(Number);
   const oneYearAgo = new Date();
@@ -189,7 +174,6 @@ function serialOk(value: string): boolean {
   return value.length >= 6 && /\d/u.test(value) && value.replace(new RegExp(value[0]!, "giu"), "") !== "";
 }
 
-/** 用户名：排除服务/系统账号与常见代词。 */
 const NOT_USERS = new Set([
   "git", "root", "ec2-user", "ubuntu", "admin", "postgres", "www-data", "nobody", "centos", "debian", "fedora",
   "azureuser", "opc", "core", "vagrant", "docker", "str", "string", "int", "bool", "any", "none", "null", "nil",
@@ -199,7 +183,6 @@ function userOk(value: string): boolean {
   return value.length >= 2 && !NOT_USERS.has(value.toLowerCase());
 }
 
-/** 私网/保留网段，不算个人信息。 */
 const NOT_IP: RegExp[] = [
   /^10\./u, /^127\./u, /^192\.168\./u, /^172\.(?:1[6-9]|2\d|3[01])\./u, /^169\.254\./u,
   /^0\./u, /^100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./u, /^198\.(?:18|19)\./u,
@@ -214,13 +197,11 @@ function publicIPv4(value: string): boolean {
     return Number.isInteger(n) && n >= 0 && n <= 255;
   });
 }
-/** 版本号/构建号后的点分数字不算 IP。 */
 function ipv4At(text: string, start: number): boolean {
   const before = text.slice(Math.max(0, start - 16), start).toLowerCase().replace(/[ \t:="']+$/u, "");
   return !/(?:version|ver|release|build|rev|版本)$/u.test(before);
 }
 
-/** 云存储桶：示例桶名不算。 */
 const NOT_BUCKETS = new Set([
   "bucket", "my-bucket", "mybucket", "bucket-name", "bucketname", "your-bucket", "yourbucket", "example-bucket",
   "examplebucket", "s3", "www", "storage", "container", "mycontainer", "my-container", "account", "upload", "download", "api", "v1", "v2"
@@ -331,7 +312,6 @@ const RULES: readonly Rule[] = [
   }
 ];
 
-/** 遍历所有规则，收集命中；bound、ok、at 在同一处判定。 */
 export function findRuleHits(text: string, field?: string): RuleHit[] {
   const hits: RuleHit[] = [];
   for (const rule of RULES) {

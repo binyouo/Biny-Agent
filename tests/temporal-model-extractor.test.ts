@@ -1,5 +1,4 @@
 import { testModel } from "./helpers/model.js";
-/** 配置模型的工作事实提取须返回可由索引再次校验的结构化提议。 */
 import assert from "node:assert/strict";
 import { createTemporalModelExtractor } from "../src/session/temporalModelExtractor.js";
 import type { AgentModel, ModelStreamEvent } from "../src/agent/core/types.js";

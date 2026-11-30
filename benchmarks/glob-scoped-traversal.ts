@@ -1,4 +1,3 @@
-/** Run with node --import tsx benchmarks/glob-scoped-traversal.ts. No network or model access. */
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import os from "node:os";

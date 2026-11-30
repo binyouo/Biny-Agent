@@ -1,4 +1,3 @@
-/** 真实命令 Runtime、localhost 模型与 MCP 协议，验证背景连接和回合内工具发现。 */
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
@@ -154,7 +153,6 @@ const abortTimer = setTimeout(() => controller.abort(new Error("MCP discovery ru
 let runtime: CommandRuntime | undefined;
 let creating: Promise<CommandRuntime> | undefined;
 try {
-  // Given an injected resource scope with a blocked real handshake, ordinary tasks start without MCP.
   creating = createCommandRuntime(workspaceRoot, { resourceScope: scope, configStore: { load: async () => config, save: async () => undefined } });
   await withinDeadline(initializing);
   runtime = await withinDeadline(creating);
@@ -167,7 +165,6 @@ try {
   assert.equal(scope.mcp.listServers()[0]?.connecting, true);
   assert.equal(callCount, 0);
 
-  // ToolSearch joins the active handshake; its callback refreshes the registry in the current turn.
   let discoveryStarted = false;
   let outcome: AgentTurnOutcome | undefined;
   const discovering = (async () => {

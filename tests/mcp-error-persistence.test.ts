@@ -25,8 +25,6 @@ import { ensureAgentDirs } from "../src/session/store.js";
 import { readToolResultArchive, toolResultPreview } from "../src/session/toolResultArchive.js";
 import { ToolRegistry } from "../src/tools/registry.js";
 
-// Newly reconstructed coverage, not the lost historical fixture. Only external
-// protocol transport is replaced; SDK, host, coordinator and persistence are real.
 const credential = "fixture-only-configured-credential";
 const privateKeyBody = "FIXTUREPEMBODY".repeat(900);
 const syntheticPem = `-----BEGIN PRIVATE KEY-----\n${privateKeyBody}\n-----END PRIVATE KEY-----`;

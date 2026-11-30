@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-/** 一次性命令只适配输入、权限交互和输出；执行归 Runtime Host。 */
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { saveAttachment, type AgentAttachment } from "../../attachments/store.js";
@@ -77,7 +76,6 @@ export async function runCommand(workspaceRoot: string, input: string, options: 
   } finally { await client.close(); }
 }
 
-/** 把工作区图片复制到项目附件目录，并为当前请求保留一份 base64 模型输入。 */
 export async function loadRunAttachments(
   workspaceRoot: string,
   persistenceRoot: string,

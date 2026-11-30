@@ -24,8 +24,6 @@ const config = configSchema.parse({ ...defaultConfig, extensions: { ...defaultCo
   fixture: { enabled: true, type: "http", url: "https://mcp-resources.invalid/mcp", transportProtocol: "streamable-http", timeoutMs: 2_000 }
 } } });
 
-// Only the transport boundary is mocked. Production Host, generic tool execution,
-// SDK handshake, pending request cancellation and pagination stay intact. No sockets.
 function fakeServer() {
   const entered = deferred<void>();
   const pending: Array<() => void> = [];
@@ -110,7 +108,6 @@ for (const args of [{ server: "fixture" }, {}]) {
       const controller = new AbortController();
       const reason = new Error("fixture task cancelled");
       execution = resolved.execute({ toolCallId: "cancel-resource-list", operationId: "cancel-resource-list", signal: controller.signal });
-      // Attach rejection handling before aborting, including on the unfixed baseline.
       const outcome = execution.then((value) => ({ value }), (error: unknown) => ({ error }));
       await fake.entered;
       await drainProtocol();
@@ -174,7 +171,6 @@ await test("cancellation after one resource page prevents the next page and disc
     assert.equal(host.listServers()[0]?.connected, true);
   } finally { await host.close(); mock.restoreAll(); }
 });
-
 
 await test("already-cancelled discovery with no resource-capable targets rejects", async () => {
   const host = new McpToolHost();
@@ -247,7 +243,6 @@ await test("resource cancellation through the agent coordinator avoids quarantin
   }
 });
 
-
 await test("cancelling one resource discovery leaves a concurrent listing on the same client intact", async () => {
   const fake = fakeServer();
   const host = new McpToolHost();
@@ -272,8 +267,8 @@ await test("cancelling one resource discovery leaves a concurrent listing on the
     await drainProtocol();
     assert.deepEqual(fake.cancellations, [fake.requests[0]!.id], "only the cancelled request receives a cancellation notification");
     assert.deepEqual(await cancelledOutcome, { error: reason });
-    fake.finish(); // Late reply for the cancelled request.
-    fake.finish(); // Independent live request on the same SDK client.
+    fake.finish();
+    fake.finish();
     assert.deepEqual(await remaining, [{ server: "fixture", uri: "fixture://current", name: "Current resource", description: undefined, mimeType: undefined }]);
     assert.equal(fake.state.starts, 1);
     assert.equal(fake.state.closes, 0);
@@ -285,7 +280,6 @@ await test("cancelling one resource discovery leaves a concurrent listing on the
     mock.restoreAll();
   }
 });
-
 
 for (const cancel of [false, true]) {
   await test(`all-server discovery after an ordinary failure (${cancel ? "cancelled sibling" : "successful sibling"})`, async () => {
@@ -311,8 +305,6 @@ for (const cancel of [false, true]) {
         const reason = new Error("fixture cancelled after ordinary server failure");
         controller.abort(reason);
         await drainProtocol();
-        // SDK1.29 can also emit a redundant cancellation for the settled failed
-        // request. Check the pending sibling's owner instead of SDK listener cleanup.
         assert.equal(fake.cancellationOwners.filter((owner) => owner === fake.requestOwners[1]).length, 1,
           "the live sibling must receive its cancellation even after an earlier server failure");
         assert.deepEqual(await outcome, { error: reason }, "an earlier error row must not turn task cancellation into an aggregate success");
@@ -336,7 +328,6 @@ for (const cancel of [false, true]) {
   });
 }
 
-// 已有资源列表取消测试没有覆盖读取与模板在重连阶段的等待，也没有覆盖预先取消。
 for (const name of ["mcp_read_resource", "mcp_list_prompts", "mcp_get_prompt"]) {
   for (const alreadyCancelled of [false, true]) {
     await test(`${name} cancels its reconnect wait without cancelling the shared connection (${alreadyCancelled ? "before call" : "while connecting"})`, async () => {

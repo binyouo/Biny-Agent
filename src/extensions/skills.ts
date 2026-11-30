@@ -1,13 +1,3 @@
-/**
- * Agent Skills 扩展模块（渐进式披露，对齐 Agent Skills 范式）。
- *
- * 目录扫描时缓存 SKILL.md 正文，仅将 YAML frontmatter 用于选择；根回合能力分析完成后，选中 Skill 的名称和描述
- * 进入首轮 system prompt。正文由 Skill 按需返回，常驻声明只保证元数据入选；
- * 未选中的 Skill 仍可由 Skill 或 biny skill list 动态发现，
- * references/scripts/assets 继续由 read_skill_resource 按需读取。
- * 默认发现 Biny 受管目录和各 Agent 的标准全局 Skill 根；全局入口中的已有软链会被保留，
- * 项目 Skill 根仍禁止越界软链，避免工作区配置意外扩大运行时读取范围。
- */
 import { constants, promises as fs, type BigIntStats } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import os from "node:os";
@@ -34,27 +24,21 @@ export interface SkillDefinition extends SkillMetadata {
   id: string;
   name: string;
   description: string;
-  /** Display path: project skills are workspace-relative, global skills use "~/". */
   path: string;
-  /** Canonical absolute path of the skill markdown file. */
   filePath: string;
-  /** Root used for file validation during scanning and invocation. */
   rootPath: string;
   scope: SkillScope;
   source: SkillRootSource;
-  /** `always-inject: true` 的 skill 不依赖能力分析，名称和简介每轮进入系统提示。 */
   alwaysInject: boolean;
 }
 
 export interface SkillBundle {
   skills: SkillDefinition[];
   paths: string[];
-  /** 与目录快照绑定的正文，不进入可用技能列表。 */
   instructions: Record<string, string>;
   prompt: string;
   warnings: string[];
   conflicts: SkillConflict[];
-  /** 阻止部分 Skill 能力可用的加载问题；重复项等诊断不应放入这里。 */
   errors: string[];
 }
 
@@ -66,9 +50,7 @@ export interface SkillConflict {
 
 export interface LoadSkillsOptions {
   workspaceRoot: string;
-  /** Workspace-relative paths from extensions.skills. */
   projectPaths: string[];
-  /** Isolated global skill directory; omitted means official, legacy, and admin roots. */
   globalRoot?: string;
   globalDefaults?: Readonly<Record<string, boolean>>;
   projectOverrides?: Readonly<Record<string, boolean>>;
@@ -86,7 +68,6 @@ interface SkillFileSnapshot {
 
 interface SkillFileCandidate {
   path: string;
-  /** 收集该候选时所属的根；全局根的第一层跨根软链会以软链目标为新根，与扫描根不同。 */
   rootPath: string;
   snapshot: SkillFileSnapshot;
 }
@@ -103,7 +84,6 @@ export async function loadSkills(options: LoadSkillsOptions): Promise<SkillBundl
   const warnings: string[] = [];
   const errors: string[] = [];
   const seen = new Set<string>();
-  // 先收集所有合法候选，再按跨 scope 的统一优先级选胜者。
   for (const configuredPath of [...new Set([...DEFAULT_PROJECT_SKILL_PATHS, ...options.projectPaths])]) {
     if (isOfficialProjectSkillPath(configuredPath)) {
       const repositoryRoot = await findRepositoryRoot(canonicalWorkspace);
@@ -113,8 +93,6 @@ export async function loadSkills(options: LoadSkillsOptions): Promise<SkillBundl
         if (!absolutePath) continue;
         const files: SkillFileCandidate[] = [];
         await collectSkillFiles(repositoryRoot, absolutePath, files, seen);
-        // 目标目录按构造就是各级 .agents/skills，source 固定为 agents；当候选落在
-        // canonicalWorkspace 之外（工作区是仓库子目录）时不能靠相对路径推断。
         await appendSkillDefinitions(candidates, warnings, errors, canonicalWorkspace, files, "project", skillRootPrecedence("project", ".agents/skills"), "agents");
       }
       continue;
@@ -126,7 +104,6 @@ export async function loadSkills(options: LoadSkillsOptions): Promise<SkillBundl
     await appendSkillDefinitions(candidates, warnings, errors, canonicalWorkspace, files, "project", skillRootPrecedence("project", configuredPath), sourceForProjectSkill(files[0]?.path, canonicalWorkspace));
   }
 
-  // 显式传 globalRoot 时只扫描该目录（测试和嵌入方可隔离）；默认与桌面技能目录共用同一根目录。
   const globalRoots = options.globalRoot
     ? [options.globalRoot]
     : defaultGlobalSkillRoots();
@@ -176,7 +153,6 @@ function isOfficialProjectSkillPath(configuredPath: string): boolean {
   return path.normalize(configuredPath) === path.join(".agents", "skills");
 }
 
-/** 从 CWD 逐层扫描到当前仓库根目录；非 Git 目录只扫描当前目录。 */
 async function findRepositoryRoot(workspaceRoot: string): Promise<string> {
   let current = workspaceRoot;
   while (true) {
@@ -215,7 +191,6 @@ async function appendSkillDefinitions(
   source: SkillRootSource
 ): Promise<void> {
   const sorted = files.sort((left, right) => left.path.localeCompare(right.path));
-  // 独立文件的绑定校验与元数据读取可以并行；有界批次保留确定顺序。
   for (let offset = 0; offset < sorted.length;) {
     const batch = sorted.slice(offset, offset + 16);
     offset += batch.length;
@@ -362,7 +337,6 @@ export function createSkillTool(source: SkillBundleSource, refresh?: (force?: bo
   };
 }
 
-/** Skill 资源通过专用工具按技能目录内的相对路径读取。 */
 function renderSkillInstructions(
   skill: SkillDefinition,
   body: string,
@@ -405,7 +379,6 @@ const readSkillResourceArgsSchema = z.object({
   path: z.string().min(1).refine((value) => value.trim().length > 0)
 });
 
-/** 第三级渐进式披露：只在 SKILL.md 明确需要时读取 references/scripts/assets。 */
 export function createSkillResourceTool(source: SkillBundleSource): Tool {
   return {
     name: "read_skill_resource",
@@ -438,7 +411,6 @@ export function createSkillResourceTool(source: SkillBundleSource): Tool {
       try {
         resourcePath = resolveSkillResourcePath(resolved, resource);
         if (resource !== resource.trim()) {
-          // Exact listed filenames win; preserve padded-path compatibility only when absent.
           try {
             await fs.lstat(resourcePath);
           } catch (error) {
@@ -454,8 +426,6 @@ export function createSkillResourceTool(source: SkillBundleSource): Tool {
       }
       return {
         accesses: ToolAccesses.readFile(resourcePath),
-        // This contract only reads bounded text and closes its descriptor before settling.
-        // A cooperative abort has no side effect to inspect; unresolved reads still quarantine.
         retrySafety: "safe" as const,
         display: { kind: "file_io" as const, operation: "read" as const, path: resource },
         description: `Read ${resource} from skill ${resolved.name}`,
@@ -467,8 +437,6 @@ export function createSkillResourceTool(source: SkillBundleSource): Tool {
             skillPath: resolved.path,
             path: resource,
             content,
-            // Only a completed read of the canonical instruction file is a skill load.
-            // Resource reads, discovery and selected metadata are not load evidence.
             ...(resourcePath === resolved.filePath && content.trim() ? { loadedSkill: resolved.name } : {})
           };
         }
@@ -510,7 +478,6 @@ export function rankSkillsByQuery(
   return ranked.slice(0, limit).map(({ skill }) => skill);
 }
 
-/** 同名冲突已在加载时按优先级去重，技能名全局唯一，按名解析即可。 */
 function resolveSkill(bundle: SkillBundle, requested: string): SkillDefinition | string {
   const selected = bundle.skills.find((skill) => skill.name.toLowerCase() === requested.toLowerCase());
   if (!selected) {
@@ -521,7 +488,6 @@ function resolveSkill(bundle: SkillBundle, requested: string): SkillDefinition |
 }
 
 async function readSkillMetadata(projectRoot: string, candidate: SkillFileCandidate, scope: SkillScope, source: SkillRootSource): Promise<{ skill: SkillDefinition; content: string }> {
-  // 绑定校验与展示路径都按候选自己的根计算，兼容全局根第一层软链指向其他受支持根的场景。
   const rootPath = candidate.rootPath;
   const content = await readBoundedSkillFile(rootPath, candidate, maxSkillFileBytes);
   const standardSkill = path.basename(candidate.path) === "SKILL.md";
@@ -569,7 +535,6 @@ async function readSkillMetadata(projectRoot: string, candidate: SkillFileCandid
   } };
 }
 
-/** 全局技能展示路径：在 home 下时用 "~" 缩写，否则用实际绝对路径。 */
 function globalDisplayPath(rootPath: string, relative: string): string {
   const fromHome = path.relative(os.homedir(), rootPath);
   if (fromHome && !fromHome.startsWith("..") && !path.isAbsolute(fromHome)) return path.join("~", fromHome, relative);
@@ -588,7 +553,6 @@ function sourceForGlobalRoot(configuredPath: string): SkillRootSource {
   return GLOBAL_SKILL_ROOT_CONVENTIONS.find((convention) => convention.relativePath === relative)?.source ?? "agents";
 }
 
-/** SKILL.md 用上级目录名作为技能名，普通 .md 用文件名主干。 */
 function deriveSkillName(filePath: string): string {
   const stem = path.basename(filePath, path.extname(filePath));
   if (path.basename(filePath) === "SKILL.md") return path.basename(path.dirname(filePath));
@@ -612,7 +576,6 @@ function firstDescriptiveLine(body: string): string | undefined {
 function truncateChars(value: string, maxChars: number): string {
   if (value.length <= maxChars) return value;
   let end = maxChars - 1;
-  // Keep the UTF-16 budget, but never split an existing valid surrogate pair.
   const previous = value.charCodeAt(end - 1);
   const next = value.charCodeAt(end);
   if (previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) end -= 1;
@@ -625,11 +588,9 @@ interface SkillResourceEntry {
   size: number;
 }
 
-/** 枚举标准资源目录，内容仍由 read_skill_resource 第三级按需读取。 */
 async function listSkillResources(skillFilePath: string, metadata: SkillMetadata | undefined): Promise<SkillResourceEntry[]> {
   const filename = path.basename(skillFilePath);
   if (filename.toLowerCase() !== "skill.md") return [];
-  // 小写入口也支持目录资源，但无元数据的旧式 skill.md 仍只是独立 Markdown 文件。
   if (filename !== "SKILL.md" && !metadata?.name && !metadata?.description) return [];
   const skillRoot = path.dirname(skillFilePath);
   const resources: SkillResourceEntry[] = [];
@@ -658,9 +619,7 @@ async function listSkillResources(skillFilePath: string, metadata: SkillMetadata
           kind: top === "scripts" ? "script" : top === "references" ? "reference" : top === "assets" ? "asset" : "file",
           size: Number(stat.size)
         });
-      } catch {
-        // 单个资源异常不影响 Skill 正文。
-      }
+      } catch {}
     }
   };
   await visit(skillRoot);
@@ -728,14 +687,11 @@ async function collectSkillFiles(
     return;
   }
   if (stat.isSymbolicLink()) {
-    // 全局 Skill 根本身是用户主动登记的入口，允许其第一层目录软链指向
-    // 已有技能目录可以作为直接入口；进入技能目录后仍禁止内部软链。
     if (!allowDirectDirectorySymlink || path.dirname(target) !== rootPath) return;
     let canonical: string;
     try {
       canonical = await fs.realpath(target);
     } catch {
-      // 悬空或失效的软链只跳过自身，不能拖垮同根下的其他技能。
       return;
     }
     const managedVersionLink = await isCurrentManagedVersionLink(rootPath, target, canonical);
@@ -761,7 +717,6 @@ async function collectSkillFiles(
   } catch {
     return;
   }
-  // 目录式技能只认 SKILL.md，避免把技能附带的文档一起当成独立技能。
   const skillEntry = entries.find((entry) => entry.isFile() && entry.name.toLowerCase() === "skill.md");
   if (skillEntry) {
     await collectSkillFiles(rootPath, path.join(target, skillEntry.name), files, seen);
@@ -769,7 +724,6 @@ async function collectSkillFiles(
   }
   for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
     if (entry.name.startsWith(".") || entry.name === "node_modules" || entry.name === ".git") continue;
-    // 软链许可继续下传：是否放行由目标是否根的第一层（dirname 校验）决定。
     await collectSkillFiles(rootPath, path.join(target, entry.name), files, seen, allowDirectDirectorySymlink, allowedDirectorySymlinks);
   }
 }
@@ -806,7 +760,6 @@ async function resolveRootedSkillPath(rootPath: string, configuredPath: string):
   }
 }
 
-/** 全局技能根目录允许通过符号链接到达（如 macOS 的 /tmp），但内部仍禁止软链。 */
 async function resolveGlobalSkillRoot(globalRoot: string): Promise<string | undefined> {
   try {
     const canonical = await fs.realpath(path.resolve(globalRoot));

@@ -1,7 +1,3 @@
-/**
- * 仓库自带的 .biny 内容只有经用户信任后才能执行命令或放宽隔离：诊断命令、关闭沙箱、
- * 开放网络，以及选择外部 runtime 的项目子代理。信任绑定当时的内容，内容变化即失效。
- */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -87,7 +83,6 @@ test("项目子代理自选外部 runtime 时，未信任则在启动进程前�
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "biny-project-trust-agent-")));
   const previousPath = process.env.PATH;
   try {
-    // 外部 CLI 只是记录调用的本地 fixture，不调用真实模型。
     await writeFile(path.join(root, "claude"), `#!${process.execPath}\n`
       + "require('node:fs').writeFileSync('launched', '1');\n"
       + "console.log(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'CLI result' }));\n", { mode: 0o700 });

@@ -2,8 +2,6 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 
-// PiP 是 3fps 的连续画面，目的是可注视而非流畅。
-// 这里断言窗口的对外契约：连续刷新 + 用户随时能夺回控制权。
 test("preview window presents a live 3fps surface with takeover controls", async () => {
   const source = await readFile(new URL("../src/desktop/electron/main/ComputerPreviewWindow.ts", import.meta.url), "utf8");
   assert.match(source, /3fps/, "预览窗必须说明它是连续画面，而不是只在动作后刷新一帧");
@@ -13,9 +11,7 @@ test("preview window presents a live 3fps surface with takeover controls", async
   }
   assert.match(source, /img id="frame"/, "帧位必须存在，否则帧泵无处落图");
   assert.match(source, /Activity 暂停截图/, "预览开启时 Activity 必须让出截图通道");
-  // 支持键盘操作，初次呈现通过 showInactive 保留前台焦点。
   assert.match(source, /focusable: true/, "浮窗须支持用户主动聚焦后的键盘操作");
-  // HUD 材质由原生窗口提供，页面本身保持透明。
   assert.match(source, /vibrancy: "hud"/, "预览窗要用 HUD 材质");
   assert.match(source, /backgroundColor: "#1c1c1e"/, "窗口底色保持深色");
   assert.doesNotMatch(source, /body\{margin:0;background:#2/, "页面不能铺不透明底色，那会把材质盖掉");

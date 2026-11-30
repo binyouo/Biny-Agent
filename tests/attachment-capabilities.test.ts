@@ -1,4 +1,3 @@
-/** 附件入口必须使用解析后的能力，同时保留用户明确关闭能力的约束。 */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { AgentSession } from "../src/agent/AgentSession.js";
@@ -9,7 +8,6 @@ import { parseModelCatalog } from "../src/ai/modelCatalog.js";
 
 const image = { name: "screen.png", mimeType: "image/png", data: "synthetic" };
 test("目录识别对象形式的输入模态，输出模态不能冒充图片输入能力", () => {
-  // 实际网关返回 modalities.input；原来的 supports_vision 和数组用例未覆盖此格式。
   const entries = parseModelCatalog({ data: [
     { id: "workbuddy-ai/deepseek-v4.1-flash", modalities: { input: ["text", "image"], output: ["text"] } },
     { id: "image-output", modalities: { input: ["text"], output: ["image"] } },
@@ -18,7 +16,6 @@ test("目录识别对象形式的输入模态，输出模态不能冒充图片�
   assert.deepEqual(entries.map(entry => entry.capabilities.vision), [true, undefined, false]);
 });
 
-// 已知模型用例无法发现自定义网关缺少元数据时的误拦；未知能力应允许请求，显式禁用仍拒绝。
 for (const vision of [undefined, true, false]) {
   test(`自定义模型图片输入遵守三态能力 vision=${vision}`, () => {
     const config = configSchema.parse({
@@ -47,7 +44,6 @@ for (const managed of [false, true]) {
         models: { selected: { provider: "sample", model: "glm-5.3-flash", capabilities: { vision: false } } },
         defaultModel: "selected"
       });
-      // 单独执行实际入口，不初始化与能力检查无关的记忆、工具和持久化服务。
       const session: AgentSession = Object.create(AgentSession.prototype);
       Object.defineProperty(session, "options", { value: {
         config,

@@ -1,4 +1,3 @@
-/** Exact prefix semantics plus a deterministic work bound, without timing thresholds. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";

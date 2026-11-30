@@ -1,4 +1,3 @@
-/** 错误展示不能让 IPC 包装或凭据淹没真正原因。 */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { providerErrorMessage } from "../src/desktop/renderer/src/components/settings/providerFeedback.js";

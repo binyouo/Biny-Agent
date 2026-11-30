@@ -1,7 +1,6 @@
 import { readyHostClient } from "./helpers/readyHostClient.js";
 import { createHostTestStores } from "./helpers/hostStores.js";
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
-/** Reconnect must request missed Host events before the hello high-water, without native notifications. */
 import assert from "node:assert/strict";
 import { EventEmitter, once } from "node:events";
 import { mkdtemp, writeFile } from "node:fs/promises";
@@ -24,8 +23,6 @@ function snapshot(root: string, revision: number): InteractiveRuntimeSnapshot {
   permissionMode: "ask", state: { kind: "idle" } };
 }
 
-// Production JSONL decoding, client handshake/reconnect, Host subscribe validation,
-// history, session filtering and replay selection execute; only the socket is fake.
 class MemorySocket extends EventEmitter {
   destroyed = false;
   writableLength = 0;
@@ -274,7 +271,6 @@ for (const type of ["run.completed", "run.blocked"] as const) {
   });
 }
 
-
 test("repeated reconnect starts after the consumed tail and does not duplicate delivered notices", { timeout: 5_000 }, async (t) => {
   const f = await fixture(t);
   try {
@@ -433,7 +429,6 @@ test("closing a disconnected client cancels reconnect without delivering queued 
     assert.deepEqual(f.delivered, []);
   } finally { await f.close(); }
 });
-
 
 test("a read can reopen the socket before scheduled reconnect without consuming the advertised event high-water", { timeout: 5_000 }, async (t) => {
   const f = await fixture(t);

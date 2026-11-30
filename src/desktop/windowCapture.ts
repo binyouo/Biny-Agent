@@ -1,7 +1,6 @@
 export type CaptureScope = "window" | "content";
 export interface CaptureRect { x: number; y: number; width: number; height: number }
 export interface WindowCaptureOptions { scope: CaptureScope; privacy: boolean; rect?: CaptureRect }
-/** kind 为区域来源：title 是会话标题文字，手动补充的遮盖走 regions 不经这里。 */
 export interface CapturePrivacyRegion extends CaptureRect { kind: "title" | "account" }
 export interface WindowCaptureImage { dataUrl: string; width: number; height: number; privacyRegions: CapturePrivacyRegion[] }
 export interface WindowCaptureApi {
@@ -21,9 +20,7 @@ export function captureRegion(rect: CaptureRect, viewport: { width: number; heig
   return { x, y, width: right - x, height: bottom - y };
 }
 
-/** 预览和导出共用的像素遮盖；不依赖截图时的 DOM 样式或合成器帧。 */
 export function drawCapturePrivacy(ctx: Pick<CanvasRenderingContext2D, "fillStyle" | "fillRect" | "beginPath" | "roundRect" | "fill" | "getImageData" | "putImageData" | "canvas">, regions: readonly CapturePrivacyRegion[], offsetX = 0, offsetY = 0): void {
-  // 全部走像素模糊：标题与账号一致，底色取像素本身，只留下"一段文字"的形状。
   for (const region of regions) {
     const x = offsetX + region.x;
     const y = offsetY + region.y;
@@ -40,7 +37,6 @@ export function drawCapturePrivacy(ctx: Pick<CanvasRenderingContext2D, "fillStyl
       const out = new Uint8ClampedArray(src.length);
       const radius = Math.max(2, Math.round(Math.min(width, height) * .18));
       const weight = 2 * radius + 1;
-      // 水平、垂直两次一维盒式模糊，接近高斯且成本只随半径线性增长。
       for (let pass = 0; pass < 2; pass++) {
         const input = pass === 0 ? src : out;
         const target = pass === 0 ? out : src;
@@ -60,7 +56,6 @@ export function drawCapturePrivacy(ctx: Pick<CanvasRenderingContext2D, "fillStyl
       }
       ctx.putImageData(data, sx, sy);
     } catch {
-      // getImageData 不可用时退化为实底遮盖，不暴露原文。
       ctx.fillStyle = "#202329";
       ctx.fillRect(Math.floor(x), Math.floor(y), w, h);
     }

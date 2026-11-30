@@ -73,7 +73,6 @@ export function createWindowCaptureService(getWindow: () => BrowserWindow | unde
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         return { rect: {x:rect.x,y:rect.y,width:rect.width,height:rect.height}, width:innerWidth, height:innerHeight, privacyRegions };
       })()`);
-      // 后台窗口可能仍缓存旧布局；等一次真实重绘，确保区域坐标与像素属于同一画面。
       await new Promise<void>((resolve, reject) => {
         const timer = setTimeout(() => finish(new Error("Window did not repaint for capture")), 3_000);
         const finish = (error?: Error): void => {

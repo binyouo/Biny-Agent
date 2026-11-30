@@ -1,5 +1,3 @@
-/* Desktop 2.0 产品壳层：只覆盖布局、密度和 Biny 专用内容，不复制 Astryx 组件视觉。 */
-
 :root {
   --desktop-titlebar-height: 74px;
   --desktop-content-max: 880px;
@@ -53,14 +51,12 @@ select {
   outline-offset: -2px;
 }
 
-/* Electron 支持可定制的原生 select：弹出层跟随应用主题，键盘、选中和定位仍交给浏览器。 */
 select,
 select::picker(select) {
   appearance: base-select;
 }
 
 select {
-  /* 原生 picker 不再替固定高度控件居中文字，必须同时对齐选中文本和箭头。 */
   align-items: center;
   gap: 8px;
   cursor: pointer;
@@ -192,7 +188,6 @@ select option:disabled {
   overflow: hidden;
 }
 
-/* AppShell 与内层 Layout 都是 slot 容器；明确撑满尺寸链，避免内容按 Markdown 的最小宽度收缩。 */
 #astryx-app-shell-main > .workspace {
   width: 100%;
   min-width: 0;
@@ -847,10 +842,7 @@ select option:disabled {
   font-size: calc(9.5px * var(--font-scale));
 }
 
-/* 模型选择面板：搜索、分组列表与推理强度同在一个面板，列表内部滚动。 */
 .model-picker-panel {
-  /* 菜单需要即点即出：展开只做短促淡入和极小缩放，不用全局下拉的 250ms；
-     退场时长仍跟全局变量一致，组件按根变量决定何时卸载。 */
   --dropdown-open-dur: 120ms;
   --dropdown-pre-scale: 0.99;
   display: flex;
@@ -901,7 +893,6 @@ select option:disabled {
   display: none;
 }
 
-/* 选项独立滚动，搜索框和底栏固定。 */
 .model-picker-options {
   position: relative;
   min-height: 0;
@@ -919,7 +910,6 @@ select option:disabled {
   border-top: 1px solid var(--border-subtle);
 }
 
-/* 组头贴在列表顶部，长列表滚动时仍知道当前在哪个服务商下。 */
 .model-picker-group-heading {
   position: sticky;
   z-index: 1;
@@ -975,7 +965,6 @@ select option:disabled {
   text-align: left;
 }
 
-/* 悬停只换底色；当前项不铺底，只靠行尾勾和略重的字标出。 */
 .model-picker-option:hover,
 .model-picker-option:focus-visible {
   background: var(--surface-hover);
@@ -1011,7 +1000,6 @@ select option:disabled {
   font-weight: 400;
 }
 
-/* 选中勾固定在行尾，未选中时占位，保持上下文容量列对齐。 */
 .model-picker-option-check {
   display: inline-flex;
   width: 16px;
@@ -1021,7 +1009,6 @@ select option:disabled {
   color: var(--text);
 }
 
-/* 混合分组的行首模型品牌：固定宽度占位，认不出家族的行与其他行名称对齐。 */
 .model-picker-option-brand {
   display: inline-flex;
   width: 14px;
@@ -1043,7 +1030,6 @@ select option:disabled {
   text-align: center;
 }
 
-/* 底栏：推理强度分段，选中档位使用抬起的滑块底色。 */
 .model-picker-thinking {
   display: flex;
   flex: none;
@@ -1193,14 +1179,12 @@ select option:disabled {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  /* 最多两行：保存失败等长提示能看全，又不会无限撑高 */
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   white-space: normal;
   overflow-wrap: anywhere;
 }
-/* 原生 Dialog 保持焦点隔离与 Escape 行为；尺寸只由外层决定，内部双栏共用一张面板。 */
 .desktop-settings-dialog {
   height: min(740px, calc(100dvh - 48px));
   max-width: calc(100dvw - 48px);
@@ -1214,7 +1198,6 @@ select option:disabled {
   app-region: no-drag;
 }
 
-/* 原生模态层建立前保持隐藏，避免依赖库的打开样式提前显示普通定位的 dialog。 */
 .desktop-settings-dialog:not([open]) {
   display: none;
 }
@@ -1240,11 +1223,9 @@ select option:disabled {
   border-radius: 0;
   background: var(--bg);
   box-shadow: none;
-  /* 密度行高（compact 档）作用于整个设置中心。 */
   line-height: 1.4;
 }
 
-/* 设置导航贴边铺满，只用一条细线和内容区分开。 */
 .desktop-settings-dialog .settings-modal .settings-tabs {
   position: relative;
   z-index: 11;
@@ -1265,7 +1246,6 @@ select option:disabled {
   box-shadow: none;
 }
 
-/* 弹窗内无需为系统红绿灯预留位置。 */
 .settings-sidebar-strip {
   display: flex;
   flex: none;
@@ -1282,7 +1262,6 @@ select option:disabled {
   letter-spacing: 0.04em;
 }
 
-/* 导航独立滚动，短窗口与大字号下始终可以访问全部分类。 */
 .desktop-settings-dialog .settings-modal .settings-nav-list {
   display: flex;
   flex: 1 1 auto;
@@ -1350,7 +1329,6 @@ select option:disabled {
   color: inherit;
 }
 
-/* 悬停底色由流动高亮绘制并在条目间滑动；按钮自身只在按下时叠一层更深的底色。 */
 .desktop-settings-dialog .settings-modal .settings-nav-list .settings-nav-hover {
   border-radius: var(--st-button-radius);
   background: color-mix(in srgb, var(--text) 5%, transparent);
@@ -1364,8 +1342,6 @@ select option:disabled {
   background: color-mix(in srgb, var(--text) 6%, transparent);
 }
 
-/* 选中项用抬升的卡片面表达，和内容卡片、分段控件选中片同一材质，不另用彩色；
-   底片是共享 layoutId 的独立层，切页时从上一项滑到新项。 */
 .desktop-settings-dialog .settings-modal .settings-nav-list button.is-selected {
   color: var(--text);
   font-weight: 500;
@@ -1387,7 +1363,6 @@ select option:disabled {
   outline-offset: 0px;
 }
 
-/* 侧栏图标容器只提供位宽；图形语义在新 SettingsNavIcon（duotone 软底 + 细节）里。 */
 .desktop-settings-dialog .settings-modal .settings-nav-icon {
   display: inline-flex;
   width: 20px;
@@ -1419,7 +1394,6 @@ select option:disabled {
   white-space: nowrap;
 }
 
-/* 右列：标题栏 + 滚动区 + 底栏，自身不滚动。 */
 .desktop-settings-dialog .settings-modal .settings-content {
   container: settings / inline-size;
   position: relative;
@@ -1436,7 +1410,6 @@ select option:disabled {
   background: var(--bg);
 }
 
-/* 标题栏只展示当前分页，保存状态统一留在固定底栏。 */
 .desktop-settings-dialog .settings-modal .settings-content > header.settings-titlebar {
   position: relative;
   z-index: auto;
@@ -1453,7 +1426,6 @@ select option:disabled {
   background: var(--bg);
 }
 
-/* 标题栏里的"正在刷新…"：只表示后台校验，不影响任何操作。 */
 .desktop-settings-dialog .settings-modal .settings-content > header.settings-titlebar > div {
   display: flex;
   min-width: 0;
@@ -1475,7 +1447,6 @@ select option:disabled {
   line-height: 1.3;
 }
 
-/* 标题只是打开和搜索跳转时的焦点落点，本身不可操作，不画焦点框。 */
 .settings-titlebar h2:focus-visible {
   outline: none;
 }
@@ -1495,7 +1466,6 @@ select option:disabled {
   border-radius: var(--st-action-radius);
 }
 
-/* 内容滚动区与固定标题、底栏对齐。 */
 .desktop-settings-dialog .settings-modal .settings-scroll {
   flex: 1 1 auto;
   min-width: 0;
@@ -1507,8 +1477,6 @@ select option:disabled {
   scrollbar-gutter: stable;
 }
 
-/* 切换分页时内容淡入并轻微上浮；只保留起始帧（backwards），结束后不留下 transform，
-   避免给页内 fixed 定位的详情层建立新的包含块。保留状态的隐藏页重新显示时同样播放。 */
 .desktop-settings-dialog .settings-modal .settings-scroll > :not([hidden]):not(.model-dialog-backdrop) {
   animation: settings-page-enter var(--st-motion-base) var(--st-ease-out) backwards;
 }
@@ -1518,8 +1486,6 @@ select option:disabled {
   to { opacity: 1; transform: none; }
 }
 
-/* 扩展页（MCP / 技能 / 插件）自带滚动，滚动区只做容器；滚动条位置由内层预留，
-   外层不再重复预留，否则内容右缘比其它设置页短一截。 */
 .desktop-settings-dialog .settings-modal .settings-scroll.is-extension {
   display: flex;
   flex-direction: column;
@@ -1528,7 +1494,6 @@ select option:disabled {
   scrollbar-gutter: auto;
 }
 
-/* 底栏保留固定操作位置，普通状态使用一行文字。 */
 .desktop-settings-dialog .settings-modal .settings-page-footer {
   position: relative;
   display: flex;
@@ -1566,7 +1531,6 @@ select option:disabled {
   gap: calc(0.5 * var(--st-rem));
 }
 
-/* 底栏按钮：描边次要操作在前，实底主操作殿后。 */
 .settings-page-footer button,
 .settings-confirm-actions button {
   display: inline-flex;
@@ -1593,7 +1557,6 @@ select option:disabled {
   background: var(--st-action-bg-hover);
 }
 
-/* 底栏次要操作描边实底：在台面上保持可辨识的控件轮廓。 */
 .desktop-settings-dialog .settings-modal .settings-page-footer .settings-footer-actions .settings-secondary-button:not(:disabled) {
   border-color: var(--st-footer-secondary-border);
   color: var(--text);
@@ -1669,7 +1632,6 @@ select option:disabled {
   background: var(--st-field-bg);
 }
 
-/* 卡片内主操作沿用设置中心的控件尺寸。 */
 .desktop-settings-dialog .settings-modal .settings-primary-button {
   display: inline-flex;
   align-items: center;
@@ -1681,7 +1643,6 @@ select option:disabled {
   pointer-events: none;
 }
 
-/* 分区内部密度；模块间距由公共设置布局负责。 */
 .desktop-settings-dialog .settings-modal .settings-sections > section:not(.settings-preference-section),
 .desktop-settings-dialog .settings-modal .settings-sections > details,
 .desktop-settings-dialog .settings-modal .settings-sections > .connection-section,
@@ -1701,23 +1662,18 @@ select option:disabled {
   margin-top: var(--st-stack-gap);
 }
 
-/* 内容列全页面统一宽度并居中；960px 在宽窗下左右留白均衡，
-   窄窗时退化为 100% 铺满。扩展页也走同一列宽，避免切页时宽度跳变。 */
 .desktop-settings-dialog .settings-modal .settings-scroll > * {
   width: 100%;
   max-width: 960px;
   margin-inline: auto;
 }
 
-/* fixed 定位的二级详情层是全屏遮罩，不参与列宽与相邻间距。 */
 .desktop-settings-dialog .settings-modal .settings-scroll > .model-dialog-backdrop {
   width: auto;
   max-width: none;
   margin: 0;
 }
 
-/* 卡片标题：text-lg font-medium。只作用于卡片的直接标题，避免压过活动页
-   小节标题（activity-section-title 等）与记忆分组标题的专属字号字重。 */
 .desktop-settings-dialog .settings-modal .settings-sections > section:not(.activity-memory-group):not(.settings-preference-section) > h3 {
   margin: 0;
   color: var(--text);
@@ -1748,8 +1704,6 @@ select option:disabled {
   line-height: 1.5;
 }
 
-/* 输入与下拉共用控件高度和细边界，焦点以边框表示；.activity-number-input
-   内的裸输入由容器统一负责视觉，不参与本条。 */
 .desktop-settings-dialog .settings-modal .settings-sections input[type="text"],
 .desktop-settings-dialog .settings-modal .settings-sections input[type="number"]:not(.activity-number-input input),
 .desktop-settings-dialog .settings-modal .settings-sections input[type="search"],
@@ -1780,7 +1734,6 @@ select option:disabled {
   box-shadow: inset 0 0 0 1px var(--st-field-ring);
 }
 
-/* 统一布尔开关行：左侧标题与说明、右侧滑动开关。 */
 .desktop-settings-dialog .settings-modal .settings-switch-row {
   display: flex;
   width: 100%;
@@ -1820,7 +1773,6 @@ select option:disabled {
   line-height: 1.4;
 }
 
-/* 动效降级：系统要求减少动态效果时关闭设置内的过渡。 */
 @media (prefers-reduced-motion: reduce) {
   .desktop-settings-dialog .settings-modal .settings-scroll > * { animation: none; }
   .desktop-settings-dialog .settings-modal .settings-nav-list button,
@@ -1837,7 +1789,6 @@ select option:disabled {
   }
 }
 
-/* 标签与控件在空间足够时同行；只有整组放不下时才换行，不挤压成竖排。 */
 .desktop-settings-dialog :is(.setting-row, .activity-memory-row, .activity-memory-number-row) {
   flex-wrap: wrap;
   gap: 10px 20px;
@@ -1864,7 +1815,6 @@ select option:disabled {
 
 .desktop-settings-dialog .setting-row > .font-size-row { flex: none; }
 .desktop-settings-dialog .setting-row:last-child { border-bottom: 0; }
-/* 行已有高度、内边距和分隔线；权重须与上方分区规则一致，避免 gap 被覆盖。 */
 .desktop-settings-dialog .settings-modal .appearance-card { gap: 0; }
 
 .desktop-settings-dialog .activity-permission-row { flex-wrap: wrap; }
@@ -1872,7 +1822,6 @@ select option:disabled {
 .desktop-settings-dialog .activity-memory-heading-row { flex-wrap: wrap; gap: 8px 16px; }
 .desktop-settings-dialog .activity-memory-heading-row span { white-space: normal; }
 
-/* 设置中的即时操作保持一行，由外层布局在窄屏时换位，避免把动作名称拆成两行。 */
 .settings-content .settings-sections .setting-row > button,
 .settings-content .settings-sections .settings-button-row > button {
   white-space: nowrap;
@@ -1888,7 +1837,6 @@ select option:disabled {
 }
 
 @media (max-width: 900px) {
-  /* 窄窗口收紧导航与内容留白，仍保留弹窗四周的工作区。 */
   .desktop-settings-dialog .settings-modal .settings-tabs {
     width: 177px;
     min-width: 177px;
@@ -1914,7 +1862,6 @@ select option:disabled {
   .desktop-settings-dialog .settings-modal .settings-nav-list { padding-inline: 6px; }
   .desktop-settings-dialog .settings-modal .settings-nav-list button { gap: 8px; padding-inline: 8px; }}
 
-/* Activity Recorder：设置、sidecar 运行态和历史证据各自保持清晰边界。 */
 .activity-settings {
   padding-bottom: 24px;
 }
@@ -1924,7 +1871,6 @@ select option:disabled {
   scroll-margin-top: 72px;
 }
 
-/* 卡片浮于页面底色之上；统计/权限/会话行等内层盒子再用更亮一级的底色分层。 */
 .settings-sections .activity-card {
   background: var(--surface);
 }
@@ -1978,7 +1924,6 @@ select option:disabled {
   color: var(--red-text);
 }
 
-/* 最近会话列表：行内标题/元信息/摘要三层，摘要最多两行截断。 */
 .activity-session-list {
   display: flex;
   flex-direction: column;
@@ -2077,7 +2022,6 @@ select option:disabled {
   flex: 0 0 auto;
 }
 
-/* 活动记录器总开关关闭：状态摘要区不隐藏，仅整体变暗。 */
 .activity-overview-stats.is-disabled { opacity: 0.55; }
 
 .activity-stat-grid {
@@ -2425,7 +2369,6 @@ select option:disabled {
   font-size: calc(12px * var(--font-scale));
 }
 
-/* 隐藏原生数字步进箭头：与输入框内的单位后缀、圆角风格冲突，编辑交给键盘输入。 */
 .activity-number-input input::-webkit-inner-spin-button,
 .activity-number-input input::-webkit-outer-spin-button { appearance: none; margin: 0; }
 .activity-number-input input { appearance: textfield; }
@@ -2439,8 +2382,6 @@ select option:disabled {
   background: transparent;
 }
 
-/* 设置行（.setting-row）内的数字输入：固定宽度靠右。必须与上一条同层声明，
-   否则会被本层 width:100% 按层序压过，输入框占满整行、把左侧标签挤成竖排。 */
 .setting-row .activity-number-input {
   width: 160px;
   flex: 0 0 auto;
@@ -2532,7 +2473,6 @@ select option:disabled {
   }
 }
 
-/* 记忆索引状态只在必要的操作反馈中出现。 */
 .activity-memory-group { display: flex; flex-direction: column; gap: var(--st-card-gap); padding: var(--st-card-padding); border: 0; border-radius: var(--st-radius); background: var(--st-card); }
 .date-reference-dialog { display: flex; flex-direction: column; max-height: min(82vh, 720px); min-height: 220px; }
 .date-reference-list { min-height: 0; flex: 1 1 auto; overflow-y: auto; padding: 16px 24px; }
@@ -2557,18 +2497,14 @@ select option:disabled {
 .activity-memory-entry-content small { display: block; margin-top: 7px; color: var(--text-tertiary); font-size: calc(10px * var(--font-scale, 1)); }
 .activity-memory-entry-actions { display: flex; gap: 3px; flex: 0 0 auto; }
 .activity-memory-empty { padding: 26px 8px; color: var(--text-tertiary); text-align: center; font-size: calc(12px * var(--font-scale, 1)); }
-/* 进度、错误和高级参数由当前 。 */
 .activity-memory-embedding-progress,
 .activity-memory-embedding-hint { color: var(--text-tertiary); font-size: 10px; line-height: 1.45; }
 .activity-memory-embedding-error { display: flex; align-items: center; justify-content: space-between; gap: 12px; color: var(--red-text); font-size: 11px; line-height: 1.45; }
 .activity-memory-advanced { display: flex; flex-direction: column; gap: var(--st-card-gap); }
 
-/* 记忆设置与 ，
-   状态与索引细节留在后端，不把实现信息变成设置页的主视觉。 */
 .activity-memory-settings > .activity-memory-group { gap: 16px; padding: var(--st-card-padding); border-radius: var(--st-radius); }
 .activity-memory-settings > .activity-memory-group h3 { margin: 0 0 2px; font-size: calc(14px * var(--font-scale)); font-weight: 600; }
 .activity-memory-settings > .activity-memory-group > p { margin: -8px 0 2px; color: var(--text-tertiary); font-size: calc(11px * var(--font-scale)); line-height: 1.5; }
-/* 子选项挂在父开关下：左侧细线表达从属，父项关闭时整组随之隐藏。 */
 .activity-memory-nested { display: flex; flex-direction: column; gap: var(--st-stack-gap); margin-left: 2px; padding-left: 14px; border-left: 2px solid var(--border-subtle); }
 .desktop-settings-dialog .settings-modal :is(.activity-memory-group, .activity-memory-nested) > .settings-switch-row { min-height: 0; padding: 0; }
 .activity-memory-range { display: flex; flex-direction: column; gap: 7px; }
@@ -2653,7 +2589,6 @@ select option:disabled {
 
 .activity-memory-entry-meta { display: flex; flex-wrap: wrap; gap: 5px; margin-bottom: 7px; }
 
-/* —— 内容区单行输入与下拉：统一控件高度与圆角 —— */
 .desktop-settings-dialog .settings-modal .settings-sections input[type="text"],
 .desktop-settings-dialog .settings-modal .settings-sections input[type="number"]:not(.activity-number-input input),
 .desktop-settings-dialog .settings-modal .settings-sections input[type="search"],
@@ -2668,8 +2603,6 @@ select option:disabled {
   min-height: 0;
 }
 
-/* 包装器内的裸输入不吃外层控件的边框与内边距：输入框自身不挂 settings-field，
-   视觉归一层由 .activity-number-input 提供（含 hover、focus 的边框/焦点环）。 */
 .desktop-settings-dialog .settings-modal .settings-sections .activity-number-input > input {
   box-sizing: border-box;
   display: block;
@@ -2690,8 +2623,6 @@ select option:disabled {
   color: var(--text-tertiary);
 }
 
-/* —— 对话框与面板输入（模型连接、记忆编辑、详情层） —— */
-/* 外层无背景的连接/详情输入：与同页字段共用 token，不让 input 透明落在卡片上。 */
 .desktop-settings-dialog .settings-modal .connection-field > input,
 .desktop-settings-dialog .settings-modal .secret-input-row input,
 .desktop-settings-dialog .settings-modal .settings-confirm-panel input,
@@ -2744,7 +2675,6 @@ select option:disabled {
   border-radius: var(--st-button-radius);
 }
 
-/* 次要操作：前景色淡填充的胶囊，无描边。 */
 .desktop-settings-dialog .settings-modal .settings-secondary-button,
 .desktop-settings-dialog .settings-modal .activity-secondary-button,
 .desktop-settings-dialog .settings-modal .web-browser-url-row button,
@@ -2777,7 +2707,6 @@ select option:disabled {
   background: var(--st-action-bg-hover);
 }
 
-/* 危险操作：红字淡填充，悬停加深为红底。 */
 .desktop-settings-dialog .settings-modal .danger-button,
 .desktop-settings-dialog .settings-modal .activity-danger-button {
   color: var(--red-text);
@@ -2788,7 +2717,6 @@ select option:disabled {
   background: var(--red-bg);
 }
 
-/* ghost 图标按钮：方形紧凑，悬停弱化底。 */
 .desktop-settings-dialog .settings-modal .icon-button,
 .desktop-settings-dialog .settings-modal .activity-icon-button {
   display: grid;
@@ -2808,7 +2736,6 @@ select option:disabled {
   background: color-mix(in srgb, var(--text) 6%, transparent);
 }
 
-/* link（文字按钮）。 */
 .desktop-settings-dialog .settings-modal .text-button,
 .desktop-settings-dialog .settings-modal .settings-link,
 .desktop-settings-dialog .settings-modal .chat-temperature-reset {
@@ -2825,7 +2752,6 @@ select option:disabled {
   color: var(--accent-hover);
 }
 
-/* 通用 ghost 按钮（设置范围内）：无边框弱化按钮。 */
 .desktop-settings-dialog .settings-modal .ghost-button {
   display: inline-flex;
   min-height: var(--st-control-h-sm);
@@ -2855,12 +2781,10 @@ select option:disabled {
   background: var(--red-bg);
 }
 
-/* 密钥行：按钮与同排输入框等高，组合控件基线一致。 */
 .desktop-settings-dialog .settings-modal .secret-input-row .ghost-button {
   min-height: var(--st-control-h);
 }
 
-/* —— 行内提示 / 内层信息盒圆角 —— */
 .desktop-settings-dialog .settings-modal .connection-test-result,
 .desktop-settings-dialog .settings-modal .login-subscription-card,
 .desktop-settings-dialog .settings-modal .login-code-panel,
@@ -2868,14 +2792,12 @@ select option:disabled {
   border-radius: var(--st-radius);
 }
 
-/* —— 二级弹层面板：对齐卡片语言（12px 圆角 + 卡片底 + 投影） —— */
 .desktop-settings-dialog .settings-modal .settings-confirm-panel {
   border: 1px solid var(--border);
   border-radius: var(--st-radius);
   background: var(--st-card);
 }
 
-/* 分段控件 / 标签条是胶囊形，选中片是抬起的卡片面；普通操作按钮不再走这个半径。 */
 .desktop-settings-dialog .settings-modal .settings-segmented,
 .desktop-settings-dialog .settings-modal .memory-filter-tabs {
   border-radius: 999px;
@@ -2886,7 +2808,6 @@ select option:disabled {
   border-radius: 999px;
 }
 
-/* 活动页字段控件高度归一。 */
 .desktop-settings-dialog .settings-modal .activity-field > input:not(.settings-field),
 .desktop-settings-dialog .settings-modal .activity-field > textarea,
 .desktop-settings-dialog .settings-modal .activity-number-input {
@@ -2894,7 +2815,6 @@ select option:disabled {
   border-radius: var(--st-button-radius);
 }
 
-/* 减少动态效果时关闭内容区过渡。 */
 @media (prefers-reduced-motion: reduce) {
   .desktop-settings-dialog .settings-modal .settings-secondary-button,
   .desktop-settings-dialog .settings-modal .activity-secondary-button,
@@ -2910,7 +2830,6 @@ select option:disabled {
     transition: none;
   }
 }
-/* 模型选择器在各设置页使用同一紧凑布局，浮层保留设置主题。 */
 .desktop-settings-dialog .settings-modal .settings-model-picker {
   position: relative;
   width: 100%;
@@ -3005,8 +2924,6 @@ select option:disabled {
   color: var(--text-tertiary);
 }
 
-/* 品牌 logo 槽位不带底色和边框，
-   外层只负责对齐尺寸，图标本身就是全部视觉；套一个灰底方框会把它压成一个小色块。 */
 .desktop-settings-dialog .settings-modal .settings-model-picker-provider-mark {
   display: grid;
   width: 18px;
@@ -3194,8 +3111,6 @@ select option:disabled {
   }
 }
 
-/* 工具模型：选择器占满剩余宽度，测试按钮与其等高成组；
-   当前使用状态独立成行，不与说明文案混排。 */
 .desktop-settings-dialog .settings-modal .tool-model-row {
   display: flex;
   align-items: stretch;
@@ -3213,8 +3128,6 @@ select option:disabled {
   font-size: calc(11px * var(--font-scale, 1));
   line-height: 1.5;
 }
-
-/* 滑块样式统一在 settings-controls.css 的 .settings-range，这里只补充设置页特有的排版。 */
 
 .desktop-settings-dialog .settings-modal .compaction-threshold-field strong {
   font-size: calc(13px * var(--font-scale, 1));
@@ -3241,10 +3154,6 @@ select option:disabled {
 .desktop-settings-dialog .settings-modal .settings-sections textarea::placeholder {
   color: var(--text-tertiary);
 }
-
-/* ── 模型服务商设置：主从式两栏 ─────────────────────────────
-   左栏 224px 服务商清单（状态圆点），右栏为所选服务商的常驻配置面板。
-   两栏各自独立滚动，滚动区只做容器。 */
 
 .desktop-settings-dialog .settings-modal .settings-scroll.is-providers {
   display: flex;
@@ -3341,7 +3250,6 @@ select option:disabled {
 
 .provider-row:hover { background: color-mix(in srgb, var(--text) 5%, transparent); }
 
-/* 选中服务商用中性填充，强调色只用于焦点。 */
 .provider-row.is-active {
   border-color: transparent;
   background: color-mix(in srgb, var(--text) 9%, transparent);
@@ -3368,7 +3276,6 @@ select option:disabled {
   font-size: calc(0.6875 * var(--st-rem));
 }
 
-/* 状态圆点：已启用=绿，有隐患=琥珀/红，未启用=灰；不代表远端连接已经测试。 */
 .provider-status-dot {
   flex: 0 0 auto;
   width: 9px;
@@ -3450,7 +3357,6 @@ select option:disabled {
   font-weight: 500;
 }
 
-/* 名称不换行：放不下时在自身范围内横向滚动（隐藏滚动条），徽标与状态不被挤到第二行。 */
 .provider-panel-name {
   min-width: 0;
   overflow-x: auto;
@@ -3482,7 +3388,6 @@ select option:disabled {
   letter-spacing: 0.02em;
 }
 
-/* 未连接态的启用卡片：一个出口、一句解释、一个密钥链接。 */
 .provider-enable-card {
   display: flex;
   flex-direction: column;
@@ -3501,7 +3406,6 @@ select option:disabled {
 .provider-connection-fields { display: flex; flex-direction: column; gap: 16px; }
 .provider-panel .secret-input-row > input { min-width: 0; }
 
-/* 凭据行组。 */
 .provider-rows {
   display: flex;
   flex-direction: column;
@@ -3550,7 +3454,6 @@ select option:disabled {
   line-height: 1.5;
 }
 
-/* 密钥保存的行内状态反馈：与 hint 同行替换显示，行高不跳。 */
 .provider-key-state.is-ok { color: var(--green-text); }
 .provider-key-state.is-error { color: var(--red-text); }
 .provider-key-state.is-busy { color: var(--text-tertiary); }
@@ -3583,7 +3486,6 @@ select option:disabled {
   box-shadow: inset 0 0 0 1px var(--field-focus-ring);
 }
 
-/* 测试结果独立成行：成功带时长，失败直接给原因；长错误整体折行不撑破面板。 */
 .connection-test-result {
   margin: 0;
   overflow-wrap: anywhere;
@@ -3594,7 +3496,6 @@ select option:disabled {
 .connection-test-result.is-ok { color: var(--green-text); }
 .connection-test-result.is-error { color: var(--red-text); }
 
-/* 测试连接通过图标显示状态；服务商入口带文字，多模型时显示下拉箭头。 */
 .provider-test-split { position: relative; flex: 0 0 auto; }
 
 .provider-test-button {
@@ -3620,10 +3521,8 @@ select option:disabled {
 .provider-test-button:active:not(:disabled) { background: color-mix(in srgb, var(--text) 9%, transparent); }
 
 .provider-test-button:disabled { opacity: 0.55; }
-/* 测试中按钮虽禁用，但转圈指示不能跟着变淡。 */
 .provider-test-button.is-testing:disabled { opacity: 1; }
 
-/* 头部删除按钮使用紧凑的描边方块，点击后请求确认。 */
 .provider-delete-button {
   display: inline-flex;
   width: 36px;
@@ -3651,7 +3550,6 @@ select option:disabled {
 .provider-test-button .is-error { color: var(--red-text); }
 .provider-test-button .provider-test-caret { color: var(--text-tertiary); }
 
-/* 工具模型/记忆工具模型的测试按钮：烧瓶图标独占一方，与同行选择器等高同宽。 */
 .model-test-button { flex: 0 0 auto; width: var(--st-control-h); min-height: var(--st-control-h); padding: 0; border-radius: var(--st-action-radius); }
 
 .icon-spin { animation: provider-icon-spin 0.7s linear infinite; }
@@ -3736,7 +3634,6 @@ select option:disabled {
 .provider-oauth-card p { margin: 0; color: var(--text-tertiary); font-size: calc(0.75 * var(--st-rem)); }
 .provider-oauth-card .ghost-button { align-self: flex-start; }
 
-/* 订阅登录卡。 */
 .login-subscription-card {
   display: flex;
   flex-direction: column;
@@ -3789,7 +3686,6 @@ select option:disabled {
 
 .login-error { margin: 0; color: var(--red-text); font-size: calc(0.75 * var(--st-rem)); }
 
-/* 模型列表。 */
 .provider-models {
   display: flex;
   flex-direction: column;
@@ -3843,8 +3739,6 @@ select option:disabled {
 
 .provider-model-search input:focus { outline: none; }
 
-/* 模型列表是独立滚动容器：max(16rem, 100dvh-40rem) 封顶，内部出
-   滚动条，服务商表单和搜索行不随模型列表滚动。 */
 .provider-model-list {
   display: flex;
   flex-direction: column;
@@ -3854,8 +3748,6 @@ select option:disabled {
   border-radius: var(--st-radius);
 }
 
-/* 模型行：两段式分层——左列第一行模型名（手动模型带徽标），第二行
-   能力徽标 + 右对齐的模型 ID；右列操作控件每行齐全、整列严格同位。 */
 .provider-model-row {
   display: flex;
   align-items: center;
@@ -3871,7 +3763,6 @@ select option:disabled {
 
 .provider-model-row:not(.is-enabled) .provider-model-name { color: var(--text-secondary); }
 
-/* 名称用等宽字体：模型名以 ID 为主，等宽保证各行字符对齐。 */
 .provider-model-name {
   flex: 0 1 auto;
   min-width: 0;
@@ -3891,7 +3782,6 @@ select option:disabled {
   gap: 6px;
 }
 
-/* 「手动」徽标：描边小药丸，标记目录里不存在的手动添加模型。 */
 .provider-model-manual {
   display: inline-flex;
   flex: 0 0 auto;
@@ -3905,7 +3795,6 @@ select option:disabled {
   line-height: 1;
 }
 
-/* 名称行 + 徽标行的左列；徽标行内 ID 由 margin-left:auto 推到右缘。 */
 .provider-model-copy {
   display: flex;
   min-width: 0;
@@ -3914,8 +3803,6 @@ select option:disabled {
   gap: 3px;
 }
 
-/* 模型能力徽标：聊天模型面板、设置模型选择与服务商模型列表共用。固定顺序的裸图标加
-   上下文容量文字，无底色芯片；悬停时提亮并显示说明。 */
 .model-capability-badges {
   display: inline-flex;
   flex: none;
@@ -3953,7 +3840,6 @@ select option:disabled {
   background: var(--surface-soft);
 }
 
-/* 徽标说明：全局委托的单个浮层，挂在 body 或最近的 dialog 内，不接收指针。 */
 .model-capability-tooltip {
   position: fixed;
   z-index: 1000;
@@ -3991,16 +3877,12 @@ select option:disabled {
   font-size: calc(0.625 * var(--st-rem));
 }
 
-/* 徽标行内的模型 ID：推到行右缘，弱化到更浅的三级色。 */
 .provider-model-meta .provider-model-id {
   margin-left: auto;
   color: color-mix(in srgb, var(--text-tertiary) 70%, transparent);
   text-align: right;
 }
 
-/* 操作区右对齐：模型选项与开关固定尺寸、每行齐全，整列严格同位。
-   Tooltip 会在按钮外包一层 display:contents 的 div，因此必须用后代选择器，
-   子选择器会匹配不到（此前齿轮按钮错位进第一列就是这个原因）。 */
 .provider-model-actions {
   display: flex;
   flex: 0 0 auto;
@@ -4029,7 +3911,6 @@ select option:disabled {
   gap: 8px;
 }
 
-/* 常驻手动添加行：模型 ID 是必填项占更宽，显示名称可选占较窄。 */
 .provider-manual-row input {
   min-width: 0;
   flex: 1;
@@ -4050,7 +3931,6 @@ select option:disabled {
   box-shadow: inset 0 0 0 1px var(--st-field-ring);
 }
 
-/* 危险区。 */
 .provider-danger-zone {
   display: flex;
   align-items: center;
@@ -4066,7 +3946,6 @@ select option:disabled {
 .provider-danger-copy strong { color: var(--text); font-size: calc(0.8125 * var(--st-rem)); }
 .provider-danger-copy span { color: var(--text-tertiary); font-size: calc(0.6875 * var(--st-rem)); }
 
-/* 勾选列表（自定义端点连接流程）。 */
 .check-dot {
   display: inline-flex;
   flex: 0 0 auto;
@@ -4091,7 +3970,6 @@ select option:disabled {
   gap: 8px;
 }
 
-/* 模型设置复用设置详情层；仅正文滚动，标题和保存按钮始终可见。 */
 .provider-dialog {
   display: flex;
   width: min(560px, 100%);
@@ -4130,7 +4008,6 @@ select option:disabled {
 .provider-dialog-section-head h4 > span { margin-left: 8px; color: var(--text-tertiary); font-size: calc(0.6875 * var(--st-rem)); font-weight: 400; }
 .provider-dialog-section-head p { margin: 0; color: var(--text-tertiary); font-size: calc(0.6875 * var(--st-rem)); }
 
-/* 能力用一组分隔行展示：功能名与说明在左，控件统一靠右对齐。 */
 .provider-cap-grid {
   display: flex;
   flex-direction: column;
@@ -4164,7 +4041,6 @@ select option:disabled {
 .provider-cap-label small { overflow: hidden; color: var(--text-tertiary); font-size: calc(0.6875 * var(--st-rem)); text-overflow: ellipsis; white-space: nowrap; }
 .provider-dialog .provider-cap-card select { width: 120px; flex: none; height: 30px; }
 
-/* 容量字段一行三列，窄宽度或大字号时自然换行。 */
 .provider-cap-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(9 * var(--st-rem))), 1fr));
@@ -4174,14 +4050,12 @@ select option:disabled {
 .provider-cap-fields label { display: flex; min-width: 0; flex-direction: column; gap: 5px; }
 .provider-cap-fields label > span { color: var(--text-secondary); font-size: calc(0.6875 * var(--st-rem)); }
 
-/* 思考参数两列紧凑排布：档位名在左，参数值在右。 */
 .model-profile-thinking-fields {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(13 * var(--st-rem))), 1fr));
   gap: 8px 16px;
 }
 
-/* 二级层不依赖外层 settings-sections，字段自己使用统一控件样式。 */
 .provider-dialog input,
 .provider-dialog select {
   box-sizing: border-box;
@@ -4207,7 +4081,6 @@ select option:disabled {
 .provider-dialog input[type="number"]::-webkit-inner-spin-button,
 .provider-dialog input[type="number"]::-webkit-outer-spin-button { margin: 0; -webkit-appearance: none; }
 
-/* JSON 编辑器：等宽、不可拉伸，语法错误行内提示。 */
 .provider-json-editor {
   width: 100%;
   padding: 10px 12px;
@@ -4232,7 +4105,6 @@ select option:disabled {
 .provider-dialog > footer > button { white-space: nowrap; }
 .provider-dialog > footer > .provider-reset-button { margin-right: auto; font-size: calc(0.75 * var(--st-rem)); }
 
-/* 链接文字与外链图标视作一个整体，避免图标单独掉到下一行。 */
 .provider-key-link {
   display: inline-flex;
   align-items: center;
@@ -4240,11 +4112,6 @@ select option:disabled {
   white-space: nowrap;
 }
 
-/* ── Fluid Functionalism 流动悬停 ─────────────────────────────
-   菜单/选项列表的悬停底色统一由 FluidHoverHighlight 绘制；列表容器是
-   高亮的定位上下文，点亮行的文本提亮到主色。
-   坑点：高亮是绝对定位元素，会绘制在所有非定位内容的文字之上；容器内的
-   选项行必须保持 position: relative，否则悬停时整行文字会被高亮盖成空白。 */
 .model-picker-options,
 .model-options-scroll,
 .desktop-settings-dialog .settings-modal .settings-model-picker-options,
@@ -4257,7 +4124,6 @@ select option:disabled {
   color: var(--text);
 }
 
-/* 目标栏保持单行摘要；完整正文和运行证据按需展开。 */
 .biny-session-goal { color: var(--text); margin-bottom: 8px; font-size: calc(14px * var(--font-scale, 1)); line-height: 1.43; }
 .biny-session-goal-row { display: flex; align-items: center; gap: 8px; min-width: 0; border: 1px solid color-mix(in srgb, var(--border) 60%, transparent); border-radius: 8px; background: color-mix(in srgb, var(--surface-soft) 40%, transparent); padding: 8px 12px; }
 .biny-session-goal-icon { flex: none; color: var(--text-secondary); width: calc(15px * var(--font-scale, 1)); height: calc(15px * var(--font-scale, 1)); }
@@ -4387,7 +4253,6 @@ select option:disabled {
 .desktop-settings-dialog .settings-modal .web-search-settings > section > .settings-switch-row { align-self: stretch; }
 .desktop-settings-dialog .settings-modal .web-search-settings .settings-button-row button { display: inline-flex; align-items: center; gap: 8px; }
 
-/* 网络搜索的操作按钮必须有独立轮廓，不能继承全局的透明按钮复位样式。 */
 .desktop-settings-dialog .settings-modal .web-search-settings .web-search-action {
   display: inline-flex;
   align-items: center;
@@ -4397,7 +4262,6 @@ select option:disabled {
 }
 .desktop-settings-dialog .settings-modal .web-search-settings .web-search-action:focus-visible { outline: 1px solid var(--accent); outline-offset: 0px; }
 
-/* 设置页的同类操作共享反馈；导航、分段选择和开关维持各自的控件形态。 */
 .desktop-settings-dialog :is(.settings-primary-button, .biny-mcp-add-button, .biny-mcp-primary-button, .biny-mcp-install-button, .biny-mcp-toolbar-add-button, .settings-plugin-install-button, .settings-page-footer .settings-save-button, .settings-confirm-actions button:last-child) {
   border: 1px solid transparent;
   color: var(--st-on-primary);
@@ -4429,7 +4293,6 @@ select option:disabled {
   box-shadow: none;
 }
 
-/* 操作按钮采用设置页紧凑尺寸；卡片、输入框与导航保留各自的布局尺寸。 */
 .desktop-settings-dialog :is(.settings-modal, .settings-confirm-panel, .settings-page-footer) :is(.settings-primary-button, .settings-secondary-button, .activity-secondary-button, .danger-button, .activity-danger-button, .web-search-action, .biny-mcp-add-button, .biny-mcp-primary-button, .biny-mcp-install-button, .biny-mcp-toolbar-add-button, .biny-mcp-secondary-button, .biny-mcp-clipboard-button, .settings-plugin-install-button, .settings-plugin-action, .settings-plugin-danger-button, .settings-page-footer button, .settings-confirm-actions button) {
   box-sizing: border-box;
   height: auto;
@@ -4448,7 +4311,6 @@ select option:disabled {
   flex: none;
 }
 
-/* 浏览器连接沿用设置页控件；安装步骤保留可读的顺序编号。 */
 .browser-connection-settings ol { list-style: decimal; margin: 0; padding-left: 22px; line-height: 1.7; color: var(--text-secondary); }
 .browser-connection-settings li + li { margin-top: 8px; }
 .browser-connection-settings [role="alert"] { color: var(--biny-danger); }

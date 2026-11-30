@@ -1,4 +1,3 @@
-/** 活动详情的换行与密度契约；不替代真实界面验收。 */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -30,7 +29,6 @@ test("思考正文自然换行，不保留 Markdown 节点间的空白行", () =
 });
 
 test("长命令参数与输出区均限定高度并内部滚动", () => {
-  // 长命令（如多行 Python 脚本）若不限高，会把执行卡片撑到几屏高，遮住后续工具与回复。
   checkStyles(get => {
     assert.equal(get(".tool-parameters pre").maxHeight, "460.8px", "60vh of the fixture's 768px viewport");
     assert.equal(get(".chat-command-result pre").maxHeight, "288px");

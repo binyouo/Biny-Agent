@@ -1,14 +1,12 @@
-/** Verify TaskClosure ownership across reuse awaits without importing product modules. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Read source as data. Never import TaskClosure or its real verification/store dependencies.
 const source = readFileSync(new URL("../src/runtime/TaskClosure.ts", import.meta.url), "utf8");
 const start = source.indexOf("export async function runTaskClosure(");
-const end = source.indexOf("\n/**\n * 只批准当前 Attempt", start);
+const end = source.indexOf("\nexport async function approveTaskVerification(", start);
 const helpers = source.indexOf("function cancelCurrentTask(");
 assert.ok(start >= 0 && end > start && helpers > end, "audited source boundaries must still exist");
 const extracted = (source.slice(start, end) + "\n" + source.slice(helpers))
@@ -21,7 +19,6 @@ const compiled = ts.transpileModule(extracted, {
 });
 assert.deepEqual(compiled.diagnostics?.filter((entry) => entry.category === ts.DiagnosticCategory.Error), []);
 
-// Only the state used by the audited reuse path is represented here.
 interface Evidence { status: string; marker: string }
 interface Artifacts {
   output: string;
@@ -75,7 +72,6 @@ async function exercise(compiled: string, scenario: string) {
       const latest = current.attempts.at(-1);
       if (!latest || latest.attemptId !== input.attemptId) throw new Error("stale attempt");
       if (current.status === "completed") {
-        // Mirrors assertCompatibleTerminalEvidence for the only two fields supplied here.
         for (const key of ["verification", "artifacts"] as const) {
           if (latest[key] !== undefined && input[key] !== undefined
             && JSON.stringify(latest[key]) !== JSON.stringify(input[key])) {
@@ -116,8 +112,6 @@ async function exercise(compiled: string, scenario: string) {
     taskVerificationFingerprint: unexpected("taskVerificationFingerprint"),
     verifyTaskCandidate: unexpected("verifyTaskCandidate")
   };
-  // No import hook, require, process, timers, console, filesystem, network, Worker,
-  // or command capability is supplied to the audited product functions.
   type Input = {
     taskRuns: typeof taskRuns; taskRunId: string; workspaceRoot: string; ignore: string[];
     executor: () => never; executeAttempt: () => Promise<never>;
@@ -186,7 +180,6 @@ test("reused verification requires current ownership and compatible terminal evi
         } else {
           assert.ok(beforeResolution);
           assert.ok(afterResolution);
-          // Identical concurrent completion may be an idempotent no-op or append an event.
           const { revision: _beforeRevision, ...beforeState } = beforeResolution;
           const { revision: _afterRevision, ...afterState } = afterResolution;
           assert.deepEqual(afterState, beforeState);

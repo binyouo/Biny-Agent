@@ -3,8 +3,6 @@ import { Buffer } from "node:buffer";
 import { StringDecoder } from "node:string_decoder";
 import { BoundedUtf8Tail } from "../src/tools/shell/boundedUtf8Tail.js";
 
-// Independent, intentionally simple oracle for small pure-data fixtures: keep
-// whole Unicode scalars from the end until adding another exceeds the byte cap.
 function scalarTail(text: string, limit: number): string {
   const scalars = Array.from(text);
   let bytes = 0;
@@ -50,7 +48,6 @@ for (const limit of [16_385, 32_771]) {
   checkTrace(limit, ["F".repeat(limit), ...Array.from({ length: 24 }, () => "a中🙂".repeat(512)), "", "中"]);
 }
 
-// StringDecoder emits whole scalars even with arbitrary raw byte boundaries.
 for (const raw of [Buffer.from("A中🙂éZ"), Buffer.from([0xff, 0xe4, 0xb8, 0xad, 0xc0, 0x80]), Buffer.from([0xf0, 0x9f, 0x99])]) {
   for (let split = 0; split <= raw.length; split += 1) {
     const decoder = new StringDecoder("utf8");
@@ -65,7 +62,6 @@ for (const raw of [Buffer.from("A中🙂éZ"), Buffer.from([0xff, 0xe4, 0xb8, 0x
   checkTrace(7, oneByteChunks);
 }
 
-// Diagnostic newline depends on the retained tail, not whether raw bytes arrived.
 for (const [initial, limit, prefix] of [["中", 2, ""], ["x", 64, "\n"], ["", 64, ""]] as const) {
   const tail = new BoundedUtf8Tail(limit);
   tail.append(initial);
@@ -75,7 +71,6 @@ for (const [initial, limit, prefix] of [["中", 2, ""], ["x", 64, "\n"], ["", 64
   tail.append(text);
   assert.equal(tail.toString(), scalarTail(before + text, limit));
 }
-// A diagnostic can arrive before decoder.end; the pending replacement comes last.
 const decoder = new StringDecoder("utf8");
 const incomplete = Buffer.from([0xf0, 0x9f]);
 const diagnosticTail = new BoundedUtf8Tail(64);
@@ -90,8 +85,6 @@ assert.equal(diagnosticTail.toString(), "Command interrupted.\ufffd");
 assert.equal(diagnosticTail.retainedBytes, Buffer.byteLength(diagnostic) + 3);
 assert.equal(rawBytes > diagnosticTail.retainedBytes, false, "do not replace raw counters with encoded replacement bytes");
 
-// Outside the documented decoded-text contract, native encoding replaces lone
-// surrogates per chunk. It intentionally does not pair surrogates across chunks.
 const malformed = new BoundedUtf8Tail(8);
 malformed.append("\ud800");
 malformed.append("\udc00");

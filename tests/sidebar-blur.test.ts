@@ -1,4 +1,3 @@
-/** Real hook + DOM events; the clock only controls timer delivery, not layout logic. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { JSDOM } from "jsdom";
@@ -27,7 +26,6 @@ class ManualClock {
     return [...this.tasks.entries()].sort(([aId, a], [bId, b]) => a.due - b.due || aId - bId)[0];
   }
 
-  /** Deliver exactly one task so the zero-delay exit cleanup can be interrupted. */
   runNext(): void {
     const entry = this.next();
     assert.ok(entry, "expected a pending timer");

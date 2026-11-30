@@ -47,10 +47,8 @@ export class DesktopPreviewService {
     return { stopped: true };
   }
 
-  /** Stop waits for earlier starts to settle and close before admitting a later start. */
   private enqueue<T>(projectId: string, operation: () => Promise<T>): Promise<T> {
     const result = (this.operations.get(projectId) ?? Promise.resolve()).then(operation);
-    // A failed request must not poison subsequent operations for this project.
     const tail = result.then(() => undefined, () => undefined);
     this.operations.set(projectId, tail);
     void tail.then(() => {

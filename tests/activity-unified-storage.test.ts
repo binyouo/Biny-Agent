@@ -1,4 +1,3 @@
-/** Activity 和长期记忆必须共享 Agent 事实库，截图目录只保存图像。 */
 import assert from "node:assert/strict";
 import { access, mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";

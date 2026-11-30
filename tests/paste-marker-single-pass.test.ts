@@ -1,4 +1,3 @@
-// Parse dependency source only: never import or instantiate Editor/TUI.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync, realpathSync } from "node:fs";
@@ -63,7 +62,6 @@ function reviewedBody(text: string, mode: Mode): string {
 }
 
 function harness(body: string, entries: Entries) {
-  // No host functions, arrays, Maps, receivers or prototypes cross into the VM.
   const context = createContext(Object.create(null) as Record<string, unknown>, {
     codeGeneration: { strings: false, wasm: false },
   });
@@ -148,7 +146,6 @@ test("both callers preserve exact expansion input and Enter-only trim", () => {
   assert.deepEqual(tokens(results[0]?.initializer?.getText() ?? ""), tokens('this.expandPasteMarkers(this.state.lines.join("\\n")).trim()'));
 });
 
-// Optional local baseline bytes, never a baseline package import or remote URL.
 const baselinePath = process.env.BINY_PASTE_MARKER_BASELINE;
 if (baselinePath) {
   assert.ok(isAbsolute(baselinePath));

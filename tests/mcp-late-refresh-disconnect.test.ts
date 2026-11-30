@@ -13,8 +13,6 @@ const config = configSchema.parse({ ...defaultConfig, extensions: { ...defaultCo
 const definition = (name: string): Tool => ({ name, inputSchema: { type: "object", properties: {} } });
 type ListResult = { tools: Tool[] } | { error: string };
 
-// Replace only the external transport. The real SDK owns pending requests and
-// notification dispatch; all host transitions use public operations.
 function fakeServer(holdPrompts = false) {
   const connections: Array<{ transport: StreamableHTTPClientTransport; lists: number; calls: number; closes: number }> = [];
   const state = { holdList: false, tools: [definition("original")] };
@@ -44,8 +42,6 @@ function fakeServer(holdPrompts = false) {
       else finish({ tools: structuredClone(state.tools) });
     } else if (message.method === "tools/call") {
       connection.calls += 1;
-      // An individual HTTP send can reject without transport onclose firing.
-      // This leaves the concurrent tools/list request pending in the real SDK.
       throw new Error("transport closed during fixture tool dispatch");
     } else if (message.method === "prompts/list") finishPrompts = () => reply(this, message, { prompts: [] });
     else throw new Error(`Unexpected MCP request: ${message.method}`);

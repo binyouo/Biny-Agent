@@ -1,4 +1,3 @@
-/** 问候活动引用保留时间与应用身份，并区分焦点记录和阅读行为。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";

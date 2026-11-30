@@ -38,7 +38,6 @@ async function fixture() {
     create(id: string) {
       store.create({ automationId: id, name: id, triggerType: "once", schedule: {},
         executionTemplate: { prompt: "Inert retry persistence test" } });
-      // Isolate existing-fire discovery from planned-fire creation.
       authority.databaseHandle().prepare("UPDATE automations SET next_fire_at = NULL WHERE automation_id = ?").run(id);
     },
     async reopen() {
@@ -115,17 +114,14 @@ await test("deferred retry instants and pending schedule instants share chronolo
     const ids = new Map<string, string>();
     for (const [id, retryAt] of times) {
       f.create(id);
-      // Original identity order deliberately disagrees with retry eligibility.
       const fire = f.store.forceFire(id, id === "early" ? "2035-06-12T23:00:00.000Z" : "2030-01-01T00:00:00.000Z");
       ids.set(id, fire.fireId);
       assert.ok(f.store.claimFire(fire.fireId));
       f.store.deferFire(fire.fireId, new Date(retryAt));
-      // Preserve offset representations at the durable boundary.
       f.authority.databaseHandle().prepare("UPDATE automation_pending_fires SET retry_at = ? WHERE fire_id = ?").run(retryAt, fire.fireId);
     }
     f.create("pending");
     const pending = f.store.forceFire("pending", "2035-06-12T10:00:00.123Z");
-    // Pending eligibility must ignore a stale retry deadline.
     f.authority.databaseHandle().prepare("UPDATE automation_pending_fires SET retry_at = ? WHERE fire_id = ?")
       .run("2035-06-13T00:00:00.000Z", pending.fireId);
     await f.reopen();

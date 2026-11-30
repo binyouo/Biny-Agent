@@ -8,8 +8,6 @@ import { compileFunction } from "node:vm";
 import ts from "typescript";
 import { z } from "zod";
 
-// Run only the actual bounded reader and persistence method. Do not import the
-// coordinator's runtime graph or start a Host, session, provider or Code Mode VM.
 const skillSource = await fs.readFile(new URL("../src/extensions/skills.ts", import.meta.url), "utf8");
 const coordinatorSource = await fs.readFile(new URL("../src/agent/toolExecutionCoordinator.ts", import.meta.url), "utf8");
 const redactionSource = await fs.readFile(new URL("../src/session/toolArgumentRedaction.ts", import.meta.url), "utf8");

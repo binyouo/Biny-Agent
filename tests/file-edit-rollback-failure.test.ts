@@ -1,4 +1,3 @@
-/** Preserve uncertain delete/move side effects when rollback cannot be confirmed. */
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -43,7 +42,6 @@ async function fixture(run: (root: string, recorder: SessionRecorder, coordinato
     await fs.rm(directory, { recursive: true, force: true });
   }
 }
-
 
 function failure(message: string): NodeJS.ErrnoException {
   return Object.assign(new Error(message), { code: "EIO" });

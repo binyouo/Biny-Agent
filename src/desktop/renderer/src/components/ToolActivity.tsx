@@ -1,10 +1,4 @@
 import { ScriptToolDetails } from "./chat/ScriptToolDetails.js";
-/**
- * 工具调用详情体（headless）。
- *
- * 活动段里工具动宾行内嵌的完整详情：权限询问、命令日志、文件变更、diff、网页搜索、
- * 通用 IN/OUT 卡与错误输出。折叠行/标题由活动段的活动行承载，这里只渲染正文。
- */
 import React, { memo, useEffect, useMemo, useRef, useState } from "react";
 import { permissionPresentation } from "../../../../permission/presentation.js";
 import { isFullYesConfirmation } from "../../../../permission/confirmation.js";
@@ -77,7 +71,6 @@ export const ToolActivityDetail = memo(function ToolActivityDetail({ projectId, 
   );
 });
 
-/** 授权与工具详情并列，折叠日志时仍可操作授权。请求切换时重置提交状态。 */
 export function ToolPermission({ tool, onResolvePermission }: {
   tool: TimelineTool;
   onResolvePermission(requestId: string, result: PermissionResult): Promise<void>;
@@ -110,7 +103,6 @@ function PermissionRequest({ tool, onResolvePermission }: {
   return <PermissionCard error={resolutionError} disabled={resolving} permission={optimisticResult && !tool.permission!.resolved ? { ...tool.permission!, ...optimisticResult, resolved: true } : tool.permission!} onResolve={resolve} />;
 }
 
-// 「Command exited with code N.」只是退出码徽标的复读，不单独成段。
 function meaningfulError(tool: TimelineTool, command: TimelineCommand | undefined): string | undefined {
   if (!tool.error) return undefined;
   if (command?.exitCode !== undefined && /^Command exited with code \d+\.$/.test(tool.error)) return undefined;
@@ -249,7 +241,6 @@ function resolvedPermissionLabel(action: PermissionAction | undefined, approved:
   return approved ? "已允许" : "已拒绝";
 }
 
-/** 参数与结果分区，流式输出继续使用有界预览与按需完整复制。 */
 function CommandLog({ tool, command, error, status }: { tool: TimelineTool; command: TimelineCommand; error?: string; status: TimelineTool["status"] }): React.JSX.Element {
   const scrollRef = useRef<HTMLPreElement>(null);
   const followOutput = useRef(true);
@@ -376,7 +367,6 @@ function ToolPayload({ tool, onPreviewFile }: { tool: TimelineTool; onPreviewFil
   const progress = tool.updates.filter((update) => update.text).map((update) => update.text).join("\n");
   const display = tool.display;
   if (display?.kind === "file_io") {
-    // 文件正文保留按扩展名的语法高亮与行号。
     const resultPreview = fileToolResult(tool.result);
     const path = display.path ?? tool.path;
     return (
@@ -390,7 +380,6 @@ function ToolPayload({ tool, onPreviewFile }: { tool: TimelineTool; onPreviewFil
       </section>
     );
   }
-  // 参数与结果分区，运行时在结果区展示进度。
   const images = toolResultImages(tool.result);
   const output = (images ? images.caption : toolResultText(tool.result)) ?? (progress || undefined);
   if (output === undefined) return <></>;
@@ -453,7 +442,6 @@ function analyzeDiff(diff: string): DiffInfo {
 }
 
 function diffLines(diff: string): DiffLineData[] {
-  // Classify before display truncation, retaining the original text (including CR).
   const rawLines = diff.split("\n");
   return Array.from(classifyDiffLines(diff.replace(/\r\n/gu, "\n")), (entry, index) => {
     const text = rawLines[index]!;

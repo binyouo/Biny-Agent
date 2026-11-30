@@ -1,6 +1,5 @@
 import Foundation
 
-/// 窗口号会被系统复用；异步帧必须同时匹配本次会话的 lease。
 final class MirrorSessions {
     struct Session {
         let windowID: Int

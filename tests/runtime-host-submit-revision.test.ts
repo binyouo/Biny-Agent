@@ -1,7 +1,6 @@
 import { RuntimeHostExecution } from "../src/runtime/host/composition.js";
 import { readyHostClient } from "./helpers/readyHostClient.js";
 import { createHostTestStores } from "./helpers/hostStores.js";
-/** Only an explicit pre-admission CAS rejection permits one same-owner send retry. */
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import net from "node:net";
@@ -28,7 +27,6 @@ type Scenario = "retry" | "second-conflict" | "competing-run" | "busy" | "mainte
 async function fixture(t: TestContext, scenario: Scenario, rewriteRejection?: (result: Record<string, unknown>) => void) {
   let revision = 21; let kind: "idle" | "runs" | "maintenance" = "idle"; let admitted = 0; let writerChecks = 0;
   const requests: HostRequestFrame[] = [];
-  // 客户端输入必须走 submitUserPrompt，才能先投递暂停保留的排队消息；submitPrompt 留给自动化与目标回合。
   const runtime = { getSnapshot: () => snapshot(revision, kind), subscribe: () => () => undefined,
     submitPrompt: () => { throw new Error("Client prompts must use submitUserPrompt."); },
     submitUserPrompt: (_input: string, _attachments: unknown, ids: { runId: string; messageId: string }) => {
@@ -39,8 +37,6 @@ async function fixture(t: TestContext, scenario: Scenario, rewriteRejection?: (r
     admitted += 1;
     return { ...ids, completion: new Promise(() => undefined) };
   } } as unknown as InteractiveRuntimeHandle;
-  // The real Host run.submit route, CAS assertion and admission wrapper execute.
-  // Persistence/writer acquisition is counted, not replaced by a second CAS implementation.
   const commands = await createHostTestStores() as unknown as CommandRuntime;
   const server = new RuntimeHostServer(runtime, commands, registration, { close: async () => undefined }, async () => { throw new Error("Unexpected session runtime creation in this fixture."); });
   const execution = new RuntimeHostExecution(server, runtime, commands, registration, async () => { throw new Error("Unexpected creation"); });
@@ -171,7 +167,6 @@ for (const [name, rewrite] of [
 test("new Host pre-admission marker preserves the old client's generic error text", async (t) => {
   const f = await fixture(t, "retry");
   try {
-    // The old client sent this admission once and returned its operation result.
     const legacy = f.client as unknown as { request(operation: string, payload: unknown): Promise<{ accepted: boolean; revision: number; reason?: string; errorCode?: string; errorData?: unknown }> };
     const result = await legacy.request("run.submit", { sessionId: "target", input: "old client", expectedRevision: 21, runId: "legacy-run", messageId: "legacy-message", turnId: "legacy-turn", writeIntent: true });
     assert.equal(result.accepted, false);

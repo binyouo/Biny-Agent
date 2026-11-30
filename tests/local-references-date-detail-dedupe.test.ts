@@ -1,4 +1,3 @@
-/** 日期详情按会话内消息 ID 去重，优先 canonical 内容及时间，再应用日期范围和结果上限。 */
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";

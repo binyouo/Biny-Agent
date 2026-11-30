@@ -107,7 +107,6 @@ try {
         handle.stat = new Proxy(handle.stat, {
           async apply(target, receiver, parameters: unknown[]) {
             checks++;
-            // openSessionHandle validates once, then the reader checks before/after lookup.
             if (checks === 3) await fs.appendFile(file, row({ type: "assistant_message", content: "arrived during read" }));
             return await Reflect.apply(target, receiver, parameters);
           }

@@ -1,4 +1,3 @@
-/** Native events are queued after play() changes paused; audio control state is synchronous. */
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import React from "react";

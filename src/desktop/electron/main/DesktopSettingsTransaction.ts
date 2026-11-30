@@ -1,12 +1,3 @@
-/**
- * Desktop 设置页的跨存储事务协调器。
- *
- * Desktop 偏好、全局 config 与聊天 catalog 各自已有原子写和 CAS，但没有共同的数据库事务。
- * 这里用单进程 mutex 做 prepare/commit 串行化，用不含凭据正文和自定义指令的 journal 记录
- * 分段进度；受限恢复 payload 保存脱敏的临时版本，即时失败和崩溃恢复都按
- * chat -> config -> preferences 补偿。任何 revision 或文件绑定无法证明时必须返回
- * recovery_required，绝不猜测覆盖。
- */
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { constants, promises as fs, type Stats } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
@@ -83,7 +74,6 @@ export interface DesktopSettingsJournal {
   id: string;
   projectId: string;
   createdAt: string;
-  /** 敏感设置正文放在单独的 0600 临时版本；journal 只绑定文件名和内容哈希。 */
   recoveryPayload?: DesktopSettingsRecoveryPayloadReference;
   segments: {
     preferences: {
@@ -91,7 +81,6 @@ export interface DesktopSettingsJournal {
       state: SegmentState;
       before: DesktopPreferenceSnapshot;
       after: DesktopPreferenceSnapshot;
-      /** 补偿会推进 revision；记录复读快照才能在清 journal 前崩溃后确认回滚已完成。 */
       rollback?: DesktopPreferenceSnapshot;
     };
     config: {
@@ -113,10 +102,6 @@ export interface DesktopSettingsJournal {
   };
 }
 
-/**
- * 事务只依赖设置读写契约，不依赖 DesktopAgentManager 的运行时实现细节。
- * 这个窄接口也让逐段故障注入可以覆盖状态机，而无需启动 Electron/Runtime Host。
- */
 export interface DesktopSettingsTransactionAgents {
   hasRunningTasks(): boolean;
   settingsConfigRevision(projectId: string): Promise<string>;
@@ -145,7 +130,6 @@ export interface DesktopSettingsTransactionAgents {
   ): Promise<"not_needed" | "completed" | "failed">;
   rollbackSettingsChat(prepared: PreparedDesktopSettingsChat): Promise<"not_needed" | "completed" | "failed">;
   consumeSettingsCredentials(handles: string[]): void;
-  /** 仅在复读验证和 journal 清理完成后触发；实现方不得让派生任务失败反向影响事务。 */
   settingsCommitted?(prepared: PreparedDesktopSettingsConfig): void;
 }
 
@@ -157,10 +141,6 @@ export class DesktopSettingsTransaction {
     private readonly agents: DesktopSettingsTransactionAgents
   ) {}
 
-  /**
-   * 主进程开放窗口和 IPC 前先跑一次恢复。这里返回状态而不是抛错：无法自动判定时仍要让
-   * 用户进入设置页查看恢复提示，但后续所有工作入口会由 assertRuntimeReady 拒绝。
-   */
   async recoverAtStartup(): Promise<DesktopSettingsPendingRecovery | undefined> {
     return await this.runExclusive(async () => await this.recoverPendingJournal());
   }
@@ -172,7 +152,6 @@ export class DesktopSettingsTransaction {
     });
   }
 
-  /** recovery_required 是全局配置状态，不允许在一致性恢复前启动任何新工作。 */
   async assertRuntimeReady(): Promise<void> {
     await this.runExclusive(async () => {
       const pendingRecovery = await this.recoverPendingJournal();
@@ -282,8 +261,6 @@ export class DesktopSettingsTransaction {
           journal.segments.chatMetadata.state = "committed";
           await this.writeJournal(journal);
         }
-        // 选择不改变目录或能力；复读版本证明候选已落盘后，只返回这次选择。
-        // 若偏好被其它入口更新，仍返回完整快照，避免新 revision 配上旧偏好。
         const savedPreferences = this.state.settingsPreferences();
         const modelSelection: DesktopSettingsModelSelectionReceipt | undefined = isAuxiliaryModelSelection(input)
           && preparedConfig && samePreferences(savedPreferences, preferences) ? {
@@ -327,9 +304,7 @@ export class DesktopSettingsTransaction {
           this.agents.consumeSettingsCredentials(preparedConfig.credentialHandles);
           try {
             this.agents.settingsCommitted?.(preparedConfig);
-          } catch {
-            // 索引重建等派生任务不属于设置事务；提交已验证成功，不能再伪装成保存失败。
-          }
+          } catch {}
         }
         if (preferencesOnly) return { status: "committed", journalId: journal.id, appliedFields,
           preferences: this.preferenceReceipt(projectId) };
@@ -346,7 +321,6 @@ export class DesktopSettingsTransaction {
           modelSelection
         };
       } catch (error) {
-        // 初始 journal 都没落下且任何分段都未触碰时，没有需要恢复的外部状态。
         if (!journalPersisted && !preferencesCommitted && !configAttempted && !chatAttempted) {
           await this.deleteRecoveryPayload(journal).catch(() => undefined);
           return {
@@ -416,7 +390,6 @@ export class DesktopSettingsTransaction {
   }): Promise<boolean> {
     let complete = true;
     if (options.chatAttempted && options.preparedChat) {
-      // CAS 在写入前失败，当前聊天元数据不属于本事务，不能拿候选 revision 去覆盖它。
       if (options.failure instanceof SessionCatalogConflictError) {
         options.journal.segments.chatMetadata.state = "rolled_back";
         options.journal.segments.chatMetadata.rollbackRevision = options.failure.actualRevision
@@ -431,7 +404,6 @@ export class DesktopSettingsTransaction {
       }
     }
     if (options.configAttempted && options.preparedConfig) {
-      // saveVersioned 的 CAS 预检失败意味着候选配置从未写入；外部 revision 必须原样保留。
       if (options.failure instanceof ConfigRevisionConflictError) {
         options.journal.segments.config.state = "rolled_back";
         options.journal.segments.config.rollbackRevision = options.failure.actualRevision;
@@ -446,7 +418,6 @@ export class DesktopSettingsTransaction {
     }
     if (options.preferencesCommitted) {
       try {
-        // Only compensate our committed version, never a later successful preference edit.
         const restored = await this.state.restoreSettingsPreferences(
           options.journal.segments.preferences.before,
           options.journal.segments.preferences.after.revision
@@ -518,7 +489,6 @@ export class DesktopSettingsTransaction {
           journal.segments.chatMetadata.state = "committed";
           journalChanged = true;
         }
-        // 先把由内层 marker 推断出的提交状态写回外层，再清 Keychain 备份；两步之间崩溃仍可复读。
         if (journalChanged) await this.writeJournal(journal);
         if (journal.segments.config.included) {
           await this.agents.finalizeSettingsConfig(journal.projectId, journal.id);
@@ -559,7 +529,6 @@ export class DesktopSettingsTransaction {
       });
       if (payloadRecovery !== "not_applicable") return payloadRecovery;
 
-      // before==target 时 revision 本身没有方向；内层延迟 journal 的 status 提供提交/补偿证据。
       const preferencesAtBefore = samePreferences(preferences, journal.segments.preferences.before);
       const configSafelyAtBefore = !journal.segments.config.included
         || journal.segments.config.state === "pending"
@@ -582,7 +551,6 @@ export class DesktopSettingsTransaction {
         || preferencesRolledBack;
       if ((configSafelyAtBefore || sameRevisionConfigCanCompensate) && chatSafelyAtBefore && preferencesCanRestore) {
         if (journal.segments.config.included) {
-          // 先持久化补偿方向，再让内层恢复 before；内层清理后崩溃也不会重新落入同 revision 歧义。
           journal.segments.config.state = "rolled_back";
           journal.segments.config.rollbackRevision = config.revision;
           await this.writeJournal(journal);
@@ -604,7 +572,6 @@ export class DesktopSettingsTransaction {
           journal.segments.chatMetadata.state = "rolled_back";
           journal.segments.chatMetadata.rollbackRevision = chat?.metadataRevision;
         }
-        // 先把补偿证据持久化，再清理 journal；两步之间崩溃也能在下次启动确认。
         await this.writeJournal(journal);
         await this.deleteTransactionArtifacts(journal);
         return undefined;
@@ -615,10 +582,6 @@ export class DesktopSettingsTransaction {
     }
   }
 
-  /**
-   * 新事务的脱敏 payload 让跨段崩溃可以确定性补偿。先按实际 revision 判断每段仍在
-   * before/target，再逐段记录 rolling_back；任何外部第三方 revision 都立即 fail closed。
-   */
   private async tryRecoverWithPayload(options: {
     journal: DesktopSettingsJournal;
     preferences: DesktopPreferenceSnapshot;
@@ -841,7 +804,6 @@ export class DesktopSettingsTransaction {
       await handle.writeFile(serialized, "utf8");
       await handle.chmod(0o600);
       await handle.sync();
-      // link 不覆盖既有目标；随后移除临时名字，最终目标仍是单链接文件。
       await fs.link(temporary, target);
       await fs.unlink(temporary);
       await assertRecoveryFileBinding(target, handle, identity);
@@ -1334,7 +1296,6 @@ async function ensureRecoveryDirectory(journalPath: string): Promise<string> {
   if (stat.isSymbolicLink() || !stat.isDirectory()) {
     throw new Error("设置事务目录必须是真实目录。");
   }
-  // macOS 的 /var 是系统级 /private/var 别名；统一到 realpath 后再绑定具体文件。
   return await fs.realpath(directory);
 }
 

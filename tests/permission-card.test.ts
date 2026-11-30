@@ -1,4 +1,3 @@
-/** 授权阶段只显示一份操作内容，执行结果与批准状态分别展示。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";

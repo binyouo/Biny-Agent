@@ -31,8 +31,6 @@ function definition(name: string): Tool {
 
 type ListResult = { tools: Tool[]; nextCursor?: string } | { error: string };
 
-// The real SDK and host own request settlement, pagination and notifications.
-// Only the external transport is replaced, including disconnect delivery.
 function fakeServer(holdPrompts = false) {
   const connections: Array<{ transport: StreamableHTTPClientTransport; lists: number; closes: number }> = [];
   const state = { tools: [definition("first"), definition("second")], calls: [] as string[], results: [] as Array<ListResult | "hold"> };
@@ -77,8 +75,6 @@ function fakeServer(holdPrompts = false) {
   };
 }
 
-// SDK notification handlers and replies settle in microtasks; one event-loop
-// turn drains that known protocol work without using a timing-based sleep.
 const drainProtocol = async (): Promise<void> => { await new Promise<void>((resolve) => setImmediate(resolve)); };
 
 async function withRuntime(run: (fixture: {
@@ -245,7 +241,6 @@ for (const transition of ["reconnect", "disconnect", "close"] as const) {
   });
 }
 
-// 等待可选列表时仍可刷新工具；缓存必须保存启动结束时的最新目录。
 await test("startup completion caches the latest notified catalog", async () => {
   const fake = fakeServer(true);
   const cache = new McpToolCatalogCache();
@@ -278,7 +273,6 @@ await test("startup completion caches the latest notified catalog", async () => 
   }
 });
 
-// 根回合会刷新执行目录；仅在旧代理上直接调用无法发现断线后工具已从模型目录消失。
 await test("a new root turn discovers disconnected tools and reconnects only before dispatch", { timeout: 10_000 }, async () => {
   await withRuntime(async ({ commands, fake }) => {
     fake.connections[0]!.transport.onclose?.();

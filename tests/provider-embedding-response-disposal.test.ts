@@ -93,7 +93,6 @@ for (const wire of wires) {
       assert.equal(settled, true, "HTTP failure must settle without awaiting cleanup");
       await checked;
       assert.equal(tracked.cancellations(), 1);
-      // Node's test runner also fails if a rejected cleanup escapes as an unhandled rejection.
       await nextTurn();
     });
   }

@@ -1,9 +1,3 @@
-/**
- * Agent Graph durable supervisor。
- *
- * Graph 节点状态、intent claim 和监督检查点落在 SQLite；模型只负责执行节点
- * prompt，不能通过伪造普通用户消息改变 graph 状态。
- */
 import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import type { InteractiveRuntimeHandle } from "./InteractiveAgentRuntime.js";
@@ -247,7 +241,6 @@ export class GoalGraphStore {
     for (const node of nodes) readTaskDefinition(node.intent);
     const now = new Date().toISOString();
     return this.withGraphEvent({ eventId: `graph:${graphId}:draft:${revision + 1}`, sessionId, invocationId: graphId, runId: `graph:${graphId}`, turnId: `graph:${graphId}`, eventType: "graph.draft.updated", payload: { nodes, payload }, createdAt: now }, () => {
-      // 草稿从未派发，无执行历史；旧草稿全文保留在追加事件中。
       this.database.prepare("DELETE FROM graph_nodes WHERE graph_id = ?").run(graphId);
       for (const node of nodes) this.database.prepare("INSERT INTO graph_nodes (node_id, graph_id, node_key, status, dependencies_json, intent_json, revision) VALUES (?, ?, ?, 'pending', ?, ?, 0)")
         .run(randomUUID(), graphId, node.nodeKey, stringify(node.dependencies ?? []), stringify(node.intent));
@@ -290,7 +283,6 @@ export class GoalGraphStore {
 
   resumeGraph(graphId: string): GraphRecord {
     const graph = this.updateGraph(graphId, "running");
-    // 暂停/恢复使旧 revision 的 wake 过期；无 ready 节点的检查点也必须重新交付。
     this.queueCurrentSupervisorCheckpoint(graph);
     return graph;
   }
@@ -345,7 +337,6 @@ export class GoalGraphStore {
       this.database.prepare("UPDATE graphs SET replan_count = replan_count + 1, revision = revision + 1, updated_at = ? WHERE graph_id = ?").run(now, graphId);
       return this.requireGraph(graphId);
     });
-    // Add advances revision, so preserve an unresolved checkpoint even without ready work.
     this.queueCurrentSupervisorCheckpoint(updatedGraph);
     return updatedGraph;
   }
@@ -464,7 +455,6 @@ export class GoalGraphStore {
     });
   }
 
-  /** Async preparation must still own the current node claim before dispatch. */
   canDispatchClaim(claim: GraphClaim): boolean {
     this.assertOpen();
     return this.database.prepare(`
@@ -477,7 +467,6 @@ export class GoalGraphStore {
     `).get(claim.claimId, claim.claimToken, claim.graphId, claim.nodeId, this.authority.workspaceId) !== undefined;
   }
 
-  /** Release only a current scheduler claim with no durable dispatch evidence; keep pause intact. */
   releaseUndispatchedClaim(claim: GraphClaim, reason: string): boolean {
     this.assertOpen();
     const existing = this.database.prepare(`
@@ -494,8 +483,6 @@ export class GoalGraphStore {
         runId: `graph:${claim.graphId}`, turnId: `graph:${claim.graphId}`,
         eventType: "graph.node.recovered", payload: { graphId: claim.graphId, nodeId: claim.nodeId, claimId: claim.claimId, status: "ready", reason }, createdAt: now
       }, () => {
-        // All absence and ownership checks run under the authority's BEGIN IMMEDIATE.
-        // A fallback AgentRun is dispatch evidence even without a TaskRun or terminal result.
         const update = this.database.prepare(`
           UPDATE graph_nodes SET status = 'ready', revision = revision + 1
           WHERE graph_id = ? AND node_id = ? AND status = 'running' AND task_run_id = ?
@@ -523,8 +510,6 @@ export class GoalGraphStore {
     const graph = this.requireGraph(graphId);
     const node = graph.nodes.find((candidate) => candidate.nodeId === nodeId);
     if (!node) throw new Error("Graph node does not exist.");
-    // 取消、失败或已完成的 Graph 不接受旧 AgentRun 的晚到结果；否则旧结果会把
-    // cancelled 节点重新写成 completed，并进一步恢复整个 Graph 的终态。
     if (isGraphTerminal(graph.status) || node.status !== "running") return graph;
     const now = new Date().toISOString();
     this.withGraphEvent({
@@ -546,7 +531,6 @@ export class GoalGraphStore {
     return this.requireGraph(graphId);
   }
 
-  /** task.approve 复用 TaskRun 闭环后，由 Graph 自己补齐唯一的节点投影。 */
   projectTaskClosure(taskRunId: string, result: TaskClosureResult): GraphRecord | undefined {
     const row = this.database.prepare(`
       SELECT graph_id, node_id FROM graph_nodes
@@ -566,10 +550,7 @@ export class GoalGraphStore {
     return this.completeNode(graphId, nodeId, "failed", { error: result.reason, verification: result.evidence }, taskRunId);
   }
 
-  /** Host 启动时回收上一个进程留下的 running claim，避免 Graph 永久停滞。 */
   recoverRunningNodes(taskRuns: DurableTaskRunStore): void {
-    // Paused graphs never dispatch at startup. Only their provably undispatched
-    // scheduler claims can be released so a later explicit resume is not stranded.
     const pausedClaims = this.database.prepare(`
       SELECT claim.claim_id, claim.graph_id, claim.node_id, claim.intent_fingerprint,
              claim.claim_token, claim.status, claim.claimed_at
@@ -588,17 +569,13 @@ export class GoalGraphStore {
         const closureRequired = Boolean(definition?.verification || definition?.review || definition?.reportOnly);
         if (task?.status === "blocked" && (attempt?.failure as { failureClass?: string } | undefined)?.failureClass === "worker_interrupted") continue;
         if (task?.status === "needs_approval") {
-          // 权限等待已经持久化；保留 running 节点与 claim，等待 task.approve 精确恢复同一 Attempt。
           continue;
         }
         if (task?.status === "verifying") {
-          // 候选产物或报告已经落盘，退回 ready 后只恢复闭环；不得把模型完成事件当作验收通过。
           this.recoverNode(graphId, node.nodeId, "ready", "Resuming persisted candidate verification after Host restart.", node.taskRunId);
           continue;
         }
         if (closureRequired && terminalStatus === "completed") {
-          // TaskRun 已有证据或报告，但进程可能在 Graph 投影前退出。
-          // 先退回 ready，由共享闭环核对持久产出；验收任务还需重新核对指纹。
           this.recoverNode(graphId, node.nodeId, "ready", "Reconciling persisted TaskRun verification after Host restart.", node.taskRunId);
           continue;
         }
@@ -606,9 +583,7 @@ export class GoalGraphStore {
           if (task && !isTaskRunTerminal(task.status)) {
             try {
               taskRuns.transition(task.taskRunId, recoveredTaskStatus(terminalStatus), { attemptId: attempt?.attemptId });
-            } catch {
-              // Graph recovery must remain fail-closed if a concurrent task update won the race.
-            }
+            } catch {}
           }
           this.completeNode(graphId, node.nodeId, recoveredNodeStatus(terminalStatus), { recovered: true, terminalStatus }, node.taskRunId);
           continue;
@@ -701,7 +676,6 @@ export class GoalGraphStore {
   }
 
   listGraphEvents(graphId: string, options: { afterSequence?: number; limit?: number } = {}): ReturnType<RuntimeEventAuthority["readEvents"]> {
-    // 节点结果以 TaskRun 为 runId，但保留 graph turnId；同时保留旧 runId 查询中的 task.created。
     return this.authority.readEvents({ afterSequence: options.afterSequence, limit: options.limit, runOrTurnId: "graph:" + graphId });
   }
 
@@ -732,7 +706,6 @@ export class GoalGraphStore {
     });
   }
 
-  /** 把 running 节点退回 ready/blocked 并放弃当前 claim；Host 重启回收与 supervisor 的 busy 重试共用。 */
   recoverNode(graphId: string, nodeId: string, status: "ready" | "blocked", reason: string, taskRunId?: string): GraphRecord {
     const graph = this.requireGraph(graphId);
     const node = graph.nodes.find((candidate) => candidate.nodeId === nodeId);
@@ -779,7 +752,6 @@ export class GoalGraphStore {
     this.database.prepare("UPDATE graphs SET revision = revision + 1, updated_at = ? WHERE graph_id = ?").run(now, graphId);
   }
 
-  /** 展示与调度共享同一检查点定义，审批事实只读取 TaskRun，不复制到节点状态。 */
   supervisorCheckpoint(graph: GraphRecord): SupervisorCheckpoint | undefined {
     if (graph.status !== "running") return undefined;
     const current = currentGraphNodes(graph);
@@ -884,7 +856,6 @@ export class GraphSupervisor {
     this.requestTick();
   }
 
-  /** Host 写操作、工具完成及会话恢复空闲时唤醒；合并同一批通知，不维护另一份队列。 */
   requestTick(): void {
     if (!this.started || this.stopped || this.scheduled) return;
     this.scheduled = setImmediate(() => {
@@ -913,7 +884,6 @@ export class GraphSupervisor {
 
   private async scan(): Promise<void> {
     const store = this.options.getStore();
-    // Reconcile committed reports before wakes; never replay a Worker or unpause a graph.
     const tasks = this.options.getTaskRuns();
     if (tasks) {
       for (const graphId of store.listRunningGraphIds()) {
@@ -921,7 +891,6 @@ export class GraphSupervisor {
         for (const node of graph.nodes) {
           if (node.status !== "running" || node.taskRunId === undefined) continue;
           const task = tasks.get(node.taskRunId);
-          // A paused restart may retain a running node after its TaskRun failed.
           if (task?.status === "failed") {
             const current = store.getGraph(graphId);
             const owner = current?.nodes.find((candidate) => candidate.nodeId === node.nodeId);
@@ -949,8 +918,6 @@ export class GraphSupervisor {
         }
       }
     }
-    // 先交付已有检查点，再派发新工作；否则独立 ready 节点会推迟审批通知，
-    // 甚至不断推进 revision，使等待交付的监督唤醒过期。繁忙会话仍跳过，不抢 writer。
     for (const wake of store.listSupervisorWakes()) {
       if (this.active || this.stopped) return;
       if (!wake.sessionId || !wake.runId || !wake.checkpoint || wake.graphRevision === undefined) {
@@ -1013,7 +980,6 @@ export class GraphSupervisor {
         continuationSource: `plan-wake:${wake.wakeId}:recovery`
       });
       if (!recovered) {
-        // 没有可证明的 TurnStore 断点时不能新开一轮覆盖未知工具副作用。
         store.finishSupervisorWake(wake.wakeId, "blocked");
         return;
       }
@@ -1055,7 +1021,6 @@ export class GraphSupervisor {
         store.releaseUndispatchedClaim(claim, "Graph preparation stopped before dispatch.");
         return;
       }
-      // runtime 忙于交互会话或其他 run 不是节点执行失败：退回 ready，等后续 tick 重新 claim。
       if (runtime.getSnapshot().state.kind !== "idle") {
         store.recoverNode(graphId, node.nodeId, "ready", "Runtime is busy; node execution deferred.");
         return;
@@ -1086,8 +1051,6 @@ export class GraphSupervisor {
         parentRunId
       });
       taskRunId = durableTaskRunId;
-      // Worker 和验收也会向原会话写审计事件，必须持有同一维护锁/lease。
-      // 不能仅用监督器的串行计数阻止第二个交互 writer。
       const result = await runtime.runExclusiveOperation("subagent", async (signal) => {
         const cancel = (): void => { taskCommands.cancelTaskRun(durableTaskRunId, "Plan execution cancelled."); };
         signal.addEventListener("abort", cancel, { once: true });
@@ -1102,13 +1065,10 @@ export class GraphSupervisor {
       store.projectTaskClosure(durableTaskRunId, result);
       return;
     } catch (error) {
-      // Rejected preparation obeys the same ownership boundary as fulfillment.
       if (preparing && (this.stopped || !store.canDispatchClaim(claim))) {
         store.releaseUndispatchedClaim(claim, "Graph preparation stopped before dispatch.");
         return;
       }
-      // 空闲检查之后仍可能撞上 busy 竞态（本地 submit 同步抛错、Host 经 completion 异步拒绝）；
-      // busy 一律退回 ready 重试，只有真实执行失败才允许把节点和 graph 判成 failed。
       if (isRuntimeBusyError(error)) {
         store.recoverNode(graphId, node.nodeId, "ready", "Runtime is busy; node execution deferred.");
         return;
@@ -1122,7 +1082,6 @@ export class GraphSupervisor {
       store.completeNode(graphId, node.nodeId, "failed", { error: message }, taskRunId);
     }
   }
-
 
 }
 
@@ -1212,7 +1171,6 @@ function isGraphTerminal(status: GraphStatus): boolean {
   return status === "completed" || status === "failed" || status === "blocked" || status === "cancelled";
 }
 
-/** InteractiveAgentRuntime/Host 在 runtime 忙时抛出的 admission 错误；busy 是可重试信号，不是执行失败。 */
 function isRuntimeBusyError(error: unknown): boolean {
   return error instanceof Error && error.message.includes("while the runtime is busy");
 }

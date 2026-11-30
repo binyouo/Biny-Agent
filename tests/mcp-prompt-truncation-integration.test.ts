@@ -1,5 +1,3 @@
-// CI integration only: real MCP protocol, wrapper, coordinator and persistence.
-// The configured HTTP transport is replaced with SDK in-memory links; no sockets.
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -26,7 +24,6 @@ test("ordinary prompt calls retain truncation evidence in model JSON and persist
   const servers: Server[] = [];
   let reply: GetPromptResult = { messages: [] };
   let calls = 0;
-  // Same transport-only adapter used by mcp-resource-reconnect-cancellation.
   mock.method(StreamableHTTPClientTransport.prototype, "start", async function (this: StreamableHTTPClientTransport) {
     const [clientTransport, serverTransport] = InMemoryTransport.createLinkedPair();
     const server = new Server({ name: "prompt-fixture", version: "1" }, { capabilities: { tools: {}, prompts: {} } });

@@ -1,4 +1,3 @@
-/** 原生输入框的补全范围与替换规则，始终保留光标两侧的正文。 */
 import type { DesktopComposerItem } from "./desktopSlashCommands.js";
 
 export interface PromptCompletion { start: number; end: number; query: string }
@@ -7,7 +6,6 @@ export function findPromptCompletion(value: string, start: number, end = start):
   if (start !== end || start < 0 || start > value.length) return undefined;
   const match = /(?:^|\s)\/([^\s/]*)$/u.exec(value.slice(0, start));
   if (!match) return undefined;
-  // 光标回到命令中间时仍替换完整词，不能把旧命令尾巴拼到新命令后面。
   const tail = /^\S*/u.exec(value.slice(start))?.[0] ?? "";
   if (tail.includes("/")) return undefined;
   return { start: start - (match[1]?.length ?? 0) - 1, end: start + tail.length, query: match[1] ?? "" };
@@ -24,7 +22,6 @@ export function replacePromptCompletion(value: string, range: PromptCompletion, 
   return { value: value.slice(0, range.start) + insertion + suffix, cursor: range.start + insertion.length };
 }
 
-/** 输入法确认优先于补全，补全优先于提交；Shift+Enter 始终保留原生换行。 */
 export function promptKeyAction(
   event: Pick<KeyboardEvent, "key" | "keyCode" | "isComposing" | "shiftKey" | "metaKey" | "ctrlKey" | "altKey">,
   composing: boolean,

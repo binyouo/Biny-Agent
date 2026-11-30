@@ -1,4 +1,3 @@
-/** 组件的公开标记验证附件名称、大小与操作，视觉效果由用户验收。 */
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";

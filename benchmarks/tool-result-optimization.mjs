@@ -1,4 +1,3 @@
-// pnpm exec electron benchmarks/tool-result-optimization.mjs /absolute/new-output-dir
 import { app } from "electron";
 import { register } from "tsx/esm/api";
 app.setName("Biny");

@@ -1,4 +1,3 @@
-/** 补全只替换光标所在命令，正文、选区与 URL 不应被误改；不执行界面自动化。 */
 import assert from "node:assert/strict";
 import { createElement, createRef } from "react";
 import { renderToStaticMarkup } from "react-dom/server";

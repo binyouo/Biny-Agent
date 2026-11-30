@@ -24,7 +24,6 @@ export function SettingsModelPicker({
   ariaLabel: string;
   disabled?: boolean;
   groups: readonly SettingsModelPickerGroup[];
-  /** 仅在快照明确解析了继承结果时提供，不用全局默认模型推测当前会话。 */
   inheritDetail?: string;
   inheritLabel?: string;
   onChange(value: string | undefined): void;
@@ -65,7 +64,6 @@ export function SettingsModelPicker({
   };
 
   useLayoutEffect(() => {
-    // 保留设置主题与详情层焦点边界，同时脱离页面滚动区的裁切。
     setPortalTarget(pickerRef.current?.closest<HTMLElement>(".settings-detail-layer, .settings-modal, dialog") ?? document.body);
   }, []);
 
@@ -218,7 +216,6 @@ export function SettingsModelPicker({
                       className={`settings-model-picker-option${selectedOption ? " is-selected" : ""}`}
                       disabled={option.disabled} key={option.value} onClick={() => choose(option.value)} role="option" type="button">
                       <span aria-hidden="true" className="settings-model-picker-option-check">{selectedOption ? <Icon name="check" size={14} /> : null}</span>
-                      {/* 详情悬停放在名称上，避免和能力徽标各自的说明叠在一起。 */}
                       <span className="settings-model-picker-option-copy" title={`${group.label} · ${option.label}${option.secondary ? ` · ${option.secondary}` : ""}${option.disabled ? " · 未配置" : ""}`}><strong>{option.label}</strong></span>
                       {option.capabilities ? <ModelCapabilityBadges capabilities={option.capabilities} /> : null}
                       {option.trailing || option.disabled ? <small className="settings-model-picker-option-trailing">{option.trailing ?? "未配置"}</small> : null}

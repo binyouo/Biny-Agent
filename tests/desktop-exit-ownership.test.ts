@@ -1,6 +1,5 @@
 import { readyHostClient } from "./helpers/readyHostClient.js";
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
-/** Desktop 全进程退出只断开客户端；常驻 Host 上的任务继续运行。 */
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { mkdtemp, } from "node:fs/promises";
@@ -107,7 +106,6 @@ try {
     assert.equal(requestPrompts.filter((prompt) => prompt.endsWith(input)).length, 1,
       "both held requests must execute the main turns before closing Desktop");
   }
-  // Opening a shared Session makes its snapshot visible to Desktop without transferring writer ownership.
   await manager.openSession(project.id, peerSession.sessionId);
 
   await manager.closeAll();
@@ -128,7 +126,6 @@ try {
   await peer.cancelRunRequest(desktopRun.runId, "cancelled", desktopRun.sessionId);
   await peer.waitForIdle(desktopRun.sessionId);
 
-  // 同一个 Desktop manager 保持观察连接，空闲 owner 仍应回收；再次发送才创建执行者。
   manager = new DesktopAgentManager(state, projects, configStore, () => undefined);
   await manager.toolCatalog(project.id);
   await peer.close();

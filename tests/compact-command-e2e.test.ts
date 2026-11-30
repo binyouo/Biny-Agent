@@ -64,7 +64,6 @@ try {
   await agent.runTask("Keep the unfinished task and verified sources.");
   const before = await replaySession(recorder.filePath);
 
-  // Given 一段真实落盘的对话，When 摘要引用缺失，Then 拒绝并保留消息与压缩边界。
   await assert.rejects(executeRuntimeCommand(runtime, services, "/compact", "desktop"), /invalid_evidence/u);
   const rejected = await replaySession(recorder.filePath);
   assert.deepEqual(rejected.messages, before.messages);
@@ -73,12 +72,11 @@ try {
   assert.deepEqual(events.map((event) => event.type), ["compact.started", "compact.failed"]);
   assert.deepEqual(runtime.getSnapshot().state, { kind: "idle" });
 
-  // When 同一命令收到有效来源摘要，Then 结果、checkpoint 与 replay 使用同一持久事实。
   invalidSummary = false;
   events.length = 0;
   const result = await executeRuntimeCommand(runtime, services, "/compact", "desktop");
   assert.deepEqual(result?.compaction, { outcome: "compacted" });
-  assert.match(result?.content ?? "", /Compacted 5 messages/u); // 用户、回答以及工作区、日期、工具说明快照。
+  assert.match(result?.content ?? "", /Compacted 5 messages/u);
   const replay = await replaySession(recorder.filePath);
   assert.equal(replay.messages.length, 0);
   assert.equal(replay.messageTree.length, 2);

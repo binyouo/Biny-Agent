@@ -1,4 +1,3 @@
-/** Pure source selection only: no App, React, runtime or storage imports. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";

@@ -1,4 +1,3 @@
-/** 桌面单实例启动参数只接受规范引用 URI 和匹配的项目身份。 */
 import assert from "node:assert/strict";
 import { parseDesktopReferenceLaunch } from "../src/desktop/electron/main/desktopReferenceLaunch.js";
 

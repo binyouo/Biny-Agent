@@ -6,8 +6,6 @@ import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { redactSecrets } from "../src/utils/redaction.js";
 
-// Extract only audited declarations: never import the CLI, config store, Host,
-// provider transport or credential backend. process.env below is a synthetic map.
 const file = ts.createSourceFile("image.ts", readFileSync(new URL("../src/cli/commands/image.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
 const names = ["providerApiKey", "isGeminiProvider", "safeImageError", "splitProviderModel", "enabledGeminiAlias", "resolveImageModel", "pickBestGeminiModel", "imageModelsCommand"];
 const declarations = names.map(name => {

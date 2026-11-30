@@ -1,4 +1,3 @@
-/** Composer 的发送、暂停和继续状态切换。 */
 import React from "react";
 import { ComposerActionButton } from "./ComposerActionButton.js";
 import { Icon } from "../Icon.js";
@@ -17,7 +16,6 @@ export function SendOrStopButton({
 }: {
   disabled: boolean;
   disabledReason?: string;
-  /** 编辑历史消息时提交会替换原消息并重新生成，运行中也不是排队。 */
   editing?: boolean;
   hasDraft: boolean;
   onSend(): void;
@@ -27,9 +25,7 @@ export function SendOrStopButton({
   resumePending?: boolean;
   stopPending: boolean;
 }): React.JSX.Element {
-  // 生成中始终保留暂停入口；出现新草稿时再并列显示排队发送。
   const showSend = !running || hasDraft;
-  // 暂停请求发出后运行态可能还要等待 provider/tool 收尾；这段时间仍要允许用户重试暂停。
   const sendLabel = resume ? (resumePending ? "正在继续上次任务" : "继续上次任务") : running ? (editing ? "保存并重新生成" : "加入队列") : "发送消息";
   const sendTooltip = disabledReason ?? (resume ? "任务已暂停，点击继续上次任务" : disabled
     ? "输入内容或附件后发送消息"

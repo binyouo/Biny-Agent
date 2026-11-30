@@ -2,12 +2,6 @@ import { SettingsVisionModel } from "./SettingsVisionModel.js";
 import { SettingsToolOptimization } from "./SettingsToolOptimization.js";
 import { SettingsImport } from "./SettingsImport.js";
 import { SettingsAppshots } from "./SettingsAppshots.js";
-/**
- * Desktop 设置中心。
- *
- * 设置壳只负责导航与页面装配；跨页草稿和补偿事务由 SettingsDraftProvider 统一管理。
- * 记忆 CRUD、连接测试、Cookie 与模型下载等一次性动作仍通过明确回调即时执行。
- */
 import { SettingsWebSearch } from "./SettingsWebSearch.js";
 import { SettingsPrivacy } from "./SettingsPrivacy.js";
 import { SettingsBrowser } from "./SettingsBrowser.js";
@@ -104,11 +98,6 @@ interface SettingsOverlayProps {
 
 export type SettingsTab = "Token 节省" | "导入" | "通用" | "聊天" | "模型" | "MCP 服务器" | "技能" | "插件" | "Computer History" | "记忆" | "网络搜索" | "浏览器" | "远程访问" | "Computer Use" | "Appshots" | "隐私脱敏" | "关于";
 
-/**
- * 侧栏按日常偏好、能力扩展、系统工具排序，不插分组标题。
- *
- * 外观与字体、工具模型和快速对话集中在通用页。
- */
 const settingsNav: Array<{ tab: SettingsTab }> = [
   { tab: "通用" },
   { tab: "模型" },
@@ -167,7 +156,6 @@ function SettingsOverlayScope(props: SettingsOverlayProps): React.JSX.Element {
   const [navigation, setNavigation] = useState(() => ({
     open: props.open, target: props.targetTab, tab: normalizeSettingsTab(props.targetTab)
   }));
-  // 在子页发起读取前确定新入口，避免重开独立页时先加载上次分页的数据。
   if (navigation.open !== props.open || navigation.target !== props.targetTab) {
     setNavigation({ open: props.open, target: props.targetTab,
       tab: props.open && props.targetTab ? normalizeSettingsTab(props.targetTab) : navigation.tab });
@@ -251,8 +239,6 @@ function SettingsOverlayContent({
   const runtimeBusy = sessionRunning || settingsDraft.snapshot?.hasRunningTasks === true;
   const [memoryVisited, setMemoryVisited] = useState(false);
   const [importVisited, setImportVisited] = useState(false);
-  // 技能/插件页每次挂载都会全量扫描所有 skill 与项目目录（还没有缓存），
-  // 所以和记忆页一样做成"首次进入挂载、之后常驻靠 hidden 切换"。
   const [extensionsVisited, setExtensionsVisited] = useState<{ skills: boolean; plugins: boolean }>({ skills: false, plugins: false });
   const [toast, setToast] = useState<{ message: string; icon?: "warning" }>();
   const [closeGuardOpen, setCloseGuardOpen] = useState(false);
@@ -276,7 +262,6 @@ function SettingsOverlayContent({
     const handleSelectKeys = (event: KeyboardEvent): void => {
       if (event.key !== "Escape" && event.key !== "Tab") return;
       if (!(event.target instanceof Element) || !event.target.closest(".desktop-settings-dialog select:open")) return;
-      // 原生 picker 比设置详情层更靠上；保留浏览器默认关闭/焦点行为，不让外层弹窗抢走按键。
       event.stopImmediatePropagation();
     };
     window.addEventListener("keydown", handleSelectKeys, true);
@@ -287,7 +272,6 @@ function SettingsOverlayContent({
     if (nextTab === "技能") setExtensionsVisited((current) => current.skills ? current : { ...current, skills: true });
     if (nextTab === "插件") setExtensionsVisited((current) => current.plugins ? current : { ...current, plugins: true });
   }, []);
-  // 由 Composer 直达模型设置时，在浏览器绘制前同步分页，避免先闪过上次打开的内容。
   useLayoutEffect(() => {
     if (!open) return;
     setToast(undefined);
@@ -331,7 +315,6 @@ function SettingsOverlayContent({
       if (closeRequest) await onResolveCloseRequest(closeRequest.requestId, "cancelled");
       return;
     }
-    // 改回旧基线不代表已发出的保存完成；与脏草稿一样等待事务结束后再确认关闭。
     const current = settingsDraftRef.current;
     if (current.dirtyCount > 0 || current.saveState === "saving" || current.saveState === "rolling_back" || current.saveState === "recovery_required") setCloseGuardOpen(true);
     else void discardAndClose();
@@ -582,10 +565,8 @@ function SettingsNavigation({ activeTab, open, targetTab, onSelectTab, onSearchR
   </>;
 }
 
-/** 搜索时整列卸载；悬停量测随列表挂载重新注册，不跟踪已脱离的旧节点。 */
 function SettingsNavList({ activeTab, onSelectTab }: { activeTab: SettingsTab; onSelectTab(tab: SettingsTab): Promise<void> }): React.JSX.Element {
   const navRef = useRef<HTMLElement>(null);
-  // 悬停底色在条目间弹簧滑动，与主侧栏会话列表同一套指针高亮；选中底色用共享 layoutId 跟随切页滑过去。
   const hover = useFluidHoverItems(navRef, "[data-settings-tab]");
   const reduceMotion = useReducedMotion() ?? false;
   return <nav aria-label="设置分类" className="settings-nav-list" ref={navRef} {...hover.handlers}>

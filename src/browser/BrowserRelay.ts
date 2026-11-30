@@ -1,4 +1,3 @@
-/** 本机扩展连接权威：令牌认证、多配置连接、限量请求与中断后不重放。 */
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { chmod, mkdir, readFile, writeFile } from "node:fs/promises";
@@ -51,12 +50,10 @@ export class BrowserRelay {
     this.port = address.port;
     try { await this.save(); }
     catch (error) { await this.close(); throw error; }
-    // ws ping/pong 仅检查连接存活，不重发任何浏览器动作。
     this.heartbeat = setInterval(() => {
       for (const connection of this.connections.values()) {
       if (!connection.alive) { connection.socket.terminate(); continue; }
       connection.alive = false; connection.socket.ping();
-      // 数据消息唤醒 MV3 worker；协议 ping 本身不触发 worker 的 message 事件。
       if (connection.name) connection.socket.send(JSON.stringify({ type: "heartbeat" }));
       }
     }, 20000);
@@ -68,7 +65,6 @@ export class BrowserRelay {
     return { running: this.server.listening, connected: browsers.length > 0, browsers };
   }
 
-  /** 仅显式配对操作使用；禁止写入日志、工具输出或普通状态。 */
   pairingUrl(): string { return `ws://127.0.0.1:${this.port}/relay?token=${this.token}`; }
 
   async disconnect(): Promise<void> {

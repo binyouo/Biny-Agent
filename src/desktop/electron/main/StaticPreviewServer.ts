@@ -1,4 +1,3 @@
-/** 为包含 HTML 的本地项目提供仅监听环回地址的静态预览；按真实路径隔离项目目录。 */
 import { randomBytes } from "node:crypto";
 import { constants, createReadStream, promises as fs, type ReadStream } from "node:fs";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
@@ -39,7 +38,6 @@ export class StaticPreviewServer {
     return current ? { url: current.url } : undefined;
   }
 
-  /** 文件面板使用独立端口；同一项目的多个 HTML 共享服务，但每次都校验目标文件。 */
   async htmlPreviewUrl(projectId: string, root: string, entry: string): Promise<{ url: string }> {
     if (!/\.html?$/iu.test(entry) || entry.split(/[\\/]/u).some((part) => part.startsWith("."))) throw new Error("只能预览项目内的 HTML 文件。");
     const realRoot = await fs.realpath(root);
@@ -51,7 +49,6 @@ export class StaticPreviewServer {
     return { url: url.href };
   }
 
-  /** URL 只暴露有限的随机凭据；请求时仍从当前项目重新解析路径。 */
   async getWorkspaceMediaUrl(projectId: string, relativePath: string, resolveFile: () => string): Promise<{ url: string; mimeType: string }> {
     if (this.disposed) throw new Error("媒体预览已关闭。");
     const request = { projectId, cancelled: false };
@@ -239,8 +236,6 @@ export class StaticPreviewServer {
 
 function inside(root: string, target: string): boolean {
   if (target !== root && !target.startsWith(`${root}${path.sep}`)) return false;
-  // Visible aliases must not bypass the same hidden-file policy as URL paths.
-  // Check relative to the canonical project root, not its possibly hidden parents.
   return !path.relative(root, target).split(path.sep).some(part => part.startsWith("."));
 }
 

@@ -1,5 +1,4 @@
 import { readyHostClient } from "./helpers/readyHostClient.js";
-/** 通过全局 biny 与真实 PTY，验证多个终端和一次性命令共享 Host 时的 Session 边界。 */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createServer, type ServerResponse } from "node:http";
@@ -32,7 +31,6 @@ const provider = createServer(async (request, response) => {
 await new Promise<void>((resolve) => provider.listen(0, "127.0.0.1", resolve));
 const address = provider.address();
 assert.ok(address && typeof address !== "string");
-// 默认从源码运行，方便 CI；本机跨目录验收显式使用编译后的全局 biny。
 const cli = process.env.BINY_TEST_GLOBAL_CLI === "1"
   ? { executable: "biny", args: [] }
   : { executable: process.execPath, args: [...process.execArgv, path.resolve("src/cli/index.ts")] };
@@ -114,7 +112,6 @@ try {
   assert.deepEqual((await client.listRuntimeSessions()).map((session) => session.sessionId).sort(), sessionsBeforeInvalidCommand,
     "非法子命令不得创建执行会话");
 
-  // 主 Session 此刻空闲；两个独立命令仍必须各自新建会话，不竞抢 primary。
   phase = "launch D and E";
   const firstRun = command(["run", "--json", "terminal-probe-D"]);
   const run = command(["run", "--json", "terminal-probe-E"]);
@@ -167,15 +164,13 @@ try {
       host: await hostDiagnostics()
     });
     for (const terminal of terminals) console.error(terminal.output.replace(/\u001b\[[0-?]*[ -/]*[@-~]/g, ""));
-  } catch {
-    // Diagnostic failures must not replace the original test failure.
-  }
+  } catch {}
   throw error;
 } finally {
   for (const terminal of terminals) if (!terminal.exited) terminal.pty.kill();
   await client?.close();
   if (hostPid !== undefined && hostPid !== process.pid) {
-    try { process.kill(hostPid, "SIGTERM"); } catch { /* Host 已退出。 */ }
+    try { process.kill(hostPid, "SIGTERM"); } catch {}
     await waitFor(() => {
       try { process.kill(hostPid!, 0); return false; } catch { return true; }
     });
@@ -229,7 +224,6 @@ async function waitFor(predicate: () => boolean): Promise<void> {
   }
 }
 
-/** Failure-only observations; never print the registration credential. */
 async function hostDiagnostics(): Promise<unknown> {
   const paths = runtimeHostPaths(root);
   let registration: unknown;

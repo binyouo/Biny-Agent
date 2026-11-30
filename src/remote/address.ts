@@ -1,6 +1,5 @@
 import { isConnectCode } from "./crypto.js";
 
-/** 内置的 Biny 中继；注册仍需要用户自己的中继令牌，令牌不随应用分发。 */
 export const binyRelayOrigin = "https://relay.biny.online";
 
 export function remoteRelayUrl(input: string): URL {
@@ -20,7 +19,6 @@ export function remotePairingUrl(relay: string, code: string): string {
 
 export interface RemotePairing { relay: string; code: string }
 
-/** 配对链接来自扫码、粘贴或系统深链，均视为外部输入：只接受 remotePairingUrl 生成的字段集合。 */
 export function parseRemotePairingUrl(input: string): RemotePairing {
   const invalid = new Error("配对链接无效，请在主机 Biny 的「设置 → 远程访问」中重新复制或扫码。");
   let url: URL;

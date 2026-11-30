@@ -1,8 +1,3 @@
-/**
- * Biny 自有 Agent Runtime 的基础协议。
- *
- * API 模型使用 LanguageModelV4；ModelStreamEvent 是界面与会话的展示事件。
- */
 import type { JsonSchema } from "../../tools/schema.js";
 import type { ToolNamespace } from "../../tools/types.js";
 import type { ActivityModelRuntime } from "../../activity/types.js";
@@ -26,7 +21,6 @@ export type AgentToolCallContent = {
   arguments: Record<string, unknown>;
   invalid?: boolean;
   viaToolCall?: true;
-  /** Gemini 签名覆盖原始参数字符串，包括空白。 */
   geminiArgumentsJson?: string;
   providerMetadata?: Record<string, unknown>;
 };
@@ -40,15 +34,10 @@ export type AgentMessage =
 export interface AgentUserMessage {
   role: "user";
   content: string | Array<AgentTextContent | AgentImageContent | AgentAudioContent>;
-  /** 仅宿主注入瞬态上下文时保存原文；清理和遥测不能靠用户可输入的文本标记识别来源。 */
   originalContent?: AgentUserMessage["content"];
-  /** 宿主追加的日期上下文；不能从用户可输入的正文标记推断。 */
   runtimeDateContext?: true;
-  /** 宿主状态快照，随模型历史保留，不作为用户输入或回合边界。 */
   runtimeContext?: string;
-  /** 这一轮实际用于表达的心境，随消息恢复，不替代用户原文。 */
   emotionSnapshot?: string;
-  /** 原始消息发送时间及当时记录的时区；独立于本轮当前时间和正文中的事件时间。 */
   sentAt?: string;
   sentAtTimeZone?: string;
   timestamp?: number;
@@ -70,7 +59,6 @@ export interface AgentToolResultMessage {
   toolName: string;
   content: AgentToolResultContent[];
   details?: unknown;
-  /** 已发送的有界模型投影；原始工具事实保留在 content/details。 */
   requestSnapshot?: { content: AgentToolResultContent[]; details?: unknown };
   isError?: boolean;
   timestamp?: number;
@@ -154,9 +142,7 @@ export interface AgentToolResult<TDetails = unknown> {
   content: AgentToolResultContent[];
   details?: TDetails;
   isError?: boolean;
-  /** Host classification for Code Mode recovery; never inferred from tool-provided details. */
   recoverableError?: boolean;
-  /** 当前工具批次完成后是否可以跳过下一次模型请求。 */
   terminate?: boolean;
   usage?: AgentUsage;
 }
@@ -196,7 +182,6 @@ export interface ModelStreamContext {
   tools: AgentTool[];
 }
 
-/** prompt 缓存标记协议：anthropic 用内容块 cacheControl 断言点，openai-compatible 用消息级 cache_control 字段。 */
 export type CacheMarkerProtocol = "anthropic" | "openai-compatible";
 
 export interface CacheMarkerPlan {
@@ -206,12 +191,10 @@ export interface CacheMarkerPlan {
 export interface ModelStreamOptions {
   signal?: AbortSignal;
   maxOutputTokens?: number;
-  /** 采样温度；undefined 时不写入请求体，跟随模型/provider 默认。 */
   temperature?: number;
   reasoning?: "off" | ReasoningEffort;
   providerOptions?: Record<string, unknown>;
   serviceTier?: "priority";
-  /** 按协议给稳定前缀打 prompt 缓存标记；undefined 时不下发标记。 */
   cacheMarkers?: CacheMarkerPlan;
   timeoutMs?: number;
   onRequestMetrics?: ModelRequestObserver;
@@ -223,22 +206,16 @@ export interface AgentModel {
   provider: string;
   providerAlias?: string;
   modelId: string;
-  /** 辅助文本请求在同一取消/超时边界内准备凭据，返回续期后的独立模型。 */
   prepareTextRequest?(signal?: AbortSignal): Promise<AgentModel>;
-  /** Pure, per-request capability projection; undefined reasoning means no supported override. */
   resolveTextReasoning?(requested: NonNullable<ModelStreamOptions["reasoning"]>): Pick<ModelStreamOptions, "reasoning" | "providerOptions">;
-  /** API 模型的唯一执行协议；ACP 外部 Agent 不提供此实例。 */
   vercelModel?: LanguageModelV4;
-  /** 与 Vercel 实例配套的模型级默认参数；调用方显式传入的辅助参数优先。 */
   vercelOptions?: {
     providerOptions?: Record<string, unknown>;
     maxOutputTokens?: number;
     timeoutMs?: number;
     maxRetries?: number;
   };
-  /** 只有 builtin-llama.cpp 才能在 v1 作为 Activity 的可信本地 runtime。 */
   runtime?: ActivityModelRuntime;
-  /** 这是显式元数据，不是由 provider 名称或 URL 推导出的结论。 */
   dataResidency?: ActivityDataResidency;
   supportsTools?: boolean;
   supportsVision?: boolean;
@@ -274,7 +251,6 @@ export type AgentEvent =
   | { type: "error"; error: string; fatal: boolean; reason?: "step_limit" };
 
 export interface AgentLoopTurnContext {
-  /** Transient logical provider-call identity for request-owned diagnostics. */
   requestId?: string;
   message: AgentAssistantMessage;
   toolResults: AgentToolResultMessage[];
@@ -293,21 +269,17 @@ export interface AgentLoopNextTurnSnapshot {
 
 export interface AgentLoopConfig {
   model: AgentModel;
-  /** 主 Agent 可直接把已解析的 Vercel provider model 交给 ToolLoopAgent。 */
   vercelModel?: LanguageModelV4;
   maxRetries?: number;
   tools: AgentTool[];
   modelOptions?: ModelStreamOptions;
-  /** 发现成功后，经当前权限范围解析可加载工具；不从模型提供的 schema 执行。 */
   resolveToolSearchTools?: (names: readonly string[]) => AgentTool[];
   maxSteps?: number;
-  /** 观察最终送入模型的上下文，不改变请求；每个 provider step 在剪枝后调用。 */
   onRequestContext?: (context: ModelStreamContext) => Promise<void> | void;
   beforeToolExecution?: (message: AgentAssistantMessage) => Promise<void> | void;
   transformContext?: (messages: AgentMessage[], signal?: AbortSignal) => Promise<AgentMessage[]>;
   getSteeringMessages?: () => Promise<AgentMessage[]>;
   getQueuedMessages?: () => Promise<AgentMessage[]>;
-  /** 在任何 step 完成通知或后续输入消费之前，提交该 step 的持久化事实。 */
   persistStep?: (context: AgentLoopTurnContext) => Promise<void>;
   shouldStopAfterTurn?: (context: AgentLoopTurnContext) => boolean | Promise<boolean>;
   prepareNextTurn?: (context: AgentLoopTurnContext) => Promise<AgentLoopNextTurnSnapshot | undefined>;

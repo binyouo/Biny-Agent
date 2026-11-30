@@ -1,4 +1,3 @@
-/** MCP OAuth 使用 SDK 的发现、PKCE 和令牌刷新；仅显式登录可以发起浏览器授权。 */
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { createServer, type Server } from "node:http";
 import { Client } from "@modelcontextprotocol/sdk/client";
@@ -57,7 +56,6 @@ export class McpOAuthProvider implements OAuthClientProvider {
   }
   async saveClientInformation(client: OAuthClientInformationMixed): Promise<void> {
     this.record = { ...await this.read(), client, redirectUrl: this.redirectUrl };
-    // 动态注册的信息与令牌一起提交，取消登录不会留下半套本地凭据。
   }
   async tokens(): Promise<OAuthTokens | undefined> { return this.interactive ? undefined : (await this.read()).tokens; }
   async credentialValues(): Promise<string[]> {
@@ -75,7 +73,6 @@ export class McpOAuthProvider implements OAuthClientProvider {
     const before = await this.store.get(this.account);
     if (this.invalidated) throw new Error("MCP 登录已经取消。");
     await this.store.set(this.account, JSON.stringify(this.record));
-    // Keychain 写入不能中断；取消须等写入结束后恢复原值，下一次登录才可以开始。
     if (this.invalidated) {
       if (before === undefined) await this.store.delete(this.account);
       else await this.store.set(this.account, before);
@@ -109,7 +106,6 @@ export class McpOAuthProvider implements OAuthClientProvider {
     const raw = await this.store.get(this.account);
     const record = raw ? JSON.parse(raw) as OAuthRecord : {};
     if (record.tokens) record.tokens = OAuthTokensSchema.parse(record.tokens);
-    // 旧凭据没有可信的授权服务器绑定，不能通过首次使用猜测 issuer。
     if ((record.tokens && !record.tokens.issuer?.trim()) || (record.client && !record.client.issuer?.trim())) {
       if (!this.interactive) throw new McpAuthRequiredError();
       this.record = {};
@@ -143,7 +139,6 @@ export class McpOAuthLogins {
   async start(config: McpServerConfig): Promise<McpOAuthLogin> {
     if (this.disposed) throw new Error("MCP 登录服务已关闭。");
     if (!this.store.persistent) throw new Error("当前平台没有持久化凭据存储，请使用环境变量或请求头认证。");
-    // 在占用回调端口前验证地址；普通连接不会注册 OAuth 客户端。
     new McpOAuthProvider(config, this.store);
     if (this.pending.size >= 8) throw new Error("同时等待的 MCP 登录过多，请取消已有登录。");
     const id = randomUUID();
@@ -217,7 +212,7 @@ export class McpOAuthLogins {
     const pending = this.pending.get(id);
     if (!pending) return;
     pending.cancel(reason); clearTimeout(pending.timer); pending.server.close();
-    try { await pending.commit; } catch { /* commit 已恢复取消前的凭据。 */ }
+    try { await pending.commit; } catch {}
     this.pending.delete(id);
   }
   async dispose(): Promise<void> { this.disposed = true; await Promise.all([...this.pending.keys()].map((id) => this.cancel(id))); }

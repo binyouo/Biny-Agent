@@ -38,8 +38,6 @@ async function repository(context: TestContext, operation: (store: CheckpointSto
 function freezeGitClock(context: TestContext, store: CheckpointStore): void {
   const commands = store as unknown as { git(args: string[], env?: NodeJS.ProcessEnv, input?: string): Promise<string> };
   const nativeGit = commands.git.bind(store);
-  // Inherited GIT_* variables are intentionally stripped. Control the external
-  // Git clock at its command boundary while still executing real commit-tree.
   context.mock.method(commands, "git", async (args: string[], env?: NodeJS.ProcessEnv, input?: string) =>
     await nativeGit(args, args[0] === "commit-tree" ? {
       ...env, GIT_AUTHOR_DATE: "2026-10-31T00:00:00Z", GIT_COMMITTER_DATE: "2026-10-31T00:00:00Z"
@@ -104,8 +102,6 @@ test("a pending publication protects its ref after another publisher expires the
   const pendingStore = await CheckpointStore.open(root);
   assert.ok(pendingStore);
   freezeGitClock(context, pendingStore);
-  // Only schedule the publication boundary. The original create, Git commands,
-  // index publication and cross-process lock implementations all execute.
   const scheduled = pendingStore as unknown as { appendIndexEntry(checkpoint: Checkpoint): Promise<void> };
   const append = scheduled.appendIndexEntry.bind(scheduled);
   let arrived!: () => void;

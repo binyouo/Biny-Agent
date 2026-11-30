@@ -1,4 +1,3 @@
-/** 导入附件经隔离暂存写入；失败不得删除已有文件或并发替换内容。 */
 import assert from "node:assert/strict";
 import crypto, { createHash } from "node:crypto";
 import { syncBuiltinESMExports } from "node:module";
@@ -22,7 +21,6 @@ async function fixture(t: TestContext) {
   t.after(async () => {
     t.mock.restoreAll();
     syncBuiltinESMExports();
-    // 导入的后台索引刷新仍会写目录；排空后才能还原环境并移除 fixture。
     await refreshSessionIndex(workspace);
     if (previous === undefined) delete process.env.BINY_AGENT_DIR;
     else process.env.BINY_AGENT_DIR = previous;
@@ -102,7 +100,6 @@ test("a staged file replaced before failure is preserved instead of deleted as a
   assert.equal(await fs.readFile(replaced, "utf8"), "concurrent replacement");
   assert.deepEqual(await listSessionFiles(f.workspace), []);
 });
-
 
 test("committed batch references are readable and re-exportable; parallel imports keep separate namespaces", async (t) => {
   const f = await fixture(t);
@@ -222,7 +219,6 @@ test("cleanup I/O failure retains owned files and reports uncertainty without ma
   assert.deepEqual(await fs.readFile(original!), f.bytes);
 });
 
-
 test("cleanup directory ownership I/O failure preserves primary cause and reports retained batch", async (t) => {
   const f = await fixture(t);
   const open = fs.open;
@@ -242,7 +238,6 @@ test("cleanup directory ownership I/O failure preserves primary cause and report
   assert.equal((await fs.readdir(f.directory)).length, 1);
   assert.deepEqual(await listSessionFiles(f.workspace), []);
 });
-
 
 test("new batch ownership read failure retains the unconfirmed directory with its location", async (t) => {
   const f = await fixture(t);

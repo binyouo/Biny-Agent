@@ -57,7 +57,6 @@ await test("two serial completed turns retain both user anchors in the last-four
     const events = await readEvents(fixture.recorder);
     assertExtraction(fixture, "origin-turn-1", [firstInput], events);
     assertExtraction(fixture, "origin-turn-2", [firstInput, secondInput], events);
-    // 自动提取的事实归属当前工作区；同一工作区的回合使用同一个作用域标识。
     const scopes = ["origin-turn-1", "origin-turn-2"].map((turnId) => fixture.captures.get(turnId)?.workspaceId);
     assert.match(scopes[0] ?? "", /^[A-Za-z0-9_-]+$/u);
     assert.equal(scopes[1], scopes[0]);
@@ -119,7 +118,6 @@ async function withFixture(t: TestContext, body: (fixture: Fixture) => Promise<v
       }
     }
   })();
-  // The runner also awaits this hook when its timeout wins the race with the body.
   t.after(cleanup);
   try {
     t.signal.throwIfAborted();
@@ -165,7 +163,6 @@ async function withFixture(t: TestContext, body: (fixture: Fixture) => Promise<v
         gate.entered.resolve(undefined);
         await gate.released.promise;
       }
-      // The summarizer below is a spy, so only the availability gate needs a fake.
       return {} as Awaited<ReturnType<AgentSession["getEmbeddingRuntime"]>>;
     };
     const captures = new Map<string, Extraction>();
@@ -231,7 +228,6 @@ async function run(fixture: Fixture, input: string, turnId: string): Promise<voi
 }
 
 async function settleMemoryTasks(fixture: Fixture): Promise<void> {
-  // Serialize the first two cases; the regression does not depend on a race.
   const pending = (fixture.agent as unknown as { pendingMemoryTasks: ReadonlySet<Promise<unknown>> }).pendingMemoryTasks;
   await waitWithSignal(Promise.allSettled([...pending]), fixture.signal);
 }
@@ -242,7 +238,6 @@ function waitWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T>
       signal.removeEventListener("abort", onAbort);
       reject(signal.reason);
     };
-    // Observe the underlying promise even if the signal is already aborted.
     void promise.then((value) => {
       signal.removeEventListener("abort", onAbort);
       resolve(value);

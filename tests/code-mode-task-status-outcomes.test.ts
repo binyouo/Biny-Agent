@@ -1,4 +1,3 @@
-/** A successful host status query returns child state as data, including failed children. */
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";

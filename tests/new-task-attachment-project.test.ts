@@ -1,4 +1,3 @@
-/** Real picker/Composer DOM with extracted App callbacks; only files, storage and IPC are synthetic. */
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { Socket } from "node:net";
@@ -289,8 +288,6 @@ for (const phase of ["bytes", "save", "settled"] as const) {
     await h.upload(phase);
     await h.choose("b");
     await h.settle();
-    // Dispatch through the real send button even on the old implementation, so the
-    // failing payload and target-root lookup are captured rather than inferred.
     await h.input("Draft B");
     await h.click("发送消息");
     assert.equal(h.sends.length, 1);
@@ -327,7 +324,6 @@ for (const projectId of ["a", "b"]) {
   });
 }
 
-
 test("an existing session keeps its workspace attachment and submission identity", { timeout: 15_000 }, async t => {
   const h = await fixture(t, "existing-a");
   await h.upload(); await h.click("打开 draft.txt"); await h.click("发送消息");
@@ -351,7 +347,6 @@ test("new-task reference search and selected relative reference details use B, n
   assert.deepEqual(h.reads, ["reference:b", "resolve:b:biny://file/shared.txt"]);
   assert.equal(h.document.querySelector(".inspector-reference-content")?.textContent, "Content from b");
 });
-
 
 for (const phase of ["bytes", "save"] as const) {
   test(`returning to A before ${phase} completion retains the pending file and text`, { timeout: 15_000 }, async t => {
@@ -380,7 +375,6 @@ test("a legacy reference without projectId still resolves in the current workspa
   assert.equal(h.document.querySelector(".inspector-reference-content")?.textContent, "Content from a");
 });
 
-
 test("retargeting does not reapply a consumed prefill over another project's draft", { timeout: 15_000 }, async t => {
   const h = await fixture(t);
   await h.choose("b"); await h.input("Existing B draft"); await h.choose("a");
@@ -389,7 +383,6 @@ test("retargeting does not reapply a consumed prefill over another project's dra
   assert.equal(h.textarea().value, "Existing B draft");
   await h.choose("a"); assert.equal(h.textarea().value, "Edited A draft");
 });
-
 
 test("new-task B keeps the workspace A capability catalog and MCP actions", { timeout: 15_000 }, async t => {
   const h = await fixture(t);

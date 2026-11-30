@@ -21,8 +21,6 @@ async function readSessionEventsIfStable(filePath: string): Promise<SessionEvent
   try {
     return await readSessionEvents(filePath);
   } catch (error) {
-    // Admission precedes asynchronous recorder writes. Only the bounded terminal
-    // poll may retry a contested snapshot; invalid histories must still fail.
     if (error instanceof Error && error.message === `Session changed repeatedly while reading: ${filePath}`) return undefined;
     throw error;
   }

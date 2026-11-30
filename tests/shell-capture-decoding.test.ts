@@ -3,7 +3,6 @@ import { runShellCommand } from "../src/tools/shell/runCommand.js";
 import { projectSingleToolResultForModel } from "../src/agent/toolResultProjection.js";
 import { serializeToolResult } from "../src/session/toolResultArchive.js";
 
-// Real process wiring regression. The standard runner supplies an isolated data directory.
 for (const invalidByte of [0xff, 0xe2]) {
   for (const limit of [3, 4]) {
     const script = `process.stdout.write(Buffer.from([65,${invalidByte}]));process.stderr.write(Buffer.from([65,${invalidByte}]));`;

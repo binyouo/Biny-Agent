@@ -1,7 +1,3 @@
-/**
- * 思考 chip 的点击展开需要真实的 DOM 事件，静态渲染覆盖不到。
- * 这里用 jsdom 验证落定后的展开路径：未展开时全文不进入 DOM，展开后渲染代码块，再次点击收起。
- */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { JSDOM } from "jsdom";
@@ -48,7 +44,6 @@ test("落定的长思考 chip 点击后在原位展开全文（含代码块）�
   };
   try {
     await act(async () => render());
-    // 落定后活动段默认收起，先打开时间线视图，再点击思考 chip。
     await clickBy(".chat-activity-summary");
     const chip = container.querySelector<HTMLButtonElement>("button.chat-think-chip");
     assert.ok(chip, "落定的长思考应提供可点击的 chip");

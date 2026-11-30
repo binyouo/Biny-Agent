@@ -24,7 +24,6 @@ function fixture(maxBytes = 256) {
   const queued: Array<() => Promise<unknown>> = [];
   const executed: HostRequestFrame[] = [];
   const responses: unknown[] = [];
-  // Borrow only methods: never run the Host constructor or create a real socket.
   const host = Object.assign(Object.create(RuntimeHostServer.prototype), {
     requests: new Set(),
     pendingRequests: 0,

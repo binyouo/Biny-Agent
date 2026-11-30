@@ -34,7 +34,6 @@ type StoredPreview = z.infer<typeof previewSchema>;
 type ImportState = z.infer<typeof stateSchema>;
 interface ScannedSource { preview: StoredPreview; configurations: Map<string, ConfigurationImportCandidate>; contents: Map<string, Buffer>; preparedChatGpt?: PreparedChatGptSource }
 
-/** Explicit selections own imports; receipts record admission before any destination writes. */
 export class ApplicationImportService {
   private readonly configStore: AgentConfigStore;
   private readonly homeDir: string;
@@ -124,7 +123,6 @@ export class ApplicationImportService {
             scanned = await this.scan(selection.source, selection.filePath, matching.flatMap(item => item.itemIds), matching.flatMap(item => item.files ?? []));
             sources.set(sourceKey, scanned);
           }
-          // A newly discovered conversation is not authorization to import it.
           const items = scanned.preview.items.filter((item) => selection.itemIds.includes(item.id));
           if (!items.length) { state.sync.lastError = "已选择的来源项目不可用，请重新预览。"; continue; }
           const previousHistory = state.history;
@@ -137,7 +135,6 @@ export class ApplicationImportService {
       effects.stateChanged = previous !== JSON.stringify(state);
       return await this.toSnapshot(state);
     });
-    // The enclosing state publication and lock release must succeed before effects escape.
     return { snapshot, effects };
   }
 
@@ -145,7 +142,7 @@ export class ApplicationImportService {
     const history: ApplicationImportHistory = { id: randomUUID(), source: preview.source, label: preview.label, time: new Date().toISOString(), workspaceRoot, results: [] };
     state.history = [history, ...state.history].slice(0, 50);
     let scanned: ScannedSource | undefined;
-    try { scanned = scannedSource ?? await this.scan(preview.source, preview.filePath, ids, selectedFiles(preview, ids)); } catch { /* Each selected item receives a source-unavailable result. */ }
+    try { scanned = scannedSource ?? await this.scan(preview.source, preview.filePath, ids, selectedFiles(preview, ids)); } catch {}
     for (const id of ids) {
       const selected = preview.items.find((item) => item.id === id)!;
       const result: ApplicationImportResult = { id, category: selected.category, label: selected.label, status: "failed" };
@@ -180,7 +177,6 @@ export class ApplicationImportService {
       state.receipts.push(receipt);
       result.status = "unknown";
       result.detail = "导入已开始，写入结果尚未确认。";
-      // If this write fails, no application or session side effect has started.
       await this.writeState(state);
       try {
         if (current.category === "sessions") {
@@ -200,7 +196,6 @@ export class ApplicationImportService {
         if (current.category === "sessions") result.status = "imported";
         receipt.status = result.status === "skipped" ? "skipped" : "imported";
         await this.writeState(state);
-        // Preserve confirmed effects even if a later item's admission write throws.
         if (effects && result.status === "imported") {
           if (result.category === "mcp") effects.mcpImported = true;
           else if (result.category === "settings") effects.settingsImported = true;

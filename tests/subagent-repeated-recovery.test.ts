@@ -17,7 +17,6 @@ const sessionId = "parent-session";
 if (process.argv[2] === "crash-initial" || process.argv[2] === "crash-resumed") {
   await crashWorker(process.argv[3]!, process.argv[2] === "crash-resumed");
 } else {
-  // A single restart cannot reveal whether continuation erased its own durable admission.
   test("a twice-interrupted child keeps its admitted communication and delivers its report and result once", { timeout: 30_000 }, async (t) => {
     const root = await mkdtemp(path.join(os.tmpdir(), "biny-worker-repeat-recovery-"));
     const previousAgentDir = process.env.BINY_AGENT_DIR;

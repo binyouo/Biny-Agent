@@ -1,4 +1,3 @@
-/** Desktop 与 TUI 共用的 slash command 声明。 */
 export type CommandSurface = "tui" | "desktop";
 
 export interface SlashCommandDefinition {
@@ -13,8 +12,6 @@ export interface SlashCommandDefinition {
 const terminalOnly = ["tui"] as const;
 const allInteractive = ["tui", "desktop"] as const;
 
-// 纯展示类命令（/usage /status /mcp /skills /plugins 的信息面板）在 Desktop 有专属 UI：
-// 用量浮层、模型/权限 pill、设置页与能力菜单。桌面端不再通过命令重复展示，只保留给 TUI。
 export const SLASH_COMMANDS: readonly SlashCommandDefinition[] = [
   { name: "/compare", description: "Compare alternatives in the browser", category: "session", acceptsArgs: true, surfaces: ["desktop"] },
   { name: "/clear", description: "Clear visible messages", category: "system", surfaces: terminalOnly },

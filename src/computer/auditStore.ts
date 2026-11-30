@@ -3,7 +3,6 @@ import { chmodSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import type { ComputerAuditEntry } from "./protocol.js";
 
-/** 动作元数据独立存储，不保存输入、AX 引用或截图。 */
 export class ComputerAuditStore {
   private database?: DatabaseSync;
   constructor(private readonly file = ":memory:") {}
@@ -17,7 +16,6 @@ export class ComputerAuditStore {
   }
   append(entry: ComputerAuditEntry): void {
     const db = this.open();
-    // 错误消息可能含用户输入；仅保存结构化错误码的标识部分。
     const code = entry.errorCode?.match(/^[a-z][a-z0-9_]{0,79}(?=:|$)/)?.[0];
     db.exec("BEGIN IMMEDIATE");
     try {

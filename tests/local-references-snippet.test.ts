@@ -1,4 +1,3 @@
-/** 片段必须是当前消息连续原文；临时引用有到期及显式转正状态。 */
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";

@@ -16,8 +16,6 @@ import { replaySession } from "../src/session/replay.js";
 import { ensureAgentDirs } from "../src/session/store.js";
 import { ToolRegistry } from "../src/tools/registry.js";
 
-// Real session/storage integration, with only the external model replaced.
-// Kept separate from the source-only accounting fixture.
 test("automatic compaction repair usage survives disk replay and cold reopen", { timeout: 20_000 }, async () => {
   const workspace = await realpath(await mkdtemp(path.join(os.tmpdir(), "biny-active-compaction-usage-")));
   const previousAgentDir = process.env.BINY_AGENT_DIR;
@@ -56,7 +54,6 @@ test("automatic compaction repair usage survives disk replay and cold reopen", {
         return (async function* (): AsyncGenerator<ModelStreamEvent> {
           yield { type: "text-delta", text: summary ? checkpointText() : "Seed answer." };
           yield { type: "finish", reason: summary && attempt === 1 ? "length" : "stop",
-            // No fabricated seed anchor: the next preparation must use its estimated size.
             usage: summary ? attempts[attempt - 1] : attempt === 1 ? undefined : { inputTokens: 4, outputTokens: 1, totalTokens: 5, cacheReadTokens: 0 } };
         })();
       }
@@ -69,9 +66,6 @@ test("automatic compaction repair usage survives disk replay and cold reopen", {
     const info = agent.getInfo();
     assert.equal((await agent.runTask("Preserve the original request. ".repeat(2_000), { emotionAnalysis: false })).status, "completed");
     assert.equal(summaries, 0, "the seed has no older history to compact");
-    // Cold restore reads the complete canonical user, not the seed request's
-    // 35%-budget truncation. The large removable user, not the new task or the
-    // retained final assistant, supplies the compaction pressure.
     await agent.close();
     agent = undefined;
     await rm(info.sessionFile.replace(/\.jsonl$/u, ".snap.json"), { force: true });

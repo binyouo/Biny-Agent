@@ -1,4 +1,3 @@
-/** 页面程序的 DOM 合约测试；替换几何与时钟，不启动浏览器或进行界面验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { JSDOM } from "jsdom";

@@ -7,8 +7,6 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Read source only. No product module, process, socket, worker, or real timer is run.
-// The local reviewed runner supplies the same test with the original source override.
 const sourceRoot = process.env.BINY_SHELL_DRAIN_SOURCE_ROOT ?? process.cwd();
 const commandPath = process.env.BINY_SHELL_DRAIN_BASELINE ?? path.join(sourceRoot, "src/tools/shell/runCommand.ts");
 function parse(file: string): ts.SourceFile {
@@ -145,7 +143,6 @@ class Child extends EventEmitter {
 }
 type Outcome = { kind: "pending" } | { kind: "resolved"; value: Result } | { kind: "rejected"; error: unknown };
 async function flush(): Promise<void> {
-  // Drain the fixed nested Promise chain; no timer or OS scheduling is involved.
   for (let index = 0; index < 12; index++) await Promise.resolve();
 }
 function fixture(platform: "linux" | "win32" = "linux", options: Options = {}) {

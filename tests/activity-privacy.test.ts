@@ -1,4 +1,3 @@
-/** 删除 Activity 专用授权后，配置仍走 CAS，文本进入本地存储前统一脱敏。 */
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import os from "node:os";

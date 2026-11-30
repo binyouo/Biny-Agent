@@ -1,4 +1,3 @@
-/** Export identity belongs to the same resolved source as its event bytes. */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
@@ -24,7 +23,6 @@ after(async () => {
 for (const format of ["biny", "claude"] as const) {
   for (const scenario of ["latest-changes", "latest-stable", "explicit-id"] as const) {
     test(`${format} export keeps source identity: ${scenario}`, async (t) => {
-      // Unique workspace/file paths keep each real reader cold, including explicit-ID controls.
       const workspace = path.join(root, `${format}-${scenario}`);
       const output = path.join(workspace, "output");
       await fs.mkdir(workspace);
@@ -66,7 +64,6 @@ for (const format of ["biny", "claude"] as const) {
           let consumed = 0;
           const read = handle.read.bind(handle);
           const close = handle.close.bind(handle);
-          // Delegate all real arguments and preserve the FileHandle receiver/return value.
           t.mock.method(handle, "read", (async (...values: Parameters<FileHandle["read"]>) => {
             const result = await read(...values);
             consumed += result.bytesRead;
@@ -75,7 +72,6 @@ for (const format of ["biny", "claude"] as const) {
           }) as FileHandle["read"]);
           t.mock.method(handle, "close", async () => {
             await close();
-            // Discovery handles only stat; only the completed event reader triggers this.
             if (!advance || consumed === 0 || promotions !== 0) return;
             promotions += 1;
             await fs.appendFile(bPath, appended);
@@ -109,7 +105,6 @@ for (const format of ["biny", "claude"] as const) {
       assert.equal(lines.length, 1);
       const result = JSON.parse(lines[0]!) as { file: string; format: string; baseName: string };
       const exported = await fs.readFile(result.file, "utf8");
-      // Check content before naming: the baseline race exports A's content under B's identity.
       if (format === "biny") {
         const bundle = JSON.parse(exported) as BinySessionBundle;
         assert.deepEqual(bundle.events, aEvents);
@@ -123,7 +118,6 @@ for (const format of ["biny", "claude"] as const) {
         }]);
         assert.equal(bundle.manifest.sessionId, "source-a", "bundle provenance must identify the source of its events");
       } else {
-        // Claude's documented lossy attachment policy is unchanged; assert conversation content.
         const rows = exported.trim().split("\n").map(line => JSON.parse(line) as {
           type: string; message: { role: string; content: string }
         });

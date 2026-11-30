@@ -7,7 +7,6 @@ import { runtimeHostPaths, isProcessAlive } from "../../src/runtime/host/lifecyc
 
 const memoryOwnerPaths = (root: string) => runtimeHostPaths(path.join(root, ".memory-owner"), { platform: process.platform, temporaryDirectory: os.tmpdir(), agentRoot: root });
 
-/** Detached owners belong to the test's temporary data root, not its session. */
 interface OwnerScanCounts { matched: number; signalled: number; stopped: number; }
 export async function stopTestMemoryOwners(root: string, counts?: OwnerScanCounts): Promise<void> {
   const canonical = await realpath(root).catch((error: NodeJS.ErrnoException) => {
@@ -59,8 +58,6 @@ interface DiagnosticIO {
   temporaryDirectory: string;
 }
 
-// Opt-in only for two synthetic CI roots. Never read file contents; skip observed links.
-// This best-effort inventory is not an atomic no-follow sandbox against path swaps.
 async function collectTestRootDiagnostics(root: string, counts: OwnerScanCounts, io: DiagnosticIO): Promise<unknown> {
   const unavailable = { available: false, reason: "unvalidated synthetic root", owners: counts };
   const rootInfo = await io.lstat(root);
@@ -81,7 +78,6 @@ async function collectTestRootDiagnostics(root: string, counts: OwnerScanCounts,
         const entry = await directory.read();
         if (!entry) break;
         const relative = current.relative ? `${current.relative}/${entry.name}` : entry.name;
-        // JSON escaping prevents control characters from becoming log directives.
         const display = relative.slice(0, 120);
         if (display !== relative) truncated = true;
         entries.push({ name: display, kind: entry.isSymbolicLink() ? "symlink" : entry.isDirectory() ? "directory" : "file" });
@@ -106,7 +102,7 @@ async function runTestRootCleanup(cleanup: () => Promise<void>, diagnose: () => 
       let serialized = JSON.stringify(details);
       if (Buffer.byteLength(serialized, "utf8") > 8_000) serialized = JSON.stringify({ available: false, truncated: true, reason: "diagnostic size limit" });
       report(`Test root cleanup diagnostic: ${serialized}`);
-    } catch { /* Diagnostics must never replace the original failure. */ }
+    } catch {}
     if (primary?.present) throw new AggregateError([primary.error, cleanupError], "Test body and cleanup both failed.");
     throw cleanupError;
   }

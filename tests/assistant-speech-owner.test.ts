@@ -8,8 +8,6 @@ import { JSDOM } from "jsdom";
 import ts from "typescript";
 import { markdownPlainText } from "../src/desktop/renderer/src/markdownPlainText.ts";
 
-// Execute only the audited action component and its local UI helpers. No application
-// imports, native speech implementation, resource loading, or scripts are enabled.
 const source = readFileSync(new URL("../src/desktop/renderer/src/components/MessageTimeline.tsx", import.meta.url), "utf8");
 const parsed = ts.createSourceFile("MessageTimeline.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const names = ["AssistantActions", "VersionSwitcher", "useAnchoredMenu", "plainTextFromMarkdown"];

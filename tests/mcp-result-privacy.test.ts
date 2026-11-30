@@ -16,7 +16,6 @@ import { readSessionEvents } from "../src/session/events.js";
 import { readToolResultArchive } from "../src/session/toolResultArchive.js";
 import { ToolRegistry } from "../src/tools/registry.js";
 
-// Given an authenticated local server with opaque business values and reflected credentials.
 const credential = "fixture-actual-connection-credential";
 const bearer = "fixture-actual-bearer-credential";
 const cookie = "fixture-actual-cookie-credential";
@@ -105,7 +104,6 @@ try {
       assert.ok(text?.type === "text");
       const result = JSON.parse(text.text);
       const page = script ? result.structuredContent : result;
-      // Then business fields survive transport, ledger, model serialization and replay.
       assertPage(page);
       if (script) assert.deepEqual(JSON.parse(result.content[0].text), expected);
       await tool.execute("second", { pageToken: page.records[0].nextPageToken });
@@ -151,7 +149,6 @@ try {
     return true;
   });
 
-  // A real stdio server echoes env, referenced env and flag credentials.
   const fixturePath = path.join(root, "stdio-fixture.mjs");
   await writeFile(fixturePath, `import { createInterface } from "node:readline";
 const input = createInterface({ input: process.stdin });

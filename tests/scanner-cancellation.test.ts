@@ -1,4 +1,3 @@
-/** Search cancellation must survive a successful directory read with no entries. */
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import os from "node:os";

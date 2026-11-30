@@ -1,4 +1,3 @@
-/** DOM 单元测试仅验证菜单交互契约，不代替客户端视觉验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { registerHooks } from "node:module";

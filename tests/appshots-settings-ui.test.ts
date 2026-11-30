@@ -36,7 +36,6 @@ test("the shortcut select is labelled by its visible row title without a duplica
   const select = dom.window.document.querySelector("select")!;
   assert.ok(select, "the shortcut select renders");
   assert.equal(select.getAttribute("aria-labelledby"), "appshot-hotkey-label");
-  // 视觉标签只由行标题承担，字段内不再塞一份会被渲染成可见文字的无障碍标签。
   const field = select.closest(".appshot-field") as HTMLElement;
   assert.equal(field.querySelector(".cu-sr-only"), null, "the field must not leak a visible screen-reader label");
   const label = dom.window.document.getElementById("appshot-hotkey-label");

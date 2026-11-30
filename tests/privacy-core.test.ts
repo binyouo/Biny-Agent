@@ -16,7 +16,6 @@ function on(): RedactionSettings {
   return { ...defaultRedactionSettings, enabled: true };
 }
 
-/** 真实形状的 API Key。 */
 const REAL_KEY = "sk-ant-api03-" + "Q7bK2mZ9pL4nR8sT1vW5xY0aC3dE6fG9hJ2k";
 const realKeyPlaceholder = (): string => placeholderTag("API_KEY", REAL_KEY);
 
@@ -26,7 +25,6 @@ test("a secret is replaced by a stable placeholder and restores to the original"
   assert.equal(first.text, `key=${realKeyPlaceholder()}`);
   assert.equal(first.hits.length, 1);
   assert.equal(first.hits[0]!.kind, "API_KEY");
-  // 稳定性：同一值再次脱敏得到同一占位符
   assert.equal(maskText(`again ${REAL_KEY}`, on(), store).text, `again ${realKeyPlaceholder()}`);
   assert.equal(store.restore(first.text), `key=${REAL_KEY}`);
 });
@@ -163,13 +161,13 @@ test("Personal data categories are recognized with strict validation", () => {
 test("strict validators leave non-matching look-alikes alone (protects ordinary code/text)", () => {
   const store = new RedactionStore();
   const untouched = [
-    "version 1.2.3.4",           // 版本号不是 IP
-    "10.0.0.1 and 192.168.1.1",  // 私网 IP
-    "serial port ready",          // 不是序列号
-    "ssn 000-00-0000",            // 无效 SSN
-    "card 1234-5678-9012-3456 x", // Luhn 不通过
-    "s3://my-bucket/x",           // 示例桶
-    "aa:bb:cc:dd:ee:ff"           // 占位 MAC
+    "version 1.2.3.4",
+    "10.0.0.1 and 192.168.1.1",
+    "serial port ready",
+    "ssn 000-00-0000",
+    "card 1234-5678-9012-3456 x",
+    "s3://my-bucket/x",
+    "aa:bb:cc:dd:ee:ff"
   ];
   for (const text of untouched) {
     assert.equal(maskText(text, on(), store).hits.length, 0, `should not mask ${JSON.stringify(text)}`);
@@ -194,14 +192,12 @@ test("model-capability invariant: ids, signature blocks and tool schema are neve
     tool_calls: Array<{ id: string; function: { name: string; arguments: string } }>;
     tools: Array<{ function: { name: string; description: string; parameters: { properties: Record<string, unknown> } } }>;
   };
-  // 模型名、调用 id、工具名与参数、签名原样
   assert.equal(parsed.model, "claude-x");
   assert.equal(parsed.tool_calls[0]!.id, "call_1234567890abcdef");
   assert.equal(parsed.tool_calls[0]!.function.name, "read_file");
   assert.equal(parsed.tool_calls[0]!.function.arguments, "{\"path\":\"/etc/hosts\"}");
   const thinking = (parsed.messages[0]!.content as Array<{ signature: string }>)[0]!;
   assert.equal(thinking.signature, "SIG_sk-ant-api03-ABCD0123456789ABCD0123456");
-  // 工具 schema 结构保留，仅 description 被遮
   assert.equal(parsed.tools[0]!.function.name, "read_file");
   assert.deepEqual(Object.keys(parsed.tools[0]!.function.parameters.properties), ["path"]);
   assert.ok(!parsed.tools[0]!.function.description.includes(REAL_KEY));

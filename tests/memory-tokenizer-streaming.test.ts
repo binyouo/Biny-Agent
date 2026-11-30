@@ -1,4 +1,3 @@
-/** Pure source-selected tokenizer controls; no product imports or storage access. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -23,7 +22,6 @@ const compiled = ts.transpileModule(selected, {
 assert.equal(compiled.diagnostics?.length ?? 0, 0);
 assert.doesNotMatch(compiled.outputText, /\b(?:require|import)\s*\(/u);
 
-// Frozen pre-change algorithm: an output oracle and a positive observer control.
 const legacy = String.raw`
 function tokenizeMemoryText(value, maxTokens = 64) {
   const lower = value.toLowerCase();
@@ -48,8 +46,6 @@ interface Observation {
 function evaluate(code: string, value: string, cap?: number, observe = false): Observation {
   assert.ok(value.length <= 30_000, "fixtures stay within the bounded pure-test budget");
   const context = vm.createContext({}, { codeGeneration: { strings: false, wasm: false } });
-  // Hooks affect this disposable realm only. No host functions/prototypes enter it.
-  // Counts describe intermediate collections, not heap bytes or elapsed time.
   const script = new vm.Script(`"use strict";
     ${code}
     let maxPushReceiverLength = 0, arrayIterableLength = 0;
@@ -123,7 +119,6 @@ test("independent expected tokens retain ASCII-first, singleton and overlapping 
 test("repeated CJK terms no longer accumulate duplicate intermediate collections", () => {
   const body = "甲".repeat(30_000);
   const expected = ["甲甲"];
-  // Verify output without instrumentation before checking observer evidence.
   assert.deepEqual(evaluate(legacy, body, 30_000).tokens, expected);
   assert.deepEqual(evaluate(compiled.outputText, body, 30_000).tokens, expected);
   const before = evaluate(legacy, body, 30_000, true);

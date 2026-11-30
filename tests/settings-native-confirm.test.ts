@@ -1,4 +1,3 @@
-/** 原生确认是系统边界；用替身验证取消、确认和重复 effect，不做界面自动验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

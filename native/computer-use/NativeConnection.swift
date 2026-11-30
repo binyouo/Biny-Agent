@@ -55,7 +55,6 @@ final class NativeConnection {
         for state in inputs.values { state.cancel() }
         inputs.removeAll()
         stateLock.unlock()
-        // 先停止输入并唤醒阻塞写入，再等待写入退出；关闭期间不释放或复用描述符。
         Darwin.shutdown(fd, SHUT_RDWR)
         ioLock.lock(); defer { ioLock.unlock() }
         Darwin.close(fd)

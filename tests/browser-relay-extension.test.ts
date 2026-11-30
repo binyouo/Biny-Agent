@@ -1,4 +1,3 @@
-/** Chrome API 是外部边界：验证发出的协议命令，不控制真实浏览器或替代界面验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { performBrowserCommand } from "../src/browser-extension/commands.js";

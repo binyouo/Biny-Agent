@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** 从 REST 公开入口验证 weekly 以结束日聚合、ISO 周键持久化，并拒绝旧周一键。 */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
@@ -30,7 +29,6 @@ try {
   addSession(3, 1, 2027, 20, "Editor");
   addSession(4, 1, 2027, 50, "Outside After");
 
-  // Biny 旧版 weekly 行以周一日期为键。它是派生缓存，保留原行但不可按新 ISO 键误读。
   const database = new DatabaseSync(path.join(root, "agent.sqlite"));
   try {
     database.prepare(`INSERT INTO activity_summaries

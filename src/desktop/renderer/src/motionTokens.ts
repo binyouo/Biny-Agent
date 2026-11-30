@@ -1,7 +1,3 @@
-/*
- * Motion 动画令牌：三档临界阻尼弹簧（fast / moderate / slow），exit 是
- * 对应的低一档补间。所有动效时长都从这里取，不要手写 duration。
- */
 export const spring = {
   fast: {
     type: "spring" as const,
@@ -9,9 +5,6 @@ export const spring = {
     bounce: 0,
     exit: { duration: 0.06 },
   },
-  // Critically damped: same perceived speed as a bouncier tier, but lands
-  // exactly with no overshoot — for short travel and panels/sheets that must
-  // settle precisely (dropdowns, tabs, drawers, merged selection backgrounds).
   moderate: {
     type: "spring" as const,
     duration: 0.16,
@@ -26,10 +19,5 @@ export const spring = {
   },
 } as const;
 
-// Fallback delay (ms) for deferred-unmount timers that guard an exit tween:
-// popups keep their portal mounted until onAnimationComplete fires, but a
-// throttled/background tab can stall the animation, so a timer force-unmounts
-// after the tier's exit duration plus a safety buffer. Deriving it here keeps
-// the timers in step with the tokens above.
 export const exitFallbackMs = (tier: { exit: { duration: number } }) =>
   Math.round(tier.exit.duration * 1000) + 100;

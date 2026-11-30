@@ -1,4 +1,3 @@
-/** 显式关系和消息正文自动关系随源变化重建，目标失效不能留下可打开反链。 */
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";

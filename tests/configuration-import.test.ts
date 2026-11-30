@@ -1,4 +1,3 @@
-/** Configuration imports preserve source files and current Biny choices; credentials stay behind the store. */
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import os from "node:os";
@@ -198,7 +197,6 @@ test("unmapped selected profiles and MCP execution restrictions are skipped inst
   assert.equal((await f.store.load()).providers["imported-codex"], undefined);
   assert.equal((await f.store.load()).extensions.mcp.restricted, undefined);
 });
-
 
 test("imported Claude gateway config reaches the source-equivalent v1/messages endpoint through ProviderRuntime", async t => {
   const f = await fixture(t);

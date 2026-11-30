@@ -3,16 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <!-- 远程图片仅允许 https（搜索结果 favicon 等），阻止明文 http 请求泄露。 -->
     <meta http-equiv="Content-Security-Policy" content="img-src 'self' data: https:" />
     <link rel="icon" type="image/png" href="/favicon.png" />
     <meta name="color-scheme" content="light dark" />
     <title>Biny</title>
     <script>
-      // 首帧防闪白：样式表的深色 token 挂在 data-theme 属性上，而属性原本要等 React
-      // 首个 effect 才写入，之前那一帧会先刷浅色 fallback。这里在 CSS 加载前就把主题
-      // 写到 <html>；精确值由主进程经启动参数注入，拿不到时按系统深浅色猜测，
-      // JS 启动后会以真实偏好覆盖。
       (function () {
         try {
           var theme = new URLSearchParams(window.location.search).get("theme");

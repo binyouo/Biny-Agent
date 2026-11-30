@@ -1,4 +1,3 @@
-/** Exact discovery projects only returned descriptions, preserving redaction and name ordering. */
 import assert from "node:assert/strict";
 import { z } from "zod";
 import { createToolSearchTool } from "../src/tools/toolSearch.js";
@@ -43,7 +42,6 @@ assert.match(result.tools[0]!.description, /apiKey=\[redacted\]/u);
 assert.doesNotMatch(result.tools[0]!.description, /fixture-secret/u);
 assert.equal(replacements, selectedDescriptionPasses, "Exact discovery redaction work must depend on returned descriptions, not catalog size.");
 
-// Arbitrary getTools callbacks can contain duplicates; retain the existing last-registration winner.
 entries.push({ source: "plugin", tool: makeTool("remote_99", "password=last-secret; last registration") });
 const duplicate = await execution.execute({ toolCallId: "duplicate", operationId: "duplicate" });
 assert.deepEqual(duplicate.tools, [{ name: "remote_99", description: "password=[redacted]; last registration", source: "plugin", capability: undefined }]);

@@ -32,7 +32,6 @@ async function processState(pid: number): Promise<{ group: number; state: string
     assert.equal(fields.length, 2, "ps must return one process identity/state row");
     return { group: Number(fields[0]), state: fields[1]! };
   } catch (error) {
-    // ps exits 1 when the selected PID no longer exists. Other failures are fixture failures.
     if ((error as { code?: unknown }).code === 1) return undefined;
     throw error;
   }
@@ -47,8 +46,6 @@ async function assertStopped(peer: Peer, context: string): Promise<void> {
     }
     throw new Error(`${context}: control socket did not close despite stopped child; fixture observation failed`, { cause: error });
   }
-  // EOF alone is not the oracle. A reaped process or a non-executing zombie is stopped.
-  // A reused, live PID fails conservatively; no signal is ever sent to this number.
   const deadline = Date.now() + 2_000;
   while (true) {
     const state = await processState(peer.pid);
@@ -83,7 +80,6 @@ for (const scenario of [
       const closed = new Promise<void>((resolve) => socket.once("close", () => resolve()));
       closures.push(closed);
       socket.on("error", (error) => { if (!cleaning) fault.reject(error); });
-      // Cleanup is independent of the implementation and also covers late arrivals.
       if (cleaning) { socket.end("cleanup\n"); return; }
       let buffer = "";
       socket.setEncoding("utf8");
@@ -136,14 +132,12 @@ for (const scenario of [
       await client.close();
     } finally {
       cleaning = true;
-      // These are already-established fixture identities, never a stale-PID kill.
       for (const socket of sockets) if (!socket.destroyed) socket.end("cleanup\n");
       try {
         await bounded(client.close(), "final client cleanup");
         if (running) await bounded(running, "final request join");
       } finally {
         try {
-          // New child connections now fail and the fixture exits on socket error.
           await bounded(new Promise<void>((resolve, reject) => server.close((error) => {
             if (error && (error as NodeJS.ErrnoException).code !== "ERR_SERVER_NOT_RUNNING") reject(error);
             else resolve();

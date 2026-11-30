@@ -125,7 +125,6 @@ test("retry reply commit validates loaded phase and physical facts before any ap
         assert.equal(await readFile(capture.finalPath, "utf8"), before, "second stage must revalidate before audit/terminal append");
       } finally { await staged.close(); }
     }
-    // Exact existing final: repeat finish never duplicates the reply, selection or original run terminal.
     await reset(); const recorder = new SessionRecorder(root, "retry-origin", capture.finalPath); recorder.repairTailForAppend();
     recorder.setRuntimeContext({ runId: "recovery", turnId: baseline.turn.turnId! });
     try {
@@ -162,8 +161,6 @@ test("retry reply commit validates loaded phase and physical facts before any ap
       assert.equal(facts.filter(event => event.type === "assistant_message" && event.messageId === baseline.turn.retryWindow!.replyMessageId).length, 1,
         "different-ID same text cannot stand in for the phase's actual reply audit");
     } finally { await unrelatedRecorder.close(); }
-    // A saved, not-yet-canonical reply is still new data: ordinary redaction is
-    // mandatory, and repeat validation compares its normalized physical form.
     const secret = "sk-test-secret-123456789012345678901234567890";
     const sourceLines = capture.log.trimEnd().split("\n");
     const witnessIndex = sourceLines.findIndex(line => JSON.parse(line).runtime?.eventId === baseline.turn.runtimeHighWater!.eventId);

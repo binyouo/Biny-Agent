@@ -41,7 +41,6 @@ export function decisionFromText(text: string): BrowserDecision | undefined {
   } catch { return; }
 }
 
-/** 仅在用户明确要选方案时，尝试一次本地格式修复。无法确认选项边界时保留原回复。 */
 export function repairDecisionText(text: string): BrowserDecision | undefined {
   if (text.length > 100000) return;
   const json = /^(?:\s*```(?:json|biny-choices)?\s*)?(\{[\s\S]*\})(?:\s*```)?\s*$/u.exec(text);

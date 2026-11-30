@@ -1,10 +1,3 @@
-/**
- * 远程客户端的会话时间线：复用桌面端 `createSessionTimelineProjector`，把已落盘事件与实时事件
- * 投影成同一套 TimelineTurn（工具、思考、授权、diff 与指标），保证移动端与桌面端展示语义一致。
- *
- * 加密通道单条消息上限 1 MiB：发送前截断超长字符串，整体超出预算时丢弃最早的轮次。
- * TODO: sessionTimeline 目前位于桌面渲染层目录；移动端稳定后迁到 src/session，供两端共享。
- */
 import type { AgentHostEvent } from "../runtime/agentEvents.js";
 import { readSessionEvents } from "../session/events.js";
 import type { SessionEvent } from "../session/recorder.js";
@@ -17,7 +10,6 @@ const terminalEvents = new Set(["run.completed", "run.blocked", "run.incomplete"
 const flushDelayMs = 150;
 const messageBudget = 768 * 1024;
 
-/** 截断超长字符串并标注截断量；只影响远程展示，不改变会话记录。 */
 export function compactTimelineValue<T>(value: T, maxString: number): T {
   const walk = (input: unknown): unknown => {
     if (typeof input === "string") return input.length > maxString ? `${input.slice(0, maxString)}\n…[已截断 ${input.length - maxString} 字符]` : input;
@@ -28,7 +20,6 @@ export function compactTimelineValue<T>(value: T, maxString: number): T {
   return walk(value) as T;
 }
 
-/** 附上桌面端同一份工具显示名，原生客户端不再维护第二份名称表。 */
 function labelTool(tool: TimelineTool): TimelineTool & { label: string } {
   return { ...tool, label: toolDisplayName(tool.tool), children: tool.children?.map(labelTool) };
 }
@@ -38,7 +29,6 @@ export function labelTimelineTurns(turns: TimelineTurn[]): TimelineTurn[] {
     steps: turn.steps.map(step => step.kind === "tool" ? { ...step, tool: labelTool(step.tool) } : step) }));
 }
 
-/** 按预算逐级收紧：先截字符串，仍超出则从最早的轮次开始丢弃，至少保留最后一轮。 */
 export function fitTimelineTurns(input: TimelineTurn[], budget = messageBudget): TimelineTurn[] {
   const turns = labelTimelineTurns(input);
   for (const maxString of [8_000, 2_000, 500]) {
@@ -50,9 +40,7 @@ export function fitTimelineTurns(input: TimelineTurn[], budget = messageBudget):
 }
 
 export interface RemoteSessionTimeline {
-  /** 最近 count 轮；首次调用时读取已落盘事件。 */
   read(count: number): Promise<{ turns: TimelineTurn[]; total: number }>;
-  /** 接收该会话的实时事件，合并后节流推送当前轮次。 */
   observe(event: AgentHostEvent): void;
   close(): void;
 }
@@ -64,7 +52,6 @@ export function createRemoteSessionTimeline(workspaceRoot: string, sessionId: st
   let loading: Promise<void> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let closed = false;
-  // 落盘事件由 Host 写入；新回合开始和回合结束时重读，实时事件与历史的去重交给投影器。
   const reload = (): Promise<void> => {
     const current = (async () => { events = await readSessionEvents(await resolveSessionFile(workspaceRoot, sessionId)); })();
     loading = current;
@@ -93,7 +80,6 @@ export function createRemoteSessionTimeline(workspaceRoot: string, sessionId: st
       if (closed) return;
       liveEvents = appendLiveTimelineEvents(liveEvents, [event]);
       if (terminalEvents.has(event.type)) {
-        // 与桌面端终态读取一致：重读落盘事件后丢弃已落盘的实时事件，只保留读取期间新到的部分。
         const settled = liveEvents.length;
         void reload().then(() => { liveEvents = liveEvents.slice(settled); schedule(true); }, () => schedule());
         return;

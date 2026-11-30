@@ -5,7 +5,6 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Only these two current-source methods are executed. No product module is imported.
 const filename = "src/session/threadBriefService.ts";
 const file = ts.createSourceFile(filename, readFileSync(new URL(`../${filename}`, import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 const owners = file.statements.filter((node): node is ts.ClassDeclaration => ts.isClassDeclaration(node) && node.name?.text === "ThreadBriefService");
@@ -29,7 +28,6 @@ function audit(node: ts.Node): void {
   if (ts.isNewExpression(node)) assert.ok(["Error", "AbortController"].includes(node.expression.getText(file)), "unexpected constructor");
   if (ts.isCallExpression(node)) {
     const callee = node.expression.getText(file);
-    // The sole z.object({...}).parse call must have a directly nested object schema.
     const schemaParse = ts.isPropertyAccessExpression(node.expression)
       && node.expression.name.text === "parse"
       && ts.isCallExpression(node.expression.expression)
@@ -42,7 +40,6 @@ methods.forEach(audit);
 const extracted = `class Fixture {\n${methods.map(node => node.getText(file)).join("\n")}\n}\nFixture.prototype;`;
 const stripped = stripTypeScriptTypes(extracted, { mode: "strip" });
 
-// This stub admits only schema-VALID fixtures below; it does not test Zod validation.
 const chain = { trim() { return this; }, min(_n: number) { return this; }, max(_n: number) { return this; }, parse(value: unknown) { return value; } };
 const z = { string: () => chain, array: (_value: unknown) => chain, object: (_value: unknown) => chain };
 interface Thread { sessionId: string; projectId: string; title: string; createdAt: string }
@@ -91,7 +88,6 @@ function fixture() {
     },
     ask: async () => { asks++; return clone(valid); }
   };
-  // Class prototype methods are non-enumerable.
   f.rewriteSuggestion = prototype.rewriteSuggestion;
   f.mayPersist = prototype.mayPersist;
   return { f, snapshot: () => row && clone(row), change(value: Suggestion | undefined) { row = value && clone(value); },

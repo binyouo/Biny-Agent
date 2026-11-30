@@ -1,4 +1,3 @@
-/** 授权 URL 只保留在当前登录视图中；离开项目或关闭页面会取消等待中的登录。 */
 import { useEffect, useRef, useState } from "react";
 import type { DesktopMcpSnapshot } from "../../../protocol.js";
 import { errorMessage } from "../app/desktopApi.js";

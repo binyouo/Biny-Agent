@@ -1,4 +1,3 @@
-/** 已保存的展示偏好改变可观察正文，原始消息内容不变。 */
 import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";

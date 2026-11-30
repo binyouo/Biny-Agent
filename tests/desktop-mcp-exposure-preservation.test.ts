@@ -13,8 +13,6 @@ import { DesktopMcpService } from "../src/desktop/electron/main/DesktopMcpServic
 import type { DesktopMcpServerDraft } from "../src/desktop/protocol.js";
 import { isToolModelVisible, isToolScriptCallable } from "../src/tools/exposure.js";
 
-// Only the private pure policy lookup is extracted. Service, schema, CAS and
-// persistence below execute their complete production modules against real files.
 const source = ts.createSourceFile("mcp.ts", readFileSync(new URL("../src/extensions/mcp.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
 const lookup = source.statements.find((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === "resolveMcpToolExposure");
 assert.ok(lookup);

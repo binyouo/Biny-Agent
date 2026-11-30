@@ -1,9 +1,3 @@
-/**
- * 统一权限管理模块。
- *
- * PermissionManager 是所有工具调用前的 gate：它根据项目策略、当前会话 allowlist、
- * 工具动作类型和风险等级决定放行、询问或拒绝。工具本身不做 UI 确认。
- */
 import path from "node:path";
 import { matchingDeniedPath } from "./pathPolicy.js";
 import { permissionScopeForAlways } from "./permissionScope.js";
@@ -29,20 +23,17 @@ export interface PermissionRequestContext {
   actionType: ActionType;
   riskLevel: RiskLevel;
   targetPath?: string;
-  /** 移动等双路径变更的第二个目标路径，与 targetPath 一样参与 denyPaths 判定。 */
   secondaryTargetPath?: string;
   command?: string;
   reason?: string;
   diffPreview?: string;
   changeSummary?: string;
-  /** Opaque exact-call fingerprint used for command-scoped grants. */
   approvalRule?: string;
   sessionId: string;
   projectRoot: string;
 }
 
 export interface PermissionPrompt extends PermissionRequestContext {
-  /** 关键操作要求逐次批准时，界面不提供会话授权。 */
   canRemember?: boolean;
   toolCallId: string;
   tool: string;
@@ -67,7 +58,6 @@ export interface PermissionApplyResult {
   message?: string;
 }
 
-/** UI transport response. `confirmation` is validated before grants are applied. */
 export interface PermissionResult extends PermissionApplyResult {
   confirmation?: string;
 }
@@ -108,7 +98,6 @@ export class PermissionManager {
   private readonly policy: ProjectPermissionPolicy;
   private readonly sessionAllowedTools = new Set<string>();
   private readonly sessionAllowedPaths = new Set<string>();
-  // 删除授权独立记录，避免编辑文件的“本会话允许”静默放行后续文件删除。
   private readonly sessionAllowedDeletePaths = new Set<string>();
   private readonly sessionAllowedCommands = new Set<string>();
   private readonly sessionAllowedActions = new Set<string>();
@@ -139,12 +128,10 @@ export class PermissionManager {
       return { decision: "deny", reason: "Permission mode is read only." };
     }
 
-    // 桌面观察与操作由执行端按真实应用身份审批；此处保留只读与拒绝路径约束。
     if (request.toolName === "ComputerObserve" || request.toolName === "ComputerAction" || request.toolName === "ComputerMirror") {
       return { decision: "allow", reason: "Desktop application approval is enforced by the execution service." };
     }
 
-    // 完全访问明确跳过交互批准；显式拒绝路径仍由上方规则拦截。
     if (this.mode === "full-access") {
       return { decision: "allow", reason: "Allowed by full access mode." };
     }
@@ -274,7 +261,6 @@ function permissionScopeForResult(
 ): PermissionGrantScope | undefined {
   if (result.action === "allow_once") return "once";
   if (result.action === "allow_always") return permissionScopeForAlways(request);
-  // A remembered move authorizes this exact call, not independent authority over either endpoint.
   return result.scope === "path" && request.secondaryTargetPath ? "command" : result.scope;
 }
 
@@ -289,7 +275,6 @@ function isAllowedBySession(
   if (tools.has(request.toolName)) return true;
   if (commands.has(requestKey(request))) return true;
   if (actions.has(actionKey(request))) return true;
-  // 会话里的具体文件授权是一次用户选择，必须精确匹配；且写/编辑授权不覆盖删除操作。
   const allowedSet = request.actionType === "delete" ? deletePaths : paths;
   return pathGrantCoversRequest(request, (target) => allowedSet.has(normalizeRulePath(target)));
 }
@@ -328,12 +313,10 @@ function pathRuleMatches(target: string, rule: string): boolean {
   if (rule.endsWith("/")) {
     const directory = rule.slice(0, -1);
     if (target === directory || target.startsWith(rule)) return true;
-    // 无路径前缀的目录规则匹配任意层级的同名目录,如 "secrets/" 命中 "packages/api/secrets/x"。
     return !directory.includes("/") && (target.endsWith(`/${directory}`) || target.includes(`/${directory}/`));
   }
   if (target === rule) return true;
   if (rule === ".env" && target.startsWith(".env.")) return true;
-  // 无斜杠规则按 basename 匹配任意层级,如 ".env" 命中 "packages/api/.env"。
   return !rule.includes("/") && target.endsWith(`/${rule}`);
 }
 

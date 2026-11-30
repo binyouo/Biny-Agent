@@ -1,4 +1,3 @@
-/** 覆盖本次权限、配置、TUI 与设置交互修复的关键可观察契约。 */
 import assert from "node:assert/strict";
 import os from "node:os";
 import test from "node:test";

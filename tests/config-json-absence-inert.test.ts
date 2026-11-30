@@ -1,4 +1,3 @@
-/** Actual command callbacks and read/redaction helpers; no application imports or live configuration. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -60,7 +59,6 @@ function fixture(config: Record<string, unknown>, encrypted = false, failure?: E
     path: { join: (...parts: string[]) => parts.join("/") },
     existsSync: (file: string) => { assert.equal(file, "/synthetic-agent/credentials.enc"); return encrypted; },
     createFileConfigStore: (root: string) => { assert.equal(root, "/synthetic-agent"); assert.equal(encrypted, false); return store; },
-    // Plain synthetic labels only. Field-name redaction runs unchanged below; text secret recognition is not under test.
     redactSecrets: (value: string) => value,
     readFile: forbidden, writeSetting: forbidden, updateConfig: forbidden,
     configSchema: { parse: forbidden }, FileModelsStore: forbidden,
@@ -76,7 +74,6 @@ function fixture(config: Record<string, unknown>, encrypted = false, failure?: E
     assert.equal(action, "configuration");
     assert.equal(encrypted, true);
     assert.equal(args.operation, "config.get");
-    // The transport is inert, but both routes execute the same actual configuration dispatcher.
     return await sandbox.executeConfigurationCommand(store, args.operation, args.input, "/synthetic-agent");
   };
   const program = new FakeCommand();

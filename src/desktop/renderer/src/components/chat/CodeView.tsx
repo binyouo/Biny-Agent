@@ -1,16 +1,8 @@
-/**
- * 带语法高亮的代码展示卡片（工具展开体专用）。
- *
- * 头部：文件名/语言标签 + hover 浮现的复制按钮；
- * 正文：Shiki 高亮 + 可选行号槽（等宽行高对齐，长行横向滚动不换行，保证行号不错位）；
- * 超过折叠行数时给「展开全部」按钮。
- */
 import React, { memo, useMemo, useState } from "react";
 import { useHighlightedCode } from "../../useHighlightedCode.js";
 import { CopyButton } from "../CopyButton.js";
 import { Icon } from "../Icon.js";
 
-/** 折叠态最多展示的行数。 */
 const COLLAPSED_LINES = 12;
 
 export const CodeView = memo(function CodeView({
@@ -21,12 +13,9 @@ export const CodeView = memo(function CodeView({
   onPreviewFile,
 }: {
   code: string;
-  /** 有路径时按扩展名推断语言并展示文件名。 */
   filePath?: string;
-  /** 显式语言标注（无路径时用）。 */
   language?: string;
   showLineNumbers?: boolean;
-  /** 给文件名加「点击在右侧预览」。 */
   onPreviewFile?(path: string): void;
 }): React.JSX.Element {
   const [expanded, setExpanded] = useState(false);

@@ -1,4 +1,3 @@
-/** A fork's event bytes, reported source and inherited catalog must share one source. */
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import os from "node:os";
@@ -10,7 +9,6 @@ import type { SessionCatalogRecord } from "../src/session/catalog.js";
 const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "biny-fork-identity-")));
 const previousAgentRoot = process.env.BINY_AGENT_DIR;
 process.env.BINY_AGENT_DIR = path.join(root, "agent");
-// Load production modules only after isolating every persistence path.
 const { createSessionFile, ensureAgentDirs, resolveSessionFile } = await import("../src/session/store.js");
 const { readSessionCatalogRecord, writeSessionCatalogRecord } = await import("../src/session/catalog.js");
 const { forkSession } = await import("../src/session/fork.js");
@@ -96,9 +94,6 @@ for (const reference of [undefined, "latest", "source-a"] as const) {
             t.mock.method(handle, "close", async () => {
               await close();
               closed.add(file);
-              // latest's two discovery handles have both completed their real stat/binding
-              // checks before either final close can promote B. Their saved stats still pick A.
-              // An explicit ID only opens A; its control advances B after that first close.
               const complete = reference === "source-a" ? closed.has(aPath) : closed.size === 2;
               if (!advance || !complete || promotions !== 0) return;
               promotions += 1;
@@ -116,8 +111,6 @@ for (const reference of [undefined, "latest", "source-a"] as const) {
           .map(line => JSON.parse(line) as SessionEvent);
         const catalog = await readSessionCatalogRecord(workspace, forked.sessionId);
         const kept = aEvents.slice(0, safeCut ? 3 : aEvents.length);
-        // First business assertion aggregates content AND provenance: baseline pairs B's
-        // body with A's reported parent/root/config. Equal event counts cannot hide it.
         assert.deepEqual({
           body: withoutRuntime(events), sourceSessionId: forked.sourceSessionId,
           parentSessionId: catalog?.parentSessionId, rootSessionId: catalog?.rootSessionId,
@@ -162,7 +155,6 @@ for (const reference of [undefined, "latest", "source-a"] as const) {
         assert.equal(bAfter.mtimeMs, advance ? nextLatest.getTime() : bBefore.mtimeMs);
         assert.deepEqual(await readSessionCatalogRecord(workspace, "source-a"), aCatalog);
         assert.deepEqual(await readSessionCatalogRecord(workspace, "source-b"), bCatalog);
-        // Exclude the newly created fork when confirming the physical latest promotion.
         await fs.utimes(forked.filePath, early, early);
         assert.equal(await resolveSessionFile(workspace, "latest"), advance ? bPath : aPath);
       });

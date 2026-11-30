@@ -1,13 +1,3 @@
-/**
- * Session 消息快照层。
- *
- * 每次 replay 完成之后将 SessionReplay 中 resume() 需要的关键字段序列化到磁盘，
- * 后续加载同一 session 时直接读取快照，跳过「读字节 + JSON.parse + zod + 事件重放」
- * 整条链路，把加载时间从 O(n) 事件重放降到 O(1) 一次反序列化。
- *
- * 快照文件与 JSONL 同级，名为 <sessionId>.snap.json。快照内嵌 JSONL 的
- * (size, mtimeMs) 指纹，文件变化时自动失效并回退到完整重放路径。
- */
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { AgentMessage } from "../agent/core/types.js";
@@ -16,17 +6,13 @@ import type { SessionEvent, SessionContextState, SessionContextCheckpoint, Sessi
 import type { ModelRequestMetrics } from "../agent/core/types.js";
 import type { RuntimeHighWater } from "./runtimeEvent.js";
 
-// 只标记可重建的 replay 投影版本；原始 JSONL 的事件格式不变。
 const replayVersion = 5;
 
 export interface SessionSnapshotData {
   replayVersion: number;
-  /** 快照时刻 JSONL 的指纹，用于判断快照是否过时。 */
   fingerprint: { size: number; mtimeMs: number };
-  /** 快照创建时间。 */
   createdAt: string;
 
-  // ── SessionReplay 的核心字段 ──
   messages: AgentMessage[];
   messageReferences: SessionMessageReference[];
   contextStartMessageIndex: number;
@@ -41,25 +27,15 @@ export interface SessionSnapshotData {
   messageTree: SessionMessageNode[];
   runtimeHighWater?: RuntimeHighWater;
 
-  /**
-   * 预计算的 maxToolCallSequence，避免在 resume 路径上依赖 replay.events。
-   * 等于 maxToolCallSequence(replay.events) 的结果。
-   */
   maxToolCallSequence: number;
 }
 
-/** 快照文件路径：与 JSONL 同级，后缀改为 .snap.json。 */
 function snapshotFilePath(jsonlPath: string): string {
   const dir = path.dirname(jsonlPath);
   const base = path.basename(jsonlPath, ".jsonl");
   return path.join(dir, `${base}.snap.json`);
 }
 
-/**
- * 尝试读取快照。
- *
- * @returns 快照数据；如果快照不存在、指纹不匹配或损坏，返回 undefined。
- */
 export async function tryReadSessionSnapshot(
   jsonlPath: string,
   fingerprint: { size: number; mtimeMs: number }
@@ -69,10 +45,8 @@ export async function tryReadSessionSnapshot(
     const raw = await fs.readFile(snapPath, "utf-8");
     const snapshot: SessionSnapshotData = JSON.parse(raw);
 
-    // 旧投影可能漏掉消息原始时间或工具错误标记，必须从原日志重算。
     if (snapshot.replayVersion !== replayVersion) return undefined;
 
-    // 校验指纹：只要 size 或 mtimeMs 变了，快照作废。
     if (
       snapshot.fingerprint.size !== fingerprint.size ||
       snapshot.fingerprint.mtimeMs !== fingerprint.mtimeMs
@@ -82,23 +56,15 @@ export async function tryReadSessionSnapshot(
 
     return snapshot;
   } catch {
-    // 文件不存在、JSON 解析失败等，一律回退到完整重放。
     return undefined;
   }
 }
 
-/**
- * 将 replay 结果写入快照文件。
- *
- * 快照写入是"尽力而为"的：失败不会影响主流程，catch 静默吞掉。
- * 写入是异步的，不会阻塞 resume 调用链。
- */
 export async function writeSessionSnapshot(
   jsonlPath: string,
   fingerprint: { size: number; mtimeMs: number },
   replay: SessionReplay
 ): Promise<void> {
-  // A checkpoint-scoped retry cannot be reused by an ordinary JSONL-only reader.
   if (replay.retrySourceEvents !== undefined) return;
   try {
     const snapPath = snapshotFilePath(jsonlPath);
@@ -122,17 +88,9 @@ export async function writeSessionSnapshot(
       maxToolCallSequence: maxToolCallSequence(replay.events),
     };
     await fs.writeFile(snapPath, JSON.stringify(data), "utf-8");
-  } catch {
-    // 尽力而为：写入失败不影响主流程。
-  }
+  } catch {}
 }
 
-/**
- * 从快照数据重建 SessionReplay 对象（不含 events）。
- *
- * 返回的 replay 对象包含 resume() 需要的所有字段，events 为空数组——调用方
- * 不应依赖返回值的 events 字段（快照路径下也没有 events）。
- */
 export function snapshotToReplay(snapshot: SessionSnapshotData): SessionReplay {
   return {
     events: [],
@@ -152,7 +110,6 @@ export function snapshotToReplay(snapshot: SessionSnapshotData): SessionReplay {
   };
 }
 
-/** 计算事件流中最大的 tool_call / tool_result sequence 编号。 */
 function maxToolCallSequence(events: SessionReplay["events"]): number {
   return events.reduce((maximum, event) => {
     if ((event.type !== "tool_call" && event.type !== "tool_result") || typeof event.sequence !== "number") return maximum;

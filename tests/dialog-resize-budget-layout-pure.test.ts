@@ -1,4 +1,3 @@
-/** Layout-only source extraction: no input handlers, permission decisions or product imports. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -47,7 +46,6 @@ function findBudget(node: ts.Node): void {
 findBudget(appSource);
 assert.equal(budgetArguments.length, 1);
 const budgetArgument = budgetArguments[0]!;
-// Only the fourth constructor argument is evaluated; enclosing handlers and callbacks never enter the VM.
 function checkBudget(node: ts.Node): void {
   if (ts.isCallExpression(node)) assert.equal(node.expression.getText(), "Math.max");
   assert.equal(ts.isNewExpression(node), false);
@@ -60,7 +58,6 @@ const emitted = ts.transpileModule(source, { compilerOptions: { target: ts.Scrip
 assert.equal(emitted.diagnostics?.length ?? 0, 0);
 assert.equal(/\brequire\s*\(|\bimport\s*\(|\bprocess\b|\bfetch\s*\(|\beval\s*\(/u.test(emitted.outputText), false);
 
-// Deliberately inert layout adapters. This fixture is not a real terminal/font/ANSI acceptance test.
 const columns = (character: string): number => (character.codePointAt(0) ?? 0) >= 0x2e80 ? 2 : 1;
 function wrap(value: string, width: number): string[] {
   const result: string[] = [];

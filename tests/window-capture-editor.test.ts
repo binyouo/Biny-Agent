@@ -47,7 +47,6 @@ test("window editor preserves private pixels, history and export through view an
       fill() {}
     } as unknown as CanvasRenderingContext2D;
   } as typeof dom.window.HTMLCanvasElement.prototype.getContext;
-  // 记录真实合成器交给 Canvas 的内容；原生像素编码和对话框绘制另由 Desktop 验收。
   dom.window.HTMLCanvasElement.prototype.toDataURL = function () { return JSON.stringify({ width:this.width, height:this.height, draws:draws.get(this) }); };
   let menu: (action:string) => void = () => {};
   let captures = 0;

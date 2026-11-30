@@ -177,7 +177,6 @@ async function* textResponse(text: string): AsyncGenerator<ModelStreamEvent> {
   yield { type: "finish", reason: "stop" };
 }
 
-// Distinct reports retain their order within bounded parent input; durable receipts prevent repeated delivery.
 test("parent inbox preserves distinct reports in order and acknowledges durable bounded delivery", async () => {
   const f = await fixture();
   try {
@@ -203,7 +202,6 @@ test("parent inbox preserves distinct reports in order and acknowledges durable 
   } finally { await f.close(); }
 });
 
-// Retired communication handles must release waits and cannot keep writing after runtime cleanup.
 test("closing the channel releases waiters and fences delivery receipts without cancelling the child", async () => {
   const f = await fixture();
   try {
@@ -218,7 +216,6 @@ test("closing the channel releases waiters and fences delivery receipts without 
   } finally { await f.close(); }
 });
 
-// The header must not pick a memory/compaction model or expose unrelated request metadata.
 test("inspection exposes only the selected worker's bounded model identity", async () => {
   const f = await fixture();
   try {

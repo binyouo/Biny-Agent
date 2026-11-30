@@ -1,5 +1,4 @@
 import { testModel } from "./helpers/model.js";
-/** Public diary APIs with a synthetic model boundary; no Host, provider or live user data. */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -54,7 +53,6 @@ const root = await mkdtemp(path.join(os.tmpdir(), "biny-diary-summary-publicatio
 const previousAgentDir = process.env.BINY_AGENT_DIR;
 process.env.BINY_AGENT_DIR = root;
 try {
-  // Product imports happen only after isolation is established.
   const { refreshChatDailyDiary } = await import("../src/agent/context/chatDiary.js");
   const { appendDailyMemoryEntry, readDailyMemoryNote, readDailyMemorySection, upsertDailyMemorySection } = await import("../src/activity/dailyNotes.js");
   const dateKey = "2026-10-18";

@@ -1,4 +1,3 @@
-/** 合成历史的容量/并发验收，不读取屏幕或真实活动；时间推进不能替代多日真人使用。 */
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
@@ -35,7 +34,6 @@ try {
   const rotating = store.rotateSnapshots(100, new Date("2026-03-01T11:00:00.000Z"));
   const fresh = writer.recordFallbackCapture({ sessionId: freshSession, occurredAt: "2026-03-01T10:00:00.000Z", eventType: "fallback_capture", jpeg, captureId: "fresh" });
   const [, captured] = await Promise.all([rotating, fresh]);
-  // 每轮最多处理 500 张，第二轮必须处理剩下的旧图，同时保留刚写入的新图。
   await store.rotateSnapshots(100, new Date("2026-03-01T11:00:00.000Z"));
   assert.equal(store.snapshot().fallbackCaptures, 1);
   assert.deepEqual(await readFile(path.join(root, captured.snapshotPath!)), jpeg);

@@ -1,9 +1,3 @@
-/**
- * TaskRun 的执行、验收与有限修复闭环。
- *
- * Worker 仍由调用方已有的 Subagent 或 Graph Runtime 提供；这里仅统一 Attempt 生命周期和
- * 验收完成权，避免不同入口各自实现一套重试状态机。
- */
 import { isTaskRunTerminal, type DurableTaskRunStore, type TaskAttemptRecord, type TaskRetrySafety, type TaskRunStatus, type TaskRunWithAttempts } from "./TaskRunStore.js";
 import { planReviewResultSchema, type PlanReviewResult } from "./planWork.js";
 import { z } from "zod";
@@ -140,7 +134,6 @@ async function executeTaskClosure(input: Parameters<typeof runTaskClosure>[0]): 
   let repairEvidence: TaskVerificationEvidence | undefined = persistedRepairEvidence;
   let definitionFingerprint = persistedDefinitionFingerprint(initial.attempts);
 
-  // 报告完成只证明有可读取的产出，不创建 passed 验收证据；内容判断留给监督回合。
   const completeReport = (output: unknown, attempt: TaskAttemptRecord): TaskClosureResult => {
     if (input.signal?.aborted) return cancelCurrentTask(input);
     if (!isCurrentAttempt(input.taskRuns, input.taskRunId, attempt.attemptId)) return { status: "cancelled", reason: "A stale report result was ignored." };
@@ -308,7 +301,6 @@ async function executeTaskClosure(input: Parameters<typeof runTaskClosure>[0]): 
     if (!isCurrentAttempt(input.taskRuns, input.taskRunId, attempt.attemptId)) {
       return { status: "cancelled", reason: "A stale verification result was ignored." };
     }
-    // 恢复时先在原候选和原 Attempt 上完成验收；若验收失败并进入修复，下一轮才创建新 Attempt。
     resumeAttempt = undefined;
     const artifacts: TaskCandidateArtifacts = {
       ...candidateArtifacts,
@@ -371,10 +363,6 @@ async function executeTaskClosure(input: Parameters<typeof runTaskClosure>[0]): 
   }
 }
 
-/**
- * 只批准当前 Attempt 已经持久化的那一个验收检查。
- * 批准同时绑定契约、定义输入、候选产物和被拒绝的 tool_result，不能变成通用 Bash 授权。
- */
 export async function approveTaskVerification(input: {
   taskRuns: DurableTaskRunStore;
   taskRunId: string;
@@ -446,7 +434,6 @@ function verificationApprovalState(task: TaskRunWithAttempts, approvalId: string
   return { attempt, existingArtifacts, contract, pending };
 }
 
-/** Cancellation may close live work, but must never overwrite an existing terminal outcome. */
 function cancelCurrentTask(
   input: Pick<Parameters<typeof runTaskClosure>[0], "taskRuns" | "taskRunId">,
   result: { output?: string; evidence?: TaskVerificationEvidence; artifacts?: TaskCandidateArtifacts } = {}

@@ -1,4 +1,3 @@
-/** Activity 托盘菜单只表达运行态与操作入口，动作由主进程装配。 */
 import type { MenuItemConstructorOptions } from "electron";
 import type { ActivityServiceState } from "../../../activity/types.js";
 

@@ -3,8 +3,6 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Trusted-tool harness only: source is read as text, never imported or required.
-// No SDK, Recorder, checkpoint, Host, database, network, or product module loader.
 type FixtureEvent =
   | { type: "user_message"; messageId?: string; parentMessageId?: string; slotId?: string; content: string }
   | { type: "agent_message"; messageId: string; parentMessageId?: string; slotId?: string;
@@ -36,7 +34,6 @@ const select = (id: string, slot: string): FixtureEvent =>
 const expect = (events: readonly FixtureEvent[], expected: string[], label: string): void =>
   assert.deepEqual(ids(events), [...expected].sort(), label);
 
-// Ordinary producer sequence: prompt, retry, prompt, retry, switch ancestor.
 const history: FixtureEvent[] = [
   user("u1"), answer("a1", "u1", "u1"), answer("a2", "u1", "u1"), select("a2", "u1"),
   user("u2", "a2"), answer("b1", "u2", "u2"), answer("b2", "u2", "u2"), select("b2", "u2")
@@ -72,8 +69,6 @@ expect([user("x"), user("y"), select("x", "x"), select("absent", "absent")], ["y
 expect([user("x"), user("y"), user("y"), select("x", "x"), select("y", "y")], ["y"], "duplicate IDs keep legacy conflict fallback");
 expect([user("x", "y"), user("y", "x"), user("z"), select("z", "z"), select("x", "x")], ["z"], "cyclic conflict keeps legacy latest-node fallback");
 
-// Independent exhaustive-path oracle: unlike production, deliberately O(nodes * choices).
-// Valid acyclic selections use recency; malformed slots/unknown IDs/cycles retain old semantics.
 let seed = 41;
 const random = (limit: number): number => {
   seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;

@@ -6,14 +6,12 @@ import { test, type TestContext } from "node:test";
 import { readSkillCatalogFile, scanSkillCatalog } from "../src/extensions/skillCatalog.js";
 import { loadSkills } from "../src/extensions/skills.js";
 
-// Only repository bundled skills and synthetic temporary files are inspected.
 async function fixture(context: TestContext, run: (f: { root: string; home: string; project: string }) => Promise<void>): Promise<void> {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "biny-skill-root-authority-")));
   const home = path.join(root, "home");
   const project = path.join(root, "project");
   await fs.mkdir(home);
   await fs.mkdir(project);
-  // Bound repository-ancestor discovery to this synthetic project.
   await fs.mkdir(path.join(project, ".git"));
   const prior = process.env.BINY_AGENT_DIR;
   process.env.BINY_AGENT_DIR = path.join(home, ".config", "biny");
@@ -50,12 +48,10 @@ for (const ancestor of [".agents", ".biny"]) {
         if (candidate.startsWith(`${external}${path.sep}`)) externalOpens.push(path.relative(external, candidate));
         return await originalOpen(...args);
       });
-      // The runtime already rejects this project path; no Host or Agent is started.
       await assert.rejects(loadSkills({ workspaceRoot: project, projectPaths: [], globalRoot: path.join(home, "absent") }), /escapes workspace|symbolic links/);
       const snapshot = await scanSkillCatalog({ homeDir: home, projectRoots: [project] });
       const discovered = snapshot.skills.find((entry) => entry.name === "outside-demo");
       const metadataOpens = [...externalOpens];
-      // This optional observation proves full-preview reach using only synthetic text.
       if (discovered) {
         const preview = await readSkillCatalogFile(discovered, "marker.txt");
         context.diagnostic(`External fixture exposed as ${discovered.scope}; canonical directory matches=${discovered.absolutePath === externalSkill}; preview=${preview.content}`);

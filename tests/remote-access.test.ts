@@ -38,7 +38,6 @@ async function relaySocket(t: { after(work: () => void | Promise<void>): void },
   return { url: `http://127.0.0.1:${address.port}`, agent: () => agent, frames };
 }
 
-/** 手机上的一支通道：wopen + 握手，再把加密请求转成带响应的调用。 */
 async function phone(agent: WebSocket, frames: Array<{ t: string; id?: string; s?: string }>, id: string, code: string): Promise<{ request(method: string, fields?: Record<string, unknown>): Promise<{ result?: unknown; error?: string }> }> {
   const handshake = await beginRemoteHandshake(code);
   agent.send(JSON.stringify({ t: "wopen", id, path: "/__biny_e2e__" }));
@@ -265,7 +264,6 @@ test("identified devices are listed with presence, and a removed device cannot i
   assert.deepEqual(access.status().devices, [{ id: phoneId, name: "Taylor's iPhone", app: "Biny iOS 1.0", lastSeen: "2026-11-26T08:00:00.000Z", remoteControl: undefined, online: true }]);
   assert.deepEqual(saves.at(-1)?.devices.map(device => device.id), [phoneId]);
 
-  // 「始终允许这台手机远程控制」跟着设备记录保存，重新连接后仍然有效，可以改回每次询问。
   access.setRemoteControl(phoneId, "always");
   await until(() => saves.at(-1)?.devices.find(device => device.id === phoneId)?.remoteControl === "always");
   const reconnected = await phone(agent(), frames, "iphone-reconnected", code());

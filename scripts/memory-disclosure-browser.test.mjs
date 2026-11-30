@@ -1,5 +1,4 @@
 /* global document, window, getComputedStyle, requestAnimationFrame */
-/** Real Electron/Chromium rendering and trusted input. Run under xvfb-run on Linux CI. */
 import assert from "node:assert/strict";
 import { access, mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -121,13 +120,11 @@ async function metrics() {
 }
 
 app.disableHardwareAcceleration();
-// Closing the baseline window must not terminate Electron before the after assertions.
 app.on("window-all-closed", () => {});
 const watchdog = setTimeout(() => {
   console.error(`Renderer acceptance timed out (Electron ready: ${app.isReady()})`);
   app.exit(1);
 }, 120_000);
-// ESM entrypoint evaluation must finish before Electron can emit ready.
 app.whenReady().then(run).catch(error => { console.error(error); app.exit(1); });
 
 async function run() {

@@ -57,7 +57,6 @@ for (const closeReader of [false, true]) {
         heartbeat: { ...defaultConfig.heartbeat, enabled: false },
         context: { ...defaultConfig.context, memory: { ...defaultConfig.context.memory, useMemories: false, generateMemories: false } }
       });
-      // Observe fatal errors without handling them or changing Node's exit behavior.
       await writeFile(path.join(root, "package.json"), JSON.stringify({ type: "module" }));
       const entryPath = path.join(root, "host-entry.ts");
       const hostModule = pathToFileURL(path.resolve("src/runtime/hostProcess.ts")).href;
@@ -112,7 +111,6 @@ for (const closeReader of [false, true]) {
         await bounded(closed, phase);
         assert.equal(child.stderr.closed, true);
       }
-      // IPC stays connected, so only stderr lifetime changes in this regression.
       assert.equal(child.connected, true);
       phase = "submit completed turn through Host";
       const admitted = await bounded(client.submitRun(marker), phase);
@@ -121,8 +119,6 @@ for (const closeReader of [false, true]) {
       response!.writeHead(200, { "content-type": "text/event-stream" });
       response!.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: answer }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
       phase = "wait for real search Worker index";
-      // This reader never indexes. A durable hit must come from the Host's
-      // completed-turn path and real SessionSearchWorker.
       await bounded(waitFor(() => index.search(answer).some(hit => hit.role === "assistant")), phase);
       phase = "query same live Host after indexing";
       const sessions = await bounded(client.listRuntimeSessions(), phase);
@@ -145,7 +141,7 @@ for (const closeReader of [false, true]) {
       try {
         const uncaught = await readFile(failurePath, "utf8").catch(() => "unavailable");
         console.error({ phase, hostPid: child?.pid, exitCode: child?.exitCode, signalCode: child?.signalCode, uncaught });
-      } catch { /* Diagnostics must not replace the regression failure. */ }
+      } catch {}
       throw error;
     } finally {
       stopped = true;
@@ -163,7 +159,7 @@ for (const closeReader of [false, true]) {
       else process.env.BINY_AGENT_DIR = previousAgentDir;
       await cleanup(async () => rm(root, { recursive: true, force: true }));
       if (testFailed && cleanupErrors.length) {
-        try { console.error("Host stderr regression cleanup errors:", cleanupErrors); } catch { /* Keep original failure. */ }
+        try { console.error("Host stderr regression cleanup errors:", cleanupErrors); } catch {}
       }
     }
     if (cleanupErrors.length) throw new AggregateError(cleanupErrors, `Host stderr regression cleanup failed: ${cleanupErrors.map(error => error instanceof Error ? error.message : String(error)).join("; ")}`);

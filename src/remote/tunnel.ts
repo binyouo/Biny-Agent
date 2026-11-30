@@ -11,9 +11,7 @@ interface TunnelOptions {
   relay: string;
   code: string;
   registrationKey?: string;
-  /** 中继侧显示的主机名称。 */
   name?: string;
-  /** close 主动关闭该通道，供主机移除设备时断开在线连接。 */
   createPeer(emit: (value: unknown) => void, close: () => void): RemotePeerApi;
   onStatus?(status: "connected" | "reconnecting"): void;
   onPeerCount?(count: number): void;
@@ -32,7 +30,6 @@ interface Peer {
 const envelope = z.object({ t: z.string(), id: z.string().min(1).max(128).optional(), path: z.string().max(4096).optional(), s: z.string().max(1_600_000).optional() }).passthrough();
 const terminalCodes = new Set([4000, 4002, 4003, 4401]);
 
-/** 中继拒绝注册（令牌缺失或无效）；调用方据此提示更换令牌，而不是反复重连。 */
 export class RelayRegistrationRejectedError extends Error {
   constructor() { super("Relay registration was rejected. Check the relay registration key or token."); }
 }

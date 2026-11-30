@@ -4,7 +4,6 @@ export const DIAGRAM_MIN_SCALE = .25;
 export const DIAGRAM_MAX_SCALE = 4;
 const STEP = .25;
 
-/** 图表只在修饰滚轮或独立预览中接管缩放；拖动与双指缩放不影响聊天滚动。 */
 export function useDiagramViewport(requireModifierForWheel = true) {
   const [container, setContainer] = useState<HTMLDivElement | null>(null);
   const containerRef = useCallback((node: HTMLDivElement | null) => setContainer(node), []);

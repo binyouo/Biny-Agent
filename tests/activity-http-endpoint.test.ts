@@ -1,4 +1,3 @@
-/** Desktop Activity HTTP 入口的发现文件、认证访问和关闭清理。 */
 import assert from "node:assert/strict";
 import { access, mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import os from "node:os";

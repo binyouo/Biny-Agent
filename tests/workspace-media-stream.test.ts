@@ -1,4 +1,3 @@
-/** 真实项目路径、preload/IPC 与本地 HTTP 媒体读取；系统窗口边界使用 fake。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdtemp, mkdir, open, rm, symlink, unlink, writeFile } from "node:fs/promises";

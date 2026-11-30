@@ -44,7 +44,7 @@ async function startVideoServer(): Promise<VideoServer> {
         response.end(JSON.stringify({ name: "files/one", state: "ACTIVE" }));
       } else if (request.method === "POST" && request.url === "/v1beta/models/gemini-2.5-flash:generateContent") {
         let parsed: Record<string, unknown> = {};
-        try { parsed = JSON.parse(body.toString("utf8")) as Record<string, unknown>; } catch { /* assertion catches malformed request */ }
+        try { parsed = JSON.parse(body.toString("utf8")) as Record<string, unknown>; } catch {}
         state.analysisRequests.push({ url: request.url, body: parsed, apiKey: request.headers["x-goog-api-key"]?.toString() });
         response.setHeader("content-type", "application/json");
         if (state.failAnalysis) {

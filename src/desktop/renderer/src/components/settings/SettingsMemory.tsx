@@ -201,7 +201,6 @@ export function SettingsMemory({
   useEffect(() => {
     setModelTesting(false);
     setModelTestResult(undefined);
-    // 结果只属于发起测试时的配置；选择变化后，迟到回执不能覆盖新测试。
     return () => { modelTestRequestRef.current += 1; };
   }, [memoryModelTestKey]);
 
@@ -247,13 +246,6 @@ export function SettingsMemory({
     }
   };
 
-  /**
-   * 重新读取当前页。省略页码时沿用当前所在页：增删改一条记忆后把用户丢回第一页会丢掉
-   * 阅读位置，在第 5 页删一条尤其明显。
-   *
-   * 页码走 ref 而不是 state：reload 被挂载与轮询 effect 依赖，把页码放进依赖数组会让
-   * 每次翻页都重建 reload 并重新触发一次加载。
-   */
   const currentPageRef = useRef(currentPage);
   const archivePageRef = useRef(archivePage);
   const loadRequestRef = useRef(0);
@@ -317,7 +309,6 @@ export function SettingsMemory({
         onLoadEntries(requestedPage * PAGE_SIZE, PAGE_SIZE)
       ]);
       if (request !== loadRequestRef.current) return;
-      // 删掉末页最后一条后该页会空掉：回退到仍存在的最后一页，而不是显示空列表。
       const lastEntryPage = Math.max(0, Math.ceil(page.total / PAGE_SIZE) - 1);
       const entries = page.entries.length === 0 && requestedPage > lastEntryPage
         ? await onLoadEntries(lastEntryPage * PAGE_SIZE, PAGE_SIZE)
@@ -355,7 +346,6 @@ export function SettingsMemory({
     if (kind === "archive") return await loadArchive(pageIndex);
     const request = ++loadRequestRef.current;
     const previousPage = currentPage;
-    // 完整刷新可能由维护完成触发；沿用正在前往的页，避免抢回旧位置。
     currentPageRef.current = pageIndex;
     const readPage = async (index: number): Promise<DesktopMemoryEntriesPage> => onLoadEntries(index * PAGE_SIZE, PAGE_SIZE);
     setLoading(true);
@@ -549,7 +539,6 @@ export function SettingsMemory({
     try {
       const next = await onArchiveEntry(entry.id, archived);
       setStats(next);
-      // 归档同样只影响一条记录，保留当前页；该页被清空时由 reload 回退到最后一页。
       await refresh();
       const mergedNotice = !archived && next.mergedTarget
         ? entry.archivedReason === "updated"
@@ -630,7 +619,6 @@ export function SettingsMemory({
     setSaving(true);
     try {
       const next = await onClearMemory();
-      // 清空前或清空期间发起的搜索都属于旧记忆，迟到回执不能恢复它们。
       searchRequestRef.current += 1;
       pendingSearchRef.current = undefined;
       setSearching(false);
@@ -653,7 +641,6 @@ export function SettingsMemory({
       const result = await onTestModelConfiguration(memoryModelConfiguration);
       if (request === modelTestRequestRef.current) setModelTestResult(result);
     } catch (cause) {
-      // 结果（含失败原因）统一由按钮下方的结果卡片展示，不再弹 toast。
       if (request === modelTestRequestRef.current) setModelTestResult({ ok: false, message: errorMessage(cause) });
     } finally {
       if (request === modelTestRequestRef.current) setModelTesting(false);
@@ -706,7 +693,6 @@ export function SettingsMemory({
   const policy = draft.memory;
   const selectedEmbeddingModel = policy.embeddingModel ?? defaultEmbeddingModelRef;
   const selectedEmbeddingKey = embeddingModelRefKey(selectedEmbeddingModel);
-  // 热重载前的旧进程可能仍返回已移除的模型；按当前协议过滤本地选项。
   const availableEmbeddingModels = (embeddingStatus?.models ?? embeddingModels)
     .filter((model) => model.source !== "local" || (model.ref.kind === "local" && localEmbeddingModelIds.includes(model.ref.model)));
   const automaticEmbeddingModel = (snapshot?.memory.embeddingModel ?? defaultEmbeddingModelRef).kind === "auto"
@@ -873,7 +859,6 @@ export function SettingsMemory({
                 </article>
               ))}
             </div>
-            {/* 保存会按更新时间重排事实；留在当前页的续写草稿仍须可以保存或取消。 */}
             {editor?.id && !entries.some((entry) => entry.id === editor.id) ? <article className="activity-memory-entry">
               <div className="activity-memory-entry-content">
                 <p className="settings-effective-hint">正在编辑不在当前页的记忆</p>
@@ -1127,7 +1112,6 @@ function MemoryRange({ ariaLabel, description, label, max, maxLabel, min, minLab
   description?: string;
   label: string;
   max: number;
-  /** 端点说明紧跟滑块展示；不传则不渲染端点行。 */
   maxLabel?: string;
   min: number;
   minLabel?: string;
@@ -1173,7 +1157,6 @@ function nextSleepDate(time: string, runs: readonly MemorySleepRun[], lastRun?: 
   const hours = Number(time.slice(0, 2));
   const minutes = Number(time.slice(3, 5));
   next.setHours(hours, minutes, 0, 0);
-  // 当天任意触发方式成功整理后，调度器会跳过今天剩余的计划时刻。
   const recentRuns = [...runs, ...(lastRun && !runs.some((run) => run.id === lastRun.id) ? [lastRun] : [])]
     .sort((left, right) => Date.parse(right.startedAt) - Date.parse(left.startedAt))
     .slice(0, 5);

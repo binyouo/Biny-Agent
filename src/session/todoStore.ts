@@ -1,13 +1,3 @@
-/**
- * 回合间的计划清单。
- *
- * 长任务里模型会漂：做到第 12 步时，第 3 步说好要回头改的东西已经不在上下文里了。历史
- * 压缩会让这种遗忘更早发生 —— 被摘要掉的正是那些"待会儿要做"的细节。
- *
- * 这份清单是模型自己维护的锚：每回合注入 system prompt，所以它永远看得见；落盘到
- * 全局按项目隔离的 `todos` 目录，所以恢复会话后还在。Agent Loop 会把它作为模型上下文使用，
- * 陈旧 Todo 不会独自驱动自动验收或无限 continuation。
- */
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -36,12 +26,10 @@ export class TodoStore {
     await this.loadCurrentSession();
   }
 
-  /** 新回合组装 prompt 前重读当前 session，接收 CLI 等其他实例已提交的清单。 */
   async refresh(): Promise<void> {
     await this.loadCurrentSession();
   }
 
-  /** Session resume 后切换真值源，避免继续读写创建 runtime 时的旧 session 清单。 */
   async useSession(sessionId: string): Promise<void> {
     if (this.loaded && this.sessionId === sessionId) return;
     this.sessionId = sessionId;
@@ -59,10 +47,8 @@ export class TodoStore {
       const parsed: unknown = JSON.parse(raw);
       items = normalizeItems(parsed);
     } catch {
-      // 没有清单、清单损坏或读不出来，都从空清单开始 —— 它是工作记忆，不是事实来源。
       items = [];
     }
-    // A shared heartbeat read may settle after a session switch, newer refresh, or commit.
     if (revision === this.projectionRevision) this.items = items;
   }
 
@@ -70,17 +56,12 @@ export class TodoStore {
     return this.items.map((item) => ({ ...item }));
   }
 
-  /**
-   * 整份替换而不是增量改。模型每次给出完整清单，就不会出现"改第 3 条"却数错序号的
-   * 情况，也省掉一套 id 分配和对账逻辑。
-   */
   async replace(items: readonly unknown[]): Promise<TodoItem[]> {
     const nextItems = validateTodoItems(items);
     await this.persist(nextItems);
     return nextItems.map((item) => ({ ...item }));
   }
 
-  /** 注入 system prompt 的段落；清单为空时不占位。 */
   promptSection(): string | undefined {
     if (!this.items.length) return undefined;
     const lines = this.items.map((item, index) => `${String(index + 1)}. [${statusMark(item.status)}] ${item.content}`);
@@ -102,17 +83,14 @@ export class TodoStore {
   private async persist(items: TodoItem[]): Promise<void> {
     await ensureAgentDirs(this.workspaceRoot);
     const target = this.filePath();
-    // 临时名带随机成分：并发 persist 共用固定名会互相截断对方的临时文件。
     const temporary = `${target}.${randomUUID()}.tmp`;
     try {
       await fs.writeFile(temporary, `${JSON.stringify({ version: 1, items })}\n`, { encoding: "utf8", mode: 0o600 });
-      // 并发 rename 的磁盘完成顺序未必等于 Promise 恢复顺序；串行提交才能让内存与磁盘一致。
       const commit = this.commitQueue.then(async () => {
         await fs.rename(temporary, target);
         this.projectionRevision++;
         this.items = items;
       });
-      // 单次失败不能阻断后续提交；清理留在队列外，也不能重新发布旧版本。
       this.commitQueue = commit.catch(() => undefined);
       await commit;
     } finally {

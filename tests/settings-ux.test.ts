@@ -1,4 +1,3 @@
-/** 设置操作契约使用 IPC fake；颜色、尺寸和原生控件体验由用户人工验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { registerHooks } from "node:module";
@@ -45,7 +44,6 @@ async function harness(api: Record<string, unknown> = {}) {
     biny: { updateSettingsDraftState: async () => {}, releaseSettingsCredentials: async () => {}, previewAppearance: async () => {},
       settingsSnapshot: async () => snapshot(), onActivityEvent: () => () => {}, activitySnapshot: async () => { throw new Error("offline"); },
       activityPermissions: async () => { throw new Error("offline"); },
-      // 快速对话现在挂在通用页里，任何一次渲染设置外壳都会读它 —— 所以默认就要有桩。
       quickChatSettings: async () => ({ autoHideOnBlur: true, injectScreenContext: false, clickThrough: false }),
       setQuickChatSettings: async (value: unknown) => value, ...api }
   });
@@ -255,7 +253,6 @@ test("独立页面切换保留未保存主题和关闭确认，Activity Record �
     assert.ok(document.querySelector("#quickchat-behavior"), "快速对话卡片在通用页里");
     assert.ok(document.querySelector("#quickchat-shortcut") === null, "移除没有配置入口的快捷键展示块");
     assert.ok(document.activeElement === general, "切换页面后应保留导航按钮焦点");
-    // 搜索别名走的是中文旧名（用户仍会这么叫），命中的页面标题已经是新名。
     await h.input('[aria-label="搜索设置"]', "电脑历史");
     assert.match(document.querySelector('[aria-label="设置搜索结果"]')?.textContent ?? "", /Computer History/u);
     await h.click('[aria-label="设置搜索结果"] button');
@@ -1499,7 +1496,6 @@ test("保留扩展页状态的容器传递可收缩高度，技能页可滚动�
     assert.equal(Number.parseFloat(computed(plugins.parentElement!).marginTop), 0, "隐藏的技能页不能给插件页添加顶部组间距");
     assert.equal(computed(plugins.parentElement!).display, "flex");
     assert.equal(computed(plugins).flexGrow, "1");
-    // 插件页与技能页一样整页滚动：工具栏和卡片共用一个滚动条位置，右缘对齐。
     assert.equal(computed(plugins).overflow, "auto", "插件页应整页滚动");
     assert.equal(computed(plugins.querySelector('.settings-plugin-list')!).overflow, "visible", "插件列表不能再单独滚动");
     await h.click('[data-settings-tab="技能"]');
@@ -1662,7 +1658,6 @@ test("图标入口只给没有自带品牌图标的服务商：内置服务商�
   assert.ok(deepseek?.baseUrl, "目录里应当有 DeepSeek 的接入地址");
   const builtIn = { providerAlias: "deepseek", providerType: deepseek.value, baseUrl: deepseek.baseUrl, requiresApiKey: true, hasCredential: true };
   const custom = { providerAlias: "我的中转站", providerType: "openai-compatible", displayName: "我的中转站", baseUrl: "https://relay.example.com/v1", requiresApiKey: true, hasCredential: true };
-  // 先把图标数据灌进缓存，这样列表行的品牌标首帧就画得出来（不必等动态 import）。
   await loadProviderIconData();
   const h = await harness({ settingsSnapshot: async () => ({ ...base, models: { ...base.models, connections: [builtIn, custom] } }) });
   try {
@@ -1674,7 +1669,6 @@ test("图标入口只给没有自带品牌图标的服务商：内置服务商�
       return row;
     };
 
-    // 内置服务商：画它自带的品牌图标，并且没有图标选择入口。
     await h.React.act(async () => { rowFor("DeepSeek").click(); });
     assert.equal(
       document.querySelector(".provider-row.is-active svg.provider-logo")?.getAttribute("viewBox"),
@@ -1685,7 +1679,6 @@ test("图标入口只给没有自带品牌图标的服务商：内置服务商�
     const pane = document.querySelector(".provider-detail-pane");
     assert.ok(document.querySelector('label[for$="-api-key"]'), "面板其它字段照常出现（面板实际内容：" + (pane?.textContent ?? "空").slice(0, 400) + "）");
 
-    // 自定义服务商（没有品牌）：才给选择入口。
     await h.React.act(async () => { rowFor("我的中转站").click(); });
     assert.ok(document.querySelector('label[for$="-icon"]'), "自定义服务商应当能选图标");
   } finally { await h.close(); }
@@ -1721,7 +1714,6 @@ test("工具模型选择器只显示模型 ID 一行，并画服务商自己的�
     assert.equal(copy?.textContent, "workbuddy-ai/deepseek-v4.1-flash", "显示实际模型 ID，显示名用于搜索和悬停详情");
     assert.doesNotMatch(trigger.textContent ?? "", /free/u, "不该再把服务商名当第二行显示");
     assert.doesNotMatch(document.querySelector("#tool-model")?.textContent ?? "", /当前使用/u, "不再回显「当前使用」");
-    // 比 innerHTML 而不是 viewBox：Apple 和兜底字形的 viewBox 都是 "0 0 24 24"，只比那个等于没比。
     const logo = document.querySelector("#tool-model .settings-model-picker-provider-mark .provider-logo");
     assert.equal(
       logo?.innerHTML,
@@ -2068,7 +2060,6 @@ for (const response of ["committed", "rejected", "conflict"] as const) {
 
 for (const closeVia of ["titlebar", "escape", "html-dialog-cancel", "backdrop"] as const) {
   test(`${closeVia} 关闭在草稿改回旧基线后仍等待保存，保留新草稿直到明确丢弃`, async () => {
-    // 真正的 DOM 与临时配置存储；IPC 只用闸门延迟，不启动 Electron 或访问真实凭据。
     const directory = await mkdtemp(path.join(os.tmpdir(), "biny-settings-close-save-"));
     const credentials = { persistent: false, get: async () => undefined, set: async () => {}, delete: async () => {} };
     const config = structuredClone(defaultConfig);
@@ -2136,7 +2127,6 @@ for (const closeVia of ["titlebar", "escape", "html-dialog-cancel", "backdrop"] 
       };
       await requestClose();
       const closesWhileSaving = closes;
-      // 已发出的保存仍会落盘；关闭操作不能暗示它被取消，也不能提前丢弃后续编辑。
       assert.equal((await loadConfigFile(directory)).chat.response?.streaming ?? true, original);
       await h.React.act(async () => { gate.resolve(); await completed.promise; });
       assert.equal((await loadConfigFile(directory)).chat.response?.streaming, !original);
@@ -2162,7 +2152,6 @@ for (const closeVia of ["titlebar", "escape", "html-dialog-cancel", "backdrop"] 
     }
   });
 }
-
 
 test("工具审批从聊天偏好搜索和保存，移除独立权限入口但保留全局拒绝说明", async () => {
   const writes: DesktopSettingsSaveInput[] = [];

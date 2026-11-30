@@ -61,8 +61,6 @@ for (const outcome of ["blocked", "failed"] as const) {
       await server.close().catch(() => undefined);
       await Promise.allSettled([...runtimes.values()].map(runtime => runtime.close()));
       await server.waitForRequests();
-      // A failed Host deliberately retains ownership until process exit. This
-      // in-process fixture releases it only after its gated resources settle.
       await removeRegistration(server.registration);
       await server.lock.close();
       await removeTestRoot(root, { recursive: true, force: true });

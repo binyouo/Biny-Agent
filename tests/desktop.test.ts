@@ -188,7 +188,6 @@ async function testDesktopDragRegionStyles(): Promise<void> {
   assert.match(toolbar, /-webkit-app-region:\s*drag;/, "聊天工具栏必须保留原生窗口拖动区");
   assert.ok(scroll, "聊天滚动层样式必须存在");
   assert.doesNotMatch(scroll, /(?:-webkit-)?app-region:\s*no-drag;/, "全高滚动层不能覆盖顶部窗口拖动区");
-  // 正文上移到顶栏下方，且排在顶栏之后；任何声明 no-drag 的正文规则都会挖掉顶栏拖动区。
   for (const rule of css.matchAll(/^[^{}\n]*\.biny-chat-body[^{}\n]*\{(?<body>[^}]*)\}/gmu)) {
     assert.doesNotMatch(rule.groups!.body, /(?:-webkit-)?app-region:\s*no-drag;/, "正文层不能覆盖顶部窗口拖动区");
   }
@@ -431,7 +430,6 @@ function testDesktopRendererStateProjection(): void {
     thinking: "high"
   });
   assert.equal(switchedBeforeRuntime.runtime, undefined);
-  // 选择器保持配置顺序，切换只更新当前项的推理强度，不把它提到最前。
   assert.deepEqual(switchedBeforeRuntime.models.map((model) => model.alias), ["old-model", "deepseek-v4-flash"]);
   assert.deepEqual(switchedBeforeRuntime.pickerModels.map((model) => [model.alias, model.defaultThinking]), [["old-model", undefined], ["deepseek-v4-flash", "high"]]);
 }
@@ -703,8 +701,6 @@ async function testDraftSessionsDoNotReachTheSessionList(): Promise<void> {
 async function testDesktopSafeStorageCredentialStore(): Promise<void> {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-safestorage-"));
   try {
-    // 注入一个内存 cipher：模拟 safeStorage 的 encrypt/decrypt（反转字符串做可逆伪加密），
-    // 验证存储的往返、持久化文件与跨实例读取，而不依赖真实 Keychain。
     const cipher: SafeStorageCipher = {
       isAvailable: () => true,
       encrypt: (plain) => Buffer.from(plain.split("").reverse().join(""), "utf8"),
@@ -714,10 +710,8 @@ async function testDesktopSafeStorageCredentialStore(): Promise<void> {
     assert.equal(await store.get("provider:deepseek:apiKey"), undefined);
     await store.set("provider:deepseek:apiKey", "sk-live-secret");
     assert.equal(await store.get("provider:deepseek:apiKey"), "sk-live-secret");
-    // 落盘的是密文，不是明文。
     const onDisk = await readFile(path.join(root, "credentials.enc"), "utf8");
     assert.ok(!onDisk.includes("sk-live-secret"), "凭据文件不得包含明文密钥");
-    // 新实例（模拟重启）能从加密文件读回，证明持久化有效。
     const reopened = new DesktopSafeStorageCredentialStore(root, () => cipher);
     assert.equal(await reopened.get("provider:deepseek:apiKey"), "sk-live-secret");
     const runtimeStore = new DesktopSafeStorageCredentialStore(root, () => cipher);
@@ -726,7 +720,6 @@ async function testDesktopSafeStorageCredentialStore(): Promise<void> {
     assert.equal(await runtimeStore.get("provider:deepseek:apiKey"), "sk-rotated-secret", "detached Host must observe credentials rotated by Desktop");
     await reopened.delete("provider:deepseek:apiKey");
     assert.equal(await runtimeStore.get("provider:deepseek:apiKey"), undefined, "detached Host must observe credentials revoked by Desktop");
-    // 加密不可用时要明确报错，而不是静默失败。
     const unavailable = new DesktopSafeStorageCredentialStore(root, () => ({ ...cipher, isAvailable: () => false }));
     await assert.rejects(unavailable.set("provider:x:apiKey", "v"), /加密存储不可用/u);
   } finally {
@@ -1114,7 +1107,6 @@ async function testDesktopOpenSessionReturnsConsistentMetadataSnapshot(): Promis
 
     const markSessionRead = projects.markSessionRead.bind(projects);
     projects.markSessionRead = async (targetProject, sessionId, expectedRevision) => {
-      // 模拟 openSession 已读完旧摘要后，另一窗口先提交一组新元数据。
       await projects.updateSessionMetadata(targetProject, sessionId, {
         title: "并发新标题",
         pinned: true,
@@ -1316,7 +1308,6 @@ async function testDesktopGitBranches(): Promise<void> {
 async function testWorkspaceSyntaxHighlighting(): Promise<void> {
   const highlighted = await highlightWorkspaceFile("src/index.ts", "const answer: number = 42;\n");
   assert.equal(highlighted.language, "typescript");
-  // shiki 双主题：明暗两组颜色都以 CSS 变量输出，主题切换由全局 .shiki 规则完成
   assert.match(highlighted.html, /--shiki-light/);
   assert.match(highlighted.html, /--shiki-dark/);
 }
@@ -1326,7 +1317,6 @@ async function testFencedCodeHighlighting(): Promise<void> {
   assert.equal(typescript.language, "typescript");
   assert.match(typescript.html, /--shiki-light/);
 
-  // 认不出的语言标注不高亮，但仍然要转义后交出去。
   const unknown = await highlightFencedCode("<script>alert(1)</script>", "brainfuck");
   assert.equal(unknown.language, undefined);
   assert.equal(unknown.html, "&lt;script&gt;alert(1)&lt;/script&gt;");
@@ -1342,7 +1332,6 @@ function testAttachmentReferenceRoundTrip(): void {
     { path: "@attachments/1753600000000-a1b2c3-shot.png", name: "shot.png", mimeType: "image/png", size: 2048 }
   ]);
 
-  // 没有附件块，以及格式对不上的历史消息，都要原样返回。
   assert.deepEqual(splitAttachmentReferences("普通消息"), { text: "普通消息", attachments: [] });
   const malformed = "普通消息\n\nAttached files (read them with Read using these @attachments/ paths):\n- 说明文字";
   assert.deepEqual(splitAttachmentReferences(malformed), { text: malformed, attachments: [] });
@@ -1368,7 +1357,6 @@ async function testInlineImageReading(): Promise<void> {
     const dimensions = await sharp(Buffer.from(thumbnail!.split(",")[1]!, "base64")).metadata();
     assert.ok((dimensions.width ?? 0) <= 320 && (dimensions.height ?? 0) <= 320);
     assert.equal((await sharp(large).metadata()).width, 1600, "原始图片仍可供全尺寸预览读取");
-    // 非图片、越界路径和不存在的文件都只是「没图」，不能抛错打断消息渲染。
     assert.equal(await projects.readInlineImage(project, "notes.txt"), undefined);
     assert.equal(await projects.readInlineImage(project, "../outside.png"), undefined);
     assert.equal(await projects.readInlineImage(project, "@attachments/../../escape.png"), undefined);
@@ -1618,7 +1606,6 @@ async function testDesktopSettingsTransaction(): Promise<void> {
     });
     assert.equal(recovery.status, "recovery_required");
     if (recovery.status !== "recovery_required") throw new Error("expected recovery_required");
-    // commit 在真正写配置前失败，偏好已完成可验证补偿；下一次访问可安全清掉 journal。
     assert.equal((await settings.snapshot(project.id)).pendingRecovery, undefined);
     agents.commitSettingsConfig = originalCommitConfig;
     agents.rollbackSettingsConfig = originalRollbackConfig;
@@ -1668,7 +1655,6 @@ async function testDesktopToolModelSelection(): Promise<void> {
     const { configStore, projects, state } = await createDesktopTestServices(desktopRoot);
     const project = await projects.createProject(workspaceRoot);
     agents = new DesktopAgentManager(state, projects, configStore, () => undefined);
-    // 加一个可切换的第二模型。
     const base = await configStore.load(workspaceRoot);
     await configStore.save({
       ...base,
@@ -1679,7 +1665,6 @@ async function testDesktopToolModelSelection(): Promise<void> {
     }, workspaceRoot);
 
     const settings = new DesktopSettingsTransaction(state, agents);
-    // models 事务切换默认模型：与聊天里 switchModel 的落盘语义一致（defaultModel + thinking）。
     const switched = await commitDesktopSettings(settings, project.id, {
       models: { upserts: [], removeAliases: [], defaultModel: { alias: "alt-model", thinking: "high" } }
     });
@@ -1728,7 +1713,6 @@ async function testDesktopToolModelSelection(): Promise<void> {
       models: { upserts: [], removeAliases: ["test-model"] }
     });
     assert.equal(removed.models.toolModel, undefined, "删除工具模型时移除悬空引用");
-    // 自动解析优先探测 provider 偏好的动态型号引用，其次才是已配置别名。
     assert.equal(removed.models.resolvedToolModel, "active/gpt-4o-mini");
   } finally {
     await agents?.closeAll();
@@ -1765,8 +1749,6 @@ async function testDesktopGlobalWriteGateAndRuntimeRefresh(): Promise<void> {
     const prepared = await agents.prepareSettingsConfig(first.id, {
       expectedPreferenceRevision: state.settingsPreferences().revision,
       expectedConfigRevision: before.revision,
-      // 翻转一个布尔让 config 内容真正变化：revision 是内容哈希，settingsCommitted 仅在
-      // before/target revision 不同时才触发派生 Runtime 重建。
       compaction: { ...before.compaction, enabled: !before.compaction.enabled }
     });
     const transactionId = "global-runtime-refresh";
@@ -1783,7 +1765,6 @@ async function testDesktopGlobalWriteGateAndRuntimeRefresh(): Promise<void> {
     assert.deepEqual(new Set(rebuilt), new Set([first.id, second.id]), "提交确认后应刷新每个 resident idle Runtime");
     internals.rebuildManagedRuntime = originalRebuild;
 
-    // 模拟第二个项目正在运行：当前项目本身空闲也必须拒绝所有共享写入口。
     const originalHasRunningTasks = agents.hasRunningTasks.bind(agents);
     agents.hasRunningTasks = () => true;
     const current = await agents.settingsConfigSnapshot(first.id);
@@ -1881,8 +1862,6 @@ async function testDesktopSettingsSaveReturnsBeforeRuntimeRefresh(): Promise<voi
     const result = await settings.save(first.id, {
       expectedPreferenceRevision: initial.preferenceRevision,
       expectedConfigRevision: initial.configRevision,
-      // 翻转一个布尔让 config 内容真正变化：只有 before/target revision 不同，
-      // settingsCommitted 才会触发后台 Runtime 重建（本测试正是要观察那次重建）。
       compaction: {
         ...initial.compaction,
         enabled: !initial.compaction.enabled
@@ -2098,8 +2077,6 @@ async function testDesktopModelConfiguration(): Promise<void> {
     const project = await projects.createProject(workspaceRoot);
     const agents = new DesktopAgentManager(state, projects, configStore, () => undefined);
     const settings = new DesktopSettingsTransaction(state, agents);
-    // Enabling an extra model must not hijack the active default — that is what
-    // the settings "启用模型" toggles do on every click.
     const enabledOnly = await commitDesktopSettings(settings, project.id, {
       models: {
         upserts: [{
@@ -2211,7 +2188,6 @@ async function testDesktopModelConfiguration(): Promise<void> {
         thinkingLevelMap: { off: "none", high: "gateway-high" }
       }
     });
-    // 停用和重新启用只改变显示偏好，模型配置、凭据与自定义元数据必须原样保留。
     for (const showInPicker of [false, true]) {
       const visibilitySnapshot = await commitDesktopSettings(settings, project.id, {
         models: {
@@ -2262,7 +2238,6 @@ async function testDesktopModelConfiguration(): Promise<void> {
     await projects.listSessions(project, undefined, new Map());
     const attachment = await projects.saveAttachment(project, "notes.txt", "text/plain", new TextEncoder().encode("desktop only"));
     assert.match(attachment.path, /^@attachments\//);
-    // Project sessions and attachments are global but remain project-scoped.
     await access(path.dirname(sessionFilePath(workspaceRoot, "path-probe")));
     await assert.rejects(access(path.join(workspaceRoot, ".biny", "sessions")));
     await access(path.join(agentDir(workspaceRoot), "attachments"));
@@ -2276,7 +2251,6 @@ async function testDesktopModelConfiguration(): Promise<void> {
   }
 }
 
-/** 自定义服务商「先建连接、后补模型」：providers 段独立写入，模型 upsert 不丢显示名与端点。 */
 async function testDesktopCustomProviderConnection(): Promise<void> {
   const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "biny-desktop-custom-provider-"));
   const desktopRoot = await mkdtemp(path.join(os.tmpdir(), "biny-desktop-data-"));
@@ -2287,7 +2261,6 @@ async function testDesktopCustomProviderConnection(): Promise<void> {
     const settings = new DesktopSettingsTransaction(state, agents);
     const beforeConfig = await configStore.load();
 
-    // 创建不含任何模型的服务商连接：providers 段新增条目，models 与默认模型不动。
     const created = await commitDesktopSettings(settings, project.id, {
       models: {
         upserts: [],
@@ -2318,7 +2291,6 @@ async function testDesktopCustomProviderConnection(): Promise<void> {
     assert.equal(connection?.hasCredential, true);
     assert.equal(connection?.baseUrl, "https://relay.example/v1");
 
-    // 在零模型连接上启用模型：模型落在同一 provider 下，显示名/端点/密钥原样保留。
     const enabled = await commitDesktopSettings(settings, project.id, {
       models: {
         upserts: [{
@@ -2343,8 +2315,6 @@ async function testDesktopCustomProviderConnection(): Promise<void> {
     assert.equal(enabledConfig.providers["my-relay"]?.apiKey, "relay-key");
     assert.equal(enabled.models.configured.some((model) => model.alias === "my-relay-test-model"), true);
 
-    // 设置页「全选」：整份聚合目录（远超旧 200 上限）在一次事务里启用，只提交会被
-    // 持久化的字段，目录额度不随 upsert 回传。
     const modelsBeforeBatch = (await configStore.load()).models;
     const defaultBeforeBatch = (await configStore.load()).defaultModel;
     const batch = Array.from({ length: 401 }, (_unused, index) => ({
@@ -2367,14 +2337,11 @@ async function testDesktopCustomProviderConnection(): Promise<void> {
     assert.equal(batchConfig.models["my-relay-batch-400"]?.model, "batch-model-400");
     assert.equal(batchConfig.models["my-relay-batch-7"]?.maxOutputTokens, undefined, "目录额度仍不写进别名");
 
-    // 服务商声明的大输出额度可以作为用户覆盖落盘（旧 384,000 上限会拒掉 943,718）。
     await commitDesktopSettings(settings, project.id, {
       models: { upserts: [{ ...batch[7], modelProfile: { maxOutputTokens: 943_718 } }], removeAliases: [] }
     });
     assert.equal((await configStore.load()).providers["my-relay"]?.modelProfiles?.["batch-model-7"]?.maxOutputTokens, 943_718);
 
-    // 整批只校验一次也不能放过坏输入：跳过 IPC 入参护栏直接提交越界的 profile 输出额度，
-    // 事务必须回滚且不留下部分启用的模型。
     const invalidBase = await settings.snapshot(project.id);
     const modelsBeforeInvalid = (await configStore.load()).models;
     const invalidBatch = await settings.save(project.id, {
@@ -2391,9 +2358,6 @@ async function testDesktopCustomProviderConnection(): Promise<void> {
     await commitDesktopSettings(settings, project.id, { models: { upserts: [], removeAliases: batch.map((model) => model.alias) } });
     assert.deepEqual((await configStore.load()).models, modelsBeforeBatch, "批量删除只移除本次模型");
 
-    // 批量 upsert 的合并必须与逐个应用等价：同别名后写覆盖前写、同 provider+model 只留一个
-    // 别名、默认模型只被显式 makeDefault 接管、同批 modelProfile 落盘、provider 显示名保留。
-    // 逐个应用是平方级重建，整批合并若语义不同，「全选」省下的时间会以配置正确性为代价。
     const mergeBase = await configStore.load();
     const mergeInputs = [
       { alias: "my-relay-merge-a", displayName: "Merge A", providerAlias: "my-relay", providerType: "openai-compatible" as const, model: "merge-a", requiresApiKey: true, supportsTools: true },
@@ -2410,8 +2374,6 @@ async function testDesktopCustomProviderConnection(): Promise<void> {
     assert.equal(mergedConfig.providers["my-relay"]?.displayName, "我的中转", "批量合并保留 provider 显示名");
     await commitDesktopSettings(settings, project.id, { models: { upserts: [], removeAliases: mergeInputs.map((model) => model.alias) } });
 
-    // 别名先改指别的模型，再让旧模型换新别名：改指过的别名必须留下。去重索引若不同步
-    // 摘掉旧条目，后一项会拿着过期映射把这个别名删掉，批量合并就会丢模型。
     const reassignBase = await configStore.load();
     const reassignInputs = [
       { alias: "my-relay-reassign", displayName: "R1", providerAlias: "my-relay", providerType: "openai-compatible" as const, model: "reassign-1", requiresApiKey: true, supportsTools: true },
@@ -2441,7 +2403,6 @@ async function testDesktopCustomProviderConnection(): Promise<void> {
     const restored = await commitDesktopSettings(settings, project.id, { models: { upserts: [], removeAliases: [], customProviders: [{ alias: "my-relay", enabled: true }] } });
     assert.equal(restored.models.configured.find((model) => model.alias === "my-relay-test-model")?.available, true);
 
-    // 端点补丁按合并语义改写（与模型级「服务地址」提交一致），显示名等未提供字段保留。
     const rewired = await commitDesktopSettings(settings, project.id, {
       models: {
         upserts: [],
@@ -2454,7 +2415,6 @@ async function testDesktopCustomProviderConnection(): Promise<void> {
     assert.equal(rewiredConfig.providers["my-relay"]?.displayName, "我的中转");
     assert.equal(rewired.models.connections.find((item) => item.providerAlias === "my-relay")?.baseUrl, "https://other.example/v1");
 
-    // 零模型连接创建后仍可修补（如修正地址），字段按合并语义落盘。
     await commitDesktopSettings(settings, project.id, {
       models: {
         upserts: [],
@@ -2498,8 +2458,6 @@ async function testDesktopModelSwitchDoesNotResumeInterruptedTurn(): Promise<voi
   let agents: DesktopAgentManager | undefined;
   try {
     const { configStore, projects, state } = await createDesktopTestServices(desktopRoot);
-    // 让跨进程尝试立即失败，进入同进程 fallback；这样使用测试注入的 configStore，
-    // 同时仍覆盖 Desktop 的完整初始化分支，不留下 detached Host。
     process.env.BINY_RUNTIME_HOST_ENTRY = path.join(desktopRoot, "missing-runtime-host-entry.js");
     const project = await projects.createProject(workspaceRoot);
     const dataRoot = await projects.dataRoot(project);
@@ -2522,7 +2480,6 @@ async function testDesktopModelSwitchDoesNotResumeInterruptedTurn(): Promise<voi
       1_000_000
     );
 
-    // 同进程凭据模式下切模型只是配置操作，不能启动或续跑磁盘上的中断回合。
     agents = new DesktopAgentManager(state, projects, configStore, () => undefined);
     const switched = await agents.switchModel(project.id, "test-model", "off");
     assert.equal(switched.modelAlias, "test-model");
@@ -2559,7 +2516,6 @@ async function testDesktopModelSwitchDoesNotStartDetachedHost(): Promise<void> {
     const project = await projects.createProject(workspaceRoot);
     agents = new DesktopAgentManager(state, projects, configStore, () => undefined);
 
-    // 全局活动设置不依赖项目；这个读取路径不能再借用 settingsSnapshot("")。
     const activity = new ActivityRecorderService({ configStore, sidecarPath: undefined });
     const activityConfig = await configStore.loadVersioned();
     assert.deepEqual(await activity.settingsSnapshot(), { activity: activityConfig.config.activity, configRevision: activityConfig.revision });
@@ -2590,7 +2546,6 @@ async function testDesktopSubagentSlashCommands(): Promise<void> {
     );
     const agents = new DesktopAgentManager(state, projects, configStore, () => undefined);
 
-    // 桌面端 /subagent 与 TUI 同构：agents / status / cancel / 用法提示都不该再抛「仅支持 agents」。
     const list = await agents.runSlashCommand(project.id, undefined, "/subagent agents");
     assert.match(list.content, /planner/);
 
@@ -2634,8 +2589,6 @@ async function testDesktopDoesNotResumePersistedIdleSession(): Promise<void> {
     assert.notEqual(snapshot.runtime?.info.sessionId, "session-owner");
     assert.equal(snapshot.runtimeError, undefined);
     assert.equal(snapshot.runtime?.permissionMode, "read-only");
-    // Desktop 启动时只看到一个新的空闲 runtime；只有用户显式打开并发送到历史
-    // session 时，才会走 resumeSession 并报告旧 session 的 lease 冲突。
     const workspace = await agents.workspaceSnapshot(project.id);
     assert.equal(workspace.selectedSessionId, "session-owner");
   } finally {
@@ -2653,7 +2606,6 @@ async function testDesktopPermissionModePersistsInIdleSnapshot(): Promise<void> 
   let agents: DesktopAgentManager | undefined;
   try {
     const { configStore, projects, state } = await createDesktopTestServices(desktopRoot);
-    // 让测试稳定覆盖同进程 owner；重点验证的是配置持久化后的 Desktop 首屏投影。
     process.env.BINY_RUNTIME_HOST_ENTRY = path.join(desktopRoot, "missing-runtime-host-entry.js");
     const project = await projects.createProject(workspaceRoot);
     agents = new DesktopAgentManager(state, projects, configStore, () => undefined);
@@ -2662,7 +2614,6 @@ async function testDesktopPermissionModePersistsInIdleSnapshot(): Promise<void> 
     assert.equal(selected.permissionMode, "auto");
     await agents.closeAll();
 
-    // 新一轮 Desktop 尚未创建 runtime 时，也必须从共享配置展示上次选择，而不是回退到 ask。
     agents = new DesktopAgentManager(state, projects, configStore, () => undefined);
     const restored = await agents.workspaceSnapshot(project.id);
     assert.equal(restored.runtime, undefined);
@@ -2726,8 +2677,6 @@ async function testDesktopReconcilesPersistedPermissionWithExistingHost(): Promi
   let agents: DesktopAgentManager | undefined;
   let host: { closeOwner(): Promise<void> } | undefined;
   try {
-    // DesktopAgentManager 生产环境通过 globalConfigDir() 发现 Host；测试把两端显式
-    // 放到同一临时配置根，模拟“调试客户端重开时 attach 到旧 Host”的真实路径。
     process.env.BINY_AGENT_DIR = desktopRoot;
     process.env.BINY_RUNTIME_HOST_ENTRY = path.join(desktopRoot, "missing-runtime-host-entry.js");
     const { configStore, projects, state } = await createDesktopTestServices(desktopRoot);
@@ -2744,7 +2693,6 @@ async function testDesktopReconcilesPersistedPermissionWithExistingHost(): Promi
     await configStore.save(persisted, project.path);
 
     agents = new DesktopAgentManager(state, projects, configStore, () => undefined);
-    // 模型选择只更新配置；显式打开 Runtime 时才 attach 并同步已保存的权限。
     await agents.switchModel(project.id, "test-model", "off");
     assert.equal(commands.agent.getPermissionMode(), "ask");
     await agents.retryRuntime(project.id);
@@ -3002,7 +2950,6 @@ async function testDesktopMemorySharedStore(): Promise<void> {
     assert.equal(projectEntries.entries[0]?.source, "manual");
     assert.equal(projectEntries.entries[0]?.importance, 5);
     assert.ok(projectEntries.entries[0]?.updatedAt);
-    // 扁平单库后没有 origin 门禁：普通事实不再需要特定语义或 audience 就能保存。
     const plainFact = await agents.addMemoryEntry(project.id, {
       content: "用户明确希望长任务的进度同步保持简洁，并优先说明已验证的结果。",
       tags: ["进度", "验证"],
@@ -3013,7 +2960,6 @@ async function testDesktopMemorySharedStore(): Promise<void> {
     assert.deepEqual(plainFact.memoryStats, { total: 2, autoGenerated: 0, manualAdded: 2 });
     assert.equal((await agents.memoryOverview(project.id)).revision, 2);
 
-    // 另一个项目的写入落在同一个全局记忆库；两个项目读取到同一个 store revision。
     const otherProject = await projects.createProject(otherWorkspaceRoot);
     const otherMemory = await agents.addMemoryEntry(otherProject.id, {
       content: "这条事实来自另一个项目，保存在同一个全局记忆库中。",
@@ -3032,8 +2978,6 @@ async function testDesktopMemorySharedStore(): Promise<void> {
       /记忆语义搜索暂不可用：no_vector_index/u
     );
 
-    // 索引维护可能在前一次写入后短暂占用 Runtime；本用例只验证共享事实库，
-    // 等待维护结束后再执行下一次用户写入，不绕过生产环境的忙碌保护。
     const whenIdle = async <T>(operation: () => Promise<T>): Promise<T> => {
       const deadline = Date.now() + 10_000;
       for (;;) {
@@ -3173,7 +3117,6 @@ async function testDesktopConnectionMetadata(): Promise<void> {
     assert.equal(deepseek?.hasCredential, true);
     assert.equal(deepseek?.credentialSource, process.platform === "darwin" ? "keychain" : "config");
     assert.equal(deepseek?.baseUrl, "https://api.deepseek.com");
-    // Presence only — the key itself must never reach the renderer.
     assert.doesNotMatch(JSON.stringify(snapshot.connections), /connection-metadata-secret|oauth-access-token/);
 
     const subscription = snapshot.connections.find((item) => item.providerAlias === "subscription");
@@ -3181,7 +3124,6 @@ async function testDesktopConnectionMetadata(): Promise<void> {
     assert.equal(subscription?.oauthProvider, "claude-code");
     assert.equal(subscription?.oauthExpiresAt, 1_900_000_000_000);
 
-    // 刷新失败必须作为失败返回，缓存保持不变，不能伪装成当前账号刚返回的实时目录。
     const unreachable = structuredClone(config);
     unreachable.providers.deepseek!.baseUrl = "http://127.0.0.1:1/v1";
     unreachable.providers.deepseek!.retry = { maxAttempts: 1, initialDelayMs: 0, maxDelayMs: 0 };
@@ -3205,7 +3147,6 @@ async function testDesktopConnectionMetadata(): Promise<void> {
       /无法从服务商获取模型列表/u
     );
     assert.deepEqual((await modelsStore.read("deepseek"))?.models.map((model) => model.id), ["cached-deepseek-model"]);
-    // 未知/自定义 provider 没有实时目录可言：返回静态空目录而非抛错，详情层静默预取不应刷错误。
     const missing = await agents.fetchModelCatalog(project.id, "missing-provider");
     assert.equal(missing.source, "static");
     assert.deepEqual(missing.models, []);
@@ -3464,12 +3405,10 @@ async function testDesktopProjectReorder(): Promise<void> {
     await state.reorderProjects([second.id, "missing-project", first.id]);
     assert.deepEqual(state.projects().map((project) => project.id), [second.id, first.id, third.id]);
 
-    // Drag-down semantics: insert after target so moving first→second actually changes order.
     assert.deepEqual(
       reorderSectionProjectIdsForTest([first.id, second.id, third.id], [first.id, second.id, third.id], first.id, second.id, "after"),
       [second.id, first.id, third.id]
     );
-    // Drag-up semantics: insert before target.
     assert.deepEqual(
       reorderSectionProjectIdsForTest([first.id, second.id, third.id], [first.id, second.id, third.id], third.id, first.id, "before"),
       [third.id, first.id, second.id]
@@ -3517,8 +3456,6 @@ async function createDesktopTestServices(root: string): Promise<{
       delete: async (account) => { testCredentials.delete(account); }
     }
   });
-  // 通过测试凭据存储注入 key，让 runtime 能在没有任何环境变量的机器上初始化；生产实现使用
-  // macOS Keychain，配置文件本身不会包含明文 key。
   await configStore.save({
     ...defaultConfig,
     defaultModel: "test-model",
@@ -3543,28 +3480,20 @@ async function commitDesktopSettings(
   if (result.status !== "committed") {
     throw new Error(`Expected settings commit, received ${result.status}: ${result.message ?? ""}`);
   }
-  // 此组场景检查完整持久化投影；局部回执的字段与读取范围由 isolation 回归单独验证。
   return result.snapshot ?? await settings.snapshot(projectId);
 }
 
 function testProviderCatalogResolution(): void {
-  // A relay / self-hosted gateway matches no catalog vendor. It used to fall
-  // back to "the first openai-compatible entry", which branded a grok endpoint
-  // at ai.td.ee as MiniMax Coding Plan and offered MiniMax M3 as a candidate.
   const relay = { provider: "ai-td-ee", providerType: "openai-compatible" };
   assert.equal(catalogForConnection(relay, "https://ai.td.ee/v1"), undefined);
   const custom = customCatalogEntry({ ...relay, models: [] }, "https://ai.td.ee/v1");
   assert.equal(custom.label, "ai.td.ee");
   assert.equal(custom.iconTone, "compatible");
   assert.equal(custom.models.length, 0);
-  // 创建对话框命名的服务商：显示名优先于端点主机名。
   const named = customCatalogEntry({ ...relay, displayName: "我的中转", models: [] }, "https://ai.td.ee/v1");
   assert.equal(named.label, "我的中转");
   assert.equal(named.description, "https://ai.td.ee/v1");
 
-  // Known vendors still resolve, and the saved endpoint disambiguates two
-  // catalog entries that share a hostname. Vendors outside the trimmed
-  // mainstream catalog must resolve to undefined instead of a wrong vendor.
   assert.equal(catalogForConnection({ provider: "api-x-ai", providerType: "openai-compatible" }), undefined);
   const codex = catalogForConnection({ provider: "openai-codex", providerType: "openai-codex" });
   assert.deepEqual(codex?.models.map((model) => model.id), openAiCodexCatalogModels.map((model) => model.id));
@@ -3633,7 +3562,6 @@ function testModelChoicesDeduplicateEquivalentAliases(): void {
   assert.equal(listConfiguredModelChoices(unavailable).length, 2, "saved models remain visible when credentials are unavailable");
   assert.equal(listConfiguredModelChoices(unavailable).every((model) => !model.available), true);
   config.providers.deepseek!.apiKey = "test-key";
-  // 实时快照会新增模型；这里验证重复 alias 不改变目录，不固定上游模型清单。
   const baselineAliases = listModelChoices(config).map((model) => model.alias);
   config.models["deepseek-deepseek-v4-flash"] = { ...config.models["deepseek-v4-flash"] };
   assert.deepEqual(listModelChoices(config).map((model) => model.alias), baselineAliases);
@@ -3689,8 +3617,6 @@ function testModelChoicesDeduplicateEquivalentAliases(): void {
     "opencode-ai-minimax-m3"
   ]);
   assert.equal(multiProviderChoices.find((model) => model.alias === "opencode-ai-minimax-m3")?.capabilities?.reasoning, true);
-  // minimax 事实已随精简退出 models.dev 快照；这里退化为按模型 ID 家族推断的档位，
-  // 并按原生值去重后只保留 high/max 两个代表档位。
   assert.deepEqual(multiProviderChoices.find((model) => model.alias === "opencode-ai-minimax-m3")?.efforts, [
     "high",
     "max"
@@ -3761,7 +3687,6 @@ function testHistoricalUsageProjection(): void {
   assert.equal(lastReportedInputTokens(document), 18_061);
 }
 
-/** 时间线只展示活动回答，但保留版本计数与切换锚点。 */
 function testMessageVersionTimelineProjection(): void {
   const assistant = (messageId: string, text: string): Extract<SessionEvent, { type: "agent_message" }> => ({
     type: "agent_message",
@@ -3830,7 +3755,6 @@ function testMessageVersionTimelineProjection(): void {
   assert.equal(edited?.versionCount, 3);
 }
 
-/** 实时重试必须替换原 turn，并隐藏目标之后仍属于旧分支的历史轮次。 */
 function testLiveRetryReplacesTargetTurn(): void {
   const events: SessionEvent[] = [
     { type: "user_message", content: "first prompt", messageId: "user-1", slotId: "user-1" },
@@ -3926,7 +3850,6 @@ function testHistoricalToolProjection(): void {
   assert.deepEqual(timeline[0]?.tools[0]?.display, { kind: "file_io", operation: "read", path: "src/index.ts" });
 }
 
-/** 自动记忆属于后台元数据，不应制造聊天轮次或时间线步骤。 */
 function testMemoryMetadataStaysOutOfTimeline(): void {
   const timeline = buildSessionTimeline([
     { type: "user_message", content: "记住我喜欢简短回答" },
@@ -3976,7 +3899,6 @@ function testWebSearchProjection(): void {
   assert.equal(view.query, "Chicago weather");
   assert.equal(view.providerLabel, "Tavily");
   assert.equal(view.fetchedAt, "2026-01-01T00:00:03.000Z");
-  // 非法 URL 与非 http(s) 协议的结果不进入视图。
   assert.equal(view.results.length, 2);
   assert.equal(view.results[0]?.domain, "weather.gov");
   assert.equal(view.results[0]?.fallbackLetter, "W");
@@ -3985,13 +3907,11 @@ function testWebSearchProjection(): void {
     "https://icons.duckduckgo.com/ip3/www.weather.gov.ico",
     "https://www.google.com/s2/favicons?domain=www.weather.gov&sz=64"
   ]);
-  // 明文 http favicon 不进入回退链，直接落到图标服务。
   assert.deepEqual(view.results[1]?.faviconCandidates, [
     "https://icons.duckduckgo.com/ip3/example.com.ico",
     "https://www.google.com/s2/favicons?domain=example.com&sz=64"
   ]);
 
-  // 运行中（尚无结果）时只有查询词，provider 未知。
   const runningView = projectWebSearchView({ query: "Chicago weather" }, undefined);
   assert.equal(runningView.query, "Chicago weather");
   assert.equal(runningView.providerLabel, undefined);
@@ -4293,7 +4213,6 @@ function testLiveReasoningAndSkillProjection(): void {
 
 function testReasoningDetailDoesNotUseCompletionStatusAsContent(): void {
   assert.equal(reasoningDetailText({ content: "  先检查入口。  " }), "先检查入口。");
-  // 模型没回传思考内容时返回空串，由展示层折叠成纯状态行，不渲染占位句。
   assert.equal(reasoningDetailText({ content: "" }), "");
   assert.equal(reasoningDetailText({ content: "   " }), "");
 }

@@ -140,8 +140,6 @@ async function testActivityServiceLifecycleQueue(): Promise<void> {
   } as AgentConfigStore;
   const service = new ActivityRecorderService({ agentDir: root, configStore, inputMonitorPath: undefined });
   try {
-    // stopInternal 会在 initialize/stop 的 operation queue 内执行；这个生命周期测试
-    // 防止收口逻辑再次等待包含自身的 operationTail。
     await service.initialize();
     assert.equal(service.snapshot().state, "unavailable");
     await service.stop();
@@ -184,8 +182,6 @@ done
 }
 
 async function testActivitySettingsRestartInputMonitor(): Promise<void> {
-  // Given: sidecar 正在录制且已有 session；When: 运行中更新采集参数；
-  // Then: 重启输入进程并关闭旧 session，使原生失败状态可重试。
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-activity-hotupdate-"));
   const inputMonitorPath = path.join(root, "fake-sidecar");
   const commandLog = path.join(root, "commands.log");
@@ -756,7 +752,6 @@ async function testSnapshotTierRetriesAfterCompressionFailure(): Promise<void> {
   }
 }
 
-
 async function testBrowserTabUrlStructuredStorageAndSearch(): Promise<void> {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-activity-browser-"));
   const store = new ActivityStore();
@@ -773,13 +768,11 @@ async function testBrowserTabUrlStructuredStorageAndSearch(): Promise<void> {
       windowTitle: "ChatGPT — writing a design doc",
       inputEventCount: 2
     });
-    // 结构化 URL 列保留站点与路径，且不进入送分析的 summary。
     assert.equal(event.url, "https://chat.openai.com/c/abc-123");
     assert.equal(event.windowTitle, "ChatGPT — writing a design doc");
     assert.doesNotMatch(event.summary, /chat\.openai\.com/u);
     assert.match(event.summary, /ChatGPT/u);
 
-    // URL 与标签标题都进入 FTS 可搜索范围。
     assert.equal(store.search("openai").length, 0);
     assert.equal(store.search("design doc").length, 0);
     assert.equal(store.getSessionDetail(sessionId)?.events[0]?.url, "https://chat.openai.com/c/abc-123");
@@ -796,7 +789,6 @@ async function testBrowserTabUrlStructuredStorageAndSearch(): Promise<void> {
     assert.equal(store.search("super-secret").length, 0);
     assert.equal(store.search("fragment-secret").length, 0);
 
-    // 控制字符清理 + 限长：URL 列不落 NUL，超长截断到 2048。
     const dirty = store.recordEvent({
       sessionId,
       occurredAt: "2026-08-26T00:00:02.000Z",
@@ -904,7 +896,6 @@ async function testFtsRebuildIncludesBrowserUrl(): Promise<void> {
   const store = new ActivityStore();
   try {
     await store.open(root, root);
-    // 旧库 FTS 缺 url 列：open 时自动重建索引，URL 进入可搜索范围。
     assert.deepEqual(store.search("openai"), []);
     assert.equal(store.getSessionDetail("browser-session")?.events[0]?.url, "https://chat.openai.com/c/abc-123");
   } finally {
@@ -913,14 +904,12 @@ async function testFtsRebuildIncludesBrowserUrl(): Promise<void> {
   }
 }
 
-/** insertEvent 的事务性：FTS 写入失败时事件行与 session 计数必须整体回滚，不留半截数据。 */
 async function testRecordEventRollsBackWhenFtsInsertFails(): Promise<void> {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-activity-txn-"));
   const store = new ActivityStore();
   try {
     await store.open(root, root);
     const sessionId = store.startSession("2026-08-26T00:00:00.000Z");
-    // 用第二个连接拆掉 FTS 表，迫使 recordEvent 在事件行写入之后才失败。
     const saboteur = new DatabaseSync(path.join(root, "agent.sqlite"));
     saboteur.exec("CREATE TRIGGER reject_event BEFORE INSERT ON activity_events BEGIN SELECT RAISE(ABORT, 'test insert failure'); END;");
     saboteur.close();
@@ -962,7 +951,6 @@ async function testDailySummaryAggregation(): Promise<void> {
     });
     store.endSession(firstSession, endedAt);
     store.recordAnalysis(makeAnalysis(firstSession, "完成编辑器与浏览器切换"));
-    // 设置页最近会话直接消费 snapshot 投影；分析标题/摘要必须随 session 一起返回。
     assert.equal(store.snapshot().recentSessions[0]?.analysisTitle, "完成编辑器与浏览器切换");
     assert.equal(store.snapshot().recentSessions[0]?.analysisDescription, "完成编辑器与浏览器切换");
 
@@ -972,7 +960,6 @@ async function testDailySummaryAggregation(): Promise<void> {
     store.endSession(secondSession, new Date(2026, 7, 28, 15, 0, 0).toISOString());
     store.recordAnalysis({ ...makeAnalysis(secondSession), worthKnowledge: true });
 
-    // 只与当天重叠、但从前一天开始的 session 不应进入日报。
     const spanningSession = store.startSession(new Date(2026, 7, 27, 23, 0, 0).toISOString());
     store.endSession(spanningSession, new Date(2026, 7, 28, 2, 0, 0).toISOString());
 

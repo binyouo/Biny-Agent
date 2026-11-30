@@ -50,7 +50,6 @@ function fakeRuntime(sessionId: string, state: "idle" | "runs" = "idle"): Intera
 
 const commands = {} as CommandRuntime;
 
-// 同一个 session 的并发 ensure 必须复用一份 factory promise。
 {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -74,7 +73,6 @@ const commands = {} as CommandRuntime;
   assert.equal(created, 1);
 }
 
-// 不同 session 可以并发创建；全部缓存都被占用时仍应允许新会话。
 {
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -97,7 +95,6 @@ const commands = {} as CommandRuntime;
   assert.ok(registry.get("session-b"));
 }
 
-// 超限只回收 idle 的非主 runtime，并按最久未使用顺序回收；忙 runtime 和 primary 都不能动。
 {
   const registry = new SessionRuntimeRegistry(
     { runtime: fakeRuntime("primary"), commands },
@@ -136,7 +133,6 @@ const commands = {} as CommandRuntime;
   assert.deepEqual(registry.list().map((entry) => entry.sessionId), ["primary", "session-c"], "超额会话空闲后，下次创建应回收至缓存目标");
 }
 
-// 被外部 surface claim 的 idle runtime 也不能被容量回收，否则另一个客户端仍持有的 session 会被静默关闭。
 {
   const registry = new SessionRuntimeRegistry(
     { runtime: fakeRuntime("primary"), commands },
@@ -152,7 +148,6 @@ const commands = {} as CommandRuntime;
   assert.ok(registry.get("session-a"), "被 writer claim 的 session 不能被 LRU 回收");
 }
 
-// 回收多个空闲实例时，后面的候选可能在 await 期间重新运行，不能因此关闭它或拒绝新会话。
 {
   const runtimes = new Map<string, InteractiveRuntimeHandle>();
   const registry = new SessionRuntimeRegistry(

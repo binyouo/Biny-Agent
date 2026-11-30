@@ -1,9 +1,3 @@
-/**
- * Real Composer/PromptInput regression for append commit -> queued RAF only.
- * The public imperative handle and native DOM methods are never mocked. This
- * does not test the earlier App capture wait or promise to preserve pre-commit
- * caret positions. Authored without running repository code or tests locally.
- */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test, type TestContext } from "node:test";
@@ -20,7 +14,6 @@ const REFERENCE = { kind: "snippet" as const, label: "Captured A", uri: "biny://
 const APPENDED = `${INITIAL.value}@${REFERENCE.label} `;
 const INTENT_EVENTS = new Set(["pointerdown", "keydown", "input", "compositionstart", "focusin"]);
 
-// Imported dependencies can retain RAF identity across sequential DOM fixtures.
 let nextFrameId = 0;
 let frameHost: { request(callback: FrameRequestCallback): number; cancel(id: number): void } | undefined;
 function requestFrame(callback: FrameRequestCallback): number {
@@ -60,7 +53,6 @@ async function withFixture(t: TestContext, run: (fixture: Fixture) => Promise<vo
     for (const undo of restore.reverse()) await attempt(undo);
     if (errors.length) throw new AggregateError(errors, "Failed to restore Composer focus fixture");
   };
-  // Register before imports, DOM/global changes, loader hooks, or createRoot.
   t.after(close);
   let failed = false;
   let failure: unknown;
@@ -72,14 +64,13 @@ async function withFixture(t: TestContext, run: (fixture: Fixture) => Promise<vo
         const details = error.errors.slice(0, 6).map((nested: unknown) => nested instanceof Error
           ? `${nested.name}: ${nested.message}\n${nested.stack ?? ""}`.slice(0, 1_000) : String(nested).slice(0, 300));
         t.diagnostic(`Composer fixture nested errors:\n${details.join("\n")}`);
-      } catch { /* Diagnostics must never replace the same original error. */ }
+      } catch {}
     }
   }
   try { await close(); }
   catch (error) {
     if (!failed) throw error;
-    // A cleanup problem must not replace the original setup/body assertion.
-    try { t.diagnostic(`Cleanup also failed: ${String(error).slice(0, 1_000)}`); } catch { /* Preserve failure. */ }
+    try { t.diagnostic(`Cleanup also failed: ${String(error).slice(0, 1_000)}`); } catch {}
   }
   if (failed) throw failure;
 }
@@ -142,7 +133,6 @@ async function setupFixture(resources: Resources, restore: Array<() => void>, op
     return Reflect.get(target, key, receiver);
   } }));
   resources.assets = registerHooks({ resolve(specifier, context, next) {
-    // Keep real package implementations when Node otherwise selects UMD main.
     if (specifier === "@xterm/xterm") return next("@xterm/xterm/lib/xterm.mjs", context);
     if (specifier === "@xterm/addon-fit") return next("@xterm/addon-fit/lib/addon-fit.mjs", context);
     return next(specifier, context);
@@ -233,8 +223,6 @@ async function setupFixture(resources: Resources, restore: Array<() => void>, op
     nativeRange.call(input, start, end, direction);
   });
 
-  // Observe actual native registration/removal without replacing callbacks.
-  // Register after startup so unrelated component lifetime listeners are absent.
   const captures = new Map<string, Set<EventListenerOrEventListenerObject>>();
   const add = document.addEventListener.bind(document);
   const remove = document.removeEventListener.bind(document);
@@ -277,8 +265,6 @@ async function setupFixture(resources: Resources, restore: Array<() => void>, op
     await React.act(() => {
       if (gesture === "keydown") input.dispatchEvent(new window.KeyboardEvent("keydown", { key: "ArrowLeft", shiftKey: true, bubbles: true }));
       else input.dispatchEvent(new window.PointerEvent("pointerdown", { bubbles: true, button: 0 }));
-      // JSDOM does not execute the key/pointer default selection behavior.
-      // Establish that native DOM result explicitly, then test its ownership.
       input.setSelectionRange(2, 4, "backward");
       input.dispatchEvent(new window.Event("select", { bubbles: true }));
       document.dispatchEvent(new window.Event("selectionchange"));

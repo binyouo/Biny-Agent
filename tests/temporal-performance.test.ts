@@ -1,4 +1,3 @@
-/** 日期索引的 I/O 预算及并发回归，使用真实文件和 SQLite。 */
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";

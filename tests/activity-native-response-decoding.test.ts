@@ -1,4 +1,3 @@
-/** Real capture callers and in-memory byte streams; no daemon, sockets, or screen access. */
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";

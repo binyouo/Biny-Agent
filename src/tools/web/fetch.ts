@@ -1,10 +1,3 @@
-/**
- * 网页抓取工具模块。
- *
- * `WebSearch` 只能拿到摘要；给定一个 URL（文档页、issue、RFC）时模型需要读到正文。
- * 抓取本身是把一个任意出网请求交给模型，所以目标地址必须先过 `addressPolicy` 的校验，
- * 跳转也要逐跳重新校验 —— 一次跳到 `169.254.169.254` 就能读到云实例凭证。
- */
 import { MIMEType } from "node:util";
 import { requestBrowser, type BrowserAutomationEndpoint } from "../browser.js";
 import { z } from "zod";
@@ -111,7 +104,6 @@ export function createWebFetchTool(
           const length = args.length ?? defaultLength;
           let end = Math.min(offset + length, text.length);
           if (insideSurrogatePair(text, end)) {
-            // A one-unit page must advance through a whole pair rather than stall.
             end += end === offset + 1 ? 1 : -1;
           }
           const content = text.slice(offset, end);
@@ -142,7 +134,6 @@ interface FetchLimits {
   maxRedirects: number;
   allowPrivateNetwork: boolean;
   resolveHostname?: HostnameResolver;
-  /** 共享 cookie jar 的内容；每一跳按当跳地址重新匹配，jar 为空即等于不带 cookie。 */
   jar: StoredCookie[];
 }
 
@@ -182,7 +173,6 @@ async function fetchDocument(url: URL, limits: FetchLimits, signal?: AbortSignal
   try {
     let current = url;
     for (let redirect = 0; redirect <= limits.maxRedirects; redirect += 1) {
-      // 系统 DNS 不接受 AbortSignal；取消后结束等待，迟到的解析不能再发起 HTTP 请求。
       await Promise.race([assertFetchableUrl(current, {
         allowPrivateNetwork: limits.allowPrivateNetwork,
         resolveHostname: limits.resolveHostname
@@ -192,10 +182,8 @@ async function fetchDocument(url: URL, limits: FetchLimits, signal?: AbortSignal
         accept: "text/html,text/plain,application/json;q=0.9,*/*;q=0.8",
         "user-agent": "Biny/WebFetch"
       };
-      // Cookie 按当前这一跳的地址重新匹配：跳到别的域名时不能把上一跳的登录凭据带过去。
       const cookie = cookieHeaderFor(limits.jar, current);
       if (cookie) headers.cookie = cookie;
-      // 手动处理跳转：交给 fetch 自动跟随就没有机会校验中间跳板的地址。
       const response = await fetch(current, {
         redirect: "manual",
         headers,
@@ -208,7 +196,6 @@ async function fetchDocument(url: URL, limits: FetchLimits, signal?: AbortSignal
         continue;
       }
       if (!response.ok) {
-        // 与上面的跳转分支一样先取消 body，否则未消费的响应体会一直挂到 GC。
         await response.body?.cancel();
         throw new Error(`Fetching ${current.toString()} returned HTTP ${String(response.status)}.`);
       }
@@ -232,7 +219,6 @@ async function fetchDocument(url: URL, limits: FetchLimits, signal?: AbortSignal
   }
 }
 
-/** Content-Length 是可以撒谎的，所以按实际读到的字节数收口。WebSearch 也复用这个上限读取。 */
 export async function readBounded(response: Response, maxBytes: number): Promise<{ text: string; truncated: boolean }> {
   const body = response.body;
   if (!body) return { text: "", truncated: false };
@@ -264,10 +250,7 @@ export async function readBounded(response: Response, maxBytes: number): Promise
   let encoding = "utf-8";
   try {
     encoding = new MIMEType(contentType).params.get("charset") || encoding;
-  } catch {
-    // 无效 Content-Type 保留默认编码；不能把引号内的其他参数误当成 charset。
-  }
-  // 与网页解码一致，Unicode BOM 的优先级高于服务器声明的 charset。
+  } catch {}
   if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) encoding = "utf-8";
   else if (bytes[0] === 0xff && bytes[1] === 0xfe) encoding = "utf-16le";
   else if (bytes[0] === 0xfe && bytes[1] === 0xff) encoding = "utf-16be";
@@ -275,10 +258,8 @@ export async function readBounded(response: Response, maxBytes: number): Promise
   try {
     decoder = new TextDecoder(encoding);
   } catch {
-    // 不受支持或畸形的 charset 不能让原本可读的 UTF-8 响应失败。
     decoder = new TextDecoder("utf-8");
   }
-  // 上限截断可能切在多字节字符中间；保留完整字符，不把未读完的尾部替换成乱码。
   return { text: decoder.decode(bytes, { stream: truncated }), truncated };
 }
 

@@ -52,7 +52,6 @@ export function MarkdownMedia(props: MarkdownMediaProps): React.JSX.Element {
 
 function ResolvedMarkdownMedia({ kind, projectId, src, sources = [], poster, ...props }: MarkdownMediaProps): React.JSX.Element {
   const inputsKey = JSON.stringify([{ src, primary: true }, ...sources.map(source => ({ ...source, primary: false }))]);
-  // 流式解析会重建 HAST 节点；相同地址不能让正在播放的媒体重新请求或重置。
   const candidates = useMemo(() => (JSON.parse(inputsKey) as (MediaSource & { primary: boolean })[])
     .flatMap(source => { const reference = mediaReference(source.src); return reference ? [{ reference, type: source.type, primary: source.primary }] : []; }), [inputsKey]);
   const hasLocal = candidates.some(source => "path" in source.reference);

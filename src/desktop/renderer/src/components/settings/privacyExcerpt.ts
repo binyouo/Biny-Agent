@@ -2,7 +2,6 @@ import type { DesktopMaskRecord } from "../../../../protocol.js";
 
 type Group = DesktopMaskRecord["preview"][number];
 
-/** 长段落先定位第一个命中；两栏裁切同一段原文，保持替换前后可对应。 */
 export function privacyExcerpt(group: Group): Group {
   if (Math.max(group.original.length, group.masked.length) <= 900) return group;
   const first = group.segments[0];

@@ -32,7 +32,6 @@ export function maskText(text: string, settings: RedactionSettings, store: Redac
   return replaceSpans(text, [...findRuleHits(text, field), ...store.find(text, field)], (kind, value) => store.register(kind, value));
 }
 
-/** 历史内容复用首次发送时的替换位置；字段语义不同的同文不能共享决定。 */
 export function maskSentText(text: string, context: string, store: RedactionStore, discover: () => MaskTextResult, route = ""): MaskTextResult {
   const prior = store.sentSpans(text, context, route);
   if (prior) return replaceSpans(text, prior, (kind, value) => store.register(kind, value));

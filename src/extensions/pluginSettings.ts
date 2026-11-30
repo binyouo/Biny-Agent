@@ -1,10 +1,3 @@
-/**
- * 受管 Plugin 的用户配置（biny-plugin.json 声明 + 受管清单内存储值）。
- *
- * biny-plugin.json 随 Plugin 一起下载，只声明可编辑项与默认值；用户提交的值保存在
- * 受管清单的 settings 字段里，加载时与声明默认值合并成 context.settings。
- * 形状校验集中在本模块，安装与 IPC 边界只传递 unknown。
- */
 import { z } from "zod";
 
 export const PLUGIN_PACKAGE_FILE = "biny-plugin.json";
@@ -80,7 +73,6 @@ export type PluginSettingProperty = PluginConfiguration["properties"][string];
 export type PluginSettingValue = z.infer<typeof pluginSettingValueSchema>;
 export type PluginSettings = Record<string, PluginSettingValue>;
 
-/** 值是否满足单个声明项的类型与取值范围约束。 */
 function declaredValueValid(property: PluginSettingProperty, value: PluginSettingValue): boolean {
   switch (property.type) {
     case "boolean":
@@ -94,7 +86,6 @@ function declaredValueValid(property: PluginSettingProperty, value: PluginSettin
   }
 }
 
-/** 写边界：逐项校验用户提交的值，拒绝未声明、类型不符或越界的项。 */
 export function parsePluginSettings(configuration: PluginConfiguration, values: unknown): PluginSettings {
   const parsed = pluginSettingsSchema.parse(values);
   for (const [key, value] of Object.entries(parsed)) {
@@ -104,7 +95,6 @@ export function parsePluginSettings(configuration: PluginConfiguration, values: 
   return Object.fromEntries(Object.entries(parsed));
 }
 
-/** 安装/更新迁移：只保留仍被声明且仍合法的旧值；没有可保留项时返回 undefined。 */
 export function retainPluginSettings(
   configuration: PluginConfiguration | undefined,
   previous: PluginSettings | undefined
@@ -116,7 +106,6 @@ export function retainPluginSettings(
   return Object.keys(retained).length === 0 ? undefined : retained;
 }
 
-/** 加载：按声明顺序合并存储值与默认值；两者都缺省时不输出该项。 */
 export function resolvePluginSettings(
   configuration: PluginConfiguration | undefined,
   stored: PluginSettings | undefined

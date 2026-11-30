@@ -7,10 +7,6 @@ import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { z } from "zod";
 
-// Source-only fixtures: no product module, provider SDK, SQLite, recorder,
-// process, service, or filesystem-writing product code is imported or run.
-// The whitelist retains the actual analyzer, parser, prompt and commit guard.
-// Only model, memory-store and SQL transaction boundaries are inert fakes.
 const root = new URL("../", import.meta.url);
 function source(path: string): ts.SourceFile {
   return ts.createSourceFile(path, readFileSync(new URL(path, root), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -260,7 +256,6 @@ function newerAnalysis(f: Fixture): Analysis {
 }
 async function whileModelWaits(f: Fixture, mutate: () => void): Promise<Outcome> {
   const pending = f.run();
-  // Install rejection handling immediately even if a mutation assertion fails.
   const settled = pending.then(value => ({ value }), error => ({ error }));
   await f.entered.promise;
   try { mutate(); } finally { f.release.resolve(); await settled; }
@@ -436,8 +431,6 @@ test("a snapshot cannot authorize an analysis for another session", { ...options
   assert.deepEqual(f.writes, []);
 });
 
-// Extract just the CLI command and the exact analyze route, never the HTTP
-// handler/server or the dependency-importing CLI module.
 const cliSource = source("src/cli/commands/activity.ts");
 const httpSource = source("src/activity/httpServer.ts");
 const analyzeRoutes: ts.IfStatement[] = [];

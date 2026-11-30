@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 对话页：悬浮的返回、双行标题胶囊与文件按钮；时间线从底部开始，输入胶囊浮在最下方。
 struct ChatView: View {
     @Environment(AppModel.self) private var app
     @State private var model: SessionModel
@@ -12,12 +11,10 @@ struct ChatView: View {
     }
 
     private var running: Bool { model.runningRunId != nil }
-    /// 当前回合正在用电脑操作工具时，在输入框上方给出「看画面」入口。
     private var operatingComputer: Bool {
         guard let last = model.turns?.last, last.isRunning else { return false }
         return last.tools.contains { $0.tool.hasPrefix("Computer") }
     }
-    /// 刚新建的对话还没有标题，用第一条消息代替。
     private var title: String {
         guard model.route.title == "新对话", let first = model.turns?.first?.user, !first.isEmpty else { return model.route.title }
         return first
@@ -101,13 +98,11 @@ struct ChatView: View {
             .frame(maxWidth: .infinity, minHeight: 44)
             .background(Capsule().fill(Palette.control))
             .overlay(Capsule().strokeBorder(Palette.controlBorder, lineWidth: 0.75))
-            // 工作区文件浏览下一阶段接入，先保留位置。
             RoundButton(systemImage: "folder", label: "工作区文件") {}.disabled(true).opacity(0.45)
         }
     }
 }
 
-/// 会话时间线：从底部开始，停在底部时跟随新回合；离开底部时给出回到底部按钮。对话页与主页的主对话共用。
 struct SessionTimeline: View {
     let model: SessionModel
     let topInset: CGFloat

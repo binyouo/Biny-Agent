@@ -17,7 +17,6 @@ export interface StoredToolOptimizationOverview extends ToolOptimizationOverview
   incompleteSessions: number;
 }
 
-// 范围和存储根一起标识快照，项目增删、重新绑定或切换数据根不能复用其他范围的统计。
 function snapshotKey(scope: ToolOptimizationScope): string {
   return JSON.stringify([globalAgentDir(), scope.days, scope.sessionId, scope.projects]);
 }
@@ -32,7 +31,6 @@ export function readToolOptimizationSnapshot(file: string, scope: ToolOptimizati
   } finally { database.close(); }
 }
 
-/** JSONL 为事实来源；持久索引只保存统计投影，补建与校验在工作线程按需执行。 */
 export class ToolOptimizationStore {
   private readonly database: DatabaseSync;
 
@@ -98,7 +96,6 @@ export class ToolOptimizationStore {
     const overview = { ...buildToolOptimizationOverview(entries), incompleteSessions };
     this.database.prepare("INSERT OR REPLACE INTO snapshots VALUES (?, ?, ?)")
       .run(snapshotKey(scope), JSON.stringify(overview), Date.now());
-    // 范围快照有界，会话投影跨范围复用。
     this.database.exec("DELETE FROM snapshots WHERE scope NOT IN (SELECT scope FROM snapshots ORDER BY updated_at DESC LIMIT 32)");
     return overview;
   }

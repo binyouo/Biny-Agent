@@ -6,7 +6,6 @@ import { generateNativeText, type NativeTextGenerationOptions, type NativeTextGe
 import type { ToolModelCandidate } from "./toolModel.js";
 import { ProviderAuthenticationError } from "./ProviderRuntime.js";
 
-/** 当前 Runtime 的辅助模型选择状态；连接标识不包含明文凭据。 */
 export interface ToolModelSelectionState {
   unavailableConnections: Map<string, { retryAt: number; failures: number }>;
   preferredCandidate?: string;
@@ -41,7 +40,6 @@ const connectionFailureCodes = new Set([
 ]);
 const connectionFailureMessage = /insufficient[\s_-]*(?:balance|quota|credits?)|(?:balance|quota|credits?)[\s_-]*(?:exhausted|depleted|exceeded)|exceeded your current quota|billing[\s_-]*hard[\s_-]*limit|(?:invalid|incorrect)[\s_-]*api[\s_-]*key|api[\s_-]*key[\s_-]*(?:is[\s_-]*)?not[\s_-]*valid|authentication[\s_-]*(?:failed|denied|required)|unauthori[sz]ed|余额不足|额度(?:不足|耗尽)|配额(?:不足|耗尽)|鉴权(?:失败|拒绝)/iu;
 
-/** 只对连接的永久失败切换账户；型号权限拒绝仍可尝试同连接的其他型号。 */
 export function toolModelFailureScope(error: unknown): "connection" | "model" | undefined {
   if (error instanceof ToolModelCandidatesExhaustedError) return "model";
   const seen = new Set<object>();
@@ -129,7 +127,6 @@ export async function generateToolModelText(
         if (scope === "connection") {
           failedConnections.add(failureDomain);
           const previous = unavailableConnections?.get(failureDomain);
-          // 同一轮并行分析只推进一次退避；迟到失败不延长已经生效的冷却。
           if (!previous || previous.retryAt <= Date.now()) {
             const failures = (previous?.failures ?? 0) + 1;
             unavailableConnections?.set(failureDomain, {

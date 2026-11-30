@@ -41,7 +41,6 @@ function instructionEdit(root: ObjectValue, protocol: PrivacyProtocol, has: (val
     let index = has(root.instructions) || has(root.tools) ? -1 : input.findIndex(has);
     if (index < 0 && !has(root.instructions) && !has(root.tools)) return undefined;
     if (index < 0) return { path: ["input"], update: raw => "[" + JSON.stringify(message) + (input.length ? "," : "") + raw.slice(1), shift: { array: "input", index: 0 } };
-    // 一批并行工具结果必须相邻，说明放在整批结果之后。
     while (String(object(input[index + 1])?.type).endsWith("_call_output")) index++;
     return { path: ["input", String(index)], update: raw => raw + "," + JSON.stringify(message), shift: { array: "input", index: index + 1 } };
   }
@@ -65,7 +64,6 @@ function instructionEdit(root: ObjectValue, protocol: PrivacyProtocol, has: (val
   }
   if (index < 0) return undefined;
   const message = object(messages[index]);
-  // 合法消息才有说明落点；不把任意 JSON 数据解释成对话。
   if (!message || typeof message.role !== "string") return undefined;
   const contentKey = protocol === "gemini" ? "parts" : "content";
   const content = message[contentKey];
@@ -75,7 +73,6 @@ function instructionEdit(root: ObjectValue, protocol: PrivacyProtocol, has: (val
     : addField([key, String(index)], contentKey, NOTE);
 }
 
-/** 只在出站副本加入说明；以首次占位符为落点，保留更早历史的缓存前缀。 */
 export function withPlaceholderNote(source: string, result: MaskJsonResult, values: ReadonlyMap<string, string>, context: PlaceholderNoteContext): { source: string; result: MaskJsonResult } {
   const unchanged = { source, result };
   if (!values.size || context.providerType === "claude-subscription" || context.providerType === "openai-codex") return unchanged;

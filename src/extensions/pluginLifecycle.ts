@@ -36,7 +36,6 @@ export type PluginMcpToolCaller = (
 
 export type PluginLifecycleErrorHandler = (pluginPath: string, phase: "beforeTurn" | "afterTurn", error: unknown) => void;
 
-/** Plugin callbacks are optional sidecars: their failures must not change the agent turn outcome. */
 export class PluginLifecycleRegistry {
   private readonly lifecycles: Array<{ pluginPath: string; lifecycle: PluginTurnLifecycle }> = [];
 
@@ -93,6 +92,6 @@ export class PluginLifecycleRegistry {
 
   private reportError(pluginPath: string, phase: "beforeTurn" | "afterTurn", error: unknown): void {
     try { this.onError?.(pluginPath, phase, error); }
-    catch { /* Error reporting cannot change a turn outcome. */ }
+    catch {}
   }
 }

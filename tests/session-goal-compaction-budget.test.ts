@@ -6,9 +6,6 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Read product files as data. Only the named methods and callbacks below execute,
-// against explicit in-memory doubles. No product imports, constructors, SDK,
-// providers, Host, Recorder, SQLite, checkpoint persistence or child processes.
 const root = new URL("../", import.meta.url);
 function source(path: string): ts.SourceFile {
   return ts.createSourceFile(path, readFileSync(new URL(path, root), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -151,8 +148,6 @@ function fixture(scenario: Scenario, operation = "agent turn", firstFinish = "le
       counts.summaries += 1;
       contexts.push(options.requestContext);
       const result = { text: counts.summaries === 1 ? firstText : "valid", finishReason: counts.summaries === 1 ? firstFinish : "stop", usage: { inputTokens: 4, cacheReadTokens: 0, outputTokens: 1 } };
-      // Model settlement double: the real native text helper awaits this observer
-      // before returning the completed summary to createSummary.
       await options.onRequestMetrics({ requestContext: options.requestContext, usage: result.usage });
       if (control.cancelAfterFirst) controller.abort(cancelError);
       return result;
@@ -229,7 +224,6 @@ function fixture(scenario: Scenario, operation = "agent turn", firstFinish = "le
       config: { transformContext: transform, onRequestContext: async () => { counts.telemetry += 1; } },
       context: { messages: memory.history, tools: [] }, signal: controller.signal
     });
-    // Explicit fake admission boundary, not an SDK/provider invocation.
     counts.provider += 1;
   }
   return { memory, agent, counts, contexts, control, controller, budgetError, cancelError, goal: () => goal, beforeProvider };

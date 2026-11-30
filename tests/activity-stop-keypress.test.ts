@@ -1,4 +1,3 @@
-/** Stop/restart must settle the old monitor's trailing input before ending its session. */
 import assert from "node:assert/strict";
 import type { ChildProcessWithoutNullStreams } from "node:child_process";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -49,7 +48,6 @@ async function until(predicate: () => boolean, label: string): Promise<void> {
 }
 
 async function killAndWait({ child, closed }: TrackedChild): Promise<void> {
-  // Only target the exact fake child object, never an independently looked-up PID.
   if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
   let timeout: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -80,7 +78,6 @@ async function fixture(
   const activeIdleTimers = new Set<ReturnType<typeof setTimeout>>();
   const resources: { service?: ActivityRecorderService; database?: DatabaseSync } = {};
   const trackCurrentChild = (): void => {
-    // Read the child only for deterministic process cleanup; assertions use public behavior and SQLite.
     const child = (resources.service as unknown as { child?: ChildProcessWithoutNullStreams } | undefined)?.child;
     if (!child || children.has(child)) return;
     const closed = new Promise<void>(resolve => { child.once("close", () => resolve()); });
@@ -89,7 +86,6 @@ async function fixture(
   t.after(async () => {
     trackCurrentChild();
     try {
-      // A second stop also removes timers left by the intentionally failing baseline.
       await resources.service?.stop();
     } finally {
       try {
@@ -101,8 +97,6 @@ async function fixture(
     }
   });
 
-  // Simulate old stdout arriving while the host awaits close. The real Swift monitor
-  // emits each key immediately; it does not generate extra keys upon a stop command.
   const script = [
     "#!" + process.execPath,
     "import { createInterface } from 'node:readline';",
@@ -140,7 +134,6 @@ async function fixture(
     agentDir: root,
     inputMonitorPath,
     configStore: { load: async () => ({ ...defaultConfig, activity: settings }) } as AgentConfigStore,
-    // No capture/encoding callbacks are installed: the fixture cannot capture the screen.
     sessionIdleTimers: {
       setTimeout: ((_callback: () => void) => {
         const handle = {} as ReturnType<typeof setTimeout>;
@@ -208,10 +201,8 @@ test("stopRuntime settles trailing keypresses and clicks in the old session", te
 test("an in-place settings restart cannot move trailing keys into the new monitor session", testOptions, async t => {
   const { service, database, rows, trackCurrentChild } = await fixture(t, { tailEvents: trailingEvents });
   const oldSession = rows().find(row => row.kind === "app_focus")!.session_id;
-  // An actual changed value takes applySettings through stop and spawn in one queue operation.
   await service.updateRuntimeSettings({ jpegQuality: defaultActivitySettings.jpegQuality + 1 });
   trackCurrentChild();
-  // The method returning does not imply the new child's stdout has arrived yet.
   await until(() => rows().some(row => row.kind === "click" && row.app_name === "New ready"),
     "Restarted Activity monitor did not publish its new input");
   await service.search("stop-keypress-restarted-queue-barrier");

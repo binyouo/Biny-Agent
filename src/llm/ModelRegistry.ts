@@ -1,9 +1,3 @@
-/**
- * 统一模型注册表。
- *
- * 配置模型是稳定来源，provider `/models` 是可刷新来源。两者在这里合并成同一份模型视图；
- * 注册表只保存模型元数据，不保存 API key，也不会把实时目录自动写回项目配置。
- */
 import { completeThinkingLevelMap, effectiveThinkingSelection, supportsThinkingOff, modelCapabilities, modelContextBudget, modelReasoningConfig, modelThinkingLevelMap, thinkingLevelMapForModel } from "../ai/capabilities.js";
 import type { ModelCatalogEntry } from "../ai/types.js";
 import type {
@@ -33,16 +27,13 @@ export interface ModelChoice {
   supportsTools?: boolean;
   capabilities?: ReturnType<typeof modelCapabilities>;
   contextWindow?: number;
-  /** 上下文窗口未由模型元数据声明时为 true；展示层不得把该数值称为官方窗口。 */
   contextWindowIsFallback?: boolean;
   effectiveContextWindow?: number;
   effectiveContextWindowPercent?: number;
   contextReserveTokens?: number;
   autoCompactTokenLimit?: number;
-  /** Provider 声明的输入硬上限；实际可发预算见 `inputBudgetTokens`。 */
   maxInputTokens?: number;
   inputBudgetTokens?: number;
-  /** 上下文窗口中为输出和运行时协议预留的 token；供桌面端展示完整占用。 */
   outputReserveTokens?: number;
   reasoningReserveTokens?: number;
   toolSchemaReserveTokens?: number;
@@ -55,11 +46,9 @@ export interface ModelChoice {
   thinkingLevelMap: ThinkingLevelMap;
   apiBackend?: ModelApiBackend;
   baseUrl?: string;
-  /** 模型级自定义 Header；设置页的模型选项弹窗用它回显。 */
   headers?: Record<string, string>;
   compatibility?: ModelCompatibility;
   pricing?: ModelAliasConfig["pricing"];
-  /** 普通模型选择器可见性；旧 Runtime Host 未返回时按默认策略处理。 */
   showInPicker?: boolean;
   available: boolean;
   source: ModelSource;
@@ -132,7 +121,6 @@ export class ModelRegistry {
     return this.listModels().filter((choice) => choice.available);
   }
 
-  /** Embedding 候选复用模型目录，但传输协议必须由 Provider 明确声明。 */
   listEmbeddingModels(): EmbeddingModelDescriptor[] {
     return this.providers.listEmbeddingModels();
   }
@@ -196,8 +184,6 @@ export class ModelRegistry {
     const capabilities = modelCapabilities(normalized);
     const reasoning = modelReasoningConfig(normalized);
     const thinkingLevelMap = modelThinkingLevelMap(normalized);
-    // 动态目录缺少窗口时也继续展示；modelContextBudget 会给出可执行的保守预算并保留
-    // fallback 标记，避免把推导出的 32K 误称为模型官方元数据。
     const contextBudget = modelContextBudget(normalized, this.config.context.maxInputTokens, alias, {
       reasoning: effectiveThinkingSelection(normalized, this.config.thinking)
     });

@@ -1,4 +1,3 @@
-/** 无窗口验收：真实 nativeImage 压缩、Unix socket daemon、独立 OCR 与输入进程。 */
 import { app, nativeImage } from "electron";
 import { register } from "tsx/esm/api";
 import { mkdtemp, rm } from "node:fs/promises";

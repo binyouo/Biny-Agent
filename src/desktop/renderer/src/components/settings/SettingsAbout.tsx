@@ -1,4 +1,3 @@
-/** About 页仅展示应用标识、版本号与核心外部链接，保持简洁且不触发额外配置读取。 */
 import { useEffect, useRef, useState } from "react";
 import { AppIcon } from "../AppIcon.js";
 import { Icon } from "../Icon.js";

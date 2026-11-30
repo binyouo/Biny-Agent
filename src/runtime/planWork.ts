@@ -1,4 +1,3 @@
-/** 计划工作包和只读评审契约；复用 TaskRun 产物，不建立第二份任务账本。 */
 import { z } from "zod";
 import type { GraphNodeInput, GraphNodeRecord, GraphRecord } from "./GoalGraphStore.js";
 import { readTaskDefinition, type TaskVerificationContract, type TaskVerificationEvidence } from "./taskVerification.js";
@@ -65,7 +64,6 @@ export function planWorkPacket(graph: GraphRecord, node: GraphNodeRecord): strin
   ].join("\n\n");
 }
 
-/** 任务依赖指向最后一道门；评审不能被下游绕过。 */
 export function planTasksToNodes(tasks: Array<{
   key: string; title: string; task: string; dependencies?: string[]; acceptance: string[];
   verification?: TaskVerificationContract; review?: string;

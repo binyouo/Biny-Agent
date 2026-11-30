@@ -1,12 +1,3 @@
-/**
- * Optional real-SDK/AgentSession benchmark with a synthetic direct V4 model.
- * Node 24, existing dependencies, no provider/network use or real user data:
- *   node --expose-gc --import tsx scripts/bench-event-queue-session.mjs 10000
- * Add a checkout root after the count for a pristine-main comparison. Repeat
- * 100, 1000 and 10000 in fresh processes; report ranges as well as medians.
- * Four-character chunks yield one setImmediate each. Times are accelerated
- * fixture processing, not API/user latency. GC is outside processing timing.
- */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -28,9 +19,7 @@ const previousFetch = globalThis.fetch;
 process.env.BINY_AGENT_DIR = path.join(temporary, "agent");
 globalThis.fetch = async () => { throw new Error("Network is forbidden in this synthetic benchmark."); };
 function gate() {
-  /** @type {() => void} */
   let resolve = () => undefined;
-  /** @type {Promise<void>} */
   const promise = new Promise(onResolve => { resolve = onResolve; });
   return { promise, resolve };
 }
@@ -38,11 +27,8 @@ const started = gate();
 const begin = gate();
 const drained = gate();
 const finish = gate();
-/** @type {import("../src/agent/AgentSession.js").AgentSession | undefined} */
 let agent;
-/** @type {Promise<void> | undefined} */
 let running;
-/** @type {{ outcome?: import("../src/agent/types.js").AgentTurnOutcome }} */
 const result = {};
 let observed = 0;
 let requests = 0;
@@ -53,21 +39,12 @@ async function memory() {
   return process.memoryUsage();
 }
 try {
-  // Deferred application imports are intentional: isolate BINY_AGENT_DIR before
-  // modules initialize, and load exactly the requested candidate/baseline tree.
-  /** @param {string} file */
   const load = file => import(pathToFileURL(path.join(root, "src", file)).href);
-  /** @type {typeof import("../src/agent/AgentSession.js")} */
   const { AgentSession } = await load("agent/AgentSession.ts");
-  /** @type {typeof import("../src/config/schema.js")} */
   const { defaultConfig } = await load("config/schema.ts");
-  /** @type {typeof import("../src/permission/PermissionManager.js")} */
   const { PermissionManager } = await load("permission/PermissionManager.ts");
-  /** @type {typeof import("../src/session/recorder.js")} */
   const { SessionRecorder } = await load("session/recorder.ts");
-  /** @type {typeof import("../src/session/store.js")} */
   const { ensureAgentDirs } = await load("session/store.ts");
-  /** @type {typeof import("../src/tools/registry.js")} */
   const { ToolRegistry } = await load("tools/registry.ts");
   await ensureAgentDirs(temporary);
   const config = structuredClone(defaultConfig);
@@ -75,7 +52,6 @@ try {
   config.context.memory.generateMemories = false;
   config.context.compaction.enabled = false;
   config.heartbeat.enabled = false;
-  /** @type {import("@ai-sdk/provider").LanguageModelV4} */
   const vercelModel = {
     specificationVersion: "v4", provider: "synthetic", modelId: "synthetic", supportedUrls: {},
     doGenerate: async () => { throw new Error("Unexpected non-streaming request."); },

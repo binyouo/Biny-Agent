@@ -1,11 +1,3 @@
-/**
- * 为 Node 侧的模型请求提供代理感知的 fetch。
- *
- * Node 原生 fetch 不会自动读取 macOS 的系统代理设置；CLI/TUI 如果直接使用它，
- * 在 Clash Fake-IP 或需要系统代理的网络中会把请求打到不可达的虚拟地址。这里优先
- * 使用进程环境中的代理变量，没有环境变量时再读取 macOS `scutil --proxy`，其他情况
- * 保持原来的直连行为。
- */
 import { execFileSync } from "node:child_process";
 import { Agent, fetch as undiciFetch, ProxyAgent, type Dispatcher } from "undici";
 
@@ -15,21 +7,11 @@ const browserFetchMetadataHeaders = new Set(["sec-fetch-mode", "sec-fetch-site",
 let sharedProxyAwareFetch: typeof globalThis.fetch | undefined;
 let sharedNonBrowserFetch: typeof globalThis.fetch | undefined;
 
-/**
- * 进程级共享的代理感知 fetch。首次调用时创建并解析一次环境/系统代理，
- * 之后复用同一份 ProxyAgent 缓存——MCP 市场、技能仓库、插件注册表等
- * 桌面服务都以它为默认 fetcher，避免 Node 原生 fetch 绕过系统代理。
- */
 export function getSharedProxyAwareFetch(): typeof globalThis.fetch {
   sharedProxyAwareFetch ??= createProxyAwareFetch();
   return sharedProxyAwareFetch;
 }
 
-/**
- * 进程级共享的非浏览器协议客户端 fetch（如 MCP HTTP/SSE）。
- * 保持代理感知，同时在发送层移除 Node/undici 默认附加的 `sec-fetch-*` 头，
- * 避免拒绝浏览器网页请求的本地/远端服务把原生客户端误判为网页。
- */
 export function getSharedNonBrowserFetch(): typeof globalThis.fetch {
   sharedNonBrowserFetch ??= createProxyAwareFetch({ omitBrowserFetchMetadata: true });
   return sharedNonBrowserFetch;
@@ -38,12 +20,9 @@ export function getSharedNonBrowserFetch(): typeof globalThis.fetch {
 export interface ProxyFetchOptions {
   env?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
-  /** 测试时注入 `scutil --proxy` 输出；生产环境省略后自动读取。 */
   systemProxyOutput?: string;
   baseFetch?: typeof globalThis.fetch;
-  /** 仅供单元测试替换独立 undici fetch，生产环境不设置。 */
   proxyFetch?: typeof globalThis.fetch;
-  /** 移除 undici `fetch` 默认附加的浏览器 Fetch Metadata 头（`sec-fetch-*`）。 */
   omitBrowserFetchMetadata?: boolean;
 }
 
@@ -54,12 +33,10 @@ export interface ProxySettings {
   noProxy: string[];
 }
 
-/** 创建一份会自动遵循环境/系统代理的 fetch；显式传入的 baseFetch 用于无代理直连和宿主注入。 */
 export function createProxyAwareFetch(options: ProxyFetchOptions = {}): typeof globalThis.fetch {
   const omitBrowserFetchMetadata = options.omitBrowserFetchMetadata === true;
   const baseFetch = options.baseFetch ?? globalThis.fetch;
   const followsGlobalFetch = options.baseFetch === undefined;
-  // 测试和宿主可以替换 global fetch；不应把它们误判成需要代理的 Node 原生 fetch。
   if (!followsGlobalFetch && baseFetch !== nativeFetch && options.env === undefined && options.systemProxyOutput === undefined && !omitBrowserFetchMetadata) return baseFetch;
   const settings = resolveProxySettings(options);
   if (!settings && !omitBrowserFetchMetadata) {
@@ -91,8 +68,6 @@ export function createProxyAwareFetch(options: ProxyFetchOptions = {}): typeof g
         agents.set(proxy, agent);
       }
 
-      // Node 原生 fetch 与独立 undici 的 dispatcher 类型/实例不兼容，因此代理请求
-      // 使用同一份 undici 的 fetch；无代理请求仍保留宿主传入的原始 fetch。
       return await proxyFetch(input, {
         ...init,
         dispatcher: agent
@@ -111,7 +86,6 @@ export function createProxyAwareFetch(options: ProxyFetchOptions = {}): typeof g
   };
 }
 
-/** 解析环境变量，或在 macOS 上读取当前用户的系统代理设置。 */
 export function resolveProxySettings(options: ProxyFetchOptions = {}): ProxySettings | undefined {
   const env = options.env ?? process.env;
   const environment = parseEnvironmentProxy(env);
@@ -147,8 +121,6 @@ export function parseMacSystemProxy(output: string): ProxySettings | undefined {
   const httpsProxy = proxyFromScutil(values, "HTTPS");
   const socksProxy = proxyFromScutil(values, "SOCKS");
   if (!httpProxy && !httpsProxy && !socksProxy) return undefined;
-  // undici ProxyAgent 只处理 HTTP/HTTPS CONNECT；macOS 的 HTTPS 代理优先，
-  // SOCKS 仅作为存在性提示，不冒充成可用的 HTTP 代理。
   return { httpProxy, httpsProxy, noProxy };
 }
 

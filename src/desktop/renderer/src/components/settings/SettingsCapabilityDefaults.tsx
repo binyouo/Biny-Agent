@@ -1,4 +1,3 @@
-/** 新对话的工具/技能默认范围；原生单选组支持键盘切换，提交仍走聊天草稿。 */
 import type { CapabilitySelectionMode } from "../../../../../agent/capabilitySelection.js";
 import { useSettingsDraft } from "./SettingsDraftContext.js";
 import { SettingsSegmentedControl } from "./SettingsSegmentedControl.js";

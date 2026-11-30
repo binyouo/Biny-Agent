@@ -1,10 +1,3 @@
-/** Pure extracted renderer closures only. Run under an external process watchdog:
- * From the source tree cwd, execute the compiled script under an external watchdog:
- * timeout 30s node /path/to/compiled/provider-model-test-owner.test.js
- * No React, renderer/main imports, IPC, credentials, sockets or model execution.
- * Scope: saves through the model-options dialog, which stays modal while saving.
- * Arbitrary new same-target tests during a pending save are not covered by this fix.
- */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -28,7 +21,6 @@ const effect = statements.filter(node => ts.isExpressionStatement(node) && ts.is
   && node.expression.expression.getText(file) === "useEffect"
   && node.getText(file).includes("testGenerationRef.current += 1"));
 assert.equal(effect.length, 1, "extract actual provider/connection invalidation effect");
-// Baseline without owner must still execute the old business behavior, not fail extraction.
 const extracted = [declaration("testGenerationRef"), declaration("testOwnerRef", true), effect[0]!.getText(file),
   declaration("runTest"), declaration("saveModelOptions")].join("\n");
 const allowedCalls = new Set(["useRef", "useEffect", "useCallback", "testConfiguration", "setTestMenuOpen",
@@ -104,7 +96,6 @@ const fresh: Result = { ok: true, message: "fresh synthetic success" };
 for (const outcome of ["success", "failure", "reject"] as const) test(`saved target alone rejects stale ${outcome} without a replacement test`, { timeout: 2000 }, async () => {
   const h = fixture(); const old = h.run(); const saving = h.save();
   h.saves[0]!.resolve({ status: "committed" }); await saving;
-  // Do not start another test: its generation bump would hide the original bug.
   if (outcome === "reject") h.tests[0]!.reject(new Error("synthetic stale rejection"));
   else h.tests[0]!.resolve(outcome === "success" ? success : { ok: false, message: "stale failure" });
   await old;
@@ -167,8 +158,6 @@ test("old provider save cannot clear new provider test", { timeout: 2000 }, asyn
 });
 
 test("old save cannot retire a replacement test owner", { timeout: 2000 }, async () => {
-  // Callback-level adversarial ordering, not a promise that this fix retires every
-  // new same-target test started during save; normal modal UI prevents that path.
   const h = fixture(); const old = h.run(); const saving = h.save(); const next = h.run();
   h.saves[0]!.resolve({ status: "committed" }); await saving;
   h.tests[0]!.resolve(success); await old;

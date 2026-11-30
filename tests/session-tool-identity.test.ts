@@ -37,7 +37,6 @@ const historical: SessionEvent[] = [
 ];
 assert.throws(() => replaySessionEvents(historical), /changed tool identity/);
 assert.equal(historical[1]?.type === "tool_execution" && historical[1].tool, "[redacted]");
-// Current facts preserve the tool's protocol identity without repair.
 historical[1] = { ...historical[1]!, tool: "skill_lookup" } as SessionEvent;
 for (const tool of ["read_file", "other_tool"]) {
   assert.throws(() => replaySessionEvents(historical.map((event) => event.type === "tool_call" ? { ...event, tool } : event)), /changed tool identity/);

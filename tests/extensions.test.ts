@@ -42,7 +42,6 @@ async function main(): Promise<void> {
   }
 }
 
-
 function testEmptySkillReport(): void {
   const status = {
     mcp: [],
@@ -159,7 +158,6 @@ function testUsageCostAccounting(): void {
   assert.equal(turnUsage.cacheReadTokens, 200);
   assert.equal(liveSummary.latestCacheHitRate, 1);
   assert.equal(summarizeUsage([turnUsage]).latestCacheHitRate, liveSummary.latestCacheHitRate);
-  // 回合记录经过 JSONL 持久化和 replay 后，仍需保留最后一次请求而不是退化为回合平均值。
   assert.equal(summarizeUsage([JSON.parse(JSON.stringify(turnUsage))]).latestCacheHitRate, liveSummary.latestCacheHitRate);
 }
 
@@ -183,7 +181,6 @@ function testPromptCacheAccounting(): void {
   }]);
   assert.equal(unknown.latestCacheHitRate, undefined);
   assert.equal(unknown.sessionCacheHitRate, undefined);
-
 
   const toolA = { name: "alpha", description: "Alpha", parameters: { type: "object" as const } };
   const toolB = { name: "beta", description: "Beta", parameters: { type: "object" as const } };
@@ -387,7 +384,6 @@ async function testProgressiveSkills(workspaceRoot: string): Promise<void> {
     await mkdir(path.join(projectSkillDir, "references"));
     await writeFile(path.join(projectSkillDir, "references", "details.md"), "Nested project reference.", "utf8");
 
-    // 与项目技能同名的全局技能应被项目级覆盖；另一个全局技能正常加载。
     const globalOverride = path.join(globalRoot, "test-runner");
     const globalOnly = path.join(globalRoot, "release-notes");
     const hiddenGlobal = path.join(globalRoot, ".hidden-skill");
@@ -409,7 +405,6 @@ async function testProgressiveSkills(workspaceRoot: string): Promise<void> {
     assert.equal(bundle.conflicts[0]?.winner.scope, "project");
     assert.deepEqual(bundle.conflicts[0]?.shadowed.map((skill) => skill.scope), ["global"]);
     assert.match(bundle.warnings.find((warning) => warning.includes("Skill conflict")) ?? "", /test-runner/);
-    // 渐进式披露：system prompt 只放 <available_skills> 元数据清单，不含技能正文。
     assert.match(bundle.prompt, /<available_skills>/u);
     assert.match(bundle.prompt, /- "test-runner": Run the repository test suite/u);
     assert.match(bundle.prompt, /- "release-notes": Draft release notes/u);
@@ -418,7 +413,6 @@ async function testProgressiveSkills(workspaceRoot: string): Promise<void> {
     assert.equal(bundle.prompt.includes("Always run pnpm test"), false);
     assert.equal(bundle.prompt.includes("Global variant must lose"), false);
 
-    // `/skill:name` 不再展开全文：原文提交，正文唯一加载路径是 Skill 工具。
     const tool = createSkillTool(bundle);
     assert.equal(tool.name, "Skill");
     assert.equal(tool.risk, "read");
@@ -431,7 +425,6 @@ async function testProgressiveSkills(workspaceRoot: string): Promise<void> {
     if ("isError" in execution) throw new Error(execution.errorMessage);
     assert.equal(execution.approvalRule, "Skill:test-runner");
     const result = await execution.execute({ toolCallId: "test" }) as string;
-    // 目录用于定位脚本，文本资源由专用工具按相对路径读取。
     assert.match(result, /^# Skill: test-runner/u);
     assert.ok(result.includes(`**Skill Directory:** \`${path.dirname(projectSkill.filePath)}\``), "返回体必须带技能目录绝对路径");
     assert.match(result, /read_skill_resource/u);
@@ -473,13 +466,9 @@ async function testProgressiveSkills(workspaceRoot: string): Promise<void> {
 
 async function testGlobalSkillSymlinkRoots(): Promise<void> {
   const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "biny-symlink-workspace-"));
-  // mkdtemp 落在 /var 软链下，先 realpath 让 $HOME 与扫描根的 canonical 形式一致，
-  // 这样展示路径才能正确缩写成 "~"。
   const fakeHome = await fs.realpath(await mkdtemp(path.join(os.tmpdir(), "biny-symlink-home-")));
   const originalHome = process.env.HOME;
   try {
-    // 跨根软链：全局技能根的第一层目录软链指向另一个技能根里的技能。
-    // 绑定校验按软链目标自己的根进行，技能正常加载，且扫描真正所属的根时不重复出现。
     const claudeSkill = path.join(fakeHome, ".claude", "skills", "linked-skill");
     await mkdir(claudeSkill, { recursive: true });
     await writeFile(path.join(claudeSkill, "SKILL.md"), "---\nname: linked-skill\ndescription: Linked across global roots\n---\nLinked body.", "utf8");
@@ -499,7 +488,6 @@ async function testGlobalSkillSymlinkRoots(): Promise<void> {
       assert.match(await invoke.execute({ toolCallId: "test" }) as string, /Linked body/);
     }
 
-    // 全局根下的悬空软链只跳过自身，不能让同根的其他技能一起丢失。
     const danglingRoot = await fs.realpath(await mkdtemp(path.join(os.tmpdir(), "biny-dangling-skills-")));
     try {
       const goodSkill = path.join(danglingRoot, "good-skill");
@@ -522,7 +510,6 @@ async function testGlobalSkillSymlinkRoots(): Promise<void> {
 
 async function testExtensionPathBoundary(workspaceRoot: string): Promise<void> {
   const externalRoot = await mkdtemp(path.join(os.tmpdir(), "biny-external-extension-"));
-    // 边界测试固定使用一个不存在的全局技能目录，避免受本机 ~/.config/biny/skills 影响。
   const noGlobal = path.join(workspaceRoot, "no-global-skills");
   const loadWorkspaceSkills = async (root: string, projectPaths: string[]) => await loadSkills({ workspaceRoot: root, projectPaths, globalRoot: noGlobal });
   try {
@@ -616,7 +603,6 @@ async function testExtensionPathBoundary(workspaceRoot: string): Promise<void> {
 }
 
 async function testMcpStdioTool(workspaceRoot: string): Promise<void> {
-  // ${ENV} 展开：命中、默认值、缺失报错。
   process.env.BINY_TEST_MCP_VAR = "expanded";
   assert.equal(expandEnvTemplate("--token=${BINY_TEST_MCP_VAR}"), "--token=expanded");
   assert.equal(expandEnvTemplate("${BINY_TEST_MISSING:-fallback}"), "fallback");
@@ -742,7 +728,6 @@ rl.on("line", (line) => {
     }
     assert.equal("isError" in await getPrompt!.resolveExecution({ server: "demo", name: "review", arguments: { topic: 42 } }), true);
 
-    // resources 通用工具。
     const listExecution = await listResources!.resolveExecution({});
     assert.equal("isError" in listExecution, false);
     if (!("isError" in listExecution)) {
@@ -760,20 +745,16 @@ rl.on("line", (line) => {
       });
     }
 
-    // tools/list_changed 动态刷新。
     assert.equal(await callEcho("__grow__"), "__grow__");
     await waitFor(() => host.listServers()[0]?.toolNames.includes("mcp_demo_extra") ?? false);
-    // 原子替换必须保留完整新集合，不留下重名跳过告警。
     assert.deepEqual(host.listServers()[0]?.toolNames, ["mcp_demo_echo", "mcp_demo_zvec_grep_search", "mcp_demo_extra"]);
     assert.equal(host.listServers()[0]?.lastError, undefined);
     assert.deepEqual(registry.listEntries().map((item) => item.tool.name), ["mcp_demo_echo", "mcp_demo_zvec_grep_search", "mcp_demo_extra"]);
 
-    // 服务器退出后：状态置为断开，下一次调用触发懒重连（重启子进程）。
     assert.equal(await callEcho("__die__"), "dying");
     await waitFor(() => host.listServers()[0]?.connected === false);
     assert.equal(await callEcho("revived"), "revived");
     assert.equal(host.listServers()[0]?.connected, true);
-    // 重连到新进程后也应整体替换，不能残留旧进程声明的 extra 工具。
     assert.deepEqual(host.listServers()[0]?.toolNames, ["mcp_demo_echo", "mcp_demo_zvec_grep_search"]);
     assert.deepEqual(registry.listEntries().map((item) => item.tool.name), ["mcp_demo_echo", "mcp_demo_zvec_grep_search"]);
     await assert.rejects(() => callEcho("__effect_then_disconnect__"), /connection closed/i);
@@ -783,7 +764,6 @@ rl.on("line", (line) => {
     await host.close();
   }
 
-  // 即使资源工具可用，显式指定 disabled server 也不能让它被懒连接拉起。
   const disabledConfig = configSchema.parse({
     ...defaultConfig,
     extensions: {
@@ -814,7 +794,6 @@ rl.on("line", (line) => {
     await disabledHost.close();
   }
 
-  // 变量缺失时失败；补齐环境变量后重连要重新展开原始配置并成功。
   const envName = "BINY_TEST_RECONNECT_TOKEN";
   delete process.env[envName];
   const envConfig = configSchema.parse({
@@ -831,7 +810,6 @@ rl.on("line", (line) => {
     process.env[envName] = "now-present";
     const status = await envHost.reconnectServer("pending");
     assert.equal(status.connected, true);
-    // 重连失败必须落回未连接状态，不能让 connected 滞留 true、实际却没有 client。
     delete process.env[envName];
     const failed = await envHost.reconnectServer("pending");
     assert.equal(failed.connected, false);
@@ -859,7 +837,6 @@ rl.on("line", (line) => {
         }
       }
     });
-    // 单服务器失败被隔离：不再抛出，只在状态上记录错误。
     const unsafeHost = new McpToolHost();
     await unsafeHost.connectConfiguredServers(workspaceRoot, unsafeConfig, new ToolRegistry());
     const unsafeStatus = unsafeHost.listServers()[0];

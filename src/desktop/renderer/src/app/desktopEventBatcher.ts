@@ -15,7 +15,6 @@ interface DesktopEventBatcherOptions {
 
 const encoder = new TextEncoder();
 
-/** 计时器停滞时仍由预算触发交付；归并只替换连续文本及其最新运行快照。 */
 export function createDesktopEventBatcher(onBatch: (batch: DesktopAgentEventEnvelope[]) => void, options: DesktopEventBatcherOptions = {}) {
   const maxEvents = options.maxEvents ?? 128;
   const maxBytes = options.maxBytes ?? 256 * 1024;

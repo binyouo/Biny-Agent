@@ -26,7 +26,6 @@ async function fixture() {
     return file;
   };
   const remove = async (id: string, file: string) => {
-    // Only synthetic fixture files are removed; production deletion behavior is unchanged.
     await unlink(file);
     await unlink(path.join(sessionCatalogDirectory(root), `${id}.json`));
   };

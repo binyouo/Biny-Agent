@@ -52,10 +52,9 @@ for (const mode of ["unchanged", "draft-foreign", "resume-foreign", "return-orig
       assert.equal(result.status, "completed", JSON.stringify(result));
     };
     const original = runtime.agent.getInfo().sessionId;
-    await run(); // Persist A so that completed resume has a real public history.
+    await run();
     let current = original;
     const originalChannel = new TaskCommunication(runtime.taskRuns, original);
-    // Keep a real A-owned worker closure alive across a completed session switch.
     const oldWorker = mode === "draft-foreign" || mode === "resume-foreign" ? (() => {
       const task = runtime.taskRuns.create({ taskRunId: "synthetic-child", sessionId: original,
         task: { prompt: "inert owned task", communication: true, notifyParent: false } });
@@ -66,7 +65,7 @@ for (const mode of ["unchanged", "draft-foreign", "resume-foreign", "return-orig
     })() : undefined;
     if (mode !== "unchanged" && mode !== "no-notices" && mode !== "failed-resume" && mode !== "wrong-ack") {
       current = (await interactive.startDraft()).sessionId;
-      await run(); // Persist B before injecting any child report.
+      await run();
       if (mode === "resume-foreign") {
         await interactive.resumeSession(original);
         await interactive.resumeSession(current);
@@ -100,8 +99,6 @@ for (const mode of ["unchanged", "draft-foreign", "resume-foreign", "return-orig
       await interactive.close();
       cleanup.interactive = undefined;
       cleanup.runtime = undefined;
-      // Same public construction/resume sequence used for saved-session Host factories.
-      // Do not start a Host server or invoke its socket transport.
       const host = await createInteractiveAgentHost(root, {
         persistenceRoot: root,
         configStore: { load: async () => config, save: async () => undefined }

@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** Hardened file queries gain authority only through the exact host assembly route. */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, open, readFile, realpath, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -188,7 +187,6 @@ try {
     assert.equal(stalledCalls, 1);
   } finally {
     release.resolve();
-    // Observe this cell before its coordinator; cleanup must preserve a primary failure.
     const cellSettlement = await Promise.allSettled([pending]);
     await Promise.allSettled(quarantined);
     const idleSettlement = await Promise.allSettled([stalled.waitForIdle()]);

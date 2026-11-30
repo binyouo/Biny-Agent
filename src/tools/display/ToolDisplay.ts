@@ -1,9 +1,3 @@
-/**
- * 工具展示规则模块。
- *
- * 这里只负责把工具调用参数转换成权限确认所需的标题、摘要和 diff。它不执行工具、不记录 session，
- * 也不决定是否允许调用，保证 UI 展示格式不会影响工具协议。
- */
 import { analyzePermissionRequest, commandSafetyWarnings } from "../../permission/policy.js";
 import type { PermissionPrompt, PermissionRequestContext } from "../../permission/PermissionManager.js";
 import { createUnifiedDiff } from "../../utils/diff.js";
@@ -196,8 +190,6 @@ function getStringField(value: unknown, key: string): string {
   return typeof field === "string" ? field : "";
 }
 
-// Permission previews are plain text shared by CLI and TUI. They deliberately
-// stay in the tool domain so a core tool never imports a TUI rendering module.
 function formatFileContentPreview(filePath: string, content: string, maxLines: number): string {
   const normalized = content.endsWith("\n") ? content.slice(0, -1) : content;
   const lines = normalized ? normalized.split("\n") : [];

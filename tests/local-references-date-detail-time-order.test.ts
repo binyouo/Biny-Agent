@@ -1,4 +1,3 @@
-/** 日期详情按真实时刻排序导入的会话，再应用结果上限；原始时间戳保持不变。 */
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -37,7 +36,6 @@ async function queryImported(sessions: SessionEvent[][], selectedRange = range):
         manifest: { sessionId: `source-${index}`, exportedAt: "2027-01-02T00:00:00.000Z", eventCount: events.length,
           attachmentCount: 0, skippedAttachments: [] }, events, attachments: [] });
       await writeFile(source, contents);
-      // CLI session import and Desktop import both call this public file importer.
       const imported = await importSessionFile(workspace, source);
       assert.equal(imported.format, "biny");
       assert.deepEqual((await readSessionEvents(imported.filePath)).map((event) => event.time), events.map((event) => event.time),

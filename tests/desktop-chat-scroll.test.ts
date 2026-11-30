@@ -1,4 +1,3 @@
-/** 只验证滚动调度契约；尺寸、观察器与动画帧是可控的浏览器边界。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -67,7 +66,6 @@ test("回底后持续跟随内容增长；用户上翻暂停，切换会话恢�
     assert.equal(writes, 0);
     assert.equal(jump.getAttribute("aria-hidden"), "false");
 
-    // Given 用户正在查看历史；When 点击回底后，新增内容先于延迟的 scroll 事件到达。
     await React.act(() => jump.click());
     assert.equal(top, 800);
     assert.equal(jump.getAttribute("aria-hidden"), "true");
@@ -81,7 +79,6 @@ test("回底后持续跟随内容增长；用户上翻暂停，切换会话恢�
     assert.equal(top, 1100, "回底后的 scroll 事件不能因内容增长而解除跟随");
     assert.equal(jump.getAttribute("aria-hidden"), "true");
 
-    // 自动贴底也会产生 scroll；下一批输出先到时仍须跟随。
     height = 1700;
     await render("下一批正文和工具进度");
     await React.act(() => {
@@ -91,7 +88,6 @@ test("回底后持续跟随内容增长；用户上翻暂停，切换会话恢�
     await frame();
     assert.equal(top, 1500);
 
-    // Then 用户再次上翻时保持阅读位置，新增内容与视口变化均不抢回。
     top = 900;
     await React.act(() => scroll.dispatchEvent(new dom.window.Event("scroll")));
     height = 2000;
@@ -104,7 +100,6 @@ test("回底后持续跟随内容增长；用户上翻暂停，切换会话恢�
     assert.equal(writes, 0);
     assert.equal(jump.getAttribute("aria-hidden"), "false");
 
-    // 手动滚回底部恢复跟随，后续视口缩小仍保持最新内容可见。
     top = height - viewport;
     await React.act(() => scroll.dispatchEvent(new dom.window.Event("scroll")));
     viewport = 180;

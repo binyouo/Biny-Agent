@@ -1,4 +1,3 @@
-/** Provider polling keeps current permissions separate from cached history statistics. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { ActivityRuntimeSnapshot } from "../src/activity/types.js";

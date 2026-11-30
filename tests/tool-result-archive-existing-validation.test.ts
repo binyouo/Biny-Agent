@@ -1,4 +1,3 @@
-/** Existing deterministic archive names must never stand in for unverified bytes. */
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import os from "node:os";

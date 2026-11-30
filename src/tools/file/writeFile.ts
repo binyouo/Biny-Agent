@@ -1,9 +1,3 @@
-/**
- * 文件写入工具模块。
- *
- * `Write` 会在工作区内创建必要父目录并写入完整文件内容。是否允许写入、如何展示 diff、
- * 以及用户是否确认，都由 agent loop 在调用这个工具前完成。
- */
 import { z } from "zod";
 import { createUnifiedDiff } from "../../utils/diff.js";
 import { resolveWorkspacePath, toWorkspaceRelative } from "../../workspace/resolvePath.js";
@@ -14,13 +8,11 @@ import { fileChangeOutputSchema, type FileChangeResult } from "./fileChange.js";
 import { atomicWriteWorkspaceUtf8File, readUtf8FileForEdit } from "./safeFileIo.js";
 
 export interface WriteFileArgs {
-  // path 可以创建新文件及其缺失父目录，所有目录仍需通过 workspace canonical 校验。
   path: string;
   content: string;
 }
 
 export function createWriteFileTool(context: ToolContext): Tool<WriteFileArgs, FileChangeResult> {
-  // Write 的权限确认在 agent loop 完成；这里保持纯粹的文件写入实现。
   return {
     name: "Write",
     description: "Create a new workspace file or overwrite an existing file with the complete UTF-8 content supplied. Missing parent directories are created safely. Use Edit for localized changes; Write replaces the entire file. Returns {change} with operation create or update, path, committed, diff, and bytes written.",

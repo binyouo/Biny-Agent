@@ -1,4 +1,3 @@
-/** 本机日历只在显式请求时读取；错误边界不能被当作空日程。 */
 import assert from "node:assert/strict";
 import { readNativeCalendar } from "../src/session/nativeCalendar.js";
 

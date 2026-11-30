@@ -82,7 +82,6 @@ private final class MirrorStreamSink: NSObject, SCStreamOutput, SCStreamDelegate
         let lease = UUID()
         opening[windowID] = (lease, requestID)
         defer { if opening[windowID]?.lease == lease { opening.removeValue(forKey: windowID) } }
-        // 枚举可以跨 actor 让出执行权，回来后再检查一次，防止同时打开两份镜像。
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
         guard opening[windowID]?.lease == lease else { throw failure("pip_open_cancelled") }
         guard let window = content.windows.first(where: { Int($0.windowID) == windowID }),

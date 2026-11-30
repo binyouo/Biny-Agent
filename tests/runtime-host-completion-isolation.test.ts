@@ -1,4 +1,3 @@
-/** 无 socket 的真实 Host frame 调度：外部执行只替换 Worker/模型边界，仍使用持久 TaskRun 和 capability。 */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -65,7 +64,6 @@ async function fixture(onCreate?: (sessionId: string | undefined) => Promise<voi
     negotiatedCapabilities: [],
     writer: { send: (frame: HostFrame) => { if (frame.kind === "response") responses.set(frame.requestId, frame); } }
   };
-  // 只替换传输边界；使用生产 handleFrame 的校验、lane 选择、execute 和响应封装。
   const receiver = host as unknown as { handleFrame(client: typeof connection, frame: HostRequestFrame): Promise<void> };
   const request = async <T = unknown>(operation: string, payload: Record<string, unknown> = {}, clientId = "owner"): Promise<T> => {
     const requestId = randomUUID();
@@ -496,7 +494,6 @@ async function queuedDiaryRechecksDrainAndRuntime(): Promise<void> {
     try {
       await entered.promise;
       second = f.request("diary.refresh", { dateKey: "2026-09-30" });
-      // 此响应说明第二个请求已经经过 Host 准入并进入独立反思队列。
       await f.request("capability.result", { invocationId: f.capability(), result: "queue barrier" });
       if (mode === "drain") {
         (f.host as unknown as { admission: RuntimeHostAdmission }).admission.beginDrain();

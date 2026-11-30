@@ -1,8 +1,3 @@
-/**
- * 模型控制面：组合 Provider Runtime、模型注册表和当前可执行模型。
- *
- * ProviderRegistry 是模型与服务商行为的来源；ModelRegistry 只负责面向 UI/CLI 的查找和展示。
- */
 import type { ModelCatalogEntry } from "../ai/types.js";
 import type { AgentConfig, ProviderConfig } from "../config/schema.js";
 import { ModelRegistry, type ModelChoice, type RegisteredModel } from "./ModelRegistry.js";
@@ -26,7 +21,6 @@ export class ModelRuntime {
   ) {
     this.providers = new ProviderRegistry(config, catalogs, ai, modelsStore, fetcher, credentials);
     this.models = new ModelRegistry(config, this.providers);
-    // 先固定目录顺序，候选在实际列出或解析动态引用时登记；切换已配置模型只需目标元数据。
     for (const providerAlias of Object.keys(config.providers)) {
       this.models.registerCatalog(providerAlias, []);
     }

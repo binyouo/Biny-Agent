@@ -14,7 +14,6 @@ import type { NativeProcessDriver } from "../src/computer/nativeDriver.js";
 import { computerIpc, type ComputerImage } from "../src/computer/protocol.js";
 import type { DesktopBrowserService } from "../src/desktop/electron/main/DesktopBrowserService.js";
 
-// Real service/controller/approval/surface assembly; only Electron and driver boundaries are synthetic.
 const handlers = new Map<string, (event: IpcMainInvokeEvent, value?: unknown) => unknown>();
 let windows: WindowFixture[] = [];
 let previewUserData = "";
@@ -836,7 +835,6 @@ for (const mode of ["pause", "takeover"] as const) test(`fresh external activity
   t.mock.timers.tick(334); await flush();
   assert.deepEqual(f.calls.filter(value => value.startsWith("capturePreview:")), ["capturePreview:900"]);
 });
-
 
 test("external authorization completed during a pending revoke cannot register after revocation", async t => {
   const f = await fixture(t);

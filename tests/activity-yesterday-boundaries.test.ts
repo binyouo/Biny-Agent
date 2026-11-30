@@ -1,4 +1,3 @@
-/** Noon-only day-boundary tests miss a skipped final hour inherited by yesterday. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -15,7 +14,6 @@ import { defaultConfig } from "../src/config/schema.js";
 const originalTimeZone = process.env.TZ;
 try {
   await test("yesterday selects the previous local date even when that clock time never occurred", async (context) => {
-    // Literal UTC boundaries independently describe each local calendar date.
     for (const [timeZone, clock, label, startIso, endIso] of [
       ["America/Nuuk", "2026-03-29T23:30:00-01:00", "2026-03-28", "2026-03-28T02:00:00.000Z", "2026-03-29T01:00:00.000Z"],
       ["America/New_York", "2026-03-09T02:30:00-04:00", "2026-03-08", "2026-03-08T05:00:00.000Z", "2026-03-09T04:00:00.000Z"],

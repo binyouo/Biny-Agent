@@ -1,8 +1,3 @@
-/**
- * SQLite 记忆的有界校验、规范化和确定性检索。
- *
- * 事实序列化由 memoryStorage 交给 SQLite；向量索引属于可重建派生数据，不进入本模块。
- */
 import type {
   MemoryDurability,
   MemoryEntry,
@@ -44,7 +39,6 @@ function sanitizeMemoryInput(input: MemoryEntryInput, validatedTimeZones?: Set<s
   const content = input.content.trim();
   const previous = content.charCodeAt(maxMemoryContentChars - 1);
   const next = content.charCodeAt(maxMemoryContentChars);
-  // Keep the UTF-16 budget, but never cut between a valid surrogate pair.
   const end = previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff ? maxMemoryContentChars - 1 : maxMemoryContentChars;
   return {
     content: content.slice(0, end),
@@ -69,12 +63,10 @@ function sanitizeMemoryInput(input: MemoryEntryInput, validatedTimeZones?: Set<s
   };
 }
 
-/** 写入 SQLite 前再次做边界校验；模型输出也不能绕过格式和长度约束。 */
 export function createStoredMemoryEntry(input: MemoryEntryInput, fields: StoredEntryFields): MemoryEntry {
   return storedMemoryEntry(input, fields);
 }
 
-/** 批量读取只复用本批已验证的来源时区；调用方不能预填校验结果。 */
 export function createStoredMemoryEntryReader(): typeof createStoredMemoryEntry {
   const validatedTimeZones = new Set<string>();
   return (input, fields) => storedMemoryEntry(input, fields, validatedTimeZones);
@@ -112,10 +104,6 @@ function storedMemoryEntry(input: MemoryEntryInput, fields: StoredEntryFields, v
   };
 }
 
-/**
- * 全局事实对所有工作区可见，带工作区的事实只对同一工作区可见。
- * scope：undefined 不过滤；null 只匹配全局事实；字符串匹配全局事实和该工作区的事实。
- */
 export function memoryVisibleInWorkspace(entry: Pick<MemoryEntry, "workspaceId">, scope: string | null | undefined): boolean {
   if (scope === undefined) return true;
   return entry.workspaceId === undefined || entry.workspaceId === scope;
@@ -157,7 +145,6 @@ function normalizeOriginAnchors(value: MemoryOriginAnchor[] | undefined, validat
   return [...unique.values()];
 }
 
-/** 向量 top-K 之前的事实范围过滤；命中返回前仍复核范围。 */
 export function entryMatchesMemorySearchScope(entry: MemoryEntry, scope: MemorySearchScope): boolean {
   if (scope.threadId !== undefined && entry.threadId !== scope.threadId) return false;
   if (scope.userIds?.length && entry.userId !== undefined && !scope.userIds.includes(entry.userId)) return false;
@@ -174,7 +161,6 @@ export function memoryEntryExactKey(entry: Pick<MemoryEntry, "content" | "userId
   return JSON.stringify([entry.userId ?? null, entry.workspaceId ?? null, normalizeMemoryContent(entry.content)]);
 }
 
-/** Explicit expiry wins; the age-based TTL applies only to never-recalled temporary facts. */
 export function isExpiredTemporaryMemory(entry: MemoryEntry, now: Date, ttlDays: number): boolean {
   if (entry.durability !== "temporary") return false;
   const nowMs = now.getTime();
@@ -186,11 +172,9 @@ export function isExpiredTemporaryMemory(entry: MemoryEntry, now: Date, ttlDays:
     && createdAt + Math.max(1, Math.trunc(ttlDays)) * 86_400_000 < nowMs;
 }
 
-/** 记忆默认只保留 64 个词；有界的全文索引可显式提供更大的词数预算。 */
 export function tokenizeMemoryText(value: string, maxTokens = 64): string[] {
   const lower = value.toLowerCase();
   const unique = new Set<string>();
-  // 先保留全部 ASCII 词的首次出现顺序；逐词去重，避免长正文的重复词数组。
   for (const [term] of lower.matchAll(/[a-z0-9_$./-]+/g)) {
     if (term.length >= 2) unique.add(term);
   }
@@ -210,7 +194,6 @@ function sanitizeStringArray(values: string[] | undefined, maxItems: number, max
 }
 
 function sanitizeIdentifier(value: string): string {
-  // 标识是来源关联键，大小写、下划线和长度不能被内容清洗规则改写。
   if (!/^[A-Za-z0-9_-]{1,128}$/u.test(value)) throw new Error("Memory entry id contains invalid characters or length.");
   return value;
 }

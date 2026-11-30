@@ -1,8 +1,3 @@
-/**
- * Promote only the native, replay-admitted unfinished tool suffix before continuation.
- * This is an append plan, not another recovery/outcome inference or a legacy migration.
- * The caller must validate the full log and continuation safety under its operation lock.
- */
 import { resolveRetryScope, retryProjectionEvents, type RetryOrigin } from "./retryOrigin.js";
 import { isDeepStrictEqual } from "node:util";
 import type { AgentMessage } from "../agent/core/types.js";
@@ -11,7 +6,6 @@ import type { SessionEvent } from "./recorder.js";
 import type { SessionReplay } from "./replay.js";
 
 export interface RecoveryMaterializationPlan {
-  /** False is a stale/unproven owner or branch, not a successful no-op. */
   eligible: boolean;
   parentMessageId?: string;
   messages: Array<Exclude<AgentMessage, { role: "user" }>>;
@@ -59,8 +53,6 @@ export function recoveryMaterializationPlan(
     if (!activeEvents.has(event) || event.importSource !== undefined || !event.runtime) continue;
     if (event.type === "tool_call" && !event.auditOnly && event.toolCallId && event.runtime.turnId === turnId) calls.set(event.toolCallId, event);
     if (event.type === "tool_execution" && event.runtime.turnId === turnId) operations.set(event.toolCallId, event);
-    // resume may persist a recovery result without a run context. Its native operation
-    // identity below, not this optional writer identity, proves which call it closes.
     if (event.type === "tool_result" && !event.auditOnly && event.toolCallId
       && (event.runtime.turnId === turnId || event.recovered && event.runtime.turnId === undefined)) results.set(event.toolCallId, event);
   }
@@ -71,8 +63,6 @@ export function recoveryMaterializationPlan(
   for (const message of replay.messages) if (message.role === "assistant") {
     for (const part of message.content) if (part.type === "toolCall") projectedCallCounts.set(part.id, (projectedCallCounts.get(part.id) ?? 0) + 1);
   }
-  // The last canonical user/assistant boundary excludes every earlier call.
-  // Compute it once instead of copying each historical message suffix.
   let lastCanonicalBoundary = -1;
   for (let index = replay.messages.length - 1; index >= 0; index -= 1) {
     const message = replay.messages[index]!;
@@ -88,8 +78,6 @@ export function recoveryMaterializationPlan(
     const parts = message.content.filter(part => part.type === "toolCall");
     if (!parts.length) continue;
     const ids = new Set(parts.map(part => part.id));
-    // A later canonical assistant/user is already a committed boundary. Never retrofit
-    // old gaps behind it; only the unfinished suffix can be extended by new ancestors.
     if (index < lastCanonicalBoundary) continue;
     const pairedResults = replay.messages.slice(index + 1).filter((item): item is Extract<AgentMessage, { role: "toolResult" }> =>
       item.role === "toolResult" && ids.has(item.toolCallId));
@@ -123,8 +111,6 @@ export function recoveryMaterializationPlan(
         && (!canonicalResults.has(part.id) || represented(canonicalResults.get(part.id)));
     })) continue;
     const existingCalls = parts.filter(part => canonicalCalls.has(part.id));
-    // A native canonical assistant commits its entire call batch atomically. An
-    // arbitrary mixture cannot be reconstructed by inventing another assistant.
     if (existingCalls.length !== 0 && existingCalls.length !== parts.length) continue;
     if (existingCalls.length && new Set(existingCalls.map(part => canonicalCalls.get(part.id))).size !== 1) continue;
     if (!existingCalls.length) messages.push(structuredClone(message));
@@ -135,7 +121,6 @@ export function recoveryMaterializationPlan(
   return { eligible: true, parentMessageId, messages };
 }
 
-/** Concurrent same-owner canonical additions must be exact copies of the proved suffix. */
 export function assertRecoveryMaterializationSuffix(
   prefixEvents: readonly SessionEvent[],
   prefixPlan: RecoveryMaterializationPlan,
@@ -145,8 +130,6 @@ export function assertRecoveryMaterializationSuffix(
   const ids = new Set(prefixEvents.flatMap(event => (event.type === "agent_message" || event.type === "user_message") && event.messageId ? [event.messageId] : []));
   const representedCalls = new Set(prefixEvents.flatMap(event => event.type === "agent_message" && event.message.role === "assistant"
     ? event.message.content.flatMap(part => part.type === "toolCall" ? [part.id] : []) : []));
-  // Preserve Array.find's first matching audit, including duplicate IDs. Build
-  // the index once rather than rescanning long history for every copied result.
   const audits = new Map<string, Extract<SessionEvent, { type: "tool_result" }>>();
   for (const event of prefixEvents) {
     if (event.type === "tool_result" && event.toolCallId !== undefined && !audits.has(event.toolCallId)) audits.set(event.toolCallId, event);
@@ -181,8 +164,6 @@ function materializationKey(message: Exclude<AgentMessage, { role: "user" }>): s
 
 function materializationBody(message: Exclude<AgentMessage, { role: "user" }>): unknown {
   if (message.role !== "toolResult") return message;
-  // Existing replay adds this derived protocol flag when an assistant has already
-  // become canonical. Its value is checked against the durable outcome above.
   const { isError: _isError, ...body } = message;
   return body;
 }

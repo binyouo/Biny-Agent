@@ -181,7 +181,6 @@ test("旧协议 owner 存活时保留它；owner 退出后在原窗口重试恢�
   assert.equal(stillBlocked.workspace.runtimeError?.kind, "protocol_mismatch");
   assert.equal(JSON.parse(await readFile(paths.registrationPath, "utf8")).hostEpoch, "old-owner");
   assert.deepEqual(await readSessionEvents(sessionFilePath(dataRoot, sessionId)), before);
-  // 模拟原 owner 正常退出并撤下 registration；客户端不能擅自终止旧进程。
   await rm(paths.registrationPath);
   const ready = await manager.retryRuntime(project.id, sessionId);
   assert.equal(ready.workspace.runtimeError, undefined);
@@ -227,7 +226,6 @@ test("浏览不解除启动熔断；显式重试等待旧预热失败再复位�
   const retry = manager.retryRuntime(project.id, sessionId);
   try {
     await retryReached;
-    // 推进 dataRoot 返回后的微任务；旧预热仍由 gate 持有，不依赖文件系统耗时制造竞态。
     await setImmediate();
   } finally {
     release();

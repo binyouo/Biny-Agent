@@ -1,4 +1,3 @@
-/** 真实浏览器连接的协议边界；会话标识防止重连后误用旧标签 ID。 */
 import { z } from "zod";
 
 export const relayUrlSchema = z.string().url().max(4096).refine((value) => {

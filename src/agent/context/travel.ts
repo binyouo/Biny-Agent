@@ -14,7 +14,6 @@ const statusSchema = z.object({ traveling: z.boolean(), destination: z.string().
 const historySchema = z.object({ trips: z.array(tripSchema.extend({ returnedAt: z.string().datetime(), days: z.number().int().positive(), totalSpent: z.number().nonnegative() })) });
 export type TravelState = z.infer<typeof stateSchema>;
 
-/** 当前行程与历史分别落盘；回家后通过读取时的状态比较识别中断的归档写入。 */
 export class TravelStorage {
   readonly directory: string;
   constructor(configDir = globalConfigDir(), private readonly now = () => new Date(), private readonly random = Math.random) {
@@ -72,7 +71,6 @@ export class TravelStorage {
     if (content !== undefined) {
       if (!content.trim() || content.length > 32_000) throw new Error("Journal must contain 1–32000 characters.");
       await withGlobalConfigWriteLock(this.directory, async () => {
-        // Append entries so several virtual days on one calendar date preserve earlier experiences.
         await fs.appendFile(file, `${content.trim()}\n\n`, { mode: 0o600 });
       });
     }

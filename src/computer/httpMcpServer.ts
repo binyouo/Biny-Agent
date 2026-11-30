@@ -27,7 +27,6 @@ async function readBody(request: IncomingMessage): Promise<unknown> {
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
 }
 
-/** 外部客户端直接连本机能力；HTTP 会话不依赖 Desktop，共用全局应用策略。 */
 export async function startComputerUseHttpServer(options: { port?: number; tokenPath?: string; createDriver?: () => NativeProcessDriver; createPolicy?: (driver: NativeProcessDriver) => ComputerMcpPolicy } = {}) {
   const port = options.port ?? 0;
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error("mcp_invalid_port");

@@ -1,4 +1,3 @@
-/** 压缩反馈的 DOM 归属和尺寸契约；真实位置与动效由用户人工验收。 */
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { test } from "node:test";

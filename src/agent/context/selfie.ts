@@ -4,7 +4,6 @@ import path from "node:path";
 import { globalConfigDir } from "../../config/paths.js";
 import { readBoundedBinaryFile } from "../../tools/file/safeFileIo.js";
 
-/** 相册仅保存用户认可的参考图，生成结果不自动成为下一张的身份参考。 */
 export class SelfieAlbum {
   readonly directory: string;
   constructor(configDir = globalConfigDir()) { this.directory = path.join(configDir, "selfies"); }
@@ -17,7 +16,6 @@ export class SelfieAlbum {
   }
   async save(file: string): Promise<string> {
     const data = await readBoundedBinaryFile(await fs.realpath(file), 20 * 1024 * 1024);
-    // Validate the bytes, not a caller-controlled extension.
     const extension = data.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10])) ? "png"
       : data[0] === 255 && data[1] === 216 && data[2] === 255 ? "jpg"
       : /^GIF8[79]a/u.test(data.subarray(0, 6).toString()) ? "gif"

@@ -1,4 +1,3 @@
-/** Local Skill creation must reject metadata that runtime discovery cannot load. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";

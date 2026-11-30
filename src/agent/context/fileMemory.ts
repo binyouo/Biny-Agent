@@ -1,9 +1,3 @@
-/**
- * 面向用户和 Agent 的文件型长期记忆。
- *
- * MEMORY.md 保存跨日期的人工可读内容；每日文件由 dailyNotes 维护。读取路径不创建文件，
- * 写入路径使用临时文件、锁和重命名，确保多个运行时不会互相截断正文。
- */
 import { createHash, randomUUID } from "node:crypto";
 import { chmod, mkdir, open, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -75,9 +69,7 @@ export async function readFileMemoryPrompt(
   options: FileMemoryOptions = {}
 ): Promise<string | undefined> {
   const storage = new FileMemoryStorage(options);
-  // 夏令时切换日不一定有 24 小时；昨日文件名按本地日历计算。
   const yesterdayDateKey = formatLocalDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
-  // 长期文件与两份日报互不依赖；活动库暂时不可读时不能把已经存在的 MEMORY.md 一并丢掉。
   const results = await Promise.allSettled([
     storage.readLongTerm(),
     readDailyMemoryNote(formatLocalDate(now), options),

@@ -1,4 +1,3 @@
-/** Actual HTML extraction AST with inert DOM/import boundaries; no product module import. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -108,7 +107,6 @@ function fixture(scenario: Scenario = {}): { api: Extracted; counts: Counts; fai
       if (scenario.throwAt === "readability") throw failure;
       this.options = options;
     }
-    // Readability content is the root serializer result, never an unrelated raw text string.
     parse(): { title?: string; content?: string } | null {
       counts.parse++;
       if (scenario.throwAt === "parse") throw failure;
@@ -122,7 +120,6 @@ function fixture(scenario: Scenario = {}): { api: Extracted; counts: Counts; fai
     if (scenario.throwAt === "import") throw failure;
     return specifier === "jsdom" ? { JSDOM: InertJSDOM } : { Readability: InertReadability };
   };
-  // Instrument bindings outside the extracted AST; wrappers delegate unchanged helper bodies.
   const instrument = `\nconst originalText = htmlToText; const originalTitle = htmlTitle;
 htmlToText = (html) => { __counts.fallback++; return originalText(html); };
 htmlTitle = (html) => { __counts.title++; return originalTitle(html); };

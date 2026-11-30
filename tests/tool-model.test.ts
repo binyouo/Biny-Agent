@@ -1,4 +1,3 @@
-/** 工具模型的自动选择、显式选择和配置失效边界；使用假凭据，不发起网络请求。 */
 import assert from "node:assert/strict";
 import { configSchema, defaultConfig } from "../src/config/schema.js";
 import { resolveMemoryModelAlias, resolveToolModel, resolveToolModelAlias, resolveToolModelCandidates } from "../src/llm/toolModel.js";
@@ -46,7 +45,6 @@ assert.equal(resolveMemoryModelAlias(dedicatedMemory, "rewriteModel"), "chat");
 assert.equal(resolveMemoryModelAlias({ ...dedicatedMemory, context: { ...dedicatedMemory.context, memory: { ...dedicatedMemory.context.memory, extractModel: "unknown" } } }, "extractModel"), "unknown");
 assert.equal(resolveMemoryModelAlias({ ...config, toolModel: "unavailable" }), undefined, "全局选择失效不能偷偷使用聊天模型");
 
-// provider 类型候选表探测：首选型号不要求在 models 里已配置别名。
 const probed = configSchema.parse({
   ...config,
   providers: {
@@ -162,7 +160,6 @@ assert.notEqual(domains[0], domains[2], "不同凭据不能共享余额失败域
 assert.notEqual(domains[0], domains[3], "模型端点覆盖参与连接身份");
 assert.notEqual(domains[0], domains[4], "模型鉴权头覆盖参与连接身份");
 assert.equal(JSON.stringify(domains).includes("credential-"), false, "连接身份不能暴露凭据");
-// 配置了 Key 时自定义鉴权头不会被发送（见 ai/providerRules.ts），失败域按实际发送的 Key 区分。
 const configuredKeys = configSchema.parse({
   ...connections,
   providers: {
@@ -173,7 +170,6 @@ const configuredKeys = configSchema.parse({
 });
 const keyedDomains = resolveToolModelCandidates(configuredKeys).map((candidate) => candidate.failureDomain);
 assert.notEqual(keyedDomains[0], keyedDomains[1], "配置的 Key 优先于自定义鉴权头，不同 Key 不能共享失败域");
-// 没有 Key 时由网关用自定义 Authorization 鉴权，相同令牌按实际发送的凭据合并失败域。
 const gatewayCredentials = configSchema.parse({
   ...connections,
   providers: {
@@ -216,7 +212,6 @@ for (const provider of [
   });
   const endpointDomains = resolveToolModelCandidates(endpointPaths).map((candidate) => candidate.failureDomain);
   assert.equal(endpointDomains[0], endpointDomains[preferredCount], `${provider.type} 末尾斜线不改变实际请求路径`);
-  // 端点在请求前统一去掉全部末尾斜线（见 ai/providerRules.ts），实际请求路径相同即同一失败域。
   assert.equal(endpointDomains[0], endpointDomains[preferredCount * 2], `${provider.type} 多余的末尾斜线不改变实际请求路径`);
 }
 const officialAnthropicPaths = configSchema.parse({

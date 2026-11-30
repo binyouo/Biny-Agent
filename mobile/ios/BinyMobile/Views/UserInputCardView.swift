@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// agent 提问（AskUserQuestion）：与桌面 UserInputCard 相同，可选项或自填回答，也可以跳过。
 struct UserInputCardView: View {
     let tool: TimelineTool
     let model: SessionModel
@@ -11,7 +10,6 @@ struct UserInputCardView: View {
         guard let raw = tool.args?["questions"] else { return [] }
         return (try? raw.decode([UserInputQuestion].self)) ?? []
     }
-    /// 与桌面一致：已有回答或授权未处理时都不接受新回答。
     private var response: JSONValue? { tool.result?["response"] }
     private var pending: Bool { tool.isActive && response == nil && tool.permission.map(\.resolved) != false }
     private var answers: [UserInputAnswer]? { try? response?["answers"]?.decode([UserInputAnswer].self) }

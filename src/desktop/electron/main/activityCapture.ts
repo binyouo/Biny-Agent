@@ -1,4 +1,3 @@
-/** ScreenCaptureKit 失败时的桌面备用截图；只传本机内存，不落临时图、不请求额外权限。 */
 import { desktopCapturer, screen, systemPreferences, nativeImage } from "electron";
 import { desktopCaptureSchedule } from "../../../computer/captureSchedule.js";
 
@@ -17,7 +16,6 @@ async function capturePassiveDesktopScreen(maxWidth: number): Promise<Buffer> {
   return source.thumbnail.toPNG();
 }
 
-/** 图像处理留在 Electron 主进程，采集与分层压缩使用同一个 nativeImage 实现。 */
 export async function encodeActivityFrame(bytes: Buffer, quality: number): Promise<import("../../../activity/captureEngine.js").ActivityFrame> {
   const image = nativeImage.createFromBuffer(bytes);
   if (image.isEmpty()) throw new Error("截图图像为空");

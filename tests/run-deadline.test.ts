@@ -60,7 +60,6 @@ test("work reserve and hard deadline remain independent across long timer segmen
   const clock = fakeClock(context);
   const deadlineAtMs = startMs + thirtyDaysMs;
   const reserveMs = 15_000;
-  // Match runCommand's two existing helper calls without loading the CLI/runtime.
   const hard = createRunDeadlineSignal(deadlineAtMs);
   const work = createRunDeadlineSignal(deadlineAtMs - reserveMs, 0);
   context.after(() => { hard.dispose(); work.dispose(); });
@@ -114,7 +113,6 @@ for (const rearmed of [false, true]) {
     deadline.dispose();
     assert.equal(current.cancelled, true);
     assert.equal(clock.pending().length, 0);
-    // A callback already queued before clearTimeout must neither rearm nor abort.
     clock.fireAt(current, stopAtMs - 1);
     clock.fireAt(current, stopAtMs + 1);
     assert.equal(deadline.signal.aborted, false);
@@ -145,7 +143,6 @@ function fakeClock(context: TestContext) {
   const timers: RecordedTimer[] = [];
   context.mock.method(Date, "now", () => nowMs);
   context.mock.method(globalThis, "setTimeout", (callback: () => void, delayMs = 1) => {
-    // Node 22 clamps delays outside [1, 2^31-1] to 1 ms. No native timer runs.
     const effectiveMs = delayMs >= 1 && delayMs <= maxTimeoutMs ? Math.trunc(delayMs) : 1;
     const timer: RecordedTimer = {
       callback, delayMs, effectiveMs, dueAtMs: nowMs + effectiveMs,

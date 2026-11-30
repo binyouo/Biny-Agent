@@ -1,4 +1,3 @@
-/** Real Git output must preserve whitespace that belongs to a repository root. */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdtemp, mkdir, realpath, rm, symlink, writeFile } from "node:fs/promises";
@@ -43,7 +42,6 @@ async function fixture(name: string, check: (value: {
 for (const name of ["repo", "repo ", "repo\t", "repo\n", "repo\r", "repo \n\t", "repo\n\n", ' repo"名\\字 ']) {
   test(`repository root preserves ${JSON.stringify(name)} during status and selected-file commit`, { skip: process.platform === "win32" && name !== "repo" }, async () => {
     await fixture(name, async ({ repo, root, service, project, git }) => {
-      // A real neighboring directory rules out accidental acceptance of the trimmed path.
       if (name.trimEnd() !== name) await mkdir(path.join(root, name.trimEnd()));
       await writeFile(path.join(repo, "selected.txt"), "selected\n");
       assert.equal(await git("rev-parse", "--show-toplevel"), `${repo}\n`);

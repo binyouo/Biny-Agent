@@ -1,4 +1,3 @@
-/** Actual service control-flow methods; native boundaries and context formatting are inert synthetic fixtures. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";

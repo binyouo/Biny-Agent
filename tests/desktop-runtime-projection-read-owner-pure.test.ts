@@ -5,8 +5,6 @@ import test from "node:test";
 import { createContext, Script } from "node:vm";
 import ts from "typescript";
 
-// Parse only: no App/React, Electron, Task, Host, database or transport imports.
-// Run this focused file under an external process watchdog as well as test timeouts.
 const source = ts.createSourceFile("App.tsx", readFileSync(path.join(process.cwd(),
   "src/desktop/renderer/src/App.tsx"), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const apps = source.statements.filter((node): node is ts.FunctionDeclaration =>
@@ -20,7 +18,7 @@ function variable(name: string, optional = false): ts.VariableDeclaration | unde
   assert.equal(matches.length, 1, `Expected one DesktopApp declaration: ${name}`);
   return matches[0]!;
 }
-const requestRef = variable("runtimeProjectionRequest", true); // Baseline must fail behavior, not extraction.
+const requestRef = variable("runtimeProjectionRequest", true);
 const refresh = variable("refreshRuntimeProjection")!;
 const selected = [...(requestRef ? [requestRef] : []), refresh];
 const calls = new Set(["useRef", "useCallback", "window.biny.runtimeProjection", "setWorkspace"]);
@@ -67,7 +65,6 @@ function fixture() {
   compiled.runInContext(context, { timeout: 1000 });
   const read = (): Promise<void> => new Script("read()").runInContext(context, { timeout: 1000 }) as Promise<void>;
   const flush = (): void => {
-    // Execute the real React updater after the async callback settled, never inline in setWorkspace.
     for (const update of queued.splice(0)) current = update(current);
   };
   return { read, reads, flush, current: () => current, queued: () => queued.length,
@@ -110,7 +107,6 @@ for (const route of [["b"], ["b", "a"], ["a"]]) {
     const f = fixture(); const pending = f.read(); route.forEach(id => f.navigate(id)); const visible = f.current();
     f.reads[0]!.gate.resolve(projection("running")); await pending; f.flush();
     assert.equal(f.current(), visible);
-    // The new navigation is still allowed to refresh normally.
     const fresh = projection("queued"); const next = f.read();
     f.reads[1]!.gate.resolve(fresh); await next; f.flush(); assert.equal(f.current()!.runtimeProjection, fresh);
   });

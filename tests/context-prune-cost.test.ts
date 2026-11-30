@@ -6,8 +6,6 @@ import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { projectMessageSentAt } from "../src/agent/modelMessages.js";
 
-// Evaluate only the actual synchronous pruning method and its pure helpers.
-// The shared send-time formatter is pure; no ContextMemory, SDK, storage or service is started.
 const root = process.env.BINY_PRUNE_SOURCE_ROOT ?? process.cwd();
 const contextPath = process.env.BINY_PRUNE_BASELINE ?? path.join(root, "src/agent/context/ContextMemory.ts");
 function parse(file: string): ts.SourceFile {
@@ -71,8 +69,6 @@ for (const [node, source] of selected) {
   visit(node);
 }
 
-// The counter wraps, and delegates to, the extracted real cost function.
-// estimateMessageTokens and the pruning method both resolve this same wrapper.
 const source = `${pure.join("\n")}\nconst prune = ({ ${method.getText(context)} }).pruneToolResultsForStep;
 let costCalls = 0;
 let budgetReads = 0;
@@ -218,7 +214,5 @@ test("over-budget pruning prices each input once, plus original and replacement 
   const changed = pruned.reduce((count, message, index) => count + Number(message !== messages[index]), 0);
   assert.equal(changed, 3);
   assert.equal(api.counts().budgetReads, 1);
-  // Original: 2 * 11 + 2 * 3 = 28. Candidate: 11 + 2 * 3 = 17.
-  // The original has correct output; the regression is redundant work only.
   assert.equal(api.counts().costCalls, messages.length + 2 * changed);
 });

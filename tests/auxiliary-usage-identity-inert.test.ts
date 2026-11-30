@@ -14,9 +14,6 @@ import { memoryVisibleInWorkspace, normalizeMemoryOriginAnchors } from "../src/a
 import { isRuntimeContext } from "../src/agent/context/runtimeContext.js";
 import { redactSecrets } from "../src/utils/redaction.js";
 
-// Only source-selected declarations are evaluated. No AgentSession, native helper,
-// Provider, Host, SQLite, vector owner, or process lifecycle is imported or started.
-// External provider/storage adapters are inert; costs and replay use product helpers.
 const root = process.env.BINY_AUXILIARY_USAGE_SOURCE_ROOT ?? path.resolve(import.meta.dirname, "..");
 const parse = (file: string) => ts.createSourceFile(file, readFileSync(path.join(root, file), "utf8"), ts.ScriptTarget.Latest, true);
 const session = parse("src/agent/AgentSession.ts");
@@ -413,8 +410,6 @@ for (const helper of ["rewrite", "emotion", "diary", "summary"] as const) {
       : helper === "emotion" ? f.agent.analyzeContextEmotion("session-a", new AbortController().signal)
       : helper === "diary" ? f.agent.refreshDailyDiary("2026-10-22") : f.agent.summary();
     await f.modelSelected;
-    // Helpers may await synthetic message/file reads before dispatch; the snapshot
-    // already belongs to their selected model, not to the later active config.
     f.config.models.memory!.pricing!.inputPerMillionTokens = 999;
     f.config.context.memory.memoryModel = "chat";
     f.agent.memoryModelFor("memoryModel");
@@ -476,9 +471,7 @@ test("managerless current summary retains exact default catalog pricing", async 
   await f.agent.summary(); assertBill(f, "memory", 0.00012, "compaction");
 });
 
-
 test("priced failed-step fixture uses production-shaped injected model identity", () => {
-  // Read metadata only. Never import or execute the lifecycle fixture itself.
   const source = parse("tests/failed-step-usage.test.ts");
   const initializer = (name: string) => {
     const declaration = one(nested(source, source, name).declarationList.declarations

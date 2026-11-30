@@ -1,4 +1,3 @@
-/** 已配对设备的最近连接时间，按分钟、小时、天逐级显示，超过一周显示日期。 */
 export function lastSeenLabel(iso: string, now = Date.now()): string {
   const minutes = Math.floor((now - Date.parse(iso)) / 60_000);
   if (!Number.isFinite(minutes)) return "未知";

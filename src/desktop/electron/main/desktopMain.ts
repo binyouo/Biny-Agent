@@ -5,14 +5,6 @@ import { computerDesktopEndpoint } from "../../../computer/desktopActivity.js";
 import { ApplicationImportService } from "../../../imports/service.js";
 import { createAppshotsService } from "./appshotsService.js";
 import { DesktopApplicationImports } from "./DesktopApplicationImports.js";
-/**
- * Electron 主进程入口。
- *
- * 按依赖顺序装配各服务（用户数据 → 状态 → 配置 → 项目 → agent 管理器），注册 IPC 和菜单，
- * 最后创建窗口。只负责装配和生命周期，业务逻辑都在各自的服务里。
- *
- * 单实例锁：第二个实例直接退出，因为多个进程同时读写同一份桌面状态和 session 会互相覆盖。
- */
 import { app, BrowserWindow, dialog, globalShortcut, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, shell, systemPreferences, Tray } from "electron";
 import path from "node:path";
 import { formatActivityReportResult } from "../../../activity/analyzer.js";
@@ -71,7 +63,6 @@ app.setAboutPanelOptions({
 
 const initialHandoff = parseDesktopLaunchHandoff(process.argv);
 let pendingReferenceOpen = parseDesktopReferenceLaunch(process.argv);
-// macOS 在 ready 之前就可能投递深链；应用就绪前先暂存，就绪后由 openRemoteClient 接管。
 let pendingRemotePairing = findRemotePairingArgument(process.argv);
 let openRemoteClient: ((link: string) => void) | undefined;
 app.on("open-url", (event, url) => {
@@ -80,7 +71,6 @@ app.on("open-url", (event, url) => {
   if (openRemoteClient) openRemoteClient(url);
   else pendingRemotePairing = url;
 });
-// 只注册打包应用；开发模式下注册会把系统深链指向裸 Electron 可执行文件。
 if (app.isPackaged) app.setAsDefaultProtocolClient("biny");
 
 let finishDesktopStartupIcon = (): void => {};
@@ -98,12 +88,10 @@ if (!app.requestSingleInstanceLock()) {
 
 async function startDesktopApplication(): Promise<void> {
   await app.whenReady();
-  // Bundle 默认后台启动；只有桌面入口加入 Dock，Host 不进入此分支。
   if (process.platform === "darwin") {
     app.setActivationPolicy("regular");
     await app.dock?.show();
   }
-  // 仅没有 Electron 凭据依赖的入口使用 Node Host；Desktop 独立 Host 复用应用入口。
   process.env.BINY_RUNTIME_HOST_ENTRY ??= path.join(
     app.getAppPath(),
     app.isPackaged ? "dist/runtime/hostProcess.js" : "src/runtime/hostProcess.ts"
@@ -116,8 +104,6 @@ async function startDesktopApplication(): Promise<void> {
   await storage.ensureGlobalData();
   const state = new DesktopStateStore(path.join(desktopRoot, "desktop-state.json"));
   await state.load();
-  // 模型配置与 CLI/TUI 共用全局目录；桌面端凭据由 DesktopSafeStorageCredentialStore 接管
-  // （safeStorage 加密落自管文件），不走 `security` CLI，避免保存时授权卡死。
   const configStore = new DesktopConfigStore(globalConfigDir());
   await registerDesktopRuntimeHost({ executable: process.execPath, appPath: app.getAppPath(), configDir: globalConfigDir() });
   const projects = new DesktopProjectService(state, storage, configStore);
@@ -133,7 +119,6 @@ async function startDesktopApplication(): Promise<void> {
     cacheDirectory: path.join(userDataRoot, "cache", "quick-chat"),
     onContext: (context) => quickChatWindow?.send(desktopIpc.quickChatContext, context)
   });
-  // QuickChat 悬浮窗按需创建；窗口本身只负责生命周期，上下文读取由 QuickChatContextService 负责。
   const ensureQuickChatWindow = (): QuickChatWindowController => {
     quickChatWindow ??= createQuickChatWindow(() => state.quickChatSettings(), {
       getBounds: () => state.quickChatBounds(),
@@ -158,10 +143,8 @@ async function startDesktopApplication(): Promise<void> {
     await quickChatContext.recapture();
     window.show();
   };
-  /** 事件回流广播到所有活跃窗口：主窗口 + QuickChat（存在时）。主窗口行为不变，QuickChat 是新增订阅者。 */
   const broadcastToWindows = (channel: string, payload: unknown): void => {
     sendToDesktopWindow(mainWindow, channel, payload);
-    // QuickChat 隐藏时渲染层不消费事件；窗口已创建则无论显隐都推，让它在下次唤醒前攒好状态。
     quickChatWindow?.send(channel, payload);
   };
   const appearance = new AppearancePreviewCoordinator({
@@ -189,8 +172,6 @@ async function startDesktopApplication(): Promise<void> {
   await threadBriefs.initialize();
   const settingsClose = new DesktopSettingsCloseCoordinator();
   let importDraftOpen = false;
-  // 浏览器控制面先于 Agent Host 启动，这样独立 Runtime Host 也能拿到同一个可见窗口。
-  // 回调只在用户/Agent 真的触碰 cookie 或浏览器动作时执行，此时 agents 已完成装配。
   const defaultCookieJarPath = path.join(desktopRoot, "cookies.json");
   const browserEnvironments = new BrowserEnvironmentStore(path.join(userDataRoot, "browser-environments.json"));
   await browserEnvironments.load();
@@ -216,7 +197,6 @@ async function startDesktopApplication(): Promise<void> {
         console.warn("[ThreadBrief]", redactSecrets(error instanceof Error ? error.message : String(error)));
       });
     }
-    // 只有窗口不在前台时才发系统通知：界面上已经能看到权限询问就不用再打扰一次。
     if (event?.type === "permission.requested" && (!mainWindow || !mainWindow.isFocused() || !mainWindow.isVisible()) && Notification.isSupported()) {
       new Notification({
         title: "Biny 等待权限",
@@ -224,7 +204,6 @@ async function startDesktopApplication(): Promise<void> {
         silent: true
       }).show();
     }
-    // 任务收尾时窗口在后台，用模型写的通知块作为系统通知正文；前台可见时不打扰。
     if (event && (event.type === "run.completed" || event.type === "run.blocked") && event.notification
       && (!mainWindow || !mainWindow.isFocused() || !mainWindow.isVisible()) && Notification.isSupported()) {
       new Notification({
@@ -241,7 +220,6 @@ async function startDesktopApplication(): Promise<void> {
     net.fetch.bind(net) as unknown as typeof globalThis.fetch
   );
   const globalDataRoot = await projects.globalDataRoot();
-  // Activity 自己持有本地嵌入运行时；只加载已下载模型，聊天窗口是否驻留不影响后台索引。
   const activityEmbeddingModels = new LocalEmbeddingManager(path.join(globalAgentDir(), "models", "embeddings"));
   const activityMemoryPipeline = await createActivityMemoryPipeline({
     workspaceRoot: globalDataRoot,
@@ -273,8 +251,6 @@ async function startDesktopApplication(): Promise<void> {
   powerMonitor.on("resume", () => activity.handlePowerEvent("resume"));
 
   const settings = new DesktopSettingsTransaction(state, agents);
-  // 恢复检查必须早于 IPC 注册和窗口开放；无法自动恢复时保留应用可用来展示设置错误，
-  // 但同一个 transaction 实例会阻止所有新工作入口。
   await settings.recoverAtStartup();
   const appshots = await createAppshotsService(configStore, projects, () => mainWindow);
   const computerUse = await createComputerUseService(browser, () => mainWindow, () => settings.assertRuntimeReady(), configStore);
@@ -297,11 +273,9 @@ async function startDesktopApplication(): Promise<void> {
   await remoteStore.load();
   if (remoteStore.loadError) console.warn(`[RemoteAccess] ${remoteStore.loadError}`);
   const remoteAccess = new RemoteAccess({
-    // 个人助手工作区不出现在手机的项目与最近列表里，只经 personal 进入主对话。
     list: async () => (await projects.remoteWorkspaces()).filter(workspace => workspace.path !== personal.workspacePath),
     personal: async () => ({ ...await personal.main(), title: personalAssistantTitle }),
     attach: projectId => agents.attachRemoteClient(projectId),
-    // 远程画面只在 macOS 上由 computer-use 守护进程提供。
     screen: process.platform === "darwin" ? computerUse.remoteScreen : undefined,
     pinSession: async (projectId, sessionId, pinned) => { await agents.pinSession(projectId, sessionId, pinned); },
     deleteSession: async (projectId, sessionId) => {
@@ -316,7 +290,6 @@ async function startDesktopApplication(): Promise<void> {
   const desktopCommands = new DesktopCommandService({ state, projects, agents, terminals, preview, appearance, configStore, browser }, windowCapture.exportFile);
   browser.attachDesktopCommands(async args => await desktopCommands.execute(args));
   await activity.initialize();
-  // REST 与设置页 IPC 共用同一实时系统读取器；采集门禁仍由采集器独立判断。
   const getActivityPermissions = () => process.platform === "darwin" ? {
     platform: "darwin",
     screenRecording: systemPreferences.getMediaAccessStatus("screen"),
@@ -342,11 +315,9 @@ async function startDesktopApplication(): Promise<void> {
       await shell.openExternal(urls[pane]);
     } : undefined
   }));
-  /** 渲染进程启动时拉取的一次性初始状态：项目列表、当前项目、布局尺寸等。 */
   const bootstrap = async (): Promise<DesktopBootstrap> => {
     const allProjects = await projects.refreshAllProjects(false);
     let activeProjectId = state.activeProjectId();
-    // 上次打开的项目可能已被删除或移走，此时回退到第一个可用项目。
     if (activeProjectId && !allProjects.some((project) => project.id === activeProjectId)) activeProjectId = undefined;
     activeProjectId ??= allProjects.at(0)?.id;
     if (activeProjectId !== state.activeProjectId()) await state.setActiveProject(activeProjectId);
@@ -387,7 +358,6 @@ async function startDesktopApplication(): Promise<void> {
   };
 
   const decideWindowClose = async (): Promise<WindowCloseDecision> => {
-    // 先处理未保存的设置草稿：取消必须发生在中止任务之前，否则用户取消时任务已被停掉。
     const settingsDecision = await settingsClose.request(mainWindow?.webContents, "window");
     if (settingsDecision === "cancel") return "cancel";
     if (!agents.hasRunningTasks()) return "close";
@@ -429,7 +399,6 @@ async function startDesktopApplication(): Promise<void> {
       finishDesktopStartupIcon();
       pauseComputer();
       mainWindow = undefined;
-      // 关闭窗口后托盘继续承载 Activity；重新打开时创建新的主窗口。
     });
     return mainWindow;
   };
@@ -553,14 +522,10 @@ async function startDesktopApplication(): Promise<void> {
     }
   }
 
-  // 平台约定：macOS 使用 Command+Shift+Space，其它平台使用 Ctrl+Shift+Space。
-  // 注册失败（被占用）时降级为静默无快捷键，设置页仍可从调试入口切换。
   const quickChatShortcut = process.platform === "darwin" ? "Command+Shift+Space" : "Ctrl+Shift+Space";
   try {
     globalShortcut.register(quickChatShortcut, () => { void toggleQuickChat(); });
-  } catch {
-    // 注册失败不阻断启动；只是这次没有快捷键。
-  }
+  } catch {}
 
   app.on("activate", () => {
     handleDesktopActivation(quitCommitted, mainWindow, createWindow);
@@ -589,7 +554,6 @@ async function startDesktopApplication(): Promise<void> {
     if (preparingQuit) return;
     preparingQuit = true;
     void (async () => {
-      // 运行中任务的确认允许取消；确认退出后屏蔽新窗口，并限制客户端清理的等待时长。
       let confirmed = false;
       try {
         const settingsDecision = await settingsClose.request(mainWindow?.webContents, "quit");
@@ -610,7 +574,6 @@ async function startDesktopApplication(): Promise<void> {
         confirmed = true;
         quitCommitted = true;
         finishDesktopStartupIcon();
-        // 先移除所有可见入口；异步清理期间不留可重新激活的窗口或图标。
         mainWindow?.hide();
         if (process.platform === "darwin") app.dock?.hide();
         globalShortcut.unregisterAll();
@@ -633,7 +596,6 @@ async function startDesktopApplication(): Promise<void> {
           try {
             await agents.detachBrowserAutomation();
           } catch {
-            // 即使本地 Host RPC 已断开，child IPC disconnect 和 Host client close 仍会撤销租约。
             console.error("Desktop browser capability could not be detached before shutdown.");
           }
           await browser.dispose();

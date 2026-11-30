@@ -126,8 +126,6 @@ test("appearance preview and owner close preserve transparent window backgrounds
     const args = process.platform === "linux" && process.env.CI ? ["--no-sandbox", entry] : [entry];
     const result = await promisify(execFile)(createRequire(import.meta.url)("electron") as string, args, { env, timeout: 15_000, killSignal: "SIGKILL" }).catch((error: unknown) => {
       const failure = error as { code?: unknown; signal?: unknown; killed?: unknown; stdout?: string; stderr?: string };
-      // execFile captures child output, so successful runs stay quiet. On failure,
-      // retain the last reached stage and native errors instead of only "Command failed".
       throw new Error([
         `Electron window-close fixture failed: ${JSON.stringify({ code: failure.code, signal: failure.signal, killed: failure.killed })}`,
         `stdout:\n${failure.stdout ?? ""}`,

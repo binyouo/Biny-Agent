@@ -8,7 +8,6 @@ import { WorkspaceContext } from "../src/agent/context/WorkspaceContext.js";
 const budget = 1024;
 const marker = "\n[truncated]";
 
-// Independent scalar-prefix oracle: fixtures contain valid Unicode, not lone surrogates.
 function expectedContent(value: string, available: number): string {
   if (available <= 0) return "";
   if (Buffer.byteLength(value) <= available) return value;
@@ -30,7 +29,6 @@ async function inspect(files: Record<string, string | Buffer>, input = "", initi
       await mkdir(path.dirname(file), { recursive: true });
       await writeFile(file, content);
     }
-    // Explicit absent path prevents access to the user's actual global instructions.
     const workspace = new WorkspaceContext(root, [], budget, path.join(root, "global.md"));
     if (initializeOnly) {
       await workspace.initialize();
@@ -64,7 +62,6 @@ for (const [label, character] of [["ASCII", "a"], ["two-byte", "é"], ["three-by
 for (const location of ["global.md", "AGENTS.md", "src/AGENTS.md"]) {
   for (const pairOffset of [-1, 0, 1]) {
     test(`${location}: pair position ${pairOffset} around suffix prefix endpoint`, async () => {
-      // Target prefix is 1012 bytes; high surrogate alone would consume three bytes.
       const value = "a".repeat(budget - Buffer.byteLength(marker) - 3 + pairOffset) + "😀" + "z".repeat(40);
       const result = await inspect({ [location]: value }, "src/main.ts");
       assert.deepEqual(result.instructions.map((item) => item.content), [expectedContent(value, budget)]);

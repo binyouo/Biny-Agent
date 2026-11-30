@@ -1,10 +1,3 @@
-/**
- * 工具结果的模型侧投影。
- *
- * 工具结果在 session、实时事件和模型上下文里承担不同职责：session 要保留事实，模型只
- * 需要下一步决策所需的证据。本模块保留原始正文与事实，另外记录已发送的投影视图；
- * 需要丢掉投影正文时通过注入的归档回调保存完整结果。
- */
 import { createHash } from "node:crypto";
 import { isRuntimeContext } from "./context/runtimeContext.js";
 import { commandStreamFields } from "./commandStreamFields.js";
@@ -61,7 +54,6 @@ export interface ToolResultProjectionArchiveRequest {
   message: AgentToolResultMessage;
   result: unknown;
   output: string;
-  /** 消息位置是稳定且不依赖模型输入的归档 nonce；文件名仍由归档模块哈希。 */
   sequence: number;
 }
 
@@ -71,26 +63,16 @@ export interface ToolResultProjectionArchiveReference {
 }
 
 export interface ToolResultProjectionOptions {
-  /** 单结果超过该字节数才进入正文投影；专用的轻量字段清理不受此阈值限制。 */
   thresholdBytes?: number;
-  /** 最近结果保留正文；shell 结果始终遵守独立的模型输出字节上限。 */
   keepRecentResults?: number;
-  /** 请求中保留的工具正文预算；最近结果批次与无法安全归档的结果仍保留。 */
   maxRetainedBytes?: number;
   archiveResult?: (
     request: ToolResultProjectionArchiveRequest
   ) => Promise<ToolResultProjectionArchiveReference>;
-  /** 单结果调用时用于生成稳定的归档信封；批量消息投影会直接读取消息上的这些值。 */
   toolCallId?: string;
   sequence?: number;
 }
 
-/**
- * 在工具结果预算之前生成单个结果的专用模型视图。
- *
- * 这里不做 working-set 语义替代，只处理工具自身可以确定的字段压缩；working-set 去重仍由
- * `projectToolResultsForModel` 在完整消息上下文上完成。
- */
 export async function projectSingleToolResultForModel(
   toolName: string,
   args: unknown,
@@ -133,9 +115,7 @@ export async function projectSingleToolResultForModel(
   });
 }
 
-/** 首次发送前固定精简结果；仅达到总体字节预算时重建旧投影。 */
 export async function projectStableToolResultsForModel(messages: AgentMessage[], options: ToolResultProjectionOptions = {}): Promise<AgentMessage[]> {
-  // 投影视图不携带旧快照，否则后续预算计算会忽略本轮裁剪后的正文。
   let projected: AgentMessage[] = messages.map(message => message.role === "toolResult"
     ? { ...message, ...message.requestSnapshot, requestSnapshot: undefined } : message);
   if (messages.some(message => message.role === "toolResult" && !message.requestSnapshot)) {
@@ -155,7 +135,6 @@ export async function projectStableToolResultsForModel(messages: AgentMessage[],
   return projected;
 }
 
-/** 同一用户回合内按语义替代结果；同一步并行结果不会相互覆盖。 */
 export async function projectToolResultsForModel(
   messages: AgentMessage[],
   options: ToolResultProjectionOptions = {}
@@ -223,7 +202,6 @@ export async function projectToolResultsForModel(
       const current = projected[entry.index];
       if (!current || current.role !== "toolResult" || asRecord(current.details).modelProjection === "replacement") continue;
       const replacement = await replacementMessage(entry, { reason: "budget", archive: true }, options);
-      // 无可回查的原文时保留证据，不能用丢失数据来满足预算。
       if (!asRecord(replacement.details).archivePath) continue;
       const bytes = Buffer.byteLength(JSON.stringify(replacement.content), "utf8");
       if (bytes >= sizes[position]!) continue;
@@ -372,7 +350,6 @@ async function archiveEntry(
   options: ToolResultProjectionOptions,
   requireOwnArchive = false
 ): Promise<{ archivePath?: string; error?: string }> {
-  // Shell output, file text, search context and diffs may quote unrelated archive paths.
   const requiresEnvelope = ["bash", "processstatus", "read", "grep", "write", "edit"].includes(normalizedToolName(entry.message.toolName));
   const direct = stringField(asRecord(entry.value), "archivePath");
   const existing = requiresEnvelope
@@ -393,14 +370,12 @@ async function archiveEntry(
   }
 }
 
-/** Restore the same captured value for projection, archiving and fingerprinting. */
 function shellResultForProjection(tool: string, value: unknown): unknown {
   if (!["bash", "processstatus"].includes(normalizedToolName(tool))) return value;
   const seen = new Set<unknown>();
   while (!seen.has(value)) {
     seen.add(value);
     const record = asRecord(value);
-    // A successful host archive is already an authoritative, bounded result.
     if (isArchivedValue(value) || typeof record.archiveError !== "string"
       || typeof record.result !== "object" || record.result === null) break;
     value = record.result;
@@ -620,7 +595,6 @@ function searchMatchSignature(value: unknown): string {
   }
 }
 
-/** The match-record byte budget includes context; keep the nearest lines first. */
 function boundSearchMatchContext(match: Record<string, unknown>, maxBytes: number): number {
   const before = Array.isArray(match.before) ? match.before : [];
   const after = Array.isArray(match.after) ? match.after : [];
@@ -630,8 +604,6 @@ function boundSearchMatchContext(match: Record<string, unknown>, maxBytes: numbe
     else after.pop();
     bytes = Buffer.byteLength(serializeToolResult(match), "utf8");
   }
-  // A first match whose mandatory identity/snippet alone exceeds the budget is
-  // still retained by the caller. Never truncate a path or lose the occurrence.
   return bytes;
 }
 
@@ -673,8 +645,6 @@ function attachProjectionMetadata(
     archived: metadata.archivePath !== undefined,
     archivePath: metadata.archivePath,
     archiveError: metadata.archiveError,
-    // Shell excerpts stay bounded even when storage is unavailable. The coordinator
-    // persists the original independently; do not smuggle it back into model context.
     result: metadata.archiveError && !shell ? metadata.originalValue : undefined,
     archiveAvailable: shell ? metadata.archivePath !== undefined : undefined,
     resultBytes: metadata.originalBytes,
@@ -709,7 +679,6 @@ function isToolCall(part: AgentAssistantMessage["content"][number]): part is Age
   return part.type === "toolCall";
 }
 
-/** Actual returned Read bounds, including an empty page (end = start - 1). */
 export function readResultLineRange(value: unknown): { startLine: number; endLine: number } | undefined {
   const record = asRecord(value);
   const startLine = numberField(record, "startLine");
@@ -728,8 +697,6 @@ function readRange(entry: ToolResultEntry): ReadRange | undefined {
   const resultRange = asRecord(result.range);
   const path = stringField(args, "path") || stringField(result, "path");
   if (!path) return undefined;
-  // Archive envelopes are partial results; requested arguments do not prove
-  // which lines actually returned (for example, a short page or EOF).
   if (result.archived === true) {
     const range = readResultLineRange(result);
     return range ? { path: normalizePath(path), kind: "line", start: range.startLine, end: range.endLine } : undefined;

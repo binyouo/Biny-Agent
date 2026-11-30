@@ -25,7 +25,6 @@ function errorResponse(behavior: "resolve" | "reject" | "pending" | "throw", sta
   return { response: new Response(body, { status }), canceled: () => canceled };
 }
 
-// Public search API: shared verbatim with the isolated source-extraction regression.
 for (const behavior of ["resolve", "reject", "pending", "throw"] as const) {
   test(`search preserves HTTP error when body cancellation ${behavior}`, async () => {
     const remote = errorResponse(behavior);
@@ -51,7 +50,6 @@ test("search preserves HTTP error when custom body cancel throws synchronously",
   await assert.rejects(timely(searchSkillsSh({ query: "demo", fetcher: async () => new Response(body, { status: 503 }) })), { message: "远程服务返回 HTTP 503。" });
   assert.equal(canceled, 1);
 });
-// End isolated public search regression.
 
 const repository = { owner: "fixture", name: "skills", branch: "main", enabled: true };
 const skill = { name: "demo", directory: "demo", repoOwner: repository.owner, repoName: repository.name, repoBranch: repository.branch };

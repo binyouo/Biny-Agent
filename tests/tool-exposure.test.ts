@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** 注册目录、模型声明与脚本调用采用独立的暴露策略；暴露本身不授予执行权限。 */
 import assert from "node:assert/strict";
 import { mkdtemp, } from "node:fs/promises";
 import os from "node:os";
@@ -34,7 +33,6 @@ function tool(name: string, mode?: typeof modes[number]): Tool {
   };
 }
 
-// Given a registered hidden tool, it remains host-visible without becoming a model declaration.
 const registry = new ToolRegistry();
 registry.register(tool("ordinary"));
 registry.register(tool("host_secret", "hidden"));
@@ -58,7 +56,6 @@ for (const mode of modes) {
   assert.equal(isToolScriptCallable(entry, true), mode === "direct" || mode === "codemode" || mode === "deferred", `${mode} selected script eligibility`);
 }
 
-// External source and a self-declared read risk never override model-only or hidden exposure.
 for (const mode of ["model-only", "hidden"] as const) {
   const entry = { ...tool("remote_read", mode), source: "mcp" as const, capability: "remote" };
   assert.equal(isToolScriptCallable(entry, true), false);

@@ -1,9 +1,3 @@
-/**
- * 环境诊断命令模块。
- *
- * `doctor` 做轻量本地检查，报告 Node、pnpm、git、配置文件和 `.biny` 目录状态，并验证当前项目的有效配置。
- * 它只读取环境，不创建或修改项目文件。
- */
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import os from "node:os";
@@ -17,7 +11,6 @@ import { pathExists } from "../../utils/fs.js";
 const execFileAsync = promisify(execFile);
 
 export async function doctorCommand(workspaceRoot: string): Promise<void> {
-  // doctor 只做本地环境探测，不创建配置或 session。
   const checks = [
     ["node", process.version],
     ["pnpm", await commandVersion("pnpm", ["--version"])],
@@ -64,7 +57,6 @@ async function defaultModelCredentialStatus(config: Awaited<ReturnType<typeof lo
 }
 
 function sanitizeZodIssuePaths(message: string): string {
-  // 只提取结构化字段路径与错误代码，严禁输出任何配置值或 JSON 原文片段。
   const jsonStart = message.indexOf("[");
   if (jsonStart === -1) return "";
   try {
@@ -89,7 +81,6 @@ function sanitizeZodIssuePaths(message: string): string {
 }
 
 function configurationErrorMessage(error: unknown): string {
-  // 解析器错误可能包含配置值或 JSON 片段；诊断只显示固定的来源、脱敏字段路径和检查方向。
   const message = error instanceof Error ? error.message : "";
   const fields = sanitizeZodIssuePaths(message);
   if (message.startsWith("Invalid project .biny/settings.json:")) {
@@ -118,7 +109,6 @@ async function legacyConfigStatus(workspaceRoot: string): Promise<string> {
 }
 
 async function commandVersion(command: string, args: string[]): Promise<string> {
-  // 缺失的外部命令以 not available 呈现，避免把 ENOENT 堆栈暴露给用户。
   try {
     const result = await execFileAsync(command, args);
     return result.stdout.trim();

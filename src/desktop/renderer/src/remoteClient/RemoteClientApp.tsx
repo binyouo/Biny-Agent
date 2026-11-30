@@ -1,7 +1,3 @@
-/**
- * 远程客户端：连接另一台开启了远程访问的 Biny，查看项目与会话、发送消息、停止运行和处理授权。
- * 所有写入由主机 Runtime Host 仲裁；断线不自动重发，重新连接后重新读取会话确认结果。
- */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { parseRemotePairingUrl, type RemotePairing } from "../../../../remote/address.js";
 import type { RemoteDeviceInfo, RemoteView } from "../../../../remote/api.js";
@@ -59,7 +55,6 @@ export function RemoteClientApp({ platform }: { platform: RemoteClientPlatform }
     try {
       const next = await connectRemoteHost(target, { device: device.current });
       if (version !== attempt.current) { next.close(); return; }
-      // 重新连接保留当前页面；聊天页随新连接重新打开会话，主机按新通道接受后续操作。
       if (!restore) setScreen({ kind: "projects" });
       current.current = next;
       setDisconnected(undefined);
@@ -113,7 +108,6 @@ export function RemoteClientApp({ platform }: { platform: RemoteClientPlatform }
       const link = await platform.initialLink().catch(() => undefined);
       if (active && link) pair(link);
     })();
-    // 卸载时作废进行中的连接尝试；计数器不是 DOM ref，直接引用同一对象。
     const attempts = attempt;
     const live = current;
     return () => {

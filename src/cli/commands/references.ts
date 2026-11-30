@@ -1,4 +1,3 @@
-/** ref CLI 只做参数与输出转换；对象验证和读取统一走本地引用库。 */
 import path from "node:path";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";

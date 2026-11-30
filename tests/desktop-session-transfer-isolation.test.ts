@@ -15,7 +15,6 @@ import { DesktopUserDataStore } from "../src/desktop/electron/main/DesktopUserDa
 import type { DesktopApi } from "../src/desktop/protocol.js";
 import { createSessionFile } from "../src/session/store.js";
 
-// Real IPC, manager, project service and file output; Electron dialogs are controlled locally.
 test("session transfer cancellation does not read source or workspace; accepted export writes once", async t => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "biny-transfer-isolation-")));
   const previousAgentDir = process.env.BINY_AGENT_DIR;

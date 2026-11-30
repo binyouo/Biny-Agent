@@ -1,9 +1,3 @@
-/**
- * Desktop 渲染端的纯状态投影。
- *
- * 这里只处理 IPC 快照、实时事件和会话文档之间的合并，不订阅事件、不调用 IPC，也不包含
- * React 状态。把这些规则集中后，App 与事件桥都不需要各自推算项目、会话和运行状态。
- */
 import type { ContextStatus } from "../../../../agent/context/types.js";
 import type { ModelRuntimeInfo } from "../../../../llm/ModelManager.js";
 import { isTerminalRunEvent, type AgentHostEvent } from "../../../../runtime/agentEvents.js";
@@ -24,8 +18,6 @@ export function applyUpdatesToWorkspace(
 ): DesktopWorkspaceSnapshot {
   const projectUpdates = updates.filter((update) => update.projectId === workspace.project.id);
   const sessions = applyUpdatesToProjectSessions(workspace.project.id, workspace.sessions, projectUpdates);
-  // 并行池化后一个项目有多个 runtime 在推送：workspace.runtime 只跟随主 runtime（primary !== false），
-  // 各会话的运行态按信封上的 sessionId 存进 sessionRuntimes。
   const runtime = projectUpdates.filter((update) => update.primary !== false).at(-1)?.snapshot ?? workspace.runtime;
   let sessionRuntimes = workspace.sessionRuntimes;
   let copiedSessionRuntimes = false;
@@ -40,9 +32,6 @@ export function applyUpdatesToWorkspace(
   for (const update of projectUpdates) {
     const snapshot = update.snapshot;
     if (!snapshot) continue;
-    // resume/startDraft 会先以旧 session 发布 maintenance，再以新 session 发布 idle。
-    // 这是同一个主 runtime 的换绑过程，旧条目不能继续被全局忙碌判断计入；只在
-    // maintenance → 新 session idle 的闭合转换时清理，避免误删并行 Host 中仍在运行的会话。
     if (
       update.primary !== false
       && snapshot.state.kind === "idle"
@@ -53,8 +42,6 @@ export function applyUpdatesToWorkspace(
       delete writableSessionRuntimes()[previousPrimarySnapshot.info.sessionId];
     }
     const sessionId = update.sessionId ?? snapshot.info.sessionId;
-    // Define an own data property, as the previous computed object-spread key did.
-    // Plain assignment would treat a session named "__proto__" as a setter.
     if (sessionId) Object.defineProperty(writableSessionRuntimes(), sessionId, {
       value: snapshot, enumerable: true, writable: true, configurable: true
     });
@@ -65,18 +52,15 @@ export function applyUpdatesToWorkspace(
     sessions,
     runtime,
     sessionRuntimes,
-    // 权限模式来自共享持久化配置；Runtime 快照可能仍是旧 Host 的内存状态，不能反向覆盖它。
     permissionMode: workspace.permissionMode
   };
 }
 
-/** 文本/思考增量不会改变任务摘要，先过滤再扫描会话列表。 */
 function affectsSidebarSession(event: AgentHostEvent | undefined): boolean {
   return event !== undefined && (event.type === "message.user" || event.type === "run.started"
     || event.type === "permission.requested" || event.type === "permission.resolved" || isTerminalRunEvent(event));
 }
 
-/** 把所有项目共用的事件流投影到侧栏任务摘要，并保留未受影响项目的任务。 */
 export function applyUpdatesToSidebarSessions(
   sessions: DesktopSessionSummary[],
   updates: DesktopAgentEventEnvelope[]
@@ -104,7 +88,6 @@ export function applyUpdatesToSidebarSessions(
   return changed ? [...sessionsByProject.values()].flat() : sessions;
 }
 
-/** 用项目快照中的完整任务列表替换侧栏里该项目的旧投影。 */
 export function replaceProjectSessions(
   sessions: DesktopSessionSummary[],
   projectId: string,
@@ -120,7 +103,6 @@ export function replaceProjectSessions(
   ];
 }
 
-/** 把懒加载得到的某一页并入侧栏；不触碰尚未重新读取的兄弟节点。 */
 export function mergeProjectSessionPage(
   sessions: DesktopSessionSummary[],
   projectId: string,
@@ -131,8 +113,6 @@ export function mergeProjectSessionPage(
   );
   for (const session of pageSessions) {
     const existing = projectSessions.get(session.id);
-    // 打开会话返回的是单会话快照，不为此再扫描整个 catalog/run ledger 推断列表字段；
-    // 保留首屏已有的展开状态和 latestRun，避免一次打开把侧栏能力投影误清掉。
     projectSessions.set(
       session.id,
       existing !== undefined && (session.hasChildren === undefined || session.latestRun === undefined)
@@ -154,7 +134,6 @@ export function mergeProjectSessionPage(
   ];
 }
 
-/** 用新快照更新已加载会话，移除已删除项；仅置顶快捷入口在取消置顶后退出。 */
 export function replaceProjectSessionRoots(
   sessions: DesktopSessionSummary[],
   projectId: string,
@@ -286,7 +265,6 @@ export function updateRuntimeInfo(
     selectedModel: info,
     requiresModelConfiguration: false,
     runtimeError: undefined,
-    // 列表保持配置顺序：切换模型只更新当前项的推理强度，选择器里不跳位。
     pickerModels: workspace.pickerModels.map(model => model.alias === info.modelAlias ? { ...model, defaultThinking: info.thinking } : model)
   };
 }
@@ -343,7 +321,6 @@ export function eventsBeforeUserMessage(events: SessionEvent[], userMessageIndex
   return events;
 }
 
-/** 保留目标用户消息本身，立即投影「从这条消息开始重写」的时间线前缀。 */
 export function eventsThroughUserMessage(events: SessionEvent[], userMessageIndex: number): SessionEvent[] {
   let seen = 0;
   for (const [index, event] of events.entries()) {

@@ -14,10 +14,6 @@ interface FaultOptions {
   flushFailure?: boolean; terminalFailure?: boolean; terminalReadFailure?: boolean; contribute?: boolean;
 }
 
-// Inert source-extraction test, NOT an AgentSession integration test. No runtime
-// imports, model, plugin loader, SDK, native bindings, network or session files.
-// Execute the actual post-audit completion tail and its enclosing catch; replace
-// dependencies with deterministic memory fixtures. Durability is NOT swallowed.
 const source = readFileSync(new URL("../src/agent/AgentSession.ts", import.meta.url), "utf8");
 const ast = ts.createSourceFile("AgentSession.ts", source, ts.ScriptTarget.Latest, true);
 function declaration(name: string): string {
@@ -144,8 +140,6 @@ async function run(options: FaultOptions = {}) {
     },
     recordTurnOutcome: async (value: AgentTurnOutcome) => {
       calls.push("terminal");
-      // Model the separate essential terminal reread, not the optional snapshot.
-      // The implementation of ensureTerminalOutcome is outside this extracted tail.
       await readEvents("synthetic-session-never-opened", "terminal");
       if (options.terminalFailure) throw new Error("required terminal persistence failed");
       terminals.push(value);

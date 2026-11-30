@@ -1,4 +1,3 @@
-/** 仅验证服务端投影对应的文案，不替代用户的界面视觉与交互验收。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";

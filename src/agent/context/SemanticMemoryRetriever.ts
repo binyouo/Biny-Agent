@@ -1,9 +1,3 @@
-/**
- * 记忆搜索：先限制符合请求范围的事实，再从中取向量 topK。
- *
- * SQLite/LocalMemory 负责事实源；向量索引只提供可丢弃的语义排名。手动查询默认覆盖整个记忆库，
- * 不做来源分桶或工作区过滤；向量不可用或指纹不匹配时返回空结果及原因。
- */
 import type { EmbeddingModelRuntime } from "../../llm/embedding/types.js";
 import { redactSecrets } from "../../utils/secrets.js";
 import { perfNow, recordPerfPhase } from "../../observability/perfTiming.js";
@@ -17,7 +11,6 @@ import type {
   MemorySearchResult
 } from "./memoryTypes.js";
 
-/** 语义检索不可用时的降级原因；正常空命中不表示降级。 */
 export type MemoryRecallDegraded = NonNullable<MemoryRecallReport["degraded"]>;
 
 const queryRewriteTimeoutMs = 3_000;
@@ -25,7 +18,6 @@ const defaultRecallMaxChars = 12_000;
 
 export interface MemorySearchStore {
   listMemoryEntries(options?: { includeArchived?: boolean; signal?: AbortSignal }): Promise<MemoryEntriesResult>;
-  /** Production stores can revalidate only the selected active facts. */
   getEntry?(id: string, options?: { activeOnly?: boolean; signal?: AbortSignal }): Promise<MemoryEntry | undefined>;
   recordRecallUsage(ids: string[], options?: { signal?: AbortSignal; now?: Date }): Promise<void>;
 }
@@ -45,12 +37,10 @@ export interface MemoryVectorSearchIndex {
 }
 
 export interface SemanticMemoryRetrieverOptions {
-  /** Diagnostic destination only; never scopes memory retrieval. */
   workspaceRoot?: string;
   localMemory: MemorySearchStore;
   getEmbeddingRuntime: () => Promise<EmbeddingModelRuntime | undefined>;
   getReadOnlyVectorIndex: () => MemoryVectorSearchIndex | undefined;
-  /** 命中条目必须达到的最低相似度。 */
   getThreshold: (fingerprint: string, recommended: number) => number;
   rewriteQuery?: (query: string, signal?: AbortSignal, options?: { awaitModelSettlementOnAbort: boolean }) => Promise<string>;
   queryRewriteEnabled?: () => boolean;
@@ -63,7 +53,6 @@ export interface SemanticMemoryRankingInput {
   vectorRanking: readonly { entryId: string; similarity: number }[];
   semanticAvailable: boolean;
   automatic?: boolean;
-  /** 语义路径不可用时随空结果上报。 */
   degraded?: MemoryRecallDegraded;
   paths?: ReadonlyMap<string, string>;
   limit: number;
@@ -101,12 +90,10 @@ export class SemanticMemoryRetriever {
     if (!snapshot.entries.length || options.limit < 1) return {
       ...emptySearchResult(snapshot), originalQuery: safeQuery
     };
-    // 范围外事实不能占据名额；请求筛选与自动注入权限均在向量 LIMIT 前生效。
     const eligibleEntryIds = new Set(snapshot.entries.filter((entry) => entryMatchesMemorySearchScope(entry, options)
         && (this.options.allowEntry?.(entry) ?? true)
         && (options.allowEntry?.(entry) ?? true)).map((entry) => entry.id));
     options.signal?.throwIfAborted();
-    // No scoped fact can match: avoid loading models or sending an unnecessary rewrite/embed request.
     if (eligibleEntryIds.size === 0) return {
       ...emptySearchResult(snapshot), originalQuery: safeQuery
     };
@@ -116,7 +103,6 @@ export class SemanticMemoryRetriever {
     recordPerfPhase("memory.semantic", semanticPerfStartedAt, { available: semantic.available }, this.options.workspaceRoot);
     options.signal?.throwIfAborted();
     const byId = new Map(snapshot.entries.map((entry) => [entry.id, entry]));
-    // 复核索引返回的 ID；模型等待期间变化的事实仍会在下方版本检查中被排除。
     let selected = semantic.results.filter(({ entryId }) => {
       const entry = byId.get(entryId);
       return entry !== undefined
@@ -126,8 +112,6 @@ export class SemanticMemoryRetriever {
     });
     options.signal?.throwIfAborted();
     if (selected.length) {
-      // Final selected-fact reads revalidate the earlier snapshot after embedding/rewrite
-      // awaits. Changed/deleted facts lose their slot; usage-only updates keep the revision.
       const memory = this.options.localMemory;
       const currentEntries = memory.getEntry
         ? await Promise.all(selected.map(({ entryId }) => memory.getEntry!(entryId, { activeOnly: true, signal: options.signal })))
@@ -169,8 +153,6 @@ export class SemanticMemoryRetriever {
     const startedAt = perfNow();
     try {
       const operation = this.options.rewriteQuery(query, rewriteSignal, { awaitModelSettlementOnAbort });
-      // Manual recall keeps the tool pending so Code Mode can quarantine an ignored abort.
-      // Automatic prompt preparation retains its existing responsive cancellation behavior.
       const rewritten = (await (awaitModelSettlementOnAbort ? operation : raceWithAbort(operation, rewriteSignal)))
         .trim().replace(/\s+/gu, " ").slice(0, 1_000);
       rewriteSignal.throwIfAborted();
@@ -211,8 +193,6 @@ export class SemanticMemoryRetriever {
     let rewrittenQuery: string | undefined;
     let failureReason: MemoryRecallDegraded = "no_vector_index";
     try {
-      // 先排除缺失、空或不兼容的索引，再启动改写和 embedding；自动召回仍保持 fail closed，
-      // 但每个失败点都带出降级原因，供界面主动提示而不是静默为空。
       const index = this.vectorIndex ?? this.options.getReadOnlyVectorIndex();
       signal?.throwIfAborted();
       if (!index) return { available: false, results: [], degraded: "no_vector_index" };
@@ -257,14 +237,12 @@ export class SemanticMemoryRetriever {
       return { available: true, rewrittenQuery, results };
     } catch (error) {
       signal?.throwIfAborted();
-      // 指纹/维度不匹配由明确分支报告；异常按实际发生的模型或索引阶段归类。
       void error;
       return { available: false, results: [], rewrittenQuery, degraded: failureReason };
     }
   }
 }
 
-/** 按语义分数排序，并应用条数与字符预算。 */
 export function rankSemanticMemory(input: SemanticMemoryRankingInput, storeRevision = 0): MemorySearchResult {
   const entries = new Map(input.entries.map((entry) => [entry.id, entry]));
   const scores = new Map<string, number>();
@@ -343,7 +321,6 @@ function raceWithAbort<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> 
       signal.removeEventListener("abort", abort);
       reject(signal.reason);
     };
-    // Observe late settlement even when the rewrite callback aborted synchronously.
     void promise.then((value) => {
       signal.removeEventListener("abort", abort);
       resolve(value);

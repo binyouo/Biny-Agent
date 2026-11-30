@@ -1,9 +1,5 @@
 import { SelfieAlbum } from "../src/agent/context/selfie.js";
 import { takeSelfie } from "../src/cli/commands/persona.js";
-/**
- * `biny image` 命令测试：模型解析、宽高比映射与 provider 路由，用隔离配置与
- * 本地 stub 服务验证，不调用真实生图 API。
- */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdtemp, mkdir, writeFile, rm, readFile } from "node:fs/promises";
@@ -147,7 +143,7 @@ function captureStdout(run: () => Promise<void>): Promise<{ stdout: string; stde
     .then(() => {
       for (const line of out) {
         if (line.startsWith(os.tmpdir())) outputPaths.add(line);
-        else { try { const result = JSON.parse(line); if (typeof result.path === "string") outputPaths.add(result.path); } catch { /* Non-JSON output. */ } }
+        else { try { const result = JSON.parse(line); if (typeof result.path === "string") outputPaths.add(result.path); } catch {} }
       }
       return { stdout: out.join("\n"), stderr: err.join("\n") };
     })
@@ -188,7 +184,6 @@ async function main(): Promise<void> {
     assert.equal(body.contents[0]?.parts.some((p) => p.text === "make the background blue"), true);
   });
 
-  // 显式 providerAlias:modelId 路由到 OpenAI 兼容 provider，而不是 Gemini。
   await fixture(async (root, server, configStore) => {
     const { stderr } = await captureStdout(() => imageGenerateCommand(root, "an abstract poster", { model: "oai:gpt-image-1", configStore }));
     assert.match(stderr, /oai:gpt-image-1/);
@@ -197,7 +192,6 @@ async function main(): Promise<void> {
     assert.equal(server.requests.some((r) => r.url.includes(":generateContent") && r.url.includes("gpt-image-1")), false);
   });
 
-  // A configured local OpenAI-compatible image server may not require authentication.
   await fixture(async (root, server, configStore) => {
     const config = await configStore.load();
     config.providers.local = { type: "openai-compatible", baseUrl: `${server.url}/v1`, requiresApiKey: false };
@@ -209,7 +203,6 @@ async function main(): Promise<void> {
     assert.equal(call.headers.authorization, undefined, "a local provider without credentials receives no bearer header");
   });
 
-  // 配置的 imageGen.model 作为默认模型生效。
   const root2 = await mkdtemp(path.join(os.tmpdir(), "biny-image-cfg-"));
   const server2 = await startStubServer();
   const configStore2 = createFileConfigStore(root2, { globalDir: path.join(root2, "agent-state"), credentialStore: testCredentialStore });
@@ -228,7 +221,6 @@ async function main(): Promise<void> {
 }
 
 await main();
-
 
 for (const model of ["missing:image", "gem:gemini-2.5-flash-image"]) await test(`配置模型 ${model} 失效时拒绝替换，停用 Provider 不发请求`, async () => {
   await fixture(async (root, server, configStore) => {
@@ -290,7 +282,6 @@ await test("同一毫秒产生的图片使用独立文件，OpenRouter 图片请
   });
 });
 
-
 await test("请求凭据只在头部发送，超时使用 Provider 配置且不重试生成", async t => {
   await fixture(async (root, server, configStore) => {
     const result = await captureStdout(() => imageGenerateCommand(root, "a cat", { configStore, model: "gem:gemini-2.5-flash-image", json: true }));
@@ -319,7 +310,6 @@ await test("非法宽高比、空图片和非法返回数据显式失败", async
     await assert.rejects(captureStdout(() => imageGenerateCommand(root, "a cat", { configStore, model: "oai:gpt-image-1" })), /Invalid.*image/u);
   });
 });
-
 
 await test("模型目录完整读取分页并报告服务商错误，OpenRouter 使用图片模型目录", async () => {
   await fixture(async (root, server, configStore) => {

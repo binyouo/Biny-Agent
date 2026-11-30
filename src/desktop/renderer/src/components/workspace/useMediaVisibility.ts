@@ -1,4 +1,3 @@
-/** 隐藏的媒体不保留活动播放实例；只监听容器的祖先属性。 */
 import { useEffect, useState, type RefObject } from "react";
 
 export function useMediaVisibility(container: RefObject<HTMLElement | null>): boolean {

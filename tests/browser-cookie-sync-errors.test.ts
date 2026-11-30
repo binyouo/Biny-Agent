@@ -1,4 +1,3 @@
-/** Fixed-source AST fixture: no product module imports, Electron, credentials, or real cookie I/O. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -28,7 +27,6 @@ assert.equal(closedRegistrations.length, 1);
 const closedCallback = closedRegistrations[0]!.arguments[1];
 assert.ok(closedCallback && ts.isArrowFunction(closedCallback));
 
-// Every executable production call target is allowlisted before extracting any code.
 const allowedCalls = new Set([
   "this.syncTail.then", "this.assertCookieMutationAllowed", "this.scheduleSyncToJar", "writeCookieJar",
   "this.getJarPath", "this.readSessionCookies", "run.catch", "clearTimeout", "setTimeout",
@@ -138,7 +136,6 @@ test("concurrent cookie synchronizations remain serial after a failed first writ
     order.push(`finish-${id}`);
   });
   const first = fixture.syncToJar();
-  // Attach immediately, so the regression test itself never creates an unowned rejection.
   const firstOutcome = first.then(() => undefined, error => error as unknown);
   const second = fixture.syncToJar();
   await entered.promise;
@@ -158,7 +155,6 @@ test("closed and debounce callbacks explicitly own their rejected promises", { t
     fixture.syncToJar = () => {
       const rejected = Promise.reject<void>(failure);
       const originalCatch = rejected.catch.bind(rejected);
-      // Safety handler keeps the baseline fixture quiet; the counter checks the product call site's own catch.
       completions.push(originalCatch(() => undefined));
       Object.defineProperty(rejected, "catch", { value: (handler: (reason: unknown) => void | PromiseLike<void>) => {
         caught++;
@@ -213,5 +209,4 @@ test("profile import retains its explicit partial-failure reporting contract (AS
   const throws = descendants(failureCatch).filter(ts.isThrowStatement);
   assert.equal(throws.length, 1);
   assert.match(throws[0]!.getText(source), /已有 \$\{imported\} 个 Cookie 写入浏览器，但同步到共享存储失败/);
-  // importProfile and its profile/keychain dependencies are never compiled or executed here.
 });

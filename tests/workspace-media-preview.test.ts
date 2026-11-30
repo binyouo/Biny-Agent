@@ -1,4 +1,3 @@
-/** 工作区媒体通过本地流地址预览；系统媒体接口使用可注入替身。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import React from "react";

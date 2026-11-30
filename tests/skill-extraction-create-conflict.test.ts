@@ -1,4 +1,3 @@
-/** Automatic skill creation must not silently become an unrequested update. */
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";

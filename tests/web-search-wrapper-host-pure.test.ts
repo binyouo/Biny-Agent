@@ -1,4 +1,3 @@
-/** Actual-source, native-strip parser regression. Synthetic HTML only, not live Google evidence. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -20,7 +19,6 @@ for (const file of ["search.ts", "html.ts"]) {
 }
 assert.deepEqual(found, names);
 const source = declarations.join("\n");
-// Only these actual pure helpers are evaluated; never import the product graph.
 assert.ok(!/\b(?:import|require|process|fetch|async|await|globalThis|eval|Function)\b/.test(source));
 assert.deepEqual([...new Set([...source.matchAll(/\bnew\s+(\w+)/g)].map(match => match[1]))].sort(), ["Set", "URL"]);
 const js = stripTypeScriptTypes(source, { mode: "strip" });
@@ -28,7 +26,6 @@ const script = new vm.Script(`"use strict";\n${js}\nJSON.stringify(parseGoogleRe
 interface Result { title: string; url: string; snippet?: string }
 function parse(input: string, limit = 5): Result[] {
   assert.ok(Buffer.byteLength(input) <= 4096);
-  // Parsing and helper calls themselves run within the VM timeout.
   const output: unknown = script.runInNewContext({ URL, input, limit }, {
     timeout: 1000, contextCodeGeneration: { strings: false, wasm: false }, microtaskMode: "afterEvaluate"
   });
@@ -60,7 +57,6 @@ for (const [name, href] of changed) {
     assertChanged(context, name, parse(anchor(href)), [{ title: "Reference", url: expected, snippet: "Summary" }]);
   });
 }
-// Host scoping naturally makes these reach the unchanged final filters instead of unwrapping.
 test("Googleusercontent wrapper reaches final navigation filter", context => {
   assertChanged(context, "Googleusercontent wrapper reaches final navigation filter",
     parse(anchor("https://cache.googleusercontent.com/url?q=https%3A%2F%2Fexample.net%2Farticle")), []);
@@ -76,7 +72,6 @@ const controls: readonly (readonly [string, string, string | undefined])[] = [
   ["regional wrapper", "https://google.co.uk/url?q=https%3A%2F%2Fexample.net%2Farticle", "https://example.net/article"],
   ["protocol-relative Google wrapper", "//www.google.de/url?q=https%3A%2F%2Fexample.net%2Farticle", "https://example.net/article"],
   ["Google subdomain compatibility", "https://consent.google.com/url?q=https%3A%2F%2Fexample.net%2Farticle", "https://example.net/article"],
-  // These preserve prior resolver semantics, not a new origin/security endorsement.
   ["nondefault port compatibility", "https://www.google.com:8443/url?q=https%3A%2F%2Fexample.net%2Farticle", "https://example.net/article"],
   ["non-HTTP wrapper compatibility", "ftp://www.google.com/url?q=https%3A%2F%2Fexample.net%2Farticle", "https://example.net/article"],
   ["q wins over url", "/url?q=https%3A%2F%2Fexample.org%2Ffirst&amp;url=https%3A%2F%2Fexample.net%2Fsecond", "https://example.org/first"],

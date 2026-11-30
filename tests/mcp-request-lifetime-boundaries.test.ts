@@ -19,9 +19,6 @@ function deferred<T>() {
 type Pending = { transport: StreamableHTTPClientTransport; request: JSONRPCRequest; generation: number };
 const observe = <T>(promise: Promise<T>) => promise.then(value => ({ value }), (error: unknown) => ({ error }));
 
-// Replace only public transport start/send/close. Production Host and SDK Client,
-// requests, result/error validation, progress, cancellation and ID allocation are real.
-// No HTTP listener, model, shell tool, credentials or external account is used.
 function fixture() {
   const connections: StreamableHTTPClientTransport[] = [];
   const calls: Pending[] = [];
@@ -103,7 +100,6 @@ for (const resultKind of ["success", "error"] as const) {
     const f = fixture(); const host = new McpToolHost(); const controller = new AbortController();
     const entered = deferred<void>(); const release = deferred<void>();
     let snapshots = 0; let call: ReturnType<typeof observe> | undefined;
-    // Fully inert credential provider: no stored credential or account is read.
     mock.method(McpOAuthProvider.prototype, "credentialValues", async () => {
       snapshots += 1; if (snapshots === 2) { entered.resolve(); await release.promise; }
       return ["inert-private-fixture"];

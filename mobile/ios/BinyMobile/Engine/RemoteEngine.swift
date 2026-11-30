@@ -2,13 +2,11 @@ import Foundation
 import SwiftUI
 import WebKit
 
-/// 引擎推送给原生侧的事件，对应 mobile/engine/engine.ts 的 EngineEvent。
 enum EngineEvent {
     case connected(hostName: String?, relayHost: String, link: String)
     case closed(reason: String?)
     case update(view: RemoteView, event: String?)
     case turn(sessionId: String, turn: TimelineTurn)
-    /// 「电脑」面板的画面推送（一帧或结束），原样交给 ScreenModel 解析。
     case screen(JSONValue)
 }
 
@@ -17,8 +15,6 @@ struct EngineError: LocalizedError {
     var errorDescription: String? { message }
 }
 
-/// 在后台 WKWebView 中运行共享的 TypeScript 协议引擎（连接、端到端加密、请求匹配），
-/// 原生侧只收发 JSON 命令与事件，协议和加密不在 Swift 中重写。
 @MainActor
 final class RemoteEngine: NSObject {
     let webView: WKWebView
@@ -50,7 +46,6 @@ final class RemoteEngine: NSObject {
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src wss: ws://127.0.0.1:* ws://localhost:*">
         <script>\(safeScript)</script>
         """
-        // localhost 的 http 源在 WebKit 中同样是安全上下文，WebCrypto 可用；与 https 源不同，它不会被混合内容规则拦截本机调试用的 ws://loopback。
         webView.loadHTMLString(html, baseURL: URL(string: "http://localhost/"))
     }
 
@@ -59,7 +54,6 @@ final class RemoteEngine: NSObject {
         await withCheckedContinuation { loadWaiters.append($0) }
     }
 
-    /// 发送一条命令并等待引擎回复；回复携带的 result 原样返回。
     func send(_ command: [String: Any]) async throws -> JSONValue {
         await waitUntilLoaded()
         let id = UUID().uuidString
@@ -107,7 +101,6 @@ extension RemoteEngine: WKNavigationDelegate {
         }
     }
 
-    /// WebContent 进程被系统回收时连接随之消失：未完成的请求报错，重新加载引擎并通知断开。
     nonisolated func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
         Task { @MainActor in
             let failed = self.pending
@@ -119,7 +112,6 @@ extension RemoteEngine: WKNavigationDelegate {
     }
 }
 
-/// WKUserContentController 会强引用处理者；经弱引用转发，避免引擎无法释放。
 private final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
     weak var engine: RemoteEngine?
     init(_ engine: RemoteEngine) { self.engine = engine }
@@ -130,7 +122,6 @@ private final class WeakMessageHandler: NSObject, WKScriptMessageHandler {
     }
 }
 
-/// 引擎 WebView 需要留在视图层级中，系统才不会挂起它的计时器与网络连接。
 struct EngineHostView: UIViewRepresentable {
     let webView: WKWebView
     func makeUIView(context: Context) -> WKWebView { webView }

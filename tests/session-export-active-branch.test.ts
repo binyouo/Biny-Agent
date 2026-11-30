@@ -4,8 +4,6 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
-// Deliberately bounded structural fixture types, not a replacement event schema.
-// This keeps isolated strict checking independent of Recorder/runtime dependencies.
 type FixtureAssistantPart = { type: "text" | "reasoning"; text: string }
   | { type: "toolCall"; id: string; name: string; arguments: Record<string, unknown> };
 interface FixtureMessageIdentity {
@@ -32,8 +30,6 @@ interface ClaudeLine {
   message?: { role?: string; content?: unknown };
 }
 
-// Read source text only. Never import transfer.ts, Recorder, storage, or runtime.
-// Resolve the reviewed fixture source tree relative to this test, never cwd/env.
 const root = new URL("../", import.meta.url);
 const source = (file: string): string => readFileSync(new URL(file, root), "utf8");
 const json = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
@@ -75,7 +71,6 @@ function evaluate<T>(code: string, bindings: Record<string, unknown>, footer = "
   const errors = (result.diagnostics ?? []).filter(diagnostic => diagnostic.category === ts.DiagnosticCategory.Error);
   assert.equal(errors.length, 0, errors.map(diagnostic => ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n")).join("\n"));
   const exports: Record<string, unknown> = {};
-  // No require, process, fs, network, or product module loader enters this realm.
   runInNewContext(result.outputText, { exports, ...bindings }, {
     timeout: 2_000, contextCodeGeneration: { strings: false, wasm: false }
   });
@@ -124,7 +119,6 @@ function conversation(events: readonly SessionEvent[]): string[] {
   });
 }
 function selectedAnswer(selected: "a1" | "a2"): SessionEvent[] {
-  // Same parent/slot shape as tests/session-fork.test.ts:testMessageVersionReplay.
   return [
     user("u1", "same prompt"),
     ...answer("a1", "first answer", "u1", "slot1"),
@@ -175,9 +169,6 @@ test("edited user branch retains only its own completed tool pair", () => {
       eventId: `event-${++eventSeq}`, eventSeq, runId: `run-${suffix}`, turnId: `turn-${suffix}`
     } }));
   };
-  // Native initial final answers use the user ID as slot. AgentSession.retry
-  // preserves that original user slot for the sibling edited user and its answer.
-  // Flat tool facts precede canonical step messages (toolExecutionCoordinator).
   const events: SessionEvent[] = [
     ...branch("old", "old request"), ...branch("new", "new request"),
     { type: "message_version_selected", messageId: "answer-new", slotId: "u-old",
@@ -210,8 +201,6 @@ test("export does not infer missing tool identities from unique names", () => {
   assert.ok(facts.every(event => event.auditOnly));
 });
 test("Recorder-linked user with legacy flat assistant preserves existing transfer fixture", () => {
-  // tests/session-transfer.test.ts:recordConversation gets a linked user from
-  // Recorder, but its assistant is a flat legacy event without canonical identity.
   const events: SessionEvent[] = [
     user("linked-user", "read file"),
     { type: "tool_call", tool: "Read", args: { path: "note.txt" }, toolCallId: "call_1" },

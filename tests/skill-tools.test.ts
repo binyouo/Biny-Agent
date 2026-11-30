@@ -44,7 +44,6 @@ async function main(): Promise<void> {
     assert.equal(installed.diagnostic.status, "unverified");
     assert.equal(await readFile(path.join(homeDir, ".config", "biny", "skills", "demo-skill", "SKILL.md"), "utf8"), "---\nname: demo-skill\ndescription: Demo\n---\n\n# Demo\n");
 
-    // 默认分支非 main/master 的仓库：commits 404 后查仓库默认分支再装。
     const developHome = path.join(root, "develop-home");
     const developFetches: string[] = [];
     const developFetcher: typeof globalThis.fetch = async (input) => {

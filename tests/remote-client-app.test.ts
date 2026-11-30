@@ -22,8 +22,6 @@ const running: TimelineTurn = { id: pendingTool.runId!, userMessageId: "m2", use
 
 test("remote client pairs from the window hash, drives a Host session, and never resends after reconnecting", { timeout: 20_000 }, async t => {
   const hostCode = generateConnectCode();
-  // 先初始化 JSDOM 并引入页面模块，再启动主机隧道：react-dom 需在引入前看到 window/document，
-  // 且模块加载耗时较长，不能和隧道注册重叠。
   const hooks = registerHooks({ load(url, context, next) { return url.endsWith(".css") ? { format: "module", shortCircuit: true, source: "export {};" } : next(url, context); } });
   const { JSDOM } = await import("jsdom");
   const React = await import("react");
@@ -90,7 +88,6 @@ test("remote client pairs from the window hash, drives a Host session, and never
     await settle(() => requests.some(request => request.method === "send"), "send request");
     assert.deepEqual(requests.filter(request => request.method === "send").map(request => (request as { text: string }).text), ["Run the release checks"]);
 
-    // 主机推送的实时回合由桌面同一套 MessageTimeline 渲染：工具卡、命令与高风险授权卡。
     const runId = pendingTool.runId!;
     await React.act(async () => {
       emit({ t: "update", view: { ...idle, state: { kind: "runs", activeRun: { runId } } }, event: "permission.requested" });
@@ -99,7 +96,6 @@ test("remote client pairs from the window hash, drives a Host session, and never
     await settle(() => text().includes("Run the release checks") && Boolean(document.querySelector("input[placeholder='yes']")), "permission card");
     assert.match(text(), /rm -rf dist/u);
     assert.match(text(), /Earlier answer/u, "earlier turns stay in the timeline");
-    // 运行期间允许在输入框提前起草下一条消息，但禁止发送且主按钮保持为「停止」。
     const composer = document.querySelector<HTMLTextAreaElement>(".rc-composer textarea")!;
     assert.equal(composer.disabled, false, "user can draft the next message while a turn is running");
     await type(composer, "Draft while running");
@@ -131,7 +127,6 @@ test("remote client pairs from the window hash, drives a Host session, and never
     await settle(() => text().includes("Earlier answer") && requests.filter(request => request.method === "timeline").length >= 2, "timeline after reconnect");
     assert.equal(requests.filter(request => request.method === "send").length, sendsBefore, "reconnecting does not resend messages");
 
-    // 断开需要两步确认，避免手机端误触清空配对链接。
     await React.act(async () => button("断开").click());
     assert.ok(button("确认断开"), "disconnect requires confirmation before clearing pairing");
     await React.act(async () => button("确认断开").click());

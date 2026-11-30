@@ -1,9 +1,3 @@
-/**
- * 工具调度器。
- *
- * 同一批模型 tool_calls 中，资源不冲突的工具可以并发；涉及同一路径写入或未知副作用的工具会等待。
- * 调度器只负责启动时机，不负责 UI、权限或 transcript 顺序。
- */
 import { ToolAccesses, type ToolAccessList } from "./access.js";
 
 export const defaultMaxToolConcurrency = 4;
@@ -152,8 +146,6 @@ export class ToolScheduler<TResult> {
       return;
     }
 
-    // Release capacity in the same reaction that settles the caller's promise.
-    // A later finally reaction lets resumed callers observe a stale full queue.
     void result.then(
       (value) => this.finish(item, activeItem, () => item.resolve(value)),
       (error: unknown) => this.finish(item, activeItem, () => item.reject(error))
@@ -172,8 +164,6 @@ export class ToolScheduler<TResult> {
   private isBlocked(task: ToolSchedulerTask<TResult>, queueIndex: number): boolean {
     if (this.active.some((active) => ToolAccesses.conflict(task.accesses, active.task.accesses))) return true;
 
-    // A later reader must not repeatedly pass a writer that is already waiting for
-    // the same resource. More generally, conflicting tasks preserve queue order.
     for (let index = 0; index < queueIndex; index += 1) {
       const earlier = this.queue[index];
       if (earlier && !earlier.started && ToolAccesses.conflict(task.accesses, earlier.task.accesses)) return true;

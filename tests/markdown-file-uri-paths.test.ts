@@ -6,7 +6,6 @@ import { test } from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
 
-// Read source only. Execute complete pure helpers, not application modules or file consumers.
 const source = readFileSync(new URL("../src/desktop/renderer/src/components/MarkdownContent.tsx", import.meta.url), "utf8");
 const ast = ts.createSourceFile("MarkdownContent.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const declarations = ["localPathFromHref", "stripLineSuffix", "looksLikePath"].map(name => {
@@ -21,7 +20,6 @@ function localPath(href: string): string | undefined {
   return vm.runInContext("localPathFromHref(href)", context, { timeout: 1_000 }) as string | undefined;
 }
 
-// Platform path operations are lexical only: no project file, IPC or native app is accessed.
 for (const [name, platform, root, href, expected] of [
   ["Windows hostless drive", path.win32, "C:/Users/Alice/project", "file:///C:/Users/Alice/project/photo.png", "C:/Users/Alice/project/photo.png"],
   ["Windows lowercase drive", path.win32, "d:/work/project", "file:///d:/work/project/photo.png", "d:/work/project/photo.png"],

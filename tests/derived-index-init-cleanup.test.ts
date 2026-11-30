@@ -1,4 +1,3 @@
-/** Derived SQLite initialization failures release their unassigned connections. */
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -40,7 +39,6 @@ const subjects: Subject[] = [
     create(root) {
       const service = new LocalReferenceService({ root, projects: [] });
       const graph = new LocalReferenceGraph(root, service);
-      // No pins exist: this public read does not resolve any project, session, or user object.
       return { read: () => graph.pins("synthetic-project"), close: () => graph.close() };
     }
   }
@@ -78,7 +76,6 @@ async function fixture(t: TestContext, subject: Subject, seed: "healthy" | "corr
       const setup = new DatabaseSync(file);
       try { setup.exec(subject.incompatibleSchema); } finally { setup.close(); }
     }
-    // Observe actual connections before the first operation can fail. Do not mock construction.
     t.mock.method(DatabaseSync.prototype, "exec", function (this: DatabaseSync, sql: string) {
       if (sql === initPragmas) opened.push(this);
       if (opened.includes(this) && f.schemaFailure && sql.includes(subject.schemaMarker)) throw f.schemaFailure;
@@ -92,18 +89,16 @@ async function fixture(t: TestContext, subject: Subject, seed: "healthy" | "corr
     });
     await run(f);
   } finally {
-    // Restore first; a red assertion must not leak either retained or unassigned fixture handles.
     t.mock.restoreAll();
     try {
       for (const owner of owners) {
-        try { owner.close(); } catch { /* Captured handles are released below. */ }
+        try { owner.close(); } catch {}
       }
       for (const database of opened) if (database.isOpen) originalClose.call(database);
     } finally { await rm(root, { recursive: true, force: true }); }
   }
 }
 
-// Top-level awaits keep prototype instrumentation serial. Each failure stage is independently visible.
 for (const subject of subjects) {
   for (const seed of ["corrupt", "incompatible"] as const) {
     await test(`${subject.name}: repeated ${seed} initialization releases each connection`, async (t) => {

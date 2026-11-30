@@ -17,7 +17,6 @@ const service = new ActivityRecorderService({ agentDir: root, inputMonitorPath: 
   captureDesktopScreen: async () => { entered(); await hold; return Buffer.from("fixture-private-preview"); },
   encodeFrame: async jpeg => ({ jpeg, width: 1, height: 1, pixels: Buffer.from([0, 0, 0, 255]) })
 });
-// Await the real service capture and its queue, avoiding timing guesses about SQLite visibility.
 const fixture = service as unknown as { capture(trigger: string): Promise<void> };
 let closePreview: (() => void) | undefined;
 try {

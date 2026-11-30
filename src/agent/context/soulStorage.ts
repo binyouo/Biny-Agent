@@ -1,9 +1,3 @@
-/**
- * 可演化 Soul 的全局 Markdown 存储。
- *
- * SOUL.md 是隐藏配置目录中的用户覆盖文件；文件不存在时只使用固定 system prompt 中的
- * 默认人格，不生成内置 Soul 正文。写入采用临时文件替换和目录锁，避免文件写成半截内容。
- */
 import { promises as fs } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
@@ -76,7 +70,6 @@ export class SoulStorage {
     });
   }
 
-  /** 为外部编辑器准备用户覆盖文件；默认人格不复制进用户文件。 */
   async ensureEditable(): Promise<SoulSnapshot> {
     return await this.withLock(async () => {
       const current = normalizeSoulContent(await readOptional(this.filePath));
@@ -173,7 +166,6 @@ function normalizeTrait(description: string): string {
 
 const soulMarkdownParser = unified().use(remarkParse);
 
-/** Only actual root-level Markdown sections and list items belong to the growth ledger. */
 function soulTraitSection(content: string) {
   const lines = content.split("\n");
   const blocks = soulMarkdownParser.parse(content).children;
@@ -204,7 +196,6 @@ function soulTraitSection(content: string) {
   return { lines, start, end, traits, markers };
 }
 
-/** 成长区保留日期和最多十五条特质，其他章节和示例代码保持原样。 */
 function appendTrait(content: string, description: string, now: Date): string {
   const trait = validateTrait(description);
   let section = soulTraitSection(content);
@@ -225,7 +216,6 @@ function appendTrait(content: string, description: string, now: Date): string {
     body.splice(insertion, 0, ...separator, `- [${now.toISOString().slice(0, 10)}] ${trait}`);
   }
   const result = [...section.lines.slice(0, section.start + 1), ...body, ...section.lines.slice(section.end)].join("\n").trim();
-  // Unclosed fences or HTML must not swallow the new entry. Validate before any file write.
   if (!duplicate && !soulTraitSection(result).traits.some((item) => item.description === trait)) {
     throw new Error("Cannot append a Soul trait while Markdown hides the new list item.");
   }

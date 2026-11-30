@@ -124,7 +124,6 @@ async function testHashlineEdit(): Promise<void> {
   assert.match(result.change.diff, /price: \$\$ & \$& \$' \$` \$1/u);
   assert.equal(await readFile(path.join(workspaceRoot, "dollar.txt"), "utf8"), "price: $$ & $& $' $` $1\nkeep\ntail\ndone\n");
 
-  // 权限预览与执行共用同一套 Hashline 应用逻辑。
   const request = await createToolPermissionRequest({ id: "edit-dollar-preview", name: "Edit", args: {
     operation: "update",
     path: "dollar.txt",

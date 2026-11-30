@@ -1,4 +1,3 @@
-/** 设置草稿 Provider 与各分页共享的纯上下文契约。 */
 import { createContext, useContext } from "react";
 import type { ThinkingSelection } from "../../../../../llm/ModelManager.js";
 import type { ModelProfile } from "../../../../../config/schema.js";
@@ -55,14 +54,9 @@ export interface SettingsDraftContextValue {
   snapshot?: DesktopSettingsSnapshot;
   draft?: DesktopSettingsDraft;
   appearanceDraft?: Pick<DesktopSettingsDraft, "themePreference" | "fontPreference">;
-  /** Activity 是全局即时配置，无项目时也可读取和更新。 */
   activity?: DesktopActivitySettingsInput;
   loadError?: string;
   loading: boolean;
-  /**
-   * 为真表示当前渲染的是上一次读取的缓存快照，后台仍在重新校验。
-   * 用于"壳先出"：不要因为这次刷新还没回来就把整个设置页遮住。
-   */
   revalidating: boolean;
   retryLoad(): void;
   saveError?: string;
@@ -72,7 +66,6 @@ export interface SettingsDraftContextValue {
   invalid: boolean;
   saveState: SettingsSaveState;
   manualSaving: boolean;
-  /** 当前只在保存工具/视觉选择，其它设置仍可编辑。 */
   modelSelectionSaving?: boolean;
   pendingModelEdits?: boolean;
   reportModelEditState?(pending: boolean): void;
@@ -91,7 +84,6 @@ export interface SettingsDraftContextValue {
   setSkills(value: DesktopSkillSettingsInput): void;
   upsertModel(value: DesktopModelConfigurationInput): void;
   removeModel(alias: string): void;
-  /** 即时保存只提交本次模型变更；计算型更新在队列执行时读取最新快照。 */
   saveModels(models: DesktopSettingsModelsInput | ((snapshot: DesktopSettingsSnapshot) => DesktopSettingsModelsInput)): Promise<DesktopSettingsSaveResult | undefined>;
   registerModelEditor?(flush: () => Promise<boolean>): () => void;
   flushModelEdits?(): Promise<boolean>;
@@ -105,14 +97,6 @@ export interface SettingsDraftContextValue {
 
 export const SettingsDraftContext = createContext<SettingsDraftContextValue | undefined>(undefined);
 
-/**
- * 打开设置时能否复用上一次读到的快照。
- *
- * 可以复用 → 先拿缓存把界面渲染出来，后台再静默校验一次；
- * 不可以复用 → 重新读取当前范围；页面按字段可用性处理，不复用其他范围的配置。
- *
- * 抽成纯函数是为了能直接测：这个判断错了会让用户看到别的项目的设置。
- */
 export function canReuseSettingsSnapshot(input: {
   cachedKey: string | undefined;
   currentKey: string;

@@ -69,7 +69,6 @@ for (const setting of ["absolute", "relative", "absent", "empty", "blank"] as co
         await writeSkill(path.join(homeDir, directory!), name!);
       }
 
-      // Only discover inert metadata. No skill activation, plugin import, or network access.
       const runtime = await loadSkills({ workspaceRoot: projectRoot, projectPaths: [] });
       const expectedSkill = path.join(expectedRoot, "biny-skill", "SKILL.md");
       assert.equal(runtime.skills.find((skill) => skill.name === "biny-skill")?.filePath, expectedSkill);
@@ -167,7 +166,6 @@ test("a default catalog import candidate reaches the configured root and runtime
     assert.equal(refreshed.skills.find((skill) => skill.name === "importable-skill")?.mdPath, installedFile);
     assert.equal(listUnmanagedSkillCandidates(refreshed).some((skill) => skill.id === candidate.id), false);
 
-    // A stale selection cannot overwrite an existing managed copy, even after a local edit.
     const editedText = sourceText.replace("Agent source copy", "Locally edited managed copy");
     await writeFile(installedFile, editedText);
     assert.deepEqual(await importUnmanagedSkills({ ids: [candidate.id], projectRoots: [projectRoot] }), []);

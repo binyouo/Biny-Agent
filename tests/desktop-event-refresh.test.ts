@@ -301,7 +301,6 @@ test("completed runs invalidate an already-open statistics view through the shar
   const { buildToolOptimizationOverview } = await import("../src/session/toolOptimizationOverview.js");
   let reads = 0;
   window.biny.toolOptimizationStats = async () => { reads++; return { ...buildToolOptimizationOverview([]), incompleteSessions: 0 }; };
-  // 普通事件不为未访问的统计页创建状态或启动读取。
   view.send({ ...view.base, type: "run.completed", durationMs: 1 });
   await view.tick(16);
   assert.equal(reads, 0);

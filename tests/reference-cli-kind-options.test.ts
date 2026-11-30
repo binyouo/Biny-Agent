@@ -1,4 +1,3 @@
-/** Public reference-search options must recognize only declared kind aliases. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";

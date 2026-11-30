@@ -1,10 +1,4 @@
 import { prepareRtk, type RtkReceipt } from "./rtk.js";
-/**
- * Shell 命令工具模块。
- *
- * `Bash` 在当前工作区执行本地 shell 命令，并把 stdout、stderr 和退出码统一返回。
- * 命令是否安全、是否需要确认由权限层处理，这里只负责受限超时和输出收集。
- */
 import { homedir, tmpdir } from "node:os";
 import { spawn, type ChildProcess } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
@@ -25,7 +19,6 @@ import { managedProcessReadinessParameters, managedProcessReadinessSchema } from
 import { defaultShell, shellCommandInvocation, shellGuidance, type ShellPlan } from "./shell.js";
 
 const maxOutputBytes = 1024 * 1024;
-/** 普通调用仍只保留 1MiB；Bash 工具会在这个更大的边界内尽量保留全文，交给上层归档。 */
 const maxCapturedOutputBytes = 8 * 1024 * 1024;
 const defaultTimeoutMs = 120_000;
 const defaultTerminationGraceMs = 1_000;
@@ -50,21 +43,16 @@ export interface RunCommandResult {
   rtk?: RtkReceipt;
   executedCommand?: string;
   optimizationWarning?: string;
-  /** 这次执行实际生效的沙箱边界；未生效时说明原因。 */
   sandbox?: string;
   stdout: string;
   stderr: string;
-  /** stdout 的原始输入字节数；stdout 可能只保留了末尾。 */
   stdoutBytes: number;
   stdoutRetainedBytes: number;
-  /** Discarded decoded-text UTF-8 bytes, not raw input bytes; absent in older results. */
   stdoutCaptureOmittedBytes?: number;
   stdoutTruncated: boolean;
   stdoutTruncationDirection?: "tail";
-  /** stderr 的原始输入字节数，加上附加诊断的 UTF-8 字节数；stderr 可能只保留了末尾。 */
   stderrBytes: number;
   stderrRetainedBytes: number;
-  /** Discarded decoded-text UTF-8 bytes, including diagnostics; absent in older results. */
   stderrCaptureOmittedBytes?: number;
   stderrTruncated: boolean;
   stderrTruncationDirection?: "tail";
@@ -75,27 +63,21 @@ export interface RunCommandResult {
 export interface RunShellCommandOptions {
   shell?: ShellPlan;
   signal?: AbortSignal;
-  /** Internal observation only; this evidence never changes the public result. */
   onCompletionEvidence?: (evidence: ShellCompletionEvidence) => void;
-  /** 追加到子进程环境的变量；不提供时继承当前进程环境。 */
   env?: Record<string, string>;
   onUpdate?: (update: ToolUpdate) => void;
   timeoutMs?: number;
   terminationGraceMs?: number;
   killSettleMs?: number;
-  /** 工具调用尽量保留较大的完整输出，避免在回合归档之前丢掉前半段。 */
   captureFullOutput?: boolean;
-  /** 完整输出捕获的硬上限，超过后仍保留尾部并明确标记。 */
   maxCapturedOutputBytes?: number;
 }
 
-/** A normal shell exit is evidence of completion, not proof that it had no effects. */
 export type ShellCompletionEvidence = "normal_exit" | "unconfirmed";
 
 export interface RunCommandToolOptions {
   rtkEnabled?: () => boolean | Promise<boolean>;
   shell?: ShellPlan;
-  /** 内部调用方可收紧单次命令超时；普通模型工具继续使用 runShellCommand 的默认值。 */
   timeoutMs?: number;
   controlledComputerUse?: boolean;
   executionScope?: (context: ToolExecutionContext, args: RunCommandArgs) => {
@@ -252,9 +234,7 @@ export async function runShellCommand(cwd: string, command: string, options: Run
   } finally {
     try {
       options.onCompletionEvidence?.(evidence);
-    } catch {
-      // An observer cannot replace an already-settled command outcome.
-    }
+    } catch {}
   }
 }
 
@@ -395,8 +375,6 @@ async function runShellCommandWithCompletionEvidence(
         return;
       }
       if (drainingOutput) return;
-      // Process termination does not imply that its output pipes have drained.
-      // Stop signalling, but retain the existing hard deadline when there is one.
       drainingOutput = true;
       if (terminationTimer) clearTimeout(terminationTimer);
       if (!killSettleTimer) {
@@ -466,7 +444,6 @@ async function runShellCommandWithCompletionEvidence(
       if (settled || drainingOutput) return;
       killSettleTimer = setTimeout(() => {
         if (settled) return;
-        // Never leave the agent waiting forever for a broken child-process close event.
         child.stdout?.destroy();
         child.stderr?.destroy();
         child.unref();
@@ -488,13 +465,9 @@ async function runShellCommandWithCompletionEvidence(
         settleStoppedAfterOutput();
       });
       windowsTreeKill.once("error", () => {
-        // Fall back to the direct child. The hard-settle timer remains active;
-        // Windows installations normally provide taskkill for process-tree cleanup.
         try {
           child.kill();
-        } catch {
-          // The hard-settle timer still guarantees a bounded caller wait.
-        }
+        } catch {}
       });
       killSettleTimer = setTimeout(() => {
         if (settled) return;
@@ -522,9 +495,6 @@ async function runShellCommandWithCompletionEvidence(
           }
           if (settled || drainingOutput) return;
           unixStopInitialized = true;
-          // Snapshot descendants before terminating the original process group;
-          // otherwise a setsid/double-fork child can be re-parented and disappear
-          // from the tree before we learn its pid.
           signalTrackedProcesses(trackedUnixPids, "SIGTERM");
           signalProcessGroup(child, "SIGTERM");
           if (settled || drainingOutput) return;
@@ -565,8 +535,6 @@ async function runShellCommandWithCompletionEvidence(
           if (!windowsTreeKillPending) settleStopped();
           return;
         }
-        // The shell can exit before a background descendant. Keep the grace/KILL
-        // timers alive until the whole process group is gone.
         if (unixStopInitialized && !processGroupExists(child) && !trackedProcessesExist(trackedUnixPids)) settleStopped();
         return;
       }
@@ -582,8 +550,6 @@ async function runShellCommandWithCompletionEvidence(
     options.signal?.addEventListener("abort", onAbort, { once: true });
     options.onUpdate?.({ kind: "status", text: `Started: ${command}` });
 
-    // Abort cannot normally fire between the pre-spawn check and listener setup on
-    // the same JS turn, but this closes the boundary for custom AbortSignal shims.
     if (options.signal?.aborted) requestStop("abort");
   });
 }
@@ -600,10 +566,7 @@ function signalProcessGroup(child: ChildProcess, signal: NodeJS.Signals): void {
   }
   try {
     child.kill(signal);
-  } catch {
-    // The hard-settle timer still guarantees that the caller is released even
-    // when the OS refuses or races a process signal.
-  }
+  } catch {}
 }
 
 function processGroupExists(child: ChildProcess): boolean {
@@ -634,9 +597,7 @@ async function descendantProcessIds(rootPids: readonly number[]): Promise<number
       const timer = setTimeout(() => {
         try {
           processList.kill("SIGKILL");
-        } catch {
-          // The rejection below still bounds cancellation if ps cannot be killed.
-        }
+        } catch {}
         finish(new Error("Timed out while inspecting the process tree."));
       }, 250);
       processList.stdout?.on("data", (chunk: Buffer) => {
@@ -684,9 +645,7 @@ function signalTrackedProcesses(pids: ReadonlySet<number>, signal: NodeJS.Signal
     try {
       process.kill(pid, signal);
     } catch (error) {
-      if (!isNoSuchProcessError(error)) {
-        // The bounded settle path still releases the caller if signalling is denied.
-      }
+      if (isNoSuchProcessError(error)) continue;
     }
   }
 }
@@ -720,8 +679,6 @@ function appendCappedToLimit(current: string, chunk: string, limitBytes: number)
   const next = `${current}${chunk}`;
   const byteLength = Buffer.byteLength(next, "utf8");
   if (byteLength <= limitBytes) return next;
-  // 上限按字节计，截断也必须按字节来：起点落在多字节字符中间时前进到下一个字符边界，
-  // 避免在输出开头留下半个 UTF-8 序列。
   const buffer = Buffer.from(next, "utf8");
   let start = byteLength - limitBytes;
   while (start < buffer.length && (buffer[start]! & 0xc0) === 0x80) start += 1;

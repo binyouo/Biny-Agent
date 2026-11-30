@@ -5,7 +5,6 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Read the real method, helper and budget as source; never import MCP or a host.
 const file = process.env.BINY_PROMPT_SOURCE ?? path.join(process.cwd(), "src/extensions/mcp.ts");
 const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 function one<T>(items: readonly T[], label: string): T {
@@ -98,7 +97,6 @@ async function check(label: string, input: Prompt, expected: Omit<Projection, "s
   const result = plain(await f.run());
   assert.equal(JSON.stringify(input), before, "frozen input was not mutated");
   const { truncated: actual, ...body } = result;
-  // Both original and candidate must pass every output assertion before the flag.
   assert.deepEqual(body, plain({ server: "fixture", name: "review", ...expected }), `${label}: content compatibility`);
   assert.deepEqual(f.calls, ["requireServer", "getPrompt"], `${label}: one ordinary request`);
   console.log(`content compatibility verified: ${label}`);

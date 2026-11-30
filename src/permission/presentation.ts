@@ -1,4 +1,3 @@
-/** 各端共用授权内容投影；只整理展示，不参与权限判定或修改原始参数。 */
 export interface PermissionPresentationInput {
   tool: string;
   actionType: string;
@@ -55,7 +54,6 @@ const reasonLabels: Record<string, string> = {
 };
 
 export function permissionPresentation(request: PermissionPresentationInput): { title: string; details: string; reason?: string } {
-  // 只删除明确重复的完整行，不在命令、路径或第三方说明中做任意子串替换。
   const lines = request.details.split(/\r?\n/u);
   if (request.command && (request.details === request.command || request.details.startsWith(`${request.command}\n`) || request.details.startsWith(`${request.command}\r\n`))) {
     lines.splice(0, request.command.split(/\r?\n/u).length);
@@ -64,7 +62,6 @@ export function permissionPresentation(request: PermissionPresentationInput): { 
     if (line.startsWith("Sensitive command warning: ")) {
       return `注意：${line.slice(27).split(", ").map((warning) => reasonLabels[warning] ?? warning).join("；")}`;
     }
-    // 通用扩展的 JSON 原样保留，避免修改键或参数值。
     if (request.tool === "skill_install") return line.replace(/^Skill: /u, "技能：").replace(/^Source: /u, "来源：").replace(/^Target: /u, "安装位置：");
     if (request.tool === "BrowserType") return line.replace(/^Selector: /u, "目标元素：").replace(/^Value: \[redacted before display\]$/u, "填写内容：已隐藏");
     if (["Write", "Edit"].includes(request.tool)) return line.replace(/^File: /u, "文件：").replace(/^Bytes: /u, "大小（字节）：").replace(/^Operations: /u, "操作数：").replace(/^Move /u, "移动：");

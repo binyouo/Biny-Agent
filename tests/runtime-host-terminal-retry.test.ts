@@ -1,4 +1,3 @@
-/** New explicit retry API controls; added with product fix, not part of Red. */
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import { test, type TestContext } from "node:test";
@@ -6,7 +5,6 @@ import { runtimeHostPaths } from "../src/runtime/host/lifecycle.js";
 import type { HostFrame, HostRequestFrame } from "../src/runtime/host/protocol.js";
 import { flush, ids, MemorySocket, observe, outcome, terminalFixture, until } from "./fixtures/runtime-host-terminal.js";
 
-/** Extend only the Green transport controls; keep the accepted Red fixture frozen. */
 function browserLeaseTransport(t: TestContext) {
   const state = { hold: false };
   const requests: Array<{ socket: MemorySocket; frame: HostRequestFrame; resolve(): void; reject(): void }> = [];
@@ -62,7 +60,6 @@ test("hello alone cannot clear terminal error; failed subscribe stays terminal; 
   assert.equal(f.circuit.consecutiveFailures, 3, "authentication cannot clear startup failures before execution and event synchronization are ready");
   const beforeSync = observe(f.client.waitForIdle("idle")); await flush();
   assert.deepEqual(beforeSync(), { error: original });
-  // Fail the actual in-flight subscribe after a successful hello.
   const request = f.requests.at(-1)!; assert.equal(request.operation, "subscribe");
   f.sockets.at(-1)!.deliver({ kind: "response", requestId: request.requestId, ok: false, error: "fixture subscribe rejected" });
   await until(() => first() !== undefined && second() !== undefined, "failed retry fanout");
@@ -71,7 +68,6 @@ test("hello alone cannot clear terminal error; failed subscribe stays terminal; 
   const afterFailure = observe(f.client.waitForIdle("idle")); await flush();
   assert.deepEqual(afterFailure(), { error: original });
   assert.equal(f.circuit.consecutiveFailures, 3, "failed synchronization must retain startup failures");
-  // Explicit retry must cancel the automatic timer queued by the failed socket.
   f.state.subscribe = "hold"; f.state.epoch = "epoch-b";
   await f.ownerAvailable();
   const third = observe(f.client.retryConnection());
@@ -88,7 +84,6 @@ test("hello alone cannot clear terminal error; failed subscribe stays terminal; 
   const idle = observe(f.client.waitForIdle("a"));
   const fresh = observe(f.client.submitPromptForSession("a", "explicit new work", [], ids).completion);
   await flush(); assert.equal(fresh(), undefined); assert.equal(idle(), undefined);
-  // Stale response from the abandoned socket cannot undo the new synchronization.
   f.held[0]!(); await flush();
   f.sockets.at(-1)!.deliver({ kind: "completion", runId: ids.runId, outcome });
   f.idle("a"); await flush();
@@ -114,8 +109,6 @@ test("disconnect after synchronized snapshot but before retry return cannot repo
   const current = f.snapshots.get("a")!;
   f.snapshots.set("a", { ...current, revision: 8 });
   f.held[0]!();
-  // Public cached revision is the semantic gate. Advance individual microtasks,
-  // rather than guessing a count or replacing private recovery methods.
   for (let i = 0; i < 40 && f.client.getSnapshot("a").revision !== 8; i++) await Promise.resolve();
   assert.equal(f.client.getSnapshot("a").revision, 8, "full subscribe applied the fresh snapshot");
   assert.equal(retry(), undefined, "disconnect is injected before the caller sees success");
@@ -200,8 +193,6 @@ test("disconnect after a browser lease reply cannot commit stale recovery or com
   const first = observe(client.retryConnection());
   await until(() => lease.requests.length === 2, "old owner held browser lease");
   assert.equal(first(), undefined);
-  // Settle the actual lease request, then lose its socket in the same turn before
-  // reconnect's continuation can commit the subscription snapshot or clear error.
   lease.requests[1]!.resolve();
   lease.requests[1]!.socket.destroy();
   await until(() => first() !== undefined, "old lease settlement loses connection ownership");
@@ -215,7 +206,6 @@ test("disconnect after a browser lease reply cannot commit stale recovery or com
   await until(() => lease.requests.length === 3, "replacement owner held browser lease");
   assert.equal(client.hostInfo?.hostEpoch, "epoch-b");
   assert.equal(next(), undefined);
-  // Late old-owner response must neither revive its rejected attempt nor admit observers.
   lease.requests[1]!.resolve(); await flush();
   assert.deepEqual(first(), failure); assert.equal(next(), undefined);
   const beforeLease = observe(client.waitForIdle("idle")); await flush();
@@ -236,7 +226,6 @@ test("disconnect after a browser lease reply cannot commit stale recovery or com
 for (const explicitlyRetry of [false, true]) {
 test(`stale automatic discovery stays superseded after ${explicitlyRetry ? "explicit retry" : "another client resets shared circuit"}`, async t => {
   const f = await terminalFixture(t);
-  // Secure discovery checks the real file with lstat before reaching open.
   await f.ownerAvailable();
   const registrationPath = runtimeHostPaths(f.root).registrationPath;
   const originalOpen = fs.open.bind(fs);
@@ -255,7 +244,6 @@ test(`stale automatic discovery stays superseded after ${explicitlyRetry ? "expl
   try {
     f.sockets[0]!.destroy(); await flush(); t.mock.timers.tick(300);
     await until(() => enter, "old auto recovery held in real discovery boundary");
-    // An existing public read reconnects transport, without full subscription.
     await f.client.focusSession("a");
     for (let i = 0; i < 3; i++) f.circuit.recordFailure();
     const errors = f.failures.length;
@@ -269,7 +257,6 @@ test(`stale automatic discovery stays superseded after ${explicitlyRetry ? "expl
     else healthy = await f.connect();
     const idle = observe(healthy.waitForIdle("a"));
     release(); await flush();
-    // Allow the released old read's catch/finally chain to finish before asserting.
     await until(() => f.sockets.length === 3, "new synchronized socket");
     assert.equal(f.circuit.consecutiveFailures, 0);
     await healthy.waitForIdle("idle");

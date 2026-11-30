@@ -1,4 +1,3 @@
-/** 桌面聊天输入区发送/停止按钮的状态契约。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";

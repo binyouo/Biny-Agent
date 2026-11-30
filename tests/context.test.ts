@@ -431,10 +431,6 @@ async function testAutomaticContextSupportsSymlinkedWorkspaceRoot(): Promise<voi
   });
 }
 
-/**
- * 回合内剪枝：只把较早的 tool result 正文换成占位符，消息条数、角色和 toolCallId 都不动，
- * tool-call / tool-result 的配对不能被破坏。
- */
 async function testMidTurnToolResultPruning(): Promise<void> {
   await withTempWorkspace(async (workspaceRoot) => {
     const provider = new ContextTestModel();
@@ -466,7 +462,6 @@ async function testMidTurnToolResultPruning(): Promise<void> {
     assert.equal(pruned.length, messages.length, "pruning must not drop messages");
     assert.equal(estimateMessageTokens(pruned) < before, true, "pruning must shrink the estimate");
 
-    // 每个 tool-call 仍然有配对的 tool-result，且 toolCallId 一一对应。
     const callIds = pruned.flatMap((message) => message.role === "assistant" && Array.isArray(message.content)
       ? message.content.filter((part) => part.type === "toolCall").map((part) => part.id)
       : []);
@@ -475,16 +470,13 @@ async function testMidTurnToolResultPruning(): Promise<void> {
       : []);
     assert.deepEqual(callIds, resultIds);
 
-    // 最近的工具结果保持原样：模型当下要用的就是它们。
     const lastResult = pruned.at(-1);
     assert.equal(lastResult?.role, "toolResult");
     assert.equal(String(toolResultValue(lastResult)).startsWith("body "), true);
-    // 最早的已被换成可重新读取的归档引用，普通旧结果则保留一个小预览。
     assert.equal(/compacted for this model step/.test(String(toolResultValue(pruned[2]))), true);
     assert.equal(String(toolResultValue(pruned[2])).includes(archivedPath), true);
     assert.equal(/Preview: body/.test(String(toolResultValue(pruned[4]))), true);
 
-    // 预算充裕时不动任何东西，且剪枝是幂等的。
     const roomy = new ContextMemory(() => provider.model, workspace, undefined, 1_000_000, 32 * 1024);
     assert.equal(roomy.pruneToolResultsForStep(messages), messages);
     assert.equal(estimateMessageTokens(memory.pruneToolResultsForStep(pruned)), estimateMessageTokens(pruned));
@@ -710,7 +702,6 @@ async function testBudgetAndCompaction(): Promise<void> {
     const provider = new ContextTestModel();
     const workspace = new WorkspaceContext(workspaceRoot, [], 32 * 1024);
     const memory = new ContextMemory(() => provider.model, workspace, undefined, 120, 32 * 1024, undefined, undefined, {
-      // 主请求刻意设为极小窗口来验证裁剪；摘要使用独立、能容纳结构化提示词的容量。
       resolveSummaryBudget: () => ({ contextWindow: 8_000, contextWindowIsFallback: false, maxInputTokens: 7_000, maxOutputTokens: 1_000 })
     });
     memory.replaceHistory([
@@ -734,7 +725,6 @@ async function testBudgetAndCompaction(): Promise<void> {
     assert.equal(preparedStatus.budget.components?.every((component) => component.requestedTokens >= component.usedTokens), true);
     assert.equal(estimateMessageTokens([{ role: "assistant", content: [{ type: "reasoning", text: "reason ".repeat(20) }] }]) > 4, true);
 
-    // 极小窗口只能验证裁剪，不能要求空摘要成功；压缩成功使用能容纳有效 claim 的窗口。
     const compacting = new ContextMemory(() => provider.model, workspace, undefined, 8_000, 32 * 1024);
     compacting.replaceHistory(Array.from({ length: 8 }, (_, index): AgentMessage => index % 2
       ? { role: "assistant", content: [{ type: "text", text: `message ${String(index)} ${"detail ".repeat(800)}` }] }
@@ -937,7 +927,6 @@ async function testSessionReplayAndAgentResume(): Promise<void> {
     });
     await agent.initialize();
     assert.equal(agent.getInfo().modelLabel, "deepseek-v4-flash");
-    // 默认配置开启思考（medium）；DeepSeek V4 Flash 不支持 medium，运行时降级到不高于它的 low。
     assert.equal(agent.getInfo().reasoningLabel, "Low");
     const resumed = await agent.resume("saved-session");
     assert.equal(resumed.sessionId, "saved-session");
@@ -975,7 +964,6 @@ async function testCheckpointIsResumeTruthSource(): Promise<void> {
     config.context.memory.useMemories = false;
     config.context.memory.generateMemories = false;
     const firstProvider = new ContextTestModel();
-    // 显式证据回查不应在耗尽的输出预算里再次被归档，导致模型循环回查。
     config.context.maxTurnToolResultBytes = 1;
     const firstRecorder = new SessionRecorder(workspaceRoot, "checkpoint-resume");
     const firstAgent = new AgentSession({
@@ -1034,7 +1022,6 @@ async function testCheckpointIsResumeTruthSource(): Promise<void> {
       messageText(resumedMessages[0] ?? { role: "user", content: "" }),
       /<context_checkpoint>[\s\S]*Keep context bounded/u
     );
-    // Given 真正落盘并恢复的 checkpoint，When 模型回查，Then 原消息按稳定 ID 返回且工具事件完整。
     const claims = checkpointClaims(compactedReplay.contextCheckpoint!.state!, compactedReplay.contextCheckpoint!.evidence);
     const claim = claims.find((item) => item.field === "goal")!;
     assert.deepEqual(claim.sources, ["user_stated"]);
@@ -1064,7 +1051,6 @@ async function testCheckpointIsResumeTruthSource(): Promise<void> {
     assert.ok(lookupEvents.some((event) => event.type === "tool_result" && event.tool === "read_checkpoint_evidence"));
     const disabled = await resumedAgent.runTask("不要使用工具", { capabilitySelection: { tools: "none", skills: "none" } });
     assert.match(disabled.output, /Evidence tool disabled/u);
-    // 连续压缩继承同一 claim 后，必须仍指回最初消息，不能把上一次摘要变成原始证据。
     resumedProvider.evidenceClaimId = undefined;
     resumedProvider.summarySource = "p.goal.0";
     for (let generation = 0; generation < 3; generation++) {
@@ -1116,9 +1102,8 @@ async function testCheckpointPersistenceFailureStopsSession(): Promise<void> {
       config.context.memory.generateMemories = false;
       const recorder = new FaultRecorder(workspaceRoot, `fault-${phase}-${mode}`);
       config.context.maxInputTokens = 8_000;
-      config.context.compaction.keepRecentTokens = mode === "manual" ? 20_000 : 1_000; // 手动场景整体压缩，完整请求前缀也纳入材料。
+      config.context.compaction.keepRecentTokens = mode === "manual" ? 20_000 : 1_000;
       const provider = new ContextTestModel();
-      // 自动压缩场景不能回报虚构的零 input usage，否则有效锚点会正确抑制估算触发。
       provider.reportUsage = mode !== "automatic";
       const agent = new AgentSession({ workspaceRoot, config, model: provider.model,
         toolRegistry: new ToolRegistry(), permissionManager: new PermissionManager({ ...config.permission, source: "test" }), recorder });
@@ -1127,7 +1112,6 @@ async function testCheckpointPersistenceFailureStopsSession(): Promise<void> {
       recorder.armed = true;
       if (mode === "manual") await assert.rejects(agent.compactConversation(), /Checkpoint persistence failed/u);
       else {
-        // 首轮会先截断单条超长输入；再用超限请求确保已有闭合历史进入自动压缩路径。
         const failed = await agent.runTask("trigger automatic compaction ".repeat(1_000));
         assert.equal(failed.status, "failed", JSON.stringify((await agent.contextStatus()).compaction));
         assert.match(failed.error ?? "", /Checkpoint persistence failed/u);
@@ -1427,7 +1411,6 @@ async function testLegacyAgentStateIsIgnored(): Promise<void> {
 }
 
 async function testOldSessionLayoutsAreUntouched(): Promise<void> {
-  // 历史目录保持原样，当前目录只读取平铺会话。
   await withTempWorkspace(async (workspaceRoot) => {
     await ensureAgentDirs(workspaceRoot);
     const sessionsRoot = projectSessionsDir(await fs.realpath(workspaceRoot));
@@ -1445,7 +1428,6 @@ async function testOldSessionLayoutsAreUntouched(): Promise<void> {
     assert.deepEqual(await listSessionFiles(workspaceRoot), []);
   });
 
-  // 历史日期目录不参与当前会话索引，也不覆盖同名文件。
   await withTempWorkspace(async (workspaceRoot) => {
     await ensureAgentDirs(workspaceRoot);
     const sessionsRoot = projectSessionsDir(await fs.realpath(workspaceRoot));
@@ -1461,7 +1443,6 @@ async function testOldSessionLayoutsAreUntouched(): Promise<void> {
     assert.equal(await fs.readFile(dated, "utf8"), "dated\n");
   });
 
-  // 旧版 24hex 目录不自动迁移或删除。
   await withTempWorkspace(async (workspaceRoot) => {
     const canonicalWorkspace = await fs.realpath(workspaceRoot);
     const globalSessionsRoot = path.join(globalAgentDir(), "sessions");
@@ -1627,7 +1608,6 @@ async function testSessionReadLimits(): Promise<void> {
     await fs.writeFile(oversizedFile, "", "utf8");
     await fs.truncate(oversizedFile, maxSessionFileBytes + 1);
 
-    // 校验与写入路径保持严格：这些地方发现超限就该停下。
     await assert.rejects(readSessionEvents(oversizedFile), /maximum size/u);
     await assert.rejects(readStoredSessionEvents(workspaceRoot, "oversized-session"), /maximum size/u);
     await assert.rejects(forkSession(workspaceRoot, "oversized-session"), /maximum size/u);
@@ -1927,7 +1907,6 @@ async function testMemoryLifecycleAndUsagePersistence(): Promise<void> {
     config.context.memory.enabled = true;
     config.context.memory.useMemories = true;
     config.context.memory.generateMemories = true;
-    // 没有可用 semantic embedding 时，连抽取模型也不请求。
     config.context.memory.embeddingModel = undefined;
     const provider = new ContextTestModel();
     await ensureAgentDirs(workspaceRoot);
@@ -1941,7 +1920,6 @@ async function testMemoryLifecycleAndUsagePersistence(): Promise<void> {
       recorder
     });
     await agent.initialize();
-    // 使用独立事实库，检查无 embedding 时不会新增事实。
     const baseline = await agent.getLocalMemory().getOverview();
     await agent.runTask(`Remember this successful context workflow: ${"grounded details ".repeat(20)}`);
     await agent.runTask("Remember that this workflow also applies to the next completed answer.");
@@ -1965,7 +1943,6 @@ async function testMemoryLifecycleAndUsagePersistence(): Promise<void> {
       assert.equal(metadata.deletedMemories, undefined);
     }
     assert.equal(userIds.length, 2);
-    // 缺少 embedding 的回合仍会记完成标记，但不会写入新事实。
     assert.equal(overview.entryCount, baseline.entryCount);
 
     const shortProvider = new ContextTestModel();
@@ -2038,7 +2015,6 @@ async function testMemoryMetadataDetailsFromCompletedExtraction(): Promise<void>
     assert.ok(written.entry);
     let callbackFinished = false;
     let capturedOriginAnchors: Array<{ messageId: string; sentAt: string; timeZone: string }> | undefined;
-    // 用已落库条目隔离验证抽取完成回调，不依赖下载向量模型。
     memory.summarizeAndStoreMemories = async (_messages, options) => {
       capturedOriginAnchors = options.originAnchors;
       await options.onMemoryWritten?.(written.entry!);
@@ -2120,8 +2096,6 @@ async function testMemoryEntryManagement(): Promise<void> {
       tags: ["retry"]
     });
 
-    // 记忆库是单一全局库，可能包含同 agent 目录里先前测试写入的条目；
-    // 这里只断言本测试写入的两条记忆，避免与其他用例的条目互相耦合。
     const ownEntries = (await store.listMemoryEntries()).entries.filter((entry) => (
       entry.tags.includes("weather") || entry.tags.includes("retry")
     ));
@@ -2232,7 +2206,6 @@ function hasToolResult(message: AgentMessage | undefined, toolCallId: string): b
 
 function testConfig(): AgentConfig {
   const config = JSON.parse(JSON.stringify(defaultConfig)) as AgentConfig;
-  // 测试只依赖注入的 ContextTestModel，不能被开发机的真实环境变量改变辅助模型选择。
   config.providers.deepseek = { ...config.providers.deepseek!, apiKeyEnv: "BINY_CONTEXT_TEST_UNCONFIGURED_KEY" };
   return config;
 }

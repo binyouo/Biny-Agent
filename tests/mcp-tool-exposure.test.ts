@@ -55,7 +55,6 @@ const serverConfig = (name: string, fields: Record<string, unknown> = {}) => ({ 
 const host = new McpToolHost();
 const hiddenHost = new McpToolHost();
 try {
-  // Given configured exposure overrides; exact original names override wildcard rules.
   const config = configSchema.parse({ ...defaultConfig, extensions: { ...defaultConfig.extensions, mcp: {
     default: serverConfig("default"),
     policy: serverConfig("policy", { exposure: "codemode", toolExposure: { "list*": "direct", list_private: "hidden", update: "deferred" } }),
@@ -83,7 +82,6 @@ try {
   assert.match(host.instructionsPrompt(), /policy server instructions/);
   assert.doesNotMatch(host.instructionsPrompt(), /default server instructions|hidden server instructions/);
 
-  // Given model-facing resource/prompt wrappers; hidden namespaces do not leak through generic calls.
   accesses.length = 0;
   const resources = createMcpResourceTools(host);
   const prompts = createMcpPromptTools(host);
@@ -110,7 +108,6 @@ try {
   }
   assert.equal(accesses.some((entry) => entry.startsWith("hidden/")), false);
 
-  // Script envelopes retain error and structured content while omitting binary payloads.
   const execution = await find("mcp_policy_list").resolveExecution({});
   assert.ok(!("isError" in execution));
   assert.deepEqual(await execution.execute({ operationId: "script", toolCallId: "script", mcpResultMode: "envelope" }), {
@@ -121,14 +118,12 @@ try {
     ], structuredContent: { records: [] }, isError: true
   });
 
-  // An all-hidden configuration hides generic adapters as well as remote tool schemas.
   await hiddenHost.connectConfiguredServers(workspaceRoot, configSchema.parse({ ...defaultConfig, extensions: { ...defaultConfig.extensions,
     mcp: { hidden: serverConfig("hidden", { exposure: "hidden" }) } } }));
   assert.equal(createMcpResourceTools(hiddenHost).every((tool) => tool.exposure === "hidden"), true);
   assert.equal(createMcpPromptTools(hiddenHost).every((tool) => tool.exposure === "hidden"), true);
   assert.equal(hiddenHost.instructionsPrompt(), "");
 
-  // A new client with unchanged metadata preserves identity; actual definition/policy changes revoke it.
   const original = find("mcp_default_list");
   await host.reconnectServer("default");
   assert.equal(host.createTools().find((tool) => tool.name === original.name), original);

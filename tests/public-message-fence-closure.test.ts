@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PublicAssistantStream, publicAssistantMessage } from "../src/session/publicMessage.js";
 
-// CommonMark closing fences may have only spaces/tabs after the marker run.
-// These lines are code, not closing fences, so their following XML must survive.
 const cases = [
   { opening: "```xml", falseClose: "```not-a-close", close: "```" },
   { opening: "```xml", falseClose: "``` not-a-close", close: "```" },

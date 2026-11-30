@@ -1,4 +1,3 @@
-/** 远程安装和运行时共享完整文档与头部边界，较长正文不会被误当作超长元数据。 */
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";

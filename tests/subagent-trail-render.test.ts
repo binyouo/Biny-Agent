@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildSessionTimeline } from "../src/desktop/renderer/src/sessionTimeline.js";
 
-// Peer evidence must remain in replay without becoming a second human instruction in the chat.
 test("child inbox evidence does not split the parent chat into invented human turns", () => {
   const timeline = buildSessionTimeline([
     { type: "user_message", messageId: "human", content: "inspect" },

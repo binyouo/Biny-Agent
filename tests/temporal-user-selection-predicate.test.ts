@@ -3,8 +3,6 @@ import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Source-text-only test: no product imports or database, filesystem-backed index,
-// model, Host, SDK, Recorder, or canonical-tree execution.
 interface Input { messageId?: string; slotId?: string }
 type Reject = (input: Input, activeIds: ReadonlySet<string> | undefined,
   selectedSlots: ReadonlyMap<string, string>, latestSlots: ReadonlyMap<string, string>) => boolean;
@@ -34,8 +32,6 @@ for (const [methodName, input] of [["indexSessionFile", "event"], ["sourceStillC
   const oldSlot = methodName === "indexSessionFile"
     ? "event.slotId && event.messageId && (selectedSlots.get(event.slotId) ?? latestSlots.get(event.slotId)) !== event.messageId"
     : "matching.slotId && matching.messageId\n        && (selectedSlots.get(matching.slotId) ?? latestSlots.get(matching.slotId)) !== matching.messageId";
-  // Complete byte allowlist. Baseline is accepted only so it can fail the same
-  // behavioral assertions; execution always uses extracted production text.
   assert.equal(active, expectedActive);
   assert.ok(slot === oldSlot || slot === "activeIds === undefined && " + oldSlot,
     methodName + ": slot guard must match the reviewed baseline or candidate bytes");

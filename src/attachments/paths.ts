@@ -1,4 +1,3 @@
-/** 附件引用允许单文件或一次导入独占的批次目录，不接受任意子目录。 */
 export const attachmentPathPrefix = "@attachments/";
 
 export function attachmentRelativePath(virtualPath: string): string | undefined {

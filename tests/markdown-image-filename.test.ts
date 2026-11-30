@@ -5,7 +5,6 @@ import { test } from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
 
-// Read source only; never import application code or execute a media/download boundary.
 function parse(relative: string): ts.SourceFile {
   return ts.createSourceFile(relative, readFileSync(new URL(relative, import.meta.url), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 }

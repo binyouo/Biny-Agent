@@ -1,4 +1,3 @@
-/** 桌面摘要装配：只读取已登记工作区的活动消息分支，项目确认由主进程显式执行。 */
 import { z } from "zod";
 import { createHash } from "node:crypto";
 import { stat } from "node:fs/promises";
@@ -34,8 +33,6 @@ const requestSchema = z.discriminatedUnion("action", [
 export class DesktopThreadBriefService {
   readonly engine: ThreadBriefService;
   private readonly mutationOwners = new Map<string, symbol>();
-  // Only the original generation input owns this transient proof. Stored references
-  // used by suggestions/rewrite do not inherit it or change their visibility policy.
   private readonly sources = new WeakMap<BriefThreadReference, { projectPath: string; file: string; fingerprint: string }>();
 
   constructor(private readonly options: {
@@ -60,8 +57,6 @@ export class DesktopThreadBriefService {
 
   async request(input: DesktopThreadBriefRequest): Promise<DesktopThreadBriefSnapshot> {
     const request = requestSchema.parse(input);
-    // Visibility checks and native dialogs yield. Own the suggestion before either
-    // can let a second renderer request enter with the same stale open snapshot.
     const id = "id" in request ? request.id : undefined;
     const owner = id === undefined ? undefined : Symbol(id);
     if (id !== undefined && owner !== undefined) {
@@ -141,10 +136,8 @@ export class DesktopThreadBriefService {
         if (suggestion.kind === "create" && !projectId) {
           const directory = suggestion.location ?? await this.options.chooseProjectDirectory(suggestion);
           if (!directory) break;
-          // 只有原生对话框确认后才创建实际工作区；取消不创建目录或关联。
           const project = await this.options.projects.createEmptyProject(directory);
           projectId = project.id;
-          // 先记住已创建的目标；若后续关联失败，重试不会重复创建目录。
           store.putSuggestion({ ...suggestion, projectId });
         }
         if (!projectId) throw new Error("缺少目标项目。");
@@ -210,8 +203,6 @@ export class DesktopThreadBriefService {
       const stillRegistered = (): boolean => this.options.state.projects().some((project) =>
         project.id === thread.projectId && !project.missing && project.path === source.projectPath);
       if (!stillRegistered()) return false;
-      // Read the existing source directly: dataRoot/readThread would initialize
-      // runtime directories. This check must never recreate removed storage.
       const file = await resolveSessionFile(source.projectPath, thread.sessionId).catch(() => undefined);
       if (!file || file !== source.file || sessionIdFromFile(file) !== thread.sessionId) return false;
       const events = await readSessionEvents(file);
@@ -228,7 +219,6 @@ export class DesktopThreadBriefService {
       const file = await resolveSessionFile(root, sessionId).catch(() => undefined);
       if (!file || sessionIdFromFile(file) !== sessionId) continue;
       const catalog = await readSessionCatalogRecord(root, sessionId);
-      // 自动路径先看控制面时间，旧对话不能为了判断是否要摘要而先读一遍正文。
       const createdAt = catalog?.createdAt ?? (await stat(file)).birthtime.toISOString();
       if (minimumCreatedAt && createdAt < minimumCreatedAt) return undefined;
       const [events, summary] = await Promise.all([readSessionEvents(file), readSessionSummary(root, sessionId)]);
@@ -244,9 +234,6 @@ export class DesktopThreadBriefService {
   }
 }
 
-// Shared projection keeps generation and its final freshness check on the same
-// canonical active view. Unlike the model's bounded contentHash, IDs and all
-// projected text participate. Non-active events and tool-only changes do not.
 function briefSource(events: readonly SessionEvent[]): { messages: BriefThread["messages"]; fingerprint: string } {
   const nodes = sessionMessageTree(events);
   const active = activeSessionMessageIds(events, nodes);

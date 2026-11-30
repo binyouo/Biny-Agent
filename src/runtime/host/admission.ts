@@ -1,4 +1,3 @@
-/** Host 关闭开始后拒绝新工作；独立会话的正常运行不受固定数量限制。 */
 export class HostDrainingError extends Error {
   readonly code = "host_draining";
 

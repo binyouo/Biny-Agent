@@ -1,4 +1,3 @@
-/** 侧栏按钮直接调用控制器公开入口；fake clock 验证阶段切换，不替代界面人工验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { JSDOM } from "jsdom";
@@ -37,7 +36,6 @@ test("按钮展开不借道预览浮层，快速反向与预览固定均保留�
     await advance(SIDEBAR_PEEK_PINNING_MS * 2);
     assert.equal(controller.layout.mode, "collapsed", "旧定时器不能重新打开侧栏");
 
-    // 直接调用悬停意图回调，验证真实预览才使用固定过程。
     await act(() => controller.triggerHandlers.onPointerEnter({} as React.PointerEvent<HTMLElement>));
     await advance(SIDEBAR_PEEK_OPEN_DELAY_MS);
     assert.equal(controller.layout.mode, "peek");

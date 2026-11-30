@@ -4,7 +4,6 @@ import { readSessionEvents } from "./events.js";
 import { publicAssistantMessage } from "./publicMessage.js";
 import { redactSecrets } from "../utils/secrets.js";
 
-/** 按消息发生的本地日期读取原文，不把正文提到的日期当作发生时间。 */
 export async function readConversationDay(dateKey: string, options: { agentDir?: string; signal?: AbortSignal } = {}) {
   if (!/^\d{4}-\d{2}-\d{2}$/u.test(dateKey) || Number.isNaN(Date.parse(dateKey)) || new Date(dateKey).toISOString().slice(0, 10) !== dateKey) {
     throw new Error("Invalid conversation date.");
@@ -27,7 +26,6 @@ export async function readConversationDay(dateKey: string, options: { agentDir?:
   return { dateKey, conversations };
 }
 
-/** Refresh and search the rebuildable transcript index. */
 export async function searchConversationHistory(
   index: Pick<SessionSearchIndex, "refreshAll" | "search" | "grep">,
   query: string,

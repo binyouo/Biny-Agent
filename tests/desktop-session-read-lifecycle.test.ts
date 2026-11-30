@@ -28,7 +28,6 @@ function observeNextSessionRead(context: TestContext, projects: DesktopProjectSe
   const markSessionRead = projects.markSessionRead;
   context.mock.method(projects, "markSessionRead", function (this: DesktopProjectService, ...args: Parameters<DesktopProjectService["markSessionRead"]>) {
     const completion = markSessionRead.apply(this, args);
-    // 包装对象避免观测 promise 提前承接后台失败；manager 仍收到同一个原始 promise。
     observe({ completion });
     return completion;
   });
@@ -36,7 +35,6 @@ function observeNextSessionRead(context: TestContext, projects: DesktopProjectSe
 }
 
 async function waitForRead(dataRoot: string, sessionId: string, started: Promise<ObservedSessionRead>): Promise<void> {
-  // 等待指定后台写入完成后再读盘，不消费为后续元数据操作保留的 revision 映射。
   let timer: ReturnType<typeof setTimeout> | undefined;
   let expired = false;
   try {
@@ -173,7 +171,6 @@ test("reopening after another completion clears its persisted unread flag while 
   const first = await f.manager.openSession(f.project.id, f.sessionId);
   assert.equal(first.session.unread, false);
   await waitForRead(f.dataRoot, f.sessionId, read);
-  // 后台运行完成也通过这个元数据入口设置未读。
   await f.projects.updateSessionMetadata(f.project, f.sessionId, { unread: true });
   assert.equal((await readSessionCatalogRecord(f.dataRoot, f.sessionId))?.unread, true);
   const reopened = await f.manager.openSession(f.project.id, f.sessionId);
@@ -204,7 +201,6 @@ test("concurrent openings of the same catalog revision share the pending read an
   let transactions = 0;
   const exec = DatabaseSync.prototype.exec;
   context.mock.method(DatabaseSync.prototype, "exec", function (this: DatabaseSync, sql: string) {
-    // 打开会话也会预热 Host；这里只统计本会话的 catalog 写入事务。
     if (sql === "BEGIN IMMEDIATE" && this.prepare("PRAGMA database_list").get()?.file === lockDatabase) transactions++;
     return exec.call(this, sql);
   });
@@ -285,7 +281,6 @@ for (const failOlderRead of [false, true]) {
       await f.projects.updateSessionMetadata(f.project, f.sessionId, { title: "Changed in another window" });
       await f.manager.openSession(f.project.id, f.sessionId);
       const closing = f.manager.closeAll();
-      // 真实文件系统回调需要推进；最多观察 300ms 内的错误提前关闭，成功仍须等待显式释放。
       const premature = await Promise.race([closing.then(() => true), delay(300).then(() => false)]);
       release.resolve();
       await closing;

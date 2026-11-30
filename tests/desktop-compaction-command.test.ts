@@ -1,4 +1,3 @@
-/** 压缩命令的异步请求契约；真实窗口交互与视觉由用户验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { act, createElement } from "react";

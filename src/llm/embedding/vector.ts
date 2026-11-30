@@ -1,10 +1,8 @@
-// Use the intrinsic getter so proxies and altered prototypes cannot spoof the element type.
 const typedArrayTagGetter = Object.getOwnPropertyDescriptor(
   Object.getPrototypeOf(Float32Array.prototype) as object,
   Symbol.toStringTag
 )?.get;
 
-/** 向量统一在运行时边界完成有限数值校验和 L2 归一化。 */
 export function normalizeEmbedding(values: ArrayLike<number>): Float32Array {
   if (values.length === 0) throw new Error("Embedding vector cannot be empty.");
   let squaredNorm = 0;

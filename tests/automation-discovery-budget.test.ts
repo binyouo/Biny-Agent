@@ -32,7 +32,6 @@ test("owned fires retain their waiters without consuming the new discovery budge
     const original = store.claimDue(now);
     assert.equal(original.length, 32);
     const known = new Set(original.map((fire) => fire.fireId));
-    // A running fire remains in the owner's map but is excluded from recovery SQL.
     const running = store.claimFire(original[0]!.fireId);
     assert.equal(running?.status, "running");
     create("recoverable", 33, 2_000);

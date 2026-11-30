@@ -1,4 +1,3 @@
-/** 手动压缩的 Desktop 请求反馈；压缩结果仍由会话时间线呈现。 */
 import { useCallback, useRef, useState } from "react";
 import type { DesktopSlashResult } from "../../../protocol.js";
 
@@ -64,7 +63,6 @@ export function useCompactionCommand({ projectId, sessionId, execute }: {
       } catch (error) {
         const feedbackRunId = eventRunIds.current.get(key);
         setFeedback((current) => {
-          // 只保护同一 run 的取消结果，旧批次中的取消不能掩盖新压缩的失败。
           if (current.get(key)?.state.status === "cancelled" && current.get(key)?.runId === feedbackRunId) return current;
           return new Map(current).set(key, { state: error instanceof Error && error.name === "AbortError"
             ? { status: "cancelled", message: "上下文压缩已取消" }

@@ -1,6 +1,5 @@
 import Foundation
 
-/// 将一次遍历的临时引用映射到同一调用方和窗口内的元素身份。
 final class StableElementRefs<Element> {
     private struct Key: Hashable { let owner: String; let pid: Int32; let windowID: Int }
     private struct State {

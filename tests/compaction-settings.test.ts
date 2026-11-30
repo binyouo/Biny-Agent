@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-// 压缩自定义额度回归：triggerPercent 触发、条数保留、reserve 优先级、摘要模型注入与项目级覆盖解析。
 import assert from "node:assert/strict";
 import { mkdtemp, } from "node:fs/promises";
 import os from "node:os";
@@ -106,7 +105,6 @@ function userMessage(chars: number): AgentMessage {
   return { role: "user", content: "x".repeat(chars) };
 }
 
-/** 走 prepareTurn 自动触发路径，返回本轮实际压缩掉的消息数。 */
 async function autoCompactedCount(memory: ContextMemory): Promise<number> {
   const prepared = await memory.prepareTurn("继续", "");
   return prepared.compaction?.compactedMessageCount ?? 0;
@@ -114,12 +112,10 @@ async function autoCompactedCount(memory: ContextMemory): Promise<number> {
 
 async function testTriggerPercentFiresAndHolds(): Promise<void> {
   await withTempWorkspace(async (workspaceRoot) => {
-    // 阈值 80% × 4000 = 3200；~1000 token 的历史不应触发。
     const calm = makeMemory(workspaceRoot, new RecordingModel(), { triggerPercent: 0.8, keepRecentTokens: 100 });
     calm.replaceHistory([userMessage(3_000)]);
     assert.equal(await autoCompactedCount(calm), 0);
 
-    // ~4000 token 的历史超过阈值，应触发。
     const busy = makeMemory(workspaceRoot, new RecordingModel(), { triggerPercent: 0.8, keepRecentTokens: 100 });
     busy.replaceHistory([userMessage(12_000), userMessage(10)]);
     assert.ok(await autoCompactedCount(busy) > 0);
@@ -160,8 +156,6 @@ async function testActiveRunCompactsTheNextRequestCandidate(): Promise<void> {
 
 async function testExplicitReserveBeatsTriggerPercent(): Promise<void> {
   await withTempWorkspace(async (workspaceRoot) => {
-    // triggerPercent 0.5 → 阈值 2000；显式 reserve 3900 → 阈值 100。
-    // 历史低于 2000 token，但足够容纳带来源元数据的 checkpoint，只有 reserve 优先才触发。
     const memory = makeMemory(workspaceRoot, new RecordingModel(), { triggerPercent: 0.5, reserveTokens: 3_900, keepRecentTokens: 100 });
     memory.replaceHistory([userMessage(5_500), userMessage(10)]);
     assert.ok(await autoCompactedCount(memory) > 0);
@@ -191,7 +185,6 @@ async function testKeepRecentMessagesBoundsRetainedHistory(): Promise<void> {
 
 async function testSummaryModelInjection(): Promise<void> {
   await withTempWorkspace(async (workspaceRoot) => {
-    // 配置了独立摘要模型时，摘要请求只打给该模型。
     const main = new RecordingModel();
     const summarizer = new RecordingModel();
     const injected = makeMemory(workspaceRoot, main, {
@@ -206,7 +199,6 @@ async function testSummaryModelInjection(): Promise<void> {
     unknownCapacity.replaceHistory([userMessage(3_000)]);
     await assert.rejects(unknownCapacity.compact(), /input_budget/u, "独立模型缺少容量时不能套用主模型窗口");
 
-    // 缺省回退当前对话模型。
     const fallback = new RecordingModel();
     const plain = makeMemory(workspaceRoot, fallback, { keepRecentTokens: 100 });
     plain.replaceHistory([userMessage(3_000), userMessage(3_000)]);
@@ -299,7 +291,6 @@ async function testProjectedRequestControlsActiveCompaction(): Promise<void> {
 
 async function testRequestAnchorAndPersistentFailure(): Promise<void> {
   await withTempWorkspace(async (workspaceRoot) => {
-    // Given 相同 wire 候选由 provider 确认远小于本地估算，When 追加少量消息并恢复，Then 不误压缩。
     const provider = new RecordingModel();
     const options = { triggerPercent: 0.8, keepRecentTokens: 100 };
     const memory = makeMemory(workspaceRoot, provider, options);
@@ -325,7 +316,6 @@ async function testRequestAnchorAndPersistentFailure(): Promise<void> {
     restored.recordProviderUsage({});
     assert.equal(restored.shouldCompactRunContext(context), true, "无 usage 响应不能复用前一次实测");
 
-    // Given 无效 evidence 导致自动压缩失败，When 重启，Then 同一输入冷却且历史原样保留。
     let now = 1_000;
     const bad = makeMemory(workspaceRoot, new RecordingModel(checkpointSummary), { ...options, now: () => now });
     const busy = { ...context, messages: [userMessage(12_000), userMessage(12_000)] };
@@ -405,14 +395,12 @@ async function testSummaryProtocolAndVisibleSources(): Promise<void> {
       await assert.rejects(memory.compact(), /incomplete_response/u, "没有正常结束事件的正文不能被接受");
       assert.deepEqual(memory.getHistory(), history);
     }
-    // Given 中间消息未进入有界摘要输入，When 输出猜中它的真实 ID，Then 引用仍须拒绝。
     const provider = new RecordingModel(citeCheckpoint(checkpointSummary, "m10"));
     const memory = makeMemory(root, provider, { keepRecentTokens: 1 });
     memory.replaceHistory(Array.from({ length: 21 }, () => userMessage(10_000)));
     await assert.rejects(memory.compact(), /invalid_evidence/u);
     assert.doesNotMatch(JSON.stringify(provider.requests), /\[source m10 /u);
 
-    // 主模型窗口很大，摘要模型只有 4K；输入、输出与协议预留之和不能越过摘要窗口。
     const boundedProvider = new RecordingModel();
     const bounded = makeMemory(root, boundedProvider, {
       keepRecentTokens: 1,
@@ -437,7 +425,6 @@ async function testSummaryContractRepair(): Promise<void> {
   await withTempWorkspace(async (root) => {
     const history = [userMessage(12_000), userMessage(12_000)];
     const valid = citeCheckpoint(checkpointSummary);
-    // Given 正常结束但格式或来源不合约，When 用原材料修复一次，Then 只有合约通过后才能替换历史。
     for (const [response, kind] of [
       ["missing headings", "invalid_structure"],
       [checkpointSummary, "invalid_evidence"],
@@ -455,7 +442,6 @@ async function testSummaryContractRepair(): Promise<void> {
       assert.equal(memory.getPromptEpoch(), 1);
     }
 
-    // Given 第二次仍不合约，Then 保留历史、checkpoint 和 epoch，并且停止请求。
     const provider = new RecordingModel(["missing headings", citeCheckpoint(checkpointSummary, "m999"), valid]);
     const memory = makeMemory(root, provider, { keepRecentTokens: 1 });
     const previousCheckpoint = {
@@ -476,7 +462,6 @@ async function testSummaryContractRepair(): Promise<void> {
     assert.equal(memory.getPromptEpoch(), 0);
     assert.equal(memory.snapshot().compactionFailure?.kind, "invalid_evidence");
 
-    // 截断修复与契约修复共用一次机会；失败顺序不能增加第三次请求。
     for (const [responses, finishReasons, expected] of [
       [["missing headings", valid, valid], ["stop", "length", "stop"], "output_truncated"],
       [[valid, checkpointSummary, valid], ["length", "stop", "stop"], "invalid_evidence"]
@@ -513,7 +498,6 @@ async function testIndentedEvidenceContinuation(): Promise<void> {
 }
 
 function testSchemaAndProjectOverrideParsing(): void {
-  // 全局 schema：边界外拒绝，合法值通过。
   assert.throws(() => compactionSchema.parse({ enabled: true, triggerPercent: 0.3 }));
   assert.throws(() => compactionSchema.parse({ enabled: true, triggerPercent: 0.99 }));
   assert.throws(() => compactionSchema.parse({ enabled: true, keepRecentMessages: 0 }));
@@ -522,7 +506,6 @@ function testSchemaAndProjectOverrideParsing(): void {
   assert.equal(parsed.keepRecentMessages, 8);
   assert.equal(parsed.summaryModel, "kimi-k3");
 
-  // 项目级覆盖：三个新字段都能解析。
   const override = projectSettingsSchema.parse({
     context: { compaction: { triggerPercent: 0.75, keepRecentMessages: 6, summaryModel: "deepseek-v4-flash" } }
   });

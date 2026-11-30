@@ -1,5 +1,4 @@
 import { readyHostClient } from "../helpers/readyHostClient.js";
-/** CI-only real Client/JSONL harness. No host, model, process or SQLite execution. */
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import { EventEmitter } from "node:events";
@@ -76,7 +75,6 @@ export async function terminalFixture(t: TestContext) {
   const snapshots = new Map([['a', snapshot('a')], ['b', snapshot('b')], ['idle', snapshot('idle', false)]]);
   let forbiddenCalls = 0;
   const forbidden = (): never => { forbiddenCalls++; throw new Error("Real process/model/listener execution forbidden"); };
-  // Register independent cleanup before any awaited setup or connection can fail.
   t.after(async () => {
     try {
       const closed = await Promise.allSettled(clients.map(client => client.close()));
@@ -149,7 +147,6 @@ export async function terminalFixture(t: TestContext) {
     socket.destroy();
     await flush();
     if (branch === "queued") { openCircuit(); t.mock.timers.tick(300); }
-    // Observes the real circuit boundary, not a handshake timeout or private method.
     await until(() => failures.length > before, `${branch} terminal circuit consumption`);
     assert.equal(sockets.length, clients.length, "circuit stops before opening another transport");
     assert.equal(forbiddenCalls, 0);
@@ -161,9 +158,6 @@ export async function terminalFixture(t: TestContext) {
     socket.deliver({ kind: "event", hostEpoch: state.epoch, sequence: ++state.sequence, update: { snapshot: value } });
   }
   async function unchanged(): Promise<void> {
-    // There is deliberately no Host or durable run ledger in this client-only
-    // harness. Assert its observable mutation boundary; do not claim a synthetic
-    // file proves the behavior of a real ledger implementation.
     assert.equal(forbiddenCalls, 0);
     assert.deepEqual(requests.filter(frame => !["subscribe", "snapshot", "session.ensure", "run.submit", "start-interrupted", "run.inspect", "runtime.restart"].includes(frame.operation)), [],
       "no cancellation, terminal mutation or other unrequested wire operation");

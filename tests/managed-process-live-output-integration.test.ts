@@ -1,4 +1,3 @@
-/** Normal CI integration: public service/tool/projection wiring with inert OS substitutes. */
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import { mock, test } from "node:test";
@@ -19,7 +18,6 @@ await test("ProcessStatus freezes live state before stat and preserves pending m
   log.segments.push({ binding, start: 0, end: 3 });
   log.totalBytes = 3;
   (log as unknown as { settledThrough: number }).settledThrough = 3;
-  // Retained record injection avoids launching a child or writing lifecycle/config files.
   (service as unknown as { records: Map<string, unknown> }).records.set(processId, {
     snapshot, log, child: { exitCode: 0 }, stopRequested: false, outputClosed: false
   });

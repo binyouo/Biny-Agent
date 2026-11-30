@@ -1,4 +1,3 @@
-/** Actual source callbacks with VM-local hooks/events/clipboard only; no renderer imports or native clipboard. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -44,7 +43,6 @@ const exportToken = helper.modifiers?.find(modifier => modifier.kind === ts.Synt
 assert.ok(exportToken);
 const helperCode = stripTypeScriptTypes(helperSource.slice(0, exportToken.getStart(helperAst)) + helperSource.slice(exportToken.end), { mode: "strip" });
 
-// Phase tagging below relies on the reviewed fallback remaining synchronous.
 const fallbackStart = helperSource.indexOf('document.createElement("textarea")');
 assert.ok(fallbackStart >= 0);
 function checkFallbackSync(node: ts.Node): void {

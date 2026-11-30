@@ -1,4 +1,3 @@
-/** 搜索替换输入：先精确匹配，再容忍换行和行内空白差异；歧义不静默选第一个位置。 */
 export function applyStringEdit(content: string, oldString: string, newString: string, replaceAll = false): { content: string; firstChangedLine: number; replacements: number } {
   if (!oldString) throw new Error("old_string must not be empty. Use Write to create a file.");
   if (oldString === newString) throw new Error("old_string and new_string are identical.");
@@ -10,7 +9,6 @@ export function applyStringEdit(content: string, oldString: string, newString: s
     spans.push({ start, end: start + oldString.length });
     offset = start + oldString.length;
   }
-  // A single non-overlapping match can still hide another valid starting position.
   if (!replaceAll && spans.length === 1 && content.indexOf(oldString, spans[0]!.start + 1) >= 0) {
     throw new Error("old_string matches overlapping locations. Provide more context or set replace_all.");
   }
@@ -22,7 +20,6 @@ export function applyStringEdit(content: string, oldString: string, newString: s
     const needle = oldString.replaceAll("\r\n", "\n").split("\n");
     const trailingNewline = needle.at(-1) === "";
     if (trailingNewline) needle.pop();
-    // 只容忍完整行片段的格式漂移，不能靠首尾锚点猜测中间内容。
     const normalizers = [
       (line: string) => line.replace(/\r$/u, ""),
       (line: string) => line.trim(),
@@ -33,7 +30,6 @@ export function applyStringEdit(content: string, oldString: string, newString: s
         if (!needle.every((line, delta) => normalize(lines[index + delta]!) === normalize(line))) continue;
         const last = index + needle.length - 1;
         if (trailingNewline && last === lines.length - 1) continue;
-        // 文件开头的 BOM 只有在 old_string 显式包含它时才属于替换范围。
         const start = starts[index]! + (index === 0 && content.startsWith("\uFEFF") && !oldString.startsWith("\uFEFF") ? 1 : 0);
         spans.push({ start, end: starts[last]! + (trailingNewline ? lines[last]!.length + 1 : lines[last]!.replace(/\r$/u, "").length) });
       }

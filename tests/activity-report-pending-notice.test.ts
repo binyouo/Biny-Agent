@@ -1,4 +1,3 @@
-/** REST 日报保留已保存但未分析的会话提示，不能把待分析记录显示为空白的一天。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";

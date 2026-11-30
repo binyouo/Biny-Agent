@@ -1,4 +1,3 @@
-/** 侧栏的上下文边界和只读任务契约，覆盖长输入与多行问题。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildInspectorTask } from "../src/desktop/inspectorTask.js";

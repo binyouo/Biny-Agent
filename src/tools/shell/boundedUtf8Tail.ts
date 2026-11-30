@@ -1,12 +1,5 @@
 import { Buffer } from "node:buffer";
 
-/** Bounded UTF-8 tail storage for decoded shell output.
- * Equivalence to appendCappedToLimit requires independently well-formed UTF-16
- * chunks, as supplied by StringDecoder and ASCII diagnostics. For out-of-contract
- * lone surrogates, Buffer.from replaces them per chunk with U+FFFD; it does not
- * preserve them or pair surrogates across chunks as the old helper might.
- * This is deliberately not a replacement contract for public appendCapped.
- */
 export class BoundedUtf8Tail {
   static readonly blockBytes = 16 * 1024;
   private readonly blocks: Buffer[] = [];
@@ -15,7 +8,6 @@ export class BoundedUtf8Tail {
   private backingBytes = 0;
 
   constructor(readonly limitBytes: number) {
-    // Match the positive limit contract at runShellCommand's validation boundary.
     if (!Number.isSafeInteger(limitBytes) || limitBytes < 1 || limitBytes > 8 * 1024 * 1024) {
       throw new RangeError("Output tail limit must be an integer in [1, 8 MiB].");
     }
@@ -27,7 +19,6 @@ export class BoundedUtf8Tail {
 
   append(chunk: string): void {
     if (chunk.length === 0) return;
-    // Encode only new code units. This temporary Buffer is never retained.
     const input = Buffer.from(chunk, "utf8");
     let offset = Math.max(0, input.length - this.limitBytes);
     const count = input.length - offset;
@@ -55,8 +46,6 @@ export class BoundedUtf8Tail {
       position = (position + copied) % this.limitBytes;
     }
     this.length += count;
-    // Trim only at the append boundary, exactly like appendCappedToLimit.
-    // At most three continuation bytes of a valid UTF-8 sequence are skipped.
     while (this.length > 0 && (this.at(this.head) & 0xc0) === 0x80) {
       this.head = (this.head + 1) % this.limitBytes;
       this.length -= 1;

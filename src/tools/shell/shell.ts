@@ -37,9 +37,7 @@ export function shellGuidance(shell: ShellPlan): string {
 
 export function shellCommandInvocation(shell: ShellPlan, command: string, env: NodeJS.ProcessEnv = process.env): { executable: string; args: string[]; env?: NodeJS.ProcessEnv; shell?: string } {
   if (shell.kind === "posix") return { executable: shell.executable, args: ["-c", command] };
-  // cmd 的 /s /c 引用规则由 Node 处理，不能用普通 argv 的反斜杠转义拼接。
   if (shell.kind === "cmd") return { executable: command, args: [], shell: shell.executable };
-  // 独立 ScriptBlock 保留 using 等脚本头语法；显式设置 UTF-8 并保留原生命令的退出码。
   const script = [
     "$__binyUtf8 = [System.Text.UTF8Encoding]::new($false)",
     "[Console]::OutputEncoding = $__binyUtf8",

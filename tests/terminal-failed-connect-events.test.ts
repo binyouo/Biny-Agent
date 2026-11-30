@@ -1,4 +1,3 @@
-/** Real TerminalView with inert PTY, terminal renderer and DOM layout boundaries. */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test } from "node:test";

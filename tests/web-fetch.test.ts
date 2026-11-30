@@ -38,7 +38,6 @@ async function main(): Promise<void> {
   console.log("web fetch tests passed");
 }
 
-/** 私网、环回、云元数据、IPv4-mapped IPv6 都必须被判定为不可抓取。 */
 function testBlockedAddressClassification(): void {
   for (const address of [
     "127.0.0.1", "0.0.0.0", "10.1.2.3", "172.16.0.1", "172.31.255.255",
@@ -67,7 +66,6 @@ async function testUrlPolicyRefusesInternalTargets(): Promise<void> {
     }),
     /unique local/
   );
-  // 明确开启后才放行本机，用于抓本地开发服务。
   await assertFetchableUrl(new URL("http://127.0.0.1:8080/x"), { allowPrivateNetwork: true });
 }
 
@@ -82,7 +80,6 @@ function testHtmlExtraction(): void {
   assert.equal(/- one/.test(text), true);
 }
 
-/** 网页阅读优先给正文，站点导航、页脚和推荐列表不应淹没文章内容。 */
 async function testFetchExtractsArticleInsteadOfPageChrome(): Promise<void> {
   const article = "The central claim is supported by the evidence in this report. ".repeat(16);
   const html = `<html><head><title>Example News — Site</title></head><body>
@@ -101,7 +98,6 @@ async function testFetchExtractsArticleInsteadOfPageChrome(): Promise<void> {
   });
 }
 
-/** Readability 不认为是文章的短页面仍由简单文本转换保留。 */
 async function testFetchKeepsShortNonArticleHtmlReadable(): Promise<void> {
   const html = "<html><head><title>Service notice</title></head><body><h1>Maintenance</h1><p>Back at 18:00 UTC.</p></body></html>";
   await withFetch(async () => new Response(html, { status: 200, headers: { "content-type": "text/html" } }), async () => {
@@ -130,8 +126,6 @@ async function testFetchesTextAndPages(): Promise<void> {
   });
 }
 
-
-/** The real tool must preserve Unicode after decoding, including its default page boundary. */
 async function testFetchPreservesUnicodePages(): Promise<void> {
   for (const fixture of [
     { text: "a".repeat(23_999) + "😀Z", length: undefined },
@@ -179,7 +173,6 @@ async function testFetchPreservesUnicodePages(): Promise<void> {
   });
 }
 
-/** 跳转必须逐跳校验：一次跳到元数据地址就能读到云实例凭证。 */
 async function testRedirectToInternalTargetIsRefused(): Promise<void> {
   await withFetch(async (input) => {
     const url = String(input);
@@ -193,7 +186,6 @@ async function testRedirectToInternalTargetIsRefused(): Promise<void> {
   });
 }
 
-/** Content-Length 可以撒谎，收口必须按实际读到的字节数。 */
 async function testByteLimitTruncatesInsteadOfHanging(): Promise<void> {
   await withFetch(async () => new Response("x".repeat(50_000), {
     status: 200,
@@ -256,7 +248,6 @@ async function testBrowserFetchPropagatesByteLimitTruncation(): Promise<void> {
   }
 }
 
-/** Desktop 提供的是已渲染 HTML；正文提取应与直接 HTTP 的输出契约一致。 */
 async function testBrowserFetchExtractsRenderedArticle(): Promise<void> {
   const directory = await mkdtemp(path.join(os.tmpdir(), "biny-web-fetch-rendered-"));
   const socketPath = path.join(directory, "browser.sock");
@@ -300,7 +291,6 @@ async function testBrowserFetchExtractsRenderedArticle(): Promise<void> {
   }
 }
 
-/** HTTP 错误分支也必须取消响应体，否则未消费的流会挂到 GC。 */
 async function testErrorResponseBodyIsCancelled(): Promise<void> {
   let captured: Response | undefined;
   await withFetch(async () => {
@@ -313,7 +303,6 @@ async function testErrorResponseBodyIsCancelled(): Promise<void> {
   assert.equal(captured?.bodyUsed, true);
 }
 
-/** Cookie 必须按每一跳的域名重新匹配，不能把 example.com 的登录态带到 example.org。 */
 async function testFetchUsesOnlyMatchingCookiesPerRedirect(): Promise<void> {
   const directory = await mkdtemp(path.join(os.tmpdir(), "biny-web-fetch-cookies-"));
   const jarPath = path.join(directory, "cookies.json");

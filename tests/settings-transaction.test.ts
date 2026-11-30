@@ -314,9 +314,7 @@ class FailJournalDeleteTransaction extends DesktopSettingsTransaction {
 }
 
 class KeepJournalTransaction extends DesktopSettingsTransaction {
-  protected override async deleteJournal(): Promise<void> {
-    // 测试需要检查提交中的 journal；模拟进程在清理前退出。
-  }
+  protected override async deleteJournal(): Promise<void> {}
 }
 
 class FailPreferenceRollbackEvidenceTransaction extends DesktopSettingsTransaction {
@@ -397,8 +395,6 @@ async function testChatParamsOnlySaveCommits(): Promise<void> {
   await withFixture(async ({ state, agents }) => {
     const transaction = new DesktopSettingsTransaction(state, agents);
     const initial = await transaction.snapshot("project");
-    // 只改聊天采样参数时也必须真正提交：appliedFields 漏掉 chatParams 会让保存
-    // 以「无字段变更」提前返回，配置永远落不了盘。
     const result = await transaction.save("project", {
       expectedPreferenceRevision: initial.preferenceRevision,
       expectedConfigRevision: initial.configRevision,
@@ -490,10 +486,6 @@ async function testModelProfilesCommitAndRollback(): Promise<void> {
   });
 }
 
-/**
- * 模型批量写入的入参边界：一次「全选」能放下整个聚合目录，同时仍挡住异常大的输入；
- * 目录声明的大输出额度（旧 384,000 上限会拒掉 1,800,000）可以落盘。
- */
 function testSettingsSaveInputBoundsModelBatch(): void {
   const upsert = (index: number, maxOutputTokens?: number) => ({
     alias: `gateway-model-${String(index)}`,
@@ -530,8 +522,6 @@ function testSettingsSaveInputBoundsModelBatch(): void {
 }
 
 function testSettingsSaveInputAcceptsCompactionAndChatParams(): void {
-  // 渲染层 saveInput 每次都会带上 compaction/chatParams 键（未修改时值为 undefined 但键名
-  // 保留）；strict schema 缺这两个字段时会把所有设置保存拒之门外。
   const base = {
     expectedPreferenceRevision: 0,
     expectedConfigRevision: "config:0",
@@ -556,7 +546,6 @@ function testSettingsSaveInputAcceptsCompactionAndChatParams(): void {
   assert.equal(parsed.compaction?.enabled, false);
   assert.equal(parsed.chatParams?.temperature, 0.4);
   assert.equal(parsed.chatParams?.maxOutputTokens, 8_192);
-  // strict 语义不变：未知键仍然拒绝。
   assert.throws(() => settingsSaveInputSchema.parse({ ...base, unknownField: 1 }));
 }
 
@@ -772,7 +761,6 @@ async function testRecoveryRequiredAndRestartRecovery(): Promise<void> {
     assert.equal(failed.status, "recovery_required");
     assert.equal((await transaction.snapshot("project")).pendingRecovery?.journalId, failed.journalId);
 
-    // 模拟重启前底层补偿终于完成；pending+before 与已记录的偏好补偿证据足以安全收尾。
     agents.config = structuredClone(defaultConfig);
     agents.configRevision = "config:0";
     agents.rollbackConfigFails = false;
@@ -819,7 +807,6 @@ async function testCrashAfterConfigBeforeChatIsCompensatedOnRestart(): Promise<v
     assert.equal(journal.segments.config.state, "committed");
     assert.equal(journal.segments.chatMetadata.state, "pending");
     assert.ok(journal.recoveryPayload, "cross-segment transactions retain a recovery payload");
-    // 旧日志可携带已废弃的配色字段，恢复仍只比较和补偿明暗与字体。
     Object.assign(journal.segments.preferences.before, { appearancePreference: { lightTheme: "win98" } });
     Object.assign(journal.segments.preferences.after, { appearancePreference: { darkTheme: "longhorn-dark" } });
     await fs.writeFile(state.settingsTransactionJournalPath(), `${JSON.stringify(journal)}\n`, "utf8");
@@ -835,7 +822,6 @@ async function testCrashAfterConfigBeforeChatIsCompensatedOnRestart(): Promise<v
     assert.equal(agents.configRevision, journal.segments.config.targetRevision, "unsafe payload binding must be fail-closed");
     await fs.unlink(hardlink);
 
-    // 不释放旧 commitSettingsChat 的屏障，等价于进程在 config journal 落盘后被终止。
     const interruptedRecovery = new FailPreferenceRollbackEvidenceTransaction(state, agents);
     const interrupted = await interruptedRecovery.snapshot("project", "session");
     assert.equal(interrupted.pendingRecovery?.journalId, journal.id);

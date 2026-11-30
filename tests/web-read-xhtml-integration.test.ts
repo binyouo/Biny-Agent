@@ -1,6 +1,3 @@
-/** CI-only integration: real XHTML JSDOM, service/socket and WebFetch extraction.
- * The existing helper supplies innerText through textContent, not Chromium layout.
- */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { browserPageFixture } from "./helpers/browserPageFixture.js";
@@ -32,7 +29,6 @@ test("XHTML remains escaped markup through browser reads and literal text after 
   assert.equal(raw.title, undefined);
   assert.equal(raw.truncatedAtByteLimit, false);
 
-  // Rendered text is eight ASCII bytes, while selected markup exceeds this cap.
   const bounded = await page.read(undefined, 80);
   assert.equal(bounded.body, bounded.html);
   assert.equal(bounded.truncatedAtByteLimit, true);

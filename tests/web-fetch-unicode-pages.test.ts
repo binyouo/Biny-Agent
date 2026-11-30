@@ -5,8 +5,6 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Extract only the actual synchronous pagination tail. No product module import,
-// tool construction, URL parsing, network, browser, cookie or HTML operation runs.
 const root = process.env.BINY_WEB_PAGE_SOURCE_ROOT ?? process.cwd();
 const file = process.env.BINY_WEB_PAGE_BASELINE ?? path.join(root, "src/tools/web/fetch.ts");
 const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -48,7 +46,6 @@ for (const statement of tail.slice(0, -1)) {
     assert.ok(ts.isIdentifier(name) && ["text", "offset", "length", "end", "content", "truncatedAtByteLimit"].includes(name.text));
   }
 }
-// Both existing fetch branches and HTML/plain-text extraction precede the tail.
 const readable = one(statements.slice(0, start).filter((node): node is ts.VariableStatement =>
   ts.isVariableStatement(node) && node.declarationList.declarations.some(declaration =>
     ts.isIdentifier(declaration.name) && declaration.name.text === "readable")), "readable producer");

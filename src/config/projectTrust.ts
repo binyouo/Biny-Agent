@@ -1,11 +1,3 @@
-/**
- * 项目信任记录。
- *
- * 工作区里的 `.biny` 随仓库一起进入本机，不能等同于用户本人的配置。其中会在权限检查之外
- * 执行命令或放宽隔离的内容——诊断命令、关闭沙箱或开放网络、选择外部 runtime 的项目子代理——
- * 只有用户对当前内容执行 `biny config trust` 后才生效。记录的是内容指纹，内容变化后需要重新
- * 确认；记录保存在全局配置目录，不写进工作区。其余项目设置不受信任状态影响。
- */
 import { createHash, randomBytes } from "node:crypto";
 import { constants, promises as fs } from "node:fs";
 import path from "node:path";
@@ -30,10 +22,8 @@ const trustFileSchema = z.object({
 
 type TrustFile = z.infer<typeof trustFileSchema>;
 
-/** 需要信任才生效的项目设置片段。 */
 export type SensitiveProjectSettings = Pick<ProjectSettings, "diagnostics" | "sandbox">;
 
-/** 选择外部 runtime 的项目子代理；它们不经过 Biny 的权限检查与 denyPaths。 */
 export type ProjectTrustAgent = Pick<SubagentDefinition, "name" | "description" | "prompt" | "tools" | "model" | "runtime" | "isolation" | "path">;
 
 export interface ProjectTrustMaterial {
@@ -41,11 +31,6 @@ export interface ProjectTrustMaterial {
   agents: ProjectTrustAgent[];
 }
 
-/**
- * 拆出需要信任的项目设置。诊断只要会启用检查（enabled、autoDetect 或任何命令）就整体需要
- * 信任；沙箱只有关闭隔离或开放网络需要信任，收紧隔离的值始终生效。
- * 拆分结果直接参与 deepMerge，未出现的字段必须省略而不是写成 undefined。
- */
 export function splitProjectSettingsByTrust(settings: ProjectSettings): { safe: ProjectSettings; sensitive?: SensitiveProjectSettings } {
   const { diagnostics, sandbox, ...rest } = settings;
   const safe: ProjectSettings = rest;
@@ -68,12 +53,10 @@ export function splitProjectSettingsByTrust(settings: ProjectSettings): { safe: 
   return { safe, sensitive: Object.keys(sensitive).length ? sensitive : undefined };
 }
 
-/** 项目子代理是否由项目文件自己选择了外部 runtime；未声明时沿用用户全局设置，无需信任。 */
 export function projectAgentNeedsTrust(definition: Pick<SubagentDefinition, "scope" | "runtime">): boolean {
   return definition.scope === "project" && definition.runtime !== undefined && definition.runtime !== "builtin";
 }
 
-/** 指纹覆盖会影响外部 worker 行为的全部定义内容，包括正文提示词。 */
 function agentFingerprint({ name, description, prompt, tools, model, runtime, isolation }: ProjectTrustAgent): string {
   return fingerprint({ name, description, prompt, tools, model, runtime, isolation });
 }
@@ -82,7 +65,6 @@ function fingerprint(value: unknown): string {
   return createHash("sha256").update(stableJson(value)).digest("hex");
 }
 
-/** 只保留已信任的项目设置；未信任的敏感片段原样返回，供诊断说明。 */
 export async function trustedProjectSettings(
   workspaceRoot: string,
   settings: ProjectSettings,
@@ -100,7 +82,6 @@ export async function isProjectAgentTrusted(workspaceRoot: string, agent: Projec
   return entry?.agents[agent.name] === agentFingerprint(agent);
 }
 
-/** 工作区当前需要信任的内容；agentPaths 来自全局配置，项目设置不能修改它。 */
 export async function currentProjectTrustMaterial(workspaceRoot: string, agentPaths: string[]): Promise<ProjectTrustMaterial> {
   const { sensitive } = splitProjectSettingsByTrust(await loadProjectSettings(workspaceRoot));
   const definitions = await loadSubagentDefinitions({ workspaceRoot, projectPaths: agentPaths });
@@ -109,7 +90,6 @@ export async function currentProjectTrustMaterial(workspaceRoot: string, agentPa
   return { settings: sensitive, agents };
 }
 
-/** 当前内容中尚未被信任、因此不会生效的部分。 */
 export async function untrustedProjectMaterial(workspaceRoot: string, agentPaths: string[], configRoot = globalConfigDir()): Promise<ProjectTrustMaterial> {
   const material = await currentProjectTrustMaterial(workspaceRoot, agentPaths);
   if (!material.settings && !material.agents.length) return material;
@@ -120,7 +100,6 @@ export async function untrustedProjectMaterial(workspaceRoot: string, agentPaths
   };
 }
 
-/** 用当前内容替换该工作区的信任记录；之前信任过但已不存在的内容随之失效。 */
 export async function recordProjectTrust(workspaceRoot: string, material: ProjectTrustMaterial, configRoot = globalConfigDir()): Promise<void> {
   assertTestStatePathIsolated(configRoot);
   const workspace = await fs.realpath(path.resolve(workspaceRoot));
@@ -145,7 +124,6 @@ async function readWorkspaceTrust(workspaceRoot: string, configRoot: string): Pr
   return (await readTrustFile(configRoot))?.workspaces[workspace];
 }
 
-/** 记录缺失即未信任；记录损坏时报错而不是当作未信任，避免用户不知道信任为何失效。 */
 async function readTrustFile(configRoot: string): Promise<TrustFile | undefined> {
   const filePath = path.join(configRoot, PROJECT_TRUST_FILE);
   let raw: string;

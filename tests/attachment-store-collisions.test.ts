@@ -185,7 +185,6 @@ for (const code of ["EACCES", "ENOSPC", "EIO", undefined]) {
     const failure = Object.assign(new Error("injected write failure"), { code });
     const writeFile = fs.writeFile;
     const writes = t.mock.method(fs, "writeFile", async (...args: Parameters<typeof fs.writeFile>) => {
-      // A late write failure may leave a partial file. This change must not delete it.
       if (code === "EIO") await writeFile(args[0], "partial", args[2]);
       throw failure;
     });
@@ -222,7 +221,6 @@ test("saveAttachment does not retry name-generation errors", async (t) => {
   assert.equal(random.mock.callCount(), 1);
   assert.deepEqual(await fs.readdir(f.directory), []);
 });
-
 
 test("new internal filenames fold consecutive dots while metadata retains its display name and strict read boundary", async (t) => {
   const f = await fixture(t);

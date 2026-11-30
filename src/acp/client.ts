@@ -43,7 +43,6 @@ export function acpMcpServers(config: AgentConfig, launch: AcpConfig, mode = con
   });
 }
 
-/** 一个实例只拥有一个项目中的一个外部会话，不共享进程或自动重放请求。 */
 export class AcpClient {
   private child?: ChildProcessWithoutNullStreams;
   private connection?: ClientConnection;
@@ -80,7 +79,6 @@ export class AcpClient {
       if (process.env[source] === undefined) throw new Error(`ACP 环境变量 ${source} 未设置。`);
       env[name] = process.env[source];
     }
-    // Electron 主进程不能把启动模式或调试注入传给外部运行时。
     delete env.ELECTRON_RUN_AS_NODE;
     delete env.NODE_OPTIONS;
     const mcpServers = this.options.mcpServers ?? [];
@@ -124,7 +122,6 @@ export class AcpClient {
     }));
     const connection = client({ name: "biny" })
       .onNotification("session/update", ({ params }) => {
-        // Cancellation revokes permission, but final updates can precede the cancelled response.
         if (this.connection === connection && params.sessionId === this.info?.sessionId) {
           if (params.update.sessionUpdate === "config_option_update") this.info = { ...this.info, ...configInfo(params.update.configOptions) };
           this.onUpdate?.(params);
@@ -145,8 +142,6 @@ export class AcpClient {
       : "ACP 启动失败，请检查命令和执行权限。")));
     child.on("exit", (code, exitSignal) => {
       let failure = new Error(`ACP 进程已退出 (${String(code ?? exitSignal)})。`);
-      // close() owns its own exit cleanup after clearing this.child. A spontaneous
-      // exit still owns this group: finish it now, never from a later close().
       if (this.child === child && process.platform !== "win32" && child.pid) {
         try { process.kill(-child.pid, "SIGKILL"); }
         catch (error) {
@@ -317,7 +312,6 @@ function sessionInfo(sessionId: string, response: unknown): AcpSessionInfo {
 
 function configInfo(options?: SessionConfigOption[] | null): Partial<AcpSessionInfo> {
   if (options == null) return {};
-  // Present configOptions is a complete snapshot, not a patch of the previous selectors.
   const result: Partial<AcpSessionInfo> = { models: [], modes: [], currentModel: undefined, currentMode: undefined,
     modelConfigId: undefined, modeConfigId: undefined };
   for (const option of options) {

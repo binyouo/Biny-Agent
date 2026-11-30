@@ -1,8 +1,3 @@
-/**
- * Runtime Host 客户端发现与候选选举。
- *
- * 连接、启动和接管属于客户端控制面；具体 socket 请求由 RuntimeHostClient 负责。
- */
 import type { ChildProcess } from "node:child_process";
 import path from "node:path";
 import { RuntimeHostClient } from "./client.js";
@@ -55,8 +50,6 @@ export async function connectRuntimeHost(
     });
     if (identityMatches) return client;
     try {
-      // 已连接的 owner 来自另一个配置环境时，先通过只读 snapshot 确认空闲，
-      // 再沿同一 endpoint 完成接管，保证运行账本始终只有一个 writer。
       await client.restartOwner();
       return client;
     } catch (error) {
@@ -88,8 +81,6 @@ export async function connectOrSpawnRuntimeHostWithOwnership(
     const spawned = await spawnRuntimeHost(persistenceRoot, options);
     return { client: spawned.client, spawnedProcess: spawned.process };
   } catch (error) {
-    // 两个 surface 同时启动时，另一个可能刚拿到 Host lock。失败后再 attach 一次，
-    // 避免把正常的 owner 竞争误报成 Desktop 初始化失败。
     const raced = await connectRuntimeHost(persistenceRoot, {
       clientId: options.clientId,
       surface: options.surface,
@@ -125,8 +116,6 @@ export async function spawnRuntimeHost(
 }
 
 export async function findLatestInterruptedSession(persistenceRoot: string): Promise<string | undefined> {
-  // Runtime Host 可能是当前工作区第一次启动；在扫描 session 之前先建立全局
-  // session 目录，否则 `resumeInterrupted` 会在空工作区被不存在的目录阻断。
   await ensureAgentDirs(persistenceRoot);
   const summaries = await listSessionSummaries(persistenceRoot);
   for (const summary of summaries) {

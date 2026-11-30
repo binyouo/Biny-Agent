@@ -1,4 +1,3 @@
-/** JSONL 按帧限制字节数；socket 必须先 setEncoding("utf8")，由 Node 保留跨 chunk 的 UTF-8 字符。 */
 import { runtimeHostMaxFrameBytes } from "./protocol.js";
 
 export class RuntimeHostFrameDecoder {

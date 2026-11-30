@@ -1,6 +1,5 @@
 import { removeTestRoot } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** 自动贡献的事实属于其工作区：召回、自动判重/删除/清理与 Sleep 合并都不能跨工作区。 */
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -47,7 +46,6 @@ async function fixture() {
       })();
     }
   });
-  // 候选搜索桩不做任何过滤，模拟忽略工作区参数的旧版记忆服务；范围必须仍由调用方复核。
   const memory = new LocalMemory(root, () => model, undefined, 3, undefined, undefined, undefined,
     async (_query, options) => { searches.push(options); return [...candidates]; });
   return {
@@ -112,7 +110,6 @@ test("the workspace scope survives update, archive and restore", async () => {
 test("automatic recall injects global and same-workspace facts but not another workspace's facts", async () => {
   const facts = [fact("global", "GLOBAL_FACT"), fact("own", "OWN_WORKSPACE_FACT", "workspace-a"), fact("other", "OTHER_WORKSPACE_FACT", "workspace-b")];
   const retriever: Pick<SemanticMemoryRetriever, "retrieve"> = {
-    // 与真实检索一致：范围过滤先于 top-K。
     retrieve: async (_input, _paths, options) => ({
       matches: facts.filter(({ entry }) => options?.allowEntry?.(entry) ?? true), storeRevision: 1, report: { omitted: [] }
     })
@@ -147,7 +144,6 @@ test("Sleep never merges facts from different workspaces", async () => {
     for (const entry of [sameA, sameB, nearA, nearB]) {
       assert.equal((await f.memory.getEntry(entry.id, { activeOnly: true }))?.id, entry.id, `${entry.workspaceId} keeps "${entry.content}"`);
     }
-    // 对照：同一工作区的同文事实仍会被精确去重，证明上面的保留来自工作区边界。
     const duplicate = (await f.memory.writeEntry({ content: "Deploys go through the release branch.", workspaceId: "workspace-a" })).entry!;
     await maintenance.runMemoryMaintenance({}, { findSimilarPairs: async () => ({ examined: 0, pairs: [] }) });
     const remaining = await Promise.all([sameA, duplicate].map(async (entry) => await f.memory.getEntry(entry.id, { activeOnly: true })));
@@ -185,7 +181,6 @@ test("the memory owner applies the workspace scope before ranking similar facts"
   const agentDir = path.join(root, "agent");
   const previous = process.env[BINY_AGENT_DIR_ENV];
   process.env[BINY_AGENT_DIR_ENV] = agentDir;
-  // 所有文本得到同一向量：任何差异只能来自范围过滤，不来自相似度排名。
   const embeddings = createServer(async (request, response) => {
     let body = "";
     for await (const chunk of request) body += String(chunk);

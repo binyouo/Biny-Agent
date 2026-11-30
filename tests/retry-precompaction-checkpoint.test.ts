@@ -300,7 +300,6 @@ async function fixture(t: TestContext) {
       const text = summary ? checkpointText() : `ANSWER_${state.requests.length}`;
       return (async function* (): AsyncGenerator<ModelStreamEvent> {
         yield { type: "text-delta", text };
-        // Unknown measured usage keeps the normal estimated preparation path reachable.
         yield { type: "finish", reason: "stop" };
       })();
     }

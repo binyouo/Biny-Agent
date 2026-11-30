@@ -1,10 +1,3 @@
-/**
- * Runtime Host 的 session → runtime 注册表。
- *
- * Host 仍然是 workspace 级单例，但 AgentSession 是 session 级资源。注册表负责
- * 保证同一个 session 不会并发创建两份 runtime，并把每个 runtime 的事件交回 Host
- * 做全局 sequence 和按 session 扇出。
- */
 import { randomUUID } from "node:crypto";
 import type { AgentRuntimeUpdate, InteractiveRuntimeSnapshot } from "../agentEvents.js";
 import type { CommandRuntime } from "../CommandRuntime.js";
@@ -24,7 +17,6 @@ export interface ManagedSessionRuntime {
 export interface SessionRuntimeRegistryOptions {
   readonly createRuntime: RuntimeHostFactory;
   readonly sessionRuntimeCacheTarget?: number;
-  /** 有外部 writer claim 的 session 仍是用户正在使用的资源，不能被 LRU 静默驱逐。 */
   canEvict?(entry: ManagedSessionRuntime): boolean;
   onUpdate(update: AgentRuntimeUpdate, managed: ManagedSessionRuntime): void;
 }
@@ -32,7 +24,6 @@ export interface SessionRuntimeRegistryOptions {
 export class SessionRuntimeRegistry {
   private readonly entries = new Map<string, ManagedSessionRuntime>();
   private readonly initializations = new Map<string, Promise<ManagedSessionRuntime>>();
-  /** 将正在创建的会话计入缓存需求，提前尝试回收空闲实例；不作为准入上限。 */
   private readonly reservations = new Set<string>();
   private readonly sessionRuntimeCacheTarget: number;
   private readonly primaryEntry: ManagedSessionRuntime;
@@ -95,7 +86,6 @@ export class SessionRuntimeRegistry {
     }
   }
 
-  /** 创建一个新 session；显式 sessionId 由调用方传入以便先建立 worktree。 */
   async createFresh(factoryOptions?: RuntimeHostFactoryOptions): Promise<ManagedSessionRuntime> {
     if (this.closed) throw new Error("Runtime Host session registry is closed.");
     const sessionId = factoryOptions?.sessionId ?? randomUUID();
@@ -113,7 +103,6 @@ export class SessionRuntimeRegistry {
     await entry.runtime.close();
   }
 
-  /** 替换一个已存在的 runtime；replacement 必须继续绑定同一个 session。 */
   async replace(sessionId: string, host: { runtime: InteractiveRuntimeHandle; commands: CommandRuntime }): Promise<ManagedSessionRuntime> {
     if (this.closed) {
       await host.runtime.close();
@@ -121,8 +110,6 @@ export class SessionRuntimeRegistry {
     }
     const actualSessionId = host.runtime.getSnapshot().info.sessionId;
     const current = this.entries.get(sessionId);
-    // 新聊天由 createFresh() 负责；replacement 只能刷新同一 session 的资源，避免
-    // 注册表把一个 runtime 的 session 改名后接到另一条会话上。
     if (actualSessionId !== sessionId) {
       await host.runtime.close();
       throw new Error(`Replacement runtime session ${actualSessionId} does not match ${sessionId}.`);
@@ -135,8 +122,6 @@ export class SessionRuntimeRegistry {
       throw new Error(`Runtime session ${actualSessionId} is already registered.`);
     }
 
-    // Publish the replacement before yielding, for secondary sessions as well
-    // as primary ones. Shutdown must always see the newly owned instance.
     const previous = current.runtime;
     current.unsubscribe();
     current.runtime = host.runtime;
@@ -160,7 +145,6 @@ export class SessionRuntimeRegistry {
     }
   }
 
-  /** 删除主 session 前轮换主 runtime；这是删除语义，不与普通 restart 混用。 */
   async replacePrimary(host: { runtime: InteractiveRuntimeHandle; commands: CommandRuntime }): Promise<ManagedSessionRuntime> {
     if (this.closed) {
       await host.runtime.close();
@@ -206,7 +190,6 @@ export class SessionRuntimeRegistry {
         entry.unsubscribe();
         await entry.runtime.close();
       }));
-      // 工厂返回的晚到实例由 create 关闭；它确认清理前不能释放 owner。
       await Promise.allSettled([...this.initializations.values(), ...this.retirements]);
       this.entries.clear();
       const failures = [...results.filter(result => result.status === "rejected").map(result => result.reason), ...this.cleanupFailures];
@@ -215,13 +198,11 @@ export class SessionRuntimeRegistry {
     return await this.closePromise;
   }
 
-  /** 只回收 idle、非主 runtime；返回实际回收的 sessionId。 */
   async evictIdle(requiredFreeSlots = 1): Promise<string[]> {
     const candidates = this.list()
       .filter((entry) => {
         if (entry.primary) return false;
         const snapshot = entry.runtime.getSnapshot();
-        // 暂停后待发消息仍只在内存中；自动回收不能丢掉用户保留的队列。
         return !runtimeIsBusy(snapshot) && !snapshot.queuedMessages?.length
           && (this.options.canEvict?.(entry) ?? true);
       })
@@ -229,7 +210,6 @@ export class SessionRuntimeRegistry {
     const evicted: string[] = [];
     for (const entry of candidates) {
       if (evicted.length >= Math.max(0, requiredFreeSlots)) break;
-      // 关闭上一个实例期间可能有新请求进入；重新确认候选仍空闲且没有新的使用者。
       if (this.entries.get(entry.sessionId) !== entry) continue;
       const snapshot = entry.runtime.getSnapshot();
       if (runtimeIsBusy(snapshot) || snapshot.queuedMessages?.length
@@ -243,7 +223,6 @@ export class SessionRuntimeRegistry {
   private async create(sessionId: string, factoryOptions?: RuntimeHostFactoryOptions): Promise<ManagedSessionRuntime> {
     const existing = this.entries.get(sessionId);
     if (existing) return existing;
-    // 缓存目标只触发尽力回收；忙碌、被 claim 或有在途操作的会话不能驱逐，也不能挡住新聊天。
     const occupiedSlots = this.entries.size + this.reservations.size;
     if (occupiedSlots > this.sessionRuntimeCacheTarget) {
       await this.evictIdle(occupiedSlots - this.sessionRuntimeCacheTarget);

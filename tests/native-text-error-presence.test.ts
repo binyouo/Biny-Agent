@@ -1,5 +1,4 @@
 import { testModel } from "./helpers/model.js";
-/** Error presence is independent of payload. All provider streams are in-memory. */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { streamText } from "ai";

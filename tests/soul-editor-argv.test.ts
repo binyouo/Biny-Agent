@@ -6,8 +6,6 @@ import test from "node:test";
 import { createContext, Script } from "node:vm";
 import ts from "typescript";
 
-// Read only source text. Never import the CLI, storage, configuration or process
-// modules. All product collaborators and even process.env are inert VM objects.
 const filename = process.env.BINY_SOUL_EDITOR_SOURCE ?? path.join(process.cwd(), "src/cli/commands/soul.ts");
 const source = readFileSync(filename, "utf8");
 const parsed = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -46,8 +44,6 @@ interface Options {
 }
 function invoke(options: Options = {}): Outcome {
   const context = createContext({}, { codeGeneration: { strings: false, wasm: false }, microtaskMode: "afterEvaluate" });
-  // Every promise and collaborator is constructed inside the VM; its own queue
-  // drains under runInContext's timeout, including edit's post-await tokenizer.
   new Script(`"use strict";
     const settings = ${JSON.stringify(options)};
     const output = { prepared: 0, calls: [], logs: [], done: false };

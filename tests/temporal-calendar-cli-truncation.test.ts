@@ -1,4 +1,3 @@
-/** Actual CLI function/helper source; actual native-result parser; synthetic native process boundary. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";

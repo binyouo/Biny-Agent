@@ -1,13 +1,4 @@
 import { testModel } from "./helpers/model.js";
-/**
- * Repeated diary refreshes must advance beyond previously written
- * turns without removing the existing 500-new-turn per-refresh budget.
- *
- * The final newly completed turn uses the real AgentSession public entry. The
- * historical prefix uses SessionRecorder, with real JSONL reads and note writes.
- * Only the model/network boundary and Date are controlled; no domain method is
- * replaced.
- */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
@@ -46,7 +37,6 @@ async function withFixture(
 }
 
 async function createFixture(root: string) {
-  // Import production modules only after the isolated global root is installed.
   const [diary, notes, sessions, recorderModule, eventModule, agentModule, configModule, permissions, tools] = await Promise.all([
     import("../src/agent/context/chatDiary.js"),
     import("../src/activity/dailyNotes.js"),
@@ -127,7 +117,6 @@ async function createFixture(root: string) {
       if (agent) await agent.close();
       else await recorder.close();
     }
-    // These assertions establish an eligible, durable source before refreshing.
     const events = await eventModule.readSessionEvents(recorder.filePath);
     const user = events.find(event => event.type === "user_message" && !event.auditOnly && event.content.trim() && event.content.includes(marker));
     const assistant = events.find(event => event.type === "assistant_message" && !event.auditOnly && event.content.trim() && event.content.includes(marker));

@@ -1,4 +1,3 @@
-/** Pure source-extracted cookie matching: no product imports, cookie files, browser or HTTP. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -46,7 +45,6 @@ function loadHeaderFor(): HeaderFor {
     ts.forEachChild(node, inspect);
   }
   for (const declaration of functions) inspect(declaration);
-  // Preserve the actual function bodies. Native stripping removes types, not behavior.
   const text = functions.map((declaration) => declaration.getText(parsed).replace(/^export\s+/, "")).join("\n");
   const script = stripTypeScriptTypes(text, { mode: "strip" });
   const result: unknown = runInNewContext(`"use strict";\n${script}\ncookieHeaderFor;`, Object.create(null), {

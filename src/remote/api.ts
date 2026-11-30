@@ -35,7 +35,6 @@ export const remoteRequestSchema = z.discriminatedUnion("method", [
   z.object({ id: z.string().uuid(), method: z.literal("send"), sessionId, text: z.string().trim().min(1).max(32_000) }).strict(),
   z.object({ id: z.string().uuid(), method: z.literal("cancel"), sessionId, runId: z.string().uuid() }).strict(),
   z.object({ id: z.string().uuid(), method: z.literal("permission"), sessionId, requestId: z.string().min(1).max(200), approved: z.boolean(), confirmation: z.string().max(10).optional(),
-    // 与桌面授权卡相同的四种处理；approved 必须与 action 一致，记住范围和确认词仍由 Host 权限链路校验。
     action: z.enum(["allow_once", "allow_always", "deny", "deny_with_reason"]).optional(),
     scope: z.enum(["once", "command", "session", "tool", "path"]).optional(),
     message: z.string().trim().min(1).max(240).optional() }).strict()
@@ -52,7 +51,6 @@ export interface RemoteView {
   state: { kind: "idle" | "maintenance" } | { kind: "runs"; activeRun: { runId: string }; pendingPermission?: PendingPermissionSnapshot };
 }
 
-/** 手机会话列表的一行；跨项目列表额外带项目名。 */
 export interface RemoteSessionItem {
   id: string;
   title: string;
@@ -73,13 +71,10 @@ function sessionItem(workspace: RemoteWorkspace, item: SessionCatalogItem): Remo
     projectId: workspace.id, projectName: workspace.name, updatedAt: item.summary.updatedAt, pinned: item.pinned === true };
 }
 
-// 跨项目「最近 / 置顶」一次返回的条数。
 const recentLimit = 40;
 
-/** 通道级设备登记：客户端自报身份，主机据此显示已配对设备并拒绝已移除的设备。 */
 export interface RemotePeerSession {
   identify(device: RemoteDeviceInfo): { hostName?: string };
-  /** 已登记设备的远程控制授权；未提供时手机不能远程控制整台电脑。 */
   screenDevice?(device: RemoteDeviceInfo): RemoteScreenDevice;
 }
 
@@ -92,24 +87,17 @@ export interface RemoteWorkspace {
   id: string;
   name: string;
   path: string;
-  /** 会话持久化根；列会话只读数据目录，不需要启动 Host。 */
   workspaceRoot: string;
 }
 export interface RemoteHostProvider {
-  /** 手机端可访问的项目清单。 */
   list(): Promise<RemoteWorkspace[]>;
-  /** 按需接入某项目的 RuntimeHost。 */
   attach(projectId: string): Promise<{ workspaceRoot: string; client: RuntimeHostClient }>;
-  /** 置顶与删除走宿主自己的会话管理链路；未提供时手机端收到不支持的错误。 */
   pinSession?(projectId: string, sessionId: string, pinned: boolean): Promise<void>;
   deleteSession?(projectId: string, sessionId: string): Promise<void>;
-  /** 手机「电脑」面板的画面与远程控制；未提供时这台主机不支持。 */
   screen?: RemoteScreenHost;
-  /** 个人助手主对话的位置，首次调用时由主机创建；随后照常用 open 打开。未提供时这台主机没有个人助手。 */
   personal?(): Promise<{ projectId: string; sessionId: string; title: string }>;
 }
 
-/** 每个已认证手机独立选择项目与会话；各项目 Host 按需接入，所有写入仍由对应 Host 仲裁。 */
 export function createRemotePeerApi(provider: RemoteHostProvider, emit: (value: unknown) => void, session?: RemotePeerSession): RemotePeerApi {
   let selected: { sessionId: string; workspaceRoot: string; client: RuntimeHostClient; timeline: RemoteSessionTimeline } | undefined;
   let closed = false;
@@ -137,7 +125,6 @@ export function createRemotePeerApi(provider: RemoteHostProvider, emit: (value: 
         return entry;
       });
       attachments.set(id, pending);
-      // 接入失败要允许手机端重试，不能把这个项目永久钉在失败结果上。
       void pending.catch(() => { if (attachments.get(id) === pending) attachments.delete(id); });
     }
     return pending;
@@ -152,7 +139,6 @@ export function createRemotePeerApi(provider: RemoteHostProvider, emit: (value: 
       for (const release of releases.splice(0)) release();
       const pending = [...attachments.values()];
       attachments.clear();
-      // 已接入的 client 在这里关闭；仍在 attach 中的由上方 then 分支看到 closed 后自行关闭。
       await Promise.allSettled(pending.map(async entry => { const attached = await entry.catch(() => undefined); if (attached) await attached.client.close(); }));
     },
     async handle(request) {
@@ -186,7 +172,6 @@ export function createRemotePeerApi(provider: RemoteHostProvider, emit: (value: 
         return { items: page.items.map(item => sessionItem(workspace, item)), nextCursor: page.nextCursor, revisionChanged: page.revisionChanged };
       }
       if (request.method === "recent") {
-        // 只读各项目的会话目录，不启动任何 Host；单个项目读取失败不影响其它项目。
         const workspaces = await provider.list();
         const pages = await Promise.allSettled(workspaces.map(async workspace =>
           (await listSessionCatalog(workspace.workspaceRoot)).filter(item => !item.archived).map(item => sessionItem(workspace, item))));
@@ -219,7 +204,6 @@ export function createRemotePeerApi(provider: RemoteHostProvider, emit: (value: 
         return await provider.personal();
       }
       if (request.method === "running") {
-        // 只汇总这台手机已接入的项目；为了查运行状态去启动其它项目的 Host 代价过高。
         const entries = await Promise.allSettled([...attachments.entries()].map(async ([projectId, pending]) => ({ projectId, attached: await pending })));
         const workspaces = new Map((await provider.list()).map(workspace => [workspace.id, workspace]));
         const items: Array<{ projectId: string; projectName: string; sessionId: string; title: string; runId: string; waitingPermission: boolean }> = [];

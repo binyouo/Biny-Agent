@@ -59,7 +59,6 @@ async function testCookieJarPersistence(): Promise<void> {
   }
 }
 
-/** 并发写必须各自使用独立临时文件：最终 jar 只能是其中一份完整内容，且不留临时文件。 */
 async function testConcurrentWritesDoNotCorruptJar(): Promise<void> {
   const directory = await mkdtemp(path.join(os.tmpdir(), "biny-cookie-jar-race-"));
   const jarPath = path.join(directory, "cookies.json");

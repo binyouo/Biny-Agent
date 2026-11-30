@@ -1,4 +1,3 @@
-/** 跨进程疲劳与主动睡眠状态；时间计算统一在运行时，命令只改变真实持久状态。 */
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";

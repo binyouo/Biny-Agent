@@ -5,10 +5,6 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Source-only contract: these imports never load product modules, providers,
-// Host, SQLite, services, subprocesses, or filesystem-writing product code.
-// The exact changed declarations/method are whitelisted below. Store/model
-// boundaries are inert memory fakes; this does not validate real SQLite locks.
 const root = new URL("../", import.meta.url);
 function source(file: string): ts.SourceFile {
   return ts.createSourceFile(file, readFileSync(new URL(file, root), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -34,8 +30,6 @@ assert.ok(storeClass);
 const guard = storeClass.members.filter((node): node is ts.MethodDeclaration =>
   ts.isMethodDeclaration(node) && ts.isIdentifier(node.name) && node.name.text === "writeDailyReportCache");
 assert.equal(guard.length, 1);
-// The helper is absent on the tests-first baseline. Extract its real declaration
-// when present so Red remains a behavioral regression, not a harness failure.
 const ownerCheck = analyzer.statements.some((node) => ts.isFunctionDeclaration(node)
   && node.name?.text === "isActivityReportCurrent")
   ? declarations(analyzer, ["isActivityReportCurrent"]) : "";

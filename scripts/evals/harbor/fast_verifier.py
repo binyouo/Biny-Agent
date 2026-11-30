@@ -26,8 +26,6 @@ _PYTHON_BIN = "/opt/biny-verifier-python/bin/python3.13"
 _PYTHON_VERSION = "3.13"
 _VERIFIER_LOG_DIR = "/logs/verifier"
 
-# 随包预置的 Python 包（包名 -> 确切版本）。带版本号比对是刻意的：
-# 只要任务 pin 的版本和预置的不一致，就不走离线路径，避免版本漂移悄悄改变判分。
 _BUNDLED_REQUIREMENTS = {
     "pytest": "8.4.1",
     "pytest-json-ctrf": "0.3.5",
@@ -36,8 +34,6 @@ _BUNDLED_REQUIREMENTS = {
     "chess": "1.11.2",
 }
 
-# apt 里可以安全跳过的包：curl 只服务于被替换掉的 uv 安装器，
-# python3-pillow 提供的 PIL 已经由预置 Python 覆盖。
 _IGNORABLE_APT_PACKAGES = {"curl", "python3-pillow"}
 _REQUIRED_APT_PACKAGES = {"sshpass"}
 
@@ -193,7 +189,6 @@ def _patch_test_script(path: Path) -> None:
     output: list[str] = []
     index = 0
     if lines and lines[0].startswith("#!"):
-        # 保持 shebang 在首行，避免某些执行器直接启动脚本时丢失解释器选择。
         output.append(lines[0])
         index = 1
 
@@ -205,14 +200,12 @@ def _patch_test_script(path: Path) -> None:
         ]
     )
     if not eligible:
-        # 未完全覆盖的任务仍需 uv 在线安装额外依赖，但 Python 本身已随工具链预置。
         output.append("  export UV_OFFLINE=false")
     output.extend(
         [
             "else",
             "  export BINY_FAST_VERIFIER=0",
             "  export UV_OFFLINE=false",
-            # ARM64 等未铺预置解释器的架构，需要 uv 按原脚本下载指定 Python。
             "  export UV_PYTHON_DOWNLOADS=automatic",
             "fi",
         ]
@@ -311,8 +304,6 @@ def _patch_test_script(path: Path) -> None:
                 None,
             )
             if pytest_line is not None:
-                # 预置环境万一不可用（例如镜像 glibc 低于预置 Python 的基线），
-                # 退回脚本原本的联网解析，而不是让判分命令直接消失。
                 output.append('if [ "${BINY_FAST_VERIFIER:-0}" = 1 ]; then')
                 _append_fast_runtime_probe(output)
                 output.append(f"  {_PYTEST_BIN} {pytest_line[len('pytest '):]}")

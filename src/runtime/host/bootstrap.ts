@@ -1,8 +1,3 @@
-/**
- * Runtime Host owner 启动入口。
- *
- * 这里只完成 lock、registration 和 Server 装配；业务 composition 不在 CLI/Desktop 入口复制。
- */
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import { globalAgentDir, globalConfigDir } from "../../config/paths.js";

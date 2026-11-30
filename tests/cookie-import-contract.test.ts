@@ -1,4 +1,3 @@
-/** Pure normalization and Electron argument construction; no product imports or cookie I/O. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";

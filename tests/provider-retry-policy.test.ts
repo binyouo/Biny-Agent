@@ -1,7 +1,3 @@
-/**
- * 默认重试与等待响应头时限：529 过载会重试；服务商要求等待超过 60 秒时直接返回；
- * 响应头迟迟不到会中止请求，而响应头到达后流式正文不受这个时限约束。
- */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createRetryFetch, withResponseHeadersTimeout } from "../src/ai/retry.js";

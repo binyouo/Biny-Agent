@@ -1,4 +1,3 @@
-/** Legacy session export must keep provable tool identities without inventing ambiguous links. */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -140,7 +139,6 @@ for (const isError of [true, false, undefined] as const) {
     }]);
   });
 }
-
 
 for (const sequence of [undefined, 1]) {
   test(`export preserves missing identities without guessing from sequence ${sequence}`, async () => {

@@ -1,4 +1,3 @@
-/** 工具调用自愈：名字或参数不合法的调用在执行前修复，可修复失败不再进入「报错→原样重试」循环。 */
 import assert from "node:assert/strict";
 import { generateText, InvalidToolInputError, jsonSchema, NoSuchToolError, tool, type ToolSet } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
@@ -60,7 +59,6 @@ async function repair(toolName: string, input: string, error: unknown): Promise<
   });
 }
 
-// 名字修复：仅归一化匹配（大小写/分隔符变体）；已移除的历史工具名不复活。
 const normalized = await repair("BASH", '{"command":"ls"}', new NoSuchToolError({ toolName: "BASH" }));
 assert.equal(normalized?.toolName, "Bash");
 
@@ -85,7 +83,6 @@ assert.equal(
   "目录里没有近似名字时应放弃修复"
 );
 
-// 参数修复：合法名字 + 非法参数。
 const inputError = (toolName: string, input: string) => new InvalidToolInputError({ toolName, toolInput: input, cause: new Error("schema") });
 const paramRenamed = await repair("Read", '{"filepath":"notes.md"}', inputError("Read", '{"filepath":"notes.md"}'));
 assert.equal(paramRenamed?.toolName, "Read");
@@ -103,15 +100,12 @@ assert.deepEqual(JSON.parse(enumFixed?.input ?? ""), { path: "a", operation: "up
 const unmapped = await repair("Read", '{"path":"notes.md","bogus":1}', inputError("Read", '{"path":"notes.md","bogus":1}'));
 assert.equal(unmapped, null);
 
-// 未能解析的参数不能在工具改名时被替换为空对象。
 assert.equal(await repair("Read", "not json", inputError("Read", "not json")), null);
 const renamedOnly = await repair("BASH", "not json", new NoSuchToolError({ toolName: "BASH" }));
 assert.equal(renamedOnly, null);
 
-// 无需修复的调用返回 null，避免无谓重建。
 assert.equal(await repair("Read", '{"path":"notes.md"}', inputError("Read", '{"path":"notes.md"}')), null);
 
-// SDK 契约：模型发出大小写变体名字和错误参数的工具调用，经 repairToolCall 后按正确工具执行。
 const executed: Array<Record<string, unknown>> = [];
 const result = await generateText({
   model: new MockLanguageModelV4({

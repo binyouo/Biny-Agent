@@ -22,7 +22,6 @@ for (const finish of ["success", "disconnect"] as const) {
     const host = new McpToolHost();
     context.mock.method(globalThis, "fetch", async () => { throw new Error("Unexpected network request"); });
     context.mock.method(StreamableHTTPClientTransport.prototype, "start", async () => { starts += 1; });
-    // 仅替换外部传输；握手、分页、断线通知、请求拒绝与凭据处理均经过真实 SDK 和 Host。
     context.mock.method(StreamableHTTPClientTransport.prototype, "send", async function (this: StreamableHTTPClientTransport, message: JSONRPCMessage) {
       if (!("id" in message) || !("method" in message)) return;
       requests.push(message.method);

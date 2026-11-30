@@ -7,32 +7,20 @@ import type { Command } from "commander";
 import { NativeProcessDriver } from "../../computer/nativeDriver.js";
 import { renderElementTree, type ElementLike } from "../../computer/elementTree.js";
 
-/** 用户显式调用的原生入口；独立于模型控制器的审批和一次性观察凭据。 */
 export function registerCuCommands(program: Command): void {
-// Commander 将否定选项表示为 cursor:false，不能读取 noCursor。
 const withCursorFlag = (options: Record<string, unknown>): Record<string, unknown> =>
   options.cursor === false ? { show_cursor: false } : {};
 
-/**
- * 只在真的给了 `--pid` 时才带 pid。
- *
- * `Number(undefined)` 是 NaN，JSON 化后是 `null` —— 守护进程于是把 pid 读成"没给"，
- * 转头去解析 bundle，最后报 `app_not_found`；而调用方明明只是想用 ref。
- * 参照的调用方**根本不给 pid**（它的元素存储是全局的），ref 该能自己反查最近一次
- * 观察的 pid —— 守护进程侧见 `pidForRef`。
- */
 const withPid = (options: { pid?: string }): Record<string, unknown> =>
   options.pid ? { pid: Number(options.pid) } : {};
 
 const cu = program.command("cu").description("Drive the Mac from the terminal (same daemon the agent uses)");
 
-  /** 每个动词都开一次守护进程连接；用完就断，空闲自退交给守护进程自己管。 */
   const withDriver = async <T>(work: (driver: NativeProcessDriver) => Promise<T>): Promise<T> => {
     const driver = new NativeProcessDriver(() => undefined);
     try {
       return await work(driver);
     } finally {
-      // 放手而不是停掉：ref 表在守护进程里，杀掉它 = 每条命令都从零开始。
       driver.detach();
     }
   };
@@ -41,7 +29,6 @@ const cu = program.command("cu").description("Drive the Mac from the terminal (s
     console.log(json ? JSON.stringify(value, null, 2) : typeof value === "string" ? value : JSON.stringify(value, null, 2));
   };
 
-  /** `<bundle|pid>`：纯数字当 pid，其余当 bundle id —— 跟守护进程的 resolvePid 一致。 */
   const target = (value: string): { pid: number } | { bundle: string } =>
     /^\d+$/.test(value) ? { pid: Number(value) } : { bundle: value };
 
@@ -139,7 +126,6 @@ command.action(async (value: string, options: { window?: string; out?: string; s
         ...(options.depth ? { max_depth: Number(options.depth) } : {}),
         ...(options.all ? { interactive_only: false } : {}),
         ...(options.shotMaxWidth ? { max_width: Number(options.shotMaxWidth) } : {}),
-        // Commander 把 --no-shot 变成 shot:false
         ...(noShot ? { no_shot: true } : {})
       };
       const reply = await driver.daemonCommand("get_app_state", args);
@@ -158,7 +144,6 @@ command.action(async (value: string, options: { window?: string; out?: string; s
       }
       const tree = renderElementTree(data.elements);
       if (options.json) return print({ ...data, window_id: windowId, screenshot, tree }, true);
-      // --no-shot 时没有截图，也就没有尺寸 —— 别把 undefined 打给用户。
       const header = [
         windowId === undefined ? undefined : `窗口 ${String(windowId)}`,
         data.screenshot_width ? `${String(data.screenshot_width)}×${String(data.screenshot_height)}` : "(未截图)",
@@ -202,8 +187,6 @@ command.action(async (value: string, options: { window?: string; out?: string; s
   for (const verb of ["type_text", "press_key"] as const) {
     const command = cu.command(verb).description(verb === "type_text" ? "Type text into the target app" : "Press a key or chord (xdotool syntax: cmd+s)")
       .argument(verb === "type_text" ? "<text>" : "<combo>").option("--pid <n>", "target pid").option("--json", "print JSON").option("--no-cursor", "hide the action indicator for this one action");
-    // `global` 是 press_key 独有的：默认投给目标进程（后台应用也能收、不动前台），
-    // 系统级快捷键表达不出来时走上这条 —— 代价是会被前台应用收掉，所以要显式选。
     if (verb === "press_key") {
       command.option("--global", "deliver through the global HID stream to whatever is focused (needed for system-level shortcuts); default posts to the target process");
     } else {
@@ -257,9 +240,6 @@ command.action(async (value: string, options: { window?: string; out?: string; s
       print((await driver.daemonCommand("drag", { x1: points[0], y1: points[1], x2: points[2], y2: points[3], button, ...withPid(options), ...windowOption(options), ...withCursorFlag(options) })).data, options.json);
     }));
 
-  // 参照里这个名字叫 `perform_secondary_action`，且**两种定位方式**：
-// `perform_secondary_action <ref>` 与 `perform_secondary_action --pixel <x> <y> [--pid=N]`。
-// 本实现原先只有 `menu`（ref 一种），名字和像素形式都缺。
 for (const menuName of ["perform_secondary_action", "menu"] as const) {
 cu.command(menuName).description("Open an element's context menu").argument("[ref]", "element ref from `cu snap`")
     .option("--pixel <x> <y...>", "click at screenshot coordinates instead")
@@ -289,10 +269,6 @@ cu.command(menuName).description("Open an element's context menu").argument("[re
     }));
   };
 
-  // 元素级输入：改控件自己的 AXValue / 触发它的 AX 动作，**不经过键盘焦点**。
-  // 自绘输入框（收不到合成按键的那类）只有这条路走得通。
-  // 三种模式对应参照的三条路径：直接写值 / 追加到 AXValue / 在选区处插入。
-  // insert 是**光标处插入**（空选区即光标），不是替换整段 —— 自绘输入框只有这条路。
   elementVerb("type", "Write text into an element through its accessibility value", (value, options) => ({
     text: value,
     mode: options.atSelection === true ? "insert" : options.append === true ? "append" : "replace"

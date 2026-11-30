@@ -43,13 +43,10 @@ PACKAGE_LOCK = threading.Lock()
 PACKAGE_FILE_LOCK = PACKAGE_CACHE / ".biny-package.lock"
 RUNTIME_CACHE_LOCK = asyncio.Lock()
 RUNTIME_CACHE_FILE_LOCK = PACKAGE_CACHE / ".biny-runtime.lock"
-# 模型/provider 表放在数据文件里，adapter 本身不认识任何具体模型。
-# 接新模型有两条路：改 model-presets.json，或者直接给 BINY_EVAL_* 环境变量（后者一行代码都不用动）。
 PRESETS_PATH = Path(__file__).with_name("model-presets.json")
 PRESETS = json.loads(PRESETS_PATH.read_text())
 ENV_DRIVEN = PRESETS["envDriven"]
 DEFAULT_MODEL = PRESETS["defaultAlias"]
-# 当前依赖树包含要求 Node >=22.19.0 的包；旧版本会把安装/启动错误误计为任务失败。
 NODE_VERSION = "22.19.0"
 NODE_MIN_MAJOR, NODE_MIN_MINOR = (int(part) for part in NODE_VERSION.split(".")[:2])
 ADAPTER_VERSION = "0.2.5"
@@ -82,9 +79,6 @@ class BinyAgent(BaseAgent):
         package_path = ensure_package()
         await environment.upload_file(package_path, "/tmp/biny-agent.tgz")
 
-        # 任务镜像可能自带 node（实测有 18.x）。只判断「命令是否存在」会误以为运行时
-        # 已就绪，biny 随后就因缺 node:sqlite 直接崩。这里按版本判断：低于 22.19 一律装
-        # portable node 到 /opt/node，且后续命令统一优先用 /opt/node/bin。
         node_check = await environment.exec(
             "export PATH=/opt/node/bin:$PATH; "
             "node -e 'const [maj, min] = process.versions.node.split(\".\").map(Number); "
@@ -107,8 +101,6 @@ class BinyAgent(BaseAgent):
             if install.return_code != 0:
                 raise RuntimeError(format_exec_error("installing the portable Node.js runtime", install))
 
-        # 依赖树装好之后与源码无关：打包缓存到宿主机，后续容器直接解压，
-        # setup 阶段就不再碰网络——容器网络抖一下不会再毁掉整道题。
         platform_check = await environment.exec(
             "export PATH=/opt/node/bin:$PATH; "
             "node -p 'process.platform + \"-\" + process.arch'"
@@ -133,10 +125,6 @@ class BinyAgent(BaseAgent):
                     "npm_config_fetch_retry_mintimeout=2000 "
                     "npm_config_fetch_retry_maxtimeout=120000 "
                 )
-                # 容器 DNS 走宿主 Clash 的 fake-ip，请求会偶发丢包（实测 ~2-7%）。
-                # npm 默认只重试 2 次，而装依赖要发上百个请求，一次抖动就放大成整题报废：
-                # 观察到的失败都是 setup 阶段 "npm error network"。这里对齐 zai_bench 已验证的
-                # 重试预算，并在外层再兜两轮，避免把网络抖动记账成模型失败。
                 for attempt in range(1, 4):
                     install = await environment.exec(
                         "export PATH=/opt/node/bin:$PATH; "
@@ -157,7 +145,6 @@ class BinyAgent(BaseAgent):
                         )
                 if install.return_code != 0:
                     raise RuntimeError(format_exec_error("installing Biny", install))
-                # 缓存要串行且原子落盘，否则并发 worker 可能读到半个 tarball。
                 packed = await environment.exec(
                     "tar -czf /tmp/biny-runtime.tgz -C /opt biny",
                     timeout_sec=900,
@@ -185,8 +172,6 @@ class BinyAgent(BaseAgent):
                     format_exec_error("restoring the cached Biny runtime", restored)
                 )
 
-        # 缓存里的 @biny012/biny 是生成缓存时的旧包。依赖可以复用，但执行代码必须来自
-        # 本轮刚打出的 package，否则源码-only 的修复会被旧缓存静默吞掉。
         overlaid = await environment.exec(
             "export PATH=/opt/node/bin:$PATH; "
             "rm -rf /opt/biny/node_modules/@biny012/biny && "
@@ -204,9 +189,6 @@ class BinyAgent(BaseAgent):
             )
 
         cwd = await task_workdir(environment)
-        # biny 的模型约束：defaultModel 指向的模型必须存在于"全局" config（默认 ~/.biny/config.json）。
-        # 我们通过 BINY_AGENT_DIR 把全局目录重定向到 /opt/biny-global，并把含模型定义的完整
-        # config 写进去。这样项目级无需任何多余文件，biny run 也能看到 opencode-go 等新模型。
         global_dir = "/opt/biny-global"
         identity = await environment.exec("id -u && id -g")
         if identity.return_code != 0:
@@ -223,8 +205,6 @@ class BinyAgent(BaseAgent):
         model_alias = resolve_model_alias(self.model_name)
         config = make_config(model_alias, self.extra_env)
         agent_exec_timeout = _agent_exec_timeout({**os.environ, **self.extra_env})
-        # Harbor owns each trial environment. The container is stopped after the
-        # verifier (shared mode) or immediately after the agent (separate mode).
         self._managed_process_lifetime = managed_process_lifetime()
         write_evaluation_provenance(
             self.logs_dir,
@@ -241,17 +221,11 @@ class BinyAgent(BaseAgent):
             json.dumps(config, indent=2) + "\n",
         )
 
-        # 89 道题里有 82 道的 tests/test.sh 靠 `uvx` 跑判分，而它们默认是现场从 GitHub
-        # 拉 uv 安装脚本。容器网络一抖（走宿主 Clash 代理，实测偶发 TLS 失败）verifier
-        # 就根本起不来 —— 记成 reward=0，但这不是模型没做出来。这里把预置的 uv/pytest
-        # 直接铺进容器，判分不再依赖外网。zai_bench 一直这么做，通用 adapter 之前漏了。
         verifier_arch = (await environment.exec("uname -m")).stdout.strip()
         if verifier_arch in {"x86_64", "amd64"}:
             await environment.upload_file(
                 PACKAGE_CACHE / "zai-verifier.tgz", "/tmp/biny-verifier.tgz"
             )
-            # 预置包自带 glibc 2.17 基线的 CPython，直接用它就绕开「镜像自带 glibc 低于
-            # 预置 Python 基线」这类版本错配；/root/.local/bin 是 test.sh 写死的 uv 路径。
             check = await environment.exec(
                 "tar -xzf /tmp/biny-verifier.tgz -C / && "
                 "/opt/biny-verifier-python/bin/python3.13 -c "
@@ -264,8 +238,6 @@ class BinyAgent(BaseAgent):
                 user="root",
             )
             if check.return_code:
-                # 铺不上不判死整道题：撤掉启动器，让 test.sh 退回自己的联网引导，
-                # 同时留下证据，方便事后把 infra 失败和能力失败分开统计。
                 reason = (check.stderr or check.stdout or "")[-2000:]
                 await environment.exec(
                     "rm -f /usr/local/bin/biny-verifier-pytest",
@@ -291,10 +263,7 @@ class BinyAgent(BaseAgent):
         run_env.pop("BINY_MANAGED_PROCESS_LIFETIME", None)
         process_lifetime = managed_process_lifetime()
         run_env["BINY_MANAGED_PROCESS_LIFETIME"] = process_lifetime
-        # Harbor 已按 task.agent.timeout_sec 和 multiplier 包住整个 run；默认不在
-        # environment.exec 再加第二道固定上限。只有显式设置此变量才增加内部 timeout。
         agent_exec_timeout = _agent_exec_timeout({**os.environ, **self.extra_env})
-        # 让 biny 把 /opt/biny-global 当作全局配置/agent 目录，从而读到我们在 setup 写下的 model。
         run_env["BINY_AGENT_DIR"] = "/opt/biny-global"
         time_budget = task_time_budget(self.logs_dir, self.session_id)
         command_flags = "--json"
@@ -311,9 +280,6 @@ class BinyAgent(BaseAgent):
         command = (
             "export PATH=/opt/node/bin:$PATH; "
             f"printf %s {shlex.quote(encoded_instruction)} | base64 -d > {shlex.quote(instruction_file)} && "
-            # "--" 必须有：有的题 instruction 正好以 markdown 的 "- " 开头
-            # （实测 pytorch-model-recovery），不加就会被 commander 当成选项，
-            # 报 "error: unknown option '- You are given ...'"，整题作废。
             f'biny run {command_flags} -- "$(cat {shlex.quote(instruction_file)})"'
         )
         result = await environment.exec(
@@ -389,15 +355,10 @@ def ensure_package() -> Path:
     """Create a production package containing the current CLI and its deps."""
 
     PACKAGE_CACHE.mkdir(parents=True, exist_ok=True)
-    # Harbor 的并发 trial 可能由不同 Python 进程执行；threading.Lock 只覆盖单进程，
-    # 不能保护共享的宿主机 package cache。文件锁让所有 worker 串行检查/打包，
-    # 后续 worker 直接复用同一份已经完成的 tarball。
     with PACKAGE_FILE_LOCK.open("a+") as lock_file:
         fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
         try:
             with PACKAGE_LOCK:
-                # 缓存目录同时放 Node、verifier 和 runtime tarball，不能把最新的任意 tgz
-                # 误当成 Biny package 上传。
                 existing = sorted(
                     PACKAGE_CACHE.glob("biny012-biny-*.tgz"),
                     key=lambda path: path.stat().st_mtime,
@@ -615,7 +576,6 @@ def model_provider(model_alias: str, runtime_env: dict[str, str] | None = None) 
         "type": preset["type"],
         "baseUrl": preset["baseUrl"],
         "apiKeyEnv": preset["apiKeyEnv"],
-        # deepseek 这个兜底预设不写死 model id，直接用别名当 model。
         "model": preset.get("model") or model_alias,
         "apiBackend": preset["apiBackend"],
     }
@@ -646,11 +606,7 @@ def make_config(model_alias: str, runtime_env: dict[str, str] | None = None) -> 
         provider_config["compatibility"] = {
             "supportsReasoning": is_reasoning_model
         }
-    # 配置 schema 将 Provider 重试次数限制在 6；超出上限会使每道任务在启动时校验失败。
-    # 这里使用允许的最大次数，降低临时请求故障导致整题失败的概率。
     provider_config["retry"] = {"maxAttempts": 6, "initialDelayMs": 1000, "maxDelayMs": 15000}
-    # deepseek-v4-flash 这类模型没有真实 thinking；强行走 reasoning 会让模型空想而不动手，
-    # 这是此前评测空转/高步数的温床。openai-compatible Provider 一律关闭全局 thinking。
     model_capabilities = {"tools": True, "streaming": True}
     model_config: dict[str, Any] = {
         "provider": provider["alias"],
@@ -676,19 +632,13 @@ def make_config(model_alias: str, runtime_env: dict[str, str] | None = None) -> 
             "defaultEffort": reasoning_effort,
             "mapping": {"high": "high", "max": "max"},
         }
-    # Terminal-Bench 是工具调用密集型任务，放宽步数和时长预算。
     agent_config = {
         "softStepLimit": 100_000,
         "hardStepLimit": 100_000,
-        # 工具调用数不单独限次，交由 Harbor 的 task.toml 时限终止长任务。
         "maxRepeatedActions": 3,
         "maxConcurrentTools": 4,
         "maxQueuedToolCalls": 128,
     }
-    # 容器是 linux，没有 seatbelt。permission.denyPaths 只要非空，Bash 工具就会被
-    # sandboxCommand 直接抛错（"Cannot enforce command sandbox restrictions on linux"），
-    # 整题失明。注意必须显式给空数组：省略该键会回落到 PermissionManager 内置的
-    # [".env", ".ssh/"]，照样非空。评测容器是一次性的，这里不做路径拒绝。
     permission_config = {
         "mode": "full-access",
         "allowPaths": [],
@@ -721,8 +671,6 @@ def make_config(model_alias: str, runtime_env: dict[str, str] | None = None) -> 
 
 def agent_environment(extra_env: dict[str, str]) -> dict[str, str]:
     configured = {os.environ.get("BINY_GROK_API_KEY_ENV", "GROK_API_KEY")}
-    # 环境变量驱动模式下，密钥变量名是运行时给的，也要一起带进容器，
-    # 否则容器里 apiKeyEnv 指向的变量是空的。
     explicit_key_env = os.environ.get(ENV_DRIVEN["apiKeyEnv"])
     if explicit_key_env:
         configured.add(explicit_key_env.strip())
@@ -766,9 +714,6 @@ async def runtime_cache_guard() -> AsyncIterator[None]:
     PACKAGE_CACHE.mkdir(parents=True, exist_ok=True)
     async with RUNTIME_CACHE_LOCK:
         with RUNTIME_CACHE_FILE_LOCK.open("a+") as lock_file:
-            # A cancelled to_thread(flock) leaves its blocking worker alive;
-            # asyncio shutdown would still wait for the other process's setup.
-            # Keep contention cancellable without abandoning an OS lock waiter.
             while True:
                 try:
                     fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)

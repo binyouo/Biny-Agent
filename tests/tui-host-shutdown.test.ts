@@ -1,6 +1,5 @@
 import { readyHostClient } from "./helpers/readyHostClient.js";
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
-/** Real TUI/client/Host shutdown over memory sockets, with no provider or database. */
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { mkdtemp, writeFile } from "node:fs/promises";
@@ -92,9 +91,6 @@ async function fixture(t: TestContext, options: { stallOwner?: boolean; shared?:
   const registry = new SessionRuntimeRegistry({ runtime: owner, commands: {} as CommandRuntime }, { onUpdate: () => undefined });
   const lock = { close: async () => undefined };
   const lockClose = t.mock.method(lock, "close");
-  // Exercise the actual Host.close and registry.closeAll implementations. Avoid
-  // the Host constructor's unrelated storage/business services; only these inert
-  // dependencies and the synthetic owner runtime are needed by its close path.
   const execution = Object.assign(Object.create(RuntimeHostExecution.prototype) as RuntimeHostExecution, {
     businessComposition: { stop: () => undefined }, registry, sessionGoalOwners: new Map(), oneShotSessions: new Map(),
     creations: new Set(), cleanupFailures: [],
@@ -126,7 +122,6 @@ async function fixture(t: TestContext, options: { stallOwner?: boolean; shared?:
   t.after(async () => {
     releaseOwner.resolve();
     await app.exit();
-    // Also finish cleanup when a failing baseline used the no-close-event socket.
     socket.destroy();
     socket.emit("close");
     await client.close();
@@ -158,9 +153,7 @@ test("client cleanup keeps its existing one-second socket-close deadline after H
     reject: (error) => { rejectedNotifications.push(error); },
     timeout: setTimeout(() => assert.fail("notification timer must be cleared by shutdown"), 60_000)
   });
-  // A socket that never emits close must use the real client's bounded fallback.
   t.mock.method(f.socket, "destroy", () => { f.socket.destroyed = true; return f.socket; });
-  // The detached owner fails independently; TUI exit only owns its client.
   await assert.rejects(f.host.close(), (error: unknown) => error instanceof AggregateError && error.errors.includes(resourceFailure));
   assert.equal(f.hostClose.mock.callCount(), 1);
   const exiting = f.app.exit();

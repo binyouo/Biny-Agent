@@ -1,10 +1,3 @@
-/**
- * Activity 语义向量的后台调度器。
- *
- * 向量是 OCR/分析结果的本地派生缓存，不应把首次搜索变成一次不可预测的大任务。
- * 每轮完成后再安排下一轮；用户活跃时短暂延后，避免与前台推理竞争资源。
- */
-
 export const ACTIVITY_EMBEDDING_INITIAL_DELAY_MS = 5 * 60_000;
 export const ACTIVITY_EMBEDDING_SWEEP_INTERVAL_MS = 5 * 60_000;
 

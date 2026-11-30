@@ -18,7 +18,6 @@ function localEndpoint(holdInitialize = false, discoverTools = false) {
     reply(initialize, { protocolVersion: initialize.params?.protocolVersion,
       capabilities: { tools: {} }, serverInfo: { name: "local-fixture", version: "1" } });
   };
-  // A real SDK Client speaks to this in-process transport; no sockets or child processes.
   const transport: Transport = {
     async start() { state.starts += 1; },
     async close() { state.closes += 1; transport.onclose?.(); },

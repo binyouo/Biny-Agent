@@ -16,8 +16,6 @@ const budgetError = /arguments contain more than the maximum of 256 elements/u;
 const textOf = (result: { content?: unknown }): string =>
   (result.content as { type: string; text?: string }[]).filter(block => block.type === "text").map(block => block.text).join("\n");
 
-// Exercise the production factory with the real SDK. The test-only schema probe
-// observes validation entry, not an SDK mock or a resource-exhaustion attempt.
 for (const [label, payload] of [
   ["array", (size: number) => ({ payload: Array(size - 1).fill(null) })],
   ["record", (size: number) => ({ payload: Object.fromEntries(Array.from({ length: size - 1 }, (_, index) => [`k${index}`, null])) })],
@@ -65,7 +63,7 @@ test("authenticated HTTP MCP rejects small over-budget arguments while preservin
     override async observeRaw() { nativeCalls.push("observe"); return { data: { pid: 42, elements: [] }, images: [] }; }
     override async actRaw(action: string) { nativeCalls.push(action); return { data: { effect: "completed" }, images: [] }; }
     override async capturePreview() { return { data: {}, images: [] }; }
-    override detach() { /* No native process is started by this fixture. */ }
+    override detach() {}
   }
   const server = await startComputerUseHttpServer({
     tokenPath: path.join(directory, "token"),
@@ -93,7 +91,6 @@ test("authenticated HTTP MCP rejects small over-budget arguments while preservin
       assert.deepEqual(nativeCalls, []);
     }
 
-    // Element count does not replace schema validation for a small invalid call.
     const invalid = await client.callTool({ name: "sequence", arguments: { ...target, actions: Array(6).fill({ action: "press_key", key: "Return" }) } });
     assert.equal(invalid.isError, true);
     assert.match(textOf(invalid), /Too big: expected array to have <=5 items at actions/u);
@@ -101,8 +98,6 @@ test("authenticated HTTP MCP rejects small over-budget arguments while preservin
     assert.deepEqual(policyCalls, []);
     assert.deepEqual(nativeCalls, [], "invalid sequence must not reach native dispatch");
 
-    // All declared sequence fields fit: 4 root keys + 5 array entries +
-    // 5 * 26 scalar action fields = 139, including mutually exclusive fields.
     const shape = computerSequenceSchema.shape;
     assert.equal(Object.keys(shape).length + 5 + 5 * Object.keys(shape.actions.element.shape).length, 139);
     const step = {

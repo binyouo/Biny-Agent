@@ -1,10 +1,3 @@
-/**
- * 桌面端主侧栏。
- *
- * 侧栏的数据仍由 App 投影，组件只负责把项目、会话和菜单动作组织成置顶项目、普通项目
- * 和未归类对话三段树。项目与会话的业务操作通过回调返回上层，避免把 IPC 和持久化状态
- * 复制到视觉组件中。
- */
 import { createPortal } from "react-dom";
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { SidebarLayoutSnapshot } from "../../../sidebarLayout.js";
@@ -76,14 +69,12 @@ interface SidebarProps {
   onOpenTerminalProject(projectId: string): void;
   onRenameProject(projectId: string): void;
   onNewTask(projectId: string, isolation?: "shared" | "worktree"): void;
-  /** 顶层「新建任务」：会展示欢迎 hero，和文件夹内新建区分开。 */
   onNewTopLevelTask(): void;
   onImportSession(projectId: string): void;
   onRemoveProject(projectId: string): void;
   onSearch(): void;
   onSettings?(): void;
   onToggleSidebar(): void;
-  /** 打开个人助手主对话。 */
   onOpenPersonal(): void;
   personalActive: boolean;
 }
@@ -206,7 +197,6 @@ export const Sidebar = memo(function Sidebar({
     } finally {
       for (const session of targets) deletionFlights.current.delete(sessionKey(session));
       if (mounted.current) {
-        // 失败项立即恢复；从旧计时器移除，避免重试中的新动画被旧请求结束。
         for (const key of animated) if (!removed.has(key)) animated.delete(key);
         setDeletions(current => {
           const next = new Map(current);
@@ -249,7 +239,6 @@ export const Sidebar = memo(function Sidebar({
   const [projectOrganizationMenuOpen, setProjectOrganizationMenuOpen] = useState(false);
   const [projectCreateMenuOpen, setProjectCreateMenuOpen] = useState(false);
   const [sessionMenu, setSessionMenu] = useState<{ session: DesktopSessionSummary; point: { x: number; y: number } }>();
-  // 关闭时数据保留在 sessionMenu 里，让退场动画期间菜单内容不消失。
   const [sessionMenuVisible, setSessionMenuVisible] = useState(false);
   const [projectSort, setProjectSort] = useState<ProjectSort>(() => {
     try {
@@ -262,7 +251,7 @@ export const Sidebar = memo(function Sidebar({
   const updateProjectSort = useCallback((value: ProjectSort): void => {
     setProjectSort(value);
     try { window.localStorage.setItem("biny:sidebar:project-sort", value); }
-    catch { /* localStorage 不可用时回退到内存态。 */ }
+    catch {}
   }, []);
   const [dragState, setDragState] = useState<ProjectDragState | undefined>(undefined);
   const dragStateRef = useRef<ProjectDragState | undefined>(undefined);
@@ -327,7 +316,6 @@ export const Sidebar = memo(function Sidebar({
     return sessions.filter((session) => !projectIds.has(session.projectId));
   }, [projects, sessions]);
 
-  // 置顶区只是快捷入口；会话仍留在原项目树中，避免跨置顶状态的父子关系被拆开。
   const pinnedSessions = useMemo(() => sessions.filter((session) => session.pinned), [sessions]);
 
   const sessionsFor = (projectId: string): DesktopSessionSummary[] => sessionsByProject.get(projectId) ?? [];
@@ -338,7 +326,6 @@ export const Sidebar = memo(function Sidebar({
   const peekOpen = layout.mode === "peek";
   const contentVisible = layout.mode !== "collapsed";
   const compact = layout.mode === "rail";
-  // 只有稳定展开态才能拖宽：rail 固定 78px，peek 是临时浮层，松手即收起。
   const resizable = layout.mode === "expanded";
 
   const toggleSection = (section: SidebarSectionName): void => {
@@ -346,7 +333,6 @@ export const Sidebar = memo(function Sidebar({
   };
 
   const selectOrToggleProject = (projectId: string): void => {
-    // 展开状态独立于当前会话，切换项目不能收起仍可继续点击的源列表。
     setExpandedProjectIds((current) => {
       const next = new Set(current);
       if (next.has(projectId)) next.delete(projectId);
@@ -401,12 +387,10 @@ export const Sidebar = memo(function Sidebar({
   };
 
   const createTask = (): void => {
-    // 顶层新建：始终走 welcome hero 路径；没有活动项目时先让用户选目录。
     if (activeProjectId) onNewTopLevelTask();
     else onOpenProject();
   };
 
-  // 置顶区有置顶会话或置顶项目时才展示。
   const showPinnedSection = Boolean(pinnedProjects.length || pinnedSessions.length);
 
   const loadSessionChildren = async (session: DesktopSessionSummary, cursor?: string): Promise<void> => {
@@ -432,11 +416,7 @@ export const Sidebar = memo(function Sidebar({
         else next.delete(key);
         return next;
       });
-    } catch {
-      // 两个调用点都是 void 调用，IPC 失败不能抛成未处理的 rejection；
-      // 不写入 loadedSessionParents，用户重新展开时自然会重试。
-    } finally {
-      // A subtree reset may already have allowed a newer request for this same ID.
+    } catch {} finally {
       if (sessionPageRequests.current.get(key) === request) {
         sessionPageRequests.current.delete(key);
         setLoadingSessionIds((current) => {
@@ -519,7 +499,6 @@ export const Sidebar = memo(function Sidebar({
           selected={project.id === activeProjectId && !selectedSessionId}
           sessionsExpanded={expanded}
         />
-        {/* 会话列表常驻挂载，展开/收起走高度动画；inert 保证收起后不可交互。 */}
         <Collapse open={expanded}>
           <ProjectSessions
             actions={rowActions}
@@ -559,9 +538,7 @@ export const Sidebar = memo(function Sidebar({
         onPointerDown={peekOpen ? peekDrawerHandlers.onPointerDown : undefined}
         onPointerUp={peekOpen ? peekDrawerHandlers.onPointerUp : undefined}
       >
-        {/* 布局占位平滑插值，卡片保持原宽度淡入，由外壳裁切可见范围。 */}
         <div className="biny-sidebar-card">
-          {/* 顶部行是侧栏内容的固定锚点（顶栏按钮 + 底部分割线）；收起时也保留它，避免导航内容上跳。 */}
           <div aria-hidden="true" className="biny-sidebar-topbar-spacer" />
 
       {selection ? <div className="biny-session-selection-bar" role="toolbar" aria-label="会话多选">
@@ -578,7 +555,6 @@ export const Sidebar = memo(function Sidebar({
           </button>
           {showPinnedSection ? (
             <SidebarSection expanded={expandedSections.pinned} label="置顶" onToggle={() => toggleSection("pinned")}>
-              {/* 置顶会话排在置顶文件夹之前，避免文件夹把会话顶到下面。 */}
               <SessionList
                 actions={rowActions}
                 onSelectSession={onSelectSession}
@@ -749,10 +725,6 @@ function SidebarChrome({ collapsed, floating = false, onNewTask, onSearch, onTog
   );
 }
 
-/**
- * 侧栏右缘拖拽把手。拖拽中把宽度实时夹在上下限内交给上层；到达边界后指针继续
- * 移动也不再改变宽度，松手时再提交最终宽度。
- */
 function SidebarResizer({ width, onResizeStart, onWidthChange, onResizeEnd }: { width: number } & SidebarResizeHandlers): React.JSX.Element {
   const finishResize = useRef<(() => void) | undefined>(undefined);
   useEffect(() => () => finishResize.current?.(), []);
@@ -894,14 +866,10 @@ function CollapsibleSessionList({ limit, rootPage, canLoadRoots, onLoadRoots, ..
 }
 
 function SessionList({ actions, flat = false, projectId, sessions, selectedSessionId, onSelectSession, onSessionContextMenu, expandedSessionIds, loadingSessionIds, sessionNextCursors, onToggleSession, onLoadMoreSessionChildren }: SessionListProps): React.JSX.Element {
-  // Fluid Functionalism 悬停：列表容器是指针作用域和定位上下文，行背景由
-  // FluidHoverHighlight 统一绘制；注册索引即可见行的渲染顺序。
-  // 收起的子会话树仍保持挂载（保住高度退场动画），inert 行对命中测试隐藏。
   const listRef = useRef<HTMLDivElement>(null);
   const hover = useFluidHover(listRef, {
     isItemDisabled: (element) => element.closest("[inert]") !== null
   });
-  // Topology depends only on the session snapshot, not selection, hover or layout.
   const byParent = useMemo(() => {
     const byParent = new Map<string | undefined, DesktopSessionSummary[]>();
     const ids = new Set(sessions.map((session) => session.id));
@@ -914,13 +882,9 @@ function SessionList({ actions, flat = false, projectId, sessions, selectedSessi
     return byParent;
   }, [sessions, flat]);
   const rows = useMemo(() => {
-    // Intl construction is expensive. Share one formatter within this render,
-    // not globally, so a later render still observes system time-zone changes.
     let dateFormatter: Intl.DateTimeFormat | undefined;
     const formatUpdatedAt = (value: string): string => sidebarSessionUpdatedAt(value,
       dateFormatter ??= new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" }));
-    // 子会话仍通过折叠容器表达从属关系，但标题列保持统一，避免同一列表中
-    // 仅因父子关系让可用宽度忽长忽短。
     let rowIndex = 0;
     const renderNode = (session: DesktopSessionSummary, ancestors: Set<string>): React.JSX.Element[] => {
       if (ancestors.has(session.id)) return [];
@@ -928,8 +892,6 @@ function SessionList({ actions, flat = false, projectId, sessions, selectedSessi
       const expandable = !flat && Boolean(session.hasChildren);
       const expanded = expandable && expandedSessionIds.has(sessionKey(session));
       const loading = expandable && loadingSessionIds.has(sessionKey(session));
-      // 子树常驻挂在 Collapse 里，收起是收放高度而不是卸载；未懒加载过的父节点
-      // 没有子行，首次展开时 Collapse 已在（open 从一开始就过渡），内容随数据到位撑开。
       const children = (byParent.get(session.id) ?? []).flatMap((child) => renderNode(child, nextAncestors));
       const nextCursor = sessionNextCursors.get(sessionKey(session));
       return [
@@ -971,9 +933,6 @@ function SessionList({ actions, flat = false, projectId, sessions, selectedSessi
   );
 }
 
-// 会话行。注册必须走 useRegisterFluidHoverItem（内部是依赖稳定的 useEffect）：
-// 内联 ref 回调会在每次渲染时先注销再注册，hook 的“高亮行被注销”分支会把
-// 点亮状态立刻清掉，高亮永远出不来，因此行拆成独立组件。
 function SessionTreeRow({
   formatUpdatedAt,
   actions,
@@ -1009,7 +968,6 @@ function SessionTreeRow({
   const multiSelected = actions.selection?.has(sessionKey(session));
   const running = isSessionRunning(session);
   const title = session.title || session.firstUserMessage || "新对话";
-  // 运行中时右侧位置让给 spinner，不再显示相对时间。
   const meta = running ? undefined : sidebarSessionMeta(session);
   const metaTitle = meta ? formatUpdatedAt(session.updatedAt) : undefined;
   const worktree = session.isolation === "worktree";
@@ -1165,7 +1123,6 @@ function ProjectMenu({ anchorRef, project, open, onNewIsolatedTask, onPin, onRef
   );
 }
 
-/** 会话右键菜单：替代原先由主进程弹出的原生菜单，样式与侧栏其余菜单保持一致。 */
 function SessionContextMenu({ menu, onAction, onSelectMode, open }: { onSelectMode(): void; menu?: { session: DesktopSessionSummary; point: { x: number; y: number } }; onAction(action: DesktopSessionMenuAction): void; open: boolean }): React.JSX.Element | null {
   if (!menu) return null;
   const { session } = menu;
@@ -1208,7 +1165,7 @@ function SidebarCreationMenu({ anchorRef, open, onCreateEmptyProject, onOpenProj
   );
 }
 
-function FloatingSidebarMenu({ anchorRef, ariaLabel, className = "", children, open, point }: { /** 省略 anchorRef 时必须提供 point，按指针坐标定位（右键菜单）。 */ anchorRef?: FloatingMenuAnchor; ariaLabel: string; className?: string; children: React.ReactNode; open: boolean; point?: { x: number; y: number } }): React.JSX.Element | null {
+function FloatingSidebarMenu({ anchorRef, ariaLabel, className = "", children, open, point }: { anchorRef?: FloatingMenuAnchor; ariaLabel: string; className?: string; children: React.ReactNode; open: boolean; point?: { x: number; y: number } }): React.JSX.Element | null {
   const presence = useClosingPresence(open);
   const surfaceRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{ left: number; top: number; origin: "top-left" | "bottom-left" }>();
@@ -1235,7 +1192,6 @@ function FloatingSidebarMenu({ anchorRef, ariaLabel, className = "", children, o
         const surface = surfaceRef.current;
         if (!anchor && !point) return;
         if (!surface) return;
-        // 坐标定位时构造一个以指针为锚点的虚拟矩形，复用同一套翻转与视口收拢逻辑。
         const rect = point
           ? { left: point.x, right: point.x, top: point.y, bottom: point.y }
           : anchor!.getBoundingClientRect();
@@ -1310,7 +1266,6 @@ function isSessionRunning(session: DesktopSessionSummary): boolean {
   return session.status === "running" || session.status === "waiting_permission";
 }
 
-/** 会话右侧只保留相对时间；运行中时该位置由 WorkingIndicator 占据。悬停标题提供完整时间。 */
 function sidebarSessionMeta(session: DesktopSessionSummary): string | undefined {
   const updatedAt = Date.parse(session.updatedAt);
   if (!Number.isFinite(updatedAt)) return undefined;

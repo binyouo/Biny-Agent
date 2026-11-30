@@ -11,7 +11,6 @@ import { ActivityStore } from "../src/activity/store.js";
 import { AGENT_DATABASE_FILE } from "../src/config/paths.js";
 import type { AgentModel, ModelStreamEvent } from "../src/agent/core/types.js";
 
-
 await testHttpRequiresTokenAndKeepsSnapshotsInsideStore();
 await testActivityHttpServerExposesLoopbackQueries();
 await testActivitySessionsDeepPagination();
@@ -199,7 +198,7 @@ async function testHttpCancellationDiscardsLateAnalysis(): Promise<void> {
       stream: async (_input, options) => (async function* (): AsyncGenerator<ModelStreamEvent> {
         started.resolve(options!.signal!);
         try {
-          await late.promise; // 故意模拟不理会取消的 Provider。
+          await late.promise;
           yield { type: "text-delta", text: JSON.stringify({ worth: true, summary: "late result" }) };
           yield { type: "finish", reason: "stop" };
         } finally { finished.resolve(); }

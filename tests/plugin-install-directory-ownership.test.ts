@@ -1,4 +1,3 @@
-/** Real installer/manifest/filesystem; downloads are inert synthetic responses. */
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { access, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";

@@ -1,9 +1,3 @@
-/**
- * 右侧 dock 的「产物」视图：当前会话里 Agent 改过的文件。
- *
- * 按文件聚合，列表突出名称与路径，展开后展示编辑记录和文件预览入口。
- * 数据由 App 从时间线注入，这里只负责展示与本地展开状态。
- */
 import { useMemo, useState } from "react";
 import { parseDiffHunks, sessionChangeTotals, type DiffHunk, type DiffHunkLine, type SessionFileChange } from "../../sessionChanges.js";
 import { Icon } from "../Icon.js";
@@ -136,7 +130,6 @@ function changeSections(hunks: DiffHunk[]): DiffSection[] {
   });
 }
 
-/** 收起时卸载详情，避免为文件摘要解析全文，并在下次展开时恢复默认展示规模。 */
 function ChangeDetails({ change, onPreviewFile }: { change: SessionFileChange; onPreviewFile(path: string): void }): React.JSX.Element {
   const hunks = useMemo(() => parseDiffHunks(change.diff), [change.diff]);
   const compactSections = useMemo(() => changeSections(hunks), [hunks]);

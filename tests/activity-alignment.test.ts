@@ -1,4 +1,3 @@
-/** OCR 搜索以帧为单位，输入事件不进入关键词结果，同一 session 可命中多个帧。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";

@@ -17,8 +17,6 @@ function definition(name: string, type: "string" | "number" = "string"): Tool {
     outputSchema: { type: "object", properties: { value: { type } } }, annotations: { readOnlyHint: type === "number" } };
 }
 
-// Only the external transport is replaced; the SDK and runtime own discovery,
-// connection state, tool proxies, session registry and the returned catalog.
 function fakeServer() {
   const state = { transport: undefined as StreamableHTTPClientTransport | undefined, starts: 0, lists: 0,
     tools: [definition("echo"), definition("obsolete")], rejectList: false };
@@ -72,7 +70,6 @@ for (const change of ["removed tool", "changed schema", "disconnect", "failed re
         activity: { ...defaultConfig.activity, enabled: false }, heartbeat: { ...defaultConfig.heartbeat, enabled: false }
       });
       await saveConfigFile(process.env.BINY_AGENT_DIR, config);
-      // macOS 测试也使用无持久化凭据存储，不访问用户的 Keychain。
       const configStore = createFileConfigStore(root, { globalDir: process.env.BINY_AGENT_DIR, credentialStore: new EnvironmentCredentialStore() });
       runtime = await createCommandRuntime(root, { configStore });
       const remoteCatalog = () => runtime!.listTools().filter((tool) => tool.namespace?.name === "fixture");
@@ -98,7 +95,6 @@ for (const change of ["removed tool", "changed schema", "disconnect", "failed re
       } else {
         fake.state.tools = change === "removed tool" ? [definition("echo")] : [definition("echo", "number"), definition("obsolete")];
         fake.notify();
-        // The SDK dispatches notifications and request replies in microtasks.
         await new Promise<void>((resolve) => setImmediate(resolve));
         assert.equal(fake.state.lists, 2, "the real host completed the notified discovery");
         assert.equal(runtime.mcp.listServers()[0]?.lastError, undefined);

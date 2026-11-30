@@ -1,4 +1,3 @@
-/** Real App reference dialogs retain request, navigation and project ownership. */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { Socket } from "node:net";
@@ -38,8 +37,6 @@ function sessionInfo(id: string) {
   assert.ok(info, "Only declared fixture sessions are available");
   return info;
 }
-// Dependencies may retain RAF's function identity when first imported. Keep
-// these forwarding functions stable across the file's sequential DOM fixtures.
 let nextFrameId = 0;
 let frameHost: { request(callback: FrameRequestCallback): number; cancel(id: number): void } | undefined;
 function requestFrame(callback: FrameRequestCallback): number {
@@ -146,8 +143,6 @@ async function setupFixture(t: TestContext) {
   };
   const data = snapshots();
   const subscriptions = new Set<symbol>();
-  // Register before imports, globals, loader hooks or createRoot: a partial setup
-  // failure must receive exactly the same cleanup as a failed assertion.
   t.after(async () => {
     const { dom, root, React, assets } = resources;
     const errors: unknown[] = [];
@@ -158,8 +153,6 @@ async function setupFixture(t: TestContext) {
         navigation.resolve(data.documents.get(SESSION_B)!);
         while (inFlight.size) await Promise.allSettled([...inFlight]);
       };
-      // Drain the real async handlers through act before unmounting/restoring
-      // globals, even when an earlier assertion left the external gate pending.
       if (React) await React.act(release);
       else await release();
     } catch (error) {
@@ -245,11 +238,8 @@ async function setupFixture(t: TestContext) {
   replace(window.HTMLCanvasElement.prototype, "getContext", () => null);
   replace(window.HTMLElement.prototype, "scrollIntoView", () => {});
   replace(window, "scrollTo", () => {});
-  // JSDOM does not implement native dialog display. Keep the actual Dialog,
-  // its close controls, cancellation handlers and App callbacks mounted.
   replace(window.HTMLDialogElement.prototype, "showModal", function (this: HTMLDialogElement): void { this.open = true; });
   replace(window.HTMLDialogElement.prototype, "close", function (this: HTMLDialogElement): void { this.open = false; });
-  // Actual message menus need their anchor rectangle; no product component is replaced.
   replace(window.HTMLElement.prototype, "getBoundingClientRect", () => new window.DOMRect(120, 180, 220, 24));
 
   const calls = { source: [] as Array<Parameters<DesktopApi["referenceForMessage"]>>,
@@ -333,9 +323,6 @@ async function setupFixture(t: TestContext) {
     return Reflect.get(target, key, receiver);
   } }));
   const assets = registerHooks({ resolve(specifier, context, next) {
-    // Node selects these packages' UMD main instead of the renderer bundler's
-    // module entry. Resolve only to their real published ESM builds; no terminal
-    // implementation or product component is replaced by the fixture.
     if (specifier === "@xterm/xterm") return next("@xterm/xterm/lib/xterm.mjs", context);
     if (specifier === "@xterm/addon-fit") return next("@xterm/addon-fit/lib/addon-fit.mjs", context);
     return next(specifier, context);
@@ -351,7 +338,6 @@ async function setupFixture(t: TestContext) {
   const { createRoot } = await import("react-dom/client");
   const { App } = await import("../src/desktop/renderer/src/App.js");
   const { act, createElement } = React;
-  // Freeze toast expiry. RAF remains a controlled queue exercised explicitly below.
   t.mock.timers.enable({ apis: ["setTimeout"] });
   timersEnabled = true;
   const root = createRoot(document.getElementById("root")!);
@@ -364,8 +350,6 @@ async function setupFixture(t: TestContext) {
     return matches[0]!;
   };
   const input = (): HTMLTextAreaElement => one<HTMLTextAreaElement>('textarea[aria-label="任务输入"]');
-  // Compare DOM presence and identity as booleans: assertion failures must not
-  // recursively inspect React-owned DOM graphs while constructing diagnostics.
   const assertCurrent = (sessionId: string): void => {
     const info = sessionInfo(sessionId);
     assert.ok(document.querySelector('article[data-message-id="' + info.messageId + '"] .markdown-body'));
@@ -463,8 +447,6 @@ async function setupFixture(t: TestContext) {
     assert.equal(typeof handoff, "function");
     const info = sessionInfo(sessionId);
     const opened = calls.opened.length; const committed = calls.selection.length;
-    // Exercise App's actual desktop event subscription, which can arrive while
-    // a native modal is open. This is not a synthetic click through its backdrop.
     await act(async () => { handoff!({ projectId: info.projectId, sessionId }); });
     assert.equal(calls.opened.length, opened + 1);
     assert.deepEqual(calls.opened.at(-1), [info.projectId, sessionId]);

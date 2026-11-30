@@ -1,9 +1,3 @@
-/**
- * Desktop MCP 管理服务。
- *
- * 这里负责全局 MCP 配置的脱敏投影、CAS 保存、一次性连通性测试和在线目录解析；
- * 实际长期连接仍由每个项目的 CommandRuntime 持有，避免 Desktop 管理页重复启动 MCP 进程。
- */
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { globalConfigDir } from "../../../config/paths.js";
@@ -128,8 +122,6 @@ export class DesktopMcpService {
   async dispose(): Promise<void> { await this.logins.dispose(); this.loginServers.clear(); }
 
   async refreshCatalog(): Promise<DesktopMcpCatalogState> {
-    // Tab re-entry and other windows share the same in-flight marketplace fetch.
-    // Return a separate snapshot to each caller; a settled refresh is never cached here.
     const pending = this.catalogRefresh ??= this.fetchCatalog();
     try { await pending; }
     finally { if (this.catalogRefresh === pending) this.catalogRefresh = undefined; }
@@ -422,8 +414,6 @@ function applyFieldMutations(
     if (mutation.action === "set") {
       if (mutation.value === undefined || mutation.value.length > 16_000) throw new Error(`MCP 字段值无效：${key}`);
       values[key] = mutation.value;
-      // 非 macOS 没有凭据持久化后端；`${ENV_NAME}` 是 MCP 自身支持的环境变量引用，
-      // 直接保留在配置中，避免把明文值写进文件或让保存流程伪装成成功。
       if (isEnvironmentReference(mutation.value)) delete refs[key];
       else refs[key] ??= mcpCredentialAccount(serverId, location, key);
       continue;

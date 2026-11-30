@@ -29,7 +29,6 @@ test("named ACP worker uses its own model, persists a child result and never res
   try {
     const definitions = await loadSubagentDefinitions({ workspaceRoot: root, projectPaths: [".biny/agents"], globalRoot: path.join(root, "empty") });
     assert.equal((definitions[0] as unknown as { runtime: string }).runtime, "acp");
-    // 项目定义自选外部 runtime，需要用户先信任当前内容。
     await recordProjectTrust(root, await currentProjectTrustMaterial(root, [".biny/agents"]));
     runtime = await createCommandRuntime(root, { configStore: { load: async () => configSchema.parse(config), save: async () => undefined } });
     const record = runtime.taskRuns.create({ sessionId: runtime.agent.getInfo().sessionId, task: { prompt: "finite inspection", agent: "coder", communication: true } });
@@ -44,7 +43,6 @@ test("named ACP worker uses its own model, persists a child result and never res
   } finally { await runtime?.close(); await rm(root, { recursive: true, force: true }); }
 });
 
-// CLI fixtures speak the real stdout protocols; no model API or user credentials are used.
 for (const kind of ["codex", "claude-code"] as const) {
   test(`${kind} worker passes its model and stdin task, and requires a successful terminal event`, { timeout: 10000 }, async () => {
     const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "biny-cli-worker-")));

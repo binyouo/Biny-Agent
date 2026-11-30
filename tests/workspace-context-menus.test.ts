@@ -1,4 +1,3 @@
-/** 顶栏项目/分支菜单的 DOM 回归：搜索直达、搜索词新建分支与路径展示；视觉验收由用户完成。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DesktopGitBranch, DesktopProject } from "../src/desktop/protocol.js";

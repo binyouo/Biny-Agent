@@ -1,4 +1,3 @@
-/** Real clarification state with local React/IPC fakes; no Runtime Host or model listener. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { act, createElement } from "react";
@@ -130,7 +129,6 @@ test("multiple inherited and ordinary IDs retain independent choices and custom 
     await view.click('fieldset:nth-of-type(3) input[value="Project"]');
     await view.input(2, "Extra prototype note");
     await view.click('fieldset:nth-of-type(4) input[value="Desktop"]');
-    // Updating ordinary and inherited keys must preserve every other answer.
     await view.input(0, "Custom ordinary target");
     await view.click('fieldset:nth-of-type(1) input[value="Project"]');
     await view.input(3, "Custom toString target");

@@ -18,7 +18,6 @@ function SensitiveValue({ value, segment, original }: { value: string; segment: 
   const tooltip = useRef<HTMLSpanElement>(null);
 
   useLayoutEffect(() => {
-    // 原生设置对话框在 top layer；提示必须在其中，不能挂到被遮挡的 body。
     setPortalTarget(anchor.current?.closest<HTMLElement>(".settings-detail-layer, .settings-modal, dialog") ?? document.body);
   }, []);
 
@@ -152,7 +151,6 @@ export function PrivacyComparison({ groups, truncated = false }: { groups: Deskt
       else chunks.push({ changed: false, groups: [group] });
     }
   }
-  // 整条请求没有替换时，默认展开正文，直接可读；有替换时保持折叠，只突出改动。
   const anyChanged = groups.some((group) => group.original !== group.masked);
 
   return (

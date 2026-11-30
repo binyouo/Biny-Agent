@@ -1,4 +1,3 @@
-/** 建议只提交建议正文；通过公开回调检查草稿状态，不模拟界面输入。 */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test } from "node:test";

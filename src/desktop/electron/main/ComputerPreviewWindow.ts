@@ -50,7 +50,7 @@ export class ComputerPreviewWindow extends ComputerPreviewSurface {
             const parent = main.getBounds(), area = screen.getDisplayMatching(parent).workArea;
             const y = Math.max(area.y + 16, Math.min(main.getContentBounds().y + Math.round(top) - 12 - bounds.height, area.y + area.height - bounds.height - 16));
             if (y !== bounds.y) window.setBounds({ ...bounds, y });
-          } catch { /* Keep the initial position if the composer cannot be measured. */ }
+          } catch {}
           finally { if (timer) clearTimeout(timer); }
         })();
         let previous = main.getBounds();

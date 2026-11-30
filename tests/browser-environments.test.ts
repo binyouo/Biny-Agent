@@ -39,8 +39,6 @@ test("browser environments persist user entries and keep default partition stabl
   }
 });
 
-// Electron is the only substituted browser boundary. No real browser, account,
-// network page, or profile is opened; the real CLI, socket and service choose it.
 interface BrowserOptions { webPreferences: { partition: string } }
 class EnvironmentContents extends EventEmitter {
   url = "about:blank";
@@ -179,8 +177,6 @@ test("browser environment navigation keeps explicit CLI targets separate from th
         };
         await run({ browser, endpoint, workId: work.id, show, goto });
       } finally {
-        // A default-window close queues cookie-jar sync. Close it before dispose,
-        // so dispose joins those temporary-file writes before removing the root.
         for (const window of EnvironmentWindow.instances) window.destroy();
         try { await browser.dispose(); }
         finally { await rm(root, { recursive: true, force: true }); }

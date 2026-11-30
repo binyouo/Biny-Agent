@@ -53,8 +53,6 @@ try {
   const cancelled = AbortSignal.abort(new Error("cancelled read"));
   await assert.rejects(reader.resolveExecution({ path: archive.archivePath }).execute({ signal: cancelled }), /cancelled read/u);
 
-  // A pointer must be readable at the existing 64 MiB boundary, including JSON
-  // escaping and the terminating newline. These are real files, not fs mocks.
   const cap = 64 * 1024 * 1024;
   const edgeBase = { ...base, toolCallId: "exact-edge" };
   const overhead = Buffer.byteLength(JSON.stringify({

@@ -1,4 +1,3 @@
-/** Readiness completion races use fake children and disposable logs; no command or network runs. */
 import assert from "node:assert/strict";
 import childProcess, { type ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";

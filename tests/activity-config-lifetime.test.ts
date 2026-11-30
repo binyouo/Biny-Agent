@@ -1,4 +1,3 @@
-/** Configuration refreshes may finish during shutdown; only public service operations are driven here. */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -163,7 +162,6 @@ for (const method of ["initialize", "refresh"] as const) {
 
 for (const restart of [false, true]) {
   test(`a settings save crossing stop preserves its disk result without restarting ${restart ? "a later" : "the stopped"} lifecycle`, async () => {
-    // Omit independent file observation here so only the saving call owns runtime side effects.
     const fixture = await createFixture(false);
     const entered = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
@@ -342,6 +340,5 @@ async function bounded<T>(operation: Promise<T>): Promise<T> {
 }
 
 async function notificationWindow(): Promise<void> {
-  // Negative observation only: allow the real fs.watch event and its 100 ms debounce to run.
   await new Promise<void>((resolve) => setTimeout(resolve, 300));
 }

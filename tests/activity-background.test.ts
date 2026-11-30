@@ -195,7 +195,7 @@ done
   const timers = new FakeTimers();
   let narrativeCalls = 0;
   const provider = createServer(async (request, response) => {
-    for await (const _chunk of request) { /* Drain local provider request. */ }
+    for await (const _chunk of request) continue;
     narrativeCalls += 1;
     response.writeHead(200, { "content-type": "text/event-stream" });
     response.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: "昨天完成了编辑器中的工作。" }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
@@ -269,7 +269,6 @@ done
   }
 }
 
-/** 真实服务与 SQLite，模拟忽略 signal 的推理后端，确认改配置不会接受旧一轮结果。 */
 async function testSettingsFenceLateBackgroundEmbedding(): Promise<void> {
   for (const action of ["pause", "sensitive-apps", "clear"] as const) {
     const root = await mkdtemp(path.join(os.tmpdir(), "biny-activity-settings-fence-"));

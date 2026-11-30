@@ -1,4 +1,3 @@
-/** 引用库只解析真实对象；消息定位使用稳定槽位及当前活动版本。 */
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";

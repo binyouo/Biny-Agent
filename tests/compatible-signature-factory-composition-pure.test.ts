@@ -1,4 +1,3 @@
-/** Pure factory wiring and signature projection only; no product imports or SDK/network execution. */
 import { anthropicVersionedBaseUrl, wireForApiBackend } from "../src/ai/providerRules.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -66,14 +65,11 @@ function fixture(input: Input) {
     createAnthropic: constructor("anthropic"), createGoogleGenerativeAI: constructor("google-native"),
     createOpenAICompatible: constructor("compatible"),
     createOpenAI: (_options: unknown) => ({ responses: (id: string) => makeModel("responses", id), chat: (id: string) => makeModel("openai-chat", id) }),
-    // Only a seam proving preservation and order of the existing image adapter.
-    // No image projection or image fixture is executed by this test.
     withChatToolImages(model: Model, supportsVision: boolean | undefined): Model {
       constructions.push({ wrapper: "images", inner: model.kind, supportsVision });
       return { ...model, kind: "images" };
     },
     createPrivacyFetch() { throw new Error("outside this factory-composition fixture"); },
-    // 请求形状与 Anthropic 版本段是统一规则里的纯函数，直接使用实际实现。
     wireForApiBackend, anthropicVersionedBaseUrl
   });
   const resolved = factory({ providerAlias: "renamed-gemini", api: "chat_completions", modelId: "synthetic-model", supportsReasoning: false,

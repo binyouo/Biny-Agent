@@ -30,8 +30,6 @@ await test("task list preserves durable pagination through the CLI and client", 
     persistenceRoot: root, hostEpoch: "task-page-fixture", token: "synthetic-task-pages-token",
     pid: process.pid, createdAt: new Date().toISOString()
   }), { mode: 0o600 });
-  // CLI parsing, Host discovery, taskListCommand, client.taskList and the store
-  // are real. Connection/request dispatch is mocked; no Host socket is opened.
   const client = {
     taskList: RuntimeHostClient.prototype.taskList,
     request: async (operation: string, options: Parameters<DurableTaskRunStore["list"]>[0]) => {
@@ -59,8 +57,6 @@ await test("task list preserves durable pagination through the CLI and client", 
       try {
         await import(`${pathToFileURL(cli).href}?task-page-test=${String(++invocation)}`);
       } finally {
-        // Capture at import settlement, including rejection; retain handlers
-        // throughout the actual command and remove only these identities.
         for (const listener of listeners) listener.capture();
       }
       assert.equal(output.length, 1);
@@ -74,7 +70,6 @@ await test("task list preserves durable pagination through the CLI and client", 
       exit.mock.restore();
       process.argv = previousArgv;
       process.chdir(previousCwd);
-      // Cleanup diagnostics must not replace the original import/assertion error.
       if (!failed) assert.deepEqual(diagnostics, []);
     }
   };

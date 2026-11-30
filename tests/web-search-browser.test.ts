@@ -1,4 +1,3 @@
-/** 浏览器搜索契约：默认 Google、仅两种引擎、可视化偏好可持久化。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { configSchema, defaultConfig } from "../src/config/schema.js";

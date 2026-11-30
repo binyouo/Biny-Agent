@@ -1,11 +1,3 @@
-/**
- * Host / client Capability envelope 的 durable authority。
- *
- * 能力的执行者可以是 Host 或连接到 Unix socket 的 client；无论执行发生在哪一侧，
- * registration、invocation、分块结果和释放都先落到同一个 runtime.sqlite，避免 UI
- * 内存状态被误当成调用事实。真正的 MCP/Plugin 连接仍由 Host 持有，这里只统一它们
- * 对外的审计与恢复边界。
- */
 import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { ToolOutcomeUnknownError, type ToolOutcomeUnknownReason } from "../tools/types.js";
@@ -245,7 +237,6 @@ export class CapabilityStore {
     });
   }
 
-  /** 确保 Host-owned MCP/Plugin 工具在第一次执行前已经有 durable registration。 */
   ensureHostCapability(capabilityName: string, schema: unknown): CapabilityRegistration {
     const current = this.register({ ownerType: "host", ownerId: "host", capabilityName, schema });
     if (current.status === "released" || current.status === "rejected"
@@ -254,11 +245,6 @@ export class CapabilityStore {
     return current;
   }
 
-  /**
-   * Host-owned 工具仍在 Host 内执行，但它们的 invocation/result/failure 会与 client-owned
-   * capability 使用完全相同的 authority envelope。超时或取消后 fail-closed 为 unknown，
-   * 不把可能已经发生的副作用误报成普通失败。
-   */
   async executeHostCapability<TResult>(
     input: HostCapabilityExecutionInput,
     execute: (signal?: AbortSignal, onDispatched?: () => void) => Promise<TResult>,
@@ -375,9 +361,7 @@ export class CapabilityStore {
         const reason = abortUnknownReason(signal);
         try {
           this.cancel(invocation.invocationId, reason);
-        } catch {
-          // 确认未派发时，即使取消状态无法落盘，也不能升级成未知副作用。
-        }
+        } catch {}
         throw new CapabilityInvocationCancelledError(invocation.offerId ?? invocation.invocationId, reason);
       }
       if (input.dispatchBoundary === "reported" && !dispatched && timedOut) {
@@ -463,7 +447,6 @@ export class CapabilityStore {
     return this.createOrGetInvocation(input, invocationId).invocation;
   }
 
-  /** Owner startup calls this after acquiring the workspace lock and before accepting work. */
   recoverUnsettledInvocations(reason: ToolOutcomeUnknownReason = "host_restarted"): number {
     this.assertOpen();
     const rows = this.database.prepare(
@@ -568,9 +551,7 @@ export class CapabilityStore {
   ): CapabilityOutcomeUnknownError {
     try {
       this.unknown(invocationId, reason, detail);
-    } catch {
-      // Session 仍须 fail closed；下次 owner 启动会把未收敛的账本行恢复为 unknown。
-    }
+    } catch {}
     return new CapabilityOutcomeUnknownError(offerId ?? invocationId, reason, detail);
   }
 
@@ -642,8 +623,6 @@ export class CapabilityStore {
       }
     }
 
-    // Existing operations retain their original admission and must not be replayed
-    // or hidden by a later schema change. Validate only a new invocation.
     validateRequest(registration.schema, input.request);
     const invocationId = input.offerId === undefined
       ? requestedInvocationId
@@ -893,7 +872,6 @@ function matchesType(value: unknown, type: string): boolean {
 }
 
 function redact(value: unknown, context?: "mcp-result"): unknown {
-  // MCP 结果已在连接边界清理凭据；账本不能按字段名再次改写业务数据。
   if (context) return value;
   if (Array.isArray(value)) return value.map((item) => redact(item));
   if (!value || typeof value !== "object") return value;

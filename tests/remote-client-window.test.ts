@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
 
-// 只验证窗口的纯策略函数；Electron 窗口交互由人工验收。
 const hooks = registerHooks({ load(url, context, next) { return /\/electron\/index\.js$/u.test(url) ? { format: "module", shortCircuit: true,
   source: "export const app = {}, BrowserWindow = class {}, session = {};" } : next(url, context); } });
 const { findRemotePairingArgument, remoteClientHash, remoteClientRequestAllowed } = await import("../src/desktop/electron/main/remoteClientWindow.js");

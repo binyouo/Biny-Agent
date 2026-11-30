@@ -1,4 +1,3 @@
-/** 能力菜单外部展示用的选择数量与状态标识计算。 */
 import type { AgentCapabilitySelection, CapabilitySelectionValue } from "../../../../../agent/capabilitySelection.js";
 import type { DesktopCapabilityDefaults } from "../../../../protocol.js";
 
@@ -19,7 +18,6 @@ function selectionMatchesDefault(current: CapabilitySelectionValue, fallback: Ca
   return current === fallback;
 }
 
-/** 只要工具或技能偏离默认值（含“不使用”与“全部”），就返回清晰角标文本，避免静默关闭工具无提示。 */
 export function capabilitySelectionBadge(
   selection: AgentCapabilitySelection,
   defaults: DesktopCapabilityDefaults

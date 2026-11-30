@@ -217,7 +217,6 @@ try {
   await rm(workspaceRoot, { recursive: true, force: true });
 }
 
-// resident 上限只保护内存缓存：旧会话完成后必须能被透明淘汰，不能把缓存槽变成用户会话上限。
 const capacityWorkspace = await mkdtemp(path.join(os.tmpdir(), "biny-runtime-host-capacity-"));
 await run("git", ["init", "--quiet", "-b", "main"], { cwd: capacityWorkspace });
 const capacityPrimary = fakeRuntime("capacity-primary", capacityWorkspace);

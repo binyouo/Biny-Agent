@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** 编辑输入切换的真实文件与 Responses 线协议回归；不进行界面自动验收。 */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -138,8 +137,6 @@ try {
   assert.equal(events.filter((event) => event.type === "tool_execution" && event.tool === "apply_patch" && event.change).length, 3);
   assert.ok(!JSON.stringify(toModelMessages(history, false)).includes('"toolName":"apply_patch"'));
 
-  // The normal routed tool must invalidate the same workspace used by the next turn.
-  // Earlier protocol tests intentionally finish before these additional patch calls.
   await mkdir(path.join(root, "src"));
   const contextPath = "src/patch-context.ts";
   const contextQuery = "patch-context.ts";

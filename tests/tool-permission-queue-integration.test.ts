@@ -1,9 +1,3 @@
-/**
- * CI-only integration fixture: real coordinator, permission policy, Code Mode
- * bridge and Vercel tool adapter; no provider request or actual Bash execution.
- * Run through scripts/run-tests.mjs. The isolated Node test process below is
- * needed only for mock.module, not a product Host or QuickJS worker.
- */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mock, test } from "node:test";
@@ -27,7 +21,6 @@ function deferred<T>() {
   return { promise, resolve };
 }
 
-/** Model only Runtime's single public approval slot, not Runtime lifecycle/I/O. */
 class SinglePermissionSlot {
   readonly requested: string[] = [];
   readonly waiting = new Map<string, ReturnType<typeof deferred<AgentPermissionResult>>>();
@@ -40,8 +33,6 @@ class SinglePermissionSlot {
     const response = deferred<AgentPermissionResult>();
     this.requested.push(request.toolCallId);
     this.waiting.set(request.toolCallId, response);
-    // Intentionally overwrite, exactly the failure that a serialized gate must
-    // prevent. Do not throw here or turn this fixture into a second queue.
     this.pendingId = request.toolCallId;
     this.maximumPending = Math.max(this.maximumPending, this.waiting.size);
     if (request.toolCallId === ids.a) this.first.resolve();
@@ -63,8 +54,6 @@ class SinglePermissionSlot {
 
   dispose(): void {
     this.pendingId = undefined;
-    // Keep every resolver only for teardown, including one hidden by a broken
-    // gate. Cleanup must not hang and mask the actual ordering assertion.
     for (const response of this.waiting.values()) response.resolve({ approved: false, scope: "once" });
   }
 }
@@ -102,10 +91,6 @@ async function integration(): Promise<void> {
     }
   }
 
-  // Replace only the VM runner. codeMode.ts still builds and invokes the real
-  // bridge, combines its signals, tracks child calls and drains cancellations.
-  // An independently controlled bridge-call signal stands in for B's deadline;
-  // this fixture does not claim to test the five-minute timer or QuickJS.
   const runner = Object.assign(async (input: RunnerInput) => {
     const id = input.toolExecutionOptions.toolCallId;
     assert.ok(id === ids.b || id === ids.c, `unexpected cell ${id}`);
@@ -134,8 +119,6 @@ async function integration(): Promise<void> {
     experimental_runCodeMode: runner
   } });
 
-  // All product/SDK imports are lazy and occur only in the isolated CI test
-  // process, after replacing the runner that otherwise creates a VM worker.
   try {
     const [
       { ToolExecutionCoordinator }, { createVercelTools }, { EventQueue },
@@ -156,8 +139,6 @@ async function integration(): Promise<void> {
         const result = super.evaluate(request);
         const command = request.command ?? "";
         evaluations.set(command, (evaluations.get(command) ?? 0) + 1);
-        // The coordinator enters withPermissionGate synchronously after this
-        // return. A waiter on this promise resumes only after tail insertion.
         if (command === commands.b) bEvaluated.resolve();
         if (command === commands.c) cEvaluated.resolve();
         return result;
@@ -196,8 +177,6 @@ async function integration(): Promise<void> {
       }
     };
     registry.register(bash);
-    // SessionRecorder is intentionally not constructed: only its recording
-    // surface is injected, so no JSONL/SQLite/file persistence is initialized.
     const recorder = {
       sessionId: "permission-queue-integration",
       nextToolCallSequence: () => ++sequence,
@@ -259,8 +238,6 @@ async function integration(): Promise<void> {
       assert.equal(readField(bResult.details, "executionStatus"), "failed",
         "the nested cancellation fails B's cell without aborting the shared turn");
       await cEvaluated.promise;
-      // All work between this evaluation and confirmPermission is promise-only;
-      // one event-loop checkpoint exhausts its microtasks without timing sleeps.
       await nextTurn();
       assert.equal(runAbort.signal.aborted, false, "B cancellation must be independent of A and C");
       assert.equal(runnerSignals.get(ids.b)?.aborted, true);
@@ -329,8 +306,6 @@ if (process.argv[2] === isolatedFlag) {
   console.log("permission queue integration passed");
 } else {
   test("mixed direct Bash and sequential exec preserve approval order after nested cancellation", { timeout: 20_000 }, async () => {
-    // Same isolated mock.module pattern as existing tests. This starts one Node
-    // test process only; the fixture never starts a product process or worker.
     const env: NodeJS.ProcessEnv = { ...process.env };
     delete env.NODE_TEST_CONTEXT;
     try {

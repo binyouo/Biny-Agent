@@ -8,8 +8,6 @@ import { createContext, Script } from "node:vm";
 import ts from "typescript";
 import { createSessionEventBuffer } from "../src/desktop/renderer/src/app/sessionEventBuffer.js";
 
-// Source-only extraction: never import React, Electron, IPC, Host, or product services.
-// Run under an external process watchdog; VM timeouts bound synchronous entry points.
 const root = path.resolve(process.env.BINY_PROJECT_REFRESH_SOURCE_ROOT ?? process.cwd());
 const filename = path.join(root, "src/desktop/renderer/src/app/useDesktopEventBridge.ts");
 const source = ts.createSourceFile(filename, readFileSync(filename, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -44,8 +42,6 @@ const allowedCalls = new Set([
   "onCompactionStarted", "onCompactionFailed", "completedSessions.set", "completedSessions.get", "completedSessions.values", "createDesktopEventBatcher",
   "window.biny.onAgentEvent", "unsubscribe", "batcher.dispose", "pendingRefresh.isCurrent", "setWriterConflict"
 ]);
-// Normalize only argument lists, never method names or chain structure. These are
-// the exact reviewed chains; arbitrary methods on an allowed call's result fail.
 const allowedChains = new Set([
   "readSessionCatalog().then", "readSessionCatalog().then().catch",
   "onRuntimeProjectionChanged?.().catch", "pendingEvents.current.take().map",
@@ -107,7 +103,6 @@ function fixture() {
     isTerminalRunEvent: (event: Envelope["event"]) => event.type === "run.completed",
     liveTimelineEvents: () => [], hasContextStatus: () => false,
     pendingEvents: { current: createSessionEventBuffer<Envelope>() }, replaySelectedEvents: { current: undefined },
-    // The actual event bridge routes these batches; real batcher timing is out of scope.
     createDesktopEventBatcher: (flush: (batch: Envelope[]) => void) => ({ push: (event: Envelope) => { if (!disposed) flush([event]); }, dispose: () => { disposed = true; } }),
     window: { biny: {
       onAgentEvent(callback: (event: Envelope) => void) { listener = callback; return () => { listener = undefined; unsubscribed = true; }; },

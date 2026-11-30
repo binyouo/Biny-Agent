@@ -168,7 +168,6 @@ test("实时长日志仅在点击复制时读取完整片段，失败后仍可�
     assert.deepEqual(writes, [stdout + stderr, stdout + "last\n" + stderr]);
     assert.match(document.body.textContent ?? "", /failed without a result/u);
 
-    // 历史工具没有实时片段，完整结果仍是复制来源。
     const history = projector.update({ sessionId: "history", liveEvents: [], events: [
       { type: "user_message", content: "历史命令" },
       { type: "tool_call", toolCallId: "historical", tool: "Bash", args: { command: "task" } },

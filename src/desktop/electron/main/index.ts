@@ -17,7 +17,6 @@ if (memoryOwnerLaunchIndex >= 0) {
     app.exit(1);
   });
 } else if (runtimeHostLaunchIndex >= 0) {
-  // Host 是独立 Electron 主进程，不创建窗口或启动桌面服务；safeStorage 可直接读取同一凭据文件。
   void startRuntimeHostApp(app, async () => {
     const { runRuntimeHostProcess } = await import("../../../runtime/hostProcess.js");
     await runRuntimeHostProcess(process.argv.slice(runtimeHostLaunchIndex + 1), {

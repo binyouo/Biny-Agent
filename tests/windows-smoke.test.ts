@@ -73,7 +73,6 @@ test("Desktop and TUI connect to one real Host, authenticate, retire, and restar
     await until(() => launched!.process.exitCode !== null || launched!.process.signalCode !== null);
     assert.equal(launched.process.exitCode, 0);
   } catch (error) {
-    // Report only selected public process fields, never registration or configuration.
     throw new Error(`Windows Host smoke failed: ${JSON.stringify({
       phase,
       lastCompletedSpawn: launched === undefined ? undefined : {

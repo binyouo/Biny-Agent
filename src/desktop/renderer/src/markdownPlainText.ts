@@ -4,8 +4,6 @@ import remarkGfm from "remark-gfm";
 import remarkCjkFriendly from "remark-cjk-friendly";
 import remarkCjkStrikethrough from "remark-cjk-friendly-gfm-strikethrough";
 
-// Match the renderer's emphasis and strikethrough grammar. Math and HTML are not
-// interpreted here: this is a conservative text copy, not another renderer.
 const parser = unified().use(remarkParse).use(remarkGfm, { singleTilde: false })
   .use(remarkCjkFriendly).use(remarkCjkStrikethrough, { singleTilde: false }).freeze();
 
@@ -17,7 +15,6 @@ interface TextNode {
   position?: { start: { offset?: number }; end: { offset?: number } };
 }
 
-/** Flatten recognized formatting without treating literal punctuation as markup. */
 export function markdownPlainText(content: string): string {
   const render = (node: TextNode, inContainer = false): string => {
     const start = node.position?.start.offset ?? 0;
@@ -27,11 +24,7 @@ export function markdownPlainText(content: string): string {
       const source = content.slice(start, end);
       const lines = source.split(/(\r\n|\n|\r)/u);
       const values = (node.value ?? "").split(/\r\n|\n|\r/u);
-      // Text values decode escapes/entities, but also omit continuation markers.
-      // Keep those source prefixes and line endings without rescanning literals.
       if (values.length * 2 - 1 !== lines.length) return source;
-      // Leading entities can introduce indentation that was not in the source.
-      // Do not subtract that decoded whitespace from a list/quote prefix.
       if (lines.some((line, index) => index > 0 && index % 2 === 0
         && line.replace(inContainer ? /^[\t >]*/u : /^[\t ]*/u, "").startsWith("&")
         && /^[\t ]/u.test(values[index / 2]!))) return source;
@@ -48,8 +41,6 @@ export function markdownPlainText(content: string): string {
     if (["heading", "emphasis", "strong", "delete", "link"].includes(node.type)) {
       return node.children?.map(child => render(child, inContainer)).join("") ?? "";
     }
-    // Keep container markers, original gaps, HTML and reference definitions.
-    // Code values above are terminal and never pass through this traversal again.
     let cursor = start;
     let result = "";
     for (const child of node.children ?? []) {

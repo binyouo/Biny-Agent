@@ -76,7 +76,6 @@ export interface WorkerCommunication {
   report(content: string, id: string): TaskMessage;
 }
 
-/** 消息复用 Attempt 的 authority 事务；子 Session 提交接收事实后才确认送达。 */
 export class TaskCommunication {
   private readonly listeners = new Set<(taskRunId: string) => void>();
   private closed = false;
@@ -87,7 +86,6 @@ export class TaskCommunication {
     return this.readForSession(taskRunId, this.sessionId);
   }
 
-  /** Validate a trusted execution owner without rebinding this channel or its workers. */
   assertOwnership(taskRunId: string, sessionId = this.sessionId): void {
     this.readForSession(taskRunId, sessionId);
   }
@@ -184,7 +182,6 @@ export class TaskCommunication {
     const definition = task.task as { prompt?: unknown; agent?: unknown; name?: unknown; description?: unknown } | undefined;
     const stored = attempt?.artifacts as { output?: unknown } | undefined;
     const failure = attempt?.failure as { message?: unknown; failureClass?: unknown } | undefined;
-    // Missing artifacts belong to the selected attempt, not the latest mailbox.
     const state = mailbox(task, attempt?.artifacts ?? {});
     const approval = task.status === "cancelled" ? undefined : pendingTaskVerificationApproval(attempt?.verification);
     const check = approval ? (attempt?.verification as { checks?: Array<{ checkId: string; command?: string; cwd?: string; reason?: string }> } | undefined)?.checks?.find((item) => item.checkId === approval.checkId) : undefined;

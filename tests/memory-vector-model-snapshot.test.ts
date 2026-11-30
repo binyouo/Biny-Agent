@@ -14,11 +14,6 @@ const modelB = "snapshot-model-b";
 const query = [1, 0];
 const searchOptions = { modelFingerprint: modelA, minimumSimilarity: 0.8 };
 
-/**
- * A synchronous hook models an OS pause after the read-only connection's status
- * statement finishes. The second real connection commits before the vector read.
- * This is a deterministic legal interleaving, not a claim of real OS scheduling.
- */
 function replaceAfterStatus(reader: MemoryVectorIndex, replace: () => void) {
   const original = reader.status;
   let calls = 0;

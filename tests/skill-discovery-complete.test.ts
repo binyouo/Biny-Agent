@@ -1,4 +1,3 @@
-/** 有界远程响应中的所有 Skill 均进入目录，不另按发现数量丢弃条目。 */
 import assert from "node:assert/strict";
 import { discoverSkillRepositories } from "../src/extensions/skillDiscovery.js";
 const names = Array.from({ length: 520 }, (_, index) => `fixture-${String(index).padStart(3, "0")}`);

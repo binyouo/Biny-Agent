@@ -1,10 +1,3 @@
-/**
- * Desktop Composer 的命令展示数据。
- *
- * TUI 与 Desktop 共用执行协议，但两端的入口职责不同：桌面端的信息展示由专属 UI 承担
- * （用量浮层、设置页、能力菜单），纯展示类命令不进入补全列表，只保留对动作类命令的
- * 入口，并把当前有效 Skill 作为同一份补全数据源。
- */
 import type { DesktopSkillCatalogEntry } from "../../../../protocol.js";
 import { DESKTOP_SLASH_COMMANDS } from "../../../../protocol.js";
 import type { IconName } from "../Icon.js";
@@ -21,7 +14,6 @@ export const DESKTOP_COMPOSER_COMMAND_NAMES = [
 interface CommandPresentation {
   group: string;
   description: string;
-  /** 命令接受参数时展示在命令名后的参数提示；无参命令省略。 */
   hint?: string;
   icon: IconName;
 }

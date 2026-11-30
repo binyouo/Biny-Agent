@@ -1,4 +1,3 @@
-/** 敏感前台输入经真实 Activity 服务和 SQLite 只留下限频抑制标记。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";

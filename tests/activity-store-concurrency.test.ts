@@ -1,4 +1,3 @@
-/** 多连接及真实子进程验证截图写入与清理互斥；全部使用临时目录，不读取用户屏幕。 */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -31,7 +30,6 @@ try {
       "查询连接的孤儿清理不能删除尚在落盘的截图");
   }
 
-  // 清空与旧 session 的在途写入相遇：先提交再清空，或外键拒绝迟到写入，不能复活旧会话。
   const clear = cleaner.clear();
   const late = writer.recordFallbackCapture({
     sessionId, occurredAt: new Date().toISOString(), eventType: "fallback_capture", jpeg: Buffer.from("late")
@@ -45,7 +43,6 @@ try {
   });
   assert.equal(await readFile(path.join(root, next.snapshotPath!), "utf8"), "new");
 
-  // 独立进程持锁时，另一个进程不能开始快照目录清理。
   const fixture = path.join(root, "owner.mjs");
   await writeFile(fixture, `
 import { withLocalFileWriteLock } from ${JSON.stringify(pathToFileURL(path.resolve("src/utils/localFileLock.ts")).href)};

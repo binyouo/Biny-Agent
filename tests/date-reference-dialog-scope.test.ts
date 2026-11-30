@@ -5,7 +5,6 @@ import { test } from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
 
-// Source extraction only: no component import, real IPC, calendar, model, or store.
 const source = ts.createSourceFile("dialog.tsx", readFileSync("src/desktop/renderer/src/components/overlays/DateReferenceDetailDialog.tsx", "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const component = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "DateReferenceDetailDialog");
 assert.ok(component && ts.isFunctionDeclaration(component) && component.body);
@@ -15,7 +14,6 @@ assert.ok(end > 0);
 const helper = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "message");
 assert.ok(helper);
 const extracted = `${helper.getText(source)}\nfunction render(projectId: string, uri: string) {\n${statements.slice(0, end).map(node => node.getText(source)).join("\n")}\nreturn { load, readCalendar, indexOriginal }; }`;
-// Review the exact source executed below, not a neighboring source fragment.
 const extractedAst = ts.createSourceFile("extracted.ts", extracted, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 const allowedCalls = new Set([
   "String", "Boolean", "useState", "useRef", "useCallback", "useLayoutEffect", "useEffect", "load", "isCurrent", "message",
@@ -104,7 +102,6 @@ for (const change of ["project", "uri"] as const) {
         if (outcome === "resolve") pending[0]!.resolve(operation === "calendar" ? { events: ["old"] } : { indexedMessages: 3 });
         else pending[0]!.reject(new Error(`old ${operation} failure`));
         await oldWork; await flush();
-        // Business outcome first: baseline fails on stale writes, not merely missing busy reset.
         assert.equal(h.writes.length, writes, "retired success/catch/finally do not write state");
         assert.equal(h.details.length, 2, "retired index does not start another old detail read");
         assert.equal(h.values[operation === "calendar" ? 4 : 5], operation === "calendar" ? true : "new-session");

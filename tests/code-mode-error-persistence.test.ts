@@ -18,9 +18,6 @@ import { readToolResultArchive, toolResultPreview } from "../src/session/toolRes
 import { ToolRegistry } from "../src/tools/registry.js";
 import { redactSecrets } from "../src/utils/secrets.js";
 
-// Fresh coverage for the additional outer-evidence callsite found during review.
-// Real QuickJS, coordinator, capability ledger, archive and recorder are used;
-// only external discovery is injected to fail deterministically before dispatch.
 for (const bytes of [128 * 1024, 17 * 1024 * 1024]) {
   await test(`Code Mode persists a ${String(bytes)}-byte discovery error without losing its outcome`, { timeout: 20_000 }, async (t) => {
     const root = await mkdtemp(path.join(os.tmpdir(), "biny-code-mode-error-persistence-"));

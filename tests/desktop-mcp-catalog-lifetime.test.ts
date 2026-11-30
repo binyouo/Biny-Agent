@@ -16,7 +16,6 @@ test("concurrent marketplace refresh callers share one request and independent s
   const first = service.refreshCatalog();
   const second = service.refreshCatalog();
   requests[0]!.resolve(response());
-  // Settle all requests on the old implementation before checking the regression.
   requests[1]?.reject(new Error("obsolete request failed"));
   const [a, b] = await Promise.all([first, second]);
   assert.equal(requests.length, 1);

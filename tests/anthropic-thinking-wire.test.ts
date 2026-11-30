@@ -1,8 +1,3 @@
-/**
- * Claude 思考参数按模型代际落到请求体。预期取自 Claude API 的模型规则：
- * 4.6 起用自适应思考并以 effort 控制深度，4.7 起拒绝 budget_tokens；
- * Opus 5.5、Sonnet 5.5、Fable 拒绝 thinking.disabled；4.5 及更早仍用 budget_tokens。
- */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AiRegistry } from "../src/llm/AiRegistry.js";
@@ -42,9 +37,7 @@ const cases: ThinkingCase[] = [
   { model: "claude-opus-4-8", enabled: true, effort: "xhigh", thinking: adaptive, outputEffort: "xhigh" },
   { model: "claude-opus-4-8", enabled: false, thinking: { type: "disabled" }, outputEffort: undefined },
   { model: "claude-haiku-5-5", enabled: true, effort: "medium", thinking: adaptive, outputEffort: "medium" },
-  // 4.6 没有 xhigh 档，降到 high。
   { model: "claude-sonnet-4-6", enabled: true, effort: "xhigh", thinking: adaptive, outputEffort: "high" },
-  // 4.5 及更早、日期版本号的 Claude 4 仍使用 budget_tokens。
   { model: "claude-haiku-4-5", enabled: true, effort: "high", thinking: { type: "enabled", budget_tokens: 4_096 }, outputEffort: undefined },
   { model: "claude-sonnet-4-20250514", enabled: true, effort: "high", thinking: { type: "enabled", budget_tokens: 4_096 }, outputEffort: undefined }
 ];

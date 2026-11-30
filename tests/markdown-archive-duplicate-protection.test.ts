@@ -1,4 +1,3 @@
-/** CI-only real filesystem regression; local review executes only the separate pure pre-scan fixture. */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";

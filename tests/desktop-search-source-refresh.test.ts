@@ -54,9 +54,6 @@ let nextFrame = 0;
 function requestFrame(callback: FrameRequestCallback): number { assert.ok(frameHost); return frameHost.request(callback); }
 function cancelFrame(id: number): void { frameHost?.cancel(id); }
 
-// Complete production App, Sidebar, SearchOverlay and every own view/hook stay real.
-// Only IPC, native DOM/layout/assets, and published Xterm ESM entry resolution are adapted.
-// All catalogs/documents are synthetic. Unexpected IPC, fetch and sockets fail cleanup.
 async function fixture(t: TestContext) {
   const resources: { dom?: JSDOM; root?: Root; React?: typeof import("react"); imports?: ReturnType<typeof registerHooks> } = {};
   const restore: Array<() => void> = [];
@@ -76,7 +73,6 @@ async function fixture(t: TestContext) {
   t.after(async () => {
     const errors: unknown[] = [];
     try {
-      // Unmount before settlement so teardown cannot create another pagination request.
       await unmount();
       if (resources.React) await resources.React.act(async () => {
         pages.forEach(item => item.gate.resolve(page(item.projectId, [])));

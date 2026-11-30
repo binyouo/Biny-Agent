@@ -69,7 +69,6 @@ test("legacy native bundles keep the established inherit policy", () => fixture(
   const envelope = JSON.parse(exported.content) as Record<string, unknown>;
   assert.equal(envelope.version, 2);
   assert.equal(envelope.personalization, undefined);
-  // Version 2 never promised this field: do not retrospectively grant it meaning.
   envelope.personalization = { useMemories: false, contributeMemories: false };
   const bundlePath = path.join(root, "legacy.json");
   await writeFile(bundlePath, JSON.stringify(envelope));

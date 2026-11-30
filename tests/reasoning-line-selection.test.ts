@@ -1,4 +1,3 @@
-/** Pure source-selected controls: no product imports, React, backend or storage. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -6,7 +5,6 @@ import vm from "node:vm";
 import ts from "typescript";
 
 const source = readFileSync("src/desktop/renderer/src/reasoningPresentation.ts", "utf8");
-// Extract only the named pure declarations; validate calls before VM execution.
 const parsed = ts.createSourceFile("reasoningPresentation.ts", source, ts.ScriptTarget.ES2022, true);
 const functions = new Set(["reasoningDetailText", "nonEmptyLines", "summaryLine", "reasoningSummaryLine", "reasoningExpandable"]);
 const calls = new Set([
@@ -54,7 +52,6 @@ const compiled = ts.transpileModule(selected.join("\n"), {
 assert.equal(compiled.diagnostics?.length ?? 0, 0);
 assert.doesNotMatch(compiled.outputText, /\b(?:require|import)\s*\(/u);
 
-// Exact pre-change algorithm, independent of the selected source.
 const legacy = String.raw`
 const ONE_LINE_CHARS = 30;
 function nonEmptyLines(text) { return text.split("\n").map((line) => line.trim()).filter(Boolean); }

@@ -1,4 +1,3 @@
-/** 日期引用详情只组合权威源的当前状态，各列表保留自身覆盖口径。 */
 import { realpath } from "node:fs/promises";
 import path from "node:path";
 import { projectSessionsDir } from "../config/paths.js";
@@ -75,7 +74,6 @@ export class DateReferenceDetailService {
         if (!day) continue;
         const previous = messages.get(event.messageId);
         const canonical = event.type === "agent_message";
-        // 同一消息的扁平投影可能稍后跨日写入；先选权威源，再判断日期及结果上限。
         if (!previous || (!previous.canonical && canonical)) messages.set(event.messageId, {
           hit: { projectId, sessionId, messageId: event.messageId, time: event.time, quote: content.slice(0, 300) }, day, canonical
         });

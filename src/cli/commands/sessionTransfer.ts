@@ -1,11 +1,3 @@
-/**
- * 会话导出/导入命令模块。
- *
- * `biny session export <session>` 把一条会话写成 Biny bundle（`.json`，含附件）或外部兼容的
- * `.jsonl`；`biny session import <file>` 反向把 Biny/外部文件导入成一条全新会话。
- * 两条命令都只是薄壳：格式转换与落盘细节都在 `session/transfer.ts`，这里只负责参数解析、
- * 默认输出路径和把结果打印成人/机可读的形式。
- */
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import {
@@ -18,15 +10,12 @@ import {
 import { ensureAgentDirs } from "../../session/store.js";
 
 export interface SessionExportOptions {
-  /** 导出格式：`biny` 无损 bundle（默认）或外部 JSONL 格式。 */
   format?: "biny" | "claude";
-  /** 输出文件路径；不给则写到当前目录下 `<sessionId>.<ext>`。 */
   out?: string;
   json?: boolean;
 }
 
 export interface SessionImportOptions {
-  /** 显式指定来源格式；不给则按内容/扩展名自动探测。 */
   format?: SessionTransferFormat;
   conversationId?: string;
   json?: boolean;
@@ -72,7 +61,6 @@ export async function sessionImportCommand(
   }
 }
 
-/** 显式 `--out` 写入指定路径；默认文件名以独占创建选定，撞名时加后缀，绝不覆盖。 */
 async function writeExportFile(exported: ExportedSessionFile, out: string | undefined): Promise<string> {
   const directory = process.cwd();
   for (let suffix = 0; suffix < 1_000; suffix += 1) {

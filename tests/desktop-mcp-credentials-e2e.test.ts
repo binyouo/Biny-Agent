@@ -93,7 +93,6 @@ test("built Desktop Host reloads encrypted MCP authentication and continues a pe
     await terminateSpawnedHost(host.process, 5_000);
     host = undefined;
 
-    // A fresh Electron owner must reload both authentication and the same session.
     host = await readyHostClient(await spawnRuntimeHost(root, { workspaceRoot: root, configDir: globalConfigDir(), sessionId: session.sessionId, clientId: "mcp-restarted-observer", surface: "cli" }));
     await host.client.focusSession(session.sessionId);
     assert.equal((await host.client.mcpReconnect("secured")).connected, true);

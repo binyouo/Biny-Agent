@@ -1,4 +1,3 @@
-/** 启动过渡的生命周期契约；这里只验证 DOM 状态，视觉和交互仍由人工验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { DEFAULT_SIDEBAR_LAYOUT, resolveSidebarLayout } from "../src/desktop/sidebarLayout.js";
@@ -9,7 +8,6 @@ test("启动直接保留聊天布局，分区淡入后不重建正文，后续�
   const globals = globalThis as unknown as Record<string, unknown>;
   const saved = new Map<string, PropertyDescriptor | undefined>();
   let reducedMotion = false;
-  // Chromium 提供标准 AnimationEvent；jsdom 缺少它时 React 会选择旧 webkit 事件名。
   Object.defineProperty(dom.window, "AnimationEvent", { value: dom.window.Event });
   dom.window.matchMedia = ((query: string) => ({
     matches: query.includes("prefers-reduced-motion") && reducedMotion,
@@ -52,7 +50,6 @@ test("启动直接保留聊天布局，分区淡入后不重建正文，后续�
     assert.equal(document.querySelector('[role="status"]'), null);
     assert.ok(!document.querySelector(".biny-startup-loading"), "不应插入独立加载画面");
 
-    // 就绪由 bootstrap 的完成或失败触发；不等待动画才解除内容的 inert。
     await render(false);
     assert.equal(document.querySelector(".biny-app-shell")?.hasAttribute("inert"), false);
     assert.equal(document.querySelector("main p"), body);
@@ -67,13 +64,11 @@ test("启动直接保留聊天布局，分区淡入后不重建正文，后续�
     assert.equal(document.querySelector("[data-startup]"), null);
     assert.equal(body.textContent, "另一个会话");
 
-    // 恢复到扩展页时没有输入区，由主区自己的动画完成清理。
     await render(true, "扩展", "extensions", false);
     await render(false, "扩展", "extensions", false);
     await act(() => { document.querySelector("main")!.dispatchEvent(completed); });
     assert.equal(document.querySelector("[data-startup]"), null);
 
-    // 减少动态效果时没有 animationend，仍须直接结束启动状态。
     reducedMotion = true;
     await render(true, "启动错误也可见", "reduced");
     await render(false, "启动错误也可见", "reduced");

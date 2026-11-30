@@ -1,4 +1,3 @@
-/** 自动收集回归用例；每个文件独立进程和数据目录，避免手工清单漏项或重复执行。 */
 import { execFileSync, spawn } from "node:child_process";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -68,7 +67,6 @@ if (shard) {
     const typical = known[Math.floor(known.length / 2)];
     const weight = file => Number.isFinite(timings[file]) && timings[file] > 0 ? timings[file] : typical;
     const groups = Array.from({ length: Math.min(shard.total, allSuites.length) }, () => ({ files: [], duration: 0 }));
-    // 长任务先入队；所有分片使用同一份计划中的历史耗时，避免重叠或漏项。
     for (const file of [...allSuites].sort((a, b) => weight(b) - weight(a) || a.localeCompare(b, "en"))) {
       const group = groups.reduce((best, candidate) => candidate.duration < best.duration ? candidate : best);
       group.files.push(file);
@@ -77,7 +75,6 @@ if (shard) {
     suites = groups[shard.index - 1]?.files ?? [];
   }
 }
-// 继承的宿主凭据会让内置 provider 的 apiKeyEnv 命中真实 API；测试必须注入自己的替身。
 const CREDENTIAL_ENV = /(?:^|_)(?:API_)?(?:KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?)$/iu;
 function testEnv(agentDir) {
   const env = { ...process.env, BINY_AGENT_DIR: agentDir };
@@ -98,7 +95,6 @@ if (list) {
       let code = 1;
       try {
         code = await new Promise((resolve, reject) => {
-          // 用绝对 loader URL，测试派生的 CLI 即使切到临时工作区也能继承 execArgv。
           const child = spawn(process.execPath, ["--import", import.meta.resolve("tsx"), path.join("tests", suite)], {
             cwd: root,
             env: testEnv(agentDir),
@@ -123,7 +119,6 @@ if (list) {
             cleanup.once("error", reject);
             cleanup.once("exit", code => code === 0 ? resolve() : reject(new Error("Test memory owner cleanup failed.")));
           });
-          // Windows 进程退出后的临时文件占用允许有限重试，持续占用仍须使清理失败。
           await rm(agentDir, { recursive: true, force: true, maxRetries: process.platform === "win32" ? 10 : 0 });
           cleanupFailed = false;
         } finally {

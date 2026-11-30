@@ -1,9 +1,3 @@
-/**
- * 项目级配置覆盖。
- *
- * 这里故意不复用完整 AgentConfig schema：项目文件只能表达运行参数，不能借此引入 provider、
- * model alias、API key、OAuth 或其他全局凭据。解析后再和全局配置做深度合并。
- */
 import { randomBytes } from "node:crypto";
 import { constants, promises as fs } from "node:fs";
 import path from "node:path";
@@ -26,9 +20,7 @@ const thinkingOverrideSchema = z.object({
 const agentOverrideSchema = z.object({
   softStepLimit: z.number().int().min(1).max(1_024).optional(),
   hardStepLimit: z.number().int().min(1).max(1_024).optional(),
-  /** 接受旧项目配置，但不再限制运行中的工具调用总数。 */
   maxToolCalls: z.number().int().min(1).max(65_536).optional(),
-  /** 接受旧项目配置，但不再限制重复工具调用。 */
   maxRepeatedActions: z.number().int().min(1).max(32).optional(),
   maxConcurrentTools: z.number().int().min(1).max(32).optional(),
   maxQueuedToolCalls: z.number().int().min(1).max(1_024).optional()
@@ -37,13 +29,10 @@ const agentOverrideSchema = z.object({
 const compactionOverrideSchema = z.object({
   enabled: z.boolean().optional(),
   reserveTokens: z.number().int().min(256).max(262_144).optional(),
-  /** 触发阈值 = 当前输入预算 × 该百分比；显式 reserveTokens 优先。 */
   triggerPercent: z.number().min(0.5).max(0.95).optional(),
   keepRecentTokens: z.number().int().min(256).max(1_000_000).optional(),
-  /** 与 keepRecentTokens 双上限，取更保守（保留更少）的切分点。 */
   keepRecentMessages: z.number().int().min(1).max(500).optional(),
   maxSummaryTokens: z.number().int().min(256).max(32_768).optional(),
-  /** 引用全局 config 已定义的模型别名；缺省跟随当前对话模型。 */
   summaryModel: z.string().trim().min(1).max(128).optional()
 }).strict();
 
@@ -120,7 +109,6 @@ export async function loadProjectSettings(workspaceRoot: string): Promise<Projec
   }
 }
 
-/** 保存稀疏的项目覆盖；format/configVersion 由这里统一维护，不参与全局配置 merge。 */
 export async function saveProjectSettings(
   workspaceRoot: string,
   settings: ProjectSettings

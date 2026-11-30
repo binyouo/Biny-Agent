@@ -50,8 +50,6 @@ async function fixture(options: {
   config.permission.denyPaths = [];
   config.agent.maxConcurrentTools = options.concurrency ?? 1;
   config.agent.maxQueuedToolCalls = 2;
-  // This is only a declaration. The instance's run boundary is replaced below,
-  // so no hook process, provider, socket or external tool is dispatched.
   config.hooks.beforeTool = [{ command: "mock settled policy veto", tools: ["denied_fixture"], extensions: [], timeoutMs: 1_000 }];
   const calls: string[] = [];
   const registry = new ToolRegistry();
@@ -286,7 +284,6 @@ type FakeChildMode = "success" | "ordinary-exit" | "ordinary-exit124" | "signal-
 function fakeChild(mode: FakeChildMode): ChildProcess {
   const child = new EventEmitter() as ChildProcess;
   Object.assign(child, {
-    // No process IDs and no real spawn. All termination calls stay in this fake.
     pid: undefined, killed: false, stdout: new PassThrough(), stderr: new PassThrough(),
     kill: () => false, unref: () => child
   });

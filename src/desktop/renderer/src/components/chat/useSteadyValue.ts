@@ -1,8 +1,3 @@
-/**
- * 运行中的状态文字每秒最多换一次：挂载后的第一次变化立即显示（初始的「思考中」占位不被拖住），
- * 之后距上次切换不满一秒的变化只保留最新一条、到期再显示，快速切换的阶段或工具名不会一闪而过。
- * key 相同时直接返回最新值。
- */
 import { useEffect, useRef, useState } from "react";
 
 export const STEADY_STATUS_INTERVAL_MS = 1000;

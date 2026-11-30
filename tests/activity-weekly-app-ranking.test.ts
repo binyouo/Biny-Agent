@@ -1,4 +1,3 @@
-/** Weekly app ranking aggregates the bounded source sessions before applying the output cap. */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -110,7 +109,6 @@ test("weekly ranking keeps each day's latest-1000-session source cap", async () 
     assert.deepEqual(weekly.stats.apps, [{ app: "Included App", durationMs: 1_000_000 }]);
   });
 });
-
 
 test("empty weekly sources retain seven empty days and no app leaders", async () => {
   await withStore(async (_store, root) => {

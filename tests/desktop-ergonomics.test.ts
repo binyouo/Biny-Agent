@@ -1,4 +1,3 @@
-/** DOM 状态契约使用本地 IPC fake；不代替真实客户端人工验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { registerHooks } from "node:module";
@@ -411,7 +410,6 @@ test("模型面板打开即聚焦搜索，方向键在搜索与模型间移动�
     const search = document.querySelector<HTMLInputElement>('[aria-label="搜索模型"]')!;
     assert.ok(document.activeElement === search, "打开面板直接聚焦搜索框，不再经过一级入口");
     const panel = document.querySelector<HTMLElement>(".model-picker-panel")!;
-    // .composer-popover 规则自带 bottom；fixed 面板若不显式清掉，会同时受 top/bottom 约束被压成 0 高。
     assert.deepEqual([panel.style.position, panel.style.bottom, panel.style.right], ["fixed", "auto", "auto"]);
     const press = async (key: string): Promise<void> => { await h.React.act(() => document.activeElement!.dispatchEvent(new h.dom.window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }))); };
     const options = [...document.querySelectorAll<HTMLElement>('[aria-label="选择模型"] [role="menuitemradio"]')];
@@ -477,7 +475,6 @@ test("聊天模型面板显示模型 ID，保留显示名搜索，面板退场�
     await h.render(h.React.createElement(Example));
     await frame();
     assert.deepEqual([...document.querySelectorAll('.model-picker-option-label strong')].map(node => node.textContent), ["first-model", "second-model"]);
-    // 行内依次是名称、能力徽标与行尾选中勾；徽标按固定顺序只列出具备的能力，各自带说明。
     const [firstRow, secondRow] = [...document.querySelectorAll<HTMLElement>('.model-picker-option')];
     assert.deepEqual([...firstRow!.children].map(node => node.className), ["model-picker-option-label", "model-capability-badges", "model-picker-option-check"]);
     assert.deepEqual([...firstRow!.querySelectorAll(".model-capability-badge")].map(node => [node.getAttribute("data-capability"), node.getAttribute("aria-label")]),
@@ -537,13 +534,11 @@ test("模型面板按模型家族标出品牌：混合分组逐行标注，单�
     await h.React.act(async () => { await loadProviderIconData(); });
     const groups = [...document.querySelectorAll<HTMLElement>(".model-picker-group")];
     assert.equal(groups.length, 2);
-    // 中转站混有 DeepSeek、Claude 和认不出的模型：每行都有品牌位，认不出的留空占位。
     const relayMarks = [...groups[0]!.querySelectorAll(".model-picker-option-brand")];
     assert.equal(relayMarks.length, 3);
     assert.equal(relayMarks[0]!.querySelector("svg")?.innerHTML, PROVIDER_ICON_DATA.DeepSeek!.body);
     assert.equal(relayMarks[1]!.querySelector("svg")?.innerHTML, PROVIDER_ICON_DATA.Claude!.body);
     assert.equal(relayMarks[2]!.querySelector("svg"), null);
-    // 只有 DeepSeek 的自定义网关：组头换成 DeepSeek 标识，行内不重复标注。
     assert.equal(groups[1]!.querySelectorAll(".model-picker-option-brand").length, 0);
     assert.equal(groups[1]!.querySelector(".model-picker-group-brand svg")?.innerHTML, PROVIDER_ICON_DATA.DeepSeek!.body);
 

@@ -1,4 +1,3 @@
-/** 发行 CLI 与服务走真实本机协议；扩展用协议 fake，不访问用户数据。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { execFile } from "node:child_process";

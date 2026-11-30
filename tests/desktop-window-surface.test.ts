@@ -1,4 +1,3 @@
-/** 使用 Electron 边界替身验证原生窗口底色，不代替 macOS 圆角人工验收。 */
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { registerHooks } from "node:module";

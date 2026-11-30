@@ -5,7 +5,6 @@ import path from "node:path";
 import { createContext, Script } from "node:vm";
 import ts from "typescript";
 
-// Only parse App source; no App, Electron, Host, Git, or transport module is imported.
 const source = ts.createSourceFile("App.tsx", readFileSync(path.join(process.cwd(), "src/desktop/renderer/src/App.tsx"), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 function find(predicate: (node: ts.Node) => boolean, optional = false): ts.Node | undefined {
   const matches: ts.Node[] = [];
@@ -82,8 +81,6 @@ function fixture() {
   const load = (id: string): Promise<void> => { context.requestedId = id; return evaluate("loadProjectBranches(requestedId)") as Promise<void>; };
   return {
     state, reads, render, commit, load,
-    // On the baseline the forbidden read exists: settle it so red means a business
-    // assertion failure, not a hung promise or missing fixture symbol.
     async staleRead(id: string): Promise<void> {
       const start = reads.length; const pending = load(id);
       for (const read of reads.slice(start)) read.result.resolve(branches(`unexpected-${id}`));
@@ -108,7 +105,6 @@ test("branch owner is committed in layout, not by an abandoned render", async ()
 test("late A completion cannot start an A read after B has loaded", async () => {
   const h = fixture(); h.commit("a");
   const completion = deferred<void>();
-  // Models only the post-await read call shared by switch/create/Inspector callbacks.
   const lateRead = completion.promise.then(() => h.load("a"));
   h.commit("b").read(); h.reads[0]!.result.resolve(branches("b")); await flush();
   const before = { sequence: h.sequence(), writes: h.state.writes };
@@ -139,7 +135,6 @@ for (const outcome of ["success", "error"] as const) {
     else h.reads[0]!.result.reject(new Error("old-a"));
     await pending;
     assert.equal(h.state.writes, writes); assert.deepEqual(h.state.warnings, []);
-    // The pre-existing array/ loading are cleared by the passive effect, not by this fix.
     assert.equal(h.state.loading, true);
   });
   test(`same-project newer read survives older ${outcome} and finally`, async () => {

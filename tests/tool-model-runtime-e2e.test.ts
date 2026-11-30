@@ -1,4 +1,3 @@
-/** 真实 Runtime/HTTP 辅助模型切换与 session 落盘，不使用用户配置或远端 API。 */
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
@@ -56,7 +55,6 @@ async function testAutomaticToolModelFallback(hasHealthyCandidate: boolean): Pro
     sendText(response, JSON.stringify({ tools: ["Read"] }));
   });
   const controller = new AbortController();
-  // A hard deadline cancels the actual Runtime request, including provider and tool work.
   const timer = setTimeout(() => controller.abort(new Error("Runtime tool-model fallback test timed out.")), 15_000);
   try {
     const workspace = path.join(root, "workspace");

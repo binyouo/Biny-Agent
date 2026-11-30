@@ -32,8 +32,6 @@ async function fixture(t: TestContext) {
     { id: "default", name: "默认", color: "#aeb5c2", proxy: { mode: "system" } }, structuredClone(initial)
   ];
 
-  // Register cleanup before imports or DOM replacement; even Red failures must
-  // settle the inert IPC promises, unmount React, and restore global state.
   t.after(async () => {
     const errors: unknown[] = [];
     try {
@@ -77,8 +75,6 @@ async function fixture(t: TestContext) {
     writes.push({ id, input: structuredClone(input), gate });
     return gate.promise;
   };
-  // Only these renderer IPC endpoints exist. No native service, credentials,
-  // cookie stores, proxy configuration, or browser page is initialized.
   replace(window, "biny", {
     browserEnvironments: async () => structuredClone(rows),
     createBrowserEnvironment: (input: DesktopBrowserEnvironmentInput) => write(undefined, input),
@@ -110,8 +106,6 @@ async function fixture(t: TestContext) {
   };
   const enter = async (label: string, value: string): Promise<boolean> => {
     const target = field(label);
-    // JSDOM dispatchEvent can bypass native disabled semantics. Honor the
-    // actual DOM admission state instead of manufacturing impossible input.
     if (target.disabled) return false;
     await React.act(async () => {
       const select = target.tagName === "SELECT";
@@ -212,8 +206,6 @@ test("pending saves block duplicate save and cancel actions without changing the
   await h.key("Enter");
   await h.click(h.saveButton);
   await h.click(".inspector-browser-environment-form > div > button:last-child");
-  // Even a synthetic key event dispatched on the disabled input is rejected
-  // by save's existing busy guard; normal typing is covered above.
   await h.key("Enter");
   assert.equal(h.writes.length, 1);
   assert.ok(h.form());

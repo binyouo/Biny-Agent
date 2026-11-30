@@ -32,8 +32,6 @@ test("failed theme publication cannot leak into a queued window-bounds save", as
     await withPublicationGate(statePath, 1, async gate => {
       const theme = gate.start(state.setThemePreference("dark"));
       await gate.waitForFirstPublication();
-      // The native window move/resize timer calls this public method independently
-      // of the settings renderer, including while the theme IPC is still pending.
       const bounds = gate.start(state.setWindowBounds(changedBounds));
       gate.release();
       await assert.rejects(theme, error => error === gate.failure);
@@ -132,9 +130,6 @@ test("a preceding window-bounds publication excludes a later failed theme", asyn
   await withStateFixture(async ({ state, statePath }) => {
     const before = state.settingsPreferences();
     await withPublicationGate(statePath, 2, async gate => {
-      // Start both public methods in the same synchronous turn, before either
-      // queued writer executes. A lazy stringify of mutable state would let the
-      // earlier bounds publication include this later uncommitted preference.
       const bounds = gate.start(state.setWindowBounds(changedBounds));
       const theme = gate.start(state.setThemePreference("dark"));
       await gate.waitForFirstPublication();
@@ -240,8 +235,6 @@ async function withStateFixture(operation: (fixture: StateFixture) => Promise<vo
   try {
     const state = new DesktopStateStore(statePath);
     await state.load();
-    // Persist the baseline before installing the one-shot I/O fault. No real
-    // user state, global config, runtime, model transport or SQLite is involved.
     await state.setWindowBounds(initialBounds);
     await operation({ state, statePath });
   } finally {
@@ -262,8 +255,6 @@ async function withPublicationGate(
   let publications = 0;
   let failures = 0;
   fs.rename = async (...args: Parameters<typeof fs.rename>) => {
-    // Substitute only the actual publication I/O for this isolated fixture.
-    // Neither product methods nor in-memory state are patched or inspected.
     if (args[0] === `${statePath}.tmp` && args[1] === statePath) {
       publications += 1;
       const publication = publications;
@@ -283,8 +274,6 @@ async function withPublicationGate(
       failure,
       start<T>(request: Promise<T>): Promise<T> {
         pending.push(request);
-        // Attach immediately, before the fault is released; the assertions below
-        // still observe the original rejection and require the exact error.
         void request.catch(() => undefined);
         return request;
       },
@@ -307,8 +296,6 @@ async function withPublicationGate(
     });
   } finally {
     released.resolve();
-    // Keep the patch and fixture alive until every admitted public operation has
-    // settled, even when an earlier assertion fails.
     await Promise.allSettled(pending);
     fs.rename = originalRename;
   }
@@ -324,9 +311,6 @@ test("a successful theme publication excludes a later failed window-bounds save"
   await withStateFixture(async ({ state, statePath }) => {
     const before = state.settingsPreferences();
     await withPublicationGate(statePath, 2, async gate => {
-      // Start both operations before the queue runs. The preference write must
-      // retain its invocation-time non-preference snapshot, even though bounds
-      // are changed in memory before its queued callback begins.
       const theme = gate.start(state.setThemePreference("dark"));
       const bounds = gate.start(state.setWindowBounds(changedBounds));
       await gate.waitForFirstPublication();
@@ -339,7 +323,6 @@ test("a successful theme publication excludes a later failed window-bounds save"
       assert.equal(state.themePreference(), "dark");
       assert.equal(state.settingsPreferences().revision, before.revision + 1);
       assert.deepEqual(state.fontPreference(), before.fontPreference);
-      // Ordinary setters retain their existing eager in-memory semantics.
       assert.deepEqual(state.windowBounds(), changedBounds);
       const restored = new DesktopStateStore(statePath);
       await restored.load();
@@ -354,8 +337,6 @@ test("a successful sidebar publication excludes a later failed window-bounds sav
   await withStateFixture(async ({ state, statePath }) => {
     const before = state.settingsPreferences();
     await withPublicationGate(statePath, 2, async gate => {
-      // Independent ordinary fields still use invocation-time snapshots. Moving
-      // their snapshot into the queue would publish the later bounds too soon.
       const sidebar = gate.start(state.setSidebarWidth(320));
       const bounds = gate.start(state.setWindowBounds(changedBounds));
       await gate.waitForFirstPublication();
@@ -367,7 +348,6 @@ test("a successful sidebar publication excludes a later failed window-bounds sav
       assert.equal(gate.publicationCount(), 2);
       assert.equal(state.sidebarWidth(), 320);
       assert.deepEqual(state.settingsPreferences(), before);
-      // Failure rollback for ordinary setters is not part of this repair.
       assert.deepEqual(state.windowBounds(), changedBounds);
       const restored = new DesktopStateStore(statePath);
       await restored.load();

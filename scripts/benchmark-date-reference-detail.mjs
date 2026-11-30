@@ -1,13 +1,3 @@
-/**
- * Optional full-query benchmark with synthetic imported sessions and host snapshots.
- * Install dependencies in both checkouts, then run from the candidate checkout:
- * node --expose-gc --import tsx scripts/benchmark-date-reference-detail.mjs \
- *   --baseline ../biny-main --candidate .
- *
- * Baseline and candidate must have the same intended output (including sort order).
- * To measure alongside another fix, supply two checkouts that both include that fix.
- * No timing threshold is asserted, and this script is not part of the default tests.
- */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdtemp, mkdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
@@ -111,7 +101,6 @@ for (const scenario of scenarios) {
       try { return await service.query(range, projects, runtime); }
       finally { service.close(); }
     }
-    // Initialize the persisted index and both parse caches before warmups/timing.
     const expected = await query("baseline");
     assert.deepEqual(await query("candidate"), expected);
     assert.equal(expected.conversations.length, scenario.turns === 10 ? 40 : 100, "fixture must exercise real conversation results");

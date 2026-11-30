@@ -50,7 +50,6 @@ test("ACP startup aborted across initial close rejects before initialization or 
   try {
     const controller = new AbortController();
     const reason = new Error("startup cancellation witness");
-    // No await or timer between connect and abort: connect is suspended at its first await close().
     const connecting = client.connect(controller.signal);
     controller.abort(reason);
     const outcome = await observeAndClose(client, connecting, 5000);
@@ -62,7 +61,6 @@ test("ACP startup aborted across initial close rejects before initialization or 
       "fixture must not handle initialization or session creation for the cancelled attempt");
     await assert.rejects(readFile(bindingFile), { code: "ENOENT" });
 
-    // A later, explicitly requested connection still works and persists its own binding.
     const reconnected = await observeAndClose(client, client.connect(), 5000);
     assert.equal(reconnected.kind, "fulfilled", "a later explicit startup must succeed");
     if (reconnected.kind === "fulfilled") assert.equal(reconnected.info.sessionId, "fixture-session");
@@ -86,7 +84,6 @@ test("ACP startup abort before subscription cannot leave a hung adapter beyond i
     const reason = new Error("hung startup cancellation witness");
     const connecting = client.connect(controller.signal);
     controller.abort(reason);
-    // This timer bounds a failed observation; it does not arrange the cancellation window.
     const outcome = await observeAndClose(client, connecting, 1000);
     assert.equal(outcome.kind, "rejected", "cancelled startup must settle without the independent watchdog");
     if (outcome.kind === "rejected") assert.equal(outcome.error, reason);

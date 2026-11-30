@@ -30,7 +30,6 @@ async function fixture(context: TestContext, title: string | undefined) {
   context.after(async () => {
     try {
       await resources.manager?.closeAll();
-      // Join this fixture's catalog publications before removing its isolated data.
       if (resources.dataRoot) await refreshSessionIndex(resources.dataRoot);
       await rm(root, { recursive: true, force: true });
     } finally {

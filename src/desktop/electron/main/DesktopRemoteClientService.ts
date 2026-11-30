@@ -1,7 +1,3 @@
-/**
- * 本机作为远程客户端：打开另一台 Biny 的接力窗口，并管理记住的主机与启动行为。
- * 记住的配对链接只保存在加密存储中，不返回渲染层；界面只看到主机标签与时间。
- */
 import { randomUUID } from "node:crypto";
 import { parseRemotePairingUrl, remotePairingUrl } from "../../../remote/address.js";
 import type { RemoteDeviceInfo } from "../../../remote/api.js";
@@ -52,7 +48,6 @@ export class DesktopRemoteClientService {
     return this.status();
   }
 
-  /** 系统深链只打开窗口，不自动记住主机。 */
   openLink(link: string): void {
     this.openWindow(link, this.device());
   }
@@ -69,7 +64,6 @@ export class DesktopRemoteClientService {
     return this.status();
   }
 
-  /** 启动时按偏好打开上次使用的记住主机；主机已被移除时不做任何事。 */
   async openOnLaunch(): Promise<void> {
     const hostId = this.saved.lastHostId;
     if (this.saved.openOnLaunch !== "last" || !hostId || !this.saved.hosts.some(item => item.id === hostId)) return;

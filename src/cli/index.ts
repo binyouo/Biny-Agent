@@ -5,13 +5,6 @@ import { registerDocumentCommands } from "./commands/documents.js";
 import { registerDesktopCommands } from "./commands/desktop.js";
 import { registerSessionInspectionCommands } from "./commands/sessionInspection.js";
 import { registerSessionReadingCommands } from "./commands/sessionReading.js";
-/**
- * Biny 的命令行入口模块。
- *
- * 这里集中声明 `init`、`run`、`chat`、`tui` 等子命令，并把执行逻辑转交给
- * `commands/` 下的具体实现。入口层只处理参数拼接、默认 TUI 和异常展示，
- * 不直接承载 agent、工具或 TUI 的业务流程。
- */
 import { createRequire } from "node:module";
 import { Command, CommanderError, InvalidArgumentError, Option } from "commander";
 import { acpCheckCommand } from "./commands/acp.js";
@@ -113,7 +106,6 @@ import {
   todoShowCommand
 } from "./commands/localCapabilities.js";
 
-// 输出流的异步错误不会被命令的 try/catch 捕获，不能把未交付的结果报告为成功。
 process.stdout.on("error", (error: Error) => {
   if (Number(process.exitCode ?? 0) === 0) process.exitCode = 1;
   console.error(`Failed to write standard output: ${error.message}`);
@@ -123,13 +115,10 @@ process.stderr.on("error", () => {
 });
 
 const program = new Command().exitOverride();
-// CLI 的工作区以用户执行 biny 时的当前目录为准。
 const workspaceRoot = process.cwd();
-// `pnpm dev -- <command>` 会把分隔符保留在 tsx 脚本的 argv 中；去掉它，保证开发入口和已安装的 biny 解析一致。
 const cliArgv = process.argv[2] === "--"
   ? [...process.argv.slice(0, 2), ...process.argv.slice(3)]
   : process.argv;
-// 版本号来自 package.json，界面头部和 `--version` 用同一个来源。
 const { version: cliVersion } = createRequire(import.meta.url)("../../package.json") as { version: string };
 
 program.name("biny").description("Biny — local-first agent for your terminal and desktop").version(cliVersion)
@@ -543,9 +532,7 @@ program
   .argument("[session]", "session id or .jsonl path; omit to choose from the session picker")
   .action((session: string | undefined) => wrap(() => resumeCommand(workspaceRoot, cliVersion, session, program.opts<{ theme?: string }>().theme))());
 
-
 try {
-  // 仅根选项启动 TUI；存在命令名时保留解析器的拼写建议和未知命令错误。
   const rootArguments = program.parseOptions(cliArgv.slice(2));
   if (rootArguments.operands.length === 0 && rootArguments.unknown.length === 0) {
     program.action(wrap(() => tuiCommand(workspaceRoot, cliVersion, undefined, "new", program.opts<{ theme?: string }>().theme)));
@@ -553,10 +540,8 @@ try {
   await program.parseAsync(cliArgv);
 } catch (error) {
   if (error instanceof CommanderError) {
-    // Commander 已输出帮助或参数错误；自然退出让输出流错误仍能更新最终状态。
     if (Number(process.exitCode ?? 0) === 0) process.exitCode = error.exitCode;
   } else {
-    // 兜底捕获未经过 wrap() 的子命令异常，避免向普通用户终端倾倒 Node 堆栈。
     console.error(error instanceof Error ? error.message : String(error));
     const code = error && typeof error === "object" && "exitCode" in error && typeof (error as { exitCode?: unknown }).exitCode === "number"
       ? (error as { exitCode: number }).exitCode : 1;
@@ -565,12 +550,10 @@ try {
 }
 
 function wrap(fn: () => Promise<void>): () => Promise<void> {
-  // 所有命令都经过 wrap，保证异步异常不会打印冗长堆栈到普通用户界面。
   return async () => {
     try {
       await fn();
     } catch (error) {
-      // CLI 层只负责把错误展示给用户，详细事件记录由 runtime / agent 层处理。
       console.error(error instanceof Error ? error.message : String(error));
       const code = error && typeof error === "object" && "exitCode" in error && typeof (error as { exitCode?: unknown }).exitCode === "number"
         ? (error as { exitCode: number }).exitCode : 1;
@@ -579,8 +562,6 @@ function wrap(fn: () => Promise<void>): () => Promise<void> {
   };
 }
 
-// commander 只接管 InvalidArgumentError（打印单行错误后退出）；普通 Error 会穿透
-// parseAsync 变成未处理异常，把堆栈打到终端，绕过 wrap() 的干净错误展示。
 function parsePositiveInteger(value: string): number {
   const parsed = Number(value);
   if (!Number.isInteger(parsed) || parsed < 1) throw new InvalidArgumentError(`Expected a positive integer, got: ${value}`);

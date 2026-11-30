@@ -62,8 +62,6 @@ async function fixture(t: TestContext) {
       await recorder.close();
     }
   }
-  // Match production startup: create a fresh draft, then resume the saved session.
-  // Never construct the fresh runtime with a historical session's ID.
   const host = await createInteractiveAgentHost(root, { configStore });
   cleanup.host = host;
   const observer = await SessionLeaseStore.open(root);
@@ -92,8 +90,6 @@ for (const scenario of ["latest changes", "explicit ID", "stable latest"] as con
     t.mock.method(f.host.runtime, "claimSession", async (session: string) => {
       await claim(session);
       claimed.push(session);
-      // The real claim has completed; only change the independently selectable source.
-      // This is the public await boundary before maintenance starts AgentSession.resume.
       if (scenario !== "stable latest") await f.makeBLatest();
     });
     const resumed = await f.host.runtime.resumeSession(scenario === "explicit ID" ? f.a : "latest");

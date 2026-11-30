@@ -28,8 +28,6 @@ const response: CallToolResult = {
   isError: true
 };
 
-// The fake replaces only external transport. SDK parsing, envelope normalization,
-// QuickJS execution, coordinator classification and session persistence stay real.
 function fakeServer(result: CallToolResult) {
   let calls = 0;
   const reply = (transport: StreamableHTTPClientTransport, request: JSONRPCRequest, value: Record<string, unknown>): void => {
@@ -55,8 +53,6 @@ function fakeServer(result: CallToolResult) {
   return { calls: () => calls };
 }
 
-// Added during 2026-10-08 revalidation; these assertions are new, not recovered
-// copies of the missing later structured-diagnostic test revision.
 const credentialHints = { code: "CALENDAR_NOT_FOUND", availableCalendars: ["work", "personal"],
   diagnostics: { reflected: syntheticCredential, [`echo-${syntheticCredential}`]: [syntheticCredential] } };
 const safeCredentialHints = { code: "CALENDAR_NOT_FOUND", availableCalendars: ["work", "personal"],

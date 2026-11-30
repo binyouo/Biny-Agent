@@ -1,4 +1,3 @@
-/** Skill 前置条件检查：只读取明确声明与本机状态，不执行 Skill 脚本，不猜测自然语言依赖。 */
 import { constants, promises as fs } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
@@ -41,7 +40,6 @@ export async function diagnoseSkill(
     checks.push({ kind: "format", subject: "SKILL.md", status: "passed", message: "文档元数据格式通过检查。" });
     if (skill.shadowedBy) checks.push({ kind: "selection", subject: skill.name, status: "missing", message: `当前由 ${skill.shadowedBy} 覆盖。` });
     if (fields.compatibility) checks.push({ kind: "compatibility", subject: "compatibility", status: "unverified", message: fields.compatibility });
-    // metadata 中的宿主命名空间是导入格式标识；外部宿主的 config 不能冒充 Biny 配置。
     const source = fields.metadata?.biny !== undefined ? "biny" : "openclaw";
     let declaration = fields.metadata?.[source];
     if (typeof declaration === "string") declaration = JSON.parse(declaration);
@@ -94,7 +92,7 @@ async function binaryExists(binary: string, env: NodeJS.ProcessEnv, platform: No
         const file = path.join(directory, binary + extension);
         await fs.access(file, platform === "win32" ? constants.F_OK : constants.X_OK);
         if ((await fs.stat(file)).isFile()) return true;
-      } catch { /* 不执行 PATH 中的程序，只检查可访问性。 */ }
+      } catch {}
     }
   }
   return false;

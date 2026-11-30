@@ -15,13 +15,11 @@ export interface SubagentTaskSnapshot {
   error?: string;
   stopReason?: string;
   accessMode?: SubagentAccessMode;
-  /** 具名子代理定义名；省略表示默认子代理。 */
   agent?: string;
 }
 
 export interface SubagentTaskRunOptions {
   taskId?: string;
-  /** Host 将一次子代理执行绑定回既有 TaskRun / Attempt；内存调度器本身不解释这些字段。 */
   taskRunId?: string;
   attemptId?: string;
   completedStatus?: "completed" | "verifying";
@@ -44,7 +42,6 @@ export interface SubagentTaskManagerOptions {
   maxPendingSubagents?: number;
   timeoutMs?: number;
   shutdownDrainMs?: number;
-  /** 将内存调度快照投影到 durable TaskRun；未完成输出单独传给持久层，不放大公开快照。观察者失败不能破坏调度。 */
   onSnapshot?(snapshot: SubagentTaskSnapshot, output?: string): void;
   persistCompletion?(snapshot: SubagentTaskSnapshot, output: string): Promise<void> | void;
   execute(task: string, context: { taskId: string; parentRunId: string; signal: AbortSignal; deadline?: string; accessMode: SubagentAccessMode; agent?: string }): Promise<string>;
@@ -60,11 +57,6 @@ interface ManagedSubagentTask extends SubagentTaskSnapshot {
   removeParentAbortListener?: () => void;
 }
 
-/**
- * Owns bounded child-task execution independently from model/tool plumbing.
- * Parent cancellation, deadlines and close all terminate queued and running
- * tasks through the same AbortController path.
- */
 export class SubagentTaskManager {
   private static readonly historyLimit = 200;
   private static readonly defaultMaxPendingSubagents = 16;
@@ -161,7 +153,6 @@ export class SubagentTaskManager {
     return task ? publicSnapshot(task) : this.terminalSnapshots.get(taskId);
   }
 
-  /** 取消终态可能先于执行退出；任务仍驻留时不能清理其工作目录。 */
   isExecuting(taskId: string): boolean {
     return this.tasks.get(taskId)?.startedAt !== undefined;
   }
@@ -229,8 +220,6 @@ export class SubagentTaskManager {
       task.status = "running";
       task.startedAt = new Date().toISOString();
       this.emit(task);
-      // Observers may synchronously cancel the task (or close the manager) from
-      // the running notification. Do not start user code after that cancellation.
       if (task.status !== "running" || task.controller.signal.aborted) {
         this.tasks.delete(task.taskId);
         this.activeTasks -= 1;
@@ -313,16 +302,11 @@ export class SubagentTaskManager {
     const snapshot = publicSnapshot(task);
     try {
       this.options.onSnapshot?.(snapshot, output);
-    } catch {
-      // Durable projection is best effort at this boundary; the foreground
-      // task still reports its own execution result and cleanup state.
-    }
+    } catch {}
     for (const listener of [...this.listeners]) {
       try {
         listener(snapshot);
-      } catch {
-        // Observers are diagnostics only and must not break task admission or cleanup.
-      }
+      } catch {}
     }
   }
 
@@ -345,7 +329,6 @@ export class SubagentTaskAbortedError extends Error {
   }
 }
 
-/** 保留部分交付，但不能让 Promise 成功结算把预算停止投影为任务完成。 */
 export class SubagentTaskIncompleteError extends Error {
   readonly name = "SubagentTaskIncompleteError";
 

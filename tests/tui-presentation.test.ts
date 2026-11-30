@@ -40,7 +40,6 @@ test("consecutive tools occupy one row each and keep private details folded", ()
 
 test("Ctrl+O follows the latest tool or command card and updates details without exposing reasoning", () => {
   const app = new BinyTui(ui(), "/unused");
-  // Feed the same immutable transcript used by live events and restored sessions.
   app["state"].transcript = { committed: [tool("a"), { id: "reasoning", kind: "reasoning", content: "private reasoning", durationMs: 1000 }], active: [] };
   app["chatContainer"].sync(app.tuiState.transcript);
   assert.doesNotMatch(plain(app["chatContainer"].render(80).join("\n")), /Command:/u);
@@ -125,7 +124,6 @@ test("queued messages use the existing status row and disappear after snapshot r
   assert.deepEqual(app["status"].render(80), [""]);
 });
 
-
 test("footer fits shortcuts beside workspace and drops hints before telemetry on narrow terminals", () => {
   const data = { cwd: "/w", sessionId: "s", modelLabel: "model", permissionMode: "ask" as const, contextUsedTokens: 25, contextMaxTokens: 100 };
   const footer = new FooterComponent(data);
@@ -147,7 +145,6 @@ test("long permission diffs cannot wrap away the confirmation controls", () => {
   assert.match(lines.join("\n"), /输入 yes/u);
   assert.match(lines.join("\n"), /Enter/u);
 });
-
 
 test("expanded running output follows immutable updates, stays bounded and cannot inject a cursor", () => {
   const view = new TranscriptView();

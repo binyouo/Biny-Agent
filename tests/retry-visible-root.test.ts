@@ -121,7 +121,6 @@ async function gap(t: TestContext, older = true, selected = false, compacted = f
   const prefix = all.slice(0, cut);
   const intermediate = prefix.findLast((event): event is Extract<SessionEvent, { type: "agent_message" }> => event.type === "agent_message" && event.retryOfMessageId === target)!.messageId!;
   await runtime.close();
-  // Exact recorded-prefix fixture, not a claim of SIGKILL/fsync at this seam.
   await fs.writeFile(file, prefix.map(event => JSON.stringify(event)).join("\n") + "\n");
   await fs.writeFile(turnPath, checkpoint);
   const cold = make(); await cold.initialize(); await cold.resume(info.sessionId);
@@ -163,7 +162,6 @@ test("duplicate host admission shares hydration, excludes navigation, and reuses
   assert.equal(saved?.turnId, options.turnId);
   f.setResponse(async () => answer("NEW_ANSWER"));
   assert.equal((await drain(f.cold.prompt("NEW_EXPLICIT_INPUT", { ...options, emotionAnalysis: false })))?.status, "completed");
-  // 断点不再保存消息；可见根历史由 JSONL 决定，模型请求只能看到选中路径。
   assert.doesNotMatch(JSON.stringify(f.requests.at(-1)), /INTERMEDIATE_REPLY/u);
   assert.match(JSON.stringify(f.requests.at(-1)), /ORIGINAL_ANSWER/u);
   assert.equal((await readSessionEvents(f.file)).filter(event => event.type === "user_message" && !event.auditOnly && event.messageId === options.messageId).length, 1);
@@ -215,7 +213,6 @@ test("normalized compacted selected state matches admitted metadata and cold con
 
 for (const failure of ["size", "serialization", "stream-open"] as const) test(`pre-append ${failure} failure preserves live context and checkpoint`, async t => {
   const f = await gap(t);
-  // Reopen after notices exist so this bound recorder has no stream yet.
   const cold = f.make(); await cold.initialize(); await cold.resume(f.sessionId);
   const before = await cold.contextStatus();
   let restore = () => {};
@@ -454,8 +451,6 @@ for (const execution of ["completed", "unknown"] as const) test(`lagging zero-st
   if (execution === "unknown") {
     const started = facts.findIndex(event => event.type === "tool_execution" && event.state === "running" && event.toolCallId === "followup-call");
     assert.ok(started > 0);
-    // Recorded prefix keeps real dispatch and drops result/settlement; no fake
-    // claim of fsync timing or process kill at this boundary.
     await fs.writeFile(f.file, facts.slice(0, started + 1).map(event => JSON.stringify(event)).join("\n") + "\n");
   }
   await fs.writeFile(f.turnPath, checkpoint);

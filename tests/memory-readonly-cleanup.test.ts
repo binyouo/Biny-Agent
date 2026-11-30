@@ -41,8 +41,7 @@ await test("repeated corrupt read-only opens close every failed schema probe wit
       assert.deepEqual(await readdir(root), ["agent.sqlite"]);
     } finally {
       t.mock.restoreAll();
-      // A red regression must not leak its own fixture handles.
-      for (const database of probed) { try { originalClose.call(database); } catch { /* Already closed. */ } }
+      for (const database of probed) { try { originalClose.call(database); } catch {} }
     }
   });
 });
@@ -73,7 +72,7 @@ await test("schema errors retain their identity even if cleanup also reports a f
       assert.throws(() => originalPrepare.call(opened[0]!, "SELECT 1"), /not open/u);
     } finally {
       t.mock.restoreAll();
-      for (const database of opened) { try { originalClose.call(database); } catch { /* Already closed. */ } }
+      for (const database of opened) { try { originalClose.call(database); } catch {} }
     }
   });
 });
@@ -98,7 +97,6 @@ await test("missing database and absent vector schema remain undefined without c
 
 await test("a valid read-only schema transfers the open connection to its caller", async (t) => {
   await fixture(async (root, file) => {
-    // Only this owned fixture is created. The production factory must remain read-only.
     const setup = new DatabaseSync(file);
     setup.exec("CREATE TABLE memories (id TEXT PRIMARY KEY, revision INTEGER); CREATE TABLE memory_embeddings (memory_id TEXT, embedding BLOB); CREATE TABLE memory_embedding_versions (memory_id TEXT PRIMARY KEY, revision INTEGER); CREATE TABLE memory_metadata (key TEXT PRIMARY KEY, value TEXT)");
     setup.close();

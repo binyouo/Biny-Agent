@@ -1,10 +1,3 @@
-/**
- * 从已完成的会话事实中识别可复用 Recipe。
- *
- * 这里不调用模型，也不创建 Skill 或任务。Recipe 只描述“这条会话已经具备哪些
- * 可复用材料”，状态单独落在持久化目录；用户点击提取后，真正的创建动作仍由下一
- * 次普通消息完成。
- */
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -62,9 +55,7 @@ export class RecipeStateStore {
           const raw = JSON.parse(await fs.readFile(path.join(directory, entry.name), "utf8")) as { state?: unknown };
           const recipeId = entry.name.replace(/\.json$/u, "") as RecipeId;
           if (raw.state === "notified" || raw.state === "dismissed" || raw.state === "extracted") states[recipeId] = raw.state;
-        } catch {
-          // 损坏的单个状态不应让历史会话无法打开；下次通知时会重新覆盖它。
-        }
+        } catch {}
       }));
       return states;
     } catch (error) {
@@ -167,7 +158,6 @@ export function collectRecipeFacts(events: readonly SessionEvent[]): RecipeFacts
     let filePath: string | undefined;
     let destination: string | undefined;
     if (result && "change" in result) {
-      // Modern receipts, not requested arguments, identify the committed local path.
       const change = isRecord(result.change) ? result.change : undefined;
       if (!change || change.committed !== true || change.server !== undefined) continue;
       operation = change.operation;
@@ -176,7 +166,6 @@ export function collectRecipeFacts(events: readonly SessionEvent[]): RecipeFacts
       if (!filePath || !["create", "update", "delete", "move"].includes(String(operation))
         || (operation === "move" ? !destination : destination !== undefined)) continue;
     } else {
-      // Preserve historical Write/Edit transcripts without modern change receipts.
       if (name === "apply_patch") continue;
       operation = name === "Write" ? "create" : stringField(call.args, "operation") ?? "update";
       filePath = stringField(call.result, "path") ?? stringField(call.args, "path") ?? stringField(call.args, "filePath");

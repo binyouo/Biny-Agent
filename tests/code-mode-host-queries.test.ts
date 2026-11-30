@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** New read queries require host registration identity, never extension hints. */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -97,7 +96,6 @@ const model = (callback: (prompt: string) => Promise<void> | void, names = ["Tas
 }));
 
 try {
-  // Every ordinary source route remains incapable of asserting host authority.
   for (const source of ["builtin", "skill", "subagent", "mcp", "plugin"] as ToolSource[]) {
     const registry = new ToolRegistry();
     for (const name of selected) {
@@ -189,7 +187,6 @@ try {
   assert.equal((await exec.execute("query-pre-cancel", { description: "query-pre-cancel", code: "return await tools.TaskStatus({taskRunId:'fixture'});" }, preCancelled.signal)).isError, true);
   assert.equal(statusCalls, beforeCancel);
 
-  // Approval may finish after removal/re-registration, including the same Tool object.
   const revokedRegistry = makeRegistry();
   const entered = deferred(); const approve = deferred<{ approved: boolean; scope: "once" }>();
   const revoked = coordinator(revokedRegistry, "query-revoked", { ask: async () => { entered.resolve(); return await approve.promise; } });
@@ -205,7 +202,6 @@ try {
   assert.equal(statusCalls, beforeRevocation);
   assert.doesNotMatch(revoked.createCodeModeTool().promptSnippet ?? "", /TaskStatus:/u);
 
-  // Discovery caches and in-flight results are bound to exact host registrations.
   const discovery = makeRegistry();
   let searches = 0; const prompts: string[] = [];
   const searchTool = createToolSearchTool(() => discovery.listEntries(), () => [{ model: model((prompt) => { searches++; prompts.push(prompt); }), failureDomain: "host-query-fixture" }]);
@@ -250,7 +246,6 @@ try {
   releaseSearch.resolve();
   assert.deepEqual(toolSearchResultNames(await stale), [], "late discovery cannot revive removed registration identities");
 
-  // The main model receives discovered host queries only on the next step.
   const flowRegistry = makeRegistry();
   flowRegistry.registerBuiltinTool(createToolSearchTool(() => flowRegistry.listEntries(), () => [{ model: model(() => undefined, [...selected]), failureDomain: "host-query-fixture" }]));
   let steps = 0;
@@ -279,7 +274,6 @@ try {
     assert.equal(steps, 3);
   } finally { await flow.close(); }
 
-  // In-flight non-cooperative status reads retain quarantine and no-replay behavior.
   const stalledRegistry = new ToolRegistry(); const statusEntered = deferred(); const releaseStatus = deferred();
   let stalledCalls = 0;
   stalledRegistry.registerHostReadQuery(createTaskStatusTool({ ...statusOptions, readTaskResult: async () => {
@@ -311,7 +305,6 @@ try {
     clearTimeout(watchdog);
   }
 
-  // Explicit selection none is honored by the actual model-facing AgentSession.
   const noToolsAgent = new AgentSession({ workspaceRoot: root, config,
     model: testModel({ provider: "fixture", modelId: "host-query-no-tools", async stream(context) {
       assert.deepEqual(context.tools, []);

@@ -17,9 +17,6 @@ function deferred() {
   return { promise, resolve };
 }
 
-// Only the SDK transport boundary is replaced, following mcp-connection-lifetimes.
-// Production Client, McpToolHost, resource ownership and runtime factory all run.
-// No server, socket, child process, provider request or real user state is needed.
 function fakeMcpServer(context: TestContext) {
   const toolsListed = deferred();
   const transports = new Map<StreamableHTTPClientTransport, number>();
@@ -55,8 +52,6 @@ function fakeMcpServer(context: TestContext) {
     state,
     toolsListed: toolsListed.promise,
     async cleanup(): Promise<void> {
-      // The baseline intentionally fails its cleanup assertion. Release only
-      // leftover fake transports after observing the production close count.
       for (const [transport, closes] of transports) if (closes === 0) await transport.close();
     }
   };
@@ -94,8 +89,6 @@ for (const ownership of ["private", "shared registry"] as const) {
       context.mock.method(fs, "lstat", async (...args: Parameters<typeof fs.lstat>) => {
         if (args[0] === blockedDirectory) {
           delayedDirectoryReads += 1;
-          // Keep the real filesystem result and original directory validation;
-          // only sequence this failure after the fake MCP handshake/tools list.
           await fake.toolsListed;
         }
         return await originalLstat(...args);

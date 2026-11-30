@@ -1,4 +1,3 @@
-/** Cmd+K 项目与任务搜索。 */
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CommandPalette, CommandPaletteInput, useCommandPaletteContext } from "@astryxdesign/core/CommandPalette";
 import { createStaticSource, type SearchableItem, type SearchSource } from "@astryxdesign/core/Typeahead";
@@ -49,8 +48,6 @@ function SearchPaletteInput({
     previousSource.current = { projectId, staticItemsKey };
     if (previous.projectId !== projectId) { palette?.setSearch(""); return; }
     if (previous.staticItemsKey === staticItemsKey || !palette?.isOpen) return;
-    // Source replacement alone does not rerun the palette's current query.
-    // Its query API preserves the input and retires older async results.
     palette.setSearch(palette.search);
   }, [palette, projectId, staticItemsKey]);
   return (
@@ -196,8 +193,6 @@ export function SearchOverlay({
       };
     })
   ], [projects, projectById, sessions]);
-  // Ignore unrelated session metadata updates while observing every searchable
-  // field, row identity and order. File-index settlement is not a static change.
   const staticItemsKey = useMemo(() => JSON.stringify(staticItems), [staticItems]);
   const searchSource = useMemo<SearchSource<DesktopSearchItem>>(() => {
     const staticSource = createStaticSource(staticItems, {

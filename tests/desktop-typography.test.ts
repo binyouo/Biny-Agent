@@ -8,7 +8,6 @@ const renderer = new URL("../src/desktop/renderer/src/", import.meta.url);
 test("字体偏好穿透组件库主题边界，正文、标题和代码不再各用一套字体", async () => {
   const dom = new JSDOM('<html lang="zh-CN"><head></head><body><div data-astryx-theme="neutral"><main class="desktop-root biny-root"><p>正文</p><h2>标题</h2><code>value</code></main></div></body></html>');
   try {
-    // jsdom 不计算 cascade layer；这里只按生产入口顺序展开库的 token 层，检查字体绑定。
     const library = dom.window.document.createElement("style");
     library.textContent = await readFile(new URL(import.meta.resolve("@astryxdesign/core/astryx.css")), "utf8");
     dom.window.document.head.append(library);

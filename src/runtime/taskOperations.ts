@@ -3,7 +3,6 @@ import type { InteractiveRuntimeHandle } from "./InteractiveAgentRuntime.js";
 import type { TaskRunWithAttempts } from "./TaskRunStore.js";
 import type { CommandRuntime } from "./CommandRuntime.js";
 
-/** 重启只恢复已有候选的验证；未知的 Worker 副作用不会重放。 */
 export async function recoverTaskRuns(
   commands: CommandRuntime,
   primarySessionId: string,
@@ -45,7 +44,6 @@ export async function recoverTaskRuns(
   } while (cursor !== undefined);
 }
 
-/** 审批与验证派发在准入内完成，模型验证的 completion 不阻塞其它准入。 */
 export async function approveTaskRun(runtime: InteractiveRuntimeHandle, commands: CommandRuntime, taskRunId: string, approvalId: string, persistenceRoot: string): Promise<{ completion: Promise<TaskRunWithAttempts | undefined> }> {
   let admitted!: () => void;
   let rejectAdmission!: (error: unknown) => void;

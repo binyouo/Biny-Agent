@@ -1,4 +1,3 @@
-/** 将近期 Activity 变成本轮聊天的短引用；语义匹配只读已有本地 OCR 向量。 */
 import type { EmbeddingModelRuntime } from "../llm/embedding/types.js";
 import { cosineSimilarity } from "../llm/embedding/vector.js";
 import { redactSecrets } from "../utils/secrets.js";
@@ -30,7 +29,6 @@ export async function activityContextForTurn(options: {
   }
   if (options.input.trim().length < 4) return undefined;
 
-  // 本地模型可能正在加载或暂时卡住；辅助召回不能延迟主聊天请求。
   const controller = new AbortController();
   const onAbort = () => controller.abort();
   options.signal?.addEventListener("abort", onAbort, { once: true });
@@ -42,7 +40,6 @@ export async function activityContextForTurn(options: {
   try {
     const candidate = relevantActivityForChat(options.store, options.input, options.now,
       options.getEmbeddingRuntime, controller.signal).catch(() => undefined);
-    // The prompt timeout is not completion of side-effecting owner discovery.
     options.onPendingTask?.(candidate);
     const text = await Promise.race([candidate, timeout]);
     return text && !controller.signal.aborted ? { kind: "relevant", text } : undefined;
@@ -73,7 +70,6 @@ async function relevantActivityForChat(
 
   const since = now.getTime() - relevantLookbackMs;
   const best = new Map<string, number>();
-  // OCR 向量先形成有界命中窗口，再筛时间和会话；窗口外的分析不会补位。
   const hits = rows
     .map((row) => ({ row, score: cosineSimilarity(query, row.embedding) }))
     .filter(({ score }) => Number.isFinite(score))

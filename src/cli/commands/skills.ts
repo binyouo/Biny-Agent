@@ -1,8 +1,3 @@
-/**
- * Skill 管理 CLI。
- *
- * CLI 与桌面共用仓库发现和受管安装器；版本切换不改变运行时的发现、激活与权限。
- */
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { InvalidArgumentError } from "commander";
@@ -99,7 +94,6 @@ interface SkillSearchOptions extends SkillOutputOptions {
   offset?: number;
 }
 
-/** Resolve discovery and activation from the same effective config as the runtime. */
 async function loadWorkspaceSkills(workspaceRoot: string): Promise<SkillBundle> {
   const config = await loadConfig(workspaceRoot);
   return await loadSkills({
@@ -204,7 +198,6 @@ async function skillUninstallCommand(name: string): Promise<void> {
     const target = path.join(root, name);
     if (!await pathExists(target)) throw new Error(`Skill not found: ${name}`);
     await fs.rm(target, { recursive: true });
-    // 旧版本保留为归档，已开始的调用仍持有它们的真实路径。
   });
   console.log(`Uninstalled from Biny: ${name}`);
 }
@@ -221,7 +214,6 @@ async function skillCreateCommand(name: string, source: string): Promise<void> {
   const root = defaultManagedSkillRoot();
   const target = path.join(root, name);
   await withGlobalConfigWriteLock(root, async () => {
-    // Keep reservation, publication and failure cleanup exclusive with other managed-root writers.
     await fs.mkdir(target);
     try {
       await fs.writeFile(path.join(target, "SKILL.md"), content, { encoding: "utf8", flag: "wx", mode: 0o644 });

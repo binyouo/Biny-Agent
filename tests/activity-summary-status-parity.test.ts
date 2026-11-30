@@ -1,4 +1,3 @@
-/** 日结计数以持久化分析状态为准，不从值得记忆标记推断 not_worth。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";

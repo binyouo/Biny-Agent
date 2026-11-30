@@ -16,7 +16,6 @@ function readKey(file: string): Buffer {
   } finally { closeSync(fd); }
 }
 
-/** 密钥先完整写入私有临时文件，再独占发布；并发进程只采用发布成功的同一份密钥。 */
 function placeholderKey(): Buffer {
   const root = globalConfigDir(), file = path.join(root, "redact.key");
   if (loadedKey?.path === file) return loadedKey.value;
@@ -54,14 +53,9 @@ function base32(buffer: Buffer): string {
   return out;
 }
 
-/**
- * 一个值的占位符，可重复计算而不登记原值。
- * 供「预览」和「发送时才发现要再次遮蔽的已知值」使用。
- */
 export function placeholderTag(kind: string, value: string, scope = ""): string {
   const digest = createHmac("sha256", placeholderKey()).update(scope).update("\0").update(kind).update("\0").update(value).digest();
   return `{{${kind}_${base32(digest).slice(0, 8).toLowerCase()}}}`;
 }
 
-/** 与 placeholderTag 同形的占位符正文本，用于识别已经存在的占位符。 */
 export const placeholderPattern = /\{\{[A-Z][A-Z0-9_]*_[a-z2-7]{8}\}\}/g;

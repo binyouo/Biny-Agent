@@ -1,9 +1,3 @@
-/**
- * 聊天每日工作日志。
- *
- * Markdown 日志是给人和 agent 看的文件型记忆，不是 durable memory 的导出格式。
- * 显式刷新时从已完成 session 回合补齐证据，再生成按天回顾；普通聊天完成不触发写入。
- */
 import { activityDerivedMarker } from "../../activity/modelContext.js";
 import { createHash } from "node:crypto";
 import path from "node:path";
@@ -31,7 +25,6 @@ export interface CompletedChatDiaryEntry {
   sessionId: string;
   turnId: string;
   workspaceRoot: string;
-  /** 补写历史 session 时可直接提供显示名，避免把全局 session 分区名当作路径。 */
   projectName?: string;
   userMessage: string;
   assistantMessage: string;
@@ -58,7 +51,6 @@ export interface ChatDiaryRefreshResult {
   reason?: "empty" | "up_to_date" | "superseded";
 }
 
-/** 显式日记刷新时补入单轮事实，以 session 和 turn 标识去重。 */
 export async function appendCompletedChatDiaryEntry(
   entry: CompletedChatDiaryEntry,
   options: { configDir?: string } = {}
@@ -80,10 +72,6 @@ export async function appendCompletedChatDiaryEntry(
   );
 }
 
-/**
- * 从全局 session JSONL 补写指定日期缺失的聊天回合；每次最多处理 500 个缺失候选。
- * 已有 marker 不占预算，让后续刷新继续推进；writer 仍在锁内做最终幂等去重。
- */
 export async function backfillDailyChatDiaryEntries(
   dateKey: string,
   options: { configDir?: string; agentDir?: string } = {}
@@ -122,10 +110,6 @@ export async function backfillDailyChatDiaryEntries(
   return backfilled;
 }
 
-/**
- * 生成指定日期的整体聊天日报。输入只来自 Markdown 的聊天/Activity section，不读取
- * durable memory；同一 source fingerprint 已生成过时直接跳过，避免日结重复调用模型。
- */
 export async function refreshChatDailyDiary(
   dateKey: string,
   options: ChatDiaryRefreshOptions = {}
@@ -179,7 +163,6 @@ export async function refreshChatDailyDiary(
       if (result.usage) await options.onUsage?.(result.usage, "memory");
     } catch {
       options.signal?.throwIfAborted();
-      // 日报是派生文件；模型不可用时落确定性摘要，下一次 source 变化或 force 再重试。
     }
   }
   summary ??= renderDeterministicDailySummary(dateKey, source);

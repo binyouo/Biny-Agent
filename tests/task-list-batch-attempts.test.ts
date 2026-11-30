@@ -17,7 +17,6 @@ await test("task pages batch attempt reads without changing order, filters or wo
   try {
     const ids = Array.from({ length: 1_001 }, (_, i) => i === 0 ? "任务'🦋" : `task-${i}`);
     for (const [i, id] of ids.entries()) tasks.create({ taskRunId: id, task: { prompt: id }, sessionId: i % 2 ? "odd" : "even" });
-    // Interleave attempts globally; each task must retain insertion, not timestamp or lexical order.
     for (const n of [2, 0, 1]) for (const id of ids.slice(0, 100)) {
       tasks.createAttempt(id, { attemptId: `${id}:attempt:${n}`, runId: `${id}:run:${n}`, turnId: `${id}:turn:${n}` });
     }

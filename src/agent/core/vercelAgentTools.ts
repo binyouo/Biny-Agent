@@ -1,5 +1,4 @@
 import { captureToolSearchSchemas, supportsNativeToolSearch } from "./nativeToolSearch.js";
-/** 把 Biny 工具协议接到 Vercel AI SDK，并保留工具审计与进度事件。 */
 import { jsonSchema, tool, type ToolSet } from "ai";
 import { openai } from "@ai-sdk/openai";
 import type { JSONSchema7 } from "@ai-sdk/provider";
@@ -11,8 +10,6 @@ import { stableAgentTools } from "../../llm/promptCache.js";
 
 export function createVercelTools(state: VercelLoopState): ToolSet {
   const entries = stableAgentTools(state.tools, state.promptProjectionCache).map((agentTool) => {
-    // AI SDK 的 schema 也属于 provider 出站边界；不能只在 prompt-cache 投影时修正。
-    // 这里提前校验，首轮失败会在任何 tool.started 之前变成带工具名和路径的本地错误。
     const parameters = state.model.provider === "openai-compatible"
       ? openAiCompatibleToolParameters(agentTool.name, agentTool.parameters)
       : normalizeToolParameters(agentTool.name, agentTool.parameters);
@@ -22,7 +19,6 @@ export function createVercelTools(state: VercelLoopState): ToolSet {
       description: agentTool.description,
       providerOptions: agentTool.anthropicDeferredDigest ? { anthropic: { deferLoading: true } } : undefined,
       inputSchema: jsonSchema(parameters as unknown as JSONSchema7, {
-        // jsonSchema 本身只描述出站 schema；显式校验才能触发 SDK 的参数修复和拒绝路径。
         validate: (value) => {
           const validation = validateJsonSchema(parameters, value);
           return validation.ok

@@ -77,8 +77,6 @@ for (const mode of [
     }, new PermissionManager(config.permission), () => undefined);
     const tool = coordinator.createAgentTools().find((entry) => entry.name === "scheduler_fixture")!;
 
-    // Observe the real public queue, without pausing or replacing its behavior.
-    // The second tool must already be blocked on the resource when first settles.
     const originalSchedule = ToolScheduler.prototype.schedule;
     t.mock.method(ToolScheduler.prototype, "schedule", function (this: ToolScheduler<unknown>, task: ToolSchedulerTask<unknown>) {
       const result = originalSchedule.call(this, task);
@@ -109,8 +107,6 @@ for (const mode of [
         assert.equal(firstResult.isError, firstStatus !== "succeeded");
         assert.doesNotThrow(() => coordinator.assertCanContinue());
       }
-      // A late executor settlement is not authority to replay an unknown call.
-      // Known outcomes must still admit fresh work after cancellation/failure.
       releaseFirst.resolve();
       await Promise.allSettled(quarantined);
       const thirdResult = await tool.execute("third", { label: "third" });

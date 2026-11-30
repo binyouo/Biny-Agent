@@ -1,9 +1,3 @@
-/**
- * Tool transcript projection.
- *
- * Runtime tool events stay unchanged. This module converts their structured
- * input/result into a semantic transcript title and compact output metadata.
- */
 import { toolDisplayName, toolPresentation } from "../tools/presentation.js";
 import type { ToolInputDisplay, ToolUpdate } from "../tools/types.js";
 import type { ToolTranscriptItem, ToolTranscriptStatus } from "./types.js";
@@ -59,8 +53,6 @@ export function updateRunningToolItem(item: ToolTranscriptItem, update: ToolUpda
       ? item.argsSummary
       : undefined;
   if (command && (update.kind === "status" || Boolean(update.text?.includes(command)))) {
-    // Shell status updates include the raw command and exit code. Both belong
-    // in folded details, never in the active cell's primary output.
     return { ...item, progress: `${percent}Running…` };
   }
   return { ...item, progress: `${percent}${text}`.slice(0, 240) };

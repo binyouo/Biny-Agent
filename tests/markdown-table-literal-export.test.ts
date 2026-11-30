@@ -10,7 +10,6 @@ import vm from "node:vm";
 import ts from "typescript";
 import type { serializeMarkdownTable as Serializer } from "../src/desktop/renderer/src/components/markdownTableExport.js";
 
-// Read both complete functions, without importing application modules or transpiling behavior.
 const source = readFileSync(new URL("../src/desktop/renderer/src/components/markdownTableExport.ts", import.meta.url), "utf8");
 const ast = ts.createSourceFile("markdownTableExport.ts", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 assert.equal(ast.statements.length, 2);
@@ -31,7 +30,6 @@ const serializeMarkdownTable: typeof Serializer = (table, format) => {
 type Cell = string | Array<string | null>;
 interface TextNode { type: string; value?: string; children?: TextNode[] }
 
-// No scripts, resource loading, URLs, global DOM bindings, application imports or UI actions.
 const parser = unified().use(remarkParse).use(remarkGfm, { singleTilde: false }).freeze();
 function fixture(headers: Cell[], rows: Cell[][]) {
   const dom = new JSDOM('');

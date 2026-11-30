@@ -1,4 +1,3 @@
-/** Source/file toolbar copy contract: audited source extraction and inert VM-local boundaries only. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -15,7 +14,6 @@ const exportToken = helper.modifiers?.find(modifier => modifier.kind === ts.Synt
 assert.ok(exportToken);
 const helperCode = stripTypeScriptTypes(helperSource.slice(helper.getStart(helperAst), exportToken.getStart(helperAst))
   + helperSource.slice(exportToken.end, helper.end), { mode: "strip" });
-
 
 const readComponent = (path: string): string => readFileSync(new URL(`../src/desktop/renderer/src/components/${path}`, import.meta.url), "utf8");
 const buttonSource = readComponent("CopyButton.tsx");
@@ -44,7 +42,6 @@ function visitHandler(node: ts.Node): void {
 }
 visitHandler(button);
 assert.equal(handlers.length, 1);
-// Only this audited closure executes; never import the renderer/React/native module graph.
 const handlerCode = stripTypeScriptTypes(handlers[0]!.getText(buttonAst), { mode: "strip" });
 interface Callsite { name: string; newline: boolean; nbsp: boolean; value: string; }
 function callsites(path: string, expectedLabel: string): Callsite[] {

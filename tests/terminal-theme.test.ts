@@ -112,7 +112,6 @@ test("embedded terminal preserves themes and routes explicit preview restarts wi
     await React.act(async () => { for (const change of changes) change(); });
     assert.equal(terminal.options.theme?.foreground, "#ededf1");
 
-    // Exercise the real click/effect/IPC path; xterm and IPC remain mocked.
     const emit = (event: DesktopTerminalEvent): void => { for (const listener of terminalListeners) listener(event); };
     const restart = async (): Promise<void> => {
       const button = [...dom.window.document.querySelectorAll("button")].find(item => item.textContent === "重新启动");
@@ -149,7 +148,6 @@ test("embedded terminal preserves themes and routes explicit preview restarts wi
     assert.deepEqual(restarted.writes, ["replay", "live"], "queued replay-covered and foreign events are excluded");
     assert.match(dom.window.document.body.textContent!, /进程已退出（0）/u, "exit before the IPC reply remains visible");
     await React.act(async () => root.render(React.createElement(TerminalView, { key: mountKey, projectId: "project", active: false })));
-    // Keep listTerminals consistent with the newly adopted terminal when visible again.
     genericHandle = { terminalId: "preview-new", replay: "", sequence: 5 };
     await React.act(async () => root.render(React.createElement(TerminalView, { key: mountKey, projectId: "project", active: true })));
     assert.deepEqual(ipcCalls, ["create", "preview"], "visibility changes do not restart the preview");
@@ -158,7 +156,6 @@ test("embedded terminal preserves themes and routes explicit preview restarts wi
 
     for (const outcome of ["static", "no-entry", "reject"] as const) {
       await mount("preview");
-      // Rejection is created lazily when the dedicated IPC is invoked.
       const failed = deferred<PreviewResult>();
       previewResult = outcome === "static"
         ? Promise.resolve({ kind: "static", url: "http://127.0.0.1:3000/" })

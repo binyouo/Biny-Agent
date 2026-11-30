@@ -43,7 +43,6 @@ function fields(data: JsonObject): Field[] {
   return out;
 }
 
-/** 扣留至多 64 字符的占位符候选尾部；无括号时须匹配已知类型的前缀。 */
 export function pendingTailLength(text: string, kinds: readonly string[] = []): number {
   const brace = /\{{1,2}[ \t]*(?:[A-Za-z][A-Za-z0-9_]*(?:[ \t]*\}?)?)?$/u.exec(text);
   if (brace && brace[0].length <= 64) return brace[0].length;
@@ -55,7 +54,6 @@ export function pendingTailLength(text: string, kinds: readonly string[] = []): 
     || word.startsWith(`${kind}_`) && /^[A-Z2-7]{0,8}$/u.test(word.slice(kind.length + 1))) ? tail[0].length : 0;
 }
 
-/** SSE framing 与模型 delta 分层；互相交错的 choice、tool、content block 独立拼接。 */
 export class SseRestorer {
   private buffer = "";
   private readonly queue: Event[] = [];
@@ -96,7 +94,6 @@ export class SseRestorer {
   }
 
   private restoreDelta(text: string, field: Field): string {
-    // 保留上一增量的词边界，不能因分块把长标识中的后半段当成占位符。
     const prefix = this.wordBoundaries.has(field.channel) ? "0" : "";
     return this.restoreText(prefix + text, field.json).slice(prefix.length);
   }
@@ -117,7 +114,6 @@ export class SseRestorer {
     const event: Event = { lines, data, pending: 0, size: raw.length };
     const sealedDelta = data?.type === "content_block_delta" && ["thinking_delta", "signature_delta"].includes(String(obj(data.delta)?.type));
     if (data && !sealedDelta) {
-      // 先还原非 delta 字段；delta 必须走各自通道，且只能还原一次。
       const targets = fields(data);
       const originals = targets.map((field) => String(field.owner[field.key]));
       for (const field of targets) field.owner[field.key] = "";

@@ -1,4 +1,3 @@
-/** 恢复历史会话后，旧预算不能覆盖当前模型容量或让 fallback 标记继续粘住。 */
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { DesktopSessionDocument } from "../src/desktop/protocol.js";
@@ -233,7 +232,6 @@ for (const tokensAfter of [2_000, undefined]) {
   });
 }
 
-
 test("未知容量不生成窗口占比，输入分类以实际输入总量为分母", () => {
   const display = formatContextUsage({
     usedTokens: 48_538, contextWindow: 32_768, contextWindowIsFallback: true, source: "provider",
@@ -265,7 +263,6 @@ test("context usage reads only the tail containing the latest persisted budget",
   reads = 0;
   assert.equal(resolveSessionContextUsage({ sessionId: "heartbeat", document, models: [currentModel] })?.usedTokens, 100);
   assert.ok(reads <= 3, `new checkpoint required ${reads} event-index reads`);
-  // The same mutable events array must observe a subsequently appended budget.
   history.push(latest);
   reads = 0;
   assert.equal(resolveSessionContextUsage({ sessionId: "heartbeat", document, models: [currentModel] })?.usedTokens, 34_931);

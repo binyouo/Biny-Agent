@@ -1,4 +1,3 @@
-/** 活动分析候选转换为记忆条目；写入由调用方负责。 */
 import type { MemoryEntryInput } from "../agent/context/memoryTypes.js";
 import type { ActivityMemoryCandidate, ActivityMemoryWriteContext } from "./analyzer.js";
 

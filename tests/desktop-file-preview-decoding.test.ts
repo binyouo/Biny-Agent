@@ -1,4 +1,3 @@
-/** Real file previews retain complete UTF-8 characters at the 512 KiB byte limit. */
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
@@ -40,7 +39,6 @@ async function assertPreview(name: string, bytes: Buffer, expected: string | und
   assert.equal(preview.bytes, bytes.length, "metadata retains the full file byte count");
   assert.equal(preview.truncated, truncated);
   assert.equal(preview.binary, expected === undefined);
-  // Check length before the whole string to keep a failed boundary assertion readable.
   assert.equal(preview.content?.length, expected?.length, "preview must not append a replacement character for a split character");
   assert.equal(preview.content, expected);
   assert.deepEqual(await readFile(path.join(workspace, name)), bytes, "preview is read-only");

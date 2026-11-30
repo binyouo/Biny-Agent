@@ -1,4 +1,3 @@
-/** Exercise only the actual report function, never the iframe bootstrap or widget HTML. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -39,7 +38,6 @@ function fixture(offsetHeight: number, scrollHeight: number) {
   const root = {
     offsetHeight,
     scrollHeight,
-    // Inert legacy boundary: no DOM traversal, allocation of nodes, or widget execution.
     querySelectorAll(selector: string): { length: number } {
       assert.equal(selector, "*");
       queryCount++;

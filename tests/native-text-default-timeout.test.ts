@@ -1,5 +1,4 @@
 import { testModel } from "./helpers/model.js";
-/** Configured provider timeouts also bound auxiliary requests and credential preparation. */
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentModel } from "../src/agent/core/types.js";

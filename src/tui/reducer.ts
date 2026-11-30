@@ -1,10 +1,3 @@
-/**
- * Pure TUI state reducer.
- *
- * Completed transcript items are immutable history. Streaming assistant text
- * and running tools live in active cells and are updated in place until one
- * completion event commits each cell exactly once.
- */
 import type { AgentHostEvent } from "../runtime/agentEvents.js";
 import type { CommandCardData } from "../runtime/commandCard.js";
 import { activitySummaryText } from "../runtime/activitySummary.js";
@@ -73,7 +66,6 @@ export function tuiReducer(state: TuiState, event: TuiAction): TuiState {
     case "model.changed":
       return { ...state, provider: event.provider, modelLabel: event.modelLabel, reasoningLabel: event.reasoningLabel };
     case "maintenance.started":
-      // 维护操作不属于 Agent 回合，不能复用或结算任务耗时。
       return { ...state, turnStartedAt: undefined, lastWorkedMs: undefined };
     case "run.started":
     case "session.title":
@@ -289,9 +281,6 @@ function updateReasoningDelta(transcript: TranscriptState, content: string): Tra
   if (!content) return transcript;
   const index = transcript.active.findIndex((item) => item.kind === "reasoning");
   if (index === -1 && transcript.active.some((item) => item.kind === "tool")) {
-    // 工具开始后偶尔还会到达同一 provider step 的 reasoning 尾部。不能把它
-    // 新建到工具下面，否则终端会出现“工具执行中，底下又冒出一块思考”的错位。
-    // 原文由 session 保存，TUI 这里只保留状态标记。
     return transcript;
   }
   if (index === -1) {
@@ -302,23 +291,18 @@ function updateReasoningDelta(transcript: TranscriptState, content: string): Tra
         {
           id: nextTranscriptId(transcript, "reasoning"),
           kind: "reasoning",
-          // 不在流式状态里累计原始 thinking，避免每个增量都复制和重排全文。
           content: "",
           startedAtMs: Date.now()
         }
       ]
     };
   }
-  // 状态已经存在时，reasoning 增量不再改变 TUI transcript；完整内容仍由
-  // AgentSession 写入 session，恢复会话时再按需展示。
   return transcript;
 }
 
 function startReasoning(transcript: TranscriptState): TranscriptState {
   if (transcript.active.some((item) => item.kind === "reasoning")) return transcript;
   if (transcript.active.some((item) => item.kind === "tool")) {
-    // 同一轮工具还在执行时，reasoning.started 仍属于上一个 assistant step，
-    // 不要在工具列表下面再插入一个新的思考标记。
     return transcript;
   }
   return {

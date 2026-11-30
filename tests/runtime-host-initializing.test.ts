@@ -63,8 +63,6 @@ try {
 assert.equal(closed, true);
 console.log("Runtime Host initializing tests passed");
 
-// Closing an initializing owner must acknowledge immediately, but retain ownership
-// until a non-cooperative factory returns and its late Runtime is actually closed.
 {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "biny-host-closing-init-")));
   let release!: () => void;
@@ -129,8 +127,6 @@ console.log("Runtime Host initializing tests passed");
   }
 }
 
-// Authentication cannot invent a zero cursor or an idle Session while the real
-// journal read is paused at its filesystem boundary.
 {
   const { promises: fs } = await import("node:fs");
   const { agentDir } = await import("../src/session/store.js");

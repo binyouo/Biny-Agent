@@ -1,4 +1,3 @@
-/** 用真实 CLI、配置与本地 SQLite 验证无模型时的骨架日报链路。 */
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createServer } from "node:http";
@@ -72,7 +71,7 @@ try {
   let providerCalls = 0;
   const provider = createServer(async (request,response) => {
     providerCalls += 1;
-    for await (const _chunk of request) { /* Drain the real provider request body. */ }
+    for await (const _chunk of request) continue;
     const payload = JSON.stringify({worth:true,title:"Release review",description:"Release checklist review",summary:"Release checklist review",
       memoryCandidates:[{type:"user",content:"Release checklist is required before deployment.",why:"Repeated decision"}]});
     response.writeHead(200,{"content-type":"text/event-stream"});
@@ -97,7 +96,6 @@ try {
       providers:{local:{type:"openai-compatible",baseUrl:`http://127.0.0.1:${address.port}/v1`,requiresApiKey:false,retry:{maxAttempts:1}}},
       models:{"local-test":{provider:"local",model:"local-test",contextWindow:128000,capabilities:{tools:true,reasoning:false,streaming:true}}}
     }));
-    // 恢复入口只重新排队失败记录；既有 analyze 用例无法发现误重放成功分析或入队时调用旧模型。
     const failedStore = new ActivityStore();
     await failedStore.open(path.join(root, "snapshots"), path.join(root, "agent"));
     failedStore.recordAnalysisStatus(sessionId, "failed", { model: "old-model", error: "Insufficient Balance" });

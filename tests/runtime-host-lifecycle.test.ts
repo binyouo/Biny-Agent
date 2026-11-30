@@ -55,8 +55,6 @@ for (const executableName of ["Biny", "Electron", "Biny Desktop"]) {
   assert.equal(plan.env.ELECTRON_RUN_AS_NODE, undefined);
 }
 
-// Given Desktop encrypted credentials and a Node caller, When electing a cold
-// owner, Then launch the existing headless Electron entry to read those credentials.
 const configRoot = await mkdtemp(path.join(os.tmpdir(), "biny-host-cipher-launch-"));
 try {
   const nodePlan = runtimeHostLaunchPlan("/workspace/data", { workspaceRoot: "/workspace/project", configDir: configRoot });

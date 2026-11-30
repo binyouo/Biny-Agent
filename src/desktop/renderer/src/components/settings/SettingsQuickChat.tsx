@@ -1,11 +1,3 @@
-/**
- * 快速对话（QuickChat）设置页。
- *
- * 三个开关都是纯 UI 行为偏好，走 DesktopStateStore 的逐字段直达通道（setQuickChatSettings），
- * 即时生效，不进跨页设置草稿事务。首帧复用启动偏好，挂载时通过 quickChatSettings()
- * 校验；用户编辑后的旧读取不再回填。前台应用上下文由 QuickChat 唤起时按需读取，
- * 与活动记录器完全分离。
- */
 import { useEffect, useRef, useState } from "react";
 import type { DesktopQuickChatSettings } from "../../../../protocol.js";
 import { SettingsSwitch } from "./SettingsSwitch.js";

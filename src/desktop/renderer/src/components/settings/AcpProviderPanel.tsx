@@ -33,7 +33,6 @@ export function AcpProviderPanel({ catalog, connection, currentModel, onSave, on
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   useEffect(() => { setResult(undefined); }, [command, args, env, mcp, auth]);
   useEffect(() => { setMessage(""); setFailed(false); }, [alias, command, args, env, mcp, auth, model, mode, allowMemory]);
-  // 修改过的命令不能套用内置程序的安装和登录指引。
   const setup = command === catalog.acpCommand && args === "[]" && env === "{}" ? catalog.acpSetup : undefined;
   const copy = async (text: string): Promise<void> => {
     const copied = await copyToClipboard(text);

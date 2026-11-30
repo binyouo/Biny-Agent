@@ -60,7 +60,6 @@ async function fixture(t: TestContext, desktop = false, nativeDaemon = false) {
   const observation = () => ({ data: { pid: 121, window_id: 9, capture_id: "fixture-capture", screenshot_width: 20,
     screenshot_height: 20, screenshot_frame_valid: true, elements: [] },
     images: [{ mimeType: "image/png" as const, dataBase64: "iVBORw0KGgo=" }] });
-  // Only native OS calls are substituted; runtime, resources, MCP and policy are real.
   if (!nativeDaemon) {
     t.mock.method(NativeProcessDriver.prototype, "daemonCommand", async (command: string, args: Record<string, unknown> = {}) => {
       assert.equal(command, "app_identity");
@@ -145,7 +144,6 @@ server.listen(socket, () => console.log('ready'));
   await mkdir(process.env.BINY_AGENT_DIR, { recursive: true });
   await writeFile(path.join(process.env.BINY_AGENT_DIR, "config.json"), JSON.stringify(config));
   if (desktop) {
-    // Adapt the wire protocol to the real controller; no ownership rule is mocked.
     server = net.createServer(socket => {
       sockets.add(socket);
       socket.on("close", () => sockets.delete(socket));

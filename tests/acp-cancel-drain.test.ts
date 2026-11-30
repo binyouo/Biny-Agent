@@ -20,7 +20,6 @@ const fixtureArgs = [path.resolve("tests/fixtures/acp-agent.mjs")];
 const finalText = "Stopped after reading the fixture.";
 const launch = () => acpConfigSchema.parse({ command: process.execPath, args: fixtureArgs });
 
-// Primary regression: cancellation is correct already; durable evidence must not become unknown.
 test("ACP cancelled session durably retains the drained read result and final text", { timeout: 15000 }, async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-acp-drain-session-"));
   await ensureAgentDirs(root);
@@ -93,7 +92,6 @@ for (const terminal of ["completed", "failed", "missing"] as const) {
       }
       assert.equal(done?.content, finalText);
       assert.equal(events.filter((event) => event.type === "tool.started").length, 1);
-      // Cancellation closes the old process; the next turn must contain only its own reply.
       const next: AgentSessionEvent[] = [];
       for await (const event of runAcpTurn(client, { content: [{ type: "text", text: "hello" }],
         model: "default", workspaceRoot: root, sessionId: "test" })) next.push(event);

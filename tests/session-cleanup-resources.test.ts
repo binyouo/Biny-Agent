@@ -1,4 +1,3 @@
-/** 清理线程退出后才算完成；调用线程不打开清理连接，也不关闭已有检索连接。 */
 import assert from "node:assert/strict";
 import { access, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -30,7 +29,6 @@ async function fixture(t: TestContext) {
   await mkdir(workspace);
   await ensureAgentDirs(workspace);
   const prepare = DatabaseSync.prototype.prepare;
-  // 只观察真实连接，不替换 SQLite 的打开、查询或关闭行为。
   t.mock.method(DatabaseSync.prototype, "prepare", function (this: DatabaseSync, sql: string) {
     if (sql === "PRAGMA journal_mode") databases.add(this);
     return prepare.call(this, sql);
@@ -193,7 +191,6 @@ test("an abort-shaped failure after search work is propagated only after its own
   await f.index.close();
   const reason = new DOMException("cleanup interrupted", "AbortError");
   const forget = SessionSearchIndex.prototype.forgetSession;
-  // cleanup 本身没有取消 API；注入取消类异常，覆盖异常退出时的资源所有权。
   t.mock.method(SessionSearchIndex.prototype, "forgetSession", async function (this: SessionSearchIndex, id: string, scope: SessionSearchCleanupScope) {
     await forget.call(this, id, scope);
     throw reason;
@@ -215,7 +212,6 @@ test("search initialization failure preserves its error without leaking or doubl
   for (const database of f.databases) assert.equal(database.isOpen, false);
 });
 
-// A competing WAL writer must not prevent the caller's event loop from releasing that lock.
 test("search deletion keeps the caller responsive while a real SQLite writer holds the index", { timeout: 15_000 }, async (t) => {
   const f = await fixture(t);
   const lockedFile = await f.create("locked-session");

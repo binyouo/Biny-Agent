@@ -1,4 +1,3 @@
-/** Rollout text receives independent Biny identities; tool records remain source facts. */
 import type { AgentAssistantMessage } from "../../agent/core/types.js";
 import type { SessionEvent, SessionImportSource } from "../recorder.js";
 import { createImportedMessageIdentity } from "./identity.js";
@@ -11,31 +10,15 @@ interface CodexMessagePayload {
   type?: string;
   role?: string;
   content?: CodexContentPart[];
-  // function_call / custom_tool_call
   name?: string;
   call_id?: string;
   arguments?: unknown;
   input?: unknown;
-  // function_call_output / custom_tool_call_output
   output?: unknown;
-  // reasoning
   summary?: CodexReasoningSummaryPart[];
 }
 interface CodexLine { type?: string; timestamp?: string; payload?: CodexMessagePayload }
 
-/**
- * 把外部 rollout 翻成 Biny 事件。真实 payload 形态：
- *
- * - `message`：`content[].text`，`input_text`（user）/`output_text`（assistant）。
- * - `function_call`：`name` + `call_id` + `arguments`（**JSON 字符串**）。
- * - `custom_tool_call`：`name` + `call_id` + `input`（原始字符串，例如某些外部工具的结构化输入）。
- * - `function_call_output` / `custom_tool_call_output`：`call_id` + `output`（通常是
- *   `{"output":"...","metadata":{...}}` 的 JSON 字符串）。
- * - `reasoning`：`summary[].text`（`summary_text`），折成 assistant 事件的 reasoningContent。
- *
- * 事件顺序与源文件一致：遇到 call 立即发 `tool_call`，遇到 output 立即发 `tool_result`，
- * 用 `call_id` 对回工具名。一个 message 可能跟在若干 call 之后，因此逐 payload 处理、不做预分组合。
- */
 export function codexLinesToBinyEvents(lines: readonly unknown[]): SessionEvent[] {
   const events: SessionEvent[] = [];
   const toolNameByCallId = new Map<string, string>();
@@ -59,7 +42,6 @@ export function codexLinesToBinyEvents(lines: readonly unknown[]): SessionEvent[
   const flushReasoning = (): void => {
     const first = pendingReasoning[0];
     if (!first) return;
-    // Merge once so orphan summaries keep source order around intervening tool results.
     const suffix = events.splice(first.eventIndex);
     let cursor = 0;
     for (const { text, time, importSource, eventIndex } of pendingReasoning) {
@@ -98,7 +80,6 @@ export function codexLinesToBinyEvents(lines: readonly unknown[]): SessionEvent[
       events.push({
         type: "tool_call",
         tool: name,
-        // Custom input 始终是原始文本；即使看起来是 JSON，也不能按 function arguments 解码。
         args: payload.type === "custom_tool_call" && typeof rawArgs === "string"
           ? { input: rawArgs }
           : codexToolArgs(rawArgs),
@@ -124,7 +105,6 @@ export function codexLinesToBinyEvents(lines: readonly unknown[]): SessionEvent[
       continue;
     }
     if (payload.type === "message") {
-      // Even an empty user record ends the preceding summary's association window.
       if (payload.role === "user") flushReasoning();
       const text = (Array.isArray(payload.content) ? payload.content : [])
         .filter((part): part is CodexContentPart => isRecord(part) && typeof part.text === "string")
@@ -148,7 +128,6 @@ export function codexLinesToBinyEvents(lines: readonly unknown[]): SessionEvent[
   return events;
 }
 
-/** function_call 的 arguments 是 JSON 字符串，尝试解析成对象；非对象或解析失败时保留原文。 */
 function codexToolArgs(raw: unknown): unknown {
   if (typeof raw !== "string") return isRecord(raw) ? raw : {};
   try {
@@ -159,7 +138,6 @@ function codexToolArgs(raw: unknown): unknown {
   }
 }
 
-/** output 常是 `{"output":...,"metadata":...}` 的 JSON 字符串；提取可读的 output，失败就保留原文。 */
 function codexToolOutput(raw: unknown): unknown {
   if (typeof raw !== "string") return raw;
   const trimmed = raw.trim();

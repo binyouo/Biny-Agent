@@ -35,8 +35,6 @@ interface DebuggerGate extends NavigationGate {
 }
 interface WindowOptions { webPreferences: { partition: string } }
 
-// The real service, environment store and authenticated local request transport
-// run unchanged. Only Electron is inert; no browser, account or network page opens.
 class NavigationContents extends EventEmitter {
   static gate?: NavigationGate;
   static sequence = 0;
@@ -126,7 +124,6 @@ class NavigationContents extends EventEmitter {
         assert.equal(width, 1024);
         return { toJPEG: (quality: number) => {
           assert.equal(quality, 50);
-          // An inert identity marker, not a real screenshot or pixel assertion.
           return Buffer.from(this.title);
         } };
       }
@@ -240,7 +237,6 @@ test("navigation owns its loaded page without overwriting a newer user selection
             ...(scenario === "project-new" ? { environment: "default" } : {}),
             ...(custom ? { environment: work.id } : {})
           });
-        // Consume rejection immediately, including the intentional close case.
         const settled = pending.then(value => ({ value }), error => ({ error: error as Error }));
         const a = await Promise.race([
           gate.entered.promise,
@@ -253,8 +249,6 @@ test("navigation owns its loaded page without overwriting a newer user selection
         assert.equal(a.navigations.at(-1), navigationUrl);
         const previousEvaluations = a.evaluations.length;
         if (interruption !== "none") {
-          // This is the same independently dispatched select path used by IPC;
-          // it is deliberately not placed on the service's automation queue.
           browser.browserAction("project", { type: "select", tabId: b.id });
           browser.showEmbeddedBrowser("project", b.id, { x: 0, y: 0, width: 600, height: 400 });
           if (interruption === "close") {
@@ -291,8 +285,6 @@ test("navigation owns its loaded page without overwriting a newer user selection
         gate.release.resolve();
         await pending?.catch(() => undefined);
         NavigationContents.gate = undefined;
-        // Default-window close schedules cookie sync; dispose joins it before
-        // the isolated temporary directory is removed.
         for (const window of NavigationWindow.instances) window.destroy();
         try { await browser.dispose(); }
         finally { await rm(root, { recursive: true, force: true }); }
@@ -377,8 +369,6 @@ test("navigation owns its loaded page without overwriting a newer user selection
       }
     });
     await t.test("an explicitly closed page owner never falls back to the selected page", async () => {
-      // A direct guard control, not a claim that Electron resolves loadURL
-      // successfully after closing a page. Real pending-close rejection is above.
       const browser = new DesktopBrowserService(async () => { throw new Error("no cookie access in the guard control"); });
       const subject = browser as unknown as {
         automationContents?: NavigationContents;
@@ -589,7 +579,6 @@ async function previewAttributionTests(t: TestContext, Service: BrowserServiceCl
     await observed.promise;
     controller.abort();
     await rejected;
-    // The following request completes only after the cancelled observation releases the service queue.
     await f.request("status", {});
     assert.equal(reads, 1);
     assert.equal(f.a.contents.navigations.filter(url => url === navigationUrl).length, 1);
@@ -704,7 +693,7 @@ async function previewAttributionTests(t: TestContext, Service: BrowserServiceCl
       const resultOwner = owner;
       assert.deepEqual(result, { url: resultOwner.url, title: resultOwner.title });
       assert.equal(f.sources.length, 1);
-      if (!gate) f.select(b); // Capture is lazy, after a later independent selection.
+      if (!gate) f.select(b);
       assert.equal(f.browser.browserSnapshot(b.projectId).activeId, b.id);
       const identity = scenario.identity ?? "project";
       await assertPreview(f.sources[0]!, owner, identity === "session" ? undefined : "project-a",
@@ -740,9 +729,6 @@ async function previewAttributionTests(t: TestContext, Service: BrowserServiceCl
     ]), f.a.contents);
     f.select(f.b);
     f.browser.browserAction(f.a.projectId, { type: "close", tabId: f.a.id });
-    // A hardening control: the inert CDP response succeeds after owner closure.
-    // This does not claim real Electron resolves an in-flight evaluation when
-    // its page closes; it tests the successful-result/preview boundary only.
     gate.release.resolve();
     assert.deepEqual(await pending, { url: f.a.contents.url, title: f.a.contents.title });
     assert.equal(f.sources.length, 0, "a closed successful owner must not publish B as its preview");
@@ -793,8 +779,6 @@ async function previewAttributionTests(t: TestContext, Service: BrowserServiceCl
     assert.deepEqual(await f.request("read_dom", { projectId: "project-a" }), { url: f.a.contents.url, title: f.a.contents.title });
     const environments = await f.request("list_environments", {}) as Array<{ id: string }>;
     assert.deepEqual(environments.map(environment => environment.id), ["default", f.work]);
-    // Reject before browser creation or network access; web_read's successful
-    // page fixtures belong to its existing dedicated tests, not this fixture.
     await assert.rejects(f.request("web_read", { url: "file:///fixture-not-opened", timeoutMs: 1000 }));
     assert.equal(f.sources.length, 0);
     assert.equal(f.a.contents.captures + f.b.contents.captures, 0);
@@ -818,8 +802,6 @@ async function previewAttributionTests(t: TestContext, Service: BrowserServiceCl
     const submitted = deferred<void>();
     const server = (f.browser as unknown as { automationServer: net.Server }).automationServer;
     server.once("connection", peer => {
-      // Observe transport only, after the service's own data listener. This
-      // proves both requests were enqueued even if the stream splits the write.
       let lines = 0;
       const observe = (chunk: string | Buffer): void => {
         lines += String(chunk).split("\n").length - 1;
@@ -847,7 +829,6 @@ async function previewAttributionTests(t: TestContext, Service: BrowserServiceCl
       if (replies.size === 2) finished.resolve();
     });
     socket.once("connect", () => {
-      // Submit both requests over the real authenticated transport.
       socket.write([
         { id: "queued-a", token: f.endpoint.token, method: "click", args: { selector: "#field", projectId: "project-a" } },
         { id: "queued-b", token: f.endpoint.token, method: "fill", args: { selector: "#field", value: "fixture text", projectId: "project-b" } }

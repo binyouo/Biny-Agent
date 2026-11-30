@@ -6,7 +6,6 @@ import { WebSocketServer, WebSocket as NodeWebSocket } from "ws";
 import type { RemoteRequest } from "../../src/remote/api.js";
 import { runRemoteTunnel } from "../../src/remote/tunnel.js";
 
-/** 中继替身只按路由 token 转发帧，不解密也不执行领域逻辑。 */
 export async function relayWithHost(t: TestContext, hostCode: string, handle: (request: RemoteRequest, emit: (value: unknown) => void) => unknown) {
   const relay = new WebSocketServer({ port: 0, host: "127.0.0.1" });
   await once(relay, "listening");

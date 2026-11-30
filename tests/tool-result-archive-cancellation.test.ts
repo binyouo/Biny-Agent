@@ -27,7 +27,6 @@ async function readPage(args: ReadFileArgs, signal?: AbortSignal) {
   return await execution.execute({ signal, toolCallId: "page", operationId: "page-read" });
 }
 
-/** Real files and file handles; only abort timing is controlled at I/O boundaries. */
 function abortDuring(t: TestContext, controller: AbortController, stage: "read-start" | "read-pending" | "read-end" | "close") {
   const originalOpen = fs.open;
   const state = { opened: 0, closed: 0, readResolved: false, readCalls: 0 };

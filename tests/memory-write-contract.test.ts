@@ -1,4 +1,3 @@
-/** 公开记忆 API 不要求预读版本；多个连接写同一事实库时由 SQLite 保证原子提交。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";

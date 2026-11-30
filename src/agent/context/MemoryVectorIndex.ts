@@ -1,10 +1,3 @@
-/**
- * 记忆 Embedding 的 SQLite 派生投影。
- *
- * 记忆事实仍由 Agent SQLite 的事实表负责；向量只保存在同一库的
- * memory_embeddings vec0 表中。重建在一个 SQLite transaction 内替换整张投影，
- * 不再维护第二套 generation、条目状态或文件锁；版本表只标记向量对应的事实 revision。
- */
 import {
   existsSync,
   lstatSync,
@@ -26,7 +19,6 @@ export interface MemoryVectorInput {
   embedding: ArrayLike<number>;
 }
 
-// 查询时仍要联结事实版本：事实提交后即使进程崩溃、来不及清理旧向量，也不能召回旧投影。
 const currentVectorIds = `SELECT v.memory_id FROM memory_embedding_versions v
   JOIN memories m ON m.id = v.memory_id AND m.revision = v.revision`;
 
@@ -69,12 +61,10 @@ export class MemoryVectorIndex {
     try {
       hasSchema = index.hasSchema();
     } catch (error) {
-      // Ownership has not reached the caller; a failed probe must release it.
-      try { index.close(); } catch { /* Preserve the schema inspection error. */ }
+      try { index.close(); } catch {}
       throw error;
     }
     if (!hasSchema) {
-      // 事实库可能已经创建，但向量投影尚未初始化。只读路径不能为了查看状态补写表。
       index.close();
       return undefined;
     }
@@ -101,7 +91,6 @@ export class MemoryVectorIndex {
     }
   }
 
-  /** 用同一 transaction 替换全部向量，避免保留半成品索引。 */
   replaceAll(
     modelFingerprint: string,
     dimensions: number,
@@ -116,7 +105,6 @@ export class MemoryVectorIndex {
     if (!this.vectorExtensionAvailable) throw new Error("SQLite vector extension is unavailable.");
     const now = new Date().toISOString();
     this.transaction(() => {
-      // BEGIN IMMEDIATE 后同时核对全量覆盖和逐条版本，新增事实也不能被旧快照遗漏。
       const activeCount = this.database.prepare("SELECT COUNT(*) AS count FROM memories").get()?.count;
       if (activeCount !== prepared.length || prepared.some((input) => !this.isCurrentEntry(input))) {
         throw new Error("Memory changed before embedding projection commit.");
@@ -136,7 +124,6 @@ export class MemoryVectorIndex {
     });
   }
 
-  /** 未知维度且没有活动事实时，原子清除旧模型投影，不能将旧维度冒充新模型维度。 */
   clearEmptyProjection(storedModelId?: string): void {
     this.assertOpen();
     if (storedModelId !== undefined) validateFingerprint(storedModelId);
@@ -154,14 +141,12 @@ export class MemoryVectorIndex {
     });
   }
 
-  /** 上次成功完整重建的模型 ID；与用于向量空间校验的 fingerprint 分开保存。 */
   storedModelId(): string | null {
     this.assertOpen();
     if (!this.hasSchema()) return null;
     return this.readMetadata("embedding_model_id") ?? null;
   }
 
-  /** 模型/维度不匹配返回 false 以请求重建；过期条目直接丢弃，不能覆盖当前投影。 */
   upsertActiveVectors(
     modelFingerprint: string,
     dimensions: number,
@@ -175,7 +160,6 @@ export class MemoryVectorIndex {
     return this.transaction(() => {
       const active = this.status().active;
       if (!active || active.modelFingerprint !== modelFingerprint || active.dimensions !== dimensions) return false;
-      // CAS 与写入共用 SQLite 写事务，跨 Host 也不能让旧请求覆盖新事实的向量。
       const current = prepared.filter((input) => this.isCurrentEntry(input));
       const remove = this.database.prepare("DELETE FROM memory_embeddings WHERE memory_id = ?");
       for (const input of current) remove.run(input.entryId);
@@ -219,10 +203,6 @@ export class MemoryVectorIndex {
     if (!active || active.modelFingerprint !== options.modelFingerprint || active.dimensions !== query.length) return [];
     if (!this.vectorExtensionAvailable) return [];
     const normalizedQuery = normalizeEmbedding(query);
-    // Metadata and vector bytes must belong to one statement snapshot: another Host
-    // can replace the projection after status(). CASE also avoids evaluating distance
-    // for a different dimension. vec0 returns Float32 BLOBs, four bytes per dimension.
-    // 常量构造器在语句内复用同一 Float32 转换，避免每条候选向量重新解析查询 JSON。
     const rows = this.database.prepare(
       `SELECT memory_id, CASE
          WHEN (SELECT value FROM memory_metadata WHERE key = 'embedding_model') = ?
@@ -259,8 +239,6 @@ export class MemoryVectorIndex {
     const active = this.status().active;
     if (!active || active.modelFingerprint !== options.modelFingerprint || !this.vectorExtensionAvailable) return [];
     const entryIds = options.entryIds ? JSON.stringify([...options.entryIds]) : null;
-    // Keep the model and decoding dimension bound to the same rows. Checking BLOB
-    // length preserves readDimensions()'s existing metadata-to-schema fallback.
     const rows = this.database.prepare(
       `SELECT memory_id, embedding FROM memory_embeddings WHERE memory_id IN (${currentVectorIds})
        AND (? IS NULL OR memory_id IN (SELECT value FROM json_each(?)))
@@ -273,9 +251,7 @@ export class MemoryVectorIndex {
       if (options.entryIds && !options.entryIds.has(entryId)) continue;
       try {
         embeddings.push({ entryId, embedding: decodeEmbedding(row.embedding, active.dimensions) });
-      } catch {
-        // 向量是可重建数据；单条损坏只会暂时退出相似度扫描。
-      }
+      } catch {}
     }
     return embeddings;
   }
@@ -385,9 +361,7 @@ export class MemoryVectorIndex {
     } catch (error) {
       try {
         this.database.exec("ROLLBACK");
-      } catch {
-        // 保留原始错误。
-      }
+      } catch {}
       throw error;
     }
   }
@@ -468,7 +442,6 @@ function loadVectorExtension(database: DatabaseSync): boolean {
   try {
     let extensionPath = getLoadablePath();
     const resources = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
-    // SQLite 直接加载动态库，不经过 Electron 的 asar 文件读取适配。
     if (process.versions.electron && resources && path.isAbsolute(resources) && path.isAbsolute(extensionPath)) {
       const relative = path.relative(path.join(resources, "app.asar"), extensionPath);
       if (relative && relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative)) {

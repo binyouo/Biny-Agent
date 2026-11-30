@@ -1,9 +1,3 @@
-/**
- * TUI 到 Desktop 的显式会话交接。
- *
- * 交接只负责唤起桌面端并携带 workspace/session 标识，不启动模型、不续跑 turn。
- * Desktop 主进程收到参数后再通过自己的 IPC 边界打开会话正文。
- */
 import { execFile } from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";

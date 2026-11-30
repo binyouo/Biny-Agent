@@ -106,7 +106,6 @@ func performElementClick(strategy: String, requiresPhysical: Bool,
         throw NSError(domain: "click", code: 65, userInfo: [NSLocalizedDescriptionKey: "ax_cannot_express_this_click: AX 只有单次左键动作，双击或其它按键请用 strategy=physical"])
     }
     if strategy == "physical" || strategy == "auto" {
-        // false 仅表示没有可用位置且尚未派发；派发错误直接抛出，不转 AX 重放。
         if try await physical() { return "physical" }
         if strategy == "physical" || requiresPhysical {
             throw NSError(domain: "click", code: 66, userInfo: [NSLocalizedDescriptionKey: "element_has_no_frame: 元素没有坐标，做不了物理点击"])

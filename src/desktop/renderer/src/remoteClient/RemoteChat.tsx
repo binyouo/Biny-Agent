@@ -1,8 +1,3 @@
-/**
- * 远程会话页：直接复用桌面端 MessageTimeline / ChatScroll，按主机推送的同一套 TimelineTurn 渲染
- * 工具卡、思考、diff 与授权，保证远程与本地客户端展示一致。
- * 重试、编辑、分叉、回滚与引用需要本机能力，远程端隐藏或明确拒绝。
- */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { RemoteView } from "../../../../remote/api.js";
 import type { RemoteHostConnection } from "../../../../remote/client.js";
@@ -59,7 +54,6 @@ export function RemoteChat({ connection, projectId, sessionId }: { connection?: 
     const offUpdate = connection.onUpdate(update => {
       if (update.view.sessionId !== sessionId) return;
       setView(update.view);
-      // 回合结束后以落盘结果为准重读一次，合并实时投影与历史的身份差异。
       if (update.event && terminalEvents.has(update.event) && !refreshTimer.current) {
         refreshTimer.current = setTimeout(() => { refreshTimer.current = undefined; void refresh(); }, 300);
       }

@@ -1,9 +1,3 @@
-/**
- * 界面图标集。
- *
- * 统一使用 lucide 图标，保证线宽、端点和网格一致；调用方只认 `IconName`，不直接依赖图标库。
- * 新增图标在 `ICONS` 里补一项，`IconName` 随之更新。
- */
 import React from "react";
 import type { SVGProps } from "react";
 import {
@@ -141,7 +135,6 @@ const ICONS = {
 
 export type IconName = keyof typeof ICONS;
 
-/** 播放控制保持实心，和描边版的 `*-outline` 区分。 */
 const FILLED = new Set<IconName>(["play", "pause", "stop"]);
 
 interface IconProps extends Omit<SVGProps<SVGSVGElement>, "ref"> {

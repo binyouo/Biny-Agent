@@ -1,10 +1,3 @@
-/**
- * Markdown 围栏代码块；没有语言时复制按钮只在悬停或聚焦出现。
- *
- * 高亮走异步 hook，结果没跟上时先展示转义纯文本；MermaidBlock 解析失败时的
- * 回退展示也复用这一块。`dashed` 是命令执行详情里的命令卡变体（
- * 虚线边框 + 更弱底色 + terminal 角标），与普通围栏共用一套卡壳。
- */
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useHighlightedCode } from "../useHighlightedCode.js";

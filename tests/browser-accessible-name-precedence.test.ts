@@ -1,4 +1,3 @@
-/** Full shared page program in a synthetic DOM; not native accessibility-tree acceptance. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { JSDOM } from "jsdom";
@@ -64,7 +63,6 @@ test("open Shadow DOM resolves local label before document label", async () => {
     assert.equal((await f.run("locator_target", { steps })).selector, "#host >>> #target");
   } finally { f.close(); }
 });
-
 
 test("correct names do not bypass disabled guards or duplicate matching", async () => {
   const f = fixture('<span id="label">Save</span><button id="target" disabled aria-labelledby="label" aria-label="Wrong"></button>');

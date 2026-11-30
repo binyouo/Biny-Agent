@@ -1,4 +1,3 @@
-/** 使用真实文件、持久 session 和 stdio MCP 验证提交证据及崩溃边界。 */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";

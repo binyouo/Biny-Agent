@@ -77,15 +77,12 @@ assert.equal(state.entries[0]?.installations[0]?.parameters[0]?.key, "ROOT");
 assert.equal(state.entries[1]?.installations[0]?.transport, "remote");
 assert.equal(state.entries[1]?.installations[0]?.remoteProtocol, "sse");
 
-// 编辑对话框的参数按行各为一个参数：含空格的路径打开-保存一轮后必须原样保留。
 assert.deepEqual(parseArguments("-y\n/Users/me/My Documents"), ["-y", "/Users/me/My Documents"]);
 assert.deepEqual(parseArguments("\n -y \n\nfilesystem-mcp \n"), ["-y", "filesystem-mcp"]);
-// 单行输入保留空格分隔的兼容行为。
 assert.deepEqual(parseArguments("-y filesystem-mcp"), ["-y", "filesystem-mcp"]);
 assert.deepEqual(parseArguments(""), []);
 assert.deepEqual(parseArguments("   \n\n"), []);
 
-// 被删除或改名的持久化 env/headers key 必须显式 clear，否则主进程会保留旧值。
 assert.deepEqual(toFieldMutations([], ["OLD_KEY"]), [{ key: "OLD_KEY", action: "clear" }]);
 assert.deepEqual(
   toFieldMutations([{ key: "KEEP", value: "", action: "keep" }], ["KEEP", "GONE"]),
@@ -95,13 +92,11 @@ assert.deepEqual(
   toFieldMutations([{ key: "RENAMED", value: "v", action: "set" }], ["OLD"]),
   [{ key: "RENAMED", action: "set", value: "v" }, { key: "OLD", action: "clear" }]
 );
-// 同名 key 重新填值时只发 set，不能同时出现 clear。
 assert.deepEqual(
   toFieldMutations([{ key: "KEY", value: "v2", action: "set" }], ["KEY"]),
   [{ key: "KEY", action: "set", value: "v2" }]
 );
 
-// 剪贴板导入兼容部分客户端的 "type": "sse" 写法。
 const sseByType = parseClipboardConfig({ mcpServers: { remote: { type: "sse", url: "https://example.com/mcp" } } });
 assert.equal(sseByType?.transport, "remote");
 assert.equal(sseByType?.remoteProtocol, "sse");
@@ -110,7 +105,6 @@ assert.equal(sseByTransportProtocol?.remoteProtocol, "sse");
 const plainRemote = parseClipboardConfig({ mcpServers: { remote: { url: "https://example.com/mcp" } } });
 assert.equal(plainRemote?.remoteProtocol, "streamable-http");
 
-// 导入、编辑再保存必须分别保留启动预算和请求预算，旧表单只支持一个字段。
 const deadlines = parseClipboardConfig({ mcpServers: { remote: { url: "https://example.com/mcp", startupTimeoutMs: 12_000, timeoutMs: 90_000 } } });
 assert.ok(deadlines);
 assert.equal(toProtocolDraft(deadlines).startupTimeoutMs, 12_000);
@@ -146,7 +140,6 @@ assert.equal(builtin.transport, "in-process");
 assert.equal(builtin.builtin, true);
 assert.equal(builtin.state, "not-started");
 
-// 从实际设置服务到配置文件再到摘要，防止中间转换丢掉独立预算。
 const root = await mkdtemp(path.join(os.tmpdir(), "biny-mcp-deadlines-"));
 try {
   const store = createFileConfigStore(root, { globalDir: root, credentialStore: createCredentialStore("linux") });

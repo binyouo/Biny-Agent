@@ -1,4 +1,3 @@
-/** A successful archive call must not remove its own reference in its pruning pass. */
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import os from "node:os";
@@ -33,7 +32,6 @@ test("reusing a valid old archive must not prune that same reference before retu
     const first = await archiveToolResult(original);
     const oldPath = resolveToolResultArchivePath(root, first.archivePath);
     await fs.utimes(oldPath, new Date("2000-01-01"), new Date("2000-01-01"));
-    // All entries are genuine archives, at the documented retention threshold.
     for (let index = 0; index < 511; index += 1) {
       await archiveToolResult({ ...original, toolCallId: `history-${String(index)}`, sequence: index + 2, result: `history ${String(index)}` });
     }
@@ -70,8 +68,6 @@ test("clock-skewed older archive mtimes cannot cause a just-persisted public too
   process.env.BINY_AGENT_DIR = path.join(root, "agent-state");
   let recorder: SessionRecorder | undefined;
   try {
-    // Valid old archives can have mtimes ahead of the current clock after restore or clock correction.
-    // Change only these synthetic file timestamps; never change the system clock.
     const future = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000);
     for (let index = 0; index < 512; index += 1) {
       const history = await archiveToolResult({ workspaceRoot: root, sessionId: "history", toolCallId: `old-${String(index)}`, sequence: index + 1, tool: "fixture", result: `history ${String(index)}` });
@@ -207,7 +203,6 @@ test("malformed names, directories and symlinks remain outside the pruning candi
     const linked = path.join(root, "linked-original.txt");
     await fs.writeFile(linked, "original");
     await fs.symlink(linked, path.join(directory, archiveName(41)));
-    // JSON validity is not part of the existing name/stat-based pruning policy.
     await fs.writeFile(path.join(directory, names[0]!), "{");
     await fs.utimes(path.join(directory, names[0]!), new Date(0), new Date(0));
     await pruneToolResultArchives(root, 1, names[2]!);

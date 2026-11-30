@@ -98,8 +98,6 @@ const paths = runtimeHostPaths(root);
 await ensureRuntimeHostDirectory(path.dirname(paths.registrationPath));
 
 try {
-  // Given the owner has created the exclusive lock file but has not yet written its PID,
-  // when another process attempts startup, then it must fail closed and preserve that inode.
   {
     const ownerHandle = await fs.open(paths.lockPath, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o600);
     const ownerInode = (await ownerHandle.stat()).ino;
@@ -118,8 +116,6 @@ try {
     }
   }
 
-  // Given a stale owner and two simultaneous reclaimers, when the first reclaimer is
-  // paused immediately before unlink, then the second must not publish another owner.
   {
     await fs.writeFile(paths.lockPath, `${String(Number.MAX_SAFE_INTEGER)}\n`, { mode: 0o600 });
     await fs.chmod(paths.lockPath, 0o600);
@@ -130,13 +126,13 @@ try {
       assert.equal(paused.kind, "before-stale-lock-remove");
       second = spawnLockAcquirer(paths, root);
       const secondResult = await waitForMessage(second, (message) => message.kind === "acquired" || message.kind === "error");
-      try { first.send("continue"); } catch { /* process may already have exited after reporting an error */ }
+      try { first.send("continue"); } catch {}
       const firstResult = await waitForMessage(first, (message) => message.kind === "acquired" || message.kind === "error");
       assert.equal(secondResult.kind, "error", "a concurrent stale-lock reclaimer must not create a second owner");
       assert.equal(firstResult.kind, "acquired", "the serialized reclaimer should become the sole owner");
       assert.equal(await fs.readFile(paths.lockPath, "utf8"), `${String(firstResult.pid)}\n`, "a losing reclaimer must not unlink the winning owner's lock");
     } finally {
-      try { first.send("continue"); } catch { /* process may already have exited after reporting an error */ }
+      try { first.send("continue"); } catch {}
       await releaseAndWait(first);
       if (second) await releaseAndWait(second);
       await fs.rm(paths.lockPath, { force: true });

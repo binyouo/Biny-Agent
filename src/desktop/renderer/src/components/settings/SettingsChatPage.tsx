@@ -1,4 +1,3 @@
-/** 聊天参数、展示偏好、能力范围和压缩共用一个草稿与保存事务。 */
 import type { ChatResponseSettings } from "../../../../../config/schema.js";
 import { DEFAULT_CHAT_RESPONSE } from "../../chatResponseSettings.js";
 import { SettingsPermissions } from "./SettingsPermissions.js";

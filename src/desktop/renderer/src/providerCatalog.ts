@@ -1,10 +1,3 @@
-/**
- * Desktop 渲染层的内置服务商目录：一份面向用户的厂商清单，加上把「已保存连接」
- * 映射回目录条目的辅助函数。
- *
- * settings 页与 Composer 模型菜单都要用同一份品牌与协议事实，所以独立于设置组件。
- * 目录只服务主流厂商与访问路径；长尾服务商统一引导到「自定义 OpenAI 兼容接口」。
- */
 import { lookupModelMetadata } from "../../../ai/modelMetadata.js";
 import { providerDefinition } from "../../../ai/provider.js";
 import { accessConnectionAlias, providerAccessPath } from "../../../ai/providerAccess.js";
@@ -20,7 +13,6 @@ export interface CatalogModel {
   id: string;
   displayName: string;
   supportsThinking: boolean;
-  /** 未声明时视为支持工具（内置目录模型均可用工具）；仅显式关闭时隐藏工具徽标。 */
   supportsTools?: boolean;
   parallelToolCalls?: boolean;
   reasoningStream?: boolean;
@@ -28,14 +20,12 @@ export interface CatalogModel {
   supportsVision?: boolean;
   supportsAudio?: boolean;
   contextWindow?: number;
-  /** 目录没有声明 contextWindow 时为 true；UI 不应把 fallback 数值当成官方窗口。 */
   contextWindowIsFallback?: boolean;
   maxInputTokens?: number;
   maxOutputTokens?: number;
   limits?: ModelLimits;
   thinkingLevelMap?: DesktopModelConfigurationInput["thinkingLevelMap"];
   apiBackend?: DesktopModelConfigurationInput["apiBackend"];
-  /** 手动添加、目录里不存在的模型：行内展示「手动」徽标并允许单独删除。 */
   isManual?: boolean;
 }
 
@@ -44,7 +34,6 @@ export interface ProviderCatalogItem {
   value: DesktopModelConfigurationInput["providerType"];
   label: string;
   description: string;
-  /** 行尾短徽章（账号 / 订阅 / 本地 / 自定义）；官方 API 条目留空。 */
   badge?: string;
   connectionMode: "api" | "login" | "acp";
   acpCommand?: string;
@@ -52,7 +41,6 @@ export interface ProviderCatalogItem {
   loginProvider?: DesktopModelLoginProvider;
   baseUrl: string;
   requiresApiKey: boolean;
-  /** 模型目录可以公开读取，但聊天请求仍可能需要 Key。 */
   modelsRequiresApiKey?: boolean;
   models: CatalogModel[];
   protocol?: DesktopModelConfigurationInput["protocol"];
@@ -60,7 +48,6 @@ export interface ProviderCatalogItem {
   apiKeyUrl?: string;
 }
 
-/** 目录条目只补界面信息；入口 id、类型、名称、端点、协议与密钥链接取自共享入口表。 */
 interface ApiProviderDefinition {
   id: string;
   description: string;
@@ -78,10 +65,6 @@ interface ApiProviderDefinition {
   thinkingLevelMap?: DesktopModelConfigurationInput["thinkingLevelMap"];
 }
 
-/**
- * 首个模型的展示值按统一优先级取：models.dev 元数据优先，目录种子只在元数据缺失时补齐。
- * 显式声明的档位映射是协议参数而不是元数据，种子给出时保留。
- */
 function apiProvider(definition: ApiProviderDefinition): ProviderCatalogItem {
   const { modelId, modelDisplayName, supportsThinking, supportsVision, supportsAudio, contextWindow, maxInputTokens, maxOutputTokens, thinkingLevelMap, id, ...provider } = definition;
   const access = providerAccessPath(id);
@@ -113,7 +96,6 @@ function apiProvider(definition: ApiProviderDefinition): ProviderCatalogItem {
   };
 }
 
-/** 目录里 API 入口以外的条目（登录、自定义、ACP）同样从入口表取名称与端点。 */
 function accessFacts(id: string): { value: string; label: string; baseUrl: string; requiresApiKey: boolean } {
   const access = providerAccessPath(id);
   if (!access) throw new Error(`Provider catalog entry ${id} has no access path.`);
@@ -178,13 +160,6 @@ export const providerCatalog: ProviderCatalogItem[] = [
 
 type ProviderOption = ProviderCatalogItem;
 
-/**
- * 「API 格式」：用户面对的概念，一条格式 = 传输协议 + 具体适配器。
- *
- * 配置层把格式拆成两层持久化：provider 级 `protocol` + `apiBackend` 是连接默认值，模型级
- * `apiBackend` 是单模型覆盖（四种 adapter 之一，决定实际请求形状）。`protocol` 仍负责鉴权
- * 头与 `/models` 目录端点；两层都从显式选择写出，不依赖运行时的隐式推断。
- */
 export type ConnectionApiFormat = ApiFormatId | "auto";
 
 export type ApiFormatId = "chat_completions" | "responses" | "anthropic_messages" | "google_generative_ai";
@@ -195,9 +170,7 @@ export interface ApiFormatOption {
   description: string;
   protocol: NonNullable<DesktopModelConfigurationInput["protocol"]>;
   apiBackend: NonNullable<DesktopModelConfigurationInput["apiBackend"]>;
-  /** 自定义端点表单里的服务地址占位符。 */
   baseUrlPlaceholder: string;
-  /** 该格式有公认的官方端点时给出默认值（Gemini）；中转场景仍以用户填写为准。 */
   defaultBaseUrl?: string;
 }
 
@@ -243,14 +216,6 @@ export function apiFormatOption(id: ApiFormatId): ApiFormatOption {
   return apiFormatOptions.find((option) => option.id === id) ?? chatCompletionsFormat;
 }
 
-/**
- * 返回某个已知连接允许切换的格式。
- *
- * Provider 类型决定鉴权与默认端点，模型格式决定请求体；设置页必须把两层边界
- * 一起呈现。Anthropic 官方连接不能把原生端点误切成 OpenAI 请求，普通兼容连接则
- * 至少应能在 Chat Completions 与 Responses 之间切换；自定义兼容端点额外开放原生
- * Anthropic / Gemini，交给用户用地址和密钥完成配对。
- */
 export function apiFormatOptionsForConnection(
   providerType: string,
   protocol?: string,
@@ -265,10 +230,6 @@ export function apiFormatOptionsForConnection(
   return [chatCompletionsFormat];
 }
 
-/**
- * 把已保存连接的 (protocol, apiBackend) 折回格式 id 用于回显。apiBackend 优先——它是
- * 实际决定请求形状的字段；老配置只有 protocol（anthropic）时也能正确折回。
- */
 export function apiFormatForConnection(protocol?: string, apiBackend?: string): ApiFormatId {
   if (apiBackend === "responses") return "responses";
   if (apiBackend === "google_generative_ai") return "google_generative_ai";
@@ -276,7 +237,6 @@ export function apiFormatForConnection(protocol?: string, apiBackend?: string): 
   return "chat_completions";
 }
 
-/** 回显内置路由的实际默认值，不把缺省配置误显示为手动 Chat Completions。 */
 export function recommendedApiFormat(providerType: ModelProvider, protocol?: "anthropic" | "openai-compatible"): ApiFormatId {
   const route = resolveProviderRequestRoute(undefined, { type: providerType, protocol }, providerDefinition(providerType));
   return apiFormatForConnection(route.protocol, route.apiBackend);
@@ -284,7 +244,6 @@ export function recommendedApiFormat(providerType: ModelProvider, protocol?: "an
 
 export function providerAliasFor(option: ProviderOption, baseUrl: string): string {
   if (option.value === "acp") return option.id ?? "custom-acp";
-  // 内置入口：主入口沿用类型名，其余入口用入口 id，同类型的多个入口不会互相覆盖（见 ai/providerAccess.ts）。
   const access = providerAccessPath(option.id);
   if (access) return accessConnectionAlias(access);
   if (option.value !== "openai-compatible") return option.value;
@@ -309,26 +268,22 @@ function normalizedEndpoint(url: string | undefined): string {
   return endpointIdentity(url);
 }
 
-/** 按完整端点识别已保存连接；共享协议类型和域名都不能区分普通 API 与订阅。 */
 export function catalogForConnection(
   connection: { provider: string; providerType: string },
   baseUrl?: string
 ): ProviderCatalogItem | undefined {
   const sameType = providerCatalog.filter((item) => item.value === connection.providerType);
   if (baseUrl) {
-    // 自定义兼容类型也可以连接官方端点；显式地址优先，不能被旧别名误认成另一套餐。
     return providerCatalog.find((item) =>
       (item.value === connection.providerType || connection.providerType === "openai-compatible" && item.connectionMode === "api")
       && normalizedEndpoint(item.baseUrl) === normalizedEndpoint(baseUrl));
   }
   const byAlias = sameType.filter((item) => providerAliasFor(item, item.baseUrl) === connection.provider);
   if (byAlias.length === 1) return byAlias[0];
-  // 「自定义兼容接口」是新建连接的模板，不能作为唯一同类型条目认领未知连接。
   const identities = sameType.filter((item) => item.id !== "openai-compatible");
   return identities.length === 1 ? identities[0] : undefined;
 }
 
-/** Neutral entry for a relay / self-hosted endpoint that matches no known vendor. */
 export function customCatalogEntry(
   connection: { provider: string; providerType: string; displayName?: string; models: ModelChoice[] },
   baseUrl: string | undefined
@@ -337,7 +292,6 @@ export function customCatalogEntry(
     id: "custom",
     value: connection.providerType as ProviderCatalogItem["value"],
     protocol: undefined,
-    // 创建对话框命名的服务商优先显示用户名字，其次才是端点主机名。
     label: connection.displayName ?? endpointLabel(baseUrl) ?? connection.provider,
     description: baseUrl ?? connection.providerType,
     badge: connection.providerType === "acp" ? "ACP" : "自定义",

@@ -5,7 +5,6 @@ import { spawnSync } from "node:child_process";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
-
 if (process.platform !== "darwin") {
   console.log("Activity sidecar 仅在 macOS 构建；当前平台跳过。");
   process.exit(0);
@@ -23,9 +22,6 @@ for (const name of ["activity-input-monitor", "activity-ocr"]) {
   chmodSync(output, 0o755);
 }
 
-// ---- computer-use daemon：必须打成 .app ----
-// 屏幕录制（TCC）按 bundle 身份授权。裸可执行文件只能靠父进程继承权限：
-// 从终端起时能用，被 Electron 拉起时拿不到画面。
 const bundleRoot = path.join(root, "out/native/computer-use.app");
 const infoDir = path.join(bundleRoot, "Contents");
 const macosDir = path.join(infoDir, "MacOS");
@@ -62,8 +58,5 @@ const built = spawnSync("xcrun", ["swiftc", "-O", "-swift-version", "5", "-o", b
 if (built.error) throw built.error;
 if (built.status !== 0) process.exit(built.status ?? 1);
 chmodSync(bundleBinary, 0o755);
-// 临时签名：让 bundle 有稳定身份，TCC 授权才能挂上去。正式发布需要开发者证书。
 spawnSync("codesign", ["--force", "--sign", "-", bundleRoot], { stdio: "inherit" });
-// 保留旧路径：符号链接指进 bundle，现有调用方无需改动，
-// 而 TCC 会按解析后的 bundle 归属授权。
 symlinkSync(bundleBinary, linkPath);

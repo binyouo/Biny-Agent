@@ -1,9 +1,3 @@
-/**
- * Fluid Functionalism 的 useFluidHover：追踪容器内离指针最近的条目，
- * 供 FluidHoverHighlight 在条目之间做弹簧位移。原样移植自上游 registry，
- * 仅去掉 Next.js 的 "use client" 指令；注册必须走 useRegisterFluidHoverItem。
- */
-
 import {
   useRef,
   useState,
@@ -22,30 +16,8 @@ export interface ItemRect {
 }
 
 export interface UseFluidHoverOptions {
-  /**
-   * Which direction to resolve the nearest item along.
-   *   "y"  — vertical lists (default): closest by top/height
-   *   "x"  — horizontal strips: closest by left/width
-   *   "xy" — 2-D grids: closest card across both rows AND columns,
-   *          measured by Euclidean distance to each item's center
-   */
   axis?: "x" | "y" | "xy";
-  /**
-   * Makes an item invisible to hit-testing without unregistering it — for
-   * rows that stay mounted while clipped away (a collapsed sub-tree).
-   * Unregistering would invalidate every measurement; a skipped item keeps
-   * the set stable. Consulted per mouse move, so keep it cheap.
-   */
   isItemDisabled?: (element: HTMLElement) => boolean;
-  /**
-   * Whether a click that lands between items (a gap, the padding, past the
-   * last row) is routed to the highlighted item, so what is lit is what a
-   * click hits. On by default: in a menu or a list the highlight is a
-   * promise about the click. Pass `false` where empty space should stay
-   * inert (rows with destructive actions, generous whitespace), or
-   * `{ maxDistance }` to route only clicks within that many pixels of the
-   * highlighted item's edge.
-   */
   gapClick?: boolean | { maxDistance?: number };
 }
 
@@ -53,74 +25,30 @@ export interface UseFluidHoverReturn {
   activeIndex: number | null;
   setActiveIndex: Dispatch<SetStateAction<number | null>>;
   itemRects: ItemRect[];
-  /**
-   * True once every registered item has been measured and no remeasure is
-   * pending, i.e. `itemRects` describes the current item set. Gate absolutely
-   * positioned overlays on it: an overlay that mounts against a rect a later
-   * pass still corrects animates from the wrong place to the right one, which
-   * reads as the highlight sliding in from another row.
-   */
   isMeasured: boolean;
   sessionRef: RefObject<number>;
   handlers: {
     onMouseMove: (e: React.MouseEvent) => void;
     onMouseEnter: () => void;
     onMouseLeave: () => void;
-    /**
-     * Routes a click that lands between items (a gap, the padding, past the
-     * last row) to the highlighted item, so the highlight and the click agree:
-     * what is lit is what a click hits. A click inside an item is left to the
-     * item. Disabled items (`isItemDisabled`) are never activated.
-     */
     onClick: (e: React.MouseEvent) => void;
   };
   registerItem: (index: number, element: HTMLElement | null) => void;
-  /**
-   * Invalidates the published rects and runs the hook's coalesced measurement
-   * pass again, holding `isMeasured` false until it settles. Reach for it when
-   * the rects may be wrong and showing an overlay against them would misplace
-   * it: a popup that stays mounted between opens keeps its items registered,
-   * so nothing else would notice that its rects were taken while it was
-   * hidden. Registration, item resize, and container resize already trigger
-   * a pass; do not call this on `children` changes.
-   */
   remeasure: () => void;
-  /**
-   * Re-reads the rects synchronously, keeping `isMeasured` as it is. Only for
-   * layout that moves the rows under a visible overlay frame by frame (the
-   * accordion re-measures inside its height animation). Everything else
-   * wants `remeasure`, or nothing.
-   */
   measureItems: () => void;
 }
 
 export interface PickNearestInput {
   axis: "x" | "y" | "xy";
-  /** The pointer, in viewport coordinates. */
   point: { x: number; y: number };
-  /** Item rects in the container's layout space (sparse: unregistered slots
-   *  are undefined). */
   rects: readonly (ItemRect | undefined)[];
-  /** The container's bounding rect and live scroll / border offsets, which
-   *  map layout rects into the pointer's viewport space. */
   containerRect: { left: number; top: number; width: number; height: number };
   scroll: { x: number; y: number };
   border: { x: number; y: number };
-  /** Layout size of the container, so a cumulative ancestor `transform:
-   *  scale` (a popup mid scale-in) can be factored out per axis. */
   layoutSize: { width: number; height: number };
-  /** Skips an item without unregistering it. */
   isDisabled?: (index: number) => boolean;
 }
 
-/**
- * The rule, as one pure function: an item the pointer is inside wins;
- * otherwise the item whose center is nearest does, so a pointer in a gap, in
- * the padding, or past the last row still lands. `y` and `x` measure one
- * coordinate; `xy` measures the straight line to each center. Ties keep the
- * first item. The hook calls this once per animation frame; the docs page
- * times it.
- */
 export function pickNearest({
   axis,
   point,
@@ -186,20 +114,12 @@ export function pickNearest({
   return containingIndex ?? closestIndex;
 }
 
-/** Set on the highlighted item (boolean attribute). */
 export const ACTIVE_ATTR = "data-fluid-hover-active";
-/** Set on the container: the highlighted index, or absent. */
 export const ACTIVE_INDEX_ATTR = "data-fluid-hover-active-index";
 
 const ACTIVATOR_SELECTOR =
   "a[href], button, [role='menuitem'], [role='menuitemradio'], [role='menuitemcheckbox'], [role='option'], [role='radio'], [role='checkbox'], [role='tab'], [role='link'], [role='button']";
 
-/**
- * The element a routed click should land on. A registered item is usually
- * the interactive row itself; when it is only a box around one (a sidebar
- * row around its button, a card around its link), the first control inside
- * is what a real click on the row would have reached.
- */
 function resolveActivator(element: HTMLElement): HTMLElement {
   if (element.matches(ACTIVATOR_SELECTOR) || element.hasAttribute("tabindex")) {
     return element;
@@ -207,12 +127,6 @@ function resolveActivator(element: HTMLElement): HTMLElement {
   return element.querySelector<HTMLElement>(ACTIVATOR_SELECTOR) ?? element;
 }
 
-/**
- * How many frames the coalesced remeasure retries while the registered items
- * still have no layout box. A popup can be in the DOM one frame before it is
- * laid out; retrying beats publishing zeroed rects, and the cap keeps a list
- * that stays hidden for good from spinning frames forever.
- */
 const measurementAttempts = 3;
 
 export function useFluidHover<T extends HTMLElement>(
@@ -224,16 +138,11 @@ export function useFluidHover<T extends HTMLElement>(
     typeof gapClick === "object" ? (gapClick.maxDistance ?? Infinity) : Infinity;
   const itemsRef = useRef(new Map<number, HTMLElement>());
   const [activeIndex, setActiveIndex] = useState<number | null>(null);
-  // Mirrored for handlers that read it outside a render (the gap click).
   const activeIndexRef = useRef<number | null>(null);
   useEffect(() => {
     activeIndexRef.current = activeIndex;
   }, [activeIndex]);
 
-  // The state, in the DOM: `data-fluid-hover-active` on the highlighted item
-  // and `data-fluid-hover-active-index` on the container. Devtools shows it
-  // and a test asserts on it without waiting for a frame. React does not
-  // manage these attributes, so it never clobbers them.
   useEffect(() => {
     const container = containerRef.current;
     if (activeIndex === null) container?.removeAttribute(ACTIVE_INDEX_ATTR);
@@ -242,9 +151,6 @@ export function useFluidHover<T extends HTMLElement>(
     active?.setAttribute(ACTIVE_ATTR, "");
     return () => {
       active?.removeAttribute(ACTIVE_ATTR);
-      // A row that re-registered under this index while it was highlighted
-      // (a remount under a new key) was marked by registerItem, not by this
-      // effect: drop the mark from whatever element holds the index now.
       if (activeIndex !== null) itemsRef.current.get(activeIndex)?.removeAttribute(ACTIVE_ATTR);
     };
   }, [activeIndex, containerRef]);
@@ -255,23 +161,12 @@ export function useFluidHover<T extends HTMLElement>(
   const rafIdRef = useRef<number | null>(null);
   const remeasureRafIdRef = useRef<number | null>(null);
 
-  /**
-   * Publishes a rect for every registered item. Returns false when the
-   * measurement could not be completed (no container, or an item without a
-   * layout box) — nothing is published in that case, so the last complete
-   * measurement stands instead of being overwritten with zeroes.
-   */
   const runMeasurement = useCallback(() => {
     const container = containerRef.current;
     if (!container) return false;
     const rects: ItemRect[] = [];
     let everyItemHasLayout = true;
     itemsRef.current.forEach((element, index) => {
-      // An element inside a display:none / not-yet-laid-out popup has no
-      // offsetParent and reports every offset as 0. Publishing that would pin
-      // overlays to the top of the list, so treat the whole pass as
-      // incomplete. A boxless element is the only case: `position: fixed`
-      // items also have no offsetParent but do have a size.
       const hasLayoutBox =
         element.offsetParent !== null ||
         element.offsetWidth > 0 ||
@@ -280,15 +175,6 @@ export function useFluidHover<T extends HTMLElement>(
         everyItemHasLayout = false;
         return;
       }
-      // Use offset* instead of getBoundingClientRect so measurements are
-      // unaffected by CSS transforms (e.g. scaleY animation on the parent
-      // motion.div). offsetTop/offsetLeft are layout values relative to the
-      // offsetParent (the scroll container), matching the coordinate space
-      // used by `position: absolute` children. Items nested inside positioned
-      // descendants of the container (a sidebar sub-menu's rows live inside a
-      // positioned row) accumulate those ancestors' offsets, so every rect
-      // lands in the container's own coordinate space; for a flat list the
-      // loop never runs and this is exactly the plain offsetTop/offsetLeft.
       let top = element.offsetTop;
       let left = element.offsetLeft;
       let ancestor = element.offsetParent as HTMLElement | null;
@@ -305,14 +191,12 @@ export function useFluidHover<T extends HTMLElement>(
       };
     });
     if (!everyItemHasLayout) return false;
-    // Skip the state update when nothing moved (a cheap top/left/width/height
-    // compare) so redundant remeasures don't churn re-renders.
     const prev = itemRectsRef.current;
     let changed = prev.length !== rects.length;
     for (let i = 0; !changed && i < rects.length; i++) {
       const p = prev[i];
       const r = rects[i];
-      if (p === r) continue; // both undefined (sparse slot)
+      if (p === r) continue;
       changed =
         !p ||
         !r ||
@@ -332,15 +216,8 @@ export function useFluidHover<T extends HTMLElement>(
     runMeasurement();
   }, [runMeasurement]);
 
-  /**
-   * The hook's single measurement pass: coalesces every trigger (item
-   * registration, container resize) into one remeasure on the next frame and
-   * is the only place readiness is reported, so `isMeasured` can never turn
-   * true while another pass is still queued.
-   */
   const scheduleMeasurement = useCallback(
     (attemptsLeft: number) => {
-      // 局部递归而不是回调自引用：useCallback 的常量在自己的初始化语句里还不可用。
       const attempt = (left: number): void => {
         if (remeasureRafIdRef.current !== null) {
           cancelAnimationFrame(remeasureRafIdRef.current);
@@ -360,18 +237,10 @@ export function useFluidHover<T extends HTMLElement>(
   );
 
   const remeasure = useCallback(() => {
-    // Readiness drops first: until the pass below settles, the published rects
-    // may not describe what is on screen, and an overlay positioned from them
-    // would be corrected after mounting — which animates as a slide.
     setIsMeasured(false);
     scheduleMeasurement(measurementAttempts);
   }, [scheduleMeasurement]);
 
-  // Observes the registered items themselves (not just the container): rows
-  // that change size in place — e.g. the site-wide size step flipping while a
-  // selection background is up — must invalidate the published rects even when
-  // the container the effect below captured has since been remounted and the
-  // ref points at a different element than the one being observed.
   const itemRoRef = useRef<ResizeObserver | null>(null);
   const getItemRo = useCallback(() => {
     if (itemRoRef.current === null && typeof ResizeObserver !== "undefined") {
@@ -392,14 +261,8 @@ export function useFluidHover<T extends HTMLElement>(
         const previous = itemsRef.current.get(index);
         if (previous) itemRoRef.current?.unobserve(previous);
         itemsRef.current.delete(index);
-        // The highlighted row is gone: nothing should stay lit or receive a
-        // routed click until the pointer picks again.
         if (index === activeIndexRef.current) setActiveIndex(null);
       }
-      // Coalesce rapid register/unregister calls (e.g. when an AnimatePresence
-      // remounts a list of rows) into a single remeasure on the next frame,
-      // so consumers don't have to manually call measureItems after the
-      // container's children swap.
       remeasure();
     },
     [remeasure, getItemRo]
@@ -456,16 +319,10 @@ export function useFluidHover<T extends HTMLElement>(
     (e: React.MouseEvent) => {
       const target = e.target as Node | null;
       if (!target) return;
-      // Inside an item: the item owns the click.
       for (const element of itemsRef.current.values()) {
         if (element.contains(target)) return;
       }
-      // A row that unmounted while its own click was still bubbling (a pick
-      // whose primitive re-renders the list synchronously, like a "create"
-      // row that becomes a real item) already landed; it is not a gap.
       if (!target.isConnected) return;
-      // A control that sits between the rows (a search field at the top of
-      // a menu, a footer button) keeps its own click too.
       const control = (target as Element).closest?.(
         "input, textarea, select, button, a, summary, [contenteditable], [role='textbox'], [role='searchbox'], [role='button']"
       );
@@ -481,18 +338,11 @@ export function useFluidHover<T extends HTMLElement>(
         const dy = Math.max(r.top - e.clientY, 0, e.clientY - r.bottom);
         if (Math.hypot(dx, dy) > gapClickMaxDistance) return;
       }
-      // A real DOM click on the item, so its own handlers (and the primitive
-      // wrapping it, if any) run exactly as if the pointer had been inside.
       resolveActivator(element).click();
     },
     [isItemDisabled, gapClick, gapClickMaxDistance]
   );
 
-  // Remeasure when the container resizes — a reflow moves items even though
-  // the registered set is unchanged, which would otherwise leave itemRects
-  // stale. Coalesced through the same rAF as register/unregister. Readiness is
-  // deliberately not dropped: the item set is unchanged, so the published rects
-  // stay usable, and hiding overlays on every reflow would flicker them.
   useEffect(() => {
     const container = containerRef.current;
     if (!container || typeof ResizeObserver === "undefined") return;
@@ -501,7 +351,6 @@ export function useFluidHover<T extends HTMLElement>(
     return () => ro.disconnect();
   }, [containerRef, scheduleMeasurement]);
 
-  // Clean up rAF and the item observer on unmount
   useEffect(() => {
     return () => {
       if (rafIdRef.current !== null) {
@@ -533,13 +382,6 @@ export function useFluidHover<T extends HTMLElement>(
   };
 }
 
-/**
- * Registers an item's element with its list for as long as it is mounted.
- * The one way rows join a list: pass the hook's `registerItem` (or the copy
- * a context hands down), the row's index, and its ref. Either may be
- * missing for a row rendered outside a list (a standalone card, an accordion
- * item that is not grouped); then nothing is registered.
- */
 export function useRegisterFluidHoverItem(
   registerItem: ((index: number, element: HTMLElement | null) => void) | undefined,
   index: number | undefined,

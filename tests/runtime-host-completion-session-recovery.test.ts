@@ -5,7 +5,6 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Parse source as data. Never import the client or initialize Host/socket/SQLite code.
 const source = readFileSync(new URL("../src/runtime/host/client.ts", import.meta.url), "utf8");
 const parsed = ts.createSourceFile("client.ts", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 const classes = parsed.statements.filter((node): node is ts.ClassDeclaration =>
@@ -66,8 +65,6 @@ interface Extracted {
 }
 const record = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null ? value as Record<string, unknown> : {};
-// These inert boundary stubs have no imports or external effects. Recovery's actual
-// session selection and settlement branches above are extracted unchanged.
 const extracted = runInNewContext(isolated, {
   asRecord: record,
   isTransientHostError: () => false,
@@ -134,7 +131,6 @@ function fixture(focusedSessionId: string, snapshots: Array<[string, Snapshot]>,
     void promise.catch(() => undefined);
     promises.set(runId, promise);
   };
-  // In-memory completion delivery boundary, matching removal-before-resolution.
   const deliver = (runId: string): void => {
     const pending = state.completions.get(runId);
     if (!pending) return;

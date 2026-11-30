@@ -1,4 +1,3 @@
-/** 截图轮转：坏图不阻断同轮其他截图、过期和容量清理。 */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, readdir, rm, unlink } from "node:fs/promises";
 import os from "node:os";

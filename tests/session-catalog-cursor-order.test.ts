@@ -30,8 +30,6 @@ function paginate(input: SessionCatalogItem[], limit: number): string[] {
   throw new Error("Catalog pagination did not terminate.");
 }
 
-// Opaque custom IDs can be distinct strings even when locale collation considers them equal.
-// This is an in-memory ordering regression, not a filesystem normalization assertion.
 assert.notEqual(decomposed, composed);
 assert.equal(decomposed.localeCompare(composed), 0);
 for (const reverse of [false, true]) {
@@ -65,10 +63,8 @@ for (const input of [siblings, [...siblings].reverse()]) {
   assert.equal(second.revisionChanged, false);
 }
 
-// Invalid dates retain the existing zero-time fallback and still need a total ID order.
 assert.deepEqual(paginate([item(decomposed, "invalid"), item(composed, "also invalid")], 1), [composed, decomposed]);
 
-// Cycle recovery uses the same ordering when choosing which node to promote to a root.
 const cycle = [item(decomposed, timestamp, { parentSessionId: composed }), item(composed, timestamp, { parentSessionId: decomposed })];
 for (const input of [cycle, [...cycle].reverse()]) {
   const tree = buildSessionTree(input);

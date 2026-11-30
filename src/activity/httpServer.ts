@@ -1,9 +1,3 @@
-/**
- * Activity 的本地 REST 投影。
- *
- * Desktop 主流程继续使用 Electron IPC；本机集成使用loopback API。
- * 服务只绑定 127.0.0.1，所有文本仍从 ActivityStore 的脱敏查询层读取。
- */
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import path from "node:path";
@@ -24,7 +18,6 @@ import { globalAgentDir } from "../config/paths.js";
 import type { EmbeddingModelRuntime } from "../llm/embedding/types.js";
 
 export interface ActivityHttpApiDependencies {
-  /** 隔离运行时的 Agent 数据根；默认使用全局根。 */
   agentDir?: string;
   loadSettings(): Promise<ActivitySettings>;
   setConfig?(patch: ActivitySettingsPatch): Promise<ActivitySettings>;
@@ -32,14 +25,11 @@ export interface ActivityHttpApiDependencies {
   getEmbeddingRuntime?(): Promise<EmbeddingModelRuntime | undefined>;
   writeMemories?: ActivityAnalyzerDeps["writeMemories"];
   onAnalyzed?: ActivityAnalyzerDeps["onAnalyzed"];
-  /** 服务持有显式分析后的投影及 ActivityStore 清理，关闭时收齐。 */
   scheduleProjection?: (task: Promise<void>) => void;
   getRuntimeSnapshot?(): ActivityRuntimeSnapshot | Promise<ActivityRuntimeSnapshot>;
-  /** REST 专属前台状态；IPC 快照继续使用自身的展示模型。 */
   getFrontmost?(): { bundleId: string | null; appName: string | null };
   isCaptureRunning?(): boolean;
   getPermissions?(): ActivityPermissionStatus | Promise<ActivityPermissionStatus>;
-  /** 使用采集宿主现有的一代任务信号，stop/clear/配置变更时共同失效。 */
   getOperationSignal?(): AbortSignal;
   start?(): Promise<unknown>;
   stop?(): Promise<unknown>;
@@ -139,7 +129,6 @@ export async function handleActivityHttpRequest(
     if (pathname === "/api/activity-recorder/clear" && method === "POST") return await control(deps.clear, "clear");
 
     const hostSignal = deps.getOperationSignal?.();
-    // 停止时取消在途请求，但停止后新发起的本地历史查询仍可用；模型任务另行检查宿主状态。
     const signals = [request.signal, hostSignal?.aborted ? undefined : hostSignal].filter((value): value is AbortSignal => value !== undefined);
     const signal = AbortSignal.any(signals);
     signal.throwIfAborted();
@@ -197,7 +186,6 @@ export async function handleActivityHttpRequest(
         if (outcome.status === "skipped" && outcome.reason === "session_changed") {
           return { status: 409, body: { error: "会话数据或分析结果已改变，本次分析未保存，请重新发起分析。" } };
         }
-        // REST 返回保存后的 session 元数据，分析结果由状态字段表达。
         return { status: 200, body: store.getHttpSessionDetail(resolvedSessionId)?.session };
       }
       if (pathname.startsWith("/api/activity-recorder/sessions/") && method === "GET") {
@@ -501,7 +489,6 @@ async function activityStatus(deps: ActivityHttpApiDependencies): Promise<unknow
   };
 }
 
-/** REST 只暴露本地采集器能兑现的配置；未实现的设置不伪装成可配置能力。 */
 function toActivityRestConfig(settings: ActivitySettings): Record<string, unknown> {
   return {
     enabled: settings.enabled,

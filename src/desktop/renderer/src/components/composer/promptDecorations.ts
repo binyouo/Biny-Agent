@@ -1,8 +1,6 @@
-/** 输入装饰的纯计算：镜像坐标映射、同行拖尾与技能标签范围，不修改草稿协议。 */
 export interface CaretPosition { x: number; y: number; height: number }
 interface Point { left: number; top: number }
 
-/** 组合区可能暂时是选区，装饰光标跟随其尾端；普通选区不显示装饰光标。 */
 export function promptCaretOffset(start: number, end: number, composing: boolean): number | undefined {
   return start === end || composing ? end : undefined;
 }
@@ -44,7 +42,6 @@ export function promptSkillTokens(value: string, skills: readonly { name: string
   });
 }
 
-/** 只在标签边缘整体删除；选区、标签内部、未知技能仍交给原生编辑。 */
 export function promptSkillDeletion(value: string, start: number, end: number, key: string, tokens: readonly PromptSkillToken[]): { start: number; end: number } | undefined {
   if (start !== end) return undefined;
   for (const token of tokens) {

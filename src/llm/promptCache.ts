@@ -1,8 +1,3 @@
-/**
- * 模型请求形状诊断。
- *
- * 归一化实际请求形状，供 Agent Runtime 判断前缀变化原因；不改变 canonical 消息。
- */
 import { createHash } from "node:crypto";
 import { normalizeToolParameters } from "../tools/schema.js";
 import type { AgentMessage, AgentTool } from "../agent/core/types.js";
@@ -15,13 +10,6 @@ const messageShapeCache = new WeakMap<object, unknown>();
 const messageProjectionCache = new WeakMap<readonly AgentMessage[], MessageProjectionCacheEntry>();
 let nextToolIdentityId = 1;
 
-/**
- * 进程内的 prompt 投影缓存。
- *
- * 这里只缓存不可变工具对象对应的排序/schema/hash 元数据，不缓存用户消息、模型答案或
- * KV tensor。它的价值是让同一组工具在每轮重新组装成新数组时，仍能复用规范化结果；容量
- * 有界且按最近使用淘汰，命中只影响旁路组装性能，不影响请求语义。
- */
 export class LocalPromptProjectionCache {
   private readonly maxEntries: number;
   private readonly toolSchemas = new Map<string, ToolSchemaCacheEntry>();
@@ -115,10 +103,6 @@ export type PromptRequestShapeChangeReason =
 
 export type PromptShapeStatus = "full" | "skipped_due_to_budget";
 
-/**
- * 诊断预算只约束旁路 hash，不约束真实模型请求。超过预算后，同一 epoch 不再重复扫描长历史，
- * 下一次 epoch 变化时重新测量，避免为了追踪命中率持续增加首 token 延迟。
- */
 export const promptShapeBudgetMs = 5;
 
 export interface PromptShapeDiagnostic {
@@ -238,7 +222,6 @@ export function canonicalToolSchemaHash(
   return getToolSchemaCache(tools, localPromptCache).hash;
 }
 
-/** Provider 请求中的工具数组也必须与 hash 使用同一排序，避免无语义的顺序变化破坏前缀。 */
 export function stableAgentTools(
   tools: readonly AgentTool[],
   localPromptCache = defaultLocalPromptProjectionCache

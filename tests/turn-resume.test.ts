@@ -49,7 +49,6 @@ async function main(): Promise<void> {
   }
 }
 
-/** 断点只往返回合元数据；已完成步骤的工具结果由 JSONL 重放带回（见下方 AgentSession 崩溃恢复用例）。 */
 async function testRoundTripKeepsToolResults(root: string): Promise<void> {
   const store = new TurnStore(root, "session-a");
   const facts = {
@@ -87,14 +86,12 @@ async function testRoundTripKeepsToolResults(root: string): Promise<void> {
   assert.equal("messages" in raw.turn, false, "the checkpoint must not keep a second copy of the conversation");
 }
 
-/** 陈旧的在途状态比没有更糟：它会让下一次启动去续跑一个早已完成的回合。 */
 async function testClearedTurnIsNotResumable(root: string): Promise<void> {
   const store = new TurnStore(root, "session-b");
   await store.save("done work", undefined, 1);
   assert.notEqual(await store.load(), undefined);
   await store.clear();
   assert.equal(await store.load(), undefined);
-  // 清两次不该报错：正常收尾和异常收尾都可能走到这里。
   await store.clear();
 }
 
@@ -103,7 +100,6 @@ async function testCorruptStateIsReported(root: string): Promise<void> {
   const target = path.join(agentDir(root), "turns", "session-c.json");
   await (await import("node:fs/promises")).writeFile(target, "{ not json");
   await assert.rejects(store.load(), /无法读取回合检查点/);
-  // 缺少版本的文件不构成可续跑的状态。
   await (await import("node:fs/promises")).writeFile(target, JSON.stringify({ turn: { sessionId: "session-c", prompt: "p", completedSteps: 1, updatedAt: new Date().toISOString() } }));
   await assert.rejects(store.load(), /无法读取回合检查点/);
   await writeFile(target, JSON.stringify({ version: 4, turn: {
@@ -112,7 +108,6 @@ async function testCorruptStateIsReported(root: string): Promise<void> {
   await assert.rejects(store.load(), /session identity/);
 }
 
-/** 旧 TurnStore 文件中的重复工具快照已停用，但不能因此让整个在途回合失效。 */
 async function testLegacyTurnIgnoresDeprecatedToolSnapshot(root: string): Promise<void> {
   const sessionId = "legacy-session";
   const target = path.join(agentDir(root), "turns", `${sessionId}.json`);
@@ -158,10 +153,6 @@ async function testAgentSessionResumesAfterCrashAfterToolB(): Promise<void> {
   await testAgentSessionCrashRecovery("after-tool-b", 2);
 }
 
-/**
- * 真正启动两个 AgentSession 进程：第一个在工具 B 中或 B 后被硬终止，第二个恢复同一
- * session 并调用 continueInterruptedTurn。执行日志证明工具 A 没有被重新执行。
- */
 async function testAgentSessionCrashRecovery(
   crash: WorkerOptions["crash"],
   expectedPersistedSteps: number
@@ -211,7 +202,6 @@ async function testAgentSessionCrashRecovery(
     const resumedResult = await childResult(resumed);
     assert.equal(resumedResult.code, 0, resumedResult.stderr);
     const outcome = JSON.parse(resumedResult.stdout.trim()) as AgentTurnOutcome;
-    // 普通扩展的局部副作用标记不再等于整个工具成功，必须有完整 outcome 才能继续。
     assert.equal(outcome.status, crash === "after-tool-b" ? "completed" : "blocked");
     assert.equal(
       outcome.steps,
@@ -325,9 +315,7 @@ async function waitForFileText(filePath: string, text: string, timeoutMs: number
   while (Date.now() < deadline) {
     try {
       if ((await readFile(filePath, "utf8")).includes(text)) return;
-    } catch {
-      // 子进程还没创建 session 文件时继续轮询。
-    }
+    } catch {}
     await new Promise<void>((resolve) => setTimeout(resolve, 25));
   }
   throw new Error(`Timed out waiting for ${text} in ${filePath}.`);

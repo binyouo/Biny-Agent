@@ -1,4 +1,3 @@
-/** Nonce publication failures must release the already-acquired kernel gate. */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import crypto from "node:crypto";
@@ -23,7 +22,6 @@ async function worker(root: string, throughConfig: boolean): Promise<void> {
   const randomBytes = crypto.randomBytes;
   const exec = DatabaseSync.prototype.exec;
   const authorities: DatabaseSync[] = [];
-  // Keep the acquired connection reachable so GC cannot hide a missed close.
   DatabaseSync.prototype.exec = function (sql): void {
     exec.call(this, sql);
     if (sql === "PRAGMA journal_mode = MEMORY; BEGIN IMMEDIATE") authorities.push(this);

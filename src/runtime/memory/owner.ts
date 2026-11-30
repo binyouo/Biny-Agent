@@ -16,7 +16,6 @@ import { FileModelsStore, restoreProviderCatalogs, type ModelsStore } from "../.
 import { resolveMemoryModelAlias, resolveToolModelReference } from "../../llm/toolModel.js";
 import { createProviderCredentialPersistence } from "../../llm/modelFactory.js";
 
-/** 一个 Agent 数据根的维护与模型资源 owner；请求配置快照不跨异步调用共享。 */
 export class AgentMemoryOwner {
   private readonly context = new AsyncLocalStorage<{ config: AgentConfig; providers: ProviderRegistry }>();
   private readonly local: LocalEmbeddingManager;
@@ -69,7 +68,6 @@ export class AgentMemoryOwner {
     if (this.stopped) throw new Error("Memory owner is closing.");
     const requestSignal = signal ? AbortSignal.any([signal, this.abort.signal]) : this.abort.signal;
     const task = (async () => {
-      // 取消不依赖配置可读性，也不等待正在运行的模型或维护任务。
       if (action === "sleep.cancel") return this.maintenance.cancelMaintenance();
       if (action === "embedding.cancel-rebuild") return this.embeddings.cancelRebuild();
       if (action === "embedding.cancel-download") return this.embeddings.cancelDownload(localModel(payload.model));
@@ -227,7 +225,6 @@ export class AgentMemoryOwner {
       revisions.set(item.id, item.revision);
     }
     const entries = (await this.memory.listEntries({ signal })).entries.filter(entry => revisions.has(entry.id));
-    // 调用者已按用户/对话筛选；异步期间事实变更后不能把新归属的正文带回旧调用上下文。
     return entries.length === revisions.size && entries.every(entry => revisions.get(entry.id) === entry.revision)
       ? entries : undefined;
   }
@@ -254,7 +251,6 @@ export class AgentMemoryOwner {
       if (error instanceof PersistedSleepRunError) return { maintenance: { lastRun: error.run } };
       throw error;
     } finally {
-      // Sleep 审计结果属于事实操作；派生索引失败由下一次维护重建，不能覆盖已落库的结果。
       if (rebuild && !options.signal?.aborted) await this.rebuild(options.signal ?? this.abort.signal).catch(() => undefined);
     }
   }

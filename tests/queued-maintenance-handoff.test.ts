@@ -47,7 +47,6 @@ function fixture(t: TestContext, lifecycle?: { capture(): void; close(): void })
     captureRunResourceSnapshot: () => { lifecycle?.capture(); },
     setUserInputRun: (run?: { sessionId: string; runId: string }) => { userInputRuns.push(run); }
   } satisfies Pick<CommandRuntime, "refreshSkills" | "setSubagentParentRunId" | "close" | "setUserInputRun" | "captureRunResourceSnapshot"> & { agent: typeof agent };
-  // Deliberate structural boundary: no real AgentSession or durable/runtime services are constructed.
   const runtime = new InteractiveAgentRuntime(commands as unknown as CommandRuntime);
   const hold = (input: string) => { const gate = deferred<void>(); gates.set(input, gate); return gate; };
   return { runtime, calls, errors, userInputRuns, hold,
@@ -118,7 +117,6 @@ async function queueAfterRun(f: Fixture) {
 function compact(f: Fixture) {
   const gate = deferred<void>();
   const completion = f.runtime.runExclusiveOperation("compact", async () => await gate.promise);
-  // Attach a rejection observer immediately, including the failure scenario.
   const settled = completion.then(() => undefined, (error: unknown) => error);
   return { gate, completion, settled };
 }
@@ -135,7 +133,6 @@ for (const fail of [false, true]) {
     if (fail) operation.gate.reject(new Error("compact failed")); else operation.gate.resolve();
     await operation.settled;
     await nextTurn();
-    // Baseline RED is this assertion, before any waitForIdle: queued delivery is missing, not a hang.
     assert.deepEqual(f.calls.map((call) => call.input), ["first", "queued"]);
     assert.deepEqual(f.calls[1]?.options?.capabilitySelection, { tools: ["PlanStatus"], skills: "none" });
     assert.equal(f.calls[1]?.options?.emotionAnalysis, false);
@@ -175,7 +172,7 @@ test("consecutive compact waits for the latest operation without another timer",
   let second: Promise<void> | undefined;
   const unsubscribe = f.runtime.subscribe(({ snapshot }) => {
     if (snapshot.state.kind !== "idle") return;
-    unsubscribe(); // Before reentry: the second operation publishes its own maintenance snapshot.
+    unsubscribe();
     second = f.runtime.runExclusiveOperation("compact", async () => await secondGate.promise);
   });
   t.mock.timers.tick(100);
@@ -266,16 +263,15 @@ test("send-now still admits queued work without ticking the delay", async (t) =>
   await f.runtime.close();
 });
 
-
 test("an old timer neither dispatches nor clears a newer queue owner", async (t) => {
   const f = fixture(t);
-  await queueAfterRun(f); // Old timer is due at 100.
+  await queueAfterRun(f);
   t.mock.timers.tick(50);
   const newer = f.runtime.submitPrompt("newer", [], undefined, undefined, { tools: ["TaskStatus"], skills: "none" });
-  await newer.completion; // New owner is due at 150.
+  await newer.completion;
   let idle = false;
   const waiting = f.runtime.waitForIdle().then(() => { idle = true; });
-  t.mock.timers.tick(50); // Only the old timer fires.
+  t.mock.timers.tick(50);
   await nextTurn();
   assert.deepEqual(f.calls.map((call) => call.input), ["first", "newer"]);
   assert.equal(idle, false);

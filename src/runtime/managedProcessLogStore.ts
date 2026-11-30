@@ -17,7 +17,6 @@ interface Segment { binding: ManagedProcessLogBinding; start: number; end: numbe
 interface PendingChunk { bytes: Buffer; start: number; }
 interface Owner { version: 1; id: string; pid: number; createdAt: number; completedAt?: number; }
 
-/** 一个 Host 内共享的磁盘配额；写入、读取和淘汰共用队列，读取中的分段不会被删除。 */
 export class ManagedProcessLogStore {
   private readonly logs = new Set<ManagedProcessLog>();
   private readonly limits: Limits;
@@ -58,7 +57,6 @@ export class ManagedProcessLogStore {
         const owner = JSON.parse(markerBytes.toString("utf8")) as Owner;
         if (owner.version !== 1 || `${owner.id}.log` !== entry.name || !Number.isSafeInteger(owner.pid) || owner.pid <= 1 || !Number.isFinite(owner.createdAt)
           || (owner.completedAt !== undefined && !Number.isFinite(owner.completedAt))) throw new Error("Invalid managed log owner marker.");
-        // 未完成且 owner 仍存活的日志不属于这次恢复；不能删除另一个 owner 的文件。
         if (owner.completedAt === undefined && processAlive(owner.pid)) throw new Error("Managed logs are still owned by a live process.");
         const log = new ManagedProcessLog(this, directory, owner, markerBinding, this.limits);
         for (const file of await readdir(directory)) {

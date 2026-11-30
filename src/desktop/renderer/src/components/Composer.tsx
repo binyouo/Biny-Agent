@@ -1,10 +1,4 @@
 import type { LocalReferenceResult } from "../../../../session/localReferences.js";
-/**
- * 桌面端聊天输入区。
- *
- * 用原生表单组合附件、多行编辑器和底部工具栏；模型切换、附件保存和
- * Agent 执行仍沿用原有数据流。输入与补全的局部交互由 PromptInput 负责。
- */
 import { useTooltip } from "@astryxdesign/core/Tooltip";
 import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import type { ModelRuntimeInfo } from "../../../../llm/ModelManager.js";
@@ -49,19 +43,16 @@ interface ComposerProps {
   externalAgent?: boolean;
   ref?: React.Ref<ComposerHandle>;
   project?: DesktopProject;
-  /** 未发送草稿的附件与引用目标；能力目录和模型仍使用工作区项目。 */
   draftProjectId?: string;
   sessionId?: string;
   drafts: Map<string, ComposerDraftState>;
   draftKey: string;
-  /** 导航引用可早于 React 卸载更新，派发前同步确认提交仍属于当前聊天。 */
   isSubmissionCurrent?(): boolean;
   runtimeInfo?: ModelRuntimeInfo;
   models: ModelChoice[];
   connections?: readonly DesktopModelConnection[];
   fastMode?: boolean;
   onChangeFastMode(fastMode: boolean): void;
-  /** 已解析好的上下文用量；取不到真实数字时为空，此时不展示用量。 */
   contextUsage?: ContextUsage;
   memoryState: ComposerMemoryState;
   memoryToggleBusy: boolean;
@@ -91,22 +82,16 @@ interface ComposerProps {
   onPrepare?(): Promise<void>;
   onSend(input: string, attachments: DesktopAttachment[], delivery?: "steer" | "queue", idempotencyKey?: string, capabilitySelection?: AgentCapabilitySelection, fastMode?: boolean, expectedRunId?: string): Promise<void>;
   onMutateQueuedMessage(action: "update" | "remove" | "move" | "steer" | "send-all", mutation?: { messageId?: string; input?: string; targetMessageId?: string; placeAfter?: boolean }): Promise<void>;
-  /** 正在编辑的历史消息；nonce 变化时把 value 回填进输入框并聚焦。 */
   editingMessage?: { nonce: number; value: string };
-  /** 提交编辑：原位替换该消息并重新生成回复。 */
   onSubmitEdit(input: string): Promise<void>;
-  /** 取消编辑（横幅 X / 退出编辑态）。 */
   onCancelEdit(): void;
   onSlashCommand(command: string): Promise<void>;
   onStop(): Promise<void>;
   onToggleMemory(): Promise<void>;
   onSwitchModel(alias: string, thinking: ThinkingSelection): Promise<void>;
   onSaveAttachment(file: File): Promise<DesktopAttachment>;
-  /** 打开 MCP 设置页（能力菜单的 MCP 区跳转入口）。 */
   onOpenMcpSettings?(): void;
-  /** 打开模型供应商设置页（未配置模型时的直达引导）。 */
   onOpenModelSettings?(): void;
-  /** 重新拉取工具目录与技能目录（能力菜单的刷新入口）。 */
   onRefreshCatalog?(): void;
   onInspectReference?(reference: Pick<LocalReferenceResult, "projectId" | "uri">): void;
   onWarning(message: string): void;
@@ -239,9 +224,7 @@ export const Composer = memo(function Composer({
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const lastQueuedRef = useRef<HTMLButtonElement>(null);
   const cancelReferenceFocusRef = useRef<(() => void) | undefined>(undefined);
-  // 新编辑目标与卸载都终止旧输入目标的下一帧副作用。
   useLayoutEffect(() => () => cancelReferenceFocusRef.current?.(), [editingMessage?.nonce]);
-  // 侧栏引用只追加到当前草稿，不经过回填或提交路径。
   useImperativeHandle(ref, () => ({
     async submitSuggestion(text) {
       if (!editing) await submit(undefined, text);
@@ -258,7 +241,6 @@ export const Composer = memo(function Composer({
       const position = value.length;
       const next = insertDraftReference(value, { start: position, end: position, query: "" }, reference, current.tokens);
       rememberDraft({ value: next.value, tokens: next.tokens });
-      // 内容已经追加；后来的输入意图只撤销下一帧的聚焦和光标移动。
       cancelReferenceFocusRef.current?.();
       const input = inputRef.current;
       if (!input) return;
@@ -274,8 +256,6 @@ export const Composer = memo(function Composer({
         ownerWindow?.removeEventListener("blur", cancel);
       };
       cancelReferenceFocusRef.current = cancel;
-      // 捕获阶段也能观察被输入框补全菜单 stopPropagation 的按键。
-      // 不监听 select/selectionchange：受控 value 提交本身也可能发出它们。
       for (const event of intentEvents) ownerDocument.addEventListener(event, cancel, true);
       ownerWindow?.addEventListener("blur", cancel);
       scheduled.frame = window.requestAnimationFrame(() => {
@@ -314,7 +294,6 @@ export const Composer = memo(function Composer({
     inputRef.current?.focus();
   }, [prefillInput, draftState]);
 
-  // 编辑模式：横幅常驻 + 新的编辑请求（nonce）到达时回填一次文本并聚焦。
   const editNonce = editingMessage?.nonce;
   useEffect(() => {
     if (editNonce === undefined) return;
@@ -384,7 +363,6 @@ export const Composer = memo(function Composer({
     const resume = suggestion === undefined && recovery?.paused === true && !running && !editing && isResumeInput(draft.value, attachments.length + pendingAttachments.length);
     if (!project || (!value && !resume) || busy || submitFlightRef.current || sessionWriterConflict
       || (modelSetupRequired && (editing || !desktopCommandAllowsNoModel(value))) || memoryToggleBusy || pendingAttachments.length) return;
-    // 编辑模式：提交直接走「替换原消息并重新生成」，不携带附件，也不走斜杠命令链路。
     if (editing) {
       submitFlightRef.current = true;
       setBusy(true);
@@ -406,8 +384,6 @@ export const Composer = memo(function Composer({
       } finally {
         setBusy(false);
         submitFlightRef.current = false;
-        // 提交期间 Composer 会短暂禁用并让编辑器失焦；恢复后主动把
-        // 光标交还输入框，用户可以在 Agent 运行时直接继续输入补充要求。
         window.requestAnimationFrame(() => inputRef.current?.focus());
       }
       return;
@@ -417,17 +393,12 @@ export const Composer = memo(function Composer({
     try {
       const pendingModelSwitch = modelSwitchPromiseRef.current;
       if (pendingModelSwitch) {
-        // 斜杠命令也应看到已确认的 Runtime 状态；否则紧接着执行 `/status` 或再次切模
-        // 时，命令可能与上一轮切换并发竞争。
         try {
           await pendingModelSwitch;
         } catch {
-          // startModelSwitch 已提示具体错误；保留输入，避免继续操作旧模型。
           return;
         }
       }
-      // 模型保存属于 App，可跨会话继续；尚未派发的输入只属于原 Composer。
-      // 导航卸载后保留原草稿，不把迟到的提交交给新会话的动态回调。
       if (!mounted.current || isSubmissionCurrent?.() === false) return;
       const [slashName] = value.split(/\s+/, 1);
       const slashCommand = DESKTOP_SLASH_COMMANDS.find((command) => command.name === slashName);
@@ -435,8 +406,6 @@ export const Composer = memo(function Composer({
       try { if (slashName !== "/memories") await onPrepare?.(); }
       catch (error) { if (mounted.current) onSubmitError(errorMessage(error)); return; }
       if (!mounted.current || isSubmissionCurrent?.() === false) return;
-      // 引用、预填和截图回调仍可在准备期间更新草稿。此时旧提交不再拥有
-      // 当前草稿：既不能清空新内容，也不能未经确认把它加入本次发送。
       const preparedSnapshot = draftState.getSnapshot();
       if (suggestion === undefined && (preparedSnapshot.draft !== originalSnapshot.draft
         || preparedSnapshot.history !== originalSnapshot.history
@@ -452,11 +421,6 @@ export const Composer = memo(function Composer({
       const sentHistory = draftState.getSnapshot().history;
       setBusy(true);
       try {
-        // /skills:name 技能调用不再展开正文：原文提交，模型按 <available_skills> 指引
-        // 调用 Skill 工具按需加载全文（渐进式披露）。
-        // 模型标签已经即时更新，但真正的 Runtime 切换仍需完成后才能发送，
-        // 否则用户紧接着按 Enter 时可能把消息发给旧模型。
-        // 建议不携带当前草稿，也不能清空或回滚它。
         if (suggestion === undefined) {
           clearHistory();
           setDraft({ value: "", tokens: [] });
@@ -467,7 +431,6 @@ export const Composer = memo(function Composer({
           await onResume();
         } else {
           await onSend(value, sentAttachments, delivery ?? (running ? "queue" : undefined), globalThis.crypto.randomUUID(), capabilitySelection, fastMode, delivery === "steer" ? activeRunId : undefined);
-          // 能力选择文案声明“本条消息生效”，发送成功后自动恢复默认值，避免续轮静默保持禁用。
           if (mounted.current) {
             setCapabilitySelection(selectionFromDefaults({ tools: defaultToolSelection, skills: defaultSkillSelection }));
           }
@@ -481,7 +444,6 @@ export const Composer = memo(function Composer({
     } finally {
       draftState.update({ submitting: false });
       submitFlightRef.current = false;
-      // 等 busy 状态提交到 DOM 后再聚焦，避免 focus 落在仍被禁用的编辑器上。
       window.requestAnimationFrame(() => inputRef.current?.focus());
     }
   };
@@ -537,7 +499,6 @@ export const Composer = memo(function Composer({
       const results = await Promise.all(uploadItems.map(async ({ file, pending }) => {
         let unsubscribe = (): void => {};
         try {
-          // 移除附件只结束此草稿的等待；底层保存可继续，但不能占住下一次操作。
           const canceled = new Promise<undefined>((resolve) => {
             const checkCanceled = (): void => {
               if (!draftState.getSnapshot().pendingAttachments.some((item) => item.id === pending.id)) resolve(undefined);
@@ -604,7 +565,6 @@ export const Composer = memo(function Composer({
   const fastModeSupported = selectedModel?.capabilities?.serviceTiers?.includes("priority") === true;
   const modelName = selectedModel?.displayName ?? runtimeInfo?.modelLabel ?? "未配置模型";
   const startModelSwitch = (alias: string, thinking: ThinkingSelection): void => {
-    // An already-open menu must respect the same admission boundary as its trigger.
     if (!project || sessionWriterConflict || busy || submitFlightRef.current) return;
     const requestId = modelSwitchRequestRef.current + 1;
     modelSwitchRequestRef.current = requestId;
@@ -628,9 +588,7 @@ export const Composer = memo(function Composer({
   const chooseModel = (alias: string): void => {
     const nextModel = models.find((model) => model.alias === alias);
     if (!nextModel) return;
-    // 切换模型保留当前档位；新模型不支持时降到它支持的最近较低档。
     const nextThinking = thinkingSelectionForModel(currentThinking ?? runtimeThinking, nextModel) ?? "off";
-    // 选中模型后保留模型设置面板，用户可以继续悬停“推理强度”选择档位。
     startModelSwitch(alias, nextThinking);
   };
   const usage = formatContextUsage(contextUsage);
@@ -640,7 +598,6 @@ export const Composer = memo(function Composer({
     isEnabled: Boolean(usage),
     placement: "above"
   });
-  // 上传附件、压缩或提交（含编辑提交）期间禁用输入框，避免重复提交或在写入前丢字。
   const inputDisabled = sessionWriterConflict || busy;
   const attachmentCount = attachments.length + pendingAttachments.length;
   const hasDraft = Boolean(input.trim() || attachments.length);
@@ -683,7 +640,6 @@ export const Composer = memo(function Composer({
       : busy
         ? "当前附件或命令正在处理，请稍候。"
         : undefined;
-  // MCP 重连会令 Runtime 暂忙；菜单仍需保持可见，才能展示连接进度。选择用于后续新回合。
   const capabilitySwitchDisabled = externalAgent || !project || busy || sessionWriterConflict;
   const capabilitySwitchDisabledReason = externalAgent ? "此聊天使用外部 Agent 的工具；MCP 在 ACP 连接中配置。" : !project
     ? "请先打开一个项目。"
@@ -823,7 +779,6 @@ export const Composer = memo(function Composer({
                   <Icon name="sliders" size={15} />
                   {resourceState === "degraded" ? <span className="capabilities-status-dot" /> : null}
                 </span>
-                {/* 偏离默认选择（含不使用、全部或手动指定）时显示清晰角标。 */}
                 {capabilityBadge ? <span className="biny-capabilities-count">{capabilityBadge}</span> : null}
               </ComposerActionButton>
               <CapabilitiesMenu

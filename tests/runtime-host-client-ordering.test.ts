@@ -21,7 +21,6 @@ function snapshot(sessionId: string, revision: number): InteractiveRuntimeSnapsh
   };
 }
 
-// The production client and JSONL decoder run unchanged. Only the socket boundary is in memory.
 class MemorySocket extends EventEmitter {
   destroyed = false;
   writableLength = 0;
@@ -99,7 +98,6 @@ for (const responseKind of ["target", "summaries", "restart"] as const) {
     const first = snapshot("primary", 1);
     const primaryLater = snapshot("primary", 3);
     const second = snapshot("secondary", 1);
-    // A restarted Runtime can reset revision while its Host sequence keeps advancing.
     const secondaryLater = snapshot("secondary", responseKind === "restart" ? 0 : 2);
     const socket = new MemorySocket((frame) => {
       assert.ok(frame.kind === "hello" || frame.kind === "request");
@@ -202,7 +200,6 @@ for (const newEpoch of [false, true]) {
         await Promise.race([reconnectedEvent, new Promise<never>((_resolve, reject) => {
           timeout = setTimeout(() => reject(new Error("In-memory reconnect did not complete")), 2_000);
         })]);
-        // Let the subscribe promise apply its summaries after processing the event in the same chunk.
         await new Promise<void>((resolve) => setImmediate(resolve));
       } finally { clearTimeout(timeout); }
       assert.equal(sockets.length, 2);
@@ -250,8 +247,6 @@ for (const alreadyKnown of [false, true]) {
   });
 }
 
-// The legacy session.list response has no sample sequence. Preserve that RPC and its
-// existing refresh behavior; ordering cursorless lists requires a separate protocol decision.
 test("session.list keeps its cursorless wire contract", async (context) => {
   const first = snapshot("primary", 1);
   const later = snapshot("primary", 2);

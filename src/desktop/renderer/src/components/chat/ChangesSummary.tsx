@@ -1,4 +1,3 @@
-/** 回合产出使用独立文件卡片，列数随聊天容器宽度变化。 */
 import { memo } from "react";
 import type { TimelineChangedFile } from "../../sessionTimeline.js";
 import { FileLinkCard } from "../FileLinkCard.js";

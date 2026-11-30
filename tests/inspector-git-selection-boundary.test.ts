@@ -1,4 +1,3 @@
-/** Exercise the production commit service with real, isolated Git repositories. */
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { execFile } from "node:child_process";

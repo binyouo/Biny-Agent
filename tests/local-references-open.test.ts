@@ -1,4 +1,3 @@
-/** CLI open 先解析权限与对象，再把 URI 和项目交给桌面应用。 */
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";
 import os from "node:os";

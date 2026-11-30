@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** A background event's log identity must not replace the task owning a checkpoint. */
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -62,7 +61,6 @@ for (const background of ["none", "previous-turn", "unscoped"] as const) {
       appendSessionEvent({ event }) {
         const recorded = event as SessionEvent;
         if (background === "none" || backgroundHighWater || recorded.type !== "tool_result" || recorded.toolCallId !== "fast-call") return;
-        // This is the same shared-recorder path used by delayed memory/emotion work.
         const appended = recorder.recordWithRuntimeContext({
           type: "message_metadata", messageId: "old-user", metadata: { memoryExtracted: true }
         }, background === "previous-turn" ? { runId: "old-run", turnId: "old-turn" } : undefined);
@@ -115,7 +113,6 @@ for (const background of ["none", "previous-turn", "unscoped"] as const) {
       await session.close();
       session = undefined;
       assert.ok(snapshot, "the public prompt stream must expose the partial-step checkpoint");
-      // Restore the exact durable files captured while the second tool was still running.
       await writeFile(recorder.filePath, snapshot.log);
       await writeFile(checkpointPath, snapshot.checkpoint);
       const turn = await store.load();

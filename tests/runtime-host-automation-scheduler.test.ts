@@ -360,7 +360,6 @@ await test("global execution is bounded and a freed slot admits the next indepen
     assert.equal(f.store.listPending().filter((fire) => fire.status === "running").length, 4);
     assert.equal([...f.runtimes.values()].reduce((count, runtime) => count + runtime.submissions.length, 0), 5);
   } finally {
-    // Releasing future sessions also lets the old serial implementation drain on RED.
     for (let index = 0; index < 12; index += 1) f.runtimeFor(`session-${index}`).release();
     await f.close();
   }
@@ -854,7 +853,6 @@ for (const explicitAt of [true, false]) {
       const f = await fixture({
         createFreshRuntime: async (sessionId) => {
           assert.equal(sessionId, "target");
-          // Same boundary/error as Host resolution of an existing busy session.
           if (busy) throw new AutomationTargetBusyError("target");
           return target.runtime;
         }
@@ -896,7 +894,6 @@ for (const explicitAt of [true, false]) {
         await f.tick();
         await f.tick();
 
-        // Assert observable execution first: the old implementation submits twice.
         const fires = f.store.listPending("resume-once");
         assert.deepEqual(target.submissions, ["resume-once"], JSON.stringify({ resumed, fires }));
         assert.equal(resumed.nextFireAt, undefined);
@@ -984,7 +981,6 @@ for (const triggerType of ["interval", "heartbeat", "cron"] as const) {
       t.mock.timers.setTime(start + 100);
       assert.equal(f.store.resume("recurring").nextFireAt, automation.nextFireAt);
       f.store.pause("recurring");
-      // Explicit legacy-state control for the unchanged recurring fallback.
       f.authority.databaseHandle().prepare("UPDATE automations SET next_fire_at = NULL WHERE automation_id = ?").run("recurring");
       t.mock.timers.setTime(start + 500);
       const nextAt = triggerType === "cron" ? start + 60_000 : start + 1_500;

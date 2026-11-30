@@ -1,4 +1,3 @@
-/** Activity 的事件与独立截图结构；旧列一次性折叠入 data，不保留双写。 */
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync, SQLInputValue } from "node:sqlite";
 
@@ -66,7 +65,6 @@ export function ensureActivityTables(db: DatabaseSync): void {
   }
   db.exec("PRAGMA foreign_keys = OFF; BEGIN IMMEDIATE;");
   try {
-    // 获得写锁后再读取迁移输入；另一个进程可能已经完成迁移。
     if (!(db.prepare("PRAGMA table_info(activity_events)").all() as { name: string }[]).some(row => row.name === "occurred_at")) {
       db.exec(schema); db.exec("COMMIT;"); return;
     }
@@ -130,12 +128,10 @@ export function ensureActivityTables(db: DatabaseSync): void {
 function ensureSnapshotHistogramColumn(db: DatabaseSync): void {
   const columns = db.prepare("PRAGMA table_info(activity_snapshots)").all() as Array<{ name: string }>;
   if (!columns.some((column) => column.name === "histogram")) {
-    // 已采用独立 snapshot 的旧库只补缺列；历史画面无法重建直方图，保持 NULL。
     db.exec("ALTER TABLE activity_snapshots ADD COLUMN histogram TEXT;");
   }
 }
 
-/** 将旧列式 payload 一次性转换成按事件类型定义的数据，不再保留 AX 内容。 */
 export function activityEventData(kind: string, input: Record<string, unknown>): Record<string, unknown> {
   const compact = (value: Record<string, unknown>) => Object.fromEntries(Object.entries(value).filter(([, v]) => v !== undefined && v !== null));
   if (input.fallback_reason === "sensitive_app" || input.suppressed) return { suppressed: true, reason: "sensitive_app" };
@@ -165,7 +161,6 @@ function migrateEventData(db: DatabaseSync): void {
   } catch (error) { db.exec("ROLLBACK"); throw error; }
 }
 
-/** 领域读取按事件类型投影；没有旧字段双写。 */
 export const activityEventProjection = `(SELECT id, session_id, timestamp, kind, app_name, data,
  strftime('%Y-%m-%dT%H:%M:%fZ', timestamp / 1000.0, 'unixepoch') AS occurred_at,
  'event' AS source, kind AS event_type, app_name AS application,

@@ -1,6 +1,5 @@
 import { z } from "zod";
 
-/** 工具结果文本的局部估算，不包含脚本生成费用或 provider 缓存收益。 */
 export const toolOptimizationSchema = z.object({
   id: z.string().min(1),
   kind: z.enum(["ptc", "rtk"]),

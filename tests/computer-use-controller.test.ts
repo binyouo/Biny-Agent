@@ -422,10 +422,6 @@ test("PID reuse cannot deliver an old application's captured input even when bot
   assert.equal(inputs, 0);
 });
 
-
-// PiP 是「操控期间亮着的监督窗」：动作经 activity 续命，停手 90s 自动收起。
-// 用户的选择不该因此被改掉 —— 所以「偏好」和「此刻显示」
-// 必须是两件事，否则开关会自己跳回去。
 test("the preview lights up with activity, times out on its own, and re-arms on the next action", async () => {
   const visible: boolean[] = [];
   const calls: string[] = [];
@@ -443,22 +439,18 @@ test("the preview lights up with activity, times out on its own, and re-arms on 
   });
   const target = { pid: 1, windowId: "10" };
   try {
-    // 用户打开 PiP → 立刻可见
     controller.setPreview(true);
     assert.deepEqual(visible, [true], "打开时应当立刻显示");
     assert.equal(controller.status().preview, true);
 
-    // 停手之后自己收起 —— 但偏好还在
     await new Promise(resolve => setTimeout(resolve, 90));
     assert.deepEqual(visible, [true, false], "停手后监督窗应自动收起");
     assert.equal(controller.status().preview, true, "自动收起不能改掉用户的开关");
 
-    // 下一次动作把它重新亮起来
     await controller.observe("s", target);
     await controller.act("s", { ...target, action: "press_key", captureId: "c1", key: "Return" });
     assert.deepEqual(visible, [true, false, true], "新动作应把监督窗重新亮起");
 
-    // 用户手动关掉 → 收起且偏好归位
     controller.setPreview(false);
     assert.equal(controller.status().preview, false);
     assert.equal(visible[visible.length - 1], false);
@@ -470,8 +462,6 @@ test("the preview lights up with activity, times out on its own, and re-arms on 
   }
 });
 
-// 「对哪个应用、成了没有、为什么没成」要留下；而**动作参数不留**
-// —— text 是用户输入、elementToken 是私有引用，留档就等于把用户敲的东西存起来。
 test("the audit trail records which app and why it failed, but never the arguments", async () => {
   const f = fixture(); await f.controller.enable(); f.controller.setLogging(true);
   await f.controller.observe("s", target);
@@ -482,7 +472,6 @@ test("the audit trail records which app and why it failed, but never the argumen
   assert.equal(ok[0]?.action, "press_key");
   assert.equal("args" in (ok[0] ?? {}), false, "参数（可能含用户输入）不得进审计");
 
-  // 失败：带错误码
   f.setAction(async () => ({ data: { effect: "refused", code: "background_unavailable" }, images: [] }));
   await f.controller.observe("s", target);
   await f.controller.act("s", { ...target, action: "click", captureId: "c1", x: 1, y: 2 });

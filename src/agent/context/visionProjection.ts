@@ -2,7 +2,6 @@ import { createHash } from "node:crypto";
 import type { AgentMessage, AgentModel, AgentUsage, ModelRequestContext, ModelRequestObserver } from "../core/types.js";
 import { generateNativeText } from "../../llm/nativeJson.js";
 
-/** 每回合缓存识别结果；只改请求投影，原图片继续保存在会话中。 */
 export function createVisionProjection(options: {
   getModel(): AgentModel;
   signal?: AbortSignal;
@@ -37,7 +36,6 @@ export function createVisionProjection(options: {
         }
         content.push({ type: "text" as const, text: `[Image description from vision model; may be incomplete]\n${description}` });
       }
-      // 音频只可能存在于 user；toolResult 的输入联合不含音频。
       projected.push({ ...message, content } as AgentMessage);
     }
     return projected;

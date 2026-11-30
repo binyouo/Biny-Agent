@@ -15,7 +15,6 @@ import { startRuntimeHost } from "../src/runtime/host/bootstrap.js";
 import { acquireHostLock, runtimeHostPaths } from "../src/runtime/host/lifecycle.js";
 import { ensureAgentDirs, listSessionFiles } from "../src/session/store.js";
 
-/** Only equality facts are logged: never print configured or resolved absolute paths. */
 async function reportStatePathEquality(context: TestContext, workspace: string): Promise<void> {
   try {
     const configured = globalAgentDir();
@@ -39,7 +38,6 @@ async function reportStatePathEquality(context: TestContext, workspace: string):
       }
     }));
   } catch {
-    // Diagnosis must never replace the original startup/contract failure.
     context.diagnostic(JSON.stringify({ statePathEqualityUnavailable: true }));
   }
 }
@@ -114,7 +112,6 @@ test("Windows workspace state accepts another casing of its own existing global 
     const canonicalState = await fs.realpath(stateRoot);
     const aliasNative = realpathSync.native(stateAlias);
     const aliasAsync = await fs.realpath(stateAlias);
-    // This changes only our own directory's spelling, not its destination.
     assert.ok(stateAlias !== stateRoot, "fixture must use a different non-drive component casing");
     assert.ok(aliasNative === canonicalState, "native alias must identify the created state directory");
     assert.ok(aliasAsync === canonicalState, "async alias must identify the created state directory");

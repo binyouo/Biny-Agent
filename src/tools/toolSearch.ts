@@ -1,9 +1,3 @@
-/**
- * 运行时工具发现模块。
- *
- * 主模型只看到当前回合的最小工具集；能力不足时可按名称、描述、来源和 capability 搜索
- * 注册表。点名工具先从本地目录解析，语义查询才使用辅助模型；真正调用仍经过统一权限与审计链。
- */
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { getToolExposure, isToolModelVisible } from "./exposure.js";
@@ -16,7 +10,6 @@ import { isCodeModeTool, type RegisteredTool } from "./registry.js";
 import type { Tool, ToolSource } from "./types.js";
 
 export const toolSearchToolName = "ToolSearch";
-/** 修改目录披露格式、选择 prompt 或验证语义时同步递增。 */
 const toolSearchProtocolVersion = "8";
 const defaultMaxResults = 8;
 const maxResults = 20;
@@ -75,7 +68,6 @@ export function createToolSearchTool(
   getModels: () => readonly ToolModelCandidate[] = () => [],
   getSelectionState?: () => ToolModelSelectionState
 ): Tool<ToolSearchArgs, ToolSearchResult> {
-  // 模块级缓存按工具实例隔离，避免不同 runtime、工作区或安全域共享辅助模型结果。
   const cacheNamespace = `tool-search-${String(++nextSearchInstanceId)}`;
   const registrationIds = new WeakMap<RegisteredTool, number>();
   let nextRegistrationId = 0;
@@ -123,7 +115,6 @@ export function createToolSearchTool(
               && (!context.toolDiscoveryNamespace || entry.tool.namespace?.name === context.toolDiscoveryNamespace));
           const explicitNames = explicitToolNames(args.query, registrations.map(({ tool }) => tool)).slice(0, limit);
           if (explicitNames.length) {
-            // Exact discovery only discloses selected descriptions; avoid redacting the whole catalog.
             const byName = new Map(registrations.map((entry) => [entry.tool.name, entry]));
             return { status: "completed", query: args.query, found: explicitNames.length, tools: explicitNames.map((name) => searchMatch(byName.get(name)!)) };
           }
@@ -131,19 +122,16 @@ export function createToolSearchTool(
           if (discovery?.timedOut) {
             return failedResult(args.query, "mcp_discovery_timeout", "MCP discovery is still pending. Try again after the connection is ready.", true);
           }
-          // Empty eligible catalogs cannot contain a match, even without an auxiliary model.
           if (!candidates.length) return { status: "completed", query: args.query, found: 0, tools: [] };
           const models = getModels();
           if (!models.length) {
             return failedResult(args.query, "tool_search_model_unavailable", "No tool model configured.", false);
           }
-          // 发现缓存按当前注册身份隔离，相同元数据的替换工具不能复用旧准入。
           const authority = registrations.map((entry) => {
             let id = registrationIds.get(entry);
             if (id === undefined) { id = ++nextRegistrationId; registrationIds.set(entry, id); }
             return id;
           }).join(",");
-          // Reuse this request-local catalog JSON for the cache identity and model prompt.
           const candidatesJson = JSON.stringify(candidates);
           const cacheKey = searchCacheKey(`${cacheNamespace}:${authority}`, models, args.query, type, limit, candidatesJson);
           const currentResult = (result: ToolSearchResult): ToolSearchResult => {
@@ -184,7 +172,6 @@ function searchMatch({ tool, source }: RegisteredTool): ToolSearchMatch {
   };
 }
 
-/** 点名只匹配完整、大小写一致的注册名，避免把近似名称当成工具身份。 */
 export function explicitToolNames(query: string, tools: readonly { name: string }[]): string[] {
   const matches = tools.flatMap(({ name }) => {
     if (!name) return [];
@@ -211,13 +198,11 @@ async function searchWithModels(
   selectionState?: ToolModelSelectionState
 ): Promise<ToolSearchResult> {
   try {
-    // 工具目录会披露给辅助模型；description 必须先脱敏，并始终按不可信目录数据处理。
     const messages: AgentMessage[] = [{ role: "user", content: `Search query: ${JSON.stringify(query)}` }];
     const response = await generateToolModelText(models, messages, {
       systemPrompt: toolSearchPrompt(candidatesJson, type, limit),
       selectionState,
       signal,
-      // 瞬时故障由原模型重试，账户失败再尝试其他连接；整个候选链共享截止时间。
       maxRetries: 2,
       timeoutMs: 30_000,
       maxOutputTokens: 2048,
@@ -261,10 +246,6 @@ const selectedToolsSchema = z.object({
   reasoning: z.string().optional()
 });
 
-/**
- * 容错解析：先从回复文本中提取首个 { 到最后一个 } 的子串再 JSON.parse，
- * 容忍 prose 包裹与代码围栏；结构错误必须报告失败，不能缓存成没有匹配项。
- */
 function parseSelectedTools(text: string): z.infer<typeof selectedToolsSchema> {
   const match = text.trim().match(/\{[\s\S]*\}/u);
   const value: unknown = JSON.parse(match ? match[0]! : text.trim());
@@ -288,7 +269,6 @@ export function isToolSearchTerminalFailure(value: unknown): value is ToolSearch
   return result.status === "failed" && result.retryable === false;
 }
 
-/** 从对话上下文恢复成功发现的精确工具名；实际白名单仍由当前注册表校验。 */
 export function toolSearchResultNamesFromMessages(messages: readonly AgentMessage[]): string[] {
   const names = messages.flatMap((message) => message.role === "toolResult"
     && message.toolName === toolSearchToolName

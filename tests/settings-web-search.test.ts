@@ -1,4 +1,3 @@
-/** 静态渲染验证可见内容和控件契约，视觉与交互仍由用户验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import React from "react";

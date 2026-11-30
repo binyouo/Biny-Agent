@@ -1,4 +1,3 @@
-/** Real settings DOM and isolated import-selection persistence; no import or sync is executed. */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -72,7 +71,6 @@ async function harness() {
     await mkdir(process.env.BINY_AGENT_DIR);
     defineGlobal("fetch", async () => { networkCalls += 1; throw new Error("Unexpected network request in import-selection fixture"); });
     const { ApplicationImportService } = await import("../src/imports/service.js");
-    // Use a distinct post-import guard so a module cannot retain the live fetch implementation.
     defineGlobal("fetch", async () => { networkCalls += 1; throw new Error("Unexpected network request after import-selection setup"); });
     const configStore: AgentConfigStore = {
       load: async () => { configCalls += 1; throw new Error("Unexpected configuration read"); },
@@ -277,7 +275,6 @@ test("saving the pending preview cannot replace the other project's saved sync s
     await h.click(h.adjustment(h.workspaceB));
     await h.releasePreview(gate);
     assert.equal(h.selectedItems(), JSON.stringify(["item-a"]), "the response still carries A's original selected item");
-    // Do not stop at the DOM target assertion: independently observe the real persisted consequence.
     await h.save();
     assert.equal(h.selectionCalls(), 1);
     assert.equal(await h.selection(h.workspaceB), JSON.stringify([h.idB]), "an ignored adjustment must leave B's selection unchanged");

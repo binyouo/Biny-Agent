@@ -2,8 +2,6 @@ import Foundation
 import Observation
 import UIKit
 
-/// 「电脑」面板的画面会话：向主机请求画面，逐帧确认，并把点按、键盘等操作交给主机。
-/// 看 Biny 正在操作的窗口只能看；整个桌面要电脑上允许后才能操作。
 @MainActor
 @Observable
 final class ScreenModel {
@@ -88,7 +86,6 @@ final class ScreenModel {
         await start()
     }
 
-    /// 关闭面板或切到后台时调用；主机随即撤掉电脑上的提示。
     func stop() async {
         request += 1
         if app?.activeScreen === self { app?.activeScreen = nil }
@@ -121,7 +118,6 @@ final class ScreenModel {
         }
     }
 
-    /// 发送一次操作；失败时返回给界面显示的原因。
     func send(_ event: [String: Any]) async -> String? {
         guard let app, controlling else { return "只有在远程控制整台电脑时才能操作。" }
         do { try await app.perform(["method": "screen.input", "event": event]); return nil }

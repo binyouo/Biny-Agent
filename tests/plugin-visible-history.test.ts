@@ -1,4 +1,3 @@
-/** Exact ordinary history projection and bundled plugin; synthetic data and inert calls only. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -9,7 +8,6 @@ import { messageText } from "../src/agent/modelMessages.js";
 import type { AgentMessage } from "../src/agent/core/types.js";
 import { PluginLifecycleRegistry, type PluginAfterTurnContext, type PluginTurnLifecycle, type PluginTurnMessage } from "../src/extensions/pluginLifecycle.js";
 
-// AgentSession is source text only: this test does not load its runtime/replay dependencies.
 const source = readFileSync(path.join(process.cwd(), "src/agent/AgentSession.ts"), "utf8");
 const ast = ts.createSourceFile("AgentSession.ts", source, ts.ScriptTarget.Latest, true);
 const mappings: string[] = [];

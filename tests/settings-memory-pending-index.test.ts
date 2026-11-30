@@ -1,4 +1,3 @@
-/** 记忆设置页显示派生索引缺口；DOM 断言不代替人工界面验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { defaultConfig } from "../src/config/schema.js";

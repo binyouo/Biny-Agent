@@ -1,4 +1,3 @@
-/** 后台摘要单消费者队列；模型只提供候选判断，引用、预算和所有持久化边界由本地裁决。 */
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import type { AgentModel } from "../agent/core/types.js";
@@ -46,14 +45,12 @@ export class ThreadBriefService {
   async initialize(): Promise<void> { await this.store.open(); }
   setConfig(config: ThreadBriefSettings): void {
     this.store.setConfig(config);
-    // 关闭或修改预算立即取消旧策略下的请求，迟到结果不得再写入。
     this.controller?.abort(new Error("摘要设置已更改，请按新设置重试。"));
     this.options.onChange?.();
   }
 
   enqueue(sessionId: string, manual = false): Promise<void> {
     if (this.closed) return Promise.reject(new Error("摘要服务已关闭。"));
-    // 自动事件可合并；手工请求各自保留完成结果。运行中的会话可排一次后续刷新。
     if (!manual && this.queue.some((job) => job.sessionId === sessionId)) return Promise.resolve();
     if (this.queue.length >= 64) return Promise.reject(new Error("摘要队列已满，请稍后重试。"));
     const result = new Promise<void>((resolve, reject) => this.queue.push({ sessionId, manual, resolve, reject }));
@@ -65,7 +62,6 @@ export class ThreadBriefService {
     if (this.draining || this.closed) return;
     this.draining = this.drain().finally(() => {
       this.draining = undefined;
-      // 完成通知的微任务可在 finally 前追加下一份作业，不能让它留在空闲队列里。
       if (this.queue.length) this.startDrain();
     });
   }
@@ -83,7 +79,6 @@ export class ThreadBriefService {
             this.options.onChange?.();
           }
         } catch (reportingError) {
-          // 错误报告也可能失败；当前作业仍须结算，并保留两次失败供调用方诊断。
           failure = new AggregateError([error, reportingError], "摘要生成失败，且未能报告错误。", { cause: error });
         }
         job.reject(failure);
@@ -113,7 +108,6 @@ export class ThreadBriefService {
     const threads = original.threads.filter((thread) => !revision.drop.includes(thread.sessionId));
     if (!threads.length) throw new Error("项目建议至少需要保留一段对话。");
     if (!await this.mayPersist(threads)) throw new Error("项目建议的来源对话已不可用。");
-    // 模型返回期间可能已经确认/忽略，迟到改写不能重新打开建议或覆盖用户编辑。
     const latest = this.store.suggestion(id);
     if (!latest || JSON.stringify(latest) !== JSON.stringify(original)) throw new Error("项目建议已发生变化，请重新查看。");
     this.store.putSuggestion({ ...original, name: revision.name, brief: revision.brief, focus: revision.focus, reason: revision.reason, threads });
@@ -152,13 +146,11 @@ export class ThreadBriefService {
     const input = { previous: previous?.brief, conversation: material };
     let parsed = briefSchema.safeParse(await this.ask(model, threadBriefPrompt, input, signal));
     if (!parsed.success) {
-      // 只传字段路径与校验码，不将无效输出或其中的用户资料回传、写入错误日志。
       const correction = `${threadBriefPrompt}\nThe previous response failed validation: ${briefFieldErrors(parsed.error)}. Return a complete corrected JSON object from the original conversation, respecting every field and limit.`;
       parsed = briefSchema.safeParse(await this.ask(model, correction, input, signal));
     }
     if (!parsed.success) throw new Error(`摘要模型返回的字段无效（${briefFieldErrors(parsed.error)}）。`);
     const brief = parsed.data;
-    // 引用必须来自确实发给模型的用户文本；仅凭模型声称“用户说过”不能增加待办。
     if (brief.followUp && !messages.some((message) => message.role === "user" && message.text.includes(brief.followUp!.quote) && material.includes(`USER: ${message.text}`))) brief.followUp = null;
     signal.throwIfAborted();
     if (!await this.mayPersist([thread])) return;
@@ -215,7 +207,6 @@ export class ThreadBriefService {
     };
     if (!await this.mayPersist(cluster.map(reference))) return;
     signal.throwIfAborted();
-    // 同时记住整个候选组的判定，避免删掉成员后又反复询问同一组材料。
     if (!valid || signature !== selectedSignature) this.store.putSuggestion(suggestion);
     if (valid && !this.store.hasSignature(selectedSignature)) this.store.putSuggestion({ ...suggestion, id: randomUUID(), signature: selectedSignature, status: "open", threads: members.map(reference) });
     this.options.onChange?.();

@@ -1,4 +1,3 @@
-/** macOS Chromium 配置发现和 Cookie 解密；只读取已知应用目录，临时 SQLite 副本用后删除。 */
 import { createDecipheriv, createHash, pbkdf2Sync } from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
@@ -62,10 +61,8 @@ export async function readBrowserProfileCookies(profile: BrowserProfileRecord, k
   let database: DatabaseSync | undefined;
   try {
     sourceDatabase = new DatabaseSync(source, { readOnly: true });
-    // Snapshot through SQLite so a concurrent WAL checkpoint cannot omit committed cookies.
     await backup(sourceDatabase, copy);
     database = new DatabaseSync(copy, { readOnly: true });
-    // Chromium 的微秒时间戳超过 JS 安全整数；先转为精确文本，再用 BigInt 换算为秒。
     const rows = database.prepare("SELECT host_key, name, value, encrypted_value, path, CAST(expires_utc AS TEXT) AS expires_utc, is_secure, is_httponly, samesite FROM cookies LIMIT 100000").all() as Array<Record<string, unknown>>;
     const key = pbkdf2Sync(keychainSecret, "saltysalt", 1003, 16, "sha1");
     const cookies: StoredCookie[] = [];
@@ -76,7 +73,6 @@ export async function readBrowserProfileCookies(profile: BrowserProfileRecord, k
       const name = typeof row.name === "string" ? row.name : "";
       if (!domain || !name || !/^[.]?[a-z\d-]+(?:\.[a-z\d-]+)*$/iu.test(domain)) continue;
       const rawExpiration = typeof row.expires_utc === "string" ? BigInt(row.expires_utc) : 0n;
-      // Chromium 的最大整数表示极远的未来；Electron 接受的时间限制在 9999 年末。
       const expirationDate = rawExpiration > 0n
         ? Math.min(Number(rawExpiration - 11_644_473_600_000_000n) / 1_000_000, 253_402_300_799) : undefined;
       if (expirationDate !== undefined && expirationDate <= now) continue;
@@ -114,7 +110,6 @@ export async function readBrowserProfileHistory(
     sourceDatabase = new DatabaseSync(source, { readOnly: true });
     await backup(sourceDatabase, copy);
     database = new DatabaseSync(copy, { readOnly: true });
-    // SQLite lower() only folds ASCII; titles and URLs may contain other scripts.
     database.function("biny_history_lower", { deterministic: true },
       (value) => typeof value === "string" ? value.toLowerCase() : value);
     const needle = query?.trim() ?? null;
@@ -174,7 +169,6 @@ function decryptCookie(encrypted: Buffer, key: Buffer, domain: string): string |
   try {
     const decipher = createDecipheriv("aes-128-cbc", key, Buffer.alloc(16, 32));
     let decrypted = Buffer.concat([decipher.update(encrypted.subarray(3)), decipher.final()]);
-    // 新版 Chromium 在明文前加入 host_key 摘要，不能把摘要写入 Electron Cookie。
     if (decrypted.length >= 32) {
       if (decrypted.subarray(0, 32).equals(createHash("sha256").update(domain).digest())) decrypted = decrypted.subarray(32);
     }

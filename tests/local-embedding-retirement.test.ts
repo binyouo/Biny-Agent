@@ -1,4 +1,3 @@
-/** Deterministic adapter lifecycle tests; no model downloads or native inference. */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";

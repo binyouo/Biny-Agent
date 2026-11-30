@@ -1,4 +1,3 @@
-/** Electron 边界替身验证剪贴板操作与域名隔离，不运行界面自动化。 */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test } from "node:test";

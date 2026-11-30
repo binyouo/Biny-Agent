@@ -1,4 +1,3 @@
-/** 单实例启动参数只传递引用意图；实际对象与项目权限由 Desktop 引用服务再次验证。 */
 import { parseLocalReferenceUri } from "../../../session/localReferences.js";
 
 export function parseDesktopReferenceLaunch(argv: readonly string[]): { uri: string; projectId: string } | undefined {
