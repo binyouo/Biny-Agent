@@ -13,6 +13,7 @@ import { saveConfigFile } from "../src/config/loader.js";
 import { connectRuntimeHost, runtimeHostPaths, type RuntimeHostClient } from "../src/runtime/RuntimeHost.js";
 import { readSessionEvents } from "../src/session/events.js";
 import { sessionFilePath } from "../src/session/store.js";
+import { shortSessionId } from "../src/tui/components/chrome.js";
 
 const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "biny-cli-parallel-")));
 const previousAgentDir = process.env.BINY_AGENT_DIR;
@@ -82,7 +83,8 @@ try {
   assert.notEqual(a, c);
   phase = "resume A";
   await enter(first.pty, `/resume ${a}`);
-  await waitFor(() => first.output.includes(`session ${a.slice(0, 8)}`));
+  // 通知与状态栏一样使用会话 id 的尾段短形式（见 shortSessionId）。
+  await waitFor(() => first.output.includes(`session ${shortSessionId(a)}`));
   assert.equal(client.getSnapshot(c).state.kind, "runs", "忙碌时恢复 A 不得中断 C");
   phase = "interrupt A";
   first.pty.write("\u0003");
