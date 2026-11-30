@@ -14,7 +14,7 @@
       "files": ["index.mjs", "README.md", "biny-plugin.json"],
       "branch": "main",
       "entry": "index.mjs",
-      "homepage": "https://mem.nowledge.co/docs/integrations/alma",
+      "homepage": "https://mem.nowledge.co",
       "featured": false
     }
   ]

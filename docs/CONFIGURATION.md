@@ -15,6 +15,7 @@ Biny 将**服务商连接（Provider）**与**模型选择（Model）**解耦管
 
 * **环境隔离**：设置环境变量 `BINY_AGENT_DIR` 可同时重定向配置目录与运行数据根目录。在使用同一套数据的 Desktop、CLI 与 Host 间需保持一致。
 * **项目级覆盖支持字段**：项目配置仅接受受支持的运行字段（如 `defaultModel`、`thinking`、`agent`、`context`、`sandbox`、`checkpoints`、`diagnostics`）。项目文件引用的模型别名必须在全局 `models` 中已声明。
+* **项目信任**：`.biny/settings.json` 随仓库进入本机，其中会执行命令或放宽隔离的设置——启用诊断（`diagnostics` 的 `enabled`、`autoDetect` 或任一 `commands`）、`sandbox.mode: "off"`、`sandbox.allowNetwork: true`——要在项目目录运行 `biny config trust` 后才生效；收紧隔离的沙箱设置与其他字段不受影响。信任绑定确认时的内容，之后任何改动都需要重新信任；记录保存在全局配置目录的 `trusted-projects.json`。`biny doctor` 会列出尚未生效的内容。
 
 ### 工作区指令预算
 
@@ -84,6 +85,15 @@ pnpm desktop:dev
 - `deepseek-v4-flash`：Biny 内部引用的模型别名。
 - `models.<别名>.model`：实际发给服务商的模型 ID。
 - `apiKeyEnv`：环境变量名称。该变量必须对启动 Biny 的进程可见（从 Dock 启动 Desktop 不会自动继承终端中临时 export 的环境变量）。
+
+连接的常用可选字段：
+- `authMode`：`api-key`（默认；Anthropic 协议发送 `x-api-key`，其余发送 `Authorization: Bearer`）或 `bearer`（网关发放的令牌，一律发送 `Authorization: Bearer`，对应 Claude Code 的 `ANTHROPIC_AUTH_TOKEN`）。
+- `headers`：附加请求头。配置了 Key 时，其中的 `Authorization`、`x-api-key` 等鉴权头不会覆盖 Key；没有 Key 时可以用它向网关鉴权。
+- `baseUrl`：Anthropic 协议的地址可以不带 `/v1`，Biny 会自动补齐；OpenAI 兼容地址需要包含版本段（如 `https://api.example.com/v1`）。
+- `timeoutMs`：等待服务商返回响应头的时限（默认 600 秒）。开始流式输出后不再受这个时限约束，改为两次数据之间最长空闲 300 秒。
+- `retry`：未配置时最多重试 4 次，重试限流（429）、过载（529）、服务端错误与网络错误；服务商要求等待超过 60 秒时直接报错。
+
+旧版配置中的类型名 `google`、`moonshot`、`zhipu` 会自动按 `gemini`、`kimi`、`zai` 读取，无需手动修改。
 
 ## Desktop 设置的保存机制
 

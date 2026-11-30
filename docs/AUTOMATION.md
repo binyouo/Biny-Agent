@@ -100,7 +100,7 @@ biny automation delete <automation-id> --json
 
 调度器依托本机 Runtime Host 运行；机器关机或休眠时无法执行调度。
 
-- **macOS 后台守护进程**：支持将 Host 注册为用户级 LaunchAgent，实现后台开机自启：
+- **macOS 后台守护进程**：支持将 Host 注册为用户级 LaunchAgent，开机自启并常驻运行，空闲时不自动退出：
   ```bash
   biny daemon install   # 安装 LaunchAgent
   biny daemon status    # 查看守护状态

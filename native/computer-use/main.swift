@@ -1178,10 +1178,9 @@ default:
 }
 
 let socketIndex = CommandLine.arguments.firstIndex(of: "--socket")
-// 有默认值：参照的默认是机器级路径（它的安装器建的），这里用**用户级** ——
-// `/Library/...` 普通用户写不进去，照抄会让手动跑必然失败。
+// 默认使用用户级路径：机器级 `/Library/...` 普通用户写不进去，手动运行会必然失败。
 let defaultSocket = (NSHomeDirectory() as NSString)
-    .appendingPathComponent("Library/Application Support/alma/biny-computer-use-manual.sock")
+    .appendingPathComponent("Library/Application Support/biny/biny-computer-use-manual.sock")
 let socketPath = socketIndex.flatMap { $0 + 1 < CommandLine.arguments.count ? CommandLine.arguments[$0 + 1] : nil } ?? defaultSocket
 signal(SIGPIPE, SIG_IGN)
 let server = socket(AF_UNIX, SOCK_STREAM, 0)
@@ -1264,6 +1263,14 @@ DispatchQueue.global().async {
                                 reply(connection, ["id": id, "ok": true, "data": try await windowMirrors.open(args)])
                             case "pip_frame":
                                 reply(connection, ["id": id, "ok": true, "data": try await windowMirrors.frame(args)])
+                            case "remote_consent":
+                                reply(connection, ["id": id, "ok": true, "data": await remoteControl.consent(args)])
+                            case "remote_indicator":
+                                reply(connection, ["id": id, "ok": true, "data": try await remoteControl.indicator(args)])
+                            case "remote_status":
+                                reply(connection, ["id": id, "ok": true, "data": await remoteControl.status()])
+                            case "remote_input":
+                                reply(connection, ["id": id, "ok": true, "data": try await remoteControl.input(args)])
                             case "pip_list":
                                 reply(connection, ["id": id, "ok": true, "data": await windowMirrors.list()])
                             case "pip_close":
