@@ -194,7 +194,8 @@ test("an event during terminal shutdown cannot restart the disposed busy ticker"
   await f.app["startRuntimePromise"];
   assert.equal(f.client()!["listeners"].size, 1);
   assert.notEqual(f.app["status"]["tickTimer"], undefined);
-  f.quit();
+  // 运行中 Ctrl+C 只打断任务，不再武装退出（见 app 的全局按键处理），这里直接关闭终端。
+  void f.app.exit();
   // exit() yields while draining owned runs, before removing its subscription.
   // A Host event arriving in that normal shutdown window must remain inert.
   f.socket.deliver({ kind: "event", hostEpoch: "synthetic-epoch", sequence: 2,
