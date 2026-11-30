@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { canonicalProviderType } from "../src/ai/providerRules.js";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
@@ -14,6 +15,7 @@ const declarations = names.map(name => {
   return matches[0]!;
 });
 const calls = new Set([
+  "canonicalProviderType",
   "provider.apiKey?.trim", "process.env[provider.apiKeyEnv]?.trim", "process.env[envName]?.trim", "providerDefinition",
   '(provider.baseUrl ?? definition?.baseUrl ?? "https://generativelanguage.googleapis.com/v1beta")\n    .replace',
   '(provider.baseUrl ?? definition?.baseUrl ?? "https://generativelanguage.googleapis.com/v1beta")\n    .replace(/\\/+$/u, "").replace',
@@ -45,6 +47,7 @@ function fixture() {
   const env = Object.freeze({ GEMINI_API_KEY: " synthetic-gemini ", CUSTOM: " synthetic-custom ", BLANK: "  " });
   // Metadata stub only. The authoritative built-in literal is checked separately below.
   const api = runInNewContext(compiled.outputText, {
+    canonicalProviderType,
     process: { env }, URL,
     providerDefinition: (type: string) => type === "gemini"
       ? { apiKeyEnv: "GEMINI_API_KEY", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai" } : {},
@@ -61,8 +64,16 @@ test("metadata fixture matches the registered Gemini default without executing t
   assert.ok(initializer && ts.isArrayLiteralExpression(initializer));
   const gemini = initializer.elements.filter((node): node is ts.CallExpression => ts.isCallExpression(node) && node.expression.getText(registry) === "definition" && node.arguments[0]?.getText(registry) === '"gemini"');
   assert.equal(gemini.length, 1);
-  assert.equal(gemini[0]!.arguments[1]?.getText(registry), '"https://generativelanguage.googleapis.com/v1beta/openai"');
+  // 默认端点取自入口表中 Gemini 的主入口（同类型第一个入口），这里核对两处源码。
+  assert.equal(gemini[0]!.arguments[1]?.getText(registry), 'accessBaseUrl("gemini")');
   assert.equal(gemini[0]!.arguments[2]?.getText(registry), '"GEMINI_API_KEY"');
+  const access = ts.createSourceFile("providerAccess.ts", readFileSync(new URL("../src/ai/providerAccess.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
+  const entries: ts.ObjectLiteralExpression[] = [];
+  const visit = (node: ts.Node): void => { if (ts.isObjectLiteralExpression(node)) entries.push(node); ts.forEachChild(node, visit); };
+  visit(access);
+  const property = (entry: ts.ObjectLiteralExpression, name: string) => entry.properties.find((item): item is ts.PropertyAssignment => ts.isPropertyAssignment(item) && item.name.getText(access) === name)?.initializer.getText(access);
+  const primary = entries.find((entry) => property(entry, "type") === '"gemini"');
+  assert.equal(primary && property(primary, "baseUrl"), '"https://generativelanguage.googleapis.com/v1beta/openai"');
 });
 test("registered default enables configured video selection", () => {
   const { api, config } = fixture();

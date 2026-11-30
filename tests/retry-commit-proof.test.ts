@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import { readSessionEvents, readSessionEventsForBackfill } from "../src/session/events.js";
+import { parseSessionEvents, readSessionEvents, readSessionEventsForBackfill } from "../src/session/events.js";
 import { SessionRecorder } from "../src/session/recorder.js";
 import { TurnStore, type InterruptedTurn } from "../src/session/turnStore.js";
 import { agentDir, ensureAgentDirs } from "../src/session/store.js";
@@ -194,23 +194,21 @@ test("retry reply commit validates loaded phase and physical facts before any ap
   } finally { if (originalRoot === undefined) delete process.env.BINY_AGENT_DIR; else process.env.BINY_AGENT_DIR = originalRoot; await rm(root, { recursive: true, force: true }); }
 });
 
-test("record-only sink notification is not a durable flush boundary", async () => {
+test("record-only events reach the sink only after a flush covers them", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-record-only-control-"));
   await ensureAgentDirs(root);
-  let recordReturned = false, flushAwaited = false;
-  const observations: Array<{ recordReturned: boolean; flushAwaited: boolean; visibleBytes: number }> = [];
+  let recordReturned = false;
+  const observations: Array<{ recordReturned: boolean; persistedEvents: number }> = [];
   let file = "";
   const recorder = new SessionRecorder(root, undefined, undefined, { appendSessionEvent() {
-    observations.push({ recordReturned, flushAwaited, visibleBytes: readFileSync(file).byteLength });
+    observations.push({ recordReturned, persistedEvents: parseSessionEvents(readFileSync(file, "utf8")).length });
   } });
   file = recorder.filePath;
   try {
     recorder.record({ type: "user_message", content: "record-only durable-boundary control" }); recordReturned = true;
-    assert.equal(observations.length, 1); assert.equal(observations[0]?.recordReturned, false);
-    assert.equal(observations[0]?.flushAwaited, false);
-    await recorder.flush(); flushAwaited = true;
+    assert.equal(observations.length, 0, "the projection must not precede the JSONL fsync");
+    await recorder.flush();
+    assert.deepEqual(observations, [{ recordReturned: true, persistedEvents: 1 }]);
     assert.equal((await readSessionEvents(file)).length, 1);
-    // visibleBytes is intentionally not a durability assertion: kernel visibility
-    // and synchronous callback completion do not establish an fsync receipt.
   } finally { await recorder.close(); await rm(root, { recursive: true, force: true }); }
 });

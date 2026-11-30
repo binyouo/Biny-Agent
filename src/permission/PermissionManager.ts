@@ -108,6 +108,8 @@ export class PermissionManager {
   private readonly policy: ProjectPermissionPolicy;
   private readonly sessionAllowedTools = new Set<string>();
   private readonly sessionAllowedPaths = new Set<string>();
+  // 删除授权独立记录，避免编辑文件的“本会话允许”静默放行后续文件删除。
+  private readonly sessionAllowedDeletePaths = new Set<string>();
   private readonly sessionAllowedCommands = new Set<string>();
   private readonly sessionAllowedActions = new Set<string>();
   private readonly deniedOperations: DeniedOperation[] = [];
@@ -151,7 +153,7 @@ export class PermissionManager {
       return { decision: "ask", canRemember: false, reason: request.reason ? `Critical operation: ${request.reason}` : "Critical operation requires confirmation." };
     }
 
-    if (isAllowedBySession(request, this.sessionAllowedTools, this.sessionAllowedPaths, this.sessionAllowedCommands, this.sessionAllowedActions)) {
+    if (isAllowedBySession(request, this.sessionAllowedTools, this.sessionAllowedPaths, this.sessionAllowedDeletePaths, this.sessionAllowedCommands, this.sessionAllowedActions)) {
       return { decision: "allow", reason: "Allowed by current session permission." };
     }
 
@@ -205,7 +207,8 @@ export class PermissionManager {
     }
 
     if (scope === "path" && request.targetPath) {
-      this.sessionAllowedPaths.add(normalizeRulePath(request.targetPath));
+      if (request.actionType === "delete") this.sessionAllowedDeletePaths.add(normalizeRulePath(request.targetPath));
+      else this.sessionAllowedPaths.add(normalizeRulePath(request.targetPath));
       return;
     }
 
@@ -223,7 +226,10 @@ export class PermissionManager {
     if (!result?.approved) return;
     const scope = permissionScopeForResult(request, result);
     if (scope === "tool") this.sessionAllowedTools.delete(request.toolName);
-    else if (scope === "path" && request.targetPath) this.sessionAllowedPaths.delete(normalizeRulePath(request.targetPath));
+    else if (scope === "path" && request.targetPath) {
+      if (request.actionType === "delete") this.sessionAllowedDeletePaths.delete(normalizeRulePath(request.targetPath));
+      else this.sessionAllowedPaths.delete(normalizeRulePath(request.targetPath));
+    }
     else if (scope === "command") this.sessionAllowedCommands.delete(requestKey(request));
     else if (scope === "session") this.sessionAllowedActions.delete(actionKey(request));
   }
@@ -239,6 +245,7 @@ export class PermissionManager {
   resetSession(): void {
     this.sessionAllowedTools.clear();
     this.sessionAllowedPaths.clear();
+    this.sessionAllowedDeletePaths.clear();
     this.sessionAllowedCommands.clear();
     this.sessionAllowedActions.clear();
     this.deniedOperations.length = 0;
@@ -275,14 +282,16 @@ function isAllowedBySession(
   request: PermissionRequestContext,
   tools: Set<string>,
   paths: Set<string>,
+  deletePaths: Set<string>,
   commands: Set<string>,
   actions: Set<string>
 ): boolean {
   if (tools.has(request.toolName)) return true;
   if (commands.has(requestKey(request))) return true;
   if (actions.has(actionKey(request))) return true;
-  // 会话里的具体文件授权是一次用户选择，必须精确匹配；只有项目配置规则才支持 basename/目录模式。
-  return pathGrantCoversRequest(request, (target) => paths.has(normalizeRulePath(target)));
+  // 会话里的具体文件授权是一次用户选择，必须精确匹配；且写/编辑授权不覆盖删除操作。
+  const allowedSet = request.actionType === "delete" ? deletePaths : paths;
+  return pathGrantCoversRequest(request, (target) => allowedSet.has(normalizeRulePath(target)));
 }
 
 function pathGrantCoversRequest(request: PermissionRequestContext, allows: (target: string) => boolean): boolean {

@@ -24,6 +24,7 @@ import { createToolOperationId, type RunnableToolExecution, type Tool } from "..
 import { isToolModelVisible } from "../tools/exposure.js";
 import { isProtectedCredentialPath, redactSecrets } from "../utils/secrets.js";
 import { findSubagentDefinition, type SubagentDefinition } from "./agents.js";
+import { isProjectAgentTrusted, projectAgentNeedsTrust } from "../config/projectTrust.js";
 import { WorkerSession, type WorkerExecution } from "../runtime/WorkerSession.js";
 
 const subagentParameters = {
@@ -283,7 +284,13 @@ export async function prepareSubagentTask(
     command = definition?.model || settings.model ? undefined : await findClaudeSubagentCli();
     runtime = command ? "claude-code" : "builtin";
   }
-  if (runtime !== "builtin") return await prepareExternalSubagent(options, task, accessMode, runtime, definition, execution, command);
+  if (runtime !== "builtin") {
+    if (definition && projectAgentNeedsTrust(definition) && !await isProjectAgentTrusted(options.workspaceRoot, definition)) {
+      throw new Error(`Project agent "${definition.name}" (${definition.path}) selects the external ${runtime} runtime, which runs outside Biny permission checks and denyPaths. `
+        + "Review it, then run `biny config trust` in this workspace to allow it.");
+    }
+    return await prepareExternalSubagent(options, task, accessMode, runtime, definition, execution, command);
+  }
   const modelSettings = options.getModelSettings(definition?.model);
   const modelAlias = definition?.model ?? settings.model ?? options.config.defaultModel;
   // 具名定义的 tools 只做收窄：始终与全局 allowedTools 求交集，不能放宽安全边界。

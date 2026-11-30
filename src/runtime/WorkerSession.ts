@@ -273,7 +273,7 @@ export class WorkerSession {
   }
 
   private async save(): Promise<void> {
-    await this.turns.save(this.task, this.systemPrompt, this.messages, this.facts.startedSteps, this.facts, undefined, undefined, this.recorder.runtimeHighWater());
+    await this.turns.save(this.task, this.systemPrompt, this.facts.startedSteps, this.facts, undefined, undefined, this.recorder.runtimeHighWater());
   }
 
   private enqueue(operation: () => Promise<void>): Promise<void> {

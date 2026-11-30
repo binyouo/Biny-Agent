@@ -118,6 +118,8 @@ export function operationLane(operation: string, payload: Record<string, unknown
     || operation === "permission"
     || operation === "run.cancel"
     || operation === "run.permission"
+    || operation === "decision.pick"
+    || operation === "decision.view"
     || operation === "input.answer"
     || operation === "start-interrupted"
     || operation === "run.submit"
@@ -166,6 +168,8 @@ export function operationLane(operation: string, payload: Record<string, unknown
     || operation === "task.events"
     || operation === "task.wait"
     || operation === "task.inspect"
+    || operation === "process.list"
+    || operation === "process.output"
     || operation === "heartbeat.status"
     || operation === "automation.list"
     || operation === "automation.pending"
@@ -177,7 +181,7 @@ export function operationLane(operation: string, payload: Record<string, unknown
     || operation === "host.info"
     || operation === "owner-notification.send"
   ) return "query";
-  if (operation === "client.keep-alive" || operation === "task.message" || operation === "task.cancel" || operation === "memory.sleep.cancel" || operation === "memory.embedding.cancel-download" || operation === "memory.embedding.cancel-rebuild"
+  if (operation === "client.keep-alive" || operation === "task.message" || operation === "task.cancel" || operation === "process.stop" || operation === "memory.sleep.cancel" || operation === "memory.embedding.cancel-download" || operation === "memory.embedding.cancel-rebuild"
     || operation === "owner-notification.subscribe" || operation === "owner-notification.unsubscribe" || operation === "owner-notification.ack") return "control";
   if (operation === "capability.cancel" || operation === "capability.fail" || operation === "capability.release" || operation === "capability.reject") return "control";
   if (operation === "graph.pause" || operation === "graph.cancel") return "control";

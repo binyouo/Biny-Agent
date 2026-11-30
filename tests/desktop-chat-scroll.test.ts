@@ -32,9 +32,8 @@ test("回底后持续跟随内容增长；用户上翻暂停，切换会话恢�
   const { createRoot } = await import("react-dom/client");
   const { ChatScroll } = await import("../src/desktop/renderer/src/components/workspace/ChatScroll.js");
   const root = createRoot(document.getElementById("root")!);
-  const onScrolledChange = (): void => {};
   const render = async (children: string, sessionId = "a"): Promise<void> => {
-    await React.act(() => root.render(React.createElement(ChatScroll, { children, sessionId, streaming: false, onScrolledChange })));
+    await React.act(() => root.render(React.createElement(ChatScroll, { children, sessionId, streaming: false })));
   };
   const frame = async (): Promise<void> => {
     const pending = [...frames.values()]; frames.clear();

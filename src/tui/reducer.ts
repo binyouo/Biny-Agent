@@ -55,6 +55,8 @@ export function createInitialTuiState(workspaceRoot: string): TuiState {
 
 export function tuiReducer(state: TuiState, event: TuiAction): TuiState {
   switch (event.type) {
+    case "steering.accepted":
+      return state;
     case "session.started":
       return {
         ...state,

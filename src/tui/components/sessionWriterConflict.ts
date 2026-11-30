@@ -15,7 +15,12 @@ export class SessionWriterConflictComponent implements Component {
 
   constructor(
     private readonly conflict: SessionWriterConflictView,
-    private readonly onRetry: () => void
+    private readonly onRetry: () => void,
+    private readonly actions?: {
+      onSessions?: () => void;
+      onNewSession?: () => void;
+      onDismiss?: () => void;
+    }
   ) {}
 
   setRetrying(retrying: boolean): void {
@@ -28,7 +33,11 @@ export class SessionWriterConflictComponent implements Component {
 
   handleInput(data: string): void {
     if (this.retrying) return;
-    if (matchesKey(data, "enter") || data.toLowerCase() === "r") this.onRetry();
+    const lower = data.toLowerCase();
+    if (matchesKey(data, "enter") || lower === "r") { this.onRetry(); return; }
+    if (lower === "s" && this.actions?.onSessions) { this.actions.onSessions(); return; }
+    if (lower === "n" && this.actions?.onNewSession) { this.actions.onNewSession(); return; }
+    if (matchesKey(data, "escape") && this.actions?.onDismiss) { this.actions.onDismiss(); }
   }
 
   render(width: number): string[] {
@@ -45,7 +54,8 @@ export class SessionWriterConflictComponent implements Component {
       this.conflict.runId === undefined ? undefined : `  运行：${this.conflict.runId}`,
       this.conflict.ownerPid === undefined ? undefined : `  ${executing ? "运行时" : "占用"}进程：${String(this.conflict.ownerPid)}`
     ].filter((line) => line !== undefined);
-    const action = this.retrying ? "  刷新中…" : "  Enter/R 刷新状态（不会重发消息）";
+    const navHint = this.actions ? " · S 切换会话 · N 新建会话 · Esc 返回" : "";
+    const action = this.retrying ? "  刷新中…" : `  Enter/R 刷新状态（不会重发消息）${navHint}`;
     return [
       theme.fg("warning", title),
       theme.fg("muted", detail),

@@ -5,7 +5,8 @@
  * 目录、连接测试和主 Agent 都复用同一条规则。连接默认值与单模型协议覆盖在这里合并，
  * 也避免把 endpoint/auth protocol 和 request body wire 混成一个字段。
  */
-import { providerProtocol } from "../ai/provider.js";
+import { providerApiBackend, providerProtocol } from "../ai/provider.js";
+import { wireForApiBackend, type ProviderWire } from "../ai/providerRules.js";
 import type { ProviderDefinition } from "../ai/types.js";
 import type { ModelAliasConfig, ModelApiBackend, ProviderConfig } from "../config/schema.js";
 import type { ModelRequestContext } from "../agent/core/types.js";
@@ -21,6 +22,8 @@ export function modelRequestHeaders(context: ModelRequestContext | undefined, fa
 export interface ProviderRequestRoute {
   apiBackend: ModelApiBackend;
   protocol: "anthropic" | "openai-compatible";
+  /** 实际请求形状；鉴权头、SDK 适配器与模型列表端点都按它决定。 */
+  wire: ProviderWire;
   source: "model" | "provider" | "definition" | "fallback";
 }
 
@@ -30,9 +33,7 @@ export function resolveProviderRequestRoute(
   definition: ProviderDefinition
 ): ProviderRequestRoute {
   const apiBackend = model?.apiBackend
-    ?? config.apiBackend
-    ?? (config.protocol === "anthropic" ? "anthropic_messages" : undefined)
-    ?? definition.api
+    ?? providerApiBackend(config, definition)
     ?? (config.type === "openai-codex"
       ? "responses"
       : definition.protocol === "anthropic" ? "anthropic_messages" : "chat_completions");
@@ -44,9 +45,10 @@ export function resolveProviderRequestRoute(
   const source = model?.apiBackend !== undefined
     ? "model"
     : config.apiBackend !== undefined || config.protocol === "anthropic"
+      || config.protocol === "openai-compatible" && definition.api === "anthropic_messages"
       ? "provider"
       : definition.api !== undefined
         ? "definition"
         : "fallback";
-  return { apiBackend, protocol, source };
+  return { apiBackend, protocol, wire: wireForApiBackend(apiBackend), source };
 }

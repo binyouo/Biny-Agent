@@ -30,7 +30,7 @@ async function fixture(t: TestContext) {
     personalization: { useMemories: false, contributeMemories: false },
     createdAt: "2026-11-16", updatedAt: "2026-11-16" });
   const turns = new TurnStore(workspace, id);
-  await turns.save("resume private work", undefined, [{ role: "user", content: "resume private work" }], 3);
+  await turns.save("resume private work", undefined, 3);
   return { workspace, id, file, original, turns };
 }
 

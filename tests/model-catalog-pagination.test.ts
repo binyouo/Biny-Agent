@@ -1,5 +1,6 @@
 import { fetchModelCatalogSnapshot as actualCatalogSnapshot } from "../src/ai/modelCatalog.js";
 import { providerDefinition } from "../src/ai/provider.js";
+import { DEFAULT_CATALOG_TIMEOUT_MS, DEFAULT_PROVIDER_RETRY, defaultModelsEndpoint, mergeProviderHeaders, providerAuthHeaders } from "../src/ai/providerRules.js";
 import type { ProviderConfig } from "../src/config/schema.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -29,7 +30,9 @@ function fixture(reply: (request: Request, index: number) => Response | Promise<
   const sandbox = {
     URL, Buffer, TextDecoder, process: { env: {} },
     AbortSignal: { any: AbortSignal.any, timeout: (ms: number) => { assert.equal(ms, 15_000); return timeout.signal; } },
-    providerProtocol: () => protocol, resolveProviderRequestRoute: () => ({ apiBackend: "anthropic_messages" }),
+    providerProtocol: () => protocol, resolveProviderRequestRoute: () => ({ apiBackend: "anthropic_messages", wire: protocol === "anthropic" ? "anthropic" : "chat" }),
+    // 统一规则是纯函数（无网络、无存储），直接使用实际实现。
+    mergeProviderHeaders, providerAuthHeaders, defaultModelsEndpoint, DEFAULT_PROVIDER_RETRY, DEFAULT_CATALOG_TIMEOUT_MS,
     inferReasoningEfforts: () => [], createRetryFetch: (_policy: unknown, fetcher: unknown) => fetcher,
     modelCatalogCacheKey: () => "fixture-key", readProviderCatalog: async () => ({ sourceKey: "fixture-key", models: [{ id: "old" }], etag: '"old"' })
   };

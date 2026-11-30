@@ -99,7 +99,7 @@ for (const target of [0, 1]) test(`cold recovery blocks a deselected ${target ==
   await f.recorder.recordAndFlush({ type: "user_message", messageId: "admitted-edit", slotId: `u${target}`, content: input });
   if (target === 1) await f.recorder.recordAndFlush({ type: "message_metadata", messageId: "admitted-edit", metadata: { harmless: true } },
     { runId: "background-run", turnId: "background-turn" });
-  await f.store.save(input, undefined, [{ role: "user", content: input }], 0,
+  await f.store.save(input, undefined, 0,
     undefined, undefined, undefined, f.recorder.runtimeHighWater(), "admission-owner");
   await f.recorder.close();
   const checkpoint = await f.store.readReplacementWitness();
@@ -142,7 +142,7 @@ test("ordinary native admission resumes when its ID matches despite redacted and
   f.recorder.setRuntimeContext({ runId: "admission-run", turnId: "admission-owner" });
   const originalInput = "Inspect Bearer fixture-secret-value";
   await f.recorder.recordAndFlush({ type: "user_message", messageId: "admitted", content: originalInput });
-  await f.store.save(originalInput, undefined, [{ role: "user", content: "Transient workspace context: " + originalInput }], 0,
+  await f.store.save(originalInput, undefined, 0,
     undefined, undefined, undefined, f.recorder.runtimeHighWater(), "admission-owner");
   await f.recorder.close();
   assert.doesNotMatch(await readFile(f.recorder.filePath, "utf8"), /fixture-secret-value/u);
@@ -258,4 +258,16 @@ test("only owned native execution or delivered input leaves the admission-only b
     assert.deepEqual(admissionRecoveryInputConflict(turn, [...events, event], "different"),
       { admittedUserMessageId: "admitted", recoveredUserMessageId: "different" }, event.type);
   }
+});
+
+test("exact continuation refuses to start from a checkpoint when the session log holds no conversation", async t => {
+  const f = await fixture(t);
+  f.recorder.setRuntimeContext({ runId: "orphan-run", turnId: "orphan-turn" });
+  await f.recorder.recordAndFlush({ type: "error", message: "Synthetic diagnostic without any conversation." });
+  await f.store.save("orphan task", "system", 1, undefined, undefined, undefined, f.recorder.runtimeHighWater(), "orphan-turn");
+  const { agent } = await f.cold();
+  // 续跑内容只来自 JSONL；断点不再携带消息，不能凭它另起一个回合。
+  await assert.rejects(async () => { for await (const event of agent.continueInterruptedTurn()) void event; }, /no conversation to continue/u);
+  assert.equal(f.calls.provider, 0);
+  assert.equal(f.calls.tools, 0);
 });

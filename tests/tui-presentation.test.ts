@@ -90,7 +90,7 @@ test("first Ctrl+C shows an expiring hint without changing the double-press wind
   try {
     app["handleGlobalKey"]("\u0003");
     assert.match(plain(status.render(80)[0]!), /Ctrl\+C 再按一次退出/u);
-    t.mock.timers.tick(501);
+    t.mock.timers.tick(1_501);
     assert.doesNotMatch(plain(status.render(80)[0]!), /再按一次退出/u);
   } finally { status.dispose(); }
 });

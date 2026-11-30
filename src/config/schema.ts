@@ -7,7 +7,7 @@ import { computerSettingsSchema } from "../computer/protocol.js";
  * capabilities. Only the canonical multi-model format is accepted.
  */
 import { z } from "zod";
-import { modelReasoningConfig } from "../ai/capabilities.js";
+import { LEGACY_PROVIDER_TYPES } from "../ai/providerRules.js";
 import { acpConfigSchema } from "../acp/config.js";
 export { acpConfigSchema, type AcpConfig } from "../acp/config.js";
 import { DEFAULT_PROJECT_SKILL_PATHS } from "../extensions/skillRoots.js";
@@ -270,7 +270,7 @@ export const providerEmbeddingModelSchema = z.object({
   recommendedThreshold: z.number().min(0).max(1).optional()
 }).strict();
 
-const providerConfigSchema = z.object({
+const providerConfigObjectSchema = z.object({
   type: modelProviderSchema,
   acp: acpConfigSchema.optional(),
   /** 缺省启用；停用保留连接、凭据和模型选择。 */
@@ -289,7 +289,8 @@ const providerConfigSchema = z.object({
   requiresApiKey: z.boolean().optional(),
   /** 模型目录的鉴权要求独立于聊天请求；未设置时沿用 requiresApiKey。 */
   modelsRequiresApiKey: z.boolean().optional(),
-  authMode: z.enum(["api-key", "oauth-bearer"]).optional(),
+  /** api-key：Anthropic 协议发 x-api-key，其余发 Bearer；bearer：静态令牌一律发 Authorization: Bearer；oauth-bearer：登录令牌。 */
+  authMode: z.enum(["api-key", "bearer", "oauth-bearer"]).optional(),
   oauth: z.object({
     provider: extensionIdSchema,
     refreshToken: z.string().min(1).optional(),
@@ -355,6 +356,16 @@ const providerConfigSchema = z.object({
     });
   }
 });
+
+
+/** 已停用的类型名在读取时折叠到规范类型（见 ai/providerRules.ts），保存时写出规范类型。 */
+const providerConfigSchema = z.preprocess((value) => {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const record = value as Record<string, unknown>;
+  const legacy = typeof record.type === "string" ? LEGACY_PROVIDER_TYPES[record.type] : undefined;
+  if (!legacy) return value;
+  return { ...record, type: legacy.type, apiBackend: record.apiBackend ?? legacy.apiBackend };
+}, providerConfigObjectSchema);
 
 const modelPricingSchema = z.object({
   inputPerMillionTokens: z.number().nonnegative().optional(),
@@ -728,46 +739,8 @@ const canonicalConfigSchema = z.object({
     // configured effort to the provider's request fields.
   }
 
-  const activeReasoning = activeModel?.reasoning;
-  const activeThinkingLevels = activeModel?.thinkingLevelMap;
-  const activeSupportsReasoning = activeThinkingLevels
-    ? Object.entries(activeThinkingLevels).some(([level, native]) => level !== "off" && native !== null)
-    : activeReasoning !== undefined;
-  // ProviderRuntime 还会根据 provider 默认值补齐动态目录/未知模型的能力；配置层不能因为
-  // alias 没有携带完整 metadata 就提前拒绝。只有明确声明不支持时才在这里报错。
-  // alias 能力可能是旧目录快照；能力开关交给 ProviderRuntime 的当前元数据与 profile 解析。
-  const activeReasoningDisabled = activeModel?.compatibility?.supportsReasoning === false;
-  if (config.thinking.enabled && activeReasoningDisabled) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["thinking", "enabled"],
-      message: `Model ${config.defaultModel} explicitly disables thinking controls.`
-    });
-  }
-  const activeEfforts = activeThinkingLevels
-    ? Object.entries(activeThinkingLevels)
-      .filter(([level, native]) => level !== "off" && native !== null)
-      .map(([level]) => level)
-    : activeReasoning?.efforts ?? [];
-  // An explicit profile may add an effort absent from a saved alias. Keep old
-  // accepted preferences intact when profiles narrow, and leave explicit model
-  // selection validation to the resolved model in ModelManager.
-  const activeProvider = activeModel && config.providers[activeModel.provider];
-  const activeProfile = activeModel && activeProvider?.modelProfiles?.[activeModel.model];
-  const profileSupportsEffort = activeModel !== undefined && activeProfile?.thinkingLevelMap !== undefined
-    && modelReasoningConfig({
-      ...activeModel,
-      thinkingLevelMap: activeProfile.thinkingLevelMap,
-      capabilities: { ...activeModel.capabilities, reasoning: activeProfile.capabilities?.reasoning },
-      compatibility: { ...activeProvider?.compatibility, ...activeModel.compatibility }
-    })?.efforts.includes(config.thinking.effort) === true;
-  if (config.thinking.enabled && activeSupportsReasoning && !activeEfforts.includes(config.thinking.effort) && !profileSupportsEffort) {
-    context.addIssue({
-      code: z.ZodIssueCode.custom,
-      path: ["thinking", "effort"],
-      message: `Model ${config.defaultModel} does not support ${config.thinking.effort} effort.`
-    });
-  }
+  // 思考开关与档位不在配置层拒绝：运行时按模型能力投影到最近的支持档位，不支持思考的模型按关闭处理
+  // （见 ai/capabilities.ts effectiveThinkingSelection）。显式选择仍由 ModelManager 校验。
 
   for (const field of ["memoryModel", "rewriteModel", "extractModel"] as const) {
     const memoryAlias = config.context.memory[field];
@@ -929,7 +902,8 @@ export const defaultConfig: AgentConfig = {
       reasoning: { efforts: ["high", "max"], defaultEffort: "high", mapping: { high: "high", max: "max" } }
     }
   },
-  thinking: { enabled: false, effort: "high" },
+  // 新安装开启思考、medium 档；默认模型不支持该档位时运行时投影到最近档位。
+  thinking: { enabled: true, effort: "medium" },
   agent: {
     rtkEnabled: true,
     toolExecutionMode: "code_mode",

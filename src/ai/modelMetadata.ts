@@ -10,7 +10,7 @@ import {
   GENERATED_MODELS_DEV_METADATA_ENDPOINTS,
   GENERATED_MODELS_DEV_PROVIDER_ALIASES
 } from "./modelMetadata.generated.js";
-import { completeThinkingLevelMap, inferReasoningEfforts, isKimiAlwaysThinkingModel, projectThinkingLevelMap, thinkingLevelMapForModel } from "./capabilities.js";
+import { completeThinkingLevelMap, inferReasoningEfforts, supportsThinkingOff, projectThinkingLevelMap, thinkingLevelMapForModel } from "./capabilities.js";
 import { openAiCodexThinkingLevelMaps } from "./codexModels.js";
 import type { ModelCapabilities, ModelCatalogEntry } from "./types.js";
 import type { ModelPricing, ReasoningEffort, ThinkingLevelMap } from "../config/schema.js";
@@ -98,12 +98,38 @@ export function inferThinkingLevelMap(
   modelId: string,
   generatedThinkingLevelMap?: ThinkingLevelMap
 ): ThinkingLevelMap | undefined {
-  if (generatedThinkingLevelMap && Object.entries(generatedThinkingLevelMap)
-    .some(([level, native]) => level !== "off" && native !== null)) {
-    return completeThinkingLevelMap(generatedThinkingLevelMap, !isKimiAlwaysThinkingModel(modelId));
-  }
+  const declared = hasThinkingLevels(generatedThinkingLevelMap) ? generatedThinkingLevelMap : vendorThinkingLevelMap(modelId);
+  if (declared && hasThinkingLevels(declared)) return completeThinkingLevelMap(declared, supportsThinkingOff(modelId));
   const efforts = inferReasoningEfforts(modelId);
   return efforts.length ? thinkingLevelMapForModel(modelId, true, efforts) : undefined;
+}
+
+function hasThinkingLevels(map: ThinkingLevelMap | undefined): map is ThinkingLevelMap {
+  return Boolean(map && Object.entries(map).some(([level, native]) => level !== "off" && native !== null));
+}
+
+/** 按模型 ID 前缀认出厂商；聚合商前缀（openai/、anthropic/）在查表前去掉。 */
+const vendorMetadataProviders: ReadonlyArray<readonly [RegExp, string]> = [
+  [/^claude-/u, "anthropic"],
+  [/^(?:gpt-|o[1-9](?:$|-)|codex-)/u, "openai"],
+  [/^gemini-/u, "gemini"],
+  [/^deepseek-/u, "deepseek"],
+  [/^kimi-/u, "kimi"],
+  [/^glm-/u, "zai"],
+  [/^qw[eq]n/u, "qwen"]
+];
+
+/**
+ * 中转站和自定义端点查不到端点资料时，思考档位回到模型厂商的官方目录。
+ * 档位是模型本身的事实，经中转转发不变；上下文、输出上限和价格随套餐变化，不走这条回退。
+ */
+export function vendorThinkingLevelMap(modelId: string): ThinkingLevelMap | undefined {
+  const id = (modelId.trim().split("/").pop() ?? "").toLowerCase();
+  const provider = vendorMetadataProviders.find(([pattern]) => pattern.test(id))?.[1];
+  const metadata = provider ? GENERATED_MODELS_DEV_METADATA[provider]?.[id] : undefined;
+  if (!metadata) return undefined;
+  if (metadata.thinkingLevelMap) return { ...metadata.thinkingLevelMap };
+  return metadata.reasoningEfforts.length ? thinkingLevelMapForModel(id, true, metadata.reasoningEfforts) : undefined;
 }
 
 function openCodeKnownModelMetadata(baseUrl: string | undefined, modelId: string): ModelMetadata | undefined {
@@ -151,7 +177,7 @@ function metadataToCatalogEntry(id: string, metadata: ModelMetadata, provider: s
     reasoningEfforts: [...metadata.reasoningEfforts],
     reasoningEffortsSource: metadata.reasoningEfforts.length ? "declared" : undefined,
     thinkingLevelMap: metadata.thinkingLevelMap
-      ? completeThinkingLevelMap(metadata.thinkingLevelMap, !isKimiAlwaysThinkingModel(id))
+      ? completeThinkingLevelMap(metadata.thinkingLevelMap, supportsThinkingOff(id))
       : metadata.reasoningEfforts.length ? thinkingLevelMapForModel(id, true, metadata.reasoningEfforts) : undefined,
     pricing: metadata.pricing ? { ...metadata.pricing } : undefined
   };

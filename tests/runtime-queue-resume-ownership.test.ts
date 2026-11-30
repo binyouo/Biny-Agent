@@ -356,3 +356,28 @@ test("an explicit new draft retains its existing queue-reset behavior", { timeou
   assert.equal(f.requests, 2);
   assert.deepEqual(await fs.readFile(f.bPath), f.bBefore);
 });
+
+test("a client prompt after pause delivers the held queue first, in the same turn", { timeout: 30_000 }, async t => {
+  const f = await fixture(t);
+  await f.pauseWithQueue();
+  const next = f.runtime.submitUserPrompt(followupText);
+  f.track(next.completion);
+  assert.equal(f.runtime.getSnapshot().queuedMessages?.length, 0, "合并后队列不能再在新消息之后另起一轮");
+  assert.equal((await bounded(next.completion, "merged turn")).status, "completed");
+  await bounded(f.runtime.waitForIdle(), "idle after merged turn");
+  const users = (await readSessionEvents(f.aPath)).filter(event => event.type === "user_message" && !event.auditOnly).map(event => event.content);
+  assert.deepEqual(users.slice(-1), [`${queuedText}\n\n${followupText}`], "旧队列在前、新消息在后");
+  assert.equal(users.filter(content => content === queuedText || content === followupText).length, 0);
+  assert.equal(f.requests, 2);
+});
+
+test("a held queue can be sent explicitly while idle", { timeout: 30_000 }, async t => {
+  const f = await fixture(t);
+  await f.pauseWithQueue();
+  await f.runtime.sendQueuedRunMessagesNow();
+  await bounded(f.runtime.waitForIdle(), "held queue delivery");
+  assert.equal(f.runtime.getSnapshot().queuedMessages?.length, 0);
+  const events = await readSessionEvents(f.aPath);
+  assert.equal(events.filter(event => event.type === "user_message" && event.content === queuedText && !event.auditOnly).length, 1);
+  assert.equal(f.requests, 2);
+});

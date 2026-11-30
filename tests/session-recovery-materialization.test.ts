@@ -143,7 +143,6 @@ for (const priorSteps of [0, 1, 2]) {
         assert.equal(status, "completed");
         assert.equal(executions, before, "recovery must not reexecute dispatched tools");
         assertPairs(actual, expected);
-        assertPairs(saved.messages, expected);
         assertPairs(replay.messages, expected);
         assert.ok(actual.some((message) => message.role === "toolResult" && message.toolCallId === "fast"
           && JSON.stringify(message).includes("fast_probe-durable-result")));

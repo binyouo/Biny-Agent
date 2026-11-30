@@ -11,6 +11,7 @@ import { generateNativeText } from "../../llm/nativeJson.js";
 import type { ModelUsageObserver, UsageModelInfoResolver } from "../../observability/usage.js";
 import { redactSecrets } from "../../utils/secrets.js";
 import {
+  memoryVisibleInWorkspace,
   normalizeMemoryOriginAnchors,
   sanitizeMemoryEntryInput
 } from "./memoryFormat.js";
@@ -112,7 +113,8 @@ export class LocalMemory {
       await this.appendPersonMemory(person.name, person.fact, options.signal, options.checkpoint);
       return { written: false, revision: (await this.getOverview({ signal: options.signal })).storeRevision };
     }
-    const candidates = await this.findSemanticMemoryEntries(safe.content, 5, 0.3, options.signal, safe.userId ?? null);
+    // 只和新事实可见范围内的事实判重：全局事实只看全局，工作区事实看全局加本工作区。
+    const candidates = await this.findSemanticMemoryEntries(safe.content, 5, 0.3, options.signal, safe.userId ?? null, safe.workspaceId ?? null);
     await options.checkpoint?.();
     if (options.requireSemantic && candidates === undefined) {
       return { written: false, deferred: true, revision: (await this.getOverview({ signal: options.signal })).storeRevision };
@@ -222,6 +224,8 @@ export class LocalMemory {
       turnId: string;
       messageId?: string;
       userId?: string;
+      /** 新事实归属的工作区；删除和 temporary 清理也只触及全局与本工作区的事实。 */
+      workspaceId?: string;
       originAnchors?: MemoryOriginAnchor[];
       runId: string;
       signal?: AbortSignal;
@@ -261,7 +265,7 @@ export class LocalMemory {
     for (const { content: description } of operations.filter((operation) => operation.operation === "delete")) {
       options.signal?.throwIfAborted();
       try {
-        deleted.push(...await this.deleteMemoryByDescription(description, options.signal, now, options.userId ?? null));
+        deleted.push(...await this.deleteMemoryByDescription(description, options.signal, now, options.userId ?? null, options.workspaceId));
       } catch {
         options.signal?.throwIfAborted();
       }
@@ -277,6 +281,7 @@ export class LocalMemory {
           threadId: options.sessionId,
           messageId: options.messageId,
           userId: options.userId,
+          workspaceId: options.workspaceId,
           tags: ["conversation-summary"],
           durability: proposal.durability,
           originAnchors
@@ -291,7 +296,7 @@ export class LocalMemory {
       }
     }
     deleted.push(...await this.cleanupTemporaryMemories(
-      formatMemoryExtractionMessages(recentMessages), now, options.signal, options.userId ?? null
+      formatMemoryExtractionMessages(recentMessages), now, options.signal, options.userId ?? null, options.workspaceId
     ));
     return { created, deleted };
   }
@@ -301,18 +306,20 @@ export class LocalMemory {
     limit: number,
     minimumSimilarity: number,
     signal?: AbortSignal,
-    userId?: string | null
+    userId?: string | null,
+    workspaceId?: string | null
   ): Promise<MemoryEntry[] | undefined> {
     if (!this.findSimilarEntries) return undefined;
     let candidates: MemoryEntry[] | undefined;
     try {
-      candidates = await this.findSimilarEntries(query, { limit, minimumSimilarity, signal, userId });
+      candidates = await this.findSimilarEntries(query, { limit, minimumSimilarity, signal, userId, workspaceId });
     } catch {
       signal?.throwIfAborted();
       // 不可用交给调用方处理，不能冒充“没有相关事实”。
       return undefined;
     }
-    const scoped = userId === undefined ? candidates : candidates?.filter((entry) => entry.userId === (userId ?? undefined));
+    const scoped = candidates?.filter((entry) => (userId === undefined || entry.userId === (userId ?? undefined))
+      && memoryVisibleInWorkspace(entry, workspaceId));
     // 写入判断、语义删除和 temporary 清理共用搜索；scope 过滤后的命中立即计入访问记录，
     // 后续模型即使没有选中某条事实也不撤销统计。
     if (scoped?.length) await this.recordRecallUsage(scoped.map((entry) => entry.id), { signal });
@@ -349,9 +356,9 @@ export class LocalMemory {
     }
   }
 
-  private async deleteMemoryByDescription(description: string, signal: AbortSignal | undefined, now: Date, userId: string | null): Promise<ExtractedMemory[]> {
+  private async deleteMemoryByDescription(description: string, signal: AbortSignal | undefined, now: Date, userId: string | null, workspaceId?: string): Promise<ExtractedMemory[]> {
     if (!description.trim()) return [];
-    const candidates = await this.findSemanticMemoryEntries(description.trim(), 10, 0, signal, userId);
+    const candidates = await this.findSemanticMemoryEntries(description.trim(), 10, 0, signal, userId, workspaceId);
     if (!candidates?.length) return [];
     const selectedIndexes = await this.selectMemoryDeletionCandidates(description, candidates, signal);
     const deleted: ExtractedMemory[] = [];
@@ -399,11 +406,11 @@ export class LocalMemory {
   }
 
   private async cleanupTemporaryMemories(
-    conversation: string, now: Date, signal: AbortSignal | undefined, userId: string | null
+    conversation: string, now: Date, signal: AbortSignal | undefined, userId: string | null, workspaceId?: string
   ): Promise<ExtractedMemory[]> {
     let candidates: MemoryEntry[] | undefined;
     try {
-      candidates = await this.findSemanticMemoryEntries(conversation, 20, 0.3, signal, userId);
+      candidates = await this.findSemanticMemoryEntries(conversation, 20, 0.3, signal, userId, workspaceId);
     } catch (error) {
       signal?.throwIfAborted();
       if (error instanceof Error && error.name === "AbortError") throw error;

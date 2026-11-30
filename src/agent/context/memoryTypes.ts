@@ -37,6 +37,8 @@ export interface MemoryEntryInput {
   threadId?: string;
   messageId?: string;
   userId?: string;
+  /** 自动贡献时所在的工作区；缺失表示全局事实，所有项目都可召回。 */
+  workspaceId?: string;
   activitySource?: string;
   activitySessionId?: string;
   originAnchors?: MemoryOriginAnchor[];
@@ -92,6 +94,7 @@ export interface MemoryEntry {
   threadId?: string;
   messageId?: string;
   userId?: string;
+  workspaceId?: string;
   activitySource?: string;
   activitySessionId?: string;
   originAnchors?: MemoryOriginAnchor[];
@@ -104,6 +107,8 @@ export interface MemorySimilarSearchOptions extends MemoryReadOptions {
   minimumSimilarity: number;
   /** undefined = no scope filter; null = only facts without a userId. */
   userId?: string | null;
+  /** undefined = no workspace filter; null = only global facts; a string = global facts and that workspace's facts. */
+  workspaceId?: string | null;
 }
 
 export type MemorySimilarEntrySearch = (

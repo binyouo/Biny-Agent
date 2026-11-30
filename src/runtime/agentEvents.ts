@@ -60,6 +60,7 @@ export interface AgentRunModel {
 }
 
 export type AgentHostEvent =
+  | (AgentEventBase & { type: "steering.accepted"; messageId: string; content: string })
   | RunStartedEvent
   | (AgentEventBase & { type: "session.title"; title: string })
   | (AgentEventBase & { type: "message.user"; messageId: string; content: string; attachments?: AttachmentReference[]; delivery?: "steer" | "queue" })
@@ -71,7 +72,7 @@ export type AgentHostEvent =
   | (AgentEventBase & { type: "compact.started"; hint?: string })
   | (AgentEventBase & { type: "compact.completed"; summary: string; context: ContextStatus })
   | (AgentEventBase & { type: "compact.failed"; error: string; cancelled: boolean })
-  | (AgentEventBase & { type: "run.completed"; durationMs: number; stopReason?: AgentTurnStopReason; finishReason?: string; steps?: number; usage?: SessionUsage; notification?: string })
+  | (AgentEventBase & { type: "run.completed"; browserDecisionReady?: boolean; durationMs: number; stopReason?: AgentTurnStopReason; finishReason?: string; steps?: number; usage?: SessionUsage; notification?: string })
   | (AgentEventBase & {
       type: "run.blocked";
       durationMs: number;
@@ -167,6 +168,30 @@ export type InteractiveRunState =
   }
   | { kind: "maintenance"; operation: RuntimeOperation };
 
+export type BackgroundProcessState = "starting" | "running" | "exited" | "failed" | "stopped";
+
+export interface BackgroundProcessReadinessSnapshot {
+  type: "http" | "tcp" | "log";
+  status: "pending" | "ready" | "failed" | "timed_out";
+  passed: boolean;
+  message?: string;
+}
+
+/** 会话级后台 Shell 进程的轻量展示快照；日志正文按需经独立接口读取。 */
+export interface BackgroundProcessSnapshot {
+  processId: string;
+  command: string;
+  description?: string;
+  cwd: string;
+  state: BackgroundProcessState;
+  startedAt: string;
+  exitedAt?: string;
+  exitCode?: number;
+  signal?: string;
+  url?: string;
+  readiness?: BackgroundProcessReadinessSnapshot;
+}
+
 export interface InteractiveRuntimeSnapshot {
   revision: number;
   info: AgentSessionInfo;
@@ -177,6 +202,8 @@ export interface InteractiveRuntimeSnapshot {
   /** Host 级 MCP/Skill 基线；旧客户端缺省时按未知处理。 */
   resourceReadiness?: RuntimeResourceReadiness;
   sessionGoal?: { objective: string; status: SessionGoalStatus };
+  /** 当前会话启动的后台 Shell 进程摘要；无记录时省略。 */
+  backgroundProcesses?: BackgroundProcessSnapshot[];
 }
 
 export interface QueuedRunMessageSnapshot {

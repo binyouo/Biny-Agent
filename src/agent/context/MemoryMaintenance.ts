@@ -658,7 +658,8 @@ export class MemoryMaintenance {
       originAnchors: normalizeMemoryOriginAnchors(entries.flatMap((entry) => entry.originAnchors ?? [])),
       threadId: first.threadId,
       messageId: first.messageId,
-      userId: first.userId
+      userId: first.userId,
+      workspaceId: first.workspaceId
     }));
 
     let written = 0;
@@ -777,12 +778,14 @@ function exactDuplicateGroups(entries: readonly MemoryEntry[]): MemoryEntry[][] 
   return [...grouped.values()].filter((group) => group.length > 1);
 }
 
+/** 按用户与工作区分区；不同工作区的事实不能合并成同一条。 */
 function sleepUserNamespaces(entries: readonly MemoryEntry[]): MemoryEntry[][] {
-  const namespaces = new Map<string | undefined, MemoryEntry[]>();
+  const namespaces = new Map<string, MemoryEntry[]>();
   for (const entry of entries) {
-    const namespace = namespaces.get(entry.userId) ?? [];
+    const key = JSON.stringify([entry.userId ?? null, entry.workspaceId ?? null]);
+    const namespace = namespaces.get(key) ?? [];
     namespace.push(entry);
-    namespaces.set(entry.userId, namespace);
+    namespaces.set(key, namespace);
   }
   return [...namespaces.values()];
 }
@@ -812,8 +815,8 @@ function buildSimilarityClusters(
     const left = entriesById.get(pair.leftId);
     const right = entriesById.get(pair.rightId);
     if (!left || !right) continue;
-    // 相似度只是候选信号，不能让一个用户的事实归档到另一个用户的 survivor。
-    if (left.userId !== right.userId) continue;
+    // 相似度只是候选信号，不能让一个用户或工作区的事实归档到另一个的 survivor。
+    if (left.userId !== right.userId || left.workspaceId !== right.workspaceId) continue;
     usablePairs.push(pair);
     union(pair.leftId, pair.rightId);
   }

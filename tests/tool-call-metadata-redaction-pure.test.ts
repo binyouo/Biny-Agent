@@ -79,10 +79,9 @@ function select(relative: string, names: readonly string[]): string {
 const selected = [
   select("src/utils/redaction.ts", ["redactSecrets"]),
   select("src/utils/secrets.ts", ["redactSensitiveValue", "redactSensitiveValueInternal", "isSensitiveFieldName"]),
-  select("src/session/toolCallPersistence.ts", ["matchesWireArguments", "redactToolCallForPersistence", "projectCheckpointToolMetadata"]),
+  select("src/session/toolCallPersistence.ts", ["matchesWireArguments", "redactToolCallForPersistence"]),
   select("src/session/toolArgumentRedaction.ts", ["redactBrowserToolArguments", "redactBrowserToolCall"]),
   select("src/session/recorder.ts", ["redactAgentMessage"]),
-  select("src/session/turnStore.ts", ["isAgentMessage", "isUserContent", "isToolResultContent"]),
   select("src/session/events.ts", ["agentToolCallContentSchema"]),
 ].join("\n");
 const context = createContext({ isDeepStrictEqual, z }, { codeGeneration: { strings: false, wasm: false } });
@@ -229,105 +228,6 @@ test("existing reasoning policy remains text-sensitive and retains redacted meta
   assert.deepEqual(result.ownMetadata[0], [true, true, true]);
 });
 
-test("checkpoint projection changes only unsafe new metadata and leaves old payload fields intact", () => {
-  const safe = call({ nested: [1, { marker: "safe" }] }, { id: "safe", providerMetadata: metadata });
-  const sensitiveArgs = call({ password: "fixture-value", count: 3 }, { id: "args", providerMetadata: metadata });
-  const sensitiveMetadata = call({ path: "fixture.txt" }, { id: "metadata", providerMetadata: { fixtureVendor: { apiKey: "fixture-value" } } });
-  const sensitiveSignature = call({}, { id: "signature", providerMetadata: { fixtureVendor: { signature: "password=fixture-value" } } });
-  const unsigned = call({ password: "fixture-old-value" }, { id: "unsigned" });
-  const reasoning = { type: "reasoning", text: "password=fixture-reasoning", providerMetadata: { fixtureVendor: { apiKey: "fixture-old-value" } } };
-  const input = [
-    { role: "assistant", content: [safe, sensitiveArgs, sensitiveMetadata, sensitiveSignature, unsigned, reasoning,
-      { type: "text", text: "password=fixture-text" }], timestamp: 123, stopReason: "tool-calls", fixtureExtra: { password: "fixture-extra" } },
-    { role: "toolResult", toolCallId: "args", toolName: "inspect", content: [{ type: "text", text: "password=fixture-result" }], details: { password: "fixture-details" }, isError: true },
-    { role: "user", content: "password=fixture-user" },
-  ];
-  const before = structuredClone(input);
-  const result = invoke<{ output: unknown; ownMetadata: boolean[]; unchangedInput: boolean }>(`
-    const before = JSON.stringify(input);
-    const output = projectCheckpointToolMetadata(input);
-    return JSON.stringify({output, unchangedInput: before === JSON.stringify(input),
-      ownMetadata: output[0].content.map(part => Object.hasOwn(part, 'providerMetadata'))});`, input);
-  const omitMetadata = ({ providerMetadata: _metadata, ...part }: Part): Part => part;
-  assert.deepEqual(result.output, [
-    { ...input[0], content: [safe, omitMetadata(sensitiveArgs), omitMetadata(sensitiveMetadata),
-      omitMetadata(sensitiveSignature), unsigned, reasoning, { type: "text", text: "password=fixture-text" }] },
-    input[1], input[2],
-  ]);
-  assert.deepEqual(result.ownMetadata, [true, false, false, false, false, true, false]);
-  assert.equal(result.unchangedInput, true);
-  assert.deepEqual(input, before);
-  // The same actual helper backs canonical history, which DOES redact arguments.
-  const canonical = redact(history(sensitiveArgs));
-  assert.deepEqual(canonical.output[0]!.content[0]!.arguments, { password: "[redacted]", count: 3 });
-  assert.deepEqual(canonical.ownMetadata[0], [false]);
-});
-
-test("checkpoint projection preserves empty metadata and unsigned legacy messages", () => {
-  const input = history(call({ password: "fixture-old-value" }));
-  const result = invoke<{ output: unknown; unchangedInput: boolean; ownMetadata: boolean }>(`
-    const before = JSON.stringify(input);
-    const output = projectCheckpointToolMetadata(input);
-    return JSON.stringify({output, unchangedInput: before === JSON.stringify(input),
-      ownMetadata: Object.hasOwn(output[0].content[0], 'providerMetadata')});`, input);
-  assert.deepEqual(result.output, input);
-  assert.equal(result.unchangedInput, true);
-  assert.equal(result.ownMetadata, false);
-  const empty = history(call({}, { providerMetadata: {} }));
-  assert.deepEqual(invoke<unknown>("return JSON.stringify(projectCheckpointToolMetadata(input));", empty), empty);
-});
-
-test("actual checkpoint message validator agrees on optional tool metadata record shape", () => {
-  const accepts = (part: unknown) => invoke<boolean>("return JSON.stringify(isAgentMessage({role:'assistant',content:[input]}));", part);
-  assert.equal(accepts(call({})), true);
-  for (const providerMetadata of [{}, metadata, { arbitraryNamespace: { marker: "safe" } }]) {
-    assert.equal(accepts(call({}, { providerMetadata })), true);
-  }
-  for (const providerMetadata of [null, [], [metadata], "fixture", 7, true]) {
-    assert.equal(accepts({ ...call({}), providerMetadata }), false);
-  }
-  for (const message of [
-    { role: "user", content: "fixture" },
-    { role: "user", content: [{ type: "text", text: "fixture" }] },
-    history(call({}))[1],
-    { role: "assistant", content: [{ type: "reasoning", text: "fixture", providerMetadata: metadata }] },
-  ]) assert.equal(invoke<boolean>("return JSON.stringify(isAgentMessage(input));", message), true);
-});
-
-test("TurnStore save statically wires payload.messages to the pure projection", () => {
-  // Inspect syntax only: neither this class nor save/load/file APIs are evaluated.
-  const file = path.join(root, "src/session/turnStore.ts");
-  const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
-  const classes = source.statements.filter(ts.isClassDeclaration).filter(node => node.name?.text === "TurnStore");
-  assert.equal(classes.length, 1);
-  const saves = classes[0]!.members.filter(ts.isMethodDeclaration).filter(node => node.name.getText(source) === "save");
-  assert.equal(saves.length, 1);
-  const body = saves[0]!.body;
-  assert.ok(body);
-  const payloads = body.statements.filter(ts.isVariableStatement)
-    .flatMap(node => [...node.declarationList.declarations]).filter(node => node.name.getText(source) === "payload");
-  assert.equal(payloads.length, 1);
-  const initializer = payloads[0]!.initializer;
-  assert.ok(initializer && ts.isObjectLiteralExpression(initializer));
-  const fields = initializer.properties.filter(ts.isPropertyAssignment).filter(node => node.name.getText(source) === "messages");
-  assert.equal(fields.length, 1);
-  const projection = fields[0]!.initializer;
-  assert.ok(ts.isCallExpression(projection) && ts.isIdentifier(projection.expression));
-  assert.equal(projection.expression.text, "projectCheckpointToolMetadata");
-  assert.equal(projection.arguments.length, 1);
-  const browserProjection = projection.arguments[0]!;
-  assert.ok(ts.isCallExpression(browserProjection) && ts.isIdentifier(browserProjection.expression));
-  assert.equal(browserProjection.expression.text, "redactBrowserToolMessages");
-  assert.equal(browserProjection.arguments.length, 1);
-  assert.equal(browserProjection.arguments[0]!.getText(source), "messages");
-  const imports = source.statements.filter(ts.isImportDeclaration).filter(node =>
-    ts.isStringLiteral(node.moduleSpecifier) && node.moduleSpecifier.text === "./toolCallPersistence.js");
-  assert.equal(imports.length, 1);
-  const bindings = imports[0]!.importClause?.namedBindings;
-  assert.ok(bindings && ts.isNamedImports(bindings));
-  assert.ok(bindings.elements.some(item => item.name.text === "projectCheckpointToolMetadata" && !item.propertyName));
-});
-
 test("Gemini signed argument text follows browser and credential redaction", () => {
   for (const [name, args, raw] of [
     ["Inspect", { password: "fixture-value" }, '{ "password": "fixture-value" }'],
@@ -339,8 +239,5 @@ test("Gemini signed argument text follows browser and credential redaction", () 
     assert.ok(!Object.hasOwn(part, "geminiArgumentsJson"));
     assert.ok(!Object.hasOwn(part, "providerMetadata"));
     assert.doesNotMatch(JSON.stringify(part), /fixture-value/u);
-    const checkpoint = invoke<Message[]>("return JSON.stringify(projectCheckpointToolMetadata(input.map(message => message.role === 'assistant' ? {...message, content: message.content.map(redactBrowserToolCall)} : message)));", input);
-    assert.ok(!Object.hasOwn(checkpoint[0]!.content[0]!, "geminiArgumentsJson"));
-    assert.ok(!Object.hasOwn(checkpoint[0]!.content[0]!, "providerMetadata"));
   }
 });

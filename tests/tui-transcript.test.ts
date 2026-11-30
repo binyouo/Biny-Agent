@@ -58,6 +58,7 @@ import type { ContextStatus } from "../src/agent/context/types.js";
 import type { UsageSummary } from "../src/session/metadata.js";
 import { activitySummaryText } from "../src/runtime/activitySummary.js";
 import { modelThinkingOptions, selectedThinkingForModel } from "../src/tui/modelOptions.js";
+import type { ReasoningEffort } from "../src/config/schema.js";
 import {
   confirmedPermissionChoice,
   createPermissionPromptInteractionState,
@@ -227,12 +228,13 @@ function testTuiUserMessageSeparatesAttachmentMetadata(): void {
 
 function testDoubleCtrlCGuard(): void {
   assert.equal(isDoubleCtrlC(0, 100), false);
-  assert.equal(isDoubleCtrlC(1_000, 1_499), true);
-  assert.equal(isDoubleCtrlC(1_000, 1_500), false);
-  assert.equal(isDoubleCtrlC(1_000, 1_501), false);
+  // 双击退出窗口扩展至 1500ms，留出足够阅读“Ctrl+C 再按一次退出”并反应的时间。
+  assert.equal(isDoubleCtrlC(1_000, 2_499), true);
+  assert.equal(isDoubleCtrlC(1_000, 2_500), false);
+  assert.equal(isDoubleCtrlC(1_000, 2_501), false);
   assert.equal(ctrlCAction(0, 100), "cancel");
-  assert.equal(ctrlCAction(1_000, 1_499), "exit");
-  assert.equal(ctrlCAction(1_000, 1_500), "cancel");
+  assert.equal(ctrlCAction(1_000, 2_499), "exit");
+  assert.equal(ctrlCAction(1_000, 2_500), "cancel");
 }
 
 function testModelThinkingOptionsUseModelCapabilities(): void {
@@ -246,8 +248,12 @@ function testModelThinkingOptionsUseModelCapabilities(): void {
   assert.deepEqual(lunaOptions.map((option) => option.label), ["low", "medium", "high", "xhigh", "max"]);
   assert.equal(lunaOptions.every((option) => Object.keys(option).length === 2), true);
   assert.deepEqual(modelThinkingOptions({ efforts: [], thinkingLevelMap: {} }), []);
-  assert.equal(selectedThinkingForModel("deepseek", "off", { alias: "deepseek", defaultThinking: "high" }), "off");
-  assert.equal(selectedThinkingForModel("deepseek", "high", { alias: "other", defaultThinking: "max" }), "max");
+  const deepseekLevels = { efforts: ["high", "max"] as ReasoningEffort[], thinkingLevelMap: { off: "none", high: "high", max: "max" } };
+  assert.equal(selectedThinkingForModel("deepseek", "off", { alias: "deepseek", defaultThinking: "high", ...deepseekLevels }), "off");
+  // 换到其他模型沿用当前档位，不重置为该模型的默认档；不支持时向下投影。
+  assert.equal(selectedThinkingForModel("deepseek", "high", { alias: "other", defaultThinking: "max", ...deepseekLevels }), "high");
+  assert.equal(selectedThinkingForModel("deepseek", "xhigh", { alias: "other", defaultThinking: "max", efforts: ["high", "max"], thinkingLevelMap: { off: "none", minimal: "high", low: "high", medium: "high", high: "high", xhigh: "high", max: "max" } }), "high");
+  assert.equal(selectedThinkingForModel("deepseek", "high", { alias: "plain", defaultThinking: "off", efforts: [], thinkingLevelMap: { off: "none" } }), "off");
 }
 
 function testPermissionConfirmationContract(): void {

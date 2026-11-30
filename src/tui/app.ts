@@ -38,7 +38,7 @@ import type { SessionSummary } from "../session/events.js";
 import { readReportedCacheRates, type UsageSummary } from "../session/metadata.js";
 import { BinyEditor } from "./components/editor.js";
 import { ToolExecutionComponent } from "./components/messages.js";
-import { FooterComponent, StatusIndicatorComponent, WelcomeComponent, footerUsageFromBudget, type FooterData } from "./components/chrome.js";
+import { FooterComponent, StatusIndicatorComponent, WelcomeComponent, footerUsageFromBudget, shortSessionId, type FooterData } from "./components/chrome.js";
 import { CardComponent } from "./components/cards.js";
 import { PermissionDialog, SelectDialog } from "./components/dialogs.js";
 import { PendingAttachmentsComponent } from "./components/pendingAttachments.js";
@@ -81,8 +81,12 @@ export interface TuiExitSummary {
   sessionFile: string;
 }
 
-const TUI_SLASH_COMMANDS = slashCommandsForSurface("tui");
+const TUI_SLASH_COMMANDS = slashCommandsForSurface("tui").filter(
+  (command) => process.platform !== "linux" || command.name !== "/app"
+);
 const TUI_AUTOCOMPLETE_COMMANDS = TUI_SLASH_COMMANDS;
+const NON_HISTORY_COMMANDS = new Set(["/exit", "/quit", "/clear"]);
+const DESTRUCTIVE_AUTOCOMPLETE_COMMANDS = new Set(["/clear", "/exit", "/quit"]);
 const TUI_SHUTDOWN_DRAIN_MS = 1_500;
 
 interface ModelPresentation {
@@ -218,11 +222,23 @@ export class BinyTui {
     };
     this.ui.setFocus(this.editor);
     this.ui.addInputListener((data) => {
-      if (!this.overlay && this.editor.isShowingAutocomplete() && matchesKey(data, "enter") && /^\/\S*$/u.test(this.editor.getText())) {
-        // 先由框架补全当前选项；必填参数命令留在编辑器，其余同次 Enter 执行。
+      const rawText = this.editor.getText();
+      if (!this.overlay && this.editor.isShowingAutocomplete() && matchesKey(data, "enter") && /^\/\S*$/u.test(rawText)) {
+        const before = rawText.trim();
+        // 先由框架补全当前选项；裸 "/" 命中默认第一项 /clear 时打开命令选择器而非直接清屏，
+        // 其余从不完整前缀补全出的破坏性/退出命令或必填参数命令留在编辑器不立即执行。
         this.editor.handleInput("\t");
         const command = this.editor.getText().trim().split(/\s+/u)[0];
-        if (isSkillInvocationText(command ?? "") || TUI_SLASH_COMMANDS.find((entry) => entry.name === command)?.requiresArgs) {
+        if (before === "/" && command === "/clear") {
+          this.setEditorText("");
+          void this.submit("/");
+          return { consume: true };
+        }
+        if (
+          isSkillInvocationText(command ?? "")
+          || TUI_SLASH_COMMANDS.find((entry) => entry.name === command)?.requiresArgs
+          || (command && DESTRUCTIVE_AUTOCOMPLETE_COMMANDS.has(command) && before !== command)
+        ) {
           this.ui.requestRender();
           return { consume: true };
         }
@@ -568,9 +584,12 @@ export class BinyTui {
   submit(text: string, attachments = this.pendingAttachments): Promise<void> {
     const value = text.trim();
     if (isSlashCommandSubmission(value) && !isSkillInvocationText(value)) {
-      this.editor.addToHistory(value);
-      void appendInputHistory(this.workspaceRoot, value)
-        .catch((error) => this.notify(`写入输入历史失败：${describeError(error)}`));
+      const [cmdName = ""] = value.replace(/^\/+/, "/").split(/\s+/u);
+      if (!NON_HISTORY_COMMANDS.has(cmdName)) {
+        this.editor.addToHistory(value);
+        void appendInputHistory(this.workspaceRoot, value)
+          .catch((error) => this.notify(`写入输入历史失败：${describeError(error)}`));
+      }
       return this.handleSlashCommand(value).catch((error) => this.dispatch({ type: "error.message", message: describeError(error) }));
     }
     this.setPendingAttachments([]);
@@ -642,10 +661,42 @@ export class BinyTui {
   private handleGlobalKey(data: string): { consume?: boolean } | undefined {
     const busy = runtimeIsBusy(this.runtimeSnapshot);
 
-    // 连续两次 Ctrl+C 始终退出（弹层打开时也一样）；
-    // 单次 Ctrl+C 在弹层打开时交给弹层自己处理（选择器取消、查看器关闭），
-    // 避免「想退出却发现被弹层卡住」。
+    // 连续两次 Ctrl+C 退出；运行中首次 Ctrl+C 只打断任务而不武装退出，避免连按两次 Ctrl+C 误杀整个 TUI。
     if (matchesKey(data, "ctrl+c")) {
+      const now = Date.now();
+      if (this.overlay) {
+        if (ctrlCAction(this.lastCtrlCAt, now) === "exit") {
+          this.lastCtrlCAt = 0;
+          void this.exit();
+          return { consume: true };
+        }
+        this.lastCtrlCAt = now;
+        return undefined;
+      }
+      if (busy) {
+        this.lastCtrlCAt = 0;
+        this.dismissAutocomplete();
+        this.runtime?.cancelCurrentRun("interrupted");
+        return { consume: true };
+      }
+      const hasDraft = this.editor.getExpandedText().length > 0 || this.pendingAttachments.length > 0;
+      if (hasDraft) {
+        this.lastCtrlCAt = 0;
+        this.setEditorText("");
+        this.setPendingAttachments([]);
+        return { consume: true };
+      }
+      if (ctrlCAction(this.lastCtrlCAt, now) === "exit") {
+        this.lastCtrlCAt = 0;
+        void this.exit();
+      } else {
+        this.lastCtrlCAt = now;
+        this.status.showExitHint(ctrlCExitWindowMs);
+      }
+      return { consume: true };
+    }
+    if (matchesKey(data, "ctrl+d") && !this.overlay && !busy && !this.sessionWriterConflict
+      && this.editor.getExpandedText() === "" && this.pendingAttachments.length === 0) {
       const now = Date.now();
       if (ctrlCAction(this.lastCtrlCAt, now) === "exit") {
         this.lastCtrlCAt = 0;
@@ -653,22 +704,19 @@ export class BinyTui {
       } else {
         this.lastCtrlCAt = now;
         this.status.showExitHint(ctrlCExitWindowMs);
-        if (this.overlay) return undefined;
-        if (busy) {
-          this.dismissAutocomplete();
-          this.runtime?.cancelCurrentRun("interrupted");
-        } else {
-          this.setEditorText("");
-          this.setPendingAttachments([]);
-        }
       }
       return { consume: true };
     }
+    if (matchesKey(data, "ctrl+l") && !this.overlay) {
+      this.ui.requestRender(true);
+      return { consume: true };
+    }
     if (this.sessionWriterConflict) {
-      if (matchesKey(data, "enter") || data.toLowerCase() === "r") {
+      const lower = data.toLowerCase();
+      if (matchesKey(data, "enter") || lower === "r" || lower === "s" || lower === "n" || matchesKey(data, "escape")) {
         this.sessionWriterConflictView?.handleInput(data);
       }
-      // 冲突状态只允许 Retry 和退出，普通输入不能落入 Editor。
+      // 冲突状态只允许刷新与明确导航动作，普通输入不能落入隐藏的 Editor。
       return { consume: true };
     }
     // steer 消费的是编辑器内容，必须排在冲突遮罩之后，避免冲突期间改写已隐藏的编辑器。
@@ -692,16 +740,23 @@ export class BinyTui {
       if (removed) this.notify(`已移除附件：${removed.name}`);
       return { consume: true };
     }
-    // 权限弹层仍自行处理 Ctrl+O；主界面按历史顺序查看最近的工具或命令卡片。
+    // 权限弹层仍自行处理 Ctrl+O；主界面逆序寻找最近一个真正可展开的工具或命令卡片。
     if (matchesKey(data, "ctrl+o")) {
-      const item = [...this.state.transcript.committed, ...this.state.transcript.active]
-        .reverse().find((entry) => entry.kind === "tool" || entry.kind === "card");
-      const component = item ? this.chatContainer.componentFor(item.id) : undefined;
-      if (component instanceof CardComponent || component instanceof ToolExecutionComponent) {
-        this.dismissAutocomplete();
-        component.toggleDetails();
-        this.ui.requestRender();
-        return { consume: true };
+      const candidates = [...this.state.transcript.committed, ...this.state.transcript.active].reverse();
+      for (const item of candidates) {
+        if (item.kind !== "tool" && item.kind !== "card") continue;
+        const component = this.chatContainer.componentFor(item.id);
+        if (component instanceof ToolExecutionComponent) {
+          this.dismissAutocomplete();
+          component.toggleDetails();
+          this.ui.requestRender();
+          return { consume: true };
+        }
+        if (component instanceof CardComponent && component.toggleDetails()) {
+          this.dismissAutocomplete();
+          this.ui.requestRender();
+          return { consume: true };
+        }
       }
     }
     // Windows 终端通常把 Ctrl+V 留给文本粘贴，只用 Alt+V 读取图片剪贴板。
@@ -720,6 +775,10 @@ export class BinyTui {
     const sessionId = runtime.getSnapshot().info.sessionId;
     const text = this.editor.getExpandedText();
     if (!text.trim() && !this.pendingAttachments.length) return;
+    if (isSlashCommandSubmission(text.trim()) && !isSkillInvocationText(text.trim())) {
+      this.notify("斜杠命令不能通过 Ctrl+S 插话发送给模型，请按 Enter 执行或清空后输入指令。");
+      return;
+    }
     const prompt = text;
     const attachments = this.pendingAttachments;
     let inputTaken = false;
@@ -849,6 +908,7 @@ export class BinyTui {
     hint?: string;
     searchable?: boolean;
     onSelect: (item: SelectItem) => void;
+    onCancel?: () => void;
   }): void {
     const dialog = new SelectDialog({
       title: options.title,
@@ -861,7 +921,10 @@ export class BinyTui {
         this.closeOverlay();
         options.onSelect(item);
       },
-      onCancel: () => this.closeOverlay()
+      onCancel: () => {
+        this.closeOverlay();
+        options.onCancel?.();
+      }
     });
     this.showOverlay(dialog, { placement: "below_editor" });
   }
@@ -987,7 +1050,23 @@ export class BinyTui {
       return;
     }
 
-    if (command === "/exit") {
+    if (command === "/help") {
+      const shortcuts = [
+        "Enter                发送消息（运行中按 Enter 加入队列）",
+        "Shift+Enter / Ctrl+J 换行",
+        "Ctrl+S               运行中插话（补充本轮指令）",
+        "Esc                  中断当前运行 / 关闭弹层",
+        "Ctrl+O               展开/收起最近的工具或卡片详情",
+        process.platform === "win32" ? "Alt+V                粘贴剪贴板图片或文本" : "Ctrl+V               粘贴剪贴板图片或文本",
+        "Ctrl+L               刷新重绘终端界面",
+        "Ctrl+C (两次) / /exit 退出 Biny"
+      ].join("\n");
+      const commands = TUI_SLASH_COMMANDS.map((entry) => `${entry.name.padEnd(14)} ${entry.description}`).join("\n");
+      this.showCommandResult("Help", `快捷键：\n${shortcuts}\n\n命令（输入 / 打开交互选择器）：\n${commands}`, "/help");
+      return;
+    }
+
+    if (command === "/exit" || command === "/quit") {
       await this.exit();
       return;
     }
@@ -1204,7 +1283,7 @@ export class BinyTui {
     // 选择器只展示配置列表里勾选启用且可用的模型；一个都没有时给出明确提示，
     // 而不是弹一个空列表。
     if (pickerModels.length === 0) {
-      this.showCommandResult("Select model", "当前没有可用模型。请在桌面端设置 > 模型供应商中配置并启用模型，或检查连接的密钥/登录状态后重试。");
+      this.showCommandResult("Select model", "当前没有可用模型。请在桌面端设置 > 模型供应商中配置并启用模型，或在终端导出对应 API Key（如 DEEPSEEK_API_KEY / OPENAI_API_KEY）并使用 `biny provider add` / `biny doctor` 检查后重试。");
       return;
     }
     this.showSelect({
@@ -1313,6 +1392,9 @@ export class BinyTui {
       })),
       onSelect: (item) => {
         this.applyModel(alias, item.value as ThinkingSelection, model);
+      },
+      onCancel: () => {
+        void this.handleModelCommand([]);
       }
     });
   }
@@ -1513,7 +1595,7 @@ export class BinyTui {
         const view = tuiWorktreeView(status);
         return {
           value: status.sessionId,
-          label: `${status.sessionId.slice(0, 8)} · ${view.label}`,
+          label: `${shortSessionId(status.sessionId)} · ${view.label}`,
           description: view.detail
         };
       }),
@@ -1529,11 +1611,11 @@ export class BinyTui {
   private async showWorktreeActions(status: WorktreeStatusView): Promise<void> {
     const view = tuiWorktreeView(status);
     if (!view.actions.length) {
-      this.showCommandResult(`Worktree ${status.sessionId.slice(0, 8)}`, `${view.label}\n${view.detail}`);
+      this.showCommandResult(`Worktree ${shortSessionId(status.sessionId)}`, `${view.label}\n${view.detail}`);
       return;
     }
     this.showSelect({
-      title: `Worktree ${status.sessionId.slice(0, 8)}`,
+      title: `Worktree ${shortSessionId(status.sessionId)}`,
       hint: "↑↓ navigate · enter confirm · esc back",
       items: view.actions.map((action) => ({
         value: action,
@@ -1543,6 +1625,9 @@ export class BinyTui {
       onSelect: (item) => {
         void this.runWorktreeAction(status, item.value as TuiWorktreeAction)
           .catch((error: unknown) => this.notify(formatTuiWorktreeError(error)));
+      },
+      onCancel: () => {
+        void this.showWorktreePicker();
       }
     });
   }
@@ -1559,10 +1644,10 @@ export class BinyTui {
     try {
       if (action === "merge") {
         await runtime.worktreeMerge(status.sessionId, { strategy: "merge", deleteAfter: true });
-        this.notify(`Worktree ${status.sessionId.slice(0, 8)} merged and cleaned.`);
+        this.notify(`Worktree ${shortSessionId(status.sessionId)} merged and cleaned.`);
       } else {
         await runtime.worktreeRemove(status.sessionId, action === "remove-branch");
-        this.notify(`Worktree ${status.sessionId.slice(0, 8)} cleaned.`);
+        this.notify(`Worktree ${shortSessionId(status.sessionId)} cleaned.`);
       }
     } catch (error) {
       this.showCommandResult("Worktrees", formatTuiWorktreeError(error));
@@ -1593,6 +1678,7 @@ export class BinyTui {
     this.runtimeSnapshot = snapshot;
     this.permissionMode = snapshot.permissionMode;
     this.thinking = info.thinking;
+    this.editor.borderColor = theme.thinkingBorder(this.thinking);
     this.confirmedModel = modelPresentationFromInfo(info);
     this.clearSessionWriterConflict();
     this.chatContainer.reset();
@@ -1628,7 +1714,7 @@ export class BinyTui {
     });
     await this.refreshContextUsage();
     await this.refreshUsage();
-    this.notify(`已切换到 session ${sessionId.slice(0, 8)}。`);
+    this.notify(`已切换到 session ${shortSessionId(sessionId)}。`);
   }
 
   private async resumeSession(session: string): Promise<void> {
@@ -1648,6 +1734,10 @@ export class BinyTui {
   private async showSessionWriterConflict(conflict: SessionWriterConflictInfo): Promise<void> {
     const sessionId = conflict.sessionId;
     this.sessionWriterConflict = conflict;
+    if (this.sessionWriterConflictView) {
+      this.editorContainer.removeChild(this.sessionWriterConflictView);
+      this.sessionWriterConflictView = undefined;
+    }
     this.editorContainer.removeChild(this.pendingAttachmentsView);
     this.editorContainer.removeChild(this.editor);
     this.sessionWriterConflictView = new SessionWriterConflictComponent(
@@ -1656,13 +1746,27 @@ export class BinyTui {
         // resumeSession 会把非冲突错误重抛，回调里必须兜住，避免 unhandled rejection。
         void this.retrySessionWriterConflict()
           .catch((error: unknown) => this.notify(`恢复会话失败：${describeError(error)}`));
+      },
+      {
+        onSessions: () => {
+          this.clearSessionWriterConflict();
+          void this.submit("/sessions");
+        },
+        onNewSession: () => {
+          this.clearSessionWriterConflict();
+          void this.submit("/new");
+        },
+        onDismiss: () => {
+          this.clearSessionWriterConflict();
+        }
       }
     );
     this.editorContainer.addChild(this.sessionWriterConflictView);
     this.ui.setFocus(this.sessionWriterConflictView);
     this.chatContainer.reset();
     try {
-      const stored = await readStoredSessionEvents(this.workspaceRoot, sessionId);
+      const root = this.runtime?.persistenceRoot ?? this.workspaceRoot;
+      const stored = await readStoredSessionEvents(root, sessionId);
       this.dispatch({
         type: "transcript.replaced",
         viewingSessionId: sessionId,
@@ -1750,9 +1854,9 @@ function editorSubmissionUndo(editor: Editor): { clear(): void } {
   return undo as { clear(): void };
 }
 
-const ctrlCExitWindowMs = 500;
+const ctrlCExitWindowMs = 1_500;
 
-/** 判断两次 Ctrl+C 是否处于 500ms 退出窗口内。 */
+/** 判断两次 Ctrl+C 是否处于 1500ms 退出窗口内。 */
 export function isDoubleCtrlC(lastCtrlCAt: number, now: number): boolean {
   return lastCtrlCAt > 0 && now >= lastCtrlCAt && now - lastCtrlCAt < ctrlCExitWindowMs;
 }
@@ -1782,7 +1886,8 @@ async function drainRuntimeBeforeExit(runtime: RuntimeHostClient, sessionId?: st
 }
 
 function sessionLabel(summary: SessionSummary, nowMs: number): string {
-  return `${summary.fileName.replace(/\.jsonl$/, "")} · ${formatSessionAge(summary.updatedAt, nowMs)}`;
+  const id = summary.fileName.replace(/\.jsonl$/, "");
+  return `${shortSessionId(id) ?? id} · ${formatSessionAge(summary.updatedAt, nowMs)}`;
 }
 
 function runtimeSessionLabel(summary: {
@@ -1797,7 +1902,7 @@ function runtimeSessionLabel(summary: {
       : summary.snapshot.state.pendingPermission
         ? "permission"
         : "running";
-  return `${summary.primary ? "●" : "○"} ${summary.sessionId.slice(0, 8)} · ${state}${isolated ? " · worktree" : ""}`;
+  return `${summary.primary ? "●" : "○"} ${shortSessionId(summary.sessionId) ?? summary.sessionId.slice(0, 8)} · ${state}${isolated ? " · worktree" : ""}`;
 }
 
 function resolveWorktreeStatus(statuses: readonly WorktreeStatusView[], requestedSession: string): WorktreeStatusView | undefined {
@@ -1871,9 +1976,13 @@ export function memoryPolicyOptionForOverride(
 
 export function runtimeStatus(snapshot: InteractiveRuntimeSnapshot | undefined): TuiStatus {
   if (!snapshot || snapshot.state.kind === "idle") return "idle";
-  // 模型切换、会话恢复和内存整理等 maintenance 不是 Agent 工作回合，
-  // 状态行保持空闲留白，不展示 Working 或耗时。
-  if (snapshot.state.kind !== "runs") return "idle";
+  if (snapshot.state.kind === "maintenance") {
+    // 模型切换、恢复和草稿读取等瞬时操作不闪 Working；长耗时压缩/工具维护展示运行态，避免空白假死。
+    const op = snapshot.state.operation;
+    return op === "switch_model" || op === "resume" || op === "draft" || op === "refresh_model" || op === "model_catalog"
+      ? "idle"
+      : "running";
+  }
   if (snapshot.state.pendingPermission) return "waiting_permission";
   return snapshot.state.activeRun.status === "thinking" ? "thinking" : "running";
 }

@@ -1,6 +1,6 @@
-/** Pure tool-call metadata projection shared by canonical history and checkpoints. */
+/** Pure tool-call metadata projection for canonical history. */
 import { isDeepStrictEqual } from "node:util";
-import type { AgentMessage, AgentToolCallContent } from "../agent/core/types.js";
+import type { AgentToolCallContent } from "../agent/core/types.js";
 import { redactSensitiveValue } from "../utils/secrets.js";
 
 function matchesWireArguments(raw: string, args: Record<string, unknown>): boolean {
@@ -25,20 +25,4 @@ export function redactToolCallForPersistence(call: AgentToolCallContent): AgentT
   const unchanged = metadata !== undefined && sameArgs && (geminiArgumentsJson === undefined || safeWire)
     && isDeepStrictEqual(metadata, providerMetadata);
   return { ...content, arguments: args, ...(safeWire ? { geminiArgumentsJson } : {}), ...(unchanged ? { providerMetadata: metadata } : {}) };
-}
-
-/** Checkpoints retain private payloads and only replay wire data that survived redaction. */
-export function projectCheckpointToolMetadata(messages: readonly AgentMessage[]): AgentMessage[] {
-  return messages.map((message) => {
-    if (message.role !== "assistant") return message;
-    return {
-      ...message,
-      content: message.content.map((part) => {
-        if (part.type !== "toolCall" || (part.providerMetadata === undefined && part.geminiArgumentsJson === undefined)) return part;
-        const { providerMetadata: _originalMetadata, geminiArgumentsJson: _originalArguments, ...content } = part;
-        const { providerMetadata, geminiArgumentsJson } = redactToolCallForPersistence(part);
-        return { ...content, ...(geminiArgumentsJson === undefined ? {} : { geminiArgumentsJson }), ...(providerMetadata === undefined ? {} : { providerMetadata }) };
-      })
-    };
-  });
 }

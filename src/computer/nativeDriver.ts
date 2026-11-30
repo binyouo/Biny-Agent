@@ -143,7 +143,7 @@ export class NativeProcessDriver implements ComputerDriver {
     this.idleTimeout = options.idleTimeoutMs ?? idleTimeoutMs;
     this.requestTimeout = options.requestTimeoutMs ?? requestTimeoutMs;
     this.socketPath = path.join(
-      options.socketDir ?? path.join(os.homedir(), "Library", "Application Support", "alma"),
+      options.socketDir ?? path.join(os.homedir(), "Library", "Application Support", "biny"),
       `biny-computer-use-${socketKeyFor(this.binaryPath)}.sock`
     );
   }
@@ -588,14 +588,15 @@ export class NativeProcessDriver implements ComputerDriver {
     return await this.capturePreview({ pid: target });
   }
 
-  /** 纯像素帧源；没有目标时截屏，有目标时不能扩大捕获范围。 */
-  async capturePreview(target?: { pid: number; windowId?: string }, signal?: AbortSignal): Promise<DriverReply> {
+  /** 纯像素帧源；没有目标时截屏，有目标时不能扩大捕获范围。options 控制最长边与 JPEG 质量。 */
+  async capturePreview(target?: { pid: number; windowId?: string }, signal?: AbortSignal, options: { maxWidth?: number; quality?: number } = {}): Promise<DriverReply> {
     signal?.throwIfAborted();
     const out = path.join(os.tmpdir(), `biny-cu-preview-${crypto.randomUUID()}.jpg`);
     try {
       // 系统捕获不能取消，等待回执后再释放帧泵槽位并删除文件；取消只阻止发布。
       const reply = await this.call("shot_display", {
-        out, pid: target?.pid, window_id: target?.windowId === undefined ? undefined : Number(target.windowId)
+        out, pid: target?.pid, window_id: target?.windowId === undefined ? undefined : Number(target.windowId),
+        max_width: options.maxWidth, quality: options.quality
       });
       signal?.throwIfAborted();
       const image = this.readImage(out);

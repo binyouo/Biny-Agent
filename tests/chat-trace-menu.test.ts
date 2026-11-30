@@ -35,7 +35,7 @@ test("上下文菜单支持键盘展开、显示真实清单并用 Escape 收起
     assert.match(button.textContent!, /2 个技能/u);
     assert.deepEqual([...panel.querySelectorAll('[data-skill-name]')].map(item => item.textContent), ["references", "review"]);
     assert.equal(panel.querySelector('[data-skill-name="broken"]'), null);
-    assert.doesNotMatch(panel.textContent!, /技能调用/u);
+    assert.doesNotMatch(panel.textContent!, /调用技能/u);
     assert.match(panel.textContent!, /记忆召回/u);
     assert.match(panel.textContent!, /向量索引尚未建立/u);
     assert.match(panel.textContent!, /配置嵌入模型并重建索引/u);

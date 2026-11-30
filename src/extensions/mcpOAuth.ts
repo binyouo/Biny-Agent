@@ -8,7 +8,7 @@ import { SSEClientTransport } from "@modelcontextprotocol/sdk/client/sse.js";
 import { OAuthTokensSchema, type OAuthTokens, type OAuthClientInformationMixed, type OAuthClientMetadata } from "@modelcontextprotocol/sdk/shared/auth.js";
 import { createCredentialStore, type CredentialStore } from "../config/credentials.js";
 import type { McpServerConfig } from "../config/schema.js";
-import { getSharedProxyAwareFetch } from "../network/proxyFetch.js";
+import { getSharedNonBrowserFetch } from "../network/proxyFetch.js";
 
 interface OAuthRecord {
   client?: OAuthClientInformationMixed;
@@ -138,7 +138,7 @@ interface PendingLogin {
 export class McpOAuthLogins {
   private readonly pending = new Map<string, PendingLogin>();
   private disposed = false;
-  constructor(private readonly store: CredentialStore = createCredentialStore(), private readonly fetcher: typeof fetch = getSharedProxyAwareFetch()) {}
+  constructor(private readonly store: CredentialStore = createCredentialStore(), private readonly fetcher: typeof fetch = getSharedNonBrowserFetch()) {}
 
   async start(config: McpServerConfig): Promise<McpOAuthLogin> {
     if (this.disposed) throw new Error("MCP 登录服务已关闭。");

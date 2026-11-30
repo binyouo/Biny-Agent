@@ -4,16 +4,17 @@ import type { Command } from "commander";
 import { connectOrSpawnRuntimeHost, connectRuntimeHost } from "../../runtime/RuntimeHost.js";
 import { createRemotePeerApi } from "../../remote/api.js";
 import { generateConnectCode } from "../../remote/crypto.js";
-import { remotePairingUrl, remoteRelayUrl } from "../../remote/address.js";
+import { binyRelayOrigin, remotePairingUrl, remoteRelayUrl } from "../../remote/address.js";
 import { runRemoteTunnel } from "../../remote/tunnel.js";
+import { updateSessionCatalogMetadata } from "../../session/catalog.js";
 
 export function registerRemoteCommands(program: Command, workspaceRoot: string, wrap: (action: () => Promise<void>) => () => Promise<void>): void {
   const remote = program.command("remote").description("Connect a native mobile client through an encrypted relay");
   remote.command("run").description("Keep encrypted phone access open for the current workspace; Ctrl+C revokes this pairing")
-    .requiredOption("--relay <origin>", "self-hosted HTTPS relay origin")
+    .option("--relay <origin>", `HTTPS relay origin (default: the Biny relay, ${binyRelayOrigin})`)
     .option("--json", "print one pairing record; connection status goes to stderr")
-    .action((options: { relay: string; json?: boolean }) => wrap(async () => {
-      const relay = remoteRelayUrl(options.relay).origin;
+    .action((options: { relay?: string; json?: boolean }) => wrap(async () => {
+      const relay = remoteRelayUrl(options.relay ?? binyRelayOrigin).origin;
       const code = generateConnectCode();
       const pairingUrl = remotePairingUrl(relay, code);
       const controller = new AbortController();
@@ -34,7 +35,8 @@ export function registerRemoteCommands(program: Command, workspaceRoot: string, 
               if (!attached) throw new Error("Runtime Host is unavailable.");
               await attached.waitForReady();
               return { workspaceRoot, client: attached };
-            }
+            },
+            pinSession: async (_projectId, sessionId, pinned) => { await updateSessionCatalogMetadata(workspaceRoot, sessionId, { pinned }); }
           }, emit),
           onStatus(status) {
             if (status === "connected" && !announced) {

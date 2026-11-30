@@ -426,7 +426,7 @@ for (const mode of ["ordinary-exit", "signal-termination", "hard-timeout"] as co
   });
 }
 
-await test("observation: pending permission has running/unknown ledger despite no admitted dispatch", { timeout: 5_000 }, async () => {
+await test("a builtin call awaiting permission stays durably not_started, so a crash there recovers as never run", { timeout: 5_000 }, async () => {
   const f = await fixture({ permission: "ask" });
   const entered = deferred();
   const release = deferred();
@@ -438,12 +438,67 @@ await test("observation: pending permission has running/unknown ledger despite n
     await entered.promise;
     const facts = await f.facts();
     assert.deepEqual(f.calls, []);
-    assert.deepEqual(states(facts, id), ["not_started", "running"]);
+    assert.deepEqual(states(facts, id), ["not_started"]);
     const replay = replaySessionEvents(facts, { sessionId: f.recorder.sessionId });
-    assert.equal(replay.recoveredToolResults[0]?.executionStatus, "unknown");
+    assert.equal(replay.recoveredToolResults[0]?.executionStatus, "cancelled");
+    const plan = resolveContinuationPlan({ sessionId: f.recorder.sessionId, turnId: "turn", prompt: "Mock ledger investigation",
+      messages: [{ role: "user", content: "Mock ledger investigation" }], completedSteps: 1, updatedAt: new Date().toISOString() }, replay, 4);
+    assert.equal(plan.action, "continue", "an unapproved builtin call must not block resume as an unknown side effect");
     const verifier = recoverTaskCheckExecution(facts, f.recorder.sessionId, input);
-    assert.equal(verifier.action, "execute", "verifier's may-have-dispatched excludes running, unlike general replay");
+    assert.equal(verifier.action, "execute");
   } finally { release.resolve(); await pending; await f.close(); }
+});
+
+await test("an external call awaiting permission stays unknown because its resolveExecution may already have run", { timeout: 5_000 }, async () => {
+  const f = await fixture({ permission: "ask", source: "plugin" });
+  const entered = deferred();
+  const release = deferred();
+  f.context.confirmPermission = async () => { entered.resolve(); await release.promise; return { approved: false, message: "Mock review complete." }; };
+  const pending = f.tool("denied_fixture").execute("external-pending", {});
+  try {
+    await entered.promise;
+    const facts = await f.facts();
+    assert.deepEqual(f.calls, []);
+    assert.deepEqual(states(facts, "external-pending"), ["not_started", "running"]);
+    assert.equal(replaySessionEvents(facts, { sessionId: f.recorder.sessionId }).recoveredToolResults[0]?.executionStatus, "unknown");
+  } finally { release.resolve(); await pending; await f.close(); }
+});
+
+await test("a builtin call is durably running before its beforeTool hook, so a crash during the hook stays unknown", { timeout: 5_000 }, async () => {
+  const gate = deferred();
+  const entered = deferred();
+  const f = await fixture({ hookGate: gate, hookEntered: entered });
+  try {
+    const pending = f.tool("denied_fixture").execute("hook-in-progress", {});
+    await entered.promise;
+    const facts = await f.facts();
+    assert.deepEqual(f.calls, []);
+    assert.deepEqual(states(facts, "hook-in-progress"), ["not_started", "running"]);
+    assert.equal(replaySessionEvents(facts, { sessionId: f.recorder.sessionId }).recoveredToolResults[0]?.executionStatus, "unknown");
+    gate.resolve();
+    await pending;
+  } finally { gate.resolve(); await f.close(); }
+});
+
+await test("cancelling a builtin call while it awaits permission records no cancel_requested before the terminal state", { timeout: 5_000 }, async () => {
+  const f = await fixture({ permission: "ask" });
+  const entered = deferred();
+  const controller = new AbortController();
+  f.context.confirmPermission = async () => {
+    entered.resolve();
+    return await new Promise((_, reject) => controller.signal.addEventListener("abort", () => reject(controller.signal.reason), { once: true }));
+  };
+  try {
+    const pending = f.tool("denied_fixture").execute("cancelled-approval", {}, controller.signal);
+    await entered.promise;
+    controller.abort(new Error("Mock user stop."));
+    await pending;
+    const facts = await f.facts();
+    assert.deepEqual(f.calls, []);
+    assert.deepEqual(states(facts, "cancelled-approval"), ["not_started", "cancelled"]);
+    assert.equal(result(facts, "cancelled-approval").executionStatus, "cancelled");
+    assert.doesNotThrow(() => f.coordinator.assertCanContinue());
+  } finally { controller.abort(); await f.close(); }
 });
 
 await test("observation: afterTool hook still runs following an ordinary beforeTool veto", { timeout: 5_000 }, async () => {

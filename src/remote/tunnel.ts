@@ -11,7 +11,10 @@ interface TunnelOptions {
   relay: string;
   code: string;
   registrationKey?: string;
-  createPeer(emit: (value: unknown) => void): RemotePeerApi;
+  /** 中继侧显示的主机名称。 */
+  name?: string;
+  /** close 主动关闭该通道，供主机移除设备时断开在线连接。 */
+  createPeer(emit: (value: unknown) => void, close: () => void): RemotePeerApi;
   onStatus?(status: "connected" | "reconnecting"): void;
   onPeerCount?(count: number): void;
 }
@@ -29,6 +32,11 @@ interface Peer {
 const envelope = z.object({ t: z.string(), id: z.string().min(1).max(128).optional(), path: z.string().max(4096).optional(), s: z.string().max(1_600_000).optional() }).passthrough();
 const terminalCodes = new Set([4000, 4002, 4003, 4401]);
 
+/** 中继拒绝注册（令牌缺失或无效）；调用方据此提示更换令牌，而不是反复重连。 */
+export class RelayRegistrationRejectedError extends Error {
+  constructor() { super("Relay registration was rejected. Check the relay registration key or token."); }
+}
+
 export async function runRemoteTunnel(options: TunnelOptions, signal: AbortSignal): Promise<void> {
   const url = remoteRelayUrl(options.relay);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
@@ -39,7 +47,8 @@ export async function runRemoteTunnel(options: TunnelOptions, signal: AbortSigna
   while (!signal.aborted) {
     const result = await connect(url, tokenHash, options, signal);
     if (signal.aborted) return;
-    if (terminalCodes.has(result.code)) throw new Error(result.code === 4000 ? "Remote pairing is already registered elsewhere. Restart with a new connect code." : "Relay registration was rejected. Check the relay registration key or token.");
+    if (result.code === 4000) throw new Error("Remote pairing is already registered elsewhere. Restart with a new connect code.");
+    if (terminalCodes.has(result.code)) throw new RelayRegistrationRejectedError();
     attempts = result.registered ? 0 : attempts + 1;
     options.onStatus?.("reconnecting");
     try { await delay(Math.min(30_000, 1000 * 2 ** Math.min(attempts, 5)), undefined, { signal }); }
@@ -96,7 +105,7 @@ async function connect(url: URL, tokenHash: string, options: TunnelOptions, sign
   if (signal.aborted) stop();
   socket.on("pong", () => { alive = true; });
   socket.on("error", () => undefined);
-  socket.on("open", () => send({ t: "register", tokenHash, name: "Biny", key: options.registrationKey, proto: 1 }));
+  socket.on("open", () => send({ t: "register", tokenHash, name: options.name ?? "Biny", key: options.registrationKey, proto: 1 }));
   socket.on("message", (data, binary) => {
     try {
       if (binary) throw new Error("Unexpected binary relay frame.");
@@ -128,7 +137,7 @@ async function connect(url: URL, tokenHash: string, options: TunnelOptions, sign
           peer.cipher = accepted.cipher;
           clearTimeout(peer.timer);
           send({ t: "wmsg", id, s: JSON.stringify(accepted.welcome) });
-          peer.api = options.createPeer(value => encryptedSend(id, peer, value));
+          peer.api = options.createPeer(value => encryptedSend(id, peer, value), () => closePeer(id, peer));
           options.onPeerCount?.([...peers.values()].filter(value => value.api).length);
           return;
         }

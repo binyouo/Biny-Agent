@@ -24,10 +24,9 @@ async function fixture(t: TestContext) {
   for (const [index, id] of ["a", "b"].entries()) await recorder.recordAndFlush({ type: "tool_result", tool: "native_probe", toolCallId: id,
     sequence: index + 1, operationId: `operation-${id}`, executionStatus: "succeeded", result: `${id}-durable` });
   const source = await readSessionEventsForBackfill(recorder.filePath, 0);
-  const replay = replaySessionEvents(source.events, { sessionId: "proof" });
   const highWater = recorder.runtimeHighWater();
   assert.ok(highWater);
-  await new TurnStore(root, "proof").save("inspect", "system", replay.messages, 1, undefined, undefined, undefined, highWater, "owner");
+  await new TurnStore(root, "proof").save("inspect", "system", 1, undefined, undefined, undefined, highWater, "owner");
   recorder.setRuntimeContext({ runId: "continuation", turnId: "owner" });
   const input = { ownerTurnId: "owner", expectedRuntimeHighWater: highWater, sourcePrefix: { byteLength: source.byteLength, sha256: source.contentHash } };
   return { root, recorder, source, early, input };
@@ -147,7 +146,7 @@ test("a deselected same-owner latest user is ineligible, not a successful empty 
   const replay = replaySessionEvents(source.events, { sessionId: "proof" });
   const highWater = f.recorder.runtimeHighWater();
   assert.ok(highWater);
-  await new TurnStore(f.root, "proof").save("other branch", "system", replay.messages, 1, undefined, undefined, undefined, highWater, "owner");
+  await new TurnStore(f.root, "proof").save("other branch", "system", 1, undefined, undefined, undefined, highWater, "owner");
   const input = { ownerTurnId: "owner", expectedRuntimeHighWater: highWater, sourcePrefix: { byteLength: source.byteLength, sha256: source.contentHash } };
   assert.equal(recoveryMaterializationPlan(source.events, replay, "owner").eligible, false);
   await assert.rejects(f.recorder.materializeRecoveredToolSuffix(input), /active conversation branch/u);
@@ -194,7 +193,7 @@ test("undefined native result body is rejected before writing any canonical memb
   await writeFile(f.recorder.filePath, events.map(event => JSON.stringify(event)).join("\n") + "\n");
   const source = await readSessionEventsForBackfill(f.recorder.filePath, 0);
   f.input.sourcePrefix = { byteLength: source.byteLength, sha256: source.contentHash };
-  await new TurnStore(f.root, "proof").save("inspect", "system", [{ role: "user", content: "inspect" }], 1, undefined, undefined, undefined, f.input.expectedRuntimeHighWater, "owner");
+  await new TurnStore(f.root, "proof").save("inspect", "system", 1, undefined, undefined, undefined, f.input.expectedRuntimeHighWater, "owner");
   const before = await readFile(f.recorder.filePath, "utf8");
   await assert.rejects(f.recorder.materializeRecoveredToolSuffix(f.input), /no valid durable text body/u);
   assert.equal(await readFile(f.recorder.filePath, "utf8"), before);

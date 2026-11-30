@@ -6,6 +6,7 @@ import test from "node:test";
 import { configSchema, defaultConfig } from "../src/config/schema.js";
 import { acpConfigSchema } from "../src/acp/config.js";
 import { loadSubagentDefinitions } from "../src/extensions/agents.js";
+import { currentProjectTrustMaterial, recordProjectTrust } from "../src/config/projectTrust.js";
 import { createCommandRuntime } from "../src/runtime/CommandRuntime.js";
 import { PermissionManager } from "../src/permission/PermissionManager.js";
 
@@ -28,6 +29,8 @@ test("named ACP worker uses its own model, persists a child result and never res
   try {
     const definitions = await loadSubagentDefinitions({ workspaceRoot: root, projectPaths: [".biny/agents"], globalRoot: path.join(root, "empty") });
     assert.equal((definitions[0] as unknown as { runtime: string }).runtime, "acp");
+    // 项目定义自选外部 runtime，需要用户先信任当前内容。
+    await recordProjectTrust(root, await currentProjectTrustMaterial(root, [".biny/agents"]));
     runtime = await createCommandRuntime(root, { configStore: { load: async () => configSchema.parse(config), save: async () => undefined } });
     const record = runtime.taskRuns.create({ sessionId: runtime.agent.getInfo().sessionId, task: { prompt: "finite inspection", agent: "coder", communication: true } });
     const result = await (await runtime.startTaskRun(record.taskRunId)).completion;

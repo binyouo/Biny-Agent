@@ -226,9 +226,9 @@ async function setupFixture(resources: Resources, restore: Array<() => void>) {
   const key = async (value: string): Promise<void> => {
     await React.act(async () => { input.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: value })); });
   };
-  const request = async (query: string, kind: LocalReferenceKind = "file", projectId = "p"): Promise<Request> => {
+  const request = async (query: string, kind: LocalReferenceKind | "all" = "file", projectId = "p"): Promise<Request> => {
     for (let attempt = 0; attempt < 100; attempt += 1) {
-      const found = [...requests].reverse().find(item => item.query === query && item.kind === kind && item.projectId === projectId);
+      const found = [...requests].reverse().find(item => item.query === query && item.kind === (kind === "all" ? undefined : kind) && item.projectId === projectId);
       if (found) return found;
       await React.act(async () => { await delay(10); });
     }
@@ -302,7 +302,7 @@ test("a changed query removes the old pointer target; current pointer selection 
     await f.resolve(await f.request("beta"), [BETA]);
     await f.click(f.document.querySelector<HTMLElement>('[role="option"]')!);
     await f.submit();
-    assert.deepEqual(f.inspected, [BETA.uri]);
+    assert.deepEqual(f.inspected, []);
     assert.deepEqual(f.sends, ["@[beta.ts](biny://file/beta.ts)"]);
   });
 });
@@ -377,8 +377,44 @@ test("same completion in another project cannot retain the old project's result"
     await f.resolve(await f.request("alpha", "file", "other"), [other]);
     await f.key("Tab");
     await f.submit();
-    assert.deepEqual(f.inspected, [other.uri]);
+    assert.deepEqual(f.inspected, []);
     assert.deepEqual(f.sends, ["@[alpha.ts](biny://file/other/alpha.ts)"]);
+  });
+});
+
+test("inline completion distinguishes same-name files and inserts the selected URI without leaving the draft", async t => {
+  await withFixture(t, async f => {
+    await f.edit("帮我看看 @readme");
+    await f.resolve(await f.request("readme", "all"), [
+      { ...ALPHA, label: "README.md", uri: "biny://file/README.md" },
+      { ...BETA, label: "docs/README.md", uri: "biny://file/docs/README.md" }
+    ]);
+    assert.deepEqual(f.options(), ["README.md", "README.md"]);
+    const rows = f.document.querySelectorAll('[role="option"]');
+    assert.match(rows[0]!.textContent!, /项目根目录/u);
+    assert.match(rows[1]!.textContent!, /docs\//u);
+    await f.key("ArrowDown"); await f.key("Enter");
+    assert.deepEqual(f.inspected, []);
+    assert.equal(f.input.value, "帮我看看 @README.md ");
+    assert.equal(f.document.activeElement, f.input);
+    await f.edit(`${f.input.value}里的步骤`);
+    await f.submit();
+    assert.deepEqual(f.sends, ["帮我看看 @[README.md](biny://file/docs/README.md) 里的步骤"]);
+  });
+});
+
+test("bare @ waits for objects, and a type-like query selects the matching object first", async t => {
+  await withFixture(t, async f => {
+    await f.edit("@"); await f.key("Enter");
+    assert.equal(f.input.value, "@");
+    assert.deepEqual(f.sends, []);
+    await f.edit("@fil");
+    await f.resolve(await f.request("fil", "all"), [{ ...ALPHA, label: "file.ts", uri: "biny://file/file.ts" }]);
+    const rows = f.document.querySelectorAll('[role="option"]');
+    assert.equal(rows.length, 2);
+    assert.match(rows[1]!.textContent!, /文件/u);
+    await f.key("Enter");
+    assert.equal(f.input.value, "@file.ts ");
   });
 });
 

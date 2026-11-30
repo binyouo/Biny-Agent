@@ -67,6 +67,7 @@ const memoryMetadataSchema = z.object({
   expiresAt: z.string().optional(),
   activitySource: z.string().optional(),
   activitySessionId: z.string().optional(),
+  workspaceId: z.string().optional(),
   originAnchors: z.array(z.object({
     messageId: z.string(), sentAt: z.string(), timeZone: z.string()
   })).optional()
@@ -363,6 +364,7 @@ export class MemoryStorage {
         threadId: patch.threadId ?? existing.threadId,
         messageId: patch.messageId ?? existing.messageId,
         userId: patch.userId ?? existing.userId,
+        workspaceId: existing.workspaceId,
         activitySource: existing.activitySource,
         activitySessionId: existing.activitySessionId,
         originAnchors: patch.originAnchors ?? existing.originAnchors,
@@ -989,6 +991,7 @@ function memoryFromRow(row: MemoryDbRow, readEntry = createStoredMemoryEntry): M
     expiresAt: metadata.expiresAt,
     activitySource: metadata.activitySource,
     activitySessionId: metadata.activitySessionId,
+    workspaceId: metadata.workspaceId,
     originAnchors: metadata.originAnchors,
     metadataExtra: Object.fromEntries(Object.entries(metadata).filter(([key]) => !memoryMetadataKnownKeys.has(key))),
     threadId: optionalString(row.thread_id),
@@ -1127,13 +1130,14 @@ function memoryMetadata(entry: MemoryEntry): string {
     expiresAt: entry.expiresAt,
     activitySource: entry.activitySource,
     activitySessionId: entry.activitySessionId,
+    workspaceId: entry.workspaceId,
     originAnchors: entry.originAnchors
   });
 }
 
 const memoryMetadataKnownKeys = new Set([
   "source", "tags", "rationale", "importance", "durability", "expiresAt",
-  "activitySource", "activitySessionId", "originAnchors", "accessCount", "lastAccessedAt"
+  "activitySource", "activitySessionId", "workspaceId", "originAnchors", "accessCount", "lastAccessedAt"
 ]);
 
 function insertSleepRun(database: DatabaseSync, run: MemorySleepRun): void {

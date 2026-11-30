@@ -398,7 +398,8 @@ async function testMemoryMetadataProjectionRecovery(): Promise<void> {
     const message = recorder.record({ type: "agent_message", message: { role: "assistant", content: [{ type: "text", text: "Complete" }] } });
     assert.ok("messageId" in message && message.messageId);
     const metadata = { memoryExtracted: true, memoryExtractedAt: "2026-09-06T00:00:00.000Z", createdMemories: [{ id: "memory-1", content: "A durable preference", type: "created" }] };
-    assert.throws(() => recorder.record({ type: "message_metadata", messageId: message.messageId, metadata }), /injected projection write failure/u);
+    // 投影只在 fsync 之后写，失败不会抛给写入事实的调用方。
+    recorder.record({ type: "message_metadata", messageId: message.messageId, metadata });
     await recorder.close();
     // 投影写入异常不抹掉已追加的事实，重新打开时应补齐而非生成新事件身份。
     const update = (await readSessionEvents(recorder.filePath)).find((event) => event.type === "message_metadata");

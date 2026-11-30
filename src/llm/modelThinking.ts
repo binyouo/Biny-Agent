@@ -24,7 +24,7 @@ export function modelThinkingSelections(model: ModelThinkingSelectionSource): Th
   ];
 }
 
-/** 新模型不支持当前档位时优先投影到等价/最近的代表档位，再回退到模型默认值；不支持 thinking 时返回 undefined。 */
+/** 新模型不支持当前档位时投影到原生值等价、或不高于它的最近档位，再回退到模型默认值；不支持 thinking 时返回 undefined。 */
 export function thinkingSelectionForModel(
   current: ThinkingSelection,
   model: Pick<ModelThinkingSelectionSource, "efforts"> & { defaultThinking: ThinkingSelection; thinkingLevelMap?: ThinkingLevelMap }
@@ -32,7 +32,7 @@ export function thinkingSelectionForModel(
   if (!model.efforts.length) return undefined;
   if (current === "off" && model.thinkingLevelMap?.off !== undefined && model.thinkingLevelMap.off !== null) return "off";
   if (model.efforts.includes(current as ReasoningEffort)) return current;
-  // 档位列表已按原生值去重；换模型后旧档位可能未声明，按原生值/位置投影而不是跳到默认档。
+  // 档位列表已按原生值去重；换模型后旧档位可能未声明，向下投影而不是跳到默认档，避免静默多花推理预算。
   if (current !== "off" && model.thinkingLevelMap) {
     const equivalent = projectThinkingSelectionToModel(model.thinkingLevelMap, model.efforts, current);
     if (equivalent) return equivalent;

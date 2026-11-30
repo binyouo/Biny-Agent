@@ -4,7 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import type { AgentToolCallContent } from "../src/agent/core/types.js";
 import { SessionRecorder } from "../src/session/recorder.js";
-import { ensureAgentDirs } from "../src/session/store.js";
+import { agentDir, ensureAgentDirs } from "../src/session/store.js";
 import { TurnStore } from "../src/session/turnStore.js";
 
 const root = await mkdtemp(path.join(os.tmpdir(), "biny-browser-sensitive-redaction-"));
@@ -96,52 +96,12 @@ try {
   assert.match(session, /ordinary browser input/u);
   assert.equal((JSON.parse(session.trim().split("\n")[0]!) as { args: { text: string } }).args.text, "[redacted]");
 
-  const turnStore = new TurnStore(root, "browser-sensitive-redaction");
-  await turnStore.save("continue", undefined, [{ role: "assistant", content: [
-    ...["BrowserDialogRespond", "BrowserDialogAutoReply"].map((name, index) => ({
-      type: "toolCall" as const,
-      id: `checkpoint-${String(index)}`,
-      name,
-      arguments: name === "BrowserDialogRespond"
-        ? { action: "accept", text: `private-prompt-reply-${String(index)}` }
-        : { action: "arm", behavior: "accept", text: `private-prompt-reply-${String(index)}` }
-    })),
-    { type: "toolCall", id: "clipboard-write", name: "BrowserClipboardWrite", arguments: { text: clipboardText } },
-    { type: "toolCall", id: "cdp-write", name: "BrowserCDP", arguments: { method: "Network.setCookie", params: { name: "sid", value: cdpParameter } } },
-    { type: "toolCall", id: "relay-eval-write", name: "ChromeRelayEval", arguments: { browserId: "browser", tabId: 7, code: relayCode } },
-    { type: "toolCall", id: "ordinary", name: "BrowserType", arguments: { value: ordinaryText } }
-  ] }, {
-    role: "toolResult", toolCallId: "clipboard-read", toolName: "BrowserClipboardRead", content: [
-      { type: "text", text: clipboardText }, { type: "image", mimeType: "image/jpeg", data: clipboardImage }
-    ]
-  }, {
-    role: "toolResult", toolCallId: "cdp-result", toolName: "BrowserCDP", content: [
-      { type: "text", text: JSON.stringify({ cookies: [{ name: "sid", value: cdpParameter }] }) }
-    ], details: { cookies: [{ name: "sid", value: cdpParameter }] }
-  }, {
-    role: "toolResult", toolCallId: "relay-eval-result", toolName: "ChromeRelayEval", content: [
-      { type: "text", text: JSON.stringify({ value: relayValue }) }
-    ], details: { value: relayValue }
-  }], 1);
-  const checkpoint = await turnStore.load();
-  assert.ok(checkpoint);
-  assert.doesNotMatch(JSON.stringify(checkpoint.messages), /private-prompt-reply-/u);
-  assert.doesNotMatch(JSON.stringify(checkpoint.messages), /private-system-clipboard-value/u);
-  assert.doesNotMatch(JSON.stringify(checkpoint.messages), /private-cdp-parameter/u);
-  assert.doesNotMatch(JSON.stringify(checkpoint.messages), /private-relay-expression|private-relay-page-value/u);
-  assert.equal(JSON.stringify(checkpoint.messages).includes(clipboardImage), false);
-  assert.match(JSON.stringify(checkpoint.messages), /ordinary browser input/u);
-
-  await turnStore.save("continue", undefined, [{ role: "assistant", content: signedCalls }], 1);
-  const signedCheckpoint = await turnStore.load();
-  assert.ok(signedCheckpoint);
-  const assistant = signedCheckpoint.messages[0];
-  assert.ok(assistant?.role === "assistant");
-  for (const part of assistant.content) {
-    assert.ok(part.type === "toolCall");
-    assert.deepEqual(part.providerMetadata, part.name === "BrowserType" ? { google: { thoughtSignature: "opaque-call-signature" } } : undefined);
-  }
-  assert.doesNotMatch(JSON.stringify(signedCheckpoint.messages), /private-signed-dialog|private-system-clipboard-value|private-cdp-parameter|private-relay-expression/u);
+  // 回合断点只记指针与元数据，不保存会话内容；浏览器私有数据只会以脱敏形式出现在 JSONL 中。
+  await new TurnStore(root, "browser-sensitive-redaction").save("continue", undefined, 1);
+  const checkpointFile = await readFile(path.join(agentDir(root), "turns", "browser-sensitive-redaction.json"), "utf8");
+  assert.equal("messages" in (JSON.parse(checkpointFile) as { turn: Record<string, unknown> }).turn, false);
+  assert.doesNotMatch(checkpointFile, /private-|ordinary browser input/u);
+  assert.equal(checkpointFile.includes(clipboardImage), false);
   assert.equal(signedCalls[0]?.arguments.text, "private-signed-dialog");
   assert.deepEqual(signedCalls[0]?.providerMetadata, { google: { thoughtSignature: "opaque-call-signature" } });
 } finally {

@@ -5,7 +5,7 @@
  * 获取模型设置，项目覆盖由 workspaceRoot 决定。
  */
 import path from "node:path";
-import { CONFIG_FILE, applyProjectSettings, loadConfig, saveConfig, type ConfigPathOptions } from "./loader.js";
+import { CONFIG_FILE, applyProjectSettings, loadConfig, loadEffectiveProjectSettings, saveConfig, type ConfigPathOptions } from "./loader.js";
 import {
   applyStoredCredentials,
   CREDENTIAL_TRANSACTION_JOURNAL,
@@ -26,7 +26,6 @@ import {
   withGlobalConfigWriteLock,
   type VersionedConfigSnapshot
 } from "./versioned.js";
-import { loadProjectSettings } from "./projectSettings.js";
 import { globalConfigDir } from "./paths.js";
 
 const configUpdateMaxAttempts = 3;
@@ -161,7 +160,7 @@ export class FileConfigStore implements AgentConfigStore {
   private async saveUnlocked(config: AgentConfig, workspaceRoot: string, deferredFor?: string): Promise<void> {
     const previous = await this.loadUnlocked(workspaceRoot);
     if (deferredFor !== undefined) {
-      const effective = applyProjectSettings(config, await loadProjectSettings(workspaceRoot));
+      const effective = applyProjectSettings(config, await loadEffectiveProjectSettings(workspaceRoot, this.pathOptions));
       // 外层恢复只持有有效 before 快照，无法还原被项目遮住的全局旧值；在写入前拒绝。
       if (configDocumentRevision(effective) !== configDocumentRevision(config)) {
         throw new Error("延迟配置事务不能修改被项目设置覆盖的字段；请使用全局配置视图修改。");

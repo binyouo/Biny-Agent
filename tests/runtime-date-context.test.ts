@@ -10,7 +10,6 @@ import { WorkspaceContext } from "../src/agent/context/WorkspaceContext.js";
 import { estimateMessageTokens, estimateTokens } from "../src/agent/context/tokenUsage.js";
 import type { AgentMessage, AgentModel } from "../src/agent/core/types.js";
 import { buildPromptBundle, appendRuntimeDateContext, stripTransientTurnContext } from "../src/agent/prompts.js";
-import { TurnStore } from "../src/session/turnStore.js";
 
 test("date reservation survives auxiliary-context omission and the request counts the appended message", async t => {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-date-budget-"));
@@ -93,23 +92,6 @@ test("timezone changes and backwards dates append without changing earlier entri
   assert.equal(messages.length, 3);
   assert.deepEqual(messages.slice(0, 2), prefix);
   assert.match(String(messages[2]!.content), /2026-10-08/u);
-});
-
-test("checkpoint persistence keeps date provenance and resumes without duplicate dates", async t => {
-  const root = await mkdtemp(path.join(os.tmpdir(), "biny-date-checkpoint-"));
-  t.after(async () => { await rm(root, { recursive: true, force: true }); });
-  const messages: AgentMessage[] = [{ role: "user", content: "keep working" }];
-  const now = new Date("2026-10-09T12:00:00Z");
-  appendRuntimeDateContext(messages, now);
-  await new TurnStore(root, "date-checkpoint").save("keep working", "stable system", messages, 0);
-  const restored = await new TurnStore(root, "date-checkpoint").load();
-  assert.ok(restored);
-  appendRuntimeDateContext(restored.messages, now);
-  assert.deepEqual(restored.messages, messages);
-  appendRuntimeDateContext(restored.messages, new Date("2026-10-10T12:00:00Z"));
-  assert.equal(restored.messages.length, 3);
-  assert.deepEqual(restored.messages.slice(0, 2), messages);
-  assert.equal(restored.systemPrompt, "stable system");
 });
 
 for (const truncated of [false, true]) {

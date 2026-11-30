@@ -235,7 +235,7 @@ await withFixture(async fixture => {
   await until(() => fixture.admitEntered);
   const turns = new TurnStore(fixture.root, "recovery-admission");
   const requiredAction = "Inspect the unknown side effect before starting another turn.";
-  await turns.save("human request", undefined, [{ role: "user", content: "human request" }], 0, undefined, {
+  await turns.save("human request", undefined, 0, undefined, {
     status: "blocked", stopReason: "blocked", summary: "The tool outcome is unknown.",
     blockedReason: "unsafe_action_required", requiredAction
   });

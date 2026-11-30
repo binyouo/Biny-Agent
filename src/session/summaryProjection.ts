@@ -1,4 +1,4 @@
-import { promises as fs } from "node:fs";
+import { lstatSync, promises as fs } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { projectSessionsDir } from "../config/paths.js";
@@ -48,7 +48,10 @@ export async function openSessionSummaryProjection(workspaceRoot: string, create
         try {
           if (pending.size) {
             db.exec("BEGIN IMMEDIATE");
-            for (const [fileName, state] of pending) write.run(fileName, state.fingerprint, state.summary);
+            for (const [fileName, state] of pending) {
+              const current = lstatSync(path.join(root, fileName), { throwIfNoEntry: false });
+              if (current?.isFile() && fingerprintKey(current) === state.fingerprint) write.run(fileName, state.fingerprint, state.summary);
+            }
             db.exec("COMMIT");
           }
         } catch { /* 发布失败不影响由原始 JSONL 校验得到的列表。 */ }

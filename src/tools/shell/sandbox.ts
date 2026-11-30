@@ -70,7 +70,7 @@ export function buildSeatbeltProfile(workspaceRoot: string, options: SandboxOpti
       "(deny appleevent-send)",
       "(deny hid-control)",
       '(deny mach-lookup (global-name "com.apple.windowserver.active") (global-name "com.apple.coreservices.appleevents") (global-name-regex "^com[.]apple[.]axserver.*$"))',
-      '(deny network-outbound (remote unix-socket (regex ".*/(biny|alma)-computer-use[^/]*[.]sock$")))'
+      '(deny network-outbound (remote unix-socket (regex ".*/biny-computer-use[^/]*[.]sock$")))'
     ] : []),
     // 放在允许规则之后，显式拒绝优先于工作区、缓存和临时目录的写入授权。
     ...denied.patterns
@@ -91,11 +91,15 @@ export function sandboxCommand(
   options: SandboxOptions,
   environment: { platform: NodeJS.Platform; home: string; temporaryDirectory: string }
 ): SandboxedCommand {
-  if (options.mode === "off" && options.allowNetwork && !options.denyPaths?.length && options.allowDesktopControl !== false) {
+  const requested = options.mode !== "off" || !options.allowNetwork || options.allowDesktopControl === false;
+  if (!requested && !options.denyPaths?.length) {
     return { command, applied: false, reason: "sandbox is disabled and no path or network restrictions are configured" };
   }
   if (environment.platform !== "darwin") {
-    throw new Error(`Cannot enforce command sandbox restrictions on ${environment.platform}; command was not started.`);
+    // 显式要求的沙箱无法强制时拒绝执行。denyPaths 是权限策略：文件类工具照常拦截，
+    // 这里只能如实告知它约束不到 shell，不能让默认策略把命令执行整体禁用。
+    if (requested) throw new Error(`Cannot enforce command sandbox restrictions on ${environment.platform}; command was not started.`);
+    return { command, applied: false, reason: `denied paths cannot be enforced for shell commands on ${environment.platform}` };
   }
   const profile = buildSeatbeltProfile(workspaceRoot, options, environment);
   return {

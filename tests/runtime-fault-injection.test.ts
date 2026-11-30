@@ -199,10 +199,6 @@ async function testCanonicalFaultBoundaries(): Promise<void> {
     await store.save(
       "write once",
       undefined,
-      [
-        { role: "user", content: "write once" },
-        { role: "assistant", content: [{ type: "toolCall", id: "call-write", name: "Write", arguments: { path: "target.txt", content: "new" } }] }
-      ],
       1,
       undefined,
       undefined,

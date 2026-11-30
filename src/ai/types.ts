@@ -4,10 +4,11 @@
  * provider 定义、模型能力、上下文预算和模型目录条目的形状都在这里，`src/ai` 内各文件
  * 以及调用方都以这些类型为契约。
  */
+import type { ReasoningNamespace } from "./providerRules.js";
 import type { ModelApiBackend, ModelCompatibility, ModelPricing, ModelProvider, ProviderConfig, ReasoningEffort, ThinkingLevelMap } from "../config/schema.js";
 
 export type AiProtocol = "anthropic" | "openai-compatible";
-export type AiAuthMode = "api-key" | "oauth-bearer";
+export type AiAuthMode = "api-key" | "bearer" | "oauth-bearer";
 export type ProviderEmbeddingWire = "openai-compatible" | "google-generative-ai";
 
 /** Provider 对 embedding 的显式 wire 声明；聊天模型目录不能代替这项能力。 */
@@ -95,7 +96,7 @@ export interface ProviderDefinition {
   /** 模型目录可以与聊天请求使用不同的鉴权要求；公开 /models 端点可设为 false。 */
   modelsRequiresApiKey?: boolean;
   authModes: AiAuthMode[];
-  reasoningProtocol?: "deepseek" | "openai" | "google" | "anthropic" | "alibaba" | "moonshotai";
+  reasoningProtocol?: ReasoningNamespace;
   embedding?: ProviderEmbeddingDefinition;
   modelDefaults?: ProviderModelDefaults;
   fetchModels?: (context: {

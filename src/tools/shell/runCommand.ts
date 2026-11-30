@@ -161,7 +161,7 @@ export function createRunCommandTool(
     capability: "shell.execute",
     risk: "execute",
     resolveExecution(args) {
-      if (options.controlledComputerUse && /(?:^|[;&|\n])\s*(?:[\w-]+=\S+\s+)*(?:(?:env|command|exec)\s+)*(?:["']?[^\s"';&|]*\/)?["']?(?:biny|alma)["']?\s+(?:cu\b|computer\s+mcp\b)/iu.test(args.command)) {
+      if (options.controlledComputerUse && /(?:^|[;&|\n])\s*(?:[\w-]+=\S+\s+)*(?:(?:env|command|exec)\s+)*(?:["']?[^\s"';&|]*\/)?["']?biny["']?\s+(?:cu\b|computer\s+mcp\b)/iu.test(args.command)) {
         throw new Error("computer_shell_bypass_refused: use Computer Use MCP tools with current session ownership, observation and approval; Shell is not a desktop-control fallback.");
       }
       if (args.background === true && !managedProcesses) throw new Error("Background Bash is unavailable in this runtime.");
@@ -202,6 +202,7 @@ export function createRunCommandTool(
               const process = await managedProcesses!.start({
                 command: sandboxed.command,
                 displayCommand: args.command,
+                description: args.description?.trim() || undefined,
                 cwd,
                 url: args.url,
                 readiness: args.readiness,

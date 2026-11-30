@@ -19,6 +19,7 @@ import type { AgentAttachment } from "../AgentSession.js";
 import type { PersonalizationMetadata } from "../../session/metadata.js";
 import { canonicalToolSchemaHash, type PromptEpochReason } from "../../llm/promptCache.js";
 import type { MemoryRecallReport } from "./memoryTypes.js";
+import { memoryVisibleInWorkspace } from "./memoryFormat.js";
 import type { SemanticMemoryRetriever } from "./SemanticMemoryRetriever.js";
 import type { PromptBundle } from "../prompts.js";
 import { retainEmotionHistory } from "./emotionHistory.js";
@@ -119,7 +120,9 @@ export class ContextMemory {
     private readonly getModelRequestContext: () => ModelRequestContext | undefined = () => undefined,
     private readonly memoryRetriever?: SemanticMemoryRetriever,
     private readonly allowActivity: () => boolean = () => true,
-    private readonly perfTimingRoot?: string
+    private readonly perfTimingRoot?: string,
+    /** 自动召回只取全局事实和该工作区的事实。 */
+    private readonly memoryWorkspaceId?: string
   ) {
     this.resolveBudget = getBudgetLimits ?? (() => ({
       contextWindow: maxTokens,
@@ -862,8 +865,9 @@ export class ContextMemory {
         maxChars: memoryRecallMaxChars,
         signal,
         automatic: true,
-        // Session 尚无可信 actor ID；自动注入只允许共享事实，不能泄露显式归属其他用户的事实。
-        allowEntry: (entry) => entry.userId === undefined && (this.allowActivity() || !isActivityMemory(entry))
+        // Session 尚无可信 actor ID；自动注入只允许共享事实，不能泄露显式归属其他用户或其他工作区的事实。
+        allowEntry: (entry) => entry.userId === undefined && memoryVisibleInWorkspace(entry, this.memoryWorkspaceId)
+          && (this.allowActivity() || !isActivityMemory(entry))
       });
       return {
         matches: result.matches.map((match) => ({

@@ -39,9 +39,13 @@ import type {
   RuntimeOperation
 } from "./agentEvents.js";
 import { reduceInteractiveRunState } from "./agentEvents.js";
+import { toBackgroundProcessSnapshot } from "./ManagedProcessService.js";
+import { type BrowserDecision, decisionFromText, isComparisonRequest, repairDecisionText } from "../agent/browserDecision.js";
+import { BrowserDecisionStore } from "./BrowserDecisionStore.js";
 import { perfNow, recordPerfPhase } from "../observability/perfTiming.js";
 
 export interface SubmittedAgentRun {
+  userAdmission?: Promise<void>;
   runId: string;
   messageId: string;
   completion: Promise<AgentRunOutcome>;
@@ -52,6 +56,7 @@ export interface SubmittedAgentRun {
  * `runId`/`messageId`，客户端不需要先等待一轮 RPC 才能更新界面。
  */
 export interface RuntimeRequestIds {
+  browserChoices?: boolean;
   /** 只有能展示并回答结构化问题的客户端才启用。 */
   allowUserInput?: boolean;
   runId?: string;
@@ -92,6 +97,8 @@ export interface InteractiveAgentHost {
 /** Desktop、TUI 和 Unix socket 客户端共享的最小交互运行时形状。 */
 export interface InteractiveRuntimeHandle {
   submitPrompt(input: string, attachments?: AgentAttachment[], requestIds?: RuntimeRequestIds, promptContext?: string, capabilitySelection?: AgentCapabilitySelection, modelRoute?: "tool", fastMode?: boolean): SubmittedAgentRun;
+  /** 客户端用户输入：先投递暂停保留的排队消息，再接上本次输入。自动化与目标回合仍走 submitPrompt。 */
+  submitUserPrompt?(input: string, attachments?: AgentAttachment[], requestIds?: RuntimeRequestIds, promptContext?: string, capabilitySelection?: AgentCapabilitySelection, modelRoute?: "tool", fastMode?: boolean): SubmittedAgentRun;
   /** Host 内部目标推进回合，不生成可见用户输入。 */
   submitFollowupTurn?(requestIds: RuntimeRequestIds): SubmittedAgentRun;
   /** Host 内部监督回合：输入只进入本轮上下文，不写成新的 user_message。 */
@@ -135,6 +142,9 @@ interface BackgroundOperation {
 }
 
 interface AgentRun extends ActiveRunSnapshot {
+  browserChoices: boolean;
+  decision?: BrowserDecision;
+  userAdmission?: Promise<void>;
   allowUserInput: boolean;
   turnId: string;
   startedAtMs: number;
@@ -164,6 +174,7 @@ interface ActiveTool {
 }
 
 interface RuntimeQueuedMessage {
+  browserChoices?: boolean;
   messageId: string;
   input: string;
   attachments: AgentAttachment[];
@@ -194,6 +205,8 @@ export class InteractiveAgentRuntime {
   private activeExecution: { run: AgentRun; controller: AbortController; completion: Promise<AgentRunOutcome> } | undefined;
   /** 待发送消息只属于当前 Runtime；退出应用或重建 Runtime 后不恢复。 */
   private queuedMessages: RuntimeQueuedMessage[] = [];
+  /** 暂停时保留队列的那一轮；空闲时手动发送队列沿用它的会话、能力与快速模式。 */
+  private heldQueueRun: AgentRun | undefined;
   private queuedMessageStartCompletion: Promise<void> | undefined;
   private sendQueuedMessagesWithoutDelay = false;
   private activeOperation: { controller?: AbortController; completion: Promise<void> } | undefined;
@@ -204,6 +217,7 @@ export class InteractiveAgentRuntime {
   private readonly shutdownDrainMs: number;
   private resourceChangeUnsubscribe: (() => void) | undefined;
   private goalChangeUnsubscribe: (() => void) | undefined;
+  private processChangeUnsubscribe: (() => void) | undefined;
   private goalSessionId: string | undefined;
   private goalSnapshot: InteractiveRuntimeSnapshot["sessionGoal"];
 
@@ -222,6 +236,9 @@ export class InteractiveAgentRuntime {
       if (this.closed || this.snapshotInfo().sessionId !== sessionId) return;
       this.goalSessionId = undefined;
       this.publishSnapshot();
+    });
+    this.processChangeUnsubscribe = commandRuntime.managedProcesses?.subscribe?.(() => {
+      if (!this.closed) this.publishSnapshot();
     });
     // Recipe 检测在回合终态之后 fire-and-forget；宿主在这里把通知转成 host event，
     // 经 wireRuntimeEvents 广播到各个界面。sessionId 回调时现取，避免沿用装配期快照。
@@ -270,6 +287,33 @@ export class InteractiveAgentRuntime {
     return this.startRun(input, attachments, false, requestIds, undefined, promptContext, capabilitySelection, false, false, false, modelRoute, fastMode);
   }
 
+  submitUserPrompt(
+    input: string,
+    attachments: AgentAttachment[] = [],
+    requestIds?: RuntimeRequestIds,
+    promptContext?: string,
+    capabilitySelection?: AgentCapabilitySelection,
+    modelRoute?: "tool",
+    fastMode?: boolean
+  ): SubmittedAgentRun {
+    // 暂停保留（或刚结束、尚未调度）的排队消息先于新消息投递：新消息不插队，旧队列也不会在其后另起一轮。
+    const held = this.activeExecution ? [] : this.queuedMessages;
+    if (!held.length) return this.submitPrompt(input, attachments, requestIds, promptContext, capabilitySelection, modelRoute, fastMode);
+    this.queuedMessages = [];
+    const merged = [...held.map((item) => item.input), input].filter((content) => content.trim()).join("\n\n");
+    try {
+      const submitted = this.startRun(merged, [...held.flatMap((item) => item.attachments), ...attachments], false, requestIds, undefined,
+        promptContext, capabilitySelection, false, false, false, modelRoute, fastMode);
+      this.heldQueueRun = undefined;
+      return submitted;
+    } catch (error) {
+      this.queuedMessages = [...held, ...this.queuedMessages];
+      throw error;
+    } finally {
+      this.publishSnapshot();
+    }
+  }
+
   submitFollowupTurn(requestIds: RuntimeRequestIds): SubmittedAgentRun {
     return this.startRun("继续推进当前会话目标，按完整目标逐项核对当前事实与完成证据。", [], false, requestIds, undefined, undefined, undefined, true);
   }
@@ -310,14 +354,16 @@ export class InteractiveAgentRuntime {
     const messageId = requestIds?.messageId ?? randomUUID();
     if (delivery === "steer") {
       await this.commandRuntime.agent.queueSteering(messageId, input, attachments);
+      if (this.activeExecution?.run === run) this.emit({ ...this.eventBase(run), type: "steering.accepted", messageId, content: redactSecrets(input) });
     } else {
       this.queuedMessages.push({
+        browserChoices: requestIds?.browserChoices,
         messageId,
         input,
         attachments: attachments.map((attachment) => ({ ...attachment }))
       });
     }
-    this.publishSnapshot();
+    if (delivery === "queue") this.publishSnapshot();
     return { runId: run.runId, messageId, delivery };
   }
 
@@ -350,12 +396,14 @@ export class InteractiveAgentRuntime {
   }
 
   async steerQueuedRunMessage(messageId: string): Promise<void> {
+    const run = this.activeExecution?.run;
     const index = this.queuedMessages.findIndex((item) => item.messageId === messageId);
     const item = this.queuedMessages[index];
     if (!item || index < 0) throw new Error("Queued message is no longer pending.");
     this.queuedMessages.splice(index, 1);
     try {
       await this.commandRuntime.agent.queueSteering(item.messageId, item.input, item.attachments);
+      if (run && this.activeExecution?.run === run) this.emit({ ...this.eventBase(run), type: "steering.accepted", messageId, content: redactSecrets(item.input) });
     } catch (error) {
       this.queuedMessages.splice(Math.min(index, this.queuedMessages.length), 0, item);
       throw error;
@@ -368,6 +416,13 @@ export class InteractiveAgentRuntime {
     if (!this.queuedMessages.length) return;
     const run = this.activeExecution?.run;
     const completion = this.activeExecution?.completion;
+    const held = this.heldQueueRun;
+    if (!run && held && this.state.kind === "idle") {
+      // 暂停后没有可停止的运行，按原顺序直接作为新一轮发送。
+      if (this.getInfo().sessionId !== held.sessionId) throw new Error("Queued messages belong to another session.");
+      this.startQueuedMessageRun(held, true);
+      return;
+    }
     this.sendQueuedMessagesWithoutDelay = true;
     if (!run || !completion || !this.cancelRun(run.runId, "replaced")) {
       this.sendQueuedMessagesWithoutDelay = false;
@@ -424,7 +479,7 @@ export class InteractiveAgentRuntime {
     this.queuedMessageStartCompletion = completion;
   }
 
-  private startQueuedMessageRun(previousRun: AgentRun): void {
+  private startQueuedMessageRun(previousRun: AgentRun, throwOnFailure = false): void {
     if (this.closed || !this.queuedMessages.length) return;
     const queued = this.queuedMessages;
     this.queuedMessages = [];
@@ -435,7 +490,7 @@ export class InteractiveAgentRuntime {
         input || "请分析这些附件。",
         attachments,
         false,
-        { parentRunId: previousRun.runId, continuationSource: "message_queue", allowUserInput: previousRun.allowUserInput },
+        { parentRunId: previousRun.runId, continuationSource: "message_queue", allowUserInput: previousRun.allowUserInput, browserChoices: queued.every(item => item.browserChoices) },
         undefined,
         undefined,
         previousRun.capabilitySelection,
@@ -445,12 +500,15 @@ export class InteractiveAgentRuntime {
         undefined,
         previousRun.fastMode
       );
+      this.heldQueueRun = undefined;
     } catch (error) {
       // 新一轮尚未成功受理时保留队列，避免资源未就绪等同步失败直接吞掉用户输入。
       this.queuedMessages = [...queued, ...this.queuedMessages];
+      if (throwOnFailure) throw error;
       this.commandRuntime.agent.recordError(error);
+    } finally {
+      this.publishSnapshot();
     }
-    this.publishSnapshot();
   }
 
   async continueInterruptedTurn(): Promise<AgentRunOutcome | undefined> {
@@ -506,6 +564,7 @@ export class InteractiveAgentRuntime {
     const messageId = requestIds?.messageId ?? randomUUID();
     const startedAtMs = Date.now();
     const run: AgentRun = {
+      browserChoices: requestIds?.browserChoices === true,
       allowUserInput: requestIds?.allowUserInput === true,
       sessionId,
       runId,
@@ -599,9 +658,10 @@ export class InteractiveAgentRuntime {
         if (this.activeExecution === active) this.activeExecution = undefined;
         // 关闭暂停不能被队列收尾重新启动；等用户明确继续后再调度。
         if (cancellationReason(controller.signal) !== "paused") this.scheduleQueuedMessageRun(run);
+        else if (this.queuedMessages.length) this.heldQueueRun = run;
         this.releaseSessionLeaseIfIdle();
       }).then(resolveCompletion, rejectCompletion);
-    return { runId, messageId, completion };
+    return { runId, messageId, completion, userAdmission: run.userAdmission };
   }
 
   cancelCurrentRun(reason: AgentTurnCancellationReason): void {
@@ -883,6 +943,10 @@ export class InteractiveAgentRuntime {
       this.goalSnapshot = goal ? { objective: goal.objective, status: goal.status } : undefined;
       this.goalSessionId = info.sessionId;
     }
+    const processes = this.closed ? [] : (this.commandRuntime.managedProcesses?.listSync?.() ?? []);
+    const backgroundProcesses = processes.length > 0
+      ? processes.map(toBackgroundProcessSnapshot)
+      : undefined;
     return {
       revision: this.revision,
       info,
@@ -890,7 +954,8 @@ export class InteractiveAgentRuntime {
       state: cloneRunState(this.state),
       queuedMessages: this.queuedMessageSnapshots(),
       resourceReadiness: this.commandRuntime.resourceSnapshot?.(),
-      sessionGoal: this.goalSnapshot ? { ...this.goalSnapshot } : undefined
+      sessionGoal: this.goalSnapshot ? { ...this.goalSnapshot } : undefined,
+      backgroundProcesses
     };
   }
 
@@ -951,6 +1016,8 @@ export class InteractiveAgentRuntime {
     this.commandRuntimeClosePromise ??= Promise.resolve().then(async () => {
       this.goalChangeUnsubscribe?.();
       this.goalChangeUnsubscribe = undefined;
+      this.processChangeUnsubscribe?.();
+      this.processChangeUnsubscribe = undefined;
       try {
         await this.commandRuntime.close();
       } finally {
@@ -1240,7 +1307,7 @@ export class InteractiveAgentRuntime {
     // 错误都不会留下只有 UI 占位而没有 canonical user_message 的回合。
     const replacingUserMessage = run.replaceUserMessageId !== undefined && run.replacementUserMessageId !== undefined;
     if (!run.continuation && !run.emptyTurn && !run.supervision && (run.retryOfMessageId === undefined || replacingUserMessage) && typeof agent.admitUserMessage === "function") {
-      await agent.admitUserMessage(run.input, {
+      run.userAdmission = agent.admitUserMessage(run.input, {
         runId: run.runId,
         turnId: run.turnId,
         messageId: replacingUserMessage ? run.replacementUserMessageId ?? run.messageId : run.messageId,
@@ -1249,6 +1316,7 @@ export class InteractiveAgentRuntime {
         replacementUserMessageId: replacingUserMessage ? run.replacementUserMessageId : undefined,
         source: run.source
       });
+      await run.userAdmission;
     }
     // message.user 也会把时间线切到 running；必须和 run.started 一样晚于 durable admission。
     if (!run.supervision && !run.continuation && !run.emptyTurn && run.retryOfMessageId === undefined) {
@@ -1293,8 +1361,9 @@ export class InteractiveAgentRuntime {
       // 首批事件是前台时间线进入运行态的信号；账本落盘属于后台持久化，不能阻挡用户消息先展示。
       this.runtimeAuthority?.markRunRunning(run.runId, run.startedAt);
       // Skill/MCP 清单已在 admission 时固定；慢速刷新只影响下一回合，不挡当前首个模型请求。
+      const browserChoices = run.browserChoices && !run.source && !run.supervision && !run.emptyTurn;
       this.commandRuntime.setUserInputRun?.(run.allowUserInput && run.source === undefined && !run.supervision
-        ? { sessionId: run.sessionId, runId: run.runId } : undefined);
+        ? { sessionId: run.sessionId, runId: run.runId } : undefined, browserChoices ? decision => { run.decision = decision; } : undefined);
       recordPerfPhase("runtime.executeRun.pre", executePerfStartedAt, { runId: run.runId, sessionId: run.sessionId }, this.commandRuntime.workspaceRoot);
       let turn: AgentTurnOutcome | undefined;
       // 所有交互共用 AgentSession 的同一条回合执行链路。
@@ -1304,6 +1373,7 @@ export class InteractiveAgentRuntime {
         abortSignal: signal,
         confirmPermission: async (request: AgentPermissionEventRequest) => await this.waitForPermission(run, request),
         attachments: run.attachments,
+        browserChoices,
         promptContext: run.promptContext,
         capabilitySelection: run.capabilitySelection,
         fastMode: run.fastMode,
@@ -1395,9 +1465,21 @@ export class InteractiveAgentRuntime {
       finishReason: turn.finishReason,
       steps: turn.steps
     });
+    let browserDecisionReady = false;
+    if (run.browserChoices && this.runtimeAuthority) {
+      const decision = run.decision ?? decisionFromText(turn.output) ?? (isComparisonRequest(run.input) ? repairDecisionText(turn.output) : undefined);
+      if (decision) {
+        try {
+          new BrowserDecisionStore(this.runtimeAuthority.databaseHandle(), run.sessionId).offer(run.runId, decision);
+          browserDecisionReady = true;
+          await this.commandRuntime.agent.recordBrowserDecision(run.messageId, run.runId, run.turnId);
+        } catch (error) { this.commandRuntime.agent.recordError(error); }
+      }
+    }
     this.emit({
       ...this.eventBase(run),
       type: "run.completed",
+      browserDecisionReady: browserDecisionReady || undefined,
       durationMs,
       stopReason: turn.stopReason,
       finishReason: turn.finishReason,

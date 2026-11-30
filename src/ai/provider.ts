@@ -6,6 +6,8 @@
  */
 import type { ModelProvider, ProviderConfig } from "../config/schema.js";
 import { builtinProviderModels } from "./builtinModels.js";
+import { primaryAccessPath } from "./providerAccess.js";
+import { canonicalProviderType } from "./providerRules.js";
 import type { ModelCatalogEntry, ProviderDefinition, ProviderModelDefaults } from "./types.js";
 
 export interface ProviderRegistration {
@@ -52,25 +54,25 @@ export class ProviderDefinitionRegistry {
  */
 const definitions: ProviderDefinition[] = [
   definition("acp", undefined, undefined, { requiresApiKey: false, modelDefaults: { capabilities: { tools: true, streaming: true } } }),
-  definition("anthropic", "https://api.anthropic.com", "ANTHROPIC_API_KEY", { protocol: "anthropic", api: "anthropic_messages", reasoningProtocol: "anthropic", modelDefaults: reasoningProviderDefaults() }),
-  definition("claude-subscription", "https://api.anthropic.com", undefined, { protocol: "anthropic", api: "anthropic_messages", authModes: ["oauth-bearer"], reasoningProtocol: "anthropic", modelDefaults: reasoningProviderDefaults() }),
-  definition("openai-codex", "https://chatgpt.com/backend-api/codex", undefined, { api: "responses", authModes: ["oauth-bearer"], reasoningProtocol: "openai", modelDefaults: responseReasoningProviderDefaults() }),
-  definition("openai", "https://api.openai.com/v1", "OPENAI_API_KEY", {
+  definition("anthropic", accessBaseUrl("anthropic"), "ANTHROPIC_API_KEY", { protocol: "anthropic", api: "anthropic_messages", reasoningProtocol: "anthropic", modelDefaults: reasoningProviderDefaults() }),
+  definition("claude-subscription", accessBaseUrl("claude-subscription"), undefined, { protocol: "anthropic", api: "anthropic_messages", authModes: ["oauth-bearer"], reasoningProtocol: "anthropic", modelDefaults: reasoningProviderDefaults() }),
+  definition("openai-codex", accessBaseUrl("openai-codex"), undefined, { api: "responses", authModes: ["oauth-bearer"], reasoningProtocol: "openai", modelDefaults: responseReasoningProviderDefaults() }),
+  definition("openai", accessBaseUrl("openai"), "OPENAI_API_KEY", {
     reasoningProtocol: "openai",
     embedding: openAiEmbeddingDefinition(),
     modelDefaults: reasoningProviderDefaults()
   }),
-  definition("gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "GEMINI_API_KEY", {
+  definition("gemini", accessBaseUrl("gemini"), "GEMINI_API_KEY", {
     reasoningProtocol: "google",
     embedding: geminiOpenAiEmbeddingDefinition(),
     modelDefaults: reasoningProviderDefaults()
   }),
-  definition("deepseek", "https://api.deepseek.com", "DEEPSEEK_API_KEY", { reasoningProtocol: "deepseek", modelDefaults: reasoningProviderDefaults() }),
-  definition("kimi", "https://api.moonshot.ai/v1", "MOONSHOT_API_KEY", { reasoningProtocol: "moonshotai", modelDefaults: reasoningProviderDefaults() }),
-  definition("qwen", "https://dashscope.aliyuncs.com/compatible-mode/v1", "DASHSCOPE_API_KEY", { reasoningProtocol: "alibaba", modelDefaults: reasoningProviderDefaults() }),
-  definition("zai", "https://api.z.ai/api/paas/v4", "ZAI_API_KEY", { modelDefaults: reasoningProviderDefaults() }),
-  definition("openrouter", "https://openrouter.ai/api/v1", "OPENROUTER_API_KEY", { embedding: openRouterEmbeddingDefinition() }),
-  definition("ollama", "http://127.0.0.1:11434/v1", undefined, { requiresApiKey: false }),
+  definition("deepseek", accessBaseUrl("deepseek"), "DEEPSEEK_API_KEY", { reasoningProtocol: "deepseek", modelDefaults: reasoningProviderDefaults() }),
+  definition("kimi", accessBaseUrl("kimi"), "MOONSHOT_API_KEY", { reasoningProtocol: "moonshotai", modelDefaults: reasoningProviderDefaults() }),
+  definition("qwen", accessBaseUrl("qwen"), "DASHSCOPE_API_KEY", { reasoningProtocol: "alibaba", modelDefaults: reasoningProviderDefaults() }),
+  definition("zai", accessBaseUrl("zai"), "ZAI_API_KEY", { modelDefaults: reasoningProviderDefaults() }),
+  definition("openrouter", accessBaseUrl("openrouter"), "OPENROUTER_API_KEY", { embedding: openRouterEmbeddingDefinition() }),
+  definition("ollama", accessBaseUrl("ollama"), undefined, { requiresApiKey: false }),
   definition("openai-compatible", undefined, undefined, {
     embedding: { wire: "openai-compatible", models: [] },
     modelDefaults: reasoningProviderDefaults()
@@ -86,11 +88,38 @@ export function createBuiltinProviderRegistry(): ProviderDefinitionRegistry {
 
 const defaultRegistry = createBuiltinProviderRegistry();
 
+/** 旧类型名先折叠到规范类型；未注册的类型按 OpenAI 兼容处理。 */
 export function providerDefinition(type: ModelProvider, registry: ProviderDefinitionRegistry = defaultRegistry): ProviderDefinition {
-  return registry.get(type)?.definition ?? definition(type, undefined, undefined);
+  const canonical = canonicalProviderType(type);
+  return registry.get(canonical)?.definition ?? definition(canonical, undefined, undefined);
 }
 
+/** 内置类型的默认端点取自主入口，不在定义里另写一份。 */
+function accessBaseUrl(type: string): string {
+  const baseUrl = primaryAccessPath(type)?.baseUrl;
+  if (!baseUrl) throw new Error(`Built-in provider ${type} has no primary access path.`);
+  return baseUrl;
+}
+
+/**
+ * 连接级请求格式：显式 apiBackend 优先；显式 protocol 与类型默认格式冲突时改用该协议的默认格式；
+ * 都没有时用类型默认值。对话路由与连接级协议都从这里取值。
+ */
+export function providerApiBackend(config: ProviderConfig, provider: ProviderDefinition): ProviderDefinition["api"] {
+  if (config.apiBackend) return config.apiBackend;
+  if (config.protocol === "anthropic") return "anthropic_messages";
+  if (config.protocol === "openai-compatible" && provider.api === "anthropic_messages") return "chat_completions";
+  return provider.api;
+}
+
+/**
+ * 连接级协议（鉴权头与模型列表端点）：与 resolveProviderRequestRoute 不带模型时的结果一致，
+ * 连接显式设置的 apiBackend 优先于 protocol 与类型默认值。
+ */
 export function providerProtocol(config: ProviderConfig, provider: ProviderDefinition): ProviderDefinition["protocol"] {
+  const apiBackend = providerApiBackend(config, provider);
+  if (apiBackend === "anthropic_messages") return "anthropic";
+  if (apiBackend === "chat_completions" || apiBackend === "responses" || apiBackend === "google_generative_ai") return "openai-compatible";
   return config.protocol ?? provider.protocol;
 }
 
@@ -102,7 +131,7 @@ function definition(
 ): ProviderDefinition {
   return {
     type,
-    name: overrides.name,
+    name: overrides.name ?? primaryAccessPath(type)?.label,
     protocol: overrides.protocol ?? "openai-compatible",
     api: overrides.api ?? (overrides.protocol === "anthropic" ? "anthropic_messages" : "chat_completions"),
     baseUrl,

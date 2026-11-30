@@ -26,6 +26,6 @@ export const permissionModeOptions: PermissionModeOption[] = [
   {
     mode: "full-access",
     label: "Full Access",
-    description: "Allow normal workspace edits and commands without asking; critical actions may still ask."
+    description: "Run tools without approval, including critical operations; denied paths still apply."
   }
 ];

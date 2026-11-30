@@ -5,6 +5,7 @@
  * 这里使用 Node 内置 node:sqlite，不依赖 native npm 数据库；session JSONL 是
  * 会话事实来源，authority 只保存可重建的运行投影和后台运行域事实。
  */
+import { BrowserDecisionStore } from "./BrowserDecisionStore.js";
 import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
@@ -194,6 +195,7 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
     );
     try {
       authority.migrate();
+      BrowserDecisionStore.initialize(database);
       authority.ensureTaskAttemptIndex();
       if (options.reconcileSessions !== false) await authority.reconcileSessionProjections();
       return authority;

@@ -26,7 +26,7 @@ import { ToolOutcomeUnknownError, type Tool, type ToolExposure, type ToolRisk } 
 import { ToolAccesses } from "../tools/access.js";
 import { z } from "zod";
 import { McpOAuthProvider, McpAuthRequiredError } from "./mcpOAuth.js";
-import { getSharedProxyAwareFetch } from "../network/proxyFetch.js";
+import { getSharedNonBrowserFetch } from "../network/proxyFetch.js";
 import { isSensitiveFieldName, redactSecrets } from "../utils/secrets.js";
 import { computerImageSchema } from "../computer/protocol.js";
 
@@ -579,7 +579,7 @@ export class McpToolHost {
   async describeServer(serverName: string): Promise<McpServerDetails> {
     const managed = this.requireServer(serverName);
     if (!managed.client || !managed.status.connected) await this.reconnect(managed);
-    const resources = await this.listServerResources(serverName);
+    const resources = managed.status.hasResources ? await this.listServerResources(serverName) : [];
     return {
       status: { ...managed.status, toolNames: [...managed.status.toolNames], promptNames: [...managed.status.promptNames] },
       resources
@@ -941,7 +941,7 @@ export class McpToolHost {
       const requestInit = serverConfig.headers ? { headers: serverConfig.headers } : undefined;
       const authProvider = serverConfig.oauth ? new McpOAuthProvider(serverConfig) : undefined;
       managed.authProvider = authProvider;
-      const fetch = getSharedProxyAwareFetch();
+      const fetch = getSharedNonBrowserFetch();
       if (serverConfig.transportProtocol === "sse") {
         return await this.tryConnect(managed, new SSEClientTransport(url, { requestInit, authProvider, fetch }), signal);
       }

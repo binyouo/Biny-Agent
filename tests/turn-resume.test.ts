@@ -7,7 +7,6 @@ import { createServer, type Server } from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { AgentMessage } from "../src/agent/core/types.js";
 import { z } from "zod";
 import { AgentSession } from "../src/agent/AgentSession.js";
 import type { AgentTurnOutcome } from "../src/agent/types.js";
@@ -50,19 +49,14 @@ async function main(): Promise<void> {
   }
 }
 
-/** 续跑的价值全在这里：已完成步骤的工具结果必须原样带回，否则等于重跑。 */
+/** 断点只往返回合元数据；已完成步骤的工具结果由 JSONL 重放带回（见下方 AgentSession 崩溃恢复用例）。 */
 async function testRoundTripKeepsToolResults(root: string): Promise<void> {
   const store = new TurnStore(root, "session-a");
-  const messages: AgentMessage[] = [
-    { role: "user", content: "refactor the parser" },
-    { role: "assistant", content: [{ type: "toolCall", id: "c1", name: "Read", arguments: { path: "a.ts" } }] },
-    { role: "toolResult", toolCallId: "c1", toolName: "Read", content: [{ type: "text", text: "file body" }] }
-  ];
   const facts = {
     actualToolCallCount: 1,
     changedFiles: ["a.ts"]
   };
-  await store.save("refactor the parser", "system", messages, 3, facts, {
+  await store.save("refactor the parser", "system", 3, facts, {
     status: "incomplete",
     stopReason: "hard_step_limit",
     summary: "The run reached its hard step limit."
@@ -76,7 +70,7 @@ async function testRoundTripKeepsToolResults(root: string): Promise<void> {
   const loaded = await new TurnStore(root, "session-a").load();
   assert.equal(loaded?.completedSteps, 3);
   assert.equal(loaded?.prompt, "refactor the parser");
-  assert.equal(loaded?.messages.length, 3);
+  assert.equal(loaded?.systemPrompt, "system");
   assert.deepEqual(loaded?.facts, facts);
   assert.deepEqual(loaded?.terminal, {
     status: "incomplete",
@@ -89,15 +83,14 @@ async function testRoundTripKeepsToolResults(root: string): Promise<void> {
     summary: "Waiting for approval.",
     blockedReason: "waiting_for_approval"
   }]);
-  const toolMessage = loaded?.messages[2];
-  assert.equal(toolMessage?.role, "toolResult");
-  assert.equal(JSON.stringify(toolMessage).includes("file body"), true, "tool results must survive the round trip");
+  const raw = JSON.parse(await (await import("node:fs/promises")).readFile(path.join(agentDir(root), "turns", "session-a.json"), "utf8")) as { turn: Record<string, unknown> };
+  assert.equal("messages" in raw.turn, false, "the checkpoint must not keep a second copy of the conversation");
 }
 
 /** 陈旧的在途状态比没有更糟：它会让下一次启动去续跑一个早已完成的回合。 */
 async function testClearedTurnIsNotResumable(root: string): Promise<void> {
   const store = new TurnStore(root, "session-b");
-  await store.save("done work", undefined, [{ role: "user", content: "x" }], 1);
+  await store.save("done work", undefined, 1);
   assert.notEqual(await store.load(), undefined);
   await store.clear();
   assert.equal(await store.load(), undefined);
@@ -110,8 +103,8 @@ async function testCorruptStateIsReported(root: string): Promise<void> {
   const target = path.join(agentDir(root), "turns", "session-c.json");
   await (await import("node:fs/promises")).writeFile(target, "{ not json");
   await assert.rejects(store.load(), /无法读取回合检查点/);
-  // 空 messages 不构成可续跑的状态。
-  await (await import("node:fs/promises")).writeFile(target, JSON.stringify({ turn: { sessionId: "session-c", prompt: "p", messages: [], completedSteps: 1 } }));
+  // 缺少版本的文件不构成可续跑的状态。
+  await (await import("node:fs/promises")).writeFile(target, JSON.stringify({ turn: { sessionId: "session-c", prompt: "p", completedSteps: 1, updatedAt: new Date().toISOString() } }));
   await assert.rejects(store.load(), /无法读取回合检查点/);
   await writeFile(target, JSON.stringify({ version: 4, turn: {
     sessionId: "other-session", prompt: "p", messages: [{ role: "user", content: "p" }], completedSteps: 0, updatedAt: new Date().toISOString()
@@ -145,10 +138,11 @@ async function testLegacyTurnIgnoresDeprecatedToolSnapshot(root: string): Promis
   const loaded = await new TurnStore(root, sessionId).load();
   assert.equal(loaded?.prompt, "continue legacy work");
   assert.equal(loaded?.completedSteps, 1);
+  assert.equal(loaded && "messages" in loaded, false, "legacy message snapshots are dropped on load");
 }
 
 async function testIsolatedPerSession(root: string): Promise<void> {
-  await new TurnStore(root, "session-d").save("d work", undefined, [{ role: "user", content: "d" }], 1);
+  await new TurnStore(root, "session-d").save("d work", undefined, 1);
   assert.equal(await new TurnStore(root, "session-e").load(), undefined);
 }
 

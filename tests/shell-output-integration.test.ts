@@ -40,7 +40,7 @@ async function fixture(name: string, turnBudget = 4 * 1024 * 1024, restrictive =
   config.permission.mode = "full-access";
   // Isolated application fixture policy for printing known local test data only.
   // Executor/OS enforcement and production defaults are unchanged; the restrictive
-  // default policy is exercised below and must still refuse unsupported Linux use.
+  // default policy is exercised below, where Linux must run and disclose that it is unenforced.
   if (!restrictive) config.permission.denyPaths = [];
   config.checkpoints.enabled = false;
   config.context.maxTurnToolResultBytes = turnBudget;
@@ -99,15 +99,15 @@ try {
     assert.ok((await readToolResultArchive(f.workspaceRoot, record(large.details).archivePath)).output.includes("STDOUT_TAIL"));
   });
 
-  await test("production Bash still refuses unsupported Linux sandbox restrictions before shell capture", {
+  await test("production Bash runs under the default deny paths on Linux and discloses that the shell is unconstrained", {
     skip: process.platform !== "linux"
   }, async () => {
-    const f = await fixture("linux-sandbox-denial", undefined, true);
-    const result = await f.tool("Bash").execute("linux-sandbox-denied", { command: f.command });
-    assert.equal(result.isError, true);
-    assert.match(record(result.details).error, /Cannot enforce command sandbox restrictions on linux; command was not started/u);
-    assert.equal(record(result.details).stdoutBytes, 0);
-    assert.equal(record(result.details).stderrBytes, 0);
+    const f = await fixture("linux-sandbox-disclosure", undefined, true);
+    const result = await f.tool("Bash").execute("linux-sandbox-disclosed", { command: f.command });
+    assert.equal(result.isError, false);
+    assert.equal(record(result.details).exitCode, 0);
+    assert.equal(record(result.details).sandbox, "not applied (denied paths cannot be enforced for shell commands on linux)");
+    assert.ok(record(result.details).stdoutBytes > 0);
   });
 
   await test("real Bash stdout and stderr share one coordinator model budget while UI and one archive retain the original", async () => {

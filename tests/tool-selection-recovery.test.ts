@@ -116,7 +116,7 @@ async function testSelectionRecovery(mode: "none" | "manual" | "discovered", ste
       const saved = (await turns.load())!;
       const facts = saved.facts as Record<string, unknown>;
       const discovery = facts.toolDiscovery as { tools: string[] };
-      await turns.save(saved.prompt, saved.systemPrompt, saved.messages, saved.completedSteps,
+      await turns.save(saved.prompt, saved.systemPrompt, saved.completedSteps,
         { ...facts, maxRepeatedActionCount: 3, repeatedActions: [{ fingerprint: "a".repeat(64), count: 3 }],
           toolDiscovery: { ...discovery, noProgressCount: 3 } },
         saved.terminal, saved.previousTerminals, saved.runtimeHighWater, saved.turnId,

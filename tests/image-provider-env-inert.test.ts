@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { canonicalProviderType } from "../src/ai/providerRules.js";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
@@ -15,6 +16,7 @@ const declarations = names.map(name => {
   return matches[0]!;
 });
 const calls = new Set([
+  "canonicalProviderType",
   "provider.apiKey?.trim", "process.env[envName]?.trim", "process.env[provider.apiKeyEnv]?.trim", "providerDefinition",
   "providerApiKey", "safe.split", 'safe.split(secret).join', "Object.values", "redactSecrets",
   "spec.indexOf", "spec.slice", "spec.slice(0, separator).trim", "(separator < 0 ? spec : spec.slice(separator + 1)).trim",
@@ -59,7 +61,7 @@ function fixture(config: Config) {
   const output: string[] = [], catalogs: Provider[] = [];
   const forbidden = () => { throw new Error("Unexpected network or transport operation"); };
   const api = runInNewContext(compiled.outputText, {
-    process: { env }, URL, redactSecrets,
+    process: { env }, URL, redactSecrets, canonicalProviderType,
     providerDefinition: (type: string) => ({ protocol: "openai-compatible", apiKeyEnv: ({ gemini: "GEMINI_API_KEY", openai: "OPENAI_API_KEY", openrouter: "OPENROUTER_API_KEY" } as Record<string, string>)[type] }),
     providerProtocol: (_provider: Provider, definition: { protocol: string }) => definition.protocol,
     imageConfigStore: () => ({ load: async () => config }),

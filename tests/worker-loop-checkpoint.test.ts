@@ -93,7 +93,7 @@ test("a final assistant committed before the completion checkpoint is recovered 
     const turns = new TurnStore(root, workerSessionId(execution.taskId));
     const saved = (await turns.load())!;
     const facts = saved.facts as Record<string, unknown>;
-    await turns.save(saved.prompt, saved.systemPrompt, saved.messages, saved.completedSteps,
+    await turns.save(saved.prompt, saved.systemPrompt, saved.completedSteps,
       { ...facts, status: "running", output: undefined }, undefined, undefined, saved.runtimeHighWater);
     assert.equal(await runSubagentTask(options, "inspect", undefined, "workspace", undefined, { ...execution, resume: true }), "durable final handoff");
     assert.equal(requests, 1);

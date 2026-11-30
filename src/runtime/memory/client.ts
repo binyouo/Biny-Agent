@@ -52,7 +52,7 @@ export class AgentMemoryClient {
 
   async findSimilarInScope(query: string, options: MemorySimilarSearchOptions): Promise<MemoryEntry[] | undefined> {
     return await this.call<MemoryEntry[] | null>("embedding.similar-scope", {
-      query, userId: options.userId, limit: options.limit, minimumSimilarity: options.minimumSimilarity
+      query, userId: options.userId, workspaceId: options.workspaceId, limit: options.limit, minimumSimilarity: options.minimumSimilarity
     }, options.signal) ?? undefined;
   }
   async findSimilarEntries(query: string, entries: readonly MemoryEntry[], limit: number, minimumSimilarity: number, signal?: AbortSignal): Promise<MemoryEntry[] | undefined> {

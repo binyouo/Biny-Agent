@@ -937,7 +937,8 @@ async function testSessionReplayAndAgentResume(): Promise<void> {
     });
     await agent.initialize();
     assert.equal(agent.getInfo().modelLabel, "deepseek-v4-flash");
-    assert.equal(agent.getInfo().reasoningLabel, "Off");
+    // 默认配置开启思考（medium）；DeepSeek V4 Flash 不支持 medium，运行时投影为 high。
+    assert.equal(agent.getInfo().reasoningLabel, "High");
     const resumed = await agent.resume("saved-session");
     assert.equal(resumed.sessionId, "saved-session");
     assert.equal(agent.getInfo().sessionId, "saved-session");

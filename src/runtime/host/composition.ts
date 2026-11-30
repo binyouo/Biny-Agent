@@ -1,3 +1,6 @@
+import { readSessionEvents } from "../../session/events.js";
+import { activeSessionMessageIds, sessionMessageTree } from "../../session/messageTree.js";
+import { BrowserDecisionStore } from "../BrowserDecisionStore.js";
 import { isDeepStrictEqual } from "node:util";
 import { clearMaskRecords, maskingDetail, maskingOverview } from "../../privacy/record.js";
 import { forkSession } from "../../session/fork.js";
@@ -60,6 +63,7 @@ function readBrowserAutomationEndpoint(value: unknown): BrowserAutomationEndpoin
   };
 }
 export class RuntimeHostExecution {
+  private readonly decisionWaiters = new WeakMap<ManagedSessionRuntime, HostConnection>();
   private readonly creations = new Set<Promise<import("../InteractiveAgentRuntime.js").InteractiveAgentHost>>();
   private readonly cleanupFailures: unknown[] = [];
 
@@ -220,7 +224,10 @@ export class RuntimeHostExecution {
     this.registry = new SessionRuntimeRegistry({ runtime, commands }, {
       createRuntime: this.createRuntime,
       sessionRuntimeCacheTarget: options.sessionRuntimeCacheTarget,
-      canEvict: (entry) => !this.oneShotSessions.has(entry.sessionId) && !this.host.hasSessionWriter(entry.sessionId) && !this.host.dispatcher.hasPendingSession(entry.sessionId),
+      canEvict: (entry) => !this.oneShotSessions.has(entry.sessionId)
+        && !this.host.hasSessionWriter(entry.sessionId)
+        && !this.host.dispatcher.hasPendingSession(entry.sessionId)
+        && !entry.commands.managedProcesses.hasRetainingWork(),
       onUpdate: (update, managed) => this.host.handleRuntimeUpdate(update, managed)
     });
     this.businessComposition = createRuntimeHostBusinessComposition({
@@ -284,6 +291,7 @@ export class RuntimeHostExecution {
   async execute(connection: HostConnection, frame: HostRequestFrame): Promise<unknown> {
     if (this.host.closePromise) throw new Error("Runtime Host is shutting down.");
     const payload = asRecord(frame.payload);
+    if (payload.browserChoices === true && connection.surface !== "desktop") throw new Error("方案选择需要本机桌面会话。");
     const admissionOperation = frame.operation === "command"
       ? runtimeCommandOperation(requiredString(payload.input, "input")) ?? frame.operation
       : frame.operation;
@@ -319,7 +327,12 @@ export class RuntimeHostExecution {
       if (resident && runOptions) throw new Error("Run overrides require a new session.");
       if (resident && requestedIsolation === undefined) {
         this.registry.touch(resident.sessionId);
-        if (writeIntent) await this.host.claimSessionWriter(connection, resident.sessionId);
+        if (writeIntent) {
+          await this.host.claimSessionWriter(connection, resident.sessionId);
+          if (payload.restoreDecisions === true && connection.surface === "desktop") {
+            await this.deliverBrowserDecisions(resident, connection, new BrowserDecisionStore(resident.commands.runtimeAuthority.databaseHandle(), resident.sessionId));
+          }
+        }
         return {
           sessionId: resident.sessionId,
           snapshot: resident.runtime.getSnapshot(),
@@ -338,6 +351,7 @@ export class RuntimeHostExecution {
           if (!isNotFound(error)) throw error;
         }
       }
+      if (payload.restoreDecisions === true && !sessionFileExists && requestedSessionId) throw new Error("原会话不存在。");
       if (runOptions && sessionFileExists) throw new Error("Run overrides require a new session.");
       const worktree = sessionId === undefined ? undefined : await this.worktrees.get(sessionId);
       // 物理 worktree 是 catalog 写入失败后的最后事实来源；一旦 session 已有 runtime，
@@ -373,6 +387,9 @@ export class RuntimeHostExecution {
         // 首次 submit 会建立执行 lease，本次探测结束前就清掉这份短期意图。
         if (sessionFileExists) {
           await this.host.claimSessionWriter(connection, managed.sessionId);
+          if (payload.restoreDecisions === true && connection.surface === "desktop") {
+            await this.deliverBrowserDecisions(managed, connection, new BrowserDecisionStore(managed.commands.runtimeAuthority.databaseHandle(), managed.sessionId));
+          }
         } else {
           this.host.registerSessionWriter(connection, managed.sessionId);
         }
@@ -456,6 +473,27 @@ export class RuntimeHostExecution {
       if (!requests) throw new Error("User input request is no longer pending in this session.");
       return requests.answer(sessionId, requiredString(payload.runId, "runId"), requiredString(payload.toolCallId, "toolCallId"), payload.response);
     }
+    if (frame.operation === "process.list" || frame.operation === "process.output" || frame.operation === "process.stop") {
+      const sessionId = requiredString(payload.sessionId, "sessionId");
+      const processes = this.registry.get(sessionId)?.commands.managedProcesses;
+      if (frame.operation === "process.list") {
+        return processes ? await processes.list({ includeExited: payload.includeExited !== false }) : [];
+      }
+      if (!processes) throw new Error("后台进程已结束或不在当前运行时中。");
+      const processId = requiredString(payload.processId, "processId");
+      if (frame.operation === "process.output") {
+        const [process, output] = await Promise.all([
+          processes.status(processId),
+          processes.readOutput(processId, {
+            offset: optionalSafeInteger(payload.offset),
+            maxBytes: optionalSafeInteger(payload.maxBytes),
+            fromEnd: payload.fromEnd === true ? true : undefined
+          })
+        ]);
+        return { process, output };
+      }
+      return await processes.stop(processId, optionalString(payload.reason) ?? "Stopped by user");
+    }
     if (frame.operation === "task.continue") {
       const sessionId = requiredString(payload.sessionId, "sessionId");
       const taskRunId = requiredString(payload.taskRunId, "taskRunId");
@@ -529,6 +567,27 @@ export class RuntimeHostExecution {
         runId: optionalString(payload.runId),
         sessionId: optionalString(payload.sessionId)
       }) ?? { events: [], hasMore: false, gap: false };
+    }
+    if (frame.operation === "decision.pendingSessions") {
+      if (connection.surface !== "desktop") throw new Error("需要桌面连接。");
+      return BrowserDecisionStore.pendingSessions(this.commands.runtimeAuthority.databaseHandle());
+    }
+    if (frame.operation === "decision.view" || frame.operation === "decision.pick") {
+      if (connection.surface !== "desktop") throw new Error("方案选择需要本机桌面会话。");
+      const sessionId = requiredString(payload.sessionId, "sessionId");
+      const managed = this.registry.get(sessionId);
+      if (!managed) throw new Error("原会话已关闭，请重新打开。");
+      const store = new BrowserDecisionStore(managed.commands.runtimeAuthority.databaseHandle(), sessionId);
+      if (frame.operation === "decision.view") {
+        const offer = store.latest();
+        if (payload.autoRunId !== undefined && (!offer || offer.runId !== payload.autoRunId || !store.claimOpen(offer.runId))) return undefined;
+        return offer;
+      }
+      await this.host.ensureSessionWriter(connection, managed.runtime);
+      this.host.assertRequestAdmission(connection, "decision.pick");
+      const pick = store.pick(requiredString(payload.runId, "runId"), requiredString(payload.optionId, "optionId"), typeof payload.note === "string" ? payload.note : "");
+      await this.deliverBrowserDecisions(managed, connection, store);
+      return store.receipt(pick.runId);
     }
     const managed = await this.runtimeEntry(frame.operation, payload);
     this.host.assertRequestAdmission(connection, admissionOperation);
@@ -652,7 +711,8 @@ export class RuntimeHostExecution {
           const ids = readRequestIds(payload);
           const attachments = readAttachments(payload.attachments);
           const input = readPromptInput(payload.input, attachments);
-          const submitted = runtime.submitPrompt(
+          const submitted = (runtime.submitUserPrompt ?? runtime.submitPrompt).call(
+            runtime,
             input,
             attachments,
             ids,
@@ -691,6 +751,10 @@ export class RuntimeHostExecution {
           const attachments = readAttachments(payload.attachments);
           const input = readPromptInput(payload.input, attachments);
           const delivery = payload.delivery === "steer" ? "steer" : "queue";
+          if (delivery === "steer" && payload.expectedRunId !== undefined) {
+            const state = runtime.getSnapshot().state;
+            if (state.kind !== "runs" || state.activeRun?.runId !== requiredString(payload.expectedRunId, "expectedRunId")) throw new Error("当前任务已切换，补充未发送。");
+          }
           return delivery === "steer"
             ? runtime.steer(input, attachments, ids)
             : runtime.enqueue(input, attachments, ids);
@@ -1402,6 +1466,70 @@ export class RuntimeHostExecution {
       return resident;
     }
     return await this.registry.ensure(sessionId, await this.factoryOptionsForSession(sessionId));
+  }
+
+  private async deliverBrowserDecisions(managed: ManagedSessionRuntime, connection: HostConnection, store: BrowserDecisionStore): Promise<void> {
+    const { runtime, sessionId, commands } = managed;
+    for (const pick of store.pending()) {
+      const events = await readSessionEvents(runtime.getSnapshot().info.sessionFile);
+      if (this.registry.get(sessionId) !== managed || connection.socket.destroyed) throw new Error("原会话连接已关闭。");
+      this.host.assertRequestAdmission(connection, "decision.pick");
+      const admitted = commands.runtimeAuthority.getRun(pick.runId);
+      if (admitted) {
+        if (admitted.sessionId !== sessionId || asRecord(admitted.payload).messageId !== pick.messageId) throw new Error("方案消息的归属已改变。");
+        const saved = events.some(event => event.type === "user_message" && !event.auditOnly
+          && event.runtime?.runId === pick.runId && event.messageId === pick.messageId);
+        if (!saved) {
+          store.failed(pick.runId, "上次投递已受理，但尚未找到用户消息回执。请在原会话核对。");
+          continue;
+        }
+        store.delivered(pick.runId);
+        continue;
+      }
+      const tree = sessionMessageTree(events);
+      const activeIds = activeSessionMessageIds(events, tree);
+      const reply = tree.findLast(node => node.message.role === "assistant" && events[node.eventIndex]?.runtime?.runId === pick.sourceRunId);
+      // 编辑首轮时，旧回复可能仍是新版的祖先；同一消息位置的显式版本优先。
+      const selected = events.findLast(event => event.type === "message_version_selected" && event.slotId === reply?.slotId);
+      const selectedNode = selected?.type === "message_version_selected" ? tree.find(node => node.id === selected.messageId) : undefined;
+      if (!reply || !activeIds.has(reply.id) || (selectedNode && events[selectedNode.eventIndex]?.runtime?.runId !== pick.sourceRunId)) {
+        const reason = "原方案已离开当前对话分支，请在当前分支重新比较。";
+        store.failed(pick.runId, reason);
+        continue;
+      }
+      if (runtimeIsBusy(runtime.getSnapshot())) {
+        if (this.decisionWaiters.get(managed) !== connection) {
+          this.decisionWaiters.set(managed, connection);
+          void runtime.waitForIdle().then(async () => {
+            await this.host.dispatcher.dispatch("run", async () => {
+              if (this.decisionWaiters.get(managed) !== connection) return;
+              this.decisionWaiters.delete(managed);
+              if (this.registry.get(sessionId) !== managed || connection.socket.destroyed) return;
+              this.host.assertRequestAdmission(connection, "decision.pick");
+              await this.host.ensureSessionWriter(connection, runtime);
+              this.host.assertRequestAdmission(connection, "decision.pick");
+              await this.deliverBrowserDecisions(managed, connection, store);
+            }, sessionId);
+          }).catch(error => {
+            if (this.decisionWaiters.get(managed) === connection) this.decisionWaiters.delete(managed);
+            if (this.registry.get(sessionId) === managed) commands.agent.recordError(error);
+          });
+        }
+        return;
+      }
+      const submitted = runtime.submitPrompt(pick.input, [], {
+        runId: pick.runId, messageId: pick.messageId, allowUserInput: true, browserChoices: true
+      });
+      this.host.trackCompletion(submitted);
+      try {
+        if (!submitted.userAdmission) throw new Error("运行时未提供用户消息回执。");
+        await submitted.userAdmission;
+      } catch {
+        store.failed(pick.runId, "未能确认选择已写入。请在原会话核对后继续。");
+        continue;
+      }
+      store.delivered(pick.runId);
+    }
   }
 
   private async assertTaskWorktreeIdle(sessionId: string) {

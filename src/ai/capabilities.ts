@@ -28,9 +28,9 @@ export function modelThinkingLevelMap(model: ModelAliasConfig): ThinkingLevelMap
   const reasoning = model.reasoning;
   if (!reasoning) return {};
   if (isKimiK27CodeModel(model.model)) return projectThinkingLevelMap(["enabled"], false);
-  const map: ThinkingLevelMap = isKimiAlwaysThinkingModel(model.model) ? {} : { off: "none" };
+  const map: ThinkingLevelMap = supportsThinkingOff(model.model) ? { off: "none" } : {};
   for (const effort of reasoning.efforts) map[effort] = reasoning.mapping?.[effort] ?? effort;
-  return completeThinkingLevelMap(map, !isKimiAlwaysThinkingModel(model.model));
+  return completeThinkingLevelMap(map, supportsThinkingOff(model.model));
 }
 
 /** 从 canonical `reasoning` 配置推导 UI 和 provider 使用的档位。 */
@@ -43,7 +43,7 @@ export function modelReasoningConfig(model: ModelAliasConfig): ModelThinkingConf
   const reasoning = model.reasoning;
   const defaultEffort = reasoning?.defaultEffort && efforts.includes(reasoning.defaultEffort)
     ? reasoning.defaultEffort
-    : efforts.includes("high") ? "high" : efforts[0]!;
+    : preferredDefaultEffort(model.model, efforts)!;
   const mapping: Partial<Record<ReasoningEffort, string>> = {};
   for (const effort of efforts) mapping[effort] = map[effort] ?? effort;
   return {
@@ -120,6 +120,38 @@ export function isKimiAlwaysThinkingModel(modelId: string): boolean {
   return isKimiK3Model(identifier) || isKimiK27CodeModel(identifier);
 }
 
+export type ClaudeThinkingMode = "budget" | "adaptive" | "adaptive-always-on";
+
+/**
+ * Claude 思考代际，同时决定可选档位与请求形状（见 llm/anthropicThinking.ts）。
+ * 4.6 起为自适应思考；Opus/Sonnet 5.5、Fable、Mythos 拒绝关闭思考；4.5 及更早和非 Claude 模型按 budget 处理。
+ * 中转站常用点号版本（claude-opus-5.5），两种分隔符都要识别。
+ */
+export function claudeThinkingMode(modelId: string): ClaudeThinkingMode {
+  const id = modelIdentifier(modelId).toLowerCase();
+  if (/claude-(?:fable|mythos)-\d/u.test(id) || /claude-(?:opus|sonnet)-5[-.]5/u.test(id)) return "adaptive-always-on";
+  if (/claude-(?:opus|sonnet)-4[-.][6-9]/u.test(id) || /claude-(?:opus|sonnet|haiku)-5/u.test(id)) return "adaptive";
+  return "budget";
+}
+
+/**
+ * 模型没有声明默认档时的取值：Claude 用厂商默认（Opus/Sonnet/Haiku 5.5 为 medium，Opus 4.7 为 xhigh），
+ * 其余模型优先 high，没有 high 时取最低档。
+ */
+function preferredDefaultEffort(modelId: string, efforts: readonly ReasoningEffort[]): ReasoningEffort | undefined {
+  const id = modelIdentifier(modelId).toLowerCase();
+  const vendorDefault: ReasoningEffort | undefined = /claude-(?:opus|sonnet|haiku)-5[-.]5/u.test(id)
+    ? "medium"
+    : /claude-opus-4[-.]7/u.test(id) ? "xhigh" : undefined;
+  if (vendorDefault && efforts.includes(vendorDefault)) return vendorDefault;
+  return efforts.includes("high") ? "high" : efforts[0];
+}
+
+/** 思考能否关闭：Kimi 常开模型与拒绝 disabled 的 Claude 模型不提供 off 档。 */
+export function supportsThinkingOff(modelId: string): boolean {
+  return !isKimiAlwaysThinkingModel(modelId) && claudeThinkingMode(modelId) !== "adaptive-always-on";
+}
+
 function isKimiK27CodeModel(modelId: string): boolean {
   return /^kimi-k2\.7-code(?:$|[-.])/iu.test(modelIdentifier(modelId));
 }
@@ -136,6 +168,13 @@ export function inferReasoningEfforts(modelId: string): ReasoningEffort[] {
   if (/^glm-(?:[5-9]|4[.-][5-9]|z1)/iu.test(identifier)) return ["low", "medium", "high", "max"];
   if (isKimiK3Model(identifier)) return ["low", "high", "max"];
   if (isKimiK27CodeModel(identifier)) return ["high"];
+  // 自适应思考的 Claude 用 effort 控制深度：4.6 没有 xhigh，之后的代际支持 low 到 max 五档。
+  const claudeMode = claudeThinkingMode(identifier);
+  if (claudeMode !== "budget") {
+    return /claude-(?:opus|sonnet)-4[-.]6/iu.test(identifier)
+      ? ["low", "medium", "high", "max"]
+      : ["low", "medium", "high", "xhigh", "max"];
+  }
   return reasoningModelPatterns.some((pattern) => pattern.test(identifier)) ? ["high", "max"] : [];
 }
 
@@ -156,24 +195,42 @@ export function thinkingLevelMapForModel(
   }
   const efforts = declaredEfforts.length ? declaredEfforts : inferReasoningEfforts(modelId);
   const resolved = efforts.length ? efforts : ["high", "max"] as ReasoningEffort[];
-  return projectThinkingLevelMap(resolved, true);
+  return projectThinkingLevelMap(resolved, supportsThinkingOff(modelId));
 }
 
 /**
- * 把服务商的原生档位按顺序投影到 Biny 的六个本地档位。
- * 服务商只有三档时，相邻本地档位共享一个原生档位，永远不会下发服务商不认识的值。
+ * 把服务商的原生档位投影到 Biny 的六个本地档位，永远不会下发服务商不认识的值。
+ * 原生值都是标准档位名时，未声明的档位降到不高于它的最高档，没有更低档才取最低档，
+ * 避免静默多花推理预算；原生值是服务商自有名称时无法比较高低，按顺序均匀分配。
  */
 export function projectThinkingLevelMap(nativeValues: readonly string[], supportsOff = true): ThinkingLevelMap {
   const uniqueValues = [...new Set(nativeValues.filter((value) => value.trim().length > 0))];
   const map: ThinkingLevelMap = supportsOff ? { off: "none" } : {};
   if (!uniqueValues.length) return map;
+  const ranked = uniqueValues.every((value) => canonicalReasoningEfforts.includes(value as ReasoningEffort))
+    ? (uniqueValues as ReasoningEffort[]).sort((a, b) => effortRank(a) - effortRank(b))
+    : undefined;
   for (const [index, level] of canonicalReasoningEfforts.entries()) {
+    if (ranked) {
+      map[level] = clampEffortDown(ranked, level);
+      continue;
+    }
     const nativeIndex = uniqueValues.length === 1
       ? 0
       : Math.round((index * (uniqueValues.length - 1)) / (canonicalReasoningEfforts.length - 1));
     map[level] = uniqueValues[nativeIndex]!;
   }
   return snapCanonicalNatives(map);
+}
+
+function effortRank(level: ReasoningEffort): number {
+  return canonicalReasoningEfforts.indexOf(level);
+}
+
+/** 不支持的档位降到不高于它的最高可用档；全部都更高时取最低档。candidates 须按档位升序。 */
+function clampEffortDown(candidates: readonly ReasoningEffort[], level: ReasoningEffort): ReasoningEffort {
+  const rank = effortRank(level);
+  return candidates.filter((candidate) => effortRank(candidate) <= rank).at(-1) ?? candidates[0]!;
 }
 
 /**
@@ -189,8 +246,8 @@ function snapCanonicalNatives(map: ThinkingLevelMap): ThinkingLevelMap {
 }
 
 /**
- * 把任意档位选择投影到模型声明的档位集合：原生值等价优先，未声明的档位按 canonical
- * 位置取最近代表（与六档网格投影到该模型的结果一致）。显式 null 表示模型不支持，
+ * 把任意档位选择投影到模型声明的档位集合：原生值等价优先，未声明的档位降到不高于它的
+ * 最高可用档（与六档网格投影到该模型的规则一致）。显式 null 表示模型不支持，
  * 不参与投影，返回 undefined 交给调用方回退。
  */
 export function projectThinkingSelectionToModel(
@@ -205,15 +262,9 @@ export function projectThinkingSelectionToModel(
     return undefined;
   }
   if (native !== undefined && native !== null) return undefined;
-  const natives = [...new Set(efforts.map((candidate) => levelMap[candidate]))]
-    .filter((value): value is string => typeof value === "string");
-  if (!natives.length) return undefined;
-  const index = canonicalReasoningEfforts.indexOf(level);
-  const nativeIndex = natives.length === 1
-    ? 0
-    : Math.round((index * (natives.length - 1)) / (canonicalReasoningEfforts.length - 1));
-  const target = natives[Math.max(0, Math.min(natives.length - 1, nativeIndex))]!;
-  return efforts.find((candidate) => levelMap[candidate] === target);
+  const available = efforts.filter((candidate) => typeof levelMap[candidate] === "string")
+    .sort((a, b) => effortRank(a) - effortRank(b));
+  return available.length ? clampEffortDown(available, level) : undefined;
 }
 
 /** 补全目录或缓存中的部分映射；显式写过的 level/null 保持原意。 */
@@ -295,7 +346,7 @@ export function normalizeModelMetadata(
         : [];
   const baseReasoning = reasoningDisabled
     ? undefined
-    : model.reasoning ?? createReasoningConfig(reasoningEfforts, defaults.thinkingLevelMap);
+    : model.reasoning ?? createReasoningConfig(model.model, reasoningEfforts, defaults.thinkingLevelMap);
   const limits = mergeLimits(defaults.limits, model.limits);
   const thinkingLevelMap = reasoningDisabled
     ? { off: "none" }
@@ -304,7 +355,7 @@ export function normalizeModelMetadata(
       : (baseReasoning ? reasoningConfigToMap(baseReasoning, model.model) : defaults.thinkingLevelMap);
   const reasoning = reasoningDisabled
     ? undefined
-    : reasoningConfigFromMap(thinkingLevelMap, baseReasoning);
+    : reasoningConfigFromMap(model.model, thinkingLevelMap, baseReasoning);
   const hasReasoning = !reasoningDisabled && (reasoning !== undefined || explicitCapabilities.reasoning === true);
   const capabilities: ModelCapabilities = {
     tools: explicitCapabilities.tools ?? model.supportsTools ?? defaults.capabilities.tools ?? true,
@@ -440,7 +491,7 @@ function modelReasoningConfigWithoutCapabilityGate(model: ModelAliasConfig): Mod
   if (!efforts.length && !model.reasoning) return undefined;
   const defaultEffort = model.reasoning?.defaultEffort && efforts.includes(model.reasoning.defaultEffort)
     ? model.reasoning.defaultEffort
-    : efforts.includes("high") ? "high" : efforts[0];
+    : preferredDefaultEffort(model.model, efforts);
   if (!defaultEffort) return undefined;
   const mapping: Partial<Record<ReasoningEffort, string>> = {};
   for (const effort of efforts) mapping[effort] = map[effort] ?? effort;
@@ -453,17 +504,19 @@ function modelReasoningConfigWithoutCapabilityGate(model: ModelAliasConfig): Mod
 }
 
 function createReasoningConfig(
+  modelId: string,
   efforts: ReasoningEffort[],
   defaultMap: ThinkingLevelMap | undefined
 ): ModelThinkingConfig | undefined {
   if (!efforts.length) return undefined;
   const mapping: Partial<Record<ReasoningEffort, string>> = {};
   for (const effort of efforts) mapping[effort] = defaultMap?.[effort] ?? effort;
-  const defaultEffort = efforts.includes("high") ? "high" : efforts[0]!;
+  const defaultEffort = preferredDefaultEffort(modelId, efforts)!;
   return { efforts, defaultEffort, mapping, budgetTokens: undefined };
 }
 
 function reasoningConfigFromMap(
+  modelId: string,
   map: ThinkingLevelMap | undefined,
   source: ModelThinkingConfig | undefined
 ): ModelThinkingConfig | undefined {
@@ -472,7 +525,7 @@ function reasoningConfigFromMap(
   if (!efforts.length) return undefined;
   const defaultEffort = source?.defaultEffort && efforts.includes(source.defaultEffort)
     ? source.defaultEffort
-    : efforts.includes("high") ? "high" : efforts[0]!;
+    : preferredDefaultEffort(modelId, efforts)!;
   const mapping: Partial<Record<ReasoningEffort, string>> = {};
   for (const effort of efforts) mapping[effort] = map[effort] ?? effort;
   return {
@@ -487,7 +540,7 @@ function reasoningConfigToMap(reasoning: ModelThinkingConfig, modelId: string): 
   if (isKimiK27CodeModel(modelId)) return projectThinkingLevelMap(["enabled"], false);
   const map: ThinkingLevelMap = {};
   for (const effort of reasoning.efforts) map[effort] = reasoning.mapping?.[effort] ?? effort;
-  return completeThinkingLevelMap(map, !isKimiAlwaysThinkingModel(modelId));
+  return completeThinkingLevelMap(map, supportsThinkingOff(modelId));
 }
 
 function mergeLimits(base: ModelLimits | undefined, override: ModelLimits | undefined): ModelLimits | undefined {

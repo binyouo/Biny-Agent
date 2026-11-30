@@ -93,17 +93,22 @@ export function footerLayout(data: FooterData, width: number): {
   const percent = contextPercent(data.contextUsedTokens, data.contextMaxTokens);
   const context = truncateToWidth(formatContextUsage(data.contextUsedTokens, data.contextMaxTokens, data.contextSource), safeWidth, "…");
 
-  const metaParts: string[] = [data.permissionMode];
-  if (data.cacheHitRate !== undefined) metaParts.push(`CH ${String(Math.round(data.cacheHitRate * 100))}%`);
-  if (data.sessionCacheHitRate !== undefined) metaParts.push(`S-CH ${String(Math.round(data.sessionCacheHitRate * 100))}%`);
-  const meta = ` · ${metaParts.join(" · ")}`;
+  const baseMeta = ` · ${data.permissionMode}`;
+  const fullMetaParts: string[] = [data.permissionMode];
+  if (data.cacheHitRate !== undefined) fullMetaParts.push(`CH ${String(Math.round(data.cacheHitRate * 100))}%`);
+  if (data.sessionCacheHitRate !== undefined) fullMetaParts.push(`S-CH ${String(Math.round(data.sessionCacheHitRate * 100))}%`);
+  const fullMeta = ` · ${fullMetaParts.join(" · ")}`;
 
   const model = data.thinkingLabel && data.thinkingLabel.toLowerCase() !== "off"
     ? `${data.modelLabel} • ${data.thinkingLabel.toLowerCase()}`
     : data.modelLabel;
 
-  const leftWidth = visibleWidth(context) + visibleWidth(meta);
   const modelWidth = visibleWidth(model);
+  // 宽终端展示完整缓存命中率；窄终端优先隐藏 CH/S-CH 遥测，保留模型名可读。
+  const meta = visibleWidth(context) + visibleWidth(fullMeta) + 2 + modelWidth <= safeWidth
+    ? fullMeta
+    : baseMeta;
+  const leftWidth = visibleWidth(context) + visibleWidth(meta);
   if (leftWidth + 2 + modelWidth <= safeWidth) {
     return {
       workspace,
@@ -115,7 +120,7 @@ export function footerLayout(data: FooterData, width: number): {
     };
   }
 
-  // 窄终端优先保留上下文用量，模型名截断后紧跟其后。
+  // 极窄终端优先保留上下文用量，模型名截断后紧跟其后。
   const available = Math.max(0, safeWidth - leftWidth - 1);
   const truncatedModel = available > 0 ? truncateToWidth(model, available, "…") : "";
   return {
@@ -339,7 +344,7 @@ export function shortcutHints(status: TuiStatus): ShortcutHint[] {
   if (status === "waiting_permission") {
     hints.push({ key: "enter", description: "answer" }, { key: "ctrl+o", description: "details" });
   } else if (busy) {
-    hints.push({ key: "esc", description: "interrupt" });
+    hints.push({ key: "esc", description: "interrupt" }, { key: "enter", description: "queue" }, { key: "ctrl+s", description: "steer" });
   } else {
     hints.push({ key: "enter", description: "send" }, { key: "/", description: "commands" });
   }
@@ -396,7 +401,9 @@ export class WelcomeComponent implements Component {
 }
 
 export const welcomeHints: readonly ShortcutHint[] = [
+  { key: "/help", description: "shortcuts" },
   { key: "/", description: "commands" },
+  { key: "shift+enter", description: "newline" },
   { key: "esc", description: "interrupt" },
   { key: "ctrl+c twice", description: "exit" }
 ];
