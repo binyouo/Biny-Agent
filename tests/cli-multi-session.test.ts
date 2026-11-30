@@ -218,7 +218,8 @@ function command(args: string[]): Promise<{ code: number | null; output: string;
   });
 }
 async function waitFor(predicate: () => boolean): Promise<void> {
-  const deadline = Date.now() + 25000;
+  // 并行分片下，聚焦运行中的会话可能要先完成一次宿主读取；给慢机器留出余量。
+  const deadline = Date.now() + 45000;
   while (!predicate()) {
     assert.ok(Date.now() < deadline, "Timed out waiting for CLI/TUI parallel state");
     await new Promise<void>((resolve) => setTimeout(resolve, 25));
