@@ -15,6 +15,8 @@ import { DesktopStateStore } from "../src/desktop/electron/main/DesktopStateStor
 import { DesktopUserDataStore } from "../src/desktop/electron/main/DesktopUserDataStore.js";
 import { settingsSaveInputSchema } from "../src/desktop/electron/main/settingsSaveInputSchema.js";
 import { modelRuntimeInfo } from "../src/llm/ModelManager.js";
+import { ModelRuntime } from "../src/llm/ModelRuntime.js";
+import { nativeReasoningEffort } from "../src/ai/capabilities.js";
 import { InMemoryModelsStore } from "../src/llm/ModelsStore.js";
 
 const baseModels: AgentConfig["models"] = {
@@ -23,7 +25,7 @@ const baseModels: AgentConfig["models"] = {
 };
 
 for (const explicit of [true, false]) {
-  test(`删除默认模型时投影旧高档，${explicit ? "显式低档选择" : "自动选择剩余模型"}可以保存`, async () => {
+  test(`删除默认模型时${explicit ? "显式低档选择原样保存" : "继承旧高档并在运行时投影"}，自动选择剩余模型可以保存`, async () => {
     await withSettings({}, async (f) => {
       const result = await f.save({ upserts: [], removeAliases: ["previous"],
         defaultModel: explicit ? { alias: "remaining", thinking: "low" } : undefined });
@@ -31,7 +33,9 @@ for (const explicit of [true, false]) {
       const saved = await f.reload();
       assert.equal(saved.models.previous, undefined);
       assert.equal(saved.defaultModel, "remaining");
-      assert.deepEqual(saved.thinking, { enabled: true, effort: "low" });
+      // 继承的档位原样保存，运行时投影到剩余模型支持的档位；显式选择按请求保存。
+      assert.deepEqual(saved.thinking, { enabled: true, effort: explicit ? "low" : "high" });
+      assert.equal(modelRuntimeInfo(saved).thinking, "low");
       const snapshot = await f.settings.snapshot(f.projectId);
       assert.equal(snapshot.models.defaultModel, "remaining");
       assert.equal(snapshot.models.thinking, "low");
@@ -98,7 +102,8 @@ for (const explicit of [true, false]) {
       const saved = await f.reload();
       assert.equal(saved.defaultModel, "remaining");
       assert.equal(saved.thinking.enabled, !explicit);
-      assert.equal((await f.settings.snapshot(f.projectId)).models.thinking, explicit ? "off" : "high");
+      // 设置页显示的就是运行时实际生效的档位。
+      assert.equal((await f.settings.snapshot(f.projectId)).models.thinking, explicit ? "off" : "low");
       assert.equal(modelRuntimeInfo(saved).thinking, explicit ? "off" : "low");
     });
   });
@@ -106,7 +111,7 @@ for (const explicit of [true, false]) {
 
 for (const reversed of [false, true]) {
   for (const declaration of ["map", "reasoning"] as const) {
-    test(`继承档位按规范顺序投影，不受 ${declaration} 的${reversed ? "反向" : "正向"}声明顺序影响`, async () => {
+    test(`继承档位在运行时按规范顺序投影，不受 ${declaration} 的${reversed ? "反向" : "正向"}声明顺序影响`, async () => {
       const efforts = reversed ? ["max", "low"] as const : ["low", "max"] as const;
       await withSettings({ models: { previous: baseModels.previous!,
         remaining: { provider: "local", model: "remaining-model",
@@ -116,13 +121,15 @@ for (const reversed of [false, true]) {
       } }, async (f) => {
         const result = await f.save({ upserts: [], removeAliases: ["previous"] });
         assert.equal(result.status, "committed", "message" in result ? result.message : undefined);
-        assert.deepEqual((await f.reload()).thinking, { enabled: true, effort: "max" });
+        assert.deepEqual((await f.reload()).thinking, { enabled: true, effort: "high" });
+        // 继承的 high 不被支持时降到不高于它的 low，不向上跳到 max。
+        assert.equal(modelRuntimeInfo(await f.reload()).thinking, "low");
       });
     });
   }
 }
 
-test("reasoning 声明的低档模型保留配置接受的档位名称", async () => {
+test("reasoning 只声明一个档位的模型在运行时开启思考并发送该档位的参数值", async () => {
   await withSettings({ models: { previous: baseModels.previous!,
     remaining: { provider: "local", model: "remaining-model", reasoning: {
       efforts: ["low"], defaultEffort: "low", mapping: { low: "enabled" }
@@ -130,18 +137,23 @@ test("reasoning 声明的低档模型保留配置接受的档位名称", async (
   } }, async (f) => {
     const result = await f.save({ upserts: [], removeAliases: ["previous"] });
     assert.equal(result.status, "committed", "message" in result ? result.message : undefined);
-    assert.deepEqual((await f.reload()).thinking, { enabled: true, effort: "low" });
+    assert.deepEqual((await f.reload()).thinking, { enabled: true, effort: "high" });
+    const saved = await f.reload();
+    const thinking = modelRuntimeInfo(saved).thinking;
+    assert.notEqual(thinking, "off");
+    // 模型只声明了 low → enabled，运行时无论用哪个规范名称，发给服务商的都必须是 enabled。
+    assert.equal(nativeReasoningEffort(new ModelRuntime(saved).resolve("remaining").model, thinking as Exclude<typeof thinking, "off">), "enabled");
   });
 });
 
-test("删除默认模型后剩余模型明确关闭推理时，保存的思考状态同步关闭", async () => {
+test("删除默认模型后剩余模型明确关闭推理时，运行时与设置快照关闭思考", async () => {
   await withSettings({ models: {
     previous: baseModels.previous!,
     remaining: { provider: "local", model: "plain-model", compatibility: { supportsReasoning: false } }
   } }, async (f) => {
     const result = await f.save({ upserts: [], removeAliases: ["previous"] });
     assert.equal(result.status, "committed", "message" in result ? result.message : undefined);
-    assert.equal((await f.reload()).thinking.enabled, false);
+    assert.equal(modelRuntimeInfo(await f.reload()).thinking, "off");
     assert.equal((await f.settings.snapshot(f.projectId)).models.thinking, "off");
   });
 });
@@ -166,7 +178,7 @@ for (const scenario of ["invalid-effort", "last-model", "project-default"] as co
         defaultModel: scenario === "invalid-effort" ? { alias: "remaining", thinking: "high" } : undefined });
       assert.equal(result.status, "rolled_back", "message" in result ? result.message : undefined);
       assert.equal(result.draftRetained, true);
-      assert.match(result.message ?? "", scenario === "invalid-effort" ? /does not support high effort/u
+      assert.match(result.message ?? "", scenario === "invalid-effort" ? /does not support high thinking effort/u
         : scenario === "last-model" ? /至少需要保留/u : /settings\.json/u);
       assert.deepEqual(await f.reload(), before);
       assert.equal((await f.settings.snapshot(f.projectId)).pendingRecovery, undefined);

@@ -112,7 +112,7 @@ export class DesktopProjectService {
    * 打开（或重新打开）一个项目目录。同一路径已存在时沿用原有 id、名称、置顶状态和加入时间，
    * 只更新最后打开时间，这样重复打开不会变成一个新项目、也不会丢掉用户改过的名字。
    */
-  async createProject(projectPath: string, iconDataUrl?: string): Promise<DesktopProject> {
+  async createProject(projectPath: string, iconDataUrl?: string, defaultName?: string): Promise<DesktopProject> {
     const resolvedPath = path.resolve(projectPath);
     const stat = await fs.stat(resolvedPath);
     if (!stat.isDirectory()) throw new Error("Selected project path is not a directory.");
@@ -121,7 +121,7 @@ export class DesktopProjectService {
     const project = await this.inspectProject({
       id: existing?.id ?? projectId(resolvedPath),
       path: resolvedPath,
-      name: existing?.name ?? path.basename(resolvedPath),
+      name: existing?.name ?? defaultName ?? path.basename(resolvedPath),
       iconDataUrl: iconDataUrl ?? existing?.iconDataUrl,
       branch: existing?.branch,
       dirty: existing?.dirty ?? false,
@@ -649,16 +649,16 @@ export class DesktopProjectService {
             && event.auditOnly && event.metadata?.turnTrigger === "resume_interrupted_task"
             && event.runtime?.turnId === turnId);
           recovery = emptyFollowupStarted
-            ? { canContinue: false, message: "上次继续过程已中断，请输入消息继续。" }
+            ? { canContinue: false, message: "上次继续过程已中断，请输入消息继续。", paused: false }
             : paused
-            ? { canContinue: true, message: "上次任务已暂停，可以根据会话历史继续。" }
+            ? { canContinue: true, message: "上次任务已暂停，可以根据会话历史继续。", paused: true }
             : plan.action === "continue"
-              ? { canContinue: true, message: "上次任务已中断，已保存的进度可以继续。" }
-              : { canContinue: false, message: plan.message };
+              ? { canContinue: true, message: "上次任务已中断，已保存的进度可以继续。", paused: false }
+              : { canContinue: false, message: plan.message, paused: false };
         }
       }
     } catch (error) {
-      recovery = { canContinue: false, message: `无法安全恢复：${error instanceof Error ? error.message : String(error)}` };
+      recovery = { canContinue: false, message: `无法安全恢复：${error instanceof Error ? error.message : String(error)}`, paused: false };
     }
     return {
       session,

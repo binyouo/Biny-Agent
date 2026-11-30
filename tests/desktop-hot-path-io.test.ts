@@ -4,6 +4,7 @@ import { promises as fs } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
 import os from "node:os";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
 import { promisify } from "node:util";
 import { projectSessionsDir } from "../src/config/paths.js";
@@ -17,7 +18,34 @@ import { DesktopUserDataStore } from "../src/desktop/electron/main/DesktopUserDa
 import { runtimeHostPaths } from "../src/runtime/host/lifecycle.js";
 import { sessionCatalogRecordRevision, updateSessionCatalogMetadata, writeSessionCatalogRecord } from "../src/session/catalog.js";
 import { LocalReferenceService } from "../src/session/localReferences.js";
-import { createSessionFile } from "../src/session/store.js";
+import { deleteSessionArtifacts } from "../src/session/cleanup.js";
+import { listSessionSummaries } from "../src/session/events.js";
+import { createSessionFile, ensureAgentDirs } from "../src/session/store.js";
+import { openSessionSummaryProjection } from "../src/session/summaryProjection.js";
+
+test("an older scan cannot republish a deleted session summary", async t => {
+  const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "biny-summary-delete-")));
+  const previous = process.env.BINY_AGENT_DIR;
+  process.env.BINY_AGENT_DIR = path.join(root, "agent");
+  t.after(async () => {
+    if (previous === undefined) delete process.env.BINY_AGENT_DIR; else process.env.BINY_AGENT_DIR = previous;
+    await fs.rm(root, { recursive: true, force: true });
+  });
+  await ensureAgentDirs(root);
+  for (const id of ["deleted", "retained"]) {
+    await createSessionFile(root, id, Buffer.from(JSON.stringify({ type: "user_message", content: id }) + "\n"));
+  }
+  const scan = await openSessionSummaryProjection(root);
+  assert.ok(scan);
+  try {
+    assert.equal((await listSessionSummaries(root, false, scan)).length, 2);
+    await deleteSessionArtifacts(root, "deleted");
+  } finally { scan.close(); }
+  const database = new DatabaseSync(path.join(projectSessionsDir(root), ".summaries-v1.sqlite"), { readOnly: true });
+  try {
+    assert.deepEqual(database.prepare("SELECT file FROM summaries ORDER BY file").all().map(row => row.file), ["retained.jsonl"]);
+  } finally { database.close(); }
+});
 
 test("Desktop local actions read only their own history and leave the Runtime cold", { timeout: 30_000 }, async t => {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "biny-hot-path-")));

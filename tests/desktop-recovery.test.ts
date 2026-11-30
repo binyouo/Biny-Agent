@@ -83,6 +83,7 @@ try {
   manager = createManager();
   const reopened = await manager.openSession(project.id, original.sessionId);
   assert.equal(reopened.recovery?.canContinue, true);
+  assert.equal(reopened.recovery?.paused, true, "用户暂停由输入框的继续按钮承接");
   assert.equal(manager.hasRunningTasks(), false, "重新打开只能恢复展示，不能自动启动任务");
   resumeRequested = true;
   const resumed = await manager.resumeInterruptedTurn(project.id, original.sessionId);
@@ -116,6 +117,7 @@ try {
   await waitFor(() => !manager!.hasRunningTasks());
   const buttonPaused = await manager.openSession(project.id, buttonTask.sessionId);
   assert.equal(buttonPaused.recovery?.canContinue, true, "点击暂停后必须可继续");
+  assert.equal(buttonPaused.recovery?.paused, true);
   resumeRequested = true;
   holdResponse = true;
   const buttonResumed = await manager.resumeInterruptedTurn(project.id, buttonTask.sessionId);

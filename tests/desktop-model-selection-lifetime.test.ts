@@ -33,7 +33,7 @@ function workspace(id: string): DesktopWorkspaceSnapshot {
     models, pickerModels: models, selectedModel: info("alpha"), connections: [] };
 }
 function documentFor(id: string, sessionId = `session-${id}`, recovery = false): DesktopSessionDocument {
-  return { recovery: recovery ? { canContinue: true, message: "Inert paused task" } : undefined, session: session(id, sessionId), events: [{ type: "user_message", content: `Discuss ${id}` }], liveEvents: [] };
+  return { recovery: recovery ? { canContinue: true, message: "Inert paused task", paused: true } : undefined, session: session(id, sessionId), events: [{ type: "user_message", content: `Discuss ${id}` }], liveEvents: [] };
 }
 let frameHost: { request(callback: FrameRequestCallback): number; cancel(id: number): void } | undefined;
 let nextFrame = 0;
@@ -203,8 +203,7 @@ async function fixture(t: TestContext, options: { recovery?: boolean; settings?:
     async choose(alias: string) {
       const trigger = document.querySelector<HTMLButtonElement>('.biny-model-pill[data-composer-menu="model"]')!;
       if (trigger.getAttribute("aria-expanded") !== "true") await React.act(async () => trigger.click());
-      await click('.model-picker-entry[data-section="model"]');
-      const option = [...document.querySelectorAll<HTMLButtonElement>('.model-picker-submenu-option')].find(button => button.textContent === alias);
+      const option = [...document.querySelectorAll<HTMLButtonElement>('.model-picker-option')].find(button => button.textContent === alias);
       assert.ok(option, `model ${alias} is rendered`); await React.act(async () => option.click());
     },
     async type(text: string) {
@@ -218,8 +217,7 @@ async function fixture(t: TestContext, options: { recovery?: boolean; settings?:
     async think(thinking: ThinkingSelection) {
       const trigger = document.querySelector<HTMLButtonElement>('.biny-model-pill[data-composer-menu="model"]')!;
       if (trigger.getAttribute("aria-expanded") !== "true") await React.act(async () => trigger.click());
-      await click('.model-picker-entry[data-section="thinking"]');
-      const option = [...document.querySelectorAll<HTMLButtonElement>('.model-effort-options button')].find(button => button.textContent === thinking);
+      const option = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="选择推理强度"] [role="menuitemradio"]')].find(button => button.textContent?.toLowerCase() === thinking);
       assert.ok(option); await React.act(async () => option.click());
     },
     async rejectSwitch(index: number) { await React.act(async () => switches[index]!.gate.reject(new Error("Selection was not saved"))); },
@@ -249,7 +247,7 @@ test("辅助模型保存不刷新项目或替换侧栏会话", async t => {
     await h.React.act(async () => element.click());
   };
   await click('[aria-label="工具模型"]');
-  await click('.settings-model-picker-option[title*="beta"]');
+  await click('.settings-model-picker-option-copy[title*="beta"]');
   assert.equal(h.settingsWrites.length, 1);
   assert.equal(h.settingsWrites[0]?.models?.toolModel?.alias, "beta");
   assert.match(document.querySelector('[aria-label="工具模型"]')?.textContent ?? "", /beta/u);
@@ -273,8 +271,7 @@ for (const alias of ["beta", "alpha"]) test(`模型目录勾选 ${alias} 只更�
   await h.click('[aria-label="关闭设置"]');
   assert.match(h.document.querySelector('.biny-model-pill[data-composer-menu="model"]')?.textContent ?? "", alias === "alpha" ? /beta/u : /alpha/u);
   await h.click('.biny-model-pill[data-composer-menu="model"]');
-  await h.click('.model-picker-entry[data-section="model"]');
-  const choices = [...h.document.querySelectorAll('.model-picker-submenu-option')].map(node => node.textContent);
+  const choices = [...h.document.querySelectorAll('.model-picker-option')].map(node => node.textContent);
   assert.equal(choices.includes(alias), false);
   assert.equal(choices.includes("gamma"), true);
 });
@@ -385,7 +382,7 @@ async function submitFromOpenModelMenu(h: Awaited<ReturnType<typeof fixture>>, t
   await h.emit("onSessionHandoff", { projectId: "a", sessionId: "session-a" });
   await h.type(text);
   await h.choose("beta");
-  const beta = [...h.document.querySelectorAll<HTMLButtonElement>('.model-picker-submenu-option')].find(button => button.textContent === "beta")!;
+  const beta = [...h.document.querySelectorAll<HTMLButtonElement>('.model-picker-option')].find(button => button.textContent === "beta")!;
   const input = h.document.querySelector<HTMLTextAreaElement>('textarea[aria-label="任务输入"]')!;
   await h.React.act(async () => {
     beta.focus();
@@ -398,7 +395,7 @@ async function submitFromOpenModelMenu(h: Awaited<ReturnType<typeof fixture>>, t
   });
   assert.equal(h.document.activeElement, input);
   assert.equal(h.document.querySelector('[data-composer-menu="model"]')!.getAttribute("aria-expanded"), "true");
-  const gamma = [...h.document.querySelectorAll<HTMLButtonElement>('.model-picker-submenu-option')].find(button => button.textContent === "gamma")!;
+  const gamma = [...h.document.querySelectorAll<HTMLButtonElement>('.model-picker-option')].find(button => button.textContent === "gamma")!;
   assert.ok(gamma);
   await h.React.act(async () => input.dispatchEvent(new h.window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })));
   assert.equal(input.disabled, true);

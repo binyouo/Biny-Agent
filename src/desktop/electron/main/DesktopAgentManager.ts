@@ -1,5 +1,7 @@
+import { DecisionBrowser } from "./DecisionBrowser.js";
 import { maskingOverview, type MaskRecord, type MaskingOverview } from "../../../privacy/record.js";
 import { TaskCommunication, type TaskInspection, type TaskInspectionOptions } from "../../../runtime/TaskCommunication.js";
+import { toBackgroundProcessSnapshot } from "../../../runtime/ManagedProcessService.js";
 import { readAttachment } from "../../../attachments/store.js";
 /**
  * 桌面端 agent 运行时管理。
@@ -38,14 +40,14 @@ import { IdentityStorage } from "../../../agent/context/identityStorage.js";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { ModelCatalogEntry } from "../../../ai/types.js";
-import { effectiveThinkingSelection, modelCapabilities, modelThinkingLevelMap, projectThinkingSelectionToModel } from "../../../ai/capabilities.js";
+import { modelCapabilities } from "../../../ai/capabilities.js";
 import { providerDefinition } from "../../../ai/provider.js";
 import { builtinProviderModels } from "../../../ai/builtinModels.js";
 import { loadProjectSettings } from "../../../config/projectSettings.js";
 import { globalAgentDir, globalConfigDir } from "../../../config/paths.js";
 import { createProjectSkillKey } from "../../../extensions/skillRef.js";
 import { synchronizeCredentialRevisions, type DeferredCredentialTransactionStatus } from "../../../config/credentials.js";
-import { configSchema, reasoningEffortSchema, type AgentConfig, type ProviderConfig } from "../../../config/schema.js";
+import { configSchema, type AgentConfig, type ProviderConfig } from "../../../config/schema.js";
 import { AcpClient, acpMcpServers } from "../../../acp/client.js";
 import type { AgentConfigStore } from "../../../config/store.js";
 import { configChangeRequiresRuntimeRestart, configDocumentRevision, isProjectSkillOverrideChange } from "../../../config/versioned.js";
@@ -58,7 +60,7 @@ import { selectMemoryEmbeddingModel } from "../../../llm/embedding/selectMemoryM
 import { MemoryVectorIndex } from "../../../agent/context/MemoryVectorIndex.js";
 import { MemoryEmbeddingService, type MemoryEmbeddingRuntimeStatus } from "../../../agent/context/MemoryEmbeddingService.js";
 import { FileModelsStore, restoreProviderCatalogs, type ModelsStore } from "../../../llm/ModelsStore.js";
-import { filterPickerModelChoices, listConfiguredModelChoices, listPickerModelChoices, modelRuntimeInfo, saveModelSelection, type ModelRuntimeInfo, type ThinkingSelection } from "../../../llm/ModelManager.js";
+import { filterPickerModelChoices, listConfiguredModelChoices, listPickerModelChoices, modelRuntimeInfo, resolveThinkingSelection, saveModelSelection, type ModelRuntimeInfo, type ThinkingSelection } from "../../../llm/ModelManager.js";
 import type { PermissionMode, PermissionResult } from "../../../permission/PermissionManager.js";
 import type { UserInputResponse } from "../../../runtime/userInput.js";
 import type { BrowserAutomationEndpoint } from "../../../tools/browser.js";
@@ -267,6 +269,7 @@ export class DesktopAgentManager {
   private readonly pendingSessionReadPublications = new Set<Promise<void>>();
   private readonly modelLoginOperations = new Map<string, AbortController>();
   private readonly stagedSettingsCredentials = new Map<string, StagedSettingsCredential>();
+  private readonly decisionBrowser: DecisionBrowser;
   private readonly modelLogin: DesktopModelLoginService;
   private readonly identityStorage = new IdentityStorage();
   /** Local read admission retires recovery even when the persisted false patch is a no-op. */
@@ -287,9 +290,9 @@ export class DesktopAgentManager {
     private readonly browserAutomation?: BrowserAutomationEndpoint,
     private readonly runtimeHostAppPath?: string
   ) {
-    this.modelLogin = new DesktopModelLoginService(openExternal ?? (async () => {
-      throw new Error("当前环境无法打开浏览器。");
-    }), this.fetcher);
+    const openBrowser = openExternal ?? (async () => { throw new Error("当前环境无法打开浏览器。"); });
+    this.modelLogin = new DesktopModelLoginService(openBrowser, this.fetcher);
+    this.decisionBrowser = new DecisionBrowser(openBrowser);
   }
 
   /** Activity 的记忆模型与索引独立于聊天 Session，后台分析不强行启动 Runtime。 */
@@ -402,11 +405,11 @@ export class DesktopAgentManager {
     ]);
     const catalogs = config ? await restoreProviderCatalogs(Object.keys(config.providers), this.modelsStore, config.providers) : [];
     const models = config ? listConfiguredModelChoices(config, catalogs) : [];
-    const pickerModels = filterPickerModelChoices(models);
+    let pickerModels = filterPickerModelChoices(models);
+    // 选择器保持配置顺序，当前模型只原位带上它的推理强度，不提到最前。
     if (config && pickerModels.some((model) => model.alias === config.defaultModel)) {
       const info = modelRuntimeInfo(config, catalogs);
-      pickerModels.sort((left, right) => Number(right.alias === info.modelAlias) - Number(left.alias === info.modelAlias));
-      pickerModels[0] = { ...pickerModels[0]!, defaultThinking: info.thinking };
+      pickerModels = pickerModels.map((model) => model.alias === info.modelAlias ? { ...model, defaultThinking: info.thinking } : model);
     }
     let runtimeProjection: DesktopRuntimeProjection | undefined;
     if (refreshDetails && managed && this.residentRuntime(projectId) === managed) {
@@ -599,6 +602,11 @@ export class DesktopAgentManager {
         observed.set(id, { runId: running.runId, readEpoch: this.sessionReadEpochs.get(key) ?? 0, pending: false });
       }
       if (event && isTerminalRunEvent(event)) observed.delete(event.sessionId);
+      if (event?.type === "run.completed" && event.browserDecisionReady && !this.closing) {
+        void this.openBrowserDecision(projectId, event.sessionId, runtime, event.runId).catch(() => {
+          console.warn("[BrowserDecision] 打开方案失败，可从原会话重新打开。");
+        });
+      }
       if (!event && update.snapshot.state.kind === "idle") {
         this.projectEvents(projectId).delete(id);
         const candidate = observed.get(id);
@@ -721,7 +729,7 @@ export class DesktopAgentManager {
   }
 
   async removeProject(projectId: string): Promise<void> {
-    if (this.isProjectRunning(projectId)) throw new Error("Stop the running task before removing this project from the sidebar.");
+    if (this.isProjectRunning(projectId)) throw new Error("请先停止该项目的运行中任务，再从侧栏移除。");
     await this.disposeProject(projectId);
     await this.state.removeProject(projectId);
   }
@@ -813,6 +821,28 @@ export class DesktopAgentManager {
     return sessionMetadataReceipt(projectId, record, { unread: record.unread === true });
   }
 
+  async reopenBrowserDecision(projectId: string, sessionId: string, expectedRunId?: string): Promise<void> {
+    const { runtime } = await this.resolveSessionRuntime(projectId, sessionId, false);
+    await this.openBrowserDecision(projectId, sessionId, runtime, undefined, expectedRunId);
+  }
+
+  private async openBrowserDecision(projectId: string, sessionId: string, runtime: RuntimeHostClient, autoRunId?: string, expectedRunId?: string): Promise<void> {
+    const offer = await runtime.browserDecision(sessionId, autoRunId);
+    if (!offer) {
+      if (autoRunId) return;
+      throw new Error("此会话还没有方案。输入 /compare 加上要比较的内容。");
+    }
+    if (expectedRunId && offer.runId !== expectedRunId) throw new Error("此方案已更新，请打开最新方案。");
+    if (this.closing) return;
+    await this.decisionBrowser.open(offer.decision, async (option, note) => {
+      if (this.closing) throw new Error("Biny 正在退出，请重新打开原会话。");
+      const project = this.projects.requireProject(projectId);
+      await resolveSessionFile(await this.projects.dataRoot(project), sessionId);
+      const managed = await this.resolveSessionRuntime(projectId, sessionId, false);
+      return await managed.runtime.pickBrowserDecision(sessionId, offer.runId, option, note);
+    });
+  }
+
   async preparePrompt(projectId: string): Promise<void> {
     const managed = await this.ensureRuntime(projectId);
     await managed.runtime.waitForReady();
@@ -828,7 +858,8 @@ export class DesktopAgentManager {
     idempotencyKey?: string,
     promptContext?: string,
     capabilitySelection?: AgentCapabilitySelection,
-    fastMode?: boolean
+    fastMode?: boolean,
+    expectedRunId?: string
   ): Promise<DesktopRunReceipt> {
     try {
       return await this.runIdempotently(projectId, "send", idempotencyKey, async () => await this.sendPromptOnce(
@@ -841,7 +872,8 @@ export class DesktopAgentManager {
         promptContext,
         capabilitySelection,
         idempotencyKey?.trim() || undefined,
-        fastMode
+        fastMode,
+        expectedRunId
       ));
     } catch (error) {
       if (isSessionWriterConflictError(error)) this.recordRuntimeFailure(projectId, error);
@@ -859,7 +891,8 @@ export class DesktopAgentManager {
     promptContext?: string,
     capabilitySelection?: AgentCapabilitySelection,
     messageId?: string,
-    fastMode?: boolean
+    fastMode?: boolean,
+    expectedRunId?: string
   ): Promise<DesktopRunReceipt> {
     const sendPerfStartedAt = perfNow();
     const selectedBeforeSend = this.state.selectedSessionId(projectId);
@@ -875,9 +908,10 @@ export class DesktopAgentManager {
     const agentAttachments = await loadAgentAttachments(project.path, attachments);
     recordPerfPhase("desktop.loadAttachments", attachmentsPerfStartedAt, { count: attachments.length }, project.path);
     // 前端发送占位与持久用户消息共用身份，重复文本、事件先于回执到达也不会误合并。
-    const requestIds = { messageId };
+    const requestIds = { messageId, browserChoices: true };
+    if (delivery === "steer" && !runtimeIsBusy(snapshot)) throw new Error("当前任务已结束，补充未发送。");
     if (runtimeIsBusy(snapshot)) {
-      const queued: HostOperationResult<import("../../../runtime/InteractiveAgentRuntime.js").QueuedAgentMessage> = await runtime.queueRunMessageForSession(targetSessionId, prompt, delivery === "steer" ? "steer" : "queue", agentAttachments, requestIds);
+      const queued: HostOperationResult<import("../../../runtime/InteractiveAgentRuntime.js").QueuedAgentMessage> = await runtime.queueRunMessageForSession(targetSessionId, prompt, delivery === "steer" ? "steer" : "queue", agentAttachments, requestIds, expectedRunId);
       if (!queued.accepted || queued.result === undefined) {
         throw errorFromHostOperation(queued);
       }
@@ -1022,7 +1056,7 @@ export class DesktopAgentManager {
         }));
       const prompt = splitAttachmentReferences(input).text;
       const agentAttachments = await loadAgentAttachments(project.path, retryAttachments);
-      const requestIds = { retryOfMessageId: targetMessageId };
+      const requestIds = { retryOfMessageId: targetMessageId, browserChoices: true };
       const accepted = await runtime.submitRunForSession(sessionId, prompt, agentAttachments, requestIds);
       if (!accepted.accepted || accepted.result === undefined) throw errorFromHostOperation(accepted);
       await this.state.setSelectedSession(projectId, sessionId);
@@ -1064,7 +1098,8 @@ export class DesktopAgentManager {
     const agentAttachments = await loadAgentAttachments(project.path, attachments);
     const requestIds = {
       retryOfMessageId: targetMessageId,
-      replaceUserMessageId: targetMessageId
+      replaceUserMessageId: targetMessageId,
+      browserChoices: true
     };
     const accepted = await runtime.submitRunForSession(sessionId, prompt, agentAttachments, requestIds);
     if (!accepted.accepted || accepted.result === undefined) throw errorFromHostOperation(accepted);
@@ -1309,7 +1344,6 @@ export class DesktopAgentManager {
       }
       if (input.models.upserts.length) {
         // 整批合并后只校验一次，避免每个模型都扫描、复制和校验整份配置。
-        const beforeUpserts = next;
         const resolved: DesktopModelConfigurationInput[] = [];
         for (const upsert of input.models.upserts) {
           const apiKey = upsert.apiKeyHandle === undefined
@@ -1321,7 +1355,7 @@ export class DesktopAgentManager {
               });
           resolved.push({ ...upsert, apiKey, apiKeyHandle: undefined });
         }
-        next = this.parseModelProfileEdit(beforeUpserts, this.applyModelUpserts(next, resolved), current.config);
+        next = configSchema.parse(this.applyModelUpserts(next, resolved));
       }
       const projectSettings = await loadProjectSettings(project.path);
       const removeProviderAliases = new Set(input.models.removeProviderAliases ?? []);
@@ -1365,32 +1399,20 @@ export class DesktopAgentManager {
           const alias = resolveConfiguredModelAlias(candidate, input.models.defaultModel.alias);
           if (!alias) throw new Error(`未知模型：${input.models.defaultModel.alias}`);
           const selection = input.models.defaultModel.thinking;
+          // 显式选择必须被所选模型支持；配置层只放行继承的档位。
+          resolveThinkingSelection(candidate, alias, selection);
           candidate = { ...candidate, defaultModel: alias, thinking: {
             enabled: selection !== "off", effort: selection === "off" ? next.thinking.effort : selection
           } };
         }
-        // 只在最终保留模型拒绝继承档位时投影；显式选择和仍有效的配置不被目录/profile 改写。
-        const parsed = configSchema.safeParse(candidate);
-        if (!parsed.success && defaultRemoved && input.models.defaultModel === undefined
-          && parsed.error.issues.every((issue) => issue.path.length === 2 && issue.path[0] === "thinking"
-            && (issue.path[1] === "enabled" || issue.path[1] === "effort"))) {
-          const model = models[candidate.defaultModel]!;
-          const efforts = reasoningEffortSchema.options.filter((effort) => model.thinkingLevelMap
-            ? model.thinkingLevelMap[effort] !== undefined && model.thinkingLevelMap[effort] !== null
-            : model.reasoning?.efforts.includes(effort));
-          const effort = projectThinkingSelectionToModel(modelThinkingLevelMap(model), efforts, next.thinking.effort) ?? efforts[0];
-          candidate.thinking = {
-            enabled: model.compatibility?.supportsReasoning !== false && effort !== undefined,
-            effort: effort ?? next.thinking.effort
-          };
-        }
-        next = parsed.success ? parsed.data : configSchema.parse(candidate);
+        // 继承的思考档位原样保留：剩余模型不支持时由运行时投影到最近档位（见 ai/capabilities.ts）。
+        next = configSchema.parse(candidate);
       }
       if (input.models.modelProfiles !== undefined) {
         for (const [providerAlias, profiles] of Object.entries(input.models.modelProfiles)) {
           const provider = next.providers[providerAlias];
           if (!provider) throw new Error(`未知服务商：${providerAlias}`);
-          next = this.parseModelProfileEdit(next, {
+          next = configSchema.parse({
             ...next,
             providers: {
               ...next.providers,
@@ -1399,7 +1421,7 @@ export class DesktopAgentManager {
                 modelProfiles: profiles
               }
             }
-          }, current.config);
+          });
         }
       }
       if (removeProviderAliases.size > 0) {
@@ -1421,6 +1443,8 @@ export class DesktopAgentManager {
         const alias = resolveConfiguredModelAlias(next, input.models.defaultModel.alias);
         if (!alias) throw new Error(`未知模型：${input.models.defaultModel.alias}`);
         const selection = input.models.defaultModel.thinking;
+        // 显式选择必须被所选模型支持；配置层只放行继承的档位。
+        resolveThinkingSelection(next, alias, selection);
         next = configSchema.parse({
           ...next,
           defaultModel: alias,
@@ -2235,12 +2259,8 @@ export class DesktopAgentManager {
     });
   }
 
-  private buildConfigWithModel(
-    current: AgentConfig,
-    input: DesktopModelConfigurationInput,
-    selectedFrom: AgentConfig = current
-  ): AgentConfig {
-    return this.parseModelProfileEdit(current, this.applyModelUpsert(current, input), selectedFrom);
+  private buildConfigWithModel(current: AgentConfig, input: DesktopModelConfigurationInput): AgentConfig {
+    return configSchema.parse(this.applyModelUpsert(current, input));
   }
 
   /**
@@ -2362,47 +2382,6 @@ export class DesktopAgentManager {
     };
   }
 
-  /** Only profile edits may project an inherited selection that no longer parses. */
-  private parseModelProfileEdit(before: AgentConfig, candidate: AgentConfig, selectedFrom: AgentConfig): AgentConfig {
-    const parsed = configSchema.safeParse(candidate);
-    if (parsed.success) return parsed.data;
-    const issue = parsed.error.issues[0];
-    if (parsed.error.issues.length !== 1 || issue?.code !== "custom"
-      || issue.path.length !== 2 || issue.path[0] !== "thinking" || issue.path[1] !== "effort"
-      || issue.message !== `Model ${candidate.defaultModel} does not support ${candidate.thinking.effort} effort.`) throw parsed.error;
-
-    const original = selectedFrom.models[selectedFrom.defaultModel];
-    const previous = before.models[before.defaultModel];
-    const next = candidate.models[candidate.defaultModel];
-    if (!original || !previous || !next || before.defaultModel !== selectedFrom.defaultModel
-      || candidate.defaultModel !== selectedFrom.defaultModel
-      || previous.provider !== original.provider || next.provider !== original.provider
-      || previous.model !== original.model || next.model !== original.model
-      || before.providers[previous.provider]?.type !== selectedFrom.providers[original.provider]?.type
-      || candidate.providers[next.provider]?.type !== selectedFrom.providers[original.provider]?.type
-      || candidate.thinking.enabled !== before.thinking.enabled || candidate.thinking.effort !== before.thinking.effort
-      || !configSchema.safeParse(before).success) throw parsed.error;
-
-    const previousProfile = before.providers[previous.provider]?.modelProfiles?.[previous.model];
-    const nextProfile = candidate.providers[next.provider]?.modelProfiles?.[next.model];
-    const previousMap = previousProfile?.thinkingLevelMap;
-    const nextMap = nextProfile?.thinkingLevelMap;
-    const sameMap = previousMap === undefined ? nextMap === undefined
-      : nextMap !== undefined && Object.keys(previousMap).length === Object.keys(nextMap).length
-        && Object.entries(previousMap).every(([level, native]) => nextMap[level] === native);
-    if (sameMap && previousProfile?.capabilities?.reasoning === nextProfile?.capabilities?.reasoning) throw parsed.error;
-
-    // Use the same preference projection as runtime, without validating credentials
-    // or copying resolved metadata into the alias. Explicit settings selections are
-    // applied verbatim after profile processing, never through this fallback.
-    const model = new ModelRuntime(candidate).resolve(candidate.defaultModel).model;
-    const selection = effectiveThinkingSelection(model, before.thinking);
-    return configSchema.parse({ ...candidate, thinking: {
-      enabled: selection !== "off",
-      effort: selection === "off" ? before.thinking.effort : selection
-    } });
-  }
-
   async compact(projectId: string, hint?: string): Promise<string> {
     return await (await this.ensureRuntime(projectId)).runtime.compactConversation(hint);
   }
@@ -2414,6 +2393,11 @@ export class DesktopAgentManager {
    */
   async runSlashCommand(projectId: string, sessionId: string | undefined, input: string): Promise<DesktopSlashResult> {
     const [command, action] = input.trim().split(/\s+/u);
+    if (command === "/compare") {
+      if (!sessionId) throw new Error("请先输入 /compare 加上要比较的内容。");
+      await this.reopenBrowserDecision(projectId, sessionId);
+      return { command, title: "方案选择", content: "已在默认浏览器打开本次方案。" };
+    }
     if (command === "/memories") {
       const patch = memoryPolicyPatch(action);
       const current = await this.currentPersonalizationState(projectId, sessionId);
@@ -2434,13 +2418,17 @@ export class DesktopAgentManager {
       };
       throw new Error("请先用 /goal set <目标> 设置当前会话目标。");
     }
+    this.projects.requireProject(projectId);
+    const targetSessionId = sessionId ?? this.draftSessionIds.get(projectId) ?? randomUUID();
+    if (sessionId === undefined) this.draftSessionIds.set(projectId, targetSessionId);
     if (!["session.goal.get", "session.goal.pause", "session.goal.clear"].includes(operation ?? "")) await this.requireConfiguredModel(projectId);
     const managed = await this.ensureRuntime(projectId);
-    if (operation === "session.goal.set" && sessionId === undefined) sessionId = (await managed.runtime.ensureSession({ writeIntent: true })).sessionId;
-    if (sessionId !== undefined) await managed.runtime.focusSession(sessionId);
-    const result = await managed.runtime.executeCommand(input, "desktop", sessionId);
+    if (sessionId === undefined) {
+      await managed.runtime.ensureSession({ sessionId: targetSessionId, focus: false, writeIntent: operation === "session.goal.set" });
+    } else await managed.runtime.focusSession(sessionId);
+    const result = await managed.runtime.executeCommand(input, "desktop", targetSessionId);
     if (!result) throw new Error(`未知命令：${input.trim().split(/\s+/, 1)[0] ?? input}`);
-    return operation?.startsWith("session.goal.") ? { ...result, sessionId: sessionId ?? managed.runtime.getSnapshot().info.sessionId } : result;
+    return operation?.startsWith("session.goal.") ? { ...result, sessionId: targetSessionId } : result;
   }
 
   async runInspectorCommand(projectId: string, owner: string, kind: "review" | "side-chat", input: string, history: InspectorMessage[]): Promise<DesktopSlashResult> {
@@ -2503,6 +2491,44 @@ export class DesktopAgentManager {
     const channel = new TaskCommunication(tasks, sessionId);
     try { return await channel.inspect(taskRunId, { ...options, waitMs: 0 }); }
     finally { channel.close(); tasks.close(); authority.close(); }
+  }
+
+  async readBackgroundProcessOutput(
+    projectId: string,
+    sessionId: string,
+    processId: string,
+    options: import("../../protocol.js").DesktopBackgroundProcessOutputOptions = {}
+  ): Promise<import("../../protocol.js").DesktopBackgroundProcessOutputResult> {
+    const managed = await this.getRuntime(projectId, false);
+    if (!managed) throw new Error("后台进程已结束或运行时未启动。");
+    const { process, output } = await managed.runtime.processOutput(sessionId, processId, options);
+    return {
+      process: toBackgroundProcessSnapshot(process),
+      output: {
+        processId: output.processId,
+        content: output.content,
+        startOffset: output.startOffset,
+        nextOffset: output.nextOffset,
+        totalBytes: output.totalBytes,
+        omittedBefore: output.omittedBefore,
+        hasMore: output.hasMore,
+        pendingUtf8Bytes: output.pendingUtf8Bytes,
+        gap: output.gap,
+        droppedBytes: output.droppedBytes,
+        logError: output.logError
+      }
+    };
+  }
+
+  async stopBackgroundProcess(
+    projectId: string,
+    sessionId: string,
+    processId: string
+  ): Promise<import("../../../runtime/agentEvents.js").BackgroundProcessSnapshot> {
+    const managed = await this.getRuntime(projectId, false);
+    if (!managed) throw new Error("后台进程已结束或运行时未启动。");
+    const stopped = await managed.runtime.stopProcess(sessionId, processId, "Stopped from Desktop");
+    return toBackgroundProcessSnapshot(stopped);
   }
 
   async runtimeProjection(projectId: string): Promise<DesktopRuntimeProjection> {
@@ -2741,6 +2767,7 @@ export class DesktopAgentManager {
    */
   async closeAll(): Promise<void> {
     this.closing = true;
+    await this.decisionBrowser.close();
     for (const operation of this.modelLoginOperations.values()) operation.abort(new DOMException("Desktop is shutting down", "AbortError"));
     this.modelLoginOperations.clear();
     this.stagedSettingsCredentials.clear();
@@ -3005,6 +3032,7 @@ export class DesktopAgentManager {
       const managed: ManagedRuntime = { runtime, host, unsubscribe };
       this.runtimes.set(projectId, managed);
       published = true;
+      void runtime.restoreBrowserDecisions().catch(() => console.warn("[BrowserDecision] 待发选择恢复失败，可从原会话重试。"));
       for (const entry of runtime.runtimeSnapshots()) {
         this.emit(projectId, { snapshot: entry.snapshot }, { sessionId: entry.sessionId, primary: entry.primary });
       }
@@ -3384,7 +3412,8 @@ function describeSettingsModels(config: AgentConfig, catalogs: readonly [string,
     visionModel: config.visionModel,
     visionModelEnabled: config.visionModelEnabled ?? Boolean(config.visionModel),
     resolvedToolModel: resolveToolModelAlias(config),
-    thinking: config.thinking.enabled ? config.thinking.effort : "off",
+    // 设置页显示实际生效的档位：保存的继承档位不被模型支持时，运行时会投影或关闭思考。
+    thinking: modelRuntimeInfo(config, catalogs).thinking,
     modelProfiles: Object.fromEntries(Object.entries(config.providers).map(([providerAlias, provider]) => [
       providerAlias,
       structuredClone(provider.modelProfiles ?? {})

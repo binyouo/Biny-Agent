@@ -1,4 +1,4 @@
-import type { RemoteAccessInput, RemoteAccessStatus } from "../remote/access.js";
+import type { RemoteAccessStatus } from "../remote/access.js";
 import type { MaskRecord, MaskRecordSummary, MaskingOverview } from "../privacy/record.js";
 import type { MaskSegment } from "../privacy/engine.js";
 import type { ToolOptimizationOverview } from "../session/toolOptimizationOverview.js";
@@ -54,7 +54,7 @@ import type { ModelChoice, ModelRuntimeInfo, ThinkingSelection } from "../llm/Mo
 import type { MemoryPolicy } from "../personalization/index.js";
 import type { PermissionMode, PermissionResult } from "../permission/PermissionManager.js";
 import type { UserInputResponse } from "../runtime/userInput.js";
-import type { AgentHostEvent, AgentRuntimeUpdate, InteractiveRuntimeSnapshot } from "../runtime/agentEvents.js";
+import type { AgentHostEvent, AgentRuntimeUpdate, BackgroundProcessSnapshot, InteractiveRuntimeSnapshot } from "../runtime/agentEvents.js";
 import { slashCommandsForSurface, type SlashCommandDefinition } from "../runtime/commandRegistry.js";
 import type { SessionBranchPoint, SessionIsolation } from "../session/catalog.js";
 import type { SessionEvent } from "../session/recorder.js";
@@ -151,6 +151,7 @@ export const desktopIpc = {
   retryPrompt: "desktop:agent:retry",
   switchMessageVersion: "desktop:agent:message-version",
   cancelRun: "desktop:agent:cancel",
+  reopenBrowserDecision: "desktop:agent:reopen-decision",
   runSlashCommand: "desktop:agent:slash",
   resolvePermission: "desktop:permission:resolve",
   answerUserInput: "desktop:input:answer",
@@ -164,6 +165,8 @@ export const desktopIpc = {
   compact: "desktop:agent:compact",
   runtimeProjection: "desktop:runtime:projection",
   taskInspection: "desktop:task:inspection",
+  readBackgroundProcessOutput: "desktop:process:output",
+  stopBackgroundProcess: "desktop:process:stop",
   planProjection: "desktop:runtime:plans",
   runtimeMutation: "desktop:runtime:mutation",
   runtimeEvents: "desktop:runtime:events",
@@ -173,10 +176,20 @@ export const desktopIpc = {
   browserCapture: "desktop:browser:capture",
   browserRelayStatus: "desktop:browser:relay-status",
   remoteAccessStatus: "desktop:remote:status",
+  personalMain: "desktop:personal:main",
   remoteAccessStart: "desktop:remote:start",
   remoteAccessStop: "desktop:remote:stop",
   remoteAccessRegenerate: "desktop:remote:regenerate",
   remoteAccessChanged: "desktop:remote:changed",
+  remoteAccessSetHostName: "desktop:remote:host-name",
+  remoteAccessSetRelay: "desktop:remote:relay",
+  remoteAccessSetToken: "desktop:remote:token",
+  remoteAccessRemoveDevice: "desktop:remote:remove-device",
+  remoteAccessSetRemoteControl: "desktop:remote:set-remote-control",
+  remoteClientStatus: "desktop:remote-client:status",
+  remoteClientOpen: "desktop:remote-client:open",
+  remoteClientForget: "desktop:remote-client:forget",
+  remoteClientSetOpenOnLaunch: "desktop:remote-client:open-on-launch",
   browserRelayInstall: "desktop:browser:relay-install",
   browserRelayOpenChrome: "desktop:browser:relay-open-chrome",
   browserRelaySetup: "desktop:browser:relay-setup",
@@ -285,6 +298,7 @@ export const desktopIpc = {
   quickChatToggle: "desktop:quickchat:toggle",
   quickChatHide: "desktop:quickchat:hide",
   quickChatClose: "desktop:quickchat:close",
+  quickChatOpenInMain: "desktop:quickchat:open-in-main",
   quickChatScreenContext: "desktop:quickchat:screen-context",
   quickChatRecaptureContext: "desktop:quickchat:recapture-context",
   quickChatTraverseApp: "desktop:quickchat:traverse-app",
@@ -552,8 +566,11 @@ export interface DesktopSessionDocument {
   writerConflict?: DesktopSessionWriterConflict;
   /** 历史正文已成功读取，但当前 Desktop Runtime 初始化/聚焦失败时返回。 */
   runtimeError?: DesktopRuntimeError;
-  /** 从持久断点和日志推导；打开会话只展示，继续执行必须由用户触发。 */
-  recovery?: { canContinue: boolean; message: string };
+  /**
+   * 从持久断点和日志推导；打开会话只展示，继续执行必须由用户触发。
+   * paused 表示用户主动暂停，输入框用继续按钮承接；其他中断在对应回合下提供继续入口。
+   */
+  recovery?: { canContinue: boolean; message: string; paused: boolean };
 }
 
 export interface DesktopRuntimeError {
@@ -677,6 +694,8 @@ export interface DesktopBootstrap {
   filePanelWidth: number;
   themePreference: DesktopThemePreference;
   fontPreference: DesktopFontPreference;
+  /** 个人助手工作区路径；侧栏据此把它从项目列表中拿出来，改为顶部入口。 */
+  personalWorkspacePath: string;
 }
 
 /** 发送提示或排队运行中消息后的回执。 */
@@ -1078,7 +1097,7 @@ export interface DesktopModelConnection {
   hasCredential: boolean;
   credentialSource?: "keychain" | "config" | "env";
   apiKeyEnv?: string;
-  authMode?: "api-key" | "oauth-bearer";
+  authMode?: "api-key" | "bearer" | "oauth-bearer";
   oauthProvider?: string;
   /** Epoch millis; present only for OAuth-backed connections. */
   oauthExpiresAt?: number;
@@ -1752,12 +1771,60 @@ export interface DesktopToolOptimizationStats extends ToolOptimizationOverview {
   stale?: boolean;
 }
 
+/** 本机作为远程客户端时记住的主机；配对链接只保存在主进程加密存储中。 */
+export interface DesktopRemoteClientStatus {
+  hosts: Array<{ id: string; label: string; addedAt: string; lastUsedAt?: string }>;
+  openOnLaunch: "none" | "last";
+  lastHostId?: string;
+  persistent: boolean;
+}
+export type DesktopRemoteClientOpenInput = { link: string; remember: boolean } | { hostId: string };
+
+export interface DesktopBackgroundProcessOutputOptions {
+  offset?: number;
+  maxBytes?: number;
+  fromEnd?: boolean;
+}
+
+export interface DesktopBackgroundProcessOutput {
+  processId: string;
+  content: string;
+  startOffset: number;
+  nextOffset: number;
+  totalBytes: number;
+  omittedBefore: boolean;
+  hasMore: boolean;
+  pendingUtf8Bytes?: number;
+  gap?: { startOffset: number; endOffset: number };
+  droppedBytes?: number;
+  logError?: string;
+}
+
+export interface DesktopBackgroundProcessOutputResult {
+  process: BackgroundProcessSnapshot;
+  output: DesktopBackgroundProcessOutput;
+}
+
 export interface DesktopApi {
   remoteAccessStatus(): Promise<RemoteAccessStatus>;
-  remoteAccessStart(input: RemoteAccessInput): Promise<RemoteAccessStatus>;
+  /** 个人助手主对话；首次调用时创建工作区与会话。 */
+  personalMain(): Promise<{ projectId: string; sessionId: string }>;
+  /** 用已保存的中继与令牌开启远程访问。 */
+  remoteAccessStart(): Promise<RemoteAccessStatus>;
+  /** 选择自建中继；传 null 切回内置的 Biny 中继。 */
+  remoteAccessSetRelay(relay: string | null): Promise<RemoteAccessStatus>;
+  /** 保存中继令牌；传 null 清除。令牌只写入主进程加密存储，不回传渲染层。 */
+  remoteAccessSetToken(token: string | null): Promise<RemoteAccessStatus>;
   remoteAccessStop(): Promise<RemoteAccessStatus>;
   remoteAccessRegenerate(): Promise<RemoteAccessStatus>;
   onRemoteAccessChanged(listener: () => void): () => void;
+  remoteAccessSetHostName(name: string): Promise<RemoteAccessStatus>;
+  remoteAccessRemoveDevice(deviceId: string): Promise<RemoteAccessStatus>;
+  remoteAccessSetRemoteControl(deviceId: string, policy: "ask" | "always"): Promise<RemoteAccessStatus>;
+  remoteClientStatus(): Promise<DesktopRemoteClientStatus>;
+  remoteClientOpen(input: DesktopRemoteClientOpenInput): Promise<DesktopRemoteClientStatus>;
+  remoteClientForget(hostId: string): Promise<DesktopRemoteClientStatus>;
+  remoteClientSetOpenOnLaunch(mode: DesktopRemoteClientStatus["openOnLaunch"]): Promise<DesktopRemoteClientStatus>;
   rtkStatus(): Promise<{ path?: string; version?: string; reason?: string }>;
   toolOptimizationDetail(projectId: string, sessionId: string, toolCallId: string): Promise<{ events: SessionEvent[] }>;
   toolOptimizationStats(days: 1 | 7 | 30 | "all", projectId?: string, sessionId?: string, refresh?: boolean): Promise<DesktopToolOptimizationStats>;
@@ -1817,7 +1884,8 @@ export interface DesktopApi {
     idempotencyKey?: string,
     promptContext?: string,
     capabilitySelection?: AgentCapabilitySelection,
-    fastMode?: boolean
+    fastMode?: boolean,
+    expectedRunId?: string
   ): Promise<DesktopRunReceipt>;
   mutateQueuedMessage(
     projectId: string,
@@ -1831,6 +1899,7 @@ export interface DesktopApi {
   retryPrompt(projectId: string, sessionId: string, targetMessageId: string, input: string, attachments: DesktopAttachment[], idempotencyKey?: string): Promise<DesktopRunReceipt>;
   switchMessageVersion(projectId: string, sessionId: string, messageId: string, direction: "prev" | "next"): Promise<DesktopSessionDocument>;
   cancelRun(projectId: string, runId: string): Promise<void>;
+  reopenBrowserDecision(projectId: string, sessionId: string, runId: string): Promise<void>;
   runSlashCommand(projectId: string, sessionId: string | undefined, command: string): Promise<DesktopSlashResult>;
   runInspectorCommand(projectId: string, owner: string, kind: "review" | "side-chat", input: string, history: import("./inspectorTask.js").InspectorMessage[]): Promise<DesktopSlashResult>;
   resolvePermission(projectId: string, requestId: string, result: PermissionResult): Promise<void>;
@@ -1844,6 +1913,8 @@ export interface DesktopApi {
   cancelModelLogin(projectId: string, provider: DesktopModelLoginProvider, authRequestId: string): Promise<void>;
   compact(projectId: string, hint?: string): Promise<string>;
   taskInspection(projectId: string, sessionId: string, taskRunId: string, options?: TaskInspectionOptions): Promise<TaskInspection>;
+  readBackgroundProcessOutput(projectId: string, sessionId: string, processId: string, options?: DesktopBackgroundProcessOutputOptions): Promise<DesktopBackgroundProcessOutputResult>;
+  stopBackgroundProcess(projectId: string, sessionId: string, processId: string): Promise<BackgroundProcessSnapshot>;
   runtimeProjection(projectId: string): Promise<DesktopRuntimeProjection>;
   planProjection(projectId: string, sessionId: string): Promise<DesktopPlanProjection>;
   runtimeMutation(projectId: string, operation: DesktopRuntimeMutation, payload?: Record<string, unknown>): Promise<unknown>;
@@ -1966,6 +2037,7 @@ export interface DesktopApi {
   toggleQuickChat(): Promise<void>;
   hideQuickChat(): Promise<void>;
   closeQuickChat(): Promise<void>;
+  openQuickChatInMain(projectId: string, sessionId?: string): Promise<void>;
   /** 读取当前 QuickChat 偏好（三处 checkbox 的即时状态）。 */
   quickChatSettings(): Promise<DesktopQuickChatSettings>;
   setQuickChatSettings(settings: DesktopQuickChatSettings): Promise<DesktopQuickChatSettings>;

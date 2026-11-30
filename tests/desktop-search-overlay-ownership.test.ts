@@ -188,7 +188,7 @@ async function fixture(t: TestContext) {
   await render();
   assert.deepEqual(scans, [], "opening the palette must not scan files");
   return {
-    scans, files, projectSelections, sessionSelections, render, input, type, resolve, choose,
+    scans, files, projectSelections, sessionSelections, render, input, type, resolve, choose, document, act,
     fileOptions, assertNoStaleSelection, storage: window.localStorage,
     activeElementId: () => document.activeElement?.id,
     async frame() {
@@ -301,4 +301,29 @@ test("a failed file scan preserves project and session search navigation", async
   await h.resolve(h.scans.length - 1, index());
   await h.choose("project:b");
   assert.deepEqual(h.projectSelections, ["b"]);
+});
+
+test("file lookup reports failure and partial results independently of matches and can retry", async t => {
+  const h = await fixture(t);
+  await h.type("Conversation b");
+  await h.act(async () => h.scans[0]!.gate.reject(new Error("scan failed")));
+  const dialog = h.document.querySelector("dialog[open]")!;
+  assert.match(dialog.textContent, /文件搜索失败/u);
+  assert.ok(dialog.querySelector('[data-value="session:b:session-b"]'));
+  const retry = [...dialog.querySelectorAll("button")].find(item => item.textContent.includes("重试"));
+  assert.ok(retry);
+  await h.act(async () => retry.click());
+  assert.equal(h.input().value, "Conversation b");
+  await h.resolve(1, { files: [], incomplete: true });
+  await h.type("unmatched");
+  assert.match(dialog.textContent, /文件扫描不完整/u);
+  assert.doesNotMatch(dialog.textContent, /没有匹配结果/u);
+});
+
+test("quick search shortcut follows the desktop platform", async t => {
+  const h = await fixture(t);
+  assert.equal(h.document.querySelector("dialog kbd")?.textContent, "Ctrl+K");
+  h.document.documentElement.dataset.platform = "darwin";
+  await h.render();
+  assert.equal(h.document.querySelector("dialog kbd")?.textContent, "⌘K");
 });

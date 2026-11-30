@@ -11,8 +11,8 @@ const css = ["biny", "inspector"].map((name) => readFileSync(
 
 function withStyles(attributes: string, check: (get: (selector: string) => CSSStyleDeclaration) => void): void {
   const dom = new JSDOM(`<style>${css}</style><div class="desktop-root biny-root" ${attributes}>
-    <div class="biny-app-shell"><div class="biny-workspace-main"><header class="biny-chat-toolbar"></header>
-      <div class="biny-chat-body"><div class="biny-chat-scroll"></div></div></div>
+    <div class="biny-app-shell"><div class="biny-workspace-chat"><div class="biny-workspace-main"><header class="biny-chat-toolbar"></header>
+      <div class="biny-chat-body"><div class="biny-chat-scroll"><div class="message-timeline"></div></div></div><div class="biny-chat-composer"></div></div></div>
     <main class="biny-content-shell"></main><div class="biny-sidebar-block"></div>
     <div class="biny-sidebar-pin-spacer"></div>
     <aside class="biny-sidebar"><div class="biny-sidebar-card"><div class="biny-sidebar-topbar-spacer"></div></div></aside>
@@ -101,6 +101,14 @@ test("减少动态效果保留即时布局", () => {
 });
 
 for (const mode of ["collapsed", "expanded", "peek"]) {
+  test(`只有消息正文限制阅读宽度，输入框仍随可用空间伸缩：${mode}`, () => {
+    withStyles(`data-sidebar-mode="${mode}"`, (get) => {
+      assert.equal(get(".biny-chat-composer").width, "calc(100% - 24px)");
+      assert.equal(get(".biny-workspace-main").getPropertyValue("--biny-chat-content-width"), "calc(100% - 32px)");
+      assert.equal(get(".message-timeline").width.replaceAll(", ", ","), "min(var(--desktop-content-max),var(--biny-chat-content-width))");
+    });
+  });
+
   test(`侧栏外侧不叠加深色轨道或主区留白：${mode}`, () => {
     withStyles(`data-sidebar-mode="${mode}"`, (get) => {
       assert.equal(get(".biny-root").background, "var(--biny-backplate)");
@@ -123,15 +131,19 @@ for (const mode of ["collapsed", "expanded", "peek"]) {
     });
   });
 
-  test(`顶栏在正文之外占位，滚动内容不能穿过顶部控制区：${mode}`, () => {
+  // 顶栏仍在纵向布局中占位并承接拖动/按钮；会话滚动层上移一整个顶栏高度，消息穿过透明顶栏下方，
+  // 首条消息仍落在顶栏下方 8px。
+  test(`顶栏透明占位，会话滚动层从窗口顶部开始：${mode}`, () => {
     withStyles(`data-sidebar-mode="${mode}"`, (get) => {
       assert.equal(get(".biny-workspace-main").flexDirection, "column");
       assert.equal(get(".biny-chat-toolbar").position, "relative");
       assert.equal(get(".biny-chat-toolbar").flexShrink, "0");
       assert.equal(get(".biny-chat-toolbar").height, "var(--biny-titlebar-height)");
+      assert.equal(get(".biny-chat-toolbar").backgroundColor, "rgba(0, 0, 0, 0)");
       assert.ok(Number(get(".biny-sidebar-topbar-floating").zIndex) > Number(get(".biny-chat-toolbar").zIndex), "顶部按钮应在整行背景上方接受点击");
       assert.equal(get(".biny-chat-body").overflow, "hidden");
-      assert.equal(get(".biny-chat-scroll").paddingTop, "8px");
+      assert.equal(get(".biny-chat-body").marginTop, "calc(-1 * var(--biny-titlebar-height))");
+      assert.equal(get(".biny-chat-scroll").paddingTop, "calc(var(--biny-titlebar-height) + 8px)");
     });
   });
 }

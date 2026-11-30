@@ -73,3 +73,38 @@ for (const finish of ["success", "disconnect"] as const) {
     }
   });
 }
+
+test("MCP details skip resources/list when the server does not advertise resources capability", async context => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "biny-mcp-details-no-resources-"));
+  const config = configSchema.parse({ ...defaultConfig, extensions: { ...defaultConfig.extensions, mcp: {
+    toolsOnly: { enabled: true, type: "http", url: "https://mcp-tools-only.invalid/mcp", transportProtocol: "streamable-http", timeoutMs: 1_000 }
+  } } });
+  const requests: string[] = [];
+  const host = new McpToolHost();
+  context.mock.method(globalThis, "fetch", async () => { throw new Error("Unexpected network request"); });
+  context.mock.method(StreamableHTTPClientTransport.prototype, "start", async () => {});
+  context.mock.method(StreamableHTTPClientTransport.prototype, "send", async function (this: StreamableHTTPClientTransport, message: JSONRPCMessage) {
+    if (!("id" in message) || !("method" in message)) return;
+    requests.push(message.method);
+    const reply = (result: Record<string, unknown>): void => {
+      this.onmessage?.({ jsonrpc: "2.0", id: message.id, result });
+    };
+    if (message.method === "initialize") reply({ protocolVersion: message.params?.protocolVersion,
+      capabilities: { tools: {} }, serverInfo: { name: "tools-only", version: "1" } });
+    else if (message.method === "tools/list") reply({ tools: [{ name: "ping", description: "Ping", inputSchema: { type: "object" } }] });
+    else throw new Error(`Unexpected MCP request: ${message.method}`);
+  });
+  context.mock.method(StreamableHTTPClientTransport.prototype, "close", async function (this: StreamableHTTPClientTransport) { this.onclose?.(); });
+  try {
+    await host.connectConfiguredServers(root, config);
+    const details = await host.describeServer("toolsOnly");
+    assert.equal(details.status.connected, true);
+    assert.equal(details.status.hasResources, false);
+    assert.deepEqual(details.resources, []);
+    assert.deepEqual(requests, ["initialize", "tools/list"]);
+  } finally {
+    await host.close();
+    context.mock.restoreAll();
+    await rm(root, { recursive: true, force: true });
+  }
+});

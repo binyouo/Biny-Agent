@@ -53,6 +53,11 @@ import { animateDockStartup } from "./dockStartupIcon.js";
 import { registerDesktopIpc } from "./ipc.js";
 import { installApplicationMenu } from "./menu.js";
 import { QuickChatContextService } from "./QuickChatContextService.js";
+import { DesktopRemoteClientService } from "./DesktopRemoteClientService.js";
+import { DesktopRemoteStore } from "./DesktopRemoteStore.js";
+import { DesktopPersonalService, personalAssistantTitle } from "./DesktopPersonalService.js";
+import { electronSafeStorageCipher } from "./DesktopSafeStorageCredentialStore.js";
+import { findRemotePairingArgument, openRemoteClientWindow } from "./remoteClientWindow.js";
 import { createQuickChatWindow, type QuickChatWindowController } from "./quickChatWindow.js";
 import { StaticPreviewServer } from "./StaticPreviewServer.js";
 import { createDesktopWindow, sendToDesktopWindow, syncDesktopWindowAppearance, type WindowCloseDecision } from "./window.js";
@@ -66,6 +71,17 @@ app.setAboutPanelOptions({
 
 const initialHandoff = parseDesktopLaunchHandoff(process.argv);
 let pendingReferenceOpen = parseDesktopReferenceLaunch(process.argv);
+// macOS 在 ready 之前就可能投递深链；应用就绪前先暂存，就绪后由 openRemoteClient 接管。
+let pendingRemotePairing = findRemotePairingArgument(process.argv);
+let openRemoteClient: ((link: string) => void) | undefined;
+app.on("open-url", (event, url) => {
+  if (!url.startsWith("biny://connect")) return;
+  event.preventDefault();
+  if (openRemoteClient) openRemoteClient(url);
+  else pendingRemotePairing = url;
+});
+// 只注册打包应用；开发模式下注册会把系统深链指向裸 Electron 可执行文件。
+if (app.isPackaged) app.setAsDefaultProtocolClient("biny");
 
 let finishDesktopStartupIcon = (): void => {};
 if (!app.requestSingleInstanceLock()) {
@@ -105,6 +121,7 @@ async function startDesktopApplication(): Promise<void> {
   const configStore = new DesktopConfigStore(globalConfigDir());
   await registerDesktopRuntimeHost({ executable: process.execPath, appPath: app.getAppPath(), configDir: globalConfigDir() });
   const projects = new DesktopProjectService(state, storage, configStore);
+  const personal = new DesktopPersonalService(projects, path.join(userDataRoot, "personal"), path.join(desktopRoot, "personal-assistant.json"));
   const skills = new DesktopSkillService(state, configStore, net.fetch.bind(net) as unknown as typeof globalThis.fetch);
   let mainWindow: BrowserWindow | undefined;
   let activityTray: Tray | undefined;
@@ -276,12 +293,26 @@ async function startDesktopApplication(): Promise<void> {
   const staticPreview = new StaticPreviewServer();
   const preview = new DesktopPreviewService(projects, terminals, staticPreview);
   const windowCapture = createWindowCaptureService(() => mainWindow);
+  const remoteStore = new DesktopRemoteStore(desktopRoot, electronSafeStorageCipher);
+  await remoteStore.load();
+  if (remoteStore.loadError) console.warn(`[RemoteAccess] ${remoteStore.loadError}`);
   const remoteAccess = new RemoteAccess({
-    list: () => projects.remoteWorkspaces(),
-    attach: projectId => agents.attachRemoteClient(projectId)
+    // 个人助手工作区不出现在手机的项目与最近列表里，只经 personal 进入主对话。
+    list: async () => (await projects.remoteWorkspaces()).filter(workspace => workspace.path !== personal.workspacePath),
+    personal: async () => ({ ...await personal.main(), title: personalAssistantTitle }),
+    attach: projectId => agents.attachRemoteClient(projectId),
+    // 远程画面只在 macOS 上由 computer-use 守护进程提供。
+    screen: process.platform === "darwin" ? computerUse.remoteScreen : undefined,
+    pinSession: async (projectId, sessionId, pinned) => { await agents.pinSession(projectId, sessionId, pinned); },
+    deleteSession: async (projectId, sessionId) => {
+      const result = await agents.deleteSessions([{ projectId, sessionId }]);
+      if (result.failures.length > 0) throw new Error(result.failures[0]!.error);
+    }
   }, () => {
     sendToDesktopWindow(mainWindow, desktopIpc.remoteAccessChanged, undefined);
-  });
+  }, { saved: remoteStore.host(), save: remoteStore.persistent ? state => remoteStore.saveHost(state) : undefined });
+  const remoteClient = new DesktopRemoteClientService(remoteStore,
+    () => ({ name: remoteAccess.status().hostName, app: `Biny Desktop ${app.getVersion()}` }), openRemoteClientWindow);
   const desktopCommands = new DesktopCommandService({ state, projects, agents, terminals, preview, appearance, configStore, browser }, windowCapture.exportFile);
   browser.attachDesktopCommands(async args => await desktopCommands.execute(args));
   await activity.initialize();
@@ -351,6 +382,7 @@ async function startDesktopApplication(): Promise<void> {
       chatResponse: (await configStore.load()).chat.response,
       fontPreference: appearance.snapshot().fontPreference,
       quickChatSettings: state.quickChatSettings(),
+      personalWorkspacePath: personal.workspacePath,
     };
   };
 
@@ -363,13 +395,16 @@ async function startDesktopApplication(): Promise<void> {
       type: "question",
       title: "任务仍在运行",
       message: "Biny 仍有正在运行或等待权限的任务。",
-      detail: "关闭后暂停当前任务并保留已保存的进度，重新打开后可在输入框继续。",
-      buttons: ["暂停并关闭", "取消"],
+      detail: "你可以让任务在后台继续运行并关闭窗口，或暂停任务并保留已保存的进度。",
+      buttons: ["在后台继续并关闭", "暂停并关闭", "取消"],
       defaultId: 0,
-      cancelId: 1,
+      cancelId: 2,
       noLink: true
     });
     if (response.response === 0) {
+      return "close";
+    }
+    if (response.response === 1) {
       await agents.pauseAllForExit();
       return "close";
     }
@@ -431,6 +466,8 @@ async function startDesktopApplication(): Promise<void> {
 
   registerDesktopIpc({
     remoteAccess,
+    personal,
+    remoteClient,
     preview,
     applicationImports,
     appearance,
@@ -460,6 +497,11 @@ async function startDesktopApplication(): Promise<void> {
   });
   installApplicationMenu(() => mainWindow);
   createWindow();
+  openRemoteClient = link => { if (!quitCommitted) remoteClient.openLink(link); };
+  if (pendingRemotePairing) openRemoteClient(pendingRemotePairing);
+  else void remoteClient.openOnLaunch().catch(() => undefined);
+  pendingRemotePairing = undefined;
+  remoteAccess.resume();
   if (process.platform === "darwin") {
     const sourceIcon = nativeImage.createFromPath(app.isPackaged
       ? path.join(process.resourcesPath, "native/tray-icon.png")
@@ -530,6 +572,8 @@ async function startDesktopApplication(): Promise<void> {
     mainWindow?.focus();
     const handoff = parseDesktopLaunchHandoff(commandLine);
     if (handoff) void handleHandoff(handoff);
+    const pairing = findRemotePairingArgument(commandLine);
+    if (pairing) openRemoteClient?.(pairing);
     const reference = parseDesktopReferenceLaunch(commandLine);
     if (reference) {
       if (mainWindow?.webContents.isLoading()) pendingReferenceOpen = reference;
@@ -574,7 +618,7 @@ async function startDesktopApplication(): Promise<void> {
         activityTray = undefined;
         quickChatWindow?.destroy();
         const cleanupResult = await waitForDesktopQuitCleanup(async () => {
-          await remoteAccess.stop();
+          await remoteAccess.shutdown();
           await applicationImports.close();
           await threadBriefs.close();
           await fs.unlink(computerDesktopEndpoint()).catch(error => { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; });

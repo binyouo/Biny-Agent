@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { Socket } from "node:net";
+import { defaultConfig } from "../src/config/schema.js";
 import { test, type TestContext } from "node:test";
 import type { JSDOM } from "jsdom";
 import type { Root } from "react-dom/client";
@@ -23,7 +24,7 @@ function session(projectId: string): DesktopSessionSummary {
     eventCount: 1, pinned: false, status: "completed" };
 }
 function workspace(id: string): DesktopWorkspaceSnapshot {
-  return { project: project(id), sessions: [session(id)], permissionMode: "ask",
+  return { project: project(id), sessions: [session(id)], permissionMode: "ask", memory: defaultConfig.context.memory,
     capabilityDefaults: { tools: "auto", skills: "auto" }, requiresModelConfiguration: false,
     models: [], pickerModels: [], connections: [] };
 }
@@ -158,7 +159,13 @@ async function fixture(t: TestContext) {
     assert.equal(document.querySelectorAll("dialog[open]").length, 0, "No synthetic background clicks through a modal");
     await React.act(async () => target.click());
   };
-  return { document, api, sends,
+  return { document, api, sends, click,
+    async selectDraftProject(id: string) {
+      await click('[title="选择项目"]');
+      const option = [...document.querySelectorAll('[role="menuitemradio"]')].find(item => item.textContent.includes(`Project ${id}`));
+      assert.ok(option);
+      await React.act(async () => { option.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true })); });
+    },
     async navigate(target: DesktopSessionHandoff) { await React.act(async () => listeners.get("onSessionHandoff")!(target as never)); },
     async tick(ms: number) { await React.act(async () => { t.mock.timers.tick(ms); }); },
     async send() {
@@ -194,6 +201,18 @@ function envelope(type: "message.user" | "assistant.delta" | "run.completed" | "
   };
   return { projectId: "a", sessionId: "new-session", event, snapshot };
 }
+
+test("a draft keeps its own memory policy across project switches and sends it with the first prompt", async t => {
+  const h = await fixture(t);
+  await h.click('[aria-label="关闭当前聊天记忆"]');
+  await h.selectDraftProject("b");
+  assert.ok(h.document.querySelector('[aria-label="关闭当前聊天记忆"]'));
+  await h.selectDraftProject("a");
+  assert.ok(h.document.querySelector('[aria-label="开启当前聊天记忆"]'), "A must still have memory disabled");
+  await h.send();
+  assert.deepEqual(h.sends[0]![5], { useMemories: false, contributeMemories: false });
+  await h.receipt();
+});
 
 test("a new session shows buffered output when receipt is the last notification", async t => {
   const h = await fixture(t);

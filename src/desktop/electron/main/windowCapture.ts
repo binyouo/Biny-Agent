@@ -38,7 +38,7 @@ export function createWindowCaptureService(getWindow: () => BrowserWindow | unde
           const hit = document.elementFromPoint?.(Math.max(0, Math.min(innerWidth - 1, r.x + r.width / 2)), Math.max(0, Math.min(innerHeight - 1, r.y + r.height / 2)));
           return !!(hit && hit !== el && !el.contains(hit));
         };
-        for (const title of document.querySelectorAll('.biny-sidebar-session-title, .biny-thread-title-text')) {
+        for (const title of document.querySelectorAll('.biny-sidebar-session-title, .biny-chat-title')) {
           const r = title.getBoundingClientRect();
           if (r.width <= 0 || r.height <= 0 || r.right < 0 || r.bottom < 0 || r.x >= innerWidth || r.y >= innerHeight || getComputedStyle(title).visibility === 'hidden') continue;
           if (occluded(r, title)) continue;
