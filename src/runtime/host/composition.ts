@@ -291,11 +291,11 @@ export class RuntimeHostExecution {
   async execute(connection: HostConnection, frame: HostRequestFrame): Promise<unknown> {
     if (this.host.closePromise) throw new Error("Runtime Host is shutting down.");
     const payload = asRecord(frame.payload);
-    if (payload.browserChoices === true && connection.surface !== "desktop") throw new Error("方案选择需要本机桌面会话。");
     const admissionOperation = frame.operation === "command"
       ? runtimeCommandOperation(requiredString(payload.input, "input")) ?? frame.operation
       : frame.operation;
     this.host.assertRequestAdmission(connection, admissionOperation);
+    if (payload.browserChoices === true && connection.surface !== "desktop") throw new Error("方案选择需要本机桌面会话。");
     const graphEventOptions = frame.operation === "graph.events" ? readGraphEventPageOptions(payload) : undefined;
     if (frame.operation === "session.goal.get") {
       const sessionId = optionalString(payload.sessionId) ?? this.registry.primary().sessionId;

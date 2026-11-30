@@ -1674,7 +1674,7 @@ async function testDesktopToolModelSelection(): Promise<void> {
       ...base,
       models: {
         ...base.models,
-        "alt-model": { provider: "active", model: "alt-model", contextWindow: 128_000 }
+        "alt-model": { provider: "active", model: "alt-model", contextWindow: 128_000, reasoning: { efforts: ["high"], defaultEffort: "high" } }
       }
     }, workspaceRoot);
 
@@ -2552,7 +2552,7 @@ async function testDesktopModelSwitchDoesNotStartDetachedHost(): Promise<void> {
       ...defaultConfig,
       defaultModel: "test-model",
       providers: { active: { type: "openai", apiKey: "test-key", baseUrl: "https://api.openai.com/v1" } },
-      models: { "test-model": { provider: "active", model: "test-model", contextWindow: 128_000 } },
+      models: { "test-model": { provider: "active", model: "test-model", contextWindow: 128_000, reasoning: { efforts: ["high"], defaultEffort: "high" } } },
       thinking: { ...defaultConfig.thinking, enabled: false }
     });
     const projects = new DesktopProjectService(state, storage, configStore);
@@ -3523,7 +3523,7 @@ async function createDesktopTestServices(root: string): Promise<{
     ...defaultConfig,
     defaultModel: "test-model",
     providers: { active: { type: "openai", apiKey: "test-key", baseUrl: "https://api.openai.com/v1" } },
-    models: { "test-model": { provider: "active", model: "test-model", contextWindow: 128_000 } },
+    models: { "test-model": { provider: "active", model: "test-model", contextWindow: 128_000, reasoning: { efforts: ["high"], defaultEffort: "high" } } },
     thinking: { ...defaultConfig.thinking, enabled: false }
   });
   return { configStore, projects: new DesktopProjectService(state, storage, configStore), state };

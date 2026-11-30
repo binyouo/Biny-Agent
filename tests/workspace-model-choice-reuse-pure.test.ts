@@ -27,7 +27,7 @@ const calls = new Set([
   "this.projects.refreshStoredProject", "this.residentRuntime", "this.runtimeSnapshots", "Promise.all",
   "this.configStore.load", "this.configStore.load(project.path).catch", "this.projects.listWorkspaceSessions", "this.projectEvents",
   "restoreProviderCatalogs", "Object.keys", "listConfiguredModelChoices", "listPickerModelChoices", "filterPickerModelChoices",
-  "pickerModels.some", "modelRuntimeInfo", "pickerModels.sort", "Number", "this.readRuntimeProjection",
+  "pickerModels.some", "modelRuntimeInfo", "pickerModels.sort", "pickerModels.map", "Number", "this.readRuntimeProjection",
   "runtime?.getSnapshot", "Object.fromEntries", "this.runtimeSnapshots(projectId).map", "this.state.selectedSessionId",
   "describeModelConnections", "this.runtimeErrors.get", "listModelChoices", "new ModelRuntime(config, catalogs).listModels", "models.filter",
   "listModelChoices(config, catalogs).filter", "new ModelRegistry(config, new ProviderRegistry(config, catalogs)).listModels"
@@ -157,8 +157,8 @@ function fixture(initial: Configuration | undefined, resident = false) {
       const pickerModels = models.filter(item => item.available && item.showInPicker !== false);
       const active = selected && pickerModels.some(item => item.alias === selected.defaultModel);
       if (active) {
-        pickerModels.sort((left, right) => Number(right.alias === selected.info.modelAlias) - Number(left.alias === selected.info.modelAlias));
-        pickerModels[0] = { ...pickerModels[0]!, defaultThinking: selected.info.thinking };
+        const index = pickerModels.findIndex(item => item.alias === selected.info.modelAlias);
+        if (index !== -1) pickerModels[index] = { ...pickerModels[index]!, defaultThinking: selected.info.thinking };
       }
       return { project, sessions, sessionPage, selectedSessionId: "history", runtime: resident ? runtimeSnapshot : undefined,
         sessionRuntimes: resident ? { resident: runtimeSnapshot } : {}, runtimeError: { kind: "fixture-error" },
@@ -205,8 +205,11 @@ test("default ordering, thinking override and nested budgets preserve the settin
   const result = await f.snapshot(); verify("metadata", result, f.expected(selected));
   assert.deepEqual(Array.from(result.models, item => item.alias), ["other", "selected"]);
   assert.equal(result.models[1]?.defaultThinking, "high");
-  assert.equal(result.pickerModels[0]?.defaultThinking, "off");
-  assert.notEqual(result.pickerModels[0], result.models[1]);
+  // 选择器保持配置顺序，当前模型只在原位带上推理强度，不提到最前。
+  assert.deepEqual(Array.from(result.pickerModels, item => item.alias), ["other", "selected"]);
+  const selectedPicker = result.pickerModels.find(item => item.alias === "selected")!;
+  assert.equal(selectedPicker.defaultThinking, "off");
+  assert.notEqual(selectedPicker, result.models[1]);
   assert.equal(JSON.stringify(selected), before);
 });
 

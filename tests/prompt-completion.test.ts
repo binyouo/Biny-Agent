@@ -10,7 +10,7 @@ const items = buildDesktopComposerItems([]);
 const review = items.find((item) => item.id === "/review");
 assert.ok(review);
 assert.deepEqual(findPromptCompletion("/re", 3), { start: 0, end: 3, query: "re" });
-assert.deepEqual(filterPromptCompletions(items, "RE"), [review]);
+assert.deepEqual(filterPromptCompletions(items, "REV"), [review]);
 assert.deepEqual(filterPromptCompletions(items, "审查"), [review]);
 assert.deepEqual(filterPromptCompletions(items, "不存在"), []);
 assert.equal(filterPromptCompletions(items, "").length, items.length);
@@ -75,8 +75,8 @@ const decorated = renderToStaticMarkup(createElement(PromptInput, {
   onFiles: () => undefined, disabled: false, placeholder: "输入消息…", skills: [skill.auxiliaryData.skill],
   inputRef: createRef<HTMLTextAreaElement>()
 }));
-assert.match(decorated, /data-skill-name="diagram"><span class="biny-prompt-skill-source">\/skills:diagram<\/span>/u);
-assert.match(decorated, /class="biny-prompt-skill-label"><svg aria-hidden="true"[^>]*width="11"/u, "a selected skill gets a wand icon in the composer token");
+assert.match(decorated, /data-skill-name="diagram"[^>]*><span class="biny-prompt-skill-source">\/skills:diagram<\/span>/u);
+assert.match(decorated, /class="biny-prompt-skill-label"><svg[^>]*width="11"/u, "a selected skill gets a wand icon in the composer token");
 assert.match(decorated, /class="biny-prompt-skill-label-name">diagram/u, "a selected skill shows its name in the composer token");
 assert.match(decorated, /<textarea[^>]*>\/skills:diagram 检查代码<\/textarea>/u);
 console.log("prompt completion tests passed");

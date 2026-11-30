@@ -4472,7 +4472,7 @@ button.capability-check[aria-checked="true"] {
 
 .biny-chat-scroll .desktop-message-list,
 .biny-chat-scroll .message-timeline {
-  width: var(--biny-chat-content-width);
+  width: min(var(--desktop-content-max), var(--biny-chat-content-width));
   max-width: 100%;
   margin-inline: auto;
 }
@@ -9176,7 +9176,7 @@ button.capability-check[aria-checked="true"] {
 }
 
 .biny-bg-task-status-icon.is-exited {
-  color: var(--biny-success, #2e9e68);
+  color: var(--biny-success);
 }
 
 .biny-bg-task-status-icon.is-failed {

@@ -30,6 +30,7 @@ function load<T>(source: string, imports: ReadonlyMap<string, unknown>, bindings
 }
 const unused = (): never => { throw new Error("Unrelated production capability must not execute."); };
 const management = load<ManagementModule>(managementSource, new Map<string, unknown>([
+  ["commander", { InvalidArgumentError: class InvalidArgumentError extends Error {} }],
   ["../../extensions/plan.js", { planCommandSchemas: Object.freeze({}) }],
   ["../../runtime/RuntimeHost.js", { connectRuntimeHost: unused, connectOrSpawnRuntimeHost: unused }],
   ["../../session/store.js", { resolveSessionFile: unused, sessionIdFromFile: unused }]

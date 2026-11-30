@@ -778,7 +778,7 @@
   pointer-events: none;
   background-image: radial-gradient(circle, color-mix(in srgb, var(--text) 14%, transparent) 0.75px, transparent 0.85px);
   background-size: 13px 13px;
-  mask-image: radial-gradient(ellipse 92% 86% at 50% 50%, #000 42%, transparent 100%);
+  mask-image: radial-gradient(ellipse 92% 86% at 50% 50%, black 42%, transparent 100%);
 }
 
 .privacy-flow-middle > svg {

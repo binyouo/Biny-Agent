@@ -265,8 +265,9 @@ export function PromptInput({ value, onChange, onReferenceChange, onInspectRefer
           } else if (referenceAction === "choose") chooseReference(selectedReference);
           return;
         }
-        // 0 匹配时按 Enter 关闭空引用弹层，继续落入正常发送逻辑。
+        // 0 匹配时按 Enter 关闭空引用弹层，继续落入正常发送逻辑；只有孤立的 @ 保持等待。
         if (referenceOpen && referenceCount === 0 && event.key === "Enter" && !event.shiftKey) {
+          if (value.trim() === "@") { event.preventDefault(); return; }
           setReferenceDismissed(referenceKey);
         }
         if (!composing.current && !event.nativeEvent.isComposing && event.keyCode !== 229

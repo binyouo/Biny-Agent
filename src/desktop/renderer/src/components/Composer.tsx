@@ -640,8 +640,8 @@ export const Composer = memo(function Composer({
     isEnabled: Boolean(usage),
     placement: "above"
   });
-  // 上传附件、压缩或提交准备期间保持输入框可继续打字，只禁用发送按钮避免丢键与失焦。
-  const inputDisabled = sessionWriterConflict;
+  // 上传附件、压缩或提交（含编辑提交）期间禁用输入框，避免重复提交或在写入前丢字。
+  const inputDisabled = sessionWriterConflict || busy;
   const attachmentCount = attachments.length + pendingAttachments.length;
   const hasDraft = Boolean(input.trim() || attachments.length);
   const resumeAction = recovery?.paused === true && !running && !editing && isResumeInput(input, attachmentCount);

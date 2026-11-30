@@ -74,7 +74,8 @@ async function appModule() {
       if (bindings && ts.isNamedImports(bindings)) imports.set(`${file}:${statement.moduleSpecifier.text}`, bindings.elements.filter((item) => !item.isTypeOnly).map((item) => item.name.text));
     }
   }
-  const actual = new Set(["react", "./app/desktopState.js", "./app/desktopApi.js", "./app/sessionTreePageLifetime.js", "./app/useSessionRootPages.js", "./app/useDesktopEventBridge.js", "../../../runtime/agentEvents.js"]);
+  const actual = new Set(["react", "./app/desktopState.js", "./app/desktopApi.js", "./app/sessionTreePageLifetime.js", "./app/useSessionRootPages.js", "./app/useDesktopEventBridge.js", "../../../runtime/agentEvents.js",
+    "./components/composer/composerDraft.js", "./chatModel.js", "./skillActivity.js", "./threadBrief/context.js"]);
   const implementations: Record<string, string> = {
     ChatResponseContext: "createContext(undefined)", RenderingPreviewContext: "createContext(undefined)", SubagentNavigationContext: "createContext(undefined)",
     AppearanceProvider: "({children}) => children",
@@ -1058,7 +1059,7 @@ test("row delete exits before a slow response and restores failures without bloc
   assert.ok(remove(), "session rows expose a delete action");
   await view.click(remove()!);
   assert.equal(view.mutations.length, 0, "first click must only arm confirmation");
-  await act(async () => context.mock.timers.tick(3000));
+  await act(async () => context.mock.timers.tick(4000));
   assert.ok(remove(), "confirmation expires");
   await view.click(remove()!);
   const confirm = view.buttons().find(button => button.getAttribute("aria-label") === "确认删除 parent");
@@ -1086,14 +1087,16 @@ test("row delete exits before a slow response and restores failures without bloc
 // A timer from an early failure used to be able to remove a retried row before its own animation ended.
 test("retrying a failed delete keeps its own animation deadline after an early success", async (context) => {
   const view = await fixture(context, true);
-  const shiftDelete = async () => {
+  const deleteRow = async () => {
     const button = view.buttons().find(button => button.getAttribute("aria-label") === "删除 parent")!;
-    await act(async () => button.dispatchEvent(new view.document.defaultView!.MouseEvent("click", { bubbles: true, shiftKey: true })));
+    await act(async () => button.click());
+    const confirm = view.buttons().find(button => button.getAttribute("aria-label") === "确认删除 parent")!;
+    await act(async () => confirm.click());
   };
-  await shiftDelete();
+  await deleteRow();
   await act(async () => context.mock.timers.tick(200));
   await act(async () => view.mutations[0]!.reject(new Error("file locked")));
-  await shiftDelete();
+  await deleteRow();
   await act(async () => view.mutations[1]!.resolve(workspace("project", [])));
   assert.ok(view.document.querySelector(".is-removing"), "fast storage completion does not cut off the animation");
   await act(async () => context.mock.timers.tick(550));
@@ -1110,7 +1113,9 @@ test("consecutive row deletes start independently while both storage replies are
   await view.refresh(workspace("project", [session("parent"), session("second")]));
   for (const title of ["parent", "second"]) {
     const button = view.buttons().find(button => button.getAttribute("aria-label") === `删除 ${title}`)!;
-    await act(async () => button.dispatchEvent(new view.document.defaultView!.MouseEvent("click", { bubbles: true, shiftKey: true })));
+    await act(async () => button.click());
+    const confirm = view.buttons().find(button => button.getAttribute("aria-label") === `确认删除 ${title}`)!;
+    await act(async () => confirm.click());
   }
   assert.equal(view.mutations.length, 2, "both requests are sent without waiting for the previous result");
   assert.equal(view.document.querySelectorAll(".is-removing").length, 2);
@@ -1155,12 +1160,14 @@ test("multi-select deletes once, preserves failed rows, and Escape leaves select
   assert.equal(view.document.querySelector('[aria-label="会话多选"]'), null);
 });
 
-// Reduced-motion users must not wait for the visual exit; the Shift shortcut still issues only one delete.
-test("Shift deletion skips inline confirmation and reduced motion removes successful rows immediately", async (context) => {
+// Reduced-motion users must not wait for the visual exit; confirmation still issues only one delete.
+test("confirmed deletion skips the exit animation for reduced motion and removes successful rows immediately", async (context) => {
   const view = await fixture(context, true);
   Object.assign(view.document.defaultView!, { matchMedia: () => ({ matches: true }) });
   const button = view.buttons().find(button => button.getAttribute("aria-label") === "删除 parent")!;
-  await act(async () => button.dispatchEvent(new view.document.defaultView!.MouseEvent("click", { bubbles: true, shiftKey: true })));
+  await act(async () => button.click());
+  const confirm = view.buttons().find(button => button.getAttribute("aria-label") === "确认删除 parent")!;
+  await act(async () => confirm.click());
   assert.equal(view.mutations.length, 1);
   assert.equal(view.buttons().some(button => button.title === "parent"), false, "reduced motion hides the row before storage finishes");
   await act(async () => view.mutations[0]!.resolve(workspace("project", [])));

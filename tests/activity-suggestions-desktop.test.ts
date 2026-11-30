@@ -36,7 +36,7 @@ test("new-chat suggestions appear only once loaded, submit, and survive empty or
   const submitted: string[] = [];
   // 新会话页现在走 hero 态（heroStart），建议短语挂在 hero 块内；
   // 不传 heroStart 就落到旧的「开始一段新的对话」分支，短语不会渲染。
-  const props = { turns: [], loading: false, thinking: false, running: false,
+  const props = { turns: [], loading: false, thinking: false, running: false, projectId: "project",
     runtimePanelOpen: false, heroStart: true, onSendActivitySuggestion: async (text: string) => { submitted.push(text); }
   } as unknown as React.ComponentProps<typeof Workspace>;
   try {

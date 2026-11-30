@@ -2368,6 +2368,7 @@ export class DesktopAgentManager {
         apiBackend: input.apiBackend,
         baseUrl: sameModel ? existingModel.baseUrl : undefined,
         headers: input.headers ?? (sameModel ? existingModel.headers : undefined),
+        reasoning: sameModel ? existingModel.reasoning : undefined,
         thinkingLevelMap: sameModel ? existingModel.thinkingLevelMap : undefined,
         compatibility: input.compatibility ?? (sameModel ? existingModel.compatibility : undefined),
         pricing: sameModel ? existingModel.pricing : undefined
