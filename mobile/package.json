@@ -1,0 +1,11 @@
+{
+  "name": "@biny/mobile",
+  "private": true,
+  "version": "0.1.0",
+  "description": "Biny native iOS client: SwiftUI app plus the shared TypeScript protocol engine running in an offscreen WKWebView.",
+  "type": "module",
+  "scripts": {
+    "build:engine": "node ../node_modules/vite/bin/vite.js build --config engine/vite.config.ts",
+    "project": "npm run build:engine && cd ios && xcodegen generate"
+  }
+}
