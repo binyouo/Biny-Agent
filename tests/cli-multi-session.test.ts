@@ -147,7 +147,8 @@ try {
   sendText(responses.get("terminal-probe-F")!, "partial result", "other");
   phase = "await F exit";
   const incomplete = await incompleteRun;
-  assert.equal(incomplete.code, 0, incomplete.output);
+  // --json 下未完成的回合仍输出完整报告，但用非零退出码让脚本识别。
+  assert.equal(incomplete.code, 1, incomplete.output);
   const incompleteResult = JSON.parse(incomplete.stdout) as { status: string; stopReason: string };
   assert.equal(incompleteResult.status, "incomplete");
   assert.equal(incompleteResult.stopReason, "budget_exhausted");
