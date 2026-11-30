@@ -71,7 +71,7 @@ test("只从历史重建的待答问题按当前运行快照恢复，不能把�
   assert.ok(!renderTurns(turns, true, "another-run").includes('class="user-input-card" open=""'), "新运行不得激活历史卡");
 });
 
-test("模型尚未输出就失败：只保留用户消息，不生成助手错误回复", () => {
+test("模型尚未输出就失败：保留用户消息和回合内失败原因，不生成助手错误回复", () => {
   const turns = buildSessionTimeline([], [...start, failure]);
   assert.equal(turns[0]?.reasoningDurationMs, 12_000, "展示筛选不改写真实计时记录");
   const markup = renderTurns(turns.map((turn) => ({
@@ -81,7 +81,9 @@ test("模型尚未输出就失败：只保留用户消息，不生成助手错�
     memoryInjectedSummaries: ["失败轮次不应展示这条记忆"]
   })));
   assert.match(markup, /检查项目/u);
-  assert.doesNotMatch(markup, /Connection timed out|chat-run-notice/u);
+  assert.match(markup, /class="execution-empty-response turn-outcome-notice" role="status"><span class="turn-outcome-notice-text">Connection timed out<\/span>/u);
+  assert.match(markup, />重试<\/button>/u);
+  assert.doesNotMatch(markup, />继续<\/button>/u, "没有恢复断点时不提供继续");
   assert.match(markup, /aria-label="重新生成"/u);
   assert.doesNotMatch(markup, /data-sender="assistant"|技术详情/u);
   assert.doesNotMatch(markup, /已思考|chat-activity|Worked for|assistant-actions|复制回复|更多回复操作/u);
@@ -143,7 +145,7 @@ test("历史失败只有请求耗时：不能用总耗时生成思考步骤", ()
     { type: "user_message", content: "检查项目", messageId: "user-message", time: base.timestamp },
     { type: "error", message: "Connection timed out", time: failure.timestamp }
   ], []));
-  assert.doesNotMatch(markup, /Connection timed out|chat-run-notice/u);
+  assert.match(markup, /turn-outcome-notice-text">Connection timed out</u, "重启后失败原因仍跟随对应消息");
   assert.doesNotMatch(markup, /data-sender="assistant"/u);
   assert.doesNotMatch(markup, /已思考|Worked for|chat-activity/u);
 });
@@ -167,7 +169,7 @@ test("部分回复后失败：保留已收到的正文、真实思考和工具�
   assert.match(markup, /chat-activity/u);
   assert.equal(turns[0]?.tools[0]?.status, "success");
   assert.equal(turns[0]?.reasoning, "先检查项目入口。");
-  assert.doesNotMatch(markup, /Connection timed out|chat-run-notice/u);
+  assert.match(markup, /turn-outcome-notice-text">Connection timed out</u);
   assert.match(markup, /复制回复/u);
   assert.doesNotMatch(markup, /chat-meta-indicator|1 条记忆|1 个技能/u);
 });
@@ -195,7 +197,7 @@ test("仅有工具结果的失败不会补出思考或空助手操作栏", () =>
     failure
   ]));
   assert.match(markup, /chat-activity/u);
-  assert.doesNotMatch(markup, /Connection timed out|chat-run-notice/u);
+  assert.match(markup, /turn-outcome-notice-text">Connection timed out</u);
   assert.doesNotMatch(markup, /已思考|Worked for|assistant-actions/u);
 });
 
@@ -294,7 +296,7 @@ test("运行中保留活动反馈，并禁止重试旧失败消息", () => {
     memoryInjectedCount: 1,
     memoryInjectedSummaries: ["运行中的记忆摘要"]
   })), true);
-  assert.match(running, /Thinking\.\.\./u);
+  assert.match(running, /chat-run-status-label[^>]*>思考中/u);
   assert.doesNotMatch(running, /chat-meta-indicator|1 条记忆|个工具|个技能/u);
   assert.doesNotMatch(running, /chat-run-status-time/u);
   assert.doesNotMatch(running, /chat-activity/u);
@@ -310,15 +312,16 @@ test("空失败版本仍能切回已有的回复版本", () => {
   assert.doesNotMatch(markup, /assistant-actions/u);
 });
 
-test("生成错误只在独立横幅显示原文、模型和关闭按钮", () => {
+test("生成错误横幅显示原文、模型和关闭按钮，回合内只保留失败原因", () => {
   const error = "Cannot connect to API: Client network socket disconnected before secure TLS connection was established";
-  const markup = renderTurns(buildSessionTimeline([], [...start, { ...failure, error }]));
-  assert.doesNotMatch(markup, /data-sender="assistant"|Cannot connect|技术详情/u);
+  const markup = renderTurns(buildSessionTimeline([], [...start, { ...failure, error: `${error}\n    at connect (file:///app.js:1)` }]));
+  assert.doesNotMatch(markup, /data-sender="assistant"|技术详情|file:\/\/\/app\.js/u);
+  assert.match(markup, /turn-outcome-notice-text">Cannot connect to API/u);
   const banner = renderToStaticMarkup(createElement(GenerationErrorBanner, { error, model: "test-model", onDismiss: noop }));
   assert.match(banner, /role="alert"/u);
   assert.match(banner, /生成错误/u);
   assert.match(banner, /Cannot connect to API/u);
-  assert.match(banner, /Model test-model/u);
+  assert.match(banner, /模型 test-model/u);
   assert.match(banner, /关闭错误提示/u);
   assert.doesNotMatch(banner, /重试<|技术详情|复制错误|请检查/u);
 });
@@ -376,7 +379,7 @@ test("回合结束后的技能提取和建议通知不会截断已保存的回�
   }
 });
 
-test("失败后正常再发一条消息：保留两条用户消息，不插入失败助手消息", () => {
+test("失败后正常再发一条消息：保留两条用户消息，第一条标明失败，不插入失败助手消息", () => {
   const markup = renderTurns(buildSessionTimeline([], [
     ...start, failure,
     { ...base, runId: "next-run", type: "message.user", messageId: "next-user", content: "再试一次" },
@@ -384,11 +387,13 @@ test("失败后正常再发一条消息：保留两条用户消息，不插入�
   ]), true);
   assert.match(markup, /检查项目/u);
   assert.match(markup, /再试一次/u);
-  assert.doesNotMatch(markup, /Connection timed out|生成错误/u);
+  assert.ok(markup.indexOf("Connection timed out") > markup.indexOf("检查项目") && markup.indexOf("Connection timed out") < markup.indexOf("再试一次"),
+    "失败原因紧跟失败的那条消息，重发后仍能看出两条消息的关系");
+  assert.doesNotMatch(markup, /生成错误|>重试<\/button>/u, "新回合运行中不提供旧回合重试");
   assert.equal(markup.match(/data-sender="assistant"/gu)?.length, 1, "仅新一轮活动占用助手区域");
 });
 
-for (const [stage, label] of [["memory", "正在检索记忆"], ["skills", "正在分析 Skill"], ["tools", "正在分析工具"], ["workspace", "Thinking..."], ["waiting", "Thinking..."]] as const) {
+for (const [stage, label] of [["memory", "正在检索记忆"], ["skills", "正在分析 Skill"], ["tools", "正在分析工具"], ["workspace", "思考中"], ["waiting", "思考中"]] as const) {
   test(`展示有效准备阶段，省略工作区与模型等待提示：${stage}`, () => {
     const events: AgentHostEvent[] = [start[0]!, { ...base, type: "preparation.updated", stage }];
     const turns = buildSessionTimeline([], events);
@@ -399,7 +404,7 @@ for (const [stage, label] of [["memory", "正在检索记忆"], ["skills", "正�
     assert.equal((markup.match(/chat-run-status-orb/gu) ?? []).length, 1);
     const ready = buildSessionTimeline([], [...events, { ...base, type: "preparation.updated", stage: "ready" }]);
     assert.equal(ready[0]?.preparationStage, undefined);
-    assert.match(renderTurns(ready, true), /role="status"[^>]*>Thinking\.\.\./u);
+    assert.match(renderTurns(ready, true), /role="status"[^>]*>思考中/u);
     const failed = buildSessionTimeline([], [...events, failure]);
     assert.equal(failed[0]?.preparationStage, undefined);
     assert.doesNotMatch(renderTurns(failed), /chat-run-status/u);
@@ -412,7 +417,7 @@ test("临时发送投影接入真实用户消息后，思考提示和尺寸保�
   const pending = { id: "pending", messageId: "user-message", content: "检查项目" };
   for (const turns of [[], buildSessionTimeline([], start.slice(0, 1)), buildSessionTimeline([], start)]) {
     const markup = renderTurns(turns, true, undefined, pending);
-    assert.match(markup, /role="status"[^>]*>Thinking\.\.\./u);
+    assert.match(markup, /role="status"[^>]*>思考中/u);
     assert.doesNotMatch(markup, /Sketching things out|is-following/u);
     assert.match(markup, /<canvas(?=[^>]*class="chat-run-status-orb")(?=[^>]*style="width:16px;height:16px)[^>]*>/u);
     assert.equal((markup.match(/data-sender="user"/gu) ?? []).length, 1);
@@ -425,7 +430,7 @@ test("实际压缩上下文仍显示独立进度，完成后回到统一思考�
   assert.match(renderTurns(buildSessionTimeline([], events), true), /正在压缩上下文/u);
   const ready = buildSessionTimeline([], [...events, { ...base, type: "preparation.updated", stage: "ready" }]);
   assert.doesNotMatch(renderTurns(ready, true), /正在压缩上下文/u);
-  assert.match(renderTurns(ready, true), /role="status"[^>]*>Thinking\.\.\./u);
+  assert.match(renderTurns(ready, true), /role="status"[^>]*>思考中/u);
 });
 
 test("残留准备状态不能覆盖正文、思考、工具或待授权反馈", () => {
@@ -447,12 +452,12 @@ test("残留准备状态不能覆盖正文、思考、工具或待授权反馈",
 test("等待首个增量、思考增量、工具执行及工具间空档都有准确状态", () => {
   const events = [...start];
   let markup = renderTurns(buildSessionTimeline([], events));
-  assert.match(markup, /Thinking\.\.\./u);
+  assert.match(markup, /chat-run-status-label[^>]*>思考中/u);
   assert.doesNotMatch(markup, /已思考/u);
   events.push({ ...base, type: "reasoning.delta", content: "检查配置" });
   markup = renderTurns(buildSessionTimeline([], events));
   assert.match(markup, /思考中/u);
-  assert.match(markup, /Following the thread/u);
+  assert.match(markup, /继续推进中/u);
   assert.doesNotMatch(markup, /已思考/u);
   events.push({ ...base, type: "tool.started", toolCallId: "read", tool: "Read", args: { path: "package.json" } });
   markup = renderTurns(buildSessionTimeline([], events));
@@ -460,7 +465,7 @@ test("等待首个增量、思考增量、工具执行及工具间空档都有�
   assert.match(markup, /is-suppressed/u);
   events.push({ ...base, type: "tool.completed", toolCallId: "read", tool: "Read", result: { content: "{}" } });
   markup = renderTurns(buildSessionTimeline([], events));
-  assert.match(markup, /role="status"[^>]*>Following the thread/u);
+  assert.match(markup, /role="status"[^>]*>继续推进中/u);
   assert.doesNotMatch(markup, /is-suppressed/u);
   events.push({ ...base, type: "assistant.delta", content: "配置检查完成" });
   markup = renderTurns(buildSessionTimeline([], events));
@@ -469,7 +474,7 @@ test("等待首个增量、思考增量、工具执行及工具间空档都有�
   dom.window.close();
   assert.match(markup, /is-suppressed/u);
   events.push({ ...base, type: "run.cancelled", reason: "Stopped", durationMs: 1_000 });
-  assert.doesNotMatch(renderTurns(buildSessionTimeline([], events)), /chat-run-status|思考中|探索中|Following the thread/u);
+  assert.doesNotMatch(renderTurns(buildSessionTimeline([], events)), /chat-run-status|思考中|探索中|继续推进中/u);
 });
 
 test("待授权状态让位给授权卡片，终态移除运行反馈", () => {
@@ -487,7 +492,7 @@ test("实时内容接管反馈，空档显示等待，较早活动段不再自�
   assert.match(html, /aria-hidden="true" class="chat-run-status[^"<>]*is-suppressed/u);
   events.push({ ...base, type: "reasoning.completed" });
   html = renderTurns(buildSessionTimeline([], events));
-  assert.match(html, /role="status"[^>]*>Following the thread/u);
+  assert.match(html, /role="status"[^>]*>继续推进中/u);
   assert.doesNotMatch(html, /is-suppressed/u);
   // 助手说明隔开两段活动，只有最后一段自动跟随。
   events.push({ ...base, type: "assistant.delta", content: "接下来检查文件" });
@@ -506,7 +511,7 @@ test("正文流结束但轮次未结束时恢复等待反馈，下一次输出�
     { ...base, type: "assistant.completed", content: "准备检查入口" }
   ];
   let html = renderTurns(buildSessionTimeline([], events));
-  assert.match(html, /role="status"[^>]*>Following the thread/u);
+  assert.match(html, /role="status"[^>]*>继续推进中/u);
   assert.doesNotMatch(html, /with-streaming-cursor|is-suppressed/u);
   events.push({ ...base, type: "assistant.delta", content: "入口已经确认" });
   html = renderTurns(buildSessionTimeline([], events));
@@ -645,3 +650,48 @@ for (const versioned of [false, true]) {
     } finally { dom.window.close(); }
   });
 }
+
+test("非暂停的可恢复中断在最后一个回合下提供继续，暂停交给输入框", () => {
+  const recovery = { canContinue: true, message: "上次任务已中断，已保存的进度可以继续。", paused: false };
+  const render = (turns: TimelineTurn[], options: { recovery?: typeof recovery; thinking?: boolean } = {}): string => renderToStaticMarkup(createElement(MessageTimeline, {
+    sessionId: "session", projectId: "project", turns, thinking: options.thinking ?? false,
+    recovery: options.recovery, onResume: noopAsync,
+    onPreviewFile: noop, onOpenExternal: noop, onReferenceMessage: noop, onShowMessageReferences: noop,
+    onAddQuoteToConversation: noopAsync, onResolvePermission: noopAsync, onRetry: noopAsync,
+    onSwitchVersion: noopAsync, onEditRequest: noop, onCreateBranch: noop, onRollbackFiles: noop
+  }));
+  const tool: AgentHostEvent[] = [
+    { ...base, type: "tool.started", toolCallId: "read", tool: "Read", args: { path: "package.json" } },
+    { ...base, type: "tool.completed", toolCallId: "read", tool: "Read", result: { content: "{}" }, durationMs: 20 }
+  ];
+  const progressed = render(buildSessionTimeline([], [...start, ...tool, failure]), { recovery });
+  assert.match(progressed, />继续<\/button>/u, "已有工具进度的失败可以保留进度继续");
+  assert.match(progressed, />重试<\/button>/u);
+
+  const empty = render(buildSessionTimeline([], [...start, failure]), { recovery });
+  assert.doesNotMatch(empty, />继续<\/button>/u, "没有进度时继续等同重试，只保留重试");
+  assert.match(empty, />重试<\/button>/u);
+
+  assert.doesNotMatch(render(buildSessionTimeline([], [...start, ...tool, failure]), { recovery: { ...recovery, paused: true } }), />继续<\/button>/u,
+    "用户暂停由输入框的继续按钮承接");
+  assert.doesNotMatch(render(buildSessionTimeline([], [...start, ...tool, failure]), { recovery: { ...recovery, canContinue: false } }), />继续<\/button>/u);
+  assert.doesNotMatch(render(buildSessionTimeline([], [...start, ...tool, failure]), { recovery, thinking: true }), />继续<\/button>|>重试<\/button>/u);
+
+  // 进程中断没有终态：用断点给出的原因说明，并提供继续。
+  const crashed = render(buildSessionTimeline([
+    { type: "user_message", content: "检查项目", messageId: "user-message", time: base.timestamp },
+    { type: "tool_call", tool: "Read", toolCallId: "read", args: { path: "package.json" }, time: base.timestamp },
+    { type: "tool_result", tool: "Read", toolCallId: "read", result: { content: "{}" }, time: base.timestamp }
+  ], []), { recovery });
+  assert.match(crashed, /turn-outcome-notice-text">上次任务已中断，已保存的进度可以继续。</u);
+  assert.match(crashed, />继续<\/button>/u);
+  assert.doesNotMatch(crashed, />重试<\/button>/u);
+
+  const earlier = render(buildSessionTimeline([], [
+    ...start, ...tool, failure,
+    { ...base, runId: "next-run", type: "message.user", messageId: "next-user", content: "再试一次" },
+    { ...base, runId: "next-run", type: "run.completed", durationMs: 1, stopReason: "model_stop", steps: 1 }
+  ]), { recovery });
+  assert.equal(earlier.match(/>继续<\/button>/gu)?.length, 1, "只有最后一个回合承接继续");
+  assert.ok(earlier.lastIndexOf(">继续</button>") > earlier.indexOf("再试一次"));
+});

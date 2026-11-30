@@ -46,7 +46,7 @@
 @keyframes chat-user-message-enter {
   0% { opacity: 0; transform: translate3d(0, 18px, 0) scale(0.95); box-shadow: 0 24px 36px var(--shadow-heavy); }
   70% { opacity: 1; transform: translate3d(0, -4px, 0) scale(1.02); box-shadow: 0 16px 24px var(--shadow-soft); }
-  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); box-shadow: 0 1px 2px var(--shadow); }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); box-shadow: none; }
 }
 
 @keyframes chat-user-sheen {
@@ -1994,19 +1994,19 @@ button.chat-think-chip:focus-visible {
   align-items: stretch;
 }
 
-/* 用户气泡：非对称圆角 24px/4px、85% 宽、
-   同色系中间层底 + 白字、极轻阴影；不用黑白反转强反差）。 */
+/* 用户气泡：宽度贴合文字（最多 85%），四角 12px、四周 12px 留白，
+   强调色淡渐变底、常规文字色，不加阴影。 */
 .biny-chat-scroll .user-bubble {
   position: relative;
   min-width: 0;
   max-width: 85%;
   overflow: hidden;
   overflow-wrap: break-word;
-  padding: 12px 16px;
+  padding: 12px;
   border: 0;
-  border-radius: 24px 4px 24px 24px;
+  border-radius: 12px;
   background: var(--biny-chat-user-bg);
-  box-shadow: 0 1px 2px var(--shadow);
+  box-shadow: none;
   color: var(--biny-chat-user-fg);
   line-height: 1.5;
   white-space: pre-wrap;
@@ -2657,89 +2657,7 @@ button.chat-think-chip:focus-visible {
   --message-menu-pop-curve: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-@keyframes threadTitleThinking { 0%, 100% { opacity: 1; } 50% { opacity: 0.55; } }
-@keyframes threadCaretBlink { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
-@keyframes threadTrailShrink { 0% { opacity: 0.8; transform: scaleX(1); } 100% { opacity: 0; transform: scaleX(0); } }
-@keyframes threadTrailGrow { 0% { opacity: 0.7; transform: scaleX(1); } 100% { opacity: 0; transform: scaleX(0); } }
-@keyframes workingDotBlink { 0%, 12.5%, 100% { opacity: 0.9; } 6% { opacity: 0.12; } }
-
-/* 生成中标题呼吸 */
-.thread-title-thinking { animation: 1.6s ease-in-out infinite threadTitleThinking; }
-
-/* 标题打字机光标 + 拖尾 */
-.thread-title-caret {
-  background-color: var(--biny-focus);
-  width: 2px;
-  height: 1.1em;
-  box-shadow: 0 0 6px color-mix(in oklch, var(--biny-focus) 50%, transparent);
-  border-radius: 1px;
-  margin-top: -0.55em;
-  animation: 1s ease-in-out infinite threadCaretBlink;
-  position: absolute;
-  top: 50%;
-  left: 0;
-  will-change: transform, opacity;
-  transition: transform 0.1s cubic-bezier(0.22, 1, 0.36, 1);
-  display: inline-block;
-  vertical-align: middle;
-}
-
-.thread-title-caret.trail-shrink::before,
-.thread-title-caret.trail-grow::before {
-  content: "";
-  background: linear-gradient(to right, transparent 0%, color-mix(in srgb, var(--biny-focus) 70%, transparent) 100%);
-  transform-origin: 100%;
-  pointer-events: none;
-  will-change: transform, opacity;
-  border-radius: 1px;
-  height: 100%;
-  position: absolute;
-  top: 0;
-  right: 100%;
-}
-
-.thread-title-caret.trail-shrink::before {
-  width: 24px;
-  animation: 0.16s cubic-bezier(0.22, 1, 0.36, 1) forwards threadTrailShrink;
-}
-
-.thread-title-caret.trail-grow::before {
-  width: 20px;
-  animation: 0.14s cubic-bezier(0.22, 1, 0.36, 1) forwards threadTrailGrow;
-}
-
-/* 2×2 工作点阵（错相闪烁） */
-.working-dot-grid {
-  vertical-align: middle;
-  grid-template-columns: repeat(2, 2px);
-  grid-auto-rows: 2px;
-  gap: 1.5px;
-  display: inline-grid;
-}
-
-.working-dot-grid > span {
-  opacity: 0.9;
-  will-change: opacity;
-  background-color: currentColor;
-  border-radius: 0.5px;
-  width: 2px;
-  height: 2px;
-  animation: 2s ease-in-out infinite workingDotBlink;
-}
-
-.working-dot-grid > span:nth-child(2) { animation-delay: 0.5s; }
-.working-dot-grid > span:nth-child(3) { animation-delay: 1s; }
-.working-dot-grid > span:nth-child(4) { animation-delay: 1.5s; }
-
 /* 消息删除烟化 */
-
-@media (prefers-reduced-motion: reduce) {
-  .thread-title-caret,
-  .thread-title-caret.trail-shrink::before,
-  .thread-title-caret.trail-grow::before,
-  .working-dot-grid > span { animation: none !important; }
-  .working-dot-grid > span { opacity: 0.55; }
-}
 
 /* 关闭 Markdown 时保留原始文本换行，不把模型文本交给 HTML。 */
 .markdown-body.is-plain-text { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -2890,3 +2808,43 @@ button.chat-think-chip:focus-visible {
 .subagent-messages ol { padding-left: 18px; }
 .subagent-messages li { padding: 8px 0; }
 .subagent-messages small { color: var(--biny-text-secondary); }
+
+.biny-chat-scroll .turn-outcome-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+}
+
+.biny-chat-scroll .turn-outcome-notice-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.biny-chat-scroll .turn-outcome-notice-actions {
+  display: inline-flex;
+  gap: 4px;
+}
+
+.biny-chat-scroll .turn-outcome-notice-actions button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border: 1px solid var(--biny-border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--biny-text-secondary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.biny-chat-scroll .turn-outcome-notice-actions button:hover:not(:disabled) {
+  color: var(--biny-text);
+  background: var(--biny-surface-hover);
+}
+
+.biny-chat-scroll .turn-outcome-notice-actions button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

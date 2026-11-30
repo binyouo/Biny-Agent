@@ -1,0 +1,111 @@
+:root {
+  --rc-bg: #f5f5f5;
+  --rc-surface: #ffffff;
+  --rc-border: rgba(0, 0, 0, 0.1);
+  --rc-text: #1f1f1f;
+  --rc-muted: #6b6b6b;
+  --rc-accent: #2f6fde;
+  --rc-accent-text: #ffffff;
+  --rc-danger: #c93b3b;
+  --rc-warning-bg: #fff6e0;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", sans-serif;
+  font-size: 14px;
+  color: var(--rc-text);
+  background: var(--rc-bg);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --rc-bg: #1a1a1a;
+    --rc-surface: #242424;
+    --rc-border: rgba(255, 255, 255, 0.12);
+    --rc-text: #ececec;
+    --rc-muted: #9a9a9a;
+    --rc-accent: #5b8ff0;
+    --rc-danger: #e06666;
+    --rc-warning-bg: #3a3220;
+  }
+}
+
+* { box-sizing: border-box; }
+html, body, #root { height: 100%; margin: 0; }
+body { background: var(--rc-bg); }
+
+.rc-muted { color: var(--rc-muted); }
+.rc-small { font-size: 12px; }
+.rc-pad { padding: 8px 16px; }
+.rc-error { color: var(--rc-danger); }
+
+.rc-button {
+  border: 1px solid var(--rc-border);
+  background: var(--rc-surface);
+  color: var(--rc-text);
+  border-radius: 8px;
+  padding: 7px 14px;
+  font: inherit;
+  cursor: pointer;
+}
+.rc-button:disabled { opacity: 0.5; cursor: default; }
+.rc-primary { background: var(--rc-accent); border-color: transparent; color: var(--rc-accent-text); }
+.rc-danger { background: var(--rc-danger); border-color: transparent; color: #ffffff; }
+.rc-ghost { background: transparent; border-color: transparent; }
+
+.rc-field { display: grid; gap: 6px; }
+.rc-field span { color: var(--rc-muted); font-size: 12px; }
+.rc-field input, .rc-composer textarea {
+  width: 100%;
+  border: 1px solid var(--rc-border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  font: inherit;
+  color: var(--rc-text);
+  background: var(--rc-surface);
+}
+
+.rc-pair { max-width: 440px; margin: 0 auto; padding: 48px 16px; display: grid; gap: 14px; align-content: start; }
+.rc-pair h1 { font-size: 20px; margin: 0; }
+.rc-pair p { margin: 0; line-height: 1.5; }
+.rc-pair-form { display: grid; gap: 10px; }
+
+.rc-app { height: 100%; height: 100dvh; display: flex; flex-direction: column; }
+.rc-header { display: flex; align-items: center; gap: 8px; padding: calc(10px + env(safe-area-inset-top, 0px)) 12px 10px; border-bottom: 1px solid var(--rc-border); background: var(--rc-surface); }
+.rc-header-actions { display: flex; align-items: center; gap: 6px; flex: none; }
+.rc-header-title { flex: 1; min-width: 0; display: grid; }
+.rc-header-title strong, .rc-header-title small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rc-header-title small { color: var(--rc-muted); font-size: 12px; }
+.rc-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 16px; background: var(--rc-warning-bg); }
+.rc-main { flex: 1; min-height: 0; overflow: auto; display: flex; flex-direction: column; }
+
+.rc-list { list-style: none; margin: 0; padding: 4px 8px; }
+.rc-list button {
+  width: 100%;
+  display: grid;
+  gap: 2px;
+  text-align: left;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.rc-list button:hover:not(:disabled) { background: var(--rc-surface); }
+.rc-list small { color: var(--rc-muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.rc-chat { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* 时间线沿用桌面聊天样式；这里只负责在单列窗口里占满剩余高度并收窄两侧留白。 */
+.rc-chat-body { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.rc-chat-body > * { min-width: 0; }
+@media (max-width: 560px) {
+  .rc-chat-body .message-timeline { padding-inline: 12px; }
+}
+
+.rc-history-more { display: flex; justify-content: center; padding: 8px 12px 4px; }
+
+.rc-composer { display: flex; gap: 8px; align-items: flex-end; padding: 10px 16px calc(14px + env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--rc-border); background: var(--rc-surface); }
+.rc-composer textarea { flex: 1; resize: none; }
+
+@media (max-width: 768px), (pointer: coarse) {
+  .rc-field input, .rc-composer textarea { font-size: 16px; }
+}

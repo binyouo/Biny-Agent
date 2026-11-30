@@ -33,10 +33,12 @@ export function SettingsWebSearch({ onOpenBrowser, onExportCookies, onImportCook
     <section className="settings-section" id="web-search-provider" tabIndex={-1}>
       <h3>搜索引擎</h3>
       <div className="settings-section-body">
-        <label htmlFor="web-search-engine">选择搜索引擎</label>
-        <NativeSelect className="settings-field" id="web-search-engine" value={search.provider} onChange={(event) => setWebSearch({ ...search, provider: event.target.value as "google" | "xiaohongshu" })}>
-          <option value="google">Google</option><option value="xiaohongshu">小红书</option>
-        </NativeSelect>
+        <div>
+          <label htmlFor="web-search-engine">选择搜索引擎</label>
+          <NativeSelect className="settings-field" id="web-search-engine" value={search.provider} onChange={(event) => setWebSearch({ ...search, provider: event.target.value as "google" | "xiaohongshu" })}>
+            <option value="google">Google</option><option value="xiaohongshu">小红书</option>
+          </NativeSelect>
+        </div>
         <div className="web-search-options-grid">
           <div>
             <label htmlFor="web-search-timeout">搜索等待时间</label>
@@ -73,7 +75,10 @@ export function SettingsWebSearch({ onOpenBrowser, onExportCookies, onImportCook
           <div className="settings-button-row">
             <button className="settings-action settings-secondary-button web-search-action" disabled={disabled} onClick={() => void run(onExportCookies, "小红书 Cookie 已复制到剪贴板")} type="button"><Icon name="download" />导出</button>
             <button className="settings-action settings-secondary-button web-search-action" disabled={disabled} onClick={() => void run(onImportCookies, "已从剪贴板导入小红书 Cookie")} type="button"><Icon name="arrow-up" />导入</button>
-            <button className="settings-action settings-secondary-button web-search-action" disabled={disabled} onClick={() => void run(onClearCookies, "小红书 Cookie 操作已完成")} type="button"><Icon name="trash" />清除</button>
+            <button className="settings-action settings-secondary-button web-search-action" disabled={disabled} onClick={() => {
+              if (!window.confirm("清除已保存的小红书登录 Cookie？")) return;
+              void run(onClearCookies, "已清除小红书 Cookie");
+            }} type="button"><Icon name="trash" />清除</button>
           </div>
         </section>
       </div>

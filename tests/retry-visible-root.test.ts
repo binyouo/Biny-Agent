@@ -161,10 +161,11 @@ test("duplicate host admission shares hydration, excludes navigation, and reuses
   assert.equal(facts.find((event): event is Extract<SessionEvent, { type: "user_message" }> => event.type === "user_message" && event.messageId === options.messageId)?.parentMessageId, f.target);
   const saved = await f.store.load();
   assert.equal(saved?.turnId, options.turnId);
-  assert.doesNotMatch(JSON.stringify(saved?.messages), /INTERMEDIATE_REPLY/u);
-  assert.match(JSON.stringify(saved?.messages), /ORIGINAL_ANSWER/u);
   f.setResponse(async () => answer("NEW_ANSWER"));
   assert.equal((await drain(f.cold.prompt("NEW_EXPLICIT_INPUT", { ...options, emotionAnalysis: false })))?.status, "completed");
+  // 断点不再保存消息；可见根历史由 JSONL 决定，模型请求只能看到选中路径。
+  assert.doesNotMatch(JSON.stringify(f.requests.at(-1)), /INTERMEDIATE_REPLY/u);
+  assert.match(JSON.stringify(f.requests.at(-1)), /ORIGINAL_ANSWER/u);
   assert.equal((await readSessionEvents(f.file)).filter(event => event.type === "user_message" && !event.auditOnly && event.messageId === options.messageId).length, 1);
 });
 

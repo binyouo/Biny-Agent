@@ -2,6 +2,7 @@
 import React, { useId, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import type { DesktopRuntimeMutation, DesktopPlanProjection } from "../../../../protocol.js";
+import { copyToClipboard } from "../../copyToClipboard.js";
 import { presentPlan, type Plan, type PlanNode } from "./planPresentation.js";
 
 export function PlanPanel({ sessionId, busy, projection, onMutation, onError }: {
@@ -23,11 +24,25 @@ export function PlanPanel({ sessionId, busy, projection, onMutation, onError }: 
     {plan.status === "draft" ? <div className="biny-plan-actions">
       <button type="button" disabled={busy || pending} onClick={() => { void change("plan.start", { graphId: plan.graphId, revision: plan.revision }); }}>确认并开始</button>
     </div> : null}
-    {plan.pendingApprovals.map((approval) => <details className="biny-plan-approval" key={approval.approvalId}>
-      <summary>等待验收授权 · {approval.key}</summary>
-      <p>{approval.reason}</p><pre>{approval.command}</pre><p>cwd: {approval.cwd}</p>
-      <code>biny task approve {approval.taskRunId} --approval-id {approval.approvalId}</code>
-    </details>)}
+    {plan.pendingApprovals.map((approval) => {
+      const cliCommand = `biny task approve ${approval.taskRunId} --approval-id ${approval.approvalId}`;
+      return <details className="biny-plan-approval" key={approval.approvalId} open>
+        <summary>等待验收授权 · {approval.key}</summary>
+        <p>{approval.reason}</p><pre>{approval.command}</pre><p>cwd: {approval.cwd}</p>
+        <div className="biny-plan-actions">
+          <button
+            type="button"
+            disabled={pending}
+            onClick={() => { void change("task.approve", { taskRunId: approval.taskRunId, approvalId: approval.approvalId }); }}
+          >批准验收</button>
+          <button
+            type="button"
+            onClick={() => { void copyToClipboard(cliCommand); }}
+          >复制 CLI 命令</button>
+        </div>
+        <code>{cliCommand}</code>
+      </details>;
+    })}
   </section>;
 }
 

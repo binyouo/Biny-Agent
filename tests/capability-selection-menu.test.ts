@@ -2,6 +2,9 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { applyCapabilityNames, toggleCapabilityName } from "../src/desktop/renderer/src/components/composer/capabilitySelectionLogic.js";
 import { shouldShowToolInCapabilityMenu } from "../src/desktop/renderer/src/components/composer/capabilityVisibility.js";
+import { createBrowserTools, type BrowserAutomationEndpoint } from "../src/tools/browser.js";
+import { createBrowserRelayTools } from "../src/tools/browserRelay.js";
+import { toolPresentation } from "../src/tools/presentation.js";
 
 const tools = ["Read", "Write", "WebSearch"];
 
@@ -16,6 +19,21 @@ test("runtime discovery and recall helpers are not user-selectable capabilities"
     assert.equal(shouldShowToolInCapabilityMenu({ name, source: "builtin" }), true, name);
   }
   for (const name of ["BrowserClose", "BrowserTabFloat", "BrowserListProfiles", "BrowserProfileHistory", "BrowserViewport", "BrowserEval", "BrowserCDP", "BrowserClipboardRead", "BrowserClipboardWrite", "BrowserDialogStatus", "BrowserDialogRespond", "BrowserDialogAutoReply"]) {
+    assert.equal(shouldShowToolInCapabilityMenu({ name, source: "builtin" }), false, name);
+  }
+});
+
+test("菜单中的内置浏览器与 Chrome 工具都有分组和中文说明，不回退到模型描述", () => {
+  const tools = [...createBrowserTools({} as BrowserAutomationEndpoint), ...createBrowserRelayTools()];
+  const visible = tools.filter((tool) => shouldShowToolInCapabilityMenu({ name: tool.name, source: "builtin", exposure: tool.exposure }));
+  assert.ok(visible.some((tool) => tool.name === "ChromeRelayOpen"), "ChromeRelayOpen");
+  for (const tool of visible) {
+    const presentation = toolPresentation(tool.name);
+    assert.ok(presentation?.group, `${tool.name} group`);
+    assert.match(presentation.detail ?? "", /^[^A-Za-z].*。$/u, `${tool.name} detail`);
+  }
+  for (const name of ["BrowserDOMSnapshot", "BrowserDOMAction", "BrowserLocatorRead", "BrowserLocatorAction", "BrowserCUA"]) {
+    assert.ok(tools.some((tool) => tool.name === name), name);
     assert.equal(shouldShowToolInCapabilityMenu({ name, source: "builtin" }), false, name);
   }
 });

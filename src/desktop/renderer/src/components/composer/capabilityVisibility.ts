@@ -9,12 +9,12 @@ export function shouldShowToolInCapabilityMenu(tool: Pick<DesktopToolCatalogEntr
 
 /** 工具菜单固定顺序；目录返回顺序不能成为用户界面的排序依据。 */
 const TOOL_ORDER = [
-  "Glob", "Grep", "Read", "Edit", "Write",
+  "Glob", "Grep", "Read", "Edit", "Write", "apply_patch",
   "Bash", "ProcessStatus", "KillShell",
-  "BrowserOpen", "BrowserRead", "BrowserListEnvironments", "BrowserReadDom", "BrowserClick", "BrowserType", "BrowserPress", "BrowserWait", "BrowserBack", "BrowserForward", "BrowserReload", "BrowserScroll", "BrowserSelectOption", "BrowserSetChecked", "BrowserUpload", "BrowserDownload", "BrowserExport",
-  "ChromeRelayStatus", "ChromeRelayListTabs", "ChromeRelayRead", "ChromeRelayNavigate", "ChromeRelayClick", "ChromeRelayType", "ChromeRelayPress",
+  "BrowserOpen", "BrowserRead", "BrowserListEnvironments", "BrowserReadDom", "BrowserClick", "BrowserType", "BrowserPress", "BrowserSelectOption", "BrowserSetChecked", "BrowserScroll", "BrowserWait", "BrowserBack", "BrowserForward", "BrowserReload", "BrowserUpload", "BrowserDownload", "BrowserExport",
+  "ChromeRelayStatus", "ChromeRelayListTabs", "ChromeRelayOpen", "ChromeRelayNavigate", "ChromeRelayRead", "ChromeRelayClick", "ChromeRelayType", "ChromeRelayPress", "ChromeRelayScroll", "ChromeRelayWait", "ChromeRelayBack", "ChromeRelayForward", "ChromeRelayUpload", "ChromeRelayDownload",
   "WebFetch", "WebSearch",
-  "Task", "Skill"
+  "Task", "Skill", "WidgetRenderer"
 ];
 const TOOL_ORDER_INDEX = new Map(TOOL_ORDER.map((name, index) => [name, index]));
 

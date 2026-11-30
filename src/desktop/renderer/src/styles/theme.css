@@ -133,7 +133,8 @@
   --biny-send-bg: var(--accent);
   --biny-send-icon: var(--accent-foreground);
   --biny-pill: var(--surface-soft);
-  --biny-chat-user-bg: var(--user-bubble);
+  /* 用户气泡：强调色 10%→15% 的淡渐变，自上偏右略斜向下偏左，正文保持常规文字色。 */
+  --biny-chat-user-bg: linear-gradient(190deg, color-mix(in srgb, var(--accent) 10%, transparent), color-mix(in srgb, var(--accent) 15%, transparent));
   --biny-chat-user-fg: var(--text);
   --biny-selection-surface: var(--surface-selected);
   --biny-selection-text: var(--accent-foreground);

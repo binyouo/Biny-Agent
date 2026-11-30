@@ -1,0 +1,57 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { remoteRequestSchema } from "../src/remote/api.js";
+import { compactTimelineValue, fitTimelineTurns } from "../src/remote/timeline.js";
+import { toolDisplayName } from "../src/tools/presentation.js";
+import type { TimelineTurn } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { mergeRemoteTurn } from "../src/desktop/renderer/src/remoteClient/remoteTurns.js";
+
+function turn(id: string, assistant: string, userMessageId?: string): TimelineTurn {
+  return { id, user: `question ${id}`, userMessageId, assistant, reasoning: "", skills: [], status: "completed", tools: [], steps: [] };
+}
+
+test("timeline payloads truncate long text and drop the oldest turns to fit one encrypted message", () => {
+  assert.equal(compactTimelineValue({ a: "x".repeat(12), b: ["short", "y".repeat(20)] }, 10).a, `${"x".repeat(10)}\n…[已截断 2 字符]`);
+  assert.deepEqual(compactTimelineValue({ n: 3, ok: true, none: null }, 1), { n: 3, ok: true, none: null });
+  const turns = Array.from({ length: 6 }, (_, index) => turn(`t${index}`, "a".repeat(3_000)));
+  assert.deepEqual(fitTimelineTurns(turns).map(item => item.id), turns.map(item => item.id), "small timelines pass through unchanged");
+  const huge = Array.from({ length: 6 }, (_, index) => turn(`t${index}`, "b".repeat(40_000)));
+  const fitted = fitTimelineTurns(huge, 20_000);
+  assert.ok(JSON.stringify(fitted).length <= 20_000);
+  assert.equal(fitted.at(-1)?.id, "t5", "the newest turn is always kept");
+  assert.ok(fitted.length < huge.length);
+  assert.match(fitted.at(-1)!.assistant, /已截断/u);
+  const bash = { id: "c", tool: "bash", args: { command: "ls" }, status: "success" as const, updates: [], children: [{ id: "d", tool: "read_file", args: {}, status: "success" as const, updates: [] }] };
+  const labelled = fitTimelineTurns([{ ...turn("tools", ""), tools: [bash], steps: [{ kind: "tool", id: "c", tool: bash }] }])[0]!;
+  assert.equal((labelled.tools[0] as { label?: string }).label, toolDisplayName("bash"), "tools carry the desktop display name");
+  assert.equal((labelled.tools[0]!.children![0] as { label?: string }).label, toolDisplayName("read_file"));
+  assert.equal(((labelled.steps[0] as { tool: { label?: string } }).tool).label, toolDisplayName("bash"));
+  const secret = fitTimelineTurns([turn("s", "token sk-ant-api03-abcdefghijklmnopqrstuvwxyz0123456789")]);
+  assert.ok(!JSON.stringify(secret).includes("abcdefghijklmnopqrstuvwxyz0123456789"), "secrets are redacted before leaving the host");
+});
+
+test("live turn pushes replace the matching turn, including after the persisted id changes", () => {
+  const history = [turn("t1", "one", "m1"), turn("run-2", "partial", "m2")];
+  assert.deepEqual(mergeRemoteTurn(history, turn("run-2", "more", "m2")).map(item => item.assistant), ["one", "more"]);
+  assert.deepEqual(mergeRemoteTurn(history, turn("persisted-2", "final", "m2")).map(item => [item.id, item.assistant]), [["t1", "one"], ["persisted-2", "final"]]);
+  assert.deepEqual(mergeRemoteTurn(history, turn("run-3", "new", "m3")).map(item => item.id), ["t1", "run-2", "run-3"]);
+});
+
+test("remote permission answers carry the desktop card's actions without widening approval", () => {
+  const base = { id: "6f1b7a4e-3f43-4a52-9d2e-0b6b2c1d0a11", method: "permission", sessionId: "s1", requestId: "r1" };
+  for (const [fields, valid] of [
+    [{ approved: true }, true],
+    [{ approved: true, action: "allow_once", scope: "once" }, true],
+    [{ approved: true, action: "allow_always", scope: "command", confirmation: "yes" }, true],
+    [{ approved: false, action: "deny" }, true],
+    [{ approved: false, action: "deny_with_reason", message: "use the staging path" }, true],
+    [{ approved: true, action: "deny" }, false],
+    [{ approved: false, action: "allow_once" }, false],
+    [{ approved: false, action: "deny", message: "no" }, false],
+    [{ approved: true, action: "allow_once", scope: "session" }, false],
+    [{ approved: true, scope: "tool" }, false],
+    [{ approved: false, action: "deny_with_reason", message: "x".repeat(241) }, false]
+  ] as const) assert.equal(remoteRequestSchema.safeParse({ ...base, ...fields }).success, valid, JSON.stringify(fields));
+  assert.equal(remoteRequestSchema.safeParse({ id: base.id, method: "timeline", sessionId: "s1", turns: 31 }).success, false);
+  assert.equal(remoteRequestSchema.safeParse({ id: base.id, method: "answer", sessionId: "s1", runId: "r", toolCallId: "c", response: { status: "skipped" } }).success, true);
+});

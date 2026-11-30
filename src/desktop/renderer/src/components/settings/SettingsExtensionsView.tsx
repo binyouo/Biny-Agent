@@ -647,17 +647,19 @@ const PluginsSettingsContent = memo(function PluginsSettingsContent({ busyPlugin
         <div>{([ ["global", "全局文件夹"], ["project", "项目文件夹"] ] as const).map(([scope, label]) => <button key={scope} onClick={(event) => { event.currentTarget.closest("details")?.removeAttribute("open"); onOpenDirectory(scope); }} type="button">{label}</button>)}</div>
       </details>
     </div>
-    {categories.length >= 2 ? <div className="settings-choice-tabs settings-plugin-categories" role="tablist" aria-label="插件分类">
+    {categories.length >= 2 ? <div className="settings-plugin-categories" role="tablist" aria-label="插件分类">
       {["全部", ...categories].map((item) => <button aria-selected={selectedCategory === item} className={selectedCategory === item ? "is-active" : ""} key={item} onClick={() => onCategory(item)} role="tab" type="button">{item}</button>)}
     </div> : null}
-    {pluginTab === "market" ? <div className="settings-plugin-filters">
-      <span className="settings-plugin-scope-label">安装位置</span>
-      <div className="settings-choice-tabs settings-plugin-tabs settings-plugin-scope-tabs" role="tablist" aria-label="插件安装范围">
-        <button aria-selected={pluginScope === "global"} className={pluginScope === "global" ? "is-active" : ""} onClick={() => onScope("global")} role="tab" type="button">全局</button>
-        <button aria-selected={pluginScope === "project"} className={pluginScope === "project" ? "is-active" : ""} onClick={() => onScope("project")} role="tab" type="button">当前项目</button>
+    {pluginTab === "market" ? <div className="settings-plugin-market-bar">
+      <label className="settings-search-field settings-extension-search settings-plugin-search"><Icon name="search" size={18} /><input className="settings-field" aria-label="搜索插件" onChange={(event) => onQuery(event.target.value)} placeholder="搜索插件…" value={query} />{query ? <button aria-label="清空搜索" onClick={() => onQuery("")} type="button"><Icon name="close" size={14} /></button> : null}</label>
+      <div className="settings-plugin-filters">
+        <span className="settings-plugin-scope-label">安装位置</span>
+        <div className="settings-choice-tabs settings-plugin-tabs settings-plugin-scope-tabs" role="tablist" aria-label="插件安装范围">
+          <button aria-selected={pluginScope === "global"} className={pluginScope === "global" ? "is-active" : ""} onClick={() => onScope("global")} role="tab" type="button">全局</button>
+          <button aria-selected={pluginScope === "project"} className={pluginScope === "project" ? "is-active" : ""} onClick={() => onScope("project")} role="tab" type="button">当前项目</button>
+        </div>
       </div>
     </div> : null}
-    {pluginTab === "market" ? <label className="settings-search-field settings-extension-search settings-plugin-search"><Icon name="search" size={18} /><input className="settings-field" aria-label="搜索插件" onChange={(event) => onQuery(event.target.value)} placeholder="搜索插件…" value={query} />{query ? <button aria-label="清空搜索" onClick={() => onQuery("")} type="button"><Icon name="close" size={14} /></button> : null}</label> : null}
     {pluginTab === "market" && registry.loadingError ? <div className="settings-extension-notice is-warning">应用市场刷新失败：{registry.loadingError}{registry.stale ? "，当前显示上次缓存。" : "，当前没有可用缓存。"}</div> : null}
     {pluginTab === "market" ? <p className="settings-plugin-trust">安装后需在“已安装”中启用。插件在 Biny 进程中运行，无沙箱隔离，请只安装信任的插件。</p> : null}
     {pluginTab === "market" ? <section className="settings-extension-scroll" aria-label="Plugin 应用市场">{loading && !market.length ? <ExtensionSettingsLoading /> : !market.length ? <ExtensionSettingsEmpty icon="puzzle" title="没有匹配的插件" detail="刷新市场或换一个搜索词。" /> : market.map((plugin) => <PluginMarketCard busy={busyPlugins.has(`${pluginScope}:${plugin.id}`)} installed={plugins.find((entry) => entry.managed && entry.scope === pluginScope && entry.pluginId === plugin.id)} key={plugin.id} onError={onError} onInstall={(candidate) => onInstall(candidate, pluginScope)} plugin={plugin} />)}</section> : <div className="settings-plugin-list" aria-label="已安装 Plugin">{loading && !plugins.length ? <ExtensionSettingsLoading /> : !plugins.length ? <div className="settings-plugin-empty"><ExtensionSettingsEmpty icon="puzzle" title="还没有安装插件" detail="从应用市场安装后，可在这里启用。" /><button className="settings-action settings-secondary-button" onClick={() => onPluginTab("market")} type="button">浏览应用市场</button></div> : !installed.length ? <div className="settings-plugin-empty"><ExtensionSettingsEmpty icon="puzzle" title="该分类下没有插件" detail="换一个分类查看。" /></div> : ([ ["global", "全局插件", "globe"], ["project", "项目插件", "folder"] ] as const).map(([scope, label, icon]) => {
@@ -673,29 +675,34 @@ const PluginMarketCard = memo(function PluginMarketCard({ busy, installed, onErr
   const meta: string[] = [];
   if (plugin.author) meta.push(`作者 ${plugin.author.name}`);
   for (const tag of plugin.tags.slice(0, 3)) meta.push(`#${tag}`);
+  // 头部放名称、说明和主操作；底栏通栏承载次要链接，与已安装卡片同一结构。
   return <article className="settings-plugin-card">
-    <div className="settings-plugin-card-main">
-      <h3>
-        <span className="settings-plugin-card-name">{plugin.name}</span>
-        <span className="settings-plugin-badge">v{plugin.version}</span>
-        {plugin.category ? <span className="settings-plugin-badge is-category">{plugin.category}</span> : null}
-        {plugin.featured ? <span className="settings-plugin-badge is-featured">精选</span> : null}
-      </h3>
-      {plugin.description ? <p className="settings-plugin-description">{plugin.description}</p> : null}
-      {plugin.details ? <p className="settings-plugin-card-details">{plugin.details}</p> : null}
-      {meta.length ? <p className="settings-plugin-card-meta">{meta.join(" · ")}</p> : null}
+    <div className="settings-plugin-card-header">
+      <div className="settings-plugin-card-main">
+        <h3>
+          <span className="settings-plugin-card-name">{plugin.name}</span>
+          <span className="settings-plugin-badge">v{plugin.version}</span>
+          {plugin.category ? <span className="settings-plugin-badge is-category">{plugin.category}</span> : null}
+          {plugin.featured ? <span className="settings-plugin-badge is-featured">精选</span> : null}
+        </h3>
+        {plugin.description ? <p className="settings-plugin-description">{plugin.description}</p> : null}
+        {plugin.details ? <p className="settings-plugin-card-details">{plugin.details}</p> : null}
+        {meta.length ? <p className="settings-plugin-card-meta">{meta.join(" · ")}</p> : null}
+      </div>
+      <div className="settings-plugin-card-side">
+        {!installed ? <button aria-busy={busy} className="settings-action settings-primary-button settings-plugin-install-button" disabled={busy} onClick={() => onInstall(plugin)} type="button"><Icon name="download" size={14} />安装</button>
+          : updateAvailable ? <button aria-busy={busy} className="settings-action settings-primary-button settings-plugin-install-button" disabled={busy} onClick={() => onInstall(plugin)} type="button"><Icon name="arrow-up" size={14} />更新到 v{plugin.version}</button>
+          : <>
+            <span className="settings-plugin-badge is-installed"><Icon name="check" size={11} />已安装</span>
+            <button className="settings-action settings-secondary-button settings-plugin-install-button" disabled={busy} onClick={() => onInstall(plugin)} type="button">重新安装</button>
+          </>}
+      </div>
     </div>
-    <div className="settings-plugin-card-side">
-      {!installed ? <button aria-busy={busy} className="settings-action settings-primary-button settings-plugin-install-button" disabled={busy} onClick={() => onInstall(plugin)} type="button"><Icon name="download" size={15} />安装</button>
-        : updateAvailable ? <button aria-busy={busy} className="settings-action settings-primary-button settings-plugin-install-button" disabled={busy} onClick={() => onInstall(plugin)} type="button"><Icon name="arrow-up" size={15} />更新到 v{plugin.version}</button>
-        : <>
-          <span className="settings-plugin-badge is-installed"><Icon name="check" size={11} />已安装</span>
-          <button className="settings-action settings-secondary-button settings-plugin-install-button" disabled={busy} onClick={() => onInstall(plugin)} type="button">重新安装</button>
-        </>}
-    </div>
-    <div className="settings-plugin-card-footer">
-      <button className="settings-action settings-text-action settings-plugin-link" onClick={() => open(`${plugin.repository}/tree/${plugin.branch ?? "main"}/${plugin.path}`)} type="button"><Icon name="external" size={14} />查看源码</button>
-      {plugin.homepage ? <button className="settings-action settings-text-action settings-plugin-link" onClick={() => open(plugin.homepage!)} type="button"><Icon name="globe" size={14} />主页</button> : null}
+    <div className="settings-plugin-card-actions">
+      <span className="settings-plugin-card-actions-start">
+        <button className="settings-action settings-text-action settings-plugin-link" onClick={() => open(`${plugin.repository}/tree/${plugin.branch ?? "main"}/${plugin.path}`)} type="button"><Icon name="external" size={14} />查看源码</button>
+        {plugin.homepage ? <button className="settings-action settings-text-action settings-plugin-link" onClick={() => open(plugin.homepage!)} type="button"><Icon name="globe" size={14} />主页</button> : null}
+      </span>
     </div>
   </article>;
 });
@@ -709,39 +716,44 @@ const PluginSettingsCard = memo(function PluginSettingsCard({ busy, latestVersio
   const meta: string[] = [];
   if (plugin.author) meta.push(`作者 ${plugin.author}`);
   if (!plugin.managed) meta.push("配置管理");
-  return <article className="settings-plugin-card">
-    <div className="settings-plugin-card-main">
-      <h3>
-        <span className="settings-plugin-card-name">{plugin.name}</span>
-        {plugin.version ? <span className="settings-plugin-badge">v{plugin.version}</span> : null}
-        {latestVersion ? <span className="settings-plugin-badge is-update" title={`可更新到 v${latestVersion}`}><Icon name="arrow-up" size={10} />v{latestVersion}</span> : null}
-        {plugin.category ? <span className="settings-plugin-badge is-category">{plugin.category}</span> : null}
-        {status ? <span className="settings-plugin-badge is-danger">{status === "missing" ? "路径不可用" : "加载失败"}</span> : null}
-      </h3>
-      {plugin.description ? <p className="settings-plugin-description">{plugin.description}</p> : null}
-      {meta.length ? <p className="settings-plugin-card-meta">{meta.join(" · ")}</p> : null}
-      {plugin.error ? <p className="settings-plugin-card-error"><Icon name="warning" size={13} />{plugin.error}</p> : null}
-      <div className="settings-plugin-card-actions">
-        <span className="settings-plugin-card-actions-start">
-          <button aria-expanded={expanded} className="settings-action settings-text-action settings-plugin-link" disabled={busy} onClick={() => setExpanded(current => !current)} type="button"><Icon className={expanded ? "is-rotated" : ""} name="chevron" size={15} />{expanded ? "收起详情" : "查看详情"}</button>
-          {plugin.configuration ? <button className="settings-action settings-text-action settings-plugin-link" disabled={busy} onClick={() => onConfigure(plugin)} type="button"><Icon name="sliders" size={15} />配置</button> : null}
-        </span>
-        <span className="settings-plugin-card-actions-end">
-          <Icon name={plugin.scope === "global" ? "globe" : "folder"} size={13} />
-          <code className="settings-plugin-path" title={plugin.path}>{plugin.path}</code>
-          {latestVersion ? <button className="settings-action settings-text-action settings-plugin-link is-primary" disabled={busy} onClick={() => onUpdate(plugin)} type="button"><Icon name="arrow-up" size={14} />更新</button> : null}
-          {plugin.managed ? <button aria-label={`卸载插件 ${plugin.name}`} className="settings-action settings-text-action settings-plugin-icon-button" disabled={busy} onClick={() => onUninstall(plugin)} title="卸载" type="button"><Icon name="trash" size={15} /></button> : null}
-        </span>
+  // 头部：名称、说明与启停开关同一行对齐；底栏通栏：左侧详情/配置，右侧安装位置与更新、卸载。
+  return <article className={`settings-plugin-card${plugin.managed && plugin.enabled !== true ? " is-off" : ""}`}>
+    <div className="settings-plugin-card-header">
+      <div className="settings-plugin-card-main">
+        <h3>
+          <span className="settings-plugin-card-name">{plugin.name}</span>
+          {plugin.version ? <span className="settings-plugin-badge">v{plugin.version}</span> : null}
+          {latestVersion ? <span className="settings-plugin-badge is-update" title={`可更新到 v${latestVersion}`}><Icon name="arrow-up" size={10} />v{latestVersion}</span> : null}
+          {plugin.category ? <span className="settings-plugin-badge is-category">{plugin.category}</span> : null}
+          {status ? <span className="settings-plugin-badge is-danger">{status === "missing" ? "路径不可用" : "加载失败"}</span> : null}
+        </h3>
+        {plugin.description ? <p className="settings-plugin-description">{plugin.description}</p> : null}
+        {meta.length ? <p className="settings-plugin-card-meta">{meta.join(" · ")}</p> : null}
       </div>
-      {expanded ? <dl className="settings-plugin-detail-list">
-        <div><dt>ID</dt><dd>{plugin.pluginId ?? plugin.path}</dd></div>
-        {plugin.entry ? <div><dt>入口</dt><dd>{plugin.entry}</dd></div> : null}
-        {source ? <div><dt>来源</dt><dd><button className="settings-action settings-text-action settings-plugin-link" onClick={() => open(`${source.repository}/tree/${source.branch}/${source.path}`)} type="button">{`${source.repository}/tree/${source.branch}/${source.path}`}</button></dd></div> : null}
-        {homepage ? <div><dt>主页</dt><dd><button className="settings-action settings-text-action settings-plugin-link" onClick={() => open(homepage)} type="button">{homepage}</button></dd></div> : null}
-        {plugin.installedAt ? <div><dt>安装时间</dt><dd>{new Date(plugin.installedAt).toLocaleString("zh-CN")}</dd></div> : null}
-      </dl> : null}
+      {plugin.managed ? <button aria-checked={plugin.enabled === true} aria-label={`${plugin.enabled === true ? "停用" : "启用"}插件 ${plugin.name}`} className={`settings-switch settings-extension-switch${plugin.enabled === true ? " is-on" : ""}`} disabled={busy} onClick={() => onSetEnabled(plugin)} role="switch" type="button" /> : null}
     </div>
-    {plugin.managed ? <button aria-checked={plugin.enabled === true} aria-label={`${plugin.enabled === true ? "停用" : "启用"}插件 ${plugin.name}`} className={`settings-switch settings-extension-switch${plugin.enabled === true ? " is-on" : ""}`} disabled={busy} onClick={() => onSetEnabled(plugin)} role="switch" type="button" /> : null}
+    {plugin.error ? <p className="settings-plugin-card-error"><Icon name="warning" size={13} />{plugin.error}</p> : null}
+    <div className="settings-plugin-card-actions">
+      <span className="settings-plugin-card-actions-start">
+        <button aria-expanded={expanded} className="settings-action settings-text-action settings-plugin-link" disabled={busy} onClick={() => setExpanded(current => !current)} type="button"><Icon className={expanded ? "is-rotated" : ""} name="chevron" size={14} />{expanded ? "收起详情" : "查看详情"}</button>
+        {plugin.configuration ? <button className="settings-action settings-text-action settings-plugin-link" disabled={busy} onClick={() => onConfigure(plugin)} type="button"><Icon name="sliders" size={14} />配置</button> : null}
+      </span>
+      <span className="settings-plugin-card-actions-end">
+        <span className="settings-plugin-location" title={plugin.path}>
+          <Icon name={plugin.scope === "global" ? "globe" : "folder"} size={12} />
+          <code className="settings-plugin-path">{plugin.path}</code>
+        </span>
+        {latestVersion ? <button className="settings-action settings-text-action settings-plugin-link is-primary" disabled={busy} onClick={() => onUpdate(plugin)} type="button"><Icon name="arrow-up" size={14} />更新</button> : null}
+        {plugin.managed ? <button aria-label={`卸载插件 ${plugin.name}`} className="settings-action settings-text-action settings-plugin-icon-button" disabled={busy} onClick={() => onUninstall(plugin)} title="卸载" type="button"><Icon name="trash" size={14} /></button> : null}
+      </span>
+    </div>
+    {expanded ? <dl className="settings-plugin-detail-list">
+      <div><dt>ID</dt><dd>{plugin.pluginId ?? plugin.path}</dd></div>
+      {plugin.entry ? <div><dt>入口</dt><dd>{plugin.entry}</dd></div> : null}
+      {source ? <div><dt>来源</dt><dd><button className="settings-action settings-text-action settings-plugin-link" onClick={() => open(`${source.repository}/tree/${source.branch}/${source.path}`)} type="button">{`${source.repository}/tree/${source.branch}/${source.path}`}</button></dd></div> : null}
+      {homepage ? <div><dt>主页</dt><dd><button className="settings-action settings-text-action settings-plugin-link" onClick={() => open(homepage)} type="button">{homepage}</button></dd></div> : null}
+      {plugin.installedAt ? <div><dt>安装时间</dt><dd>{new Date(plugin.installedAt).toLocaleString("zh-CN")}</dd></div> : null}
+    </dl> : null}
   </article>;
 });
 

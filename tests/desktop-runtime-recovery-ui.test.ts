@@ -146,8 +146,8 @@ for (const [error, status, expectedModel] of [
   }));
   const banner = html.match(/<div class="biny-generation-error"[\s\S]*?<button/u)?.[0] ?? "";
   assert.match(banner, /生成错误/u);
-  if (expectedModel) assert.match(banner, /Model specific-model/u);
-  else assert.doesNotMatch(banner, /Model specific-model/u);
+  if (expectedModel) assert.match(banner, /模型 specific-model/u);
+  else assert.doesNotMatch(banner, /模型 specific-model/u);
 });
 
 test("执行结果未知的停止提示同时保留同一操作的原因，且不归因于模型", () => {
@@ -169,7 +169,7 @@ test("执行结果未知的停止提示同时保留同一操作的原因，且�
   assert.match(banner, /操作结果未知/u);
   assert.doesNotMatch(banner, /生成错误/u);
   assert.match(banner, /执行结果未知，请先检查实际结果，再决定是否重试/u);
-  assert.doesNotMatch(banner, /Model specific-model/u);
+  assert.doesNotMatch(banner, /模型 specific-model/u);
   assert.equal((html.match(/class="biny-generation-error"/gu) ?? []).length, 1);
   const unrelated = renderToStaticMarkup(React.createElement(Workspace, { ...props, generationError: "另一个失败", turns }));
   const unrelatedBanner = unrelated.match(/<div class="biny-generation-error"[\s\S]*?<button/u)?.[0] ?? "";

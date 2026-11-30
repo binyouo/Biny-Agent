@@ -183,14 +183,37 @@ test("same Composer serializes model then thinking and holds submission until th
     await h.receipt(1, await h.commit(1)); await h.React.act(async () => submitted);
     assert.deepEqual(h.sends, ["next"]); assert.equal(h.picker().currentThinking, "max");
     assert.equal(h.refreshes.length, 0, "model selection must not query unrelated workspace data");
-    assert.equal(h.workspace().pickerModels[0]?.alias, "beta");
-    assert.equal(h.workspace().pickerModels[0]?.defaultThinking, "max");
+    // 选择器保持配置顺序，当前模型只原位更新推理强度。
+    assert.deepEqual(h.workspace().pickerModels.map((model) => model.alias), ["alpha", "beta", "gamma"]);
+    assert.equal(h.workspace().pickerModels.find((model) => model.alias === "beta")?.defaultThinking, "max");
     assert.equal(h.workspace().requiresModelConfiguration, false);
     assert.equal(h.workspace().runtime, undefined, "selection must not initialize a Runtime");
     const requests = await h.actualNextPrompt();
     assert.ok(requests.every(body => body.model === "chat-beta"));
-    assert.equal(requests[0]!.reasoning_effort, "xhigh", "the existing OpenAI-compatible adapter serializes max as xhigh");
+    // 档位表声明 max: "max"，请求体使用模型自己的取值，不再被 SDK 的通用映射改写成 xhigh。
+    assert.equal(requests[0]!.reasoning_effort, "max", "OpenAI-compatible requests send the model's declared native value for max");
   } finally { await h.close(); }
+});
+
+test("switching model keeps the current thinking level instead of resetting to the new model's default", { timeout: 20_000 }, async () => {
+  const h = await fixture(true);
+  try {
+    // 夹具全局关闭思考，三个模型默认档都是 high；切换后应沿用当前选择而不是重置成 high。
+    await h.choose("beta");
+    assert.equal(h.calls[0]!.thinking, "off");
+    await h.React.act(async () => { await h.calls[0]!.result.promise; });
+    await h.think("max");
+    await h.React.act(async () => { await h.calls[1]!.result.promise; });
+    await h.choose("gamma");
+    assert.equal(h.calls[2]!.alias, "gamma");
+    assert.equal(h.calls[2]!.thinking, "max");
+    await h.React.act(async () => { await h.calls[2]!.result.promise; });
+    assert.equal(h.picker().currentThinking, "max");
+  } finally {
+    // 断言失败时也先等自动回执落定，避免卸载后的状态更新掩盖真正的失败信息。
+    await h.React.act(async () => { await Promise.allSettled(h.calls.map((call) => call.result.promise)); });
+    await h.close();
+  }
 });
 
 test("latest switch rejection restores confirmed selection and prevents a waiting send", { timeout: 20_000 }, async () => {

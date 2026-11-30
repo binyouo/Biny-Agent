@@ -56,7 +56,7 @@ test("inspector streaming reuses display snapshots without caching mutable tool 
     assert.equal(card.querySelector('[role="alert"]')!.textContent, "new error");
     assert.match(card.querySelector('.tool-run-meta')!.textContent!, /1.5s/u);
     assert.equal(card.querySelector('time')!.getAttribute("datetime"), call.timestamp);
-    assert.notEqual(card.querySelector('.tool-execution-status')!.textContent, "Success");
+    assert.notEqual(card.querySelector('.tool-execution-status')!.textContent, "成功");
     assert.equal(document.querySelector('.tool-run-list > li')!.getAttribute("data-tool-call-id"), "exec-0");
     call.status = "success";
     call.args = "plain input";
@@ -66,7 +66,7 @@ test("inspector streaming reuses display snapshots without caching mutable tool 
     call.children = [{ ...call.children[0]!, args: { path: "replacement" } }];
     await render([...completed]);
     card = document.querySelector('[data-tool-call-id="exec-0"]')!;
-    assert.equal(card.querySelector('.tool-execution-status')!.textContent, "Success");
+    assert.equal(card.querySelector('.tool-execution-status')!.textContent, "成功");
     assert.equal(card.querySelector('.tool-run-input')!.textContent, "plain input");
     assert.equal(card.querySelector('[role="alert"]'), null);
     assert.equal(card.querySelector('.tool-run-meta'), null);

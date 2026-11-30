@@ -83,6 +83,9 @@ interface SidebarProps {
   onSearch(): void;
   onSettings?(): void;
   onToggleSidebar(): void;
+  /** 打开个人助手主对话。 */
+  onOpenPersonal(): void;
+  personalActive: boolean;
 }
 
 export const Sidebar = memo(function Sidebar({
@@ -115,7 +118,9 @@ export const Sidebar = memo(function Sidebar({
   onRemoveProject,
   onSearch,
   onSettings,
-  onToggleSidebar
+  onToggleSidebar,
+  onOpenPersonal,
+  personalActive
 }: SidebarProps): React.JSX.Element {
   const [selection, setSelection] = useState<Set<string>>();
   const [deletions, setDeletions] = useState(new Map<string, SessionDeletion>());
@@ -246,7 +251,19 @@ export const Sidebar = memo(function Sidebar({
   const [sessionMenu, setSessionMenu] = useState<{ session: DesktopSessionSummary; point: { x: number; y: number } }>();
   // 关闭时数据保留在 sessionMenu 里，让退场动画期间菜单内容不消失。
   const [sessionMenuVisible, setSessionMenuVisible] = useState(false);
-  const [projectSort, setProjectSort] = useState<ProjectSort>("manual");
+  const [projectSort, setProjectSort] = useState<ProjectSort>(() => {
+    try {
+      const saved = window.localStorage.getItem("biny:sidebar:project-sort");
+      return saved === "recent" || saved === "manual" ? saved : "manual";
+    } catch {
+      return "manual";
+    }
+  });
+  const updateProjectSort = useCallback((value: ProjectSort): void => {
+    setProjectSort(value);
+    try { window.localStorage.setItem("biny:sidebar:project-sort", value); }
+    catch { /* localStorage 不可用时回退到内存态。 */ }
+  }, []);
   const [dragState, setDragState] = useState<ProjectDragState | undefined>(undefined);
   const dragStateRef = useRef<ProjectDragState | undefined>(undefined);
   const projectOrganizationButtonRef = useRef<HTMLButtonElement>(null);
@@ -374,7 +391,7 @@ export const Sidebar = memo(function Sidebar({
       placement
     );
     if (nextIds.join("\0") === orderedProjects.map((project) => project.id).join("\0")) return;
-    setProjectSort("manual");
+    updateProjectSort("manual");
     onReorderProjects(nextIds);
   };
 
@@ -555,6 +572,10 @@ export const Sidebar = memo(function Sidebar({
       {deletionError ? <div className="biny-session-delete-error" role="alert">{deletionError}</div> : null}
       <div className="biny-sidebar-body">
         <div className="biny-sidebar-scroll">
+          <button aria-current={personalActive ? "page" : undefined} className={`biny-sidebar-settings-item biny-sidebar-personal${personalActive ? " is-active" : ""}`} onClick={onOpenPersonal} title="个人助手" type="button">
+            <Icon name="spark" size={16} />
+            <span>个人助手</span>
+          </button>
           {showPinnedSection ? (
             <SidebarSection expanded={expandedSections.pinned} label="置顶" onToggle={() => toggleSection("pinned")}>
               {/* 置顶会话排在置顶文件夹之前，避免文件夹把会话顶到下面。 */}
@@ -612,7 +633,7 @@ export const Sidebar = memo(function Sidebar({
                 </button>
                 <SidebarOrganizationMenu
                   anchorRef={projectOrganizationButtonRef}
-                  onSortChange={(value) => { setProjectSort(value); setProjectOrganizationMenuOpen(false); }}
+                  onSortChange={(value) => { updateProjectSort(value); setProjectOrganizationMenuOpen(false); }}
                   open={projectOrganizationMenuOpen}
                   sort={projectSort}
                 />
@@ -630,7 +651,11 @@ export const Sidebar = memo(function Sidebar({
             onToggle={() => toggleSection("projects")}
           >
             {unpinnedProjects.map((project) => renderProject(project, "projects"))}
-            {!unpinnedProjects.length ? <div className="biny-sidebar-empty-row">暂无项目，点击 + 添加</div> : null}
+            {!projects.length
+              ? <div className="biny-sidebar-empty-row">暂无项目，点击 + 添加</div>
+              : !unpinnedProjects.length
+                ? <div className="biny-sidebar-empty-row">所有项目已置顶</div>
+                : null}
           </SidebarSection>
 
           {dialogueSessions.length > 0 ? <SidebarSection expanded={expandedSections.dialogue} icon="message" label="对话" onToggle={() => toggleSection("dialogue")}>
@@ -1122,17 +1147,20 @@ const ProjectRow = memo(function ProjectRow({
 });
 
 function ProjectMenu({ anchorRef, project, open, onNewIsolatedTask, onPin, onRefresh, onReveal, onOpenTerminal, onRename, onRemove, onImportSession }: { anchorRef: FloatingMenuAnchor; project: DesktopProject; open: boolean; onNewIsolatedTask(): void; onPin(): void; onRefresh(): void; onReveal(): void; onOpenTerminal(): void; onRename(): void; onRemove(): void; onImportSession(): void }): React.JSX.Element {
+  const isMac = typeof document !== "undefined"
+    ? (document.documentElement.dataset.platform ? document.documentElement.dataset.platform === "darwin" : typeof navigator !== "undefined" && /mac/i.test(navigator.platform || navigator.userAgent))
+    : true;
   return (
     <FloatingSidebarMenu anchorRef={anchorRef} ariaLabel="项目操作菜单" open={open}>
       <button disabled={project.missing} onClick={onNewIsolatedTask} role="menuitem" title="在独立 Git 工作树中修改文件" type="button"><Icon name="compose" size={15} /><span>新建隔离任务</span></button>
       <button onClick={onPin} role="menuitem" type="button"><Icon name="pin" size={15} /><span>{project.pinned ? "取消置顶项目" : "置顶项目"}</span></button>
       <button onClick={onImportSession} role="menuitem" type="button"><Icon name="download" size={15} /><span>导入会话…</span></button>
       <button onClick={onRefresh} role="menuitem" type="button"><Icon name="refresh" size={15} /><span>刷新项目状态</span></button>
-      <button onClick={onReveal} role="menuitem" type="button"><Icon name="external" size={15} /><span>在 Finder 中显示</span></button>
+      <button onClick={onReveal} role="menuitem" type="button"><Icon name="external" size={15} /><span>{isMac ? "在 Finder 中显示" : "在文件管理器中显示"}</span></button>
       <button onClick={onOpenTerminal} role="menuitem" type="button"><Icon name="terminal" size={15} /><span>在终端中打开</span></button>
       <button onClick={onRename} role="menuitem" type="button"><Icon name="edit" size={15} /><span>重命名项目</span></button>
       <div className="biny-sidebar-menu-separator" />
-      <button className="is-danger" onClick={onRemove} role="menuitem" type="button"><Icon name="trash" size={15} /><span>移除项目</span></button>
+      <button className="is-danger" onClick={onRemove} role="menuitem" title="仅从侧栏移除，不会删除本地文件" type="button"><Icon name="trash" size={15} /><span>移除项目</span></button>
     </FloatingSidebarMenu>
   );
 }
@@ -1141,6 +1169,7 @@ function ProjectMenu({ anchorRef, project, open, onNewIsolatedTask, onPin, onRef
 function SessionContextMenu({ menu, onAction, onSelectMode, open }: { onSelectMode(): void; menu?: { session: DesktopSessionSummary; point: { x: number; y: number } }; onAction(action: DesktopSessionMenuAction): void; open: boolean }): React.JSX.Element | null {
   if (!menu) return null;
   const { session } = menu;
+  const running = isSessionRunning(session);
   return (
     <FloatingSidebarMenu ariaLabel="会话操作菜单" className="is-session" open={open} point={menu.point}>
       <button onClick={() => onAction("rename")} role="menuitem" type="button"><Icon name="edit" size={15} /><span>重命名</span></button>
@@ -1148,7 +1177,7 @@ function SessionContextMenu({ menu, onAction, onSelectMode, open }: { onSelectMo
       <button onClick={() => onAction(session.pinned ? "unpin" : "pin")} role="menuitem" type="button"><Icon name="pin" size={15} /><span>{session.pinned ? "取消置顶" : "置顶"}</span></button>
       <button onClick={() => onAction(session.archived ? "unarchive" : "archive")} role="menuitem" type="button"><Icon name="archive" size={15} /><span>{session.archived ? "取消归档" : "归档"}</span></button>
       <button onClick={onSelectMode} role="menuitem" type="button"><Icon name="check" size={15} /><span>多选</span></button>
-      <button className="is-danger" onClick={() => onAction("delete")} role="menuitem" type="button"><Icon name="trash" size={15} /><span>删除</span></button>
+      <button className="is-danger" disabled={running} onClick={() => onAction("delete")} role="menuitem" title={running ? "任务运行中，请先停止后再删除" : undefined} type="button"><Icon name="trash" size={15} /><span>删除</span></button>
     </FloatingSidebarMenu>
   );
 }

@@ -76,7 +76,6 @@ import type { SessionEvent } from "../src/session/recorder.js";
 import { SessionRecorder } from "../src/session/recorder.js";
 import { listSessionSummaries, readStoredSessionEvents } from "../src/session/events.js";
 import { agentDir, ensureAgentDirs, resolveSessionFile, sessionFilePath } from "../src/session/store.js";
-import type { AgentMessage } from "../src/agent/core/types.js";
 import { TurnStore } from "../src/session/turnStore.js";
 
 const execFileAsync = promisify(execFile);
@@ -189,6 +188,10 @@ async function testDesktopDragRegionStyles(): Promise<void> {
   assert.match(toolbar, /-webkit-app-region:\s*drag;/, "聊天工具栏必须保留原生窗口拖动区");
   assert.ok(scroll, "聊天滚动层样式必须存在");
   assert.doesNotMatch(scroll, /(?:-webkit-)?app-region:\s*no-drag;/, "全高滚动层不能覆盖顶部窗口拖动区");
+  // 正文上移到顶栏下方，且排在顶栏之后；任何声明 no-drag 的正文规则都会挖掉顶栏拖动区。
+  for (const rule of css.matchAll(/^[^{}\n]*\.biny-chat-body[^{}\n]*\{(?<body>[^}]*)\}/gmu)) {
+    assert.doesNotMatch(rule.groups!.body, /(?:-webkit-)?app-region:\s*no-drag;/, "正文层不能覆盖顶部窗口拖动区");
+  }
 }
 
 async function testDesktopSidebarResizerContrast(): Promise<void> {
@@ -428,8 +431,9 @@ function testDesktopRendererStateProjection(): void {
     thinking: "high"
   });
   assert.equal(switchedBeforeRuntime.runtime, undefined);
-  assert.equal(switchedBeforeRuntime.models[0]?.alias, "deepseek-v4-flash");
-  assert.equal(switchedBeforeRuntime.pickerModels[0]?.alias, "deepseek-v4-flash");
+  // 选择器保持配置顺序，切换只更新当前项的推理强度，不把它提到最前。
+  assert.deepEqual(switchedBeforeRuntime.models.map((model) => model.alias), ["old-model", "deepseek-v4-flash"]);
+  assert.deepEqual(switchedBeforeRuntime.pickerModels.map((model) => [model.alias, model.defaultThinking]), [["old-model", undefined], ["deepseek-v4-flash", "high"]]);
 }
 
 function testDesktopRendererSidebarProjection(): void {
@@ -2512,11 +2516,9 @@ async function testDesktopModelSwitchDoesNotResumeInterruptedTurn(): Promise<voi
     });
     await recorder.close();
 
-    const interruptedMessages: AgentMessage[] = [{ role: "user", content: "继续处理之前的任务" }];
     await new TurnStore(dataRoot, interruptedSessionId).save(
       "继续处理之前的任务",
       undefined,
-      interruptedMessages,
       1_000_000
     );
 
@@ -4499,6 +4501,7 @@ function testDesktopComposerSlashItems(): void {
   const skillItems = items.filter((item) => item.auxiliaryData?.kind === "skill");
 
   assert.deepEqual(commandItems.map((item) => item.label), [
+    "/compare",
     "/compact",
     "/subagent",
     "/goal",

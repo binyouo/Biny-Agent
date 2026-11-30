@@ -2,6 +2,7 @@
 import React, { memo } from "react";
 import { ThinkingOrb, type OrbState } from "thinking-orbs";
 import type { TimelineTurn } from "../../sessionTimeline.js";
+import { useSteadyValue } from "./useSteadyValue.js";
 
 const PREPARATION_PRESENTATION: Partial<Record<NonNullable<TimelineTurn["preparationStage"]>, { label: string; orb: OrbState }>> = {
   memory: { label: "正在检索记忆", orb: "searching" },
@@ -27,18 +28,19 @@ export const RunStatus = memo(function RunStatus({ turn }: { turn?: TimelineTurn
     orb = preparation.orb;
   } else if (!turn || turn.steps.length === 0
     || (lastStep?.kind === "reasoning" && !lastStep.completed && !lastStep.content.trim())) {
-    label = "Thinking...";
+    label = "思考中";
     orb = "solving";
   } else {
-    label = "Following the thread";
+    label = "继续推进中";
     orb = "working";
     following = true;
   }
+  const shown = useSteadyValue({ label, orb, following }, label);
   return (
-    <div aria-hidden={suppressed || undefined} className={`chat-run-status${following ? " is-following" : ""}${suppressed ? " is-suppressed" : ""}`}>
-      <div className={`chat-run-status-line${following ? " is-orb-appear" : ""}`}>
-        <ThinkingOrb aria-hidden="true" className="chat-run-status-orb" paused={suppressed} size={20} state={orb} style={following ? undefined : { width: 16, height: 16 }} />
-        <span className="chat-run-status-label chat-shimmer-text" role={suppressed ? undefined : "status"} title={label}>{label}</span>
+    <div aria-hidden={suppressed || undefined} className={`chat-run-status${shown.following ? " is-following" : ""}${suppressed ? " is-suppressed" : ""}`}>
+      <div className={`chat-run-status-line${shown.following ? " is-orb-appear" : ""}`}>
+        <ThinkingOrb aria-hidden="true" className="chat-run-status-orb" paused={suppressed} size={20} state={shown.orb} style={shown.following ? undefined : { width: 16, height: 16 }} />
+        <span className="chat-run-status-label chat-shimmer-text" role={suppressed ? undefined : "status"} title={shown.label}>{shown.label}</span>
       </div>
     </div>
   );

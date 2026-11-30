@@ -33,6 +33,7 @@ import {
   type ProviderCatalogItem
 } from "../../providerCatalog.js";
 import { Icon } from "../Icon.js";
+import { ModelCapabilityBadges } from "../ModelCapabilityBadges.js";
 import { ProviderBrandGlyph } from "../ProviderBrandGlyph.js";
 import { ProviderBrandIcon } from "../ProviderBrandIcon.js";
 import { hasBuiltInProviderIcon, resolveProviderIconId } from "../../providerIconIds.js";
@@ -647,6 +648,7 @@ export function ProviderSettings({
 
   // ── 删除手动模型：只删配置项，不动服务商连接 ──
   const removeManualModel = useCallback(async (model: ModelChoice): Promise<void> => {
+    if (!window.confirm(`确定要删除手动模型「${model.displayName}」吗？`)) return;
     const removed = await applyModelBatch([], [model.alias]);
     if (removed) onNotify(`已删除 ${model.displayName}`);
   }, [applyModelBatch, onNotify]);
@@ -698,11 +700,11 @@ export function ProviderSettings({
 
   const deleteConnection = useCallback(async (): Promise<void> => {
     if (!group || savingRef.current || !settingsDraft.draft) return;
-    if (!window.confirm(`确定要删除服务商「${catalog?.label ?? group.provider}」吗？\n\n将删除此连接的模型与本地凭据引用，此操作无法撤销。`)) return;
     if (group.models.length > 0 && models.length <= group.models.length) {
       onNotify("至少需要保留一个模型连接");
       return;
     }
+    if (!window.confirm(`确定要删除服务商「${catalog?.label ?? group.provider}」吗？\n\n将删除此连接的模型与本地凭据引用，此操作无法撤销。`)) return;
     savingRef.current = true;
     setSaving(true);
     try {
@@ -1044,6 +1046,7 @@ export function ProviderSettings({
             testConfiguration={testConfiguration}
             testMenuOpen={testMenuOpen}
             setTestMenuOpen={setTestMenuOpen}
+            onDeleteConnection={group ? () => { void deleteConnection(); } : undefined}
           />
         ) : group && catalog ? (
           <ConnectedProviderPanel
@@ -1170,7 +1173,8 @@ function LoginProviderPanel({
   testResult,
   testConfiguration,
   testMenuOpen,
-  setTestMenuOpen
+  setTestMenuOpen,
+  onDeleteConnection
 }: {
   catalog: ProviderCatalogItem;
   connection?: DesktopModelConnection;
@@ -1200,6 +1204,7 @@ function LoginProviderPanel({
   testConfiguration(model: ModelChoice): DesktopModelConfigurationInput | undefined;
   testMenuOpen: boolean;
   setTestMenuOpen(open: boolean): void;
+  onDeleteConnection?(): void;
 }): React.JSX.Element {
   const [modelQuery, setModelQuery] = useState("");
   const waiting = stage !== "idle";
@@ -1253,12 +1258,16 @@ function LoginProviderPanel({
         {authenticated ? (
           <>
             <p>{oauthExpiryHint(connection?.oauthExpiresAt)}</p>
-            <button className="settings-action settings-secondary-button ghost-button" onClick={onRelogin} type="button">重新登录</button>
+            <div className="login-code-actions">
+              <button className="settings-action settings-secondary-button ghost-button" disabled={saving} onClick={onRelogin} type="button">重新登录</button>
+              {onDeleteConnection ? <button className="settings-action settings-danger-button" disabled={saving} onClick={onDeleteConnection} type="button">退出登录</button> : null}
+            </div>
           </>
         ) : !waiting ? (
-          <>
+          <div className="login-code-actions">
             <button className="settings-action settings-primary-button" onClick={onStart} type="button">登录 {catalog.label}</button>
-          </>
+            {group && onDeleteConnection ? <button className="settings-action settings-danger-button" disabled={saving} onClick={onDeleteConnection} type="button">删除连接</button> : null}
+          </div>
         ) : (
           <p>{usesPasteCode ? "请在浏览器完成登录后粘贴授权码。" : stage === "submitted" ? "已收到浏览器回调，正在自动验证账号。" : "请在弹出的浏览器窗口完成登录，浏览器会自动返回此应用。"}</p>
         )}
@@ -1818,7 +1827,12 @@ function ModelsSection({
                   {model.isManual ? <span className="provider-model-manual">手动</span> : null}
                 </div>
                 <div className="provider-model-meta" id={`${model.id.replace(/[^a-z0-9_-]/gi, "-")}-meta`}>
-                  <ModelRowBadges model={model} />
+                  <ModelCapabilityBadges capabilities={{
+                    vision: model.supportsVision === true,
+                    tools: model.supportsTools !== false,
+                    reasoning: model.supportsThinking,
+                    contextWindow: model.contextWindowIsFallback === true ? undefined : model.contextWindow
+                  }} />
                   <span className="provider-model-id" title={model.id}>{model.id}</span>
                 </div>
               </div>
@@ -1903,35 +1917,6 @@ function ModelsSection({
   );
 }
 
-/** 模型行徽标：图片输入 → 工具调用 → 扩展思考 → 上下文容量缩写；容量是纯文本无图标。 */
-function ModelRowBadges({ model }: { model: CatalogModel }): React.JSX.Element {
-  // 上下文容量只在目录给出真实值时展示；回退估值不能伪装成服务商声明的窗口。
-  const context = model.contextWindow !== undefined && model.contextWindowIsFallback !== true
-    ? { label: contextWindowLabel(model.contextWindow), tokens: model.contextWindow }
-    : undefined;
-  return (
-    <>
-      {model.supportsVision ? (
-        <span className="provider-model-cap" role="img" title="支持图片输入" aria-label="支持图片输入"><Icon name="eye" size={11} /></span>
-      ) : null}
-      {model.supportsTools !== false ? (
-        <span className="provider-model-cap" role="img" title="支持工具调用" aria-label="支持工具调用"><Icon name="wrench" size={11} /></span>
-      ) : null}
-      {model.supportsThinking ? (
-        <span className="provider-model-cap" role="img" title="支持扩展思考/推理" aria-label="支持扩展思考/推理"><Icon name="brain-spark" size={11} /></span>
-      ) : null}
-      {context ? (
-        <span className="provider-model-ctx" title={`${context.tokens.toLocaleString("zh-CN")} token 上下文窗口`}>{context.label}</span>
-      ) : null}
-    </>
-  );
-}
-
-/** 上下文容量徽标缩写：百万位取 M、其余取 K。 */
-function contextWindowLabel(contextWindow: number): string {
-  return contextWindow >= 1e6 ? `${Math.round(contextWindow / 1e6)}M` : `${Math.round(contextWindow / 1e3)}K`;
-}
-
 /**
  * 自定义服务商创建对话框：名称 + 地址 + 可选密钥 + API 格式。提交只创建连接本身，
  * 不预选任何模型——模型在详情面板里获取或手动添加，避免把未验证的列表存成配置。
@@ -1951,8 +1936,9 @@ function CreateCustomProviderDialog({ apiFormatOptions: formatOptions, creating,
   const [showKey, setShowKey] = useState(false);
   const validBaseUrl = isValidHttpUrl(baseUrl);
   const canSubmit = !creating && displayName.trim().length > 0 && validBaseUrl;
+  const dirty = Boolean(displayName.trim() || baseUrl.trim() || apiKey.trim());
   return (
-    <SettingsDetailLayer onClose={() => { if (!creating) onCancel(); }}>
+    <SettingsDetailLayer busy={creating} dirty={dirty} onClose={() => { if (!creating) onCancel(); }}>
       <form
         aria-label="添加自定义服务商"
         aria-modal="true"
@@ -2123,6 +2109,9 @@ function ModelOptionsDialog({
   const [headersError, setHeadersError] = useState<string>();
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string>();
+  const currentSnapshot = JSON.stringify({ draft, formatOverride, vision, capabilities, headersText });
+  const [initialSnapshot] = useState(currentSnapshot);
+  const dirty = currentSnapshot !== initialSnapshot;
   const hasProfileOverrides = [draft.contextWindow, draft.maxInputTokens, draft.maxOutputTokens, ...Object.values(draft.thinkingLevelMap)].some((value) => value.trim().length > 0)
     || formatOverride !== "provider_default"
     || headersText.trim().length > 0;
@@ -2180,7 +2169,7 @@ function ModelOptionsDialog({
   };
 
   return (
-    <SettingsDetailLayer onClose={() => { if (!saving) onClose(); }}>
+    <SettingsDetailLayer busy={saving} dirty={dirty} onClose={() => { if (!saving) onClose(); }}>
       <form
         aria-label="模型设置"
         aria-modal="true"
@@ -2204,15 +2193,18 @@ function ModelOptionsDialog({
             </div>
             <div className="provider-cap-grid">
               <div className="provider-cap-card">
-                <label className="provider-cap-label" htmlFor="model-vision"><Icon name="eye" size={13} />图片输入</label>
+                <label className="provider-cap-label" htmlFor="model-vision">
+                  <Icon name="eye" size={14} />
+                  <span><strong>图片输入</strong><small>自动时按模型目录判断</small></span>
+                </label>
                 <NativeSelect className="settings-field" disabled={saving} aria-label="图片输入" id="model-vision" onChange={(event) => setVision(event.target.value as typeof vision)} value={vision}>
                   <option value="auto">自动</option>
                   <option value="enabled">启用</option>
                   <option value="disabled">禁用</option>
                 </NativeSelect>
               </div>
-              <CapabilityOption disabled={saving} icon="wrench" label="工具调用" onChange={(value) => setCapabilities((current) => ({ ...current, tools: value }))} value={capabilities.tools} />
-              <CapabilityOption disabled={saving} icon="brain-spark" label="深度思考" onChange={(value) => setCapabilities((current) => ({ ...current, reasoning: value }))} value={capabilities.reasoning} />
+              <CapabilityOption detail="允许模型调用工具与 MCP" disabled={saving} icon="wrench" label="工具调用" onChange={(value) => setCapabilities((current) => ({ ...current, tools: value }))} value={capabilities.tools} />
+              <CapabilityOption detail="开启后可在输入框选择推理强度" disabled={saving} icon="brain-spark" label="深度思考" onChange={(value) => setCapabilities((current) => ({ ...current, reasoning: value }))} value={capabilities.reasoning} />
             </div>
           </section>
 
@@ -2223,6 +2215,7 @@ function ModelOptionsDialog({
             formatOverride={formatOverride}
             draft={draft}
             model={target.model}
+            reasoning={capabilities.reasoning}
             onApiFormat={setFormatOverride}
             onDraft={setDraft}
           />
@@ -2268,7 +2261,8 @@ function ModelOptionsDialog({
 }
 
 /** 能力开关仅展示功能名，推荐值由对话框统一恢复。 */
-function CapabilityOption({ disabled, icon, label, onChange, value }: {
+function CapabilityOption({ detail, disabled, icon, label, onChange, value }: {
+  detail: string;
   disabled?: boolean;
   icon: "brain-spark" | "database" | "eye" | "wand" | "wrench";
   label: string;
@@ -2278,8 +2272,8 @@ function CapabilityOption({ disabled, icon, label, onChange, value }: {
   return (
     <div className="provider-cap-card">
       <span className="provider-cap-label">
-        <Icon name={icon} size={13} />
-        {label}
+        <Icon name={icon} size={14} />
+        <span><strong>{label}</strong><small>{detail}</small></span>
       </span>
       <button
         aria-checked={value}
@@ -2348,13 +2342,14 @@ const modelProfileThinkingLevels: Array<{ level: "off" | "minimal" | "low" | "me
 
 type ModelProfileThinkingLevel = (typeof modelProfileThinkingLevels)[number]["level"];
 
-function ModelProfileEditorFields({ apiFormat, formatOptions, formatOverride, disabled, draft, model, onApiFormat, onDraft }: {
+function ModelProfileEditorFields({ apiFormat, formatOptions, formatOverride, disabled, draft, model, reasoning, onApiFormat, onDraft }: {
   apiFormat: ApiFormatId;
   formatOptions: ApiFormatOption[];
   formatOverride: ApiFormatId | "provider_default";
   disabled?: boolean;
   draft: ModelProfileFieldDraft;
   model?: ModelChoice;
+  reasoning: boolean;
   onApiFormat(value: ApiFormatId | "provider_default"): void;
   onDraft(next: ModelProfileFieldDraft): void;
 }): React.JSX.Element {
@@ -2423,7 +2418,7 @@ function ModelProfileEditorFields({ apiFormat, formatOptions, formatOverride, di
       <section className="provider-dialog-section">
         <div className="provider-dialog-section-head">
           <h5>思考强度参数</h5>
-          <p>留空自动适配；需要覆盖时，按服务商文档填写各档参数值。</p>
+          <p>{reasoning ? "留空自动适配；需要覆盖时，按服务商文档填写各档参数值。" : "深度思考已关闭，这些参数在开启后才会生效。"}</p>
         </div>
         <div className="model-profile-thinking-fields">
           {modelProfileThinkingLevels.map(({ level, label }) => (

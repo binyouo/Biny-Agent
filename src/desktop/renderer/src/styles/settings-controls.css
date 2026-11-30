@@ -1,8 +1,9 @@
 /* 布局基准：14px 根字号；放在 Dialog 上，让关闭确认层也继承相同的控件参数。 */
 .desktop-settings-dialog {
   --st-rem: calc(14px * var(--font-scale, 1));
-  --st-content-inset: calc(16px * var(--font-scale, 1));
-  --st-card-padding: calc(20px * var(--font-scale, 1));
+  /* 行组与独立卡片共用同一内缩，跨页的文字左缘对齐。 */
+  --st-content-inset: calc(20px * var(--font-scale, 1));
+  --st-card-padding: var(--st-content-inset);
   --st-card-gap: calc(12px * var(--font-scale, 1));
   --st-control-h: max(var(--biny-control-height), calc(32px * var(--font-scale, 1)));
   --st-control-h-sm: calc(2 * var(--st-rem));
@@ -31,6 +32,7 @@
   --st-action-border-hover: transparent;
   --st-action-bg: color-mix(in srgb, var(--text) 7%, transparent);
   --st-action-bg-hover: color-mix(in srgb, var(--text) 12%, transparent);
+  --st-action-bg-active: color-mix(in srgb, var(--text) 16%, transparent);
   /* 底栏次要操作用实底 + 细描边，与主操作拉开层级；页面内次要操作仍是无描边淡填充。 */
   --st-footer-secondary-bg: var(--surface-raised);
   --st-footer-secondary-bg-hover: var(--surface);
@@ -44,6 +46,13 @@
   --st-sidebar-bg: var(--sidebar);
   --st-sidebar-border: var(--border-subtle);
   --st-ease: cubic-bezier(0.4, 0, 0.2, 1);
+  /* 动效分档：即时反馈 80ms、颜色/透明度 150ms、尺寸与入场 200ms；入场曲线快起慢收。 */
+  --st-motion-instant: 80ms;
+  --st-motion-fast: 150ms;
+  --st-motion-base: 200ms;
+  --st-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  /* 按压收缩比例：按下即缩、松开按 fast 档回弹，宽按钮与图标按钮共用。 */
+  --st-press-scale: 0.97;
   --st-scrollbar-thumb: color-mix(in srgb, var(--text) 30%, transparent);
 }
 
@@ -70,19 +79,42 @@
   line-height: 1.35;
   white-space: nowrap;
   cursor: pointer;
-  transition: background-color .15s ease, color .15s ease;
+  user-select: none;
 }
 .settings-action:hover:not(:disabled) { background: var(--st-action-bg-hover); filter: none; }
+.settings-action:active:not(:disabled) { background: var(--st-action-bg-active); }
 .settings-action:focus-visible { outline: 1px solid var(--accent); outline-offset: 0px; }
 .settings-action:is(.settings-primary-button, .settings-save-button) { color: var(--st-on-primary); background: var(--st-primary); }
 .settings-action:is(.settings-primary-button, .settings-save-button):hover:not(:disabled) { background: var(--st-primary-hover); }
+.settings-action:is(.settings-primary-button, .settings-save-button):active:not(:disabled) { background: var(--st-primary-active); }
 .settings-action.settings-text-action { color: var(--text-secondary); background: transparent; padding-inline: 6px; }
 .settings-action.settings-text-action:hover:not(:disabled) { color: var(--text); background: var(--st-action-bg); }
 .settings-action:is(.settings-danger-button, .is-danger) { color: var(--red-text); }
 .settings-action:is(.settings-danger-button, .is-danger):hover:not(:disabled) { color: var(--red-text); background: var(--red-bg); }
+.settings-action.settings-text-action:active:not(:disabled) { background: var(--st-action-bg-hover); }
+.settings-action.settings-text-action.is-primary { color: var(--accent); }
+.settings-action.settings-text-action.settings-plugin-icon-button:hover:not(:disabled) { color: var(--red-text); background: var(--red-bg); }
 .settings-action:disabled { opacity: .5; cursor: default; }
 .settings-action.settings-save-button:disabled { opacity: 1; color: var(--text-tertiary); background: var(--surface-soft); }
 .settings-action > svg { width: 16px; height: 16px; flex: none; }
+/* 横排工具栏里的按钮与同排控件居中对齐，不沿用纵向堆叠时的顶端对齐。 */
+.settings-plugin-toolbar > .settings-action { align-self: center; }
+
+/* 按压反馈：设置内的文字按钮、分段选项和图标按钮统一按下即缩、底色加深，松开回弹。
+   只列可点击的操作控件；导航行、开关、滑块和说明行各自处理。 */
+.desktop-settings-dialog :is(.settings-action, .settings-page-footer button, .settings-confirm-actions button, .settings-primary-button, .settings-secondary-button, .activity-secondary-button, .danger-button, .activity-danger-button, .web-search-action, .biny-mcp-add-button, .biny-mcp-primary-button, .biny-mcp-install-button, .biny-mcp-toolbar-add-button, .biny-mcp-secondary-button, .biny-mcp-clipboard-button, .settings-plugin-install-button, .settings-plugin-action, .settings-plugin-danger-button, .settings-choice-tabs > button, .settings-plugin-categories > button, .settings-close-button, .icon-button, .activity-icon-button, .biny-mcp-icon-button, .provider-test-button, .provider-delete-button) {
+  transition:
+    background-color var(--st-motion-fast) var(--st-ease),
+    border-color var(--st-motion-fast) var(--st-ease),
+    color var(--st-motion-fast) var(--st-ease),
+    box-shadow var(--st-motion-fast) var(--st-ease),
+    opacity var(--st-motion-fast) var(--st-ease),
+    transform var(--st-motion-fast) var(--st-ease-out);
+}
+.desktop-settings-dialog :is(.settings-action, .settings-page-footer button, .settings-confirm-actions button, .settings-primary-button, .settings-secondary-button, .activity-secondary-button, .danger-button, .activity-danger-button, .web-search-action, .biny-mcp-add-button, .biny-mcp-primary-button, .biny-mcp-install-button, .biny-mcp-toolbar-add-button, .biny-mcp-secondary-button, .biny-mcp-clipboard-button, .settings-plugin-install-button, .settings-plugin-action, .settings-plugin-danger-button, .settings-choice-tabs > button, .settings-plugin-categories > button, .settings-close-button, .icon-button, .activity-icon-button, .biny-mcp-icon-button, .provider-test-button, .provider-delete-button):active:not(:disabled):not([aria-disabled="true"]) {
+  transform: scale(var(--st-press-scale));
+  transition-duration: var(--st-motion-instant);
+}
 
 .settings-field {
   box-sizing: border-box;
@@ -98,6 +130,7 @@
   font-family: inherit;
   font-size: var(--st-button-font-size);
   line-height: 1.4;
+  transition: border-color var(--st-motion-fast) var(--st-ease), box-shadow var(--st-motion-fast) var(--st-ease);
 }
 .settings-field:hover:not(:disabled) { border-color: var(--st-field-border-hover); }
 .settings-field:focus-visible { border-color: var(--st-field-border); outline: none; box-shadow: inset 0 0 0 1px var(--st-field-ring); }
@@ -118,12 +151,26 @@ textarea.settings-field { min-height: calc(88px * var(--font-scale, 1)); resize:
   background: color-mix(in srgb, var(--surface-soft) 70%, transparent);
   box-shadow: none;
 }
+/* 页面内的列表搜索（技能、插件市场）用标准控件高度；侧栏搜索保持紧凑。 */
+.settings-search-field.settings-extension-search {
+  min-height: var(--st-control-h);
+  height: var(--st-control-h);
+  padding-inline: 12px;
+  border-radius: 999px;
+}
 .settings-search-field:hover,
 .settings-search:hover { background: color-mix(in srgb, var(--surface-soft) 85%, transparent); }
 .settings-search-field:focus-within,
 .settings-search:focus-within { box-shadow: inset 0 0 0 2px var(--st-field-ring); }
 .settings-search-field > svg,
 .settings-search > svg { width: 13px; height: 13px; flex: none; }
+.settings-search {
+  min-height: calc(28px * var(--font-scale, 1));
+  height: calc(28px * var(--font-scale, 1));
+  padding-inline: 10px;
+  border-radius: 999px;
+  transition: background-color var(--st-motion-fast) var(--st-ease), box-shadow var(--st-motion-fast) var(--st-ease);
+}
 .settings-model-picker-search:focus-within { color: var(--text-secondary); }
 .settings-search-field > .settings-field,
 .settings-model-picker-search > .settings-field,
@@ -142,43 +189,55 @@ textarea.settings-field { min-height: calc(88px * var(--font-scale, 1)); resize:
 .settings-search > .settings-field { font-size: calc(12px * var(--font-scale, 1)); line-height: 1.4; }
 .settings-model-picker-search > .settings-field { padding: var(--st-control-py) 0; }
 
-/* 原生复选框与 button 开关共用同一轨道，不再分别维护滑块子节点。 */
+/* 原生复选框与 button 开关共用同一轨道，不再分别维护滑块子节点。
+   圆点按 ease-out 滑动；按下时圆点向行进方向拉长，松开后回弹，给出明确的按压手感。 */
 .settings-switch {
+  --sw-w: calc(36px * var(--font-scale, 1));
+  --sw-h: calc(21px * var(--font-scale, 1));
+  --sw-pad: calc(2px * var(--font-scale, 1));
+  --sw-thumb: calc(var(--sw-h) - 2 * var(--sw-pad));
+  --sw-stretch: calc(var(--sw-thumb) + 4px * var(--font-scale, 1));
   appearance: none;
   position: relative;
   display: block;
   box-sizing: border-box;
-  width: calc(34px * var(--font-scale, 1));
-  min-width: calc(34px * var(--font-scale, 1));
-  height: calc(20px * var(--font-scale, 1));
-  min-height: calc(20px * var(--font-scale, 1));
+  width: var(--sw-w);
+  min-width: var(--sw-w);
+  height: var(--sw-h);
+  min-height: var(--sw-h);
   flex: none;
   margin: 0;
   padding: 0;
-  border: calc(2px * var(--font-scale, 1)) solid transparent;
+  border: var(--sw-pad) solid transparent;
   border-radius: 999px;
   color: var(--text);
-  background: color-mix(in srgb, var(--text) 20%, transparent);
+  background: color-mix(in srgb, var(--text) 18%, transparent);
   box-shadow: none;
   cursor: pointer;
-  transition: background-color .15s ease;
+  transition: background-color var(--st-motion-fast) var(--st-ease);
 }
 .settings-switch::before {
   position: absolute;
   top: 0;
   left: 0;
   display: block;
-  width: calc(16px * var(--font-scale, 1));
-  height: calc(16px * var(--font-scale, 1));
+  width: var(--sw-thumb);
+  height: var(--sw-thumb);
   border-radius: 999px;
   background: var(--switch-thumb);
-  box-shadow: 0 1px 2px var(--shadow-soft);
+  box-shadow: 0 1px 2px var(--shadow-soft), 0 0 0 0.5px color-mix(in srgb, var(--text) 8%, transparent);
   content: "";
-  transition: transform .15s ease, background-color .15s ease;
+  transition:
+    transform var(--st-motion-base) var(--st-ease-out),
+    width var(--st-motion-base) var(--st-ease-out),
+    background-color var(--st-motion-fast) var(--st-ease);
 }
+.settings-switch:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 26%, transparent); }
 .settings-switch:is(:checked, [aria-checked="true"]) { background: var(--st-primary); }
-.settings-switch:is(:checked, [aria-checked="true"])::before { background: var(--st-on-primary); transform: translateX(calc(14px * var(--font-scale, 1))); }
-.settings-switch:hover:not(:disabled) { filter: brightness(.9); }
+.settings-switch:is(:checked, [aria-checked="true"]):hover:not(:disabled) { background: var(--st-primary-hover); }
+.settings-switch:is(:checked, [aria-checked="true"])::before { background: var(--st-on-primary); transform: translateX(calc(var(--sw-w) - 2 * var(--sw-pad) - var(--sw-thumb))); }
+.settings-switch:active:not(:disabled)::before { width: var(--sw-stretch); }
+.settings-switch:is(:checked, [aria-checked="true"]):active:not(:disabled)::before { transform: translateX(calc(var(--sw-w) - 2 * var(--sw-pad) - var(--sw-stretch))); }
 .settings-switch:focus-visible { outline: 1px solid var(--accent); outline-offset: 0px; }
 .settings-switch:disabled { opacity: .5; cursor: default; }
 
@@ -202,6 +261,10 @@ textarea.settings-field { min-height: calc(88px * var(--font-scale, 1)); resize:
 .settings-range::-moz-range-progress { height: 4px; border-radius: 999px; background: var(--st-primary); }
 .settings-range::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--st-primary); box-shadow: 0 0 0 2px var(--st-card), 0 1px 3px var(--shadow-soft); }
 .settings-range:focus-visible { outline: 1px solid var(--accent); outline-offset: 0px; }
+.settings-range:not(:disabled) { cursor: pointer; }
+.settings-range::-webkit-slider-thumb { transition: transform var(--st-motion-fast) var(--st-ease-out), box-shadow var(--st-motion-fast) var(--st-ease); }
+.settings-range:hover:not(:disabled)::-webkit-slider-thumb { transform: scale(1.12); }
+.settings-range:active:not(:disabled)::-webkit-slider-thumb { transform: scale(1.2); box-shadow: 0 0 0 2px var(--st-card), 0 0 0 6px color-mix(in srgb, var(--text) 10%, transparent); }
 
 .settings-segmented, .settings-choice-tabs {
   display: inline-flex;
@@ -215,6 +278,8 @@ textarea.settings-field { min-height: calc(88px * var(--font-scale, 1)); resize:
   background: var(--segment-track);
 }
 .settings-segmented label > span, .settings-choice-tabs > button {
+  position: relative;
+  isolation: isolate;
   display: inline-flex;
   min-height: calc(28px * var(--font-scale, 1));
   height: auto;
@@ -230,15 +295,32 @@ textarea.settings-field { min-height: calc(88px * var(--font-scale, 1)); resize:
   font-size: var(--st-button-font-size);
   font-weight: 400;
   line-height: 1.35;
+  cursor: pointer;
+  user-select: none;
+  transition: color var(--st-motion-fast) var(--st-ease), background-color var(--st-motion-fast) var(--st-ease), transform var(--st-motion-fast) var(--st-ease-out);
 }
-.settings-segmented input:checked + span,
-.settings-choice-tabs > button:is(.is-active, [aria-pressed="true"]) { color: var(--text); background: var(--st-card); border-color: transparent; box-shadow: none; }
+/* 分段选中片是独立滑块（共享 layoutId），在选项之间滑动；选项自身保持透明。 */
+.settings-segmented input:checked + span { color: var(--text); background: transparent; border-color: transparent; box-shadow: none; }
+.settings-segmented-thumb {
+  position: absolute;
+  inset: -1px;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--segment-thumb);
+  box-shadow: 0 1px 2px var(--shadow), 0 0 0 0.5px color-mix(in srgb, var(--text) 10%, transparent);
+  pointer-events: none;
+}
+.settings-segmented label:active > input:not(:disabled) + span { transform: scale(var(--st-press-scale)); transition-duration: var(--st-motion-instant); }
+.settings-segmented label:active > input:not(:checked):not(:disabled) + span { background: color-mix(in srgb, var(--text) 6%, transparent); }
+.settings-choice-tabs > button:is(.is-active, [aria-pressed="true"]) { color: var(--text); background: var(--segment-thumb); border-color: transparent; box-shadow: 0 1px 2px var(--shadow), 0 0 0 0.5px color-mix(in srgb, var(--text) 10%, transparent); }
 .settings-choice-tabs > button:focus-visible { outline: 1px solid var(--accent); outline-offset: -2px; }
 .settings-choice-tabs > button:hover { color: var(--text); }
 .settings-choice-tabs > button > svg { width: 14px; height: 14px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .settings-action, .settings-switch, .settings-switch::before { transition: none; }
+  .settings-action, .settings-switch, .settings-switch::before, .settings-field, .settings-search,
+  .settings-segmented label > span, .settings-choice-tabs > button, .settings-range::-webkit-slider-thumb { transition: none; }
+  .desktop-settings-dialog :is(button, .settings-segmented label > span):active { transform: none !important; }
 }
 
 /* 组间距由容器统一管理，不叠加卡片自身的 margin。 */
@@ -297,7 +379,8 @@ textarea.settings-field { min-height: calc(88px * var(--font-scale, 1)); resize:
   align-items: center;
   justify-content: space-between;
   gap: var(--st-control-gap);
-  padding-inline: 2px;
+  /* 标题行右侧的开关与卡片内控件同一右缘。 */
+  padding-inline: 2px var(--st-content-inset);
 }
 .settings-section > :is(header, .section-heading-row, .activity-section-heading, .activity-section-title, .activity-memory-heading-row, .browser-connection-heading, .cu-approvals-heading) {
   margin: 0;
@@ -308,6 +391,11 @@ textarea.settings-field { min-height: calc(88px * var(--font-scale, 1)); resize:
 .settings-section > header > p { margin: 4px 0 0; color: var(--text-secondary); font-size: calc(12px * var(--font-scale, 1)); }
 .settings-section > header h3 > span { display: none; }
 .settings-section-body > .settings-switch-row { padding-inline: 0; }
+/* 聊天参数卡：温度与输出额度各成一块，块内标题、控件、说明紧贴，块间用留白分开。 */
+.chat-params-settings .settings-form-group { gap: 0; padding-block: calc(16px * var(--font-scale, 1)); }
+.chat-params-settings .settings-form-group .compaction-threshold-field { gap: 8px; }
+.chat-params-settings .settings-form-group .compaction-hint { margin-top: 8px; font-size: calc(12px * var(--font-scale, 1)); line-height: 1.5; }
+.chat-params-settings .settings-form-group > .setting-row { margin-top: calc(20px * var(--font-scale, 1)); }
 .settings-section-body > :is(input, textarea) { width: 100%; }
 .settings-section-body > .settings-model-picker { align-self: flex-start; max-width: 100%; }
 .settings-section-body > .settings-button-row { margin: 0; }
@@ -320,8 +408,7 @@ textarea.settings-field { min-height: calc(88px * var(--font-scale, 1)); resize:
 @media (prefers-reduced-motion: reduce) { .appshot-settings .appshot-spin { animation: none; } }
 
 .settings-skill-extraction,
-.privacy-overview,
-.desktop-settings-dialog .settings-modal :is(.biny-mcp-market-card, .biny-mcp-installed-card, .settings-plugin-card, .settings-skill-card) {
+.desktop-settings-dialog .settings-modal :is(.biny-mcp-market-card, .biny-mcp-installed-card, .settings-skill-card) {
   padding: var(--st-card-padding);
   border: 0;
   border-radius: var(--st-radius);
@@ -329,8 +416,7 @@ textarea.settings-field { min-height: calc(88px * var(--font-scale, 1)); resize:
   box-shadow: none;
 }
 .settings-skill-extraction-heading h3,
-.privacy-toolbar h3,
-.desktop-settings-dialog .settings-modal :is(.biny-mcp-card-heading h2, .settings-plugin-card h3) {
+.desktop-settings-dialog .settings-modal .biny-mcp-card-heading h2 {
   margin: 0;
   font-size: calc(14px * var(--font-scale, 1));
   font-weight: 600;

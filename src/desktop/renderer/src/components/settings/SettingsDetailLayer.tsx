@@ -10,18 +10,26 @@ import { SettingsDetailHostContext } from "./SettingsDetailHostContext.js";
 
 const detailLayerStack: symbol[] = [];
 
-export function SettingsDetailLayer({ children, onClose }: {
+export function SettingsDetailLayer({ busy = false, children, dirty = false, onClose }: {
+  /** 进行中的提交/删除操作期间禁用 Esc 和遮罩点击，避免误关导致状态不明。 */
+  busy?: boolean;
   children: React.ReactNode;
+  /** 表单有未保存编辑时，忽略误点遮罩关闭（仍可通过取消按钮或 Esc 主动关闭）。 */
+  dirty?: boolean;
   onClose(): void;
 }): React.ReactPortal | null {
   const host = useContext(SettingsDetailHostContext);
   const backdropRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
+  const busyRef = useRef(busy);
+  const dirtyRef = useRef(dirty);
   const layerIdRef = useRef(Symbol("settings-detail-layer"));
 
   useEffect(() => {
     onCloseRef.current = onClose;
-  }, [onClose]);
+    busyRef.current = busy;
+    dirtyRef.current = dirty;
+  }, [busy, dirty, onClose]);
 
   useLayoutEffect(() => {
     if (!host) return;
@@ -43,7 +51,7 @@ export function SettingsDetailLayer({ children, onClose }: {
         event.preventDefault();
         event.stopPropagation();
         event.stopImmediatePropagation();
-        onCloseRef.current();
+        if (!busyRef.current) onCloseRef.current();
         return;
       }
       if (event.key !== "Tab") return;
@@ -68,7 +76,7 @@ export function SettingsDetailLayer({ children, onClose }: {
   return host ? createPortal(
     <div
       className="model-dialog-backdrop settings-detail-layer"
-      onMouseDown={(event) => { if (event.target === event.currentTarget) onCloseRef.current(); }}
+      onMouseDown={(event) => { if (event.target === event.currentTarget && !busyRef.current && !dirtyRef.current) onCloseRef.current(); }}
       ref={backdropRef}
       tabIndex={-1}
     >

@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- 远程客户端只与中继建立 WebSocket；明文 ws 仅允许本机 loopback（开发服务器与本机调试中继）。脚本来源由主进程的请求过滤限制，开发模式需要内联的 React Refresh 预载脚本。 -->
+    <meta http-equiv="Content-Security-Policy" content="connect-src 'self' wss: ws://127.0.0.1:* ws://localhost:* ws://[::1]:*; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; object-src 'none'; base-uri 'none'; form-action 'none'" />
+    <meta name="color-scheme" content="light dark" />
+    <title>Biny 远程</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/remoteClient/main.tsx"></script>
+  </body>
+</html>

@@ -34,7 +34,7 @@ test("运行中输入下一条消息后并列显示暂停和排队发送按钮",
   }));
 
   assert.match(markup, /aria-label="加入队列"/u);
-  assert.match(markup, /点「插话」立即注入本轮/u);
+  assert.match(markup, /Enter.*补充本轮/u);
   assert.match(markup, /aria-label="暂停生成"/u);
   assert.match(markup, /is-stop/u);
   assert.doesNotMatch(markup, /disabled=""/u);

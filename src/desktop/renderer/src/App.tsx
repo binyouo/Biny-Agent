@@ -12,7 +12,7 @@ import type { ChatResponseSettings } from "../../../config/schema.js";
 import { useThreadBrief } from "./threadBrief/context.js";
 import { hasSubmittedUserMessage } from "./chatModel.js";
 import { skillActivities } from "./skillActivity.js";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { AgentCapabilitySelection } from "../../../agent/capabilitySelection.js";
 import type { ContextBudgetStatus } from "../../../agent/context/types.js";
 import type { PermissionResult } from "../../../permission/PermissionManager.js";
@@ -49,7 +49,7 @@ import { DEFAULT_SIDEBAR_WIDTH } from "../../sidebarSizing.js";
 import { AppearanceProvider } from "./AppearanceProvider.js";
 import { useDesktopAppearance } from "./useDesktopAppearance.js";
 import { collectSessionChanges } from "./sessionChanges.js";
-import { listChangedFiles, type TimelineTurn } from "./sessionTimeline.js";
+import type { TimelineTurn } from "./sessionTimeline.js";
 import { splitAttachmentReferences } from "../../attachmentReferences.js";
 import { desktopApiVersionMismatchMessage, errorMessage, readDesktopSession } from "./app/desktopApi.js";
 import {
@@ -92,6 +92,7 @@ import { RenderingPreviewContext } from "./components/RenderingPreviewContext.js
 import { sessionGoalSlashFeedback } from "./components/workspace/sessionGoalControl.js";
 import { parseBinyDeepLink, setDeepLinkHandler } from "./deepLinks.js";
 import { QuickChatApp } from "./quickchat/QuickChatApp.js";
+import { desktopWorktreeView } from "./worktreePresentation.js";
 
 interface RenameTarget {
   kind: "project" | "session";
@@ -118,6 +119,7 @@ export function App({ settingsEnabled = true }: { settingsEnabled?: boolean }): 
 
 function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JSX.Element {
   const [version, setVersion] = useState("0.1.0");
+  const [personalWorkspacePath, setPersonalWorkspacePath] = useState<string>();
   const [projects, setProjects] = useState<DesktopProject[]>([]);
   const [sidebarSessions, setSidebarSessions] = useState<DesktopSessionSummary[]>([]);
   const [workspace, setWorkspace] = useState<DesktopWorkspaceSnapshot>();
@@ -192,7 +194,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   const [pendingPreviewBrowser, setPendingPreviewBrowser] = useState<{ projectId: string; sessionId?: string; request: number }>();
   const [runtimePanelOpen, setRuntimePanelOpen] = useState(false);
   const [contextBudget, setContextBudget] = useState<ContextBudgetStatus>();
-  const [draftMemoryOverride, setDraftMemoryOverride] = useState<DesktopChatPersonalizationOverride>();
+  const [pendingSessionMemory, setPendingSessionMemory] = useState<DesktopChatPersonalizationOverride>();
   const [memoryToggleBusy, setMemoryToggleBusy] = useState(false);
   const [renameTarget, setRenameTarget] = useState<RenameTarget>();
   const [slashResult, setSlashResult] = useState<DesktopSlashResult>();
@@ -312,6 +314,9 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   const composerProject = selectedSessionId === undefined && draftProjectId
     ? projects.find((project) => project.id === draftProjectId) ?? workspace?.project
     : workspace?.project;
+  const composerKey = `${composerProject?.id ?? "none"}:${selectedSessionId ?? "draft"}`;
+  const activeDraft = ComposerDraftState.forKey(composerDrafts, composerKey);
+  const draftMemoryOverride = useSyncExternalStore(activeDraft.subscribe, activeDraft.getMemoryOverride, activeDraft.getMemoryOverride);
   // Branch reads follow the committed composer target, including an unsent draft's project.
   useLayoutEffect(() => {
     branchProjectRef.current = composerProject?.id;
@@ -616,7 +621,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       selectedRef.current = sessionId;
       setSelectedSessionId(sessionId);
       setDraftProjectId(undefined);
-      setDraftMemoryOverride(undefined);
+      setPendingSessionMemory(undefined);
       // 上下文用量属于某一个会话，换会话就作废，等新会话跑出 context.updated 再显示。
       setContextBudget(undefined);
       setDocument(nextDocument);
@@ -669,7 +674,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     // 显式切换项目或新建任务时进入空白草稿，不沿用该项目之前保存的会话正文。
     setSelectedSessionId(undefined);
     setDraftProjectId(undefined);
-    setDraftMemoryOverride(undefined);
+    setPendingSessionMemory(undefined);
     setDocument(undefined);
     setWriterConflict(undefined);
     setContextBudget(undefined);
@@ -694,7 +699,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       setSelectedSessionId(undefined);
       memoryToggleRequestRef.current += 1;
       setMemoryToggleBusy(false);
-      setDraftMemoryOverride(undefined);
+      setPendingSessionMemory(undefined);
       setDocument(undefined);
       setWriterConflict(undefined);
       setContextBudget(undefined);
@@ -745,6 +750,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     void window.biny.bootstrap().then(async (bootstrap) => {
       if (!active) return;
       setVersion(bootstrap.version);
+      setPersonalWorkspacePath(bootstrap.personalWorkspacePath);
       setQuickChatSettings(bootstrap.quickChatSettings);
       setProjects(bootstrap.projects);
       sessionTreePages.replaceAll(bootstrap.sidebarSessions, bootstrap.projects.map(project => project.id));
@@ -916,12 +922,11 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     if (selectedRef.current === undefined) {
       // 回填已进入所属草稿；目标切换时不能再次覆盖另一项目保留的输入。
       setComposerDraft(undefined);
-      if ((draftProjectId ?? projectRef.current) !== projectId) setDraftMemoryOverride(undefined);
       setDraftProjectId(projectId === projectRef.current ? undefined : projectId);
       return;
     }
     void selectProject(projectId);
-  }, [draftProjectId, selectProject]);
+  }, [selectProject]);
 
   const switchProjectBranch = useCallback(async (projectId: string, branchName: string): Promise<void> => {
     try {
@@ -944,6 +949,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       setToast(`已创建并检出分支 ${branchName}`);
     } catch (error) {
       setWarning(errorMessage(error));
+      throw error;
     }
   }, [loadProjectBranches, mergeProjectSnapshot]);
 
@@ -1217,7 +1223,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     };
   }, [newTask, openProject, openSearch, openSettings, toggleSidebar]);
 
-  const sendPrompt = useCallback(async (input: string, attachments: DesktopAttachment[], delivery?: "steer" | "queue", idempotencyKey?: string, capabilitySelection?: AgentCapabilitySelection, fastMode?: boolean): Promise<DesktopRunReceipt> => {
+  const sendPrompt = useCallback(async (input: string, attachments: DesktopAttachment[], delivery?: "steer" | "queue", idempotencyKey?: string, capabilitySelection?: AgentCapabilitySelection, fastMode?: boolean, expectedRunId?: string): Promise<DesktopRunReceipt> => {
     const activeProjectId = projectRef.current;
     const projectId = selectedRef.current === undefined
       ? draftProjectId ?? activeProjectId
@@ -1230,18 +1236,22 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       && projectRemovalRef.current.get(projectId) === projectLifetime;
     const previousSessionId = selectedRef.current;
     setComposerDraft(undefined);
+    const sendingDraft = previousSessionId === undefined ? composerDrafts.get(`${projectId}:draft`) : undefined;
+    const sentMemory = sendingDraft?.getMemoryOverride();
     const receipt = await window.biny.sendPrompt(
       projectId,
       switchingDraftProject ? undefined : selectedRef.current,
       input,
       attachments,
       delivery,
-      previousSessionId === undefined ? draftMemoryOverride : undefined,
+      sentMemory,
       idempotencyKey,
       undefined,
       capabilitySelection,
-      fastMode
+      fastMode,
+      expectedRunId
     );
+    if (sentMemory && sendingDraft?.getMemoryOverride() === sentMemory) sendingDraft.update({ memoryOverride: undefined });
     // 新输入已被 Runtime 接收，旧断点不再是当前会话可继续的任务。
     setDocument((current) => current?.session.id === receipt.sessionId && current.recovery
       ? { ...current, recovery: undefined }
@@ -1264,13 +1274,13 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     }
     setSelectedSessionId(receipt.sessionId);
     setDraftProjectId(undefined);
-    setDraftMemoryOverride(undefined);
+    setPendingSessionMemory(undefined);
     if (!document || document.session.id !== receipt.sessionId) {
       const summary = workspace?.sessions.find((session) => session.id === receipt.sessionId) ?? syntheticSession(projectId, receipt.sessionId, input);
       setDocument({ session: summary, events: [], liveEvents: [] });
     }
     return receipt;
-  }, [document, draftMemoryOverride, draftProjectId, openSession, workspace?.sessions]);
+  }, [composerDrafts, document, draftProjectId, openSession, workspace?.sessions]);
 
   const retryRuntime = useCallback(async (): Promise<void> => {
     const projectId = projectRef.current;
@@ -1326,15 +1336,19 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       resumeFlightRef.current = false;
     }
   }, [openSession, refreshRuntimeFailure]);
+  // 时间线里的继续入口没有草稿可回滚，失败直接交给错误提示。
+  const continueInterruptedFromTimeline = useCallback(async (): Promise<void> => {
+    await continueInterrupted().catch((error: unknown) => { setGenerationError(errorMessage(error)); });
+  }, [continueInterrupted]);
 
   // 发送直接进入聊天布局；临时用户消息覆盖 IPC/事件桥的空窗，真实事件到达后自动替换。
-  const sendPromptWithTransition = useCallback(async (input: string, attachments: DesktopAttachment[], delivery?: "steer" | "queue", idempotencyKey?: string, capabilitySelection?: AgentCapabilitySelection, fastMode?: boolean): Promise<void> => {
+  const sendPromptWithTransition = useCallback(async (input: string, attachments: DesktopAttachment[], delivery?: "steer" | "queue", idempotencyKey?: string, capabilitySelection?: AgentCapabilitySelection, fastMode?: boolean, expectedRunId?: string): Promise<void> => {
     if (loading) throw new Error("会话正在加载，请稍后发送。");
     setGenerationError(undefined);
     const pendingProjectId = selectedRef.current === undefined ? draftProjectId ?? projectRef.current : projectRef.current;
     const pendingId = idempotencyKey ?? globalThis.crypto.randomUUID();
     const pendingSessionId = selectedRef.current;
-    if (pendingProjectId) {
+    if (pendingProjectId && !delivery) {
       setPendingPrompt({
         id: pendingId,
         projectId: pendingProjectId,
@@ -1345,7 +1359,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       });
     }
     try {
-      const receipt = await sendPrompt(input, attachments, delivery, pendingId, capabilitySelection, fastMode);
+      const receipt = await sendPrompt(input, attachments, delivery, pendingId, capabilitySelection, fastMode, expectedRunId);
       if (pendingProjectId) {
         setPendingPrompt((current) => current?.id === pendingId
           ? { ...current, sessionId: receipt.sessionId, messageId: receipt.messageId }
@@ -1376,7 +1390,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       const patch = memoryPolicyPatch(action);
       const current = draftMemoryOverride ?? defaultChatPersonalizationOverride;
       const override = patch ? mergeChatPersonalizationOverride(current, patch) : current;
-      if (patch) setDraftMemoryOverride(override);
+      if (patch) activeDraft.update({ memoryOverride: override });
       const content = formatPersonalizationState({ override, resolved: resolveChatPersonalization(memory, override) });
       setSlashResult({ command: name, title: "Memories", content });
       return;
@@ -1409,7 +1423,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       if (!isCurrent()) return;
       throw error;
     }
-  }, [draftMemoryOverride, draftProjectId, mergeSessionMetadata, refreshPlans, openSession, runCompaction, workspace?.memory]);
+  }, [activeDraft, draftMemoryOverride, draftProjectId, mergeSessionMetadata, refreshPlans, openSession, runCompaction, workspace?.memory]);
 
   const editPrompt = useCallback(async (
     input: string,
@@ -1538,11 +1552,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     }
   }, [adoptWorkspace]);
 
-  const rollbackFiles = useCallback((turn: TimelineTurn): void => {
-    const files = listChangedFiles(turn);
-    setWarning(files.length ? "当前消息的文件变更没有安全快照，暂不自动回滚" : "当前消息没有可回滚的文件");
-  }, []);
-
   const settingsCommitted = useCallback((snapshot: DesktopSettingsSnapshot, scope?: "models" | "model-config" | "preferences" | "settings", appliedFields?: string[]): void => {
     // 工具和视觉模型已由设置回执更新；不刷新不相关的侧栏会话树。
     if (scope === "models") return;
@@ -1650,7 +1659,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       setWorkspace(fallback);
       setDocument(undefined);
       setSelectedSessionId(undefined);
-      setDraftMemoryOverride(undefined);
+      setPendingSessionMemory(undefined);
       setWriterConflict(undefined);
       setContextBudget(undefined);
       setComposerDraft(undefined);
@@ -1701,6 +1710,18 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   }, []);
   const selectSidebarSession = useCallback((projectId: string, sessionId: string): void => {
     void navigateToSession(projectId, sessionId);
+  }, [navigateToSession]);
+  // 个人助手工作区由侧栏顶部入口进入，不和用户项目混在项目树与「对话」分组里。
+  const personalProjectId = useMemo(() => projects.find(project => project.path === personalWorkspacePath)?.id, [personalWorkspacePath, projects]);
+  const sidebarProjects = useMemo(() => personalProjectId ? projects.filter(project => project.id !== personalProjectId) : projects, [personalProjectId, projects]);
+  const sidebarVisibleSessions = useMemo(() => personalProjectId ? sidebarSessions.filter(session => session.projectId !== personalProjectId) : sidebarSessions, [personalProjectId, sidebarSessions]);
+  const openPersonal = useCallback(async (): Promise<void> => {
+    try {
+      const main = await window.biny.personalMain();
+      await navigateToSession(main.projectId, main.sessionId);
+    } catch (error) {
+      setWarning(errorMessage(error));
+    }
   }, [navigateToSession]);
   const runSidebarSessionAction = useCallback((session: DesktopSessionSummary, action: DesktopSessionMenuAction): void => {
     void runSessionAction(session, action);
@@ -1889,6 +1910,22 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     ? workspace?.sessionRuntimes?.[selectedSessionId]
       ?? (workspace?.runtime?.info.sessionId === selectedSessionId ? workspace.runtime : undefined)
     : workspace?.runtime;
+  const sessionBackgroundProcesses = selectedSessionId !== undefined
+    && selectedRuntimeSnapshot?.info.sessionId === selectedSessionId
+    ? selectedRuntimeSnapshot.backgroundProcesses
+    : undefined;
+  const activeProjectId = workspace?.project.id;
+  const readBackgroundProcessOutput = useCallback(async (
+    processId: string,
+    options?: import("../../protocol.js").DesktopBackgroundProcessOutputOptions
+  ) => {
+    if (!activeProjectId || !selectedSessionId) throw new Error("当前会话不可用。");
+    return await window.biny.readBackgroundProcessOutput(activeProjectId, selectedSessionId, processId, options);
+  }, [activeProjectId, selectedSessionId]);
+  const stopBackgroundProcess = useCallback(async (processId: string) => {
+    if (!activeProjectId || !selectedSessionId) throw new Error("当前会话不可用。");
+    return await window.biny.stopBackgroundProcess(activeProjectId, selectedSessionId, processId);
+  }, [activeProjectId, selectedSessionId]);
   const externalAgent = workspace?.selectedModel?.provider === "acp" || selectedRuntimeSnapshot?.info.provider === "acp"
     || Boolean(document?.events.some((event) => event.type === "message_metadata" && typeof event.metadata.acpProvider === "string"));
   // 展示最近请求的完整输入 / 模型完整窗口；压缩预算继续由后端独立控制。
@@ -1974,7 +2011,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   );
   // 记忆开关只消费 workspace 的只读策略投影；真正的记忆概览和召回在发送回合内由 Runtime 完成。
   const memoryPolicy = workspace?.memory;
-  const currentChatPersonalization = draftMemoryOverride ?? selectedSession?.personalization ?? defaultChatPersonalizationOverride;
+  const currentChatPersonalization = (selectedSessionId === undefined ? draftMemoryOverride : pendingSessionMemory ?? selectedSession?.personalization) ?? defaultChatPersonalizationOverride;
   const resolvedPersonalization = memoryPolicy === undefined
     ? undefined
     : resolveChatPersonalization(memoryPolicy, currentChatPersonalization);
@@ -1984,6 +2021,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   const memoryState: ComposerMemoryState = resolvedPersonalization === undefined
     ? "unknown"
     : chatMemoryEnabled ? "enabled" : "disabled";
+  const selectedSessionBusy = selectedSessionId !== undefined && (selectedRunning || compacting);
   const memoryToggleDisabledReason = !workspace?.project
     ? "请先打开一个项目。"
     : memoryPolicy === undefined
@@ -1992,14 +2030,14 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
           ? "全局记忆已在设置中关闭，请先开启记忆功能。"
           : memoryToggleBusy
             ? "正在确认当前聊天的记忆状态…"
-            : runtimeBusy
-              ? "当前运行或后台维护尚未结束，请稍后再切换记忆。"
+            : selectedSessionBusy
+              ? "当前会话运行或压缩尚未结束，请稍后再切换记忆。"
               : undefined;
   const memoryToggleDisabled = !workspace?.project
     || memoryPolicy === undefined
     || !globalMemoryEnabled
     || memoryToggleBusy
-    || runtimeBusy;
+    || selectedSessionBusy;
   const toggleChatMemory = useCallback(async (): Promise<void> => {
     const projectId = projectRef.current;
     const sessionId = selectedRef.current;
@@ -2007,7 +2045,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     if (!projectId || !memoryPolicy || !memoryPolicy.enabled || memoryToggleBusy) return;
     if (!sessionId) {
       const enabled = !chatMemoryEnabled;
-      setDraftMemoryOverride({ useMemories: enabled, contributeMemories: enabled });
+      activeDraft.update({ memoryOverride: { useMemories: enabled, contributeMemories: enabled } });
       setToast(enabled ? "当前新聊天已开启记忆" : "当前新聊天已关闭记忆");
       return;
     }
@@ -2024,23 +2062,23 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       && selectedRef.current === requestSessionId
       && memoryToggleRequestRef.current === requestId;
     const nextOverride = { ...current, useMemories: enabled, contributeMemories: enabled };
-    setDraftMemoryOverride(nextOverride);
+    setPendingSessionMemory(nextOverride);
     setMemoryToggleBusy(true);
     try {
       const receipt = await window.biny.saveChatPersonalization(projectId, sessionId, nextOverride, selectedSession.metadataRevision);
       if (!isCurrentRequest()) return;
       mergeSessionMetadata(receipt, selectedSession.metadataRevision);
       setToast(enabled ? "当前聊天已开启记忆" : "当前聊天已关闭记忆");
-      setDraftMemoryOverride(undefined);
+      setPendingSessionMemory(undefined);
     } catch (error) {
       if (isCurrentRequest()) {
-        setDraftMemoryOverride(undefined);
+        setPendingSessionMemory(undefined);
         setWarning(errorMessage(error));
       }
     } finally {
       if (isCurrentRequest()) setMemoryToggleBusy(false);
     }
-  }, [chatMemoryEnabled, memoryPolicy, memoryToggleBusy, mergeSessionMetadata, selectedSession]);
+  }, [activeDraft, chatMemoryEnabled, memoryPolicy, memoryToggleBusy, mergeSessionMetadata, selectedSession]);
   const prefillComposer = useCallback((input: string): void => {
     setComposerDraft(input);
     setFocusToken((value) => value + 1);
@@ -2202,6 +2240,9 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     await window.biny.mutateQueuedMessage(projectId, sessionId, action, mutation);
   }, []);
   // 顶栏的项目/分支选择器胶囊：会话内外常驻；未进入会话时切换项目只影响草稿归属。
+  const worktreeView = sessionSummary?.isolation === "worktree" && selectedSessionId !== undefined
+    ? desktopWorktreeView(workspace?.runtimeProjection?.worktrees.find((worktree) => worktree.sessionId === selectedSessionId))
+    : undefined;
   const workspaceContext = composerProject ? (
     <WorkspaceContextBar
       branches={projectBranches}
@@ -2211,15 +2252,17 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       onOpenBranches={(projectId) => void loadProjectBranches(projectId)}
       onSelectBranch={(projectId, branchName) => void switchProjectBranch(projectId, branchName)}
       onSelectProject={selectComposerProject}
+      onOpenWorktree={() => changeRuntimePanelOpen(true)}
       project={composerProject}
       projects={projects}
+      worktree={worktreeView}
     />
   ) : undefined;
   const composer = (
     <>
     <Composer
-      key={`${composerProject?.id ?? "none"}:${selectedSessionId ?? "draft"}`}
-      draftKey={`${composerProject?.id ?? "none"}:${selectedSessionId ?? "draft"}`}
+      key={composerKey}
+      draftKey={composerKey}
       draftProjectId={composerProject?.id}
       sessionId={selectedSessionId}
       isSubmissionCurrent={() => projectRef.current === workspace?.project.id && selectedRef.current === selectedSessionId}
@@ -2238,6 +2281,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       skills={composerSkills}
       toolCatalog={composerTools}
       onOpenMcpSettings={() => openSettings("MCP 服务器")}
+      onOpenModelSettings={() => openSettings("模型")}
       onRefreshCatalog={refreshComposerCatalog}
       modelSetupRequired={Boolean(workspace?.requiresModelConfiguration)}
       models={workspace?.pickerModels ?? workspace?.models ?? []}
@@ -2262,16 +2306,23 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       }}
       onToggleMemory={toggleChatMemory}
       onSwitchModel={async (alias, thinking) => {
-        clearGenerationError();
+        const sessionId = selectedRef.current;
         await switchModel(alias, thinking);
+        // 换模型成功才清掉旧的生成错误；切换失败时原错误仍可查看。
+        if (selectedRef.current === sessionId) clearGenerationError();
       }}
       onWarning={setWarning}
       project={workspace?.project}
       running={selectedRunning}
+      activeRunId={selectedRunId}
       externalAgent={externalAgent}
       compacting={compacting}
       runtimeBusy={runtimeBusy}
       queuedMessages={queuedMessages}
+      backgroundProcesses={sessionBackgroundProcesses}
+      onReadBackgroundProcessOutput={activeProjectId && selectedSessionId ? readBackgroundProcessOutput : undefined}
+      onStopBackgroundProcess={activeProjectId && selectedSessionId ? stopBackgroundProcess : undefined}
+      onOpenExternal={openExternalLink}
       resourceState={selectedRuntimeSnapshot?.resourceReadiness?.state}
       resourceRevision={selectedRuntimeSnapshot?.resourceReadiness?.revision}
       skillWarnings={composerSkillWarnings}
@@ -2308,6 +2359,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
             onClearCookies={async () => await window.biny.clearCookies()}
             onClearMemory={clearMemory}
             onClose={closeSettings}
+            onOpenProject={() => { closeSettings(); void openProject(); }}
             onDeleteMemoryEntry={deleteMemoryEntry}
             onArchiveMemoryEntry={archiveMemoryEntry}
             onLoadArchivedMemory={loadArchivedMemory}
@@ -2422,10 +2474,12 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
           onDeleteSessions={deleteSidebarSessions}
           onSettings={settingsEnabled ? openSettings : undefined}
           onToggleSidebar={toggleSidebar}
+          onOpenPersonal={() => { void openPersonal(); }}
+          personalActive={personalProjectId !== undefined && (pendingNavigation?.projectId ?? workspace?.project.id) === personalProjectId}
           layout={sidebarLayout}
-          projects={projects}
+          projects={sidebarProjects}
           selectedSessionId={pendingNavigation ? pendingNavigation.sessionId : selectedSessionId}
-          sessions={sidebarSessions}
+          sessions={sidebarVisibleSessions}
           sessionRootPages={sessionRootPages}
           onLoadProjectSessions={loadProjectSessions}
           peekDrawerHandlers={sidebarPeekDrawerHandlers}
@@ -2447,20 +2501,22 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
         editInFlight={editInFlight}
         generationError={generationError}
         onDismissGenerationError={clearGenerationError}
+        recovery={!loading && document?.session.id === selectedSessionId ? document?.recovery : undefined}
+        onResumeInterrupted={continueInterruptedFromTimeline}
         onOpenExternal={openExternalLink}
         onReferenceMessage={referenceMessage}
         onShowMessageReferences={showMessageReferences}
         onAddQuoteToConversation={addQuoteToConversation}
         onOpenProject={() => void openProject()}
+        modelSetupRequired={Boolean(workspace?.requiresModelConfiguration)}
+        onOpenModelSettings={() => openSettings("模型")}
         onPreviewFile={inspector.previewFile}
         inspectorRail={inspector.rail}
         onResolvePermission={resolvePermission}
-        onRollbackFiles={rollbackFiles}
         onRetry={retryTimelinePrompt}
         onSwitchVersion={switchTimelineVersion}
         onRetryRuntime={retryRuntime}
         onRuntimePanelOpenChange={changeRuntimePanelOpen}
-        project={workspace?.project}
         projectId={workspace?.project.id}
         runtimeError={document?.runtimeError ?? workspace?.runtimeError}
         runtimePanelOpen={runtimePanelOpen}

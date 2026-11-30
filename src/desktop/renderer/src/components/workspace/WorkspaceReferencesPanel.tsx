@@ -6,7 +6,7 @@ import { CopyButton } from "../CopyButton.js";
 
 export function WorkspaceReferencesPanel({ projectId, reference, onSelect }: {
   projectId: string;
-  reference?: LocalReferenceResult;
+  reference?: Pick<LocalReferenceResult, "projectId" | "uri">;
   onSelect(reference: LocalReferenceResult): void;
 }): React.JSX.Element {
   const [query, setQuery] = useState("");

@@ -10,7 +10,7 @@ import { findPromptCompletion, filterPromptCompletions, replacePromptCompletion,
 import { promptSkillDeletion, promptSkillTokens } from "./promptDecorations.js";
 import { useBreathingCaret } from "./useBreathingCaret.js";
 import { findReferenceCompletion, insertDraftReference, normalizeDraftReferences, reconcileDraftReferenceChange,
-  referenceDraftDeletion, referenceKeyAction, referenceKindLabel, referenceResultSubtitle, suggestReferenceKinds, type DraftReferenceToken } from "./referenceCompletion.js";
+  referenceDraftDeletion, referenceKeyAction, referenceKindLabel, referenceResultName, referenceResultSubtitle, suggestReferenceKinds, type DraftReferenceToken } from "./referenceCompletion.js";
 
 const referenceIcons: Record<LocalReferenceKind, IconName> = {
   date: "calendar", project: "folder", file: "file", thread: "message", message: "message", memory: "brain",
@@ -19,13 +19,17 @@ const referenceIcons: Record<LocalReferenceKind, IconName> = {
   plan: "list-tree"
 };
 
-export function PromptInput({ value, onChange, onReferenceChange, onInspectReference, referenceTokens, onSubmit, onFiles, disabled, placeholder, skills, projectId, sessionId, inputRef }: {
+export function PromptInput({ value, onChange, onReferenceChange, onInspectReference, referenceTokens, onSubmit, onSteer, onEditLastQueued, onCancelEdit, onFiles, disabled, placeholder, skills, projectId, sessionId, inputRef }: {
   value: string;
   onChange(value: string, inputType?: string): void;
   onReferenceChange(value: string, tokens: DraftReferenceToken[]): void;
-  onInspectReference?(reference: LocalReferenceResult): void;
+  onInspectReference?(reference: Pick<LocalReferenceResult, "projectId" | "uri">): void;
   referenceTokens: readonly DraftReferenceToken[];
   onSubmit(): void;
+  onSteer?(): void;
+  onEditLastQueued?(): void;
+  /** 编辑历史消息时 Esc 退出编辑；补全菜单打开时 Esc 先关闭菜单。 */
+  onCancelEdit?(): void;
   onFiles(files: File[]): void;
   disabled: boolean;
   placeholder: string;
@@ -69,9 +73,11 @@ export function PromptInput({ value, onChange, onReferenceChange, onInspectRefer
     ? JSON.stringify([projectId, sessionId, referenceKey, referenceKind, compositionRevision]) : undefined;
   const currentReferenceResponse = referenceResponse?.key === referenceSearchKey ? referenceResponse : undefined;
   const referenceResults = currentReferenceResponse?.results ?? [];
-  const referenceKinds = !referenceOpen || referenceKind ? [] : suggestReferenceKinds(unknownReferencePrefix ?? referenceQuery ?? "");
+  const referenceKinds = !referenceKind && (unknownReferencePrefix || (currentReferenceResponse && !currentReferenceResponse.error))
+    ? suggestReferenceKinds(unknownReferencePrefix ?? referenceQuery ?? "") : [];
   const referenceCount = referenceKinds.length + referenceResults.length;
   const referenceLoading = referenceSearchKey !== undefined && currentReferenceResponse === undefined;
+  const groupResults = !referenceQuery || referenceKind || referenceResults.every(result => result.kind === "file");
   const referenceError = unknownReferencePrefix && !referenceKinds.length ? `未知引用种类：${unknownReferencePrefix}` : currentReferenceResponse?.error;
   const completionKey = completion ? `${String(completion.start)}:${String(completion.end)}:${completion.query}` : undefined;
   const options = completion ? filterPromptCompletions(items, completion.query) : [];
@@ -141,7 +147,7 @@ export function PromptInput({ value, onChange, onReferenceChange, onInspectRefer
 
   const chooseReference = (index: number): void => {
     if (!referenceCompletion) return;
-    const kind = referenceKinds[index];
+    const kind = referenceKinds[index - referenceResults.length];
     if (kind) {
       const query = unknownReferencePrefix ? referenceCompletion.query : "";
       const prefix = `@${kind}:${query}`;
@@ -156,11 +162,10 @@ export function PromptInput({ value, onChange, onReferenceChange, onInspectRefer
       });
       return;
     }
-    const result = referenceResults[index - referenceKinds.length];
+    const result = referenceResults[index];
     if (!result) return;
-    const next = insertDraftReference(value, referenceCompletion, result, referenceTokens);
+    const next = insertDraftReference(value, referenceCompletion, { ...result, label: referenceResultName(result) }, referenceTokens);
     onReferenceChange(next.value, next.tokens);
-    onInspectReference?.(result);
     setReferenceDismissed(referenceKey);
     setReferenceIndex(0);
     selectionFrame.current = requestAnimationFrame(() => {
@@ -172,20 +177,24 @@ export function PromptInput({ value, onChange, onReferenceChange, onInspectRefer
 
   return <div className="biny-prompt-editor" ref={anchorRef}>
     <div className="biny-prompt-surface" ref={surfaceRef}>
-    {decorations.length > 0 ? <div className="biny-prompt-skill-overlay" aria-hidden="true" ref={skillOverlayRef}>
+    {decorations.length > 0 ? <div className="biny-prompt-skill-overlay" ref={skillOverlayRef}>
       {decorations.map((token, index) => <React.Fragment key={`${token.type}-${String(token.start)}`}>
-        {value.slice(decorations[index - 1]?.end ?? 0, token.start)}
+        <span aria-hidden="true">{value.slice(decorations[index - 1]?.end ?? 0, token.start)}</span>
         {token.type === "skill"
-          ? <span className="biny-prompt-skill-token" data-skill-name={token.name}>
+          ? <span className="biny-prompt-skill-token" data-skill-name={token.name} aria-hidden="true">
             <span className="biny-prompt-skill-source">{value.slice(token.start, token.end)}</span>
             <span className="biny-prompt-skill-label"><Icon name="wand" size={11} /><span className="biny-prompt-skill-label-name">{token.name}</span></span>
           </span>
-          : <span className="biny-prompt-reference-token" data-reference-kind={token.kind}>
+          : <span className="biny-prompt-reference-token" data-reference-kind={token.kind}
+            role={onInspectReference && !disabled ? "button" : undefined} tabIndex={onInspectReference && !disabled ? 0 : undefined}
+            aria-label={`查看引用：${token.label}`} onMouseDown={event => event.preventDefault()}
+            onClick={() => { if (!disabled) onInspectReference?.({ uri: token.uri, projectId: token.projectId ?? projectId }); }}
+            onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.currentTarget.click(); } }}>
             <span className="biny-prompt-reference-icon"><span>@</span><Icon name={referenceIcons[token.kind]} size={11} /></span>
             {value.slice(token.start + 1, token.end)}
           </span>}
       </React.Fragment>)}
-      {value.slice(decorations.at(-1)?.end ?? 0)}{"\u200b"}
+      <span aria-hidden="true">{value.slice(decorations.at(-1)?.end ?? 0)}{"\u200b"}</span>
     </div> : null}
     <textarea
       ref={inputRef}
@@ -235,14 +244,30 @@ export function PromptInput({ value, onChange, onReferenceChange, onInspectRefer
         });
       }}
       onKeyDown={(event) => {
+        if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
+        if (event.key === "Enter" && event.repeat) { event.preventDefault(); return; }
+        if (event.key === "Enter" && !event.shiftKey && (event.metaKey || event.ctrlKey || event.altKey)) {
+          event.preventDefault();
+          if (open || referenceOpen || event.altKey) return;
+          const primary = document.documentElement.dataset.platform === "darwin" ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+          if (primary) (onSteer ?? onSubmit)();
+          return;
+        }
+        if (event.key === "ArrowUp" && !value && onEditLastQueued && !event.repeat && !event.shiftKey && !event.altKey && !event.metaKey && !event.ctrlKey) {
+          event.preventDefault(); onEditLastQueued(); return;
+        }
         const referenceAction = referenceKeyAction(event.nativeEvent, composing.current, referenceOpen, referenceCount);
         if (referenceAction !== "native") {
           event.preventDefault();
           if (referenceAction === "dismiss") { event.stopPropagation(); setReferenceDismissed(referenceKey); }
           else if (referenceAction === "next" || referenceAction === "previous") {
             setReferenceIndex((selectedReference + (referenceAction === "next" ? 1 : -1) + referenceCount) % referenceCount);
-          } else chooseReference(selectedReference);
+          } else if (referenceAction === "choose") chooseReference(selectedReference);
           return;
+        }
+        // 0 匹配时按 Enter 关闭空引用弹层，继续落入正常发送逻辑。
+        if (referenceOpen && referenceCount === 0 && event.key === "Enter" && !event.shiftKey) {
+          setReferenceDismissed(referenceKey);
         }
         if (!composing.current && !event.nativeEvent.isComposing && event.keyCode !== 229
           && !event.metaKey && !event.ctrlKey && !event.altKey) {
@@ -264,7 +289,13 @@ export function PromptInput({ value, onChange, onReferenceChange, onInspectRefer
           }
         }
         const action = promptKeyAction(event.nativeEvent, composing.current, open, options.length);
-        if (action === "native") return;
+        if (action === "native") {
+          if (event.key === "Escape" && onCancelEdit && !composing.current && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+            event.preventDefault();
+            onCancelEdit();
+          }
+          return;
+        }
         event.preventDefault();
         if (action === "dismiss") {
           event.stopPropagation(); setDismissed(completionKey);
@@ -295,37 +326,38 @@ export function PromptInput({ value, onChange, onReferenceChange, onInspectRefer
         </button>) : <p className="biny-prompt-completions-empty">没有匹配的命令或技能</p>}
       </div>
     </ComposerPopover> : null}
-    {referenceOpen ? <ComposerPopover anchorRef={anchorRef} className="composer-popover biny-prompt-completions" phase="open">
+    {referenceOpen ? <ComposerPopover anchorRef={anchorRef} className="composer-popover biny-prompt-completions biny-reference-completions" phase="open">
       <div id={menuId} role="listbox" aria-label="本地引用">
         {referenceError ? <p className="biny-prompt-completions-empty" role="alert">{referenceError}</p> : null}
-        {referenceKinds.map((kind, index) => <button key={kind} id={`${menuId}-ref-${String(index)}`} type="button" role="option"
-          aria-selected={index === selectedReference} tabIndex={-1} onMouseDown={(event) => event.preventDefault()}
-          ref={index === selectedReference ? (element) => element?.scrollIntoView({ block: "nearest" }) : undefined}
-          onClick={() => chooseReference(index)}>
-          <span className="desktop-slash-option">
-            <span className="desktop-slash-option-icon"><Icon name={referenceIcons[kind]} size={14} /></span>
-            <span className="desktop-slash-option-copy"><span className="desktop-slash-option-name">{referenceKindLabel(kind)}</span></span>
-          </span>
-        </button>)}
         {!referenceError && !referenceResults.length && (referenceLoading || !referenceKinds.length) ? <p className="biny-prompt-completions-empty" role="status">
           {referenceLoading ? "正在查找引用…" : "没有匹配的引用"}
         </p> : null}
-        {referenceResults.map((result, resultIndex) => {
-          const index = resultIndex + referenceKinds.length;
+        {referenceResults.map((result, index) => {
+          const subtitle = referenceResultSubtitle(result);
           return <React.Fragment key={result.uri}>
-            {(!referenceQuery || referenceKind) && (resultIndex === 0 || referenceResults[resultIndex - 1]?.kind !== result.kind) ? <p className="biny-prompt-completions-kind" role="presentation">{referenceKindLabel(result.kind)}</p> : null}
+            {groupResults && (index === 0 || referenceResults[index - 1]?.kind !== result.kind) ? <p className="biny-prompt-completions-kind" role="presentation">{result.kind === "file" && referenceQuery ? "匹配的文件" : referenceKindLabel(result.kind)}</p> : null}
             <button id={`${menuId}-ref-${String(index)}`} type="button" role="option"
               aria-selected={index === selectedReference} tabIndex={-1} onMouseDown={(event) => event.preventDefault()}
               ref={index === selectedReference ? (element) => element?.scrollIntoView({ block: "nearest" }) : undefined}
               onClick={() => chooseReference(index)}>
-              <span className="desktop-slash-option"><span className="desktop-slash-option-copy">
-                <span className="desktop-slash-option-name"><code>{result.label}</code></span>
-                <span className="desktop-slash-option-desc">{referenceResultSubtitle(result)}</span>
-              </span></span>
+              <span className="biny-reference-row"><Icon name={referenceIcons[result.kind]} size={15} />
+                <code title={result.label}>{referenceResultName(result)}</code>
+                <small title={subtitle}>{subtitle}</small>
+              </span>
             </button>
           </React.Fragment>;
         })}
+        {referenceKinds.map((kind, kindIndex) => {
+          const index = referenceResults.length + kindIndex;
+          return <button key={kind} id={`${menuId}-ref-${String(index)}`} type="button" role="option"
+            aria-selected={index === selectedReference} tabIndex={-1} onMouseDown={event => event.preventDefault()}
+            ref={index === selectedReference ? element => element?.scrollIntoView({ block: "nearest" }) : undefined}
+            onClick={() => chooseReference(index)}>
+            <span className="biny-reference-row"><Icon name={referenceIcons[kind]} size={15} />仅查找{referenceKindLabel(kind)}</span>
+          </button>;
+        })}
       </div>
+      {referenceCount > 0 ? <div className="biny-reference-keys"><kbd>↑ ↓</kbd> 选择 · <kbd>↵</kbd> {selectedReference < referenceResults.length ? "插入" : "限定类型"}</div> : null}
     </ComposerPopover> : null}
   </div>;
 }

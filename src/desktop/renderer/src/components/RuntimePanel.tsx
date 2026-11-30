@@ -66,7 +66,7 @@ export function RuntimePanel({ open, onClose, projection, selectedSessionId, wor
       <header className="biny-runtime-panel-header">
         <div>
           <strong>后台运行</strong>
-          <span>任务与 Graph 由 Runtime authority 管理</span>
+          <span>管理后台任务与隔离工作树</span>
         </div>
         <div className="biny-runtime-panel-actions">
           <button aria-label="刷新后台运行状态" className="biny-runtime-panel-icon" disabled={busyAction !== undefined} onClick={() => void onRefresh().catch(onError)} title="刷新" type="button">
@@ -80,7 +80,7 @@ export function RuntimePanel({ open, onClose, projection, selectedSessionId, wor
 
       <div className="biny-runtime-summary" aria-label="后台运行统计">
         <span>任务 {tasks.length}</span>
-        <span>Graph {graphs.length}</span>
+        <span>任务流 {graphs.length}</span>
       </div>
 
       {worktree ? (
@@ -131,7 +131,7 @@ export function RuntimePanel({ open, onClose, projection, selectedSessionId, wor
           const status = recordText(graph, "status") ?? "unknown";
           const paused = status === "paused";
           return (
-            <RuntimeRow key={`graph:${id}`} label={`Graph · ${id}`} status={status}>
+            <RuntimeRow key={`graph:${id}`} label={`任务流 · ${id.slice(0, 8)}`} status={status}>
               {paused || status === "running" ? (
                 <button
                   className="biny-runtime-row-action"
@@ -148,8 +148,8 @@ export function RuntimePanel({ open, onClose, projection, selectedSessionId, wor
       </RuntimeSection>
 
       <div className="biny-runtime-panel-footer">
-        <span>Capability {capabilities.length}</span>
-        <span>断线恢复从 SQLite authority 继续</span>
+        <span>已就绪能力 {capabilities.length}</span>
+        <span>进度已本地保存，重连后自动恢复</span>
       </div>
     </aside>
   );

@@ -115,7 +115,7 @@ export function useWorkspaceInspector({
   showBrowser(): void;
   previewFile(path: string): void;
   reserveFilePreview(target: { projectId: string; source: string }, isCurrent: () => boolean): FilePreviewReservation;
-  previewReference(reference: LocalReferenceResult): void;
+  previewReference(reference: Pick<LocalReferenceResult, "projectId" | "uri">): void;
   previewRendering(preview: RenderingPreview): void;
   toggleTerminal(): void;
 } {
@@ -174,7 +174,7 @@ export function useWorkspaceInspector({
   // 右栏只能使用聊天区之外的空间；保留用户拖拽宽度作为偏好，不把临时收窄写回设置。
   const panelWidth = focused ? availableWidth : renderingView ? Math.min(renderingWidth, availableWidth) : Math.min(filePanelWidth, Math.max(0, Math.min(availableWidth * 0.45, availableWidth - 360)));
   const [gitChangeCount, setGitChangeCount] = useState<number>();
-  const [reference, setReference] = useState<LocalReferenceResult>();
+  const [reference, setReference] = useState<Pick<LocalReferenceResult, "projectId" | "uri">>();
   const [preview, setPreview] = useState<FilePreviewState>();
   const [directoryStates, setDirectoryStates] = useState<Map<string, FileDirectoryState>>(new Map());
   const [expandedDirectories, setExpandedDirectories] = useState<Set<string>>(() => new Set());
@@ -267,7 +267,7 @@ export function useWorkspaceInspector({
   }, [openInspector]);
 
   const showBrowser = useCallback((): void => openInspector("browser"), [openInspector]);
-  const previewReference = useCallback((value: LocalReferenceResult): void => {
+  const previewReference = useCallback((value: Pick<LocalReferenceResult, "projectId" | "uri">): void => {
     setReference(value);
     openInspector("references");
   }, [openInspector]);
@@ -427,7 +427,10 @@ export function useWorkspaceInspector({
   useEffect(() => {
     if (!projectId) return;
     const handleShortcut = (event: KeyboardEvent): void => {
-      if (event.defaultPrevented || event.repeat || !event.metaKey) return;
+      const platform = document.documentElement.dataset.platform;
+      const isMac = platform ? platform === "darwin" : (typeof navigator === "undefined" || !navigator.platform || /mac/i.test(navigator.platform));
+      const primaryMod = isMac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey;
+      if (event.defaultPrevented || event.repeat || !primaryMod) return;
       if (event.shiftKey && !event.altKey && event.code === "KeyG") {
         event.preventDefault();
         openRailAction("commit");

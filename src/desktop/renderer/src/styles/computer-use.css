@@ -16,7 +16,7 @@
 .computer-use-settings .cu-approval-actions { display: flex; align-items: center; gap: var(--st-control-gap); flex-wrap: wrap; }
 .computer-use-settings .cu-permission > button { flex: none; }
 .computer-use-settings .cu-permission-state { display: inline-flex; color: var(--text-tertiary); }
-.computer-use-settings .cu-button-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--st-control-gap); }
+:is(.computer-use-settings, .appshot-settings) .cu-button-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--st-control-gap); }
 .computer-use-settings details { padding-top: var(--st-card-gap); }
 .computer-use-settings summary { cursor: pointer; color: var(--text-secondary); }
 .computer-use-settings .cu-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -78,8 +78,8 @@
 .appshot-settings .appshot-hero-copy h3 { margin: 0; }
 .appshot-settings .appshot-hero-copy strong { color: var(--text); font-weight: 550; }
 
-/* 行卡片不撑开 gap，使用 border-top 显示分隔线。 */
-.desktop-settings-dialog .settings-modal .appshot-settings .appshot-rows { padding: 0; gap: 0; }
+/* 行卡片不撑开 gap，使用 border-top 显示分隔线；内边距交给各行，权重须高于通用卡片的 section 规则。 */
+.desktop-settings-dialog .settings-modal .settings-sections.appshot-settings > section.appshot-rows { padding: 0; gap: 0; }
 .appshot-settings .appshot-row {
   display: flex;
   min-height: calc(56px * var(--font-scale, 1));
@@ -120,60 +120,9 @@
 }
 .appshot-settings .appshot-link:disabled { opacity: .55; }
 
-/* 下拉框与右侧分段控件、按钮共用同一控件节奏，右缘对齐成一条线。
-   外框只做定位壳，可见样式都落在 select 自己身上，避免原生下拉再叠出一块内缩小框。 */
+/* 快捷键下拉沿用设置页统一的 .settings-field 外观与主题化弹出面板（不另设 appearance），
+   外框只负责与右侧分段控件、按钮右缘对齐；加载指示器的位置与动画由 settings-controls 提供。 */
 .appshot-settings .appshot-field { display: inline-flex; flex: none; position: relative; }
-.appshot-settings .appshot-select {
-  position: relative;
-  display: inline-flex;
-  min-width: calc(132px * var(--font-scale, 1));
-  min-height: var(--st-control-h);
-  align-items: stretch;
-  padding: 0;
-}
-.appshot-settings .appshot-select select {
-  width: 100%;
-  height: 100%;
-  min-width: 0;
-  margin: 0;
-  padding: 0 34px 0 12px;
-  border: 1px solid var(--border-subtle);
-  border-radius: var(--st-button-radius);
-  color: var(--text);
-  background: var(--surface-soft);
-  font-size: calc(13px * var(--font-scale, 1));
-  cursor: pointer;
-  appearance: none;
-  -webkit-appearance: none;
-  transition: border-color .12s ease, background .12s ease;
-}
-.appshot-settings .appshot-select select:hover { background: var(--surface-hover); }
-.appshot-settings .appshot-select select:focus-visible { outline: none; box-shadow: inset 0 0 0 1px var(--field-focus-ring); }
-/* 自绘下拉箭头，叠在右侧、不吃 flex 宽度，避免原生箭头随平台字体重排。 */
-.appshot-settings .appshot-select::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  right: 12px;
-  width: 0;
-  height: 0;
-  transform: translateY(-50%);
-  border-top: 5px solid var(--text-tertiary);
-  border-right: 4px solid transparent;
-  border-left: 4px solid transparent;
-  pointer-events: none;
-}
-.appshot-settings .appshot-spin {
-  position: absolute;
-  top: 50%;
-  right: 12px;
-  color: var(--text-tertiary);
-  transform: translateY(-50%);
-  animation: appshot-spin 1s linear infinite;
-}
-.appshot-settings .appshot-select:has(.appshot-spin)::after { display: none; }
-@keyframes appshot-spin { from { transform: translateY(-50%) rotate(0); } to { transform: translateY(-50%) rotate(1turn); } }
-@media (prefers-reduced-motion: reduce) { .appshot-settings .appshot-spin { animation: none; } }
 
 /* 监听未开启时显示警示卡，使用琥珀色边框和淡色背景。 */
 .appshot-settings .appshot-notice {
@@ -194,7 +143,8 @@
 }
 
 .appshot-settings .appshot-foot { gap: calc(12px * var(--font-scale, 1)); }
-.appshot-settings .appshot-foot .cu-description { font-size: calc(12px * var(--font-scale, 1)); }
+/* 介绍与底部说明同用次要文字色和 12px，与其它设置卡片的说明一致。 */
+.appshot-settings .cu-description { margin: 0; color: var(--text-secondary); font-size: calc(12px * var(--font-scale, 1)); line-height: 1.5; }
 
 @container settings (max-width: 560px) {
   .appshot-settings .appshot-row { flex-direction: column; align-items: stretch; }
@@ -202,13 +152,12 @@
 }
 
 /* 嵌套在小节里的标题拿不到 `.settings-sections > section > h3` 那条规则（它要求
-   直接子元素），字体会掉回浏览器默认的 16.38px/700，比同页其它卡片标题更重。
-   这里补一条同尺寸的。 */
+   直接子元素），这里补一条与其它卡片标题相同的 14px/600。 */
 .desktop-settings-dialog .settings-modal .appshot-settings .appshot-hero-copy h3 {
   margin: 0;
   color: var(--text);
-  font-size: calc(1.125 * var(--st-rem));
-  font-weight: 500;
+  font-size: calc(14px * var(--font-scale, 1));
+  font-weight: 600;
   letter-spacing: 0;
 }
 /* 行卡片自己管分隔线，不要父级的 gap。 */

@@ -10,6 +10,7 @@ import { DESKTOP_SLASH_COMMANDS } from "../../../../protocol.js";
 import type { IconName } from "../Icon.js";
 
 export const DESKTOP_COMPOSER_COMMAND_NAMES = [
+  "/compare",
   "/compact",
   "/subagent",
   "/review",
@@ -26,6 +27,7 @@ interface CommandPresentation {
 }
 
 const COMMAND_PRESENTATIONS: Record<typeof DESKTOP_COMPOSER_COMMAND_NAMES[number], CommandPresentation> = {
+  "/compare": { group: "任务", description: "在浏览器比较方案；不带参数时重新打开", hint: "要比较的内容", icon: "search" },
   "/compact": {
     group: "上下文",
     description: "压缩较早的对话历史，为当前任务释放上下文空间",

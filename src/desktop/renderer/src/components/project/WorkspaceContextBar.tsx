@@ -1,5 +1,5 @@
 /**
- * 聊天顶栏的项目与 Git 分支选择器胶囊（复刻 ZCode：会话名后跟「📁 项目」「⎇ 分支」）。
+ * 聊天顶栏居中的项目、Git 分支选择器与隔离工作树状态，以「·」分隔的弱化文字呈现。
  *
  * 会话内外常驻；未进入会话时切换项目只决定下一条消息的草稿归属，由 App 通过回调完成。
  * 两个胶囊按需展示：目录不存在（missing）时不展示项目，非 Git 目录或 detached HEAD
@@ -8,6 +8,7 @@
  */
 import { useClosingPresence } from "../../useClosingPresence.js";
 import type { DesktopGitBranch, DesktopProject } from "../../../../protocol.js";
+import type { DesktopWorktreeViewModel } from "../../worktreePresentation.js";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 import { ComposerPopover } from "../composer/ComposerPopover.js";
@@ -25,6 +26,9 @@ interface WorkspaceContextBarProps {
   onOpenBranches(projectId: string): void;
   onSelectBranch(projectId: string, branchName: string): void;
   onSelectProject(projectId: string): void;
+  /** 当前会话使用隔离工作树时的状态；点击打开后台运行面板查看详情。 */
+  worktree?: DesktopWorktreeViewModel;
+  onOpenWorktree?(): void;
 }
 
 export function WorkspaceContextBar({
@@ -36,7 +40,9 @@ export function WorkspaceContextBar({
   onCreateBranch,
   onOpenBranches,
   onSelectBranch,
-  onSelectProject
+  onSelectProject,
+  worktree,
+  onOpenWorktree
 }: WorkspaceContextBarProps): React.JSX.Element {
   const [openMenu, setOpenMenu] = useState<"project" | "branch" | null>(null);
   const projectAnchorRef = useRef<HTMLDivElement>(null);
@@ -66,30 +72,29 @@ export function WorkspaceContextBar({
   return (
     <div className="biny-workspace-context-bar">
       <div className="biny-workspace-context-selectors">
-        {!project.missing ? (
-          <div className="biny-workspace-context-anchor" ref={projectAnchorRef}>
-            <button
-              aria-expanded={openMenu === "project"}
-              aria-haspopup="menu"
-              className="biny-workspace-context-trigger"
-              onClick={() => setOpenMenu((current) => current === "project" ? null : "project")}
-              title="选择项目"
-              type="button"
-            >
-              <Icon name="folder" size={14} />
-              <span>{project.name}</span>
-            </button>
-            <ProjectMenu
-              anchorRef={projectAnchorRef}
-              currentProjectId={project.id}
-              onCreate={onCreateProject}
-              onClose={() => setOpenMenu(null)}
-              onSelect={onSelectProject}
-              open={openMenu === "project"}
-              projects={projects}
-            />
-          </div>
-        ) : null}
+        <div className="biny-workspace-context-anchor" ref={projectAnchorRef}>
+          <button
+            aria-expanded={openMenu === "project"}
+            aria-haspopup="menu"
+            className={`biny-workspace-context-trigger${project.missing ? " is-missing" : ""}`}
+            onClick={() => setOpenMenu((current) => current === "project" ? null : "project")}
+            title={project.missing ? `选择项目（当前路径不可用：${project.path}）` : "选择项目"}
+            type="button"
+          >
+            <Icon name="folder" size={12} />
+            <span>{project.name}{project.missing ? "（路径不可用）" : ""}</span>
+          </button>
+          <ProjectMenu
+            anchorRef={projectAnchorRef}
+            currentProjectId={project.id}
+            onCreate={onCreateProject}
+            onClose={() => setOpenMenu(null)}
+            onSelect={onSelectProject}
+            open={openMenu === "project"}
+            projects={projects}
+          />
+        </div>
+        {!project.missing && project.branch ? <span aria-hidden="true" className="biny-workspace-context-separator">·</span> : null}
         {project.branch ? (
           <div className="biny-workspace-context-anchor" ref={branchAnchorRef}>
             <button
@@ -103,10 +108,10 @@ export function WorkspaceContextBar({
               title="选择分支"
               type="button"
             >
-              <Icon name="branch" size={14} />
+              <Icon name="branch" size={12} />
               <span>{project.branch}</span>
-              {project.dirty ? <span aria-label="有未提交更改" className="biny-workspace-context-dirty" title="有未提交更改" /> : null}
-              <Icon name="chevron" size={11} />
+              {/* 未提交更改只在分支名后补一个弱化星号，不用彩色告警点。 */}
+              {project.dirty ? <span aria-label="有未提交更改" className="biny-workspace-context-dirty" title="有未提交更改">*</span> : null}
             </button>
             <BranchMenu
               anchorRef={branchAnchorRef}
@@ -120,6 +125,19 @@ export function WorkspaceContextBar({
               projectId={project.id}
             />
           </div>
+        ) : null}
+        {worktree && (!project.missing || project.branch) ? <span aria-hidden="true" className="biny-workspace-context-separator">·</span> : null}
+        {worktree ? (
+          <button
+            aria-label={`隔离工作树：${worktree.label}。${worktree.detail}`}
+            className={`biny-workspace-context-trigger biny-worktree-indicator is-${worktree.tone}`}
+            onClick={onOpenWorktree}
+            title={`${worktree.label}：${worktree.detail}`}
+            type="button"
+          >
+            <Icon name="folder-open" size={12} />
+            <span>{worktree.label}</span>
+          </button>
         ) : null}
       </div>
     </div>
@@ -160,6 +178,12 @@ function ProjectMenu({
     window.requestAnimationFrame(() => searchRef.current?.focus());
   }, [open]);
 
+  const choose = (candidate: DesktopProject): void => {
+    if (candidate.missing) return;
+    onClose();
+    onSelect(candidate.id);
+  };
+
   if (!presence.present) return null;
   return (
     <ComposerPopover
@@ -167,20 +191,37 @@ function ProjectMenu({
       className={`composer-popover biny-composer-popover biny-workspace-context-menu${presenceClass(presence.phase)}`}
       phase={presence.phase}
     >
-      <div aria-label="选择项目" className="biny-workspace-context-menu-surface" role="menu">
+      <div
+        aria-label="选择项目"
+        className="biny-workspace-context-menu-surface"
+        onKeyDown={(event) => moveMenuFocus(event, searchRef.current)}
+        role="menu"
+      >
         <label className="biny-workspace-context-search">
           <Icon name="search" size={13} />
-          <input aria-label="搜索项目" onChange={(event) => setQuery(event.target.value)} placeholder="搜索项目…" ref={searchRef} type="search" value={query} />
+          <input
+            aria-label="搜索项目"
+            onChange={(event) => setQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+              const first = filteredProjects.find((candidate) => !candidate.missing);
+              if (!first) return;
+              event.preventDefault();
+              choose(first);
+            }}
+            placeholder="搜索项目"
+            ref={searchRef}
+            type="search"
+            value={query}
+          />
         </label>
         <div className="biny-workspace-context-options">
           {filteredProjects.map((candidate) => {
             const selected = candidate.id === currentProjectId;
-            const choose = (event: React.SyntheticEvent): void => {
+            const activate = (event: React.SyntheticEvent): void => {
               event.preventDefault();
               event.stopPropagation();
-              if (candidate.missing) return;
-              onClose();
-              onSelect(candidate.id);
+              choose(candidate);
             };
             return (
               <button
@@ -190,34 +231,44 @@ function ProjectMenu({
                 key={candidate.id}
                 onKeyDown={(event) => {
                   if (event.key !== "Enter" && event.key !== " ") return;
-                  choose(event);
+                  activate(event);
                 }}
-                onPointerDown={choose}
+                onPointerDown={activate}
                 role="menuitemradio"
+                title={candidate.path}
                 type="button"
               >
-                <span className="biny-workspace-context-option-leading"><Icon name="folder" size={14} /><span><strong>{candidate.name}</strong><small>{candidate.missing ? "路径不可用" : candidate.path}</small></span></span>
-                <span className="biny-workspace-context-option-check">{selected ? <Icon name="check" size={14} /> : null}</span>
+                <Icon className="biny-workspace-context-option-icon" name={selected ? "folder-open" : "folder"} size={15} />
+                <span className="biny-workspace-context-option-text">
+                  <span>{candidate.name}</span>
+                  <small>{candidate.missing ? "路径不可用" : homeRelativePath(candidate.path)}</small>
+                </span>
+                {selected ? <Icon className="biny-workspace-context-option-check" name="check" size={14} /> : null}
               </button>
             );
           })}
           {!filteredProjects.length ? <div className="biny-workspace-context-menu-empty">没有匹配的项目</div> : null}
         </div>
-        <div className="biny-workspace-context-menu-separator" />
-        <button
-          className="biny-workspace-context-menu-action"
-          onPointerDown={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            onClose();
-            onCreate();
-          }}
-          role="menuitem"
-          type="button"
-        >
-          <Icon name="add" size={14} />
-          <span>新建项目…</span>
-        </button>
+        <div className="biny-workspace-context-menu-footer">
+          <button
+            className="biny-workspace-context-menu-action"
+            onClick={() => {
+              onClose();
+              onCreate();
+            }}
+            onPointerDown={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+              onClose();
+              onCreate();
+            }}
+            role="menuitem"
+            type="button"
+          >
+            <Icon name="add" size={14} />
+            <span>新建项目…</span>
+          </button>
+        </div>
       </div>
     </ComposerPopover>
   );
@@ -246,41 +297,42 @@ function BranchMenu({
 }): React.JSX.Element | null {
   const presence = useClosingPresence(open);
   const searchRef = useRef<HTMLInputElement>(null);
-  const createRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState("");
-  const [newBranch, setNewBranch] = useState("");
-  const [creating, setCreating] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [createError, setCreateError] = useState<string>();
+  const trimmed = query.trim();
   const filteredBranches = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase();
+    const normalized = trimmed.toLocaleLowerCase();
     if (!normalized) return branches;
     return branches.filter((branch) => branch.name.toLocaleLowerCase().includes(normalized));
-  }, [branches, query]);
+  }, [branches, trimmed]);
+  // 搜索词不是已有分支时，直接在列表末尾提供「创建并检出」，不再单独展开表单。
+  const exactBranch = branches.find((branch) => branch.name === trimmed);
+  const canCreate = Boolean(trimmed) && !exactBranch && !branchesLoading;
 
   useEffect(() => {
     if (!open) {
       setQuery("");
-      setCreating(false);
-      setNewBranch("");
       setSubmitting(false);
+      setCreateError(undefined);
       return;
     }
     window.requestAnimationFrame(() => searchRef.current?.focus());
   }, [open]);
 
-  useEffect(() => {
-    if (creating) window.requestAnimationFrame(() => createRef.current?.focus());
-  }, [creating]);
-
-  const submitCreate = async (event: React.FormEvent): Promise<void> => {
-    event.preventDefault();
-    event.stopPropagation();
-    const name = newBranch.trim();
-    if (!name || submitting) return;
+  const choose = (branchName: string): void => {
+    onClose();
+    onSelect(projectId, branchName);
+  };
+  const create = async (): Promise<void> => {
+    if (!canCreate || submitting) return;
     setSubmitting(true);
+    setCreateError(undefined);
     try {
-      await onCreate(projectId, name);
+      await onCreate(projectId, trimmed);
       onClose();
+    } catch (error) {
+      setCreateError(error instanceof Error ? error.message : String(error));
     } finally {
       setSubmitting(false);
     }
@@ -293,69 +345,109 @@ function BranchMenu({
       className={`composer-popover biny-composer-popover biny-workspace-context-menu${presenceClass(presence.phase)}`}
       phase={presence.phase}
     >
-      <div aria-label="选择 Git 分支" className="biny-workspace-context-menu-surface" role="menu">
+      <div
+        aria-label="选择 Git 分支"
+        className="biny-workspace-context-menu-surface"
+        onKeyDown={(event) => moveMenuFocus(event, searchRef.current)}
+        role="menu"
+      >
         <label className="biny-workspace-context-search">
           <Icon name="search" size={13} />
-          <input aria-label="搜索分支" onChange={(event) => setQuery(event.target.value)} placeholder="搜索本地分支…" ref={searchRef} type="search" value={query} />
+          <input
+            aria-label="搜索或新建分支"
+            disabled={submitting}
+            onChange={(event) => { setQuery(event.target.value); setCreateError(undefined); }}
+            onKeyDown={(event) => {
+              if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+              event.preventDefault();
+              // 回车优先切换：同名分支 > 第一个匹配；只有没有任何匹配时才新建，避免筛选词误建分支。
+              const target = exactBranch ?? filteredBranches[0];
+              if (target) choose(target.name);
+              else if (canCreate) void create();
+            }}
+            placeholder="搜索或新建分支"
+            ref={searchRef}
+            type="search"
+            value={query}
+          />
         </label>
         <div className="biny-workspace-context-options">
           {branchesLoading ? <div className="biny-workspace-context-menu-empty">正在读取本地分支…</div> : null}
           {!branchesLoading ? filteredBranches.map((branch) => {
             const selected = branch.name === currentBranch;
-            const choose = (event: React.SyntheticEvent): void => {
+            const activate = (event: React.SyntheticEvent): void => {
               event.preventDefault();
               event.stopPropagation();
-              onClose();
-              onSelect(projectId, branch.name);
+              choose(branch.name);
             };
             return (
               <button
                 aria-checked={selected}
-                className={`biny-workspace-context-option${selected ? " is-selected" : ""}`}
+                className={`biny-workspace-context-option is-compact${selected ? " is-selected" : ""}`}
                 key={branch.name}
                 onKeyDown={(event) => {
                   if (event.key !== "Enter" && event.key !== " ") return;
-                  choose(event);
+                  activate(event);
                 }}
-                onPointerDown={choose}
+                onPointerDown={activate}
                 role="menuitemradio"
+                title={branch.name}
                 type="button"
               >
-                <span className="biny-workspace-context-option-leading"><Icon name="branch" size={14} /><span><strong>{branch.name}</strong><small>本地分支</small></span></span>
-                <span className="biny-workspace-context-option-check">{selected ? <Icon name="check" size={14} /> : null}</span>
+                <Icon className="biny-workspace-context-option-icon" name="branch" size={14} />
+                <span className="biny-workspace-context-option-text"><span>{branch.name}</span></span>
+                {selected ? <Icon className="biny-workspace-context-option-check" name="check" size={14} /> : null}
               </button>
             );
           }) : null}
-          {!branchesLoading && !filteredBranches.length ? <div className="biny-workspace-context-menu-empty">没有匹配的本地分支</div> : null}
+          {!branchesLoading && !filteredBranches.length && !canCreate ? <div className="biny-workspace-context-menu-empty">没有本地分支</div> : null}
         </div>
-        <div className="biny-workspace-context-menu-separator" />
-        {creating ? (
-          <form className="biny-workspace-context-create" onSubmit={(event) => void submitCreate(event)}>
-            <label htmlFor="workspace-new-branch">新分支名称</label>
-            <input id="workspace-new-branch" onChange={(event) => setNewBranch(event.target.value)} placeholder="feature/short-name" ref={createRef} value={newBranch} />
-            <div>
-              <button onPointerDown={(event) => { event.preventDefault(); event.stopPropagation(); setCreating(false); }} type="button">取消</button>
-              <button aria-busy={submitting} disabled={!newBranch.trim() || submitting} onPointerDown={(event) => { event.stopPropagation(); }} type="submit">创建并检出</button>
-            </div>
-          </form>
-        ) : (
-          <button
-            className="biny-workspace-context-menu-action"
-            onPointerDown={(event) => {
-              event.preventDefault();
-              event.stopPropagation();
-              setCreating(true);
-            }}
-            role="menuitem"
-            type="button"
-          >
-            <Icon name="add" size={14} />
-            <span>创建并检出新分支…</span>
-          </button>
-        )}
+        {createError ? <div className="biny-workspace-context-menu-empty" role="alert">{createError}</div> : null}
+        {canCreate ? (
+          <div className="biny-workspace-context-menu-footer">
+            <button
+              aria-busy={submitting}
+              className="biny-workspace-context-menu-action"
+              disabled={submitting}
+              onClick={() => { void create(); }}
+              onPointerDown={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                void create();
+              }}
+              role="menuitem"
+              type="button"
+            >
+              <Icon name="add" size={14} />
+              <span>创建并检出「<strong>{trimmed}</strong>」</span>
+            </button>
+          </div>
+        ) : null}
       </div>
     </ComposerPopover>
   );
+}
+
+function moveMenuFocus(event: React.KeyboardEvent<HTMLElement>, search: HTMLInputElement | null): void {
+  if (event.nativeEvent.isComposing || (event.key !== "ArrowDown" && event.key !== "ArrowUp")) return;
+  const items = [...event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]:not(:disabled), [role="menuitem"]:not(:disabled)')];
+  if (!items.length) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const active = document.activeElement as HTMLElement | null;
+  const current = items.indexOf(active as HTMLButtonElement);
+  if (event.key === "ArrowDown") {
+    items[current < 0 ? 0 : Math.min(current + 1, items.length - 1)]?.focus();
+  } else if (current <= 0) {
+    search?.focus();
+  } else {
+    items[current - 1]?.focus();
+  }
+}
+
+/** 菜单里的路径只作辨认用：家目录前缀收成 ~，完整路径放在悬停提示里。 */
+function homeRelativePath(path: string): string {
+  return path.replace(/^(?:\/Users\/[^/]+|\/home\/[^/]+|[A-Za-z]:\\Users\\[^\\]+)(?=$|[\\/])/u, "~");
 }
 
 function presenceClass(phase: "closed" | "opening" | "open" | "closing"): string {

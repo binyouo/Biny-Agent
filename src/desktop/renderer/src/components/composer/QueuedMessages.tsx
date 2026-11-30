@@ -4,10 +4,13 @@
  * 排序和操作都回写 Runtime 权威状态；组件只保留编辑框、拖拽反馈和请求中状态。
  */
 import React, { useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import type { QueuedRunMessageSnapshot } from "../../../../../runtime/agentEvents.js";
 import { Icon } from "../Icon.js";
 
 interface QueuedMessagesProps {
+  lastQueuedRef?: React.RefObject<HTMLButtonElement | null>;
+  onReturnToDraft?(): void;
   messages: readonly QueuedRunMessageSnapshot[];
   running: boolean;
   onRemove(messageId: string): Promise<void>;
@@ -18,7 +21,7 @@ interface QueuedMessagesProps {
   onError(message: string): void;
 }
 
-export function QueuedMessages({ messages, running, onRemove, onMove, onSteer, onSendNow, onUpdate, onError }: QueuedMessagesProps): React.JSX.Element | null {
+export function QueuedMessages({ messages, running, lastQueuedRef, onReturnToDraft, onRemove, onMove, onSteer, onSendNow, onUpdate, onError }: QueuedMessagesProps): React.JSX.Element | null {
   const [editing, setEditing] = useState<{ messageId: string; content: string }>();
   const [draggingId, setDraggingId] = useState<string>();
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(() => new Set());
@@ -26,7 +29,7 @@ export function QueuedMessages({ messages, running, onRemove, onMove, onSteer, o
   const editPending = useRef(false);
   const lastMoveRef = useRef<string | undefined>(undefined);
 
-  if (!messages.length) return null;
+  if (!messages.length && !editing) return null;
 
   const run = async (key: string, action: () => Promise<void>): Promise<void> => {
     setBusyIds((current) => new Set(current).add(key));
@@ -43,37 +46,47 @@ export function QueuedMessages({ messages, running, onRemove, onMove, onSteer, o
     }
   };
 
-  const commitEdit = async (): Promise<void> => {
+  const commitEdit = async (): Promise<boolean> => {
     const current = editing;
-    if (!current || editPending.current) return;
+    if (!current || editPending.current) return false;
+    if (!messages.some(message => message.messageId === current.messageId)) return false;
     const content = current.content.trim();
     editPending.current = true;
     try {
       await onUpdate(current.messageId, content);
       setEditing((latest) => latest?.messageId === current.messageId && latest.content === current.content ? undefined : latest);
+      return true;
     } catch (error) {
       onError(error instanceof Error ? error.message : String(error));
+      return false;
     } finally {
       editPending.current = false;
     }
   };
+  // 运行中先停止当前任务再发送；暂停后队列被保留，直接按原顺序发送。
+  const sendLabel = running ? "停止当前任务并发送队列" : "按顺序发送队列";
 
   return (
     <section aria-label={`${String(messages.length)} 条待发送消息`} className="biny-queued-messages">
       <header className="biny-queued-messages-header">
-        <span><Icon name="timer" size={17} />{messages.length} 条待发送消息</span>
+        <span><Icon name="timer" size={17} />{messages.length} 条待发送消息{running ? null : <small className="biny-queued-messages-held" title="发送新消息时会先发出这些消息">任务已暂停</small>}</span>
         <button
-          aria-label="停止当前任务并发送队列"
+          aria-label={sendLabel}
           className="biny-queued-send-now"
-          disabled={!running || busyIds.has("all")}
+          disabled={busyIds.has("all")}
           onClick={() => { void run("all", onSendNow); }}
-          title="停止当前任务并发送队列"
+          title={sendLabel}
           type="button"
         >
-          <Icon name="arrow-up" size={17} /><span>停止并发送</span>
+          <Icon name="arrow-up" size={17} /><span>{running ? "停止并发送" : "发送"}</span>
         </button>
       </header>
       <div className="biny-queued-message-list">
+        {editing && !messages.some(message => message.messageId === editing.messageId) ? <div role="status">
+          原消息已离开队列，修改未发送。
+          <textarea aria-label="未发送的修改" readOnly value={editing.content} />
+          <button type="button" onClick={() => { setEditing(undefined); onReturnToDraft?.(); }}>关闭</button>
+        </div> : null}
         {messages.map((message, index) => {
           const isEditing = editing?.messageId === message.messageId;
           const pending = busyIds.has(message.messageId);
@@ -129,17 +142,20 @@ export function QueuedMessages({ messages, running, onRemove, onMove, onSteer, o
                     if (composing.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
                     if (event.key === "Escape") {
                       event.preventDefault();
-                      setEditing(undefined);
+                      flushSync(() => setEditing(undefined));
+                      onReturnToDraft?.();
                     } else if (event.key === "Enter" && !event.shiftKey) {
                       event.preventDefault();
-                      void commitEdit();
+                      // 保存后编辑框卸载，焦点回到主输入框，不落到页面 body。
+                      void commitEdit().then((committed) => { if (committed) onReturnToDraft?.(); });
                     }
                   }}
-                  rows={1}
+                  rows={Math.min(6, Math.max(1, editing.content.split("\n").length))}
                   value={editing.content}
                 />
               ) : (
                 <button
+                  ref={index === messages.length - 1 ? lastQueuedRef : undefined}
                   className="biny-queued-message-content"
                   disabled={pending}
                   onClick={() => setEditing({ messageId: message.messageId, content: message.content })}
@@ -162,7 +178,7 @@ export function QueuedMessages({ messages, running, onRemove, onMove, onSteer, o
                   <span>插话</span>
                 </button>
               ) : null}
-              <button aria-label="删除" className="biny-queued-message-delete" disabled={pending} onClick={() => { void run(message.messageId, async () => await onRemove(message.messageId)); }} title="删除" type="button"><Icon name="trash" size={14} /></button>
+              <button aria-label="删除" className="biny-queued-message-delete" disabled={pending} onMouseDown={(event) => { event.preventDefault(); }} onClick={() => { void run(message.messageId, async () => await onRemove(message.messageId)); }} title="删除" type="button"><Icon name="trash" size={14} /></button>
             </div>
           );
         })}

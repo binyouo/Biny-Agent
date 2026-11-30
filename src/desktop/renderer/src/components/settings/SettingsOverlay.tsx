@@ -14,7 +14,11 @@ import { SettingsBrowser } from "./SettingsBrowser.js";
 import { SettingsRemoteAccess } from "./SettingsRemoteAccess.js";
 import { SettingsComputerUse } from "./SettingsComputerUse.js";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { motion, useReducedMotion } from "framer-motion";
 import { Dialog } from "@astryxdesign/core/Dialog";
+import { spring } from "../../motionTokens.js";
+import { useFluidHoverItems } from "../../useFluidHoverItems.js";
+import { FluidHoverHighlight } from "../FluidHoverHighlight.js";
 import type { LocalEmbeddingModelId } from "../../../../../llm/embedding/types.js";
 import type { MemorySleepRun } from "../../../../../agent/context/memoryTypes.js";
 import type { DesktopCookieJarStatus, DesktopFontPreference, DesktopMemoryArchiveMutationResult, DesktopMemoryArchivePage, DesktopMemoryEmbeddingCancellationResult, DesktopMemoryEmbeddingDeleteResult, DesktopMemoryEmbeddingStatus, DesktopMemoryEntriesPage, DesktopMemoryEntryInput, DesktopMemoryEntryPatch, DesktopMemoryStats, DesktopMemorySearchMatch, DesktopModelCatalogResult, DesktopModelConfigurationInput, DesktopModelConnectionTestResult, DesktopModelLoginProvider, DesktopModelLoginStartResult, DesktopProject, DesktopSettingsCloseRequest, DesktopSettingsCloseResponse, DesktopSettingsSnapshot, DesktopThemePreference, DesktopWorkspaceSnapshot } from "../../../../protocol.js";
@@ -61,6 +65,7 @@ interface SettingsOverlayProps {
   closeRequest?: DesktopSettingsCloseRequest;
   onResolveCloseRequest(requestId: string, response: DesktopSettingsCloseResponse): Promise<void>;
   onClose(): void;
+  onOpenProject?(): void;
   onTestModelConfiguration(configuration: DesktopModelConfigurationInput): Promise<DesktopModelConnectionTestResult>;
   onFetchModelCatalog(providerAlias: string): Promise<DesktopModelCatalogResult>;
   onReadModelApiKey(providerAlias: string): Promise<string | undefined>;
@@ -136,7 +141,7 @@ const settingsPages: Record<SettingsTab, { description: string; keywords: string
   插件: { description: "安装和管理扩展能力。", keywords: "plugin 市场 安装 启停 卸载" },
   网络搜索: { description: "设置搜索来源与网页访问方式。", keywords: "搜索引擎 联网 Cookie 登录 结果 超时" },
   浏览器: { description: "连接日常浏览器，管理扩展配对。", keywords: "Chrome 扩展 安装 配对 重新生成 撤销 连接" },
-  远程访问: { description: "开启手机连接，生成配对二维码。", keywords: "手机 iOS 扫码 二维码 配对 连接 中继 远程" },
+  远程访问: { description: "开启手机连接，生成配对二维码，或连接另一台电脑上的项目。", keywords: "手机 iOS 扫码 二维码 配对 连接 中继 远程 设备名称 已配对设备 接力 主机" },
   隐私脱敏: { description: "发送给模型厂商前遮掉密钥和个人信息。", keywords: "脱敏 隐私 masking 密钥 API Key 个人信息 邮箱 手机号 身份证 银行卡 占位符" },
   Appshots: { description: "把应用截图与上下文放入聊天草稿。", keywords: "appshots 应用截图 双击 修饰键 Command Option Shift 快捷键 聊天 附件 辅助功能 权限" },
   "Computer Use": { description: "管理本机桌面控制、权限与实时预览。", keywords: "computer use 桌面 操控 截图 点击 输入 辅助功能 屏幕录制 画中画 PiP" },
@@ -203,6 +208,7 @@ function SettingsOverlayContent({
   onQuickChatSettingsChanged,
   onNotify: _onNotify,
   onClose,
+  onOpenProject,
   onCapabilitiesChanged,
   onTestModelConfiguration,
   onFetchModelCatalog,
@@ -248,16 +254,18 @@ function SettingsOverlayContent({
   // 技能/插件页每次挂载都会全量扫描所有 skill 与项目目录（还没有缓存），
   // 所以和记忆页一样做成"首次进入挂载、之后常驻靠 hidden 切换"。
   const [extensionsVisited, setExtensionsVisited] = useState<{ skills: boolean; plugins: boolean }>({ skills: false, plugins: false });
-  const [message, setMessage] = useState<string>();
+  const [toast, setToast] = useState<{ message: string; icon?: "warning" }>();
   const [closeGuardOpen, setCloseGuardOpen] = useState(false);
   const [detailHost, setDetailHost] = useState<HTMLElement | null>(null);
   const activeTab = normalizeSettingsTab(tab);
   const activeTabRef = useRef<SettingsTab>(activeTab);
   const scrollRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
-  const notifyForTab = (sourceTab: SettingsTab, nextMessage: string | undefined): void => {
-    if (activeTabRef.current === sourceTab) setMessage(nextMessage);
-  };
+  const notifyForTab = useCallback((sourceTab: SettingsTab, nextMessage: string | undefined, icon?: "warning"): void => {
+    if (activeTabRef.current === sourceTab) setToast(nextMessage ? { message: nextMessage, icon } : undefined);
+  }, []);
+  const notifyMcpError = useCallback((nextMessage: string): void => notifyForTab("MCP 服务器", nextMessage, "warning"), [notifyForTab]);
+  const notifyMcpSuccess = useCallback((nextMessage: string): void => notifyForTab("MCP 服务器", nextMessage), [notifyForTab]);
   useEffect(() => {
     if (open && modelSetupRequired) {
       _onNotify("当前没有可用于运行任务的模型。连接可用模型后，聊天与模型相关功能会自动恢复。");
@@ -282,7 +290,7 @@ function SettingsOverlayContent({
   // 由 Composer 直达模型设置时，在浏览器绘制前同步分页，避免先闪过上次打开的内容。
   useLayoutEffect(() => {
     if (!open) return;
-    setMessage(undefined);
+    setToast(undefined);
     if (targetTab) {
       const nextTab = normalizeSettingsTab(targetTab);
       activeTabRef.current = nextTab;
@@ -307,7 +315,7 @@ function SettingsOverlayContent({
       && settingsDraft.flushModelEdits && !await settingsDraft.flushModelEdits()) return;
     activeTabRef.current = nextTab;
     setTab(nextTab);
-    setMessage(undefined);
+    setToast(undefined);
     scrollRef.current?.scrollTo({ top: 0 });
     if (nextTab === "记忆") setMemoryVisited(true);
     markVisited(nextTab);
@@ -369,7 +377,10 @@ function SettingsOverlayContent({
         <main className={`settings-content${extensionSettings ? " is-extension-settings" : ""}`}>
           <header className="settings-titlebar">
             <div>
-              <h2 ref={titleRef} data-autofocus tabIndex={-1}>{settingsTabLabels[activeTab] ?? activeTab}</h2>
+              <h2 ref={titleRef} data-autofocus tabIndex={-1}>
+                <span aria-hidden="true" className="settings-title-icon"><SettingsNavIcon page={activeTab} size={20} /></span>
+                {settingsTabLabels[activeTab] ?? activeTab}
+              </h2>
             </div>
             <button aria-label="关闭设置" className="icon-button settings-close-button" onClick={requestCancel} title="关闭设置 · Esc" type="button">
               <Icon name="close" size={16} />
@@ -379,7 +390,11 @@ function SettingsOverlayContent({
           {loadBlocked ? <div className="settings-load-state" aria-busy={settingsDraft.loading}>
             {settingsDraft.loadError ? <><div role="alert"><h3>无法加载设置</h3><p>{settingsDraft.loadError}</p></div>
               <button aria-label="重新加载设置" className="settings-action settings-secondary-button" onClick={settingsDraft.retryLoad} type="button">重新加载</button></> : <p role="status">正在加载设置…</p>}
-          </div> : needsProject ? <div className="settings-load-state"><h3>先打开一个项目</h3></div> : <>
+          </div> : needsProject ? <div className="settings-load-state">
+            <h3>先打开一个项目</h3>
+            <p>此设置页需要关联本地项目文件夹。</p>
+            {onOpenProject ? <button className="settings-action settings-primary-button" onClick={onOpenProject} type="button">打开项目…</button> : null}
+          </div> : <>
           {activeTab === "模型" ? <ProviderSettings
             active={open}
             loading={settingsDraft.loading}
@@ -454,10 +469,10 @@ function SettingsOverlayContent({
             onNotify={(nextMessage) => notifyForTab("记忆", nextMessage)}
             sessionRunning={runtimeBusy}
           /> : null}
-          {activeTab === "MCP 服务器" ? <McpServersView onCapabilitiesChanged={projectId => onCapabilitiesChanged?.("tools", projectId)} onError={_onNotify} onSuccess={(nextMessage) => notifyForTab("MCP 服务器", nextMessage)} projectId={workspace?.project.id} /> : null}
+          {activeTab === "MCP 服务器" ? <McpServersView onCapabilitiesChanged={projectId => onCapabilitiesChanged?.("tools", projectId)} onError={notifyMcpError} onSuccess={notifyMcpSuccess} projectId={workspace?.project.id} /> : null}
           {extensionsVisited.skills ? <div className="settings-extension-page" hidden={activeTab !== "技能"}><SettingsExtensionsView active={open && activeTab === "技能"} kind="skills" onCapabilitiesChanged={onCapabilitiesChanged} onError={_onNotify} projectId={workspace?.project.id} /></div> : null}
           {extensionsVisited.plugins ? <div className="settings-extension-page" hidden={activeTab !== "插件"}><SettingsExtensionsView active={open && activeTab === "插件"} kind="plugins" onCapabilitiesChanged={onCapabilitiesChanged} onError={_onNotify} projectId={workspace?.project.id} /></div> : null}
-          {activeTab === "关于" ? <SettingsAbout version={version} /> : null}
+          {activeTab === "关于" ? <SettingsAbout version={version} onOpenExternal={onOpenExternal} /> : null}
           {activeTab === "浏览器" ? <SettingsBrowser active={open} /> : null}
           {activeTab === "远程访问" ? <SettingsRemoteAccess active={open} /> : null}
           {activeTab === "Computer Use" ? <SettingsComputerUse active={open} /> : null}
@@ -490,11 +505,12 @@ function SettingsOverlayContent({
           />
         </main>
       </section>
-      {message ? (
+      {toast ? (
         <TopToast
-          key={message}
-          message={message}
-          onDismiss={() => setMessage(undefined)}
+          icon={toast.icon}
+          key={`${toast.icon ?? "info"}:${toast.message}`}
+          message={toast.message}
+          onDismiss={() => setToast(undefined)}
         />
       ) : null}
       {closeGuardOpen ? (
@@ -519,42 +535,67 @@ function SettingsNavigation({ activeTab, open, targetTab, onSelectTab, onSearchR
   onSearchResult(tab: SettingsTab): Promise<void>;
 }): React.JSX.Element {
   const [search, setSearch] = useState("");
+  const [selectedIndex, setSelectedIndex] = useState(0);
   const searchRef = useRef<HTMLInputElement>(null);
   const searchQuery = search.trim().toLocaleLowerCase();
   const searchResults = settingsRouteEntries
     .filter(({ value }) => `${value} ${settingsTabLabels[value] ?? ""} ${settingsPages[value].description} ${settingsPages[value].keywords}`.toLocaleLowerCase().includes(searchQuery));
+  const activeIndex = searchResults.length ? Math.min(selectedIndex, searchResults.length - 1) : 0;
   useLayoutEffect(() => {
-    if (open && targetTab) setSearch("");
+    if (open && targetTab) { setSearch(""); setSelectedIndex(0); }
   }, [open, targetTab]);
   const selectSearchResult = async (nextTab: SettingsTab): Promise<void> => {
     setSearch("");
+    setSelectedIndex(0);
     await onSearchResult(nextTab);
   };
   return <>
     <div className="settings-search">
       <Icon name="search" size={15} />
       <input className="settings-field" aria-label="搜索设置" placeholder="搜索设置" ref={searchRef} type="search" value={search}
-        onChange={(event) => setSearch(event.target.value)}
+        onChange={(event) => { setSearch(event.target.value); setSelectedIndex(0); }}
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing) return;
-          if (event.key === "Escape" && search) { event.preventDefault(); event.stopPropagation(); setSearch(""); }
-          if (event.key === "Enter" && searchQuery && searchResults[0]) { event.preventDefault(); selectSearchResult(searchResults[0].value); }
+          if (event.key === "Escape" && search) { event.preventDefault(); event.stopPropagation(); setSearch(""); setSelectedIndex(0); return; }
+          if (!searchQuery || !searchResults.length) return;
+          if (event.key === "ArrowDown") {
+            event.preventDefault();
+            setSelectedIndex((current) => (Math.min(current, searchResults.length - 1) + 1) % searchResults.length);
+          } else if (event.key === "ArrowUp") {
+            event.preventDefault();
+            setSelectedIndex((current) => (Math.min(current, searchResults.length - 1) - 1 + searchResults.length) % searchResults.length);
+          } else if (event.key === "Enter") {
+            const picked = searchResults[activeIndex] ?? searchResults[0];
+            if (picked) { event.preventDefault(); void selectSearchResult(picked.value); }
+          }
         }} />
-      {search ? <button aria-label="清除设置搜索" onClick={() => { setSearch(""); searchRef.current?.focus(); }} type="button"><Icon name="close" size={13} /></button> : null}
+      {search ? <button aria-label="清除设置搜索" onClick={() => { setSearch(""); setSelectedIndex(0); searchRef.current?.focus(); }} type="button"><Icon name="close" size={13} /></button> : null}
     </div>
     {searchQuery ? <nav aria-label="设置搜索结果" className="settings-search-results">
       <p className="settings-search-count" role="status">{searchResults.length ? `${searchResults.length} 个相关页面` : "没有找到相关设置"}</p>
-      {searchResults.map(({ value }) => <button key={value} onClick={() => selectSearchResult(value)} type="button">
+      {searchResults.map(({ value }, index) => <button key={value} className={index === activeIndex ? "is-active" : undefined} aria-current={index === activeIndex ? "true" : undefined} onMouseEnter={() => setSelectedIndex(index)} onClick={() => void selectSearchResult(value)} type="button">
         <strong>{settingsTabLabels[value] ?? value}</strong>
       </button>)}
       {!searchResults.length ? <p className="settings-search-empty">试试“字体”“模型”或“流式”。</p> : null}
     </nav> :
-    <nav aria-label="设置分类" className="settings-nav-list">
-      {settingsNav.map(page => <button key={page.tab} aria-current={activeTab === page.tab ? "page" : undefined} data-settings-tab={page.tab}
-        className={activeTab === page.tab ? "is-selected" : ""} onClick={() => onSelectTab(page.tab)} title={page.tab} type="button">
-        <span aria-hidden="true" className="settings-nav-icon"><SettingsNavIcon page={page.tab} /></span>
-        <span className="settings-nav-label">{settingsTabLabels[page.tab] ?? page.tab}</span>
-      </button>)}
-    </nav>}
+    <SettingsNavList activeTab={activeTab} onSelectTab={onSelectTab} />}
   </>;
+}
+
+/** 搜索时整列卸载；悬停量测随列表挂载重新注册，不跟踪已脱离的旧节点。 */
+function SettingsNavList({ activeTab, onSelectTab }: { activeTab: SettingsTab; onSelectTab(tab: SettingsTab): Promise<void> }): React.JSX.Element {
+  const navRef = useRef<HTMLElement>(null);
+  // 悬停底色在条目间弹簧滑动，与主侧栏会话列表同一套指针高亮；选中底色用共享 layoutId 跟随切页滑过去。
+  const hover = useFluidHoverItems(navRef, "[data-settings-tab]");
+  const reduceMotion = useReducedMotion() ?? false;
+  return <nav aria-label="设置分类" className="settings-nav-list" ref={navRef} {...hover.handlers}>
+    <FluidHoverHighlight hover={hover} className="settings-nav-hover" />
+    {settingsNav.map(page => <button key={page.tab} aria-current={activeTab === page.tab ? "page" : undefined} data-settings-tab={page.tab}
+      className={activeTab === page.tab ? "is-selected" : ""} onClick={() => onSelectTab(page.tab)} title={page.tab} type="button">
+      {activeTab === page.tab ? <motion.span aria-hidden="true" className="settings-nav-selection" layoutId="settings-nav-selection"
+        transition={reduceMotion ? { duration: 0 } : spring.moderate} /> : null}
+      <span aria-hidden="true" className="settings-nav-icon"><SettingsNavIcon page={page.tab} /></span>
+      <span className="settings-nav-label">{settingsTabLabels[page.tab] ?? page.tab}</span>
+    </button>)}
+  </nav>;
 }
