@@ -98,6 +98,24 @@ test("追加消息队列展示数量并提供编辑、插话和删除入口", ()
   assert.match(markup, /aria-label="删除"/u);
 });
 
+test("暂停后保留的队列可直接按顺序发送，不再显示插话", () => {
+  const markup = renderToStaticMarkup(createElement(QueuedMessages, {
+    messages: [{ messageId: "queued-1", content: "补充背景", attachmentCount: 0 }],
+    running: false,
+    onRemove: async () => undefined,
+    onMove: async () => undefined,
+    onSteer: async () => undefined,
+    onSendNow: async () => undefined,
+    onUpdate: async () => undefined,
+    onError: () => undefined,
+  }));
+  const send = markup.match(/<button[^>]*aria-label="按顺序发送队列"[^>]*>/u)?.[0];
+  assert.ok(send, "空闲时仍要提供发送入口");
+  assert.doesNotMatch(send, /disabled/u);
+  assert.match(markup, /任务已暂停/u);
+  assert.doesNotMatch(markup, /停止当前任务|插话/u);
+});
+
 test("formatTokens 紧凑计数", () => {
   assert.equal(formatTokens(517), "517");
   assert.equal(formatTokens(12_345), "12.3K");
@@ -716,7 +734,7 @@ test("ActivitySegment 工具落定后不另加跟进状态", () => {
     onOpenExternal: () => undefined,
     onResolvePermission: noopAsync,
   }));
-  assert.doesNotMatch(idle, /chat-activity-orb|Following the thread|思考中/u);
+  assert.doesNotMatch(idle, /chat-activity-orb|继续推进中|思考中/u);
   assert.match(idle, /已探索/u);
 });
 

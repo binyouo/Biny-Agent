@@ -14,6 +14,7 @@ import { createRemotePeerApi, type RemoteView } from "../src/remote/api.js";
 import type { RuntimeHostClient } from "../src/runtime/host/client.js";
 import { removeTestRoot } from "./helpers/memoryOwnerCleanup.js";
 import { readSessionMessages } from "../src/session/inspection.js";
+import type { TimelineTurn } from "../src/desktop/renderer/src/sessionTimeline.js";
 
 test("Desktop pairing lets a phone pick its project Host and keeps working when Desktop changes project", { timeout: 15000 }, async t => {
   const provider = createServer((_request, response) => {
@@ -54,10 +55,16 @@ test("Desktop pairing lets a phone pick its project Host and keeps working when 
   try {
     const first = await projects.createEmptyProject(path.join(root, "first"));
     const second = await projects.createEmptyProject(path.join(root, "second"));
+    const pushed: Array<{ t: string; sessionId?: string; turn?: TimelineTurn }> = [];
     peer = createRemotePeerApi({
       list: () => projects.remoteWorkspaces(),
-      attach: async projectId => (attachedEntry = await agents.attachRemoteClient(projectId))
-    }, () => undefined);
+      attach: async projectId => (attachedEntry = await agents.attachRemoteClient(projectId)),
+      pinSession: async (projectId, sessionId, pinned) => { await agents.pinSession(projectId, sessionId, pinned); },
+      deleteSession: async (projectId, sessionId) => {
+        const result = await agents.deleteSessions([{ projectId, sessionId }]);
+        if (result.failures.length > 0) throw new Error(result.failures[0]!.error);
+      }
+    }, value => { pushed.push(value as { t: string }); });
     const listed = await peer.handle({ id: crypto.randomUUID(), method: "projects" }) as { items: Array<{ id: string; name: string }> };
     assert.deepEqual(listed.items.map(item => item.id).sort(), [first.id, second.id].sort());
     const created = await peer.handle({ id: crypto.randomUUID(), method: "create", projectId: first.id }) as RemoteView;
@@ -69,6 +76,73 @@ test("Desktop pairing lets a phone pick its project Host and keeps working when 
       assert.ok(Date.now() < deadline, "Mobile message was not persisted by the Desktop Host");
       await new Promise(resolve => setTimeout(resolve, 10));
     }
+    // 主机用桌面端同一投影生成时间线；实时推送的回合与落盘后读取的回合内容一致。
+    const liveTurn = await (async () => {
+      const turnDeadline = Date.now() + 5000;
+      for (;;) {
+        const found = pushed.findLast(value => value.t === "turn" && value.sessionId === created.sessionId && value.turn?.assistant.includes("Scoped mobile reply"));
+        if (found) return found.turn!;
+        assert.ok(Date.now() < turnDeadline, "the running turn was not pushed to the phone");
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+    })();
+    assert.equal(liveTurn.user, "Persist this mobile conversation");
+    const completedDeadline = Date.now() + 5000;
+    while (!pushed.some(value => value.t === "update" && (value as { event?: string }).event === "run.completed")) {
+      assert.ok(Date.now() < completedDeadline, "the run did not complete");
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    const timeline = await peer.handle({ id: crypto.randomUUID(), method: "timeline", sessionId: created.sessionId }) as { turns: TimelineTurn[]; total: number };
+    assert.equal(timeline.total, 1);
+    assert.equal(timeline.turns[0]!.user, "Persist this mobile conversation");
+    assert.match(timeline.turns[0]!.assistant, /Scoped mobile reply/u);
+    assert.equal(timeline.turns[0]!.status, "completed");
+    // iOS 客户端（mobile/ios/BinyMobile/Models/RemoteModels.swift）按这些必填字段解码；缺失会让整页解码失败。
+    for (const turn of [liveTurn, ...timeline.turns]) {
+      for (const key of ["id", "user", "assistant", "reasoning", "status"] as const) assert.equal(typeof turn[key], "string", `turn.${key}`);
+      assert.ok(Array.isArray(turn.tools) && Array.isArray(turn.steps));
+      for (const step of turn.steps) {
+        assert.equal(typeof step.id, "string");
+        assert.ok(["reasoning", "assistant", "tool", "user"].includes(step.kind), step.kind);
+        if (step.kind === "reasoning" || step.kind === "assistant") assert.equal(typeof step.content, "string");
+      }
+    }
+    await assert.rejects(peer.handle({ id: crypto.randomUUID(), method: "timeline", sessionId: "other-session" }), /selection changed/u);
+
+    // 手机首页「最近」跨项目读取会话目录，每行带项目名、更新时间与置顶状态。
+    type Recent = { items: Array<{ id: string; projectId: string; projectName: string; updatedAt: string; pinned: boolean }> };
+    const recent = await peer.handle({ id: crypto.randomUUID(), method: "recent" }) as Recent;
+    const row = recent.items.find(item => item.id === created.sessionId);
+    assert.deepEqual(row && { projectId: row.projectId, projectName: row.projectName, pinned: row.pinned }, { projectId: first.id, projectName: first.name, pinned: false });
+    assert.ok(!Number.isNaN(Date.parse(row!.updatedAt)));
+    assert.deepEqual((await peer.handle({ id: crypto.randomUUID(), method: "recent", pinned: true }) as Recent).items, []);
+    await peer.handle({ id: crypto.randomUUID(), method: "pin", projectId: first.id, sessionId: created.sessionId, pinned: true });
+    assert.deepEqual((await peer.handle({ id: crypto.randomUUID(), method: "recent", pinned: true }) as Recent).items.map(item => item.id), [created.sessionId]);
+    const local0 = await agents.openSession(first.id, created.sessionId);
+    assert.equal(local0.session.id, created.sessionId);
+    await assert.rejects(peer.handle({ id: crypto.randomUUID(), method: "pin", projectId: "missing", sessionId: created.sessionId, pinned: false }), /Unknown project/u);
+
+    // 模型列表来自项目 Host 的同一模型目录；切换只作用于当前选中的会话。
+    const models = await peer.handle({ id: crypto.randomUUID(), method: "models", projectId: first.id }) as { items: Array<{ alias: string; provider: string }> };
+    assert.ok(models.items.some(item => item.alias === "local-test" && item.provider === "local"));
+    const switched = await peer.handle({ id: crypto.randomUUID(), method: "model", sessionId: created.sessionId, alias: "local-test" }) as { modelAlias: string };
+    assert.equal(switched.modelAlias, "local-test");
+    await assert.rejects(peer.handle({ id: crypto.randomUUID(), method: "model", sessionId: "other-session", alias: "local-test" }), /selection changed/u);
+    assert.deepEqual(await peer.handle({ id: crypto.randomUUID(), method: "running" }), { items: [] }, "a completed run is not listed as running");
+
+    // 删除走 Desktop 的会话删除链路；删掉当前选中的会话后，后续操作必须重新选择。
+    const extra = await peer.handle({ id: crypto.randomUUID(), method: "create", projectId: first.id }) as RemoteView;
+    await peer.handle({ id: crypto.randomUUID(), method: "send", sessionId: extra.sessionId, text: "Throwaway mobile session" });
+    const extraDeadline = Date.now() + 5000;
+    while (!pushed.some(value => value.t === "update" && (value as { view?: RemoteView }).view?.sessionId === extra.sessionId && (value as { event?: string }).event === "run.completed")) {
+      assert.ok(Date.now() < extraDeadline, "the throwaway run did not complete");
+      await new Promise(resolve => setTimeout(resolve, 10));
+    }
+    assert.ok((await peer.handle({ id: crypto.randomUUID(), method: "recent" }) as Recent).items.some(item => item.id === extra.sessionId));
+    await peer.handle({ id: crypto.randomUUID(), method: "delete", projectId: first.id, sessionId: extra.sessionId });
+    assert.ok(!(await peer.handle({ id: crypto.randomUUID(), method: "recent" }) as Recent).items.some(item => item.id === extra.sessionId));
+    await assert.rejects(peer.handle({ id: crypto.randomUUID(), method: "timeline", sessionId: extra.sessionId }), /selection changed/u);
+
     await agents.startDraft(second.id);
     const opened = await peer.handle({ id: crypto.randomUUID(), method: "open", projectId: first.id, sessionId: created.sessionId }) as RemoteView;
     assert.equal(opened.sessionId, created.sessionId);

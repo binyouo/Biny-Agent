@@ -46,7 +46,7 @@ for (const scenario of ["opaque", "generic", "unknown", "mutated-cache"] as cons
       assert.notDeepEqual(expectedResult.details, opaque);
       assert.doesNotMatch(JSON.stringify(expectedResult), /business-token|business-password/u);
     } else if (scenario !== "unknown") assert.deepEqual(expectedResult.details, opaque);
-    await new TurnStore(root, "provenance").save("Inspect durable facts", "Synthetic system", original.messages, 1, undefined, undefined, undefined, recorder.runtimeHighWater(), "owner");
+    await new TurnStore(root, "provenance").save("Inspect durable facts", "Synthetic system", 1, undefined, undefined, undefined, recorder.runtimeHighWater(), "owner");
     await recorder.close();
     let requests = 0;
     let actual: AgentMessage[] = [];

@@ -10,6 +10,7 @@ import { ModelRegistry } from "../src/llm/ModelRegistry.js";
 import { ModelRuntime } from "../src/llm/ModelRuntime.js";
 import { ProviderRegistry } from "../src/llm/ProviderRuntime.js";
 import { thinkingSelectionForModel } from "../src/llm/modelThinking.js";
+import { vendorThinkingLevelMap } from "../src/ai/modelMetadata.js";
 
 const config = configSchema.parse({
   ...structuredClone(defaultConfig),
@@ -56,6 +57,20 @@ assert.equal(thinkingSelectionForModel("medium", {
   defaultThinking: "high",
   thinkingLevelMap: { off: "none", minimal: "low", low: "low", medium: "high", high: "high", xhigh: "max", max: "max" }
 }), "high");
+// 换模型保留当前档位；新模型不支持时降到不高于它的最高档（Opus 4.6 没有 xhigh），没有更低档才取最低档。
+const opus46Levels = { efforts: ["low", "medium", "high", "max"] as const, defaultThinking: "high" as const, thinkingLevelMap: thinkingLevelMapForModel("claude-opus-4-6") };
+assert.equal(thinkingSelectionForModel("xhigh", { ...opus46Levels, efforts: [...opus46Levels.efforts] }), "high");
+assert.equal(thinkingSelectionForModel("medium", { ...opus46Levels, efforts: [...opus46Levels.efforts] }), "medium");
+assert.equal(thinkingSelectionForModel("minimal", { efforts: ["high", "max"], defaultThinking: "high", thinkingLevelMap: thinkingLevelMapForModel("x", true, ["high", "max"]) }), "high");
+// 模型未声明默认档：Claude 用厂商默认，其余优先 high。
+const claudeDefault = (id: string) => modelReasoningConfig({ provider: "relay", model: id, thinkingLevelMap: thinkingLevelMapForModel(id) })?.defaultEffort;
+assert.equal(claudeDefault("claude-opus-5-5"), "medium");
+assert.equal(claudeDefault("claude-sonnet-5.5"), "medium");
+assert.equal(claudeDefault("claude-opus-4-7"), "xhigh");
+assert.equal(claudeDefault("claude-opus-5"), "high");
+// 厂商目录回退：去掉聚合商前缀、忽略大小写后按官方档位返回（OpenAI GPT-5.5：none、low 到 xhigh）。
+assert.deepEqual(vendorThinkingLevelMap("openai/GPT-5.5"), { off: "none", low: "low", medium: "medium", high: "high", xhigh: "xhigh" });
+assert.equal(vendorThinkingLevelMap("future-model"), undefined);
 const budget = modelContextBudget(model, config.context.maxInputTokens, "small");
 assert.equal(budget.contextWindow, 16_384);
 assert.equal(budget.effectiveContextWindow, 15_564);
@@ -142,19 +157,20 @@ const deepseekRuntime = new ProviderRegistry(deepseekUnknownAliasConfig);
 const normalizedFlash = deepseekRuntime.forModel("flash-alias").model;
 // 档位列表按原生值去重：deepseek-v4-flash 只有 low/high/max 三个原生值，客户端也只展示三档。
 assert.deepEqual(modelReasoningConfig(normalizedFlash)?.efforts, ["low", "high", "max"]);
+// 未声明的档位降到不高于它的最高档，不静默多花推理预算。
 assert.deepEqual(modelThinkingLevelMap(normalizedFlash), {
   off: "none",
   minimal: "low",
   low: "low",
-  medium: "high",
+  medium: "low",
   high: "high",
-  xhigh: "max",
+  xhigh: "high",
   max: "max"
 });
-// 旧偏好落在被去重合并的档位上时，按原生值投影到代表档位，而不是回退成 off。
+// 旧偏好落在被去重合并的档位上时向下投影到可用档位，而不是回退成 off；没有更低档时取最低档。
 assert.equal(effectiveThinkingSelection(normalizedFlash, { enabled: true, effort: "minimal" }), "low");
-assert.equal(effectiveThinkingSelection(normalizedFlash, { enabled: true, effort: "medium" }), "high");
-assert.equal(effectiveThinkingSelection(normalizedFlash, { enabled: true, effort: "xhigh" }), "max");
+assert.equal(effectiveThinkingSelection(normalizedFlash, { enabled: true, effort: "medium" }), "low");
+assert.equal(effectiveThinkingSelection(normalizedFlash, { enabled: true, effort: "xhigh" }), "high");
 assert.equal(modelCapabilities(normalizedFlash).reasoningStream, true);
 assert.equal(normalizedFlash.contextWindow, 1_000_000);
 
@@ -180,14 +196,15 @@ const customReasoningConfig = configSchema.parse({
   }
 });
 const customReasoningRuntime = new ProviderRegistry(customReasoningConfig);
-assert.deepEqual(customReasoningRuntime.forModel("custom-deepseek").model.reasoning?.efforts, ["high", "max"]);
+// 中转站没有端点资料时，思考档位回到 DeepSeek 官方目录声明的 low/high/max，而不是按名字猜。
+assert.deepEqual(customReasoningRuntime.forModel("custom-deepseek").model.reasoning?.efforts, ["low", "high", "max"]);
 assert.deepEqual(customReasoningRuntime.forModel("custom-deepseek").model.thinkingLevelMap, {
   off: "none",
-  minimal: "high",
-  low: "high",
-  medium: "high",
+  minimal: "low",
+  low: "low",
+  medium: "low",
   high: "high",
-  xhigh: "max",
+  xhigh: "high",
   max: "max"
 });
 assert.deepEqual(customReasoningRuntime.forModel("custom-kimi").model.reasoning?.efforts, ["low", "high", "max"]);
@@ -299,15 +316,15 @@ const customRelayFalseModel = new ProviderRegistry(customRelayFalseConfig, [[
   [customRelayFalseEntry]
 ]]).forModel("relay-flash").model;
 assert.equal(modelCapabilities(customRelayFalseModel).reasoning, true);
-// 普通 relay 没有该 ID 的生成快照条目，按 ID 推断出 high/max（与无目录的同 ID 行为一致）。
-assert.deepEqual(modelReasoningConfig(customRelayFalseModel)?.efforts, ["high", "max"]);
+// 普通 relay 没有端点资料，档位回到 DeepSeek 官方目录（与无目录的同 ID 行为一致）。
+assert.deepEqual(modelReasoningConfig(customRelayFalseModel)?.efforts, ["low", "high", "max"]);
 assert.deepEqual(modelThinkingLevelMap(customRelayFalseModel), {
   off: "none",
-  minimal: "high",
-  low: "high",
-  medium: "high",
+  minimal: "low",
+  low: "low",
+  medium: "low",
   high: "high",
-  xhigh: "max",
+  xhigh: "high",
   max: "max"
 });
 const listedCustomRelayFalse = new ProviderRegistry(customRelayFalseConfig, [[
@@ -315,14 +332,14 @@ const listedCustomRelayFalse = new ProviderRegistry(customRelayFalseConfig, [[
   [customRelayFalseEntry]
 ]]).require("relay").getModels().find((entry) => entry.id === "deepseek-v4-flash");
 assert.equal(listedCustomRelayFalse?.capabilities.reasoning, true);
-assert.deepEqual(listedCustomRelayFalse?.reasoningEfforts, ["high", "max"]);
+assert.deepEqual(listedCustomRelayFalse?.reasoningEfforts, ["low", "high", "max"]);
 assert.deepEqual(listedCustomRelayFalse?.thinkingLevelMap, {
   off: "none",
-  minimal: "high",
-  low: "high",
-  medium: "high",
+  minimal: "low",
+  low: "low",
+  medium: "low",
   high: "high",
-  xhigh: "max",
+  xhigh: "high",
   max: "max"
 });
 
@@ -375,7 +392,14 @@ assert.equal(normalizedOpenCodeFlash.contextWindow, 1_000_000);
 assert.equal(modelCapabilities(normalizedOpenCodeFlash).reasoning, true);
 assert.deepEqual(modelReasoningConfig(normalizedOpenCodeFlash)?.efforts, ["low", "high", "max"]);
 
-for (const modelId of ["minimax-m3", "gpt-5.6-luna", "qwen3-coder-plus"]) {
+// gpt-5.6-luna 在 OpenAI 官方目录有档位声明，中转站回到官方档位；其余模型官方目录没有声明，按名字推断。
+const officialLunaMap = { off: "none", minimal: "low", low: "low", medium: "medium", high: "high", xhigh: "xhigh", max: "max" };
+const inferredHighMaxMap = { off: "none", minimal: "high", low: "high", medium: "high", high: "high", xhigh: "high", max: "max" };
+for (const [modelId, expectedEfforts, expectedMap] of [
+  ["minimax-m3", ["high", "max"], inferredHighMaxMap],
+  ["gpt-5.6-luna", ["low", "medium", "high", "xhigh", "max"], officialLunaMap],
+  ["qwen3-coder-plus", ["high", "max"], inferredHighMaxMap]
+] as const) {
   const openCodeGoConfig = configSchema.parse({
     ...defaultConfig,
     defaultModel: "opencode-go",
@@ -397,16 +421,8 @@ for (const modelId of ["minimax-m3", "gpt-5.6-luna", "qwen3-coder-plus"]) {
   });
   const normalizedOpenCodeGo = new ProviderRegistry(openCodeGoConfig).forModel("opencode-go").model;
   assert.equal(modelCapabilities(normalizedOpenCodeGo).reasoning, true);
-  assert.deepEqual(modelReasoningConfig(normalizedOpenCodeGo)?.efforts, ["high", "max"]);
-  assert.deepEqual(modelThinkingLevelMap(normalizedOpenCodeGo), {
-    off: "none",
-    minimal: "high",
-    low: "high",
-    medium: "high",
-    high: "high",
-    xhigh: "max",
-    max: "max"
-  });
+  assert.deepEqual(modelReasoningConfig(normalizedOpenCodeGo)?.efforts, expectedEfforts, modelId);
+  assert.deepEqual(modelThinkingLevelMap(normalizedOpenCodeGo), expectedMap, modelId);
 
   const listedOpenCodeGo = new ProviderRegistry(openCodeGoConfig, [[
     "opencode-ai",
@@ -420,16 +436,8 @@ for (const modelId of ["minimax-m3", "gpt-5.6-luna", "qwen3-coder-plus"]) {
     }]
   ]]).require("opencode-ai").getModels().find((entry) => entry.id === modelId);
   assert.equal(listedOpenCodeGo?.capabilities.reasoning, true);
-  assert.deepEqual(listedOpenCodeGo?.reasoningEfforts, ["high", "max"]);
-  assert.deepEqual(listedOpenCodeGo?.thinkingLevelMap, {
-    off: "none",
-    minimal: "high",
-    low: "high",
-    medium: "high",
-    high: "high",
-    xhigh: "max",
-    max: "max"
-  });
+  assert.deepEqual(listedOpenCodeGo?.reasoningEfforts, expectedEfforts, modelId);
+  assert.deepEqual(listedOpenCodeGo?.thinkingLevelMap, expectedMap, modelId);
 }
 
 const openCodeZenConfig = configSchema.parse({
@@ -465,7 +473,7 @@ assert.deepEqual(listedOpenCodeZen?.thinkingLevelMap, {
   low: "high",
   medium: "high",
   high: "high",
-  xhigh: "max",
+  xhigh: "high",
   max: "max"
 });
 assert.equal(listedOpenCodeZen?.contextWindow, 1_048_576);
@@ -583,7 +591,7 @@ assert.deepEqual(thinkingLevelMapForModel("deepseek-v4-pro"), {
   low: "high",
   medium: "high",
   high: "high",
-  xhigh: "max",
+  xhigh: "high",
   max: "max"
 });
 assert.deepEqual(thinkingLevelMapForModel("deepseek-v4-flash"), {
@@ -592,23 +600,23 @@ assert.deepEqual(thinkingLevelMapForModel("deepseek-v4-flash"), {
   low: "high",
   medium: "high",
   high: "high",
-  xhigh: "max",
+  xhigh: "high",
   max: "max"
 });
 assert.deepEqual(thinkingLevelMapForModel("kimi-k3"), {
   minimal: "low",
   low: "low",
-  medium: "high",
+  medium: "low",
   high: "high",
-  xhigh: "max",
+  xhigh: "high",
   max: "max"
 });
 assert.deepEqual(projectThinkingLevelMap(["low", "high", "max"], false), {
   minimal: "low",
   low: "low",
-  medium: "high",
+  medium: "low",
   high: "high",
-  xhigh: "max",
+  xhigh: "high",
   max: "max"
 });
 assert.deepEqual(thinkingLevelMapForModel("kimi-k2.7-code", true), {
@@ -627,8 +635,9 @@ const kimiNativeConfig = configSchema.parse({
   models: { kimi: { provider: "kimi", model: "kimi-k3" } },
   thinking: { enabled: true, effort: "medium" }
 });
+// Kimi K3 只有 low/high/max：medium 向下落到 low。
 assert.deepEqual(new ProviderRegistry(kimiNativeConfig).createModelSettings().providerOptions, {
-  moonshotai: { reasoningEffort: "high" }
+  moonshotai: { reasoningEffort: "low" }
 });
 const kimiRelayConfig = configSchema.parse({
   ...defaultConfig,
@@ -638,7 +647,7 @@ const kimiRelayConfig = configSchema.parse({
   thinking: { enabled: true, effort: "medium" }
 });
 assert.deepEqual(new ProviderRegistry(kimiRelayConfig).createModelSettings().providerOptions, {
-  openai: { reasoningEffort: "high" }
+  openai: { reasoningEffort: "low" }
 });
 
 const registry = new ModelRegistry(structuredClone(defaultConfig));
@@ -785,7 +794,20 @@ assert.equal(await observedRetryDelay({ "retry-after": "2" }), 2_000);
 // ID-based fallback — otherwise they silently show only a "default" level.
 assert.deepEqual(inferReasoningEfforts("grok-4.5"), ["high", "max"]);
 assert.deepEqual(inferReasoningEfforts("gpt-5.4"), ["high", "max"]);
-assert.deepEqual(inferReasoningEfforts("claude-sonnet-4.6"), ["high", "max"]);
+// Claude 按代际推断：4.6 没有 xhigh，4.7 起五档；4.5 及更早仍走 budget，沿用通用两档。
+assert.deepEqual(inferReasoningEfforts("claude-sonnet-4.6"), ["low", "medium", "high", "max"]);
+assert.deepEqual(inferReasoningEfforts("claude-opus-4-7"), ["low", "medium", "high", "xhigh", "max"]);
+assert.deepEqual(inferReasoningEfforts("claude-opus-5-5"), ["low", "medium", "high", "xhigh", "max"]);
+assert.deepEqual(inferReasoningEfforts("anthropic/claude-opus-5.5"), ["low", "medium", "high", "xhigh", "max"]);
+assert.deepEqual(inferReasoningEfforts("claude-fable-5-2"), ["low", "medium", "high", "xhigh", "max"]);
+assert.deepEqual(inferReasoningEfforts("claude-haiku-5-5"), ["low", "medium", "high", "xhigh", "max"]);
+assert.deepEqual(inferReasoningEfforts("claude-haiku-4-5"), ["high", "max"]);
+// 拒绝关闭思考的 Claude 不提供 off；仍可关闭的 Opus 5 保留 off。
+assert.equal(thinkingLevelMapForModel("claude-opus-5-5").off, undefined);
+assert.equal(thinkingLevelMapForModel("claude-sonnet-5.5").off, undefined);
+assert.equal(thinkingLevelMapForModel("claude-fable-5-2").off, undefined);
+assert.equal(thinkingLevelMapForModel("claude-opus-5").off, "none");
+assert.equal(thinkingLevelMapForModel("claude-opus-5-5").xhigh, "xhigh");
 assert.deepEqual(inferReasoningEfforts("deepseek-v4-flash"), ["high", "max"]);
 assert.deepEqual(inferReasoningEfforts("deepseek-v4-pro"), ["high", "max"]);
 assert.deepEqual(inferReasoningEfforts("kimi-k3"), ["low", "high", "max"]);

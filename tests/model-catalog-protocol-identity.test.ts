@@ -23,7 +23,9 @@ const catalogSource = parse("src/ai/modelCatalog.ts");
 const providerSource = parse("src/ai/provider.ts");
 const names = ["modelCatalogCacheKey", "normalizeCatalogEndpoint", "readProviderCatalog", "catalogForSource", "restoreProviderCatalogs"];
 const selected: Array<[ts.SourceFile, ts.Node]> = names.map(name => [storeSource, declaration(storeSource, name)]);
-selected.push([catalogSource, declaration(catalogSource, "defaultModelsEndpoint")], [providerSource, declaration(providerSource, "providerProtocol")]);
+const rulesSource = parse("src/ai/providerRules.ts");
+selected.push([rulesSource, declaration(rulesSource, "defaultModelsEndpoint")], [providerSource, declaration(providerSource, "providerProtocol")], [providerSource, declaration(providerSource, "providerApiBackend")],
+  [rulesSource, declaration(rulesSource, "anthropicVersionedBaseUrl")], [rulesSource, declaration(rulesSource, "normalizeBaseUrl")]);
 
 // Take the real URL-selection statements from fetchModelCatalogSnapshot, not a
 // hand-written equivalent. Only protocol/endpoint declarations are admitted.
@@ -44,7 +46,7 @@ const calls = new Set([
   '/^(https?):\\/\\/([^/\\\\?#]*)([\\s\\S]*)$/iu.exec', "authority.lastIndexOf", "authority.slice", "hostAndPort.startsWith", "hostAndPort.indexOf", "hostAndPort.slice", "hostAndPort.slice(0, hostEnd).toLowerCase", "scheme!.toLowerCase",
   "modelCatalogCacheKey", "catalogForSource", "store.read", "store.read(cacheKey).catch", "store.read(providerId).catch",
   "providerIds.flatMap", "providerIds.map", "store.readMany", "store.readMany([...new Set(cacheKeys)]).catch", "entries.get", "Promise.all", "readProviderCatalog", "restored.filter",
-  "baseUrl.replace", '/\\/v1$/u.test', "providerProtocol", "defaultModelsEndpoint"
+  "baseUrl.replace", '/\\/v1$/u.test', "providerProtocol", "defaultModelsEndpoint", "providerApiBackend", "anthropicVersionedBaseUrl", "normalizeBaseUrl", "baseUrl.trim().replace", "baseUrl.trim"
 ]);
 for (const [file, node] of selected) {
   const visit = (child: ts.Node): void => {
@@ -59,7 +61,7 @@ for (const [file, node] of selected) {
   };
   visit(node);
 }
-const functions = selected.slice(0, names.length + 2).map(([file, node]) => node.getText(file).replace(/^export /u, ""));
+const functions = selected.slice(0, names.length + 5).map(([file, node]) => node.getText(file).replace(/^export /u, ""));
 const source = functions.join("\n") + `\nfunction requestEndpoint(request) {\n${endpointStatements.map(node => node.getText(catalogSource)).join("\n")}\nreturn endpoint;\n}\n({ ${names.join(", ")}, requestEndpoint });`;
 const compiled = ts.transpileModule(source, {
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None }, reportDiagnostics: true

@@ -218,3 +218,55 @@ test("imported Claude gateway config reaches the source-equivalent v1/messages e
   await settings.vercelModel.doGenerate({ prompt: [{ role: "user", content: [{ type: "text", text: "fixture request" }] }], maxOutputTokens: 16 });
   assert.equal(requested, "https://gateway.example/prefix/v1/messages");
 });
+
+test("Claude Code 的 AUTH_TOKEN 映射为 Bearer，自定义请求头保留，已带 /v1 的地址不重复追加", async t => {
+  const f = await fixture(t);
+  await f.write(".claude/settings.json", { model: "claude-gateway-model", env: { ANTHROPIC_AUTH_TOKEN: "gateway-token",
+    ANTHROPIC_BASE_URL: "https://gateway.example/anthropic/v1/", ANTHROPIC_CUSTOM_HEADERS: "X-Team: core\nX-Route: fast" } });
+  const [candidate] = await discoverConfigurationImports("claude", f.home);
+  assert.ok(candidate); assert.equal((await candidate.apply(f.workspace, f.store)).status, "imported");
+  const provider = (await f.store.load()).providers["imported-claude"]!;
+  assert.equal(provider.authMode, "bearer");
+  assert.equal(provider.baseUrl, "https://gateway.example/anthropic/v1");
+  assert.deepEqual(provider.headers, { "X-Team": "core", "X-Route": "fast" });
+});
+
+for (const [env, expected] of [
+  [{ ANTHROPIC_DEFAULT_SONNET_MODEL: "claude-sonnet-5-5" }, "claude-sonnet-5-5"],
+  [{}, undefined]
+] as const) {
+  test(`Claude Code 简写模型名${expected ? "按 ANTHROPIC_DEFAULT_SONNET_MODEL 解析" : "没有对应变量时跳过"}`, async t => {
+    const f = await fixture(t);
+    await f.write(".claude/settings.json", { model: "sonnet", env: { ANTHROPIC_API_KEY: "private-key", ...env } });
+    const [candidate] = await discoverConfigurationImports("claude", f.home);
+    assert.ok(candidate);
+    assert.equal((await candidate.apply(f.workspace, f.store)).status, expected ? "imported" : "skipped");
+    assert.equal((await f.store.load()).models["imported-claude"]?.model, expected);
+  });
+}
+
+test("Codex 的 http_headers、request_max_retries 与内置 ollama 按统一规则导入", async t => {
+  const f = await fixture(t);
+  await f.write(".codex/config.toml", `model = "relay-model"\nmodel_provider = "relay"\n[model_providers.relay]\nbase_url = "https://openrouter.ai/api/v1"\nenv_key = "RELAY_KEY"\nwire_api = "chat"\nrequest_max_retries = 2\nhttp_headers = { "X-Title" = "Biny" }\n`);
+  const [candidate] = await discoverConfigurationImports("codex", f.home);
+  assert.ok(candidate); assert.equal((await candidate.apply(f.workspace, f.store)).status, "imported");
+  const provider = (await f.store.load()).providers["imported-codex"]!;
+  assert.equal(provider.type, "openrouter", "端点与内置入口一致时使用内置类型");
+  assert.deepEqual(provider.headers, { "X-Title": "Biny" });
+  assert.equal(provider.retry?.maxAttempts, 3);
+  assert.equal(provider.apiBackend, "chat_completions");
+
+  const local = await fixture(t);
+  await local.write(".codex/config.toml", `model = "qwen3-coder"\nmodel_provider = "ollama"\n`);
+  const [ollama] = await discoverConfigurationImports("codex", local.home);
+  assert.ok(ollama); assert.equal((await ollama.apply(local.workspace, local.store)).status, "imported");
+  assert.equal((await local.store.load()).providers["imported-codex"]?.type, "ollama");
+  assert.equal((await local.store.load()).providers["imported-codex"]?.requiresApiKey, false);
+});
+
+test("Codex 的 query_params 在 Biny 没有等价配置，整项跳过而不是静默丢弃", async t => {
+  const f = await fixture(t);
+  await f.write(".codex/config.toml", `model = "azure-model"\nmodel_provider = "azure"\n[model_providers.azure]\nbase_url = "https://example.openai.azure.com/openai"\nenv_key = "AZURE_KEY"\nquery_params = { "api-version" = "2025-04-01-preview" }\n`);
+  const [candidate] = await discoverConfigurationImports("codex", f.home);
+  assert.ok(candidate); assert.equal((await candidate.apply(f.workspace, f.store)).status, "skipped");
+});

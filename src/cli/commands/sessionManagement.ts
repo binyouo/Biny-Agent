@@ -1,5 +1,5 @@
 import { planCommandSchemas } from "../../extensions/plan.js";
-import type { Command } from "commander";
+import { InvalidArgumentError, type Command } from "commander";
 import { connectOrSpawnRuntimeHost, connectRuntimeHost } from "../../runtime/RuntimeHost.js";
 import { resolveSessionFile, sessionIdFromFile } from "../../session/store.js";
 export function unwrapHostOperationResult(value: unknown): unknown {
@@ -34,15 +34,15 @@ export function registerSessionManagementCommands(program: Command, goal: Comman
     })());
   const plan = program.command("plan").description("Draft, start, inspect and supervise durable session plans");
   plan.command("schema").argument("<action>", "draft, start or update").option("--json", "print JSON")
-    .action((action: string) => {
+    .action((action: string) => wrap(async () => {
       if (!Object.hasOwn(planCommandSchemas, action)) throw new Error("Plan schema action must be draft, start or update.");
       console.log(JSON.stringify(planCommandSchemas[action as keyof typeof planCommandSchemas], null, 2));
-    });
+    })());
   for (const [action, command] of [["draft", "PlanDraft"], ["start", "PlanStart"], ["update", "PlanUpdate"]] as const) {
     plan.command(action).requiredOption("--input <json>", action === "start" ? "plan definition or {graphId, revision}" : action === "draft" ? "plan definition: {objective, nodes, constraints?, graphId?, revision?}" : "{graphId, action: add|replace|rework|stop|finish, ...action fields}")
       .option("--revision <number>", "observed plan revision; required for manual updates", value => {
         const revision = Number(value);
-        if (!Number.isSafeInteger(revision) || revision < 0) throw new Error("Plan revision must be a nonnegative safe integer.");
+        if (!Number.isSafeInteger(revision) || revision < 0) throw new InvalidArgumentError("Plan revision must be a nonnegative safe integer.");
         return revision;
       })
       .option("--session <id>", "defaults to the current foreground session or latest session").option("--json", "print JSON")

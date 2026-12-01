@@ -22,6 +22,8 @@ import { ensureAgentDirs } from "../session/store.js";
 import { createToolRegistry, ToolRegistry, type ToolCatalogDefinition } from "../tools/registry.js";
 import { getToolExposure, isToolModelVisible } from "../tools/exposure.js";
 import { createTodoTool } from "../tools/todo.js";
+import type { BrowserDecision } from "../agent/browserDecision.js";
+import { createPresentChoicesTool } from "../tools/presentChoices.js";
 import { createAskUserQuestionTool } from "../tools/askUserQuestion.js";
 import { UserInputRequests } from "./userInput.js";
 
@@ -116,7 +118,7 @@ export interface CommandRuntime {
   taskCommunication?: TaskCommunication;
   isTaskExecuting(taskRunId: string): boolean;
   userInput?: UserInputRequests;
-  setUserInputRun?(run?: { sessionId: string; runId: string }): void;
+  setUserInputRun?(run?: { sessionId: string; runId: string }, offer?: (decision: BrowserDecision) => void): void;
   setOwnerNotificationSink?(sink: ((notification: string) => Promise<void>) | undefined): void;
   extensionReport(section?: ExtensionSection): string;
   /** 扩展实时状态的快照；`/status` 等命令的卡片和文本报告共用。 */
@@ -1484,7 +1486,9 @@ async function initializeCommandRuntime(
     taskCommunication,
     userInput,
     setOwnerNotificationSink(sink) { ownerNotificationSink = sink; },
-    setUserInputRun(run) {
+    setUserInputRun(run, offer) {
+      toolRegistry.unregister("PresentChoices");
+      if (run && offer) toolRegistry.registerBuiltinTool(createPresentChoicesTool(offer));
       userInput.setRun(run);
       toolRegistry.unregister("AskUserQuestion");
       if (run) toolRegistry.registerBuiltinTool(createAskUserQuestionTool(userInput));

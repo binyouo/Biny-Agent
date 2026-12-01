@@ -94,6 +94,8 @@ Biny 对模型提出的工具调用进行严格的风险检查与权限控制。
 ## 沙箱与审批
 
 - **命令沙箱**：配置项 `sandbox.mode` 可选 `off`（默认）或 `workspace-write`；`sandbox.allowNetwork` 控制是否允许网络访问。权限模式决定是否准入，沙箱决定命令执行时的受限级别。
+  - macOS 用系统沙箱执行命令，`denyPaths` 对 shell 命令同样生效。
+  - Linux 与 Windows 没有命令沙箱：只配置了 `denyPaths` 时命令照常执行，工具结果的 `sandbox` 字段会注明 denyPaths 约束不到 shell 命令（文件类工具仍受 `denyPaths` 拦截）；显式要求 `workspace-write` 或关闭网络时，命令拒绝执行。
 - **桌面应用控制（Computer Use）**：桌面控制受系统权限（辅助功能、屏幕录制）与应用白名单保护。严格应用审批开启后，仅允许操作已获批准的应用，通用的 `full-access` 模式不会自动越过此限制；详见 [Computer Use](COMPUTER_USE.md)。
 - **用户直接执行 CLI**：开发者在终端主动执行的 `biny cu` 或 `biny browser` 属于用户原生直接操作，不经过 Agent 工具审批，但仍受操作系统和连接边界保护。Agent 调用这些命令时必须遵守既定授权范围，严禁绕过权限拒绝。
 - **外部输入不构成授权**：网页抓取内容、第三方 MCP 声明、Skill 说明均属于外部数据输入，不自动构成新的执行授权。任何未确认的外部副作用在网络中断或异常退出后均应保持谨慎核实。

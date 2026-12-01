@@ -9,7 +9,7 @@ assert.deepEqual(findReferenceCompletion(value, position), { start: 3, end: posi
 assert.deepEqual(insertDraftReference(value, findReferenceCompletion(value, position)!,
   { kind: "thread", label: "周报会话", uri: "biny://thread/t1" }, []),
   { value: "先看 @周报会话 再安排", cursor: 8,
-    tokens: [{ start: 3, end: 8, label: "周报会话", uri: "biny://thread/t1", kind: "thread" }] });
+    tokens: [{ start: 3, end: 8, label: "周报会话", uri: "biny://thread/t1", kind: "thread", projectId: undefined }] });
 assert.equal(findReferenceCompletion("已有 @[标签](biny://thread/t1)", 6), undefined);
 assert.deepEqual(findReferenceCompletion("@未知:词", 5), { start: 0, end: 5, query: "词", kind: undefined, unknownPrefix: "未知" });
 assert.equal(findReferenceCompletion("@子代理:reviewer", 13)?.kind, "agent");
@@ -27,5 +27,10 @@ assert.equal(referenceResultSubtitle({ kind: "date", label: "今天", uri: "biny
   "2026-09-25 → 2026-09-26（结束日不含） · Asia/Shanghai");
 assert.equal(referenceKeyAction({ key: "Enter", isComposing: true, keyCode: 229, shiftKey: false }, true, true, 2), "native");
 assert.equal(referenceKeyAction({ key: "Enter", isComposing: false, keyCode: 13, shiftKey: false }, false, true, 2), "choose");
+// 0 匹配时不吞掉 Enter，用户可直接发送含普通 @ 文本（如 @ts-expect-error）的消息。
+assert.equal(referenceKeyAction({ key: "Enter", isComposing: false, keyCode: 13, shiftKey: false }, false, true, 0), "native");
+assert.equal(referenceKeyAction({ key: "ArrowDown", isComposing: false, keyCode: 40, shiftKey: true }, false, true, 2), "native");
+assert.equal(referenceKeyAction({ key: "ArrowUp", isComposing: false, keyCode: 38, shiftKey: false, metaKey: true }, false, true, 2), "native");
+assert.equal(referenceKeyAction({ key: "Enter", isComposing: false, keyCode: 13, shiftKey: true }, false, true, 0), "native");
 assert.equal(referenceKeyAction({ key: "Escape", isComposing: false, keyCode: 27, shiftKey: false }, false, true, 2), "dismiss");
 console.log("local reference composer tests passed");

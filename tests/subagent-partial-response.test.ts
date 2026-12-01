@@ -17,6 +17,7 @@ import { workerSessionId } from "../src/runtime/WorkerSession.js";
 import { TurnStore } from "../src/session/turnStore.js";
 import { ToolRegistry } from "../src/tools/registry.js";
 import { readSessionEvents } from "../src/session/events.js";
+import { replaySessionEvents } from "../src/session/replay.js";
 import { sessionFilePath } from "../src/session/store.js";
 import type { ModelRequestMetrics } from "../src/agent/core/types.js";
 
@@ -187,9 +188,10 @@ for (const finish of ["stop", "length", "content_filter", undefined]) {
       const turns = new TurnStore(root, workerSessionId(execution.taskId));
       const saved = await turns.load();
       assert.ok(saved);
-      assert.equal(saved.messages.at(-1)?.role, "assistant");
       assert.equal((saved.facts as { status?: string }).status, "running");
       const before = await readSessionEvents(sessionFilePath(root, workerSessionId(execution.taskId)));
+      // 续跑从 worker 的 JSONL 重放，部分回复必须已经作为最后一条消息落盘。
+      assert.equal(replaySessionEvents(before).messages.at(-1)?.role, "assistant");
       assert.equal(before.some((event) => event.type === "turn_status" && event.status === "completed"), false);
       const resumed = runSubagentTask(options, "inspect", undefined, "read-only", undefined, { ...execution, resume: true });
       if (finish === "stop") assert.equal(await resumed, partial);

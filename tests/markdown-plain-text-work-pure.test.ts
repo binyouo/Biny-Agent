@@ -30,12 +30,17 @@ const expressionKinds = new Set([
   ts.SyntaxKind.Identifier, ts.SyntaxKind.StringLiteral, ts.SyntaxKind.ConditionalExpression,
   ts.SyntaxKind.CallExpression, ts.SyntaxKind.PropertyAccessExpression, ts.SyntaxKind.ArrowFunction,
   ts.SyntaxKind.ArrayLiteralExpression, ts.SyntaxKind.PrefixUnaryExpression, ts.SyntaxKind.ExclamationToken,
-  ts.SyntaxKind.EqualsGreaterThanToken, ts.SyntaxKind.QuestionToken, ts.SyntaxKind.ColonToken
+  ts.SyntaxKind.EqualsGreaterThanToken, ts.SyntaxKind.QuestionToken, ts.SyntaxKind.ColonToken,
+  ts.SyntaxKind.Block, ts.SyntaxKind.IfStatement, ts.SyntaxKind.ReturnStatement, ts.SyntaxKind.VariableStatement,
+  ts.SyntaxKind.VariableDeclarationList, ts.SyntaxKind.VariableDeclaration, ts.SyntaxKind.SpreadElement,
+  ts.SyntaxKind.BinaryExpression, ts.SyntaxKind.QuestionQuestionToken,
+  ts.SyntaxKind.ObjectLiteralExpression, ts.SyntaxKind.PropertyAssignment, ts.SyntaxKind.NumericLiteral
 ]);
 function validateExpression(node: ts.Node): void {
   assert.ok(expressionKinds.has(node.kind), `unexpected expression syntax ${ts.SyntaxKind[node.kind]}`);
-  if (ts.isIdentifier(node)) assert.ok(["markdown", "content", "christmasMarker", "replaceAll", "useMemo", "partitioned", "parseBlocks", "displayContent"].includes(node.text));
-  if (ts.isCallExpression(node)) assert.ok(["content.replaceAll", "useMemo", "parseBlocks"].includes(node.expression.getText(component)));
+  if (ts.isIdentifier(node)) assert.ok(["markdown", "content", "christmasMarker", "replaceAll", "useMemo", "partitioned", "parseBlocks", "displayContent",
+    "parsed", "streaming", "slice", "remend", "at", "linkMode"].includes(node.text));
+  if (ts.isCallExpression(node)) assert.ok(["content.replaceAll", "useMemo", "parseBlocks", "parsed.slice", "remend", "parsed.at"].includes(node.expression.getText(component)));
   ts.forEachChild(node, validateExpression);
 }
 const display = initializer("displayContent");
@@ -101,6 +106,8 @@ function harness(baseline = false) {
     String.prototype.replaceAll = function(...args) { replacements += 1; return originalReplaceAll.apply(this, args); };
     function render(content, markdown, partitioned) {
       const parseBlocks = componentParseBlocks;
+      const streaming = false;
+      const remend = (text) => text;
       const displayContent = ${displayCode};
       const blocks = ${blocksCode};
       return { display: displayContent, blocks, replacements };

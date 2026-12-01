@@ -123,6 +123,21 @@ try {
   assert.ok(updates.some((update) => update.event?.type === "run.completed" && update.event.sessionId === b.sessionId));
   assert.ok(updates.some((update) => update.event?.type === "run.cancelled" && update.event.sessionId === a.sessionId));
 
+  await client.focusSession(b.sessionId);
+  await manager.startDraft(project.id, "shared", true);
+  const draftStatus = await manager.runSlashCommand(project.id, undefined, "/status");
+  const draftId = /^Session: (.+)$/mu.exec(draftStatus.content)?.[1];
+  assert.ok(draftId);
+  assert.notEqual(draftId, b.sessionId, "draft command must not target the previously focused session");
+  const repeatedStatus = await manager.runSlashCommand(project.id, undefined, "/status");
+  assert.equal(/^Session: (.+)$/mu.exec(repeatedStatus.content)?.[1], draftId);
+  const firstPrompt = await manager.sendPrompt(project.id, undefined, "parallel-probe-M", []);
+  assert.equal(firstPrompt.sessionId, draftId, "first prompt must reuse the command's draft session");
+  await waitFor(() => responses.has("parallel-probe-M"));
+  finish("parallel-probe-M");
+  await waitFor(() => updates.some(update => update.event?.type === "run.completed" && update.event.runId === firstPrompt.runId)
+    && client.getSnapshot(draftId).state.kind === "idle");
+
   // 刷新必须覆盖所有驻留 Session，而不只是 primary。
   const transaction = new DesktopSettingsTransaction(state, manager);
   const before = await transaction.snapshot(project.id);
@@ -141,7 +156,7 @@ try {
   assert.equal(admissions.filter((result) => result.accepted).length, markers.length);
   assert.equal(admissions.filter((result) => !result.accepted).length, 0);
   const accepted = sessions.filter((_session, index) => admissions[index]?.accepted);
-  await waitFor(() => responses.size === markers.length + 2, () => ({ received: [...responses.keys()], states: accepted.map((session) => ({ sessionId: session.sessionId, state: client.getSnapshot(session.sessionId).state })) }));
+  await waitFor(() => responses.size === markers.length + 3, () => ({ received: [...responses.keys()], states: accepted.map((session) => ({ sessionId: session.sessionId, state: client.getSnapshot(session.sessionId).state })) }));
   assert.equal(client.runtimeSnapshots().filter((entry) => entry.snapshot.state.kind === "runs").length, markers.length);
   const duplicate = await client.submitRunForSession(accepted[0]!.sessionId, "same-session-cannot-overlap");
   assert.equal(duplicate.accepted, false, "同一 Session 不得并行两个 run");

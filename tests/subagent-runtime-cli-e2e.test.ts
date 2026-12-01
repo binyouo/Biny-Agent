@@ -8,6 +8,7 @@ import os from "node:os";
 import path from "node:path";
 import { configSchema, defaultConfig } from "../src/config/schema.js";
 import { saveConfig } from "../src/config/loader.js";
+import { currentProjectTrustMaterial, recordProjectTrust } from "../src/config/projectTrust.js";
 import { createInteractiveAgentHost } from "../src/runtime/InteractiveAgentRuntime.js";
 import { startRuntimeHost } from "../src/runtime/RuntimeHost.js";
 
@@ -26,6 +27,8 @@ test("CLI named worker selection survives Host persistence and executes the sele
       extensions: { ...defaultConfig.extensions, subagent: { enabled: true } },
       heartbeat: { ...defaultConfig.heartbeat, enabled: false }, checkpoints: { enabled: false }
     }));
+    // 项目子代理选择外部 acp runtime 时，.biny 内容需要工作区信任后才生效。
+    await recordProjectTrust(root, await currentProjectTrustMaterial(root, [".biny/agents"]));
     host = await startRuntimeHost(root, async (resourceRegistry) => await createInteractiveAgentHost(root, { resourceRegistry }), { createRuntime: async () => { throw new Error("Unexpected session runtime creation in this fixture."); } });
     const cli = path.resolve("src/cli/index.ts");
     const run = async (args: string[]) => (await promisify(execFile)(process.execPath, ["--import", import.meta.resolve("tsx"), cli, "task", ...args], { cwd: root, timeout: 10000 })).stdout;

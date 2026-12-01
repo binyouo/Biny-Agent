@@ -8,6 +8,7 @@ import type { DesktopMaskRecord, DesktopMaskRecordSummary } from "../src/desktop
 import { SettingsDraftContext, type SettingsDraftContextValue } from "../src/desktop/renderer/src/components/settings/SettingsDraftContext.js";
 import { privacyView, privacyDay } from "../src/desktop/renderer/src/components/settings/privacyViewData.js";
 import { privacyExcerpt } from "../src/desktop/renderer/src/components/settings/privacyExcerpt.js";
+import { PRIVACY_PREVIEW_PRESETS, previewPrivacyMask } from "../src/desktop/renderer/src/components/settings/privacyPreview.js";
 
 // 服务商品牌图标按需引用静态 SVG 资源；测试环境没有打包器，用加载钩子把资源换成占位模块。
 registerHooks({ load(url, context, next) {
@@ -157,4 +158,32 @@ test("records list filters, pages, inspects a request and returns without mutati
   assert.equal(refresh.textContent, "刷新");
   assert.equal(refresh.disabled, false);
   assert.equal(refresh.getAttribute("aria-busy"), "false");
+
+  // 透视滑幕支持键盘调节与自定义试测，且不修改持久化设置。
+  const slider = document.querySelector<HTMLElement>('.privacy-lens-divider[role="slider"]')!;
+  const beforeSplit = Number(slider.getAttribute("aria-valuenow"));
+  await act(async () => slider.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })));
+  assert.ok(Number(slider.getAttribute("aria-valuenow")) < beforeSplit);
+  await click(button("手机号与订单"));
+  assert.match(document.querySelector(".privacy-lens-hit-summary")!.textContent!, /命中 2 处/u);
+  await click(button("试测"));
+  const editor = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="输入文本试测脱敏规则"]')!;
+  assert.ok(editor);
+});
+
+test("live preview uses real redaction rules, skips placeholders, and preserves context boundaries", () => {
+  const [credentials, context, infra] = PRIVACY_PREVIEW_PRESETS;
+  const credResult = previewPrivacyMask(credentials!.text);
+  assert.deepEqual(credResult.hits.map(hit => hit.kind), ["API_KEY", "PASSWORD"]);
+  for (const hit of credResult.hits) assert.match(hit.masked, /^\{\{[A-Z0-9_]+_[a-z2-7]{8}\}\}$/u);
+
+  const ctxResult = previewPrivacyMask(context!.text);
+  assert.deepEqual(ctxResult.hits.map(hit => hit.kind), ["PHONE", "EMAIL"]);
+  assert.equal(ctxResult.hits.filter(hit => hit.kind === "PHONE").length, 1, "order number must remain untouched");
+
+  const infraResult = previewPrivacyMask(infra!.text);
+  assert.deepEqual(infraResult.hits.map(hit => hit.kind), ["USERNAME", "IP", "BUCKET"]);
+
+  const alreadyMasked = previewPrivacyMask("token={{API_KEY_abcd2345}}");
+  assert.equal(alreadyMasked.hits.length, 0);
 });

@@ -15,6 +15,7 @@ import { updateConfig, type AgentConfigStore } from "../../../config/store.js";
 import { computerListSchema, computerImageSchema, computerActionSchema, computerMirrorSchema, computerIpc, windowObserveSchema, windowTargetSchema, type ComputerDiagnostics, type ComputerStatus, type ComputerPreview } from "../../../computer/protocol.js";
 import { ComputerPreviewWindow } from "./ComputerPreviewWindow.js";
 import type { DesktopBrowserService } from "./DesktopBrowserService.js";
+import { createDesktopRemoteScreenHost, type AgentWindow } from "./remoteScreenHost.js";
 
 /** 授权引导用的浮层；停用服务时统一收掉。 */
 const guideOverlays = new Set<ComputerPermissionOverlay>();
@@ -57,6 +58,8 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
   let nativeSourceEpoch = 0;
   let computerFrame: ComputerPreview | undefined; let computerError: string | undefined; let computerShown = false;
   let computerLabel = "电脑"; let computerApp: { pid: number; name: string } | undefined;
+  // Biny 最近获准操作的窗口；手机「电脑」面板默认看它。10 分钟没有新操作就视为结束。
+  let agentWindow: (AgentWindow & { at: number }) | undefined;
   const sessionProjects = new Map<string, { projectId: string }>();
   const dismissed = new Map<string, number>();
   const dismissalKey = (id: string, sessionId?: string): string => JSON.stringify([id, sessionId ?? ""]);
@@ -99,6 +102,7 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
     await approvals.authorize({ bundleId: app.bundleId, appName: app.name });
     signal.throwIfAborted();
     computerApp = { pid: target.pid, name: app.name };
+    agentWindow = { pid: target.pid, windowId: target.windowId, label: app.name, at: Date.now() };
     return app.bundleId;
   }, authorizeLaunch: async (bundleId, signal) => {
     await approvalWrites; signal.throwIfAborted();
@@ -411,7 +415,11 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
       throw new Error("Unsupported computer method");
     } finally { if (binding && controller.status().owner !== session && sessionProjects.get(session) === binding) sessionProjects.delete(session); }
   });
-  return { controller, close: async () => {
+  const remoteScreen = createDesktopRemoteScreenHost(driver, () => {
+    if (closed || !agentWindow || controller.status().state === "disabled" || Date.now() - agentWindow.at > 600_000) return undefined;
+    return agentWindow;
+  });
+  return { controller, remoteScreen, close: async () => {
     closed = true; nativeSourceEpoch++; clearInterval(sourceTimer); for (const timer of pendingSources.values()) clearTimeout(timer); pendingSources.clear(); browser.attachPreviewActivity(undefined); sources.clear(); dismissed.clear(); sessionProjects.clear();
     // Abort input before destroying the preview; a failing surface must not keep control alive.
     const cleanup: Promise<unknown>[] = [controller.disable()];

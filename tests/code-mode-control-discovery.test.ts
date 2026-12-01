@@ -115,7 +115,7 @@ try {
       const facts = saved.facts as { toolDiscovery: { tools: string[] } };
       assert.ok(facts.toolDiscovery.tools.includes("AskUserQuestion"));
       assert.equal(Object.hasOwn(facts, "accountedToolCalls"), false, "new checkpoints do not persist obsolete call counts");
-      await turns.save(saved.prompt, saved.systemPrompt, saved.messages, saved.completedSteps,
+      await turns.save(saved.prompt, saved.systemPrompt, saved.completedSteps,
         { ...facts, accountedToolCalls: 512, maxRepeatedActionCount: 3, repeatedActions: [{ fingerprint: "a".repeat(64), count: 3 }],
           toolDiscovery: { ...facts.toolDiscovery, noProgressCount: 3 } },
         { ...saved.terminal!, stopReason: legacyStopReason }, saved.previousTerminals, saved.runtimeHighWater,

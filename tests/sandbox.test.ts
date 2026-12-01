@@ -39,9 +39,9 @@ async function testRuntimeBoundary(): Promise<void> {
     const coordinator = new ToolExecutionCoordinator({ workspaceRoot: root, config, recorder, toolRegistry: registry }, manager, () => {}, () => ({}));
     const bash = coordinator.createAgentTools().find((tool) => tool.name === "Bash")!;
     recorder.record({ type: "user_message", content: "Exercise command path restrictions." });
-    const denied = await bash.execute("denied", { command: "cat secrets/token" });
-    const details = denied.details as { exitCode?: number; error?: string; stdout?: string };
     if (process.platform === "darwin") {
+      const denied = await bash.execute("denied", { command: "cat secrets/token" });
+      const details = denied.details as { exitCode?: number; error?: string; stdout?: string };
       assert.equal(typeof details.exitCode, "number", JSON.stringify(denied));
       assert.notEqual(details.exitCode, 0);
       assert.equal(JSON.stringify(denied).includes("PRIVATE_SENTINEL"), false);
@@ -59,7 +59,12 @@ async function testRuntimeBoundary(): Promise<void> {
       assert.equal(output.content.includes("PRIVATE_SENTINEL"), false);
       await processes.stop(processId);
     } else {
-      assert.match(details.error ?? "", /Cannot enforce command sandbox restrictions/);
+      // 其他平台没有 shell 沙箱：denyPaths 只能约束文件类工具，命令照常执行且结果必须如实说明。
+      const disclosed = await bash.execute("disclosed", { command: "echo ordinary; exit 3" });
+      const details = disclosed.details as { exitCode?: number; stdout?: string; sandbox?: string };
+      assert.equal(details.exitCode, 3, JSON.stringify(disclosed));
+      assert.equal(details.stdout?.trim(), "ordinary");
+      assert.equal(details.sandbox, `not applied (denied paths cannot be enforced for shell commands on ${process.platform})`);
     }
     recorder.record({ type: "assistant_message", content: "Boundary checked." });
     await coordinator.waitForIdle();
@@ -128,8 +133,12 @@ function testOffAndUnsupportedPlatformsAreHonest(): void {
   assert.equal(off.command, "echo hi");
   assert.equal(typeof off.reason, "string");
 
+  // 显式要求的沙箱在无法强制的平台上拒绝执行。
   assert.throws(() => sandboxCommand("echo hi", "/ws", { mode: "workspace-write", allowNetwork: true }, { ...environment, platform: "linux" }), /Cannot enforce.*linux/);
-  assert.throws(() => sandboxCommand("echo hi", "/ws", { mode: "off", allowNetwork: true, denyPaths: [".env"] }, { ...environment, platform: "linux" }), /Cannot enforce.*linux/);
+  assert.throws(() => sandboxCommand("echo hi", "/ws", { mode: "off", allowNetwork: false, denyPaths: [".env"] }, { ...environment, platform: "win32" }), /Cannot enforce.*win32/);
+  // 只有 denyPaths 时命令照常执行，并说明 denyPaths 约束不到 shell。
+  const policyOnly = sandboxCommand("echo hi", "/ws", { mode: "off", allowNetwork: true, denyPaths: [".env"] }, { ...environment, platform: "linux" });
+  assert.deepEqual(policyOnly, { command: "echo hi", applied: false, reason: "denied paths cannot be enforced for shell commands on linux" });
   assert.equal(describeSandbox({ mode: "workspace-write", allowNetwork: true }, "linux"), "requested but unavailable on linux");
   assert.equal(describeSandbox({ mode: "workspace-write", allowNetwork: false }, "darwin"), "workspace-write, no network");
 }

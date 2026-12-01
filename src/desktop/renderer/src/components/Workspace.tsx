@@ -6,16 +6,14 @@
  */
 import { ProjectSuggestionBanner } from "../threadBrief/ProjectSuggestionBanner.js";
 import type { PermissionResult } from "../../../../permission/PermissionManager.js";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { ThinkingOrb } from "thinking-orbs";
-import type { DesktopProject, DesktopRuntimeError, DesktopRuntimeMutation, DesktopRuntimeProjection, DesktopPlanProjection, DesktopSessionLimits, DesktopSessionWriterConflict } from "../../../protocol.js";
+import type { DesktopRuntimeError, DesktopRuntimeMutation, DesktopRuntimeProjection, DesktopPlanProjection, DesktopSessionDocument, DesktopSessionLimits, DesktopSessionWriterConflict } from "../../../protocol.js";
 import type { AttachmentReference } from "../../../../attachments/store.js";
 import type { RecipeNotice, SkillExtractionCardState } from "../app/useDesktopEventBridge.js";
 import { hasSubmittedUserMessage } from "../chatModel.js";
 import type { TimelineTurn } from "../sessionTimeline.js";
-import { desktopWorktreeView } from "../worktreePresentation.js";
 import { Icon } from "./Icon.js";
-import { spawnTitleDeleteDust } from "./titleDust.js";
 import { GenerationErrorBanner } from "./chat/GenerationErrorBanner.js";
 import { MessageTimeline } from "./MessageTimeline.js";
 import { WidgetContext } from "./WidgetContext.js";
@@ -46,7 +44,6 @@ export interface PendingPrompt {
 interface WorkspaceProps {
   externalAgent?: boolean;
   onWidgetDraftPrompt?(text: string): void;
-  project?: DesktopProject;
   projectId?: string;
   sessionId?: string;
   sessionTitle?: string;
@@ -57,6 +54,8 @@ interface WorkspaceProps {
   runtimeProjection?: DesktopRuntimeProjection;
   planProjection?: DesktopPlanProjection;
   onOpenProject(): void;
+  modelSetupRequired?: boolean;
+  onOpenModelSettings?(): void;
   onPreviewFile(path: string): void;
   runtimePanelOpen: boolean;
   onRuntimePanelOpenChange(open: boolean): void;
@@ -92,13 +91,15 @@ interface WorkspaceProps {
   editInFlight?: { turnId: string; user: string; userMessageIndex?: number };
   /** 当前要展示的生成错误文本（由实时失败事件驱动）；空值 = 不展示。 */
   generationError?: string;
+  recovery?: DesktopSessionDocument["recovery"];
+  onResumeInterrupted?(): Promise<void>;
   onDismissGenerationError(): void;
   onCreateBranch(): Promise<void>;
-  onRollbackFiles(turn: TimelineTurn): void;
+  onRollbackFiles?(turn: TimelineTurn): void;
   onRuntimeError(error: unknown): void;
   onRuntimeMutation(operation: DesktopRuntimeMutation, payload: Record<string, unknown>): Promise<void>;
   onRuntimeRefresh(): Promise<void>;
-  /** 顶栏的项目/分支选择器胶囊（含菜单），由 App 装配；无项目时缺省。 */
+  /** 顶栏居中的项目/分支/工作树元信息（含菜单），由 App 装配；无项目时缺省。 */
   workspaceContext?: React.ReactNode;
   /** 右侧收起态的工具入口。 */
   inspectorRail?: React.ReactNode;
@@ -116,7 +117,6 @@ interface WorkspaceProps {
 
 export function Workspace({
   externalAgent = false,
-  project,
   projectId,
   sessionId,
   sessionTitle,
@@ -127,6 +127,8 @@ export function Workspace({
   runtimeProjection,
   planProjection,
   onOpenProject,
+  modelSetupRequired = false,
+  onOpenModelSettings,
   onPreviewFile,
   runtimePanelOpen,
   onRuntimePanelOpenChange,
@@ -155,6 +157,8 @@ export function Workspace({
   onEditRequest,
   editInFlight,
   generationError,
+  recovery,
+  onResumeInterrupted,
   onDismissGenerationError,
   onCreateBranch,
   onRollbackFiles,
@@ -184,12 +188,6 @@ export function Workspace({
   // 上限预警按会话 dismiss：换会话要重新提示，同会话点掉后不再打扰。
   const [limitBannerDismissedFor, setLimitBannerDismissedFor] = useState<string>();
   const showLimitBanner = Boolean(sessionLimits?.nearSizeLimit && sessionId && limitBannerDismissedFor !== sessionId);
-  // 标题栏底缘阴影仅在聊天区离开顶部时显示。
-  const [chatScrolled, setChatScrolled] = useState(false);
-  const selectedWorktree = sessionId === undefined
-    ? undefined
-    : runtimeProjection?.worktrees.find((worktree) => worktree.sessionId === sessionId);
-  const worktreeView = sessionIsolation === "worktree" ? desktopWorktreeView(selectedWorktree) : undefined;
   const hasConversation = (turns.length > 0 || streaming || compacting) && Boolean(projectId);
   const showHero = heroStart && !hasConversation && !loading;
   const { bodyRef, composerRef, heroRef, keepHero } = useChatStartTransition({ hero: showHero, projectId, sessionId, pendingPrompt });
@@ -201,43 +199,15 @@ export function Workspace({
     <WidgetContext.Provider value={widgetContext}><div className="workspace biny-workspace biny-workspace-chat">
       <div className={`biny-workspace-main${showHero ? " is-hero" : ""}`}>
         {runtimePanelOpen ? null : inspectorRail}
-        <header className={`biny-chat-toolbar${chatScrolled ? " is-scrolled" : ""}`}>
+        <header className="biny-chat-toolbar">
           <div className="biny-chat-drag-region">
-            {/* 顶栏：会话名截断展示（生成中呼吸 + 生成中的标题更新走删字+打字机 + 2×2 工作点阵）；
-              项目/分支胶囊与隔离工作树指示跟随标题排在同一行。标题组件按会话重建：
-              切换会话直接呈现新标题，不把旧标题「删字+重打」一遍，否则动画期间标题宽度
-              逐帧收缩/增长，会把右侧胶囊一直来回拉伸。 */}
-            {sessionTitle || !project ? (
-              <div className="biny-chat-title">
-                {sessionTitle ? (
-                  <ThreadTitleText key={sessionId} running={streaming} title={sessionTitle} />
-                ) : (
-                  <>
-                    <strong>Biny</strong>
-                    {!project ? <span>打开一个本地项目开始</span> : null}
-                  </>
-                )}
-                {/* 生成中的 2×2 工作点阵（working-dot-grid 原文，错相闪烁）。 */}
-                {streaming && sessionTitle ? (
-                  <span aria-hidden="true" className="working-dot-grid">
-                    <span /><span /><span /><span />
-                  </span>
-                ) : null}
+            {/* 居中元信息落在顶部软边缘的满强度区内，不画底色或描边，与虚化层融为一体。
+              会话名只在侧栏非展开态补出，展开时由侧栏选中行承担。 */}
+            {sessionTitle || workspaceContext ? (
+              <div className="biny-chat-meta">
+                {sessionTitle ? <div className="biny-chat-title" title={sessionTitle}>{sessionTitle}</div> : null}
+                {workspaceContext}
               </div>
-            ) : null}
-            {workspaceContext}
-            {worktreeView ? (
-              <button
-                aria-label={`隔离工作树：${worktreeView.label}。${worktreeView.detail}`}
-                className={`biny-worktree-indicator is-${worktreeView.tone}`}
-                onClick={() => onRuntimePanelOpenChange(true)}
-                title={`${worktreeView.label}：${worktreeView.detail}`}
-                type="button"
-              >
-                <Icon name="folder-open" size={13} />
-                <span>隔离工作树</span>
-                <small>{worktreeView.label}</small>
-              </button>
             ) : null}
           </div>
         </header>
@@ -264,8 +234,14 @@ export function Workspace({
             </div>
           ) : null}
           {loading ? <LoadingState /> : hasConversation && projectId ? (
-            <ChatScroll followBottom={compactionState?.status === "pending"} onScrolledChange={setChatScrolled} sessionId={sessionId} streaming={streaming || compacting}>
+            <ChatScroll
+              followBottom={compactionState?.status === "pending"}
+              scrollTrigger={visiblePendingPrompt?.id ?? turns.at(-1)?.userMessageId}
+              sessionId={sessionId}
+              streaming={streaming || compacting}
+            >
               <MessageTimeline
+                localDecisions
                 externalAgent={externalAgent}
                 compacting={compacting}
                 sessionId={sessionId}
@@ -291,14 +267,29 @@ export function Workspace({
                 thinking={streaming || thinking}
                 projectId={projectId}
                 turns={turns}
+                recovery={recovery}
+                onResume={onResumeInterrupted}
               />
             </ChatScroll>
           ) : showHero ? null : (
-            <div className="biny-chat-empty"><Icon name="message" size={20} /><span>开始一段新的对话</span></div>
+            <div className="biny-chat-empty">
+              <Icon name="message" size={20} />
+              <span>{projectId ? "开始一段新的对话" : "先打开一个项目，即可开始对话"}</span>
+              {!projectId ? <button className="settings-action settings-primary-button" onClick={onOpenProject} type="button">打开项目…</button> : null}
+            </div>
           )}
           {showHero || keepHero ? (
             <ChatHero ref={heroRef} leaving={!showHero}>
-              {showHero && !running && !visiblePendingPrompt && !writerConflict && !runtimeError && onSendActivitySuggestion
+              {showHero && !projectId ? (
+                <div className="biny-hero-actions biny-hero-fade">
+                  <button className="settings-action settings-primary-button" onClick={onOpenProject} type="button">打开项目…</button>
+                </div>
+              ) : showHero && modelSetupRequired && onOpenModelSettings ? (
+                <div className="biny-hero-actions biny-hero-fade">
+                  <button className="settings-action settings-primary-button" onClick={onOpenModelSettings} type="button">配置模型供应商…</button>
+                </div>
+              ) : null}
+              {showHero && projectId && !running && !visiblePendingPrompt && !writerConflict && !runtimeError && onSendActivitySuggestion
                 ? <ActivitySuggestions onSend={onSendActivitySuggestion} onError={onRuntimeError} /> : null}
             </ChatHero>
           ) : null}
@@ -353,173 +344,4 @@ function generationErrorWithToolCause(error: string, turn: TimelineTurn | undefi
 
 function LoadingState(): React.JSX.Element {
   return <div className="biny-status-state" role="status"><ThinkingOrb aria-label="正在恢复会话" className="thinking-orb" size={20} state="connecting" theme="auto" /><span>正在恢复会话…</span></div>;
-}
-
-/* ---- 标题打字机 ----
- * 生成中先进入 thinking 呼吸（thread-title-thinking，标题栏内禁用扫光改用呼吸）；
- * 生成中的标题更新走「删字 → 打字」两段打字机：删字 85ms/字符 easeInQuart、打字 95ms/字符
- * easeOutQuart，光标带 shrink/grow 拖尾（.thread-title-caret.trail-*），思考态最短保持 500ms；
- * 删除的字符在标题右缘显示喷尘粒动画（titleDust.ts）。
- * 动画只在生成中播放；非生成中的标题变化（切会话等）直接同步，见下方标题变化 effect。 */
-
-const CHAR_DELETE_DELAY = 85;
-const CHAR_TYPE_DELAY = 95;
-const THINKING_MIN_DURATION = 500;
-
-const easeInQuart = (t: number): number => t * t * t * t;
-const easeOutQuart = (t: number): number => 1 - Math.pow(1 - t, 4);
-
-type TitlePhase = "idle" | "thinking" | "deleting" | "typing";
-
-function ThreadTitleText({ running, title }: { running: boolean; title: string }): React.JSX.Element {
-  const [displayText, setDisplayText] = useState(title);
-  const [phase, setPhase] = useState<TitlePhase>("idle");
-  const [caretVisible, setCaretVisible] = useState(false);
-  const [trailDirection, setTrailDirection] = useState<"shrink" | "grow" | null>(null);
-  const [caretPosition, setCaretPosition] = useState(0);
-  const animationFrameRef = useRef<number | undefined>(undefined);
-  const containerRef = useRef<HTMLSpanElement>(null);
-  const textRef = useRef<HTMLSpanElement>(null);
-  const thinkStartRef = useRef(0);
-  const pendingTitleRef = useRef<string | null>(null);
-  // 打字机闭包需要读「当前已展示文本」；动画结束接续队列时用它而不是 state。
-  const displayTextRef = useRef(title);
-  useEffect(() => {
-    displayTextRef.current = displayText;
-  }, [displayText]);
-
-  useEffect(() => {
-    if (running && phase === "idle") {
-      setPhase("thinking");
-      thinkStartRef.current = Date.now();
-    }
-  }, [running, phase]);
-
-  // 光标贴在当前文本右缘（原文：textRef.offsetLeft + offsetWidth）。
-  useLayoutEffect(() => {
-    if (textRef.current && caretVisible) {
-      setCaretPosition(textRef.current.offsetLeft + textRef.current.offsetWidth);
-    }
-  }, [displayText, caretVisible]);
-
-  useEffect(() => () => {
-    if (animationFrameRef.current !== undefined) cancelAnimationFrame(animationFrameRef.current);
-  }, []);
-
-  const animateTypewriter = (fromText: string, toText: string, onComplete: () => void): void => {
-    const deleteLength = fromText.length;
-    const typeLength = toText.length;
-    const totalDeleteTime = deleteLength * CHAR_DELETE_DELAY;
-    const totalTypeTime = typeLength * CHAR_TYPE_DELAY;
-    let startTime: number | null = null;
-    let currentPhase: "deleting" | "typing" = "deleting";
-    let lastCharsToShow = fromText.length;
-    setCaretVisible(true);
-    setTrailDirection("shrink");
-    const animate = (timestamp: number): void => {
-      if (startTime === null) startTime = timestamp;
-      const elapsed = timestamp - startTime;
-      if (currentPhase === "deleting") {
-        const progress = Math.min(elapsed / totalDeleteTime, 1);
-        const charsToShow = Math.round(deleteLength * (1 - easeInQuart(progress)));
-        if (charsToShow !== lastCharsToShow) {
-          // 删掉的字符喷尘粒（幽灵文本 + 尘点，原文 spawnTitleDeleteDust）。
-          if (textRef.current && containerRef.current) {
-            spawnTitleDeleteDust(textRef.current, containerRef.current, fromText.slice(charsToShow, lastCharsToShow));
-          }
-          lastCharsToShow = charsToShow;
-          setDisplayText(fromText.slice(0, charsToShow));
-        }
-        if (progress >= 1) {
-          currentPhase = "typing";
-          startTime = timestamp;
-          lastCharsToShow = 0;
-          setPhase("typing");
-          setTrailDirection("grow");
-        }
-      } else {
-        const progress = Math.min(elapsed / totalTypeTime, 1);
-        const charsToShow = Math.round(typeLength * easeOutQuart(progress));
-        if (charsToShow !== lastCharsToShow) {
-          lastCharsToShow = charsToShow;
-          setDisplayText(toText.slice(0, charsToShow));
-        }
-        if (progress >= 1) {
-          setCaretVisible(false);
-          setTrailDirection(null);
-          onComplete();
-          return;
-        }
-      }
-      animationFrameRef.current = requestAnimationFrame(animate);
-    };
-    animationFrameRef.current = requestAnimationFrame(animate);
-  };
-
-  // 打字机收尾：有排队标题就链式再来一轮，否则回到 idle。
-  const finishTypewriter = (): void => {
-    const queued = pendingTitleRef.current;
-    if (queued !== null && queued !== displayTextRef.current) {
-      pendingTitleRef.current = null;
-      setPhase("deleting");
-      animateTypewriter(displayTextRef.current, queued, finishTypewriter);
-      return;
-    }
-    pendingTitleRef.current = null;
-    setPhase("idle");
-  };
-
-  // 标题变化：生成中的更新走打字机；非生成中的变化（切换会话、流结束后迟到的标题事件）
-  // 直接同步展示。动画期间标题宽度逐帧收缩/增长，会把同一行的项目胶囊一直来回拉伸，
-  // 因此 idle 态一律不播，若还有动画在播也一并取消。
-  useEffect(() => {
-    if (title === displayTextRef.current || pendingTitleRef.current === title) return;
-    if (!running) {
-      if (animationFrameRef.current !== undefined) {
-        cancelAnimationFrame(animationFrameRef.current);
-        animationFrameRef.current = undefined;
-      }
-      pendingTitleRef.current = null;
-      setCaretVisible(false);
-      setTrailDirection(null);
-      setPhase("idle");
-      setDisplayText(title);
-      return;
-    }
-    pendingTitleRef.current = title;
-    if (phase === "deleting" || phase === "typing") return;
-    const elapsed = phase === "thinking" ? Date.now() - thinkStartRef.current : THINKING_MIN_DURATION;
-    const timer = window.setTimeout(() => {
-      const target = pendingTitleRef.current;
-      pendingTitleRef.current = null;
-      if (target === null || target === displayTextRef.current) {
-        setPhase("idle");
-        return;
-      }
-      setPhase("deleting");
-      animateTypewriter(displayTextRef.current, target, finishTypewriter);
-    }, Math.max(0, THINKING_MIN_DURATION - elapsed));
-    return () => window.clearTimeout(timer);
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- 只对标题与生成状态变化触发；展示文本与 phase 经 ref/动画状态读取
-  }, [title, running]);
-
-  // 结束生成且没有待处理标题时退出呼吸。
-  useEffect(() => {
-    if (!running && pendingTitleRef.current === null && phase === "thinking") setPhase("idle");
-  }, [running, phase]);
-
-  return (
-    <span
-      className={`biny-thread-title${phase === "thinking" ? " thread-title-thinking" : ""}`}
-      ref={containerRef}
-    >
-      <span className="biny-thread-title-text" ref={textRef}>{displayText || "\u200B"}</span>
-      {caretVisible ? (
-        <span
-          className={`thread-title-caret${trailDirection === "shrink" ? " trail-shrink" : ""}${trailDirection === "grow" ? " trail-grow" : ""}`}
-          style={{ transform: `translateX(${String(caretPosition)}px)` }}
-        />
-      ) : null}
-    </span>
-  );
 }

@@ -7,6 +7,8 @@
  */
 import { lookupModelMetadata } from "../../../ai/modelMetadata.js";
 import { providerDefinition } from "../../../ai/provider.js";
+import { accessConnectionAlias, providerAccessPath } from "../../../ai/providerAccess.js";
+import { endpointIdentity } from "../../../ai/providerRules.js";
 import { resolveProviderRequestRoute } from "../../../llm/providerRequest.js";
 import type { ModelProvider } from "../../../config/schema.js";
 import type { DesktopModelConfigurationInput, DesktopModelLoginProvider } from "../../protocol.js";
@@ -58,14 +60,11 @@ export interface ProviderCatalogItem {
   apiKeyUrl?: string;
 }
 
+/** 目录条目只补界面信息；入口 id、类型、名称、端点、协议与密钥链接取自共享入口表。 */
 interface ApiProviderDefinition {
   id: string;
-  value: DesktopModelConfigurationInput["providerType"];
-  label: string;
   description: string;
   badge?: string;
-  baseUrl: string;
-  requiresApiKey: boolean;
   modelsRequiresApiKey?: boolean;
   iconTone: string;
   modelId: string;
@@ -77,56 +76,48 @@ interface ApiProviderDefinition {
   maxInputTokens?: number;
   maxOutputTokens?: number;
   thinkingLevelMap?: DesktopModelConfigurationInput["thinkingLevelMap"];
-  protocol?: DesktopModelConfigurationInput["protocol"];
-  apiKeyUrl?: string;
 }
 
+/**
+ * 首个模型的展示值按统一优先级取：models.dev 元数据优先，目录种子只在元数据缺失时补齐。
+ * 显式声明的档位映射是协议参数而不是元数据，种子给出时保留。
+ */
 function apiProvider(definition: ApiProviderDefinition): ProviderCatalogItem {
-  const {
-    modelId,
-    modelDisplayName,
-    supportsThinking,
-    supportsVision,
-    supportsAudio,
-    contextWindow,
-    maxInputTokens,
-    maxOutputTokens,
-    thinkingLevelMap,
-    apiKeyUrl,
-    ...provider
-  } = definition;
-  const metadata = lookupModelMetadata(provider.value, modelId, provider.baseUrl);
-  const resolvedContextWindow = contextWindow ?? metadata?.contextWindow;
+  const { modelId, modelDisplayName, supportsThinking, supportsVision, supportsAudio, contextWindow, maxInputTokens, maxOutputTokens, thinkingLevelMap, id, ...provider } = definition;
+  const access = providerAccessPath(id);
+  if (!access) throw new Error(`Provider catalog entry ${id} has no access path.`);
+  const metadata = modelId ? lookupModelMetadata(access.type, modelId, access.baseUrl) : undefined;
+  const resolvedContextWindow = metadata?.contextWindow ?? contextWindow;
   return {
     ...provider,
+    id,
+    value: access.type,
+    label: access.label,
+    baseUrl: access.baseUrl,
+    protocol: access.protocol,
+    requiresApiKey: access.requiresApiKey,
     connectionMode: "api",
     models: modelId ? [{
       id: modelId,
       displayName: modelDisplayName,
-      supportsThinking,
-      supportsVision,
+      supportsThinking: metadata?.capabilities.reasoning ?? supportsThinking,
+      supportsVision: metadata?.capabilities.vision ?? supportsVision,
       supportsAudio,
       contextWindow: resolvedContextWindow,
       contextWindowIsFallback: resolvedContextWindow === undefined,
-      maxInputTokens: maxInputTokens ?? metadata?.maxInputTokens,
-      maxOutputTokens: maxOutputTokens ?? metadata?.maxOutputTokens,
-      thinkingLevelMap
+      maxInputTokens: metadata?.maxInputTokens ?? maxInputTokens,
+      maxOutputTokens: metadata?.maxOutputTokens ?? maxOutputTokens,
+      thinkingLevelMap: thinkingLevelMap ?? metadata?.thinkingLevelMap
     }] : [],
-    apiKeyUrl: apiKeyUrl ?? providerApiKeyUrl(definition.id)
+    apiKeyUrl: access.apiKeyUrl
   };
 }
 
-function providerApiKeyUrl(providerId: string): string | undefined {
-  const urls: Record<string, string | undefined> = {
-    deepseek: "https://platform.deepseek.com/api_keys",
-    moonshot: "https://platform.moonshot.cn/console/api-keys",
-    anthropic: "https://platform.claude.com/settings/keys",
-    openai: "https://platform.openai.com/api-keys",
-    google: "https://aistudio.google.com/app/apikey",
-    openrouter: "https://openrouter.ai/settings/keys",
-    qwen: "https://bailian.console.aliyun.com/?tab=model#/api-key"
-  };
-  return urls[providerId];
+/** 目录里 API 入口以外的条目（登录、自定义、ACP）同样从入口表取名称与端点。 */
+function accessFacts(id: string): { value: string; label: string; baseUrl: string; requiresApiKey: boolean } {
+  const access = providerAccessPath(id);
+  if (!access) throw new Error(`Provider catalog entry ${id} has no access path.`);
+  return { value: access.type, label: access.label, baseUrl: access.baseUrl, requiresApiKey: access.requiresApiKey };
 }
 
 export const providerCatalog: ProviderCatalogItem[] = [
@@ -144,27 +135,21 @@ export const providerCatalog: ProviderCatalogItem[] = [
     connectionMode: "acp", baseUrl: "", requiresApiKey: false, iconTone: "compatible", models: [] })),
   {
     id: "claude-code",
-    value: "claude-subscription",
-    label: "Claude Code",
+    ...accessFacts("claude-code"),
     description: "Claude Pro / Max 订阅账号登录。",
     badge: "账号",
     connectionMode: "login",
     loginProvider: "claude-code",
-    baseUrl: "https://api.anthropic.com",
-    requiresApiKey: false,
     iconTone: "anthropic",
     models: []
   },
   {
     id: "openai-codex",
-    value: "openai-codex",
-    label: "OpenAI Codex",
+    ...accessFacts("openai-codex"),
     description: "ChatGPT Plus / Pro 订阅账号登录。",
     badge: "账号",
     connectionMode: "login",
     loginProvider: "openai-codex",
-    baseUrl: "https://chatgpt.com/backend-api/codex",
-    requiresApiKey: false,
     iconTone: "openai",
     models: openAiCodexCatalogModels.map((model) => ({
       id: model.id,
@@ -175,20 +160,20 @@ export const providerCatalog: ProviderCatalogItem[] = [
       contextWindowIsFallback: model.contextWindow === undefined
     }))
   },
-  apiProvider({ id: "anthropic", value: "anthropic", label: "Anthropic", description: "Anthropic 官方接入，Claude 系列模型。", baseUrl: "https://api.anthropic.com", requiresApiKey: true, iconTone: "anthropic", modelId: "claude-sonnet-4-5", modelDisplayName: "Claude Sonnet 4.5", supportsThinking: true, supportsVision: true }),
-  apiProvider({ id: "openai", value: "openai", label: "OpenAI", description: "OpenAI 官方接入，GPT 系列模型。", baseUrl: "https://api.openai.com/v1", requiresApiKey: true, iconTone: "openai", modelId: "gpt-5.2", modelDisplayName: "GPT-5.2", supportsThinking: true, supportsVision: true }),
-  apiProvider({ id: "google", value: "gemini", label: "Google Gemini", description: "Google AI Studio 接入，Gemini 系列模型。", baseUrl: "https://generativelanguage.googleapis.com/v1beta/openai", requiresApiKey: true, iconTone: "gemini", modelId: "gemini-3.5-flash", modelDisplayName: "Gemini 3.5 Flash", supportsThinking: false, supportsVision: true }),
-  apiProvider({ id: "deepseek", value: "deepseek", label: "DeepSeek", description: "DeepSeek 官方接入。", baseUrl: "https://api.deepseek.com", requiresApiKey: true, iconTone: "deepseek", modelId: "deepseek-v4-flash", modelDisplayName: "DeepSeek V4 Flash", supportsThinking: true, contextWindow: 1_000_000, thinkingLevelMap: { off: "none", high: "high", max: "max" } }),
-  apiProvider({ id: "moonshot", value: "kimi", label: "Moonshot", description: "月之暗面官方接入，Kimi 系列模型。", baseUrl: "https://api.moonshot.ai/v1", requiresApiKey: true, iconTone: "moonshot", modelId: "kimi-k3", modelDisplayName: "Kimi K3", supportsThinking: true }),
-  apiProvider({ id: "kimi-coding-plan", value: "kimi", label: "Kimi Coding Plan", description: "Kimi For Coding 订阅 · Anthropic 兼容。", badge: "订阅", baseUrl: "https://api.kimi.com/coding/", requiresApiKey: true, iconTone: "moonshot", modelId: "k3-256k", modelDisplayName: "Kimi K3 256K", supportsThinking: true, protocol: "anthropic" }),
-  apiProvider({ id: "zhipu", value: "openai-compatible", label: "智谱（国内）", description: "智谱开放平台普通 API · open.bigmodel.cn。", baseUrl: "https://open.bigmodel.cn/api/paas/v4", requiresApiKey: true, iconTone: "zai", modelId: "glm-5.2", modelDisplayName: "GLM-5.2", supportsThinking: true }),
-  apiProvider({ id: "zhipu-coding-plan", value: "openai-compatible", label: "智谱 Coding Plan（国内）", description: "智谱国内编程套餐专用接口 · open.bigmodel.cn。", badge: "订阅", baseUrl: "https://open.bigmodel.cn/api/coding/paas/v4", requiresApiKey: true, iconTone: "zai", modelId: "glm-5.2", modelDisplayName: "GLM-5.2", supportsThinking: true }),
-  apiProvider({ id: "zai", value: "zai", label: "Z.AI（国际）", description: "智谱国际站普通 API · api.z.ai。", baseUrl: "https://api.z.ai/api/paas/v4", requiresApiKey: true, iconTone: "zai", modelId: "glm-5.2", modelDisplayName: "GLM-5.2", supportsThinking: true }),
-  apiProvider({ id: "zai-coding-plan", value: "openai-compatible", label: "Z.AI Coding Plan（国际）", description: "智谱国际站编程套餐专用接口 · api.z.ai。", badge: "订阅", baseUrl: "https://api.z.ai/api/coding/paas/v4", requiresApiKey: true, iconTone: "zai", modelId: "glm-5.2", modelDisplayName: "GLM-5.2", supportsThinking: true }),
-  apiProvider({ id: "qwen", value: "qwen", label: "Qwen", description: "阿里云百炼接入，通义千问系列模型。", baseUrl: "https://dashscope.aliyuncs.com/compatible-mode/v1", requiresApiKey: true, iconTone: "qwen", modelId: "qwen3.5-plus", modelDisplayName: "Qwen 3.5 Plus", supportsThinking: true }),
-  apiProvider({ id: "openrouter", value: "openrouter", label: "OpenRouter", description: "一个密钥接入各大模型厂商。", badge: "聚合", baseUrl: "https://openrouter.ai/api/v1", requiresApiKey: true, iconTone: "openrouter", modelId: "openrouter/auto", modelDisplayName: "OpenRouter Auto", supportsThinking: true }),
-  apiProvider({ id: "ollama", value: "ollama", label: "Ollama", description: "本机运行 · 离线可用。", badge: "本地", baseUrl: "http://127.0.0.1:11434/v1", requiresApiKey: false, iconTone: "ollama", modelId: "llama3.2", modelDisplayName: "Llama 3.2", supportsThinking: false }),
-  apiProvider({ id: "openai-compatible", value: "openai-compatible", label: "自定义 OpenAI 兼容接口", description: "中转站、代理服务或自部署网关。", badge: "自定义", baseUrl: "", requiresApiKey: true, iconTone: "compatible", modelId: "", modelDisplayName: "", supportsThinking: false })
+  apiProvider({ id: "anthropic", description: "Anthropic 官方接入，Claude 系列模型。", iconTone: "anthropic", modelId: "claude-sonnet-4-5", modelDisplayName: "Claude Sonnet 4.5", supportsThinking: true, supportsVision: true }),
+  apiProvider({ id: "openai", description: "OpenAI 官方接入，GPT 系列模型。", iconTone: "openai", modelId: "gpt-5.2", modelDisplayName: "GPT-5.2", supportsThinking: true, supportsVision: true }),
+  apiProvider({ id: "google", description: "Google AI Studio 接入，Gemini 系列模型。", iconTone: "gemini", modelId: "gemini-3.5-flash", modelDisplayName: "Gemini 3.5 Flash", supportsThinking: false, supportsVision: true }),
+  apiProvider({ id: "deepseek", description: "DeepSeek 官方接入。", iconTone: "deepseek", modelId: "deepseek-v4-flash", modelDisplayName: "DeepSeek V4 Flash", supportsThinking: true, contextWindow: 1_000_000, thinkingLevelMap: { off: "none", high: "high", max: "max" } }),
+  apiProvider({ id: "moonshot", description: "月之暗面官方接入，Kimi 系列模型。", iconTone: "moonshot", modelId: "kimi-k3", modelDisplayName: "Kimi K3", supportsThinking: true }),
+  apiProvider({ id: "kimi-coding-plan", description: "Kimi For Coding 订阅 · Anthropic 兼容。", badge: "订阅", iconTone: "moonshot", modelId: "k3-256k", modelDisplayName: "Kimi K3 256K", supportsThinking: true }),
+  apiProvider({ id: "zhipu", description: "智谱开放平台普通 API · open.bigmodel.cn。", iconTone: "zai", modelId: "glm-5.2", modelDisplayName: "GLM-5.2", supportsThinking: true }),
+  apiProvider({ id: "zhipu-coding-plan", description: "智谱国内编程套餐专用接口 · open.bigmodel.cn。", badge: "订阅", iconTone: "zai", modelId: "glm-5.2", modelDisplayName: "GLM-5.2", supportsThinking: true }),
+  apiProvider({ id: "zai", description: "智谱国际站普通 API · api.z.ai。", iconTone: "zai", modelId: "glm-5.2", modelDisplayName: "GLM-5.2", supportsThinking: true }),
+  apiProvider({ id: "zai-coding-plan", description: "智谱国际站编程套餐专用接口 · api.z.ai。", badge: "订阅", iconTone: "zai", modelId: "glm-5.2", modelDisplayName: "GLM-5.2", supportsThinking: true }),
+  apiProvider({ id: "qwen", description: "阿里云百炼接入，通义千问系列模型。", iconTone: "qwen", modelId: "qwen3.5-plus", modelDisplayName: "Qwen 3.5 Plus", supportsThinking: true }),
+  apiProvider({ id: "openrouter", description: "一个密钥接入各大模型厂商。", badge: "聚合", iconTone: "openrouter", modelId: "openrouter/auto", modelDisplayName: "OpenRouter Auto", supportsThinking: true }),
+  apiProvider({ id: "ollama", description: "本机运行 · 离线可用。", badge: "本地", iconTone: "ollama", modelId: "llama3.2", modelDisplayName: "Llama 3.2", supportsThinking: false }),
+  { id: "openai-compatible", value: "openai-compatible", label: "自定义 OpenAI 兼容接口", description: "中转站、代理服务或自部署网关。", badge: "自定义", connectionMode: "api", baseUrl: "", requiresApiKey: true, iconTone: "compatible", models: [] }
 ];
 
 type ProviderOption = ProviderCatalogItem;
@@ -271,7 +256,8 @@ export function apiFormatOptionsForConnection(
   protocol?: string,
   baseUrl?: string
 ): ApiFormatOption[] {
-  if (providerType === "anthropic") return [apiFormatOption("anthropic_messages")];
+  if (providerType === "anthropic" || providerType === "claude-subscription") return [apiFormatOption("anthropic_messages")];
+  if (providerType === "openai-codex") return [apiFormatOption("responses")];
   if (providerType === "gemini") return [chatCompletionsFormat, apiFormatOption("google_generative_ai")];
   if (providerType === "openai-compatible" && !baseUrl) return apiFormatOptions;
   if (protocol === "anthropic") return [apiFormatOption("anthropic_messages"), chatCompletionsFormat, apiFormatOption("responses")];
@@ -298,9 +284,10 @@ export function recommendedApiFormat(providerType: ModelProvider, protocol?: "an
 
 export function providerAliasFor(option: ProviderOption, baseUrl: string): string {
   if (option.value === "acp") return option.id ?? "custom-acp";
+  // 内置入口：主入口沿用类型名，其余入口用入口 id，同类型的多个入口不会互相覆盖（见 ai/providerAccess.ts）。
+  const access = providerAccessPath(option.id);
+  if (access) return accessConnectionAlias(access);
   if (option.value !== "openai-compatible") return option.value;
-  // 同一站点的普通 API 与订阅共用域名，内置入口必须用独立别名，避免保存时互相覆盖。
-  if (option.id !== "openai-compatible" && option.id !== "custom") return option.id;
   try {
     const hostname = new URL(baseUrl).hostname.replace(/[^a-z0-9]+/gi, "-").replace(/^-|-$/g, "");
     return hostname || "custom";
@@ -319,7 +306,7 @@ export function modelAliasFor(providerAlias: string, model: string): string {
 }
 
 function normalizedEndpoint(url: string | undefined): string {
-  return (url ?? "").trim().replace(/\/+$/u, "").toLowerCase();
+  return endpointIdentity(url);
 }
 
 /** 按完整端点识别已保存连接；共享协议类型和域名都不能区分普通 API 与订阅。 */
@@ -336,7 +323,9 @@ export function catalogForConnection(
   }
   const byAlias = sameType.filter((item) => providerAliasFor(item, item.baseUrl) === connection.provider);
   if (byAlias.length === 1) return byAlias[0];
-  return sameType.length === 1 ? sameType[0] : undefined;
+  // 「自定义兼容接口」是新建连接的模板，不能作为唯一同类型条目认领未知连接。
+  const identities = sameType.filter((item) => item.id !== "openai-compatible");
+  return identities.length === 1 ? identities[0] : undefined;
 }
 
 /** Neutral entry for a relay / self-hosted endpoint that matches no known vendor. */

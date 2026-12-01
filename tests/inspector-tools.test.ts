@@ -19,7 +19,7 @@ test("工具运行卡直接显示真实工具名、调用 ID、状态与紧凑�
     assert.ok(card);
     assert.equal(card.querySelector('.tool-run-name')?.textContent, "run_script");
     assert.equal(card.querySelector('.tool-run-id')?.textContent, "call_script_001");
-    assert.equal(card.querySelector('.tool-execution-status')?.textContent, "Success");
+    assert.equal(card.querySelector('.tool-execution-status')?.textContent, "成功");
     assert.equal(card.querySelector('.tool-run-input')?.textContent, JSON.stringify(script.args));
     assert.equal(doc.querySelector('h2')?.textContent, "工具运行");
     assert.equal(card.querySelector('button, details, .chat-tool-row'), null);
@@ -53,7 +53,7 @@ test("状态由调用记录决定，未知与取消不由业务结果改成成�
     const doc = dom.window.document;
     assert.equal(doc.querySelector('[data-tool-call-id="unknown"] .tool-execution-status')?.textContent, "结果未知");
     assert.equal(doc.querySelector('[data-tool-call-id="cancelled"] .tool-execution-status')?.textContent, "已取消");
-    assert.equal(doc.querySelector('[data-tool-call-id="success"] .tool-execution-status')?.textContent, "Success");
+    assert.equal(doc.querySelector('[data-tool-call-id="success"] .tool-execution-status')?.textContent, "成功");
     assert.equal(doc.querySelector('[data-tool-call-id="failed"] .tool-execution-status')?.textContent, "失败");
     assert.match(doc.querySelector('[data-tool-call-id="unknown"] .tool-run-meta')?.textContent ?? "", /2ms/);
     assert.match(doc.querySelector('[data-tool-call-id="failed"] .tool-run-meta')?.textContent ?? "", /1.2s/);
@@ -88,7 +88,7 @@ test("实时状态和参数变化更新同一调用卡，完成后恢复最近�
     await React.act(() => root.render(React.createElement(WorkspaceToolsPanel, { tools: [{ ...script, durationMs: 12 }, newer] })));
     assert.equal(document.querySelector('.tool-run-id')?.textContent, "newer");
     assert.equal(document.querySelector('[data-tool-call-id="call_script_001"]'), card);
-    assert.equal(card?.querySelector('.tool-execution-status')?.textContent, "Success");
+    assert.equal(card?.querySelector('.tool-execution-status')?.textContent, "成功");
     assert.equal(card?.querySelector('.tool-run-input')?.textContent, JSON.stringify(script.args));
     assert.match(card?.querySelector('.tool-run-meta')?.textContent ?? "", /12ms/);
   } finally {

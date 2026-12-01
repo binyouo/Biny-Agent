@@ -116,7 +116,7 @@ async function testSelectionRecovery(mode: "none" | "manual" | "discovered", ste
       const saved = (await turns.load())!;
       const facts = saved.facts as Record<string, unknown>;
       const discovery = facts.toolDiscovery as { tools: string[] };
-      await turns.save(saved.prompt, saved.systemPrompt, saved.messages, saved.completedSteps,
+      await turns.save(saved.prompt, saved.systemPrompt, saved.completedSteps,
         { ...facts, maxRepeatedActionCount: 3, repeatedActions: [{ fingerprint: "a".repeat(64), count: 3 }],
           toolDiscovery: { ...discovery, noProgressCount: 3 } },
         saved.terminal, saved.previousTerminals, saved.runtimeHighWater, saved.turnId,
@@ -132,7 +132,7 @@ async function testSelectionRecovery(mode: "none" | "manual" | "discovered", ste
       assert.ok(receipt?.type === "user_message" && receipt.metadata?.queuedDelivery === "steer", "steering receipt records its delivery source");
       assert.ok(canonical?.type === "user_message", "steering must be delivered as a canonical message before interruption");
       assert.equal(canonical.metadata?.capabilitySelection, undefined, "canonical steering has no new selection authority");
-      assert.equal(canonical.metadata?.queuedDelivery, undefined, "delivery evidence stays on the separate durable receipt");
+      assert.equal(canonical.metadata?.queuedDelivery, "steer", "canonical steering carries its delivery source for the timeline");
       assert.equal(receipt.runtime?.turnId, original.runtime.turnId);
       assert.equal(canonical.runtime?.turnId, original.runtime.turnId, "steering belongs to the original task turn");
     }

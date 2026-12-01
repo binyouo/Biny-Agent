@@ -7,11 +7,13 @@
  * 保持原来的直连行为。
  */
 import { execFileSync } from "node:child_process";
-import { fetch as undiciFetch, ProxyAgent, type Dispatcher } from "undici";
+import { Agent, fetch as undiciFetch, ProxyAgent, type Dispatcher } from "undici";
 
 const nativeFetch = globalThis.fetch;
+const browserFetchMetadataHeaders = new Set(["sec-fetch-mode", "sec-fetch-site", "sec-fetch-dest", "sec-fetch-user"]);
 
 let sharedProxyAwareFetch: typeof globalThis.fetch | undefined;
+let sharedNonBrowserFetch: typeof globalThis.fetch | undefined;
 
 /**
  * 进程级共享的代理感知 fetch。首次调用时创建并解析一次环境/系统代理，
@@ -23,6 +25,16 @@ export function getSharedProxyAwareFetch(): typeof globalThis.fetch {
   return sharedProxyAwareFetch;
 }
 
+/**
+ * 进程级共享的非浏览器协议客户端 fetch（如 MCP HTTP/SSE）。
+ * 保持代理感知，同时在发送层移除 Node/undici 默认附加的 `sec-fetch-*` 头，
+ * 避免拒绝浏览器网页请求的本地/远端服务把原生客户端误判为网页。
+ */
+export function getSharedNonBrowserFetch(): typeof globalThis.fetch {
+  sharedNonBrowserFetch ??= createProxyAwareFetch({ omitBrowserFetchMetadata: true });
+  return sharedNonBrowserFetch;
+}
+
 export interface ProxyFetchOptions {
   env?: NodeJS.ProcessEnv;
   platform?: NodeJS.Platform;
@@ -31,6 +43,8 @@ export interface ProxyFetchOptions {
   baseFetch?: typeof globalThis.fetch;
   /** 仅供单元测试替换独立 undici fetch，生产环境不设置。 */
   proxyFetch?: typeof globalThis.fetch;
+  /** 移除 undici `fetch` 默认附加的浏览器 Fetch Metadata 头（`sec-fetch-*`）。 */
+  omitBrowserFetchMetadata?: boolean;
 }
 
 export interface ProxySettings {
@@ -42,42 +56,57 @@ export interface ProxySettings {
 
 /** 创建一份会自动遵循环境/系统代理的 fetch；显式传入的 baseFetch 用于无代理直连和宿主注入。 */
 export function createProxyAwareFetch(options: ProxyFetchOptions = {}): typeof globalThis.fetch {
+  const omitBrowserFetchMetadata = options.omitBrowserFetchMetadata === true;
   const baseFetch = options.baseFetch ?? globalThis.fetch;
   const followsGlobalFetch = options.baseFetch === undefined;
   // 测试和宿主可以替换 global fetch；不应把它们误判成需要代理的 Node 原生 fetch。
-  if (!followsGlobalFetch && baseFetch !== nativeFetch && options.env === undefined && options.systemProxyOutput === undefined) return baseFetch;
+  if (!followsGlobalFetch && baseFetch !== nativeFetch && options.env === undefined && options.systemProxyOutput === undefined && !omitBrowserFetchMetadata) return baseFetch;
   const settings = resolveProxySettings(options);
-  if (!settings) {
+  if (!settings && !omitBrowserFetchMetadata) {
     return followsGlobalFetch
       ? async (input, init) => await globalThis.fetch(input, init)
       : baseFetch;
   }
 
-  const agents = new Map<string, ProxyAgent>();
+  const agents = new Map<string, Dispatcher>();
+  let directAgent: Dispatcher | undefined;
   const proxyFetch = options.proxyFetch ?? (undiciFetch as unknown as typeof globalThis.fetch);
   return async (input, init) => {
     const activeBaseFetch = followsGlobalFetch ? globalThis.fetch : baseFetch;
     if (followsGlobalFetch && activeBaseFetch !== nativeFetch) return await activeBaseFetch(input, init);
     const url = requestUrl(input);
-    const proxy = url ? proxyForUrl(url, settings) : undefined;
+    const proxy = url && settings ? proxyForUrl(url, settings) : undefined;
     const dispatcher = requestDispatcher(init);
-    if (!proxy || dispatcher !== undefined) return await activeBaseFetch(input, init);
+    if (dispatcher !== undefined) return await activeBaseFetch(input, init);
 
-    let agent = agents.get(proxy);
-    if (!agent) {
-      try {
-        agent = new ProxyAgent(proxy);
-      } catch (error) {
-        throw new Error("无法初始化配置的 HTTP 代理。", { cause: error });
+    if (proxy) {
+      let agent = agents.get(proxy);
+      if (!agent) {
+        try {
+          const baseAgent = new ProxyAgent(proxy);
+          agent = omitBrowserFetchMetadata ? baseAgent.compose(stripBrowserFetchMetadata) : baseAgent;
+        } catch (error) {
+          throw new Error("无法初始化配置的 HTTP 代理。", { cause: error });
+        }
+        agents.set(proxy, agent);
       }
-      agents.set(proxy, agent);
+
+      // Node 原生 fetch 与独立 undici 的 dispatcher 类型/实例不兼容，因此代理请求
+      // 使用同一份 undici 的 fetch；无代理请求仍保留宿主传入的原始 fetch。
+      return await proxyFetch(input, {
+        ...init,
+        dispatcher: agent
+      } as RequestInit & { dispatcher: Dispatcher }) as Response;
     }
 
-    // Node 原生 fetch 与独立 undici 的 dispatcher 类型/实例不兼容，因此代理请求
-    // 使用同一份 undici 的 fetch；无代理请求仍保留宿主传入的原始 fetch。
+    if (!omitBrowserFetchMetadata || activeBaseFetch !== nativeFetch || !isUndiciCompatibleInput(input)) {
+      return await activeBaseFetch(input, init);
+    }
+
+    directAgent ??= new Agent().compose(stripBrowserFetchMetadata);
     return await proxyFetch(input, {
       ...init,
-      dispatcher: agent
+      dispatcher: directAgent
     } as RequestInit & { dispatcher: Dispatcher }) as Response;
   };
 }
@@ -206,6 +235,46 @@ function requestUrl(input: RequestInfo | URL): URL | undefined {
 function requestDispatcher(init: RequestInit | undefined): Dispatcher | undefined {
   const dispatcher = (init as (RequestInit & { dispatcher?: unknown }) | undefined)?.dispatcher;
   return dispatcher && typeof dispatcher === "object" ? dispatcher as Dispatcher : undefined;
+}
+
+function isUndiciCompatibleInput(input: RequestInfo | URL): boolean {
+  return typeof input === "string" || input instanceof URL;
+}
+
+const stripBrowserFetchMetadata: Dispatcher.DispatcherComposeInterceptor = (dispatch) => {
+  return (options, handler) => {
+    const headers = stripBrowserFetchMetadataHeaders(options.headers);
+    return dispatch(headers === options.headers ? options : { ...options, headers }, handler);
+  };
+};
+
+function stripBrowserFetchMetadataHeaders(
+  headers: Dispatcher.DispatchOptions["headers"]
+): Dispatcher.DispatchOptions["headers"] {
+  if (!headers) return headers;
+  if (Array.isArray(headers)) {
+    const filtered: string[] = [];
+    for (let index = 0; index + 1 < headers.length; index += 2) {
+      const name = headers[index]!;
+      if (browserFetchMetadataHeaders.has(String(name).toLowerCase())) continue;
+      filtered.push(name, headers[index + 1]!);
+    }
+    return filtered;
+  }
+  if (Symbol.iterator in headers) {
+    const filtered: Array<[string, string | string[] | undefined]> = [];
+    for (const [name, value] of headers) {
+      if (browserFetchMetadataHeaders.has(name.toLowerCase())) continue;
+      filtered.push([name, value]);
+    }
+    return filtered;
+  }
+  const filtered: Record<string, string | string[] | undefined> = {};
+  for (const [name, value] of Object.entries(headers)) {
+    if (browserFetchMetadataHeaders.has(name.toLowerCase())) continue;
+    filtered[name] = value;
+  }
+  return filtered;
 }
 
 function readMacSystemProxy(): string | undefined {

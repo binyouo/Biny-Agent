@@ -43,7 +43,8 @@ export default defineConfig({
     build: {
       rollupOptions: {
         input: {
-          index: path.join(root, "src/desktop/renderer/index.html")
+          index: path.join(root, "src/desktop/renderer/index.html"),
+          remote: path.join(root, "src/desktop/renderer/remote.html")
         }
       }
     }

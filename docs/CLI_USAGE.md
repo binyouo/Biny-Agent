@@ -44,7 +44,7 @@ Agent 对话与执行（`run`、`chat`、`tui`）统一连接或拉起本机的 
 | `session create/usage/compact`、`tool list/call` | 连接当前工作区活跃的 Host；除新建会话外均需显式指定会话 ID，不无故启动新 Host。 |
 | `session messages/search`、`usage` | 直接读取本地持久化 JSONL / SQLite 记录，无需启动 Host 或模型。 |
 | `iab` | 依赖 Desktop 运行中的内置浏览器服务。 |
-| `remote run` | 在当前项目启动前台加密中继，生成原生移动端配对二维码与链接，详见 [手机远程访问](REMOTE.md)。 |
+| `remote run` | 在当前项目启动前台加密中继，输出移动端配对链接，详见 [远程访问](REMOTE.md)。 |
 
 环境变量 `BINY_AGENT_DIR` 可统一重定向配置与运行数据目录；访问同一数据的 Desktop、Host 与 CLI 须保持该变量一致。脚本调用时传 `--json` 会将结构化结果输出至 stdout，失败信息写入 stderr 并返回非零退出码。
 
@@ -55,6 +55,7 @@ biny config get --json
 biny config get heartbeat --json
 biny config set heartbeat.intervalMinutes 45 --json
 biny config set heartbeat.enabled true --json
+biny config trust --json
 biny provider list --json
 biny model list --json
 biny model list --provider example --json
@@ -62,6 +63,7 @@ biny model set <model-alias> --json
 ```
 
 - **全局配置读写**：`config get/set` 读写全局配置文件，不改写当前项目的局部覆盖。`config set` 输入优先按 JSON 类型解析（如 `true`、`45`、`null` 或对象）；查询结果中的密钥等敏感信息自动打码脱敏。
+- **项目信任**：`config trust` 信任当前项目 `.biny` 中会执行命令或放宽隔离的内容（诊断命令、关闭沙箱或开放网络、自选外部 runtime 的项目子代理），并输出被信任的内容；这些内容此后若有改动，需要重新运行。范围与规则见[配置说明](CONFIGURATION.md)。
 - **模型管理**：`model list` 整合已配置别名与本地模型目录缓存；`model set <alias>` 设置全局默认模型。若项目 `.biny/settings.json` 单独指定了 `defaultModel`，则当前项目优先遵循项目覆盖。
 - **添加 Provider 连接**：编写配置文件（例如 `provider.json`）并执行导入：
 

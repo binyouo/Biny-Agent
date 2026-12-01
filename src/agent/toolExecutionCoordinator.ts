@@ -532,6 +532,8 @@ export class ToolExecutionCoordinator {
     let latestEvidence: string | undefined;
     let retrySafety: ToolRetrySafety = "unknown";
     let executionStarted = false;
+    // 持久化的 running 标记“可能已有副作用”的窗口起点；窗口打开前的崩溃按未运行恢复。
+    let sideEffectWindowOpen = false;
     let validationFailure = false;
     let finishPromise: Promise<unknown> | undefined;
     let committedChange: CommittedFileChange | undefined;
@@ -576,7 +578,13 @@ export class ToolExecutionCoordinator {
       }).catch(() => undefined);
     };
     await persistState("not_started");
+    const openSideEffectWindow = async (): Promise<void> => {
+      await persistState("running");
+      sideEffectWindowOpen = true;
+    };
     const onAbort = (): void => {
+      // 窗口打开前取消的调用不可能已运行，finish 会直接落盘 cancelled。
+      if (!sideEffectWindowOpen) return;
       if (latestState === "running" || latestState === "admitted" || latestState === "side_effect_committed") recordState("cancel_requested", "Cancellation was requested while the tool was executing.");
     };
     signal?.addEventListener("abort", onAbort, { once: true });
@@ -639,7 +647,10 @@ export class ToolExecutionCoordinator {
         start: async () => {
           signal?.throwIfAborted();
           options.assertCurrentRegistration?.();
-          await persistState("running");
+          // 外部扩展的 resolveExecution 可能已有副作用，准备前就打开窗口。内置工具的准备、权限等待和
+          // 资源排队都没有副作用，只在内存中进入 running，持久状态保持 not_started 到 beforeTool hook 之前。
+          if (source === "builtin") updateState("running");
+          else await openSideEffectWindow();
           const prepared = await this.prepareToolCall(toolDefinition, call, source, signal);
           if (!prepared.ok) {
             validationFailure = prepared.validationFailure === true;
@@ -733,6 +744,8 @@ export class ToolExecutionCoordinator {
               const approvedFile = permissionSnapshot.baseline && permissionSnapshot.targetPath
                 ? { path: permissionSnapshot.targetPath, snapshot: permissionSnapshot.baseline.snapshot }
                 : undefined;
+              // beforeTool hook 异常结束即视为结果未知，所以窗口最晚在 hook 之前打开。
+              if (!sideEffectWindowOpen) await openSideEffectWindow();
               const blocked = await this.runBeforeToolHooks(call.name, prepared.args, signal);
               if (blocked) {
                 // Publish the existing guard before resource users can resume.

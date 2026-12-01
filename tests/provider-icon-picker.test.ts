@@ -15,7 +15,7 @@ import { JSDOM } from "jsdom";
 import React, { act } from "react";
 import { PROVIDER_ICON_DATA, PROVIDER_ICON_LIST } from "../src/desktop/renderer/src/assets/provider-icon-data.js";
 import { loadProviderIconData, resetProviderIconDataCache } from "../src/desktop/renderer/src/components/ProviderIconData.js";
-import { PROVIDER_CATALOG_ICON_IDS, hasBuiltInProviderIcon, resolveProviderIconId } from "../src/desktop/renderer/src/providerIconIds.js";
+import { PROVIDER_CATALOG_ICON_IDS, hasBuiltInProviderIcon, modelFamilyIconId, resolveProviderIconId } from "../src/desktop/renderer/src/providerIconIds.js";
 
 type Components = {
   ProviderBrandIcon: typeof import("../src/desktop/renderer/src/components/ProviderBrandIcon.js").ProviderBrandIcon;
@@ -257,4 +257,35 @@ test("图标边界：自带品牌图标的服务商一律用自带的，只有�
   assert.equal(resolveProviderIconId("Zhipu", "custom"), "Zhipu");
   assert.equal(resolveProviderIconId(undefined, "custom"), undefined);
   assert.equal(resolveProviderIconId(undefined, undefined), undefined);
+});
+
+test("模型家族图标：认不出服务商时按模型 id 识别品牌，认不出就不给", () => {
+  const cases: Array<[string, string | undefined]> = [
+    ["deepseek-v4.1-flash", "DeepSeek"],
+    ["deepseek/deepseek-chat", "DeepSeek"],
+    ["DeepSeek-R2", "DeepSeek"],
+    ["claude-sonnet-4-5", "Claude"],
+    ["anthropic/claude-opus-4.1", "Claude"],
+    ["gpt-5.2", "OpenAI"],
+    ["openai/o3-mini", "OpenAI"],
+    ["o4", "OpenAI"],
+    ["gemini-3.5-flash", "Gemini"],
+    ["google/gemma-3-27b-it", "Gemma"],
+    ["qwen3-coder-plus", "Qwen"],
+    ["glm-5.2", "ChatGLM"],
+    ["kimi-k3", "Kimi"],
+    ["grok-4", "Grok"],
+    ["devstral-medium", "Mistral"],
+    ["meta-llama/llama-4-maverick", "Meta"],
+    // 名字中间出现字母 o 加数字时，不能误认成 OpenAI 推理模型。
+    ["solar-pro2", undefined],
+    ["my-local-model", undefined],
+    ["omni-7b", undefined],
+    ["", undefined]
+  ];
+  for (const [model, expected] of cases) {
+    const actual = modelFamilyIconId(model);
+    assert.equal(actual, expected, model);
+    if (actual) assert.ok(PROVIDER_ICON_DATA[actual], actual + " 在图标集里不存在");
+  }
 });

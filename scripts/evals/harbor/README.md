@@ -26,7 +26,7 @@
 
 ```bash
 # 预设模型（查 model-presets.json）
-BINY_EVAL_KEY_FILE=~/.config/alma/eval-keys/commandcode.env \
+BINY_EVAL_KEY_FILE=~/.config/biny/eval-keys/commandcode.env \
   ./run-tb21.sh --job-name biny-dsv41-tb21 --model deepseek-v4.1-flash --n-concurrent 3
 
 # 全新模型：只给环境变量，adapter 一行都不用改

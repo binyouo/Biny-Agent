@@ -133,8 +133,7 @@ async function fixture(t: TestContext, initialSessionId?: string, legacyDraftPro
       ${declaration(app, "composerDraft")}
       const setFocusToken = noop;
       ${declaration(app, "prefillComposer")}
-      const draftMemoryOverride = undefined;
-      const setDraftMemoryOverride = noop;
+      const setPendingSessionMemory = noop;
       const loadRequestRef = useRef(0);
       const projectRemovalRef = useRef(new Map());
       const openSession = async () => true;
@@ -144,6 +143,7 @@ async function fixture(t: TestContext, initialSessionId?: string, legacyDraftPro
       ${declaration(app, "draftProjectId")}
       ${declaration(app, "composerDrafts")}
       ${declaration(app, "composerProject")}
+      ${declaration(app, "composerKey")}
       ${declaration(app, "selectComposerProject")}
       ${declaration(app, "saveAttachment")}
       ${declaration(app, "sendPrompt")}
@@ -233,13 +233,13 @@ async function fixture(t: TestContext, initialSessionId?: string, legacyDraftPro
   await render(initialSessionId);
   const textarea = (): HTMLTextAreaElement => { const element = document.querySelector("textarea"); assert.ok(element); return element; };
   const click = async (label: string): Promise<void> => {
-    const button = [...document.querySelectorAll("button")].find(item => item.getAttribute("aria-label") === label || item.title === label || item.textContent === label);
+    const button = [...document.querySelectorAll<HTMLElement>('button, [role="button"]')].find(item => item.getAttribute("aria-label") === label || item.title === label || item.textContent === label);
     assert.ok(button, label);
     await React.act(async () => button.click());
   };
   const choose = async (projectId: string): Promise<void> => {
     await click("选择项目");
-    const option = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')].find(item => item.querySelector("strong")?.textContent === projectId.toUpperCase());
+    const option = [...document.querySelectorAll<HTMLButtonElement>('[role="menuitemradio"]')].find(item => item.querySelector(".biny-workspace-context-option-text > span")?.textContent === projectId.toUpperCase());
     assert.ok(option);
     await React.act(async () => option.dispatchEvent(new window.Event("pointerdown", {bubbles: true, cancelable: true})));
     assert.equal(document.querySelector('[title="选择项目"] span')?.textContent, projectId.toUpperCase());
@@ -345,6 +345,9 @@ test("a new-task B attachment opens with B while the workspace stays in A", { ti
 test("new-task reference search and selected relative reference details use B, not workspace A", { timeout: 15_000 }, async t => {
   const h = await fixture(t);
   await h.choose("b"); await h.reference();
+  assert.deepEqual(h.reads, ["reference:b"]);
+  assert.equal(h.textarea().value, "@shared.txt ");
+  await h.click("查看引用：shared.txt");
   assert.deepEqual(h.reads, ["reference:b", "resolve:b:biny://file/shared.txt"]);
   assert.equal(h.document.querySelector(".inspector-reference-content")?.textContent, "Content from b");
 });
@@ -401,5 +404,7 @@ test("new-task B keeps the workspace A capability catalog and MCP actions", { ti
 test("omitting the draft project keeps legacy attachment and reference ownership", { timeout: 15_000 }, async t => {
   const h = await fixture(t, undefined, true);
   await h.upload(); await h.click("打开 draft.txt"); await h.reference();
+  assert.deepEqual(h.reads, ["open:a:@attachments/0-draft.txt", "reference:a"]);
+  await h.click("查看引用：shared.txt");
   assert.deepEqual(h.reads, ["open:a:@attachments/0-draft.txt", "reference:a", "resolve:a:biny://file/shared.txt"]);
 });

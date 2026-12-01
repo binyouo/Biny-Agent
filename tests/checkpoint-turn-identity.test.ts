@@ -169,13 +169,12 @@ test("TurnStore keeps legacy high-water-derived identities and supports an expli
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-checkpoint-legacy-"));
   try {
     const store = new TurnStore(root, "legacy-checkpoint");
-    const messages = [{ role: "user" as const, content: "task" }];
     const witness = { eventId: "background-event", eventSeq: 7, runId: "old-run", turnId: "old-turn" };
-    await store.save("task", undefined, messages, 0, undefined, undefined, undefined, witness);
+    await store.save("task", undefined, 0, undefined, undefined, undefined, witness);
     assert.equal((await store.load())?.turnId, "old-turn");
-    await store.save("task", undefined, messages, 0);
+    await store.save("task", undefined, 0);
     assert.equal((await store.load())?.turnId, undefined);
-    await store.save("task", undefined, messages, 0, undefined, undefined, undefined, witness, "new-turn");
+    await store.save("task", undefined, 0, undefined, undefined, undefined, witness, "new-turn");
     const explicit = await store.load();
     assert.equal(explicit?.turnId, "new-turn");
     assert.deepEqual(explicit?.runtimeHighWater, witness);

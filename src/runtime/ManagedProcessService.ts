@@ -76,6 +76,7 @@ export interface ManagedProcessSnapshot {
   pid: number;
   processGroupId?: number;
   command: string;
+  description?: string;
   cwd: string;
   state: ManagedProcessState;
   logPath: string;
@@ -93,6 +94,7 @@ export interface StartManagedProcessOptions {
   command: string;
   /** 实际命令经过沙箱包装时，快照仍展示用户批准的原始命令。 */
   displayCommand?: string;
+  description?: string;
   cwd?: string;
   url?: string;
   readiness?: ManagedProcessReadinessProbe;
@@ -167,6 +169,7 @@ export class ManagedProcessService {
   private readonly terminationGraceMs: number;
   private readonly killSettleMs: number;
   private readonly records = new Map<string, ManagedProcessRecord>();
+  private readonly listeners = new Set<() => void>();
   private initialization: Promise<void> | undefined;
   private closePromise: Promise<ManagedProcessCleanupResult[]> | undefined;
   private closing = false;
@@ -192,6 +195,17 @@ export class ManagedProcessService {
     }
   }
 
+  subscribe(listener: () => void): () => void {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  }
+
+  private notifyChange(): void {
+    for (const listener of [...this.listeners]) {
+      try { listener(); } catch { /* 订阅方异常不能破坏进程生命周期管理。 */ }
+    }
+  }
+
   async initialize(): Promise<void> {
     if (!this.initialization) this.initialization = (async () => { await ensureAgentDirs(this.persistenceRoot); await this.logs.initialize(); })();
     await this.initialization;
@@ -209,7 +223,9 @@ export class ManagedProcessService {
     const processId = randomUUID();
     const cwd = await resolveManagedCwd(this.workspaceRoot, options.cwd);
     const startedAt = new Date().toISOString();
-    const log = await this.logs.create(processId, () => { this.records.delete(processId); });
+    const log = await this.logs.create(processId, () => {
+      if (this.records.delete(processId)) this.notifyChange();
+    });
     let record: ManagedProcessRecord;
     let spawned: Promise<void>;
     try {
@@ -241,6 +257,7 @@ export class ManagedProcessService {
         pid,
         processGroupId: process.platform === "win32" ? undefined : pid,
         command: options.displayCommand ?? options.command,
+        description: options.description?.trim() || undefined,
         cwd,
         state: "starting",
         logPath: log.directory,
@@ -261,6 +278,7 @@ export class ManagedProcessService {
       // Publish ownership before yielding again so close() cannot miss a spawned child.
       record = { snapshot, log, child, stopRequested: false, leaderExitObserved: false, outputClosed: false };
       this.records.set(processId, record);
+      this.notifyChange();
       child.stdout.on("data", (bytes: Buffer) => log.accept(bytes));
       child.stderr.on("data", (bytes: Buffer) => log.accept(bytes));
       child.stdout.on("error", error => log.recordError(error));
@@ -274,21 +292,29 @@ export class ManagedProcessService {
     const { snapshot, child } = record;
     try {
       await spawned;
-      if (snapshot.state === "starting") snapshot.state = "running";
+      if (snapshot.state === "starting") {
+        snapshot.state = "running";
+        this.notifyChange();
+      }
       child.unref();
       await this.recordLifecycle("started", snapshot);
       if (options.readiness) {
         snapshot.readiness = await this.waitForReadiness(record, options.readiness, options.signal);
+        this.notifyChange();
       }
-      this.refreshRecord(record);
+      if (this.refreshRecord(record)) this.notifyChange();
       await this.recordLifecycle("start_result", snapshot);
       return cloneSnapshot(snapshot);
     } catch (error) {
       if (options.signal?.aborted) {
         await this.stop(processId, "background Bash start aborted").catch(() => undefined);
       } else {
-        this.refreshRecord(record);
-        if (snapshot.state === "starting") snapshot.state = "failed";
+        let changed = this.refreshRecord(record);
+        if (snapshot.state === "starting") {
+          snapshot.state = "failed";
+          changed = true;
+        }
+        if (changed) this.notifyChange();
         await this.recordLifecycle("start_failed", snapshot, errorMessage(error));
         // 启动检查失败后仍由 Runtime 回收进程，避免返回错误时留下失去所有权的服务。
         if (isRunningState(snapshot.state)) {
@@ -301,11 +327,11 @@ export class ManagedProcessService {
 
   async status(processId: string): Promise<ManagedProcessSnapshot> {
     const record = this.requireRecord(processId);
-    this.refreshRecord(record);
+    if (this.refreshRecord(record)) this.notifyChange();
     return cloneSnapshot(record.snapshot);
   }
 
-  async list(options: { includeExited?: boolean } = {}): Promise<ManagedProcessSnapshot[]> {
+  listSync(options: { includeExited?: boolean } = {}): ManagedProcessSnapshot[] {
     const snapshots: ManagedProcessSnapshot[] = [];
     for (const record of this.records.values()) {
       this.refreshRecord(record);
@@ -315,13 +341,25 @@ export class ManagedProcessService {
     return snapshots.sort((left, right) => left.startedAt.localeCompare(right.startedAt));
   }
 
+  async list(options: { includeExited?: boolean } = {}): Promise<ManagedProcessSnapshot[]> {
+    let changed = false;
+    const snapshots: ManagedProcessSnapshot[] = [];
+    for (const record of this.records.values()) {
+      if (this.refreshRecord(record)) changed = true;
+      if (options.includeExited === false && !isRunningState(record.snapshot.state)) continue;
+      snapshots.push(cloneSnapshot(record.snapshot));
+    }
+    if (changed) this.notifyChange();
+    return snapshots.sort((left, right) => left.startedAt.localeCompare(right.startedAt));
+  }
+
   outputPath(processId: string): string {
     return this.requireRecord(processId).log.directory;
   }
 
   async readOutput(processId: string, options: ReadManagedProcessOutputOptions = {}, signal?: AbortSignal): Promise<ManagedProcessOutput> {
     const record = this.requireRecord(processId);
-    this.refreshRecord(record);
+    if (this.refreshRecord(record)) this.notifyChange();
     // Freeze before any log await: exit after the size snapshot cannot finalize that snapshot.
     const final = !isRunningState(record.snapshot.state);
     const output = await record.log.read(options, signal, final && record.outputClosed);
@@ -330,7 +368,7 @@ export class ManagedProcessService {
 
   async stop(processId: string, reason = "KillShell requested"): Promise<ManagedProcessSnapshot> {
     const record = this.requireRecord(processId);
-    this.refreshRecord(record);
+    const transitioned = this.refreshRecord(record);
     if (!isRunningState(record.snapshot.state)) {
       if (record.snapshot.cleanup.status === "pending") {
         record.snapshot.cleanup = {
@@ -339,6 +377,7 @@ export class ManagedProcessService {
           reason
         };
       }
+      if (transitioned) this.notifyChange();
       await this.recordLifecycle("stop_not_needed", record.snapshot);
       return cloneSnapshot(record.snapshot);
     }
@@ -381,6 +420,7 @@ export class ManagedProcessService {
         at: now,
         reason
       };
+      this.notifyChange();
       await this.recordLifecycle("stopped", record.snapshot);
     } else {
       this.refreshRecord(record);
@@ -390,6 +430,7 @@ export class ManagedProcessService {
         reason,
         message: stopMessage ?? "Process group remained alive after SIGKILL."
       };
+      this.notifyChange();
       await this.recordLifecycle("stop_failed", record.snapshot, record.snapshot.cleanup.message);
     }
     return cloneSnapshot(record.snapshot);
@@ -498,7 +539,7 @@ export class ManagedProcessService {
       record.child.stderr?.destroy();
       await record.log.seal();
       record.outputClosed = true;
-      this.refreshRecord(record);
+      if (this.refreshRecord(record)) this.notifyChange();
       if (!isRunningState(record.snapshot.state)) await record.log.finish();
       await this.releaseIfDrained();
     })();
@@ -520,6 +561,7 @@ export class ManagedProcessService {
         at: record.snapshot.exitedAt,
         message: error.message
       };
+      this.notifyChange();
       void this.recordLifecycle("process_error", record.snapshot, error.message).catch(error => { record.snapshot.cleanup = { status: "failed", message: errorMessage(error) }; });
       void this.finishOutput(record).catch(error => { record.snapshot.cleanup = { status: "failed", message: errorMessage(error) }; });
     });
@@ -527,7 +569,10 @@ export class ManagedProcessService {
       record.leaderExitObserved = true;
       const groupAlive = process.platform !== "win32" && processGroupExists(record.snapshot.pid);
       if (groupAlive) {
-        record.snapshot.state = "running";
+        if (record.snapshot.state !== "running") {
+          record.snapshot.state = "running";
+          this.notifyChange();
+        }
         return;
       }
       // 孙进程可能继承管道；等待排空有明确期限，不能把 shell 退出当成 stdout 已关闭。
@@ -544,11 +589,12 @@ export class ManagedProcessService {
           reason: "process exited"
         };
       }
+      this.notifyChange();
       void this.recordLifecycle("exited", record.snapshot).catch(error => { record.snapshot.cleanup = { status: "failed", message: errorMessage(error) }; });
     });
   }
 
-  private refreshRecord(record: ManagedProcessRecord): void {
+  private refreshRecord(record: ManagedProcessRecord): boolean {
     if (isRunningState(record.snapshot.state) && !managedProcessExists(record)) {
       record.snapshot.exitCode = record.child.exitCode ?? record.snapshot.exitCode;
       record.snapshot.signal = record.child.signalCode ?? record.snapshot.signal;
@@ -570,7 +616,9 @@ export class ManagedProcessService {
           record.snapshot.cleanup = { status: "failed", message: errorMessage(error) };
         });
       }
+      return true;
     }
+    return false;
   }
 
   private async waitForReadiness(
@@ -889,6 +937,29 @@ function waitForSpawn(child: ChildProcess, signal?: AbortSignal): Promise<void> 
     signal?.addEventListener("abort", onAbort, { once: true });
     if (signal?.aborted) onAbort();
   });
+}
+
+export function toBackgroundProcessSnapshot(snapshot: ManagedProcessSnapshot): import("./agentEvents.js").BackgroundProcessSnapshot {
+  return {
+    processId: snapshot.processId,
+    command: snapshot.command,
+    description: snapshot.description,
+    cwd: snapshot.cwd,
+    state: snapshot.state,
+    startedAt: snapshot.startedAt,
+    exitedAt: snapshot.exitedAt,
+    exitCode: snapshot.exitCode,
+    signal: snapshot.signal,
+    url: snapshot.url,
+    readiness: snapshot.readiness
+      ? {
+          type: snapshot.readiness.type,
+          status: snapshot.readiness.status,
+          passed: snapshot.readiness.passed,
+          message: snapshot.readiness.message
+        }
+      : undefined
+  };
 }
 
 function cloneSnapshot(snapshot: ManagedProcessSnapshot): ManagedProcessSnapshot {

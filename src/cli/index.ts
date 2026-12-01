@@ -209,16 +209,16 @@ ref.command("scratch").argument("<content>").option("--ttl-ms <milliseconds>", "
   .option("--json", "print JSON")
   .action((content: string, options: { ttlMs?: number; json?: boolean }) => wrap(() => referenceGraphCommand(workspaceRoot, "scratch", content, undefined, options))());
 
-program.command("init").description("Initialize config and .biny directories").action(wrap(() => initCommand(workspaceRoot)));
-program.command("doctor").description("Check local environment").action(wrap(() => doctorCommand(workspaceRoot)));
+program.command("init").description("Initialize global Biny config and workspace data").action(wrap(() => initCommand(workspaceRoot)));
+program.command("doctor").description("Check local environment and configuration").action(wrap(() => doctorCommand(workspaceRoot)));
 program
   .command("chat")
-  .description("Start a new interactive chat")
+  .description("Start a new interactive terminal session (alias of tui)")
   .action(() => wrap(() => chatCommand(workspaceRoot, cliVersion, program.opts<{ theme?: string }>().theme))());
 program.command("tui").description("Start terminal UI mode")
   .action(wrap(() => tuiCommand(workspaceRoot, cliVersion, undefined, "new", program.opts<{ theme?: string }>().theme)));
 program
-  .command("runtime-host")
+  .command("runtime-host", { hidden: true })
   .description("Run the shared Runtime Host process")
   .option("--workspace-root <path>", "workspace root")
   .option("--persistence-root <path>", "session and runtime persistence root")
@@ -274,13 +274,11 @@ task
   .option("--json", "print JSON")
   .action((input: string[], options: { session?: string; parentRun?: string; agent?: string; verification?: string; json?: boolean }) => wrap(() => taskCreateCommand(workspaceRoot, input.join(" "), { json: options.json, sessionId: options.session, parentRunId: options.parentRun, agent: options.agent, verification: options.verification }))());
 for (const [name, action] of [["start", "start"], ["cancel", "cancel"], ["approve", "approve"], ["resume", "resume"], ["retry", "retry"]] as const) {
-  task
-    .command(name)
-    .argument("<taskRunId>", "TaskRun id")
-    .option("--reason <text>", "cancellation reason")
-    .option("--retry-safety <safety>", "safe, idempotent, unsafe, or unknown")
-    .option("--approval-id <id>", "exact approval id shown by the current needs_approval result")
-    .option("--json", "print JSON")
+  const cmd = task.command(name).argument("<taskRunId>", "TaskRun id");
+  if (name === "cancel") cmd.option("--reason <text>", "cancellation reason");
+  if (name === "start") cmd.option("--retry-safety <safety>", "safe, idempotent, unsafe, or unknown");
+  if (name === "approve") cmd.requiredOption("--approval-id <id>", "exact approval id shown by the current needs_approval result");
+  cmd.option("--json", "print JSON")
     .action((taskRunId: string, options: { reason?: string; retrySafety?: string; approvalId?: string; json?: boolean }) => wrap(() => taskActionCommand(workspaceRoot, action, taskRunId, options))());
 }
 task.command("run").argument("<taskRunId>", "TaskRun id").option("--retry-safety <safety>", "safe, idempotent, unsafe, or unknown").option("--json", "print JSON").action((taskRunId: string, options: { retrySafety?: string; json?: boolean }) => wrap(() => taskActionCommand(workspaceRoot, "run", taskRunId, options))());
@@ -292,11 +290,11 @@ task.command("continue").argument("<taskRunId>", "completed TaskRun id").argumen
   .requiredOption("--session <id>", "owning session id").option("--message-id <id>", "stable continuation identity").option("--json", "print JSON")
   .action((taskRunId: string, message: string[], options: { session: string; messageId?: string; json?: boolean }) => wrap(() => taskContinueCommand(workspaceRoot, taskRunId, message.join(" "), options))());
 task.command("inspect").argument("<taskRunId>", "TaskRun id").requiredOption("--session <id>", "owning session id")
-  .option("--attempt-id <id>", "inspect a historical attempt").option("--after-sequence <n>", "Worker event cursor", Number)
+  .option("--attempt-id <id>", "inspect a historical attempt").option("--after-sequence <n>", "Worker event cursor", parseNonNegativeInteger)
   .option("--limit <n>", "maximum events", parsePositiveInteger).option("--json", "print JSON")
   .action((taskRunId: string, options: { session: string; attemptId?: string; afterSequence?: number; limit?: number; json?: boolean }) => wrap(() => taskInspectCommand(workspaceRoot, taskRunId, options))());
 task.command("wait").argument("<taskRunId>", "TaskRun id").requiredOption("--session <id>", "owning session id")
-  .option("--wait-ms <ms>", "wait up to 60000ms for an update", Number, 0).option("--after-revision <revision>", "last observed revision", Number).option("--json", "print JSON")
+  .option("--wait-ms <ms>", "wait up to 60000ms for an update", parseNonNegativeInteger, 0).option("--after-revision <revision>", "last observed revision", parseNonNegativeInteger).option("--json", "print JSON")
   .action((taskRunId: string, options: { session: string; waitMs?: number; afterRevision?: number; json?: boolean }) => wrap(() => taskWaitCommand(workspaceRoot, taskRunId, options))());
 task.command("list").option("--newest-first", "show the newest tasks first").option("--status <status>", "TaskRun status").option("--limit <count>", "maximum rows", parsePositiveInteger)
   .option("--cursor <cursor>", "continue from the previous page's nextCursor", parseTaskCursor).option("--json", "print JSON")
@@ -306,7 +304,7 @@ task.command("events").argument("<taskRunId>", "TaskRun id").option("--limit <co
 const memory = program.command("memory").description("Manage local memory");
 memory.command("list").option("--json", "print JSON").action((options: { json?: boolean }) => wrap(() => memoryListCommand(workspaceRoot, options))());
 memory.command("stats").description("Show memory store counts and maintenance status").option("--json", "print JSON").action((options: { json?: boolean }) => wrap(() => memoryStatsCommand(workspaceRoot, options))());
-memory.command("search").argument("<query...>", "search query").option("--tag <tag...>", "filter entries carrying any given tag").option("--thread-id <id>", "filter by one thread ID").option("--user-id <id>", "filter by one user ID and shared entries").option("--user-ids <ids...>", "filter by any user ID and shared entries").option("--limit <count>", "maximum matches", parsePositiveInteger).option("--threshold <score>", "minimum similarity between 0 and 1", Number).option("--json", "print JSON").action((query: string[], options: { limit?: number; threshold?: number; tag?: string[]; threadId?: string; userId?: string; userIds?: string[]; json?: boolean }) => wrap(() => memorySearchCommand(workspaceRoot, query.join(" "), options))());
+memory.command("search").argument("<query...>", "search query").option("--tag <tag...>", "filter entries carrying any given tag").option("--thread-id <id>", "filter by one thread ID").option("--user-id <id>", "filter by one user ID and shared entries").option("--user-ids <ids...>", "filter by any user ID and shared entries").option("--limit <count>", "maximum matches", parsePositiveInteger).option("--threshold <score>", "minimum similarity between 0 and 1", parseUnitInterval).option("--json", "print JSON").action((query: string[], options: { limit?: number; threshold?: number; tag?: string[]; threadId?: string; userId?: string; userIds?: string[]; json?: boolean }) => wrap(() => memorySearchCommand(workspaceRoot, query.join(" "), options))());
 memory.command("add").argument("[content]", "memory text").option("--entry <json>", "structured memory JSON instead of text").option("--json", "print JSON").action((content: string | undefined, options: { entry?: string; json?: boolean }) => wrap(() => memoryAddCommand(workspaceRoot, content, options))());
 memory.command("archive").description("Export conversation transcripts to local Markdown; does not archive facts").action(wrap(memoryExportCommand));
 memory.command("archive-entry").argument("<id>", "memory id").requiredOption("--yes", "confirm archive").option("--json", "print JSON").action((id: string, options: { yes?: boolean; json?: boolean }) => wrap(() => memoryArchiveCommand(workspaceRoot, id, options))());
@@ -332,7 +330,7 @@ memory.command("clear").requiredOption("--yes", "confirm clear").option("--threa
 const history = program.command("history").description("Search past conversation transcripts");
 history.command("day").argument("[date]", "today, yesterday, or YYYY-MM-DD", "today").option("--json", "print JSON")
   .action((date: string, options: { json?: boolean }) => wrap(() => historyDayCommand(date, options))());
-history.command("search").argument("<query...>", "full-text query over past user and assistant messages").option("--limit <n>", "maximum hits", "8").option("--json", "print JSON").action((query: string[], options: { limit: string; json?: boolean }) => wrap(() => historySearchCommand(query.join(" "), { limit: Number(options.limit), json: options.json }))());
+history.command("search").argument("<query...>", "full-text query over past user and assistant messages").option("--limit <n>", "maximum hits", parsePositiveInteger, 8).option("--json", "print JSON").action((query: string[], options: { limit: number; json?: boolean }) => wrap(() => historySearchCommand(query.join(" "), { limit: options.limit, json: options.json }))());
 
 memory.command("sleep").option("--run", "run maintenance now").option("--preview", "preview without mutation").option("--runs", "recent maintenance runs").option("--cancel", "cancel active maintenance").option("--yes", "confirm maintenance").option("--json", "print JSON").action((options: Parameters<typeof memorySleepCommand>[1]) => wrap(() => memorySleepCommand(workspaceRoot, options))());
 
@@ -390,6 +388,14 @@ program
   .action((options: SessionsCommandOptions) => wrap(() => sessionsCommand(workspaceRoot, options))());
 registerApplicationImportCommands(program, workspaceRoot);
 const session = program.command("session").description("Manage sessions, usage and context");
+session
+  .command("list")
+  .description("List recorded sessions")
+  .option("--limit <count>", "maximum sessions in one page", parsePositiveInteger)
+  .option("--cursor <cursor>", "continue from a previous page")
+  .option("--parent <session-id>", "only list direct children of a session")
+  .option("--json", "print the page as JSON")
+  .action((options: SessionsCommandOptions) => wrap(() => sessionsCommand(workspaceRoot, options))());
 registerConfigurationCommands(program, wrap);
 registerDocumentCommands(program, workspaceRoot, wrap);
 registerDesktopCommands(program, session, workspaceRoot, wrap);
@@ -399,12 +405,11 @@ session
   .command("export")
   .description("Export a session to a Biny bundle (.json) or Claude Code (.jsonl) file")
   .argument("<session>", "session id or .jsonl path")
-  .option("--format <format>", "biny (default) or claude", "biny")
-  .option("--out <path>", "output file path; defaults to ./<sessionId>.<ext>")
+  .addOption(new Option("--format <format>", "biny (default) or claude").choices(["biny", "claude"]).default("biny"))
+  .option("-o, --out <path>", "output file path; defaults to ./<sessionId>.<ext>")
   .option("--json", "print the result as JSON")
-  .action((sessionRef: string, options: { format?: string; out?: string; json?: boolean }) => {
-    const format = options.format === "claude" ? "claude" : "biny";
-    return wrap(() => sessionExportCommand(workspaceRoot, sessionRef, { format, out: options.out, json: options.json }))();
+  .action((sessionRef: string, options: { format: "biny" | "claude"; out?: string; json?: boolean }) => {
+    return wrap(() => sessionExportCommand(workspaceRoot, sessionRef, { format: options.format, out: options.out, json: options.json }))();
   });
 session
   .command("import")
@@ -497,19 +502,22 @@ emotion
 program
   .command("run")
   .description("Run a one-shot agent task")
-  .option("--model <alias>", "override the configured model alias for this run")
+  .option("-m, --model <alias>", "override the configured model alias for this run")
   .option("--max-steps <steps>", "override the hard step limit", parsePositiveInteger)
   .option("--soft-steps <steps>", "override the soft step limit", parsePositiveInteger)
   .option("--permission-mode <mode>", "override permission mode: ask, read-only, auto, full-access")
-  .option("--headless", "run without interactive permission prompts")
+  .option("--headless", "run non-interactively (defaults to full-access unless --permission-mode is set)")
   .option("--isolated", "run in a dedicated git worktree session")
   .option("--attachment <path>", "attach a workspace image (repeatable)", collectStringOption, [])
   .option("--verification <json>", "deterministic verification contract JSON")
   .option("--deadline-at-ms <timestamp>", "external Unix deadline in milliseconds", parsePositiveInteger)
   .option("--finalization-reserve-ms <milliseconds>", "reserve time for final checks and handoff", parseNonNegativeInteger)
   .option("--json", "print one machine-readable JSON result")
-  .argument("<input...>", "task text")
-  .action((input: string[], options: RunCommandOptions) => wrap(async () => { await runCommand(workspaceRoot, input.join(" "), options); })());
+  .argument("<input...>", "task text (use '-' to include piped stdin)")
+  .action((input: string[], options: RunCommandOptions) => wrap(async () => {
+    const joined = await resolveRunInput(input);
+    await runCommand(workspaceRoot, joined, options);
+  })());
 const evals = program.command("eval").description("Run and compare agent evaluations");
 evals
   .command("run")
@@ -544,9 +552,16 @@ try {
   }
   await program.parseAsync(cliArgv);
 } catch (error) {
-  if (!(error instanceof CommanderError)) throw error;
-  // Commander 已输出帮助或参数错误；自然退出让输出流错误仍能更新最终状态。
-  if (Number(process.exitCode ?? 0) === 0) process.exitCode = error.exitCode;
+  if (error instanceof CommanderError) {
+    // Commander 已输出帮助或参数错误；自然退出让输出流错误仍能更新最终状态。
+    if (Number(process.exitCode ?? 0) === 0) process.exitCode = error.exitCode;
+  } else {
+    // 兜底捕获未经过 wrap() 的子命令异常，避免向普通用户终端倾倒 Node 堆栈。
+    console.error(error instanceof Error ? error.message : String(error));
+    const code = error && typeof error === "object" && "exitCode" in error && typeof (error as { exitCode?: unknown }).exitCode === "number"
+      ? (error as { exitCode: number }).exitCode : 1;
+    process.exitCode = code;
+  }
 }
 
 function wrap(fn: () => Promise<void>): () => Promise<void> {
@@ -557,7 +572,9 @@ function wrap(fn: () => Promise<void>): () => Promise<void> {
     } catch (error) {
       // CLI 层只负责把错误展示给用户，详细事件记录由 runtime / agent 层处理。
       console.error(error instanceof Error ? error.message : String(error));
-      process.exitCode = 1;
+      const code = error && typeof error === "object" && "exitCode" in error && typeof (error as { exitCode?: unknown }).exitCode === "number"
+        ? (error as { exitCode: number }).exitCode : 1;
+      process.exitCode = code;
     }
   };
 }
@@ -568,6 +585,33 @@ function parsePositiveInteger(value: string): number {
   const parsed = Number(value);
   if (!Number.isInteger(parsed) || parsed < 1) throw new InvalidArgumentError(`Expected a positive integer, got: ${value}`);
   return parsed;
+}
+
+function parseUnitInterval(value: string): number {
+  const parsed = Number(value);
+  if (!Number.isFinite(parsed) || parsed < 0 || parsed > 1) throw new InvalidArgumentError(`Expected a number between 0 and 1, got: ${value}`);
+  return parsed;
+}
+
+async function resolveRunInput(parts: string[]): Promise<string> {
+  if (!parts.includes("-")) return parts.join(" ");
+  if (process.stdin.isTTY) throw new Error("'-' reads piped stdin, but standard input is a TTY.");
+  const chunks: Buffer[] = [];
+  let bytes = 0;
+  const maxBytes = 512 * 1024;
+  for await (const chunk of process.stdin) {
+    const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(String(chunk));
+    bytes += buffer.length;
+    if (bytes > maxBytes) throw new Error("Piped stdin exceeds the 512 KiB limit.");
+    chunks.push(buffer);
+  }
+  const stdinText = Buffer.concat(chunks).toString("utf8").trim();
+  const promptParts = parts.filter((part) => part !== "-");
+  if (!promptParts.length) {
+    if (!stdinText) throw new Error("Piped stdin was empty.");
+    return stdinText;
+  }
+  return stdinText ? `${promptParts.join(" ")}\n\n${stdinText}` : promptParts.join(" ");
 }
 
 function collectStringOption(value: string, previous: string[] = []): string[] {

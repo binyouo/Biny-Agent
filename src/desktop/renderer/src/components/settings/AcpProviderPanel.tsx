@@ -54,6 +54,25 @@ export function AcpProviderPanel({ catalog, connection, currentModel, onSave, on
         authMethodId: auth.trim() || undefined, modeId: mode || undefined })
     };
   };
+  const probeOnly = async (): Promise<void> => {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true); setMessage("正在测试连接…"); setFailed(false);
+    try {
+      const configuration = input();
+      if (!configuration.providerAlias) throw new Error("请填写连接名称。");
+      const response = await onTest(configuration);
+      if (!active.current) return;
+      setResult(response);
+      setMessage(response.ok ? (response.message || "连接测试成功，可选择模型或模式后点击“连接并保存”。") : response.message);
+      setFailed(!response.ok);
+    } catch (error) {
+      if (active.current) { setMessage(error instanceof Error ? error.message : String(error)); setFailed(true); }
+    } finally {
+      pending.current = false;
+      if (active.current) setBusy(false);
+    }
+  };
   const execute = async (): Promise<void> => {
     if (pending.current) return;
     pending.current = true;
@@ -124,6 +143,7 @@ export function AcpProviderPanel({ catalog, connection, currentModel, onSave, on
       <p>仅连接可信程序。外部 Agent 可访问本机文件；Biny 只能处理它主动发出的审批。</p>
       <div className="settings-row-actions">
         <button aria-busy={busy} type="button" className="settings-action settings-primary-button" disabled={!command.trim()} onClick={execute}>连接并保存</button>
+        <button aria-busy={busy} type="button" className="settings-action settings-secondary-button" disabled={!command.trim()} onClick={() => void probeOnly()}>测试连接</button>
         {onDelete ? <button type="button" className="settings-action settings-secondary-button" onClick={onDelete}>删除连接</button> : null}
       </div>
     </fieldset>

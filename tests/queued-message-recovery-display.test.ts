@@ -143,7 +143,12 @@ test("活动run中的队列不提前显示恢复提示，持久终态和实时�
     const liveEvents: AgentHostEvent[] = [{ ...base, type: "message.user", messageId: "user", content: "原始任务" },
       { ...base, type: "run.started", input: "原始任务", messageId: "reserved", skills: [], model: { alias: "fake", provider: "fake", label: "fake", reasoning: "off" } }];
     const projector = createSessionTimelineProjector();
-    assert.equal(render(projector.update({ sessionId: "live", events, liveEvents })).querySelector('[data-saved-message-id="pending-live"]'), null);
+    const pending = render(projector.update({ sessionId: "live", events, liveEvents }));
+    assert.equal(pending.querySelector('[data-saved-message-id="pending-live"]'), null);
+    assert.match(pending.querySelector('[aria-label="待补充本轮"]')?.textContent ?? "", /已保存 pending-live/u);
+    const delivered = render(buildSessionTimeline(events, [...liveEvents, { ...base, type: "message.user", messageId: "pending-live", content: "已保存 pending-live", delivery: "steer" }]));
+    assert.equal(delivered.querySelector('[aria-label="待补充本轮"]'), null);
+    assert.match(delivered.querySelector('[data-quote-message-id="pending-live"]')?.textContent ?? "", /补充本轮/u);
     liveEvents.push({ ...base, type: "run.cancelled", durationMs: 1, reason: "用户取消" });
     const updated = projector.update({ sessionId: "live", events, liveEvents });
     assert.deepEqual(updated, buildSessionTimeline(events, liveEvents));
@@ -153,6 +158,23 @@ test("活动run中的队列不提前显示恢复提示，持久终态和实时�
   });
 });
 
+
+test("重新生成首个字出现前也显示补充，投递后保留原问题", () => {
+  const events = [user, ...answer("old", "original", 2)];
+  const base = { sessionId: "live", runId: "retry", timestamp: "2026-10-07T00:00:00Z" };
+  const liveEvents: AgentHostEvent[] = [
+    { ...base, type: "run.started", retryOfMessageId: "old", input: "", messageId: "reserved", skills: [], model: { alias: "fake", provider: "fake", label: "fake", reasoning: "off" } },
+    { ...base, type: "steering.accepted", messageId: "extra", content: "只列问题" }
+  ];
+  const projector = createSessionTimelineProjector();
+  const project = () => projector.update({ sessionId: "live", events, liveEvents });
+  assert.match(render(project()).querySelector('[aria-label="待补充本轮"]')?.textContent ?? "", /只列问题/u);
+  liveEvents.push({ ...base, type: "message.user", messageId: "extra", content: "只列问题", delivery: "steer" });
+  const doc = render(project());
+  assert.equal(doc.querySelector('[aria-label="待补充本轮"]'), null);
+  assert.match(doc.querySelector('[data-message-id="user"]')?.textContent ?? "", /原始任务/u);
+  assert.match(doc.querySelector('[data-quote-message-id="extra"]')?.textContent ?? "", /补充本轮/u);
+});
 
 test("共享中间回答仍在活动路径时，以明确最终回答绑定排除旧分支回执", async () => {
   await persisted(async (file, attachment) => {

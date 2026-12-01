@@ -17,7 +17,7 @@ try {
     if (action === "set") args.push("tokyonight");
     const result = await run(args);
     assert.equal(result.code, 1);
-    assert.match(result.stderr, /Unknown setting path|unknown|Unknown/u);
+    assert.match(result.stderr, /Unknown setting path|unknown|Unknown|Unrecognized key/u);
   }
 } finally {
   await rm(root, { recursive: true, force: true });

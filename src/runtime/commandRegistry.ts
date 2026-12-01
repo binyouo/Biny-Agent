@@ -16,10 +16,11 @@ const allInteractive = ["tui", "desktop"] as const;
 // 纯展示类命令（/usage /status /mcp /skills /plugins 的信息面板）在 Desktop 有专属 UI：
 // 用量浮层、模型/权限 pill、设置页与能力菜单。桌面端不再通过命令重复展示，只保留给 TUI。
 export const SLASH_COMMANDS: readonly SlashCommandDefinition[] = [
+  { name: "/compare", description: "Compare alternatives in the browser", category: "session", acceptsArgs: true, surfaces: ["desktop"] },
   { name: "/clear", description: "Clear visible messages", category: "system", surfaces: terminalOnly },
   { name: "/usage", description: "Show model token usage and cost", category: "system", surfaces: terminalOnly },
   { name: "/compact", description: "Compact older conversation history", category: "system", acceptsArgs: true, surfaces: allInteractive },
-  { name: "/model", description: "Choose a model and its supported thinking effort", category: "system", surfaces: terminalOnly },
+  { name: "/model", description: "Choose a model and its supported thinking effort", category: "system", acceptsArgs: true, surfaces: terminalOnly },
   { name: "/theme", description: "Choose terminal colors (dark or light)", category: "system", acceptsArgs: true, surfaces: terminalOnly },
   { name: "/status", description: "Show model, context, permissions and extensions", category: "system", surfaces: terminalOnly },
   { name: "/mcp", description: "List MCP servers and tools, or reconnect a server", category: "extension", acceptsArgs: true, surfaces: terminalOnly },
@@ -35,14 +36,14 @@ export const SLASH_COMMANDS: readonly SlashCommandDefinition[] = [
   { name: "/memories", description: "Control whether this chat uses or contributes memories", category: "system", acceptsArgs: true, surfaces: allInteractive },
   { name: "/memory", description: "Manage durable workspace and universal memory (list/show/add/forget/search/compact)", category: "extension", acceptsArgs: true, surfaces: allInteractive },
   { name: "/soul", description: "Show or edit the persistent Soul (show/edit/set/append-trait/reset)", category: "system", acceptsArgs: true, surfaces: allInteractive },
-  { name: "/resume", description: "Choose a session and resume its history", category: "session", surfaces: terminalOnly },
+  { name: "/resume", description: "Choose a session and resume its history", category: "session", acceptsArgs: true, surfaces: terminalOnly },
   { name: "/sessions", description: "List active Runtime Host sessions and switch focus", category: "session", surfaces: terminalOnly },
   { name: "/worktree", description: "Inspect and safely manage isolated worktrees", category: "session", acceptsArgs: true, surfaces: terminalOnly },
-  { name: "/new", description: "Start a new chat; --isolated uses a Git worktree", category: "session", surfaces: terminalOnly },
+  { name: "/new", description: "Start a new chat; --isolated uses a Git worktree", category: "session", acceptsArgs: true, surfaces: terminalOnly },
   { name: "/app", description: "Open the current chat in Biny Desktop", category: "session", surfaces: terminalOnly },
-  { name: "/permissions", description: "View or change permission mode", category: "system", surfaces: terminalOnly },
+  { name: "/permissions", description: "View or change permission mode", category: "system", acceptsArgs: true, surfaces: terminalOnly },
   { name: "/undo", description: "Restore the workspace from a Biny checkpoint", category: "system", acceptsArgs: true, surfaces: allInteractive },
-  { name: "/fork", description: "Fork a session into a new one", category: "session", surfaces: terminalOnly },
+  { name: "/fork", description: "Fork a session into a new one", category: "session", acceptsArgs: true, surfaces: terminalOnly },
   { name: "/exit", description: "Exit Biny", category: "system", surfaces: terminalOnly }
 ];
 

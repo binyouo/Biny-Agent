@@ -186,7 +186,7 @@ test("existing generation-only field edits keep stale save and test retired", { 
 
 test("real UI exposes model options during test but locks dialog closing while saving", () => {
   assert.match(source, /disabled=\{!choice \|\| saving\}/u);
-  assert.match(source, /<SettingsDetailLayer onClose=\{\(\) => \{ if \(!saving\) onClose\(\); \}\}>/u);
+  assert.match(source, /<SettingsDetailLayer busy=\{saving\}[^>]* onClose=\{\(\) => \{ if \(!saving\) onClose\(\); \}\}>/u);
   assert.match(source, /aria-label="当前模型的请求格式"/u);
   assert.match(source, /apiBackend: model\.apiBackend/u);
 });

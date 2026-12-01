@@ -33,7 +33,7 @@ function workspace(id: string): DesktopWorkspaceSnapshot {
     models, pickerModels: models, selectedModel: info("alpha"), connections: [] };
 }
 function documentFor(id: string, sessionId = `session-${id}`, recovery = false): DesktopSessionDocument {
-  return { recovery: recovery ? { canContinue: true, message: "Inert paused task" } : undefined, session: session(id, sessionId), events: [{ type: "user_message", content: `Discuss ${id}` }], liveEvents: [] };
+  return { recovery: recovery ? { canContinue: true, message: "Inert paused task", paused: true } : undefined, session: session(id, sessionId), events: [{ type: "user_message", content: `Discuss ${id}` }], liveEvents: [] };
 }
 let frameHost: { request(callback: FrameRequestCallback): number; cancel(id: number): void } | undefined;
 let nextFrame = 0;

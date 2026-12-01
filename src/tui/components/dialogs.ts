@@ -86,7 +86,7 @@ export class SelectDialog extends Container {
   }
 
   handleInput(data: string): void {
-    if (!this.search || (["up", "down", "enter", "escape", "ctrl+c"] as const).some((key) => matchesKey(data, key))) {
+    if (!this.search || (["up", "down", "pageUp", "pageDown", "enter", "escape", "ctrl+c"] as const).some((key) => matchesKey(data, key))) {
       this.list.handleInput(data);
       return;
     }
@@ -176,7 +176,7 @@ export class PermissionDialog extends Container {
       this.onToggleDetails();
       return;
     }
-    if (matchesKey(data, "escape")) {
+    if (matchesKey(data, "escape") || matchesKey(data, "ctrl+c")) {
       this.onAnswer("deny");
       return;
     }
@@ -191,20 +191,43 @@ export class PermissionDialog extends Container {
       this.refresh();
       return;
     }
+    const choice = permissionChoiceAt(this.selectedIndex);
     if (matchesKey(data, "backspace")) {
-      if (permissionChoiceAt(this.selectedIndex) === "deny_with_reason") this.denialReason = this.denialReason.slice(0, -1);
-      else this.confirmation = this.confirmation.slice(0, -1);
+      if (choice === "deny_with_reason") this.denialReason = [...this.denialReason].slice(0, -1).join("");
+      else this.confirmation = [...this.confirmation].slice(0, -1).join("");
       this.refresh();
       return;
     }
-    const choice = permissionChoiceAt(this.selectedIndex);
-    // 只有审批动作收确认词，拒绝并说明理由收单行理由；控制键和组合键忽略。
-    if (choice === "deny_with_reason" && isPrintableChar(data)) {
+    if (matchesKey(data, "ctrl+u")) {
+      if (choice === "deny_with_reason") this.denialReason = "";
+      else this.confirmation = "";
+      this.refresh();
+      return;
+    }
+    if (matchesKey(data, "ctrl+w")) {
+      if (choice === "deny_with_reason") this.denialReason = this.denialReason.replace(/\s*\S+\s*$/u, "");
+      else this.confirmation = "";
+      this.refresh();
+      return;
+    }
+    // 非文本输入焦点下支持数字键 1-4 快速切换选项，与列表编号一致。
+    const typingText = choice === "deny_with_reason" || (this.request.requireFullYes && (choice === "allow_once" || choice === "allow_always"));
+    if (!typingText && /^[1-4]$/u.test(data)) {
+      const targetIndex = Number(data) - 1;
+      const optionCount = this.request.canRemember === false ? permissionOptions.length - 1 : permissionOptions.length;
+      if (targetIndex < optionCount) {
+        this.selectedIndex = targetIndex;
+        this.refresh();
+        return;
+      }
+    }
+    // 拒绝理由与强确认接受多字符中文输入法上屏及粘贴文本，过滤掉控制序列。
+    if (choice === "deny_with_reason" && isPrintableText(data)) {
       this.denialReason = appendPermissionReason(this.denialReason, data);
       this.refresh();
       return;
     }
-    if (this.request.requireFullYes && (choice === "allow_once" || choice === "allow_always") && isPrintableChar(data)) {
+    if (this.request.requireFullYes && (choice === "allow_once" || choice === "allow_always") && isPrintableText(data)) {
       this.confirmation = appendPermissionConfirmation(this.confirmation, data);
       this.refresh();
     }
@@ -224,8 +247,10 @@ export class PermissionDialog extends Container {
         line.startsWith("+") ? "toolDiffAdded" : line.startsWith("-") ? "toolDiffRemoved" : "dim", line
       )));
       if (visibleDiff.length < diffLines.length) details.push("… diff 已收起，按 Ctrl+O 展开");
+    } else if (!this.detailsExpanded && this.request.preview) {
+      details.push("… 内容预览已收起，按 Ctrl+O 展开");
     }
-    if (this.detailsExpanded && this.request.preview) details.push(...escapePermissionText(this.request.preview).split(/\r?\n/u));
+    if (this.detailsExpanded && this.request.preview && this.request.preview !== this.request.diff) details.push(...escapePermissionText(this.request.preview).split(/\r?\n/u));
 
     const actionLines: string[] = [];
     const selectedChoice = permissionChoiceAt(this.selectedIndex);
@@ -238,9 +263,18 @@ export class PermissionDialog extends Container {
       const selected = index === this.selectedIndex;
       const prefix = selected ? "→ " : "  ";
       const label = `${prefix}${String(index + 1)}. ${option.label}`;
+      const description = option.choice === "allow_always"
+        ? (this.request.secondaryTargetPath
+          ? "仅记住本会话此精确文件移动"
+          : this.request.command
+            ? "仅记住本会话此精确命令"
+            : this.request.targetPath
+              ? (this.request.actionType === "delete" ? "仅记住本会话删除此文件" : "仅记住本会话修改此文件（不含删除）")
+              : "记住本会话此工具的全部调用（任意参数）")
+        : option.description;
       actionLines.push(
         (selected ? theme.fg("accent", label) : label)
-        + theme.fg("muted", `  ${option.description}`)
+        + theme.fg("muted", `  ${description}`)
       );
     });
     if (selectedChoice === "deny_with_reason") {
@@ -265,7 +299,7 @@ export class PermissionDialog extends Container {
       - wrapTextWithAnsi(view.title, contentWidth).length
       - wrapTextWithAnsi(actionLines.join("\n"), contentWidth).length);
     const detailRows = details.flatMap((line) => wrapTextWithAnsi(line, contentWidth));
-    const visibleDetails = truncatePermissionDetails(detailRows, detailBudget, contentWidth);
+    const visibleDetails = truncatePermissionDetails(detailRows, detailBudget, contentWidth, this.detailsExpanded);
     this.body.setText([
       theme.fg("warning", theme.bold(view.title)),
       ...visibleDetails.map((line) => theme.fg("muted", line)),
@@ -275,19 +309,23 @@ export class PermissionDialog extends Container {
 }
 
 /** 保留权限动作区，避免长预览把 Enter/yes 提示裁掉。 */
-function truncatePermissionDetails(details: string[], maxLines: number, width: number): string[] {
+function truncatePermissionDetails(details: string[], maxLines: number, width: number, expanded = false): string[] {
   if (details.length <= maxLines) return details;
   if (maxLines <= 0) return [];
-  const marker = theme.fg("dim", truncateToWidth("… 部分详情已收起，按 Ctrl+O 展开", width, "…"));
+  const hint = expanded ? "… 部分详情超出视口已截断，按 Ctrl+O 收起" : "… 部分详情已收起，按 Ctrl+O 展开";
+  const marker = theme.fg("dim", truncateToWidth(hint, width, "…"));
   if (maxLines === 1) return [marker];
   return [...details.slice(0, maxLines - 1), marker];
 }
 
-/** 单个可打印字符：既不是控制码，也不是多字节的按键序列。 */
-function isPrintableChar(data: string): boolean {
-  if ([...data].length !== 1) return false;
-  const code = data.codePointAt(0) ?? 0;
-  return code >= 0x20 && code !== 0x7f;
+/** 可打印输入文本：支持单字符、中文输入法整词上屏与粘贴，过滤 C0/DEL 与 ESC 转义序列。 */
+function isPrintableText(data: string): boolean {
+  if (!data || data.includes("\u001b")) return false;
+  for (const char of data) {
+    const code = char.codePointAt(0) ?? 0;
+    if (code < 0x20 || code === 0x7f) return false;
+  }
+  return true;
 }
 
 /** Show control characters in approval text rather than silently hiding them.

@@ -12,7 +12,6 @@ import { defaultConfig as baseConfig } from "../src/config/schema.js";
 import { PermissionManager } from "../src/permission/PermissionManager.js";
 import { SessionRecorder } from "../src/session/recorder.js";
 import { ensureAgentDirs } from "../src/session/store.js";
-import { TurnStore } from "../src/session/turnStore.js";
 import { ToolRegistry } from "../src/tools/registry.js";
 import * as toolSearch from "../src/tools/toolSearch.js";
 import {
@@ -92,7 +91,7 @@ await testCacheBoundaries();
 await testConcurrentSearchesDeduplicate();
 await testFailureClassification();
 await testTolerantResponseParsing();
-await testDiscoveredToolsResumeFromTurnStore();
+await testDiscoveredToolsResumeFromReplayedMessages();
 await testDiscoveredRiskToolStillRequiresPermission();
 await testSourceFiltersAllRegistrationPaths();
 await testCodeModeDiscoveryScope();
@@ -521,7 +520,7 @@ async function testConcurrentSearchesDeduplicate(): Promise<void> {
   }
 }
 
-async function testDiscoveredToolsResumeFromTurnStore(): Promise<void> {
+async function testDiscoveredToolsResumeFromReplayedMessages(): Promise<void> {
   const testRoot = await mkdtemp(path.join(os.tmpdir(), "biny-tool-search-resume-"));
   await ensureAgentDirs(testRoot);
   const messages: AgentMessage[] = [
@@ -544,10 +543,7 @@ async function testDiscoveredToolsResumeFromTurnStore(): Promise<void> {
       }
     }
   ];
-  const store = new TurnStore(testRoot, "resume");
-  await store.save("find calendar", undefined, messages, 1);
-  const restored = await store.load();
-  assert.ok(restored);
+  // 续跑消息来自 JSONL 重放；这里的 messages 即重放出的已落盘对话。
 
   const registry = new ToolRegistry();
   registry.register(createToolSearchTool(() => registry.listEntries()));
@@ -555,7 +551,7 @@ async function testDiscoveredToolsResumeFromTurnStore(): Promise<void> {
   const recorder = new SessionRecorder(testRoot, "resume");
   try {
     const coordinator = coordinatorFor(testRoot, recorder, registry);
-    assert.deepEqual(coordinator.allowTools(toolSearchResultNamesFromMessages(restored.messages)), ["calendar_events"]);
+    assert.deepEqual(coordinator.allowTools(toolSearchResultNamesFromMessages(messages)), ["calendar_events"]);
     assert.deepEqual(
       new Set(coordinator.createAgentTools().map((tool) => tool.name)),
       new Set(["ToolSearch", "calendar_events"])
@@ -563,7 +559,7 @@ async function testDiscoveredToolsResumeFromTurnStore(): Promise<void> {
 
     registry.unregister("calendar_events");
     const afterUnregister = coordinatorFor(testRoot, recorder, registry);
-    assert.deepEqual(afterUnregister.allowTools(toolSearchResultNamesFromMessages(restored.messages)), []);
+    assert.deepEqual(afterUnregister.allowTools(toolSearchResultNamesFromMessages(messages)), []);
     assert.deepEqual(afterUnregister.createAgentTools().map((tool) => tool.name), ["ToolSearch"]);
     assert.deepEqual(toolSearchResultNamesFromMessages([
       {
@@ -574,7 +570,6 @@ async function testDiscoveredToolsResumeFromTurnStore(): Promise<void> {
     ]), []);
   } finally {
     await recorder.close();
-    await store.clear();
     await rm(testRoot, { recursive: true, force: true });
   }
 }

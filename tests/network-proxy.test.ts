@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createServer, type IncomingHttpHeaders } from "node:http";
 import test from "node:test";
 import { createProxyAwareFetch, parseMacSystemProxy, resolveProxySettings } from "../src/network/proxyFetch.js";
 
@@ -79,6 +81,56 @@ test("follows a host fetch replacement created after runtime construction", asyn
   const originalFetch = globalThis.fetch;
   let called = false;
   const fetcher = createProxyAwareFetch({ env: {}, platform: "linux" });
+  globalThis.fetch = (async () => {
+    called = true;
+    return new Response("ok", { status: 200 });
+  }) as typeof fetch;
+  try {
+    await fetcher("https://example.test");
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  assert.equal(called, true);
+});
+
+test("omits browser Fetch Metadata headers on direct requests when configured", { timeout: 10_000 }, async () => {
+  const received: IncomingHttpHeaders[] = [];
+  const server = createServer((request, response) => {
+    received.push({ ...request.headers });
+    request.resume();
+    response.writeHead(200, { "content-type": "text/plain" }).end("ok");
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+
+  try {
+    const fetcher = createProxyAwareFetch({ env: {}, platform: "linux", omitBrowserFetchMetadata: true });
+    const response = await fetcher(`http://127.0.0.1:${address.port}/mcp`, {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-custom": "keep-me" },
+      body: "{}"
+    });
+    assert.equal(response.status, 200);
+    assert.equal(await response.text(), "ok");
+    assert.equal(received.length, 1);
+    assert.equal(received[0]?.["sec-fetch-mode"], undefined);
+    assert.equal(received[0]?.["sec-fetch-site"], undefined);
+    assert.equal(received[0]?.["sec-fetch-dest"], undefined);
+    assert.equal(received[0]?.["sec-fetch-user"], undefined);
+    assert.equal(received[0]?.["x-custom"], "keep-me");
+  } finally {
+    const closed = new Promise<void>((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
+    server.closeAllConnections();
+    await closed;
+  }
+});
+
+test("omitBrowserFetchMetadata still respects global fetch replacement", async () => {
+  const originalFetch = globalThis.fetch;
+  let called = false;
+  const fetcher = createProxyAwareFetch({ env: {}, platform: "linux", omitBrowserFetchMetadata: true });
   globalThis.fetch = (async () => {
     called = true;
     return new Response("ok", { status: 200 });

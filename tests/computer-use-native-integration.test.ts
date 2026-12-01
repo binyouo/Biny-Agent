@@ -293,7 +293,7 @@ test("the daemon socket is keyed by the binary, not the working directory", () =
     process.chdir(original);
   }
 
-  assert.match(first, /Application Support\/alma\/biny-computer-use-[0-9a-f]{8}\.sock$/);
+  assert.match(first, /Application Support\/biny\/biny-computer-use-[0-9a-f]{8}\.sock$/);
   // 内容哈希：二进制变了名字就得变，旧构建的 daemon 不能应答新请求
   const other = new NativeProcessDriver(() => {}, { binaryPath: "/bin/echo" }) as unknown as { socketPath: string };
   assert.notEqual(other.socketPath, first);

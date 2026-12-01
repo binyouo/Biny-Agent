@@ -7,7 +7,10 @@
 import type { AgentModel, CacheMarkerPlan } from "../agent/core/types.js";
 import { cacheMarkerPlanFor } from "../agent/core/cacheMarkers.js";
 import type { LanguageModelV4 } from "@ai-sdk/provider";
-import { completeThinkingLevelMap, effectiveThinkingSelection, isKimiAlwaysThinkingModel, isKimiK3Model, modelCapabilities, modelReasoningConfig, modelThinkingLevelMap, nativeReasoningEffort, normalizeModelMetadata, reasoningBudgetTokens, thinkingLevelMapForModel } from "../ai/capabilities.js";
+import { anthropicThinkingOptions } from "./anthropicThinking.js";
+import { DEFAULT_PROVIDER_RETRY, DEFAULT_RESPONSE_HEADERS_TIMEOUT_MS, normalizeBaseUrl, withoutAuthHeaders } from "../ai/providerRules.js";
+import { withResponseHeadersTimeout } from "../ai/retry.js";
+import { completeThinkingLevelMap, effectiveThinkingSelection, isKimiAlwaysThinkingModel, supportsThinkingOff, isKimiK3Model, modelCapabilities, modelReasoningConfig, modelThinkingLevelMap, nativeReasoningEffort, normalizeModelMetadata, reasoningBudgetTokens, thinkingLevelMapForModel } from "../ai/capabilities.js";
 import { fetchModelCatalogSnapshot } from "../ai/modelCatalog.js";
 import { accessPathThinkingLevelMap, generatedProviderModels, inferThinkingLevelMap, lookupModelMetadata, metadataProviderForEndpoint, type ModelMetadata } from "../ai/modelMetadata.js";
 import { providerDefinition } from "../ai/provider.js";
@@ -231,7 +234,7 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
     const healed = compactReasoning && merged.thinkingLevelMap
       ? {
         ...merged,
-        thinkingLevelMap: completeThinkingLevelMap(merged.thinkingLevelMap, !isKimiAlwaysThinkingModel(merged.model))
+        thinkingLevelMap: completeThinkingLevelMap(merged.thinkingLevelMap, supportsThinkingOff(merged.model))
       }
       : merged;
     const profile = this.config.modelProfiles?.[model.model];
@@ -304,12 +307,14 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
     const selection = effectiveThinkingSelection(normalizedModel, agentConfig.thinking);
     const enabled = selection !== "off";
     const effort = enabled ? selection : undefined;
-    const retry = this.config.retry ?? { maxAttempts: 1, initialDelayMs: 0, maxDelayMs: 0 };
+    const retry = this.config.retry ?? DEFAULT_PROVIDER_RETRY;
     const providerOptions = createProviderOptions(reasoningProtocol, this.config, normalizedModel, api, enabled, effort);
+    // 合并顺序：默认 → 连接 → 模型；SDK 最后写入鉴权头。配置了凭据时自定义的鉴权头不生效。
+    const customHeaders = (headers: Record<string, string> | undefined) => apiKey ? withoutAuthHeaders(headers) : headers;
     const headers = {
       ...(this.config.type === "openai-codex" ? openAiCodexHeaders(apiKey) : {}),
-      ...this.config.headers,
-      ...normalizedModel.headers
+      ...customHeaders(this.config.headers),
+      ...customHeaders(normalizedModel.headers)
     };
 
     const vercelModel = createVercelLanguageModel({
@@ -321,14 +326,16 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
       supportsReasoning: capabilities.reasoning,
       supportsVision: capabilities.vision,
       compatibility,
-      baseUrl,
+      // 端点统一去掉末尾斜杠（见 ai/providerRules.ts），实际请求路径与失败域、目录识别一致。
+      baseUrl: normalizeBaseUrl(baseUrl),
       apiKey,
       headers,
-      fetcher: this.fetcher,
+      // 连接超时只限制等待响应头；流开始后由主循环的空闲超时接管。
+      fetcher: withResponseHeadersTimeout(this.fetcher, this.config.timeoutMs ?? DEFAULT_RESPONSE_HEADERS_TIMEOUT_MS),
       privacy: { settings: agentConfig.redaction }
     });
     const executable: AgentModel = {
-      wireProtocol: vercelWireProtocol({ api, providerType: this.config.type }),
+      wireProtocol: vercelWireProtocol({ api }),
       provider: this.config.type,
       providerAlias: this.id,
       modelId: normalizedModel.model,
@@ -369,7 +376,8 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
       maxRetries: Math.max(0, retry.maxAttempts - 1),
       providerOptions,
       reasoning: selection,
-      timeoutMs: this.config.timeoutMs,
+      // 对话不设整次时限：等待响应头由 fetch 层限制，流式空闲由主循环限制。
+      timeoutMs: undefined,
       maxOutputTokens: normalizedModel.maxOutputTokens,
       contextWindow: normalizedModel.contextWindow,
       cacheMarkers: agentConfig.chat.cacheMarkers ? cacheMarkerPlanFor(api) : undefined
@@ -491,10 +499,11 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
     return provider;
   }
 
+  /** 配置里的 Key 优先，其次是环境变量；空白值视为未设置。 */
   private resolveApiKey(): string | undefined {
-    if (this.config.apiKey) return this.config.apiKey;
+    if (this.config.apiKey?.trim()) return this.config.apiKey;
     const envName = this.config.apiKeyEnv ?? this.definition.apiKeyEnv;
-    return envName ? process.env[envName] : undefined;
+    return envName ? process.env[envName]?.trim() || undefined : undefined;
   }
 
   private normalizeCatalogEntry(entry: ModelCatalogEntry): ModelCatalogEntry {
@@ -623,10 +632,10 @@ export class ProviderRegistry {
 
 function missingKeyMessage(providerAlias: string, configuredEnv: string | undefined, defaultEnv: string | undefined): string {
   const envName = configuredEnv ?? defaultEnv;
-  const credentialHint = process.platform === "darwin"
-    ? `macOS Keychain 中的 provider:${providerAlias}:apiKey 或 ${envName ?? "配置的环境变量"}`
-    : (envName ?? `providers.${providerAlias}.apiKeyEnv 环境变量`);
-  return `No model available. Set ${credentialHint}.`;
+  if (envName) {
+    return `No model available for provider "${providerAlias}". Export ${envName} (e.g. export ${envName}=your_key) or configure it in Biny Desktop Settings → 模型供应商.`;
+  }
+  return `No model available for provider "${providerAlias}". Configure an API key in providers.${providerAlias}.apiKeyEnv or Biny Desktop Settings → 模型供应商.`;
 }
 
 function mergeCompatibility(provider: ModelCompatibility | undefined, model: ModelCompatibility | undefined): ModelCompatibility | undefined {
@@ -647,20 +656,20 @@ function createProviderOptions(
   const nativeEffort = effort === undefined ? undefined : nativeReasoningEffort(model, effort);
   const budgetTokens = effort === undefined ? 4_096 : reasoningBudgetTokens(model, effort);
   if (api === "anthropic_messages" || reasoningProtocol === "anthropic") {
-    return { anthropic: { thinking: enabled ? { type: "enabled", budgetTokens } : { type: "disabled" } } };
+    return anthropicThinkingOptions(model.model, enabled, effort, nativeEffort, budgetTokens);
   }
   if (reasoningProtocol === "deepseek") return { deepseek: { thinking: { type: enabled ? "enabled" : "disabled" }, reasoningEffort: enabled ? nativeEffort : undefined } };
-  if (reasoningProtocol === "openai") return { openai: { reasoningEffort: enabled ? nativeEffort : "none" } };
+  // 关闭时按模型档位表取值：表里没有可关闭的取值时不发送，避免向不支持 none 的模型强塞参数。
+  if (reasoningProtocol === "openai") return { openai: { reasoningEffort: enabled ? nativeEffort : modelThinkingLevelMap(model).off ?? undefined } };
   if (reasoningProtocol === "google") {
-    return {
-      google: {
-        reasoningEffort: enabled ? nativeEffort : "none",
-        thinkingBudget: enabled ? budgetTokens : 0,
-        includeThoughts: enabled
-      }
-    };
+    // 原生 generateContent 读取嵌套的 thinkingConfig；OpenAI 兼容端点只认 reasoning_effort，其他字段会被拒绝。
+    if (api === "google_generative_ai") {
+      return { google: { thinkingConfig: { thinkingBudget: enabled ? budgetTokens : 0, includeThoughts: enabled } } };
+    }
+    return { google: { reasoningEffort: enabled ? nativeEffort : "none" } };
   }
-  if (reasoningProtocol === "alibaba") return { alibaba: { enableThinking: enabled, thinkingBudget: enabled ? budgetTokens : undefined } };
+  // DashScope 兼容接口只认 snake_case；这些字段不在 SDK 选项表里，会原样透传到请求体。
+  if (reasoningProtocol === "alibaba") return { alibaba: { enable_thinking: enabled, thinking_budget: enabled ? budgetTokens : undefined } };
   if (reasoningProtocol === "moonshotai") {
     if (isKimiAlwaysThinkingModel(model.model) && !isKimiK3Model(model.model)) {
       return { moonshotai: { thinking: { type: "enabled" } } };
@@ -743,7 +752,7 @@ function catalogEntryToModel(entry: ModelCatalogEntry, preferGeneratedReasoning 
   const thinkingLevelMap = preferGeneratedReasoning && entry.reasoningEffortsSource === "inferred"
     ? undefined
     : entry.thinkingLevelMap
-      ? completeThinkingLevelMap(entry.thinkingLevelMap, !isKimiAlwaysThinkingModel(entry.id))
+      ? completeThinkingLevelMap(entry.thinkingLevelMap, supportsThinkingOff(entry.id))
       : entry.reasoningEfforts.length ? thinkingLevelMapForModel(entry.id, true, entry.reasoningEfforts) : undefined;
   return {
     provider: entry.provider,
@@ -767,7 +776,7 @@ function catalogEntryToModel(entry: ModelCatalogEntry, preferGeneratedReasoning 
 function metadataToModel(provider: string, providerType: string, modelId: string, metadata: ModelMetadata): ModelAliasConfig {
   const thinkingLevelMap = accessPathThinkingLevelMap(providerType, modelId)
     ?? (metadata.thinkingLevelMap
-    ? completeThinkingLevelMap(metadata.thinkingLevelMap, !isKimiAlwaysThinkingModel(modelId))
+    ? completeThinkingLevelMap(metadata.thinkingLevelMap, supportsThinkingOff(modelId))
     : metadata.reasoningEfforts.length ? thinkingLevelMapForModel(modelId, true, metadata.reasoningEfforts) : undefined);
   return {
     provider,

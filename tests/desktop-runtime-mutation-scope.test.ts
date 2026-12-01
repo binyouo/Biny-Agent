@@ -144,7 +144,11 @@ async function fixture(t: TestContext) {
   await click('[aria-label="刷新后台运行状态"]');
   return { document, React, reads, mutations, click,
     text: () => document.body.textContent ?? "",
-    row: (id: string) => document.querySelector(`[title="${id}"]`)!.closest(".biny-runtime-row")!,
+    row: (id: string) => {
+      // 任务图行在面板上显示为「任务流 · <id 前 8 位>」，title 与可见文本一致。
+      const label = id.startsWith("Graph · ") ? `任务流 · ${id.slice("Graph · ".length, "Graph · ".length + 8)}` : id;
+      return [...document.querySelectorAll(".biny-runtime-row-copy > span")].find(span => span.getAttribute("title") === label)!.closest(".biny-runtime-row")!;
+    },
     async navigate(projectId: string, sessionId = `session-${projectId}`) {
       await React.act(async () => listeners.get("onSessionHandoff")!({ projectId, sessionId }));
       await click(".biny-worktree-indicator");

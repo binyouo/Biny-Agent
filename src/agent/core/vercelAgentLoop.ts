@@ -51,6 +51,8 @@ import { errorMessage, isRecord, providerMetadata, stringify } from "./vercelAge
 import { toolCallRepair } from "./toolCallRepair.js";
 import { applyCacheMarkers, markInstructions } from "./cacheMarkers.js";
 import { EventQueue } from "./EventQueue.js";
+import { providerOptionsForSdk, sdkProviderOptionsKey } from "../../llm/sdkProviderOptions.js";
+import { DEFAULT_STREAM_IDLE_TIMEOUT_MS, retryAfterExceedsLimit } from "../../ai/providerRules.js";
 import { parseWidgetPreview, WIDGET_MAX_HTML_LENGTH } from "../../widgets/widget.js";
 
 export interface VercelLoopState {
@@ -310,27 +312,50 @@ function streamModelStep(state: VercelLoopState) {
           const result = await doStream();
           let terminal = false;
           const toolCallIds = new Set<string>();
-          return { ...result, stream: result.stream.pipeThrough(new TransformStream({
+          // 空闲超时只看模型流本身：streamText 的 timeout.chunkMs 会并入工具 execute 的 signal，
+          // 且要等整步工具跑完才清除，长时间的权限确认、构建或子任务会被误判为模型空闲。
+          let idleTimer: ReturnType<typeof setTimeout> | undefined;
+          const stopIdleTimer = (): void => { clearTimeout(idleTimer); idleTimer = undefined; };
+          const restartIdleTimer = (controller: TransformStreamDefaultController<unknown>): void => {
+            stopIdleTimer();
+            idleTimer = setTimeout(() => {
+              idleTimer = undefined;
+              // 让 TransformStream 进入错误态，pipe 随之取消上游读取并释放连接。
+              controller.error(new Error(`Model stream was idle for ${String(DEFAULT_STREAM_IDLE_TIMEOUT_MS / 1000)}s; the request timed out.`));
+            }, DEFAULT_STREAM_IDLE_TIMEOUT_MS);
+          };
+          type StreamPart = typeof result.stream extends ReadableStream<infer Part> ? Part : never;
+          // TS 的 DOM lib 尚未声明 Transformer.cancel，Node 运行时会在下游取消时调用它。
+          const guard: Transformer<StreamPart, StreamPart> & { cancel(): void } = {
+            start(controller) { restartIdleTimer(controller); },
             transform(part, controller) {
+              if (!terminal) restartIdleTimer(controller);
               // SDK 在模型步骤完成后派发工具；在流边界拒绝重复身份，阻止整批副作用。
               if (part.type === "tool-call") {
                 if (toolCallIds.has(part.toolCallId)) {
+                  stopIdleTimer();
                   throw new Error(`Duplicate tool call id received from the model: ${part.toolCallId}. The turn was stopped before tool execution.`);
                 }
                 toolCallIds.add(part.toolCallId);
               }
-              if (part.type === "finish" || part.type === "error") terminal = true;
+              if (part.type === "finish" || part.type === "error") {
+                terminal = true;
+                stopIdleTimer();
+              }
               controller.enqueue(part);
             },
             flush() {
+              stopIdleTimer();
               if (!terminal) throw new Error("Model stream ended without a finish event.");
-            }
-          })) };
+            },
+            cancel() { stopIdleTimer(); }
+          };
+          return { ...result, stream: result.stream.pipeThrough(new TransformStream(guard)) };
         }
         catch (error) {
           attempt.error = errorMessage(error);
           attempt.durationMs = Math.max(0, Date.now() - attempt.startedAtMs);
-          throw retryableEmptySuccessfulResponse(error);
+          throw withoutLongRetryAfter(retryableEmptySuccessfulResponse(error));
         }
       }
     }
@@ -396,6 +421,22 @@ function retryableEmptySuccessfulResponse(error: unknown): unknown {
     cause: error.cause,
     data: error.data,
     isRetryable: true
+  });
+}
+
+/** 服务商要求等待超过 60 秒时不再重试（见 ai/providerRules.ts），直接把错误交给用户。 */
+function withoutLongRetryAfter(error: unknown): unknown {
+  if (!APICallError.isInstance(error) || !error.isRetryable || !retryAfterExceedsLimit((name) => error.responseHeaders?.[name])) return error;
+  return new APICallError({
+    message: error.message,
+    url: error.url,
+    requestBodyValues: error.requestBodyValues,
+    statusCode: error.statusCode,
+    responseHeaders: error.responseHeaders,
+    responseBody: error.responseBody,
+    cause: error.cause,
+    data: error.data,
+    isRetryable: false
   });
 }
 
@@ -492,19 +533,14 @@ function vercelCallSettings(state: VercelLoopState): {
     temperature: state.modelOptions?.temperature,
     reasoning: toVercelReasoning(state.modelOptions?.reasoning),
     providerOptions: vercelProviderOptions(state),
+    // 调用方给出的时限是整次预算；流式空闲由 streamModelStep 的模型流 middleware 单独守护。
     timeout: state.modelOptions?.timeoutMs
   };
 }
 
 function vercelProviderOptions(state: VercelLoopState): LanguageModelV4CallOptions["providerOptions"] {
-  const providerOptions = state.modelOptions?.providerOptions;
-  const providerKey = state.vercelModel?.provider.split(".", 1)[0] ?? state.vercelModel?.provider;
-  let resolved = providerOptions;
-  if (providerOptions && state.vercelModel && providerKey
-    && providerOptions[providerKey] === undefined && providerOptions[state.model.provider] !== undefined) {
-    // Biny 按协议名保存 provider options；AI SDK 的 custom provider 则按 factory name 取值。
-    resolved = { ...providerOptions, [providerKey]: providerOptions[state.model.provider] };
-  }
+  const providerKey = sdkProviderOptionsKey(state.vercelModel?.provider);
+  const resolved = providerOptionsForSdk(state.modelOptions?.providerOptions, state.vercelModel?.provider, state.model.provider);
   if (state.modelOptions?.serviceTier !== "priority" || !providerKey) {
     return resolved as LanguageModelV4CallOptions["providerOptions"];
   }

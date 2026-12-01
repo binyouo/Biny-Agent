@@ -4,6 +4,8 @@
  * 以「包一层 fetch」的方式实现，provider transport 统一复用，也方便测试注入
  * 假 fetch。
  */
+import { retryAfterExceedsLimit, retryAfterMs } from "./providerRules.js";
+
 export interface RetryPolicy {
   maxAttempts: number;
   initialDelayMs: number;
@@ -22,7 +24,7 @@ export interface RetryAttemptMetrics {
 export type RetryAttemptObserver = (attempt: RetryAttemptMetrics) => void;
 
 // 只重试限流和网关类错误；4xx 里的参数/鉴权错误重试也不会变好。
-const retryableStatuses = new Set([408, 409, 425, 429, 500, 502, 503, 504]);
+const retryableStatuses = new Set([408, 409, 425, 429, 500, 502, 503, 504, 529]);
 
 /** 只重试传输层和临时性 HTTP 失败，成功响应与客户端错误直接透传。 */
 export function createRetryFetch(
@@ -57,9 +59,10 @@ export function createRetryFetch(
         await delay(retryDelay ?? 0, init?.signal ?? undefined);
         continue;
       }
-      const willRetry = retryableStatuses.has(response.status) && attempt < maxAttempts;
+      const header = (name: string): string | null => response.headers.get(name);
+      const willRetry = retryableStatuses.has(response.status) && attempt < maxAttempts && !retryAfterExceedsLimit(header);
       const retryDelay = willRetry
-        ? Math.min(maxDelayMs, retryDelayMs(response) ?? initialDelayMs * 2 ** (attempt - 1))
+        ? Math.min(maxDelayMs, retryAfterMs(header) ?? initialDelayMs * 2 ** (attempt - 1))
         : undefined;
       reportAttempt(onAttempt, {
         attempt,
@@ -92,22 +95,6 @@ function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-function retryDelayMs(response: Response): number | undefined {
-  // 头缺失时 headers.get 返回 null，而 Number(null) === 0 会通过校验变成零退避；
-  // 必须先判空再转数值，缺失时继续走标准 Retry-After 或指数退避。
-  const retryAfterMs = response.headers.get("retry-after-ms");
-  if (retryAfterMs) {
-    const milliseconds = Number(retryAfterMs);
-    if (Number.isFinite(milliseconds) && milliseconds >= 0) return milliseconds;
-  }
-  const retryAfter = response.headers.get("retry-after");
-  if (!retryAfter) return undefined;
-  const seconds = Number(retryAfter);
-  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1_000;
-  const date = Date.parse(retryAfter);
-  return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
-}
-
 /** 可被取消的等待：定时器和 abort 监听互相清理，不留悬挂的 timer 或监听器。 */
 async function delay(milliseconds: number, signal?: AbortSignal): Promise<void> {
   signal?.throwIfAborted();
@@ -125,4 +112,21 @@ async function delay(milliseconds: number, signal?: AbortSignal): Promise<void> 
     signal?.addEventListener("abort", onAbort, { once: true });
     if (signal?.aborted) onAbort();
   });
+}
+
+/**
+ * 等待响应头的时限：响应头到达后计时器即清除，流式正文不受这个时限约束。
+ * 超时以 TimeoutError 中止本次请求；调用方的取消照常生效。
+ */
+export function withResponseHeadersTimeout(baseFetch: typeof fetch, timeoutMs: number): typeof fetch {
+  return async (input, init) => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(new DOMException(`Provider did not respond within ${String(timeoutMs)}ms.`, "TimeoutError")), timeoutMs);
+    const signal = init?.signal ? AbortSignal.any([init.signal, controller.signal]) : controller.signal;
+    try {
+      return await baseFetch(input, { ...init, signal });
+    } finally {
+      clearTimeout(timer);
+    }
+  };
 }

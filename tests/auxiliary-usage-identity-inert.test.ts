@@ -10,7 +10,7 @@ import type { AgentModel, AgentUsage, ModelRequestMetrics } from "../src/agent/c
 import type { AgentConfig, ModelAliasConfig } from "../src/config/schema.js";
 import type { SessionEvent, SessionUsage } from "../src/session/recorder.js";
 import { createSessionUsage, summarizeUsage } from "../src/observability/usage.js";
-import { normalizeMemoryOriginAnchors } from "../src/agent/context/memoryFormat.js";
+import { memoryVisibleInWorkspace, normalizeMemoryOriginAnchors } from "../src/agent/context/memoryFormat.js";
 import { isRuntimeContext } from "../src/agent/context/runtimeContext.js";
 import { redactSecrets } from "../src/utils/redaction.js";
 
@@ -139,7 +139,7 @@ const allowedCalls = new Set([
   "this.currentModel", "this.currentModelManager", "this.currentModelManager()?.getModel", "this.currentModelManager()?.getInfo",
   "this.currentModelManager()?.listModels", "this.currentModelManager()?.listModels().find",
   "this.usageRecords.push", "this.unpersistedRelatedUsage.push", "this.unpersistedRelatedUsage.splice", "summarizeUsage",
-  "options.signal?.throwIfAborted", "messages.slice", "recentMemoryConversation", "conversation.at", "conversation.push", "conversation.reverse", "normalizeMemoryOriginAnchors", "this.getToolModel",
+  "options.signal?.throwIfAborted", "messages.slice", "recentMemoryConversation", "conversation.at", "conversation.push", "conversation.reverse", "normalizeMemoryOriginAnchors", "memoryVisibleInWorkspace", "this.getToolModel",
   "this.getUsageModelInfo", "this.getUsageModelInfo?.", "generateNativeText", "formatMemoryExtractionMessages",
   "this.getModelRequestContext", "this.onUsage", "parseMemoryOperations", "operations.filter", "proposal.content.trim", "sanitizeMemoryEntryInput",
   "this.writeAutoEntry", "created.push", "options.onMemoryWritten", "options.onMemoryWritten?.",
@@ -283,7 +283,7 @@ function fixture(options: { alias?: string; sameId?: boolean; unpriced?: boolean
     readDailyMemoryNote: async () => "Synthetic completed turn.",
     readDailyMemorySection: (_note: string, section: string) => section === "聊天摘要" ? "Synthetic completed turn." : undefined,
     upsertDailyMemorySection: async () => undefined,
-    DailyMemorySectionConflictError: class extends Error {}, summarizeUsage, normalizeMemoryOriginAnchors, isRuntimeContext, redactSecrets, parse: JSON.parse,
+    DailyMemorySectionConflictError: class extends Error {}, summarizeUsage, normalizeMemoryOriginAnchors, memoryVisibleInWorkspace, isRuntimeContext, redactSecrets, parse: JSON.parse,
     memoryExtractionPrompt: "Extract important memories.", memoryTimeAnchorInstruction: "Keep dates.", memoryModelTimeoutMs: 30_000,
     MemoryStorage: class { constructor() {} },
     createProxyAwareFetch: () => () => { throw new Error("Network is forbidden"); },

@@ -330,7 +330,7 @@ export function activityToolRow(tool: TimelineTool): ActivityToolRowModel {
   const row: ActivityToolRowModel = { verb: "", object: "", running, error };
   switch (tool.tool) {
     case "run_script":
-      row.verb = stringArg(tool, "description")?.trim() || "脚本处理";
+      row.verb = stringArg(tool, "description")?.trim() || "运行代码";
       return row;
     case "Read":
     case "read_skill_resource":
@@ -419,7 +419,7 @@ export function activityToolRow(tool: TimelineTool): ActivityToolRowModel {
       row.object = [stringArg(tool, "url"), stringArg(tool, "environment")].filter(Boolean).join(" · ") || tool.description || "…";
       return row;
     case "BrowserListEnvironments":
-      row.verb = "列出浏览器环境";
+      row.verb = "列出登录环境";
       row.object = tool.description ?? "";
       return row;
     case "BrowserClick":
@@ -460,11 +460,11 @@ export function activityToolRow(tool: TimelineTool): ActivityToolRowModel {
       row.object = stringArg(tool, "behavior") === "accept" ? "接受网页对话框" : "取消网页对话框";
       return row;
     case "BrowserEval":
-      row.verb = "执行网页表达式";
+      row.verb = "执行网页脚本";
       row.object = tool.description ?? "…";
       return row;
     case "BrowserCDP":
-      row.verb = "浏览器协议操作";
+      row.verb = "发送浏览器协议命令";
       row.object = stringArg(tool, "method") ?? tool.description ?? "…";
       return row;
     case "Task":
@@ -481,4 +481,11 @@ export function activityToolRow(tool: TimelineTool): ActivityToolRowModel {
       return row;
     }
   }
+}
+
+/** 保留服务返回的解释，去掉堆栈与请求转储；不推测原因，也不生成新的回复文案。 */
+export function generationErrorSummary(error: string): string {
+  const lines = error.split("\n");
+  const end = lines.findIndex((line) => /^(at\s|file:\/\/|node:|requestBody:|url:)/.test(line.trim()));
+  return [...new Set((end < 0 ? lines : lines.slice(0, end)).map((line) => line.trim()).filter(Boolean))].join("\n") || "生成失败，请重试。";
 }

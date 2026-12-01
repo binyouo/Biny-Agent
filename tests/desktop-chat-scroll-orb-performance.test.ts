@@ -34,7 +34,7 @@ test("hidden streaming jump control pauses real orb frames and resumes on user s
   }
   const root = createRoot(document.getElementById("root")!);
   const render = async (streaming = true, sessionId = "a"): Promise<void> => {
-    await act(() => root.render(React.createElement(ChatScroll, { children: "history", streaming, sessionId, onScrolledChange: noop })));
+    await act(() => root.render(React.createElement(ChatScroll, { children: "history", streaming, sessionId })));
   };
   const tick = async (count: number): Promise<void> => {
     for (let index = 0; index < count; index++) {

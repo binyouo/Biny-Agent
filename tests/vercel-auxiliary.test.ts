@@ -41,7 +41,8 @@ assert.equal(result.usage?.totalTokens, 4);
 assert.equal(nativeCalls, 0);
 assert.deepEqual(metrics, [{ provider: "test", finishReason: "stop" }]);
 assert.equal(vercelModel.doStreamCalls[0]?.maxOutputTokens, 64);
-assert.deepEqual(vercelModel.doStreamCalls[0]?.providerOptions, { test: { mode: "auxiliary" } });
+// 辅助调用与主循环一致：协议命名空间同时复制到 SDK provider 名下，OpenAI 兼容 provider 只读这一份。
+assert.deepEqual(vercelModel.doStreamCalls[0]?.providerOptions, { test: { mode: "auxiliary" }, "mock-provider": { mode: "auxiliary" } });
 
 // 辅助请求必须走流式：只支持 SSE 的 OpenAI 兼容代理下，非流式请求会拿到
 // 无法按 JSON 解析的响应体（Invalid JSON response）。

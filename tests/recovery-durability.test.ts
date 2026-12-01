@@ -288,11 +288,12 @@ async function desktopRecovery(root: string): Promise<void> {
   recorder.setRuntimeContext({ runId: "run-desktop", turnId: "turn-desktop" });
   try {
     await recorder.recordAndFlush({ type: "user_message", content: "unfinished task" });
-    await store.save("unfinished task", undefined, [{ role: "user", content: "unfinished task" }], 0, undefined, undefined, undefined, recorder.runtimeHighWater());
+    await store.save("unfinished task", undefined, 0, undefined, undefined, undefined, recorder.runtimeHighWater());
     const before = await readFile(recorder.filePath, "utf8");
     for (let index = 0; index < 2; index += 1) {
       const opened = await projects.openSession(project, recorder.sessionId, undefined, new Map());
       assert.equal(opened.recovery?.canContinue, true);
+      assert.equal(opened.recovery?.paused, false, "非暂停中断不能占用输入框的暂停继续入口");
     }
     assert.equal(await readFile(recorder.filePath, "utf8"), before, "读取恢复提示不应开始执行或写入恢复事实");
     await recorder.recordAndFlush({ type: "tool_call", tool: "Bash", args: {}, toolCallId: "unknown-call", sequence: 1 });
@@ -304,24 +305,27 @@ async function desktopRecovery(root: string): Promise<void> {
     const pausedUnknown = await projects.openSession(project, recorder.sessionId, undefined, new Map());
     assert.equal(pausedUnknown.recovery?.canContinue, true,
       "暂停后的空输入应能开启新回合核对不确定结果，无须精确重放旧工具");
+    assert.equal(pausedUnknown.recovery?.paused, true);
     await recorder.recordAndFlush({ type: "tool_result", tool: "Bash", toolCallId: "unknown-call", result: "done", executionStatus: "succeeded" });
     recorder.setRuntimeContext({ runId: "run-followup", turnId: "turn-followup" });
     await recorder.recordAndFlush({ type: "user_message", content: "", auditOnly: true, metadata: { turnTrigger: "resume_interrupted_task" } });
-    await store.save("", undefined, [{ role: "user", content: "unfinished task" }], 0,
+    await store.save("", undefined, 0,
       undefined, undefined, undefined, recorder.runtimeHighWater());
     const interruptedFollowup = await projects.openSession(project, recorder.sessionId, undefined, new Map());
     assert.equal(interruptedFollowup.recovery?.canContinue, false,
       "新 turn 的启动记录已落盘后，不得再次把旧暂停当成可点击的新回合");
+    assert.equal(interruptedFollowup.recovery?.paused, false);
     await recorder.recordAndFlush({ type: "turn_status", status: "completed", stopReason: "model_stop", steps: 1 });
     assert.equal((await projects.openSession(project, recorder.sessionId, undefined, new Map())).recovery, undefined);
     await writeFile(path.join(agentDir(dataRoot), "turns", `${recorder.sessionId}.json`), "{corrupt");
     const corrupt = await projects.openSession(project, recorder.sessionId, undefined, new Map());
     assert.equal(corrupt.recovery?.canContinue, false);
+    assert.equal(corrupt.recovery?.paused, false);
     assert.match(corrupt.recovery?.message ?? "", /无法读取回合检查点/);
     const legacy = new SessionRecorder(dataRoot, "legacy-paused-stale");
     try {
       await legacy.recordAndFlush({ type: "user_message", content: "old task" });
-      await new TurnStore(dataRoot, legacy.sessionId).save("old task", undefined, [{ role: "user", content: "old task" }], 0);
+      await new TurnStore(dataRoot, legacy.sessionId).save("old task", undefined, 0);
       await legacy.recordAndFlush({ type: "turn_status", status: "cancelled", stopReason: "paused", steps: 0, resumable: true });
       await legacy.recordAndFlush({ type: "user_message", content: "new task" });
       assert.equal((await projects.openSession(project, legacy.sessionId, undefined, new Map())).recovery, undefined,
@@ -342,7 +346,7 @@ async function emptyFollowupCheckpointRestart(root: string): Promise<void> {
   await recorder.recordAndFlush({ type: "turn_status", status: "cancelled", stopReason: "paused", steps: 0, resumable: true });
   recorder.setRuntimeContext({ runId: "followup-run", turnId: "followup-turn" });
   await recorder.recordAndFlush({ type: "user_message", content: "", auditOnly: true, metadata: { turnTrigger: "resume_interrupted_task" } });
-  await store.save("", undefined, [{ role: "user", content: "original work" }, { role: "user", content: marker }], 0,
+  await store.save("", undefined, 0,
     undefined, undefined, undefined, recorder.runtimeHighWater());
   await recorder.close();
 

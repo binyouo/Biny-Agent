@@ -15,7 +15,7 @@ try {
   recorder.record({ type: "user_message", content: "cleanup" });
   await recorder.close();
 
-  await new TurnStore(root, recorder.sessionId).save("cleanup", undefined, [{ role: "user", content: "cleanup" }], 0);
+  await new TurnStore(root, recorder.sessionId).save("cleanup", undefined, 0);
   await deleteSessionArtifacts(root, recorder.sessionId);
 
   await assert.rejects(access(sessionFilePath(root, recorder.sessionId)));
@@ -25,7 +25,7 @@ try {
   const partial = new SessionRecorder(root, "cleanup-partial");
   partial.record({ type: "user_message", content: "partial" });
   await partial.close();
-  await new TurnStore(root, partial.sessionId).save("partial", undefined, [{ role: "user", content: "partial" }], 0);
+  await new TurnStore(root, partial.sessionId).save("partial", undefined, 0);
   await rm(sessionFilePath(root, partial.sessionId));
   await assert.rejects(deleteSessionArtifacts(root, partial.sessionId), /Session not found/);
   await assert.rejects(access(path.join(agentDir(root), "turns", `${partial.sessionId}.json`)));
@@ -33,8 +33,8 @@ try {
   // 并发 save 共用固定临时名会互相截断；随机临时名下落盘的必须是其中一份完整数据。
   const concurrent = new TurnStore(root, "cleanup-concurrent");
   await Promise.all([
-    concurrent.save("first", undefined, [{ role: "user", content: "first" }], 1),
-    concurrent.save("second", undefined, [{ role: "user", content: "second" }], 2)
+    concurrent.save("first", undefined, 1),
+    concurrent.save("second", undefined, 2)
   ]);
   const saved = await concurrent.load();
   assert.ok(saved);

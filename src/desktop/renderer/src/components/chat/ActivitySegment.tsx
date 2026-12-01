@@ -1,4 +1,5 @@
 import { useChatResponseSettings } from "../../chatResponseSettings.js";
+import { useSteadyValue } from "./useSteadyValue.js";
 /**
  * 活动段：连续「思考 + 工具」步骤的可展开记录。
  *
@@ -38,6 +39,10 @@ import { WidgetRenderer } from "../WidgetRenderer.js";
 
 /** 可进活动段的步骤：工具调用或思考相位。 */
 export type ActivitySegmentStep = TimelineToolStep | TimelineReasoningStep;
+
+function SteadyText({ text }: { text: string }): React.JSX.Element {
+  return <>{useSteadyValue(text, text)}</>;
+}
 
 const PHASE_ICONS: Record<ActivityPhaseKind, IconName> = {
   thinking: "brain",
@@ -130,7 +135,16 @@ export const ActivitySegment = memo(function ActivitySegment({
   const thinkingIndex = phases.findLastIndex((phase) => phase.kind === "thinking");
   const defaultPhase = !collapseThinking && thinkingIndex >= 0 ? thinkingIndex : null;
   const [selection, setSelection] = useState<{ running: boolean; collapsed: boolean; phase: number | null; timeline: boolean }>({ running, collapsed: collapseThinking, phase: defaultPhase, timeline: !collapseThinking && allThinking });
-  if (selection.running !== running || selection.collapsed !== collapseThinking) setSelection({ running, collapsed: collapseThinking, phase: defaultPhase, timeline: !collapseThinking && allThinking });
+  // 运行结束时，若用户正在查看已展开的工具卡片（openTools.size > 0），保留时间线展开不强行合拢。
+  if (selection.running !== running || selection.collapsed !== collapseThinking) {
+    const keepOpenAfterRun = selection.running && !running && openTools.size > 0;
+    setSelection({
+      running,
+      collapsed: collapseThinking,
+      phase: keepOpenAfterRun ? null : defaultPhase,
+      timeline: keepOpenAfterRun || (!collapseThinking && allThinking)
+    });
+  }
   // 活动期间始终呈现完整轨道，让较早的思考和工具步骤留在当前进度旁边；
   // 落定后再恢复按偏好收起的单相位/时间线选择。
   const timelineMode = running || (selection.running === running && selection.timeline);
@@ -191,7 +205,7 @@ export const ActivitySegment = memo(function ActivitySegment({
         </div>
         {running ? (
           <span className={`chat-activity-label${activePhase && forcedToolIds.size === 0 ? " chat-shimmer-text" : ""}`} role="status">
-            {headerLabel?.verb}{headerLabel?.rest ? ` ${headerLabel.rest}` : ""}
+            <SteadyText text={headerLabel ? `${headerLabel.verb}${headerLabel.rest ? ` ${headerLabel.rest}` : ""}` : ""} />
           </span>
         ) : (
           <>

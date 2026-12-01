@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { configSchema, defaultConfig } from "../src/config/schema.js";
 import { loadSubagentDefinitions } from "../src/extensions/agents.js";
+import { currentProjectTrustMaterial, recordProjectTrust } from "../src/config/projectTrust.js";
 import { prepareSubagentTask } from "../src/extensions/subagent.js";
 import { ToolRegistry } from "../src/tools/registry.js";
 import { workerSessionId } from "../src/runtime/WorkerSession.js";
@@ -26,6 +27,8 @@ test("automatic workers choose executable Claude before native, persist that cho
     await mkdir(path.join(root, ".biny/agents"), { recursive: true });
     const definition = path.join(root, ".biny/agents/coder.md");
     await writeFile(definition, "---\nname: coder\ndescription: Code worker\nruntime: auto\n---\nDo the task.");
+    // 项目定义自选 runtime，需要用户先信任当前内容。
+    await recordProjectTrust(root, await currentProjectTrustMaterial(root, [".biny/agents"]));
     const model: AgentModel = testModel({ provider: "fixture", modelId: "native", supportsTools: true,
       async stream() { nativeCalls++; return (async function* () { yield { type: "text-delta" as const, text: "native result" }; yield { type: "finish" as const, reason: "stop" as const }; })(); } });
     const options = { workspaceRoot: root, config, toolRegistry: new ToolRegistry(), loadAgentDefinitions: () => loadSubagentDefinitions({ workspaceRoot: root, projectPaths: [".biny/agents"], globalRoot: path.join(root, "empty") }), getModelSettings: () => ({ model, contextWindow: undefined }) };

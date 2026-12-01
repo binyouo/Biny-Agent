@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "r
 import type { Dispatch } from "react";
 import type { AgentHostEvent } from "../../../../runtime/agentEvents.js";
 import { isTerminalRunEvent } from "../../../../runtime/agentEvents.js";
-import { modelThinkingSelections, type ThinkingSelection } from "../../../../llm/modelThinking.js";
+import { modelThinkingSelections, thinkingSelectionForModel, type ThinkingSelection } from "../../../../llm/modelThinking.js";
 import type {
   DesktopBootstrap,
   DesktopQuickChatScreenContext,
@@ -20,6 +20,8 @@ import { Icon } from "../components/Icon.js";
 import { MarkdownContent } from "../components/MarkdownContent.js";
 import { ModelPickerMenu } from "../components/composer/ModelPickerMenu.js";
 import { UserInputCard } from "../components/chat/UserInputCard.js";
+import { ToolPermission } from "../components/ToolActivity.js";
+import type { PermissionResult } from "../../../../permission/PermissionManager.js";
 import type { TimelineTool } from "../sessionTimeline.js";
 import "./quickchat.css";
 
@@ -35,6 +37,7 @@ interface QuickChatMessage {
   streaming: boolean;
   withScreenContext?: boolean;
   questions?: TimelineTool[];
+  permissions?: TimelineTool[];
   questionSessionId?: string;
 }
 
@@ -45,6 +48,7 @@ interface QuickChatState {
 type QuickChatAction =
   | { type: "reset" }
   | { type: "append-user"; message: QuickChatMessage }
+  | { type: "remove-message"; id: string }
   | { type: "ensure-assistant"; runId: string }
   | { type: "assistant-delta"; runId: string; content: string }
   | { type: "assistant-completed"; runId: string; content: string }
@@ -53,6 +57,8 @@ type QuickChatAction =
   | { type: "reasoning-completed"; runId: string }
   | { type: "tool-started"; runId: string; tool: string }
   | { type: "question-event"; runId: string; event: Extract<AgentHostEvent, { type: "tool.started" | "tool.completed" | "tool.failed" }> }
+  | { type: "permission-requested"; runId: string; event: Extract<AgentHostEvent, { type: "permission.requested" }> }
+  | { type: "permission-resolved"; runId: string; event: Extract<AgentHostEvent, { type: "permission.resolved" }> }
   | { type: "finish-run"; runId: string; fallback?: string };
 
 let messageCounter = 0;
@@ -76,6 +82,7 @@ function emptyAssistant(runId: string): QuickChatMessage {
 function reduceQuickChat(state: QuickChatState, action: QuickChatAction): QuickChatState {
   if (action.type === "reset") return { messages: [] };
   if (action.type === "append-user") return { messages: [...state.messages, action.message] };
+  if (action.type === "remove-message") return { messages: state.messages.filter((message) => message.id !== action.id) };
 
   const existingIndex = state.messages.findIndex((message) => message.id === action.runId);
   const withAssistant = existingIndex === -1
@@ -126,6 +133,36 @@ function reduceQuickChat(state: QuickChatState, action: QuickChatAction): QuickC
       withAssistant[index] = { ...existing, questions, questionSessionId: event.sessionId, activity: undefined };
       return { messages: withAssistant };
     }
+    case "permission-requested": {
+      const event = action.event;
+      const permissions = [...existing.permissions ?? []];
+      const tool: TimelineTool = {
+        id: event.request.toolCallId || event.requestId,
+        runId: event.runId,
+        tool: event.request.tool,
+        status: "waiting",
+        args: {},
+        updates: [],
+        permission: { requestId: event.requestId, resolved: false, request: event.request }
+      };
+      const existingPerm = permissions.findIndex((item) => item.permission?.requestId === event.requestId);
+      if (existingPerm >= 0) permissions[existingPerm] = tool; else permissions.push(tool);
+      withAssistant[index] = { ...existing, permissions, activity: undefined };
+      return { messages: withAssistant };
+    }
+    case "permission-resolved": {
+      const event = action.event;
+      const permissions = (existing.permissions ?? []).map((item) => {
+        if (item.permission?.requestId !== event.requestId) return item;
+        return {
+          ...item,
+          status: event.approved ? "running" as const : "denied" as const,
+          permission: { ...item.permission, resolved: true, approved: event.approved, action: event.action, message: event.message }
+        };
+      });
+      withAssistant[index] = { ...existing, permissions };
+      return { messages: withAssistant };
+    }
     case "finish-run":
       withAssistant[index] = {
         ...existing,
@@ -154,6 +191,8 @@ export function QuickChatApp(): React.JSX.Element {
   const appearance = useDesktopAppearance(setError);
   const bootstrapAppearance = appearance.bootstrap;
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const composingRef = useRef(false);
+  const scrollPinnedRef = useRef(true);
   const modelAnchorRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const projectIdRef = useRef<string | undefined>(undefined);
@@ -256,8 +295,25 @@ export function QuickChatApp(): React.JSX.Element {
 
   useEffect(() => {
     const node = scrollRef.current;
-    if (node) node.scrollTop = node.scrollHeight;
+    if (node && scrollPinnedRef.current) node.scrollTop = node.scrollHeight;
   }, [state.messages]);
+
+  useEffect(() => {
+    const onWindowKeyDown = (event: KeyboardEvent): void => {
+      if (event.isComposing || composingRef.current || event.keyCode === 229) return;
+      if (event.key === "Escape") {
+        if (modelMenuOpen) return;
+        event.preventDefault();
+        // Escape 只隐藏悬浮窗并保留对话与草稿，不销毁窗口。
+        void window.biny.hideQuickChat();
+      } else if (event.key === " " && (event.metaKey || event.ctrlKey) && event.shiftKey) {
+        event.preventDefault();
+        void window.biny.hideQuickChat();
+      }
+    };
+    window.addEventListener("keydown", onWindowKeyDown);
+    return () => window.removeEventListener("keydown", onWindowKeyDown);
+  }, [modelMenuOpen]);
 
   const models = useMemo(() => bootstrap?.workspace?.pickerModels ?? [], [bootstrap]);
   const selectedModel = useMemo(
@@ -300,10 +356,12 @@ export function QuickChatApp(): React.JSX.Element {
       const attachContext = contextAttached
         && committedSettings?.injectScreenContext === true
         && settingsRef.current?.injectScreenContext === true;
+      const userMessageId = nextMessageId("user");
+      scrollPinnedRef.current = true;
       dispatch({
         type: "append-user",
         message: {
-          id: nextMessageId("user"),
+          id: userMessageId,
           role: "user",
           content: text,
           reasoning: "",
@@ -313,16 +371,24 @@ export function QuickChatApp(): React.JSX.Element {
         }
       });
       setInput("");
-      const receipt = await window.biny.sendPrompt(
-        currentProjectId,
-        sessionIdRef.current,
-        text,
-        [],
-        undefined,
-        undefined,
-        undefined,
-        attachContext ? context.promptContext : undefined
-      );
+      let receipt;
+      try {
+        receipt = await window.biny.sendPrompt(
+          currentProjectId,
+          sessionIdRef.current,
+          text,
+          [],
+          undefined,
+          undefined,
+          undefined,
+          attachContext ? context.promptContext : undefined
+        );
+      } catch (sendPromptError) {
+        // 发送失败时撤销假成功气泡并恢复草稿，避免消息丢失。
+        dispatch({ type: "remove-message", id: userMessageId });
+        setInput(text);
+        throw sendPromptError;
+      }
       if (pendingSendRef.current !== pending) return;
       sessionIdRef.current = receipt.sessionId;
       activeRunIdRef.current = receipt.runId;
@@ -343,7 +409,8 @@ export function QuickChatApp(): React.JSX.Element {
     const next = models.find((model) => model.alias === alias);
     if (!next) return;
     setModelAlias(alias);
-    setThinking(next.efforts.length ? next.defaultThinking : "off");
+    // 切换模型保留当前档位；新模型不支持时降到它支持的最近较低档。
+    setThinking((current) => thinkingSelectionForModel(current, next) ?? "off");
     setModelMenuOpen(false);
   }, [models]);
 
@@ -399,6 +466,22 @@ export function QuickChatApp(): React.JSX.Element {
     }
   }, []);
 
+  const resolvePermission = useCallback(async (requestId: string, decision: PermissionResult): Promise<void> => {
+    const currentProjectId = projectIdRef.current;
+    if (!currentProjectId) return;
+    try {
+      await window.biny.resolvePermission(currentProjectId, requestId, decision);
+    } catch (permError) {
+      setError(errorText(permError));
+    }
+  }, []);
+
+  const openInMainWindow = useCallback((): void => {
+    const currentProjectId = projectIdRef.current;
+    if (!currentProjectId) return;
+    void window.biny.openQuickChatInMain(currentProjectId, sessionIdRef.current);
+  }, []);
+
   const startNewChat = useCallback((): void => {
     if (busy) return;
     sessionIdRef.current = undefined;
@@ -434,7 +517,6 @@ export function QuickChatApp(): React.JSX.Element {
             <ModelPickerMenu
               anchorRef={modelAnchorRef}
               currentAlias={selectedAlias}
-              currentModelName={selectedModel?.displayName ?? "无可用模型"}
               currentThinking={currentThinking}
               models={models}
               onClose={() => setModelMenuOpen(false)}
@@ -453,10 +535,28 @@ export function QuickChatApp(): React.JSX.Element {
           >
             <Icon name={clickThrough ? "eye-off" : "eye"} size={15} />
           </button>
-          <button aria-label="新建快速对话" className="quickchat-icon-button" onClick={startNewChat} title="新建对话" type="button">
+          {projectId ? (
+            <button
+              aria-label="在主窗口打开"
+              className="quickchat-icon-button"
+              onClick={openInMainWindow}
+              title={state.messages.length > 0 ? "在主窗口中打开当前会话" : "切换到主窗口"}
+              type="button"
+            >
+              <Icon name="external" size={15} />
+            </button>
+          ) : null}
+          <button
+            aria-label="新建快速对话"
+            className="quickchat-icon-button"
+            disabled={busy}
+            onClick={startNewChat}
+            title={busy ? "等待当前回复完成后可新建对话" : "新建对话"}
+            type="button"
+          >
             <Icon name="add" size={16} />
           </button>
-          <button aria-label="关闭快速对话" className="quickchat-icon-button" onClick={() => void window.biny.closeQuickChat()} title="关闭窗口" type="button">
+          <button aria-label="隐藏快速对话" className="quickchat-icon-button" onClick={() => void window.biny.hideQuickChat()} title="隐藏窗口（Esc）" type="button">
             <Icon name="close" size={16} />
           </button>
         </div>
@@ -490,7 +590,14 @@ export function QuickChatApp(): React.JSX.Element {
         </section>
       ) : null}
 
-      <main className="quickchat-messages" ref={scrollRef}>
+      <main
+        className="quickchat-messages"
+        onScroll={(event) => {
+          const el = event.currentTarget;
+          scrollPinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+        }}
+        ref={scrollRef}
+      >
         {state.messages.length === 0 ? (
           <div className="quickchat-empty">
             <strong>{noProject ? "先在主窗口打开一个项目" : !hasModel ? "先配置一个可用模型" : "问点什么…"}</strong>
@@ -507,12 +614,12 @@ export function QuickChatApp(): React.JSX.Element {
               ) : (
                 <>
                   {message.reasoning ? (
-                    <details className="quickchat-reasoning" open={message.reasoningStreaming}>
-                      <summary>{message.reasoningStreaming ? "正在思考" : "思考过程"}</summary>
-                      <div>{message.reasoning}</div>
-                    </details>
+                    <QuickChatReasoning reasoning={message.reasoning} streaming={message.reasoningStreaming} />
                   ) : null}
                   {message.activity ? <div className="quickchat-activity">{message.activity}</div> : null}
+                  {message.permissions?.map((tool) => (
+                    <ToolPermission key={tool.permission?.requestId ?? tool.id} tool={tool} onResolvePermission={resolvePermission} />
+                  ))}
                   {message.questions?.map((tool) => <UserInputCard key={tool.id} tool={tool} projectId={projectId ?? ""} sessionId={message.questionSessionId} running={message.id === activeRunId} />)}
                   {message.content ? (
                     <MarkdownContent
@@ -543,18 +650,11 @@ export function QuickChatApp(): React.JSX.Element {
           disabled={noProject || !hasModel}
           maxLength={MAX_INPUT_LENGTH}
           onChange={(event) => setInput(event.target.value)}
+          onCompositionStart={() => { composingRef.current = true; }}
+          onCompositionEnd={() => { composingRef.current = false; }}
           onKeyDown={(event) => {
-            if (event.key === "Escape") {
-              event.preventDefault();
-              void window.biny.closeQuickChat();
-              return;
-            }
-            if (event.key === " " && (event.metaKey || event.ctrlKey) && event.shiftKey) {
-              event.preventDefault();
-              void window.biny.closeQuickChat();
-              return;
-            }
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            if (composingRef.current || event.nativeEvent.isComposing || event.keyCode === 229) return;
+            if (event.key === "Enter" && !event.shiftKey) {
               event.preventDefault();
               void send();
             }
@@ -618,6 +718,14 @@ function handleQuickChatEvent(
     dispatch({ type: "question-event", runId: event.runId, event });
     return;
   }
+  if (event.type === "permission.requested") {
+    dispatch({ type: "permission-requested", runId: event.runId, event });
+    return;
+  }
+  if (event.type === "permission.resolved") {
+    dispatch({ type: "permission-resolved", runId: event.runId, event });
+    return;
+  }
   if (event.type === "tool.started") {
     dispatch({ type: "tool-started", runId: event.runId, tool: event.tool });
     return;
@@ -634,6 +742,20 @@ function handleQuickChatEvent(
   setBusy(false);
   activeRunIdRef.current = undefined;
   setActiveRunId(undefined);
+}
+
+function QuickChatReasoning({ reasoning, streaming }: { reasoning: string; streaming: boolean }): React.JSX.Element {
+  const [open, setOpen] = useState(streaming);
+  return (
+    <details
+      className="quickchat-reasoning"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+      open={open}
+    >
+      <summary>{streaming ? "正在思考" : "思考过程"}</summary>
+      <div>{reasoning}</div>
+    </details>
+  );
 }
 
 function safeUrlHost(value: string): string | undefined {

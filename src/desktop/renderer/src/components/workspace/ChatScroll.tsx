@@ -12,7 +12,7 @@ function distanceFromBottom(element: HTMLElement): number {
   return element.scrollHeight - element.scrollTop - element.clientHeight;
 }
 
-export function ChatScroll({ children, followBottom = false, onScrolledChange, sessionId, streaming }: { children: React.ReactNode; followBottom?: boolean; onScrolledChange(scrolled: boolean): void; sessionId?: string; streaming: boolean }): React.JSX.Element {
+export function ChatScroll({ children, followBottom = false, scrollTrigger, sessionId, streaming }: { children: React.ReactNode; followBottom?: boolean; scrollTrigger?: string; sessionId?: string; streaming: boolean }): React.JSX.Element {
   const [scrollActive, setScrollActive] = useState(false);
   const [jumpVisible, setJumpVisible] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -49,6 +49,19 @@ export function ChatScroll({ children, followBottom = false, onScrolledChange, s
       scrollAnchorRef.current = undefined;
     };
   }, [sessionId]);
+
+  const prevTriggerRef = useRef(scrollTrigger);
+  useLayoutEffect(() => {
+    if (scrollTrigger === prevTriggerRef.current) return;
+    prevTriggerRef.current = scrollTrigger;
+    if (!scrollTrigger) return;
+    if (anchorFrameRef.current !== undefined) cancelAnimationFrame(anchorFrameRef.current);
+    anchorFrameRef.current = undefined;
+    scrollAnchorRef.current = undefined;
+    pinnedRef.current = true;
+    setJumpVisible(false);
+    scrollToPinnedBottom();
+  }, [scrollTrigger]);
 
   useLayoutEffect(() => {
     if (!followBottom) return;
@@ -135,12 +148,11 @@ export function ChatScroll({ children, followBottom = false, onScrolledChange, s
     const container = containerRef.current;
     if (!container) return;
     const distance = distanceFromBottom(container);
-    // 标题栏底缘阴影仅在聊天区离开顶部时显示。
-    onScrolledChange(container.scrollTop > 0);
-    // 内容增长可能先于自动滚动的 scroll 事件到达；离底距离增大并不表示用户上翻。
+    // 先判断用户主动上翻：流式输出时即使上翻不到 48px 也要立即解除贴底，不再拽回底部；
+    // 只有向下滚回底距阈值内时才恢复贴底。
     if (!scrollAnchorRef.current) {
-      if (distance < PIN_DISTANCE) pinnedRef.current = true;
-      else if (container.scrollTop < lastScrollTopRef.current) pinnedRef.current = false;
+      if (container.scrollTop < lastScrollTopRef.current) pinnedRef.current = false;
+      else if (distance < PIN_DISTANCE) pinnedRef.current = true;
     }
     lastScrollTopRef.current = container.scrollTop;
     if (pinnedRef.current) setJumpVisible(false);

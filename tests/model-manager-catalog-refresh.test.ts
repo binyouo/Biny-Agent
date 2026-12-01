@@ -234,7 +234,8 @@ test("unchanged sources retain live catalogs across reloads and model descriptor
   await store.save(next);
   assert.equal((await manager.refreshFromDisk()).contextWindow, 64_000);
   assert.equal(manager.getModel().modelId, "custom-next");
-  assert.equal(manager.getModelSettings().timeoutMs, 1234);
+  // 对话不设整次时限（连接超时只限制等待响应头）；重新加载后的连接超时体现在模型请求选项上。
+  assert.equal(manager.getModel().vercelOptions?.timeoutMs, 1234);
   next.models.selected.contextWindow = 48_000;
   await store.save(next);
   assert.equal((await manager.refreshFromDisk()).contextWindow, 48_000);

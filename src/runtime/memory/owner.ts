@@ -5,6 +5,7 @@ import { MemoryStorage } from "../../agent/context/memoryStorage.js";
 import { MemoryEmbeddingService } from "../../agent/context/MemoryEmbeddingService.js";
 import { MemoryVectorIndex } from "../../agent/context/MemoryVectorIndex.js";
 import type { MemoryEntry, MemoryMaintenanceOptions } from "../../agent/context/memoryTypes.js";
+import { memoryVisibleInWorkspace } from "../../agent/context/memoryFormat.js";
 import type { AgentConfig } from "../../config/schema.js";
 import { updateConfig, type AgentConfigStore } from "../../config/store.js";
 import { LocalEmbeddingManager } from "../../llm/embedding/LocalEmbeddingRuntime.js";
@@ -188,9 +189,12 @@ export class AgentMemoryOwner {
       }
       case "embedding.similar-scope": {
         if (payload.userId !== undefined && payload.userId !== null && typeof payload.userId !== "string") throw new Error("Invalid memory user scope.");
+        if (payload.workspaceId !== undefined && payload.workspaceId !== null && typeof payload.workspaceId !== "string") throw new Error("Invalid memory workspace scope.");
+        const workspaceScope = payload.workspaceId as string | null | undefined;
         const entries = (await this.memory.listEntries({ signal })).entries;
         return await this.embeddings.findSimilarEntries(string(payload.query),
-          payload.userId === undefined ? entries : entries.filter(entry => entry.userId === (payload.userId ?? undefined)),
+          entries.filter(entry => (payload.userId === undefined || entry.userId === (payload.userId ?? undefined))
+            && memoryVisibleInWorkspace(entry, workspaceScope)),
           number(payload.limit), number(payload.minimumSimilarity), signal) ?? null;
       }
       case "embedding.similar": {

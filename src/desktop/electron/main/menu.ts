@@ -12,6 +12,11 @@ export function installApplicationMenu(getWindow: () => BrowserWindow | undefine
   const send = (action: DesktopMenuAction): void => {
     const window = getWindow();
     if (!window) return;
+    const focused = BrowserWindow.getFocusedWindow();
+    // QuickChat 等次级窗口聚焦时，不把新建/搜索/聚焦输入快捷键劫持回主窗口。
+    if (focused && focused !== window && (action === "new-task" || action === "search" || action === "focus-composer" || action === "toggle-sidebar")) {
+      return;
+    }
     // 窗口被显式隐藏时先显示出来，否则用户点了菜单看不到任何反应。
     if (!window.isVisible()) window.show();
     window.webContents.send(desktopIpc.menuAction, action);
@@ -70,7 +75,7 @@ export function installApplicationMenu(getWindow: () => BrowserWindow | undefine
       submenu: [
         { label: "快速搜索", accelerator: "CommandOrControl+K", click: () => send("search") },
         { label: "显示或隐藏侧边栏", accelerator: "CommandOrControl+B", click: () => send("toggle-sidebar") },
-        { label: "聚焦任务输入", accelerator: "CommandOrControl+Enter", click: () => send("focus-composer") },
+        { label: "聚焦任务输入", accelerator: "CommandOrControl+L", click: () => send("focus-composer") },
         { type: "separator" },
         { label: "截取窗口…", accelerator: "CommandOrControl+Shift+S", click: () => send("capture-window") },
         { type: "separator" },

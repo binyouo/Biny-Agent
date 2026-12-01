@@ -4,6 +4,7 @@
  * 模型选择权威在 `imageGen.model` 配置；未配置时按内置优先级自动挑选。
  * 图片内容发给指定服务商；生成结果写入独立的本地临时文件。
  */
+import { canonicalProviderType } from "../../ai/providerRules.js";
 import { promises as fs } from "node:fs";
 import { isIP } from "node:net";
 import os from "node:os";
@@ -55,7 +56,7 @@ function providerApiKey(provider: ProviderConfig): string | undefined {
 }
 
 function isGeminiProvider(provider: ProviderConfig): boolean {
-  if (provider.type === "gemini" || provider.type === "google") return true;
+  if (canonicalProviderType(provider.type) === "gemini") return true;
   try { return new URL(provider.baseUrl ?? "").hostname === "generativelanguage.googleapis.com"; }
   catch { return false; }
 }

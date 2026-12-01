@@ -1,4 +1,5 @@
 import { constants, promises as fs } from "node:fs";
+import { canonicalProviderType } from "../../ai/providerRules.js";
 import { Readable } from "node:stream";
 import path from "node:path";
 import type { AgentConfig, ProviderConfig } from "../../config/schema.js";
@@ -56,7 +57,7 @@ const videoMimeTypes: Readonly<Record<string, string>> = {
 };
 
 function isGeminiProvider(provider: ProviderConfig): boolean {
-  if (provider.type === "gemini" || provider.type === "google") return true;
+  if (canonicalProviderType(provider.type) === "gemini") return true;
   try { return new URL(provider.baseUrl ?? "").hostname === "generativelanguage.googleapis.com"; }
   catch { return false; }
 }

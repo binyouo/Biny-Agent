@@ -9,7 +9,7 @@ import React, { memo, useEffect, useMemo, useRef, useState } from "react";
 import { permissionPresentation } from "../../../../permission/presentation.js";
 import { isFullYesConfirmation } from "../../../../permission/confirmation.js";
 import type { PermissionAction, PermissionResult } from "../../../../permission/PermissionManager.js";
-import { permissionScopeForAlways } from "../../../../permission/permissionScope.js";
+import { permissionScopeDescription, permissionScopeForAlways } from "../../../../permission/permissionScope.js";
 import type { TimelineCommand, TimelineTool } from "../sessionTimeline.js";
 import { projectWebSearchView, type WebSearchResultView, type WebSearchView } from "../webSearchPresentation.js";
 import { CopyButton } from "./CopyButton.js";
@@ -166,10 +166,25 @@ function PermissionCard({
             <input
               autoCapitalize="none"
               autoComplete="off"
+              autoFocus
               disabled={disabled}
               onChange={(event) => setDenialState({ requestId: permission.requestId, open: true, value: event.target.value.slice(0, 240) })}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  event.stopPropagation();
+                  setDenialState({ requestId: permission.requestId, open: false, value: "" });
+                } else if (event.key === "Enter") {
+                  event.preventDefault();
+                  const reason = denialReason.trim();
+                  if (!disabled && reason) {
+                    void onResolve({ approved: false, action: "deny_with_reason", scope: "once", message: reason, confirmation: undefined });
+                  }
+                }
+              }}
               aria-label="拒绝理由"
-              placeholder="说明拒绝原因…"
+              placeholder="说明拒绝原因…（Enter 提交，Esc 取消）"
               spellCheck={false}
               type="text"
               value={denialReason}
@@ -184,6 +199,13 @@ function PermissionCard({
               autoComplete="off"
               disabled={disabled}
               onChange={(event) => setConfirmationState({ requestId: permission.requestId, value: event.target.value.slice(0, 16) })}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+                if (event.key === "Enter" && !disabled && fullYesProvided) {
+                  event.preventDefault();
+                  void onResolve({ approved: true, action: "allow_once", scope: "once", confirmation });
+                }
+              }}
               spellCheck={false}
               type="text"
               placeholder="yes"
@@ -194,6 +216,9 @@ function PermissionCard({
         {request.canRemember === false ? <p className="permission-reason">此操作按设置需要逐次确认。</p> : null}
         <div className="permission-actions">
           <button className="is-danger" disabled={disabled} onClick={() => void onResolve({ approved: false, action: "deny", scope: "once", message: undefined, confirmation: undefined })} type="button">拒绝</button>
+          {showDenialReason ? (
+            <button disabled={disabled} onClick={() => setDenialState({ requestId: permission.requestId, open: false, value: "" })} type="button">取消</button>
+          ) : null}
           <button
             className={showDenialReason ? "is-reason-active" : undefined}
             disabled={disabled || (showDenialReason && !denialReason.trim())}
@@ -209,7 +234,7 @@ function PermissionCard({
             type="button"
           ><span className="button-state-label"><span aria-hidden={showDenialReason}>拒绝并说明理由</span><span aria-hidden={!showDenialReason}>提交拒绝理由</span></span></button>
           <button aria-busy={disabled} className="is-primary" disabled={disabled || (request.requireFullYes && !fullYesProvided)} onClick={() => void onResolve({ approved: true, action: "allow_once", scope: "once", confirmation: request.requireFullYes ? confirmation : undefined })} type="button">允许一次</button>
-          {request.canRemember !== false ? <button className="is-session" disabled={disabled || (request.requireFullYes && !fullYesProvided)} onClick={() => void onResolve({ approved: true, action: "allow_always", scope: permissionScopeForAlways(request), confirmation: request.requireFullYes ? confirmation : undefined })} type="button" title="仅记住当前会话中相同命令、路径或工具的授权">本会话允许</button> : null}
+          {request.canRemember !== false ? <button className="is-session" disabled={disabled || (request.requireFullYes && !fullYesProvided)} onClick={() => void onResolve({ approved: true, action: "allow_always", scope: permissionScopeForAlways(request), confirmation: request.requireFullYes ? confirmation : undefined })} type="button" title={permissionScopeDescription(request)}>本会话允许</button> : null}
         </div>
       </div>
     </section>

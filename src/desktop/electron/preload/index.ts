@@ -82,7 +82,7 @@ const api: DesktopApi = {
   exportSession: async (projectId, sessionId, format) => await ipcRenderer.invoke(desktopIpc.exportSession, projectId, sessionId, format),
   importSession: async (projectId) => await ipcRenderer.invoke(desktopIpc.importSession, projectId),
   preparePrompt: async (projectId) => await ipcRenderer.invoke(desktopIpc.preparePrompt, projectId),
-  sendPrompt: async (projectId, sessionId, input, attachments, delivery, personalization, idempotencyKey, promptContext, capabilitySelection) => await ipcRenderer.invoke(
+  sendPrompt: async (projectId, sessionId, input, attachments, delivery, personalization, idempotencyKey, promptContext, capabilitySelection, fastMode, expectedRunId) => await ipcRenderer.invoke(
     desktopIpc.sendPrompt,
     projectId,
     sessionId,
@@ -92,7 +92,9 @@ const api: DesktopApi = {
     personalization,
     idempotencyKey,
     promptContext,
-    capabilitySelection
+    capabilitySelection,
+    fastMode,
+    expectedRunId
   ),
   mutateQueuedMessage: async (projectId, sessionId, action, mutation) => await ipcRenderer.invoke(
     desktopIpc.mutateQueuedMessage,
@@ -107,6 +109,7 @@ const api: DesktopApi = {
   retryPrompt: async (projectId, sessionId, targetMessageId, input, attachments, idempotencyKey) => await ipcRenderer.invoke(desktopIpc.retryPrompt, projectId, sessionId, targetMessageId, input, attachments, idempotencyKey),
   switchMessageVersion: async (projectId, sessionId, messageId, direction) => await ipcRenderer.invoke(desktopIpc.switchMessageVersion, projectId, sessionId, messageId, direction),
   cancelRun: async (projectId, runId) => await ipcRenderer.invoke(desktopIpc.cancelRun, projectId, runId),
+  reopenBrowserDecision: async (projectId, sessionId, runId) => await ipcRenderer.invoke(desktopIpc.reopenBrowserDecision, projectId, sessionId, runId),
   runSlashCommand: async (projectId, sessionId, command) => await ipcRenderer.invoke(desktopIpc.runSlashCommand, projectId, sessionId, command),
   runInspectorCommand: async (projectId, owner, kind, input, history) => await ipcRenderer.invoke(desktopIpc.runInspectorCommand, projectId, owner, kind, input, history),
   resolvePermission: async (projectId, requestId, result) => await ipcRenderer.invoke(desktopIpc.resolvePermission, projectId, requestId, result),
@@ -120,6 +123,8 @@ const api: DesktopApi = {
   cancelModelLogin: async (projectId, provider, authRequestId) => await ipcRenderer.invoke(desktopIpc.cancelModelLogin, projectId, provider, authRequestId),
   compact: async (projectId, hint) => await ipcRenderer.invoke(desktopIpc.compact, projectId, hint),
   taskInspection: async (projectId, sessionId, taskRunId, options) => await ipcRenderer.invoke(desktopIpc.taskInspection, projectId, sessionId, taskRunId, options),
+  readBackgroundProcessOutput: async (projectId, sessionId, processId, options) => await ipcRenderer.invoke(desktopIpc.readBackgroundProcessOutput, projectId, sessionId, processId, options),
+  stopBackgroundProcess: async (projectId, sessionId, processId) => await ipcRenderer.invoke(desktopIpc.stopBackgroundProcess, projectId, sessionId, processId),
   runtimeProjection: async (projectId) => await ipcRenderer.invoke(desktopIpc.runtimeProjection, projectId),
   planProjection: async (projectId, sessionId) => await ipcRenderer.invoke(desktopIpc.planProjection, projectId, sessionId),
   runtimeMutation: async (projectId, operation, payload) => await ipcRenderer.invoke(desktopIpc.runtimeMutation, projectId, operation, payload),
@@ -139,9 +144,19 @@ const api: DesktopApi = {
   browserCapture: async (projectId, tabId, selection) => await ipcRenderer.invoke(desktopIpc.browserCapture, projectId, tabId, selection),
   browserRelayStatus: async () => await ipcRenderer.invoke(desktopIpc.browserRelayStatus),
   remoteAccessStatus: async () => await ipcRenderer.invoke(desktopIpc.remoteAccessStatus),
-  remoteAccessStart: async input => await ipcRenderer.invoke(desktopIpc.remoteAccessStart, input),
+  personalMain: async () => await ipcRenderer.invoke(desktopIpc.personalMain),
+  remoteAccessStart: async () => await ipcRenderer.invoke(desktopIpc.remoteAccessStart),
+  remoteAccessSetRelay: async relay => await ipcRenderer.invoke(desktopIpc.remoteAccessSetRelay, relay),
+  remoteAccessSetToken: async token => await ipcRenderer.invoke(desktopIpc.remoteAccessSetToken, token),
   remoteAccessStop: async () => await ipcRenderer.invoke(desktopIpc.remoteAccessStop),
   remoteAccessRegenerate: async () => await ipcRenderer.invoke(desktopIpc.remoteAccessRegenerate),
+  remoteAccessSetHostName: async name => await ipcRenderer.invoke(desktopIpc.remoteAccessSetHostName, name),
+  remoteAccessRemoveDevice: async deviceId => await ipcRenderer.invoke(desktopIpc.remoteAccessRemoveDevice, deviceId),
+  remoteAccessSetRemoteControl: async (deviceId, policy) => await ipcRenderer.invoke(desktopIpc.remoteAccessSetRemoteControl, deviceId, policy),
+  remoteClientStatus: async () => await ipcRenderer.invoke(desktopIpc.remoteClientStatus),
+  remoteClientOpen: async input => await ipcRenderer.invoke(desktopIpc.remoteClientOpen, input),
+  remoteClientForget: async hostId => await ipcRenderer.invoke(desktopIpc.remoteClientForget, hostId),
+  remoteClientSetOpenOnLaunch: async mode => await ipcRenderer.invoke(desktopIpc.remoteClientSetOpenOnLaunch, mode),
   onRemoteAccessChanged(listener) {
     const handler = (): void => listener();
     ipcRenderer.on(desktopIpc.remoteAccessChanged, handler);
@@ -326,6 +341,7 @@ const api: DesktopApi = {
   toggleQuickChat: async () => await ipcRenderer.invoke(desktopIpc.quickChatToggle),
   hideQuickChat: async () => await ipcRenderer.invoke(desktopIpc.quickChatHide),
   closeQuickChat: async () => await ipcRenderer.invoke(desktopIpc.quickChatClose),
+  openQuickChatInMain: async (projectId, sessionId) => await ipcRenderer.invoke(desktopIpc.quickChatOpenInMain, projectId, sessionId),
   quickChatSettings: async () => await ipcRenderer.invoke(desktopIpc.quickChatSettings),
   setQuickChatSettings: async (settings) => await ipcRenderer.invoke(desktopIpc.setQuickChatSettings, settings),
   quickChatScreenContext: async () => await ipcRenderer.invoke(desktopIpc.quickChatScreenContext),

@@ -36,8 +36,7 @@ export async function daemonInstallCommand(workspaceRoot: string): Promise<void>
   const label = `com.biny.runtime.${paths.rootHash}`;
   const plistPath = path.join(launchAgents, `${label}.plist`);
   await fs.mkdir(launchAgents, { recursive: true, mode: 0o700 });
-  const programArguments = runtimeHostProgramArguments(workspaceRoot);
-  const plist = launchAgentPlist(label, programArguments, workspaceRoot);
+  const plist = runtimeHostLaunchAgentPlist(label, workspaceRoot);
   await fs.writeFile(plistPath, plist, { mode: 0o600 });
   const domain = `gui/${String(process.getuid?.() ?? "")}`;
   await launchctlIgnoreFailure(["bootout", domain, plistPath]);
@@ -276,14 +275,15 @@ async function launchctlIgnoreFailure(args: string[]): Promise<void> {
 
 function runtimeHostProgramArguments(workspaceRoot: string): string[] {
   const script = path.resolve(process.argv[1] ?? "");
-  const args = ["runtime-host", "--workspace-root", workspaceRoot, "--persistence-root", workspaceRoot];
+  // 常驻由 launchd 的 KeepAlive 负责；默认的 ephemeral Host 空闲后会自行退出，再被 launchd 立刻拉起。
+  const args = ["runtime-host", "--workspace-root", workspaceRoot, "--persistence-root", workspaceRoot, "--lifecycle-mode", "service"];
   return script.endsWith(".ts")
     ? [process.execPath, "--import", "tsx", script, ...args]
     : [process.execPath, script, ...args];
 }
 
-function launchAgentPlist(label: string, programArguments: string[], workspaceRoot: string): string {
-  const xml = programArguments.map((argument) => `<string>${escapeXml(argument)}</string>`).join("");
+export function runtimeHostLaunchAgentPlist(label: string, workspaceRoot: string): string {
+  const xml = runtimeHostProgramArguments(workspaceRoot).map((argument) => `<string>${escapeXml(argument)}</string>`).join("");
   return `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>Label</key><string>${escapeXml(label)}</string><key>ProgramArguments</key><array>${xml}</array><key>WorkingDirectory</key><string>${escapeXml(workspaceRoot)}</string><key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>ProcessType</key><string>Interactive</string><key>StandardOutPath</key><string>${escapeXml(path.join(agentDir(workspaceRoot), "daemon.stdout.log"))}</string><key>StandardErrorPath</key><string>${escapeXml(path.join(agentDir(workspaceRoot), "daemon.stderr.log"))}</string></dict></plist>\n`;
 }
 

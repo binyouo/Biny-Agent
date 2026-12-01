@@ -28,7 +28,10 @@ type Scenario = "retry" | "second-conflict" | "competing-run" | "busy" | "mainte
 async function fixture(t: TestContext, scenario: Scenario, rewriteRejection?: (result: Record<string, unknown>) => void) {
   let revision = 21; let kind: "idle" | "runs" | "maintenance" = "idle"; let admitted = 0; let writerChecks = 0;
   const requests: HostRequestFrame[] = [];
-  const runtime = { getSnapshot: () => snapshot(revision, kind), subscribe: () => () => undefined, submitPrompt: (_input: string, _attachments: unknown, ids: { runId: string; messageId: string }) => {
+  // 客户端输入必须走 submitUserPrompt，才能先投递暂停保留的排队消息；submitPrompt 留给自动化与目标回合。
+  const runtime = { getSnapshot: () => snapshot(revision, kind), subscribe: () => () => undefined,
+    submitPrompt: () => { throw new Error("Client prompts must use submitUserPrompt."); },
+    submitUserPrompt: (_input: string, _attachments: unknown, ids: { runId: string; messageId: string }) => {
     if (scenario === "plain-error") throw new Error("Runtime Host revision conflict: expected 21, current 22.");
     if (scenario === "spoofed-marker") throw Object.assign(new Error("Runtime Host revision conflict: expected 21, current 22."), { code: "run_revision_conflict_before_admission" });
     if (scenario === "cancelled") throw new Error("Current turn cancelled.");

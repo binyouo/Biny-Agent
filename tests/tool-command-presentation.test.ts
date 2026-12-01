@@ -28,7 +28,7 @@ test("命令详情展示完整参数、独立结果与成功状态，不补造�
     assert.equal(doc.querySelector('[aria-label="复制参数 command"]')?.tagName, "BUTTON");
     assert.equal(doc.querySelector('.command-result-summary .tool-section-label')?.textContent, "结果");
     assert.equal(doc.querySelector('.command-result-summary .tool-execution-status')?.getAttribute("data-status"), "success");
-    assert.match(doc.querySelector('.command-result-summary')?.textContent ?? "", /Success/);
+    assert.match(doc.querySelector('.command-result-summary')?.textContent ?? "", /成功/);
     assert.equal(doc.querySelector('[aria-label="命令输出"]')?.textContent, "NeteaseMusic.app\n");
     assert.equal(doc.querySelector('.chat-command-input'), null);
     assert.equal(doc.querySelector('.script-calls-toggle'), null);
@@ -48,7 +48,7 @@ test("历史失败命令保留正常输出、失败胶囊和一次退出码", ()
     assert.equal(doc.querySelector('.command-result-summary .tool-execution-status')?.getAttribute("data-status"), "failed");
     assert.equal(doc.querySelector('[aria-label="命令输出"]')?.textContent, "NeteaseMusic.app");
     assert.equal((doc.body.textContent?.match(/退出码 1/g) ?? []).length, 1);
-    assert.doesNotMatch(doc.body.textContent ?? "", /Command exited|Success/);
+    assert.doesNotMatch(doc.body.textContent ?? "", /Command exited|成功/);
   } finally { dom.window.close(); }
 });
 
@@ -57,7 +57,7 @@ test("缺少原参数的命令记录仍展示已保存的命令，不输出不�
   try {
     assert.equal(dom.window.document.querySelector('[aria-label="参数 command"]')?.textContent, command);
     assert.doesNotMatch(dom.window.document.body.textContent ?? "", /undefined|cwd/);
-    assert.match(dom.window.document.body.textContent ?? "", /Success.*已完成，无输出/);
+    assert.match(dom.window.document.body.textContent ?? "", /成功.*已完成，无输出/);
   } finally { dom.window.close(); }
 });
 
@@ -70,7 +70,7 @@ test("非零退出码与具体执行错误不能被成功标签掩盖", () => {
     assert.equal(dom.window.document.querySelector('.command-result-summary .tool-execution-status')?.getAttribute("data-status"), "failed");
     assert.equal(dom.window.document.querySelector('[role="alert"]')?.textContent, "spawn permission denied");
     assert.equal((dom.window.document.body.textContent?.match(/退出码 126/g) ?? []).length, 1);
-    assert.doesNotMatch(dom.window.document.body.textContent ?? "", /Success|已完成/);
+    assert.doesNotMatch(dom.window.document.body.textContent ?? "", /成功|已完成/);
   } finally { dom.window.close(); }
 });
 
@@ -83,7 +83,7 @@ for (const status of ["running", "waiting", "cancelled", "aborted", "skipped", "
     try {
       assert.equal(dom.window.document.querySelector('.command-result-summary .tool-execution-status')?.getAttribute("data-status"), status);
       assert.equal(dom.window.document.querySelector('[aria-label="命令输出"]')?.textContent, "partial");
-      assert.doesNotMatch(dom.window.document.body.textContent ?? "", /Success|已完成/);
+      assert.doesNotMatch(dom.window.document.body.textContent ?? "", /成功|已完成/);
     } finally { dom.window.close(); }
   });
 }

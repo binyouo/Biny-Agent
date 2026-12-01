@@ -49,7 +49,8 @@ async function appModule() {
   }
   const actual = new Set(["react", "./app/desktopState.js", "./app/desktopApi.js", "./app/sessionTreePageLifetime.js", "./app/useSessionRootPages.js",
     "./app/useDesktopEventBridge.js", "../../../runtime/agentEvents.js",
-    "./components/overlays/RenameOverlay.js", "../../../personalization/index.js"]);
+    "./components/overlays/RenameOverlay.js", "../../../personalization/index.js",
+    "./components/composer/composerDraft.js", "./chatModel.js", "./skillActivity.js", "./threadBrief/context.js"]);
   const implementations: Record<string, string> = {
     ChatResponseContext: "createContext(undefined)", RenderingPreviewContext: "createContext(undefined)",
     AppearanceProvider: "({children}) => children",

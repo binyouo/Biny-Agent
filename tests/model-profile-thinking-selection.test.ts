@@ -121,10 +121,12 @@ const unsupported: Array<{ name: string; change(config: AgentConfig): void }> = 
   } }
 ];
 for (const scenario of unsupported) {
-  test(scenario.name + ": unsupported low is neither newly accepted nor saved", async () => {
+  test(scenario.name + ": unsupported low is projected at runtime and rejected as an explicit choice", async () => {
     const config = configuration();
     scenario.change(config);
-    assert.equal(configSchema.safeParse({ ...config, thinking: { enabled: true, effort: "low" } }).success, false);
+    // 配置层不再拒绝继承的档位；运行时投影到模型支持的档位，不会把 low 发给模型。
+    const inherited = configSchema.parse({ ...config, thinking: { enabled: true, effort: "low" } });
+    assert.notEqual(modelRuntimeInfo(inherited).thinking, "low");
     await withConfig("file", config, async (f) => {
       const before = await f.bytes();
       assert.ok(!selectedChoice(await f.reload()).efforts.includes("low"));
@@ -183,13 +185,15 @@ for (const route of ["upsert", "profiles"] as const) {
       assert.deepEqual(picker?.efforts, ["low", "high"]);
       assert.equal((await f.agents.switchModel(f.projectId, "selected", "low")).thinking, "low");
       await saveProfile(highProfile);
-      assert.deepEqual((await f.reload()).thinking, { enabled: true, effort: "high" });
+      // 收窄后继承的 low 原样保存，运行时投影到模型支持的 high。
+      assert.deepEqual((await f.reload()).thinking, { enabled: true, effort: "low" });
       assert.equal(modelRuntimeInfo(await f.reload()).thinking, "high");
       await saveProfile(expandedProfile);
       await f.agents.switchModel(f.projectId, "selected", "low");
       await saveProfile(undefined);
       const reset = await f.reload();
-      assert.deepEqual(reset.thinking, { enabled: true, effort: "high" });
+      assert.deepEqual(reset.thinking, { enabled: true, effort: "low" });
+      assert.equal(modelRuntimeInfo(reset).thinking, "high");
       assert.deepEqual(reset.models.selected?.thinkingLevelMap, originalAlias?.thinkingLevelMap);
       assert.equal(reset.models.selected?.contextWindow, undefined);
       assert.deepEqual(profile(reset), route === "upsert" ? {} : undefined);
@@ -211,7 +215,7 @@ for (const requested of ["high", "low"] as const) {
         assert.equal(profile(await f.reload()), undefined);
       } else {
         assert.equal(await f.bytes(), before, "unsupported explicit low must not be silently projected");
-        assert.match("message" in result ? result.message ?? "" : "", /does not support low effort/u);
+        assert.match("message" in result ? result.message ?? "" : "", /does not support low thinking effort/u);
       }
     });
   });
@@ -252,7 +256,7 @@ for (const requested of ["high", "low"] as const) {
   });
 }
 
-test("Desktop compound profile edits project the latest inherited preference without losing original identity", async () => {
+test("Desktop compound profile edits keep the inherited preference and project it at runtime without losing original identity", async () => {
   await withDesktop(configuration(), async (f) => {
     await f.agents.switchModel(f.projectId, "selected", "low");
     const result = await f.save({
@@ -260,7 +264,8 @@ test("Desktop compound profile edits project the latest inherited preference wit
       removeAliases: [], modelProfiles: { gateway: { [modelId]: highProfile } }
     });
     assert.equal(result.status, "committed", "message" in result ? result.message : undefined);
-    assert.deepEqual((await f.reload()).thinking, { enabled: true, effort: "high" });
+    assert.deepEqual((await f.reload()).thinking, { enabled: true, effort: "low" });
+    assert.equal(modelRuntimeInfo(await f.reload()).thinking, "high");
     assert.deepEqual((await f.reload()).models.selected!.thinkingLevelMap, { off: "none", high: "high" });
   });
 });
@@ -290,31 +295,31 @@ test("Desktop preserves already-valid historical preferences across narrowing an
   });
 });
 
-test("Desktop profile disabling may project inherited thinking off, but alias compatibility failures stay rejected", async () => {
+test("Desktop alias or profile disabling reasoning keeps the inherited preference and runs without thinking", async () => {
   await withDesktop(configuration(), async (f) => {
     await f.agents.switchModel(f.projectId, "selected", "low");
-    const before = await f.bytes();
+    // 继承的档位不因模型能力变化被拒绝或改写；不支持思考的模型在运行时按关闭处理。
     const incompatible = modelOptions({});
     incompatible.compatibility = { supportsReasoning: false };
-    const rejected = await f.save({ upserts: [incompatible], removeAliases: [] });
-    assert.equal(rejected.status, "rolled_back");
-    assert.equal(await f.bytes(), before);
+    const aliasDisabled = await f.save({ upserts: [incompatible], removeAliases: [] });
+    assert.equal(aliasDisabled.status, "committed", "message" in aliasDisabled ? aliasDisabled.message : undefined);
+    assert.deepEqual((await f.reload()).thinking, { enabled: true, effort: "low" });
+    assert.equal(modelRuntimeInfo(await f.reload()).thinking, "off");
     const disabled = await f.save({ upserts: [modelOptions({ ...expandedProfile, capabilities: { reasoning: false } })], removeAliases: [] });
     assert.equal(disabled.status, "committed");
-    assert.deepEqual((await f.reload()).thinking, { enabled: false, effort: "low" });
+    assert.deepEqual((await f.reload()).thinking, { enabled: true, effort: "low" });
     assert.equal(modelRuntimeInfo(await f.reload()).thinking, "off");
   });
 });
 
-test("Desktop provider type replacement cannot activate inherited-profile normalization", async () => {
+test("Desktop provider type replacement keeps the inherited preference without rewriting it", async () => {
   await withDesktop(configuration(), async (f) => {
     await f.agents.switchModel(f.projectId, "selected", "low");
-    const before = await f.bytes();
     const replacement = modelOptions({});
     replacement.providerType = "ollama";
     const result = await f.save({ upserts: [replacement], removeAliases: [] });
-    assert.equal(result.status, "rolled_back");
-    assert.equal(await f.bytes(), before);
+    assert.equal(result.status, "committed", "message" in result ? result.message : undefined);
+    assert.deepEqual((await f.reload()).thinking, { enabled: true, effort: "low" }, "更换服务商类型不改写已保存的思考档位");
   });
 });
 

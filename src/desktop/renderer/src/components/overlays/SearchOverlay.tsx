@@ -55,7 +55,7 @@ function SearchPaletteInput({
   }, [palette, projectId, staticItemsKey]);
   return (
     <CommandPaletteInput
-      endContent={<kbd>⌘K</kbd>}
+      endContent={<kbd>{document.documentElement.dataset.platform === "darwin" ? "⌘K" : "Ctrl+K"}</kbd>}
       label="搜索项目、任务或当前项目文件"
       onKeyDown={(event) => {
         if (event.key !== "Enter" || !palette) return;
@@ -69,6 +69,17 @@ function SearchPaletteInput({
       placeholder="搜索项目、任务或当前项目文件…"
     />
   );
+}
+
+function FileSearchNotice({ failed }: { failed: boolean }): React.JSX.Element {
+  const palette = useCommandPaletteContext();
+  return <div className="file-search-notice">
+    <span role="status">{failed ? "文件搜索失败" : "文件扫描不完整"}</span>
+    {failed ? <button type="button" onClick={event => {
+      event.currentTarget.closest("dialog")?.querySelector<HTMLInputElement>('input[role="combobox"]')?.focus();
+      palette?.setSearch(palette.search);
+    }}>重试</button> : null}
+  </div>;
 }
 
 function SearchResultRow({
@@ -128,7 +139,7 @@ export function SearchOverlay({
 }: SearchOverlayProps): React.JSX.Element | null {
   const [query, setQuery] = useState("");
   const [recentQueries, setRecentQueries] = useState<string[]>(() => loadRecentSearches(getRecentSearchStorage()));
-  const [fileIndexLoading, setFileIndexLoading] = useState(false);
+  const [fileStatus, setFileStatus] = useState<"loading" | "failed" | "partial">();
   const queryRef = useRef("");
   const recentQueriesRef = useRef(recentQueries);
   const fileIndex = useRef<{ projectId: string; promise: Promise<DesktopWorkspaceFileIndex>; expiresAt: number } | undefined>(undefined);
@@ -139,8 +150,8 @@ export function SearchOverlay({
     searchScope.current = { open, selectedProjectId };
     if (fileIndex.current?.projectId !== selectedProjectId) {
       fileIndex.current = undefined;
-      setFileIndexLoading(false);
     }
+    setFileStatus(undefined);
   }, [open, selectedProjectId]);
 
   useEffect(() => {
@@ -209,23 +220,25 @@ export function SearchOverlay({
           const promise = window.biny.workspaceFileIndex(selectedProjectId);
           const request = { projectId: selectedProjectId, promise, expiresAt: Infinity };
           fileIndex.current = pending = request;
-          setFileIndexLoading(true);
+          setFileStatus("loading");
           void promise.then(() => { request.expiresAt = Date.now() + fileIndexMaxAgeMs; }, () => {
             if (fileIndex.current === request) fileIndex.current = undefined;
-          }).finally(() => {
-            if (!fileIndex.current || fileIndex.current === request) setFileIndexLoading(false);
           });
         }
         let index: DesktopWorkspaceFileIndex;
-        try { index = await pending.promise; } catch { return remember(results); }
+        try { index = await pending.promise; } catch {
+          if (searchScope.current === scope && queryRef.current === value) setFileStatus("failed");
+          return remember(results);
+        }
         if (searchScope.current !== scope) return results;
+        if (queryRef.current === value) setFileStatus(index.incomplete ? "partial" : undefined);
         const project = projectById.get(selectedProjectId);
         const files: DesktopSearchItem[] = matchDesktopWorkspaceFiles(index.files, trimmed).map(file => ({
           id: `file:${selectedProjectId}:${file.path}`,
           label: file.name,
           auxiliaryData: {
             detail: file.path,
-            group: `${project?.name ?? "当前项目"} · 文件${index.incomplete ? "（扫描不完整）" : ""}`,
+            group: `${project?.name ?? "当前项目"} · 文件`,
             keywords: [file.path],
             kind: "file",
             projectId: selectedProjectId,
@@ -260,10 +273,12 @@ export function SearchOverlay({
     setRecentQueries(nextQueries);
   };
 
+  const notice = query.trim().length >= 2 && (fileStatus === "failed" || fileStatus === "partial");
   return (
     <CommandPalette
       emptyBootstrapText="还没有可搜索的项目或任务"
-      emptySearchText={fileIndexLoading && query.trim().length >= 2 ? "正在搜索当前项目文件…" : "没有匹配结果"}
+      emptySearchText={notice ? "未找到可显示的结果" : fileStatus === "loading" && query.trim().length >= 2 ? "正在搜索当前项目文件…" : "没有匹配结果"}
+      footer={notice ? <FileSearchNotice failed={fileStatus === "failed"} /> : undefined}
       input={<SearchPaletteInput itemById={itemById} projectId={selectedProjectId} staticItemsKey={staticItemsKey} />}
       isOpen={open}
       label="快速打开"

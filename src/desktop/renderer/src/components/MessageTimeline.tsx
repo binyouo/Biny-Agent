@@ -15,7 +15,7 @@ import { markdownPlainText } from "../markdownPlainText.js";
 import { copyToClipboard } from "../copyToClipboard.js";
 import { AttachmentCard } from "./AttachmentCard.js";
 import { listChangedFiles, type TimelineStep, type TimelineTurn } from "../sessionTimeline.js";
-import { hasSubmittedUserMessage, buildUsageDetailRows, finishReasonTone, formatDuration, formatMessageClock, parseCompactionNotice, turnMetrics, type TurnMetrics } from "../chatModel.js";
+import { generationErrorSummary, hasSubmittedUserMessage, buildUsageDetailRows, finishReasonTone, formatDuration, formatMessageClock, parseCompactionNotice, turnMetrics, type TurnMetrics } from "../chatModel.js";
 import { speak, speechSupported } from "../speech.js";
 import { CopyButton } from "./CopyButton.js";
 import { Icon } from "./Icon.js";
@@ -34,6 +34,7 @@ import { UserInputCard } from "./chat/UserInputCard.js";
 import type { SavedQueuedMessage } from "../../../../session/queuedMessages.js";
 
 interface MessageTimelineProps {
+  localDecisions?: boolean;
   externalAgent?: boolean;
   sessionId?: string;
   readOnly?: boolean;
@@ -46,20 +47,31 @@ interface MessageTimelineProps {
   runtimeActiveRunId?: string;
   onPreviewFile(path: string): void;
   onOpenExternal(url: string): void;
-  onReferenceMessage(messageId: string): void;
-  onShowMessageReferences(messageId: string): void;
-  onAddQuoteToConversation(messageId: string, quote: string): Promise<void>;
+  onReferenceMessage?(messageId: string): void;
+  onShowMessageReferences?(messageId: string): void;
+  onAddQuoteToConversation?(messageId: string, quote: string): Promise<void>;
   onResolvePermission(requestId: string, result: PermissionResult): Promise<void>;
   thinking: boolean;
   compacting?: boolean;
-  onRetry(targetMessageId: string, input: string, attachments: AttachmentReference[], idempotencyKey: string): Promise<void>;
-  onSwitchVersion(messageId: string, direction: "prev" | "next"): Promise<void>;
+  onRetry?(targetMessageId: string, input: string, attachments: AttachmentReference[], idempotencyKey: string): Promise<void>;
+  onSwitchVersion?(messageId: string, direction: "prev" | "next"): Promise<void>;
   /** 点「编辑」：把消息文本交给底部输入框，提交由 Composer 走 App 回调。 */
-  onEditRequest(turn: TimelineTurn): void;
+  onEditRequest?(turn: TimelineTurn): void;
   /** 进行中的编辑重写：App 提交时置位，替换回合出现后由 App 清除。 */
   editInFlight?: { turnId: string; user: string; userMessageIndex?: number };
   onCreateBranch?(): void;
-  onRollbackFiles(turn: TimelineTurn): void;
+  onRollbackFiles?(turn: TimelineTurn): void;
+  /** 非暂停的可恢复中断（崩溃、长度上限、带进度的失败等）在最后一个回合下提供继续入口。 */
+  recovery?: { canContinue: boolean; message: string; paused: boolean };
+  onResume?(): Promise<void>;
+}
+
+/** 失败、阻塞和无正文的未完成回合在时间线内保留原因；重发新消息后仍能看出上一条为何没有回复。 */
+function turnOutcomeNotice(turn: Pick<TimelineTurn, "status" | "error" | "assistant">): string | undefined {
+  if (turn.status === "failed") return generationErrorSummary(turn.error ?? "");
+  if (turn.status === "blocked") return turn.error?.trim() || "本轮已阻塞，需要处理后再继续。";
+  if (turn.status === "incomplete" && !turn.assistant.trim()) return turn.error || "本轮未完成，尚未生成回复正文。";
+  return undefined;
 }
 
 interface PendingUserMessage {
@@ -111,7 +123,7 @@ function messageQuoteSource(markdown: Element | null | undefined): { element: HT
   return article && messageId ? { element: article, messageId } : undefined;
 }
 
-export const MessageTimeline = memo(function MessageTimeline({ sessionId, readOnly = false, externalAgent = false, projectId, turns, skillDescriptions, skillLabels, pendingUserMessage, runtimeActiveRunId, onPreviewFile, onOpenExternal, onReferenceMessage, onShowMessageReferences, onAddQuoteToConversation, onResolvePermission, thinking, compacting = false, onRetry, onSwitchVersion, onEditRequest, editInFlight, onCreateBranch, onRollbackFiles }: MessageTimelineProps): React.JSX.Element {
+export const MessageTimeline = memo(function MessageTimeline({ localDecisions, sessionId, readOnly = false, externalAgent = false, projectId, turns, skillDescriptions, skillLabels, pendingUserMessage, runtimeActiveRunId, onPreviewFile, onOpenExternal, onReferenceMessage, onShowMessageReferences, onAddQuoteToConversation, onResolvePermission, thinking, compacting = false, onRetry, onSwitchVersion, onEditRequest, editInFlight, onCreateBranch, onRollbackFiles, recovery, onResume }: MessageTimelineProps): React.JSX.Element {
   // 重试会先把目标之后的消息从视图中撤掉，再等待新回合流入；这里保留同样的乐观投影。
   // 编辑的重写投影来自 App（editInFlight），提交入口在底部输入框，不经过本组件状态。
   const [optimisticRewrite, setOptimisticRewrite] = useState<OptimisticRewrite>();
@@ -144,7 +156,7 @@ export const MessageTimeline = memo(function MessageTimeline({ sessionId, readOn
   const captureQuoteSelection = useCallback((): { owner: QuoteSelectionOwner; range: Range } | undefined => {
     const selection = window.getSelection();
     const timeline = timelineRef.current;
-    if (readOnly || !selection || selection.isCollapsed || !selection.rangeCount || !timeline) {
+    if (readOnly || !onAddQuoteToConversation || !selection || selection.isCollapsed || !selection.rangeCount || !timeline) {
       quoteSelectionOwnerRef.current = undefined;
       dismissedQuoteSelection.current = undefined;
       return;
@@ -172,7 +184,7 @@ export const MessageTimeline = memo(function MessageTimeline({ sessionId, readOn
       };
     quoteSelectionOwnerRef.current = owner;
     return { owner, range };
-  }, [isDismissedQuoteSelection, readOnly]);
+  }, [isDismissedQuoteSelection, onAddQuoteToConversation, readOnly]);
   const updateQuoteSelection = useCallback((): void => {
     const selection = captureQuoteSelection();
     if (!selection) { setQuoteSelection(undefined); return; }
@@ -330,6 +342,10 @@ export const MessageTimeline = memo(function MessageTimeline({ sessionId, readOn
     }]
     : displayedTurns;
   const busy = compacting || thinking || Boolean(rewrite) || visibleTurns.some((turn) => turnIsRunning(turn, runtimeActiveRunId));
+  // 暂停由输入框的继续按钮承接；其他可继续的中断把入口放在出问题的回合下。
+  const resumeAction = !busy && !readOnly && !externalAgent && onResume && recovery?.canContinue && !recovery.paused
+    ? { message: recovery.message, onResume } : undefined;
+  const lastTurnId = visibleTurns.at(-1)?.id;
   const christmasThread = christmasSeasonActive() && visibleTurns.some((turn) => turn.assistant.includes("<--Christmas-->"));
   // 失败状态跟随对应消息，切会话、重启后仍可定位和重试。
   return (
@@ -338,6 +354,7 @@ export const MessageTimeline = memo(function MessageTimeline({ sessionId, readOn
         turn.recoveryOnly ? <SavedMessageRecovery key={turn.id} messages={turn.savedMessages ?? []} detached /> :
         <Turn
           busy={busy}
+          localDecisions={localDecisions}
           suppressRunStatus={compacting}
           readOnly={readOnly}
           externalAgent={externalAgent}
@@ -361,14 +378,15 @@ export const MessageTimeline = memo(function MessageTimeline({ sessionId, readOn
           sessionId={sessionId}
           runtimeActiveRunId={runtimeActiveRunId}
           turn={turn}
+          resumeAction={turn.id === lastTurnId ? resumeAction : undefined}
         />
       ))}
       {compacting
         ? <CompactionStatus state={{ status: "pending", message: "正在压缩上下文" }} />
         : thinking && !visibleTurns.some((turn) => turnIsRunning(turn, runtimeActiveRunId)) ? <RunStatus /> : null}
-      {!readOnly && quoteSelection ? createPortal(<button aria-label="将选中文字添加到对话" aria-busy={addingQuote} className="message-selection-reference" disabled={addingQuote} style={{ top: quoteSelection.top, left: quoteSelection.left }}
+      {!readOnly && onAddQuoteToConversation && quoteSelection ? createPortal(<button aria-label="将选中文字添加到对话" aria-busy={addingQuote} className="message-selection-reference" disabled={addingQuote} style={{ top: quoteSelection.top, left: quoteSelection.left }}
         onMouseDown={(event) => event.preventDefault()} onClick={() => {
-          if (addingQuoteRef.current) return;
+          if (addingQuoteRef.current || !onAddQuoteToConversation) return;
           addingQuoteRef.current = true;
           setAddingQuote(true);
           const owner = quoteSelection.owner;
@@ -429,6 +447,7 @@ function optimisticRewriteTurn(turn: TimelineTurn, user: string): TimelineTurn {
 }
 
 const Turn = memo(function Turn({
+  localDecisions,
   sessionId,
   busy,
   suppressRunStatus,
@@ -452,7 +471,9 @@ const Turn = memo(function Turn({
   onEditRequest,
   onCreateBranch,
   onRollbackFiles,
+  resumeAction,
 }: {
+  localDecisions?: boolean;
   sessionId?: string;
   busy: boolean;
   suppressRunStatus: boolean;
@@ -467,21 +488,23 @@ const Turn = memo(function Turn({
   turn: TimelineTurn;
   onPreviewFile(path: string): void;
   onOpenExternal(url: string): void;
-  onReferenceMessage(messageId: string): void;
-  onShowMessageReferences(messageId: string): void;
+  onReferenceMessage?(messageId: string): void;
+  onShowMessageReferences?(messageId: string): void;
   onResolvePermission(requestId: string, result: PermissionResult): Promise<void>;
-  onRetry(targetMessageId: string, input: string, attachments: AttachmentReference[], idempotencyKey: string): Promise<void>;
+  onRetry?(targetMessageId: string, input: string, attachments: AttachmentReference[], idempotencyKey: string): Promise<void>;
   onRetryStart(turn: TimelineTurn, mode: "retry" | "edit", user?: string): void;
   onRetrySettled(turnId: string, succeeded: boolean): void;
-  onSwitchVersion(messageId: string, direction: "prev" | "next"): Promise<void>;
-  onEditRequest(turn: TimelineTurn): void;
+  onSwitchVersion?(messageId: string, direction: "prev" | "next"): Promise<void>;
+  onEditRequest?(turn: TimelineTurn): void;
   onCreateBranch?(): void;
-  onRollbackFiles(turn: TimelineTurn): void;
+  onRollbackFiles?(turn: TimelineTurn): void;
+  resumeAction?: { message: string; onResume(): Promise<void> };
 }): React.JSX.Element {
   const running = turnIsRunning(turn, runtimeActiveRunId);
+  const [decisionError, setDecisionError] = useState<string>();
   const retryPromiseRef = useRef<Promise<void> | undefined>(undefined);
   const retry = useCallback((): Promise<void> => {
-    if (externalAgent || readOnly || running || busy) return Promise.resolve();
+    if (externalAgent || readOnly || running || busy || !onRetry) return Promise.resolve();
     const targetMessageId = turn.assistantMessageId ?? turn.userMessageId;
     if (!turn.user || !targetMessageId) return Promise.resolve();
     const existing = retryPromiseRef.current;
@@ -502,10 +525,10 @@ const Turn = memo(function Turn({
     return pending;
   }, [busy, onRetry, onRetrySettled, onRetryStart, readOnly, externalAgent, running, turn]);
   const switchVersion = useCallback((direction: "prev" | "next"): Promise<void> => {
-    if (readOnly || !turn.assistantMessageId) return Promise.resolve();
+    if (readOnly || !onSwitchVersion || !turn.assistantMessageId) return Promise.resolve();
     return onSwitchVersion(turn.assistantMessageId, direction);
   }, [onSwitchVersion, readOnly, turn.assistantMessageId]);
-  const canRetry = !externalAgent && !readOnly && !running && !busy && Boolean(turn.user && (turn.assistantMessageId ?? turn.userMessageId));
+  const canRetry = Boolean(onRetry) && !externalAgent && !readOnly && !running && !busy && Boolean(turn.user && (turn.assistantMessageId ?? turn.userMessageId));
   // 开始事件不证明收到过思考；等待由状态行展示，避免出现点开后为空的活动记录。
   const executionSteps = turn.steps.filter((step) => {
     if (step.kind === "reasoning") return step.notice || step.content.trim();
@@ -519,30 +542,35 @@ const Turn = memo(function Turn({
   );
   const emptyCompletedTurn = !running && turn.status === "completed" && !turn.assistant.trim()
     && !executionSteps.some((step) => step.kind === "reasoning" && step.notice === "compaction");
-  const emptyIncompleteTurn = !running && turn.status === "incomplete" && !turn.assistant.trim();
+  const outcomeNotice = running ? undefined : turnOutcomeNotice(turn) ?? resumeAction?.message;
+  // 没有任何工具或正文进度的失败，继续与重试等价，只保留重试一个入口。
+  const continueAction = !running && resumeAction && !(turn.status === "failed" && !turn.tools.length && !turn.assistant.trim())
+    ? resumeAction.onResume : undefined;
+  const retryAction = turn.status === "failed" && canRetry ? retry : undefined;
   return (
     <section className={`timeline-turn is-${turn.status}`}>
       {turn.user || turn.userAttachments?.length ? (
         <UserMessage
+          steering={turn.userSteering}
           content={turn.user}
           attachments={turn.userAttachments}
           messageId={turn.userMessageId}
           pending={pending}
           hasChangedFiles={listChangedFiles(turn).length > 0}
           onCreateBranch={externalAgent || readOnly || pending ? undefined : onCreateBranch}
-          onEdit={externalAgent || readOnly || pending ? undefined : () => onEditRequest(turn)}
+          onEdit={externalAgent || readOnly || pending || !onEditRequest ? undefined : () => onEditRequest(turn)}
           onOpenExternal={onOpenExternal}
-          onReference={!readOnly && !pending && turn.userMessageId ? () => onReferenceMessage(turn.userMessageId!) : undefined}
-          onShowReferences={!readOnly && !pending && turn.userMessageId ? () => onShowMessageReferences(turn.userMessageId!) : undefined}
+          onReference={!readOnly && !pending && onReferenceMessage && turn.userMessageId ? () => onReferenceMessage(turn.userMessageId!) : undefined}
+          onShowReferences={!readOnly && !pending && onShowMessageReferences && turn.userMessageId ? () => onShowMessageReferences(turn.userMessageId!) : undefined}
           onPreviewFile={onPreviewFile}
           onRegenerate={canRetry ? retry : undefined}
-          onRollbackFiles={readOnly || pending ? undefined : () => onRollbackFiles(turn)}
+          onRollbackFiles={readOnly || pending || !onRollbackFiles ? undefined : () => onRollbackFiles(turn)}
           projectId={projectId}
           time={turn.timestamp}
         />
       ) : null}
       {/* 运行中保留状态反馈；结束后不凭空补出助手内容。 */}
-      {running || executionSteps.length > 0 || turn.assistant.trim() || completedChangedFiles.length > 0 || emptyCompletedTurn || emptyIncompleteTurn ? (
+      {running || executionSteps.length > 0 || turn.assistant.trim() || completedChangedFiles.length > 0 || emptyCompletedTurn ? (
       <article className="chat-message desktop-assistant-message" data-message-id={turn.assistantMessageId} data-sender="assistant" tabIndex={-1}>
         <div className="agent-response">
         {executionSteps.length ? (
@@ -559,8 +587,14 @@ const Turn = memo(function Turn({
           />
         ) : null}
         {emptyCompletedTurn ? <div className="execution-empty-response" role="status">本轮已结束，但没有生成回复正文。</div> : null}
-        {emptyIncompleteTurn ? <div className="execution-empty-response" role="status">{turn.error || "本轮未完成，尚未生成回复正文。"}</div> : null}
         {!executionSteps.some((step) => step.kind === "assistant") && turn.assistant ? <TypewriterMarkdown active={running} content={turn.assistant} onOpenExternal={onOpenExternal} onPreviewFile={onPreviewFile} projectId={projectId} /> : null}
+        {localDecisions && !readOnly && sessionId && turn.browserDecisionRunId && turn.status === "completed" ? <div>
+          <button type="button" className="settings-action" onClick={() => {
+            setDecisionError(undefined);
+            void window.biny.reopenBrowserDecision(projectId, sessionId, turn.browserDecisionRunId!).catch((error: Error) => setDecisionError(error.message));
+          }}>重新打开方案</button>
+          {decisionError ? <p role="alert">{decisionError}</p> : null}
+        </div> : null}
         {running && !suppressRunStatus ? <RunStatus turn={turn} /> : null}
         {!running && completedChangedFiles.length > 0 ? (
           <ChangesSummary files={completedChangedFiles} onPreviewFile={onPreviewFile} />
@@ -577,10 +611,10 @@ const Turn = memo(function Turn({
             finishReason={turn.finishReason}
             metrics={turnMetrics(turn)}
             onCreateBranch={externalAgent || readOnly ? undefined : onCreateBranch}
-            onReference={!readOnly && turn.assistantMessageId ? () => onReferenceMessage(turn.assistantMessageId!) : undefined}
-            onShowReferences={!readOnly && turn.assistantMessageId ? () => onShowMessageReferences(turn.assistantMessageId!) : undefined}
+            onReference={!readOnly && onReferenceMessage && turn.assistantMessageId ? () => onReferenceMessage(turn.assistantMessageId!) : undefined}
+            onShowReferences={!readOnly && onShowMessageReferences && turn.assistantMessageId ? () => onShowMessageReferences(turn.assistantMessageId!) : undefined}
             onRegenerate={canRetry ? retry : undefined}
-            onSwitchVersion={!readOnly && turn.versionCount && turn.versionCount > 1 ? switchVersion : undefined}
+            onSwitchVersion={!readOnly && onSwitchVersion && turn.versionCount && turn.versionCount > 1 ? switchVersion : undefined}
             runMs={turn.durationMs}
             timestamp={turn.timestamp}
             usage={turn.usage}
@@ -593,13 +627,41 @@ const Turn = memo(function Turn({
         </div>
       </article>
       ) : null}
+      {/* 失败原因是回合状态，不伪装成助手回复。 */}
+      {outcomeNotice ? <TurnOutcomeNotice message={outcomeNotice} onContinue={continueAction} onRetry={retryAction} /> : null}
       {turn.savedMessages?.length ? <SavedMessageRecovery messages={turn.savedMessages} /> : null}
+      {running && turn.pendingSteering?.length ? <section aria-label="待补充本轮" aria-live="polite">{turn.pendingSteering.map(message => <div key={message.messageId} className="user-message"><small className="steering-message-label">待补充本轮</small><div className="user-bubble">{message.content}</div></div>)}</section> : null}
       {!readOnly && !running && !(turn.status === "completed" && turn.tools.length > 0) && !turn.assistant.trim() && turn.versionCount && turn.versionCount > 1 && turn.versionIndex !== undefined ? (
         <VersionSwitcher onSwitchVersion={switchVersion} versionCount={turn.versionCount} versionIndex={turn.versionIndex} />
       ) : null}
     </section>
   );
 });
+
+function TurnOutcomeNotice({ message, onContinue, onRetry }: {
+  message: string;
+  onContinue?(): Promise<void>;
+  onRetry?(): Promise<void>;
+}): React.JSX.Element {
+  const [pending, setPending] = useState(false);
+  const run = (action: () => Promise<void>): void => {
+    if (pending) return;
+    setPending(true);
+    // 失败原因由 App 的错误提示承接；这里只负责防重复点击。
+    void action().catch(() => undefined).finally(() => setPending(false));
+  };
+  return (
+    <div className="execution-empty-response turn-outcome-notice" role="status">
+      <span className="turn-outcome-notice-text">{message}</span>
+      {onContinue || onRetry ? (
+        <span className="turn-outcome-notice-actions">
+          {onContinue ? <button disabled={pending} onClick={() => run(onContinue)} title="保留已完成的步骤，接着执行上次任务" type="button"><Icon name="play" size={12} />继续</button> : null}
+          {onRetry ? <button disabled={pending} onClick={() => run(onRetry)} title="重新生成本轮回复" type="button"><Icon name="refresh" size={12} />重试</button> : null}
+        </span>
+      ) : null}
+    </div>
+  );
+}
 
 /** 流式打字机版 Markdown：仅 reveal 新增量，历史/完结内容直出 */
 const TypewriterMarkdown = memo(function TypewriterMarkdown({ active, content, onOpenExternal, onPreviewFile, projectId }: {
@@ -687,6 +749,7 @@ export function ExecutionTimeline({ readOnly, keepActivitiesOpen = false,
         if (step.kind === "user") {
           return (
             <div className="execution-step execution-user-step user-message" data-quote-source="user" data-quote-message-id={step.messageId} key={step.id}>
+              {step.delivery === "steer" ? <small className="steering-message-label">↳ 补充本轮</small> : null}
               <div className="user-bubble">
                 <MarkdownContent breaks content={step.content} onOpenExternal={onOpenExternal} onPreviewFile={onPreviewFile} projectId={projectId} />
                 {step.attachments?.length ? <MessageAttachments attachments={step.attachments} projectId={projectId} /> : null}
@@ -731,6 +794,7 @@ function isGroupableStep(step: TimelineStep): step is ActivitySegmentStep {
 }
 
 function UserMessage({
+  steering,
   content,
   messageId,
   pending = false,
@@ -747,6 +811,7 @@ function UserMessage({
   time,
   attachments
 }: {
+  steering?: boolean;
   content: string;
   messageId?: string;
   pending?: boolean;
@@ -775,6 +840,7 @@ function UserMessage({
   const clock = time ? <MessageClock time={Date.parse(time)} /> : null;
   return (
     <article aria-label={pending ? "发送中" : undefined} aria-busy={pending || undefined} className={`chat-message user-message${animateEntry ? " is-entering" : ""}`} data-message-id={messageId} data-sender="user" tabIndex={-1}>
+      {steering ? <small className="steering-message-label">↳ 补充本轮</small> : null}
       <div className="user-bubble">
         {message.text ? <MarkdownContent content={message.text} onOpenExternal={onOpenExternal} onPreviewFile={onPreviewFile} projectId={projectId} /> : null}
         {message.attachments.length ? <MessageAttachments attachments={message.attachments} projectId={projectId} /> : null}
@@ -790,7 +856,7 @@ function UserMessage({
         <div className="message-menu" data-direction={menuPosition.direction} ref={menuRef} role="menu" style={menuPosition.style}>
           <button className="message-menu-item" onClick={() => { copyText(message.text, true); closeMenu(); }} role="menuitem" type="button"><Icon name="copy" size={14} /><span>复制为 Markdown</span></button>
           <button className="message-menu-item" onClick={() => { copyText(plainTextFromMarkdown(message.text)); closeMenu(); }} role="menuitem" type="button"><Icon name="copy" size={14} /><span>复制为纯文本</span></button>
-          {onCreateBranch ? <button className="message-menu-item" onClick={() => { onCreateBranch(); closeMenu(); }} role="menuitem" type="button"><Icon name="branch" size={14} /><span>创建分支</span></button> : null}
+          {onCreateBranch ? <button className="message-menu-item" onClick={() => { onCreateBranch(); closeMenu(); }} role="menuitem" type="button"><Icon name="branch" size={14} /><span>复制整个会话</span></button> : null}
           {onReference ? <button className="message-menu-item" onClick={() => { onReference(); closeMenu(); }} role="menuitem" type="button"><Icon name="at" size={14} /><span>引用消息</span></button> : null}
           {onShowReferences ? <button className="message-menu-item" onClick={() => { onShowReferences(); closeMenu(); }} role="menuitem" type="button"><Icon name="network" size={14} /><span>查看引用来源</span></button> : null}
           {onRollbackFiles ? <button className="message-menu-item" disabled={!hasChangedFiles} onClick={() => { onRollbackFiles(); closeMenu(); }} role="menuitem" title={hasChangedFiles ? "回滚本条消息产生的文件修改" : "当前消息没有可回滚的文件修改"} type="button"><Icon name="arrow-left" size={14} /><span>回滚文件</span></button> : null}
@@ -1047,7 +1113,7 @@ function AssistantActions({ projectId, sessionId, turn, skillDescriptions, skill
           {copyFailed ? <div className="message-menu-item is-static is-danger" role="alert">复制失败，请重试或手动复制</div> : null}
           <button className="message-menu-item" role="menuitem" type="button" onClick={() => { closeMenu(); setTraceOpen(true); }}><Icon name="activity" size={14} /><span>查看 Trace</span></button>
           <div className="message-menu-separator" role="separator" />
-          {onCreateBranch ? <button className="message-menu-item" onClick={() => { onCreateBranch(); closeMenu(); }} role="menuitem" type="button"><Icon name="branch" size={14} /><span>创建分支</span></button> : null}
+          {onCreateBranch ? <button className="message-menu-item" onClick={() => { onCreateBranch(); closeMenu(); }} role="menuitem" type="button"><Icon name="branch" size={14} /><span>复制整个会话</span></button> : null}
           {onReference ? <button className="message-menu-item" onClick={() => { onReference(); closeMenu(); }} role="menuitem" type="button"><Icon name="at" size={14} /><span>引用消息</span></button> : null}
           {onShowReferences ? <button className="message-menu-item" onClick={() => { onShowReferences(); closeMenu(); }} role="menuitem" type="button"><Icon name="network" size={14} /><span>查看引用来源</span></button> : null}
         </div>,
@@ -1182,16 +1248,24 @@ function useAnchoredMenu({ width, estimatedHeight, align = "start" }: { width: n
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key === "Escape") setOpen(false);
     };
-    const dismiss = (): void => setOpen(false);
+    const dismiss = (event: Event): void => {
+      const target = event.target;
+      // 菜单自身滚动或工具日志自动滚动不应把正在操作的消息菜单强行关掉。
+      if (target instanceof Node && (menuRef.current?.contains(target) || (target instanceof Element && target.closest(".message-context-submenu, .tool-output-surface, .chat-activity")))) {
+        return;
+      }
+      setOpen(false);
+    };
+    const dismissOnResize = (): void => setOpen(false);
     window.addEventListener("pointerdown", onPointerDown);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("scroll", dismiss, true);
-    window.addEventListener("resize", dismiss);
+    window.addEventListener("resize", dismissOnResize);
     return () => {
       window.removeEventListener("pointerdown", onPointerDown);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("scroll", dismiss, true);
-      window.removeEventListener("resize", dismiss);
+      window.removeEventListener("resize", dismissOnResize);
     };
   }, [open]);
 

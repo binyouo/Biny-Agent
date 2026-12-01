@@ -126,7 +126,8 @@ function physicalAttempt(state) { return ${text(loop, attemptWrapper.initializer
 ({ InertAccounting, memoryCompletion, beginDirectModelRequest, recordDirectModelRequest,
    recordDirectModelFailure, completeStep, turnContext, physicalAttempt, LocalPromptProjectionCache });`;
 const emitted = ts.transpileModule(code, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } }).outputText;
-assert.doesNotMatch(emitted, /\b(?:require|import|process|fetch|setTimeout|setInterval)\s*[.(]/u);
+// 流式尝试里的空闲超时只在本地建立 abort 计时器；仍禁止模块加载、进程环境、网络与轮询。
+assert.doesNotMatch(emitted, /\b(?:require|import|process|fetch|setInterval)\s*[.(]/u);
 function deferred() {
   let resolve!: () => void;
   const promise = new Promise<void>(done => { resolve = done; });
@@ -141,6 +142,10 @@ function fixture(options: { holdOperation?: string; telemetryThrows?: boolean; s
     memoryUsage: { inputTokens: 1000, outputTokens: 10, totalTokens: 1010, cacheReadTokens: 0 },
     // External SDK error guards see ordinary Errors, never a provider exception.
     APICallError: { isInstance: () => false }, RetryError: { isInstance: () => false },
+    // 没有可重试的 provider 异常时，长 Retry-After 分支直接放行原错误。
+    withoutLongRetryAfter: (error: unknown) => error,
+    // 空闲超时计时器不参与这段纯投影，注册与清除都保持无副作用。
+    setTimeout: () => 0, clearTimeout: () => undefined, DEFAULT_STREAM_IDLE_TIMEOUT_MS: 300_000,
     redactSecrets: (value: unknown) => value,
     memoryExtractionPrompt: "Inert memory extraction.", memoryTimeAnchorInstruction: "Inert time anchor.", memoryModelTimeoutMs: 30000,
     recordSessionGoalRequestUsage: () => undefined,

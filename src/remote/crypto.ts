@@ -20,6 +20,11 @@ function codeBytes(code: string): Uint8Array<ArrayBuffer> {
   return bytes;
 }
 
+export function isConnectCode(code: string): boolean {
+  try { codeBytes(code); return true; }
+  catch { return false; }
+}
+
 export function generateConnectCode(): string {
   return encodeBase64(crypto.getRandomValues(new Uint8Array(32)));
 }

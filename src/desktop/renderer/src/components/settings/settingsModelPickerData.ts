@@ -1,6 +1,7 @@
 import type { ModelChoice } from "../../../../../llm/ModelManager.js";
 import { catalogForConnection } from "../../providerCatalog.js";
 import { resolveProviderIconId } from "../../providerIconIds.js";
+import { modelChoiceCapabilities, type ModelCapabilities } from "../modelCapabilities.js";
 
 export interface SettingsModelPickerOption {
   value: string;
@@ -9,6 +10,8 @@ export interface SettingsModelPickerOption {
   searchText?: string;
   trailing?: string;
   disabled?: boolean;
+  /** 对话模型的能力徽标；嵌入模型等没有这些能力的选项缺省。 */
+  capabilities?: ModelCapabilities;
 }
 
 /**
@@ -54,7 +57,8 @@ export function modelPickerGroups(
     group.options.push({
       value: model.alias,
       label: model.model,
-      secondary: `${model.displayName} ${model.alias}`
+      secondary: `${model.displayName} ${model.alias}`,
+      capabilities: modelChoiceCapabilities(model)
     });
     groups.set(key, group);
   }

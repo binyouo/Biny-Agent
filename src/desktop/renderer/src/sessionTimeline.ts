@@ -136,6 +136,9 @@ export interface TimelineModelRequest extends ModelRequestMetrics {
 }
 
 export interface TimelineTurn {
+  browserDecisionRunId?: string;
+  pendingSteering?: { messageId: string; content: string }[];
+  userSteering?: boolean;
   savedMessages?: SavedQueuedMessage[];
   userAttachments?: AttachmentReference[];
   recoveryOnly?: boolean;
@@ -230,7 +233,7 @@ function appendLiveReasoning(existing: string, next: string): string {
 
 /** 完全空的轮次（只有元信息、没有任何可展示内容）不进时间线。 */
 function isVisibleTimelineTurn(turn: TimelineTurn): boolean {
-  return Boolean(turn.user || turn.assistant || turn.steps.length || turn.tools.length || turn.error || turn.savedMessages?.length);
+  return Boolean(turn.user || turn.assistant || turn.steps.length || turn.tools.length || turn.error || turn.savedMessages?.length || turn.pendingSteering?.length);
 }
 
 function checkpointTimelineStep(checkpoint: Extract<SessionEvent, { type: "context_checkpoint" }>): TimelineReasoningStep {
@@ -278,12 +281,21 @@ export function buildSessionTimeline(events: SessionEvent[], liveEvents: AgentHo
 
 function appendSavedMessageRecovery(turns: TimelineTurn[], saved: SavedQueuedMessage[], liveTurns: TimelineTurn[]): TimelineTurn[] {
   if (!saved.length) return turns;
-  const activeRuns = new Set(liveTurns.filter((turn) => turn.status === "running" || turn.status === "waiting_permission" || turn.status === "idle").map((turn) => turn.id));
+  const activeRuns = new Map(liveTurns.filter((turn) => turn.status === "running" || turn.status === "waiting_permission" || turn.status === "idle").map((turn) => [turn.id, turn]));
+  const pendingByRun = new Map<string, SavedQueuedMessage[]>();
   const byTarget = new Map<string, SavedQueuedMessage[]>();
   const detached: SavedQueuedMessage[] = [];
   const users = new Set(turns.flatMap((turn) => turn.userMessageId ? [turn.userMessageId] : []));
   for (const message of saved) {
-    if (message.runId && activeRuns.has(message.runId)) continue;
+    const run = message.runId ? activeRuns.get(message.runId) : undefined;
+    if (liveTurns.some(turn => turn.userMessageId === message.messageId || turn.steps.some(step => step.kind === "user" && step.messageId === message.messageId))) continue;
+    if (run) {
+      if (message.delivery === "steer" && !run.pendingSteering?.some(item => item.messageId === message.messageId)) {
+        const pending = pendingByRun.get(run.id) ?? [];
+        pending.push(message); pendingByRun.set(run.id, pending);
+      }
+      continue;
+    }
     if (message.targetMessageId && users.has(message.targetMessageId)) {
       const messages = byTarget.get(message.targetMessageId) ?? [];
       messages.push(message);
@@ -291,6 +303,9 @@ function appendSavedMessageRecovery(turns: TimelineTurn[], saved: SavedQueuedMes
     } else detached.push(message);
   }
   const result = turns.map((turn) => {
+    const runId = turn.retryOfMessageId ? liveTurns.findLast(item => item.retryOfMessageId === turn.retryOfMessageId)?.id : turn.id;
+    const pending = runId ? pendingByRun.get(runId) : undefined;
+    if (pending?.length) return { ...turn, pendingSteering: [...(turn.pendingSteering ?? []), ...pending] };
     const savedMessages = turn.userMessageId === undefined ? undefined : byTarget.get(turn.userMessageId);
     return savedMessages ? { ...turn, savedMessages } : turn;
   });
@@ -434,6 +449,7 @@ function createHistoricalTimelineFold(initialEvents: SessionEvent[]): { append(e
           current.userAttachments = event.type === "user_message" ? event.attachments : undefined;
           current.userMessageIndex = userMessageIndex;
           current.userMessageId = event.messageId;
+          current.userSteering = event.metadata?.queuedDelivery === "steer";
           current.capabilitySelection = selectedCapabilities(metadataById, event.messageId);
           current.skills = loadedSkillNames(metadataById, event.messageId);
           userMessageIndex += 1;
@@ -466,6 +482,10 @@ function createHistoricalTimelineFold(initialEvents: SessionEvent[]): { append(e
               reasoning: ""
             };
           }
+          continue;
+        }
+        if (event.type === "message_metadata" && event.runtime?.runId && event.metadata.browserDecisionRunId === event.runtime.runId) {
+          ensureTurn(event.time).browserDecisionRunId = event.runtime.runId;
           continue;
         }
         if (event.type === "turn_status") {
@@ -644,6 +664,7 @@ function buildVersionedHistoricalTurns(events: SessionEvent[]): TimelineTurn[] {
       current.userAttachments = event.type === "user_message" ? event.attachments : undefined;
       current.userMessageIndex = event.messageId === undefined ? activeUserIndex : userIndexes.get(event.messageId) ?? activeUserIndex;
       current.userMessageId = event.messageId;
+      current.userSteering = event.metadata?.queuedDelivery === "steer";
       current.capabilitySelection = selectedCapabilities(metadataById, event.messageId);
       current.skills = loadedSkillNames(metadataById, event.messageId);
       activeUserIndex += 1;
@@ -679,6 +700,10 @@ function buildVersionedHistoricalTurns(events: SessionEvent[]): TimelineTurn[] {
           reasoning: ""
         };
       }
+      continue;
+    }
+    if (event.type === "message_metadata" && event.runtime?.runId && event.metadata.browserDecisionRunId === event.runtime.runId) {
+      turnForEvent(event, event.time).browserDecisionRunId = event.runtime.runId;
       continue;
     }
     if (event.type === "turn_status") {
@@ -944,9 +969,14 @@ function createLiveTimelineFold(initialUserMessageIndex: number): LiveTimelineFo
     if (event.type === "run.started" || event.type === "run.completed" || event.type === "run.failed"
       || event.type === "run.cancelled" || event.type === "run.aborted" || event.type === "assistant.delta"
       || event.type === "reasoning.started" || event.type === "tool.started") turn.preparationStage = undefined;
-    if (event.type === "message.user") {
+    if (event.type === "steering.accepted") {
+      if ((turn.status === "running" || turn.status === "waiting_permission" || turn.status === "idle") && !turn.steps.some(step => step.kind === "user" && step.messageId === event.messageId) && turn.userMessageId !== event.messageId && !turn.pendingSteering?.some(item => item.messageId === event.messageId)) {
+        turn.pendingSteering = [...(turn.pendingSteering ?? []), { messageId: event.messageId, content: event.content }];
+      }
+    } else if (event.type === "message.user") {
+      if (turn.pendingSteering?.length) turn.pendingSteering = turn.pendingSteering.filter(item => item.messageId !== event.messageId);
       const content = publicUserMessage(event.content);
-      if (event.delivery && turn.user) {
+      if (event.delivery && (turn.user || turn.userMessageId || turn.retryOfMessageId)) {
         finishReasoning(event.runId, event.timestamp);
         activeAssistant.delete(event.runId);
         turn.steps.push({
@@ -962,6 +992,7 @@ function createLiveTimelineFold(initialUserMessageIndex: number): LiveTimelineFo
         turn.userAttachments = event.attachments;
         turn.userMessageIndex = userMessageIndex;
         turn.userMessageId = event.messageId;
+        turn.userSteering = event.delivery === "steer";
       }
       userMessageIndex += 1;
       turn.status = "running";
@@ -1092,6 +1123,7 @@ function createLiveTimelineFold(initialUserMessageIndex: number): LiveTimelineFo
       if (!event.approved) tool.status = "denied";
       turn.status = "running";
     } else if (event.type === "run.completed") {
+      if (event.browserDecisionReady) turn.browserDecisionRunId = event.runId;
       turn.status = "completed";
       turn.resumable = undefined;
       turn.timestamp = event.timestamp;

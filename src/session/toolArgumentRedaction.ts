@@ -1,5 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
-import type { AgentMessage, AgentToolCallContent } from "../agent/core/types.js";
+import type { AgentToolCallContent } from "../agent/core/types.js";
 
 export function redactBrowserToolArguments(tool: string, args: unknown): unknown {
   if (tool === "BrowserCDP") {
@@ -38,20 +38,4 @@ export function redactBrowserToolResult(tool: string, result: unknown): unknown 
     ...(typeof record.imageStatus === "string" ? { imageStatus: record.imageStatus } : {}),
     ...(typeof record.imageReturned === "boolean" ? { imageReturned: record.imageReturned } : {})
   };
-}
-
-export function redactBrowserToolMessages(messages: readonly AgentMessage[]): AgentMessage[] {
-  return messages.map(message => {
-    if (message.role === "assistant") {
-      return { ...message, content: message.content.map(part => part.type === "toolCall"
-        ? redactBrowserToolCall(part)
-        : part) };
-    }
-    if (message.role === "toolResult" && ["BrowserClipboardRead", "BrowserCDP", "ChromeRelayEval"].includes(message.toolName ?? "")) {
-      const text = message.toolName === "BrowserCDP" ? "[browser CDP result redacted]"
-        : message.toolName === "ChromeRelayEval" ? "[Chrome Relay evaluation result redacted]" : "[clipboard text redacted]";
-      return { ...message, content: [{ type: "text", text }], details: undefined };
-    }
-    return message;
-  });
 }

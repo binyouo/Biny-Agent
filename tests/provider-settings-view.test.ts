@@ -238,7 +238,7 @@ test("large model catalogs keep keyboard subscriptions bounded while saving upda
   assert.ok([...h.document.querySelectorAll<HTMLButtonElement>(".provider-model-row .model-toggle")].every(button => !button.disabled));
   t.diagnostic(`1000 models: mount=${h.mountMs.toFixed(0)}ms, saving round-trip=${(performance.now() - started).toFixed(0)}ms, keydown listeners=${keydowns}`);
   assert.ok(keydowns <= 64, `Model metadata must not install keyboard listeners per row: ${keydowns}`);
-  assert.equal(h.document.querySelector('.provider-model-cap[title="支持图片输入"]')?.getAttribute("aria-label"), "支持图片输入");
+  assert.equal(h.document.querySelector('.provider-model-row .model-capability-badge[data-capability="vision"]')?.getAttribute("aria-label"), "图片输入");
 });
 
 function deferred<T>() {

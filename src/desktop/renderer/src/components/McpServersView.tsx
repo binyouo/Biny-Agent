@@ -12,7 +12,6 @@ import type {
   DesktopMcpCatalogInstallation,
   DesktopMcpCatalogState,
   DesktopMcpResourceSummary,
-  DesktopMcpServerDetails,
   DesktopMcpServerSummary,
   DesktopMcpSnapshot,
   DesktopMcpTestResult
@@ -39,6 +38,13 @@ interface McpMarketInstallSelection {
   installation: DesktopMcpCatalogInstallation;
 }
 
+interface McpDetailsState {
+  server: DesktopMcpServerSummary;
+  resources: DesktopMcpResourceSummary[];
+  loading: boolean;
+  error?: string;
+}
+
 export function McpServersView({ projectId, onError, onSuccess, onCapabilitiesChanged }: McpServersViewProps): React.JSX.Element {
   const [tab, setTab] = useState<McpTab>("installed");
   const [query, setQuery] = useState("");
@@ -57,8 +63,7 @@ export function McpServersView({ projectId, onError, onSuccess, onCapabilitiesCh
   const [editingName, setEditingName] = useState<string>();
   const [draft, setDraft] = useState<McpDraftForm>(EMPTY_DRAFT);
   const [testResult, setTestResult] = useState<DesktopMcpTestResult>();
-  const [details, setDetails] = useState<DesktopMcpServerDetails>();
-  const [detailsLoading, setDetailsLoading] = useState(false);
+  const [detailsState, setDetailsState] = useState<McpDetailsState>();
   const [deleteTarget, setDeleteTarget] = useState<string>();
   const [marketInstall, setMarketInstall] = useState<McpMarketInstallSelection>();
   const [dismissedCatalogNotice, setDismissedCatalogNotice] = useState<string>();
@@ -67,13 +72,22 @@ export function McpServersView({ projectId, onError, onSuccess, onCapabilitiesCh
   const testRequestRef = useRef(0);
   const saveEditorRef = useRef(0);
   const clipboardRequestRef = useRef(0);
+  const detailsRequestRef = useRef(0);
   const saveProjectRef = useRef<{ projectId: string | undefined } | undefined>(undefined);
+  const formInitialDraft = useRef<McpDraftForm>(EMPTY_DRAFT);
   const detailHostAvailable = useContext(SettingsDetailHostContext) !== null;
 
   useLayoutEffect(() => {
     saveProjectRef.current = { projectId };
     return () => { saveProjectRef.current = undefined; };
   }, [projectId]);
+
+  useLayoutEffect(() => {
+    setDetailsState(undefined);
+    return () => {
+      detailsRequestRef.current += 1;
+    };
+  }, [detailHostAvailable, projectId]);
 
   useLayoutEffect(() => {
     setTestResult(undefined);
@@ -147,15 +161,21 @@ export function McpServersView({ projectId, onError, onSuccess, onCapabilitiesCh
       .includes(normalizedQuery);
   }), [catalog.entries, category, normalizedQuery]);
 
+  const closeDetails = useCallback((): void => {
+    detailsRequestRef.current += 1;
+    setDetailsState(undefined);
+  }, []);
+
   const updateSnapshot = useCallback((next: DesktopMcpSnapshot): void => {
     applySnapshot(next);
     if (next.saved?.runtimeRefresh !== "not_needed") onCapabilitiesChanged?.();
     if (next.saved?.message) onError(next.saved.message);
-    setDetails(undefined);
-  }, [applySnapshot, onCapabilitiesChanged, onError]);
+    closeDetails();
+  }, [applySnapshot, closeDetails, onCapabilitiesChanged, onError]);
 
   const openNew = useCallback((): void => {
     setEditingName(undefined);
+    formInitialDraft.current = EMPTY_DRAFT;
     setDraft(EMPTY_DRAFT);
     setTestResult(undefined);
     setFormOpen(true);
@@ -164,7 +184,7 @@ export function McpServersView({ projectId, onError, onSuccess, onCapabilitiesCh
   const openEdit = useCallback((server: DesktopMcpServerSummary): void => {
     if (server.builtin || server.transport === "in-process") return;
     setEditingName(server.name);
-    setDraft({
+    const initialDraft: McpDraftForm = {
       name: server.name,
       description: server.description ?? "",
       transport: server.transport,
@@ -184,7 +204,9 @@ export function McpServersView({ projectId, onError, onSuccess, onCapabilitiesCh
       headers: server.headerNames.map((key) => ({ key, value: "", action: "keep" })),
       savedEnvKeys: [...server.environmentKeys],
       savedHeaderKeys: [...server.headerNames]
-    });
+    };
+    formInitialDraft.current = initialDraft;
+    setDraft(initialDraft);
     setTestResult(undefined);
     setFormOpen(true);
   }, []);
@@ -315,20 +337,64 @@ export function McpServersView({ projectId, onError, onSuccess, onCapabilitiesCh
     }
   }, [onCapabilitiesChanged, onError, onSuccess, projectId]);
 
-  const openDetails = useCallback(async (server: DesktopMcpServerSummary): Promise<void> => {
-    if (!projectId) {
-      onError("请先打开一个项目，再查看 MCP 运行详情。");
+  const openDetails = useCallback(async (server: DesktopMcpServerSummary, forceFetch = false): Promise<void> => {
+    const requestId = ++detailsRequestRef.current;
+    if (!server.enabled || server.state === "disabled") {
+      setDetailsState({ server, resources: [], loading: false });
       return;
     }
-    try {
-      setDetailsLoading(true);
-      setDetails(await window.biny.mcpDetails(projectId, server.name));
-    } catch (error) {
-      onError(errorMessage(error));
-    } finally {
-      setDetailsLoading(false);
+    if (!projectId) {
+      setDetailsState({ server, resources: [], loading: false, error: "请先打开一个项目，再读取 MCP 运行时的工具、提示与资源。" });
+      return;
     }
-  }, [onError, projectId]);
+    if (!forceFetch && server.state === "disconnected") {
+      setDetailsState({ server, resources: [], loading: false });
+      return;
+    }
+    setDetailsState({ server, resources: [], loading: true });
+    try {
+      const next = await window.biny.mcpDetails(projectId, server.name);
+      if (requestId !== detailsRequestRef.current) return;
+      setDetailsState({ server: next.server, resources: next.resources, loading: false });
+      setSnapshot((current) => current ? { ...current, servers: current.servers.map((item) => item.name === next.server.name ? next.server : item) } : current);
+    } catch (error) {
+      if (requestId !== detailsRequestRef.current) return;
+      setDetailsState((current) => current && current.server.name === server.name
+        ? { ...current, loading: false, error: errorMessage(error) }
+        : current);
+    }
+  }, [projectId]);
+
+  const reconnectFromDetails = useCallback(async (server: DesktopMcpServerSummary): Promise<void> => {
+    if (!projectId) return;
+    const requestId = ++detailsRequestRef.current;
+    setDetailsState((current) => current && current.server.name === server.name
+      ? { ...current, loading: true, error: undefined }
+      : current);
+    try {
+      setBusyName(server.name);
+      const next = await window.biny.mcpReconnect(projectId, server.name);
+      onCapabilitiesChanged?.(projectId);
+      setSnapshot((current) => current ? { ...current, servers: current.servers.map((item) => item.name === next.name ? next : item) } : current);
+      if (requestId !== detailsRequestRef.current) return;
+      if (next.state !== "connected") {
+        setDetailsState({ server: next, resources: [], loading: false, error: next.lastError ? undefined : `${server.name} 仍未连接。` });
+        return;
+      }
+      const refreshed = await window.biny.mcpDetails(projectId, next.name);
+      if (requestId !== detailsRequestRef.current) return;
+      setDetailsState({ server: refreshed.server, resources: refreshed.resources, loading: false });
+      setSnapshot((current) => current ? { ...current, servers: current.servers.map((item) => item.name === refreshed.server.name ? refreshed.server : item) } : current);
+    } catch (error) {
+      if (requestId === detailsRequestRef.current) {
+        setDetailsState((current) => current && current.server.name === server.name
+          ? { ...current, loading: false, error: errorMessage(error) }
+          : current);
+      }
+    } finally {
+      setBusyName((current) => current === server.name ? undefined : current);
+    }
+  }, [onCapabilitiesChanged, projectId]);
 
   const deleteServer = useCallback(async (): Promise<void> => {
     if (!snapshot || !deleteTarget) return;
@@ -418,8 +484,6 @@ export function McpServersView({ projectId, onError, onSuccess, onCapabilitiesCh
         {tab === "market" ? <McpMarketContent entries={visibleEntries} loading={catalogLoading} onInstall={openMarketInstall} onOpenExternal={(url) => void window.biny.openExternal(url).catch((error) => onError(errorMessage(error)))} /> : <McpInstalledContent
           projectId={projectId}
           onAuthenticated={updateSnapshot}
-          details={details}
-          detailsLoading={detailsLoading}
           loading={snapshotLoading}
           servers={filterInstalled(snapshot?.servers ?? [], "")}
           busyName={busyName}
@@ -428,11 +492,26 @@ export function McpServersView({ projectId, onError, onSuccess, onCapabilitiesCh
           onEdit={openEdit}
           onReconnect={(server) => void reconnect(server)}
           onSetEnabled={(server) => void setEnabled(server)}
-          onCloseDetails={() => setDetails(undefined)}
         />}
       </main>
 
+      {detailsState ? <McpDetailsDialog
+        busy={busyName === detailsState.server.name}
+        error={detailsState.error}
+        loading={detailsState.loading}
+        onClose={closeDetails}
+        onReconnect={projectId && detailsState.server.enabled && detailsState.server.state === "disconnected"
+          ? () => void reconnectFromDetails(detailsState.server)
+          : undefined}
+        onRefresh={projectId && detailsState.server.enabled && detailsState.server.state !== "disabled" && detailsState.server.state !== "disconnected"
+          ? () => void openDetails(detailsState.server, true)
+          : undefined}
+        resources={detailsState.resources}
+        server={detailsState.server}
+      /> : null}
+
       {formOpen ? <McpServerDialog
+        dirty={JSON.stringify(draft) !== JSON.stringify(formInitialDraft.current)}
         draft={draft}
         editing={editingName !== undefined}
         onChange={setDraft}
@@ -492,13 +571,12 @@ function installationLabel(installation: DesktopMcpCatalogInstallation): string 
   return installation.name;
 }
 
-const McpInstalledContent = memo(function McpInstalledContent({ projectId, onAuthenticated, servers, loading, busyName, details, detailsLoading, onDelete, onDetails, onEdit, onReconnect, onSetEnabled, onCloseDetails }: { projectId?: string; onAuthenticated(snapshot: DesktopMcpSnapshot): void; servers: DesktopMcpServerSummary[]; loading: boolean; busyName?: string; details?: DesktopMcpServerDetails; detailsLoading: boolean; onDelete(name: string): void; onDetails(server: DesktopMcpServerSummary): void; onEdit(server: DesktopMcpServerSummary): void; onReconnect(server: DesktopMcpServerSummary): void; onSetEnabled(server: DesktopMcpServerSummary): void; onCloseDetails(): void }): React.JSX.Element {
+const McpInstalledContent = memo(function McpInstalledContent({ projectId, onAuthenticated, servers, loading, busyName, onDelete, onDetails, onEdit, onReconnect, onSetEnabled }: { projectId?: string; onAuthenticated(snapshot: DesktopMcpSnapshot): void; servers: DesktopMcpServerSummary[]; loading: boolean; busyName?: string; onDelete(name: string): void; onDetails(server: DesktopMcpServerSummary): void; onEdit(server: DesktopMcpServerSummary): void; onReconnect(server: DesktopMcpServerSummary): void; onSetEnabled(server: DesktopMcpServerSummary): void }): React.JSX.Element {
   if (loading && !servers.length) return <McpEmpty icon="refresh" title="正在读取已安装服务器" detail="正在同步配置和运行状态…" />;
   if (!servers.length) return <McpEmpty icon="server" title="还没有安装 MCP 服务器" detail="可以从应用市场安装，或点击右上角添加自定义 Stdio / Remote 服务器。" />;
   return (
-    <div className={`biny-mcp-installed-layout${details || detailsLoading ? " has-details" : ""}`}>
+    <div className="biny-mcp-installed-layout">
       <div className="biny-mcp-installed-list">{servers.map((server) => <McpInstalledCard projectId={projectId} onAuthenticated={onAuthenticated} busy={busyName === server.name} key={server.name} onDelete={onDelete} onDetails={onDetails} onEdit={onEdit} onReconnect={onReconnect} onSetEnabled={onSetEnabled} server={server} />)}</div>
-      {details || detailsLoading ? <McpDetailsPanel details={details} loading={detailsLoading} onClose={onCloseDetails} /> : null}
     </div>
   );
 });
@@ -514,7 +592,7 @@ const McpInstalledCard = memo(function McpInstalledCard({ projectId, onAuthentic
         </div>
       </div>
       <div className="biny-mcp-card-main">
-        <code className="biny-mcp-cmd" title={server.commandOrUrl}>
+        <code className="biny-mcp-cmd" title={mcpCommandSummary(server)}>
           <span className="biny-mcp-cmd-line">{server.commandOrUrl || "未配置启动命令"}</span>
           {server.transport === "stdio" && server.args.length ? <span className="biny-mcp-cmd-line is-args">{server.args.join(" ")}</span> : null}
         </code>
@@ -527,19 +605,66 @@ const McpInstalledCard = memo(function McpInstalledCard({ projectId, onAuthentic
         </div>
       </div>
       {server.oauth ? <McpOAuthControls key={`${projectId ?? "global"}:${server.name}`} projectId={projectId} name={server.name} enabled={server.enabled} onChange={onAuthenticated} /> : null}
-      {server.lastError ? <p className="biny-mcp-card-error"><Icon name="warning" size={13} />{server.lastError}</p> : null}
+      {server.lastError ? <p className="biny-mcp-card-error"><Icon name="warning" size={13} /><span className="biny-mcp-card-error-text">{server.lastError}</span></p> : null}
     </article>
   );
 });
 
-const McpDetailsPanel = memo(function McpDetailsPanel({ details, loading, onClose }: { details?: DesktopMcpServerDetails; loading: boolean; onClose(): void }): React.JSX.Element {
-  const closeRef = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : undefined;
-    closeRef.current?.focus();
-    return () => { if (opener?.isConnected) opener.focus(); };
-  }, []);
-  return <aside aria-label="MCP 服务器详情" className="biny-mcp-details" onKeyDown={(event) => { if (event.key === "Escape" && !event.nativeEvent.isComposing) { event.stopPropagation(); onClose(); } }} role="dialog"><div className="biny-mcp-details-header"><h2>{details?.server.name ?? "MCP 服务器"}</h2><button aria-label="关闭详情" ref={closeRef} className="biny-mcp-icon-button" onClick={onClose} type="button"><Icon name="close" size={15} /></button></div>{loading ? <p className="biny-mcp-details-empty">正在读取工具、提示和资源…</p> : details ? <div className="biny-mcp-details-body"><div className="biny-mcp-detail-summary"><span className={`biny-mcp-status is-${details.server.state}`}>{mcpStatusLabel(details.server)}</span><span>{details.server.toolNames.length} 个工具</span><span>{details.server.promptNames.length} 个提示</span></div><CapabilityList label="工具" values={details.server.toolNames} /><CapabilityList label="提示" values={details.server.promptNames} /><ResourceList resources={details.resources} /></div> : null}</aside>;
+const McpDetailsDialog = memo(function McpDetailsDialog({ server, resources, loading, busy, error, onClose, onRefresh, onReconnect }: { server: DesktopMcpServerSummary; resources: DesktopMcpResourceSummary[]; loading: boolean; busy: boolean; error?: string; onClose(): void; onRefresh?(): void; onReconnect?(): void }): React.JSX.Element {
+  const displayError = error ?? server.lastError;
+  const disabled = !server.enabled || server.state === "disabled";
+  return (
+    <SettingsDetailLayer onClose={onClose}>
+      <section aria-labelledby="mcp-details-title" aria-modal="true" className="biny-mcp-details-dialog" role="dialog">
+        <header className="biny-mcp-dialog-header biny-mcp-details-header">
+          <span className="biny-mcp-title-icon"><Icon name="server" size={20} /></span>
+          <div className="biny-mcp-details-heading">
+            <div className="biny-mcp-details-title-row">
+              <h2 id="mcp-details-title">{server.name}</h2>
+              <span className={`biny-mcp-status is-${server.state}`}>{mcpStatusLabel(server)}</span>
+            </div>
+            {server.description ? <p>{server.description}</p> : null}
+          </div>
+          <button aria-label="关闭详情" className="biny-mcp-icon-button" data-settings-detail-autofocus onClick={onClose} type="button"><Icon name="close" size={16} /></button>
+        </header>
+        <div className="biny-mcp-dialog-scroll biny-mcp-details-body">
+          {displayError ? (
+            <p className="biny-mcp-card-error" role="alert">
+              <Icon name="warning" size={13} />
+              <span className="biny-mcp-card-error-text">{displayError}</span>
+            </p>
+          ) : null}
+          {disabled ? <p className="biny-mcp-details-note">服务器已禁用，启用后可读取运行时的工具、提示与资源。</p> : null}
+          <dl className="biny-mcp-detail-meta">
+            <div><dt>传输方式</dt><dd>{mcpTransportLabel(server)}</dd></div>
+            <div><dt>{server.transport === "remote" ? "地址" : "命令"}</dt><dd><code>{mcpCommandSummary(server)}</code></dd></div>
+            {server.cwd ? <div><dt>工作目录</dt><dd><code>{server.cwd}</code></dd></div> : null}
+            {server.environmentKeys.length ? <div><dt>环境变量</dt><dd className="biny-mcp-detail-keys">{server.environmentKeys.map((key) => <code key={key}>{key}</code>)}</dd></div> : null}
+            {server.headerNames.length ? <div><dt>请求头</dt><dd className="biny-mcp-detail-keys">{server.headerNames.map((key) => <code key={key}>{key}</code>)}</dd></div> : null}
+          </dl>
+          {loading ? (
+            <p className="biny-mcp-details-empty" role="status">正在读取工具、提示和资源…</p>
+          ) : !disabled ? (
+            <>
+              <div className="biny-mcp-detail-summary">
+                <span>{server.toolNames.length} 个工具</span>
+                <span>{server.promptNames.length} 个提示</span>
+                <span>{resources.length} 个资源</span>
+              </div>
+              <CapabilityList label="工具" values={server.toolNames} />
+              <CapabilityList label="提示" values={server.promptNames} />
+              <ResourceList resources={resources} />
+            </>
+          ) : null}
+        </div>
+        <footer className="biny-mcp-dialog-footer">
+          {onReconnect ? <button aria-busy={loading || busy} className="settings-action settings-secondary-button biny-mcp-secondary-button" disabled={loading || busy} onClick={onReconnect} type="button"><Icon name="plug" size={14} />重新连接</button> : null}
+          {onRefresh ? <button aria-busy={loading || busy} className="settings-action settings-secondary-button biny-mcp-secondary-button" disabled={loading || busy} onClick={onRefresh} type="button"><Icon name="refresh" size={14} />刷新</button> : null}
+          <button className="settings-action settings-primary-button biny-mcp-primary-button" onClick={onClose} type="button">关闭</button>
+        </footer>
+      </section>
+    </SettingsDetailLayer>
+  );
 });
 
 function mcpStatusLabel(server: DesktopMcpServerSummary): string {
@@ -551,12 +676,23 @@ function mcpStatusLabel(server: DesktopMcpServerSummary): string {
   return "未连接";
 }
 
+function mcpTransportLabel(server: DesktopMcpServerSummary): string {
+  if (server.transport === "in-process") return "内置进程";
+  if (server.transport === "remote") return server.remoteProtocol === "sse" ? "SSE" : "Streamable HTTP";
+  return "Stdio";
+}
+
+function mcpCommandSummary(server: DesktopMcpServerSummary): string {
+  if (server.transport === "stdio" && server.args.length) return `${server.commandOrUrl} ${server.args.join(" ")}`.trim();
+  return server.commandOrUrl || "未配置启动命令";
+}
+
 const CapabilityList = memo(function CapabilityList({ label, values }: { label: string; values: string[] }): React.JSX.Element {
   return <section className="biny-mcp-detail-section"><h3>{label} <small>{values.length}</small></h3>{values.length ? <ul>{values.map((value) => <li key={value}>{value}</li>)}</ul> : <p>暂无{label}</p>}</section>;
 });
 
 const ResourceList = memo(function ResourceList({ resources }: { resources: DesktopMcpResourceSummary[] }): React.JSX.Element {
-  return <section className="biny-mcp-detail-section"><h3>资源 <small>{resources.length}</small></h3>{resources.length ? <ul>{resources.map((resource) => <li key={resource.uri}><strong>{resource.name ?? resource.uri}</strong><span>{resource.uri}</span></li>)}</ul> : <p>暂无资源</p>}</section>;
+  return <section className="biny-mcp-detail-section"><h3>资源 <small>{resources.length}</small></h3>{resources.length ? <ul>{resources.map((resource) => <li key={resource.uri}><strong>{resource.name ?? resource.uri}</strong>{resource.name && resource.name !== resource.uri ? <span>{resource.uri}</span> : null}{resource.description ? <small>{resource.description}</small> : null}</li>)}</ul> : <p>暂无资源</p>}</section>;
 });
 
 const McpMarketInstallDialog = memo(function McpMarketInstallDialog({ entry, initialInstallation, onClose, onInstall, onOpenExternal, saving }: { entry: DesktopMcpCatalogEntry; initialInstallation: DesktopMcpCatalogInstallation; onClose(): void; onInstall(installation: DesktopMcpCatalogInstallation, values: Record<string, string>): void; onOpenExternal(url: string): void; saving: boolean }): React.JSX.Element {
@@ -582,7 +718,7 @@ const McpMarketInstallDialog = memo(function McpMarketInstallDialog({ entry, ini
   };
 
   return (
-    <SettingsDetailLayer onClose={onClose}>
+    <SettingsDetailLayer busy={saving} onClose={onClose}>
       <form aria-labelledby="mcp-market-install-title" aria-modal="true" className="biny-mcp-install-dialog" onSubmit={submit} role="dialog">
         <section className="biny-mcp-install-summary">
           <div className="biny-mcp-install-summary-icon"><Icon name="server" size={28} /></div>
@@ -602,23 +738,23 @@ const McpMarketInstallDialog = memo(function McpMarketInstallDialog({ entry, ini
           {installation.parameters.length ? <div className="biny-mcp-install-parameters"><span>可选参数</span>{installation.parameters.map((parameter) => <label key={parameter.key}><strong>{parameter.name}{parameter.required ? " *" : ""}</strong><input className="settings-field" onChange={(event) => setValues((current) => ({ ...current, [parameter.key]: event.target.value }))} placeholder={parameter.placeholder} required={parameter.required} value={values[parameter.key] ?? ""} /></label>)}</div> : null}
           {validationError ? <p className="biny-mcp-install-validation"><Icon name="warning" size={15} />{validationError}</p> : null}
         </div>
-        <footer className="biny-mcp-install-footer"><button className="settings-action settings-secondary-button biny-mcp-secondary-button" onClick={onClose} type="button">取消</button><button aria-busy={saving} className="settings-action settings-primary-button biny-mcp-primary-button" disabled={saving} type="submit"><Icon name="download" size={16} />安装</button></footer>
+        <footer className="biny-mcp-install-footer"><button className="settings-action settings-secondary-button biny-mcp-secondary-button" disabled={saving} onClick={onClose} type="button">取消</button><button aria-busy={saving} className="settings-action settings-primary-button biny-mcp-primary-button" disabled={saving} type="submit"><Icon name="download" size={16} />安装</button></footer>
       </form>
     </SettingsDetailLayer>
   );
 });
 
-const McpServerDialog = memo(function McpServerDialog({ draft, editing, saving, testResult, onChange, onClose, onImportClipboard, onSave, onTest, onAddField, onRemoveField, onUpdateField }: { draft: McpDraftForm; editing: boolean; saving: boolean; testResult?: DesktopMcpTestResult; onChange(next: McpDraftForm): void; onClose(): void; onImportClipboard(): void; onSave(): void; onTest(): void; onAddField(location: "env" | "headers"): void; onRemoveField(location: "env" | "headers", index: number): void; onUpdateField(location: "env" | "headers", index: number, patch: Partial<FieldRow>): void }): React.JSX.Element {
+const McpServerDialog = memo(function McpServerDialog({ dirty, draft, editing, saving, testResult, onChange, onClose, onImportClipboard, onSave, onTest, onAddField, onRemoveField, onUpdateField }: { dirty: boolean; draft: McpDraftForm; editing: boolean; saving: boolean; testResult?: DesktopMcpTestResult; onChange(next: McpDraftForm): void; onClose(): void; onImportClipboard(): void; onSave(): void; onTest(): void; onAddField(location: "env" | "headers"): void; onRemoveField(location: "env" | "headers", index: number): void; onUpdateField(location: "env" | "headers", index: number, patch: Partial<FieldRow>): void }): React.JSX.Element {
   const setValue = (key: keyof McpDraftForm, value: string): void => onChange({ ...draft, [key]: value });
   const submit = (event: React.FormEvent<HTMLFormElement>): void => { event.preventDefault(); onSave(); };
   return (
-    <SettingsDetailLayer onClose={onClose}>
+    <SettingsDetailLayer busy={saving} dirty={dirty} onClose={onClose}>
       <form aria-labelledby="mcp-dialog-title" aria-modal="true" className="biny-mcp-dialog" onSubmit={submit} role="dialog">
-        <header className="biny-mcp-dialog-header"><span className="biny-mcp-title-icon"><Icon name="server" size={21} /></span><div><h2 id="mcp-dialog-title">{editing ? "编辑服务器" : "添加服务器"}</h2><p>{editing ? "更新 MCP 服务器配置" : "添加自定义 MCP 服务器配置"}</p></div><button aria-label="关闭" className="biny-mcp-icon-button" onClick={onClose} type="button"><Icon name="close" size={17} /></button></header>
+        <header className="biny-mcp-dialog-header"><span className="biny-mcp-title-icon"><Icon name="server" size={21} /></span><div><h2 id="mcp-dialog-title">{editing ? "编辑服务器" : "添加服务器"}</h2><p>{editing ? "更新 MCP 服务器配置" : "添加自定义 MCP 服务器配置"}</p></div><button aria-label="关闭" className="biny-mcp-icon-button" disabled={saving} onClick={onClose} type="button"><Icon name="close" size={17} /></button></header>
         <div className="biny-mcp-dialog-scroll">
           <button className="settings-action settings-secondary-button biny-mcp-clipboard-button" onClick={onImportClipboard} type="button"><Icon name="copy" size={16} />从剪贴板导入</button>
-          <McpFormSection icon="settings" title="Basic Information"><div className="biny-mcp-form-grid"><McpInput label="服务器名称" required onChange={(value) => setValue("name", value)} placeholder="例如：filesystem" value={draft.name} /><McpInput label="描述" onChange={(value) => setValue("description", value)} placeholder="可选描述" value={draft.description} wide /></div><div className="biny-mcp-form-label">传输类型</div><div className="settings-choice-tabs biny-mcp-segmented"><button aria-pressed={draft.transport === "stdio"} className={draft.transport === "stdio" ? "is-active" : ""} onClick={() => onChange({ ...draft, transport: "stdio" })} type="button"><Icon name="terminal" size={16} />Stdio</button><button aria-pressed={draft.transport === "remote"} className={draft.transport === "remote" ? "is-active" : ""} onClick={() => onChange({ ...draft, transport: "remote" })} type="button"><Icon name="remote" size={16} />Remote</button></div></McpFormSection>
-          {draft.transport === "stdio" ? <McpFormSection icon="terminal" title="启动命令"><McpInput label="命令" required onChange={(value) => setValue("command", value)} placeholder="npx -y @modelcontextprotocol/server-filesystem" value={draft.command} /><McpInput label="参数" hint="每行一个参数；也支持空格分隔" multiline onChange={(value) => setValue("argsText", value)} placeholder="/Users/think/Documents" value={draft.argsText} /><div className="biny-mcp-form-grid"><McpInput label="工作目录" onChange={(value) => setValue("cwd", value)} placeholder="默认使用项目目录" value={draft.cwd} /><label className="biny-mcp-field"><span>stderr</span><NativeSelect className="settings-field" onChange={(event) => onChange({ ...draft, stderr: event.target.value as McpDraftForm["stderr"] })} value={draft.stderr}><option value="ignore">忽略</option><option value="inherit">继承到终端</option><option value="pipe">捕获</option></NativeSelect></label></div></McpFormSection> : <McpFormSection icon="remote" title="远程连接"><McpInput label="URL" required onChange={(value) => setValue("url", value)} placeholder="https://api.example.com/mcp/" value={draft.url} /><div className="biny-mcp-form-label">传输协议</div><div className="settings-choice-tabs biny-mcp-segmented"><button className={draft.remoteProtocol === "streamable-http" ? "is-active" : ""} onClick={() => onChange({ ...draft, remoteProtocol: "streamable-http" })} type="button">Streamable HTTP</button><button className={draft.remoteProtocol === "sse" ? "is-active" : ""} onClick={() => onChange({ ...draft, remoteProtocol: "sse" })} type="button">SSE</button></div><p className="biny-mcp-form-hint">推荐使用 Streamable HTTP；对于不支持的服务，请选择 SSE。</p><SettingsSwitch checked={draft.oauthEnabled ?? false} label="使用 OAuth 登录" detail="保存后点击“登录授权”；凭据保存在系统 Keychain。" onChange={oauthEnabled => onChange({ ...draft, oauthEnabled })} />{draft.oauthEnabled ? <><McpInput label="Client ID" hint="留空时使用服务端动态客户端注册" value={draft.oauthClientId ?? ""} onChange={(value) => setValue("oauthClientId", value)} /><McpInput label="Scopes" hint="可选，以空格分隔；留空由服务器声明" value={draft.oauthScopes ?? ""} onChange={(value) => setValue("oauthScopes", value)} /><McpInput label="回调端口" hint="预注册客户端可以指定端口；留空分配空闲端口。回调路径为 /mcp/callback。" value={draft.oauthRedirectPort ?? ""} onChange={(value) => setValue("oauthRedirectPort", value)} /></> : null}</McpFormSection>}
+          <McpFormSection icon="settings" title="基本信息"><div className="biny-mcp-form-grid"><McpInput label="服务器名称" required onChange={(value) => setValue("name", value)} placeholder="例如：filesystem" value={draft.name} /><McpInput label="描述" onChange={(value) => setValue("description", value)} placeholder="可选描述" value={draft.description} wide /></div><div className="biny-mcp-form-label">传输类型</div><div className="settings-choice-tabs biny-mcp-segmented"><button aria-pressed={draft.transport === "stdio"} className={draft.transport === "stdio" ? "is-active" : ""} onClick={() => onChange({ ...draft, transport: "stdio" })} type="button"><Icon name="terminal" size={16} />Stdio</button><button aria-pressed={draft.transport === "remote"} className={draft.transport === "remote" ? "is-active" : ""} onClick={() => onChange({ ...draft, transport: "remote" })} type="button"><Icon name="remote" size={16} />Remote</button></div></McpFormSection>
+          {draft.transport === "stdio" ? <McpFormSection icon="terminal" title="启动命令"><McpInput label="命令" required onChange={(value) => setValue("command", value)} placeholder="npx -y @modelcontextprotocol/server-filesystem" value={draft.command} /><McpInput label="参数" hint="每行一个参数；也支持空格分隔" multiline onChange={(value) => setValue("argsText", value)} placeholder="/path/to/folder" value={draft.argsText} /><div className="biny-mcp-form-grid"><McpInput label="工作目录" onChange={(value) => setValue("cwd", value)} placeholder="默认使用项目目录" value={draft.cwd} /><label className="biny-mcp-field"><span>stderr</span><NativeSelect className="settings-field" onChange={(event) => onChange({ ...draft, stderr: event.target.value as McpDraftForm["stderr"] })} value={draft.stderr}><option value="ignore">忽略</option><option value="inherit">继承到终端</option><option value="pipe">捕获</option></NativeSelect></label></div></McpFormSection> : <McpFormSection icon="remote" title="远程连接"><McpInput label="URL" required onChange={(value) => setValue("url", value)} placeholder="https://api.example.com/mcp/" value={draft.url} /><div className="biny-mcp-form-label">传输协议</div><div className="settings-choice-tabs biny-mcp-segmented"><button className={draft.remoteProtocol === "streamable-http" ? "is-active" : ""} onClick={() => onChange({ ...draft, remoteProtocol: "streamable-http" })} type="button">Streamable HTTP</button><button className={draft.remoteProtocol === "sse" ? "is-active" : ""} onClick={() => onChange({ ...draft, remoteProtocol: "sse" })} type="button">SSE</button></div><p className="biny-mcp-form-hint">推荐使用 Streamable HTTP；对于不支持的服务，请选择 SSE。</p><SettingsSwitch checked={draft.oauthEnabled ?? false} label="使用 OAuth 登录" detail="保存后点击“登录授权”；凭据保存在系统 Keychain。" onChange={oauthEnabled => onChange({ ...draft, oauthEnabled })} />{draft.oauthEnabled ? <><McpInput label="Client ID" hint="留空时使用服务端动态客户端注册" value={draft.oauthClientId ?? ""} onChange={(value) => setValue("oauthClientId", value)} /><McpInput label="Scopes" hint="可选，以空格分隔；留空由服务器声明" value={draft.oauthScopes ?? ""} onChange={(value) => setValue("oauthScopes", value)} /><McpInput label="回调端口" hint="预注册客户端可以指定端口；留空分配空闲端口。回调路径为 /mcp/callback。" value={draft.oauthRedirectPort ?? ""} onChange={(value) => setValue("oauthRedirectPort", value)} /></> : null}</McpFormSection>}
           <McpSecretFields label="环境变量" location="env" rows={draft.env} onAdd={onAddField} onRemove={onRemoveField} onUpdate={onUpdateField} />
           {draft.transport === "remote" ? <McpSecretFields label="请求头" location="headers" rows={draft.headers} onAdd={onAddField} onRemove={onRemoveField} onUpdate={onUpdateField} /> : null}
           <McpInput label="启动超时（毫秒）" onChange={(value) => setValue("startupTimeoutMs", value)} placeholder="默认 30000" value={draft.startupTimeoutMs} />
@@ -644,7 +780,7 @@ const McpSecretFields = memo(function McpSecretFields({ label, location, rows, o
 });
 
 const McpDeleteDialog = memo(function McpDeleteDialog({ busy, name, onCancel, onConfirm }: { busy: boolean; name: string; onCancel(): void; onConfirm(): void }): React.JSX.Element {
-  return <SettingsDetailLayer onClose={onCancel}><section aria-label="确认删除 MCP 服务器" aria-modal="true" className="biny-mcp-confirm-dialog" role="alertdialog"><span className="biny-mcp-confirm-icon"><Icon name="warning" size={21} /></span><h2>删除 MCP 服务器？</h2><p>“{name}”的配置和凭据引用将被移除，此操作无法撤销。</p><div className="biny-mcp-dialog-actions"><button className="settings-action settings-secondary-button biny-mcp-secondary-button" disabled={busy} onClick={onCancel} type="button">取消</button><button aria-busy={busy} className="settings-action settings-danger-button biny-mcp-danger-button" disabled={busy} onClick={onConfirm} type="button">删除</button></div></section></SettingsDetailLayer>;
+  return <SettingsDetailLayer busy={busy} onClose={onCancel}><section aria-label="确认删除 MCP 服务器" aria-modal="true" className="biny-mcp-confirm-dialog" role="alertdialog"><span className="biny-mcp-confirm-icon"><Icon name="warning" size={21} /></span><h2>删除 MCP 服务器？</h2><p>“{name}”的配置和凭据引用将被移除，此操作无法撤销。</p><div className="biny-mcp-dialog-actions"><button className="settings-action settings-secondary-button biny-mcp-secondary-button" disabled={busy} onClick={onCancel} type="button">取消</button><button aria-busy={busy} className="settings-action settings-danger-button biny-mcp-danger-button" disabled={busy} onClick={onConfirm} type="button">删除</button></div></section></SettingsDetailLayer>;
 });
 
 function McpEmpty({ icon, title, detail }: { icon: "refresh" | "search" | "server"; title: string; detail: string }): React.JSX.Element {

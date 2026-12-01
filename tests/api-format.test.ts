@@ -74,11 +74,13 @@ test("resolveProviderRequestRoute: 模型覆盖优先于 Provider，再回退到
   assert.deepEqual(resolveProviderRequestRoute(undefined, provider, definition), {
     apiBackend: "responses",
     protocol: "openai-compatible",
+    wire: "responses",
     source: "provider"
   });
   assert.deepEqual(resolveProviderRequestRoute({ apiBackend: "chat_completions" }, provider, definition), {
     apiBackend: "chat_completions",
     protocol: "openai-compatible",
+    wire: "chat",
     source: "model"
   });
   assert.equal(resolveProviderRequestRoute(undefined, { type: "openai-compatible", baseUrl: "https://gateway.example/v1" }, definition).apiBackend, "chat_completions");

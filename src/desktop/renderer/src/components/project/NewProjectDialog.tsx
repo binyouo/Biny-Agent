@@ -36,9 +36,13 @@ export function NewProjectDialog({ open, onClose, onCreate }: {
   return <Dialog aria-label="新建项目" className="biny-project-create-dialog-shell" isOpen={open}
     onOpenChange={(next) => { if (!next && !creating) onClose(); }} padding={0} purpose="form" width="min(440px, calc(100vw - 40px))">
     <form className="biny-project-create-dialog" onSubmit={(event) => void submit(event)}>
-      <header><span className="biny-project-create-dialog-icon"><Icon name="folder" size={18} /></span><div><h2>新建项目</h2><p>选择一个文件夹作为 Biny 的工作区</p></div></header>
-      <label>项目网址（可选）<input autoFocus disabled={creating} inputMode="url" onChange={(event) => setSiteUrl(event.target.value)} placeholder="https://example.com" type="text" value={siteUrl} /></label>
-      <p className="biny-project-create-hint">填写网址后会尝试使用网站图标；读取失败时项目仍会正常创建。</p>
+      <header><span className="biny-project-create-dialog-icon"><Icon name="folder" size={18} /></span><div><h2>新建项目</h2><p>在本地创建一个新的文件夹作为 Biny 工作区</p></div></header>
+      <p className="biny-project-create-hint">点击下方按钮选择保存位置并输入文件夹名称即可创建。</p>
+      <details>
+        <summary>可选：关联项目网站图标</summary>
+        <label>项目网址（可选）<input disabled={creating} inputMode="url" onChange={(event) => setSiteUrl(event.target.value)} placeholder="https://example.com" type="text" value={siteUrl} /></label>
+        <p className="biny-project-create-hint">填写网址后会尝试读取网站图标；读取失败时项目仍会正常创建。</p>
+      </details>
       {error ? <p className="biny-project-create-error" role="alert">{error}</p> : null}
       <footer><button disabled={creating} onClick={onClose} type="button">取消</button><button aria-busy={creating} className="is-primary" disabled={creating} type="submit">选择文件夹并创建</button></footer>
     </form>

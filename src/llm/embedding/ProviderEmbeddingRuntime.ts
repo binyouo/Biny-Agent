@@ -4,6 +4,7 @@
  * 只接受 ProviderDefinition 明确声明的 wire；鉴权、代理和重试继续沿用 provider 配置，
  * 不会把聊天模型名称当作 embedding 能力探针。
  */
+import { DEFAULT_PROVIDER_RETRY } from "../../ai/providerRules.js";
 import type {
   ProviderDefinition,
   ProviderEmbeddingDefinition,
@@ -62,7 +63,7 @@ export class ProviderEmbeddingRuntime implements EmbeddingModelRuntime {
       throw new Error(`No embedding credentials available for provider ${providerAlias}; configure ${envName ?? "an API key"}.`);
     }
     this.fetcher = createRetryFetch(
-      config.retry ?? { maxAttempts: 1, initialDelayMs: 0, maxDelayMs: 0 },
+      config.retry ?? DEFAULT_PROVIDER_RETRY,
       options.fetcher ?? createProxyAwareFetch()
     );
     this.descriptor = providerDescriptor(providerAlias, config, definition, modelId, declared);

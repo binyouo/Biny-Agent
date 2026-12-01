@@ -15,8 +15,8 @@ import { createRetryFetch } from "./retry.js";
 import type { CatalogProviderRequest, ModelCapabilities, ModelCatalogEntry } from "./types.js";
 import { createProxyAwareFetch } from "../network/proxyFetch.js";
 import { resolveProviderRequestRoute } from "../llm/providerRequest.js";
+import { DEFAULT_CATALOG_TIMEOUT_MS, DEFAULT_PROVIDER_RETRY, defaultModelsEndpoint, mergeProviderHeaders, providerAuthHeaders } from "./providerRules.js";
 
-const catalogTimeoutMs = 15_000;
 const maxModelCatalogPages = 100;
 
 export interface ModelCatalogValidators {
@@ -67,31 +67,20 @@ export async function fetchModelCatalogSnapshot(
   if (requiresModelCatalogApiKey(request, catalogEndpoint) && !apiKey) {
     throw new Error(`No credentials available for provider ${request.alias}.`);
   }
-  // Anthropic 原生协议用 x-api-key，Gemini 原生协议用 x-goog-api-key，
-  // OAuth 场景和 OpenAI 兼容端点用 Bearer。
+  // 鉴权头按请求形状与鉴权方式统一决定（见 ai/providerRules.ts）；自定义头不能覆盖已配置的凭据。
   const authMode = request.config.authMode ?? request.definition.authModes[0];
-  const googleNative = resolveProviderRequestRoute(undefined, request.config, request.definition).apiBackend === "google_generative_ai"
-    && authMode !== "oauth-bearer";
+  const wire = resolveProviderRequestRoute(undefined, request.config, request.definition).wire;
   const headers: Record<string, string> = codex
-    ? {
-      Authorization: apiKey ? `Bearer ${apiKey}` : "",
-      ...openAiCodexHeaders(apiKey),
-      "content-type": "application/json"
-    }
-    : protocol === "anthropic" && authMode !== "oauth-bearer"
-    ? { "x-api-key": apiKey ?? "", "anthropic-version": "2023-06-01" }
-    : googleNative
-    ? { "x-goog-api-key": apiKey ?? "" }
-    : { Authorization: apiKey ? `Bearer ${apiKey}` : "" };
-  if (protocol === "anthropic" && authMode === "oauth-bearer") headers["anthropic-version"] = "2023-06-01";
-  Object.assign(headers, request.config.headers);
+    ? { ...mergeProviderHeaders([request.config.headers], providerAuthHeaders("responses", "oauth-bearer", apiKey)), ...openAiCodexHeaders(apiKey), "content-type": "application/json" }
+    : mergeProviderHeaders([request.config.headers], providerAuthHeaders(wire, authMode, apiKey));
+  if (protocol === "anthropic") headers["anthropic-version"] = "2023-06-01";
   // Anthropic validators describe one page, not the assembled catalog. Even a
   // first-page 304 cannot prove that later pages (or an old partial cache) are current.
   const paginated = protocol === "anthropic";
   if (!paginated && validators.etag) headers["If-None-Match"] = validators.etag;
   if (!paginated && validators.lastModified) headers["If-Modified-Since"] = new Date(validators.lastModified).toUTCString();
-  const retry = request.config.retry ?? { maxAttempts: 1, initialDelayMs: 0, maxDelayMs: 0 };
-  const timeoutSignal = AbortSignal.timeout(catalogTimeoutMs);
+  const retry = request.config.retry ?? DEFAULT_PROVIDER_RETRY;
+  const timeoutSignal = AbortSignal.timeout(request.config.timeoutMs ?? DEFAULT_CATALOG_TIMEOUT_MS);
   const requestSignal = signal ? AbortSignal.any([signal, timeoutSignal]) : timeoutSignal;
   const requestFetch = createRetryFetch(retry, fetcher);
   const models: ModelCatalogEntry[] = [];
@@ -281,15 +270,6 @@ export function parseModelCatalog(
     if (declaredThinkingLevelMap) entry.thinkingLevelMap = declaredThinkingLevelMap;
     return [entry];
   });
-}
-
-/** Anthropic 的模型列表在 `/v1/models`，兼容端点的 baseUrl 通常已经带了版本段。 */
-function defaultModelsEndpoint(baseUrl: string | undefined, protocol: "anthropic" | "openai-compatible"): string | undefined {
-  if (!baseUrl) return undefined;
-  const normalized = baseUrl.replace(/\/+$/u, "");
-  return protocol === "anthropic" && !/\/v1$/u.test(normalized)
-    ? `${normalized}/v1/models`
-    : `${normalized}/models`;
 }
 
 function requiresModelCatalogApiKey(request: CatalogProviderRequest, endpoint: string): boolean {

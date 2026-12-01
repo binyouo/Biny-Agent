@@ -1,4 +1,6 @@
 /** Read-only source adapters; importing configuration never starts an MCP server. */
+import { PROVIDER_ACCESS_PATHS } from "../ai/providerAccess.js";
+import { anthropicVersionedBaseUrl, endpointIdentity } from "../ai/providerRules.js";
 import { createHash, randomUUID } from "node:crypto";
 import { constants, promises as fs, type Stats } from "node:fs";
 import path from "node:path";
@@ -100,17 +102,44 @@ function modelCandidate(source: ConfigurationImportSource, model: ImportedModel 
 
 function claudeModel(settings: Record<string, unknown>): ImportedModel | null | undefined {
   const env = isRecord(settings.env) ? settings.env : {};
-  const model = string(env.ANTHROPIC_MODEL) ?? string(settings.model);
-  if (model === undefined && !Object.keys(env).some(key => key.startsWith("ANTHROPIC_"))) return undefined;
-  // Source shorthand names and bearer-token routing have no exact Biny API-key representation.
-  if (!model || ["sonnet", "opus", "haiku", "default"].includes(model) || string(env.ANTHROPIC_AUTH_TOKEN)) return null;
+  const requested = string(env.ANTHROPIC_MODEL) ?? string(settings.model);
+  if (requested === undefined && !Object.keys(env).some(key => key.startsWith("ANTHROPIC_"))) return undefined;
+  // 简写名按来源客户端的同名变量解析；没有对应变量时无法确定具体模型。
+  const shorthand: Record<string, string | undefined> = {
+    sonnet: string(env.ANTHROPIC_DEFAULT_SONNET_MODEL), opus: string(env.ANTHROPIC_DEFAULT_OPUS_MODEL),
+    haiku: string(env.ANTHROPIC_DEFAULT_HAIKU_MODEL), default: string(env.ANTHROPIC_DEFAULT_MODEL)
+  };
+  const model = requested !== undefined && Object.hasOwn(shorthand, requested) ? shorthand[requested] : requested;
+  if (!model) return null;
+  // API Key 走 x-api-key，ANTHROPIC_AUTH_TOKEN 走 Authorization: Bearer，与来源客户端一致。
   const apiKey = string(env.ANTHROPIC_API_KEY);
-  if (!apiKey) return null;
+  const authToken = string(env.ANTHROPIC_AUTH_TOKEN);
+  if (!apiKey && !authToken) return null;
+  const headers = claudeCustomHeaders(env.ANTHROPIC_CUSTOM_HEADERS);
+  if (headers === null) return null;
   const endpoint = string(env.ANTHROPIC_BASE_URL);
-  // The source client appends /v1/messages; Biny's provider accepts the versioned base.
-  const baseUrl = endpoint === undefined ? undefined : `${endpoint.replace(/\/+$/u, "")}/v1`;
-  return validateModel(model, { type: "anthropic", apiKey, baseUrl });
+  return validateModel(model, { type: "anthropic", apiKey: apiKey ?? authToken, authMode: apiKey ? undefined : "bearer",
+    baseUrl: endpoint === undefined ? undefined : anthropicVersionedBaseUrl(endpoint), headers });
 }
+
+/** `Name: Value`，多个头以换行分隔；格式不符时整项不导入。 */
+function claudeCustomHeaders(raw: unknown): Record<string, string> | undefined | null {
+  if (raw === undefined) return undefined;
+  if (typeof raw !== "string") return null;
+  const headers: Record<string, string> = {};
+  for (const line of raw.split(/\r?\n/u).map(item => item.trim()).filter(Boolean)) {
+    const separator = line.indexOf(":");
+    if (separator <= 0) return null;
+    headers[line.slice(0, separator).trim()] = line.slice(separator + 1).trim();
+  }
+  return Object.keys(headers).length ? headers : undefined;
+}
+
+/** Codex 内置的本地服务商；其余 id 必须在 model_providers 里定义。 */
+const codexBuiltinProviders: Record<string, { type: string; baseUrl?: string; requiresApiKey: boolean }> = {
+  ollama: { type: "ollama", requiresApiKey: false },
+  lmstudio: { type: "openai-compatible", baseUrl: "http://localhost:1234/v1", requiresApiKey: false }
+};
 
 function codexModel(settings: Record<string, unknown>, auth: Record<string, unknown>): ImportedModel | null | undefined {
   const model = string(settings.model);
@@ -119,19 +148,31 @@ function codexModel(settings: Record<string, unknown>, auth: Record<string, unkn
   const name = string(settings.model_provider) ?? "openai";
   const providers = isRecord(settings.model_providers) ? settings.model_providers : {};
   const provider = isRecord(providers[name]) ? providers[name] : {};
-  if (name !== "openai" && !Object.hasOwn(providers, name)) return null;
-  if (provider.env_http_headers !== undefined || provider.http_headers !== undefined || provider.experimental_bearer_token !== undefined || provider.experimental_bearer_token_command !== undefined) return null;
+  const builtin = Object.hasOwn(providers, name) ? undefined : codexBuiltinProviders[name];
+  if (name !== "openai" && !builtin && !Object.hasOwn(providers, name)) return null;
+  // 环境变量请求头、查询参数和令牌命令在 Biny 没有等价配置，整项跳过而不是静默丢弃。
+  if (provider.env_http_headers !== undefined || provider.query_params !== undefined || provider.experimental_bearer_token !== undefined
+    || provider.experimental_bearer_token_command !== undefined || provider.auth !== undefined) return null;
+  if (provider.http_headers !== undefined && !stringRecord(provider.http_headers)) return null;
   const wireApi = string(provider.wire_api) ?? "responses";
   if (wireApi !== "responses" && wireApi !== "chat") return null;
   const apiKeyEnv = string(provider.env_key);
-  const requiresApiKey = provider.requires_openai_auth !== false;
+  const requiresApiKey = builtin ? builtin.requiresApiKey : provider.requires_openai_auth !== false;
   const apiKey = (auth.auth_mode === undefined || auth.auth_mode === "apikey") && auth.tokens === undefined ? string(auth.OPENAI_API_KEY) : undefined;
   if (requiresApiKey && !apiKeyEnv && !apiKey) return null;
-  const baseUrl = string(provider.base_url);
-  if (name !== "openai" && !baseUrl) return null;
-  return validateModel(model, { type: name === "openai" && !baseUrl ? "openai" : "openai-compatible",
-    protocol: "openai-compatible", baseUrl, apiKey: apiKeyEnv ? undefined : apiKey, apiKeyEnv,
-    requiresApiKey, apiBackend: wireApi === "responses" ? "responses" : "chat_completions" });
+  const baseUrl = string(provider.base_url) ?? builtin?.baseUrl;
+  if (name !== "openai" && !builtin && !baseUrl) return null;
+  const retries = typeof provider.request_max_retries === "number" && Number.isInteger(provider.request_max_retries) && provider.request_max_retries >= 0
+    ? provider.request_max_retries : undefined;
+  // 端点与 Biny 内置入口一致时使用对应的内置类型，思考参数与默认值随之生效。
+  const known = baseUrl ? PROVIDER_ACCESS_PATHS.find(path => path.connectionMode === "api" && path.protocol !== "anthropic"
+    && endpointIdentity(path.baseUrl) === endpointIdentity(baseUrl)) : undefined;
+  const type = builtin?.type ?? known?.type ?? (name === "openai" && !baseUrl ? "openai" : "openai-compatible");
+  return validateModel(model, { type, protocol: "openai-compatible", baseUrl,
+    apiKey: apiKeyEnv || !requiresApiKey ? undefined : apiKey, apiKeyEnv, requiresApiKey,
+    headers: stringRecord(provider.http_headers) ? provider.http_headers : undefined,
+    retry: retries === undefined ? undefined : { maxAttempts: Math.min(6, retries + 1) },
+    apiBackend: wireApi === "responses" ? "responses" : "chat_completions" });
 }
 
 function validateModel(model: string, provider: unknown): ImportedModel | null {

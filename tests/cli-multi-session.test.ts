@@ -13,6 +13,7 @@ import { saveConfigFile } from "../src/config/loader.js";
 import { connectRuntimeHost, runtimeHostPaths, type RuntimeHostClient } from "../src/runtime/RuntimeHost.js";
 import { readSessionEvents } from "../src/session/events.js";
 import { sessionFilePath } from "../src/session/store.js";
+import { shortSessionId } from "../src/tui/components/chrome.js";
 
 const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "biny-cli-parallel-")));
 const previousAgentDir = process.env.BINY_AGENT_DIR;
@@ -82,7 +83,8 @@ try {
   assert.notEqual(a, c);
   phase = "resume A";
   await enter(first.pty, `/resume ${a}`);
-  await waitFor(() => first.output.includes(`session ${a.slice(0, 8)}`));
+  // 通知与状态栏一样使用会话 id 的尾段短形式（见 shortSessionId）。
+  await waitFor(() => first.output.includes(`session ${shortSessionId(a)}`));
   assert.equal(client.getSnapshot(c).state.kind, "runs", "忙碌时恢复 A 不得中断 C");
   phase = "interrupt A";
   first.pty.write("\u0003");
@@ -145,7 +147,8 @@ try {
   sendText(responses.get("terminal-probe-F")!, "partial result", "other");
   phase = "await F exit";
   const incomplete = await incompleteRun;
-  assert.equal(incomplete.code, 0, incomplete.output);
+  // --json 下未完成的回合仍输出完整报告，但用非零退出码让脚本识别。
+  assert.equal(incomplete.code, 1, incomplete.output);
   const incompleteResult = JSON.parse(incomplete.stdout) as { status: string; stopReason: string };
   assert.equal(incompleteResult.status, "incomplete");
   assert.equal(incompleteResult.stopReason, "budget_exhausted");
@@ -218,7 +221,8 @@ function command(args: string[]): Promise<{ code: number | null; output: string;
   });
 }
 async function waitFor(predicate: () => boolean): Promise<void> {
-  const deadline = Date.now() + 25000;
+  // 并行分片下，聚焦运行中的会话可能要先完成一次宿主读取；给慢机器留出余量。
+  const deadline = Date.now() + 45000;
   while (!predicate()) {
     assert.ok(Date.now() < deadline, "Timed out waiting for CLI/TUI parallel state");
     await new Promise<void>((resolve) => setTimeout(resolve, 25));

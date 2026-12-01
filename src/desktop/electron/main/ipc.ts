@@ -1,4 +1,5 @@
-import type { RemoteAccess } from "../../../remote/access.js";
+import { remoteHostNameMaxLength, type RemoteAccess } from "../../../remote/access.js";
+import type { DesktopRemoteClientService } from "./DesktopRemoteClientService.js";
 import { findRtk } from "../../../tools/shell/rtk.js";
 import type { DesktopApplicationImports } from "./DesktopApplicationImports.js";
 /**
@@ -78,9 +79,12 @@ import { resolveToolModel } from "../../../llm/toolModel.js";
 import { createTemporalModelExtractor } from "../../../session/temporalModelExtractor.js";
 import { TemporalMemoryIndex } from "../../../session/temporalMemory.js";
 import { resolveSessionFile } from "../../../session/store.js";
+import type { DesktopPersonalService } from "./DesktopPersonalService.js";
 
 interface IpcContext {
   remoteAccess: RemoteAccess;
+  personal: DesktopPersonalService;
+  remoteClient: DesktopRemoteClientService;
   applicationImports: DesktopApplicationImports;
   appearance: AppearancePreviewCoordinator;
   threadBriefs: DesktopThreadBriefService;
@@ -573,7 +577,7 @@ export function registerDesktopIpc(context: IpcContext): void {
     await context.agents.preparePrompt(idSchema.parse(projectId));
   });
 
-  handleRecoveryGated(desktopIpc.sendPrompt, async (_event, projectId: unknown, sessionId: unknown, input: unknown, attachments: unknown, delivery: unknown, personalization: unknown, idempotencyKey: unknown, promptContext: unknown, capabilitySelection: unknown) => {
+  handleRecoveryGated(desktopIpc.sendPrompt, async (_event, projectId: unknown, sessionId: unknown, input: unknown, attachments: unknown, delivery: unknown, personalization: unknown, idempotencyKey: unknown, promptContext: unknown, capabilitySelection: unknown, fastMode: unknown, expectedRunId: unknown) => {
     return await context.agents.sendPrompt(
       idSchema.parse(projectId),
       sessionId === undefined ? undefined : idSchema.parse(sessionId),
@@ -583,7 +587,9 @@ export function registerDesktopIpc(context: IpcContext): void {
       chatPersonalizationSchema.optional().parse(personalization),
       idempotencyKeySchema.parse(idempotencyKey),
       promptContextSchema.parse(promptContext),
-      capabilitySelection === undefined ? undefined : agentCapabilitySelectionSchema.parse(capabilitySelection)
+      capabilitySelection === undefined ? undefined : agentCapabilitySelectionSchema.parse(capabilitySelection),
+      z.boolean().optional().parse(fastMode),
+      delivery === "steer" ? idSchema.parse(expectedRunId) : undefined
     );
   });
 
@@ -643,6 +649,9 @@ export function registerDesktopIpc(context: IpcContext): void {
   handle(desktopIpc.cancelRun, async (_event, projectId: unknown, runId: unknown) => {
     await context.agents.cancelRun(idSchema.parse(projectId), idSchema.parse(runId));
   });
+
+  handleRecoveryGated(desktopIpc.reopenBrowserDecision, async (_event, projectId: unknown, sessionId: unknown, runId: unknown) =>
+    await context.agents.reopenBrowserDecision(idSchema.parse(projectId), idSchema.parse(sessionId), idSchema.parse(runId)));
 
   handle(desktopIpc.runSlashCommand, async (_event, projectId: unknown, sessionId: unknown, command: unknown) => {
     const operation = typeof command === "string" ? runtimeCommandOperation(command) : undefined;
@@ -711,6 +720,28 @@ export function registerDesktopIpc(context: IpcContext): void {
     const parsed = z.object({ attemptId: idSchema.optional(), afterSequence: z.number().int().nonnegative().optional(),
       afterRevision: z.number().int().nonnegative().optional(), limit: z.number().int().min(1).max(1000).optional(), summary: z.boolean().optional() }).strict().optional().parse(options);
     return await context.agents.taskInspection(idSchema.parse(projectId), idSchema.parse(sessionId), idSchema.parse(taskRunId), parsed);
+  });
+
+  handleRecoveryGated(desktopIpc.readBackgroundProcessOutput, async (_event, projectId: unknown, sessionId: unknown, processId: unknown, options: unknown) => {
+    const parsed = z.object({
+      offset: z.number().int().nonnegative().optional(),
+      maxBytes: z.number().int().min(1).max(256 * 1024).optional(),
+      fromEnd: z.boolean().optional()
+    }).strict().optional().parse(options);
+    return await context.agents.readBackgroundProcessOutput(
+      idSchema.parse(projectId),
+      idSchema.parse(sessionId),
+      z.string().uuid().parse(processId),
+      parsed
+    );
+  });
+
+  handle(desktopIpc.stopBackgroundProcess, async (_event, projectId: unknown, sessionId: unknown, processId: unknown) => {
+    return await context.agents.stopBackgroundProcess(
+      idSchema.parse(projectId),
+      idSchema.parse(sessionId),
+      z.string().uuid().parse(processId)
+    );
   });
 
   handleRecoveryGated(desktopIpc.runtimeProjection, async (_event, projectId: unknown) => {
@@ -795,10 +826,21 @@ export function registerDesktopIpc(context: IpcContext): void {
     assertBrowserSender(event);
     return context.remoteAccess.status();
   });
-  handleRecoveryGated(desktopIpc.remoteAccessStart, (event, input: unknown) => {
+  handleRecoveryGated(desktopIpc.personalMain, async (event) => {
     assertBrowserSender(event);
-    const parsed = z.object({ relay: z.string().trim().min(1).max(2048), registrationKey: z.string().trim().min(1).max(8192).optional() }).strict().parse(input);
-    return context.remoteAccess.start(parsed);
+    return await context.personal.main();
+  });
+  handleRecoveryGated(desktopIpc.remoteAccessStart, (event) => {
+    assertBrowserSender(event);
+    return context.remoteAccess.start();
+  });
+  handle(desktopIpc.remoteAccessSetRelay, async (event, relay: unknown) => {
+    assertBrowserSender(event);
+    return await context.remoteAccess.setRelay(z.string().trim().min(1).max(2048).nullable().parse(relay) ?? undefined);
+  });
+  handle(desktopIpc.remoteAccessSetToken, async (event, token: unknown) => {
+    assertBrowserSender(event);
+    return await context.remoteAccess.setToken(z.string().trim().min(1).max(8192).nullable().parse(token) ?? undefined);
   });
   handle(desktopIpc.remoteAccessStop, async event => {
     assertBrowserSender(event);
@@ -807,6 +849,38 @@ export function registerDesktopIpc(context: IpcContext): void {
   handle(desktopIpc.remoteAccessRegenerate, async event => {
     assertBrowserSender(event);
     return await context.remoteAccess.regenerate();
+  });
+  handle(desktopIpc.remoteAccessSetHostName, (event, name: unknown) => {
+    assertBrowserSender(event);
+    return context.remoteAccess.setHostName(z.string().max(remoteHostNameMaxLength * 4).parse(name));
+  });
+  handle(desktopIpc.remoteAccessRemoveDevice, (event, deviceId: unknown) => {
+    assertBrowserSender(event);
+    return context.remoteAccess.removeDevice(z.string().min(1).max(200).parse(deviceId));
+  });
+  handle(desktopIpc.remoteAccessSetRemoteControl, (event, deviceId: unknown, policy: unknown) => {
+    assertBrowserSender(event);
+    return context.remoteAccess.setRemoteControl(z.string().min(1).max(200).parse(deviceId), z.enum(["ask", "always"]).parse(policy));
+  });
+  handle(desktopIpc.remoteClientStatus, event => {
+    assertBrowserSender(event);
+    return context.remoteClient.status();
+  });
+  handle(desktopIpc.remoteClientOpen, async (event, input: unknown) => {
+    assertBrowserSender(event);
+    const parsed = z.union([
+      z.object({ link: z.string().trim().min(1).max(4096), remember: z.boolean() }).strict(),
+      z.object({ hostId: z.string().uuid() }).strict()
+    ]).parse(input);
+    return await context.remoteClient.open(parsed);
+  });
+  handle(desktopIpc.remoteClientForget, async (event, hostId: unknown) => {
+    assertBrowserSender(event);
+    return await context.remoteClient.forget(z.string().uuid().parse(hostId));
+  });
+  handle(desktopIpc.remoteClientSetOpenOnLaunch, async (event, mode: unknown) => {
+    assertBrowserSender(event);
+    return await context.remoteClient.setOpenOnLaunch(z.enum(["none", "last"]).parse(mode));
   });
   handle(desktopIpc.browserRelayInstall, async (event) => {
     assertBrowserSender(event);
@@ -1515,6 +1589,22 @@ export function registerDesktopIpc(context: IpcContext): void {
 
   handle(desktopIpc.quickChatClose, async () => {
     context.getQuickChatWindow()?.close();
+  });
+
+  handle(desktopIpc.quickChatOpenInMain, async (_event, projectId: unknown, sessionId: unknown) => {
+    const parsedProjectId = idSchema.parse(projectId);
+    const parsedSessionId = idSchema.optional().parse(sessionId);
+    context.getQuickChatWindow()?.hide();
+    const main = context.getWindow();
+    if (main && !main.isDestroyed()) {
+      if (main.isMinimized()) main.restore();
+      main.show();
+      main.focus();
+      if (parsedSessionId) {
+        await context.state.commitSelection(parsedProjectId, parsedSessionId, "chat");
+        main.webContents.send(desktopIpc.sessionHandoff, { projectId: parsedProjectId, sessionId: parsedSessionId });
+      }
+    }
   });
 
   handle(desktopIpc.quickChatSettings, async () => context.state.quickChatSettings());

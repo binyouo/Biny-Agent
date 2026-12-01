@@ -1,4 +1,4 @@
-import { modelThinkingSelections, thinkingLabel, type ThinkingSelection } from "../llm/modelThinking.js";
+import { modelThinkingSelections, thinkingLabel, thinkingSelectionForModel, type ThinkingSelection } from "../llm/modelThinking.js";
 import type { ModelChoice } from "../llm/ModelRegistry.js";
 
 export interface ModelThinkingOption {
@@ -17,11 +17,15 @@ export function modelThinkingOptions(model: Pick<ModelChoice, "efforts" | "think
   }));
 }
 
-/** 当前模型的 `off` 也是显式选择，不能回退成该模型的默认 effort。 */
+/**
+ * 当前模型的 `off` 也是显式选择，不能回退成该模型的默认 effort。
+ * 换到其他模型时沿用当前档位，不支持时降到该模型支持的最近较低档。
+ */
 export function selectedThinkingForModel(
   currentModelAlias: string,
   currentThinking: ThinkingSelection,
-  model: Pick<ModelChoice, "alias" | "defaultThinking">
+  model: Pick<ModelChoice, "alias" | "defaultThinking" | "efforts" | "thinkingLevelMap">
 ): ThinkingSelection {
-  return currentModelAlias === model.alias ? currentThinking : model.defaultThinking;
+  if (currentModelAlias === model.alias) return currentThinking;
+  return thinkingSelectionForModel(currentThinking, model) ?? model.defaultThinking;
 }

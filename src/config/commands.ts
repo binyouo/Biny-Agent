@@ -8,12 +8,28 @@ import { listModelChoices, saveModelSelection } from "../llm/ModelManager.js";
 import { redactSensitiveValue } from "../utils/secrets.js";
 
 export async function executeConfigurationCommand(store: AgentConfigStore, action: string, input: Record<string, unknown>, configRoot = globalConfigDir()): Promise<unknown> {
+  const parseConfig = (candidate: unknown): AgentConfig => {
+    try {
+      return configSchema.parse(candidate);
+    } catch (error) {
+      if (error && typeof error === "object" && "issues" in error && Array.isArray((error as { issues?: unknown }).issues)) {
+        const lines = ((error as { issues: Array<{ path?: unknown[]; message?: string }> }).issues)
+          .slice(0, 6)
+          .map((issue) => {
+            const field = Array.isArray(issue.path) && issue.path.length ? issue.path.join(".") : "(root)";
+            return `${field}: ${issue.message ?? "invalid value"}`;
+          });
+        throw new Error(`Invalid configuration:\n  ${lines.join("\n  ")}`);
+      }
+      throw error;
+    }
+  };
   switch (action) {
     case "config.get": return readSetting(redactConfigurationOutput(await store.load(configRoot)), z.string().optional().parse(input.path));
     case "config.set": {
       const key = z.string().parse(input.path);
       const saved = await updateConfig(store, configRoot, current => {
-        const next = configSchema.parse(writeSetting(current, key, input.value));
+        const next = parseConfig(writeSetting(current, key, input.value));
         readSetting(next, key);
         return next;
       });
@@ -24,7 +40,7 @@ export async function executeConfigurationCommand(store: AgentConfigStore, actio
       const alias = z.string().min(1).parse(input.alias);
       const saved = await updateConfig(store, configRoot, current => {
         if (Object.hasOwn(current.providers, alias)) throw new Error(`Provider already exists: ${alias}`);
-        return configSchema.parse({ ...current, providers: { ...current.providers, [alias]: input.definition } });
+        return parseConfig({ ...current, providers: { ...current.providers, [alias]: input.definition } });
       });
       return { alias, provider: redactSensitiveValue(saved.providers[alias]) };
     }
@@ -33,7 +49,7 @@ export async function executeConfigurationCommand(store: AgentConfigStore, actio
       await updateConfig(store, configRoot, current => {
         if (!Object.hasOwn(current.providers, alias)) throw new Error(`Unknown Provider: ${alias}`);
         const providers = { ...current.providers }; delete providers[alias];
-        return configSchema.parse({ ...current, providers });
+        return parseConfig({ ...current, providers });
       });
       return { removed: alias };
     }

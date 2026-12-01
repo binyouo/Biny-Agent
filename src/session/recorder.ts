@@ -144,6 +144,10 @@ export class SessionRecorder {
   private runtimeSequence = 0;
   private runtimeSequenceInitialized = false;
   private lastRuntimeEvent: RuntimeHighWater | undefined;
+  /** 已追加但尚未被 fsync 覆盖的投影，按追加顺序排列。 */
+  private readonly pendingProjections: Array<{ append: number; input: Parameters<RuntimeEventSink["appendSessionEvent"]>[0] }> = [];
+  private appendedEvents = 0;
+  private readonly projectionFailures = new WeakMap<SessionEvent, unknown>();
 
   constructor(
     private readonly workspaceRoot: string,
@@ -171,15 +175,15 @@ export class SessionRecorder {
   }
 
   record(event: SessionEvent): SessionEvent {
-    return this.recordInternal(event, this.runtimeContext, true);
+    return this.recordInternal(event, this.runtimeContext);
   }
 
   /** 旁路事实可以显式绑定运行身份，避免延迟 memory/diagnostic 请求继承旧 run。 */
   recordWithRuntimeContext(event: SessionEvent, runtimeContext?: RuntimeEventContext): SessionEvent {
-    return this.recordInternal(event, runtimeContext, true);
+    return this.recordInternal(event, runtimeContext);
   }
 
-  private recordInternal(event: SessionEvent, runtimeContext: RuntimeEventContext | undefined, project = true, resultRedactionOptions: SensitiveValueRedactionOptions = {}): SessionEvent {
+  private recordInternal(event: SessionEvent, runtimeContext: RuntimeEventContext | undefined, resultRedactionOptions: SensitiveValueRedactionOptions = {}): SessionEvent {
     // 每个事件一行 JSON，便于追加写入，也方便后续按行读取和压缩。
     if (this.closed || this.closing) throw new Error(`Session recorder is already closed: ${this.sessionId}`);
     this.ensureRuntimeSequence();
@@ -188,11 +192,11 @@ export class SessionRecorder {
     const safeEvent = redactSessionEvent({ ...linked, runtime }, resultRedactionOptions);
     const createdAt = event.time ?? new Date().toISOString();
     const persistedEvent = { ...safeEvent, time: createdAt } as SessionEvent;
-    return this.appendPersistedEvent(persistedEvent, project);
+    return this.appendPersistedEvent(persistedEvent);
   }
 
   /** Only ordinary redacted records and internally reconstructed durable copies enter here. */
-  private appendPersistedEvent(persistedEvent: SessionEvent, project: boolean): SessionEvent {
+  private appendPersistedEvent(persistedEvent: SessionEvent): SessionEvent {
     if (this.closed || this.closing) throw new Error(`Session recorder is already closed: ${this.sessionId}`);
     const runtime = persistedEvent.runtime;
     if (!runtime) throw new Error("Persisted session event requires runtime identity.");
@@ -207,19 +211,38 @@ export class SessionRecorder {
       this.lastMessageId = persistedEvent.messageId;
     }
     this.recordedEvents += 1;
+    this.appendedEvents += 1;
     this.runtimeSequence = runtime.eventSeq;
     this.lastRuntimeEvent = { ...runtime };
-    // JSONL 是 canonical fact；SQLite sink 失败时事实已经存在，启动时会由
-    // authority reconciliation 补投影，而不会反过来阻止事实写入。
-    if (project) {
-      this.runtimeEventSink?.appendSessionEvent({
-        sessionId: this.sessionId,
-        runtime,
-        event: persistedEvent,
-        createdAt
-      });
+    // JSONL 是 canonical fact；SQLite 投影排队到覆盖它的 fsync 之后再写（见 flush），
+    // 投影不会早于事实落盘。
+    if (this.runtimeEventSink) {
+      this.pendingProjections.push({ append: this.appendedEvents, input: { sessionId: this.sessionId, runtime, event: persistedEvent, createdAt } });
     }
     return persistedEvent;
+  }
+
+  /**
+   * 按追加顺序投影已被 fsync 覆盖的事件。投影失败时事实已经存在，由下次 authority 打开时的
+   * 对账补齐；失败只记在对应事件上，由等待该事件落盘的写入方取回，不让无关写入方失败。
+   */
+  private projectDurable(throughAppend: number): void {
+    while (this.pendingProjections.length && this.pendingProjections[0]!.append <= throughAppend) {
+      const { input } = this.pendingProjections.shift()!;
+      try {
+        this.runtimeEventSink?.appendSessionEvent(input);
+      } catch (error) {
+        this.projectionFailures.set(input.event as SessionEvent, error);
+      }
+    }
+  }
+
+  /** 写入方在自己的事件落盘后取回该事件的投影失败。 */
+  private throwProjectionFailure(event: SessionEvent): void {
+    if (!this.projectionFailures.has(event)) return;
+    const failure = this.projectionFailures.get(event);
+    this.projectionFailures.delete(event);
+    throw failure;
   }
 
   private prepareAppendStream(): WriteStream {
@@ -253,17 +276,9 @@ export class SessionRecorder {
   ): Promise<SessionEvent> {
     let recorded: SessionEvent;
     const current = this.persistenceBarrier.then(async () => {
-      recorded = this.recordInternal(event, runtimeContext, false, resultRedactionOptions);
+      recorded = this.recordInternal(event, runtimeContext, resultRedactionOptions);
       await this.flush();
-      const runtime = recorded.runtime;
-      if (runtime !== undefined) {
-        this.runtimeEventSink?.appendSessionEvent({
-          sessionId: this.sessionId,
-          runtime,
-          event: recorded,
-          createdAt: recorded.time ?? new Date().toISOString()
-        });
-      }
+      this.throwProjectionFailure(recorded);
       return recorded;
     });
     this.persistenceBarrier = current.then(() => undefined, () => undefined);
@@ -351,9 +366,9 @@ export class SessionRecorder {
         this.prepareAppendStream();
         staged.install();
         this.restoreMessageParent(parent);
-        const recorded = this.appendPersistedEvent(persisted, false);
+        const recorded = this.appendPersistedEvent(persisted);
         await this.flush();
-        this.runtimeEventSink?.appendSessionEvent({ sessionId: this.sessionId, runtime, event: recorded, createdAt: recorded.time! });
+        this.throwProjectionFailure(recorded);
         return recorded;
       }
     });
@@ -439,10 +454,10 @@ export class SessionRecorder {
         if (!message) return replay;
         const linked = this.linkCanonicalMessage({ type: "agent_message", message, parentMessageId: plan.parentMessageId });
         const runtime = createRuntimeEventIdentity(this.runtimeSequence + 1, runtimeContext);
-        const persisted = this.appendPersistedEvent({ ...linked, runtime, time: new Date().toISOString() }, false);
+        const persisted = this.appendPersistedEvent({ ...linked, runtime, time: new Date().toISOString() });
         // Do not call queued recordAndFlush while holding its persistence barrier.
         await this.flush();
-        this.runtimeEventSink?.appendSessionEvent({ sessionId: this.sessionId, runtime, event: persisted, createdAt: persisted.time! });
+        this.throwProjectionFailure(persisted);
         // Re-read and reconstruct after every durable append. Partial copies and
         // same-owner canonical additions are deduplicated by actual persisted IDs.
       }
@@ -547,9 +562,9 @@ export class SessionRecorder {
         const descriptor = this.descriptor ?? (this.stream as WriteStream & { fd?: number | null } | undefined)?.fd;
         if (typeof descriptor !== "number") throw new Error("Retry commit recorder has no bound descriptor.");
         validateSessionDescriptor(descriptor, this.filePath);
-        const recorded = this.recordInternal(event, { runId: phase.runId, turnId: requested.ownerTurnId }, false);
+        const recorded = this.recordInternal(event, { runId: phase.runId, turnId: requested.ownerTurnId });
         await this.flush();
-        this.runtimeEventSink?.appendSessionEvent({ sessionId: this.sessionId, runtime: recorded.runtime!, event: recorded, createdAt: recorded.time! });
+        this.throwProjectionFailure(recorded);
       }
     });
     this.persistenceBarrier = current.then(() => undefined, () => undefined);
@@ -575,6 +590,8 @@ export class SessionRecorder {
       return;
     }
     const stream = this.stream;
+    // 本次 fsync 只覆盖开始前已追加的事件；之后追加的留给下一次 flush 投影。
+    const durableThrough = this.appendedEvents;
     await new Promise<void>((resolve, reject) => {
       stream.write("", (error?: Error | null) => {
         if (error) reject(error);
@@ -588,6 +605,7 @@ export class SessionRecorder {
       fsync(descriptor, (error) => error ? reject(error) : resolve());
     });
     if (this.streamError) throw this.streamError;
+    this.projectDurable(durableThrough);
   }
 
   nextToolCallSequence(): number {
@@ -678,6 +696,9 @@ export class SessionRecorder {
       if (this.streamError) throw this.streamError;
       return;
     }
+    // 关闭前完成最后一次 fsync，排队的投影随之写入；失败时仍先结束文件流再报告。
+    let flushFailure: unknown;
+    await this.flush().catch((error: unknown) => { flushFailure = error; });
     await new Promise<void>((resolve, reject) => {
       const stream = this.stream;
       if (!stream) return resolve();
@@ -693,6 +714,7 @@ export class SessionRecorder {
       stream.once("close", settle);
       stream.end();
     });
+    if (flushFailure !== undefined) throw flushFailure;
   }
 
   private openDescriptor(): number {

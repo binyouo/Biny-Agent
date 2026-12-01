@@ -838,38 +838,6 @@ select option:disabled {
   border-radius: var(--radius-element);
 }
 
-.model-effort-options {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-  padding: 4px;
-}
-
-.model-effort-options button {
-  position: relative;
-  display: flex;
-  width: 100%;
-  min-height: calc(36px * var(--font-scale));
-  align-items: center;
-  justify-content: flex-start;
-  gap: 8px;
-  padding: 6px 8px;
-  border-radius: 4px;
-  color: var(--text-secondary);
-  font-size: calc(13px * var(--font-scale));
-  text-align: left;
-}
-
-/* 悬停底色由流动高亮绘制；选中保留底色，点亮行只提文本色。 */
-.model-effort-options button.is-selected {
-  color: var(--text);
-  background: var(--surface-selected);
-}
-
-.model-effort-options button[data-fluid-hover-active] {
-  color: var(--text);
-}
-
 .model-detail-panel > footer {
   display: flex;
   flex-wrap: wrap;
@@ -879,119 +847,35 @@ select option:disabled {
   font-size: calc(9.5px * var(--font-scale));
 }
 
-/* 一级菜单固定在锚点，二级菜单由 ModelPickerMenu 通过 portal 独立贴边定位。 */
-.model-picker-popover {
-  width: 232px;
-  min-width: 0;
-  max-width: calc(100vw - 24px);
-  padding: 0;
-  border-color: var(--border);
-  border-radius: var(--biny-radius-control);
-  box-shadow: var(--biny-shadow-dialog);
-  overflow: visible;
-}
-
-.model-picker-primary {
-  padding: 4px;
-}
-
-:is(.model-picker-primary, .model-picker-submenu) .biny-fluid-hover-highlight.has-row-radius {
-  border-radius: 4px;
-}
-
-.model-picker-submenu-portal {
-  width: 320px;
-  max-width: calc(100vw - 16px);
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  box-shadow: none;
-  overflow: visible;
-}
-
-.model-picker-entry {
-  position: relative;
-  display: grid;
-  width: 100%;
-  min-height: calc(36px * var(--font-scale));
-  grid-template-columns: auto minmax(0, 1fr) 16px;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  cursor: pointer;
-  color: var(--text-secondary);
-  /* 与 composer 模型 pill 的显示字号一致；之前继承 body 的 14px，比触发器大一号。 */
-  font-size: calc(13px * var(--font-scale));
-  text-align: left;
-  -webkit-app-region: no-drag;
-  app-region: no-drag;
-}
-
-.model-picker-entry-label {
-  color: var(--text);
-  font-weight: 540;
-}
-
-.model-picker-entry-value {
-  min-width: 0;
-  color: var(--text-tertiary);
-  text-align: right;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.model-picker-entry svg {
-  color: var(--text-tertiary);
-}
-
-/* 悬停底色由流动高亮绘制；展开中的入口保留底色，点亮行只提文本色。 */
-.model-picker-entry.is-active {
-  color: var(--text);
-  background: var(--surface-hover);
-}
-
-.model-picker-entry:focus-visible { outline: 1px solid var(--accent); outline-offset: -2px; background: var(--surface-hover); }
-
-.model-picker-entry[data-fluid-hover-active] {
-  color: var(--text);
-}
-
-.model-picker-submenu {
+/* 模型选择面板：搜索、分组列表与推理强度同在一个面板，列表内部滚动。 */
+.model-picker-panel {
+  /* 菜单需要即点即出：展开只做短促淡入和极小缩放，不用全局下拉的 250ms；
+     退场时长仍跟全局变量一致，组件按根变量决定何时卸载。 */
+  --dropdown-open-dur: 120ms;
+  --dropdown-pre-scale: 0.99;
   display: flex;
-  max-height: min(400px, calc(100vh - 16px));
+  width: 320px;
+  min-width: 0;
+  max-width: calc(100vw - 16px);
+  max-height: min(480px, calc(100vh - 16px));
   flex-direction: column;
-  overflow: hidden;
   padding: 0;
-  border: 1px solid var(--border);
-  border-radius: var(--biny-radius-control);
-  background: var(--surface-raised);
+  overflow: hidden;
+  border-color: var(--border);
+  border-radius: 12px;
   box-shadow: var(--biny-shadow-dialog);
-}
-
-.model-picker-submenu-heading {
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--border-subtle);
-  color: var(--text-secondary);
-  font-size: calc(12px * var(--font-scale));
-  font-weight: 500;
 }
 
 .model-picker-search {
   display: flex;
-  min-height: calc(38px * var(--font-scale));
+  min-height: calc(42px * var(--font-scale));
   flex: none;
   align-items: center;
   gap: 8px;
   margin: 0;
-  padding-inline: 12px;
+  padding-inline: 14px;
   border-bottom: 1px solid var(--border-subtle);
   color: var(--text-tertiary);
-  background: transparent;
 }
 
 .model-picker-search:focus-within {
@@ -1013,62 +897,93 @@ select option:disabled {
   color: var(--text-tertiary);
 }
 
-/* 选项独立滚动：高亮量测坐标不被搜索框和分组头位移干扰。 */
-.model-picker-submenu-options {
+.model-picker-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+/* 选项独立滚动，搜索框和底栏固定。 */
+.model-picker-options {
   position: relative;
   min-height: 0;
   flex: 1 1 auto;
-  padding: 4px;
+  padding: 4px 6px 6px;
   overflow: hidden auto;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
 
-.model-picker-submenu-group + .model-picker-submenu-group {
+.model-picker-group + .model-picker-group,
+.model-picker-option.is-unset + .model-picker-group {
   margin-top: 4px;
-}
-
-.model-picker-submenu-option.is-unset + .model-picker-submenu-group {
-  margin-top: 4px;
-  padding-top: 2px;
+  padding-top: 4px;
   border-top: 1px solid var(--border-subtle);
 }
 
+/* 组头贴在列表顶部，长列表滚动时仍知道当前在哪个服务商下。 */
 .model-picker-group-heading {
+  position: sticky;
+  z-index: 1;
+  top: -4px;
   display: flex;
-  min-height: calc(30px * var(--font-scale));
+  min-height: calc(26px * var(--font-scale));
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding: 4px 8px;
+  padding: 6px 8px 2px;
   color: var(--text-tertiary);
-  font-size: calc(11.5px * var(--font-scale));
+  background: var(--surface-raised);
+  font-size: calc(11px * var(--font-scale));
   font-weight: 500;
 }
 
-/* 组头左侧：服务商品牌图标 + 名称；品牌 svg 跟随文本色。 */
 .model-picker-group-brand {
   display: inline-flex;
   min-width: 0;
   align-items: center;
   gap: 6px;
-  color: var(--text-secondary);
+  color: var(--text-tertiary);
 }
 
 .model-picker-group-brand .provider-logo,
 .model-picker-group-brand svg {
-  width: 13px;
-  height: 13px;
+  width: 12px;
+  height: 12px;
   flex: none;
+  opacity: 0.85;
 }
 
 .model-picker-group-heading small {
   overflow: hidden;
   color: var(--text-tertiary);
-  font-size: calc(9px * var(--font-scale));
+  font-size: calc(10.5px * var(--font-scale));
   font-weight: 400;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.model-picker-option {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-height: calc(32px * var(--font-scale));
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  border-radius: 8px;
+  color: var(--text);
+  font-size: calc(13px * var(--font-scale));
+  text-align: left;
+}
+
+/* 悬停只换底色；当前项不铺底，只靠行尾勾和略重的字标出。 */
+.model-picker-option:hover,
+.model-picker-option:focus-visible {
+  background: var(--surface-hover);
+}
+
+.model-picker-option:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
 }
 
 .model-picker-option-label {
@@ -1082,38 +997,21 @@ select option:disabled {
 
 .model-picker-option-label strong {
   overflow: hidden;
-  font-family: var(--font-mono);
-  font-size: calc(13px * var(--font-scale));
-  font-weight: 500;
+  font-weight: 400;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.model-picker-submenu-option.is-unset strong {
+.model-picker-option.is-selected .model-picker-option-label strong {
+  font-weight: 500;
+}
+
+.model-picker-option.is-unset strong {
   font-family: inherit;
   font-weight: 400;
 }
 
-/* 行内徽标：能力图标 + 上下文容量，与设置页徽标同一灰阶。 */
-.model-picker-option-badges {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  gap: 5px;
-  color: var(--text-tertiary);
-}
-
-.model-picker-option-badges svg {
-  width: 11px;
-  height: 11px;
-}
-
-.model-picker-option-badges small {
-  font-size: calc(9px * var(--font-scale));
-  line-height: 1;
-}
-
-/* 选中标记固定在行首列，未选中时占位保持名称对齐。 */
+/* 选中勾固定在行尾，未选中时占位，保持上下文容量列对齐。 */
 .model-picker-option-check {
   display: inline-flex;
   width: 16px;
@@ -1123,40 +1021,78 @@ select option:disabled {
   color: var(--text);
 }
 
-.model-picker-submenu-empty {
-  padding: 20px 9px;
+/* 混合分组的行首模型品牌：固定宽度占位，认不出家族的行与其他行名称对齐。 */
+.model-picker-option-brand {
+  display: inline-flex;
+  width: 14px;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+}
+
+.model-picker-option-brand .provider-logo {
+  width: 13px;
+  height: 13px;
+}
+
+.model-picker-empty {
+  padding: 24px 9px;
   color: var(--text-tertiary);
-  font-size: calc(11px * var(--font-scale));
+  font-size: calc(12px * var(--font-scale));
   text-align: center;
 }
 
-.model-picker-submenu-option {
-  position: relative;
+/* 底栏：推理强度分段，选中档位使用抬起的滑块底色。 */
+.model-picker-thinking {
   display: flex;
-  width: 100%;
-  min-height: calc(36px * var(--font-scale));
+  flex: none;
   align-items: center;
-  gap: 8px;
-  padding: 6px 8px;
-  border-radius: 4px;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px 8px 14px;
+  border-top: 1px solid var(--border-subtle);
   color: var(--text-secondary);
-  font-size: calc(13px * var(--font-scale));
-  text-align: left;
+  font-size: calc(12px * var(--font-scale));
 }
 
-/* 悬停底色由流动高亮绘制；选中保留底色，点亮行只提文本色。 */
-.model-picker-submenu-option.is-selected {
-  color: var(--text);
-  background: var(--surface-selected);
+.model-picker-thinking > span {
+  flex: none;
 }
 
-.model-picker-submenu-option[data-fluid-hover-active] {
+.model-picker-thinking-options {
+  display: flex;
+  min-width: 0;
+  gap: 2px;
+  padding: 2px;
+  overflow-x: auto;
+  border-radius: 8px;
+  background: var(--segment-track);
+}
+
+.model-picker-thinking-options button {
+  min-width: 0;
+  height: calc(24px * var(--font-scale));
+  padding: 0 9px;
+  border-radius: 6px;
+  color: var(--text-secondary);
+  font-size: calc(12px * var(--font-scale));
+  white-space: nowrap;
+}
+
+.model-picker-thinking-options button:hover {
   color: var(--text);
 }
 
-.model-picker-submenu-option .model-picker-option-check svg {
-  flex: 0 0 auto;
+.model-picker-thinking-options button.is-selected {
   color: var(--text);
+  background: var(--segment-thumb);
+  box-shadow: 0 1px 2px var(--shadow);
+}
+
+.model-picker-thinking-options button:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
 }
 
 .desktop-composer-status {
@@ -1165,6 +1101,13 @@ select option:disabled {
   gap: var(--spacing-1);
   color: var(--color-text-red);
   font-size: 12px;
+}
+
+.file-search-notice {
+  display: flex;
+  align-items: center;
+  gap: var(--spacing-2);
+  color: var(--color-text-secondary);
 }
 
 .command-palette-row {
@@ -1345,10 +1288,11 @@ select option:disabled {
   flex: 1 1 auto;
   min-height: 0;
   flex-direction: column;
+  position: relative;
   overflow-x: hidden;
   overflow-y: auto;
-  gap: 1px;
-  padding: 2px 0 14px;
+  gap: 2px;
+  padding: 2px 10px 14px;
   scrollbar-width: thin;
   scrollbar-color: transparent transparent;
 }
@@ -1378,15 +1322,16 @@ select option:disabled {
 
 .desktop-settings-dialog .settings-modal .settings-nav-list button {
   position: relative;
+  isolation: isolate;
   display: flex;
   width: auto;
-  min-height: calc(30px * var(--font-scale, 1));
+  min-height: calc(32px * var(--font-scale, 1));
   height: auto;
   flex: none;
   align-items: center;
-  gap: 8px;
-  margin: 0 10px;
-  padding: 5px 10px;
+  gap: 9px;
+  margin: 0;
+  padding: 6px 10px;
   border: 0;
   border-radius: var(--st-button-radius);
   color: var(--text-secondary);
@@ -1396,28 +1341,44 @@ select option:disabled {
   font-weight: 450;
   letter-spacing: 0;
   line-height: 1.35;
-  cursor: default;
-  transition: background-color 0.12s var(--st-ease), color 0.12s var(--st-ease), box-shadow 0.12s var(--st-ease);
+  cursor: pointer;
+  user-select: none;
+  transition: background-color var(--st-motion-instant) var(--st-ease), color var(--st-motion-fast) var(--st-ease);
 }
 
 .desktop-settings-dialog .settings-modal .settings-nav-list button svg {
   color: inherit;
 }
 
-.desktop-settings-dialog .settings-modal .settings-nav-list button:hover {
-  color: var(--text);
+/* 悬停底色由流动高亮绘制并在条目间滑动；按钮自身只在按下时叠一层更深的底色。 */
+.desktop-settings-dialog .settings-modal .settings-nav-list .settings-nav-hover {
+  border-radius: var(--st-button-radius);
   background: color-mix(in srgb, var(--text) 5%, transparent);
 }
 
-.desktop-settings-dialog .settings-modal .settings-nav-list button:active {
-  background: color-mix(in srgb, var(--text) 9%, transparent);
+.desktop-settings-dialog .settings-modal .settings-nav-list button:is(:hover, [data-fluid-hover-active]) {
+  color: var(--text);
 }
 
-/* 选中项用抬升的卡片面表达，和内容卡片、分段控件选中片同一材质，不另用彩色。 */
+.desktop-settings-dialog .settings-modal .settings-nav-list button:active {
+  background: color-mix(in srgb, var(--text) 6%, transparent);
+}
+
+/* 选中项用抬升的卡片面表达，和内容卡片、分段控件选中片同一材质，不另用彩色；
+   底片是共享 layoutId 的独立层，切页时从上一项滑到新项。 */
 .desktop-settings-dialog .settings-modal .settings-nav-list button.is-selected {
   color: var(--text);
+  font-weight: 500;
+}
+
+.desktop-settings-dialog .settings-modal .settings-nav-selection {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
   background: var(--st-card);
   box-shadow: 0 0 0 1px var(--border-subtle), 0 1px 2px var(--shadow);
+  pointer-events: none;
 }
 
 .desktop-settings-dialog .settings-nav-list button:focus-visible,
@@ -1487,8 +1448,8 @@ select option:disabled {
   justify-content: space-between;
   gap: calc(0.5 * var(--st-rem));
   margin: 0;
-  padding: 18px var(--st-page-padding) 10px;
-  border-bottom: 0;
+  padding: 16px var(--st-page-padding) 14px;
+  border-bottom: 1px solid var(--border-subtle);
   background: var(--bg);
 }
 
@@ -1504,7 +1465,7 @@ select option:disabled {
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: calc(0.5 * var(--st-rem));
+  gap: calc(10px * var(--font-scale, 1));
   margin: 0;
   overflow: hidden;
   color: var(--text);
@@ -1514,10 +1475,15 @@ select option:disabled {
   line-height: 1.3;
 }
 
+/* 标题只是打开和搜索跳转时的焦点落点，本身不可操作，不画焦点框。 */
 .settings-titlebar h2:focus-visible {
-  outline: 1px solid var(--accent);
-  outline-offset: 0px;
-  border-radius: 4px;
+  outline: none;
+}
+
+.settings-titlebar .settings-title-icon {
+  display: inline-flex;
+  flex: none;
+  color: var(--text-secondary);
 }
 
 .desktop-settings-dialog .settings-close-button {
@@ -1536,17 +1502,30 @@ select option:disabled {
   min-height: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  padding: 10px var(--st-page-padding) 28px;
+  padding: 20px var(--st-page-padding) 28px;
   overscroll-behavior: contain;
   scrollbar-gutter: stable;
 }
 
-/* 扩展页（MCP / 技能 / 插件）自带滚动，滚动区只做容器。 */
+/* 切换分页时内容淡入并轻微上浮；只保留起始帧（backwards），结束后不留下 transform，
+   避免给页内 fixed 定位的详情层建立新的包含块。保留状态的隐藏页重新显示时同样播放。 */
+.desktop-settings-dialog .settings-modal .settings-scroll > :not([hidden]):not(.model-dialog-backdrop) {
+  animation: settings-page-enter var(--st-motion-base) var(--st-ease-out) backwards;
+}
+
+@keyframes settings-page-enter {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
+}
+
+/* 扩展页（MCP / 技能 / 插件）自带滚动，滚动区只做容器；滚动条位置由内层预留，
+   外层不再重复预留，否则内容右缘比其它设置页短一截。 */
 .desktop-settings-dialog .settings-modal .settings-scroll.is-extension {
   display: flex;
   flex-direction: column;
   overflow: hidden;
   padding-bottom: 0;
+  scrollbar-gutter: auto;
 }
 
 /* 底栏保留固定操作位置，普通状态使用一行文字。 */
@@ -1843,6 +1822,7 @@ select option:disabled {
 
 /* 动效降级：系统要求减少动态效果时关闭设置内的过渡。 */
 @media (prefers-reduced-motion: reduce) {
+  .desktop-settings-dialog .settings-modal .settings-scroll > * { animation: none; }
   .desktop-settings-dialog .settings-modal .settings-nav-list button,
   .desktop-settings-dialog .settings-modal .settings-nav-icon,
   .desktop-settings-dialog .settings-close-button,
@@ -1931,8 +1911,8 @@ select option:disabled {
   }
 
   .desktop-settings-dialog { max-width: calc(100dvw - 32px); }
-  .desktop-settings-dialog .settings-modal .settings-nav-list { padding-inline: 0; }
-  .desktop-settings-dialog .settings-modal .settings-nav-list button { gap: 8px; margin-inline: 6px; padding-inline: 8px; }}
+  .desktop-settings-dialog .settings-modal .settings-nav-list { padding-inline: 6px; }
+  .desktop-settings-dialog .settings-modal .settings-nav-list button { gap: 8px; padding-inline: 8px; }}
 
 /* Activity Recorder：设置、sidecar 运行态和历史证据各自保持清晰边界。 */
 .activity-settings {
@@ -2585,7 +2565,7 @@ select option:disabled {
 
 /* 记忆设置与 ，
    状态与索引细节留在后端，不把实现信息变成设置页的主视觉。 */
-.activity-memory-settings > .activity-memory-group { gap: 16px; padding: 20px 22px; border-radius: var(--st-radius); }
+.activity-memory-settings > .activity-memory-group { gap: 16px; padding: var(--st-card-padding); border-radius: var(--st-radius); }
 .activity-memory-settings > .activity-memory-group h3 { margin: 0 0 2px; font-size: calc(14px * var(--font-scale)); font-weight: 600; }
 .activity-memory-settings > .activity-memory-group > p { margin: -8px 0 2px; color: var(--text-tertiary); font-size: calc(11px * var(--font-scale)); line-height: 1.5; }
 /* 子选项挂在父开关下：左侧细线表达从属，父项关闭时整组随之隐藏。 */
@@ -3934,19 +3914,61 @@ select option:disabled {
   gap: 3px;
 }
 
-/* 能力徽标是裸图标，无底色芯片。 */
-.provider-model-cap {
+/* 模型能力徽标：聊天模型面板、设置模型选择与服务商模型列表共用。固定顺序的裸图标加
+   上下文容量文字，无底色芯片；悬停时提亮并显示说明。 */
+.model-capability-badges {
   display: inline-flex;
-  flex: 0 0 auto;
+  flex: none;
   align-items: center;
+  gap: 4px;
   color: var(--text-tertiary);
 }
 
-/* 上下文容量缩写：纯文本（1M / 500K），无图标无底色。 */
-.provider-model-ctx {
-  flex: 0 0 auto;
-  color: var(--text-tertiary);
-  font-size: calc(0.625 * var(--st-rem));
+.model-capability-badge {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 5px;
+  cursor: help;
+  transition: color 120ms ease, background-color 120ms ease;
+}
+
+.model-capability-context {
+  min-width: 28px;
+  padding: 0 2px;
+  border-radius: 5px;
+  cursor: help;
+  font-size: calc(11px * var(--font-scale, 1));
+  line-height: 18px;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  transition: color 120ms ease, background-color 120ms ease;
+}
+
+.model-capability-badge:hover,
+.model-capability-context:hover {
+  color: var(--text-secondary);
+  background: var(--surface-soft);
+}
+
+/* 徽标说明：全局委托的单个浮层，挂在 body 或最近的 dialog 内，不接收指针。 */
+.model-capability-tooltip {
+  position: fixed;
+  z-index: 1000;
+  top: 0;
+  left: 0;
+  max-width: 260px;
+  padding: 5px 9px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  color: var(--text-secondary);
+  background: var(--surface-raised);
+  box-shadow: 0 8px 24px var(--shadow);
+  font-size: 12px;
+  line-height: 1.45;
+  pointer-events: none;
 }
 
 .provider-model-meta {
@@ -4098,7 +4120,7 @@ select option:disabled {
 .provider-dialog > header strong { font-size: calc(16px * var(--font-scale, 1)); font-weight: 600; }
 .provider-dialog > header small { display: block; margin-top: 3px; overflow-wrap: anywhere; color: var(--text-tertiary); font-size: calc(0.75 * var(--st-rem)); }
 .provider-dialog-hint { margin: 0; color: var(--text-tertiary); font-size: calc(0.75 * var(--st-rem)); }
-.provider-dialog-body { display: flex; flex-direction: column; gap: 18px; }
+.provider-dialog-body { display: flex; flex-direction: column; gap: 22px; }
 .provider-dialog-body { min-height: 0; padding: 16px 20px; overflow-y: auto; overscroll-behavior: contain; }
 
 .provider-dialog-section { display: flex; flex-direction: column; gap: 8px; }
@@ -4108,42 +4130,56 @@ select option:disabled {
 .provider-dialog-section-head h4 > span { margin-left: 8px; color: var(--text-tertiary); font-size: calc(0.6875 * var(--st-rem)); font-weight: 400; }
 .provider-dialog-section-head p { margin: 0; color: var(--text-tertiary); font-size: calc(0.6875 * var(--st-rem)); }
 
-/* 能力按行展示，同一列对齐开关，不让重复的自动标记挤占功能名。 */
+/* 能力用一组分隔行展示：功能名与说明在左，控件统一靠右对齐。 */
 .provider-cap-grid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
 }
 
 .provider-cap-card {
   display: flex;
+  min-height: 52px;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--surface-soft);
+  gap: 16px;
+  padding: 9px 12px;
 }
+
+.provider-cap-card + .provider-cap-card { border-top: 1px solid var(--border-subtle); }
 
 .provider-cap-label {
-  display: inline-flex;
+  display: flex;
+  min-width: 0;
   align-items: center;
-  gap: 6px;
+  gap: 10px;
   color: var(--text);
-  font-size: calc(0.75 * var(--st-rem));
 }
 
-.provider-cap-label svg { color: var(--text-tertiary); }
+.provider-cap-label > svg { flex: none; color: var(--text-tertiary); }
+.provider-cap-label > span { display: flex; min-width: 0; flex-direction: column; gap: 2px; }
+.provider-cap-label strong { font-size: calc(0.8125 * var(--st-rem)); font-weight: 500; white-space: nowrap; }
+.provider-cap-label small { overflow: hidden; color: var(--text-tertiary); font-size: calc(0.6875 * var(--st-rem)); text-overflow: ellipsis; white-space: nowrap; }
+.provider-dialog .provider-cap-card select { width: 120px; flex: none; height: 30px; }
 
-/* 按实际可用宽度排列字段；大字号时自然切成一列。 */
+/* 容量字段一行三列，窄宽度或大字号时自然换行。 */
 .provider-cap-fields {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(12 * var(--st-rem))), 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(9 * var(--st-rem))), 1fr));
   gap: 10px 12px;
 }
 
-.provider-cap-fields label { display: flex; min-width: 0; flex-direction: column; gap: 4px; }
-.provider-cap-fields label > span { color: var(--text-tertiary); font-size: calc(0.6875 * var(--st-rem)); }
+.provider-cap-fields label { display: flex; min-width: 0; flex-direction: column; gap: 5px; }
+.provider-cap-fields label > span { color: var(--text-secondary); font-size: calc(0.6875 * var(--st-rem)); }
+
+/* 思考参数两列紧凑排布：档位名在左，参数值在右。 */
+.model-profile-thinking-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, calc(13 * var(--st-rem))), 1fr));
+  gap: 8px 16px;
+}
 
 /* 二级层不依赖外层 settings-sections，字段自己使用统一控件样式。 */
 .provider-dialog input,
@@ -4166,7 +4202,10 @@ select option:disabled {
   box-shadow: inset 0 0 0 1px var(--field-focus-ring);
 }
 .provider-dialog summary:focus-visible { outline: 1px solid var(--accent); outline-offset: 0px; }
-.provider-dialog .model-profile-thinking-fields > label { grid-template-columns: calc(4 * var(--st-rem)) minmax(0, 1fr); font-size: calc(0.75 * var(--st-rem)); }
+.provider-dialog .model-profile-thinking-fields > label { display: grid; align-items: center; gap: 10px; color: var(--text-secondary); grid-template-columns: calc(4 * var(--st-rem)) minmax(0, 1fr); font-size: calc(0.75 * var(--st-rem)); }
+.provider-dialog input[type="number"] { appearance: textfield; -moz-appearance: textfield; }
+.provider-dialog input[type="number"]::-webkit-inner-spin-button,
+.provider-dialog input[type="number"]::-webkit-outer-spin-button { margin: 0; -webkit-appearance: none; }
 
 /* JSON 编辑器：等宽、不可拉伸，语法错误行内提示。 */
 .provider-json-editor {
@@ -4206,8 +4245,7 @@ select option:disabled {
    高亮的定位上下文，点亮行的文本提亮到主色。
    坑点：高亮是绝对定位元素，会绘制在所有非定位内容的文字之上；容器内的
    选项行必须保持 position: relative，否则悬停时整行文字会被高亮盖成空白。 */
-.model-picker-submenu,
-.model-picker-primary,
+.model-picker-options,
 .model-options-scroll,
 .desktop-settings-dialog .settings-modal .settings-model-picker-options,
 .capabilities-scroll {

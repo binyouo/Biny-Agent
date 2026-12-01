@@ -11,6 +11,7 @@ import path from "node:path";
 import { configSchema, defaultConfig, type AgentConfig } from "./schema.js";
 import { assertTestStatePathIsolated, globalConfigDir } from "./paths.js";
 import { loadProjectSettings, type ProjectSettings } from "./projectSettings.js";
+import { trustedProjectSettings } from "./projectTrust.js";
 
 export const CONFIG_FILE = "config.json";
 export const maxConfigFileBytes = 1024 * 1024;
@@ -30,8 +31,13 @@ export interface ConfigPathOptions {
 /** 加载全局配置，再叠加当前项目的运行参数覆盖。 */
 export async function loadConfig(workspaceRoot: string, options: ConfigPathOptions = {}): Promise<AgentConfig> {
   const globalConfig = await loadGlobalConfig(options);
+  return applyProjectSettings(globalConfig, await loadEffectiveProjectSettings(workspaceRoot, options));
+}
+
+/** 项目覆盖中尚未被用户信任的诊断命令与沙箱放宽不生效，见 projectTrust.ts。 */
+export async function loadEffectiveProjectSettings(workspaceRoot: string, options: ConfigPathOptions = {}): Promise<ProjectSettings> {
   const projectSettings = await loadProjectSettings(workspaceRoot);
-  return applyProjectSettings(globalConfig, projectSettings);
+  return (await trustedProjectSettings(workspaceRoot, projectSettings, options.globalDir ?? globalConfigDir())).settings;
 }
 
 export function applyProjectSettings(globalConfig: AgentConfig, projectSettings: ProjectSettings): AgentConfig {

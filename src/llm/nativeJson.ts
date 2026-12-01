@@ -5,6 +5,7 @@ import type { LanguageModelV4, LanguageModelV4CallOptions, LanguageModelV4Stream
 import type { AgentMessage, AgentModel, AgentStopReason, AgentUsage, ModelRequestContext, ModelRequestObserver } from "../agent/core/types.js";
 import { fromVercelFinishReason, fromVercelUsage, toModelMessages } from "../agent/core/vercelModelAdapter.js";
 import { modelRequestHeaders } from "./providerRequest.js";
+import { providerOptionsForSdk } from "./sdkProviderOptions.js";
 
 export interface NativeTextGenerationOptions {
   systemPrompt?: string;
@@ -134,7 +135,7 @@ async function consumeVercelText(
       abortSignal: options.signal,
       maxOutputTokens: options.maxOutputTokens,
       ...(options.reasoning === undefined ? {} : { reasoning: toVercelReasoning(options.reasoning) }),
-      providerOptions: options.providerOptions as LanguageModelV4CallOptions["providerOptions"],
+      providerOptions: providerOptionsForSdk(options.providerOptions, model.vercelModel!.provider, model.provider) as LanguageModelV4CallOptions["providerOptions"],
       maxRetries: options.maxRetries ?? model.vercelOptions?.maxRetries ?? 0,
       // 接管 SDK 默认的 console.error；错误仍通过 fullStream 的 error 部件抛出。
       onError: () => undefined

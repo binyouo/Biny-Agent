@@ -57,6 +57,7 @@ function sanitizeMemoryInput(input: MemoryEntryInput, validatedTimeZones?: Set<s
     threadId: sanitizeOptionalIdentifier(input.threadId),
     messageId: sanitizeOptionalIdentifier(input.messageId),
     userId: sanitizeOptionalIdentifier(input.userId),
+    workspaceId: sanitizeOptionalIdentifier(input.workspaceId),
     activitySource: input.activitySource,
     activitySessionId: sanitizeOptionalIdentifier(input.activitySessionId),
     originAnchors: normalizeOriginAnchors(input.originAnchors, validatedTimeZones),
@@ -103,11 +104,21 @@ function storedMemoryEntry(input: MemoryEntryInput, fields: StoredEntryFields, v
     threadId: safe.threadId,
     messageId: safe.messageId,
     userId: safe.userId,
+    workspaceId: safe.workspaceId,
     activitySource: safe.activitySource,
     activitySessionId: safe.activitySessionId,
     originAnchors: safe.originAnchors,
     metadataExtra: safe.metadataExtra
   };
+}
+
+/**
+ * 全局事实对所有工作区可见，带工作区的事实只对同一工作区可见。
+ * scope：undefined 不过滤；null 只匹配全局事实；字符串匹配全局事实和该工作区的事实。
+ */
+export function memoryVisibleInWorkspace(entry: Pick<MemoryEntry, "workspaceId">, scope: string | null | undefined): boolean {
+  if (scope === undefined) return true;
+  return entry.workspaceId === undefined || entry.workspaceId === scope;
 }
 
 function sanitizeMetadataExtra(value: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
@@ -159,8 +170,8 @@ export function normalizeImportance(value: number | undefined): number {
   return value;
 }
 
-export function memoryEntryExactKey(entry: Pick<MemoryEntry, "content" | "userId"> | Pick<MemoryEntryInput, "content" | "userId">): string {
-  return JSON.stringify([entry.userId ?? null, normalizeMemoryContent(entry.content)]);
+export function memoryEntryExactKey(entry: Pick<MemoryEntry, "content" | "userId" | "workspaceId"> | Pick<MemoryEntryInput, "content" | "userId" | "workspaceId">): string {
+  return JSON.stringify([entry.userId ?? null, entry.workspaceId ?? null, normalizeMemoryContent(entry.content)]);
 }
 
 /** Explicit expiry wins; the age-based TTL applies only to never-recalled temporary facts. */

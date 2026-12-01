@@ -286,18 +286,9 @@ export function updateRuntimeInfo(
     selectedModel: info,
     requiresModelConfiguration: false,
     runtimeError: undefined,
-    models: moveModelToFront(workspace.models, info.modelAlias),
-    pickerModels: moveModelToFront(workspace.pickerModels, info.modelAlias)
-      .map(model => model.alias === info.modelAlias ? { ...model, defaultThinking: info.thinking } : model)
+    // 列表保持配置顺序：切换模型只更新当前项的推理强度，选择器里不跳位。
+    pickerModels: workspace.pickerModels.map(model => model.alias === info.modelAlias ? { ...model, defaultThinking: info.thinking } : model)
   };
-}
-
-function moveModelToFront<T extends { alias: string }>(models: T[], alias: string): T[] {
-  const index = models.findIndex((model) => model.alias === alias);
-  if (index <= 0) return models;
-  const selected = models[index];
-  if (!selected) return models;
-  return [selected, ...models.slice(0, index), ...models.slice(index + 1)];
 }
 
 export function syntheticSession(projectId: string, sessionId: string, input: string): DesktopSessionSummary {

@@ -3,6 +3,7 @@ import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "re
 import { createPortal } from "react-dom";
 import { useDropdownPresence } from "../../useDropdownPresence.js";
 import { Icon } from "../Icon.js";
+import { ModelCapabilityBadges } from "../ModelCapabilityBadges.js";
 import { ProviderBrandGlyph } from "../ProviderBrandGlyph.js";
 import { ProviderBrandIcon } from "../ProviderBrandIcon.js";
 import type { SettingsModelPickerGroup } from "./settingsModelPickerData.js";
@@ -215,10 +216,11 @@ export function SettingsModelPicker({
                   return (
                     <button aria-disabled={option.disabled} aria-selected={selectedOption}
                       className={`settings-model-picker-option${selectedOption ? " is-selected" : ""}`}
-                      disabled={option.disabled} key={option.value} onClick={() => choose(option.value)} role="option" type="button"
-                      title={`${group.label} · ${option.label}${option.secondary ? ` · ${option.secondary}` : ""}${option.disabled ? " · 未配置" : ""}`}>
+                      disabled={option.disabled} key={option.value} onClick={() => choose(option.value)} role="option" type="button">
                       <span aria-hidden="true" className="settings-model-picker-option-check">{selectedOption ? <Icon name="check" size={14} /> : null}</span>
-                      <span className="settings-model-picker-option-copy"><strong>{option.label}</strong></span>
+                      {/* 详情悬停放在名称上，避免和能力徽标各自的说明叠在一起。 */}
+                      <span className="settings-model-picker-option-copy" title={`${group.label} · ${option.label}${option.secondary ? ` · ${option.secondary}` : ""}${option.disabled ? " · 未配置" : ""}`}><strong>{option.label}</strong></span>
+                      {option.capabilities ? <ModelCapabilityBadges capabilities={option.capabilities} /> : null}
                       {option.trailing || option.disabled ? <small className="settings-model-picker-option-trailing">{option.trailing ?? "未配置"}</small> : null}
                     </button>
                   );

@@ -26,7 +26,7 @@ export interface SafeStorageCipher {
   decrypt(payload: Buffer): string;
 }
 
-async function defaultCipher(): Promise<SafeStorageCipher> {
+export async function electronSafeStorageCipher(): Promise<SafeStorageCipher> {
   const { safeStorage } = await import("electron");
   return {
     isAvailable: () => safeStorage.isEncryptionAvailable(),
@@ -45,7 +45,7 @@ export class DesktopSafeStorageCredentialStore implements CredentialStore {
 
   constructor(
     root: string,
-    private readonly cipherSource: () => Promise<SafeStorageCipher> | SafeStorageCipher = defaultCipher
+    private readonly cipherSource: () => Promise<SafeStorageCipher> | SafeStorageCipher = electronSafeStorageCipher
   ) {
     assertTestStatePathIsolated(root);
     this.filePath = path.join(root, CREDENTIALS_FILE);

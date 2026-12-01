@@ -12,24 +12,25 @@ export function SessionDeleteButton({ title, onDelete }: { title: string; onDele
   return <button
     className={`biny-session-delete${confirming ? " is-confirming" : ""}`}
     aria-label={`${confirming ? "确认删除" : "删除"} ${title}`}
-    title={confirming ? "确认删除，此操作无法撤销" : "删除会话（Shift 点击直接删除）"}
+    title={confirming ? "再次点击确认删除，此操作无法撤销" : "删除会话"}
     onClick={event => {
       event.stopPropagation();
-      if (confirming || event.shiftKey) {
+      if (confirming) {
+        // 忽略系统双击序列的第二次点击，防止一次误双击直接删掉会话。
+        if (event.detail >= 2) return;
         cancel();
         onDelete();
       } else {
         setConfirming(true);
         clearTimeout(timer.current);
-        timer.current = setTimeout(cancel, 3000);
+        timer.current = setTimeout(cancel, 3500);
       }
     }}
-    onMouseLeave={cancel}
     onBlur={cancel}
     onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); cancel(); } }}
     type="button"
   >
-    <span aria-hidden={confirming}><Icon name="circle-close" size={13} /></span>
+    <span aria-hidden={confirming}><Icon name="trash" size={13} /></span>
     <span aria-hidden={!confirming}><Icon name="trash" size={13} />删除</span>
   </button>;
 }

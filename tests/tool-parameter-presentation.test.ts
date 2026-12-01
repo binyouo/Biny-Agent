@@ -49,7 +49,7 @@ test("脚本展开后同时呈现逐项参数、内部调用摘要和最终输�
     assert.equal(doc.querySelector('[aria-label="参数 description"]')?.textContent, "读取项目名称");
     assert.equal(doc.querySelector('[aria-label="复制参数 code"]')?.tagName, "BUTTON");
     assert.equal(doc.querySelector(".tool-optimization-tabs"), null);
-    assert.match(doc.querySelector(".script-result-summary")?.textContent ?? "", /Success.*1 tool call/);
+    assert.match(doc.querySelector(".script-result-summary")?.textContent ?? "", /成功.*1 tool call/);
     assert.equal(doc.querySelector(".script-child-call"), null);
     assert.equal(doc.querySelector(".script-calls-toggle")?.getAttribute("aria-expanded"), "false");
     assert.doesNotMatch(doc.body.textContent ?? "", /private source/);
@@ -210,7 +210,7 @@ test("脚本空结果、显式 null 和错误分别保留，子调用失败不�
     const dom = render({ ...script, result, children: [{ ...script.children![0]!, status: "failed" }] });
     try {
       assert.match(dom.window.document.querySelector(".script-result")?.textContent ?? "", new RegExp(expected));
-      assert.match(dom.window.document.querySelector(".script-result-summary .tool-execution-status")?.textContent ?? "", /Success/);
+      assert.match(dom.window.document.querySelector(".script-result-summary .tool-execution-status")?.textContent ?? "", /成功/);
       assert.equal(dom.window.document.querySelector(".script-child-call"), null);
     } finally { dom.window.close(); }
   }

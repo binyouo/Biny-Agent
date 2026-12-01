@@ -2,11 +2,8 @@
  * 在途回合状态模块。
  *
  * session JSONL 记的是已经发生的事实，它能重放出历史，但重放不出"这个回合还没跑完"。
- * 之前一个回合被异常打断（进程退出、断网、Ctrl+C）就整个作废，哪怕前面 20 步的工具调用
- * 都成功了 —— 那些 token 全部白烧。
- *
- * 循环拿回自己手里之后，步与步之间有了落盘的位置。这里存的就是每步结束时的完整 context：
- * 下次启动发现它还在，就能从最后一个完成的步继续，而不是从头再来。
+ * 这里只保存回合级的指针与元数据：回合身份、已用步数、日志高水位、续跑用的系统提示、
+ * 终态和重试意图。续跑的对话内容一律从 JSONL 重放，断点不再保存消息副本。
  *
  * 工具步之间保存实际已用步数；blocked 或可恢复的 incomplete 终态用 0 保存，表示只有用户
  * 显式恢复请求后才开启一个新预算窗口。完成、显式取消会清掉；关闭暂停和可恢复失败保留，新根输入替换旧断点。
@@ -14,15 +11,14 @@
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import type { AgentMessage } from "../agent/core/types.js";
 import { isRetryCommit, isRetryWindow, type RetryCommit, type RetryWindow } from "./retryCommit.js";
 import { isRetryOrigin, type RetryOrigin } from "./retryOrigin.js";
 import type { RuntimeHighWater } from "./runtimeEvent.js";
-import { redactBrowserToolMessages } from "./toolArgumentRedaction.js";
 import { agentDir, ensureAgentDirs } from "./store.js";
-import { projectCheckpointToolMetadata } from "./toolCallPersistence.js";
 
-const turnStateVersion = 5;
+/** v6 起不再保存消息；v2–v5 断点里的 messages 读取时直接丢弃。 */
+const turnStateVersion = 6;
+const retryOriginVersion = 5;
 
 export interface InterruptedTurn {
   sessionId: string;
@@ -30,9 +26,8 @@ export interface InterruptedTurn {
   turnId?: string;
   /** 触发这个回合的用户输入，用于向用户描述要续跑的是什么。 */
   prompt: string;
-  /** 最后一个完成的步结束时的完整 context。 */
+  /** 续跑沿用的系统提示；不在 JSONL 中。缺失表示上下文准备尚未完成。 */
   systemPrompt?: string;
-  messages: AgentMessage[];
   completedSteps: number;
   /** 工具执行预算快照；仅用于在途回合恢复时继续计算工具额度。 */
   facts?: unknown;
@@ -63,7 +58,6 @@ export class TurnStore {
   async save(
     prompt: string,
     systemPrompt: string | undefined,
-    messages: readonly AgentMessage[],
     completedSteps: number,
     facts?: unknown,
     terminal?: InterruptedTurnTerminal,
@@ -86,7 +80,6 @@ export class TurnStore {
       turnId,
       prompt,
       systemPrompt,
-      messages: projectCheckpointToolMetadata(redactBrowserToolMessages(messages)),
       completedSteps,
       facts,
       terminal,
@@ -125,11 +118,12 @@ export class TurnStore {
     try {
       const parsed: unknown = JSON.parse(await fs.readFile(this.filePath(), "utf8"));
       const version = (parsed as { version?: unknown }).version;
-      if (version !== turnStateVersion && version !== 4 && version !== 3 && version !== 2) throw new Error("Unsupported checkpoint version.");
+      if (typeof version !== "number" || !Number.isSafeInteger(version) || version < 2 || version > turnStateVersion) throw new Error("Unsupported checkpoint version.");
       const turn = (parsed as { turn?: unknown }).turn;
       if (!isInterruptedTurn(turn) || turn.sessionId !== this.sessionId) throw new Error("Invalid checkpoint contents or session identity.");
-      if (turn.retryOrigin !== undefined && version !== turnStateVersion) throw new Error("Retry origin requires the current checkpoint version.");
-      return turn;
+      if (turn.retryOrigin !== undefined && version < retryOriginVersion) throw new Error("Retry origin requires a checkpoint version with retry intent.");
+      const { messages: _legacyMessages, ...current } = turn as InterruptedTurn & { messages?: unknown };
+      return current;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
       // 损坏和读失败不能冒充“没有中断任务”，否则用户会误以为状态已丢失或任务已结束。
@@ -167,9 +161,6 @@ function isInterruptedTurn(value: unknown): value is InterruptedTurn {
     && (candidate.turnId === undefined || typeof candidate.turnId === "string" && candidate.turnId.length > 0)
     && typeof candidate.prompt === "string"
     && (candidate.systemPrompt === undefined || typeof candidate.systemPrompt === "string")
-    && Array.isArray(candidate.messages)
-    && candidate.messages.length > 0
-    && candidate.messages.every(isAgentMessage)
     && Number.isSafeInteger(candidate.completedSteps)
     && (candidate.completedSteps ?? -1) >= 0
     && (candidate.terminal === undefined || isInterruptedTurnTerminal(candidate.terminal))
@@ -194,56 +185,6 @@ function isRuntimeHighWater(value: unknown): value is RuntimeHighWater {
     && (candidate.eventSeq ?? 0) > 0
     && (candidate.runId === undefined || typeof candidate.runId === "string" && candidate.runId.length > 0)
     && (candidate.turnId === undefined || typeof candidate.turnId === "string" && candidate.turnId.length > 0);
-}
-
-function isAgentMessage(value: unknown): value is AgentMessage {
-  if (typeof value !== "object" || value === null) return false;
-  const message = value as Record<string, unknown>;
-  if (message.role === "user") {
-    return typeof message.content === "string"
-      || Array.isArray(message.content) && message.content.every(isUserContent);
-  }
-  if (message.role === "assistant") {
-    return Array.isArray(message.content) && message.content.every((part) => {
-      if (typeof part !== "object" || part === null) return false;
-      const content = part as Record<string, unknown>;
-      if (content.type === "text" || content.type === "reasoning") return typeof content.text === "string";
-      return content.type === "toolCall"
-        && typeof content.id === "string"
-        && typeof content.name === "string"
-        && typeof content.arguments === "object"
-        && content.arguments !== null
-        && !Array.isArray(content.arguments)
-        && (content.viaToolCall === undefined || content.viaToolCall === true)
-        && (content.geminiArgumentsJson === undefined || typeof content.geminiArgumentsJson === "string")
-        && (content.providerMetadata === undefined
-          || typeof content.providerMetadata === "object" && content.providerMetadata !== null
-          && !Array.isArray(content.providerMetadata));
-    });
-  }
-  return message.role === "toolResult"
-    && typeof message.toolCallId === "string"
-    && typeof message.toolName === "string"
-    && Array.isArray(message.content)
-    && message.content.every(isToolResultContent);
-}
-
-function isUserContent(value: unknown): boolean {
-  if (typeof value !== "object" || value === null) return false;
-  const content = value as Record<string, unknown>;
-  if (content.type === "text") return typeof content.text === "string";
-  return (content.type === "image" || content.type === "audio")
-    && typeof content.data === "string"
-    && typeof content.mimeType === "string";
-}
-
-function isToolResultContent(value: unknown): boolean {
-  if (typeof value !== "object" || value === null) return false;
-  const content = value as Record<string, unknown>;
-  if (content.type === "text") return typeof content.text === "string";
-  return content.type === "image"
-    && typeof content.data === "string"
-    && typeof content.mimeType === "string";
 }
 
 function isInterruptedTurnTerminal(value: unknown): value is InterruptedTurnTerminal {

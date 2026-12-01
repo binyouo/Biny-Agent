@@ -172,7 +172,7 @@ export function readRequestIds(payload: Record<string, unknown>): RuntimeRequest
   const continuationSource = optionalString(payload.continuationSource);
   const retryOfMessageId = optionalString(payload.retryOfMessageId);
   const replaceUserMessageId = optionalString(payload.replaceUserMessageId);
-  return { runId, messageId, turnId, parentRunId, continuationSource, retryOfMessageId, replaceUserMessageId, allowUserInput: payload.allowUserInput === true };
+  return { runId, messageId, turnId, parentRunId, continuationSource, retryOfMessageId, replaceUserMessageId, browserChoices: payload.browserChoices === true, allowUserInput: payload.allowUserInput === true };
 }
 
 export function readOptionalRunStatus(value: unknown): RuntimeRunStatus | undefined {
@@ -239,6 +239,7 @@ export function assertAllowedKeys(record: Record<string, unknown>, allowed: read
 }
 
 export interface NormalizedRequestIds {
+  browserChoices?: boolean;
   runId: string;
   messageId: string;
   turnId: string;
@@ -250,6 +251,7 @@ export interface NormalizedRequestIds {
 
 export function normalizeRequestIds(ids: RuntimeRequestIds | undefined): NormalizedRequestIds {
   return {
+    browserChoices: ids?.browserChoices,
     runId: ids?.runId ?? randomUUID(),
     messageId: ids?.messageId ?? randomUUID(),
     turnId: ids?.turnId ?? randomUUID(),

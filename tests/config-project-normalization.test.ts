@@ -6,6 +6,7 @@ import test from "node:test";
 import type { CredentialStore } from "../src/config/credentials.js";
 import { loadConfig, loadConfigFile, saveConfig, saveConfigFile } from "../src/config/loader.js";
 import { saveProjectSettings, type ProjectSettings } from "../src/config/projectSettings.js";
+import { currentProjectTrustMaterial, recordProjectTrust } from "../src/config/projectTrust.js";
 import { configSchema, defaultConfig, type AgentConfig } from "../src/config/schema.js";
 import { createFileConfigStore, updateConfig } from "../src/config/store.js";
 import { DesktopConfigStore } from "../src/desktop/electron/main/DesktopConfigStore.js";
@@ -80,6 +81,7 @@ test("loader: normalization does not prevent saving a repair for an unrelated in
       defaultModel: "added-model",
       diagnostics: { commands: [{ extensions: [".ts"], command: "project-only-check" }] }
     });
+    await trustProject(workspace, globalRoot);
     await assert.rejects(loadConfig(workspace, { globalDir: globalRoot }), /Project defaultModel/u);
     const repaired = {
       ...initial,
@@ -138,6 +140,8 @@ async function fixture(
     });
     await saveConfigFile(globalRoot, globalConfig);
     await saveProjectSettings(workspace, project);
+    // 本组用例验证已生效的项目诊断命令如何与全局保存交互，因此先信任项目内容。
+    await trustProject(workspace, globalRoot);
     const projectBytes = await fs.readFile(path.join(workspace, ".biny", "settings.json"), "utf8");
     const store = kind === "file"
       ? createFileConfigStore(workspace, { globalDir: globalRoot, credentialStore: credentials })
@@ -152,4 +156,8 @@ async function fixture(
   } finally {
     await fs.rm(root, { recursive: true, force: true });
   }
+}
+
+async function trustProject(workspace: string, globalRoot: string): Promise<void> {
+  await recordProjectTrust(workspace, await currentProjectTrustMaterial(workspace, [".biny/agents"]), globalRoot);
 }

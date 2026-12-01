@@ -1499,7 +1499,9 @@ test("保留扩展页状态的容器传递可收缩高度，技能页可滚动�
     assert.equal(Number.parseFloat(computed(plugins.parentElement!).marginTop), 0, "隐藏的技能页不能给插件页添加顶部组间距");
     assert.equal(computed(plugins.parentElement!).display, "flex");
     assert.equal(computed(plugins).flexGrow, "1");
-    assert.equal(computed(plugins).overflow, "hidden");
+    // 插件页与技能页一样整页滚动：工具栏和卡片共用一个滚动条位置，右缘对齐。
+    assert.equal(computed(plugins).overflow, "auto", "插件页应整页滚动");
+    assert.equal(computed(plugins.querySelector('.settings-plugin-list')!).overflow, "visible", "插件列表不能再单独滚动");
     await h.click('[data-settings-tab="技能"]');
     assert.equal(document.querySelector('#settings-extensions-skills'), skills);
     assert.equal(computed(page).display, "flex");

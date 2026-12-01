@@ -239,7 +239,8 @@ export function analyzePermissionRequest(input: AnalyzePermissionInput): Permiss
 
 export function commandSafetyWarnings(command: string): string[] {
   const request = analyzeCommand({ toolName: "Bash", args: { command }, sessionId: "", projectRoot: "" }, command);
-  if (request.riskLevel === "low") return [];
+  // 只有高风险或关键命令才触发敏感命令告警与强确认，避免常规命令引发告警疲劳。
+  if (request.riskLevel === "low" || request.riskLevel === "medium") return [];
   return request.reason ? [request.reason] : ["command requires permission"];
 }
 

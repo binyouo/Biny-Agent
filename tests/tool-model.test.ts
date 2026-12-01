@@ -162,18 +162,31 @@ assert.notEqual(domains[0], domains[2], "不同凭据不能共享余额失败域
 assert.notEqual(domains[0], domains[3], "模型端点覆盖参与连接身份");
 assert.notEqual(domains[0], domains[4], "模型鉴权头覆盖参与连接身份");
 assert.equal(JSON.stringify(domains).includes("credential-"), false, "连接身份不能暴露凭据");
-const overriddenCredentials = configSchema.parse({
+// 配置了 Key 时自定义鉴权头不会被发送（见 ai/providerRules.ts），失败域按实际发送的 Key 区分。
+const configuredKeys = configSchema.parse({
   ...connections,
   providers: {
-    first: { type: "openai-compatible", baseUrl: "https://api.example.test/v1", apiKey: "unused-a", headers: { Authorization: "Bearer active-credential" } },
-    second: { type: "openai-compatible", baseUrl: "https://api.example.test/v1", apiKey: "unused-b", headers: { Authorization: "Bearer active-credential" } }
+    first: { type: "openai-compatible", baseUrl: "https://api.example.test/v1", apiKey: "key-a", headers: { Authorization: "Bearer shared-gateway" } },
+    second: { type: "openai-compatible", baseUrl: "https://api.example.test/v1", apiKey: "key-b", headers: { Authorization: "Bearer shared-gateway" } }
   },
   models: { first: { provider: "first", model: "first" }, second: { provider: "second", model: "second" } }
 });
-const overriddenDomains = resolveToolModelCandidates(overriddenCredentials).map((candidate) => candidate.failureDomain);
-assert.equal(overriddenDomains[0], overriddenDomains[1], "鉴权头覆盖后应按实际发送的凭据合并失败域");
+const keyedDomains = resolveToolModelCandidates(configuredKeys).map((candidate) => candidate.failureDomain);
+assert.notEqual(keyedDomains[0], keyedDomains[1], "配置的 Key 优先于自定义鉴权头，不同 Key 不能共享失败域");
+// 没有 Key 时由网关用自定义 Authorization 鉴权，相同令牌按实际发送的凭据合并失败域。
+const gatewayCredentials = configSchema.parse({
+  ...connections,
+  providers: {
+    first: { type: "openai-compatible", baseUrl: "https://api.example.test/v1", requiresApiKey: false, headers: { Authorization: "Bearer active-credential" } },
+    second: { type: "openai-compatible", baseUrl: "https://api.example.test/v1", requiresApiKey: false, headers: { authorization: "Bearer active-credential" } }
+  },
+  models: { first: { provider: "first", model: "first" }, second: { provider: "second", model: "second" } }
+});
+const gatewayDomains = resolveToolModelCandidates(gatewayCredentials).map((candidate) => candidate.failureDomain);
+assert.equal(gatewayDomains.length, 2);
+assert.equal(gatewayDomains[0], gatewayDomains[1], "网关鉴权头相同的连接按实际发送的凭据合并失败域");
 const differentUserAgents = configSchema.parse({
-  ...overriddenCredentials,
+  ...gatewayCredentials,
   models: {
     first: { provider: "first", model: "first", headers: { "User-Agent": "model-a" } },
     second: { provider: "second", model: "second", headers: { "User-Agent": "model-b" } }
@@ -202,8 +215,9 @@ for (const provider of [
     defaultModel: "plain"
   });
   const endpointDomains = resolveToolModelCandidates(endpointPaths).map((candidate) => candidate.failureDomain);
-  assert.equal(endpointDomains[0], endpointDomains[preferredCount], `${provider.type} SDK 只去掉一个末尾斜线`);
-  assert.notEqual(endpointDomains[0], endpointDomains[preferredCount * 2], `${provider.type} 实际请求路径不同不能合并失败域`);
+  assert.equal(endpointDomains[0], endpointDomains[preferredCount], `${provider.type} 末尾斜线不改变实际请求路径`);
+  // 端点在请求前统一去掉全部末尾斜线（见 ai/providerRules.ts），实际请求路径相同即同一失败域。
+  assert.equal(endpointDomains[0], endpointDomains[preferredCount * 2], `${provider.type} 多余的末尾斜线不改变实际请求路径`);
 }
 const officialAnthropicPaths = configSchema.parse({
   ...connections,

@@ -37,7 +37,7 @@ function fixture(busy = false) {
   const errors: string[] = [];
   const requests: string[] = [];
   const runtime = Object.assign(Object.create(InteractiveAgentRuntime.prototype) as object, {
-    state: busy ? { kind: "runs" } : { kind: "idle" },
+    state: busy ? { kind: "runs", activeRun: { runId: "previous" } } : { kind: "idle" },
     activeExecution: busy ? { run: { runId: "previous", sessionId }, controller: new AbortController(), completion: Promise.resolve() } : undefined,
     queuedMessages: [], closed: false, revision: 0,
     commandRuntime: {
@@ -51,6 +51,7 @@ function fixture(busy = false) {
     executeRun: async (run: CapturedInput & { runId: string }) => { submitted.push(run); return { runId: run.runId, status: "completed" }; },
     scheduleQueuedMessageRun: () => undefined,
     publishSnapshot: () => undefined,
+    updates: { emit: () => undefined },
     getSnapshot() { return { info: { sessionId }, state: this.state, revision: 0 }; }
   }) as unknown as FixtureRuntime;
   const server = Object.assign(Object.create(RuntimeHostServer.prototype) as object, {
@@ -86,6 +87,17 @@ function fixture(busy = false) {
   }) as unknown as FixtureApp;
   return { app, client, runtime, execution, submitted, steered, errors, requests };
 }
+
+test("a delayed steering request cannot enter a replacement run", async () => {
+  const current = fixture(true);
+  const refused = await current.client.queueRunMessageForSession(sessionId, "给上一轮", "steer", [], undefined, "finished-run");
+  assert.equal(refused.accepted, false);
+  assert.match(refused.reason ?? "", /任务已切换/u);
+  assert.deepEqual(current.steered, []);
+  const accepted = await current.client.queueRunMessageForSession(sessionId, "给当前轮", "steer", [], undefined, "previous");
+  assert.equal(accepted.accepted, true);
+  assert.deepEqual(current.steered, [{ input: "给当前轮", attachments: [] }]);
+});
 
 for (const mode of ["idle", "queue", "steer"] as const) {
   for (const input of ["", "  \n "]) {

@@ -1,0 +1,1673 @@
+/*
+ * 隐私脱敏设置页（方案 A · 克制精修版）：
+ * 主控与视口内透视滑幕、单层概览与流向棱镜、审计台账及双栏对照。
+ * 全部颜色取自 theme.css 与 settings-controls.css 语义 token，自动适配浅色与深色主题。
+ */
+
+.privacy-settings {
+  container-type: inline-size;
+  gap: var(--st-stack-gap);
+}
+
+.privacy-records,
+.privacy-workspace {
+  display: grid;
+  gap: var(--st-stack-gap);
+  min-width: 0;
+}
+
+.privacy-workspace[hidden] {
+  display: none;
+}
+
+.privacy-alert {
+  margin: 0;
+  padding: 10px 14px;
+  border: 1px solid color-mix(in srgb, var(--red-text) 35%, transparent);
+  border-radius: var(--st-radius);
+  background: var(--red-bg);
+  color: var(--red-text);
+  font-size: calc(12px * var(--font-scale, 1));
+  line-height: 1.5;
+}
+
+.privacy-status {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: calc(12px * var(--font-scale, 1));
+}
+
+.privacy-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-inline: 2px;
+}
+
+.privacy-section-head > h3 {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: calc(12px * var(--font-scale, 1));
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.privacy-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.privacy-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.privacy-footnote {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding-inline: 2px;
+  color: var(--text-tertiary);
+  font-size: calc(11.5px * var(--font-scale, 1));
+  line-height: 1.5;
+}
+
+.privacy-footnote > svg {
+  flex: none;
+}
+
+.privacy-note {
+  margin: 8px 0 0;
+  color: var(--text-secondary);
+  font-size: calc(12px * var(--font-scale, 1));
+  line-height: 1.55;
+}
+
+/* ============================================================
+   1. 主控台与视口内透视滑幕（Hero + Full-Slot Optical Curtain）
+   ============================================================ */
+
+.privacy-hero {
+  display: grid;
+  gap: 14px;
+  padding: var(--st-card-padding);
+  border: 1px solid transparent;
+  border-radius: var(--st-radius);
+  background: var(--st-card);
+  transition: border-color var(--st-motion-base) var(--st-ease);
+}
+
+.privacy-hero.is-active {
+  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+
+.privacy-hero-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.privacy-hero-copy {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+
+.privacy-hero-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.privacy-hero-title-row > strong {
+  color: var(--text);
+  font-size: calc(14px * var(--font-scale, 1));
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.privacy-status-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-tertiary);
+  font-size: calc(11.5px * var(--font-scale, 1));
+}
+
+.privacy-status-dot::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--text-tertiary);
+}
+
+.privacy-status-dot.is-on {
+  color: var(--green-text);
+}
+
+.privacy-status-dot.is-on::before {
+  background: var(--green);
+}
+
+.privacy-hero-copy > p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: calc(12px * var(--font-scale, 1));
+  line-height: 1.5;
+}
+
+.privacy-lens-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.privacy-lens-presets {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.privacy-lens-presets > button {
+  padding: 3px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: calc(11.5px * var(--font-scale, 1));
+  line-height: 1.35;
+  cursor: pointer;
+  transition:
+    background-color var(--st-motion-fast) var(--st-ease),
+    border-color var(--st-motion-fast) var(--st-ease),
+    color var(--st-motion-fast) var(--st-ease);
+}
+
+.privacy-lens-presets > button:hover {
+  border-color: var(--border);
+  color: var(--text);
+  background: var(--surface-soft);
+}
+
+.privacy-lens-presets > button.is-selected {
+  border-color: transparent;
+  background: var(--st-primary);
+  color: var(--st-on-primary);
+}
+
+.privacy-lens-presets > button:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.privacy-lens-hit-summary {
+  color: var(--text-tertiary);
+  font-size: calc(11.5px * var(--font-scale, 1));
+  font-variant-numeric: tabular-nums;
+}
+
+.privacy-lens-stage {
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--biny-radius-control);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.privacy-lens-chrome {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 6px 14px;
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: calc(11px * var(--font-scale, 1));
+  color: var(--text-tertiary);
+  pointer-events: none;
+}
+
+.privacy-lens-side.is-right {
+  color: var(--accent);
+  font-weight: 500;
+}
+
+.privacy-lens-stage.is-off .privacy-lens-side.is-right {
+  color: var(--text-tertiary);
+  font-weight: 400;
+}
+
+/* 滑幕分隔线与手柄严格限定在代码视口内，手柄垂直居中不跨过顶栏。 */
+.privacy-lens-viewport {
+  position: relative;
+  display: grid;
+  grid-template-areas: "stage";
+  min-height: 70px;
+  cursor: ew-resize;
+  user-select: none;
+  touch-action: none;
+}
+
+.privacy-lens-viewport::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background: color-mix(in srgb, var(--accent) 4.5%, transparent);
+  clip-path: inset(0 0 0 var(--lens-split, 32%));
+  transition: clip-path 260ms var(--st-ease-out);
+}
+
+.privacy-lens-stage.is-off .privacy-lens-viewport::after {
+  background: color-mix(in srgb, var(--text) 2.5%, transparent);
+}
+
+.privacy-lens-viewport.is-dragging::after,
+.privacy-lens-viewport.is-dragging .privacy-lens-layer,
+.privacy-lens-viewport.is-dragging .privacy-lens-divider {
+  transition: none;
+}
+
+.privacy-lens-layer {
+  grid-area: stage;
+  margin: 0;
+  padding: 13px 16px;
+  font-family: var(--font-mono, monospace);
+  font-size: calc(12px * var(--font-scale, 1));
+  line-height: 1.95;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  transition: clip-path 260ms var(--st-ease-out);
+}
+
+.privacy-lens-layer.is-original {
+  clip-path: inset(0 calc(100% - var(--lens-split, 32%)) 0 0);
+}
+
+.privacy-lens-layer.is-masked {
+  clip-path: inset(0 0 0 var(--lens-split, 32%));
+}
+
+.privacy-lens-placeholder {
+  color: var(--text-tertiary);
+  font-family: var(--font-sans, sans-serif);
+}
+
+.privacy-lens-slot {
+  display: inline-grid;
+  grid-template-areas: "slot";
+  align-items: center;
+  vertical-align: baseline;
+}
+
+.privacy-lens-slot-ghost {
+  grid-area: slot;
+  visibility: hidden;
+  padding: 1px 6px;
+  white-space: pre-wrap;
+}
+
+/* 脱敏密文条铺满槽位宽度，消除原文长于占位符时的尾部空缝。 */
+.privacy-lens-slot-visible {
+  grid-area: slot;
+  width: 100%;
+  padding: 1px 6px;
+  border-radius: 5px;
+  white-space: pre-wrap;
+}
+
+.privacy-lens-slot.is-original .privacy-lens-slot-visible {
+  color: var(--amber-text);
+  background: var(--amber-bg);
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--amber-text) 45%, transparent);
+}
+
+.privacy-lens-slot.is-masked .privacy-lens-slot-visible {
+  text-align: center;
+  background: light-dark(var(--text), var(--sidebar));
+  color: light-dark(var(--surface-raised), var(--accent));
+  box-shadow: inset 0 0 0 1px light-dark(transparent, color-mix(in srgb, var(--accent) 34%, transparent));
+  font-weight: 500;
+}
+
+.privacy-lens-stage.is-off .privacy-lens-slot.is-masked .privacy-lens-slot-visible {
+  background: var(--surface-soft);
+  color: var(--text-tertiary);
+  box-shadow: none;
+  text-decoration: line-through;
+  font-weight: 400;
+}
+
+.privacy-lens-divider {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: var(--lens-split, 32%);
+  z-index: 3;
+  width: 24px;
+  transform: translateX(-50%);
+  display: grid;
+  place-items: center;
+  outline: none;
+  cursor: ew-resize;
+  transition: left 260ms var(--st-ease-out);
+}
+
+.privacy-lens-divider::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1.5px;
+  transform: translateX(-50%);
+  background: var(--accent);
+  transition: background-color var(--st-motion-fast) var(--st-ease);
+}
+
+.privacy-lens-stage.is-off .privacy-lens-divider::before {
+  background: var(--border-strong);
+}
+
+.privacy-lens-handle {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2.5px;
+  width: 16px;
+  height: 24px;
+  border: 1px solid color-mix(in srgb, var(--accent) 55%, var(--border-strong));
+  border-radius: 999px;
+  background: var(--surface-raised);
+  box-shadow: 0 2px 6px var(--shadow);
+  transition: transform var(--st-motion-fast) var(--st-ease-out), border-color var(--st-motion-fast) var(--st-ease);
+}
+
+.privacy-lens-stage.is-off .privacy-lens-handle {
+  border-color: var(--border-strong);
+}
+
+.privacy-lens-handle > span {
+  width: 1.5px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--text-tertiary);
+}
+
+.privacy-lens-viewport:hover .privacy-lens-handle,
+.privacy-lens-viewport.is-dragging .privacy-lens-handle {
+  transform: scale(1.06);
+}
+
+.privacy-lens-divider:focus-visible .privacy-lens-handle {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.privacy-lens-editor textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: calc(60px * var(--font-scale, 1));
+  padding: 9px 12px;
+  border: 1px solid var(--st-field-border);
+  border-radius: var(--biny-radius-control);
+  background: var(--st-field-bg);
+  color: var(--text);
+  font-family: var(--font-mono, monospace);
+  font-size: calc(12px * var(--font-scale, 1));
+  line-height: 1.6;
+  resize: vertical;
+  transition: border-color var(--st-motion-fast) var(--st-ease), box-shadow var(--st-motion-fast) var(--st-ease);
+}
+
+.privacy-lens-editor textarea:hover {
+  border-color: var(--st-field-border-hover);
+}
+
+.privacy-lens-editor textarea:focus-visible {
+  border-color: var(--st-field-border);
+  outline: none;
+  box-shadow: inset 0 0 0 1px var(--st-field-ring);
+}
+
+.privacy-lens-editor textarea::placeholder {
+  color: var(--text-tertiary);
+  font-family: var(--font-sans, sans-serif);
+}
+
+/* ============================================================
+   2. 分段切换（滑动胶囊）
+   ============================================================ */
+
+.privacy-modes {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: var(--segment-track);
+}
+
+.privacy-modes > button {
+  position: relative;
+  isolation: isolate;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: calc(26px * var(--font-scale, 1));
+  padding: 3px 11px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: calc(12px * var(--font-scale, 1));
+  cursor: pointer;
+  user-select: none;
+  transition: color var(--st-motion-fast) var(--st-ease);
+}
+
+.privacy-modes > button:hover {
+  color: var(--text);
+}
+
+.privacy-modes > button[aria-pressed="true"] {
+  color: var(--text);
+  font-weight: 500;
+}
+
+.privacy-modes > button:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.privacy-modes-thumb {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--segment-thumb);
+  box-shadow: 0 1px 2px var(--shadow), 0 0 0 0.5px color-mix(in srgb, var(--text) 10%, transparent);
+  pointer-events: none;
+}
+
+/* ============================================================
+   3. 空态收敛与脱敏概览（Empty Card / Overview + Flow）
+   ============================================================ */
+
+.privacy-empty-card {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 28px 20px;
+  border-radius: var(--st-radius);
+  background: var(--st-card);
+  text-align: center;
+}
+
+.privacy-empty-card > p {
+  margin: 0;
+  color: var(--text);
+  font-size: calc(13px * var(--font-scale, 1));
+  font-weight: 500;
+}
+
+.privacy-empty-card > small {
+  color: var(--text-secondary);
+  font-size: calc(12px * var(--font-scale, 1));
+}
+
+.privacy-overview {
+  display: grid;
+  gap: 14px;
+  padding: var(--st-card-padding);
+  border-radius: var(--st-radius);
+  background: var(--st-card);
+}
+
+.privacy-summary {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.privacy-summary-hero {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.privacy-summary-hero > strong {
+  color: var(--text);
+  font-size: calc(30px * var(--font-scale, 1));
+  font-weight: 500;
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+}
+
+.privacy-summary-hero > strong > span {
+  margin-left: 7px;
+  color: var(--text-secondary);
+  font-size: calc(12px * var(--font-scale, 1));
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.privacy-summary-meta {
+  color: var(--text-secondary);
+  font-size: calc(12px * var(--font-scale, 1));
+  font-variant-numeric: tabular-nums;
+}
+
+.privacy-day-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border: 1px solid color-mix(in srgb, var(--accent) 36%, transparent);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--accent);
+  font: inherit;
+  font-size: calc(11.5px * var(--font-scale, 1));
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.privacy-day-chip:hover {
+  background: color-mix(in srgb, var(--accent) 16%, transparent);
+}
+
+.privacy-history {
+  display: flex;
+  align-items: stretch;
+  gap: 4px;
+  height: 48px;
+  padding-top: 4px;
+}
+
+.privacy-history > button {
+  display: flex;
+  flex: 1;
+  align-items: flex-end;
+  min-width: 0;
+  padding: 2px 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.privacy-history > button > span {
+  display: block;
+  width: 100%;
+  border-radius: 3px 3px 1.5px 1.5px;
+  background: color-mix(in srgb, var(--accent) 44%, var(--border-subtle));
+  transition:
+    background-color var(--st-motion-fast) var(--st-ease),
+    height var(--st-motion-base) var(--st-ease-out),
+    transform var(--st-motion-fast) var(--st-ease-out);
+}
+
+.privacy-history > button.is-zero > span {
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--text) 10%, transparent);
+}
+
+.privacy-history > button:hover > span {
+  background: color-mix(in srgb, var(--accent) 78%, var(--text));
+  transform: scaleY(1.06);
+  transform-origin: bottom;
+}
+
+.privacy-history > button[aria-pressed="true"] > span {
+  background: var(--accent);
+}
+
+.privacy-history > button:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 0;
+  border-radius: 3px;
+}
+
+.privacy-history-labels {
+  display: flex;
+  justify-content: space-between;
+  margin-top: -8px;
+  color: var(--text-tertiary);
+  font-size: calc(10.5px * var(--font-scale, 1));
+  font-variant-numeric: tabular-nums;
+}
+
+.privacy-flow-divider-rule {
+  height: 1px;
+  background: var(--border-subtle);
+}
+
+/* 流向棱镜 */
+.privacy-flow {
+  margin: 0;
+}
+
+.privacy-flow-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 136px) minmax(72px, 1fr) minmax(0, 136px);
+  gap: 10px;
+}
+
+.privacy-flow-nodes {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  min-width: 0;
+}
+
+.privacy-flow-node {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  height: 36px;
+  flex: none;
+  padding: 3px 7px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  transition: background-color var(--st-motion-fast) var(--st-ease), border-color var(--st-motion-fast) var(--st-ease);
+}
+
+.privacy-flow-node:disabled {
+  cursor: default;
+  opacity: 0.72;
+}
+
+.privacy-flow-node:not(:disabled):hover {
+  background: var(--surface-hover);
+}
+
+.privacy-flow-node.is-selected {
+  border-color: color-mix(in srgb, var(--accent) 36%, transparent);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+}
+
+.privacy-flow-node:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 0;
+}
+
+.privacy-flow-node-icon {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border: 1px solid var(--border-subtle);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text-secondary);
+}
+
+.privacy-flow-node-icon .provider-logo {
+  width: 13px;
+  height: 13px;
+}
+
+.privacy-flow-nodes.is-outgoing .privacy-flow-node-icon {
+  color: inherit;
+}
+
+.privacy-flow-node-text {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  flex: 1;
+  min-width: 0;
+}
+
+.privacy-flow-node-text > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(12px * var(--font-scale, 1));
+  font-weight: 500;
+}
+
+.privacy-flow-node-text > small {
+  flex: none;
+  color: var(--text-tertiary);
+  font-size: calc(11px * var(--font-scale, 1));
+  font-variant-numeric: tabular-nums;
+}
+
+.privacy-flow-nodes.is-outgoing .privacy-flow-node-text > small {
+  color: var(--accent);
+}
+
+.privacy-flow-middle {
+  position: relative;
+  min-width: 0;
+  color: var(--text-secondary);
+}
+
+.privacy-flow-middle::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(circle, color-mix(in srgb, var(--text) 14%, transparent) 0.75px, transparent 0.85px);
+  background-size: 13px 13px;
+  mask-image: radial-gradient(ellipse 92% 86% at 50% 50%, black 42%, transparent 100%);
+}
+
+.privacy-flow-middle > svg {
+  position: relative;
+  z-index: 1;
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.privacy-flow-thread {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 0.8;
+}
+
+.privacy-flow-middle .is-outgoing {
+  color: var(--accent);
+}
+
+.privacy-flow.is-idle .privacy-flow-middle .is-outgoing {
+  color: var(--text-tertiary);
+}
+
+.privacy-flow-middle .is-animated .privacy-flow-thread {
+  stroke-dasharray: 1;
+  animation: privacy-flow-draw 2s cubic-bezier(.3, .6, .1, 1) var(--flow-delay) both;
+}
+
+.privacy-flow-particle {
+  fill: currentColor;
+  opacity: 0;
+}
+
+.privacy-flow-divider {
+  stroke: var(--accent);
+  stroke-opacity: 0.45;
+  stroke-width: 1;
+}
+
+.privacy-flow.is-idle .privacy-flow-divider {
+  stroke: var(--border-strong);
+  stroke-dasharray: 3 3;
+}
+
+.privacy-flow-scan {
+  fill: var(--accent);
+  opacity: 0;
+  animation: privacy-flow-scan 4.8s cubic-bezier(.45, 0, .55, 1) 2;
+}
+
+.privacy-flow-hub {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  transform: translate(-50%, -50%);
+  border: 1.5px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  border-radius: 50%;
+  background: var(--st-card);
+  box-shadow: 0 0 0 5px var(--st-card);
+}
+
+.privacy-flow.is-idle .privacy-flow-hub {
+  border-style: dashed;
+  border-color: var(--border-strong);
+}
+
+.privacy-flow figcaption {
+  margin-top: 8px;
+  text-align: center;
+  color: var(--text-tertiary);
+  font-size: calc(11px * var(--font-scale, 1));
+  letter-spacing: 0.04em;
+}
+
+@keyframes privacy-flow-draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes privacy-flow-scan {
+  0% { transform: translateY(4px); opacity: 0; }
+  15%, 85% { opacity: 1; }
+  100% { transform: translateY(var(--flow-height)); opacity: 0; }
+}
+
+/* ============================================================
+   4. 请求审计台账（Filter Bar + Record Ledger）
+   ============================================================ */
+
+.privacy-ledger-card {
+  display: grid;
+  border-radius: var(--st-radius);
+  background: var(--st-card);
+  overflow: hidden;
+}
+
+.privacy-ledger-controls {
+  display: grid;
+  gap: 10px;
+  padding: 13px var(--st-content-inset);
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.privacy-filters {
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.privacy-settings .privacy-filters select {
+  width: auto;
+  min-width: 132px;
+  max-width: 220px;
+  flex: 0 1 auto;
+}
+
+.privacy-reset-btn {
+  margin-left: auto;
+}
+
+.privacy-type-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.privacy-type-filters > button {
+  padding: 3px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: calc(11.5px * var(--font-scale, 1));
+  line-height: 1.35;
+  cursor: pointer;
+  transition: background-color var(--st-motion-fast) var(--st-ease), border-color var(--st-motion-fast) var(--st-ease), color var(--st-motion-fast) var(--st-ease);
+}
+
+.privacy-type-filters > button:hover {
+  border-color: var(--border);
+  color: var(--text);
+}
+
+.privacy-type-filters > button[aria-pressed="true"] {
+  border-color: transparent;
+  background: var(--st-primary);
+  color: var(--st-on-primary);
+}
+
+.privacy-type-filters > button:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.privacy-record-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+
+.privacy-record-list:empty {
+  display: none;
+}
+
+.privacy-record-list li + li {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.privacy-record-list li > button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 11px var(--st-content-inset);
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  text-align: left;
+  font: inherit;
+  font-size: calc(12px * var(--font-scale, 1));
+  cursor: pointer;
+  transition: background-color var(--st-motion-fast) var(--st-ease);
+}
+
+.privacy-record-list li > button:hover {
+  background: var(--surface-hover);
+}
+
+.privacy-record-list li > button:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: -2px;
+}
+
+.privacy-record-bar {
+  width: 3px;
+  height: 24px;
+  flex: none;
+  border-radius: 999px;
+  background: var(--border-subtle);
+}
+
+.privacy-record-list li.is-masked .privacy-record-bar {
+  background: var(--accent);
+}
+
+.privacy-record-list time {
+  display: grid;
+  gap: 2px;
+  flex: none;
+  min-width: 44px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+
+.privacy-record-list time small {
+  color: var(--text-tertiary);
+  font-size: calc(11px * var(--font-scale, 1));
+}
+
+.privacy-record-provider-icon {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border: 1px solid var(--border-subtle);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text-secondary);
+}
+
+.privacy-record-provider-icon .provider-logo {
+  width: 14px;
+  height: 14px;
+}
+
+.privacy-request-name {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+
+.privacy-request-name strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(12.5px * var(--font-scale, 1));
+  font-weight: 500;
+}
+
+.privacy-request-name small {
+  color: var(--text-secondary);
+  font-size: calc(11px * var(--font-scale, 1));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.privacy-kind-tags {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.privacy-kind-tags > span {
+  padding: 2px 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-size: calc(10.5px * var(--font-scale, 1));
+  white-space: nowrap;
+}
+
+.privacy-kind-tags > .is-unmasked {
+  border-style: dashed;
+  background: transparent;
+  color: var(--text-tertiary);
+}
+
+.privacy-record-count {
+  min-width: 26px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--text-secondary);
+  font-size: calc(11px * var(--font-scale, 1));
+  font-weight: 500;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.privacy-record-count.is-masked {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--accent);
+}
+
+.privacy-record-chevron {
+  color: var(--text-tertiary);
+  font-size: calc(15px * var(--font-scale, 1));
+  line-height: 1;
+  transition: transform var(--st-motion-fast) var(--st-ease-out), color var(--st-motion-fast) var(--st-ease);
+}
+
+.privacy-record-list li > button:hover .privacy-record-chevron {
+  transform: translateX(2px);
+  color: var(--text);
+}
+
+.privacy-empty {
+  margin: 0;
+  padding: 28px 16px;
+  color: var(--text-secondary);
+  font-size: calc(12.5px * var(--font-scale, 1));
+  text-align: center;
+}
+
+.privacy-pagination {
+  padding: 10px var(--st-content-inset);
+  border-top: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: calc(12px * var(--font-scale, 1));
+  font-variant-numeric: tabular-nums;
+}
+
+/* ============================================================
+   5. 请求详情与双栏对照（Forensic Detail + Side-by-Side Diff）
+   ============================================================ */
+
+.privacy-request-detail {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+}
+
+.privacy-detail-nav {
+  padding-inline: 2px;
+}
+
+.privacy-detail-counter {
+  color: var(--text-secondary);
+  font-size: calc(12px * var(--font-scale, 1));
+  font-variant-numeric: tabular-nums;
+}
+
+.privacy-request-summary {
+  display: grid;
+  gap: 16px;
+  padding: var(--st-card-padding);
+  border-radius: var(--st-radius);
+  background: var(--st-card);
+  font-size: calc(12px * var(--font-scale, 1));
+}
+
+.privacy-summary-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+
+.privacy-summary-route {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+}
+
+.privacy-summary-endpoint {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  color: var(--text);
+  font-weight: 550;
+  overflow-wrap: anywhere;
+}
+
+.privacy-summary-icon {
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-secondary);
+}
+
+.privacy-summary-icon .provider-logo {
+  width: 14px;
+  height: 14px;
+}
+
+.privacy-summary-arrow {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  flex: none;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+}
+
+.privacy-summary-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-secondary);
+  font-family: var(--font-mono, monospace);
+  font-size: calc(11px * var(--font-scale, 1));
+}
+
+.privacy-summary-operation {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-tertiary);
+  font-size: calc(11px * var(--font-scale, 1));
+}
+
+.privacy-summary-operation::before {
+  content: "";
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.7;
+}
+
+.privacy-detail-caption {
+  margin: 0;
+  color: var(--text-tertiary);
+  overflow-wrap: anywhere;
+  font-size: calc(11.5px * var(--font-scale, 1));
+  font-variant-numeric: tabular-nums;
+}
+
+.privacy-summary-stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 14px 18px;
+  margin: 0;
+  padding-top: 14px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.privacy-summary-stats > div {
+  min-width: 0;
+}
+
+.privacy-summary-stats dt {
+  margin-bottom: 4px;
+  color: var(--text);
+  font-weight: 550;
+}
+
+.privacy-summary-stats dd {
+  margin: 0;
+  display: grid;
+  gap: 2px;
+  color: var(--text-secondary);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.privacy-summary-stats dd small {
+  color: var(--text-tertiary);
+  font-size: calc(11px * var(--font-scale, 1));
+}
+
+.privacy-detail {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: var(--st-card-padding);
+  border-radius: var(--st-radius);
+  background: var(--st-card);
+}
+
+.privacy-content-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.privacy-content-title > strong {
+  color: var(--text);
+  font-size: calc(13.5px * var(--font-scale, 1));
+  font-weight: 600;
+}
+
+.privacy-content-chip {
+  padding: 2px 9px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 999px;
+  color: var(--text-secondary);
+  font-size: calc(11px * var(--font-scale, 1));
+}
+
+.privacy-content-chip.is-changed {
+  border-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  background: color-mix(in srgb, var(--accent) 8%, transparent);
+  color: var(--accent);
+}
+
+.privacy-comparison-labels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  padding: 0 12px;
+  color: var(--text-secondary);
+  font-size: calc(11.5px * var(--font-scale, 1));
+  font-weight: 500;
+}
+
+.privacy-comparison-labels > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.privacy-comparison-labels > span + span {
+  padding-left: 14px;
+}
+
+.privacy-col-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+
+.privacy-col-dot.is-original {
+  background: var(--amber);
+}
+
+.privacy-col-dot.is-masked {
+  background: var(--accent);
+}
+
+.privacy-group {
+  min-width: 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--biny-radius-control);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.privacy-group > header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--st-card) 55%, var(--surface));
+  color: var(--text-secondary);
+  font-size: calc(11.5px * var(--font-scale, 1));
+}
+
+.privacy-field-name {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.privacy-field-name b {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--surface-soft);
+  color: var(--text);
+  font-weight: 500;
+  font-size: calc(10.5px * var(--font-scale, 1));
+}
+
+.privacy-group > header code {
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono, monospace);
+}
+
+.privacy-group-badge {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  font-size: calc(10.5px * var(--font-scale, 1));
+  font-variant-numeric: tabular-nums;
+}
+
+.privacy-comparison {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.privacy-comparison.is-compare {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.privacy-comparison-pane {
+  min-width: 0;
+  padding: 10px 14px;
+}
+
+.privacy-comparison.is-compare > .privacy-comparison-pane + .privacy-comparison-pane {
+  border-left: 1px solid var(--border-subtle);
+  background: color-mix(in srgb, var(--accent) 3%, transparent);
+}
+
+.privacy-settings .privacy-detail pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  margin: 0;
+  font-family: var(--font-mono, monospace);
+  font-size: calc(12px * var(--font-scale, 1));
+  line-height: 1.75;
+}
+
+.privacy-hit > button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.privacy-hit > button:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: 4px;
+}
+
+.privacy-hit mark {
+  padding: 1px 6px;
+  border-radius: 4px;
+  box-decoration-break: clone;
+}
+
+.privacy-hit.is-original mark {
+  color: var(--amber-text);
+  background: var(--amber-bg);
+  box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--amber-text) 45%, transparent);
+}
+
+/* 与主控台滑幕统一使用实心密文条语言。 */
+.privacy-hit.is-masked mark {
+  background: light-dark(var(--text), var(--sidebar));
+  color: light-dark(var(--surface-raised), var(--accent));
+  box-shadow: inset 0 0 0 1px light-dark(transparent, color-mix(in srgb, var(--accent) 34%, transparent));
+  font-weight: 500;
+}
+
+.privacy-hit-tooltip {
+  position: fixed;
+  z-index: 10000;
+  display: grid;
+  gap: 5px;
+  max-width: min(340px, calc(100vw - 24px));
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-raised);
+  color: var(--text);
+  box-shadow: 0 8px 24px var(--shadow-heavy);
+  font-size: calc(12px * var(--font-scale, 1));
+  font-family: var(--font-mono, monospace);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  pointer-events: none;
+}
+
+.privacy-hit-tooltip-kind {
+  width: fit-content;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-soft);
+  color: var(--text-secondary);
+  font-family: var(--font-sans, sans-serif);
+  font-size: calc(10.5px * var(--font-scale, 1));
+  font-weight: 500;
+}
+
+.privacy-hit-tooltip > strong {
+  color: var(--amber-text);
+  font-weight: 500;
+}
+
+.privacy-hit-tooltip-arrow {
+  color: var(--text-tertiary);
+  font-family: var(--font-sans, sans-serif);
+  font-size: calc(10.5px * var(--font-scale, 1));
+}
+
+.privacy-hit-tooltip > code {
+  color: var(--accent);
+}
+
+.privacy-expand-btn {
+  margin: 6px 10px;
+}
+
+.privacy-group > .privacy-note {
+  margin: 4px 12px 10px;
+}
+
+.privacy-unchanged {
+  padding: 9px 12px;
+  border: 1px dashed var(--border-subtle);
+  border-radius: var(--biny-radius-control);
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
+  color: var(--text-secondary);
+  font-size: calc(12px * var(--font-scale, 1));
+}
+
+.privacy-unchanged > summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.privacy-unchanged > summary::-webkit-details-marker {
+  display: none;
+}
+
+.privacy-unchanged-lead {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.privacy-unchanged-lead > svg {
+  transform: rotate(-90deg);
+  transition: transform var(--st-motion-fast) var(--st-ease);
+}
+
+.privacy-unchanged[open] .privacy-unchanged-lead > svg {
+  transform: rotate(0deg);
+}
+
+.privacy-unchanged-size {
+  color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+  font-size: calc(11px * var(--font-scale, 1));
+}
+
+.privacy-unchanged dl {
+  margin: 12px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.privacy-unchanged-field {
+  display: grid;
+  grid-template-columns: minmax(100px, 30%) minmax(0, 1fr);
+  column-gap: 12px;
+  margin-top: 8px;
+}
+
+.privacy-unchanged-field dt {
+  overflow-wrap: anywhere;
+  color: var(--text-tertiary);
+}
+
+.privacy-unchanged-field dd {
+  min-width: 0;
+  margin: 0;
+}
+
+.privacy-unchanged-field pre {
+  margin: 0;
+  max-height: none;
+  overflow: visible;
+}
+
+/* ============================================================
+   6. 响应式与减少动效适配
+   ============================================================ */
+
+@container (max-width: 560px) {
+  .privacy-summary-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 16px;
+  }
+  .privacy-detail {
+    padding: 14px;
+  }
+}
+
+@container (max-width: 480px) {
+  .privacy-hero,
+  .privacy-overview {
+    padding: 14px;
+  }
+  .privacy-flow-layout {
+    grid-template-columns: minmax(0, 102px) minmax(48px, 1fr) minmax(0, 102px);
+    gap: 4px;
+  }
+  .privacy-flow-node {
+    gap: 5px;
+    padding-inline: 3px;
+  }
+  .privacy-flow-node-icon {
+    width: 20px;
+    height: 20px;
+  }
+  .privacy-kind-tags,
+  .privacy-record-provider-icon {
+    display: none;
+  }
+  .privacy-comparison-labels {
+    display: none;
+  }
+  .privacy-comparison.is-compare {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .privacy-comparison.is-compare > .privacy-comparison-pane + .privacy-comparison-pane {
+    border-left: 0;
+    border-top: 1px solid var(--border-subtle);
+  }
+  .privacy-comparison.is-compare > .privacy-comparison-pane::before {
+    display: block;
+    margin-bottom: 6px;
+    color: var(--text-secondary);
+    font-size: calc(10.5px * var(--font-scale, 1));
+    font-weight: 500;
+  }
+  .privacy-comparison.is-compare > .privacy-comparison-pane.is-original::before {
+    content: "这台电脑上的";
+  }
+  .privacy-comparison.is-compare > .privacy-comparison-pane.is-masked::before {
+    content: "厂商看到的样子";
+  }
+  .privacy-unchanged-field {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+    margin-top: 12px;
+  }
+}
+
+@container (max-width: 340px) {
+  .privacy-flow-layout {
+    grid-template-columns: minmax(0, 78px) minmax(44px, 1fr) minmax(0, 78px);
+  }
+  .privacy-flow-node-icon {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .privacy-lens-viewport::after,
+  .privacy-lens-layer,
+  .privacy-lens-divider,
+  .privacy-lens-handle,
+  .privacy-history > button > span,
+  .privacy-record-chevron,
+  .privacy-unchanged-lead > svg {
+    transition: none;
+  }
+  .privacy-flow-middle .is-animated .privacy-flow-thread,
+  .privacy-flow-scan {
+    animation: none;
+  }
+  .privacy-flow-particle {
+    display: none;
+  }
+}

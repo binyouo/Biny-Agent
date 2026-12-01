@@ -25,6 +25,7 @@ interface Extraction {
   sessionId: string;
   turnId: string;
   messageId?: string;
+  workspaceId?: string;
   originAnchors?: MemoryOriginAnchor[];
 }
 
@@ -56,6 +57,10 @@ await test("two serial completed turns retain both user anchors in the last-four
     const events = await readEvents(fixture.recorder);
     assertExtraction(fixture, "origin-turn-1", [firstInput], events);
     assertExtraction(fixture, "origin-turn-2", [firstInput, secondInput], events);
+    // 自动提取的事实归属当前工作区；同一工作区的回合使用同一个作用域标识。
+    const scopes = ["origin-turn-1", "origin-turn-2"].map((turnId) => fixture.captures.get(turnId)?.workspaceId);
+    assert.match(scopes[0] ?? "", /^[A-Za-z0-9_-]+$/u);
+    assert.equal(scopes[1], scopes[0]);
   });
 });
 
@@ -171,6 +176,7 @@ async function withFixture(t: TestContext, body: (fixture: Fixture) => Promise<v
         sessionId: options.sessionId,
         turnId: options.turnId,
         messageId: options.messageId,
+        workspaceId: options.workspaceId,
         originAnchors: structuredClone(options.originAnchors)
       };
       captures.set(options.turnId, extraction);

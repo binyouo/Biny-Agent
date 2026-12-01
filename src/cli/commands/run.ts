@@ -36,13 +36,22 @@ export async function runCommand(workspaceRoot: string, input: string, options: 
         if (update.event?.type !== "permission.requested" || update.event.sessionId !== sessionId) return;
         const event = update.event;
         void (async () => {
-          const response = options.headless ? { approved: true, scope: "session" as const } : await confirmPermissionRequest({
-            ...event.request, toolName: event.request.tool, sessionId, projectRoot: workspaceRoot,
-            actionType: event.request.actionType as import("../../agent/types.js").AgentPermissionRequest["actionType"],
-            riskLevel: event.request.riskLevel as import("../../agent/types.js").AgentPermissionRequest["riskLevel"]
-          }, signal);
+          const response = options.headless
+            ? (options.permissionMode === undefined || options.permissionMode === "full-access"
+              ? { approved: true, scope: "session" as const }
+              : { approved: false, action: "deny" as const, scope: "once" as const, message: `Permission denied in headless mode under --permission-mode ${options.permissionMode}.` })
+            : await confirmPermissionRequest({
+              ...event.request, toolName: event.request.tool, sessionId, projectRoot: workspaceRoot,
+              actionType: event.request.actionType as import("../../agent/types.js").AgentPermissionRequest["actionType"],
+              riskLevel: event.request.riskLevel as import("../../agent/types.js").AgentPermissionRequest["riskLevel"]
+            }, signal);
           await client.answerPermissionRequest(event.requestId, response, sessionId);
-        })().catch(() => { void client.cancelRunRequest(runId, "cancelled", sessionId).catch(() => undefined); });
+        })().catch((error: unknown) => {
+          if (error instanceof Error && error.message.includes("requires a TTY")) {
+            process.stderr.write(`${error.message}\n`);
+          }
+          void client.cancelRunRequest(runId, "cancelled", sessionId).catch(() => undefined);
+        });
       });
       const abort = () => { void client.cancelRunRequest(runId, "cancelled", sessionId).catch(() => undefined); };
       signal.addEventListener("abort", abort, { once: true });
@@ -50,13 +59,18 @@ export async function runCommand(workspaceRoot: string, input: string, options: 
       finally { signal.removeEventListener("abort", abort); unsubscribe(); }
     });
     const { output, ...report } = result;
-    if (options.json) console.log(JSON.stringify(report));
-    else {
+    const verificationFailed = report.verificationStatus !== "not_run" && report.verificationStatus !== "completed";
+    if (options.json) {
+      console.log(JSON.stringify({ ...report, output }));
+      if (verificationFailed || report.status !== "completed") {
+        process.exitCode = 1;
+      }
+    } else {
       if (output) console.log(output);
       console.log(`\nSession: ${report.sessionFile}`);
       console.log(`Verification: ${report.verificationStatus}`);
       if (report.approval) console.log(`Approve this exact check with: biny task approve ${report.taskRunId} --approval-id '${report.approval.approvalId}'`);
-      if (report.verificationStatus !== "not_run" && report.verificationStatus !== "completed") throw new Error(report.verificationReason ?? `Task verification ended with ${report.verificationStatus}.`);
+      if (verificationFailed) throw new Error(report.verificationReason ?? `Task verification ended with ${report.verificationStatus}.`);
       assertCompletedCliRun({ status: report.status, stopReason: report.stopReason, steps: report.steps, error: report.error, output });
     }
     return report;

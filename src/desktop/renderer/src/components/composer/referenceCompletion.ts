@@ -27,7 +27,12 @@ const kindLabels: Record<LocalReferenceKind, string> = {
 
 export function referenceKindLabel(kind: LocalReferenceKind): string { return kindLabels[kind]; }
 
-export function referenceResultSubtitle(result: Pick<LocalReferenceResult, "kind" | "content">): string {
+export function referenceResultName(result: Pick<LocalReferenceResult, "kind" | "label">): string {
+  return result.kind === "file" ? result.label.slice(result.label.lastIndexOf("/") + 1) : result.label;
+}
+
+export function referenceResultSubtitle(result: LocalReferenceResult): string {
+  if (result.kind === "file") return result.label.slice(0, result.label.lastIndexOf("/") + 1) || "项目根目录";
   if (result.kind !== "date") return referenceKindLabel(result.kind);
   try {
     const range = JSON.parse(result.content) as Record<string, unknown>;
@@ -63,11 +68,11 @@ export function findReferenceCompletion(value: string, start: number, end = star
 
 export function suggestReferenceKinds(value: string): LocalReferenceKind[] {
   const prefix = value.trim().toLocaleLowerCase();
-  if (!prefix) return ["tool", "task", "cron", "plan"];
+  if (!prefix) return [];
   return [...new Set(Object.entries(kinds).filter(([alias]) => alias.startsWith(prefix)).map(([, kind]) => kind))];
 }
 
-export interface DraftReferenceToken { start: number; end: number; label: string; uri: string; kind: LocalReferenceKind }
+export interface DraftReferenceToken { start: number; end: number; label: string; uri: string; kind: LocalReferenceKind; projectId?: string }
 export interface ReferenceDraft { value: string; tokens: DraftReferenceToken[] }
 export interface ReferenceDraftTransition { before: ReferenceDraft; after: ReferenceDraft }
 
@@ -90,7 +95,7 @@ function uniqueLabel(label: string, uri: string, tokens: readonly DraftReference
 }
 
 /** 草稿只保留短标签和独立身份；发送正文由 materializeDraftReferences 生成。 */
-export function insertDraftReference(value: string, completion: ReferenceCompletion, result: Pick<LocalReferenceResult, "kind" | "label" | "uri">,
+export function insertDraftReference(value: string, completion: ReferenceCompletion, result: Pick<LocalReferenceResult, "kind" | "label" | "uri" | "projectId">,
   tokens: readonly DraftReferenceToken[]): { value: string; cursor: number; tokens: DraftReferenceToken[] } {
   if (!/^biny:\/\/[^\s()]+$/u.test(result.uri)) throw new Error("Invalid reference completion.");
   const candidate = result.label.replace(/[\]\r\n]/gu, " ").replace(/\s+/gu, " ").trim();
@@ -104,7 +109,7 @@ export function insertDraftReference(value: string, completion: ReferenceComplet
   const retained = reconcileDraftReferenceChange(value, next, active);
   const start = completion.start;
   return { value: next, cursor: start + text.length + spacer.length,
-    tokens: [...retained, { start, end: start + text.length, label, uri: result.uri, kind: result.kind }]
+    tokens: [...retained, { start, end: start + text.length, label, uri: result.uri, kind: result.kind, projectId: result.projectId }]
       .sort((left, right) => left.start - right.start) };
 }
 
@@ -190,13 +195,16 @@ export function referenceDraftDeletion(value: string, start: number, end: number
 }
 
 export function referenceKeyAction(
-  event: Pick<KeyboardEvent, "key" | "keyCode" | "isComposing" | "shiftKey">,
+  event: Pick<KeyboardEvent, "key" | "keyCode" | "isComposing" | "shiftKey"> & Partial<Pick<KeyboardEvent, "metaKey" | "ctrlKey" | "altKey">>,
   composing: boolean, open: boolean, count: number
-): "native" | "dismiss" | "previous" | "next" | "choose" {
+): "native" | "consume" | "dismiss" | "previous" | "next" | "choose" {
   if (composing || event.isComposing || event.keyCode === 229 || !open) return "native";
   if (event.key === "Escape") return "dismiss";
-  if (count > 0 && event.key === "ArrowDown") return "next";
-  if (count > 0 && event.key === "ArrowUp") return "previous";
+  if (event.metaKey || event.ctrlKey || event.altKey) return "native";
+  // 0 匹配时不再吞掉 Enter，允许按回车正常发送普通带 @ 的文本（如 @ts-expect-error）。
+  if (!count && !event.shiftKey && event.key === "Enter") return "native";
+  if (count > 0 && !event.shiftKey && event.key === "ArrowDown") return "next";
+  if (count > 0 && !event.shiftKey && event.key === "ArrowUp") return "previous";
   if (count > 0 && !event.shiftKey && (event.key === "Enter" || event.key === "Tab")) return "choose";
   return "native";
 }

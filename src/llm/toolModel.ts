@@ -1,4 +1,5 @@
 /** 后台文本任务共用的工具模型：显式选择优先，否则从已配置且可用的模型中自动选择。 */
+import { anthropicVersionedBaseUrl, mergeProviderHeaders, normalizeBaseUrl, providerAuthHeaders } from "../ai/providerRules.js";
 import type { AgentModel } from "../agent/core/types.js";
 import type { AgentConfig, ModelAliasConfig } from "../config/schema.js";
 import { createHash } from "node:crypto";
@@ -52,18 +53,14 @@ export function resolveToolModelCandidates(config: AgentConfig, credentials?: Pr
       const { provider, model } = resolved;
       const apiKey = provider.config.apiKey
         ?? process.env[provider.config.apiKeyEnv ?? provider.definition.apiKeyEnv ?? ""];
-      const { apiBackend } = resolveProviderRequestRoute(model, provider.config, provider.definition);
-      const anthropic = apiBackend === "anthropic_messages" || provider.config.type === "anthropic" || provider.config.type === "claude-subscription";
-      const authHeader = anthropic && provider.config.authMode !== "oauth-bearer" ? "x-api-key"
-        : apiBackend === "google_generative_ai" || provider.config.type === "google-native" ? "x-goog-api-key" : "Authorization";
+      // 失败域按真实请求的端点与鉴权头计算，规则与对话请求一致（见 ai/providerRules.ts）。
+      const { wire } = resolveProviderRequestRoute(model, provider.config, provider.definition);
       const headers = new Headers({
-        ...(apiKey === undefined ? {} : { [authHeader]: authHeader === "Authorization" ? `Bearer ${apiKey}` : apiKey }),
         ...(provider.config.type === "openai-codex" ? openAiCodexHeaders(apiKey) : {}),
-        ...provider.config.headers,
-        ...model.headers
+        ...mergeProviderHeaders([provider.config.headers, model.headers], providerAuthHeaders(wire, provider.config.authMode, apiKey))
       });
-      const baseUrl = (model.baseUrl ?? provider.config.baseUrl ?? provider.definition.baseUrl!).replace(/\/$/u, "");
-      const endpoint = new URL(anthropic && baseUrl === "https://api.anthropic.com" ? `${baseUrl}/v1` : baseUrl);
+      const baseUrl = normalizeBaseUrl(model.baseUrl ?? provider.config.baseUrl ?? provider.definition.baseUrl!);
+      const endpoint = new URL(wire === "anthropic" ? anthropicVersionedBaseUrl(baseUrl) : baseUrl);
       endpoint.hash = "";
       const failureDomain = createHash("sha256").update(JSON.stringify({
         endpoint: endpoint.toString(),

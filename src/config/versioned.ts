@@ -53,7 +53,7 @@ export async function withGlobalConfigWriteLock<T>(root: string, operation: () =
   return await withLocalFileWriteLock(root, ".config.write.lock", operation);
 }
 
-function stableJson(value: unknown): string {
+export function stableJson(value: unknown): string {
   // 与 JSON.stringify 的持久化语义保持一致：对象里的 undefined 键会消失，数组槽位则为
   // null。否则构造候选时显式传入可选 undefined 会产生一个永远无法从磁盘复读的 revision。
   if (Array.isArray(value)) return `[${value.map((item) => stableJson(item === undefined ? null : item)).join(",")}]`;

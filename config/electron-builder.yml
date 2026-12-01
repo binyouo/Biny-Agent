@@ -61,4 +61,8 @@ nsis:
 dmg:
   title: Biny ${version}
 artifactName: Biny-${version}-${arch}.${ext}
+protocols:
+  - name: Biny
+    schemes:
+      - biny
 npmRebuild: false

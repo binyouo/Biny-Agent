@@ -8,6 +8,7 @@ import { createAnthropic } from "@ai-sdk/anthropic";
 import { createGoogleGenerativeAI } from "@ai-sdk/google";
 import { createOpenAI } from "@ai-sdk/openai";
 import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
+import { anthropicVersionedBaseUrl, wireForApiBackend } from "../ai/providerRules.js";
 import { withCompatibleToolMetadata } from "./compatibleToolMetadata.js";
 import type { LanguageModelV4 } from "@ai-sdk/provider";
 import type { ModelApiBackend, ModelCompatibility, ProviderConfig } from "../config/schema.js";
@@ -31,10 +32,9 @@ export interface VercelModelInput {
   privacy?: Omit<PrivacyFetchContext, "provider" | "model">;
 }
 
-export function vercelWireProtocol(input: Pick<VercelModelInput, "api" | "providerType">) {
-  return input.api === "anthropic_messages" || input.providerType === "anthropic" || input.providerType === "claude-subscription" ? "anthropic"
-    : input.api === "google_generative_ai" || input.providerType === "google-native" ? "gemini"
-      : input.api === "responses" ? "responses" : "chat";
+/** 请求形状只由 apiBackend 决定（见 ai/providerRules.ts），类型名不再强制协议。 */
+export function vercelWireProtocol(input: Pick<VercelModelInput, "api">) {
+  return wireForApiBackend(input.api);
 }
 
 export function createVercelLanguageModel(input: VercelModelInput): LanguageModelV4 {
@@ -59,9 +59,10 @@ export function createVercelLanguageModel(input: VercelModelInput): LanguageMode
   };
   if (protocol === "anthropic") {
     const provider = createAnthropic({
-      baseURL: input.baseUrl,
-      apiKey: input.authMode === "oauth-bearer" ? undefined : input.apiKey,
-      authToken: input.authMode === "oauth-bearer" ? input.apiKey : undefined,
+      baseURL: anthropicVersionedBaseUrl(input.baseUrl),
+      // 静态令牌与登录令牌都走 Authorization: Bearer；API Key 走 x-api-key。
+      apiKey: bearerAuth(input.authMode) ? undefined : input.apiKey,
+      authToken: bearerAuth(input.authMode) ? input.apiKey : undefined,
       headers: input.headers,
       fetch: fetcher,
       name: input.providerAlias
@@ -117,4 +118,8 @@ export function createVercelLanguageModel(input: VercelModelInput): LanguageMode
     input.providerType === "gemini" ? withCompatibleToolMetadata(model) : model,
     input.supportsVision
   );
+}
+
+function bearerAuth(authMode: VercelModelInput["authMode"]): boolean {
+  return authMode === "oauth-bearer" || authMode === "bearer";
 }

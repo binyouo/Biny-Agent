@@ -31,7 +31,7 @@ function workspace(id: string): DesktopWorkspaceSnapshot {
     models, pickerModels: models, selectedModel: info("alpha"), connections: [] };
 }
 function documentFor(id: string, sessionId = `session-${id}`, recovery = false): DesktopSessionDocument {
-  return { recovery: recovery ? { canContinue: true, message: "Inert paused task" } : undefined, session: session(id, sessionId), events: [{ type: "user_message", content: `Discuss ${id}` }], liveEvents: [] };
+  return { recovery: recovery ? { canContinue: true, message: "Inert paused task", paused: true } : undefined, session: session(id, sessionId), events: [{ type: "user_message", content: `Discuss ${id}` }], liveEvents: [] };
 }
 let frameHost: { request(callback: FrameRequestCallback): number; cancel(id: number): void } | undefined;
 let nextFrame = 0;
@@ -196,8 +196,7 @@ async function fixture(t: TestContext) {
     async choose(alias: string) {
       const trigger = document.querySelector<HTMLButtonElement>('.biny-model-pill[data-composer-menu="model"]')!;
       if (trigger.getAttribute("aria-expanded") !== "true") await React.act(async () => trigger.click());
-      await click('.model-picker-entry[data-section="model"]');
-      const option = [...document.querySelectorAll<HTMLButtonElement>('.model-picker-submenu-option')].find(button => button.textContent === alias);
+      const option = [...document.querySelectorAll<HTMLButtonElement>('.model-picker-option')].find(button => button.textContent === alias);
       assert.ok(option, `model ${alias} is rendered`); await React.act(async () => option.click());
     },
     async type(text: string) {

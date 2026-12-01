@@ -1,4 +1,5 @@
 /** Pure factory wiring and signature projection only; no product imports or SDK/network execution. */
+import { anthropicVersionedBaseUrl, wireForApiBackend } from "../src/ai/providerRules.js";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -26,8 +27,8 @@ function declarations(file: string, names: readonly string[]): string {
 }
 const factoryFile = path.join(factoryRoot, "src/llm/vercelModel.ts");
 const createModel = declarations(factoryFile, ["createVercelLanguageModel"]);
-const factoryCode = /\bvercelWireProtocol\s*\(/u.test(createModel)
-  ? declarations(factoryFile, ["vercelWireProtocol"]) + "\n" + createModel : createModel;
+const helpers = ["vercelWireProtocol", "bearerAuth"].filter(name => new RegExp(`\\b${name}\\s*\\(`, "u").test(createModel));
+const factoryCode = helpers.length ? declarations(factoryFile, helpers) + "\n" + createModel : createModel;
 const signatureCode = declarations(path.join(root, "src/llm/compatibleToolMetadata.ts"), ["withCompatibleToolMetadata", "projectCompatibleToolMetadata"]);
 function evaluate<T>(code: string, bindings: Record<string, unknown>): T {
   const emitted = ts.transpileModule(code, {
@@ -71,7 +72,9 @@ function fixture(input: Input) {
       constructions.push({ wrapper: "images", inner: model.kind, supportsVision });
       return { ...model, kind: "images" };
     },
-    createPrivacyFetch() { throw new Error("outside this factory-composition fixture"); }
+    createPrivacyFetch() { throw new Error("outside this factory-composition fixture"); },
+    // 请求形状与 Anthropic 版本段是统一规则里的纯函数，直接使用实际实现。
+    wireForApiBackend, anthropicVersionedBaseUrl
   });
   const resolved = factory({ providerAlias: "renamed-gemini", api: "chat_completions", modelId: "synthetic-model", supportsReasoning: false,
     baseUrl: "https://fixture.invalid/v1", apiKey: undefined, authMode: "api-key", headers: { "user-agent": "fixture" },

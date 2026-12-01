@@ -157,7 +157,6 @@ test("field focus rings stay neutral in light mode and use a faint accent in dar
   assert.equal(declaration(theme, ":root", "--field-focus-ring"), "light-dark(color-mix(in srgb, var(--border-strong) 40%, transparent), color-mix(in srgb, var(--accent) 10%, transparent))");
   assert.equal(declaration(desktop, ".desktop-settings-dialog", "--st-field-ring"), "var(--field-focus-ring)");
   for (const selector of [
-    ".biny-workspace-context-create > input:focus",
     ".biny-queued-message-row > textarea:focus",
     ".biny-mcp-search:focus-within",
     ".biny-mcp-field input:not(.settings-field):focus",
@@ -192,11 +191,15 @@ test("search, preference and dialog fields use inset rings without offset outlin
   assert.equal(declaration(desktop, ".desktop-dialog-content .astryx-text-input input:focus-visible", "outline"), "none");
 });
 
+// 快捷键下拉改为共用设置字段外观：中性边框与半透明焦点环来自 .settings-field；
+// 不能再单独设 appearance，否则会退回系统原生弹出菜单，与其它设置下拉不一致。
 test("Appshot shortcut select keeps its neutral border with a translucent keyboard focus ring", () => {
-  assert.equal(declaration(desktop, ".appshot-settings .appshot-select select", "border"), "1px solid var(--border-subtle)");
-  assert.equal(declaration(desktop, ".appshot-settings .appshot-select select:focus-visible", "border-color"), undefined);
-  assert.equal(declaration(desktop, ".appshot-settings .appshot-select select:focus-visible", "box-shadow"), "inset 0 0 0 1px var(--field-focus-ring)");
-  assert.equal(declaration(desktop, ".appshot-settings .appshot-select select:focus-visible", "outline"), "none");
+  assert.match(read("components/settings/SettingsAppshots.tsx"), /<NativeSelect className="settings-field"\s+aria-labelledby="appshot-hotkey-label"/u);
+  assert.equal(declaration(desktop, ".settings-field", "border"), "1px solid var(--st-field-border)");
+  assert.equal(declaration(desktop, ".settings-field:focus-visible", "box-shadow"), "inset 0 0 0 1px var(--st-field-ring)");
+  assert.equal(declaration(desktop, ".settings-field:focus-visible", "outline"), "none");
+  assert.equal(declaration(desktop, ".appshot-settings .appshot-select select", "appearance"), undefined);
+  assert.equal(declaration(desktop, ".appshot-settings .appshot-select select", "border"), undefined);
 });
 
 test("client chat input has no outer shadow on its actual composer surface", () => {

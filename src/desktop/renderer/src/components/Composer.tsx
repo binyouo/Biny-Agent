@@ -11,7 +11,7 @@ import type { ModelRuntimeInfo } from "../../../../llm/ModelManager.js";
 import type { AgentCapabilitySelection } from "../../../../agent/capabilitySelection.js";
 import type { ModelChoice } from "../../../../llm/ModelManager.js";
 import { modelThinkingSelections, thinkingSelectionForModel, type ThinkingSelection } from "../../../../llm/modelThinking.js";
-import type { DesktopAttachment, DesktopModelConnection, DesktopCapabilityDefaults, DesktopProject, DesktopSessionDocument, DesktopSkillCatalogEntry, DesktopToolCatalogEntry } from "../../../protocol.js";
+import type { DesktopAttachment, DesktopBackgroundProcessOutputOptions, DesktopBackgroundProcessOutputResult, DesktopModelConnection, DesktopCapabilityDefaults, DesktopProject, DesktopSessionDocument, DesktopSkillCatalogEntry, DesktopToolCatalogEntry } from "../../../protocol.js";
 import { DESKTOP_SLASH_COMMANDS } from "../../../protocol.js";
 import { catalogForConnection } from "../providerCatalog.js";
 import { formatContextUsage, type ContextUsage } from "../usagePresentation.js";
@@ -19,22 +19,23 @@ import { AttachmentList } from "./composer/AttachmentList.js";
 import type { PendingAttachment } from "./composer/AttachmentList.js";
 import { ComposerActionButton } from "./composer/ComposerActionButton.js";
 import { CapabilitiesMenu } from "./composer/CapabilitiesMenu.js";
-import { explicitCapabilityCount } from "./composer/capabilitySelectionView.js";
+import { capabilitySelectionBadge } from "./composer/capabilitySelectionView.js";
 import { ModelPickerMenu } from "./composer/ModelPickerMenu.js";
 import { thinkingLabel } from "./composer/composerLabels.js";
 import { Icon } from "./Icon.js";
 import { ProviderBrandGlyph } from "./ProviderBrandGlyph.js";
 import { ProviderBrandIcon } from "./ProviderBrandIcon.js";
-import { resolveProviderIconId } from "../providerIconIds.js";
+import { modelFamilyIconId, resolveProviderIconId } from "../providerIconIds.js";
 import { isResumeInput } from "./composer/resumeInput.js";
 import { SendOrStopButton } from "./composer/SendOrStopButton.js";
 import { PromptInput } from "./composer/PromptInput.js";
 import { desktopCommandAllowsNoModel } from "./composer/desktopSlashCommands.js";
 import { insertDraftReference, materializeDraftReferences, normalizeDraftReferences, reconcileDraftReferenceChange,
   referenceDraftHistoryStep, type ReferenceDraft, type ReferenceDraftTransition } from "./composer/referenceCompletion.js";
-import type { QueuedRunMessageSnapshot } from "../../../../runtime/agentEvents.js";
+import type { BackgroundProcessSnapshot, QueuedRunMessageSnapshot } from "../../../../runtime/agentEvents.js";
 import { ComposerDraftState } from "./composer/composerDraft.js";
 import { QueuedMessages } from "./composer/QueuedMessages.js";
+import { BackgroundTasksBar } from "./composer/BackgroundTasksBar.js";
 
 export type ComposerMemoryState = "unknown" | "enabled" | "disabled";
 
@@ -71,7 +72,12 @@ interface ComposerProps {
   recovery?: DesktopSessionDocument["recovery"];
   onResume(): Promise<void>;
   runtimeBusy: boolean;
+  activeRunId?: string;
   queuedMessages: readonly QueuedRunMessageSnapshot[];
+  backgroundProcesses?: readonly BackgroundProcessSnapshot[];
+  onReadBackgroundProcessOutput?(processId: string, options?: DesktopBackgroundProcessOutputOptions): Promise<DesktopBackgroundProcessOutputResult>;
+  onStopBackgroundProcess?(processId: string): Promise<BackgroundProcessSnapshot>;
+  onOpenExternal?(url: string): void;
   resourceState?: "loading" | "ready" | "degraded";
   resourceRevision?: number;
   skillWarnings?: string[];
@@ -83,7 +89,7 @@ interface ComposerProps {
   skills: DesktopSkillCatalogEntry[];
   toolCatalog: DesktopToolCatalogEntry[];
   onPrepare?(): Promise<void>;
-  onSend(input: string, attachments: DesktopAttachment[], delivery?: "steer" | "queue", idempotencyKey?: string, capabilitySelection?: AgentCapabilitySelection, fastMode?: boolean): Promise<void>;
+  onSend(input: string, attachments: DesktopAttachment[], delivery?: "steer" | "queue", idempotencyKey?: string, capabilitySelection?: AgentCapabilitySelection, fastMode?: boolean, expectedRunId?: string): Promise<void>;
   onMutateQueuedMessage(action: "update" | "remove" | "move" | "steer" | "send-all", mutation?: { messageId?: string; input?: string; targetMessageId?: string; placeAfter?: boolean }): Promise<void>;
   /** 正在编辑的历史消息；nonce 变化时把 value 回填进输入框并聚焦。 */
   editingMessage?: { nonce: number; value: string };
@@ -98,9 +104,11 @@ interface ComposerProps {
   onSaveAttachment(file: File): Promise<DesktopAttachment>;
   /** 打开 MCP 设置页（能力菜单的 MCP 区跳转入口）。 */
   onOpenMcpSettings?(): void;
+  /** 打开模型供应商设置页（未配置模型时的直达引导）。 */
+  onOpenModelSettings?(): void;
   /** 重新拉取工具目录与技能目录（能力菜单的刷新入口）。 */
   onRefreshCatalog?(): void;
-  onInspectReference?(reference: LocalReferenceResult): void;
+  onInspectReference?(reference: Pick<LocalReferenceResult, "projectId" | "uri">): void;
   onWarning(message: string): void;
   onSubmitError(message: string): void;
 }
@@ -136,11 +144,16 @@ export const Composer = memo(function Composer({
   memoryToggleDisabled,
   memoryToggleDisabledReason,
   running,
-  runtimeBusy,
+  runtimeBusy: _runtimeBusy,
+  activeRunId,
   compacting = false,
   recovery,
   onResume,
   queuedMessages,
+  backgroundProcesses,
+  onReadBackgroundProcessOutput,
+  onStopBackgroundProcess,
+  onOpenExternal,
   resourceState,
   resourceRevision,
   skillWarnings,
@@ -164,17 +177,14 @@ export const Composer = memo(function Composer({
   onSwitchModel,
   onSaveAttachment,
   onOpenMcpSettings,
+  onOpenModelSettings,
   onRefreshCatalog,
   onInspectReference,
   onWarning,
   externalAgent = false,
   onSubmitError
 }: ComposerProps): React.JSX.Element {
-  const [draftState] = useState(() => {
-    let state = drafts.get(draftKey);
-    if (!state) { state = new ComposerDraftState(); drafts.set(draftKey, state); }
-    return state;
-  });
+  const [draftState] = useState(() => ComposerDraftState.forKey(drafts, draftKey));
   const snapshot = useSyncExternalStore(draftState.subscribe, draftState.getSnapshot, draftState.getSnapshot);
   const [editDraft, setEditDraft] = useState<ReferenceDraft>({ value: "", tokens: [] });
   const editDraftRef = useRef(editDraft);
@@ -227,6 +237,7 @@ export const Composer = memo(function Composer({
   const [stopPending, setStopPending] = useState(false);
   const [optimisticModel, setOptimisticModel] = useState<PendingModelSelection>();
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const lastQueuedRef = useRef<HTMLButtonElement>(null);
   const cancelReferenceFocusRef = useRef<(() => void) | undefined>(undefined);
   // 新编辑目标与卸载都终止旧输入目标的下一帧副作用。
   useLayoutEffect(() => () => cancelReferenceFocusRef.current?.(), [editingMessage?.nonce]);
@@ -328,7 +339,9 @@ export const Composer = memo(function Composer({
       if (!isInsideOpenMenu(event.target)) setMenu(null);
     };
     const escape = (event: KeyboardEvent): void => {
-      if (event.key !== "Escape") return;
+      if (event.key !== "Escape" || event.isComposing) return;
+      event.preventDefault();
+      event.stopPropagation();
       setMenu(null);
       const anchor = menu === "capabilities" ? capabilityAnchorRef : modelAnchorRef;
       anchor.current?.querySelector<HTMLButtonElement>("button")?.focus();
@@ -368,14 +381,18 @@ export const Composer = memo(function Composer({
     const draft = suggestion === undefined ? originalDraft : { value: suggestion, tokens: [] };
     const sentAttachments = suggestion === undefined ? attachments : [];
     const value = materializeDraftReferences(draft.value, draft.tokens).trim() || (sentAttachments.length ? "请分析这些附件。" : "");
-    const resume = suggestion === undefined && Boolean(recovery) && !running && !editing && isResumeInput(draft.value, attachments.length + pendingAttachments.length);
+    const resume = suggestion === undefined && recovery?.paused === true && !running && !editing && isResumeInput(draft.value, attachments.length + pendingAttachments.length);
     if (!project || (!value && !resume) || busy || submitFlightRef.current || sessionWriterConflict
       || (modelSetupRequired && (editing || !desktopCommandAllowsNoModel(value))) || memoryToggleBusy || pendingAttachments.length) return;
-    // 编辑模式：提交直接走「替换原消息并重新生成」，不携带附件，也不走模型切换/斜杠命令链路。
+    // 编辑模式：提交直接走「替换原消息并重新生成」，不携带附件，也不走斜杠命令链路。
     if (editing) {
       submitFlightRef.current = true;
       setBusy(true);
       try {
+        const pendingModelSwitch = modelSwitchPromiseRef.current;
+        if (pendingModelSwitch) {
+          try { await pendingModelSwitch; } catch { return; }
+        }
         await onPrepare?.();
         if (!mounted.current || isSubmissionCurrent?.() === false || editingMessageRef.current !== editingMessage) return;
         clearHistory();
@@ -428,7 +445,7 @@ export const Composer = memo(function Composer({
         onWarning("准备期间草稿已更新，内容已保留，请重新发送。");
         return;
       }
-      if (!resume && slashCommand && (value === slashCommand.name || slashCommand.acceptsArgs)) {
+      if (!resume && slashCommand && (value === slashCommand.name || slashCommand.acceptsArgs && slashName !== "/compare")) {
         await runSlash(value, suggestion === undefined);
         return;
       }
@@ -449,7 +466,11 @@ export const Composer = memo(function Composer({
           if (!recovery?.canContinue) throw new Error(recovery?.message ?? "当前任务无法继续。");
           await onResume();
         } else {
-          await onSend(value, sentAttachments, delivery, globalThis.crypto.randomUUID(), capabilitySelection, fastMode);
+          await onSend(value, sentAttachments, delivery ?? (running ? "queue" : undefined), globalThis.crypto.randomUUID(), capabilitySelection, fastMode, delivery === "steer" ? activeRunId : undefined);
+          // 能力选择文案声明“本条消息生效”，发送成功后自动恢复默认值，避免续轮静默保持禁用。
+          if (mounted.current) {
+            setCapabilitySelection(selectionFromDefaults({ tools: defaultToolSelection, skills: defaultSkillSelection }));
+          }
         }
       } catch (submitError) {
         if (suggestion === undefined) draftState.update({ draft: originalDraft, attachments, history: sentHistory });
@@ -476,17 +497,32 @@ export const Composer = memo(function Composer({
         ...pendingAttachments.map((attachment) => `${attachment.name}:${String(attachment.size)}:${attachment.mimeType}`)
       ]);
       const incoming: File[] = [];
+      const skippedReasons: string[] = [];
       for (const file of files) {
-        if (file.size > MAX_ATTACHMENT_BYTES) throw new Error(`${file.name} 超过 50 MB。`);
+        if (file.size > MAX_ATTACHMENT_BYTES) {
+          skippedReasons.push(`${file.name} 超过 50 MB`);
+          continue;
+        }
         const key = `${file.name}:${String(file.size)}:${file.type}`;
         if (existing.has(key) || incoming.some((item) => `${item.name}:${String(item.size)}:${item.type}` === key)) {
-          throw new Error(`${file.name} 已经添加。`);
+          skippedReasons.push(`${file.name} 已经添加`);
+          continue;
         }
         incoming.push(file);
       }
-      if (attachments.length + pendingAttachments.length + incoming.length > MAX_COMPOSER_ATTACHMENTS) {
+      if (!incoming.length) {
+        if (skippedReasons.length) throw new Error(`${skippedReasons.join("；")}。`);
+        return;
+      }
+      const remainingSlots = MAX_COMPOSER_ATTACHMENTS - attachments.length - pendingAttachments.length;
+      if (remainingSlots <= 0) {
         throw new Error(`最多添加 ${String(MAX_COMPOSER_ATTACHMENTS)} 个附件。`);
       }
+      if (incoming.length > remainingSlots) {
+        skippedReasons.push(`最多添加 ${String(MAX_COMPOSER_ATTACHMENTS)} 个附件，已跳过超出部分`);
+        incoming.splice(remainingSlots);
+      }
+      if (skippedReasons.length) onWarning(`${skippedReasons.join("；")}。`);
       const uploadItems = incoming.map((file) => ({
         file,
         pending: {
@@ -592,7 +628,8 @@ export const Composer = memo(function Composer({
   const chooseModel = (alias: string): void => {
     const nextModel = models.find((model) => model.alias === alias);
     if (!nextModel) return;
-    const nextThinking = nextModel.efforts.length ? nextModel.defaultThinking : "off";
+    // 切换模型保留当前档位；新模型不支持时降到它支持的最近较低档。
+    const nextThinking = thinkingSelectionForModel(currentThinking ?? runtimeThinking, nextModel) ?? "off";
     // 选中模型后保留模型设置面板，用户可以继续悬停“推理强度”选择档位。
     startModelSwitch(alias, nextThinking);
   };
@@ -603,10 +640,11 @@ export const Composer = memo(function Composer({
     isEnabled: Boolean(usage),
     placement: "above"
   });
+  // 上传附件、压缩或提交（含编辑提交）期间禁用输入框，避免重复提交或在写入前丢字。
   const inputDisabled = sessionWriterConflict || busy;
   const attachmentCount = attachments.length + pendingAttachments.length;
   const hasDraft = Boolean(input.trim() || attachments.length);
-  const resumeAction = Boolean(recovery) && !running && !editing && isResumeInput(input, attachmentCount);
+  const resumeAction = recovery?.paused === true && !running && !editing && isResumeInput(input, attachmentCount);
   const modelConnectionRequired = modelSetupRequired && (editing || !desktopCommandAllowsNoModel(input));
   const sendDisabled = (externalAgent && (running || editing || attachmentCount > 0 || resumeAction)) || (resumeAction && !recovery?.canContinue) || memoryToggleBusy
     || (!hasDraft && !resumeAction) || !project || sessionWriterConflict || modelConnectionRequired || busy || pendingAttachments.length > 0;
@@ -630,7 +668,12 @@ export const Composer = memo(function Composer({
           : !resumeAction && !input.trim() && !attachments.length
             ? "输入消息或添加附件后发送。"
             : undefined;
-  const placeholder = externalAgent && running ? "等待 Agent 完成，可先撰写下一条消息…" : running ? "补充要求…" : "输入消息…";
+  const placeholder = externalAgent && running
+    ? "等待 Agent 完成，可先撰写下一条消息…"
+    : resumeAction && recovery?.canContinue
+      ? "任务已暂停 · 按 Enter 继续，或输入新指令…"
+      : running ? "输入下一条消息…" : "输入消息…";
+  const capabilityBadge = capabilitySelectionBadge(capabilitySelection, capabilityDefaults);
   const modelSwitchPending = Boolean(optimisticModel);
   const modelSwitchDisabled = !project || sessionWriterConflict || busy;
   const modelSwitchDisabledReason = !project
@@ -678,13 +721,14 @@ export const Composer = memo(function Composer({
       {editing ? (
         <div className="composer-edit-banner" role="status">
           <Icon name="edit" size={13} />
-          <span>编辑消息 · 发送后重新生成回复</span>
+          <span>编辑消息{editingMessage?.value ? `「${editingMessage.value.replace(/\s+/gu, " ").trim().slice(0, 28)}${editingMessage.value.trim().length > 28 ? "…" : ""}」` : ""} · 发送后重新生成回复</span>
           <button
             aria-label="取消编辑"
             onClick={() => {
               onCancelEdit();
+              inputRef.current?.focus();
             }}
-            title="取消编辑"
+            title="取消编辑（Esc）"
             type="button"
           >
             <Icon name="close" size={13} />
@@ -692,9 +736,11 @@ export const Composer = memo(function Composer({
         </div>
       ) : null}
       <QueuedMessages
+        lastQueuedRef={lastQueuedRef}
+        onReturnToDraft={() => inputRef.current?.focus()}
         messages={queuedMessages}
         running={running}
-        onError={onSubmitError}
+        onError={onWarning}
         onMove={async (messageId, targetMessageId, placeAfter) => await onMutateQueuedMessage("move", { messageId, targetMessageId, placeAfter })}
         onRemove={async (messageId) => await onMutateQueuedMessage("remove", { messageId })}
         onSteer={async (messageId) => await onMutateQueuedMessage("steer", { messageId })}
@@ -728,6 +774,9 @@ export const Composer = memo(function Composer({
           onInspectReference={onInspectReference}
           referenceTokens={referenceTokens}
           onSubmit={() => void submit()}
+          onSteer={running && !editing ? () => { if (!externalAgent && !sendDisabled) void submit("steer"); } : undefined}
+          onEditLastQueued={!inputDisabled && !editing && !attachmentCount && queuedMessages.length ? () => lastQueuedRef.current?.click() : undefined}
+          onCancelEdit={editing ? onCancelEdit : undefined}
           onFiles={(files) => void addFiles(files)}
           disabled={inputDisabled}
           placeholder={placeholder}
@@ -759,23 +808,23 @@ export const Composer = memo(function Composer({
             </div>
             <div className="composer-menu-anchor" ref={capabilityAnchorRef}>
               <ComposerActionButton
-                active={menu === "capabilities"}
+                active={menu === "capabilities" || Boolean(capabilityBadge)}
                 aria-expanded={menu === "capabilities"}
                 aria-haspopup="dialog"
                 className="biny-capabilities-pill"
                 data-composer-menu="capabilities"
                 disabled={capabilitySwitchDisabled}
                 disabledReason={capabilitySwitchDisabledReason}
-                label={resourceState === "degraded" ? "工具与技能，部分能力不可用" : "工具与技能"}
+                label={resourceState === "degraded" ? "工具与技能，部分能力不可用" : capabilityBadge ? `工具与技能（本条消息：${capabilityBadge}）` : "工具与技能"}
                 onClick={() => setMenu(menu === "capabilities" ? null : "capabilities")}
-                tooltip={menu === "capabilities" ? undefined : running ? "工具与技能选择用于后续回合" : resourceState === "degraded" ? "部分能力不可用，点击查看" : "工具与技能"}
+                tooltip={menu === "capabilities" ? undefined : running ? "工具与技能选择用于后续回合" : resourceState === "degraded" ? "部分能力不可用，点击查看" : capabilityBadge ? `本条消息能力覆盖：${capabilityBadge}` : "工具与技能"}
               >
                 <span className="capabilities-trigger-icon">
                   <Icon name="sliders" size={15} />
                   {resourceState === "degraded" ? <span className="capabilities-status-dot" /> : null}
                 </span>
-                {/* 有显式选择时展示数量，auto / all 不计数，保持图标简洁。 */}
-                {explicitCapabilityCount(capabilitySelection) > 0 ? <span className="biny-capabilities-count">{explicitCapabilityCount(capabilitySelection)}</span> : null}
+                {/* 偏离默认选择（含不使用、全部或手动指定）时显示清晰角标。 */}
+                {capabilityBadge ? <span className="biny-capabilities-count">{capabilityBadge}</span> : null}
               </ComposerActionButton>
               <CapabilitiesMenu
                 key={project?.id}
@@ -814,7 +863,7 @@ export const Composer = memo(function Composer({
                     <ProviderBrandIcon
                       className="provider-logo"
                       fallback={<ProviderBrandGlyph type={selectedModelCatalog?.iconTone ?? selectedModel.providerType} />}
-                      iconId={resolveProviderIconId(connections?.find((connection) => connection.providerAlias === selectedModel.provider)?.icon, selectedModelCatalog?.id)}
+                      iconId={resolveProviderIconId(connections?.find((connection) => connection.providerAlias === selectedModel.provider)?.icon, selectedModelCatalog?.id) ?? modelFamilyIconId(selectedModel.model)}
                     />
                   </span>
                 ) : null}
@@ -825,10 +874,10 @@ export const Composer = memo(function Composer({
               <ModelPickerMenu
                 anchorRef={modelAnchorRef}
                 currentAlias={currentAlias}
-                currentModelName={modelName}
                 currentThinking={currentThinking}
                 models={models}
                 onClose={() => setMenu(null)}
+                onOpenModelSettings={onOpenModelSettings}
                 onSelectModel={chooseModel}
                 onSelectThinking={(thinking) => {
                   setMenu(null);
@@ -843,7 +892,8 @@ export const Composer = memo(function Composer({
                 aria-pressed={fastMode}
                 className="biny-model-pill"
                 data-fast-mode={fastMode ? "enabled" : "disabled"}
-                disabled={running || runtimeBusy || modelSwitchPending}
+                disabled={running || compacting || modelSwitchPending}
+                disabledReason={running ? "当前回合正在运行，结束后可切换快速档位。" : compacting ? "正在压缩上下文，请稍候。" : modelSwitchPending ? "正在切换模型，请稍候。" : undefined}
                 active={fastMode}
                 label="快速"
                 onClick={() => onChangeFastMode(!fastMode)}
@@ -921,11 +971,11 @@ export const Composer = memo(function Composer({
             <SendOrStopButton
               resume={resumeAction}
               resumePending={resumeAction && busy}
+              editing={editing}
               disabled={sendDisabled}
               disabledReason={sendDisabledReason}
               hasDraft={hasDraft}
               onSend={() => void submit()}
-              onSteer={externalAgent || editing ? undefined : () => void submit("steer")}
               onStop={() => void requestStop()}
               running={running}
               stopPending={stopPending}
@@ -933,6 +983,16 @@ export const Composer = memo(function Composer({
           </div>
         </div>
       </form>
+      {!editing && !externalAgent && backgroundProcesses && backgroundProcesses.length > 0 ? (
+        <BackgroundTasksBar
+          onError={onWarning}
+          onOpenExternal={onOpenExternal}
+          onReadOutput={onReadBackgroundProcessOutput}
+          onStopProcess={onStopBackgroundProcess}
+          processes={backgroundProcesses}
+          sessionId={sessionId}
+        />
+      ) : null}
     </div>
   );
 });

@@ -313,7 +313,7 @@ async function testRecoveryOnlyBlocksRelatedOperations(): Promise<void> {
     recorder.setRuntimeContext({ runId: "current-run", turnId: "current-turn" });
     recorder.record({ type: "user_message", content: "new explicit task" });
     await recorder.flush();
-    await new TurnStore(root, sessionId).save("new explicit task", "audit", [{ role: "user", content: "new explicit task" }], 0, undefined, undefined, undefined, recorder.runtimeHighWater());
+    await new TurnStore(root, sessionId).save("new explicit task", "audit", 0, undefined, undefined, undefined, recorder.runtimeHighWater());
     await recorder.close();
     let requests = 0;
     const agent = makeAgent(new SessionRecorder(root), textModel(() => { requests += 1; }));

@@ -155,8 +155,10 @@ test("source: session assembler binds retrieval and both context instances to it
   assert.equal(roots[0]?.initializer.getText(ast), "options.workspaceRoot");
   const contexts = constructions.filter(node => node.expression.getText(ast) === "ContextMemory");
   assert.equal(contexts.length, 1);
-  assert.equal(contexts[0]?.arguments?.length, 13);
+  assert.equal(contexts[0]?.arguments?.length, 14);
   assert.equal(contexts[0]?.arguments?.[12]?.getText(ast), "options.workspaceRoot");
+  // 自动召回的记忆作用域取自同一工作区根。
+  assert.equal(contexts[0]?.arguments?.[13]?.getText(ast), "localReferenceProjectId(options.workspaceRoot)");
   const factories = collect(ast, ts.isVariableDeclaration).filter(node => node.name.getText(ast) === "makeContextMemory");
   assert.equal(factories.length, 1);
   assert.ok(factories[0]?.initializer && ts.isArrowFunction(factories[0].initializer));
