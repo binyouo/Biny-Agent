@@ -74,6 +74,7 @@ export function McpServersView({ projectId, onError, onSuccess, onCapabilitiesCh
   const clipboardRequestRef = useRef(0);
   const detailsRequestRef = useRef(0);
   const saveProjectRef = useRef<{ projectId: string | undefined } | undefined>(undefined);
+  const formInitialDraft = useRef<McpDraftForm>(EMPTY_DRAFT);
   const detailHostAvailable = useContext(SettingsDetailHostContext) !== null;
 
   useLayoutEffect(() => {
@@ -174,6 +175,7 @@ export function McpServersView({ projectId, onError, onSuccess, onCapabilitiesCh
 
   const openNew = useCallback((): void => {
     setEditingName(undefined);
+    formInitialDraft.current = EMPTY_DRAFT;
     setDraft(EMPTY_DRAFT);
     setTestResult(undefined);
     setFormOpen(true);
@@ -182,7 +184,7 @@ export function McpServersView({ projectId, onError, onSuccess, onCapabilitiesCh
   const openEdit = useCallback((server: DesktopMcpServerSummary): void => {
     if (server.builtin || server.transport === "in-process") return;
     setEditingName(server.name);
-    setDraft({
+    const initialDraft: McpDraftForm = {
       name: server.name,
       description: server.description ?? "",
       transport: server.transport,
@@ -202,7 +204,9 @@ export function McpServersView({ projectId, onError, onSuccess, onCapabilitiesCh
       headers: server.headerNames.map((key) => ({ key, value: "", action: "keep" })),
       savedEnvKeys: [...server.environmentKeys],
       savedHeaderKeys: [...server.headerNames]
-    });
+    };
+    formInitialDraft.current = initialDraft;
+    setDraft(initialDraft);
     setTestResult(undefined);
     setFormOpen(true);
   }, []);
@@ -507,6 +511,7 @@ export function McpServersView({ projectId, onError, onSuccess, onCapabilitiesCh
       /> : null}
 
       {formOpen ? <McpServerDialog
+        dirty={JSON.stringify(draft) !== JSON.stringify(formInitialDraft.current)}
         draft={draft}
         editing={editingName !== undefined}
         onChange={setDraft}
@@ -739,12 +744,11 @@ const McpMarketInstallDialog = memo(function McpMarketInstallDialog({ entry, ini
   );
 });
 
-const McpServerDialog = memo(function McpServerDialog({ draft, editing, saving, testResult, onChange, onClose, onImportClipboard, onSave, onTest, onAddField, onRemoveField, onUpdateField }: { draft: McpDraftForm; editing: boolean; saving: boolean; testResult?: DesktopMcpTestResult; onChange(next: McpDraftForm): void; onClose(): void; onImportClipboard(): void; onSave(): void; onTest(): void; onAddField(location: "env" | "headers"): void; onRemoveField(location: "env" | "headers", index: number): void; onUpdateField(location: "env" | "headers", index: number, patch: Partial<FieldRow>): void }): React.JSX.Element {
+const McpServerDialog = memo(function McpServerDialog({ dirty, draft, editing, saving, testResult, onChange, onClose, onImportClipboard, onSave, onTest, onAddField, onRemoveField, onUpdateField }: { dirty: boolean; draft: McpDraftForm; editing: boolean; saving: boolean; testResult?: DesktopMcpTestResult; onChange(next: McpDraftForm): void; onClose(): void; onImportClipboard(): void; onSave(): void; onTest(): void; onAddField(location: "env" | "headers"): void; onRemoveField(location: "env" | "headers", index: number): void; onUpdateField(location: "env" | "headers", index: number, patch: Partial<FieldRow>): void }): React.JSX.Element {
   const setValue = (key: keyof McpDraftForm, value: string): void => onChange({ ...draft, [key]: value });
   const submit = (event: React.FormEvent<HTMLFormElement>): void => { event.preventDefault(); onSave(); };
-  const hasDraft = Boolean(draft.name.trim() || draft.command.trim() || draft.url.trim());
   return (
-    <SettingsDetailLayer busy={saving} dirty={hasDraft} onClose={onClose}>
+    <SettingsDetailLayer busy={saving} dirty={dirty} onClose={onClose}>
       <form aria-labelledby="mcp-dialog-title" aria-modal="true" className="biny-mcp-dialog" onSubmit={submit} role="dialog">
         <header className="biny-mcp-dialog-header"><span className="biny-mcp-title-icon"><Icon name="server" size={21} /></span><div><h2 id="mcp-dialog-title">{editing ? "编辑服务器" : "添加服务器"}</h2><p>{editing ? "更新 MCP 服务器配置" : "添加自定义 MCP 服务器配置"}</p></div><button aria-label="关闭" className="biny-mcp-icon-button" disabled={saving} onClick={onClose} type="button"><Icon name="close" size={17} /></button></header>
         <div className="biny-mcp-dialog-scroll">
