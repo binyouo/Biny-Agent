@@ -73,7 +73,7 @@ async function fixture(run: (value: Fixture) => Promise<void>, seeded = true): P
   } finally {
     for (const authority of authorities) authority.close();
     for (const database of connections) {
-      try { originalClose.call(database); } catch { /* Some tests deliberately close the fixture connection early. */ }
+      try { originalClose.call(database); } catch {}
     }
     if (previous === undefined) delete process.env.BINY_AGENT_DIR;
     else process.env.BINY_AGENT_DIR = previous;
@@ -471,7 +471,6 @@ for (const [name, expected] of refusedAdmissionErrors) test(`optional BEGIN prop
     observed.restore();
   });
 });
-
 
 for (const phase of ["callback-version-read", "before-create", "after-create", "commit"] as const) {
   for (const errcode of [5, 13]) test(`${phase} error ${errcode} is never deferred and rolls back atomic index work`, async t => {

@@ -25,7 +25,7 @@ function sliceBetween(source: string, start: string, end: string): string {
 }
 const resetSource = sliceBetween(component, "  const resetLogin = useCallback(", "  useEffect(() => {\n    cancelLoginRef.current");
 const startSource = sliceBetween(component, "  const startLogin = useCallback(", "  const submitLogin = useCallback(");
-const closeSource = sliceBetween(component, "  useEffect(() => {\n    // 设置面板整体关闭时放弃未完成的登录请求。", "\n\n  // ── 测试连接");
+const closeSource = sliceBetween(component, "  useEffect(() => {\n    if (active) return;\n    cancelLoginRef.current();", "\n\n  const [testingAlias, setTestingAlias]");
 
 interface Ref<T> { current: T }
 interface Controls {
@@ -48,8 +48,6 @@ interface Dependencies {
   completeLoginRequest(catalog: Catalog, request: Request): Promise<void>;
 }
 
-// Execute only these extracted renderer closures. No imports survive extraction;
-// every external callback is an inert recorder supplied below.
 const definitions = `(function () {
 type DesktopModelLoginProvider = "claude-code" | "openai-codex";
 interface ProviderCatalogItem { loginProvider?: DesktopModelLoginProvider }

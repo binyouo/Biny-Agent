@@ -5,13 +5,6 @@ import { pathToFileURL } from "node:url";
 const SOURCE_URL = "https://models.dev/api.json";
 const DEFAULT_OUTPUT = "src/ai/modelMetadata.generated.ts";
 
-/**
- * Biny 的 provider type 到 models.dev source id 的显式映射。
- *
- * 这里只同步模型事实，不同步 models.dev 的 api、npm 或 env 字段；请求地址、协议和凭据
- * 仍由 Biny 的 ProviderDefinition 与用户配置决定。地区和订阅路径使用各自的模型事实；
- * 只有事实一致的别名复用同一份 metadata，订阅不会继承普通 API 的完整目录。
- */
 export const PROVIDERS = {
   deepseek: { source: "deepseek", catalog: true, endpoints: ["https://api.deepseek.com", "https://api.deepseek.com/v1"] },
   openai: { source: "openai", catalog: true, endpoints: ["https://api.openai.com/v1"] },
@@ -24,8 +17,6 @@ export const PROVIDERS = {
   "kimi-coding": {
     source: "kimi-for-coding", catalog: false,
     endpoints: ["https://api.kimi.com/coding", "https://api.kimi.com/coding/v1"],
-    // 官方模型配置已将标准编程模型升级到 1M；models.dev 暂仍保留旧版 256K。
-    // https://www.kimi.com/code/docs/kimi-code/models.html（2026-09-12 核对）
     metadataOverrides: { "kimi-for-coding": { contextWindow: 1_048_576 } }
   },
   qwen: { source: "alibaba-cn", catalog: true, endpoints: ["https://dashscope.aliyuncs.com/compatible-mode/v1"] },
@@ -40,7 +31,6 @@ export const PROVIDERS = {
 const supportedEfforts = new Set(["minimal", "low", "medium", "high", "xhigh", "max"]);
 const ignoredEfforts = new Set(["default"]);
 
-/** 将 models.dev 的单个模型转换为 Biny 使用的元数据。不可用于文本 agent 的模型会被跳过。 */
 export function toMetadata(providerId, modelId, model) {
   assertModelShape(providerId, modelId, model);
   const contextWindow = model.limit.context;
@@ -79,7 +69,6 @@ export function toMetadata(providerId, modelId, model) {
   return metadata;
 }
 
-/** 将 models.dev 的美元/百万 token 价格转换为 Biny 的费用字段。 */
 export function toPricing(providerId, modelId, cost) {
   if (cost === undefined) return undefined;
   if (!isRecord(cost)) throw new Error(`models.dev model ${providerId}/${modelId} has an unsupported cost shape`);
@@ -129,7 +118,6 @@ export async function main(argv = process.argv) {
     if (definition.catalog) catalogProviders.push(providerType);
   }
 
-  // Alias provider 的 metadata 通过 aliases 解析，避免把同一份上游快照复制多份。
   for (const [providerType, alias] of Object.entries(aliases)) {
     if (!canonicalSources.has(alias)) throw new Error(`models.dev alias ${providerType} points to missing provider ${alias}`);
   }
@@ -144,7 +132,6 @@ export async function main(argv = process.argv) {
 }
 
 export function buildGeneratedModule(generated, aliases, catalogProviders) {
-  // 端点白名单由 Biny 维护，只用于选择模型事实，不从上游导入可执行的请求路由。
   const endpoints = Object.fromEntries(Object.entries(PROVIDERS)
     .flatMap(([provider, definition]) => (definition.endpoints ?? []).map((endpoint) => [endpoint, provider])));
   return [

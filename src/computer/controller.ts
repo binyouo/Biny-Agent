@@ -40,23 +40,17 @@ export class ComputerUseController {
   private generation = 0;
   private active?: AbortController;
   private tail: Promise<void> = Promise.resolve();
-  // 空闲后的物理进程重建由 driver 负责；这里仅记录是否完成首次显式启动。
   private started = false;
   private starting?: { promise: Promise<void>; generation: number; signal: AbortSignal };
   private readonly journal: ComputerAuditStore;
   private mirrors = new Map<string, string>();
-  // 关闭预览只撤销镜像打开请求，不中断输入；重新打开也不能复活旧请求。
   private mirrorGeneration = 0;
-  // 预览只采集像素；在途捕获必须结束后才能接纳下一帧。
   private framePump?: ReturnType<typeof setInterval>;
   private previewRefresh?: AbortController;
   private previewRevision = 0;
   private launchPreview?: { pid: number; bundleId: string };
   private lastInputAt?: number;
   private readonly frameIntervalMs = 1000 / 3;
-  // 预览窗的「用户在设置里开着」和「此刻真的显示着」是两件事：
-  // 操控期间亮起监督窗，停手 90s 自动收起，
-  // 但用户的选择不该因此被改掉。
   private previewShown = false;
   private previewTimer?: ReturnType<typeof setTimeout>;
   private readonly previewIdleMs: number;
@@ -88,7 +82,6 @@ export class ComputerUseController {
     if (this.started) return;
     const previous = this.starting;
     if (previous && (previous.generation !== generation || previous.signal.aborted)) {
-      // 等旧启动清理后再接纳新启动，避免迟到的 stop 关闭新请求正在使用的实例。
       await this.waitForStartup(previous.promise.catch(() => undefined), signal);
       signal.throwIfAborted();
       if (generation !== this.generation) throw new Error("computer_start_cancelled");
@@ -130,7 +123,6 @@ export class ComputerUseController {
   }
   release(session: string): void { if (this.snapshot.owner === session) { this.invalidate(); this.snapshot.owner = undefined; } }
   authorizationChanged(): void { this.invalidate(); }
-  /** 当前有效期内的观察目标；PiP 帧泵用它决定重拍哪个窗口。 */
   currentCapture(): { target: WindowTarget } | undefined { return this.capture; }
   setPreview(enabled: boolean): void {
     this.snapshot.preview = enabled;
@@ -142,7 +134,6 @@ export class ComputerUseController {
     if (enabled) this.showPreview(); else this.hidePreview();
   }
   dismissPreview(completing = false): void { this.hidePreview(completing); }
-  /** 已派发动作续期监督窗，不改变用户的预览偏好。 */
   noteActivity(): void {
     if (!this.snapshot.preview || this.options.allowAutomaticPreview?.(this.snapshot.owner) === false) return;
     this.showPreview();
@@ -283,7 +274,6 @@ export class ComputerUseController {
         return reply;
       } catch (error) {
         if (this.mirrors.get(target.windowId) === requestId) this.mirrors.delete(target.windowId);
-        // 超时也可能已经打开：只清理本次请求持有的镜像，不影响其他调用方。
         try { await mirror("close", { window_id: Number(target.windowId), request_id: requestId }); }
         catch { this.snapshot.diagnostic = "computer_mirror_cleanup_failed"; }
         throw error;
@@ -395,14 +385,11 @@ export class ComputerUseController {
     }
     const effect = result.data.effect;
     const status = result.errorCode || effect === "refused" ? "refused" : effect === "confirmed" ? "completed" : "unverified";
-    // 错误码可能挂在 result 上，也可能在 data 里（驱动把拒绝原因放在 data.code）。
     const failureCode = result.errorCode ?? (typeof result.data.code === "string" ? result.data.code : undefined);
     this.record(action, at, status, { bundleId: capture.appId, errorCode: failureCode });
     if (s.aborted || generation !== this.generation) return this.verificationUnavailable(result, status, "computer_verification_interrupted", generation);
-    // 只有仍有效的已派发动作续期监督窗；迟到回执仍如实记录，但不能重开已停止的预览。
     if (status !== "refused") this.noteActivity();
     this.snapshot.lastOutcome = status;
-    // A fresh post-action frame is evidence for the next decision, not proof of the intended postcondition.
     if (status === "refused") return { ...result, data: { ...result.data, status } };
     try {
       const observation = await this.captureWindow(session, content ? { ...capture.observation, content } : capture.observation, s, generation);

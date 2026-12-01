@@ -1,4 +1,3 @@
-/** Composer 的 @ 补全、短标签草稿与发送前物化；URI 身份不从显示文字猜测。 */
 import type { LocalReferenceKind, LocalReferenceResult } from "../../../../../session/localReferences.js";
 
 export interface ReferenceCompletion {
@@ -39,7 +38,7 @@ export function referenceResultSubtitle(result: LocalReferenceResult): string {
     if (typeof range.startDate === "string" && typeof range.endDate === "string" && typeof range.timeZone === "string") {
       return `${range.startDate} → ${range.endDate}（结束日不含） · ${range.timeZone}`;
     }
-  } catch { /* 损坏的投影仍按种类显示，不在界面猜测日期。 */ }
+  } catch {}
   return referenceKindLabel(result.kind);
 }
 
@@ -83,18 +82,15 @@ function validToken(value: string, token: DraftReferenceToken): boolean {
 function uniqueLabel(label: string, uri: string, tokens: readonly DraftReferenceToken[]): string {
   if (!tokens.some((token) => token.label === label && token.uri !== uri)) return label;
   const usedLabels = new Set(tokens.map((token) => token.label));
-  // Distinct suffixes guarantee a free label within usedLabels.size + 1 attempts.
   for (let suffix = 2; ; suffix += 1) {
     const ending = ` ${String(suffix)}`;
     let end = Math.min(label.length, 80 - ending.length);
-    // Keep the existing UTF-16 budget without splitting a complete surrogate pair.
     if (end > 0 && /[\uD800-\uDBFF]/u.test(label[end - 1]!) && /[\uDC00-\uDFFF]/u.test(label[end] ?? "")) end -= 1;
     const candidate = `${label.slice(0, end)}${ending}`;
     if (!usedLabels.has(candidate)) return candidate;
   }
 }
 
-/** 草稿只保留短标签和独立身份；发送正文由 materializeDraftReferences 生成。 */
 export function insertDraftReference(value: string, completion: ReferenceCompletion, result: Pick<LocalReferenceResult, "kind" | "label" | "uri" | "projectId">,
   tokens: readonly DraftReferenceToken[]): { value: string; cursor: number; tokens: DraftReferenceToken[] } {
   if (!/^biny:\/\/[^\s()]+$/u.test(result.uri)) throw new Error("Invalid reference completion.");
@@ -113,7 +109,6 @@ export function insertDraftReference(value: string, completion: ReferenceComplet
       .sort((left, right) => left.start - right.start) };
 }
 
-/** 原生编辑只移动未触及的 token；改动标签内部立即撤销其 URI 身份。 */
 export function reconcileDraftReferenceChange(before: string, after: string,
   tokens: readonly DraftReferenceToken[]): DraftReferenceToken[] {
   let prefix = 0;
@@ -130,7 +125,6 @@ export function reconcileDraftReferenceChange(before: string, after: string,
   }).filter((token) => validToken(after, token));
 }
 
-/** 原生撤销/重做只沿已记录的相邻草稿变化恢复身份，不能按同名文字猜 URI。 */
 export function referenceDraftHistoryStep(current: ReferenceDraft, nextValue: string, direction: "undo" | "redo",
   history: readonly ReferenceDraftTransition[]): ReferenceDraft | undefined {
   for (let index = history.length - 1; index >= 0; index -= 1) {
@@ -162,7 +156,6 @@ function kindFromUri(uri: string): LocalReferenceKind | undefined {
   return raw && Object.values(kinds).includes(raw as LocalReferenceKind) ? raw as LocalReferenceKind : undefined;
 }
 
-/** 粘贴、历史编辑回填和侧栏插入的已物化引用恢复成可编辑短标签。 */
 export function normalizeDraftReferences(value: string, tokens: readonly DraftReferenceToken[]): { value: string; tokens: DraftReferenceToken[] } {
   let current = value;
   let active = [...tokens];
@@ -201,7 +194,6 @@ export function referenceKeyAction(
   if (composing || event.isComposing || event.keyCode === 229 || !open) return "native";
   if (event.key === "Escape") return "dismiss";
   if (event.metaKey || event.ctrlKey || event.altKey) return "native";
-  // 0 匹配时不再吞掉 Enter，允许按回车正常发送普通带 @ 的文本（如 @ts-expect-error）。
   if (!count && !event.shiftKey && event.key === "Enter") return "native";
   if (count > 0 && !event.shiftKey && event.key === "ArrowDown") return "next";
   if (count > 0 && !event.shiftKey && event.key === "ArrowUp") return "previous";

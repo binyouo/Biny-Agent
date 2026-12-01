@@ -7,9 +7,6 @@ import { pathToFileURL } from "node:url";
 import { createContext, runInContext } from "node:vm";
 import ts from "typescript";
 
-// Extract only the actual read methods: importing their modules also imports
-// RuntimeAuthority, WorkerSession and verification execution infrastructure.
-// SQL is real; materialization, mailbox and receipt helpers are inert fixtures.
 interface Options { order?: "asc" | "desc"; status?: string; sessionId?: string; cursor?: number; limit?: number }
 interface Message { id: string; direction: "worker" | "parent"; content: string; delivered?: boolean }
 interface Task {
@@ -45,8 +42,6 @@ function compile<T>(source: string, bindings: Record<string, unknown>): T {
   const context = createContext({ ...bindings }, { codeGeneration: { strings: false, wasm: false } });
   context.targetMethod = runInContext(result.outputText, context, { timeout: 1000 });
   assert.equal(typeof context.targetMethod, "function");
-  // Do not return the VM function directly: every invocation, including nested
-  // list/terminal calls, must remain inside a timed runInContext boundary.
   return function (this: unknown, ...args: unknown[]): unknown {
     context.receiver = this;
     context.argumentsList = args;
@@ -73,7 +68,7 @@ const notifications = compile<Channel["notifications"]>(`({ ${method(communicati
   isTaskRunTerminal,
   mailbox: (task: Task) => task.attempts.at(-1)!.artifacts.communication,
   artifacts: (task: Task) => task.attempts.at(-1)!.artifacts,
-  redactSecrets: (value: string) => value // Fixture strings contain no secrets; redaction is outside this query test.
+  redactSecrets: (value: string) => value
 });
 
 function task(index: number, sessionId: string | undefined = "other", reports = 0): Task {
@@ -119,8 +114,6 @@ function compare(rows: Task[], receivingSessionId = "owner", budget = 6000, rece
   try {
     for (const receipt of receipts) f.receipts.add(receipt);
     const channel: Channel = { tasks: f.store, sessionId: "owner", notifications };
-    // The prior caller omitted sessionId. Ignoring only that option reproduces
-    // its workspace-wide list while executing the same SQL/method implementation.
     f.store.list = function (options = {}) { const { sessionId: _sessionId, ...unfiltered } = options; return list.call(this, unfiltered); };
     const baseline = normalize(channel.notifications(budget, receivingSessionId));
     const before = [...f.materialized];

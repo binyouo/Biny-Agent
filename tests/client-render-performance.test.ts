@@ -17,7 +17,6 @@ const base = { sessionId: "session", runId: "run", timestamp: "2026-10-22T00:00:
 const diff = `--- a/example.ts\n+++ b/example.ts\n@@\n${"-old value\n+new value\n".repeat(250)}`;
 const plain = (text: string): string => text.replace(/\u001b\[[0-9;]*m/gu, "");
 
-// 仅计数真实解析器的输入扫描，仍执行原始 split 与完整解析。
 function countDiffScans(context: TestContext): () => number {
   const split = String.prototype.split;
   let scans = 0;

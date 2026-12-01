@@ -1,4 +1,3 @@
-/** Real Manager retryRuntime -> resident real Client -> JSONL resubscribe. CI only. */
 import assert from "node:assert/strict";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -28,8 +27,6 @@ for (const sessionId of [undefined, "b"] as const) {
       },
       markSessionRead: async () => ({ sessionId, metadataRevision: "fixture-read-revision" })
     } as unknown as Args[1];
-    // Explicit missing configuration prevents provider/model/catalog work. Resident
-    // retry and cached workspace projection do not require rebuilding configuration.
     const config = { configPath: () => path.join(f.root, "config", "config.json"), load: async () => ({ ...structuredClone(defaultConfig), providers: {}, models: {} }) } as unknown as Args[2];
     const manager = new DesktopAgentManager(state, projects, config, () => undefined);
     const internals = manager as unknown as {
@@ -38,8 +35,6 @@ for (const sessionId of [undefined, "b"] as const) {
     };
     let updates = 0;
     const managed = { runtime: f.client, unsubscribe: f.client.subscribeAllRuntimeEvents(() => { updates++; }) };
-    // Seed the resident dependency and an error-cache sentinel. This checks retry
-    // ordering, not how a consumer projects the original terminal failure.
     internals.runtimes.set(project.id, managed);
     try {
       await f.terminal("entry");
@@ -123,10 +118,8 @@ test("Desktop retry replaces a retired resident through actual discovery instead
   } finally { await manager.closeAll(); }
 });
 
-/** Only storage/configuration boundaries are synthetic; Manager and Client stay real. */
 async function residentDesktopFixture(t: TestContext) {
   const owned: { manager?: DesktopAgentManager } = {};
-  // Register before the wire fixture so Manager closes before mocks are restored.
   t.after(async () => { await owned.manager?.closeAll(); });
   const f = await terminalFixture(t);
   const project = { id: "project", path: f.root, name: "Fixture" };
@@ -222,8 +215,6 @@ for (const installReplacement of [false, true]) {
     const release = new Promise<void>(resolve => { gate.release = resolve; });
     const retryConnection = f.client.retryConnection.bind(f.client);
     let synchronized = false;
-    // Delay only return to Manager after the actual Client has completed hello,
-    // subscribe, snapshot reconciliation and its own connection validation.
     t.mock.method(f.client, "retryConnection", async () => {
       await retryConnection();
       synchronized = true;
@@ -241,15 +232,12 @@ for (const installReplacement of [false, true]) {
     await f.manager.disposeProject(f.project.id);
     f.members.delete(f.project.id);
     f.members.set(f.project.id, { ...f.project });
-    // A regressed continuation must settle its unwanted new discovery so the
-    // assertions below catch it without leaving cleanup on a held subscribe.
     f.state.subscribe = "ok";
     const replacement: { client?: typeof f.client } = {};
     const replacementError = { kind: "startup_failed" as const, message: "replacement lifetime failure", retryable: true };
     if (installReplacement) {
       replacement.client = await f.connect();
       f.manager["runtimes"].set(f.project.id, { runtime: replacement.client, unsubscribe: () => undefined });
-      // A public history read admits the replacement lifetime without a Host start.
       await f.manager.openSession(f.project.id, "a");
       f.manager["runtimeErrors"].set(f.project.id, replacementError);
     }

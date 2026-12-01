@@ -7,7 +7,6 @@ import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { isHeartbeatSessionId } from "../src/session/store.js";
 
-// Fixed source-text reads and the pure session identity predicate; product I/O remains inert.
 const paths = {
   desktop: "src/desktop/electron/main/DesktopThreadBriefService.ts",
   engine: "src/session/threadBriefService.ts",
@@ -69,8 +68,6 @@ const calls = new Set([
   "children.get", "siblings.push", "children.set", "roots.map", "stack.pop", "ends.set",
   "starts.set", "stack.push", "starts.get", "ends.get", "ancestorOf", "selected.add"
 ]);
-// Only the existing normalization chain rooted in the literal message mapper
-// can use chained replace/trim/slice/filter; no ambient object is admitted.
 function normalizingCall(node: ts.CallExpression, file: ts.SourceFile): boolean {
   if (!ts.isPropertyAccessExpression(node.expression)) return false;
   if (node.expression.name.text === "join" && ts.isCallExpression(node.expression.expression)
@@ -230,7 +227,6 @@ for (const mode of ["abort", "close", "read-failure", "remove-during-read"] as c
       return structuredClone(answer);
     };
     const pending = observe(x.e.enqueue("A", true));
-    // Baseline has no freshness reread. Avoid waiting on a gate it cannot reach.
     if (!x.d.canPersist) {
       await pending; await x.e.close();
       assert.fail("missing final source reread");

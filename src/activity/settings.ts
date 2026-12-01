@@ -2,7 +2,6 @@ import { z } from "zod";
 
 export const activityDataResidencySchema = z.enum(["local", "external"]);
 
-/** 配置缺失 activity 段时的完整默认值；schema 默认也引用它，避免两份字面量漂移。 */
 export const defaultActivitySettings = {
   enabled: true,
   captureDebounceMs: 4_000,
@@ -42,7 +41,6 @@ interface ActivitySettingsNormalizationFields {
   ocrEveryNFrames: number;
 }
 
-/** 运行时对时间间隔和 JPEG/OCR 参数做的归一化；设置文件也必须共享这一规则。 */
 function normalizeActivitySettingsValue<T extends ActivitySettingsNormalizationFields>(value: T): T {
   const requiredInterval = (current: number, fallback: number, minimum: number): number =>
     Math.max(minimum, Math.round(current || fallback));
@@ -61,7 +59,6 @@ function normalizeActivitySettingsValue<T extends ActivitySettingsNormalizationF
   } as T;
 }
 
-/** 已从设置里删除、但旧配置文件仍可能携带的键；解析前剥离，避免 .strict() 拒绝旧配置。 */
 const deprecatedActivitySettingKeys = new Set(["activityRecallEnabled", "analysisModel", "externalPolicy", "externalConfirmed", "analysisPolicy", "analysisExternalConfirmed", "appshotHotkey"]);
 
 function stripDeprecatedActivitySettings(value: unknown): unknown {
@@ -72,21 +69,16 @@ function stripDeprecatedActivitySettings(value: unknown): unknown {
 }
 
 const activitySettingsObjectSchema = z.object({
-  /** 首次启动即开启，用户仍可在设置页一键暂停。 */
   enabled: z.boolean().default(true),
   captureDebounceMs: z.number().int().min(0).max(30_000).default(4_000),
   heartbeatMs: z.number().int().min(0).max(300_000).default(120_000),
   idleTimeoutMs: z.number().int().min(0).max(600_000).default(30_000),
   inputPauseMs: z.number().int().min(0).max(5_000).default(1_200),
   visualPollMs: z.number().int().min(0).max(30_000).default(12_000),
-  /** 前台浏览器（Safari/Chrome/Edge）当前标签 URL+标题的轮询间隔；0 表示关闭浏览器标签采集。 */
   browserPollIntervalMs: z.number().int().min(0).max(600_000).default(12_000),
   jpegQuality: z.number().int().min(0).max(100).default(55),
-  /** 整屏截图缩略图的直方图变化阈值；用于过滤画面没有实质变化的帧。 */
   histogramChangeThreshold: z.number().min(0).max(1).default(0.05),
-  /** 整屏截图缩略图的像素变化比例阈值。 */
   pixelDiffThreshold: z.number().min(0).max(1).default(0.02),
-  /** 判断像素变化时允许的每通道误差。 */
   pixelTolerance: z.number().int().min(0).max(255).default(30),
   ocrEnabled: z.boolean().default(true),
   inputMonitoringEnabled: z.boolean().default(true),
@@ -109,11 +101,8 @@ export const activitySettingsInputSchema = z.preprocess(
   activitySettingsObjectSchema
 ).transform(normalizeActivitySettingsValue);
 
-/** 设置页即时更新只接受局部字段；完整归一化在与当前配置合并后再执行。 */
 export const activitySettingsPatchSchema = z.preprocess(
   stripDeprecatedActivitySettings,
-  // Zod 4 partial() alone applies omitted defaults. These fields never output
-  // undefined; nonoptional wrappers restore sparse patch behavior before optional.
   activitySettingsObjectSchema.required().partial()
 );
 

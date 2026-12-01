@@ -1,9 +1,3 @@
-/**
- * TUI 的 worktree 展示边界。
- *
- * Runtime Host 返回的记录包含路径、分支和 base commit，但这些是诊断数据；普通 TUI
- * 只把生命周期、安全状态和可执行动作投影出来。脏、冲突、孤儿和缺失状态没有清理动作。
- */
 import type { WorktreeStatusView } from "../runtime/host/worktree.js";
 
 export type TuiWorktreeTone = "neutral" | "positive" | "warning" | "danger";
@@ -85,7 +79,6 @@ export function tuiWorktreeActionDescription(action: TuiWorktreeAction): string 
   return "Remove the clean worktree; keep its unmerged Git branch for manual recovery.";
 }
 
-/** worktree 错误可能带绝对路径；普通 TUI 只显示安全结论，不把诊断路径带进弹层。 */
 export function formatTuiWorktreeError(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   if (message.includes("uncommitted") || message.includes("未提交")) {

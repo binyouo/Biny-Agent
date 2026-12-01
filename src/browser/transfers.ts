@@ -1,4 +1,3 @@
-/** CLI 和工具共用的浏览器文件边界：项目路径、拒绝路径、有界读取和新建式原子落盘。 */
 import path from "node:path";
 import { z } from "zod";
 import { resolveWorkspacePath } from "../workspace/resolvePath.js";

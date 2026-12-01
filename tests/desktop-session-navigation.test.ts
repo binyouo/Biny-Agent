@@ -257,7 +257,6 @@ test("跨目录正文加载不等待项目快照，成功后返回同一目标�
   }
 });
 
-// Hidden child evidence must not shift the public index used to edit or fork the next human message.
 test("子代理收件事实不占用可编辑用户消息的序号", { timeout: 10_000 }, async (context) => {
   const { project, projects, dataRoot } = await fixture(context);
   const recorder = new SessionRecorder(dataRoot, "with-child-notice");
@@ -272,7 +271,6 @@ test("子代理收件事实不占用可编辑用户消息的序号", { timeout: 
   assert.ok(events.every((event) => event.type !== "user_message" || event.content !== "next human request"));
 });
 
-// Cold details read persisted authority without opening a Session writer or starting a model.
 test("冷子代理详情只读取归属明确的记录，不启动 Runtime", { timeout: 10_000 }, async (context) => {
   const { project, manager, dataRoot } = await fixture(context);
   const authority = await RuntimeEventAuthority.open(dataRoot);
@@ -297,7 +295,6 @@ test("冷子代理详情只读取归属明确的记录，不启动 Runtime", { t
   assert.deepEqual(await files(), before);
 });
 
-// The bounded background list must keep newly admitted children visible when durable history exceeds one page.
 test("后台投影显示最新任务，历史超过一页也不会隐藏新子任务", { timeout: 10_000 }, async (context) => {
   const { project, manager, dataRoot } = await fixture(context);
   const authority = await RuntimeEventAuthority.open(dataRoot);
@@ -310,7 +307,6 @@ test("后台投影显示最新任务，历史超过一页也不会隐藏新子�
   assert.equal(projection.tasks.tasks.length, 100);
 });
 
-// Resident sessions already have event-backed snapshots; browsing must not wait for another RPC.
 test("驻留会话的历史读取不发送聚焦 RPC，并只读一次正文", { timeout: 15_000 }, async (context) => {
   const { project, projects, dataRoot, manager } = await fixture(context);
   const recorder = new SessionRecorder(dataRoot, "resident-history");
@@ -329,7 +325,6 @@ test("驻留会话的历史读取不发送聚焦 RPC，并只读一次正文", {
   assert.equal(reads, 1, "resident history must not be parsed twice");
 });
 
-// Navigation used to fetch all automation/task/worktree details, even when only opening chat history.
 test("项目导航快照不等待后台面板 RPC，显式刷新仍加载该投影", { timeout: 15_000 }, async (context) => {
   const { project, manager } = await fixture(context);
   await manager.retryRuntime(project.id);
@@ -341,7 +336,6 @@ test("项目导航快照不等待后台面板 RPC，显式刷新仍加载该投�
   await assert.rejects(manager.workspaceSnapshot(project.id, true), /task RPC stalled/);
 });
 
-// Single-delete coverage cannot detect duplicate batch targets or a failed item dropping later deletions.
 test("batch deletion deduplicates targets and reports partial failures without removing project files", async (context) => {
   const { project, dataRoot, manager } = await fixture(context);
   for (const id of ["batch-a", "batch-b"]) {

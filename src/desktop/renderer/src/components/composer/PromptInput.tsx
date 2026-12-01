@@ -1,4 +1,3 @@
-/** 原生多行输入与命令补全；提交、附件持久化和任务调度由外层 Composer 负责。 */
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type { DesktopSkillCatalogEntry } from "../../../../protocol.js";
@@ -28,7 +27,6 @@ export function PromptInput({ value, onChange, onReferenceChange, onInspectRefer
   onSubmit(): void;
   onSteer?(): void;
   onEditLastQueued?(): void;
-  /** 编辑历史消息时 Esc 退出编辑；补全菜单打开时 Esc 先关闭菜单。 */
   onCancelEdit?(): void;
   onFiles(files: File[]): void;
   disabled: boolean;
@@ -68,7 +66,6 @@ export function PromptInput({ value, onChange, onReferenceChange, onInspectRefer
   const referenceKind = referenceCompletion?.kind;
   const unknownReferencePrefix = referenceCompletion?.unknownPrefix;
   const referenceOpen = focused && !disabled && projectId !== undefined && referenceCompletion !== undefined && referenceKey !== referenceDismissed;
-  // 已展示的结果也属于发起它的补全，不能在新查询的防抖/请求期间被选中。
   const referenceSearchKey = referenceOpen && referenceQuery !== undefined && projectId && !unknownReferencePrefix
     ? JSON.stringify([projectId, sessionId, referenceKey, referenceKind, compositionRevision]) : undefined;
   const currentReferenceResponse = referenceResponse?.key === referenceSearchKey ? referenceResponse : undefined;
@@ -104,7 +101,6 @@ export function PromptInput({ value, onChange, onReferenceChange, onInspectRefer
   useLayoutEffect(() => {
     const input = inputRef.current;
     if (!input) return;
-    // 先解除旧高度才能在删字、发送或编辑回填后同步收缩。
     input.style.height = "auto";
     input.style.height = `${String(Math.min(176, Math.max(64, input.scrollHeight)))}px`;
     const overlay = skillOverlayRef.current;
@@ -265,7 +261,6 @@ export function PromptInput({ value, onChange, onReferenceChange, onInspectRefer
           } else if (referenceAction === "choose") chooseReference(selectedReference);
           return;
         }
-        // 0 匹配时按 Enter 关闭空引用弹层，继续落入正常发送逻辑；只有孤立的 @ 保持等待。
         if (referenceOpen && referenceCount === 0 && event.key === "Enter" && !event.shiftKey) {
           if (value.trim() === "@") { event.preventDefault(); return; }
           setReferenceDismissed(referenceKey);
@@ -278,7 +273,6 @@ export function PromptInput({ value, onChange, onReferenceChange, onInspectRefer
           if (deletion) {
             event.preventDefault();
             input.setSelectionRange(deletion.start, deletion.end);
-            // 优先让浏览器执行编辑以保留原生撤销栈，不改动发送给 Runtime 的技能协议。
             if (!document.execCommand("delete")) {
               onChange(value.slice(0, deletion.start) + value.slice(deletion.end));
               selectionFrame.current = requestAnimationFrame(() => {

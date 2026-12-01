@@ -12,8 +12,6 @@ import { DesktopUserDataStore } from "../src/desktop/electron/main/DesktopUserDa
 import { ModelRegistry } from "../src/llm/ModelRegistry.js";
 import { InMemoryModelsStore, modelCatalogCacheKey } from "../src/llm/ModelsStore.js";
 
-// Normal CI only. The local source-isolated runner does not import this file.
-// Real manager/configuration/model metadata; temporary files and inert credentials/catalog.
 async function fixture(context: TestContext, config: AgentConfig) {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-workspace-choices-"));
   const previousAgentDir = process.env.BINY_AGENT_DIR;

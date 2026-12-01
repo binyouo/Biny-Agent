@@ -17,8 +17,6 @@ function definition(name: string, type: "string" | "number" = "string"): Tool {
     outputSchema: { type: "object", properties: { value: { type } } }, annotations: { readOnlyHint: type === "number" } };
 }
 
-// Only the external transport is replaced; the SDK and runtime own discovery,
-// connection state, tool proxies, session registry and the returned catalog.
 function fakeServer(tools: Tool[]) {
   let requests = 0;
   mock.method(StreamableHTTPClientTransport.prototype, "start", async () => undefined);

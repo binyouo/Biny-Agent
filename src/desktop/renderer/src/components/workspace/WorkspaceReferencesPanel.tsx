@@ -1,4 +1,3 @@
-/** 引用检查器只展示主进程解析的内容；异步结果不能覆盖后选中的对象。 */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { LocalReferenceResult } from "../../../../../session/localReferences.js";
 import { Icon } from "../Icon.js";
@@ -19,7 +18,6 @@ export function WorkspaceReferencesPanel({ projectId, reference, onSelect }: {
   useLayoutEffect(() => {
     const id = ++request.current;
     setDetail(undefined); setError(undefined); setResults(undefined); setBusy(Boolean(reference));
-    // @ 搜索结果可能只有文件路径或摘要，详情必须重新解析，不能把摘要冒充正文。
     if (reference) void window.biny.referenceResolve(reference.projectId ?? projectId, reference.uri).then((resolved) => {
       if (id === request.current) setDetail(resolved);
     }).catch((reason: unknown) => { if (id === request.current) setError(String(reason)); })

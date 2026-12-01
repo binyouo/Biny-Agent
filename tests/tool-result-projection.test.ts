@@ -32,8 +32,6 @@ async function testImagesWithMatchingMetadataRemainVisible(): Promise<void> {
 }
 
 async function testBashProjectionBoundsBothStreams(): Promise<void> {
-  // No command echo: removing it must not be mistaken for bounding the streams.
-  // The stdout boundary also falls inside a surrogate pair.
   const stdout = "old stdout\n".repeat(1_000) + "😀" + "x".repeat(5_999);
   const stderr = "old stderr\n".repeat(1_000) + "错误".repeat(4_000);
   for (const captureMetadata of [false, true]) {

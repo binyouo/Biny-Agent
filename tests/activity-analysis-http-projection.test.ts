@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** HTTP 显式分析在提交会话结果后响应；投影及其资源由服务关闭流程收齐。 */
 import assert from "node:assert/strict";
 import { mkdtemp, } from "node:fs/promises";
 import os from "node:os";

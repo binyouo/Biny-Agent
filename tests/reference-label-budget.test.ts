@@ -1,4 +1,3 @@
-/** Inert source contract: no production module is imported or initialized. */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
@@ -96,7 +95,6 @@ test('non-BMP character at suffix boundary is never split', () => {
   assert.equal(generated, 'r'.repeat(77) + ' 2');
 });
 test('supported unrestricted draft insertion stays unique after suffix 99', () => {
-  // Composer has no token-count or textarea maxLength cap. Context expansion's eight-reference cap is separate.
   const results = Array.from({length: 101}, (_, index) => ref(`item${index}-shared`, 'r'.repeat(80)));
   const draft = insert(results); const labels = Array.from(draft.tokens, token => token.label);
   assert.equal(new Set(labels).size, 101);

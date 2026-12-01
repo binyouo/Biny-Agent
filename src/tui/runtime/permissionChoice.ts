@@ -3,7 +3,6 @@ import { permissionScopeForAlways } from "../../permission/permissionScope.js";
 import type { PermissionChoice } from "../types.js";
 import type { TuiPermissionRequest } from "../types.js";
 
-/** 把 TUI 四种审批动作转换成运行时权限结果。 */
 export function permissionChoiceToResult(
   choice: PermissionChoice,
   request: TuiPermissionRequest,

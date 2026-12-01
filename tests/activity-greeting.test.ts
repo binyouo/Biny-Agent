@@ -1,4 +1,3 @@
-/** 问候读取 48 小时活动概况；普通问题由独立语义召回处理。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";

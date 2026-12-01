@@ -23,8 +23,6 @@ import { ToolRegistry } from "../src/tools/registry.js";
 import { createReadFileTool } from "../src/tools/file/readFile.js";
 import { ensureAgentDirs } from "../src/session/store.js";
 
-// The audit-failure fixture isolates only recorder failures. Shared usage and
-// branch/replay behavior comes from real modules so new internal helpers stay wired.
 const root = new URL("../", import.meta.url);
 function source(path: string): ts.SourceFile {
   return ts.createSourceFile(path, readFileSync(new URL(path, root), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -139,7 +137,6 @@ interface Extracted {
   sessionUsage(events: Event[]): Usage[];
   fixture: { settle(mode: "success" | "provider-failure" | "terminal-failure", records: Usage[], retryPhase?: "empty" | "buffered" | "committing" | "committed"): Promise<void> };
 }
-// The timeout bounds VM setup only; later extracted function calls are not timed by it.
 const accountingFixture = runInNewContext(stripTypeScriptTypes(code, { mode: "strip" }), {
   Error, sumSessionUsage, usageSnapshot
 }, {
@@ -341,7 +338,6 @@ test("canonical/request evidence is not counted twice and active branch filterin
   assert.equal(extracted.summarizeUsage(extracted.sessionUsage(original)).totalTokens, 120);
   const replacement: Event = { type: "agent_message", messageId: "replacement", parentMessageId: "root", slotId: "step",
     runtime: { runId: "run-b", eventId: "replacement-event", eventSeq: 5 }, message: { role: "assistant", content: [] } };
-  // The old run still owns the active root, so its error remains under current rules.
   const selected = [...original, replacement, { type: "message_version_selected", messageId: "replacement", slotId: "step" }];
   assert.equal(extracted.sessionUsage(selected).length, 1);
   const alternateRoot: Event = { type: "user_message", messageId: "other-root", content: "other", runtime: { runId: "run-c", eventId: "alternate-event", eventSeq: 5 } };

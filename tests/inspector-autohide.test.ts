@@ -1,4 +1,3 @@
-/** 保护收起提示、连续悬停、延迟收起和键盘入口。 */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";

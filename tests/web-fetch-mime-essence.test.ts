@@ -4,8 +4,6 @@ import { createServer } from "node:http";
 import { test } from "node:test";
 import { createWebFetchTool } from "../src/tools/web/fetch.js";
 
-// Real loopback HTTP and the complete WebFetch implementation. Private-network
-// access is enabled only for these local fixtures; no global fetch/DNS mocks.
 async function fetchFixture(contentType: string | undefined, body: string, raw = false) {
   const server = createServer((_request, response) => {
     if (contentType !== undefined) response.setHeader("content-type", contentType);

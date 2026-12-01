@@ -58,7 +58,6 @@ async function panel() {
   };
 }
 
-// Fixtures describe the IPC boundary; values are independently checked against the visible metrics.
 function statistics(savedTokens = 700): DesktopToolOptimizationStats {
   const empty = { runs: 0, beforeTokens: 0, afterTokens: 0, savedTokens: 0, ptcTokens: 0, rtkTokens: 0 };
   return { ptc: { runs: 1, beforeTokens: 800, afterTokens: 800 - savedTokens, savedTokens, ptcTokens: savedTokens, rtkTokens: 0 },

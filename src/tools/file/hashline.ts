@@ -1,9 +1,3 @@
-/**
- * Hashline 文本定位协议。
- *
- * Read 用「行号#内容摘要」输出可引用锚点；Edit 只接受这些锚点，并在当前文件上重新校验。
- * 锚点过期时直接失败，避免行号漂移或近似匹配把修改落到错误位置。
- */
 import { createHash } from "node:crypto";
 
 export type HashlineEdit =
@@ -57,8 +51,6 @@ export function applyHashlineEdits(content: string, edits: readonly HashlineEdit
   assertIndependentEdits(resolved);
 
   const nextLines = [...parsed.lines];
-  // Preserve the existing file signature when inserting before its original first line.
-  // Resolve anchors first; explicit line replacements and inserted FEFF stay literal.
   const preserveBom = content.startsWith("\uFEFF") && resolved.some((edit) => edit.start === 0 && edit.deleteCount === 0);
   if (preserveBom) nextLines[0] = nextLines[0]!.slice(1);
   for (const edit of [...resolved].sort((left, right) => right.start - left.start)) {

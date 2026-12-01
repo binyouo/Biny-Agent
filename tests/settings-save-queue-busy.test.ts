@@ -1,10 +1,3 @@
-/** Pure source-extracted save queue; never imports React, renderer, IPC, stores or credentials.
- * Run compiled test from the reviewed source-tree cwd with an external watchdog:
- * timeout 30s node /path/to/compiled/settings-save-queue-busy.test.js
- * VM timeout bounds synchronous extraction calls; external watchdog bounds async continuations.
- * setDraft is deliberately inert: this suite tests queue status, not draft/model rebasing.
- * recovery_required remains a dedicated state. No close-window or data-loss claim is tested.
- */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -184,7 +177,6 @@ for (const outcome of ["committed", "rolled_back", "reject"] as const) test(`old
     assert.equal(h.state.value, "new-page-marker"); assert.equal(h.base.current.configRevision, "new-project:1"); assert.equal(h.pending(), 0);
   } finally { await h.close(); }
 });
-// Single-operation control only; queued recovery semantics are deliberately outside this fix.
 test("single recovery_required remains a dedicated status", async () => {
   const h = fixture();
   try {

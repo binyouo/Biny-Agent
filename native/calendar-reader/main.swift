@@ -1,4 +1,3 @@
-// 本机日历只读辅助进程；权限由 EventKit 和嵌入的 Info.plist 处理。
 import Foundation
 import EventKit
 

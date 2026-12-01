@@ -6,8 +6,6 @@ import test from "node:test";
 import { createContext, Script } from "node:vm";
 import ts from "typescript";
 
-// Read the complete dependency-free helper, never import application modules.
-// All synthesis/utterance objects below are inert; no audio or native APIs run.
 const filename = process.env.BINY_SPEECH_SOURCE ?? path.join(process.cwd(), "src/desktop/renderer/src/speech.ts");
 const source = readFileSync(filename, "utf8");
 const parsed = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -23,7 +21,6 @@ function audit(node: ts.Node): void {
   ts.forEachChild(node, audit);
 }
 audit(parsed);
-// Remove only export modifiers by AST positions. Retain every production body.
 let executable = source;
 const exports = parsed.statements.flatMap(node => ts.canHaveModifiers(node)
   ? (ts.getModifiers(node) ?? []).filter(modifier => modifier.kind === ts.SyntaxKind.ExportKeyword) : []);
@@ -32,7 +29,6 @@ const code = stripTypeScriptTypes(executable, { mode: "strip" });
 type Terminal = "end" | "error";
 type CancelMode = "silent" | "sync" | "deferred";
 function fixture(mode: CancelMode = "silent") {
-  // Fakes and callbacks live inside the VM too, so invocation timeouts cover them.
   const context = createContext({}, { codeGeneration: { strings: false, wasm: false } });
   const run = (expression: string): unknown => new Script(expression).runInContext(context, { timeout: 1_000 });
   run(`
@@ -133,8 +129,6 @@ for (const kind of ["end", "error"] as const) {
     assert.equal(f.count(a), 1); assert.equal(f.count(b), 0); assert.equal(f.speaking(), true); assert.equal(f.current(), b);
   });
 }
-// The Web Speech spec prohibits both terminal event types for one utterance.
-// This deliberately adversarial case tests wrapper idempotence, not browser behavior.
 test("robustness: mixed terminal callbacks after stop remain no-ops", () => {
   const f = fixture(); const a = f.start(); f.stop(a); f.emit(a, "end"); f.emit(a, "error");
   assert.equal(f.count(a), 1);

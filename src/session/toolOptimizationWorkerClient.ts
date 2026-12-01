@@ -24,7 +24,6 @@ export async function refreshToolOptimizationSnapshot(file: string, scope: ToolO
       if (reply.error) error = new Error(reply.error);
     });
     worker.once("error", failure => { error = failure; });
-    // 收到结果后仍等线程和数据库真正关闭，避免退出或测试清理后继续写入。
     worker.once("exit", code => {
       clearTimeout(deadline);
       if (error) reject(error);

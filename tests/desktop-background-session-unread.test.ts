@@ -1,4 +1,3 @@
-/** Real selection/catalog persistence; only Runtime transport is inert. No Host, sockets or model. */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -75,8 +74,6 @@ async function fixture(t: TestContext) {
   let listener: ((update: AgentRuntimeUpdate) => void) | undefined;
   const released: string[] = [];
   const emitted: AgentRuntimeUpdate[] = [];
-  // Register through the production wire method. Do not install a fake resident runtime
-  // or initialize one: these three methods are precisely the event transport boundary.
   const transport = {
     subscribeAllRuntimeEvents(callback: (update: AgentRuntimeUpdate) => void) {
       listener = callback;
@@ -90,7 +87,6 @@ async function fixture(t: TestContext) {
   resources.unsubscribe = registration.wireRuntimeEvents(a.id, transport as unknown as RuntimeHostClient);
   return {
     async select(mode: Selection) {
-      // Same public persistence operation used by desktop:selection:commit after navigation.
       await state.commitSelection(a.id, sessionId, "chat");
       if (mode === "same-project-other-session") await state.commitSelection(a.id, "other-session", "chat");
       if (mode === "other-project") await state.commitSelection(b.id, "session-b", "chat");

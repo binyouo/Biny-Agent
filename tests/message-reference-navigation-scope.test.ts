@@ -1,4 +1,3 @@
-/** Real App message-menu references retain their navigation scope across async source lookup. */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { Socket } from "node:net";
@@ -29,8 +28,6 @@ function sessionInfo(id: string) {
   assert.ok(info, "Only declared fixture sessions are available");
   return info;
 }
-// Dependencies may retain RAF's function identity when first imported. Keep
-// these forwarding functions stable across the file's sequential DOM fixtures.
 let nextFrameId = 0;
 let frameHost: { request(callback: FrameRequestCallback): number; cancel(id: number): void } | undefined;
 function requestFrame(callback: FrameRequestCallback): number {
@@ -127,8 +124,6 @@ async function setupFixture(t: TestContext) {
   };
   const data = snapshots();
   const subscriptions = new Set<symbol>();
-  // Register before imports, globals, loader hooks or createRoot: a partial setup
-  // failure must receive exactly the same cleanup as a failed assertion.
   t.after(async () => {
     const { dom, root, React, assets } = resources;
     const errors: unknown[] = [];
@@ -138,8 +133,6 @@ async function setupFixture(t: TestContext) {
         navigation.resolve(data.documents.get(SESSION_B)!);
         while (inFlight.size) await Promise.allSettled([...inFlight]);
       };
-      // Drain the real async handlers through act before unmounting/restoring
-      // globals, even when an earlier assertion left the external gate pending.
       if (React) await React.act(release);
       else await release();
     } catch (error) {
@@ -224,7 +217,6 @@ async function setupFixture(t: TestContext) {
   replace(document, "fonts", { addEventListener() {}, removeEventListener() {}, ready: Promise.resolve() });
   replace(window.HTMLCanvasElement.prototype, "getContext", () => null);
   replace(window.HTMLElement.prototype, "scrollIntoView", () => {});
-  // Actual message menus need their anchor rectangle; no product component is replaced.
   replace(window.HTMLElement.prototype, "getBoundingClientRect", () => new window.DOMRect(120, 180, 220, 24));
 
   const calls = { source: [] as Array<Parameters<DesktopApi["referenceForMessage"]>>,
@@ -289,9 +281,6 @@ async function setupFixture(t: TestContext) {
     return Reflect.get(target, key, receiver);
   } }));
   const assets = registerHooks({ resolve(specifier, context, next) {
-    // Node selects these packages' UMD main instead of the renderer bundler's
-    // module entry. Resolve only to their real published ESM builds; no terminal
-    // implementation or product component is replaced by the fixture.
     if (specifier === "@xterm/xterm") return next("@xterm/xterm/lib/xterm.mjs", context);
     if (specifier === "@xterm/addon-fit") return next("@xterm/addon-fit/lib/addon-fit.mjs", context);
     return next(specifier, context);
@@ -307,7 +296,6 @@ async function setupFixture(t: TestContext) {
   const { createRoot } = await import("react-dom/client");
   const { App } = await import("../src/desktop/renderer/src/App.js");
   const { act, createElement } = React;
-  // Freeze toast expiry. RAF remains a controlled queue exercised explicitly below.
   t.mock.timers.enable({ apis: ["setTimeout"] });
   timersEnabled = true;
   const root = createRoot(document.getElementById("root")!);
@@ -363,7 +351,6 @@ async function setupFixture(t: TestContext) {
   };
   await focusSentinel();
   const observeInput = () => {
-    // Query after navigation: do not spy on the old A or B's detached textarea.
     const target = input();
     const focus = target.focus;
     const setSelectionRange = target.setSelectionRange;

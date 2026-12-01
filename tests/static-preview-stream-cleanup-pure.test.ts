@@ -1,4 +1,3 @@
-/** Actual HTTP callback with inert path/stat/open substitutes and in-memory streams only. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -80,7 +79,6 @@ function fixture(options: Options = {}) {
   response.writeHead = (status, headers) => {
     if (response.headersSent) throw new Error("Headers already sent.");
     heads.push({ status, headers });
-    // Node writeHead stores _header; headersSent reads !!_header before body flush.
     response.headersSent = true;
     return response;
   };

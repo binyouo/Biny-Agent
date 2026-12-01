@@ -10,7 +10,6 @@ import { Icon } from "../Icon.js";
 interface Selection { projectId: string; sessionId?: string; taskRunId?: string; name: string; tool?: TimelineTool }
 const activeStatuses = new Set(["created", "queued", "running", "verifying", "needs_approval", "blocked", "delegated", "waiting"]);
 
-/** 卡片只读取所属执行记录；展开读取正文，收起仅刷新状态，不向父会话注入内容。 */
 export function TaskInspector({ selection, initialStatus = "running", onPreviewFile, onOpenExternal }: {
   selection: Selection; initialStatus?: unknown;
   onPreviewFile(path: string): void; onOpenExternal(url: string): void;
@@ -90,7 +89,6 @@ export function TaskInspector({ selection, initialStatus = "running", onPreviewF
   const title = description || (workerName === "子代理" ? workerName : `子代理 · ${workerName}`);
   const recorded = typeof tool?.result === "string" ? tool.result : (tool?.result as { output?: string; error?: string } | undefined)?.output;
   const recordedAttemptId = (tool?.result as { attemptId?: unknown } | undefined)?.attemptId;
-  // A saved Task result can predate the inspected attempt. Legacy results have no identity.
   const inspectedRecorded = inspection && (typeof recordedAttemptId === "string" && recordedAttemptId.length > 0
     ? recordedAttemptId === inspection.attemptId : inspection.attempts.length <= 1) ? recorded : undefined;
   const recordedError = tool?.error ?? (tool?.result as { error?: string } | undefined)?.error;

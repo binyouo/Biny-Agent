@@ -1,9 +1,3 @@
-/**
- * 报告类 slash command 的结构化卡片构建。
- *
- * 纯文本报告继续由 statusReport.ts / usage.ts / report.ts 生成给 CLI、Desktop 和 evals，
- * 这里单独产出 TUI 渲染报告卡片所需的结构化数据，两边互不干扰。
- */
 import type { AgentSessionInfo } from "../agent/AgentSession.js";
 import type { ContextStatus } from "../agent/context/types.js";
 import { readReportedCacheRates, readReportedCacheUsage, reportedCacheTokenValue, type UsageSummary } from "../session/metadata.js";
@@ -328,8 +322,6 @@ export function buildCapabilitiesCard(capabilities: readonly CapabilityRegistrat
   return { title: "Capabilities", sections: [{ rows: rows.length ? rows : [row("Capabilities", "No capabilities registered.", "muted")] }] };
 }
 
-// ---------------------------------------------------------------- 行构建
-
 function row(label: string, value: string | CommandCardValue | CommandCardValue[], tone?: Exclude<CardValueStyle, "bold">): CommandCardRow {
   return { label, value, tone };
 }
@@ -351,7 +343,6 @@ function reportedCacheTokens(summary: UsageSummary, field: "inputTokens" | "cach
   return [tokens(value), ...(complete === true ? [] : [{ text: complete === false ? " (partial)" : " (completeness unknown)" }])];
 }
 
-/** 把一组片段整体包进 dim 括号：`(A input + B output)`。 */
 function dimParen(segments: CommandCardValue[]): CommandCardValue[] {
   const dimmed = segments.map((segment): CommandCardValue => {
     if (typeof segment === "string") return { text: segment, style: "dim" };

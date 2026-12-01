@@ -28,7 +28,6 @@ await testRuntimeHostProviderCrash();
 await testTuiThroughPty();
 console.log("runtime e2e tests passed");
 
-/** 从构建产物启动真实 CLI，覆盖配置加载、模型流、工具执行、落盘与机器输出。 */
 async function testBuiltCliCompletesToolTask(): Promise<void> {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-e2e-built-cli-"));
   const agentDir = path.join(root, "agent");
@@ -376,9 +375,7 @@ async function readDetachedHostPid(workspaceRoot: string, waitMs = 0): Promise<n
       try {
         const pid = (JSON.parse(registration) as { pid?: unknown }).pid;
         if (typeof pid === "number" && pid > 1 && pid !== process.pid) return pid;
-      } catch {
-        // Registration may be replaced while the owner is starting.
-      }
+      } catch {}
     }
     if (Date.now() >= deadline) return undefined;
     await new Promise<void>((resolve) => setTimeout(resolve, 50));
@@ -410,9 +407,7 @@ async function stopDetachedHost(workspaceRoot: string, knownPid?: number): Promi
   for (const pid of pids) {
     try {
       process.kill(pid, "SIGKILL");
-    } catch {
-      // The owner may have exited between the liveness probe and the kill.
-    }
+    } catch {}
   }
 }
 

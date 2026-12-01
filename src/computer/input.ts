@@ -36,7 +36,6 @@ export function legacyActionShape(action: ActionPayload["action"]): z.ZodRawShap
   return shape;
 }
 
-/** 只转换外部字段别名，不解析目标或伪造观察身份。 */
 export function legacyActionPayload(action: string, args: Record<string, unknown>): ActionPayload {
   const { pid: _pid, bundle: _bundle, window_id: _window, ...fields } = args;
   if (action === "type_text" && fields.input_method !== undefined && fields.inputMethod !== undefined) throw new Error("type_text cannot combine input_method and inputMethod");

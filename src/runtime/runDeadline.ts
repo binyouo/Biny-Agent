@@ -8,11 +8,9 @@ export function createRunDeadlineSignal(deadlineAtMs: number, safetyMarginMs = 1
   let timer = schedule(initialDelayMs);
 
   function schedule(delayMs: number): ReturnType<typeof setTimeout> {
-    // Node turns delays above its signed 32-bit limit into a 1 ms timeout.
     const next = setTimeout(() => {
       if (disposed) return;
       const remainingMs = stopAtMs - Date.now();
-      // An initially due timer must still abort on its first asynchronous callback.
       if (initialDelayMs > 0 && remainingMs > 0) {
         timer = schedule(remainingMs);
         return;

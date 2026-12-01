@@ -1,4 +1,3 @@
-/** Portable actual-source closure proof. Copy into tests/ before use. Never imports product code. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -24,7 +23,7 @@ function between(text: string, from: string, until: string): string {
   return text.slice(start, end);
 }
 const source = readFileSync(new URL("../src/desktop/renderer/src/components/settings/ProviderSettings.tsx", import.meta.url), "utf8");
-const closeSource = between(source, "  const cancelLoginRef = useRef<() => void>", "\n\n  // ── 测试连接");
+const closeSource = between(source, "  const cancelLoginRef = useRef<() => void>", "\n\n  const [testingAlias, setTestingAlias]");
 const loginSource = between(source, "  const loginViewKey = catalog?.loginProvider", "\n  const usesOAuth = connection?.authMode");
 const wrapped = `(function controls() {
 type DesktopModelLoginProvider = "claude-code" | "openai-codex";

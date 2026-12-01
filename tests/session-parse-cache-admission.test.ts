@@ -5,8 +5,6 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Pure cache-contract coverage: source text is read, never imported. Synthetic
-// fingerprints and byte lengths do not allocate or read a large session file.
 const root = process.env.BINY_PARSE_CACHE_SOURCE_ROOT ?? process.cwd();
 const file = process.env.BINY_PARSE_CACHE_BASELINE ?? path.join(root, "src/session/parseCache.ts");
 const parsed = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -96,8 +94,6 @@ test("oversized same-path replacement removes the old prefix before declining ad
   const old = lazy("old", true, prefix);
   api.store("same", fingerprint(2), old.events, prefix);
   const healthy = put("healthy");
-  // Directly exercise the real private store to prove removal ordering, rather
-  // than relying only on the public lookup's earlier fingerprint invalidation.
   api.store("same", fingerprint(cap + 1, 2), lazy("new").events);
   assert.equal(api.previousSessionParse("same"), undefined);
   assert.equal(api.lookupSessionEvents("same", fingerprint(2)), undefined);
@@ -118,8 +114,6 @@ test("an entry exactly equal to the byte cap remains cacheable", () => {
 
 test("retained source bytes count toward admission without allocating those bytes", () => {
   api.clearSessionParseCache();
-  // This is the generic cache contract. Current readers only retain actual
-  // source buffers for files <=16MiB; it is not a 32MiB production threshold.
   const exact = lazy("source-exact", true, { bytes: { length: cap / 2 }, newlineCount: 1 });
   api.cachedSessionEvents("exact", fingerprint(cap / 2), exact.load);
   assert.equal(api.state().bytes, cap);

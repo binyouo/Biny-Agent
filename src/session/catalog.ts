@@ -1,9 +1,3 @@
-/**
- * Session catalog 与跨 session 分支关系。
- *
- * JSONL 仍然是会话事实和恢复输入；catalog 只保存列表查询需要的轻量控制面，尤其是
- * parent/root/branchPoint。旧会话没有 catalog 文件时按根会话处理，不在读取列表时回写迁移数据。
- */
 import { createHash, randomUUID } from "node:crypto";
 import { constants, promises as fs, type Stats } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
@@ -138,7 +132,6 @@ export function sessionCatalogDirectory(workspaceRoot: string): string {
   return path.join(projectSessionsDir(workspaceRoot), catalogDirectoryName);
 }
 
-/** 为 fork/clone 写入一条 lineage；父会话的 root 会沿树向上继承。 */
 export async function registerSessionBranch(
   workspaceRoot: string,
   options: RegisterSessionBranchOptions
@@ -185,7 +178,6 @@ export async function writeSessionCatalogRecord(
   });
 }
 
-/** 读取、校验并更新一个会话的常用元数据；expectedRevision 用于挡住过期 Renderer 覆盖新值。 */
 export async function updateSessionCatalogMetadata(
   workspaceRoot: string,
   sessionId: string,
@@ -199,8 +191,6 @@ export async function updateSessionCatalogMetadata(
   const indexRefresh: { completion?: Promise<void> } = {};
   try {
     return await withCatalogRecordLock(directory, sessionId, async () => {
-      // expectedRevision 的校验和 patch 合并必须基于锁内重读的版本，否则两个 Desktop
-      // 进程可能同时通过校验，再用各自在锁外读到的旧对象互相覆盖。
       const existing = await readCatalogFile(target);
       assertExpectedRevision(sessionId, existing, expectedRevision);
       const summary = existing === undefined
@@ -237,7 +227,6 @@ export async function updateSessionCatalogMetadata(
       assertCatalogRecord(next);
       if (existing && catalogMetadataEquals(existing, next)) return existing;
       await writeAtomically(target, `${JSON.stringify(next)}\n`);
-      // 个性化只影响会话的执行策略，从未出现在外部 index.json 中。
       if (patch.personalization === undefined || Object.entries(patch).some(([key, value]) => key !== "personalization" && value !== undefined)) {
         indexRefresh.completion = refreshSessionIndex(workspaceRoot);
         options.onIndexRefresh?.(indexRefresh.completion);
@@ -245,8 +234,6 @@ export async function updateSessionCatalogMetadata(
       return next;
     });
   } finally {
-    // Join only after the lock unwinds, including commit/close failure. Derived
-    // index failures must never replace the primary metadata result or error.
     if (options.indexRefresh === "wait") await indexRefresh.completion?.catch(() => undefined);
   }
 }
@@ -275,10 +262,6 @@ export async function deleteSessionCatalogRecord(workspaceRoot: string, sessionI
   });
 }
 
-/**
- * 把 JSONL 摘要和 catalog 控制面合并成 session 级 read model。
- * catalog 缺失或损坏时只丢 lineage，不影响历史列表和恢复。
- */
 export async function listSessionCatalog(workspaceRoot: string, persistSummaries = false): Promise<SessionCatalogItem[]> {
   const projection = persistSummaries ? await openSessionSummaryProjection(workspaceRoot) : undefined;
   let summaries: SessionSummary[];
@@ -308,10 +291,6 @@ export async function listSessionCatalog(workspaceRoot: string, persistSummaries
     .sort(compareCatalogItems);
 }
 
-/**
- * 分页使用 updatedAt + id 游标，避免 offset 在新消息追加后发生跳项。
- * revision 改变时返回空页并标记 revisionChanged，让调用方从第一页重新拉取。
- */
 export async function querySessionCatalog(
   workspaceRoot: string,
   options: SessionCatalogQuery = {}
@@ -321,7 +300,6 @@ export async function querySessionCatalog(
   return page;
 }
 
-/** 对已经加载的 catalog 做分页，供 workspace 首屏复用同一份 catalog 快照。 */
 export function querySessionCatalogItems(
   all: readonly SessionCatalogItem[],
   options: SessionCatalogQuery = {}
@@ -361,7 +339,6 @@ export function querySessionCatalogItems(
   };
 }
 
-/** 从 session lineage 构建树；孤儿和异常环路会被提升到根，列表不会丢节点。 */
 export function buildSessionTree(items: readonly SessionCatalogItem[]): SessionTreeNode[] {
   const byId = new Map(items.map((item) => [item.id, item]));
   const children = new Map<string, SessionCatalogItem[]>();
@@ -392,7 +369,6 @@ export function buildSessionTree(items: readonly SessionCatalogItem[]): SessionT
     return root;
   };
   const tree = roots.sort(compareCatalogItems).map(build);
-  // 环中的首个节点提升到根，visited 让每个会话只展示一次。
   for (const item of [...items].sort(compareCatalogItems)) {
     if (!visited.has(item.id)) tree.push(build(item));
   }
@@ -428,7 +404,6 @@ function compareCatalogItems(left: SessionCatalogItem, right: SessionCatalogItem
     || compareSessionIds(right.id, left.id);
 }
 
-/** Preserve locale order while keeping distinct opaque IDs distinct at page boundaries. */
 function compareSessionIds(left: string, right: string): number {
   return left.localeCompare(right) || (left < right ? -1 : left > right ? 1 : 0);
 }
@@ -538,12 +513,6 @@ async function readRealDirectory(directory: string, label: string): Promise<stri
   }
 }
 
-/**
- * 在项目 session 目录根写一份 `index.json`，缓存最近一次 catalog 列表的轻量元数据。
- *
- * JSONL 和 `.catalog/` 仍是事实来源；`index.json` 只是给外部工具一个不用逐行解析 JSONL
- * 的读取入口，随时可以从 catalog 重建。写失败（比如目录刚好被清理）只记录、不影响会话功能。
- */
 async function writeSessionIndexFile(workspaceRoot: string, items: readonly SessionCatalogItem[]): Promise<void> {
   try {
     const directory = await ensureCatalogDirectory(workspaceRoot);
@@ -566,14 +535,11 @@ async function writeSessionIndexFile(workspaceRoot: string, items: readonly Sess
       }))
     };
     await writeAtomically(path.join(sessionsDirectory, sessionIndexFileName), `${JSON.stringify(payload, null, 2)}\n`);
-  } catch {
-    // 索引是易失的派生物；写不进去时静默跳过，catalog/JSONL 依旧可用。
-  }
+  } catch {}
 }
 
 const indexRefreshes = new Map<string, { dirty: boolean; completion: Promise<void> }>();
 
-/** 同一工作区串行发布；刷新期间的新请求合并成下一轮，不能丢掉后到的写入。 */
 export async function refreshSessionIndex(workspaceRoot: string): Promise<void> {
   try {
     const root = await fs.realpath(path.resolve(workspaceRoot));
@@ -595,9 +561,7 @@ export async function refreshSessionIndex(workspaceRoot: string): Promise<void> 
       }
     })();
     await state.completion;
-  } catch {
-    // 派生索引的失败不影响已提交的会话事实；后续请求可重新构建。
-  }
+  } catch {}
 }
 
 function catalogFilePath(directory: string, sessionId: string): string {
@@ -643,8 +607,6 @@ async function withCatalogRecordLock<T>(
   sessionId: string,
   operation: () => Promise<T>
 ): Promise<T> {
-  // 同一进程先异步排队，避免后来的同步 BEGIN IMMEDIATE 阻塞事件循环，导致前一个异步
-  // operation 无法完成。operation 内不得再次调用同 session 的 catalog mutator，否则会等待自身。
   const lockDirectory = await ensureCatalogLockDirectory(directory);
   const databasePath = path.join(lockDirectory, `${sessionId}.sqlite`);
   const predecessor = catalogLockQueues.get(databasePath) ?? Promise.resolve();
@@ -674,7 +636,6 @@ async function withCatalogDatabaseLock<T>(databasePath: string, operation: () =>
         database.exec(statement);
         return;
       } catch (error) {
-        // SQLite BUSY 才能重试；磁盘、权限或数据库损坏必须原样报告。
         if (!(error instanceof Error) || !("errcode" in error)
           || typeof error.errcode !== "number" || (error.errcode & 0xff) !== 5) throw error;
         const remaining = deadline - performance.now();
@@ -697,9 +658,7 @@ async function withCatalogDatabaseLock<T>(databasePath: string, operation: () =>
     if (transactionOpen) {
       try {
         database.exec("ROLLBACK");
-      } catch {
-        // close 仍会让 SQLite 释放进程持有的文件锁，不能用回滚错误覆盖原始失败原因。
-      }
+      } catch {}
     }
     throw error;
   } finally {
@@ -771,7 +730,6 @@ async function readCatalogFile(filePath: string, useCache = false): Promise<Sess
     if (!isCatalogRecord(parsed) || parsed.sessionId !== path.basename(filePath, ".json")) {
       throw new Error(`Invalid session catalog record: ${path.basename(filePath)}`);
     }
-    // Older local catalogs may still carry the removed planning-mode flag.
     const { planning: _removedPlanning, ...record } = parsed as SessionCatalogRecord & { planning?: unknown };
     if (useCache && sameSessionFingerprint(fingerprint, sessionFileFingerprint(await assertCatalogFile(filePath)))) {
       catalogReadCache.delete(filePath);

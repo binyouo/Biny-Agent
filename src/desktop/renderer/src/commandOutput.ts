@@ -7,7 +7,6 @@ const PREVIEW_CHARACTERS_PER_STREAM = 16_384;
 
 export function commandOutputText(command: CommandOutput, updates?: readonly ToolUpdate[]): string {
   let { stdout, stderr } = command;
-  // 实时原始片段已由工具持有，只在复制时还原被展示裁剪的流。
   if (updates && command.stdoutTruncated) stdout = updates.filter(update => update.kind === "stdout").map(update => update.text ?? "").join("");
   if (updates && command.stderrTruncated) stderr = updates.filter(update => update.kind === "stderr").map(update => update.text ?? "").join("");
   return [stdout, stderr].filter(Boolean).join(stdout.endsWith("\n") ? "" : "\n");

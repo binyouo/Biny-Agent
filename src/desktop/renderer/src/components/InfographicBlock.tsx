@@ -1,4 +1,3 @@
-/** 信息图懒载实际 DSL 渲染器，流式错误保留最后有效图形与对应导出。 */
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import { Icon } from "./Icon.js";

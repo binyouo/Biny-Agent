@@ -1,4 +1,3 @@
-/** 浏览器标签由主进程持有；这里仅同步可见槽位与导航动作，不向网页注入应用接口。 */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DesktopBrowserAction, DesktopBrowserSnapshot } from "../../../../protocol.js";
 import type { LocalReferenceResult } from "../../../../../session/localReferences.js";
@@ -140,8 +139,6 @@ export function WorkspaceBrowserPanel({ projectId, active, expanded, onToggleExp
   useEffect(() => {
     if (!active) return;
     let disposed = false;
-    // Snapshot reads are effect-local; only a checked tab or an actual new-tab
-    // dispatch claims the shared URL, so retiring a read cannot suppress reopening.
     const pendingPreviewUrls = new Map<string, number>();
     const refreshStatus = async (): Promise<void> => {
       const generation = previewOperationGeneration.current;
@@ -162,8 +159,6 @@ export function WorkspaceBrowserPanel({ projectId, active, expanded, onToggleExp
             try {
               const current = await window.biny.browserSnapshot(projectId);
               if (!isCurrent()) return;
-              // Keep the existing attempted-open semantics, including failures. Claim
-              // before dispatch so a reactivated effect cannot open a duplicate tab.
               openedPreviewUrls.current.add(status.url);
               if (!current.tabs.some((tab) => tab.url === status.url)) {
                 const next = await window.biny.browserAction(projectId, { type: "new", url: status.url });
@@ -234,7 +229,6 @@ export function WorkspaceBrowserPanel({ projectId, active, expanded, onToggleExp
     const raw = address.trim();
     if (!raw) return;
     try {
-      // 显式协议先校验；普通词句才走搜索，避免把脚本地址送给搜索引擎。
       const explicitScheme = /^[a-z][a-z\d+.-]*:/iu.test(raw) && !/^[^/:]+:\d+(?:\/|$)/u.test(raw);
       const local = /^(?:localhost|127\.0\.0\.1|\[::1\])(?::|\/|$)/iu.test(raw);
       const hostname = !/\s/u.test(raw) && (/^[^/]+\.[^/]+/u.test(raw) || /^[^/:]+:\d+(?:\/|$)/u.test(raw));
@@ -280,8 +274,6 @@ export function WorkspaceBrowserPanel({ projectId, active, expanded, onToggleExp
     const tabId = selectedId;
     if (!element || !tabId) return;
     let disposed = false;
-    // 面板会保留挂载。不可见时只同步一次原生隐藏，不能继续观察整页流式 DOM、
-    // 排帧扫描模态框和读取布局；重新激活由此 effect 重建观察器并立即同步。
     if (!active || !selectedUrl || selectedFloating || selectedError) {
       void window.biny.browserBounds(projectId, tabId).catch((reason: unknown) => { if (!disposed) onWarning(String(reason)); });
       return () => { disposed = true; };
@@ -291,7 +283,6 @@ export function WorkspaceBrowserPanel({ projectId, active, expanded, onToggleExp
     const sync = (): void => {
       frame = 0;
       if (disposed) return;
-      // 原生网页位于 DOM 上层；任何打开的模态框都必须先遮住网页视图。
       const modal = [...document.querySelectorAll('[role="dialog"], [aria-modal="true"], dialog[open]')].some((node) => node.getClientRects().length > 0);
       const rect = element.getBoundingClientRect();
       const bounds = active && selectedUrl && !selectedFloating && !selectedError && !modal && document.visibilityState !== "hidden" && rect.width > 0 && rect.height > 0
@@ -308,7 +299,6 @@ export function WorkspaceBrowserPanel({ projectId, active, expanded, onToggleExp
     const containsOverlay = (node: Node): boolean => node instanceof Element
       && (node.matches(overlaySelector) || Boolean(node.querySelector(overlaySelector)));
     const overlays = new MutationObserver((records) => {
-      // 输入光标每帧写 style，图片消息也会增删 DOM；它们都不影响原生网页的遮挡。
       for (const record of records) {
         if (record.type === "attributes") {
           const target = record.target;

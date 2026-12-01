@@ -2,7 +2,6 @@ import AVFoundation
 import Observation
 import Speech
 
-/// 按住说话：录音期间实时转写，松开后返回最终文字。音频不保存，也不经过 Biny 主机。
 @MainActor
 @Observable
 final class SpeechRecognizer {
@@ -14,7 +13,6 @@ final class SpeechRecognizer {
     @ObservationIgnored private var task: SFSpeechRecognitionTask?
     @ObservationIgnored private let recognizer = SFSpeechRecognizer(locale: Locale(identifier: "zh-CN")) ?? SFSpeechRecognizer()
 
-    /// 开始录音；没有权限或识别不可用时返回 false 并写入 error。
     func start() async -> Bool {
         error = nil
         guard await Self.authorize() else {
@@ -54,7 +52,6 @@ final class SpeechRecognizer {
         }
     }
 
-    /// 停止录音并等待识别补齐最后一段，返回去掉首尾空白的文字。
     func finish() async -> String {
         guard isRecording else { return "" }
         if engine.isRunning {
@@ -62,7 +59,6 @@ final class SpeechRecognizer {
             engine.inputNode.removeTap(onBus: 0)
         }
         request?.endAudio()
-        // 识别结果在结束音频后还会再回调一次；短暂等待，避免丢掉最后几个字。
         try? await Task.sleep(for: .milliseconds(350))
         let text = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
         stop()

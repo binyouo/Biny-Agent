@@ -1,4 +1,3 @@
-/** 导入其他 Agent 已存在的 Skill；这里只提交候选 id，绝对路径仍由主进程重新扫描解析。 */
 import { Dialog } from "@astryxdesign/core/Dialog";
 import { createPortal } from "react-dom";
 import { memo, useState } from "react";
@@ -35,7 +34,6 @@ export const SkillImportDialog = memo(function SkillImportDialog({ candidates, i
     });
   };
 
-  // 设置本身是原生模态窗口；独立挂载避免被内容区裁切，也避免 Escape 传给底层窗口。
   return createPortal(
     <Dialog aria-label="导入已有技能" isOpen onOpenChange={(open) => { if (!open && !importing) onClose(); }}
       padding={0} purpose={importing ? "required" : "info"} width="min(760px, calc(100vw - 48px))" maxHeight="calc(100dvh - 48px)">

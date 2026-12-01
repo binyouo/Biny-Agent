@@ -69,7 +69,7 @@ test("native discovery keeps top-level schemas fixed and replays the loaded sche
   restored.push({ role: "user", content: "Continue" });
   for await (const _event of vercelAgentLoopContinue({ systemPrompt: "Stable instructions", messages: restored, tools: [search, inspect] }, {
     model, tools: [search, inspect], resolveToolSearchTools: () => [inspect], maxSteps: 1
-  })) { /* consume */ }
+  })) continue;
   assert.deepEqual(bodies[3]!.tools, bodies[0]!.tools);
   assert.deepEqual(bodies[3]!.input.find(item => item.type === "tool_search_output"), load);
 });

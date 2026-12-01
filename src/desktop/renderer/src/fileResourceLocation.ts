@@ -1,4 +1,3 @@
-/** 位置只用于展示，不授予文件访问权限；打开文件仍由主进程校验。 */
 export function fileResourceLocation(value: string): string | undefined {
   const normalized = value.replaceAll("\\", "/");
   if (/^(?:\/tmp\/|\/var\/(?:tmp|folders)\/|\/private\/var\/folders\/)|\/AppData\/Local\/Temp\//iu.test(normalized)) return "临时";

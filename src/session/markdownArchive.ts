@@ -1,4 +1,3 @@
-/** 会话 Markdown 是可重建导出，不替代 JSONL，也不改变事实记忆的归档状态。 */
 import { lstat, open, readFile, readdir, rename, writeFile, rm } from "node:fs/promises";
 import { constants } from "node:fs";
 import { randomUUID } from "node:crypto";
@@ -22,7 +21,6 @@ export interface MarkdownArchiveResult {
 
 export async function archiveConversationMarkdown(agentDir = globalAgentDir()): Promise<MarkdownArchiveResult> {
   const directory = path.join(agentDir, "threads");
-  // 手动导出和多个工作区宿主共享同一把已有的文件锁，避免旧快照覆盖较新的快照。
   return await withLocalFileWriteLock(directory, ".mirror.lock", async () => {
     const result: MarkdownArchiveResult = { directory, exported: 0, removed: 0, failed: [] };
     const files = await listAllSessionFiles(agentDir);
@@ -42,7 +40,6 @@ export async function archiveConversationMarkdown(agentDir = globalAgentDir()): 
         try {
           const source = await handle.stat();
           if (!source.isFile() || source.nlink !== 1 || source.size > maxSessionFileBytes) throw new Error("Unsafe or oversized session file.");
-          // 固定读取已观察到的长度，追加写入留到下一轮，避免追着活跃会话无限读取。
           const bytes = Buffer.alloc(source.size);
           let offset = 0;
           while (offset < bytes.length) {
@@ -52,7 +49,6 @@ export async function archiveConversationMarkdown(agentDir = globalAgentDir()): 
           }
           text = bytes.subarray(0, offset).toString("utf8");
         } finally { await handle.close(); }
-        // 正在追加的最后半行不是完整事件，留待下次导出。
         const events = parseSessionEvents(text.slice(0, text.lastIndexOf("\n") + 1));
         const messages = events.filter((event) => event.type === "user_message" || event.type === "assistant_message");
         const target = path.join(directory, `${id}.md`);
@@ -72,7 +68,6 @@ export async function archiveConversationMarkdown(agentDir = globalAgentDir()): 
         result.failed.push({ sessionId: id, error: error instanceof Error ? error.message : String(error) });
       }
     }
-    // 只回收带生成标记的孤立快照，用户自建 Markdown 和旧的无标记导出不动。
     for (const name of await readdir(directory)) {
       if (!name.endsWith(".md") || ids.has(name.slice(0, -3))) continue;
       try {
@@ -86,7 +81,6 @@ export async function archiveConversationMarkdown(agentDir = globalAgentDir()): 
   });
 }
 
-/** 宿主拥有定时器；关闭先排空当前批次，再读取最后一次落盘的原文。 */
 export class ConversationMarkdownMirror {
   private timer: ReturnType<typeof setInterval> | undefined;
   private pending: Promise<MarkdownArchiveResult> | undefined;

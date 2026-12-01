@@ -1,9 +1,3 @@
-/**
- * 远程访问的本机持久化：主机配对（中继、注册密钥、配对码、设备记录）与客户端记住的主机链接。
- *
- * 内容包含访问凭据，整份用 safeStorage 加密后落盘。系统加密不可用或文件无法解密时不写入，
- * 远程访问仍可在本次运行中使用，但不跨重启保存；已有文件不会被空状态覆盖。
- */
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
@@ -32,10 +26,6 @@ const persistedSchema = z.object({
   }).strict()
 }).strict();
 
-/**
- * 兼容 0.1.3 之前的格式：注册密钥与开启状态曾嵌在 pairing 中，且中继总是用户填写的地址。
- * 迁移后配对码与已配对设备保持不变；下次保存即写成新格式。旧格式不再写出，移除条件：发布 0.2 后。
- */
 function migrateLegacyHost(value: unknown): unknown {
   if (!value || typeof value !== "object") return value;
   const host = value as Record<string, unknown>;
@@ -55,7 +45,6 @@ export class DesktopRemoteStore {
   private state: Persisted = { version: 1, host: { devices: [], revokedDevices: [] }, client: { hosts: [], openOnLaunch: "none" } };
   private writable = false;
   private writes = Promise.resolve();
-  /** 读取失败的原因；存在时不写入，避免覆盖无法解密的已有数据。 */
   loadError?: string;
 
   constructor(private readonly root: string, private readonly cipher: () => Promise<SafeStorageCipher>) {}

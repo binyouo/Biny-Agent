@@ -1,9 +1,3 @@
-/**
- * 中断回合恢复决策。
- *
- * Session JSONL 和 TurnStore 只提供事实；本模块把这些事实归一化成唯一的继续计划。
- * AgentSession 只能执行计划，不能再自行推断工具副作用、用户输入边界或剩余步数。
- */
 import { assertRetryWindow } from "./retryCommit.js";
 import { sameRuntimeHighWater, validateRuntimeEventRecord } from "./runtimeEvent.js";
 import { resolveRetryScope } from "./retryOrigin.js";
@@ -29,11 +23,6 @@ type RecoveryEvidence = Pick<
   "events" | "recoveredToolResults" | "retrySourceEvents"
 >;
 
-/**
- * Renewed preparation cannot substitute a different canonical user for a
- * proved native admission. Unknown/legacy evidence retains the existing
- * recovery checks; this does not reconstruct edit ancestry or compare text.
- */
 export function admissionRecoveryInputConflict(
   turn: InterruptedTurn,
   events: readonly SessionEvent[],
@@ -52,14 +41,9 @@ export function admissionRecoveryInputConflict(
   const admitted = users[0]!;
   const id = admitted.messageId;
   if (!id || admitted.importSource !== undefined || !admitted.runtime?.runId || !validateRuntimeEventRecord(admitted.runtime)) return undefined;
-  // High-water may belong to unrelated background work. Use the user's own
-  // run, and do not turn conflicting ownership or duplicate IDs into proof.
   if (events.some(event => event.runtime?.runId === admitted.runtime!.runId && event.runtime?.turnId !== owner)
     || events.filter(event => (event.type === "agent_message" || event.type === "user_message" && !event.auditOnly)
       && event.messageId === id).length !== 1) return undefined;
-  // Checkpoint fields can lag durable execution. Same-turn canonical delivery
-  // or execution after this input leaves the admission-only phase; keep the
-  // existing continuation/unsafe-tool decisions rather than reclassifying it.
   if (events.some(event => event.importSource === undefined && event.runtime?.turnId === owner
     && Boolean(event.runtime.runId) && validateRuntimeEventRecord(event.runtime)
     && event.runtime.eventSeq > admitted.runtime!.eventSeq
@@ -79,13 +63,11 @@ export function resolveContinuationPlan(
   const retry = turn.retryOrigin ? resolveRetryScope(replay.retrySourceEvents ?? replay.events, turn.retryOrigin, turn) : undefined;
   if (turn.retryOrigin) assertRetryWindow(replay.retrySourceEvents ?? replay.events, turn.retryOrigin, turn.retryWindow);
   if (retry && retry.status !== "active") return { action: "finished" };
-  // 终态已提交但断点尚未删除时也可能崩溃；正式日志必须压过陈旧断点。
   if (turnId && replay.events.some((event) => event.type === "turn_status"
     && event.runtime?.turnId === turnId
     && (event.status === "completed" || event.status === "cancelled" && event.stopReason !== "paused"))) {
     return { action: "finished" };
   }
-  // 新根输入已经落盘就代表用户切换了任务；即使替换断点失败，也不能复活旧任务。
   const latestInput = [...replay.events].reverse().find((event) => event.type === "user_message" && event.runtime?.turnId);
   if (!retry && turnId && latestInput?.runtime?.turnId && latestInput.runtime.turnId !== turnId) return { action: "finished" };
   if (!turnId) {
@@ -101,7 +83,6 @@ export function resolveContinuationPlan(
     const operationTurnId = operation.toolCallId
       ? operationTurnIds.get(operation.toolCallId)
       : undefined;
-    // 旧事件没有 turnId 时无法证明副作用属于别的任务，必须保守阻塞。
     if (!turnId || !operationTurnId || operationTurnId === turnId) unsafeTools.add(operation.tool);
   }
 
@@ -140,7 +121,6 @@ export function resolveContinuationPlan(
   return { action: "continue", remainingSteps };
 }
 
-/** 暂停属于当前断点，且暂停后没有新的根输入或完成终态，才允许从历史开启新回合。 */
 export function pausedTurnAvailable(turn: InterruptedTurn, replay: Pick<SessionReplay, "events">): boolean {
   const turnId = turn.turnId ?? turn.runtimeHighWater?.turnId;
   if (turn.retryOrigin && resolveRetryScope("retrySourceEvents" in replay && Array.isArray(replay.retrySourceEvents) ? replay.retrySourceEvents : replay.events, turn.retryOrigin, turn).status !== "active") return false;
@@ -152,11 +132,6 @@ export function pausedTurnAvailable(turn: InterruptedTurn, replay: Pick<SessionR
       && (turnId === undefined || event.runtime?.turnId === undefined || event.runtime.turnId === turnId));
 }
 
-/**
- * A newer native tool attempt ends a historical pause, even if saving the next
- * checkpoint failed. Recovery copies/results and background metrics are not
- * execution witnesses. Unproven legacy identities retain the old fallback.
- */
 function executionAfterPause(events: readonly SessionEvent[], pausedIndex: number, turnId?: string): boolean {
   const pause = events[pausedIndex];
   if (!turnId || pause?.type !== "turn_status" || pause.status !== "cancelled"
@@ -229,7 +204,6 @@ function unknownToolOperations(replay: RecoveryEvidence): Array<{ tool: string; 
   const operations = new Map<string, { tool: string; toolCallId?: string }>();
   for (const [index, event] of [...replay.events, ...replay.recoveredToolResults].entries()) {
     if (event.type !== "tool_result" || event.executionStatus !== "unknown") continue;
-    // 旧 session 可能没有 operationId，仍要用 toolCallId 或事件位置稳定去重并保守阻塞。
     const key = event.operationId ?? event.toolCallId ?? `legacy-tool-result-${String(index)}`;
     operations.set(key, {
       tool: event.tool,
@@ -243,7 +217,6 @@ export const pausedTurnMarker = `<turn_paused>
 The previous turn was paused before completion. Running processes may still be active in the background. If tools or commands were cancelled, they may have partially executed.
 </turn_paused>`;
 
-/** Native control context for the two explicit paused-new-task boundaries. */
 export function witnessedPausedFollowupMarker(events: readonly SessionEvent[], turn: InterruptedTurn, admitted: boolean): string {
   const witness = events.findIndex(event => sameRuntimeHighWater(event.runtime, turn.runtimeHighWater));
   if (!turn.turnId || witness < 0) throw new Error("Paused followup checkpoint has no exact runtime witness.");

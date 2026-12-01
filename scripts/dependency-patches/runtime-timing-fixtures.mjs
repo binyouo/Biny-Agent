@@ -30,7 +30,7 @@ async function fixture(name, operation, diagnostics) {
           timeoutMs: Number.isFinite(error?.details?.timeoutMs) ? error.details.timeoutMs : undefined,
         },
       }));
-    } catch { /* Diagnostic failure must not replace the original error. */ }
+    } catch {}
     throw error;
   }
   results.push({ name, elapsedMs: Math.round(performance.now() - started) });
@@ -80,7 +80,6 @@ await fixture('CPU remains bounded with a pending bridge', async () => {
 let cumulativeSlicePhase = 'single-slice completion control';
 let cumulativeSliceCalls = 0;
 await fixture('multiple individually small slices accumulate', async () => {
-  // 单段留足调度余量；更多短段累积同一预算，异步让出不引入固定墙钟等待。
   const slice = 'let sum = 0; for (let i = 0; i < 5000; i++) sum += i;';
   assert.deepEqual(await run({ source: `${slice} return sum;`, limits }), { status: 'completed', value: 12_497_500 });
   cumulativeSlicePhase = 'cumulative timeout assertion';

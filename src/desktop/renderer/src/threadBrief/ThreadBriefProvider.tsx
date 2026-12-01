@@ -1,4 +1,3 @@
-/** 统一订阅摘要变更，不为每个会话行单独请求后台。 */
 import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { DesktopThreadBriefRequest, DesktopThreadBriefSnapshot } from "../../../threadBriefProtocol.js";
 import { ThreadBriefContext } from "./context.js";

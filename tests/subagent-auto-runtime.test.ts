@@ -27,7 +27,6 @@ test("automatic workers choose executable Claude before native, persist that cho
     await mkdir(path.join(root, ".biny/agents"), { recursive: true });
     const definition = path.join(root, ".biny/agents/coder.md");
     await writeFile(definition, "---\nname: coder\ndescription: Code worker\nruntime: auto\n---\nDo the task.");
-    // 项目定义自选 runtime，需要用户先信任当前内容。
     await recordProjectTrust(root, await currentProjectTrustMaterial(root, [".biny/agents"]));
     const model: AgentModel = testModel({ provider: "fixture", modelId: "native", supportsTools: true,
       async stream() { nativeCalls++; return (async function* () { yield { type: "text-delta" as const, text: "native result" }; yield { type: "finish" as const, reason: "stop" as const }; })(); } });

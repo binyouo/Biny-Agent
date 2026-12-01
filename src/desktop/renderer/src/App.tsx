@@ -2,13 +2,6 @@ import { WindowCapture } from "./components/capture/WindowCapture.js";
 import { ChatResponseContext } from "./chatResponseSettings.js";
 import { ComposerDraftState } from "./components/composer/composerDraft.js";
 import type { ChatResponseSettings } from "../../../config/schema.js";
-/**
- * Desktop 渲染进程的装配根。
- *
- * 这里只保留跨区域的项目、会话、导航和浮层状态；运行时事件投影、设置命令、Inspector
- * 与 Composer 本地交互分别下沉到 `app/` 和对应组件。子组件通过回调表达意图，不直接持有
- * Agent、Session 或 Provider。
- */
 import { useThreadBrief } from "./threadBrief/context.js";
 import { hasSubmittedUserMessage } from "./chatModel.js";
 import { skillActivities } from "./skillActivity.js";
@@ -129,7 +122,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   const [composerCatalog, setComposerCatalog] = useState<{
     projectId: string; skills: DesktopSkillCatalogEntry[]; tools: DesktopToolCatalogEntry[]; warnings: string[];
   }>();
-  // 已加载目录也属于原工作区；切换后的首帧不能把旧选项交给新 Composer。
   const { skills: composerSkills, tools: composerTools, warnings: composerSkillWarnings } = useMemo(() => (
     composerCatalog?.projectId === workspace?.project.id && composerCatalog
       ? composerCatalog : { skills: [], tools: [], warnings: [] }
@@ -152,7 +144,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   const [lastFastMode, setLastFastMode] = useState(readLastFastMode);
   const [fastModeOverride, setFastModeOverride] = useState<{ sessionId?: string; value: boolean }>();
   const [loading, setLoading] = useState(true);
-  // 启动与后续会话加载分开，避免导航时再次隐藏整个客户端。
   const [starting, setStarting] = useState(true);
   const [filePanelWidth, setFilePanelWidth] = useState(DEFAULT_FILE_PANEL_WIDTH);
   const [filePanelResizing, setFilePanelResizing] = useState(false);
@@ -166,14 +157,8 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   const [composerDraft, setComposerDraft] = useState<string>();
   const composerRef = useRef<ComposerHandle>(null);
   const draftWidgetPrompt = useCallback((text: string) => composerRef.current?.appendText(text), []);
-  /** 发送前的乐观用户消息；真实 message.user 到达后按 messageId 移除。 */
   const [pendingPrompt, setPendingPrompt] = useState<PendingPrompt>();
-  /** 未发送草稿的目标项目；只改变输入框归属，不提前切换工作区。 */
   const [draftProjectId, setDraftProjectId] = useState<string>();
-  /**
-   * 顶层「新建任务」进入的空会话。只有它为 true 时聊天区才渲染欢迎 hero；
-   * 从项目文件夹里点 + 新建（createSidebarTask）不会置位，因此不展示欢迎语。
-   */
   const [heroStart, setHeroStart] = useState(false);
   const [projectBranches, setProjectBranches] = useState<DesktopGitBranch[]>([]);
   const [branchesLoading, setBranchesLoading] = useState(false);
@@ -200,10 +185,8 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   const [slashResult, setSlashResult] = useState<DesktopSlashResult>();
   const [toast, setToast] = useState<string>();
   const [warning, setWarning] = useState<string>();
-  /** 当前选中会话的 Recipe 提示卡；换会话清空，事件桥和历史读取共同填充。 */
   const [recipeNotices, setRecipeNotices] = useState<RecipeNotice[]>([]);
   const dismissedRecipeIdsRef = useRef(new Set<string>());
-  /** 技能提取（自进化）进度卡；换会话与新一轮 run.started 时清空。 */
   const [skillExtraction, setSkillExtraction] = useState<SkillExtractionCardState>();
   const selectedRef = useRef<string | undefined>(undefined);
   const projectRef = useRef<string | undefined>(undefined);
@@ -216,7 +199,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     pendingNavigationRef.current = target;
     setPendingNavigationState(target);
   }, []);
-  // Removing one project must retire its reads/receipts without cancelling another project's intent.
   const projectRemovalRef = useRef(new Map<string, object>());
   const branchRequestRef = useRef(0);
   const branchProjectRef = useRef<string | undefined>(undefined);
@@ -234,7 +216,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
 
   const openSettings = useCallback((targetTab?: SettingsTab): void => {
     if (!settingsEnabled) return;
-    // 直达页与 Provider 复用同一读取；固定控件的首帧不依赖预热是否完成。
     if (targetTab && settingsPageNeedsSnapshot(targetTab)) warmSettingsSnapshot(projectRef.current, selectedRef.current);
     setSettingsTargetTab(targetTab);
     setSettingsOpen(true);
@@ -273,13 +254,10 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     projectRef.current = workspace?.project.id;
   }, [selectedSessionId, workspace?.project.id]);
 
-  // 不捕获整个窗口做转场；快照动画会让侧栏暂时无法接收后续点击。
   useEffect(() => {
     if (selectedSessionId !== undefined) setHeroStart(false);
   }, [selectedSessionId]);
 
-
-  // 换项目或会话时清掉上一会话的卡片和已处理的 Recipe。
   useEffect(() => {
     dismissedRecipeIdsRef.current.clear();
     setRecipeNotices([]);
@@ -309,15 +287,12 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   const composerFastMode = fastModeOverride !== undefined && fastModeOverride.sessionId === selectedSessionId
     ? fastModeOverride.value
     : selectedSession?.fastMode ?? lastFastMode;
-  // Composer 归属的项目：未进入会话时跟随未发送草稿的目标项目（缺省回落到当前工作区项目），
-  // 进入会话后固定为工作区项目。同一项目也驱动顶栏的项目/分支选择器。
   const composerProject = selectedSessionId === undefined && draftProjectId
     ? projects.find((project) => project.id === draftProjectId) ?? workspace?.project
     : workspace?.project;
   const composerKey = `${composerProject?.id ?? "none"}:${selectedSessionId ?? "draft"}`;
   const activeDraft = ComposerDraftState.forKey(composerDrafts, composerKey);
   const draftMemoryOverride = useSyncExternalStore(activeDraft.subscribe, activeDraft.getMemoryOverride, activeDraft.getMemoryOverride);
-  // Branch reads follow the committed composer target, including an unsent draft's project.
   useLayoutEffect(() => {
     branchProjectRef.current = composerProject?.id;
     return () => { branchProjectRef.current = undefined; };
@@ -402,7 +377,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       sessionIds: ids
     });
     const page = await read([...new Set([...sessionTreePages.loadedSessionIds(projectId), ...sessionIds])]);
-    // 子页可能在 IPC 完成后的回调之间扩大读取范围；必须在实际发布时校验。
     return (allowPublish = true) => {
       if (!ownsProject()) return;
       if (!allowPublish || !isCurrent()) {
@@ -428,8 +402,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   }, [briefProjectIds, readSessionCatalog]);
 
   const loadProjectBranches = useCallback(async (projectId: string): Promise<void> => {
-    // A late branch-operation receipt must not start a read for an old target or
-    // supersede the current target's pending read.
     if (branchProjectRef.current !== projectId) return;
     const request = branchRequestRef.current + 1;
     branchRequestRef.current = request;
@@ -478,7 +450,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     const navigationRequest = loadRequestRef.current;
     const request = ++runtimeProjectionRequest.current;
     const runtimeProjection = await window.biny.runtimeProjection(projectId);
-    // Recheck at commit time: a newer read or navigation can retire a queued update.
     setWorkspace((current) => current?.project.id === projectId
       && projectRef.current === projectId && loadRequestRef.current === navigationRequest
       && runtimeProjectionRequest.current === request ? { ...current, runtimeProjection } : current);
@@ -503,7 +474,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       if (projectRef.current !== projectId || loadRequestRef.current !== navigationRequest) return;
       const receipt = readRuntimeControlReceipt(operation, payload, result);
       const refreshRequested = runtimeProjectionRequest.current !== projectionRequestAtStart;
-      // 在途全量读取不能覆盖窄回执；操作期间新增的刷新需求合并补读一次。
       runtimeProjectionRequest.current += 1;
       setWorkspace((current) => {
         if (current?.project.id !== projectId || projectRef.current !== projectId || loadRequestRef.current !== navigationRequest) return current;
@@ -534,8 +504,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     if (!isCurrent()) throw new Error("会话列表已更新，请重新展开或加载更多重试。");
     const reset = page.revisionChanged === true;
     if (reset) {
-      // Catalog cursors are revision-bound. An empty revisionChanged response is not
-      // the end of the tree: restart once, then return the new first page's cursor.
       page = await window.biny.listSessionTreePage(projectId, { ...options, includePinnedSessions: true });
       if (!isCurrent() || page.revisionChanged) throw new Error("会话列表已更新，请重新展开或加载更多重试。");
     }
@@ -622,7 +590,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       setSelectedSessionId(sessionId);
       setDraftProjectId(undefined);
       setPendingSessionMemory(undefined);
-      // 上下文用量属于某一个会话，换会话就作废，等新会话跑出 context.updated 再显示。
       setContextBudget(undefined);
       setDocument(nextDocument);
       setWriterConflict(nextDocument.writerConflict);
@@ -639,7 +606,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
             sessions: mergeProjectSessionPage(current.sessions, projectId, [nextDocument.session])
           }
         : current);
-      // 读取成功且仍持有最新请求后才提交持久化选择；失败或过期请求不会触碰主进程状态。
       void window.biny.commitSelection(projectId, sessionId, activeView).catch((error) => setWarning(errorMessage(error)));
       return true;
     } catch (error) {
@@ -671,7 +637,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     projectRef.current = snapshot.project.id;
     selectedRef.current = undefined;
     mergeWorkspaceProject(snapshot);
-    // 显式切换项目或新建任务时进入空白草稿，不沿用该项目之前保存的会话正文。
     setSelectedSessionId(undefined);
     setDraftProjectId(undefined);
     setPendingSessionMemory(undefined);
@@ -685,15 +650,12 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   }, [mergeWorkspaceProject, openSession, setPendingNavigation]);
 
   const openNavigationTarget = useCallback(async (target: DesktopNavigationTarget, isolation?: "shared" | "worktree"): Promise<boolean> => {
-    // 从项目选择到会话读取共用同一个请求号，较早的跨项目请求不能在较新的点击后重新取得提交权。
     const projectLifetime = projectRemovalRef.current.get(target.projectId);
     const request = loadRequestRef.current + 1;
     loadRequestRef.current = request;
     setPendingNavigation(target);
     const startingCurrentDraft = target.sessionId === undefined && target.projectId === projectRef.current;
     if (startingCurrentDraft) {
-      // 当前项目的新建任务应立即呈现空白输入框。startDraft 只负责重置旧运行时，
-      // 这里不能把它伪装成“恢复会话”，也不能继续显示上一段聊天正文。
       setRuntimePanelOpen(false);
       selectedRef.current = undefined;
       setSelectedSessionId(undefined);
@@ -708,7 +670,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
         : current);
       setLoading(false);
     } else {
-      // 选择意图立即反馈到侧栏；正文和项目身份只在最新读取成功后一起提交。
       setRuntimePanelOpen(false);
       setLoading(true);
     }
@@ -761,12 +722,9 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       bootstrapAppearance(bootstrap);
       setChatResponse(bootstrap.chatResponse);
       setRuntimePanelOpen(bootstrap.activeView === "runtime" && Boolean(bootstrap.workspace));
-      // 没有可恢复的会话时默认落在新会话欢迎页，而不是空白占位；恢复会话时 hero 由选中会话关闭。
       if (!bootstrap.selectedSessionId) setHeroStart(true);
       if (bootstrap.workspace) {
         mergeWorkspaceProject(bootstrap.workspace);
-        // 显式 `/app` 交接优先于持久化位置；普通启动则恢复上次会话正文，
-        // 但不会自动继续中断的运行。
         const nextSessionId = bootstrap.selectedSessionId;
         if (nextSessionId) {
           await openSession(
@@ -792,14 +750,11 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     return () => { active = false; };
   }, [bootstrapAppearance, mergeWorkspaceProject, openSession, resetSessionRootPages, sessionTreePages, setSidebarExpandedWidth]);
 
-  // 生成错误横幅（会话瞬态）：由事件桥在 live 失败事件到达时置位、新一轮开始（run.started）
-  // 时清除，与 document 的重放/终态刷新完全解耦——历史重放永不弹，横幅也不会被刷新闪退掉。
   const [generationError, setGenerationError] = useState<string>();
   const resumeFlightRef = useRef(false);
   const clearGenerationError = useCallback((): void => {
     setGenerationError(undefined);
   }, []);
-  // 先清掉旧会话的瞬态错误，再由事件桥回放新会话可能已经失败的运行。
   useEffect(clearGenerationError, [clearGenerationError, selectedSessionId, workspace?.project.id]);
   const compactionCommand = useCompactionCommand({
     projectId: selectedSessionId === undefined ? draftProjectId ?? workspace?.project.id : workspace?.project.id,
@@ -859,10 +814,8 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     try {
       const snapshot = await window.biny.openProject();
       if (snapshot) {
-        // 导入已完成时保留项目入口，但较早的回执不能重新取得导航权或覆盖已有摘要。
         setProjects((current) => current.some((project) => project.id === snapshot.project.id)
           ? current : mergeProject(current, snapshot.project));
-        // 意图仍归本次打开所有时再提交；提交使用新请求号，隔离等待期间旧工作区发出的回执。
         if (loadRequestRef.current === request) await adoptWorkspace(snapshot);
       }
     } catch (error) {
@@ -880,7 +833,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     setLoading(false);
     const snapshot = await window.biny.createEmptyProject(siteUrl);
     if (snapshot) {
-      // 创建目录与选择工作区是两件事：后续菜单导航或会话交接不会撤销已创建的项目。
       setProjects((current) => current.some((project) => project.id === snapshot.project.id)
         ? current : mergeProject(current, snapshot.project));
       if (loadRequestRef.current === request && await adoptWorkspace(snapshot)) setFocusToken((value) => value + 1);
@@ -901,8 +853,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     const request = loadRequestRef.current + 1;
     loadRequestRef.current = request;
     setPendingNavigation({ projectId });
-    // 切换目录是异步读取：已有工作区时保留当前聊天，避免 loading 短暂替换整块正文。
-    // 首次从首页选择项目仍需要 loading，避免在项目快照返回前渲染半成品状态。
     if (!projectRef.current) setLoading(true);
     try {
       const snapshot = await window.biny.selectProject(projectId);
@@ -918,9 +868,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   }, [adoptWorkspace, setPendingNavigation]);
 
   const selectComposerProject = useCallback((projectId: string): void => {
-    // 新消息尚未生成 session 时，文件夹只是消息归属，不应触发工作区和左侧栏切换。
     if (selectedRef.current === undefined) {
-      // 回填已进入所属草稿；目标切换时不能再次覆盖另一项目保留的输入。
       setComposerDraft(undefined);
       setDraftProjectId(projectId === projectRef.current ? undefined : projectId);
       return;
@@ -988,9 +936,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   }, []);
 
   const navigateToSession = useCallback(async (projectId: string, sessionId: string): Promise<boolean> => {
-    // 当前会话已经在聊天页时，点击同一行不应重新读取正文并切换 loading；否则侧栏会被无意义地重绘一次。
     if (projectId === projectRef.current && sessionId === selectedRef.current && !runtimePanelOpen) {
-      // 点回已显示会话仍是新的导航意图，必须使在途的跨项目读取失效。
       loadRequestRef.current += 1;
       setPendingNavigation(undefined);
       setLoading(false);
@@ -1080,7 +1026,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   const changeFastMode = useCallback(async (fastMode: boolean): Promise<void> => {
     setLastFastMode(fastMode);
     try { window.localStorage.setItem("biny.lastFastMode", String(fastMode)); }
-    catch { /* The per-session setting remains available when local storage is unavailable. */ }
+    catch {}
     const pending = { sessionId: selectedSession?.id, value: fastMode };
     setFastModeOverride(pending);
     if (!selectedSession) return;
@@ -1127,7 +1073,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     };
     const result = await window.biny.deleteSessions(targets, confirm, () => {
       onStarted?.();
-      // 确认后立即离开目标聊天；旧删除回执不能清掉后来打开的会话。
       clearDeletedSelection(new Set(targets.map(target => `${target.projectId}\0${target.sessionId}`)));
     });
     if (result.cancelled) return result;
@@ -1201,7 +1146,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       if (projectRef.current !== projectId) {
         const snapshot = await window.biny.selectProject(projectId);
         if (loadRequestRef.current !== request || projectRemovalRef.current.get(projectId) !== projectLifetime) return;
-        // 提交使用新请求号，隔离等待期间旧工作区发出的发送与命令回执。
         request = ++loadRequestRef.current;
         if (!await adoptWorkspace(snapshot, undefined, request)) return;
       }
@@ -1252,14 +1196,11 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       expectedRunId
     );
     if (sentMemory && sendingDraft?.getMemoryOverride() === sentMemory) sendingDraft.update({ memoryOverride: undefined });
-    // 新输入已被 Runtime 接收，旧断点不再是当前会话可继续的任务。
     setDocument((current) => current?.session.id === receipt.sessionId && current.recovery
       ? { ...current, recovery: undefined }
       : current);
-    // 发送途中切换会话时，不让迟到回执把用户拉回原聊天。
     if (!isCurrent()) return receipt;
     if (switchingDraftProject) {
-      // 消息已在目标项目创建后再切换界面；这样切换前不会重绘左侧栏，也不会丢掉目标运行产生的首批事件。
       try {
         const snapshot = await window.biny.selectProject(projectId);
         if (!isCurrent()) return receipt;
@@ -1336,12 +1277,10 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       resumeFlightRef.current = false;
     }
   }, [openSession, refreshRuntimeFailure]);
-  // 时间线里的继续入口没有草稿可回滚，失败直接交给错误提示。
   const continueInterruptedFromTimeline = useCallback(async (): Promise<void> => {
     await continueInterrupted().catch((error: unknown) => { setGenerationError(errorMessage(error)); });
   }, [continueInterrupted]);
 
-  // 发送直接进入聊天布局；临时用户消息覆盖 IPC/事件桥的空窗，真实事件到达后自动替换。
   const sendPromptWithTransition = useCallback(async (input: string, attachments: DesktopAttachment[], delivery?: "steer" | "queue", idempotencyKey?: string, capabilitySelection?: AgentCapabilitySelection, fastMode?: boolean, expectedRunId?: string): Promise<void> => {
     if (loading) throw new Error("会话正在加载，请稍后发送。");
     setGenerationError(undefined);
@@ -1480,13 +1419,9 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     await editPrompt(input, attachments.map((attachment) => ({ ...attachment, size: attachment.size ?? 0 })), sessionId, userMessageIndex, idempotencyKey);
   }, [editPrompt, editingMessage]);
 
-  // 编辑历史消息：点「编辑」把文本回填到底部输入框，提交后原位替换并重新生成。
-  // editingMessage 是编辑态的唯一事实源；editInFlight 只驱动时间线的乐观投影，
-  // 在替换回合真正出现在时间线里之前保持置位，避免旧消息闪回。
   const [editInFlight, setEditInFlight] = useState<{ turnId: string; user: string; userMessageIndex?: number }>();
   const requestEditMessage = useCallback((turn: TimelineTurn): void => {
     if (turn.userMessageIndex === undefined) return;
-    // 编辑框里只放用户真正输入的那部分；附件清单是发送时补的，重发也带不回原来的附件。
     setEditingMessage({
       turnId: turn.id,
       userMessageIndex: turn.userMessageIndex,
@@ -1521,12 +1456,10 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     setEditingMessage(undefined);
     setEditInFlight(undefined);
   }, []);
-  // Composer 被 memo 包裹，编辑态对象必须引用稳定，否则 App 每次渲染都会连带 Composer 重渲染。
   const composerEditingMessage = useMemo(
     () => editingMessage ? { nonce: editingMessage.nonce, value: editingMessage.value } : undefined,
     [editingMessage]
   );
-  // 切会话/切项目时退出编辑态，不带到新会话。
   useEffect(() => {
     setEditingMessage(undefined);
     setEditInFlight(undefined);
@@ -1553,7 +1486,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   }, [adoptWorkspace]);
 
   const settingsCommitted = useCallback((snapshot: DesktopSettingsSnapshot, scope?: "models" | "model-config" | "preferences" | "settings", appliedFields?: string[]): void => {
-    // 工具和视觉模型已由设置回执更新；不刷新不相关的侧栏会话树。
     if (scope === "models") return;
     if (scope === "model-config") {
       invalidateProjectRefresh(snapshot.projectId);
@@ -1605,13 +1537,10 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   }, [mergeProjectMetadata]);
 
   const reorderProjects = useCallback(async (projectIds: string[]): Promise<void> => {
-    // Quiet optimistic reorder — this is a low-stakes UI preference, not a warnable action.
     setProjects((current) => applyProjectOrder(current, projectIds));
     try {
       setProjects(await window.biny.reorderProjects(projectIds));
-    } catch {
-      // Keep the optimistic order; persistence can catch up on the next successful reorder.
-    }
+    } catch {}
   }, []);
 
   const renameProject = useCallback((projectId: string): void => {
@@ -1625,7 +1554,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     try {
       const bootstrap = await window.biny.removeProject(projectId);
       projectRemovalRef.current.set(projectId, {});
-      // This receipt confirms only this removal, not a replacement of newer catalog/view state.
       setProjects((current) => current.filter((project) => project.id !== projectId));
       sessionTreePages.removeProject(projectId);
       invalidateSessionRootPage(projectId);
@@ -1644,7 +1572,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
         ? { ...candidate, selectedSessionId: undefined }
         : undefined;
       if (ownsFallback) {
-        // A real view change retires receipts issued while removal was pending.
         loadRequestRef.current += 1;
         setPendingNavigation(undefined);
         setLoading(false);
@@ -1671,8 +1598,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     }
   }, [adoptSessionRootPage, invalidateSessionRootPage, sessionTreePages, setPendingNavigation]);
 
-  // 聊天区状态变化很频繁；侧栏已经 memo，这些桥接回调必须保持引用稳定，避免每次输入/流式更新
-  // 都把整棵项目树重新渲染一遍，触发 macOS 玻璃侧栏的重绘闪烁。
   const createSidebarProject = useCallback((): void => {
     void createEmptyProject();
   }, [createEmptyProject]);
@@ -1680,7 +1605,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     void newTask(undefined, true);
   }, [newTask]);
   const createSidebarTask = useCallback((projectId: string, isolation?: "shared" | "worktree"): void => {
-    // 从项目文件夹里新建：有明确上下文，不展示欢迎 hero。
     setHeroStart(false);
     void newTask(projectId, false, isolation);
   }, [newTask]);
@@ -1711,7 +1635,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   const selectSidebarSession = useCallback((projectId: string, sessionId: string): void => {
     void navigateToSession(projectId, sessionId);
   }, [navigateToSession]);
-  // 个人助手工作区由侧栏顶部入口进入，不和用户项目混在项目树与「对话」分组里。
   const personalProjectId = useMemo(() => projects.find(project => project.path === personalWorkspacePath)?.id, [personalWorkspacePath, projects]);
   const sidebarProjects = useMemo(() => personalProjectId ? projects.filter(project => project.id !== personalProjectId) : projects, [personalProjectId, projects]);
   const sidebarVisibleSessions = useMemo(() => personalProjectId ? sidebarSessions.filter(session => session.projectId !== personalProjectId) : sidebarSessions, [personalProjectId, sidebarSessions]);
@@ -1726,7 +1649,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   const runSidebarSessionAction = useCallback((session: DesktopSessionSummary, action: DesktopSessionMenuAction): void => {
     void runSessionAction(session, action);
   }, [runSessionAction]);
-
 
   const saveAttachment = useCallback(async (file: File): Promise<DesktopAttachment> => {
     const projectId = selectedRef.current === undefined ? draftProjectId ?? projectRef.current : projectRef.current;
@@ -1759,13 +1681,10 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     void window.biny.openWorkspaceFile(projectId, path).catch((error) => setWarning(errorMessage(error)));
   }, []);
 
-  // 增量时间线：历史段按 events 引用记忆、实时段只折叠新增事件，未变化轮次保持引用稳定。
   const turns = useSessionTimeline(document);
-  // 「变更」视图数据：从时间线收集 Agent 改过的文件；轮次引用稳定时 useMemo 不重算。
   const sessionChanges = useMemo(() => collectSessionChanges(turns), [turns]);
   const sessionTools = useMemo(() => turns.flatMap((turn) => turn.tools), [turns]);
   const sessionSkills = useMemo(() => {
-    // Only confirmed loads contribute; normalize each distinct loaded reference once.
     const loaded = new Set<string>();
     for (const turn of turns) {
       for (const skill of turn.skills) loaded.add(skill);
@@ -1844,8 +1763,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       setPendingPrompt((current) => current?.id === pending.id ? undefined : current);
     }
   }, [pendingPrompt, selectedSessionId, turns, workspace]);
-  // 以下三个回调会一路传到 MessageTimeline 的 Turn（React.memo）；内联箭头会让引用每帧变化、
-  // memo 失效，所以这里用 useCallback 固定下来，配合轮次引用稳定让流式期间只重渲染变化的轮次。
   const retryTimelinePrompt = useCallback(async (targetMessageId: string, input: string, attachments: import("../../attachmentReferences.js").AttachmentReference[], idempotencyKey: string): Promise<void> => {
     const projectId = projectRef.current;
     const sessionId = selectedRef.current;
@@ -1859,8 +1776,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     try {
       await retry(projectId, sessionId, targetMessageId, input,
         attachments.map((attachment) => ({ ...attachment, size: attachment.size ?? 0 })), idempotencyKey);
-      // Retry belongs to the existing session; its receipt must not change navigation.
-      // A newer selection may already be visible while the host accepts this run.
     } catch (error) {
       if (projectRef.current === projectId && selectedRef.current === sessionId) {
         await refreshRuntimeFailure(projectId, sessionId).catch(() => undefined);
@@ -1893,7 +1808,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     await createBranch();
   }, [createBranch]);
 
-  // 替换回合出现（同 userMessageIndex 且文本一致）后才撤掉编辑乐观投影，避免旧消息闪回。
   useEffect(() => {
     const pending = editInFlight;
     if (!pending) return;
@@ -1904,8 +1818,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     if (replaced) setEditInFlight(undefined);
   }, [editInFlight, turns]);
 
-  // 并行池化后按「选中会话自己的 runtime」取运行态；主 runtime 只有在确实绑定该会话时
-  // 才能作为回退，避免切换会话时把上一个会话的 thinking 状态带进当前页面。
   const selectedRuntimeSnapshot = selectedSessionId !== undefined
     ? workspace?.sessionRuntimes?.[selectedSessionId]
       ?? (workspace?.runtime?.info.sessionId === selectedSessionId ? workspace.runtime : undefined)
@@ -1928,7 +1840,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   }, [activeProjectId, selectedSessionId]);
   const externalAgent = workspace?.selectedModel?.provider === "acp" || selectedRuntimeSnapshot?.info.provider === "acp"
     || Boolean(document?.events.some((event) => event.type === "message_metadata" && typeof event.metadata.acpProvider === "string"));
-  // 展示最近请求的完整输入 / 模型完整窗口；压缩预算继续由后端独立控制。
   const contextUsage = useMemo<ContextUsage | undefined>(() => resolveSessionContextUsage({
     sessionId: selectedSessionId,
     document,
@@ -2004,12 +1915,10 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   const runtimeCompacting = selectedRuntimeSnapshot?.state.kind === "maintenance" && selectedRuntimeSnapshot.state.operation === "compact";
   const compacting = compactionCommand.state?.status === "pending" || runtimeCompacting;
   const queuedMessages = selectedRuntimeSnapshot?.queuedMessages ?? [];
-  // 全局忙 = 任一 runtime 非空闲（配置/模型/权限等全局操作仍需等全部静下来）。
   const runtimeBusy = Boolean(
     (workspace?.runtime && workspace.runtime.state.kind !== "idle")
     || Object.values(workspace?.sessionRuntimes ?? {}).some((snapshot) => snapshot.state.kind !== "idle")
   );
-  // 记忆开关只消费 workspace 的只读策略投影；真正的记忆概览和召回在发送回合内由 Runtime 完成。
   const memoryPolicy = workspace?.memory;
   const currentChatPersonalization = (selectedSessionId === undefined ? draftMemoryOverride : pendingSessionMemory ?? selectedSession?.personalization) ?? defaultChatPersonalizationOverride;
   const resolvedPersonalization = memoryPolicy === undefined
@@ -2137,7 +2046,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       if (isCurrentScope()) setWarning(errorMessage(error));
     }
   }, []);
-  // 深链路由：MarkdownContent 叶子渲染直接调用 hub，这里统一解析并导航。
   const openDeepLink = useCallback(async (url: string, requestedProjectId?: string): Promise<void> => {
     const referenceRequest = ++referenceOpenRequestRef.current;
     if (/^biny:\/\/(?:date|project|file|thread|memory|snippet|scratch|skill|agent|mcp|model|provider|tool|tool-call|task|cron|plan)\//u.test(url)) {
@@ -2239,7 +2147,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     if (!projectId || !sessionId) throw new Error("当前没有可操作的会话队列。");
     await window.biny.mutateQueuedMessage(projectId, sessionId, action, mutation);
   }, []);
-  // 顶栏的项目/分支选择器胶囊：会话内外常驻；未进入会话时切换项目只影响草稿归属。
   const worktreeView = sessionSummary?.isolation === "worktree" && selectedSessionId !== undefined
     ? desktopWorktreeView(workspace?.runtimeProjection?.worktrees.find((worktree) => worktree.sessionId === selectedSessionId))
     : undefined;
@@ -2308,7 +2215,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       onSwitchModel={async (alias, thinking) => {
         const sessionId = selectedRef.current;
         await switchModel(alias, thinking);
-        // 换模型成功才清掉旧的生成错误；切换失败时原错误仍可查看。
         if (selectedRef.current === sessionId) clearGenerationError();
       }}
       onWarning={setWarning}

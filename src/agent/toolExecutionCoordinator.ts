@@ -1,12 +1,6 @@
 import { estimateTokens } from "./context/tokenUsage.js";
 import { completeToolSelection } from "./capabilitySelection.js";
 import type { ToolOptimization } from "../session/toolOptimization.js";
-/**
- * Native tool execution coordinator.
- *
- * The model loop owns parsing and turn control. This coordinator wraps each
- * tool with Biny's permission, scheduling, progress and JSONL policies.
- */
 import { createHash } from "node:crypto";
 import { ZodError } from "zod";
 import { routeEditingTools, type EditingMode } from "../tools/file/editingMode.js";
@@ -100,13 +94,11 @@ interface FailedPreparedToolCall {
 
 const externalToolAbortDrainMs = 500;
 const maxArchivedPreviewCharacters = 8_192;
-/** 落盘 JSONL 的行内结果上限：超过就把全文外置到 .biny/tool-results，事件里只留归档引用。 */
 const inlineResultPersistMaxBytes = 32 * 1024;
 
 export interface AgentStepContext {
   assistantContent?: string;
   reasoningContent?: string;
-  /** Individually signed reasoning blocks for this step, in provider order. */
   reasoningBlocks?: ReasoningBlock[];
 }
 
@@ -118,11 +110,8 @@ interface ToolCallExecutionOptions {
   toolDiscoveryNames?: ReadonlySet<string>;
   toolDiscoveryModelNames?: ReadonlySet<string>;
   toolDiscoveryNamespace?: string;
-  /** Revalidate the exact nested registration after asynchronous admission/approval. */
   assertCurrentRegistration?: () => void;
-  /** Internal host-query result semantics; never read from a tool's payload. */
   taskStatusResultIsData?: boolean;
-  /** Model projection may archive a failure; retain its authoritative outcome. */
   onResultStatus?: (status: ToolExecutionResultStatus, recoverableError: boolean) => void;
   onActualResult?: (result: unknown) => void;
 }
@@ -142,15 +131,11 @@ export class ToolExecutionCoordinator {
   private readonly quarantinedCodeModeChildIds = new Set<string>();
   private readonly codeModeToolChecks = new WeakMap<AgentTool, () => boolean>();
   private permissionTail: Promise<void> = Promise.resolve();
-  /** 并行工具结果也必须按顺序占用同一份回合预算，归档 I/O 期间不能让其他结果绕过预留。 */
   private toolResultBudgetTail: Promise<void> = Promise.resolve();
-  /** Bytes actually handed back to the model this turn; drives the budget. */
   private inlineToolResultBytes = 0;
-  /** Bytes tools produced this turn, archived or not; reported for diagnostics. */
   private producedToolResultBytes = 0;
   private readonly diagnostics: DiagnosticsRunner | undefined;
   private readonly hooks: HookRunner;
-  /** 本回合共享的快照完成信号；所有写入等待同一次快照。 */
   private checkpointPromise?: Promise<void>;
   private readonly discoveredToolNames = new Set<string>();
   private readonly uncertainExecutions = new Map<string, string>();
@@ -184,9 +169,6 @@ export class ToolExecutionCoordinator {
     });
     this.scheduler = new ToolScheduler({
       maxConcurrency: context.config.agent.maxConcurrentTools,
-      // The admission scheduler already bounds the entire pipeline. At most
-      // maxConcurrentTools admitted calls can reach this resource scheduler,
-      // so this internal queue only needs room for those active pipelines.
       maxQueuedTasks: context.config.agent.maxConcurrentTools
     });
   }
@@ -194,7 +176,6 @@ export class ToolExecutionCoordinator {
   private readonly allowedToolNames?: Set<string>;
   private readonly executionToolNames?: Set<string>;
 
-  /** 只扩展到当前注册表中真实存在的工具；权限、预算和审计不会随 schema 扩展而放宽。 */
   allowTools(names: readonly string[]): string[] {
     if (!this.allowedToolNames) return [];
     const registered = new Set(this.context.toolRegistry.list()
@@ -209,7 +190,6 @@ export class ToolExecutionCoordinator {
     return added;
   }
 
-  /** Model-facing tool envelope. */
   createAgentTools(editing?: { mode: EditingMode; attachmentRoot?: string }, options?: {
     parentToolCallId?: string; auditOnly?: boolean; script?: boolean; discovery?: boolean; searchCatalog?: boolean; toolDiscoveryNames?: ReadonlySet<string>; toolDiscoveryModelNames?: ReadonlySet<string>; toolDiscoveryNamespace?: string;
   }): AgentTool[] {
@@ -234,8 +214,6 @@ export class ToolExecutionCoordinator {
           && (options?.discovery ? isToolModelVisibleInMode(entry.tool, this.context.config.agent.toolExecutionMode) : isCodeModeTool(entry))
           && (!this.executionToolNames || this.executionToolNames.has(entry.tool.name))
           && (options?.discovery || isToolScriptCallable(entry.tool, !this.executionToolNames || !this.allowedToolNames || this.allowedToolNames.has(entry.tool.name))));
-        // A direct model step may finish after its browser/extension registration
-        // was revoked. Keep its schema snapshot, but recheck the original authority.
         const isCurrentDirect = () => origins.every((entry) => this.context.toolRegistry.hasRegistration(entry)
           && isToolModelVisibleInMode(entry.tool, this.context.config.agent.toolExecutionMode)
           && (options?.discovery ? !this.executionToolNames || this.executionToolNames.has(entry.tool.name)
@@ -253,7 +231,6 @@ export class ToolExecutionCoordinator {
           } : registered.parameters,
           outputSchema: registered.outputSchema,
           namespace: registered.namespace,
-          // 写入工具的准备、权限确认和实际执行必须保持同一顺序，避免并发预览互相失效。
           executionMode: registered.risk === "write" ? "sequential" as const : "parallel" as const,
           execute: async (toolCallId: string, args: Record<string, unknown>, signal?: AbortSignal): Promise<AgentToolResult> => {
             if (options?.parentToolCallId) this.scriptParents.set(toolCallId, options.parentToolCallId);
@@ -292,7 +269,6 @@ export class ToolExecutionCoordinator {
       });
   }
 
-  /** Execute an MCP capability requested by a loaded host plugin through the same policy path as model calls. */
   async executePluginMcpTool(
     serverName: string,
     toolName: string,
@@ -328,7 +304,6 @@ export class ToolExecutionCoordinator {
     };
   }
 
-  /** The caller owns image delivery, but every settled invocation releases its reservation. */
   private takeToolImage(toolCallId: string): AgentImageContent | undefined {
     const image = this.toolImages.get(toolCallId);
     this.toolImages.delete(toolCallId);
@@ -336,8 +311,6 @@ export class ToolExecutionCoordinator {
     return image;
   }
 
-  /** Outer Code Mode admission is separate from the child scheduler: a cell
-   * holding its only slot would deadlock when maxConcurrentTools is one. */
   createCodeModeTool(editing?: { mode: EditingMode; attachmentRoot?: string }, executionPolicy?: CodeModeLimits): AgentTool {
     const visible = this.createAgentTools(editing, { script: true }).filter((entry) => {
       const names = entry.name === "apply_patch" && editing?.mode === "patch" ? ["Write", "Edit"] : [entry.name];
@@ -423,7 +396,6 @@ export class ToolExecutionCoordinator {
                 const currentNames = new Set(options.tools.filter((tool) => this.codeModeToolChecks.get(tool)?.()).map((tool) => tool.name));
                 const matches = found.tools.filter((tool) => currentNames.has(routedPatch && ["Write", "Edit"].includes(tool.name) ? "apply_patch" : tool.name));
                 const scriptNames = new Set(this.createAgentTools(editing, { script: true }).map((tool) => tool.name));
-                // Discovery can activate ordinary controls, but never makes them callable inside the VM.
                 this.allowTools(matches.map((tool) => tool.name).filter((name) => !scriptNames.has(name)));
                 return matches.map((tool) => ({ name: routedPatch && ["Write", "Edit"].includes(tool.name) ? "apply_patch" : tool.name }));
               },
@@ -532,7 +504,6 @@ export class ToolExecutionCoordinator {
     let latestEvidence: string | undefined;
     let retrySafety: ToolRetrySafety = "unknown";
     let executionStarted = false;
-    // 持久化的 running 标记“可能已有副作用”的窗口起点；窗口打开前的崩溃按未运行恢复。
     let sideEffectWindowOpen = false;
     let validationFailure = false;
     let finishPromise: Promise<unknown> | undefined;
@@ -540,7 +511,6 @@ export class ToolExecutionCoordinator {
     let taskStatusResultIsData = false;
     const updateState = (state: ToolExecutionState, evidence?: string): void => {
       latestState = state;
-      // 执行证据单独落盘；先脱敏再截取，避免首尾片段暴露原本会被隐藏的凭据。
       latestEvidence = evidence === undefined ? latestEvidence : toolResultPreview(redactSecrets(evidence));
       if (state === "unknown") this.uncertainExecutions.set(operationId, call.name);
       else this.uncertainExecutions.delete(operationId);
@@ -583,7 +553,6 @@ export class ToolExecutionCoordinator {
       sideEffectWindowOpen = true;
     };
     const onAbort = (): void => {
-      // 窗口打开前取消的调用不可能已运行，finish 会直接落盘 cancelled。
       if (!sideEffectWindowOpen) return;
       if (latestState === "running" || latestState === "admitted" || latestState === "side_effect_committed") recordState("cancel_requested", "Cancellation was requested while the tool was executing.");
     };
@@ -647,8 +616,6 @@ export class ToolExecutionCoordinator {
         start: async () => {
           signal?.throwIfAborted();
           options.assertCurrentRegistration?.();
-          // 外部扩展的 resolveExecution 可能已有副作用，准备前就打开窗口。内置工具的准备、权限等待和
-          // 资源排队都没有副作用，只在内存中进入 running，持久状态保持 not_started 到 beforeTool hook 之前。
           if (source === "builtin") updateState("running");
           else await openSideEffectWindow();
           const prepared = await this.prepareToolCall(toolDefinition, call, source, signal);
@@ -744,22 +711,15 @@ export class ToolExecutionCoordinator {
               const approvedFile = permissionSnapshot.baseline && permissionSnapshot.targetPath
                 ? { path: permissionSnapshot.targetPath, snapshot: permissionSnapshot.baseline.snapshot }
                 : undefined;
-              // beforeTool hook 异常结束即视为结果未知，所以窗口最晚在 hook 之前打开。
               if (!sideEffectWindowOpen) await openSideEffectWindow();
               const blocked = await this.runBeforeToolHooks(call.name, prepared.args, signal);
               if (blocked) {
-                // Publish the existing guard before resource users can resume.
                 if (blocked.executionStatus === "unknown") recordState("unknown", blocked.errorMessage);
                 return blocked;
               }
               await this.ensureCheckpoint(toolDefinition.risk, call.name);
-              // 这是工具副作用前的持久边界：记录成功后才允许进入 executeResolvedTool。
-              // 崩溃发生在这里之后时，恢复不能再假设工具没有运行。
               await persistState("admitted");
               options.assertCurrentRegistration?.();
-              // Only the exact host-owned status reader returns a child outcome as data.
-              // Recheck after preparation/approval; same-name extensions and changed
-              // definitions cannot opt in through their payload or registration hints.
               taskStatusResultIsData = toolDefinition.name === "TaskStatus"
                 && this.context.toolRegistry.listEntries().some((entry) => entry.tool === toolDefinition
                   && entry.source === source && isCodeModeReadTool(entry));
@@ -789,7 +749,6 @@ export class ToolExecutionCoordinator {
                     });
                     committedChange = change;
                     updateState("side_effect_committed");
-                    // 广播使用落盘后的脱敏记录，不能把原始文件内容绕过 recorder 发给界面。
                     if (event.type === "tool_execution" && event.change) {
                       this.emit({ type: "tool.change_committed", tool: call.name, toolCallId: call.id, operationId, change: event.change });
                     }
@@ -856,7 +815,6 @@ export class ToolExecutionCoordinator {
   ): Promise<unknown> {
     const rtk = call.name === "Bash" && metadata.source === "builtin" && typeof result === "object" && result !== null
       ? (result as { rtk?: { beforeTokens: number; afterTokens: number; command: string; originalCommand?: string; durationMs?: number } }).rtk : undefined;
-    // 统计与执行命令属于本地审计，不作为工具正文发给脚本或模型。
     const modelInput = rtk && typeof result === "object" && result !== null
       ? Object.fromEntries(Object.entries(result).filter(([key]) => key !== "rtk" && key !== "executedCommand")) : result;
     const modelResult = metadata.scriptResult ? modelInput : await this.applyToolResultBudget(call, sequence, modelInput, metadata.source);
@@ -872,8 +830,6 @@ export class ToolExecutionCoordinator {
       beforeTokens: rtk.beforeTokens, afterTokens: rtk.afterTokens,
       savedTokens: rtk.beforeTokens - rtk.afterTokens, toolCalls: 1, command: rtk.command, originalCommand: rtk.originalCommand, durationMs: rtk.durationMs
     } : undefined;
-    // 模型侧预算只改变返回值；session、实时界面和归档都以工具实际产出的结果为事实。
-    // 否则一次预算溢出会把“模型看见的引用”误当成工具真正返回的内容，后续恢复只能看到二次包装。
     const persistedResult = ["BrowserClipboardRead", "BrowserCDP", "ChromeRelayEval"].includes(call.name)
       ? redactBrowserToolResult(call.name, result)
       : await this.outlineToolResultForPersistence(call, sequence, result, metadata.source);
@@ -894,11 +850,8 @@ export class ToolExecutionCoordinator {
     }, { context: metadata.source === "mcp" ? "mcp-result" : undefined });
     try {
       await this.onToolResultPersisted?.();
-    } catch {
-      // TurnStore 是崩溃安全断点，不能把已经持久化的 tool_result 变成工具失败。
-    }
+    } catch {}
     if (!["BrowserClipboardRead", "BrowserCDP", "ChromeRelayEval"].includes(call.name)) this.context.contextMemory?.observeToolResult(call.name, call.args, result);
-    // 完整错误仍在 result 中；单独保存和广播的诊断只保留有界首尾摘要。
     const diagnostic = errorMessage === undefined ? undefined : toolResultPreview(redactSecrets(errorMessage));
     if (diagnostic) {
       this.context.recorder.record({ type: "error", message: diagnostic });
@@ -962,19 +915,6 @@ export class ToolExecutionCoordinator {
     });
   }
 
-  /**
-   * The loop retains every returned value until the turn finishes. Keep the
-   * first bounded slice of useful results inline, then preserve
-   * later outputs durably instead of letting ordinary repository inspection
-   * overflow the provider context window.
-   *
-   * The budget bounds what actually reaches the model, so an archived result's
-   * own envelope and preview are charged against it too. Once the budget is
-   * spent, large results collapse to a reference. Small feedback stays inline
-   * so an exit code or a short file page never needs a second tool call merely
-   * because earlier output was large. Request-time history projection bounds
-   * retained results independently of this cumulative admission budget.
-   */
   private applyToolResultBudget(
     call: { id: string; name: string; args: unknown },
     sequence: number,
@@ -1015,7 +955,6 @@ export class ToolExecutionCoordinator {
       this.producedToolResultBytes += rawResultBytes;
       const remaining = Math.max(0, budget - this.inlineToolResultBytes);
       const smallResultLimit = Math.min(4_096, Math.floor(budget / 4));
-      // 两种显式回查都已限制单页大小；预算耗尽时再次归档会让模型永远读不到证据。
       if (resultBytes <= remaining || resultBytes <= smallResultLimit || (source === "builtin" && call.name === "Read" && isToolResultArchiveReference((call.args as { path?: unknown } | null)?.path)) || call.name === "read_checkpoint_evidence") {
         this.inlineToolResultBytes += resultBytes;
         return modelResult;
@@ -1038,7 +977,6 @@ export class ToolExecutionCoordinator {
     remaining: number,
     modelResult: unknown
   ): Promise<Record<string, unknown>> {
-    // 预算耗尽后连摘要都不再放行，只留引用；否则每步一个 preview 仍会把窗口撑爆。
     const shell = call.name === "Bash" || call.name === "ProcessStatus";
     const preview = toolResultPreview(shell ? serializeToolResult(modelResult) : output, Math.min(remaining, maxArchivedPreviewCharacters));
     const shared = {
@@ -1079,12 +1017,6 @@ export class ToolExecutionCoordinator {
     }
   }
 
-  /**
-   * 持久化层的大结果外置：回合预算只约束模型上下文，落盘 JSONL 的单行仍可能拖到 MB 级，
-   * 让列表扫描、打开会话和回放全部变慢。超过行内上限的结果归档到 .biny/tool-results，
-   * 事件里只留与预算归档一致的 envelope（preview + archivePath）；回放时模型看到的是
-   * preview + 可取回全文的指引，运行中的内存上下文与实时事件不受影响。
-   */
   private async outlineToolResultForPersistence(
     call: { id: string; name: string },
     sequence: number,
@@ -1095,7 +1027,6 @@ export class ToolExecutionCoordinator {
     const goalControlOnly = (call.name === "run_script" || call.name === "Bash" && source === "builtin")
       && typeof modelResult === "object" && modelResult !== null && (modelResult as { goalControlOnly?: unknown }).goalControlOnly === true ? true : undefined;
     if (goalControlOnly) this.goalControlCalls.add(call.id);
-    // 工具本身若已经返回可取回的归档引用，不再重复包装它。
     if (typeof modelResult === "object" && modelResult !== null && (modelResult as { archived?: unknown }).archived === true) {
       return modelResult;
     }
@@ -1112,7 +1043,6 @@ export class ToolExecutionCoordinator {
     } else if (source === "skill" && call.name === "Skill") {
       const wrapper = typeof modelResult === "object" && modelResult !== null && !Array.isArray(modelResult)
         ? modelResult as Record<string, unknown> : undefined;
-      // Skill returns a string; attachToolSummary wraps it once before optional hooks.
       const body = typeof modelResult === "string" ? modelResult
         : wrapper && Object.hasOwn(wrapper, "result") && typeof wrapper.result === "string"
           && typeof wrapper.durationMs === "number" && Number.isFinite(wrapper.durationMs)
@@ -1123,8 +1053,6 @@ export class ToolExecutionCoordinator {
         loadedSkill = name;
       }
     }
-    // Keep actual instruction-read evidence, not discovery or selected metadata.
-    // The result's execution status still decides whether the UI counts the load.
     const skillLoad = loadedSkill ? { loadedSkill } : {};
     try {
       const archived = await archiveToolResult({
@@ -1147,7 +1075,6 @@ export class ToolExecutionCoordinator {
         summary: `Tool result exceeded the ${String(inlineResultPersistMaxBytes)} byte inline persistence limit and was archived. Call Read with path "${archived.archivePath}" to read it.`
       };
     } catch (error) {
-      // 归档失败不能把工具调用变成失败：留预览和错误说明，模型仍能继续。
       return {
         ...readRange,
         ...skillLoad,
@@ -1162,10 +1089,6 @@ export class ToolExecutionCoordinator {
     }
   }
 
-  /**
-   * 执行前钩子。任一条非零退出就阻止这次调用，并把它的输出作为拒绝理由回给模型 —— 模型
-   * 需要知道为什么被拦，否则只会原样重试。
-   */
   private async runBeforeToolHooks(tool: string, args: unknown, signal?: AbortSignal): Promise<ToolExecutionOutcome | undefined> {
     if (!this.hooks.hasHooks("beforeTool")) return undefined;
     const outcomes = await this.hooks.run("beforeTool", { tool, path: mutatedFilePath(args) ?? "" }, signal);
@@ -1176,13 +1099,10 @@ export class ToolExecutionCoordinator {
     return {
       result: { status: "blocked_by_hook", hook: failed.command, exitCode: failed.exitCode, output: failed.output },
       errorMessage: message,
-      // Every configured hook must have a proven normal exit. A later timeout
-      // or termination cannot be hidden by an earlier ordinary policy veto.
       executionStatus: outcomes.every((outcome) => readHookCompletionEvidence(outcome) === "normal_exit") ? "failed" : "unknown"
     };
   }
 
-  /** 执行后钩子的输出只作为附加信息；它的退出码不改变这次调用的成败。 */
   private async attachAfterToolHooks(tool: string, args: unknown, result: unknown, signal?: AbortSignal): Promise<unknown> {
     if (!this.hooks.hasHooks("afterTool")) return result;
     try {
@@ -1196,31 +1116,16 @@ export class ToolExecutionCoordinator {
     }
   }
 
-  /**
-   * 本回合第一次真正改动工作区之前建一个快照。
-   *
-   * 建在权限通过之后、执行之前：用户拒绝的调用不该留下快照，而一旦要执行就必须先有退路。
-   * 建快照失败不能挡住工具执行 —— 没有 git 仓库是常态，为此拒绝干活是本末倒置。
-   */
   private async ensureCheckpoint(risk: ToolRisk | undefined, toolName: string): Promise<void> {
     if (risk !== "write" || !this.context.createCheckpoint) return;
-    // 不同路径的写工具可并发，但都须等本回合快照完成，不能把“已开始”当成“已完成”。
     this.checkpointPromise ??= Promise.resolve().then(async () => {
       try {
         await this.context.createCheckpoint?.(`before ${toolName}`);
-      } catch {
-        // 快照不可用时仍允许写入；/undo 会说明没有可回退的点。
-      }
+      } catch {}
     });
     await this.checkpointPromise;
   }
 
-  /**
-   * 写入类工具成功后跑一次项目自己的检查，把结果挂在该次工具结果上。
-   *
-   * 只在成功路径上跑：失败的编辑没改动文件，跑检查只是浪费时间并可能报告上一次的旧错误。
-   * 诊断自身出错也不能影响工具结果 —— 它是附加信息，不是这次调用的成败依据。
-   */
   private async attachDiagnostics(
     risk: ToolRisk | undefined,
     args: unknown,
@@ -1351,7 +1256,6 @@ export class ToolExecutionCoordinator {
             },
             onExecutionState: reportExecutionState,
             onFileChangeCommitted: async (change) => {
-              // 解析会复制记录，防止扩展在 await 期间修改同一对象，令返回结果与落盘证据分叉。
               const snapshot = parseFileChange(change);
               if (!snapshot) throw new FileChangeUncertainError("Invalid file commit evidence after a possible side effect.");
               await onFileChangeCommitted?.(snapshot);
@@ -1384,9 +1288,6 @@ export class ToolExecutionCoordinator {
           dispatchBoundary: source === "mcp" ? "reported" : undefined
         }, executeWithSignal, signal)
         : executeWithSignal(signal);
-      // Built-ins own a real cancellation contract, so their scheduler resources
-      // remain held until the underlying operation has actually stopped. External
-      // tools get a bounded drain so a non-cooperative extension cannot hang close.
       const result = source === "builtin"
         ? await executionPromise
         : await waitForAbortWithDrain(executionPromise, signal, externalToolAbortDrainMs);
@@ -1427,8 +1328,6 @@ export class ToolExecutionCoordinator {
           this.context.quarantineExternalTool?.(call.name, call.id, externalExecution.promise);
         }
         const message = formatToolError(call.name, error);
-        // Queued resource users can start as soon as this outcome is returned.
-        // Publish the guard before releasing the scheduler, not in finish().
         reportExecutionState("unknown", message);
         return {
           result: {
@@ -1514,8 +1413,6 @@ export class ToolExecutionCoordinator {
     if (toolName === "read_skill_resource" || toolName === "ProcessStatus") {
       const target = execution.accesses?.find((access) => access.kind === "file" && access.operation === "read" && !access.recursive);
       if (target?.kind === "file" && typeof args === "object" && args !== null) {
-        // Resource arguments are skill-relative; logs have only an opaque process ID.
-        // Permissions must see the host-resolved absolute file, including global skill roots.
         return { ...args, path: target.path };
       }
     }
@@ -1558,8 +1455,6 @@ export class ToolExecutionCoordinator {
       access.kind === "file" && (access.operation === "write" || access.operation === "readwrite")
     );
     const declaredPath = declaredAccess?.kind === "file" ? declaredAccess.path : undefined;
-    // 内置文件工具用 fileChange 作为变更权威；扩展工具尚未提供协议元数据时，仍以已解析的
-    // 写访问声明建立授权快照，不能因此失去授权后的目标变化检查。
     if (!execution.fileChange) return declaredAccess?.kind === "file" && !declaredAccess.recursive ? declaredPath : undefined;
     const resolvedPath = resolveWorkspacePath(this.context.workspaceRoot, execution.fileChange.path, this.context.config.workspace.ignore);
     if (declaredPath && declaredPath !== resolvedPath) {
@@ -1833,8 +1728,6 @@ function attachToolSummary(result: unknown, durationMs: number): unknown {
   const record = result as Record<string, unknown>;
   const stdout = typeof record.stdout === "string" ? record.stdout : "";
   const stderr = typeof record.stderr === "string" ? record.stderr : "";
-  // Each nonempty stream contributes one line; joining them adds the separator.
-  // CRLF and LF each contain one LF, while a lone CR is not a line boundary.
   let outputLines = 0;
   for (const stream of [stdout, stderr]) {
     if (!stream) continue;
@@ -1847,13 +1740,10 @@ function attachToolSummary(result: unknown, durationMs: number): unknown {
     ...record,
     durationMs,
     outputLines: outputLines || undefined,
-    // Bash 已经分别记录两个输出流的截断状态。保留 UI 使用的历史聚合字段，但不能
-    // 覆盖更精确的逐流证据。
     truncated: record.truncated === true || record.stdoutTruncated === true || record.stderrTruncated === true
   };
 }
 
-/** 文件变更统一用 `path` 表达源目标，移动额外用 `to`；取不到就不跑诊断。 */
 function mutatedFilePath(args: unknown): string | undefined {
   if (typeof args !== "object" || args === null) return undefined;
   const record = args as Record<string, unknown>;

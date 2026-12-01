@@ -1,9 +1,3 @@
-/**
- * 工具 JSON Schema 模块。
- *
- * 这里维护给模型看的 function parameters 结构，并提供 agent loop 执行前的最小校验。
- * 当前只实现项目内工具需要的 JSON Schema 子集，避免额外引入校验依赖。
- */
 export type JsonSchema =
   | JsonObjectSchema
   | JsonStringSchema
@@ -12,10 +6,6 @@ export type JsonSchema =
   | JsonArraySchema
   | JsonAnyOfSchema;
 
-/**
- * 「任一分支通过即可」。用于值类型由控件决定的参数——
- * 例如滑杆收数字、输入框收字符串，工具层无法提前判定是哪种。
- */
 export interface JsonAnyOfSchema {
   anyOf: JsonSchema[];
   description?: string;
@@ -64,10 +54,6 @@ export interface JsonSchemaValidationResult {
   errors: string[];
 }
 
-/**
- * Provider 只应看到结构稳定的工具 Schema。所有 object 节点都显式携带 string[] `required`；
- * 缺失时补空数组，畸形值在本地带工具名和节点路径失败，不能静默改写。
- */
 export function normalizeToolParameters(toolName: string, parameters: JsonSchema): JsonObjectSchema {
   if (typeof parameters !== "object" || parameters === null || Array.isArray(parameters) || !("type" in parameters) || parameters.type !== "object") {
     throw new Error(`Tool ${toolName} has invalid JSON Schema at parameters.type: expected object.`);
@@ -75,10 +61,6 @@ export function normalizeToolParameters(toolName: string, parameters: JsonSchema
   return normalizeSchemaNode(parameters, toolName, "parameters", new WeakSet<object>()) as JsonObjectSchema;
 }
 
-/**
- * 自定义 OpenAI-compatible 网关对空 `required` 的实现并不一致。Schema 先按统一规则
- * 完成严格校验，再在该 wire 边界省略语义等价的空数组；非法值仍会在本地直接失败。
- */
 export function openAiCompatibleToolParameters(toolName: string, parameters: JsonSchema): JsonObjectSchema {
   return omitEmptyRequired(normalizeToolParameters(toolName, parameters)) as JsonObjectSchema;
 }
@@ -141,7 +123,6 @@ function validateValue(schema: JsonSchema, value: unknown, path: string, errors:
     });
     if (!matched) errors.push(`${path} must match one of the allowed types`);
   }
-  // anyOf 分支不能跳过同节点已有的类型及其约束；纯联合节点没有 type。
   if (!("type" in schema)) return;
   switch (schema.type) {
     case "object":

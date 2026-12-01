@@ -1,4 +1,3 @@
-/** Exercise real HTTP responses and file handles without opening a listening socket. */
 import assert from "node:assert/strict";
 import { once, type EventEmitter } from "node:events";
 import { promises as fs } from "node:fs";

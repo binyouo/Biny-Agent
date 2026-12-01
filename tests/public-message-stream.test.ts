@@ -1,4 +1,3 @@
-/** 流式公开正文只处理新分片；歧义前缀保守扣留，最终结果仍以 canonical 投影为准。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { readFileSync } from "node:fs";

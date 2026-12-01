@@ -1,11 +1,5 @@
 import { deferredArguments } from "./deferredToolSearch.js";
 import { declaredTools, supportsNativeToolSearch } from "./nativeToolSearch.js";
-/**
- * 用 Vercel AI SDK 的 streamText 执行 Biny 的单个模型步骤。
- *
- * Biny 仍然拥有上下文、权限、工具审计和 session 消息；主 Agent 的 provider/model
- * 请求与工具续环交给 AI SDK；所有 API 模型使用同一协议。
- */
 import {
   InvalidToolInputError,
   NoSuchToolError,
@@ -66,7 +60,6 @@ export interface VercelLoopState {
   tools: AgentTool[];
   newMessages: AgentMessage[];
   hasPendingMessages: boolean;
-  /** 只承接工具执行和模型重试产生的展示事件，不参与控制流或持久化排序。 */
   displayEvents: EventQueue<AgentLoopDisplayEvent>;
   toolResults: Map<string, AgentToolResult>;
   lastStep: VercelStepRecord | undefined;
@@ -151,7 +144,6 @@ export async function* vercelAgentLoopContinue(
   let needsFollowUp = true;
   while (needsFollowUp) {
     signal?.throwIfAborted();
-    // 这些消息已经写入 context；标记只用于判断上一段 loop 是否需要再次启动。
     state.hasPendingMessages = false;
     if (config.maxSteps !== undefined && state.completedSteps >= config.maxSteps) {
       yield {
@@ -187,8 +179,6 @@ export async function* vercelAgentLoopContinue(
       stepResult = (await result.steps).at(-1);
       if (!stepResult) throw new Error("Provider stream ended without a completed step.");
     } catch (error) {
-      // AI SDK 在首个输出前失败时可能向 fullStream 抛出通用的 NoOutputGeneratedError，
-      // onError 仍保留了 provider 原始错误。持久化和界面都应展示原始原因。
       const providerError = state.directModelError ?? error;
       await recordDirectModelFailure(state, providerError);
       if (signal?.aborted) throw error;
@@ -241,7 +231,6 @@ export async function* vercelAgentLoopContinue(
     if (state.streamFailure) break;
     if (state.stopRequested) break;
 
-    // 当前 step 已经提交完成；此后读取追问，持久化顺序直接由控制流保证。
     if (!state.hasPendingMessages) {
       yield* appendQueuedMessages(state, await config.getSteeringMessages?.() ?? []);
     }
@@ -295,7 +284,6 @@ function streamModelStep(state: VercelLoopState) {
   if (!state.vercelModel) throw new Error("This backend does not provide an API language model.");
   const tools = createVercelTools(state);
   const callSettings = vercelCallSettings(state);
-  // SDK 的 call-start 只表示逻辑调用；物理重试要在 SDK middleware 的 doStream 边界计数。
   const model = wrapLanguageModel({
     model: state.vercelModel!,
     middleware: {
@@ -312,25 +300,20 @@ function streamModelStep(state: VercelLoopState) {
           const result = await doStream();
           let terminal = false;
           const toolCallIds = new Set<string>();
-          // 空闲超时只看模型流本身：streamText 的 timeout.chunkMs 会并入工具 execute 的 signal，
-          // 且要等整步工具跑完才清除，长时间的权限确认、构建或子任务会被误判为模型空闲。
           let idleTimer: ReturnType<typeof setTimeout> | undefined;
           const stopIdleTimer = (): void => { clearTimeout(idleTimer); idleTimer = undefined; };
           const restartIdleTimer = (controller: TransformStreamDefaultController<unknown>): void => {
             stopIdleTimer();
             idleTimer = setTimeout(() => {
               idleTimer = undefined;
-              // 让 TransformStream 进入错误态，pipe 随之取消上游读取并释放连接。
               controller.error(new Error(`Model stream was idle for ${String(DEFAULT_STREAM_IDLE_TIMEOUT_MS / 1000)}s; the request timed out.`));
             }, DEFAULT_STREAM_IDLE_TIMEOUT_MS);
           };
           type StreamPart = typeof result.stream extends ReadableStream<infer Part> ? Part : never;
-          // TS 的 DOM lib 尚未声明 Transformer.cancel，Node 运行时会在下游取消时调用它。
           const guard: Transformer<StreamPart, StreamPart> & { cancel(): void } = {
             start(controller) { restartIdleTimer(controller); },
             transform(part, controller) {
               if (!terminal) restartIdleTimer(controller);
-              // SDK 在模型步骤完成后派发工具；在流边界拒绝重复身份，阻止整批副作用。
               if (part.type === "tool-call") {
                 if (toolCallIds.has(part.toolCallId)) {
                   stopIdleTimer();
@@ -369,18 +352,14 @@ function streamModelStep(state: VercelLoopState) {
     model,
     instructions: markInstructions(state.context.systemPrompt, state.modelOptions?.cacheMarkers),
     tools,
-    // 名字或参数不合法的工具调用先自愈再执行，避免可修复失败进入重试循环。
     repairToolCall: toolCallRepair,
     maxRetries: state.maxRetries ?? 0,
-    // 接管 SDK 默认的 console.error，错误仍由 fullStream 进入 Biny 稳定事件链。
     onError: ({ error }) => { state.directModelError = error; },
     onAbort: ({ reason }) => {
       state.directModelError = reason ?? new Error("Provider request aborted.");
       state.streamFailure = errorMessage(state.directModelError);
     },
     ...callSettings,
-    // SDK 只负责一个 provider step（含该 step 的工具执行）。跨 step 的边界
-    // 由 Biny 管理，才能在 assistant turn 完整落库后再消费追问队列。
     stopWhen: [
       stepCountIs(1),
       () => state.terminateRequested || state.stopRequested
@@ -397,11 +376,6 @@ function streamModelStep(state: VercelLoopState) {
   });
 }
 
-/**
- * 部分 Anthropic 兼容端点会在 HTTP 200 后直接结束空 SSE 流。
- * 这类错误发生在首个事件之前，重放同一个模型步骤不会重复工具副作用，
- * 因此把它标记成可重试，让 AI SDK 的 maxRetries 真正覆盖该故障。
- */
 function retryableEmptySuccessfulResponse(error: unknown): unknown {
   if (!APICallError.isInstance(error)
     || error.isRetryable
@@ -424,7 +398,6 @@ function retryableEmptySuccessfulResponse(error: unknown): unknown {
   });
 }
 
-/** 服务商要求等待超过 60 秒时不再重试（见 ai/providerRules.ts），直接把错误交给用户。 */
 function withoutLongRetryAfter(error: unknown): unknown {
   if (!APICallError.isInstance(error) || !error.isRetryable || !retryAfterExceedsLimit((name) => error.responseHeaders?.[name])) return error;
   return new APICallError({
@@ -461,8 +434,6 @@ function completeStep(state: VercelLoopState, step: StepResult<ToolSet>): Vercel
   const unavailableToolCall = step.toolCalls.find((call) => !call.toolName.trim()
     || (!state.tools.some((candidate) => candidate.name === call.toolName) && !NoSuchToolError.isInstance(call.error)));
   if (invalidToolCall || truncatedToolCall) {
-    // AI SDK 只在 stop/tool-calls 时执行客户端工具，length 下即使参数通过 schema 也不会执行；
-    // 这里负责停止 Biny 续环并保留 length，让上层将任务标记为可恢复的 model_length。
     state.stopRequested = true;
     if (invalidToolCall && step.finishReason !== "length") {
       const name = invalidToolCall.toolName.trim();
@@ -533,7 +504,6 @@ function vercelCallSettings(state: VercelLoopState): {
     temperature: state.modelOptions?.temperature,
     reasoning: toVercelReasoning(state.modelOptions?.reasoning),
     providerOptions: vercelProviderOptions(state),
-    // 调用方给出的时限是整次预算；流式空闲由 streamModelStep 的模型流 middleware 单独守护。
     timeout: state.modelOptions?.timeoutMs
   };
 }
@@ -707,9 +677,6 @@ function domainToolCall(state: VercelLoopState, id: string, name: string, input:
 
 function assistantFromStep(step: StepResult<ToolSet>, state: VercelLoopState): AgentAssistantMessage {
   const content: AgentAssistantMessage["content"] = [];
-  // SDK content retains block-start order and assembles deltas by stream ID.
-  // Rebuilding from text/reasoning/toolCalls groups would reorder signed thinking
-  // and merge distinct text blocks before the next provider continuation.
   for (const part of step.content) {
     if (part.type === "text") {
       if (part.text) content.push({ type: "text", text: part.text });
@@ -774,7 +741,6 @@ function toolResultMessage(
   const call = step.toolCalls.find((candidate) => candidate.toolCallId === toolCallId);
   let output = step.toolResults.find((candidate) => candidate.toolCallId === toolCallId)?.output;
   if (call?.invalid && InvalidToolInputError.isInstance(call.error)) {
-    // SDK 包装错误会重复完整输入；原始校验原因已经包含错误字段和约束。
     const cause = TypeValidationError.isInstance(call.error.cause) ? call.error.cause.cause : call.error.cause;
     output = `Tool was not executed. Correct the arguments and try again. ${errorMessage(cause)}`;
   } else if (call?.invalid && NoSuchToolError.isInstance(call.error)) {

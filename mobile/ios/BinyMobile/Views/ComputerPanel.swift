@@ -1,8 +1,6 @@
 import SwiftUI
 import UIKit
 
-/// 「电脑」面板：看 Biny 正在操作的窗口，或在电脑上允许后远程控制整台电脑。
-/// 点按模式下点哪点哪、拖动滚动；触控板模式下拖动移光标、点按点击。
 struct ComputerPanel: View {
     enum InputMode { case tap, trackpad }
 
@@ -66,8 +64,6 @@ struct ComputerPanel: View {
             if phase == .background { Task { await screen.stop() } }
         }
     }
-
-    // MARK: - 顶部
 
     private var toolbar: some View {
         HStack(spacing: 10) {
@@ -134,8 +130,6 @@ struct ComputerPanel: View {
             .buttonStyle(.plain)
     }
 
-    // MARK: - 画面
-
     @ViewBuilder private var screenArea: some View {
         if let image = screen.image {
             Image(uiImage: image)
@@ -194,8 +188,6 @@ struct ComputerPanel: View {
         }
     }
 
-    // MARK: - 操作
-
     private func normalized(_ location: CGPoint, in size: CGSize) -> CGPoint {
         CGPoint(x: min(1, max(0, location.x / max(1, size.width))), y: min(1, max(0, location.y / max(1, size.height))))
     }
@@ -207,7 +199,6 @@ struct ComputerPanel: View {
         send(["kind": "click", "x": Double(point.x), "y": Double(point.y)])
     }
 
-    /// 点按模式下拖动是滚动，触控板模式下拖动是移动光标；发送频率限制在约每 60 毫秒一次。
     private func drag(to location: CGPoint, start: CGPoint, in size: CGSize) {
         guard screen.controlling else { return }
         let previous = dragLast ?? start
@@ -238,8 +229,6 @@ struct ComputerPanel: View {
         held = []
         send(["kind": "key", "key": combo])
     }
-
-    // MARK: - 键盘
 
     private var keyboardBar: some View {
         VStack(spacing: 10) {
@@ -305,7 +294,6 @@ struct ComputerPanel: View {
         .overlay(alignment: .top) { Rectangle().fill(Palette.hairline).frame(height: 0.75) }
     }
 
-    /// 按住修饰键时输入单个字符视为快捷键（例如 ⌘ + c），否则按原文输入。
     private func submitText() {
         let text = draft
         guard !text.isEmpty else { return }
@@ -314,7 +302,6 @@ struct ComputerPanel: View {
     }
 }
 
-/// 按一下保持按住、作用于下一次按键的修饰键；id 是主机认得的按键名。
 private struct ModifierKey: Identifiable {
     let id: String
     let symbol: String

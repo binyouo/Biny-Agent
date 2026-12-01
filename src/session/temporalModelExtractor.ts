@@ -1,4 +1,3 @@
-/** 工作事实的辅助模型适配；模型只提出候选，原文校验由索引层完成。 */
 import type { AgentModel } from "../agent/core/types.js";
 import { generateNativeText } from "../llm/nativeJson.js";
 import type { TemporalExtractor, TemporalSource } from "./temporalMemory.js";

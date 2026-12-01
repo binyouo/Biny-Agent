@@ -1,8 +1,3 @@
-/**
- * A direct runtime must not move its pending messages into another session.
- * Real Runtime, AgentSession, SDK, recorder, resume and leases; only the model
- * transport is synthetic. No Host/socket or TUI automation is claimed here.
- */
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import os from "node:os";
@@ -12,7 +7,6 @@ import type { LanguageModelV4, LanguageModelV4StreamPart } from "@ai-sdk/provide
 import type { AgentModel } from "../src/agent/core/types.js";
 import type { AgentHostEvent } from "../src/runtime/agentEvents.js";
 
-// Install isolation before importing any product module or native model SDK.
 const suiteRoot = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "biny-queue-resume-")));
 const previousAgentDir = process.env.BINY_AGENT_DIR;
 const previousFetch = globalThis.fetch;
@@ -97,8 +91,6 @@ async function fixture(t: TestContext) {
       const idle = await attempt(async () => await resources.runtime?.waitForIdle(), "cleanup idle");
       writersJoined = completionsJoined && idle;
     } finally {
-      // Always attempt close, independently of a failed join. A bounded Runtime
-      // close alone is not proof that an uncooperative writer has stopped.
       closed = await attempt(async () => {
         if (resources.runtime) await resources.runtime.close();
         else {
@@ -183,8 +175,6 @@ async function fixture(t: TestContext) {
   resources.leases = leases;
   const observer = await SessionLeaseStore.open(root);
   resources.observer = observer;
-  // Unrelated surrounding CommandRuntime services are adapters; no queue,
-  // execution, persistence, cancellation or resume implementation is replaced.
   const runtime = new InteractiveAgentRuntime({ agent, persistenceRoot: root,
     refreshSkills: async () => {}, setSubagentParentRunId: () => {}, close: async () => await agent.close()
   } as unknown as ConstructorParameters<typeof InteractiveAgentRuntime>[0], { sessionLeases: leases });
@@ -233,8 +223,6 @@ test("cross-session resume cannot deliver A's pending queue into B", { timeout: 
     value => ({ accepted: true as const, value }),
     (error: unknown) => ({ accepted: false as const, error })
   );
-  // Continue the selected session in both Red and Green. Baseline enters B and
-  // automatically writes A's queued marker there; the repair keeps it in A.
   await f.continueAndDrain();
   const aEvents = await readSessionEvents(f.aPath);
   const bEvents = await readSessionEvents(f.bPath);
@@ -269,7 +257,6 @@ test("same-session resume preserves and later delivers pending input", { timeout
 
 test("input arriving during session claim resolution retains its original owner", { timeout: 30_000 }, async t => {
   const f = await fixture(t);
-  // Join initialization's catalog refresh before counting B's two resolutions.
   await bounded(refreshSessionIndex(f.root), "setup catalog");
   const claimEntered = deferred();
   const releaseClaim = deferred();
@@ -288,7 +275,6 @@ test("input arriving during session claim resolution retains its original owner"
   ));
   try {
     await bounded(claimEntered.promise, "claim target resolution");
-    // Only the already-held B resolution stays gated; all new work uses real fs.
     spy.mock.restore();
     const queued = await f.pauseWithQueue();
     releaseClaim.resolve();

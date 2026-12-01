@@ -53,7 +53,6 @@ for await (const line of createInterface({ input: process.stdin })) {
     } else if (text.startsWith("cancel-drain-fixture:")) {
       pending = message.id;
       cancelDrain = text.slice("cancel-drain-fixture:".length);
-      // Report an inert read already in progress; wait for session/cancel, never a sleep.
       update({ sessionUpdate: "tool_call", toolCallId: "read-1", title: "Read fixture", kind: "read", status: "in_progress", rawInput: { path: "fixture.txt" } });
     } else if (text.includes("refusal-fixture")) send({ id: message.id, result: { stopReason: "refusal" } });
     else if (text.includes("permission-fixture")) {
@@ -82,7 +81,6 @@ for await (const line of createInterface({ input: process.stdin })) {
       status: cancelDrain === "failed" ? "failed" : "completed",
       rawOutput: cancelDrain === "failed" ? { error: "fixture read failed" } : "fixture contents" });
     update({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Stopped after reading the fixture." } });
-    // Await the permission response before settling, proving cancellation still revokes authority.
     send({ id: "cancel-drain-permission", method: "session/request_permission", params: {
       sessionId: "fixture-session", toolCall: { toolCallId: "never-run", title: "Read", kind: "read" },
       options: [{ optionId: "yes", name: "Allow", kind: "allow_once" }]

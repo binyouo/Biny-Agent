@@ -1,9 +1,3 @@
-/**
- * 记忆、日报、Heartbeat 和当前 session Todo 的 CLI 入口。
- *
- * 这里不复制领域存储：SQLite 记忆与 Heartbeat/反思通过 Runtime Host，日报直接复用
- * daily-notes，Todo 写入复用所属 Runtime 的 TodoStore，空闲读取可直接加载持久文件。
- */
 import { executeSessionCommand } from "./sessionManagement.js";
 import { readConversationDay, searchConversationHistory } from "../../session/searchHistory.js";
 import { hasReflectionDate, readReflectionDiary } from "../../agent/context/reflectionDates.js";
@@ -70,7 +64,6 @@ export async function memorySearchCommand(
   });
 }
 
-/** 记忆库统计：总量、来源分布与维护状态来自宿主只读快照。 */
 export async function memoryStatsCommand(workspaceRoot: string, options: LocalCapabilityOutputOptions = {}): Promise<void> {
   await withHost(workspaceRoot, options, async (client) => {
     const result = await client.memory("overview", {});
@@ -102,7 +95,6 @@ export async function memoryAddCommand(workspaceRoot: string, content: string | 
   if (typeof entry !== "object" || entry === null || Array.isArray(entry)) throw new Error("--entry 必须是 JSON 对象。");
   await withHost(workspaceRoot, options, async (client) => {
     const result = await client.memory("write", {
-      // CLI 保留结构化字段，由 Host 的统一校验边界拒绝非法类型和值。
       entry: { ...entry, source: "manual" }
     });
     printResult(result, options.json, (value) => JSON.stringify(value, null, 2));
@@ -298,10 +290,6 @@ function requireConfirmation(yes: boolean | undefined, action: string): void {
   if (!yes) throw new Error(`${action}；请加 --yes 确认。`);
 }
 
-/**
- * 会话原文检索：先增量索引所有会话 JSONL 的新增部分，再对派生 FTS5 索引做全文检索。
- * 全程不经过 Runtime Host；索引是可重建派生数据，直接读全局 agent 目录。
- */
 export async function historySearchCommand(query: string, options: LocalCapabilityOutputOptions & { limit?: number; literal?: boolean } = {}): Promise<void> {
   const index = new SessionSearchIndex();
   try {
@@ -332,7 +320,6 @@ export async function historyDayCommand(dateInput: string, options: LocalCapabil
   }
 }
 
-/** 日期检索直接读可重建的本地 Session 投影，公开文本与 JSON 使用同一份结果。 */
 export async function temporalFactsCommand(
   options: LocalCapabilityOutputOptions & { from: string; to: string; sessionId?: string; limit?: string; offset?: string }
 ): Promise<void> {
@@ -368,7 +355,6 @@ export async function temporalCalendarCommand(options: LocalCapabilityOutputOpti
   });
 }
 
-/** 显式按一条本机会话建立带引文的工作事实；请求模型前必须已选定原始 Session。 */
 export async function temporalIndexFactsCommand(workspaceRoot: string, sessionId: string, options: LocalCapabilityOutputOptions = {}): Promise<void> {
   const matches = (await listAllSessionFiles()).filter((file) => path.basename(file) === `${sessionId}.jsonl`);
   if (matches.length !== 1) throw new Error(matches.length ? "Session ID is ambiguous." : "Session not found.");

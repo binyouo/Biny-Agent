@@ -41,8 +41,6 @@ test("inspector streaming reuses display snapshots without caching mutable tool 
     assert.equal(formats, 0, "unchanged inspector display must not format each completed call on every reasoning delta");
     assert.equal(document.getElementById("root")!.innerHTML, before);
 
-    // The tree deliberately clones exec roots. Do not replace this with an identity cache:
-    // historical reconstruction and callers may mutate a root or its nested args in place.
     const call = completed[0]!;
     call.status = "running";
     (call.args as { code: string }).code = "return 2";

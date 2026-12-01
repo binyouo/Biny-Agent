@@ -1,4 +1,3 @@
-/** 验证后台 Shell 任务的描述透传、实时快照推送及 RuntimeHost 按需读写/停止链路。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";

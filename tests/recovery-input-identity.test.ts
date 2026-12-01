@@ -71,9 +71,6 @@ async function fixture(t: TestContext) {
   return { root, recorder, store, calls, requests, cold };
 }
 
-// A recorded-prefix fixture: selected retry history followed by a native edit
-// admission, before any preparation checkpoint or provider dispatch. The
-// root/non-root parents are the actual canonical shapes of those edit paths.
 async function selectedHistory(recorder: SessionRecorder, target: number) {
   for (let index = 0; index < 3; index += 1) {
     recorder.setRuntimeContext({ runId: `old-run-${index}`, turnId: `old-turn-${index}` });
@@ -94,7 +91,6 @@ for (const target of [0, 1]) test(`cold recovery blocks a deselected ${target ==
   await selectedHistory(f.recorder, target);
   f.recorder.restoreMessageParent(target === 0 ? undefined : "a0");
   f.recorder.setRuntimeContext({ runId: "admission-run", turnId: "admission-owner" });
-  // Equal text cannot establish identity: the selected last user is still u2.
   const input = target === 0 ? "REQUEST_2" : "EDIT_REQUEST";
   await f.recorder.recordAndFlush({ type: "user_message", messageId: "admitted-edit", slotId: `u${target}`, content: input });
   if (target === 1) await f.recorder.recordAndFlush({ type: "message_metadata", messageId: "admitted-edit", metadata: { harmless: true } },
@@ -266,7 +262,6 @@ test("exact continuation refuses to start from a checkpoint when the session log
   await f.recorder.recordAndFlush({ type: "error", message: "Synthetic diagnostic without any conversation." });
   await f.store.save("orphan task", "system", 1, undefined, undefined, undefined, f.recorder.runtimeHighWater(), "orphan-turn");
   const { agent } = await f.cold();
-  // 续跑内容只来自 JSONL；断点不再携带消息，不能凭它另起一个回合。
   await assert.rejects(async () => { for await (const event of agent.continueInterruptedTurn()) void event; }, /no conversation to continue/u);
   assert.equal(f.calls.provider, 0);
   assert.equal(f.calls.tools, 0);

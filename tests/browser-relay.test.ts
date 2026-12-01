@@ -1,4 +1,3 @@
-/** 本地 HTTP/WS 真链路；扩展是外部边界 fake，不调用真实用户浏览器。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { once } from "node:events";
@@ -276,7 +275,6 @@ test("an input waits for an in-flight preview frame without being rejected or re
   const command = JSON.parse((await received)[0].toString());
   const next = once(socket, "message");
   const input = relay.request("click", { ...target, selector: "button" });
-  // Capture rejection before returning the frame; the input is allowed to wait, never replay.
   const result = input.then(value => ({ value }), error => ({ error }));
   socket.send(JSON.stringify({ id: command.id, ok: true, result: { mimeType: "image/png", data: "eA==" } }));
   await frame;

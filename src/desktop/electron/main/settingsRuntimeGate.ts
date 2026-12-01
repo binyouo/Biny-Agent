@@ -1,7 +1,3 @@
-/**
- * 设置事务处于 recovery_required 时仍允许取消、暂停和失败收尾，但拒绝任何会创建、恢复或
- * 推进工作的 Runtime mutation。集中维护这份分类，避免新增 operation 时只在某个 UI 入口补门禁。
- */
 import type { DesktopRuntimeMutation } from "../../protocol.js";
 
 const startsWork: Record<DesktopRuntimeMutation, boolean> = {

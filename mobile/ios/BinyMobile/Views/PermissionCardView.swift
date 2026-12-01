@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// 与桌面 ToolPermission 相同的处理：拒绝、拒绝并说明理由、允许一次、本会话允许；
-/// 高风险操作须输入 yes，按设置需要逐次确认的请求不提供本会话允许。
 struct PermissionCardView: View {
     let permission: TimelinePermission
     let model: SessionModel

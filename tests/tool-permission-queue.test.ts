@@ -5,9 +5,6 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Source-only fixture. No coordinator, Runtime, SDK, recorder, database, shell,
-// worker or permission implementation is imported. Only the exact gate, abort
-// wait and two Runtime approval methods are evaluated with inert callbacks.
 const root = process.env.BINY_PERMISSION_QUEUE_SOURCE_ROOT ?? process.cwd();
 const coordinatorPath = process.env.BINY_PERMISSION_QUEUE_BASELINE
   ?? path.join(root, "src/agent/toolExecutionCoordinator.ts");
@@ -229,8 +226,6 @@ test("Runtime retains A's approval identity when a queued B is cancelled", async
     assert.equal((await c).approved, false);
     assert.deepEqual(events.filter(event => event.type === "permission.requested").map(event => event.toolCallId), ["A", "C"]);
   } finally {
-    // Resolve captured inert callbacks even on baseline assertion failure; never
-    // repair the production state in order to make the regression pass.
     first.resolve({ approved: false }); await flush();
     for (const pending of permissions.values()) pending.resolve({ approved: false });
     await Promise.all([a, c]);

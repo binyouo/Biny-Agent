@@ -1,4 +1,3 @@
-/** Localized file edits must not transcode untouched bytes; full rewrites remain explicit. */
 import assert from "node:assert/strict";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -103,8 +102,6 @@ for (const mode of editModes) {
         await writeFile(path.join(root, "target.txt"), source.text);
         const result = await edit(root, mode);
         assert.equal(result.change.committed, true);
-        // The native patch protocol replaces a complete line, including its terminator.
-        // Its existing LF output on the changed line does not affect untouched CRLF lines.
         const expected = mode === "patch" ? source.text.replace("before\r\n", "after\n").replace("before", "after") : source.text.replace("before", "after");
         assert.deepEqual(await readFile(path.join(root, "target.txt")), Buffer.from(expected));
       });

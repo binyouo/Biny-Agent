@@ -1,5 +1,4 @@
 import { testModel } from "./helpers/model.js";
-/** 自动预选只能声明允许向模型暴露的目录，显式准入模式由运行时继续执行。 */
 import assert from "node:assert/strict";
 import { preselectCapabilities } from "../src/agent/capabilityPreselection.js";
 import type { AgentModel, ModelStreamEvent } from "../src/agent/core/types.js";

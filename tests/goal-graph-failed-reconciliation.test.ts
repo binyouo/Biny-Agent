@@ -22,8 +22,6 @@ async function openFixture() {
   let dispatches = 0;
   const supervisor = new GraphSupervisor({
     getStore: () => graphs, getTaskRuns: () => tasks,
-    // Runtime/provider boundaries are deliberately inert. A busy owner leaves
-    // the durable supervisor wake pending; no Host delivery is claimed.
     resolveSupervisorRuntime: async () => ({ getSnapshot: () => ({ state: { kind: "running" } }) }) as never,
     resolveSupervisorCommands: async () => { dispatches += 1; throw new Error("No Worker dispatch is allowed."); }
   });
@@ -135,7 +133,6 @@ test("cancelled graph does not accept a late failed-task projection", async () =
   assert.equal(f.dispatches, 0);
 }));
 
-
 test("existing completed-report reconciliation remains intact", async () => fixture(async f => {
   const { taskRunId } = await f.seed("completed"); await f.reopen();
   const before = JSON.stringify(f.tasks.get(taskRunId));
@@ -164,8 +161,6 @@ for (const action of ["pause", "cancel"] as const) {
     const firstId = `graph:graph:${graph.nodes[0].nodeId}`;
     const get = f.tasks.get.bind(f.tasks);
     let reads = 0; let changed = false;
-    // Schedule the public graph operation at the real async closure boundary.
-    // All task reads and closure execution still use the original implementations.
     f.tasks.get = id => {
       const result = get(id);
       if (id === firstId && ++reads === 2) queueMicrotask(() => {

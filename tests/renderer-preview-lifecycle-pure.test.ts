@@ -1,4 +1,3 @@
-/** Execute only the real preview polling effect and toggle closure with inert boundaries. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -23,8 +22,6 @@ function visit(node: ts.Node): void {
 }
 visit(source);
 assert.equal(effects.length, 1); assert.equal(toggles.length, 1);
-// The unfixed baseline may omit the ref, so it can reach behavioral red assertions.
-// If present, validate the actual production declaration rather than trusting the VM seed.
 assert.ok(generationRefs.length <= 1);
 if (generationRefs[0]) {
   const initializer = generationRefs[0].initializer;
@@ -92,8 +89,6 @@ function fixture() {
       projectPreviewAvailability: async (): Promise<{ available: false; reason: string }> => ({ available: false, reason: "synthetic" })
     }, setInterval: (callback: () => void): number => { timers.set(++timerId, callback); return timerId; }, clearInterval: (id: number): void => { timers.delete(id); } }
   }, { codeGeneration: { strings: false, wasm: false } });
-  // This timeout bounds source installation only. Invocations and deferred callbacks
-  // require the external test-process watchdog; they are not covered by this VM limit.
   vm.runInContext(emitted.outputText, context, { timeout: 1000 });
   const extracted = context.extracted as { effect(): () => void; toggle(entry?: string): Promise<void> };
   const cleanups: Array<() => void> = [];
@@ -175,7 +170,6 @@ test("new action result after stop completion cannot adopt or restore a cleared 
 test("claimed URL is not reopened by subsequent polling (close-handler invariant)", async () => {
   const f = fixture(); f.mount(); await f.ready(); f.snapshotReads[0]!.resolve(snap()); await flush();
   f.actions[0]!.resolve(snap(true)); await flush();
-  // The actual close handler does not alter openedPreviewUrls; future snapshots would be empty.
   f.tick(); await f.ready(); assert.equal(f.snapshotReads.length, 1); assert.equal(f.actions.length, 1); f.dispose();
 });
 test("dispatch failure keeps the existing no-automatic-retry semantics", async () => {

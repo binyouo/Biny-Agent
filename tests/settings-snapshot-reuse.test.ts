@@ -25,6 +25,5 @@ test("缓存里没有快照本体时不复用", () => {
 });
 
 test("用户主动重试后不复用，必须重新读一次", () => {
-  // loadAttempt 递增代表用户点了"重新加载"；此时应当清空重来而不是继续用旧内容。
   assert.equal(canReuseSettingsSnapshot({ ...base, loadAttempt: 1, lastLoadAttempt: 0 }), false);
 });

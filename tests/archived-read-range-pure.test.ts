@@ -6,8 +6,6 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Only selected source declarations execute. Product imports, constructors,
-// storage, recorder, SDK and model runtimes are never evaluated here.
 const sourceRoot = process.env.BINY_READ_RANGE_SOURCE_ROOT ?? process.cwd();
 const baselineRoot = process.env.BINY_READ_RANGE_BASELINE_ROOT ?? sourceRoot;
 const projectionFunctions = [
@@ -119,8 +117,6 @@ function harness(root: string, failArchive = false): Api {
   const declarations = redaction + browserRedaction + secrets + serialization + runtimeContext + projection
     + constants(coordinatorFile, ["maxArchivedPreviewCharacters", "inlineResultPersistMaxBytes"])
     + functions(coordinatorFile, ["formatToolError", "readStringField"]);
-  // Only the two source methods are placed in this inert object; the product
-  // class constructor, imports and every other lifecycle method are absent.
   const code = declarations + "\n({ projection: {collectToolResults,findReplacements,replacementMessage,readRange}, serialize:serializeToolResult, producer: {" + producerMethods + "} });";
   const api = evaluate<Omit<Api, "archives">>(code, {
     Buffer, createHash, Error,
@@ -212,7 +208,6 @@ test("Read producers retain empty actual bounds without inventing a line", async
     const value = page(startLine!, endLine!, ""); freeze(value);
     const result = await envelope(api, "budget", "empty", value);
     assert.equal(result.startLine, startLine); assert.equal(result.endLine, endLine);
-    // A real empty page remains inline at the persistence boundary.
     assert.strictEqual(await api.producer.outlineToolResultForPersistence({ id: "empty", name: "Read" }, 1, value), value);
   }
 });

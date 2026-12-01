@@ -1,4 +1,3 @@
-/** MCP 提示模板遵循常规工具权限和会话记录，不作为系统指令或自动执行的命令。 */
 import { z } from "zod";
 import type { McpToolHost } from "./mcp.js";
 import { ToolAccesses } from "../tools/access.js";

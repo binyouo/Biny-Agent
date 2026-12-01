@@ -1,4 +1,3 @@
-/** 验证输入框下方后台任务状态条与按需详情浮层的展示、轮询、停止和会话隔离逻辑；视觉效果仍由人工验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { BackgroundProcessSnapshot } from "../src/runtime/agentEvents.js";
@@ -131,13 +130,11 @@ test("BackgroundTasksBar 展开按需读取日志、增量续读、停止任务�
 
   t.mock.timers.enable({ apis: ["setTimeout"] });
   try {
-    // 1. 无后台任务时不渲染任何节点。
     await act(async () => {
       root.render(createElement(BackgroundTasksBar, { sessionId: "s-1", processes: [], onReadOutput, onStopProcess }));
     });
     assert.equal(document.querySelector(".biny-bg-tasks-bar"), null);
 
-    // 2. 运行中显示微光状态条，此时不预读日志。
     await act(async () => {
       root.render(createElement(BackgroundTasksBar, { sessionId: "s-1", processes: [running], onReadOutput, onStopProcess }));
     });
@@ -147,7 +144,6 @@ test("BackgroundTasksBar 展开按需读取日志、增量续读、停止任务�
     assert.ok(document.querySelector(".biny-bg-tasks-shimmer"));
     assert.equal(readCalls.length, 0, "收起态不能轮询日志");
 
-    // 3. 点击展开浮层：单个任务自动展开日志并按 fromEnd 首次读取，1s 后按 nextOffset 增量拉取。
     await act(async () => {
       trigger.click();
     });
@@ -165,7 +161,6 @@ test("BackgroundTasksBar 展开按需读取日志、增量续读、停止任务�
     assert.match(logText, /Building bundle/u);
     assert.match(logText, /Uploading artifacts/u);
 
-    // 4. 点击停止触发 onStopProcess。
     const stopButton = document.querySelector<HTMLButtonElement>(".biny-bg-task-stop");
     assert.ok(stopButton);
     await act(async () => {
@@ -173,7 +168,6 @@ test("BackgroundTasksBar 展开按需读取日志、增量续读、停止任务�
     });
     assert.deepEqual(stopCalls, [running.processId]);
 
-    // 5. 进程已停止且关闭浮层后，展示可收起提示；点击收起后隐藏，直到有新任务再出现。
     await act(async () => {
       root.render(createElement(BackgroundTasksBar, { sessionId: "s-1", processes: [running], onReadOutput, onStopProcess }));
     });
@@ -199,7 +193,6 @@ test("BackgroundTasksBar 展开按需读取日志、增量续读、停止任务�
     });
     assert.equal(document.querySelector(".biny-bg-tasks-bar"), null);
 
-    // 6. 新运行任务到来后重新显示，切换会话自动收起浮层。
     const second = sampleProcess({ processId: "22222222-2222-4222-8222-222222222222", description: "第二次部署", state: "running" });
     await act(async () => {
       root.render(createElement(BackgroundTasksBar, { sessionId: "s-1", processes: [running, second], onReadOutput, onStopProcess }));

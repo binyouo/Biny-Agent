@@ -1,11 +1,5 @@
 import { appshotsSettingsSchema } from "../computer/appshotsProtocol.js";
 import { computerSettingsSchema } from "../computer/protocol.js";
-/**
- * Runtime configuration schema.
- *
- * Providers own credentials and endpoints, while model aliases own model IDs and
- * capabilities. Only the canonical multi-model format is accepted.
- */
 import { z } from "zod";
 import { LEGACY_PROVIDER_TYPES } from "../ai/providerRules.js";
 import { acpConfigSchema } from "../acp/config.js";
@@ -25,14 +19,11 @@ import {
 import { GLOBAL_CONFIG_FORMAT, GLOBAL_CONFIG_VERSION } from "./format.js";
 
 const agentSchema = z.object({
-  /** code_mode adds an isolated script tool alongside ordinary tool calls. */
   rtkEnabled: z.boolean().default(true),
   toolExecutionMode: z.enum(["direct", "code_mode"]).default("code_mode"),
   softStepLimit: z.number().int().min(1).max(100_000).default(32),
   hardStepLimit: z.number().int().min(1).max(100_000).default(96),
-  /** 旧配置兼容：不再限制运行中的工具调用总数。 */
   maxToolCalls: z.number().int().min(1).max(100_000).optional(),
-  /** 旧配置兼容：不再限制重复工具调用。 */
   maxRepeatedActions: z.number().int().min(1).max(32).optional(),
   maxConcurrentTools: z.number().int().min(1).max(32).default(4),
   maxQueuedToolCalls: z.number().int().min(1).max(1_024).default(64)
@@ -61,20 +52,13 @@ const permissionSchema = z.object({
 
 const capabilityDefaultSelectionSchema = z.enum(["auto", "all", "none"]);
 
-/**
- * 自动压缩策略。reserve/keep 缺省时按当前模型可用输入预算动态缩放；显式配置时作为额外上限。
- * 触发阈值优先级：显式 reserveTokens > triggerPercent > 模型参考线/动态推导。
- */
 export const compactionSchema = z.object({
   enabled: z.boolean().default(true),
   reserveTokens: z.number().int().min(256).max(262_144).optional(),
-  /** 触发阈值 = 当前输入预算 × 该百分比；与显式 reserveTokens 同时配置时以后者为准。 */
   triggerPercent: z.number().min(0.5).max(0.95).optional(),
-  /** 与 keepRecentTokens 共同构成保留段双上限，取更保守（保留更少）的安全切分点。 */
   keepRecentTokens: z.number().int().min(256).max(1_000_000).optional(),
   keepRecentMessages: z.number().int().min(1).max(500).optional(),
   maxSummaryTokens: z.number().int().min(256).max(32_768).default(4_096),
-  /** 压缩摘要专用模型别名；缺省跟随当前对话模型。 */
   summaryModel: z.string().trim().min(1).max(128).optional()
 }).default({
   enabled: true,
@@ -86,20 +70,13 @@ export const compactionSchema = z.object({
   summaryModel: undefined
 });
 
-/** 回合后自动技能提取（自进化）：analyst→author 两步辅助模型，写入受管全局技能根。 */
 export const skillExtractionSchema = z.object({
-  /** 总开关；关闭后成功回合不再触发旁路分析。 */
   enabled: z.boolean().default(true),
-  /** 自上次分析以来新增外层工具调用达到阈值才分析，可跨回合累计。 */
   minToolCalls: z.number().int().min(1).max(100).default(5)
 }).default({ enabled: true, minToolCalls: 5 });
 
 export type SkillExtractionConfig = z.infer<typeof skillExtractionSchema>;
 
-/**
- * 聊天采样参数（全局）。temperature 缺省不下发请求体（跟随模型/provider 默认）；
- * maxOutputTokens 缺省跟随模型别名配置，显式配置后全局覆盖。
- */
 export const chatResponseSettingsSchema = z.object({
   streaming: z.boolean().optional(),
   showTokenUsage: z.boolean().optional(),
@@ -111,19 +88,12 @@ export const chatResponseSettingsSchema = z.object({
 export type ChatResponseSettings = z.infer<typeof chatResponseSettingsSchema>;
 
 export const chatParamsSchema = z.object({
-  /** Desktop 展示偏好；不改变 Provider 流式协议或已落盘的消息内容。 */
   response: chatResponseSettingsSchema.optional(),
-  /** 实验开关：覆盖协议自动选择，让 Read/Edit 使用行哈希。 */
   hashlineEdit: z.boolean().optional(),
-  /** Prompt 缓存标记：按协议给 system 和请求尾部打断言点以命中服务商缓存；严格网关不认时可关闭。 */
   cacheMarkers: z.boolean().default(true),
-  /** 采样温度 0–2；越低越确定，越高越发散。 */
   temperature: z.number().min(0).max(2).optional(),
-  /** 单次回复的最大输出 token 数。 */
   maxOutputTokens: z.number().int().min(256).max(131_072).optional(),
-  /** 默认把哪些工具暴露给模型；单条消息可在 Composer 中覆盖。 */
   defaultToolSelection: capabilityDefaultSelectionSchema.default("auto"),
-  /** 默认把哪些 Skill 元数据暴露给模型；单条消息可在 Composer 中覆盖。 */
   defaultSkillSelection: capabilityDefaultSelectionSchema.default("auto"),
   skillExtraction: skillExtractionSchema
 }).prefault({
@@ -136,9 +106,7 @@ export const chatParamsSchema = z.object({
 });
 
 const identityPolicySchema = z.object({
-  /** 用户资料区块的全局开关；核心 Soul 始终来自应用内置资源。 */
   enabled: z.boolean().default(true),
-  /** USER.md 是否进入模型上下文；用户资料可以独立关闭。 */
   userEnabled: z.boolean().default(true)
 }).strict().default({ enabled: true, userEnabled: true });
 
@@ -151,10 +119,6 @@ function isValidTimeZone(timezone: string): boolean {
   } catch { return false; }
 }
 
-/**
- * Heartbeat 后台巡检的开关与节奏。默认关闭；默认每 30 分钟执行一次，活动时段为 8–23 点。
- * timezone 可选，省略时使用运行机器的本地时区。未知键直接剥离，旧配置仍可安全读取。
- */
 export const heartbeatConfigSchema = z.object({
   enabled: z.boolean().default(false),
   intervalMinutes: z.number().int().min(1).max(1_440).default(30),
@@ -169,10 +133,7 @@ export const heartbeatConfigSchema = z.object({
 });
 
 const contextSchema = z.object({
-  // 不配置时按当前模型的上下文窗口自动推导；配置了就作为额外上限。
   maxInputTokens: z.number().int().min(2_048).max(2_000_000).optional(),
-  // A turn retains this much cumulative tool output in model context. Later
-  // results are archived under .biny/tool-results with a bounded preview.
   maxTurnToolResultBytes: z.number().int().min(1_024).max(16 * 1024 * 1024).default(128 * 1024),
   instructionsMaxBytes: z.number().int().min(1_024).max(131_072).default(32 * 1024),
   compaction: compactionSchema,
@@ -199,7 +160,6 @@ const contextSchema = z.object({
 
 const extensionIdSchema = z.string().trim().min(1).max(128).regex(/^[A-Za-z0-9][A-Za-z0-9._-]*$/u);
 
-/** Provider 与 API ID 是扩展点，内置值只提供默认实现，不限制插件注册的新类型。 */
 export const modelProviderSchema = extensionIdSchema;
 
 export const providerProtocolSchema = z.enum(["anthropic", "openai-compatible"]);
@@ -226,12 +186,6 @@ export const thinkingLevelMapSchema = z.record(z.string(), z.string().min(1).nul
   }
 });
 
-/**
- * 连接下按原始模型 ID 保存的用户元数据覆盖。
- *
- * 这组字段与 alias 的传输配置分开，目录刷新只能更新运行时投影，不能覆盖用户在这里
- * 明确填写的上下文窗口、输入/输出上限或 thinking 参数映射。
- */
 const modelCapabilitiesSchema = z.object({
   tools: z.boolean().optional(),
   parallelToolCalls: z.boolean().optional(),
@@ -245,20 +199,16 @@ const modelCapabilitiesSchema = z.object({
 });
 
 export const modelProfileSchema = z.object({
-  /** 只保存用户主动修改的能力；未填写时跟随当前目录。 */
   capabilities: modelCapabilitiesSchema.optional(),
-  /** 仅控制模型选择器可见性，停用时保留配置和已有会话引用。 */
   showInPicker: z.boolean().optional(),
   contextWindow: z.number().int().min(4_096).max(2_000_000).optional(),
   maxInputTokens: z.number().int().min(2_048).max(2_000_000).optional(),
-  // 与 contextWindow/maxInputTokens 同一上界：目录已声明到 2,000,000 输出（openrouter/auto、grok-4.20 1,800,000）。
   maxOutputTokens: z.number().int().min(1).max(2_000_000).optional(),
   thinkingLevelMap: thinkingLevelMapSchema.optional()
 }).strict();
 
 const thinkingSchema = z.object({
   enabled: z.boolean().default(true),
-  // 默认 medium：high 档思考链明显更长，日常对话收益有限；模型不支持 medium 时会投影到最近档位。
   effort: reasoningEffortSchema.default("medium")
 }).default({ enabled: true, effort: "medium" });
 
@@ -266,30 +216,21 @@ export const providerEmbeddingModelSchema = z.object({
   id: z.string().trim().min(1).max(256),
   displayName: z.string().trim().min(1).max(256),
   dimensions: z.number().int().min(1).max(65_536).optional(),
-  /** 语义召回的最低相似度；未配置时使用运行时推荐值。 */
   recommendedThreshold: z.number().min(0).max(1).optional()
 }).strict();
 
 const providerConfigObjectSchema = z.object({
   type: modelProviderSchema,
   acp: acpConfigSchema.optional(),
-  /** 缺省启用；停用保留连接、凭据和模型选择。 */
   enabled: z.boolean().optional(),
-  /** 用户自定义服务商的显示名；内置目录服务商不使用，列表标签优先于端点主机名。 */
   displayName: z.string().trim().min(1).max(80).optional(),
-  /**
-   * 用户为该服务商挑的品牌图标 id（`assets/provider-icon-data` 的键）。
-   * 缺省表示没有覆盖，渲染层按目录默认图标回退。
-   */
   icon: z.string().trim().min(1).max(64).optional(),
   protocol: providerProtocolSchema.optional(),
   baseUrl: z.string().url().optional(),
   apiKey: z.string().min(1).optional(),
   apiKeyEnv: z.string().min(1).optional(),
   requiresApiKey: z.boolean().optional(),
-  /** 模型目录的鉴权要求独立于聊天请求；未设置时沿用 requiresApiKey。 */
   modelsRequiresApiKey: z.boolean().optional(),
-  /** api-key：Anthropic 协议发 x-api-key，其余发 Bearer；bearer：静态令牌一律发 Authorization: Bearer；oauth-bearer：登录令牌。 */
   authMode: z.enum(["api-key", "bearer", "oauth-bearer"]).optional(),
   oauth: z.object({
     provider: extensionIdSchema,
@@ -307,12 +248,9 @@ const providerConfigObjectSchema = z.object({
   headers: z.record(z.string(), z.string()).optional(),
   apiBackend: modelApiBackendSchema.optional(),
   compatibility: modelCompatibilitySchema.optional(),
-  /** 自定义 Responses 端点须明确声明，不根据模型名称推断协议支持。 */
   applyPatchProtocol: z.enum(["openai-structured", "off"]).optional(),
   modelProfiles: z.record(z.string().trim().min(1).max(240), modelProfileSchema).optional(),
-  /** 外部端点不得凭 URL 推断本地性；未来本地服务必须显式声明。 */
   dataResidency: activityDataResidencySchema.optional(),
-  /** 仅显式声明的 provider embedding 型号会进入目录；不会从聊天模型或 ID 猜测。 */
   embeddingModels: z.array(providerEmbeddingModelSchema).max(64).optional()
 }).superRefine((provider, context) => {
   if (provider.type === "acp" && !provider.acp) context.addIssue({ code: z.ZodIssueCode.custom, path: ["acp"], message: "ACP requires a launch command." });
@@ -357,8 +295,6 @@ const providerConfigObjectSchema = z.object({
   }
 });
 
-
-/** 已停用的类型名在读取时折叠到规范类型（见 ai/providerRules.ts），保存时写出规范类型。 */
 const providerConfigSchema = z.preprocess((value) => {
   if (!value || typeof value !== "object" || Array.isArray(value)) return value;
   const record = value as Record<string, unknown>;
@@ -377,18 +313,14 @@ const modelPricingSchema = z.object({
 const mcpServerSchema = z.object({
   exposure: z.enum(["direct", "codemode", "deferred", "hidden"]).optional(),
   toolExposure: z.record(z.string().min(1).regex(/^[^*]+\*?$|^\*$/u), z.enum(["direct", "codemode", "deferred", "hidden"])).optional(),
-  /** 按服务端原始工具名显式启用固定契约，不依据远端 annotations 自动启用。 */
   toolContracts: z.record(z.string(), z.literal("file-change-v1")).optional(),
-  /** 用于凭据 account 稳定关联；旧配置没有该字段时在下一次桌面保存时补齐。 */
   id: z.string().uuid().optional(),
   description: z.string().trim().max(2_000).optional(),
   type: z.enum(["stdio", "http"]).optional(),
-  /** Remote 新配置可显式选择协议；缺省时保留 streamable HTTP -> SSE 回退。 */
   transportProtocol: z.enum(["streamable-http", "sse"]).optional(),
   command: z.string().min(1).optional(),
   args: z.array(z.string()).default([]),
   env: z.record(z.string(), z.string()).optional(),
-  /** env/header 的值保存在 Keychain；这里仅保存 account 引用。 */
   credentialRefs: z.object({
     env: z.record(z.string(), z.string().min(1).max(512)).optional(),
     headers: z.record(z.string(), z.string().min(1).max(512)).optional()
@@ -406,7 +338,6 @@ const mcpServerSchema = z.object({
   timeoutMs: z.number().int().min(1_000).max(600_000).optional(),
   enabled: z.boolean().default(true)
 }).superRefine((server, context) => {
-  // type 省略时按字段推断：有 url 走 http，否则走 stdio。
   const transport = server.type ?? (server.url ? "http" : "stdio");
   if (server.oauth && transport !== "http") context.addIssue({ code: z.ZodIssueCode.custom, path: ["oauth"], message: "MCP OAuth 仅适用于 HTTP 服务。" });
   if (server.oauth && [...Object.keys(server.headers ?? {}), ...Object.keys(server.credentialRefs?.headers ?? {})].some((key) => key.toLowerCase() === "authorization")) context.addIssue({ code: z.ZodIssueCode.custom, path: ["headers"], message: "OAuth 与 Authorization 请求头不能同时配置。" });
@@ -447,12 +378,10 @@ const extensionsSchema = z.object({
   skillDefaults: skillActivationMapSchema.default({}),
   skillProjectOverrides: skillProjectOverridesSchema.default({}),
   plugins: z.array(z.string().trim().min(1)).max(32).default([]),
-  /** 全局配置目录下的 Plugin 路径；只允许在 ~/.config/biny/plugins 内解析。 */
   globalPlugins: z.array(z.string().trim().min(1)).max(32).default([]),
   subagent: z.object({
     enabled: z.boolean().default(false),
     runtime: z.enum(["auto", "builtin", "codex", "claude-code", "acp"]).optional(),
-    /** ACP backend selected by the default Coding Agent setting; its model may follow the Agent default. */
     providerAlias: z.string().trim().min(1).optional(),
     maxSteps: z.number().int().min(1).max(100_000).optional(),
     maxOutputTokens: z.number().int().min(256).max(32_768).default(8_000),
@@ -463,7 +392,6 @@ const extensionsSchema = z.object({
     model: z.string().min(1).optional(),
     maxCostUsd: z.number().positive().max(100).optional(),
     allowedTools: z.array(subagentToolNameSchema).min(1).default([...defaultSubagentAllowedTools]),
-    // 具名子代理定义目录（workspace 相对路径）；全局 ~/.config/biny/agents 始终生效。
     agentPaths: z.array(z.string().trim().min(1)).max(32).default([".biny/agents"])
   }).prefault({
     enabled: false,
@@ -501,18 +429,11 @@ const extensionsSchema = z.object({
 });
 
 const imageGenSchema = z.object({
-  /** 生图默认模型：`providerAlias:modelId` 或纯 Gemini 模型 id；留空自动选择。 */
   model: z.string().trim().max(240).optional(),
-  /** 主人私聊自拍的本地模型：必须指向 loopback 上的 OpenAI-compatible 图片服务。 */
   localModel: z.string().trim().max(240).optional(),
-  /** 默认宽高比，如 `16:9`；`auto` 或留空由模型自行决定。 */
   aspectRatio: z.string().trim().max(32).optional()
 }).default({ model: undefined, localModel: undefined, aspectRatio: undefined });
 
-/**
- * 出站脱敏：发给模型厂商前，把密钥与个人信息换成占位符，回复再换回原值。
- * 只有一个开关，不保存任何具体值（值只在运行进程内存里）。
- */
 const redactionSchema = z.object({
   enabled: z.boolean().default(false)
 }).default({ enabled: false });
@@ -529,16 +450,8 @@ const webSearchSchema = z.object({
   maxResults: 5
 });
 
-/**
- * 共享 cookie jar：桌面端内嵌浏览器登录后写入，`WebSearch` 的 Google provider 和
- * `WebFetch` 读取，用来访问需要登录态的页面。
- *
- * 打开它意味着模型选定的 URL 会带上真实登录凭据（只发给域名匹配的站点）。`WebFetch`
- * 默认不在免确认工具白名单里，每次抓取仍要用户确认，这是这项能力的主要约束。
- */
 const webCookiesSchema = z.object({
   enabled: z.boolean().default(false),
-  /** jar 文件位置；留空用桌面端 userData 下的共享路径，桌面端与 CLI 因此读到同一份。 */
   path: z.string().min(1).optional()
 }).default({ enabled: false, path: undefined });
 
@@ -547,7 +460,6 @@ const webFetchSchema = z.object({
   timeoutMs: z.number().int().min(1_000).max(120_000).default(15_000),
   maxBytes: z.number().int().min(1_024).max(32 * 1024 * 1024).default(2 * 1024 * 1024),
   maxRedirects: z.number().int().min(0).max(10).default(5),
-  // 只在用户明确要抓本机开发服务时开启：关掉的是私网/环回/云元数据地址的防线。
   allowPrivateNetwork: z.boolean().default(false)
 }).default({
   enabled: false,
@@ -559,38 +471,27 @@ const webFetchSchema = z.object({
 
 const hookSchema = z.object({
   command: z.string().min(1),
-  /** 只对这些工具触发；留空表示全部。 */
   tools: z.array(z.string().min(1)).max(32).default([]),
-  /** 只对这些扩展名的目标路径触发；留空表示不按扩展名过滤。 */
   extensions: z.array(z.string().min(1).startsWith(".")).max(32).default([]),
   timeoutMs: z.number().int().min(1_000).max(600_000).default(60_000)
 });
 
 const hooksSchema = z.object({
-  /** 工具执行前触发；非零退出会阻止这次调用。 */
   beforeTool: z.array(hookSchema).max(16).default([]),
-  /** 工具执行后触发；输出附在结果上，退出码不影响调用结果。 */
   afterTool: z.array(hookSchema).max(16).default([])
 }).prefault({ beforeTool: [], afterTool: [] });
 
 const sandboxSchema = z.object({
-  /**
-   * `workspace-write`：命令仍以当前用户权限运行，但内核层面只允许写工作区、临时目录和常见
-   * 缓存目录。这是独立于命令字符串判定的第二道边界。目前只有 macOS 有实现。
-   * `off` 仅关闭写入范围限制；permission.denyPaths 和禁网配置仍需系统沙箱强制执行。
-   */
   mode: z.enum(["off", "workspace-write"]).default("off"),
   allowNetwork: z.boolean().default(true)
 }).default({ mode: "off", allowNetwork: true });
 
 const checkpointsSchema = z.object({
-  /** 每个回合首次改动工作区前自动建一个快照，供 /undo 回退。仅在 git 仓库内生效。 */
   enabled: z.boolean().default(true)
 }).default({ enabled: true });
 
 const diagnosticsSchema = z.object({
   enabled: z.boolean().default(false),
-  /** 自动识别项目本地已安装的检查工具（目前是 TypeScript）；只用本地二进制，不联网安装。 */
   autoDetect: z.boolean().default(false),
   autoDetectTimeoutMs: z.number().int().min(1_000).max(600_000).default(120_000),
   maxOutputBytes: z.number().int().min(256).max(1024 * 1024).default(8 * 1024),
@@ -654,7 +555,6 @@ export const modelLimitsSchema = z.object({
 const modelAliasSchema = z.object({
   provider: z.string().min(1),
   model: z.string().min(1),
-  /** 仅作为未来隐私白名单的显式声明，当前 v1 不会因此放行 Activity。 */
   dataResidency: activityDataResidencySchema.optional(),
   displayName: z.string().min(1).optional(),
   description: z.string().min(1).optional(),
@@ -662,15 +562,12 @@ const modelAliasSchema = z.object({
   capabilities: modelCapabilitiesSchema.optional(),
   contextWindow: z.number().int().min(4_096).max(2_000_000).optional(),
   maxInputTokens: z.number().int().min(2_048).max(2_000_000).optional(),
-  // 与 contextWindow/maxInputTokens 同一上界：目录已声明到 2,000,000 输出（openrouter/auto、grok-4.20 1,800,000）。
   maxOutputTokens: z.number().int().min(1).max(2_000_000).optional(),
   limits: modelLimitsSchema.optional(),
-  /** Model-level API and compatibility override the provider defaults. */
   apiBackend: modelApiBackendSchema.optional(),
   baseUrl: z.string().url().optional(),
   headers: z.record(z.string(), z.string()).optional(),
   compatibility: modelCompatibilitySchema.optional(),
-  /** Canonical capability map. Missing/null levels are unsupported. */
   thinkingLevelMap: thinkingLevelMapSchema.optional(),
   reasoning: modelThinkingSchema.optional(),
   pricing: modelPricingSchema.optional()
@@ -681,13 +578,10 @@ const canonicalConfigSchema = z.object({
   configVersion: z.literal(GLOBAL_CONFIG_VERSION),
   needsEmbeddingRebuild: z.boolean().default(false),
   defaultModel: z.string().min(1),
-  /** 活动分析、摘要与建议共用的工具模型；省略时从可用配置自动选择。 */
   toolModel: z.string().trim().min(1).max(240).optional(),
   visionModel: z.string().trim().min(1).max(240).optional(),
-  /** 省略时沿用已有视觉模型的启用状态；显式关闭保留模型选择。 */
   visionModelEnabled: z.boolean().optional(),
   providers: z.record(z.string(), providerConfigSchema),
-  /** 凭据正文保存在 Keychain；这里仅保存并发 CAS 使用的非机密版本 nonce。 */
   credentialRevisions: z.record(z.string(), z.string().min(1).max(128)).optional(),
   models: z.record(z.string(), modelAliasSchema),
   thinking: thinkingSchema,
@@ -735,12 +629,7 @@ const canonicalConfigSchema = z.object({
       });
       continue;
     }
-    // Reasoning is opt-in per model. The native provider transport maps the
-    // configured effort to the provider's request fields.
   }
-
-  // 思考开关与档位不在配置层拒绝：运行时按模型能力投影到最近的支持档位，不支持思考的模型按关闭处理
-  // （见 ai/capabilities.ts effectiveThinkingSelection）。显式选择仍由 ModelManager 校验。
 
   for (const field of ["memoryModel", "rewriteModel", "extractModel"] as const) {
     const memoryAlias = config.context.memory[field];
@@ -811,7 +700,6 @@ export const configSchema = z.preprocess(value => {
   const checked = rejectLegacyModelConfig(value);
   if (!checked || typeof checked !== "object" || Array.isArray(checked)) return checked;
   const config = { ...(checked as Record<string, unknown>) };
-  // 旧版本保留的结晶配置不再属于当前配置。
   delete config.crystal;
   const activity = config.activity as Record<string, unknown> | undefined;
   if (!activity || typeof activity !== "object" || typeof activity.appshotHotkey !== "string") return config;
@@ -902,7 +790,6 @@ export const defaultConfig: AgentConfig = {
       reasoning: { efforts: ["high", "max"], defaultEffort: "high", mapping: { high: "high", max: "max" } }
     }
   },
-  // 新安装开启思考、medium 档；默认模型不支持该档位时运行时投影到最近档位。
   thinking: { enabled: true, effort: "medium" },
   agent: {
     rtkEnabled: true,
@@ -1006,7 +893,6 @@ export const defaultConfig: AgentConfig = {
 
 const removedModelIds = new Set(["deepseek-chat", "deepseek-reasoner"]);
 
-/** 目录仍可能返回已下线模型，但它们不应进入普通模型选择器。 */
 export function isRemovedModelId(modelId: string): boolean {
   return removedModelIds.has(modelId.toLowerCase());
 }

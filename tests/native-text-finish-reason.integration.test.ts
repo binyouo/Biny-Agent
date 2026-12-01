@@ -1,4 +1,3 @@
-/** CI-only SDK integration: auxiliary metrics preserve the existing finish-reason contract. */
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { LanguageModelV4, LanguageModelV4StreamPart } from "@ai-sdk/provider";

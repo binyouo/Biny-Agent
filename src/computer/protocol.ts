@@ -29,7 +29,6 @@ export const computerMirrorSchema = z.object({
 });
 export type ComputerMirrorRequest = z.infer<typeof computerMirrorSchema>;
 
-/** 观察选项不属于窗口身份；审批与动作目标只使用 pid/windowId。 */
 export const computerWaitSchema = z.object({ text: z.string().min(1).max(1000), timeoutMs: z.number().int().min(250).max(10_000).default(5_000) }).strict();
 export const computerObservationOptions = z.object({
   content: z.enum(["full", "image"]).optional().describe("默认完整观察；image 仅截图并刷新凭据，不提供或沿用控件引用。"),
@@ -47,7 +46,6 @@ export type WindowObserve = z.infer<typeof windowObserveSchema>;
 export const computerActionPayload = z.object({
   action: z.enum(["click", "type_text", "press_key", "scroll", "drag", "perform_secondary_action", "set_value", "select_text"]),
   showCursor: z.boolean().optional().describe("Set false to hide the action indicator for this one action."),
-  /** physical 先验证整段文本可由当前键盘布局表达；ax 按元素写入。 */
   inputMethod: z.enum(["auto", "physical", "unicode", "ax"]).optional().describe("auto tries AX with a writable ref, then a complete physical key plan, then Unicode. With a ref, keyboard fallback requires the target or its child to have focus. physical rejects unrepresentable text before input; unicode uses keyboard focus; ax requires an element token."),
   button: z.enum(["left", "right", "middle"]).optional(),
   clickCount: z.number().int().min(1).max(3).optional(),
@@ -56,8 +54,6 @@ export const computerActionPayload = z.object({
   x: z.number().finite().optional(), y: z.number().finite().optional(),
   text: z.string().max(4000).optional(), key: z.string().min(1).max(40).optional().describe("Key or chord such as Return, F1, cmd+s or cmd+opt+esc; unknown keys and modifiers are rejected."),
   direction: z.enum(["up", "down", "left", "right"]).optional(),
-  // 单位是**页**，不是行。一页 = 视口/内容，由守护进程从滚动区量出来（原生目标）；
-  // 网页内容量不出页大小，那里会换算成行数并在回执里标注是估算。
   pages: z.number().finite().positive().max(20).optional().describe("Pages to scroll, default 1. Native areas use measured viewport ratios; web areas use estimated wheel notches."),
   x1: z.number().finite().optional(), y1: z.number().finite().optional(),
   x2: z.number().finite().optional(), y2: z.number().finite().optional(),
@@ -113,17 +109,13 @@ export type ComputerPermissionState = "granted" | "denied" | "unknown";
 export interface ComputerAuditEntry {
   at: number; action: ComputerAction["action"]; target: WindowTarget;
   outcome: ComputerStatus["lastOutcome"]; durationMs: number;
-  /** 哪个应用被操作了 —— 事后翻日志时第一个想知道的就是它。 */
   bundleId?: string;
-  /** 失败时的结构化错误码。 */
   errorCode?: string;
 }
 export interface ComputerActionLimit { action: ComputerAction["action"]; code: string; message: string }
 export interface ComputerDiagnostics {
   workerPath: string; hostPath: string; expectedVersion: string; driverVersion?: string; uptimeSeconds?: number;
-  /** 助手二进制是否真的在磁盘上；与「已加载」是两件事。 */
   helperPresent?: boolean;
-  /** 焦点守卫是否武装成功；未武装时动作可能把用户前台窗口带走。 */
   focusGuard?: "armed" | "unavailable";
   sdkLoaded: boolean; runtimeReady: boolean;
   permissions: { accessibility: ComputerPermissionState; screenRecording: ComputerPermissionState };

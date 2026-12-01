@@ -1,7 +1,6 @@
 const imageTypes = new Set(["image/png", "image/jpeg", "image/gif", "image/webp", "image/avif", "image/bmp", "image/svg+xml", "image/x-icon"]);
 const maximumImageCharacters = Math.ceil(8 * 1024 * 1024 / 3) * 4;
 
-/** 仅展示工具明确返回的图片；省略的二进制元信息不推断为可读取资源。 */
 export function toolResultImages(result: unknown): { images: string[]; caption?: string } | undefined {
   if (!isRecord(result)) return undefined;
   const images: string[] = [];
@@ -28,7 +27,6 @@ export function toolResultImages(result: unknown): { images: string[]; caption?:
   let caption = typeof result.content === "string" ? result.content : typeof result.revised_prompt === "string" ? result.revised_prompt : undefined;
   if (!images.length && Array.isArray(result.content)) {
     const texts: string[] = [];
-    // 读取数量有界，防止未知扩展的超长结果拖慢时间线。
     for (const part of result.content.slice(0, 128)) {
       if (!isRecord(part)) continue;
       if (part.type === "image") addImage(part.data, part.mimeType ?? "image/jpeg", true);

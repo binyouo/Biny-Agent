@@ -48,7 +48,6 @@ for (const versioned of [false, true]) {
     const original = Array.prototype.some;
     const originalFilter = Array.prototype.filter;
     let visits = 0;
-    // Count actual step predicate visits, rather than asserting machine-dependent elapsed time.
     Array.prototype.some = function (predicate, thisArg) {
       return original.call(this, (value, index, array) => {
         if (value?.kind === "assistant" || value?.kind === "tool") visits += 1;

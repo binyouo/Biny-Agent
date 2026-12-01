@@ -1,4 +1,3 @@
-/** 出站脱敏：占位符替换、JSON 处理、流式还原、记录与设置。 */
 export * from "./settings.js";
 export * from "./engine.js";
 export * from "./json.js";

@@ -1,11 +1,3 @@
-/**
- * 回合后自动技能提取。
- *
- * 成功回合的旁路分析：工具调用达到阈值后，用辅助模型两步（analyst 判断是否值得
- * 提取 → author 生成 SKILL.md）把可复用工作流原子写入受管全局技能根，并请求
- * Runtime 重扫让下一回合的 <available_skills> 直接可见。失败结束进度提示，
- * 不影响已完成的回合与界面主链路。
- */
 import { randomBytes } from "node:crypto";
 import { withGlobalConfigWriteLock } from "../config/versioned.js";
 import { promises as fs } from "node:fs";
@@ -25,24 +17,20 @@ export interface SkillExtractionNotice {
   stage: SkillExtractionStage;
   skillName?: string;
   skillDescription?: string;
-  /** 覆盖已有同名技能时为 true。 */
   updated?: boolean;
 }
 
 export interface SkillExtractionOutcome extends SkillExtractionNotice {
-  /** 落盘后的绝对路径；未落盘时为 undefined。 */
   installedPath?: string;
 }
 
 export interface SkillExtractionInput {
-  /** 本回合根 user 消息的 messageId；用于从全量事件中截取本回合素材。 */
   messageId: string;
   events: readonly SessionEvent[];
   installedSkills: ReadonlyArray<{ name: string; description: string; filePath?: string; scope?: string }>;
   onAnalyzed?: (toolCallCount: number) => Promise<void>;
   model?: AgentModel;
   minToolCalls: number;
-  /** 测试或嵌入宿主可注入隔离 home；正常运行时使用当前用户 home。 */
   homeDir?: string;
   onNotice?: (notice: SkillExtractionNotice) => void;
   refreshSkills?: () => Promise<void>;
@@ -56,7 +44,6 @@ const analystResponseSchema = z.object({
   existingSkillToUpdate: z.string().nullable().optional()
 });
 
-/** 素材预算：analyst 与 author 共用同一份对话摘要，避免旁路请求占用过多 token。 */
 const maxMaterialChars = 18_000;
 
 export async function runSkillExtraction(input: SkillExtractionInput): Promise<SkillExtractionOutcome> {
@@ -76,7 +63,6 @@ export async function runSkillExtraction(input: SkillExtractionInput): Promise<S
 
     input.onNotice?.({ stage: "extracting", skillName: analyst.skillName, skillDescription: analyst.skillDescription });
 
-    // author：生成完整 SKILL.md。
     const existing = input.installedSkills.find(skill => skill.name === analyst.existingSkillToUpdate);
     const existingPath = existing?.filePath;
     if (existing?.scope === "builtin" || existingPath?.includes(`${path.sep}.biny-versions${path.sep}`)) {
@@ -98,8 +84,6 @@ export async function runSkillExtraction(input: SkillExtractionInput): Promise<S
         if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") return undefined;
         throw error;
       });
-      // 官方安装入口通过软链指向不可变版本；自动提取不能原地改写其正文。
-      // 与 publishSkillVersion 共用根目录写锁，检查和落盘之间不能发布新入口。
       if (status && !status.isDirectory()) return undefined;
       if (!status) await fs.mkdir(skillDirectory);
       if (existingContent !== undefined && await fs.readFile(documentPath, "utf8") !== existingContent) {
@@ -110,7 +94,6 @@ export async function runSkillExtraction(input: SkillExtractionInput): Promise<S
         throw new Error("同名技能已存在，跳过新建以避免覆盖。");
       }
       input.onNotice?.({ stage: "saving", skillName: name, skillDescription: description, updated });
-      // 同目录临时文件 + 原子 rename，避免半写文件被下一回合扫描当成坏技能。
       const temporary = path.join(skillDirectory, `.skill-write-${process.pid}-${randomBytes(6).toString("hex")}.md`);
       await fs.writeFile(temporary, document.raw, "utf8");
       await fs.rename(temporary, documentPath);
@@ -140,7 +123,6 @@ interface TurnMaterial {
   analyzedToolCalls: number;
 }
 
-/** 累计到目标回合结束；后续回合的内容和工具不能进入本次分析。 */
 function collectTurnMaterial(events: readonly SessionEvent[], messageId: string): TurnMaterial | undefined {
   const start = events.findIndex(event => event.type === "user_message" && event.messageId === messageId);
   if (start < 0) return undefined;
@@ -150,7 +132,6 @@ function collectTurnMaterial(events: readonly SessionEvent[], messageId: string)
   let toolCalls = 0;
   let analyzedToolCalls = 0;
   const messageIds = new Set(bounded.flatMap(event => event.type === "user_message" && event.messageId ? [event.messageId] : []));
-  // 后台分析的 metadata 可能晚于后续回合写入，按消息归属读取，不能按落盘位置丢掉。
   for (const event of events) {
     if (event.type === "message_metadata" && messageIds.has(event.messageId) && event.metadata.skillExtractionAnalyzed === true) {
       const count = event.metadata.skillExtractionToolCallCount;
@@ -230,7 +211,6 @@ async function authorWithModel(model: AgentModel, material: TurnMaterial, analys
   }
   const raw = response.text.trim();
   const parsed = parseSkillDocument(raw);
-  // 复用运行时的加载校验：name 规则、description 存在性和诊断项全部通过才落盘。
   const name = parsed.frontmatter.name;
   if (typeof name !== "string" || !/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || name.length > 64) {
     throw new Error(`生成的技能名无效：${String(name)}`);

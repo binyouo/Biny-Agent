@@ -34,7 +34,6 @@ for (const retained of [false, true]) {
       assert.ok(compacted.contextCheckpoint);
       assert.equal(compacted.messages.length, retained ? 2 : 0);
       assert.equal(compacted.contextCheckpoint.firstKeptMessageId !== undefined, retained);
-      // The summary cites only the common user. Its evidence alone cannot prove branch applicability.
       assert.ok(compacted.contextCheckpoint.evidence?.every((claim) => claim.references.every((source) => source.messageId === original.messageReferences[0]?.id)));
       for (let round = 0; round < 2; round += 1) {
         await f.agent.switchMessageVersion(replacementAnswer.id, "prev");
@@ -318,7 +317,6 @@ async function fixture() {
   config.context.memory.generateMemories = false;
   config.context.compaction.enabled = false;
   config.context.compaction.keepRecentMessages = 2;
-  // 此处验证按消息数切分的分支边界；完整请求快照不应提前触发 token 上限。
   config.context.compaction.keepRecentTokens = 20_000;
   config.heartbeat.enabled = false;
   let replies = 0;
@@ -371,7 +369,7 @@ async function fixture() {
   return f;
 }
 
-async function drain(events: AsyncIterable<unknown>): Promise<void> { for await (const _event of events) { /* exercise public API */ } }
+async function drain(events: AsyncIterable<unknown>): Promise<void> { for await (const _event of events) continue; }
 
 function checkpointText(source = "m0"): string {
   return [

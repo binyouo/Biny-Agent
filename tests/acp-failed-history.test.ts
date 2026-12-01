@@ -56,7 +56,6 @@ test("ACP permission tool results keep their live classification after reading d
       assert.equal(terminal.toolCallId, starts[0]!.toolCallId);
       assert.equal(terminal.type, approved ? "tool.completed" : "tool.failed");
       assert.equal(terminal.result, expected);
-      // Only add the host envelope; the tool events are the actual public session output.
       const envelope = { sessionId: recorder.sessionId, runId: "fixture-run", timestamp: "2026-10-13T00:00:00.000Z" };
       const live: AgentHostEvent[] = [
         { ...envelope, type: "run.started", messageId: "fixture-user", input: "permission-fixture",
@@ -81,7 +80,6 @@ test("ACP permission tool results keep their live classification after reading d
       assert.equal(restored.length, 1);
       assert.equal(restored[0]!.id, terminal.toolCallId);
       assert.equal(restored[0]!.result, expected);
-      // Main reaches this assertion with undefined/success despite the verified live failure above.
       assert.deepEqual({ durable: saved[0]!.executionStatus, history: restored[0]!.status },
         { durable: approved ? undefined : "failed", history: approved ? "success" : "failed" });
     } finally { await agent.close(); await rm(root, { recursive: true, force: true }); }
@@ -93,7 +91,6 @@ const start: Update = { sessionUpdate: "tool_call", toolCallId: "read-1", title:
 const terminalUpdate = (status: "failed" | "completed", fields: Partial<Extract<Update, { sessionUpdate: "tool_call_update" }>> = {}): Update =>
   ({ sessionUpdate: "tool_call_update", toolCallId: "read-1", status, ...fields });
 
-// Exercise the real producer with typed notifications without adding another subprocess fixture.
 class NotificationClient extends AcpClient {
   private readonly updates: Update[];
   constructor(updates: Update[]) {

@@ -1,25 +1,17 @@
 import { toolDisplayName } from "../../../tools/presentation.js";
-/**
- * 聊天行的纯函数模型。
- *
- * 派生活动相位、工具摘要与消息指标。全部为纯函数，不依赖 React，便于单测。
- */
 import type { TimelineReasoningStep, TimelineTool, TimelineToolStep, TimelineTurn } from "./sessionTimeline.js";
 import { readReportedCacheUsage, reportedCacheTokenValue, type SessionUsage } from "../../../session/metadata.js";
 import { countToolDiffStats } from "./sessionChanges.js";
 
-/** 实时与历史消息共用同一身份判断，已接收的消息不再保留发送占位或驱动忙碌状态。 */
 export function hasSubmittedUserMessage(turns: TimelineTurn[], messageId: string | undefined): boolean {
   return messageId !== undefined && turns.some((turn) => turn.userMessageId === messageId);
 }
 
-/** 错误行的折叠摘要 = 失败文本首行（DSH：错误摘要替换摘要槽）。 */
 export function firstLine(text: string): string {
   const newline = text.indexOf("\n");
   return newline === -1 ? text : text.slice(0, newline);
 }
 
-/** 折叠的 token 计数：517 / 12.2K / 517K / 1.2M（一位小数仅在三位数以下）。 */
 export function formatTokens(n: number): string {
   const scaled = (v: number): string =>
     v >= 100 ? String(Math.round(v)) : String(Math.round(v * 10) / 10);
@@ -28,7 +20,6 @@ export function formatTokens(n: number): string {
   return `${scaled(n / 1_000_000)}M`;
 }
 
-/** 紧凑时长：45.2s（不足一分钟）、2m42s（以上）。 */
 export function formatDuration(ms: number): string {
   const s = ms / 1_000;
   if (s < 60) return `${Math.round(s * 10) / 10}s`;
@@ -36,23 +27,16 @@ export function formatDuration(ms: number): string {
   return `${Math.floor(whole / 60)}m${String(whole % 60).padStart(2, "0")}s`;
 }
 
-/** 亚轮延迟数字：10 秒内一位小数，以上取整（单位由调用方补）。 */
 export function formatLatencySeconds(ms: number): string {
   const s = Math.max(0, ms) / 1_000;
   return s < 10 ? String(Math.round(s * 10) / 10) : String(Math.round(s));
 }
 
-/** 解码吞吐数字：10 以上取整，以下一位小数（单位由调用方补）。 */
 export function formatTokensPerSecond(tps: number): string {
   const clamped = Math.max(0, tps);
   return clamped >= 10 ? String(Math.round(clamped)) : String(Math.round(clamped * 10) / 10);
 }
 
-/**
- * 日期感知的本地时钟：当天 `HH:mm`；今年 `M/D HH:mm`；跨年 `Y/M/D HH:mm`。
- * @param time - Unix epoch ms。
- * @param now - 参考时刻，默认墙钟。
- */
 export function formatMessageClock(time: number, now: number = Date.now()): string {
   const d = new Date(time);
   const n = new Date(now);
@@ -67,14 +51,12 @@ export function formatMessageClock(time: number, now: number = Date.now()): stri
   return `${date} ${clock}`;
 }
 
-/** 一轮的展示指标：首 token 延迟、解码吞吐、模型耗时（TTFT + 解码，两者齐全才给出）。 */
 export interface TurnMetrics {
   ttftMs?: number;
   tokensPerSecond?: number;
   llmMs?: number;
 }
 
-/** 从时间线轮次派生展示指标；历史轮次缺 firstTokenAt 时只保留可用的部分。 */
 export function turnMetrics(turn: TimelineTurn): TurnMetrics {
   const metrics: TurnMetrics = {};
   if (turn.ttftMs !== undefined) metrics.ttftMs = turn.ttftMs;
@@ -87,38 +69,28 @@ export function turnMetrics(turn: TimelineTurn): TurnMetrics {
   return metrics;
 }
 
-/* ============ 用量悬浮卡（消息菜单的 Usage 详情） ============ */
-
-/** 悬浮用量卡的一行：标签 + 已格式化值。 */
 export interface UsageDetailRow {
   key: string;
   label: string;
   value: string;
 }
 
-/** 精确 token 计数（千分位）；缺失/非法回退 N/A 由调用方过滤。 */
 function formatTokenCountExact(value: number | undefined): string {
   if (typeof value !== "number" || !Number.isFinite(value) || value < 0) return "N/A";
   return value.toLocaleString("en-US");
 }
 
-/** 缓存命中率 = 缓存读取 / 完整输入；输入为 0 或缺数据时 N/A。 */
 function formatCacheHitRate(cacheRead: number | undefined, input: number | undefined): string {
   if (typeof cacheRead !== "number" || typeof input !== "number") return "N/A";
   if (!Number.isFinite(cacheRead) || !Number.isFinite(input) || input <= 0 || cacheRead < 0) return "N/A";
   return `${Math.min(100, (cacheRead / input) * 100).toFixed(1)}%`;
 }
 
-/** 悬浮卡里的吞吐精度：≥10 一位小数，以下两位（比时钟上的整数更细）。 */
 function formatTokensPerSecondPrecise(tps: number): string {
   if (typeof tps !== "number" || !Number.isFinite(tps) || tps <= 0) return "N/A";
   return tps >= 10 ? tps.toFixed(1) : tps.toFixed(2);
 }
 
-/**
- * 组装悬浮用量卡的行：输入/输出/缓存读取/命中率/缓存写入/总量 + 首个 Token 时间与吞吐。
- * 输入与缓存读取优先取回合内最后一次完整请求的口径（latest*），缺数据行整条不出现。
- */
 export function buildUsageDetailRows(usage: SessionUsage | undefined, metrics: TurnMetrics): UsageDetailRow[] {
   if (!usage) return [];
   const projection = readReportedCacheUsage(usage);
@@ -141,10 +113,8 @@ export function buildUsageDetailRows(usage: SessionUsage | undefined, metrics: T
   return rows.filter((row) => row.value !== "N/A");
 }
 
-/** Turn 结束原因的语义色：绿=正常停止，琥珀=长度截断，蓝=工具调用，橙=内容过滤，红=错误/中止。 */
 export type FinishReasonTone = "ok" | "limit" | "tool" | "filter" | "error" | "unknown";
 
-/** 把各家 provider 的原始 finishReason（含 biny 归一化的 stopReason）映射成色点语义。 */
 export function finishReasonTone(reason: string): FinishReasonTone {
   if (/^(stop|end_turn|stop_sequence)$/i.test(reason)) return "ok";
   if (/^(length|max_tokens)$/i.test(reason)) return "limit";
@@ -154,18 +124,12 @@ export function finishReasonTone(reason: string): FinishReasonTone {
   return "unknown";
 }
 
-/** 压缩分隔条的数据：条数 / 节省 token / 可选摘要正文。 */
 export interface CompactionNotice {
   count?: number;
   savedTokens?: number;
   summary?: string;
 }
 
-/**
- * 从压缩标记步骤的状态文案解析药丸数据。
- * 兼容「已压缩 N 条消息，正在恢复请求」「已压缩 N 条消息，节省约 X tokens」两种口径；
- * 解析不出的字段省略。
- */
 export function parseCompactionNotice(status: string | undefined): CompactionNotice {
   if (!status) return {};
   const notice: CompactionNotice = {};
@@ -176,13 +140,11 @@ export function parseCompactionNotice(status: string | undefined): CompactionNot
   return notice;
 }
 
-/* ============ 活动相位模型（聚合组头部的相位头像与摘要文案） ============ *//** 聚合组里的一个步骤项：步骤本身 + 它在步骤数组里的下标（用作 key）。 */
 export interface ActivityPhaseItem {
   step: TimelineToolStep | TimelineReasoningStep;
   index: number;
 }
 
-/** 相位语义：思考 / 探索（只读）/ 修改（写入）/ 运行（命令）/ 通用。 */
 export type ActivityPhaseKind = "thinking" | "exploring" | "making" | "running" | "generic";
 
 export interface ActivityPhase {
@@ -191,7 +153,6 @@ export interface ActivityPhase {
   startIndex: number;
 }
 
-/** 只读类工具：归入「探索」相位。 */
 const EXPLORING_TOOLS = new Set([
   "Read", "Glob", "Grep", "WebSearch", "WebFetch",
   "read_skill_resource",
@@ -202,13 +163,10 @@ const EXPLORING_TOOLS = new Set([
   "ChromeRelayStatus", "ChromeRelayListTabs", "ChromeRelayRead",
 ]);
 
-/** 写入类工具：归入「修改」相位。 */
 const MAKING_TOOLS = new Set(["Write", "Edit", "TodoWrite", "save_memory", "skill_install"]);
 
-/** 命令类工具：归入「运行」相位。 */
 const RUNNING_TOOLS = new Set(["Bash", "ProcessStatus", "KillShell"]);
 
-/** 步骤的相位语义：思考步骤 → thinking；工具按工具名分箱；其余 → generic。 */
 export function activityPhaseKindOf(step: TimelineToolStep | TimelineReasoningStep): ActivityPhaseKind {
   if (step.kind === "reasoning") return "thinking";
   if (EXPLORING_TOOLS.has(step.tool.tool)) return "exploring";
@@ -217,7 +175,6 @@ export function activityPhaseKindOf(step: TimelineToolStep | TimelineReasoningSt
   return "generic";
 }
 
-/** 把连续同相位的步骤收成一相；相位序列驱动头部的头像串与展开体分相。 */
 export function buildActivityPhases(items: ActivityPhaseItem[]): ActivityPhase[] {
   const phases: ActivityPhase[] = [];
   for (const item of items) {
@@ -232,7 +189,6 @@ export function buildActivityPhases(items: ActivityPhaseItem[]): ActivityPhase[]
   return phases;
 }
 
-/** 相位里的思考耗时：累计 reasoning 步骤的 durationMs，至少 1 秒。 */
 export function phaseThinkingSeconds(phase: ActivityPhase): number | undefined {
   let ms = 0;
   let found = false;
@@ -247,13 +203,11 @@ export function phaseThinkingSeconds(phase: ActivityPhase): number | undefined {
   return found ? Math.max(1, Math.round(ms / 1000)) : undefined;
 }
 
-/** 相位摘要的动宾结构：verb 是加重前景词，rest 是弱化补语（数量/对象）。 */
 export interface ActivityPhaseLabel {
   verb: string;
   rest: string;
 }
 
-/** 相位的摘要文案（相位摘要中文语料）。 */
 export function phaseLabel(phase: ActivityPhase, live: boolean, thinkingSeconds?: number): ActivityPhaseLabel {
   const n = phase.items.length;
   switch (phase.kind) {
@@ -290,9 +244,6 @@ export function phaseLabel(phase: ActivityPhase, live: boolean, thinkingSeconds?
   }
 }
 
-/* ---- 工具行（轨道里的紧凑动宾行） ---- */
-
-/** 展开轨道里一个工具的动宾行：verb 加重、object 弱化截断、± 行数统计。 */
 export interface ActivityToolRowModel {
   verb: string;
   object: string;
@@ -302,7 +253,6 @@ export interface ActivityToolRowModel {
   error: boolean;
 }
 
-/** 路径收窄：超过 3 段只保留最后 3 段（shortenPath 惯例）。 */
 function shortenPath(path: string): string {
   const parts = path.split("/").filter(Boolean);
   return parts.length <= 3 ? path.replace(/^\//, "") : parts.slice(-3).join("/");
@@ -319,7 +269,6 @@ function stringArg(tool: TimelineTool, key: string): string | undefined {
   return typeof value === "string" && value ? value : undefined;
 }
 
-/** 工具的动宾行模型；措辞取工具动宾中文语料，未识别工具回退工具名。 */
 export function activityToolRow(tool: TimelineTool): ActivityToolRowModel {
   const display = tool.display?.kind === "file_io" ? tool.display : undefined;
   const args = typeof tool.args === "object" && tool.args !== null ? tool.args as Record<string, unknown> : undefined;
@@ -483,7 +432,6 @@ export function activityToolRow(tool: TimelineTool): ActivityToolRowModel {
   }
 }
 
-/** 保留服务返回的解释，去掉堆栈与请求转储；不推测原因，也不生成新的回复文案。 */
 export function generationErrorSummary(error: string): string {
   const lines = error.split("\n");
   const end = lines.findIndex((line) => /^(at\s|file:\/\/|node:|requestBody:|url:)/.test(line.trim()));

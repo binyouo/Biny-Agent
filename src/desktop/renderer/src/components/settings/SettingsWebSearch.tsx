@@ -1,4 +1,3 @@
-/** 网络搜索设置：引擎和可视化偏好走设置草稿，登录与小红书 Cookie 操作即时执行。 */
 import { useRef, useState } from "react";
 import type { DesktopCookieJarStatus } from "../../../../protocol.js";
 import { Icon } from "../Icon.js";

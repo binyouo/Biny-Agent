@@ -1,9 +1,4 @@
 #!/usr/bin/env node
-/**
- * 显式授权后的真实降级验收：临时 Swift 副本只替换原生截图调用为一次故障，
- * 其余协议、JPEG、去重和 Vision OCR 使用原实现，备用截图调用真实 Electron 实现。
- * 不写屏幕图像或 OCR 正文，不接触用户配置；临时二进制与隔离宿主目录在退出后删除。
- */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -24,7 +19,6 @@ if (process.platform !== "darwin" || process.env.BINY_ACTIVITY_MACOS_SMOKE !== "
   const fixture = process.argv[process.argv.indexOf("--fixture") + 1];
   app.setPath("userData", path.join(fixture, "user-data"));
   app.dock?.hide();
-  // Electron 要在入口模块加载结束后才发送 ready，不能用顶层 await 等它自身启动。
   void app.whenReady().then(async () => {
     await verifyFallback(fixture);
     app.exit(0);
@@ -41,7 +35,6 @@ if (process.platform !== "darwin" || process.env.BINY_ACTIVITY_MACOS_SMOKE !== "
     await writeFile(path.join(fixture, "main.swift"), source.replace(target,
       'FileHandle.standardError.write(Data("BINY_NATIVE_FAILURE\\n".utf8))\n                throw NSError(domain: "BinySmokeFault", code: 1)'));
     await run("xcrun", ["swiftc", "-O", "-swift-version", "5", "-o", path.join(fixture, "activity-recorder"), path.join(fixture, "main.swift")]);
-    // 只转译无其他本地依赖的正式 Electron 截图函数，不复制或仿造它的实现。
     const ts = require("typescript");
     const helper = await readFile(path.join(root, "src/desktop/electron/main/activityCapture.ts"), "utf8");
     await writeFile(path.join(fixture, "capture.cjs"), ts.transpileModule(helper, {
@@ -74,7 +67,6 @@ async function verifyFallback(fixture) {
   output.on("line", (line) => {
     const message = JSON.parse(line);
     if (message.type !== "desktop_capture") {
-      // 验收不保存 AX 或输入事件，只保留核验 JPEG/OCR 所需的内存消息。
       if (["capture", "ocr", "status", "error"].includes(message.type)) messages.push(message);
       return;
     }
@@ -100,7 +92,6 @@ async function verifyFallback(fixture) {
     assert.ok(capture.width > 0 && capture.height > 0 && capture.captureId);
     const ocr = await waitFor(() => messages.find((message) => message.type === "ocr" && message.captureId === capture.captureId));
     assert.ok(String(ocr.ocrText ?? "").trim().length > 0, "测试画面需要包含可识别文字");
-    // 等过正式去抖窗口再取一次；即使同画面被去重，第二次也必须继续使用备用后端。
     await new Promise((resolve) => setTimeout(resolve, 4_100));
     const previousCaptures = captures;
     send({ type: "capture" });

@@ -1,5 +1,4 @@
 import { readyHostClient } from "./helpers/readyHostClient.js";
-/** 真实 Host/socket/session 链路：慢维护和重建只影响目标会话，消息准入保留持久身份。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -21,7 +20,6 @@ async function bounded<T>(promise: Promise<T>): Promise<T> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeoutError = new Error("Unrelated session was blocked for 3 seconds");
   try {
-    // 等待真实 socket/文件调度，3 秒仅为失败上限；成功由操作完成驱动。
     return await Promise.race([promise, new Promise<never>((_, reject) => {
       timer = setTimeout(() => reject(timeoutError), 3_000);
     })]);
@@ -44,7 +42,6 @@ const restartStarted = deferred();
 const restartRelease = deferred();
 let rebuilding = false;
 const initial = await createInteractiveAgentHost(root, { configStore, sessionId: "session-a" });
-// MCP 是外部边界；受控未完成连接模拟远端不响应，Runtime 和持久化仍使用真实实现。
 initial.commands.mcp.reconnectServer = async () => {
   slowStarted.resolve();
   await slowRelease.promise;
@@ -74,7 +71,6 @@ try {
   assert.ok(client);
   slow = client.mcpReconnect("controlled-external-server");
   await bounded(slowStarted.promise);
-  // Given A 的维护尚未结束，When B 创建并发送，Then B 的用户消息可以持久化并返回。
   const target = await bounded(client.ensureSession({ sessionId: "session-b", writeIntent: true }));
   const received = deferred();
   const unsubscribe = client.subscribe((update) => {
@@ -94,7 +90,6 @@ try {
   slowRelease.resolve();
   await slow;
 
-  // 空闲会话的可写性探测不长期占用写入权；只读连接仍可读取。
   await client.ensureSession({ sessionId: target.sessionId, writeIntent: true });
   other = await readyHostClient(await connectRuntimeHost(root, { configDir, clientId: "other-surface", surface: "tui" }));
   assert.ok(other);
@@ -102,7 +97,6 @@ try {
   assert.equal((await other.ensureSession({ sessionId: target.sessionId })).sessionId, target.sessionId);
   await assert.rejects(client.ensureSession({ sessionId: target.sessionId, isolation: "worktree" }), /already configured for shared/u);
 
-  // A 重建时，B 的查询和已常驻准入不能等待 A；A 的后续请求必须等待替换完成。
   rebuilding = true;
   restart = client.restartRuntime("session-a");
   await bounded(restartStarted.promise);
@@ -110,7 +104,6 @@ try {
   const sameSession = client.ensureSession({ sessionId: "session-a", focus: false }).then(() => { sameSessionFinished = true; });
   assert.equal((await bounded(client.focusSession(target.sessionId))).info.sessionId, target.sessionId);
   await bounded(client.ensureSession({ sessionId: target.sessionId, focus: false }));
-  // 指定 B 的 run 身份验证使用 B 的 authority 连接，不能借读已关闭的 primary store。
   const control = await bounded(client.cancelRunRequest("missing-run", "cancelled", target.sessionId));
   assert.equal(control.accepted, false);
   assert.equal(sameSessionFinished, false);

@@ -1,4 +1,3 @@
-/** 空事实库切换未知维度模型时，重建必须清除旧模型的派生投影。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";

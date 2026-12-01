@@ -1,4 +1,3 @@
-/** Real rename callbacks and catalog persistence; no browser input or visual acceptance. */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, realpath, rename, rm } from "node:fs/promises";
 import os from "node:os";
@@ -31,7 +30,6 @@ async function harness(onSave: (title: string) => Promise<void>, initialValue = 
     addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {}, dispatchEvent: () => true });
   dom.window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   dom.window.HTMLDialogElement.prototype.close = function () { this.open = false; };
-  // ReactDOM 的输入能力检测需要在 JSDOM 全局对象安装后初始化。
   const { createRoot } = await import("react-dom/client");
   const root = createRoot(document.getElementById("root")!);
   let tree: ReactNode;
@@ -41,7 +39,6 @@ async function harness(onSave: (title: string) => Promise<void>, initialValue = 
     const [open, setOpen] = React.useState(true);
     tree = RenameOverlay({ open, initialValue, onSave: title => {
       completion = onSave(title).then(() => { setOpen(false); });
-      // Observe failures so the baseline can assert feedback instead of aborting on an unhandled rejection.
       void completion.catch(() => undefined);
       return completion;
     }, onClose: () => { closed += 1; setOpen(false); } });
@@ -118,7 +115,6 @@ test("failed rename exposes a real catalog conflict and retains the user's title
     await rm(root, { recursive: true, force: true });
   }
 });
-
 
 test("pending rename is single-flight and a failed storage access supports explicit retry", async () => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "biny-rename-retry-")));

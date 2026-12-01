@@ -1,4 +1,3 @@
-/** 系统启动为注入的进程边界，不打开用户浏览器。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as assets from "../src/browser/extensionAssets.js";

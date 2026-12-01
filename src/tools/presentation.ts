@@ -1,4 +1,3 @@
-/** Display names and per-message menu eligibility; these never grant execution authority. */
 import type { ToolExposure } from "./types.js";
 
 export type ToolCapabilityGroup = "web" | "browser" | "chrome" | "computer" | "workspace" | "shell" | "planning";
@@ -9,10 +8,6 @@ export interface ToolPresentation {
   selectable?: false;
 }
 
-/**
- * 展示名会接在“正在/已”之后作为活动动词，统一用动词开头的短语；可在菜单中选择的工具
- * 必须提供 detail（一句话、动词开头、句号结尾），避免菜单回退到面向模型的英文描述。
- */
 const toolPresentations: Record<string, ToolPresentation> = {
   run_script: { label: "运行代码", selectable: false },
   exec: { label: "运行脚本", selectable: false },
@@ -41,20 +36,16 @@ const toolPresentations: Record<string, ToolPresentation> = {
   AskUserQuestion: { label: "向用户提问", selectable: false },
   ToolSearch: { label: "搜索工具", selectable: false },
   WidgetReadme: { label: "读取组件说明", selectable: false },
-  // 项目与文件
   Glob: { group: "workspace", label: "查找文件", detail: "按文件名或路径模式查找文件，如 src/**/*.ts。" },
   Grep: { group: "workspace", label: "搜索文件内容", detail: "在项目文件中搜索文本或正则表达式。" },
   Read: { group: "workspace", label: "读取文件", detail: "读取文件、附件或已保存的工具输出。" },
   Edit: { group: "workspace", label: "编辑文件", detail: "精确替换文件中的指定文本。" },
   Write: { group: "workspace", label: "写入文件", detail: "新建文件，或覆盖已有文件的全部内容。" },
-  // Shell 与进程
   Bash: { group: "shell", label: "执行命令", detail: "在工作区执行 Shell 命令，可转入后台运行。" },
   ProcessStatus: { group: "shell", label: "查看后台命令", detail: "查看后台命令的运行状态和输出。" },
   KillShell: { group: "shell", label: "停止后台命令", detail: "停止后台命令及其子进程。" },
-  // 网络与搜索
   WebFetch: { group: "web", label: "获取网页内容", detail: "抓取网址的原始内容。" },
   WebSearch: { group: "web", label: "搜索网络", detail: "在网上搜索最新信息。" },
-  // 内置浏览器
   BrowserOpen: { group: "browser", label: "打开网页", detail: "在内置浏览器中打开网址。" },
   BrowserRead: { group: "browser", label: "批量读取网址", detail: "读取最多 8 个网址的正文，读完自动关闭页面。" },
   BrowserListEnvironments: { group: "browser", label: "列出登录环境", detail: "查看可选的独立登录环境。" },
@@ -90,7 +81,6 @@ const toolPresentations: Record<string, ToolPresentation> = {
   BrowserDialogStatus: { group: "browser", label: "查看网页对话框", detail: "监听并查看网页弹出的对话框。", selectable: false },
   BrowserDialogRespond: { group: "browser", label: "响应网页对话框", detail: "接受或取消当前网页对话框。", selectable: false },
   BrowserDialogAutoReply: { group: "browser", label: "自动响应网页对话框", detail: "按用户授权自动接受或取消后续对话框。", selectable: false },
-  // Chrome 浏览器（通过扩展连接用户日常使用的浏览器）
   ChromeRelayStatus: { group: "chrome", label: "检查 Chrome 连接", detail: "检查 Chrome 扩展是否已连接。" },
   ChromeRelayListTabs: { group: "chrome", label: "列出 Chrome 标签", detail: "列出 Chrome 中已打开的网页。" },
   ChromeRelayOpen: { group: "chrome", label: "新建 Chrome 标签", detail: "在 Chrome 中新建标签并打开网址。" },
@@ -107,14 +97,12 @@ const toolPresentations: Record<string, ToolPresentation> = {
   ChromeRelayDownload: { group: "chrome", label: "下载 Chrome 网页资源", detail: "使用当前登录状态把资源保存到工作区。" },
   ChromeRelayScreenshot: { group: "chrome", label: "截取 Chrome 网页", detail: "截取已有标签的画面，可另存为 PNG。" },
   ChromeRelayEval: { group: "chrome", label: "执行 Chrome 网页脚本", detail: "在已有标签中执行 JavaScript，需关键权限。", selectable: false },
-  // 电脑操作（以 MCP 服务器形式在菜单中管理，这里只提供展示名）
   ComputerList: { group: "computer", label: "列出应用" },
   ComputerLaunch: { group: "computer", label: "打开应用" },
   ComputerObserve: { group: "computer", label: "查看电脑界面" },
   ComputerAction: { group: "computer", label: "操作电脑" },
   ComputerSequence: { group: "computer", label: "执行连续电脑操作" },
   ComputerMirror: { group: "computer", label: "同步电脑画面" },
-  // 规划与指令
   Task: { group: "planning", label: "委派任务", detail: "启动子代理处理多步骤任务。" },
   Skill: { group: "planning", label: "调用技能", detail: "调用已启用的技能或工作流。" },
   TodoWrite: { group: "planning", label: "同步待办", selectable: false, detail: "更新当前多步任务清单并展示进度。" },
@@ -125,7 +113,6 @@ export function toolPresentation(name: string): ToolPresentation | undefined {
   return Object.hasOwn(toolPresentations, name) ? toolPresentations[name] : undefined;
 }
 
-/** Unknown extension names remain authoritative; do not infer namespace boundaries from underscores. */
 export function toolDisplayName(name: string): string {
   return toolPresentation(name)?.label ?? (name.startsWith("mcp_") && name.length > 4 ? "MCP 工具" : name);
 }

@@ -39,7 +39,6 @@ test("skill import waits for the shared root lock and scans after its writer fin
   let pending: ReturnType<typeof importUnmanagedSkills> | undefined;
   try {
     pending = importUnmanagedSkills({ homeDir: f.home, ids: [f.id] });
-    // Give the in-flight importer normal filesystem turns while the root remains owned.
     await fs.readFile(path.join(f.source, "SKILL.md"));
     release.resolve();
     await owner;

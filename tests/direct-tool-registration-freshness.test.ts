@@ -1,9 +1,3 @@
-/** Source-extracted production coordinator path. No application module imports.
- * Only the TypeScript compiler and Node built-ins load. Actual production envelope,
- * execute, prepareToolCall, executeResolvedTool, permission gate and resource
- * scheduler run unchanged; persistence, hooks, permission UI and tool effects are
- * inert memory-only boundaries. No Host, SDK, provider, socket or native browser.
- */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -40,14 +34,12 @@ source += '\n' + decls('src/tools/access.ts', ['ToolAccesses', 'file', 'conflict
 source += '\n' + decls('src/tools/scheduler.ts', ['defaultMaxToolConcurrency', 'defaultMaxQueuedToolCalls', 'ToolSchedulerQueueFullError', 'ToolScheduler', 'abortReason']);
 source += '\n' + methods('src/tools/registry.ts', 'ToolRegistry', ['register', 'unregister', 'list', 'listEntries', 'hasRegistration']);
 source += '\n' + decls('src/tools/file/editingMode.ts', ['routeEditingTools']);
-// Extract the real closure for lease wiring separately; never initialize Runtime.
 const runtime = read('src/runtime/CommandRuntime.ts');
 let setter: ts.Expression | undefined;
 function locate(n: ts.Node) { if (ts.isVariableDeclaration(n) && n.name.getText(runtime) === 'setBrowserAutomation') { assert.equal(setter, undefined); setter = n.initializer; } ts.forEachChild(n, locate); }
 locate(runtime); assert.ok(setter); selected.push(setter);
   const setterSource = `function wiring(toolRegistry, config, createBrowserTools, createWebSearchTool, createWebFetchTool, resourceScope, attachDesktopComputerMcp, bindComputerTool) { const workspaceRoot = '/test-workspace'; const browserToolNames = ['BrowserOpen','BrowserListEnvironments','BrowserListProfiles','BrowserProfileHistory','BrowserReadDom','BrowserDOMSnapshot','BrowserDOMAction','BrowserLocatorRead','BrowserLocatorAction','BrowserCUA','BrowserScreenshot','BrowserTabFloat','BrowserClick','BrowserType','BrowserPress','BrowserWait','BrowserBack','BrowserForward','BrowserReload','BrowserClose','BrowserScroll','BrowserSelectOption','BrowserSetChecked','BrowserViewport','BrowserEval','BrowserCDP','BrowserDialogStatus','BrowserDialogRespond','BrowserDialogAutoReply','BrowserClipboardRead','BrowserClipboardWrite','BrowserUpload','BrowserDownload','BrowserExport','ComputerLaunch','ComputerMirror','ComputerList','ComputerObserve','ComputerAction','ComputerSequence']; const desktopComputerMcpName = 'computer-use'; let registeredMcpTools = []; let browserAutomationAttached = false; return ${setter.getText(runtime)}; }`;
 source += '\n' + setterSource;
-// Fail closed on newly introduced dynamic execution/imports and effectful globals.
 for (const n of selected) {
   function check(node: ts.Node) {
     assert.ok(!ts.isImportDeclaration(node) && !ts.isImportEqualsDeclaration(node), 'No imports in extracted declarations');

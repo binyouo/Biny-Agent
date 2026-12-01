@@ -6,8 +6,6 @@ import ts from "typescript";
 import { z } from "zod";
 import { isHeartbeatSessionId } from "../src/session/store.js";
 
-// Execute the actual service with inert persistence, filesystem visibility,
-// project creation and native-dialog boundaries. No Electron, SQLite or model.
 const source = readFileSync(new URL("../src/desktop/electron/main/DesktopThreadBriefService.ts", import.meta.url), "utf8");
 function deferred() {
   let resolve!: (value?: any) => void;
@@ -55,7 +53,6 @@ function fixture() {
       }
     } };
     if (id.endsWith("/store.js")) return { isHeartbeatSessionId, resolveSessionFile: async () => "/inert/s.jsonl", sessionIdFromFile: () => "s" };
-    // Unused imported helpers cannot silently execute native operations.
     return new Proxy({}, { get: (_target, name) => { throw Error(`Unexpected dependency: ${id}.${String(name)}`); } });
   } });
   const service = new output.DesktopThreadBriefService({ store, state: { projects: () => [{ id: "source", path: "/inert" }] },
@@ -89,7 +86,6 @@ for (const owner of actions) for (const contender of actions) {
     const first = f.service.request(request(owner));
     try {
       await assert.rejects(f.service.request(request(contender)), /正在.*项目建议/);
-      // A rejected contender must not release the original owner's lease.
       await assert.rejects(f.service.request(request("accept")), /正在.*项目建议/);
       assert.equal(f.created.length, 0); assert.equal(f.writes.length, 0);
     } finally { gate.resolve(); await first; }

@@ -1,4 +1,3 @@
-/** 只接受经过协议校验的页面操作；脚本表达式由独立高风险入口执行。 */
 import { pageOperation } from "./page.js";
 
 export async function performBrowserCommand(api, { method, args = {} }, state) {
@@ -55,13 +54,11 @@ export async function performBrowserCommand(api, { method, args = {} }, state) {
   if (state.dialogs.has(tab.id)) throw new Error("网页有待处理的确认框，请用户在 Chrome 中处理后继续。");
   const send = async (name, params = {}, sessionId) => {
     assertConnected();
-    // 每个原生动作重新核对标签类型，避免页面跳到浏览器设置后继续输入。
     if (!http((await api.tabs.get(tab.id)).url)) throw new Error("标签已离开普通网页，请重新列出标签。");
     assertConnected();
     if (!state.attached.has(tab.id)) {
       await api.debugger.attach({ tabId: tab.id }, "1.3");
       try {
-        // attach 的迟到完成不属于新连接；先核对再启用事件或派发页面操作。
         assertConnected();
         state.attached.add(tab.id);
         await api.debugger.sendCommand({ tabId: tab.id }, "Page.enable", {});
@@ -131,7 +128,6 @@ export async function performBrowserCommand(api, { method, args = {} }, state) {
         const { model } = await send("DOM.getBoxModel", { backendNodeId: owner.backendNodeId }, selected.sessionId);
         if (!model?.content || model.content.length !== 8) throw new Error("框架坐标不可用。");
         const quad = model.content;
-        // 有旋转或倾斜时不能把局部坐标当作主视口坐标，拒绝猜测点击位置。
         if (quad[1] !== quad[3] || quad[0] !== quad[6]) throw new Error("框架存在旋转变换，无法可靠定位。");
         point = { x: quad[0] + point.x * (point.viewportWidth ? (quad[2] - quad[0]) / point.viewportWidth : 1), y: quad[1] + point.y * (point.viewportHeight ? (quad[7] - quad[1]) / point.viewportHeight : 1) };
       }

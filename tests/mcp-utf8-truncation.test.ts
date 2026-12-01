@@ -1,4 +1,3 @@
-/** Exercise the exact private helper as data, without importing MCP or starting a host. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -35,7 +34,6 @@ function run(value: string, maxBytes: number) {
       return Buffer.byteLength(text, encoding);
     }
   });
-  // Reviewed fixed helper only. VM is not a security boundary.
   const result: unknown = script.runInNewContext({ value, maxBytes, Buffer: countingBuffer }, {
     timeout: 10_000, contextCodeGeneration: { strings: false, wasm: false }
   });
@@ -43,8 +41,6 @@ function run(value: string, maxBytes: number) {
   return { result, counts };
 }
 
-// Independent finite oracle: enumerate UTF-16 prefixes but never split a valid pair.
-// Already-unpaired source units retain their existing byte accounting and output.
 function expectedPrefix(value: string, maxBytes: number): string {
   let expected = "";
   for (let index = 0; index <= value.length; index++) {

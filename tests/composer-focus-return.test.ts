@@ -1,4 +1,3 @@
-/** 排队编辑保存和退出历史消息编辑后的键盘归属；视觉与真实焦点表现由用户人工验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

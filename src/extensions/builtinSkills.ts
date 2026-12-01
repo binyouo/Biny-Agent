@@ -1,4 +1,3 @@
-/** Biny 随版本发布的只读 Skill 资源位置。 */
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

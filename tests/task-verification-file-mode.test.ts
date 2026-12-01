@@ -1,4 +1,3 @@
-/** Real verification functions and filesystem; no Host/provider, permissions UI or process recovery is simulated. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { execFile } from "node:child_process";

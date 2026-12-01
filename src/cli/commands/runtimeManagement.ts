@@ -1,9 +1,3 @@
-/**
- * Runtime / Task / Automation / Goal / Graph / Daemon 管理命令。
- *
- * 写操作统一 attach 到 workspace 的 Runtime Host；会话目标查询读取同一持久投影，
- * 不因查看目标启动 owner 或继续后台执行。
- */
 import { executeSessionCommand, unwrapHostOperationResult } from "./sessionManagement.js";
 import { execFile as execFileCallback } from "node:child_process";
 import { promises as fs } from "node:fs";
@@ -231,7 +225,6 @@ export async function graphActionCommand(workspaceRoot: string, action: "pause" 
   });
 }
 
-/** Match desktop persisted projections: absent stores stay absent; schema upgrades need explicit startup. */
 async function graphReadAction(workspaceRoot: string, options: JsonOption, read: (graphs: GoalGraphStore | undefined) => unknown): Promise<void> {
   const authority = await RuntimeEventAuthority.openReadOnly(workspaceRoot);
   try {
@@ -254,7 +247,6 @@ async function hostAction<T>(workspaceRoot: string, options: HostActionOptions, 
   try {
     const result = await action(client);
     const visible = unwrapHostOperationResult(result);
-    // commander 布尔选项不传时是 undefined（不是 false）：默认人类可读输出，--json 输出紧凑 JSON。
     console.log(options.json ? JSON.stringify(visible) : formatPlain(visible));
   } finally {
     await client.close();
@@ -270,12 +262,11 @@ function ensureMac(feature: string): void {
 }
 
 async function launchctlIgnoreFailure(args: string[]): Promise<void> {
-  try { await execFile("/bin/launchctl", args); } catch { /* 未加载时 bootout 本来就会失败。 */ }
+  try { await execFile("/bin/launchctl", args); } catch {}
 }
 
 function runtimeHostProgramArguments(workspaceRoot: string): string[] {
   const script = path.resolve(process.argv[1] ?? "");
-  // 常驻由 launchd 的 KeepAlive 负责；默认的 ephemeral Host 空闲后会自行退出，再被 launchd 立刻拉起。
   const args = ["runtime-host", "--workspace-root", workspaceRoot, "--persistence-root", workspaceRoot, "--lifecycle-mode", "service"];
   return script.endsWith(".ts")
     ? [process.execPath, "--import", "tsx", script, ...args]

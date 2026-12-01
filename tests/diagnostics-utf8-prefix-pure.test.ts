@@ -1,4 +1,3 @@
-/** Actual diagnostic formatting with synthetic completed shell results, never a shell process. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";

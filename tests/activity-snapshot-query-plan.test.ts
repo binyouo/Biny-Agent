@@ -1,4 +1,3 @@
-/** Recent-session semantics and unchanged SQLite query-plan diagnostics; no timing or plan-shape gate. */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -35,7 +34,6 @@ try {
     recentIds.push(id);
   }
 
-  // Three real captures establish cumulative count. Rotation removes only the old cold row.
   const newestId = recentIds.at(-1)!;
   const captures = [];
   for (let index = 0; index < 3; index += 1) {
@@ -49,7 +47,6 @@ try {
   await store.rotateSnapshots(100, new Date("2026-10-10T11:00:00.000Z"));
   assert.equal(store.getEndedSession(newestId)?.snapshotCount, 3, "rotation preserves cumulative captures");
   assert.equal(fixture.prepare("SELECT COUNT(*) AS n FROM activity_snapshots WHERE session_id = ?").get(newestId)?.n, 2);
-  // A surviving metadata-only row still counts in recentSessions, unlike fallbackCaptures.
   fixture.prepare("UPDATE activity_snapshots SET file_path = NULL WHERE id = ?").run(captures[1]!.snapshotId!);
 
   const baseline = captureSnapshot("no-old-snapshots", 0);
@@ -85,7 +82,6 @@ function captureSnapshot(stage: string, historicalRows: number): ReturnType<Acti
   const prepared: Array<{ database: DatabaseSync; sql: string }> = [];
   const original = DatabaseSync.prototype.prepare;
   let snapshot: ReturnType<ActivityStore["snapshot"]>;
-  // Observe prepare only during this synchronous call. SQL, bindings, statements and results are untouched.
   DatabaseSync.prototype.prepare = function(this: DatabaseSync, sql: string) {
     prepared.push({ database: this, sql });
     return original.call(this, sql);
@@ -166,7 +162,6 @@ async function checkPageContracts(): Promise<void> {
       }, `limit ${limit} changes only the recent page`);
     }
 
-    // Equal start times have no ID tie-break contract; only membership, order by time and projection are asserted.
     const tied = pageStore.startSession("2026-10-11T12:00:00.000Z");
     const complete = pageStore.snapshot(-1);
     const byId = new Map(complete.recentSessions.map((session) => [session.id, session]));

@@ -1,8 +1,3 @@
-/**
- * 工具 diff 摘要投影模块。
- *
- * 把已提交 change 转成适合 TUI 展示的文件级摘要。
- */
 import { formatDiffPreviewLines, renderDiffLineSetClustered, type DiffLine } from "./diffPreview.js";
 import { parseFileChange } from "../tools/file/fileChange.js";
 import { classifyDiffLines } from "../utils/diffLines.js";
@@ -171,7 +166,6 @@ function formatReadFileSummary(tool: string, result: unknown): string | undefine
 }
 
 function normalizeDiffPath(value: string, fallbackPath?: string): string | undefined {
-  // Local diff headers embed the committed path verbatim, including whitespace.
   if (fallbackPath !== undefined && (value === `a/${fallbackPath}` || value === `b/${fallbackPath}`)) return fallbackPath;
   const token = value.trim().split(/\s+/)[0] ?? "";
   if (!token || token === "/dev/null") return undefined;

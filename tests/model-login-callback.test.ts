@@ -7,7 +7,6 @@ import { DesktopModelLoginService } from "../src/desktop/electron/main/DesktopMo
 test("malformed callback URLs and Unicode state cannot crash the server or prevent a later valid callback", { timeout: 10_000 }, async (context) => {
   const listen = Server.prototype.listen;
   const servers: Server[] = [];
-  // 保留真实 HTTP 链路；测试的监听端口由系统分配，避免占用实际登录回调端口。
   context.mock.method(Server.prototype, "listen", function (this: Server, ...args: unknown[]) {
     servers.push(this);
     return Reflect.apply(listen, this, [0, ...args.slice(1)]);

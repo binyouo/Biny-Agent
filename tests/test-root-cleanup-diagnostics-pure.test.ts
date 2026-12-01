@@ -5,7 +5,6 @@ import path from "node:path";
 import test from "node:test";
 import ts from "typescript";
 
-// Read only the helper source; never import its owner/process/cleanup module graph.
 const file = new URL("./helpers/memoryOwnerCleanup.ts", import.meta.url);
 const ast = ts.createSourceFile(file.pathname, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true);
 const names = ["collectTestRootDiagnostics", "runTestRootCleanup"];
@@ -122,7 +121,6 @@ test("unvalidated or symlink roots never open directories", async () => {
     assert.deepEqual(io.opened, []);
   }
 });
-
 
 test("a queued directory observed as a symlink is never opened", async () => {
   const io = fakeIO({ [root]: [entry("agent", "directory")] }, new Set([root + "/agent"]));

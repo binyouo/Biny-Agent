@@ -1,9 +1,7 @@
-/** 聊天采样参数分页：温度与最大输出令牌，统一走设置草稿，保存时进入主进程事务。 */
 import type { DesktopChatParamsSettings } from "../../../../protocol.js";
 import { OptionalNumberField } from "./SettingsCompaction.js";
 import { useSettingsDraft } from "./SettingsDraftContext.js";
 
-/** 温度滑块的展示默认值；未配置时不下发 temperature，由模型/provider 自行决定。 */
 const temperatureDisplayDefault = 0.7;
 
 export function SettingsChatParams(): React.JSX.Element {

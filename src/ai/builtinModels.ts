@@ -1,9 +1,3 @@
-/**
- * 内置模型基线。
- *
- * models.dev 的生成快照提供离线目录；旧基线只补充尚未进入快照的 Biny 专用模型。实时
- * `/models` 结果和插件目录会在运行时补充缺失字段，用户配置的模型别名拥有最高优先级。
- */
 import { inferReasoningEfforts } from "./capabilities.js";
 import { openAiCodexCatalogModels } from "./codexModels.js";
 import { generatedModelProviderTypes, generatedProviderModels } from "./modelMetadata.js";
@@ -76,7 +70,6 @@ const legacyBuiltinProviderModels: Record<string, ModelCatalogEntry[]> = {
   ollama: [model("llama3.2", "Llama 3.2"), model("qwen3", "Qwen 3")]
 };
 
-/** models.dev 是常规模型的更新来源，旧基线只补充尚未进入快照的 Biny 专用模型。 */
 export const builtinProviderModels: Record<string, ModelCatalogEntry[]> = Object.fromEntries(
   [...new Set([...Object.keys(legacyBuiltinProviderModels), ...generatedModelProviderTypes])]
     .map((providerType) => [providerType, mergeBuiltinModels(generatedProviderModels(providerType), legacyBuiltinProviderModels[providerType] ?? [])])

@@ -63,7 +63,6 @@ async function fixture(t: TestContext, mode: RootMode) {
   };
   const runtime = await open();
   if (mode === "custom") {
-    // A same-named file in the default partition must never override the configured directory.
     await writeFile(attachmentFilePath(attachmentRoot(root), reference.path)!, "wrong-default-partition");
   }
   const images = (start = 0) => requests.slice(start).flatMap(request => request.messages)
@@ -96,8 +95,6 @@ for (const mode of ["default", "explicit", "custom"] as const) {
         const cold = await resumed.resumeSession(f.info.sessionId);
         assert.ok(cold.events.length > 0, "the first open must use full replay");
         if (operation === "snapshot") {
-          // A normal read-only first open writes the snapshot asynchronously.
-          // Do not manufacture one or append anything between the two opens.
           const fingerprint = await stat(f.info.sessionFile);
           const deadline = Date.now() + 2_000;
           while (!await tryReadSessionSnapshot(f.info.sessionFile, fingerprint)) {
@@ -130,8 +127,6 @@ test("Runtime does not fall back to a different partition when the configured at
   assert.ok(!JSON.stringify(f.requests.slice(start)).includes(context));
 });
 
-// CI-only integration: this file imports the real Runtime and attachment store.
-// Local restricted validation must only parse this source, never import it.
 test("Runtime cold resume keeps a later picture on its user after an ordinary pause", { timeout: 20_000 }, async (t) => {
   const f = await fixture(t, "custom");
   const respond = globalThis.fetch;

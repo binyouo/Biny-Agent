@@ -1,4 +1,3 @@
-/** 按标签与 CDP 子会话保存框架上下文；导航销毁上下文后旧 documentId 立即失效。 */
 export async function trackFrameEvent(api, state, source, method, params) {
   const tabId = source.tabId;
   if (!state.attached.has(tabId)) return;

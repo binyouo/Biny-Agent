@@ -1,4 +1,3 @@
-/** Actual projection and selection branches with inert responses; no ACP transport or process. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";

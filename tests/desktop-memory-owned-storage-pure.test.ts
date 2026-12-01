@@ -1,4 +1,3 @@
-/** Actual manager methods, inert storage only: no product imports, database, filesystem behavior or Runtime. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -246,7 +245,6 @@ for (const kind of ["overview", "page"] as const) for (const readFails of [false
     closedOnce(f, 1);
   });
 }
-
 
 for (const resident of [undefined, "remote"] as const) test(`stats ${resident ?? "cold"} reads aggregate using owned storage and leaves Runtime untouched`, async () => {
   const f = fixture({ resident });

@@ -106,7 +106,6 @@ test("moving the unmarked file away allows normal export without lock leakage", 
       assert.equal((await archiveConversationMarkdown(root)).failed.length, 1);
       assert.equal(await readFile(target, "utf8"), original);
     }
-    // Model the user's explicit removal from this reserved output filename.
     await writeFile(path.join(root, "saved-note.md"), original);
     await rm(target);
     const result = await archiveConversationMarkdown(root);

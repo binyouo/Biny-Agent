@@ -27,7 +27,6 @@ await test("memory update rejects non-object patches without changing persisted 
       persistenceRoot: root, hostEpoch: "memory-update-cli-fixture", token: "synthetic-memory-update-token",
       pid: process.pid, createdAt: new Date().toISOString()
     }), { mode: 0o600 });
-    // 保留真实 CLI、Host 发现、memory 方法、操作校验和 SQLite；仅替换连接及请求传输。
     await writeFile(preload, `
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
@@ -71,7 +70,6 @@ process.once("exit", () => {
     };
     for (const json of [true, false]) {
       for (const entry of ["null", "[]", '"correction"', "42", "false"]) {
-        // 既有 content 字段校验不能保护根级 JSON；原行为把这些输入当作空 patch 并递增 revision。
         await t.test(`${entry} in ${json ? "JSON" : "text"} mode is an error and preserves the saved record`, async () => {
           const before = await snapshot();
           const result = run(original.id, entry, json);

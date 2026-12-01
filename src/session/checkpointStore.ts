@@ -1,17 +1,3 @@
-/**
- * 工作区快照模块。
- *
- * agent 改坏了要能退回去。难点是"退回去"不能变成第二次破坏，所以这里有两条硬约束：
- *
- * - **建快照不碰用户的 git 状态**。用独立的临时索引文件加 `commit-tree`，快照挂在
- *   `refs/biny/checkpoints/*` 上。用户的暂存区、HEAD、分支历史、reflog 全都不受影响，
- *   `git log` 里也看不见这些提交。
- * - **恢复不删文件**。快照之后新建的文件会被移到 `.biny/undo-trash/<时间戳>/` 而不是
- *   删除。恢复本身也是可逆的 —— 一个"撤销"功能如果会让人丢东西，就没人敢用。
- *
- * 快照覆盖已跟踪文件和未被 .gitignore 排除的新文件。已跟踪文件后来被忽略仍属于
- * 快照范围；从未跟踪且被忽略的本地文件不在其中，恢复时也不会动它们。
- */
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
@@ -24,10 +10,6 @@ import { withLocalFileWriteLock } from "../utils/localFileLock.js";
 
 const run = promisify(execFile);
 const checkpointRefPrefix = "refs/biny/checkpoints";
-/**
- * agent 自己的状态目录必须整个排除在快照之外。它进了快照，恢复就会覆盖会话日志、计划清单，
- * 乃至记录着"要恢复到哪个快照"的索引文件本身 —— 撤销会把自己的依据一起抹掉。
- */
 const agentStatePaths = [".biny", ".agent"];
 const maxCheckpoints = 50;
 
@@ -41,9 +23,7 @@ export interface Checkpoint {
 export interface RestoreSummary {
   checkpoint: Checkpoint;
   restoredFiles: number;
-  /** 快照之后新建、这次被移走的文件（工作区相对路径）。 */
   movedAside: string[];
-  /** 移走的文件放在哪里；没有移动时为 undefined。 */
   trashDirectory?: string;
 }
 
@@ -56,7 +36,6 @@ export class CheckpointStore {
     this.gitDir = gitDir;
   }
 
-  /** 不是 git 仓库时返回 undefined —— 快照能力就是不可用，不去伪造一个。 */
   static async open(workspaceRoot: string): Promise<CheckpointStore | undefined> {
     try {
       const { stdout } = await run("git", ["rev-parse", "--absolute-git-dir"], { cwd: workspaceRoot, env: gitInspectionEnvironment() });
@@ -67,13 +46,9 @@ export class CheckpointStore {
   }
 
   async create(label: string): Promise<Checkpoint> {
-    // pid+毫秒在并发下同毫秒会撞名，加随机成分保证临时索引互不污染。
-    // 放在 Git 目录内，使 split-index 相对引用的 sharedindex 仍能被副本找到。
     const temporaryIndex = path.join(this.gitDir, `biny-checkpoint-index-${process.pid}-${Date.now().toString(36)}-${randomUUID()}`);
     const temporaryPaths = `${temporaryIndex}.paths`;
     try {
-      // 从真实 index 复制文件集合，再在副本上更新工作区内容。空 index 会漏掉
-      // 已跟踪但后来命中 .gitignore 的路径，使恢复误把它们当成新增文件。
       const env = { ...gitInspectionEnvironment(), GIT_INDEX_FILE: temporaryIndex };
       const indexPath = (await this.git(["rev-parse", "--git-path", "index"])).trim();
       try {
@@ -82,13 +57,11 @@ export class CheckpointStore {
         if (!isMissingFile(error)) throw error;
         await this.git(["read-tree", "--empty"], env);
       }
-      // Only the copied index may forget assume-unchanged; checkpoints must capture actual worktree bytes.
       const assumed = (await this.gitPaths(["ls-files", "-v", "-z", "--", "."], env))
         .filter((entry) => /^[hsmrck] /u.test(entry)).map((entry) => entry.slice(2));
       if (assumed.length) await this.git(["update-index", "--no-assume-unchanged", "-z", "--stdin"], env, `${assumed.join("\0")}\0`);
       const files = await this.trackedFilesNow(env);
       const statePaths = await this.excludedStatePaths([...files]);
-      // --sparse 也清除稀疏范围外的状态；只改 index 副本，不改变用户暂存区。
       await this.git(["rm", "-r", "--cached", "-f", "--ignore-unmatch", "--sparse", "--", ...statePaths], env);
       const skipped = new Set((await this.gitPaths(["ls-files", "-t", "-z", "--", "."], env))
         .filter((entry) => entry.startsWith("S ")).map((entry) => entry.slice(2)));
@@ -99,7 +72,6 @@ export class CheckpointStore {
           try {
             await fs.lstat(path.join(this.workspaceRoot, file));
           } catch (error) {
-            // 缺失的 skip-worktree 文件是稀疏投影，不是用户删除；保留复制的缓存条目。
             if (isMissingFile(error)) continue;
             throw error;
           }
@@ -107,10 +79,8 @@ export class CheckpointStore {
         }
         updatedFiles.push(file);
       }
-      // Present sparse entries are worktree files; only absent projections retain cached content.
       if (presentSkipped.length) await this.git(["update-index", "--no-skip-worktree", "-z", "--stdin"], env, `${presentSkipped.join("\0")}\0`);
       if (updatedFiles.length) {
-        // 显式清单避免 ignored 目录的排除 pathspec 报错；文件名按 NUL 分隔且不解释为 pathspec。
         await fs.writeFile(temporaryPaths, `${updatedFiles.join("\0")}\0`, { mode: 0o600 });
         await this.git(["--literal-pathspecs", "add", "-A", "--sparse", `--pathspec-from-file=${temporaryPaths}`, "--pathspec-file-nul"], env);
       }
@@ -155,7 +125,6 @@ export class CheckpointStore {
     const currentFiles = new Set(withoutStateFiles([...current], statePaths));
     const addedSinceCheckpoint = [...currentFiles].filter((file) => !snapshotFiles.has(file)).sort();
 
-    // 先把新增文件挪走，再落回快照内容。顺序反过来的话，新增文件会被后面的写入覆盖判断漏掉。
     let trashDirectory: string | undefined;
     const movedAside: string[] = [];
     if (addedSinceCheckpoint.length) {
@@ -168,15 +137,12 @@ export class CheckpointStore {
           await fs.rename(path.join(this.workspaceRoot, file), destination);
           movedAside.push(file);
         } catch (error) {
-          // Git index 仍可列出工作区已经消失的暂存文件；它没有东西可移。
           if (isMissingFile(error)) continue;
           throw new Error(`Cannot move ${file} to undo trash at ${trashDirectory}`, { cause: error });
         }
       }
     }
 
-    // 用临时索引把快照内容写回工作区。`git checkout <commit> -- .` 会顺带改写用户的暂存区，
-    // 而 `checkout-index` 只认给它的索引文件，用户暂存了什么完全不受影响。
     const restoreIndex = path.join(os.tmpdir(), `biny-restore-index-${process.pid}-${Date.now().toString(36)}-${randomUUID()}`);
     try {
       const env = { ...gitInspectionEnvironment(), GIT_INDEX_FILE: restoreIndex };
@@ -200,7 +166,6 @@ export class CheckpointStore {
   }
 
   private async trackedFilesNow(env?: NodeJS.ProcessEnv): Promise<Set<string>> {
-    // -c 已跟踪 + -o 未跟踪，--exclude-standard 让 .gitignore 生效，和建快照时的范围一致。
     return new Set(await this.gitPaths(["ls-files", "-co", "-z", "--exclude-standard", "--", "."], env));
   }
 
@@ -212,7 +177,6 @@ export class CheckpointStore {
       if (!canonical) continue;
       const [state, alias] = await Promise.all([canonical, directory].map(async (name) => {
         try {
-          // 比较目录项本身，不跟随普通用户符号链接的目标。
           return await fs.lstat(path.join(this.workspaceRoot, name), { bigint: true });
         } catch (error) {
           if (isMissingFile(error)) return undefined;
@@ -228,8 +192,6 @@ export class CheckpointStore {
   }
 
   private async caseInsensitiveRoot(): Promise<boolean> {
-    // 稀疏投影中两个拼写都可能缺失；空目录探针核实当前根目录的实际 lookup 规则。
-    // 空目录不会进入 Git 文件清单，不用 core.ignorecase 猜测文件系统行为。
     const probe = await fs.mkdtemp(path.join(this.workspaceRoot, ".biny-checkpoint-case-"));
     try {
       const original = await fs.stat(probe, { bigint: true });
@@ -246,7 +208,6 @@ export class CheckpointStore {
   }
 
   private async gitPaths(args: string[], env?: NodeJS.ProcessEnv): Promise<string[]> {
-    // -z 禁止 Git 对非 ASCII、换行和边界空格做引用/转义；文件名不可 trim。
     const { stdout } = await run("git", args, { cwd: this.workspaceRoot, env: env ?? gitInspectionEnvironment(), encoding: "buffer", maxBuffer: 64 * 1024 * 1024 });
     return stdout.toString("utf8").split("\0").filter(Boolean);
   }
@@ -257,15 +218,11 @@ export class CheckpointStore {
 
   private async appendIndexEntry(checkpoint: Checkpoint): Promise<void> {
     await ensureAgentDirs(this.workspaceRoot);
-    // 会话各自拥有 coordinator，索引却按工作区共享；锁必须覆盖完整读改写并跨进程。
     await withLocalFileWriteLock(agentDir(this.workspaceRoot), "checkpoints.json.lock", async () => {
-      // 查询可以容错，发布不能把读失败当空索引，否则会覆盖已有撤销入口。
       const checkpoints = [...await this.readIndex(), checkpoint];
       const dropped = checkpoints.slice(0, Math.max(0, checkpoints.length - maxCheckpoints));
       const retained = checkpoints.slice(-maxCheckpoints);
       const retainedIds = new Set(retained.map((entry) => entry.id));
-      // Ref creation and expiry share the publication lock: a waiting publisher
-      // must not lose its ref when an older entry with the same id is pruned.
       await this.git(["update-ref", `${checkpointRefPrefix}/${checkpoint.id}`, checkpoint.commit]);
       const target = this.indexPath();
       const temporary = `${target}.${randomUUID()}.tmp`;
@@ -275,7 +232,6 @@ export class CheckpointStore {
       } finally {
         await fs.rm(temporary, { force: true }).catch(() => undefined);
       }
-      // 过期的快照连 ref 一起删掉，否则那些提交会永远留在仓库里。
       for (const entry of dropped) {
         if (retainedIds.has(entry.id)) continue;
         await this.git(["update-ref", "-d", `${checkpointRefPrefix}/${entry.id}`]).catch(() => undefined);

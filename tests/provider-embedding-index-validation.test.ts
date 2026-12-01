@@ -1,4 +1,3 @@
-/** Explicit malformed indices must not silently attach one fact's vector to another fact. */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";

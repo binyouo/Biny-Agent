@@ -1,4 +1,3 @@
-/** 真实输入子进程与 SQLite 验证外部锁屏优先于晚到的状态报文。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";

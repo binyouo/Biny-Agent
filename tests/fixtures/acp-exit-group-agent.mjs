@@ -25,8 +25,6 @@ if (role === "leader") {
   const prepareExit = () => {
     if (spawned) throw new Error("Fixture child already exists");
     spawned = true;
-    // Inherit the ACP pipes so leader exit, not premature EOF, closes the client.
-    // detached is deliberately omitted: this child must remain in the ACP group.
     const child = spawn(process.execPath, [fileURLToPath(import.meta.url), "child", endpoint, token, phase, exitKind], {
       stdio: ["ignore", process.stdout, process.stderr]
     });

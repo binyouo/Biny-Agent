@@ -1,4 +1,3 @@
-/** Frozen public-API fixture: synthetic calendar response, no native process/calendar calls. */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readNativeCalendar } from "../src/session/nativeCalendar.js";
@@ -39,7 +38,6 @@ test('invalid dates and missing authorization fail before injected backend',asyn
  assert.equal(calls,0);
 });
 
-// Additional boundary controls; Toronto is historical algorithm coverage only.
 const cases = [
  ['Toronto partial gap prior-day last instant','America/Toronto','1919-03-30','1919-03-31','1919-03-31T04:29:58Z','1919-03-31T04:29:59Z',true],
  ['Toronto partial gap excludes true next-day start','America/Toronto','1919-03-30','1919-03-31','1919-03-31T04:30:00Z','1919-03-31T04:45:00Z',false],

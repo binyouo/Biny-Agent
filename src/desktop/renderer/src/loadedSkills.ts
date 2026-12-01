@@ -20,7 +20,6 @@ function canonicalName(value: unknown): string | undefined {
   return typeof value === "string" && value.length <= 64 && /^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(value) ? value : undefined;
 }
 
-/** Accept only the real host's primitive-result wrappers, never arbitrary nested content. */
 function skillBody(value: unknown): string | undefined {
   if (typeof value === "string") return value;
   const result = record(value);
@@ -43,18 +42,15 @@ function legacyArchivedSkill(result: Record<string, unknown>, args: unknown): st
   if (typeof result.archivePath !== "string" || !/^\.biny\/tool-results\/tool-result-[0-9a-f]{64}\.json$/u.test(result.archivePath) || typeof result.preview !== "string") return undefined;
   const rawName = canonicalBodyName(result.preview);
   if (rawName) return rawName;
-  // The old host serialized its summary wrapper before retaining head/tail. Only decode that exact wrapper.
   if (!result.preview.startsWith('{"result":"# Skill: ')) return undefined;
   try {
     const restored = JSON.parse(result.preview.replace(/\n… \[\d+ bytes omitted\] …\n/u, "")) as unknown;
     return canonicalBodyName(skillBody(restored));
   } catch {
-    // A truncation through a JSON escape cannot be proven; do not invent a loaded skill.
     return undefined;
   }
 }
 
-/** September's Skill producer returned this complete instruction/resource record instead of Markdown. */
 function legacyStructuredSkill(value: unknown, args: unknown): string | undefined {
   const result = record(value);
   if (!result) return undefined;
@@ -76,7 +72,6 @@ function legacyStructuredSkill(value: unknown, args: unknown): string | undefine
   return name;
 }
 
-/** Only completed body reads count; availability, selections and generic file paths are not evidence. */
 export function confirmedLoadedSkill(call: SkillLoadCall): string | undefined {
   if (call.status !== "success" || call.executionStatus !== undefined && call.executionStatus !== "succeeded") return undefined;
   if (call.tool !== "Skill" && call.tool !== "skill_call" && call.tool !== "read_skill_resource") return undefined;
@@ -95,13 +90,11 @@ export function confirmedLoadedSkill(call: SkillLoadCall): string | undefined {
     const requested = record(call.args)?.skill;
     return canonicalBodyName(body) ?? (typeof requested === "string" ? requested.trim() || undefined : undefined);
   }
-  // Older records lack executionStatus. Recognize the actual Skill template, not arbitrary error strings.
   return canonicalBodyName(body);
 }
 
 interface SkillMetadataEvidence { runId?: string; names: string[]; selection?: CapabilitySelectionValue }
 
-/** Scope selected and loaded skills to the displayed answer run; leave tool history untouched. */
 export function scopeHistoricalLoadedSkills(events: readonly SessionEvent[], turns: TimelineTurn[]): TimelineTurn[] {
   const users = new Set(turns.flatMap(turn => turn.userMessageId ? [turn.userMessageId] : []));
   const userRuns = new Map<string, string>();
@@ -126,7 +119,6 @@ export function scopeHistoricalLoadedSkills(events: readonly SessionEvent[], tur
       addMetadata(event.messageId, event.runtime?.runId, event.metadata);
     } else if ((event.type === "assistant_message" && !event.auditOnly || event.type === "agent_message" && event.message.role === "assistant") && event.messageId) {
       if (event.runtime?.runId) answerRuns.set(event.messageId, event.runtime.runId);
-      // An assistant tool-call step is not another answer version. Its parent can also be the user.
       if (event.type === "agent_message" && event.message.content.some(part => part.type === "toolCall")) continue;
       const userId = [event.replyToMessageId, event.slotId, event.parentMessageId].find(id => id !== undefined && users.has(id));
       if (userId) {

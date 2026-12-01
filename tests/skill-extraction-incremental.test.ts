@@ -22,7 +22,6 @@ const model: AgentModel = testModel({ provider: "test", modelId: "analyst", asyn
 const user = (id: string): SessionEvent => ({ type: "user_message", messageId: id, content: id });
 const tool = (id: string, parentToolCallId?: string): SessionEvent => ({ type: "tool_call", toolCallId: id, tool: "Read", args: {}, parentToolCallId });
 try {
-  // Three outer invocations across turns count; nested calls cannot inflate that count.
   const events = [user("one"), tool("a"), tool("b"), user("two"), tool("c"), tool("nested", "c")];
   await runSkillExtraction({ messageId: "two", events, installedSkills: [], model, minToolCalls: 3, homeDir: root });
   assert.equal(calls, 1, "threshold accumulates across turns");

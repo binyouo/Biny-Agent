@@ -1,4 +1,3 @@
-/** Actual-source callbacks only: no React, product imports, provider, IPC or credential execution. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";

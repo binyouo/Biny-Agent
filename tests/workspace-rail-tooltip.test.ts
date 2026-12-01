@@ -1,4 +1,3 @@
-/** 用 DOM 和虚拟时钟验证提示时序；不替代客户端的人工视觉验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

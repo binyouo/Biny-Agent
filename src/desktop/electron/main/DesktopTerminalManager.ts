@@ -1,15 +1,8 @@
-/**
- * 内嵌终端管理器。
- *
- * 每个项目按终端标签复用 PTY 会话：关闭右侧面板不杀 shell，重新打开时回放最近输出接着用。
- * node-pty 是原生模块，惰性加载并把失败转成可展示的错误，避免缺少编译产物时拖垮主进程。
- */
 import { randomUUID } from "node:crypto";
 import type { IPty } from "node-pty";
 import type { DesktopTerminalEvent } from "../../protocol.js";
 import { defaultShell, interactiveShellInvocation, type ShellPlan } from "../../../tools/shell/shell.js";
 
-// 回放缓冲上限。够恢复可视区域和一段回滚历史，又不会让长跑任务无限占内存。
 const maxReplayBytes = 256 * 1024;
 
 interface TerminalSession {
@@ -36,7 +29,6 @@ export class DesktopTerminalManager {
   private generation = 0;
   private readonly sessions = new Map<string, TerminalSession>();
   private readonly byProject = new Map<string, string>();
-  /** node-pty 是异步 import，创建期间先在项目维度占位，并发 create 复用同一次创建。 */
   private readonly pendingByProject = new Map<string, Promise<DesktopTerminalCreation>>();
 
   private readonly pendingPreviews = new Map<string, Promise<DesktopTerminalCreation>>();
@@ -57,7 +49,6 @@ export class DesktopTerminalManager {
         this.previews.set(projectId, launch);
         this.schedulePreviewProbe(projectId, launch);
       }
-      // shell 随服务退出，避免下次启动误把已结束的 shell 当作仍运行的开发服务器。
       if (!existing) {
         const shell = this.sessions.get(handle.terminalId)!.shell;
         this.write(handle.terminalId, `${command}${shell.kind === "cmd" ? " & exit" : "; exit"}\r`);
@@ -94,14 +85,13 @@ export class DesktopTerminalManager {
     const candidate = launch.candidate;
     if (candidate) {
       try {
-        // 仅探测日志声明的环回地址；HTTP 有响应才代表服务实际可访问。
         await fetch(candidate, { redirect: "manual", signal: AbortSignal.timeout(1_000) });
         if (this.previews.get(projectId) === launch && launch.candidate === candidate) {
           launch.url = candidate;
           launch.status = "running";
           return;
         }
-      } catch { /* 启动过程中的连接拒绝可继续等待，直到有界超时。 */ }
+      } catch {}
     }
     if (this.previews.get(projectId) === launch) this.schedulePreviewProbe(projectId, launch);
   }
@@ -161,7 +151,7 @@ export class DesktopTerminalManager {
               const url = new URL(match[0]);
               if (url.hostname === "0.0.0.0") url.hostname = "127.0.0.1";
               launch.candidate = url.href;
-            } catch { /* 未完成的日志片段等待后续数据。 */ }
+            } catch {}
           }
         }
       }

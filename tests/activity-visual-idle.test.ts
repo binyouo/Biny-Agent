@@ -1,4 +1,3 @@
-/** 真实 Activity 宿主与截图入口验证无输入时的视觉轮询节流。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -60,7 +59,6 @@ try {
   await service.stop();
   await rm(root, { recursive: true, force: true });
 }
-// 首次真实输入后，视觉轮询回到每个 tick 检查变化。
 const activeRoot = await mkdtemp(path.join(os.tmpdir(), "biny-activity-visual-active-"));
 const inputMonitorPath = path.join(activeRoot, "activity-input-monitor");
 const activeNow = Date.now() + 60_000_000;

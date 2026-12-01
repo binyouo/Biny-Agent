@@ -1,4 +1,3 @@
-/** Actual preview settlement and log candidate branch; all I/O boundaries are inert. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -76,7 +75,6 @@ function fixture(candidate: string | undefined = A) {
   const launch: Launch = { terminalId: "terminal", status: "starting", deadline: 60000, candidate };
   manager.previews = new Map([["project", launch]]); manager.previewFailures = new Map();
   manager.schedulePreviewProbe = (projectId, target) => { scheduled.push({ projectId, launch: target }); };
-  // Deliberately fake disposal: no product dispose method, PTY, timer, or session effects.
   manager.dispose = (terminalId) => { disposed.push(terminalId); manager.previews.delete("project"); };
   const log = (url: string, id = "terminal", slotId = "preview") => manager.updateCandidate("project", slotId, { id, replay: `ready ${url}\n` });
   const run = () => manager.probePreview("project", launch);

@@ -1,4 +1,3 @@
-/** Full verification module and real local files/processes; not a Host or restart integration test. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { execFile } from "node:child_process";
@@ -179,7 +178,6 @@ test("pre-aborted fingerprinting and verification still cancel without dispatch"
   });
 });
 
-
 test("legacy recursive link-text-only evidence fails closed, while fresh linked evidence is reusable", links, async () => {
   await fixture(async root => {
     await linkRun(root); const contract = contractFor(["dist"]);
@@ -201,7 +199,6 @@ test("retargeting a declared check outside the workspace blocks before dispatch"
     assert.equal(evidence.status, "blocked"); assert.equal(calls, 0);
   });
 });
-
 
 for (const kind of ["external", "dangling", "cycle"] as const) {
   test(`invalid ${kind} artifact link blocks verification without dispatch`, links, async () => {

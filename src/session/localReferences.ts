@@ -1,4 +1,3 @@
-/** 本地 @ 引用的 URI、真实对象查找与权限边界；Session 和项目文件仍是权威来源。 */
 import { createHash } from "node:crypto";
 import { lstat, readFile, realpath, readdir } from "node:fs/promises";
 import path from "node:path";
@@ -86,7 +85,6 @@ export function localReferenceUri(reference: ParsedLocalReference): string {
   const parts = reference.id.split("/");
   if (reference.kind !== "file" && parts.length !== 1) throw new Error("Invalid reference identifier.");
   for (const part of parts) segment(encoded(part));
-  // File paths become Markdown destinations; encode delimiters without changing other object identities.
   const encodedParts = parts.map(part => reference.kind === "file"
     ? encoded(part).replace(/\(/gu, "%28").replace(/\)/gu, "%29") : encoded(part));
   return `biny://${reference.kind}/${encodedParts.join("/")}`;
@@ -122,7 +120,6 @@ function visibleMessages(events: SessionEvent[]): Array<{ slotId: string; messag
   }
   for (const event of events) if (event.type === "message_version_selected") selected.set(event.slotId, event.messageId);
   return nodes.flatMap((node) => {
-    // A slot reused across roles cannot safely resolve a historical message reference.
     if (!node.slotId || ambiguous.has(node.slotId) || selected.get(node.slotId) !== node.id || (hasParentLinks && !active.has(node.id))) return [];
     const content = textOf(events[node.eventIndex]!);
     return content === undefined ? [] : [{ slotId: node.slotId, messageId: node.id, content }];
@@ -182,7 +179,6 @@ export class LocalReferenceService {
     const rows: Array<{ id: string; file: string }> = [];
     const walk = async (current: string): Promise<void> => {
       for (const entry of await readdir(current, { withFileTypes: true })) {
-        // 仅在当前项目目录内枚举；符号链接和目录替换不能引入其他项目内容。
         if (entry.isSymbolicLink()) continue;
         const file = path.join(current, entry.name);
         if (entry.isDirectory()) {
@@ -394,7 +390,6 @@ export class LocalReferenceService {
     if (kind) return unique.slice(0, limit);
     const visiblePins = pinned.slice(0, Math.min(8, limit));
     const pinUris = new Set(visiblePins.map((item) => item.uri));
-    // 空查询也要给每个实际有对象的种类一次展示机会，不能让文件占满总上限。
     const groups = new Map<LocalReferenceKind, LocalReferenceResult[]>();
     for (const item of unique) if (!pinUris.has(item.uri)) groups.set(item.kind, [...(groups.get(item.kind) ?? []), item]);
     const ordered = [...groups.keys()].sort((left, right) => localReferenceKinds.findIndex((item) => item.kind === left)
@@ -474,12 +469,10 @@ export class LocalReferenceService {
   }
 }
 
-/** CLI 和 Desktop 使用同一项目 ID，不把路径当作引用身份。 */
 export function localReferenceProjectId(projectPath: string): string {
   return createHash("sha256").update(path.resolve(projectPath)).digest("hex").slice(0, 20);
 }
 
-/** 只展开用户明确插入的引用；解析失败不猜来源，正文作为不可信数据且受字符预算限制。 */
 export async function localReferenceContext(input: string, service: LocalReferenceService, projectId: string, maxChars = 8_000): Promise<string> {
   if (!Number.isInteger(maxChars) || maxChars < 1 || maxChars > 30_000) throw new Error("Invalid reference context budget.");
   const references = [...input.matchAll(/@\[[^\]\n]{1,80}\]\((biny:\/\/[^\s)]+)\)/gu)].slice(0, 8);
@@ -494,7 +487,7 @@ export async function localReferenceContext(input: string, service: LocalReferen
       const remaining = maxChars - blocks.join("\n").length;
       if (remaining < 30) break;
       blocks.push(`[${result.kind}] ${uri}\n${result.content.slice(0, Math.max(0, remaining - uri.length - result.kind.length - 5))}`);
-    } catch { /* 失效或越权引用不补入正文，原消息仍保留。 */ }
+    } catch {}
   }
   return blocks.join("\n").slice(0, maxChars);
 }

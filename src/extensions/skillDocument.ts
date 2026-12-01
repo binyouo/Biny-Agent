@@ -1,4 +1,3 @@
-/** Skill 文档的公共解析层；目录管理和运行时共享格式规则，权限仍由运行时决定。 */
 import { parseDocument } from "yaml";
 
 export const maxSkillFileBytes = 512 * 1024;
@@ -11,7 +10,6 @@ export interface SkillMetadata {
   compatibility?: string;
   allowedTools?: string[];
   metadata?: Record<string, unknown>;
-  /** true 时名称和简介进入每轮可用技能列表，不依赖能力分析选中。 */
   alwaysInject?: boolean;
 }
 
@@ -22,7 +20,6 @@ export function parseSkillDocument(content: string): { frontmatter: Record<strin
   closingPattern.lastIndex = opening[0].length;
   const closing = closingPattern.exec(content);
   if (!closing) throw new Error("SKILL.md frontmatter 缺少结束分隔线。");
-  // 只计入结束线的三个连字符；其后空白和换行不影响头部边界。
   if (Buffer.byteLength(content.slice(0, closing.index + 3), "utf8") > maxSkillMetadataBytes) {
     throw new Error(`SKILL.md frontmatter 的结束分隔线必须位于前 ${String(maxSkillMetadataBytes)} 字节内。`);
   }

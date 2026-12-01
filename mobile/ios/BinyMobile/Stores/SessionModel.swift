@@ -1,7 +1,6 @@
 import Foundation
 import Observation
 
-/// 单个会话页的状态：读取主机投影的时间线，合并实时推送，并把发送、停止、授权、回答经引擎交给主机。
 @MainActor
 @Observable
 final class SessionModel {
@@ -17,7 +16,6 @@ final class SessionModel {
 
     private static let terminalEvents: Set<String> = ["run.completed", "run.blocked", "run.incomplete", "run.cancelled", "run.aborted", "run.failed"]
 
-    /// 主页的个人助手主对话不在项目列表里，不能覆盖「上次用过的项目」。
     private let remembersProject: Bool
 
     init(route: ChatRoute, app: AppModel, remembersProject: Bool = true) {
@@ -51,7 +49,6 @@ final class SessionModel {
     func apply(view next: RemoteView, event: String?) {
         guard next.sessionId == sessionId else { return }
         view = next
-        // 回合结束后以落盘结果为准重读一次，合并实时投影与历史的身份差异。
         if let event, Self.terminalEvents.contains(event), refreshTask == nil {
             refreshTask = Task { [weak self] in
                 try? await Task.sleep(for: .milliseconds(300))
@@ -61,7 +58,6 @@ final class SessionModel {
         }
     }
 
-    /// 与 src/desktop/renderer/src/remoteClient/remoteTurns.ts 相同：按 id 或用户消息 id 替换同一回合。
     func apply(turn: TimelineTurn, sessionId: String) {
         guard sessionId == self.sessionId else { return }
         var current = turns ?? []
@@ -79,7 +75,6 @@ final class SessionModel {
         }
     }
 
-    /// 切换本会话的模型；成功后主机推送的新状态会更新标题胶囊里的模型名。
     func switchModel(to choice: ModelChoice) async {
         _ = await act("切换模型失败。") { app in
             _ = try await app.request(["method": "model", "sessionId": self.sessionId, "alias": choice.alias], as: ModelSwitch.self)
@@ -94,7 +89,6 @@ final class SessionModel {
         }
     }
 
-    /// 与桌面授权卡相同的四种处理；确认词与记住范围由主机校验。
     func answerPermission(requestId: String, approved: Bool, action: String, scope: String?, message: String?, confirmation: String?) async {
         var body: [String: Any] = ["method": "permission", "sessionId": sessionId, "requestId": requestId, "approved": approved, "action": action]
         if let scope { body["scope"] = scope }

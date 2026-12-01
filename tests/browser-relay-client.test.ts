@@ -1,4 +1,3 @@
-/** 本地协议故障必须与服务未运行区分，避免把未知浏览器状态当成事实。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createServer } from "node:http";

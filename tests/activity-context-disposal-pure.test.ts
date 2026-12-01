@@ -5,8 +5,6 @@ import path from "node:path";
 import test from "node:test";
 import ts from "typescript";
 
-// Evaluate only allowlisted lifecycle declarations with fake storage, discovery,
-// requests and timers. Never import AgentSession, ActivityStore or owner modules.
 function source(file: string): ts.SourceFile {
   return ts.createSourceFile(file, readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
 }
@@ -195,7 +193,6 @@ test("already-aborted parent never admits discovery", async () => {
   assert.equal(await f.prompt(abort.signal), undefined);
   assert.equal(f.counters.discoveries, 0); await f.close();
 });
-
 
 test("disappearing owner during embed is joined after prompt timeout", async () => {
   const f = fixture({ delayedDiscoveryAt: 2 });

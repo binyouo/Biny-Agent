@@ -4,8 +4,6 @@ import { stripTypeScriptTypes } from "node:module";
 import { test } from "node:test";
 import { Script, createContext } from "node:vm";
 
-// Only this source read is real. The product is never imported. Every system,
-// native, filesystem and attachment binding in the full wrapper is inert.
 const source = readFileSync(new URL("../src/tui/runtime/clipboard.ts", import.meta.url), "utf8");
 const imports = [
   'import { spawnSync } from "node:child_process";',
@@ -47,7 +45,7 @@ interface Product {
   pasteTuiClipboard(root: string): Promise<{ kind: string; text?: string; attachment?: Record<string, unknown> }>;
 }
 const syntheticText = "  synthetic 中文 👋\r\nline\n";
-const pixels = [137, 80, 78, 71, 0, 255]; // Inert bytes, not an actual image.
+const pixels = [137, 80, 78, 71, 0, 255];
 const xclipArgs = ["-selection", "clipboard", "-o"];
 const xclipImageArgs = (mime: string) => ["-selection", "clipboard", "-t", mime, "-o"];
 const xclipEmpty: CommandStep[] = ["TARGETS", "image/png", "image/jpeg", "image/webp", "image/gif"].map(mime => ({ command: "xclip", args: xclipImageArgs(mime), status: 1, ...(mime === "TARGETS" ? { timeout: 1000 } : {}) }));

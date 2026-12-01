@@ -5,9 +5,6 @@ import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { z } from "zod";
 
-// Product modules are source text only. Only the fixed declarations below are
-// transpiled, after AST call auditing. Every model, storage and lock dependency
-// used by extracted code is an inert in-memory fake.
 const root = new URL("../", import.meta.url);
 function source(file: string): ts.SourceFile {
   return ts.createSourceFile(file, readFileSync(new URL(file, root), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -73,8 +70,6 @@ function audit(node: ts.Node, file: ts.SourceFile): void {
   if (ts.isNewExpression(node)) assert.ok(["Date", "Error"].includes(node.expression.getText(file)), "only inert Date/Error allocations are allowed");
   if (ts.isCallExpression(node)) {
     const callee = node.expression.getText(file);
-    // Array literal joins and the exact normalization chain are pure; no
-    // arbitrary property call is admitted by this exception.
     const literalJoin = ts.isPropertyAccessExpression(node.expression)
       && node.expression.name.text === "join" && ts.isArrayLiteralExpression(node.expression.expression);
     const normalizeChain = ts.isPropertyAccessExpression(node.expression)
@@ -164,8 +159,6 @@ function fixture(gateName?: GateName) {
       };
     },
     async rename(from: string, to: string) {
-      // Invocation is recorded before this optional wait: an admitted rename
-      // may finish after cancellation, and its success still merits metadata.
       await stage("rename");
       assert.ok(files.has(from), "temporary content exists");
       files.set(to, files.get(from)!);

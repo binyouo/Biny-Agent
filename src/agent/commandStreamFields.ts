@@ -3,7 +3,6 @@ import type { ShellOutputExcerpt } from "./shellOutputProjection.js";
 export function commandStreamFields(stream: "stdout" | "stderr", record: Record<string, unknown>, excerpt: ShellOutputExcerpt): Record<string, unknown> {
   const capturedBytes = numberField(record, `${stream}RetainedBytes`) ?? Buffer.byteLength(stringField(record, stream), "utf8");
   const bytes = numberField(record, `${stream}Bytes`) ?? capturedBytes;
-  // New captures count discarded decoded UTF-8 text; old records only have raw-byte estimates.
   const explicitOmittedBytes = numberField(record, `${stream}CaptureOmittedBytes`);
   const captureTruncated = record[`${stream}Truncated`] === true;
   const projectionTruncated = excerpt.omittedBytes > 0;

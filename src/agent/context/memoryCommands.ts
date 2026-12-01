@@ -1,8 +1,3 @@
-/**
- * /memory 单库命令。
- *
- * 记忆是扁平事实文本；命令只按 id 或正文片段定位条目。
- */
 import type {
   MemoryEntry,
   MemorySearchOptions,
@@ -44,7 +39,6 @@ export async function runMemoryCommand(
   if (action === "show") {
     const selector = args.slice(1).join(" ").trim();
     if (!selector) return "Usage: /memory show <id>";
-    // 管理操作必须覆盖完整事实库；列表展示的条数上限不能限制按 ID 定位。
     const result = await memory.listMemoryEntries();
     const entries = selectEntries(result.entries, selector);
     return entries.length ? entries.map(formatEntryDetail).join("\n\n") : `No memory entry named ${selector}.`;
@@ -77,7 +71,6 @@ export async function runMemoryCommand(
   }
 
   if (action === "search") {
-    // `tags:a,b` token 是可选的 tag 后过滤；其余 token 拼成检索词。
     const tokens = args.slice(1);
     const tagTokenIndexes = tokens
       .map((token, index) => token.toLowerCase().startsWith("tags:") ? index : -1)

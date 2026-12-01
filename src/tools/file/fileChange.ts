@@ -1,4 +1,3 @@
-/** 文件变更在工具准备、权限判断、执行结果和界面投影之间共用的稳定语义。 */
 import { z } from "zod";
 import { zodSchema } from "ai";
 import type { JsonSchema } from "../schema.js";
@@ -9,7 +8,6 @@ export interface PreparedFileChange {
   operation: PreparedFileChangeOperation;
   path: string;
   destinationPath?: string;
-  /** 缺省为本地；远端来源由宿主绑定，不接受服务端自报。 */
   server?: string;
 }
 
@@ -60,7 +58,6 @@ export function assertMatchingFileChange(prepared: PreparedFileChange, change: C
   }
 }
 
-/** 参数入口只负责解释意图；运行时仍必须解析路径并校验资源访问声明。 */
 export function preparedFileChange(tool: string, args: unknown): PreparedFileChange | undefined {
   if (typeof args !== "object" || args === null) return undefined;
   const record = args as Record<string, unknown>;
@@ -80,7 +77,6 @@ export function preparedFileChange(tool: string, args: unknown): PreparedFileCha
   };
 }
 
-/** 已派发后的契约或持久化错误不能被当作无副作用的普通失败。 */
 export class FileChangeUncertainError extends Error {}
 
 export interface FileChangeResult {

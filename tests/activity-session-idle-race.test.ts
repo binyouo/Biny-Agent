@@ -1,4 +1,3 @@
-/** 输入已在队列等待时，旧空闲关闭任务不得结束被该输入延长的会话。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -53,7 +52,6 @@ try {
   const sessionId = String((database.prepare("SELECT id FROM activity_sessions WHERE ended_at IS NULL").get() as { id: string }).id);
   const oldTimer = nextTimer;
   const entered = Promise.withResolvers<void>();
-  // 用队列屏障确定竞态次序；可观察断言仍只读取真实输入事件和 SQLite 会话。
   const queue = service as unknown as { enqueue(operation: () => Promise<void>): Promise<void> };
   const blocker = queue.enqueue(async () => { entered.resolve(); await release.promise; });
   await entered.promise;

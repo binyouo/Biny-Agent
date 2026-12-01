@@ -1,9 +1,3 @@
-/**
- * 全局 SECURITY.md 的只读 prompt 投影。
- *
- * 它位于全局配置目录，不随工作区覆盖；每次构建基础 system prompt 都重新读取，
- * 让用户修改文件后下一轮立即生效。这里没有模型写入口，也不负责改变运行时权限。
- */
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { globalConfigDir } from "../../config/paths.js";

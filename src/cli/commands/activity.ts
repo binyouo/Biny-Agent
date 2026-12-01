@@ -1,8 +1,3 @@
-/**
- * Activity CLI 入口。
- *
- * 查询与日报直接复用 ActivityStore 和业务模块；采集器由 Desktop 宿主管理。
- */
 import path from "node:path";
 import { updateConfig, createFileConfigStore } from "../../config/store.js";
 import { AGENT_DATABASE_FILE, globalAgentDir } from "../../config/paths.js";
@@ -80,7 +75,6 @@ export async function activityConfigCommand(workspaceRoot: string, options: Acti
   else console.log(JSON.stringify(config.activity, null, 2));
 }
 
-/** start/stop 只翻转全局 enabled；真正的采集由运行中的 Desktop 宿主按配置变更热应用。 */
 export async function activityRecordingCommand(workspaceRoot: string, enabled: boolean, options: ActivityOutputOptions = {}): Promise<void> {
   const configStore = createFileConfigStore(workspaceRoot);
   const saved = await updateConfig(configStore, undefined, (config) => ({
@@ -97,7 +91,6 @@ export async function activityRecordingCommand(workspaceRoot: string, enabled: b
   }
 }
 
-/** config set 走 patch schema 校验；值先按 JSON 解析，回退为字符串，便于传数字/布尔/数组。 */
 export async function activityConfigSetCommand(workspaceRoot: string, key: string, rawValue: string, options: ActivityOutputOptions = {}): Promise<void> {
   let parsed: unknown;
   try {
@@ -119,7 +112,6 @@ export async function activityConfigSetCommand(workspaceRoot: string, key: strin
   }
 }
 
-/** CLI 回看返回事件与截图元数据；filePath 可交给本机截图文件接口。 */
 export async function activityShowCommand(workspaceRoot: string, sessionId: string, options: ActivityOutputOptions = {}): Promise<void> {
   const config = await createFileConfigStore(workspaceRoot).load();
   const store = await openActivityStore(config.activity);
@@ -162,7 +154,6 @@ export async function activitySearchCommand(
     await operation.checkpoint();
     if (options.semantic) {
       embeddingManager = new LocalEmbeddingManager(path.join(globalAgentDir(), "models", "embeddings"));
-      // 本地 e5 模型未下载时 createRuntime 会抛错；降级为 undefined 让 semanticSearch 输出指引。
       const runtime = await embeddingManager.createRuntime(defaultLocalEmbeddingModel).catch(() => undefined);
       const result = await searchActivitySemantic({
         store,
@@ -253,7 +244,6 @@ export async function activityDigestCommand(
   }
 }
 
-/** 批量恢复仅重新入队失败分析，模型请求继续由 Desktop 的空闲调度执行。 */
 export async function activityRetryFailedCommand(workspaceRoot: string, options: ActivityOutputOptions = {}): Promise<void> {
   const config = await createFileConfigStore(workspaceRoot).load();
   if (!resolveToolModel(config)) throw new Error("暂无可用工具模型，请先选择工具模型。");
@@ -267,7 +257,6 @@ export async function activityRetryFailedCommand(workspaceRoot: string, options:
   }
 }
 
-/** 显式重分析可恢复 skipped/failed 会话，仍经过同一模型选择和外发权限判断。 */
 export async function activityAnalyzeCommand(workspaceRoot: string, sessionId: string, options: ActivityOutputOptions = {}): Promise<void> {
   const configStore = createFileConfigStore(workspaceRoot);
   const config = await configStore.load();
@@ -355,7 +344,6 @@ async function openActivityStore(settings: ActivitySettings): Promise<ActivitySt
   return store;
 }
 
-/** CLI 不驻留 AgentSession，复用同一记忆向量服务完成 Activity 自动写入前的语义门禁。 */
 export async function createCliActivityMemoryPipeline(
   workspaceRoot: string,
   config: AgentConfig,

@@ -1,4 +1,3 @@
-/** Only the actual TerminalScreen connection selector runs; all IPC boundaries are inert spies. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -29,7 +28,6 @@ const visit = (node: ts.Node): void => {
 visit(screen);
 assert.equal(originalCalls.length, 1, "select the sole actual TerminalScreen generic connection call");
 assert.ok(selectors.length <= 1);
-// The baseline call is copied from its real .then chain, not reimplemented by the fixture.
 const selected = selectors.length ? selectors[0]!.getText(source) : `async () => (${originalCalls[0]!.getText(source)})`;
 const compiled = ts.transpileModule(`(${selected})`, { fileName: "selector.ts", reportDiagnostics: true,
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None } });

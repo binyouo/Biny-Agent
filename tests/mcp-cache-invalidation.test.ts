@@ -28,7 +28,6 @@ function fixture(cache: McpToolCatalogCache) {
   const managed: Managed = { name: "fixture", rawConfig: config, config, transport: "http", tools: [], toolProxies: new Map(),
     status: { name: "fixture", command: config.url!, transport: "http", enabled: true, connected: false, toolNames: [], promptNames: [], hasResources: false } };
   const opening = deferred<OpenedClient>();
-  // No SDK transport, process, filesystem or network: only the connection boundary is replaced.
   internals.openClient = () => opening.promise;
   internals.servers.set(managed.name, managed);
   const client = { transport: {}, setNotificationHandler() {}, getInstructions: () => "catalog", getServerCapabilities: () => ({}), close: async () => {} } as unknown as Client;

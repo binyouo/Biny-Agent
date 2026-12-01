@@ -1,4 +1,3 @@
-/** Explicitly incomplete author output must not replace a skill document. */
 import assert from "node:assert/strict";
 import type { LanguageModelV4StreamPart } from "@ai-sdk/provider";
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -50,7 +49,6 @@ for (const update of [false, true]) {
           yield { type: "finish", reason: "stop", usage: { inputTokens: 100, outputTokens: analyst ? 40 : 4096, totalTokens: analyst ? 140 : 4196 } };
         })();
       } });
-      // Only the synthetic provider boundary is adapted; the real SDK and native helper consume it.
       const provider = model.vercelModel;
       assert.ok(provider);
       const stream = provider.doStream.bind(provider);

@@ -1,4 +1,3 @@
-/** 配置文档与凭据必须属于同一快照；屏障固定交错，不依赖 sleep 猜测调度。 */
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import os from "node:os";
@@ -54,7 +53,6 @@ async function testReaderBeforeWriter(writerKind: "desktop" | "file"): Promise<v
     const before = await writer.loadVersioned();
     reading = reader.loadVersioned();
     await bounded(entered.promise);
-    // 读者已取得旧 config，尚未完成凭据 get。旧实现此时允许 writer 完整提交并删除 journal。
     writing = writer.saveVersioned(targetConfig(before.config), before.revision);
     await bounded(Promise.race([writing, contention.promise]));
     release.resolve();
@@ -123,7 +121,6 @@ async function testWriterBeforeReader(failWrite: boolean): Promise<void> {
     }
     await assert.rejects(fs.access(path.join(fixture.root, CREDENTIAL_TRANSACTION_JOURNAL)), { code: "ENOENT" });
     await assertUnlocked(fixture.root);
-    // 写失败不能污染该实例的队列；后续 CAS 保存仍能获得锁并提交。
     await writer.saveVersioned(targetConfig(snapshot.config), snapshot.revision);
   } finally {
     release.resolve();
@@ -194,7 +191,6 @@ async function testJournalRecovery(side: "before" | "target"): Promise<void> {
     const targetAccount = "settings-tx:recovery:provider:target";
     await fixture.credentials.set(beforeAccount, oldCredential);
     await fixture.credentials.set(targetAccount, newCredential);
-    // 模拟进程在凭据已改写、journal 尚未清理时退出。
     await fixture.credentials.set(account, newCredential);
     if (side === "target") await saveConfigFile(fixture.root, target);
     await fs.writeFile(path.join(fixture.root, CREDENTIAL_TRANSACTION_JOURNAL), JSON.stringify({
@@ -293,7 +289,6 @@ function barrier(): { promise: Promise<void>; resolve: () => void } {
   return { promise, resolve };
 }
 
-/** 只观察真实锁竞争，不替换文件操作或锁语义；无锁旧实现会先完整提交。 */
 function observeLockContention(root: string): { promise: Promise<void>; restore: () => void } {
   const originalOpen = fs.open;
   const originalExec = DatabaseSync.prototype.exec;
@@ -309,8 +304,6 @@ function observeLockContention(root: string): { promise: Promise<void>; restore:
       throw error;
     }
   };
-  // 新文件锁先竞争 SQLite kernel gate；旧协议则在 owner marker 的 open 上竞争。
-  // 两种观察点都只转发原调用，确保同一固定交错可验证修复前后的快照行为。
   DatabaseSync.prototype.exec = function (this: DatabaseSync, sql: string): void {
     try {
       originalExec.call(this, sql);

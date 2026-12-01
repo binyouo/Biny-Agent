@@ -1,4 +1,3 @@
-/** 自动压缩设置分页：触发阈值、保留策略与摘要模型，统一走设置草稿，保存时进入主进程事务。 */
 import { useEffect, useState } from "react";
 import type { DesktopCompactionSettings } from "../../../../protocol.js";
 import { SettingsSwitch } from "./SettingsSwitch.js";
@@ -6,7 +5,6 @@ import { useSettingsDraft } from "./SettingsDraftContext.js";
 import { SettingsModelPicker } from "./SettingsModelPicker.js";
 import { modelPickerGroups } from "./settingsModelPickerData.js";
 
-/** 可留空的数字输入：空文本提交为 undefined（交给后端自动推导），越界值夹取到 [min, max]。行内布局：标签在左、输入在右。 */
 export function OptionalNumberField({
   hint,
   id,
@@ -56,7 +54,6 @@ export function SettingsCompaction(): React.JSX.Element {
   const compaction = draft.compaction;
   const update = (patch: Partial<DesktopCompactionSettings>): void => setCompaction({ ...compaction, ...patch });
 
-  // 阈值滑块以百分比交互，存储为 0.5–0.95 的小数；未配置时按 80% 展示（后端缺省自动推导）。
   const percent = Math.round((compaction.triggerPercent ?? 0.8) * 100);
   const modelChoices = snapshot.models.configured;
   const thresholdProgress = `${((percent - 50) / 45) * 100}%`;

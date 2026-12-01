@@ -1,4 +1,3 @@
-/** Real service methods with synthetic OS adapters: no shell, process, socket or Host runs. */
 import assert from "node:assert/strict";
 import { isUtf8 } from "node:buffer";
 import { PassThrough } from "node:stream";
@@ -21,7 +20,6 @@ assert.deepEqual(imports.map(node => {
 }), ["node:crypto", "node:child_process", "../tools/shell/shell.js", "node:fs/promises",
   "node:net", "node:path", "../tools/search/regexMatcher.js", "../session/store.js", "./managedProcessLogStore.js"],
 "new dependencies require an explicitly reviewed inert adapter");
-// Import declarations are never evaluated. Unknown dynamic imports/requires are forbidden.
 function inspect(node: ts.Node): void {
   if (ts.isCallExpression(node)) {
     assert.notEqual(node.expression.kind, ts.SyntaxKind.ImportKeyword);
@@ -36,7 +34,6 @@ function compile(text: string): string {
   for (const node of tree.statements.filter(ts.isImportDeclaration).reverse()) body = body.slice(0, node.getStart(tree)) + body.slice(node.end);
   return ts.transpileModule(body.replace(/^export /gmu, ""), { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
 }
-// Execute the real log reader/store too; only filesystem and process syscalls are inert.
 const javascript = ["managedProcessLog.ts", "managedProcessLogStore.ts", "ManagedProcessService.ts"]
   .map(name => compile(readFileSync(new URL(`../src/runtime/${name}`, import.meta.url), "utf8"))).join("\n");
 type Service = Pick<ManagedProcessService, "start" | "status" | "stop" | "close">;

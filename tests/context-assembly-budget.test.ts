@@ -6,8 +6,6 @@ import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { projectMessageSentAt } from "../src/agent/modelMessages.js";
 
-// Execute only the actual final assembly statements and three pure cost helpers.
-// Already-assembled inputs avoid importing ContextMemory or its service graph.
 const root = process.env.BINY_ASSEMBLY_SOURCE_ROOT ?? process.cwd();
 const contextPath = process.env.BINY_ASSEMBLY_BASELINE ?? path.join(root, "src/agent/context/ContextMemory.ts");
 const parse = (file: string): ts.SourceFile => ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);

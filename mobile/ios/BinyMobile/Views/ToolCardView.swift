@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// 工具调用卡：标题行显示状态、桌面端同名的工具名与摘要；展开后显示命令输出、diff、参数与结果。
-/// 待批准的授权卡放在折叠区外，与桌面端一致。
 struct ToolCardView: View {
     let tool: TimelineTool
     let model: SessionModel

@@ -1,4 +1,3 @@
-/** 自动化只创建和读取快照；日期详情按真实时刻排序，不执行任务。 */
 import assert from "node:assert/strict";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import os from "node:os";

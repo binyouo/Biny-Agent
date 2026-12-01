@@ -1,10 +1,4 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
-/**
- * 会话命名、目录边界与导入导出的端到端测试。
- *
- * 隔离约定：用 BINY_AGENT_DIR 把全局 agent 目录重定向到临时目录，本测试绝不触碰真实
- * `~/.biny`。新写法参考：先 mkdtemp + realpath（macOS 上 /var 是 symlink），再设环境变量。
- */
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -57,7 +51,6 @@ async function recordConversation(root: string, withAttachment: boolean): Promis
 }
 
 try {
-  // ── 命名：sessionId 自带可读时间戳，目录名 basename-hash8 ──────────────────
   {
     assert.match(createSessionId(), /^\d{8}-\d{6}-\d{3}-[0-9a-f]{8}$/u);
     assert.match(projectStateDirName("/tmp/some/biny"), /^biny-[0-9a-f]{8}$/u);
@@ -66,11 +59,9 @@ try {
     assert.match(projectStateDirName("/tmp/some/.hidden"), /^hidden-[0-9a-f]{8}$/u);
     const longName = `x${"很长的项目名".repeat(30)}`;
     assert.ok(projectStateDirName(longName).length <= 48 + 9);
-    // 同名不同路径靠 hash8 消歧。
     assert.notEqual(projectStateDirName("/tmp/a/biny"), projectStateDirName("/tmp/b/biny"));
   }
 
-  // ── bundle：导出 → 导入另一工作区，事件与附件完整往返 ───────────────────────
   {
     const source = await tempWorkspace("biny-export-ws-");
     const target = await tempWorkspace("biny-import-ws-");
@@ -97,11 +88,11 @@ try {
     await writeFile(bundlePath, exported.content);
     const imported = await importSessionFile(target, bundlePath);
     assert.equal(imported.format, "biny");
-    assert.notEqual(imported.sessionId, sessionId); // 永不复用来源 id
+    assert.notEqual(imported.sessionId, sessionId);
     assert.match(imported.sessionId, /^\d{8}-\d{6}-\d{3}-[0-9a-f]{8}$/u);
     assert.equal(imported.eventCount, 4);
     assert.equal(imported.attachmentsRestored, 1);
-    assert.equal(imported.attachmentsRenamed, 1); // saveAttachment 自带新前缀，必然换路径
+    assert.equal(imported.attachmentsRenamed, 1);
 
     const { events } = await readStoredSessionEvents(target, imported.sessionId);
     const sourceEvents = (await readStoredSessionEvents(source, sessionId)).events;
@@ -111,10 +102,9 @@ try {
     assert.equal(user?.type, "user_message");
     const refs = (user as { attachments?: Array<{ path: string; name: string }> }).attachments;
     assert.ok(refs?.[0]);
-    assert.notEqual(refs[0].path, attachmentPath); // 引用已回填到新路径
+    assert.notEqual(refs[0].path, attachmentPath);
     const restored = await readAttachment(target, refs[0] as never);
     assert.ok(restored);
-    // 落到磁盘的附件字节也读得回来。
     const disk = await readFile(attachmentFilePath(attachmentRoot(target), refs[0].path)!);
     assert.equal(disk.toString(), "hello attachment");
 
@@ -141,7 +131,6 @@ try {
     }
   }
 
-  // ── 外部对话 JSONL：导出再导入，对话事实保持 ───────────────────────────────
   {
     const source = await tempWorkspace("biny-claude-out-");
     const target = await tempWorkspace("biny-claude-in-");
@@ -157,7 +146,7 @@ try {
     assert.deepEqual(lines.map((line) => [line.type, line.message.role]), [
       ["user", "user"],
       ["assistant", "assistant"],
-      ["user", "user"], // tool_result 在外部格式里由 user 角色承载
+      ["user", "user"],
       ["assistant", "assistant"]
     ]);
 
@@ -185,7 +174,6 @@ try {
         .map((part) => [part.toolCallId, part.toolName])), [["call_1", "Read"]]);
   }
 
-  // Claude 的结果块不带工具名；必须按 id 找回，不能依赖结果顺序或最近一次调用。
   {
     const target = await tempWorkspace("biny-claude-tools-");
     await ensureAgentDirs(target);
@@ -218,12 +206,10 @@ try {
     ]);
   }
 
-  // ── 外部 rollout JSONL 导入映射 ───────────────────────────────────────────
   {
     const target = await tempWorkspace("biny-codex-in-");
     await ensureAgentDirs(target);
     const rollout = [
-      // 真实 rollout 首行是 session_meta，探测不能只看首行。
       { timestamp: "2026-08-26T09:59:59.000Z", type: "session_meta", payload: { session_id: "019efa4b-b5b5" } },
       { type: "response_item", timestamp: "2026-08-26T10:00:00.000Z", payload: { type: "message", role: "user", content: [{ type: "input_text", text: "codex 你好" }] } },
       { type: "response_item", payload: { type: "reasoning", summary: [{ type: "summary_text", text: "先想一下" }] } },
@@ -251,7 +237,6 @@ try {
       events[4]?.type === "assistant_message" ? events[4].messageId : undefined);
   }
 
-  // Custom tool input 是原始文本；恰好能解析为 JSON 对象也不能改成 function arguments。
   {
     const target = await tempWorkspace("biny-codex-custom-in-");
     await ensureAgentDirs(target);
@@ -306,7 +291,6 @@ try {
       assert.deepEqual(roundTripEvents.filter((event) => event.type === "tool_call").map((event) => event.args), expectedArgs);
     }
 
-    // CLI 的显式格式入口也走相同转换，且导入绝不修改来源文件。
     const output: string[] = [];
     const log = console.log;
     try {
@@ -324,7 +308,6 @@ try {
     assert.equal(await readFile(sourcePath, "utf8"), raw);
   }
 
-  // ── 格式探测：bundle / 两类外部格式 / 无法识别 ─────────────────────────────
   {
     const target = await tempWorkspace("biny-detect-in-");
     await ensureAgentDirs(target);

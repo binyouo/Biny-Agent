@@ -1,4 +1,3 @@
-/** 原始会话按日期检索的持久化、来源和失败边界。 */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
@@ -21,7 +20,6 @@ const message = (id: string, content: string, extra: Record<string, unknown> = {
 });
 await mkdir(sessionDirectory, { recursive: true });
 try {
-  // 工作事实必须有连续原文引文，计划不能伪装完成。
   await writeFile(file, line(message("m1", "周五计划交报告。2026-09-26已经提交报告。")));
   const facts = new TemporalMemoryIndex(root, {
     extractFacts: async () => [

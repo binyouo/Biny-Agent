@@ -1,4 +1,3 @@
-/** Real loopback HTTP and filesystem aliases; no external service or user data. */
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { mkdtemp, mkdir, writeFile, symlink, rm } from "node:fs/promises";

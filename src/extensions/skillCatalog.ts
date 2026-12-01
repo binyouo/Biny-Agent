@@ -1,9 +1,3 @@
-/**
- * 桌面端 Skill catalog。
- *
- * 这个模块只负责发现和安全读写本机 Skill，不负责把 Skill 注入 Agent prompt。
- * 运行时继续使用 `skills.ts` 的渐进式披露；桌面端和运行时通过同一套目录约定保持一致。
- */
 import { randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
@@ -114,7 +108,6 @@ export async function scanSkillCatalog(options: { homeDir?: string; projectRoots
     try {
       const stat = await fs.lstat(directory);
       if (stat.isSymbolicLink() || !stat.isDirectory()) return undefined;
-      // Project roots append only .agents/skills or .biny/skills to a canonical project.
       if (scope === "project" && (await fs.lstat(path.dirname(directory))).isSymbolicLink()) return undefined;
       return await fs.realpath(directory);
     } catch {
@@ -265,7 +258,6 @@ function buildSkillRoots(homeDir: string, projectRoots: string[], useEnvironment
   };
 
   for (const convention of GLOBAL_SKILL_ROOT_CONVENTIONS) {
-    // 显式 homeDir 保持隔离；默认扫描与 runtime 一样尊重 BINY_AGENT_DIR。
     const directory = convention.relativePath === ".biny/skills"
       ? path.join(globalConfigDir({ env: useEnvironment ? process.env : {}, homeDir }), "skills")
       : path.isAbsolute(convention.relativePath)
@@ -310,7 +302,6 @@ async function scanSkillRoot(root: SkillRoot, allowedDirectories: readonly strin
   let projectParentIsSymlink = false;
   try {
     rootStat = await fs.lstat(root.directory);
-    // Check the sole ancestor below canonical projectRoot before enumerating skills.
     if (root.scope === "project" && rootStat.isDirectory()) {
       projectParentIsSymlink = (await fs.lstat(path.dirname(root.directory))).isSymbolicLink();
     }
@@ -481,7 +472,6 @@ function logicalSkillKey(item: DiscoveredSkill, projectRoots: readonly string[])
 }
 
 function scopeOrder(scope: SkillCatalogScope): number {
-  // 保持既有桌面清单的全局、项目顺序；内置 Skill 作为最低优先级资源列在最后。
   return scope === "global" ? 0 : scope === "project" ? 1 : 2;
 }
 
@@ -491,9 +481,7 @@ async function findSkillMarkdown(directory: string): Promise<string | undefined>
     try {
       const stat = await fs.lstat(candidate);
       if (stat.isFile() && !stat.isSymbolicLink()) return candidate;
-    } catch {
-      // 继续尝试大小写变体。
-    }
+    } catch {}
   }
   return undefined;
 }
@@ -523,9 +511,7 @@ async function listSkillFiles(skillRoot: string): Promise<SkillCatalogFile[]> {
       try {
         const stat = await fs.lstat(target);
         files.push({ path: path.relative(skillRoot, target).split(path.sep).join("/"), name: entry.name, kind: "file", size: stat.size });
-      } catch {
-        // 单个文件消失不影响其他文件展示。
-      }
+      } catch {}
     }
   };
   await visit(skillRoot);

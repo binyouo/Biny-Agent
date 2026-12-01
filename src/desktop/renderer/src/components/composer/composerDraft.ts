@@ -1,4 +1,3 @@
-/** 当前窗口内按会话保留草稿；异步附件写回所属草稿，不受界面切换影响。 */
 import type { DesktopAttachment, DesktopChatPersonalizationOverride } from "../../../../protocol.js";
 import type { PendingAttachment } from "./AttachmentList.js";
 import type { ReferenceDraft, ReferenceDraftTransition } from "./referenceCompletion.js";

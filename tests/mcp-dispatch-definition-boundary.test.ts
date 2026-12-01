@@ -54,8 +54,6 @@ async function createFixture() {
       await changed;
     },
     async atRefreshBoundary(next: McpTool[], invoke: () => Promise<unknown>) {
-      // Schedule invocation after the actual SDK list response has settled, but
-      // before the original refresh installs it. No credential/auth substitute.
       const hook = host as unknown as CatalogHook;
       const list = hook.listAllTools.bind(host);
       let pending: Promise<unknown> | undefined;

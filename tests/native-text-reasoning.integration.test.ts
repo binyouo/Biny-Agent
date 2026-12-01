@@ -1,4 +1,3 @@
-/** CI-only product/SDK integration. Every transport is synthetic; no live endpoint is contacted. */
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { LanguageModelV4, LanguageModelV4CallOptions, LanguageModelV4StreamPart } from "@ai-sdk/provider";
@@ -80,7 +79,6 @@ for (const supplied of [false, true]) {
     settings.model.resolveTextReasoning = () => { throw new Error("An absent override must not resolve"); };
     await generateNativeText(settings.model, messages, { maxOutputTokens: 128, ...(supplied ? { reasoning: undefined } : {}) });
     assert.deepEqual(requests[0]!.thinking, { type: "enabled", budget_tokens: 4096 });
-    // 4224 includes the SDK's thinking budget, not a proven visible-text cap violation or actual spend.
     assert.equal(requests[0]!.max_tokens, 4224);
   });
 }

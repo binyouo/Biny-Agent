@@ -1,4 +1,3 @@
-/** 已保存的聊天展示偏好；旧配置沿用原来的展示方式，不修改模型请求。 */
 import { createContext, useContext } from "react";
 import type { ChatResponseSettings } from "../../../config/schema.js";
 

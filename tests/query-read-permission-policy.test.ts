@@ -1,4 +1,3 @@
-/** Pure permission regression: no resource or log contents are read. */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";

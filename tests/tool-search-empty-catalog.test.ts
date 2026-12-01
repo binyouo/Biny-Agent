@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** An empty eligible inventory has a deterministic no-match result. */
 import assert from "node:assert/strict";
 import { mkdtemp, } from "node:fs/promises";
 import os from "node:os";

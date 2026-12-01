@@ -18,7 +18,6 @@ for (const packaged of [false, true]) {
       await mkdir(workspace);
       const receipt = path.join(root, "started.json");
       const entry = path.join(root, "probe.cjs");
-      // Node 代替 Electron 可执行文件；仍由生产启动函数创建真实子进程。
       await writeFile(entry, `require("node:fs").writeFileSync(${JSON.stringify(receipt)}, JSON.stringify({ cwd: process.cwd(), args: process.argv.slice(2) }));`);
       let launch = spawnRuntimeHostProcess;
       if (packaged) {
@@ -28,7 +27,6 @@ for (const packaged of [false, true]) {
         await build({ entryPoints: ["src/runtime/host/lifecycle.ts"], outfile: module,
           bundle: true, platform: "node", format: "esm", packages: "external" });
         launch = (await import(pathToFileURL(module).href) as typeof import("../src/runtime/host/lifecycle.js")).spawnRuntimeHostProcess;
-        // 模块已加载后保留其 archive URL，但将 archive 变成文件，重现 OS 无法 chdir 的边界。
         await rename(archive, `${archive}.unpacked`);
         await writeFile(archive, "archive fixture");
       }

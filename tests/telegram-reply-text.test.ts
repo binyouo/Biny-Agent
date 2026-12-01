@@ -5,8 +5,6 @@ import path from "node:path";
 import test from "node:test";
 import ts from "typescript";
 
-// Read and extract only the real reply function. Never import the CLI or create
-// TelegramBotApi: photo/message methods below only record in-memory calls.
 const filename = path.join(process.cwd(), "src/cli/commands/telegram.ts");
 const source = await readFile(filename, "utf8");
 const tree = ts.createSourceFile(filename, source, ts.ScriptTarget.Latest, true);
@@ -85,10 +83,7 @@ for (const owner of [false, true]) {
     };
     return { attempted, delivered, messages, run: (output: string) => reply(api, chatId, output, signal, owner ? 42 : undefined, threadId) };
   }
-  // The runner also needs an outer process watchdog: VM initialization timeout
-  // does not bound asynchronous calls after the function has been extracted.
   const add = (name: string, body: () => Promise<void>) => test(`${route}: ${name}`, { timeout: 5_000 }, body);
-  // Model a definite pre-upload local rejection, not uncertain network delivery.
   const rejectFirst = async (index: number) => { if (index === 0) throw new Error("local image rejected before upload"); };
   const rejectAll = async () => { throw new Error("local image rejected before upload"); };
 

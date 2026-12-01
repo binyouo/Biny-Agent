@@ -1,4 +1,3 @@
-/** Source-extracted projection plus inert synthetic JSDOM/Readability; no product/browser/network execution. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -121,8 +120,6 @@ function snapshot(node: Node): PlainNode {
 }
 
 for (const highlighted of [false, true]) test(`actual Readability root serializer retains PRE (${highlighted ? "highlighted" : "plain"})`, () => {
-  // Local synthetic markup only. Default about:blank, scripts disabled and subresource loading disabled.
-  // No fromURL/fromFile, resource option, script, external URL, browser or product-module import.
   const code = 'if ready:\n    print("a  b")\n\n\n    value = "10\u00a0kg"';
   const markup = highlighted ? '<span>if</span> ready:\n    <span>print</span>("a  b")\n\n\n    value = "10&nbsp;kg"' : code;
   const prose = "Documentation explains the ordinary example and its useful application. ".repeat(15);

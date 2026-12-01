@@ -1,9 +1,3 @@
-/**
- * 扩展状态汇总与文本报告。
- *
- * `/status`、`/mcp`、`/skills`、`/plugins` 输出的都是这里生成的文本。纯格式化，不去连接
- * MCP、不加载技能，状态由调用方采集后传入。
- */
 import type { McpServerStatus } from "./mcp.js";
 import type { SkillDefinition } from "./skills.js";
 import type { SubagentDefinition } from "./agents.js";
@@ -102,7 +96,6 @@ function formatMcpReport(servers: McpServerStatus[]): string {
   return lines.join("\n");
 }
 
-/** /subagent agents 的独立列表输出（CLI 与 TUI 共用）。 */
 export function formatSubagentAgentList(definitions: readonly SubagentDefinition[]): string {
   if (!definitions.length) return "No named subagent definitions. Add markdown files (frontmatter: name/description/tools/model) under .biny/agents or ~/.config/biny/agents.";
   return definitions.map((definition) => {
@@ -123,7 +116,6 @@ function formatSubagentAgents(agents: SubagentDefinition[]): string[] {
 }
 
 function formatSkillReport(skills: SkillDefinition[]): string {
-  // 空态只描述成功加载的结果，避免失败路径里的 Skill 名称看起来像已加载项。
   if (!skills.length) return "Skills\n  No skills loaded.";
   const names = [...new Set(skills.map((skill) => skill.name))].sort((left, right) => left.localeCompare(right));
   return ["Skills", `  ${names.join(", ")}`].join("\n");

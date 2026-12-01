@@ -1,6 +1,5 @@
 import Foundation
 
-/// 主机时间线里工具参数和结果的形状随工具变化；用通用 JSON 值保存，展示时再按需读取字段。
 enum JSONValue: Codable, Hashable {
     case null
     case bool(Bool)
@@ -56,7 +55,6 @@ enum JSONValue: Codable, Hashable {
         return nil
     }
 
-    /// Foundation 对象形式，用于交给 WKWebView 的 callAsyncJavaScript 参数。
     var foundationValue: Any {
         switch self {
         case .null: return NSNull()
@@ -68,7 +66,6 @@ enum JSONValue: Codable, Hashable {
         }
     }
 
-    /// 便于展示的文本：字符串原样返回，其余格式化为缩进 JSON。
     var displayText: String {
         if case .string(let value) = self { return value }
         let encoder = JSONEncoder()

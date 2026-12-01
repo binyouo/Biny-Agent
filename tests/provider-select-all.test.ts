@@ -1,8 +1,3 @@
-/**
- * 「全选」的写入契约：整份服务商目录在一次设置事务里启用，且只提交会被持久化的字段。
- * 目录声明的上下文/输出额度只用于运行时解析与展示，不进入写入事务，
- * 否则一个上游声明（例如 943,718 输出）就会让整批启用被入参校验拒绝。
- */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { after, test } from "node:test";
@@ -56,7 +51,6 @@ const { ProviderSettings } = await import("../src/desktop/renderer/src/component
 const { SettingsDraftProvider } = await import("../src/desktop/renderer/src/components/settings/SettingsDraftProvider.js");
 const { useSettingsDraft } = await import("../src/desktop/renderer/src/components/settings/SettingsDraftContext.js");
 
-/** 聚合目录里真实出现过的额度形状：窗口 1,048,576、输出 943,718（超过旧的 384,000 上限）。 */
 function catalogEntries(): ModelCatalogEntry[] {
   return Array.from({ length: catalogModelCount }, (_unused, index) => ({
     id: `vendor/model-${String(index)}`,
@@ -113,7 +107,6 @@ async function harness() {
       stageSettingsCredential: async () => { throw new Error("Unexpected credential staging"); },
       releaseSettingsCredentials: async () => {},
       saveSettings: async (_projectId: string, input: DesktopSettingsSaveInput): Promise<DesktopSettingsSaveResult> => {
-        // 与主进程一致：写入前先过设置入参校验，被拒绝就按失败返回。
         const parsed = settingsSaveInputSchema.safeParse(input);
         if (!parsed.success) {
           rejections.push(parsed.error.issues.slice(0, 6)

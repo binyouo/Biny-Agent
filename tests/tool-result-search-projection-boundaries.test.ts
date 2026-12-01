@@ -8,8 +8,6 @@ import type { AgentMessage, AgentToolResultMessage } from "../src/agent/core/typ
 import { serializeToolResult } from "../src/session/toolResultArchive.js";
 import { createSearchFilesTool, type SearchFilesMatch } from "../src/tools/search/searchFiles.js";
 
-// The existing 12 KiB cap accounts for serialized match records, not the array
-// punctuation, pagination fields, projection metadata, or archive envelope.
 const matchBudgetBytes = 12 * 1024;
 type ProjectedSearch = {
   matches: SearchFilesMatch[];
@@ -147,8 +145,6 @@ const atLimit = await projection(result([exact]));
 assert.deepEqual(atLimit.matches, [exact]);
 assert.equal(atLimit.matchesTruncated, undefined);
 
-// Preserve the existing first-occurrence fallback when mandatory identity alone
-// cannot fit. Do not cut a path or silently discard that occurrence.
 const oversizedIdentity = { ...exact, path: exact.path + "😀", before: [{ line: 0, text: "optional" }], after: [{ line: 2, text: "optional" }] };
 const overLimit = await projection(result([oversizedIdentity, match(3)]));
 assert.equal(overLimit.matches.length, 1);

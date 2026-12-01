@@ -28,7 +28,6 @@ async function main(): Promise<void> {
   }
 }
 
-/** 不是 git 仓库时能力就是不可用，不伪造一个半吊子实现。 */
 async function testNonGitWorkspaceHasNoCheckpoints(): Promise<void> {
   const plain = await mkdtemp(path.join(os.tmpdir(), "biny-checkpoint-plain-"));
   try {
@@ -47,14 +46,12 @@ async function testRestoresEditsAndPreservesNewFiles(workspaceRoot: string): Pro
   assert.notEqual(store, undefined);
   const checkpoint = await store!.create("before edit");
 
-  // agent 干了两件事：改坏一个文件，又新建一个文件。
   await writeFile(path.join(workspaceRoot, "keep.txt"), "broken\n");
   await writeFile(path.join(workspaceRoot, "added.txt"), "new work\n");
 
   const summary = await store!.restore(checkpoint.id);
   assert.equal(await readFile(path.join(workspaceRoot, "keep.txt"), "utf8"), "original\n", "edited file must go back");
   assert.deepEqual(summary.movedAside, ["added.txt"]);
-  // 新增文件被移走而不是删除：撤销本身也必须可逆。
   const trashed = path.join(workspaceRoot, summary.trashDirectory ?? "", "added.txt");
   assert.equal(await readFile(trashed, "utf8"), "new work\n");
   await assert.rejects(readFile(path.join(workspaceRoot, "added.txt"), "utf8"));
@@ -63,7 +60,6 @@ async function testRestoresEditsAndPreservesNewFiles(workspaceRoot: string): Pro
   await assert.rejects(store!.restore("does-not-exist"), /No such checkpoint/);
 }
 
-/** 建快照和恢复都不能动用户的暂存区、HEAD 和分支历史。 */
 async function testDoesNotTouchUserGitState(workspaceRoot: string): Promise<void> {
   await writeFile(path.join(workspaceRoot, "staged.txt"), "staged content\n");
   await run("git", ["add", "staged.txt"], { cwd: workspaceRoot });
@@ -79,12 +75,10 @@ async function testDoesNotTouchUserGitState(workspaceRoot: string): Promise<void
   assert.equal((await run("git", ["rev-parse", "HEAD"], { cwd: workspaceRoot })).stdout.trim(), headBefore, "HEAD must not move");
   assert.equal((await run("git", ["log", "--oneline"], { cwd: workspaceRoot })).stdout.trim(), logBefore, "history must be unchanged");
   assert.equal((await run("git", ["diff", "--cached", "--name-only"], { cwd: workspaceRoot })).stdout.trim(), stagedBefore, "the staging area must be left alone");
-  // 快照提交挂在 refs/biny 下，git log 看不到它们。
   const refs = (await run("git", ["for-each-ref", "--format=%(refname)", "refs/biny/checkpoints"], { cwd: workspaceRoot })).stdout;
   assert.equal(refs.includes(checkpoint.id), true);
 }
 
-/** 被 .gitignore 忽略的文件不进快照，恢复时也不该被碰。 */
 async function testIgnoredFilesAreUntouched(workspaceRoot: string): Promise<void> {
   await writeFile(path.join(workspaceRoot, ".gitignore"), "ignored/\n");
   await mkdir(path.join(workspaceRoot, "ignored"), { recursive: true });
@@ -101,7 +95,6 @@ async function testIgnoredFilesAreUntouched(workspaceRoot: string): Promise<void
   assert.equal(summary.movedAside.includes("ignored/local.txt"), false);
 }
 
-/** 已跟踪文件即使后来命中 ignore，立即恢复快照也不能把它当成新增文件。 */
 async function testTrackedFileIgnoredAfterCommitIsPreserved(workspaceRoot: string): Promise<void> {
   await writeFile(path.join(workspaceRoot, "tracked-then-ignored.txt"), "already here\n");
   await run("git", ["add", "tracked-then-ignored.txt"], { cwd: workspaceRoot });
@@ -119,7 +112,6 @@ async function testTrackedFileIgnoredAfterCommitIsPreserved(workspaceRoot: strin
   assert.equal((await run("git", ["diff", "--cached", "--raw"], { cwd: workspaceRoot })).stdout, stagedBefore);
 }
 
-/** Git 的默认转义与逐行分割不能正确表示中文、空格和换行文件名。 */
 async function testUnusualFileNamesAreMovedAside(workspaceRoot: string): Promise<void> {
   const store = await CheckpointStore.open(workspaceRoot);
   assert.ok(store);
@@ -136,7 +128,6 @@ async function testUnusualFileNamesAreMovedAside(workspaceRoot: string): Promise
   }
 }
 
-/** 暂存区里仍有路径但工作区文件已消失时，不能声称已经移动该文件。 */
 async function testMissingStagedFileIsNotReportedAsMoved(workspaceRoot: string): Promise<void> {
   const store = await CheckpointStore.open(workspaceRoot);
   assert.ok(store);
@@ -152,7 +143,6 @@ async function testMissingStagedFileIsNotReportedAsMoved(workspaceRoot: string):
   assert.equal((await run("git", ["diff", "--cached", "--raw"], { cwd: workspaceRoot })).stdout, stagedBefore);
 }
 
-/** 临时 index 必须能解析真实 index 的 sharedindex 引用。 */
 async function testSplitIndexCheckpoint(): Promise<void> {
   const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "biny-checkpoint-split-"));
   try {

@@ -1,4 +1,3 @@
-/** 真实原生链路 smoke 使用合成图像，不读取用户屏幕、不申请权限。 */
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";

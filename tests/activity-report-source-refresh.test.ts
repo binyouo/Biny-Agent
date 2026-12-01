@@ -1,4 +1,3 @@
-/** 日报经真实 SQLite/REST 读取完整应用时长，并在分析来源变化后重建缓存。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";

@@ -1,5 +1,4 @@
 import { readyHostClient } from "./helpers/readyHostClient.js";
-/** Production client and JSONL decoder, deterministic in-memory transport only. */
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import net from "node:net";
@@ -78,7 +77,6 @@ class MemorySocket extends EventEmitter {
   }
 }
 async function fixture(context: TestContext, initial = summaries(snapshot("primary", 1)), nextEpoch = "epoch-a") {
-  // Disable the real reconnect/handshake clocks. Public calls drive reconnect explicitly.
   context.mock.timers.enable({ apis: ["setTimeout"] });
   const sockets: MemorySocket[] = [];
   context.mock.method(net, "createConnection", () => {
@@ -219,7 +217,6 @@ for (const epoch of ["epoch-a", "epoch-b"]) {
   });
 }
 
-
 test("continuous hot-session events do not starve untouched additions, updates, pruning or registry metadata", async (context) => {
   const { client, socket } = await fixture(context, summaries(snapshot("primary", 1), snapshot("pruned", 1)));
   for (let revision = 2; revision <= 8; revision += 1) {
@@ -316,7 +313,7 @@ test("a list response resolved before close does not commit in its later promise
   const list = client.listRuntimeSessions();
   socket.deliver(reply(await socket.next("session.list"), summaries(snapshot("primary", 9), snapshot("late", 9))));
   const closing = client.close();
-  const returned = await list; // The underlying response already settled, so preserve success rather than replay/reject.
+  const returned = await list;
   await closing;
   assert.equal(client.getSnapshot().revision, 1);
   assert.equal(returned[0]!.snapshot.revision, 1);
@@ -419,7 +416,6 @@ test("writer backpressure conservatively protects queued-period observations wit
   socket.writeResult = true;
   socket.emit("drain");
   const request = await socket.next("session.list");
-  // The Host sampled after the event, but the cursorless reply cannot prove that fact to the client.
   socket.deliver(reply(request, summaries(snapshot("primary", 3), snapshot("quiet", 3))));
   const returned = await list;
   assert.equal(returned.find((entry) => entry.sessionId === "primary")!.snapshot.revision, 2,

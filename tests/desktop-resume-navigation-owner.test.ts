@@ -41,9 +41,6 @@ function requestFrame(callback: FrameRequestCallback): number {
 }
 function cancelFrame(id: number): void { frameHost?.cancel(id); }
 
-// Mount the complete production App and its own views/hooks. Only IPC, native
-// DOM facilities, assets and the dependency ESM entry resolution are adapted.
-// The callbacks below are the real App subscriptions, not extracted handlers.
 async function fixture(t: TestContext) {
   const resources: { dom?: JSDOM; root?: Root; React?: typeof import("react"); imports?: ReturnType<typeof registerHooks> } = {};
   const restore: Array<() => void> = [];
@@ -64,8 +61,6 @@ async function fixture(t: TestContext) {
     const errors: unknown[] = [];
     try {
       if (resources.React) await resources.React.act(async () => {
-        // Resolving one save can start the next queued save and its refresh.
-        // Drain all admitted gates before restoring the process-global fixture.
         for (let index = 0; index < switches.length; index += 1) {
           const item = switches[index]!;
           item.gate.resolve(info(item.alias, item.thinking));
@@ -97,7 +92,6 @@ async function fixture(t: TestContext) {
     Object.defineProperty(target, key, { configurable: true, writable: true, value });
   };
   resources.imports = registerHooks({
-    // Use the same published ESM distributions selected by the renderer bundler.
     resolve(specifier, context, next) {
       if (specifier === "@xterm/xterm") return next("@xterm/xterm/lib/xterm.mjs", context);
       if (specifier === "@xterm/addon-fit") return next("@xterm/addon-fit/lib/addon-fit.mjs", context);
@@ -216,8 +210,6 @@ async function fixture(t: TestContext) {
     text: () => document.body.textContent ?? ""
   };
 }
-
-
 
 type Outcome = "receipt" | "absent" | "error";
 const outcomes: Outcome[] = ["receipt", "absent", "error"];

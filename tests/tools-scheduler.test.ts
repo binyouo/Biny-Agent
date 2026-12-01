@@ -231,7 +231,6 @@ async function testAsyncSettlementReleasesCapacityBeforeCallerResumes(fail: bool
   });
   let third: Promise<string | Error> | undefined;
   const scheduleThird = () => {
-    // A caller must be able to reuse capacity as soon as its task settles.
     third = scheduler.schedule({
       accesses: ToolAccesses.none(),
       start: async () => {

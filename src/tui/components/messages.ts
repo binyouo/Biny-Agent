@@ -1,10 +1,3 @@
-/**
- * Transcript 条目组件。
- *
- * 每种条目对应一个终端组件：用户消息保留背景卡片，工具使用紧凑状态行，
- * assistant 正文和 thinking 走 Markdown 渲染，通知和错误是单行文本。
- * 组件只负责展示，内容由 `TranscriptView` 从 reducer 状态同步进来。
- */
 import { Box, Container, Markdown, Spacer, Text, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { classifyDiffLines } from "../../utils/diffLines.js";
 import { markdownTheme, theme } from "../theme/index.js";
@@ -20,13 +13,11 @@ import type {
   TranscriptItem
 } from "../types.js";
 
-/** 条目组件的公共契约：能按条目更新自己。 */
 export interface TranscriptItemComponent extends Container {
   readonly itemId: string;
   update(item: TranscriptItem): void;
 }
 
-/** 用户消息：整宽背景卡片，上下各一行同色留白，内容缩进一格。 */
 export class UserMessageComponent extends Container implements TranscriptItemComponent {
   readonly itemId: string;
   private readonly body: Markdown;
@@ -71,7 +62,6 @@ export class UserMessageComponent extends Container implements TranscriptItemCom
   }
 }
 
-/** Assistant 正文：不加背景，缩进一格，走完整 Markdown。 */
 export class AssistantMessageComponent extends Container implements TranscriptItemComponent {
   readonly itemId: string;
   private readonly body: Markdown;
@@ -90,7 +80,6 @@ export class AssistantMessageComponent extends Container implements TranscriptIt
   }
 }
 
-/** Thinking：只显示状态和耗时，原始 reasoning 不进入 TUI 主界面。 */
 export class ThinkingComponent extends Container implements TranscriptItemComponent {
   readonly itemId: string;
   private readonly header: Text;
@@ -115,7 +104,6 @@ export class ThinkingComponent extends Container implements TranscriptItemCompon
     if (item.kind !== "reasoning") return;
     this.item = item;
     this.header.setText(thinkingHeader(item));
-    // reasoning 增量只用于让状态行进入进行中状态；原文保留在 Session，不在这里渲染。
     this.body.setText(reasoningBody());
   }
 }
@@ -134,7 +122,6 @@ function thinkingHeader(item: ReasoningTranscriptItem): string {
   return theme.fg("thinkingText", `${marker}${theme.italic(thinkingHeaderLabel(item, running))}`);
 }
 
-/** 工具前的公开说明：作为活动摘要显示，不占用 assistant 正文语义。 */
 export class ActivitySummaryComponent extends Container implements TranscriptItemComponent {
   readonly itemId: string;
   private readonly text: Text;
@@ -154,7 +141,6 @@ export class ActivitySummaryComponent extends Container implements TranscriptIte
   }
 }
 
-/** 工具调用默认只显示摘要，详情由用户主动展开。 */
 export class ToolExecutionComponent extends Container implements TranscriptItemComponent {
   readonly itemId: string;
   private item: ToolTranscriptItem;
@@ -193,7 +179,6 @@ export class ToolExecutionComponent extends Container implements TranscriptItemC
   override render(width: number): string[] {
     const safeWidth = Math.max(1, Math.floor(width));
     const item = this.item;
-    // 运行中的耗时随时钟变化；其余行只在内容、布局或主题改变时重算。
     if (item.status !== "running" && this.rendered?.width === safeWidth) return this.rendered.lines;
     const marker = toolStatusMarker(item.status);
     const { verb, rest } = splitToolTitle(sanitizeTerminalText(item.title));
@@ -204,7 +189,6 @@ export class ToolExecutionComponent extends Container implements TranscriptItemC
     const suffix = [stats, duration].filter(Boolean).join(" · ");
     const title = theme.fg(toolStatusToken(item.status), marker)
       + theme.fg("toolTitle", theme.bold(verb)) + theme.fg("accent", rest);
-    // 窄终端先保留动作标题，再按空间容纳完整统计，不能让长目标挤掉全部结果。
     const titleWidth = suffix && visibleWidth(suffix) + 8 <= safeWidth
       ? safeWidth - visibleWidth(suffix) - 2 : safeWidth;
     const left = truncateToWidth(title, titleWidth, "…");
@@ -242,7 +226,6 @@ function toolResultStats(item: ToolTranscriptItem): string {
   return stats.join(" · ");
 }
 
-/** 按终端实际行数限额；外部控制字符不能移动光标或注入框架光标标记。 */
 function toolDetailLines(source: string, width: number, limit: number, token: Parameters<typeof theme.fg>[0]): string[] {
   const text = sanitizeTerminalText(source.slice(0, 16_000)).replaceAll("\t", "    ").trimEnd();
   if (!text) return [];
@@ -255,7 +238,6 @@ function toolDetailLines(source: string, width: number, limit: number, token: Pa
   ));
 }
 
-/** 标题首词是动作，加粗展示；其余部分是操作目标。 */
 export function splitToolTitle(title: string): { verb: string; rest: string } {
   const boundary = title.indexOf(" ");
   if (boundary <= 0) return { verb: title, rest: "" };
@@ -292,7 +274,6 @@ function toolStatusToken(status: ToolTranscriptStatus): "success" | "error" | "a
   return "muted";
 }
 
-/** 系统通知和错误：单行文本，按语气着色。 */
 export class NoticeComponent extends Container implements TranscriptItemComponent {
   readonly itemId: string;
   private readonly text: Text;

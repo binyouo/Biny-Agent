@@ -6,7 +6,6 @@ export interface ImportedMessageIdentity {
   slotId: string;
 }
 
-/** A new linear identity namespace for one imported conversation. */
 export function createImportedMessageIdentity(): () => ImportedMessageIdentity {
   let parentMessageId: string | undefined;
   return () => {

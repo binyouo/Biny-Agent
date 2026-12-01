@@ -1,4 +1,3 @@
-/** Runtime 引用保留公开身份与工具定义，不复制执行参数或私有 payload。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";

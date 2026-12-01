@@ -1,4 +1,3 @@
-/** A latched bridge failure is terminal even when its message is empty. */
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";

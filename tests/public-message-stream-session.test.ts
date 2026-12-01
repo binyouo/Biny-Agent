@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** 真正的 AgentSession 流式入口：跨工具步、延迟尾部及中断后重试均使用独立过滤状态。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdtemp, } from "node:fs/promises";
@@ -21,7 +20,6 @@ async function withAgent(model: AgentModel, run: (agent: AgentSession, getToolEx
   const recorder = new SessionRecorder(root);
   const tools = new ToolRegistry();
   let toolExecutionCount = 0;
-  // A unique name keeps editing-tool routing from replacing the test stub with the real Read tool.
   tools.registerBuiltinTool({
     name: "TestRead", description: "Read a test value", risk: "read",
     parameters: { type: "object", properties: {}, additionalProperties: false },

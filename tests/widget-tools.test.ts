@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createToolRegistry } from "../src/tools/registry.js";
 
-// Given a normal workspace, When the model requests a widget, Then the same
-// validated artifact is returned without filesystem or command side effects.
 test("内置可视化工具提供指南与完整交互产物，拒绝空内容和过量输入", async () => {
   const registry = createToolRegistry({ workspaceRoot: process.cwd(), ignore: [] });
   const renderer = registry.listEntries().find(entry => entry.tool.name === "WidgetRenderer")?.tool;

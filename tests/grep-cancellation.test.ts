@@ -1,4 +1,3 @@
-/** Benign regex semantics plus deterministic hostile worker lifecycle boundaries. */
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { access, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
@@ -212,7 +211,6 @@ class FakeWorker extends EventEmitter {
   async terminate(): Promise<number> { this.terminateCalls += 1; return await (FakeWorker.termination ?? 0); }
 }
 
-// Only the worker boundary is replaced. No expensive crafted regex runs on the Host.
 test("host stays responsive; abort/error/exit/deadline settle once and release worker slots", async (t) => {
   const original = workerThreads.Worker;
   workerThreads.Worker = FakeWorker as unknown as typeof workerThreads.Worker;

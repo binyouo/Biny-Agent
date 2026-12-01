@@ -37,7 +37,6 @@ async function temporary(memory: LocalMemory, content: string, expiresAt?: strin
   return result.entry;
 }
 
-/** Pause at the real async boundary after expiry selection and before its write transaction. */
 function beforeExpiryCommit(storage: MemoryStorage, interleave: () => Promise<void>): void {
   const original = storage.archiveEntries.bind(storage);
   let pending = true;
@@ -75,7 +74,6 @@ await isolated(async (memory, reader, _root, maintenance, storage) => {
   assert.deepEqual(new Set(archived.map((entry) => entry.originalId)), new Set([unused.id, customTtl.entry!.id, explicitExpired.id]));
   assert.equal(maintenance.maintenanceStatus().lastRun?.archivedExpired, 3);
   const unusedArchive = archived.find((entry) => entry.originalId === unused.id)!;
-  // Recall after the archive committed cannot retroactively undo a completed expiry.
   await reader.recordRecallUsage([unused.id], { now });
   assert.equal((await reader.getEntry(unusedArchive.id))?.accessCount, 0);
   await reader.recordRecallUsage([unusedArchive.id], { now });

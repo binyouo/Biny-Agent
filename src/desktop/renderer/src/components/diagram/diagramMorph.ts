@@ -1,4 +1,3 @@
-/** 在同一个 SVG root 中更新图表；稳定节点从旧几何位置过渡到新布局。 */
 const DURATION_MS = 200;
 const EASING = "cubic-bezier(0.33, 1, 0.68, 1)";
 const activeMorphs = new WeakMap<SVGSVGElement, () => void>();
@@ -42,7 +41,7 @@ export function updateDiagramSvg(host: HTMLElement, svg: string): void {
     try {
       const box = (child as SVGGraphicsElement).getBBox();
       previous.set(key, { x: box.x + box.width / 2, y: box.y + box.height / 2, points: numbers(child.getAttribute("points")) });
-    } catch { /* 无几何接口的环境直接更新静态输出。 */ }
+    } catch {}
   }
   const oldViewBox = numbers(current.getAttribute("viewBox"));
   const newViewBox = numbers(parsed.getAttribute("viewBox"));
@@ -74,7 +73,7 @@ export function updateDiagramSvg(host: HTMLElement, svg: string): void {
       const x = old.x - box.x - box.width / 2;
       const y = old.y - box.y - box.height / 2;
       if (Math.abs(x) > .5 || Math.abs(y) > .5) animations.push(child.animate([{ transform: `translate(${x}px, ${y}px)` }, { transform: "none" }], { duration: DURATION_MS, easing: EASING }));
-    } catch { /* 不可测量节点保持新布局。 */ }
+    } catch {}
   }
   let frame = 0;
   const start = view.performance.now();

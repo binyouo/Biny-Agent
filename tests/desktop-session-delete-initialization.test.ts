@@ -1,4 +1,3 @@
-/** Real Manager/ProjectService/Recorder; gate only initialization's data-root I/O. */
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { mkdtemp, mkdir, readFile, stat, rm } from "node:fs/promises";
@@ -38,7 +37,6 @@ async function fixture(t: TestContext, passive = false) {
     entered();
     return gate;
   });
-  // Public entry creates the real initialization entry; no private maps or fake runtime.
   const pending = (passive ? manager.toolCatalog(project.id) : manager.preparePrompt(project.id)).then(
     () => "completed",
     error => error
@@ -136,7 +134,6 @@ test("batch deletion preserves pending project's history and still deletes unrel
   await assert.rejects(stat(recorder.filePath), { code: "ENOENT" });
 });
 test("deletion resumes normally after an existing passive initialization finds no Host", async t => {
-  // toolCatalog's allowSpawn=false path does not start a Host or bind a socket.
   const h = await fixture(t, true);
   await h.recorder.close();
   const target = { projectId: h.project.id, sessionId: h.recorder.sessionId };

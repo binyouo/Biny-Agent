@@ -1,4 +1,3 @@
-/** 工作区右侧工具按钮的提示与可访问名称。 */
 import React from "react";
 import { Tooltip } from "@astryxdesign/core/Tooltip";
 

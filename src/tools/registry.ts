@@ -1,11 +1,5 @@
 import type { BrowserAutomationEndpoint } from "./browser.js";
 import { codeModeNestedToolNames } from "../agent/codeMode.js";
-/**
- * 工具注册表模块。
- *
- * 内置文件、搜索和命令工具会在这里集中注册，agent loop 通过名称查找并执行工具。注册表也保留
- * 工具来源信息让内置、MCP、skill、plugin 和 subagent 工具复用同一调用路径。
- */
 import type { ToolDefinition } from "./definition.js";
 import type { JsonSchema } from "./schema.js";
 import type { SandboxConfig, WebCookiesConfig, WebFetchConfig, WebSearchConfig } from "../config/schema.js";
@@ -27,7 +21,6 @@ import type { ToolModelSelectionState } from "../llm/toolModelRequest.js";
 import type { ToolModelCandidate } from "../llm/toolModel.js";
 import type { ManagedProcessService } from "../runtime/ManagedProcessService.js";
 
-/** Explicit host-owned read contracts, never inferred from extension metadata. */
 export type HostReadQuery = "TaskStatus" | "PlanStatus" | "ProcessStatus" | "read_skill_resource";
 const hostReadQueryContracts: Record<HostReadQuery, { source: ToolSource; capability: string }> = {
   TaskStatus: { source: "subagent", capability: "subagent.workspace" },
@@ -45,7 +38,6 @@ const reviewedBuiltinReads = new Set(["Read", "Glob", "Grep",
   "WebSearch", "WebFetch", "BrowserRead", "BrowserReadDom", "BrowserListEnvironments", "ChromeRelayStatus", "ChromeRelayListTabs", "ChromeRelayRead",
   "WidgetReadme", "read_checkpoint_evidence"]);
 
-/** Shared by discovery and execution. Serialized/tool-supplied hints grant no authority. */
 export function isCodeModeReadTool(entry: RegisteredTool): boolean {
   if (reviewedBuiltinReads.has(entry.tool.name)) return entry.source === "builtin";
   const authority = hostReadQueryRegistrations.get(entry);
@@ -81,7 +73,6 @@ export class ToolRegistry {
   private readonly registrations = new WeakSet<RegisteredTool>();
 
   register(tool: Tool, source: ToolSource = "builtin"): void {
-    // source 只记录注册来源；权限、session 和调度仍由统一 coordinator 处理。
     if (this.tools.has(tool.name)) {
       throw new Error(`Tool already registered: ${tool.name}`);
     }
@@ -90,7 +81,6 @@ export class ToolRegistry {
     this.registrations.add(entry);
   }
 
-  /** Host assembly only. Plugin/MCP/user registration never calls this route. */
   registerHostReadQuery(tool: Tool, identity: HostReadQuery): void {
     const contract = hostReadQueryContracts[identity];
     if (!Object.hasOwn(hostReadQueryContracts, identity) || tool.name !== identity || tool.risk !== "read" || tool.capability !== contract.capability) {
@@ -122,7 +112,6 @@ export class ToolRegistry {
     this.register(tool, "subagent");
   }
 
-  /** MCP tools/list_changed 之类的动态刷新需要先移除旧注册；对进行中的调用无影响。 */
   unregister(name: string): boolean {
     const entry = this.tools.get(name);
     if (entry) this.registrations.delete(entry);
@@ -162,7 +151,6 @@ export class ToolRegistry {
     }));
   }
 
-  /** Registration identity changes even when the same tool object is registered again. */
   hasRegistration(entry: RegisteredTool): boolean {
     return this.registrations.has(entry);
   }
@@ -185,7 +173,6 @@ export function createToolRegistry(
   executionScope?: import("./shell/runCommand.js").RunCommandToolOptions["executionScope"],
   rtkEnabled?: () => boolean | Promise<boolean>
 ): ToolRegistry {
-  // 这里集中注册内置工具；外部扩展在 CommandRuntime 装配完成后追加到同一 registry。
   const registry = new ToolRegistry();
   for (const tool of createBrowserRelayTools(undefined, context)) registry.register(tool);
   registry.register(createToolSearchTool(() => registry.listEntries(), getToolSearchModels, getToolModelSelectionState));
@@ -201,7 +188,6 @@ export function createToolRegistry(
     registry.registerHostReadQuery(createProcessStatusTool(managedProcessService), "ProcessStatus");
     registry.register(createKillShellTool(managedProcessService));
   }
-  // WebSearch 的实现依赖 Desktop 浏览器；没有执行端时不注册一个调用必然失败的工具。
   if (browser) registry.register(createWebSearchTool(webSearchConfig, webCookiesConfig, browser));
   if (browser || webFetchConfig?.enabled !== false) registry.register(createWebFetchTool(webFetchConfig, webCookiesConfig, { browser, visibleBrowsing: webSearchConfig?.visibleBrowsing }));
   return registry;

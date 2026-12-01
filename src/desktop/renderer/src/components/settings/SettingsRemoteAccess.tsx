@@ -51,7 +51,6 @@ export function SettingsRemoteAccess({ active }: { active: boolean }): React.JSX
     return () => { mounted.current = false; unsubscribe(); };
   }, [active]);
 
-  // 二维码只依赖中继注册状态；页面操作进行中或出错时不撤下已显示的二维码。
   const pairingUrl = status?.state === "connected" ? status.pairingUrl : undefined;
   useEffect(() => {
     let cancelled = false;

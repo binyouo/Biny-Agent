@@ -15,7 +15,6 @@ function context(loadedSkills: string[]): ContextStatus {
     compaction: { summaryPresent: false, compactedMessages: 0 }, budget: { maxTokens: 1000, usedTokens: 0, omitted: [], autoCompacted: false }, memoryEnabled: false };
 }
 
-
 for (const [version, templateBody] of [
   ["legacy", body],
   ["current", body.replace(" Remember to use absolute paths when accessing files in the skill directory.", "")]
@@ -135,7 +134,6 @@ test("nested resource loads and repeated context updates stay in their own live 
   assert.deepEqual(buildSessionTimeline(versions(), retry)[0]?.skills, []);
 });
 
-
 test("only canonical old archive envelopes retain proven Skill loads", () => {
   const archivePath = `.biny/tool-results/tool-result-${"a".repeat(64)}.json`;
   const large = body.replace("Draw images.", "x".repeat(40000));
@@ -222,7 +220,6 @@ test("a later zero-tool selection does not inherit the previous turn's actual lo
   }
 });
 
-
 test("intermediate assistant tool-call steps do not invent a second legacy answer version", () => {
   const events: SessionEvent[] = [
     { type: "user_message", messageId: "user", content: "draw" },
@@ -245,9 +242,7 @@ test("intermediate assistant tool-call steps do not invent a second legacy answe
   assert.deepEqual(buildSessionTimeline(withRetry, [])[0]?.skills, [], "true runless answer-version ambiguity remains unknown");
 });
 
-
 test("the historical complete Skill instruction record remains load evidence, not bare instructions", () => {
-  // Exact September producer shape; the coordinator adds summary fields by spreading objects.
   const historical = { skill: "image-gen", scope: "builtin", path: "bundled-skills/image-gen/SKILL.md", instructions: "Generate the requested image.",
     resourceRoot: "/app/bundled-skills/image-gen", resources: [{ path: "scripts/generate.py", kind: "script", size: 123 }, { path: "references/guide.md", kind: "reference", size: 0 }, { path: "assets/sample.png", kind: "asset", size: 10 }, { path: "notes.txt", kind: "file", size: 4 }] };
   for (const tool of ["Skill", "skill_call"]) {
@@ -278,7 +273,6 @@ test("the historical complete Skill instruction record remains load evidence, no
   ];
   assert.deepEqual(buildSessionTimeline(history, [])[0]?.skills, ["image-gen"]);
 });
-
 
 test("the known old archive failure envelope preserves one complete retained Skill record", () => {
   const retained = { skill: "image-gen", scope: "builtin", path: "bundled-skills/image-gen/SKILL.md", instructions: "x".repeat(40000),

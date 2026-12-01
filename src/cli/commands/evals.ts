@@ -1,9 +1,3 @@
-/**
- * Eval 命令模块。
- *
- * `biny eval run` 跑一遍内置评测集并落一份报告；`biny eval compare` 对照两份报告。
- * 报告是 JSON，因为它的用途是被对照而不是被阅读。
- */
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { compareReports, formatComparison, runEvalSuite } from "../../evals/runner.js";

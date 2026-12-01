@@ -66,7 +66,6 @@ test("client rejects a wrong connect code and reports remote disconnects to pend
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
   const relay = await relayWithHost(t, hostCode, async () => { await held; return {}; });
-  // 中继按路由 token 区分主机；用主机 token 路由、但持有错误 HMAC 密钥的客户端必须在握手阶段失败。
   const wrong = generateConnectCode();
   const { routingToken } = await import("../src/remote/crypto.js");
   const hostToken = await routingToken(hostCode);

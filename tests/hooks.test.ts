@@ -42,7 +42,6 @@ async function testFiltersByToolAndExtension(workspaceRoot: string): Promise<voi
   assert.deepEqual(neither, []);
 }
 
-/** 阻止是钩子存在的意义；失败必须能被上层识别出来，而不是静默通过。 */
 async function testFailureIsReportedForBlocking(workspaceRoot: string): Promise<void> {
   const runner = new HookRunner(workspaceRoot, hooks({
     beforeTool: [{ command: "echo 'protected file' >&2; exit 3", tools: [], extensions: [], timeoutMs: 30_000 }]
@@ -52,7 +51,6 @@ async function testFailureIsReportedForBlocking(workspaceRoot: string): Promise<
   assert.equal(outcome?.output.includes("protected file"), true);
 }
 
-/** 钩子拿不到触发上下文就写不出有针对性的命令。 */
 async function testHookSeesTriggerContext(workspaceRoot: string): Promise<void> {
   const runner = new HookRunner(workspaceRoot, hooks({
     afterTool: [{ command: 'printf "%s|%s" "$BINY_HOOK_TOOL" "$BINY_HOOK_PATH"', tools: [], extensions: [], timeoutMs: 30_000 }]
@@ -61,7 +59,6 @@ async function testHookSeesTriggerContext(workspaceRoot: string): Promise<void> 
   assert.equal(outcome?.output, "Edit|src/deep/file.ts");
 }
 
-/** 配置了却因为命令不存在而静默通过，比明确报错危险得多。 */
 async function testMissingCommandCountsAsFailure(workspaceRoot: string): Promise<void> {
   const runner = new HookRunner(workspaceRoot, hooks({
     beforeTool: [{ command: "definitely-not-a-real-command-xyz", tools: [], extensions: [], timeoutMs: 30_000 }]

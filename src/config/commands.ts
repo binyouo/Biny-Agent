@@ -70,7 +70,6 @@ export async function executeConfigurationCommand(store: AgentConfigStore, actio
   }
 }
 
-/** Mask explicitly referenced MCP credentials before selecting a public setting path. */
 function redactConfigurationOutput(config: AgentConfig): unknown {
   const safe = structuredClone(config);
   for (const server of Object.values(safe.extensions.mcp)) {

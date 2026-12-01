@@ -1,4 +1,3 @@
-/** 模型事实必须跟随实际访问路径，缺失数据与用户覆盖都不能被静态目录伪装。 */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { lookupModelMetadata } from "../src/ai/modelMetadata.js";

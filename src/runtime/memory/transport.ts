@@ -75,7 +75,6 @@ export async function serveMemoryOwner(root: string, configRoot: string, owner: 
           throw new Error("Invalid memory request.");
         }
         const controller = new AbortController();
-        // 维护任务归 owner；客户端退出只取消本次检索/推理，不取消全局维护。
         const maintenance = ["sleep.run", "embedding.rebuild", "embedding.download", "embedding.remove", "maintain"].includes(input.action);
         const disconnect = () => { if (!res.writableEnded && !maintenance) controller.abort(); };
         res.once("close", disconnect);
@@ -116,7 +115,6 @@ export async function serveMemoryOwner(root: string, configRoot: string, owner: 
         closing = true;
         if (idleTimer) clearInterval(idleTimer);
         const closed = closeServer(server);
-        // 收回模型任务后关闭残余连接；任一清理失败不阻止其余资源释放。
         const ownerResult = await Promise.allSettled([owner.close()]);
         server.closeAllConnections();
         const results = [...ownerResult, ...await Promise.allSettled([closed, removeRegistration(registration), lock.close()])];
@@ -237,7 +235,6 @@ async function spawnMemoryOwner(root: string, configRoot: string): Promise<HostR
   const entryPath = path.join(path.dirname(currentFile), `../memoryProcess${currentFile.endsWith(".ts") ? ".ts" : ".js"}`);
   const plan = runtimeHostLaunchPlan(path.join(root, ".memory-owner"), {
     workspaceRoot: root, configDir: configRoot, entryPath, lifecycleMode: "service",
-    // Desktop 打包会合并模块，复用应用入口以保留真实入口与加密凭据能力。
     electronAppPath: process.versions.electron === undefined ? undefined : desktopApplicationLaunch(configRoot).appPath
   });
   const args = plan.args.map(arg => arg === "--biny-runtime-host" ? "--biny-memory-owner" : arg);
@@ -248,7 +245,6 @@ async function spawnMemoryOwner(root: string, configRoot: string): Promise<HostR
   const deadline = Date.now() + 15_000;
   while (Date.now() < deadline) {
     const registered = await readRegistration(memoryOwnerPaths(root));
-    // 多客户端同时启动时，败选候选退出，所有客户端接入胜出的同一 owner。
     if (registered && isProcessAlive(registered.pid)) return registered;
     if (failure) throw failure;
     await new Promise<void>(resolve => setTimeout(resolve, 25));

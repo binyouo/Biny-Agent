@@ -1,4 +1,3 @@
-/** @ 补全只替换光标所在引用词，保留草稿两侧与中文输入法事件。 */
 import assert from "node:assert/strict";
 import { findReferenceCompletion, insertDraftReference, referenceKeyAction, referenceKindLabel, referenceResultSubtitle,
   suggestReferenceKinds } from "../src/desktop/renderer/src/components/composer/referenceCompletion.js";
@@ -27,7 +26,6 @@ assert.equal(referenceResultSubtitle({ kind: "date", label: "今天", uri: "biny
   "2026-09-25 → 2026-09-26（结束日不含） · Asia/Shanghai");
 assert.equal(referenceKeyAction({ key: "Enter", isComposing: true, keyCode: 229, shiftKey: false }, true, true, 2), "native");
 assert.equal(referenceKeyAction({ key: "Enter", isComposing: false, keyCode: 13, shiftKey: false }, false, true, 2), "choose");
-// 0 匹配时不吞掉 Enter，用户可直接发送含普通 @ 文本（如 @ts-expect-error）的消息。
 assert.equal(referenceKeyAction({ key: "Enter", isComposing: false, keyCode: 13, shiftKey: false }, false, true, 0), "native");
 assert.equal(referenceKeyAction({ key: "ArrowDown", isComposing: false, keyCode: 40, shiftKey: true }, false, true, 2), "native");
 assert.equal(referenceKeyAction({ key: "ArrowUp", isComposing: false, keyCode: 38, shiftKey: false, metaKey: true }, false, true, 2), "native");

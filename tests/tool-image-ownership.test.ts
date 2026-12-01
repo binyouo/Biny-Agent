@@ -15,8 +15,6 @@ import type { Tool, ToolExecutionContext } from "../src/tools/types.js";
 const image = { type: "image" as const, mimeType: "image/png", data: Buffer.alloc(1024 * 1024, 65).toString("base64") };
 type Entry = "plugin" | "direct";
 
-// Synthetic MCP tool, real coordinator/scheduler/permissions/recorder. The bytes
-// exercise ownership and budget accounting, not PNG decoding or a live desktop.
 async function fixture(run?: (context: ToolExecutionContext) => Promise<unknown>) {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-tool-image-owner-"));
   await ensureAgentDirs(root);

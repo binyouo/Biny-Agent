@@ -1,9 +1,3 @@
-/**
- * Provider 模型目录存储。
- *
- * 文件只保存可公开的模型元数据和 HTTP 校验信息，不保存 API key、OAuth token、Cookie 或
- * Authorization header。写入使用进程内串行、跨进程锁和同目录原子替换。
- */
 import { randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -14,7 +8,6 @@ import { globalModelsStorePath } from "../config/paths.js";
 
 export interface ModelsStoreEntry {
   models: ModelCatalogEntry[];
-  /** 目录来源的隔离键；旧版 alias 缓存缺省，不能把其 HTTP validators 当成当前来源的事实。 */
   sourceKey?: string;
   checkedAt?: number;
   lastModified?: number;
@@ -28,24 +21,16 @@ export interface ModelsStore {
   delete(providerId: string): Promise<void>;
 }
 
-/**
- * 同一主机可以挂多个不同网关路径，缓存必须按实际目录地址隔离；否则一个连接刷新后会
- * 把另一个连接的模型列表覆盖掉。哈希只用于文件键，不保存地址或凭据本身。
- */
 export function modelCatalogCacheKey(providerId: string, config: ProviderConfig): string {
   const endpoint = normalizeCatalogEndpoint(config.modelsEndpoint?.trim() ?? (config.baseUrl ?? "").trim().replace(/\/+$/u, ""));
   let hash = 2166136261;
-  // 未显式配置协议时保留独立身份：默认值由可扩展 Provider 定义决定，存储层不猜测。
   for (const character of JSON.stringify([config.type, config.protocol ?? null, endpoint])) {
     hash ^= character.codePointAt(0) ?? 0;
     hash = Math.imul(hash, 16777619);
   }
-  // v1 丢失路径大小写，v2 未区分协议，v3 仍可能把未知 vision 缓存为 false。
-  // v4 保留 type/protocol/端点隔离，旧目录及 validators 不准入，但不删除原数据。
   return `${providerId}::v4::${(hash >>> 0).toString(16).padStart(8, "0")}`;
 }
 
-/** Preserve resource-sensitive spelling; URL serialization would also rewrite paths and ports. */
 function normalizeCatalogEndpoint(endpoint: string): string {
   const match = /^(https?):\/\/([^/\\?#]*)([\s\S]*)$/iu.exec(endpoint);
   if (!match) return endpoint;
@@ -53,7 +38,6 @@ function normalizeCatalogEndpoint(endpoint: string): string {
   const hostStart = authority.lastIndexOf("@") + 1;
   const userInfo = authority.slice(0, hostStart);
   const hostAndPort = authority.slice(hostStart);
-  // Keep nonstandard bracketed authorities unchanged rather than guessing a host boundary.
   const bracketEnd = hostAndPort.startsWith("[") ? hostAndPort.indexOf("]") : -1;
   if (hostAndPort.startsWith("[") && bracketEnd === -1) return endpoint;
   const portStart = bracketEnd === -1 ? hostAndPort.indexOf(":") : bracketEnd + 1;
@@ -72,7 +56,6 @@ export async function readProviderCatalog(
   );
   if (scoped) return scoped;
   if (cacheKey === providerId) return undefined;
-  // 仅恢复带当前来源证明的 alias 镜像；不把旧的未知来源目录迁移成当前事实。
   return catalogForSource(await store.read(providerId).catch(() => undefined), cacheKey, false);
 }
 
@@ -83,7 +66,6 @@ function catalogForSource(
 ): ModelsStoreEntry | undefined {
   if (!entry) return undefined;
   if (entry.sourceKey !== undefined) return entry.sourceKey === cacheKey ? entry : undefined;
-  // 当前精确隔离键已证明来源；无来源 alias 不能证明协议，保留在文件但不准入。
   if (exactScopedKey) return { ...entry, sourceKey: cacheKey };
   return undefined;
 }
@@ -132,7 +114,6 @@ const modelSchema = z.object({
 const maxStoredEtagLength = 1_024;
 
 function cacheableEtag(etag: string | undefined): string | undefined {
-  // Validators are opaque: omit oversized metadata rather than changing its identity.
   return etag !== undefined && etag.length <= maxStoredEtagLength ? etag : undefined;
 }
 
@@ -145,7 +126,6 @@ const entrySchema = z.object({
 });
 
 const fileSchema = z.object({
-  // v1 没有档位来源，曾把 ID 推断持久化成权威 map；直接失效可避免旧缓存继续覆盖模型事实。
   version: z.literal(2),
   providers: z.record(z.string(), entrySchema)
 });
@@ -190,7 +170,6 @@ export class FileModelsStore implements ModelsStore {
   }
 
   async readMany(providerIds: readonly string[]): Promise<Map<string, ModelsStoreEntry>> {
-    // 一个设置快照会读取所有 provider；批量读避免对同一文件重复 JSON.parse + Zod 校验。
     const data = await readStoreFile(this.filePath);
     return new Map(providerIds.flatMap((providerId) => {
       const entry = data.providers[providerId];
@@ -240,7 +219,6 @@ export async function restoreProviderCatalogs(
     return providerIds.flatMap((providerId) => {
       const provider = providers?.[providerId];
       const scoped = provider ? modelCatalogCacheKey(providerId, provider) : providerId;
-      // 无 provider 配置的旧调用方仍按 alias 读取；有配置时不得跨已知来源复用镜像。
       const entry = provider
         ? catalogForSource(entries.get(scoped), scoped, scoped !== providerId)
           ?? catalogForSource(entries.get(providerId), scoped, false)

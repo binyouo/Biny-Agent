@@ -1,4 +1,3 @@
-/* 设置导航、分段控件与偏好列表。表面和操作色来自全局主题。 */
 .settings-search {
   flex: none;
   margin: 0 10px 10px;
@@ -25,8 +24,6 @@
 .settings-search-results button strong { font-size: calc(13px * var(--font-scale, 1)); font-weight: 500; }
 .settings-search-results button:focus-visible, .settings-search button:focus-visible { outline: 1px solid var(--st-field-ring); outline-offset: -2px; }
 
-/* 底栏说明与状态同行展示，只保留一行，超出时先省略说明。 */
-
 .settings-preferences { min-width: 0; margin: 0; padding: 0; border: 0; }
 .settings-row-group { min-width: 0; overflow: hidden; border: 0; border-radius: var(--st-radius); background: var(--st-card); }
 .desktop-settings-dialog .settings-modal .settings-form-group > .settings-switch-row { padding-inline: 0; }
@@ -37,7 +34,6 @@
 .settings-row-copy { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .settings-row-copy :is(strong, label) { display: block; color: var(--text); font-size: calc(13px * var(--font-scale, 1)); font-weight: 400; }
 .settings-row-copy p { margin: 4px 0 0; color: var(--text-secondary); font-size: calc(12px * var(--font-scale, 1)); line-height: 1.5; }
-/* 偏好页字段与 .settings-field 同一组 token；.settings-sections 内已由控件规则覆盖。 */
 .settings-preferences :is(select, input[type="number"]) {
   max-width: 100%;
   min-height: var(--st-control-h);
@@ -55,7 +51,6 @@
 .settings-preferences .font-size-input { width: 72px; text-align: center; }
 .settings-preferences .font-size-unit { color: var(--text-tertiary); font-size: calc(12px * var(--font-scale, 1)); }
 
-/* 分段控件的几何与配色由 settings-controls 层提供；这里只管 label/input 的交互结构。 */
 .settings-segmented label { position: relative; display: flex; min-width: 0; cursor: pointer; }
 .settings-segmented input { position: absolute; width: 1px; height: 1px; margin: -1px; clip-path: inset(50%); overflow: hidden; }
 .settings-segmented label > span { display: grid; place-items: center; white-space: nowrap; }
@@ -126,7 +121,6 @@
 .desktop-settings-dialog .settings-modal .settings-sections > details:not([open]) { display: block; }
 .desktop-settings-dialog .settings-modal .settings-sections > details > summary { padding-block: 0; }
 .desktop-settings-dialog .settings-modal .settings-sections > section > .settings-switch-row { padding-inline: 0; }
-/* 只含一个开关行的卡片按单行分组排版：内边距交给开关行，高度与行组里的单行一致。 */
 .desktop-settings-dialog .settings-modal .settings-sections > section:has(> .settings-switch-row:only-child) { padding: 0; }
 .desktop-settings-dialog .settings-modal .settings-sections > section > .settings-switch-row:only-child { padding: var(--st-row-padding); }
 .desktop-settings-dialog .settings-modal .settings-page-footer .settings-footer-actions > button { min-width: 76px; border-radius: var(--st-action-radius); }
@@ -262,7 +256,6 @@
   .about-link-button:active { transform: none; }
 }
 
-/* 导入页的内容卡片与逐项结果。 */
 .settings-import { display: grid; gap: var(--st-stack-gap); align-content: start; min-width: 0; }
 .settings-import > section { display: grid; gap: 12px; min-width: 0; }
 .import-section-note, .import-empty { margin: 0; color: var(--text-secondary); font-size: calc(12px * var(--font-scale, 1)); line-height: 1.6; }
@@ -325,8 +318,6 @@
   .import-card-row:not(.import-source-row) > .settings-row-copy { flex-basis: 180px; }
 }
 
-/* 卡片内节奏与通用卡片一致（--st-card-gap）；label+select 为一组、描述紧贴控件、
-   底部 ACP 行用分隔线独立，不再用统一大间距平铺。 */
 .settings-subagent-select-field { display: flex; min-width: 0; flex-direction: column; gap: 6px; }
 .settings-subagent-select-field > label { color: var(--text); font-size: calc(13px * var(--font-scale, 1)); font-weight: 500; }
 .settings-preferences .settings-subagent-select { width: 100%; min-width: 0; flex: 1 1 auto; }
@@ -341,5 +332,4 @@
   gap: 8px;
 }
 
-/* 设置内的原生复选框与开关同用墨色。 */
 .desktop-settings-dialog .settings-modal input[type="checkbox"]:not(.settings-switch) { accent-color: var(--st-primary); }

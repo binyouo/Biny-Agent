@@ -1,4 +1,3 @@
-/** Inert log facade only: no files, processes, runtime services or user configuration. */
 import assert from "node:assert/strict";
 import { constants, promises as fs } from "node:fs";
 import { mock, test } from "node:test";

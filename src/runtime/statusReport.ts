@@ -1,10 +1,3 @@
-/**
- * 统一格式化 `/status` 输出。
- *
- * 这里消费 AgentSession 提供的结构化快照，不读取配置中的具体模型名称，也不触发
- * 远程目录刷新。上下文窗口和输入预算明确分开，避免把扣除预留后的可用输入上限误报成
- * provider 的原始窗口。
- */
 import type { AgentSessionInfo } from "../agent/AgentSession.js";
 import type { ContextStatus } from "../agent/context/types.js";
 import { readReportedCacheRates, type UsageSummary } from "../session/metadata.js";

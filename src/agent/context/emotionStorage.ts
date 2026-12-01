@@ -1,9 +1,3 @@
-/**
- * Agent 情绪的本地 Markdown 存储。
- *
- * 只保存当前 base/context 快照，不维护历史曲线。frontmatter 使用固定的单行字段，trigger
- * 放在正文中，便于人工查看，也保持情绪文件结构稳定。
- */
 import { promises as fs } from "node:fs";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
@@ -83,14 +77,12 @@ export class EmotionStorage {
     try {
       return parseEmotionDocument(await fs.readFile(filePath, "utf8"), fallbackEnergy, requireEnergy);
     } catch {
-      // 情绪是表达层的可选状态，缺失或损坏都应降级到默认情绪，不阻断主回合。
       return undefined;
     }
   }
 
   private async writeState(filePath: string, state: EmotionState, includeEnergy = true, signal?: AbortSignal): Promise<void> {
     const document = renderEmotionDocument(state, includeEnergy);
-    // Never replace a readable snapshot with a document our own reader rejects.
     if (!parseEmotionDocument(document, DEFAULT_EMOTION_STATE.energy, includeEnergy)) {
       throw new Error("Invalid emotion state: mood must be nonempty and numeric/time fields must be valid.");
     }
@@ -105,7 +97,6 @@ export class EmotionStorage {
       await handle.sync();
       await handle.close();
       handle = undefined;
-      // Rename admission is the commit boundary; cancellation cannot undo an admitted rename.
       signal?.throwIfAborted();
       await fs.rename(temporary, filePath);
     } finally {

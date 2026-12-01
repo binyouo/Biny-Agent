@@ -1,4 +1,3 @@
-/** 报告失败仍结算当前摘要请求；存储和生成均为内存替身，不启动模型或数据库。 */
 import assert from "node:assert/strict";
 import { ThreadBriefService } from "../src/session/threadBriefService.js";
 import type { ThreadBriefStore } from "../src/session/threadBriefStore.js";
@@ -49,7 +48,6 @@ for (const mode of ["store", "change", "clock", "stringify", "normal", "abort", 
     }
   };
   const first = observe(service.enqueue("A", true));
-  // Attach immediately: a broken baseline must not create an unhandled rejection in this fixture.
   const drainPromise = internals.draining!;
   const drain = observe(drainPromise);
   const secondPromise = service.enqueue("B", true);
@@ -60,7 +58,6 @@ for (const mode of ["store", "change", "clock", "stringify", "normal", "abort", 
   gate.release();
   if (mode === "close") await closing;
   else await secondPromise;
-  // B's completion proves queue progress; no timers or waiting on a potentially orphaned A.
   await drainPromise.catch(() => undefined);
   await Promise.resolve();
   if (mode !== "close") await service.close();

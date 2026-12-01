@@ -14,7 +14,6 @@ await test("creating cron during a repeated hour persists a future fire across r
   let authority = await RuntimeEventAuthority.open(root, { reconcileSessions: false });
   let store = await AutomationStore.open(root, authority);
   try {
-    // Verify create, persisted nextFireAt, and due-fire admission against the selected timezone.
     const record = store.create({ name: "Fold fixture", triggerType: "cron", schedule: { cron: "* * * * *" }, executionTemplate: { prompt: "Synthetic fixture" } });
     assert.equal(record.nextFireAt, "2025-11-02T07:00:00.000Z");
     assert.equal(record.schedule.timezone, "America/New_York");

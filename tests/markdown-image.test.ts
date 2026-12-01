@@ -1,4 +1,3 @@
-/** 图片公开 DOM 契约；视觉及真实剪贴板权限由人工验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import React, { act } from "react";

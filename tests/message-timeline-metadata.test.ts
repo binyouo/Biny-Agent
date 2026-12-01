@@ -1,4 +1,3 @@
-/** 历史 metadata 投影按事件数线性扫描，且不扩大到本次未展示的消息。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildSessionTimeline, createSessionTimelineProjector } from "../src/desktop/renderer/src/sessionTimeline.js";
@@ -46,7 +45,6 @@ for (const incremental of [false, true]) {
       const small = countEventTypeReads(16, incremental, versioned);
       const large = countEventTypeReads(64, incremental, versioned);
       context.diagnostic(`event type reads: ${String(small)} -> ${String(large)}`);
-      // 四倍输入最多允许五倍读取；逐 user 重扫会接近十六倍，不依赖机器时钟。
       assert.ok(large <= small * 5, `event type reads grew from ${String(small)} to ${String(large)}`);
     });
   }
@@ -229,7 +227,6 @@ test("live dedupe truncates metadata with the historical prefix and keeps increm
   assert.deepEqual(persisted[0]?.capabilitySelection, selection("After live cutoff"));
 });
 
-// 累计结果和手选输入使用不同上限；历史投影不能丢掉超过 512 个工具的合法结果。
 test("timeline preserves cumulative tools beyond the manual selection limit", () => {
   const cumulative = { tools: Array.from({ length: 520 }, (_, index) => `tool_${index}`), skills: [] };
   assert.equal(agentCapabilitySelectionSchema.safeParse(cumulative).success, false, "the manual input limit remains enforced");

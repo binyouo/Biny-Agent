@@ -106,11 +106,9 @@ for (const window of ["persist", "proxy"] as const) {
         const c = observe(commands.execute({ action: "browser.env.update", id: selectedId, input: {
           name: "Final", proxy: { mode: "fixed_servers", proxyRules: "http://synthetic.invalid:8080" }
         } }));
-        // Drain promise jobs without releasing the real filesystem/proxy gate.
         await nextTurn();
         const admittedBeforeRelease = updateAdmissions;
         if (window === "proxy") {
-          // Existing environments must remain usable while this creation is pending.
           const independent = observe(commands.execute({ action: "browser.env.update", id: other.id, input: system("Other confirmed") }));
           let guard: ReturnType<typeof setTimeout> | undefined;
           try {

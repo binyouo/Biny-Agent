@@ -1,4 +1,3 @@
-/** 项目与任务共享的重命名对话框。 */
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@astryxdesign/core/Button";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";

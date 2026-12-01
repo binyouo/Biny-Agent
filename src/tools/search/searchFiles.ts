@@ -1,9 +1,3 @@
-/**
- * 工作区文本搜索工具。
- *
- * Grep 支持字面量或正则、路径与 glob 过滤、上下文和结果分页；文件内容按行流式读取，
- * 不会因为大文件只搜索到固定字节前缀。命中行附带可直接交给 Edit 的 Hashline 锚点。
- */
 import path from "node:path";
 import { z } from "zod";
 import { scanWorkspaceFiles } from "../../workspace/scanner.js";
@@ -33,7 +27,6 @@ export interface SearchContextLine {
 export interface SearchFilesMatch {
   path: string;
   line: number;
-  /** One-based original UTF-16 column; casing-generated marks belong to their source letter. */
   column: number;
   anchor: string;
   text: string;
@@ -203,7 +196,6 @@ export function createSearchFilesTool(context: ToolContext): Tool<SearchFilesArg
                 };
                 const verified = await visitBoundUtf8Lines(resolveWorkspacePath(context.workspaceRoot, file, context.ignore), (line, lineNumber) => {
                   const hit = hits.get(lineNumber);
-                  // ripgrep removes one initial UTF-8 BOM; preserve raw text and Edit anchors.
                   const bomOffset = hit && lineNumber === 1 && line.startsWith("\uFEFF") ? 1 : 0;
                   if (hit && hit.text !== line.slice(bomOffset)) throw new Error("File changed after the native search.");
                   return visitLine(line, lineNumber, hit ? hit.column - 1 + bomOffset : undefined);
@@ -238,7 +230,6 @@ export function createSearchFilesTool(context: ToolContext): Tool<SearchFilesArg
   };
 }
 
-
 function fileInScope(relativePath: string, relativeRoot: string, glob: string | undefined): boolean {
   const normalized = relativePath.split(path.sep).join("/");
   const inRoot = relativeRoot === "." || normalized === relativeRoot || normalized.startsWith(`${relativeRoot}/`);
@@ -247,6 +238,5 @@ function fileInScope(relativePath: string, relativeRoot: string, glob: string | 
 
 function directoryInScope(relativePath: string, relativeRoot: string): boolean {
   const normalized = relativePath.split(path.sep).join("/");
-  // Walk from the workspace root as before, including ancestors of file or missing scopes.
   return normalized === relativeRoot || normalized.startsWith(`${relativeRoot}/`) || relativeRoot.startsWith(`${normalized}/`);
 }

@@ -1,6 +1,5 @@
 import { AgentMemoryClient } from "../src/runtime/memory/client.js";
 import { testModel } from "./helpers/model.js";
-/** Extraction consumes canonical conversation text, not host-injected reference material. */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { Socket } from "node:net";
@@ -14,7 +13,6 @@ import type { LocalMemory as LocalMemoryType } from "../src/agent/context/LocalM
 import type { MemoryEntry } from "../src/agent/context/memoryTypes.js";
 import type { EmbeddingModelRuntime } from "../src/llm/embedding/types.js";
 
-// Isolate paths and network before importing any production module.
 const suiteRoot = await mkdtemp(path.join(os.tmpdir(), "biny-memory-canonical-source-"));
 const previousAgentDir = process.env.BINY_AGENT_DIR;
 const previousZone = process.env.TZ;
@@ -56,7 +54,6 @@ try {
         await Promise.allSettled(pendingRun ? [pendingRun] : []);
         if (agent) await agent.close(); else await recorder?.close();
       })();
-      // A timeout must not cache an empty close while async setup is still creating owners.
       const cleanup = async (): Promise<void> => { await bodyFinished.promise; await close(); };
       t.after(cleanup);
       try {
@@ -110,8 +107,6 @@ try {
             })();
           }
         });
-        // Substitute only the model-loading boundary. Both AgentSession availability
-        // and the real MemoryEmbeddingService cleanup lookup use this same runtime.
         let embedCalls = 0;
         const runtime = availableEmbedding(() => { embedCalls += 1; });
         const runtimeFactory = t.mock.method(AgentMemoryClient.prototype, "embeddingRuntime", async () => runtime);

@@ -1,4 +1,3 @@
-/** History contributes automatic choices only, never pins explicit user tool lists. */
 import type { SessionEvent } from "../session/recorder.js";
 import { resolvedCapabilitySelectionSchema } from "./capabilitySelection.js";
 
@@ -30,8 +29,6 @@ function selectionMetadata(events: readonly SessionEvent[], active: ReadonlySet<
       if (!selections.has(event.messageId)) selections.set(event.messageId, {});
     }
   }
-  // Merge metadata in event order: an unrelated later patch must not erase selection,
-  // while an explicit override must not resurrect an earlier automatic selection.
   for (const event of events) {
     if ((event.type !== "user_message" && event.type !== "message_metadata") || !event.messageId) continue;
     const metadata = selections.get(event.messageId);

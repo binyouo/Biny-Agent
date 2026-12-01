@@ -1,8 +1,3 @@
-/**
- * 技能目录与 Agent runtime 共用的 Skill 根目录约定。
- *
- * `engines` 只描述目录归属；真正的文件安全校验仍由各自的读取模块负责。
- */
 import os from "node:os";
 import path from "node:path";
 import { BINY_AGENT_DIR_ENV, DEFAULT_CONFIG_DIR, globalConfigDir } from "../config/paths.js";
@@ -15,7 +10,6 @@ export interface SkillRootConvention {
   relativePath: string;
   engines: readonly SkillRootEngine[];
   source: SkillRootSource;
-  /** 全局 `.agents/skills` 是用户显式管理的入口，可保留指向其他 Skill 根的软链。 */
   allowExternalSymlinks?: boolean;
 }
 
@@ -34,13 +28,6 @@ export const GLOBAL_SKILL_ROOT_CONVENTIONS: readonly SkillRootConvention[] = [
 
 export const DEFAULT_PROJECT_SKILL_PATHS = PROJECT_SKILL_ROOT_CONVENTIONS.map(({ relativePath }) => relativePath);
 
-/**
- * 返回 Skill 根的跨 scope 优先级；数值越小越优先。
- *
- * 项目 Skill 必须覆盖全局 Skill。全局配置目录不是 home 下的
- * `.biny/skills`，因此需要先按实际解析后的路径识别它。
- * 省略 homeDir 时尊重环境配置；显式传入时与 defaultGlobalSkillRoots 一样保持隔离。
- */
 export function skillRootPrecedence(scope: SkillRootScope, configuredPath: string, homeDir?: string): number {
   if (scope === "builtin") return 300;
   const conventions = scope === "project" ? PROJECT_SKILL_ROOT_CONVENTIONS : GLOBAL_SKILL_ROOT_CONVENTIONS;

@@ -1,4 +1,3 @@
-/** Only synthetic data; render the production component and complete stylesheet cascade. */
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { memoryPolicySchema } from "../../../src/personalization/index.js";
@@ -23,7 +22,6 @@ const stats = {
 const page = async (offset: number, limit: number) => ({ revision: 1, entries: [], total: 0, offset, limit });
 const unused = async (): Promise<never> => { throw new Error("No external services in the renderer fixture"); };
 let loads = 0;
-// Stable callbacks avoid turning a policy edit into an unrelated reload effect.
 const props: Parameters<typeof SettingsMemory>[0] = {
   models: [], embeddingModels: [], workspaceAvailable: true, sessionRunning: false,
   onLoadStats: async () => {

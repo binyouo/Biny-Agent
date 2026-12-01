@@ -1,8 +1,3 @@
-/**
- * 远程客户端连接：经中继与主机 Biny 握手，之后只收发加密的 remoteRequestSchema 请求。
- * 只依赖 WebSocket 与 WebCrypto，桌面客户端窗口和后续移动端外壳共用；不自动重连、不重发请求，
- * 断线后由界面重新连接并读取会话确认结果。
- */
 import type { RemotePairing } from "./address.js";
 import type { RemoteDeviceInfo, RemoteRequest, RemoteView } from "./api.js";
 import { beginRemoteHandshake, routingToken, type RemoteCipher } from "./crypto.js";
@@ -11,25 +6,20 @@ import type { TimelineTurn } from "../desktop/renderer/src/sessionTimeline.js";
 type WithoutId<T> = T extends unknown ? Omit<T, "id"> : never;
 export type RemoteRequestInput = WithoutId<RemoteRequest>;
 export interface RemoteUpdate { view: RemoteView; event?: string }
-/** 主机按桌面端同一投影推送的当前回合；同 id 的回合整体替换。 */
 export interface RemoteTurnUpdate { sessionId: string; turn: TimelineTurn }
-/** 「电脑」面板的画面推送：一帧画面，或画面会话结束及原因。 */
 export type RemoteScreenPush = { t: "screen"; seq: number; [key: string]: unknown } | { t: "screen.end"; reason: string };
 
 export interface RemoteHostConnection {
-  /** 主机在登记设备后返回的名称；未登记设备时为空。 */
   readonly hostName?: string;
   request<T>(input: RemoteRequestInput): Promise<T>;
   onUpdate(listener: (update: RemoteUpdate) => void): () => void;
   onTurn(listener: (update: RemoteTurnUpdate) => void): () => void;
   onScreen(listener: (push: RemoteScreenPush) => void): () => void;
-  /** 连接结束时兑现；主动 close 为 undefined，其余为断开原因。 */
   readonly closed: Promise<string | undefined>;
   close(): void;
 }
 
 interface ConnectOptions {
-  /** 连接后登记的设备身份；主机据此显示已配对设备，并拒绝已移除的设备。 */
   device?: RemoteDeviceInfo;
   WebSocket?: typeof WebSocket;
   handshakeTimeoutMs?: number;
@@ -73,7 +63,6 @@ export async function connectRemoteHost(pairing: RemotePairing, options: Connect
     if (typeof event.data !== "string") { end("收到无法识别的中继数据。"); return; }
     const data = event.data;
     if (handshakeFrame) { const accept = handshakeFrame; handshakeFrame = undefined; accept(data); return; }
-    // 解密依赖收包序号，必须按到达顺序串行处理。
     incoming = incoming.then(async () => {
       if (ended || !cipher) return;
       const value = await cipher.decrypt(data) as { t?: string; id?: string; result?: unknown; error?: string; view?: RemoteView; event?: string; sessionId?: string; turn?: TimelineTurn; seq?: unknown; reason?: unknown };
@@ -149,7 +138,6 @@ export async function connectRemoteHost(pairing: RemotePairing, options: Connect
       return new Promise<T>((resolve, reject) => {
         const timer = setTimeout(() => { pending.delete(id); reject(new Error("主机响应超时；操作结果未知，请刷新会话确认。")); }, options.requestTimeoutMs ?? 60_000);
         pending.set(id, { resolve: value => resolve(value as T), reject, timer });
-        // 发送序号在 encrypt 调用时分配，加密与发送须串行以保持帧顺序。
         outgoing = outgoing.then(async () => {
           if (ended) return;
           socket.send(await cipher!.encrypt({ ...input, id }));

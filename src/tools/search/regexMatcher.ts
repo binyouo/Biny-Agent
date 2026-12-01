@@ -1,10 +1,8 @@
-/** Regex CPU work stays off the Host thread; one bounded request is active at a time. */
 import { Worker } from "node:worker_threads";
 
 export const maxRegexQueryBytes = 64 * 1024;
 export const maxRegexBatchLines = 128;
 export const regexBatchTargetBytes = 64 * 1024;
-// A batch may end with one streamed line, whose existing limit is 1 MiB.
 const maxRegexBatchBytes = regexBatchTargetBytes + 1024 * 1024;
 const maxConfiguredRegexBatchBytes = 3 * 1024 * 1024;
 const maxRegexWorkers = 8;
@@ -27,8 +25,6 @@ export class RegexExecutionError extends Error {
   }
 }
 
-// Static, self-contained source works in CJS/ESM, compiled CLI and bundled Desktop.
-// Query and file text are data, never interpolated into executable source.
 const workerSource = `
 void (async () => {
 const { parentPort, workerData } = await import("node:worker_threads");
@@ -102,7 +98,6 @@ export class CancellableRegexMatcher {
     try {
       worker = new Worker(workerSource, {
         eval: true,
-        // This pure matcher needs no Host launch flags, preloads or environment.
         execArgv: [],
         env: {},
         workerData: { query, flags },
@@ -174,7 +169,6 @@ export class CancellableRegexMatcher {
       this.pending.reject(error);
       this.pending = undefined;
     }
-    // Await actual termination before releasing the scheduler or worker-count slot.
     this.termination = this.worker.terminate().then(() => undefined).finally(() => {
       activeWorkers -= 1;
       this.worker.off("error", this.onError);

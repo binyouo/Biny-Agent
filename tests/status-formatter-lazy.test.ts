@@ -1,4 +1,3 @@
-/** Public formatting stays identical while unused CLI imports avoid ICU initialization. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 

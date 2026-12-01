@@ -1,5 +1,4 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
-/** Graph 查询必须沿持久 graph identity 汇总事件，不能遗漏 TaskRun 承载的节点事实。 */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, } from "node:fs/promises";
 import os from "node:os";

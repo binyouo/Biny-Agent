@@ -144,8 +144,6 @@ export class ComputerPreviewSurface {
     this.window = window;
     this.submittedImage = undefined;
     if (this.lastBounds) window.setBounds(this.lastBounds);
-    // Keep Activity paused for the whole surface lifetime, including frozen frames and paint races.
-    // Destroying the surface is the only synchronous proof that none of its pixels can be recorded.
     this.releaseCaptureHold = this.captures.retainPreview();
     window.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
     window.webContents.on("will-navigate", (event, url) => {
@@ -197,7 +195,6 @@ export class ComputerPreviewSurface {
     };
     if (window.webContents.isLoading()) window.webContents.once("did-finish-load", paint); else paint();
   }
-  /** 把浮窗挪到指定位置并记住；未指定时用上次记住的位置。 */
   move(x?: number, y?: number): { x: number; y: number; width: number; height: number } | undefined {
     const window = this.window;
     if (!window || window.isDestroyed()) return undefined;
@@ -207,7 +204,6 @@ export class ComputerPreviewSurface {
     this.lastBounds = next; this.options.layout?.save(next);
     return next;
   }
-  /** 记下用户拖动后的位置（窗口 moved 事件里调）。 */
   rememberBounds(): void {
     const window = this.window;
     if (!window || window.isDestroyed()) return;

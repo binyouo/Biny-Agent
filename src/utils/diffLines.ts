@@ -1,4 +1,3 @@
-/** Display-only line classification for unified and locally generated bare-@@ diffs. */
 export type DisplayDiffLine =
   | { kind: "hunk"; line: string; oldStart: number; newStart: number }
   | { kind: "old-header" | "new-header" | "meta" | "add" | "delete" | "context"; line: string };
@@ -24,8 +23,6 @@ export function* classifyDiffLines(diff: string): Generator<DisplayDiffLine> {
       yield { kind: "meta", line };
       continue;
     }
-    // Session changes concatenate complete local diffs. Their bare hunks have no
-    // counts; only the producer's exact header/header/@@ boundary ends one.
     if (inHunk && oldRemaining === undefined && line.startsWith("--- ")
       && lines[index + 1]?.startsWith("+++ ") && lines[index + 2] === "@@") {
       inHunk = false;
@@ -36,7 +33,6 @@ export function* classifyDiffLines(diff: string): Generator<DisplayDiffLine> {
     }
     const kind = line.startsWith("+") ? "add" : line.startsWith("-") ? "delete" : line.startsWith(" ") ? "context" : "meta";
     if (kind !== "meta") {
-      // Keep accepting headerless/partial display snippets; this is not a patch validator.
       if (!inHunk) {
         inHunk = true;
         oldRemaining = newRemaining = undefined;

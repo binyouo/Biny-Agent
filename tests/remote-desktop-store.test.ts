@@ -10,7 +10,6 @@ import { DesktopRemoteClientService } from "../src/desktop/electron/main/Desktop
 import { DesktopRemoteStore } from "../src/desktop/electron/main/DesktopRemoteStore.js";
 import type { SafeStorageCipher } from "../src/desktop/electron/main/DesktopSafeStorageCredentialStore.js";
 
-/** 可逆替身：密文带前缀并按字节翻转，确保明文不会原样落盘。 */
 function cipher(available = true): () => Promise<SafeStorageCipher> {
   return async () => ({
     isAvailable: () => available,

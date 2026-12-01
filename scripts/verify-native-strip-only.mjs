@@ -1,4 +1,3 @@
-/** Parse every new native/Agent TS module using Node's actual strip-only parser; do not execute them. */
 import assert from "node:assert/strict";
 import { readdir, readFile } from "node:fs/promises";
 import { stripTypeScriptTypes } from "node:module";

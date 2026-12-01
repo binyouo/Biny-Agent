@@ -54,7 +54,6 @@ for (const mode of ["pending-start", "pending-stop", "closed", "normal", "dispat
         if (command === "appshot_capture") {
           captureEntered.resolve();
           if (mode === "dispatched") await captureRelease.promise;
-          // No image bytes or OS action: this test ends at the dispatch boundary.
           throw new Error("synthetic capture unavailable");
         }
         return forbidden(command);

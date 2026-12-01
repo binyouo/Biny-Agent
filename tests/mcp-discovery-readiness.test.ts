@@ -69,7 +69,6 @@ const mcpConfig = (names: string[]) => configSchema.parse({
 });
 
 try {
-  // Given shared startup with two pending servers; exact tool discovery waits only its namespace.
   const issuesEntered = waitForInitialize("issue-tracker");
   const docsEntered = waitForInitialize("docs");
   const config = mcpConfig(["issue-tracker", "docs"]);
@@ -107,7 +106,6 @@ try {
     structuredContent: { records: [{ id: 1 }, { id: 2 }] }, isError: false
   }, "Script callers need structured data and resource links in the same MCP envelope");
 
-  // Given pending shared connection; cancelling one discovery does not cancel another session's startup.
   const abort = new AbortController();
   const cancelled = assert.rejects(scope.waitForMcpDiscovery({ query: "docs", signal: abort.signal }), { name: "AbortError" });
   abort.abort();
@@ -124,7 +122,6 @@ try {
   await registry.release(scope);
   await registry.release(otherSession);
 
-  // A failed real connection publishes its error before discovery reports it settled.
   const rejected = registry.acquire(workspaceRoot, configSchema.parse({ ...defaultConfig, extensions: { ...defaultConfig.extensions,
     mcp: { rejected: { enabled: true, command: path.join(workspaceRoot, "missing-command"), args: [], cwd: ".", stderr: "ignore" } }
   } }));
@@ -136,7 +133,6 @@ try {
   await withinDeadline(rejectedStartup);
   await registry.release(rejected);
 
-  // Given one pending server; closure wakes its discovery before the shared handshake completes.
   const closingEntered = waitForInitialize("closing");
   const closing = registry.acquire(workspaceRoot, mcpConfig(["closing"]));
   const closingStartup = closing.start();
@@ -149,7 +145,6 @@ try {
   await withinDeadline(closingStartup);
   await registry.release(closing);
 
-  // Given pending startup; the discovery hard cap returns useful status without cancelling it.
   const slow = new RuntimeHostResourceScope(workspaceRoot, mcpConfig(["slow"]));
   let finishConnection!: () => void;
   slow.mcp.connectConfiguredServers = () => new Promise<void>((resolve) => { finishConnection = resolve; });
@@ -172,7 +167,6 @@ try {
     await slow.close();
   }
 
-  // Failed and disabled servers are already settled; discovery does not reconnect them.
   const settled = new RuntimeHostResourceScope(workspaceRoot, defaultConfig);
   settled.mcp.listServers = () => [
     { name: "failed", command: "unused", transport: "stdio", enabled: true, connected: false, connecting: false,
@@ -189,7 +183,6 @@ try {
   assert.deepEqual(disabled.pending, []);
   await settled.close();
 
-  // Fully hidden servers do not hold semantic discovery; a visible tool override still does.
   const filtered = new RuntimeHostResourceScope(workspaceRoot, configSchema.parse({ ...defaultConfig, extensions: { ...defaultConfig.extensions,
     mcp: {
       hidden: { enabled: true, command: "unused", exposure: "hidden" },
@@ -213,7 +206,6 @@ try {
     await filtered.close();
   }
 
-  // Prefer the longest normalized server prefix, keeping normalization collisions visible.
   const prefixes = new RuntimeHostResourceScope(workspaceRoot, defaultConfig);
   prefixes.mcp.listServers = () => ["records", "records_db", "alpha++beta", "alpha beta"].map((name) => ({ name, command: "unused", transport: "stdio",
     enabled: true, connected: true, connecting: false, toolNames: [], promptNames: [], hasResources: false }));

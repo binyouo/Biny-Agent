@@ -10,7 +10,6 @@ struct ComputerObservation<Element> {
     let geometry: [String: Double]
 }
 
-/// 观察资料按调用方和窗口保存；输入取走一次性凭据，持有不可变副本。
 final class ComputerObservations<Element> {
     private let lock = NSLock()
     private var entries: [String: ComputerObservation<Element>] = [:]
@@ -36,7 +35,6 @@ final class ComputerObservations<Element> {
         entries.removeValue(forKey: id)
         return value
     }
-    // 用户直接执行的命令行保持最近观察语义，与模型客户端的资料分开保存。
     func direct(pid: Int32?) -> ComputerObservation<Element>? {
         lock.lock(); defer { lock.unlock() }
         prune()

@@ -6,11 +6,6 @@ import { SettingsSegmentedControl } from "./SettingsSegmentedControl.js";
 
 declare global { interface Window { binyAppshots: AppshotsApi } }
 
-/**
- * Appshot 的错误来自四个不同的地方（tap 建不起来 / 屏幕录制 / 排除名单 / 前台漂移），
- * 下一步动作也各不相同。合并成一句"截图失败"会让用户去改与病因无关的那个设置，
- * 所以这里逐类给出「做什么」。
- */
 function appshotError(error: string): string {
   if (/appshot_tap_unavailable|accessibility_not_granted|ax_not_granted/.test(error)) return "辅助功能权限尚未就绪——双击修饰键由系统的全局事件监听分发，没有这项权限热键不会被触发。请点「授权辅助功能」后重试。";
   if (/screen_recording|sc_not_granted/.test(error)) return "屏幕录制尚未授权——没有它拿不到窗口画面。请在系统设置里允许 Biny 录制屏幕，然后回到这里重试。";
@@ -24,7 +19,6 @@ function appshotError(error: string): string {
   return error;
 }
 
-// 旧配置里的组合键仍可选择；别名在展示时合并为同一项。
 const SHORTCUTS = [
   { value: "double-cmd", label: "⌘ + ⌘", hint: "同时按下左右两个 ⌘，或快速连按两次 ⌘" },
   { value: "double-option", label: "⌥ + ⌥", hint: "同时按下左右两个 ⌥，或快速连按两次 ⌥" },
@@ -95,7 +89,6 @@ export function SettingsAppshots(): React.JSX.Element {
   const hotkey = settings?.hotkey ?? "";
   const selectedHotkey = SHORTCUT_ALIASES.get(hotkey) ?? hotkey;
   const armed = state?.active === true;
-  // 已配置但没能武装：热键按下去不会有反应，这和「关闭」是两种状态，不能都说成"未开启"。
   const stale = !armed && hotkey !== "";
   const hint = SHORTCUTS.find(entry => entry.value === selectedHotkey)?.hint ?? "";
   const known = SHORTCUTS.some(entry => entry.value === selectedHotkey);

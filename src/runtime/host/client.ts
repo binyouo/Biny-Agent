@@ -2,11 +2,6 @@ import { hasNativeMediaContent } from "../../attachments/input.js";
 import type { MaskRecord, MaskingOverview } from "../../privacy/record.js";
 import type { ForkedSession } from "../../session/fork.js";
 import type { RunCommandOptions, RunCommandResult } from "../oneShot.js";
-/**
- * Runtime Host Client：面向 TUI、CLI 和 Desktop 的可重连运行时句柄。
- *
- * 连接发现、候选启动和文件生命周期由独立模块提供；这里仅维护请求、事件和 completion 状态。
- */
 import { randomUUID } from "node:crypto";
 import { commandWritesSession } from "./operations.js";
 import type { planStatus } from "../../extensions/plan.js";
@@ -97,7 +92,6 @@ import { BoundedHostSocketWriter } from "./socket-writer.js";
 
 interface RuntimeHostClientOptions extends HostClientOptions {
   registration: HostRegistration;
-  /** 仅用于先连上旧环境的空闲 owner，并立即完成同 endpoint 接管。 */
   environmentTakeover?: boolean;
 }
 
@@ -107,7 +101,6 @@ interface PendingRequest<T> {
   timeout?: ReturnType<typeof setTimeout>;
 }
 
-/** Cursorless reads protect observations after dispatch on their selected connection. */
 interface SessionListRead {
   socket: net.Socket;
   hostEpoch: string | undefined;
@@ -211,7 +204,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     };
   }
 
-  /** 等待执行域与事件快照同步；超时只结束调用方等待，不取消 Host 初始化或重发写入。 */
   async waitForReady(timeoutMs = 60_000): Promise<void> {
     if (this.initializationError) throw this.initializationError;
     if (this.closed) throw new Error("Runtime Host client is closed.");
@@ -327,7 +319,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     return this.submitPromptForSession(this.focusedSessionId, input, attachments, requestIds, promptContext, capabilitySelection, modelRoute, fastMode);
   }
 
-  /** 向指定 session 提交回合；旧 submitPrompt 始终指向 focused session。 */
   submitPromptForSession(
     sessionId: string | undefined,
     input: string,
@@ -354,7 +345,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     return { runId: ids.runId, messageId: ids.messageId, completion };
   }
 
-  /** 明确返回 admission 结果的跨进程 API；旧 submitPrompt 保持乐观同步句柄兼容。 */
   async submitRun(
     input: string,
     attachments: AgentAttachment[] = [],
@@ -402,8 +392,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
       expectedRevision: this.currentRevision(sessionId)
     };
     const rejected = await this.request<HostOperationResult<{ runId: string; messageId: string }>>("run.submit", payload);
-    // The Host checks this revision before writer acquisition or run admission. Only
-    // that explicit rejection can be retried; a lost response may have committed.
     const rejection = asRecord(rejected.errorData);
     if (rejected.accepted !== false || rejected.errorCode !== "run_revision_conflict_before_admission"
       || typeof payload.expectedRevision !== "number" || !Number.isSafeInteger(payload.expectedRevision) || payload.expectedRevision < 0
@@ -419,7 +407,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     if (this.closed || this.retired || socket.destroyed || this.socket !== socket || this.hostEpoch !== hostEpoch
       || current?.info.sessionId !== targetSessionId || current.state.kind !== "idle"
       || typeof current.revision !== "number" || !Number.isSafeInteger(current.revision) || current.revision < rejection.currentRevision) return rejected;
-    // Reuse every request identity, keep CAS, and try at most once on the same owner.
     return await this.request("run.submit", { ...payload, sessionId: targetSessionId, expectedRevision: current.revision }, undefined, (dispatchedSocket) => {
       const latest = this.snapshots.get(targetSessionId);
       if (this.closed || this.retired || dispatchedSocket !== socket || socket.destroyed || this.hostEpoch !== hostEpoch
@@ -865,7 +852,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
         expectedRevision: this.currentRevision(sessionId)
       });
     } catch (error) {
-      // 调用方拿不到 completion 句柄；重连恢复或 close() 后的拒绝也必须被观察。
       void completion.catch(() => undefined);
       if (!isTransientHostError(error)) {
         this.rejectCompletion(ids.runId, error);
@@ -893,7 +879,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
       return;
     }
     await new Promise<void>((resolve, reject) => {
-      // subscribe 会同步回放 pendingUpdates，settle 可能在 unsubscribe 返回前就触发。
       const waiter: { settled: boolean; unsubscribe?: () => void } = { settled: false };
       const settle = (error?: Error): void => {
         if (waiter.settled) return;
@@ -910,7 +895,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
           settle();
         }
       });
-      // close() 或永久断线后不会再有 idle 事件，挂起的等待由 close() 统一了结。
       if (!waiter.settled) this.idleWaiters.add(settle);
     });
   }
@@ -953,7 +937,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     let read: SessionListRead | undefined;
     try {
       const sessions = await this.request<RuntimeHostSessionSummary[]>("session.list", {}, undefined, (socket) => {
-        // Backpressure may queue the frame before socket.write; protecting that interval is conservative.
         read = { socket, hostEpoch: this.hostEpoch, ordinal: ++this.sessionListOrdinal,
           snapshotWrites: new Set(), summaryWrites: new Set(), removals: new Set() };
         this.sessionListReads.add(read);
@@ -963,7 +946,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
         this.applyCursorlessSessionSummaries(sessions, read);
         this.committedSessionListOrdinal = read.ordinal;
       }
-      // TUI consumes this return value directly; return the same reconciled view as cache readers.
       return this.runtimeSnapshots();
     } finally {
       if (read !== undefined) this.sessionListReads.delete(read);
@@ -973,7 +955,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
   runtimeSnapshots(): RuntimeHostSessionSummary[] {
     const sessions = this.runtimeSessions.map((session) => ({ ...session, snapshot: this.snapshots.get(session.sessionId) ?? session.snapshot }));
     const known = new Set(sessions.map((session) => session.sessionId));
-    // 新会话的事件可能比包含它的列表先到；不能把已收到的快照藏到下一次列表刷新。
     return [...sessions, ...[...this.snapshots.entries()].filter(([sessionId]) => !known.has(sessionId)).map(([sessionId, snapshot]) => ({
       sessionId,
       snapshot,
@@ -1103,7 +1084,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     return () => this.listeners.delete(listener);
   }
 
-  /** Desktop 状态聚合需要接收 Host 注册表中所有 session 的快照；TUI 仍使用 subscribe。 */
   subscribeAllRuntimeEvents(listener: (update: AgentRuntimeUpdate) => void): () => void {
     this.allListeners.add(listener);
     return () => this.allListeners.delete(listener);
@@ -1124,8 +1104,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     this.ownerNotificationsSubscribed = false;
     this.ownerNotificationListeners.clear();
     for (const settle of [...this.idleWaiters]) settle();
-    // 等本地 socket 完成关闭，让 Host 有机会在 close 回调中释放该 client 的
-    // session claim/capability owner；最多等待 1 秒，不能把退出变成无限等待。
     await this.disconnectSocket();
   }
 
@@ -1291,7 +1269,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     return await this.request("memory.embedding.cancel-rebuild", {});
   }
 
-  /** 让 owner 按指定会话或新会话重建 AgentSession。 */
   async restartRuntime(sessionId?: string): Promise<InteractiveRuntimeSnapshot> {
     const targetSessionId = sessionId ?? this.primarySessionId();
     const result = await this.requestWithRuntimeRevision<{ snapshot: InteractiveRuntimeSnapshot; sequence: number }>("runtime.restart", { sessionId }, targetSessionId);
@@ -1300,7 +1277,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     return result.snapshot;
   }
 
-  /** 删除主 session 前轮换 Host 的 primary；普通 restart 不改变 session 身份。 */
   async rotatePrimarySession(): Promise<InteractiveRuntimeSnapshot> {
     const primarySessionId = this.primarySessionId();
     const result = await this.requestWithRuntimeRevision<InteractiveRuntimeSnapshot>(
@@ -1313,7 +1289,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     return result;
   }
 
-  /** 让 owner 切到一个全新的空会话（草稿），返回新会话信息（含新的 sessionId）。 */
   async startDraft(isolation: RuntimeIsolation = "shared"): Promise<AgentSessionInfo> {
     if (isolation === "worktree") return (await this.ensureSession({ isolation })).snapshot.info;
     const primarySessionId = this.primarySessionId();
@@ -1323,7 +1298,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     return info;
   }
 
-  /** 在运行时空闲时接管另一个配置环境的 owner，保证持久化根仍只有一个 writer。 */
   async restartOwner(): Promise<void> {
     if (this.ownerRestartPromise) return await this.ownerRestartPromise;
     const replacement = this.replaceOwner();
@@ -1335,7 +1309,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     }
   }
 
-  /** Explicitly retry this client's stopped recovery without replaying business requests. */
   async retryConnection(): Promise<void> {
     if (this.initializationError) {
       this.initializationError = undefined;
@@ -1366,8 +1339,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
   }
 
   private async open(): Promise<void> {
-    // hello 之后仍可能有界失败（owner 半死：应答了握手却不再处理请求）；
-    // 初始请求失败要关闭 client，避免留下半开的 socket 让调用方误以为连接可用。
     try {
       await this.openSocket();
       const status = await this.requestRaw<RuntimeHostStatus>("host.subscribe", {}, this.handshakeTimeoutMs);
@@ -1380,7 +1351,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
 
   private openSocket(): Promise<void> {
     if (this.readyPromise) return this.readyPromise;
-    // 旧 socket 可能只收到半个 JSON 帧；新握手必须从干净的 JSONL 边界开始。
     this.decoder = new RuntimeHostFrameDecoder();
     this.readyPromise = new Promise<void>((resolve, reject) => {
       const socket = net.createConnection(this.options.registration.endpoint);
@@ -1399,8 +1369,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
           reject(error);
         }
       };
-      // 握手必须有界：owner 进程存活但事件循环卡死时，socket 能连上却永远不回 hello；
-      // 无界等待会让 TUI/Desktop 的启动流程永久停在「runtime 未就绪」，重启也无法恢复。
       const handshakeTimer = setTimeout(() => {
         fail(new Error(`Runtime Host handshake timed out after ${String(this.handshakeTimeoutMs)}ms; the owner process may be busy or unresponsive.`));
         socket.destroy();
@@ -1456,9 +1424,7 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
           const result = value as { hostEpoch: string; persistenceRoot: string; sequence?: number; capabilities: string[]; negotiatedCapabilities?: string[] };
           const epochChanged = result.hostEpoch !== this.hostEpoch;
           this.applyHostEpoch(result.hostEpoch);
-          // hello 只报告 Host 高水位；同 owner 不确认事件，新 owner 等 gap/订阅完成再确认。
           if (epochChanged) { this.hostCursorAvailable = result.sequence !== undefined; this.lifecycle = "initializing"; if (result.sequence !== undefined) this.sequence = result.sequence; }
-          // v5↔v5 协商生效集优先；旧 host 不回该字段时退化为 host 全集（行为同现状）。
           this.capabilities = result.negotiatedCapabilities ?? result.capabilities;
           this.noteConnectionEstablished();
           resolve();
@@ -1469,9 +1435,7 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     return this.readyPromise;
   }
 
-  /** 握手成功后启动稳定计时：稳定运行满 stableConnectionMs 才把退避计数清零。 */
   private noteConnectionEstablished(): void {
-    // 连接刚建立不算稳定；只有在它之上连续存活满 stableConnectionMs 才重置退避计数。
     if (this.stableResetTimer) clearTimeout(this.stableResetTimer);
     this.stableResetTimer = setTimeout(() => {
       this.stableResetTimer = undefined;
@@ -1488,7 +1452,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
   private scheduleReconnect(): void {
     if (this.initializationError) return;
     if (this.reconnectTimer || this.closed || this.retired) return;
-    // spawn 熔断已断开：host 连续即死，停止 respawn 风暴并把终结错误透出给调用方。
     const circuitError = runtimeHostSpawnCircuitFor(this.options.registration.endpoint).failureError();
     if (circuitError) {
       this.stopConnectionRecovery(circuitError);
@@ -1560,7 +1523,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
           if (dispatchedSocket !== socket || !currentConnection()) throw new Error("Runtime Host connection changed before recovery subscription.");
         });
       } catch (error) {
-        // Only destroy the transport owned by this attempt, never a newer connection.
         if (currentConnection()) socket?.destroy();
         throw error;
       }
@@ -1581,8 +1543,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
       }
       if (!currentConnection()) return;
       this.acknowledgeEvents(result.sequence, result.hostEpoch);
-      // A hello is not recovery: only a current subscribed, synchronized connection
-      // admits new local observations. Already rejected observations stay settled.
       this.connectionState = { kind: "synchronized", socket };
       if (this.browserDecisionRecovery) void this.restoreBrowserDecisions().catch(error => this.reportError(error));
       runtimeHostSpawnCircuitFor(this.options.registration.endpoint).recordSuccess();
@@ -1646,14 +1606,10 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
             pending.reject(new Error(`Runtime run ${runId} was admitted, but no active Host execution could be recovered.`));
             continue;
           }
-          // subscribe may have sampled idle before the pending admission settled.
-          // Refresh the inspected owner, never the currently focused session.
           await this.refreshRuntimeSnapshot(sessionId, assertCurrent);
           if (!currentConnection()) return;
           if (this.completions.get(runId) !== pending) continue;
           if (this.activeRunId(sessionId) === runId) continue;
-          // Terminal persistence precedes the idle snapshot. A second read closes
-          // the window where the run finished after the first inspection.
           record = asRecord(await this.request<unknown>("run.inspect", { runId }, undefined, assertCurrent));
           if (!currentConnection()) return;
           if (this.completions.get(runId) !== pending) continue;
@@ -1766,7 +1722,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
       this.connectionState = { kind: "retired" };
       if (this.reconnectTimer) clearTimeout(this.reconnectTimer);
       this.reconnectTimer = undefined;
-      // 正常回收不是连接故障；已发出的请求仍由 disconnect 明确失败，绝不重放。
       this.socket?.destroy();
       return;
     }
@@ -1793,7 +1748,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
       if (frame.hostEpoch === this.consumedHostEpoch && frame.sequence <= this.consumedSequence) return;
       const sessionId = frame.update.snapshot.info.sessionId;
       this.applySnapshot(frame.update.snapshot, frame.sequence, frame.hostEpoch);
-      // 事件仍需交付，但接收方使用的状态必须是已采纳快照，不能被旧回放带回过去。
       const update = { ...frame.update, snapshot: this.snapshots.get(sessionId) ?? frame.update.snapshot };
       try {
         for (const listener of this.allListeners) listener(update);
@@ -1807,7 +1761,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
           }
         }
       } catch (error) {
-        // 未交付完整的帧不能被后续帧越过；重连可能让已接收它的 listener 再次看到该事件。
         this.socket?.destroy();
         throw error;
       }
@@ -1829,10 +1782,7 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
       this.focusedSessionId = this.focusedSessionId ?? frame.snapshot.info.sessionId;
       this.applySnapshot(frame.snapshot, frame.sequence, frame.hostEpoch, this.focusedSessionId === frame.snapshot.info.sessionId);
       this.applySessionSummaries(frame.sessions, frame.sequence);
-      // gap 明确结束旧区间，snapshot 不能补回已淘汰的通知。
       this.acknowledgeEvents(frame.sequence, frame.hostEpoch);
-      // A gap resynchronizes every listed session, not just the Host's primary.
-      // Notify with reconciled cache entries so newer per-session observations win.
       const sessionIds = new Set([frame.snapshot.info.sessionId, ...(frame.sessions?.map((session) => session.sessionId) ?? [])]);
       for (const sessionId of sessionIds) {
         const snapshot = this.snapshots.get(sessionId);
@@ -1854,7 +1804,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
   private request<T>(operation: string, payload: unknown, timeoutMs?: number, onDispatch?: (socket: net.Socket) => void): Promise<T> {
     if (["host.info", "host.subscribe", "host.close", "client.keep-alive"].includes(operation)) return this.requestRaw(operation, payload, timeoutMs, onDispatch);
     if (operationLane(operation, asRecord(payload)) === "query") {
-      // 单次读取只等执行域可用；历史同步仍由 observer 和需要 revision 的写操作负责。
       return this.waitForLifecycleReady(60_000).then(() => this.requestRaw<T>(operation, payload, timeoutMs, onDispatch));
     }
     if (this.lifecycle === "ready" && this.isSynchronized()) return this.requestRaw(operation, payload, timeoutMs, onDispatch);
@@ -1900,7 +1849,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     }));
   }
 
-  /** Runtime 重建会重置快照 revision；这些幂等控制写入可在刷新快照后安全重试一次。 */
   private async requestWithRuntimeRevision<T>(operation: string, payload: Record<string, unknown>, sessionId = this.focusedSessionId): Promise<T> {
     for (let attempt = 0; attempt < 2; attempt += 1) {
       try {
@@ -1915,8 +1863,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
 
   private async refreshRuntimeSnapshot(sessionId?: string, assertCurrent?: (socket: net.Socket) => void): Promise<void> {
     const current = await this.request<{ snapshot: InteractiveRuntimeSnapshot; sessions: RuntimeHostSessionSummary[]; sequence: number }>("snapshot", { sessionId }, undefined, assertCurrent);
-    // Recovery must validate its connection and pending handle before either
-    // cache write, not only after this helper has returned.
     if (assertCurrent) {
       if (!this.socket) throw new Error("Runtime Host is disconnected.");
       assertCurrent(this.socket);
@@ -1925,15 +1871,9 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     this.applySnapshot(current.snapshot, current.sequence, undefined, sessionId === undefined || sessionId === this.focusedSessionId);
   }
 
-  /**
-   * subscribe/snapshot 响应在 Host execute 时取样，但客户端在 await 后的微任务里落地；
-   * 窗口内到达的事件帧可能更新快照位置。同 epoch 下禁止回退，epoch 切换则整体替换。
-   * 普通快照读取不确认事件；订阅恢复只使用独立的已消费游标。
-   */
   private applySnapshot(snapshot: InteractiveRuntimeSnapshot, sequence: number, hostEpoch?: string, focused = false): void {
     if (hostEpoch !== undefined) this.applyHostEpoch(hostEpoch);
     const sessionId = snapshot.info.sessionId;
-    // 全局游标可能来自其它会话，不能阻止当前会话的合法刷新。
     if (sequence < (this.snapshotSequences.get(sessionId) ?? -1)) return;
     for (const read of this.sessionListReads) read.snapshotWrites.add(sessionId);
     this.snapshots.set(sessionId, snapshot);
@@ -1949,7 +1889,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     this.hostEpoch = hostEpoch;
     this.sequence = 0;
     this.consumedSequence = 0;
-    // 保留消费代次直到新 gap/回放完成，避免新 hello 后失败的重试跳过跨代 resync。
     this.snapshots.clear();
     this.snapshotSequences.clear();
     this.runtimeSessions = [];
@@ -1970,7 +1909,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     for (const read of this.sessionListReads) {
       for (const session of sessions) read.summaryWrites.add(session.sessionId);
     }
-    // 比响应更新的会话不能被旧列表删掉，也不能让列表内的旧快照覆盖新事件。
     this.runtimeSessions = [
       ...sessions.map((session) => ({ ...session })),
       ...this.runtimeSessions.filter((session) => !liveSessionIds.has(session.sessionId)
@@ -2006,8 +1944,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     for (const session of sessions) {
       const sessionId = session.sessionId;
       if (read.removals.has(sessionId)) continue;
-      // Snapshot and registry metadata already have separate owners in runtimeSnapshots().
-      // Protect a whole owner, never merge snapshot fields or invent a Host sample sequence.
       const summary = read.summaryWrites.has(sessionId) ? currentSummaries.get(sessionId) : { ...session };
       if (summary !== undefined) nextSummaries.set(sessionId, summary);
       if (!read.snapshotWrites.has(sessionId)) this.snapshots.set(sessionId, session.snapshot);
@@ -2024,8 +1960,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
         this.snapshotSequences.delete(sessionId);
       }
     }
-    // List commits do not mark other in-flight lists: an earlier list must not suppress a later one.
-    // Hot sessions retain observed updates while untouched sessions still populate/prune on every reply.
     this.runtimeSessions = [...nextSummaries.values()];
     this.refreshFocusedSessionSnapshot();
   }

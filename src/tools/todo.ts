@@ -1,9 +1,3 @@
-/**
- * 计划清单工具模块。
- *
- * 模型用它维护跨回合的工作计划。清单每回合注入 system prompt，所以写进去的内容不会因为
- * 历史压缩而丢失。
- */
 import { z } from "zod";
 import { maxTodoContentLength, maxTodoItems, type TodoStore } from "../session/todoStore.js";
 import { ToolAccesses } from "./access.js";
@@ -54,7 +48,6 @@ export function createTodoTool(store: TodoStore): Tool<UpdateTodosArgs, UpdateTo
       additionalProperties: false
     },
     schema: updateTodosSchema,
-    // 与 filesystem.* 分开：subagent 有自己的任务边界，不该改父会话的计划。
     capability: "plan.todos",
     risk: "read",
     resolveExecution(args) {

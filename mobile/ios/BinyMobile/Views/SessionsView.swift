@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// 会话列表：「最近」与「置顶」跨项目读取，「项目」进入单个项目的会话页。
-/// 顶部标题点开切换电脑，底部搜索只过滤已经读到的会话标题。
 struct SessionsView: View {
     enum Tab: String, CaseIterable, Identifiable {
         case recent = "最近", projects = "项目", pinned = "置顶"
@@ -54,7 +52,6 @@ struct SessionsView: View {
                 Spacer()
                 RoundButton(systemImage: "desktopcomputer", label: "电脑画面") { showComputer = true }
                     .disabled(app.phase != .connected)
-                // 记忆在下一阶段接入，先保留位置。
                 RoundButton(systemImage: "brain.head.profile", label: "记忆") {}.disabled(true).opacity(0.45)
             }
             DeviceMenu(addSheet: $addSheet)
@@ -175,7 +172,6 @@ struct SessionsView: View {
     }
 }
 
-/// 单个项目的会话页，按更新时间分页读取。
 struct ProjectSessionsView: View {
     @Environment(AppModel.self) private var app
     let project: RemoteProject
@@ -252,7 +248,6 @@ struct ProjectSessionsView: View {
     }
 }
 
-/// 顶部「对话 ⌄」：列出配对过的电脑，点选切换，或添加新电脑。
 struct DeviceMenu: View {
     @Environment(AppModel.self) private var app
     @Binding var addSheet: ConnectSheet?

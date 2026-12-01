@@ -8,8 +8,6 @@ import { test } from "node:test";
 import { requestBrowser, type BrowserAutomationEndpoint } from "../src/tools/browser.js";
 import { BrowserEnvironmentStore, browserPartitionForEnvironment } from "../src/desktop/browserEnvironments.js";
 
-// Real service/store/socket dispatch with only Electron substituted. These gates
-// delay actual Electron promises, not the service's own environment checks.
 function deferred() {
   let resolve!: () => void;
   const promise = new Promise<void>((done) => { resolve = done; });
@@ -156,8 +154,6 @@ test("browser environment deletion closes admission before asynchronous cleanup"
       const pending: Array<Promise<Outcome>> = [];
       const track = (operation: Promise<unknown>): Promise<Outcome> => { const result = settle(operation); pending.push(result); return result; };
       try {
-        // Public creation applies the proxy without filling the preparation
-        // cache, so the first navigation can still await actual proxy I/O.
         const workEntry = await browser.createBrowserEnvironment({ name: "Work", proxy: { mode: "direct" } });
         const otherEntry = await browser.createBrowserEnvironment({ name: "Other", proxy: { mode: "direct" } });
         const endpoint = await browser.startAutomationServer(path.join(root, "browser.sock"));
@@ -170,8 +166,6 @@ test("browser environment deletion closes admission before asynchronous cleanup"
       } finally {
         for (const value of environmentSessions.values()) for (const gate of value.gates.values()) gate.resolve();
         await Promise.all(pending);
-        // Default-window close can queue a temporary cookie-jar write. Do it
-        // before dispose so its sync tail is joined before removing the root.
         for (const window of EnvironmentWindow.instances) window.destroy();
         try { await browser.dispose(); }
         finally { await rm(root, { recursive: true, force: true }); }
@@ -260,8 +254,6 @@ test("browser environment deletion closes admission before asynchronous cleanup"
         const duplicateEntered = deferred();
         work.onRun = (phase) => { if (phase === "clearStorageData") duplicateEntered.resolve(); };
         const second = track(browser.deleteBrowserEnvironment(workId));
-        // Race actual second-call settlement against a second cleanup dispatch,
-        // not a timer. Either observation is decisive while the first is held.
         const secondResult = await Promise.race([second, duplicateEntered.promise.then((): Outcome => ({ ok: true, value: "duplicate entered cleanup" }))]);
         expectUnavailable(secondResult);
         assert.throws(() => open("late", workId), /删除|不存在/);

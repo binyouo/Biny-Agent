@@ -1,9 +1,3 @@
-/**
- * 后台 Shell 的模型工具。
- *
- * 启动职责已并入 Bash；这里仅保留读取/枚举和终止两个后续动作，底层生命周期、持久日志与
- * 进程组清理由 ManagedProcessService 统一负责。
- */
 import { z } from "zod";
 import { maxRegexQueryBytes } from "../search/regexMatcher.js";
 import {
@@ -20,7 +14,6 @@ import type { Tool } from "../types.js";
 import { zodToolInput } from "../zodToolInput.js";
 
 export interface ProcessStatusArgs {
-  /** 省略时列出当前 runtime 记录的后台 Shell。 */
   processId?: string;
   includeExited?: boolean;
   offset?: number;

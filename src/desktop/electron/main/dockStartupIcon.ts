@@ -1,6 +1,5 @@
 import type { Dock, NativeImage } from "electron";
 
-/** 两帧仅在启动期间切换；调用方在 bootstrap 终态、窗口销毁或退出时结束。 */
 export function animateDockStartup(dock: Pick<Dock, "setIcon">, frames: { open: NativeImage; closed: NativeImage }, reducedMotion: () => boolean): () => void {
   dock.setIcon(frames.open);
   let finished = reducedMotion();

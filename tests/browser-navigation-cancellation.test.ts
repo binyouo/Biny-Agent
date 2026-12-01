@@ -168,9 +168,6 @@ test("close before the queued navigation starts still prevents preparation and d
   } finally { queue.resolve(); await f.close(); }
 });
 
-// Real service request handler, abort listener, queue, preparation and navigation.
-// Socket events, Electron and environment persistence are inert. This records
-// API dispatch, not real transport, Chromium network traffic or native visibility.
 for (let repetition = 0; repetition < 3; repetition++) for (const route of routes) for (const stage of ["setProxy", "closeAllConnections"] as const) {
   test(`cancel before navigation: ${route}, ${stage}, repeat ${repetition + 1}`, testOptions, async () => {
     const f = await fixture(route);

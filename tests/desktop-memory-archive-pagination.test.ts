@@ -1,4 +1,3 @@
-/** Desktop 公开入口只返回请求的归档页和完整总数。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";

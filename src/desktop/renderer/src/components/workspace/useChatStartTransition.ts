@@ -1,7 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import type { PendingPrompt } from "../Workspace.js";
 
-/** 只衔接欢迎页首发的几何变化；发送与消息接管仍由 App 和时间线负责。 */
 export function useChatStartTransition({ hero, projectId, sessionId, pendingPrompt }: {
   hero: boolean;
   projectId?: string;
@@ -34,7 +33,6 @@ export function useChatStartTransition({ hero, projectId, sessionId, pendingProm
         source.current = { projectId, composer: composer.getBoundingClientRect(), hero: heroNode.getBoundingClientRect() };
       };
       measure();
-      // 输入高度、建议短语与窗口宽度都会改变居中位置，只在欢迎页观察这些尺寸。
       const observer = new ResizeObserver(measure);
       observer.observe(composer);
       observer.observe(heroNode);
@@ -59,7 +57,6 @@ export function useChatStartTransition({ hero, projectId, sessionId, pendingProm
 
     const target = composer.getBoundingClientRect();
     const bodyBounds = body.getBoundingClientRect();
-    // 欢迎内容留在原位置淡出，聊天区立即取得最终布局与真实消息节点。
     heroNode.style.top = `${previous.hero.top - bodyBounds.top}px`;
     heroNode.style.left = `${previous.hero.left - bodyBounds.left}px`;
     heroNode.style.width = `${previous.hero.width}px`;

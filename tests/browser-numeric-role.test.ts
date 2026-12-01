@@ -1,4 +1,3 @@
-/** Full page program in DOM; geometry is controlled, not native-browser acceptance. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { JSDOM } from "jsdom";

@@ -38,7 +38,6 @@ async function main(): Promise<void> {
   }
 }
 
-/** 不可读的子目录必须整棵跳过，不能让一个 EACCES 拖垮整个工作区扫描。 */
 async function testScannerSkipsUnreadableDirectories(workspaceRoot: string): Promise<void> {
   if (process.platform === "win32") return;
   const sealed = path.join(workspaceRoot, "sealed");
@@ -50,7 +49,6 @@ async function testScannerSkipsUnreadableDirectories(workspaceRoot: string): Pro
     assert.equal(files.includes(path.join("src", "entry.ts")), true);
     assert.equal(files.some((entry) => entry.startsWith("sealed")), false);
   } finally {
-    // 恢复权限，否则最后的 rm 清理不掉这个目录。
     await chmod(sealed, 0o700);
   }
 }

@@ -1,4 +1,3 @@
-/** CLI 与 Agent 共用本地连接客户端；密钥只从私有文件读取，不进入工具参数或结果。 */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
@@ -28,7 +27,6 @@ export async function requestBrowserRelay(method: RelayMethod, args: unknown = {
       signal: AbortSignal.any([AbortSignal.timeout(18000), ...(options.signal ? [options.signal] : [])])
     });
     receivedResponse = true;
-    // 服务端和扩展均限制载荷，客户端仍独立约束错误端点返回。
     const chunks: Uint8Array[] = []; let size = 0;
     if (!response.body) throw new Error("empty response");
     const reader = response.body.getReader();

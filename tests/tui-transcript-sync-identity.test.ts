@@ -5,9 +5,6 @@ import { test } from "node:test";
 import { createContext, Script } from "node:vm";
 import ts from "typescript";
 
-// Stubbed behavioral/work-count evidence only, not terminal rendering evidence.
-// Select the actual class and factory without importing pi-tui, the app or Host.
-// Existing real-render/terminal tests remain the integration coverage in CI.
 const sourcePath = path.resolve(process.cwd(), "src/tui/components/transcriptView.ts");
 const source = ts.createSourceFile(sourcePath, readFileSync(sourcePath, "utf8"), ts.ScriptTarget.Latest, true);
 const classes = source.statements.filter((node): node is ts.ClassDeclaration =>

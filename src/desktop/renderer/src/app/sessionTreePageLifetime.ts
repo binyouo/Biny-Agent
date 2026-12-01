@@ -1,8 +1,6 @@
 import type { DesktopSessionSummary, DesktopSessionTreePage } from "../../../protocol.js";
 
-/** Renderer-only reset receipt; IPC revisionChanged still means an invalid/empty page. */
 export interface LoadedSessionTreePage extends DesktopSessionTreePage {
-  /** A successful first-page restart discarded these previously loaded descendants. */
   resetSessionIds?: string[];
 }
 
@@ -20,11 +18,8 @@ interface CatalogProject {
   refresh?: CatalogRefresh;
 }
 
-// Match the existing event-refresh debounce; never spin on a superseded read.
 const CATALOG_REFRESH_DELAY_MS = 260;
 
-/** Independent tree-page ownership and metadata-triggered catalog reconciliation.
- * Catalog hashes are equality/CAS tokens, never ordered versions. */
 export function createSessionTreePageLifetime() {
   let lifetime = {};
   const projects = new Map<string, object>();
@@ -65,8 +60,6 @@ export function createSessionTreePageLifetime() {
           scheduleCatalogRefresh(projectId, project, refresh);
           return;
         }
-        // Adoption itself calls observe/replaceProject. Retire this demand first
-        // so its own publication cannot enqueue another read indefinitely.
         project.refresh = undefined;
         try { refresh.publish(snapshot); }
         catch (error) { refresh.onError(error); }
@@ -90,18 +83,15 @@ export function createSessionTreePageLifetime() {
   return {
     observe,
     loadedSessionIds(projectId: string): string[] { return [...(parents.get(projectId)?.keys() ?? [])]; },
-    /** Removal/recreation revokes this owner; ordinary catalog replacement does not. */
     captureCatalogProject(projectId: string): () => boolean {
       const project = catalogProjects.get(projectId);
       return () => project !== undefined && catalogProjects.get(projectId) === project;
     },
-    /** 新分页或已接纳的元数据会使先前采样的目录范围失效。 */
     captureCatalogPublication(projectId: string): () => boolean {
       const project = catalogProjects.get(projectId);
       const publication = project?.publication;
       return () => project !== undefined && catalogProjects.get(projectId) === project && project.publication === publication;
     },
-    /** Successful metadata writes demand a fresh catalog; the mutation response is not adopted. */
     refreshCatalog(
       projectId: string,
       read: CatalogRefresh["read"],
@@ -111,8 +101,6 @@ export function createSessionTreePageLifetime() {
     ): void {
       const project = catalogProjects.get(projectId);
       if (!project) return;
-      // A later successful write invalidates a read even before another catalog
-      // response has been accepted. Keep one flight and one coalesced demand.
       project.publication = {};
       const refresh = project.refresh ?? { read, publish, onError, sessionIds: new Set<string>(), running: false };
       if (sessionId !== undefined) refresh.sessionIds.add(sessionId);
@@ -178,13 +166,10 @@ export function createSessionTreePageLifetime() {
           queue.push(id);
         }
       }
-      // Fresh first-page IDs also lose old local expansion state if an ID was recreated.
       for (const session of firstPage) descendants.add(session.id);
       const pageLifetimes = pages.get(projectId) ?? new Map<string, object>();
       for (const id of [parentSessionId, ...descendants]) pageLifetimes.set(id, {});
       pages.set(projectId, pageLifetimes);
-      // 置顶孙节点可能保留，但中间父节点不在新页；只保留其清理所需的祖先关系，
-      // 不保留旧摘要，确保下次重置仍能移除已取消置顶或删除的后代。
       const pinnedAncestors = new Set<string>();
       for (const session of pinnedSessions) {
         let id: string | undefined = session.id;

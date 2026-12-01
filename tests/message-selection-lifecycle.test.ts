@@ -1,4 +1,3 @@
-/** 真实 DOM 选区的关闭意图不被几何更新或旧计时器覆盖；不使用 IPC 或本地状态库。 */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
@@ -61,7 +60,6 @@ async function harness(onAdd?: (messageId: string, quote: string) => Promise<voi
     const range = document.createRange();
     range.setStart(first.firstChild!, options.start ?? 0);
     range.setEnd(last.firstChild!, options.end ?? 5);
-    // JSDOM 无布局，只补浏览器几何边界，Selection 和 Range 都使用真实实现。
     range.getBoundingClientRect = () => ({
       ...bounds, x: bounds.left, y: bounds.top, right: bounds.left + bounds.width,
       bottom: bounds.top + bounds.height, toJSON() { return {}; }
@@ -203,7 +201,6 @@ test("取消选区后重新选择，以及跨消息的相同文字，不继承�
   } finally { await h.close(); }
 });
 
-
 for (const intermediate of ["collapsed", "cross-message"] as const) {
   test(`120ms 内键盘 A → ${intermediate} → 同 A 是新选择，不能继承旧关闭状态`, async context => {
     context.mock.timers.enable({ apis: ["setTimeout"] });
@@ -217,7 +214,6 @@ for (const intermediate of ["collapsed", "cross-message"] as const) {
         await h.select("one", { endMessage: "two", pointer: false, mouseup: false });
       }
       await h.selectionChange();
-      // 两次原生变化之间没有 pointerdown、mouseup，也没有推进 fake clock。
       await h.select("one", { pointer: false, mouseup: false });
       await h.selectionChange();
       assert.equal(Boolean(h.toolbar()), false, "原生身份更新不应取消显示防抖");

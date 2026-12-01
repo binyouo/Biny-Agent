@@ -1,4 +1,3 @@
-/** Pure source-derived work counts. Run from a complete source checkout; no application imports. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -50,11 +49,8 @@ validateExpression(blocks);
 const marker = initializer("christmasMarker");
 assert.ok(ts.isStringLiteral(marker));
 assert.equal(marker.text, "<--Christmas-->");
-// Preserve the plain branch's raw-content contract; never execute JSX or import React.
 assert.ok(componentSource.includes('if (!markdown) return <div className={`markdown-body is-plain-text${variant ? ` ${variant}` : ""}`}>{content}</div>;'));
 
-// Only the three audited pure helper declarations execute; imports and parser construction do not.
-// Injection must match the real helper parser's imports and complete construction chain.
 const helperImports = helper.statements.filter(ts.isImportDeclaration);
 assert.deepEqual(helperImports.map(node => node.getText(helper).replace(/\s+/gu, " ").trim()), [
   'import { unified } from "unified";',
@@ -159,14 +155,13 @@ test("static non-partitioned baseline already parses zero; only replacement work
 
 test("actual memo dependencies honor toggles with identical content and partition state", () => {
   const h = harness();
-  const input = "# Header\n\nfirst\n\nlast"; // No Christmas marker: displayContent does not change on toggle.
+  const input = "# Header\n\nfirst\n\nlast";
   const enabled = h.render(input, true);
   const disabled = h.render(input, false);
   assert.deepEqual(disabled.blocks, []);
   assert.equal(disabled.parses, enabled.parses);
   const restored = h.render(input, true);
   assert.deepEqual(restored.blocks, enabled.blocks);
-  // Identical renders must actually use the source dependency array, not force factory execution.
   assert.equal(h.render(input, true).parses, restored.parses);
 });
 
@@ -196,7 +191,6 @@ test("stream ending while disabled retains partitioned history and latest conten
   const h = harness();
   h.render("first\n\nsecond", true, true);
   h.render("first\n\nsecond\n\nlast", false, true);
-  // Component's existing wasStreaming means partitioned remains true after streaming=false.
   const final = "first\n\nsecond\n\nlast\n\n[id]: https://example.invalid";
   h.render(final, false, true);
   assert.deepEqual(h.render(final, true, true).blocks, h.full(final));

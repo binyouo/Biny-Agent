@@ -30,7 +30,6 @@ test("流式词语原地增长，已完成词语与链接不重建；代码和�
     assert.equal(document.querySelector("a"), link);
     assert.equal(document.querySelector(".markdown-body")!.getAttribute("data-streaming"), null);
 
-    // 未闭合标记最初属于纯文本；闭合后只转换该标记，不能重播前文淡入。
     await render("已显示 Hello ");
     const prefixWords = [...document.querySelectorAll(".markdown-stream-word")];
     const paragraph = document.querySelector("p")!;

@@ -5,8 +5,6 @@ import { nextCron, nextCronOccurrence } from "../src/runtime/AutomationCron.js";
 const reference = "2035-06-12T08:07:00.000Z";
 const helpers = [nextCron, nextCronOccurrence] as const;
 
-// Only pure date lookups: AutomationCron constructs an unnamed, paused Cron
-// with two arguments and no callback, so these cases do not schedule jobs.
 for (const helper of helpers) {
   for (const [label, expression] of [
     ["future UTC", "2035-06-13T08:07:00.000Z"],

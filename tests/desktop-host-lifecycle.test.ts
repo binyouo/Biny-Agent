@@ -1,5 +1,4 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
-/** 浏览与执行分离；使用真实配置、目录、历史和 Host，外部模型不参与此测试。 */
 import assert from "node:assert/strict";
 import { access, mkdtemp, readFile, } from "node:fs/promises";
 import os from "node:os";
@@ -67,7 +66,6 @@ test("被动读取不创建 Runtime Host；打开历史会话后预热项目 own
       assert.deepEqual(empty.tasks, { tasks: [], nextCursor: undefined, hasMore: false });
       await assert.rejects(access(path.join(agentDir(dataRoot), "runtime.sqlite")), { code: "ENOENT" });
 
-      // Given 已落盘的目标和计划，When 冷态查询，Then 返回原事实且不创建执行者或改写数据库。
       const authority = await RuntimeEventAuthority.open(dataRoot, { reconcileSessions: false });
       const graphs = await GoalGraphStore.open(dataRoot, authority);
       const goals = await SessionGoalStore.open(dataRoot, authority);

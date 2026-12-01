@@ -1,9 +1,3 @@
-/*
- * 隐私脱敏设置页（方案 A · 克制精修版）：
- * 主控与视口内透视滑幕、单层概览与流向棱镜、审计台账及双栏对照。
- * 全部颜色取自 theme.css 与 settings-controls.css 语义 token，自动适配浅色与深色主题。
- */
-
 .privacy-settings {
   container-type: inline-size;
   gap: var(--st-stack-gap);
@@ -89,10 +83,6 @@
   font-size: calc(12px * var(--font-scale, 1));
   line-height: 1.55;
 }
-
-/* ============================================================
-   1. 主控台与视口内透视滑幕（Hero + Full-Slot Optical Curtain）
-   ============================================================ */
 
 .privacy-hero {
   display: grid;
@@ -248,7 +238,6 @@
   font-weight: 400;
 }
 
-/* 滑幕分隔线与手柄严格限定在代码视口内，手柄垂直居中不跨过顶栏。 */
 .privacy-lens-viewport {
   position: relative;
   display: grid;
@@ -319,7 +308,6 @@
   white-space: pre-wrap;
 }
 
-/* 脱敏密文条铺满槽位宽度，消除原文长于占位符时的尾部空缝。 */
 .privacy-lens-slot-visible {
   grid-area: slot;
   width: 100%;
@@ -449,10 +437,6 @@
   font-family: var(--font-sans, sans-serif);
 }
 
-/* ============================================================
-   2. 分段切换（滑动胶囊）
-   ============================================================ */
-
 .privacy-modes {
   display: inline-flex;
   align-items: stretch;
@@ -504,10 +488,6 @@
   box-shadow: 0 1px 2px var(--shadow), 0 0 0 0.5px color-mix(in srgb, var(--text) 10%, transparent);
   pointer-events: none;
 }
-
-/* ============================================================
-   3. 空态收敛与脱敏概览（Empty Card / Overview + Flow）
-   ============================================================ */
 
 .privacy-empty-card {
   display: grid;
@@ -661,7 +641,6 @@
   background: var(--border-subtle);
 }
 
-/* 流向棱镜 */
 .privacy-flow {
   margin: 0;
 }
@@ -870,10 +849,6 @@
   15%, 85% { opacity: 1; }
   100% { transform: translateY(var(--flow-height)); opacity: 0; }
 }
-
-/* ============================================================
-   4. 请求审计台账（Filter Bar + Record Ledger）
-   ============================================================ */
 
 .privacy-ledger-card {
   display: grid;
@@ -1114,10 +1089,6 @@
   font-size: calc(12px * var(--font-scale, 1));
   font-variant-numeric: tabular-nums;
 }
-
-/* ============================================================
-   5. 请求详情与双栏对照（Forensic Detail + Side-by-Side Diff）
-   ============================================================ */
 
 .privacy-request-detail {
   display: grid;
@@ -1446,7 +1417,6 @@
   box-shadow: inset 0 -1px 0 color-mix(in srgb, var(--amber-text) 45%, transparent);
 }
 
-/* 与主控台滑幕统一使用实心密文条语言。 */
 .privacy-hit.is-masked mark {
   background: light-dark(var(--text), var(--sidebar));
   color: light-dark(var(--surface-raised), var(--accent));
@@ -1578,10 +1548,6 @@
   max-height: none;
   overflow: visible;
 }
-
-/* ============================================================
-   6. 响应式与减少动效适配
-   ============================================================ */
 
 @container (max-width: 560px) {
   .privacy-summary-stats {

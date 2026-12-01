@@ -22,7 +22,6 @@ async function fixture(maxFires?: number) {
     await rm(root, { recursive: true, force: true });
   };
   try {
-    // Actual SQLite authority/schema/events; no session backfill is needed for an empty fixture.
     authority = await RuntimeEventAuthority.open(root, { reconcileSessions: false });
     store = await AutomationStore.open(root, authority);
     let submitted = 0;
@@ -33,7 +32,6 @@ async function fixture(maxFires?: number) {
         provider: "test", modelAlias: "test", modelLabel: "Test", reasoningLabel: "Off", thinking: "off" }
     };
     const unused = (): never => { throw new Error("Unexpected runtime operation"); };
-    // Model execution is the only active boundary: completion is synthetic, not an external action.
     const runtime: InteractiveRuntimeHandle = {
       submitPrompt: (_input, _attachments, ids) => {
         submitted++;
@@ -122,7 +120,6 @@ test("an uncapped automation can still run repeatedly after pause/resume", async
   } finally { await f.close(); }
 });
 
-
 test("paused unspent manual fire stays pending until resume", async () => {
   const f = await fixture(1);
   try {
@@ -151,7 +148,6 @@ test("queued manual requests do not exceed the successful fire budget", async ()
     assert.equal(results.filter(fire => fire.status === "pending").length, 1);
     assert.equal(f.submitted(), 1);
     assert.equal(f.store.get(id)?.fireCount, 1);
-    // An already admitted request keeps existing durable-pending semantics.
     f.store.pause(id); f.store.resume(id);
     await f.scheduler.tick();
     assert.equal(f.submitted(), 1);

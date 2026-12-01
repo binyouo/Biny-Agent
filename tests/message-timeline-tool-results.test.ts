@@ -1,4 +1,3 @@
-/** 历史工具结果仍按原来的倒序 ID / 未完成同名回退匹配，不改变旧会话投影。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildSessionTimeline, createSessionTimelineProjector } from "../src/desktop/renderer/src/sessionTimeline.js";
@@ -21,7 +20,6 @@ function history(toolEvents: ToolEvent[], versioned: boolean): SessionEvent[] {
   ];
 }
 
-// 保留原匹配规则作为小输入 oracle，包括精确 ID 与同名回退共同参与倒序选择的语义。
 function originalMatching(events: ToolEvent[]) {
   const tools: Array<{ id: string; tool: string; result?: unknown }> = [];
   for (const event of events) {

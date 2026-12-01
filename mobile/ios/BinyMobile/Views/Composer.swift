@@ -1,8 +1,6 @@
 import SwiftUI
 import UIKit
 
-/// 底部单胶囊输入：默认「按住 说话」，点按切换成键盘输入；右侧「+」打开附件与模型菜单。
-/// 按住说话松开即发送，按住时上滑取消。附件入口首版只展示，暂不可用。
 struct VoiceComposer: View {
     let running: Bool
     let busy: Bool
@@ -124,7 +122,6 @@ struct VoiceComposer: View {
         .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(cancelling ? Palette.red.opacity(0.18) : Palette.control))
     }
 
-    /// 按下 0.25 秒后开始录音；在此之前抬起算点按，切换成键盘输入。
     private var holdGesture: some Gesture {
         DragGesture(minimumDistance: 0)
             .onChanged { value in
@@ -160,7 +157,6 @@ struct VoiceComposer: View {
             pressTask = nil
             notice = speech.error
         } else if !holding {
-            // 权限弹窗期间手指已经抬起：这次录音作废。
             speech.cancel()
         }
     }

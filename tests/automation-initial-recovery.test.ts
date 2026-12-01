@@ -16,9 +16,6 @@ function gate<T>() {
   return { promise, resolve };
 }
 
-// A memory-only Store boundary for Scheduler ordering, not a second Store
-// implementation. Recovery models only unknown running fires; running guards
-// deliberately reject late bind/complete/fail after a fire needs approval.
 function memoryStore() {
   const record: AutomationRecord = {
     automationId: "automation", workspaceId: "memory-only", name: "automation",
@@ -201,7 +198,6 @@ await test("failed initial recovery gates start, runNow and tick until retry suc
     assert.throws(() => f.scheduler.start(), /Synthetic recovery failure/u);
     assert.deepEqual(f.counts, { recovery: 1, force: 0, discovery: 0, claim: 0 });
     const manual = f.track(f.scheduler.runNow("automation"));
-    // On regression, settle unexpected work before asserting instead of hanging.
     f.finish();
     assert.match(String((await manual).error), /Synthetic recovery failure/u);
     assert.deepEqual(f.counts, { recovery: 2, force: 0, discovery: 0, claim: 0 });

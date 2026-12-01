@@ -1,4 +1,3 @@
-/** Trace 按消息刷新持久记录；请求输出与执行结果按调用 ID 关联，不推算缺失指标。 */
 import { useEffect, useState } from "react";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import type { TimelineTurn } from "../../sessionTimeline.js";
@@ -46,7 +45,6 @@ export function ExecutionTraceContent({ turn }: { turn: TimelineTurn }): React.J
     const previous = windows.get(key);
     windows.set(key, { start: Math.min(previous?.start ?? start, start), end: Math.max(previous?.end ?? start, start + request.durationMs) });
   }
-  // 每个 run 的请求区间包含其间工具执行，跨 run 的暂停时间不计入。缺失时不拿消息间隔冒充执行耗时。
   const duration = windows.size ? [...windows.values()].reduce((sum, item) => sum + item.end - item.start, 0) : undefined;
   const counts = requests.map((request) => request.usage?.totalTokens ?? (request.usage?.inputTokens !== undefined && request.usage.outputTokens !== undefined ? request.usage.inputTokens + request.usage.outputTokens : undefined));
   const total = counts.length && counts.every((value) => value !== undefined) ? counts.reduce<number>((sum, value) => sum + (value ?? 0), 0) : undefined;

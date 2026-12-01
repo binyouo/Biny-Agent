@@ -1,4 +1,3 @@
-/** 从 Inspector 公开入口到右栏内容与会话状态，不执行桌面视觉验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { registerHooks } from "node:module";

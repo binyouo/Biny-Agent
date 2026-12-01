@@ -1,7 +1,3 @@
-/**
- * 模型设置页的投影辅助：把「已保存 + 草稿未提交」的模型配置合并成设置页可见的
- * ModelChoice 列表，并把列表按连接分组。纯函数，不触碰 IPC 与运行时。
- */
 import type { ModelProfile, ThinkingLevelMap } from "../../../../../config/schema.js";
 import type { ModelChoice } from "../../../../../llm/ModelManager.js";
 import { modelCapabilities, thinkingLevelMapForModel } from "../../../../../ai/capabilities.js";
@@ -10,14 +6,12 @@ import type { DesktopModelConnection, DesktopModelConfigurationInput } from "../
 export interface ConnectionGroup {
   provider: string;
   providerType: string;
-  /** 用户在创建对话框命名的显示名；内置目录服务商缺省。 */
   displayName?: string;
   enabled?: boolean;
   models: ModelChoice[];
   defaultModel?: ModelChoice;
 }
 
-/** 把模型列表按 provider 归组，设置页里按「连接」为单位展示而不是罗列所有模型。 */
 export function connectionLabel(models: ModelChoice[], connections: DesktopModelConnection[] = []): ConnectionGroup[] {
   const groups = new Map<string, ConnectionGroup>();
   for (const connection of connections) {
@@ -42,11 +36,6 @@ export function connectionLabel(models: ModelChoice[], connections: DesktopModel
   return [...groups.values()];
 }
 
-/**
- * 把尚未提交的模型变更投影到设置页列表。这里不重新请求目录；已存在的条目保留后端返回
- * 的能力。新条目优先使用表单声明，只有明确支持思考但
- * 没有映射时才复用本地模型推导。
- */
 export function stagedModelChoices(
   saved: ModelChoice[],
   upserts: DesktopModelConfigurationInput[],
@@ -91,7 +80,6 @@ export function stagedModelChoices(
         streaming: true
       },
       contextWindow: profile?.contextWindow ?? input.contextWindow ?? previousContext?.contextWindow,
-      // 已补齐的容量必须同步清除旧 fallback 标记；未改容量时保留同一模型的运行时事实。
       contextWindowIsFallback: profile?.contextWindow !== undefined || input.contextWindow !== undefined
         ? false
         : previousContext?.contextWindowIsFallback ?? true,

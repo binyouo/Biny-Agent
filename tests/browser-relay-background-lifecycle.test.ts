@@ -1,4 +1,3 @@
-/** Run the real extension worker with in-memory Chrome and WebSocket boundaries. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { runInNewContext } from "node:vm";

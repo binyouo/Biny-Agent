@@ -54,9 +54,6 @@ interface FixtureState {
   lateError?: StdioClientTransport["onerror"];
 }
 
-// Use the real Host, SDK Client, stdio transport and local fixture process.
-// Only the close boundary is held, so the cleanup overlap is deterministic
-// without depending on OS scheduling or waiting for a child to ignore EOF.
 function fixture(t: TestContext, stage?: StartupStage) {
   const entered = deferred();
   const closeEntered = deferred();
@@ -202,8 +199,6 @@ await test("host close drains stdio cleanup already started by a prompt discover
   assert.equal(f.host.listServers()[0]?.connecting, true);
   assert.equal(f.host.listServers()[0]?.connected, false);
 
-  // Let the production startup timer abort optional prompts/list. Its catch
-  // detaches managed.client before awaiting this held transport close.
   await f.closeEntered;
   assert.equal(f.starting.state.settled, false);
   assert.equal(f.state.closeCalls, 1);

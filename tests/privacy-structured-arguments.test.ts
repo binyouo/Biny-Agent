@@ -79,7 +79,7 @@ test("Google: JSON tool result may contain ordinary arguments", async () => {
   assert.ok((await request("google", true, { flags: "--help" }, { arguments: "plain result" })).includes("plain result"));
 });
 
-const secret = "sk-proj-0123456789abcdefghijklmnop"; // Explicit synthetic fixture, never a real credential.
+const secret = "sk-proj-0123456789abcdefghijklmnop";
 const domains = [
   { name: "Anthropic tool input", build: (value: string) => ({ messages: [{ content: [{ type: "tool_use", input: { arguments: value } }] }] }) },
   { name: "Google tool input", build: (value: string) => ({ contents: [{ parts: [{ functionCall: { args: { arguments: value } } }] }] }) },

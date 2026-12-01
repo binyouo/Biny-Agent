@@ -1,4 +1,3 @@
-/** Full production checkpoint/store/lock modules with real isolated Git, files and SQLite locks. */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -77,7 +76,6 @@ test("large assumed-file batch uses stdin without losing later paths", async () 
     const names = Array.from({ length: 240 }, (_, i) => `long-${i.toString().padStart(3, "0")}-${"x".repeat(150)}.txt`);
     for (const name of names) await writeFile(path.join(root, name), "committed");
     await git("add", "--all"); await git("commit", "-qm", "batch");
-    // Setup batches remain below Windows argv limits; the production operation receives all names via stdin.
     for (let i = 0; i < names.length; i += 40) await git("update-index", "--assume-unchanged", "--", ...names.slice(i, i + 40));
     for (const name of names) await writeFile(path.join(root, name), "user-before");
     const original = await gitState(root, git); const checkpoint = await store.create("batch");
@@ -124,7 +122,6 @@ test("checkpoint creation preserves the real index for present skip-worktree fil
 test("Git helper rejects failed stdin delivery even when Git exits successfully", async () => {
   await fixture(async (_root, _git, store) => {
     const helper = store as unknown as { git(args: string[], env?: NodeJS.ProcessEnv, input?: string): Promise<string> };
-    // --version exits successfully without consuming stdin; oversized input deterministically exceeds pipe capacity.
     await assert.rejects(helper.git(["--version"], undefined, "x".repeat(8 * 1024 * 1024)));
   });
 });

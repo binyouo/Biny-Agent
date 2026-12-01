@@ -1,8 +1,3 @@
-/**
- * 本地记忆的模型编排层。
- *
- * MemoryStorage 负责单一 SQLite 事实库；本类负责会话调用上下文中的记忆抽取与自动写入。
- */
 import { appendFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { AgentMessage, AgentModel, ModelRequestContext, ModelRequestObserver } from "../core/types.js";
@@ -42,7 +37,6 @@ import {
 
 const memoryModelTimeoutMs = 30_000;
 
-/** 会话调用上下文中的事实操作与模型抽取；不持有全局维护状态。 */
 export class LocalMemory {
   private readonly storage: MemoryStorage;
   private readonly recallLimitSource: number | (() => number);
@@ -51,7 +45,6 @@ export class LocalMemory {
     private readonly workspaceRoot: string,
     private readonly getToolModel: () => AgentModel,
     private readonly onUsage: ModelUsageObserver = () => undefined,
-    /** 共享记忆库合计自动注入条数上限。 */
     recallLimit: number | (() => number) = 3,
     private readonly onModelRequest: ModelRequestObserver = () => undefined,
     private readonly getModelRequestContext: () => ModelRequestContext | undefined = () => undefined,
@@ -64,9 +57,6 @@ export class LocalMemory {
     this.storage = new MemoryStorage(workspaceRoot, storageOptions);
   }
 
-  /**
-   * 召回上限可以绑定到宿主配置。配置在每个根回合开始时刷新，因此这里不能只保存构造时快照。
-   */
   get recallLimit(): number {
     return typeof this.recallLimitSource === "function"
       ? this.recallLimitSource()
@@ -76,8 +66,6 @@ export class LocalMemory {
   close(): void {
     this.storage.close();
   }
-
-  // SQLite 事实、检索与生命周期操作。
 
   async getOverview(options: MemoryReadOptions = {}): Promise<MemoryOverview> {
     return await this.storage.getOverview(options);
@@ -100,7 +88,6 @@ export class LocalMemory {
     return result;
   }
 
-  /** 自动贡献先检查语义重复；独立的新事实始终新增，不改写已有条目。 */
   async writeAutoEntry(
     input: MemoryEntryInput,
     options: MemoryMutationOptions & { requireSemantic?: boolean; checkpoint?: () => Promise<void> } = {}
@@ -113,7 +100,6 @@ export class LocalMemory {
       await this.appendPersonMemory(person.name, person.fact, options.signal, options.checkpoint);
       return { written: false, revision: (await this.getOverview({ signal: options.signal })).storeRevision };
     }
-    // 只和新事实可见范围内的事实判重：全局事实只看全局，工作区事实看全局加本工作区。
     const candidates = await this.findSemanticMemoryEntries(safe.content, 5, 0.3, options.signal, safe.userId ?? null, safe.workspaceId ?? null);
     await options.checkpoint?.();
     if (options.requireSemantic && candidates === undefined) {
@@ -152,7 +138,6 @@ export class LocalMemory {
 
   async archiveEntry(id: string, archived: boolean, options: MemoryMutationOptions = {}): Promise<MemoryArchiveResult> {
     const result = await this.storage.archiveEntry(id, archived, options);
-    // 重复恢复也允许重建派生向量，修复上一次写事实成功而索引失败的情况。
     if (archived) await this.removeDerivedEntries([id]);
     else if (result.entry) await this.syncDerivedEntry(result.entry);
     return result;
@@ -174,7 +159,6 @@ export class LocalMemory {
 
   async deleteEntryById(id: string, options: MemoryMutationOptions = {}): Promise<MemoryDeleteResult> {
     const result = await this.storage.deleteEntry(id, options);
-    // Archived versions have their own row ids; their originalId may still be an active fact.
     if (result.deleted && result.entry?.archivedAt === undefined) await this.removeDerivedEntries([id]);
     return result;
   }
@@ -191,32 +175,22 @@ export class LocalMemory {
     return result;
   }
 
-  /** SQLite 是权威源；派生索引失败只能降级召回，不能让成功写入变成失败。 */
   private async syncDerivedEntry(entry: MemoryEntry): Promise<void> {
     try {
       await this.derivedIndex?.indexEntry(entry);
-    } catch {
-      // 派生索引可由后续 rebuild 修复，不能回滚已经提交的 SQLite 事实。
-    }
+    } catch {}
   }
 
   private async removeDerivedEntries(entryIds: readonly string[]): Promise<void> {
     try {
       await this.derivedIndex?.removeEntries?.(entryIds);
-    } catch {
-      // 派生索引可重建，不能阻断删除或归档。
-    }
+    } catch {}
   }
 
-  /** 记录「条目被实际引用」的使用投影，供 Sleep 选择 survivor。 */
   async recordRecallUsage(ids: string[], options: MemoryReadOptions & { now?: Date } = {}): Promise<void> {
     await this.storage.recordRecallUsage(ids, options);
   }
 
-  /**
-   * 在成功回合结束后直接整理并写入记忆。这里不落候选表：模型一次返回 add/delete，
-   * 每个变更都通过同一套 SQLite 事务写路径提交，失败也不会影响已经完成的对话。
-   */
   async summarizeAndStoreMemories(
     messages: readonly AgentMessage[],
     options: {
@@ -224,7 +198,6 @@ export class LocalMemory {
       turnId: string;
       messageId?: string;
       userId?: string;
-      /** 新事实归属的工作区；删除和 temporary 清理也只触及全局与本工作区的事实。 */
       workspaceId?: string;
       originAnchors?: MemoryOriginAnchor[];
       runId: string;
@@ -292,7 +265,6 @@ export class LocalMemory {
         }
       } catch {
         options.signal?.throwIfAborted();
-        // 模型返回的单条坏记忆只跳过这一条，不阻止其它条目提交。
       }
     }
     deleted.push(...await this.cleanupTemporaryMemories(
@@ -315,13 +287,10 @@ export class LocalMemory {
       candidates = await this.findSimilarEntries(query, { limit, minimumSimilarity, signal, userId, workspaceId });
     } catch {
       signal?.throwIfAborted();
-      // 不可用交给调用方处理，不能冒充“没有相关事实”。
       return undefined;
     }
     const scoped = candidates?.filter((entry) => (userId === undefined || entry.userId === (userId ?? undefined))
       && memoryVisibleInWorkspace(entry, workspaceId));
-    // 写入判断、语义删除和 temporary 清理共用搜索；scope 过滤后的命中立即计入访问记录，
-    // 后续模型即使没有选中某条事实也不撤销统计。
     if (scoped?.length) await this.recordRecallUsage(scoped.map((entry) => entry.id), { signal });
     return scoped;
   }
@@ -371,7 +340,6 @@ export class LocalMemory {
         if (result.deleted) deleted.push({ id: entry.id, content: entry.content });
       } catch {
         signal?.throwIfAborted();
-        // 一个语义删除失败不应阻止同一轮继续清理其它候选。
       }
     }
     return deleted;
@@ -414,7 +382,6 @@ export class LocalMemory {
     } catch (error) {
       signal?.throwIfAborted();
       if (error instanceof Error && error.name === "AbortError") throw error;
-      // 清理候选读取或访问统计失败不能丢掉此前已提交的自动 add/delete 结果。
       return [];
     }
     const temporary = candidates?.filter((entry) => entry.durability === "temporary") ?? [];
@@ -498,7 +465,6 @@ function sanitizePersonFileName(name: string): string {
 
 export function formatMemoryMatches(matches: Array<Pick<MemoryMatch, "entry" | "excerpt">>): string {
   if (!matches.length) return "";
-  // 来源消息时间与记忆保存时间必须分开呈现，避免模型把保存时间误当事件时间。
   return [
     "## Relevant Memories",
     memoryTimeAnchorInstruction,

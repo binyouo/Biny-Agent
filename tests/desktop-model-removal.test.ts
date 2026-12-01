@@ -1,4 +1,3 @@
-/** 模型删除通过真实设置事务落盘；不启动界面、Host 或外部模型请求。 */
 import assert from "node:assert/strict";
 import { access, mkdtemp, mkdir, rm } from "node:fs/promises";
 import os from "node:os";
@@ -33,7 +32,6 @@ for (const explicit of [true, false]) {
       const saved = await f.reload();
       assert.equal(saved.models.previous, undefined);
       assert.equal(saved.defaultModel, "remaining");
-      // 继承的档位原样保存，运行时投影到剩余模型支持的档位；显式选择按请求保存。
       assert.deepEqual(saved.thinking, { enabled: true, effort: explicit ? "low" : "high" });
       assert.equal(modelRuntimeInfo(saved).thinking, "low");
       const snapshot = await f.settings.snapshot(f.projectId);
@@ -102,7 +100,6 @@ for (const explicit of [true, false]) {
       const saved = await f.reload();
       assert.equal(saved.defaultModel, "remaining");
       assert.equal(saved.thinking.enabled, !explicit);
-      // 设置页显示的就是运行时实际生效的档位。
       assert.equal((await f.settings.snapshot(f.projectId)).models.thinking, explicit ? "off" : "low");
       assert.equal(modelRuntimeInfo(saved).thinking, explicit ? "off" : "low");
     });
@@ -122,7 +119,6 @@ for (const reversed of [false, true]) {
         const result = await f.save({ upserts: [], removeAliases: ["previous"] });
         assert.equal(result.status, "committed", "message" in result ? result.message : undefined);
         assert.deepEqual((await f.reload()).thinking, { enabled: true, effort: "high" });
-        // 继承的 high 不被支持时降到不高于它的 low，不向上跳到 max。
         assert.equal(modelRuntimeInfo(await f.reload()).thinking, "low");
       });
     });
@@ -141,7 +137,6 @@ test("reasoning 只声明一个档位的模型在运行时开启思考并发送�
     const saved = await f.reload();
     const thinking = modelRuntimeInfo(saved).thinking;
     assert.notEqual(thinking, "off");
-    // 模型只声明了 low → enabled，运行时无论用哪个规范名称，发给服务商的都必须是 enabled。
     assert.equal(nativeReasoningEffort(new ModelRuntime(saved).resolve("remaining").model, thinking as Exclude<typeof thinking, "off">), "enabled");
   });
 });

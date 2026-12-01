@@ -1,4 +1,3 @@
-/** 通过真实选择回调、状态 hook 和本地配置验证顺序；不模拟界面输入。 */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { randomUUID } from "node:crypto";
@@ -183,14 +182,12 @@ test("same Composer serializes model then thinking and holds submission until th
     await h.receipt(1, await h.commit(1)); await h.React.act(async () => submitted);
     assert.deepEqual(h.sends, ["next"]); assert.equal(h.picker().currentThinking, "max");
     assert.equal(h.refreshes.length, 0, "model selection must not query unrelated workspace data");
-    // 选择器保持配置顺序，当前模型只原位更新推理强度。
     assert.deepEqual(h.workspace().pickerModels.map((model) => model.alias), ["alpha", "beta", "gamma"]);
     assert.equal(h.workspace().pickerModels.find((model) => model.alias === "beta")?.defaultThinking, "max");
     assert.equal(h.workspace().requiresModelConfiguration, false);
     assert.equal(h.workspace().runtime, undefined, "selection must not initialize a Runtime");
     const requests = await h.actualNextPrompt();
     assert.ok(requests.every(body => body.model === "chat-beta"));
-    // 档位表声明 max: "max"，请求体使用模型自己的取值，不再被 SDK 的通用映射改写成 xhigh。
     assert.equal(requests[0]!.reasoning_effort, "max", "OpenAI-compatible requests send the model's declared native value for max");
   } finally { await h.close(); }
 });
@@ -198,7 +195,6 @@ test("same Composer serializes model then thinking and holds submission until th
 test("switching model keeps the current thinking level instead of resetting to the new model's default", { timeout: 20_000 }, async () => {
   const h = await fixture(true);
   try {
-    // 夹具全局关闭思考，三个模型默认档都是 high；切换后应沿用当前选择而不是重置成 high。
     await h.choose("beta");
     assert.equal(h.calls[0]!.thinking, "off");
     await h.React.act(async () => { await h.calls[0]!.result.promise; });
@@ -210,7 +206,6 @@ test("switching model keeps the current thinking level instead of resetting to t
     await h.React.act(async () => { await h.calls[2]!.result.promise; });
     assert.equal(h.picker().currentThinking, "max");
   } finally {
-    // 断言失败时也先等自动回执落定，避免卸载后的状态更新掩盖真正的失败信息。
     await h.React.act(async () => { await Promise.allSettled(h.calls.map((call) => call.result.promise)); });
     await h.close();
   }
@@ -259,7 +254,6 @@ test("a remounted Composer holds a new model choice behind the previous session'
   } finally { await h.close(); }
 });
 
-// 不把共享默认模型误作项目独立设置：项目覆盖仍然优先，迟到的请求只能使用原项目的有效配置。
 test("queued model intent retains its original project and its overrides after navigation", { timeout: 20_000 }, async () => {
   const h = await fixture();
   try {
@@ -309,7 +303,6 @@ test("real service completions preserve selection order across session remount w
     assert.equal(h.picker().currentAlias, "gamma"); assert.ok(requests.every(body => body.model === "chat-gamma"));
   } finally { release.resolve(); fs.readFile = readFile; await h.close(); }
 });
-
 
 for (const failure of ["older", "newer"] as const) {
   test(`the ${failure} selection failure across remount preserves the latest successful choice`, { timeout: 20_000 }, async () => {

@@ -28,7 +28,6 @@ export interface PendingUserInput extends UserInputQuestions {
 }
 export interface UserInputResult extends UserInputQuestions { response: UserInputResponse }
 
-/** 活动回合拥有等待；tool_call/tool_result 负责持久化问题与答案。 */
 export class UserInputRequests {
   private owner?: { sessionId: string; runId: string };
   private readonly pending = new Map<string, {

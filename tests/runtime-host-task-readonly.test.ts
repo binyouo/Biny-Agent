@@ -1,6 +1,5 @@
 import { RuntimeHostExecution } from "../src/runtime/host/composition.js";
 import { createHostTestStores } from "./helpers/hostStores.js";
-/** Task RPC facts do not need owner startup. CLI Host lifecycle/recovery stays separate. */
 import assert from "node:assert/strict";
 import { access, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -87,7 +86,6 @@ await test("Task reads retain ownership, workspace isolation, missing results an
       assert.equal(await f.rpc("task.get", { taskRunId: "foreign-task" }), undefined);
       await assert.rejects(f.rpc("task.events", { taskRunId: "foreign-task" }), /does not exist/u);
     } finally { foreignTasks.close(); foreign.close(); }
-    // Keep optionalSafeInteger/SQLite behavior; changing event pagination is separate scope.
     for (const limit of [undefined, 0, -1, 1, 2, 100, 1001, "1", 1.5, NaN]) {
       const effective = Number.isSafeInteger(limit) ? limit as number : 100;
       assert.deepEqual(await f.rpc("task.events", { taskRunId: "task-running", limit }), wire(f.tasks.events("task-running", effective)));

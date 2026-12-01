@@ -1,4 +1,3 @@
-/** File text can quote an archive reference without owning that archive. */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";

@@ -1,4 +1,3 @@
-/** Computer History 设置：采集配置、运行摘要与权限入口；截图仅在后台使用。 */
 import { useEffect, useRef, useState } from "react";
 import type { ActivityRuntimeSnapshot } from "../../../../../activity/types.js";
 import type { ActivityPermissionStatus } from "../../../../../activity/httpServer.js";
@@ -176,7 +175,6 @@ function SettingsActivityForm({ activity, onChange, onRefreshRuntime, onRefreshP
           </div>
           <ActivitySwitch busy={activityUpdating} checked={activity.enabled} disabled={activityUpdating} label="启用 Computer History" onChange={(enabled) => updateActivity({ enabled })} />
         </div>
-        {/* 总开关关闭时状态区不隐藏，整体变暗保留上下文。 */}
         <div className={`activity-overview-stats${activity.enabled ? "" : " is-disabled"}`}>
           <div className="activity-stat-grid">
             <ActivityStat icon="timer" label="会话数" value={runtime === undefined ? "—" : String(runtime.sessions)} />
@@ -329,7 +327,6 @@ function formatActivityBytes(value: number): string {
   return `${(value / (1024 * 1024 * 1024) >= 1 ? value / (1024 * 1024 * 1024) : value / (1024 * 1024)).toFixed(2)} ${value / (1024 * 1024 * 1024) >= 1 ? "GB" : "MB"}`;
 }
 
-/** 最近会话的开始时间用相对时间表达；粒度：刚刚/分钟/小时/天。 */
 function formatActivityRelative(iso: string): string {
   const diffMinutes = Math.round((Date.now() - new Date(iso).getTime()) / 60_000);
   if (diffMinutes < 1) return "刚刚";
@@ -373,7 +370,6 @@ function ActivityStat({ icon, label, value }: { icon: IconName; label: string; v
 
 function ActivityPermission({ detail, label, status }: { detail: string; label: string; status: string }): React.JSX.Element {
   const stateClass = status === "已授权" ? "is-granted" : status === "需授权" ? "is-needed" : status === "未启用" ? "is-disabled" : "";
-  /* 状态图标做成圆形徽章：已授权显示对勾，需授权显示警告，其余为中性盾牌。 */
   const stateIcon: IconName = status === "已授权" ? "check" : status === "需授权" ? "warning" : "shield";
   return (
     <div className={`activity-permission-copy ${stateClass}`}>
@@ -415,7 +411,6 @@ function ActivityNumberField({ disabled = false, hint, id, label, max, min, onCo
     }
     const pending = { value: next, revision: editRef.current.revision };
     pendingValueRef.current = pending;
-    // 只合并最新在途值；旧响应不能清掉后来编辑的草稿，失败后允许同值重试。
     void onCommit(next).then((saved) => {
       if (pendingValueRef.current !== pending) return;
       pendingValueRef.current = undefined;

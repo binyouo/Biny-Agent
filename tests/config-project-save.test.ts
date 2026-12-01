@@ -35,7 +35,6 @@ async function testModelSwitchKeepsProjectSelection(kind: "file" | "desktop"): P
     await saveConfigFile(root, config);
     await saveProjectSettings(root, { defaultModel: "project-model" });
     const store = makeStore(kind, root);
-    // Constructing/switching the model validates configuration without making a provider request.
     const manager = new ModelManager(root, await store.load(), store);
     assert.equal(manager.getInfo().modelAlias, "project-model");
     const switched = await manager.switchModel("global-model", "off");
@@ -129,7 +128,6 @@ async function testGlobalSnapshotAndFailedWrite(kind: "file" | "desktop"): Promi
   }
 }
 
-/** The read-back stays inside the writer's existing lock, including credential hydration. */
 async function testReadbackKeepsWriteLock(kind: "file" | "desktop"): Promise<void> {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "biny-config-save-lock-")));
   const originalRename = fs.rename;

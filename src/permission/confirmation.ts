@@ -1,13 +1,7 @@
-/**
- * 权限确认答案解析模块。
- *
- * CLI 和 TUI 共用这里的纯逻辑，确保强确认不会因不同交互入口而降级。
- */
 import type { PermissionAction, PermissionResult } from "./PermissionManager.js";
 
 const fullYesConfirmation = "yes";
 
-/** 强确认只接受完整的 yes；忽略首尾空白和大小写。 */
 export function isFullYesConfirmation(answer: string): boolean {
   return normalizeAnswer(answer) === fullYesConfirmation;
 }

@@ -1,14 +1,12 @@
 import SwiftUI
 import VisionKit
 
-/// 连接电脑的入口：扫码或粘贴配对链接，以表单方式弹出。
 enum ConnectSheet: String, Identifiable {
     case scan, paste
     var id: String { rawValue }
 }
 
 extension View {
-    /// 扫码与粘贴配对链接两个 Sheet；首次配对页、设置页和设备菜单共用。
     func connectSheets(_ sheet: Binding<ConnectSheet?>) -> some View {
         modifier(ConnectSheets(sheet: sheet))
     }
@@ -33,7 +31,6 @@ private struct ConnectSheets: ViewModifier {
     }
 }
 
-/// 还没有配对任何电脑时的首屏：白兔头像、三步说明，主操作是扫码。
 struct WelcomeView: View {
     @Environment(AppModel.self) private var app
     @State private var sheet: ConnectSheet?
@@ -118,7 +115,6 @@ struct PasteLinkSheet: View {
                 } footer: {
                     Text("在电脑 Biny「设置 → 远程访问」点「复制」。链接相当于这台电脑的访问钥匙，只保存在这台手机的钥匙串中。")
                 }
-                // 系统粘贴按钮由用户点击授权，不会在打开页面时触发剪贴板访问提示。
                 PasteButton(payloadType: String.self) { strings in
                     guard let value = strings.first else { return }
                     Task { @MainActor in link = value.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -141,7 +137,6 @@ struct PasteLinkSheet: View {
     }
 }
 
-/// 系统 VisionKit 扫码：只接受 biny://connect 开头的二维码，识别到第一条即返回。
 struct QRScannerView: UIViewControllerRepresentable {
     let onFound: (String) -> Void
 

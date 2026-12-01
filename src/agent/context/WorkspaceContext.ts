@@ -46,7 +46,6 @@ export class WorkspaceContext {
     private readonly workspaceRoot: string,
     private readonly ignore: string[],
     private readonly instructionMaxBytes: number,
-    /** 全局指令文件；传 undefined 关闭，默认 ~/.config/biny/AGENTS.md。 */
     private readonly globalInstructionFile: string | undefined = path.join(globalConfigDir(), "AGENTS.md")
   ) {
     this.canonicalWorkspaceRoot = resolveWorkspaceDirectory(workspaceRoot, ".", []);
@@ -55,7 +54,6 @@ export class WorkspaceContext {
   async initialize(signal?: AbortSignal): Promise<void> {
     if (this.initialized) return;
     signal?.throwIfAborted();
-    // 全局指令先于项目指令加载：全局是基线，项目级内容在其后可以细化覆盖。
     await this.loadGlobalInstructions(signal);
     await Promise.all([
       this.loadInstructionDirectory(this.workspaceRoot, signal),
@@ -70,7 +68,6 @@ export class WorkspaceContext {
     await this.initialize(signal);
     signal?.throwIfAborted();
     const explicitPaths = extractPathReferences(input);
-    // 指令是下一回合的输入；不能把已访问目录（包括没有指令的目录）永久缓存。
     this.loadedInstructions.length = 0;
     this.visitedInstructionDirectories.clear();
     this.instructionBytes = 0;
@@ -112,7 +109,6 @@ export class WorkspaceContext {
     }
   }
 
-  /** 标记项目快照与 repo map 为脏；工作区在会话外被改动（如切分支）时让下一回合重新扫描。 */
   invalidateSnapshot(): void {
     this.snapshotDirty = true;
     this.repoMapDirty = true;
@@ -153,7 +149,6 @@ export class WorkspaceContext {
     const files = (await scanWorkspaceFiles(this.workspaceRoot, this.ignore, maxRepoFiles, signal)).sort((left, right) => left.localeCompare(right));
     const nextCache = new Map<string, { fingerprint: string; entry: RepoMapEntry }>();
     const entries = await mapWithConcurrency(files, repoMapConcurrency, async (filePath) => {
-      // 仍扫描目录来发现新增和删除；只复用元数据未变的源码提取结果。
       let fingerprint: string;
       try {
         const resolved = resolveWorkspacePath(this.workspaceRoot, filePath, this.ignore);
@@ -215,7 +210,6 @@ export class WorkspaceContext {
     if (!filePath) return;
     signal?.throwIfAborted();
     try {
-      // 全局文件在 home 下、不在 workspace 防御边界内，这里单独拒绝软链。
       const stat = await fs.lstat(filePath);
       if (stat.isSymbolicLink() || !stat.isFile()) return;
     } catch {
@@ -225,7 +219,6 @@ export class WorkspaceContext {
     try {
       content = await fs.readFile(filePath, { encoding: "utf8", signal });
     } catch {
-      // 全局指令是辅助上下文；不可读时跳过，取消信号仍需正常传播。
       signal?.throwIfAborted();
       return;
     }
@@ -256,7 +249,6 @@ export class WorkspaceContext {
     try {
       content = await fs.readFile(filePath, { encoding: "utf8", signal });
     } catch {
-      // 项目指令不可读时不能阻断整个发送链路；真实文件访问仍由工具层明确报错。
       signal?.throwIfAborted();
       this.visitedInstructionDirectories.add(canonicalDirectory);
       return;
@@ -309,7 +301,6 @@ export function formatRepoMapCandidates(entries: RepoMapEntry[]): string {
 }
 
 export function extractPathReferences(value: string): string[] {
-  // Match the whole extension, not .ts inside .tsx or a supported prefix of .jsonl/.tsx.map.
   return [...new Set(value.match(/[A-Za-z0-9_./-]+\.(?:ts|tsx|js|jsx|json|md|yml|yaml|css|html)(?![A-Za-z0-9_/\\-]|\.+[A-Za-z0-9_/\\-])/g) ?? [])].slice(0, 24);
 }
 
@@ -329,7 +320,6 @@ async function mapWithConcurrency<T, R>(items: readonly T[], limit: number, mapp
       }
     }
   };
-  // 保留 fail-fast 取消；已派发的文件读取仍在自己的 finally 中关闭句柄。
   await Promise.all(Array.from({ length: Math.min(limit, items.length) }, () => worker()));
   return results;
 }
@@ -345,7 +335,6 @@ async function buildRepoMapEntry(workspaceRoot: string, ignore: string[], filePa
     const handle = await fs.open(resolvedPath, "r");
     let content: string;
     try {
-      // RepoMap 只提取文件头，避免大文件为了 slice 先被完整读入内存。
       const buffer = Buffer.alloc(Math.min((await handle.stat()).size, maxSourceChars * 4));
       let bytesRead = 0;
       while (bytesRead < buffer.length) {
@@ -389,7 +378,6 @@ function extractSymbols(content: string): string[] {
 
 function extractImports(content: string): string[] {
   let terminalEnd = 0;
-  // Every successful import/export ends at one of these quoted clauses. Lookahead retains overlapping textual clauses.
   if ((content.includes('"') || content.includes("'"))
     && (content.includes("import") || content.includes("export"))) {
     for (const match of content.matchAll(/(?=(\b(?:from|import|export)\s+["'][^"']+["']))/g)) {
@@ -488,7 +476,6 @@ function truncateUtf8(value: string, maxBytes: number): string {
     if (Buffer.byteLength(value.slice(0, middle), "utf8") <= targetBytes) low = middle;
     else high = middle - 1;
   }
-  // Keep the original text intact at the boundary, without normalizing existing lone surrogates.
   if (low > 0 && low < value.length
     && value.charCodeAt(low - 1) >= 0xD800 && value.charCodeAt(low - 1) <= 0xDBFF
     && value.charCodeAt(low) >= 0xDC00 && value.charCodeAt(low) <= 0xDFFF) low -= 1;

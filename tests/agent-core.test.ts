@@ -4,7 +4,6 @@ import type { LanguageModelV4, LanguageModelV4StreamPart } from "@ai-sdk/provide
 import type { AgentAssistantMessage, AgentContext, AgentEvent, AgentLoopConfig, AgentMessage, AgentModel, AgentTool, ModelStreamContext, ModelStreamEvent } from "../src/agent/core/types.js";
 import { vercelAgentLoopContinue } from "../src/agent/core/vercelAgentLoop.js";
 
-/** 测试入口只负责把首条 user message 放进 context；loop 本身来自 Vercel 适配层。 */
 async function* agentLoop(
   prompts: AgentMessage[],
   context: AgentContext,
@@ -513,9 +512,7 @@ async function testNextTurnRefreshesModelAndTools(): Promise<void> {
     tools: [firstTool],
     maxSteps: 2,
     prepareNextTurn: async ({ context }) => ({ context: { ...context, systemPrompt: "refreshed" }, model: nextModel, tools: [nextTool] })
-  })) {
-    // Drain the loop.
-  }
+  })) continue;
   assert.equal(refreshedContext?.systemPrompt, "refreshed");
   assert.deepEqual(refreshedContext?.tools.map((tool) => tool.name), ["next_tool"]);
 }

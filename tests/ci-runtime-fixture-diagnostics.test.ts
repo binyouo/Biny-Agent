@@ -12,7 +12,6 @@ test("runtime timing diagnostics identify the failing fixture and preserve its e
   const directory = await mkdtemp(path.join(os.tmpdir(), "biny-runtime-fixture-diagnostics-"));
   try {
     const runtimePath = path.join(directory, "controlled-runtime.mjs");
-    // The existing override avoids importing Code Mode or starting its workers.
     await writeFile(runtimePath, `
 let calls = 0;
 export async function run() {
@@ -45,7 +44,6 @@ export function createRunner() {
     assert.match(child.stderr, /FIXTURE_SENTINEL_2/u);
     assert.equal(child.stdout, "", "a failing fixture must not emit passed JSON");
     assert.doesNotMatch(child.stderr, /\[runtime-timing-fixtures\] Failed fixture: stock wall default remains bounded/u);
-    // Tests-only baseline reaches this assertion with the original error intact.
     assert.match(child.stderr, /\[runtime-timing-fixtures\] Failed fixture: host await exceeds VM budget without replay/u);
     assert.equal(child.stderr.match(/\[runtime-timing-fixtures\] Failed fixture: host await exceeds VM budget without replay/gu)?.length, 1);
   } finally {

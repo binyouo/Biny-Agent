@@ -5,7 +5,6 @@ assert.equal(activityBrowserScript('unknown'), undefined);
 assert.deepEqual(parseActivityBrowserOutput('https://example.test/page\tPage title\n'), { url: 'https://example.test/page', title: 'Page title' });
 assert.equal(parseActivityBrowserOutput('file:///private/file\tPrivate'), undefined);
 
-// 真实输入进程 + SQLite，浏览器 OS 边界和轮询时钟可控；同一 URL 改标题必须写两类事件。
 const {mkdtemp,writeFile,rm}=await import('node:fs/promises');
 const os=await import('node:os');const path=await import('node:path');
 const {DatabaseSync}=await import('node:sqlite');

@@ -1,5 +1,4 @@
 import { testModel } from "./helpers/model.js";
-/** SDK content is ordered by block starts, not by text/reasoning/tool categories. */
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { LanguageModelV4, LanguageModelV4CallOptions, LanguageModelV4StreamPart } from "@ai-sdk/provider";
@@ -98,7 +97,6 @@ test("text-first and interleaved blocks keep their order, signatures and tool ID
   ]);
   const updates = events.filter(event => event.type === "message_update");
   assert.deepEqual(updates.filter(event => event.event.type === "reasoning-start").map(event => event.event.type === "reasoning-start" ? event.event.id : undefined), ["reason-z", "reason-a"]);
-  // UI streaming snapshots still aggregate display text, independently of canonical block order.
   const lastTool = updates.find(event => event.event.type === "tool-call" && event.event.id === "call-a");
   assert.deepEqual(lastTool?.message.content.filter(part => part.type === "text"), [{ type: "text", text: "Before.Between." }]);
 });

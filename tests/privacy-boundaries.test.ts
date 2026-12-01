@@ -88,7 +88,6 @@ test("SSE tool arguments stay valid JSON with quotes, backslashes and interleave
       { choices: [{ index: 0, delta: { tool_calls: [{ index: 1, function: { arguments: tags[1].slice(8) + '"}' } }] } }] }
     ];
     const text = frames.map((frame) => `data: ${JSON.stringify(frame)}\r\n\r\n`).join("") + "data: [DONE]\r\n\r\n";
-    // 每个字节独立到达，覆盖 UTF-8/framing 与模型事件两个分块层。
     const bytes = new TextEncoder().encode(text);
     let i = 0;
     return new Response(new ReadableStream({ pull(c) { if (i === bytes.length) c.close(); else c.enqueue(bytes.slice(i, ++i)); } }), { headers: { "content-type": "text/event-stream" } });

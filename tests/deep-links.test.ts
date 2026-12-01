@@ -1,4 +1,3 @@
-/** biny:// 深链解析：三种目标，伪造或残缺的链接一律解析失败。 */
 import assert from "node:assert/strict";
 import { parseBinyDeepLink } from "../src/desktop/renderer/src/deepLinks.js";
 

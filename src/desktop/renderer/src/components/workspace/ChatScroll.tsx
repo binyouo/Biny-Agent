@@ -1,11 +1,8 @@
-/** 聊天滚动的贴底、用户接管与展开锚点；不持有会话数据。 */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { ThinkingOrb } from "thinking-orbs";
 import { Icon } from "../Icon.js";
 
-/** 距底小于该值视为「钉在底部」：新内容进来继续贴底，回底按钮也在这时收起。 */
 const PIN_DISTANCE = 48;
-/** 距底超过该值才显示回底按钮；与 PIN_DISTANCE 之间是滞回区，防阈值附近抖动。 */
 const JUMP_BUTTON_DISTANCE = 160;
 
 function distanceFromBottom(element: HTMLElement): number {
@@ -19,7 +16,6 @@ export function ChatScroll({ children, followBottom = false, scrollTrigger, sess
   const contentRef = useRef<HTMLDivElement>(null);
   const fadeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const scrollFrameRef = useRef<number | undefined>(undefined);
-  // 「钉在底部」用 ref 不用 state：流式期间滚动事件极频繁，贴底状态翻转不该触发重渲染。
   const pinnedRef = useRef(true);
   const lastScrollTopRef = useRef(0);
   const scrollAnchorRef = useRef<{ element: HTMLElement; top: number; until: number } | undefined>(undefined);
@@ -38,7 +34,6 @@ export function ChatScroll({ children, followBottom = false, scrollTrigger, sess
     lastScrollTopRef.current = container.scrollTop;
   };
 
-  // 切会话从头贴底；内容随后异步长高，由下面的观察器持续贴住。
   useLayoutEffect(() => {
     pinnedRef.current = true;
     scrollAnchorRef.current = undefined;
@@ -85,8 +80,6 @@ export function ChatScroll({ children, followBottom = false, scrollTrigger, sess
         setJumpVisible(!pinnedRef.current && distanceFromBottom(container) > JUMP_BUTTON_DISTANCE);
       });
     };
-    // 内容高度变化（含字体、图片、公式加载）和视口变化共享一次帧调度。
-    // 高度未变的 DOM 更新不需要贴底，也不再监听整棵正文的字符变化。
     const observer = new ResizeObserver(schedulePinnedScroll);
     observer.observe(content);
     observer.observe(container);
@@ -97,7 +90,6 @@ export function ChatScroll({ children, followBottom = false, scrollTrigger, sess
     };
   }, []);
 
-  // 捕获点击时布局尚未变化。折叠动画期间锁住所点标题的位置，暂停自动贴底。
   const anchorActivity = (event: React.MouseEvent<HTMLDivElement>): void => {
     const target = event.target;
     if (!(target instanceof Element)) return;
@@ -120,14 +112,12 @@ export function ChatScroll({ children, followBottom = false, scrollTrigger, sess
       else {
         scrollAnchorRef.current = undefined;
         anchorFrameRef.current = undefined;
-        // 折叠动画结束后如果仍在底部，恢复自动跟随；展开导致离底则继续尊重用户位置。
         pinnedRef.current = distanceFromBottom(container) < PIN_DISTANCE;
       }
     };
     anchorFrameRef.current = requestAnimationFrame(holdAnchor);
   };
 
-  // 用户主动滚动立即接管；不拦截滚轮、不改写原生 scrollTop/scrollTo。
   const releaseAnchor = (): void => {
     if (anchorFrameRef.current !== undefined) cancelAnimationFrame(anchorFrameRef.current);
     anchorFrameRef.current = undefined;
@@ -148,8 +138,6 @@ export function ChatScroll({ children, followBottom = false, scrollTrigger, sess
     const container = containerRef.current;
     if (!container) return;
     const distance = distanceFromBottom(container);
-    // 先判断用户主动上翻：流式输出时即使上翻不到 48px 也要立即解除贴底，不再拽回底部；
-    // 只有向下滚回底距阈值内时才恢复贴底。
     if (!scrollAnchorRef.current) {
       if (container.scrollTop < lastScrollTopRef.current) pinnedRef.current = false;
       else if (distance < PIN_DISTANCE) pinnedRef.current = true;
@@ -160,7 +148,6 @@ export function ChatScroll({ children, followBottom = false, scrollTrigger, sess
     else if (distance < PIN_DISTANCE) setJumpVisible(false);
   };
 
-  // 直达用瞬时滚动而非平滑滚动：流式期间内容一直在长，平滑滚动追不上新底部。
   const jumpToBottom = (): void => {
     const container = containerRef.current;
     if (!container) return;

@@ -25,7 +25,6 @@ for (const action of ["cancel", "timeout"] as const) {
       await resolving;
       if (action === "cancel") controller.abort(new Error("user cancelled"));
       else context.mock.timers.tick(100);
-      // DNS 和超时均由测试控制；这里只清空当前事件循环的 Promise 回调。
       await setImmediate();
       assert.ok(failure instanceof Error, `${action} must settle before DNS completes`);
       assert.match(failure.message, action === "cancel" ? /cancel/iu : /timed out/iu);

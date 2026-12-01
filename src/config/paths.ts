@@ -1,16 +1,3 @@
-/**
- * Biny 配置与全局 agent 数据的路径解析。
- *
- * 用户配置与持久化上下文放在 `~/.config/biny/`，session/memory 等 Agent 运行数据在
- * `~/.biny/agent/`；BINY_AGENT_DIR 会把两者统一
- * 重定向到指定目录，便于测试隔离和便携部署。每个工作区的运行状态也放在该全局根目录
- * 下的独立分区中，不因启动项目而创建项目目录下的 `.biny`。
- * 项目 `.biny` 只承载设置、扩展覆盖以及明确要求项目本地保存的内容。
- *
- * 项目 session 目录名是 `<basename>-<hash8>`（如 `biny-a1b2c3d4`）：basename 取自工作区
- * 文件夹名（sanitize 后允许中文、≤48 字符），hash8 是工作区路径 sha256 的前 8 位，用来在
- * 同名项目之间消歧。
- */
 import { createHash } from "node:crypto";
 import { existsSync, realpathSync } from "node:fs";
 import os from "node:os";
@@ -25,20 +12,17 @@ export const MODELS_STORE_FILE = "models-store.json";
 export const GLOBAL_PLUGIN_DIR = "plugins";
 export const AGENT_DATABASE_FILE = "agent.sqlite";
 
-// 直接运行的测试也要把身份传给派生 CLI/Host；不能只依赖测试总入口设置目录。
 if (process.env.NODE_TEST_CONTEXT !== undefined || /\.test\.[cm]?[jt]s$/u.test(process.argv[1] ?? "")) {
   process.env.BINY_TEST_PROCESS = "1";
   process.env.BINY_TEST_SUPERVISOR_PID ??= String(process.pid);
 }
 
-// 固定进程启动时的用户目录，测试注入的临时 HOME 不改变受保护的真实路径。
 const protectedTestStateRoots = [path.join(os.homedir(), DEFAULT_CONFIG_DIR), path.join(os.homedir(), ".biny")];
 
 export function isTestProcess(): boolean {
   return process.env.BINY_TEST_PROCESS === "1";
 }
 
-/** 测试可以显式指定临时目录，但不能把默认路径或其符号链接当成隔离目录。 */
 export function assertTestStatePathIsolated(root: string): void {
   if (!isTestProcess()) return;
   const candidate = canonicalFuturePath(root);
@@ -85,7 +69,6 @@ export function globalConfigDir(options: PathEnvironment = {}): string {
   return root;
 }
 
-/** 动态 Provider 模型目录属于全局模型配置，不按工作区重复保存。 */
 export function globalModelsStorePath(options: PathEnvironment = {}): string {
   return path.join(globalConfigDir(options), MODELS_STORE_FILE);
 }
@@ -94,26 +77,16 @@ export function globalPluginRoot(options: PathEnvironment = {}): string {
   return path.join(globalConfigDir(options), GLOBAL_PLUGIN_DIR);
 }
 
-/** 项目会话按规范化绝对路径隔离，避免不同工作区的 latest、id 前缀和锁互相干扰。 */
 export function projectSessionsDir(workspaceRoot: string, options: PathEnvironment = {}): string {
   return projectStateDir("sessions", workspaceRoot, options);
 }
 
-/** 项目运行状态的全局分区；名称规则与项目 session 一致，避免同名工作区互相覆盖。 */
 export function workspaceAgentDir(workspaceRoot: string, options: PathEnvironment = {}): string {
   const resolvedWorkspace = path.resolve(workspaceRoot);
   const canonicalWorkspace = existsSync(resolvedWorkspace) ? realpathSync.native(resolvedWorkspace) : resolvedWorkspace;
   return projectStateDir("workspaces", canonicalWorkspace, options);
 }
 
-/**
- * 项目 session 目录名：`<basename>-<hash8>`。
- *
- * basename 取自工作区文件夹名（sanitize 后允许中文、≤48 字符，见下方 sanitize），hash8 是
- * 规范化工作区绝对路径 sha256 的前 8 位，在同名项目之间消歧。
- *
- * 这里是纯函数：不做任何 fs 访问，保证 recorder 的同步路径构造和 store 的断言拿到同一个答案。
- */
 function projectStateDir(kind: "sessions" | "workspaces", workspaceRoot: string, options: PathEnvironment): string {
   return path.join(projectStateParentDir(kind, options), projectStateDirName(workspaceRoot));
 }
@@ -124,7 +97,6 @@ function projectStateParentDir(kind: "sessions" | "workspaces", options: PathEnv
   return path.join(canonicalRoot, kind);
 }
 
-/** 工作区目录名 `<basename>-<hash8>`。 */
 export function projectStateDirName(workspaceRoot: string): string {
   const resolved = path.resolve(workspaceRoot);
   return `${sanitizeProjectBaseName(path.basename(resolved))}-${projectPathHash(resolved)}`;
@@ -134,11 +106,6 @@ function projectPathHash(resolvedWorkspaceRoot: string): string {
   return createHash("sha256").update(resolvedWorkspaceRoot).digest("hex").slice(0, 8);
 }
 
-/**
- * 目录名要可读但不能破坏路径语义：只允许字母（含中文等 Unicode 文字）、数字、`.`、`_`、`-`，
- * 其余字符折叠成单个 `-`。去掉前导 `.`/`_`/`-`，避免隐藏目录或 `--` 这类难处理的名字。
- * 上限 48 字符，给 `-<hash8>` 后缀留出空间。
- */
 function sanitizeProjectBaseName(name: string): string {
   const cleaned = name
     .replace(/[^\p{L}\p{N}._-]+/gu, "-")

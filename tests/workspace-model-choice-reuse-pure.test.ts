@@ -5,8 +5,6 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Only the real snapshot method and four list wrappers execute. Runtime construction,
-// catalogs, configuration, projects and all Host/service boundaries are inert doubles.
 const root = process.env.BINY_WORKSPACE_CHOICE_SOURCE_ROOT ?? process.cwd();
 const desktopPath = process.env.BINY_WORKSPACE_CHOICE_BASELINE ?? path.join(root, "src/desktop/electron/main/DesktopAgentManager.ts");
 const parse = (file: string): ts.SourceFile => ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -104,7 +102,6 @@ function fixture(initial: Configuration | undefined, resident = false) {
     }
     listModels(): Choice[] {
       enumeration += 1;
-      // Fresh plain values emulate independent model enumeration, without provider code.
       return this.selected.choices.map(item => ({ ...item }));
     }
   }
@@ -119,7 +116,6 @@ function fixture(initial: Configuration | undefined, resident = false) {
     }
     listModels(): Choice[] {
       enumeration += 1;
-      // 设置页只登记已配置模型；目录元数据经 ProviderRegistry 注入，不产生 catalog 候选。
       return this.selected.choices.filter(item => item.source === "configured").map(item => ({ ...item }));
     }
   }
@@ -190,7 +186,6 @@ test("empty configured choices and catalog-only entries do not enable the picker
 });
 
 test("disabled, missing-key and hidden choices remain in settings but not the picker", async () => {
-  // Provider availability is an already-computed boundary; real checks are covered by public CI tests.
   const selected = config([choice("selected"), choice("disabled", { available: false }), choice("missing-key", { available: false }),
     choice("hidden", { showInPicker: false }), choice("catalog", { source: "catalog" }), choice("legacy", { showInPicker: undefined })]);
   freeze(selected); const f = fixture(selected);

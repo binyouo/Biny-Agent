@@ -32,7 +32,6 @@ await test("task get reports missing records through CLI stderr and exit status 
       persistenceRoot: root, hostEpoch: "task-get-cli-fixture", token: "synthetic-task-get-token",
       pid: process.pid, createdAt: new Date().toISOString()
     }), { mode: 0o600 });
-    // 保留真实 CLI、Host 发现、taskGet 和只读存储；替换连接、握手和 Host 请求分派。
     await writeFile(preload, `
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";

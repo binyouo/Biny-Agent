@@ -1,10 +1,3 @@
-/**
- * Computer History 数字/语言输入的提交节奏：一次编辑只提交一次。
- *
- * 每次提交都会走 ActivityRecorderService.applySettings 的完整重启路径（停采集器、
- * 重开 SQLite、reconcile 快照目录、重启调度），所以逐键提交会把「输入一个五位数」
- * 变成四次重启，并中断正在进行的分析。DOM 断言不代替人工界面验收。
- */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { defaultActivitySettings } from "../src/activity/settings.js";
@@ -84,7 +77,6 @@ test("数字与语言输入只在提交时机落盘，逐键编辑不重复重�
   const blur = async (selector: string): Promise<void> => {
     const input = document.querySelector<HTMLInputElement>(selector);
     assert.ok(input, selector);
-    // React 通过冒泡的 focusout 委托 onBlur；不冒泡的 blur 到不了根监听器。
     await act(async () => { input.dispatchEvent(new dom.window.FocusEvent("focusout", { bubbles: true })); });
   };
   try {
@@ -94,7 +86,6 @@ test("数字与语言输入只在提交时机落盘，逐键编辑不重复重�
     assert.equal(capture.tagName, "SECTION", "采集参数直接展示，不再提供折叠入口");
     assert.equal(capture.querySelector("summary"), null);
 
-    // 输入五位数：逐键期间不得提交，提交时机（blur）才落一次。
     await type("#activity-debounce", "1");
     await type("#activity-debounce", "12");
     await type("#activity-debounce", "123");
@@ -104,7 +95,6 @@ test("数字与语言输入只在提交时机落盘，逐键编辑不重复重�
     assert.equal(commits.length, 1, "提交时机落盘一次");
     assert.equal(commits[0]?.captureDebounceMs, 3_000, "低于下限的输入按边界收敛");
 
-    // 回车同样是提交时机。
     commits.length = 0;
     await type("#activity-debounce", "8000");
     assert.deepEqual(commits, [], "输入过程不提交");
@@ -115,7 +105,6 @@ test("数字与语言输入只在提交时机落盘，逐键编辑不重复重�
     await blur("#activity-debounce");
     assert.equal(commits.length, 1, "回车后失焦不重复提交已保存的值");
 
-    // 保存失败后，同一数字仍能再次显式提交。
     commits.length = 0;
     failCommit = true;
     await type("#activity-debounce", "9000");
@@ -128,14 +117,12 @@ test("数字与语言输入只在提交时机落盘，逐键编辑不重复重�
     assert.equal(commits.length, 2, "同一数字保存失败后可重试");
     assert.equal(activity.captureDebounceMs, 9_000);
 
-    // 无效或未改变的数字不写入采集配置。
     commits.length = 0;
     await type("#activity-debounce", "");
     await blur("#activity-debounce");
     assert.equal(input.value, "9000");
     assert.deepEqual(commits, []);
 
-    // OCR 语言列表同理：逗号分隔的多段输入只在提交时机落盘。
     commits.length = 0;
     await type("#activity-ocr-languages", "en-US, zh");
     await type("#activity-ocr-languages", "en-US, zh-Hans");
@@ -146,7 +133,6 @@ test("数字与语言输入只在提交时机落盘，逐键编辑不重复重�
     await blur("#activity-ocr-languages");
     assert.equal(commits.length, 1, "未改变语言列表不重复提交");
 
-    // Enter 与随后的 blur 共享在途提交，不能在串行保存队列里再排一次重启。
     commits.length = 0;
     let releaseCommit!: () => void;
     commitGate = new Promise<void>((resolve) => { releaseCommit = resolve; });
@@ -168,7 +154,6 @@ test("数字与语言输入只在提交时机落盘，逐键编辑不重复重�
       ["#activity-ocr-languages", "en-US, fr-FR", "en-US, de-DE", () => activity.ocrLanguages.join(", ")]
     ] as const) {
       const original = savedValue();
-      // 第一笔尚未返回时改回旧值，第二次明确提交仍须保留。
       commits.length = 0;
       let releaseFirst!: () => void;
       commitGate = new Promise<void>((resolve) => { releaseFirst = resolve; });
@@ -184,7 +169,6 @@ test("数字与语言输入只在提交时机落盘，逐键编辑不重复重�
       assert.equal(commits.length, 2, `${selector} 在途时改回旧值仍应保存`);
       assert.equal(savedValue(), original);
 
-      // 第一笔成功、第二笔失败时，输入框保留最后编辑值供显式重试。
       commitGate = new Promise<void>((resolve) => { releaseFirst = resolve; });
       let releaseSecond!: () => void;
       const secondGate = new Promise<void>((resolve) => { releaseSecond = resolve; });
@@ -219,7 +203,6 @@ test("数字与语言输入只在提交时机落盘，逐键编辑不重复重�
         commitGate = undefined;
       }
       assert.equal(commits.length, 1, "同一规范值的显式提交合并在途请求");
-      // 后续保存返回的新快照应能回填已保存字段，不能将其永久当成未保存草稿。
       activity = { ...activity, captureDebounceMs: 12_000, ocrLanguages: ["en-US", "ko-KR"] };
       await type("#activity-heartbeat", String(activity.heartbeatMs + 1_000));
       await blur("#activity-heartbeat");

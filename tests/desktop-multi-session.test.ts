@@ -1,5 +1,4 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
-/** Desktop 的真实配置、Host/socket、Agent 和 JSONL 链路；模型响应由本地服务设置屏障。 */
 import assert from "node:assert/strict";
 import { createServer, type ServerResponse } from "node:http";
 import { mkdtemp, realpath, } from "node:fs/promises";
@@ -138,7 +137,6 @@ try {
   await waitFor(() => updates.some(update => update.event?.type === "run.completed" && update.event.runId === firstPrompt.runId)
     && client.getSnapshot(draftId).state.kind === "idle");
 
-  // 刷新必须覆盖所有驻留 Session，而不只是 primary。
   const transaction = new DesktopSettingsTransaction(state, manager);
   const before = await transaction.snapshot(project.id);
   const saved = await transaction.save(project.id, {
@@ -149,7 +147,6 @@ try {
   assert.equal(saved.status, "committed");
   await waitFor(() => client.runtimeSnapshots().every((entry) => entry.snapshot.permissionMode === "full-access"));
 
-  // 十个独立 Session 同时发送都应成功，跨过旧的 4 并发 / 8 常驻门槛。
   const markers = ["C", "D", "E", "F", "G", "H", "I", "J", "K", "L"];
   const sessions = await Promise.all(markers.map(async () => await client.ensureSession({ writeIntent: true, focus: false })));
   const admissions = await Promise.all(sessions.map(async (session, index) => await client.submitRunForSession(session.sessionId, `parallel-probe-${markers[index]}`)));
@@ -160,7 +157,6 @@ try {
   assert.equal(client.runtimeSnapshots().filter((entry) => entry.snapshot.state.kind === "runs").length, markers.length);
   const duplicate = await client.submitRunForSession(accepted[0]!.sessionId, "same-session-cannot-overlap");
   assert.equal(duplicate.accepted, false, "同一 Session 不得并行两个 run");
-  // 一个 Provider 失败只结束对应会话，不能影响其余九个运行中的会话。
   const failedResponse = responses.get("parallel-probe-C")!;
   failedResponse.writeHead(400, { "content-type": "application/json" });
   failedResponse.end(JSON.stringify({ error: { message: "controlled provider failure", type: "invalid_request_error" } }));

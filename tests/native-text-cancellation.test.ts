@@ -1,5 +1,4 @@
 import { testModel } from "./helpers/model.js";
-/** 辅助模型即使忽略取消，也不能拖住停止或返回迟到结果。 */
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { LanguageModelV4 } from "@ai-sdk/provider";

@@ -13,8 +13,6 @@ import { replaySessionEvents, sessionEventsToConversation } from "../src/session
 import { ensureAgentDirs } from "../src/session/store.js";
 import { createToolOperationId } from "../src/tools/types.js";
 
-// The fixture uses the existing legitimate ledger-result/missing-session-result
-// state. No recorder failure, killed process, real MCP service or model is used.
 for (const example of [
   { name: "text error", payload: { error: "Calendar not found", structuredContent: { code: "MISSING" } }, failed: true },
   { name: "boolean error", payload: { error: true, structuredContent: {} }, failed: true },

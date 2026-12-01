@@ -1,10 +1,4 @@
 import { createHash } from "node:crypto";
-/**
- * 权限风险识别模块。
- *
- * 这里只负责把工具调用归类为 actionType/riskLevel，并给出人可读 reason。是否允许执行由
- * PermissionManager 统一决定。
- */
 import type { ActionType, PermissionRequestContext, RiskLevel } from "./PermissionManager.js";
 import type { ToolRisk } from "../tools/types.js";
 import { preparedFileChange, type PreparedFileChange } from "../tools/file/fileChange.js";
@@ -124,7 +118,6 @@ export function analyzePermissionRequest(input: AnalyzePermissionInput): Permiss
   }
 
   if (input.toolName === "TodoWrite") {
-    // 只写会话自己的计划清单，不碰工作区，也不触发任何外部动作。
     return {
       ...base(input),
       actionType: "read",
@@ -134,7 +127,6 @@ export function analyzePermissionRequest(input: AnalyzePermissionInput): Permiss
   }
 
   if (input.toolName === "WebFetch") {
-    // 目标地址已过私网/环回/云元数据校验，与 WebSearch 同级：只读、不改本地状态。
     return {
       ...base(input),
       actionType: "read",
@@ -198,7 +190,6 @@ export function analyzePermissionRequest(input: AnalyzePermissionInput): Permiss
   }
 
   if (input.toolName === "Skill" || input.toolName === "read_skill_resource") {
-    // Skill 正文与资源都会在实际读取前重新校验路径、软链和硬链，按内置只读工具放行。
     return {
       ...base(input),
       actionType: "read",
@@ -209,7 +200,6 @@ export function analyzePermissionRequest(input: AnalyzePermissionInput): Permiss
   }
 
   if (input.toolName === "mcp_list_resources" || input.toolName === "mcp_read_resource") {
-    // MCP resources 是协议层只读数据，与 WebSearch 同级放行。
     return {
       ...base(input),
       actionType: "read",
@@ -239,7 +229,6 @@ export function analyzePermissionRequest(input: AnalyzePermissionInput): Permiss
 
 export function commandSafetyWarnings(command: string): string[] {
   const request = analyzeCommand({ toolName: "Bash", args: { command }, sessionId: "", projectRoot: "" }, command);
-  // 只有高风险或关键命令才触发敏感命令告警与强确认，避免常规命令引发告警疲劳。
   if (request.riskLevel === "low" || request.riskLevel === "medium") return [];
   return request.reason ? [request.reason] : ["command requires permission"];
 }
@@ -359,7 +348,6 @@ export function permissionApprovalFingerprint(approvalRule: string, args: unknow
   const input = `${approvalRule}\0${stableJson(args)}`;
   return createHash("sha256").update(input).digest("hex");
 }
-
 
 function stableJson(value: unknown): string {
   if (value === null || typeof value !== "object") return JSON.stringify(value) ?? String(value);

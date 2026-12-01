@@ -28,8 +28,6 @@ async function descriptorCount(root: string): Promise<number | undefined> {
       throw error;
     }
   }));
-  // Loader/background descriptors can close during a command. Inspect only the
-  // real descriptors pointing at this fixture's own temporary input directory.
   return targets.filter(target => target === root || target?.startsWith(`${root}${path.sep}`)).length;
 }
 

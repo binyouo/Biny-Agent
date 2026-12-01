@@ -1,4 +1,3 @@
-/** Invalid public CLI arguments must use the concise error path without creating state. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtemp, readdir, rm } from "node:fs/promises";
@@ -14,7 +13,6 @@ try {
       "activity", "summary", "monthly", "2026-10-04", ...options
     ], {
       cwd: root,
-      // Runtime warnings (for example node:sqlite on Node 22) are separate from CLI errors.
       env: { ...process.env, BINY_AGENT_DIR: path.join(root, "agent"), NODE_NO_WARNINGS: "1" },
       encoding: "utf8",
       timeout: 15_000

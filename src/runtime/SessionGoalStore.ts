@@ -21,7 +21,6 @@ export interface SessionGoalRecord extends SessionGoalExpected {
   objective: string;
   status: SessionGoalStatus;
   tokenBudget?: number;
-  /** 完整 usage 已确认的累计值；usageKnown=false 时不能当作总用量。 */
   tokensUsed: number;
   timeUsedMs: number;
   usageKnown: boolean;
@@ -53,7 +52,6 @@ export class SessionGoalConflictError extends Error {
   }
 }
 
-/** 会话目标与 Graph Goal 分开定义状态；两者共用同一 authority 的事务与事实事件。 */
 export class SessionGoalStore {
   private static readonly subscriptions = new Map<string, Set<(sessionId: string) => void>>();
   private closed = false;
@@ -194,7 +192,6 @@ export class SessionGoalStore {
     };
     nonNegativeInteger(goal.tokensUsed, "cumulative tokensUsed");
     nonNegativeInteger(goal.timeUsedMs, "cumulative timeUsedMs");
-    // 暂停与完成保留用户/模型的状态决定；已结束请求的晚到用量仍需计入同一目标。
     if (goal.status !== "completed" && goal.status !== "paused" && goal.tokenBudget !== undefined) {
       if (!goal.usageKnown) { goal.status = "blocked"; goal.evidence = unknownUsageEvidence(); }
       else if (goal.tokensUsed >= goal.tokenBudget) goal.status = "budget_limited";

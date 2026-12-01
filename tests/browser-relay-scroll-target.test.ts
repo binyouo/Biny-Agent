@@ -1,4 +1,3 @@
-/** Real extension commands and serialized page program; Chrome/CDP and DOM geometry are explicit boundaries. */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { JSDOM } from "jsdom";

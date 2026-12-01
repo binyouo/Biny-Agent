@@ -17,7 +17,6 @@ export interface SiteIconDependencies {
   resolveHostname?: HostnameResolver;
 }
 
-/** 从用户输入的网站地址读取 favicon，输出尺寸受限的 PNG data URL。 */
 export async function fetchSiteIconDataUrl(input: string, dependencies: SiteIconDependencies = {}): Promise<string | undefined> {
   const pageUrl = normalizeSiteUrl(input);
   if (!pageUrl) return undefined;

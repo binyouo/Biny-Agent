@@ -1,4 +1,3 @@
-/** Rebuild admission covers snapshot loading, before any provider work starts. */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -29,7 +28,6 @@ await test("snapshot loading is visible, cancellable and excludes model maintena
     const held = deferred();
     hooks.beforeSnapshot = () => held.promise;
     const rebuilding = service.rebuild();
-    // Attach a rejection handler before allowing the snapshot to resume.
     const settled = Promise.allSettled([rebuilding]);
     try {
       const operation = (await service.status()).operation;
@@ -129,7 +127,6 @@ async function withFixture(run: (fixture: Fixture) => Promise<void>): Promise<vo
   const service = new MemoryEmbeddingService({
     localMemory: {
       listMemoryEntries: async (options) => {
-        // Hold only rebuild snapshots; status reads remain ordinary real SQLite reads.
         if (options?.signal) await hooks.beforeSnapshot?.();
         return await memory.listMemoryEntries(options);
       },

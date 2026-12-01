@@ -122,7 +122,6 @@ export class WorkerSession {
       } else {
         if (checkpoint || existsSync(sessionFilePath(execution.persistenceRoot, sessionId))) throw new Error("Worker history already exists; use explicit continuation instead of replaying the task.");
         session = new WorkerSession(execution, task, systemPrompt, [{ role: "user", content: task }], facts, leases, lease);
-        // 选定模型在排队时就可观察；请求记录随后提供实际执行模型，不暴露完整配置。
         await session.recorder.recordAndFlush({ type: "user_message", content: task, metadata: model ? { subagentModel: model } : undefined });
         await session.save();
       }
@@ -142,7 +141,6 @@ export class WorkerSession {
   }
 
   async recordModelRequest(metrics: ModelRequestMetrics): Promise<void> {
-    // 请求事实仍须保存，即使工具已使 Worker 隔离；失败不能抹掉已发生的模型费用。
     await this.recorder.recordAndFlush({ type: "model_request", metrics });
   }
 
@@ -228,7 +226,6 @@ export class WorkerSession {
     await this.enqueue(async () => {
       await this.recorder.recordAndFlush({ type: "tool_execution", tool, toolCallId, sequence, operationId, state: result.isError ? "failed" : "succeeded", retrySafety });
       await this.recorder.recordAndFlush({ type: "tool_result", tool, toolCallId, sequence, operationId, executionStatus: result.isError ? "failed" : "succeeded", result: result.details ?? result.content });
-      // 工具事实已落盘；消息由模型步提交，冷恢复再从 JSONL 补齐步内结果。
       await this.save();
     });
     return result;
@@ -283,7 +280,6 @@ export class WorkerSession {
   }
 }
 
-/** Request facts own cost; assistant usage is only a fallback, never a second bill. */
 function recoverWorkerUsages(events: readonly SessionEvent[]): AgentUsage[] {
   const usages: AgentUsage[] = [];
   let runId: string | undefined;
@@ -299,10 +295,6 @@ function recoverWorkerUsages(events: readonly SessionEvent[]): AgentUsage[] {
       stepRequests.add(event.metrics.requestId);
     } else if (event.type === "agent_message" && event.message.role === "assistant") {
       const requestId = event.metadata?.workerRequestId;
-      // Older native Workers committed every step before starting the next call.
-      // Their recorder runId changes on reopen: an orphan request from a previous
-      // invocation must not suppress a later assistant-only usage fallback.
-      // Without a run identity, do not infer that two usage records are duplicates.
       const requestAlreadyCounted = typeof requestId === "string"
         ? stepRequests.has(requestId)
         : runId !== undefined && stepRequests.size > 0;

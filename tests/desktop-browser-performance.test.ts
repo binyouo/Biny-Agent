@@ -1,4 +1,3 @@
-/** 隐藏但保留挂载的浏览器面板不得继续监听聊天 DOM 或测量网页布局。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

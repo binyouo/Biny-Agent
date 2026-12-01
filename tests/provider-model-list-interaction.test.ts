@@ -1,11 +1,3 @@
-/**
- * 模型列表的交互契约：开关一个模型不改变它在列表里的位置，批量写入期间给出忙碌反馈
- * 且不能重复触发。
- *
- * 模型列表以目录顺序展示。若按启用状态重排，点开一个模型会让该行从当前位置跳到列表
- * 另一头，连续启用多个模型时每次都要重新找位置，滚动位置也随之丢失。批量写入（「全选」
- * 可能一次提交上千个模型）期间必须能看出正在进行，并挡住重复点击。
- */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { after, test } from "node:test";
@@ -58,7 +50,6 @@ const { ProviderSettings } = await import("../src/desktop/renderer/src/component
 const { SettingsDraftProvider } = await import("../src/desktop/renderer/src/components/settings/SettingsDraftProvider.js");
 const { useSettingsDraft } = await import("../src/desktop/renderer/src/components/settings/SettingsDraftContext.js");
 
-/** 目录按固定顺序给出，模型名带序号便于断言行序。 */
 function catalogEntries(): ModelCatalogEntry[] {
   return Array.from({ length: catalogModelCount }, (_unused, index) => ({
     id: `vendor/model-${String(index).padStart(2, "0")}`,
@@ -70,7 +61,6 @@ function catalogEntries(): ModelCatalogEntry[] {
   }));
 }
 
-/** 初始只启用目录里的第一个模型。 */
 function configuredModels(): DesktopSettingsSnapshot["models"]["configured"] {
   const first = catalogEntries()[0]!;
   return [{
@@ -104,10 +94,6 @@ function snapshot(): DesktopSettingsSnapshot {
   };
 }
 
-/**
- * 保存把本次 upsert 与显示偏好并回快照，让界面能观察到启用状态变化——否则「开关后行序
- * 是否改变」根本无从断言。`gate` 存在时写入挂起，用来观察进行中的界面状态。
- */
 async function harness(options: { gate?: Promise<void>; firstFailure?: "rejected" | "rolled_back" } = {}) {
   const writes: DesktopSettingsSaveInput[] = [];
   const notifications: string[] = [];
@@ -173,7 +159,6 @@ async function harness(options: { gate?: Promise<void>; firstFailure?: "rejected
   const providerRow = [...document.querySelectorAll<HTMLButtonElement>(".provider-row")].find(row => row.textContent?.includes("OpenRouter"));
   assert.ok(providerRow, "OpenRouter 服务商行存在");
   await act(async () => { providerRow.click(); });
-  /** 列表当前行序（模型名），用于断言开关后位置不变。 */
   const rowOrder = (): string[] => [...document.querySelectorAll(".provider-model-row .provider-model-name")]
     .map(element => element.textContent ?? "");
   const toggles = (): HTMLButtonElement[] => [...document.querySelectorAll<HTMLButtonElement>(".provider-model-row .model-toggle")];
@@ -200,7 +185,6 @@ test("开关一个模型不改变它在列表里的位置", async () => {
   try {
     const before = h.rowOrder();
     assert.equal(before.length, catalogModelCount, "整份目录都列出来");
-    // 启用列表中间偏后的模型：按启用状态重排会把它挪到最前面。
     const targetIndex = catalogModelCount - 2;
     const targetName = before[targetIndex]!;
     assert.equal(targetName, `Model ${String(targetIndex).padStart(2, "0")}`);
@@ -220,7 +204,6 @@ test("批量写入期间保留操作名、标记忙碌并挡住重复触发", as
   const h = await harness({ gate });
   try {
     assert.equal(h.selectAll()?.disabled, false, "空闲时可点");
-    // 不 await：写入挂起在 gate 上，正是需要观察的进行中状态。
     await act(async () => { h.selectAll()!.click(); });
     const busy = h.selectAll();
     assert.equal(busy?.disabled, true, "写入进行中必须挡住重复点击");
@@ -228,7 +211,6 @@ test("批量写入期间保留操作名、标记忙碌并挡住重复触发", as
     assert.equal(busy?.querySelector('[aria-hidden="false"]')?.textContent, "全选", "写入期间不替换操作名，避免按钮宽度随临时文案变化");
     const writesDuringFlight = h.writes().length;
     assert.equal(writesDuringFlight, 1);
-    // 再点一次不应排入第二个事务。
     await act(async () => { busy?.click(); });
     assert.equal(h.writes().length, writesDuringFlight, "重复点击不得再排一次事务");
     release?.();

@@ -1,4 +1,3 @@
-/** Executes only the actual pure ID pre-scan; source files are data, never imported. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -49,8 +48,6 @@ const helper = store.statements.find((node): node is ts.FunctionDeclaration =>
 assert.ok(helper?.body);
 assert.equal(helper.body.getText(store).replace(/\s+/gu, " "), '{ return path.basename(filePath, ".jsonl"); }');
 const helperText = helper.getText(store).replace(/^export\s+/u, "");
-// Fail closed before transpilation: only the exact pure calls used by these two
-// reviewed pre-scans and the basename helper may enter the inner VM.
 function assertPureClosure(node: ts.Node, source: ts.SourceFile): void {
   assert.ok(!ts.isImportDeclaration(node) && !ts.isImportEqualsDeclaration(node)
     && node.kind !== ts.SyntaxKind.ImportKeyword && !ts.isAwaitExpression(node)
@@ -115,8 +112,6 @@ interface Projection { ids: string[]; duplicates: string[] }
 function project(files: string[]): { result: Projection; counts: Counts } {
   const before = [...files];
   const counts: Counts = { indexOfCalls: 0, indexOfVisits: 0, has: 0, add: 0, basename: 0 };
-  // Patch only this fresh VM's own built-ins; all operations delegate to natives.
-  // indexOf receives dense string arrays and no fromIndex in the reviewed scan.
   const prelude = [
     "const nativeIndexOf = Array.prototype.indexOf;",
     "Array.prototype.indexOf = function(value, fromIndex) {",
@@ -158,7 +153,6 @@ test("interleaved duplicate groups and third copies preserve second-occurrence o
   const files = ["/a/a.jsonl", "/b/b.jsonl", "/c/b.jsonl", "/d/a.jsonl", "/e/b.jsonl"];
   const { result } = project(files);
   assert.deepEqual(result, { ids: ["a", "b"], duplicates: ["b", "a"] });
-  // This is a pure membership projection, not execution of the real export loop.
   assert.deepEqual(files.filter((file) => result.duplicates.includes(path.basename(file, ".jsonl"))), files);
 });
 test("same basename across projects and legacy directories remains ambiguous", () => {

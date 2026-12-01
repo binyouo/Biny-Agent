@@ -1,10 +1,3 @@
-/**
- * Runtime Host 级共享扩展资源。
- *
- * MCP 连接和 Skill 元数据不是 session 状态：同一个 workspace 的多个 session
- * 应复用它们，但不同 workspace 或有效配置不能互相污染。能力目录和 readiness 以
- * revision 快照发布；慢速资源可以在对话已入账后继续加载。
- */
 import { createHash } from "node:crypto";
 import path from "node:path";
 import type { AgentConfig } from "../../config/schema.js";
@@ -33,7 +26,6 @@ export interface RuntimeResourceSnapshot {
   };
 }
 
-/** 高频运行快照只需要就绪状态；能力目录通过 skills / mcp 查询读取。 */
 export type RuntimeResourceReadiness = Pick<RuntimeResourceSnapshot, "revision" | "state">;
 
 export interface McpDiscoveryReadiness {
@@ -121,7 +113,6 @@ export class RuntimeHostResourceScope {
         this.publish();
       },
       () => {
-        // 资源异常不能把普通对话永久卡在 loading；失败能力由 MCP/Skill 状态继续说明。
         this.state = "degraded";
         this.publish();
       }
@@ -209,11 +200,9 @@ export class RuntimeHostResourceScope {
   }
 
   refreshSkills(force = false): Promise<void> {
-    // 安装后必须看到新文件；若旧扫描仍在进行，先等它完成再强制刷新。
     if (force && this.skillRefreshPromise) return this.skillRefreshPromise.then(() => this.refreshSkills(true));
     if (this.skillRefreshPromise) return this.skillRefreshPromise;
     if (!force && this.skillsLoadedAt !== undefined && Date.now() - this.skillsLoadedAt < skillCacheTtlMs) return Promise.resolve();
-    // 同一 workspace 短期复用目录；显式安装绕过缓存，外部编辑最迟下一次过期刷新可见。
     this.skillRefreshPromise ??= this.loadSkillBundle().finally(() => { this.skillRefreshPromise = undefined; });
     return this.skillRefreshPromise;
   }
@@ -353,7 +342,6 @@ export class RuntimeHostResourceRegistry {
   async configureMcp(scope: RuntimeHostResourceScope, config: AgentConfig, names: readonly string[], force = false): Promise<void> {
     const entry = [...this.scopes.entries()].find(([, candidate]) => candidate === scope);
     const configuring = scope.configureMcp(config, names, force);
-    // 配置替换在首次 await 前完成；同时撤销旧 key，不能让后来的旧配置借到新连接。
     if (entry && this.scopes.get(entry[0]) === scope) {
       this.scopes.delete(entry[0]);
       const key = this.scopes.has(scope.configurationKey) ? Symbol("mcp-reconfigured") : scope.configurationKey;
@@ -408,7 +396,6 @@ function referencedMcpServers(servers: McpServerStatus[], query?: string): Set<s
         : token.startsWith(`mcp_${normalized}_`) ? normalized.length : 0;
       return { server, specificity };
     }).filter((match) => match.specificity > 0);
-    // 前缀重叠时，工具名只指向最具体的服务器；泛化语义查询仍等待全部未决连接。
     const longest = Math.max(...matches.map((match) => match.specificity));
     for (const { server } of matches.filter((match) => match.specificity === longest)) referenced.add(server.name);
   }

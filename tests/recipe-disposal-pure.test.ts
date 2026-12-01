@@ -6,8 +6,6 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Read product source as text only. Native strip mode evaluates selected declarations
-// against fake model, filesystem, recorder and timer boundaries; no product imports.
 function source(file: string): ts.SourceFile {
   return ts.createSourceFile(file, readFileSync(new URL(`../src/${file}`, import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
 }
@@ -30,7 +28,6 @@ const requiredMethods = ["close", "startNewSession", "resume", "settleSessionMem
 const sessionMethods = requiredMethods.map(name => method(sessionSource, "AgentSession", name));
 const owner = sessionSource.statements.find(node => ts.isClassDeclaration(node) && node.name?.text === "AgentSession");
 assert.ok(owner && ts.isClassDeclaration(owner));
-// Optional only to replay the exact pre-fix source as a regression control.
 for (const name of ["collectRecipeSuggestions", "drainRecipeSuggestions", "pendingRecipeTasks", "recipeSuggestionsClosed"]) {
   const member = owner.members.find(node => node.name?.getText(sessionSource) === name);
   if (member) sessionMethods.push(member.getText(sessionSource));
@@ -46,7 +43,6 @@ function findCallback(node: ts.Node): void {
 findCallback(runtimeSource); assert.ok(runtimeCallback);
 const recipeCode = ["recipeIds", "correctionPattern", "fileReferencePattern", "maxAnchorTextLength", "freshRecipeSuggestions", "collectRecipeFacts", "recipeDefinitions", "buildRecipePrompt", "successfulToolResult", "hasToolFailure", "isMcpTool", "stringField", "isRecord", "isNotFound"]
   .map(name => declaration(recipesSource, name)).join("\n");
-// Deliberately omit the real store's unrelated clear/remove operation.
 const storeCode = `class RecipeStateStore {${["constructor", "read", "set", "sessionDirectory"].map(name => {
   if (name !== "constructor") return method(recipesSource, "RecipeStateStore", name);
   const item = recipesSource.statements.find(node => ts.isClassDeclaration(node) && node.name?.text === "RecipeStateStore");

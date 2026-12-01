@@ -1,4 +1,3 @@
-/** Async quote settlement only closes the selection that started it; no IPC or local storage. */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test, type TestContext } from "node:test";
@@ -25,7 +24,6 @@ async function harness(context: TestContext) {
   let timersEnabled = false;
   const saved = new Map<string, PropertyDescriptor | undefined>();
   const calls: Array<{ messageId: string; quote: string; result: ReturnType<typeof deferred> }> = [];
-  // Register before installing globals or imports so partial fixture setup is also restored.
   context.after(async () => {
     const errors: unknown[] = [];
     try {
@@ -108,7 +106,6 @@ async function harness(context: TestContext) {
     const node = paragraph(index);
     range.setStart(node, start);
     range.setEnd(node, end);
-    // Only layout is supplied; Selection and Range retain their real DOM implementation.
     range.getBoundingClientRect = () => ({
       ...bounds, x: bounds.left, y: bounds.top, right: bounds.left + bounds.width,
       bottom: bounds.top + bounds.height, toJSON() { return {}; }
@@ -191,7 +188,6 @@ test("an observed collapse followed by the same range gets a new owner before th
     selection.addRange(range);
     document.dispatchEvent(new h.dom.window.Event("selectionchange"));
   });
-  // Drain only JSDOM's queued native selectionchange events, not the 120 ms display timer.
   await h.tick(0);
   await h.tick(119);
   assert.equal(h.button().style.top, before, "display updates remain debounced");

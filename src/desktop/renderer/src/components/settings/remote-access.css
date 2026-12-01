@@ -1,28 +1,18 @@
-/*
- * 远程访问页沿用设置页的「分组标题 + 行组」结构；这里只补充输入宽度、内联操作、
- * 二维码配对块与设备行，颜色全部取自设置页 token。
- */
-
-/* 行内输入：右侧控件区宽度与其他设置行的下拉框一致，窄窗口时收缩。 */
 .remote-access-input { width: min(260px, 100%); flex: 0 1 260px; min-width: 0; }
 .remote-access-inline { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex: 0 1 340px; min-width: 0; }
 .remote-access-inline > .remote-access-input { flex: 1 1 auto; width: auto; }
 .remote-access-inline > button { flex: none; }
 
-/* 行说明里的错误提示与在线状态。 */
 .remote-access-settings .settings-row-copy p.is-error { color: var(--red-text); }
 .remote-access-settings .settings-row-copy .is-online { color: var(--green-text); }
 
-/* 分组下方的补充说明：与行说明同字号，图标对齐首行。 */
 .remote-access-footnote { display: flex; align-items: flex-start; gap: 6px; margin: 0; padding-inline: 2px; color: var(--text-secondary); font-size: calc(12px * var(--font-scale, 1)); line-height: 1.5; }
 .remote-access-footnote > svg { flex: none; margin-top: 2px; }
 .remote-access-footnote.is-warning { color: var(--amber-text); }
 .remote-access-footnote.is-error { color: var(--red-text); }
 
-/* 配对块：说明、已配对设备、居中的二维码、链接与操作自上而下排列。 */
 .remote-access-pairing { gap: 14px; }
 
-/* 已配对设备：每台一条描边条目，名称后跟 App 版本，最近连接与删除靠右。 */
 .remote-access-devices { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .remote-access-devices > li { display: flex; align-items: center; gap: 10px; min-height: calc(44px * var(--font-scale, 1)); padding: 6px 8px 6px 14px; border: 1px solid var(--border-subtle); border-radius: var(--st-button-radius); }
 .remote-access-devices > li > svg { flex: none; color: var(--text-secondary); }
@@ -34,20 +24,17 @@
 .remote-access-device-control { flex: none; display: inline-flex; align-items: center; gap: 6px; color: var(--text-secondary); font-size: calc(12px * var(--font-scale, 1)); white-space: nowrap; }
 .remote-access-device-control .settings-field { width: auto; }
 
-/* 二维码：白底圆角卡片居中，深浅主题下都保持高对比，便于手机相机识别。 */
 .remote-access-qr-frame { display: flex; justify-content: center; }
 .remote-access-qr { display: block; width: 216px; height: 216px; padding: 14px; border-radius: 14px; background: white; box-shadow: 0 0 0 1px var(--border-subtle); transition: filter 160ms ease; }
 .remote-access-qr.is-masked { filter: blur(10px); cursor: pointer; }
 .remote-access-qr.is-pending { display: grid; place-items: center; padding: 24px; color: #6b6b6b; font-size: calc(12px * var(--font-scale, 1)); text-align: center; }
 
-/* 链接行：等宽字体的链接截断显示（悬停可看全文），复制与重新生成紧随其后。 */
 .remote-access-link-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .remote-access-link-row > code { flex: 1 1 240px; min-width: 0; padding: 8px 12px; overflow: hidden; border-radius: var(--st-button-radius); color: var(--text-secondary); background: var(--surface-soft); font-family: var(--font-mono); font-size: calc(12px * var(--font-scale, 1)); text-overflow: ellipsis; white-space: nowrap; user-select: all; transition: filter 160ms ease; }
 .remote-access-link-row > code.is-masked { filter: blur(5px); user-select: none; }
 .remote-access-link-row > button { flex: none; }
 .remote-access-regenerate { border: 1px solid color-mix(in srgb, var(--red-text) 55%, transparent); }
 
-/* 设备与记住的电脑：图标、名称说明、操作按钮同一行。 */
 .remote-access-device { gap: 12px; }
 .remote-access-device > svg { flex: none; color: var(--text-secondary); }
 .remote-access-device > button { flex: none; }

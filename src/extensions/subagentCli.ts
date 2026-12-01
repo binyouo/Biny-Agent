@@ -22,7 +22,6 @@ export async function findClaudeSubagentCli(): Promise<string | undefined> {
   return undefined;
 }
 
-/** CLI owns its tools and authentication; stdout must prove completion independently of exit code. */
 export async function runSubagentCli(options: {
   runtime: "codex" | "claude-code"; model?: string; command?: string; prompt: string; cwd: string; signal: AbortSignal;
   onActivity(): void;

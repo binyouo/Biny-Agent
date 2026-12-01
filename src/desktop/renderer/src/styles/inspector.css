@@ -1,10 +1,8 @@
-/* 工作区工具采用紧凑的固定工具栏、独立滚动正文与底部输入区。 */
 .biny-inspector-tabs { position: relative; overflow: hidden; }
 .inspector-tab-measure { position: absolute; display: flex; gap: 2px; width: max-content; visibility: hidden; pointer-events: none; }
 .inspector-tab-measure > span { display: inline-flex; align-items: center; gap: 5px; padding: 0 8px; font-size: 12px; white-space: nowrap; }
 .biny-inspector-tab { height: var(--biny-control-height); border-radius: var(--biny-radius-control); }
 .biny-inspector-tab.is-compact { width: 34px; }
-/* 已访问的视图保持挂载并在同一槽位交叠，退出内容淡出期间不接收输入。 */
 .inspector-terminal-screen[hidden] { display: none; }
 .desktop-inspector-body { position: relative; }
 .biny-inspector-view-content {
@@ -75,7 +73,6 @@
 .inspector-result-scroll .markdown-body ul, .inspector-result-scroll .markdown-body ol { margin: 8px 0 14px; padding-left: 22px; }
 .inspector-result-scroll .markdown-body li { margin: 5px 0; }
 
-/* 右侧工具区采用独立 UI 字号，聊天字号只影响正文，不再放大标签和文件标题。 */
 .biny-root .desktop-inspector {
   --font-scale: 1;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
@@ -105,13 +102,10 @@
 .inspector-commit-message { display: flex; flex-direction: column; gap: 8px; margin: 16px 0; font-size: 12px; }
 .inspector-commit-message textarea { resize: vertical; min-height: 64px; }
 
-
-/* 三列共享真实布局轨道，详情栏不得通过定位或最小内容宽度盖住聊天。 */
 .biny-root .biny-app-shell { display: grid; grid-template-columns: var(--biny-sidebar-animated-flow-width, 0px) minmax(0, 1fr) auto; }
 .biny-root .biny-sidebar-block { grid-column: 1; grid-row: 1; }
 .biny-root .biny-content-shell { grid-column: 2; grid-row: 1; min-width: 0; width: auto; }
 .biny-root .biny-app-shell > .desktop-inspector-wrap { grid-column: 3; grid-row: 1; position: relative; inset: auto; width: var(--biny-inspector-flow-width, 0px); max-width: none; min-width: 0; border-left-width: 0; transform: none; }
-/* 宽度和透明度只在右栏外壳过渡，避免每帧更改根节点的继承变量。 */
 .biny-root .biny-app-shell > .desktop-inspector-wrap {
   animation: none;
   transition: width 300ms ease-out, opacity 300ms ease-out;
@@ -146,8 +140,6 @@
   }
 }
 .biny-root .biny-workspace-chat .biny-workspace-main { --biny-chat-content-width: calc(100% - 32px); width: 100%; min-width: 0; flex: 1 1 auto; }
-/* 收起态工具条占用独立的右侧留白，不覆盖右对齐消息；输入框仍使用完整宽度。
-   留白与右栏占位使用同一曲线，避免正文先瞬间扩宽再被面板压窄。 */
 .biny-root .biny-workspace-main:has(> .biny-inspector-rail-zone > .biny-inspector-rail.is-visible) .biny-chat-scroll { padding-right: 48px; }
 .biny-root .biny-chat-scroll-content, .biny-root .message-timeline, .biny-root .assistant-message { min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
 
@@ -162,11 +154,9 @@
 .biny-output-location::before { content: ""; display: inline-block; width: 4px; height: 4px; margin-right: 4px; border-radius: 50%; background: var(--biny-focus); }
 .biny-output-cards .markdown-file-link-dir { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--biny-text-secondary); font-size: 12px; }
 
-/* 服务商总开关与连接测试同处标题区，反馈就地显示。 */
 .provider-master-toggle { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; margin-left: auto; font-size: 12px; color: var(--biny-text-secondary); }
 .provider-master-toggle small { flex-basis: 100%; max-width: 180px; color: var(--biny-danger); line-height: 1.5; }
 
-/* 七个工具页共享紧凑工具栏和独立正文滚动区。 */
 .inspector-subtoolbar select { max-width: 50%; border: 0; background: transparent; color: var(--biny-text); font: inherit; }
 .inspector-commit-form { display: flex; flex-direction: column; gap: 8px; padding: 12px; }
 .inspector-commit-form textarea { min-height: 80px; resize: vertical; border: 1px solid var(--biny-border); border-radius: 8px; padding: 10px; background: var(--biny-surface-elevated); color: var(--biny-text); font: inherit; }
@@ -192,7 +182,6 @@
 .inspector-browser-panel button:focus-visible { outline: 1px solid var(--biny-focus); outline-offset: -2px; }
 .inspector-browser-panel button:disabled { cursor: default; opacity: .4; }
 .inspector-browser-tabbar { position: relative; gap: 4px; }
-/* 标签列表只占内容所需宽度；溢出时单独滚动，新增入口始终留在可见区域。 */
 .inspector-browser-tabs { display: flex; flex: 0 1 auto; min-width: 0; overflow-x: auto; gap: 4px; scrollbar-width: thin; }
 .inspector-browser-tab { display: flex; flex-shrink: 0; max-width: 200px; align-items: center; border: 1px solid transparent; border-radius: 8px; }
 .inspector-browser-tab.is-active { background: var(--biny-surface-selected); color: var(--biny-text); }
@@ -202,8 +191,6 @@
 .inspector-browser-tab > button:first-child span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .inspector-browser-tab svg { flex-shrink: 0; }
 .inspector-browser-new-tab { border-radius: 8px; }
-/* 锚点不设定位上下文，菜单相对整条标签栏对齐：触发器靠近面板左缘时，按触发器
-   右缘对齐会让固定宽度的菜单向左溢出，被面板 overflow 裁掉。 */
 .inspector-browser-environment-anchor { position: static; flex: 0 0 auto; }
 .inspector-browser-environment-trigger { display: inline-flex; align-items: center; max-width: 150px; gap: 6px; min-height: 32px; padding: 0 8px; border: 1px solid var(--biny-border); border-radius: 8px; background: var(--biny-surface-elevated); color: var(--biny-text); cursor: pointer; }
 .inspector-browser-environment-trigger > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -248,7 +235,6 @@
   .inspector-browser-actions { margin-left: auto; }
 }
 @container browser-panel (max-width: 470px) {
-  /* 窄面板时预览按钮按内容收缩，不再拉伸占满整行。 */
   .inspector-browser-preview-action { flex: 0 0 auto; }
   .inspector-browser-actions { order: 2; margin-left: auto; }
   .inspector-browser-history { order: 3; border-left: 0; padding-left: 0; }
@@ -275,11 +261,9 @@
 .inspector-profile-picker > button small { color: var(--biny-text-secondary); }
 .inspector-browser-slot { position: relative; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .inspector-browser-slot > .inspector-empty, .file-browser-content > .inspector-empty { box-sizing: border-box; height: 100%; }
-/* 欢迎区块在槽位不足整页高度时允许滚动，避免图标和说明被裁掉一半。 */
 .inspector-browser-slot > .inspector-empty { overflow: auto; }
 .inspector-browser-progress { flex: 0 0 2px; background: var(--biny-focus); }
 
-/* 外壳负责开合裁切，文件树和预览只按最终可用宽度排版。 */
 .biny-root .desktop-inspector { box-sizing: border-box; width: var(--biny-inspector-content-width); border-left: 1px solid var(--biny-border); }
 
 .inspector-tools-panel .inspector-utility-heading { padding: 8px 12px; }

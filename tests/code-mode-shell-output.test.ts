@@ -1,4 +1,3 @@
-/** Host-registered ProcessStatus and archive pages remain full programmatic Code Mode values. */
 import assert from "node:assert/strict";
 import { mkdtemp, open, readFile, realpath, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -31,8 +30,6 @@ const binding = await bindManagedProcessLog(logPath, logFile);
 await logFile.close();
 const service = new ManagedProcessService({ workspaceRoot: root });
 let outputReads = 0;
-// A stable exited-process fixture uses the real inode-bound log reader. No shell
-// is launched through Code Mode, and no application sandbox policy is changed.
 service.outputPath = (id) => { assert.equal(id, processId); return logPath; };
 service.status = async (id) => { assert.equal(id, processId); return { processId, pid: 1, command: "exited-output-fixture", cwd: root,
   state: "exited", logPath, startedAt: "2026-10-04T00:00:00Z", exitCode: 0, cleanup: { status: "not_needed" } }; };

@@ -1,6 +1,5 @@
 import { isRuntimeContext } from "../src/agent/context/runtimeContext.js";
 import { testModel } from "./helpers/model.js";
-/** Recalled facts must fit as complete user-message envelopes, never raw-body estimates. */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ContextMemory, type PreparedAgentContext } from "../src/agent/context/ContextMemory.js";
@@ -184,7 +183,6 @@ test("empty-turn continuation does not inject recalled facts or a new user messa
   assert.equal(memory.getBudget().components!.some((component) => component.id === "stable memory"), false);
   assert.equal((await memory.status()).memoryInjectedCount, 0);
 });
-
 
 test("current emotion stays complete when long history consumes the remaining context budget", async () => {
   const emotion = "<!-- biny-emotion:start -->\n<biny_emotion>\nCurrent state:\n- Base mood: thoughtful\n- trigger: CURRENT_MOOD_CAUSE\n</biny_emotion>\n<!-- biny-emotion:end -->";

@@ -1,4 +1,3 @@
-/** 真实会话落盘→Desktop 只读读取→Trace 投影；不启动 Runtime/模型。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdtemp, mkdir, readFile, rm } from "node:fs/promises";

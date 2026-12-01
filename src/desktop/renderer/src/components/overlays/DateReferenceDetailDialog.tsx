@@ -1,4 +1,3 @@
-/** 日期引用详情只展示来源服务明确覆盖的记录；日历和原文索引由用户显式触发。 */
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import type { DateReferenceDetail } from "../../../../../session/dateReferenceDetail.js";
@@ -31,7 +30,6 @@ export function DateReferenceDetailDialog({ projectId, uri, onClose, onSource }:
   const scope = useRef<DetailScope | undefined>(undefined);
   const isCurrent = (owner: DetailScope | undefined): owner is DetailScope => Boolean(owner?.active && scope.current === owner);
   const load = useCallback(async (owner = scope.current): Promise<void> => {
-    // A retired index callback must not start another read, even with a newer request number.
     if (!owner?.active || scope.current !== owner || owner.projectId !== projectId || owner.uri !== uri) return;
     const current = ++request.current;
     setError(undefined);

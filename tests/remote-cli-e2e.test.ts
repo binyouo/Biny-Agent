@@ -100,7 +100,6 @@ test("native pairing uses the built CLI, shared Host, permission and persisted s
   cleanup(async () => { try { await host.client.close(); } finally { await terminateSpawnedHost(host.process, 1000); } });
   await host.client.waitForReady();
 
-  // 外部中继替身只转发帧，不执行 Biny 领域或解密手机消息。
   const relay = new WebSocketServer({ port: 0, host: "127.0.0.1" });
   await once(relay, "listening");
   cleanup(async () => { for (const socket of relay.clients) socket.terminate(); await new Promise<void>(resolve => relay.close(() => resolve())); });

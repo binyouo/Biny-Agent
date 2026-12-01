@@ -1,4 +1,3 @@
-/** Additive cache measurement projection; legacy scalar compatibility is pinned to durable88. */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readFile, mkdtemp, rm } from "node:fs/promises";
@@ -222,7 +221,6 @@ test("SDK-derived zero is supplied normalized presence, never recovered provider
     const response = await generateNativeText({ provider: "fixture", modelId: "fixture", vercelModel: model },
       [{ role: "user", content: "fixture" }], { maxRetries: 0 });
     const record = make(response.usage ?? {});
-    // The SDK defaults absent fields in a present wire usage object to zero upstream of AgentUsage.
     assert.equal(record.inputTokens, wire ? 0 : undefined);
     assert.equal(record.cacheReadTokens, wire ? 0 : undefined);
     assert.equal(projection(record)?.inputTokensComplete, wire !== undefined);
@@ -274,7 +272,6 @@ test("projected rate boundaries reject non-numbers and preserve only own prototy
     constructor: { value: null, enumerable: true },
     toString: { value: 0.75, enumerable: true }
   });
-  // Object-literal __proto__ is special: define its own property explicitly.
   Object.defineProperty(epochs, "__proto__", { value: 0.25, enumerable: true });
   const summary = { ...base, reportedCacheUsage: { ...projection(base), epochCacheHitRates: epochs } } as UsageSummary;
   const selected = readReportedCacheRates(summary)?.epochCacheHitRates;

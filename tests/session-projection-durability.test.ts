@@ -8,7 +8,6 @@ import { test } from "node:test";
 import { SessionRecorder, type SessionEvent } from "../src/session/recorder.js";
 import { ensureAgentDirs } from "../src/session/store.js";
 
-// JSONL 是事实来源；SQLite 投影只能写已被 fsync 覆盖的事件，并保持事件序号顺序。
 async function fixture(fail?: (event: SessionEvent) => boolean) {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-projection-durability-"));
   await ensureAgentDirs(root);

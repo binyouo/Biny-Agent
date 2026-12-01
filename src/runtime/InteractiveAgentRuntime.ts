@@ -51,13 +51,8 @@ export interface SubmittedAgentRun {
   completion: Promise<AgentRunOutcome>;
 }
 
-/**
- * 跨进程客户端预先分配的回合标识。这样 Host 接受请求后仍能返回稳定的
- * `runId`/`messageId`，客户端不需要先等待一轮 RPC 才能更新界面。
- */
 export interface RuntimeRequestIds {
   browserChoices?: boolean;
-  /** 只有能展示并回答结构化问题的客户端才启用。 */
   allowUserInput?: boolean;
   runId?: string;
   messageId?: string;
@@ -65,7 +60,6 @@ export interface RuntimeRequestIds {
   parentRunId?: string;
   continuationSource?: string;
   retryOfMessageId?: string;
-  /** 编辑时替换的原用户消息 ID。 */
   replaceUserMessageId?: string;
 }
 
@@ -82,10 +76,7 @@ export interface AgentRunOutcome extends AgentTurnOutcome {
 
 export interface InteractiveAgentRuntimeOptions {
   shutdownDrainMs?: number;
-  /** 由 composition root 注入；测试可省略跨进程租约。 */
   sessionLeases?: SessionLeaseStore;
-  /** 运行 ledger 可注入，未提供时由真实 CommandRuntime 的 persistenceRoot 创建。 */
-  /** 新 RuntimeEvent 先进入 SQLite authority，再由 SessionRecorder 写 JSONL。 */
   runtimeAuthority?: RuntimeEventAuthority;
 }
 
@@ -94,14 +85,10 @@ export interface InteractiveAgentHost {
   commands: CommandRuntime;
 }
 
-/** Desktop、TUI 和 Unix socket 客户端共享的最小交互运行时形状。 */
 export interface InteractiveRuntimeHandle {
   submitPrompt(input: string, attachments?: AgentAttachment[], requestIds?: RuntimeRequestIds, promptContext?: string, capabilitySelection?: AgentCapabilitySelection, modelRoute?: "tool", fastMode?: boolean): SubmittedAgentRun;
-  /** 客户端用户输入：先投递暂停保留的排队消息，再接上本次输入。自动化与目标回合仍走 submitPrompt。 */
   submitUserPrompt?(input: string, attachments?: AgentAttachment[], requestIds?: RuntimeRequestIds, promptContext?: string, capabilitySelection?: AgentCapabilitySelection, modelRoute?: "tool", fastMode?: boolean): SubmittedAgentRun;
-  /** Host 内部目标推进回合，不生成可见用户输入。 */
   submitFollowupTurn?(requestIds: RuntimeRequestIds): SubmittedAgentRun;
-  /** Host 内部监督回合：输入只进入本轮上下文，不写成新的 user_message。 */
   submitSupervisionTurn?(input: string, requestIds: RuntimeRequestIds, promptContext?: string): SubmittedAgentRun;
   steer(input: string, attachments?: AgentAttachment[], requestIds?: RuntimeRequestIds): Promise<QueuedAgentMessage>;
   enqueue(input: string, attachments?: AgentAttachment[], requestIds?: RuntimeRequestIds): Promise<QueuedAgentMessage>;
@@ -117,12 +104,9 @@ export interface InteractiveRuntimeHandle {
   cancelRun(runId: string, reason: AgentTurnCancellationReason): boolean;
   answerPermission(requestId: string, result: PermissionResult): void;
   requestUserInput?(input: unknown, scope?: string): Promise<unknown>;
-  /** 以当前 surface 的 writer 身份打开一个 session，并在切换/关闭前保持占用。 */
   claimSession(session: string): Promise<void>;
-  /** 释放当前 surface 的 session writer；不传 session 时释放当前 claim。 */
   releaseSessionClaim(session?: string): Promise<void>;
   resumeSession(session: string): Promise<ResumedAgentSession>;
-  /** 开始一个全新的空会话并重置会话级状态，不重建 runtime 基础设施（MCP/索引/技能）。忙碌时拒绝。 */
   startDraft(): Promise<AgentSessionInfo>;
   switchMessageVersion(messageId: string, direction: "prev" | "next"): Promise<void>;
   runExclusiveOperation<T>(operation: RuntimeOperation, execute: (signal: AbortSignal) => Promise<T>): Promise<T>;
@@ -184,18 +168,12 @@ interface SessionLeaseState {
   lease: SessionLease | undefined;
 }
 
-/**
- * UI-independent interactive host for AgentSession. It owns the active turn,
- * permission waits and AbortController state while AgentSession continues to
- * own model context, tools and JSONL persistence.
- */
 export class InteractiveAgentRuntime {
   private static readonly defaultShutdownDrainMs = 2_000;
   private readonly updates = new AgentEventBus<AgentRuntimeUpdate>();
   private readonly sessionLeases: SessionLeaseStore | undefined;
   private readonly runtimeAuthority: RuntimeEventAuthority | undefined;
   private sessionLease: SessionLease | undefined;
-  /** 打开会话后保持的 writer claim；运行 lease 可以与它共享同一个文件 lease。 */
   private sessionWriterClaim: SessionLease | undefined;
   private lastInfo: AgentSessionInfo | undefined;
   private state: InteractiveRunState = { kind: "idle" };
@@ -203,9 +181,7 @@ export class InteractiveAgentRuntime {
   private readonly tools = new Map<string, ActiveTool>();
   private pendingPermission: PendingPermission | undefined;
   private activeExecution: { run: AgentRun; controller: AbortController; completion: Promise<AgentRunOutcome> } | undefined;
-  /** 待发送消息只属于当前 Runtime；退出应用或重建 Runtime 后不恢复。 */
   private queuedMessages: RuntimeQueuedMessage[] = [];
-  /** 暂停时保留队列的那一轮；空闲时手动发送队列沿用它的会话、能力与快速模式。 */
   private heldQueueRun: AgentRun | undefined;
   private queuedMessageStartCompletion: Promise<void> | undefined;
   private sendQueuedMessagesWithoutDelay = false;
@@ -240,8 +216,6 @@ export class InteractiveAgentRuntime {
     this.processChangeUnsubscribe = commandRuntime.managedProcesses?.subscribe?.(() => {
       if (!this.closed) this.publishSnapshot();
     });
-    // Recipe 检测在回合终态之后 fire-and-forget；宿主在这里把通知转成 host event，
-    // 经 wireRuntimeEvents 广播到各个界面。sessionId 回调时现取，避免沿用装配期快照。
     commandRuntime.agent.setOnRecipeReady?.((notice) => {
       this.emit({
         type: "recipe.ready",
@@ -251,7 +225,6 @@ export class InteractiveAgentRuntime {
         recipe: notice.recipe
       });
     });
-    // 技能提取（自进化）同样是回合后旁路；进度通知转成 host event 广播给界面。
     commandRuntime.agent.setOnSkillExtractionUpdate?.((notice) => {
       this.emit({
         type: "skill_extraction.updated",
@@ -296,7 +269,6 @@ export class InteractiveAgentRuntime {
     modelRoute?: "tool",
     fastMode?: boolean
   ): SubmittedAgentRun {
-    // 暂停保留（或刚结束、尚未调度）的排队消息先于新消息投递：新消息不插队，旧队列也不会在其后另起一轮。
     const held = this.activeExecution ? [] : this.queuedMessages;
     if (!held.length) return this.submitPrompt(input, attachments, requestIds, promptContext, capabilitySelection, modelRoute, fastMode);
     this.queuedMessages = [];
@@ -418,7 +390,6 @@ export class InteractiveAgentRuntime {
     const completion = this.activeExecution?.completion;
     const held = this.heldQueueRun;
     if (!run && held && this.state.kind === "idle") {
-      // 暂停后没有可停止的运行，按原顺序直接作为新一轮发送。
       if (this.getInfo().sessionId !== held.sessionId) throw new Error("Queued messages belong to another session.");
       this.startQueuedMessageRun(held, true);
       return;
@@ -454,7 +425,6 @@ export class InteractiveAgentRuntime {
     }
     const completion: Promise<void> = new Promise<void>((resolve) => setTimeout(resolve, 100)).then(async () => {
       try {
-        // 保留调度所有权，维护结束后继续等待当时最新的维护任务，而不是丢掉队列唤醒。
         while (this.queuedMessageStartCompletion === completion && !this.closed && this.queuedMessages.length) {
           const operation = this.activeOperation?.completion;
           if (!operation) break;
@@ -465,11 +435,9 @@ export class InteractiveAgentRuntime {
         try {
           sessionId = this.getInfo().sessionId;
         } catch (error) {
-          // 元信息暂时不可读时保留队列；错误记录也不能让调度 Promise 新增未处理拒绝。
-          try { this.commandRuntime.agent.recordError(error); } catch { /* best effort */ }
+          try { this.commandRuntime.agent.recordError(error); } catch {}
           return;
         }
-        // 维护可能切换会话；旧队列不能进入新会话，也不能由此处直接丢弃。
         if (sessionId !== previousRun.sessionId) return;
         this.startQueuedMessageRun(previousRun);
       } finally {
@@ -502,7 +470,6 @@ export class InteractiveAgentRuntime {
       );
       this.heldQueueRun = undefined;
     } catch (error) {
-      // 新一轮尚未成功受理时保留队列，避免资源未就绪等同步失败直接吞掉用户输入。
       this.queuedMessages = [...queued, ...this.queuedMessages];
       if (throwOnFailure) throw error;
       this.commandRuntime.agent.recordError(error);
@@ -516,7 +483,6 @@ export class InteractiveAgentRuntime {
     return submitted?.completion;
   }
 
-  /** 只启动持久化断点恢复，返回句柄让 Desktop/TUI 保持流式事件通道。 */
   async startInterruptedTurn(requestIds?: RuntimeRequestIds, mode: "exact" | "newTurn" = "exact"): Promise<SubmittedAgentRun | undefined> {
     if (this.state.kind !== "idle" || this.activeExecution) {
       throw new Error("Cannot continue an interrupted turn while the runtime is busy.");
@@ -551,11 +517,7 @@ export class InteractiveAgentRuntime {
       throw new Error("Cannot submit a prompt while the runtime is busy.");
     }
     if (!input.trim() && !hasNativeMediaContent(attachments) && !emptyTurn && !continuation) throw new Error("Agent prompt cannot be empty.");
-    // 可选扩展不阻塞用户消息入账。这里同步刷新当前 MCP 工具快照；Skill 扫描可在本轮
-    // 已被接收后继续完成，后续 turn 再看到更新后的能力目录。
     this.commandRuntime.refreshExtensionTools?.();
-    // 能力校验交给 AgentSession。它会先把输入和附件引用写入 JSONL，再返回明确的
-    // vision/audio 错误，避免用户粘贴的内容在失败时从会话历史里消失。
     const sessionId = this.getInfo().sessionId;
     this.acquireSessionLease(sessionId);
     const runId = requestIds?.runId ?? randomUUID();
@@ -620,9 +582,7 @@ export class InteractiveAgentRuntime {
       this.releaseSessionLeaseIfIdle();
       throw error;
     }
-    // 新回合已受理，旧回合的延迟队列调度不再有权启动消息（包括新回合暂停后）。
     this.queuedMessageStartCompletion = undefined;
-    // 在任何同步通知前绑定完成等待；取消只改变 signal，实际结算才释放执行所有权。
     let resolveCompletion!: (outcome: AgentRunOutcome) => void;
     let rejectCompletion!: (error: unknown) => void;
     const completion = new Promise<AgentRunOutcome>((resolve, reject) => {
@@ -631,7 +591,6 @@ export class InteractiveAgentRuntime {
     });
     const active = { run, controller, completion };
     this.activeExecution = active;
-    // admission 同步发布运行状态，确保后续消息入队、取消和同会话互斥都能看到这个 run。
     this.state = { kind: "runs", activeRun: {
       sessionId, runId, messageId, input, status: run.status,
       startedAt: run.startedAt, retryOfMessageId: run.retryOfMessageId
@@ -642,7 +601,6 @@ export class InteractiveAgentRuntime {
       void this.commandRuntime.refreshSkills().catch(() => undefined);
       execution = this.executeRun(run, controller.signal);
     } catch (error) {
-      // Admission 已持久化；快照准备失败也必须经终态路径收敛，不能留下 active runtime。
       execution = Promise.reject(error);
     }
     void execution
@@ -656,7 +614,6 @@ export class InteractiveAgentRuntime {
       .finally(() => {
         this.commandRuntime.releaseRunResourceSnapshot?.(runId);
         if (this.activeExecution === active) this.activeExecution = undefined;
-        // 关闭暂停不能被队列收尾重新启动；等用户明确继续后再调度。
         if (cancellationReason(controller.signal) !== "paused") this.scheduleQueuedMessageRun(run);
         else if (this.queuedMessages.length) this.heldQueueRun = run;
         this.releaseSessionLeaseIfIdle();
@@ -736,8 +693,6 @@ export class InteractiveAgentRuntime {
     }
     if (this.sessionWriterClaim?.sessionId === sessionId) return;
     if (this.state.kind !== "idle" || this.activeExecution) {
-      // 当前运行已经持有同一 session 的执行 lease，可以把它升级成长期 claim；
-      // 切到另一条 session 则必须等当前运行结束，避免关闭正在写入的 lease。
       if (this.sessionLease?.sessionId === sessionId) {
         this.sessionWriterClaim = this.sessionLease;
         return;
@@ -759,7 +714,6 @@ export class InteractiveAgentRuntime {
     const claim = this.sessionWriterClaim;
     if (!claim || (session !== undefined && claim.sessionId !== session)) return;
     this.sessionWriterClaim = undefined;
-    // 运行中的执行 lease 仍需继续保护当前 turn；只解除长期 claim 引用。
     if (this.sessionLease === claim && (this.state.kind !== "idle" || this.activeExecution)) return;
     if (this.sessionLease === claim) this.sessionLease = undefined;
     claim.close();
@@ -784,13 +738,6 @@ export class InteractiveAgentRuntime {
     }
   }
 
-  /**
-   * 开始一个全新的空会话，不重建 runtime。
-   *
-   * 走 runMaintenanceOperation 的互斥语义：运行中或另一项维护进行时拒绝。会话级状态由
-   * AgentSession.startNewSession 重置；这里额外释放旧会话的 writer claim，新会话在首次
-   * 提交时才建立新的执行 lease。MCP 连接、记忆索引、技能等基础设施全部保留。
-   */
   async startDraft(): Promise<AgentSessionInfo> {
     if (this.closed) throw new Error("Agent runtime is closed.");
     if (this.state.kind !== "idle" || this.activeExecution) {
@@ -798,7 +745,6 @@ export class InteractiveAgentRuntime {
     }
     await this.runMaintenanceOperation("draft", async () => await this.commandRuntime.agent.startNewSession());
     this.queuedMessages = [];
-    // 草稿已经切走，旧会话的 writer claim 一并释放；否则旧会话会被这个 surface 一直占着。
     await this.releaseSessionClaim();
     return this.getSnapshot().info;
   }
@@ -809,10 +755,6 @@ export class InteractiveAgentRuntime {
     });
   }
 
-  /**
-   * 命令执行层借用交互宿主的互斥、租约和关闭等待，但具体调用哪个服务由命令层决定。
-   * 这样 runtime 不需要为 Model、Memory、MCP 等能力逐个暴露转发方法。
-   */
   async runExclusiveOperation<T>(
     operation: RuntimeOperation,
     execute: (signal: AbortSignal) => Promise<T>
@@ -825,10 +767,6 @@ export class InteractiveAgentRuntime {
     );
   }
 
-  /**
-   * 后台命令立即返回句柄，但在 completion 收尾前仍占用当前交互会话。
-   * runtime 只跟踪生命周期，不认识子代理等具体领域对象。
-   */
   startBackgroundOperation<T extends BackgroundOperation>(
     operation: RuntimeOperation,
     start: (signal: AbortSignal) => T
@@ -963,7 +901,6 @@ export class InteractiveAgentRuntime {
     try {
       return this.getInfo();
     } catch (error) {
-      // 终态事件仍需带闭合快照；provider/setup 失败后 getInfo 也可能暂时不可用。
       if (this.lastInfo) return this.lastInfo;
       throw error;
     }
@@ -998,9 +935,6 @@ export class InteractiveAgentRuntime {
         return;
       }
 
-      // A provider or maintenance implementation may ignore AbortSignal. Keep
-      // the recorder open until that writer really settles, while allowing the
-      // UI host itself to close within a bounded time.
       void activeWriters
         .then(async () => {
           this.resourceChangeUnsubscribe?.();
@@ -1059,7 +993,6 @@ export class InteractiveAgentRuntime {
       if (this.activeOperation !== active) return;
       try {
         this.activeOperation = undefined;
-        // 空闲通知可能同步接纳下一项操作，先释放本项的租约。
         this.releaseSessionLease(leaseState);
         this.setState({ kind: "idle" });
       } finally { complete(); }
@@ -1089,7 +1022,6 @@ export class InteractiveAgentRuntime {
   }
 
   private releaseSessionLease(state: SessionLeaseState): void {
-    // claim 可在维护期间取得或释放；以收尾时的归属为准，不能沿用准入快照。
     if (!state.lease || this.sessionLease !== state.lease || this.sessionWriterClaim === state.lease) return;
     state.lease.close();
     this.sessionLease = undefined;
@@ -1128,11 +1060,6 @@ export class InteractiveAgentRuntime {
     return outcome;
   }
 
-  /**
-   * JSONL 已经写入终态、但 Host 的 SQLite projection 或终态事件又失败时，不能让内存
-   * 状态永久卡在 runs。优先回读 canonical fact，并把它投影/广播为同一终态；读不到时
-   * 仍发布 failed 释放前台，而不是让输入框无限禁用。
-   */
   private async recoverTerminalProjection(run: AgentRun, terminalError: unknown): Promise<AgentRunOutcome> {
     const readTerminalOutcome = (this.commandRuntime.agent as unknown as {
       readTerminalOutcome?: (runId: string, turnId: string) => Promise<SessionTurnStatusEvent | undefined>;
@@ -1140,14 +1067,10 @@ export class InteractiveAgentRuntime {
     let terminal: SessionTurnStatusEvent | undefined;
     try {
       terminal = await readTerminalOutcome?.call(this.commandRuntime.agent, run.runId, run.turnId);
-    } catch {
-      // canonical 读取失败时仍必须走下面的 failed 收尾，不能把错误再抛给 completion。
-    }
+    } catch {}
     try {
       await this.runtimeAuthority?.reconcileRunFromSession(run.runId);
-    } catch {
-      // JSONL 已经是事实来源；SQLite 的下一次启动 reconciliation 会继续补投影。
-    }
+    } catch {}
 
     const durationMs = Math.max(0, Date.now() - run.startedAtMs);
     if (terminal) {
@@ -1267,10 +1190,6 @@ export class InteractiveAgentRuntime {
     });
   }
 
-  /**
-   * Canonical terminal fact must exist before the control-plane projection and
-   * before any host terminal event becomes visible to a client.
-   */
   private async commitTerminal(
     run: AgentRun,
     outcome: AgentTurnOutcome,
@@ -1303,8 +1222,6 @@ export class InteractiveAgentRuntime {
     run.startedAt = new Date(startedAtMs).toISOString();
     this.commandRuntime.setSubagentParentRunId(run.runId, run.planSupervision);
     this.tools.clear();
-    // Durable user admission 必须先于前台 generating 状态；这样取消、准备失败或 provider
-    // 错误都不会留下只有 UI 占位而没有 canonical user_message 的回合。
     const replacingUserMessage = run.replaceUserMessageId !== undefined && run.replacementUserMessageId !== undefined;
     if (!run.continuation && !run.emptyTurn && !run.supervision && (run.retryOfMessageId === undefined || replacingUserMessage) && typeof agent.admitUserMessage === "function") {
       run.userAdmission = agent.admitUserMessage(run.input, {
@@ -1318,7 +1235,6 @@ export class InteractiveAgentRuntime {
       });
       await run.userAdmission;
     }
-    // message.user 也会把时间线切到 running；必须和 run.started 一样晚于 durable admission。
     if (!run.supervision && !run.continuation && !run.emptyTurn && run.retryOfMessageId === undefined) {
       this.emit({
         ...this.eventBase(run),
@@ -1358,15 +1274,12 @@ export class InteractiveAgentRuntime {
         skills: this.commandRuntime.runSkillPaths?.(run.runId) ?? info.skills ?? []
       });
 
-      // 首批事件是前台时间线进入运行态的信号；账本落盘属于后台持久化，不能阻挡用户消息先展示。
       this.runtimeAuthority?.markRunRunning(run.runId, run.startedAt);
-      // Skill/MCP 清单已在 admission 时固定；慢速刷新只影响下一回合，不挡当前首个模型请求。
       const browserChoices = run.browserChoices && !run.source && !run.supervision && !run.emptyTurn;
       this.commandRuntime.setUserInputRun?.(run.allowUserInput && run.source === undefined && !run.supervision
         ? { sessionId: run.sessionId, runId: run.runId } : undefined, browserChoices ? decision => { run.decision = decision; } : undefined);
       recordPerfPhase("runtime.executeRun.pre", executePerfStartedAt, { runId: run.runId, sessionId: run.sessionId }, this.commandRuntime.workspaceRoot);
       let turn: AgentTurnOutcome | undefined;
-      // 所有交互共用 AgentSession 的同一条回合执行链路。
       let terminalEvents = 0;
       let streamFailure: string | undefined;
       const runOptions = {
@@ -1401,13 +1314,10 @@ export class InteractiveAgentRuntime {
         if (event.type === "done") {
           terminalEvents += 1;
           turn = event.outcome;
-          // 在 generator 释放本轮临时模型前采样，终态仍属于刚完成的请求。
           const context = await agent.contextStatus();
           this.emit({ ...this.eventBase(run), type: "context.updated", context });
         }
       }
-      // AgentSession 在输出 terminal done 前已经写入 canonical turn_status。取消若发生在
-      // 该终态之后，必须保留已提交的真实结果；只在尚未得到终态时才把本轮收敛为取消。
       if (signal.aborted && !turn) throw new Error("Current turn cancelled.");
       if (terminalEvents !== 1 || !turn) {
         throw new Error(terminalEvents > 1
@@ -1691,14 +1601,8 @@ export class InteractiveAgentRuntime {
             ? "failed"
             : event.status;
       if (isTerminalAgentSessionStatus(event.status)) {
-        // AgentSession writes the canonical turn_status before yielding this
-        // status. Host terminal events are emitted by terminal handlers only
-        // after the ledger projection has been attempted.
         return event.status === "error" ? "Agent run failed." : undefined;
       }
-      // AgentSession 的 status 事件没有对应的 host event，但它仍然是前台状态的事实来源。
-      // 收尾阶段可能还要清理断点或写入终态；如果这里不发布快照，UI 会一直停在上一个
-      // reasoning/tool 状态，直到后续的 run.completed 才有机会重新同步。
       this.syncActiveRunStatus(run);
       return event.status === "error" ? "Agent run failed." : undefined;
     }

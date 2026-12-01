@@ -15,7 +15,6 @@ test("file tree selection reuses rows without freezing mutable entries or callba
     saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
     Object.defineProperty(globalThis, key, { configurable: true, value });
   }
-  // Count production marker derivation for fixture names, not React internals or timing.
   let markerCalls = 0;
   const lowerCase = String.prototype.toLocaleLowerCase;
   String.prototype.toLocaleLowerCase = function (...args) {

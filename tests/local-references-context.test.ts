@@ -1,4 +1,3 @@
-/** Runtime 只把当前工作区真实引用的有界正文放进非权威上下文。 */
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";

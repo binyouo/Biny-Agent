@@ -1,10 +1,3 @@
-/**
- * 桌面端界面状态的持久化：项目列表、当前项目与会话、当前主界面、
- * 侧栏与面板宽度、主题偏好、窗口位置。
- *
- * 读取时逐字段校验并夹到合法范围，文件损坏则改名备份后回退默认值——界面状态不值得让应用
- * 起不来。写入串行化，避免高频改动（拖动侧栏等）互相覆盖。
- */
 import { promises as fs } from "node:fs";
 import { isHeartbeatSessionId } from "../../../session/store.js";
 import path from "node:path";
@@ -32,12 +25,10 @@ interface PersistedDesktopState {
   fontPreference: DesktopFontPreference;
   quickChat: DesktopQuickChatSettings;
   quickChatBounds?: DesktopWindowBounds;
-  /** 只覆盖设置页偏好字段，供统一设置保存执行进程内 CAS。 */
   preferenceRevision: number;
   windowBounds?: DesktopWindowBounds;
 }
 
-/** 快速对话默认：注入屏幕上下文默认开，失焦自动隐藏与点击穿透默认关。 */
 const DEFAULT_QUICKCHAT_SETTINGS: DesktopQuickChatSettings = {
   autoHideOnBlur: false,
   injectScreenContext: true,
@@ -73,7 +64,6 @@ export class DesktopStateStore {
     try {
       content = await fs.readFile(this.filePath, "utf8");
     } catch (error) {
-      // A failed read is not proof of corruption; preserve the file and current state.
       if (isNotFound(error)) return;
       throw error;
     }
@@ -99,7 +89,6 @@ export class DesktopStateStore {
         windowBounds: validWindowBounds(raw.windowBounds) ? raw.windowBounds : undefined
       };
     } catch {
-      // 解析失败则把坏文件留档（便于事后排查），然后从默认状态重新开始。
       const corruptPath = `${this.filePath}.corrupt-${String(Date.now())}`;
       await fs.rename(this.filePath, corruptPath).catch(() => undefined);
       this.state = structuredClone(defaultState);
@@ -122,7 +111,6 @@ export class DesktopStateStore {
     await this.save();
   }
 
-  /** Commit inspection-owned fields onto the current record without replaying user edits. */
   async refreshProjectInspection(
     projectId: string,
     inspect: (project: DesktopProject) => Promise<Pick<DesktopProject, "branch" | "dirty" | "missing">>,
@@ -135,19 +123,15 @@ export class DesktopStateStore {
     if (refreshGit) this.projectGitInspectionTokens.set(storedProject, token);
     const inspected = await inspect({ ...storedProject });
     const current = this.state.projects.find((project) => project.id === projectId);
-    // Removal and explicit re-add/upsert retire the old in-memory incarnation,
-    // even if every persisted field (including addedAt) has the same value.
     if (current !== storedProject) return current ? { ...current } : undefined;
     if (this.projectInspectionTokens.get(current) === token) {
       current.missing = inspected.missing;
-      // A confirmed gap retires pre-gap Git reads even if the directory later reappears.
       if (inspected.missing) this.projectGitInspectionTokens.delete(current);
     }
     if (current.missing) {
       current.branch = undefined;
       current.dirty = false;
     } else if (refreshGit && this.projectGitInspectionTokens.get(current) === token && !inspected.missing) {
-      // Existence-only selection must not supersede a valid Git refresh.
       current.branch = inspected.branch;
       current.dirty = inspected.dirty;
     }
@@ -171,7 +155,6 @@ export class DesktopStateStore {
     await this.save();
   }
 
-  /** Renderer 确认导航成功后，一次提交当前项目、该项目的会话选择和主界面。 */
   async commitSelection(projectId: string, sessionId: string | undefined, activeView: DesktopActiveView): Promise<void> {
     if (!this.state.projects.some((project) => project.id === projectId)) {
       throw new Error(`Unknown project: ${projectId}`);
@@ -272,14 +255,12 @@ export class DesktopStateStore {
     return { ...this.state.quickChat };
   }
 
-  /** QuickChat 偏好是纯 UI 开关，逐字段直达落盘，不走设置事务的 CAS/revision。 */
   async setQuickChatSettings(settings: DesktopQuickChatSettings): Promise<void> {
     const quickChat = normalizeQuickChatSettings(settings);
     const snapshot = structuredClone(this.state);
     await this.enqueueWrite(async () => {
       const { revision, ...preferences } = this.settingsPreferences();
       await this.writeSnapshot({ ...snapshot, ...preferences, preferenceRevision: revision, quickChat });
-      // Publish only after persistence succeeds, without replacing newer ordinary fields.
       this.state.quickChat = quickChat;
     });
   }
@@ -301,7 +282,6 @@ export class DesktopStateStore {
     };
   }
 
-  /** 设置事务只通过此入口改主题/字体；revision 不匹配时保证零写入。 */
   async applySettingsPreferences(
     patch: DesktopPreferencePatch,
     expectedRevision: number
@@ -314,7 +294,6 @@ export class DesktopStateStore {
     expectedRevision?: number
   ): Promise<DesktopPreferenceSnapshot> {
     const capturedPatch = structuredClone(patch);
-    // Preserve invocation order for ordinary fields without exposing tentative preferences.
     const snapshot = structuredClone(this.state);
     return this.enqueueWrite(async () => {
       const previous = this.settingsPreferences();
@@ -330,7 +309,6 @@ export class DesktopStateStore {
       }
       const preferenceRevision = previous.revision + 1;
       await this.writeSnapshot({ ...snapshot, themePreference, fontPreference, preferenceRevision, quickChat: this.quickChatSettings() });
-      // Only commit our fields: ordinary mutations may have arrived during the I/O.
       this.state.themePreference = themePreference;
       this.state.fontPreference = { ...fontPreference };
       this.state.preferenceRevision = preferenceRevision;
@@ -338,7 +316,6 @@ export class DesktopStateStore {
     });
   }
 
-  /** 补偿也推进 revision，避免回滚后旧 Renderer 草稿重新变成可提交状态。 */
   async restoreSettingsPreferences(
     snapshot: DesktopPreferenceSnapshot,
     expectedRevision: number
@@ -415,7 +392,6 @@ function sameFont(left: DesktopFontPreference, right: DesktopFontPreference): bo
   return left.family === right.family && left.size === right.size;
 }
 
-/** 逐字段归一化：任一字段缺失/类型不对都回退到该项默认，旧版本状态文件没有 quickChat 时整体回默认。 */
 function normalizeQuickChatSettings(value: unknown): DesktopQuickChatSettings {
   if (!isRecord(value)) return { ...DEFAULT_QUICKCHAT_SETTINGS };
   return {

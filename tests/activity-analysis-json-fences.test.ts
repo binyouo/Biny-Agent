@@ -9,8 +9,6 @@ import type { AgentModel, ModelStreamEvent } from "../src/agent/core/types.js";
 import { analyzeActivitySession } from "../src/activity/analyzer.js";
 import { ActivityStore } from "../src/activity/store.js";
 
-// Normal CI only: actual parser, normalization, injected model stream and temporary SQLite.
-// Local audit wrappers never import or execute this file.
 const payload = {
   worth: true,
   title: "支持 ```JSON 围栏",

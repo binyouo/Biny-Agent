@@ -6,7 +6,6 @@ interface FixtureModel extends Omit<AgentModel, "vercelModel"> {
   vercelModel?: LanguageModelV4;
 }
 
-/** Test providers speak the same SDK boundary as configured providers. */
 export function testModel<T extends FixtureModel>(fixture: T): T & AgentModel {
   return Object.assign(fixture, { vercelModel: fixtureLanguageModel(fixture) });
 }
@@ -58,7 +57,7 @@ function requestContext(options: LanguageModelV4CallOptions): ModelStreamContext
         else if (output.type === "execution-denied") content = [{ type: "text", text: output.reason ?? "Execution denied" }];
         else content = [{ type: "text", text: typeof output.value === "string" ? output.value : JSON.stringify(output.value) }];
         if ((output.type === "error-text" || output.type === "error-json") && typeof output.value === "string") {
-          try { const value = JSON.parse(output.value); if (Array.isArray(value)) content = value; } catch { /* plain error text */ }
+          try { const value = JSON.parse(output.value); if (Array.isArray(value)) content = value; } catch {}
         }
         messages.push({ role: "toolResult", toolCallId: part.toolCallId, toolName: part.toolName, content, isError });
       }

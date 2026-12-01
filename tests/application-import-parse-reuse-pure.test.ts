@@ -1,4 +1,3 @@
-/** Actual execute + legacy importSessionFile wrapper; all persistence and parsing are inert. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";

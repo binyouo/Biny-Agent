@@ -55,7 +55,6 @@ async function main(): Promise<void> {
     assert.ok(!("isError" in reportExecution), "日报技能必须能经运行时 Skill 工具加载，不只是源码目录里存在");
     for (const skill of builtins.skills.filter((candidate) => candidate.scope === "builtin")) {
       assert.doesNotMatch(skill.description.replaceAll("小红书", "Xiaohongshu"), /\p{Script=Han}/u, `${skill.name}: built-in catalog descriptions must be English, including routing examples`);
-      // 所有新增内置技能必须可经真实 Skill 入口加载；目录枚举无法发现正文读取失败。
       const execution = await createSkillTool(builtins).resolveExecution({ skill: skill.name });
       assert.ok(!("isError" in execution), `${skill.name} must resolve through Skill`);
       if (!("isError" in execution)) {
@@ -67,7 +66,6 @@ async function main(): Promise<void> {
       assert.match(document, new RegExp(`name:\\s*${skill.name}\\b`));
       assert.match(document, /description:\s*\S/u);
       assert.match(document, /\n[^-\s].+/u, `${skill.name} must have a non-empty instruction body`);
-      // Provider protocol names and quoted search inputs are functional identifiers.
       const identityText = document.replaceAll("OpenAI-compatible", "provider-compatible").replaceAll('search "Claude Code"', 'search "search query"');
       assert.doesNotMatch(identityText, /\b(?:claude|codex|pi|alma|maka|anthropic|openai)\b/iu, `${skill.name} must keep Biny's product identity boundary`);
     }
@@ -119,7 +117,6 @@ async function alwaysInjectedSkillScope(): Promise<void> {
     assert.equal(await skillPromptForSelection(bundle, "none"), "", "明确关闭本回合技能时不能由常驻声明重新启用");
     assert.deepEqual(skillPathsForSelection(bundle, "none"), []);
 
-    // 关闭后不再常驻。
     const disabled = await loadSkills({
       workspaceRoot,
       projectPaths: [".biny/skills"],

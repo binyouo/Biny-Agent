@@ -1,9 +1,4 @@
 import { isRuntimeContext } from "./runtimeContext.js";
-/**
- * 实际模型输入的本地估算与分类。各模型的 tokenizer 和协议开销不同，UTF-8 估算
- * 只用于分类权重及未回报 usage 时的容量；provider 的完整 inputTokens 才是总量真值。
- * 只返回数字，不持久化提示词、工具参数、附件或凭据。
- */
 import type { AgentMessage, ModelStreamContext } from "../core/types.js";
 import { projectMessageSentAt } from "../modelMessages.js";
 import type { ContextTokenBreakdown } from "../../session/metadata.js";
@@ -25,7 +20,6 @@ export function messageTokenCost(message: AgentMessage): number {
   for (const part of message.content) {
     if (part.type === "text" || part.type === "reasoning") tokens += estimateTokens(part.text);
     else if (part.type === "toolCall") tokens += estimateTokens(JSON.stringify({ id: part.id, name: part.name, arguments: part.arguments }));
-    // 媒体按模型输入开销估算，不把 base64 字符数误算成文本 token。
     else if (part.type === "image") tokens += 1_024;
     else if (part.type === "audio") tokens += 2_048;
   }
@@ -45,7 +39,6 @@ export interface ContextTokenInput extends ModelStreamContext {
 export function estimateContextBreakdown(input: ContextTokenInput): ContextTokenBreakdown {
   const breakdown: ContextTokenBreakdown = { messages: 0, mcpTools: 0, systemTools: 0, skills: 0, systemPrompt: 0, other: 0 };
   const systemPrompt = input.systemPrompt ?? "";
-  // 只匹配宿主生成且实际保留的技能目录；用户正文不参与提示词标记解析。
   const skillTokens = input.skillPrompt && systemPrompt.includes(input.skillPrompt) ? estimateTokens(input.skillPrompt) : 0;
   breakdown.skills += skillTokens;
   breakdown.systemPrompt = Math.max(0, estimateTokens(systemPrompt) - skillTokens);

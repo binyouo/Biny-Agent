@@ -1,6 +1,3 @@
-/** Extract only the real effect. No product imports, React, bridge or reference storage.
- * Execute under an external watchdog: VM timeout bounds synchronous execution only.
- */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -37,7 +34,6 @@ function inspect(node: ts.Node): void {
   assert.equal(ts.isNewExpression(node), false, "No constructed capabilities");
   if (ts.isCallExpression(node)) {
     const callee = node.expression;
-    // Only the exact backlinks promise chain may use then/catch/finally.
     let root: ts.Expression = node;
     const chain: string[] = [];
     while (ts.isCallExpression(root) && ts.isPropertyAccessExpression(root.expression)
@@ -105,7 +101,6 @@ test("close before backlinks settlement prevents all 50 new resolution calls", a
   assert.equal(h.backlinkCalls.length, 1);
   h.close(); const before = [...h.publications];
   h.backlinks.resolve(links(50)); await flush();
-  // Behavioral baseline red: unguarded source actually invokes 50 inert resolvers.
   assert.equal(h.resolutions.length, 0);
   assert.deepEqual(h.publications, before);
 });

@@ -2,8 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { renderElementTree } from "../src/computer/elementTree.js";
 
-// 观察是要反复做的，树每次都要过一遍模型。行集比紧凑 JSON 省一半，
-// 而 element_token 必须留在行里 —— 动作就是按它引用的。
 test("the element tree renders as lines that keep the refs the actions need", () => {
   const line = renderElementTree([
     { element_token: "e7", role: "AXButton", title: "返回", frame: { x: 0, y: 90, w: 40, h: 34 }, enabled: true },
@@ -13,7 +11,6 @@ test("the element tree renders as lines that keep the refs the actions need", ()
   assert.equal(line[0], '[0] (e7) AXButton "返回" @0,90 40x34');
   assert.match(line[1]!, /\(e8\) AXTextField "搜索" @10,20 200x30 \(focused\)/, "聚焦状态要内联，模型才知道输入落到哪");
   assert.match(line[2]!, /\(disabled\)/);
-  // 引用必须活着：摘掉它模型就没法点
   for (const entry of line) assert.match(entry, /\(e\d+\)/);
 });
 

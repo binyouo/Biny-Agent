@@ -5,7 +5,6 @@ import path from "node:path";
 import { createListFilesTool, type ListFilesArgs, type ListFilesResult } from "../src/tools/file/listFiles.js";
 import { validateJsonSchema } from "../src/tools/schema.js";
 
-// POSIX filenames retain leading/trailing whitespace, including whitespace-only names.
 if (process.platform !== "win32") {
   await testReturnedCursorsRoundTrip(["a ", "b"], 1);
   await testReturnedCursorsRoundTrip([" a", " b", "z"], 1);

@@ -12,12 +12,11 @@ let hotkeyKeyCodes: [String: CGKeyCode] = [
 
 struct HotkeySpec {
     let flags: CGEventFlags
-    let keyCode: CGKeyCode?              // nil = 单按修饰键两次
-    let bareModifier: CGEventFlags?      // double-cmd 之类
+    let keyCode: CGKeyCode?
+    let bareModifier: CGEventFlags?
 
     func bothHeld(in flags: CGEventFlags) -> Bool {
         guard let bareModifier else { return false }
-        // IOLLEvent.h 的 NX_DEVICE 左右修饰键位；高位只表示某一侧被按下。
         let pair: UInt64
         switch bareModifier {
         case .maskCommand: pair = 0x18

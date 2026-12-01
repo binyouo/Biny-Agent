@@ -1,15 +1,3 @@
-/**
- * Optional synthetic retention benchmark; never part of the normal test runner.
- * Run from the checkout with Node 24 and the existing tsx dependency:
- *   node --expose-gc --import tsx scripts/bench-event-queue-retention.mjs quiet 10000
- * Modes: quiet, rejection, progress, concurrent. An optional third argument is
- * another checkout root for A/B comparison. Set COUNT_PROMISES=1 for allocation
- * counts, separately from timing runs because hooks perturb performance.
- *
- * Reports whole-fixture heap/RSS, not provider latency. GC/payload counts are
- * diagnostic observations, not timing-sensitive test assertions. Progress and a
- * persistent concurrent waiter intentionally retain their existing limitations.
- */
 import assert from "node:assert/strict";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";

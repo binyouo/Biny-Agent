@@ -223,7 +223,6 @@ test("the return representation stays Float32 when the Float64 prototype inherit
   `], { encoding: "utf8", env: { ...process.env }, stdio: "pipe" });
 });
 
-/** Reference for the previous Float32-before-normalization behavior. */
 function previousNormalization(values: ArrayLike<number>): Float32Array {
   const rounded = Float32Array.from(values);
   let squaredNorm = 0;

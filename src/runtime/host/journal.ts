@@ -33,7 +33,6 @@ function widgetArgs(update: AgentRuntimeUpdate): Record<string, unknown> | undef
     ? event.args as Record<string, unknown> : undefined;
 }
 
-/** 同目录临时文件 + fsync + rename，避免压缩中断留下半份可被误读的 journal。 */
 export async function writeRuntimeHostJournalAtomically(filePath: string, content: string): Promise<void> {
   const directory = path.dirname(filePath);
   const tempPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
@@ -65,7 +64,6 @@ export class RuntimeHostEventJournal {
   private lastError: string | undefined;
   private needsRewrite = false;
   private tail: Promise<void> = Promise.resolve();
-  /** 只持有已成功落盘且仍在窗口内的 HTML 基线；不引用 Server 会清空的旧预览参数。 */
   private readonly widgetPreviews = new Map<string, { sequence: number; html: string }>();
 
   constructor(
@@ -89,7 +87,6 @@ export class RuntimeHostEventJournal {
       throw error;
     }
 
-    // A complete final JSON record is recoverable without LF, but unsafe to append to.
     this.needsRewrite = text.length > 0 && !text.endsWith("\n");
     const records: RuntimeHostJournalRecord[] = [];
     const latestPreviews = new Map<string, number>();
@@ -191,7 +188,6 @@ export class RuntimeHostEventJournal {
     let prefixLength = 0;
     const limit = Math.min(previous.html.length, args.html.length);
     while (prefixLength < limit && previous.html.charCodeAt(prefixLength) === args.html.charCodeAt(prefixLength)) prefixLength++;
-    // 增量行没有顶层 update，旧 reader 会显式拒绝该窗口，不会把后缀当作完整预览。
     return { sequence: record.sequence, widgetPreview: {
       baseSequence: previous.sequence, prefixLength, suffix: args.html.slice(prefixLength),
       update: { ...record.update, event: { ...event, args: { ...args, html: undefined } } }

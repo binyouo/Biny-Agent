@@ -42,7 +42,6 @@ await test("interrupted recovery racing with admission cannot publish idle for t
     await reader.writeMaintenanceStatus({ ...previous, state: "running", lastRun: interrupted, sleepRuns: [interrupted] });
     const entered = deferred();
     const release = deferred();
-    // No storage hooks: the recovery and lease acquisition naturally interleave.
     const loading = memory.loadMaintenanceStatus();
     const running = memory.runMemoryMaintenance({ useLlm: false }, {
       indexEntry: async () => undefined,

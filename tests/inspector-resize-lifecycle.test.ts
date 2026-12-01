@@ -1,4 +1,3 @@
-/** Real inspector hook; native capture, layout and IPC remain inert boundaries. */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test } from "node:test";

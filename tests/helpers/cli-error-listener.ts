@@ -1,7 +1,5 @@
 import type { EventEmitter } from "node:events";
 
-// Only for serialized CLI imports whose entrypoint registers one fresh error
-// handler per stream. An ambiguous delta is diagnosed, never swept away.
 export function trackCliErrorListener(stream: Pick<EventEmitter, "rawListeners" | "removeListener">) {
   const previous = stream.rawListeners("error");
   let owned: (typeof previous)[number] | undefined;

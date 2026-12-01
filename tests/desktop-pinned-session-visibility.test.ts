@@ -57,8 +57,6 @@ async function fixture(context: TestContext) {
   return { root, project, projects, manager, initial, pinnedFile, original };
 }
 
-// A pin can age out of the recent page without losing its separate pinned-section entry.
-// Existing sidebar tests use fewer than a page of synthetic rows and cannot catch this loss.
 for (const surface of ["refresh", "selected-project bootstrap", "other-project bootstrap"] as const) {
   test(`persisted pins remain visible beyond the first catalog page during ${surface}`, async (context) => {
     const { project, manager, initial, pinnedFile, original } = await fixture(context);
@@ -81,7 +79,6 @@ for (const surface of ["refresh", "selected-project bootstrap", "other-project b
   });
 }
 
-// Metadata actions keep their exact target and CAS boundary while the independent pin list changes.
 test("older pin feedback follows archive, rejected stale writes, unpin, repin and deletion", async (context) => {
   const { project, manager, initial, pinnedFile, original } = await fixture(context);
   const oldRevision = initial.sessions.find((session) => session.id === "older-pin")!.metadataRevision;
@@ -150,7 +147,6 @@ test("pin summaries do not replace same-ID sessions in another project or duplic
   assert.equal(sidebar.filter((session) => session.id === "older-pin" && session.pinned).length, 2);
 });
 
-// Selecting page + pins must happen before SQLite projection: hidden unpinned runs are unrelated.
 test("cold sidebar refresh does not reconcile a hidden unpinned session projection", async (context) => {
   const { project, manager } = await fixture(context);
   await createSessionFile(project.path, "hidden-unpinned", Buffer.from(`${JSON.stringify({

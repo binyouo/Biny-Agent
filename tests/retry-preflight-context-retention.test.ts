@@ -210,8 +210,6 @@ for (const failure of ["initial-save"] as const) {
   });
 }
 
-// User-target IDs are the actual Desktop edit contract. Assistant-target cases
-// retain a small compatibility witness for the lower-level public API.
 const editScenarios = [
   { priorFailure: undefined, editTarget: "user", editResult: "completed" },
   { priorFailure: "initial-save", editTarget: "user", editResult: "completed" },
@@ -321,8 +319,6 @@ for (const kind of ["legacy-assistant", "tool-result"] as const) for (const entr
     let response: () => Promise<ModelStreamEvent[]>;
     if (kind === "legacy-assistant") {
       await f.runtime.close();
-      // A valid legacy log has the same canonical messages without runtime IDs.
-      // Reopen it through the public API; no live domain state is fabricated.
       const events: SessionEvent[] = (await fs.readFile(f.info.sessionFile, "utf8")).trim().split("\n")
         .map(line => JSON.parse(line) as SessionEvent);
       for (const event of events) delete event.runtime;

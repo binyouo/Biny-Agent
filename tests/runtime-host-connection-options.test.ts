@@ -22,8 +22,6 @@ import {
 import { runtimeHostProtocolVersion } from "../src/runtime/host/protocol.js";
 import type { HostRegistration } from "../src/runtime/host/types.js";
 
-// Exercise the public discovery/delegation paths without opening sockets or launching a Host.
-// Actual hello/subscribe deadlines are covered by runtime-host-handshake-timeout.test.ts.
 for (const route of ["connect", "attach", "client-only", "spawn", "spawn-race"] as const) {
   for (const handshakeTimeoutMs of [undefined, 0, 137]) {
     test(`${route} preserves handshakeTimeoutMs=${String(handshakeTimeoutMs)}`, async (context) => {

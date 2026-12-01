@@ -1,10 +1,3 @@
-// 辅助功能授权引导浮层。
-//
-// 520×76、定位到目标控件下方、始终置顶、不可聚焦、0.9 透明度、mac 上取 floating 层级，
-// 并以 250ms 轮询跟着目标控件走。
-//
-// 它存在的理由：辅助功能授权要去「系统设置」里手动打开，而用户不知道该点哪里。
-// 一个不抢焦点、跟着目标跑的小卡片，比一句「请去设置里开启」有用得多。
 import { BrowserWindow } from "electron";
 import { screen } from "electron";
 import {
@@ -15,7 +8,6 @@ import {
 } from "./computerPermissionGeometry.js";
 
 export type { OverlayRect, OverlayPoint } from "./computerPermissionGeometry.js";
-/** 跟踪节奏：再慢就跟不上滚动的列表，再快是白烧电。 */
 const TRACK_INTERVAL_MS = 250;
 
 export const permissionOverlayHtml = `<!doctype html><html lang="zh"><head><meta charset="utf-8">
@@ -37,10 +29,6 @@ small{color:rgba(242,242,247,.72);line-height:1.5}
 </div>
 </body></html>`;
 
-/**
- * 浮层本体。只负责显示与定位；「目标在哪」由调用方通过 track() 提供，
- * 因为找控件位置是观察层的事，不该混进窗口代码。
- */
 export class ComputerPermissionOverlay {
   private window?: BrowserWindow;
   private timer?: ReturnType<typeof setInterval>;
@@ -61,7 +49,6 @@ export class ComputerPermissionOverlay {
     fullscreenable: false,
     skipTaskbar: true,
     alwaysOnTop: true,
-    // 引导窗绝不能抢走焦点：用户正要自己去操作系统设置。
     focusable: false,
     ...(process.platform === "darwin" ? { type: "panel" as const } : {}),
     show: false,
@@ -70,7 +57,6 @@ export class ComputerPermissionOverlay {
     this.intervalMs = options.intervalMs ?? TRACK_INTERVAL_MS;
   }
 
-  /** 目标控件下方居中；越界时收敛回工作区，别飘到屏幕外。 */
   place(rect: OverlayRect): void {
     const window = this.window;
     if (!window || window.isDestroyed()) return;
@@ -78,11 +64,9 @@ export class ComputerPermissionOverlay {
     window.setBounds(overlayBounds(rect, area));
   }
 
-  /** 显示并开始跟踪；locate 返回 undefined 表示目标没了，浮层自行收起。 */
   reveal(locate?: () => Promise<OverlayRect | undefined> | OverlayRect | undefined): void {
     const window = this.window && !this.window.isDestroyed() ? this.window : (this.window = this.createWindow());
     if (window.webContents.isLoading()) void window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(permissionOverlayHtml)}`);
-    // 0.9 透明度：要看得见，又不能像正常窗口那样压住底下的设置界面。
     window.setOpacity(0.9);
     window.showInactive();
     if (locate) this.track(locate);
@@ -90,8 +74,6 @@ export class ComputerPermissionOverlay {
 
   track(locate: () => Promise<OverlayRect | undefined> | OverlayRect | undefined): void {
     this.untrack();
-    // locate 可能比 intervalMs 慢得多（截屏 + OCR 要一秒上下）。
-    // 不做重入保护的话每个 tick 都会新起一次，请求叠着请求堆成风暴。
     let running = false;
     const tick = async (): Promise<void> => {
       if (running) return;

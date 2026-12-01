@@ -1,4 +1,3 @@
-/** 浅深主题共用语义映射；层级由中性色表达，强调色留给选择、代码与状态。 */
 import type { ThemeDefinition } from "./tokens.js";
 
 const semanticColors: ThemeDefinition["colors"] = {

@@ -1,5 +1,4 @@
 import { testModel } from "./helpers/model.js";
-/** Real App metadata DOM and manager snapshots; only presentation and transport boundaries are isolated. */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -28,8 +27,6 @@ interface ReadGate {
   release: ReturnType<typeof deferred<void>>;
 }
 
-// Preserve App, event bridge, metadata reducers, real Sidebar and RenameOverlay.
-// The imported ancillary views are not part of the title/read-publication contract.
 async function appModule() {
   const { build } = await import("esbuild");
   const ts = await import("typescript");
@@ -258,7 +255,6 @@ async function fixture(context: TestContext) {
       const scope = readScope;
       const gate = scope === "event" ? armed : undefined;
       if (gate) armed = undefined;
-      // Delay only IPC delivery after the real manager has sampled the catalog.
       const result = manager.listSessionTreePage(projectId, options).then(async page => {
         if (gate) { gate.entered.resolve(); await gate.release.promise; }
         return page;
@@ -292,7 +288,6 @@ async function fixture(context: TestContext) {
     renameProject(projectId: string, name: string) {
       const result = manager.renameProject(projectId, name); projectWrites.push(result); return result;
     },
-    // Read the real project document without launching an unrelated Runtime Host.
     openSession(projectId: string, targetId: string) {
       const result = projects.openSession(projectFor(projectId), targetId, [], new Map());
       opens.push(result);
@@ -636,7 +631,6 @@ test("a DOM pin in another project cannot invalidate this project's in-flight ti
   assert.equal(view.summary(view.otherId).pinned, true);
   assert.equal(view.summary(view.otherId).metadataRevision, (await view.readMetadata(view.otherId)).revision);
 });
-
 
 test("fast mode and chat memory merge their actual receipts without reading the workspace or session catalog", { timeout: 30_000 }, async context => {
   const view = await fixture(context);

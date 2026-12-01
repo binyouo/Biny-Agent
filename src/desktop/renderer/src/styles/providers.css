@@ -1,4 +1,3 @@
-/* 沿用设置页原有布局与字体，仅保留操作反馈的就地呈现。 */
 .provider-inline-notice { display: flex; align-items: flex-start; gap: 8px; margin: 14px 18px 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; color: var(--text-secondary); overflow-wrap: anywhere; }
 .provider-inline-notice > span { flex: 1; min-width: 0; }
 .provider-inline-notice button { display: grid; place-items: center; min-width: 24px; min-height: 24px; border: 0; background: transparent; color: inherit; }
@@ -8,7 +7,6 @@
 .provider-catalog-error p { margin: 5px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .provider-catalog-error small { color: var(--text-secondary); }
 
-/* 图标选择器弹层使用 portal，尺寸和位置由组件根据锚点计算。 */
 .provider-icon-picker { min-width: 0; }
 .provider-icon-trigger { display: flex; align-items: center; gap: 8px; width: 100%; min-height: var(--st-control-h); padding: var(--st-control-py) var(--st-control-px); border: 1px solid var(--st-field-border); border-radius: var(--st-button-radius); background: var(--st-field-bg); color: var(--text); font: inherit; font-weight: 400; text-align: left; cursor: pointer; }
 .provider-icon-trigger:hover { border-color: var(--st-field-border-hover); }
@@ -41,7 +39,6 @@
   .provider-icon-spinner { animation: none; }
 }
 
-/* 连接信息按常用项与端点设置分层，标题和模型列表保持紧凑。 */
 .provider-detail-pane .provider-panel { gap: var(--st-card-gap); }
 .provider-panel-head { align-items: flex-start; gap: 14px; }
 .provider-panel-title h3 { flex-wrap: wrap; column-gap: 7px; row-gap: 5px; font-size: calc(1 * var(--st-rem)); font-weight: 600; }

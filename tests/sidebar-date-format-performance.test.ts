@@ -1,4 +1,3 @@
-/** Count actual Intl construction, not jsdom timing or native FPS. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import React, { act } from "react";

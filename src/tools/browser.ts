@@ -1,11 +1,3 @@
-/**
- * 桌面浏览器自动化工具。
- *
- * Agent 运行在 Runtime Host 进程，Electron BrowserWindow 在主进程；两者通过
- * 受令牌保护的本地 IPC 传递少量 JSONL 请求。这里仅维护 Agent 侧协议和工具
- * 定义，浏览器生命周期与 CDP 调用留在 Electron 主进程，避免把 Electron 依赖带入
- * CLI/TUI。
- */
 import net from "node:net";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
@@ -792,8 +784,6 @@ function browserExecution(
 ) {
   const detail = args as Record<string, unknown>;
   return {
-    // DesktopBrowserService 当前为一个可见 BrowserWindow；只串行化这个浏览器上下文，
-    // 不再用 all() 阻塞文件、终端和其它互不相关的工具。
     accesses: ToolAccesses.browser(endpoint.endpoint),
     retrySafety: ["read_pages", "read_dom", "wait", "locator_read", "dom_snapshot", "list_profiles", "profile_history"].includes(method) || method === "clipboard" && detail.action === "read" ? "safe" as const : "unsafe" as const,
     display: { kind: "generic" as const, summary: description, detail: browserDisplayDetail(method, detail) },
@@ -874,8 +864,6 @@ export async function requestBrowser(
           finish(new Error(response.error ?? "Browser automation failed."), undefined, "transport_error", response.inputNotDispatched === true && response.outcomeUnknown !== true);
           return;
         }
-        // 浏览器返回值会进入模型上下文；只对返回结果做结构化脱敏，不能改写
-        // BrowserType 发送给网页的真实值。
         finish(undefined, redactSensitiveValue(response.result));
       } catch (error) {
         finish(error instanceof Error ? error : new Error(String(error)));

@@ -18,7 +18,6 @@ export function writeSetting<T extends object>(value: T, key: string, next: unkn
   let current: Record<string, unknown> = result as Record<string, unknown>;
   for (const part of parts) {
     if (!Object.hasOwn(current, part) || current[part] === undefined) {
-      // 允许为尚未物化的可选嵌套配置段创建中间对象，具体合法性由 configSchema 最终校验。
       Object.defineProperty(current, part, { value: {}, enumerable: true, writable: true, configurable: true });
     }
     const child = current[part];

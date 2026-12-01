@@ -12,9 +12,6 @@ import { registerUnixReplayBackpressureTest } from "./helpers/host-replay-backpr
 import { assertExactEvents, assertLegalAggregate, bashReplayEvents, createReplayFixture,
   replaySessionId, terminalReplayEvent, type ReplayConnection, type ReplayInternals, type ReplayResult } from "./helpers/host-replay-backpressure-fixture.js";
 
-// A healthy standard Node Writable: every _write completes by itself on the next
-// event-loop turn. No write result replacement, manual drain, paused reader,
-// withheld callback or permanent-backpressure switch is used.
 class AutonomousWritable extends Writable {
   readonly frames: HostFrame[] = [];
   readonly encoded: string[] = [];
@@ -55,7 +52,6 @@ function connectionFor(internals: ReplayInternals, highWaterMark = 1024) {
     peakBufferedBytes = Math.max(peakBufferedBytes, total);
     assert.ok(total <= runtimeHostMaxBufferedSocketBytes, "queued plus transport bytes remain bounded");
   };
-  // Observe the actual send result and real Node accounting without changing them.
   const send = writer.send.bind(writer);
   writer.send = (frame) => {
     const frameBytes = Buffer.byteLength(encodeHostFrame(frame));
@@ -102,8 +98,6 @@ function assertEventFrames(actual: HostFrame[], expected: HostFrame[]): void {
   }
 }
 
-// Frozen positive controls and the large regression exercise the same actual
-// dispatcher, execute, subscribe producer and bounded writer on both revisions.
 for (const count of [0, 1, 2, 32]) {
   test(`autonomous Writable replays ${count} legal 1 MiB Bash results and returns subscribe response`, { timeout: 15_000 }, async (t) => {
     const fixture = await createReplayFixture(t);
@@ -139,8 +133,6 @@ for (const filtered of [false, true]) {
     const host = await fixture.start();
     for (const event of bashReplayEvents(32)) host.emit(event);
     const transport = connectionFor(host.internals);
-    // An existing subscribed connection can start another replay while its run
-    // completion is still outstanding. Use the real client completion handler.
     transport.connection.subscribed = true;
     const Client = RuntimeHostClient as unknown as new (options: { registration: HostRegistration; configDir: string }) => RuntimeHostClient;
     const client = new Client({ registration: fixture.registration, configDir: fixture.configDir });
@@ -192,7 +184,6 @@ for (const filtered of [false, true]) {
       await transport.idle();
       assert.equal(events(transport.socket.frames).length, before, "a current global cursor yields no duplicate retained notification");
     } finally {
-      // Observe rejection if a failing assertion closes the pending client.
       void completion.catch(() => undefined);
       await client.close(); await transport.close(); await fixture.close();
     }
@@ -405,6 +396,4 @@ test("peer close while actual subscription dispatch waits settles request accoun
   } finally { await transport.close(); await fixture.close(); }
 });
 
-// Keep both transport proofs in one runner entry: the repository runner exits on
-// a failing file, but node:test still reports all registered cases in this file.
 registerUnixReplayBackpressureTest();

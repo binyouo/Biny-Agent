@@ -141,7 +141,6 @@ test("cold chat memory toggle persists without model credentials or Runtime; sta
   } finally {
     await conversation?.close();
     await agents?.closeAll();
-    // 元数据写入会后台刷新索引，删除测试目录前等待其发布完成。
     if (dataRoot) await refreshSessionIndex(dataRoot);
     if (previous === undefined) delete process.env.BINY_AGENT_DIR; else process.env.BINY_AGENT_DIR = previous;
     await rm(root, { recursive: true, force: true });
@@ -259,7 +258,6 @@ for (const storeState of ["populated", "empty"] as const) test(`cold memory sett
       manualArchiveId = manualArchive.entries[0].id;
     }
     agents = new DesktopAgentManager(state, projects, configStore, () => undefined);
-    // 配置读取是冷态状态查询的一部分；直接阻断 Runtime 初始化边界。
     (agents as unknown as { ensureRuntime(): Promise<never> }).ensureRuntime = async () => {
       throw new Error("Cold settings reads must not initialize a Runtime Host.");
     };
@@ -301,7 +299,6 @@ for (const storeState of ["populated", "empty"] as const) test(`cold memory sett
     await rm(root, { recursive: true, force: true });
   }
 });
-
 
 test("contributing turns no longer extract crystal topics", { timeout: 15_000 }, async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-retired-crystal-turn-"));

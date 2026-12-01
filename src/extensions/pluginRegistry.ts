@@ -1,11 +1,3 @@
-/**
- * Biny Plugin Registry 与全局/项目受管安装目录（仓库目录安装）。
- *
- * 市场条目只指向 GitHub 仓库里的一个目录（repository + path），免打包、免哈希：
- * 安装 = 通过 GitHub tree API 列出目录文件、逐个 raw 下载写入对应作用域的 plugins/<id>。
- * 安装阶段不 import、不执行包内脚本；运行时只加载清单中显式启用的 entry。
- * 保留的安全边界：路径穿越防护、符号链接拒绝、文件数量/大小兜底上限、默认关闭。
- */
 import { randomUUID } from "node:crypto";
 import { constants, promises as fs } from "node:fs";
 import path from "node:path";
@@ -46,9 +38,7 @@ const pluginMarketEntrySchema = z.object({
   tags: z.array(z.string().trim().min(1).max(40)).max(16).optional().default([]),
   repository: z.string().url().max(2_000),
   path: z.string().trim().min(1).max(512),
-  /** 显式文件清单时直接逐个 raw 下载，完全绕开 GitHub tree API 的未认证限额。 */
   files: z.array(z.string().trim().min(1).max(512)).max(256).optional(),
-  /** 缺省 main；仓库默认分支不同（如 master）时显式声明。 */
   branch: z.string().trim().min(1).max(200).optional(),
   entry: z.string().trim().min(1).max(512).optional(),
   homepage: z.string().url().max(2_000).optional(),
@@ -75,7 +65,6 @@ const managedPluginSchema = z.object({
   directory: z.string().regex(/^[a-z0-9][a-z0-9._-]{0,63}$/u),
   entry: z.string().regex(/^(?!\/)(?!.*(?:^|\/)\.\.(?:\/|$))[A-Za-z0-9._/-]+$/u),
   source: pluginSourceSchema.optional(),
-  // 旧 tar.gz 时代清单遗留字段，仅作解析兼容，新安装不再写入。
   sizeBytes: z.number().int().positive().optional(),
   sha256: z.string().regex(/^[a-f0-9]{64}$/u).optional(),
   author: z.string().min(1).max(120).optional(),
@@ -119,7 +108,6 @@ export function parsePluginRegistry(value: unknown): PluginRegistryDocument {
   return document;
 }
 
-/** 市场条目的 repository 必须是 GitHub 仓库首页地址；安装走 GitHub tree/raw API。 */
 export function parsePluginRepository(value: string): { owner: string; name: string } {
   let url: URL;
   try {
@@ -220,9 +208,7 @@ async function listEnabledManagedPlugins(root: string, manifest: ProjectPluginMa
           : path.relative(canonicalRelativeRoot, entry).split(path.sep).join("/"),
         settings: resolvePluginSettings(plugin.configuration, plugin.settings)
       });
-    } catch {
-      // 单个已启用 Plugin 损坏时跳过它，其他 Plugin 仍可继续加载。
-    }
+    } catch {}
   }
   return targets;
 }
@@ -264,8 +250,6 @@ async function installManagedPlugin(options: {
   const repository = parsePluginRepository(options.plugin.repository);
   const fetcher = options.fetcher ?? getSharedProxyAwareFetch();
   const pluginDirectory = normalizeRepoDirectory(options.plugin.path);
-  // files 清单优先：raw 下载不吃 api.github.com 的未认证限额；
-  // 缺省时退回 tree API 自动发现（main/master），限额耗尽会给出明确报错。
   let files: Array<{ path: string; size?: number }>;
   let branch = options.plugin.branch ?? "main";
   if (options.plugin.files?.length) {
@@ -344,12 +328,10 @@ async function installManagedPlugin(options: {
       installedAt: new Date().toISOString(),
       error: undefined
     };
-    // 同一安装根的目录轮换与清单更新跨进程互斥；下载阶段不持锁。
     await withLocalFileWriteLock(pluginsRoot, ".manifest.lock", async () => {
       const existing = await options.readManifest();
       const old = existing.plugins.find((plugin) => plugin.id === options.plugin.id);
       if (old?.enabled) manifestEntry.enabled = true;
-      // 更新后声明可能变化：只保留仍合法的用户设置，其余随新版本声明丢弃。
       manifestEntry.settings = retainPluginSettings(configuration, old?.settings);
       const backupDirectory = path.join(pluginsRoot, `.backup-${options.plugin.id}-${randomUUID()}`);
       let hadOldDirectory = false;
@@ -358,8 +340,6 @@ async function installManagedPlugin(options: {
         try {
           const oldStat = await fs.lstat(targetDirectory);
           if (oldStat.isSymbolicLink() || !oldStat.isDirectory()) throw new Error("现有 Plugin 目录不安全。");
-          // A same-named local directory is not proof of a managed installation.
-          // Check ownership under the manifest lock before rotating any files.
           if (old?.directory !== options.plugin.id) throw new Error("现有 Plugin 目录未登记为此插件的受管目录，无法安全覆盖；请先移走或备份该目录。");
           await fs.rename(targetDirectory, backupDirectory);
           hadOldDirectory = true;
@@ -381,7 +361,6 @@ async function installManagedPlugin(options: {
         }
         throw error;
       }
-      // 清单已提交；清理旧备份失败不能再回滚新目录，否则清单与文件版本会错位。
       if (hadOldDirectory) await fs.rm(backupDirectory, { recursive: true, force: true });
     });
     return manifestEntry;
@@ -628,7 +607,6 @@ async function ensurePluginRoot(workspaceRoot: string, optional = false): Promis
   } catch (error) {
     if (!isNotFound(error)) throw error;
     if (optional) return root;
-    // 并发写操作可能同时创建目录：recursive 创建容忍撞车，建完重新校验安全性。
     await fs.mkdir(root, { recursive: true, mode: 0o700 });
     const created = await fs.lstat(root);
     if (created.isSymbolicLink() || !created.isDirectory()) throw new Error("项目 Plugin 目录必须是真实目录。");
@@ -703,7 +681,6 @@ async function writeJsonAtomic(target: string, value: unknown): Promise<void> {
     }
     await fs.rename(temporary, target);
   } finally {
-    // 写入或 rename 失败时清理残留临时文件；成功后 rename 已消费掉它，force 删除是空操作。
     await fs.rm(temporary, { force: true }).catch(() => undefined);
   }
 }

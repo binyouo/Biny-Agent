@@ -1,4 +1,3 @@
-/** CLI 日期引用保留范围和时区，篡改、无效范围与密钥丢失必须明确失效。 */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";

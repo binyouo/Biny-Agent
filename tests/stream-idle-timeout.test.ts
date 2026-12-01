@@ -1,7 +1,3 @@
-/**
- * 流式空闲超时只约束模型流：模型持续无数据时中止请求并释放上游；
- * 模型已完成输出后，工具执行（含等待权限确认）不受该时限约束。
- */
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import type { LanguageModelV4StreamPart } from "@ai-sdk/provider";
@@ -31,7 +27,6 @@ function run(vercelModel: ReturnType<typeof provider>, tools: AgentTool[]): Prom
   })();
 }
 
-/** 让流、SDK 与工具调度的微任务和 I/O 回调跑完，再推进假时钟。 */
 async function settle(): Promise<void> {
   for (let index = 0; index < 20; index += 1) await new Promise<void>((resolve) => setImmediate(resolve));
 }
@@ -67,7 +62,6 @@ test("模型输出结束后，工具执行超过空闲时限也不会被中止",
   assert.equal(toolSignal.aborted, false, "工具收到的 signal 不应因模型流空闲时限被中止");
   finishTool();
   const events = await running;
-  // maxSteps: 1 在工具步之后按步数上限正常停止；除此之外不应有任何错误。
   assert.deepEqual(events.filter((event) => event.type === "error" && event.reason !== "step_limit"), []);
   const end = events.find((event) => event.type === "tool_execution_end");
   assert.ok(end && end.type === "tool_execution_end");

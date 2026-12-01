@@ -1,5 +1,4 @@
 import { readyHostClient } from "./helpers/readyHostClient.js";
-/** Natural Host polling must discover independent work behind a busy session's durable queue. */
 import assert from "node:assert/strict";
 import { mkdtemp, realpath, rm } from "node:fs/promises";
 import os from "node:os";
@@ -42,7 +41,6 @@ async function bounded<T>(promise: Promise<T>, description: string): Promise<T> 
 }
 
 async function waitFor(condition: () => boolean | Promise<boolean>, describe: () => string): Promise<void> {
-  // Date is frozen to phase the due times; the failure deadline must remain a real clock.
   const deadline = performance.now() + 5_000;
   while (!await condition()) {
     assert.ok(performance.now() < deadline, describe());
@@ -66,8 +64,6 @@ async function fixture() {
   const close = async () => {
     release.resolve();
     try {
-      // close() synchronously stops discovery/dispatch before its first await. The
-      // queued fires remain durable, and releasing A cannot dispatch the backlog.
       const closed = await Promise.allSettled([
         resources.host ? resources.host.close() : resources.local?.runtime.close(),
         resources.client?.close()
@@ -151,7 +147,6 @@ async function fixture() {
 
 for (const backlogSize of [31, 32]) {
   test(`natural Host polling discovers independent automation behind ${backlogSize} same-session pending fires`, { timeout: 30_000 }, async (context) => {
-    // Mock only Date. Real Host polling, sockets, and timeout guards keep running.
     context.mock.timers.enable({ apis: ["Date"], now: initialTime });
     const f = await fixture();
     try {
@@ -161,8 +156,6 @@ for (const backlogSize of [31, 32]) {
         ...queueIds.map((id) => ({ id, prompt: `${queuedPrompt}-${id}`, at: initialTime + 2_000, sessionId: heldSession })),
         { id: "independent", prompt: independentPrompt, at: initialTime + 3_000, sessionId: undefined }
       ];
-      // Every once time is still in the future at public creation. A slow runner
-      // cannot accidentally make B due before the entire queue is established.
       for (const definition of definitions) {
         const created = await bounded(f.client.automationCreate({
           automationId: definition.id, name: definition.id, triggerType: "once",
@@ -192,8 +185,6 @@ for (const backlogSize of [31, 32]) {
       assert.equal(fires.some((fire) => fire.automationId === "independent"), false);
 
       context.mock.timers.setTime(initialTime + 3_000);
-      // This assertion must happen before the gate is released. The 31-fire
-      // control leaves one discovery slot; 32 used to fill every recovery page.
       await waitFor(async () => {
         fires = await bounded(f.client.automationPending(), "observe independent fire") as AutomationPendingFire[];
         return fires.some((fire) => fire.automationId === "independent" && fire.status === "completed");

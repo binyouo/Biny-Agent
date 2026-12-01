@@ -1,9 +1,3 @@
-/**
- * 项目级附件存储。
- *
- * 附件本体和会话 JSONL 分离：会话只保存受限的虚拟路径，既避免把图片 base64 重复写进历史，
- * 也让 Desktop、TUI 与 CLI 能在同一项目下重新读取同一份文件。
- */
 import { createHash, randomBytes } from "node:crypto";
 import { constants, promises as fs, type Stats } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
@@ -20,13 +14,11 @@ export interface AttachmentReference {
   size?: number;
 }
 
-/** 仅在本次运行内保留的模型输入；`data` 绝不能写入 session 事件。 */
 export interface AgentAttachment {
   name: string;
   mimeType: string;
   data: string;
   hiddenContext?: string;
-  /** 新会话会带路径；兼容旧嵌入方传入的纯内存附件。 */
   path?: string;
   size?: number;
 }
@@ -36,8 +28,6 @@ export function attachmentRoot(persistenceRoot: string): string {
 }
 
 export async function ensureAttachmentRoot(persistenceRoot: string): Promise<string> {
-  // 附件可能在 Agent runtime 建立前就由粘贴动作写入；仍复用 session 存储的真实目录校验，
-  // 不能让一个伪装成 `.biny/attachments` 的软链接把二进制写到工作区外。
   await ensureAgentDirs(persistenceRoot);
   const directory = attachmentRoot(persistenceRoot);
   return directory;
@@ -57,7 +47,6 @@ export async function saveAttachment(
     try {
       await fs.writeFile(path.join(directory, fileName), bytes, { mode: 0o600, flag: "wx" });
     } catch (error) {
-      // Only a claimed name is safe to retry; other failures may leave a partial file.
       if (attempt >= maxAttempts || typeof error !== "object" || error === null || !("code" in error) || error.code !== "EEXIST") throw error;
       continue;
     }
@@ -70,13 +59,11 @@ export async function saveAttachment(
   }
 }
 
-/** Keep both the file and its optional .context sidecar within NAME_MAX bytes. */
 function attachmentStorageName(safeName: string): string {
   const prefix = `${String(Date.now())}-${randomBytes(3).toString("hex")}-`;
   const budget = 255 - Buffer.byteLength(".context") - Buffer.byteLength(prefix);
   const name = safeName.replace(/\.{2,}/g, ".");
   if (Buffer.byteLength(name) <= budget) return prefix + name;
-  // Retain the extension when possible; an unusually long extension must also fit.
   const extension = truncateUtf8(path.extname(name), budget - 1);
   const stem = name.slice(0, name.length - path.extname(name).length);
   return prefix + truncateUtf8(stem, budget - Buffer.byteLength(extension)).replace(/\.+$/u, "") + extension;
@@ -112,14 +99,11 @@ interface ImportedAttachmentFile {
 
 export interface AttachmentImportBatch {
   save(name: string, mimeType: string, bytes: Uint8Array): Promise<AttachmentReference>;
-  /** Reserve an unavailable imported reference without creating substitute bytes. */
   reserveMissing(name: string): Promise<string>;
   commit(): void;
-  /** Returns files retained because their ownership or cleanup could not be confirmed. */
   rollback(): Promise<string[]>;
 }
 
-/** The private batch becomes persistent only when its owning session is created. */
 export async function createAttachmentImportBatch(persistenceRoot: string): Promise<AttachmentImportBatch> {
   const root = await fs.realpath(await ensureAttachmentRoot(persistenceRoot));
   let directory: string;
@@ -215,7 +199,6 @@ async function sameImportedFile(file: string, entry: ImportedAttachmentFile): Pr
     && entry.snapshot !== undefined && current.size === entry.snapshot.size && current.mtimeMs === entry.snapshot.mtimeMs;
 }
 
-/** Claim into a private quarantine before checking, so a replaced original path is never unlinked. */
 async function cleanImportedFile(directory: string, entry: ImportedAttachmentFile): Promise<string[]> {
   const quarantine = await fs.mkdtemp(path.join(directory, ".cleanup-"));
   const claimed = path.join(quarantine, "file");
@@ -236,7 +219,6 @@ async function cleanImportedFile(directory: string, entry: ImportedAttachmentFil
     }
     if (owned) await fs.unlink(claimed);
     else {
-      // Restoration is exclusive: a newer occupant must never be overwritten.
       try { await fs.link(claimed, entry.file); await fs.unlink(claimed); retained = [entry.file]; }
       catch { retained = [claimed]; }
     }
@@ -252,7 +234,6 @@ function hasCode(error: unknown, code: string): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === code;
 }
 
-/** A caller-supplied byte budget was exceeded; unrelated read failures stay distinct. */
 export class AttachmentReadLimitError extends Error {
   constructor(readonly actualBytes: number, readonly maxBytes: number) {
     super(`Attachment is ${String(actualBytes)} bytes, exceeding the ${String(maxBytes)}-byte read limit.`);
@@ -260,7 +241,6 @@ export class AttachmentReadLimitError extends Error {
   }
 }
 
-/** Read through a bound no-follow handle; generated batch parents must remain real directories. */
 export async function readAttachmentBytes(persistenceRoot: string, virtualPath: string, maxBytes?: number): Promise<Buffer | undefined> {
   if (maxBytes !== undefined && (!Number.isSafeInteger(maxBytes) || maxBytes < 0 || maxBytes === Number.MAX_SAFE_INTEGER)) {
     throw new RangeError("Attachment read limit must be a nonnegative safe integer with room for one sentinel byte.");
@@ -315,12 +295,10 @@ async function readStoredAttachmentFile(root: string, virtualPath: string, maxBy
 }
 
 function throwAttachmentReadLimit(actualBytes: number, maxBytes: number, context: boolean): never {
-  // Preserve the existing hidden-context contract; export has a distinct outcome.
   if (context) throw new Error("attachment_context_invalid");
   throw new AttachmentReadLimitError(actualBytes, maxBytes);
 }
 
-/** Export-only byte budget; default attachment and context readers stay unchanged. */
 async function readAttachmentWithinLimit(handle: FileHandle, maxBytes: number): Promise<Buffer> {
   const chunks: Buffer[] = [];
   const readLimit = maxBytes + 1;
@@ -339,7 +317,6 @@ export async function readAttachment(persistenceRoot: string, reference: Attachm
   return await readAttachmentFromRoot(attachmentRoot(persistenceRoot), reference);
 }
 
-/** Runtime 已经解析出的附件目录；不得再次按项目根计算持久化分区。 */
 export async function readAttachmentFromRoot(root: string, reference: AttachmentReference): Promise<AgentAttachment | undefined> {
   if (!reference.mimeType.startsWith("image/") && !reference.mimeType.startsWith("audio/")) {
     const exists = await validateStoredAttachmentFile(root, reference.path);
@@ -354,7 +331,6 @@ export async function readAttachmentFromRoot(root: string, reference: Attachment
     hiddenContext: await readAttachmentContext(root, reference.path) };
 }
 
-/** Validate a Read-only file reference without loading its bytes into model memory. */
 async function validateStoredAttachmentFile(root: string, virtualPath: string): Promise<boolean | undefined> {
   if (attachmentRelativePath(virtualPath) === undefined) return undefined;
   try {
@@ -391,7 +367,6 @@ function isNotFound(error: unknown): boolean {
   return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
 }
 
-/** 隐藏上下文仅由主进程写入；历史事件只保留附件引用，重放时从同一私有目录读取。 */
 export async function saveAttachmentContext(root: string, virtualPath: string, context: string): Promise<void> {
   const file = attachmentFilePath(root, virtualPath);
   if (!file || Buffer.byteLength(context) > 128000) throw new Error("attachment_context_invalid");
@@ -433,7 +408,6 @@ async function recoverPendingContextLink(pending: string): Promise<void> {
   if (other.isFile() && !other.isSymbolicLink() && other.dev === info.dev && other.ino === info.ino && other.nlink === 2) await fs.unlink(writing);
 }
 
-/** 草稿可更新，首次交给模型时固定为不可变的历史上下文。 */
 export async function savePendingAttachmentContext(root: string, virtualPath: string, context: string): Promise<void> {
   if (!attachmentRelativePath(virtualPath) || Buffer.byteLength(context) > 128000) throw new Error("attachment_context_invalid");
   await attachmentParent(root, virtualPath);
@@ -491,7 +465,6 @@ export async function readAttachmentContext(root: string, virtualPath: string): 
     let pendingInfo: Stats | undefined, finalInfo: Stats | undefined;
     try { pendingInfo = await fs.lstat(pending); } catch (error) { if (!isNotFound(error)) throw error; }
     try { finalInfo = await fs.lstat(file); } catch (error) { if (!isNotFound(error) && !hasCode(error, "ENAMETOOLONG")) throw error; }
-    // Recover a process exit between publishing the hard link and removing the pending name.
     if (pendingInfo && finalInfo && pendingInfo.isFile() && !pendingInfo.isSymbolicLink() && finalInfo.isFile() && !finalInfo.isSymbolicLink()
       && pendingInfo.dev === finalInfo.dev && pendingInfo.ino === finalInfo.ino && pendingInfo.nlink === 2 && finalInfo.nlink === 2) await fs.unlink(pending);
     if (finalInfo) return (await readStoredAttachmentFile(root, virtualPath, 128000, true))?.toString("utf8");

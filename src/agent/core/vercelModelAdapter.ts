@@ -86,12 +86,9 @@ export async function recordDirectModelRequest(
   };
   try {
     await state.modelOptions?.onRequestMetrics?.(metrics);
-  } catch {
-    // 请求观测是旁路；日志持久化失败不能把已经完成的 provider 调用变成失败。
-  }
+  } catch {}
 }
 
-/** 未收到成功结束回调的请求也必须结算；清空后再通知，避免 error/abort/finally 重复记账。 */
 export async function recordDirectModelFailure(state: VercelLoopState, error: unknown): Promise<void> {
   const diagnostics = state.directCall;
   state.directCall = undefined;
@@ -123,9 +120,7 @@ export async function recordDirectModelFailure(state: VercelLoopState, error: un
   metrics.errorCode = classifyModelRequestError(error, metrics, state.signal);
   try {
     await state.modelOptions?.onRequestMetrics?.(metrics);
-  } catch {
-    // 观测失败不覆盖 provider 原始错误或取消原因。
-  }
+  } catch {}
 }
 
 export function beginDirectModelRequest(state: VercelLoopState, callId: string): void {
@@ -189,7 +184,6 @@ export function toModelMessages(messages: AgentMessage[], nativePatch = false, {
         role: "assistant",
         content: message.content.map((part) => {
           if (part.type === "text") return { type: "text", text: part.text };
-          // SDK 输出使用 providerMetadata，消息输入则通过 providerOptions 回传签名等元数据。
           if (part.type === "reasoning") return { type: "reasoning", text: part.text, providerOptions: providerMetadata(part.providerMetadata) };
           if (part.viaToolCall) {
             const input = geminiDispatcher
@@ -235,7 +229,6 @@ export function toModelMessages(messages: AgentMessage[], nativePatch = false, {
   });
 }
 
-/** Historical patch notes become assistant text, so emit them after the whole result batch. */
 function orderHistoricalPatchResults(messages: AgentMessage[], nativePatch: boolean): AgentMessage[] {
   if (nativePatch) return messages;
   const ordered: AgentMessage[] = [];
@@ -261,8 +254,6 @@ export function fromVercelUsage(usage: {
 }): AgentUsage {
   const inputTokens = usage.inputTokens;
   const outputTokens = usage.outputTokens;
-  // DeepSeek reports this outside the SDK's normalized usage fields. Preserve
-  // only the explicit measurement; input/cache totals are not a substitute.
   const cacheMissTokens = isRecord(usage.raw) ? usage.raw.prompt_cache_miss_tokens : undefined;
   return {
     inputTokens,

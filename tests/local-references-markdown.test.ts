@@ -1,4 +1,3 @@
-/** 消息中的 @ 标签保留可路由 URI，普通危险协议仍由 Markdown 默认过滤。 */
 import assert from "node:assert/strict";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";

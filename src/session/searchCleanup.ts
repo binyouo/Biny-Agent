@@ -3,7 +3,6 @@ import path from "node:path";
 
 export type SessionSearchCleanupScope = { sourcePath: string } | { sourceRoot: string };
 
-// 固定源码兼容 CLI 与 Desktop 打包；路径和会话 ID 只通过 workerData 传入。
 const workerSource = `
 const { workerData } = require("node:worker_threads");
 const { statSync } = require("node:fs");
@@ -57,7 +56,6 @@ if (statSync(workerData.databasePath, { throwIfNoEntry: false })) {
 let pendingDeletions = 0;
 let deletionTail = Promise.resolve();
 
-/** 行删除与 SQLite 等锁留在工作线程；同一进程只运行一个清理线程。 */
 export async function deleteSessionSearchRows(databasePath: string, sessionId: string, scope: SessionSearchCleanupScope): Promise<void> {
   const source = "sourcePath" in scope ? scope.sourcePath : scope.sourceRoot;
   if (!path.isAbsolute(source)) throw new Error("Session index deletion requires an absolute source path.");
@@ -77,7 +75,6 @@ export async function deleteSessionSearchRows(databasePath: string, sessionId: s
       void worker.terminate();
     }, 30_000);
     worker.once("error", error => { failure ??= error; });
-    // 等实际退出才释放队列，成功和失败都不遗留连接或后台写入。
     worker.once("exit", code => {
       clearTimeout(timeout);
       if (failure) reject(failure);

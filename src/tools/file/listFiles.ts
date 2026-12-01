@@ -1,9 +1,3 @@
-/**
- * 工作区文件枚举工具。
- *
- * `Glob` 以稳定的路径顺序返回文件，并通过最后一条路径作为游标继续分页。扫描始终复用
- * workspace ignore 规则；path 只缩小搜索根，pattern 仍匹配工作区相对路径。
- */
 import path from "node:path";
 import { z } from "zod";
 import { scanWorkspaceFiles } from "../../workspace/scanner.js";
@@ -92,7 +86,6 @@ export function createListFilesTool(context: ToolContext): Tool<ListFilesArgs, L
               const normalized = normalizePath(relativePath);
               const inRoot = isUnderRoot(normalized, relativeRoot) || isUnderRoot(relativeRoot, normalized);
               const prefix = `${normalized}/`;
-              // Keep cursor ancestors; all other earlier subtrees are fully before this page.
               return inRoot && (cursor === undefined || prefix >= cursor || cursor.startsWith(prefix));
             },
             (relativePath) => {

@@ -30,7 +30,6 @@ interface FixtureApp {
   editor: { setText(text: string): void };
 }
 
-/** Actual submission/router/runtime methods; only IO and provider execution are boundaries. */
 function fixture(busy = false) {
   const submitted: CapturedInput[] = [];
   const steered: CapturedInput[] = [];
@@ -64,7 +63,6 @@ function fixture(busy = false) {
     host: server, oneShotSessions: new Map(),
     runtimeEntry: async () => ({ runtime, commands: {}, sessionId })
   }) as unknown as RuntimeHostExecution;
-  // No connection/constructor side effects. Initialize the actual client state used by these APIs.
   const client = Object.assign(Object.create(RuntimeHostClient.prototype) as object, {
     options: { surface: "tui" }, focusedSessionId: sessionId,
     snapshot: runtime.getSnapshot(), snapshots: new Map([[sessionId, runtime.getSnapshot()]]), completions: new Map(),

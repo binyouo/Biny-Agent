@@ -1,4 +1,3 @@
-/** Default CLI export names never overwrite files created by another writer. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { promises as fs } from "node:fs";
@@ -13,7 +12,6 @@ const { createSessionFile, ensureAgentDirs } = await import("../src/session/stor
 const { sessionExportCommand } = await import("../src/cli/commands/sessionTransfer.js");
 after(async () => { await fs.rm(root, { recursive: true, force: true }); });
 
-// Existing transfer tests choose explicit output paths and do not cover a default-name race.
 test("default export preserves a file created after name selection and reports a fresh output", async (t) => {
   const workspace = path.join(root, "workspace");
   const output = path.join(root, "output");
@@ -30,7 +28,6 @@ test("default export preserves a file created after name selection and reports a
   t.mock.method(fs, "writeFile", async (...args: Parameters<typeof fs.writeFile>) => {
     if (args[0] === target && !inserted) {
       inserted = true;
-      // Only the OS/filesystem boundary is controlled; selection, export and writes are real.
       await writeFile(target, foreignContent, { flag: "wx", mode: 0o640 });
       foreignMode = (await fs.stat(target)).mode;
     }

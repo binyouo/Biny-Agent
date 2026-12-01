@@ -1,5 +1,4 @@
 /* global window, document, getComputedStyle, requestAnimationFrame, cancelAnimationFrame, ResizeObserver */
-/* 此脚本作为文本放进 opaque iframe；不导入宿主模块，不访问宿主桥接。 */
 (() => {
   const token = window.__patternPlayerToken;
   const button = document.querySelector("button");
@@ -63,7 +62,6 @@
     cancelAnimationFrame(animation);
     animation = undefined;
     if (initialization) api?.hush();
-    // 已销毁或已暂停的音频上下文不影响调度器已停止的事实。
     void context?.suspend().catch(() => {});
     smooth.fill(0);
   };
@@ -115,7 +113,6 @@
         if (typeof message === "string" && /\]\s*error:/i.test(message) && ["loading", "playing"].includes(state)) fail(message);
       });
       context = api.getAudioContext();
-      // resume 在按钮事件中发起，键盘与触摸播放也保留用户激活。
       const resumed = context.resume();
       initialization ??= api.initStrudel({ sync: false, editPattern: validatePattern,
         onEvalError: error => { if (state === "loading") fail(error); },

@@ -1,9 +1,3 @@
-/**
- * TaskRun 的确定性验收协议与证据。
- *
- * 本模块只负责解析契约、绑定候选产物版本并执行检查；任务派发、Attempt 生命周期和修复
- * 仍由现有 TaskRun / Runtime 入口负责。
- */
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { lstat, readdir, readlink, realpath } from "node:fs/promises";
@@ -23,10 +17,6 @@ export interface TaskCommandCheck {
   command: string;
   cwd?: string;
   timeoutMs?: number;
-  /**
-   * 冻结验收标准本身依赖的工作区文件，例如 package.json、tsconfig 或验收脚本。
-   * 待修复的测试与产物应放在 artifactPaths，而不是放进这里禁止修改。
-   */
   definitionPaths: string[];
 }
 
@@ -37,7 +27,6 @@ export interface TaskVerificationContract {
   checks: TaskCommandCheck[];
   artifactPaths: string[];
   allowedRepairPaths: string[];
-  /** 包含首次执行在内的 Attempt 总数上限，不是额外修复次数。 */
   maxAttempts: number;
 }
 
@@ -136,7 +125,6 @@ export interface TaskDefinition {
   isolation?: "worktree";
   verification?: TaskVerificationContract;
   review?: PlanReviewCandidate;
-  /** 无命令验收的计划节点只能产出只读报告，不授予工作区写权限。 */
   reportOnly?: boolean;
 }
 
@@ -261,8 +249,6 @@ export function compareTaskWorkspaceSnapshots(
     changedPaths,
     violationPaths: changedPaths.filter((relative) => !normalizedAllowed.some((allowed) =>
       pathContains(allowed, relative)
-      // Creating an allowed file may require new parent directories. Existing
-      // directory permissions are not implied by permission to edit a child.
       || (before[relative] === undefined && after[relative]?.startsWith("directory\0")
         && relative !== "." && pathContains(relative, allowed))))
   };
@@ -507,7 +493,6 @@ export function pendingTaskVerificationApproval(evidence: unknown): Omit<TaskVer
   return { approvalId: taskVerificationApprovalId(approval), ...approval };
 }
 
-/** 用户批准的是这一份持久化等待事实，而不是“当前碰巧排在前面的检查”。 */
 export function taskVerificationApprovalId(
   approval: Omit<TaskVerificationApproval, "approvalId" | "approvedAt">
 ): string {

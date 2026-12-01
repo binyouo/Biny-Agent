@@ -59,19 +59,16 @@ async function testSubagentDefinitionLoading(workspaceRoot: string): Promise<voi
     "---",
     "Locate relevant files and report exact paths with line ranges."
   ].join("\n"), "utf8");
-  // 文件名兜底命名 + 无 tools/model。
   await writeFile(path.join(projectDir, "Reviewer Agent.md"), [
     "---",
     "description: Reviews diffs for regressions.",
     "---",
     "Review the change set and report concrete risks."
   ].join("\n"), "utf8");
-  // 缺 description 的定义应被跳过。
   await writeFile(path.join(projectDir, "invalid.md"), "---\nname: broken\n---\nBody only.", "utf8");
 
   const globalRoot = await mkdtemp(path.join(os.tmpdir(), "biny-global-agents-"));
   try {
-    // 全局同名 scout 应被项目级覆盖；独有的 planner 应保留。
     await writeFile(path.join(globalRoot, "scout.md"), "---\ndescription: global scout\n---\nGlobal scout body.", "utf8");
     await writeFile(path.join(globalRoot, "planner.md"), "---\ndescription: Plans implementation steps.\n---\nProduce a step-by-step plan.", "utf8");
 
@@ -108,7 +105,6 @@ async function testSubagentDefinitionBoundaries(workspaceRoot: string): Promise<
   const outside = await mkdtemp(path.join(os.tmpdir(), "biny-agents-outside-"));
   try {
     await writeFile(path.join(outside, "evil.md"), "---\ndescription: escaped\n---\nEscaped body.", "utf8");
-    // 指向 workspace 外的软链文件应被跳过，不成为定义。
     const projectDir = path.join(workspaceRoot, ".biny", "agents");
     await symlink(path.join(outside, "evil.md"), path.join(projectDir, "evil.md"));
     const definitions = await loadSubagentDefinitions({
@@ -118,13 +114,11 @@ async function testSubagentDefinitionBoundaries(workspaceRoot: string): Promise<
     });
     assert.ok(!definitions.some((definition) => definition.name === "evil"));
 
-    // 配置目录本身是软链时必须硬失败。
     await symlink(outside, path.join(workspaceRoot, "linked-agents"));
     await assert.rejects(
       loadSubagentDefinitions({ workspaceRoot, projectPaths: ["linked-agents"], globalRoot: path.join(outside, "missing-global") }),
       /symbolic link/
     );
-    // 越界路径同样拒绝。
     await assert.rejects(
       loadSubagentDefinitions({ workspaceRoot, projectPaths: ["../escape"], globalRoot: path.join(outside, "missing-global") }),
       /inside workspace/
@@ -157,14 +151,12 @@ async function testSubagentTaskManagerAgentThreading(): Promise<void> {
   }
 }
 
-/** 模型每步都继续请求工具，验证显式步数预算截停时抛出未完成结果并保留部分结论。 */
 async function testSubagentBudgetExhaustionRejectsWithPartialFindings(): Promise<void> {
   const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "biny-subagent-partial-"));
   const originalFetch = globalThis.fetch;
   try {
     await ensureAgentDirs(workspaceRoot);
     let requestCount = 0;
-    // 子代理走 Vercel streaming loop；每步都继续请求工具。
     globalThis.fetch = (async (): Promise<Response> => {
       requestCount += 1;
       return streamingCompletionResponse({
@@ -208,7 +200,6 @@ async function testSubagentBudgetExhaustionRejectsWithPartialFindings(): Promise
       toolRegistry: registry
     };
 
-    // 文案不再暗中缩小配置预算；预算停止必须保留部分交付但不能报告成功。
     await assert.rejects(runSubagentTask(options, "review the current repository state"), (error) => {
       assert.ok(error instanceof SubagentTaskIncompleteError);
       assert.equal(error.stopReason, "step_limit");
@@ -255,17 +246,15 @@ function unusedModel(): AgentModel {
     provider: "test",
     modelId: "unused",
     async stream() {
-      return (async function* () { /* explicit memory operations do not call the model */ })();
+      return (async function* () {})();
     }
   });
 }
 
-/** 扁平化后记忆只有 content 正文。 */
 function projectEntry(content: string): MemoryEntryInput {
   return { content };
 }
 
-/** /memory 新语法：list / show <id> / add <note> / forget <id-or-text> / search / archived / restore。 */
 async function testMemoryTopicLifecycle(): Promise<void> {
   const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "biny-memory-cmd-"));
   try {
@@ -307,7 +296,6 @@ async function testMemoryTopicLifecycle(): Promise<void> {
     const missing = await runMemoryCommand(memory, ["forget", "typecheck"]);
     assert.match(missing, /No memory entry/);
 
-    // 归档列表与恢复按 archive row id 定位。
     const reAdded = await runMemoryCommand(memory, ["add", "Review the diff with a second pass before pushing commits."]);
     assert.match(reAdded, /Saved memory /);
     const active = (await memory.listMemoryEntries()).entries[0];
@@ -320,7 +308,6 @@ async function testMemoryTopicLifecycle(): Promise<void> {
     const restored = await runMemoryCommand(memory, ["restore", archived.entry.id]);
     assert.match(restored, /Restored 1 memory entry/);
     assert.equal((await memory.listMemoryEntries()).entries.length, 1);
-    // 恢复出来的条目清理掉，保持记忆库为空，不污染后续用例的共享全局库。
     const restoredEntry = (await memory.listMemoryEntries()).entries[0];
     assert.ok(restoredEntry);
     const cleaned = await runMemoryCommand(memory, ["forget", restoredEntry.id]);
@@ -330,7 +317,6 @@ async function testMemoryTopicLifecycle(): Promise<void> {
     await rm(workspaceRoot, { recursive: true, force: true });
   }
 }
-
 
 async function testMaintenanceScansDurableEntries(): Promise<void> {
   const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "biny-memory-maintenance-"));
@@ -347,7 +333,6 @@ async function testMaintenanceScansDurableEntries(): Promise<void> {
       "A different durable note that will be edited into the same maintenance workflow text."
     ), { now: new Date("2026-08-01T00:30:00.000Z") });
     assert.ok(first.entry && second.entry);
-    // updateEntry 不做写入期去重：用它构造一对同文行，供 Sleep exact 层无条件合并。
     const edited = await memory.updateEntry(second.entry.id, { content: summary }, { now: new Date("2026-08-01T01:00:00.000Z") });
     assert.equal(edited.written, true);
 
@@ -388,15 +373,12 @@ async function testGlobalInstructionFile(): Promise<void> {
     const workspace = new WorkspaceContext(workspaceRoot, [], 32 * 1024, globalFile);
     await workspace.initialize();
     const status = workspace.status();
-    // 全局指令在项目指令之前加载；status 会把 home 下的路径规范化成 ~/ 形式，
-    // 而沙箱里 TMPDIR 恰好落在 home 下，期望值得跟着规范化。
     const expectedGlobal = globalFile.startsWith(os.homedir())
       ? path.join("~", path.relative(os.homedir(), globalFile))
       : globalFile;
     assert.equal(status.loadedInstructions[0], expectedGlobal);
     assert.equal(status.loadedInstructions[1], "AGENTS.md");
 
-    // 软链全局文件应被忽略。
     const linkedWorkspace = await mkdtemp(path.join(os.tmpdir(), "biny-global-linked-"));
     try {
       const linkPath = path.join(linkedWorkspace, "AGENTS.link.md");

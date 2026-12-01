@@ -16,8 +16,6 @@ import { BoundedHostSocketWriter, runtimeHostMaxBufferedSocketBytes } from "../.
 import { encodeHostFrame, runtimeHostMaxFrameBytes, runtimeHostProtocolVersion, type HostFrame, type HostRequestFrame } from "../../src/runtime/host/protocol.js";
 import type { HostRegistration } from "../../src/runtime/host/types.js";
 
-// This fixture is imported only by normal-CI tests. No models, shell subprocesses,
-// schedulers, maintenance, package installers or everyday data roots are used.
 export const replaySessionId = "aggregate-replay-session";
 export const replayTimestamp = "2026-10-14T00:00:00.000Z";
 export const replayPayloadBytes = 1024 * 1024;
@@ -109,8 +107,6 @@ export async function createReplayFixture(t: TestContext) {
       const runtime = new InteractiveAgentRuntime(commands);
       const server = new RuntimeHostServer(runtime, commands, registration, { close: async () => undefined }, async () => { throw new Error("Unexpected runtime creation"); });
       servers.push(server);
-      // Deterministic transport tests need no journal I/O; the Unix test initializes
-      // the actual journal and Host exactly as the Bash event-budget integration does.
       if (listen) {
         await server.initialize();
         await ensureRuntimeHostDirectory(path.dirname(paths.endpoint));
@@ -141,7 +137,6 @@ export async function createReplayFixture(t: TestContext) {
       await closePromise;
     }
   };
-  // Register before start() or any assertion so setup failures restore isolation.
   t.after(async () => await fixture.close());
   return fixture;
 }

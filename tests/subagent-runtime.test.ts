@@ -649,8 +649,6 @@ async function testRuntimeCloseDefersCleanupForNonCooperativeRun(): Promise<void
       started.resolve();
       try {
         await release.promise;
-        // 这个 fake 位于 AgentSession.prompt 边界；真实 AgentSession 会把已观察到的 abort
-        // 收敛成 canonical cancelled，再向 Interactive runtime 交付 terminal done。
         yield options.abortSignal?.aborted ? cancelled("late cancellation") : completed("late completion");
       } finally {
         writerActive = false;

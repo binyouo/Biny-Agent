@@ -1,9 +1,4 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
-/**
- * 技能提取的运行时端到端：真实 CommandRuntime/AgentSession/InteractiveAgentRuntime
- * 跑一个多工具调用的成功回合，仅替换模型协议边界（fake fetch），验证
- * skill_extraction.updated 事件从公开订阅出口发出、技能落盘受管根、session 记录审计 metadata。
- */
 import assert from "node:assert/strict";
 import { mkdtemp, readFile } from "node:fs/promises";
 import os from "node:os";
@@ -35,7 +30,6 @@ async function main(): Promise<void> {
   const originalFetch = globalThis.fetch;
   const originalAgentDir = process.env.BINY_AGENT_DIR;
   process.env.BINY_AGENT_DIR = path.join(root, ".agent-test");
-  // 主模型前 5 步跑工具，第 6 步收尾；保证回合内 tool_call 数达到默认阈值 5。
   let mainSteps = 0;
   globalThis.fetch = (async (_input, init): Promise<Response> => {
     const body = JSON.parse(String(init?.body ?? "{}")) as {
@@ -69,7 +63,6 @@ async function main(): Promise<void> {
     const outcome = await runtime.submitPrompt("按既定流程跑一遍 echo 工作流。").completion;
     assert.equal(outcome.status, "completed");
 
-    // 提取在回合终态后 fire-and-forget，用条件轮询等待事件到达公开订阅出口。
     await waitUntil(() => extractionEvents.some((event) => event.type === "skill_extraction.updated" && event.stage === "done"), 15_000);
     assert.deepEqual(
       extractionEvents.map((event) => (event.type === "skill_extraction.updated" ? event.stage : "")),
@@ -90,7 +83,6 @@ async function main(): Promise<void> {
     assert.equal(progress.length, 1);
     assert.equal(progress[0]?.type === "message_metadata" && progress[0].metadata.skillExtractionToolCallCount, 5);
 
-    // 刷新链路：下一回合的技能目录必须包含新技能（refreshSkills 已强制重扫）。
     const refreshed = commands.listSkills();
     assert.equal(refreshed.some((skill) => skill.name === "echo-workflow"), true, "提取的技能下一回合即可被发现");
     const extractedSkillPath = path.join("skills", "echo-workflow", "SKILL.md");

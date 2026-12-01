@@ -42,7 +42,6 @@ async function waitForRetirement(retirement: Promise<void>, advance: (ms: number
   void retirement.then(() => { retired = true; });
   const deadline = Date.now() + 4_000;
   while (!retired && Date.now() < deadline) {
-    // 子进程退出和 owner 任务完成不代表 HTTP lease/请求已经收尾；让真实 I/O 与假时钟交替推进。
     await new Promise<void>(resolve => setImmediate(resolve));
     advance(200);
   }

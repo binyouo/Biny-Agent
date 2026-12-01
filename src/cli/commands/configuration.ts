@@ -19,7 +19,6 @@ export function registerConfigurationCommands(program: Command, wrap: (action: (
     return false;
   };
   const execute = async (action: string, input: Record<string, unknown>, json?: boolean): Promise<void> => {
-    // safeStorage 凭据由 Desktop 进程解密；普通非密文读写在 Desktop 未启动时回退到本地 config.json。
     let value: unknown;
     if (existsSync(path.join(configRoot, "credentials.enc"))) {
       try {

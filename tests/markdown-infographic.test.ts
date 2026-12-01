@@ -1,4 +1,3 @@
-/** 信息图使用静态图形展示；视觉与原生资源操作由人工验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import React from "react";
@@ -6,7 +5,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { MarkdownContent } from "../src/desktop/renderer/src/components/MarkdownContent.js";
 import { JSDOM } from "jsdom";
 
-// JSDOM exercises the renderer as a browser; the library also has a separate Node/SSR path.
 const nodeVersion = Object.getOwnPropertyDescriptor(process.versions, "node")!;
 try {
   Object.defineProperty(process.versions, "node", { ...nodeVersion, value: undefined });
@@ -22,11 +20,9 @@ function setupDom() {
   const dom = new JSDOM("<!doctype html><html data-theme='light'><head></head><body><div id='root'></div></body></html>", { url: "https://localhost/", pretendToBeVisual: true });
   Object.assign(globalThis, { window: dom.window, document: dom.window.document, Node: dom.window.Node, Element: dom.window.Element, HTMLElement: dom.window.HTMLElement, SVGElement: dom.window.SVGElement, MutationObserver: dom.window.MutationObserver, DOMParser: dom.window.DOMParser, XMLSerializer: dom.window.XMLSerializer, IS_REACT_ACT_ENVIRONMENT: true });
   Object.defineProperty(globalThis, "navigator", { configurable: true, value: dom.window.navigator });
-  // 第三方文字组件使用浏览器 innerText；此处只补齐无布局 DOM 的系统接口。
   Object.defineProperty(dom.window.HTMLElement.prototype, "innerText", { configurable: true, get() { return this.textContent; }, set(value: string) { this.textContent = value; } });
   dom.window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) as unknown as MediaQueryList;
   Object.defineProperty(dom.window.document, "fonts", { configurable: true, value: { forEach() {} } });
-  // JSDOM has no SVG layout; expose a stable non-zero viewport for the browser renderer.
   Object.defineProperty(dom.window.SVGElement.prototype, "getBBox", { configurable: true, value: () => ({ x: 0, y: 0, width: 100, height: 100 }) });
   Object.defineProperty(dom.window.SVGElement.prototype, "getBoundingClientRect", { configurable: true, value: () => ({ x: 0, y: 0, top: 0, left: 0, right: 100, bottom: 100, width: 100, height: 100, toJSON() {} }) });
   Object.assign(globalThis, { requestAnimationFrame: dom.window.requestAnimationFrame.bind(dom.window), cancelAnimationFrame: dom.window.cancelAnimationFrame.bind(dom.window) });

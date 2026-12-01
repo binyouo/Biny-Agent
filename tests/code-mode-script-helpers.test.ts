@@ -113,7 +113,6 @@ test("script helpers execute real Shell and HTTP tools and preserve admission bo
     registry.registerBuiltinTool(createWebFetchTool({ ...defaultConfig.web.fetch, allowPrivateNetwork: true }, { enabled: false }));
     const config = structuredClone(defaultConfig);
     config.permission.mode = "full-access";
-    // This isolated fixture exercises unrestricted helper execution; restrictions are tested below.
     config.permission.denyPaths = [];
     const coordinator = new ToolExecutionCoordinator({ workspaceRoot: root, config, recorder, toolRegistry: registry }, new PermissionManager(config.permission), () => {}, () => ({}), new Set(["Bash", "WebFetch"]));
     const result = await coordinator.createCodeModeTool().execute("helpers", { description: "helpers", language: "typescript",
@@ -135,7 +134,6 @@ test("script helpers execute real Shell and HTTP tools and preserve admission bo
     const shellFailure = await coordinator.createCodeModeTool().execute("shell-failure", { description: "shell-failure", code: 'return await sh("exit 7");' });
     assert.equal(shellFailure.isError, true);
     assert.match(JSON.stringify(shellFailure.details), /7/);
-    // 只有 macOS 能在 shell 内强制 denyPaths；其他平台照常执行并如实说明，由 sandbox 测试覆盖。
     if (process.platform === "darwin") {
       const restrictedConfig = structuredClone(config);
       restrictedConfig.permission.denyPaths = ["restricted-marker"];

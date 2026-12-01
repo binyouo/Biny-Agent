@@ -24,7 +24,6 @@ async function main(): Promise<void> {
   }
 }
 
-/** 重新生成保留在同一消息槽；回放默认只把最新版本交给模型，切换标记可回到旧版本。 */
 function testMessageVersionReplay(): void {
   const assistant = (messageId: string, text: string): Extract<SessionEvent, { type: "agent_message" }> => ({
     type: "agent_message",
@@ -93,7 +92,6 @@ async function seedSession(root: string): Promise<string> {
   return recorder.sessionId;
 }
 
-/** 分叉出来的会话必须完全独立：写它不能影响原会话。 */
 async function testFullForkIsIndependent(root: string, source: string): Promise<void> {
   const seededAuthority = await RuntimeEventAuthority.open(root);
   seededAuthority.close();
@@ -124,12 +122,7 @@ async function testFullForkIsIndependent(root: string, source: string): Promise<
   assert.equal(appendedTree.at(-1)?.parentId, appendedTree.at(-2)?.id);
 }
 
-/**
- * 停在 tool_call 和它的 tool_result 中间，重放会补一条"已中断"的假结果 —— 分叉出来的会话
- * 从第一步起就带着一个从未发生过的失败。截断点必须向前对齐。
- */
 async function testTruncatedForkNeverSplitsAToolCall(root: string, source: string): Promise<void> {
-  // 第 4 条正好是 tool_call，它的结果在第 5 条。
   const forked = await forkSession(root, source, { upToEvent: 4 });
   assert.equal(forked.events, 3, `expected the cut to move back before the tool call, got ${String(forked.events)} events`);
 
@@ -137,7 +130,6 @@ async function testTruncatedForkNeverSplitsAToolCall(root: string, source: strin
   assert.equal(replayed.recoveredToolResults.length, 0, "a truncated fork must not invent an interrupted tool result");
   assert.equal(replayed.messages.at(-1)?.role, "user");
 
-  // 包含配对结果的截断点则原样保留。
   const withResult = await forkSession(root, source, { upToEvent: 5 });
   assert.equal(withResult.events, 5);
   assert.equal((await replaySession(withResult.filePath)).recoveredToolResults.length, 0);

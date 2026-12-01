@@ -1,10 +1,3 @@
-/**
- * 主题解析与当前生效主题。
- *
- * 主题定义里的色值可以是十六进制、`vars` 引用名或 256 色索引，这里统一解析成
- * 可直接写进终端的 ANSI 序列。界面组件接受的是 `(text) => string` 着色函数，
- * 所以取色的主入口是 `theme.fg(token, text)` 而不是十六进制。
- */
 import { builtInThemes, darkTheme } from "./palettes.js";
 import {
   isThemeBgToken,
@@ -17,10 +10,8 @@ import {
   type ThemeDefinition
 } from "./tokens.js";
 
-/** 思考等级，与模型侧的 `ThinkingSelection` 取值一致。 */
 export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 
-/** 终端色彩能力：真彩色或 256 色。 */
 export type ColorMode = "truecolor" | "256color";
 
 const thinkingTokens: Record<ThinkingLevel, ThemeColor> = {
@@ -33,11 +24,9 @@ const thinkingTokens: Record<ThinkingLevel, ThemeColor> = {
   max: "thinkingMax"
 };
 
-/** 只重置前景/背景，保证嵌套着色不会互相清掉。 */
 const resetForeground = "\u001B[39m";
 const resetBackground = "\u001B[49m";
 
-/** 解析后的主题：token → ANSI 前缀 + 十六进制。 */
 export class Theme {
   readonly name: string;
   readonly mode: ColorMode;
@@ -54,13 +43,11 @@ export class Theme {
     }
   }
 
-  /** 前景着色。 */
   fg(token: ThemeColor, text: string): string {
     const prefix = this.ansi.get(token) ?? "";
     return `${prefix}${text.replaceAll(resetForeground, prefix).replaceAll("\u001B[0m", `\u001B[0m${prefix}`)}${resetForeground}`;
   }
 
-  /** 背景着色。 */
   bg(token: ThemeBg, text: string): string {
     const prefix = this.ansi.get(token) ?? "";
     return `${prefix}${text.replaceAll(resetBackground, prefix).replaceAll("\u001B[0m", `\u001B[0m${prefix}`)}${resetBackground}`;
@@ -86,12 +73,10 @@ export class Theme {
     return `\u001B[7m${text}\u001B[27m`;
   }
 
-  /** 取十六进制色值，供桌面端或需要原始色值的地方使用。 */
   color(token: ColorToken): string {
     return this.hex.get(token) ?? (isThemeBgToken(token) ? "#000000" : "#ffffff");
   }
 
-  /** 输入框边框颜色随思考等级变化，等级越高越亮。 */
   thinkingBorder(level: ThinkingLevel | string | undefined): (text: string) => string {
     const token = thinkingTokens[(level ?? "off") as ThinkingLevel] ?? "thinkingOff";
     return (text: string) => this.fg(token, text);
@@ -108,7 +93,6 @@ function resolveDefinition(definition: ThemeDefinition): Map<ColorToken, string>
 }
 
 function resolveColorValue(value: ColorValue | undefined, vars: Record<string, ColorValue>, depth = 0): string {
-  // `vars` 允许一层层引用，但要防止主题文件写出自引用死循环。
   if (value === undefined) return "#ffffff";
   if (typeof value === "number") return ansi256ToHex(value);
   if (value.startsWith("#")) return normalizeHex(value);
@@ -149,7 +133,6 @@ function backgroundAnsi(hex: string, mode: ColorMode): string {
     : `\u001B[48;5;${String(rgbToAnsi256(red, green, blue))}m`;
 }
 
-/** 6×6×6 色立方的通道取值。 */
 const cubeValues = [0, 95, 135, 175, 215, 255] as const;
 
 const baseAnsiHex = [
@@ -172,7 +155,6 @@ export function ansi256ToHex(index: number): string {
   return rgbToHex(red, green, blue);
 }
 
-/** 真彩色不可用时把 RGB 折算到 256 色板：先比色立方，再比灰阶。 */
 export function rgbToAnsi256(red: number, green: number, blue: number): number {
   const cubeIndex = (channel: number): number => {
     let best = 0;
@@ -214,7 +196,6 @@ function rgbToHex(red: number, green: number, blue: number): string {
   return `#${[red, green, blue].map((channel) => channel.toString(16).padStart(2, "0")).join("")}`;
 }
 
-/** 只有终端明确声明真彩色时才用真彩色，否则退到 256 色。 */
 export function detectColorMode(env: NodeJS.ProcessEnv = process.env): ColorMode {
   const colorterm = (env.COLORTERM ?? "").toLowerCase();
   if (colorterm.includes("truecolor") || colorterm.includes("24bit")) return "truecolor";
@@ -229,26 +210,22 @@ export function detectColorMode(env: NodeJS.ProcessEnv = process.env): ColorMode
 let activeTheme = new Theme(darkTheme);
 const themeListeners = new Set<() => void>();
 
-/** 当前生效主题。切换主题后同一个引用会失效，取色请通过 `theme` 代理。 */
 export function getTheme(): Theme {
   return activeTheme;
 }
 
-/** 切换内置主题；未知主题名回落到 dark。 */
 export function setTheme(name: string): Theme {
   activeTheme = new Theme(Object.hasOwn(builtInThemes, name) ? builtInThemes[name]! : darkTheme);
   for (const listener of themeListeners) listener();
   return activeTheme;
 }
 
-/** 用自定义主题定义覆盖当前主题，供外部主题文件加载使用。 */
 export function setThemeDefinition(definition: ThemeDefinition): Theme {
   activeTheme = new Theme(definition);
   for (const listener of themeListeners) listener();
   return activeTheme;
 }
 
-/** 订阅主题变化，用于让已挂载的组件重新渲染。 */
 export function onThemeChange(listener: () => void): () => void {
   themeListeners.add(listener);
   return () => themeListeners.delete(listener);
@@ -258,7 +235,6 @@ export function availableThemes(): string[] {
   return Object.keys(builtInThemes);
 }
 
-/** 按 token 取十六进制色值，前景和背景 token 都可以传。 */
 export function colorToken(token: ColorToken): string {
   return activeTheme.color(token);
 }

@@ -60,10 +60,6 @@ async function testTruncatesLongOutput(workspaceRoot: string): Promise<void> {
   assert.equal(outcome!.output.length < 1_000, true);
 }
 
-/**
- * 并行编辑是常态。天真实现会为每次写入各拉起一个 tsc；这里断言同一条命令不会叠加进程，
- * 而且每个调用方都拿到了能看见自己那次写入的结果。
- */
 async function testConcurrentEditsDoNotStackProcesses(workspaceRoot: string): Promise<void> {
   const marker = path.join(workspaceRoot, "runs.log");
   const runner = new DiagnosticsRunner(workspaceRoot, config({
@@ -82,7 +78,6 @@ async function testConcurrentEditsDoNotStackProcesses(workspaceRoot: string): Pr
   assert.equal(count >= 1, true);
 }
 
-/** 自动识别只认项目本地已装好的二进制：不存在时静默跳过，绝不联网安装。 */
 async function testAutoDetectNeedsLocalBinary(workspaceRoot: string): Promise<void> {
   const projectRoot = path.join(workspaceRoot, "auto");
   await mkdir(projectRoot, { recursive: true });

@@ -7,9 +7,6 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Only source declarations with synthetic data are evaluated. No product module,
-// AgentSession, ContextMemory, SDK, provider, storage or application is imported.
-// TypeScript parses source only; native Node strips types without transformation.
 const root = process.env.BINY_PROMPT_REASON_SOURCE_ROOT ?? path.resolve(import.meta.dirname, "..");
 const parse = (file: string) => ts.createSourceFile(file,
   readFileSync(path.join(root, file), "utf8"), ts.ScriptTarget.Latest, true);

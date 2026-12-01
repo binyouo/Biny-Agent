@@ -5,7 +5,6 @@ import ts from "typescript";
 import { withMessageSentAt } from "../src/agent/modelMessages.js";
 import { isRuntimeContext } from "../src/agent/context/runtimeContext.js";
 
-// Parse source as text. Never import AgentSession, recorder, runtime, or attachment IO.
 const source = ts.createSourceFile("AgentSession.ts", readFileSync("src/agent/AgentSession.ts", "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 const tree = ts.createSourceFile("messageTree.ts", readFileSync("src/session/messageTree.ts", "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 const agent = source.statements.find((node): node is ts.ClassDeclaration => ts.isClassDeclaration(node) && node.name?.text === "AgentSession");
@@ -30,7 +29,6 @@ assert.ok([
   "replay === snapshotReplay ? activeSessionEventsForPath(resumeEvents) : replay.events"
 ].includes(call.arguments[1]!.getText(source)), "review the exact source selection before executing changed syntax");
 
-// Only these four pure, import-free projection functions are admitted.
 const names = ["sessionMessageTree", "activeSessionMessageIds", "compatibleSessionSelections", "activeSessionEventsForPath"];
 const functions = names.map(name => {
   const found = tree.statements.filter((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === name);

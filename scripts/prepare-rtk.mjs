@@ -27,7 +27,6 @@ try {
   }
   if (createHash("sha256").update(await readFile(archive)).digest("hex") !== asset.sha256) throw new Error("RTK cached archive checksum mismatch; remove the cached archive and rebuild.");
   const executable = process.platform === "win32" ? "rtk.exe" : "rtk";
-  // Extract only the pinned executable, never arbitrary archive paths.
   execFileSync("tar", ["-xf", archive, "-C", temporary, executable], { stdio: "pipe" });
   const output = path.join(root, "out/rtk", arch);
   await mkdir(output, { recursive: true });

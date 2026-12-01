@@ -1,4 +1,3 @@
-/** 输入监听缺失时，独立权限与前台检查保护截图降级链路。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -106,7 +105,6 @@ try {
   let releaseDesktop!: () => void;
   const desktopRelease = new Promise<void>(resolve => { releaseDesktop = resolve; });
   holdDesktop = async () => { desktopEntered = true; await desktopRelease; };
-  // SQLite 行可先于上一轮 capture 的 finally 可见；重试心跳直到新帧真正进入截图入口。
   await waitFor(() => { if (!desktopEntered) heartbeat(); return desktopEntered; });
   const readsBeforeRelease = frontmostReads;
   frontmost = "test.private.app";

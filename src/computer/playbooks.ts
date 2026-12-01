@@ -8,7 +8,6 @@ const applications: Record<string, string> = {
   "com.apple.iWork.Numbers": "Numbers", "com.apple.clock": "Clock",
   "com.apple.ScreenContinuity": "IPhoneMirroring"
 };
-/** 只允许随包发布的说明书；应用返回值不能指定文件路径。 */
 export function applicationPlaybook(bundle: unknown): string {
   const name = typeof bundle === "string" ? applications[bundle] : undefined;
   if (!name) return "";

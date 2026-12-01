@@ -4,11 +4,6 @@ import path from "node:path";
 import { globalConfigDir } from "../config/paths.js";
 import { withLocalFileWriteLock } from "../utils/localFileLock.js";
 
-/**
- * 每日记忆笔记：给人和 agent 看的可读叙事，不属于 durable memory entries。
- * 文件是按日期共享的派生结果；聊天摘要和 Activity 摘要各自维护自己的 Markdown section，
- * 避免一个来源刷新时覆盖另一个来源。
- */
 const dailyNoteQueues = new Map<string, Promise<void>>();
 
 interface DailyNoteWriteOptions {
@@ -32,12 +27,10 @@ export interface DailyMemoryNote {
   content: string;
 }
 
-/** 读取今天和昨天的文件记忆；读取不创建目录，也不触碰 SQLite durable memory。 */
 export async function readDailyMemoryNotes(
   now = new Date(),
   options: { configDir?: string } = {}
 ): Promise<DailyMemoryNote[]> {
-  // 昨日末尾的小时可能被夏令时跳过；按日历构造，不继承当前时刻。
   const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
   const dateKeys = [formatLocalDate(now), formatLocalDate(yesterday)];
   const notes = await Promise.all(dateKeys.map(async (dateKey) => {
@@ -47,7 +40,6 @@ export async function readDailyMemoryNotes(
   return notes.filter((note): note is DailyMemoryNote => note !== undefined);
 }
 
-/** 读取任意一天的 Markdown；只读路径不会创建文件或目录。 */
 export async function readDailyMemoryNote(
   dateKey: string,
   options: { configDir?: string } = {}
@@ -62,7 +54,6 @@ export async function readDailyMemoryNote(
   }
 }
 
-/** 从一份日报中读取指定二级 section；用于汇总时隔离聊天与 Activity 来源。 */
 export function readDailyMemorySection(content: string, sectionTitle: string): string | undefined {
   const heading = normalizeSectionHeading(sectionTitle);
   const section = readDailySection(content, heading);
@@ -77,7 +68,6 @@ export class DailyMemorySectionConflictError extends Error {
   }
 }
 
-/** 替换指定 section；提供快照时在文件锁内比较，避免覆盖其他刷新已提交的正文。 */
 export async function upsertDailyMemorySection(
   dateKey: string,
   sectionTitle: string,
@@ -94,12 +84,10 @@ export async function upsertDailyMemorySection(
   });
 }
 
-/** writer 和补写预筛共享同一 marker，保持既有条目的去重身份不变。 */
 export function dailyMemoryEntryMarker(entryKey: string): string {
   return `<!-- biny-daily-entry:${createHash("sha256").update(entryKey).digest("hex").slice(0, 24)} -->`;
 }
 
-/** 追加一个可幂等识别的聊天摘要条目；同一 turn 重试不会重复污染日报。 */
 export async function appendDailyMemoryEntry(
   dateKey: string,
   sectionTitle: string,
@@ -120,7 +108,6 @@ export async function appendDailyMemoryEntry(
   });
 }
 
-/** Activity 日报只更新「活动记录」section，不覆盖聊天摘要。 */
 export async function writeDailyActivityNote(
   dateKey: string,
   content: string,

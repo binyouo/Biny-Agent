@@ -1,8 +1,3 @@
-/**
- * Actual Desktop memory APIs and SQLite ordering, mounted with the real SettingsMemory.
- * Holding a completed API reply models delivery latency; no product method is replaced.
- * This is DOM/SQLite coverage, not an Electron window or keyboard-focus test.
- */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -66,14 +61,12 @@ async function withFixture(check: (fixture: Fixture) => Promise<void>): Promise<
   let act: typeof import("react").act | undefined;
   const heldReply = Promise.withResolvers<void>();
   const firstCommitted = Promise.withResolvers<void>();
-  // Observe rejection immediately even in a control that never starts an update.
   void firstCommitted.promise.catch(() => undefined);
   const pendingUpdates = new Set<Promise<DesktopMemoryStats>>();
   const updates: SavedUpdate[] = [];
   const notifications: string[] = [];
   let holdFirstUpdate = true;
   try {
-    // Product modules are loaded only after every state path and network boundary is isolated.
     const { LocalMemory } = await import("../src/agent/context/LocalMemory.js");
     const { MemoryStorage } = await import("../src/agent/context/memoryStorage.js");
     const { defaultConfig } = await import("../src/config/schema.js");
@@ -113,7 +106,6 @@ async function withFixture(check: (fixture: Fixture) => Promise<void>): Promise<
     });
     const projects = new DesktopProjectService(state, userData, configStore);
     const project = await projects.createProject(workspace);
-    // Omitting runtimeHostAppPath selects the normal in-process Host path, with no detached spawn.
     const manager = new DesktopAgentManager(state, projects, configStore, () => undefined,
       undefined, new FileModelsStore(path.join(rootDirectory, "agent", "models-store.json")), failClosedFetch);
     agents = manager;
@@ -134,7 +126,6 @@ async function withFixture(check: (fixture: Fixture) => Promise<void>): Promise<
       Object.defineProperty(globalThis, key, { configurable: true, value });
     }
     window.fetch = failClosedFetch;
-    // This suite owns explicit saves/reads. Sleep polling has its own lifecycle regressions.
     window.setInterval = (() => 1) as typeof window.setInterval;
     window.clearInterval = () => undefined;
     const React = await import("react");

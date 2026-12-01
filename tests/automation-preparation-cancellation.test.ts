@@ -16,9 +16,6 @@ function gate() {
   return { promise, resolve };
 }
 
-// Memory-only Scheduler boundary: copies match Store snapshots and deletion
-// models the declared FK cascade. This does not test SQL, transactions or Host
-// admission. Only the actual Scheduler and an inert runtime execute here.
 function fixture(t: TestContext, path: "fresh" | "resume", rejectPreparation: boolean) {
   t.mock.timers.enable({ apis: ["Date"], now: Date.parse(instant) });
   const definitions = new Map<string, AutomationRecord>();

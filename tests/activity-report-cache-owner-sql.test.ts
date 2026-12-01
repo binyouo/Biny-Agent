@@ -1,10 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/**
- * CI-only verification: real isolated SQLite stores and synthetic paused models.
- * Do not run in source-only review environments. No real provider is contacted.
- * The standard CI collector discovers this file without workflow changes.
- */
 import assert from "node:assert/strict";
 import { mkdtemp, } from "node:fs/promises";
 import os from "node:os";

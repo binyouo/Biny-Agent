@@ -1,4 +1,3 @@
-// 最小 stdio MCP 服务：真实写入隔离目录，并可注入提交后的协议错误或断连。
 import readline from "node:readline";
 import { appendFileSync, writeFileSync } from "node:fs";
 const lines = readline.createInterface({ input: process.stdin });

@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** 使用真实入口和模拟 provider，覆盖主/后台请求、停止语义及持久化恢复边界。 */
 import assert from "node:assert/strict";
 import { fork } from "node:child_process";
 import { mkdtemp, writeFile } from "node:fs/promises";
@@ -77,7 +76,7 @@ async function testWireCompatibility(): Promise<void> {
       for await (const _event of vercelAgentLoopContinue({ systemPrompt: "audit", messages: [{ role: "user", content: "hello" }], tools: [] }, {
         model: settings.model, vercelModel: settings.vercelModel, maxRetries: 0, tools: [], maxSteps: 1,
         modelOptions: { maxOutputTokens: 123, onRequestMetrics: (value) => { metrics.push(value); } }
-      })) { /* 真正经过主 Agent 的 SDK 调用入口。 */ }
+      })) continue;
       assert.equal(bodies.length, 1);
       assert.deepEqual(bodies.map((body) => ({
         max_tokens: body.max_tokens,
@@ -255,7 +254,6 @@ async function testQueuedMessageCancellationAndRecovery(): Promise<void> {
     release();
     await agent.close();
   }
-  // 子进程必须先发出真实接收回执，再被 SIGKILL；不能靠优雅退出时补写来通过测试。
   const child = fork(fileURLToPath(import.meta.url), ["queue-crash-worker", root], { silent: true });
   let childError = "";
   child.stderr?.on("data", (chunk: Buffer) => { childError += chunk.toString(); });
@@ -292,7 +290,7 @@ async function queueCrashWorker(): Promise<void> {
     ...textModel(),
     stream: async () => {
       started();
-      return await new Promise<never>(() => { /* 等待父进程强制结束，模拟在途 provider。 */ });
+      return await new Promise<never>(() => {});
     }
   }));
   await agent.initialize();

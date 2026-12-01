@@ -16,7 +16,6 @@ test("activity config set reports persisted normalized text values without repla
     const runCli = (key: string, value: string) => spawnSync(process.execPath, [
       "--import", import.meta.resolve("tsx"), entry, "activity", "config", "set", key, value
     ], { cwd: root, env: { ...process.env, BINY_AGENT_DIR: globalRoot }, encoding: "utf8", timeout: 15_000 });
-    // These expectations come from the public settings bounds; the saved file is independently read below.
     for (const [key, input, expected] of [
       ["heartbeatMs", "1", 60_000],
       ["heartbeatMs", "0", 120_000],

@@ -1,9 +1,7 @@
-/** CDP keeps DOM key, physical code and Windows virtual key code separate. */
 export interface BrowserKeyDescriptor {
   key: string;
   code?: string;
   windowsVirtualKeyCode?: number;
-  /** Key-down text only; callers suppress it when modifiers are active. */
   text?: string;
 }
 
@@ -25,7 +23,6 @@ const namedKeys: Readonly<Record<string, readonly [number, string]>> = {
   Delete: [46, "Delete"]
 };
 
-/** Preserve unknown keys and text; do not guess a physical key for Unicode. */
 export function describeBrowserKey(key: string): BrowserKeyDescriptor {
   const named = Object.hasOwn(namedKeys, key) ? namedKeys[key] : undefined;
   const letter = /^[A-Za-z]$/u.test(key) ? key.toUpperCase() : undefined;

@@ -1,10 +1,3 @@
-/**
- * 记忆列表的翻页位置：增删改一条记忆后停留在当前页，不把用户丢回第一页。
- *
- * 每条记忆变更都会重新读取当前页；若省略页码时按默认值回到第 0 页，用户在第 5 页删除
- * 一条就会被弹回第一页，丢掉阅读位置。末页被删空时应回退到仍存在的最后一页，而不是
- * 停在空列表上。DOM 回归不替代视觉验收。
- */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { defaultConfig } from "../src/config/schema.js";
@@ -54,7 +47,6 @@ async function withMemoryPanel(check: (fixture: MemoryPanelFixture) => Promise<v
     Object.defineProperty(globalThis, key, { configurable: true, value });
   }
   dom.window.confirm = () => true;
-  // 轮询由独立回归保护；这里冻结周期时钟，只统计翻页与显式动作触发的读取。
   const intervals = new Map<number, { delay: number; run(): void }>();
   let intervalId = 0;
   dom.window.setInterval = ((run: () => void, delay: number) => { intervals.set(++intervalId, { run, delay }); return intervalId; }) as typeof dom.window.setInterval;

@@ -3,7 +3,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
-/** A supervision wake accepts one literal CLI invocation, without shell expansion or composition. */
 export function assertSupervisionCommand(command: string, background?: boolean): void {
   if (background) throw new Error("Plan supervision cannot start a background shell.");
   const [group, action, ...args] = literalBinyCommand(command);
@@ -16,7 +15,6 @@ export function assertSupervisionCommand(command: string, background?: boolean):
   }
 }
 
-/** Compound shell work must still count as activity when it also reads a goal. */
 export function isGoalControlCommand(command: string): boolean {
   try {
     const [group, action, ...args] = literalBinyCommand(command);

@@ -1,4 +1,3 @@
-/** 心跳只提醒写日记：真实文件判定、注入时钟，失败重试和关闭均不伪造写入。 */
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";

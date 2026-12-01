@@ -104,7 +104,6 @@ func observationTitleElementValue(_ raw: Any, read: (AXUIElement) -> Any?) -> An
     return read(element)
 }
 
-/// 只发布可序列化的 AX 属性；未知属性保持缺省，数值以字符串供模型读取。
 func observationElement(ref: String, role: String, read: (String) -> Any?,
     readTitleElementValue: (Any) -> Any? = { _ in nil },
     actions: () -> [String]?, childrenCount: Int?, frame: () -> [String: Double]?) -> [String: Any] {

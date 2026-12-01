@@ -1,5 +1,4 @@
 import { testModel } from "./helpers/model.js";
-/** Lifecycle-sensitive memory rewrites opt into waiting; other auxiliary text calls retain their default. */
 import assert from "node:assert/strict";
 import type { LanguageModelV4, LanguageModelV4StreamPart } from "@ai-sdk/provider";
 import type { AgentModel, ModelStreamEvent } from "../src/agent/core/types.js";

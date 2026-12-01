@@ -1,4 +1,3 @@
-/** 托盘根据实际采集状态暴露开始/暂停、摘要和设置操作。 */
 import assert from "node:assert/strict";
 import { activityTrayItems } from "../src/desktop/electron/main/activityTrayMenu.js";
 

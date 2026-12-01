@@ -1,5 +1,4 @@
 import { testModel } from "./helpers/model.js";
-/** 真实 SDK adapter 的思考元数据必须从 SSE 经持久化投影回到下一轮请求。 */
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { LanguageModelV4 } from "@ai-sdk/provider";

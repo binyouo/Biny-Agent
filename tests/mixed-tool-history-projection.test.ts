@@ -5,9 +5,6 @@ import { createOpenAICompatible } from "@ai-sdk/openai-compatible";
 import type { AgentMessage } from "../src/agent/core/types.js";
 import { toModelMessages } from "../src/agent/core/vercelModelAdapter.js";
 
-// Normal CI only: imports the real projection and SDK. The transport below is
-// an injected fetch function; no real provider, credential or filesystem tool
-// is contacted. This isolates historical projection, not the model-switch UI.
 type Call = { id: string; name: string };
 const patch: Call = { id: "patch-p", name: "apply_patch" };
 const read: Call = { id: "read-r", name: "Read" };
@@ -43,8 +40,6 @@ function freeze(value: unknown): void {
   Object.freeze(value);
 }
 
-// Independent protocol oracle: matching IDs somewhere later is insufficient.
-// A batch's ordinary results must finish before another assistant/user message.
 function assertContiguousResults(messages: ModelMessage[]): void {
   const pending = new Set<string>();
   for (const message of messages) {
@@ -100,8 +95,6 @@ for (const [name, calls, failedPatch] of [
     const before = JSON.stringify(canonical);
     freeze(canonical);
     const projected = toModelMessages(canonical, false);
-    // Check payloads and immutability before the intentionally red adjacency
-    // assertion, so baseline failures cannot hide an earlier loss of content.
     assertPayloads(projected, [...calls], failedPatch);
     assert.equal(JSON.stringify(canonical), before);
     assertContiguousResults(projected);
@@ -165,8 +158,6 @@ for (const [name, calls] of [
         assert.equal(String(url), "https://mixed-history.invalid/v1/chat/completions");
         assert.equal(init?.method, "POST");
         bodies.push(JSON.parse(String(init?.body)) as { messages: WireMessage[] });
-        // Always return a valid response. The oracle below examines the emitted
-        // body; this is not a claim that a real server rejected the request.
         return new Response(JSON.stringify({
           id: "fixture-completion", object: "chat.completion", created: 1,
           model: "fixture-model",

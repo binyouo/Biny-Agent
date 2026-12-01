@@ -1,4 +1,3 @@
-/** Real closure/store/communication/SQLite and command verification; Runtime admission is extracted, not a full Host launch. */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";

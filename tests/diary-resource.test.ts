@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** 问候不产生工作日记；显式生成的日记仍可通过 Desktop 预览；模型只替换外部边界。 */
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, realpath, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -52,7 +51,6 @@ try {
     assert.equal("diaryPath" in turn, false, "成功问候不能触发日记卡片");
     await assert.rejects(readFile(path.join(root, "global", "memory", "2026-09-22.md")), { code: "ENOENT" });
     assert.equal(events.some((event) => event.type === "message_metadata" && event.metadata.diaryPath), false);
-    // 单独验证真实存在的文件仍可阅读；不再用聊天完成来伪造文件产出。
     const diaryPath = await writeDailyMemoryNote("2026-09-22", "已完成并验证今天的修改。", { configDir: path.join(root, "global") });
 
     const storage = new DesktopUserDataStore(path.join(root, "desktop"));

@@ -1,10 +1,3 @@
-/**
- * Workspace 级 Runtime authority。
- *
- * Runtime Host、Task、Automation、Graph 和会话目标共用可跨进程恢复的事实来源。
- * 这里使用 Node 内置 node:sqlite，不依赖 native npm 数据库；session JSONL 是
- * 会话事实来源，authority 只保存可重建的运行投影和后台运行域事实。
- */
 import { BrowserDecisionStore } from "./BrowserDecisionStore.js";
 import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
@@ -50,7 +43,6 @@ export interface RuntimeEventPage {
   events: RuntimeEvent[];
   nextCursor?: number;
   hasMore: boolean;
-  /** 当前数据库没有事件裁剪，因此 cursor 永远不会产生 gap。保留字段供 Host 协议使用。 */
   gap: false;
 }
 
@@ -78,21 +70,18 @@ export interface RuntimeRunStartInput {
   turnId: string;
   parentRunId?: string;
   continuationSource?: string;
-  /** 重新生成的目标消息 identity；存在时表示本次运行是同一消息槽的版本重试。 */
   retryOfMessageId?: string;
   payload?: unknown;
   createdAt?: string;
 }
 
 export interface RuntimeRunStartResult extends RuntimeRunRecord {
-  /** 仅表示本次调用是否真正创建了 admission；重试不会重新执行 AgentRun。 */
   created: boolean;
 }
 
 export interface RuntimeRunFinishInput {
   runId: string;
   status: RuntimeRunStatus;
-  /** Omission preserves a terminal payload; repeated canonical session projections only enrich known evidence fields. */
   payload?: unknown;
   terminalEventId?: string;
   createdAt?: string;
@@ -166,7 +155,6 @@ interface RuntimeRunRow {
   payload_json: unknown;
 }
 
-/** SQLite authority 的 workspace 级打开句柄。每个进程只应持有短生命周期的同步操作。 */
 export class RuntimeEventAuthority implements RuntimeEventSink {
   readonly databasePath: string;
   readonly workspaceId: string;
@@ -205,7 +193,6 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
     }
   }
 
-  /** 浏览持久化投影不创建数据库、不迁移 schema，也不修复在途执行状态。 */
   static async openReadOnly(persistenceRoot: string): Promise<RuntimeEventAuthority | undefined> {
     const databasePath = path.join(agentDir(persistenceRoot), "runtime.sqlite");
     try {
@@ -226,26 +213,21 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
     }
   }
 
-  /** 让 CommandRuntime 把自身的 SessionRecorder 绑定到同一 authority。 */
   asSink(): RuntimeEventSink {
     return this;
   }
 
-  /** Store 与 authority 共用一个 DatabaseSync，避免跨连接双写无法原子提交。 */
   databaseHandle(): DatabaseSync {
     this.assertOpen();
     return this.database;
   }
 
-  /** 仅用于没有额外事实事件的 projection-only 更新。 */
   runTransaction<T>(execute: () => T): T {
     return this.transaction(execute);
   }
 
-  /** 将 runtime fact 与其 SQLite projection 放入同一 SQLite transaction。 */
   runEventTransaction<T>(input: RuntimeEventAppendInput | (() => RuntimeEventAppendInput | undefined), execute: () => T): T {
     return this.transaction(() => {
-      // A synchronous state guard can select an event, or an already-applied no-op, under this same transaction.
       const event = typeof input === "function" ? input() : input;
       if (event !== undefined) this.appendEventInTransaction(event);
       return execute();
@@ -274,10 +256,6 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
     });
   }
 
-  /**
-   * 根 run admission 是不可重复的：同一个 runId 重试只返回已有 header，
-   * 但如果客户端试图复用它表示另一个 turn，则 fail-closed。
-   */
   startRun(input: RuntimeRunStartInput): RuntimeRunStartResult {
     this.assertOpen();
     assertNonEmpty(input.runId, "runId");
@@ -331,7 +309,6 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
     });
   }
 
-  /** 把 Host 的 accepted/running 状态投影到 authority；不会覆盖 terminal run。 */
   markRunRunning(runId: string, createdAt = new Date().toISOString()): RuntimeRunRecord {
     return this.transaction(() => {
       const run = this.requireRun(runId);
@@ -368,13 +345,10 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
         const terminalEvent = run.terminalEventId === undefined ? undefined : this.readEventById(run.terminalEventId);
         if (!terminalEvent) throw new Error(`Runtime run ${input.runId} has no persisted terminal fact.`);
         assertTerminalEventMatchesRun(terminalEvent, run, input.status, input.payload === undefined ? run.terminalPayload : input.payload);
-        // Omitted payload means no new projection evidence, never a request to clear it.
         if (input.payload === undefined || json(run.terminalPayload) === json(input.payload)) return run;
         if (input.terminalEventId === undefined || terminalEvent.eventType !== "session.turn_status") {
           throw new Error(`Runtime run ${input.runId} already has a different terminal fact.`);
         }
-        // Only the known Host projection can enrich a canonical session terminal.
-        // Self-contained run.terminal facts and opaque payloads remain immutable.
         const payload = enrichSessionTerminalPayload(terminalEvent, run.terminalPayload, input.payload);
         if (json(payload) === json(run.terminalPayload)) return run;
         this.database.prepare("UPDATE agent_runs SET terminal_payload_json = ?, updated_at = ? WHERE run_id = ?").run(json(payload), now, input.runId);
@@ -407,10 +381,6 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
     });
   }
 
-  /**
-   * continuation 的幂等 claim。重连或 Host takeover 重试时，已经 claim 的 source
-   * 只返回原 child，不会再次启动一个可能重复副作用的 AgentRun。
-   */
   claimContinuation(sourceRunId: string, childRunId: string, claimToken = randomUUID(), createdAt = new Date().toISOString()): RuntimeContinuationClaim {
     this.assertOpen();
     assertNonEmpty(sourceRunId, "sourceRunId");
@@ -444,10 +414,6 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
     });
   }
 
-  /**
-   * 释放尚未创建 child run 的 continuation claim。child 一旦落库就不能删除 claim，
-   * 否则恢复重试会再次执行同一个 continuation。
-   */
   releaseContinuationClaim(
     sourceRunId: string,
     childRunId: string,
@@ -532,13 +498,11 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
     };
   }
 
-  /** 按稳定 toolCallId 从统一事实表读取跨 Session 的工具事件，供 Host 接管后恢复同一次操作。 */
   readToolEvents(toolCallIds: readonly string[]): RuntimeEvent[] {
     this.assertOpen();
     const ids = [...new Set(toolCallIds)];
     if (!ids.length || ids.some((toolCallId) => !toolCallId)) return [];
     const placeholders = ids.map(() => "?").join(", ");
-    // 多 ID 的排序可能让优化器退回工作区扫描；恢复查询固定走 toolCallId 索引。
     const rows = this.database.prepare(`
       SELECT event_id, workspace_id, session_id, invocation_id, run_id, turn_id,
              event_seq, sequence, event_type, payload_json, created_at
@@ -556,12 +520,6 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
     return this.readRun(runId);
   }
 
-  /**
-   * 把某个 run 已落盘的 JSONL 终态立即补投影到 SQLite。
-   *
-   * AgentSession 的 turn_status 是 canonical fact；Host 在取消与收尾竞争中若未能完成
-   * projection，可以调用这里恢复 authority，而不用等 owner 进程重启后做全量 backfill。
-   */
   async reconcileRunFromSession(runId: string): Promise<RuntimeRunRecord | undefined> {
     this.assertOpen();
     const run = this.readRun(runId);
@@ -634,7 +592,6 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
     };
   }
 
-  /** 可见会话的最新运行；只读查询不修复或猜测失联进程的终态。 */
   latestSessionRuns(sessionIds: readonly string[]): Map<string, RuntimeRunRecord> {
     this.assertOpen();
     const rows = this.database.prepare(`SELECT run.* FROM json_each(?) AS wanted
@@ -665,7 +622,6 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
     this.database.close();
   }
 
-  /** 将变化过的 JSONL 事实幂等投影到 authority，修复进程崩溃留下的缺口。 */
   private async reconcileSessionProjections(): Promise<void> {
     const sessions = await listSessionFilePaths(this.persistenceRoot);
     for (const filePath of sessions) {
@@ -674,8 +630,6 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
       try {
         before = await fs.stat(filePath);
       } catch {
-        // 列目录到解析之间文件可能已被并发清理（草稿回收/删除会话）；
-        // 修复扫描跳过它即可，不能让单个消失的会话阻断 authority open。
         continue;
       }
       const fileSize = before.size;
@@ -701,26 +655,21 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
         contentHash = read.contentHash;
         prefixHash = read.prefixHash;
       } catch {
-        // 损坏的日志尾部仍交给 session 恢复逻辑处理；authority 不凭损坏数据伪造事实。
         continue;
       }
       try {
         validateRuntimeEventStream(events);
       } catch {
-        // runtime metadata 损坏时不把 SQLite projection 当成新的事实来源；
-        // session 恢复路径会报告更具体的顺序/重复 ID 错误。
         continue;
       }
       let after: Awaited<ReturnType<typeof fs.stat>>;
       try {
         after = await fs.stat(filePath);
       } catch {
-        // 读事件期间文件被并发删除时不记录水位；下次 open 会再次完成投影。
         continue;
       }
       if (after.size !== fileSize || after.mtimeMs !== before.mtimeMs
         || after.ctimeMs !== before.ctimeMs || after.dev !== before.dev || after.ino !== before.ino) {
-        // 读事件期间文件发生变化时不记录水位；下次 open 再核对。
         continue;
       }
       const previousCount = Number(backfill?.event_count);
@@ -1035,7 +984,6 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
           );
         `);
         this.createSessionGoalSchema();
-        // Keep initial schema and index creation atomic without a second write transaction.
         if (!this.hasTaskAttemptIndex()) {
           this.database.exec(`CREATE INDEX IF NOT EXISTS ${taskAttemptIndexName} ON task_attempts(task_run_id)`);
           if (!this.hasTaskAttemptIndex()) throw new Error(`Optional task-attempt index ${taskAttemptIndexName} was not created.`);
@@ -1045,7 +993,6 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
     }
   }
 
-  /** Optional physical optimization; schema-13 readers never require this index. */
   private ensureTaskAttemptIndex(): void {
     if (this.hasTaskAttemptIndex()) return;
     const timeout = toInteger(this.database.prepare("PRAGMA busy_timeout").get()?.timeout, "busy_timeout");
@@ -1065,8 +1012,6 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
         if (!this.hasTaskAttemptIndex()) throw new Error(`Optional task-attempt index ${taskAttemptIndexName} was not created.`);
       });
     } catch (error) {
-      // Only another writer winning BEGIN may defer this optional work to a later open.
-      // DDL, callback, commit, extended codes and required-migration errors stay fatal.
       const beginBusy = transactionRequested && !callbackStarted
         && error instanceof Error && "code" in error && error.code === "ERR_SQLITE_ERROR"
         && "errcode" in error && error.errcode === 5;
@@ -1076,12 +1021,10 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
       this.database.exec(`PRAGMA busy_timeout = ${String(timeout)}`);
     } catch (error) {
       if (!failed) throw error;
-      // open() closes this connection; preserve the primary error if restoration also fails.
     }
     if (failed) throw failure;
   }
 
-  /** Reading a valid existing index must not acquire a write lock. */
   private hasTaskAttemptIndex(): boolean {
     const object = this.database.prepare("SELECT type, tbl_name FROM sqlite_schema WHERE name = ? COLLATE NOCASE").get(taskAttemptIndexName);
     if (!object) return false;
@@ -1161,7 +1104,6 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
       if (!payloadMatches) {
         const saved = current.payload;
         const incoming = input.payload;
-        // 只报告固定的字段名称；消息、工具参数和元数据值不能进入启动诊断。
         const payloadFields = saved && incoming && typeof saved === "object" && typeof incoming === "object"
           ? ["type", "content", "message", "messageId", "parentMessageId", "slotId", "runtime", "metadata"]
             .filter((field) => json((saved as Record<string, unknown>)[field]) !== json((incoming as Record<string, unknown>)[field]))
@@ -1273,9 +1215,7 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
     } catch (error) {
       try {
         this.database.exec("ROLLBACK");
-      } catch {
-        // 保留原始失败；SQLite 连接后续会在 Host 关闭时释放。
-      }
+      } catch {}
       throw error;
     }
   }
@@ -1336,7 +1276,6 @@ function assertTerminalEventMatchesRun(
 const terminalPayloadFields = ["stopReason", "finishReason", "steps", "output", "error", "projection"] as const;
 const terminalProjectionFields = ["status", "durationMs", "stopReason", "finishReason", "steps", "resumable", "blockedReason", "requiredAction", "error"] as const;
 
-/** Exactly the two known projection levels; this is not a merge policy for arbitrary payloads. */
 function enrichSessionTerminalPayload(event: RuntimeEvent, current: unknown, incoming: unknown): Record<string, unknown> {
   const previous = terminalRecord(current);
   const next = terminalRecord(incoming);
@@ -1346,8 +1285,6 @@ function enrichSessionTerminalPayload(event: RuntimeEvent, current: unknown, inc
     const previousProjection = previous.projection === undefined ? {} : terminalRecord(previous.projection);
     const nextProjection = terminalRecord(next.projection);
     if (!previousProjection || !nextProjection) throw new Error(`Runtime terminal event ${event.eventId} cannot clear its projection.`);
-    // Startup's exact canonical projection is provisional display metadata. Host
-    // may fill its normalized error/reason as well as zero-duration placeholders.
     const canonical = event.payload as Extract<SessionEvent, { type: "turn_status" }>;
     const recovering = json(current) === json(terminalPayloadFromSessionEvent(canonical));
     result.projection = enrichTerminalFields(previousProjection, nextProjection, terminalProjectionFields, "durationMs", recovering);
@@ -1443,7 +1380,6 @@ function json(value: unknown): string {
   return JSON.stringify(canonicalJsonValue(value === undefined ? null : value));
 }
 
-/** JSONL 写入器补上 time；运行事件的内容身份不包含写入时刻。 */
 function sessionPayloadJson(value: unknown): string {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return json(value);
   const payload = { ...(value as Record<string, unknown>) };

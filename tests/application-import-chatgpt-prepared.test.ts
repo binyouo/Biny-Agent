@@ -53,7 +53,6 @@ try {
   const sourcePath = path.join(homeDir, "conversations.json");
   await writeFile(sourcePath, raw, { mode: 0o600 });
   await chmod(sourcePath, 0o600);
-  // Observe only complete source parsing; keep the real parser/persistence paths intact.
   JSON.parse = ((input: string, reviver?: Parameters<typeof JSON.parse>[1]) => {
     if (input === raw) sourceParses++;
     return originalParse(input, reviver);

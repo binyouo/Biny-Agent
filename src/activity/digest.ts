@@ -1,4 +1,3 @@
-/** 近期 Activity 摘要：当前会话、今日统计和已分析会话，共用日报的时长计算。 */
 import type { ActivityHttpSessionRecord, ActivityStore } from "./store.js";
 import { buildActivitySummary } from "./summary.js";
 

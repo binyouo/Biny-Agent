@@ -1,4 +1,3 @@
-/** 普通粘贴文本只由 textarea 绘制，引用装饰才启用镜像层。 */
 import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";

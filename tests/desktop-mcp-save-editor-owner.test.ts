@@ -1,4 +1,3 @@
-/** Real MCP editor and detail-layer events; every desktop request is inert. */
 import assert from "node:assert/strict";
 import { after, test, type TestContext } from "node:test";
 import { JSDOM } from "jsdom";
@@ -17,7 +16,6 @@ for (const [name, value] of Object.entries({
   savedGlobals.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
   Object.defineProperty(globalThis, name, { configurable: true, value });
 }
-// React DOM must discover the DOM before installing its real input event handling.
 const { createRoot } = await import("react-dom/client");
 const { McpServersView } = await import("../src/desktop/renderer/src/components/McpServersView.js");
 const { SettingsDetailHostContext } = await import("../src/desktop/renderer/src/components/settings/SettingsDetailHostContext.js");
@@ -118,7 +116,6 @@ async function fixture(t: TestContext, overrides: Partial<Pick<DesktopApi, "mcpU
   return { notices, capabilities, click, fill, field, close, unmount, render };
 }
 
-
 async function savingFixture(t: TestContext) {
   const committed = structuredClone(snapshot);
   let snapshotReads = 0;
@@ -185,7 +182,6 @@ for (const destination of ["B", "same-editor", "draft-ABA", "project", "project-
     if (destination === "unmounted") { assert.equal(document.querySelector(".biny-mcp-dialog"), null); return; }
     if (destination === "host-hidden") await h.render();
     assert.equal(h.field("命令").value, destination === "draft-ABA" ? "saved-A" : "new-user-draft", "Newly accepted input remains visible");
-    // Busy ownership ends even though the old editor's presentation was retired.
     if (destination === "B" || destination === "same-editor") {
       await h.click("保存");
       assert.equal(h.saves[1]!.draft.command, "new-user-draft");

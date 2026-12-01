@@ -1,5 +1,3 @@
-/** Inert real-component audit. Chromium150 resume state is delayed; suspend state is synchronous.
- * No audio output, real device, network, provider, private media, or application IPC is used. */
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import React from "react";
@@ -41,8 +39,6 @@ function fixture(t: TestContext, initialState: AudioState = "running", reducedMo
       this.resumed++;
       if (this.state === "closed") return Promise.reject(new dom.window.DOMException("Closed", "InvalidStateError"));
       if (this.state === "running") return Promise.resolve();
-      // Chromium150 starts rendering but waits for its render-thread callback
-      // before updating observable ContextState or resolving resume promises.
       this.rendering = true;
       const promise = new Promise<void>((resolve, reject) => this.resumeResolvers.push({ resolve, reject }));
       if (!holdResume) setImmediate(() => this.finishResume());
@@ -117,8 +113,6 @@ function fixture(t: TestContext, initialState: AudioState = "running", reducedMo
   };
   const holdPlay = () => {
     const current = document.querySelector<HTMLMediaElement>("audio, video"); assert.ok(current);
-    // After metadata a rebuffer/seek may leave only current data. Such a play()
-    // queues play/waiting but does not already queue promise success.
     Object.defineProperty(current, "readyState", { configurable: true, value: 2 });
     let resolve!: () => void;
     let reject!: (error: Error) => void;
@@ -145,8 +139,6 @@ function fixture(t: TestContext, initialState: AudioState = "running", reducedMo
       fail: (code = 3) => {
         Object.defineProperty(element, "error", { configurable: true, value: { code, message: "Native media failure" } });
         element.dispatchEvent(new dom.window.Event("error"));
-        // The real onError handler calls pause(), which queues pause and then
-        // AbortError rejection of this still-pending native play promise.
       }
     };
   };

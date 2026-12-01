@@ -16,7 +16,6 @@ export function SessionDeleteButton({ title, onDelete }: { title: string; onDele
     onClick={event => {
       event.stopPropagation();
       if (confirming) {
-        // 忽略系统双击序列的第二次点击，防止一次误双击直接删掉会话。
         if (event.detail >= 2) return;
         cancel();
         onDelete();

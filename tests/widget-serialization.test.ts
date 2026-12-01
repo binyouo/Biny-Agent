@@ -8,7 +8,6 @@ import { JSDOM } from "jsdom";
 import ts from "typescript";
 import { createWidgetDocument } from "../src/widgets/document.js";
 
-// Parse the saved bootstrap without executing the document or the widget's HTML.
 function readInitialHtml(document: string): string {
   const dom = new JSDOM(document);
   try {

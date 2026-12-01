@@ -1,8 +1,3 @@
-/**
- * 桌面端视觉层。
- *
- * 配色由 theme.css 提供；此处维护产品外壳、侧栏和输入区的布局与控件状态。
- */
 .chat-widget { width: 100%; margin: 8px 0; }
 .chat-widget > iframe { display: block; width: 100%; border: 0; background: transparent; }
 .chat-widget-actions { display: flex; align-items: center; gap: 8px; color: var(--biny-text-secondary); font-size: 12px; }
@@ -22,7 +17,6 @@
 }
 
 :root {
-  /* 扩展、发现和 MCP 页面共用这组节奏，避免每个卡片自行拼接间距。 */
   --biny-space-2: 8px;
   --biny-space-3: 12px;
   --biny-space-4: 16px;
@@ -61,7 +55,6 @@
   height: 100%;
   overflow: hidden;
   border-radius: var(--biny-radius-window);
-  /* backplate：窗口最底层的底板，侧栏卡与主区 plate 都浮在它上面。 */
   background: var(--biny-backplate);
   color: var(--biny-text);
   font-family: var(--font-sans);
@@ -70,7 +63,6 @@
 }
 
 .biny-app-shell {
-  /* 目标宽度同次更新，各布局元素同节奏插值；逐帧值不继承到文件与消息子树。 */
   --biny-sidebar-animated-flow-width: var(--biny-sidebar-flow-width, 0px);
   transition: --biny-sidebar-animated-flow-width var(--biny-sidebar-transition);
   display: flex;
@@ -84,9 +76,6 @@
   background: var(--biny-backplate);
 }
 
-/* 首屏直接保留聊天布局与底色，仅将真实内容分区淡入，不插入独立加载页。
-   数据就绪后每区淡入 300ms，相邻区错开 350ms；输入区收尾后移除启动标记，
-   后续换会话不重播。非聊天页面由主区收尾，避免没有输入区时无法清理。 */
 .biny-root[data-startup="loading"] :is(
   .biny-sidebar-block,
   .biny-chat-toolbar,
@@ -139,23 +128,16 @@
   }
 }
 
-/* 左右分隔条拖拽时直接跟手，松开后再恢复统一的流宽度动画；拖拽过程中也不能选中正文。 */
 .desktop-root.biny-root[data-inspector-resizing="true"],
 .desktop-root.biny-root[data-sidebar-resizing="true"] {
   user-select: none;
 }
 
-/* peek 抽屉已经离屏，交换回普通 collapsed 流布局时必须跳过第二段宽度动画。 */
 .desktop-root.biny-root:is([data-inspector-resizing="true"], [data-sidebar-resizing="true"], [data-sidebar-transition="peek-exited"])
   :is(.biny-app-shell, .biny-sidebar-pin-spacer, .biny-sidebar, .biny-sidebar-topbar-floating, .biny-chat-toolbar) {
   transition: none;
 }
 
-/*
- * 侧栏块和聊天主区是两个独立的 flex sibling。DOM 仍把主区放在前面，
- * 让 floating chrome 位于主区顶部 chrome 之后；order 只负责恢复视觉上的左侧布局。
- * pin spacer 与 aside 共用这个块，固定 peek 切回流内时不会再产生两套布局边界。
- */
 .biny-sidebar-block {
   display: flex;
   min-width: 0;
@@ -166,7 +148,6 @@
   overflow: visible;
 }
 
-/* 三栏由同一个 flex 容器管理；正文使用独立表面色，顶部通高到窗口上缘。 */
 .biny-content-shell {
   order: 0;
   min-width: 0;
@@ -197,14 +178,12 @@
   will-change: transform, opacity;
 }
 
-/* dock 内容体铺满：终端与文件面板依赖这里撑满高度（旧 desktop-v2 直连子选择器已随重构移除）。 */
 .biny-inspector-view-content > .terminal-view,
 .biny-inspector-view-content > .file-preview-panel {
   width: 100%;
   height: 100%;
 }
 
-/* 拖拽把手贴在 dock 左缘内侧（wrap overflow:hidden 会裁掉伸出部分，热区必须完全落在内）。 */
 .desktop-inspector-resizer {
   position: absolute;
   z-index: 3;
@@ -228,7 +207,6 @@
   transition: background-color 140ms ease;
 }
 
-/* 拖拽热区中央的 grip 圆点：hover 才浮现，提示这条边可以拖。 */
 .desktop-inspector-resizer::before {
   content: "";
   position: absolute;
@@ -276,7 +254,6 @@
   transition: none;
 }
 
-/* dock 头部：tab 行与关闭按钮合并成一行，头部即拖动区。 */
 .biny-root .desktop-inspector-header {
   display: flex;
   min-height: 38px;
@@ -317,7 +294,6 @@
   color: var(--biny-text);
 }
 
-/* 工具栏与右缘提示条共享定位，面板打开后一起让出交互区域。 */
 .biny-inspector-rail-zone {
   position: fixed;
   z-index: 103;
@@ -329,7 +305,6 @@
   app-region: no-drag;
 }
 
-/* 展开时右侧留白也接收悬停，鼠标从提示条移到按钮不会穿过空隙。 */
 .biny-inspector-rail-zone:has(.biny-inspector-rail.is-visible:not(.is-collapsed)) { pointer-events: auto; }
 
 .biny-inspector-rail {
@@ -446,7 +421,6 @@
   color: var(--biny-accent);
 }
 
-/* dock 头部的横向 tab 行：占满头部剩余宽度，窄面板时 tab 收成纯图标。 */
 .biny-inspector-tabs {
   display: flex;
   min-width: 0;
@@ -499,7 +473,6 @@
   color: var(--biny-accent);
 }
 
-/* tab/rail 徽标：变更文件数（tab 上跟在标签后，rail 上挂在按钮右上角）。 */
 .biny-inspector-badge {
   display: inline-grid;
   min-width: 16px;
@@ -541,7 +514,6 @@
   overflow: hidden;
 }
 
-/* 会话文件列表：名称优先、路径次级，颜色只提示操作与差异。 */
 .biny-session-changes {
   display: flex;
   width: 100%;
@@ -596,7 +568,6 @@
   border-top: 1px solid color-mix(in srgb, var(--biny-border) 45%, transparent);
 }
 
-/* 屏外已展开详情跳过布局与绘制；详情节点仍由分批展示限制。 */
 .biny-session-change.is-open .biny-session-change-body {
   content-visibility: auto;
   contain-intrinsic-size: auto 320px;
@@ -705,7 +676,6 @@
   color: var(--biny-text-secondary);
 }
 
-/* 继续读取差异与切换上下文共用详情操作样式。 */
 .biny-session-change-body > .expand-output {
   display: block;
   width: 100%;
@@ -834,9 +804,6 @@
   }
 }
 
-/* Inspector 留在三栏 flex 流中，宽度一次更新，表面使用淡入和短距离位移。 */
-
-/* Peek 固定展开时先由这个流内占位条推动主区，避免 fixed 侧栏切回流布局时发生二次回弹。 */
 .biny-sidebar-pin-spacer {
   --biny-sidebar-animated-flow-width: var(--biny-sidebar-flow-width, 0px);
   transition: --biny-sidebar-animated-flow-width var(--biny-sidebar-transition);
@@ -851,13 +818,11 @@
   flex-basis: 0;
 }
 
-/* pinning 时占位条跟随共享流宽度；结束时瞬间交给普通流中的 aside。 */
 .biny-root[data-sidebar-transition="pinning"] .biny-sidebar-pin-spacer[data-active="true"] {
   width: var(--biny-sidebar-animated-flow-width);
   flex-basis: var(--biny-sidebar-animated-flow-width);
 }
 
-/* 收起后只在窗口左缘保留一个很窄的 hover 命中区，不遮住主区正常交互。 */
 .biny-sidebar-peek-trigger {
   position: fixed;
   z-index: 90;
@@ -871,7 +836,6 @@
 }
 
 .biny-sidebar.is-peek-overlay {
-  /* 预览由外壳整体平移，不再同时从零宽裁切；固定后才把轨道交给主布局。 */
   width: var(--biny-sidebar-content-width);
   position: fixed;
   z-index: 90;
@@ -879,14 +843,12 @@
   bottom: 0;
   left: 0;
   box-sizing: border-box;
-  /* 阴影只由内层卡片提供；固定到流内时外壳不应增减一圈黑边。 */
   box-shadow: none;
   transform: translateX(0);
   transition: transform var(--biny-sidebar-content-fade-duration) cubic-bezier(0.4, 0, 0.2, 1), opacity var(--biny-sidebar-content-fade-duration) cubic-bezier(0.4, 0, 0.2, 1);
   will-change: transform, opacity;
 }
 
-/* Biny 的 peek 入场不是挂载后瞬间出现，而是用 ease-out 的滑入 keyframe 先从屏外进入。 */
 @keyframes biny-sidebar-peek-in {
   from {
     opacity: 0;
@@ -898,7 +860,6 @@
   }
 }
 
-/* 固定预览时保留同名动画，滑入中途点击也不会跳到终点。 */
 .biny-sidebar.is-peek-peeking,
 .biny-sidebar.is-peek-pinning {
   animation: biny-sidebar-peek-in var(--biny-sidebar-content-fade-duration) cubic-bezier(0.22, 1, 0.36, 1) both;
@@ -916,7 +877,6 @@
   min-height: 0;
   flex: 1 1 0;
   background: var(--biny-surface);
-  /* 内容区默认不可拖动；窗口拖动只由顶部 chrome 的明确区域提供，避免新增控件漏标 no-drag 后失去点击。 */
   -webkit-app-region: no-drag;
   app-region: no-drag;
 }
@@ -924,7 +884,6 @@
 .biny-sidebar {
   --biny-sidebar-animated-visual-width: var(--biny-sidebar-visual-width, 0px);
   transition: --biny-sidebar-animated-visual-width var(--biny-sidebar-transition);
-  /* 左栏所有“指向后出现操作”的反馈共用同一节奏，避免项目和会话行各自抢拍。 */
   --biny-sidebar-hover-duration: 120ms;
   --biny-sidebar-row-duration: 160ms;
   --biny-sidebar-hover-ease: cubic-bezier(0.2, 0, 0, 1);
@@ -935,7 +894,6 @@
   height: 100%;
   flex: 0 0 auto;
   flex-direction: column;
-  /* 卡片保持原宽度，外壳与主区同步推开并裁切，内容不横向滑动或挤压重排。 */
   box-sizing: border-box;
   width: var(--biny-sidebar-animated-visual-width);
   padding: 10px 0;
@@ -943,7 +901,6 @@
   color: var(--biny-text);
 }
 
-/* 拖拽把手落在 aside 右侧 10px 缝隙内，不遮住卡片内容；顶部让开窗口拖动区。 */
 .biny-sidebar-resizer {
   position: absolute;
   z-index: 3;
@@ -992,10 +949,8 @@
   border: 1px solid var(--biny-sidebar-border);
   border-radius: 16px;
   background: var(--biny-sidebar-surface);
-  /* 浮起感靠更深的软投影而不是描边；浅色主题保持原有轻投影。 */
   box-shadow: 0 8px 28px -10px var(--biny-shadow-sidebar);
   margin-inline: 10px;
-  /* 保持独立合成层，开合只改变透明度，避免末尾位移归零时重新合成造成闪边。 */
   transform: translateZ(0);
   backface-visibility: hidden;
   will-change: opacity;
@@ -1003,7 +958,6 @@
 }
 
 .biny-sidebar.is-peek-overlay .biny-sidebar-card {
-  /* 预览的短程显隐由外壳承担，不能再叠加普通展开的 500ms 淡入。 */
   transition: none;
 }
 
@@ -1014,7 +968,6 @@
 
 .biny-sidebar-body,
 .biny-sidebar-footer {
-  /* 内容盒宽扣除卡片两侧缝隙；收缩动画期间仍由共享宽度变量驱动。 */
   box-sizing: border-box;
   width: max(0px, calc(var(--biny-sidebar-content-width) - 20px));
   -webkit-app-region: no-drag;
@@ -1026,7 +979,6 @@
 .biny-sidebar.is-hidden .biny-sidebar-footer {
   visibility: hidden;
   pointer-events: none;
-  /* 只在卡片淡出结束后隐藏内容，避免父子透明度相乘使文字过早消失。 */
   transition: visibility 0s linear 500ms;
 }
 
@@ -1035,14 +987,10 @@
   height: calc(var(--biny-titlebar-height) - 11px);
   min-height: calc(var(--biny-titlebar-height) - 11px);
   flex: 0 0 calc(var(--biny-titlebar-height) - 11px);
-  /* 顶栏、底栏与卡片外框共用线色，浅深主题下保持一致的边界深度。 */
   border-bottom: 1px solid var(--biny-sidebar-border);
   background: color-mix(in srgb, var(--biny-surface-elevated) 22%, transparent);
 }
 
-/* 内联会话搜索已移除：搜索统一走顶栏按钮的全局搜索浮层。 */
-
-/* 顶部按钮命中层只负责拖拽和交互，底色分别由侧栏卡与聊天工具栏提供。 */
 .biny-sidebar-topbar-floating {
   --biny-sidebar-animated-visual-width: var(--biny-sidebar-visual-width, 0px);
   transition: --biny-sidebar-animated-visual-width var(--biny-sidebar-transition);
@@ -1052,17 +1000,12 @@
   left: 0;
   box-sizing: border-box;
   display: block;
-  /*
-   * 外层与标题左边界使用同一个带下限的宽度；收起后仍为窗口按钮和操作按钮保留空间。
-   * 不让 fixed 命中层归零，避免按钮溢出到标题和原生窗口控制区。
-   */
   width: max(var(--biny-sidebar-chrome-width), var(--biny-sidebar-animated-visual-width));
   height: var(--biny-titlebar-height);
   min-height: var(--biny-titlebar-height);
   padding: 0;
   overflow: visible;
   background: transparent;
-  /* 外层覆盖的只是侧栏当前视觉区域；按钮子层单独接管实际命中，空白处用于拖动窗口。 */
   pointer-events: auto;
   -webkit-app-region: drag;
   app-region: drag;
@@ -1072,7 +1015,6 @@
 .biny-sidebar-topbar-hit-layer {
   display: flex;
   box-sizing: border-box;
-  /* 安全宽度由外层统一保证，按钮始终贴在它的右缘。 */
   width: 100%;
   height: 100%;
   align-items: center;
@@ -1090,7 +1032,6 @@
   app-region: no-drag;
 }
 
-/* 浮层沿用组件库的 Escape 和锚点定位，短提示保持紧凑排版。 */
 .astryx-tooltip {
   border: 1px solid var(--biny-border-strong);
   border-radius: var(--biny-radius-control);
@@ -1106,13 +1047,11 @@
   padding: 5px 8px;
 }
 
-/* 容量面板有自己的内容宽度，不能沿用短提示的 240px 上限。 */
 .astryx-tooltip:has(.context-usage-tip) > div {
   max-width: none;
   padding: 0;
 }
 
-/* Composer 的所有动作按钮都明确脱离 Electron drag region。 */
 .biny-composer-action,
 .biny-send-button-anchor {
   -webkit-app-region: no-drag;
@@ -1146,7 +1085,6 @@
   color: var(--biny-text);
 }
 
-/* 菜单已打开的按钮保持选中底色，hover 不再把它盖回浅灰。 */
 .biny-composer-action[data-active="true"] {
   background: var(--biny-accent-soft);
   color: var(--biny-accent);
@@ -1193,7 +1131,6 @@
 .biny-model-pill:focus-visible,
 .biny-memory-toggle:focus-visible {
   outline: 1px solid var(--biny-focus);
-  /* 轮廓留在命中区内，避免输入栏和侧栏的 overflow 裁掉边缘。 */
   outline-offset: -2px;
 }
 
@@ -1202,18 +1139,14 @@
   flex: 1 1 auto;
   overflow: auto;
   scrollbar-width: thin;
-  /* 顶栏分割线下留一点呼吸空间，列表不顶着线排。 */
   padding-top: 6px;
 }
 
 .biny-sidebar-scroll {
   min-height: 100%;
-  /* 一级导航和底部设置项共用 16px 内容起点；会话列表的额外缩进保留树形层级。 */
-  /* 顶部留白让一级导航与顶栏分割线脱开：首个分区总间距 ≈ 16px，与分区间节奏一致。 */
   padding: 8px 0 12px;
 }
 
-/* 侧栏主体可能位于窗口拖拽区之下；可交互节点统一明确接管命中。 */
 .biny-sidebar-section-trigger,
 .biny-sidebar-section-action,
 .biny-project-row,
@@ -1369,12 +1302,10 @@
   display: none;
 }
 
-/* 左侧项目树：段标题、项目文件夹和其下会话共用同一条文字对齐线。 */
 .biny-sidebar-section {
   margin-top: 16px;
 }
 
-/* 首个分区贴近顶栏分割线，只留少量呼吸空间；其余分区之间仍保持 16px。 */
 .biny-sidebar-section:first-child {
   margin-top: 8px;
 }
@@ -1475,9 +1406,6 @@
   background: var(--biny-surface-hover);
 }
 
-/* 高度折叠容器（chat 行折叠与侧栏分区/项目/子会话树共用）。
-   时序：高度 240ms cubic-bezier(0.22,1,0.36,1)，
-   透明度 180ms；内容做 ±2px 纵向位移，展开有「落定」手感。 */
 .biny-collapse {
   display: grid;
   grid-template-rows: 0fr;
@@ -1506,8 +1434,6 @@
   transform: translateY(0);
 }
 
-/* 侧栏分区（置顶/项目/对话）的折叠与 biny-collapse 同一套时序；
-   内容常驻挂载，仅靠 grid-template-rows 收放。 */
 .biny-sidebar-section-content {
   display: grid;
   grid-template-rows: 0fr;
@@ -1670,7 +1596,6 @@
   background: var(--biny-surface-hover);
 }
 
-/* 这些图标按钮跨越不同的布局父级，显式固定基础控制样式，避免主题/浏览器默认样式改变其颜色。 */
 .biny-chrome-button,
 .biny-sidebar-section-action,
 .biny-project-row-action {
@@ -1688,12 +1613,10 @@
 }
 
 .biny-sidebar-session-list {
-  /* 流动高亮是列表内的绝对定位元素，容器即定位上下文。 */
   position: relative;
   display: flex;
   flex-direction: column;
   gap: 2px;
-  /* 展开箭头占 16px、行内边距占 8px，列表本身只需补齐项目行的 16px 图标内边距。 */
   padding: 2px 8px 2px 16px;
 }
 
@@ -1701,9 +1624,6 @@
   padding-left: 16px;
 }
 
-/* 子会话树的收放容器把原本并列的行包进一层。容器两侧 margin -1px 抵消父级
-   flex gap 的一半，内容上下 padding 1px 补回：收起（高度 0）时与相邻行恰为一个
-   2px gap，展开时父子行距与原并列布局完全一致。 */
 .biny-sidebar-session-list > .biny-collapse {
   margin: -1px 0;
 }
@@ -1715,9 +1635,6 @@
   padding: 1px 0;
 }
 
-/* Fluid Functionalism 流动高亮：一份绝对定位填充在行矩形之间做弹簧位移。
-   悬停底色（原 .biny-sidebar-session-tree-row:hover）由它接管，行内容浮在
-   其上（见各行 z-index）；颜色与被替换的悬停底色同用 --biny-surface-hover。 */
 .biny-fluid-hover-highlight {
   position: absolute;
   left: 0;
@@ -1734,14 +1651,10 @@
   border-radius: 7px;
 }
 
-/* 点亮行的标题做一点字重上浮；系统字体为可变字体时平滑过渡。 */
 .biny-sidebar-session-tree-row[data-fluid-hover-active] .biny-sidebar-session-title {
   font-weight: 600;
 }
 
-/* 整行高亮（参考 DSH 会话列表）：选中底色覆盖到展开箭头的整行宽度，
-   而不是只盖在标题 pill 上，避免选中区域看起来短一截。悬停底色由
-   流动高亮绘制，这里只保留键盘聚焦态。 */
 .biny-sidebar-session-tree-row {
   position: relative;
   display: flex;
@@ -1827,7 +1740,6 @@
   border: 0;
   border-radius: 8px;
   background: transparent;
-  /* 普通会话退一档，主色留给当前会话和悬停目标。 */
   color: var(--biny-text-secondary);
   font: inherit;
   font-size: 12.5px;
@@ -1835,7 +1747,6 @@
   cursor: pointer;
 }
 
-/* 第一行保持原单行布局：状态点 + 标题 + 右侧时间/状态。 */
 .biny-sidebar-session-line {
   display: flex;
   min-width: 0;
@@ -1866,7 +1777,6 @@
   background: var(--biny-accent);
 }
 
-/* 置顶会话行左侧的图钉标记。 */
 .biny-sidebar-session-pin {
   display: inline-flex;
   flex: 0 0 auto;
@@ -1892,7 +1802,6 @@
   font-weight: 600;
 }
 
-/* 运行中指示器：盲文点阵 spinner，等宽字体保证帧切换时宽度稳定。 */
 .biny-working-indicator {
   flex: 0 0 auto;
   color: var(--biny-text-tertiary);
@@ -1924,7 +1833,6 @@
   align-items: center;
   width: calc(100% - 24px);
   min-height: 28px;
-  /* 与会话行同构：文字与会话标题对齐（16 列表缩进 + 16 箭头列 + 8 行内边距）。 */
   margin: 0 8px 2px 16px;
   padding: 0 8px 0 24px;
   border: 0;
@@ -1937,7 +1845,6 @@
   cursor: pointer;
 }
 
-/* 列表内的“显示更多”（加载子会话）已在列表缩进内，与子会话标题同列。 */
 .biny-sidebar-session-list .biny-sidebar-session-expand {
   margin: 0;
   width: 100%;
@@ -1962,7 +1869,6 @@
 
 .biny-sidebar-menu {
   position: fixed;
-  /* 菜单必须盖住侧栏分隔线，否则浮层中间会出现一条不可见但可见的切线。 */
   z-index: 130;
   width: calc(248px * var(--font-scale, 1));
   max-width: calc(100vw - 16px);
@@ -2096,8 +2002,6 @@
   color: var(--biny-text-tertiary);
 }
 
-/* 项目/分支菜单：搜索在顶、列表居中、操作在底；行内只有图标、名称、弱化路径与选中勾，
-   不用粗体或整行底色强调当前项。 */
 .biny-workspace-context-menu {
   width: min(300px, calc(100vw - 16px));
   max-width: calc(100vw - 16px);
@@ -2324,13 +2228,11 @@
   justify-content: flex-end;
 }
 
-/* 输入区保留紧凑视觉，独立图标按钮统一使用 32px 命中区。 */
 .biny-composer .biny-composer-add {
   width: 32px;
   height: 32px;
 }
 
-/* astryx 壳层在 sendActions 与发送按钮之间只给 4px 间距，补齐到底栏统一的 8px。 */
 .biny-composer-footer-end + .biny-send-button-anchor {
   margin-left: 4px;
 }
@@ -2346,15 +2248,12 @@
   background: transparent;
   color: var(--biny-text-secondary);
   font: inherit;
-  /* 跟随应用字号，与选择菜单内的文字保持一致；line-height:1 收紧文字行盒，
-     让 flex 居中作用于字形本身，否则文字会比旁边的 chevron 视觉上略高。 */
   font-size: calc(13px * var(--font-scale));
   line-height: 1;
   white-space: nowrap;
   cursor: pointer;
 }
 
-/* 记忆状态由图标和颜色表达，开关保留 32px 命中区。 */
 .biny-memory-toggle {
   display: inline-flex;
   align-items: center;
@@ -2367,7 +2266,6 @@
   color: var(--biny-text-secondary);
 }
 
-/* 开启态把整条图标点亮为焦点色；关闭态由图标上的斜线表达。 */
 .biny-memory-toggle[data-memory-enabled="true"] {
   color: color-mix(in srgb, var(--biny-focus) 70%, var(--biny-text-secondary));
 }
@@ -2397,7 +2295,6 @@
   background: var(--biny-surface-hover);
 }
 
-/* 能力 pill 上的显式选择数量；auto / all 模式不渲染。 */
 .biny-capabilities-pill {
   min-width: 32px;
   justify-content: center;
@@ -2411,10 +2308,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/*
- * 能力菜单采用分区结构——
- * 类型与搜索 → 选择方式 → 分组列表 → MCP 服务器。
- */
 .biny-composer-popover.capabilities-menu {
   width: min(356px, calc(100vw - 16px));
   padding: 0;
@@ -2428,7 +2321,6 @@
   flex-direction: column;
 }
 
-/* 选择方式使用等宽控件，只强调当前值，避免三个不同按钮样式争抢注意力。 */
 .capabilities-modes {
   padding: 0 12px 10px;
   border-bottom: 1px solid var(--biny-border);
@@ -2459,10 +2351,6 @@
   background: var(--surface-hover);
 }
 
-/*
- * 能力菜单的选中强调走黑白反转：选中 = 实底（深色主题近白、浅色主题近黑）+ 反色前景，
- * 不用彩色 accent。语义状态（MCP 连接点、警告文案）仍保留绿/红/琥珀。
- */
 .capability-mode-button[aria-pressed="true"] {
   border-color: transparent;
   background: var(--text);
@@ -2480,7 +2368,6 @@
   color: var(--biny-warning);
 }
 
-/* 只有列表滚动，短窗口仍能看见搜索和底部操作；不遮盖最后一行。 */
 .capabilities-scroll {
   min-height: 80px;
   max-height: 280px;
@@ -2543,8 +2430,6 @@
   color: var(--biny-text);
 }
 
-/* 列表行：复选框 + 名称/描述；勾选态只落在复选框上，行本身只保留 hover 反馈。
-   position: relative 让行内容浮在流动悬停高亮之上（高亮是绝对定位元素）。 */
 .capability-row {
   position: relative;
   display: grid;
@@ -2562,9 +2447,6 @@
   cursor: pointer;
 }
 
-/* 悬停底色由流动高亮绘制（见 capabilities-scroll 容器）。 */
-
-/* 复选框同时供列表行与 MCP 服务器行使用；button 形态才有 hover 反馈。 */
 span.capability-check,
 button.capability-check {
   display: grid;
@@ -2583,7 +2465,6 @@ button.capability-check {
   cursor: pointer;
 }
 
-/* 视觉保持 15px，命中区外扩到约 29px。 */
 button.capability-check::before {
   content: "";
   position: absolute;
@@ -2627,8 +2508,6 @@ button.capability-check[aria-checked="true"] {
   white-space: nowrap;
 }
 
-/* MCP 服务器折叠区：头部整行切换展开，右侧刷新/设置不参与折叠点击。 */
-/* 能力加载占用原有图标位置，详细状态留在弹层内，避免输入区随连接状态增高。 */
 .capabilities-trigger-icon {
   position: relative;
   display: inline-flex;
@@ -2638,7 +2517,6 @@ button.capability-check[aria-checked="true"] {
   justify-content: center;
 }
 
-/* 部分能力不可用只是提示，用中性弱色小点，详情在悬停提示与菜单里，不用告警色抢视线。 */
 .capabilities-status-dot {
   position: absolute;
   top: -1px;
@@ -2898,7 +2776,6 @@ button.capability-check[aria-checked="true"] {
   color: var(--biny-text);
 }
 
-/* 搜索与类型放在列表上方，打开后即可输入。 */
 .capabilities-search {
   display: flex;
   flex: none;
@@ -2960,7 +2837,6 @@ button.capability-check[aria-checked="true"] {
   color: var(--biny-text);
 }
 
-/* 当前类型以下划线标识，不额外套卡片。 */
 .capabilities-tab.is-selected::after {
   content: "";
   position: absolute;
@@ -3119,7 +2995,6 @@ button.capability-check[aria-checked="true"] {
   white-space: nowrap;
 }
 
-/* 草稿与历史共用同一附件视觉，长文件名不挤压移除入口。 */
 .attachment-card-wrap { min-width: 0; max-width: 100%; }
 .attachment-card {
   display: flex; align-items: center; width: 240px; max-width: 100%;
@@ -3139,7 +3014,6 @@ button.capability-check[aria-checked="true"] {
 .attachment-card-remove { display: grid; place-items: center; width: 26px; height: 26px; flex: 0 0 26px; margin-right: 5px; border: 0; border-radius: 50%; background: transparent; color: var(--biny-text-secondary); cursor: pointer; }
 .attachment-card-remove:hover { background: var(--biny-surface-hover); color: var(--biny-text); }
 .attachment-card-error { display: block; max-width: 240px; overflow-wrap: anywhere; color: var(--biny-danger); }
-/* 焦点提示留在按钮内侧，避免被附件滚动容器裁切；键盘导航仍保留可见位置。 */
 .attachment-card button:focus, .attachment-image-dialog button:focus { outline: none; }
 .attachment-card button:focus-visible, .attachment-image-dialog button:focus-visible {
   outline: 1px solid var(--biny-text-secondary);
@@ -3234,20 +3108,17 @@ button.capability-check[aria-checked="true"] {
   left: auto;
 }
 
-/* 输入区由附件、原生文本框和底栏组成，外层与消息时间线保持同宽。 */
 .biny-composer-frame {
   position: relative;
   width: min(820px, calc(100% - 32px));
   margin-inline: auto;
 }
 
-/* 对话态的输入框与消息时间线共用同一条内容宽度，避免两边的留白逐渐漂移。 */
 .biny-chat-composer > .biny-composer-frame {
   width: 100%;
   max-width: none;
 }
 
-/* 编辑历史消息的横幅：输入框上方常驻，X 退出编辑态。 */
 .composer-edit-banner {
   display: flex;
   align-items: center;
@@ -3290,8 +3161,6 @@ button.capability-check[aria-checked="true"] {
   color: var(--biny-text);
 }
 
-/* 生成错误：输入框上方的一行红色粗体，整段折成单行并在末尾截断，后接展开箭头与关闭；
-   展开后同一段文字完整换行。失败不在消息流里展示，重试入口在消息操作条的「重新生成」。 */
 .biny-generation-error {
   display: flex;
   align-items: flex-start;
@@ -3404,7 +3273,6 @@ button.capability-check[aria-checked="true"] {
   opacity: 0.68;
 }
 
-/* 装饰层与原生文本等宽，既不接管键盘/选区，也不影响输入框的排版和撤销。 */
 .biny-prompt-surface { position: relative; isolation: isolate; overflow: hidden; }
 .biny-prompt-surface .biny-prompt-textarea { position: relative; z-index: 1; }
 .biny-prompt-surface .biny-prompt-textarea.has-decorations {
@@ -3539,7 +3407,6 @@ button.capability-check[aria-checked="true"] {
   padding: 0 8px 8px;
 }
 
-/* 左组允许收缩，长模型名不能把右侧发送按钮挤出输入框。 */
 .biny-prompt-toolbar > .biny-composer-footer-start {
   min-width: 0;
   flex: 1 1 auto;
@@ -3611,7 +3478,6 @@ button.capability-check[aria-checked="true"] {
 .biny-reference-row small { max-width: 48%; margin-left: auto; color: var(--biny-text-secondary); font-size: 12px; }
 .biny-reference-keys { margin-top: 4px; padding: 6px 9px 1px; border-top: 1px solid var(--biny-border-strong); color: var(--biny-text-secondary); font-size: 11px; }
 
-/* 紧凑命令行：命令名和参数提示保持一行，描述单独一行截断。 */
 .desktop-slash-option {
   display: flex;
   width: 100%;
@@ -3673,7 +3539,6 @@ button.capability-check[aria-checked="true"] {
   white-space: nowrap;
 }
 
-/* 技能行使用主题强调色，与普通命令区分。 */
 .desktop-slash-option.is-skill .desktop-slash-option-icon {
   color: var(--biny-focus);
 }
@@ -3703,7 +3568,6 @@ button.capability-check[aria-checked="true"] {
   color: var(--biny-text-tertiary);
 }
 
-/* 视觉保持 18px，命中区外扩到 28px。 */
 .biny-attachment-remove::before {
   content: "";
   position: absolute;
@@ -3776,7 +3640,6 @@ button.capability-check[aria-checked="true"] {
   app-region: no-drag;
 }
 
-/* 模型和思考菜单都从左侧 footer 控件向上展开，保持紧凑宽度。 */
 .biny-composer-popover.model-menu {
   width: 286px;
 }
@@ -3804,22 +3667,15 @@ button.capability-check[aria-checked="true"] {
   min-height: 0;
   flex: 1 1 auto;
   flex-direction: column;
-  /* 消息内容列两侧各留 24px，底部输入框独立设置边距。 */
   --biny-chat-content-width: calc(100% - 48px);
 }
 
-/* 聊天区右缘有常驻工具 rail（浮层），内容列在两侧对称让出它的宽度，
-   避免遮挡右对齐的用户消息；底部输入框无需为顶部工具栏让位。 */
 .biny-workspace-chat .biny-workspace-main {
   --biny-chat-content-width: calc(100% - 48px - 60px);
 }
 
-/* 顶栏在纵向布局中实际占位，承接窗口拖动和侧栏按钮；本身透明，
-   会话滚动层从窗口顶部开始，消息经顶栏下方的渐变模糊带淡出（见 .biny-chat-body）。 */
-
 .biny-chat-toolbar {
   position: relative;
-  /* 浮动侧栏按钮在本行背景上方接收点击。 */
   z-index: 80;
   flex-shrink: 0;
   box-sizing: border-box;
@@ -3831,8 +3687,6 @@ button.capability-check[aria-checked="true"] {
   padding-top: 10px;
   padding-right: var(--biny-chat-toolbar-inline-padding);
   padding-bottom: 0;
-  /* 主区已经被流宽度推开，只补足按钮簇/预览抽屉仍占据的部分。
-     与共享宽度逐帧计算，不再额外过渡 padding，避免标题滞后。 */
   padding-left: calc(var(--biny-chat-toolbar-inline-padding) + max(0px, max(var(--biny-sidebar-chrome-width), var(--biny-sidebar-animated-visual-width)) - var(--biny-sidebar-animated-flow-width)));
   background: transparent;
   --biny-sidebar-animated-visual-width: var(--biny-sidebar-visual-width, 0px);
@@ -3840,7 +3694,6 @@ button.capability-check[aria-checked="true"] {
   transition: --biny-sidebar-animated-visual-width var(--biny-sidebar-transition),
     --biny-sidebar-animated-flow-width var(--biny-sidebar-transition),
     opacity var(--biny-sidebar-content-fade);
-  /* 整条顶部默认用于拖动；右侧操作容器单独退出拖动区。 */
   -webkit-app-region: drag;
   app-region: drag;
 }
@@ -3856,8 +3709,6 @@ button.capability-check[aria-checked="true"] {
   app-region: drag;
 }
 
-/* 顶栏居中元信息：直接压在顶部软边缘的满强度区上，不画底色、描边或阴影。
-   会话名只在侧栏非展开态出现（展开时由侧栏选中行承担），元信息行常驻。 */
 .biny-chat-meta {
   display: flex;
   min-width: 0;
@@ -4022,7 +3873,6 @@ button.capability-check[aria-checked="true"] {
   font-size: 11px;
 }
 
-/* 标题字号字重对齐 usage popover header（13px/600）。 */
 .biny-runtime-panel-header strong {
   font-size: 13px;
   font-weight: 600;
@@ -4167,7 +4017,6 @@ button.capability-check[aria-checked="true"] {
   app-region: no-drag;
 }
 
-/* 文件树保持箭头槽位、目录/文件图标、名称三列对齐。 */
 .biny-root .file-browser-tree {
   border-right-color: var(--biny-border);
   background: var(--biny-surface-elevated);
@@ -4207,7 +4056,6 @@ button.capability-check[aria-checked="true"] {
 }
 .biny-root .file-browser-body.is-browser-only .file-browser-content { display: none; }
 
-/* 树与预览之间的分隔把手：贴在树右缘，hover 亮起（与 dock 把手同语言）。 */
 .file-browser-tree-resizer {
   position: relative;
   z-index: 3;
@@ -4233,7 +4081,6 @@ button.capability-check[aria-checked="true"] {
   background: var(--biny-control-active);
 }
 
-/* 拖树宽期间禁止选中文本，避免指针扫过预览区时高亮乱闪。 */
 .file-browser-body.is-resizing {
   user-select: none;
 }
@@ -4254,9 +4101,6 @@ button.capability-check[aria-checked="true"] {
 .biny-root .file-preview-meta-actions > button:hover:not(:disabled) { background: var(--biny-surface-hover); color: var(--biny-text); }
 .biny-root .file-preview-meta-actions > button:disabled { opacity: .35; cursor: default; }
 
-/* 代码预览横向滚动时行号 gutter 必须钉在窗格左缘：sticky 的活动范围是父容器，
-   所以让 .file-preview-body 撑到内容宽（而不是窗格宽），溢出发生在 body 层，
-   gutter 才有得钉；否则滚动超过 gutter 自身宽度后它会被推走，左边漏出代码尾。 */
 .biny-root .file-preview-body {
   width: max-content;
   min-width: 100%;
@@ -4306,18 +4150,12 @@ button.capability-check[aria-checked="true"] {
   overflow: hidden;
 }
 
-/* 会话滚动层上移到窗口顶部，消息可滚到透明顶栏下方。正文排在顶栏之后，
-   不能声明 no-drag，否则会挖掉顶栏的原生拖动区；顶栏层级更高，点击仍归顶栏。
-   限额提示条在场时滚动层不是首个子元素，保持原排布。 */
 .biny-workspace-main > .biny-chat-body:has(> .biny-chat-scroll:first-child) {
-  /* 顶部软边缘止于标题行下方，与标题行上方的 10px 留白（顶栏 padding-top）等距。 */
   --biny-chat-top-edge: calc(var(--biny-titlebar-height) + 10px);
   --biny-chat-bottom-edge: 28px;
   margin-top: calc(-1 * var(--biny-titlebar-height));
 }
 
-/* 两端软边缘：轻度模糊底层消息并叠一层底色，强度沿直线淡到 0，不画实色条或发丝线。
-   顶部满强度覆盖到顶栏元信息行下缘，正文不会从文字底下透出；底部在输入框上缘满强度。层级低于运行面板与顶栏。 */
 .biny-workspace-main > .biny-chat-body:has(> .biny-chat-scroll:first-child)::before,
 .biny-workspace-main > .biny-chat-body:has(> .biny-chat-scroll:first-child)::after {
   content: "";
@@ -4343,15 +4181,7 @@ button.capability-check[aria-checked="true"] {
   mask-image: linear-gradient(to top, black, transparent);
 }
 
-/* ---------------------------------------------------------------------------
-   hero 态：hero 内容 + 输入框收进同一条居中窄列，发送后输入框铺满并落回底部。
-   欢迎区最大宽度为 42rem = 672px；发送时输入框宽度与位置同步变化，
-   首发位移由工作区按真实几何补间，输入控件保持原尺寸比例。
-   注意不能用 justify-content:center —— 顶栏 toolbar 也是 .biny-workspace-main 的子元素，
-   那样会把顶栏一起推到中间。改用 auto margin 只把 body+composer 这一组居中。
-   --------------------------------------------------------------------------- */
 .biny-workspace-main.is-hero .biny-chat-body {
-  /* 收缩到 hero 内容高度，让输入框能贴到它下面 */
   flex: 0 0 auto;
   margin-top: auto;
 }
@@ -4368,7 +4198,6 @@ button.capability-check[aria-checked="true"] {
   padding-bottom: 24px;
 }
 
-/* 首页/欢迎态：body 整体居中，内容超高时仍可滚。 */
 .biny-chat-body.is-welcome {
   display: flex;
   overflow-y: auto;
@@ -4383,13 +4212,11 @@ button.capability-check[aria-checked="true"] {
   margin: 0;
   overflow-x: hidden;
   overflow-y: auto;
-  /* 顶栏已独立占位，此处只保留首条消息的间距。 */
   padding: 8px 0 32px;
   scrollbar-color: transparent transparent;
   scrollbar-width: thin;
 }
 
-/* 会话滚动层上移到顶栏下方时，首条消息仍落在顶栏下 8px；定位跳转避开两端软边缘。 */
 .biny-workspace-main > .biny-chat-body:has(> .biny-chat-scroll:first-child) > .biny-chat-scroll {
   padding-top: calc(var(--biny-titlebar-height) + 8px);
   scroll-padding-block: var(--biny-chat-top-edge) var(--biny-chat-bottom-edge);
@@ -4423,7 +4250,6 @@ button.capability-check[aria-checked="true"] {
   background-clip: padding-box;
 }
 
-/* 任务运行时，回到底部按钮的箭头替换为思考球。 */
 .biny-jump-bottom {
   position: absolute;
   bottom: 14px;
@@ -4477,7 +4303,6 @@ button.capability-check[aria-checked="true"] {
   margin-inline: auto;
 }
 
-/* 用户行保持整行宽度（操作条铺开、入场动画按行测量）；气泡宽度由 chat.css 管理。 */
 .biny-chat-scroll .user-message {
   width: 100%;
 }
@@ -4505,7 +4330,6 @@ button.capability-check[aria-checked="true"] {
   app-region: no-drag;
 }
 
-/* 待发送消息完整复用 Composer 上方的紧凑卡片布局。 */
 .biny-queued-messages {
   margin: 0 0 8px;
   overflow: hidden;
@@ -4886,7 +4710,6 @@ button.capability-check[aria-checked="true"] {
   .biny-activity-suggestions .suggestion-chip { opacity: 1; animation: none; transition: none; transform: none; }
 }
 
-/* 新会话欢迎内容与输入框共用居中轴线。 */
 .biny-hero {
   display: flex;
   height: 100%;
@@ -5207,7 +5030,6 @@ button.capability-check[aria-checked="true"] {
   }
 }
 
-/* Skill 导入与发现：沿用 CC Switch 的三段路径（已有、仓库、skills.sh），但保留 Biny 原有编辑器。 */
 .biny-skill-import-dialog {
   display: flex;
   flex-direction: column;
@@ -5482,7 +5304,6 @@ button.capability-check[aria-checked="true"] {
   line-height: 1.5;
 }
 
-/* MCP 管理页：沿用扩展页的密度，但把市场、已安装和配置编辑拆成清晰的工作区。 */
 .sr-only {
   position: absolute;
   width: 1px;
@@ -5723,15 +5544,10 @@ button.capability-check[aria-checked="true"] {
   font-size: 12px;
 }
 
-/* 参考 Codex app（Sonner top-center + --radius-full 9999px 药丸）：
-   全圆角、单行省略、双层细阴影；配色走主题 token，明暗自动翻转。 */
 .desktop-top-toast {
   position: fixed;
   top: 14px;
   left: 50%;
-  /* 必须压过设置页详情层（.model-dialog-backdrop 是 z-index 220）：
-     连接详情/新增连接层打开时 toast 若沉在底下，不仅看不到，× 按钮还会点穿到
-     遮罩上把详情层误关掉。 */
   z-index: 260;
   display: flex;
   align-items: center;
@@ -5754,13 +5570,11 @@ button.capability-check[aria-checked="true"] {
   animation: desktop-top-toast-out 0.18s ease-in forwards;
 }
 
-/* 图标保留琥珀色警告语义，文字和按钮走反色 */
 .desktop-top-toast > svg {
   flex: 0 0 auto;
   color: var(--biny-warning);
 }
 
-/* 单行省略，完整文案挂在 title 提示上 */
 .desktop-top-toast-message {
   min-width: 0;
   overflow: hidden;
@@ -6038,7 +5852,6 @@ button.capability-check[aria-checked="true"] {
   padding: 16px 20px;
 }
 
-/* 版头：只有 名称+徽章 / 描述 两行，右侧无控件 */
 .biny-mcp-installed-heading {
   display: block;
 }
@@ -6771,14 +6584,11 @@ button.capability-check[aria-checked="true"] {
   }
 }
 
-/* 设置中的扩展页沿用统一的设置外壳，只补充扩展列表的独立滚动。 */
 .desktop-settings-dialog .settings-modal.is-extension-settings {
   --settings-extension-control-height: var(--st-control-h);
   --settings-extension-tabs-height: calc(var(--st-control-h) + 4px);
 }
 
-/* 扩展页（MCP / 技能 / 插件）与其他设置页共用同一内容列宽，
-   这里只补充扩展列表的独立滚动布局（flex 撑满 + 内部滚动）。 */
 .settings-extension-page:not([hidden]) {
   display: flex;
   flex-direction: column;
@@ -6797,7 +6607,6 @@ button.capability-check[aria-checked="true"] {
   padding-bottom: 0;
 }
 
-/* 技能与插件页整页滚动：工具栏和列表共用一个滚动容器，滚动条只占一次位置。 */
 .desktop-settings-dialog .settings-modal .settings-extension-page > .settings-extension-view:is(.is-skills, .is-plugins) {
   display: block;
   overflow: auto;
@@ -6830,7 +6639,6 @@ button.capability-check[aria-checked="true"] {
   margin-top: 18px;
 }
 
-/* MCP、技能和插件共用设置页的控件密度，避免页面切换时出现明显缩放跳变。 */
 .settings-modal.is-extension-settings .biny-mcp-toolbar {
   width: 100%;
   min-width: 0;
@@ -7001,7 +6809,6 @@ button.capability-check[aria-checked="true"] {
 }
 
 .settings-extension-scroll {
-  /* 兜底：即便草稿区/工具条占高，技能列表也永远保留可滚的可见高度，不被挤成一条缝。 */
   min-height: 160px;
   flex: 1 1 auto;
   overflow: auto;
@@ -7291,8 +7098,6 @@ button.capability-check[aria-checked="true"] {
   margin-left: auto;
 }
 
-/* 插件页整页滚动：工具栏、分类与列表在同一滚动容器内，右缘与其它设置页对齐。 */
-/* 应用市场：搜索与安装位置同一行，窄窗时安装位置换到下一行。 */
 .settings-plugin-market-bar {
   display: flex;
   align-items: center;
@@ -7315,7 +7120,6 @@ button.capability-check[aria-checked="true"] {
   padding-top: 16px;
 }
 
-/* 分类是按内容宽度排列的胶囊标签，数量多时换行，不铺成整行的轨道。 */
 .settings-plugin-categories {
   flex-wrap: wrap;
   gap: 6px;
@@ -7426,8 +7230,6 @@ button.capability-check[aria-checked="true"] {
   margin-left: 4px;
 }
 
-/* 插件卡片：头部放名称、说明与开关（或安装操作），底栏通栏承载次要操作，
-   两段之间用细线分开；底栏左右两端分别与卡片内容左缘、开关右缘对齐。 */
 .settings-plugin-card {
   display: flex;
   min-height: 0;
@@ -7523,7 +7325,6 @@ button.capability-check[aria-checked="true"] {
   margin-top: 2px;
 }
 
-/* 文字按钮自带 6px 内边距，底栏内缩相应减少，使文字与卡片内容左缘对齐。 */
 .settings-plugin-card-actions {
   display: flex;
   min-width: 0;
@@ -7640,7 +7441,6 @@ button.capability-check[aria-checked="true"] {
   line-height: 1;
 }
 
-/* 版本、分类等标记统一为小胶囊；状态类标记只改变颜色。 */
 .settings-plugin-badge {
   display: inline-flex;
   height: calc(18px * var(--font-scale, 1));
@@ -7761,8 +7561,6 @@ button.capability-check[aria-checked="true"] {
   line-height: 1.5;
 }
 
-/* MCP 应用市场与已安装列表均保持单列，运行详情走设置二级详情弹层。
-   与技能、插件页一致整页滚动：工具栏与列表共用滚动容器，右缘与其它设置页对齐。 */
 .settings-modal.is-extension-settings .biny-mcp-page {
   display: flex;
   width: 100%;
@@ -8085,7 +7883,6 @@ button.capability-check[aria-checked="true"] {
   }
 }
 
-/* 会话接近持久化上限时的预警条：落在聊天正文顶部，可一键分叉或忽略。 */
 .biny-session-limit-banner {
   display: flex;
   align-items: center;
@@ -8145,7 +7942,6 @@ button.capability-check[aria-checked="true"] {
   color: var(--biny-text);
 }
 
-/* 上下文设置页：压缩阈值滑块与高级区 */
 .compaction-threshold-field { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
 .compaction-threshold-field span { display: flex; justify-content: space-between; align-items: baseline; }
 .compaction-threshold-field em { font-style: normal; color: var(--text-secondary); font-variant-numeric: tabular-nums; }
@@ -8153,9 +7949,6 @@ button.capability-check[aria-checked="true"] {
 .compaction-hint { display: block; margin-top: 6px; color: var(--text-secondary); }
 .compaction-model-select { min-width: 240px; }
 
-/* 聊天参数页：温度滑块刻度与重置。刻度容器必须与滑轨同宽（均为 100%）；
-   中点刻度绝对定位钉在 50% 才能对准 thumb 在 1.0 时的中心，两端贴边而不做
-   translateX(-50%)，否则文本会探出卡片内边距。 */
 .compaction-threshold-field .chat-temperature-scale { position: relative; display: block; height: 13px; }
 .chat-temperature-scale i { position: absolute; top: 0; font-style: normal; color: var(--text-secondary); font-size: 11px; line-height: 13px; }
 .chat-temperature-scale i:first-child { left: 0; }
@@ -8164,9 +7957,6 @@ button.capability-check[aria-checked="true"] {
 .chat-temperature-reset { background: none; border: none; padding: 0; margin-left: 6px; color: var(--accent); cursor: pointer; font-size: inherit; }
 .chat-temperature-reset:hover { text-decoration: underline; }
 
-/* ===== 聊天内 Recipe 提示卡 =====
-   这是可复用任务的提示，不是执行中的任务状态；卡片固定在 Composer 上方，
-   提取只负责把指令交回输入框。 */
 .biny-recipe-ready-notices {
   display: flex;
   flex-direction: column;
@@ -8282,15 +8072,12 @@ button.capability-check[aria-checked="true"] {
   outline: 1px solid var(--biny-focus);
   outline-offset: 0px;
 }
-/* 与设置壳同一套几何与状态语言：控件高 2.25rem（紧凑 2rem）、圆角 12px/8px、
-   焦点环 3px 主色、过渡 150ms。放在文件末尾以覆盖上方扩展页专用规则。 */
 
 .desktop-settings-dialog .settings-modal.is-extension-settings {
   --settings-extension-control-height: calc(2.25 * var(--st-rem, 13px));
   --settings-extension-tabs-height: calc(2.25 * var(--st-rem, 13px));
 }
 
-/* —— 工具栏控件 —— */
 .desktop-settings-dialog .settings-modal .biny-mcp-search,
 .desktop-settings-dialog .settings-modal .biny-mcp-category,
 .desktop-settings-dialog .settings-modal .settings-extension-search {
@@ -8303,7 +8090,6 @@ button.capability-check[aria-checked="true"] {
   border-radius: calc(var(--st-radius, 12px) - 4px);
 }
 
-/* 分段标签条：外层 12px、内层选中片 8px。 */
 .desktop-settings-dialog .settings-modal .biny-mcp-tabs,
 .desktop-settings-dialog .settings-modal .settings-plugin-tabs,
 .desktop-settings-dialog .settings-modal .biny-mcp-segmented {
@@ -8318,7 +8104,6 @@ button.capability-check[aria-checked="true"] {
   border-radius: calc(var(--st-radius, 12px) - 4px);
 }
 
-/* MCP 与插件共用设置页的顶部工具栏、筛选行和控件密度。 */
 .desktop-settings-dialog .settings-modal .biny-mcp-toolbar {
   min-height: 0;
   gap: 8px;
@@ -8358,7 +8143,6 @@ button.capability-check[aria-checked="true"] {
   padding: 0 0 var(--biny-space-5);
 }
 
-/* —— 卡片 —— */
 .desktop-settings-dialog .settings-modal .biny-mcp-market-card,
 .desktop-settings-dialog .settings-modal .biny-mcp-installed-card,
 .desktop-settings-dialog .settings-modal .biny-mcp-test-result,
@@ -8410,7 +8194,6 @@ button.capability-check[aria-checked="true"] {
   padding: 18px 20px;
 }
 
-/* —— 输入控件 —— */
 .desktop-settings-dialog .settings-modal .biny-mcp-field input:not(.settings-field),
 .desktop-settings-dialog .settings-modal .biny-mcp-field select:not(.settings-field),
 .desktop-settings-dialog .settings-modal .biny-mcp-secret-row input:not(.settings-field),
@@ -8426,7 +8209,6 @@ button.capability-check[aria-checked="true"] {
   min-height: calc(4 * var(--st-rem, 13px));
 }
 
-/* default（主要操作）。 */
 .desktop-settings-dialog .settings-modal .biny-mcp-add-button,
 .desktop-settings-dialog .settings-modal .biny-mcp-primary-button,
 .desktop-settings-dialog .settings-modal .biny-mcp-install-button,
@@ -8455,7 +8237,6 @@ button.capability-check[aria-checked="true"] {
   background: var(--st-primary-hover, var(--accent));
 }
 
-/* outline（次要操作）。 */
 .desktop-settings-dialog .settings-modal .biny-mcp-secondary-button,
 .desktop-settings-dialog .settings-modal .biny-mcp-row-actions button,
 .desktop-settings-dialog .settings-modal .biny-mcp-clipboard-button,
@@ -8489,7 +8270,6 @@ button.capability-check[aria-checked="true"] {
   background: var(--surface-hover);
 }
 
-/* ghost 图标按钮。 */
 .desktop-settings-dialog .settings-modal .biny-mcp-icon-button,
 .desktop-settings-dialog .settings-modal .biny-mcp-link-button,
 .desktop-settings-dialog .settings-modal .settings-extension-search > button {
@@ -8535,7 +8315,6 @@ button.capability-check[aria-checked="true"] {
   background: var(--red-bg);
 }
 
-/* —— 弹层面板 —— */
 .desktop-settings-dialog .settings-modal .biny-mcp-dialog,
 .desktop-settings-dialog .settings-modal .biny-mcp-install-dialog,
 .desktop-settings-dialog .settings-modal .biny-mcp-details-dialog {
@@ -8557,7 +8336,6 @@ button.capability-check[aria-checked="true"] {
   }
 }
 
-/* 减少动态效果。 */
 @media (prefers-reduced-motion: reduce) {
   .desktop-settings-dialog .settings-modal .biny-mcp-add-button,
   .desktop-settings-dialog .settings-modal .biny-mcp-primary-button,
@@ -8571,7 +8349,6 @@ button.capability-check[aria-checked="true"] {
   }
 }
 
-/* 技能提取（自进化）进度卡：与 Recipe 提示卡同区域的轻量状态横幅。 */
 .biny-skill-extraction-banner {
   display: flex;
   align-items: flex-start;
@@ -8643,7 +8420,6 @@ button.capability-check[aria-checked="true"] {
   background: color-mix(in srgb, var(--biny-border) 30%, transparent);
 }
 
-/* 网络搜索页面：五个独立设置区，尺寸沿用设置中心的主题变量。 */
 .web-search-settings p { color: var(--text-secondary); line-height: 1.6; margin: 12px 0 16px; }
 .web-search-settings label { display: block; margin-bottom: 10px; font-weight: 600; }
 .web-search-settings select { width: 100%; }
@@ -8652,7 +8428,6 @@ button.capability-check[aria-checked="true"] {
 .web-search-settings .settings-switch-copy small { line-height: 1.6; }
 .web-search-cookie-actions { margin-top: var(--st-stack-gap); }
 
-/* 次要操作用淡填充胶囊，辅助操作只在悬停时显底色，避免与保存、连接争夺注意力。 */
 .desktop-settings-dialog .settings-modal :is(
   .settings-secondary-button,
   .ghost-button,
@@ -8703,7 +8478,6 @@ button.capability-check[aria-checked="true"] {
   background: var(--st-action-bg-hover);
 }
 
-/* 底栏次要按钮的描边实底在 desktop-v2.css 声明，这里只保留确认面板的弱化填充。 */
 .desktop-settings-dialog .settings-modal .settings-confirm-actions button:not(:last-child) {
   border-color: var(--st-action-border);
   background: var(--st-action-bg);
@@ -8878,7 +8652,6 @@ button.capability-check[aria-checked="true"] {
   .biny-sidebar-session-tree-row.is-removing { animation: none; }
 }
 
-/* 工具结果统计与脚本详情沿用当前界面颜色。 */
 .tool-optimization-note { color: var(--text-secondary); font-size: 12px; line-height: 1.6; }
 
 .tool-optimization-page { display: flex; flex-direction: column; gap: var(--st-stack-gap); container-type: inline-size; }
@@ -8960,7 +8733,6 @@ button.capability-check[aria-checked="true"] {
 .savings-call-detail > header { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .savings-call-detail .savings-notice { overflow-wrap: anywhere; margin: 12px 0; }
 
-/* 输入框下方的后台 Shell 任务状态条与详情浮层 */
 .biny-bg-tasks-bar {
   display: flex;
   align-items: center;

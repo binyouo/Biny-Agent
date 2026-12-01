@@ -1,4 +1,3 @@
-/** Execute only TerminalView's actual first effect; every boundary is an inert fake. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -9,7 +8,6 @@ import ts from "typescript";
 
 type Tab = { terminalId: string; slotId: string };
 type Handle = { terminalId: string; replay: string; sequence: number };
-// Source is always selected by the runner's explicit cwd, never a product import.
 const sourcePath = path.resolve(process.cwd(), "src/desktop/renderer/src/components/TerminalView.tsx");
 const source = ts.createSourceFile(sourcePath, readFileSync(sourcePath, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const component = source.statements.find((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === "TerminalView");
@@ -23,7 +21,6 @@ assert.equal(call.arguments[1]!.getText(source), "[active, projectId]");
 const callback = call.arguments[0]!;
 assert.ok(ts.isArrowFunction(callback));
 const boundaryCalls: string[] = [];
-// Normalize only explicit identifier/property/call chains; never accept a method by name alone.
 function callRoot(node: ts.Expression): string {
   if (ts.isIdentifier(node)) return node.text;
   if (ts.isPropertyAccessExpression(node)) return `${callRoot(node.expression)}.${node.name.text}`;
@@ -44,7 +41,6 @@ const visit = (node: ts.Node): void => {
     assert.ok(allowedCalls.has(callee), `unexpected call: ${callee}`);
     if (callee === "window.biny.listTerminals" || callee === "window.biny.createTerminal") boundaryCalls.push(callee);
   }
-  // Validate nested call receivers and arguments as well as outer chains.
   ts.forEachChild(node, visit);
 };
 visit(callback);
@@ -75,7 +71,6 @@ function fixture(projectId = "A", active = true, selected: string | undefined = 
     listTerminals: (id: string) => { calls.push(["list", id]); return list.promise; },
     createTerminal: (...args: unknown[]) => { calls.push(["create", ...args]); return create.promise; }
   });
-  // No dispose/write/resize/PTY/IPC APIs exist in the context at all.
   const context = vm.createContext({ active, projectId, window: Object.freeze({ biny: api }),
     setTabs: (tabs: Tab[]) => { state.tabs = tabs; publications.push(["tabs", plain(tabs)]); },
     setSelected: (update: (current: string | undefined) => string | undefined) => {
@@ -113,7 +108,6 @@ for (const selected of [undefined, "kept", "missing"]) {
 for (const entries of [[], existing]) {
   test(`cleanup before ${entries.length ? "existing" : "empty"} list prevents creation and publication`, { timeout: 2_000 }, async () => {
     const f = fixture(); f.cleanup!(); f.list.resolve(entries); await flush();
-    // Baseline business failure: a canceled empty list issues one new create call.
     assert.deepEqual(f.calls, [["list", "A"]]);
     assert.deepEqual(f.publications, []);
   });

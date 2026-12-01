@@ -1,4 +1,3 @@
-/** Vercel Agent 适配层共用的无状态值转换工具。 */
 import { APICallError, type SharedV4ProviderMetadata } from "@ai-sdk/provider";
 import { RetryError } from "ai";
 

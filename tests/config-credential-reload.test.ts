@@ -14,7 +14,6 @@ for (const initial of ["present", "missing"] as const) {
     test(`config reload observes ${target} credential after caching ${initial} slot`, async () => {
       const root = await fs.mkdtemp(path.join(os.tmpdir(), "biny-credential-reload-"));
       const account = "provider:deepseek:apiKey";
-      // Two stores share a fake backend, without security commands or provider requests.
       const fake = fakeKeychain(new Map());
       try {
         await saveConfigFile(root, structuredClone(defaultConfig));
@@ -40,7 +39,6 @@ for (const initial of ["present", "missing"] as const) {
     });
   }
 }
-
 
 test("unchanged credential revisions keep cached reads and changed slots evict selectively", async () => {
   const account = "provider:deepseek:apiKey";

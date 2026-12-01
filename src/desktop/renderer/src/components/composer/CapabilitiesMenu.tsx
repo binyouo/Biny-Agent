@@ -1,13 +1,3 @@
-/**
- * 本条消息的工具与技能选择器（能力菜单）。
- *
- * 先选择「工具 / 技能」和搜索，再调整选择方式；工具使用有名称的分组列表，
- * MCP 服务器按需展开。选择值沿用 AgentCapabilitySelection 协议：auto / all 之外是
- * 工具名数组，只随当前这条消息传给 Runtime，不写入会话配置。
- *
- * 内置工具的中文展示信息在 共享的工具展示契约里维护；内部编排工具不进入用户菜单，
- * MCP 工具也只在下方的服务器选择器中管理，避免把执行协议泄露成一长串函数清单。
- */
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AgentCapabilitySelection, CapabilitySelectionValue } from "../../../../../agent/capabilitySelection.js";
 import type { DesktopMcpServerSummary, DesktopSkillCatalogEntry, DesktopToolCatalogEntry } from "../../../../protocol.js";
@@ -24,7 +14,6 @@ type CapabilityTab = "tools" | "skills";
 
 type ToolGroupId = ToolCapabilityGroup;
 
-/** 展示分组；与注册表 source 无关，仅决定菜单里的类别与顺序。 */
 const TOOL_GROUPS: Array<{ id: ToolGroupId; label: string; icon: IconName }> = [
   { id: "workspace", label: "项目与文件", icon: "folder-open" },
   { id: "shell", label: "Shell 与进程", icon: "terminal" },
@@ -35,7 +24,6 @@ const TOOL_GROUPS: Array<{ id: ToolGroupId; label: string; icon: IconName }> = [
   { id: "planning", label: "规划与指令", icon: "list-tree" }
 ];
 
-/** 没有静态映射的工具按来源落入兜底分组。 */
 const SOURCE_GROUPS: Record<Exclude<DesktopToolCatalogEntry["source"], "mcp">, { label: string; icon: IconName }> = {
   builtin: { label: "其他工具", icon: "wrench" },
   plugin: { label: "插件工具", icon: "puzzle" },
@@ -47,7 +35,6 @@ interface ToolGroup {
   key: string;
   label: string;
   icon: IconName;
-  /** 分组标签右侧的小徽标文字（如 MCP 服务器名旁的 “MCP”）。 */
   badge?: string;
   entries: Array<{
     name: string;
@@ -62,9 +49,7 @@ interface SkillGroup extends ToolGroup {
 
 export function CapabilitiesMenu({ anchorRef, onOpenMcpSettings, onRefreshCatalog, onWarning, open, projectId, resourceState, resourceRevision, skillWarnings, onChange, selection, skills, toolsSupported, tools }: {
   anchorRef: React.RefObject<HTMLElement | null>;
-  /** 打开 MCP 设置页；未提供时隐藏设置入口。 */
   onOpenMcpSettings?(): void;
-  /** 让上层重新拉取工具目录（MCP 刷新按钮用到）。 */
   onRefreshCatalog?(): void;
   onWarning?(message: string): void;
   open: boolean;
@@ -90,7 +75,6 @@ export function CapabilitiesMenu({ anchorRef, onOpenMcpSettings, onRefreshCatalo
   const requestRef = useRef(0);
   useEffect(() => () => { requestRef.current += 1; }, []);
 
-  // 定位和入场完成后再聚焦，避免浏览器把仍在屏幕外的浮层滚入视口。
   useEffect(() => {
     if (open && presence.phase === "open") searchRef.current?.focus({ preventScroll: true });
   }, [open, presence.phase]);
@@ -117,7 +101,6 @@ export function CapabilitiesMenu({ anchorRef, onOpenMcpSettings, onRefreshCatalo
     }
   }, [projectId]);
 
-  // 弹层展开期间跟随 Runtime 修订刷新，关闭后停止查询；不缓存上次打开的连接状态。
   useEffect(() => {
     if (!open || !mcpOpen) return;
     void loadMcpServers();
@@ -148,7 +131,6 @@ export function CapabilitiesMenu({ anchorRef, onOpenMcpSettings, onRefreshCatalo
   const allMcpToolNames = useMemo(() => tools.filter((tool) => tool.source === "mcp" && isToolUserSelectable(tool)).sort(compareCapabilityTools).map((tool) => tool.name), [tools]);
   const allToolNames = useMemo(() => [...visibleToolNames, ...allMcpToolNames], [allMcpToolNames, visibleToolNames]);
   const allSkillNames = useMemo(() => [...skills].sort(compareCapabilitySkills).map((skill) => skill.ref), [skills]);
-  // 列表与搜索共用一套条目，避免同一能力在不同布局中依赖图标辨认。
   const listRef = useRef<HTMLDivElement>(null);
   const listHover = useFluidHoverItems(listRef, ".capability-row");
 
@@ -270,7 +252,6 @@ export function CapabilitiesMenu({ anchorRef, onOpenMcpSettings, onRefreshCatalo
   );
 }
 
-/** 工具与技能共用选择语义，自动、全部和显式选择在两类列表中保持一致。 */
 function CapabilityGroups({ groups, value, onToggle, onToggleGroup }: {
   groups: ToolGroup[];
   value: CapabilitySelectionValue;
@@ -313,7 +294,6 @@ function TabButton({ active, count, label, onSelect }: { active: boolean; count:
   );
 }
 
-/** 工具目录 → 展示分组；MCP 和内部协调工具由独立入口管理。 */
 function buildToolGroups(tools: DesktopToolCatalogEntry[], query: string): ToolGroup[] {
   const buckets = new Map<string, ToolGroup>();
   const bucket = (key: string, label: string, icon: IconName, badge?: string): ToolGroup => {
@@ -325,7 +305,6 @@ function buildToolGroups(tools: DesktopToolCatalogEntry[], query: string): ToolG
   };
   for (const tool of [...tools].sort(compareCapabilityTools)) {
     if (!shouldShowToolInCapabilityMenu(tool)) continue;
-    // 保留显式分支让类型系统知道这里已经进入内置/插件/技能/子 Agent 分组。
     if (tool.source === "mcp") continue;
     const presentation = toolPresentation(tool.name);
     let group: ToolGroup;
@@ -341,7 +320,6 @@ function buildToolGroups(tools: DesktopToolCatalogEntry[], query: string): ToolG
     if (query && !`${label} ${detail} ${tool.name}`.toLocaleLowerCase().includes(query)) continue;
     group.entries.push({ name: tool.name, label, detail });
   }
-  // 分组按 TOOL_GROUPS 声明顺序输出；来源与 MCP 分组按首次出现顺序跟在后面。
   const ordered: ToolGroup[] = [];
   for (const declared of TOOL_GROUPS) {
     const found = buckets.get(declared.id);
@@ -376,7 +354,6 @@ function buildSkillGroups(skills: DesktopSkillCatalogEntry[], query: string): Sk
     .filter((group): group is SkillGroup => group !== undefined);
 }
 
-/** 展示用服务器勾选状态：auto / all 视为全选；显式数组按「该服务器工具全部勾选」判定。 */
 function mcpServerSelectionState(value: CapabilitySelectionValue, tools: DesktopToolCatalogEntry[], servers: DesktopMcpServerSummary[] | undefined): { checked: Set<string>; selected: number } {
   const checked = new Set<string>();
   if (!servers) return { checked, selected: 0 };
@@ -388,14 +365,12 @@ function mcpServerSelectionState(value: CapabilitySelectionValue, tools: Desktop
   return { checked, selected: checked.size };
 }
 
-/** 单个能力是否勾选：all 视为全选；auto 不展示勾选（首次点击即从 auto 进入逐项选择）。 */
 function isNameSelected(value: CapabilitySelectionValue, name: string): boolean {
   if (value === "auto") return false;
   if (value === "all") return true;
   return value !== "none" && value.includes(name);
 }
 
-/** 分组勾选状态：all=全选 some=部分 none=未选；auto 与「未逐项选择」同义。 */
 function groupSelectionState(value: CapabilitySelectionValue, names: string[]): "all" | "some" | "none" {
   if (value === "auto") return "none";
   if (value === "all") return "all";
@@ -405,13 +380,11 @@ function groupSelectionState(value: CapabilitySelectionValue, names: string[]): 
   return selected === names.length ? "all" : "some";
 }
 
-/** 显式数组；auto / all 返回 undefined 表示未进入逐项选择。 */
 function explicitNames(value: CapabilitySelectionValue): string[] | undefined {
   if (value === "auto" || value === "all") return undefined;
   return value === "none" ? [] : value;
 }
 
-/** 当前显式选择的总项数；auto / all 不计入（触发 pill 与页签计数只反映逐项选择）。 */
 function normalizedQuery(query: string): string {
   return query.trim().toLocaleLowerCase();
 }

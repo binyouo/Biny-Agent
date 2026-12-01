@@ -126,7 +126,6 @@ for (const retrySafety of ["safe", "unknown"] as const) test(`long-history queue
       await assert.rejects(commands.resumeTaskRun(task.taskRunId), /resume requires/u);
       assert.deepEqual(commands.taskRuns.get(task.taskRunId), saved);
     } else {
-      // Await the admission only; cancellation before the first model dispatch is deterministic.
       const resumed = await commands.resumeTaskRun(task.taskRunId);
       commands.cancelTaskRun(task.taskRunId);
       await assert.rejects(resumed.completion, /TaskRun cancelled\./u);

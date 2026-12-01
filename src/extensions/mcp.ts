@@ -1,11 +1,3 @@
-/**
- * MCP 扩展模块。
- *
- * 启动时连接配置的 MCP 服务器并把远端工具注册进统一 ToolRegistry。对齐主流 agent 的
- * 客户端能力：stdio 与 streamable HTTP（回退 SSE）传输、单服务器失败隔离、断线懒重连、
- * tools/list_changed 动态刷新、resources 读取工具、服务器 instructions 采集、
- * 每服务器请求超时与配置中的 ${ENV} 展开。
- */
 import { promises as fs } from "node:fs";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -46,14 +38,11 @@ const computerImageTools = new Set(["get_app_state", "click", "type_text", "pres
 
 export interface McpServerStatus {
   name: string;
-  /** stdio 显示 command，http 显示 url。 */
   command: string;
   transport: McpTransportKind;
   enabled: boolean;
   connected: boolean;
-  /** 正在建立首连或重连；这不是连接失败。 */
   connecting?: boolean;
-  /** 连接未完成时可用于发现的目录；不代表工具可以直接执行。 */
   catalogCached?: boolean;
   toolNames: string[];
   promptNames: string[];
@@ -76,7 +65,6 @@ interface ListedMcpTool {
   annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
 }
 
-/** 由 Runtime Host 持有，不写磁盘；只复用已完成握手的工具元数据。 */
 export class McpToolCatalogCache {
   private readonly entries = new Map<string, { tools: ListedMcpTool[]; instructions?: string; expiresAt: number }>();
 
@@ -96,7 +84,6 @@ export class McpToolCatalogCache {
     while (this.entries.size > 32) this.entries.delete(this.entries.keys().next().value!);
   }
 
-  /** 失败只撤回本次尝试读到的条目，不能删除其他作用域后来发布的目录。 */
   captureInvalidation(key: string): () => void {
     const entry = this.entries.get(key);
     return () => {
@@ -110,7 +97,6 @@ export class McpToolCatalogCache {
 
 interface ManagedMcpServer {
   name: string;
-  /** 未展开的原始配置；每次连接时重新展开，避免遗留过期或字面量 ${ENV}。 */
   rawConfig: McpServerConfig;
   config: McpServerConfig;
   transport: McpTransportKind;
@@ -121,7 +107,6 @@ interface ManagedMcpServer {
   connecting?: Promise<void>;
   startupController?: AbortController;
   refreshing?: Promise<void>;
-  /** 刷新期间又收到 tools/list_changed 时，完成当前轮后补刷一次。 */
   refreshDirty?: boolean;
   toolProxies: Map<string, { signature: string; tool: Tool }>;
   local?: { identity: string; tools?: Tool[]; open: () => Promise<{ transport: Transport; close: () => Promise<void> }> };
@@ -232,7 +217,6 @@ export class McpToolHost {
       this.servers.set(serverName, managed);
       if (!rawConfig.enabled) continue;
       pending.push(this.reconnect(managed).catch((error: unknown) => {
-        // 单个服务器失败只影响自己：记录原因，其他服务器与 runtime 照常启动。
         status.lastError = errorText(error);
         status.authRequired = error instanceof McpAuthRequiredError;
         this.emitChange();
@@ -242,7 +226,6 @@ export class McpToolHost {
     this.emitChange();
   }
 
-  /** 已保存的配置只替换指定连接；旧连接的迟到通知不能发布到新目录。 */
   async configureServers(workspaceRoot: string, config: AgentConfig, names: readonly string[], force = false): Promise<void> {
     if (this.closing) throw new Error("MCP host is closing.");
     const changes = [...new Set(names)].map(name => {
@@ -299,7 +282,6 @@ export class McpToolHost {
     }
   }
 
-  /** 为不同 session 创建指向同一 MCP 连接的工具代理。 */
   createTools(): Tool[] {
     return [...this.servers.values()]
       .filter((server) => !this.closing && (server.status.connected || server.status.catalogCached || server.local))
@@ -321,7 +303,6 @@ export class McpToolHost {
   }
 
   listServers(): McpServerStatus[] {
-    // 保留未清理完的诊断，但不恢复连接归属；同名替换只展示当前连接的状态。
     const visible = new Map(this.servers);
     for (const server of this.retiredLocalServers) {
       if (!visible.has(server.name)) visible.set(server.name, server);
@@ -354,7 +335,6 @@ export class McpToolHost {
     if (managed.config.exposure === "hidden") throw new Error(`MCP server ${serverName} is hidden from the tool catalog.`);
   }
 
-  /** 收集各服务器 initialize 返回的 instructions，供 system prompt 注入。 */
   instructionsPrompt(): string {
     const sections: string[] = [];
     let usedBytes = 0;
@@ -376,7 +356,6 @@ export class McpToolHost {
     ].join("\n\n");
   }
 
-  /** 手动重连（/mcp reconnect）。失败不抛出，结果反映在状态里。 */
   async reconnectServer(serverName: string): Promise<McpServerStatus> {
     const managed = this.servers.get(serverName);
     if (!managed) throw new Error(`Unknown MCP server: ${serverName}`);
@@ -391,7 +370,6 @@ export class McpToolHost {
     return { ...managed.status, toolNames: [...managed.status.toolNames], promptNames: [...managed.status.promptNames] };
   }
 
-  /** 调用前可以重连；派发后的断线无法证明副作用未发生，不能自动重放。 */
   async callServerTool(
     serverName: string,
     toolName: string,
@@ -462,7 +440,6 @@ export class McpToolHost {
           let nextCursor: string | undefined;
           const listed = await this.requestWithCredentials(managed, async (options) => {
             const result = await client.listResources(cursor === undefined ? undefined : { cursor }, options);
-            // Continuations stay private to this client; output credential scrubbing must not change the protocol cursor.
             nextCursor = result.nextCursor;
             return result;
           }, signal);
@@ -527,7 +504,6 @@ export class McpToolHost {
           let nextCursor: string | undefined;
           const result = await this.requestWithCredentials(managed, async (options) => {
             const listed = await client.listPrompts({ cursor }, options);
-            // Use the original continuation only on this client; public prompt metadata is still scrubbed.
             nextCursor = listed.nextCursor;
             return listed;
           }, signal);
@@ -554,7 +530,6 @@ export class McpToolHost {
     signal?.throwIfAborted();
     const client = managed.client;
     if (!client) throw new Error(`MCP server ${serverName} is not connected.`);
-    // 模板通过普通工具结果返回，不提升为 system 消息，也不自动执行其中的操作。
     const result = await this.requestWithCredentials(managed, (options) => client.getPrompt({ name, arguments: args }, options), signal);
     let remaining = maxResourceTextBytes;
     let textClipped = false;
@@ -600,9 +575,7 @@ export class McpToolHost {
       await Promise.all(clients.map(async (client) => {
         try {
           await client.close();
-        } catch {
-          // Closing an already exited MCP process is best effort.
-        }
+        } catch {}
       }));
       await Promise.allSettled([...openings, ...this.configurationChanges.values(), ...this.localClosures.values()]);
       await Promise.all([...this.servers.values(), ...this.retiredLocalServers].map(async server => {
@@ -632,8 +605,6 @@ export class McpToolHost {
     const credentials = [...mcpCredentialValues(managed.config), ...await authProvider?.credentialValues() ?? []];
     try {
       signal?.throwIfAborted();
-      // SDK retains its request abort listener after settlement. Give each RPC its
-      // own signal, so completed calls cannot retain or react to the caller's signal.
       const controller = signal ? new AbortController() : undefined;
       const abort = (): void => controller?.abort(signal?.reason);
       signal?.addEventListener("abort", abort, { once: true });
@@ -641,10 +612,8 @@ export class McpToolHost {
       try {
         result = await request(this.requestOptions(managed, controller?.signal));
       } finally {
-        // Do not abort on cleanup: that would cancel an already completed request.
         signal?.removeEventListener("abort", abort);
       }
-      // 刷新令牌后响应可能同时回显旧值与新值；在途请求始终使用自己的 provider。
       credentials.push(...await authProvider?.credentialValues() ?? []);
       return scrubMcpCredentials(result, credentials) as T;
     } catch (error) {
@@ -658,12 +627,9 @@ export class McpToolHost {
   }
 
   private requestOptions(managed: ManagedMcpServer, signal?: AbortSignal): RequestOptions {
-    // SDK 只会在提供 onprogress 时附加 progressToken；没有它，服务端不会发送进度
-    // 通知，resetTimeoutOnProgress 也不会生效。
     return { timeout: managed.config.timeoutMs ?? defaultRequestTimeoutMs, resetTimeoutOnProgress: true, onprogress: () => {}, signal };
   }
 
-  /** 串行化的重连：并发调用共享同一次连接尝试。 */
   private async reconnect(managed: ManagedMcpServer): Promise<void> {
     if (this.closing) throw new Error(`MCP host is closing; cannot reconnect ${managed.name}.`);
     if (this.servers.get(managed.name) !== managed) throw new Error(`MCP server configuration changed: ${managed.name}`);
@@ -675,15 +641,12 @@ export class McpToolHost {
     managed.status.connecting = true;
     const previous = managed.client;
     managed.client = undefined;
-    // 同步摘除旧连接，已排队的通知不能在清理开始前继续刷新目录。
     managed.status.connected = false;
     const attempt = Promise.resolve().then(async () => {
       if (previous) {
         try {
           await previous.close();
-        } catch {
-          // 旧连接可能早已断开。
-        }
+        } catch {}
       }
       await managed.closeTransport?.();
       managed.closeTransport = undefined;
@@ -718,7 +681,6 @@ export class McpToolHost {
       this.emitChange();
       controller.signal.throwIfAborted();
       if (this.closing || this.servers.get(managed.name) !== managed || !managed.status.enabled) throw new Error(`MCP server configuration changed: ${managed.name}`);
-      // 每次连接都从原始配置展开：启动时变量缺失后重连会重新验证，环境变更也能生效。
       managed.config = managed.local ? managed.rawConfig : expandServerConfig(managed.rawConfig);
       const missingCredentials = (["env", "headers"] as const).flatMap(location =>
         Object.keys(managed.config.credentialRefs?.[location] ?? {})
@@ -726,7 +688,6 @@ export class McpToolHost {
       if (missingCredentials.length) {
         throw new Error(`MCP 服务 ${managed.name} 缺少已保存的凭据（${missingCredentials.join("、")}）；请在 MCP 设置中重新保存对应字段。`);
       }
-      // OAuth 的动态身份不具备稳定的缓存键。stdio 同时隔离有效的进程环境。
       managed.catalogKey = managed.local || managed.config.oauth ? undefined : mcpMetadataSignature({
         workspaceRoot: path.resolve(this.workspaceRoot), name: managed.name, config: managed.config,
         environment: managed.transport === "stdio" ? process.env : undefined
@@ -742,14 +703,12 @@ export class McpToolHost {
       const { client, tools, activateToolNotifications } = await this.openClient(managed, controller.signal);
       openedClient = client;
       controller.signal.throwIfAborted();
-      // close() 可能在 connect() 等待期间开始；不要把刚建立的连接遗留到关闭后的 host。
       if (this.closing || this.servers.get(managed.name) !== managed) {
         await client.close().catch(() => undefined);
         await managed.closeTransport?.();
         throw new Error(`MCP host is closing; cannot start ${managed.name}.`);
       }
       client.onclose = () => {
-        // 主动 close() 之外的断开：标记状态，等下次调用触发懒重连。
         if (this.closing || managed.client !== client) return;
         markDisconnected(managed, new Error("connection closed"));
         this.emitChange();
@@ -757,8 +716,6 @@ export class McpToolHost {
       const transport = client.transport;
       let sessionExpired = false;
       client.onerror = (error) => {
-        // Inspect the SDK error before request credential scrubbing removes its HTTP code.
-        // Only this established connection can invalidate itself; never replay a request.
         if (this.closing || this.servers.get(managed.name) !== managed || managed.client !== client) return;
         if (!(transport instanceof StreamableHTTPClientTransport) || !transport.sessionId
           || !(error instanceof StreamableHTTPError) || error.code !== 404) return;
@@ -774,9 +731,7 @@ export class McpToolHost {
       managed.status.instructions = client.getInstructions();
       const promptNames = capabilities?.prompts ? await this.listPromptNames(managed, client, controller.signal) : [];
       controller.signal.throwIfAborted();
-      // Optional prompt discovery must not republish a session invalidated while awaiting it.
       if (sessionExpired) throw new Error(expiredSessionMessage);
-      // 可选提示列表失败可忽略，但等待期间关闭的连接不能重新发布为已连接。
       if (this.closing || managed.client !== client || !client.transport) {
         throw new Error(`MCP server ${managed.name} connection closed during startup.`);
       }
@@ -813,7 +768,6 @@ export class McpToolHost {
     }
   }
 
-  /** tools/list_changed 到达后重新拉取工具并原子替换注册。 */
   private async refreshServerTools(managed: ManagedMcpServer): Promise<void> {
     if (this.closing) return;
     if (managed.refreshing) {
@@ -889,7 +843,7 @@ export class McpToolHost {
 
   private emitChange(): void {
     for (const listener of this.listeners) {
-      try { listener(); } catch { /* 观察者故障不能中断连接及资源清理。 */ }
+      try { listener(); } catch {}
     }
   }
 
@@ -903,9 +857,7 @@ export class McpToolHost {
   }
 
   private async listAllTools(managed: ManagedMcpServer, client: Client, startupSignal?: AbortSignal): Promise<ListedMcpTool[]> {
-    // tools、resources 和 prompts 分别协商；未提供 tools 的服务器仍可提供资源与提示模板。
     if (!client.getServerCapabilities()?.tools) return [];
-    // tools/list 是分页协议，逐页取完，页数设防御上限。
     const options = startupSignal ? { signal: startupSignal, timeout: managed.config.startupTimeoutMs ?? defaultStartupTimeoutMs } : this.requestOptions(managed);
     const tools: ListedMcpTool[] = [];
     let cursor: string | undefined;
@@ -953,7 +905,6 @@ export class McpToolHost {
       } catch (streamableError) {
         signal.throwIfAborted();
         if (streamableError instanceof McpAuthRequiredError) throw streamableError;
-        // 参考主流客户端：先尝试 streamable HTTP，旧服务器再回退 SSE。
         try {
           return await this.tryConnect(managed, new SSEClientTransport(url, { requestInit, authProvider, fetch }), signal);
         } catch (sseError) {
@@ -981,8 +932,6 @@ export class McpToolHost {
     if (this.closing) throw new Error(`MCP host is closing; cannot connect ${managed.name}.`);
     signal.throwIfAborted();
     const client = new Client({ name: "biny", version: "0.1.0" });
-    // 首次目录请求期间也可能收到变更；先记下失效，初始目录交接后再补刷。
-    // 保留同一个回调：SDK 已排队的通知在执行时读取交接状态，不能落入换 handler 的空隙。
     let notificationsActive = false;
     let startupToolsDirty = false;
     const refreshTools = (): void => {
@@ -1002,29 +951,24 @@ export class McpToolHost {
       startupToolsDirty = false;
       refreshTools();
     };
-    // SDK 握手失败会 fire-and-forget close；所有关闭者必须等待同一次传输回收。
     const closeClient = client.close.bind(client);
     let closingClient: Promise<void> | undefined;
     client.close = () => {
       if (!closingClient) {
-        // 重连或启动失败会先清空 managed.client；传输回收结束前仍须由 host 持有。
         this.closingClients.add(client);
         closingClient = closeClient().then(
           () => { this.closingClients.delete(client); },
           error => { closingClient = undefined; throw error; }
         );
-        // SDK 也可能不等待关闭；保留失败供显式调用者接收，并允许后续重试清理。
         void closingClient.catch(() => undefined);
       }
       return closingClient;
     };
-    // initialize 和首次 tools/list 完成前，连接尚未交给 managed.client，但仍归 host 负责关闭。
     this.openingClients.add(client);
     let abort!: () => void;
     const closed = new Promise<never>((_resolve, reject) => {
       abort = () => reject(signal.reason);
       signal.addEventListener("abort", abort, { once: true });
-      // SSE 在收到 endpoint 前关闭时，SDK 的 connect() 不会自行结束。
       client.onclose = () => {
         if (this.closing) reject(new Error(`MCP host is closing; cannot connect ${managed.name}.`));
       };
@@ -1041,9 +985,7 @@ export class McpToolHost {
     } catch (error) {
       try {
         await client.close();
-      } catch {
-        // The original connection error is more useful than a close error.
-      }
+      } catch {}
       throw error;
     } finally {
       signal.removeEventListener("abort", abort);
@@ -1053,7 +995,6 @@ export class McpToolHost {
   }
 }
 
-/** 通用 resources 工具：列出并读取任意已连接 MCP 服务器暴露的资源。 */
 export function createMcpResourceTools(host: McpToolHost): Tool[] {
   return host.cachedGenericTools("resources", (): Tool[] => {
   const listArgsSchema = z.object({ server: z.string().trim().min(1).optional() });
@@ -1146,7 +1087,6 @@ function transportKind(serverConfig: McpServerConfig): McpTransportKind {
   return serverConfig.type ?? (serverConfig.url ? "http" : "stdio");
 }
 
-/** 只取消当前调用者的等待；共享重连仍由 host 持有并继续服务其他调用者。 */
 function waitForMcpReconnect(connecting: Promise<void>, signal?: AbortSignal): Promise<void> {
   if (!signal) return connecting;
   return new Promise<void>((resolve, reject) => {
@@ -1158,7 +1098,6 @@ function waitForMcpReconnect(connecting: Promise<void>, signal?: AbortSignal): P
       settle();
     };
     const cancelled = (): void => finish(() => reject(signal.reason));
-    // 即使调用者先取消，也观察共享尝试最终的成功/失败，避免遗留未处理的拒绝。
     void connecting.then(() => finish(resolve), (error: unknown) => finish(() => reject(error)));
     signal.addEventListener("abort", cancelled, { once: true });
     if (signal.aborted) cancelled();
@@ -1166,7 +1105,6 @@ function waitForMcpReconnect(connecting: Promise<void>, signal?: AbortSignal): P
 }
 
 function markDisconnected(managed: ManagedMcpServer, error: unknown): void {
-  // 保留最后成功目录供发现；实际调用仍须重连并核对最新定义。
   managed.status.catalogCached = !managed.local && managed.tools.length > 0;
   managed.status.connected = false;
   managed.status.connecting = false;
@@ -1183,7 +1121,6 @@ function errorText(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/** 管理回执沿用实际连接凭据的脱敏规则，包含环境变量展开后的值。 */
 export function redactMcpError(error: unknown, servers: readonly McpServerConfig[]): string {
   const credentials = servers.flatMap(server => {
     const values = mcpCredentialValues(server);
@@ -1219,16 +1156,14 @@ function mcpCredentialValues(config: McpServerConfig): string[] {
   if (config.url) {
     const url = new URL(config.url);
     add(url.password);
-    try { add(decodeURIComponent(url.password)); } catch { /* 保留 URL 中的原始凭据值。 */ }
+    try { add(decodeURIComponent(url.password)); } catch {}
     for (const [key, value] of url.searchParams) if (isSensitiveFieldName(key)) add(value);
   }
   return [...new Set(credentials)].sort((a, b) => b.length - a.length);
 }
 
-/** 只匹配此连接实际使用的凭据；业务字段名、JWT 和文本示例不构成凭据证据。 */
 function scrubMcpCredentials(value: unknown, credentials: string[]): unknown {
   if (typeof value === "string") {
-    // 短凭据不能局部替换，否则会把普通单词拆碎；命中时隐藏整个字符串。
     if (credentials.some((secret) => secret.length < 4 && value.includes(secret))) return "[redacted]";
     return [...new Set(credentials)].sort((a, b) => b.length - a.length)
       .reduce((text, secret) => text.split(secret).join("[redacted]"), value);
@@ -1240,7 +1175,6 @@ function scrubMcpCredentials(value: unknown, credentials: string[]): unknown {
   ]));
 }
 
-/** 展开配置值里的 ${VAR} / ${VAR:-default} 环境变量引用。 */
 export function expandEnvTemplate(value: string): string {
   return value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)(?::-([^}]*))?\}/g, (_match, name: string, fallback: string | undefined) => {
     const resolved = process.env[name];
@@ -1273,7 +1207,6 @@ function createMcpTool(host: McpToolHost, serverName: string, definition: Listed
   const toolPart = normalizeName(definition.name);
   const baseName = `mcp_${serverPart}_${toolPart}`;
   const reserved = ["mcp_list_resources", "mcp_read_resource", "mcp_list_prompts", "mcp_get_prompt"].includes(baseName);
-  // 有损转换和保留名冲突使用原始身份的稳定摘要；目录顺序和重连不能改变调用名。
   const name = !reserved && serverPart === serverName && !serverName.includes("_") && toolPart === definition.name && baseName.length <= 64
     ? baseName
     : `${`mcp__${serverPart}_${toolPart}`.slice(0, 47)}_${createHash("sha256").update(JSON.stringify([serverName, definition.name])).digest("hex").slice(0, 16)}`;
@@ -1281,7 +1214,6 @@ function createMcpTool(host: McpToolHost, serverName: string, definition: Listed
   const capabilitySummary = compactMcpText(definition.description ?? definition.name);
   const parameters = structuredClone(definition.inputSchema) as unknown as JsonObjectSchema;
   if (contract) {
-    // operationId 只能由 runtime 注入；服务端 schema 中可要求它，但模型不负责生成。
     if (parameters.properties) delete parameters.properties.operationId;
     parameters.required = [...new Set([...(parameters.required ?? []).filter((key) => key !== "operationId"), "operation", "path"])];
     parameters.properties = {
@@ -1291,8 +1223,6 @@ function createMcpTool(host: McpToolHost, serverName: string, definition: Listed
       to: { type: "string", minLength: 1, description: "Destination path, required only for move." }
     };
   }
-  // 注意：annotations 由服务器自报，属未验证提示（与主流客户端一致）。它只影响
-  // 风险分级与 plan/read-only 模式筛选，ask 模式下 MCP 工具仍会走审批询问。
   const risk: ToolRisk = contract ? "write" : isIndexedSearch
     ? "read"
     : definition.annotations?.readOnlyHint ? "read" : definition.annotations?.destructiveHint ? "write" : "execute";
@@ -1438,7 +1368,6 @@ function normalizeMcpResult(result: unknown): unknown {
       if (text) return result.isError ? { error: text } : text;
       return result;
     }
-    // 非纯文本结果：保留各 part 的结构信息，二进制内容不进上下文。
     const normalizedParts = parts.map((part) => {
       if (part.type === "text" && typeof part.text === "string") return { type: "text", text: part.text };
       if (part.type === "image" || part.type === "audio") {
@@ -1512,7 +1441,6 @@ function freezeMcpToolMetadata(tool: Tool): Tool {
 function truncateUtf8(value: string, maxBytes: number): string {
   if (Buffer.byteLength(value, "utf8") <= maxBytes) return value;
   let end = Math.min(value.length, maxBytes);
-  // Keep the ASCII-prefix fast path; search UTF-16 indices within the byte budget.
   if (Buffer.byteLength(value.slice(0, end), "utf8") <= maxBytes) return value.slice(0, end);
   let start = 0;
   while (start + 1 < end) {
@@ -1520,7 +1448,6 @@ function truncateUtf8(value: string, maxBytes: number): string {
     if (Buffer.byteLength(value.slice(0, middle), "utf8") <= maxBytes) start = middle;
     else end = middle;
   }
-  // Never create an unpaired surrogate by cutting an otherwise valid pair.
   const previous = value.charCodeAt(start - 1);
   const current = value.charCodeAt(start);
   if (previous >= 0xd800 && previous <= 0xdbff && current >= 0xdc00 && current <= 0xdfff) start -= 1;

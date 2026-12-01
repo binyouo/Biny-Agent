@@ -66,8 +66,6 @@ test("owned index publication releases the mutation lock and no-op updates do no
     update = updateSessionCatalogMetadata(f.root, "owned", { title: "Owned title" }, undefined, { indexRefresh: "wait" });
     void update.then(() => { settled = true; }, () => { settled = true; });
     await entered.promise;
-    // A second operation on the same record must acquire/release its lock while
-    // publication is gated. No-op wait mode must not join somebody else's work.
     const noOp = await updateSessionCatalogMetadata(f.root, "owned", { title: "Owned title" }, undefined, { indexRefresh: "wait" });
     assert.equal(noOp.title, "Owned title");
     assert.equal(settled, false, "the owner must still await its launched publication");
@@ -134,7 +132,6 @@ test("default metadata completion does not wait for its background index publica
   });
   const rmSpy = mock.method(fs, "rm", async (...args: Parameters<typeof fs.rm>) => {
     await originalRm(...args);
-    // This is the publisher's final filesystem operation, not a delay/drain API.
     if (String(args[0]) === temporaryPath) cleaned.resolve();
   });
   try {

@@ -1,4 +1,3 @@
-/** 原生文本框的呼吸光标与打字拖尾；只测量独立镜像，不修改文本或输入法选区。 */
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { RefObject } from "react";
 import { promptCaretMotion, promptCaretPosition, promptCaretOffset, type CaretPosition } from "./promptDecorations.js";
@@ -44,7 +43,6 @@ export function useBreathingCaret(
     };
     const update = (): void => {
       frame = undefined;
-      // 输入法事件只触发装饰重测，不清空旧位置；否则拼音收缩为汉字时会被当成首次定位。
       const offset = promptCaretOffset(input.selectionStart, input.selectionEnd, composing || compositionPending);
       if (document.activeElement !== input || !document.hasFocus() || input.disabled
         || offset === undefined || reducedMotion.matches || forcedColors.matches) return hide();
@@ -53,7 +51,6 @@ export function useBreathingCaret(
       for (const property of ["font-family", "font-size", "font-weight", "font-style", "font-variant", "font-stretch", "font-feature-settings", "font-kerning", "line-height", "letter-spacing", "word-spacing", "text-indent", "text-transform", "text-align", "tab-size", "direction", "word-break", "padding"]) {
         mirror.style.setProperty(property, style.getPropertyValue(property));
       }
-      // clientWidth 排除滚动条；完整后缀参与换行，末尾零宽字符保留最后一个空行。
       mirror.style.width = `${String(input.clientWidth)}px`;
       mirror.textContent = `${input.value}\u200b`;
       const text = mirror.firstChild;
@@ -72,7 +69,6 @@ export function useBreathingCaret(
       const next = promptCaretPosition(
         { left: bounds.left, top: bounds.top, width: input.clientWidth, height: input.clientHeight },
         host.getBoundingClientRect(), mirror.getBoundingClientRect(),
-        // 固定为字体的 1.2 倍，不随拉丁字母/汉字的字形矩形高度跳变。
         { left: measured.left, top: measured.top, height: parseFloat(style.fontSize) * 1.2 },
         { left: input.scrollLeft, top: input.scrollTop }
       );
@@ -111,12 +107,10 @@ export function useBreathingCaret(
       if (frame === undefined) frame = requestAnimationFrame(update);
     };
     const compositionStart = (): void => { composing = true; compositionPending = false; schedule(); };
-    // 某些输入法先结束组合、再派发最终 input；这两步之间仍沿用组合尾端。
     const compositionEnd = (): void => { composing = false; compositionPending = true; schedule(); };
     const blur = (): void => { composing = false; compositionPending = false; hide(); };
     const pointerDown = (): void => { compositionPending = false; };
     refresh.current = schedule;
-    // 中文上屏可能同时改变换行和高度；重测时保留前一坐标，由纵向位移判断是否瞬移。
     const observer = new ResizeObserver(schedule);
     observer.observe(input);
     const events = ["input", "select", "keyup", "pointerup", "focus"] as const;
@@ -157,6 +151,5 @@ export function useBreathingCaret(
     };
   }, [inputRef, hostRef, caretRef, trailRef]);
 
-  // 发送清空、历史消息回填和补全也会移动光标，但不一定产生原生 input 事件。
   useLayoutEffect(() => { refresh.current(); }, [value, disabled]);
 }

@@ -5,7 +5,6 @@ import { test } from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
 
-// Source is data. No product module, SDK, Recorder, Host or SQLite is imported.
 const root = process.env.BINY_MCP_RECOVERY_SOURCE_ROOT ?? process.cwd();
 const source = (file: string): ts.SourceFile => ts.createSourceFile(file,
   readFileSync(path.join(root, file), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -37,8 +36,6 @@ function nestedVariable(file: ts.SourceFile, owner: string, name: string): strin
   return `const ${matches[0]!.getText(file)};`;
 }
 
-// Select only the adapter's ordinary tool-result object expression, not the
-// enclosing module or boundComputerFrames/model/SDK path.
 const adapterOwner = adapterFile.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "toModelMessages");
 assert.ok(adapterOwner);
 const adapterReturns: ts.ObjectLiteralExpression[] = [];
@@ -188,7 +185,6 @@ test("only the exact host MCP registration gains error classification and object
   const payload = { error: true };
   for (const other of [null, { ...registration, ownerType: "client" }, { ...registration, ownerId: "other" },
     { ...registration, capabilityName: "host:plugin:mcp_fixture_lookup" }, { ...registration, capabilityName: "host:mcpish:lookup" }]) {
-    // Defensive resolver isolation. Real findHostToolInvocation also rejects a client owner.
     const f = fixture(payload, other);
     assert.equal(resolveRequired(f.resolver).executionStatus, "succeeded");
     assert.deepEqual(json(f.resolver.redactionOptionsFor(payload)), {});

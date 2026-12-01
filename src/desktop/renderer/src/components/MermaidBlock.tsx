@@ -1,4 +1,3 @@
-/** Markdown 图表保持最后有效结果；美化类型同步绘制，其他类型延迟加载标准渲染器。 */
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { CopyButton } from "./CopyButton.js";
 import { Icon } from "./Icon.js";
@@ -23,7 +22,6 @@ function DiagramPreview({ diagram }: { diagram: RenderedDiagram }): React.JSX.El
   return <DiagramView diagram={state ?? diagram} expanded />;
 }
 
-/** 固定源码的详情与内联共享绘制生命周期，主题变化不会冻结打开时的 SVG 色值。 */
 function useRenderedDiagram(code: string, isStreaming: boolean, initial?: RenderedDiagram): RenderedDiagram | undefined {
   const theme = useDiagramTheme();
   const [state, setState] = useState<RenderedDiagram | undefined>(() => initial ?? (isStreaming ? undefined : renderBeautifulDiagram(code, theme)));
@@ -42,7 +40,7 @@ function useRenderedDiagram(code: string, isStreaming: boolean, initial?: Render
       }
       void renderStandardDiagram(source, theme, controller.signal).then(result => {
         if (!controller.signal.aborted) setState(result);
-      }).catch(() => { /* 半截图表与渲染失败保留最后有效结果，首次失败展示源码。 */ });
+      }).catch(() => {});
     };
     if (!isStreaming) render();
     const timer = isStreaming ? setTimeout(render, Math.max(0, STREAMING_RENDER_INTERVAL_MS - (performance.now() - lastRenderAt.current))) : undefined;

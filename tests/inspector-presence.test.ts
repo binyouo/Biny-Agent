@@ -1,4 +1,3 @@
-/** 在提交阶段读取面板，确保不用等 effect 或下一帧才与布局同步。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { registerHooks } from "node:module";

@@ -1,9 +1,3 @@
-/**
- * biny:// 深链解析。
- *
- * 模型按提示词协议在回复里输出 biny:// 链接；渲染层只认这三种目标，
- * 解析失败（伪造 id、缺参数、编码损坏）一律返回 undefined，调用方静默忽略。
- */
 export type BinyDeepLink =
   | { kind: "compose"; text: string }
   | { kind: "settings" }
@@ -31,7 +25,6 @@ type DeepLinkHandler = (url: string) => void;
 
 let handler: DeepLinkHandler | undefined;
 
-/** App 挂载时注册路由；MarkdownContent 的叶子渲染直接调用，不必层层传 props。 */
 export function setDeepLinkHandler(value: DeepLinkHandler | undefined): void {
   handler = value;
 }

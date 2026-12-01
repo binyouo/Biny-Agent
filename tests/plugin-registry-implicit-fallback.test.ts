@@ -85,7 +85,6 @@ for (const failure of failures) {
       try {
         await installPluginFromRepository({ workspaceRoot: root, plugin, fetcher: fetcherFor(failure.response, requests) });
       } catch (error) { caught = error; }
-      // Capture all observations before assertions, including baseline replacement.
       const after = await contents(pluginsRoot);
       const afterManifest = await readProjectPluginManifest(root);
       t.diagnostic(JSON.stringify({ requests, before, after, manifest, afterManifest, error: caught instanceof Error ? caught.message : null }));

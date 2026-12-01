@@ -17,8 +17,6 @@ function definition(type: "string" | "number", name = "echo"): McpTool {
     outputSchema: { type: "object", properties: { value: { type } }, required: ["value"] }, annotations: { readOnlyHint: true } };
 }
 
-// Fake only the transport. The production host and SDK perform the handshake,
-// queued notification dispatch, request completion and output-schema validation.
 function fakeServer() {
   const connections: Array<{ transport: StreamableHTTPClientTransport; lists: number; closes: number }> = [];
   const state = { tools: [definition("string"), definition("string", "private")], holdLists: false, rejectList: false,
@@ -71,8 +69,6 @@ await test("a queued notification from a detached client cannot block its succes
   try {
     await host.connectConfiguredServers(process.cwd(), config, registry);
     const original = registry.get("mcp_fixture_echo");
-    // SDK notification handlers run in a microtask. A reconnect in the same turn
-    // detaches their client before that already-delivered notification runs.
     fake.notify();
     assert.equal((await host.reconnectServer("fixture")).connected, true);
     assert.equal(fake.connections.length, 2);
@@ -214,9 +210,6 @@ await test("repeated same-turn reconnects keep notification ownership with each 
   }
 });
 
-// Observe outstanding work without retaining the promises being measured. The
-// settled hook removes completed promises; a full event-loop turn drains SDK
-// notification microtasks before each count, excluding ordinary allocation churn.
 function pendingPromises() {
   const entries = new Set<WeakRef<Promise<unknown>>>();
   const references = new WeakMap<Promise<unknown>, WeakRef<Promise<unknown>>>();

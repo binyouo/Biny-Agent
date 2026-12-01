@@ -80,7 +80,6 @@ for (const scenario of [
 ]) {
   test(`doctor fails with an actionable diagnostic for ${scenario.name}`, async () => {
     await fixture(scenario, async ({ workspace, globalDir, run }) => {
-      // The real startup loader rejects the same files; merely reporting their presence is insufficient.
       await assert.rejects(loadConfig(workspace, { globalDir }), scenario.diagnostic);
       const result = run();
       assert.ok(result.stderr.includes(scenario.safeDiagnostic), "doctor must identify the configuration source and repair direction without echoing its values");

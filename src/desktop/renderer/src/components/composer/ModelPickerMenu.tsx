@@ -1,12 +1,3 @@
-/**
- * Composer 的模型与推理强度选择器。
- *
- * 单个面板：顶部搜索，中间按服务商分组的模型列表（内部滚动），底部推理强度分段。
- * 打开即可选择，不再经过一级入口；面板贴着触发器定位，列表长度变化只影响内部滚动。
- * 列表顺序沿用配置顺序，不随选择变化；行内依次是名称、能力徽标（与设置页共用）和选中勾，
- * 徽标逐个悬停说明含义，名称悬停显示服务商、模型 ID 与显示名。
- * 悬停只用 CSS，不做逐帧量测的跟随高亮，避免指针移动时整块面板重渲染。
- */
 import { autoUpdate } from "@floating-ui/dom";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -28,12 +19,9 @@ interface ModelGroup {
   key: string;
   label: string;
   providerAlias: string;
-  /** 服务商目录给出的品牌图标；自定义连接回退到 iconTone 字母标。 */
   iconId?: string;
   iconTone: string;
-  /** 连接 baseUrl 的 host，展示在组头右侧帮助区分同服务商的不同端点。 */
   host?: string;
-  /** 分组内混有多个模型家族（中转、聚合服务）时，每行单独标出模型品牌。 */
   mixedFamilies: boolean;
   models: ModelChoice[];
 }
@@ -97,7 +85,6 @@ export function ModelPickerMenu({
 
   useLayoutEffect(() => {
     if (!open) return;
-    // 每次打开都从完整列表开始；在绘制前清空旧坐标，避免先闪到上次的位置。
     setQuery("");
     setPosition(undefined);
   }, [open]);
@@ -111,7 +98,6 @@ export function ModelPickerMenu({
     searchRef.current?.focus({ preventScroll: true });
     return () => {
       if (trigger?.isConnected && (surface?.contains(document.activeElement) || document.activeElement === document.body)) {
-        // anchorRef 常指向外层非聚焦 div 容器；退回其内部的触发按钮避免焦点掉回 body。
         const focusTarget = trigger.matches("button, [tabindex]") ? trigger : trigger.querySelector<HTMLElement>("button, [tabindex]");
         (focusTarget ?? trigger).focus({ preventScroll: true });
       }
@@ -150,7 +136,6 @@ export function ModelPickerMenu({
       const surface = surfaceRef.current;
       if (!anchor || !surface) return;
       const anchorRect = anchor.getBoundingClientRect();
-      // 首帧还没完成布局时用 CSS 的稳定尺寸做参照；定位完成前面板保持隐藏。
       const width = surface.offsetWidth || 340;
       const height = surface.offsetHeight || 320;
       const roomAbove = anchorRect.top - ANCHOR_GAP;
@@ -168,7 +153,6 @@ export function ModelPickerMenu({
     const anchor = anchorRef.current;
     const surface = surfaceRef.current;
     if (!anchor || !surface) return;
-    // 队列、附件和状态区的高度变化只会移动按钮，layoutShift 让面板持续跟随锚点。
     return autoUpdate(anchor, surface, measurePosition, {
       ancestorResize: true,
       ancestorScroll: true,
@@ -179,8 +163,6 @@ export function ModelPickerMenu({
 
   if (typeof document === "undefined" || !presence.present) return null;
 
-  // 面板沿用 .composer-popover 的外观，但那条规则带 absolute 时代的 bottom；fixed 定位必须显式
-  // 清掉 bottom/right，否则 top 与 bottom 同时生效会把面板高度压成 0，看起来就是点了打不开。
   const style: CSSProperties = {
     bottom: "auto",
     left: position?.left,
@@ -224,7 +206,6 @@ export function ModelPickerMenu({
           value={query}
         />
       </label>
-      {/* 选项单独一层：滚动只发生在这里。 */}
       <div aria-label="选择模型" className="model-picker-options" ref={listRef} role="menu">
         {unsetLabel ? (
           <button
@@ -304,10 +285,6 @@ export function ModelPickerMenu({
   );
 }
 
-/**
- * 面板内方向键：上下在搜索框与模型选项之间移动，左右在推理强度档位之间移动。
- * Tab 保持浏览器默认顺序。
- */
 function moveFocus(event: React.KeyboardEvent<HTMLElement>, list: HTMLElement | null, search: HTMLInputElement | null): void {
   const active = document.activeElement as HTMLElement | null;
   const thinking = active?.closest(".model-picker-thinking-options");
@@ -351,12 +328,10 @@ function moveFocus(event: React.KeyboardEvent<HTMLElement>, list: HTMLElement | 
   items.find((item) => item === document.activeElement)?.scrollIntoView?.({ block: "nearest" });
 }
 
-/** 名称悬停：服务商、模型 ID 与不同于 ID 的显示名；能力由徽标各自说明。 */
 function modelOptionTitle(provider: string, model: ModelChoice): string {
   return [provider, model.model, model.displayName !== model.model ? model.displayName : undefined].filter(Boolean).join(" · ");
 }
 
-/** 混合分组的行首品牌位：认不出家族时留空占位，保持模型名对齐。 */
 function ModelFamilyMark({ model }: { model: string }): React.JSX.Element {
   const iconId = modelFamilyIconId(model);
   return <span aria-hidden="true" className="model-picker-option-brand">{iconId ? <ProviderBrandIcon className="provider-logo" iconId={iconId} /> : null}</span>;
@@ -384,8 +359,6 @@ function groupModels(models: ModelChoice[]): ModelGroup[] {
     group.models.push(model);
     groups.set(key, group);
   }
-  // 品牌按模型家族补齐：自定义连接只有一个家族时，组头直接用该家族图标；
-  // 混有多个家族时组头保留服务商标识，改由每行标出模型品牌。
   return [...groups.values()].map((group) => {
     const families = new Set(group.models.map((model) => modelFamilyIconId(model.model)));
     const [onlyFamily] = families;
@@ -394,7 +367,6 @@ function groupModels(models: ModelChoice[]): ModelGroup[] {
   });
 }
 
-/** baseUrl 只留 host（去协议与路径），区分同服务商的不同端点；无法解析时不展示。 */
 function hostLabel(baseUrl: string | undefined): string | undefined {
   if (!baseUrl) return undefined;
   try {
@@ -416,7 +388,6 @@ function filterModelGroups(groups: ModelGroup[], query: string): ModelGroup[] {
     return filteredModels.length ? [{ ...group, models: filteredModels }] : [];
   });
 }
-
 
 function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);

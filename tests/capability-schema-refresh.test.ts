@@ -179,8 +179,6 @@ test("real SDK catalog refresh admits a freshly discovered proxy through the dur
     const args = { current: "yes" };
     const execution = await fresh.resolveExecution(args);
     assert.ok("execute" in execution);
-    // Same schema/request/dispatch-boundary mapping as the coordinator; this
-    // test exercises real SDK + Host + Store, not a full Runtime Host turn.
     const result = await f.store.executeHostCapability({ capabilityName: name, schema: fresh.parameters, request: args, offerId: "fresh", toolCallId: "call", dispatchBoundary: "reported" },
       (signal, onDispatched) => execution.execute({ signal, onDispatched, toolCallId: "call", operationId: "fresh", mcpResultMode: "envelope" }));
     assert.deepEqual(result, { content: [{ type: "text", text: "accepted" }] });

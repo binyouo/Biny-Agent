@@ -1,4 +1,3 @@
-/** 服务商页仅呈现可读错误原因，移除 IPC 包装并隐藏常见凭据格式。 */
 export function providerErrorMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   return message

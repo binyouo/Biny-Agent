@@ -1,4 +1,3 @@
-/** Pure source-selected replacement logic; no product imports or archive/storage operations. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -34,7 +33,6 @@ const methodCalls = new Set([
   'Object.keys(record).sort().map((key) => `${JSON.stringify(key)}:${stableJson(record[key])}`).join'
 ]);
 function callee(expression: ts.Expression, file: ts.SourceFile): string {
-  // Normalize formatting only. The exact receiver expressions remain allowlisted.
   return expression.getText(file).replace(/\s*\n\s*/gu, "");
 }
 function validate(node: ts.Node, file: ts.SourceFile): void {
@@ -60,9 +58,6 @@ function declaration(file: ts.SourceFile, name: string): ts.FunctionDeclaration 
   return found[0];
 }
 
-// Exact pre-optimization findReplacements, retained as a paired selection oracle.
-// Helpers are the unchanged source-selected pure functions; explicit assertions
-// below also check outcomes instead of relying only on differential equivalence.
 const baselineSelection = [
   "function findReplacements(entries: readonly ToolResultEntry[]): Map<number, Replacement> {",
   "  const replacements = new Map<number, Replacement>();",
@@ -164,7 +159,6 @@ function inspect(messages: Message[], reference = false): Inspection {
   const before = JSON.stringify(messages);
   const context = vm.createContext({ input: messages, counts: { readRange: 0, rangeCovers: 0 } }, { codeGeneration: { strings: false, wasm: false } });
   vm.runInContext(reference ? referenceCode : actualCode, context, { timeout: 1_000 });
-  // Invoke inside the watchdog too; no returned function runs outside the VM deadline.
   const serialized = vm.runInContext("JSON.stringify({ replacements: [...findReplacements(collectToolResults(input))], counts })", context, { timeout: 1_000 }) as string;
   assert.equal(JSON.stringify(messages), before, "Caller messages remain unchanged");
   return JSON.parse(serialized) as Inspection;

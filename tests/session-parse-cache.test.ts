@@ -16,7 +16,6 @@ async function main(): Promise<void> {
   console.log("session parse cache tests passed");
 }
 
-/** 指纹不变时第二次直接命中：返回同一个数组引用，说明没有重新 parse。 */
 function testCacheHitReturnsSameParse(): void {
   clearSessionParseCache();
   try {
@@ -36,7 +35,6 @@ function testCacheHitReturnsSameParse(): void {
   }
 }
 
-/** append-only：size/mtime 任一变化即整条作废，下一次重新 parse。 */
 function testFingerprintGrowthInvalidates(): void {
   clearSessionParseCache();
   try {
@@ -72,7 +70,6 @@ function testFileIdentityAndChangeTimeInvalidate(): void {
   } finally { clearSessionParseCache(); }
 }
 
-/** 超限截断等"没看全文件"的解析不进缓存，避免被误发给需要完整事件的读取方。 */
 function testIncompleteReadsAreNotCached(): void {
   clearSessionParseCache();
   try {
@@ -91,10 +88,6 @@ function testIncompleteReadsAreNotCached(): void {
   }
 }
 
-/**
- * 联动路径：列表摘要和打开会话使用独立缓存；重复打开直接命中完整事件缓存。
- * 追加内容后指纹失效，重新解析并拿到新事件。
- */
 async function testListingAndOpenAfterAppend(): Promise<void> {
   clearSessionParseCache();
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-session-parse-cache-"));

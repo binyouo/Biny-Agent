@@ -1,9 +1,3 @@
-/**
- * Runtime Host 的业务组合边界。
- *
- * Host kernel 只负责连接、生命周期和请求路由；自动化与目标图监督器由这里统一装配，避免
- * Server 构造函数继续增长成第二个 composition root。
- */
 import { AutomationScheduler } from "../AutomationScheduler.js";
 import type { CommandRuntime } from "../CommandRuntime.js";
 import { GraphSupervisor } from "../GoalGraphStore.js";

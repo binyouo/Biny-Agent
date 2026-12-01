@@ -1,4 +1,3 @@
-/** 成功重建才提交存储模型 ID；读取不依赖当前配置，也不创建空库。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";

@@ -1,4 +1,3 @@
-/** 非界面端到端：真实会话文件 → Desktop 服务 → 本地 SSE Provider → SQLite → 人工确认项目。 */
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { mkdtemp, mkdir, readFile, rm, stat } from "node:fs/promises";
@@ -112,7 +111,6 @@ try {
   await assert.rejects(service.request({ action: "accept", id: suggestion.id }));
   for (const [file, content] of originalFiles) assert.equal(await readFile(file, "utf8"), content, "项目关联不改原会话");
 
-  // 后续对话归属到已确认的真实项目，仍然必须二次确认。
   const next = new SessionRecorder(workspace);
   next.record({ type: "user_message", content: "继续 Canvas 发布", time: "2026-09-25T00:00:00Z" });
   next.record({ type: "assistant_message", content: "已处理", time: "2026-09-25T00:00:00Z" });
@@ -133,7 +131,6 @@ try {
   const history = await service.request({ action: "history" });
   assert.ok(history.history?.some((thread) => thread.projectId === project.id && thread.sessionId === next.sessionId));
 
-  // 另一个索引用同一批真实会话：只有词相同而模型判为不同目标，不产生项目草稿。
   await service.close();
   sameThing = false;
   service = new DesktopThreadBriefService({ configStore, state, projects,

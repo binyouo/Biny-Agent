@@ -39,7 +39,6 @@ test("Desktop saves ACP through its settings transaction, exposes launch configu
     const connected = await manager.testModelConfiguration(project.id, input);
     assert.equal(connected.ok, true, connected.message);
     assert.deepEqual(connected.acp?.models, [{ id: "test", name: "Test model" }]);
-    // 真实探测失败必须说明登录的下一步，且候选启动参数不能污染已保存连接。
     const needsLogin = await manager.testModelConfiguration(project.id, {
       ...input, acp: { ...input.acp!, args: [...input.acp!.args, "--auth-required"] }
     });

@@ -1,9 +1,3 @@
-/**
- * Diff 预览行模型。
- *
- * 将已提交 patch 的行按上下文聚类，生成带行号和 +/- 标记的文本摘要。
- */
-
 export type DiffLineKind = "context" | "add" | "delete";
 
 export interface DiffLine {
@@ -28,7 +22,6 @@ interface Cluster {
   end: number;
 }
 
-/** 按上下文聚类展示 patch 行；行数预算只算正文，标题行不计入。 */
 export function renderDiffLineSetClustered(
   diffLines: readonly DiffLine[],
   filePath: string,
@@ -122,11 +115,6 @@ function createMeta(content: string): DiffPreviewLine {
   return { kind: "meta", content };
 }
 
-/**
- * 把变更行按位置聚成若干块，每块向两侧各扩 `contextLines` 行上下文。
- * 两个变更之间的间隔不超过 `2 * contextLines` 时合并成一块，否则中间的未改动行没必要
- * 全部展开。
- */
 function buildClusters(diffLines: readonly DiffLine[], contextLines: number): { clusters: Cluster[]; changedCount: number; additions: number; deletions: number } {
   const changedIndexes: number[] = [];
   let additions = 0;

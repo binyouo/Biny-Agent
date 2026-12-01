@@ -3,8 +3,6 @@ import { spawnSync } from "node:child_process";
 import test from "node:test";
 import { redactSecrets } from "../src/utils/redaction.js";
 
-// This frozen reference is the previous complete redactor. Differential checks
-// cover the complete chain, not just the private-key replacement in isolation.
 function reference(value: string): string {
   return value
     .replace(/-----BEGIN [^-\r\n]*PRIVATE KEY-----[\s\S]*?-----END [^-\r\n]*PRIVATE KEY-----/g, "[redacted private key]")
@@ -56,7 +54,6 @@ test("the remaining redaction rules retain their order around PEM blocks", () =>
 });
 
 test("quoted-value correction fully masks the existing escaped-password PEM interaction", () => {
-  // Preserve the original input, but do not preserve its formerly leaked suffix.
   const input = JSON.stringify({ password: '"password":"FAKE_PLACEHOLDER_ONLY"', content: begin + fake + end });
   assert.equal(actual([input])[0], '{"password":"[redacted]","content":"[redacted private key]"}');
 });

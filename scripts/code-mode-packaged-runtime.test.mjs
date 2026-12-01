@@ -1,16 +1,3 @@
-/**
- * Artifact-level QA, intentionally run by plain Node after build:cli/build:desktop.
- *
- * Default: pack the already-built application, install it with pnpm --ignore-scripts,
- * and execute the installed CLI artifact. No publication or native app launch.
- * Options: --artifact-root DIR, --tarball FILE, --desktop-root PROJECT_DIR,
- * --stock-packages DIR (reviewed upstream archives), --offline, --skip-install,
- * --skip-desktop (explicitly omit the generated Desktop artifact checks),
- * --skip-global (explicitly omit the isolated global install/bin smoke).
- * --derive-consumer-lock derives a stock, frozen consumer graph from the reviewed
- * source lockfile for offline stores that have package content but no metadata.
- * Optional environment: PNPM_BIN, BINY_PACKAGED_RUNTIME_STORE_DIR.
- */
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -70,7 +57,6 @@ try {
       }
       await writeFile(path.join(consumer, "package.json"), `${JSON.stringify({ name: "biny-artifact-qa-consumer", private: true,
         type: "module", dependencies, pnpm: { overrides } }, null, 2)}\n`);
-      // pnpm 10 reads package.json; newer pnpm versions read this same root policy.
       await writeFile(path.join(consumer, "pnpm-workspace.yaml"), `packages:\n  - .\noverrides:\n${Object.entries(overrides)
         .map(([name, value]) => `  ${JSON.stringify(name)}: ${JSON.stringify(value)}`).join("\n")}\n`);
       if (derived) await writeFile(path.join(consumer, "pnpm-lock.yaml"), derived.contents);
@@ -88,8 +74,6 @@ try {
       await runFixture(packageRoot);
       await command(process.execPath, [path.join(packageRoot, "dist/cli/index.js"), "--help"], { cwd: consumer });
 
-      // No source rewrite or fallback: the exact installed artifact runs when SDK/run
-      // cannot be resolved at all, while its unrelated dependencies remain installed.
       for (const [entry, name] of [[external.sdkPath, "@ai-sdk/code-mode"], [external.runPath, "run"]]) {
         const externalRoot = await packageRootFromEntry(entry, name);
         const relative = path.relative(consumer, externalRoot);
@@ -134,9 +118,6 @@ try {
         await validateCli(globalPackageRoot);
         await stockExternalRuntime(globalPackageRoot);
         await runFixture(globalPackageRoot, ["--deny-external-runtime"]);
-        // Frozen global install creates its executable shim inside the actual
-        // global prefix; add -g additionally publishes the PNPM_HOME alias. Test
-        // the real manager-created shim, never manufacture or manually link one.
         const globalShimRoot = derived ? path.join(globalRoot, "node_modules/.bin") : globalBinDirectory;
         await command(path.join(globalShimRoot, process.platform === "win32" ? "biny.cmd" : "biny"), ["--help"], { cwd: consumer });
         checks.push({ name: "literal isolated global pnpm install and bin", installer: "pnpm", scriptsDisabled: true,
@@ -402,8 +383,6 @@ async function realPackageRoot(projectRoot, name) {
 async function deriveConsumerLock(installRoot, packed) {
   const { parse, stringify } = createRequire(path.join(sourceRoot, "package.json"))("yaml");
   const sourceBytes = await readFile(path.join(sourceRoot, "pnpm-lock.yaml"));
-  // Keep exact registry integrities and versions. Removing only patch identities
-  // deliberately makes the package manager install original SDK/run archives.
   const lock = parse(sourceBytes.toString().replace(/\(patch_hash=[a-f0-9]+\)/gu, ""));
   delete lock.patchedDependencies;
   const application = JSON.parse(await readFile(path.join(root, "package.json"), "utf8"));

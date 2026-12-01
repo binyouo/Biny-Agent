@@ -1,4 +1,3 @@
-/** Cooperative resource cancellation must settle safely; a pending read remains unknown. */
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import { mock } from "node:test";

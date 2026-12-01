@@ -38,7 +38,6 @@ test("strong dialog overlay stays exactly 40% in both default modes", () => {
       applyAppearance(root, { themePreference: "system", fontPreference: { family: "system", size: 14 } });
       assert.equal(root.dataset.theme, mode, mode);
       assert.equal(root.style.getPropertyValue(token), "", `${mode}: default mode keeps the shared fallback`);
-      // JSDOM exposes root custom properties, but does not render ::backdrop.
       const computed = dom.window.getComputedStyle(root);
       assert.match(computed.getPropertyValue(token).trim(), /^rgb\(0 0 0\s*\/\s*40%\)$/u, mode);
       assert.match(computed.getPropertyValue("--dialog-overlay").trim(), /^rgb\(0 0 0\s*\/\s*30%\)$/u, `${mode}: ordinary dialogs stay unchanged`);

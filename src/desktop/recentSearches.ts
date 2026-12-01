@@ -32,8 +32,6 @@ export function removeRecentSearch(storage: RecentSearchStorage | null, query: s
 function saveRecentSearches(storage: RecentSearchStorage | null, queries: string[]): string[] {
   try {
     storage?.setItem(RECENT_SEARCHES_KEY, JSON.stringify(queries));
-  } catch {
-    // A storage failure should not interrupt searching in the current window.
-  }
+  } catch {}
   return queries;
 }

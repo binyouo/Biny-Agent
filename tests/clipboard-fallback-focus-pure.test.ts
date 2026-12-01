@@ -1,4 +1,3 @@
-/** Actual extracted callbacks in an explicit inert DOM model; not native DOM/keyboard acceptance. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -141,7 +140,6 @@ function runCase(spec: Scenario) {
   check('temporary lifecycle is cleaned up',()=>assert.deepEqual({appended:result.appended,removed:result.removed,live:result.liveTemporary},{appended:didFallback?1:0,removed:removalSucceeds?1:0,live:didFallback&&!removalSucceeds}));
   check('cleanup attempted once',()=>assert.equal(result.removeAttempts,reachesRemoval?1:0));
   if(spec.focusThrows)check('restoration attempted before tolerating focus error',()=>assert.equal(result.focusCalls.filter(call=>call.id==='copy').length,1));
-  // Cleanup-error case is an unchanged error/leftover-node CONTROL, not a new focus policy.
   if(!spec.cleanupThrows) {
     check('post-copy keyboard focus',()=>assert.equal(result.focus,expectedFocus));
     check('panel scoped Escape path only',()=>assert.equal(result.escaped,expectedFocus==='copy'?1:0));

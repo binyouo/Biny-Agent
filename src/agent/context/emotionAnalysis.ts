@@ -1,9 +1,3 @@
-/**
- * 对话上下文情绪的低频分析与防抖调度。
- *
- * 分析只读取当前 session 的活动消息路径，输出仅允许更新 context 情绪；模型失败、解析
- * 失败或结果没有变化都静默结束，不把这条旁路变成主回合的依赖。
- */
 import type { AgentModel, AgentUsage, ModelRequestContext, ModelRequestMetrics } from "../core/types.js";
 import { z } from "zod";
 import type { UsageModelInfo, UsageModelInfoResolver } from "../../observability/usage.js";
@@ -52,9 +46,7 @@ export interface AnalyzeContextEmotionOptions {
   getUsageModelInfo?: UsageModelInfoResolver;
   onRequestMetrics?: (metrics: ModelRequestMetrics) => void | Promise<void>;
   requestContext?: ModelRequestContext;
-  /** 分析产出有效结果即触发；updated 区分是否实际写入了新的 context 快照。 */
   onAnalyzed?: (state: EmotionState, updated: boolean) => void | Promise<void>;
-  /** 模型给出了输出但无法解析或结构不符时触发；请求本身的错误仍向上传播。 */
   onFailed?: (reason: EmotionAnalysisFailure) => void | Promise<void>;
   onUpdated?: (state: EmotionState) => void | Promise<void>;
 }
@@ -87,7 +79,6 @@ export async function analyzeContextEmotion(options: AnalyzeContextEmotionOption
   if (result.usage) await options.onUsage?.(result.usage, usageModel);
   options.signal?.throwIfAborted();
 
-  // 小模型常带代码围栏或前后缀文字：剥围栏后取首个 { 到末位 } 的片段再解析。
   const unfenced = result.text.trim().replace(/^```[a-zA-Z]*\s*/u, "");
   const cleaned = unfenced.replace(/\s*```$/u, "");
   const start = cleaned.indexOf("{");
@@ -185,13 +176,11 @@ export class EmotionAnalysisScheduler {
     this.controller = undefined;
   }
 
-  /** Cancel promptly, then join every admitted analysis, including superseded work. */
   async cancelAndDrain(): Promise<void> {
     this.cancel();
     await Promise.allSettled([...this.pending]);
   }
 
-  /** Terminal disposal seals timer admission synchronously before joining active work. */
   close(): Promise<void> {
     this.closed = true;
     return this.cancelAndDrain();

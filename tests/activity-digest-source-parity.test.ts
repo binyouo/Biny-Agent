@@ -1,4 +1,3 @@
-/** 截图独占会话的应用时长及 Digest OCR 顺序，从真实 SQLite 记录验证。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -45,7 +44,6 @@ try {
   assert.deepEqual([...digest.markdown.matchAll(/OCR: frame (\d)/gu)].map((match) => Number(match[1])), [1, 2, 3],
     "Digest 展示最早完成的三帧 OCR");
 
-  // 旧库可能保留空 OCR 帧：取最早四帧后再排空，不能用第五帧填补。
   const database = new DatabaseSync(path.join(root, "agent.sqlite"));
   try {
     database.prepare("UPDATE activity_ocr_frames SET text = '', char_count = 0, token_count = 0 WHERE text IN ('frame 1', 'frame 2')").run();
@@ -56,7 +54,6 @@ try {
   assert.deepEqual([...withEmptyFrames.markdown.matchAll(/OCR: frame (\d)/gu)].map((match) => Number(match[1])), [3, 4],
     "Digest 先取最早四帧，再排除空 OCR");
 
-  // 先限制最新 200 个 session，再筛出已分析记录。
   for (let index = 0; index < 200; index += 1) {
     const at = new Date(ended.getTime() + (index + 1) * 1_000);
     const pendingId = store.startSession(at.toISOString());

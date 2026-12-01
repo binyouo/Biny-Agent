@@ -1,5 +1,4 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
-/** Graph projections must not boot a cold owner or a Host. No sockets, models, or network. */
 import assert from "node:assert/strict";
 import { access, mkdir, mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -59,7 +58,6 @@ await test("RPC, client wrappers, CLI and selected-session slash graph reads nev
     await assert.rejects(f.rpc("graph.inspect", { graphId: "fixed", sessionId: "any-owner" }), /belongs to another session/u);
     for (const source of ["desktop", "tui"] as const) {
       for (const sessionId of [undefined, "cold-owner", "other"]) {
-        // Slash graph reads have always been workspace reads; do not add RPC ownership restrictions.
         for (const input of [`/graph inspect ${graphId}`, `/graph events ${graphId} --cursor 0 --limit 1`]) {
           assert.deepEqual(await f.rpc("command", { input, source, sessionId }),
             wire(await executeRuntimeCommand(f.runtime, f.commands, input, source)));
@@ -94,8 +92,6 @@ await test("graph read barriers retain owner restart ordering, current resident 
     await tick(); assert.equal(settled, false); assert.equal(f.counts.factory, 0);
     f.internal.execution.runtimeRestartPromises.delete("cold-owner"); target.resolve(); await pending;
 
-    // A restart may close the borrowed connection. Resolve against the replacement entry,
-    // not a CommandRuntime captured before its barrier completed.
     const entry = f.internal.registry.primary();
     const previousCommands = entry.commands;
     const reopenedAuthority = await RuntimeEventAuthority.openReadOnly(f.root); assert.ok(reopenedAuthority);
@@ -207,7 +203,6 @@ await test("graph mutations and unknown slash commands retain routing while task
     for (const input of [`/graph pause ${graphId}`, `/graph list`, `/graph mystery ${graphId}`]) {
       await assert.rejects(f.rpc("command", { input, source: "tui", sessionId: "cold-owner" }), /FACTORY_NOT_ALLOWED/u);
     }
-    // Task reads now share the durable read boundary; graph mutation routing is unchanged.
     const factoriesBeforeTaskRead = f.counts.factory;
     assert.deepEqual(await f.rpc("task.get", { taskRunId: "cold-task" }), wire(f.commands.taskRuns.get("cold-task")));
     assert.equal(f.counts.factory, factoriesBeforeTaskRead);

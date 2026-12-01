@@ -1,5 +1,4 @@
 import { readyHostClient } from "../helpers/readyHostClient.js";
-/** 独立启动者夹具：测试父进程消失，不把测试进程本身当作 Host 的父进程。 */
 import { spawnRuntimeHost } from "../../src/runtime/RuntimeHost.js";
 
 const [root, configDir] = process.argv.slice(2);

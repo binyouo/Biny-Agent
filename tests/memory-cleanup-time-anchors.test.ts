@@ -195,7 +195,6 @@ async function fixture() {
 }
 
 function onlyCleanupRequest(f: Awaited<ReturnType<typeof fixture>>): CapturedRequest {
-  // Assert outside model.stream: LocalMemory intentionally catches ordinary model failures.
   assert.equal(f.requests.filter(({ prompt }) => prompt.startsWith("Extract memories from this conversation:")).length, 1);
   const requests = f.requests.filter(({ prompt }) => prompt.startsWith("Current date and time:"));
   assert.equal(requests.length, 1, "NO_MEMORY must still reach the normal temporary cleanup path");

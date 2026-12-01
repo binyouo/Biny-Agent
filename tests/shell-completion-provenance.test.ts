@@ -68,7 +68,6 @@ for (const mode of ["sync-spawn-error", "async-spawn-error", "already-aborted", 
       } else await assert.rejects(pending, (error) => error === failure);
       assert.deepEqual(evidence, ["unconfirmed"]);
       assert.equal(spawn.mock.callCount(), mode === "already-aborted" ? 0 : 1);
-      // Cleanup must make a late normal close incapable of upgrading evidence.
       child?.emit("close", 0, null);
       assert.deepEqual(evidence, ["unconfirmed"]);
     } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
@@ -148,8 +147,6 @@ await test("wrapper rejection after a normal-close observation cannot retain nor
     const on = child.on.bind(child);
     child.on = ((event: string | symbol, listener: (...args: unknown[]) => void) => {
       const result = on(event, listener);
-      // A synchronous fake boundary keeps the observer throw inside the Promise
-      // executor, making this a rejected wrapper instead of an uncaught event.
       if (event === "close") child.emit("close", 0, null);
       return result;
     }) as typeof child.on;

@@ -1,11 +1,3 @@
-/**
- * Real App navigation-epoch regression candidate against main
- * 0639cfa307cfbb8e4bb3738cfdb107934b214a62. Authored without local execution.
- *
- * The platform fixture follows PR266 aaac382's CI-observed App setup. Product
- * callbacks, Sidebar, Workspace, Timeline, Composer and PromptInput stay real.
- * window.biny is the business seam; these tests do not start Host or storage.
- */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test, type TestContext } from "node:test";
@@ -35,8 +27,6 @@ const TIME = "2026-10-17T12:00:00.000Z";
 type Reference = Awaited<ReturnType<DesktopApi["referenceForMessage"]>>;
 type Gate = "referenceForMessage" | "referenceCaptureSelectionQuote";
 
-// Dependencies may retain RAF's function identity when first imported. Keep
-// these forwarding functions stable across the file's sequential DOM fixtures.
 let nextFrameId = 0;
 let frameHost: { request(callback: FrameRequestCallback): number; cancel(id: number): void } | undefined;
 function requestFrame(callback: FrameRequestCallback): number {
@@ -117,7 +107,7 @@ async function fixture(t: TestContext, gate: Gate) {
   } catch (error) {
     if (error instanceof AggregateError) {
       try { t.diagnostic(`Quote fixture setup nested errors:\n${aggregateErrorDetails(error)}`); }
-      catch { /* Diagnostics must never replace the original failure. */ }
+      catch {}
     }
     throw error;
   }
@@ -146,8 +136,6 @@ async function setupFixture(t: TestContext, gate: Gate) {
 
   const fresh: Reference = { ...captured, uri: "biny://snippet/quote-fixture-fresh", label: FRESH_LABEL };
 
-  // Register before imports, globals, loader hooks or createRoot: a partial setup
-  // failure must receive exactly the same cleanup as a failed assertion.
   t.after(async () => {
     const { dom, root, React, assets } = resources;
     const errors: unknown[] = [];
@@ -156,8 +144,6 @@ async function setupFixture(t: TestContext, gate: Gate) {
         if (!pendingSettled) { pendingSettled = true; pending.resolve(gate === "referenceForMessage" ? source : captured); }
         await pending.promise.then(() => undefined, () => undefined);
       };
-      // Drain the real async handlers through act before unmounting/restoring
-      // globals, even when an earlier assertion left the external gate pending.
       if (React) await React.act(release);
       else await release();
     } catch (error) {
@@ -241,8 +227,6 @@ async function setupFixture(t: TestContext, gate: Gate) {
   replace(document, "fonts", { addEventListener() {}, removeEventListener() {}, ready: Promise.resolve() });
   replace(window.HTMLCanvasElement.prototype, "getContext", () => null);
   replace(window.HTMLElement.prototype, "scrollIntoView", () => {});
-  // Keep native Selection/Range text, containers and offsets. Only supply the
-  // positive rectangle which JSDOM cannot calculate without a layout engine.
   replace(window.Range.prototype, "getBoundingClientRect", () => new window.DOMRect(120, 180, 220, 24));
 
   const calls = { source: [] as Array<Parameters<DesktopApi["referenceForMessage"]>>,
@@ -301,9 +285,6 @@ async function setupFixture(t: TestContext, gate: Gate) {
   } }));
 
   const assets = registerHooks({ resolve(specifier, context, next) {
-    // Node selects these packages' UMD main instead of the renderer bundler's
-    // module entry. Resolve only to their real published ESM builds; no terminal
-    // implementation or product component is replaced by the fixture.
     if (specifier === "@xterm/xterm") return next("@xterm/xterm/lib/xterm.mjs", context);
     if (specifier === "@xterm/addon-fit") return next("@xterm/addon-fit/lib/addon-fit.mjs", context);
     return next(specifier, context);
@@ -319,8 +300,6 @@ async function setupFixture(t: TestContext, gate: Gate) {
   const { createRoot } = await import("react-dom/client");
   const { App } = await import("../src/desktop/renderer/src/App.js");
   const { act, createElement } = React;
-  // Freeze selection debounce and toast expiry. Test input is observed through
-  // actual mouseup; a later timer must not resurrect the toolbar and mask Red.
   t.mock.timers.enable({ apis: ["setTimeout"] });
   timersEnabled = true;
   const root = createRoot(document.getElementById("root")!);
@@ -378,7 +357,6 @@ async function setupFixture(t: TestContext, gate: Gate) {
   };
   await focusSentinel();
   const observeInput = () => {
-    // Query after navigation: do not spy on the old A or B's detached textarea.
     const target = input();
     const focus = target.focus;
     const setSelectionRange = target.setSelectionRange;
@@ -405,7 +383,6 @@ async function setupFixture(t: TestContext, gate: Gate) {
     assert.equal(input().value, value, "The real controlled textarea must reflect the edit before settlement");
   };
   const select = async (text = QUOTE_A): Promise<void> => {
-    // The current A's article and Timeline are deliberately queried every time.
     const markdown = one<HTMLElement>(`article[data-message-id="${MESSAGE}"] .markdown-body`);
     const walker = document.createTreeWalker(markdown, window.NodeFilter.SHOW_TEXT);
     let textNode: Node | undefined;
@@ -447,8 +424,6 @@ async function setupFixture(t: TestContext, gate: Gate) {
     const openedBefore = calls.opened.length;
     const committedBefore = calls.selection.length;
     await clickSession(sessionId);
-    // aria-current alone is only pending intent. Require the real openSession
-    // and commitSelection seams plus the new rendered message and usable input.
     assert.equal(calls.opened.length, openedBefore + 1);
     assert.deepEqual(calls.opened.at(-1), [PROJECT, sessionId]);
     assert.equal(calls.selection.length, committedBefore + 1);

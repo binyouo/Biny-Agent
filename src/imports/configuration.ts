@@ -1,4 +1,3 @@
-/** Read-only source adapters; importing configuration never starts an MCP server. */
 import { PROVIDER_ACCESS_PATHS } from "../ai/providerAccess.js";
 import { anthropicVersionedBaseUrl, endpointIdentity } from "../ai/providerRules.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -104,14 +103,12 @@ function claudeModel(settings: Record<string, unknown>): ImportedModel | null | 
   const env = isRecord(settings.env) ? settings.env : {};
   const requested = string(env.ANTHROPIC_MODEL) ?? string(settings.model);
   if (requested === undefined && !Object.keys(env).some(key => key.startsWith("ANTHROPIC_"))) return undefined;
-  // 简写名按来源客户端的同名变量解析；没有对应变量时无法确定具体模型。
   const shorthand: Record<string, string | undefined> = {
     sonnet: string(env.ANTHROPIC_DEFAULT_SONNET_MODEL), opus: string(env.ANTHROPIC_DEFAULT_OPUS_MODEL),
     haiku: string(env.ANTHROPIC_DEFAULT_HAIKU_MODEL), default: string(env.ANTHROPIC_DEFAULT_MODEL)
   };
   const model = requested !== undefined && Object.hasOwn(shorthand, requested) ? shorthand[requested] : requested;
   if (!model) return null;
-  // API Key 走 x-api-key，ANTHROPIC_AUTH_TOKEN 走 Authorization: Bearer，与来源客户端一致。
   const apiKey = string(env.ANTHROPIC_API_KEY);
   const authToken = string(env.ANTHROPIC_AUTH_TOKEN);
   if (!apiKey && !authToken) return null;
@@ -122,7 +119,6 @@ function claudeModel(settings: Record<string, unknown>): ImportedModel | null | 
     baseUrl: endpoint === undefined ? undefined : anthropicVersionedBaseUrl(endpoint), headers });
 }
 
-/** `Name: Value`，多个头以换行分隔；格式不符时整项不导入。 */
 function claudeCustomHeaders(raw: unknown): Record<string, string> | undefined | null {
   if (raw === undefined) return undefined;
   if (typeof raw !== "string") return null;
@@ -135,7 +131,6 @@ function claudeCustomHeaders(raw: unknown): Record<string, string> | undefined |
   return Object.keys(headers).length ? headers : undefined;
 }
 
-/** Codex 内置的本地服务商；其余 id 必须在 model_providers 里定义。 */
 const codexBuiltinProviders: Record<string, { type: string; baseUrl?: string; requiresApiKey: boolean }> = {
   ollama: { type: "ollama", requiresApiKey: false },
   lmstudio: { type: "openai-compatible", baseUrl: "http://localhost:1234/v1", requiresApiKey: false }
@@ -150,7 +145,6 @@ function codexModel(settings: Record<string, unknown>, auth: Record<string, unkn
   const provider = isRecord(providers[name]) ? providers[name] : {};
   const builtin = Object.hasOwn(providers, name) ? undefined : codexBuiltinProviders[name];
   if (name !== "openai" && !builtin && !Object.hasOwn(providers, name)) return null;
-  // 环境变量请求头、查询参数和令牌命令在 Biny 没有等价配置，整项跳过而不是静默丢弃。
   if (provider.env_http_headers !== undefined || provider.query_params !== undefined || provider.experimental_bearer_token !== undefined
     || provider.experimental_bearer_token_command !== undefined || provider.auth !== undefined) return null;
   if (provider.http_headers !== undefined && !stringRecord(provider.http_headers)) return null;
@@ -164,7 +158,6 @@ function codexModel(settings: Record<string, unknown>, auth: Record<string, unkn
   if (name !== "openai" && !builtin && !baseUrl) return null;
   const retries = typeof provider.request_max_retries === "number" && Number.isInteger(provider.request_max_retries) && provider.request_max_retries >= 0
     ? provider.request_max_retries : undefined;
-  // 端点与 Biny 内置入口一致时使用对应的内置类型，思考参数与默认值随之生效。
   const known = baseUrl ? PROVIDER_ACCESS_PATHS.find(path => path.connectionMode === "api" && path.protocol !== "anthropic"
     && endpointIdentity(path.baseUrl) === endpointIdentity(baseUrl)) : undefined;
   const type = builtin?.type ?? known?.type ?? (name === "openai" && !baseUrl ? "openai" : "openai-compatible");

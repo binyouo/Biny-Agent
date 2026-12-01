@@ -1,9 +1,3 @@
-/**
- * 交互端共享的 slash command 注册表与运行时命令执行器。
- *
- * 注册表是 Desktop、TUI 的唯一命令声明来源；只涉及界面布局的命令仍由对应前端处理，
- * 会读取或修改 Agent/runtime 状态的命令统一在这里执行。
- */
 import { randomUUID } from "node:crypto";
 import { formatSubagentAgentList } from "../extensions/report.js";
 import { redactSecrets } from "../utils/secrets.js";
@@ -37,7 +31,6 @@ export interface RuntimeCommandResult {
   command: string;
   title: string;
   content: string;
-  /** TUI 渲染报告卡片的结构化数据；CLI / Desktop 忽略，继续用 `content`。 */
   card?: CommandCardData;
   compaction?: { outcome: "compacted" | "unchanged" };
   sessionGoal?: {
@@ -46,7 +39,6 @@ export interface RuntimeCommandResult {
   };
 }
 
-/** Resolve Goal/Graph commands to their RPC operation for Host admission. */
 export function runtimeCommandOperation(input: string): string | undefined {
   const { command, args } = parseRuntimeCommand(input);
   if (command === "/goal") {
@@ -95,9 +87,6 @@ function parseRuntimeCommand(input: string): { command: string; args: string[] }
   return { command, args };
 }
 
-/**
- * 执行不依赖具体界面布局的命令。返回 undefined 表示该命令应由前端本地处理。
- */
 export async function executeRuntimeCommand(
   runtime: InteractiveRuntimeHandle,
   services: CommandRuntime,
@@ -312,7 +301,6 @@ async function executeSubagentCommand(
   source: CommandSurface
 ): Promise<RuntimeCommandResult> {
   const action = args[0]?.toLowerCase();
-  // Inspector 这类结构化入口用分隔符声明“后续全是任务文本”，不能再把首词解释成控制动作。
   if (action === "--") {
     const task = args.slice(1).join(" ").trim();
     if (!task) throw new Error("Usage: /subagent -- <read-only task>");
@@ -363,10 +351,6 @@ async function executeSubagentCommand(
   return result(command, "Subagent", await runForegroundSubagent(runtime, services, task) || "Subagent returned no text.");
 }
 
-/**
- * 取消 Graph 的编排入口：先落 durable 终态，再取消仍在运行的子代理任务、AgentRun
- * 和 TaskRun。Host 的 graph.cancel 操作与 /graph cancel 命令都走这里，避免绕过编排。
- */
 export async function cancelRuntimeGraph(
   runtime: InteractiveRuntimeHandle,
   services: CommandRuntime,
@@ -389,9 +373,7 @@ export async function cancelRuntimeGraph(
     try {
       const task = services.taskRuns.get(active.taskRunId);
       if (task && !isTaskRunTerminal(task.status)) services.taskRuns.transition(active.taskRunId, "cancelled");
-    } catch {
-      // Graph cancellation is already durable; a late task snapshot must not undo it.
-    }
+    } catch {}
   }
   return result;
 }

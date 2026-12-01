@@ -1,4 +1,3 @@
-/** 浏览器连接的文本/JSON CLI，与模型工具共享同一个本地服务。 */
 import type { Command } from "commander";
 import { requestBrowserRelay } from "../../browser/relayClient.js";
 import { openChromeExtensionManager, prepareBrowserExtension } from "../../browser/extensionAssets.js";
@@ -40,7 +39,6 @@ export function registerBrowserCommands(program: Command): void {
       await perform(method, args, options.json);
     });
   }
-  // 结构化入口覆盖框架、等待与文件操作，和工具使用同一协议及文件边界。
   browser.command("act").argument("<method>", "open, read, evaluate, navigate, back, forward, click, fill, press, screenshot, scroll, wait, upload, download")
     .requiredOption("--args <json>", "operation parameters; files use workspace-relative paths")
     .option("--json", "print JSON").action(async (method: string, options: { args: string; json?: boolean }) => {

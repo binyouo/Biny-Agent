@@ -1,10 +1,4 @@
 import { testModel } from "./helpers/model.js";
-/**
- * Public Runtime steering must survive Claude export/import as one delivered input.
- * These are real AgentSession/Recorder/Runtime, transfer, persistence, replay and
- * timeline paths. Only model transport and unrelated CommandRuntime services are
- * fixture adapters. This is not a socket Host or rendered Electron UI fixture.
- */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -14,7 +8,6 @@ import type { AgentMessage, AgentModel, ModelStreamEvent } from "../src/agent/co
 import type { SessionEvent } from "../src/session/recorder.js";
 import type { ExportedSessionFile } from "../src/session/transfer.js";
 
-// Install isolation before loading any production module, including SDK adapters.
 const suiteRoot = await realpath(await mkdtemp(path.join(os.tmpdir(), "biny-export-steering-")));
 const previousAgentDir = process.env.BINY_AGENT_DIR;
 const previousFetch = globalThis.fetch;
@@ -153,8 +146,6 @@ async function fixture(t: TestContext, steer = true) {
     toolRegistry: new ToolRegistry(), permissionManager: new PermissionManager(config.permission) });
   resources.agent = agent;
   await agent.initialize();
-  // Same minimal surrounding-service adapter as retry-visible-root.test.ts.
-  // Steering, delivery, message identities and persistence remain production code.
   const session = agent;
   const runtime = new InteractiveAgentRuntime({ agent: session, persistenceRoot: workspace,
     refreshSkills: async () => {}, setSubagentParentRunId: () => {},
@@ -167,8 +158,6 @@ async function fixture(t: TestContext, steer = true) {
   assert.equal(outcome.status, "completed", JSON.stringify(outcome));
   await liveRuntime.waitForIdle();
   await recorder.flush();
-  // Closing joins auxiliary title/memory work before byte-preservation checks.
-  // The ordinary-input/hosted controls close only after their extra public action.
   if (steer) await liveRuntime.close();
   const sessionId = session.getInfo().sessionId;
   const source = await readStoredSessionEvents(workspace, sessionId);
@@ -196,7 +185,6 @@ async function fixture(t: TestContext, steer = true) {
       const file = path.join(root, `roundtrip-${format}.${exported.extension}`);
       await writeFile(file, exported.content);
       const imported = await importSessionFile(workspace, file, { format });
-      // Import deliberately schedules this refresh; join its coalesced worker.
       await refreshSessionIndex(workspace);
       assert.notEqual(imported.sessionId, sessionId);
       assert.equal(imported.format, format);
@@ -218,8 +206,6 @@ test("Claude import persists and displays publicly delivered steering only once"
   const f = await fixture(t);
   const exported = await exportSessionClaudeCode(f.workspace, f.sessionId);
   const { imported, stored } = await f.importFile(exported, "claude");
-  // Deliberately do not assert export cardinality first: this target reaches the
-  // importer, new session file and actual read/replay/timeline consumer on Red.
   const users = stored.events.filter(event => event.type === "user_message");
   assert.equal(new Set(users.map(event => event.messageId)).size, users.length);
   assert.deepEqual({

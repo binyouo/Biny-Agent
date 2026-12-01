@@ -6,8 +6,6 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Execute the complete production module with a closed import allowlist. No
-// ripgrep package, process, Host, provider or workspace runtime is imported.
 const source = readFileSync(path.join(process.env.BINY_GREP_SOURCE_ROOT ?? process.cwd(), "src/tools/search/ripgrep.ts"), "utf8");
 const compiled = ts.transpileModule(source, {
   reportDiagnostics: true,
@@ -86,8 +84,6 @@ test("pattern transport keeps the full supported query out of Windows command li
     ["", "regex", true]
   ] as const) {
     const f = fixture(child => queueMicrotask(() => {
-      // ASCII Windows executable/paths: this lower bound alone rejected the old
-      // 60k argv before OS quoting. This is a simulated limit, not a Windows run.
       const commandCharacters = [child.file, ...child.args].join(" ").length + 1;
       if (commandCharacters > 32_767) child.emit("error", new Error("simulated Windows command-line limit"));
       child.close(commandCharacters > 32_767 ? null : 1);

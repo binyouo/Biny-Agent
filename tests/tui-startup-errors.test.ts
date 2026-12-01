@@ -27,8 +27,6 @@ try {
     models: { "unconfigured-test": { provider: providerAlias, model: "unconfigured-test" } },
     heartbeat: { ...defaultConfig.heartbeat, enabled: false }
   });
-  // Given a missing credential, When detached and local startup fail, Then show
-  // the model configuration cause instead of replacing it with process exit.
   await app.submit("preserved startup message");
   const notifications = app.tuiState.transcript.committed.filter(item => item.kind === "notification");
   assert.ok(notifications.some(item => item.content.includes("尚未就绪") && item.content.includes("No model available")), JSON.stringify(notifications));

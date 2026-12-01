@@ -15,7 +15,6 @@ function createToolOptimizationState(api: DesktopApi) {
   const publish = (): void => { for (const listener of listeners) listener(); };
   function refresh(force = false): Promise<void> {
     if (pending) return pending;
-    // 回合终态会主动失效；低频校验只补获其他进程写入、导入或删除的历史变化。
     if (!force && !snapshot.error && snapshot.data && readRevision === revision && Date.now() - lastRead < 300_000) return Promise.resolve();
     const startedRevision = revision;
     let succeeded = false;
@@ -55,7 +54,6 @@ function createToolOptimizationState(api: DesktopApi) {
   };
 }
 
-// 累计统计属于当前 Desktop 窗口，不随设置分页卸载；桥释放后不保留另一窗口的数据。
 const states = new WeakMap<DesktopApi, ReturnType<typeof createToolOptimizationState>>();
 export function toolOptimizationState(api: DesktopApi) {
   let state = states.get(api);

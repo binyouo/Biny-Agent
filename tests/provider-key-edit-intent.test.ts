@@ -1,4 +1,3 @@
-/** Real provider UI and draft coordinator; credentials and IPC are synthetic only. */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { after, test } from "node:test";
@@ -46,8 +45,6 @@ after(() => {
   }
 });
 
-// React DOM and components that import it must be evaluated after DOM setup,
-// otherwise React's cached DOM feature detection prevents onChange dispatch.
 const { createRoot } = await import("react-dom/client");
 const { ProviderSettings } = await import("../src/desktop/renderer/src/components/settings/ProviderSettings.js");
 const { SettingsDraftProvider } = await import("../src/desktop/renderer/src/components/settings/SettingsDraftProvider.js");
@@ -390,7 +387,6 @@ for (const withModel of [true, false]) {
   });
 }
 
-
 test("queued immediate saves report saving until persistence completes; dirty drafts alone cannot represent a pending connection write", async () => {
   const gate = deferred<void>();
   const entered = deferred<void>();
@@ -410,7 +406,6 @@ test("queued immediate saves report saving until persistence completes; dirty dr
     assert.equal(h.context().saveState, "clean");
   } finally { gate.resolve(); await h.close(); }
 });
-
 
 test("密钥待保存由本项管理，底栏只显示手动草稿状态", async t => {
   const h = await harness();
@@ -455,7 +450,6 @@ test("关闭设置先提交待保存字段，失败时拒绝关闭并保留编�
   } finally { await h.close(); }
 });
 
-
 test("较早地址保存完成后仍保留较新的地址编辑，离开页面时提交新值", async t => {
   const pending = deferred<DesktopSettingsSaveResult>();
   const h = await harness({ save: async (_input, current) => h.writes.length === 1 ? pending.promise
@@ -493,9 +487,7 @@ test("队列中的模型偏好更新读取前一笔快照，连续开关不会�
   } finally { await h.close(); }
 });
 
-
 test("图片输入默认自动，显式启停保持覆盖，恢复自动会清除覆盖", async () => {
-  // 保存失败用例不检查能力语义；普通开关会把未知当禁用，或丢掉与自动值相同的显式选择。
   const h = await harness({ save: async (input, current) => ({ status: "committed", journalId: "synthetic", appliedFields: [], snapshot: {
     ...current,
     models: { ...current.models, modelProfiles: { example: { "example-model": input.models?.upserts[0]?.modelProfile ?? {} } } }
@@ -540,7 +532,6 @@ test("模型选项保存失败保留对话框和填写值，只有提交成功�
   } finally { await h.close(); }
 });
 
-
 test("创建供应商失败在对话框显示原因并保留填写值供重试", async () => {
   const h = await harness({ save: async (_input, current) => ({ status: "rolled_back", draftRetained: true, journalId: "synthetic", snapshot: current, message: "SYNTHETIC_CREATE_CONFLICT" }) });
   try {
@@ -566,7 +557,6 @@ test("修改连接字段后旧测试结果不能显示为当前连接的成功�
   } finally { pending.resolve({ ok: true, message: "synthetic" }); await h.close(); }
 });
 
-
 test("相同地址编辑在保存途中离开页面只提交一次，避免失焦与关闭重复提交", async t => {
   const pending = deferred<DesktopSettingsSaveResult>();
   const h = await harness({ save: async (_input, current) => h.writes.length === 1 ? pending.promise : { status: "committed", journalId: "synthetic", appliedFields: [], snapshot: current } });
@@ -580,7 +570,6 @@ test("相同地址编辑在保存途中离开页面只提交一次，避免失�
     assert.equal(h.writes.length, 1);
   } finally { pending.resolve({ status: "committed", journalId: "synthetic", appliedFields: [], snapshot: snapshot(true) }); await h.close(); }
 });
-
 
 test("已有模型时手动添加按需展开并聚焦，收起再打开保留输入；防止配置区被常驻表单挤占", async () => {
   const h = await harness({ withModel: true });
@@ -597,7 +586,6 @@ test("已有模型时手动添加按需展开并聚焦，收起再打开保留�
     assert.equal(h.writes.length, 0);
   } finally { await h.close(); }
 });
-
 
 test("删除服务商先请求确认，取消无写入且下一次点击重新确认；保护取消后的普通按钮状态", async () => {
   const previousConfirm = dom.window.confirm;
@@ -617,7 +605,6 @@ test("删除服务商先请求确认，取消无写入且下一次点击重新�
     assert.deepEqual(h.writes[0]?.models?.removeProviderAliases, ["example"]);
   } finally { await h.close(); dom.window.confirm = previousConfirm; }
 });
-
 
 test("修改内置服务商端点后仍选中同一连接，目录名称重映射不能丢失当前编辑", async () => {
   const initial = snapshot(true);
@@ -639,7 +626,6 @@ test("修改内置服务商端点后仍选中同一连接，目录名称重映�
   } finally { await h.close(); }
 });
 
-/** Keep a different configured catalog row before OpenAI, so fallback cannot mask lost selection. */
 function providerEnableSnapshot(): DesktopSettingsSnapshot {
   const initial = snapshot(true);
   initial.models.connections[0] = {

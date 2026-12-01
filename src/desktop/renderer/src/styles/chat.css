@@ -1,12 +1,3 @@
-/*
- * 聊天表面样式（时间线 / 思考链 / 工具调用 / Markdown / 代码块）。
- *
- * 设计原则（聊天交互）：
- * - 运行状态由阶段图形和文字扫光共同反馈，待授权时暂停动效；
- * - 折叠/展开用 grid-template-rows 高度动画 + 淡入，顺滑且无需测量；
- * - 颜色全部走 biny 主题 token，明暗主题自动适配；语法高亮用 --syn-* 变量双主题切换。
- */
-
 .saved-message-recovery {
   margin-block: 16px;
   padding: 14px 16px;
@@ -20,8 +11,6 @@
 .saved-message-recovery-body { margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .saved-message-recovery-attachments { padding-left: 18px; margin-block: 8px 0; user-select: text; }
 .saved-message-recovery-attachments code { display: block; overflow-wrap: anywhere; font-size: 12px; }
-
-/* ============ 动画 ============ */
 
 @keyframes chat-breath-core {
   0%, 100% { opacity: 1; }
@@ -42,7 +31,6 @@
   to { opacity: 1; transform: translateY(0); }
 }
 
-/* 入场仅作用于新发送的气泡；确认和运行状态变化不重播。 */
 @keyframes chat-user-message-enter {
   0% { opacity: 0; transform: translate3d(0, 18px, 0) scale(0.95); box-shadow: 0 24px 36px var(--shadow-heavy); }
   70% { opacity: 1; transform: translate3d(0, -4px, 0) scale(1.02); box-shadow: 0 16px 24px var(--shadow-soft); }
@@ -55,7 +43,6 @@
   100% { opacity: 0; transform: translateX(140%) skewX(-12deg); }
 }
 
-/* 微光文字：流式进行中的标题（「思考中」「探索中」等）。高亮带扫过整段文字。 */
 .biny-chat-scroll .chat-shimmer-text {
   --shimmer-base: color-mix(in oklch, var(--biny-text) 45%, transparent);
   --shimmer-highlight: color-mix(in oklch, var(--biny-text) 90%, transparent);
@@ -71,8 +58,6 @@
   animation: chat-shimmer 2s steps(48, end) infinite;
 }
 
-/* ============ 行基元（思考/工具/通知共享） ============ */
-
 .chat-visually-hidden {
   position: absolute;
   width: 1px;
@@ -85,8 +70,6 @@
   border: 0;
 }
 
-/* 行头按钮贴合内容宽度：点击/hover 高亮只覆盖文字区域，不铺满整行；
-   长内容在 max-width 处截断（与负 margin 成对，钳制时仍是通栏几何）。 */
 .biny-chat-scroll .chat-row-header {
   display: flex;
   align-items: center;
@@ -105,9 +88,6 @@
   cursor: pointer;
   transition: background var(--biny-motion-quick, 120ms) ease;
 }
-
-/* 行头不做 hover 药丸/底色（对齐 ZCode：行是否可点由 chevron 与文案表达）；
-   只保留 focus 描边与思考行 hover 提亮文字。 */
 
 .biny-chat-scroll .chat-row-header:disabled {
   cursor: default;
@@ -152,15 +132,7 @@
   transform: rotate(180deg);
 }
 
-/* ============ 活动段（相位头像 + 摘要行 + 左导轨展开体） ============
-   头部 32px 行 = 相位头像串 + 摘要 + 展开控件；
-   落定后 hover 整行出现弱底色；展开体是左导轨分相列表，工具行是动宾紧凑行。 */
-
 .biny-chat-scroll {
-  /* 相位头像 hover / 头部 hover 的底色（Biny token 等价物）。
-     不能直接用 --biny-surface-hover：它与选中头像（.is-active）的填充同色，
-     hover 药丸出现时选中头像会溶进底色，药丸左端像被挖掉一块；
-     用 color-mix(muted 40%, background) 保持药丸比头像浅一档。 */
   --activity-hover-bg: color-mix(in srgb, var(--biny-surface-hover) 40%, var(--biny-surface));
 }
 
@@ -179,8 +151,6 @@
   transition: background 150ms ease;
 }
 
-/* 负边距外扩与 hover 底色只在落定后出现：
-   运行中头像行与内容列左缘对齐，避免整行向左突出一截。 */
 .biny-chat-scroll .chat-activity:not([data-running]) .chat-activity-header {
   margin-inline: -8px;
   padding-inline: 8px;
@@ -190,7 +160,6 @@
   background: var(--activity-hover-bg);
 }
 
-/* 相位头像串：24px 圆形图标，重叠堆叠，背景色描边环隔开；打开的相位反色。 */
 .chat-activity-avatars {
   display: flex;
   align-items: center;
@@ -211,7 +180,6 @@
   background: var(--bg, var(--biny-surface));
   color: var(--biny-text-tertiary);
   cursor: pointer;
-  /* 边距/环色等变化统一平滑过渡。 */
   transition: all 150ms cubic-bezier(0.4, 0, 0.2, 1);
 }
 
@@ -219,8 +187,6 @@
   margin-left: -7px;
 }
 
-/* 堆叠头像之间的隔离环：与消息背景同色的 2px 环；头部 hover 出底色时环跟随变色
-   。 */
 .chat-activity-avatars.is-stacked .chat-phase-avatar {
   box-shadow: 0 0 0 2px var(--bg, var(--biny-surface));
 }
@@ -240,8 +206,6 @@
   color: var(--biny-text);
 }
 
-/* 执行中相位的呼吸光环：
-   1.6s ease-in-out 无限，光环从贴身扩到 4px 并淡出，叠加原有的背景隔离环。 */
 .chat-phase-avatar.is-alive {
   animation: 1.6s ease-in-out infinite chat-phase-avatar-breathe;
 }
@@ -271,7 +235,6 @@
   word-break: normal;
 }
 
-/* 摘要文案：verb 加重前景、rest 弱化；占满头部剩余宽度，长文案截断。 */
 .chat-activity-summary {
   display: flex;
   align-items: baseline;
@@ -296,7 +259,6 @@
   color: var(--biny-text);
 }
 
-/* 运行中的实时摘要（非按钮）：与 .chat-activity-summary 同一套排版规格。 */
 .chat-activity-label {
   display: flex;
   align-items: baseline;
@@ -313,7 +275,6 @@
   white-space: nowrap;
 }
 
-/* 时间线视图切换（多相位时出现的小按钮）。 */
 .chat-activity-mode {
   display: inline-flex;
   align-items: center;
@@ -339,7 +300,6 @@
   background: var(--biny-surface-hover);
 }
 
-/* 展开箭头：24px 方位区，打开旋转 180°。 */
 .chat-activity-chevron {
   display: inline-flex;
   align-items: center;
@@ -367,7 +327,6 @@
   color: var(--biny-text);
 }
 
-/* 展开体：左导轨。相位之间留 6px；思考相位自带标题行。 */
 .chat-activity-rail {
   min-width: 0;
   display: flex;
@@ -378,7 +337,6 @@
   border-left: 1px solid color-mix(in srgb, var(--biny-border) 70%, transparent);
 }
 
-/* 思考 chip：一行标签 + 耗时 + 摘要，已落定且可展开时带箭头。 */
 .chat-think {
   min-width: 0;
 }
@@ -462,7 +420,6 @@ button.chat-think-chip:focus-visible {
   padding-left: 10px;
 }
 
-/* Markdown 段落自己管理换行，容器不能保留节点之间的空白文本。 */
 .chat-activity-thinking {
   min-width: 0;
   font-size: calc(13px * var(--font-scale, 1));
@@ -506,8 +463,6 @@ button.chat-think-chip:focus-visible {
   margin-block: 0.55em 0.8em;
 }
 
-/* ---- 轨道里的工具动宾行 ---- */
-
 .chat-tool-row-wrap { min-width: 0; border-radius: 8px; }
 .chat-tool-row { display: flex; align-items: center; gap: 8px; width: 100%; min-width: 0; min-height: 36px; margin: 0; padding: 8px 10px; border: 0; border-radius: 8px; background: transparent; color: var(--biny-text); font: inherit; font-size: calc(14px * var(--font-scale, 1)); text-align: left; cursor: pointer; }
 .chat-tool-row:hover { background: color-mix(in srgb, var(--biny-surface-hover) 50%, transparent); }
@@ -524,8 +479,6 @@ button.chat-think-chip:focus-visible {
 .chat-tool-row:focus-visible,
 .chat-command-result pre:focus-visible { outline: 1px solid var(--biny-control-active); outline-offset: -2px; }
 
-/* ============ 结果落定入场（指标/技能指示器出现时的一次轻沉降） ============ */
-
 @keyframes chat-result-settle-in {
   from { opacity: 0; transform: translateY(2px); }
   to { opacity: 1; transform: none; }
@@ -534,8 +487,6 @@ button.chat-think-chip:focus-visible {
 .chat-result-settle-in {
   animation: chat-result-settle-in 0.24s cubic-bezier(0.2, 0.7, 0.3, 1) 90ms both;
 }
-
-/* ============ 上下文压缩分隔条（居中药丸） ============ */
 
 .biny-chat-scroll .chat-compaction {
   display: flex;
@@ -601,7 +552,6 @@ button.chat-think-chip:focus-visible {
   transform: rotate(180deg);
 }
 
-/* 压缩进度复用聊天内容列，文字扫光只覆盖标签本身。 */
 .chat-compaction-status {
   display: flex;
   align-items: center;
@@ -645,7 +595,6 @@ button.chat-think-chip:focus-visible {
   white-space: nowrap;
 }
 
-/* 压缩摘要正文：分隔条下方居中铺开的可滚动卡。 */
 .chat-compaction-body {
   width: 100%;
   max-width: 672px;
@@ -671,8 +620,6 @@ button.chat-think-chip:focus-visible {
   gap: 8px;
   min-width: 0;
 }
-
-/* ============ 工具展开体：通用 ============ */
 
 .tool-section {
   display: flex;
@@ -736,7 +683,6 @@ button.chat-think-chip:focus-visible {
   color: var(--biny-danger);
 }
 
-/* 复制按钮：hover 浮现，复制成功常亮。 */
 .biny-chat-scroll .copy-button {
   display: inline-flex;
   align-items: center;
@@ -783,9 +729,6 @@ button.chat-think-chip:focus-visible {
   white-space: nowrap;
 }
 
-/* ============ 工具展开体：命令日志 ============ */
-
-/* Diff 视图沿用的输出卡壳（命令日志已改为「命令卡 + 输出终端盒」结构）。 */
 .tool-output-surface {
   border: 1px solid var(--biny-border);
   border-radius: var(--biny-radius-card, 10px);
@@ -807,7 +750,6 @@ button.chat-think-chip:focus-visible {
   flex: none;
 }
 
-/* 命令参数与结果独立展示，长输出保留自然折行与内部滚动。 */
 .chat-command { min-width: 0; }
 .chat-command-result.tool-code-block > pre {
   margin: 0;
@@ -858,8 +800,6 @@ button.chat-think-chip:focus-visible {
   text-align: left;
 }
 
-/* ============ 工具展开体：权限卡片 ============ */
-
 @font-face {
   font-family: "IoskeleyMono";
   src: url("../assets/fonts/IoskeleyMono-Regular.woff2") format("woff2");
@@ -868,7 +808,6 @@ button.chat-think-chip:focus-visible {
   font-display: swap;
 }
 
-/* 授权采用独立的两栏卡片；尺寸按 13px 界面基准计算，避免聊天字号改变布局比例。 */
 .chat-tool-row-wrap.has-permission,
 .permission-card {
   --permission-unit: calc(13px * var(--font-scale, 1));
@@ -1008,8 +947,6 @@ button.chat-think-chip:focus-visible {
 .permission-card.is-approved > svg { color: var(--biny-success); }
 .permission-card.is-denied > svg { color: var(--permission-danger); }
 
-/* ============ 工具展开体：文件变更卡片 ============ */
-
 .code-card {
   border: 1px solid var(--biny-border);
   border-radius: var(--biny-radius-card, 10px);
@@ -1110,8 +1047,6 @@ button.chat-think-chip:focus-visible {
   white-space: pre-wrap;
 }
 
-/* ============ 工具展开体：代码展示卡片（CodeView） ============ */
-
 .chat-codeview {
   border: 1px solid var(--biny-border);
   border-radius: var(--biny-radius-card, 10px);
@@ -1164,8 +1099,6 @@ button.chat-think-chip:focus-visible {
   font-size: calc(11px * var(--font-scale, 1));
 }
 
-/* body 是唯一滚动容器：gutter 与 pre 同容器滚动，行号天然不错位；
-   横向滚动时 gutter sticky 贴左，行号不丢。 */
 .chat-codeview-body {
   display: flex;
   align-items: stretch;
@@ -1209,11 +1142,8 @@ button.chat-think-chip:focus-visible {
   font-family: var(--font-mono);
   font-size: calc(12px * var(--font-scale, 1));
   line-height: 1.55;
-  /* 长行横向滚动不换行：换行会让 gutter 行号与内容错行。 */
   white-space: pre;
 }
-
-/* ============ 工具展开体：Diff ============ */
 
 .diff-header {
   gap: 12px;
@@ -1292,9 +1222,6 @@ button.chat-think-chip:focus-visible {
   color: var(--biny-text-tertiary);
 }
 
-/* ---- edit 工具的行内 diff（before/after 对齐） ---- */
-
-/* ctx 行淡出，只给变更行提供上下文锚点。 */
 .code-lines .code-line.is-ctx {
   color: var(--biny-text-tertiary);
   opacity: 0.85;
@@ -1307,8 +1234,6 @@ button.chat-think-chip:focus-visible {
   opacity: 0.7;
   user-select: none;
 }
-
-/* ============ 回合收尾：修改文件卡片（ChangesSummary） ============ */
 
 .chat-changes {
   display: flex;
@@ -1370,7 +1295,6 @@ button.chat-think-chip:focus-visible {
   color: var(--biny-text);
 }
 
-/* 目录让位压缩：文件名优先，长目录 ellipsis。 */
 .chat-changes-file .chat-changes-dir {
   flex: 1 1 auto;
   min-width: 0;
@@ -1391,8 +1315,6 @@ button.chat-think-chip:focus-visible {
   font-size: calc(11px * var(--font-scale, 1));
 }
 
-/* ============ 同文件编辑合并行 ============ */
-
 .merged-edits-row {
   display: flex;
   align-items: center;
@@ -1400,7 +1322,6 @@ button.chat-think-chip:focus-visible {
   min-width: 0;
 }
 
-/* 主行（可点区域）吃满剩余宽度；ops/统计是它的兄弟节点，不进 button。 */
 .merged-edits-main {
   flex: 1;
   min-width: 0;
@@ -1415,7 +1336,6 @@ button.chat-think-chip:focus-visible {
   color: var(--biny-text);
 }
 
-/* 目录让位压缩：文件名不缩，长目录先 ellipsis。 */
 .merged-edits-dir {
   flex: 0 1 auto;
   min-width: 0;
@@ -1437,7 +1357,6 @@ button.chat-think-chip:focus-visible {
   font-weight: 500;
 }
 
-/* 展开体头部：预览与复制合并 diff 常显（行上不再放 hover 浮现按钮）。 */
 .merged-edits-head {
   display: flex;
   align-items: center;
@@ -1461,7 +1380,6 @@ button.chat-think-chip:focus-visible {
   text-decoration: underline;
 }
 
-/* copy-button 默认 hover 才浮现；这里的常显、位置在头部行尾。 */
 .merged-edits-head .copy-button {
   position: static;
   margin-left: auto;
@@ -1590,8 +1508,6 @@ button.chat-think-chip:focus-visible {
   color: var(--biny-danger);
 }
 
-/* ============ 工具展开体：网页搜索 ============ */
-
 .web-search-log {
   display: flex;
   flex-direction: column;
@@ -1712,7 +1628,6 @@ button.chat-think-chip:focus-visible {
   align-items: baseline;
   gap: 8px;
   min-width: 0;
-  /* 首行行高锁成 favicon 高度：图标顶部与标题行盒顶对齐，不再靠 margin 手工下沉。 */
   line-height: 16px;
 }
 
@@ -1759,8 +1674,6 @@ button.chat-think-chip:focus-visible {
   color: var(--biny-text-tertiary);
 }
 
-/* ============ 工具参数与脚本结果 ============ */
-
 .tool-parameters { display: grid; gap: 12px; min-width: 0; margin-bottom: 20px; }
 .tool-parameter-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; margin: 0; }
 .tool-parameter { display: contents; }
@@ -1804,8 +1717,6 @@ button.chat-think-chip:focus-visible {
 .script-child-detail .tool-code-block > pre { max-height: 192px; padding: 8px 36px 8px 10px; }
 .script-output-error { color: var(--biny-danger); }
 .script-calls-toggle:focus-visible, .script-child-call > button:focus-visible { outline: 1px solid var(--biny-control-active); outline-offset: -2px; }
-
-/* ============ 工具展开体：IN/OUT 与负载 ============ */
 
 .chat-io-card {
   border: 1px solid var(--biny-border);
@@ -1876,8 +1787,6 @@ button.chat-think-chip:focus-visible {
   margin: 0;
 }
 
-/* ============ 消息时钟 ============ */
-
 .chat-clock {
   flex: none;
   font-size: calc(11px * var(--font-scale, 1));
@@ -1890,7 +1799,6 @@ button.chat-think-chip:focus-visible {
   opacity: 0.6;
 }
 
-/* hover 揭示：默认透明，hover/菜单打开时浮现。 */
 .biny-chat-scroll [data-time-hover-root] .chat-clock {
   opacity: 0;
   transition: opacity 150ms ease;
@@ -1900,8 +1808,6 @@ button.chat-think-chip:focus-visible {
 .biny-chat-scroll [data-time-hover-root].is-open .chat-clock {
   opacity: 1;
 }
-
-/* ============ 时间线骨架 ============ */
 
 .biny-chat-scroll .message-timeline {
   display: flex;
@@ -1916,14 +1822,11 @@ button.chat-think-chip:focus-visible {
   gap: 10px;
 }
 
-/* 历史仍保留在 DOM 中供查找、引用定位与复制；屏外回合跳过布局和绘制。
-   auto 复用最近测得的高度，末尾两轮与键盘焦点所在回合保持正常布局。 */
 .biny-chat-scroll .timeline-turn:not(:nth-last-child(-n + 2)):not(.is-running):not(.is-waiting_permission):not(:focus-within) {
   content-visibility: auto;
   contain-intrinsic-block-size: auto 300px;
 }
 
-/* 消息行基础版式（替代 astryx ChatMessage）：助手消息通栏、用户消息由 .user-message 右对齐。 */
 .biny-chat-scroll .chat-message {
   display: flex;
   min-width: 0;
@@ -1954,21 +1857,16 @@ button.chat-think-chip:focus-visible {
   min-width: 0;
 }
 
-/* 助手正文步骤：上下各留呼吸（扣除容器 gap）。 */
 .biny-chat-scroll .execution-assistant-step {
   padding-block: 4px;
 }
 
-/* ============ 用户消息与操作条 ============ */
-
-/* 用户消息：右对齐。 */
 .biny-chat-scroll .user-message {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
 }
 
-/* 入场标记在消息挂载时确定，保留到该节点卸载。 */
 .biny-chat-scroll .user-message.is-entering .user-bubble {
   animation: chat-user-message-enter 450ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }
@@ -1994,8 +1892,6 @@ button.chat-think-chip:focus-visible {
   align-items: stretch;
 }
 
-/* 用户气泡：宽度贴合文字（最多 85%），四角 12px、四周 12px 留白，
-   强调色淡渐变底、常规文字色，不加阴影。 */
 .biny-chat-scroll .user-bubble {
   position: relative;
   min-width: 0;
@@ -2016,8 +1912,6 @@ button.chat-think-chip:focus-visible {
   color: var(--biny-chat-user-fg);
 }
 
-/* astryx Theme 运行时注入的全局排版规则（:where(p) { color: var(--color-text-primary) }）
-   会直接命中段落、压过继承——气泡是反色实底，必须把这些元素显式拉回继承色。 */
 .biny-chat-scroll .user-bubble .markdown-body :where(p, li, h1, h2, h3, h4, h5, h6, blockquote) {
   color: inherit;
 }
@@ -2045,7 +1939,6 @@ button.chat-think-chip:focus-visible {
   gap: 8px;
 }
 
-/* 左侧常显：运行时长的波形图标 + 文本，始终可见。 */
 .biny-chat-scroll .assistant-actions-duration {
   display: inline-flex;
   align-items: center;
@@ -2060,7 +1953,6 @@ button.chat-think-chip:focus-visible {
   opacity: 0.6;
 }
 
-/* 版本导航：箭头和「当前版本/总版本」始终贴在回复底栏，避免把重新生成误解成分支。 */
 .biny-chat-scroll .message-version-switcher {
   display: inline-flex;
   align-items: center;
@@ -2092,7 +1984,6 @@ button.chat-think-chip:focus-visible {
   text-align: center;
 }
 
-/* hover 揭示：用户消息整条操作行都藏；助手行只藏右侧图标按钮组。 */
 .biny-chat-scroll .user-message-actions,
 .biny-chat-scroll .assistant-actions-buttons {
   opacity: 0;
@@ -2158,7 +2049,6 @@ button.chat-think-chip:focus-visible {
   background: var(--biny-border);
 }
 
-/* 附件卡片 */
 .message-attachments {
   display: flex;
   flex-wrap: wrap;
@@ -2166,7 +2056,6 @@ button.chat-think-chip:focus-visible {
   margin-top: 6px;
 }
 
-/* 用户消息编辑器：迷你 composer——整卡聚焦、无框输入区、底栏快捷键提示 + 圆形发送钮（复用 .biny-send-button）。 */
 .user-message-editor {
   display: flex;
   flex-direction: column;
@@ -2267,9 +2156,6 @@ button.chat-think-chip:focus-visible {
   cursor: default;
 }
 
-/* ============ 文件链接卡片（消息内指向本地路径的 Markdown 链接） ============ */
-/* 对齐 ；hover 提亮。 */
-
 .markdown-file-link {
   display: inline-flex;
   align-items: center;
@@ -2341,19 +2227,13 @@ button.chat-think-chip:focus-visible {
   opacity: 1;
 }
 
-/* ============ 代码高亮配色（Shiki 双主题） ============ */
-/* 明暗两组颜色由 shiki 在一次高亮时输出为 --shiki-light / --shiki-dark 变量，取值规则见 styles.css 的全局 .shiki 规则。 */
-
 .chat-codeview-pre { color: var(--biny-text); }
 
-/* KaTeX 公式：宽公式横向滚动，不撑破消息宽度。 */
 .markdown-body .katex-display {
   overflow-x: auto;
   overflow-y: hidden;
   padding: 2px 0;
 }
-
-/* ============ 动效降级 ============ */
 
 @media (prefers-reduced-motion: reduce) {
   .biny-chat-scroll .chat-shimmer-text,
@@ -2367,9 +2247,6 @@ button.chat-think-chip:focus-visible {
   }
 }
 
-
-/* 流式正文末尾的脉冲光标（with-streaming-cursor 原文：▎ + streamingCursorPulse
-   opacity .4↔.9、scaleY 1↔1.05，1.2s ease-in-out infinite）。 */
 .with-streaming-cursor .markdown-body > :last-child::after {
   content: "▎";
   color: var(--biny-focus);
@@ -2382,9 +2259,6 @@ button.chat-think-chip:focus-visible {
   50% { opacity: 0.9; transform: scaleY(1.05); }
 }
 
-/* 流式段落阶梯显影（streaming-response 原文）：正文块 streamingTextReveal
-   （y 4px→0，.5s ease(.22,1,.36,1) backwards），列表纯 opacity；越新的块延迟越大：
-   倒数第二块 80ms、第三块 150ms、第四块 200ms。 */
 .with-streaming-cursor .markdown-body > *:not(ul):not(ol) {
   animation: streaming-text-reveal var(--streaming-fade-duration, 0.5s) var(--streaming-fade-curve, cubic-bezier(0.22, 1, 0.36, 1)) backwards;
 }
@@ -2418,12 +2292,6 @@ button.chat-think-chip:focus-visible {
   .chat-phase-avatar.is-alive { animation: none; }
 }
 
-/* ============ 消息"更多"菜单与用量悬浮卡（portal 到 body） ============ */
-
-/* 注意：这两块通过 createPortal 挂到 document.body，不在 .biny-chat-scroll 作用域内，
-   样式必须自包含；主题 token 走 :root 上的 --biny-* / --font-scale。
-   用户消息与助手消息的更多菜单共用 .message-menu。 */
-
 .message-menu {
   position: fixed;
   z-index: 2000;
@@ -2442,8 +2310,6 @@ button.chat-think-chip:focus-visible {
   font-size: calc(12px * var(--font-scale, 1));
   line-height: 1.4;
   user-select: none;
-  /* messageMenuReveal 原文：offset 10px→-2.5px→0、scale .94→1.03→1、blur 6px→0，
-     .32s cubic-bezier(.22,1,.36,1)；向上弹时 offset 取 -12px、原点换底。 */
   animation: message-menu-reveal var(--message-menu-pop-duration, 0.32s) var(--message-menu-pop-curve, cubic-bezier(0.22, 1, 0.36, 1)) both;
   will-change: transform, opacity, filter;
 }
@@ -2516,18 +2382,15 @@ button.chat-think-chip:focus-visible {
   cursor: default;
 }
 
-/* 危险操作保持警示红，hover 不转常规文字色。 */
 .message-menu .message-menu-item.is-danger,
 .message-menu .message-menu-item.is-danger:hover:not(:disabled) {
   color: var(--biny-danger);
 }
 
-/* 「Turn 结束原因」是纯展示行：不响应 hover、不变手型。 */
 .message-menu .message-menu-item.is-static {
   cursor: default;
 }
 
-/* 复制成功瞬态：图标变勾、整行转绿，800ms 后菜单自动收起。 */
 .message-menu .message-menu-item.is-success,
 .message-menu .message-menu-item.is-success:hover {
   background: transparent;
@@ -2572,7 +2435,6 @@ button.chat-think-chip:focus-visible {
   box-shadow: 0 1px 2px var(--biny-shadow-soft), 0 6px 16px var(--biny-shadow-soft);
   transform: translateY(-50%);
   user-select: none;
-  /* memoryPopoverIn 原文（translateY(-50%) 的弹层）：scale .98→1，.16s ease(.22,1,.36,1)。 */
   animation: usage-popover-in 0.16s cubic-bezier(0.22, 1, 0.36, 1) both;
 }
 
@@ -2621,8 +2483,6 @@ button.chat-think-chip:focus-visible {
   }
 }
 
-/* 思考球状态行：外层负责占位与可见性过渡，内层负责排版与入场。
- * 让位（is-suppressed）只切透明度、保留高度，空档亮球时不跳动。 */
 .chat-run-status {
   min-height: 32px;
   padding: 8px 0;
@@ -2634,8 +2494,6 @@ button.chat-think-chip:focus-visible {
 .chat-run-status.is-suppressed { opacity: 0; pointer-events: none; }
 .chat-run-status-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .chat-run-status.is-following .chat-run-status-line { gap: 10px; }
-/* 入场时序（0.3s ease-out 0.8s both）：
- * 挂载后延迟淡入，短空档不闪球；播在内层，避免 fill 值盖过外层的让位透明度。 */
 @keyframes chat-orb-appear {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -2649,20 +2507,13 @@ button.chat-think-chip:focus-visible {
   .chat-run-status-line.is-orb-appear { animation: none; }
 }
 
-
-/* ============ 保留的复刻动画（标题打字机/工作点阵） ============ */
-
 :root {
   --message-menu-pop-duration: 0.32s;
   --message-menu-pop-curve: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
-/* 消息删除烟化 */
-
-/* 关闭 Markdown 时保留原始文本换行，不把模型文本交给 HTML。 */
 .markdown-body.is-plain-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 
-/* 消息上下文为菜单的侧向子面板，Trace 明细独立滚动。 */
 .message-menu-item > small { margin-left: auto; color: var(--biny-text-secondary); font-size: 11px; white-space: nowrap; }
 .message-context-submenu { position: fixed; z-index: 2100; width: min(280px, calc(100vw - 16px)); max-height: min(480px, calc(100vh - 16px)); overflow: auto; border: 1px solid var(--biny-border); border-radius: 12px; background: var(--biny-surface-elevated); color: var(--biny-text); box-shadow: 0 8px 24px var(--biny-shadow-heavy); }
 .message-context-submenu section { padding: 12px 16px; }
@@ -2672,7 +2523,6 @@ button.chat-think-chip:focus-visible {
 .message-context-submenu section + section { border-top: 1px solid var(--biny-border); }
 .message-context-submenu h4 { margin: 0 0 10px; color: var(--biny-text-secondary); font-size: 12px; }
 .message-context-submenu p { margin: 4px 0; font-size: 13px; overflow-wrap: anywhere; }
-/* Trace 按逆向材料的紧凑步骤列表呈现；仅保留步骤摘要，不展示底层请求与工具载荷。 */
 .execution-trace { overflow: auto; max-height: 70vh; padding: 0 4px 8px; font-size: 12px; line-height: 1.5; }
 .execution-trace-summary, .execution-trace-step { border: 1px solid var(--biny-border-strong, var(--biny-border)); border-radius: 9px; padding: 10px; margin-bottom: 8px; }
 .execution-trace-summary { background: var(--biny-surface-elevated); padding: 12px; margin-bottom: 12px; }
@@ -2742,7 +2592,6 @@ button.chat-think-chip:focus-visible {
 .markdown-link-menu-separator { height: 1px; margin: 4px 3px; background: var(--border); }
 .markdown-link-feedback { position: fixed; z-index: 2201; max-width: min(240px, calc(100vw - 16px)); padding: 7px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-raised); color: var(--text); box-shadow: 0 4px 16px var(--shadow); font-size: 12px; pointer-events: none; }
 
-/* 需求澄清保留独立入口。 */
 .user-input-card { border: 1px solid var(--biny-border); border-radius: 10px; margin: 8px 0; min-width: 0; font-size: .92em; }
 .user-input-card > summary { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 12px; cursor: pointer; list-style: none; }
 .user-input-card > summary::-webkit-details-marker { display: none; }
@@ -2767,7 +2616,6 @@ button.chat-think-chip:focus-visible {
 .user-input-actions button:disabled { opacity: .45; cursor: default; }
 .user-input-card :focus-visible { outline: 1px solid var(--biny-accent); outline-offset: -2px; }
 .user-input-error { color: var(--biny-danger); overflow-wrap: anywhere; }
-/* 子代理正文只在卡片内读取和展示，保持父会话的滚动与消息归属。 */
 [data-agent-color="teal"] { --subagent-color: var(--agent-teal); }
 [data-agent-color="purple"] { --subagent-color: var(--agent-purple); }
 [data-agent-color="amber"] { --subagent-color: var(--agent-amber); }

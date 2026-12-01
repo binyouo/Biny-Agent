@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** 独立进程修改 Activity 配置或清空数据，验证真实 HTTP/工具入口拒绝迟到结果。 */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdtemp, readFile, writeFile } from "node:fs/promises";
@@ -40,7 +39,6 @@ for (const route of ["analyze", "summary", "suggestions"] as const) {
           modelCalls += 1;
           started.resolve();
           await release.promise;
-          // 分析返回无效 JSON，关闭采集后不能再用重试路径发送第二次请求。
           yield { type: "text-delta" as const, text: route === "analyze" ? "invalid json" : route === "suggestions" ? '["迟到的活动建议"]' : "迟到的日报" };
           yield { type: "finish" as const, reason: "stop" as const };
         })()

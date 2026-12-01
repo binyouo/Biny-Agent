@@ -1,4 +1,3 @@
-/** 已知容量也须在新回合采用其他客户端刷新的目录，且不覆盖用户的明确容量。 */
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -67,7 +66,6 @@ for (const capacityOverride of [undefined, 64_000]) {
       });
       assert.equal(runtime.agent.getInfo().contextWindow, capacityOverride ?? 200_000);
       const sessionFile = runtime.agent.getInfo().sessionFile;
-      // 独立 store 模拟另一客户端刷新相同连接，不通过当前 Runtime 的模型管理器写入。
       await new FileModelsStore().write(sourceKey, { sourceKey, checkedAt: checkedAt + 1, models: [{
         id: "gateway-chat", displayName: "Chat", provider: "gateway", contextWindow: 1_000_000,
         maxOutputTokens: 12_000, capabilities: { tools: true }, reasoningEfforts: []

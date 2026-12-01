@@ -1,4 +1,3 @@
-/** 通用设置：主题与界面字体。 */
 import { NativeSelect } from "../NativeSelect.js";
 import { useEffect, useState } from "react";
 import type { DesktopFontPreference, DesktopThemePreference } from "../../../../protocol.js";
@@ -22,7 +21,6 @@ export function SettingsAppearance({ theme, onThemeChange, font, onFontChange, d
   onFontChange(font: DesktopFontPreference): void;
   disabled?: boolean;
 }): React.JSX.Element {
-  // 字号输入允许中间态（比如清空后再输入），失焦或回车时才夹取并提交。
   const [sizeText, setSizeText] = useState(String(font.size));
   useEffect(() => {
     setSizeText(String(font.size));

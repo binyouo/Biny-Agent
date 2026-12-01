@@ -165,7 +165,6 @@ test("external plugin and temporary-owner inputs retain ordinary source dependen
   const dependency = await createPlan(root, ["src/utils/other.ts"]);
   for (const file of ["plugins.test.ts", "owner.test.ts"]) assert.ok(dependency.standard.includes(file));
   assert.ok((await createPlan(root, ["src/extensions/plugins.ts"])).standard.includes("plugins.test.ts"));
-  // 声明只覆盖已有的外部插件入口；新增动态入口仍须保守处理。
   writeFileSync(path.join(root, "src/extensions/plugins.ts"), "export const load = (input: string) => import(input);");
   assert.ok((await createPlan(root, ["src/utils/format.ts"])).standard.includes("plugins.test.ts"));
 });
@@ -314,14 +313,12 @@ test("runtime imports retain dependency edges while erased types stay in the sta
   });
   const plan = await createPlan(root, ["src/utils/format.ts"]);
   for (const file of ["typed.test.ts", "typed-expression.test.ts", "typed-export.test.ts"]) assert.ok(!plan.standard.includes(file));
-  // 内联 type 修饰符在部分编译配置下保留模块加载，仍按运行依赖处理。
   for (const file of ["typed-named.test.ts", "typed-named-export.test.ts"]) assert.ok(plan.standard.includes(file));
   assert.ok(plan.standard.includes("mixed.test.ts"));
   assert.ok(plan.standard.includes("require-import.test.ts"));
   assert.ok(plan.standard.includes("literal.test.ts"));
 });
 
-// Git fixtures below also exercise rename/deletion and cumulative comparison.
 function git(root, ...args) {
   return execFileSync("git", args, { cwd: root, encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).trim();
 }
@@ -709,7 +706,6 @@ test("Vite SSR consumers stay selected when an ordinary import already proves co
   assert.deepEqual(docsOnly.standard, [], "documentation-only changes remain static-only");
 });
 
-// The probe must work before pnpm install and compare the entire push/PR, not just HEAD.
 test("documentation probe skips only a verified documentation-only event", t => {
   const { root: temporaryRoot, head } = history(t);
   const root = realpathSync(temporaryRoot);

@@ -1,9 +1,3 @@
-/**
- * 主 Agent 的长程计划工具。
- *
- * 这里只把模型输入投影到既有 GoalGraph / TaskRun 事实链；调度、验收、审批与恢复仍由
- * Runtime Host 负责，Todo 不参与持久状态判断。
- */
 import { z } from "zod";
 import type { DurableTaskRunStore } from "../runtime/TaskRunStore.js";
 import type { GoalGraphStore, GraphNodeInput, GraphRecord } from "../runtime/GoalGraphStore.js";

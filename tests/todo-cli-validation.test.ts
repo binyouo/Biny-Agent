@@ -110,7 +110,6 @@ test("TodoStore rejects sparse array holes before changing the live or persisted
   const promptBefore = fixture.store.promptSection();
   const mixed = new Array<unknown>(2);
   mixed[0] = { content: "Must not partially save", status: "completed" };
-  // JSON cannot encode holes, but direct store callers can pass sparse arrays.
   for (const items of [new Array<unknown>(1), mixed]) {
     await assert.rejects(fixture.store.replace(items), TypeError);
     assert.deepEqual(fixture.store.list(), initial);
@@ -231,14 +230,12 @@ test("todo fixture rejects and reports even a caught Host-process fetch attempt"
   await assert.rejects(access(fixture.root), { code: "ENOENT" });
 });
 
-// Fault cases replace only hook registration, then exercise the actual registered cleanup.
 function captureFixtureCleanup(context: TestContext, expectedError: RegExp | ((error: unknown) => boolean)) {
   const holder: { cleanup?: () => Promise<void> } = {};
   const run = async () => {
     assert.ok(holder.cleanup, "fixture must register its cleanup hook");
     await holder.cleanup();
   };
-  // Even an earlier assertion failure must still run and await fixture cleanup.
   context.after(async () => { await assert.rejects(run, expectedError); });
   const fixtureContext: Pick<TestContext, "mock" | "after"> = {
     mock: context.mock,
@@ -257,7 +254,6 @@ async function createFixture(context: Pick<TestContext, "mock" | "after">) {
     host?: Awaited<ReturnType<typeof startRuntimeHost>>;
     closePromise?: Promise<void>;
   } = {};
-  // This guards the Host test process; CLI subprocesses still use the real RPC path.
   const fetchMock = context.mock.method(globalThis, "fetch", async () => {
     throw new Error("Todo validation must not make network or model requests.");
   });
@@ -288,8 +284,6 @@ async function createFixture(context: Pick<TestContext, "mock" | "after">) {
     })();
     return holder.closePromise;
   };
-  // Register before acquiring directories or changing the environment. Always report failures,
-  // including when the test started close without awaiting or inspecting its result.
   context.after(close);
   try {
     holder.root = await mkdtemp(path.join(os.tmpdir(), "biny-todo-cli-validation-"));

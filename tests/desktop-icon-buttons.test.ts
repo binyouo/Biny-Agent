@@ -19,7 +19,6 @@ test("当前项目不显示常驻选中底色，切换项目不留下灰色高�
 async function loadStyles(dom: JSDOM): Promise<void> {
   const entry = new URL("styles/layers.css", renderer);
   const source = await readFile(entry, "utf8");
-  // jsdom 不计算 cascade layer；按生产入口顺序装入本地样式，验证几何声明而非视觉效果。
   for (const match of source.matchAll(/@import "(\.\.?\/[^"]+\.css)"/gu)) {
     const style = dom.window.document.createElement("style");
     style.textContent = await readFile(new URL(match[1]!, entry), "utf8");

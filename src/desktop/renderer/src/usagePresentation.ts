@@ -1,9 +1,3 @@
-/**
- * Desktop 用量展示的纯函数。
- *
- * 费用计算仍由 observability 层负责，这里只把时间线记录汇总成界面需要的形态，并统一
- * 金额与 token 的显示精度，避免不同入口展示出互相矛盾的数字。
- */
 import type { ModelChoice } from "../../../llm/ModelRegistry.js";
 import type { InteractiveRuntimeSnapshot } from "../../../runtime/agentEvents.js";
 import type { ContextTokenBreakdown, SessionContextUsage, UsageSummary } from "../../../session/metadata.js";
@@ -33,8 +27,6 @@ export function resolveSessionContextUsage({ sessionId, document, runtimeInfo, m
   let persisted: Extract<SessionEvent, { type: "assistant_message" | "user_message" }> | undefined;
   let checkpoint: Extract<SessionEvent, { type: "context_checkpoint" }> | undefined;
   let assistant: Extract<SessionEvent, { type: "assistant_message" }> | undefined;
-  // Only checkpoints newer than the latest budget can invalidate it. Walk the
-  // tail once without copying long histories; do not cache mutable event arrays.
   for (let index = events.length - 1; index >= 0; index--) {
     const event = events[index]!;
     if (event.type === "context_checkpoint") checkpoint ??= event;
@@ -51,7 +43,6 @@ export function resolveSessionContextUsage({ sessionId, document, runtimeInfo, m
   const usageEvent = persisted ?? assistant;
   if (!liveBudget && !budgetModelAlias && usageEvent?.type === "assistant_message") {
     const { usage, contextState } = usageEvent;
-    // 旧注入模型没有预算 alias；只用同条请求的连接身份恢复，不能借当前聊天选择或跨网关猜测。
     if (usage?.operation === "agent" && (!contextState || (usage.provider === contextState.promptProvider && usage.model === contextState.promptModel))) {
       const matching = models.filter((model) => model.providerType === usage.provider && model.model === usage.model
         && (model.alias === usage.modelAlias || `${model.provider}/${model.model}` === usage.modelAlias));
@@ -64,7 +55,6 @@ export function resolveSessionContextUsage({ sessionId, document, runtimeInfo, m
   const capacity = resolveContextCapacity(info, selectedModel, sameModel ? budget : undefined);
   const contextWindow = capacity?.contextWindow;
   if (!contextWindow) return undefined;
-  // checkpoint 可先于后续预算落盘；恢复时不能把压缩前的实测量继续当成当前请求。
   if (!liveBudget && checkpoint) {
     if (checkpoint.tokensAfter === undefined) return undefined;
     return { usedTokens: checkpoint.tokensAfter, contextWindow, contextWindowIsFallback: capacity?.contextWindowIsFallback ?? true, source: "estimated" };
@@ -82,7 +72,6 @@ export function resolveSessionContextUsage({ sessionId, document, runtimeInfo, m
   };
 }
 
-/** 历史请求只提供用量；容量优先取当前声明，并将容量数值与来源标记成对传递。 */
 export function resolveContextCapacity(
   runtime: Partial<Pick<ContextUsage, "contextWindow" | "contextWindowIsFallback">> | undefined,
   model: Partial<Pick<ContextUsage, "contextWindow" | "contextWindowIsFallback">> | undefined,
@@ -119,7 +108,6 @@ export function formatContextUsage(usage?: ContextUsage) {
     return Number.isFinite(value) ? Math.max(0, value) : 0;
   });
   const estimatedTotal = counts.reduce((total, count) => total + count, 0);
-  // 容量未知时只展示输入构成，不能把运行预算当作模型容量。
   const shares = counts.map((count) => estimatedTotal && denominator ? count / estimatedTotal * usedTokens / denominator * 1_000 : 0);
   const tenths = shares.map(Math.floor);
   const remainders = shares.map((share, index) => ({ index, remainder: share - (tenths[index] ?? 0) }))

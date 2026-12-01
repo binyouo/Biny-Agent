@@ -1,4 +1,3 @@
-/** Deterministic readiness isolation: fake OS/worker boundaries, benign patterns, no real I/O. */
 import assert from "node:assert/strict";
 import childProcess, { type ChildProcess } from "node:child_process";
 import { EventEmitter } from "node:events";
@@ -235,7 +234,6 @@ await test("one lazy worker receives whole fresh log snapshots and accepts a zer
   const pending = f.wait({ ...regexProbe, pattern: "^(?=header\\nready\\n$)" });
   const outcome = observe(pending);
   await until(() => f.workers[0]?.sent.length === 1);
-  // Let the first observation install the next-poll timer before advancing time.
   for (let i = 0; i < 20; i++) await Promise.resolve();
   assert.equal(outcome.settled, false);
   f.log(second);

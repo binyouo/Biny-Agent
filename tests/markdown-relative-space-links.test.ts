@@ -7,7 +7,6 @@ import ts from "typescript";
 import { unified } from "unified";
 import remarkParse from "remark-parse";
 
-// Execute only these complete, dependency-free helpers, never application imports.
 const source = readFileSync(new URL("../src/desktop/renderer/src/components/MarkdownContent.tsx", import.meta.url), "utf8");
 const ast = ts.createSourceFile("MarkdownContent.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const names = ["localPathFromHref", "stripLineSuffix", "looksLikePath"];
@@ -23,8 +22,6 @@ function localPath(href?: string): string | undefined {
   return vm.runInContext("localPathFromHref(href)", context, { timeout: 1_000 }) as string | undefined;
 }
 
-// Capture actual mdast destinations with the installed pure Markdown parser.
-// HAST URL normalization is source-traced separately, not executed by this fixture.
 const parser = unified().use(remarkParse).freeze();
 interface ParsedNode { type: string; url?: string; children?: ParsedNode[] }
 function destination(markdown: string, tag: "a" | "img"): string {
@@ -40,8 +37,6 @@ function destination(markdown: string, tag: "a" | "img"): string {
   return matches[0]!.url!;
 }
 
-// Assert the actual source routing shape, without executing JSX callbacks or a renderer.
-// No IPC read, browser navigation or filesystem resolution occurs.
 function assertLocalDispatch(methodName: "a" | "img", component: string): void {
   const methods: ts.MethodDeclaration[] = [];
   const visit = (node: ts.Node): void => {
@@ -102,7 +97,6 @@ for (const [name, syntax, encoded, expected] of [
       const href = destination(`${tag === "img" ? "!" : ""}[Example](${syntax})`, tag);
       assert.equal(href, syntax.startsWith("<") ? syntax.slice(1, -1) : syntax);
       assert.equal(localPath(href), expected);
-      // Explicit equivalent percent spelling, not a claim to execute HAST normalization.
       assert.equal(localPath(encoded), expected);
     }
   });

@@ -1,5 +1,4 @@
 import { readyHostClient } from "./helpers/readyHostClient.js";
-/** 真实 detached 子进程验证：观察连接允许回收，客户端不反复拉起空闲 Host。 */
 import assert from "node:assert/strict";
 import { access, mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -26,7 +25,6 @@ try {
   const firstPid = owner.spawnedProcess.pid;
   await waitFor(() => owner!.client.isRetired && !isProcessAlive(firstPid));
   await assert.rejects(access(runtimeHostPaths(root).registrationPath), { code: "ENOENT" });
-  // 覆盖客户端真实重连定时器的首个窗口；只用于证明没有自动 respawn，最长 600ms。
   await new Promise<void>((resolve) => setTimeout(resolve, 600));
   assert.equal(await readyHostClient(await connectRuntimeHost(root, { configDir })), undefined);
   await owner.client.close();

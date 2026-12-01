@@ -5,7 +5,6 @@ const goal = { sessionId: "session-a", goalId: "goal-a", revision: 3, objective:
 const events: unknown[] = [];
 const feedback = { pending: (value: boolean) => { events.push(["pending", value]); }, error: (value?: string) => { events.push(["error", value]); }, report: (error: unknown) => { events.push(["report", error]); } };
 
-// 模拟异步服务边界与组件生命周期，不运行界面或触发点击。
 const controller = new AbortController();
 let reject!: (error: Error) => void;
 const previous = changeSessionGoal(goal, "session.goal.clear", async (operation, payload) => {

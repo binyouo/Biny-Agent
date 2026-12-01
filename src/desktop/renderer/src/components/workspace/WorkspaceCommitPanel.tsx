@@ -1,4 +1,3 @@
-/** 提交页以项目 Git 快照为准；用户选择整文件提交，不使用聊天产物冒充工作区状态。 */
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { DesktopGitBranch, DesktopGitStatus } from "../../../../protocol.js";
 import { Icon } from "../Icon.js";

@@ -1,4 +1,3 @@
-/** 聊天展示偏好走配置契约，不能在保存时被剥离，也不改变旧配置默认行为。 */
 import assert from "node:assert/strict";
 import { chatParamsSchema } from "../src/config/schema.js";
 

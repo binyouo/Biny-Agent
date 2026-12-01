@@ -1,4 +1,3 @@
-/** 情绪文件的本地命令入口；不依赖 Runtime Host，保证后台任务也能直接读写快照。 */
 import { EmotionStorage } from "../../agent/context/emotionStorage.js";
 import { DEFAULT_EMOTION_STATE } from "../../agent/context/emotionTypes.js";
 import { FatigueService } from "../../agent/context/fatigue.js";

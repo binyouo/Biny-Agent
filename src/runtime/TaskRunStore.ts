@@ -1,10 +1,3 @@
-/**
- * Durable TaskRun / TaskAttempt 存储。
- *
- * SubagentTaskManager 继续负责内存中的并发和 AbortController；本模块负责任务状态、
- * attempt lineage 和 task event 的持久化。任务状态的写入先追加 RuntimeEvent，再更新
- * task ledger，Host 重启后查询不会依赖旧进程里的 Map。
- */
 import { randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import type { SubagentTaskSnapshot } from "./SubagentTaskManager.js";
@@ -61,7 +54,6 @@ export interface TaskAttemptRecord {
 export interface TaskRunWithAttempts extends TaskRunRecord {
   attempts: TaskAttemptRecord[];
 }
-
 
 export interface TaskRunEvent {
   eventId: string;
@@ -351,7 +343,6 @@ export class DurableTaskRunStore {
     });
   }
 
-  /** 进程重启后，旧的 queued/running 投影可以安全回到队列，再由新进程重新派发。 */
   requeue(taskRunId: string, reason = "TaskRun execution was recovered after a process restart."): TaskRunWithAttempts {
     const task = this.require(taskRunId);
     if (task.status === "queued" || task.status === "created") return this.requireWithAttempts(taskRunId);
@@ -359,10 +350,6 @@ export class DurableTaskRunStore {
     return this.transition(taskRunId, "queued", { failure: { message: reason } });
   }
 
-  /**
-   * 验收失败只结束当前 Attempt，TaskRun 回到队列等待同一闭环的定向修复。
-   * 旧 Attempt 的失败证据必须保留，不能被下一次 Attempt 的 queued 状态覆盖。
-   */
   prepareVerificationRepair(
     taskRunId: string,
     attemptId: string,
@@ -409,7 +396,6 @@ export class DurableTaskRunStore {
     });
   }
 
-  /** Approval is bound to the current pending check; duplicates never rewrite its evidence. */
   approveVerification(taskRunId: string, input: {
     attemptId: string;
     expectedRevision: number;
@@ -446,7 +432,6 @@ export class DurableTaskRunStore {
         && approvals.some(approval => isTaskVerificationApproval(approval) && approval.approvalId === pending.approvalId
           && matchingTaskVerificationApproval(approval, pending));
       if (duplicate) return undefined;
-      // Latest attempt membership is independent of revision: createAttempt need not advance it.
       if (task.revision !== input.expectedRevision
         || input.artifacts.definitionFingerprint !== pending.definitionFingerprint
         || input.artifacts.artifactFingerprint !== pending.artifactFingerprint
@@ -561,7 +546,6 @@ export class DurableTaskRunStore {
     });
   }
 
-  /** 按已准入的 Attempt 查询独立 Worker 历史，不改变任务或恢复执行。 */
   workerTrail(taskRunId: string, options: { limit?: number; afterSequence?: number; attemptId?: string } = {}): RuntimeEventPage {
     this.assertOpen();
     const task = this.requireWithAttempts(taskRunId);
@@ -602,8 +586,6 @@ export class DurableTaskRunStore {
     ) as unknown as Array<TaskRunRow & { rowid: unknown }>;
     const hasMore = rows.length > limit;
     const visible = hasMore ? rows.slice(0, limit) : rows;
-    // The page already contains complete task rows. Load attempts only for its
-    // visible IDs rather than re-reading every task and preparing N queries.
     const attempts = new Map<string, TaskAttemptRecord[]>();
     if (visible.length) {
       const attemptRows = this.database.prepare(`
@@ -626,7 +608,6 @@ export class DurableTaskRunStore {
     };
   }
 
-  /** Recovery may ignore delivery receipts, which do not change execution admission. */
   latestEvent(taskRunId: string, options: { excludeMessageReceipts?: boolean } = {}): TaskRunEvent | undefined {
     this.assertOpen();
     this.require(taskRunId);

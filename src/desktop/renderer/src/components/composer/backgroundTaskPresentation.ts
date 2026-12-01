@@ -1,4 +1,3 @@
-/** 输入框下方后台 Shell 任务条的纯展示与排序逻辑。 */
 import type { BackgroundProcessSnapshot, BackgroundProcessState } from "../../../../../runtime/agentEvents.js";
 
 export function isBackgroundProcessActive(state: BackgroundProcessState): boolean {

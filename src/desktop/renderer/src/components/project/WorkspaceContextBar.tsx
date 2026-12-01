@@ -1,11 +1,3 @@
-/**
- * 聊天顶栏居中的项目、Git 分支选择器与隔离工作树状态，以「·」分隔的弱化文字呈现。
- *
- * 会话内外常驻；未进入会话时切换项目只决定下一条消息的草稿归属，由 App 通过回调完成。
- * 两个胶囊按需展示：目录不存在（missing）时不展示项目，非 Git 目录或 detached HEAD
- * 没有 branch 时不展示分支。浮层使用和 Composer 模型菜单相同的 Portal 定位；选项在
- * pointerdown 阶段提交，避免外部点击监听先把菜单卸载。
- */
 import { useClosingPresence } from "../../useClosingPresence.js";
 import type { DesktopGitBranch, DesktopProject } from "../../../../protocol.js";
 import type { DesktopWorktreeViewModel } from "../../worktreePresentation.js";
@@ -17,16 +9,13 @@ import { Icon } from "../Icon.js";
 interface WorkspaceContextBarProps {
   project: DesktopProject;
   projects: DesktopProject[];
-  /** 当前项目的本地分支列表；由 App 随项目切换加载。 */
   branches: DesktopGitBranch[];
   branchesLoading: boolean;
   onCreateProject(): void;
   onCreateBranch(projectId: string, branchName: string): Promise<void>;
-  /** 打开分支菜单时重新加载，覆盖在终端里切过分支的情况。 */
   onOpenBranches(projectId: string): void;
   onSelectBranch(projectId: string, branchName: string): void;
   onSelectProject(projectId: string): void;
-  /** 当前会话使用隔离工作树时的状态；点击打开后台运行面板查看详情。 */
   worktree?: DesktopWorktreeViewModel;
   onOpenWorktree?(): void;
 }
@@ -110,7 +99,6 @@ export function WorkspaceContextBar({
             >
               <Icon name="branch" size={12} />
               <span>{project.branch}</span>
-              {/* 未提交更改只在分支名后补一个弱化星号，不用彩色告警点。 */}
               {project.dirty ? <span aria-label="有未提交更改" className="biny-workspace-context-dirty" title="有未提交更改">*</span> : null}
             </button>
             <BranchMenu
@@ -306,7 +294,6 @@ function BranchMenu({
     if (!normalized) return branches;
     return branches.filter((branch) => branch.name.toLocaleLowerCase().includes(normalized));
   }, [branches, trimmed]);
-  // 搜索词不是已有分支时，直接在列表末尾提供「创建并检出」，不再单独展开表单。
   const exactBranch = branches.find((branch) => branch.name === trimmed);
   const canCreate = Boolean(trimmed) && !exactBranch && !branchesLoading;
 
@@ -360,7 +347,6 @@ function BranchMenu({
             onKeyDown={(event) => {
               if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
               event.preventDefault();
-              // 回车优先切换：同名分支 > 第一个匹配；只有没有任何匹配时才新建，避免筛选词误建分支。
               const target = exactBranch ?? filteredBranches[0];
               if (target) choose(target.name);
               else if (canCreate) void create();
@@ -445,7 +431,6 @@ function moveMenuFocus(event: React.KeyboardEvent<HTMLElement>, search: HTMLInpu
   }
 }
 
-/** 菜单里的路径只作辨认用：家目录前缀收成 ~，完整路径放在悬停提示里。 */
 function homeRelativePath(path: string): string {
   return path.replace(/^(?:\/Users\/[^/]+|\/home\/[^/]+|[A-Za-z]:\\Users\\[^\\]+)(?=$|[\\/])/u, "~");
 }

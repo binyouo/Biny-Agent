@@ -1,4 +1,3 @@
-/** 静态图表渲染；模型源码与渲染器输出都经过安全边界。 */
 import { renderMermaidSVG } from "beautiful-mermaid";
 import createDOMPurify from "dompurify";
 import { readThemeColors } from "../../themeColors.js";
@@ -20,7 +19,6 @@ export function readDiagramColors() {
   });
 }
 
-/** 保留本地图形引用；禁止 SVG 从模型文字引入脚本、事件、HTML、远程资源或动画。 */
 let svgSequence = 0;
 
 export function sanitizeDiagramSvg(svg: string, namespace = `biny-diagram-${++svgSequence}`): string {
@@ -58,7 +56,6 @@ export function sanitizeDiagramSvg(svg: string, namespace = `biny-diagram-${++sv
 
 function staticSvgCss(css: string): string {
   const localFont = css.replace(/\s*@import\s+url\(['"]?https:\/\/fonts\.googleapis\.com[^;]*;/giu, "");
-  // 转义 CSS、规则导入及图片函数没有展示需要；不让 URL 的转义写法绕过本地引用检查。
   if (/\\/u.test(localFont) || /(?:https?:|data:|javascript:|image-set\s*\(|@(?:import|font-face))/iu.test(localFont)) return "";
   const urls = localFont.matchAll(/url\s*\(\s*(['"]?)(.*?)\1\s*\)/giu);
   for (const url of urls) if (!/^#[\w:.-]+$/u.test(url[2] ?? "")) return "";
@@ -78,7 +75,6 @@ function sanitizePresentationStyles(style: CSSStyleDeclaration): void {
   for (const property of Array.from(style)) if (!property.startsWith("--") && !SVG_STYLE_PROPERTIES.has(property)) style.removeProperty(property);
 }
 
-/** 每个展示槽独立持有 ID 与 CSS；多图的 marker、clipPath 和规则不能相互覆盖。 */
 function isolateSvgReferences(root: Element, namespace: string): void {
   const ids = new Map<string, string>();
   const oldRoot = root.getAttribute("id");
@@ -140,7 +136,6 @@ function isolateSvgReferences(root: Element, namespace: string): void {
   }
 }
 
-/** 输入修正只覆盖展示歧义：重复无名分组、样式色函数逗号、显式底色文字对比。 */
 export function normalizeDiagramSource(code: string): string {
   const normalized = code.replace(/^(\s*(?:classDef|style|linkStyle)\s.*)$/gmu, line => line.replace(/\b(rgba?|hsla?)\(([^()]*)\)/giu, (match: string, fn: string, args: string) => {
     if (!args.includes(",")) return match;
@@ -222,7 +217,6 @@ let initializedTheme: string | undefined;
 let renderSequence = 0;
 let rendering: Promise<unknown> = Promise.resolve();
 
-/** Mermaid 的全局配置与渲染器串行，避免并发图块读到另一份主题或临时节点。 */
 export function renderStandardDiagram(source: string, theme: DiagramTheme, signal: AbortSignal): Promise<RenderedDiagram> {
   const work = async (): Promise<RenderedDiagram> => {
     signal.throwIfAborted();
@@ -249,7 +243,6 @@ export function renderStandardDiagram(source: string, theme: DiagramTheme, signa
     } finally {
       container.remove();
       document.querySelectorAll(`svg[id^="${id}"], #d${id}`).forEach(element => { if (element.parentElement === document.body) element.remove(); });
-      // 图布局依赖在失败前可能将画布容器附到 body，串行请求只清理本次新增节点。
       document.querySelectorAll<HTMLElement>("body > div#cy").forEach(element => { if (!previousLayoutNodes.has(element) && element.style.display === "none") element.remove(); });
     }
   };

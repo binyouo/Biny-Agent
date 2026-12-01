@@ -2,7 +2,6 @@ import { z } from "zod";
 import type { DriverReply } from "../../../computer/controller.js";
 import type { RemoteScreenHost, RemoteScreenQuality } from "../../../remote/screen.js";
 
-/** 远程画面需要的守护进程能力；生产环境是 NativeProcessDriver。 */
 export interface RemoteScreenDriver {
   capturePreview(target?: { pid: number; windowId?: string }, signal?: AbortSignal, options?: { maxWidth?: number; quality?: number }): Promise<DriverReply>;
   daemonCommand(cmd: string, args?: Record<string, unknown>, signal?: AbortSignal): Promise<DriverReply>;
@@ -25,7 +24,6 @@ function checked(reply: DriverReply): Record<string, unknown> {
   return reply.data;
 }
 
-/** 用 computer-use 守护进程实现手机「电脑」面板：取帧、电脑上的原生确认与提示、整台电脑的输入。 */
 export function createDesktopRemoteScreenHost(driver: RemoteScreenDriver, agentWindow: () => AgentWindow | undefined): RemoteScreenHost {
   return {
     agentWindow: () => {

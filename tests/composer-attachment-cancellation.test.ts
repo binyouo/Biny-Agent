@@ -1,4 +1,3 @@
-/** Real Composer/PromptInput DOM contracts; attachment persistence is a deferred synthetic boundary. */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { Socket } from "node:net";
@@ -28,7 +27,6 @@ async function fixture(t: TestContext) {
   } = {};
   let networkCalls = 0;
   const attachment = (name: string): Attachment => ({ name, path: `/synthetic/attachments/${name}`, mimeType: "text/plain", size: 4 });
-  // Register cleanup before acquiring globals, loader hooks, DOM or the root.
   t.after(async () => {
     const errors: unknown[] = [];
     const release = async (): Promise<void> => {

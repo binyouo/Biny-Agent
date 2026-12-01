@@ -39,7 +39,6 @@ test("parallel file writes share the pre-write checkpoint barrier", { timeout: 1
     createCheckpoint: async () => {
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        // 验证真实文件调度：给旁路写入最多 1 秒的机会；断言快照内容而非等待时长。
         await Promise.race([completedBeforeCheckpoint, new Promise<void>((resolve) => { timer = setTimeout(resolve, 1000); })]);
         baseline.push(await Promise.all(["a.txt", "b.txt"].map((file) => readFile(path.join(root, file), "utf8"))));
       } finally {

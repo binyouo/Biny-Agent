@@ -2,7 +2,6 @@ import React from "react";
 import type { DesktopPlanProjection } from "../../../../protocol.js";
 import { Icon } from "../Icon.js";
 
-/** 普通任务的会话待办投影；条目只反映 Agent 当前报告的状态。 */
 export function TodoProgressPanel({ sessionId, projection, running = false }: {
   sessionId: string;
   projection?: DesktopPlanProjection;
@@ -14,7 +13,6 @@ export function TodoProgressPanel({ sessionId, projection, running = false }: {
   const completed = todos.filter((todo) => todo.status === "completed").length;
   const allCompleted = completed === todos.length;
   const current = todos.find((todo) => todo.status === "in_progress");
-  // 原生展开状态不随同一清单的流式更新重置；清单替换或全部完成才采用新的默认值。
   return <details key={`${sessionId}:${JSON.stringify(todos.map((todo) => todo.content))}`} className="biny-todo-progress" aria-label="任务进度" open={!allCompleted}>
     <summary className="biny-todo-progress-heading">
       <Icon name="chevron" size={14} />

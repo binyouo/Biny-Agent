@@ -3,8 +3,6 @@ import { test } from "node:test";
 import { assertFetchableUrl, blockedAddressReason, BlockedAddressError } from "../src/tools/web/addressPolicy.js";
 import { createWebFetchTool, type WebFetchResult } from "../src/tools/web/fetch.js";
 
-// Public WordPress hosting addresses documented by WordPress.com and Cloudflare.
-// Resolver results and HTTP responses below are fixtures, not live network checks.
 const publicHostingAddresses = ["192.0.78.12", "192.0.78.13", "192.0.78.24", "192.0.78.25"];
 
 for (const address of publicHostingAddresses) {

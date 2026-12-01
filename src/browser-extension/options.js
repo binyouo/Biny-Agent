@@ -1,4 +1,3 @@
-/** 配对地址只保存在扩展本地，不回传到普通状态或页面。 */
 const name = document.querySelector("#name");
 const url = document.querySelector("#url");
 const status = document.querySelector("#status");

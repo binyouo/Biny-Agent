@@ -1,4 +1,3 @@
-/** Real provider UI and draft coordinator; credentials and IPC are synthetic only. */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { after, test } from "node:test";
@@ -47,8 +46,6 @@ after(() => {
   }
 });
 
-// React DOM and components that import it must be evaluated after DOM setup,
-// otherwise React's cached DOM feature detection prevents onChange dispatch.
 const { createRoot } = await import("react-dom/client");
 const { ProviderSettings } = await import("../src/desktop/renderer/src/components/settings/ProviderSettings.js");
 const { SettingsDraftProvider } = await import("../src/desktop/renderer/src/components/settings/SettingsDraftProvider.js");

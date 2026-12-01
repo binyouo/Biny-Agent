@@ -1,9 +1,3 @@
-/**
- * 周期心跳与 HEARTBEAT.md 文件协议。
- *
- * 心跳按全局配置 `heartbeat` 的节奏在活动时段触发，默认关闭；每次触发重新读取清单，
- * 避免运行中的 Agent 使用过期任务。执行回调由宿主提供，服务本身不持有模型或工具权限。
- */
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
@@ -21,7 +15,6 @@ export interface HeartbeatSchedule {
   timezone?: string;
 }
 
-/** 开关与节奏由全局配置 `heartbeat` 提供，未配置时走这里。 */
 export const defaultHeartbeatSchedule: HeartbeatSchedule = Object.freeze({
   intervalMinutes: 30,
   activeHoursStart: 8,
@@ -29,7 +22,6 @@ export const defaultHeartbeatSchedule: HeartbeatSchedule = Object.freeze({
 });
 
 export interface HeartbeatStatus {
-  /** 心跳是否随运行时启动；关闭时只有 triggerNow 手动触发可用。 */
   enabled: boolean;
   running: boolean;
   lastHeartbeatAt?: string;
@@ -39,9 +31,7 @@ export interface HeartbeatStatus {
 
 export interface HeartbeatSchedulerOptions {
   run: (prompt: string, signal: AbortSignal) => void | Promise<void>;
-  /** 全局配置的开关；缺省关闭，保持稳定的默认行为。 */
   enabled?: boolean;
-  /** 全局配置的节奏；缺省走 defaultHeartbeatSchedule。 */
   schedule?: HeartbeatSchedule;
   configDir?: string;
   now?: () => Date;
@@ -96,7 +86,6 @@ const diaryReminderStateSchema = z.object({
   }
 });
 
-/** Suppress a repeated Heartbeat alert after the same short summary has been delivered twice. */
 export class HeartbeatNotificationDeduper {
   private lastAlertText: string | null = null;
   private lastAlertCount = 0;
@@ -132,7 +121,6 @@ export class HeartbeatFileStore {
       try {
         await writeFile(this.path, defaultHeartbeatDocument(), { encoding: "utf8", mode: 0o600, flag: "wx" });
       } catch (writeError) {
-        // Another initializer or the owner may have created the checklist after the read.
         if (!(typeof writeError === "object" && writeError !== null && "code" in writeError && writeError.code === "EEXIST")) throw writeError;
         await readFile(this.path, "utf8");
       }
@@ -173,7 +161,6 @@ export class HeartbeatScheduler {
   }
 
   start(): void {
-    // 关闭时不落 HEARTBEAT.md 也不起定时器；手动 triggerNow 仍可用于临时巡检。
     if (this.timer || !this.enabled) return;
     this.abort = new AbortController();
     void this.fileStore.ensure().catch((error) => { this.lastError = errorMessage(error); });
@@ -245,7 +232,6 @@ export class HeartbeatScheduler {
     }
   }
 
-  /** 提醒和写入分开：由 Agent 读取技能后决定并执行，不能在启动时绕过心跳开关写日记。 */
   private async diaryHint(now: Date): Promise<Array<{ key: string; text: string; dates: string[] }>> {
     const timezone = this.schedule.timezone;
     const today = localDateKey(now, timezone);

@@ -1,4 +1,3 @@
-/** 日期详情复用单次查询内的日期格式器，不跨查询缓存时区或改变校验、来源及日期边界。 */
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -63,12 +62,12 @@ try {
   } finally { blocked.close(); }
 
   const instants = [
-    "2026-11-01T03:59:59Z", // Just before New York's local day.
+    "2026-11-01T03:59:59Z",
     "2026-11-01T00:00:00-04:00",
-    "2026-11-01T01:30:00-04:00", // Both sides of the DST fold belong to the same day.
+    "2026-11-01T01:30:00-04:00",
     "2026-11-01T01:30:00-05:00",
     "2026-11-02T04:59:59Z",
-    "2026-11-02T00:00:00-05:00" // Exclusive local end.
+    "2026-11-02T00:00:00-05:00"
   ];
   const workspace = path.join(root, "project");
   await mkdir(workspace);

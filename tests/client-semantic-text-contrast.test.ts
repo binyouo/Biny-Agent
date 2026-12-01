@@ -95,7 +95,6 @@ for (const mode of ["light", "dark"] as const) {
   for (const variant of ["success", "error"] as const) {
     test(`${mode} MCP ${variant} 11px title has at least 4.5 contrast on its composited result background`, () => {
       const selector = `.biny-mcp-test-result.is-${variant}`;
-      // The strong title inherits the result color until it gets a dedicated small-text token.
       const foreground = declaration(`${selector} strong`, "color") ?? declaration(selector, "color");
       const background = declaration(selector, "background");
       const surface = declaration(".biny-mcp-dialog", "background");

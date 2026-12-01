@@ -48,7 +48,6 @@ test("the real daemon exposes mirror state and rejects invalid targets without o
     await assert.rejects(driver.daemonCommand("pip_close", {}), /pip_close_requires_target/);
     assert.equal((await driver.daemonCommand("pip_close", { all: true })).data.closed, 0);
     assert.equal((await driver.daemonCommand("appshot_status")).data.tapDisablesRecovered, 0);
-    // 600 个不同字符超过四种修饰键 × 128 键码的映射容量，任何布局都必然在派发前拒绝。
     const unmappable = Array.from({ length: 600 }, (_, index) => String.fromCharCode(0xe000 + index)).join("");
     await assert.rejects(driver.daemonCommand("type_text", { pid: process.pid, text: unmappable, input_method: "physical" }), /input_method_(unmappable_character|layout_required|layout_unavailable)/);
   } finally { await driver.dispose(); await rm(directory, { recursive: true, force: true }); }

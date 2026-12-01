@@ -212,7 +212,6 @@ const first = prepared.importConversation('c-0');
 const before = normalize(first);
 prepared.importConversation('c-0');
 assert.deepEqual(normalize(first), before);
-// The service checks its display cap before invoking each lazy record hash.
 const capRecords = Array.from({
   length: 257
 }, (_, i) => make(i));
@@ -230,7 +229,6 @@ for (const entry of capped.records(serialized => {
 }
 assert.equal(displayed, 256);
 assert.equal(digestCalls, 256);
-// Serialization of an undisplayed very deep record must not occur.
 const deepRaw = JSON.stringify(capRecords.slice(0, 256)).slice(0, -1) + ',{"id":"deep","mapping":{},"extra":' + '['.repeat(15000) + '0' + ']'.repeat(15000) + '}]';
 const deep = prepareChatGptSource(deepRaw, 'synthetic');
 let limited = 0;

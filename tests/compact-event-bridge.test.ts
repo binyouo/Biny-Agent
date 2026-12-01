@@ -62,8 +62,6 @@ async function fixture(context: TestContext, deferSession = false) {
     const [document, setDocument] = useState<DesktopSessionDocument | undefined>(initial);
     const [budget, setContextBudget] = useState<ContextBudgetStatus>();
     replaceDocument = setDocument;
-    // Match App: stable subscription inputs and a ref updated after React commits the document.
-    // Recreating an input here would dispose the owner of the hook's pending refresh.
     useEffect(() => { documentRef.current = document; }, [document]);
     useDesktopEventBridge({
       activeProjectIdRef, selectedSessionIdRef: selected, documentRef,

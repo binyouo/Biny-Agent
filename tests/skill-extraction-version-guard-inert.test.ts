@@ -4,9 +4,6 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Product files are source text only. No product module, model, filesystem,
-// recorder, Host or SDK is imported. The selected AST declarations are audited
-// before evaluation, and all their effectful dependencies are in-memory fakes.
 const root = new URL("../", import.meta.url);
 function source(file: string): ts.SourceFile {
   return ts.createSourceFile(file, readFileSync(new URL(file, root), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);

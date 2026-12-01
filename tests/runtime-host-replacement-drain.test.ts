@@ -1,4 +1,3 @@
-/** Registry lifecycle races only: no sockets, native services or model requests. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { RuntimeHostExecution } from "../src/runtime/host/composition.js";
@@ -36,7 +35,7 @@ async function fixture(primary: boolean, oldCleanup?: () => Promise<void>, nextC
 for (const primary of [false, true]) {
   test(`${primary ? "primary" : "secondary"} replacement cannot escape shutdown after an already-settled close`, async () => {
     const f = await fixture(primary);
-    await f.old.handle.close(); // The normal performRuntimeRestart order.
+    await f.old.handle.close();
     const replacing = f.replace();
     const rejected = assert.rejects(replacing, /registry is closed/);
     await f.registry.closeAll();
@@ -102,13 +101,10 @@ for (const failing of ["old", "new"] as const) {
   });
 }
 
-
 test("normal secondary restart cannot publish or leak its replacement when shutdown begins at handoff", async () => {
   const f = await fixture(false);
   const closed = Promise.withResolvers<void>();
   let published = 0;
-  // Exercise the real restart orchestration with inert factory/Host boundaries.
-  // No constructor, listener, model or native service is started.
   const execution = Object.assign(Object.create(RuntimeHostExecution.prototype) as RuntimeHostExecution, {
     registry: f.registry,
     runtimeRestartPromises: new Map(),

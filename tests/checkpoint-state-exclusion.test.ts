@@ -60,7 +60,6 @@ for (const trackedState of [true, false]) {
 
 test("restoring an existing snapshot leaves tracked local state untouched", { timeout: 10_000 }, async () => {
   await withRepository(async (root, store) => {
-    // 已有快照可能携带真实暂存区中的旧状态；恢复仍须遵守状态目录排除合同。
     const tree = (await git(root, ["write-tree"])).trim();
     const commit = (await git(root, ["commit-tree", tree, "-m", "existing checkpoint"])).trim();
     const checkpoint: Checkpoint = { id: commit.slice(0, 12), label: "existing checkpoint", commit, createdAt: "2026-09-30T00:00:00.000Z" };

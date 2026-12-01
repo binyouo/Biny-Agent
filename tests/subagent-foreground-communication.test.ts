@@ -27,7 +27,6 @@ test("foreground Task admits an Attempt and records scoped Worker reports and ex
   cleanup(async () => { await rm(root, { recursive: true, force: true }); });
   root = await realpath(root);
   const previousAgentDir = process.env.BINY_AGENT_DIR;
-  // 工作区参数不决定全局配置位置；直接运行也必须隔离配置、Host 和派生 CLI。
   process.env.BINY_AGENT_DIR = path.join(root, "agent");
   cleanup(() => {
     if (previousAgentDir === undefined) delete process.env.BINY_AGENT_DIR;

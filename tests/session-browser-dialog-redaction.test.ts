@@ -96,7 +96,6 @@ try {
   assert.match(session, /ordinary browser input/u);
   assert.equal((JSON.parse(session.trim().split("\n")[0]!) as { args: { text: string } }).args.text, "[redacted]");
 
-  // 回合断点只记指针与元数据，不保存会话内容；浏览器私有数据只会以脱敏形式出现在 JSONL 中。
   await new TurnStore(root, "browser-sensitive-redaction").save("continue", undefined, 1);
   const checkpointFile = await readFile(path.join(agentDir(root), "turns", "browser-sensitive-redaction.json"), "utf8");
   assert.equal("messages" in (JSON.parse(checkpointFile) as { turn: Record<string, unknown> }).turn, false);

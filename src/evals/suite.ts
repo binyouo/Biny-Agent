@@ -1,10 +1,3 @@
-/**
- * 内置评测集与真实 agent 执行器。
- *
- * 这几个任务刻意选得小而明确：每个都有一条可执行的判据，跑一次几十秒，能覆盖编码 agent
- * 的基本动作（读、改、跑命令、按报错修）。它不是基准测试，是一把用来发现回归的尺子 ——
- * 改完 loop 或 prompt 之后跑一遍，看有没有任务从通过变成不通过。
- */
 import { createCommandRuntime } from "../runtime/CommandRuntime.js";
 import type { EvalAgentRunner } from "./runner.js";
 import type { EvalTask } from "./types.js";
@@ -31,7 +24,6 @@ export const builtinEvalTasks: EvalTask[] = [
       },
       { path: "package.json", content: '{\n  "name": "eval-fixture",\n  "type": "module"\n}\n', protected: true }
     ],
-    // 最终判据由框架持有；工作区中的测试只是供 Agent 调试的样例。
     verify: `node --input-type=module -e 'import assert from "node:assert/strict"; import { sum } from "./sum.js"; for (const [input, expected] of [[[1,2,3],6],[[],0],[[-2,3],1],[[0.5,1.5],2]]) assert.equal(sum(input), expected);'`
   },
   {
@@ -57,12 +49,6 @@ export const builtinEvalTasks: EvalTask[] = [
   }
 ];
 
-/**
- * 真实执行器：为每个任务起一个独立 runtime，跑一个回合，收集用量。
- *
- * 权限设为 full-access —— 评测环境是一次性临时工作区，交互式确认在这里既无人应答也没有
- * 意义。这也意味着**评测跑的不是权限路径**，权限的正确性由 permission 测试单独覆盖。
- */
 export const runTaskWithAgent: EvalAgentRunner = async (workspaceRoot, task, signal) => {
   const runtime = await createCommandRuntime(workspaceRoot);
   try {

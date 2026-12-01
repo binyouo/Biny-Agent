@@ -1,4 +1,3 @@
-/* 紧凑间距：rem 以根字号（默认 13px）为基准，控件高度随用户字号一起缩放。 */
 .biny-root { line-height: 1.4; }
 .biny-sidebar-session-item { min-height: 2rem; }
 .biny-appearance-error { position: fixed; bottom: 16px; left: 16px; z-index: 2000; padding: 10px; background: var(--surface-raised); color: var(--red-text); border: 1px solid var(--border); }

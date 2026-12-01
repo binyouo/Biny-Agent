@@ -5,8 +5,6 @@ import type { GetPromptResult, JSONRPCMessage } from "@modelcontextprotocol/sdk/
 import { configSchema, defaultConfig } from "../src/config/schema.js";
 import { McpToolHost } from "../src/extensions/mcp.js";
 
-// Real Host/SDK request and result validation, with inert public transport methods.
-// No external server, shell tool, provider, credential or user data is used.
 const config = configSchema.parse({ ...defaultConfig, computer: { ...defaultConfig.computer, enabled: false }, extensions: { ...defaultConfig.extensions, mcp: {
   fixture: { enabled: true, type: "http", url: "https://inert-output-boundary.invalid/mcp", transportProtocol: "streamable-http", exposure: "direct" }
 } } });

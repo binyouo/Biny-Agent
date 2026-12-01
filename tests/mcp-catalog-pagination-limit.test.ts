@@ -22,8 +22,6 @@ function definitions(count = 17, revision = "original"): McpTool[] {
   }));
 }
 
-// Only transport start/send/close are replaced. Production SDK notification delivery,
-// list response validation, pagination, publication, ToolRegistry and cache all run.
 function fixture() {
   const connections: Array<{ transport: StreamableHTTPClientTransport; lists: number }> = [];
   const state = { tools: definitions(), pageSize: 100, rejectPage: -1, holdInitialize: false };
@@ -81,7 +79,6 @@ function fixture() {
   const notify = () => connections[0]!.transport.onmessage?.({ jsonrpc: "2.0", method: "notifications/tools/list_changed" });
   const refresh = async () => { const before = connections[0]!.lists; notify(); await drain(); return connections[0]!.lists - before; };
   const start = () => host.connectConfiguredServers(process.cwd(), config, registry);
-  // Public-path cache observation: the next host has not received a live catalog.
   const cachedMetadata = async () => {
     const probe = new McpToolHost(cache);
     state.holdInitialize = true;

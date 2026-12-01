@@ -1,4 +1,3 @@
-/** 交叉 review 回归：最终 source 校验和异步删除的生命周期边界。 */
 import assert from "node:assert/strict";
 import { promises as fs, renameSync, writeFileSync } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";
@@ -22,7 +21,6 @@ for (const replaceAt of [2, 3]) {
     const mocked = context.mock.method(fs, "realpath", async (...args: Parameters<typeof fs.realpath>) => {
       const result = await originalRealpath(...args);
       if (args[0] === fixture.source && ++identityChecks === replaceAt) {
-        // 此次 lstat 已读到旧 identity，realpath 的结果仍是同一 canonical path。
         writeFileSync(`${fixture.source}.replacement`, replacement);
         renameSync(`${fixture.source}.replacement`, fixture.source);
         injectedReplacement = true;

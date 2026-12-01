@@ -30,8 +30,6 @@ for (const fileName of ["README.md", "package.json", "tsconfig.json"] as const) 
       t.mock.method(fs, "readFile", (...args: Parameters<typeof fs.readFile>) => {
         if (String(args[0]) === target) {
           unsafeReads++;
-          // Baseline reproduction lives outside this suite. Never let a regression
-          // issue its original uninterruptible FIFO open inside the test process.
           return Promise.reject(new Error("unsafe path-based FIFO read was intercepted"));
         }
         return Reflect.apply(originalReadFile, fs, args);
@@ -101,8 +99,6 @@ for (const stage of ["opened", "read"] as const) {
       });
       try {
         await assert.rejects(collectProjectContext(root, [], controller.signal), (error: unknown) => error === reason);
-        // Other parallel summary branches may propagate cancellation first.
-        // The opened branch must still drain its descriptor, without data reads.
         await closedSignal;
         assert.deepEqual({ opened, closed, reads }, { opened: 1, closed: 1, reads: stage === "read" ? 1 : 0 });
       } finally { t.mock.restoreAll(); }
@@ -137,7 +133,6 @@ await test("descriptor validation and read failures close once and leave summari
 
 await test("regular summaries retain full JSON reads and UTF-8 replacement plus README character slicing", async () => {
   await fixture(async (root) => {
-    // The opener must not inherit the file editing tool's 1 MiB content cap.
     await fs.writeFile(path.join(root, "package.json"), `${" ".repeat(1024 * 1024 + 1)}{"name":"large-project"}`);
     const bytes = Buffer.concat([Buffer.from("😀中文\n"), Buffer.from([0xff]), Buffer.from("x".repeat(3100))]);
     await fs.writeFile(path.join(root, "README.md"), bytes);

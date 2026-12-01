@@ -59,9 +59,6 @@ function compile(relativePath: string): string {
   return result.outputText;
 }
 
-// Execute the complete production modules, with only reviewed, inert imports.
-// The prepared pending entries are synthetic accepted captures. No capture,
-// native process, filesystem attachment, or real Electron operation can run.
 const appshotsCode = compile("src/computer/appshots.ts");
 const serviceCode = compile("src/desktop/electron/main/appshotsService.ts");
 const protocolCode = compile("src/computer/appshotsProtocol.ts");
@@ -316,7 +313,6 @@ test("concurrent attach saves once, rather than zeroing another save's shared bu
   const first = f.attach(firstId); const second = f.attach(firstId);
   const outcomes = Promise.allSettled([first, second]);
   privacy.resolve(allowed()); await firstSaveStarted.promise;
-  // Drain both attachment continuations without relying on clock timing.
   await new Promise<void>(resolve => setImmediate(resolve));
   saves[0]!.resolve(); await first;
   const secondBufferAfterFirstFinished = f.saves[1]?.bytes.toString("hex");

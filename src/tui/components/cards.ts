@@ -1,11 +1,3 @@
-/**
- * 报告类 slash command 的内联卡片组件。
- *
- * `/status` 历史卡片：命令原文一行，下面是带边框的对齐卡片，
- * label 统一 dim、对齐到固定列，value 分段着色（总量加粗、括号细节 dim）。
- * 组件只负责展示，卡片数据由 runtime 的 `CommandCardData` 提供；
- * 细节行的展开/折叠是本地交互状态，不进入 reducer。
- */
 import { Container, truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { theme } from "../theme/index.js";
 import { formatTokens } from "./chrome.js";
@@ -31,7 +23,6 @@ export class CardComponent extends Container implements TranscriptItemComponent 
     this.invalidate();
   }
 
-  /** 有可折叠的细节行时切换展开状态；返回是否有细节可展开。 */
   toggleDetails(): boolean {
     if (!hasDetailRows(this.item.data) && cardBody(this.item.data, false, this.renderWidth, 9).length <= 8) return false;
     this.expanded = !this.expanded;
@@ -45,13 +36,11 @@ export class CardComponent extends Container implements TranscriptItemComponent 
   }
 }
 
-/** 纯渲染函数：把卡片数据按宽度渲染成带 ANSI 的行，供组件和测试使用。 */
 export function renderCardLines(item: CardTranscriptItem, expanded: boolean, width: number): string[] {
   const safeWidth = Math.max(1, Math.floor(width));
   const commandLines = item.command ? [theme.fg("accent", theme.bold(truncateToWidth(item.command, safeWidth, "…")))] : [];
   const visibleRows = visibleCardRows(item.data, expanded);
 
-  // 极窄终端放弃边框，退回 label: value 平铺。
   if (safeWidth < 10) {
     const rows = expanded ? visibleRows : visibleRows.slice(0, 8);
     return [

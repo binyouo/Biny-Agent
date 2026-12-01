@@ -1,4 +1,3 @@
-/** Agent 权限策略设置：控制工具执行前的批准边界，不改变工具/Skill 的可见性选择。 */
 import type { DesktopPermissionSettings } from "../../../../protocol.js";
 import { SettingsSwitch } from "./SettingsSwitch.js";
 import { useSettingsDraft } from "./SettingsDraftContext.js";

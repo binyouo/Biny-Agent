@@ -1,4 +1,3 @@
-/** 真实浏览器必须有独立的发现入口，不能用内置页面冒充用户的标签。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createToolRegistry } from "../src/tools/registry.js";

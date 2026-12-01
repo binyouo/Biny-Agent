@@ -1,7 +1,5 @@
 import SwiftUI
 
-/// 主页：居中的白兔头像与「对话 / 今日 / 例行任务」分段；左上进会话列表，右上看运行中的任务和设置。
-/// 「对话」就是个人助手的主对话：它不属于任何项目，在这里说话或打字都发给它，不会新建会话或跳进某个项目。
 struct HomeView: View {
     enum Segment: String, CaseIterable, Identifiable {
         case chat = "对话", today = "今日", routine = "例行任务"
@@ -16,7 +14,6 @@ struct HomeView: View {
     @State private var main: SessionModel?
     @State private var mainError: String?
 
-    /// 头像、分段与连接胶囊占据的顶部高度；时间线从它下面开始。
     private static let headerInset: CGFloat = 128
 
     var body: some View {
@@ -45,7 +42,6 @@ struct HomeView: View {
         }
         .toolbar(.hidden, for: .navigationBar)
         .task(id: app.connectionGeneration) { await loadMain() }
-        // 从会话列表或其它对话返回时，主机的会话选择已经被那一页占用，需要重新打开主对话。
         .onAppear { if let main, app.activeSession !== main { Task { await main.load() } } }
         .sheet(isPresented: $showRunning) { RunningSheet() }
         .sheet(isPresented: $showSettings) { SettingsSheet() }
@@ -86,7 +82,6 @@ struct HomeView: View {
             .padding(.top, 2)
         }
         .background(alignment: .top) {
-            // 时间线从头像下方滚过时淡出，避免文字压在分段控件后面。
             LinearGradient(colors: [Palette.background, Palette.background, Palette.background.opacity(0)], startPoint: .top, endPoint: .bottom)
                 .frame(height: Self.headerInset + 16)
                 .ignoresSafeArea(edges: .top)
@@ -114,7 +109,6 @@ struct HomeView: View {
         .shadow(color: .black.opacity(0.4), radius: 11, y: 8)
     }
 
-    /// 「今日」「例行任务」下一阶段接入每日记忆笔记与自动化，首版只说明会显示什么。
     private var empty: some View {
         let (icon, text): (String, String) = switch segment {
         case .chat: ("bubble.left.and.bubble.right", "向你的电脑问任何事。")
@@ -127,7 +121,6 @@ struct HomeView: View {
         }
     }
 
-    /// 每条新连接都向主机确认主对话的位置；主对话被删除后主机会新建一条，这里随之切换。
     private func loadMain() async {
         guard app.phase == .connected else { return }
         do {
@@ -138,7 +131,6 @@ struct HomeView: View {
                                     app: app, remembersProject: false)
             }
             mainError = nil
-            // 重连时 AppModel 会让当前活动会话自己重新打开；只有主页在最上层且还没持有选择时才在这里打开。
             if let main, app.path.isEmpty, app.activeSession !== main { await main.load() }
         } catch {
             let message = error.localizedDescription

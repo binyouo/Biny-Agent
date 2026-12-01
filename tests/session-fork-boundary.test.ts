@@ -51,7 +51,6 @@ for (const boundary of messageBoundaries) {
       const original = await readFile(recorder.filePath, "utf8");
       assert.equal((await replaySession(recorder.filePath)).recoveredToolResults.length, 0);
 
-      // The source call completed, but this requested prefix stops before its result.
       const forked = await forkSession(root, recorder.sessionId, { upToEvent: 4 });
       const replayed = await replaySession(forked.filePath);
       assert.equal(replayed.recoveredToolResults.length, 0, "a fork must not invent an unknown tool outcome");

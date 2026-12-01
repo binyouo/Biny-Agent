@@ -1,12 +1,9 @@
-/** Actual source closure, inert UI only. Never initialize pi-tui or product IO. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { test } from "node:test";
 import { createContext, Script } from "node:vm";
 import * as ts from "typescript";
-// Local fixture shapes avoid pulling product types into isolated test compilation.
-// Runtime behavior still comes exclusively from the actual-source VM closure.
 type PermissionChoice = "allow_once" | "allow_always" | "deny" | "deny_with_reason";
 type TuiPermissionRequest = {
   tool: string;
@@ -35,8 +32,6 @@ type DialogExports = { PermissionDialog: new (
   maxLines?: number | (() => number)
 ) => Dialog };
 
-// All actual-source initialization and calls remain within a timed VM bridge.
-// This bounds known source execution; it is not a sandbox for arbitrary code.
 function evaluate<T>(relative: string, imports: Record<string, unknown>): T {
   const source = readFileSync(resolve(process.cwd(), relative), "utf8");
   const compiled = ts.transpileModule(source, {
@@ -132,8 +127,6 @@ function fixture() {
 function request(): TuiPermissionRequest {
   return { tool: "Bash", title: "unused", details: "ordinary details", actionType: "shell", riskLevel: "medium", requireFullYes: false };
 }
-// Explicit expectations, not a copy of the display conversion algorithm.
-// Literal backslash-u text can match a control's notation; it is not reversible.
 const cases: ReadonlyArray<readonly [string, string, string]> = [
   ["ordinary", "中文\nnext\tcell", "中文\nnext\tcell"],
   ["CSI", "a\u001b[2J\u001b[1;1H\u001b[31mb", "a\\u001b[2J\\u001b[1;1H\\u001b[31mb"],
@@ -156,7 +149,6 @@ for (const field of ["command", "targetPath", "details", "reason", "diff", "prev
       const dialog = f.create(input);
       if (field === "preview") dialog.setDetailsExpanded(true);
       const rendered = unstyle(dialog.render(100).join("\n"));
-      // Existing presentation normalizes details CRLF before this display boundary.
       const projected = field === "details" && label === "CRLF" ? "a\nb" : expected;
       assert.ok(rendered.includes(`field ${projected}`), `${label} field visible and ordinary layout preserved`);
       assert.ok(!forbidden.test(rendered), `${label} rendered boundary`);

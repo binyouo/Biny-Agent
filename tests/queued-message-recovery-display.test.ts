@@ -1,4 +1,3 @@
-/** 保存的追加消息从原 JSONL 投影为只读恢复内容，不改变回合终态或触发执行。 */
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -157,7 +156,6 @@ test("活动run中的队列不提前显示恢复提示，持久终态和实时�
     assert.ok(render(projector.update({ sessionId: "live", events: completedEvents, liveEvents: [] })).querySelector('[data-saved-message-id="pending-live"]'));
   });
 });
-
 
 test("重新生成首个字出现前也显示补充，投递后保留原问题", () => {
   const events = [user, ...answer("old", "original", 2)];

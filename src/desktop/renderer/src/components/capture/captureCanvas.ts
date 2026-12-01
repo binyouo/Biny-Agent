@@ -55,7 +55,6 @@ export function composeCapture(image: HTMLImageElement, options: CaptureComposit
   ctx.beginPath(); ctx.roundRect(padding, padding, crop.width, crop.height, 12); ctx.clip();
   ctx.drawImage(image, crop.x, crop.y, crop.width, crop.height, padding, padding, crop.width, crop.height);
   drawCapturePrivacy(ctx, privacyRegions, padding - crop.x, padding - crop.y);
-  // 遮盖直接写入导出位图，不依赖预览层或可移除的网页样式。
   ctx.fillStyle = "#252525";
   for (const region of regions) ctx.fillRect(padding + region.x - crop.x, padding + region.y - crop.y, region.width, region.height);
   ctx.restore();

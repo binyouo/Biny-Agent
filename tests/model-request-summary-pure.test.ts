@@ -5,8 +5,6 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Parse source as text. Execute only the actual pure summary declaration;
-// never import the runtime, SDK, prompt cache constructors, or filesystem sinks.
 const root = process.env.BINY_REQUEST_SUMMARY_SOURCE_ROOT ?? process.cwd();
 const summaryPath = process.env.BINY_REQUEST_SUMMARY_SOURCE ?? path.join(root, "src/observability/modelRequests.ts");
 const parse = (file: string): ts.SourceFile => ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -42,9 +40,6 @@ const compiled = ts.transpileModule(`${declarations}\nsummarizeModelRequests;`, 
 });
 assert.equal((compiled.diagnostics ?? []).filter(item => item.category === ts.DiagnosticCategory.Error).length, 0);
 
-// This small fixture-facing shape is only a test convenience. The complete actual
-// production types above are extracted too, and checked separately by the reviewed
-// local static runner. CI also typechecks the complete production module normally.
 type Reason = "stop" | "length" | "tool-calls" | "error" | "aborted" | "other";
 interface Metric {
   requestId: string; provider: string; modelId: string; startedAt: string; durationMs: number;

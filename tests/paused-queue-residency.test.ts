@@ -1,4 +1,3 @@
-/** Inert source fixtures only: no runtime, Host, SQLite, provider or product imports. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -204,7 +203,7 @@ for (const signal of ["heartbeat-enabled", "automation-active", "task-queued", "
 }
 
 test("default cache pressure retains queued secondary sessions without blocking admission", async () => {
-  const f = registryFixture(); // Production default is eight, including primary.
+  const f = registryFixture();
   enqueue(f.primary);
   for (let i = 1; i <= 7; i += 1) {
     const entry = await f.registry.ensure(`session-${i}`);

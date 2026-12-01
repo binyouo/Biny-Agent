@@ -1,4 +1,3 @@
-/** Biny 内置浏览器的本地 Desktop CLI。 */
 import type { Command } from "commander";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";

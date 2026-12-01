@@ -1,4 +1,3 @@
-/** 从真实事件投影到消息组件，验证空失败、部分输出和历史回放的展示边界。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createElement } from "react";
@@ -175,8 +174,6 @@ test("部分回复后失败：保留已收到的正文、真实思考和工具�
 });
 
 test("实时思考只显示最新一行，代码块等全文在落定并展开后才渲染", () => {
-  // 运行中的全文会撑开活动段；投影保持完整，chip 只渲染最新一行，未展开时正文不进入 DOM。
-  // 围栏代码的渲染由落定后的展开交互覆盖（tests/thinking-chip-expand.test.ts）。
   const reasoning = `先检查入口。\n\n\`\`\`ts\nconst answer = 42;\n\`\`\`\n${"继续分析。".repeat(140)}`;
   const turns = buildSessionTimeline([], [
     ...start,
@@ -494,7 +491,6 @@ test("实时内容接管反馈，空档显示等待，较早活动段不再自�
   html = renderTurns(buildSessionTimeline([], events));
   assert.match(html, /role="status"[^>]*>继续推进中/u);
   assert.doesNotMatch(html, /is-suppressed/u);
-  // 助手说明隔开两段活动，只有最后一段自动跟随。
   events.push({ ...base, type: "assistant.delta", content: "接下来检查文件" });
   events.push({ ...base, type: "tool.started", toolCallId: "read", tool: "Read", args: { path: "package.json" } });
   html = renderTurns(buildSessionTimeline([], events));
@@ -520,8 +516,6 @@ test("正文流结束但轮次未结束时恢复等待反馈，下一次输出�
 });
 
 test("messageId 对齐不受时间戳偏差影响：同一回合不渲染两遍", () => {
-  // 真实回归场景：实时 message.user 的时间戳晚于落盘时间（时钟偏差/事件重发），
-  // 旧的内容+时间匹配会失配，历史副本和实时副本各渲染一遍。
   const history: SessionEvent[] = [
     { type: "user_message", content: "构建一个harness agent", messageId: "user-message", time: "2026-09-18T03:34:07.000Z" },
     { type: "tool_call", tool: "Write", args: { path: "harness/errors.py" }, toolCallId: "call-1", time: "2026-09-18T03:38:14.000Z", runtime: { eventId: "e2", eventSeq: 2, runId: "run" } }
@@ -541,7 +535,6 @@ test("实时流丢失 message.user 锚点时按 runId 截断，用户气泡保�
     { type: "user_message", content: "构建一个harness agent", messageId: "user-message", time: "2026-09-18T03:34:07.000Z", runtime: { eventId: "e1", eventSeq: 1, runId: "run" } },
     { type: "tool_call", tool: "Write", args: { path: "harness/errors.py" }, toolCallId: "call-1", time: "2026-09-18T03:38:14.000Z", runtime: { eventId: "e2", eventSeq: 2, runId: "run" } }
   ];
-  // 草稿首发的头部事件被丢掉后，实时流里没有 message.user，只剩工具事件能证明 runId 归属。
   const live: AgentHostEvent[] = [
     { ...base, type: "tool.started", toolCallId: "call-2", tool: "Write", args: { path: "harness/llm.py" } },
     { ...base, type: "tool.completed", toolCallId: "call-2", tool: "Write", result: { status: "succeeded" } }
@@ -553,7 +546,6 @@ test("实时流丢失 message.user 锚点时按 runId 截断，用户气泡保�
 });
 
 test("回合状态停在 idle 时由 runtime 活动 run 兜底，不渲染完成态操作栏", () => {
-  // message.user 和 run.started 都被丢掉时，live 回合状态停在 idle；没有兜底就会按完成态渲染操作行和产出卡。
   const turn = buildSessionTimeline([], [
     { ...base, type: "reasoning.started", phase: "initial" },
     { ...base, type: "tool.started", toolCallId: "read", tool: "Read", args: { path: "package.json" } },
@@ -566,10 +558,8 @@ test("回合状态停在 idle 时由 runtime 活动 run 兜底，不渲染完成
   const live = renderTurns([{ ...turn, assistant: "检查完成" }], false, "run");
   assert.doesNotMatch(live, /assistant-actions/u);
   assert.match(live, /chat-run-status/u);
-  // runtime 报告的 run 已结束（未传 runtimeActiveRunId）时恢复原判断。
   assert.match(renderTurns([{ ...turn, assistant: "检查完成", status: "completed" }]), /assistant-actions/u);
 });
-
 
 test("external Agent history keeps its content but exposes no unsupported rewrite actions", () => {
   const turns = buildSessionTimeline([
@@ -677,7 +667,6 @@ test("非暂停的可恢复中断在最后一个回合下提供继续，暂停�
   assert.doesNotMatch(render(buildSessionTimeline([], [...start, ...tool, failure]), { recovery: { ...recovery, canContinue: false } }), />继续<\/button>/u);
   assert.doesNotMatch(render(buildSessionTimeline([], [...start, ...tool, failure]), { recovery, thinking: true }), />继续<\/button>|>重试<\/button>/u);
 
-  // 进程中断没有终态：用断点给出的原因说明，并提供继续。
   const crashed = render(buildSessionTimeline([
     { type: "user_message", content: "检查项目", messageId: "user-message", time: base.timestamp },
     { type: "tool_call", tool: "Read", toolCallId: "read", args: { path: "package.json" }, time: base.timestamp },

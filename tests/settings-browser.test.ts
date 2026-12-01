@@ -1,4 +1,3 @@
-/** React 状态契约使用 IPC fake；不点击真实界面，视觉与交互仍待人工验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

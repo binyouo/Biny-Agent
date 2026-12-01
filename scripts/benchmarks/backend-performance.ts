@@ -1,4 +1,3 @@
-/** Run with: pnpm exec tsx scripts/benchmarks/backend-performance.ts */
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import os from "node:os";
@@ -16,7 +15,6 @@ function median(run: () => void, repetitions = 15): number {
   return times.sort((a, b) => a - b)[Math.floor(times.length / 2)]!;
 }
 
-// 保留旧的路径集合复制算法作为隔离基线；这里只比较已按序的单链遍历。
 function recursiveChain(items: SessionCatalogItem[]): SessionTreeNode {
   const build = (index: number, ancestors: ReadonlySet<string>): SessionTreeNode => {
     const item = items[index]!;

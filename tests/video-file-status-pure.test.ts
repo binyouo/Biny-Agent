@@ -4,8 +4,6 @@ import { stripTypeScriptTypes } from "node:module";
 import { test } from "node:test";
 import { Script, createContext } from "node:vm";
 
-// Execute only complete selected source functions, never the CLI or its imports.
-// All requests, response readers, waits and timeout creation below are inert.
 const source = readFileSync(new URL("../src/cli/commands/video.ts", import.meta.url), "utf8");
 function declaration(name: string): string {
   const pattern = new RegExp(`^(?:async )?function ${name}\\(`, "mu");

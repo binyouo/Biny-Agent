@@ -6,9 +6,6 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Evaluate only selected source declarations and completion-boundary statements.
-// No AgentSession/Host construction, provider calls, memory storage, SQLite,
-// vector/native lifecycle, timers, or network are imported or started here.
 const root = process.env.BINY_PROMPT_USAGE_SOURCE_ROOT ?? path.resolve(import.meta.dirname, "..");
 const parse = (file: string) => ts.createSourceFile(file, readFileSync(path.join(root, file), "utf8"), ts.ScriptTarget.Latest, true);
 const session = parse("src/agent/AgentSession.ts");
@@ -54,8 +51,6 @@ const persistProperty = one(nested(runTurn, (node): node is ts.PropertyAssignmen
 assert.ok(ts.isArrowFunction(persistProperty.initializer) && ts.isBlock(persistProperty.initializer.body));
 const persist = persistProperty.initializer;
 assert.ok(ts.isBlock(persist.body));
-// Keep the actual identity snapshot, storage await, and usage append. All unrelated
-// message/tool/persistence operations are intentionally outside this inert slice.
 const persistStatements = persist.body.statements.filter(node => namedVariable(node, session, "promptShape")
   || namedVariable(node, session, "usage") || node.getText(session) === "await this.recorder.flush();"
   || node.getText(session).startsWith("stepUsageRecords.push(this.recordModelUsage("));
@@ -140,7 +135,6 @@ function fixture(options: { holdOperation?: string; telemetryThrows?: boolean; s
   const bindings = runInNewContext(emitted, {
     createHash, randomUUID, TransformStream, performance: { now: () => { shapeClock += options.shapeDuration ?? 0; return shapeClock; } },
     memoryUsage: { inputTokens: 1000, outputTokens: 10, totalTokens: 1010, cacheReadTokens: 0 },
-    // External SDK error guards see ordinary Errors, never a provider exception.
     APICallError: { isInstance: () => false }, RetryError: { isInstance: () => false },
     // 没有可重试的 provider 异常时，长 Retry-After 分支直接放行原错误。
     withoutLongRetryAfter: (error: unknown) => error,
@@ -324,13 +318,12 @@ test("telemetry observer failure after capture does not discard completed reques
 test("physical retry attempts retain the single logical call's real diagnostics", async () => {
   const f = fixture(), run = f.run();
   const shape = run.begin("retried-call");
-  // Exercise the actual SDK middleware twice, not SDK scheduling or a provider.
   await assert.rejects(run.attempt({ doStream: async () => { throw new Error("Inert transport failure"); } }));
   const result = await run.attempt({ doStream: async () => ({ stream: new ReadableStream({
     start(controller) { controller.enqueue({ type: "finish" }); controller.close(); }
   }) }) });
   const reader = result.stream.getReader();
-  while (!(await reader.read()).done) { /* Drain the inert completion marker. */ }
+  while (!(await reader.read()).done) continue;
   await run.callbacks.persist(await run.complete("retried-call"));
   assertShape(f.state.usageRecords[0], shape);
   const metrics = f.state.modelRequestRecords[0];
@@ -357,15 +350,12 @@ test("storage-await overlap retains the foreground request's diagnostics", async
   const shape = run.begin("foreground"); const context = await run.complete("foreground");
   f.state.recorder.flush = async () => { entered.resolve(); await gate.promise; };
   const pending = run.callbacks.persist(context); await entered.promise;
-  // The real background native producer completes while storage is awaiting;
-  // the serial foreground loop is not advanced to fabricate a shape callback.
   await f.memory(); gate.resolve(); await pending;
   assertShape(f.state.usageRecords.at(-1), shape);
 });
 
 test("subagent aggregate and every unowned helper usage stay unshaped without overlap", async () => {
   const f = fixture(); await f.run().foreground("seed");
-  // Emotion/diary/query-rewrite callbacks also report under memory, not new operation labels.
   for (const operation of ["subagent", "memory", "vision", "compaction"]) {
     f.state.observeModelUsage({ inputTokens: 2000, outputTokens: 20, totalTokens: 2020 }, operation, "fixture");
     assertUnshaped(f.state.usageRecords.at(-1));

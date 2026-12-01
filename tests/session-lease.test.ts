@@ -21,7 +21,6 @@ async function main(): Promise<void> {
     replacement.close();
     assert.throws(() => second!.acquire("../escape"), /Invalid session id/u);
 
-    // 崩溃窗口残留的 0 字节/半截 JSON 锁不是有效归属证明，必须按 stale 回收而不是永久锁死。
     const leaseDirectory = path.join(agentDir(await fs.realpath(workspaceRoot)), "runs");
     for (const garbage of ["", "{\"version\":1,\"pid\":"]) {
       const garbagePath = path.join(leaseDirectory, "session-stale.lock");

@@ -21,9 +21,6 @@ test("bundle export must skip an already oversized attachment without calling an
     await recorder.close();
     recorder = undefined;
     const target = attachmentFilePath(attachmentRoot(root), reference.path)!;
-    // A sparse extent: logical size only, not a multi-gigabyte allocation/write.
-    // Installed Node source was checked first: readFile throws above 2**31-1
-    // before allocating a read buffer. The external runner also bounds lifetime.
     const logicalSize = 2 ** 31;
     await fs.truncate(target, logicalSize);
     const stat = await fs.stat(target);

@@ -1,4 +1,3 @@
-/** The public Skill CLI must discover the same active catalog as its workspace runtime. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
@@ -115,7 +114,6 @@ test("skill list retains default discovery without a config file", async (contex
     assert.equal(catalog.skills.some((skill) => skill.name === "browser"), true);
   });
 });
-
 
 test("public CLI entry lists a configured custom skill from its working directory", async (context) => {
   await withFixture(context, async ({ root, workspace, globalDir }) => {

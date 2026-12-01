@@ -29,8 +29,6 @@ const response: CallToolResult = {
   isError: true
 };
 
-// Only protocol transport is replaced; SDK, MCP adapter, registry, coordinator,
-// capability ledger and session persistence execute their production code.
 function fakeServer(result: CallToolResult) {
   let calls = 0;
   const reply = (transport: StreamableHTTPClientTransport, request: JSONRPCRequest, value: Record<string, unknown>): void => {

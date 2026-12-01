@@ -1,4 +1,3 @@
-/** VM execution and normal host/approval waits have independent finite budgets. */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -25,7 +24,6 @@ for (const key of ["timeoutMs", "hostCallTimeoutMs", "maxCellDurationMs", "maxRe
   new RegExp(`Invalid Code Mode limit: ${key}`, "u"));
 }
 
-// Waiting longer than the VM budget is valid; each real child is invoked once.
 {
   let calls = 0;
   const read: AgentTool = { name: "Read", description: "Fixture delayed host", parameters: { type: "object" },
@@ -37,7 +35,6 @@ for (const key of ["timeoutMs", "hostCallTimeoutMs", "maxCellDurationMs", "maxRe
   assert.equal(calls, 1);
 }
 
-// CPU remains bounded even while a real host request is pending.
 for (const pendingHost of [false, true]) {
   let aborted = false;
   const read: AgentTool = { name: "Read", description: "Fixture pending host", parameters: { type: "object" },
@@ -60,7 +57,6 @@ for (const pendingHost of [false, true]) {
   if (pendingHost) assert.equal(aborted, true);
 }
 
-// Host deadlines cancel cooperatively and cannot admit another child after failure.
 {
   let calls = 0;
   let aborted = false;
@@ -82,7 +78,6 @@ for (const pendingHost of [false, true]) {
   assert.equal(result.outcomeUnknown, undefined);
 }
 
-// A guest promise with no host operation still has a finite overall deadline.
 {
   const result = await executeCodeModeCell({ code: "return await new Promise(() => {});", parentToolCallId: "idle-guest",
     tools: [], isCurrent: () => true, executionPolicy: { ...policy, maxCellDurationMs: 250 } });
@@ -91,7 +86,6 @@ for (const pendingHost of [false, true]) {
   assert.deepEqual(result.childCalls, []);
 }
 
-// Parallel waits are legitimate; unawaited bridges are rejected before dispatch.
 {
   let calls = 0;
   const read: AgentTool = { name: "Read", description: "Fixture parallel host", parameters: { type: "object" },
@@ -113,7 +107,6 @@ for (const pendingHost of [false, true]) {
   assert.equal(calls, 0);
 }
 
-// An awaited host that ignores its deadline retains the real pending lifetime.
 {
   const held = deferred<AgentToolResult>();
   const started = deferred<void>();
@@ -133,7 +126,6 @@ for (const pendingHost of [false, true]) {
   } finally { held.resolve(value("late")); await pending; }
 }
 
-// Serialization limits remain independent from both clocks.
 {
   const result = await executeCodeModeCell({ code: "return 'x'.repeat(1000);", parentToolCallId: "serialization-limit",
     tools: [], isCurrent: () => true, executionPolicy: { ...policy, maxResultBytes: 128 } });
@@ -141,7 +133,6 @@ for (const pendingHost of [false, true]) {
   assert.match(result.error ?? "", /size|byte|limit|large/iu);
 }
 
-// Exercise Biny's real approval gate, audit path and scheduler after a long wait.
 {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-code-mode-approval-timing-"));
   try {

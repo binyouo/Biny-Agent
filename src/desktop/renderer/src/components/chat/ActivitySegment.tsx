@@ -1,20 +1,5 @@
 import { useChatResponseSettings } from "../../chatResponseSettings.js";
 import { useSteadyValue } from "./useSteadyValue.js";
-/**
- * 活动段：连续「思考 + 工具」步骤的可展开记录。
- *
- * 头部是相位头像串（思考/探索/修改/运行/通用五类，24px 圆形图标，重叠堆叠）+ 摘要文案 +
- * 展开控件；落定后默认收起，摘要报「用了 N 个工具」或纯思考的「已思考 N 秒」；
- * 当前阶段直接反馈运行状态，消息末尾只在等待空档补充提示。
- *
- * 头部只渲染最近 8 个相位，较早阶段以「+N」计数表示；点击计数打开完整时间线。
- *
- * 运行时只展开最新相位；结束后可点头像查看单相位，或打开完整时间线。
- * 工具行是动宾紧凑行（读取 xx / 编辑 xx +3 -2），点击行内展开完整工具详情；
- * 思考相位直接平铺思考文本。待授权卡片独立展示在工具详情之后。
- *
- * 待授权优先展示其所在相位；整个活动段结束后收起，不在工具间空档重置。
- */
 import React, { memo, useCallback, useMemo, useState } from "react";
 import type { PermissionResult } from "../../../../../permission/PermissionManager.js";
 import {
@@ -37,7 +22,6 @@ import { Collapse } from "../Collapse.js";
 import { ToolResultImages } from "./ToolResultImages.js";
 import { WidgetRenderer } from "../WidgetRenderer.js";
 
-/** 可进活动段的步骤：工具调用或思考相位。 */
 export type ActivitySegmentStep = TimelineToolStep | TimelineReasoningStep;
 
 function SteadyText({ text }: { text: string }): React.JSX.Element {
@@ -52,15 +36,11 @@ const PHASE_ICONS: Record<ActivityPhaseKind, IconName> = {
   generic: "wrench",
 };
 
-/** 头像串最多直显的相位数，超出的折叠成「+N」。 */
 const MAX_VISIBLE_PHASES = 8;
 
 interface ActivitySegmentProps {
-  /** 连续的思考 + 工具步骤（单个也走活动段，呈现为一枚头像 + 一行摘要）。 */
   steps: ActivitySegmentStep[];
-  /** 当前活动段是否仍在执行；同轮较早的段按历史记录展示。 */
   running: boolean;
-  /** 轮次级思考耗时（秒）；段内思考相位缺失时长时的兜底。 */
   thinkingSeconds?: number;
   projectId: string;
   onPreviewFile(path: string): void;
@@ -98,7 +78,6 @@ export const ActivitySegment = memo(function ActivitySegment({
     if (next.has(id)) next.delete(id); else next.add(id);
     return next;
   }), []);
-  // 待授权时自动进入所在相位；授权独立于工具详情的折叠状态。
   const forcedToolIds = useMemo(() => {
     const ids = new Set<string>();
     for (const { step } of items) {
@@ -109,7 +88,6 @@ export const ActivitySegment = memo(function ActivitySegment({
   const pendingPhaseIndex = forcedToolIds.size > 0
     ? phases.findIndex((phase) => phase.items.some(({ step }) => step.kind === "tool" && forcedToolIds.has(step.tool.id)))
     : -1;
-
 
   const isLive = (phase: ActivityPhase): boolean => running && phase.items.some(({ step }) =>
     step.kind === "reasoning" ? !step.completed : step.kind === "tool" && (step.tool.status === "running" || step.tool.status === "waiting")
@@ -130,12 +108,9 @@ export const ActivitySegment = memo(function ActivitySegment({
   const secondsForThinkingPhase = (phase: ActivityPhase): number | undefined =>
     phaseThinkingSeconds(phase) ?? (thinkingPhaseCount === 1 ? thinkingSeconds : undefined);
 
-
-  // 模型执行时自动跟随，只有落定后的选择才由用户控制。恢复执行也清除旧选择。
   const thinkingIndex = phases.findLastIndex((phase) => phase.kind === "thinking");
   const defaultPhase = !collapseThinking && thinkingIndex >= 0 ? thinkingIndex : null;
   const [selection, setSelection] = useState<{ running: boolean; collapsed: boolean; phase: number | null; timeline: boolean }>({ running, collapsed: collapseThinking, phase: defaultPhase, timeline: !collapseThinking && allThinking });
-  // 运行结束时，若用户正在查看已展开的工具卡片（openTools.size > 0），保留时间线展开不强行合拢。
   if (selection.running !== running || selection.collapsed !== collapseThinking) {
     const keepOpenAfterRun = selection.running && !running && openTools.size > 0;
     setSelection({
@@ -145,8 +120,6 @@ export const ActivitySegment = memo(function ActivitySegment({
       timeline: keepOpenAfterRun || (!collapseThinking && allThinking)
     });
   }
-  // 活动期间始终呈现完整轨道，让较早的思考和工具步骤留在当前进度旁边；
-  // 落定后再恢复按偏好收起的单相位/时间线选择。
   const timelineMode = running || (selection.running === running && selection.timeline);
   const selectedPhase = pendingPhaseIndex >= 0 ? pendingPhaseIndex
     : running ? phases.length - 1 : selection.running === running ? selection.phase : null;
@@ -160,7 +133,6 @@ export const ActivitySegment = memo(function ActivitySegment({
   const openPhaseOrNull = selectedPhase !== null && selectedPhase >= 0 ? phases[selectedPhase] : null;
   const hiddenCount = Math.max(0, phases.length - MAX_VISIBLE_PHASES);
 
-  // 执行中的标题不可切换；最新相位已经自动展开。
   const pureThinkingSeconds = allThinking ? secondsForThinkingPhase(phases[0]!) : undefined;
   const headerLabel = openPhaseOrNull && !timelineMode
     ? labelFor(openPhaseOrNull, secondsForThinkingPhase(openPhaseOrNull))
@@ -185,7 +157,6 @@ export const ActivitySegment = memo(function ActivitySegment({
           {phases.slice(hiddenCount).map((phase, visibleIndex) => {
             const index = hiddenCount + visibleIndex;
             const isOpen = selectedPhase === index;
-            // 执行中的最新相位头像带呼吸光环，空档一眼可辨。
             const isAlive = running && index === phases.length - 1 && isLive(phase);
             return (
               <button
@@ -291,14 +262,9 @@ export const ActivitySegment = memo(function ActivitySegment({
   && previous.onOpenExternal === next.onOpenExternal
   && previous.onPreviewFile === next.onPreviewFile
   && previous.onResolvePermission === next.onResolvePermission
-  // 父时间线重新分组时数组会改变；未变的步骤快照不应重建已完成的活动段。
   && previous.steps.length === next.steps.length
   && previous.steps.every((step, index) => step === next.steps[index]));
 
-/**
- * 一个相位的展开体。时间线视图里的思考相位收成一行 chip（可展开全文）；
- * 单相位视图里的思考相位直接显示全文；工具相位渲染动宾行 + 行内详情。
- */
 const PhaseBody = memo(function PhaseBody({
   phase,
   compact,
@@ -371,10 +337,6 @@ const PhaseBody = memo(function PhaseBody({
   );
 });
 
-/**
- * 思考相位的一行 chip：标签、耗时和一行摘要。已落定且内容超过一行时可点击，在原位展开全文；
- * 运行中只显示最新一行，不可展开。全文在展开后才渲染，长思考不占据活动段版面。
- */
 const ThinkingChip = memo(function ThinkingChip({
   label,
   live,

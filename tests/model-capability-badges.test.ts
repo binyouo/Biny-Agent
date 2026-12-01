@@ -1,4 +1,3 @@
-/** 模型能力徽标的 DOM 回归：固定顺序、悬停说明与委托监听不随行数增长；视觉由用户人工验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

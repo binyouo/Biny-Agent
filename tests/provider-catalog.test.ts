@@ -1,4 +1,3 @@
-/** 国内/国际、普通 API/订阅必须识别到独立连接，避免保存时串用端点和凭据。 */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { catalogForConnection, providerAliasFor, providerCatalog } from "../src/desktop/renderer/src/providerCatalog.js";

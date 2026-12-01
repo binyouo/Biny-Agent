@@ -1,4 +1,3 @@
-/** Activity 设置页从 Desktop IPC 读取实时系统权限；DOM 断言不代替人工界面验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { defaultActivitySettings } from "../src/activity/settings.js";
@@ -62,7 +61,6 @@ test("权限刷新读取实时系统权限，不沿用采集器的上次状态�
     await render();
     assert.ok(document.querySelector('#activity-sensitive-apps')!.compareDocumentPosition(document.querySelector('#activity-capture')!) & 4,
       "先配置不记录的应用，再调整采集参数；权限覆盖原先未保护此顺序");
-    // 历史分析错误保留在数据层，不在采集设置中作为当前模型错误展示。
     assert.equal(document.getElementById("activity-analysis"), null, "不再单列后台诊断卡片");
     assert.doesNotMatch(document.body.textContent ?? "", /old-model|Insufficient Balance|待分析|上次失败模型|后台分析|工具模型设置/u);
     assert.equal(document.querySelector('button[aria-label="重试失败分析"]'), null);

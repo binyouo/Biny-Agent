@@ -5,7 +5,6 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Read product source as data; never import or instantiate the Host client.
 const source = readFileSync(new URL("../src/runtime/host/client.ts", import.meta.url), "utf8");
 const parsed = ts.createSourceFile("client.ts", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 const classes = parsed.statements.filter((node): node is ts.ClassDeclaration =>
@@ -21,7 +20,6 @@ function method(name: string): ts.MethodDeclaration {
 }
 const handler = method("handleClientFrame");
 assert.ok(handler.body);
-// Extract the unchanged event and gap branches, excluding transport/completion handling.
 const branches = ["isEventFrame", "isGapFrame"].map((guard) => {
   const matches = handler.body!.statements.filter((node): node is ts.IfStatement =>
     ts.isIfStatement(node) && ts.isCallExpression(node.expression)
@@ -68,7 +66,6 @@ interface State extends Methods {
 }
 const record = (value: unknown): Record<string, unknown> =>
   typeof value === "object" && value !== null ? value as Record<string, unknown> : {};
-// Only inert guards and a history bound are injected; no transport, timers or product imports.
 const methods = runInNewContext(isolated, {
   isEventFrame: (frame: unknown) => record(frame).kind === "event",
   isGapFrame: (frame: unknown) => record(frame).kind === "gap",

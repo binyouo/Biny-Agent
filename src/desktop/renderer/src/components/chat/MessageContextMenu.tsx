@@ -1,4 +1,3 @@
-/** 消息菜单中的工具、技能与记忆召回状态；浮层脱离菜单动画，指针穿越间隙时保留短暂关闭宽限。 */
 import React, { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { autoUpdate, computePosition, flip, offset, shift } from "@floating-ui/dom";
@@ -22,7 +21,6 @@ export function MessageContextMenu({ tools, skills, selectedSkills, skillCalls =
   descriptions?: ReadonlyMap<string, string>;
   memoryRecallDegraded?: string;
 }): React.JSX.Element {
-  // Skill 工具只是加载通道；用户看到的是它加载的 Skill，而不是该内部工具名。
   const toolNames = [...new Set(tools)].filter((name) => name.trim() && name !== "Skill" && name !== "skill_call");
   const activities = skillActivities(skills, selectedSkills, skillCalls, skillLabels);
   const id = useId();

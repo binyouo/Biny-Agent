@@ -1,9 +1,3 @@
-/**
- * 输入框下方的后台 Shell 任务状态条与按需详情浮层。
- *
- * 状态快照由 Runtime 推送（无全局轮询）；日志正文和停止控制只在用户展开或点击时按需请求，
- * 收起、关闭或切换会话时立即取消在途轮询并丢弃迟到结果。
- */
 import React, { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { BackgroundProcessSnapshot, BackgroundProcessState } from "../../../../../runtime/agentEvents.js";
 import type {
@@ -69,19 +63,16 @@ export const BackgroundTasksBar = memo(function BackgroundTasksBar({
     [sessionId, sorted]
   );
 
-  // 切换会话时收起浮层并重置展开项。
   useEffect(() => {
     setOpen(false);
     setExpandedId(undefined);
     setStopErrors({});
   }, [sessionId]);
 
-  // 有新的运行中任务时清除之前的已结束收起标记。
   useEffect(() => {
     if (summary.runningCount > 0) setDismissedSignature(undefined);
   }, [summary.runningCount]);
 
-  // 浮层打开且存在运行中任务时每秒刷新耗时；关闭或全部结束后不启动计时器。
   useEffect(() => {
     if (!open || summary.runningCount === 0) return;
     setNowMs(Date.now());
@@ -89,7 +80,6 @@ export const BackgroundTasksBar = memo(function BackgroundTasksBar({
     return () => clearInterval(timer);
   }, [open, summary.runningCount]);
 
-  // 外部点击与 Escape 关闭浮层。
   useEffect(() => {
     if (!open) return;
     const onPointerDown = (event: PointerEvent): void => {

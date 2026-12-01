@@ -36,7 +36,6 @@ async function distHashes(root) {
   return hashes;
 }
 
-/** Reject an unpatched or drifted build input before it can produce an artifact. */
 export async function verifyCodeModeRuntimeInputs(root = projectRoot) {
   const artifactRoot = path.join(root, "patches/runtime-timing");
   const identityBytes = await readFile(path.join(artifactRoot, "identity.json"));
@@ -107,7 +106,6 @@ export async function verifyCodeModeRuntimeInputs(root = projectRoot) {
   };
 }
 
-/** Used by both actual Electron main entries, including --biny-runtime-host. */
 export function codeModeRuntimeProvenancePlugin(root = projectRoot) {
   let identity;
   return {
@@ -125,7 +123,6 @@ export function codeModeRuntimeProvenancePlugin(root = projectRoot) {
         esbuild: packageFrom(viteRequire, "esbuild").value.version
       };
     },
-    // Run after Vite's final transform, before Rollup computes chunk names.
     renderChunk: {
       order: "post",
       handler(code) {

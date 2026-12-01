@@ -28,9 +28,6 @@ const config = configSchema.parse({ ...defaultConfig, permission: { ...defaultCo
     fixture: { enabled: true, type: "http", url: "https://mcp-reconnect.invalid/mcp", transportProtocol: "streamable-http", exposure: "direct", timeoutMs: 2_000 }
   } } });
 
-// Adapt only the HTTP transport boundary to supported SDK in-memory transports.
-// Production Host, SDK Client and Server, initialization and coordinator remain real.
-// No network listeners, providers or private Host state are used.
 function inMemoryServers() {
   const initializing = deferred<void>();
   const releaseInitialize = deferred<void>();
@@ -137,8 +134,6 @@ await test("resource listing cancels its wait while shared reconnect initializat
     fixture.release();
     await reconnect;
     assert.deepEqual(await surviving, [{ server: "fixture", uri: "fixture://generation-2", name: "Fixture resource", description: undefined, mimeType: undefined }]);
-    // Only the reconnect-wait listener is owned here;
-    // SDK request listeners are outside this assertion.
     assert.equal(getEventListeners(survivor.signal, "abort").includes(survivorReconnectListener), false);
     await drainProtocol();
     assert.equal(fixture.state.resources, 1, "the cancelled listing must never dispatch after reconnect settles");

@@ -16,7 +16,7 @@ test("parsed-document readiness belongs to the committed navigation and does not
   });
   let settled = false;
   void navigation.then(() => { settled = true; });
-  page.emit("dom-ready"); // A previous about:blank document cannot finish this navigation.
+  page.emit("dom-ready");
   await setImmediate();
   assert.equal(settled, false);
   assert.equal(reads, 0);

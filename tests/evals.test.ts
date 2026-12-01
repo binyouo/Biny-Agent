@@ -31,7 +31,6 @@ async function testRunsFixtureAndVerifies(): Promise<void> {
     model: "fake",
     tasks: [passingTask],
     run: async (workspaceRoot) => {
-      // fixture 必须在 agent 跑之前就位，否则任务从一开始就是错的。
       seenFixture = await readFile(path.join(workspaceRoot, "src/seed.txt"), "utf8");
       await (await import("node:fs/promises")).writeFile(path.join(workspaceRoot, "done.txt"), "ok");
       return { steps: 4, totalTokens: 100, costUsd: 0.01, pricingKnown: true };
@@ -44,7 +43,6 @@ async function testRunsFixtureAndVerifies(): Promise<void> {
   assert.equal(report.summary.totalCostUsd, 0.01);
 }
 
-/** 崩溃和"做错了"必须能区分，否则真正的回归会被混进噪声里。 */
 async function testFailureIsAttributedNotSwallowed(): Promise<void> {
   const report = await runEvalSuite({
     suite: "test",
@@ -71,7 +69,6 @@ async function testFailureIsAttributedNotSwallowed(): Promise<void> {
   assert.equal(report.summary.passRate, 1 / 3);
 }
 
-/** fixture 来自评测定义，但写到工作区外会污染跑评测的机器且极难排查。 */
 async function testFixtureCannotEscapeWorkspace(): Promise<void> {
   const report = await runEvalSuite({
     suite: "test",
@@ -84,7 +81,6 @@ async function testFixtureCannotEscapeWorkspace(): Promise<void> {
   assert.equal(/escapes the eval workspace/.test(report.results[0]?.failure ?? ""), true);
 }
 
-/** 任一任务缺价格就不报总成本：偏低的假数字比没有数字更容易误导决策。 */
 function testSummaryWithholdsCostWhenPricingIsIncomplete(): void {
   const results: EvalTaskResult[] = [
     { taskId: "a", passed: true, durationMs: 10, metrics: { steps: 1, totalTokens: 10, costUsd: 0.5, pricingKnown: true } },
@@ -97,7 +93,6 @@ function testSummaryWithholdsCostWhenPricingIsIncomplete(): void {
   assert.equal(summary.totalSteps, 3);
 }
 
-/** 总指标只允许在相同任务集上比较，增删任务必须明确拒绝。 */
 function testComparisonRejectsDifferentTasks(): void {
   const baseline = report("baseline", [
     { id: "shared-regressed", passed: true },

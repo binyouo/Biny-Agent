@@ -19,7 +19,6 @@ import { writeSessionSnapshot } from "../src/session/sessionSnapshot.js";
 import { TurnStore, type InterruptedTurn } from "../src/session/turnStore.js";
 import { ToolRegistry } from "../src/tools/registry.js";
 
-// Use a genuine public retry, with IDs allocated by production, as the origin fixture.
 test("strict checkpoint retry origin rejects corrupt identities and cannot poison a generic snapshot", { timeout: 45_000 }, async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-retry-validation-"));
   const marker = path.join(root, "capture.json");

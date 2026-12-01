@@ -25,7 +25,6 @@ for (const operation of ["initialize", "save", "file update", "desktop update"] 
       } else {
         await saveConfigFile(root, configSchema.parse(defaultConfig));
         if (operation !== "save") {
-          // Exercise updates with an explicitly persisted default section.
           const file = path.join(root, "config.json");
           const document = JSON.parse(await fs.readFile(file, "utf8"));
           document.imageGen = {};

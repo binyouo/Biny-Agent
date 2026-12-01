@@ -213,10 +213,6 @@ test("empty pushes do not wake a waiter or add payloads", async () => {
   assert.deepEqual(queue.drain(), []);
 });
 
-
-// This narrow white-box contract verifies reachability without GC/timing
-// assertions. Accept both main's Promise field and the generation record so the
-// same test fails on old lifetime behavior, not merely a representation change.
 function currentWakePromise(queue: object): Promise<void> {
   const wake: unknown = Reflect.get(queue, "wake");
   if (wake instanceof Promise) return wake as Promise<void>;

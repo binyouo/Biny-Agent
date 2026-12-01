@@ -6,7 +6,6 @@ import test from "node:test";
 import { Script, createContext } from "node:vm";
 import ts from "typescript";
 
-// Read the checkout under test; never import its provider/auth/network module graph.
 const sourcePath = path.join(process.cwd(), "src/ai/modelCatalog.ts");
 const source = ts.createSourceFile(sourcePath, readFileSync(sourcePath, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 const names = [
@@ -33,8 +32,6 @@ const selected = names.map(name => {
   visit(declaration);
   return declaration.getText(source).replace(/^export /u, "");
 }).join("\n");
-// The false inference flag makes this dependency unreachable; fail rather than
-// accidentally invoking a real model-family heuristic if the parser changes.
 const code = stripTypeScriptTypes(`${selected}
 function inferReasoningEfforts() { throw new Error("unexpected reasoning inference"); }
 const input = JSON.parse(inputJson);
@@ -60,7 +57,6 @@ function parse(input: unknown): Entry[] {
   const context = createContext({ inputJson: JSON.stringify(input) }, {
     codeGeneration: { strings: false, wasm: false }
   });
-  // The parser invocation itself, not just function creation, is timeout-bound.
   const encoded: unknown = script.runInContext(context, { timeout: 1000 });
   assert.equal(typeof encoded, "string");
   const result = JSON.parse(encoded as string) as { entries: Entry[]; unchanged: boolean };

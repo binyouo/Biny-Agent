@@ -86,7 +86,6 @@ async function subscribe(client: RuntimeHostClient, afterSequence: number, after
 }
 
 function retainedEvents(events: AgentHostEvent[]): AgentHostEvent[] {
-  // Fixtures explicitly place the first preview of each identity in the first four slots.
   return events.map((event, index) => index < 4 && event.type === "tool.input" ? { ...event, args: {} } : event);
 }
 
@@ -114,7 +113,6 @@ test("Widget preview replay keeps wire cursors, identity isolation and terminal 
     const emit = (event: AgentHostEvent): void => {
       if (event.sessionId === replaySessionId) first.emit(event);
       else {
-        // This checks Host publication/filter identity, without pretending to register a second runtime.
         const snapshot = first.runtime.getSnapshot();
         first.internals.publish({ event, snapshot: { ...snapshot, info: { ...snapshot.info, sessionId: event.sessionId } } });
       }

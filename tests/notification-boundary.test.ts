@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** 通知协议只能进入通知元数据；真实投影入口、工具审计和多步执行都不能泄漏到正文。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
@@ -54,7 +53,6 @@ test("旧记录在 TUI、会话摘要和 Markdown 导出中也隐藏通知，不
       assert.equal(index.search("内部通知").length, 0);
       assert.doesNotMatch(JSON.stringify(index.search("结束")), /biny_notification|内部通知/);
     } finally { await index.close(); }
-    // 模拟此前已生成的污染索引：即使不重建，搜索展示也不能漏出被 snippet 截断的协议。
     const database = new DatabaseSync(path.join(root, "search", "sessions-v2.sqlite"));
     try {
       database.prepare("UPDATE session_transcripts SET body = ? WHERE role = 'assistant'").run(`结束${block.repeat(30)}后文`);
@@ -148,7 +146,6 @@ test("带通知的工具步经过真实 Agent 入口后，工具审计及最终�
     assert.ok(call && call.type === "tool_call");
     assert.doesNotMatch(call.assistantContent ?? "", /biny_notification|内部通知/);
     recorder.record({ type: "tool_call", tool: "Write", toolCallId: "notification-redaction-probe", args: {}, assistantContent: `写入文件${block}` });
-    // 后台事件可以继续落盘，脱敏断言应定位本次写入而不是假定它在文件末尾。
     recorder.record({ type: "message_metadata", messageId: "background-probe", metadata: {} });
     await recorder.flush();
     const probe = (await readFile(recorder.filePath, "utf8")).trim().split("\n").map((line) => JSON.parse(line) as SessionEvent)

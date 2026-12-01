@@ -61,7 +61,7 @@ test("file tree resize listeners belong to the visible mounted gesture", async (
     assert.equal(separator().getAttribute("aria-valuenow"), "230");
     await pointer(window, "pointerup", 130);
     assert.equal(moves.size, 0);
-    captures.clear(); // The browser implicitly releases capture after pointerup.
+    captures.clear();
     await pointer(separator(), "pointerdown", 100);
     const oldMove = [...moves][0]!;
     await pointer(separator(), "lostpointercapture", 100);
@@ -94,7 +94,6 @@ test("file tree resize listeners belong to the visible mounted gesture", async (
     assert.equal(endings.size, 0, "unmount releases both ending listeners");
     assert.equal(captures.size, 0);
     await pointer(window, "pointermove", 300);
-    // A queued callback must remain inert even after its listener was removed.
     await React.act(() => { for (const listener of retired) {
       const event = new dom.window.MouseEvent("pointermove", { clientX: 350 });
       Object.defineProperty(event, "pointerId", { value: 1 });

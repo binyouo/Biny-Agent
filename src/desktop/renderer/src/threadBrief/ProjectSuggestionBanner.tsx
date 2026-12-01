@@ -1,4 +1,3 @@
-/** 项目建议仅在所属对话的输入框上方出现，草稿只能从该提示打开。 */
 import React, { useEffect, useId, useRef, useState } from "react";
 import type { BriefProjectSuggestion } from "../../../../session/threadBriefTypes.js";
 import { Icon } from "../components/Icon.js";

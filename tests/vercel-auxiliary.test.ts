@@ -41,15 +41,11 @@ assert.equal(result.usage?.totalTokens, 4);
 assert.equal(nativeCalls, 0);
 assert.deepEqual(metrics, [{ provider: "test", finishReason: "stop" }]);
 assert.equal(vercelModel.doStreamCalls[0]?.maxOutputTokens, 64);
-// 辅助调用与主循环一致：协议命名空间同时复制到 SDK provider 名下，OpenAI 兼容 provider 只读这一份。
 assert.deepEqual(vercelModel.doStreamCalls[0]?.providerOptions, { test: { mode: "auxiliary" }, "mock-provider": { mode: "auxiliary" } });
 
-// 辅助请求必须走流式：只支持 SSE 的 OpenAI 兼容代理下，非流式请求会拿到
-// 无法按 JSON 解析的响应体（Invalid JSON response）。
 assert.equal(vercelModel.doStreamCalls.length > 0, true);
 assert.equal((vercelModel.doStreamCalls[0] as { stream?: boolean } | undefined)?.stream === undefined, true);
 
-// maxRetries 覆盖：可重试的瞬时 provider 故障在重试预算内恢复，默认值仍为 0 不重试。
 let flakyAttempts = 0;
 const flakyModel = new MockLanguageModelV4({
   doStream: async () => {
@@ -98,7 +94,6 @@ await assert.rejects(
 );
 assert.equal(strictAttempts, 1, "未配置重试时应立即失败");
 
-// 流中 error 事件不能因接管 console.error 而被吞掉，必须让消费端抛出。
 const failingStreamModel = new MockLanguageModelV4({
   doStream: async () => ({
     stream: new ReadableStream<LanguageModelV4StreamPart>({

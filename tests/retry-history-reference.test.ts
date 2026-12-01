@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** 真实预算丢弃历史后，重试仍须把当前用户与其持久消息身份绑定。 */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, } from "node:fs/promises";
 import os from "node:os";

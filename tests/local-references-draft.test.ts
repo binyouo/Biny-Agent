@@ -1,4 +1,3 @@
-/** Composer 的短引用草稿必须在编辑后保持 URI 身份，发送时才物化。 */
 import assert from "node:assert/strict";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";

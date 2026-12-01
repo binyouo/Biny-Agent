@@ -77,14 +77,12 @@ enum ActionCursorGeometry {
                   let width = values["Width"] as? NSNumber, let height = values["Height"] as? NSNumber else { continue }
             let frame = CGRect(x: x.doubleValue, y: y.doubleValue, width: width.doubleValue, height: height.doubleValue)
             guard frame.contains(point) else { continue }
-            // Dock 的整屏背景记录不表示整屏被遮挡；实际 Dock 栏和其它窗口仍参与判定。
             if owner == dockPID, window[kCGWindowLayer as String] as? Int == Int(CGWindowLevelForKey(.dockWindow)), displays.contains(frame) { continue }
             return owner == pid && (window[kCGWindowNumber as String] as? Int == windowID || (window[kCGWindowLayer as String] as? Int ?? 0) > 0)
         }
         return false
     }
 
-    // CG 屏幕坐标以主显示器左上为原点，AppKit 的各屏幕 frame 以左下为原点。
     static func screenPoint(_ point: CGPoint, screen: CGRect, desktopTop: CGFloat) -> CGPoint? {
         let appKitPoint = CGPoint(x: point.x, y: desktopTop - point.y)
         guard screen.contains(appKitPoint) else { return nil }

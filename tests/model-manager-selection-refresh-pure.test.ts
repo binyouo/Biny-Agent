@@ -1,4 +1,3 @@
-/** Actual applyConfig body only: no ModelManager, provider, SDK or Host module imports. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -7,7 +6,6 @@ import { fileURLToPath } from "node:url";
 import { createContext, Script } from "node:vm";
 import ts from "typescript";
 
-// Optional source-only baseline comparison; never used as an executable import path.
 const root = process.env.BINY_MODEL_REFRESH_SOURCE_ROOT ?? fileURLToPath(new URL("../", import.meta.url));
 const file = path.join(root, "src/llm/ModelManager.ts");
 const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -19,8 +17,6 @@ assert.equal(methods.length, 1);
 assert.ok(methods[0]!.body);
 const body = methods[0]!.body!;
 
-// Fail closed if the extracted dependency closure changes. All allowed non-builtins
-// are inert fixtures below, including both successful and failing catalog restores.
 const allowedCalls = new Set([
   "this.configStore.revision", "Object.keys", "Object.keys(nextConfig.providers).filter",
   "modelCatalogCacheKey", "this.runtime.catalogsSnapshot", "this.runtime.catalogsSnapshot().filter",

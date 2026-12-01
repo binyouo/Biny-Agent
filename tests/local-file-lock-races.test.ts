@@ -111,7 +111,6 @@ async function worker(root: string, name: string, lockName: string, pauseAt: str
       await waitForFile(path.join(root, `${name}.stop`));
     });
   } catch (error) {
-    // A release failure must not hide the fact that the critical section ran.
     await publish({ entered, pid: process.pid, elapsedMs: Date.now() - startedAt,
       error: error instanceof Error ? error.message : String(error) });
   }
@@ -176,7 +175,6 @@ if (process.argv[2] === workerFlag) {
       t.mock.method(fs, "lstat", async (...args: Parameters<typeof fs.lstat>) => {
         if (args[0] !== lockPath || !unlinkDuringStat) return lstat(...args);
         unlinkDuringStat = false;
-        // 模拟路径查找已取得 inode、读取属性前旧 owner 删除文件的窗口。
         const marker = await fs.open(lockPath, "r");
         try {
           await fs.unlink(lockPath);
@@ -303,8 +301,6 @@ if (process.argv[2] === workerFlag) {
       await fs.writeFile(lockPath, marker, { mode: 0o600 });
       const contender = launch(root, "contender");
       workers.push(contender);
-      // Wait until the contender has actually read the legacy record by starting
-      // a second gate contender and observing its real SQLite busy result.
       const observer = launch(root, "observer");
       workers.push(observer);
       await waitForFile([observer.busy, contender.busy]);
@@ -312,7 +308,6 @@ if (process.argv[2] === workerFlag) {
       assert.equal(existsSync(observer.outcome), false);
       assert.equal(await fs.readFile(lockPath, "utf8"), marker);
       await fs.unlink(lockPath);
-      // Either contender can win first; release each as soon as it enters.
       await Promise.all([contender, observer].map(async (candidate) => {
         const outcome = await result(candidate);
         assert.equal(outcome.entered, true, JSON.stringify(outcome));
@@ -347,8 +342,6 @@ if (process.argv[2] === workerFlag) {
         workers.push(contender);
         await waitForFile(contender.paused);
         const successor = JSON.stringify({ pid: process.pid, nonce: "legacy-successor" });
-        // Keep the old descriptor linked so this also covers a safe inode
-        // mismatch, rather than only the nlink=0 case in the removal test.
         await fs.rename(lockPath, `${lockPath}.predecessor`);
         await fs.writeFile(lockPath, successor, { mode: 0o600 });
         await fs.writeFile(contender.resume, "resume");

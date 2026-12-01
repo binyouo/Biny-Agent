@@ -1,4 +1,3 @@
-/** Host 权威快照的安全引用投影；保留工具定义，不带任务 payload、验证材料或执行参数。 */
 import type { LocalReferenceResult } from "./localReferences.js";
 import { redactSecrets, redactSensitiveValue } from "../utils/secrets.js";
 

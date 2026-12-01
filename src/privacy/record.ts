@@ -22,7 +22,6 @@ export interface MaskingOverview {
   summary: { total: number; requests: number; byKind: Record<string, number>; byProvider: Record<string, number> };
 }
 
-// 详情包含原文，只在请求所属进程内存中保留；列表不传输正文。
 let records: Array<{ record: MaskRecord; size: number }> = [];
 export function recordMask(input: {
   provider: string; model: string; sessionId?: string; operation?: string; segments: readonly MaskJsonSegment[];
@@ -33,12 +32,10 @@ export function recordMask(input: {
   for (const group of input.segments) for (const segment of group.segments) {
     count++; kinds[segment.kind] = (kinds[segment.kind] ?? 0) + 1;
   }
-  // 未命中任何敏感内容的请求同样值得观测：只要还有可阅读的请求正文就保留记录，只是计数为 0。
   const groups = input.preview ?? input.segments;
   if (!count && !groups.some((group) => group.original)) return undefined;
   let budget = 1_000_000, truncated = false;
   const retained = new Map<number, MaskJsonSegment>();
-  // 预算不足时优先保留命中段，最终仍按原请求顺序展示。
   const order = groups.map((group, index) => ({ group, index })).sort((a, b) => Number(b.group.segments.length > 0) - Number(a.group.segments.length > 0));
   for (const { group, index } of order) {
     if (budget <= 0 || retained.size >= 2000) { truncated = true; break; }
@@ -65,7 +62,6 @@ export function recordMask(input: {
     uniqueValues: new Set(input.segments.flatMap(group => group.segments.map(segment => segment.masked))).size,
     requestBytes: input.requestBytes
   };
-  // 同时计入摘要、字段路径与命中片段，避免小正文或长元数据绕过预算。
   records.unshift({ record, size: JSON.stringify(record).length * 2 });
   let total = 0;
   records = records.filter((entry) => { total += entry.size; return total <= 8_000_000; });

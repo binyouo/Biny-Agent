@@ -1,4 +1,3 @@
-/** 主 Agent 通过模型可见 Task / TaskStatus 进入既有 TaskRun 验收闭环。 */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
@@ -183,7 +182,6 @@ async function main(): Promise<void> {
     });
     await firstRuntime.close();
 
-    // 重建整个 CommandRuntime，证明恢复依赖持久事实；审批后只继续验收，不再运行 Worker。
     const recoveredCommands = await createCommandRuntime(root, { sessionId, configStore });
     await approveTaskVerification({
       taskRuns: recoveredCommands.taskRuns,
@@ -218,8 +216,6 @@ async function main(): Promise<void> {
     assert.equal(completed.attempts.length, 1);
     assert.equal((completed.attempts[0]?.verification as { status?: string }).status, "passed");
 
-    // One-shot 主任务必须走同一 TaskRun 验收状态机；未批准的检查保持 needs_approval，
-    // 审批后恢复同一候选并运行检查，不再重复调用模型或重写产物。
     phase = "direct";
     const directContract = {
       version: 1 as const,
@@ -327,7 +323,6 @@ function config(): AgentConfig {
         displayName: "Main Agent Verification Test"
       }
     },
-    // 产物写入已授权；验收命令仍须单独批准。路径禁令依赖 macOS Seatbelt，本用例不测试沙箱。
     permission: { ...defaultConfig.permission, mode: "ask", criticalAlwaysAsk: true, allowPaths: ["artifact.txt"], denyPaths: [] },
     checkpoints: { enabled: false },
     workspace: { ...defaultConfig.workspace, ignore: [...defaultConfig.workspace.ignore, ".verification-state"] },

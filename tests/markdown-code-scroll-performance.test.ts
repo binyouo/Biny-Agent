@@ -53,7 +53,7 @@ test("code scrolling only measures copy controls for sticky candidates and retai
     assert.equal(toolbarReads, 1);
     assert.equal(sticky()?.style.top, "12px");
     assert.equal(sticky()?.style.getPropertyValue("--markdown-code-unit"), "26px");
-    top = 0; // Retain the existing hysteresis while already sticky.
+    top = 0;
     await tick();
     assert.ok(sticky());
     buttonRight = 280; buttonWidth = 45;

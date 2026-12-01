@@ -1,4 +1,3 @@
-/** 底栏只展示手动提交的草稿状态；即时操作在所属设置项反馈。 */
 import type { SettingsSaveState } from "./SettingsDraftContext.js";
 
 export function SettingsPageFooter({

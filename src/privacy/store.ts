@@ -9,7 +9,6 @@ type SentSpan = Pick<KnownHit, "start" | "end" | "kind">;
 interface StoreLimits { values: number; characters: number; sentEntries: number; sentSpans: number }
 const defaultLimits: StoreLimits = { values: 50_000, characters: 8_000_000, sentEntries: 65_536, sentSpans: 200_000 };
 
-/** 会话内有界保留原值与已发送文本的替换位置；请求自行捕获还原快照。 */
 export class RedactionStore {
   private readonly values = new Map<string, { kind: string; value: string }>();
   private readonly known = new Map<string, Array<{ placeholder: string; kind: string; value: string }>>();
@@ -53,7 +52,6 @@ export class RedactionStore {
     return placeholder;
   }
 
-  /** 两次扫描结束前不能淘汰本次使用的值，避免发现后又遗忘造成漏遮。 */
   withRequest<T>(run: () => T): T {
     this.retained = new Set();
     try { return run(); } finally { this.retained = undefined; }

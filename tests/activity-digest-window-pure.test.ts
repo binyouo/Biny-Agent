@@ -1,4 +1,3 @@
-// Actual complete digest module, native type stripping, inert dependency boundaries only.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';

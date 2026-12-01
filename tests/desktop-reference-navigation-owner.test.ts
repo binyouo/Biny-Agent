@@ -40,9 +40,6 @@ function requestFrame(callback: FrameRequestCallback): number {
 }
 function cancelFrame(id: number): void { frameHost?.cancel(id); }
 
-// Mount the complete production App and its own views/hooks. Only IPC, native
-// DOM facilities, assets and the dependency ESM entry resolution are adapted.
-// The callbacks below are the real App subscriptions, not extracted handlers.
 async function fixture(t: TestContext) {
   const resources: { dom?: JSDOM; root?: Root; React?: typeof import("react"); imports?: ReturnType<typeof registerHooks> } = {};
   const restore: Array<() => void> = [];
@@ -84,7 +81,6 @@ async function fixture(t: TestContext) {
     Object.defineProperty(target, key, { configurable: true, writable: true, value });
   };
   resources.imports = registerHooks({
-    // Use the same published ESM distributions selected by the renderer bundler.
     resolve(specifier, context, next) {
       if (specifier === "@xterm/xterm") return next("@xterm/xterm/lib/xterm.mjs", context);
       if (specifier === "@xterm/addon-fit") return next("@xterm/addon-fit/lib/addon-fit.mjs", context);
@@ -226,8 +222,6 @@ async function fixture(t: TestContext) {
 }
 
 function file(path: string): DesktopWorkspaceFilePreview { return { path, content: `Body ${path}`, bytes: 100, binary: false, truncated: false }; }
-
-
 
 function resolvedReference(request: { projectId: string; uri: string }, kind: "thread" | "message" | "snippet"): LocalReferenceResult {
   return { kind, projectId: request.projectId, uri: request.uri, threadId: `session-${request.projectId}`, messageId: kind === "thread" ? undefined : "synthetic", label: "Original reference", content: "synthetic" };

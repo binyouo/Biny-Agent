@@ -39,7 +39,6 @@ test("Goal 查询、暂停和清除可在未配置模型时调用", () => {
   }
 });
 
-// 静态渲染只检查公开按钮状态，不运行界面或触发键盘、点击。
 test("Composer 无模型时允许 Goal 状态操作与聊天记忆命令提交", async () => {
   const imports = registerHooks({ load(url, context, next) {
     if (/\.(svg|png)$/u.test(url)) return { format: "module", source: 'export default "asset";', shortCircuit: true };

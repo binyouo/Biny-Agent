@@ -1,4 +1,3 @@
-/** Real SettingsMemory + picker events; provider calls are deferred, inert substitutes. */
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { JSDOM } from "jsdom";

@@ -1,4 +1,3 @@
-/** CI-only: run the full CLI module in a dependency-isolated VM, with the real SIGINT helper and safe native Promise observers. */
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { readFileSync } from "node:fs";
@@ -27,8 +26,6 @@ function deferred<T>() {
   return { promise, resolve, reject };
 }
 const source = readFileSync(path.join(process.cwd(), "src/cli/commands/run.ts"), "utf8");
-// Full module, not a rewritten callback. Only the test adds access to the private
-// function; imports used by uncalled entrypoints cannot start a Host or a model.
 const compiled = ts.transpileModule(source, {
   fileName: "run.ts", reportDiagnostics: true,
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS, esModuleInterop: true }
@@ -49,8 +46,6 @@ for (const rpcMode of ["accepted", "not-active", "rejected", "no-sigint"] as con
       const listening = deferred<void>();
       const completion = deferred<Turn>();
       const rpc = deferred<unknown>();
-      // Safety observers bypass the own catch spy, so baseline failure stays
-      // contained but cannot receive credit for the product's missing observer.
       const safety = Promise.prototype.then.call(rpc.promise, () => undefined, () => undefined) as Promise<void>;
       const completionSafety = completion.promise.then(() => undefined, () => undefined);
       const originalCatch = rpc.promise.catch.bind(rpc.promise);

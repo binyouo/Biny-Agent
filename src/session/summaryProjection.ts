@@ -5,7 +5,6 @@ import { projectSessionsDir } from "../config/paths.js";
 import type { SessionSummary, SessionSummaryProjection } from "./events.js";
 import type { SessionFileFingerprint } from "./parseCache.js";
 
-/** 跨进程复用可重建的摘要。文件指纹由 JSONL 读取边界校验，索引只服务列表。 */
 export async function openSessionSummaryProjection(workspaceRoot: string, create = true): Promise<(SessionSummaryProjection & { close(): void; forget(fileName: string): void }) | undefined> {
   const root = projectSessionsDir(await fs.realpath(workspaceRoot));
   const file = path.join(root, ".summaries-v1.sqlite");
@@ -37,7 +36,7 @@ export async function openSessionSummaryProjection(workspaceRoot: string, create
           if (summary.fileName === fileName && typeof summary.eventCount === "number"
             && typeof summary.firstUserMessage === "string" && typeof summary.lastAssistantMessage === "string"
             && typeof summary.createdAt === "string" && typeof summary.updatedAt === "string") return { summary };
-        } catch { /* 损坏的派生记录从原始文件重新读取。 */ }
+        } catch {}
         return undefined;
       },
       put(fileName, state) {
@@ -54,7 +53,7 @@ export async function openSessionSummaryProjection(workspaceRoot: string, create
             }
             db.exec("COMMIT");
           }
-        } catch { /* 发布失败不影响由原始 JSONL 校验得到的列表。 */ }
+        } catch {}
         finally { db.close(); }
       }
     };

@@ -3,21 +3,6 @@ import { maskingOverview, type MaskRecord, type MaskingOverview } from "../../..
 import { TaskCommunication, type TaskInspection, type TaskInspectionOptions } from "../../../runtime/TaskCommunication.js";
 import { toBackgroundProcessSnapshot } from "../../../runtime/ManagedProcessService.js";
 import { readAttachment } from "../../../attachments/store.js";
-/**
- * 桌面端 agent 运行时管理。
- *
- * 每个项目一个 Host client，按需创建并缓存在 runtimes 中。
- * 根据凭据存储能力，Host 可在当前 Electron 进程内运行、独立启动，或复用其他客户端的 owner。
- * 多 session 的注册、创建、回收和事件路由统一由 Runtime Host 负责。
- *
- * 几处需要注意的状态：
- * - `runtimeInitializations` 缓存正在创建中的 promise，避免并发请求把同一个项目初始化两次；
- * - `liveEvents` 暂存本轮的实时事件，界面重新打开会话时要把它们接在历史事件后面；终态事件
- *   已经随 session 落盘后会清掉对应缓存，避免刷新时把同一轮再次拼到历史后面；
- * - `runtimeErrors` 记住初始化失败原因，让界面能显示「为什么这个项目起不来」而不是一直转圈。
- *
- * 模型配置的保存与连通性测试也在这里：写入前先用候选配置实际发一次请求，避免存下一份用不了的配置。
- */
 import type { AgentAttachment } from "../../../agent/AgentSession.js";
 import { generateText } from "ai";
 import type { LanguageModelV4CallOptions } from "@ai-sdk/provider";
@@ -188,7 +173,6 @@ interface ManagedRuntime {
 
 const SETTINGS_CREDENTIAL_TTL_MS = 30 * 60 * 1000;
 
-/** Desktop 预热的 Host 在窗口关闭/切走后最多驻留的宽限；活跃项目由 keepAlive 常驻。 */
 const DESKTOP_HOST_IDLE_GRACE_MS = 30_000;
 
 type StagedSettingsCredential =
@@ -246,18 +230,14 @@ export interface PreparedDesktopSettingsChat {
 export class DesktopAgentManager {
   private readonly runtimes = new Map<string, ManagedRuntime>();
   private readonly runtimeInitializations = new Map<string, Promise<ManagedRuntime | undefined>>();
-  /** Disposal retires an admission identity; pending promises remain owned until cleanup settles. */
   private readonly runtimeLifetimes = new Map<string, symbol>();
   private readonly projectDisposals = new Map<string, Promise<void>>();
   private activeProjectId?: string;
   private readonly liveEvents = new Map<string, Map<string, AgentHostEvent[]>>();
   private readonly runtimeErrors = new Map<string, DesktopRuntimeError>();
   private readonly writerConflicts = new Map<string, DesktopSessionWriterConflict>();
-  /** Renderer 用 undefined 表示空白草稿；主进程仍需记住它实际对应的 session runtime。 */
   private readonly draftSessionIds = new Map<string, string>();
-  /** 侧栏工作使用独立 session，不能占用或污染主对话。并发初始化共用一个 promise。 */
   private readonly inspectorSessions = new Map<string, Promise<string>>();
-  /** 同一发送/编辑操作键复用 Promise，避免 IPC 重入再次产生用户消息或分叉会话。 */
   private readonly idempotentPromptRequests = new Map<string, Promise<DesktopRunReceipt>>();
   private idleRuntimeRebuildTail: Promise<void> = Promise.resolve();
   private readonly pendingSessionReads = new Map<string, {
@@ -265,14 +245,12 @@ export class DesktopAgentManager {
     unreadGeneration: number;
     promise: Promise<SessionCatalogRecord>;
   }>();
-  /** 置顶等操作可提前消费 revision 映射，退出仍需独立排空派生索引发布。 */
   private readonly pendingSessionReadPublications = new Set<Promise<void>>();
   private readonly modelLoginOperations = new Map<string, AbortController>();
   private readonly stagedSettingsCredentials = new Map<string, StagedSettingsCredential>();
   private readonly decisionBrowser: DecisionBrowser;
   private readonly modelLogin: DesktopModelLoginService;
   private readonly identityStorage = new IdentityStorage();
-  /** Local read admission retires recovery even when the persisted false patch is a no-op. */
   private readonly sessionReadEpochs = new Map<string, number>();
   private readonly sessionUnreadGenerations = new Map<string, number>();
   private readonly sessionMetadataTails = new Map<string, Promise<unknown>>();
@@ -295,7 +273,6 @@ export class DesktopAgentManager {
     this.decisionBrowser = new DecisionBrowser(openBrowser);
   }
 
-  /** Activity 的记忆模型与索引独立于聊天 Session，后台分析不强行启动 Runtime。 */
   async findMemorySimilarEntries(
     query: string,
     options: MemorySimilarSearchOptions
@@ -303,7 +280,6 @@ export class DesktopAgentManager {
     return await this.memoryOwner().findSimilarInScope(query, options);
   }
 
-  /** Activity 事实已经写入 SQLite 后，尽力把它投影进现有的全局向量索引。 */
   async indexActivityMemoryEntry(entry: MemoryEntry): Promise<void> {
     await this.memoryOwner().indexEntry(entry);
   }
@@ -325,7 +301,6 @@ export class DesktopAgentManager {
             && this.runtimes.get(previousProjectId!) === previous) this.recordRuntimeFailure(previousProjectId!, error);
         });
       }
-      // 后台预热不阻塞首屏；发送等消费操作复用 getRuntime 的同一次初始化。
       this.prewarmRuntime(projectId);
     } catch (error) {
       this.recordRuntimeFailure(projectId, error);
@@ -333,7 +308,6 @@ export class DesktopAgentManager {
     return await this.workspaceSnapshot(projectId, false);
   }
 
-  /** 后台预热：就绪后为当前项目建立保活，失败只记录，透出与显式入口共用 runtimeErrors 通道。 */
   private prewarmRuntime(projectId: string, lifetime = this.runtimeLifetime(projectId)): void {
     let warmed: ManagedRuntime | undefined;
     void this.getRuntime(projectId, true, lifetime).then(async (managed) => {
@@ -352,7 +326,6 @@ export class DesktopAgentManager {
     const project = this.projects.requireProject(projectId);
     if (sessionId !== undefined) await this.projects.openSession(project, sessionId, [], new Map());
     const persistenceRoot = await this.projects.dataRoot(project);
-    // 旧预热可能已捕获熔断错误，先等它结算，避免重试复用复位前的失败初始化。
     await this.runtimeInitializations.get(projectId)?.catch(() => undefined);
     if (!this.isRuntimeLifetimeCurrent(projectId, lifetime)) throw new Error("Project runtime was disposed.");
     const hadRuntimeFailure = this.runtimeErrors.has(projectId);
@@ -365,7 +338,6 @@ export class DesktopAgentManager {
       const managed = sessionId === undefined
         ? await this.ensureRuntime(projectId)
         : await this.resolveSessionRuntime(projectId, sessionId, false);
-      // 连接成功不代表旧 owner 能加载当前配置；在真正重建成功之前保留故障。
       if (hadRuntimeFailure) {
         await managed.runtime.restartRuntime(sessionId);
       }
@@ -395,7 +367,6 @@ export class DesktopAgentManager {
   }
 
   async workspaceSnapshot(projectId: string, refreshDetails = true): Promise<DesktopWorkspaceSnapshot> {
-    // Keep lastOpenedAt stable on select/refresh so the sidebar order does not jump.
     const project = await this.projects.refreshStoredProject(projectId, refreshDetails);
     const managed = this.residentRuntime(projectId);
     const runtimeSnapshots = this.runtimeSnapshots(projectId);
@@ -406,7 +377,6 @@ export class DesktopAgentManager {
     const catalogs = config ? await restoreProviderCatalogs(Object.keys(config.providers), this.modelsStore, config.providers) : [];
     const models = config ? listConfiguredModelChoices(config, catalogs) : [];
     let pickerModels = filterPickerModelChoices(models);
-    // 选择器保持配置顺序，当前模型只原位带上它的推理强度，不提到最前。
     if (config && pickerModels.some((model) => model.alias === config.defaultModel)) {
       const info = modelRuntimeInfo(config, catalogs);
       pickerModels = pickerModels.map((model) => model.alias === info.modelAlias ? { ...model, defaultThinking: info.thinking } : model);
@@ -420,8 +390,6 @@ export class DesktopAgentManager {
       }
     }
     const runtime = this.residentRuntime(projectId)?.runtime;
-    // 磁盘配置是跨 Desktop/TUI 共享的持久化来源；Runtime 快照只在配置不可读时兜底。
-    // 这样调试客户端重开时不会被一个仍存活的旧 Host 内存快照改回 ask。
     const permissionMode = config?.permission.mode
       ?? runtime?.getSnapshot().permissionMode
       ?? "ask";
@@ -439,8 +407,6 @@ export class DesktopAgentManager {
         tools: config?.chat.defaultToolSelection ?? "auto",
         skills: config?.chat.defaultSkillSelection ?? "auto"
       },
-      // 默认模型失效不等于整个应用没有模型。只要选择器里还有一个可用模型，
-      // 用户就应能继续输入并切换过去，不能被“需要配置模型”状态锁死。
       requiresModelConfiguration: !config || pickerModels.length === 0,
       pickerModels,
       selectedModel: config && pickerModels.some((model) => model.alias === config.defaultModel) ? modelRuntimeInfo(config, catalogs) : undefined,
@@ -496,7 +462,6 @@ export class DesktopAgentManager {
     return status;
   }
 
-  /** 配置已提交；只刷新变更的 MCP 连接，各项目失败分别收集。 */
   async refreshMcpRuntimes(servers?: string[], force = false): Promise<void> {
     const failures: string[] = [];
     for (const [projectId, managed] of [...this.runtimes]) {
@@ -507,13 +472,8 @@ export class DesktopAgentManager {
     if (failures.length) throw new Error(failures.join("；"));
   }
 
-  /**
-   * 侧栏首屏保留每个项目最近一页和全部置顶会话；子节点通过 listSessionTreePage 按需读取。
-   * 这不会初始化其它项目的 runtime。
-   */
   async sidebarSessions(workspace?: DesktopWorkspaceSnapshot): Promise<DesktopSessionSummary[]> {
     const sessionGroups = await Promise.all(this.state.projects().map(async (storedProject) => {
-      // bootstrap 已刷新所有项目；侧栏只读摘要，不再次为每个项目启动 Git 子进程。
       if (workspace?.project.id === storedProject.id) {
         const pageIds = new Set((workspace.sessionPage?.sessions ?? workspace.sessions).map((session) => session.id));
         return workspace.sessions.filter((session) => session.pinned || pageIds.has(session.id));
@@ -575,7 +535,6 @@ export class DesktopAgentManager {
     return managed !== undefined && managed.runtime.isRetired ? undefined : managed;
   }
 
-  /** Runtime Host 注册表是并行 session 的唯一 owner；Desktop 只管理一个 client 及自己拥有的 Host。 */
   private runtimeEntries(projectId: string): ManagedRuntime[] {
     const managed = this.residentRuntime(projectId);
     return managed === undefined ? [] : [managed];
@@ -587,11 +546,9 @@ export class DesktopAgentManager {
     return managed.runtime.runtimeSnapshots().map(({ snapshot }) => snapshot);
   }
 
-  /** 事件订阅统一出口：所有 runtime 的事件按 sessionId 分桶后广播，meta 标记来源实例。 */
   private wireRuntimeEvents(projectId: string, runtime: RuntimeHostClient): () => void {
     const lifetime = this.runtimeLifetime(projectId);
     let subscribed = true;
-    // No offline inference: only a concrete run seen by this subscription can be recovered.
     const observed = new Map<string, { runId: string; readEpoch: number; pending: boolean }>();
     const unsubscribe = runtime.subscribeAllRuntimeEvents((update) => {
       const event = update.event;
@@ -641,8 +598,6 @@ export class DesktopAgentManager {
       if (event) {
         const projectEvents = this.projectEvents(projectId);
         if (isTerminalRunEvent(event)) {
-          // terminal 之前已经完成 session 落盘；继续保留 live events 会让 openSession 把已落盘
-          // 的新版本和旧 retry run 再拼一次，表现为同一用户消息出现两个 assistant turn。
           projectEvents.delete(event.sessionId);
         } else {
           const sessionEvents = projectEvents.get(event.sessionId) ?? [];
@@ -650,7 +605,6 @@ export class DesktopAgentManager {
           if (event.type === "tool.input" && previous?.type === "tool.input" && previous.runId === event.runId
             && previous.toolCallId === event.toolCallId && previous.tool === event.tool) sessionEvents[sessionEvents.length - 1] = event;
           else sessionEvents.push(event);
-          // 实时事件只为「重新打开会话时补上本轮内容」，按会话保留最近 4000 条，防止长跑占满内存。
           if (sessionEvents.length > 4_000) sessionEvents.splice(0, sessionEvents.length - 4_000);
           projectEvents.set(event.sessionId, sessionEvents);
         }
@@ -663,7 +617,6 @@ export class DesktopAgentManager {
             }
           }).catch(() => undefined);
         }
-        // Preserve Desktop's release-request policy; the Host owns actual idle claim cleanup.
         if (isTerminalRunEvent(event) && this.state.selectedSessionId(projectId) !== event.sessionId) {
           if (update.snapshot.state.kind === "idle") {
             void runtime.releaseSessionClaim(event.sessionId).catch(() => undefined);
@@ -677,7 +630,6 @@ export class DesktopAgentManager {
     return () => { subscribed = false; observed.clear(); unsubscribe(); };
   }
 
-  /** Only unread/read publication uses this queue; catalog CAS still protects unrelated edits. */
   private queueSessionMetadata<T>(key: string, operation: () => Promise<T>): Promise<T> {
     const previous = this.sessionMetadataTails.get(key);
     let resolve!: (value: T | PromiseLike<T>) => void;
@@ -739,17 +691,13 @@ export class DesktopAgentManager {
     const lifetime = this.runtimeLifetime(projectId);
     const project = this.projects.requireProject(projectId);
     if (this.draftSessionIds.get(projectId) !== sessionId) this.draftSessionIds.delete(projectId);
-    // 浏览只消费磁盘历史和本地事件投影；聚焦 RPC 会让读取排在 Host 操作后面。
     const snapshots = this.runtimeSnapshots(projectId);
     const document = await this.projects.openSession(project, sessionId, snapshots, this.projectEvents(projectId));
     const runtimeSnapshot = this.runtimeSnapshots(projectId).find((snapshot) => snapshot.info.sessionId === sessionId);
     const runtimeError = this.runtimeErrors.get(projectId);
     const writerConflict = this.writerConflicts.get(`${projectId}\0${sessionId}`);
-    // 已读标记只影响侧栏状态，不应阻塞会话正文首屏。后续元数据写入会先等待这次
-    // 后台更新，并把同一份 revision 传给 catalog CAS，避免用户紧接着置顶/改名时误冲突。
     if (this.isRuntimeLifetimeCurrent(projectId, lifetime)) {
       this.scheduleSessionRead(project, sessionId, document.session.metadataRevision);
-      // 打开历史会话时预热项目 Host；同项目已有实例或正在初始化时复用，不阻塞正文。
       if (this.residentRuntime(projectId) === undefined && !this.runtimeInitializations.has(projectId)) {
         this.prewarmRuntime(projectId, lifetime);
       }
@@ -907,7 +855,6 @@ export class DesktopAgentManager {
     const attachmentsPerfStartedAt = perfNow();
     const agentAttachments = await loadAgentAttachments(project.path, attachments);
     recordPerfPhase("desktop.loadAttachments", attachmentsPerfStartedAt, { count: attachments.length }, project.path);
-    // 前端发送占位与持久用户消息共用身份，重复文本、事件先于回执到达也不会误合并。
     const requestIds = { messageId, browserChoices: true };
     if (delivery === "steer" && !runtimeIsBusy(snapshot)) throw new Error("当前任务已结束，补充未发送。");
     if (runtimeIsBusy(snapshot)) {
@@ -956,10 +903,6 @@ export class DesktopAgentManager {
     return;
   }
 
-  /**
-   * 给待发消息选择 Host 注册表中的 session runtime。Desktop 不再在进程内 mint
-   * 并行实例；没有目标 session 且主 runtime 忙时，由 Host 创建一个新 session。
-   */
   private async runtimeForPrompt(
     projectId: string,
     sessionId: string | undefined,
@@ -981,7 +924,6 @@ export class DesktopAgentManager {
     }
   }
 
-  /** 找到或准备 Host 注册表中的目标 session runtime。 */
   private async resolveSessionRuntime(projectId: string, sessionId: string, focus = true): Promise<ManagedRuntime> {
     const lifetime = this.runtimeLifetime(projectId);
     try {
@@ -1008,7 +950,6 @@ export class DesktopAgentManager {
     };
   }
 
-  /** 在原会话的同一消息位置生成新的用户/assistant版本，不创建侧栏子会话。 */
   async editPrompt(
     projectId: string,
     sessionId: string,
@@ -1026,7 +967,6 @@ export class DesktopAgentManager {
     ));
   }
 
-  /** 在原会话的同一消息槽生成新 assistant 版本，不创建子会话。 */
   async retryPrompt(
     projectId: string,
     sessionId: string,
@@ -1111,10 +1051,6 @@ export class DesktopAgentManager {
     };
   }
 
-  /**
-   * 在执行副作用前登记操作 Promise。失败 Promise 也保留在缓存里：IPC 若因超时重入，
-   * 必须复用原结果，不能把一次已经写入 session 的请求再执行一遍；用户主动重试会生成新键。
-   */
   private runIdempotently(
     projectId: string,
     operation: "send" | "edit" | "retry",
@@ -1126,7 +1062,6 @@ export class DesktopAgentManager {
     const cacheKey = JSON.stringify([operation, projectId, normalizedKey]);
     const existing = this.idempotentPromptRequests.get(cacheKey);
     if (existing) return existing;
-    // 先把 Promise 放进缓存，再在 microtask 中启动 runtime/session 副作用。
     const pending = Promise.resolve().then(execute);
     this.idempotentPromptRequests.set(cacheKey, pending);
     return pending;
@@ -1177,7 +1112,6 @@ export class DesktopAgentManager {
     const catalogs = selectedProvider && config.providers[selectedProvider]
       ? await restoreProviderCatalogs([selectedProvider], this.modelsStore, config.providers) : [];
     const effective = await saveModelSelection(project.path, this.configStore, alias, thinking, catalogs);
-    // 项目覆盖可能使保存后的有效模型仍属于另一连接，只补读该连接的目录。
     const effectiveProvider = effective.models[effective.defaultModel]?.provider;
     if (effectiveProvider && effectiveProvider !== selectedProvider) {
       catalogs.push(...await restoreProviderCatalogs([effectiveProvider], this.modelsStore, effective.providers));
@@ -1233,7 +1167,6 @@ export class DesktopAgentManager {
     projectId: string,
     input: DesktopSettingsSaveInput
   ): Promise<PreparedDesktopSettingsConfig> {
-    // 只保存主题/字体时这里只读 config，真正提交的是独立的 DesktopStateStore 偏好段。
     if (input.activity !== undefined
       || input.identity !== undefined
       || input.memory !== undefined
@@ -1312,7 +1245,6 @@ export class DesktopAgentManager {
     if (input.activity !== undefined) {
       next = {
         ...next,
-        // 分析和回忆策略都通过同一份版本化设置保存。
         activity: { ...next.activity, ...input.activity }
       };
     }
@@ -1343,7 +1275,6 @@ export class DesktopAgentManager {
         next = this.buildConfigWithCustomProvider(next, { ...custom, apiKey, apiKeyHandle: undefined });
       }
       if (input.models.upserts.length) {
-        // 整批合并后只校验一次，避免每个模型都扫描、复制和校验整份配置。
         const resolved: DesktopModelConfigurationInput[] = [];
         for (const upsert of input.models.upserts) {
           const apiKey = upsert.apiKeyHandle === undefined
@@ -1399,13 +1330,11 @@ export class DesktopAgentManager {
           const alias = resolveConfiguredModelAlias(candidate, input.models.defaultModel.alias);
           if (!alias) throw new Error(`未知模型：${input.models.defaultModel.alias}`);
           const selection = input.models.defaultModel.thinking;
-          // 显式选择必须被所选模型支持；配置层只放行继承的档位。
           resolveThinkingSelection(candidate, alias, selection);
           candidate = { ...candidate, defaultModel: alias, thinking: {
             enabled: selection !== "off", effort: selection === "off" ? next.thinking.effort : selection
           } };
         }
-        // 继承的思考档位原样保留：剩余模型不支持时由运行时投影到最近档位（见 ai/capabilities.ts）。
         next = configSchema.parse(candidate);
       }
       if (input.models.modelProfiles !== undefined) {
@@ -1433,7 +1362,6 @@ export class DesktopAgentManager {
       for (const [providerAlias, format] of Object.entries(input.models.providerApiFormats ?? {})) {
         const provider = next.providers[providerAlias];
         if (!provider) throw new Error(`未知服务商：${providerAlias}`);
-        // 只更新连接默认值；逐模型覆盖由模型选项独立维护。
         next = configSchema.parse({
           ...next,
           providers: { ...next.providers, [providerAlias]: { ...provider, apiBackend: format === "auto" ? undefined : format } }
@@ -1443,7 +1371,6 @@ export class DesktopAgentManager {
         const alias = resolveConfiguredModelAlias(next, input.models.defaultModel.alias);
         if (!alias) throw new Error(`未知模型：${input.models.defaultModel.alias}`);
         const selection = input.models.defaultModel.thinking;
-        // 显式选择必须被所选模型支持；配置层只放行继承的档位。
         resolveThinkingSelection(next, alias, selection);
         next = configSchema.parse({
           ...next,
@@ -1476,7 +1403,6 @@ export class DesktopAgentManager {
         if (alias) validateModelConfiguration(next, alias);
         next = configSchema.parse({ ...next, toolModel: alias });
       }
-      // 连接停用、删除密钥等管理操作可以暂时让原默认模型不可用；明确选择新默认时才验证请求条件。
       if (input.models.defaultModel !== undefined || next.defaultModel !== current.config.defaultModel) {
         validateModelConfiguration(next, next.defaultModel);
       }
@@ -1544,8 +1470,6 @@ export class DesktopAgentManager {
     if (saved.revision !== prepared.targetRevision) {
       throw new Error(`全局配置保存后的 revision 与事务候选不一致：${prepared.targetRevision} -> ${saved.revision}。`);
     }
-    // 设置事务只负责持久化配置并完成 CAS；空闲 Runtime 是派生状态，等事务 journal
-    // 清理完成后由 settingsCommitted 放到后台刷新，避免保存按钮被 Host 重建拖住。
   }
 
   async settingsConfigTransactionStatus(
@@ -1572,7 +1496,6 @@ export class DesktopAgentManager {
         transactionId,
         prepared.workspaceRoot
       );
-      // 事务提交尚未通知 Runtime；补偿只还原持久化段，不触碰未采用候选配置的驻留会话。
       return result;
     } catch {
       return "failed";
@@ -1635,7 +1558,6 @@ export class DesktopAgentManager {
       } else {
         await writeSessionCatalogRecord(prepared.persistenceRoot, {
           ...prepared.before,
-          // catalog merge 不会用 undefined 删除字段；显式默认覆盖与原先“无覆盖”的行为等价。
           personalization: prepared.before.personalization ?? defaultChatPersonalizationOverride
         }, {
           expectedRevision: prepared.targetRevision
@@ -1718,7 +1640,6 @@ export class DesktopAgentManager {
     this.modelLogin.cancel(provider, authRequestId);
   }
 
-  /** 用持久配置与指定会话的覆盖解析有效策略。 */
   async personalizationOverview(projectId: string, sessionId?: string): Promise<DesktopPersonalizationOverview> {
     return describePersonalizationOverview(await this.currentPersonalizationState(projectId, sessionId), sessionId);
   }
@@ -1736,12 +1657,9 @@ export class DesktopAgentManager {
     return sessionMetadataReceipt(projectId, record, { personalization: record.personalization });
   }
 
-  /** 单一记忆库条目与 revision；记忆是扁平全库视图。 */
   async memoryOverview(projectId: string): Promise<DesktopMemoryOverview> {
     const project = this.projects.requireProject(projectId);
     const managed = this.residentRuntime(projectId);
-    // runtime 未驻留时不触发冷启动：记忆策略/config revision 直接读 config 文件，
-    // 记忆条目直接读全局记忆库（存储层无锁快照读）。
     const [config, store] = managed
       ? await Promise.all([
           this.currentPersonalizationState(projectId).then((state) => ({
@@ -1759,7 +1677,6 @@ export class DesktopAgentManager {
         ]);
     return {
       configRevision: config.configRevision,
-      // entries 与 storeRevision 来自同一份单库快照；overview 只补充统计，不能替代 CAS revision。
       revision: store.entries.storeRevision,
       settings: { ...config.memory },
       totalEntries: store.overview.entryCount,
@@ -1769,7 +1686,6 @@ export class DesktopAgentManager {
     };
   }
 
-  /** 记忆库统计：不含条目内容，runtime 驻留与否都返回（config 与全局库均可廉价直读）。 */
   async memoryStats(projectId: string): Promise<DesktopMemoryStats> {
     const project = this.projects.requireProject(projectId);
     const managed = this.residentRuntime(projectId);
@@ -1797,7 +1713,6 @@ export class DesktopAgentManager {
     }
   }
 
-  /** 记忆条目分页读取；offset 分页，revision 供翻页一致性判断。 */
   async memoryEntries(
     projectId: string,
     offset: number,
@@ -1819,7 +1734,6 @@ export class DesktopAgentManager {
     const project = this.projects.requireProject(projectId);
     const existing = await this.memoryOwner().existingStatus();
     if (existing) return describeMemoryEmbeddingStatus(existing);
-    // 冷态读取同一持久化投影，不启动模型或为状态查询建立索引。
     return describeMemoryEmbeddingStatus(await this.readEmbeddingStatusFromDisk(project.path));
   }
 
@@ -2021,15 +1935,11 @@ export class DesktopAgentManager {
   ): Promise<DesktopMemoryArchiveMutationResult> {
     this.projects.requireProject(projectId);
     const { runtime } = await this.runtimeForGlobalWrite(projectId, archived ? "任务运行期间不能归档记忆。" : "任务运行期间不能恢复记忆。");
-    // 恢复会消耗归档行。与 HTTP 入口一致，写入前读取合并指向；只向界面报告仍为活动事实的目标。
     const source = archived ? null : await runtime.memory<MemoryEntry | null>("get", { id: entryId });
     const target = source?.archivedAt && (source.archivedReason === "llm_merge" || source.archivedReason === "updated") && source.mergedInto
       ? await runtime.memory<MemoryEntry | null>("get", { id: source.mergedInto }) : null;
     const result = await runtime.memory<{ archived: boolean; entry?: MemoryEntry }>("archive", { id: entryId, archived });
     const mergedTarget = target && !target.archivedAt ? { id: target.id, content: target.content } : null;
-    // `archived` is the resulting state, so a successful restore legitimately
-    // returns false. Presence of the returned entry is the mutation/no-op
-    // success signal; absence means the id was not found.
     if (!result.entry) throw new Error("未找到该记忆条目，可能已被其他操作改变。");
     return { ...await this.memoryStats(projectId), mergedTarget };
   }
@@ -2058,7 +1968,6 @@ export class DesktopAgentManager {
     return await this.memoryStats(projectId);
   }
 
-  /** 设置事务只提交配置；驻留 Runtime 的刷新仍在后台进行，向量索引按自身状态收敛。 */
   settingsCommitted(prepared: PreparedDesktopSettingsConfig): void {
     if (prepared.beforeRevision !== prepared.targetRevision && !isModelSelectionChange(prepared.before, prepared.after)
       && configChangeRequiresRuntimeRestart(prepared.before, prepared.after)) {
@@ -2066,16 +1975,10 @@ export class DesktopAgentManager {
     }
   }
 
-  /**
-   * 拉取服务商的实时模型目录。只有服务商成功返回非空目录时才算成功；失败由 Renderer
-   * 明确提示，已有目录状态保持不变，不能把缓存包装成当前账号的实时库存。
-   */
   async fetchModelCatalog(projectId: string, providerAlias: string, force = false): Promise<DesktopModelCatalogResult> {
     this.projects.requireProject(projectId);
     const config = await this.loadProjectConfig(projectId);
     const provider = config.providers[providerAlias];
-    // 自定义/聚合端点不在本地 provider 表里，没有实时目录可言；回退到静态候选而不是抛错，
-    // 调用方会把它和已配置模型合并展示（详情层会静默预取，不能让缺失配置刷错误日志）。
     if (!provider) return { providerAlias, source: "static", fetchedAt: new Date().toISOString(), models: [] };
     const catalogs = await restoreProviderCatalogs([providerAlias], this.modelsStore, config.providers);
     const runtime = new ModelRuntime(config, catalogs, undefined, this.modelsStore, this.fetcher);
@@ -2087,11 +1990,6 @@ export class DesktopAgentManager {
     }
   }
 
-  /**
-   * 用尚未保存的候选配置拉取模型目录：新增连接流程中用户填完密钥后，先凭临时密钥向
-   * 服务商要模型列表再勾选启用，避免用户手填模型 ID。失败时返回明确错误；渲染层可以
-   * 展示内置候选，但必须保留其静态来源，不能当成实时目录。
-   */
   async testModelConfiguration(projectId: string, input: DesktopModelConfigurationInput): Promise<DesktopModelConnectionTestResult> {
     this.projects.requireProject(projectId);
     const current = await this.loadProjectConfig(projectId);
@@ -2111,10 +2009,6 @@ export class DesktopAgentManager {
     return await this.testCandidate(candidate, input.alias);
   }
 
-  /**
-   * 设置页按需读取当前服务商的 API Key。密钥不进入普通工作区快照，只在用户打开模型设置时返回。
-   * OAuth 连接的 access token 不作为可编辑 API Key 暴露，避免把订阅登录凭据混进密钥输入框。
-   */
   async readModelApiKey(projectId: string, providerAlias: string): Promise<string | undefined> {
     const provider = (await this.loadProjectConfig(projectId)).providers[providerAlias];
     if (!provider || provider.authMode === "oauth-bearer") return undefined;
@@ -2230,12 +2124,6 @@ export class DesktopAgentManager {
     }
   }
 
-  /**
-   * 只写 providers 段、不动 models：自定义服务商「先建连接、后补模型」的入口。
-   * 字段按合并语义落到 provider 上（未提供即保留）；别名不存在时新建为
-   * openai-compatible。端点允许被补丁改写（与模型级「服务地址」提交语义一致）；
-   * 新建别名的唯一性由渲染层生成规则保证，并发提交由 CAS 事务兜底。
-   */
   private buildConfigWithCustomProvider(current: AgentConfig, input: DesktopCustomProviderInput): AgentConfig {
     const existing = current.providers[input.alias];
     if (input.clearApiKey && (input.apiKey || input.apiKeyHandle)) throw new Error("删除密钥不能同时提供新密钥。");
@@ -2245,7 +2133,6 @@ export class DesktopAgentManager {
       type: existing?.type ?? "openai-compatible",
       enabled: input.enabled ?? existing?.enabled ?? true,
       displayName: input.displayName ?? existing?.displayName,
-      // 图标是展示偏好：省略 = 保留现值，显式 null = 清除覆盖（回到目录默认）。
       icon: input.icon === null ? undefined : input.icon ?? existing?.icon,
       protocol: input.protocol ?? existing?.protocol,
       baseUrl: input.baseUrl ?? existing?.baseUrl,
@@ -2263,10 +2150,6 @@ export class DesktopAgentManager {
     return configSchema.parse(this.applyModelUpsert(current, input));
   }
 
-  /**
-   * 把单个模型 upsert 落到候选配置上，不做全量校验；批量启用先在内存里累加，最后统一
-   * 过一次 configSchema（见 prepareSettingsConfig）。
-   */
   private applyModelUpsert(
     current: AgentConfig,
     input: DesktopModelConfigurationInput
@@ -2274,7 +2157,6 @@ export class DesktopAgentManager {
     return this.applyModelUpserts(current, [input]);
   }
 
-  /** 一次复制并建立去重索引，按输入顺序合并；默认模型与推理选择仍逐项推进。 */
   private applyModelUpserts(
     current: AgentConfig,
     inputs: DesktopModelConfigurationInput[]
@@ -2306,7 +2188,6 @@ export class DesktopAgentManager {
         enabled: existingProvider?.enabled,
         icon: sameProvider ? existingProvider.icon : undefined,
         dataResidency: sameProvider ? existingProvider.dataResidency : undefined,
-        // 自定义服务商的显示名保存在 provider 上；模型级 upsert 不携带它，不能清掉。
         displayName: sameProvider ? existingProvider.displayName : undefined,
         protocol: input.protocol,
         baseUrl: input.baseUrl ?? existingProvider?.baseUrl ?? profile.baseUrl,
@@ -2320,7 +2201,6 @@ export class DesktopAgentManager {
         retry: sameProvider ? existingProvider.retry : undefined,
         modelsEndpoint: sameProvider ? existingProvider.modelsEndpoint : undefined,
         headers: sameProvider ? existingProvider.headers : undefined,
-        // 连接默认与模型覆盖分别保存，只有显式 providerApiBackend 才更新连接默认。
         apiBackend: input.providerApiBackend
           ?? (sameProvider ? existingProvider.apiBackend : input.apiBackend),
         compatibility: sameProvider ? existingProvider.compatibility : undefined,
@@ -2331,10 +2211,8 @@ export class DesktopAgentManager {
       const existingModel = models[input.alias];
       const sameModel = existingModel?.provider === input.providerAlias && existingModel.model === input.model;
       const modelKey = `${input.providerAlias}\u0000${input.model}`;
-      // 别名改指时同步旧索引，避免后续去重误删已指向别处的模型。
       const previousKey = modelKeyByAlias.get(input.alias);
       if (previousKey !== undefined && previousKey !== modelKey) aliasesByModelKey.get(previousKey)?.delete(input.alias);
-      // 同 provider+model 的其它别名让位给本次 upsert；本条自己的别名随后覆盖。
       const occupying = aliasesByModelKey.get(modelKey);
       if (occupying) {
         for (const alias of occupying) {
@@ -2348,10 +2226,8 @@ export class DesktopAgentManager {
         aliasesByModelKey.set(modelKey, new Set([input.alias]));
       }
       modelKeyByAlias.set(input.alias, modelKey);
-      // 保留仍存在的默认模型；去重移除了它或明确指定默认时才切换。
       const keepsCurrentDefault = input.alias === defaultModel || Boolean(models[defaultModel]);
       const nextDefaultModel = input.makeDefault || !keepsCurrentDefault ? input.alias : defaultModel;
-      // 批内切走再切回也不能恢复已重置的推理开关。
       if (nextDefaultModel !== defaultModel) thinking = { enabled: false, effort: thinking.effort };
       defaultModel = nextDefaultModel;
       models[input.alias] = {
@@ -2359,7 +2235,6 @@ export class DesktopAgentManager {
         model: input.model,
         displayName: input.displayName,
         supportsTools: undefined,
-        // 自动识别能力只参与运行时解析；用户覆盖统一保存在 modelProfiles。
         capabilities: undefined,
         contextWindow: sameModel ? existingModel.contextWindow : undefined,
         maxInputTokens: sameModel ? existingModel.maxInputTokens : undefined,
@@ -2387,11 +2262,6 @@ export class DesktopAgentManager {
     return await (await this.ensureRuntime(projectId)).runtime.compactConversation(hint);
   }
 
-  /**
-   * 桌面端斜杠命令。报告类命令直接读 runtime 状态，不产生会话消息；
-   * `/subagent <task>` 与 `/review` 会实际派发一个子代理任务（权限档位随会话权限推导，
-   * 与 TUI 相同），结果同样只进弹层、不写入会话。
-   */
   async runSlashCommand(projectId: string, sessionId: string | undefined, input: string): Promise<DesktopSlashResult> {
     const [command, action] = input.trim().split(/\s+/u);
     if (command === "/compare") {
@@ -2643,8 +2513,6 @@ export class DesktopAgentManager {
   }
 
   private async deleteSessionData(projectId: string, sessionId: string): Promise<void> {
-    // Passive runtime reads skip pending initialization; deletion must not treat
-    // that unknown state as proof that no writer is using the session.
     const initializing = this.runtimeInitializations.get(projectId);
     if (initializing) await initializing;
     const managed = await this.getRuntime(projectId, false);
@@ -2652,8 +2520,6 @@ export class DesktopAgentManager {
       const target = managed.runtime.runtimeSnapshots().find((entry) => entry.sessionId === sessionId);
       if (target && runtimeIsBusy(target.snapshot)) throw new Error("Stop the running task before deleting this session.");
       if (target?.primary || managed.runtime.getSnapshot().info.sessionId === sessionId) {
-        // 先轮换 primary 并关闭旧 runtime，再删除旧文件；普通 restart 会保留
-        // sessionId，不能拿来承担删除语义。
         await managed.runtime.rotatePrimarySession();
       } else if (target) {
         await managed.runtime.closeSession(sessionId);
@@ -2669,10 +2535,8 @@ export class DesktopAgentManager {
   async disposeProject(projectId: string): Promise<void> {
     const disposing = this.projectDisposals.get(projectId);
     if (disposing) return await disposing;
-    // Retire admitted work synchronously, before any resource cleanup yields.
     this.runtimeLifetimes.delete(projectId);
     if (this.activeProjectId === projectId) this.activeProjectId = undefined;
-    // 移除项目同时清理展示缓存；后台任务是否需要驻留由 Host 判断。
     this.liveEvents.delete(projectId);
     this.draftSessionIds.delete(projectId);
     this.runtimeErrors.delete(projectId);
@@ -2683,8 +2547,6 @@ export class DesktopAgentManager {
     this.runtimes.delete(projectId);
     const pending = this.runtimeInitializations.get(projectId);
     const disposal = Promise.resolve().then(async () => {
-      // A stale initializer closes what it acquired before its promise settles.
-      // Do not drop it from runtimeInitializations: closeAll must also drain it.
       await Promise.allSettled([pending]);
       if (managed) await this.closeManagedRuntime(managed);
     });
@@ -2696,16 +2558,11 @@ export class DesktopAgentManager {
     }
   }
 
-  /** 关窗前用它决定要不要提示用户：等待权限也算「在跑」，直接关掉会丢掉这次询问。 */
   hasRunningTasks(): boolean {
     return [...this.runtimes.keys()]
       .some((projectId) => this.isProjectRunning(projectId));
   }
 
-  /**
-   * 全局配置、共享记忆库、Embedding 缓存和 Cookie 都跨项目复用。任何驻留项目仍在
-   * 运行时都不能写这些资源，否则另一个 Runtime 会在单次回合中读到两套状态。
-   */
   assertNoRunningTasks(message = "任务运行期间不能修改全局共享状态。"): void {
     if (this.runtimeInitializations.size > 0 || this.hasRunningTasks()) throw new Error(message);
   }
@@ -2737,10 +2594,6 @@ export class DesktopAgentManager {
     }
   }
 
-  /**
-   * Desktop 关闭时先让暂停请求到达 Host，保留断点并等待快照收敛。
-   * 超时只是不再阻塞窗口关闭；Host 仍负责执行收尾和落盘。
-   */
   async pauseAllForExit(timeoutMs = 2_500): Promise<void> {
     const projectIds = new Set(this.runtimes.keys());
     await Promise.all([...projectIds].flatMap((projectId) => this.runtimeEntries(projectId).map(async ({ runtime }) => {
@@ -2752,7 +2605,6 @@ export class DesktopAgentManager {
     })));
   }
 
-  /** 先从后台 Host 撤销 Desktop 持有的浏览器端点，再销毁浏览器服务。 */
   async detachBrowserAutomation(): Promise<void> {
     const targets = new Set<RuntimeHostClient | RuntimeHostServer>();
     for (const managed of this.runtimes.values()) {
@@ -2762,10 +2614,6 @@ export class DesktopAgentManager {
     await Promise.all([...targets].map(async (target) => await target.setBrowserAutomation(undefined)));
   }
 
-  /**
-   * 退出前收尾。先置 `closing` 挡住新的创建请求，再等正在初始化的运行时结束（否则它们会
-   * 在关闭之后才注册进来，成为泄漏的运行时），最后统一取消订阅并关闭。
-   */
   async closeAll(): Promise<void> {
     this.closing = true;
     await this.decisionBrowser.close();
@@ -2794,7 +2642,6 @@ export class DesktopAgentManager {
     this.runtimes.delete(projectId);
   }
 
-  /** 配置变更需要 owner 重建 CommandRuntime；远端 client 通过 Host RPC 完成同一件事。 */
   private async rebuildManagedRuntime(projectId: string, managed: ManagedRuntime): Promise<void> {
     if (managed.runtime.isRetired) {
       await this.disposeRuntime(projectId);
@@ -2804,8 +2651,6 @@ export class DesktopAgentManager {
     for (const entry of managed.runtime.runtimeSnapshots()) {
       await managed.runtime.restartRuntime(entry.sessionId);
     }
-    // 配置重载覆盖所有驻留 Session，不能把用户正在查看的
-    // 非主 session 偷偷切回 primary。
     if (focusedSessionId !== undefined && focusedSessionId !== managed.runtime.getFocusedSessionId()) {
       const stillResident = managed.runtime.runtimeSnapshots().some((entry) => entry.sessionId === focusedSessionId);
       if (stillResident) await managed.runtime.focusSession(focusedSessionId);
@@ -2813,11 +2658,9 @@ export class DesktopAgentManager {
     return;
   }
 
-  /** 后台派生刷新逐个容错，单个项目的 Host 异常不能阻止其它项目收敛到新配置。 */
   private async rebuildIdleManagedRuntimesInBackground(change: PreparedDesktopSettingsConfig): Promise<void> {
     const resident = [...this.runtimes.entries()];
     for (const [projectId, managed] of resident) {
-      // 只处理快照中的原实例；并发导航若已经替换了它，不应误关新 Runtime。
       if (this.runtimes.get(projectId) !== managed || this.runtimeSnapshots(projectId).some((snapshot) => runtimeIsBusy(snapshot))) continue;
       const project = this.state.projects().find(candidate => candidate.id === projectId);
       if (project && !configChangeRequiresRuntimeRestart(change.before, change.after, createProjectSkillKey(project.path))) continue;
@@ -2846,14 +2689,9 @@ export class DesktopAgentManager {
       await managed.host?.close();
     } finally {
       await managed.runtime.close();
-      // 独立 Host 可能已被 CLI/TUI 复用；是否退出由 Host 的连接和驻留工作共同决定。
     }
   }
 
-  /**
-   * 取得项目运行时，没有就创建。并发调用会复用同一个初始化 promise，避免同一项目被初始化两次
-   * （两个运行时抢同一份 session 和运行锁）。
-   */
   private async ensureRuntime(projectId: string): Promise<ManagedRuntime> {
     const managed = await this.getRuntime(projectId, true);
     if (!managed) throw new Error("Runtime Host initialization did not produce a client.");
@@ -2882,7 +2720,6 @@ export class DesktopAgentManager {
     let lifetime = this.runtimeLifetimes.get(projectId);
     if (lifetime === undefined) {
       lifetime = Symbol(projectId);
-      // Admissions attempted during disposal must stay stale after its barrier clears.
       if (!this.closing && !this.projectDisposals.has(projectId) && this.state.project(projectId) !== undefined) {
         this.runtimeLifetimes.set(projectId, lifetime);
       }
@@ -2932,12 +2769,9 @@ export class DesktopAgentManager {
   private observeRunCompletion(projectId: string, completion: Promise<AgentRunOutcome>): void {
     void completion.then(
       (outcome) => {
-        // 正常的终态结果通过 AgentHostEvent 呈现，这里不重复上报；
-        // 只有真正跑成功了才清掉之前记下的初始化错误。
         if (outcome.status === "completed") this.runtimeErrors.delete(projectId);
       },
       (error: unknown) => {
-        // busy admission 拒绝只是竞态信号，run 从未开始；锁死项目视图会把正在正常跑的任务也挡在门外。
         if (isBusyAdmissionError(error)) return;
         this.recordRuntimeFailure(projectId, error);
       }
@@ -2947,7 +2781,6 @@ export class DesktopAgentManager {
   private async initializeRuntime(projectId: string, allowSpawn: boolean, lifetime: symbol): Promise<ManagedRuntime | undefined> {
     const project = this.projects.requireProject(projectId);
     if (project.missing) throw new Error(`Project path is unavailable: ${project.path}`);
-    // session 和附件都走全局按项目隔离的目录；三端通过同一个 workspace 定位同一份历史。
     const persistenceRoot = await this.projects.dataRoot(project);
     if (!this.isRuntimeLifetimeCurrent(projectId, lifetime)) return undefined;
     let runtime: RuntimeHostClient | undefined;
@@ -2967,7 +2800,6 @@ export class DesktopAgentManager {
           configDir,
           attachmentRoot: this.projects.attachmentsRoot(project),
           electronAppPath: this.runtimeHostAppPath,
-          // Desktop 启动本身不是恢复动作；只有用户打开会话或发送新消息时才选择 session。
           sessionId: undefined,
           resumeInterrupted: false,
           clientId: `desktop-${process.pid}`,
@@ -2977,7 +2809,6 @@ export class DesktopAgentManager {
         });
         attached = connected?.client;
       } else {
-        // 凭据限制的是独立启动能力；同环境已有 owner 时仍复用它，且不授予自动接管能力。
         attached = await connectRuntimeHost(persistenceRoot, {
           configDir,
           clientId: `desktop-${process.pid}`,
@@ -3000,8 +2831,6 @@ export class DesktopAgentManager {
           attachmentRoot: this.projects.attachmentsRoot(project),
           browserAutomation: this.browserAutomation ? { ...this.browserAutomation, projectId } : undefined
         }));
-        // safeStorage 留在 Electron；仍通过统一 Host 注册表承载每个 Session。
-        // 先取得 owner lock，再打开 Runtime 的 store，避免失败候选提前执行恢复。
         host = await startRuntimeHost(persistenceRoot, (resourceRegistry) => createLocalRuntime(undefined, {
           resourceRegistry,
           resourceBoot: "background"
@@ -3025,8 +2854,6 @@ export class DesktopAgentManager {
       if (!this.isRuntimeLifetimeCurrent(projectId, lifetime)) return undefined;
       await runtime.waitForReady();
       if (!this.isRuntimeLifetimeCurrent(projectId, lifetime)) return undefined;
-      // Desktop 可能 attach 到上一次启动后仍存活的 Runtime Host。先把 owner 的内存策略
-      // 对齐到磁盘，再订阅历史事件，避免旧快照在首轮回放时覆盖刚恢复的权限模式。
       await this.synchronizePersistedPermissionMode(project.path, runtime);
       if (!this.isRuntimeLifetimeCurrent(projectId, lifetime)) return undefined;
       const unsubscribe = this.wireRuntimeEvents(projectId, runtime);
@@ -3041,8 +2868,6 @@ export class DesktopAgentManager {
       return managed;
     } finally {
       if (!published) {
-        // Only this Desktop client and its own in-process fallback are owned here.
-        // An attached/detached Host and its other clients/jobs remain Host-owned.
         try {
           await runtime?.close();
         } finally {
@@ -3091,12 +2916,10 @@ export class DesktopAgentManager {
   private async runtimeForGlobalWrite(projectId: string, busyMessage: string): Promise<ManagedRuntime> {
     this.assertNoRunningTasks(busyMessage);
     const managed = await this.ensureRuntime(projectId);
-    // 初始化 Runtime 期间另一个项目可能开始运行，真正写入前必须再做一次全局检查。
     this.assertNoRunningTasks(busyMessage);
     return managed;
   }
 
-  /** runtime 已驻留：普通读取不占用 Runtime 独占，允许各投影短暂跨 revision。 */
   private async readMemoryStoreFromRuntime(
     managed: ManagedRuntime
   ): Promise<{ overview: MemoryOverview; entries: MemoryEntriesResult; allEntries: MemoryEntriesResult; maintenance: MemoryMaintenanceStatus }> {
@@ -3109,17 +2932,11 @@ export class DesktopAgentManager {
     }>("overview", {});
   }
 
-  /**
-   * runtime 未驻留：不触发冷启动，主进程直接读 Agent SQLite。
-   * SQLite 读取使用自己的只读查询；与正在写入的进程并发时由 SQLite 事务保证一致性。
-   */
   private async readMemoryStoreFromDisk(
     projectId: string
   ): Promise<{ overview: MemoryOverview; entries: MemoryEntriesResult; allEntries: MemoryEntriesResult; maintenance: MemoryMaintenanceStatus }> {
     const project = this.projects.requireProject(projectId);
     const storage = new MemoryStorage(project.path);
-    // entries 与 allEntries 是同一份全量结果的两个用途（分页页脚 / 统计），
-    // 原来读了两次，等于把全部记忆正文反序列化两遍。
     const reads = [
       storage.getOverview(),
       storage.listEntries(),
@@ -3129,13 +2946,11 @@ export class DesktopAgentManager {
       const [overview, allEntries, maintenance] = await Promise.all(reads);
       return { overview, entries: allEntries, allEntries, maintenance };
     } finally {
-      // Promise.all rejects early; finish every owned read before closing its storage.
       await Promise.allSettled(reads);
       storage.close();
     }
   }
 
-  /** 记忆条目分页读取；runtime 驻留走 runtime，未驻留直连。 */
   private async readMemoryStorePaged(
     projectId: string,
     offset: number,
@@ -3157,7 +2972,6 @@ export class DesktopAgentManager {
     }
   }
 
-  /** 冷态复用只读索引统计，不加载模型权重或创建向量投影。 */
   private async readEmbeddingStatusFromDisk(workspaceRoot: string): Promise<MemoryEmbeddingRuntimeStatus> {
     const config = (await this.requireVersionedConfig().loadVersioned!(workspaceRoot)).config;
     const localManager = new LocalEmbeddingManager(path.join(globalAgentDir(), "models", "embeddings"));
@@ -3269,14 +3083,11 @@ export class DesktopAgentManager {
     };
     let promise: Promise<SessionCatalogRecord>;
     try {
-      // 新 revision 的已读写入接在旧请求后，保证替换映射后关闭仍能等完全部写入。
       promise = this.queueSessionMetadata(key, async () => await this.projects.markSessionRead(project, sessionId, undefined, onIndexRefresh));
     } catch {
       return;
     }
     this.pendingSessionReads.set(key, { initialRevision, unreadGeneration, promise });
-    // 保留已完成的 promise 一小段时间，让紧接着发生的置顶/改名仍能拿到后台写入后的
-    // revision；否则清理微任务和用户点击之间会出现一个很窄的 CAS 冲突窗口。
     void promise.then(() => {
       if (this.pendingSessionReads.get(key)?.promise !== promise) return;
       const cleanup = setTimeout(() => {
@@ -3351,11 +3162,6 @@ function resolveConfiguredModelAlias(config: AgentConfig, aliasOrReference: stri
   return Object.entries(config.models).find(([, candidate]) => candidate.provider === provider && candidate.model === model)?.[0];
 }
 
-/**
- * Projects the saved provider configs into the credential/endpoint facts the
- * settings UI needs. 普通设置快照只报告存在性；API Key 只有在设置页明确读取时才跨 IPC 返回，
- * refresh token 始终不跨桥。
- */
 function describeWebSearchSettings(search: AgentConfig["web"]["search"]): DesktopWebSearchSettings {
   return { provider: search.provider, visibleBrowsing: search.visibleBrowsing, timeoutMs: search.timeoutMs, maxResults: search.maxResults };
 }
@@ -3413,7 +3219,6 @@ function describeSettingsModels(config: AgentConfig, catalogs: readonly [string,
     visionModel: config.visionModel,
     visionModelEnabled: config.visionModelEnabled ?? Boolean(config.visionModel),
     resolvedToolModel: resolveToolModelAlias(config),
-    // 设置页显示实际生效的档位：保存的继承档位不被模型支持时，运行时会投影或关闭思考。
     thinking: modelRuntimeInfo(config, catalogs).thinking,
     modelProfiles: Object.fromEntries(Object.entries(config.providers).map(([providerAlias, provider]) => [
       providerAlias,
@@ -3674,7 +3479,6 @@ function formatModelConnectionError(error: unknown): string {
   return parts.filter(Boolean).join(" · ") || "连接失败";
 }
 
-/** runtime 忙时的 admission 拒绝（本地快照滞后于 Host 的瞬时竞态），run 根本没开始，不算运行失败。 */
 function isBusyAdmissionError(error: unknown): boolean {
   return error instanceof Error && error.message.includes("while the runtime is busy");
 }
@@ -3702,9 +3506,7 @@ function compactJsonError(body: string): string | undefined {
     }
     if (typeof parsed.message === "string") return parsed.message;
     if (typeof parsed.msg === "string") return parsed.msg;
-  } catch {
-    // fall through
-  }
+  } catch {}
   const trimmed = body.replace(/\s+/g, " ").trim();
   return trimmed.length > 240 ? `${trimmed.slice(0, 240)}…` : trimmed || undefined;
 }
@@ -3723,7 +3525,6 @@ async function loadAgentAttachments(persistenceRoot: string, attachments: Deskto
   return loadedAttachments;
 }
 
-/** 选择只在回合入口读取；连接、凭据和其它共享资源仍要求空闲。 */
 function isModelSelectionChange(before: AgentConfig, after: AgentConfig): boolean {
   return configDocumentRevision({ ...after, defaultModel: before.defaultModel, thinking: before.thinking,
     toolModel: before.toolModel, visionModel: before.visionModel, visionModelEnabled: before.visionModelEnabled })

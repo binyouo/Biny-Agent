@@ -67,7 +67,6 @@ function ScriptChildCall({ tool }: { tool: TimelineTool }): React.JSX.Element {
   </li>;
 }
 
-/** 短结构值单行展示便于扫读，较长时缩进展开。 */
 function compactJson(value: unknown): string {
   const flat = JSON.stringify(value);
   return flat.length <= 120 ? flat : JSON.stringify(value, null, 2);

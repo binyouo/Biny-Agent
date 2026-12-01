@@ -1,4 +1,3 @@
-/** 实测 usage 只能复用到同一请求前缀；任何模型、system、工具或旧消息变化都会失配。 */
 import { createHash } from "node:crypto";
 import type { AgentModel, ModelStreamContext } from "../core/types.js";
 import type { SessionUsageAnchor } from "../../session/metadata.js";

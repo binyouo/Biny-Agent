@@ -1,9 +1,3 @@
-/**
- * 设置中心的二级详情层。
- *
- * 它只负责层级交互：进入时聚焦首个控件，捕获 Escape，并在退出后恢复触发控件焦点。
- * 详情内容自己提供 dialog 语义和可访问名称，避免嵌套原生 Dialog。
- */
 import { useContext, useEffect, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 import { SettingsDetailHostContext } from "./SettingsDetailHostContext.js";
@@ -11,10 +5,8 @@ import { SettingsDetailHostContext } from "./SettingsDetailHostContext.js";
 const detailLayerStack: symbol[] = [];
 
 export function SettingsDetailLayer({ busy = false, children, dirty = false, onClose }: {
-  /** 进行中的提交/删除操作期间禁用 Esc 和遮罩点击，避免误关导致状态不明。 */
   busy?: boolean;
   children: React.ReactNode;
-  /** 表单有未保存编辑时，忽略误点遮罩关闭（仍可通过取消按钮或 Esc 主动关闭）。 */
   dirty?: boolean;
   onClose(): void;
 }): React.ReactPortal | null {
@@ -47,7 +39,6 @@ export function SettingsDetailLayer({ busy = false, children, dirty = false, onC
       if (detailLayerStack.at(-1) !== layerId) return;
       if (event.isComposing || event.defaultPrevented) return;
       if (event.key === "Escape") {
-        // 捕获阶段消费，保证一次 Escape 只关闭当前详情层，而不是继续关闭整个设置中心。
         event.preventDefault();
         event.stopPropagation();
         event.stopImmediatePropagation();

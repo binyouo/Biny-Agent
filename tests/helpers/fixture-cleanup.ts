@@ -1,6 +1,5 @@
 import type { TestContext } from "node:test";
 
-/** Register teardown before setup; release each acquired resource once, in reverse order. */
 export function fixtureCleanup(t: Pick<TestContext, "after">): (action: () => void | Promise<void>) => () => Promise<void> {
   const actions: Array<() => Promise<void>> = [];
   t.after(async () => {

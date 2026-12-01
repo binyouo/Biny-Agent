@@ -1,4 +1,3 @@
-/** 按当前表头和正文单元格生成表格导出，不包含资源控件。 */
 export function serializeMarkdownTable(table: HTMLTableElement, format: "csv" | "tsv" | "markdown"): string {
   const headers = Array.from(table.querySelectorAll("thead th"), cell => cellText(cell));
   const rows = Array.from(table.querySelectorAll("tbody tr"), row => Array.from(row.querySelectorAll("td"), cell => cellText(cell)));
@@ -13,7 +12,6 @@ export function serializeMarkdownTable(table: HTMLTableElement, format: "csv" | 
   return allRows.map(row => row.map(cell => cell.replaceAll("\t", "\\t").replaceAll("\r", "\\r").replaceAll("\n", "\\n")).join("\t")).join("\n");
 }
 
-/** `textContent` joins the text on both sides of a visible HTML line break. */
 function cellText(cell: Element): string {
   const parts: Array<string | null> = [""];
   const visit = (node: Node): void => {
@@ -29,7 +27,6 @@ function cellText(cell: Element): string {
     }
   };
   visit(cell);
-  // Match textContent.trim() across every text node while retaining BR markers.
   let trimming = true;
   for (let index = 0; index < parts.length && trimming; index++) {
     const part = parts[index];

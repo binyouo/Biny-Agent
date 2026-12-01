@@ -17,7 +17,6 @@ test("Host retains transferred output after session close and reaps the process 
     const before = await service.readOutput(started.processId);
     assert.equal((await service.close())[0]?.status, "transferred");
     assert.equal(registry.hasManagedProcesses(), true);
-    // Another session must share the same store without reclaiming a live owner's logs.
     const second = registry.createManagedProcesses({ workspaceRoot: root });
     await second.initialize(); await second.close();
     const deadline = Date.now() + 5_000;

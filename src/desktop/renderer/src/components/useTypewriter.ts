@@ -1,18 +1,5 @@
 import { startTransition, useCallback, useEffect, useRef, useState } from "react";
 
-/**
- * 平滑流式「打字机」——用于聊天正文的流式展示。
- *
- * 不是固定节拍逐字吐（那样会滞后、机械），而是：
- *  1. 用 requestAnimationFrame 以「字符速率（CPS）」驱动 reveal，小数累积取整，
- *     视觉上就是均匀连贯地往外流；
- *  2. reveal 速度跟随到达速度：取「最近 3s 到达速率」与「全程平均速率」的较小者
- *     （经 EMA 平滑），永不透支缓冲区 → 不会卡住等 token；
- *  3. 同时保证缓冲能撑过观测到的最大到达间隔（safeCps），网络抖动不断流；
- *  4. 流结束后立即展示完整正文，取消动画；后台窗口无需等待动画帧；
- *  5. 单块追加超过 500 字符（恢复会话/粘贴）或内容被整体替换时直接同步，不做动画。
- */
-
 const DEFAULT_CPS = 50;
 const MIN_CPS = 15;
 const MAX_CPS = 300;
@@ -25,7 +12,6 @@ const MIN_COMMIT_INTERVAL_MS = 24;
 
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
-/** 避免把 UTF-16 代理对（emoji 等）切成两半 */
 function alignSliceEnd(text: string, end: number): number {
   if (end <= 0) return 0;
   if (end >= text.length) return text.length;
@@ -35,7 +21,6 @@ function alignSliceEnd(text: string, end: number): number {
 }
 
 export function useTypewriter(content: string, streaming: boolean): string {
-  // 挂载即展示已有全文，只有「新增量」参与打字机动画
   const [displayed, setDisplayed] = useState(content);
   const displayedRef = useRef(content);
   const targetRef = useRef(content);
@@ -83,7 +68,6 @@ export function useTypewriter(content: string, streaming: boolean): string {
       const backlog = total - cur;
 
       if (backlog <= 0) {
-        // 追平后由下一次内容变化唤醒，等待 token 时不持续占用帧回调。
         rafRef.current = null;
         lastFrameTsRef.current = null;
         charAccumRef.current = 0;
@@ -127,7 +111,6 @@ export function useTypewriter(content: string, streaming: boolean): string {
       const next = displayedRef.current + target.slice(cur, nextCount);
       displayedRef.current = next;
       lastCommitTsRef.current = ts;
-      // 正文解析可让位于输入、滚动等交互；字符预算仍按真实帧间隔累计。
       startTransition(() => setDisplayed(next));
       rafRef.current = requestAnimationFrame(tick);
     };
@@ -135,7 +118,6 @@ export function useTypewriter(content: string, streaming: boolean): string {
     rafRef.current = requestAnimationFrame(tick);
   }, []);
 
-  // 内容增长：登记到达速率并启动 reveal 循环
   useEffect(() => {
     if (!streaming || document.hidden) {
       syncImmediate(content);
@@ -145,7 +127,6 @@ export function useTypewriter(content: string, streaming: boolean): string {
     if (content === prev) return;
 
     if (!content.startsWith(prev)) {
-      // 整体替换（分支切换/重置）：不同起点，直接同步
       arrivalLogRef.current = [];
       maxGapMsRef.current = 0;
       stallCountRef.current = 0;
@@ -193,7 +174,6 @@ export function useTypewriter(content: string, streaming: boolean): string {
     startLoop();
   }, [content, streaming, startLoop, syncImmediate]);
 
-  // Electron 隐藏窗口会暂停 rAF；不把已收到的正文留到再次聚焦时补播。
   useEffect(() => {
     const onVisibilityChange = (): void => {
       if (document.hidden) syncImmediate(targetRef.current);
@@ -202,7 +182,6 @@ export function useTypewriter(content: string, streaming: boolean): string {
     return () => document.removeEventListener("visibilitychange", onVisibilityChange);
   }, [syncImmediate]);
 
-  // 卸载清理
   useEffect(() => () => {
     if (rafRef.current !== null) cancelAnimationFrame(rafRef.current);
   }, []);

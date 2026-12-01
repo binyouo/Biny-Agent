@@ -1,9 +1,3 @@
-/**
- * 设置中的 Skill / Plugin 管理。
- *
- * 页面只调用 preload API；Skill 开关先进入设置草稿，随底部“保存”统一提交。Plugin
- * 下载、解包和启停由主进程完成，渲染层不会接触包内容或执行 JavaScript。
- */
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type {
   DesktopPluginMarketEntry,
@@ -62,7 +56,6 @@ interface SettingsExtensionsViewProps {
 }
 
 export function SettingsExtensionsView(props: SettingsExtensionsViewProps): React.JSX.Element {
-  // Catalogs, previews and pending actions belong to one project and settings page.
   return <SettingsExtensionsContent key={JSON.stringify([props.projectId, props.kind])} {...props} />;
 }
 
@@ -228,7 +221,6 @@ function SettingsExtensionsContent({ active = true, kind, onError, onCapabilitie
     if (expandedSkillIdRef.current && !skillContent[skill.id]) void readSkillContent(skill);
   }, [expandedSkillId, readSkillContent, skillContent]);
 
-
   const changeBusyPlugin = useCallback((key: string, busy: boolean): void => {
     setBusyPlugins(current => {
       const next = new Set(current);
@@ -254,7 +246,6 @@ function SettingsExtensionsContent({ active = true, kind, onError, onCapabilitie
 
   const applyPluginReceipt = useCallback((plugin: DesktopPluginSummary, updated: DesktopPluginSummary): void => {
     if (!mounted.current) return;
-    // 同一项目的隐藏页仍持有提交结果；提交前的目录读取不能覆盖它。
     loadGeneration.current += 1;
     setLoading(false);
     setSnapshot(current => mounted.current
@@ -675,7 +666,6 @@ const PluginMarketCard = memo(function PluginMarketCard({ busy, installed, onErr
   const meta: string[] = [];
   if (plugin.author) meta.push(`作者 ${plugin.author.name}`);
   for (const tag of plugin.tags.slice(0, 3)) meta.push(`#${tag}`);
-  // 头部放名称、说明和主操作；底栏通栏承载次要链接，与已安装卡片同一结构。
   return <article className="settings-plugin-card">
     <div className="settings-plugin-card-header">
       <div className="settings-plugin-card-main">
@@ -716,7 +706,6 @@ const PluginSettingsCard = memo(function PluginSettingsCard({ busy, latestVersio
   const meta: string[] = [];
   if (plugin.author) meta.push(`作者 ${plugin.author}`);
   if (!plugin.managed) meta.push("配置管理");
-  // 头部：名称、说明与启停开关同一行对齐；底栏通栏：左侧详情/配置，右侧安装位置与更新、卸载。
   return <article className={`settings-plugin-card${plugin.managed && plugin.enabled !== true ? " is-off" : ""}`}>
     <div className="settings-plugin-card-header">
       <div className="settings-plugin-card-main">
@@ -782,7 +771,6 @@ function PluginSettingsDialog({ onClose, onSave, plugin }: {
       await onSave(settings);
       onClose();
     } catch (failure) {
-      // 保存失败在对话框内联展示，不走全局通知。
       setError(errorMessage(failure));
     } finally {
       setSaving(false);

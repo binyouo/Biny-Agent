@@ -1,4 +1,3 @@
-/** 组件契约测试使用 DOM 与 IPC 替身，不执行网页或桌面自动化验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { DesktopApi, DesktopBrowserAction, DesktopBrowserSnapshot } from "../src/desktop/protocol.js";

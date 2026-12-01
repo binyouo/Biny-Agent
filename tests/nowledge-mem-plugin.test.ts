@@ -201,7 +201,6 @@ async function main(): Promise<void> {
     assert.equal("host_agent_id" in contextCall.args, false,
       "the plugin must not invent a host agent identity without a stable Biny identity contract");
 
-    // biny-plugin.json 声明的 serverName 设置优先于环境变量与自动识别；空值回退到原解析。
     const selectServer = async (settings: Record<string, string>, envName: string | undefined): Promise<string | undefined> => {
       const previous = process.env.BINY_NOWLEDGE_MEM_SERVER;
       if (envName === undefined) delete process.env.BINY_NOWLEDGE_MEM_SERVER;

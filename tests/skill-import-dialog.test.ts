@@ -1,4 +1,3 @@
-/** 原生模态 API 使用 DOM 替身；客户端层级和焦点视觉效果待人工验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

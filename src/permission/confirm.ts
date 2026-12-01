@@ -1,9 +1,3 @@
-/**
- * 终端确认模块。
- *
- * 非 TUI 命令在执行有副作用工具前会调用这里，向用户展示标题、详情和可选的强确认要求。
- * TUI 模式会注入自己的权限 UI，因此这个模块只覆盖普通命令行交互。
- */
 import { permissionPresentation } from "./presentation.js";
 import { createInterface } from "node:readline/promises";
 import { stdin as input, stdout as output } from "node:process";

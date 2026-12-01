@@ -1,4 +1,3 @@
-/** 睡眠与疲劳命令共享运行时状态文件，不依赖某个聊天进程的内存快照。 */
 import type { Command } from "commander";
 import { FatigueService } from "../../agent/context/fatigue.js";
 

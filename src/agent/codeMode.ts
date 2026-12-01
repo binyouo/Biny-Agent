@@ -4,18 +4,14 @@ import { z } from "zod";
 import { zodToolInput } from "../tools/zodToolInput.js";
 import type { AgentTool, AgentToolResult } from "./core/types.js";
 
-/** Names are a VM surface bound; host registration provenance is checked separately. */
 export const codeModeNestedToolNames = new Set(["Read", "Glob", "Grep",
   "TaskStatus", "ProcessStatus", "read_skill_resource", "Write", "Edit", "apply_patch", "Bash", "KillShell",
   "WebSearch", "WebFetch", "BrowserRead", "BrowserReadDom", "BrowserListEnvironments", "ChromeRelayStatus", "ChromeRelayListTabs", "ChromeRelayRead",
   "WidgetReadme", "read_checkpoint_evidence"]);
 
 export const codeModePolicy = Object.freeze({
-  /** Cumulative synchronous VM execution, excluding host/approval waits. */
   timeoutMs: 30_000,
-  /** One nested coordinator pipeline, including its normal approval wait. */
   hostCallTimeoutMs: 300_000,
-  /** Finite whole-cell deadline, including host waits and idle promises. */
   maxCellDurationMs: 600_000,
   memoryLimitBytes: 64 * 1024 * 1024,
   maxStackSizeBytes: 2 * 1024 * 1024,
@@ -24,7 +20,6 @@ export const codeModePolicy = Object.freeze({
   maxSourceBytes: 64 * 1024,
   maxToolInputBytes: 1024 * 1024,
   maxToolOutputBytes: 1024 * 1024,
-  /** Zero disables the aggregate bridge count in the pinned runtime. */
   maxBridgeRequests: 0,
   maxInFlightBridgeRequests: 8
 });
@@ -104,32 +99,21 @@ const fetch=async(url,options={})=>{
 const __binyValue=await(async()=>{\n`;
 const sourceSuffix = "\n})();return {value:__binyValue??null};})(tools);";
 
-/**
- * Only the QuickJS worker receives source. Host tools remain behind the caller's
- * coordinator; the worker has no Node filesystem, network or process globals.
- * A cell is never replayed on failure because some child calls may have run.
- */
 export async function executeCodeModeCell(input: {
   code: string;
   language?: "javascript" | "typescript";
   timeoutMs?: number;
   archiveStdout?: (stdout: string) => Promise<string>;
   parentToolCallId: string;
-  /** Existing callers supply reviewed built-ins here. */
   tools: readonly AgentTool[];
-  /** The caller admits additional tools through its own permission and exposure policy. */
   admittedTools?: readonly AgentTool[];
-  /** Refreshes the complete caller-approved inventory only when discovery needs it. */
   prepareTools?: (query?: string, signal?: AbortSignal) => Promise<readonly AgentTool[]>;
-  /** Ordinary tools may be described and activated for the next model step, never invoked in this cell. */
   getModelTools?: () => readonly AgentTool[];
-  /** Semantic matching reuses the caller's tool discovery implementation. */
   searchTools?: CodeModeSearch;
   signal?: AbortSignal;
   onToolResult?: (result: AgentToolResult) => void;
   isCurrent: (name: string, tool: AgentTool) => boolean;
   onUnsettled?: (operations: readonly { toolCallId: string; settlement: Promise<unknown> }[]) => void;
-  /** Tests may tighten, but never widen, the complete production policy. */
   executionPolicy?: CodeModeLimits;
 }): Promise<CodeModeResult> {
   const policy = { ...(input.executionPolicy ?? codeModePolicy) };
@@ -144,8 +128,6 @@ export async function executeCodeModeCell(input: {
     }
   }
   policy.maxCellDurationMs = Math.min(policy.maxCellDurationMs, input.timeoutMs ?? 120_000);
-  // Stock packages ignore executionTimeoutMs. A larger wall deadline is safe only
-  // when both patched layers explicitly advertise the synchronous VM budget.
   const runner = experimental_runCodeMode as typeof experimental_runCodeMode & { executionTimeoutBudgetVersion?: number; consoleOutputVersion?: number };
   if (runner.executionTimeoutBudgetVersion !== 1 || runner.consoleOutputVersion !== 1) {
     return { ok: false, error: "Code Mode execution-time protection or streaming console support is unavailable. Install the pinned runtime patches before using Code Mode.", childCalls: [] };
@@ -315,7 +297,6 @@ export async function executeCodeModeCell(input: {
       toolExecutionOptions: { toolCallId: input.parentToolCallId, abortSignal: cellAbortSignal },
       options: { executionPolicy: {
         ...sandboxLimits,
-        // 固定发现前缀不占用用户代码的源码字节预算。
         maxSourceBytes: Math.max(policy.maxSourceBytes, Buffer.byteLength(code)) + Buffer.byteLength(sourcePrefix + sourceSuffix),
         timeoutMs: wallTimeoutMs,
         executionTimeoutMs: vmTimeoutMs
@@ -342,13 +323,11 @@ export async function executeCodeModeCell(input: {
   if (result.ok && detachedChildren) {
     result = { ok: false, error: "Code Mode returned before all nested tools settled; do not replay this cell.", childCalls };
   }
-  // 取消或 VM 失败不清空宿主已经收到的输出。
   if (stdoutTruncated) stdout += "\n[Console capture limit reached; additional output is not retained.]";
   if (stdout.length > 16_000 && input.archiveStdout) {
     let previewEnd = 16_000;
     const last = stdout.charCodeAt(previewEnd - 1);
     const next = stdout.charCodeAt(previewEnd);
-    // Keep the UTF-16 limit without cutting a valid surrogate pair in half.
     if (last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) previewEnd--;
     const preview = stdout.slice(0, previewEnd);
     try {
@@ -364,12 +343,10 @@ export async function executeCodeModeCell(input: {
 }
 
 function nestedToolFailurePreview(details: unknown): string {
-  // MCP 错误信封中的资源可能很长，优先保留文本原因，避免截断只留下资源正文。
   const content = typeof details === "object" && details !== null && "isError" in details && details.isError === true
     && "content" in details && Array.isArray(details.content) ? details.content : [];
   const text = content.flatMap((part: unknown) => typeof part === "object" && part !== null
     && "type" in part && part.type === "text" && "text" in part && typeof part.text === "string" ? [part.text] : []).join("\n").trim();
-  // 文本原因之外的剩余预算保留结构化恢复提示，不加入资源或二进制正文。
   if (text && text.length < 2_048 && typeof details === "object" && details !== null
     && "structuredContent" in details && details.structuredContent !== undefined) {
     return `${text}\n${JSON.stringify(details.structuredContent)}`.slice(0, 2_048);

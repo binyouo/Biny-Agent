@@ -26,7 +26,6 @@ async function setupWorker(mode: Mode, receipt: string): Promise<void> {
   let providerHandle: ReturnType<typeof setInterval> | undefined;
   let hostHandle: ReturnType<typeof setInterval> | undefined;
   let clientHandle: ReturnType<typeof setInterval> | undefined;
-  // A referenced timer models the provider's open handle without binding any socket.
   mock.method(http, "createServer", () => ({
     listen: (_port: number, _address: string, ready: () => void) => {
       events.push("provider-open");
@@ -40,7 +39,6 @@ async function setupWorker(mode: Mode, receipt: string): Promise<void> {
       clearInterval(providerHandle); closed();
     }
   }) as unknown as http.Server);
-  // The test must stay socket-free, even if a mocked import stops matching.
   mock.method(net.Server.prototype, "listen", () => { counts.socketCalls += 1; throw new Error("Unexpected socket listener"); });
   mock.module("../src/config/loader.js", { namedExports: {
     ...configBoundary,

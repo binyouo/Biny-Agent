@@ -53,7 +53,6 @@ export function anthropicToolReferenceResult(message: AgentToolResultMessage, de
   }] };
 }
 
-/** 搜索结果携带定义；执行器只接收本步骤准入的工具，并在实际调用时复核历史定义。 */
 export function deferredDiscoveryTools(
   tools: AgentTool[], eagerNames: ReadonlySet<string> | undefined, history: () => readonly AgentMessage[],
   resolve: (names: readonly string[]) => AgentTool[], protocol: "chat" | "gemini" | "anthropic", catalog?: AgentTool[]

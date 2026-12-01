@@ -31,8 +31,6 @@ test("Git refresh reconciles selected paths without scanning every file per sele
     t.diagnostic(`selected refresh path reads: ${selectedRefreshReads}`);
     assert.ok(selectedRefreshReads < 20000, `refresh must stay linear, got ${selectedRefreshReads} path reads`);
     assert.equal(document.querySelectorAll('input[type="checkbox"]:checked').length, 1001);
-    // Removed selections are discarded, retained selections survive order/status changes,
-    // and new files are not silently selected.
     snapshot = { branch: "main", revision: "2", files: [
       { path: "file999.txt", status: "UU" }, { path: "new.txt", status: "??" }, { path: "file1.txt", status: " M" }
     ] };

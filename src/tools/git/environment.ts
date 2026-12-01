@@ -1,4 +1,3 @@
-/** Removes caller-controlled Git routing and helper variables for read-only inspection commands. */
 export function gitInspectionEnvironment(): NodeJS.ProcessEnv {
   const environment = { ...process.env };
   for (const key of Object.keys(environment)) {

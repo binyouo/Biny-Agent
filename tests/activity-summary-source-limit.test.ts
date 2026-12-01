@@ -1,4 +1,3 @@
-/** 日结与 Digest 的最新会话窗口上限，从 SQLite 入口验证。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";

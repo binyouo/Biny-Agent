@@ -2,7 +2,6 @@ import type { DesktopMaskRecordSummary } from "../../../../protocol.js";
 
 export interface PrivacyFlowNode { id: string; label: string; count: number }
 
-/** 展示前三项，其余归并；两端计数均来自同一批出站替换记录。 */
 export function privacyFlowNodes(records: readonly DesktopMaskRecordSummary[]): { sessions: PrivacyFlowNode[]; providers: PrivacyFlowNode[] } {
   const sessions = new Map<string, PrivacyFlowNode>(), providers = new Map<string, PrivacyFlowNode>();
   for (const record of records) {

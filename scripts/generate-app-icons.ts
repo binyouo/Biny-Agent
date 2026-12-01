@@ -4,7 +4,6 @@ import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-// 两帧共用 824/1024 底板、圆角与外边距，避免 Dock 眨眼时轮廓和视觉尺寸变化。
 const mask = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="824" height="824"><rect width="824" height="824" rx="185" fill="white"/></svg>');
 async function renderIcon(filename: string): Promise<Buffer> {
   const tile = await sharp(path.join(root, "build", filename)).resize(824, 824)
@@ -16,7 +15,6 @@ const master = await renderIcon("icon-source.png");
 const png = async (size: number): Promise<Buffer> => await sharp(master).resize(size, size).png().toBuffer();
 await writeFile(path.join(root, "build/icon-master.png"), master);
 await writeFile(path.join(root, "build/icon-blink.png"), await renderIcon("icon-blink-source.png"));
-// 应用内头像与标签页不带 Dock 外边距，小尺寸时保留脸部的实际显示面积。
 await sharp(path.join(root, "build/icon-source.png")).resize(64, 64).png().toFile(path.join(root, "src/desktop/renderer/public/favicon.png"));
 for (const [input, output] of [["icon-source.png", "app-icon.png"], ["icon-blink-source.png", "app-icon-blink.png"]]) {
   await sharp(path.join(root, "build", input)).resize(256, 256).png().toFile(path.join(root, "src/desktop/renderer/src/assets", output));

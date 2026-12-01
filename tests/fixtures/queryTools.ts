@@ -1,4 +1,3 @@
-/** External query stand-ins for coordinator tests; memory and transcript domains stay real. */
 import { z } from "zod";
 import type { LocalMemory } from "../../src/agent/context/LocalMemory.js";
 import type { MemorySearchOptions, MemorySearchResult } from "../../src/agent/context/memoryTypes.js";

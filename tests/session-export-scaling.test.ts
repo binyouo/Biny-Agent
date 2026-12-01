@@ -1,4 +1,3 @@
-/** Supported public exports retain provenance without quadratic pending-history work. */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdir, mkdtemp, readFile, realpath, rm } from "node:fs/promises";
@@ -28,9 +27,6 @@ async function checkBoundedExport(label: string, events: SessionEvent[], expecte
   const source = await createSessionFile(workspace, label, Buffer.from(raw));
   const cold = await exportSessionClaudeCode(workspace, label);
   const expectedHash = hash(cold.content);
-  // Deterministically catch the former repeated pending-array filters. The guard
-  // counts callback visits, not host-dependent elapsed time, and restores the
-  // native method before validation. No production hook or alternate exporter.
   const filter = Array.prototype.filter;
   let filterVisits = 0;
   Array.prototype.filter = function <T>(this: T[], predicate: (value: T, index: number, array: T[]) => unknown, thisArg?: unknown): T[] {
@@ -60,8 +56,6 @@ async function checkBoundedExport(label: string, events: SessionEvent[], expecte
   assert.equal(resultIds.length, events.filter((event) => event.type === "tool_result").length);
   if (expectedResults === "unresolved") assert.ok(resultIds.every((id) => id === ""), "old uncertainty remains a provenance competitor");
   else assert.deepEqual(resultIds, expectedResults, "proven completions keep their exact invocation identity");
-  // This guards the reproduced filter regression; the indexed algorithm's
-  // amortized bound and real public-export timings are reviewed separately.
 }
 
 test("50,000-event unresolved same-tool history retains all uncertain competitors with bounded work", async () => {
@@ -100,7 +94,6 @@ for (const identity of ["explicit", "sequence"] as const) {
       results.push({ type: "tool_result", tool: index % 2 ? "Read" : "Bash", result: String(index), ...fields });
       expected.push(identity === "explicit" ? `explicit_${index}` : "");
     }
-    // Reverse completion order also exercises removal away from each group's head.
     events.push(...results.reverse(), { type: "assistant_message", content: "Synthetic complete" });
     await checkBoundedExport(`batch-${identity}`, events, expected.reverse());
   });

@@ -1,4 +1,3 @@
-/** Execute only the actual 750ms effect, with inert timer and status boundaries. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -42,7 +41,6 @@ const visit = (node: ts.Node): void => {
   ts.forEachChild(node, visit);
 };
 visit(callback);
-// The baseline passes setEmbeddingStatus as a callback; both forms remain confined to this inert sink.
 assert.equal(boundaryCalls.filter(name => name === "window.setInterval").length, 1);
 assert.equal(boundaryCalls.filter(name => name === "window.clearInterval").length, 1);
 assert.equal(boundaryCalls.filter(name => name === "onLoadEmbeddingStatus").length, 1);
@@ -75,7 +73,6 @@ function fixture(hidden = false, workspaceAvailable = true, embeddingWorking: st
   const cleanup = vm.runInContext(compiled.outputText, context, { timeout: 1_000 }) as (() => void) | undefined;
   return { reads, publications, timers, cleanup,
     tick: () => { for (const callback of timers.values()) callback(); },
-    // Adversarial direct invocation, not a claim that clearInterval normally delivers another tick.
     queuedTick: () => lastCallback?.()
   };
 }

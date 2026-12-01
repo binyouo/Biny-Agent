@@ -1,9 +1,3 @@
-/**
- * 本地 Transformers.js Embedding 管理器。
- *
- * 模型权重不随应用分发，只在用户显式下载后从全局缓存离线加载。固定 revision 与 dtype
- * 参与指纹，避免同名模型更新后把不兼容向量混入已有索引。
- */
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { ProgressInfo } from "@huggingface/transformers";
@@ -195,8 +189,6 @@ export class LocalEmbeddingManager {
       if (state.activeEmbeddings.size === 0) {
         await disposing;
       } else {
-        // Inference has no interrupt API. Retire now, then dispose after admitted
-        // work settles without adding an unbounded inference wait to shutdown.
         void disposing.catch(() => undefined);
         await state.loading;
       }
@@ -207,7 +199,6 @@ export class LocalEmbeddingManager {
     validateLocalRequest(request);
     const state = this.extractor(model);
     const embedding = this.embedWithExtractor(model, request, state.loading);
-    // Register before yielding so close/remove owns even requests waiting for startup.
     state.activeEmbeddings.add(embedding);
     try {
       return await embedding;
@@ -276,8 +267,6 @@ export class LocalEmbeddingManager {
 }
 
 async function disposeExtractor(state: FeatureExtractorState): Promise<void> {
-  // Retired states accept no new borrowers. Drain admitted requests before disposal,
-  // including failures/cancellation, without preventing the resource from being freed.
   await Promise.allSettled([...state.activeEmbeddings]);
   await (await state.loading).dispose();
 }

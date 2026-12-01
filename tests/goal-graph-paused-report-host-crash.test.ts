@@ -1,8 +1,4 @@
 import { readyHostClient } from "./helpers/readyHostClient.js";
-/**
- * Real Host/public plan lifecycle, killed after the completed-report transaction
- * and before Graph projection. No production hooks; the expected SIGKILL is joined.
- */
 import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { writeFileSync, renameSync } from "node:fs";
@@ -60,7 +56,6 @@ if (process.argv[2] === "paused-report-crash-child") {
       ].map(row => ({ ...row, reason: "legacy_dispatch", created_at: "2026-01-01T00:00:00.000Z", completed_at: null }));
       const authority = await RuntimeEventAuthority.open(root);
       try {
-        // 旧版记录留在原数据库中；升级后的恢复不应再领取它们，也不应清除历史。
         for (const wake of legacyWakes) authority.databaseHandle().prepare(
           "INSERT INTO graph_wakes (wake_id, graph_id, reason, kind, status, attempt, created_at) VALUES (?, ?, ?, 'dispatch', ?, ?, ?)"
         ).run(wake.wake_id, boundary.graphId, wake.reason, wake.status, wake.attempt, wake.created_at);
@@ -91,15 +86,10 @@ if (process.argv[2] === "paused-report-crash-child") {
           secondReports += 1;
           return streamText("Conclusion from persisted upstream report and source.txt: source fact.");
         }
-        // No plan mutations are needed to prove dependency release. The actual
-        // supervisor turn may observe the settled report; final graph disposition
-        // remains its responsibility and is not asserted as completed here.
         return streamText("The two report nodes are available for review.");
       }) as typeof fetch;
       const configuration = config();
       host = await startRuntimeHost(root, async () => {
-        // Match hostProcess: sessionId preallocation is for fresh sessions only;
-        // historical sessions are loaded through resumeSession below.
         commands = await createCommandRuntime(root, {
           configStore: { load: async () => configuration, save: async () => undefined }
         });
@@ -173,7 +163,6 @@ if (process.argv[2] === "paused-report-crash-child") {
         .map(event => event.eventId), ["legacy-dispatch-created"], "historical dispatch audit remains readable without new dispatch events");
       assert.equal(await readFile(path.join(root, "source.txt"), "utf8"), "source fact");
     } finally {
-      // Keep the fixture provider installed while owned runtime work drains.
       try {
         try {
           await client?.close();
@@ -244,9 +233,6 @@ async function crashChild(root: string, marker: string): Promise<void> {
         assert.equal(graph.nodes[0]?.taskRunId, taskRunId);
         assert.equal(graph.nodes[0]?.status, "running");
         const boundary: Boundary = { sessionId: sessionId!, graphId, taskRunId, completedTask: task, graph, firstReports };
-        // Atomic marker publication follows the original durable transaction.
-        // Synchronously park before returning to completeReport: Graph projection
-        // cannot run, and no graceful shutdown can repair the missing projection.
         writeFileSync(marker + ".tmp", JSON.stringify(boundary));
         renameSync(marker + ".tmp", marker);
         const gate = new Int32Array(new SharedArrayBuffer(4));
@@ -310,7 +296,6 @@ function parseBody(init: RequestInit | undefined): ProviderBody {
   return JSON.parse(String(init?.body ?? "{}")) as ProviderBody;
 }
 function jsonValue(value: unknown): unknown {
-  // The crash marker is JSON; compare the same representation on both sides.
   return JSON.parse(JSON.stringify(value)) as unknown;
 }
 function config(): AgentConfig {

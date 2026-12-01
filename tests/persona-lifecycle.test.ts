@@ -1,4 +1,3 @@
-/** 疲劳与人格命令使用真实文件，并保留跨实例状态。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import path from "node:path";

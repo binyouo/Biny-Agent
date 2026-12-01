@@ -142,7 +142,7 @@ test("stopping after an idle-boundary disconnect releases the owned helper", { t
     await driver.stop();
     assert.equal(await readFile(path.join(f.directory, "stopped"), "utf8").catch(() => ""), String(pid));
   } finally {
-    try { process.kill(pid, "SIGTERM"); } catch { /* fixture already exited */ }
+    try { process.kill(pid, "SIGTERM"); } catch {}
   }
 });
 

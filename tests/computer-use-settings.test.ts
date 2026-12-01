@@ -483,7 +483,6 @@ test("installed component path is visible and revoking still requires confirmati
   }
 });
 
-// 「文件不在」和「还没启动」要给不同的话，否则会把人指去重装一个已经装好的组件。
 test("an installed idle helper stays installed instead of reporting unavailable; only a missing binary requires rebuilding", async () => {
   const dom = new JSDOM("<div id='root'></div>");
   dom.window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
@@ -528,9 +527,6 @@ test("an installed idle helper stays installed instead of reporting unavailable;
   }
 });
 
-// daemon 的 doctor 返回扁平字段（accessibility / screenRecording），
-// 而不是嵌套的 permissions 对象。曾经按嵌套形状解析 → 每次 parse 都抛，
-// helper 明明在跑也一律报「组件不可用」。这条钉住两边形状一致。
 test("a live daemon reads as installed, not as an unavailable component", { skip: process.platform !== "darwin" || process.env.BINY_TEST_COMPUTER_UI !== "1" }, async () => {
   const { NativeProcessDriver } = await import("../src/computer/nativeDriver.js");
   const driver = new NativeProcessDriver(() => undefined, {
@@ -539,7 +535,6 @@ test("a live daemon reads as installed, not as an unavailable component", { skip
   try {
     const reply = await driver.diagnostics();
     const data = reply.data as Record<string, unknown>;
-    // 服务端解析的就是这些键；少了任何一个都会让 parse 失败。
     assert.equal(typeof data.version, "string", "doctor 必须给出 version");
     assert.equal(typeof data.uptime, "number", "doctor 必须给出 uptime");
     assert.ok(["granted", "denied"].includes(data.accessibility as string), "doctor 必须给出扁平的 accessibility");
@@ -550,8 +545,6 @@ test("a live daemon reads as installed, not as an unavailable component", { skip
   }
 });
 
-// 「测试我的配置」的价值就在于指出**哪一项**没过。一句笼统的
-// 「请完成组件安装与权限授权」把三项混在一起，等于把这个按钮废掉了。
 test("the setup test names the check that failed, not just that one did", async () => {
   const dom = new JSDOM("<div id='root'></div>");
   dom.window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
@@ -561,7 +554,6 @@ test("the setup test names the check that failed, not just that one did", async 
     saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key)); Object.defineProperty(globalThis, key, { configurable: true, value });
   }
   const root = createRoot(dom.window.document.getElementById("root")!);
-  // daemon 活着、辅助功能给了、屏幕录制没给 —— 报告必须指名道姓。
   const diagnostic: ComputerDiagnostics = {
     workerPath: "/opt/biny/computer-use.app/Contents/MacOS/computer-use", helperPresent: true,
     hostPath: "/synthetic/Biny", expectedVersion: "native", sdkLoaded: true, runtimeReady: true,
@@ -593,7 +585,6 @@ test("the setup test names the check that failed, not just that one did", async 
     assert.match(byName.get("helper")?.textContent ?? "", /native-1/, "helper 一项要报出真实版本");
     assert.match(byName.get("helper")?.textContent ?? "", /42/, "helper 一项要报出运行时长");
     assert.equal(byName.get("accessibility")?.getAttribute("data-ok"), "true");
-    // 唯一没过的那项必须被点名
     assert.equal(byName.get("screenRecording")?.getAttribute("data-ok"), "false");
     assert.match(byName.get("screenRecording")?.textContent ?? "", /✗/, "没过的项要有明确标记");
   } finally {
@@ -635,7 +626,6 @@ test("removed control and diagnostic panels no longer render, and no foreground 
     await act(async () => { root.render(createElement(SettingsComputerUse)); });
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
 
-    // 运行控制与日志、诊断详情两处折叠区均已移除
     assert.equal(dom.window.document.querySelector(".cu-controls"), null, "运行控制与日志面板已移除");
     assert.equal(dom.window.document.querySelector(".cu-technical-details"), null, "诊断详情面板已移除");
     assert.equal(dom.window.document.querySelector(".cu-diagnostics"), null, "不再渲染日志或诊断文本");

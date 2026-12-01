@@ -1,4 +1,3 @@
-/** CI integration regressions for actual Read ranges in both Coordinator envelopes. */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -18,7 +17,6 @@ import { serializeToolResult } from "../src/session/toolResultArchive.js";
 import { createReadFileTool, type ReadFileArgs, type ReadArchivedResult } from "../src/tools/file/readFile.js";
 import { ToolRegistry } from "../src/tools/registry.js";
 
-// Same isolated agent-directory/recorder lifecycle as read-projection-archive-reference.test.ts.
 const suiteRoot = await mkdtemp(path.join(os.tmpdir(), "biny-archived-read-range-"));
 const previousAgentDir = process.env.BINY_AGENT_DIR;
 process.env.BINY_AGENT_DIR = path.join(suiteRoot, "agent");
@@ -109,7 +107,6 @@ try {
     assert.deepEqual(await projectToolResultsForModel(messages, noArchiveRewrite), before);
     assert.deepEqual(messages, before);
 
-    // Change only the covered page so this is semantic coverage, not exact-result deduplication.
     lines[0] = "b".repeat(600);
     await writeFile(file, lines.join("\n"));
     const next = await f.tool("Read").execute("next", firstArgs);

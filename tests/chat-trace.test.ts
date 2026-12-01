@@ -1,4 +1,3 @@
-/** Trace 从会话请求记录投影，缺失指标不伪造，其他后台请求不混入主回合。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildSessionTimeline } from "../src/desktop/renderer/src/sessionTimeline.js";

@@ -33,8 +33,6 @@ try {
   const first = await capabilities.executeHostCapability({ capabilityName: `host:mcp:${tool}`, schema, sessionId, turnId: "fixture-turn", toolCallId, offerId: operationId, request: {} }, async () => ({
     items: [{ id: "first", body: "first page body" }], nextPageToken: cursor, authorization: "[redacted]", nested: { access_token: "[redacted]" }
   }));
-  // The process stops after the inline result is flushed, before the canonical
-  // agent_message/toolResult can be written. Context is a host argument only.
   await recorder.recordAndFlush({ type: "tool_result", tool, toolCallId, sequence: 1, operationId, executionStatus: "succeeded", result: first }, undefined, { context: "mcp-result" });
   await recorder.close();
   const filePath = recorder.filePath;

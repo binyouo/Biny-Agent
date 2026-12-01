@@ -31,7 +31,6 @@ test("public archive reader must enforce its byte cap when the regular file grow
         const observed = await originalStat(...statArgs);
         if (!appended) {
           appended = true;
-          // Real concurrent growth, preserving valid JSON by adding whitespace.
           await fs.appendFile(target, " ".repeat(cap + 1 - initialBytes));
         }
         return observed;
@@ -219,7 +218,6 @@ test("growth after EOF is rejected by final size check without reading the appen
         if (result.bytesRead === 0) await append();
         return result;
       }) as FileHandle["read"]);
-      // Keep the same public boundary meaningful against the frozen old reader.
       t.mock.method(handle, "readFile", async (...values: Parameters<FileHandle["readFile"]>) => {
         const result = await readFile(...values);
         bytesRead += typeof result === "string" ? Buffer.byteLength(result) : result.length;

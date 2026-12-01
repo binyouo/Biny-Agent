@@ -35,7 +35,6 @@ async function fixture(sequences: number[] | undefined) {
     },
     close: async () => undefined
   } as unknown as CommandRuntime;
-  // Exercise the real resource-change -> runtime snapshot -> registry -> server path.
   const runtime = new InteractiveAgentRuntime(commands);
   const server = new RuntimeHostServer(runtime, commands, {
     protocolVersion: runtimeHostProtocolVersion,
@@ -212,7 +211,6 @@ async function closeDrainsRebasedJournal(): Promise<void> {
   const closeJournal = f.internals.journal.close.bind(f.internals.journal);
   f.internals.journal.initialize = async () => {
     const loaded = await initialize();
-    // Hold the real persistence chain, not a substitute writer or a socket.
     (f.internals.journal as unknown as { tail: Promise<void> }).tail = releaseWrite.promise;
     f.emit();
     return loaded;

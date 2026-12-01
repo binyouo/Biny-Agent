@@ -68,7 +68,6 @@ function transcript(hello: Pick<Handshake, "publicKey" | "nonce">, welcome?: Pic
 }
 
 export interface RemoteCipher {
-  /** 每条通道按发送与接收顺序调用；调用方负责串行发送完整帧。 */
   encrypt(value: unknown): Promise<string>;
   decrypt(packet: string): Promise<unknown>;
 }

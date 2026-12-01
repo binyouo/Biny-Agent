@@ -5,8 +5,6 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Product source is inert text: no Host constructor, imports, sockets, stores or
-// model code are loaded. Only the reviewed request/barrier methods execute below.
 const kernel = readFileSync(new URL("../src/runtime/host/server.ts", import.meta.url), "utf8");
 const execution = readFileSync(new URL("../src/runtime/host/composition.ts", import.meta.url), "utf8").replaceAll("this.host.", "this.");
 const kernelAst = ts.createSourceFile("server.ts", kernel, ts.ScriptTarget.Latest, true);
@@ -44,8 +42,6 @@ assert.equal(routing.expression.getText(parsed), 'frame.operation === "run.inspe
 assert.match(routing.getText(parsed), /await this\.runReadAuthority\(payload,/u);
 const inspect = `${guard.getText(parsed)}\n${routing.getText(parsed)}`;
 assert.match(source, /private readonly pendingRunAdmissions = new Map<string, Set<Promise<void>>>\(\);/u);
-// Keep the real inspect guard and the immediately following persistent read routing intact;
-// the rest of execute is replaced by an in-memory boundary, never evaluated.
 const isolated = stripTypeScriptTypes(`class PendingAdmissionHarness {
 ${handleFrame}
 ${register}
@@ -161,7 +157,6 @@ function fixture(options: FixtureOptions = {}) {
         events.push(`dispatch:${operationLane}:${state.pendingRunAdmissions.size}`);
         if (options.dispatchError === "throw") throw new Error("dispatch failed");
         if (options.dispatchError === "reject") return Promise.reject(new Error("dispatch failed"));
-        // Fake dispatch deliberately keeps query work independent of gated writes.
         return Promise.resolve().then(async () => {
           if (operationLane === "run" && options.dispatchGate) await options.dispatchGate;
           return await work();
@@ -210,7 +205,6 @@ for (const operation of ["run.submit", "start-interrupted"]) {
       await admission.promise;
       admitted += 1;
       f.records.set(String(frame.payload.runId), { runId: frame.payload.runId, sessionId: "session-a" });
-      // A submitted handle may carry an unfinished model promise; admission does not await it.
       return { runId: frame.payload.runId, completion: model.promise };
     } });
     const submitted = f.request(operation, { runId: " pending-run " });
@@ -264,7 +258,6 @@ test("inspect drains new same-run tokens registered while its first snapshot is 
   const inspected = f.request("run.inspect", { runId: "again" });
   await f.request("snapshot").done;
   finishFirst();
-  // Replaces the emptied Set before the waiting Promise.all continuation runs.
   const finishSecond = f.state.registerPendingRunAdmission("again");
   await f.request("snapshot").done;
   await f.request("snapshot").done;

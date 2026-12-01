@@ -45,7 +45,6 @@ for (const terminalType of terminalTypes) {
   for (const { firstLate, secondLate, reset, overtaken = false, reject = false } of receiptOrders) {
     const scenario = `firstLate=${firstLate} secondLate=${secondLate} reset=${reset} overtaken=${overtaken} reject=${reject}`;
     test(`QuickChat ${terminalType} receipt order ${scenario}`, async (t) => {
-      // Mount the production component; adapt only IPC, DOM facilities and assets.
       const unexpected: string[] = [];
       const saved = new Map<string, PropertyDescriptor | undefined>();
       const resources: {

@@ -1,9 +1,3 @@
-/**
- * 语义检索与后台索引分离测试：后台补向量，前台只计算查询向量和 cosine top N；
- * 本地嵌入不可用时返回友好降级（ok=false, no_runtime），由工具层引导回退关键词检索。
- *
- * 用 fake EmbeddingModelRuntime 提供确定性向量：不依赖任何下载/网络。
- */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -208,7 +202,6 @@ async function testEmptyPrecomputeSkipsRuntime(): Promise<void> {
   });
 }
 
-/** 占位摘要（零星/失败）不进嵌入清单，也不会变成可检索命中。 */
 async function testLateEmbeddingDoesNotPersist(): Promise<void> {
   for (const source of ["ocr"] as const) {
     await withStore(async (store) => {
@@ -245,12 +238,10 @@ async function testLateEmbeddingDoesNotPersist(): Promise<void> {
   }
 }
 
-/** passage 嵌入必失败、query 按规则返回的 fake 运行时：验证批次失败被容错而非穿透。 */
 function vec(value: readonly number[]): Float32Array {
   return new Float32Array(value);
 }
 
-/** 按规则匹配文本的 fake 嵌入运行时：命中最先匹配的规则取向量，缺省 0 向量（不相似）。 */
 function ruleRuntime(rules: ReadonlyArray<{ match: RegExp; vector: Float32Array }>): EmbeddingModelRuntime {
   return {
     fingerprint: FINGERPRINT,

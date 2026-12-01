@@ -42,8 +42,6 @@ export function registerComputerCommands(program: Command): void {
   });
   for (const operation of ["approve", "revoke"] as const) computer.command(operation).argument("<bundle-id>", "known application identifier").option("--json", "print JSON")
     .action((bundleId: string, options: { json?: boolean }) => execute(async policy => await policy[operation](bundleId), options.json));
-  // 第二个出口：external MCP clients can drive the same capability over stdio.
-  // stdout carries the protocol, so nothing else may be printed here.
   computer.command("mcp").description("Serve Computer Use over stdio or authenticated loopback HTTP")
     .option("--http", "serve Streamable HTTP on 127.0.0.1")
     .option("--port <n>", "HTTP port; 0 selects a free port", "0")

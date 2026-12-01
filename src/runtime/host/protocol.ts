@@ -1,8 +1,3 @@
-/**
- * Runtime Host 线协议的唯一实现。
- *
- * Server 和 Client 都只通过这里认识 frame 结构；JSONL 传输仍然是实现细节，不向业务层泄漏。
- */
 import type { AgentRunOutcome } from "../InteractiveAgentRuntime.js";
 import type { AgentRuntimeUpdate, InteractiveRuntimeSnapshot } from "../agentEvents.js";
 import type {
@@ -14,11 +9,9 @@ import type { HostSurface } from "./types.js";
 export const runtimeHostProtocolVersion = 17 as const;
 export const runtimeHostEventHistoryLimit = 4_000;
 export const runtimeHostMaxFrameBytes = 8 * 1024 * 1024;
-/** 旧名保留：重连基准延迟。实际退避曲线（minMs/maxMs/stableConnectionMs）见 reconnect.ts。 */
 export const runtimeHostReconnectDelayMs = 250;
 export const runtimeHostMaxUnixSocketPathLength = 90;
 export const runtimeHostStartupTimeoutMs = 8_000;
-/** Client 握手（连接 + hello + 初始 subscribe）的有界等待；owner 事件循环卡死时必须能失败，不能无限挂起。 */
 export const runtimeHostHandshakeTimeoutMs = 10_000;
 export const runtimeHostJournalFile = "runtime-host-events.jsonl";
 export const runtimeHostMemoryMaintenanceIntervalMs = 60 * 1_000;
@@ -47,11 +40,6 @@ export const runtimeHostCapabilities = [
   "agent.fast-mode"
 ] as const;
 
-/**
- * capabilities 协商：握手时，取 client 声明的 capability 与 host
- * 支持的 capability 的交集作为该连接的生效集。client 声明了 host 不认识的 capability
- * 不视为错误（前向兼容），只是不进生效集。v6 的运行快照仅携带资源就绪摘要。
- */
 export function negotiateRuntimeHostCapabilities(
   clientCapabilities: readonly string[],
   hostCapabilities: readonly string[] = runtimeHostCapabilities

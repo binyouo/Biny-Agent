@@ -1,8 +1,3 @@
-/**
- * 已安装 Plugin 与市场版本的比较。
- *
- * 比较只决定“可更新”标记：市场版本严格更小时不提示，相等或解析不出差异都不显示更新。
- */
 import type { DesktopPluginMarketEntry, DesktopPluginSummary } from "../../../../protocol.js";
 
 export function comparePluginVersions(left: string, right: string): number {
@@ -14,7 +9,6 @@ export function comparePluginVersions(left: string, right: string): number {
     if (comparison !== 0) return comparison;
   }
   if (a.prerelease === undefined && b.prerelease === undefined) return 0;
-  // 无 prerelease 视为正式发布，高于同核心的预发布。
   if (a.prerelease === undefined) return 1;
   if (b.prerelease === undefined) return -1;
   for (let index = 0; index < Math.max(a.prerelease.length, b.prerelease.length); index++) {
@@ -28,7 +22,6 @@ export function comparePluginVersions(left: string, right: string): number {
   return 0;
 }
 
-/** 受管已安装插件在市场里有更新版本时返回该版本号，否则返回 undefined。 */
 export function pluginUpdateVersion(plugin: DesktopPluginSummary, market: readonly DesktopPluginMarketEntry[]): string | undefined {
   if (!plugin.managed || plugin.pluginId === undefined || plugin.version === undefined) return undefined;
   const entry = market.find(candidate => candidate.id === plugin.pluginId);

@@ -60,8 +60,6 @@ async function createFixture(fetcher?: typeof fetch) {
     try {
       try { await manager.closeAll(); }
       finally {
-        // 全局 owner 的预热独立于聊天 Host；先等本用例发起的真实请求结束，
-        // 再让清理器停止已注册进程，避免进程启动晚于目录扫描。
         await Promise.allSettled(ownerRequests);
         await removeTestRoot(root, { recursive: true, force: true });
       }

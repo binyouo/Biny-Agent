@@ -1,4 +1,3 @@
-/** 用 DOM 和虚拟时钟验证提示时序；不替代客户端的人工视觉验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -42,7 +41,6 @@ test("动作提示在短悬停后出现，移出取消，键盘焦点立即说�
     assert.equal(tip.textContent, "请先打开项目");
     await act(() => document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })));
     assert.equal(shown(), false);
-    // jsdom 不实现浏览器的键盘/鼠标模态判定，在外部边界明确提供键盘焦点。
     const matches = button.matches.bind(button);
     button.matches = (selector: string): boolean => selector === ":focus-visible" || matches(selector);
     await act(() => button.focus());

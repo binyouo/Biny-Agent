@@ -1,4 +1,3 @@
-/** Model-facing timeout bounds must match the runtime download contract, without dispatch. */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createBrowserRelayTools } from "../src/tools/browserRelay.js";

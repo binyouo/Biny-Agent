@@ -1,4 +1,3 @@
-/** Real MCP details dialog interaction, async ownership, and error wrapping tests. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, test, type TestContext } from "node:test";
@@ -159,7 +158,6 @@ async function fixture(
 test("disabled and disconnected servers open details immediately in SettingsDetailLayer without failing RPCs", async t => {
   const h = await fixture(t);
 
-  // Disabled server shows config & disabled notice without calling mcpDetails.
   await h.click("查看 Context7 详情");
   const disabledDialog = h.detailsDialog();
   assert.ok(disabledDialog);
@@ -170,13 +168,11 @@ test("disabled and disconnected servers open details immediately in SettingsDeta
   assert.match(disabledDialog.textContent ?? "", /CONTEXT7_API_KEY/u);
   assert.match(disabledDialog.textContent ?? "", /服务器已禁用/u);
 
-  // Escape closes details layer cleanly.
   await h.step(() => {
     document.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
   });
   assert.equal(h.detailsDialog(), null);
 
-  // Disconnected server shows error and metadata immediately without blocking on reconnect.
   await h.click("查看 magpie-memory 详情");
   const disconnectedDialog = h.detailsDialog();
   assert.ok(disconnectedDialog);
@@ -242,7 +238,6 @@ test("connected details fetch tools, prompts and resources, and reconnect inside
   await h.click("关闭详情");
   assert.equal(h.detailsDialog(), null);
 
-  // Reconnect from disconnected server's details dialog refreshes details and card state.
   await h.click("查看 magpie-memory 详情");
   await h.click("重新连接");
   const reconnectedDialog = h.detailsDialog();
@@ -268,7 +263,6 @@ test("stale or failed details fetches respect dialog ownership and keep errors v
     }
   });
 
-  // Open details, close while still loading, then settle late: dialog stays closed.
   await h.click("查看 computer-use 详情");
   assert.ok(h.detailsDialog());
   assert.match(h.detailsDialog()!.textContent ?? "", /正在读取工具、提示和资源/u);
@@ -280,7 +274,6 @@ test("stale or failed details fetches respect dialog ownership and keep errors v
   });
   assert.equal(h.detailsDialog(), null, "late details response must not reopen closed dialog");
 
-  // Failed details fetch keeps the dialog open and shows the error alert inline.
   await h.click("查看 computer-use 详情");
   await React.act(async () => {
     second.reject(new Error("runtime details unavailable"));

@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** 真实会话与文件验证重试上下文；只替换模型传输，工具副作用保留在临时目录。 */
 import assert from "node:assert/strict";
 import { appendFile, mkdir, mkdtemp, readFile, stat, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -383,7 +382,6 @@ test("successive ordinary turns read same-size same-mtime edits, deletion and lo
   assert.doesNotMatch(latest, /DAY_SIX_B/u);
 });
 
-
 for (const action of ["retry", "edit"] as const) {
   test(`${action} crosses midnight after real context preparation without duplicate runtime dates`, { timeout: 20_000 }, async t => {
     const f = await fixture(t, action === "retry" ? 2 : 0);
@@ -408,7 +406,6 @@ for (const action of ["retry", "edit"] as const) {
     let completed = false;
     for await (const event of stream) {
       if (event.type === "context.updated" && !crossed) {
-        // retry has built its real turn bundle but has not entered the provider request's clock check yet.
         crossed = true;
         t.mock.timers.setTime(Date.parse("2026-10-07T16:00:00Z"));
       }

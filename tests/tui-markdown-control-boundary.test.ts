@@ -1,8 +1,3 @@
-/**
- * Read only the actual display sources; evaluate transpiled code with inert
- * pi-tui/theme imports. No product module loader, terminal, capability detection,
- * Host, provider, storage or clipboard. Never include raw payloads in diagnostics.
- */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -47,9 +42,6 @@ function evaluate<T>(source: string, filename: string, imports: Record<string, u
   });
   const run = (code: string): unknown => new Script(code, { filename }).runInContext(context, { timeout: 1000 });
   run(compiled.outputText);
-  // Only host-side call bridges escape. Product functions/instances stay in the
-  // retained context; initialization AND each tested operation have a timeout.
-  // This is an execution bound, not a security sandbox for arbitrary source.
   const facade: Record<string, unknown> = {};
   for (const name of run("Object.keys(exports)") as string[]) {
     facade[name] = function (...args: unknown[]): unknown {
@@ -79,7 +71,7 @@ function fixture() {
     children: unknown[] = [];
     addChild(child: unknown): void { this.children.push(child); }
     removeChild(child: unknown): void { this.children = this.children.filter((value) => value !== child); }
-    invalidate(): void { /* Inert: no render scheduling. */ }
+    invalidate(): void {}
     render(_width: number): string[] { return []; }
   }
   class Markdown {
@@ -138,7 +130,6 @@ const cases: ReadonlyArray<readonly [string, string, string]> = [
 ];
 const forbidden = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/u;
 
-// Boolean assertions intentionally prevent assertion reporters from dumping controls.
 test("display filters remove external controls while preserving layout whitespace", () => {
   const { filters } = fixture();
   for (const [label, source, expected] of cases) {
@@ -232,7 +223,6 @@ test("tool body retains old CR deletion, TAB expansion, cap and trimming", () =>
     }
   }
 });
-
 
 for (const kind of ["activity", "notification", "error"] as const) {
   test(`${kind} constructor and update filter content before styling`, () => {

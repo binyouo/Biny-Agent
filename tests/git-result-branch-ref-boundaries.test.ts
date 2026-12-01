@@ -1,4 +1,3 @@
-/** Local branch names must not change when another ref namespace has the same suffix. */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
@@ -76,7 +75,6 @@ test("branch enumeration retains the existing output-buffer boundary", async () 
     const oid = (await git("rev-parse", "--verify", "HEAD")).trim();
     const refs = (await git("for-each-ref", "--format=%(objectname) %(refname)")).split("\n").filter(Boolean);
     const manyNames = Array.from({ length: 16_000 }, (_, index) => `branch-${String(index).padStart(5, "0")}-${"x".repeat(12)}`);
-    // Valid packed refs make the output-size boundary quick to reproduce without 16,000 processes.
     refs.push(...manyNames.map((name) => `${oid} refs/heads/${name}`));
     refs.sort();
     await writeFile(path.join(repo, ".git", "packed-refs"), `# pack-refs with: peeled fully-peeled sorted\n${refs.join("\n")}\n`);

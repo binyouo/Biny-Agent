@@ -41,7 +41,6 @@ for (const cancelled of [false, true]) test(`真实 Runtime/HTTP 参数流 ${can
       send({ tool_calls: [{ index: 0, id: "widget-call", type: "function", function: { name: "WidgetRenderer", arguments: json.slice(0, split) } }] });
       await previewSeen;
       if (cancelled) { response.end(); return; }
-      // 这里只模拟 provider 的帧间隔（覆盖 150ms 节流），成功条件仍是 socket 预览事件。
       await new Promise(resolve => setTimeout(resolve, 160));
       send({ tool_calls: [{ index: 0, function: { arguments: json.slice(split, -2) } }] });
       await secondSeen;

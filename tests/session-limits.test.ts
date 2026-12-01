@@ -73,14 +73,12 @@ function testNearLimitDetection(): void {
   assert.equal(isSessionNearLimit(1_000, Math.floor(maxSessionEvents * 0.9)), true);
 }
 
-/** 校验和写入路径必须保持严格：那里发现异常就该停下。 */
 function testStrictModeStillRejects(): void {
   const line = `${JSON.stringify({ type: "user_message", content: "x" })}\n`;
   assert.throws(() => parseSessionEvents("x".repeat(maxSessionFileBytes + 1)), /maximum size/);
   assert.throws(() => parseSessionEvents(line.repeat(maxSessionEvents + 1)), /more than/);
 }
 
-/** 读取路径保留最近的事件：恢复会话时有用的是尾部，不是开头。 */
 function testTruncateModeKeepsTheTail(): void {
   const lines = Array.from({ length: maxSessionEvents + 10 }, (_, index) =>
     JSON.stringify({ type: "user_message", content: `message-${String(index)}` })).join("\n");
@@ -92,10 +90,6 @@ function testTruncateModeKeepsTheTail(): void {
   assert.equal(first?.type === "user_message" && first.content, "message-10", "the oldest events are the ones dropped");
 }
 
-/**
- * 关键回归：超过大小上限的会话以前是**打不开**的，而用户是在想恢复它的时候才发现。
- * 现在必须完整打开，不丢掉头部用户消息。
- */
 async function testOversizedSessionStillOpens(): Promise<void> {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-session-limits-"));
   try {
@@ -104,7 +98,6 @@ async function testOversizedSessionStillOpens(): Promise<void> {
     recorder.record({ type: "user_message", content: "first" });
     await recorder.close();
 
-    // 撑到超过上限：一堆大事件加一条结尾标记。
     const filler = `${JSON.stringify({ type: "user_message", content: "f".repeat(64 * 1024) })}\n`;
     const rounds = Math.ceil(16 * 1024 * 1024 / filler.length) + 2;
     for (let index = 0; index < rounds; index += 1) await appendFile(recorder.filePath, filler);
@@ -125,7 +118,6 @@ async function testOversizedSessionStillOpens(): Promise<void> {
   }
 }
 
-/** 事件数超限明确拒绝正文，流式摘要仍保留侧栏入口与真实数量。 */
 async function testEventCountLimitReportsExplicitly(): Promise<void> {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-session-event-limit-"));
   try {
@@ -134,7 +126,6 @@ async function testEventCountLimitReportsExplicitly(): Promise<void> {
     recorder.record({ type: "user_message", content: "first" });
     await recorder.close();
 
-    // 一条写入追加到 maxSessionEvents + 1 条小事件：字节远未超限，只有事件数超限。
     const lines = Array.from({ length: maxSessionEvents }, (_, index) =>
       JSON.stringify({ type: "user_message", content: `message-${String(index)}` })).join("\n");
     await appendFile(recorder.filePath, `${lines}\n`);

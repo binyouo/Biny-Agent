@@ -6,7 +6,6 @@ import { Icon } from "./Icon.js";
 type LinkOverlay = { kind: "selection" | "context"; left: number; top: number };
 type LinkFeedback = { message: string; left: number; top: number };
 
-/** 普通阅读时不显示链接浮层；选中文本或显式右键时才展示链接操作。 */
 export function MarkdownWebLink({ href, children, internalByDefault, onOpenExternal }: {
   href: string;
   children: ReactNode;
@@ -20,7 +19,6 @@ export function MarkdownWebLink({ href, children, internalByDefault, onOpenExter
   const [overlay, setOverlay] = useState<LinkOverlay>();
   const [feedback, setFeedback] = useState<LinkFeedback>();
   const copyOwner = useRef<object | undefined>(undefined);
-  // 已发出的剪贴板写入可以完成，但旧菜单不能再关闭新菜单或抢回焦点。
   const replaceOverlay = useCallback((next: LinkOverlay | undefined): void => {
     copyOwner.current = undefined;
     setOverlay(next);

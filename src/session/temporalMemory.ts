@@ -1,4 +1,3 @@
-/** 从原始用户会话保存可重建、有原文引文的工作事实；JSONL 是权威来源。 */
 import { createHash } from "node:crypto";
 import { lstatSync, mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
@@ -116,7 +115,6 @@ function isOriginalUserMessage(event: SessionEvent): event is Extract<SessionEve
 }
 
 function activeTreeIds(events: readonly SessionEvent[]): ReadonlySet<string> | undefined {
-  // 旧 JSONL 没有父子关系，不能把最后一条扁平消息误当成唯一活动路径。
   return events.some((event) => (event.type === "user_message" || event.type === "agent_message")
     && event.parentMessageId !== undefined) ? activeSessionMessageIds(events) : undefined;
 }
@@ -145,7 +143,6 @@ export class TemporalMemoryIndex {
   }
 
   async refreshAll(signal?: AbortSignal): Promise<void> {
-    // 无取消信号的只读消费者共享当前扫描；独立取消的调用不能取消其他消费者。
     if (!signal) {
       this.refreshFlight ??= this.scanAll().finally(() => { this.refreshFlight = undefined; });
       return await this.refreshFlight;
@@ -171,7 +168,6 @@ export class TemporalMemoryIndex {
       const cached = canCache ? this.scannedFiles.get(file) : undefined;
       const ids = cached?.signature === before ? cached.ids : await this.indexSessionFile(sessionId, file, signal);
       for (const id of ids) present.add(id);
-      // 编辑/追加可能发生在读取中；只缓存整个扫描期间没有变化的文件。
       if (canCache && await sessionFileSignature(file) === before) this.scannedFiles.set(file, { signature: before, ids });
       else this.scannedFiles.delete(file);
     }
@@ -184,7 +180,6 @@ export class TemporalMemoryIndex {
     } catch (error) { db.exec("ROLLBACK"); throw error; }
   }
 
-  /** 完整扫描单个文件，按原文 hash 只重算变化的消息；半行留待下一轮。 */
   async indexSessionFile(sessionId: string, filePath: string, signal?: AbortSignal): Promise<string[]> {
     const sourcePath = canonicalSourcePath(filePath);
     this.scannedFiles.delete(sourcePath);
@@ -248,10 +243,8 @@ export class TemporalMemoryIndex {
           facts = collected;
         } catch (error) { signal?.throwIfAborted(); if (error instanceof Error && error.name === "AbortError") throw error; }
       }
-      // 提取是异步的。提交前重新核对原始文件，阻止编辑期间的旧结果落库。
       if (this.extractor.extractFacts
         && !this.sourceStillCurrent(sourcePath, messageId, eventOrdinal, sourceHash, referenceKeyVersion)) {
-        // 原文在模型请求期间变化：旧投影也不能继续当作当前来源展示。
         db.prepare("DELETE FROM temporal_sources WHERE id = ?").run(id);
         continue;
       }
@@ -352,7 +345,6 @@ export class TemporalMemoryIndex {
           this.removeSession(row.file_path ?? "");
         }
       } catch {
-        // 路径损坏时只撤销对应派生索引；其他会话仍可读取。
         this.removeSession(row.file_path ?? "");
       }
     }
@@ -411,7 +403,6 @@ export class TemporalMemoryIndex {
       `);
       db.exec("BEGIN IMMEDIATE");
       try {
-        // 只移除废弃的线索投影，保留来源身份和显式提取的工作事实。
         db.exec("DROP TABLE IF EXISTS temporal_seen; DROP TABLE IF EXISTS temporal_clues");
         const columns = db.prepare("PRAGMA table_info(temporal_sources)").all() as Array<{ name: string }>;
         if (!columns.some((column) => column.name === "source_path")) {
@@ -423,7 +414,7 @@ export class TemporalMemoryIndex {
         db.exec("COMMIT");
       } catch (error) { db.exec("ROLLBACK"); throw error; }
     } catch (error) {
-      try { db.close(); } catch { /* Preserve the initialization failure. */ }
+      try { db.close(); } catch {}
       throw error;
     }
     this.database = db;
@@ -431,7 +422,6 @@ export class TemporalMemoryIndex {
   }
 }
 
-/** 同长重写和原位替换也必须使索引失效；不只比较 mtime 或文件大小。 */
 async function sessionFileSignature(file: string): Promise<string> {
   const info = await stat(file, { bigint: true });
   return `${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;

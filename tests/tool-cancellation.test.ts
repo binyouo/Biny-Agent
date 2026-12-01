@@ -475,9 +475,7 @@ async function testAbortKillsDetachedDescendant(workspaceRoot: string): Promise<
     if (Number.isSafeInteger(pid) && pid > 0) {
       try {
         process.kill(pid, "SIGKILL");
-      } catch {
-        // The expected path already terminated the detached child.
-      }
+      } catch {}
     }
   }
 }

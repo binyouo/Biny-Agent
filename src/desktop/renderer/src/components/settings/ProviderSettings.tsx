@@ -1,4 +1,3 @@
-/** 模型供应商连接、模型选择和凭据独立保存；失败保留当前编辑供重试。 */
 import { Tooltip } from "@astryxdesign/core/Tooltip";
 import { NativeSelect } from "../NativeSelect.js";
 import { createContext, useContext, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -47,7 +46,6 @@ import { AcpProviderPanel } from "./AcpProviderPanel.js";
 
 const CatalogErrorContext = createContext<string | undefined>(undefined);
 
-/** 左栏一行：目录条目或一个未匹配目录的自定义端点。 */
 interface ProviderListEntry {
   key: string;
   catalog?: ProviderCatalogItem;
@@ -55,7 +53,6 @@ interface ProviderListEntry {
   description: string;
   badge?: string;
   iconTone: string;
-  /** 品牌图标 id：用户选的优先，其次目录默认；都没有就退回 iconTone 手写字形。 */
   iconId?: string;
   group?: ConnectionGroup;
   connection?: DesktopModelConnection;
@@ -69,7 +66,6 @@ interface LiveCatalogState {
 
 export interface ProviderSettingsProps {
   active: boolean;
-  /** 设置快照尚未返回时为 true：列表显示骨架行而不是闪一下空状态。 */
   loading: boolean;
   models: ModelChoice[];
   connections: DesktopModelConnection[];
@@ -106,7 +102,6 @@ export function ProviderSettings({
   const infoFor = useCallback((providerAlias: string): DesktopModelConnection | undefined =>
     connectionInfos.find((item) => item.providerAlias === providerAlias), [connectionInfos]);
 
-  // ── 列表行：目录条目 + 未匹配的自定义端点，可用连接置顶 ──
   const groups = useMemo(() => connectionLabel(models, connectionInfos), [models, connectionInfos]);
   const entries = useMemo<ProviderListEntry[]>(() => {
     const groupByCatalogId = new Map<string, ConnectionGroup>();
@@ -116,8 +111,6 @@ export function ProviderSettings({
       if (catalog) groupByCatalogId.set(catalog.id, group);
       else leftover.push(group);
     }
-    // 静态的「自定义 OpenAI 兼容接口」入口已被创建对话框取代；只有旧配置的空端点
-    // 连接（alias 为 custom）仍按目录条目显示，避免老用户列表里丢行。
     const rows: ProviderListEntry[] = providerCatalog
       .filter((catalog) => catalog.id !== "openai-compatible" || groupByCatalogId.has(catalog.id))
       .map((catalog) => {
@@ -149,7 +142,6 @@ export function ProviderSettings({
         connection: info
       });
     }
-    // 启用状态是配置事实，不代表远端健康；已配置连接始终排在未配置入口前。
     const statusOrder = (row: ProviderListEntry): number => row.group ? row.group.enabled !== false ? 0 : 1 : 2;
     return rows
       .map((row, index) => ({ row, index, custom: row.catalog?.id === "custom" }))
@@ -168,7 +160,6 @@ export function ProviderSettings({
     const key = activeEntry?.key ?? "custom";
     setNotices((current) => ({ ...current, [key]: providerErrorMessage(message) }));
   }, [activeEntry?.key]);
-  // 目录项启用后换成连接键，保留当前选择；真正删除的连接才回退到第一行。
   useEffect(() => {
     if (activeKey !== undefined && !entries.some((row) => row.key === activeKey)) {
       const replacement = entries.find((row) => row.catalog?.id === activeKey)?.key;
@@ -176,7 +167,6 @@ export function ProviderSettings({
     }
   }, [activeKey, entries]);
 
-  // 切换服务商时详情面板回到顶部：新面板不应继承上一家的滚动位置。
   const detailPaneRef = useRef<HTMLElement>(null);
   useEffect(() => {
     detailPaneRef.current?.scrollTo({ top: 0 });
@@ -188,10 +178,8 @@ export function ProviderSettings({
     ? entries.filter((row) => `${row.label} ${row.description}`.toLocaleLowerCase().includes(normalizedQuery))
     : entries;
 
-  // ── 即时提交：models 段整体计算（草稿待提交项 + 本次变更），交给 provider 串行落盘 ──
   const [saving, setSaving] = useState(false);
   const savingRef = useRef(false);
-  /** 一次提交一批模型变更；失败保留表单输入，不把候选投影为已保存配置。 */
   const applyModelBatch = useCallback(async (
     inputs: DesktopModelConfigurationInput[],
     removeAliases: string[] = []
@@ -222,7 +210,6 @@ export function ProviderSettings({
     }
   }, [onNotify, projectId, settingsDraft]);
 
-  // ── 实时目录缓存（按 providerAlias），获取按钮与连接后的静默刷新共用 ──
   const [liveCatalog, setLiveCatalog] = useState<Record<string, LiveCatalogState>>({});
   const [fetchingProviders, setFetchingProviders] = useState<Record<string, boolean>>({});
   const [catalogErrors, setCatalogErrors] = useState<Record<string, string | undefined>>({});
@@ -257,12 +244,10 @@ export function ProviderSettings({
     }
   }, [onFetchCatalog]);
 
-  // ── 当前面板的派生数据 ──
   const group = activeEntry?.group;
   const providerAlias = group?.provider ?? (activeEntry?.catalog ? providerAliasFor(activeEntry.catalog, activeEntry.catalog.baseUrl) : undefined);
   const connection = activeEntry?.connection ?? (providerAlias ? infoFor(providerAlias) : undefined);
   const catalog = activeEntry?.catalog;
-  /** 已启用模型（ModelChoice）反推 upsert 输入；换密钥、改地址、切 API 格式共用。 */
   const choiceUpsertInput = useCallback((model: ModelChoice, extra: Partial<DesktopModelConfigurationInput> = {}): DesktopModelConfigurationInput | undefined => {
     if (!group || !catalog) return undefined;
     return {
@@ -296,12 +281,10 @@ export function ProviderSettings({
   }, [cachedCatalogs, catalog, group, liveCatalog]);
   const cancelLoginRef = useRef<() => void>(() => undefined);
   useEffect(() => {
-    // 设置面板整体关闭时放弃未完成的登录请求。
     if (active) return;
     cancelLoginRef.current();
   }, [active]);
 
-  // ── 测试连接：进行中与最近结果都按服务商隔离，切换面板不会把状态安到别家头上 ──
   const [testingAlias, setTestingAlias] = useState<string>();
   const [testResult, setTestResult] = useState<{ alias: string; result: DesktopModelConnectionTestResult }>();
   const [testMenuOpen, setTestMenuOpen] = useState(false);
@@ -355,14 +338,12 @@ export function ProviderSettings({
     }
   }, [group, onTest, testConfiguration]);
 
-  // ── 密钥 / 服务地址：即输即存（防抖 + 失焦立即提交），离开面板前提交，失败保留编辑 ──
   const [keyDraft, setKeyDraft] = useState("");
   const [keySaveState, setKeySaveState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [keyLoading, setKeyLoading] = useState(false);
   const [keyLoaded, setKeyLoaded] = useState(false);
   const keyReadGenerationRef = useRef(0);
   const [baseUrlDraft, setBaseUrlDraft] = useState("");
-  /** 当前选中服务商的品牌图标草稿；null 表示默认图标。 */
   const [iconDraft, setIconDraft] = useState<string | null>(null);
   const keyTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const keyEditRef = useRef<{ value: string } | undefined>(undefined);
@@ -375,7 +356,6 @@ export function ProviderSettings({
     keySaveAttemptRef.current = {};
   }, [providerAlias]);
   useEffect(() => {
-    // 切换面板时清掉未提交的输入与挂起的防抖，密钥和地址编辑绝不跨服务商残留。
     setTestResult(undefined);
     setTestMenuOpen(false);
     setKeyDraft("");
@@ -387,7 +367,6 @@ export function ProviderSettings({
     if (keyTimerRef.current) clearTimeout(keyTimerRef.current);
     if (baseUrlTimerRef.current) clearTimeout(baseUrlTimerRef.current);
     return () => {
-      // 返回同一家服务商也属于新面板；旧读取不能回填或结束新读取的 loading。
       keyReadGenerationRef.current += 1;
       if (keyTimerRef.current) clearTimeout(keyTimerRef.current);
       if (baseUrlTimerRef.current) clearTimeout(baseUrlTimerRef.current);
@@ -474,20 +453,14 @@ export function ProviderSettings({
   };
   const savedBaseUrl = connection?.baseUrl ?? catalog?.baseUrl ?? "";
   useEffect(() => {
-    // 只回填未在编辑中的字段：防抖提交引发的 savedBaseUrl 变化不能覆盖正在输入的内容。
     if (baseUrlDirtyRef.current) return;
     setBaseUrlDraft(savedBaseUrl);
   }, [savedBaseUrl]);
 
-  // 换服务商时按配置里的 icon 重置草稿；提交成功后刷新回来的 connection 会和它一致。
   useEffect(() => {
     setIconDraft(connection?.icon ?? null);
   }, [connection?.icon, group?.provider]);
 
-  /**
-   * 图标只是展示偏好：先乐观写本地态，失败由草稿层通知并回滚，不打断正在做的编辑。
-   * 传 null 表示清除覆盖、回到目录默认图标，所以这个字段不能省略。
-   */
   const changeProviderIcon = useCallback(async (iconId: string | null): Promise<void> => {
     if (!group) return;
     const draft = settingsDraft.draft;
@@ -564,7 +537,6 @@ export function ProviderSettings({
     if (await flushEditorRef.current()) setActiveKey(key);
   };
 
-  // ── 模型开关（单个 toggle 与全选/批量启停共用；一批变更只发一次事务） ──
   const toggleModels = useCallback(async (catalogModels: CatalogModel[], enabled: boolean): Promise<void> => {
     if (!group || !catalog || !catalogModels.length || savingRef.current) return;
     const draft = settingsDraft.draft;
@@ -577,8 +549,6 @@ export function ProviderSettings({
         requiresApiKey: catalog.requiresApiKey,
         modelsRequiresApiKey: catalog.modelsRequiresApiKey
       })) : [];
-    // 开关直接提交，不先写入手动保存草稿，避免底栏短暂变成「未保存」。
-    // React 尚未刷新 disabled 时也要拒绝重复输入，不能把它排成另一笔配置事务。
     savingRef.current = true;
     setSaving(true);
     try {
@@ -599,7 +569,6 @@ export function ProviderSettings({
     await toggleModels([catalogModel], enabled);
   }, [toggleModels]);
 
-  // ── 连接默认格式：直接更新连接，保留各模型的单独覆盖 ──
   const changeApiFormat = useCallback(async (id: ConnectionApiFormat): Promise<boolean> => {
     const draft = settingsDraft.draft;
     if (!group || !draft) return false;
@@ -616,7 +585,6 @@ export function ProviderSettings({
     }
   }, [connection?.apiBackend, group, onNotify, settingsDraft]);
 
-  // ── 手动添加模型（目录滞后时的逃生通道） ──
   const [manualModelId, setManualModelId] = useState("");
   useEffect(() => { setManualModelId(""); }, [providerAlias]);
   const submitManualModel = useCallback(async (displayName?: string): Promise<boolean> => {
@@ -646,14 +614,12 @@ export function ProviderSettings({
     return added;
   }, [applyModelBatch, catalog, connection, group, manualModelId, onNotify]);
 
-  // ── 删除手动模型：只删配置项，不动服务商连接 ──
   const removeManualModel = useCallback(async (model: ModelChoice): Promise<void> => {
     if (!window.confirm(`确定要删除手动模型「${model.displayName}」吗？`)) return;
     const removed = await applyModelBatch([], [model.alias]);
     if (removed) onNotify(`已删除 ${model.displayName}`);
   }, [applyModelBatch, onNotify]);
 
-  // ── 模型元数据覆盖（sliders 弹窗）：能力/headers/profile 在同一个事务里落盘 ──
   const [profileTarget, setProfileTarget] = useState<{ providerAlias: string; model: ModelChoice }>();
   const saveModelOptions = useCallback(async (
     providerAlias: string,
@@ -672,7 +638,6 @@ export function ProviderSettings({
     const input = choiceUpsertInput(model, {
       supportsTools: options.tools,
       supportsThinking: options.reasoning,
-      // 空对象明确清空模型级 Header；undefined 在普通更新中表示保留。
       headers: options.headers,
       protocol: format?.protocol ?? connection?.protocol ?? catalog?.protocol,
       apiBackend: format?.apiBackend,
@@ -689,7 +654,6 @@ export function ProviderSettings({
       return { upserts: [{ ...input, modelProfile: profile }], removeAliases: [] };
     });
     if (result?.status !== "committed") throw new Error(result?.message ?? "模型选项保存失败，请重试。");
-    // 只退休本次保存前被测模型的结果；旧保存不能清掉切换后的新测试。
     if (eligibleOwner && testOwnerRef.current === eligibleOwner && testGenerationRef.current === eligibleOwner.generation) {
       testGenerationRef.current += 1;
       testOwnerRef.current = undefined;
@@ -715,7 +679,6 @@ export function ProviderSettings({
     finally { savingRef.current = false; setSaving(false); }
   }, [catalog?.label, group, models.length, onNotify, settingsDraft]);
 
-  // ── 启用服务商（未连接的 API 条目）：用种子模型建连接，密钥随后在表单里补 ──
   const enableProvider = useCallback(async (entryCatalog: ProviderCatalogItem): Promise<void> => {
     const seed = entryCatalog.models[0];
     if (!seed) return;
@@ -725,7 +688,6 @@ export function ProviderSettings({
         baseUrl: entryCatalog.baseUrl || undefined,
         requiresApiKey: entryCatalog.requiresApiKey,
         modelsRequiresApiKey: entryCatalog.modelsRequiresApiKey,
-        // 只有当前没有默认模型时才接管默认；已有默认时静默不动，避免打断进行中的会话。
         makeDefault: !defaultModelAlias
       })
     ]);
@@ -734,7 +696,6 @@ export function ProviderSettings({
     }
   }, [applyModelBatch, defaultModelAlias, refreshCatalog]);
 
-  // ── 自定义服务商创建对话框：只写 providers 段建空连接，模型随后在面板里补 ──
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string>();
@@ -744,11 +705,6 @@ export function ProviderSettings({
     setCreateDialogOpen(true);
   };
 
-  /**
-   * 提交创建：名称生成唯一别名（避开现有连接与内置目录别名，防后续连接同厂商时撞键），
-   * 密钥先暂存拿句柄，然后 saveModels 只带 customProviders 段。失败时释放句柄并保留
-   * 对话框，用户修正后重试。
-   */
   const createCustomProvider = useCallback(async (input: {
     displayName: string;
     baseUrl: string;
@@ -802,7 +758,6 @@ export function ProviderSettings({
     }
   }, [connectionInfos, creating, onNotify, projectId, settingsDraft]);
 
-  // ── 订阅登录 ──
   const loginViewKey = catalog?.loginProvider ? JSON.stringify([catalog.loginProvider, providerAlias]) : undefined;
   const loginViewKeyRef = useRef(loginViewKey);
   const [loginStage, setLoginStage] = useState<"idle" | "opening" | "waiting" | "submitted">("idle");
@@ -816,7 +771,6 @@ export function ProviderSettings({
   const onCancelLoginRef = useRef(onCancelLogin);
   useEffect(() => { onCancelLoginRef.current = onCancelLogin; }, [onCancelLogin]);
 
-  /** 放弃进行中的登录：换面板、关设置、卸载组件共用这一个清理路径。 */
   const resetLogin = useCallback((notifyCancel: boolean): void => {
     loginGenerationRef.current += 1;
     const request = loginRequestRef.current;
@@ -837,7 +791,6 @@ export function ProviderSettings({
   useLayoutEffect(() => {
     if (loginViewKeyRef.current === loginViewKey) return;
     loginViewKeyRef.current = loginViewKey;
-    // 只在新卡片提交后放弃旧登录，避免旧请求或输入先显示到另一家服务商。
     resetLogin(true);
   }, [loginViewKey, resetLogin]);
 
@@ -857,7 +810,6 @@ export function ProviderSettings({
         await settingsDraft.releaseCredential(result.handle);
         return;
       }
-      // 一次性登录凭据只随本次模型增量提交；失败不伪报连接成功。
       const alias = providerAliasFor(entryCatalog, entryCatalog.baseUrl);
       settingsDraft.addOauthCredentialHandle(result.handle);
       try {
@@ -879,7 +831,6 @@ export function ProviderSettings({
       onNotify(`连接成功 · ${entryCatalog.label}`);
     } catch (error) {
       if (generation !== loginGenerationRef.current) return;
-      // 一次性授权请求失败后主进程会清理 authRequestId；保留旧请求只会稳定报“授权会话不存在”。
       const message = error instanceof Error ? error.message : String(error);
       const canRetryPaste = request.method === "paste-code"
         && (message.includes("授权码格式不正确") || message.includes("state 校验失败"));
@@ -905,7 +856,6 @@ export function ProviderSettings({
       loginRequestRef.current = request;
       setLoginRequest(request);
       if (request.method === "browser-callback") {
-        // 本地回调由主进程等待；回调到达后自动换 token 和验证模型。
         void completeLoginRequest(entryCatalog, request);
       } else {
         setLoginStage("waiting");
@@ -926,7 +876,6 @@ export function ProviderSettings({
   }, [authorizationCode, completeLoginRequest, loginRequest]);
 
   const relogin = useCallback((entryCatalog: ProviderCatalogItem): void => {
-    // 已保存配置记录了 OAuth 来源；重新登录复用同一张卡片。
     if (!entryCatalog.loginProvider) {
       onNotify("该连接没有可用的登录方式。");
       return;
@@ -1144,7 +1093,6 @@ export function ProviderSettings({
   );
 }
 
-/** 订阅账号面板：未登录时是登录卡，登录后是账号状态 + 模型列表。 */
 function LoginProviderPanel({
   catalog,
   connection,
@@ -1290,7 +1238,6 @@ function LoginProviderPanel({
         {error ? <p className="login-error" role="alert">{error}</p> : null}
       </div>
 
-      {/* key：换服务商即重置面板内的搜索词与展开状态，避免上一家的过滤条件残留。 */}
       {group ? (
         <ModelsSection
           key={catalog.id}
@@ -1314,7 +1261,6 @@ function LoginProviderPanel({
   );
 }
 
-/** 已连接的服务商面板：凭据行 + 模型管理 + 危险区。 */
 function ConnectedProviderPanel({
   catalog,
   connection,
@@ -1374,7 +1320,6 @@ function ConnectedProviderPanel({
   testMenuOpen: boolean;
   manualModelId: string;
   usesOAuth: boolean;
-  /** 品牌图标草稿；null 表示默认图标。 */
   iconValue: string | null;
   onChangeIcon(iconId: string | null): Promise<void>;
   onApiKeyChange(value: string): void;
@@ -1423,8 +1368,6 @@ function ConnectedProviderPanel({
       connection?.baseUrl ?? catalog.baseUrl
     );
   const fieldPrefix = `provider-${group.provider.replace(/[^a-z0-9_-]/gi, "-")}`;
-  // 未被编辑过的已保存地址不提示版本路径问题：DeepSeek / Anthropic 等官方默认地址
-  // 本来就不带 /v1，照抄提示会一直吓唬用户。
   const showVersionHint = baseUrlNeedsVersionHint(baseUrlDraft) && baseUrlDraft.trim() !== savedBaseUrl;
   const connectionFields = (
     <div className="provider-connection-fields">
@@ -1525,7 +1468,6 @@ function ConnectedProviderPanel({
         </div>
       ) : (
         <div className="provider-rows">
-          {/* 自带品牌图标的服务商（DeepSeek 这类）不给选择入口：图标是它的品牌标识，不是偏好。 */}
           {hasBuiltInProviderIcon(catalog.id) ? null : (
             <div className="provider-row-item">
               <label className="provider-row-label" htmlFor={`${fieldPrefix}-icon`}>图标</label>
@@ -1583,7 +1525,6 @@ function ConnectedProviderPanel({
             </div> : null}
           </div>
 
-
         </div>
       )}
 
@@ -1621,12 +1562,6 @@ function ConnectedProviderPanel({
   );
 }
 
-/**
- * 测试连接入口（紧凑图标按钮）：按钮自身反映最近一次测试状态——空闲闪电、进行中
- * 转圈、成功绿勾、失败红叉，结果保留到下一次测试。多模型时点击展开可搜索的模型
- * 菜单，选定才发起测试；单一模型直接测，省一次点击。测试结果由面板独立成行展示，
- * 避免长错误挤占标题。
- */
 function TestConnectionButton({
   models,
   testing,
@@ -1647,7 +1582,6 @@ function TestConnectionButton({
   testConfiguration(model: ModelChoice): DesktopModelConfigurationInput | undefined;
 }): React.JSX.Element {
   const menuRef = useRef<HTMLDivElement>(null);
-  // 流动悬停：测试模型菜单按选择器自动注册。
   const testMenuRef = useRef<HTMLDivElement>(null);
   const testMenuHover = useFluidHoverItems(testMenuRef, ".provider-test-option");
   const [search, setSearch] = useState("");
@@ -1728,7 +1662,6 @@ function TestConnectionButton({
   );
 }
 
-/** 测试结果独立成行：成功带时长，失败直接给原因，长错误整体折行不撑破面板。 */
 function ConnectionTestResult({ result }: { result: DesktopModelConnectionTestResult }): React.JSX.Element {
   return (
     <p className={`connection-test-result${result.ok ? " is-ok" : " is-error"}`} role="status">
@@ -1739,7 +1672,6 @@ function ConnectionTestResult({ result }: { result: DesktopModelConnectionTestRe
   );
 }
 
-/** 模型选择、搜索与按需展开的手动添加；模型选项保持独立保存。 */
 function ModelsSection({
   models,
   enabledModels,
@@ -1786,10 +1718,6 @@ function ModelsSection({
   }, [manualOpen]);
   const choiceByModel = new Map(enabledModels.map((model) => [model.model, model] as const));
   const enabledChoiceByModel = new Map(enabledModels.filter((model) => model.showInPicker !== false).map((model) => [model.model, model] as const));
-  // 行序固定为目录顺序，不按启用状态重排：开关一个模型就把它从当前位置挪到列表另一头，
-  // 会让正在点的行从光标下跳走、滚动位置一起丢失，连续启用多个模型时每次都要重新找位置。
-  // mergeAvailableModels 已按同一规则产出顺序，这里直接沿用。
-  // 全选只作用于当前可见（搜索过滤后）的模型，大批量启用也在一次事务里完成。
   const allVisibleEnabled = models.length > 0 && models.every((model) => enabledChoiceByModel.has(model.id));
   const submitManual = async (): Promise<void> => {
     if (!manualModelId.trim() || adding || saving) return;
@@ -1817,8 +1745,6 @@ function ModelsSection({
         {models.map((model) => {
           const choice = choiceByModel.get(model.id);
           const enabled = enabledChoiceByModel.has(model.id);
-          // 行结构：左侧两段分层（名称行 / 徽标+ID 行），右侧操作区固定
-          // 同位（选项/删除/开关）；手动模型才有删除入口。
           return (
             <div className={`provider-model-row${enabled ? " is-enabled" : ""}`} key={model.id}>
               <div className="provider-model-copy">
@@ -1917,10 +1843,6 @@ function ModelsSection({
   );
 }
 
-/**
- * 自定义服务商创建对话框：名称 + 地址 + 可选密钥 + API 格式。提交只创建连接本身，
- * 不预选任何模型——模型在详情面板里获取或手动添加，避免把未验证的列表存成配置。
- */
 function CreateCustomProviderDialog({ apiFormatOptions: formatOptions, creating, error, onCancel, onSave }: {
   apiFormatOptions: ApiFormatOption[];
   creating: boolean;
@@ -2033,10 +1955,6 @@ function isValidHttpUrl(value: string): boolean {
   }
 }
 
-/**
- * 名称 → 服务商别名：中文名回退到端点主机名，并避开现有连接与内置目录占用的别名，
- * 防止之后连接同厂商官方端点时撞键。冲突时追加序号。
- */
 function uniqueProviderAlias(displayName: string, baseUrl: string, connections: DesktopModelConnection[]): string {
   const base = slugify(displayName) || hostnameSlug(baseUrl) || "provider";
   const reserved = new Set<string>([
@@ -2063,7 +1981,6 @@ function hostnameSlug(baseUrl: string): string {
   }
 }
 
-/** 模型设置直接展示参数；所有编辑仍在保存时一次提交。 */
 function ModelOptionsDialog({
   apiFormat,
   apiFormatOptions: formatOptions,
@@ -2074,7 +1991,6 @@ function ModelOptionsDialog({
 }: {
   apiFormat: ApiFormatId;
   apiFormatOptions: ApiFormatOption[];
-  /** 恢复推荐配置时使用目录能力。 */
   autoModel?: CatalogModel;
   target: { providerAlias: string; model: ModelChoice };
   onClose(): void;
@@ -2092,8 +2008,6 @@ function ModelOptionsDialog({
   const [formatOverride, setFormatOverride] = useState<ApiFormatId | "provider_default">(
     target.model.apiBackend === undefined ? "provider_default" : apiFormat
   );
-  // 能力的「自动」基准来自目录（目录候选默认都按支持工具处理）；开关初值取当前生效值
-  // （显式覆盖优先，否则沿用自动推导）。
   const autoCapabilities = {
     tools: true,
     reasoning: autoModel?.supportsThinking ?? false
@@ -2119,7 +2033,6 @@ function ModelOptionsDialog({
     || capabilities.tools !== autoCapabilities.tools
     || capabilities.reasoning !== autoCapabilities.reasoning;
 
-  /** 重置只回填表单；按保存后才落盘。 */
   const resetToDefault = (): void => {
     setDraft(modelProfileFieldDraftFrom(undefined));
     setCapabilities(autoCapabilities);
@@ -2246,7 +2159,6 @@ function ModelOptionsDialog({
               disabled={saving}
               onClick={(event) => {
                 resetToDefault();
-                // 重置后按钮会消失，把焦点交给保存，避免退回设置页背景。
                 event.currentTarget.form?.querySelector<HTMLButtonElement>("button[type='submit']")?.focus();
               }}
               type="button"
@@ -2260,7 +2172,6 @@ function ModelOptionsDialog({
   );
 }
 
-/** 能力开关仅展示功能名，推荐值由对话框统一恢复。 */
 function CapabilityOption({ detail, disabled, icon, label, onChange, value }: {
   detail: string;
   disabled?: boolean;
@@ -2295,7 +2206,6 @@ function headersTextFrom(headers: Record<string, string> | undefined): string {
   return JSON.stringify(headers, null, 2);
 }
 
-/** 对话框内的字符串缓冲：保留打了一半的输入（如中间态数字），提交时才解析。 */
 interface ModelProfileFieldDraft {
   contextWindow: string;
   maxInputTokens: string;
@@ -2454,15 +2364,6 @@ function parseProfileInteger(value: string): number | undefined {
   return Number.isInteger(parsed) && parsed > 0 ? parsed : undefined;
 }
 
-// ── 共享的投影与展示辅助 ──
-
-/**
- * 把目录模型投影成一次 upsert 输入；extra 覆盖地址、密钥、默认标记等连接级字段。
- *
- * 目录额度（contextWindow / maxInputTokens / maxOutputTokens / limits）不进设置事务：主进程写别名
- * 时只保留已有覆盖和用户填的 modelProfile，回传服务商声明值会让一个大额度（如 943,718 输出）
- * 撞入参上限并把整批「全选」拒掉。
- */
 function catalogModelUpsertInput(
   providerAlias: string,
   providerType: DesktopModelConfigurationInput["providerType"],
@@ -2492,11 +2393,6 @@ function catalogModelUpsertInput(
   };
 }
 
-/**
- * 以目录顺序为基准合并已配置模型与目录候选：实时目录优先，其次静态目录；只把目录里
- * 不存在的已配置模型（手动添加、已下线）附加在末尾。启用/停用不改变行序——否则每次
- * 开关模型都会重排，正在点击的行从光标下跳走，滚动位置也随之丢失。
- */
 function mergeAvailableModels(
   catalogModels: CatalogModel[],
   configuredModels: ModelChoice[],
@@ -2535,13 +2431,11 @@ function mergeAvailableModels(
   for (const model of configuredModels) {
     if (seen.has(model.model)) continue;
     seen.add(model.model);
-    // 目录里不存在的已配置模型是手动添加或已下线的：按手动模型展示，可单独删除。
     merged.push({ ...projectConfigured(model), isManual: true });
   }
   return merged;
 }
 
-/** Maps one live `ModelCatalogEntry` from the provider onto the picker's shape. */
 function catalogModelFromEntry(entry: DesktopModelCatalogResult["models"][number]): CatalogModel {
   return {
     id: entry.id,
@@ -2562,7 +2456,6 @@ function catalogModelFromEntry(entry: DesktopModelCatalogResult["models"][number
   };
 }
 
-/** Short status line for one connection, or null when nothing needs attention. */
 function connectionStatus(connection: DesktopModelConnection | undefined): { label: string; tone: "warn" | "error" } | null {
   if (!connection) return null;
   if (connection.authMode === "oauth-bearer") {
@@ -2584,7 +2477,6 @@ function oauthExpiryHint(expiresAt: number | undefined): string {
   return `已登录，访问令牌 ${String(Math.round(remainingMinutes / 60))} 小时后自动刷新。`;
 }
 
-/** URL 缺版本段（/v1 等）且路径很浅时提示：这是中转站 404 的最常见原因。 */
 function baseUrlNeedsVersionHint(url: string): boolean {
   const trimmed = url.trim();
   if (!trimmed || !/^https?:\/\//u.test(trimmed)) return false;
@@ -2597,7 +2489,6 @@ function baseUrlNeedsVersionHint(url: string): boolean {
   }
 }
 
-/** 供应商启停独立于模型选择，零模型连接也能保存状态。 */
 function ProviderToggle({ group }: { group: ConnectionGroup }): React.JSX.Element {
   const { draft, saveModels } = useSettingsDraft();
   const [saving, setSaving] = useState(false);
@@ -2616,14 +2507,12 @@ function ProviderToggle({ group }: { group: ConnectionGroup }): React.JSX.Elemen
       setSaving(false);
     }
   };
-  // 供应商状态独立保存，保存期间禁止重复切换。
   return <div className="provider-master-toggle">
     <button type="button" role="switch" aria-checked={enabled} aria-label={enabled ? "停用整个服务商" : "启用整个服务商"} disabled={saving || !draft} className={`settings-switch model-toggle${enabled ? " is-on" : ""}`} onClick={() => void toggle()}></button>
     {error ? <small role="alert">{error}</small> : null}
   </div>;
 }
 
-/** 获取失败留在模型区，重新获取时清除，不用会消失的通知承载错误。 */
 function CatalogFeedback(): React.JSX.Element | null {
   const error = useContext(CatalogErrorContext);
   return error ? <div className="provider-catalog-error" role="alert"><Icon name="warning" size={16} /><div><strong>无法获取模型列表</strong><p>{error}</p><small>已保存的模型配置未更改。检查连接设置后可重新获取。</small></div></div> : null;

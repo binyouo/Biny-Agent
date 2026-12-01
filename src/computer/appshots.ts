@@ -55,7 +55,6 @@ export class Appshots {
     this.forceRequested ||= force;
     this.rearmRequested = true;
     if (this.arming) return await this.arming;
-    // Publish the flight before work starts, and clear it before exposing the final result.
     this.arming = Promise.resolve().then(async () => {
       try {
         let attempted: string | undefined;
@@ -207,7 +206,6 @@ export class Appshots {
     const capture = this.pending.get(id);
     if (!capture || Date.now() - capture.at >= 300_000) { if (capture) this.discard(id, capture); throw new Error("appshot_capture_expired"); }
     const config = await this.store.load();
-    // Privacy reads yield; only the pending owner may transfer or clear bytes.
     if (this.pending.get(id) !== capture) throw new Error("appshot_capture_expired");
     if (this.closed || Date.now() - capture.at >= 300_000) { this.discard(id, capture); throw new Error("appshot_capture_expired"); }
     if (config.activity.sensitiveApplications.includes(capture.bundle)) { this.discard(id, capture); throw new Error("appshot_application_excluded"); }

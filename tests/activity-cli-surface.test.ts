@@ -1,4 +1,3 @@
-/** Activity 的公开 CLI 参数与命令结构须能从帮助文本直接发现。 */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import path from "node:path";

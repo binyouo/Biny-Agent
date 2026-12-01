@@ -1,4 +1,3 @@
-/** 真实子进程与 SQLite 验证备用截图协议；不访问用户屏幕，也不申请系统权限。 */
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -20,8 +19,6 @@ await testPermissionDenialBlocksCaptureAfterMonitorExit();
 await testBrowserPollAfterInputMonitorExit();
 
 async function testBrowserPollAfterInputMonitorExit(): Promise<void> {
-  // Given: 输入进程退出且原 session 已结束；When: 截图新建 session 后浏览器轮询首次写入失败；
-  // Then: 没有 session 时不创建访问事件，失败访问不进入去重键，重试才能写入访问和标题。
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-activity-browser-fallback-"));
   const inputMonitorPath = path.join(root, "activity-input-monitor");
   await writeFile(inputMonitorPath, `#!${process.execPath}\nimport { createInterface } from 'node:readline';\ncreateInterface({input:process.stdin}).on('line',line=>{const command=JSON.parse(line);if(command.type==='start'){console.log(JSON.stringify({type:'status',status:'running',screenRecordingGranted:true,accessibilityGranted:true}));console.log(JSON.stringify({type:'event',eventType:'scroll',occurredAt:new Date().toISOString(),application:'Arc',bundleId:'company.thebrowser.Browser'}));setTimeout(()=>process.exit(17),20)}if(command.type==='stop')process.exit(0)});\n`, { mode: 0o700 });
@@ -117,8 +114,6 @@ async function testPermissionDenialBlocksCaptureAfterMonitorExit(): Promise<void
 }
 
 async function testCaptureSurvivesInputMonitorExit(): Promise<void> {
-  // Given: 输入监听报告屏幕录制可用后异常退出；When: 心跳、锁屏和解锁发生；
-  // Then: 错误状态仍如实显示，截图独立继续，但锁屏/暂停期间绝不写入。
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-activity-monitor-exit-"));
   const inputMonitorPath = path.join(root, "activity-input-monitor");
   await writeFile(inputMonitorPath, `#!${process.execPath}\nimport { createInterface } from 'node:readline';\ncreateInterface({input:process.stdin}).on('line',line=>{const command=JSON.parse(line);if(command.type==='start'){console.log(JSON.stringify({type:'status',status:'running',screenRecordingGranted:true,accessibilityGranted:true}));setTimeout(()=>process.exit(17),20)}if(command.type==='stop')process.exit(0)});\n`, { mode: 0o700 });
@@ -192,8 +187,6 @@ async function testCaptureSurvivesInputMonitorExit(): Promise<void> {
 }
 
 async function testMissingOcrBinaryKeepsCadence(): Promise<void> {
-  // Given: OCR 可执行文件暂缺；When: 已保存帧达到 N 后恢复可执行文件；
-  // Then: 下一张保存帧立即补做 OCR，不把未运行的 OCR 当成一次完成。
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-activity-ocr-missing-"));
   const inputMonitorPath = path.join(root, "activity-input-monitor");
   await writeFile(inputMonitorPath, `#!${process.execPath}\nimport { createInterface } from 'node:readline';\ncreateInterface({input:process.stdin}).on('line',line=>{const command=JSON.parse(line);if(command.type==='stop')process.exit(0);if(command.type==='start')console.log(JSON.stringify({type:'status',status:'running',screenRecordingGranted:true,accessibilityGranted:true}));});\n`, {mode:0o700});
@@ -228,7 +221,6 @@ async function testMissingOcrBinaryKeepsCadence(): Promise<void> {
     for (let expected=1;expected<=2;expected++) {
       await captureUntilSaved(expected);
     }
-    // 落盘不代表 OCR 已结束；先观察缺失程序的失败反馈，再恢复二进制。
     await waitFor(async () => service.snapshot().error === "Activity OCR 识别失败");
     assert.equal(snapshots(), 2);
     assert.equal(database.prepare("SELECT COUNT(*) AS n FROM activity_ocr_frames").get()!.n,0);
@@ -244,8 +236,6 @@ async function testMissingOcrBinaryKeepsCadence(): Promise<void> {
 }
 
 async function testFailedSnapshotDoesNotAdvanceOcrCadence(): Promise<void> {
-  // Given: 首次截图的数据库插入失败；When: 后续两次截图成功；
-  // Then: 第 2 张已保存截图才触发 OCR，失败帧不进入计数。
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-activity-ocr-cadence-"));
   const inputMonitorPath = path.join(root, "activity-input-monitor");
   await writeFile(inputMonitorPath, `#!${process.execPath}\nimport { createInterface } from 'node:readline';\ncreateInterface({input:process.stdin}).on('line',line=>{const command=JSON.parse(line);if(command.type==='stop')process.exit(0);if(command.type==='start')console.log(JSON.stringify({type:'status',status:'running',screenRecordingGranted:true,accessibilityGranted:true}));});\n`, { mode: 0o700 });
@@ -274,8 +264,6 @@ async function testFailedSnapshotDoesNotAdvanceOcrCadence(): Promise<void> {
     await waitFor(async () => service.snapshot().state === "error");
     assert.equal(snapshots().length, 0);
     database.exec("DROP TRIGGER fail_capture");
-    // debounce 从 capture 真正开始计时；满载时回调执行可能晚于上面记录的时刻。
-    // 持续模拟 heartbeat，直到观察到持久化结果，避免唯一一次触发恰好落在 debounce 内。
     const captureUntilSaved = async (count: number): Promise<void> => {
       await waitFor(async () => {
         if (snapshots().length >= count) return true;
@@ -351,7 +339,6 @@ createInterface({input:process.stdin}).on('line', line => {
   }
 }
 
-// 主进程收到输入事件后调用独立截图 daemon 与 OCR，落入同一真实 SQLite。
 {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-activity-native-stack-"));
   const input = path.join(root, "activity-input-monitor");
@@ -416,7 +403,6 @@ const timer=setInterval(()=>{if(existsSync(${JSON.stringify(path.join(root,'ocr-
   } finally { await service.stop(); await store.close(); await rm(root, {recursive:true, force:true}); }
 }
 
-// 切换应用和锁屏必须先落盘上一段按键，不能合并跨应用输入或在锁屏后新建 session。
 {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-activity-key-boundary-"));
   const input = path.join(root, "activity-input-monitor");
@@ -454,7 +440,6 @@ async function waitFor(predicate: () => Promise<boolean>): Promise<void> {
   assert.fail("备用截图协议未到达预期状态");
 }
 
-// 原生二进制缺失时 capture 可降级，随后停止不能等待一个永远不会发出 exit 的 spawn。
 {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-activity-missing-native-"));
   const native = new ActivityNativeClient(root, root);
@@ -468,7 +453,6 @@ async function waitFor(predicate: () => Promise<boolean>): Promise<void> {
   } finally { clearTimeout(timeout); await rm(root, {recursive:true, force:true}); }
 }
 
-// 连续输入不等待 typing pause：第 40 个键立刻成为一条持久事件。
 {
  const root=await mkdtemp(path.join(os.tmpdir(),'biny-key-batch-'));
  const input=path.join(root,'input');

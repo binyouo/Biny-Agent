@@ -1,4 +1,3 @@
-/** 生成错误行：默认收起成一行，箭头或点击文字展开；展开后点文字不收起，便于选中复制。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

@@ -1,4 +1,3 @@
-/** Provider-reported cache misses must survive SDK usage normalization unchanged. */
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { LanguageModelV4 } from "@ai-sdk/provider";
@@ -32,7 +31,6 @@ const expectedUsage = {
 function sse(usage: Record<string, unknown> | undefined, tool = false): Response {
   const chunks = [
     { choices: [{ index: 0, delta: { content: "Done." }, finish_reason: null }] },
-    // A preceding cumulative snapshot must not be added to the final usage.
     { choices: [], usage: usage && { ...usage, prompt_cache_miss_tokens: 7 } },
     ...(tool ? [{ choices: [{ index: 0, delta: { tool_calls: [{
       index: 0, id: "inspect-1", type: "function", function: { name: "inspect", arguments: "{}" }

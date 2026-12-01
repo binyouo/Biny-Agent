@@ -1,10 +1,3 @@
-/**
- * Session 存储定位模块。
- *
- * 全局项目 session 目录以及全局按项目隔离的运行目录的创建、平铺存放的 session
- * 文件路径、latest 解析和 session id 前缀匹配都在这里处理。命令层只需要给出 workspace
- * 和可选 session 参数，不必关心文件布局。
- */
 import { randomBytes } from "node:crypto";
 import { chmodSync, constants, lstatSync, mkdirSync, promises as fs, readdirSync, realpathSync, type Stats } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
@@ -14,7 +7,6 @@ import { sameSessionFingerprint } from "./parseCache.js";
 
 const sessionMetadataConcurrency = 8;
 
-/** 心跳使用保留身份，不按消息正文或标题隐藏聊天。 */
 export function isHeartbeatSessionId(sessionId: string): boolean {
   return /^heartbeat-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(sessionId);
 }
@@ -40,7 +32,6 @@ interface SessionFileEntry {
   stat: Stats;
 }
 
-/** Only resolution-confirmed absence, never an I/O or identity-check failure. */
 export class SessionNotFoundError extends Error {
   override readonly name = "SessionNotFoundError";
 }
@@ -51,13 +42,10 @@ export interface SessionDeleteHooks {
 }
 
 export function agentDir(workspaceRoot: string): string {
-  // 运行时状态按工作区隔离，但统一放在全局根目录，避免普通启动污染项目目录。
   return workspaceAgentDir(workspaceRoot);
 }
 
 export async function ensureAgentDirs(workspaceRoot: string): Promise<void> {
-  // Parent-directory symlinks would make a seemingly local session write escape
-  // the persistence root even when the final file itself uses O_NOFOLLOW.
   const workspacePath = path.resolve(workspaceRoot);
   const canonicalWorkspace = await fs.realpath(workspacePath);
   const configuredGlobal = path.resolve(globalAgentDir());
@@ -83,7 +71,6 @@ export async function ensureAgentDirs(workspaceRoot: string): Promise<void> {
 }
 
 export function sessionFilePath(workspaceRoot: string, sessionId: string): string {
-  // sessionId 不带扩展名，落盘时统一追加 .jsonl。
   if (
     !sessionId
     || sessionId === "."
@@ -123,7 +110,6 @@ function findSessionPathsByNameSync(directory: string, fileName: string): string
 }
 
 function sessionFileCandidatePath(workspaceRoot: string, sessionId: string): string {
-  // 新布局是平铺：session 文件直接落在项目 session 目录下，不再按 YYYY/MM/DD 分层。
   return path.join(projectSessionsDir(workspaceRoot), `${sessionId}.jsonl`);
 }
 
@@ -132,23 +118,19 @@ export function sessionIdFromFile(filePath: string): string {
 }
 
 export async function listSessionFiles(workspaceRoot: string): Promise<string[]> {
-  // 只列出 JSONL session，避免 logs 或临时文件混进恢复列表。
   const location = await resolveSessionStorage(workspaceRoot);
   return (await listSessionFileEntries(location)).map((entry) => entry.fileName);
 }
 
-/** 返回经项目目录与文件绑定检查的会话路径，供批量修复避免逐项重新定位工作区。 */
 export async function listSessionFilePaths(workspaceRoot: string): Promise<string[]> {
   const location = await resolveSessionStorage(workspaceRoot);
   return (await listSessionFileEntries(location)).map((entry) => entry.filePath);
 }
 
-/** 按当前文件身份校验派生摘要，未变化的会话无需打开正文。 */
 export async function listSessionFileSnapshots(workspaceRoot: string): Promise<SessionFileEntry[]> {
   return await listSessionFileEntries(await resolveSessionStorage(workspaceRoot), true);
 }
 
-/** 枚举全局 session 分区，供每日工作日志补写漏掉的聊天回合。 */
 export async function listAllSessionFiles(agentDir?: string, signal?: AbortSignal): Promise<string[]> {
   signal?.throwIfAborted();
   const root = path.join(path.resolve(agentDir ?? globalAgentDir()), "sessions");
@@ -160,7 +142,6 @@ export async function resolveSessionFile(workspaceRoot: string, session: string 
   return await resolveSessionFileAt(location, session);
 }
 
-/** 历史读取仍校验文件绑定；读取期间变化的文件不能发布成完整缓存。 */
 export async function readSessionFileOrCached<T>(
   workspaceRoot: string,
   session: string | undefined,
@@ -202,8 +183,6 @@ export async function createSessionFile(
     const stat = await assertSessionBinding(location, targetPath, handle);
     identity = { dev: stat.dev, ino: stat.ino };
     await handle.chmod(0o600);
-    // Reserve the new identity before associated metadata is committed, but do not
-    // expose conversation contents until that commit succeeds.
     await options.beforeWrite?.();
     await handle.writeFile(bytes);
     await handle.sync();
@@ -255,7 +234,6 @@ export async function deleteSessionFile(
 }
 
 async function resolveSessionFileAt(location: SessionStorageLocation, session: string | undefined): Promise<string> {
-  // resume 不传参数，或输入 latest/lates/lat 这类前缀时，都读取最近修改的 session。
   if (!session || isLatestAlias(session)) {
     return await latestSessionFile(location);
   }
@@ -276,7 +254,6 @@ async function resolveSessionFileAt(location: SessionStorageLocation, session: s
 
   const sessions = await listSessionFileEntries(location);
   const prefixMatches = sessions.filter((entry) => entry.fileName.startsWith(session));
-  // 支持用 session id 前缀恢复，减少复制完整文件名的成本；如果前缀不唯一就明确报错。
   if (prefixMatches.length === 1) {
     const match = prefixMatches[0];
     if (!match) throw new SessionNotFoundError(`Session not found: ${session}`);
@@ -291,7 +268,6 @@ async function resolveSessionFileAt(location: SessionStorageLocation, session: s
 }
 
 async function latestSessionFile(location: SessionStorageLocation): Promise<string> {
-  // latest 基于修改时间而不是文件名，能覆盖恢复后继续追加的旧 session。
   const sessions = (await listSessionFileEntries(location))
     .filter(session => !isHeartbeatSessionId(sessionIdFromFile(session.fileName)));
   if (!sessions.length) throw new Error("No sessions found for the current project.");
@@ -313,13 +289,10 @@ async function latestSessionFile(location: SessionStorageLocation): Promise<stri
           await handle.close();
         }
         stats[index] = stat.size > 0 ? { fileName: session.fileName, filePath, mtimeMs: stat.mtimeMs } : undefined;
-      } catch {
-        // 列出后被并发删除或替换的文件直接跳过，不能让一个文件拖垮整个 latest 解析。
-      }
+      } catch {}
     }
   });
   await Promise.all(workers);
-  // 按 mtime 判断 latest，避免同一秒创建多个 session 时文件名排序不准确。
   const nonEmpty = stats.filter((entry): entry is NonNullable<typeof entry> => entry !== undefined);
   nonEmpty.sort((a, b) => a.mtimeMs - b.mtimeMs || a.fileName.localeCompare(b.fileName));
   const latest = nonEmpty.at(-1);
@@ -328,7 +301,6 @@ async function latestSessionFile(location: SessionStorageLocation): Promise<stri
 }
 
 function isLatestAlias(session: string): boolean {
-  // 允许 lat/lates/latest 这类前缀，兼顾命令行输入效率和可读性。
   return "latest".startsWith(session) && session.length >= 3;
 }
 
@@ -474,7 +446,6 @@ async function listSessionFileEntries(location: SessionStorageLocation, validate
   const failures: Array<{ error: unknown } | undefined> = new Array(entries.length);
   let nextIndex = 0;
   let failed = false;
-  // 平铺会话文件有界并发读取，不枚举历史子目录。
   await Promise.all(Array.from({ length: Math.min(sessionMetadataConcurrency, entries.length) }, async () => {
     while (!failed && nextIndex < entries.length) {
       const index = nextIndex++;
@@ -492,7 +463,6 @@ async function listSessionFileEntries(location: SessionStorageLocation, validate
       }
     }
   }));
-  // 等待已开始的读取结束，并按原遍历顺序报告错误，而非按完成顺序。
   if (failed) throw failures.find((failure) => failure !== undefined)!.error;
   const safeFiles = filesByEntry.flat();
   await assertSessionStorage(location);
@@ -560,7 +530,6 @@ async function existingSessionFileAt(location: SessionStorageLocation, filePath:
     canonicalFile = await fs.realpath(filePath);
   } catch (error) {
     if (hasErrorCode(error, "ENOENT")) {
-      // realpath 的 ENOENT 也可能来自失效链接，只忽略确已删除的目录项。
       try {
         await fs.lstat(filePath);
       } catch (statError) {
@@ -714,8 +683,6 @@ async function preserveUnexpectedTombstone(
     await assertSessionStorage(location);
     return true;
   } catch {
-    // Never overwrite a path that appeared after the tombstone move. The
-    // unpredictable tombstone remains as the recovery artifact in every case.
     return false;
   }
 }

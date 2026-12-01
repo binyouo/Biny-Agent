@@ -32,7 +32,6 @@ class RuntimeCacheLockTests(unittest.IsolatedAsyncioTestCase):
                 task.cancel()
                 with self.assertRaises(asyncio.CancelledError):
                     await task
-                # A separate file description proves the OS lock was released.
                 with (root / "lock").open("a+") as probe:
                     fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
                     fcntl.flock(probe, fcntl.LOCK_UN)
@@ -109,8 +108,6 @@ print("exited", flush=True)
                             self.fail("waiter did not attempt the lock within 10 seconds")
                         time.sleep(.01)
                     if cancel:
-                        # The owner remains locked through process exit. A blocked
-                        # executor thread would keep asyncio.run alive here.
                         output, errors = child.communicate(timeout=3)
                         self.assertIn("cancelled", output)
                         self.assertNotIn("entered", output)

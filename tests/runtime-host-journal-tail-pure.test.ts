@@ -5,7 +5,6 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Product files are read as text only. All evaluated journal I/O is synthetic.
 function source(file: string): ts.SourceFile {
   return ts.createSourceFile(file, readFileSync(new URL(`../src/runtime/host/${file}`, import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
 }
@@ -18,8 +17,6 @@ function declaration(ast: ts.SourceFile, name: string): ts.Statement {
 const journalSource = source("journal.ts"), protocolSource = source("protocol.ts");
 const owner = declaration(journalSource, "RuntimeHostEventJournal");
 assert.ok(ts.isClassDeclaration(owner));
-// Native strip mode cannot erase constructor parameter properties. Keep every
-// actual field and method, and supply those two inert parameters explicitly.
 const members = owner.members.filter(member => !ts.isConstructorDeclaration(member)).map(member => member.getText(journalSource));
 const selected = [
   ...["journalFailureMessage", "previewKey", "widgetArgs"].map(name => declaration(journalSource, name).getText(journalSource)),

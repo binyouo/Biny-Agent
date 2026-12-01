@@ -44,8 +44,6 @@ async function fixture(t: TestContext, delayWriteAccess = false) {
   const history: string[] = [];
   const addToHistory = app["editor"].addToHistory.bind(app["editor"]);
   t.mock.method(app["editor"], "addToHistory", (value: string) => { history.push(value); addToHistory(value); });
-  // Exercise the actual editor and TUI steer path, without starting the TUI,
-  // runtime host, socket, clipboard, provider or a real terminal.
   const getSnapshot = () => ({ info: { sessionId: "session", sessionFile: "session.jsonl" }, state: { kind: "idle" } });
   const queue = async (input: string, attachments: AgentAttachment[]) => {
     calls.push({ input, attachments });
@@ -69,8 +67,6 @@ async function fixture(t: TestContext, delayWriteAccess = false) {
     });
   app["runtime"] = runtime;
   t.after(async () => {
-    // Successful admissions persist history asynchronously; keep all of it in
-    // this fixture's temporary directory and drain it before removing the root.
     if (history.length) {
       const deadline = Date.now() + 5_000;
       while ((await loadInputHistory(root)).length < history.length) {
@@ -152,7 +148,6 @@ async function fixture(t: TestContext, delayWriteAccess = false) {
     assert.deepEqual(history, [], "a rejected steer must not enter history");
     assert.ok(app.tuiState.transcript.committed.some((item) => item.kind === "error" && item.content === "steer rejected"));
   });
-
 
   test(`Host: repeated steer cannot queue the same pending input twice`, { timeout: 5_000 }, async (t) => {
     const { app, editor, admission, started, calls } = await fixture(t);
@@ -270,7 +265,6 @@ test("write-access rejection restores input before showing a writer conflict", {
   app["setPendingAttachments"]([image("original.png")]);
   const conflict = new SessionWriterConflictError("session", 123, "cli");
   const shown: SessionWriterConflictError[] = [];
-  // Keep the boundary test independent of stored-session reading and overlays.
   app["showSessionWriterConflict"] = async (error) => { shown.push(error as SessionWriterConflictError); };
   const steering = app["steerCurrentInput"]();
   editor.setText("newer 👩🏽‍💻");
@@ -304,7 +298,6 @@ test("short multiline paste, Unicode editing and ordinary Enter remain unchanged
   assert.deepEqual(submissions, ["first\n中文    caf", longPaste]);
   assert.equal(editor.getExpandedText(), "");
 });
-
 
 for (const undoStack of [undefined, null, {}, { clear: "changed API" }]) {
   test("an unsupported editor undo contract preserves the draft without dispatch", { timeout: 5_000 }, async (t) => {

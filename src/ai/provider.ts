@@ -1,9 +1,3 @@
-/**
- * Provider 定义注册表。
- *
- * 内置定义、插件定义和用户配置分别提供默认值、扩展行为与实例覆盖。注册表不保存凭据，
- * 未注册的自定义类型按 OpenAI 兼容服务处理，并要求配置显式提供 baseUrl。
- */
 import type { ModelProvider, ProviderConfig } from "../config/schema.js";
 import { builtinProviderModels } from "./builtinModels.js";
 import { primaryAccessPath } from "./providerAccess.js";
@@ -48,10 +42,6 @@ export class ProviderDefinitionRegistry {
   }
 }
 
-/**
- * 内置 provider 只保留主流厂商与访问路径；其余服务商一律走 `openai-compatible`
- * 自定义端点，不再为长尾厂商维护内置定义。
- */
 const definitions: ProviderDefinition[] = [
   definition("acp", undefined, undefined, { requiresApiKey: false, modelDefaults: { capabilities: { tools: true, streaming: true } } }),
   definition("anthropic", accessBaseUrl("anthropic"), "ANTHROPIC_API_KEY", { protocol: "anthropic", api: "anthropic_messages", reasoningProtocol: "anthropic", modelDefaults: reasoningProviderDefaults() }),
@@ -88,23 +78,17 @@ export function createBuiltinProviderRegistry(): ProviderDefinitionRegistry {
 
 const defaultRegistry = createBuiltinProviderRegistry();
 
-/** 旧类型名先折叠到规范类型；未注册的类型按 OpenAI 兼容处理。 */
 export function providerDefinition(type: ModelProvider, registry: ProviderDefinitionRegistry = defaultRegistry): ProviderDefinition {
   const canonical = canonicalProviderType(type);
   return registry.get(canonical)?.definition ?? definition(canonical, undefined, undefined);
 }
 
-/** 内置类型的默认端点取自主入口，不在定义里另写一份。 */
 function accessBaseUrl(type: string): string {
   const baseUrl = primaryAccessPath(type)?.baseUrl;
   if (!baseUrl) throw new Error(`Built-in provider ${type} has no primary access path.`);
   return baseUrl;
 }
 
-/**
- * 连接级请求格式：显式 apiBackend 优先；显式 protocol 与类型默认格式冲突时改用该协议的默认格式；
- * 都没有时用类型默认值。对话路由与连接级协议都从这里取值。
- */
 export function providerApiBackend(config: ProviderConfig, provider: ProviderDefinition): ProviderDefinition["api"] {
   if (config.apiBackend) return config.apiBackend;
   if (config.protocol === "anthropic") return "anthropic_messages";
@@ -112,10 +96,6 @@ export function providerApiBackend(config: ProviderConfig, provider: ProviderDef
   return provider.api;
 }
 
-/**
- * 连接级协议（鉴权头与模型列表端点）：与 resolveProviderRequestRoute 不带模型时的结果一致，
- * 连接显式设置的 apiBackend 优先于 protocol 与类型默认值。
- */
 export function providerProtocol(config: ProviderConfig, provider: ProviderDefinition): ProviderDefinition["protocol"] {
   const apiBackend = providerApiBackend(config, provider);
   if (apiBackend === "anthropic_messages") return "anthropic";

@@ -1,4 +1,3 @@
-/** Persisted TUI input history under the canonical local agent directory. */
 import { constants, promises as fs } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
@@ -32,7 +31,6 @@ export async function loadInputHistory(workspaceRoot: string): Promise<string[]>
       .split("\n")
       .filter(Boolean)
       .flatMap((line): string[] => {
-        // A damaged record must not hide healthy history before or after it.
         try {
           const item: unknown = JSON.parse(line);
           if (typeof item !== "object" || item === null || Array.isArray(item)) return [];
@@ -59,7 +57,6 @@ export async function appendInputHistory(workspaceRoot: string, input: string): 
   try {
     await handle.chmod(0o600);
     await assertHistoryBinding(location, handle);
-    // Delimit an unterminated tail without rewriting or discarding existing bytes.
     await handle.writeFile(`\n${JSON.stringify({ createdAt: new Date().toISOString(), input: value })}\n`, "utf8");
     await assertHistoryBinding(location, handle);
   } finally {

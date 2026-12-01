@@ -1,4 +1,3 @@
-/** 设置窗口内共享 Activity 运行态，避免切换设置页时重复读取并清空已展示状态。 */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { ActivityRuntimeSnapshot } from "../../../../../activity/types.js";
 import type { ActivityPermissionStatus } from "../../../../../activity/httpServer.js";
@@ -31,7 +30,6 @@ export function ActivityRuntimeProvider({ active, children }: { active: boolean;
   }, [updateRuntime]);
   const refresh = useCallback(async () => await readRuntime(true), [readRuntime]);
   const refreshPermissions = useCallback(async (): Promise<ActivityPermissionStatus> => {
-    // 系统读取失败时清掉旧授权显示；旧快照不能证明当前仍已授权。
     const request = ++permissionRequest.current;
     try {
       const next = await window.biny.activityPermissions();
@@ -72,7 +70,6 @@ export function ActivityRuntimeProvider({ active, children }: { active: boolean;
   return <ActivityRuntimeContext.Provider value={value}>{children}</ActivityRuntimeContext.Provider>;
 }
 
-// 这个 hook 与 provider 共享同一个 context；拆成多个文件只为规避 Fast Refresh 检查会增加设置层的间接关系。
 // eslint-disable-next-line react-refresh/only-export-components
 export function useActivityRuntime(): ActivityRuntimeContextValue {
   const value = useContext(ActivityRuntimeContext);

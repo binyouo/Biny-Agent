@@ -1,4 +1,3 @@
-/** 真实输入子进程和 SQLite 验证解锁只重置画面基线，下一次周期触发才截图。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -54,7 +53,6 @@ for (const source of ["input", "electron"] as const) {
         "Electron power events without activity must not create a session");
     }
     assert.equal(service.snapshot().screenLocked, false);
-    // 解锁事件已完成入库；让零延迟防抖计时器有机会运行，以观察是否意外发起截图。
     await new Promise<void>(resolve => setTimeout(resolve, 25));
     assert.equal(captures, 0, `${source} unlock must not schedule an immediate capture`);
     assert.equal(database.prepare("SELECT COUNT(*) AS n FROM activity_snapshots").get()!.n, 0);

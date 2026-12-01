@@ -1,4 +1,3 @@
-/** 删除会话不能被仍在读取旧 JSONL 的历史检索重新收录。 */
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";

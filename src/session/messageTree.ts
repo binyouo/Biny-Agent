@@ -1,9 +1,3 @@
-/**
- * 会话消息树的纯数据投影。
- *
- * 这里刻意不依赖文件系统、Node API 或回放实现，renderer 也能复用同一套活动版本规则。
- * 持久化回放负责把它接到模型消息上，时间线只使用消息 ID 和事件归属。
- */
 import type { AgentMessage } from "../agent/core/types.js";
 import type { SessionEvent } from "./recorder.js";
 
@@ -22,7 +16,6 @@ export interface SessionMessageReference {
   slotId?: string;
 }
 
-/** metadata 更新是追加事实，不复制消息正文；恢复时只合并属于该消息的补丁。 */
 export function sessionMessageMetadata(events: readonly SessionEvent[], messageId: string): Record<string, unknown> {
   let exists = false;
   let metadata: Record<string, unknown> = {};
@@ -38,7 +31,6 @@ export function sessionMessageMetadata(events: readonly SessionEvent[], messageI
   return metadata;
 }
 
-/** 一次扫描只投影本次需要的消息；结果属于调用方，不缓存可原地追加的事件数组。 */
 export function sessionMessageMetadataForIds(
   events: readonly SessionEvent[],
   messageIds: ReadonlySet<string>
@@ -48,7 +40,6 @@ export function sessionMessageMetadataForIds(
   for (const event of events) {
     if (event.type === "message_metadata") {
       const previous = metadataById.get(event.messageId);
-      // 首条真实消息之前的补丁无效，重复消息也不能重置已合并的 metadata。
       if (previous !== undefined) metadataById.set(event.messageId, mergeMessageMetadata(previous, event.metadata));
     } else if ((event.type === "user_message" || event.type === "agent_message" || event.type === "assistant_message")
       && !("auditOnly" in event && event.auditOnly) && event.messageId !== undefined
@@ -62,14 +53,12 @@ export function sessionMessageMetadataForIds(
 function mergeMessageMetadata(previous: Record<string, unknown>, patch: Record<string, unknown>): Record<string, unknown> {
   const previousUsage = previous.usage;
   const metadata = { ...previous, ...patch };
-  // usage 只合并自身一层；其他嵌套字段由新补丁整体替换。
   if (previousUsage || patch.usage) {
     metadata.usage = { ...Object(previousUsage || {}), ...Object(patch.usage || {}) };
   }
   return metadata;
 }
 
-/** 模型消息保留父子关系；未提交模型消息的审计事件由时间线展示。 */
 export function sessionMessageTree(events: readonly SessionEvent[]): SessionMessageNode[] {
   return events.flatMap((event, eventIndex): SessionMessageNode[] => {
     if (event.type === "user_message" && !event.auditOnly) {
@@ -96,7 +85,6 @@ export function sessionMessageTree(events: readonly SessionEvent[]): SessionMess
   });
 }
 
-/** 取得当前消息树的活动路径，版本切换标记优先于事件顺序。 */
 export function activeSessionMessageIds(
   events: readonly SessionEvent[],
   nodes: readonly SessionMessageNode[] = sessionMessageTree(events)
@@ -119,7 +107,6 @@ export function activeSessionMessageIds(
     }
     return path;
   };
-  // 普通对话只需从末节点走一次；版本选择按祖先累计命中数，避免每个节点重建整条路径。
   if (!selectedSlots.size) return pathFor(nodes[nodes.length - 1]!);
   const selected = [...selectedSlots].every(([slotId, id]) => (byId.get(id)?.slotId ?? id) === slotId)
     ? compatibleSessionSelections(nodes, byId, [...selectedSlots.values()])
@@ -138,7 +125,6 @@ export function activeSessionMessageIds(
     let count = current ? counts.get(current.id) ?? 0 : 0;
     const cycleStart = current ? positions.get(current.id) : undefined;
     if (cycleStart !== undefined) {
-      // 损坏或外部导入的环仍沿用有限路径语义；环内每个节点可达同一组选择。
       const cycle = trail.splice(cycleStart);
       count = cycle.reduce((sum, item) => sum + Number(selected.has(item.id)), 0);
       for (const item of cycle) counts.set(item.id, count);
@@ -154,7 +140,6 @@ export function activeSessionMessageIds(
   return pathFor(leaf);
 }
 
-/** Resolve valid-tree choices by recency; retain historical fallback for malformed graphs. */
 function compatibleSessionSelections(
   nodes: readonly SessionMessageNode[],
   byId: ReadonlyMap<string, SessionMessageNode>,
@@ -185,15 +170,11 @@ function compatibleSessionSelections(
       for (const child of children.get(id) ?? []) stack.push({ id: child, leaving: false });
     }
   }
-  // A parent graph component without a root contains a cycle. Keep the existing
-  // finite-path / conflicting-selection fallback for these damaged histories.
   if (starts.size !== byId.size) return all;
   const ancestorOf = (ancestor: string, descendant: string): boolean =>
     starts.get(ancestor)! <= starts.get(descendant)! && starts.get(descendant)! < ends.get(ancestor)!;
   const selected = new Set<string>();
   let deepest: string | undefined;
-  // Map order is the time of each slot's latest choice. Newer explicit intent
-  // wins; older choices on another branch remain stored, but do not constrain it.
   for (let index = choices.length - 1; index >= 0; index -= 1) {
     const id = choices[index]!;
     if (deepest === undefined || ancestorOf(deepest, id)) {
@@ -204,7 +185,6 @@ function compatibleSessionSelections(
   return selected;
 }
 
-/** 保留活动消息对应的工具、终态和扁平投影，避免旧版本在回放时重新出现。 */
 export function activeSessionEventsForPath(events: readonly SessionEvent[]): SessionEvent[] {
   const recordedEvents = [...events];
   const nodes = sessionMessageTree(recordedEvents);
@@ -223,8 +203,6 @@ export function activeSessionEventsForPath(events: readonly SessionEvent[]): Ses
       return event.messageId === undefined || activeIds.has(event.messageId);
     }
     if ((event.type === "assistant_message" || event.type === "message_metadata") && event.messageId !== undefined) {
-      // 尚未提交的回答审计可能还没有对应的 agent_message 节点；
-      // 这类事件不参与版本筛选，不能因为带了 messageId 就被误删。
       return !messageTreeIds.has(event.messageId) || activeIds.has(event.messageId);
     }
     if (event.runtime?.runId !== undefined && activeRuns.size > 0) {

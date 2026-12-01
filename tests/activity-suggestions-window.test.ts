@@ -10,8 +10,6 @@ import { startActivityHttpServer } from "../src/activity/httpServer.js";
 import { defaultActivitySettings } from "../src/activity/settings.js";
 import { ActivityStore } from "../src/activity/store.js";
 
-// Given: 最近 72 小时内有一条已分析会话，其后出现超过旧查询上限的待分析会话。
-// When: 从真实 REST 入口请求新对话建议。Then: 已分析会话仍进入模型材料并产生建议。
 const root = await mkdtemp(path.join(os.tmpdir(), "biny-activity-suggestion-window-"));
 const store = new ActivityStore();
 try {

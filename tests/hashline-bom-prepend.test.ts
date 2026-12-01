@@ -1,4 +1,3 @@
-/** A prepend must not relocate the existing UTF-8 file signature into the body. */
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";

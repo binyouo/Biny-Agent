@@ -153,7 +153,6 @@ function testMemoryExtractionProtocol(): void {
   assert.equal(parseMemoryOperations(JSON.stringify(Array.from({ length: 20 }, (_, index) => `fact ${index}`))).length, 20);
 }
 
-/** 分页：offset/limit 切片 + total 为分页前计数，页间不重复不遗漏。 */
 async function testListEntriesPagination(): Promise<void> {
   await withIsolatedMemory(async (workspaceRoot) => {
     const storage = new MemoryStorage(workspaceRoot);
@@ -172,17 +171,14 @@ async function testListEntriesPagination(): Promise<void> {
     const page2 = await storage.listEntries({ offset: 6, limit: 3 });
     assert.equal(page2.entries.length, 1);
     assert.equal(page2.total, 7);
-    // 三页并集 = 全集，无重复。
     const ids = new Set([...page0.entries, ...page1.entries, ...page2.entries].map((entry) => entry.id));
     assert.equal(ids.size, 7, "分页必须覆盖全部条目且无重复");
-    // offset 超出范围返回空页但 total 仍准确。
     const beyond = await storage.listEntries({ offset: 100, limit: 3 });
     assert.equal(beyond.entries.length, 0);
     assert.equal(beyond.total, 7);
   });
 }
 
-/** 扁平单库写入：写事务推进共享 revision，patch 更新保留 createdAt；audience/paths 写入门禁已删除。 */
 async function testSingleStoreAndEdit(): Promise<void> {
   await withIsolatedMemory(async (workspaceRoot, agentRoot) => {
     const memory = new LocalMemory(workspaceRoot, unusedModel);
@@ -204,7 +200,6 @@ async function testSingleStoreAndEdit(): Promise<void> {
     ), { now: new Date("2026-08-01T01:00:00.000Z") });
     assert.equal(project.revision, 2, "所有写入共享同一个 revision");
 
-    // 删除 audience/paths 门禁后，同一事实库可以直接容纳任何来源的记忆。
     const previouslyForbidden = await memory.writeEntry({
       content: "Use src/weather.ts as this repository's weather entry point.",
       importance: 4
@@ -228,7 +223,6 @@ async function testSingleStoreAndEdit(): Promise<void> {
       const rows = database.prepare("SELECT content, metadata FROM memories").all() as Array<{ content: string; metadata: string }>;
       assert.equal(rows.length, 3);
       assert.equal(rows.some((row) => row.content.includes("concise progress updates")), true);
-      // 元数据只保留扁平字段；origin/kind 结构不再持久化。
       assert.equal(rows.every((row) => row.metadata.includes("kind") === false), true);
       assert.equal(rows.every((row) => row.metadata.includes(path.resolve(workspaceRoot)) === false), true, "元数据不能持久化绝对工作区路径");
     } finally {
@@ -238,7 +232,6 @@ async function testSingleStoreAndEdit(): Promise<void> {
   });
 }
 
-/** 共享 agent 目录：记忆是单一全局库，任何工作区写入的记忆对其他工作区直接可见、可召回。 */
 async function testClearThreadOnlyDeletesActiveFacts(): Promise<void> {
   await withIsolatedMemory(async (workspaceRoot) => {
     const removed: string[][] = [];
@@ -286,7 +279,6 @@ async function testSharedLibraryAcrossWorkspaces(): Promise<void> {
       const second = new LocalMemory(secondWorkspace, unusedModel);
       const overview = await second.getOverview();
       assert.equal(overview.entryCount, 1);
-      // 去掉 origin 门禁后不再需要 selector：另一工作区写入的条目直接可见。
       const shared = await second.listMemoryEntries();
       assert.equal(shared.entries.length, 1);
       assert.match(shared.entries[0]?.content ?? "", /first workspace release/u);
@@ -606,7 +598,6 @@ async function testAutomaticSemanticDedupRespectsUserId(): Promise<void> {
   });
 }
 
-/** 重复判断失败继续新增；取消与必需语义缺失不能写入。 */
 async function testAutomaticDedupFailureContract(): Promise<void> {
   await withIsolatedMemory(async (workspaceRoot) => {
     const seed = new LocalMemory(workspaceRoot, unusedModel);
@@ -1126,7 +1117,6 @@ async function testAutomaticSummarySkipsWithoutSemanticEmbedding(): Promise<void
   });
 }
 
-/** 提取协议只产出扁平 content；audience/origin 映射已删除，所有 add 都进入单一命名空间。 */
 async function testDirectExtractionWritesFlatEntries(): Promise<void> {
   await withIsolatedMemory(async (workspaceRoot) => {
     const semanticCandidates: MemoryEntry[] = [];
@@ -1165,7 +1155,6 @@ async function testDirectExtractionWritesFlatEntries(): Promise<void> {
     assert.equal(entries.every((entry) => entry.threadId === "session-1"), true);
     assert.equal(entries.every((entry) => entry.durability === "permanent"), true);
 
-    // 再次提取相同事实时，由语义候选与模型判断重复，不依赖 SQLite 静默去重。
     semanticCandidates.push(...entries);
     const duplicate = await memory.summarizeAndStoreMemories(
       [
@@ -1329,7 +1318,6 @@ async function testSleepSimilarityArchiveFailureStopsLaterClusters(): Promise<vo
   });
 }
 
-/** 另一 Runtime 在相似扫描等待期间也能读到此前阶段的累计计数。 */
 async function testSleepProgressPersistsAcrossInstances(): Promise<void> {
   await withIsolatedMemory(async (workspaceRoot) => {
     const sleeper = new LocalMemory(workspaceRoot, unusedModel);
@@ -1502,9 +1490,6 @@ async function testTemporaryMemoryExpiry(): Promise<void> {
   });
 }
 
-/**
- * 扁平单库允许显式同文并存；Sleep exact 另区分 userId、temporary 的未知来源与持久事实。
- */
 async function testSleepSingleNamespaceExactAndExpired(): Promise<void> {
   await withIsolatedMemory(async (workspaceRoot) => {
     const memory = new LocalMemory(workspaceRoot, unusedModel);
@@ -1521,7 +1506,6 @@ async function testSleepSingleNamespaceExactAndExpired(): Promise<void> {
       "The team keeps a deterministic release checklist for publishing changes."
     ), { now: new Date("2026-08-01T01:00:00.000Z") });
     assert.ok(first.entry && second.entry);
-    // updateEntry 不做写入期去重：即使形成同文行，temporary 与 permanent 也不能直接合并。
     const duplicate = await memory.updateEntry(second.entry.id, {
       content: summary,
       userId: "release-user"
@@ -1547,7 +1531,6 @@ async function testSleepSingleNamespaceExactAndExpired(): Promise<void> {
   });
 }
 
-/** 单一命名空间：跨工作区显式同文可并存；Sleep 从任一工作区扫描并整理共享库。 */
 async function testSleepCoversSharedLibraryFromAnyWorkspace(): Promise<void> {
   await withSharedAgent(async (_agentRoot) => {
     const workspaceA = await mkdtemp(path.join(os.tmpdir(), "biny-memory-sleep-a-"));
@@ -1560,7 +1543,6 @@ async function testSleepCoversSharedLibraryFromAnyWorkspace(): Promise<void> {
       const summary = "Keep the release checks consistent between the two shared-library workspaces.";
       const first = await memoryA.writeEntry(projectEntry(summary), { now: new Date("2026-08-01T00:00:00.000Z") });
       assert.ok(first.entry);
-      // 显式写入各自保留事实，Sleep 统一整理跨工作区的同文条目。
       const duplicate = await memoryB.writeEntry(projectEntry(summary));
       assert.equal(duplicate.written, true);
       assert.notEqual(duplicate.entry?.id, first.entry.id);
@@ -1585,7 +1567,6 @@ async function testSleepCoversSharedLibraryFromAnyWorkspace(): Promise<void> {
   });
 }
 
-/** 共享单库里的向量扫描按精确 userId 分桶，未绑定用户的事实单独成桶。 */
 async function testSleepSimilarityScansEachUserNamespace(): Promise<void> {
   await withIsolatedMemory(async (workspaceRoot) => {
     const memory = new LocalMemory(workspaceRoot, unusedModel);
@@ -1831,7 +1812,6 @@ async function testSleepSimilarityDoesNotMergeDifferentUsers(): Promise<void> {
   });
 }
 
-/** 候选簇内的一条强边不能使通过弱边连进来的事实免于独立判断。 */
 async function testSleepStrongPairDoesNotArchiveWeakClusterMember(): Promise<void> {
   await withIsolatedMemory(async (workspaceRoot) => {
     const memory = new LocalMemory(workspaceRoot, () => unusedModel);
@@ -1863,7 +1843,6 @@ async function testSleepStrongPairDoesNotArchiveWeakClusterMember(): Promise<voi
   });
 }
 
-/** 相似度扫描等待期间发生的手工编辑必须让旧版本的归档决定失效。 */
 async function testSleepDoesNotArchiveEditedSourceFromOldScan(): Promise<void> {
   await withIsolatedMemory(async (workspaceRoot) => {
     const sleeper = new LocalMemory(workspaceRoot, () => unusedModel);
@@ -1901,7 +1880,6 @@ async function testSleepDoesNotArchiveEditedSourceFromOldScan(): Promise<void> {
   });
 }
 
-/** survivor 消失后，其他条目不能继续归档并指向不存在的目标。 */
 async function testSleepDoesNotArchiveIntoDeletedSurvivor(): Promise<void> {
   await withIsolatedMemory(async (workspaceRoot) => {
     const sleeper = new LocalMemory(workspaceRoot, () => unusedModel);
@@ -1939,7 +1917,6 @@ async function testSleepDoesNotArchiveIntoDeletedSurvivor(): Promise<void> {
   });
 }
 
-/** Host B 加载共享状态时不能把仍在工作的 Host A 标记为崩溃遗留任务。 */
 async function testSecondInstanceDoesNotInterruptActiveSleep(): Promise<void> {
   await withIsolatedMemory(async (workspaceRoot) => {
     const first = new LocalMemory(workspaceRoot, () => unusedModel);
@@ -1982,7 +1959,6 @@ async function testSecondInstanceDoesNotInterruptActiveSleep(): Promise<void> {
   });
 }
 
-/** lease 被接管后，旧扫描结果即使返回也不能覆盖新 owner 的事实与审计。 */
 async function testStaleSleepOwnerCannotCommitAfterTakeover(): Promise<void> {
   await withIsolatedMemory(async (workspaceRoot, agentRoot) => {
     const first = new LocalMemory(workspaceRoot, () => unusedModel);
@@ -2009,7 +1985,6 @@ async function testStaleSleepOwnerCannotCommitAfterTakeover(): Promise<void> {
         }
       });
       await started;
-      // 只推进持久 lease 的时间边界，模拟进程暂停超过租期；无需真实等待一分钟。
       const database = new DatabaseSync(path.join(agentRoot, AGENT_DATABASE_FILE));
       try {
         const row = database.prepare("SELECT value FROM memory_meta WHERE key = 'sleep_owner'").get() as { value?: string } | undefined;
@@ -2038,7 +2013,6 @@ async function testStaleSleepOwnerCannotCommitAfterTakeover(): Promise<void> {
   });
 }
 
-/** B 曾看见 A 的 running，也不能在 A 完成后把旧状态写回历史。 */
 async function testSecondInstanceStartsFromLatestCompletedHistory(): Promise<void> {
   await withIsolatedMemory(async (workspaceRoot) => {
     const first = new LocalMemory(workspaceRoot, () => unusedModel);
@@ -2466,7 +2440,6 @@ async function testSleepSynthesisArchivesCluster(): Promise<void> {
 
 async function testSleepIgnoresUnrequestedSynthesisExpiry(): Promise<void> {
   await withIsolatedMemory(async (workspaceRoot) => {
-    // Given: 模型在合成提议里越过协议额外返回过期时间。
     const memory = new LocalMemory(workspaceRoot, () => jsonMemoryModel(() => JSON.stringify({
       delete: [],
       synthesize: [{
@@ -2500,7 +2473,6 @@ async function testSleepIgnoresUnrequestedSynthesisExpiry(): Promise<void> {
       assert.equal(synthesis.durability, "temporary");
       assert.equal(synthesis.expiresAt, undefined, "Sleep must ignore model fields outside its synthesis contract");
 
-      // When: 下一轮 Sleep 检查临时事实；Then: 不因模型多给的旧时间立即归档。
       await memoryMaintenance.runMemoryMaintenance({ now: new Date(now.getTime() + 60_000), temporaryTtl: 3650, useLlm: false });
       assert.ok((await memory.getEntry(synthesis.id))?.archivedAt === undefined);
     } finally {
@@ -2544,7 +2516,6 @@ async function testSleepSynthesisFailureArchivesSources(): Promise<void> {
       assert.equal((await memory.listMemoryEntries()).total, 0);
       const archived = await memory.listArchivedEntries();
       assert.deepEqual(new Set(archived.entries.map((entry) => entry.originalId)), new Set(ids));
-      // 合成失败独立计数，明确删除的来源仍可从归档恢复。
       const lastRun = memoryMaintenance.maintenanceStatus().lastRun;
       assert.equal(lastRun?.synthesisFailed, 1, "一条合成提议失败必须被计数");
       assert.equal(lastRun?.archivedLlm, 2);
@@ -3087,7 +3058,6 @@ async function testLocalMemoryMutationKeepsIndexInSync(): Promise<void> {
   });
 }
 
-/** 扁平化后记忆只有 content 正文；标题/摘要等结构化字段不再存在。 */
 function projectEntry(content: string): MemoryEntryInput {
   return { content };
 }
@@ -3148,13 +3118,12 @@ function memoryClusterIds(prompt: string): string[] {
   return [...cluster.matchAll(/^- id: "([^"]+)", content: /gmu)].map((match) => match[1]!).filter(Boolean);
 }
 
-
 function unusedModel(): AgentModel {
   return testModel({
     provider: "test",
     modelId: "unused",
     async stream() {
-      return (async function* () { /* storage-only tests do not call the model */ })();
+      return (async function* () {})();
     }
   });
 }

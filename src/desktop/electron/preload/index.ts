@@ -1,12 +1,3 @@
-/**
- * preload 桥。
- *
- * 把 `DesktopApi` 里声明的每个方法转成一次 IPC 调用，通过 contextBridge 暴露成
- * `window.biny`。这里只做转发，不放任何业务逻辑——渲染进程能做什么完全由 `protocol.ts`
- * 的接口和主进程的 handler 决定。
- *
- * 事件订阅返回取消函数，组件卸载时必须调用，否则监听器会随重新挂载不断累积。
- */
 import { contextBridge, ipcRenderer, webUtils } from "electron";
 import { createDesktopReadRequest } from "../../readRequests.js";
 import type { ActivityRuntimeSnapshot } from "../../../activity/types.js";
@@ -269,7 +260,6 @@ const api: DesktopApi = {
   rebuildMemoryEmbeddingIndex: async (projectId) => await ipcRenderer.invoke(desktopIpc.rebuildMemoryEmbeddingIndex, projectId),
   cancelMemoryEmbeddingRebuild: async (projectId) => await ipcRenderer.invoke(desktopIpc.cancelMemoryEmbeddingRebuild, projectId),
   saveAttachment: async (projectId, name, mimeType, bytes) => await ipcRenderer.invoke(desktopIpc.saveAttachment, projectId, name, mimeType, bytes),
-  // 渲染进程拿不到拖入文件的真实路径，只有 preload 里的 webUtils 能解析。
   resolveDroppedFile: (file) => webUtils.getPathForFile(file),
   listWorkspaceDirectory: async (projectId, relativePath) => await ipcRenderer.invoke(desktopIpc.listWorkspaceDirectory, projectId, relativePath),
   workspaceFileIndex: async (projectId) => await ipcRenderer.invoke(desktopIpc.workspaceFileIndex, projectId),
@@ -351,7 +341,6 @@ const api: DesktopApi = {
   setQuickChatClickThrough: async (enabled) => await ipcRenderer.invoke(desktopIpc.quickChatSetClickThrough, enabled),
   createTerminal: async (projectId, cols, rows, slotId) => await ipcRenderer.invoke(desktopIpc.createTerminal, projectId, cols, rows, slotId),
   listTerminals: async (projectId) => await ipcRenderer.invoke(desktopIpc.listTerminals, projectId),
-  // 输入与尺寸是高频小消息，用 send 避免 invoke 的往返开销。
   writeTerminal: (terminalId, data) => { ipcRenderer.send(desktopIpc.writeTerminal, terminalId, data); },
   resizeTerminal: (terminalId, cols, rows) => { ipcRenderer.send(desktopIpc.resizeTerminal, terminalId, cols, rows); },
   disposeTerminal: async (terminalId) => await ipcRenderer.invoke(desktopIpc.disposeTerminal, terminalId),

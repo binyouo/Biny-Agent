@@ -1,8 +1,3 @@
-/**
- * 运行中追加消息的可见队列。
- *
- * 排序和操作都回写 Runtime 权威状态；组件只保留编辑框、拖拽反馈和请求中状态。
- */
 import React, { useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type { QueuedRunMessageSnapshot } from "../../../../../runtime/agentEvents.js";
@@ -63,7 +58,6 @@ export function QueuedMessages({ messages, running, lastQueuedRef, onReturnToDra
       editPending.current = false;
     }
   };
-  // 运行中先停止当前任务再发送；暂停后队列被保留，直接按原顺序发送。
   const sendLabel = running ? "停止当前任务并发送队列" : "按顺序发送队列";
 
   return (
@@ -146,7 +140,6 @@ export function QueuedMessages({ messages, running, lastQueuedRef, onReturnToDra
                       onReturnToDraft?.();
                     } else if (event.key === "Enter" && !event.shiftKey) {
                       event.preventDefault();
-                      // 保存后编辑框卸载，焦点回到主输入框，不落到页面 body。
                       void commitEdit().then((committed) => { if (committed) onReturnToDraft?.(); });
                     }
                   }}

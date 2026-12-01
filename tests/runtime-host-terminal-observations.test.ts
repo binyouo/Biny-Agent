@@ -1,4 +1,3 @@
-/** Existing public API regression. Freeze this file and its fixture for Red/Green. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { RuntimeHostSpawnCircuitOpenError } from "../src/runtime/host/reconnect.js";

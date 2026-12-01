@@ -1,4 +1,3 @@
-/** 验证最终样式契约；动画观感由 Desktop 人工验收。 */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -54,7 +53,6 @@ for (const attributes of ['data-inspector-resizing="true"', 'data-sidebar-resizi
   });
 }
 
-
 test("首次挂载右栏从零宽淡入，关闭态能完全释放布局占位", () => {
   assert.match(styles[1]!, /@starting-style\s*\{[^}]*\.desktop-inspector-wrap\.is-open\s*\{\s*width: 0px;\s*opacity: 0;/s);
   const dom = new JSDOM(`<style>${styles.join("\n")}</style><div class="biny-root"><div class="biny-app-shell"><div class="desktop-inspector-wrap is-closed"></div></div></div>`);
@@ -65,7 +63,6 @@ test("首次挂载右栏从零宽淡入，关闭态能完全释放布局占位",
     assert.equal(style.pointerEvents, "none");
   } finally { dom.window.close(); }
 });
-
 
 test("正文的工具条留白与右栏宽度同节奏收放，避免先扩宽再收窄", () => {
   const dom = new JSDOM(`<style>${styles.join("\n")}</style><div class="biny-root"><div class="biny-app-shell"><div class="biny-workspace-main"><div class="biny-inspector-rail-zone"><div class="biny-inspector-rail is-visible"></div></div><div class="biny-chat-scroll"></div></div><div class="desktop-inspector-wrap"></div></div></div>`);

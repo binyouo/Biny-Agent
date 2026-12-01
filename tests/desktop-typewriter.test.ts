@@ -1,4 +1,3 @@
-/** 用虚拟帧时钟验证正文提交频率、空闲停机和收尾，不测量或代替真实窗口 FPS。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -51,7 +50,6 @@ test("流式文本提交间隔至少 24ms，追平后停止调度，新内容可
   };
   try {
     await render("");
-    // 多次快速到达建立较高速率，模拟高刷新率屏幕的 8ms 帧。
     let text = "";
     for (let i = 0; i < 15; i++) {
       text += "文字🙂";
@@ -76,7 +74,6 @@ test("流式文本提交间隔至少 24ms，追平后停止调度，新内容可
     assert.equal(document.getElementById("root")!.textContent, "大".repeat(600));
     await render(`${"大".repeat(600)}追加`);
 
-    // Given 正文尚在动画缓冲中，窗口暂停动画帧；When 模型完成；Then 正文立即可读。
     await render("", true);
     await render("已生成的完整回答", true);
     assert.equal(document.getElementById("root")!.textContent, "");
@@ -84,7 +81,6 @@ test("流式文本提交间隔至少 24ms，追平后停止调度，新内容可
     assert.equal(document.getElementById("root")!.textContent, "已生成的完整回答", "完成回复不能依赖下一次动画帧");
     assert.equal(frames.size, 0, "完成后取消待执行的展示动画");
 
-    // 隐藏窗口会暂停 rAF，已有缓冲和后台新增量不能留到前台逐字回放。
     await render("", true);
     await render("隐藏前已收到", true);
     assert.equal(document.getElementById("root")!.textContent, "");
@@ -102,7 +98,6 @@ test("流式文本提交间隔至少 24ms，追平后停止调度，新内容可
     assert.equal(frames.size, 1);
     await render("隐藏前已收到，后台继续生成，回到前台", false);
 
-    // 非流式显示从空内容更新成短正文，同样不等待动画帧。
     await render("", false);
     await render("第二条回答", false);
     assert.equal(document.getElementById("root")!.textContent, "第二条回答");
@@ -141,7 +136,6 @@ test("流式文本提交间隔至少 24ms，追平后停止调度，新内容可
     assert.equal(document.querySelector(".execution-assistant-step")?.textContent, "嘿，已经完成。", "从运行事件到消息正文的完整链路不依赖动画帧收尾");
     assert.equal(frames.size, 0);
 
-    // 工具开始即结束前一段正文动画，已经显示的正文节点继续承载完整内容。
     events.splice(0, events.length,
       { ...base, type: "message.user", messageId: "tools-user", content: "检查配置" },
       { ...base, type: "assistant.delta", content: "先检查入口。" });
@@ -159,7 +153,6 @@ test("流式文本提交间隔至少 24ms，追平后停止调度，新内容可
     assert.equal(document.querySelector(".execution-assistant-step .with-streaming-cursor"), null);
     assert.equal(frames.size, 0, "工具开始后取消前一段尚未执行的正文帧回调");
 
-    // 隐藏状态首次挂载、短文本替换以及卸载不应遗留任何展示任务。
     Object.defineProperty(document, "hidden", { configurable: true, value: true });
     await render("后台初始正文", true);
     assert.equal(document.getElementById("root")!.textContent, "后台初始正文");

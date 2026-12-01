@@ -1,4 +1,3 @@
-/** Inert source-closure proof only: no React, product imports, IPC, auth or timers. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -23,9 +22,9 @@ function between(text: string, from: string, until: string): string {
   assert.ok(end > start, `source end: ${until}`);
   return text.slice(start, end);
 }
-const loginSource = between(source, "  // ── 订阅登录 ──", "  const usesOAuth =");
-const selectionSource = between(source, "  const selectProvider = async", "\n\n  // ── 模型开关");
-const closeSource = between(source, "  useEffect(() => {\n    // 设置面板整体关闭时放弃未完成的登录请求。", "\n\n  // ── 测试连接");
+const loginSource = between(source, "  const loginViewKey = catalog?.loginProvider", "  const usesOAuth =");
+const selectionSource = between(source, "  const selectProvider = async", "\n\n  const toggleModels = useCallback(");
+const closeSource = between(source, "  useEffect(() => {\n    if (active) return;\n    cancelLoginRef.current();", "\n\n  const [testingAlias, setTestingAlias]");
 const definitions = `
 type DesktopModelLoginProvider = "claude-code" | "openai-codex";
 interface DesktopModelLoginStartResult { authRequestId: string; method: "paste-code" | "browser-callback" }
@@ -144,8 +143,6 @@ function harness() {
     }
   };
   const names = [...Object.keys(stable), "active", "activeKey", "activeEntry", "catalog", "providerAlias"];
-  // Strip a complete expression, never a fragment containing a top-level return.
-  // Explicit fake dependency parameters remain the only operation bindings.
   const wrapped = `(function extractedLoginControls() {\n${definitions}\n})()`;
   const factory = new Function(...names, `return ${stripTypeScriptTypes(wrapped, { mode: "strip" })}`) as (...values: unknown[]) => Controls;
   let current!: Controls;
@@ -161,8 +158,6 @@ function harness() {
       slots.splice(0, slots.length, ...workingSlots);
       pendingEffects.push(...effects);
       for (const effect of layouts) effect();
-      // A layout update must settle before recording the visible commit. A passive-only
-      // reset would expose the previous request here and fail the paint assertion.
       if (dirty) continue;
       paints.push({ key: activeKey, state: current.state });
       for (const effect of pendingEffects.splice(0)) effect();
@@ -180,7 +175,6 @@ function harness() {
       cursor = 0; layouts = []; effects = []; workingSlots = slots.slice();
       const entry = entries.find(item => item.key === key)!;
       factory(...Object.values(stable), active, key, entry, entry.catalog, entry.alias);
-      // Deliberately do not commit working slots or invoke effect callbacks.
       layouts = []; effects = [];
     },
     async choose(key: string) { await current.selectProvider(key); render(); },

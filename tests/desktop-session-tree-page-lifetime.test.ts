@@ -59,8 +59,6 @@ interface SidebarProps {
   onSessionAction(session: DesktopSessionSummary, action: "delete" | "pin"): void;
 }
 
-// Mount the production App, stubbing unrelated views and ancillary hooks. Its IPC callbacks,
-// snapshot commit points, event bridge, Sidebar (when requested), and reducers stay production code.
 async function appModule() {
   const directory = await mkdtemp(path.resolve(".session-page-test-"));
   const entry = path.resolve("src/desktop/renderer/src/App.tsx");
@@ -176,7 +174,6 @@ async function fixture(context: TestContext, realSidebar = false, deferBootstrap
   assert.equal(props().activeProjectId, deferBootstrap ? undefined : "project");
   const load = (projectId = "project", parentSessionId = "parent", cursor?: string) => {
     const result = props().onLoadSessionChildren(projectId, parentSessionId, cursor);
-    // Attach both branches immediately so rejected stale pages never become unhandled rejections.
     return result.then((page) => ({ page, error: undefined }), (error: unknown) => ({ page: undefined, error }));
   };
   const resolvePage = async (index = 0, rows = [session("child", pages[index]!.projectId, pages[index]!.parentSessionId)], nextCursor?: string) => {
@@ -416,15 +413,15 @@ test("real Sidebar retries stale first and next pages without stuck loading or o
   await view.refresh(workspace());
   await view.resolvePage(0, undefined, "obsolete-first-next");
   assert.equal(toggle().disabled, false, "stale rejection must release Sidebar's loading flag");
-  await view.click(toggle()); // collapse
-  await view.click(toggle()); // re-expand; stale first page was not marked loaded
+  await view.click(toggle());
+  await view.click(toggle());
   assert.equal(view.pages.length, 2);
   await view.resolvePage(1, undefined, "kept-next");
   const more = () => view.buttons().find((button) => button.textContent === "显示更多")!;
   await view.click(more());
   assert.equal(view.pages[2]!.cursor, "kept-next");
   await view.refresh(workspace());
-  await view.refresh(workspace()); // repeated unrelated complete refreshes are safe too
+  await view.refresh(workspace());
   await view.resolvePage(2, [session("stale-child", "project", "parent")], "obsolete-next");
   assert.equal(toggle().disabled, false);
   assert.equal(view.props().sessions.some((entry) => entry.id === "stale-child"), false);
@@ -585,8 +582,6 @@ test("reset prunes deleted children and nested grandchildren and releases their 
   await view.click(childToggle());
   await view.resolvePage(1, [session("grandchild", "project", old[0]!.id)]);
   assert.ok(view.props().sessions.some((row) => row.id === "grandchild"));
-  // The catalog changed outside the App: one old child disappeared, while a retained
-  // child was renamed. There is no intervening complete snapshot to do the pruning.
   const changed = [{ ...old[0]!, title: "Renamed retained child" }, ...old.slice(2)];
   await view.click(buttons.more());
   await resolveCatalogPage(view, 2, changed);
@@ -709,7 +704,6 @@ test("persisted descendant changes make the production Sidebar reset and expose 
     await resolvePersistedPage(0);
     assert.ok(childToggle().classList.contains("is-empty"));
     await create("grandchild", firstChild);
-    // No complete workspace refresh intervenes: the cursor response itself must reset the stale child page.
     await view.click(buttons.more());
     assert.equal((await resolvePersistedPage(1)).revisionChanged, true);
     assert.equal(view.pages.length, 3);
@@ -732,11 +726,8 @@ test("persisted descendant changes make the production Sidebar reset and expose 
   }
 });
 
-// The compiled module is only a test artifact and lives under this checkout.
 after(async () => { await compiled?.dispose(); });
 
-// The public App callback consumes production Desktop pages from real isolated catalog files.
-// Synthetic page-only fixtures cannot cover authoritative pins outside the reloaded first page.
 async function persistedPinResetFixture(context: TestContext) {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "biny-child-pin-reset-")));
   const previousAgentDir = process.env.BINY_AGENT_DIR;
@@ -823,7 +814,6 @@ test("persisted child pin survives cursor reset outside the fresh page with curr
   assert.equal(view.props().sessions.filter((row) => row.id === "child-20").length, 1);
 });
 
-// Previously loaded true flags are not authority after an external catalog mutation.
 for (const mutation of ["unpin", "delete"] as const) {
   test(`persisted child pin is not resurrected by reset after external ${mutation}`, async (context) => {
     const { root, view, resolveStored, second } = await persistedPinResetFixture(context);
@@ -928,7 +918,6 @@ test("persisted child pin reset failure preserves loaded rows and allows a fresh
   assert.equal(view.props().sessions.find((row) => row.id === "child-20")?.pinned, true);
 });
 
-// A nested pin still belongs to the reset subtree when its unpinned intermediate row ages out.
 test("persisted nested pin keeps reset ownership after its intermediate parent is discarded", async (context) => {
   const { root, view, create, resolveStored, second } = await persistedPinResetFixture(context);
   await updateSessionCatalogMetadata(root, "child-20", { pinned: false });
@@ -950,7 +939,6 @@ test("persisted nested pin keeps reset ownership after its intermediate parent i
   assert.equal(view.props().sessions.some((row) => row.id === "nested-pin"), false);
 });
 
-// Existing tree tests do not cover clicking the still-visible session while another project loads.
 test("pending cross-project navigation can be superseded by selecting the original session", async (context) => {
   const view = await fixture(context);
   const select = async (projectId: string, sessionId: string) => {
@@ -970,7 +958,6 @@ test("pending cross-project navigation can be superseded by selecting the origin
   assert.equal(view.selections.at(-1), "project:parent");
 });
 
-// Checking only stale successful responses misses a failed newest navigation restoring an unfinished predecessor.
 test("rapid navigation highlights the newest project and a failed read preserves the last loaded session", async (context) => {
   const view = await fixture(context);
   await act(async () => view.props().onSelectSession("project", "parent"));
@@ -986,7 +973,6 @@ test("rapid navigation highlights the newest project and a failed read preserves
   assert.equal(view.selections.at(-1), "project:parent");
 });
 
-
 test("a pending session cannot send its composer draft to the previously loaded session", async (context) => {
   const view = await fixture(context);
   await act(async () => view.props().onSelectSession("project", "parent"));
@@ -995,7 +981,6 @@ test("a pending session cannot send its composer draft to the previously loaded 
   await act(async () => { void view.composer().onSend("draft", []).catch(() => {}); });
   assert.deepEqual(view.sends, [], "loading navigation must not dispatch a prompt to the old identity");
 });
-
 
 test("selecting the current project through search supersedes an in-flight session navigation", async (context) => {
   const view = await fixture(context);
@@ -1007,7 +992,6 @@ test("selecting the current project through search supersedes an in-flight sessi
   assert.deepEqual(view.selections, []);
 });
 
-// Navigation used to collapse the source folder, removing the next available target mid-switch.
 test("selecting another project keeps the source session rows available during and after loading", async (context) => {
   const view = await fixture(context, true);
   const sourceRow = () => view.buttons().find(button => button.className === "biny-sidebar-session-item" && button.title === "parent");
@@ -1018,7 +1002,6 @@ test("selecting another project keeps the source session rows available during a
   assert.ok(sourceRow(), "completed navigation must preserve the source folder's expansion too");
 });
 
-// Previous navigation tests omit the browser snapshot API, so they cannot catch its window-wide hit-test overlay.
 test("session navigation never starts a window snapshot transition that intercepts subsequent clicks", async (context) => {
   const view = await fixture(context);
   const transitions: string[] = [];
@@ -1034,7 +1017,6 @@ test("session navigation never starts a window snapshot transition that intercep
   assert.deepEqual(transitions, [], "even unchanged hero state must not create a 420 ms window-wide snapshot layer");
 });
 
-// Deletion must not reopen an unrelated session or overwrite navigation completed while IPC was pending.
 test("deleting an old selection preserves the session opened while deletion was pending", async (context) => {
   const view = await fixture(context);
   await act(async () => view.props().onSelectSession("project", "parent"));
@@ -1051,7 +1033,6 @@ test("deleting an old selection preserves the session opened while deletion was 
   assert.equal(view.props().sessions.some(row => row.projectId === "project" && row.id === "parent"), false);
 });
 
-// A slow delete must not delay the visual exit; rejection restores the row and keeps navigation available.
 test("row delete exits before a slow response and restores failures without blocking navigation", async (context) => {
   const view = await fixture(context, true);
   await view.refresh(workspace("project", [session("parent"), session("second")]));
@@ -1084,7 +1065,6 @@ test("row delete exits before a slow response and restores failures without bloc
   assert.equal(remove(), undefined);
 });
 
-// A timer from an early failure used to be able to remove a retried row before its own animation ended.
 test("retrying a failed delete keeps its own animation deadline after an early success", async (context) => {
   const view = await fixture(context, true);
   const deleteRow = async () => {
@@ -1107,7 +1087,6 @@ test("retrying a failed delete keeps its own animation deadline after an early s
   assert.equal(view.document.querySelector(".is-removing"), null);
 });
 
-// Deleting the next row must not wait for an earlier IPC response or its exit animation.
 test("consecutive row deletes start independently while both storage replies are pending", async (context) => {
   const view = await fixture(context, true);
   await view.refresh(workspace("project", [session("parent"), session("second")]));
@@ -1127,7 +1106,6 @@ test("consecutive row deletes start independently while both storage replies are
   assert.equal(view.buttons().some(button => button.title === "second"), false);
 });
 
-// Selection mode must toggle rows without navigating and keep failed targets selected after a partial batch.
 test("multi-select deletes once, preserves failed rows, and Escape leaves selection mode", async (context) => {
   const view = await fixture(context, true);
   await view.refresh(workspace("project", [session("parent"), session("second")]));
@@ -1160,7 +1138,6 @@ test("multi-select deletes once, preserves failed rows, and Escape leaves select
   assert.equal(view.document.querySelector('[aria-label="会话多选"]'), null);
 });
 
-// Reduced-motion users must not wait for the visual exit; confirmation still issues only one delete.
 test("confirmed deletion skips the exit animation for reduced motion and removes successful rows immediately", async (context) => {
   const view = await fixture(context, true);
   Object.assign(view.document.defaultView!, { matchMedia: () => ({ matches: true }) });

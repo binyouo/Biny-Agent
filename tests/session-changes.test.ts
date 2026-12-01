@@ -1,7 +1,3 @@
-/**
- * sessionChanges 测试：会话级文件变更收集（按路径合并、最近优先、失败工具剔除）、
- * 统计汇总，以及从聊天合并编辑行移过来的 unified diff hunk 解析与 ±行数统计。
- */
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createUnifiedDiff } from "../src/utils/diff.js";

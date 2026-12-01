@@ -26,7 +26,7 @@ test("cold TUI Host reads Desktop encrypted credentials and persists a reply", {
   const fixtureKey = "local-provider-fixture";
   let authenticated = false;
   const provider = createServer(async (request, response) => {
-    for await (const _chunk of request) { /* Drain the local provider request. */ }
+    for await (const _chunk of request) continue;
     authenticated = request.headers.authorization === `Bearer ${fixtureKey}`;
     response.writeHead(authenticated ? 200 : 401, { "Content-Type": "text/event-stream" });
     response.end(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content: "credential-reply" }, finish_reason: null }] })}\n\ndata: ${JSON.stringify({ choices: [{ index: 0, delta: {}, finish_reason: "stop" }] })}\n\ndata: [DONE]\n\n`);
@@ -64,8 +64,6 @@ test("cold TUI Host reads Desktop encrypted credentials and persists a reply", {
     delete env.ELECTRON_RUN_AS_NODE;
     await promisify(execFile)(createRequire(import.meta.url)("electron") as string, [setupEntry], { env, timeout: 8_000 });
 
-    // This is the same public election path used by a cold TUI; credentials stay
-    // in the owner while the Node client only receives runtime snapshots/events.
     host = await readyHostClient(await spawnRuntimeHost(root, { workspaceRoot: root, configDir: globalConfigDir(), clientId: "cipher-observer", surface: "cli" }));
     const terminal: Terminal = {
       start: () => undefined, stop: () => undefined, drainInput: async () => undefined,

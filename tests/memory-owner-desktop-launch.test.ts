@@ -1,4 +1,3 @@
-/** 打包后的记忆客户端必须通过应用入口选举 owner，不能推算源码相对位置。 */
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -20,8 +19,6 @@ test("bundled Desktop memory client re-enters the application and reads Sleep st
     await writeFile(path.join(root, "config.json"), JSON.stringify(config));
     const entry = path.join(root, "desktop.mjs");
     const launched = path.join(root, "launched.json");
-    // Node substitutes only the external Electron executable; election, private
-    // IPC, owner startup and persisted Sleep status use their real implementations.
     await writeFile(entry, `
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';

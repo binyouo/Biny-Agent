@@ -13,7 +13,6 @@ function provider(calls: string[], hooks: Pick<RemoteHostProvider, "pinSession" 
 test("pin and delete only reach the host for projects the phone can see", async () => {
   const calls: string[] = [];
   const peer = createRemotePeerApi(provider(calls, {
-    // 和 CLI 的实现一样忽略 projectId：只有接口层的项目校验能挡住越界请求。
     pinSession: async (_projectId, sessionId, pinned) => { calls.push(`pin:${sessionId}:${String(pinned)}`); },
     deleteSession: async (_projectId, sessionId) => { calls.push(`delete:${sessionId}`); }
   }), () => undefined);

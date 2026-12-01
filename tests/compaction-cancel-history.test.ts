@@ -19,7 +19,6 @@ import { replaySession } from "../src/session/replay.js";
 import { ensureAgentDirs } from "../src/session/store.js";
 import { ToolRegistry } from "../src/tools/registry.js";
 
-// 完整模型输入快照保留后，宽松档仍需容纳三轮资料，避免额外压缩掩盖恢复断言。
 const roomy = 65_536;
 const small = 8_192;
 const reserve = 4_096;
@@ -103,7 +102,6 @@ async function fixture(t: TestContext) {
       const finish = summary ? "stop" : state.finish;
       return (async function* (): AsyncGenerator<ModelStreamEvent> {
         yield { type: "text-delta", text };
-        // No fabricated measured anchor: preparation must inspect the real history size.
         yield { type: "finish", reason: finish };
       })();
     }

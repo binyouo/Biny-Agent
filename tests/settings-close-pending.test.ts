@@ -1,4 +1,3 @@
-/** 真实设置外壳关闭流程；IPC 写入用闸门控制，原生确认用可观察替身。 */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test } from "node:test";

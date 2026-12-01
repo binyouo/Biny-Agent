@@ -1,5 +1,4 @@
 /* eslint-disable react-refresh/only-export-components -- Inspector 请求状态与私有视图必须共享同一生命周期。 */
-/** 文件详情与工作区工具的并排面板；右缘文件入口打开文件树。 */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { DesktopWorkspaceDirectory, DesktopWorkspaceFilePreview } from "../../../../protocol.js";
 import {
@@ -25,13 +24,11 @@ import { RenderingPreviewPanel } from "./RenderingPreviewPanel.js";
 import type { RenderingPreview } from "../RenderingPreviewContext.js";
 
 interface UseWorkspaceInspectorOptions {
-  /** 当前会话 Agent 改过的文件（「变更」视图数据 + tab/rail 徽标计数）。 */
   changes: SessionFileChange[];
   tools: TimelineTool[];
   skills: SkillActivity[];
   filePanelResizing: boolean;
   filePanelWidth: number;
-  /** 左栏目标占位宽度；动画中的每帧宽度不得回传为 React 状态。 */
   sidebarFlowWidth?: number;
   projectId?: string;
   source: string;
@@ -45,7 +42,6 @@ interface UseWorkspaceInspectorOptions {
   onAttachBrowserReference?(reference: LocalReferenceResult): void;
   onSwitchBranch(projectId: string, branch: string): Promise<void>;
   onReadFile(path: string): Promise<DesktopWorkspaceFilePreview>;
-  /** rail 动作（浏览器打开等）失败的提示通道。 */
   onWarning(message: string): void;
 }
 
@@ -75,7 +71,6 @@ const inspectorViewMetadata: Record<InspectorView, { icon: IconName; label: stri
   rendering: { icon: "chart", label: "预览" }
 };
 
-/** 所有面板入口只切换视图，模型任务由面板中的明确操作触发。 */
 type RailAction = InspectorView | "browser";
 
 const defaultInspectorViews = (Object.keys(inspectorViewMetadata) as InspectorView[]).filter(view => view !== "rendering");
@@ -171,7 +166,6 @@ export function useWorkspaceInspector({
   useEffect(() => () => clearTimeout(railHideTimer.current), []);
   const renderingView = inspectorView === "rendering";
   const focused = inspectorOpen && (renderingView ? renderingExpanded : browserExpanded && inspectorView === "browser");
-  // 右栏只能使用聊天区之外的空间；保留用户拖拽宽度作为偏好，不把临时收窄写回设置。
   const panelWidth = focused ? availableWidth : renderingView ? Math.min(renderingWidth, availableWidth) : Math.min(filePanelWidth, Math.max(0, Math.min(availableWidth * 0.45, availableWidth - 360)));
   const [gitChangeCount, setGitChangeCount] = useState<number>();
   const [reference, setReference] = useState<Pick<LocalReferenceResult, "projectId" | "uri">>();
@@ -196,7 +190,6 @@ export function useWorkspaceInspector({
     const projectChanged = previous.projectId !== projectId;
     if (projectChanged) { setPinned(false); setGitChangeCount(undefined); }
     const pending = pendingFileReferenceRef.current;
-    // Only this intent's expected project/draft transition may carry its lookup forward.
     const transfer = pending?.current() && !pending.transferred && pending.source === source && pending.projectId === projectId;
     previewRequestRef.current += 1;
     if (transfer && pending) { pending.request = previewRequestRef.current; pending.transferred = true; }
@@ -350,7 +343,6 @@ export function useWorkspaceInspector({
     };
     pendingFileReferenceRef.current = pending;
     previewSelectionRef.current = undefined;
-    // An older read was retired above; do not leave its spinner running after lookup failure.
     setPreview(current => current?.status === "loading" ? undefined : current);
     return pending;
   }, [cancelFileReference]);
@@ -416,7 +408,6 @@ export function useWorkspaceInspector({
   }, [onOpenBrowser, onWarning]);
 
   const openRailAction = useCallback((action: RailAction): void => {
-    // rail 上点当前已打开的 tab 再点一次是收起面板。
     if (inspectorOpen && inspectorView === action) {
       closeInspector();
       return;
@@ -463,7 +454,6 @@ export function useWorkspaceInspector({
   const refreshFiles = useCallback((): void => {
     loadDirectory(".");
     const visible = new Set(visibleExpandedDirectories());
-    // 隐藏分支保留展开意图，但丢弃旧内容与在途结果，重新可见后再读取。
     for (const path of directoryRequestRef.current.keys()) {
       if (path !== "." && !visible.has(path)) directoryRequestRef.current.delete(path);
     }
@@ -481,14 +471,12 @@ export function useWorkspaceInspector({
             : view === "references" ? <WorkspaceReferencesPanel projectId={projectId} reference={reference} onSelect={setReference} />
               : <WorkspaceToolsPanel tools={tools} skills={skills} />;
   const changeCount = changes.length;
-  // 以真正可用的标签宽度决定折叠；留出滞回空间，避免拖动临界宽度时来回闪动。
   useLayoutEffect(() => {
     const strip = tabStripRef.current;
     const measure = tabMeasureRef.current;
     if (!strip || !measure) return;
     const update = (): void => {
       if (!measure.scrollWidth) return;
-      // 按目标宽度决定标签形态，避免开合插值期间文字与图标来回切换。
       setCompactTabs((current) => panelWidth - 80 < measure.scrollWidth + (current ? 24 : 0));
     };
     update();
@@ -500,8 +488,6 @@ export function useWorkspaceInspector({
   useLayoutEffect(() => {
     const root = panelRef.current?.closest<HTMLElement>(".biny-app-shell");
     if (!root) return;
-    // 只观察窗口容器尺寸；侧栏动画的 ResizeObserver 通知曾让整棵 App 每帧提交。
-    // 左栏目标宽度直接参与上面的派生计算，拖拽仍跟随状态实时更新。
     const measure = (): void => { setViewportWidth(root.clientWidth); };
     measure();
     const observer = new ResizeObserver(measure);
@@ -575,9 +561,7 @@ export function useWorkspaceInspector({
     </div>
   ) : undefined;
 
-  // rail 与 dock 使用同一次提交的开合值；保留 DOM 让 CSS 负责可中断的进退场。
   const railVisible = Boolean(projectId) && !effectiveOpen;
-  // 感应条与工具栏共享悬停边界；键盘焦点仍在内部时不能收起。
   const railCollapsed = railVisible && autoHide && !railHover && !railFocused;
   const railInteractive = railVisible && !railCollapsed;
 

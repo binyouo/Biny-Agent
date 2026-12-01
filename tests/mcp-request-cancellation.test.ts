@@ -14,9 +14,6 @@ const drain = async () => { await new Promise<void>(resolve => setImmediate(reso
 type Pending = { transport: StreamableHTTPClientTransport; request: JSONRPCRequest; generation: number };
 const observe = <T>(promise: Promise<T>) => promise.then(value => ({ value }), (error: unknown) => ({ error }));
 
-// Replace only public transport start/send/close. Production Host and SDK Client,
-// requests, result/error validation, progress, cancellation and ID allocation are real.
-// No HTTP listener, model, shell tool, credentials or external account is used.
 function fixture() {
   const connections: StreamableHTTPClientTransport[] = [];
   const calls: Pending[] = [];

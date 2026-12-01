@@ -60,7 +60,6 @@ function fakeCatalog() {
     const headers = new Headers(init?.headers);
     requests.push({ url, etag: headers.get("if-none-match"), modified: headers.get("if-modified-since") });
     const responseHeaders = { etag, "last-modified": new Date(modified).toUTCString() };
-    // Validators are resource-local: two distinct catalogs may both be at version 1.
     if (headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers: responseHeaders });
     return Response.json({ data: [{
       id: "custom-chat",
@@ -84,7 +83,6 @@ for (const batch of [true, false]) {
       [alias]: { ...first, type: "deepseek" }
     }), [], "same URL with a different provider type is a distinct catalog source");
 
-    // A matching mirror can still recover when only the scoped entry is missing.
     await store.delete(modelCatalogCacheKey(alias, first));
     assert.equal((await readProviderCatalog(alias, first, store))?.models[0]?.contextWindow, 200_000);
     assert.equal((await restoreProviderCatalogs([alias], store, { [alias]: first }))[0]?.[1][0]?.contextWindow, 200_000);
@@ -122,7 +120,6 @@ for (const [label, a, b, urls, conditionalValidators] of [
       const sent = new Headers(init?.headers);
       requests.push({ url, etag: sent.get("if-none-match"), modified: sent.get("if-modified-since") });
       const responseHeaders = { etag, "last-modified": new Date(modified).toUTCString() };
-      // Independent URLs may legitimately use the same entity tag.
       if (sent.get("if-none-match") === etag) return new Response(null, { status: 304, headers: responseHeaders });
       return Response.json({ data: [{ id: "custom-chat", context_window: url === urls[0] ? 200_000 : 32_000 }] }, { headers: responseHeaders });
     };
@@ -133,7 +130,6 @@ for (const [label, a, b, urls, conditionalValidators] of [
     assert.equal(requests[1]?.modified, null);
     assert.equal((await runtime(a, store, fetcher).refreshModels()).find(model => model.id === "custom-chat")?.contextWindow, 200_000);
     assert.deepEqual(requests.map(request => request.url), [urls[0], urls[1], urls[0]]);
-    // Only the unpaginated OpenAI protocol may reuse a first-response validator.
     assert.equal(requests[2]?.etag, conditionalValidators ? etag : null);
     assert.equal(requests[2]?.modified, conditionalValidators ? new Date(modified).toUTCString() : null);
     const returnedToA = await readProviderCatalog(alias, a, store);

@@ -39,7 +39,6 @@ final class NativeInputDispatch {
         NSError(domain: "input", code: 65, userInfo: [NSLocalizedDescriptionKey: "input_cancelled: 请求已取消，后续输入已停止"])
     }
 
-    // AX 明确不支持表示没有执行；其他失败可能已经到达目标进程。
     static func action(_ perform: @autoclosure () -> AXError) throws -> AXError {
         try checkCancellation()
         let status = perform()

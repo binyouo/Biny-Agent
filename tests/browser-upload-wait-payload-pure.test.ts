@@ -1,4 +1,3 @@
-/** Actual command AST with inert Chrome API; no page expression or product module executes. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
@@ -32,7 +31,6 @@ const inspect = (node: ts.Node): void => {
   ts.forEachChild(node, inspect);
 };
 inspect(declaration);
-// Keep the entire actual function, including validation, routing, deadline and post-result guards.
 const commandText = declaration.getText(source).replace(/^export\s+/u, "");
 assert.ok(commandText.startsWith("async function performBrowserCommand("));
 const pageSentinel = "function inertPageProgram() {}";

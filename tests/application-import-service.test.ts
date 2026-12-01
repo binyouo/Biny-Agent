@@ -46,7 +46,6 @@ async function fixture() {
       return file;
     },
     async close() {
-      // Join the workspace index refresh before changing its storage root.
       await refreshSessionIndex(workspaceRoot);
       if (previous === undefined) delete process.env.BINY_AGENT_DIR;
       else process.env.BINY_AGENT_DIR = previous;

@@ -36,7 +36,6 @@ func captureObservation(timeout: Double, wait: @escaping (Double) async -> Void 
     return await withDeadline(timeout, fallback: ["screenshot_error": "capture_timeout: screenshot did not complete before the deadline"], discard: { result in
         if let path = result["path"] as? String { try? FileManager.default.removeItem(atPath: path) }
     }, wait: wait) {
-        // 截止时间只结束等待，资源要到实际采集退出后才能让给下一次截图。
         defer { captureAdmission.release() }
         do {
             let result = try await capture()

@@ -25,8 +25,6 @@ try {
       transportProtocol: "streamable-http", startupTimeoutMs: 1_000, timeoutMs: 1_000 }
   } } });
 
-  // Only the external transport is replaced. Production SDK negotiation and
-  // validation, Host lifecycle, registry and generic MCP adapters remain real.
   function fixture(capabilities: Capabilities, rejectTools = false) {
     const requests: Array<{ generation: number; method: string }> = [];
     const generations = new WeakMap<Transport, number>();

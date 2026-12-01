@@ -1,4 +1,3 @@
-/** 完整会话正文的 CJK 分词与旧派生索引的安全重建。 */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -172,7 +171,7 @@ for (const read of ["status", "search"] as const) {
       writer.exec("COMMIT");
       assert.equal(cold.status().indexedMessages, 2, "next read observes the writer's committed changes");
     } finally {
-      try { writer?.exec("ROLLBACK"); } catch { /* Writer may already have committed. */ }
+      try { writer?.exec("ROLLBACK"); } catch {}
       writer?.close();
       warm.close();
       cold.close();

@@ -1,9 +1,3 @@
-/**
- * Configuration loading and persistence.
- *
- * 全局 config.json 可能包含旧版本遗留的 API 凭据，因此每次读写都固定到全局配置目录下的
- * 单链接普通文件并强制 0600。新写入由配置存储层先把凭据移出配置文件。
- */
 import { randomBytes } from "node:crypto";
 import { constants, promises as fs, type Stats } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
@@ -24,17 +18,14 @@ interface ConfigLocation {
 }
 
 export interface ConfigPathOptions {
-  /** 测试或嵌入宿主可显式指定全局根目录；正常 CLI/TUI/Desktop 使用 BINY_AGENT_DIR 或默认路径。 */
   globalDir?: string;
 }
 
-/** 加载全局配置，再叠加当前项目的运行参数覆盖。 */
 export async function loadConfig(workspaceRoot: string, options: ConfigPathOptions = {}): Promise<AgentConfig> {
   const globalConfig = await loadGlobalConfig(options);
   return applyProjectSettings(globalConfig, await loadEffectiveProjectSettings(workspaceRoot, options));
 }
 
-/** 项目覆盖中尚未被用户信任的诊断命令与沙箱放宽不生效，见 projectTrust.ts。 */
 export async function loadEffectiveProjectSettings(workspaceRoot: string, options: ConfigPathOptions = {}): Promise<ProjectSettings> {
   const projectSettings = await loadProjectSettings(workspaceRoot);
   return (await trustedProjectSettings(workspaceRoot, projectSettings, options.globalDir ?? globalConfigDir())).settings;
@@ -49,7 +40,6 @@ export function applyProjectSettings(globalConfig: AgentConfig, projectSettings:
   return configSchema.parse(deepMerge(globalConfig, projectSettings));
 }
 
-/** 只读取全局配置，不读取项目覆盖；供保存配置时保持全局字段的原始值。 */
 export async function loadGlobalConfig(options: ConfigPathOptions = {}): Promise<AgentConfig> {
   try {
     return await loadConfigFile(options.globalDir ?? globalConfigDir());
@@ -59,7 +49,6 @@ export async function loadGlobalConfig(options: ConfigPathOptions = {}): Promise
   }
 }
 
-/** 从指定的全局配置目录读取当前格式，测试和桌面端可显式传入隔离目录。 */
 export async function loadConfigFile(root: string): Promise<AgentConfig> {
   let location: ConfigLocation;
   try {
@@ -92,7 +81,6 @@ export async function saveConfig(workspaceRoot: string, config: AgentConfig, opt
   await saveConfigFile(options.globalDir ?? globalConfigDir(), toPersist);
 }
 
-/** 保存指定目录下的完整配置文件；凭据字段会被显式清空，不会写入 JSON。 */
 export async function saveConfigFile(root: string, config: AgentConfig): Promise<void> {
   const parsed = configSchema.parse(config);
   await writeConfigDocumentFile(root, parsed);
@@ -218,7 +206,6 @@ async function assertConfigRoot(location: ConfigLocation): Promise<void> {
   }
 }
 
-/** 已经是 0600 时不触碰 ctime，避免多个只读 Host 互相制造“读取中发生变化”的假冲突。 */
 async function tightenConfigMode(handle: FileHandle): Promise<void> {
   if (((await handle.stat()).mode & 0o777) !== 0o600) await handle.chmod(0o600);
 }
@@ -316,9 +303,7 @@ async function removeBoundTemporaryConfig(
     if (!stat.isSymbolicLink() && stat.isFile() && stat.nlink === 1 && stat.dev === identity.dev && stat.ino === identity.ino) {
       await fs.unlink(temporaryPath);
     }
-  } catch {
-    // Missing, renamed, or replaced temporary files are never cleanup targets.
-  }
+  } catch {}
 }
 
 function writeNewFlags(): number {
@@ -375,10 +360,6 @@ function deepMerge<T extends Record<string, unknown>>(base: T, overlay: Record<s
   return result as T;
 }
 
-/**
- * 保存合并配置时，项目覆盖保持在项目文件中。只有调用方明确改变了某个覆盖字段，才把该字段
- * 当作新的全局值保存；否则恢复它原本的全局值，避免一次权限保存把项目默认模型复制进全局配置。
- */
 function preserveGlobalValuesForProjectOverrides(
   globalConfig: AgentConfig,
   submitted: AgentConfig,
@@ -386,7 +367,6 @@ function preserveGlobalValuesForProjectOverrides(
 ): AgentConfig {
   const currentEffective = deepMerge(globalConfig, projectSettings);
   if (projectSettings.diagnostics?.commands) {
-    // loadConfig 为项目命令补齐 timeoutMs；比较前使用相同规范化，避免把默认值误认为用户编辑。
     currentEffective.diagnostics = configSchema.parse({
       ...globalConfig, diagnostics: currentEffective.diagnostics
     }).diagnostics;

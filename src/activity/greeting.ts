@@ -1,4 +1,3 @@
-/** 纯问候的近期活动参考，明确区分焦点记录、会话范围和历史分析。 */
 import { redactSecrets } from "../utils/secrets.js";
 import { ACTIVITY_ANALYSIS_FAILED_SUMMARY, ACTIVITY_TRIVIAL_SUMMARY } from "./analyzer.js";
 import type { ActivityStore } from "./store.js";

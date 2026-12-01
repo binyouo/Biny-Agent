@@ -1,4 +1,3 @@
-/** 高频事件不影响列表时保持列表身份，避免流式刷新重新排序侧栏。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { performance } from "node:perf_hooks";

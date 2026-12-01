@@ -1,4 +1,3 @@
-/** 主进程复用 Computer Use daemon 的持久 JSONL socket；OCR 是独立的短进程。 */
 import { spawn, execFile, type ChildProcess } from "node:child_process";
 import { connect, type Socket } from "node:net";
 import { randomUUID, createHash } from "node:crypto";
@@ -98,10 +97,9 @@ export class ActivityNativeClient {
     }
     const generation = this.generation;
     this.starting = (async () => {
-      try { await this.connectSocket(); return; } catch { /* 尚无共享 daemon，启动本进程持有的实例。 */ }
+      try { await this.connectSocket(); return; } catch {}
       if (generation !== this.generation) throw new Error("截图服务已停止");
       await new Promise<void>((resolve, reject) => {
-        // daemon 随包发布为 .app（TCC 需要 bundle 身份）；开发期这里是软链。
         const screenBinary = [path.join(this.directory, "computer-use"), path.join(this.directory, "computer-use.app", "Contents", "MacOS", "computer-use")].find(candidate => existsSync(candidate)) ?? path.join(this.directory, "computer-use");
         const child = spawn(screenBinary, ["daemon", "--socket", this.socketPath, "--idle-seconds", "900"], { stdio: ["ignore", "pipe", "ignore"] });
         this.child = child;
@@ -121,7 +119,6 @@ export class ActivityNativeClient {
   private async connectSocket(): Promise<void> {
     await new Promise<void>((resolve, reject) => {
       const socket = connect(this.socketPath);
-      // Keep partial UTF-8 characters between reads before framing daemon replies.
       socket.setEncoding("utf8");
       let buffer = "";
       socket.once("error", reject);

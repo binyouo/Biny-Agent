@@ -3,7 +3,6 @@ import type { McpToolHost } from "../extensions/mcp.js";
 
 const owners = new WeakMap<McpToolHost, Map<string, ComputerMcpLease>>();
 
-/** 运行时实例的桥接所有权；不代表工具或应用授权。 */
 export class ComputerMcpLease {
   readonly id = randomUUID();
   private readonly lifetime = new AbortController();
@@ -43,7 +42,6 @@ export function createComputerMcpLease(host: McpToolHost): ComputerMcpLease {
 }
 
 export function resolveComputerMcpLease(host: McpToolHost, id: unknown): ComputerMcpLease | undefined {
-  // 独立 MCP 客户端没有 Runtime；其资源仍由本地连接关闭负责回收。
   if (id === undefined) return undefined;
   const lease = typeof id === "string" ? owners.get(host)?.get(id) : undefined;
   if (!lease) throw new Error("Computer Use runtime lease is closed or unknown.");

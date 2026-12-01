@@ -5,8 +5,6 @@ import test from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Only reviewed source fragments run. No production Host, SDK, transport,
-// OAuth provider, filesystem operation or network capability is imported.
 const file = process.env.BINY_MCP_LIST_SOURCE ?? path.join(process.cwd(), "src/extensions/mcp.ts");
 const source = ts.createSourceFile(file, readFileSync(file, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 function one<T>(items: readonly T[], label: string): T {

@@ -28,7 +28,6 @@ export function loadedToolSchemas(message: AgentMessage): LoadedToolSchema[] {
   return Array.isArray(details?.loadedToolSchemas) ? details.loadedToolSchemas : [];
 }
 
-/** schema 快照随成功发现结果落盘；执行授权仍由当前 coordinator 检查。 */
 export function captureToolSearchSchemas(result: AgentToolResult, messages: AgentMessage[], resolve: (names: readonly string[]) => AgentTool[]): void {
   if (result.isError) return;
   const known = new Map(messages.flatMap(loadedToolSchemas).map(schema => [schema.name, JSON.stringify(schema)]));

@@ -1,7 +1,6 @@
 import { z } from "zod";
 import { disableErrorLogging, parse } from "best-effort-json-parser";
 
-// 不完整模型输入不进入解析器诊断输出，避免把整份内容写入日志。
 disableErrorLogging();
 
 export const WIDGET_MAX_HTML_LENGTH = 512_000;
@@ -12,7 +11,6 @@ export const widgetSchema = z.object({
 }).strict();
 export type WidgetInput = z.infer<typeof widgetSchema>;
 
-/** 不完整参数仅用于无脚本预览，不能作为工具准入或成功证据。 */
 export function parseWidgetPreview(input: string): Partial<WidgetInput> | undefined {
   if (!input || input.length > WIDGET_MAX_HTML_LENGTH + 8_000) return undefined;
   try {

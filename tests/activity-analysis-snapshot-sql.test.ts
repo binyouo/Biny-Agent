@@ -1,4 +1,3 @@
-/** Real SQLite contract coverage for CI; no model, recorder, server or SDK is started. */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";

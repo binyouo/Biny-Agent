@@ -36,7 +36,6 @@ export interface ModelRuntimeInfo {
   reasoningLabel: string;
   thinking: ThinkingSelection;
   contextWindow?: number;
-  /** 上下文窗口未由模型元数据声明时为 true。 */
   contextWindowIsFallback?: boolean;
   effectiveContextWindow?: number;
   effectiveContextWindowPercent?: number;
@@ -46,7 +45,6 @@ export interface ModelRuntimeInfo {
   pricing?: ModelPricing;
 }
 
-/** Keeps one validated native Biny model while the selected provider changes. */
 export class ModelManager {
   private activeSettings: ModelSettings;
   private runtime: ModelRuntime;
@@ -118,10 +116,6 @@ export class ModelManager {
     );
   }
 
-  /**
-   * AgentSession 在回合入口重读配置；同回合后续步骤传 reloadConfig=false，
-   * 只校验当前 Provider 并在 OAuth 临近过期时续期，不切换回合的模型选择。
-   */
   async preparePrompt(signal?: AbortSignal, reloadConfig = true): Promise<void> {
     if (this.closed) throw new Error("Model manager is closed.");
     signal?.throwIfAborted();
@@ -138,7 +132,6 @@ export class ModelManager {
         || latest.oauth?.expiresAt !== provider.oauth?.expiresAt)) {
         const observedRevision = this.observedConfigRevision;
         await this.applyConfig({ ...this.config, providers: { ...this.config.providers, [providerAlias]: latest } });
-        // 凭据更新不代表已读取并准入其它客户端保存的后续模型选择。
         this.observedConfigRevision = observedRevision;
       }
     }
@@ -152,7 +145,6 @@ export class ModelManager {
           [providerAlias]: refreshed
         }
       }));
-      // 凭据续期不能将运行中保存的新模型选择带进当前回合。
       const observedRevision = this.observedConfigRevision;
       await this.applyConfig(reloadConfig ? effective : {
         ...this.config,
@@ -205,7 +197,6 @@ export class ModelManager {
       || now - Math.max(freshness.checkedAt, freshness.attemptedAt ?? 0) < catalogRefreshIntervalMs) return;
     freshness.attemptedAt = now;
     const controller = new AbortController();
-    // 独立 Runtime 只更新目录缓存；正在执行的回合继续使用已准入的 settings 和预算。
     const config = structuredClone(this.config);
     config.providers = { [resolved.providerAlias]: config.providers[resolved.providerAlias]! };
     config.models = { [resolved.alias]: config.models[resolved.alias]! };
@@ -216,7 +207,6 @@ export class ModelManager {
     const aborted = new Promise<void>((resolve) => { onAbort = resolve; });
     controller.signal.addEventListener("abort", onAbort, { once: true });
     const task = Promise.race([runtime.refreshModels(resolved.providerAlias, controller.signal).then(() => {}), aborted])
-      // 已有目录仍可用；失败保留缓存，并按相同间隔限制下一次后台尝试。
       .catch(() => {})
       .finally(() => {
         clearTimeout(timer);
@@ -240,13 +230,11 @@ export class ModelManager {
     if (!this.modelsStore || !this.getContextBudget().contextWindowIsFallback) return;
     const resolved = this.runtime.resolve(this.config.defaultModel);
     const provider = this.config.providers[resolved.providerAlias]!;
-    // 单模型端点覆盖不能借用连接目录的容量。
     if (resolved.model.baseUrl !== undefined
       && resolved.model.baseUrl.replace(/\/+$/u, "") !== provider.baseUrl?.replace(/\/+$/u, "")) return;
     const catalogs = await restoreProviderCatalogs([resolved.providerAlias], this.modelsStore, this.config.providers);
     signal?.throwIfAborted();
     if (catalogs.length) {
-      // 另一客户端可能已刷新目录；驻留 Runtime 在下一次请求前采用同来源的新事实。
       const runtime = new ModelRuntime(this.config, [
         ...this.runtime.catalogsSnapshot().filter(([alias]) => alias !== resolved.providerAlias),
         ...catalogs
@@ -261,8 +249,6 @@ export class ModelManager {
     const sourceKey = modelCatalogCacheKey(resolved.providerAlias, provider);
     if (!previous?.sourceKey || previous.sourceKey === sourceKey
       || !previous.models.some((model) => model.id === resolved.model.model && model.contextWindow !== undefined)) return;
-    // 失效目录只触发重新获取，不能用其中的容量或 validators。获取失败交给回合错误处理，
-    // 避免已知容量丢失后静默按 32K 压缩；全新未知型号仍沿用原有保守预算。
     await this.runtime.refreshModels(resolved.providerAlias, signal);
     this.activeSettings = this.runtime.createModelSettings();
   }
@@ -282,8 +268,6 @@ export class ModelManager {
 
   async switchModel(alias: string, thinking?: ThinkingSelection): Promise<ModelRuntimeInfo> {
     const effective = await saveModelSelection(this.workspaceRoot, this.configStore, alias, thinking, this.runtime.catalogsSnapshot(), this.ai, this.modelsStore);
-    // 项目覆盖的 defaultModel/thinking 仍然优先；保存后重新读取有效配置，避免内存状态
-    // 短暂显示一个实际上被项目覆盖遮住的模型。
     await this.applyConfig(effective);
     return this.getInfo();
   }
@@ -301,8 +285,6 @@ export class ModelManager {
 
   private async applyConfig(nextConfig: AgentConfig): Promise<void> {
     const nextRevision = this.configStore.revision?.();
-    // 别名不代表同一个目录来源；端点/服务商变更后不能把旧连接的窗口和能力带入新连接。
-    // 凭据轮换和模型选择不改变来源，继续复用实时目录，避免旧磁盘缓存覆盖当前事实。
     const changedProviders = Object.keys(nextConfig.providers).filter((alias) => {
       const previous = this.config.providers[alias];
       const next = nextConfig.providers[alias]!;
@@ -311,13 +293,11 @@ export class ModelManager {
     });
     const changed = new Set(changedProviders);
     const catalogs = this.runtime.catalogsSnapshot().filter(([alias]) => nextConfig.providers[alias] && !changed.has(alias));
-    // 默认端点也有隔离键；存储层只恢复已证明属于当前来源的目录，不迁移或清理旧缓存。
     if (this.modelsStore && changedProviders.length) {
       catalogs.push(...await restoreProviderCatalogs(changedProviders, this.modelsStore, nextConfig.providers));
     }
     const nextRuntime = new ModelRuntime(nextConfig, catalogs, this.ai, this.modelsStore, undefined, this.providerCredentials);
     const nextSettings = nextRuntime.createModelSettings();
-    // 磁盘中省略的模型选择和视觉开关仍需清除上一回合的显式值。
     Object.assign(this.config, nextConfig, { toolModel: nextConfig.toolModel,
       visionModel: nextConfig.visionModel, visionModelEnabled: nextConfig.visionModelEnabled });
     this.runtime = nextRuntime;
@@ -326,7 +306,6 @@ export class ModelManager {
   }
 }
 
-/** 只验证并保存选择，不修改驻留 Agent 的当前回合配置。 */
 export async function saveModelSelection(
   workspaceRoot: string,
   configStore: AgentConfigStore,
@@ -338,13 +317,9 @@ export async function saveModelSelection(
 ): Promise<AgentConfig> {
   return await updateConfig(configStore, workspaceRoot, (persisted) => {
     const persistedRuntime = new ModelRuntime(persisted, catalogs, ai, modelsStore);
-    // 解析允许先找到模型，再由 Provider 工厂给出具体的 endpoint/credential 错误；
-    // 这样 CLI/TUI 不会把缺少哪个环境变量的信息吞掉。
     const resolved = persistedRuntime.resolve(alias);
     const modelAlias = resolved.alias;
     const model = resolved.model;
-    // 除了修复旧的推理字段外，只保存原始配置或动态模型的最小 alias；`resolved.model` 已包含
-    // 目录/Provider 补齐的元数据，直接写回会把自动推导的 contextWindow 伪装成用户覆盖。
     const persistedModel = persisted.models[modelAlias] ?? {
       provider: resolved.providerAlias,
       model: model.model
@@ -361,17 +336,11 @@ export async function saveModelSelection(
       thinking: { enabled: selection !== "off", effort }
     });
 
-    // Validate endpoint and credentials before allowing this version to be written.
     new ModelRuntime(candidate, catalogs, ai, modelsStore).createModelSettings();
     return candidate;
   });
 }
 
-/**
- * 用户早期保存的 OpenCode Go 模型可能带有过时的 `reasoning: false` 和空档位表。
- * 只有运行时已经确认该模型具备思考档位时才修复这两个字段，其他用户显式关闭推理的模型
- * 仍保持原配置，不把目录推断扩散到配置文件。
- */
 function modelConfigForSwitch(persistedModel: ModelAliasConfig, resolvedModel: ModelAliasConfig): ModelAliasConfig {
   if (persistedModel.capabilities?.reasoning !== false || !modelReasoningConfig(resolvedModel)) return persistedModel;
   return {
@@ -391,7 +360,6 @@ export function listModelChoices(
   return new ModelRuntime(config, catalogs).listModels();
 }
 
-/** 普通模型选择器只展示各服务商设置中已启用且当前可用的模型。 */
 export function filterPickerModelChoices(models: readonly ModelChoice[]): ModelChoice[] {
   return models.filter((model) => model.source === "configured" && model.available && model.showInPicker !== false);
 }
@@ -407,9 +375,6 @@ export function listConfiguredModelChoices(
   config: AgentConfig,
   catalogs: readonly [string, ModelCatalogEntry[]][] = []
 ): ModelChoice[] {
-  // 设置页需要展示所有已保存的模型，即使凭据暂时缺失或 provider 当前不可用。
-  // “是否可用”只影响模型选择器和发送任务，不应让用户看不到自己的配置。
-  // 目录仍为已配置模型补齐元数据，但不把未配置候选登记为展示条目。
   return new ModelRegistry(config, new ProviderRegistry(config, catalogs)).listModels();
 }
 

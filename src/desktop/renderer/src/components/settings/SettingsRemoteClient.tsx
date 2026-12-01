@@ -3,7 +3,6 @@ import type { DesktopRemoteClientOpenInput, DesktopRemoteClientStatus } from "..
 import { Icon } from "../Icon.js";
 import { SettingsSwitch } from "./SettingsSwitch.js";
 
-/** 本机作为客户端：粘贴另一台 Biny 的配对链接打开接力窗口；扫码只在移动端提供。 */
 export function SettingsRemoteClient({ active }: { active: boolean }): React.JSX.Element {
   const [status, setStatus] = useState<DesktopRemoteClientStatus>();
   const [link, setLink] = useState("");

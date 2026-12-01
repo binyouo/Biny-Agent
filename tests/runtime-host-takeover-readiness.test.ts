@@ -41,7 +41,6 @@ function epochOnlyWaitWouldFinish(client: RuntimeHostClient, previousEpoch: stri
   return !(!client.hostInfo?.hostEpoch || client.hostInfo.hostEpoch === previousEpoch);
 }
 
-// Real client, handshake, reconnect and JSONL decoder; only the transport is in memory.
 class MemorySocket extends EventEmitter {
   destroyed = false;
   writableLength = 0;
@@ -112,7 +111,6 @@ for (const replacementSessionId of ["original-session", "replacement-session"]) 
       const closed = once(sockets[0]!, "close");
       sockets[0]!.destroy();
       await closed;
-      // 内存 transport 没有活跃 socket handle，需确定性推进 unref 的重连计时器。
       context.mock.timers.tick(runtimeHostReconnectMinMs - 1);
       assert.equal(sockets.length, 1, "reconnect waits for the configured backoff");
       context.mock.timers.tick(1);
@@ -134,7 +132,6 @@ for (const replacementSessionId of ["original-session", "replacement-session"]) 
       assert.equal(client.runtimeSnapshots().length, 1);
       assert.equal(isRuntimeHostTakeoverReady(client, "original-epoch"), false, "an unrelated session snapshot is insufficient");
 
-      // A changed-epoch subscribe sends this gap before its response. Readiness may return here.
       held.socket.deliver({ kind: "gap", hostEpoch: "replacement-epoch", sequence: 2,
         snapshot: replacement, sessions: summaries(replacement) });
       assert.equal(isRuntimeHostTakeoverReady(client, "original-epoch"), true);
@@ -154,7 +151,6 @@ for (const replacementSessionId of ["original-session", "replacement-session"]) 
         capabilities: [], snapshot: subscribed, sessions: summaries(subscribed) }));
       await ready;
       const focused = client.focusSession(client.getSnapshot().info.sessionId);
-      // Keep cleanup rejection handled if an assertion fails before the held read is answered.
       void focused.catch(() => undefined);
       const request = await focusedRead.promise;
       assert.deepEqual(request.payload, { sessionId: replacementSessionId });

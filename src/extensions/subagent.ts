@@ -136,9 +136,7 @@ export interface SubagentOptions {
   workspaceRoot: string;
   config: AgentConfig;
   permissionManager?: PermissionManager;
-  /** 不带别名时返回 subagent 默认模型设置；带别名时返回该模型别名的设置。 */
   getModelSettings: (modelAlias?: string) => ModelSettings;
-  /** 每次委派时重新读取具名定义，允许会话期间编辑生效。 */
   loadAgentDefinitions?: () => Promise<SubagentDefinition[]>;
   toolRegistry: ToolRegistry;
   onUsage?: ModelUsageObserver;
@@ -207,8 +205,6 @@ export function createTaskStatusTool(options: SubagentOptions): Tool<{ taskRunId
       required: ["taskRunId"],
       additionalProperties: false
     },
-    // Preserve the existing tool boundary without adding Zod 4’s safe-integer cap.
-    // TaskCommunication retains its separate safe-revision guard.
     schema: z.object({ taskRunId: z.string().trim().min(1), waitMs: z.number().int().min(0).max(60_000).optional(), afterRevision: z.number().nonnegative().refine(Number.isInteger).optional() }).strict(),
     source: "subagent",
     capability: "subagent.workspace",
@@ -249,7 +245,6 @@ export function createTaskCancelTool(options: SubagentOptions): Tool {
   };
 }
 
-/** Executes one already-admitted child task. Concurrency and deadlines belong to SubagentTaskManager. */
 export async function runSubagentTask(
   options: SubagentOptions,
   task: string,
@@ -293,7 +288,6 @@ export async function prepareSubagentTask(
   }
   const modelSettings = options.getModelSettings(definition?.model);
   const modelAlias = definition?.model ?? settings.model ?? options.config.defaultModel;
-  // 具名定义的 tools 只做收窄：始终与全局 allowedTools 求交集，不能放宽安全边界。
   const allowedTools = definition?.tools
     ? settings.allowedTools.filter((toolName) => definition.tools?.includes(toolName))
     : settings.allowedTools;
@@ -517,7 +511,6 @@ function createWorkerReportTool(communication: WorkerCommunication, session?: Wo
   };
 }
 
-/** 子代理工作协议：子代理是有边界的执行工，不继承主 Agent 的全部身份和权限。 */
 export function buildSubagentSystemPrompt(
   accessMode: SubagentAccessMode,
   definition?: SubagentDefinition

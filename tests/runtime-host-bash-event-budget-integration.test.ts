@@ -18,9 +18,6 @@ import { RuntimeHostServer } from "../src/runtime/host/server.js";
 import type { HostRegistration } from "../src/runtime/host/types.js";
 import { agentDir } from "../src/session/store.js";
 
-// CI-only integration. The normal test suite may run real Host/socket/journal
-// behavior here. Local isolated validation never imports or executes this file.
-// Results are synthetic; no shell, model, embedding or background scheduler runs.
 test("real Host delivers large Bash terminal events live and from an unchanged raw journal", { timeout: 20_000 }, async () => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "biny-bash-wire-")));
   const previousAgentDir = process.env.BINY_AGENT_DIR;
@@ -50,7 +47,6 @@ test("real Host delivers large Bash terminal events live and from an unchanged r
     } as unknown as CommandRuntime;
     const runtime = new InteractiveAgentRuntime(commands);
     server = new RuntimeHostServer(runtime, commands, registration, { close: async () => undefined }, async () => { throw new Error("Unexpected session runtime creation in this fixture."); });
-    // Do not start schedulers/maintenance. This fixture only needs the Host kernel.
     await server.initialize();
     await ensureRuntimeHostDirectory(path.dirname(paths.endpoint));
     await server.listen();
@@ -99,7 +95,6 @@ test("real Host delivers large Bash terminal events live and from an unchanged r
     const updates: AgentRuntimeUpdate[] = [];
     client.subscribe((update) => updates.push(update));
     for (const event of rawEvents) (runtime as unknown as { emit(event: AgentHostEvent): void }).emit(event);
-    // This response follows the emitted frames on the same ordered connection.
     assert.equal((await client.listRuntimeSessions())[0]?.sessionId, sessionId);
     assertResults(updates);
     assert.equal(initialSocket.destroyed, false);
@@ -113,8 +108,6 @@ test("real Host delivers large Bash terminal events live and from an unchanged r
     const retainedEvents = retained.flatMap((entry) => entry.update.event ? [entry.update.event] : []);
     assert.deepEqual(retainedEvents, rawEvents, "journal must keep complete original stream/capture facts");
 
-    // Restart reads raw rows written before projection, just as an older Host's
-    // journal would. Fixing only publication would leave this handshake poisoned.
     await createServer();
     const reconnected = await connect();
     const replayed: AgentRuntimeUpdate[] = [];

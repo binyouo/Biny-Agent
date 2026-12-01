@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { activeSessionMessageIds } from "../src/session/messageTree.js";
 import type { SessionEvent } from "../src/session/recorder.js";
 
-// 小图穷举可达路径作 oracle，覆盖向前引用、环、缺失节点以及冲突的版本选择。
 let seed = 41;
 const random = (limit: number): number => {
   seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -26,8 +25,6 @@ for (let run = 0; run < 300; run += 1) {
     if (current) cyclic = true;
     return ids;
   });
-  // Invalid slot markers, unknown IDs and cycles retain the historical oracle.
-  // Only valid acyclic choices intentionally gain newest-first precedence.
   const valid = !cyclic && selections.every((id, index) =>
     id === String(index) && nodes.some((node) => node.id === id));
   let candidates = paths;

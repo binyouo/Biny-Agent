@@ -40,8 +40,6 @@ let nextFrame = 0;
 function requestFrame(callback: FrameRequestCallback): number { const id = ++nextFrame; frameHost?.set(id, callback); return id; }
 function cancelFrame(id: number): void { frameHost?.delete(id); }
 
-// Mount the production App and RuntimePanel. Only IPC, assets and native DOM
-// facilities are replaced; no extracted App handler or component substitutes.
 async function fixture(t: TestContext) {
   const resources: { dom?: JSDOM; root?: Root; React?: typeof import("react"); imports?: ReturnType<typeof registerHooks> } = {};
   const restore: Array<() => void> = [];

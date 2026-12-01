@@ -12,7 +12,6 @@ import { GoalGraphStore } from "../../src/runtime/GoalGraphStore.js";
 import { AutomationStore } from "../../src/runtime/AutomationScheduler.js";
 import { SessionGoalStore } from "../../src/runtime/SessionGoalStore.js";
 
-/** Narrow Host fixtures still use real stores and their shared SQLite authority. */
 export async function createHostTestStores(root?: string, authority?: RuntimeEventAuthority) {
   const temporary = root === undefined;
   root ??= await mkdtemp(path.join(os.tmpdir(), "biny-host-stores-"));

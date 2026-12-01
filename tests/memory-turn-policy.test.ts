@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** 成功回合的异步记忆任务须使用该回合的策略快照。 */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, } from "node:fs/promises";
 import os from "node:os";
@@ -58,8 +57,6 @@ try {
     return { created: [], deleted: [] };
   };
 
-  // Given: 回合 A 的自动记忆任务等待 embedding；When: 回合 B 刷新聊天策略；
-  // Then: A 的提取仍使用 A 完成时的贡献记忆开关。
   const first = await agent.runTask("Remember the first completed turn and its original policy.");
   assert.equal(first.status, "completed", JSON.stringify(first));
   let deadline!: ReturnType<typeof setTimeout>;

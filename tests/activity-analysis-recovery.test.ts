@@ -1,4 +1,3 @@
-/** 后台分析状态来自持久库；失败重试不能删除活动事实或重放成功分析。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";

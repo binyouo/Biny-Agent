@@ -48,7 +48,6 @@ async function fixture(run: (value: Fixture) => Promise<void>): Promise<void> {
       assert.equal(raw.activeProjectId, state.activeProjectId());
       const restored = new DesktopStateStore(stateFile);
       await restored.load();
-      // Loading materializes the optional icon key even when JSON omits its undefined value.
       assert.deepEqual(restored.projects(), JSON.parse(JSON.stringify(state.projects())).map((project: DesktopProject) => ({
         ...project,
         iconDataUrl: project.iconDataUrl
@@ -86,7 +85,6 @@ async function startRefresh(value: Fixture, owner: "snapshot" | "stored" | "all"
     : owner === "stored"
       ? value.projects.refreshStoredProject(value.project.id)
       : value.projects.refreshAllProjects().then((projects) => projects.find((project) => project.id === value.project.id));
-  // Immediately observe a possible rejection; removal can legitimately retire the pending caller.
   const settled = operation.then((project) => ({ project }), (error: unknown) => ({ error }));
   await barrier.ready;
   return { ...barrier, settled };
@@ -227,7 +225,6 @@ cases.push(["same-value replacement still retires the older incarnation", () => 
   const pending = await startRefresh(value, "stored");
   try {
     await value.state.removeProject(value.project.id);
-    // Deliberately reuse every persisted identity field, including the timestamps.
     await value.state.upsertProject({ ...value.project });
   } finally { pending.release(); }
   const result = await pending.settled;
@@ -241,7 +238,6 @@ cases.push(["newer missing inspection clears Git metadata and prevents stale rev
   const pending = await startRefresh(value, "stored");
   try {
     await rm(value.workspace, { recursive: true, force: true });
-    // Existence-only selection still discovers removal without a Git subprocess.
     await value.agents.workspaceSnapshot(value.project.id, false);
   } finally { pending.release(); }
   await pending.settled;

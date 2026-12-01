@@ -1,4 +1,3 @@
-/** 关闭闸门与运行数量无关；关闭后仍须拒绝新工作。 */
 import assert from "node:assert/strict";
 import { HostDrainingError, RuntimeHostAdmission } from "../src/runtime/host/admission.js";
 

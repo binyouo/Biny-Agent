@@ -1,4 +1,3 @@
-/** 空档显示思考球；正文、活动或授权卡接管时隐藏并保留高度，避免聊天布局跳动。 */
 import React, { memo } from "react";
 import { ThinkingOrb, type OrbState } from "thinking-orbs";
 import type { TimelineTurn } from "../../sessionTimeline.js";

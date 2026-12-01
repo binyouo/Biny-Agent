@@ -1,7 +1,6 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { AgentMemoryOwner } from "../src/runtime/memory/owner.js";
 import { canonicalMemoryRoot, serveMemoryOwner } from "../src/runtime/memory/transport.js";
-/** Activity 长期事实在没有聊天 Session 时仍复用当前记忆向量空间。 */
 import assert from "node:assert/strict";
 import { mkdtemp } from "node:fs/promises";
 import os from "node:os";

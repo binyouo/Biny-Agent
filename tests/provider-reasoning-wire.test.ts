@@ -1,7 +1,3 @@
-/**
- * 推理开关落到真实请求体：连接别名与类型不同的 OpenAI 兼容连接（中转、多账号）也必须带上
- * 各家服务商文档要求的字段。预期取自服务商接口约定，不由被测代码推导。
- */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { AiRegistry } from "../src/llm/AiRegistry.js";

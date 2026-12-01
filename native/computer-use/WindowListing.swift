@@ -51,7 +51,6 @@ func mergeApplicationWindows(pid: Int, axEntries: [[String: Any]]?, screenWindow
         let boundsW = (boundsRaw["Width"] as? NSNumber)?.doubleValue ?? 0
         let boundsH = (boundsRaw["Height"] as? NSNumber)?.doubleValue ?? 0
         let width = boundsW, height = boundsH
-        // 阴影和辅助小窗不是可观察目标，混进来只会让模型挑错。
         if width < 40 || height < 40 { continue }
         if (window[kCGWindowLayer as String] as? Int ?? 0) == 0 || window[kCGWindowIsOnscreen as String] as? Bool == true {
             fallbackWindows.insert(number)
@@ -65,7 +64,6 @@ func mergeApplicationWindows(pid: Int, axEntries: [[String: Any]]?, screenWindow
                 "w": width, "h": height
             ] as [String: Double],
         ]
-        // optionAll 对隐藏窗口省略该键；读取成功时不能把它当成未知状态。
         entry["onscreen"] = window[kCGWindowIsOnscreen as String] as? Bool ?? false
         screens.append(entry)
     }
@@ -73,7 +71,6 @@ func mergeApplicationWindows(pid: Int, axEntries: [[String: Any]]?, screenWindow
         (entry["window_id"] as? Int).map { ($0, entry) }
     }, uniquingKeysWith: { first, _ in first })
     var out: [[String: Any]] = [], represented = Set<Int>()
-    // AX 与 CG 的顺序不同；只有真实窗口号相同才可补充字段。
     for var entry in axEntries ?? [] {
         if let id = entry["window_id"] as? Int, id > 0 {
             guard represented.insert(id).inserted else { continue }

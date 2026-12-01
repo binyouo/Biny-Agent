@@ -1,10 +1,3 @@
-/**
- * TUI 应用外壳。
- *
- * 负责把终端渲染循环、TUI runtime、reducer 状态和各展示组件串起来：
- * 组装布局、订阅运行时事件、分发 slash command、处理全局键位。
- * 具体的上下文、会话、工具逻辑仍在 runtime 层，这里不直接执行工具。
- */
 import {
   CombinedAutocompleteProvider,
   Container,
@@ -110,7 +103,6 @@ export const memoryPolicySelectOptions = [
   { value: "off", label: "All off", description: "Neither recall nor automatically contribute memory." }
 ] as const;
 
-/** 把已加载 Skill 的元数据投影成 Pi 风格的 `skill:<name>` 补全项。 */
 export function skillSlashCommandItems(
   skills: readonly Pick<SkillDefinition, "name" | "description">[]
 ): Array<{ name: string; description: string }> {
@@ -136,10 +128,8 @@ export class BinyTui {
   private runtime: RuntimeHostClient | undefined;
   private skills: readonly Pick<SkillDefinition, "name" | "description">[] = [];
   private runtimeSnapshot: InteractiveRuntimeSnapshot | undefined;
-  /** 最近一次 runtime 启动失败的真实原因；重试成功后清除，供未就绪提示透出。 */
   private startupError: string | undefined;
   private startRuntimePromise: Promise<void> | undefined;
-  /** 只串行等待发送准入，模型执行仍由 Runtime 的事件流投影。 */
   private promptSubmissionQueue: Promise<void> = Promise.resolve();
 
   private readonly headerContainer = new Container();
@@ -153,11 +143,9 @@ export class BinyTui {
   private readonly footer: FooterComponent;
   private readonly editor: Editor;
 
-  /** 当前输入尚未发送的图片；实际读写剪贴板和存储都在 TUI runtime。 */
   private pendingAttachments: AgentAttachment[] = [];
   private permissionMode: PermissionMode = "ask";
   private thinking: ThinkingSelection = "off";
-  /** 模型切换先更新 TUI 展示，再按顺序等待 Runtime 确认。 */
   private modelSwitchQueue: Promise<void> = Promise.resolve();
   private modelSwitchPromise: Promise<void> | undefined;
   private modelSwitchGeneration = 0;
@@ -168,12 +156,9 @@ export class BinyTui {
   private sessionCacheHitRate: number | undefined;
   private overlay: OverlayHandle | undefined;
   private permissionDialog: PermissionDialog | undefined;
-  /** 当前权限弹层对应的请求 id；同一请求的重复同步不重置用户已选选项和确认输入。 */
   private permissionDialogRequestId: string | undefined;
   private permissionDialogRuntime: RuntimeHostClient | undefined;
-  /** 未确认的答复不能因缓存快照或切换会话而被重发。 */
   private readonly permissionAnswers = new Map<string, PermissionAnswerAttempt>();
-  /** 与 pi 一致：空闲时 Ctrl+C 需要在短时间内连续按两次才退出。 */
   private lastCtrlCAt = 0;
   private exiting = false;
   private exitSummary: TuiExitSummary | undefined;
@@ -198,12 +183,10 @@ export class BinyTui {
     this.editorContainer.addChild(this.editor);
   }
 
-  /** 测试与诊断的稳定观察口：TUI 当前展示状态（transcript、sessionId 等），不暴露运行时对象。 */
   get tuiState(): TuiState {
     return this.state;
   }
 
-  /** 启动界面并等待退出。 */
   async run(): Promise<TuiExitSummary | undefined> {
     this.ui.addChild(this.headerContainer);
     this.ui.addChild(this.chatContainer);
@@ -225,8 +208,6 @@ export class BinyTui {
       const rawText = this.editor.getText();
       if (!this.overlay && this.editor.isShowingAutocomplete() && matchesKey(data, "enter") && /^\/\S*$/u.test(rawText)) {
         const before = rawText.trim();
-        // 先由框架补全当前选项；裸 "/" 命中默认第一项 /clear 时打开命令选择器而非直接清屏，
-        // 其余从不完整前缀补全出的破坏性/退出命令或必填参数命令留在编辑器不立即执行。
         this.editor.handleInput("\t");
         const command = this.editor.getText().trim().split(/\s+/u)[0];
         if (before === "/" && command === "/clear") {
@@ -244,7 +225,6 @@ export class BinyTui {
         }
       }
       if (this.editor.isShowingAutocomplete() && matchesKey(data, "escape")) {
-        // 忙碌时 Escape 默认会取消 Agent；补全弹层打开时应先关闭弹层，不能误取消当前任务。
         this.dismissAutocomplete();
         return { consume: true };
       }
@@ -253,8 +233,6 @@ export class BinyTui {
     this.ui.start();
 
     await this.ensureRuntimeStarted();
-    // Ctrl+C 可能在 runtime 初始化期间到达；此时 exit 没有等待者可唤醒，
-    // 初始化完成后必须直接结束，不能再把 TUI 留在半关闭状态。
     if (this.exiting) return this.exitSummary;
     this.refreshChrome();
 
@@ -264,10 +242,6 @@ export class BinyTui {
     return this.exitSummary;
   }
 
-  /**
-   * runtime 缺失时的统一恢复入口：启动（或重试启动）runtime，同一时间只允许一次在飞。
-   * 启动失败的错误保留在 startupError 里由调用方透出；成功后 runtime 与快照就绪。
-   */
   private ensureRuntimeStarted(): Promise<void> {
     if (this.exiting) return Promise.resolve();
     if (this.startRuntimePromise) return this.startRuntimePromise;
@@ -294,8 +268,6 @@ export class BinyTui {
       await runtime.waitForReady();
       if (this.exiting) return;
       this.startupError = undefined;
-      // 补全器要的是不带斜杠的命令名，它自己会补上 `/`；带斜杠会补出 `//resume`。
-      // 提前设置 autocomplete：即使模型未配置或 skills 加载失败，slash 命令补全也必须可用。
       try {
         const skills = await runtime.listSkills().catch(() => [] as SkillDefinition[]);
         this.setAutocompleteProvider(skills, this.workspaceRoot);
@@ -304,7 +276,6 @@ export class BinyTui {
       }
       if (this.exiting) return;
 
-      // 普通入口在 Host 上新建独立 Session；已有运行不影响新窗口，也不会被替换。
       if ((this.launchMode === "new" || this.launchMode === "resume-picker")
         && this.initialSession === undefined
         ) {
@@ -339,13 +310,11 @@ export class BinyTui {
         modelLabel: info.modelLabel,
         reasoningLabel: info.reasoningLabel
       });
-      // 显式 session 加载自己的 transcript，Host 中其他 Session 的运行保持不变。
       if (this.initialSession) await this.resumeSession(this.initialSession);
       if (this.launchMode === "resume-picker" && this.initialSession === undefined) await this.showSessionPicker();
       void this.refreshContextUsage();
       void this.refreshUsage();
     } catch (error) {
-      // 已连接也不代表会话初始化成功；失败时释放客户端，避免下一次误发到旧 primary。
       const failedRuntime = this.runtime;
       this.runtime = undefined;
       this.runtimeSnapshot = undefined;
@@ -354,8 +323,6 @@ export class BinyTui {
       this.ownedSessionIds.clear();
       await failedRuntime?.close().catch(() => undefined);
       if (this.exiting) return;
-      // Runtime 启动失败（例如模型 provider 缺 API Key）时，slash 补全和命令选择器
-      // 仍应可用，否则用户连命令列表和 /exit 都打不开。skills 拿不到就退化为纯命令集。
       this.startupError = describeError(error);
       this.setAutocompleteProvider([], this.workspaceRoot);
       this.notify(`TUI startup failed: ${describeError(error)}`);
@@ -426,7 +393,6 @@ export class BinyTui {
     })().finally(() => { this.mcpStatusRefresh = undefined; });
   }
 
-  /** 创建一个新聊天；只有显式 `/new` 或普通入口才会调用，绝不等同于续跑。 */
   private async restartRuntimeForNewChat(isolation?: "shared" | "worktree"): Promise<void> {
     const runtime = this.runtime;
     if (!runtime) throw new Error("TUI runtime is not ready.");
@@ -493,13 +459,10 @@ export class BinyTui {
   }
 
   private dispatch(event: Parameters<typeof tuiReducer>[1]): void {
-    // 技能提取（自进化）是回合后旁路：进度不进 reducer 状态，完成时通知一条即可。
     if (event.type === "skill_extraction.updated" && event.stage === "done" && event.skillName) {
       this.notify(`${event.updated ? "已更新技能" : "已提取新技能"} ${event.skillName}，下一回合可用。`);
     }
     const nextState = tuiReducer(this.state, event);
-    // 长思考会产生大量 reasoning.delta；这些增量只用于 provider/session，TUI
-    // 不展示原文。忽略没有改变界面的增量，避免每个 token 都同步组件树并请求重绘。
     if (nextState === this.state && event.type === "reasoning.delta") return;
     this.state = nextState;
     this.syncPermissionDialog();
@@ -546,15 +509,9 @@ export class BinyTui {
       if (runtime.getSnapshot().info.sessionId !== sessionId) return;
       this.contextUsage = footerUsageFromBudget(context.budget);
       this.refreshChrome();
-    } catch {
-      // Footer telemetry is best effort and must never interrupt the TUI.
-    }
+    } catch {}
   }
 
-  /**
-   * 运行中每个 provider step 都会广播 context.updated；footer 水位直接吃事件，
-   * 不等回合结束后的拉取兜底。其他 session 的事件不更新当前 footer。
-   */
   private applyLiveContextUsage(event: Extract<AgentHostEvent, { type: "context.updated" }>): void {
     const sessionId = this.runtime?.getSnapshot().info.sessionId;
     if (sessionId !== undefined && event.sessionId !== sessionId) return;
@@ -573,14 +530,9 @@ export class BinyTui {
       this.cacheHitRate = rates.latestCacheHitRate;
       this.sessionCacheHitRate = rates.sessionCacheHitRate;
       this.refreshChrome();
-    } catch {
-      // Footer telemetry is best effort and must never interrupt the TUI.
-    }
+    } catch {}
   }
 
-  // ---------------------------------------------------------------- 输入分发
-
-  /** 提交文本与附件；消息接收或命令路由完成时返回，执行结果由事件流更新。 */
   submit(text: string, attachments = this.pendingAttachments): Promise<void> {
     const value = text.trim();
     if (isSlashCommandSubmission(value) && !isSkillInvocationText(value)) {
@@ -603,8 +555,6 @@ export class BinyTui {
 
   private async submitPrompt(text: string, attachments: AgentAttachment[]): Promise<void> {
     if (!text.trim() && !attachments.length) return;
-    // runtime 未就绪不再只能重启 TUI：普通消息提交前先重试启动（有界，见 client 握手超时）；
-    // 仍失败则保留输入并透出真实原因，而不是反复提示「检查模型配置后重启」。
     await this.ensureRuntimeStarted();
     const runtime = this.runtime;
     if (!runtime) {
@@ -618,12 +568,9 @@ export class BinyTui {
     const sessionId = runtime.getSnapshot().info.sessionId;
     const pendingModelSwitch = this.modelSwitchPromise;
     if (pendingModelSwitch) {
-      // 底部模型名已经立即变化，但消息必须等真实 Runtime 切换完成后再提交，
-      // 避免用户紧接着按 Enter 时仍由旧模型处理。
       try {
         await pendingModelSwitch;
       } catch {
-        // applyModel 已经展示具体失败原因；Editor 提交时已清空输入，这里恢复，避免误发到旧模型。
         this.restoreSubmittedInput(text, attachments);
         return;
       }
@@ -657,11 +604,9 @@ export class BinyTui {
     }
   }
 
-  /** 全局键位。返回 `{consume:true}` 表示不再投递给焦点组件。 */
   private handleGlobalKey(data: string): { consume?: boolean } | undefined {
     const busy = runtimeIsBusy(this.runtimeSnapshot);
 
-    // 连续两次 Ctrl+C 退出；运行中首次 Ctrl+C 只打断任务而不武装退出，避免连按两次 Ctrl+C 误杀整个 TUI。
     if (matchesKey(data, "ctrl+c")) {
       const now = Date.now();
       if (this.overlay) {
@@ -716,10 +661,8 @@ export class BinyTui {
       if (matchesKey(data, "enter") || lower === "r" || lower === "s" || lower === "n" || matchesKey(data, "escape")) {
         this.sessionWriterConflictView?.handleInput(data);
       }
-      // 冲突状态只允许刷新与明确导航动作，普通输入不能落入隐藏的 Editor。
       return { consume: true };
     }
-    // steer 消费的是编辑器内容，必须排在冲突遮罩之后，避免冲突期间改写已隐藏的编辑器。
     if (matchesKey(data, "ctrl+s") && busy && !this.overlay) {
       this.dismissAutocomplete();
       void this.steerCurrentInput();
@@ -740,7 +683,6 @@ export class BinyTui {
       if (removed) this.notify(`已移除附件：${removed.name}`);
       return { consume: true };
     }
-    // 权限弹层仍自行处理 Ctrl+O；主界面逆序寻找最近一个真正可展开的工具或命令卡片。
     if (matchesKey(data, "ctrl+o")) {
       const candidates = [...this.state.transcript.committed, ...this.state.transcript.active].reverse();
       for (const item of candidates) {
@@ -759,7 +701,6 @@ export class BinyTui {
         }
       }
     }
-    // Windows 终端通常把 Ctrl+V 留给文本粘贴，只用 Alt+V 读取图片剪贴板。
     const isClipboardPaste = process.platform === "win32" ? matchesKey(data, "alt+v") : matchesKey(data, "ctrl+v");
     if (isClipboardPaste) {
       this.dismissAutocomplete();
@@ -784,7 +725,6 @@ export class BinyTui {
     let inputTaken = false;
     try {
       const undo = editorSubmissionUndo(this.editor);
-      // 与 Enter 提交一致：在准入等待前取走这一份输入，后续编辑属于下一份草稿。
       this.setEditorText("");
       this.setPendingAttachments([]);
       inputTaken = true;
@@ -808,7 +748,6 @@ export class BinyTui {
     }
   }
 
-  /** Remote Host 的写入口检查可写性；实际提交仍由 Host 在同会话队列内重新仲裁。 */
   private async ensureSessionWriteAccess(sessionId: string): Promise<void> {
     const runtime = this.runtime;
     if (!runtime) return;
@@ -857,8 +796,6 @@ export class BinyTui {
     this.editor.handleInput("\x1b");
     this.ui.requestRender();
   }
-
-  // ---------------------------------------------------------------- 弹层
 
   private showOverlay(component: Container, options?: {
     maxHeight?: `${number}%`;
@@ -929,7 +866,6 @@ export class BinyTui {
     this.showOverlay(dialog, { placement: "below_editor" });
   }
 
-  /** 权限请求进出时同步弹层，避免请求切换后还留着上一份确认状态。 */
   private syncPermissionDialog(): void {
     const runtime = this.runtime;
     if (!runtime) return;
@@ -950,10 +886,7 @@ export class BinyTui {
       return;
     }
     if (this.permissionDialog) {
-      // 并行工具的进度事件会反复触发同步；同一请求只刷新展开状态，
-      // 换成新请求时才允许 setRequest 重置已选选项和已输入的确认词。
       if (pending.requestId !== this.permissionDialogRequestId || runtime !== this.permissionDialogRuntime) {
-        // 回调与展示的请求一起替换；旧弹层的迟到输入不能选择新请求。
         this.closeOverlay();
       } else {
         this.permissionDialog.setDetailsExpanded(this.state.permissionDetailsExpanded);
@@ -974,7 +907,6 @@ export class BinyTui {
     );
     dialog.setDetailsExpanded(this.state.permissionDetailsExpanded);
     this.showOverlay(dialog, { maxHeight: "100%" });
-    // showOverlay 内部会先 closeOverlay 清空弹层引用，归属登记必须放在之后。
     this.permissionDialog = dialog;
     this.permissionDialogRequestId = pending.requestId;
     this.permissionDialogRuntime = runtime;
@@ -1014,7 +946,6 @@ export class BinyTui {
       attempt.state = "accepted";
     } catch (error) {
       if (this.permissionAnswers.get(request.requestId) !== attempt) return;
-      // 丢失回执不代表 Host 拒绝了答复；保留抑制，等待权威状态解除请求。
       attempt.state = "uncertain";
       if (this.isCurrentPermission(runtime, request)) {
         this.dispatch({ type: "error.message", message: `授权答复结果尚未确认：${describeError(error)}。请等待宿主状态更新，或取消当前任务。` });
@@ -1022,15 +953,10 @@ export class BinyTui {
     }
   }
 
-  // ---------------------------------------------------------------- slash
-
   private async handleSlashCommand(value: string): Promise<void> {
     let runtime = this.runtime;
-    // 容忍多打的斜杠：`//resume` 只可能是想写 `/resume`。
     const [command = "", ...args] = value.trim().replace(/^\/+/, "/").split(/\s+/);
 
-    // 命令选择器、/exit、/clear 不依赖 runtime；runtime 启动失败（例如缺模型 API Key）
-    // 时也必须可用，否则用户在坏配置下连退出和命令列表都打不开。
     if (command === "/") {
       this.showSelect({
         title: "Commands",
@@ -1101,7 +1027,6 @@ export class BinyTui {
     }
 
     if (!runtime || this.startRuntimePromise) {
-      // 依赖 runtime 的命令同样先重试启动；有界失败后透出真实原因，不再只提示重启 TUI。
       await this.ensureRuntimeStarted();
       runtime = this.runtime;
       if (!runtime) {
@@ -1184,8 +1109,6 @@ export class BinyTui {
       return;
     }
 
-
-
     if (command === "/resume" && !args[0]) {
       await this.showSessionPicker();
       return;
@@ -1264,7 +1187,6 @@ export class BinyTui {
       return;
     }
 
-    // 未知命令是小错误，用一条通知就够，不必占一整个弹层。
     this.notify(`Unknown command: ${command}. Type / to see the list.`);
   }
 
@@ -1276,12 +1198,9 @@ export class BinyTui {
       return;
     }
     await runtime.refreshModel();
-    // /model 只读取配置和已恢复的目录缓存，不能因为远程目录请求阻塞模型选择。
     const info = runtime.getSnapshot().info;
     const models = await runtime.listModels();
     const pickerModels = filterPickerModelChoices(models);
-    // 选择器只展示配置列表里勾选启用且可用的模型；一个都没有时给出明确提示，
-    // 而不是弹一个空列表。
     if (pickerModels.length === 0) {
       this.showCommandResult("Select model", "当前没有可用模型。请在桌面端设置 > 模型供应商中配置并启用模型，或在终端导出对应 API Key（如 DEEPSEEK_API_KEY / OPENAI_API_KEY）并使用 `biny provider add` / `biny doctor` 检查后重试。");
       return;
@@ -1296,7 +1215,6 @@ export class BinyTui {
         description: `${model.provider}  ${model.description ?? model.model}`
       })),
       onSelect: (item) => {
-        // 远程 listModels 等在 Host 断连时会抛错，就地提示而不是 unhandled rejection。
         void this.selectModel(item.value)
           .catch((error: unknown) => this.notify(`切换模型失败：${describeError(error)}`));
       }
@@ -1461,7 +1379,6 @@ export class BinyTui {
         description: option.description
       })),
       onSelect: (item) => {
-        // applyPermissionMode 在 runtime 忙时会被 runExclusiveOperation 拒绝，就地提示而不是 unhandled rejection。
         void this.applyPermissionMode(item.value as PermissionMode)
           .catch((error: unknown) => this.notify(`切换权限模式失败：${describeError(error)}`));
       }
@@ -1496,14 +1413,12 @@ export class BinyTui {
         description: sanitizeTerminalText(summary.firstUserMessage.replace(/\s+/g, " ")).slice(0, 80)
       })),
       onSelect: (item) => {
-        // resumeSession 会把非 writer-conflict 错误（runtime 忙、会话损坏）重抛，必须就地提示。
         void this.resumeSession(item.value)
           .catch((error: unknown) => this.notify(`恢复会话失败：${describeError(error)}`));
       }
     });
   }
 
-  /** 展示 Host 注册表中的驻留 session；历史会话选择仍由 /resume 负责。 */
   private async showRuntimeSessionPicker(): Promise<void> {
     const runtime = this.runtime;
     if (!runtime) return;
@@ -1528,8 +1443,6 @@ export class BinyTui {
       items: summaries.map((summary) => ({
         value: summary.sessionId,
         label: runtimeSessionLabel(summary, worktreeSessionIds.has(summary.sessionId)),
-        // session 文件路径属于诊断信息；普通 session 列表只展示状态和可写姿态，避免把
-        // 本机目录结构暴露到交互层。需要路径时仍由退出摘要和诊断命令提供。
         description: summary.snapshot.permissionMode === "read-only" ? "read-only session" : "writable session"
       })),
       onSelect: (item) => {
@@ -1572,7 +1485,6 @@ export class BinyTui {
     await this.showWorktreePicker();
   }
 
-  /** 只展示生命周期和安全提示；路径、分支、base commit 仍留在诊断层。 */
   private async showWorktreePicker(): Promise<void> {
     const runtime = this.runtime;
     if (!runtime) return;
@@ -1699,8 +1611,6 @@ export class BinyTui {
     });
     if (snapshot.state.kind === "idle") {
       try {
-        // 切换到空闲 session 时检查外部 writer；检查结束即释放，浏览不长期占用。
-        // 运行中的 session 继续保持只观察/排队语义。
         await runtime.claimSession(sessionId);
       } catch (error) {
         if (!isSessionWriterConflictError(error)) throw error;
@@ -1721,7 +1631,6 @@ export class BinyTui {
     const runtime = this.runtime;
     if (!runtime || !session) return;
     try {
-      // 驻留会话只切换观察目标；历史会话由 Host 按 ID 懒加载，不重放正在运行的实例。
       const stored = await readStoredSessionEvents(runtime.persistenceRoot, session);
       await this.focusRuntimeSession(sessionIdFromFile(stored.filePath));
       return;
@@ -1743,7 +1652,6 @@ export class BinyTui {
     this.sessionWriterConflictView = new SessionWriterConflictComponent(
       this.sessionWriterConflict,
       () => {
-        // resumeSession 会把非冲突错误重抛，回调里必须兜住，避免 unhandled rejection。
         void this.retrySessionWriterConflict()
           .catch((error: unknown) => this.notify(`恢复会话失败：${describeError(error)}`));
       },
@@ -1803,10 +1711,7 @@ export class BinyTui {
     }
   }
 
-  // ---------------------------------------------------------------- 退出
-
   async exit(): Promise<void> {
-    // 幂等：Ctrl+C 和外部关闭可能同时触发。
     if (this.exiting) return;
     this.exiting = true;
     this.status.dispose();
@@ -1816,14 +1721,11 @@ export class BinyTui {
         let snapshot = this.runtimeSnapshot;
         try {
           snapshot ??= runtime.getSnapshot();
-        } catch {
-          // runtime 可能正处于 Host 断线或初始化失败；仍需继续清理 TUI。
-        }
+        } catch {}
         if (snapshot) {
           const { info } = snapshot;
           this.exitSummary = { sessionId: info.sessionId, sessionFile: info.sessionFile };
         }
-        // 只取消本窗口取得写权限的 Session，观察其他窗口的任务不代表拥有它。
         await Promise.all([...this.ownedSessionIds].map(async (sessionId) => await drainRuntimeBeforeExit(runtime, sessionId)));
         this.unsubscribe?.();
         this.unsubscribe = undefined;
@@ -1832,20 +1734,13 @@ export class BinyTui {
         this.unsubscribe?.();
         this.unsubscribe = undefined;
       }
-    } catch {
-      // 关闭 Host/runtime 失败不能中断退出：终端必须恢复，run() 的等待者必须被唤醒。
-    } finally {
+    } catch {} finally {
       this.ui.stop();
       this.resolveExit?.();
     }
   }
 }
 
-/**
- * pi-tui 0.82.1 的 setText 会保留撤销快照，但 Enter 的 submitValue 会清空它。
- * 该版本没有公开提交重置 API；只适配这一处撤销契约，避免模拟 Enter 改写末尾反斜杠。
- * 升级时若契约变化，必须在取走草稿或发送前失败；真实 Editor 回归测试覆盖撤销边界。
- */
 function editorSubmissionUndo(editor: Editor): { clear(): void } {
   const undo = (editor as unknown as { undoStack?: unknown }).undoStack;
   if (typeof undo !== "object" || undo === null || !("clear" in undo) || typeof undo.clear !== "function") {
@@ -1856,7 +1751,6 @@ function editorSubmissionUndo(editor: Editor): { clear(): void } {
 
 const ctrlCExitWindowMs = 1_500;
 
-/** 判断两次 Ctrl+C 是否处于 1500ms 退出窗口内。 */
 export function isDoubleCtrlC(lastCtrlCAt: number, now: number): boolean {
   return lastCtrlCAt > 0 && now >= lastCtrlCAt && now - lastCtrlCAt < ctrlCExitWindowMs;
 }
@@ -1878,9 +1772,7 @@ async function drainRuntimeBeforeExit(runtime: RuntimeHostClient, sessionId?: st
         timer = setTimeout(resolve, TUI_SHUTDOWN_DRAIN_MS);
       })
     ]);
-  } catch {
-    // 退出路径 fail-closed：取消或等待失败不能阻止 TUI 断开连接。
-  } finally {
+  } catch {} finally {
     if (timer !== undefined) clearTimeout(timer);
   }
 }
@@ -1948,7 +1840,6 @@ function formatReasoningLabel(thinking: ThinkingSelection): string {
 
 function isSlashCommandSubmission(value: string): boolean {
   if (!value.startsWith("/")) return false;
-  // `//resume` 仍按已有约定归一化；绝对路径的后续分隔符表示普通输入。
   const [command = ""] = value.replace(/^\/+/, "/").split(/\s+/u);
   return command === "/" || !command.slice(1).includes("/");
 }
@@ -1957,8 +1848,6 @@ function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-
-/** /skill:name、/skills:name 是技能调用而非 slash 命令，按普通输入原文提交。 */
 function isSkillInvocationText(value: string): boolean {
   return /^\/skills?:[^\s]+/u.test(value.trim().replace(/\u00a0/g, " "));
 }
@@ -1977,7 +1866,6 @@ export function memoryPolicyOptionForOverride(
 export function runtimeStatus(snapshot: InteractiveRuntimeSnapshot | undefined): TuiStatus {
   if (!snapshot || snapshot.state.kind === "idle") return "idle";
   if (snapshot.state.kind === "maintenance") {
-    // 模型切换、恢复和草稿读取等瞬时操作不闪 Working；长耗时压缩/工具维护展示运行态，避免空白假死。
     const op = snapshot.state.operation;
     return op === "switch_model" || op === "resume" || op === "draft" || op === "refresh_model" || op === "model_catalog"
       ? "idle"
@@ -1987,10 +1875,6 @@ export function runtimeStatus(snapshot: InteractiveRuntimeSnapshot | undefined):
   return snapshot.state.activeRun.status === "thinking" ? "thinking" : "running";
 }
 
-/**
- * 选择器从输入框下方展开，临时覆盖 footer 和快捷键行。
- * 窄终端或长列表时向上收缩，保证弹层不越过当前视口。
- */
 export function selectDialogRow(
   contentHeight: number,
   dialogHeight: number,

@@ -1,6 +1,5 @@
 import type { SessionEvent } from "../../src/session/recorder.js";
 
-/** Synthetic public history only: no provider, filesystem, or user data. */
 export function summaryHistory(count: number, options: { versioned?: boolean; turns?: number; repeated?: boolean; toolsPerSummary?: number; canonical?: boolean } = {}): SessionEvent[] {
   const events: SessionEvent[] = [];
   let parent: string | undefined;
@@ -42,7 +41,6 @@ export function summaryHistory(count: number, options: { versioned?: boolean; tu
   return events.map((event, index) => event.runtime ? { ...event, runtime: { ...event.runtime, eventId: `synthetic-event-${index}`, eventSeq: index + 1 } } : event);
 }
 
-/** Branches/retries, repeated IDs, late results, audit events and blank public summaries. */
 export function adversarialHistory(count: number): SessionEvent[] {
   const events = summaryHistory(count, { versioned: true });
   const runtime = { runId: "retry", eventId: "retry-event", eventSeq: 2 };

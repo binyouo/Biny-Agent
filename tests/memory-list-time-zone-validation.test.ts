@@ -1,4 +1,3 @@
-/** 同批记忆的来源时区只需验证一次，分页、归档和失败边界仍从真实 SQLite 读取。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";

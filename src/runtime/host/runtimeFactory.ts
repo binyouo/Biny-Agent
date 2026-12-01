@@ -3,7 +3,6 @@ import type { CommandRuntimeOptions } from "../CommandRuntime.js";
 import { createInteractiveAgentHost, type InteractiveAgentHost } from "../InteractiveAgentRuntime.js";
 import type { RuntimeHostFactory } from "./types.js";
 
-/** 创建成功但尚未交付 registry 的 runtime，仍由工厂负责失败清理。 */
 export function createRuntimeHostFactory(
   workspaceRoot: string,
   getOptions: () => CommandRuntimeOptions,

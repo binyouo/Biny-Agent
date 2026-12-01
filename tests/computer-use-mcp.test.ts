@@ -5,7 +5,6 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createComputerUseMcpServer } from "../src/computer/mcpServer.js";
 import { NativeProcessDriver } from "../src/computer/nativeDriver.js";
 
-// MCP 入口与产品内工具共享原生能力，固定模型可见的协议形状。
 test("computer use is served over MCP with the documented verbs", async () => {
   const driver = new NativeProcessDriver(() => undefined);
   const server = createComputerUseMcpServer(driver);
@@ -16,22 +15,18 @@ test("computer use is served over MCP with the documented verbs", async () => {
     assert.equal(client.getServerVersion()?.name, "computer-use", "the public MCP identity must not include the application prefix");
     const { tools } = await client.listTools();
     const names = tools.map(tool => tool.name).sort();
-    // 读写动作、权限与镜像均通过 MCP 的工具列表公开。
     assert.deepEqual(names, [
       "click", "drag", "get_app_state", "grant", "launch_app", "list_apps",
       "perform_secondary_action", "permissions", "pip_close", "pip_list", "pip_open", "press_key", "scroll",
       "select_text", "sequence", "set_value", "sky_click", "sky_drag", "sky_get_app_state", "sky_list_apps",
       "sky_perform_secondary_action", "sky_press_key", "sky_scroll", "sky_select_text", "sky_set_value", "sky_type_text", "type_text"
     ]);
-    // 动作类工具必须声明 pid，否则调用方无法把动作定向到目标窗口。
     for (const name of ["click", "type_text", "press_key", "scroll", "drag", "set_value", "select_text", "perform_secondary_action"]) {
       const tool = tools.find(entry => entry.name === name)!;
       assert.ok(tool.inputSchema, `${name} must declare an input schema`);
     }
-    // 动作后的截图用于核对结果，独立服务的下一次输入仍须重新观察。
     const click = tools.find(entry => entry.name === "click")!;
     assert.match(click.description ?? "", /动作后截图/, "动作工具要说明它带回动作后的截图");
-    // 观察工具必须自述它会返回截图，否则模型不会预期图像块。
     const observe = tools.find(entry => entry.name === "get_app_state")!;
     assert.match(observe.description ?? "", /screenshot/i);
   } finally {
@@ -87,7 +82,6 @@ test("the MCP permissions verb reports current native diagnostics", async () => 
   }
 });
 
-// 动作结果携带回执截图，调用方可直接确认执行后的画面。
 test("an action tool returns the post-action screenshot, not just an ack", { skip: process.env.BINY_TEST_COMPUTER_UI !== "1" }, async () => {
   const driver = new NativeProcessDriver(() => undefined, {
     binaryPath: new URL("../out/native/computer-use", import.meta.url).pathname
@@ -97,9 +91,8 @@ test("an action tool returns the post-action screenshot, not just an ack", { ski
   const client = new Client({ name: "test-client", version: "1" });
   try {
     await Promise.all([server.connect(serverTransport), client.connect(clientTransport)]);
-    // 先观察（用 bundle，不给 pid —— 真实调用就是这个形状）
     const observed = await client.callTool({ name: "get_app_state", arguments: { bundle: "com.apple.TextEdit" } });
-    if ((observed.content as { type: string }[]).some(part => part.type === "image") === false) return; // 文本编辑没开就跳过
+    if ((observed.content as { type: string }[]).some(part => part.type === "image") === false) return;
 
     const reply = await client.callTool({ name: "press_key", arguments: { key: "Return" } });
     const parts = reply.content as { type: string; data?: string; mimeType?: string }[];

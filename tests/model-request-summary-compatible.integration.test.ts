@@ -1,4 +1,3 @@
-/** Real locked SDK + inert fetch response. Run in standard CI, never the local pure runner. */
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { AgentEvent, ModelRequestMetrics } from "../src/agent/core/types.js";
@@ -14,7 +13,6 @@ for (const scenario of ["no-text-error", "partial-text-error", "stop", "length"]
     const finalUsage = { prompt_tokens: 100, completion_tokens: outputTokens, total_tokens: 100 + outputTokens };
     const chunks: unknown[] = [
       ...(partial ? [{ choices: [{ index: 0, delta: { content: "partial" }, finish_reason: null }] }] : []),
-      // These are cumulative snapshots. The final measurement replaces the earlier one.
       { choices: [], usage: { prompt_tokens: 80, completion_tokens: 0, total_tokens: 80 } },
       { choices: [], usage: finalUsage },
       failure
@@ -39,7 +37,6 @@ for (const scenario of ["no-text-error", "partial-text-error", "stop", "length"]
       {
         model: { provider: "openai-compatible", modelId: "fixture", vercelModel: provider },
         vercelModel: provider, tools: [], maxSteps: 1, maxRetries: 0,
-        // Deliberately omit recoverFromModelError: no-output failures cannot launch recovery requests.
         modelOptions: { onRequestMetrics: value => { metrics.push(value); } }
       }
     )) events.push(event);

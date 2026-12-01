@@ -1,4 +1,3 @@
-/** 日期详情从当前 Session、工作事实和 Host 任务状态汇集，覆盖口径逐类声明。 */
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";

@@ -1,4 +1,3 @@
-/** 计划卡片只投影 Host 事实；本地状态限于折叠和用户操作中的禁用状态。 */
 import React, { useId, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import type { DesktopRuntimeMutation, DesktopPlanProjection } from "../../../../protocol.js";
@@ -20,7 +19,6 @@ export function PlanPanel({ sessionId, busy, projection, onMutation, onError }: 
   };
   return <section className="biny-plan-panel" aria-label="执行计划">
     <PlanCard key={plan.graphId} plan={plan} generating={busy || plan.nodes.some((node) => node.taskStatus === "running")} />
-    {/* 用户确认和命令审批是本产品的执行边界，不把控制项混入任务状态行。 */}
     {plan.status === "draft" ? <div className="biny-plan-actions">
       <button type="button" disabled={busy || pending} onClick={() => { void change("plan.start", { graphId: plan.graphId, revision: plan.revision }); }}>确认并开始</button>
     </div> : null}

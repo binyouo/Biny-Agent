@@ -2,14 +2,6 @@ import { remoteHostNameMaxLength, type RemoteAccess } from "../../../remote/acce
 import type { DesktopRemoteClientService } from "./DesktopRemoteClientService.js";
 import { findRtk } from "../../../tools/shell/rtk.js";
 import type { DesktopApplicationImports } from "./DesktopApplicationImports.js";
-/**
- * 桌面端 IPC handler 注册。
- *
- * 每个 `desktopIpc` 通道在这里对应一个 handler。渲染进程虽然是自己的代码，但仍按不可信输入
- * 对待：所有参数先过 zod schema 校验（长度、枚举、URL 协议等），再转交给对应服务。
- *
- * 这一层只做「校验 + 转发 + 系统对话框/菜单」，项目、会话、agent 的实际逻辑都在各服务里。
- */
 import { spawn } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
 import { interactiveShellInvocation } from "../../../tools/shell/shell.js";
@@ -101,9 +93,7 @@ interface IpcContext {
   skills: DesktopSkillService;
   mcp: DesktopMcpService;
   getWindow(): BrowserWindow | undefined;
-  /** 惰性创建/返回 QuickChat 悬浮窗控制器；toggle/hide/applySettings 经它落到窗口。 */
   ensureQuickChatWindow(): QuickChatWindowController;
-  /** 只读取已创建的 QuickChat 窗口，设置读取/隐藏不应无故创建窗口。 */
   getQuickChatWindow(): QuickChatWindowController | undefined;
   quickChatContext: QuickChatContextService;
   toggleQuickChat(): Promise<void>;
@@ -112,8 +102,6 @@ interface IpcContext {
   resolveSettingsCloseRequest(requestId: string, response: DesktopSettingsCloseResponse): boolean;
 }
 
-// 以下 schema 是渲染层参数的唯一入口校验，上限值都刻意给得比正常用法宽松，
-// 只用于挡住异常大的输入，不承担业务规则校验。
 const promptSchema = z.string().min(1).max(1_000_000);
 const promptContextSchema = z.string().max(30_000).optional();
 const userMessageIndexSchema = z.number().int().nonnegative();
@@ -136,7 +124,6 @@ const sessionTreePageOptionsSchema = z.object({
 const permissionModeSchema = z.enum(["ask", "read-only", "auto", "full-access"]);
 const activeViewSchema = z.enum(["chat", "runtime"]);
 const systemSettingsPaneSchema = z.enum(["screen-recording", "accessibility"]);
-/** QuickChat 三开关的入参边界：逐字段布尔，额外字段拒绝，与 DesktopStateStore 归一化逻辑对齐。 */
 const quickChatSettingsSchema = z.object({
   autoHideOnBlur: z.boolean(),
   injectScreenContext: z.boolean(),
@@ -168,7 +155,6 @@ const attachmentSchema = z.object({
   mimeType: z.string().max(200),
   size: z.number().int().nonnegative().max(50 * 1024 * 1024)
 });
-// 搜索结果与正文外链可能仍是 http://，交给系统浏览器打开是安全的；其余协议一律拒绝。
 const externalUrlSchema = z.string().url().refine((value) => {
   const protocol = new URL(value).protocol;
   return protocol === "https:" || protocol === "http:";
@@ -403,7 +389,6 @@ export function registerDesktopIpc(context: IpcContext): void {
       return;
     }
     const child = spawn("/usr/bin/open", ["-a", "Terminal", project.path], { detached: true, stdio: "ignore" });
-    // spawn 失败（如系统命令缺失）会以 error 事件异步抛出，不兜底会变成主进程 uncaughtException。
     child.on("error", () => undefined);
     child.unref();
   });
@@ -418,7 +403,6 @@ export function registerDesktopIpc(context: IpcContext): void {
     return await context.terminals.create(project.id, project.path, terminalSizeSchema.parse(cols), terminalSizeSchema.parse(rows), z.string().min(1).max(100).optional().parse(slotId));
   });
 
-  // 键盘输入和窗口尺寸走 fire-and-forget 的 send 通道，省掉 invoke 往返延迟。
   ipcMain.on(desktopIpc.writeTerminal, (_event, terminalId: unknown, data: unknown) => {
     const parsedId = idSchema.safeParse(terminalId);
     const parsedData = terminalDataSchema.safeParse(data);
@@ -443,7 +427,6 @@ export function registerDesktopIpc(context: IpcContext): void {
     return reuse && mode !== "worktree" ? await context.agents.startDraft(id, mode, true) : await context.agents.startDraft(id, mode);
   });
 
-  // Trace 只读磁盘，不经 AgentManager.openSession，避免抢占当前会话或启动模型运行时。
   handle(desktopIpc.readSessionTrace, async (_event, projectId: unknown, sessionId: unknown) => {
     const project = context.projects.requireProject(idSchema.parse(projectId));
     return (await context.projects.openSession(project, idSchema.parse(sessionId), [], new Map())).events;
@@ -596,7 +579,6 @@ export function registerDesktopIpc(context: IpcContext): void {
   handleRecoveryGated(desktopIpc.mutateQueuedMessage, async (_event, projectId: unknown, sessionId: unknown, action: unknown, mutation: unknown) => {
     const parsedMutation = z.object({
       messageId: idSchema.optional(),
-      // Queue edits may retain native media after all text is removed.
       input: z.string().max(1_000_000).optional(),
       targetMessageId: idSchema.optional(),
       placeAfter: z.boolean().optional()
@@ -656,7 +638,6 @@ export function registerDesktopIpc(context: IpcContext): void {
   handle(desktopIpc.runSlashCommand, async (_event, projectId: unknown, sessionId: unknown, command: unknown) => {
     const operation = typeof command === "string" ? runtimeCommandOperation(command) : undefined;
     if (!["session.goal.get", "session.goal.pause", "session.goal.clear"].includes(operation ?? "")) await settings.assertRuntimeReady();
-    // 目标正文由领域层统一校验 20k；IPC 额外容纳命令前缀和空白，不截断正文。
     return await context.agents.runSlashCommand(
       idSchema.parse(projectId),
       sessionId === undefined ? undefined : idSchema.parse(sessionId),
@@ -697,8 +678,6 @@ export function registerDesktopIpc(context: IpcContext): void {
   handleRecoveryGated(desktopIpc.readModelApiKey, async (_event, projectId: unknown, providerAlias: unknown) => {
     return await context.agents.readModelApiKey(idSchema.parse(projectId), idSchema.parse(providerAlias));
   });
-
-
 
   handle(desktopIpc.fetchModelCatalog, async (_event, projectId: unknown, providerAlias: unknown, force: unknown) => {
     return await context.agents.fetchModelCatalog(idSchema.parse(projectId), idSchema.parse(providerAlias), force === true);
@@ -1146,7 +1125,6 @@ export function registerDesktopIpc(context: IpcContext): void {
   handle(desktopIpc.activityRequestPermission, async (_event, pane: unknown) => {
     const selected = systemSettingsPaneSchema.parse(pane) as DesktopSystemSettingsPane;
     if (selected === "accessibility" && process.platform === "darwin") {
-      // TCC 要把授权归到真正的 Biny.app；不能让独立 sidecar 代替 Electron 主进程发起请求。
       systemPreferences.isTrustedAccessibilityClient(true);
       return;
     }
@@ -1189,7 +1167,6 @@ export function registerDesktopIpc(context: IpcContext): void {
     const previousPreferences = context.state.settingsPreferences();
     const result = await settings.save(idSchema.parse(projectId), parsedInput);
     if (result.status === "committed" && result.appliedFields.includes("activity")) {
-      // 配置已经完成事务提交；Activity sidecar 的停启是派生刷新，不应阻塞保存响应。
       void context.activity.refresh().catch(() => undefined);
     }
     const snapshot = result.snapshot ?? result.preferences ?? result.settings;
@@ -1579,8 +1556,6 @@ export function registerDesktopIpc(context: IpcContext): void {
     context.appearance.preview(owner, parsed as Parameters<AppearancePreviewCoordinator["preview"]>[1]);
   });
 
-  // —— QuickChat 悬浮窗：显隐切换、前台上下文、点击穿透和偏好 ——
-  // 窗口控制不走 recovery gate（设置恢复待处理时也应能收起小窗）。
   handle(desktopIpc.quickChatToggle, async () => await context.toggleQuickChat());
 
   handle(desktopIpc.quickChatHide, async () => {
@@ -1612,12 +1587,10 @@ export function registerDesktopIpc(context: IpcContext): void {
   handle(desktopIpc.setQuickChatSettings, async (_event, value: unknown) => {
     const settings: DesktopQuickChatSettings = quickChatSettingsSchema.parse(value);
     await context.state.setQuickChatSettings(settings);
-    // 立即对现存窗口应用穿透/失焦隐藏；窗口未创建时下次创建读最新设置。
     context.getQuickChatWindow()?.applySettings(settings);
     return settings;
   });
 
-  // 屏幕上下文是独立的按需查询链路，不读取 Activity 缓存、不触发截图采集。
   handle(desktopIpc.quickChatScreenContext, async () => context.quickChatContext.cachedContext());
   handle(desktopIpc.quickChatRecaptureContext, async () => await context.quickChatContext.recapture());
   handle(desktopIpc.quickChatTraverseApp, async (_event, pid: unknown) => {
@@ -1643,7 +1616,6 @@ function themeBackgroundColor(preference: DesktopThemePreference): string {
   return dark ? "#1a1a1a" : "#f5f5f5";
 }
 
-/** 先移除同名 handler 再注册：重复注册会被 Electron 直接拒绝（开发期热重载会遇到）。 */
 function handle(channel: string, listener: Parameters<typeof ipcMain.handle>[1]): void {
   ipcMain.removeHandler(channel);
   ipcMain.handle(channel, listener);

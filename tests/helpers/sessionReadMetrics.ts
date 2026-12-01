@@ -2,7 +2,6 @@ import { promises as fs } from "node:fs";
 
 export interface SessionReadMetrics { bytesRead: number; parsedRows: number; durationMs: number }
 
-/** Observe actual descriptor reads and JSON parses; no model or storage test seam. */
 export async function measureSessionRead<T>(action: () => Promise<T>): Promise<{ value: T; metrics: SessionReadMetrics }> {
   const originalOpen = fs.open;
   const originalParse = JSON.parse;

@@ -1,4 +1,3 @@
-/** 真实图表渲染器的 SVG 契约，不以源码字符串或截图作为视觉验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 

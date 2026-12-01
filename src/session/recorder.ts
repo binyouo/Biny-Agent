@@ -1,10 +1,4 @@
 import type { ToolOptimization } from "./toolOptimization.js";
-/**
- * Session 记录模块。
- *
- * 每一轮交互中的用户消息、assistant 回复、工具调用、工具结果和错误都会通过这个 recorder
- * 追加成 JSONL。追加写入让长会话可以持续落盘，也方便后续 resume、压缩和记忆功能按行读取。
- */
 import { publicAssistantMessage } from "./publicMessage.js";
 import { redactToolCallForPersistence } from "./toolCallPersistence.js";
 import {
@@ -58,11 +52,6 @@ import {
 
 export type { SessionContextCheckpoint, SessionContextState, SessionContextUsage, SessionUsage, UsageOperation } from "./metadata.js";
 
-/**
- * One provider reasoning block with the opaque metadata that makes it
- * replayable. Providers sign blocks individually, so concatenating several of
- * them under one signature produces history the provider will reject.
- */
 export interface ReasoningBlock {
   text: string;
   providerOptions?: Record<string, unknown>;
@@ -72,7 +61,6 @@ export interface SessionImportSource {
   format: "claude" | "chatgpt" | "codex";
   conversationId?: string;
   toolCallId?: string;
-  /** One-based source record or mapping entry, independent of source message identity. */
   record: number;
   messageId?: string;
   parentMessageId?: string;
@@ -85,12 +73,6 @@ export interface SessionEventRuntimeMetadata {
 
 export type SessionTurnStatus = "completed" | "incomplete" | "blocked" | "cancelled" | "failed" | "aborted";
 
-/**
- * 一个公开 Agent 回合的稳定终态。
- *
- * Provider 消息和工具事件负责恢复模型上下文；这个事件只保存宿主需要恢复的完成语义，
- * 不参与模型消息重放。
- */
 export interface SessionTurnStatusEvent {
   type: "turn_status";
   status: SessionTurnStatus;
@@ -107,7 +89,6 @@ export interface SessionTurnStatusEvent {
 }
 
 type SessionEventPayload =
-  // session 事件类型要保持稳定；resume、未来上下文压缩和记忆功能都会依赖这几个基础类型。
   | { type: "user_message"; metadata?: Record<string, unknown>; content: string; attachments?: AttachmentReference[]; skills?: string[]; contextState?: SessionContextState; preparationUsage?: SessionUsage[]; messageId?: string; parentMessageId?: string; slotId?: string; auditOnly?: boolean; time?: string }
   | { type: "assistant_message"; metadata?: Record<string, unknown>; content: string; reasoningContent?: string; reasoningBlocks?: ReasoningBlock[]; usage?: SessionUsage; relatedUsage?: SessionUsage[]; contextState?: SessionContextState; messageId?: string; parentMessageId?: string; slotId?: string; replyToMessageId?: string; retryOfMessageId?: string; auditOnly?: boolean; time?: string }
   | { type: "tool_call"; parentToolCallId?: string; tool: string; args: unknown; toolCallId?: string; sequence?: number; assistantContent?: string; reasoningContent?: string; reasoningBlocks?: ReasoningBlock[]; auditOnly?: boolean; time?: string }
@@ -118,7 +99,6 @@ type SessionEventPayload =
   | { type: "model_request"; metrics: ModelRequestMetrics; time?: string }
   | { type: "message_version_selected"; messageId: string; slotId: string; time?: string }
   | { type: "message_metadata"; messageId: string; metadata: Record<string, unknown>; time?: string }
-  /** 中断或暂停留下的模型上下文；不属于公开消息树，也不在聊天时间线展示。 */
   | { type: "turn_interrupted"; reason: "interrupted" | "paused"; content: string; time?: string }
   | SessionTurnStatusEvent
   | { type: "error"; message: string; detail?: unknown; relatedUsage?: SessionUsage[]; time?: string };
@@ -144,7 +124,6 @@ export class SessionRecorder {
   private runtimeSequence = 0;
   private runtimeSequenceInitialized = false;
   private lastRuntimeEvent: RuntimeHighWater | undefined;
-  /** 已追加但尚未被 fsync 覆盖的投影，按追加顺序排列。 */
   private readonly pendingProjections: Array<{ append: number; input: Parameters<RuntimeEventSink["appendSessionEvent"]>[0] }> = [];
   private appendedEvents = 0;
   private readonly projectionFailures = new WeakMap<SessionEvent, unknown>();
@@ -155,7 +134,6 @@ export class SessionRecorder {
     resolvedFilePath = sessionFilePath(workspaceRoot, sessionId),
     private readonly runtimeEventSink?: RuntimeEventSink
   ) {
-    // sessionId 默认来自 createSessionId()（时间戳+随机段），既保持字典序排序，也便于人类识别。
     this.sessionId = sessionId;
     this.filePath = canonicalSessionFilePath(workspaceRoot, sessionId, resolvedFilePath);
     this.existedAtCreation = existsSync(this.filePath);
@@ -178,13 +156,11 @@ export class SessionRecorder {
     return this.recordInternal(event, this.runtimeContext);
   }
 
-  /** 旁路事实可以显式绑定运行身份，避免延迟 memory/diagnostic 请求继承旧 run。 */
   recordWithRuntimeContext(event: SessionEvent, runtimeContext?: RuntimeEventContext): SessionEvent {
     return this.recordInternal(event, runtimeContext);
   }
 
   private recordInternal(event: SessionEvent, runtimeContext: RuntimeEventContext | undefined, resultRedactionOptions: SensitiveValueRedactionOptions = {}): SessionEvent {
-    // 每个事件一行 JSON，便于追加写入，也方便后续按行读取和压缩。
     if (this.closed || this.closing) throw new Error(`Session recorder is already closed: ${this.sessionId}`);
     this.ensureRuntimeSequence();
     const linked = this.linkCanonicalMessage(event);
@@ -195,7 +171,6 @@ export class SessionRecorder {
     return this.appendPersistedEvent(persistedEvent);
   }
 
-  /** Only ordinary redacted records and internally reconstructed durable copies enter here. */
   private appendPersistedEvent(persistedEvent: SessionEvent): SessionEvent {
     if (this.closed || this.closing) throw new Error(`Session recorder is already closed: ${this.sessionId}`);
     const runtime = persistedEvent.runtime;
@@ -214,18 +189,12 @@ export class SessionRecorder {
     this.appendedEvents += 1;
     this.runtimeSequence = runtime.eventSeq;
     this.lastRuntimeEvent = { ...runtime };
-    // JSONL 是 canonical fact；SQLite 投影排队到覆盖它的 fsync 之后再写（见 flush），
-    // 投影不会早于事实落盘。
     if (this.runtimeEventSink) {
       this.pendingProjections.push({ append: this.appendedEvents, input: { sessionId: this.sessionId, runtime, event: persistedEvent, createdAt } });
     }
     return persistedEvent;
   }
 
-  /**
-   * 按追加顺序投影已被 fsync 覆盖的事件。投影失败时事实已经存在，由下次 authority 打开时的
-   * 对账补齐；失败只记在对应事件上，由等待该事件落盘的写入方取回，不让无关写入方失败。
-   */
   private projectDurable(throughAppend: number): void {
     while (this.pendingProjections.length && this.pendingProjections[0]!.append <= throughAppend) {
       const { input } = this.pendingProjections.shift()!;
@@ -237,7 +206,6 @@ export class SessionRecorder {
     }
   }
 
-  /** 写入方在自己的事件落盘后取回该事件的投影失败。 */
   private throwProjectionFailure(event: SessionEvent): void {
     if (!this.projectionFailures.has(event)) return;
     const failure = this.projectionFailures.get(event);
@@ -266,12 +234,9 @@ export class SessionRecorder {
     return this.stream;
   }
 
-  /** 关键协议事件使用有序屏障，确保 JSONL 已交给文件系统后再推进执行状态。 */
   recordAndFlush(
     event: SessionEvent,
-    /** 并发后台操作显式传自己的身份，避免临时改写 recorder 的共享上下文。 */
     runtimeContext: RuntimeEventContext | undefined = this.runtimeContextSnapshot(),
-    /** Host-selected response context; never taken from tool data or event fields. */
     resultRedactionOptions: SensitiveValueRedactionOptions = {}
   ): Promise<SessionEvent> {
     let recorded: SessionEvent;
@@ -285,11 +250,6 @@ export class SessionRecorder {
     return current;
   }
 
-  /**
-   * A new ordinary input leaves a retry-owned view through the actual selected
-   * path. The old checkpoint is opaque: abandonment never parses old intent.
-   * Hydration is staged; only this recorder chooses the durable parent.
-   */
   admitTurnAfterRetryView(kind: "ordinary" | "paused-followup" | "admitted-followup", prepare: (replay: SessionReplay, pausedMarker?: string) => Promise<{
     event?: Extract<SessionEvent, { type: "user_message" }>;
     install: () => void;
@@ -332,8 +292,6 @@ export class SessionRecorder {
           && item.type !== "model_request" && item.type !== "error")) {
           throw new Error("Conversation advanced during user admission.");
         }
-        // Even initially corrupt bytes are valid abandonment witnesses. A change
-        // while attachments await is a different task intent and must not race.
         if (!isDeepStrictEqual(checkpoint, await store.readReplacementWitness())) {
           throw new Error("Checkpoint changed during user admission.");
         }
@@ -361,8 +319,6 @@ export class SessionRecorder {
         if (Buffer.byteLength(line, "utf8") > maxSessionEventLineBytes) throw new Error("User admission exceeds the maximum session event size.");
         parseSessionEvents(`${line}\n`);
         if (this.closed || this.closing) throw new Error("User admission recorder is closed.");
-        // No await or fallible payload construction between installation and the
-        // ordinary append. Later flush/sink failure never rolls back this fact.
         this.prepareAppendStream();
         staged.install();
         this.restoreMessageParent(parent);
@@ -376,17 +332,11 @@ export class SessionRecorder {
     return current;
   }
 
-  /**
-   * Copy an already-durable native recovery suffix without recapturing/redacting it.
-   * The API accepts only immutable source references, never caller message content.
-   * Every copied body is reconstructed afresh from physical JSONL inside the barrier.
-   */
   materializeRecoveredToolSuffix(input: {
     ownerTurnId: string;
     expectedRuntimeHighWater: RuntimeHighWater;
     sourcePrefix: { byteLength: number; sha256: string };
   }): Promise<SessionReplay> {
-    // Snapshot caller references before queueing; mutation cannot change queued authority.
     const requested = structuredClone(input);
     const runtimeContext = this.runtimeContextSnapshot();
     const current = this.persistenceBarrier.then(async () => {
@@ -429,14 +379,11 @@ export class SessionRecorder {
         const prefixReplay = replaySessionEvents(prefixEvents, { sessionId: this.sessionId, expectedRuntimeHighWater: requested.expectedRuntimeHighWater, retryOrigin: turn.retryOrigin });
         const prefixPlan = recoveryMaterializationPlan(prefixEvents, prefixReplay, requested.ownerTurnId, turn.retryOrigin);
         if (!prefixPlan.eligible) throw new Error("Recovery owner is not on the active conversation branch.");
-        // Validate every reconstructed canonical shape before copying any member.
         for (const message of prefixPlan.messages) parseSessionEvents(`${JSON.stringify({ type: "agent_message", message })}\n`);
         assertRecoveryMaterializationSuffix(prefixEvents, prefixPlan, later);
         if (resolveContinuationPlan(turn, replay, Infinity).action !== "continue") {
           throw new Error("Recovery is no longer safe to continue before canonical copy.");
         }
-        // Ordinary background writes can advance the stream while the reads await.
-        // Drain them and replan rather than assigning an already-used event sequence.
         if (!isDeepStrictEqual(this.runtimeContextSnapshot(), runtimeContext)) throw new Error("Recovery recorder invocation changed before canonical copy.");
         this.ensureRuntimeSequence();
         if (this.runtimeSequence > (replay.runtimeHighWater?.eventSeq ?? 0)) continue;
@@ -455,20 +402,15 @@ export class SessionRecorder {
         const linked = this.linkCanonicalMessage({ type: "agent_message", message, parentMessageId: plan.parentMessageId });
         const runtime = createRuntimeEventIdentity(this.runtimeSequence + 1, runtimeContext);
         const persisted = this.appendPersistedEvent({ ...linked, runtime, time: new Date().toISOString() });
-        // Do not call queued recordAndFlush while holding its persistence barrier.
         await this.flush();
         this.throwProjectionFailure(persisted);
-        // Re-read and reconstruct after every durable append. Partial copies and
-        // same-owner canonical additions are deduplicated by actual persisted IDs.
       }
     });
     this.persistenceBarrier = current.then(() => undefined, () => undefined);
     return current;
   }
 
-  /** Finish only the actual outcome/payload held by the current checkpoint phase. */
   commitRetryReply(input: {
-    /** Live completion publishes its rich audit between these validated stages. */
     stage?: "reply" | "terminal";
     ownerTurnId: string;
     replyMessageId: string;
@@ -509,8 +451,6 @@ export class SessionRecorder {
         const expected: SessionEvent = { type: "agent_message", message: phase.message, messageId: phase.replyMessageId,
           parentMessageId: phase.parentMessageId, slotId: turn.retryOrigin.targetSlotId,
           replyToMessageId: turn.retryOrigin.replyToMessageId, retryOfMessageId: turn.retryOrigin.targetMessageId };
-        // The pending body is new provider output, not an authenticated durable
-        // copy: normal redaction AND the ordinary persisted parser both apply.
         parseSessionEvents(`${JSON.stringify(redactSessionEvent(expected))}\n`);
         const canonical = source.events.filter(event => event.type === "agent_message" && event.messageId === phase.replyMessageId);
         if (canonical.length > 1) throw new Error("Retry reply identity is duplicated.");
@@ -590,7 +530,6 @@ export class SessionRecorder {
       return;
     }
     const stream = this.stream;
-    // 本次 fsync 只覆盖开始前已追加的事件；之后追加的留给下一次 flush 投影。
     const durableThrough = this.appendedEvents;
     await new Promise<void>((resolve, reject) => {
       stream.write("", (error?: Error | null) => {
@@ -642,8 +581,6 @@ export class SessionRecorder {
         if (!(error instanceof SyntaxError)) throw error;
       }
       if (validTail) {
-        // A failed append is not proof of corrupt JSON. Preserve the complete
-        // event and abort recovery rather than silently deleting durable data.
         writeSync(descriptor, "\n");
         raw = Buffer.concat([raw, Buffer.from("\n")]);
       } else {
@@ -678,7 +615,6 @@ export class SessionRecorder {
   }
 
   close(): Promise<void> {
-    // close 可能被 finally 和外部清理重复调用，用同一个 promise 保证只 end 一次。
     this.closing = true;
     this.closePromise ??= this.closeAfterBarrier();
     return this.closePromise;
@@ -696,7 +632,6 @@ export class SessionRecorder {
       if (this.streamError) throw this.streamError;
       return;
     }
-    // 关闭前完成最后一次 fsync，排队的投影随之写入；失败时仍先结束文件流再报告。
     let flushFailure: unknown;
     await this.flush().catch((error: unknown) => { flushFailure = error; });
     await new Promise<void>((resolve, reject) => {
@@ -735,11 +670,6 @@ export class SessionRecorder {
   }
 }
 
-/**
- * Redaction rewrites text, which invalidates the provider signature covering
- * it. A block whose text changed keeps its content but loses the metadata, so
- * replay omits it instead of resending history the provider will reject.
- */
 function redactReasoningBlocks(blocks: ReasoningBlock[] | undefined): ReasoningBlock[] | undefined {
   return blocks?.map((block) => {
     const text = redactSecrets(block.text);
@@ -880,7 +810,6 @@ function redactAgentMessage(message: Exclude<AgentMessage, { role: "user" }>): E
     }
     return {
       ...message,
-      // Image data is encoded binary; text redaction can corrupt otherwise valid media.
       content: message.content.map((part) => part.type === "text"
         ? { ...part, text: redactSecrets(part.text) }
         : { ...part }),
@@ -995,9 +924,7 @@ function removeDraftFile(filePath: string, identity: Pick<Stats, "dev" | "ino">)
     if (!stat.isSymbolicLink() && stat.isFile() && stat.nlink === 1 && stat.dev === identity.dev && stat.ino === identity.ino) {
       unlinkSync(filePath);
     }
-  } catch {
-    // A missing or replaced draft must never cause cleanup to touch another file.
-  }
+  } catch {}
 }
 
 function createMessageId(): string {
@@ -1015,9 +942,7 @@ function lastPersistedMessageId(raw: Buffer): string | undefined {
         typeof event.messageId === "string"
         && (event.type === "agent_message" || (event.type === "user_message" && event.auditOnly !== true))
       ) return event.messageId;
-    } catch {
-      // JSONL 中间损坏由严格解析负责报错；这里仅尽力恢复追加节点的父链。
-    }
+    } catch {}
   }
   return undefined;
 }
@@ -1041,22 +966,11 @@ function lastPersistedRuntimeEvent(raw: Buffer): RuntimeHighWater | undefined {
           ...(typeof runtime.turnId === "string" ? { turnId: runtime.turnId } : {})
         };
       }
-    } catch {
-      // 尾部损坏由 repairTailForAppend 处理；这里仅用于初始化追加序号。
-    }
+    } catch {}
   }
   return last;
 }
 
-/**
- * 生成新 session 的逻辑 id，同时就是 session 文件的 basename（`<id>.jsonl`）。
- *
- * 格式 `<yyyymmdd-hhmmss>-<rand8>`：时间戳段用本地时间（跟墙上时钟一致，
- * "按时间找会话"才符合直觉，也对齐外部 rollout 的本地时间命名；单机使用时字典序仍按创建
- * 先后排列），8 位 hex 随机段消掉同一秒内的碰撞。catalog/runtime/claim/resume 只把 id 当
- * 不透明字符串，所以改格式不需要动那 30 处耦合；store 的 `sessionFilePath` 靠"先查重、再落
- * 候选路径"保证 id 与文件名始终一致。
- */
 export function createSessionId(timestampMs = Date.now()): string {
   if (!Number.isSafeInteger(timestampMs) || timestampMs < 0 || timestampMs > 253402300799999) {
     throw new RangeError("Session timestamp must be a non-negative safe integer within the local date range.");
@@ -1071,7 +985,6 @@ export function createSessionId(timestampMs = Date.now()): string {
     String(date.getMinutes()).padStart(2, "0"),
     String(date.getSeconds()).padStart(2, "0")
   ].join("");
-  // 毫秒段保证同秒内创建的会话也能按字典序排出时间序（fork/连续新建都落在同一秒）。
   const milliseconds = String(date.getMilliseconds()).padStart(3, "0");
   return `${stamp}-${milliseconds}-${randomBytes(4).toString("hex")}`;
 }

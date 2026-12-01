@@ -1,4 +1,3 @@
-/** 欢迎页首发只改变展示；使用原生动画替身检查交接和清理，视觉仍由人工验收。 */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test } from "node:test";

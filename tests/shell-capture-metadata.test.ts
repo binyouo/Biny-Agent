@@ -4,7 +4,6 @@ import { commandStreamFields } from "../src/agent/commandStreamFields.js";
 import { shellOutputExcerpt } from "../src/agent/shellOutputProjection.js";
 import { redactSensitiveValue } from "../src/utils/secrets.js";
 
-// Decoded UTF-8 accounting is independent of the original process byte count.
 for (const fixture of [
   { text: "", raw: 0, decoded: 0, omitted: 0 },
   { text: "A中😀", raw: 8, decoded: 8, omitted: 0 },
@@ -46,7 +45,6 @@ assert.equal(commandStreamFields("stdout", { ...legacy, stdoutCaptureOmittedByte
   "an explicit zero must not fall back to raw input minus retained text");
 assert.equal(commandStreamFields("stdout", { ...legacy, stdoutBytes: 2 }, excerpt).stdoutCaptureOmittedBytes, 0);
 
-// Projection loss remains separate and may change the displayed direction.
 const large = "x".repeat(20_000);
 const projected = commandStreamFields("stderr", {
   stderr: large, stderrBytes: 20_001, stderrRetainedBytes: 20_000,
@@ -58,7 +56,6 @@ assert.equal(projected.stderrProjectionTruncated, true);
 assert.equal(projected.stderrTruncationDirection, "head_and_tail");
 assert.ok(Number(projected.stderrProjectionOmittedBytes) > 0);
 
-// Persistence redaction changes strings, but must preserve capture loss metadata.
 const original = { ...legacy, stdout: "sk-" + "S".repeat(40), stdoutRetainedBytes: 43, stdoutCaptureOmittedBytes: 1 };
 const persisted = JSON.parse(JSON.stringify(redactSensitiveValue(original)));
 assert.notEqual(persisted.stdout, original.stdout);

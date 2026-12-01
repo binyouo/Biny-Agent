@@ -1,4 +1,3 @@
-/** Live vector hits must not be joined to changed or removed fact snapshots. */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -69,7 +68,6 @@ async function testRemovedAfterSearch(outcome: "archived" | "deleted"): Promise<
   let mutation: Promise<unknown> = Promise.resolve();
   try {
     f.held.resolve();
-    // Let a separate writer settle after the real vector query and before selected-ID reads.
     const originalSearch = f.index.search.bind(f.index);
     f.index.search = (query, options) => {
       const hits = originalSearch(query, options);
@@ -112,7 +110,6 @@ async function testUnrelatedAndUsageWrites(): Promise<void> {
 async function testCallerLimits(): Promise<void> {
   const f = await createFixture();
   try {
-    // Exercise the real public caller's defaulting logic without constructing unrelated services.
     const caller = { memoryRetriever: f.retriever, localMemory: { recallLimit: 3 } } as unknown as AgentSession;
     const empty = await AgentSession.prototype.searchMemory.call(caller, "release date", [], { limit: 0 });
     assert.deepEqual(empty.matches, []);

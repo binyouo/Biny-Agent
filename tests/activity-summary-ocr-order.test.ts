@@ -1,4 +1,3 @@
-/** 日结 OCR 限额按入库顺序截取；迟到识别不能回填并挤掉较早完成的帧。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";

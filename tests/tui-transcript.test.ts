@@ -69,7 +69,6 @@ import { permissionChoiceToResult } from "../src/tui/runtime/permissionChoice.js
 import type { SessionEvent } from "../src/session/recorder.js";
 import { defaultChatPersonalizationOverride, resolveChatPersonalization } from "../src/personalization/index.js";
 
-/** 去掉 ANSI，方便对渲染出来的行做文本断言。 */
 function plain(line: string): string {
   return line.replace(/\u001B\[[0-9;]*m/g, "").replace(/\u001B_pi:c\u0007/g, "");
 }
@@ -84,13 +83,10 @@ const EVENT_BASE = {
   timestamp: "2026-07-24T00:00:00.000Z"
 };
 
-/** 测试事件统一补齐 AgentHostEvent 的公共字段，不再经过 TUI 私有适配层。 */
 function reduce(state: TuiState, action: { type: string } & Record<string, unknown>): TuiState {
   return tuiReducer(state, { ...EVENT_BASE, ...action } as TuiAction);
 }
 
-
-/** 把一份 transcript 状态渲染成去掉 ANSI 的文本，便于断言。 */
 function renderTranscript(transcript: TranscriptState, width: number): string {
   const view = new TranscriptView();
   view.sync(transcript);
@@ -228,7 +224,6 @@ function testTuiUserMessageSeparatesAttachmentMetadata(): void {
 
 function testDoubleCtrlCGuard(): void {
   assert.equal(isDoubleCtrlC(0, 100), false);
-  // 双击退出窗口扩展至 1500ms，留出足够阅读“Ctrl+C 再按一次退出”并反应的时间。
   assert.equal(isDoubleCtrlC(1_000, 2_499), true);
   assert.equal(isDoubleCtrlC(1_000, 2_500), false);
   assert.equal(isDoubleCtrlC(1_000, 2_501), false);
@@ -250,7 +245,6 @@ function testModelThinkingOptionsUseModelCapabilities(): void {
   assert.deepEqual(modelThinkingOptions({ efforts: [], thinkingLevelMap: {} }), []);
   const deepseekLevels = { efforts: ["high", "max"] as ReasoningEffort[], thinkingLevelMap: { off: "none", high: "high", max: "max" } };
   assert.equal(selectedThinkingForModel("deepseek", "off", { alias: "deepseek", defaultThinking: "high", ...deepseekLevels }), "off");
-  // 换到其他模型沿用当前档位，不重置为该模型的默认档；不支持时向下投影。
   assert.equal(selectedThinkingForModel("deepseek", "high", { alias: "other", defaultThinking: "max", ...deepseekLevels }), "high");
   assert.equal(selectedThinkingForModel("deepseek", "xhigh", { alias: "other", defaultThinking: "max", efforts: ["high", "max"], thinkingLevelMap: { off: "none", minimal: "high", low: "high", medium: "high", high: "high", xhigh: "high", max: "max" } }), "high");
   assert.equal(selectedThinkingForModel("deepseek", "high", { alias: "plain", defaultThinking: "off", efforts: [], thinkingLevelMap: { off: "none" } }), "off");
@@ -464,17 +458,14 @@ function testCommandCardRendersBoxedAlignedCard(): void {
   assert.match(folded, /^╰─+╯$/mu);
   assert.match(folded, /Model:\s+gpt-5 \(high\)/u);
   assert.match(folded, /23% left/u);
-  // 折叠细节不显示；统一入口展开完整结果。
   assert.doesNotMatch(folded, /5 messages compacted/u);
   assert.match(folded, /more details · ctrl\+o to expand/u);
 
   const expanded = plainLines(renderCardLines(item, true, 60)).join("\n");
   assert.match(expanded, /5 messages compacted/u);
   assert.match(expanded, /ctrl\+o to collapse/u);
-  // token 走紧凑格式化
   assert.match(expanded, /130k total/u);
 
-  // 极窄终端退回 label: value 平铺（每行仍按宽度截断）
   const narrow = plainLines(renderCardLines(item, false, 8)).join("\n");
   assert.match(narrow, /^Model:/mu);
   assert.doesNotMatch(narrow, /╭─/u);
@@ -595,14 +586,12 @@ function testStatusAndUsageCardBuilders(): void {
   const windowFirst = windowRow.value[0];
   assert.ok(windowFirst && typeof windowFirst === "object" && "text" in windowFirst);
   assert.match(windowFirst.text, /% left/u);
-  // 余量充足时百分比无强调色
   assert.equal(windowFirst.style, undefined);
   assert.ok(rows.some((row) => row.label === "Compaction" && row.detail));
   assert.ok(rows.some((row) => row.label === "Instructions" && row.detail));
   assert.ok(rows.some((row) => row.label === "MCP" && !row.detail));
   assert.ok(rows.some((row) => row.label === "Subagent" && !row.detail));
 
-  // 上下文余量不足时窗口百分比标 warning / error
   const lowContext = { ...context, budget: { ...context.budget, usedTokens: 990_000 } };
   const lowCard = buildStatusCard(info, "ask", lowContext, usage, extensions);
   const lowWindow = lowCard.sections.flatMap((section) => section.rows).find((row) => row.label === "Context window");
@@ -704,7 +693,6 @@ function testReasoningStreamingRendersStatusOnly(): void {
   state = reduce(state, { type: "reasoning.completed" });
   assert.deepEqual(state.transcript.committed.map((item) => item.kind), ["user", "reasoning"]);
   assert.equal(state.transcript.committed[1]?.content, "");
-  // 实时 reasoning 不写进 TUI；session 恢复时仍可带回历史正文。
   const view = new TranscriptView();
   view.sync(state.transcript);
   const visibleThinking = renderView(view, 80);
@@ -871,7 +859,6 @@ function testActiveToolShowsLatestOutput(): void {
     tool: "Bash",
     update: { kind: "stdout", text: Array.from({ length: 8 }, (_, index) => `line ${String(index + 1)}`).join("\n") }
   });
-  // 运行中的工具默认只显示标题；原始 stdout 不进入主 transcript。
   const view = new TranscriptView();
   view.sync(state.transcript);
   const compact = renderView(view, 80);
@@ -996,9 +983,7 @@ function testMaintenanceKeepsStatusIndicatorIdle(): void {
 }
 
 function testSelectDialogStaysNextToEditor(): void {
-  // 主内容不足一屏时，选择器紧接输入框，不锚定到终端底部。
   assert.equal(selectDialogRow(13, 5, 50, 3), 10);
-  // 内容或列表过长时不能超出可见视口。
   assert.equal(selectDialogRow(50, 8, 20, 3), 12);
 }
 
@@ -1245,13 +1230,11 @@ function testThemeTokensResolveToAnsi(): void {
   setTheme("does-not-exist");
   assert.equal(getTheme().color("accent"), dark);
 
-  // 前景只重置前景，保证嵌套加粗不会把颜色清掉。
   const nested = theme.fg("accent", `a${theme.bold("b")}c`);
   assert.match(nested, /\u001B\[39m$/u);
   assert.equal(plain(nested), "abc");
   assert.equal(plain(theme.bg("userMessageBg", "x")), "x");
 
-  // 思考等级越高边框越亮，未知等级退回 off。
   assert.equal(plain(theme.thinkingBorder("max")("│")), "│");
   assert.notEqual(theme.thinkingBorder("max")("│"), theme.thinkingBorder("off")("│"));
   assert.equal(theme.thinkingBorder(undefined)("│"), theme.thinkingBorder("off")("│"));
@@ -1271,7 +1254,6 @@ function testTranscriptViewSyncsIncrementally(): void {
   const first = view.componentFor("u1");
   assert.notEqual(first, undefined);
 
-  // 同一批条目再同步一次不应重建组件，也不应报告变化。
   assert.equal(view.sync({ committed: [user], active: [] }), false);
   assert.equal(view.componentFor("u1"), first);
 
@@ -1281,7 +1263,6 @@ function testTranscriptViewSyncsIncrementally(): void {
   assert.match(lines.join("\n"), /结论/u);
   for (const line of lines) assert.equal(visibleWidth(line) <= 40, true, line);
 
-  // 条目消失后组件要被回收。
   assert.equal(view.sync({ committed: [user], active: [] }), true);
   assert.equal(view.componentFor("a1"), undefined);
 }
@@ -1299,11 +1280,9 @@ function testAssistantMarkdownRendersBlocks(): void {
   });
   const lines = plainLines(view.render(44));
   const output = lines.join("\n");
-  // 表格走框架的 Markdown 渲染：画成表格框，源码里的分隔行不再原样出现。
   assert.match(output, /┌.*┬.*┐/u);
   assert.match(output, /│ 模式\s+│ 数 │/u);
   assert.equal(output.includes("|---|"), false);
-  // 代码块保留围栏标记并缩进内容。
   assert.match(output, /```ts/u);
   assert.match(output, /^ {3}const a = 1;/mu);
   assert.match(output, /结论/u);
@@ -1327,7 +1306,6 @@ function testToolBlockRendersTitleAndClampedOutput(): void {
   const lines = plainLines(component.render(40));
   const text = lines.join("\n");
   assert.match(text, /✓ Ran tests\s+1\.2s/u);
-  // 默认不展开工具输出，避免正常命令结果占满对话区。
   assert.equal(text.includes("line one"), false);
   assert.equal(text.includes("line six"), false);
   for (const line of lines) assert.equal(visibleWidth(line) <= 40, true, line);
@@ -1379,7 +1357,6 @@ function testFooterAndChromeLayout(): void {
   };
   const layout = footerLayout(data, 100);
   assert.match(layout.workspace, /\/tmp\/workspace \(main\) • 01234567/u);
-  // 日期前缀的会话 id 要取末段随机后缀，否则每个会话看起来都一样。
   assert.equal(shortSessionId("20260726-041954-481e7876"), "481e7876");
   assert.equal(shortSessionId("0123456789abcdef"), "01234567");
   assert.equal(shortSessionId("short"), "short");
@@ -1422,7 +1399,6 @@ function testStatusAndShortcutHints(): void {
   assert.equal(shortcutHints("idle").some((hint) => hint.key === "shift+tab"), false);
   assert.equal(shortcutHints("idle").some((hint) => hint.key === "ctrl+e"), false);
 
-  // 窄终端整条丢弃，不把单条提示截半句。
   const visible = visibleShortcutHints(shortcutHints("idle"), 14);
   const rendered = visible.map((hint) => `${hint.key} ${hint.description}`).join(" · ");
   assert.equal(visibleWidth(rendered) <= 14, true);
@@ -1491,7 +1467,6 @@ function testPermissionDialogRequiresFullYes(): void {
   assert.match(rendered, /关键或敏感内容/u);
   assert.match(rendered, /输入 yes，再按 Enter/u);
 
-  // 强确认下直接回车不通过，要先输入完整 yes。
   dialog.handleInput("\r");
   assert.deepEqual(answers, []);
   assert.match(plainLines(dialog.render(60)).join("\n"), /请输入完整的 yes/u);
@@ -1502,7 +1477,6 @@ function testPermissionDialogRequiresFullYes(): void {
   dialog.handleInput("\u000F");
   assert.equal(detailsToggled, 1);
 
-  // 拒绝不需要确认词。
   const rejectAnswers: PermissionChoice[] = [];
   const rejectDialog = new PermissionDialog(request, (choice) => rejectAnswers.push(choice), () => undefined);
   rejectDialog.handleInput("\u001B");
@@ -1571,7 +1545,6 @@ function testTranscriptTextHelpers(): void {
 }
 
 async function testSlashAutocompleteInsertsSingleSlash(): Promise<void> {
-  // 补全器要的是不带斜杠的命令名，传成 `/resume` 会补出 `//resume`。
   const provider = new CombinedAutocompleteProvider(
     slashCommandsForSurface("tui").map((command) => ({
       name: command.name.replace(/^\//, ""),
@@ -1589,12 +1562,10 @@ async function testSlashAutocompleteInsertsSingleSlash(): Promise<void> {
   const applied = provider.applyCompletion(["/res"], 0, 4, resume, suggestions.prefix);
   assert.deepEqual(applied.lines, ["/resume "]);
 
-  // 分发时对多余斜杠有容错，避免历史输入或粘贴直接变成未知命令。
   assert.equal(normalizeSlashCommand("//resume"), "/resume");
   assert.equal(normalizeSlashCommand("/resume abc"), "/resume abc");
 }
 
-/** 与 app.ts 中 handleSlashCommand 的归一化保持一致。 */
 function normalizeSlashCommand(value: string): string {
   return value.trim().replace(/^\/+/, "/");
 }

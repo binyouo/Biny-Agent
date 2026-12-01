@@ -1,4 +1,3 @@
-/** Exercise production Sidebar gestures with inert native capture/layout boundaries. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import React, { act } from "react";

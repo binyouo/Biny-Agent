@@ -1,4 +1,3 @@
-/** 正文展示控件的可观察契约；视觉效果由人工验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import React from "react";

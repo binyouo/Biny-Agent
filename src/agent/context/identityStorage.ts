@@ -1,9 +1,3 @@
-/**
- * Agent 身份资料的本地 Markdown 存储。
- *
- * 文档正文是 canonical state，revision 元数据放在同一个受保护目录中。所有写操作都经过
- * 文件锁和 revision CAS，避免 Desktop、TUI 和运行中的 Runtime 互相覆盖长期身份。
- */
 import { promises as fs } from "node:fs";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
@@ -102,7 +96,6 @@ export class IdentityStorage {
     return renderIdentityPrompt({ documents: snapshot.documents, includeUser });
   }
 
-  /** 直接写入文档正文；expectedRevision 是乐观锁，不匹配时抛冲突让调用方重读。 */
   async saveDocument(
     document: IdentityDocumentKind,
     content: string,

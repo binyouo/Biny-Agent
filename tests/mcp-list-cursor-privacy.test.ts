@@ -38,8 +38,6 @@ async function fixture(kind: ListKind, cursorKind: CursorKind = "embedded") {
       ? { resources: [{ uri: `fixture://${page}`, name: page, description: `credential ${secret}` }] }
       : { prompts: [{ name: page, description: `credential ${secret}` }] };
 
-    // Replace only transport I/O. The actual Host, SDK handshake, response schema,
-    // generic adapter, credential scrubbing and pagination remain in use.
     mock.method(globalThis, "fetch", async () => { throw new Error("Unexpected external fetch"); });
     mock.method(StreamableHTTPClientTransport.prototype, "start", async function (this: HttpTransport) {
       connections.push({ transport: this, generation: connections.length + 1, credential: state.credential, cursor: cursorFor(state.credential) });
@@ -52,7 +50,6 @@ async function fixture(kind: ListKind, cursorKind: CursorKind = "embedded") {
         return;
       }
       if (message.method === "tools/list") { reply(this, message, { tools: [] }); return; }
-      // Startup prompt-name discovery is separate from the user-requested listing.
       if (message.method === "prompts/list" && (kind !== "prompts" || !state.listing)) { reply(this, message, { prompts: [] }); return; }
       if (message.method !== `${kind}/list`) {
         fixtureErrors.push(`Unexpected request: ${message.method}`);
@@ -69,7 +66,6 @@ async function fixture(kind: ListKind, cursorKind: CursorKind = "embedded") {
         };
         if (state.holdFirst) pending.push(finish); else finish();
       } else if (message.params.cursor !== connection.cursor) {
-        // This is an ordinary server rejection, not a fixture assertion failure.
         reject(this, message, "Unrecognized opaque continuation");
       } else if (state.failSecond) reject(this, message, `Second page failed for ${connection.credential}`);
       else reply(this, message, result("beta", connection.credential));
@@ -225,8 +221,6 @@ for (const kind of ["resources", "prompts"] as const) {
       assert.equal(f.host.listServers()[0]?.connected, false);
       f.state.credential = "replacement-connection-secret";
       f.config.extensions.mcp.fixture!.headers!["X-Api-Key"] = f.state.credential;
-      // During reconnect, the first prompts/list discovers startup names; the
-      // following one is the actual generic request.
       f.state.listing = false;
       let namesDiscovered = false;
       const unsubscribe = f.host.subscribe(() => {

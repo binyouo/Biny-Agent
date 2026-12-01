@@ -1,4 +1,3 @@
-/** Production subscription/cache and real JSONL; inert transport, never starts a Host. */
 import assert from "node:assert/strict";
 import { mkdtemp, rm, readFile } from "node:fs/promises";
 import os from "node:os";
@@ -64,7 +63,7 @@ for (const scenario of ["missing", "wrong-run", "legacy", "duplicate", "read-bef
         });
         const released: string[] = [];
         let receive!: (update: AgentRuntimeUpdate) => void;
-        const manager = resources.manager = new DesktopAgentManager(state, projects, config, () => { });
+        const manager = resources.manager = new DesktopAgentManager(state, projects, config, () => {});
         const adapter = manager as unknown as {
             wireRuntimeEvents(projectId: string, runtime: RuntimeHostClient): () => void;
             projectEvents(projectId: string): Map<string, AgentHostEvent[]>;
@@ -73,7 +72,7 @@ for (const scenario of ["missing", "wrong-run", "legacy", "duplicate", "read-bef
             scheduleSessionRead(value: typeof project, sessionId: string, revision: string | undefined): void;
         };
         const transport = {
-            subscribeAllRuntimeEvents(listener: typeof receive) { receive = listener; return () => { }; },
+            subscribeAllRuntimeEvents(listener: typeof receive) { receive = listener; return () => {}; },
             runtimeSnapshots: () => [],
             releaseSessionClaim: async (id: string) => { released.push(id); }
         };

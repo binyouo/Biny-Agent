@@ -17,7 +17,6 @@ enum BackgroundInput {
         eventNumber = (eventNumber + 1) & 0x7fffffff
         let number = eventNumber
         eventNumberLock.unlock()
-        // AppKit 还需要事件自身的窗口号；仅设置窗口下方提示字段会得到 windowNumber=0。
         guard let nativeType = NSEvent.EventType(rawValue: UInt(type.rawValue)),
               let native = NSEvent.mouseEvent(with: nativeType, location: .zero, modifierFlags: [],
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: windowID, context: nil,

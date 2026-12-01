@@ -1,4 +1,3 @@
-/** Deferred renderer IPC fakes; no skill file or version operation is executed. */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test } from "node:test";

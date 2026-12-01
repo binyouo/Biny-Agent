@@ -1,13 +1,3 @@
-/**
- * 在途回合状态模块。
- *
- * session JSONL 记的是已经发生的事实，它能重放出历史，但重放不出"这个回合还没跑完"。
- * 这里只保存回合级的指针与元数据：回合身份、已用步数、日志高水位、续跑用的系统提示、
- * 终态和重试意图。续跑的对话内容一律从 JSONL 重放，断点不再保存消息副本。
- *
- * 工具步之间保存实际已用步数；blocked 或可恢复的 incomplete 终态用 0 保存，表示只有用户
- * 显式恢复请求后才开启一个新预算窗口。完成、显式取消会清掉；关闭暂停和可恢复失败保留，新根输入替换旧断点。
- */
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -16,28 +6,19 @@ import { isRetryOrigin, type RetryOrigin } from "./retryOrigin.js";
 import type { RuntimeHighWater } from "./runtimeEvent.js";
 import { agentDir, ensureAgentDirs } from "./store.js";
 
-/** v6 起不再保存消息；v2–v5 断点里的 messages 读取时直接丢弃。 */
 const turnStateVersion = 6;
 const retryOriginVersion = 5;
 
 export interface InterruptedTurn {
   sessionId: string;
-  /** 同一个用户任务及其所有 continuation 共用的身份。旧断点可能没有该字段。 */
   turnId?: string;
-  /** 触发这个回合的用户输入，用于向用户描述要续跑的是什么。 */
   prompt: string;
-  /** 续跑沿用的系统提示；不在 JSONL 中。缺失表示上下文准备尚未完成。 */
   systemPrompt?: string;
   completedSteps: number;
-  /** 工具执行预算快照；仅用于在途回合恢复时继续计算工具额度。 */
   facts?: unknown;
-  /** blocked / incomplete 终态的恢复边界；普通工具步断点没有该字段。 */
   terminal?: InterruptedTurnTerminal;
-  /** 同一 Turn 续跑前已经发生的终态；新预算窗口不能覆盖原终态。 */
   previousTerminals?: InterruptedTurnTerminal[];
-  /** 最后一个已写入 session JSONL 的 runtime event 高水位。 */
   runtimeHighWater?: RuntimeHighWater;
-  /** Typed native retry intent; absent on old checkpoints. */
   retryOrigin?: RetryOrigin;
   retryWindow?: RetryWindow;
   retryCommit?: RetryCommit;
@@ -63,7 +44,6 @@ export class TurnStore {
     terminal?: InterruptedTurnTerminal,
     previousTerminals?: readonly InterruptedTurnTerminal[],
     runtimeHighWater?: RuntimeHighWater,
-    /** The checkpoint owner can differ from the newest background event in the log. */
     turnId = runtimeHighWater?.turnId,
     retryOrigin?: RetryOrigin,
     retryWindow?: RetryWindow,
@@ -91,7 +71,6 @@ export class TurnStore {
       updatedAt: new Date().toISOString()
     };
     const target = this.filePath();
-    // 临时名带随机成分：并发 save 共用固定名会互相截断对方的临时文件。
     const temporary = `${target}.${randomUUID()}.tmp`;
     try {
       await fs.writeFile(temporary, `${JSON.stringify({ version: turnStateVersion, turn: payload })}\n`, { encoding: "utf8", mode: 0o600 });
@@ -102,7 +81,6 @@ export class TurnStore {
         await handle.close();
       }
       await fs.rename(temporary, target);
-      // rename 只保证可见性原子切换；同步目录后才确认新断点已提交。
       const directory = await fs.open(path.dirname(target), "r");
       try {
         await directory.sync();
@@ -126,12 +104,10 @@ export class TurnStore {
       return current;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
-      // 损坏和读失败不能冒充“没有中断任务”，否则用户会误以为状态已丢失或任务已结束。
       throw new Error(`无法读取回合检查点 ${this.sessionId}：${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }
   }
 
-  /** Opaque concurrency witness when an explicit new input abandons old intent. */
   async readReplacementWitness(): Promise<Buffer | undefined> {
     try { return await fs.readFile(this.filePath()); }
     catch (error) {
@@ -149,7 +125,6 @@ export class TurnStore {
   }
 }
 
-/** 删除会话对应的在途回合旁路状态，供统一 session 生命周期清理使用。 */
 export async function deleteInterruptedTurn(persistenceRoot: string, sessionId: string): Promise<void> {
   await new TurnStore(persistenceRoot, sessionId).clear();
 }

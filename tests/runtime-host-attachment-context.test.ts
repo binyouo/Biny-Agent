@@ -52,8 +52,6 @@ async function hostFixture(t: TestContext) {
     }
   });
   const requests: ProviderRequest[] = [];
-  // Reuse the synthetic HTTP boundary of runtime-attachment-retry-root.test.ts.
-  // Host, Runtime, AgentSession, attachment storage and Recorder remain real.
   t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
     const request = new Request(input, init);
     assert.equal(request.url, "https://attachment-fixture.invalid/v1/chat/completions");
@@ -126,16 +124,12 @@ for (const scenario of [
     const submitted = await f.client.submitRunForSession(info.sessionId, prompt, attachments);
     assert.equal(submitted.accepted, true, submitted.reason);
     assert.ok(submitted.result);
-    // Admission can return before the first streamed snapshot. Refresh through
-    // the real Host before waiting, so an old idle snapshot cannot end the wait.
     await f.client.focusSession(info.sessionId);
     await f.client.waitForIdle(info.sessionId);
     const run = await f.client.inspectRun(submitted.result.runId) as { status: string };
     assert.equal(run.status, "completed");
     assert.deepEqual(attachments, before, "transport submission must not mutate caller attachments");
 
-    // Title generation and delayed emotion analysis may make additional text
-    // requests. Only the foreground request carries these screenshot images.
     const foreground = f.requests.filter(request => request.messages.some(message => message.role === "user"
       && Array.isArray(message.content) && message.content.some(part => part.type === "image_url")));
     assert.equal(foreground.length, 1, "inspect the initial foreground request, without replay or retry");
@@ -150,7 +144,6 @@ for (const scenario of [
     assert.equal(parts[1]?.type, "text");
     const promptText = parts[1]?.text;
     assert.equal(typeof promptText, "string");
-    // ContextMemory may prepend its normal per-turn context to the prompt part.
     assert.ok(promptText === prompt || promptText?.endsWith(`\n\n${prompt}`));
     const expected: unknown[] = [];
     for (const attachment of attachments) {

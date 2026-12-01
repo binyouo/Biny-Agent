@@ -1,4 +1,3 @@
-/** Shared admission only. Passive Activity images never become native observations. */
 import { readNativeMirrorPrivacy, type NativeMirrorPrivacy } from "./nativeMirrorPrivacy.js";
 export class CaptureBusyError extends Error { constructor() { super("computer_capture_busy"); } }
 export class CaptureSchedule {
@@ -9,7 +8,6 @@ export class CaptureSchedule {
   private lastActive = -Infinity;
   private readonly now: () => number;
   constructor(now: () => number = Date.now, private readonly nativePrivacy: () => Promise<NativeMirrorPrivacy> = readNativeMirrorPrivacy) { this.now = now; }
-  /** A visible preview can re-expose a filtered window in an otherwise allowed display capture. */
   retainPreview(): () => void {
     this.previews++; this.privacyEpoch++;
     let released = false;

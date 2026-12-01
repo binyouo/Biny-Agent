@@ -1,7 +1,4 @@
 import { testModel } from "./helpers/model.js";
-/** CI-only: real Activity HTTP handlers and isolated shared SQLite storage.
- * Product imports happen only after fixture isolation. Never run in a source-only review environment.
- */
 type Store = import("../src/activity/store.js").ActivityStore;
 type Model = import("../src/agent/core/types.js").AgentModel;
 type Event = import("../src/agent/core/types.js").ModelStreamEvent;
@@ -142,7 +139,6 @@ async function main(): Promise<void> {
         const savedHttp = f.store.getHttpSummary(kind, key(kind));
         old.release();
         const result = await older;
-        // Check durable contents before response status so the natural Red proves the overwrite itself.
         assert.deepEqual(f.store.getSummary(kind, key(kind)), saved, "late completion must preserve all newer persisted fields");
         assert.deepEqual(f.store.getHttpSummary(kind, key(kind)), savedHttp, "public id and timestamps must also remain unchanged");
         assert.equal(result.status, 409);

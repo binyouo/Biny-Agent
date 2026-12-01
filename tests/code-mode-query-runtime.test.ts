@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** Real CommandRuntime host query wiring; all fixtures and model streams are local. */
 import { createRequire } from "node:module";
 import { startRuntimeHost } from "../src/runtime/RuntimeHost.js";
 import { InteractiveAgentRuntime } from "../src/runtime/InteractiveAgentRuntime.js";
@@ -35,7 +34,6 @@ await test("CommandRuntime admits only exact host-owned read queries without cha
   process.env.HOME = home;
   process.env.XDG_CONFIG_HOME = path.join(home, ".config");
   await mkdir(workspaceRoot);
-  // Bound ancestor skill discovery even when the test runner has a parent .git marker.
   await mkdir(path.join(workspaceRoot, ".git"));
   await mkdir(home);
   assert.equal(os.homedir(), home, "global skill roots must be isolated from the user's home");
@@ -118,7 +116,6 @@ await test("CommandRuntime admits only exact host-owned read queries without cha
     assertQueryCatalog(commands);
     assert.equal(commands.listSkills().find((skill) => skill.name === "query-fixture")?.description, "quartz metadata before refresh");
 
-    // Persist facts directly, never dispatch a Task, worker, command, retry or approval.
     const statuses = ["created", "running", "needs_approval", "completed"] as const;
     const fixtures = new Map<TaskRunStatus, string>();
     const evidenceByTask = new Map<string, TaskVerificationEvidence>();
@@ -230,7 +227,6 @@ await test("CommandRuntime admits only exact host-owned read queries without cha
     });
     const updatedSkill = skillMarkdown("query-fixture", "sapphire metadata after refresh");
     await writeFile(skillFile, updatedSkill);
-    // Force the real shared resource refresh without a 30-second cache-expiry sleep.
     await resources.refreshSkills(true);
     await commands.refreshSkills();
     assert.equal(commands.listSkills().find((skill) => skill.name === "query-fixture")?.description, "sapphire metadata after refresh");

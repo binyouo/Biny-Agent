@@ -1,5 +1,4 @@
 import { testModel } from "./helpers/model.js";
-/** 预选请求保留任务与路由描述，模型选中的合法能力不再被独立字符或数量预算丢弃。 */
 import assert from "node:assert/strict";
 import { preselectCapabilities } from "../src/agent/capabilityPreselection.js";
 import { defaultConfig } from "../src/config/schema.js";

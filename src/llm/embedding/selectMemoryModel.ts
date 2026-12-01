@@ -1,4 +1,3 @@
-/** 长期记忆缺省使用本地模型；只有显式 auto 才按 Provider 能力选择。 */
 import { defaultEmbeddingModelRef, type EmbeddingModelDescriptor, type EmbeddingModelRef } from "./types.js";
 
 const providerOrder = ["openai", "openrouter", "gemini", "openai-compatible"];

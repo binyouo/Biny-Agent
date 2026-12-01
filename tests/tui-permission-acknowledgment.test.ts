@@ -1,6 +1,5 @@
 import { readyHostClient } from "./helpers/readyHostClient.js";
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
-/** Permission answers retain displayed ownership; only explicit rejection permits a manual retry. */
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
@@ -114,7 +113,6 @@ for (const response of [accepted, rejected]) {
     const f = appFixture(t); const old = dialog(f.app); old.handleInput("\u001b");
     f.emit(snapshot("request-b", "session-a", "run-b", 3)); const newer = dialog(f.app);
     old.handleInput("\r"); assert.equal(f.calls.length, 1, "a detached dialog cannot answer the newer request");
-    // Promise continuation follows the newer snapshot, as it does when both frames decode in one packet.
     f.answer.resolve(response); await flush();
     assert.equal(dialog(f.app), newer); assert.equal(f.app["permissionDialogRequestId"], "request-b");
     assert.deepEqual(errors(f.app), []); assert.equal(f.calls.length, 1);
@@ -174,7 +172,6 @@ test("another runtime's idle cache cannot release an uncertain answer for the or
   f.app["runtime"] = f.runtime; f.app["runtimeSnapshot"] = f.runtime.getSnapshot(); f.app["subscribeRuntime"](f.runtime); f.app["syncPermissionDialog"]();
   assert.equal(f.app["permissionDialog"], undefined); assert.equal(f.calls.length, 1);
 });
-
 
 test("a still-displayed stale callback cannot answer a newly cached request", async t => {
   const f = appFixture(t); const shown = dialog(f.app);
@@ -329,9 +326,7 @@ test("accepted answer with a lost transport response stays uncertain until autho
   f.sockets[0]!.destroy();
   await until(() => errors(f.app).some(message => message.includes("结果尚未确认")));
   f.app["syncPermissionDialog"](); assert.equal(f.app["permissionDialog"], undefined); assert.equal(f.calls.length, 1);
-  // Existing public read reconnects through a new in-memory socket. It never resends the answer.
   const reconciled = await f.client.focusSession("session");
-  // TUI navigation consumes this returned snapshot; the stale cache was never used as a retry signal.
   f.app["runtimeSnapshot"] = reconciled; f.app["syncPermissionDialog"]();
   assert.equal(f.app["runtimeSnapshot"]?.state.kind, "idle");
   assert.equal(f.app["permissionAnswers"].size, 0); assert.equal(f.app["permissionDialog"], undefined);

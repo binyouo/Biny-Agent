@@ -42,20 +42,16 @@ import type { HostRegistration } from "../src/runtime/host/types.js";
 
 const backoff = { minMs: runtimeHostReconnectMinMs, maxMs: runtimeHostReconnectMaxMs, stableConnectionMs: runtimeHostReconnectStableMs };
 
-// ─── 1. 重连指数退避曲线（250ms 起步、×2、30s 上限）───────────────────────────
-// random() = 0.5 时抖动因子恒为 1.0，曲线是纯净的几何级数。
 {
   const fixed = { ...backoff, random: () => 0.5 };
   assert.equal(runtimeHostReconnectDelayMs(1, fixed), 250, "第 1 次重连落在基准 250ms");
   assert.equal(runtimeHostReconnectDelayMs(2, fixed), 500, "×2 → 500ms");
   assert.equal(runtimeHostReconnectDelayMs(3, fixed), 1000, "×2 → 1000ms");
   assert.equal(runtimeHostReconnectDelayMs(4, fixed), 2000, "×2 → 2000ms");
-  // 250 * 2^30 远超上限，必须被 30s 封顶。
   assert.equal(runtimeHostReconnectDelayMs(30, fixed), runtimeHostReconnectMaxMs, "退避被封顶在 30s");
   assert.equal(runtimeHostReconnectDelayMs(31, fixed), runtimeHostReconnectMaxMs, "封顶后保持 30s，不再翻倍");
 }
 
-// 抖动范围：任意 attempt 的延迟都落在 [base*0.8, min(maxMs, base*1.2)]。
 {
   const low = runtimeHostReconnectDelayMs(3, { ...backoff, random: () => 0 });
   const high = runtimeHostReconnectDelayMs(3, { ...backoff, random: () => 0.999 });
@@ -67,7 +63,6 @@ const backoff = { minMs: runtimeHostReconnectMinMs, maxMs: runtimeHostReconnectM
   }
 }
 
-// ─── 2. spawn 失败计数熔断（连续 3 次即死 → 终结错误；成功握手重置）─────────────
 {
   const circuit = createRuntimeHostSpawnCircuit("/tmp/biny-test.sock");
   assert.equal(circuit.consecutiveFailures, 0);
@@ -80,13 +75,11 @@ const backoff = { minMs: runtimeHostReconnectMinMs, maxMs: runtimeHostReconnectM
   assert.ok(error instanceof RuntimeHostSpawnCircuitOpenError, "连续 3 次即死触发熔断");
   assert.match(error.message, /3 times in a row/u);
   assert.match(error.message, /Inspect the startup details/u, "熔断错误必须给 actionable 指引");
-  // 一次成功握手清零，熔断解除。
   circuit.recordSuccess();
   assert.equal(circuit.consecutiveFailures, 0);
   assert.equal(circuit.failureError(), undefined, "成功握手后熔断复位");
 }
 
-// 模块级共享熔断器：同一 endpoint 跨调用方累计，不同 endpoint 相互独立。
 {
   const a1 = runtimeHostSpawnCircuitFor("/tmp/biny-shared-a.sock");
   const a2 = runtimeHostSpawnCircuitFor("/tmp/biny-shared-a.sock");
@@ -98,7 +91,6 @@ const backoff = { minMs: runtimeHostReconnectMinMs, maxMs: runtimeHostReconnectM
   assert.equal(b.consecutiveFailures, 0, "不同 workspace 互不影响");
 }
 
-// waitForHostRegistration 把「spawn-即死」计入共享熔断：连续 3 次后抛 RuntimeHostSpawnCircuitOpenError。
 {
   const persistenceRoot = await mkdtemp(path.join(os.tmpdir(), "biny-spawn-circuit-test-"));
   const previousAgentDir = process.env.BINY_AGENT_DIR;
@@ -106,7 +98,6 @@ const backoff = { minMs: runtimeHostReconnectMinMs, maxMs: runtimeHostReconnectM
   try {
     let lastError: unknown;
     for (let attempt = 0; attempt < runtimeHostSpawnCircuitThreshold; attempt += 1) {
-      // `node -e process.exit(1)` 立即退出，模拟 host 起来即死。
       const child = spawn(process.execPath, ["-e", "process.exit(1)"], { stdio: "ignore" });
       try {
         await waitForHostRegistration(persistenceRoot, child);
@@ -123,7 +114,6 @@ const backoff = { minMs: runtimeHostReconnectMinMs, maxMs: runtimeHostReconnectM
   }
 }
 
-// 启动超时也必须回收仍存活的候选进程，不能把 detached Host 留给下一轮重连。
 {
   const persistenceRoot = await mkdtemp(path.join(os.tmpdir(), "biny-spawn-timeout-test-"));
   const previousAgentDir = process.env.BINY_AGENT_DIR;
@@ -148,10 +138,8 @@ const backoff = { minMs: runtimeHostReconnectMinMs, maxMs: runtimeHostReconnectM
   }
 }
 
-// ─── 3. 协议 v5 骨架 + 握手兼容矩阵（{v3,v5} × {v3,v5}）────────────────────────
 assert.equal(protocolVersion, 17, "连接保活操作要求支持当前协议，不能对旧 owner 发送未知操作");
 
-// capabilities 协商：取声明 ∩ 支持，去重，host 不认识的声明不报错只是不生效。
 {
   assert.deepEqual(
     negotiateRuntimeHostCapabilities(["runtime.authority", "memory", "runtime.future-op"], runtimeHostCapabilities),
@@ -198,17 +186,11 @@ function registrationFor(version: number): HostRegistration {
   };
 }
 
-// host 侧握手判定（authenticateRuntimeHostHello）：版本严格相等才放行。
-// 显式版本组合测试接受相同版本、拒绝不匹配版本（无静默降级）。
 assert.equal(authenticateRuntimeHostHello(helloFor(5), registrationFor(5), 5), true, "v5↔v5 必须握手成功");
 assert.equal(authenticateRuntimeHostHello(helloFor(3), registrationFor(5), 5), false, "版本不匹配必须被拒绝");
-// v3 host 侧（其期望版本为 3）：v3 client 接受，v5 client 拒绝。
 assert.equal(authenticateRuntimeHostHello(helloFor(3), registrationFor(3), 3), true, "v3↔v3 必须握手成功");
 assert.equal(authenticateRuntimeHostHello(helloFor(5), registrationFor(3), 3), false, "v5 client 连 v3 host 必须被拒绝");
 
-// ─── 4. 端到端握手：当前 host 必须把「拒绝原因」作为响应帧透给 client ────
-// §4.2 硬要求：被拒绝的组合要给 actionable 错误，不允许静默降级为 connection closed。
-// 老 client（protocolVersion=3）撞上当前 host 时，必须读到带 daemon 重装指引的拒绝帧。
 {
   const persistenceRoot = await mkdtemp(path.join(os.tmpdir(), "biny-handshake-reject-test-"));
   const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "biny-handshake-reject-ws-"));
@@ -252,9 +234,9 @@ assert.equal(authenticateRuntimeHostHello(helloFor(5), registrationFor(3), 3), f
     const hello: HostHelloFrame = {
       kind: "hello",
       requestId: "hello-reject",
-      protocolVersion: 3, // v3 client 撞上当前 host
+      protocolVersion: 3,
       rootHash: paths.rootHash,
-      token, // 凭据正确，纯粹是版本不匹配
+      token,
       configRoot: "/config",
       agentRoot: "/agent",
       clientId: "old-client",

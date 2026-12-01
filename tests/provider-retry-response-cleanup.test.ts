@@ -1,4 +1,3 @@
-/** Discarded retry responses are owned by the retry helper; returned responses belong to its caller. */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createRetryFetch, type RetryAttemptMetrics } from "../src/ai/retry.js";

@@ -20,7 +20,7 @@ function receipt(result: CallToolResult): Record<string, unknown> | undefined {
     try {
       const parsed: unknown = JSON.parse(candidate);
       if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) return parsed as Record<string, unknown>;
-    } catch { /* 回执后可附控件树 */ }
+    } catch {}
   }
   return undefined;
 }
@@ -34,7 +34,7 @@ function withObservationRequired(result: CallToolResult, required: boolean): Cal
         if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) continue;
         const suffix = part.text.slice(prefix.length);
         return { ...part, text: JSON.stringify({ ...parsed, observationRequired: required }) + (/^\n\[0\] \(/u.test(suffix) ? "" : suffix) };
-      } catch { /* 非 JSON 内容不需要改写 */ }
+      } catch {}
     }
     return part;
   });
@@ -167,7 +167,7 @@ export function registerSkyComputerTools(server: McpServer, dispatch: Dispatch, 
             corrected.structuredContent = { ...corrected.structuredContent, screenshot_error: reason };
             corrected.content.push({ type: "text", text: `Post-action screenshot unavailable: ${reason}` });
           }
-        } catch { /* 纯截图不可用时保留动作回执 */ }
+        } catch {}
       }
       if (request !== observationRequest || refreshRevision !== generation()) corrected.content = corrected.content.filter(part => part.type !== "image");
       return corrected;
@@ -176,11 +176,9 @@ export function registerSkyComputerTools(server: McpServer, dispatch: Dispatch, 
     let refreshRevision: number;
     const actionReceipt = receipt(result);
     if (typeof actionReceipt?.capture_id === "string" && actionReceipt.capture_id.length > 0 && actionReceipt.observationRequired === false) {
-      // Desktop 动作回执已包含完整的新观察和一次性凭据。
       next = result;
       refreshRevision = revision;
     } else {
-      // 独立服务的动作截图不刷新凭据，需要另行观察。
       const refresh = dispatch("get_app_state", { bundle: observed.bundle, pid: observed.pid, window_id: observed.windowId, auto_launch: false }, extra);
       refreshRevision = generation();
       try { next = await refresh; } catch { return await unavailable(request === observationRequest && refreshRevision === generation()); }

@@ -73,7 +73,6 @@ await test("recreated scopes discover a cached catalog while connecting but reva
     assert.equal(calls, 1);
     await registry.release(second);
 
-    // 取消等待不得派发请求，也不能取消其他会话共享的连接。
     initializing = new Promise<void>(resolve => { entered = resolve; });
     const third = registry.acquire(root, config);
     const thirdStarted = third.start();
@@ -91,7 +90,6 @@ await test("recreated scopes discover a cached catalog while connecting but reva
     assert.equal(calls, 2);
     await registry.release(third);
 
-    // 启动失败要撤回已发布的缓存，并防止下一次重建继续复用已知失效目录。
     for (const failing of [true, false]) {
       failList = failing;
       initializing = new Promise<void>(resolve => { entered = resolve; });
@@ -105,7 +103,6 @@ await test("recreated scopes discover a cached catalog while connecting but reva
       await registry.release(retry);
     }
 
-    // 新作用域不得跨工作区、凭据或动态 OAuth 身份复用目录。
     for (const variant of ["workspace", "credential", "oauth-first", "oauth-repeat", "disabled"] as const) {
       const next = structuredClone(config);
       if (variant === "credential") next.extensions.mcp.fixture!.headers = { Authorization: "Bearer changed-identity" };
@@ -129,7 +126,6 @@ await test("recreated scopes discover a cached catalog while connecting but reva
   }
 });
 
-// 过期和容量边界不能只由连接测试推断；读缓存不应延长有效期或共享可变 schema。
 await test("catalog cache has fixed expiry, LRU capacity and isolated metadata", () => {
   mock.timers.enable({ apis: ["Date"], now: 0 });
   try {

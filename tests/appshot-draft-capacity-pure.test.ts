@@ -4,7 +4,6 @@ import { stripTypeScriptTypes } from "node:module";
 import { test } from "node:test";
 import { Script, createContext } from "node:vm";
 
-// Only repository source is read. No React/App/native/IPC module is imported.
 const app = readFileSync(new URL("../src/desktop/renderer/src/App.tsx", import.meta.url), "utf8");
 const composer = readFileSync(new URL("../src/desktop/renderer/src/components/Composer.tsx", import.meta.url), "utf8");
 const draftSource = readFileSync(new URL("../src/desktop/renderer/src/components/composer/composerDraft.ts", import.meta.url), "utf8");
@@ -75,8 +74,6 @@ function fixture(options: { project?: string; session?: string; missingProject?:
   let uuid = 0;
   let focus = 0;
   const fail = (name: string): never => { violations.push(name); throw new Error(`Unexpected capability: ${name}`); };
-  // Track the full then/catch chain started by the exact effect so tests await
-  // its real completion, not a timing delay or guessed microtask count.
   const api = {
     onEvent(callback: (event: Event) => void) { listener = callback; return () => { unsubscribed += 1; }; },
     attach(projectId: string, id: string) {
@@ -132,7 +129,6 @@ function fixture(options: { project?: string; session?: string; missingProject?:
     const request = attaches[index]; assert.ok(request);
     if (failure) request.gate.reject(new Error("synthetic attach failed"));
     else request.gate.resolve(attachment(`${request.id}.jpg`));
-    // Both chains were created synchronously by the effect's then/catch calls.
     await Promise.allSettled([...tasks]);
     assert.deepEqual(violations, []);
   };

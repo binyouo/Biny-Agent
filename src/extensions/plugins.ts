@@ -10,7 +10,6 @@ import type { CredentialRefreshHandler } from "../llm/AiRegistry.js";
 import { PluginLifecycleRegistry, type PluginTurnLifecycle } from "./pluginLifecycle.js";
 import type { PluginSettings } from "./pluginSettings.js";
 
-/** 受管 Plugin 的加载目标：入口路径加上清单里声明并解析好的设置值。 */
 export interface PluginLoadTarget {
   path: string;
   settings: Readonly<PluginSettings>;
@@ -19,7 +18,6 @@ export interface PluginLoadTarget {
 export interface BinyPluginContext {
   workspaceRoot: string;
   config: AgentConfig;
-  /** 受管 Plugin 拿到 biny-plugin.json 声明值与默认值的合并结果；其他来源拿到空对象。 */
   settings: Readonly<PluginSettings>;
   registerTool(tool: Tool): void;
   registerProvider(definition: ProviderDefinition, models?: readonly ModelCatalogEntry[]): void;
@@ -45,7 +43,6 @@ export async function loadPlugins(
   return await loadPluginsFromRoot(workspaceRoot, workspaceRoot, configuredPaths, config, registry, ai, lifecycle);
 }
 
-/** 从指定受管根目录加载插件；全局插件只能通过全局配置根目录进入这里。 */
 export async function loadPluginsFromRoot(
   workspaceRoot: string,
   pluginRoot: string,
@@ -84,7 +81,6 @@ export async function loadPluginsFromRoot(
     const context: BinyPluginContext = {
       workspaceRoot: canonicalWorkspace,
       config: pluginConfig,
-      // 每个插件文件拿一份新的冻结副本，插件改动不了清单里的存储值或其他插件的副本。
       settings: Object.freeze({ ...(targetSettings.get(filePath) ?? {}) }),
       registerTool: (tool) => registry.registerPluginTool(tool),
       registerProvider: (definition, models) => ai.registerProvider(definition, models),
@@ -92,7 +88,6 @@ export async function loadPluginsFromRoot(
       registerCredentialHandler: (id, handler) => ai.registerCredentialHandler(id, handler),
       registerTurnLifecycle: (turnLifecycle) => lifecycle.register(turnLifecycle, path.relative(canonicalPluginRoot, filePath))
     };
-    // ESM export bindings can change while the default callback runs.
     const defaultExport = imported.default;
     if (typeof imported.default === "function") await imported.default(context);
     if (typeof imported.register === "function" && imported.register !== defaultExport) await imported.register(context);
@@ -177,7 +172,6 @@ function configWithoutCredentials(config: AgentConfig): AgentConfig {
   }
   for (const server of Object.values(safe.extensions.mcp)) {
     server.env = undefined;
-    // http 传输的 headers 通常携带 Authorization token，同样不能进插件上下文。
     server.headers = undefined;
   }
   return safe;

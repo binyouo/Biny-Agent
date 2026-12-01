@@ -7,7 +7,6 @@ import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { projectMessageSentAt } from "../src/agent/modelMessages.js";
 
-// Request logic is extracted; the shared send-time formatter is pure. No SDK, storage, or model is imported.
 const root = process.env.BINY_ANCHOR_SOURCE_ROOT ?? process.cwd();
 const sourcePath = process.env.BINY_ANCHOR_SOURCE ?? path.join(root, "src/agent/context/requestAnchor.ts");
 const baselinePath = process.env.BINY_ANCHOR_BASELINE;
@@ -57,7 +56,6 @@ function program(file: string): string {
 const selectedProgram = program(sourcePath);
 const baselineProgram = baselinePath === undefined ? undefined : program(baselinePath);
 
-// Fixture-facing plain-data shapes only; normal CI checks actual product types.
 interface Model { provider: string; providerAlias?: string; modelId: string; vercelOptions?: Record<string, unknown> }
 interface Message { role: string; content: string | Array<Record<string, unknown>>; [key: string]: unknown }
 interface Tool { name: string; description: string; parameters: Record<string, unknown>; [key: string]: unknown }
@@ -96,7 +94,6 @@ function producer(f: ReturnType<typeof fixture>, m: Model, c: Context, identity?
   freeze(m); freeze(c);
   f.reset();
   const result = f.api.requestFingerprints(m, c, identity);
-  // Explicit stable serialization contract, independently hashed by Node.
   const expected = {
     fixedFingerprint: hash([identity, m.provider, m.providerAlias, m.modelId, m.vercelOptions, c.systemPrompt ?? "",
       c.tools.map(({ name, description, parameters }) => ({ name, description, parameters }))]),
@@ -116,7 +113,6 @@ function anchor(f: ReturnType<typeof fixture>, m: Model, c: Context, inputTokens
   return { ...producer(f, m, c, identity), inputTokens, measuredAt: "2026-10-13T00:00:00.000Z" };
 }
 function check(f: ReturnType<typeof fixture>, a: Anchor | undefined, m: Model, c: Context, expected: number | undefined, identity?: string): void {
-  // Every tested candidate context also has its complete producer checked.
   producer(f, m, c, identity);
   const before = JSON.stringify([a, m, c]);
   freeze(a); freeze(m); freeze(c);

@@ -1113,7 +1113,6 @@ async function testSequentialCheckApprovalsReuseCompletedChecks(): Promise<void>
 
 async function testHostRestartApprovalResumesVerificationAndUnlocksGraph(): Promise<void> {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-task-approval-host-"));
-  // Runtime-owned config writes must not count as candidate workspace changes.
   const configDir = await mkdtemp(path.join(os.tmpdir(), "biny-task-approval-config-"));
   const previousAgentDir = process.env.BINY_AGENT_DIR;
   process.env.BINY_AGENT_DIR = path.join(root, "agent");
@@ -1139,7 +1138,6 @@ async function testHostRestartApprovalResumesVerificationAndUnlocksGraph(): Prom
       assert.ok(build);
       taskRunId = `graph:${graphId}:${build.nodeId}`;
       assert.ok(graphs.claimIntent(graphId, build.nodeId, "host-restart-approval", taskRunId));
-      // 暂停调度只用于让测试稳定观察“依赖已解锁但尚未派发”的边界；TaskRun 验收仍由 Host 恢复。
       graphs.pauseGraph(graphId);
       const task = tasks.create({ taskRunId, task: build.intent, parentRunId: `graph:${graphId}` });
       const attempt = tasks.createAttempt(task.taskRunId, { attemptId: `${taskRunId}:attempt` });
@@ -1496,7 +1494,6 @@ function createRealTaskExecutor(
 ): { executor: TaskCommandExecutor; recorder: SessionRecorder; permission: PermissionManager } {
   const config = structuredClone(defaultConfig) as AgentConfig;
   config.permission.mode = mode;
-  // 该夹具验证 TaskRun 验收协议；默认路径禁令依赖 macOS Seatbelt，Linux 上无法执行命令。
   config.permission.denyPaths = [];
   config.sandbox.mode = "off";
   const registry = new ToolRegistry();

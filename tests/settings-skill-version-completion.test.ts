@@ -1,4 +1,3 @@
-/** Backend version operations are deferred IPC fakes; no actual skills are changed. */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test } from "node:test";

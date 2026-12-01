@@ -1,11 +1,8 @@
-/** 新会话欢迎区；建议短语与输入框保持在同一列，提交时整体淡出。 */
 import { AppIcon } from "../AppIcon.js";
 
 interface ChatHeroProps {
   ref?: React.Ref<HTMLDivElement>;
-  /** 建议短语区，渲染在副标题下方。 */
   children?: React.ReactNode;
-  /** 提交后保留到淡出完成，期间退出键盘与指针交互。 */
   leaving?: boolean;
 }
 

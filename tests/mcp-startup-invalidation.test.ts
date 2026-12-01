@@ -5,9 +5,6 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Execute only these source-extracted methods, never a product module or SDK.
-// Client, connection, registry, cache and catalog publication are inert doubles.
-// Registry assertions establish publication/order, not real ToolRegistry behavior.
 const source = readFileSync(new URL("../src/extensions/mcp.ts", import.meta.url), "utf8");
 const parsed = ts.createSourceFile("mcp.ts", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 const classes = parsed.statements.filter((node): node is ts.ClassDeclaration =>
@@ -90,8 +87,6 @@ class FakeClient {
     this.transport = transport;
     this.controls.connectHook?.(this);
   }
-  // Mirrors SDK 1.31.0: capture the current handler immediately, invoke it in a
-  // microtask; absent handlers are dropped, not queued for later registration.
   notify(): void { const handler = this.handler; if (handler) void Promise.resolve().then(handler); }
   captureNotification(): () => void { const handler = this.handler; return () => handler?.(); }
   getInstructions() { return "Fixture instructions"; }

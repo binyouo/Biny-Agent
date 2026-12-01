@@ -1,14 +1,3 @@
-/**
- * Source-selected pure redaction/schema regression, not a storage integration test.
- * Never imports recorder/events/secrets modules or constructs a recorder/Host.
- * Trusted host bindings are node:util.isDeepStrictEqual and the installed Zod library;
- * VM deadlines and the reviewed AST closure are guardrails, not a security sandbox.
- * Run under an outer process watchdog as well (including source parsing/type stripping).
- * Candidate-only safety policy checks for the NEW optional field: the baseline has no
- * toolCallPersistence helper, so this fixture must not run against that baseline or
- * be described as demonstrating a preexisting privacy leak. The separate conversion
- * fixture demonstrates the original metadata loss. No baseline overlay/fallback/skip.
- */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -19,7 +8,6 @@ import { createContext, Script } from "node:vm";
 import ts from "typescript";
 import { z } from "zod";
 
-// This optional harness selector is a repository path, never credential/config data.
 const root = process.env.BINY_TOOL_METADATA_SOURCE_ROOT ?? process.cwd();
 const directCalls = new Set(["matchesWireArguments", "keys", "redactSensitiveValueInternal", "redactSecrets", "isSensitiveFieldName", "redactSensitiveValue", "isDeepStrictEqual", "redactToolCallForPersistence", "redactBrowserToolCall", "redactBrowserToolArguments"]);
 const methods: Readonly<Record<string, readonly string[]>> = {
@@ -63,7 +51,6 @@ function select(relative: string, names: readonly string[]): string {
         else {
           assert.ok(ts.isPropertyAccessExpression(callee), "computed or dynamic call rejected");
           const receiver = receiverRoot(callee.expression);
-          // isSensitiveFieldName's string normalization is the only toLowerCase chain.
           assert.ok(methods[receiver]?.includes(callee.name.text)
             || name === "isSensitiveFieldName" && receiver === "value" && callee.name.text === "toLowerCase",
           `unreviewed method: ${receiver}.${callee.name.text}`);
@@ -113,8 +100,6 @@ interface Redacted {
   ownMetadata: boolean[][];
 }
 function invoke<T>(body: string, input: unknown): T {
-  // JSON construction inside the realm keeps strict structural equality meaningful.
-  // Only synthetic data crosses this boundary, never callbacks/host object prototypes.
   Object.assign(context, { inputJSON: JSON.stringify(input) });
   const encoded: unknown = new Script(`(() => { const input = JSON.parse(inputJSON); ${body} })()`)
     .runInContext(context, { timeout: 1000 });
@@ -224,7 +209,6 @@ test("existing reasoning policy remains text-sensitive and retains redacted meta
     { type: "reasoning", text: "password=[redacted]" },
     { type: "reasoning", text: "ordinary", providerMetadata: { fixtureVendor: { apiKey: "[redacted]" } } },
   ]);
-  // Existing reasoning keeps an own undefined field until JSON serialization; do not change it here.
   assert.deepEqual(result.ownMetadata[0], [true, true, true]);
 });
 

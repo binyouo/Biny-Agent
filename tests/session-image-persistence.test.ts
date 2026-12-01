@@ -49,8 +49,6 @@ function image(prefix?: string, pixels = false): AgentImageContent {
   }
   const chunks = [Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk("IHDR", header)];
   if (prefix) {
-    // A valid private ancillary chunk carries synthetic bytes, not a credential.
-    // Its padding aligns the encoded test fragment with the whole PNG's base64.
     let encoded = `/${prefix}ABCDEFGHIJKLMN/`;
     while (encoded.length % 4) encoded += "/";
     chunks.push(chunk("raNd", Buffer.concat([Buffer.alloc(1), Buffer.from(encoded, "base64")])));

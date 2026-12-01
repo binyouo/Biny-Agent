@@ -112,7 +112,6 @@ async function testDiscoveryFailure(permanent: boolean): Promise<void> {
   }
 }
 
-// 普通新回合必须复用已落盘的发现结果；仅验证同回合续跑无法发现 schema 在下一条消息丢失。
 async function testDiscoveryAcrossTurns(): Promise<void> {
   const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "biny-discovery-history-"));
   await ensureAgentDirs(workspaceRoot);
@@ -184,7 +183,6 @@ async function testDiscoveryAcrossTurns(): Promise<void> {
   }
 }
 
-// Repeated searches remain available; permanent discovery failures still stop separately.
 async function testDiscoveryWithoutProgress(scenario: {
   actions: Array<"search" | "inspect" | "interrupt" | "other" | "script" | "script-loop" | "parallel" | "empty" | "invalid">;
   requests: number;

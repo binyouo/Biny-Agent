@@ -20,7 +20,6 @@ async function until(condition: () => boolean): Promise<void> {
   const deadline = Date.now() + 3_000;
   while (!condition()) {
     if (Date.now() >= deadline) assert.fail("Session goal runner did not reach the expected observable state.");
-    // The runner itself schedules setImmediate; yield to that boundary instead of sleeping.
     await new Promise<void>(resolve => setImmediate(resolve));
   }
 }
@@ -177,7 +176,6 @@ await withFixture(async fixture => {
   fixture.runner.start();
   await until(() => state.waitEntered);
   const edited = fixture.goals.set("edited", "Latest complete objective", { expected: initial });
-  // Let the change notification run while the original generation is still awaiting idle.
   await new Promise<void>(resolve => setImmediate(resolve));
   state.waitGate.resolve();
   await until(() => state.calls.length === 1);
@@ -227,8 +225,6 @@ await withFixture(async fixture => {
 });
 
 await withFixture(async fixture => {
-  // Given no checkpoint at the idle check, When user work finishes before admission,
-  // Then the latest durable recovery boundary must prevent automatic continuation.
   const state = fixture.boundary("recovery-admission");
   const gate = deferred<void>(); fixture.setAdmitGate(gate);
   fixture.goals.set("recovery-admission", "Continue safely after the human request"); fixture.runner.start();
@@ -334,8 +330,6 @@ await withFixture(async fixture => {
   assert.deepEqual(state.inputs, ["Original objective", "", "Edited objective"], "An edited objective becomes a new visible input exactly once.");
 });
 
-// Given a visible first checkpoint, When an internal continuation only narrates,
-// Then the durable goal pauses before another provider turn can be admitted.
 for (const statusTool of [undefined, "GoalGet", "GoalUpdate"]) {
   await withFixture(async fixture => {
     const state = fixture.boundary("no-work");
@@ -373,7 +367,6 @@ await withFixture(async fixture => {
   assert.equal(fixture.goals.get("tool-work")!.status, "active", "A working tool call permits continued goal work.");
 });
 
-// Calls with new targets, changed results or new user input each reset the window.
 for (const mode of ["failed", "succeeded", "script", "script-failure"] as const) {
   const nested = mode === "script" || mode === "script-failure";
   const failed = mode === "failed" || mode === "script-failure";

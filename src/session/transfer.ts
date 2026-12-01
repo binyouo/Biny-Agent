@@ -1,23 +1,3 @@
-/**
- * 会话导入/导出。
- *
- * 多种来源格式在这里互相转换，统一落到 Biny 自己的 `SessionEvent` 序列上：
- *
- * - **Biny bundle**：单文件 JSON（`format: "biny-session-bundle"`），自描述成
- *   `manifest + events + attachments` 三段。`events` 保留完整事件流；`attachments` 内嵌
- *   `user_message` 引用的附件本体（base64），让跨机器迁移后附件仍可打开。
- * - **外部对话格式**：一行一个 `{type:"user"|"assistant", message:{role,content}}` 的 JSONL，
- *   可导出也可导入。
- * - **外部 rollout**：只导入；事件在 `type:"response_item"` 的 payload 里。
- * - **ChatGPT 导出**：只导入；从 conversations.json 数组或单会话 mapping 中选择明确活动链。
- *
- * 所有外部格式都先翻译成事件、再用 `parseSessionEvents` 走一遍与读取路径相同的校验，
- * 避免把一份语法上能解析、语义上却非法的文件写进会话目录。导入一律分配全新 session id，
- * 绝不复用来源 id，因此同一文件导入多次会得到多条互不影响的会话。
- *
- * 兼容负担：旧版平铺 bundle（顶层直接带 `events`，没有 `manifest`）只在本仓库短暂存在过、
- * 从未发布；导入端顺手认一下（便宜），导出端一律只产新格式。
- */
 import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -37,38 +17,27 @@ import { importChatGptConversation, type ChatGptSkippedContentIssue, type Prepar
 export { listChatGptConversations, type ChatGptConversationSummary } from "./import/chatgpt.js";
 import { claudeLinesToBinyEvents, type ClaudeContentBlock, type ClaudeLine } from "./import/claude.js";
 
-/** bundle 的格式标识与版本号；导入时据此拒绝不兼容的文件。 */
 export const BINY_BUNDLE_FORMAT = "biny-session-bundle" as const;
 export const BINY_BUNDLE_VERSION = 2 as const;
-/** Older readers must reject rather than silently discard an explicit memory policy. Version 3 is reserved for attachment context. */
 export const BINY_POLICY_BUNDLE_VERSION = 4 as const;
 export type SessionTransferFormat = "biny" | "claude" | "codex" | "chatgpt";
 
-/** 单个附件超过这个体积就不内嵌进 bundle，导入时记为 skipped（不阻塞整体导入）。 */
 export const BINY_BUNDLE_ATTACHMENT_LIMIT = 50 * 1024 * 1024;
 
-/**
- * bundle 清单：描述性元数据与统计，不参与恢复逻辑（恢复只看 `events`）。
- */
 export interface BinySessionBundleManifest {
   sessionId: string;
   exportedAt: string;
   eventCount: number;
   attachmentCount: number;
-  /** 因源文件缺失或超 50MB 上限而未内嵌、导出时就被跳过的附件名。 */
   skippedAttachments: string[];
 }
 
-/** bundle 里内嵌的一份附件；导入时分配新的批次路径并回填引用。 */
 export interface BinySessionBundleAttachment {
   name: string;
   mimeType: string;
-  /** 原始虚拟路径，支持单文件及导入批次内的文件。 */
   sourcePath: string;
   size: number;
-  /** base64 编码的附件字节。 */
   data: string;
-  /** 原始字节的 SHA-256，用于区分“可解码”和“内容完整”。 */
   sha256: string;
 }
 
@@ -82,7 +51,6 @@ export interface BinySessionBundle {
 }
 
 export interface ExportedSessionFile {
-  /** 不带目录、不带扩展名的基准文件名；调用方决定落盘位置和扩展名。 */
   baseName: string;
   extension: "json" | "jsonl";
   content: string;
@@ -102,10 +70,8 @@ export interface ImportedSession {
   sourceTitle?: string;
   skippedContentCount: number;
   skippedContentIssues: ChatGptSkippedContentIssue[];
-  /** 还原成功 / 因故跳过的附件统计；非 bundle 导入恒为 0。 */
   attachmentsRestored: number;
   attachmentsSkipped: number;
-  /** 撞名后换了新虚拟路径的附件数（事件引用已同步回填）。 */
   attachmentsRenamed: number;
   skippedAttachmentIssues: ImportedSessionAttachmentIssue[];
 }
@@ -117,9 +83,6 @@ export class SessionImportCleanupError extends AttachmentImportCleanupError {
   }
 }
 
-// ── 导出 ────────────────────────────────────────────────────────────────────
-
-/** 无损导出：把整条会话事件打包成 `manifest + events + attachments` 的自描述 JSON。 */
 export async function exportSessionBundle(workspaceRoot: string, session: string): Promise<ExportedSessionFile> {
   const { events, filePath } = await readStoredSessionEvents(workspaceRoot, session);
   const sessionId = sessionIdFromFile(filePath);
@@ -148,7 +111,6 @@ export async function exportSessionBundle(workspaceRoot: string, session: string
   };
 }
 
-/** 导出成外部兼容的 JSONL，供其他客户端直接 resume。只保留对话事实，丢弃运行遥测。 */
 export async function exportSessionClaudeCode(workspaceRoot: string, session: string): Promise<ExportedSessionFile> {
   const { events, filePath } = await readStoredSessionEvents(workspaceRoot, session);
   const lines = binyEventsToClaudeLines(events);
@@ -160,10 +122,6 @@ export async function exportSessionClaudeCode(workspaceRoot: string, session: st
   };
 }
 
-/**
- * 收集事件里 `user_message` 引用的附件本体。逐路径去重；文件已不在磁盘（被清理）或超过
- * 50MB 上限的就跳过并记下名字——导出不应因为一个大附件而整体失败。
- */
 async function collectBundleAttachments(
   workspaceRoot: string,
   events: readonly SessionEvent[]
@@ -205,14 +163,6 @@ async function collectBundleAttachments(
   return { attachments, skipped };
 }
 
-// ── 导入 ────────────────────────────────────────────────────────────────────
-
-/**
- * 导入一份会话文件，返回新建会话的 id。
- *
- * 事件先按来源格式解析、再走一遍 `parseSessionEvents` 校验，最后经 `createSessionFile`
- * 以 `O_EXCL` 落盘，保证不会覆盖任何已存在的会话。
- */
 export interface SessionImportOptions {
   format?: SessionTransferFormat;
   conversationId?: string;
@@ -228,7 +178,6 @@ export interface ParsedSessionImport {
   skippedContentIssues: ChatGptSkippedContentIssue[];
 }
 
-/** 与实际导入共用的纯解析入口；不会创建 session 或还原附件。 */
 export function parseSessionImport(raw: string, sourcePath: string, options: SessionImportOptions = {}): ParsedSessionImport {
   const format = options.format ?? detectSessionImportFormat(raw, sourcePath);
   const source = format === "chatgpt" ? importChatGptConversation(raw, sourcePath, options.conversationId)
@@ -240,7 +189,6 @@ export function parseSessionImport(raw: string, sourcePath: string, options: Ses
     ...(personalization === undefined ? {} : { personalization }) };
 }
 
-/** Internal adapter for a selected conversation from the current scanned snapshot. */
 export function parsePreparedChatGptImport(source: PreparedChatGptSource, conversationId?: string): ParsedSessionImport {
   const imported = source.importConversation(conversationId);
   return { format: "chatgpt", ...imported, events: validateImportedEvents(imported.events), attachments: [] };
@@ -259,7 +207,6 @@ export async function importSessionFile(
   return await persistImportedSession(workspaceRoot, parseSessionImport(await fs.readFile(sourcePath, "utf8"), sourcePath, options));
 }
 
-/** Internal persistence seam; callers must first use a validated import parser. */
 export async function persistImportedSession(
   workspaceRoot: string,
   source: ParsedSessionImport
@@ -274,8 +221,6 @@ export async function persistImportedSession(
       batch ??= await createAttachmentImportBatch(workspaceRoot);
       return batch;
     });
-    // Every imported reference belongs to this import, including unavailable files.
-    // Never let a skipped source path resolve to an unrelated destination file.
     const suppliedPaths = new Set(bundleAttachments.map(attachment => attachment.sourcePath));
     if (format === "biny") {
       for (const event of events) {
@@ -296,8 +241,6 @@ export async function persistImportedSession(
     const sessionId = createSessionId();
     const filePath = await createSessionFile(workspaceRoot, sessionId, Buffer.from(content, "utf8"), {
       beforeWrite: personalization === undefined ? undefined : async () => {
-        // Reserve the new file first, then commit its policy before writing any transcript
-        // content. A failed policy write must never expose an opted-in imported conversation.
         const now = new Date().toISOString();
         await writeSessionCatalogRecord(workspaceRoot, {
           version: 1, sessionId, rootSessionId: sessionId, personalization, createdAt: now, updatedAt: now
@@ -337,9 +280,6 @@ function importEventsFromSource(raw: string, format: Exclude<SessionTransferForm
   return codexLinesToBinyEvents(parseJsonLines(raw, sourcePath));
 }
 
-// ── 格式探测 ────────────────────────────────────────────────────────────────
-
-/** 显式 format 优先；否则先看 bundle 信封，再按首行的字段形状区分两类外部格式。 */
 export function detectSessionImportFormat(raw: string, sourcePath: string): SessionTransferFormat {
   const trimmed = raw.trimStart();
   if (trimmed.startsWith("[")) return "chatgpt";
@@ -348,12 +288,8 @@ export function detectSessionImportFormat(raw: string, sourcePath: string): Sess
       const parsed: unknown = JSON.parse(trimmed);
       if (isRecord(parsed) && parsed.format === BINY_BUNDLE_FORMAT) return "biny";
       if (isRecord(parsed) && isRecord(parsed.mapping)) return "chatgpt";
-    } catch {
-      // 单 JSON 解析失败就按 JSONL 继续探测。
-    }
+    } catch {}
   }
-  // 外部 rollout 首行可能是 session_meta，另一类格式可能有 summary 行，只看首行不可靠，
-  // 扫前 20 个非空行找特征字段。
   const probeLines = raw.split("\n").filter((line) => line.trim().length > 0).slice(0, 20);
   for (const probeLine of probeLines) {
     try {
@@ -362,25 +298,19 @@ export function detectSessionImportFormat(raw: string, sourcePath: string): Sess
         if (parsed.type === "response_item" || parsed.type === "turn_context" || parsed.type === "session_meta") return "codex";
         if (typeof parsed.message === "object" && parsed.message !== null) return "claude";
       }
-    } catch {
-      // 单行解析失败继续看下一行，最后落到扩展名启发式。
-    }
+    } catch {}
   }
   if (/\.json$/iu.test(sourcePath)) return "biny";
   throw new Error(`无法识别会话文件格式：${path.basename(sourcePath)}。请明确指定是 Biny、Claude Code、Codex 还是 ChatGPT。`);
 }
 
-// ── Biny bundle ─────────────────────────────────────────────────────────────
-
 function parseBinyBundle(raw: string, sourcePath: string): SessionEvent[] {
   const parsed = parseBinyBundleEnvelope(raw, sourcePath);
-  // 新旧两种形态（带 manifest 的新格式 / 从未发布的旧平铺格式）都把事件放在顶层 `events`。
   if (!Array.isArray(parsed.events)) throw new Error("Biny 会话包缺少 events 数组。");
   const content = `${parsed.events.map((event) => JSON.stringify(event)).join("\n")}\n`;
   return parseSessionEvents(content);
 }
 
-/** 解析 bundle 信封并校验 format/version。 */
 function parseBinyBundleEnvelope(raw: string, sourcePath: string): Record<string, unknown> {
   let parsed: unknown;
   try {
@@ -399,20 +329,18 @@ function parseBinyBundleEnvelope(raw: string, sourcePath: string): Record<string
 
 function parseBinyBundlePersonalization(raw: string, sourcePath: string): ChatPersonalizationOverride | undefined {
   const parsed = parseBinyBundleEnvelope(raw, sourcePath);
-  // Legacy packages did not carry policy; do not reinterpret their incidental fields.
   if (parsed.version !== BINY_POLICY_BUNDLE_VERSION) return undefined;
   const policy = chatPersonalizationOverrideSchema.safeParse(parsed.personalization);
   if (!policy.success) throw new Error("Biny 会话包缺少有效的聊天记忆设置。", { cause: policy.error });
   return policy.data;
 }
 
-/** 读 bundle 内嵌的附件段；缺失（旧格式 / 外部 JSONL）时按空处理。 */
 function parseBinyBundleAttachments(raw: string): BinySessionBundleAttachment[] {
   let parsed: unknown;
   try {
     parsed = JSON.parse(raw);
   } catch {
-    return []; // 事件解析那边已经报过更准确的错；这里失败就当没有附件。
+    return [];
   }
   if (!isRecord(parsed) || parsed.format !== BINY_BUNDLE_FORMAT || !Array.isArray(parsed.attachments)) return [];
   const result: BinySessionBundleAttachment[] = [];
@@ -440,14 +368,9 @@ interface RestoredAttachments {
   restored: number;
   renamed: number;
   skipped: ImportedSessionAttachmentIssue[];
-  /** 原始 sourcePath → 实际落盘的虚拟路径（撞名时会不同）。 */
   pathBySource: Map<string, string>;
 }
 
-/**
- * 有效附件写入本次导入的独占批次；超上限或损坏的条目记 skipped。
- * 路径映射回填后创建 Session，Session 创建成功才提交该批次。
- */
 async function restoreBundleAttachments(
   attachments: readonly BinySessionBundleAttachment[],
   batchForWrite: () => Promise<AttachmentImportBatch>
@@ -482,8 +405,6 @@ async function restoreBundleAttachments(
 
 function isStrictBase64(value: string): boolean {
   if (value.length % 4 !== 0) return false;
-  // A repeated-group regexp can exhaust its engine stack on valid large data.
-  // Keep the same alphabet/padding language, including empty data and pad bits.
   let end = value.length;
   if (value.endsWith("=")) end -= 1;
   if (value.endsWith("==")) end -= 1;
@@ -496,7 +417,6 @@ function isStrictBase64(value: string): boolean {
   return true;
 }
 
-/** 撞名后附件实际路径变了，把事件里的引用从旧 sourcePath 回填到新路径。 */
 function rewriteAttachmentPaths(events: readonly SessionEvent[], pathBySource: ReadonlyMap<string, string>): SessionEvent[] {
   return events.map((event) => {
     if (event.type !== "user_message") return event;
@@ -509,17 +429,11 @@ function rewriteAttachmentPaths(events: readonly SessionEvent[], pathBySource: R
   });
 }
 
-// ── 外部对话格式 ─────────────────────────────────────────────────────────────
-
 function binyEventsToClaudeLines(events: readonly SessionEvent[]): ClaudeLine[] {
-  // Compatible JSONL has one linear conversation; preserve the selected branch.
-  // Biny bundles retain the complete physical event stream for archival use.
   events = activeSessionEventsForPath(events);
   const lines: ClaudeLine[] = [];
   for (const event of events) {
     if (event.type === "user_message") {
-      // Queued receipts are audit facts; the canonical delivery carries the input.
-      // Other audit-only users (for example hosted turns) remain conversational.
       if (event.auditOnly
         && (event.metadata?.queuedDelivery === "steer" || event.metadata?.queuedDelivery === "queue")) continue;
       lines.push({
@@ -576,8 +490,6 @@ function binyEventsToClaudeLines(events: readonly SessionEvent[]): ClaudeLine[] 
   return lines;
 }
 
-// ── 共享小工具 ──────────────────────────────────────────────────────────────
-
 function parseJsonLines(raw: string, sourcePath: string): unknown[] {
   const lines: unknown[] = [];
   const rows = raw.split("\n");
@@ -613,7 +525,6 @@ function toolResultText(result: unknown): string {
   }
 }
 
-/** 文件名只保留安全字符，避免导出的默认文件名带路径分隔符或奇怪字符。 */
 export function sessionExportBaseName(name: string): string {
   const cleaned = name.replace(/[^\p{L}\p{N}._-]+/gu, "-").replace(/^[.-]+/, "").slice(0, 80);
   return cleaned.length > 0 ? cleaned : "session";

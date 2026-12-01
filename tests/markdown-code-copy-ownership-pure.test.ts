@@ -1,4 +1,3 @@
-/** Source-extracted UI authority contracts. No React/product graph or real clipboard/DOM/timers. */
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
@@ -41,7 +40,6 @@ function visit(n: ts.Node): void {
 visit(click);
 assert.equal(helperCalls.length, 1);
 assert.equal(helperCalls[0]!.arguments[0]!.getText(ast), 'code');
-// Selected arguments come from the chosen source, not an assumed old/new arity.
 const expectedArguments = stripTypeScriptTypes(`function expectedArguments(code) { return [${helperCalls[0]!.arguments.map(n => n.getText(ast)).join(',')}]; }`, { mode: 'strip' });
 const prefix = source.slice(component.body.getStart(ast) + 1, copyDeclaration!.parent.parent.getStart(ast));
 const componentCode = stripTypeScriptTypes(`function renderComponent({code,language,dashed,isStreaming=false}) {${prefix}\n return {click:${click.getText(ast)},label,setSticky}; }`, { mode: 'strip' });

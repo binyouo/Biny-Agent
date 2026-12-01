@@ -1,4 +1,3 @@
-/** CI 选择计划：PR 比较合并结果与 base，push 累计成功祖先后的改动。 */
 import { execFileSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import path from "node:path";
@@ -14,11 +13,9 @@ function git(root, ...args) {
 }
 
 export function changedFilesBetween(root, base, head = "HEAD") {
-  // --no-renames 保留旧路径；删除文件不能仅用当前树的依赖图推断。
   return git(root, "diff", "--no-renames", "--name-only", "-z", base, head).split("\0").filter(Boolean);
 }
 
-// Only event-local docs may bypass CI; missing history or a mismatched checkout runs normal validation.
 export function documentationOnly(root, eventName, event) {
   if (!["push", "pull_request"].includes(eventName)) return false;
   try {
@@ -43,7 +40,6 @@ export function successfulAncestor(root, runs, head, branch, currentRunId) {
       || !["push", "schedule", "workflow_dispatch"].includes(run.event) || !/^[a-f0-9]{40}$/u.test(run.head_sha)) continue;
     try {
       git(root, "merge-base", "--is-ancestor", run.head_sha, head);
-      // 轻量文档成功不证明此前代码通过；保守排除文档 tip，避免截断 main 的累计验证。
       if (run.event === "push") {
         const parent = git(root, "rev-list", "--parents", "-n", "1", run.head_sha).split(" ")[1];
         if (parent) {
@@ -52,7 +48,7 @@ export function successfulAncestor(root, runs, head, branch, currentRunId) {
         }
       }
       return { sha: run.head_sha, runId: run.id };
-    } catch { /* 已被重写或不在 checkout 中的成功提交不能成为基准。 */ }
+    } catch {}
   }
   return undefined;
 }
@@ -86,8 +82,6 @@ export async function resolveComparison(root, eventName, event, env = process.en
       throw new Error("Checkout is not the requested PR merge result");
     }
     ancestorHead = parents[0];
-    // GitHub can refresh refs/pull/N/merge after the event's base snapshot.
-    // Preserve exact merge/head identity and accept only a proven forward base.
     try {
       git(root, "merge-base", "--is-ancestor", pr.base.sha, ancestorHead);
     } catch {
@@ -101,7 +95,6 @@ export async function resolveComparison(root, eventName, event, env = process.en
   try {
     const runs = await fetchRuns(branch);
     const baseline = successfulAncestor(root, runs.filter(run => full || run.head_sha !== head), ancestorHead, branch, env.GITHUB_RUN_ID);
-    // PR 不承担 main 的累计验证；历史成功运行只用于分片耗时。
     if (prBase) return { head, base: prBase, runId: baseline?.runId, reason: "PR changes against the current base in the merge result" };
     return baseline ? { head, base: baseline.sha, runId: baseline.runId, full,
       reason: full ? "scheduled or manual full validation" : undefined }
@@ -140,7 +133,6 @@ async function dependencyGraph(root) {
     const filesystemNamespaces = new Set();
     const requireFactories = new Set();
     const requires = new Set();
-    // 此助手的文件读取只处理经过临时根目录校验的 owner 记录和清理诊断。
     const externalFileReads = file === "tests/helpers/memoryOwnerCleanup.ts";
     const addEdge = dependency => {
       if (!dependents.has(dependency)) dependents.set(dependency, new Set());
@@ -169,7 +161,6 @@ async function dependencyGraph(root) {
       }
     };
     const addImport = (specifier, node) => {
-      // Vite 的 SSR loader 在导入图之外读取源码；其消费者也必须保守保留。
       if (specifier === "vite" || (file.startsWith("tests/") && /^(?:node:)?(?:child_process|vm)$/u.test(specifier))) opaque.add(file);
       if (/^(?:node:)?module$/u.test(specifier)
         || (file.startsWith("tests/") && /^(?:node:)?fs(?:\/promises)?$/u.test(specifier))) addBuiltin(specifier, node);
@@ -180,7 +171,6 @@ async function dependencyGraph(root) {
       const assetPath = path.resolve(path.dirname(absolute), modulePath);
       const resolvedFile = resolved?.resolvedFileName ?? (existsSync(assetPath) ? assetPath : undefined);
       if (!resolvedFile) {
-        // E2E 的 dist 输入由 CI 构建，源码变更始终运行整个 E2E 层。
         if (file.endsWith("-e2e.test.ts")) opaque.add(file);
         else unresolved.push(`${file}: ${specifier}`);
         return;
@@ -197,7 +187,7 @@ async function dependencyGraph(root) {
         && argument.arguments?.length === 2 && ts.isStringLiteralLike(argument.arguments[0])
         && argument.arguments[1].getText(source) === "import.meta.url") {
         try { input = fileURLToPath(new URL(argument.arguments[0].text, pathToFileURL(absolute))); }
-        catch { /* 非文件 URL 不证明项目输入范围。 */ }
+        catch {}
       }
       if (!input || !existsSync(input)) {
         if (!externalFileReads) opaque.add(file);
@@ -208,16 +198,13 @@ async function dependencyGraph(root) {
       try { target = path.relative(canonicalRoot, realpathSync(input)).split(path.sep).join("/"); }
       catch { opaque.add(file); return; }
       if ([relative, target].some(value => value.startsWith("../") || path.isAbsolute(value))) { opaque.add(file); return; }
-      // 符号链接的路径和真实目标都可能影响读取结果。
       for (const inputPath of new Set([relative, target])) {
         addEdge(inputPath);
         for (const candidate of files) if (!inputPath || candidate.startsWith(`${inputPath}/`)) addEdge(candidate);
       }
     };
-    // 先登记绑定，使别名调用和声明顺序不改变选择结果。
     for (const node of source.statements) {
       if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
-        // 类型引用由全仓 typecheck 验证；它不会加载模块或执行被引用源码。
         if (node.importClause?.isTypeOnly) continue;
         addImport(node.moduleSpecifier.text, node);
       } else if (ts.isImportEqualsDeclaration(node) && !node.isTypeOnly && ts.isExternalModuleReference(node.moduleReference)
@@ -236,7 +223,6 @@ async function dependencyGraph(root) {
     collectRequires(source);
     const visit = node => {
       if (file.startsWith("tests/") && ts.isStringLiteralLike(node)) {
-        // 仅在显式拼接测试路径的文件中展开 suite 名；普通标签不代表测试依赖。
         const candidates = [node.text, `tests/${node.text}`, path.posix.join(path.posix.dirname(file), node.text)];
         if (expandsTestNames) candidates.push(`tests/${node.text}.test.ts`);
         for (const candidate of candidates) {
@@ -253,7 +239,6 @@ async function dependencyGraph(root) {
         const argument = node.arguments[0];
         if (ts.isPropertyAccessExpression(node.expression) && node.arguments.length !== 1) opaque.add(file);
         if (argument && ts.isStringLiteralLike(argument)) addImport(argument.text);
-        // 插件导入目标来自受约束的用户工作区 pluginRoot，不属于仓库源码。
         else if (!(file === "src/extensions/plugins.ts" && node.expression.kind === ts.SyntaxKind.ImportKeyword
           && argument?.getText(source) === "pathToFileURL(filePath).href")) opaque.add(file);
       } else if (ts.isCallExpression(node) && ts.isIdentifier(node.expression) && readers.has(node.expression.text)) {
@@ -397,7 +382,6 @@ async function main() {
   if (comparison.reason) plan.reasons.unshift(comparison.reason);
   let timings = {};
   if (values.ci && comparison.runId) {
-    // 历史耗时只改变排序；过期或无法下载时不减少任何测试。
     try {
       execFileSync("gh", ["run", "download", String(comparison.runId), "--repo", process.env.GITHUB_REPOSITORY,
         "--pattern", "test-timings-*", "--pattern", "ci-plan", "--dir", ".ci/history"], { cwd: repository, stdio: "pipe", timeout: 60_000 });

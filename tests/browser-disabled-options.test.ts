@@ -1,4 +1,3 @@
-/** Complete serialized page operation; geometry/hit testing are controlled, not native-browser acceptance. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { JSDOM } from "jsdom";
@@ -98,7 +97,6 @@ test("open Shadow DOM selection rejects disabled options without events and allo
     const shadow = host.attachShadow({ mode: "open" });
     shadow.append(f.select);
     Object.defineProperty(shadow, "elementFromPoint", { value: () => f.select });
-    // Each root's hit result is controlled; actual shadow-tree selectors and ancestry execute.
     Object.defineProperty(f.window.document, "elementFromPoint", { value: () => host, configurable: true });
     for (let attempt = 0; attempt < 2; attempt++) {
       await assert.rejects(f.run("select_option", { selector: "#host >>> #target", values: ["blocked"] }), /选项不可操作/u);

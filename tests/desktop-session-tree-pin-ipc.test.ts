@@ -16,8 +16,6 @@ import type { DesktopApi } from "../src/desktop/protocol.js";
 import { refreshSessionIndex, registerSessionBranch, updateSessionCatalogMetadata } from "../src/session/catalog.js";
 import { createSessionFile } from "../src/session/store.js";
 
-// The real preload/schema/manager/service chain must carry the optional reset projection;
-// App callback tests alone cannot detect IPC stripping the new request flag.
 test("tree-page IPC carries authoritative pins only when requested without starting a runtime", async () => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "biny-child-pin-ipc-")));
   const previousAgentDir = process.env.BINY_AGENT_DIR;

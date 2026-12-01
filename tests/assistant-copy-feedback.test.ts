@@ -279,7 +279,6 @@ for (const owner of ["user", "assistant"] as const) {
           await h.click(owner === "user" ? "更多消息操作" : "更多回复操作");
           await h.click("复制为 Markdown");
           assert.deepEqual(modern, sink === "fallback" ? [] : [raw]);
-          // The native textarea value contract normalizes CRLF to LF; NBSP must still survive.
           assert.deepEqual(fallback, sink === "modern" ? [] : [raw.replace(/\r\n/g, "\n")]);
           assert.equal(h.dom.window.document.querySelectorAll("textarea").length, 0, "fallback leaves no copied source in hidden DOM");
         } finally { await h.close(); }

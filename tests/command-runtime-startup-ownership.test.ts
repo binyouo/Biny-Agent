@@ -44,7 +44,6 @@ async function fixture(t: TestContext, subagents = false) {
   const descriptors = new Map<number, io.Stats>();
   const expectedFile = sessionFilePath(workspace, "ownership-fixture");
   const open = io.openSync;
-  // Observe only this synthetic recorder's real descriptor. No I/O is replaced.
   t.mock.method(io, "openSync", (...args: Parameters<typeof io.openSync>) => {
     const descriptor = open(...args);
     if (args[0] === expectedFile) descriptors.set(descriptor, io.fstatSync(descriptor));
@@ -62,7 +61,6 @@ async function fixture(t: TestContext, subagents = false) {
     return start.call(this);
   });
   t.after(async () => {
-    // Assertion snapshots always precede this fallback for intentionally RED runs.
     t.mock.restoreAll();
     syncBuiltinESMExports();
     for (const close of manual) await close();
@@ -156,7 +154,6 @@ for (const shared of [false, true]) {
     const f = await fixture(t);
     f.config.extensions.mcp.fixture = { enabled: true, type: "http", url: "https://ownership.invalid/mcp",
       transportProtocol: "streamable-http", timeoutMs: 2_000, args: [], stderr: "ignore" };
-    // No Agent initialization, turns, providers, processes or optional background work.
     t.mock.method(AgentSession.prototype, "initialize", async () => undefined);
     const state = { starts: 0, closes: 0 };
     t.mock.method(StreamableHTTPClientTransport.prototype, "start", async () => { state.starts += 1; });

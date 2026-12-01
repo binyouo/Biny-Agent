@@ -27,8 +27,6 @@ for (const [scenario, boundary] of cases) test(`retry origin: ${boundary.startsW
     const captured = await worker("capture", root, scenario, boundary, marker);
     assert.equal(captured.signal, "SIGKILL", captured.output);
     if (boundary === "phase-no-audit") {
-      // Distinct recorded-prefix fixture: retain the durable phase, but cut at
-      // its precommit witness before either rich audit or canonical reply.
       const captured = JSON.parse(await readFile(marker, "utf8")) as { log: string; finalPath: string; checkpoint: string };
       const saved = JSON.parse(captured.checkpoint) as { turn: InterruptedTurn };
       const lines = captured.log.trimEnd().split("\n");
@@ -37,8 +35,6 @@ for (const [scenario, boundary] of cases) test(`retry origin: ${boundary.startsW
       await writeFile(captured.finalPath, captured.log); await writeFile(marker, JSON.stringify(captured));
     }
     if (scenario.includes("no-metrics")) {
-      // Data-only compatibility fixture for best-effort metrics loss: remove
-      // metrics, preserve every domain fact/ID, and rebind contiguous witnesses.
       const captured = JSON.parse(await readFile(marker, "utf8")) as { log: string; finalPath: string; checkpoint: string; checkpointPath: string };
       const original = captured.log.trimEnd().split("\n").map(line => JSON.parse(line) as SessionEvent);
       const kept = original.filter(event => event.type !== "model_request");

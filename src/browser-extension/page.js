@@ -1,4 +1,3 @@
-/** 固定页面程序：CSS、开放 Shadow DOM 与语义定位；只在明确操作分支修改页面。 */
 export async function pageOperation(operation, args, backendElement) {
   const roots = (root) => {
     const result = [root];

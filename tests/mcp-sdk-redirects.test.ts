@@ -9,8 +9,6 @@ import { configSchema, defaultConfig } from "../src/config/schema.js";
 import { McpToolHost } from "../src/extensions/mcp.js";
 import { ToolRegistry } from "../src/tools/registry.js";
 
-// Real HTTP, SDK transports and Biny host; only the remote MCP service is a fixture.
-// The synthetic header must never reach a different origin via a redirect.
 async function fixture() {
   const received: string[] = [];
   const redirects: string[] = [];

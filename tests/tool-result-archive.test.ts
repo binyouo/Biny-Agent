@@ -88,7 +88,6 @@ async function main(): Promise<void> {
     const originalResult = JSON.parse(archive.output ?? "{}") as { result?: string };
     assert.equal(originalResult.result, "x".repeat(768));
 
-    // 普通工作区解析仍拒绝运行目录；Read 只为受校验的归档引用提供受限入口。
     assert.throws(() => resolveWorkspacePath(workspaceRoot, String(second.archivePath), config.workspace.ignore));
     const reader = nativeTool(coordinator, "Read");
     const reread = await reader.execute("reread", { path: second.archivePath }) as Record<string, unknown>;
@@ -96,14 +95,12 @@ async function main(): Promise<void> {
     assert.equal(String(reread.content).includes("x".repeat(768)), true);
     assert.equal(reread.hasMore, false);
 
-    // 归档引用之外的路径一律拒绝，工具参数不能借它读到任意文件。
     for (const escape of ["../../etc/passwd", ".biny/sessions/archive-test.jsonl", ".biny/tool-results/../sessions/x.jsonl"]) {
       const denied = await coordinator.createAgentTools().find((tool) => tool.name === "Read")!.execute(`escape-${escape}`, { path: escape });
       assert.equal(denied.isError, true, `${escape} should be refused`);
       assert.equal((denied.details as Record<string, unknown>).content, undefined);
     }
 
-    // 预算是模型侧的上限：超额后每条结果都塌缩成引用，preview 不会每步再塞一份。
     let inlineBytes = 0;
     for (let index = 0; index < 12; index += 1) {
       const later = await tool.execute(`overflow-${String(index)}`, {});
@@ -116,14 +113,12 @@ async function main(): Promise<void> {
   }
 }
 
-/** 持久化层外置：回合预算内（模型拿全文）但超过行内落盘上限的结果，JSONL 里只留归档引用。 */
 async function testPersistLevelOutlining(): Promise<void> {
   const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "biny-tool-result-persist-"));
   let recorder: SessionRecorder | undefined;
   try {
     await ensureAgentDirs(workspaceRoot);
     const config = structuredClone(defaultConfig) as AgentConfig;
-    // 回合预算放大到不会触发模型侧归档，隔离出持久化层的行为。
     config.context.maxTurnToolResultBytes = 16 * 1024 * 1024;
     config.permission.mode = "full-access";
     const registry = new ToolRegistry();
@@ -137,7 +132,6 @@ async function testPersistLevelOutlining(): Promise<void> {
     }, new PermissionManager(config.permission), () => undefined);
     const tool = nativeTool(coordinator, "huge_result");
 
-    // 模型侧结果保持全文（预算内），不因落盘外置而缩水。
     const modelFacing = await tool.execute("persist-1", {}) as Record<string, unknown>;
     assert.equal(JSON.stringify(modelFacing).includes("y".repeat(64 * 1024)), true, "model-facing result must stay full");
 
@@ -151,11 +145,9 @@ async function testPersistLevelOutlining(): Promise<void> {
     assert.equal(persisted.result?.archived, true, "oversized result must be archived out of the JSONL");
     assert.equal(typeof persisted.result?.archivePath, "string");
     assert.equal(typeof persisted.result?.preview, "string");
-    // JSONL 里不允许再出现全文：整份文件必须远小于 64KB 的原始结果。
     const fileBytes = Buffer.byteLength(await readFile(recorder.filePath, "utf8"), "utf8");
     assert.equal(fileBytes < 32 * 1024, true, `session file must stay lean, got ${String(fileBytes)} bytes`);
 
-    // 归档文件保留全文，Read 可取回。
     const archive = JSON.parse(await readFile(path.join(agentDir(workspaceRoot), "tool-results", path.basename(String(persisted.result!.archivePath))), "utf8")) as { output?: string };
     assert.equal(JSON.parse(archive.output ?? "{}").result, "y".repeat(64 * 1024));
     await recorder.close();
@@ -165,7 +157,6 @@ async function testPersistLevelOutlining(): Promise<void> {
   }
 }
 
-/** 专用投影必须先于回合预算，且不能改变 session/UI 中看到的完整结果。 */
 async function testProjectionBeforeTurnBudget(): Promise<void> {
   const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "biny-tool-result-projection-budget-"));
   let recorder: SessionRecorder | undefined;

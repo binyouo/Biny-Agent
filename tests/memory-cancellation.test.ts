@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** Cancellation must reach memory models without accepting late results or counting cancelled hits. */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, } from "node:fs/promises";
 import os from "node:os";
@@ -45,7 +44,6 @@ await testSdkCleanupSessionQuarantine();
 console.log("memory cancellation tests passed");
 
 async function testRetrieverBoundaries(): Promise<void> {
-  // Cancellation during a non-cancellable snapshot read must win even on empty/limit-zero fast paths.
   for (const empty of [true, false]) {
     const controller = new AbortController();
     const reason = new Error("cancelled after snapshot read");
@@ -61,7 +59,6 @@ async function testRetrieverBoundaries(): Promise<void> {
       (error: unknown) => error === reason);
     assert.equal(fixture.embedCalls.length, 0);
   }
-  // A cancelled runtime lookup is not an ordinary unavailable-model degradation.
   {
     const controller = new AbortController();
     const reason = new Error("cancelled during runtime lookup");
@@ -70,7 +67,6 @@ async function testRetrieverBoundaries(): Promise<void> {
       (error: unknown) => error === reason);
     assert.equal(fixture.usage.length, 0);
   }
-  // A cancellation triggered by scope filtering cannot start the usage mutation.
   {
     const controller = new AbortController();
     const reason = new Error("cancelled before usage write");
@@ -79,7 +75,6 @@ async function testRetrieverBoundaries(): Promise<void> {
       (error: unknown) => error === reason);
     assert.equal(fixture.usage.length, 0);
   }
-  // An already-started usage write may have committed; cancellation cannot manufacture a success result or rollback.
   {
     const controller = new AbortController();
     const reason = new Error("cancelled after usage write");
@@ -93,7 +88,6 @@ async function testRetrieverBoundaries(): Promise<void> {
     await assert.rejects(fixture.retriever.retrieve("release", [], { limit: 1, signal: controller.signal }),
       (error: unknown) => error === reason);
   }
-  // Normal search contracts and optional rewrite-error fallback remain intact.
   const fixture = createFixture({ rewriteQuery: async () => { throw new Error("Optional rewrite unavailable"); } });
   const recalled = await fixture.retriever.retrieve("release", [], { limit: 1, tags: ["release"], threadId: "thread-a" });
   assert.deepEqual(recalled.matches.map(({ entry }) => entry.id), ["fixture"]);
@@ -130,7 +124,6 @@ async function testRewriteCancellation(): Promise<void> {
       assert.equal(settled, false, "an ignored rewrite abort keeps recall pending until the model settles");
       assert.equal(fixture.embedCalls.length, 0);
       assert.equal(fixture.usage.length, 0);
-      // A late failure is observed; the original cancellation still wins and cannot start embedding.
       held.reject(new Error("late rewrite failure"));
       await bounded(rejected);
       await new Promise<void>((resolve) => setImmediate(resolve));
@@ -223,7 +216,6 @@ async function testSessionModelPropagation(): Promise<void> {
       })();
     }
   });
-  // Exercise the real provider wire with a fake fetcher. No external API or credentials are used.
   const runtime = new ProviderEmbeddingRuntime("fixture", { type: "openai-compatible", baseUrl: "https://fixture.invalid/v1" }, {
     type: "fixture", protocol: "openai-compatible", requiresApiKey: false, authModes: ["api-key"],
     embedding: { wire: "openai-compatible", models: [{ id: "fixture-embedding", displayName: "fixture", dimensions: 2, recommendedThreshold: 0.3 }] }
@@ -238,7 +230,6 @@ async function testSessionModelPropagation(): Promise<void> {
   config.context.memory.enabled = true;
   config.context.memory.useMemories = true;
   config.context.memory.generateMemories = false;
-  // 改写只走注入的 fixture 模型；清空默认目录，避免宿主环境里的真实凭据接管辅助模型选择。
   config.providers = {};
   config.models = {};
   const recorder = new SessionRecorder(workspace);
@@ -251,7 +242,6 @@ async function testSessionModelPropagation(): Promise<void> {
     const index = new MemoryVectorIndex(agentRoot);
     try { index.replaceAll(runtime.fingerprint, 2, [{ entryId: stored.id, revision: stored.revision, embedding: [1, 0] }]); }
     finally { index.close(); }
-    // Substitute only runtime selection, retaining Session's rewrite, retriever and real SQLite path.
     const service = (agent as unknown as { memoryEmbeddingService: { embeddingRuntime: () => Promise<EmbeddingModelRuntime | undefined> } }).memoryEmbeddingService;
     service.embeddingRuntime = async () => runtime;
     const recall = createMemoryQueryFixture(() => agent.getLocalMemory(), agent.searchMemory.bind(agent));
@@ -308,7 +298,6 @@ async function testSessionModelPropagation(): Promise<void> {
       assert.equal(fetchCalls, 1, "late rewrite settlement cannot launch embedding");
       assert.equal((await storage.getEntry(stored.id))?.accessCount, 0);
     } finally { controller.abort(reason); rewriteHeld.resolve(); await cell; }
-    // Automatic recall is prompt preparation, so an ignored rewrite cannot newly block turn stop.
     started = deferred<AbortSignal>();
     rewriteHeld = deferred<void>();
     const turnController = new AbortController();
@@ -352,7 +341,6 @@ async function testSdkCleanupQuarantine(): Promise<void> {
       assert.ok(abortSignal);
       source = new ReadableStream<LanguageModelV4StreamPart>({
         start(wire) {
-          // The provider delivers a late chunk before our abort handler can cancel the source.
           abortSignal.addEventListener("abort", () => {
             wire.enqueue({ type: "text-start", id: "late" });
             lateChunks++;

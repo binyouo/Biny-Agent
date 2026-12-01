@@ -30,7 +30,6 @@ const themeCss = `
 *{box-sizing:border-box}body{margin:0;padding:0;background:transparent;color:var(--foreground);font:14px/1.5 system-ui,sans-serif}#content{display:flow-root;width:100%;overflow-wrap:anywhere}svg,canvas,img{max-width:100%}button,input,select,textarea{font:inherit;color:inherit}button{padding:6px 12px;border:1px solid var(--border);border-radius:var(--radius);background:var(--muted);cursor:pointer}button:hover{background:var(--card)}button.primary{background:var(--primary);color:var(--primary-foreground)}input,select,textarea{border:1px solid var(--border);border-radius:var(--radius);background:var(--background);padding:6px 8px}input[type=range]{padding:0;accent-color:var(--primary)}:focus-visible{outline:2px solid var(--primary);outline-offset:2px}.card{padding:16px;background:var(--card);border:1px solid var(--border);border-radius:calc(var(--radius)*1.5)}@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 `;
 
-// 此脚本只在 opaque iframe 内运行，宿主只接收有界的展示与用户动作请求。
 const bridge = `
 (function(){
 const token=__TOKEN__, root=document.getElementById('content');

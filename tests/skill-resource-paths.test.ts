@@ -122,7 +122,6 @@ try {
     }
   }
 
-  // Non-ENOENT lookup errors must retain their provenance, never select a safe sibling.
   const exactSkill = bundle.skills.find((skill) => skill.name === "project-upper");
   assert.ok(exactSkill);
   const skillDirectory = path.dirname(exactSkill.filePath);
@@ -147,7 +146,6 @@ try {
     mock.restoreAll();
   }
 
-  // Exercise the runtime's schema -> resolve -> permission -> execute chain.
   const registry = new ToolRegistry();
   registry.registerHostReadQuery(resourceTool, "read_skill_resource");
   function coordinator(denyPaths: string[] = [], confirmPermission?: (request: { targetPath?: string }) => Promise<{ approved: boolean; scope: "once" }>) {

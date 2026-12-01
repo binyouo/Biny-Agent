@@ -1,5 +1,4 @@
 import type { ToolOptimization } from "../session/toolOptimization.js";
-/** AgentSession 对外发布的规范化运行事件。 */
 import type { AgentConfig } from "../config/schema.js";
 import type { AgentModel } from "./core/types.js";
 import type { SessionRecorder } from "../session/recorder.js";
@@ -12,13 +11,11 @@ import type { ContextMemory } from "./context/ContextMemory.js";
 import type { CapabilityStore } from "../runtime/CapabilityStore.js";
 import type { AttachmentReference } from "../attachments/store.js";
 
-// Preserve Agent-facing event names while the shared permission contract lives in permission/.
 export type AgentPermissionRequest = PermissionPrompt;
 export type AgentPermissionResult = PermissionResult;
 
 export type AgentTurnStatus = "completed" | "incomplete" | "blocked" | "cancelled" | "failed" | "aborted";
 
-/** 区分显式停止、新输入替换、Host 关停，以及关闭窗口时保留任务的暂停。 */
 export type AgentTurnCancellationReason = "interrupted" | "replaced" | "cancelled" | "paused" | "host_shutdown";
 
 export class AgentTurnCancellationError extends Error {
@@ -48,13 +45,12 @@ export type BlockedReason =
   | "external_service_failure"
   | "unsafe_action_required";
 
-/** AgentSession 的终止原因；正常回合直接使用模型自然停止结果。 */
 export type AgentTurnStopReason =
   | "model_stop"
   | "step_limit"
   | "hard_step_limit"
-  | "tool_call_limit" // 仅用于读取已有会话和断点。
-  | "repeated_action_limit" // 仅用于读取已有会话和断点。
+  | "tool_call_limit"
+  | "repeated_action_limit"
   | "timeout"
   | "model_length"
   | "content_filter"
@@ -69,7 +65,6 @@ export type AgentTurnStopReason =
   | "aborted"
   | "budget_exhausted";
 
-/** 一个统一模型/工具回合的结构化终态。 */
 export interface AgentTurnOutcome {
   status: AgentTurnStatus;
   stopReason: AgentTurnStopReason;
@@ -82,7 +77,6 @@ export interface AgentTurnOutcome {
   blockedReason?: string;
   requiredAction?: string;
   affectedTodoIds?: string[];
-  /** 模型在回复末尾写的一句结果摘要；宿主剥块后用作后台系统通知正文。 */
   notification?: string;
 }
 
@@ -106,7 +100,6 @@ export type AgentToolEvent =
   | { type: "tool.completed"; optimization?: ToolOptimization; modelResult?: unknown; toolCallId: string; tool: string; result: unknown; durationMs?: number; executionStatus?: ToolExecutionResultStatus; outcomeUnknownReason?: ToolOutcomeUnknownReason; recovered?: boolean; operationId?: string; evidence?: string }
   | { type: "tool.failed"; optimization?: ToolOptimization; modelResult?: unknown; toolCallId: string; tool: string; error: string; result?: unknown; durationMs?: number; executionStatus?: ToolExecutionResultStatus; outcomeUnknownReason?: ToolOutcomeUnknownReason; recovered?: boolean; operationId?: string; evidence?: string };
 
-/** Provider 原始分片在 Session 内归一化，宿主不需要理解 provider wire 协议。 */
 export type AgentSessionEvent =
   | { type: "status"; status: AgentStatus }
   | AgentSessionUpdate
@@ -114,7 +107,6 @@ export type AgentSessionEvent =
   | { type: "done"; content: string; usage?: SessionUsage; outcome: AgentTurnOutcome };
 
 export interface AgentRuntimeContext {
-  // Agent loop 的所有外部依赖都由 runtime 注入，方便 CLI 和 TUI 复用同一套执行逻辑。
   workspaceRoot: string;
   config: AgentConfig;
   model?: AgentModel;
@@ -124,11 +116,9 @@ export interface AgentRuntimeContext {
   prepareToolDiscovery?: (query?: string, signal?: AbortSignal) => Promise<{ pending: string[]; timedOut: boolean }>;
   permissionManager?: PermissionManager;
   confirmPermission?: (request: AgentPermissionRequest) => Promise<AgentPermissionResult>;
-  /** 回合内首次改动工作区前建快照；未提供或抛错时工具照常执行。 */
   createCheckpoint?: (label: string) => Promise<unknown>;
   quarantineExternalTool?: (tool: string, toolCallId: string, settlement: Promise<unknown>) => void;
   abortSignal?: AbortSignal;
-  /** Host-owned MCP/Plugin invocation 的统一 authority envelope。 */
   capabilities?: CapabilityStore;
   runId?: string;
   turnId?: string;

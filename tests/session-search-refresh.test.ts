@@ -1,4 +1,3 @@
-/** 会话全文索引的刷新合并、增量预算与失败恢复。 */
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";

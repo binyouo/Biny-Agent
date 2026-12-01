@@ -1,10 +1,3 @@
-/**
- * 本地 telemetry 落盘（全局按项目隔离的运行目录）。
- *
- * 只写本地文件，不上报任何外部服务。输入/输出是否记录由配置决定，且写入前一律脱敏。
- *
- * 这里的所有失败都被吞掉：telemetry 属于诊断信息，写不进去不能影响产生该事件的实际操作。
- */
 import { constants, promises as fs } from "node:fs";
 import path from "node:path";
 import type { AgentConfig } from "../config/schema.js";
@@ -19,7 +12,6 @@ export type NativeTelemetryEvent =
   | { type: "error"; provider: string; modelId: string; step: number; error: unknown }
   | { type: "request"; provider: string; modelId: string; metrics: ModelRequestMetrics };
 
-/** 记录一次模型运行事件，不依赖 provider 回调协议。 */
 export async function recordNativeTelemetry(
   config: AgentConfig,
   workspaceRoot: string,
@@ -53,7 +45,6 @@ export async function recordNativeTelemetry(
   ).catch(() => undefined);
 }
 
-/** 追加一行前先确认目录和文件都是真实的普通文件/目录，不跟随符号链接写到别处。 */
 async function appendSecureTelemetry(requestedPath: string, line: string): Promise<void> {
   const requestedDirectory = path.dirname(path.resolve(requestedPath));
   const directoryStat = await fs.lstat(requestedDirectory);
@@ -76,8 +67,6 @@ async function appendSecureTelemetry(requestedPath: string, line: string): Promi
     0o600
   );
   try {
-    // 打开之后再核对一次：确认句柄指向的 inode 就是路径当前指向的那个，
-    // 防止在 lstat 与 open 之间文件被替换（TOCTOU）。
     const descriptorStat = await handle.stat();
     const pathStat = await fs.lstat(filePath);
     if (
@@ -99,7 +88,6 @@ async function appendSecureTelemetry(requestedPath: string, line: string): Promi
   }
 }
 
-/** 只挑出确定需要的 token 字段，避免 provider 增加未知字段污染日志。 */
 function sanitizeUsage(value: AgentUsage | undefined): Record<string, unknown> | undefined {
   if (!value) return undefined;
   return {
@@ -153,7 +141,6 @@ function sanitizeRequestMetrics(metrics: ModelRequestMetrics): Record<string, un
   };
 }
 
-/** 输入/输出先完整脱敏再截断后落盘；序列化不了（循环引用等）就记个占位，不抛错。 */
 function safePayload(value: unknown): string | undefined {
   if (value === undefined) return undefined;
   try {

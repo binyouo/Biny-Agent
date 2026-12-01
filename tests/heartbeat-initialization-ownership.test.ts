@@ -99,7 +99,6 @@ test("initialization still propagates creation errors other than EEXIST", async 
   }
 });
 
-// As on the initial read path, an existing but unreadable target is an error.
 test("a concurrently created directory is not treated as a usable checklist", async context => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), "biny-heartbeat-directory-"));
   const store = new HeartbeatFileStore(path.join(root, "config"));

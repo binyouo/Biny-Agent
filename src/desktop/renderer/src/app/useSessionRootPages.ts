@@ -13,7 +13,6 @@ export interface SessionRootPageState {
 
 type RootRequest = { promise?: Promise<LoadedSessionTreePage | undefined> };
 
-/** Continuation belongs to the listed project, never the selected conversation. */
 export function useSessionRootPages(
   tree: ReturnType<typeof createSessionTreePageLifetime>,
   sessions: DesktopSessionSummary[],
@@ -71,9 +70,6 @@ export function useSessionRootPages(
       let cursor = initial?.nextCursor;
       const visitedCursors = new Set<string>();
       try {
-        // An inactive project's bootstrap carries rows but no cursor. A refreshed
-        // snapshot may also retain already-loaded rows beyond its first page.
-        // Skip duplicate pages so one click still advances, without using offsets.
         while (true) {
           if (cursor !== undefined) {
             if (visitedCursors.has(cursor)) throw new Error("会话分页游标重复，请刷新项目后重试。");

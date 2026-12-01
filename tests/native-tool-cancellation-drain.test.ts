@@ -1,10 +1,3 @@
-/**
- * Public cancellation must retain turn ownership until admitted native tools drain.
- * Real Runtime -> AgentSession -> AI SDK -> coordinator/scheduler -> Read/Bash.
- * The provider transport is synthetic. Only the unique fixture FileHandle.read
- * has controlled settlement timing; it still performs the real read and close.
- * Bash is never approved, and a pre-spawn guard makes accidental dispatch fail.
- */
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
@@ -15,7 +8,6 @@ import type { LanguageModelV4, LanguageModelV4CallOptions, LanguageModelV4Stream
 import type { AgentModel } from "../src/agent/core/types.js";
 import type { AgentHostEvent } from "../src/runtime/agentEvents.js";
 
-// Isolation precedes all production imports, including the native model SDK.
 const suiteRoot = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "biny-native-tool-drain-")));
 const previousAgentDir = process.env.BINY_AGENT_DIR;
 const previousFetch = globalThis.fetch;
@@ -115,9 +107,6 @@ async function fixture(t: TestContext, includeRead = true) {
   let bashDispatches = 0;
   workspaces.add(workspace);
   t.after(async () => {
-    // Baseline may finish its public stream before its coordinator. Release the
-    // I/O gate first, then explicitly join captured real coordinators for cleanup
-    // only. This cannot repair the assertions made by the test body.
     release.resolve();
     resources.runtime?.cancelCurrentRun("cancelled");
     try {
@@ -141,8 +130,6 @@ async function fixture(t: TestContext, includeRead = true) {
   await ensureAgentDirs(workspace);
   await fs.writeFile(target, fileContent);
 
-  // Synchronous, return-identity-preserving observer. No tool or Promise is
-  // wrapped. Captured instances are used solely by the teardown above.
   const originalCreateTools = ToolExecutionCoordinator.prototype.createAgentTools;
   const coordinatorObserver = t.mock.method(ToolExecutionCoordinator.prototype, "createAgentTools",
     function (this: Coordinator, ...args: Parameters<Coordinator["createAgentTools"]>) {
@@ -155,7 +142,6 @@ async function fixture(t: TestContext, includeRead = true) {
   const originalOpen = fs.open;
   const openObserver = t.mock.method(fs, "open", async (...args: Parameters<typeof fs.open>) => {
     const handle = await originalOpen(...args);
-    // Never gate session files, turn storage, the recorder, or another fixture.
     if (args[0] !== target) return handle;
     io.opened++;
     const originalRead = handle.read.bind(handle);
@@ -166,8 +152,6 @@ async function fixture(t: TestContext, includeRead = true) {
       io.realReads++;
       if (io.readCalls === 1) {
         entered.resolve();
-        // Hold delivery of the real read result, not a fake tool result. This
-        // models pending lower-level I/O settlement, not actual slow disk I/O.
         await release.promise;
       }
       return result;
@@ -244,7 +228,6 @@ async function fixture(t: TestContext, includeRead = true) {
     toolRegistry: registry, permissionManager: new PermissionManager(config.permission) });
   resources.agent = agent;
   await agent.initialize();
-  // Only unrelated surrounding CommandRuntime services are adapters.
   const runtime = new InteractiveAgentRuntime({ agent, persistenceRoot: workspace,
     refreshSkills: async () => {}, setSubagentParentRunId: () => {}, close: async () => await agent.close()
   } as unknown as ConstructorParameters<typeof InteractiveAgentRuntime>[0]);
@@ -290,8 +273,6 @@ test("cancelled native turn stays owned until its real Read settles and closes",
   await f.eventWhere(event => event.type === "tool.completed" && event.toolCallId === bashId
     && event.executionStatus === "cancelled");
   const idle = f.runtime.waitForIdle();
-  // Give real turn/recorder I/O a bounded observation window. On baseline this
-  // fails by ordinary early completion, not by waiting forever for the gate.
   assert.equal(await pendingFor(run.completion), true,
     `cancelled run completed before its admitted Read closed: ${f.order.join(", ")}`);
   assert.equal(await pendingFor(idle), true, "waitForIdle must include admitted native I/O");

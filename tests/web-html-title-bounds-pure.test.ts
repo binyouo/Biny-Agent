@@ -1,4 +1,3 @@
-/** Actual title helpers only: no product import, DOM, Readability or network. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -9,7 +8,6 @@ const source = readFileSync(new URL("../src/tools/web/html.ts", import.meta.url)
 const marker = "export function htmlTitle(";
 const start = source.indexOf(marker);
 assert.ok(start >= 0 && source.indexOf(marker, start + marker.length) === -1);
-// htmlTitle and its entity decoder are the complete final two declarations.
 const closureTs = source.slice(start).replace(/^export /gm, "");
 assert.deepEqual([...closureTs.matchAll(/^function (\w+)\(/gm)].map((match) => match[1]), ["htmlTitle", "decodeHtmlEntities"]);
 assert.ok(!/\b(?:import|require|process|fetch|new|async|await)\b|htmlToText|extractReadableHtml|JSDOM|Readability/.test(closureTs));
@@ -18,7 +16,6 @@ const script = new vm.Script(`"use strict";\n${closureJs}\nhtmlTitle(input);`, {
 
 function run(input: string, timeout: number): string | undefined {
   assert.ok(Buffer.byteLength(input, "utf8") <= 256 * 1024);
-  // The call itself executes inside the timeout, not after returning a function.
   const result: unknown = script.runInNewContext({ input }, {
     timeout,
     contextCodeGeneration: { strings: false, wasm: false },
@@ -68,7 +65,6 @@ test("htmlTitle preserves legacy small semantics and bounds missing-closing work
     assert.equal(run(input, 500), expected, name);
   }
   context.diagnostic(JSON.stringify({ kind: "title-golden-result", passed: golden.length }));
-  // Fixed processing regression, not a real-site latency guarantee.
   const input = "<title>".repeat(32_000) + "tail";
   assert.equal(Buffer.byteLength(input, "utf8"), 224_004);
   try {

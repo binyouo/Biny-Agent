@@ -1,7 +1,3 @@
-/** Inert public-command contract. Only AST-selected pure production declarations and label
- * expressions execute; no product imports, CLI bootstrap, config, storage, Host or fixture files.
- * Resolution is supplied in memory. This does not certify real object lookup or persistence.
- */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -37,7 +33,6 @@ function select(file: string, names: string[], variables: string[] = []): string
   return stripTypeScriptTypes(parts.join("\n"), { mode: "strip" });
 }
 
-/** Select the actual return object's label expression, not a copied producer implementation. */
 function producerLabel(file: string, className: string, methodName: string, kind: string,
   bindings: Record<string, unknown>): string {
   const parsed = source(file);
@@ -65,7 +60,6 @@ function producerLabel(file: string, className: string, methodName: string, kind
   visit(method.body);
   assert.equal(expressions.length, 1, `unique ${className}.${methodName} ${kind} label`);
   const expression = expressions[0]!.getText(parsed);
-  // Fail closed if producer refactoring introduces anything except the reviewed inert label access.
   assert.ok(["ref.id", "message.content.slice(0, 80)", "content.slice(0, 80)", "quote.slice(0, 80)",
     "row.content.slice(0, 80)", "row.quote.slice(0, 80)"].includes(expression));
   return runInNewContext(stripTypeScriptTypes(`(${expression})`, { mode: "strip" }), bindings, options) as string;
@@ -177,7 +171,6 @@ test("default-label command passes resolved URI percent spelling unchanged to th
   assert.deepEqual(fixture.output, [functions.formatLocalReference("notes .txt", result.uri)]);
   assert.deepEqual(fixture.calls, [[result.uri, "inert-project"]]);
 });
-
 
 test("default-label formatting preserves non-file URI percent spelling", async () => {
   const result = { kind: "model", uri: "biny://model/%6dodel(final)", label: "Model] label", content: "Inert" };

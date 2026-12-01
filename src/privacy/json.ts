@@ -12,7 +12,6 @@ const DEF_KEYS = new Set(["tools", "tool_choice", "functions", "function_call", 
 const SIGNATURE_KEYS = ["signature", "thoughtSignature", "thought_signature", "encrypted_content"];
 type Transform = (value: string, path: string[], key: string) => string;
 
-/** 只替换字符串 token；其余字节（包括空白、数字精度与字段顺序）保留。 */
 export function walkJsonValues(source: string, transform: Transform, observe?: (value: string, path: string[], stringValue: boolean) => void,
   locate?: (path: string[], start: number, end: number) => void): string | undefined {
   try { JSON.parse(source); } catch { return undefined; }
@@ -112,12 +111,9 @@ function maskRequestJson(source: string, settings: RedactionSettings, store: Red
     if (value.startsWith("data:") || context.signed) return value;
     if (context.defs && key !== "description") return value;
     if (!context.args && (KEPT_KEYS.has(key) || /(?:^ids?$|_ids?$|Ids?$)/u.test(key))) return value;
-    // 工具参数中的键属于工具领域，不能套用 Provider 的 name/id 等保留规则。
     if (key === "arguments") {
       const nested = walkJsonValues(value, (text, nestedPath) => apply(text, [...path, ...nestedPath], true));
       if (nested === undefined) {
-        // Structured tool data can legitimately name a plain string "arguments".
-        // Preserve existing JSON-string masking and reject malformed protocol arguments.
         if (context.structuredToolData) return apply(value, path, true);
         throw new Error("Privacy cannot mask malformed tool arguments.");
       }
@@ -144,7 +140,6 @@ function maskRequestJson(source: string, settings: RedactionSettings, store: Red
     segments.push({ path: path.join("."), original: value, masked: result.text, segments: result.segments });
     return result.text;
   };
-  // 先发现后替换，让同一请求内较早出现的无上下文原值也能被遮蔽。
   walkJsonValues(source, transform);
   discovering = false;
   hits.length = 0; segments.length = 0;
@@ -152,7 +147,6 @@ function maskRequestJson(source: string, settings: RedactionSettings, store: Red
   return { text, hits, segments };
 }
 
-/** 嵌套 JSON 的工具参数须先按内层字符串转义，再按外层字符串转义。 */
 export function restoreJson(source: string, restoreText: (value: string) => string): string {
   let root: unknown;
   try { root = JSON.parse(source); } catch { return restoreText(source); }

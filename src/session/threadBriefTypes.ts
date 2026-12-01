@@ -1,4 +1,3 @@
-/** 对话摘要、用户待办状态和项目建议的持久化契约；可被桌面渲染层直接引用。 */
 export interface ThreadBriefSettings {
   enabled: boolean;
   autoTodo: boolean;

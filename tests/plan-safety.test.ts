@@ -1,4 +1,3 @@
-/** 规划限制及候选绑定走真实工具协调器、文件和 TaskRun 存储；不调用模型。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -26,13 +25,11 @@ const recorder = new SessionRecorder(root, "plan-safety", undefined, authority.a
 const config = structuredClone(defaultConfig);
 config.permission.mode = "full-access";
 config.permission.criticalAlwaysAsk = false;
-// 本测试覆盖规划安全和验收闭环，不测依赖 macOS Seatbelt 的默认路径禁令。
 config.permission.denyPaths = [];
 config.sandbox.mode = "off";
 const registry = createToolRegistry({ workspaceRoot: root, ignore: [".biny"] }, undefined, undefined, undefined, config.sandbox);
 const permissions = new PermissionManager(config.permission);
 try {
-  // 只读报告不需要命令验收，但必须保留验收标准，不能携带伪造的独立评审门。
   const start = createPlanTools({ graphs, taskRuns: tasks }).find((tool) => tool.name === "PlanStart")!;
   const reportNode = { key: "inspect", task: "Read a.txt and explain it", acceptance: ["Cite a.txt and distinguish observations from inference"] };
   const reportPlan = { objective: "Understand the local input", nodes: [reportNode, { ...reportNode, key: "synthesize", dependencies: ["inspect"] }] };
@@ -52,7 +49,6 @@ try {
   assert.match(reportResult.output!, /a.txt/u);
   const reused = await runTaskClosure({ ...reportInput, executeAttempt: async () => { throw new Error("Completed report must not rerun."); } });
   assert.equal(reused.output, reportResult.output);
-  // 进程在 TaskRun 完成后、Graph 投影前退出：恢复同一份报告，再放行下游。
   graphs.claimIntent(graph.graphId, graph.nodes[0]!.nodeId, "report-claim", reportTask.taskRunId);
   graphs.recoverRunningNodes(tasks);
   assert.equal(graphs.inspectGraph(graph.graphId).nodes[0]?.status, "ready");

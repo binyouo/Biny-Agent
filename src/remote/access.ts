@@ -5,40 +5,28 @@ import { binyRelayOrigin, remotePairingUrl, remoteRelayUrl } from "./address.js"
 import { generateConnectCode } from "./crypto.js";
 import { RelayRegistrationRejectedError, runRemoteTunnel } from "./tunnel.js";
 
-/** remoteControl 为 "always" 时，这台手机远程控制整台电脑不再弹窗确认。 */
 export interface RemoteDeviceRecord { id: string; name: string; app?: string; lastSeen: string; remoteControl?: "always" }
 export interface RemoteDeviceStatus extends RemoteDeviceRecord { online: boolean }
 export interface RemoteAccessStatus {
   state: "disabled" | "connecting" | "connected" | "reconnecting" | "error";
-  /** 实际使用的中继：自建中继或内置的 Biny 中继。 */
   relay: string;
-  /** 是否使用内置的 Biny 中继。 */
   officialRelay: boolean;
-  /** 已保存中继令牌；令牌本身不出现在状态里。 */
   hasToken: boolean;
-  /** 中继拒绝了注册，需要更换令牌。 */
   tokenRejected: boolean;
   pairingUrl?: string;
   connections: number;
   error?: string;
-  /** 实际使用的主机名称；customHostName 为空时取系统名称。 */
   hostName: string;
   customHostName?: string;
   devices: RemoteDeviceStatus[];
-  /** 配对码与设备记录能否跨重启保存。 */
   persistent: boolean;
 }
 
-/** RemoteAccess 是远程访问配置的唯一权威；持久化层只保存它给出的快照。 */
 export interface RemoteAccessSaved {
   hostName?: string;
-  /** 自建中继 origin；为空时使用内置的 Biny 中继。 */
   relay?: string;
-  /** 中继令牌（注册密钥）。 */
   token?: string;
-  /** 用户开启后为 true；应用启动时据此自动恢复。 */
   enabled?: boolean;
-  /** 配对码绑定生成它的中继；换中继即换码。 */
   pairing?: { relay: string; code: string };
   devices: RemoteDeviceRecord[];
   revokedDevices: string[];
@@ -66,7 +54,6 @@ export function systemHostName(): string {
   return os.hostname().replace(/\.local$/u, "").slice(0, remoteHostNameMaxLength) || "Biny";
 }
 
-/** 一个入口授权整台 Biny；各项目 Host 由远端请求按需接入，关闭不取消已提交回合。 */
 export class RemoteAccess {
   private current?: AccessRun;
   private snapshot: Pick<RemoteAccessStatus, "state" | "pairingUrl" | "connections" | "error"> = { state: "disabled", connections: 0 };
@@ -102,7 +89,6 @@ export class RemoteAccess {
     };
   }
 
-  /** 应用启动时恢复上次开启的远程访问，沿用同一配对码，已配对设备无需重新扫码。 */
   resume(): void {
     if (!this.saved.enabled || this.current) return;
     try { this.start(); }
@@ -115,7 +101,6 @@ export class RemoteAccess {
   start(): RemoteAccessStatus {
     if (this.current) throw new Error("请先关闭当前远程访问。");
     const relay = remoteRelayUrl(this.relay()).origin;
-    // 同一中继沿用已有配对码；换中继后旧链接已无法路由，生成新码并清空随旧码登记的设备。
     let code = this.saved.pairing?.relay === relay ? this.saved.pairing.code : undefined;
     if (!code) {
       code = generateConnectCode();
@@ -129,7 +114,6 @@ export class RemoteAccess {
     this.snapshot = { state: "connecting", connections: 0 };
     this.changed();
     run.task = this.run(run);
-    // 清理失败仍由 stop 等待并报告，同时避免运行期间出现未观察的拒绝。
     void run.task.catch(() => {
       this.snapshot = { state: "error", connections: 0, error: "远程连接资源未能完全释放，请退出并重新启动 Biny。" };
       this.changed();
@@ -137,7 +121,6 @@ export class RemoteAccess {
     return this.status();
   }
 
-  /** 选择中继：传入自建中继 origin，或传 undefined 切回内置的 Biny 中继；运行中立即换用新中继。 */
   async setRelay(relay: string | undefined): Promise<RemoteAccessStatus> {
     const origin = relay === undefined ? undefined : remoteRelayUrl(relay.trim()).origin;
     const next = origin === binyRelayOrigin ? undefined : origin;
@@ -148,7 +131,6 @@ export class RemoteAccess {
     return this.status();
   }
 
-  /** 保存或清除中继令牌；运行中用新令牌重新注册，配对码不变。 */
   async setToken(token: string | undefined): Promise<RemoteAccessStatus> {
     const value = token?.trim() || undefined;
     this.saved = { ...this.saved, token: value };
@@ -164,7 +146,6 @@ export class RemoteAccess {
     this.start();
   }
 
-  /** 用户关闭远程访问：下次启动不再自动恢复，配对码保留到重新生成。 */
   async stop(): Promise<RemoteAccessStatus> {
     if (this.saved.enabled) {
       this.saved = { ...this.saved, enabled: false };
@@ -173,7 +154,6 @@ export class RemoteAccess {
     return await this.halt();
   }
 
-  /** 应用退出：断开连接但保留开启状态，下次启动自动恢复；等待持久化写入完成。 */
   async shutdown(): Promise<void> {
     await this.halt();
     await this.writes;
@@ -183,7 +163,6 @@ export class RemoteAccess {
     const run = this.current;
     if (!run) return this.status();
     run.controller.abort();
-    // 立即撤下配对链接，等待通道与 Host 客户端释放后才允许再次开启。
     this.snapshot = { state: "disabled", connections: 0 };
     this.changed();
     await run.task;
@@ -191,7 +170,6 @@ export class RemoteAccess {
     return this.status();
   }
 
-  /** 生成新配对码：旧链接失效，已配对设备和移除记录随旧码一起清空。 */
   async regenerate(): Promise<RemoteAccessStatus> {
     if (!this.current) throw new Error("请先开启远程访问。");
     await this.halt();
@@ -208,7 +186,6 @@ export class RemoteAccess {
     return this.status();
   }
 
-  /** 移除设备并断开它的在线通道；该设备 ID 再次登记会被拒绝，直到重新生成配对码。 */
   removeDevice(deviceId: string): RemoteAccessStatus {
     this.saved = { ...this.saved, devices: this.saved.devices.filter(device => device.id !== deviceId),
       revokedDevices: [...new Set([...this.saved.revokedDevices, deviceId])] };
@@ -218,7 +195,6 @@ export class RemoteAccess {
     return this.status();
   }
 
-  /** 设置这台手机远程控制整台电脑时是否每次在电脑上确认。 */
   setRemoteControl(deviceId: string, policy: "ask" | "always"): RemoteAccessStatus {
     if (!this.saved.devices.some(device => device.id === deviceId)) throw new Error("这台手机已经不在已配对列表里。");
     this.saved = { ...this.saved, devices: this.saved.devices.map(device => device.id === deviceId ? { ...device, remoteControl: policy === "always" ? "always" : undefined } : device) };
@@ -237,7 +213,6 @@ export class RemoteAccess {
 
   private identify(run: AccessRun, key: symbol, device: RemoteDeviceInfo, close: () => void): { hostName: string } {
     if (run.controller.signal.aborted) throw new Error("Remote access is closed.");
-    // 拒绝通过加密响应返回，客户端据此结束连接；直接关通道会让错误原因无法送达。
     if (this.saved.revokedDevices.includes(device.id)) throw new Error("此设备已在主机上移除；需要主机重新生成配对码后再配对。");
     this.online.set(key, { deviceId: device.id, close });
     const previous = this.saved.devices.find(item => item.id === device.id);
@@ -257,7 +232,6 @@ export class RemoteAccess {
     this.changed();
   }
 
-  /** 串行写入完整快照；失败只在状态中提示，不影响当前连接。 */
   private persist(): void {
     const save = this.options.save;
     if (!save) return;

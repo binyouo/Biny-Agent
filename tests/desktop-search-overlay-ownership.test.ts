@@ -27,8 +27,6 @@ const index = (...paths: string[]): DesktopWorkspaceFileIndex => ({
   files: paths.map(path => ({ name: path.split("/").at(-1)!, path })), incomplete: false
 });
 
-// Published UI dependencies can retain RAF's function identity across fixtures.
-// Forward through the currently owned queue instead of retaining a closed DOM.
 let frameHost: { request(callback: FrameRequestCallback): number; cancel(id: number): void } | undefined;
 let nextFrame = 0;
 function requestFrame(callback: FrameRequestCallback): number {
@@ -51,7 +49,6 @@ async function fixture(t: TestContext) {
   let open = true;
   let currentSessions = sessions;
 
-  // Install teardown before any fallible import, DOM replacement, or render.
   t.after(async () => {
     const errors: unknown[] = [];
     try {
@@ -132,8 +129,6 @@ async function fixture(t: TestContext) {
   const React = await import("react");
   resources.React = React;
   replace(globalThis, "React", React);
-  // Own the dependency's live-region auto-clear timers, including failure
-  // teardown paths that never selected an item or explicitly closed search.
   t.mock.timers.enable({ apis: ["setTimeout"] });
   timersEnabled = true;
   const { createRoot } = await import("react-dom/client");
@@ -177,8 +172,6 @@ async function fixture(t: TestContext) {
     await act(async () => { option.click(); });
   };
   const assertNoStaleSelection = async (): Promise<void> => {
-    // Exercise the actual stale option if the regression is present. A stale
-    // path would otherwise be passed to App's current-project file inspector.
     const stale = fileOptions();
     if (stale[0]) await act(async () => { stale[0]!.click(); });
     assert.deepEqual(files, [], "A previous workspace result must not open a path under the new project");

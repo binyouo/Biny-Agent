@@ -1,4 +1,3 @@
-/** Actual recapture/cache/publication methods only; all capture/icon/traversal boundaries are inert VM fixtures. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";

@@ -1,4 +1,3 @@
-/** 顶栏避让和共享动画的样式契约；真实几何与观感由 Desktop 人工验收。 */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -131,8 +130,6 @@ for (const mode of ["collapsed", "expanded", "peek"]) {
     });
   });
 
-  // 顶栏仍在纵向布局中占位并承接拖动/按钮；会话滚动层上移一整个顶栏高度，消息穿过透明顶栏下方，
-  // 首条消息仍落在顶栏下方 8px。
   test(`顶栏透明占位，会话滚动层从窗口顶部开始：${mode}`, () => {
     withStyles(`data-sidebar-mode="${mode}"`, (get) => {
       assert.equal(get(".biny-workspace-main").flexDirection, "column");
@@ -198,7 +195,6 @@ test("侧栏几何和卡片显隐采用 500ms 对称缓入缓出，预览保持�
     assert.equal(get(".is-peek-overlay").width, "var(--biny-sidebar-content-width)");
   });
 });
-
 
 test("文件预览保持目标宽度，内容子树无需再覆盖动画变量", () => {
   const dom = new JSDOM(`<style>${css}</style><div class="biny-root">

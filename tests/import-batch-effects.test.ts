@@ -9,8 +9,6 @@ import ts from "typescript";
 import * as zod from "zod";
 import type { ApplicationImportSnapshot } from "../src/imports/types.js";
 
-// The VM is an explicit fail-closed import boundary, not full application integration.
-// Source discovery, filesystem persistence and native locking are inert adapters.
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
 const deny = (name: string) => () => { throw new Error(`Forbidden effect: ${name}`); };
@@ -55,8 +53,6 @@ async function fixture(count: number, position: 'early' | 'late', outcome: 'impo
     loadVersioned: async () => ({ config: structuredClone(config), revision: String(writes) }),
     saveVersioned: async (next: { imported: boolean }, expected: string) => { assert.equal(expected, String(writes)); writes++; config = next; return { config, revision: String(writes) }; } };
   const service = new ApplicationImportService({ configStore: store, homeDir: `${fakeRoot}/home`, stateRoot: `${fakeRoot}/state` });
-  // Guarded extraction seams: no real source discovery, state I/O or native lock.
-  // Actual public admission, sync, execute, receipt and withState logic are retained.
   service.readState = async () => structuredClone(persisted);
   service.writeState = async (state: any) => {
     if (syncStarted && !failureUsed && failure === 'later-admission' && state.receipts.some((r: any) => r.itemId === 'effect' && r.status === 'imported') && state.receipts.some((r: any) => r.itemId === 'skip-0' && r.status === 'attempting')) {
@@ -116,7 +112,6 @@ for (const outcome of ['skipped', 'unknown'] as const) test(`51 ${outcome} outco
     assert.equal(f.read().refreshes, 0);
   } finally { await f.controller.close(); }
 });
-
 
 test("a committed MCP still refreshes if a later item admission fails in the same selection", async () => {
   const f = await fixture(1, 'early', 'imported', 'later-admission');

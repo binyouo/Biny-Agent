@@ -1,7 +1,3 @@
-/**
- * 服务商统一规则：端点、鉴权头、请求头合并、旧类型名、Retry-After 上限，以及入口表不变量。
- * 预期取自规则本身（Claude Code / Codex 的约定与本仓库的入口表），不由被测函数推导。
- */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {

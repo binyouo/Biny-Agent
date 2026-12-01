@@ -6,8 +6,6 @@ import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { isToolResultArchiveReference } from "../src/session/toolResultArchive.js";
 
-// Every selected production declaration runs unchanged. Only serialize calls
-// are observed (then delegated), and the archive callback is inert memory.
 const root = new URL("../", import.meta.url);
 interface Selection { path: string; functions: readonly string[]; constants?: readonly string[] }
 const selections: Record<string, Selection> = {
@@ -34,7 +32,6 @@ const directCalls = new Set([
   ...Object.values(selections).flatMap(selection => selection.functions),
   "String", "Number", "createHash", "projectShellStreams", "shellOutputExcerpt", "commandStreamFields", "isToolResultArchiveReference"
 ]);
-// Only the reviewed hunk-regex literal may add an exec call to the extraction.
 const literalExecPatterns = new Set([
   "/^@@(?:\\s+-(\\d+)(?:,(\\d+))?\\s+\\+(\\d+)(?:,(\\d+))?\\s+@@.*)?$/u"
 ]);
@@ -139,8 +136,6 @@ function harness(original: unknown) {
   return { api, calls, originalCalls: () => calls.filter(value => Object.is(value, original)).length };
 }
 function snapshot(label: string, value: unknown, requests: readonly ArchiveRequest[] = []): void {
-  // Whole-value digest, not selected fields: local baseline/candidate runs compare
-  // these stable lines, including retainedBytes, summaries and callback messages.
   const output = serializer.serializeToolResult({ value, requests });
   console.log("SEMANTIC_SNAPSHOT " + label + " " + fingerprint(output));
 }
@@ -344,9 +339,6 @@ test("semantics: changes between separate invocations are not cached", async () 
   original.stdout = "second😀";
   assert.equal(record(await f.api.projectSingleToolResultForModel("Bash", {}, original)).stdout, "second😀");
 });
-// Getter/proxy/toJSON invocation counts are intentionally not an equivalence
-// promise. The normal built-in producer returns plain captured data, not such
-// callbacks. This test never uses an accessor to manufacture its work counter.
 
 for (const status of ["failed", "timed_out"] as const) {
   test("semantics: " + status + " keeps exit and diagnostic evidence", async () => {

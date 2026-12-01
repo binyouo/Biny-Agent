@@ -47,7 +47,6 @@ export function SessionGoalPanel({ sessionId, projection, onMutation, onError }:
   const saveEdit = async (): Promise<void> => {
     const original = editedGoal.current;
     if (!original || inFlight.current) return;
-    // 用量会更新 revision；正文冲突由控制入口核对，写入仍带最新版本。
     if (await change({ operation: "session.goal.set", objective: draft, previousObjective: original.objective })) cancelEdit();
   };
   return <section className="biny-session-goal" aria-label="当前目标" aria-busy={pending}>

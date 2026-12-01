@@ -1,4 +1,3 @@
-/** Public lifecycle with in-memory input streams; no child process or native capabilities. */
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import { EventEmitter } from "node:events";
@@ -24,7 +23,6 @@ class InputChild extends EventEmitter {
     const command = JSON.parse(chunk.toString("utf8")) as { type: string };
     this.commands.push(command.type);
     if (command.type === "stop") {
-      // Deterministic ordering: stop owns cleanup before old stdout/exit arrive.
       queueMicrotask(() => {
         if (this.stopPipeError) this.stdin.emit("error", this.stopPipeError);
         for (const message of this.tail) this.receive(message);

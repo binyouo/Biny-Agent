@@ -190,7 +190,6 @@ for (const finish of ["stop", "length", "content_filter", undefined]) {
       assert.ok(saved);
       assert.equal((saved.facts as { status?: string }).status, "running");
       const before = await readSessionEvents(sessionFilePath(root, workerSessionId(execution.taskId)));
-      // 续跑从 worker 的 JSONL 重放，部分回复必须已经作为最后一条消息落盘。
       assert.equal(replaySessionEvents(before).messages.at(-1)?.role, "assistant");
       assert.equal(before.some((event) => event.type === "turn_status" && event.status === "completed"), false);
       const resumed = runSubagentTask(options, "inspect", undefined, "read-only", undefined, { ...execution, resume: true });

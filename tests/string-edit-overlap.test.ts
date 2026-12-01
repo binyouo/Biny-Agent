@@ -1,4 +1,3 @@
-/** Default Edit must reject every ambiguous exact start, including overlapping ones. */
 import assert from "node:assert/strict";
 import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";

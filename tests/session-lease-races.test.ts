@@ -55,8 +55,6 @@ async function runWorker(root: string, name: string, sessionId: string, pauseAt:
     waitForFileSync(path.join(root, `${name}.resume`));
   };
   if (pauseAt === "stale") {
-    // Freeze B after reading the old owner, immediately before reclaiming it.
-    // A must not be allowed to publish a lease during that same election.
     const internal = store as unknown as { retireStaleLease(leasePath: string): void };
     const retire = internal.retireStaleLease.bind(internal);
     internal.retireStaleLease = (leasePath): void => { pause(); retire(leasePath); };
@@ -208,8 +206,6 @@ if (process.argv[2] === workerFlag) {
       independent.close();
       a.child.kill("SIGKILL");
       await a.finished;
-      // Simulate the dead owner's PID having been reused by a live process.
-      // Kernel ownership, not kill(pid, 0), must decide whether a gated marker is stale.
       const marker = JSON.parse(await files.readFile(leasePath(root, "crash"), "utf8")) as Record<string, unknown>;
       marker.pid = process.pid;
       await files.writeFile(leasePath(root, "crash"), JSON.stringify(marker));
@@ -280,9 +276,6 @@ if (process.argv[2] === workerFlag) {
     await fixture(async (root, store) => {
       const id = "legacy-reader";
       const owner = store.acquire(id);
-      // The previous readLease implementation accepts extra properties but insists
-      // on this v1 envelope before it checks process liveness. Changing version
-      // would make it treat even a healthy new writer's marker as corrupt/stale.
       const record = JSON.parse(await files.readFile(leasePath(root, id), "utf8")) as Record<string, unknown>;
       assert.equal(record.version, 1);
       assert.equal(typeof record.runtimeId, "string");

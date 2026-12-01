@@ -1,12 +1,3 @@
-/**
- * Source-isolated boundary regression: no Host, socket, Electron, AgentSession,
- * Recorder, database, SDK or model module is imported or started.
- * Only the selected IPC schema expression, Host queue-mutation case, and four
- * reviewed in-memory runtime methods execute against inert fixtures.
- * VM initialization has a 1s limit and disables generated strings/Wasm. Returned
- * functions subsequently run outside that initialization timeout; their audited
- * bodies contain only bounded fixture-array work and awaited inert callbacks.
- */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";

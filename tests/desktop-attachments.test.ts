@@ -1,4 +1,3 @@
-/** 用真实附件存储验证 Desktop 的预览/打开路径，禁止虚拟路径和软链接越界。 */
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";

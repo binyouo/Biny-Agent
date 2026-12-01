@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { resolveDateKey } from "../src/cli/dateKey.js";
 
-// The test runner gives this file its own process. Restore its timezone afterward.
 const originalTimeZone = process.env.TZ;
 const cases: Record<string, Array<[string, string]>> = {
   "America/New_York": [
@@ -16,7 +15,6 @@ const cases: Record<string, Array<[string, string]>> = {
     ["2026-01-01T12:00:00Z", "2025-12-31"],
     ["0099-01-01T12:00:00Z", "98-12-31"]
   ],
-  // Date labels retain the preceding civil day even when no local instant exists.
   "America/Sao_Paulo": [["2018-11-05T00:30:00-02:00", "2018-11-04"]],
   "Pacific/Apia": [["2011-12-31T12:00:00+14:00", "2011-12-30"]]
 };

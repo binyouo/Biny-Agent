@@ -1,10 +1,3 @@
-/**
- * 消息内本地文件链接的卡片呈现（资源卡样式）。
- *
- * Markdown 链接指向本地路径时不再渲染成普通 <a>，而是收成一张
- * 「类型角标 + 文件名 + 目录副标题 + 右上箭头」的卡片，点击在右侧预览。
- * inline-flex 让卡片既保持文本流内的行内语义，又具备卡片的视觉密度。
- */
 import { fileResourceLocation } from "../fileResourceLocation.js";
 import { Icon } from "./Icon.js";
 import { FileTypeMarker } from "./workspace/FileTypeMarker.js";

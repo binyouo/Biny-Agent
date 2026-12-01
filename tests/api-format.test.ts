@@ -25,8 +25,6 @@ test("内置厂商自动路由与可覆盖范围", () => {
   assert.deepEqual(apiFormatOptionsForConnection("deepseek").map((item) => item.id), ["chat_completions"]);
 });
 
-// ---------- 渲染层：格式选项与回显折回 ----------
-
 test("apiFormatOptions: 四种格式各自绑定 (protocol, apiBackend) 对", () => {
   const byId = new Map(apiFormatOptions.map((option) => [option.id, option]));
   assert.equal(apiFormatOptions.length, 4);
@@ -36,7 +34,6 @@ test("apiFormatOptions: 四种格式各自绑定 (protocol, apiBackend) 对", ()
   assert.equal(byId.get("anthropic_messages")?.protocol, "anthropic");
   assert.equal(byId.get("anthropic_messages")?.apiBackend, "anthropic_messages");
   assert.equal(byId.get("google_generative_ai")?.apiBackend, "google_generative_ai");
-  // Gemini 格式带官方默认端点，其余格式靠用户填中转地址。
   assert.equal(byId.get("google_generative_ai")?.defaultBaseUrl, "https://generativelanguage.googleapis.com/v1beta");
   assert.equal(byId.get("chat_completions")?.defaultBaseUrl, undefined);
 });
@@ -45,11 +42,9 @@ test("apiFormatForConnection: apiBackend 优先，老配置按 protocol 折回",
   assert.equal(apiFormatForConnection("openai-compatible", "responses"), "responses");
   assert.equal(apiFormatForConnection("openai-compatible", "google_generative_ai"), "google_generative_ai");
   assert.equal(apiFormatForConnection("openai-compatible", "anthropic_messages"), "anthropic_messages");
-  // 老的 anthropic 连接只存了 protocol，没有 apiBackend，也要回显成 Anthropic Messages。
   assert.equal(apiFormatForConnection("anthropic", undefined), "anthropic_messages");
   assert.equal(apiFormatForConnection("openai-compatible", undefined), "chat_completions");
   assert.equal(apiFormatForConnection("openai-compatible", "chat_completions"), "chat_completions");
-  // 未知格式 id 兜底到 chat_completions。
   assert.equal(apiFormatOption("nonsense" as never).id, "chat_completions");
 });
 
@@ -86,8 +81,6 @@ test("resolveProviderRequestRoute: 模型覆盖优先于 Provider，再回退到
   assert.equal(resolveProviderRequestRoute(undefined, { type: "openai-compatible", baseUrl: "https://gateway.example/v1" }, definition).apiBackend, "chat_completions");
 });
 
-// ---------- 主进程：目录拉取的鉴权与 id 形状 ----------
-
 test("parseModelCatalog: 从 name 取 id 时剥掉 models/ 资源前缀", () => {
   const entries = parseModelCatalog(
     {
@@ -101,7 +94,6 @@ test("parseModelCatalog: 从 name 取 id 时剥掉 models/ 资源前缀", () => 
     "test",
     "openai-compatible"
   );
-  // 有显式 id 时原样保留（id 本来就应是请求用形状）；只有 name 时剥前缀。
   assert.deepEqual(entries.map((entry) => entry.id), ["gpt-4o", "gemini-2.5-pro", "models/claude-x"]);
 });
 
@@ -133,7 +125,6 @@ test("fetchModelCatalogSnapshot: google_generative_ai 用 x-goog-api-key，默�
   assert.equal(seen[0]?.goog, "test-key");
   assert.equal(seen[0]?.auth, undefined);
   assert.equal(seen[0]?.url, "https://gateway.example/v1beta/models");
-  // 目录里的资源名剥掉 models/ 前缀后才是可请求的模型 id。
   assert.deepEqual(google.models?.map((model) => model.id), ["gemini-2.5-pro"]);
 
   seen.length = 0;
@@ -192,8 +183,6 @@ test("modelCatalogCacheKey: 同一主机的不同模型目录路径使用不同�
   assert.notEqual(zen, go);
 });
 
-// ---------- 桌面端：连接回显携带 apiBackend ----------
-
 test("workspaceSnapshot 区分连接默认与模型单独覆盖", async () => {
   const dataRoot = await mkdtemp(path.join(os.tmpdir(), "biny-api-format-data-"));
   const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "biny-api-format-workspace-"));
@@ -244,12 +233,10 @@ test("workspaceSnapshot 区分连接默认与模型单独覆盖", async () => {
     const gemini = snapshot.connections.find((connection) => connection.providerAlias === "gemini");
     const legacy = snapshot.connections.find((connection) => connection.providerAlias === "legacy");
     assert.equal(gemini?.apiBackend, "google_generative_ai");
-    // 模型单独覆盖不能伪装成连接默认，否则自动模式无法如实回显。
     assert.equal(legacy?.apiBackend, undefined);
     assert.equal(JSON.stringify(snapshot).includes("g-key"), false);
     assert.equal(await agents.readModelApiKey(project.id, "gemini"), "g-key");
 
-    // 一笔设置事务必须同时保留能力、请求格式、profile 和明确清空的 Header。
     const upsert = {
       alias: "gemini-pro",
       providerAlias: "gemini",

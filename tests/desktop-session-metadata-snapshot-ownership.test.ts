@@ -50,9 +50,6 @@ function requestFrame(callback: FrameRequestCallback): number {
 }
 function cancelFrame(id: number): void { frameHost?.cancel(id); }
 
-// Mount the complete production App and its own views/hooks. Only IPC, native
-// DOM facilities, assets and the dependency ESM entry resolution are adapted.
-// The callbacks below are the real App subscriptions, not extracted handlers.
 async function fixture(t: TestContext, ids = ["a", "b", "c"]) {
   const resources: { dom?: JSDOM; root?: Root; React?: typeof import("react"); imports?: ReturnType<typeof registerHooks> } = {};
   const restore: Array<() => void> = [];
@@ -107,7 +104,6 @@ async function fixture(t: TestContext, ids = ["a", "b", "c"]) {
     Object.defineProperty(target, key, { configurable: true, writable: true, value });
   };
   resources.imports = registerHooks({
-    // Use the same published ESM distributions selected by the renderer bundler.
     resolve(specifier, context, next) {
       if (specifier === "@xterm/xterm") return next("@xterm/xterm/lib/xterm.mjs", context);
       if (specifier === "@xterm/addon-fit") return next("@xterm/addon-fit/lib/addon-fit.mjs", context);
@@ -299,8 +295,6 @@ function bootstrapFor(ids: string[], activeId = ids[0]): DesktopBootstrap {
     workspace: activeId ? workspace(activeId) : undefined, activeView: "chat", sidebarWidth: 240, filePanelWidth: 320, themePreference: "light", fontPreference: { family: "system", size: 14 } };
 }
 
-
-
 type Harness = Awaited<ReturnType<typeof fixture>>;
 test("关闭未修改的设置不刷新技能和工具目录", async (t) => {
   const h = await fixture(t);
@@ -392,8 +386,6 @@ async function begin(h:Harness,kind:Kind):Promise<void> {
   assert.equal(h.metadata.length,1); assert.equal(h.metadata[0]!.kind,kind); assert.equal(h.metadata[0]!.expectedRevision,'revision:session-a:initial');
 }
 async function acceptEventCatalog(h:Harness,fresh:DesktopWorkspaceSnapshot):Promise<void> {
-  // A legitimate background title event requests a fresh catalog even while the
-  // real rename modal is saving. No click is dispatched through that modal.
   const id=fresh.project.id;
   await h.emit('onAgentEvent',{projectId:id,sessionId:`parent-${id}`,primary:false,event:{type:'session.title',sessionId:`parent-${id}`,runId:'inert-run',timestamp:time,title:`Conversation parent-${id}`},snapshot:{revision:1,permissionMode:'ask',state:{kind:'idle'},info:{workspaceRoot:`/synthetic/${id}`,sessionId:`parent-${id}`,sessionFile:`/synthetic/${id}/parent.jsonl`,provider:'inert',modelLabel:'inert',reasoningLabel:'high',modelAlias:'inert',thinking:'high'}}});
   await h.tick(16); await h.tick(260);
@@ -427,7 +419,6 @@ test('late pin cannot reverse a later successful Sidebar archive',async t=>{
   const h=await fixture(t);await begin(h,'pin');const old=savedSnapshot('pin');
   await h.sessionMenu('second-a','归档');const fresh=savedSnapshot('pin');fresh.sessions=fresh.sessions.map(x=>x.id==='second-a'?{...x,archived:true,metadataRevision:'revision:second-a:archived'}:x);const current=withPage(fresh,'catalog:archived');
   await h.React.act(async()=>h.archives[0]!.gate.resolve(current));
-  // #338 deliberately reconciles instead of adopting the archive receipt.
   await h.tick(260);if(h.refreshes.length)await h.React.act(async()=>h.refreshes[0]!.gate.resolve(current));
   assert.equal(archived(h),true);
   await h.React.act(async()=>h.metadata[0]!.gate.resolve(old));

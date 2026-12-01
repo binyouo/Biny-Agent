@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { registerHooks } from "node:module";
 
-// Exercise the real service; Electron, socket and CDP are external boundaries.
 const hooks = registerHooks({ load(url, context, next) {
   if (/\/electron\/index\.js$/u.test(url)) return { format: "module", shortCircuit: true,
     source: "export class BrowserWindow {} export class WebContentsView {} export const clipboard = {}; export const session = {};" };
@@ -49,7 +48,6 @@ function fixture(options: Options = {}) {
   const events: string[] = [], commands: Command[] = [], responses: Response[] = [];
   const reached = deferred(), release = deferred();
   const listeners = new Map<string, Set<() => void>>();
-  // Plain memory object: no real net.Socket, Electron, or EventEmitter instance.
   const socket: Socket = {
     once(name, listener) { const set = listeners.get(name) ?? new Set<() => void>(); set.add(listener); listeners.set(name, set); },
     off(name, listener) { listeners.get(name)?.delete(listener); },
@@ -103,9 +101,6 @@ function fixture(options: Options = {}) {
   subject.automationTail = Promise.resolve();
   subject.previewActivity = undefined;
   subject.computerUse = undefined;
-  // Only explicit guard-placement tests insert artificial preparation latency.
-  // Production ensureContents currently resolves synchronously; this wrapper
-  // does not establish a real socket-close opportunity at that production point.
   if (options.pauseEnsureCall !== undefined) {
     const realEnsure = subject.ensureContents;
     let calls = 0;
@@ -125,8 +120,6 @@ function fixture(options: Options = {}) {
 const testOptions = { timeout: 5000 };
 
 test("final dispatch guard observes cancellation from an inert attach callback", testOptions, async () => {
-  // This deliberately synchronous fake callback verifies guard placement only;
-  // it does not claim that real debugger attachment causes cancellation.
   const f = fixture({ closeOnAttach: true }); await f.request();
   assert.deepEqual(f.events, ["attach"]);
   assert.equal(f.commands.length, 0);
@@ -185,7 +178,7 @@ test("keyDown already dispatched before close still completes keyUp cleanup", te
   assert.deepEqual(f.events, ["reveal", "wait", "focus", "keyDown"]);
   f.close(); f.release.resolve(); await run;
   assert.deepEqual(f.events, ["reveal", "wait", "focus", "keyDown", "keyUp", "state"]);
-  assert.equal(f.responses[0]?.ok, true); // A fake recording, not delivery over a closed socket.
+  assert.equal(f.responses[0]?.ok, true);
   assert.equal(f.listenerCount(), 0);
 });
 
@@ -233,9 +226,6 @@ test("legacy direct press omitting optional signal remains valid", testOptions, 
   assert.equal(f.listenerCount(), 0);
 });
 
-// These gates pause the real sendDebuggerCommand -> debugger.sendCommand await,
-// not service preparation. User select/close runs through real browserAction,
-// outside the automation queue. No real Electron, sockets or page scripts run.
 type PressStage = "focus" | "keyDown" | "keyUp";
 function ownershipFixture(stage: PressStage, separateEnvironment: boolean) {
   const subject = new DesktopBrowserService(async () => "unused-cookie-jar.json") as unknown as Subject;
@@ -363,8 +353,6 @@ for (const { stage, selector } of ownershipCases.filter(({ stage }) => stage !==
 
 for (const { stage, selector } of ownershipCases) {
   test(`closed press owner never falls back after ${stage}, selector=${selector}`, testOptions, async () => {
-    // Hardening control: Electron may reject a pending command on destruction;
-    // this fake resolves it to verify no subsequent command moves to another tab.
     const f = ownershipFixture(stage, true);
     const run = f.request(selector);
     try { await f.reached.promise; f.selectB(); f.closeOwner(); }

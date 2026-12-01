@@ -1,4 +1,3 @@
-/** Real settings provider and model controls; only IPC/DOM facilities are inert. */
 import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test } from "node:test";

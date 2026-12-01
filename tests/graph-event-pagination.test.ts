@@ -1,5 +1,4 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
-/** Graph history cursors must cross every public reader without changing durable facts. */
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, realpath, writeFile } from "node:fs/promises";
@@ -100,7 +99,7 @@ await test("graph pages honor limit boundaries, exact final pages, and interleav
       const input = { eventId, sessionId: "owner", runId: `graph:${graphId}`, turnId: `graph:${graphId}`, eventType: "fixture.page" };
       authority.appendEvent(input);
       if (index % 100 === 0) {
-        authority.appendEvent(input); // Idempotent duplicate writes must not duplicate a page row.
+        authority.appendEvent(input);
         authority.appendEvent({ ...input, eventId: `gap-${index}`, runId: "unrelated", turnId: "unrelated" });
       }
     }
@@ -229,8 +228,6 @@ async function fixture(t: TestContext, execute: (context: {
   await server.initialize();
   const entry = server as unknown as { execute(connection: unknown, frame: HostRequestFrame): Promise<unknown> };
   const rpc = async (operation: string, payload: Record<string, unknown>) => wire(await entry.execute({ surface: "cli" }, { kind: "request", requestId: "graph-pages", operation, payload }));
-  // Only connection/IPC transport is replaced. CLI parsing, discovery, client.graphEvents,
-  // Host dispatch, slash commands, and SQLite readers execute production code unchanged.
   const client = { graphEvents: RuntimeHostClient.prototype.graphEvents, request: rpc, close: async () => undefined } as unknown as RuntimeHostClient;
   const connection = t.mock.method(RuntimeHostClient, "connect", async () => client);
   const read = async (surface: "cli" | "desktop" | "tui" | "rpc", graphId: string, options: PageOptions = {}): Promise<RuntimeEventPage> => {

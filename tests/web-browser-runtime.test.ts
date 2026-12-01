@@ -1,4 +1,3 @@
-/** 从工具入口经过真实 Unix socket 到 Electron 边界替身，验证浏览器任务与释放。 */
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { registerHooks } from "node:module";
@@ -158,7 +157,6 @@ test("WebSearch 经浏览器控制 socket 返回结果，关闭侧栏时使用�
     await authenticatedExecution.execute({ toolCallId: "fetch-env", operationId: "fetch-env-operation", signal: undefined });
     assert.equal((Window.instances.at(-1)!.options.webPreferences as { partition: string }).partition, browserPartitionForEnvironment(environment.id));
 
-    // 保留旧替身默认不返回标记；以下覆盖经过真实 service、socket 和客户端脱敏路径。
     const search = async (query: string): Promise<WebSearchResponse> => {
       const planned = await tool.resolveExecution({ query });
       if ("isError" in planned) assert.fail("search plan failed");
@@ -214,7 +212,6 @@ test("WebSearch 经浏览器控制 socket 返回结果，关闭侧栏时使用�
     Contents.onLoad = () => cancel.abort();
     await assert.rejects(requestBrowser(endpoint, "web_read", { url: "https://example.org/" }, cancel.signal), /cancelled/);
     Contents.onLoad = undefined;
-    // 此用例验证真实 socket 的截止时间，10 ms 硬上限触发，不用 sleep 判断成功。
     await assert.rejects(requestBrowser(endpoint, "web_read", { url: "https://example.org/", timeoutMs: 10 }), /超时/);
     assert.equal(Window.instances.at(-1)?.destroyed, true);
     Contents.hang = false;

@@ -1,4 +1,3 @@
-/** 本地 Skill 与资源目录必须完整，同一目录不会因展示或运行时名额而丢失。 */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import os from "node:os";

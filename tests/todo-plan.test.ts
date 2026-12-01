@@ -50,7 +50,6 @@ async function testReplaceAndPrompt(workspaceRoot: string): Promise<void> {
 async function testConstraints(workspaceRoot: string): Promise<void> {
   const store = new TodoStore(workspaceRoot, "plan-b");
   await store.initialize();
-  // 同时两项 in_progress 说明模型没在收敛注意力，直接拒绝并把原因说清楚。
   await assert.rejects(store.replace([
     { content: "a", status: "in_progress" },
     { content: "b", status: "in_progress" }
@@ -59,11 +58,9 @@ async function testConstraints(workspaceRoot: string): Promise<void> {
   await assert.rejects(store.replace(
     Array.from({ length: maxTodoItems + 1 }, (_, index) => ({ content: `item ${String(index)}`, status: "pending" as const }))
   ), /at most/);
-  // 被拒的写入不能留下痕迹。
   assert.deepEqual(store.list(), []);
 }
 
-/** 恢复会话后计划要还在 —— 否则它挡不住「压缩之后忘了还有第 3 步」。 */
 async function testSurvivesReload(workspaceRoot: string): Promise<void> {
   const store = new TodoStore(workspaceRoot, "plan-c");
   await store.initialize();
@@ -73,13 +70,11 @@ async function testSurvivesReload(workspaceRoot: string): Promise<void> {
   await reopened.initialize();
   assert.deepEqual(reopened.list(), [{ content: "persisted item", status: "pending" }]);
 
-  // 别的会话看不到这份清单。
   const other = new TodoStore(workspaceRoot, "plan-d");
   await other.initialize();
   assert.deepEqual(other.list(), []);
 }
 
-/** resume 会复用同一个 runtime；切换 session 后读写都必须跟随恢复的 session。 */
 async function testSwitchesSessionTruthSource(workspaceRoot: string): Promise<void> {
   const original = new TodoStore(workspaceRoot, "plan-resume-source");
   await original.initialize();
@@ -140,7 +135,6 @@ async function testDetachedSnapshots(workspaceRoot: string): Promise<void> {
   await assertPlanState(workspaceRoot, sessionId, store, [{ content: "saved snapshot", status: "pending" }]);
 }
 
-/** 并发 persist 共用固定临时名会互相截断；随机临时名下落盘的必须是一份完整清单。 */
 async function testConcurrentPersistWritesCompleteFile(workspaceRoot: string): Promise<void> {
   const store = new TodoStore(workspaceRoot, "plan-concurrent");
   await store.initialize();
@@ -166,7 +160,6 @@ async function testConcurrentPersistWritesCompleteFile(workspaceRoot: string): P
   );
 }
 
-/** Failed writes must agree across the tool, live prompt, disk, and resumed session. */
 async function testFailedPersistencePreservesPlan(workspaceRoot: string): Promise<void> {
   for (const failure of ["write", "rename", "abort"] as const) {
     const sessionId = `plan-failed-${failure}`;
@@ -245,7 +238,6 @@ async function testPendingRenameKeepsCommittedPlan(workspaceRoot: string): Promi
   }
 }
 
-/** Cleanup is not the commit boundary: delayed A cleanup must never republish A over B. */
 async function testCleanupCannotReorderPublishedPlans(workspaceRoot: string): Promise<void> {
   const sessionId = "plan-cleanup-order";
   const store = new TodoStore(workspaceRoot, sessionId);
@@ -306,7 +298,6 @@ async function testCleanupFailureKeepsCommittedPlan(workspaceRoot: string): Prom
   }
 }
 
-/** Serialize the rename/publication boundary, even while another snapshot is ready to commit. */
 async function testConcurrentRenamesStaySerialized(workspaceRoot: string): Promise<void> {
   const sessionId = "plan-rename-order";
   const store = new TodoStore(workspaceRoot, sessionId);
@@ -328,7 +319,6 @@ async function testConcurrentRenamesStaySerialized(workspaceRoot: string): Promi
   };
   fs.rename = async (from, to) => {
     if (String(to) === target && ++renames === 1) {
-      // The disk commit may finish before its promise resumes; hold that exact boundary.
       await originalRename(from, to);
       entered.resolve();
       await release.promise;

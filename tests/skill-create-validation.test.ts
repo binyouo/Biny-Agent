@@ -1,4 +1,3 @@
-/** Local creation must reject unusable names before reporting installation or writing files. */
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from "node:fs/promises";
@@ -86,7 +85,6 @@ test("valid lowercase, numeric, and 64-character names create loadable Skills wi
   });
 });
 
-
 test("skill create rejects an overlong description before installation rather than leaving an unloadable Skill", async () => {
   await withFixture(async ({ root, skillRoot, invoke }) => {
     const source = path.join(root, "SKILL.md");
@@ -100,7 +98,6 @@ test("skill create rejects an overlong description before installation rather th
     assert.equal(await readFile(source, "utf8"), content);
   });
 });
-
 
 test("skill create still rejects mismatched names and invalid frontmatter before writing", async () => {
   await withFixture(async ({ root, skillRoot, invoke }) => {

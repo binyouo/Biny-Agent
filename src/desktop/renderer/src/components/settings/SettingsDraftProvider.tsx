@@ -1,9 +1,3 @@
-/**
- * 设置中心的跨分页草稿。
- *
- * 打开时只读取一次脱敏快照；普通分页改这里的内存状态。主题和字体通过 preview 回调即时
- * 预览，Activity 则通过独立 CAS 通道即时落盘，其余设置仍由 saveAll 进入主进程事务。
- */
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ModelProfile } from "../../../../../config/schema.js";
 import type {
@@ -33,10 +27,6 @@ import type {
 } from "../../../../protocol.js";
 import { canReuseSettingsSnapshot, SettingsDraftContext, type DesktopSettingsDraft, type SettingsDraftContextValue, type SettingsSaveState } from "./SettingsDraftContext.js";
 
-// 请求与 adoption 分开缓存：打开设置要在 shell 生命周期结束前预热同一 IPC，
-// 但之前的快照/draft 绝不能跨项目 scope 沿用，否则旧界面会闪别的项目的内容。
-// in-flight 与快照各自独立缓存 —— pending 时订阅同一 promise，resolve 后写 persisted
-// 并从 in-flight 移除；bridge 换主时一并失效。
 const persistedSnapshots = { owner: undefined as object | undefined, map: new Map<string, DesktopSettingsSnapshot>() };
 const inFlightRequests = { owner: undefined as object | undefined, map: new Map<string, Promise<DesktopSettingsSnapshot>>() };
 
@@ -56,9 +46,7 @@ function writePersistedSnapshot(owner: object, key: string, next: DesktopSetting
   bucket(persistedSnapshots, owner).set(key, next);
 }
 
-/** 应用层在用户点设置前调用：同一 project+session 只预热一次。resolve 后写 persisted 缓存并释放 in-flight。 */
 export function warmSettingsSnapshot(projectId: string | undefined, sessionId: string | undefined): void {
-  // 无项目时 provider 走的是 activitySettings（纯内存读，不需要预热）。
   if (projectId === undefined) return;
   const key = `${projectId}::${sessionId ?? ""}`;
   const requests = bucket(inFlightRequests, window.biny);
@@ -68,8 +56,6 @@ export function warmSettingsSnapshot(projectId: string | undefined, sessionId: s
   const drop = (): void => {
     if (requests.get(key) === request) requests.delete(key);
   };
-  // resolve 时顺手把快照写进模块缓存：预热完成但用户没打开设置时，下次 mount
-  // 用 persisted 直接渲染；reject 时立即释放，下次打开走正常加载。
   void request.then(next => {
     writePersistedSnapshot(window.biny, key, next);
     drop();
@@ -101,8 +87,6 @@ export function SettingsDraftProvider({
   sessionRunning: boolean;
   appearance?: Pick<DesktopSettingsDraft, "themePreference" | "fontPreference">;
 }): React.JSX.Element {
-  // 关掉设置窗口不销毁缓存：下次打开先用它渲染，后台再校验一次，
-  // 避免每次都从零走一趟 IPC（这正是"进设置先看到正在加载"的来源）。
   const cacheKey = `${projectId ?? ""}::${sessionId ?? ""}`;
   const initialCached = readPersistedSnapshot(window.biny, cacheKey);
   const [snapshot, setSnapshot] = useState<DesktopSettingsSnapshot | undefined>(initialCached);
@@ -115,7 +99,6 @@ export function SettingsDraftProvider({
   const [draft, setDraft] = useState<DesktopSettingsDraft | undefined>(() =>
     initialCached === undefined ? undefined : draftFromSnapshot(initialCached)
   );
-  // 外观已由启动状态提供；首次配置读取期间也可编辑，取得 revision 后再进入原保存事务。
   const [earlyAppearanceState, setEarlyAppearanceState] = useState<{ base: NonNullable<typeof appearance>; draft: NonNullable<typeof appearance> }>();
   const appearanceDraft = earlyAppearanceState?.draft;
   const earlyAppearance = useRef<{ base: NonNullable<typeof appearance>; draft: NonNullable<typeof appearance> } | undefined>(undefined);
@@ -156,9 +139,6 @@ export function SettingsDraftProvider({
     snapshotRef.current = next;
     setSnapshot(next);
     writePersistedSnapshot(window.biny, cacheKeyRef.current, next);
-    // 记下这份快照属于哪个项目；下次打开同一项目时可以先拿它渲染。
-    // 这里必须用 cacheKeyRef 而不是闭包里的 projectId/sessionId —— adoptSnapshot 的
-    // 依赖数组不含它们，闭包里读到的是旧值，会给快照挂错 key。
     reusableCacheRef.current = { key: cacheKeyRef.current };
     const nextDraft = draftFromSnapshot(next);
     const early = earlyAppearance.current;
@@ -168,7 +148,6 @@ export function SettingsDraftProvider({
       earlyAppearance.current = undefined;
       setEarlyAppearanceState(undefined);
     }
-    // 保存期间其它分页仍可编辑；仅提交时未再修改的字段跟随服务端快照。
     setDraft((current) => current && submittedDraft ? {
       ...rebaseUneditedFields(current, submittedDraft, nextDraft),
       models: refreshing && !sameJson(current.models, submittedDraft.models) ? current.models : nextDraft.models
@@ -189,8 +168,6 @@ export function SettingsDraftProvider({
     const generation = loadGenerationRef.current;
     if (loadedGenerationRef.current === generation && lastLoadAttemptRef.current === loadAttempt) return;
     let cancelled = false;
-    // 之前读过同一个项目：先沿用缓存渲染（壳先出），后台再静默校验一次。
-    // 首次读取、或项目变了、或用户主动 retry 时才清空并显示加载态。
     const reusable = canReuseSettingsSnapshot({
       cachedKey: reusableCacheRef.current?.key,
       currentKey: cacheKey,
@@ -202,9 +179,6 @@ export function SettingsDraftProvider({
       setRevalidating(true);
       setLoadError(undefined);
     } else {
-      // 无缓存可走 stale-while-revalidate：初始 state 已是空，只需点亮加载态。
-      // 模块级缓存保证 scope 唯一，跨项目/会话 remount 时新实例从 initialCached 起步，
-      // 不可能出现"同实例换 cacheKey"的场景（key={scope} 会让 React 重建整个 Provider）。
       setGlobalActivity(undefined);
       globalActivityRef.current = undefined;
       setLoadError(undefined);
@@ -213,10 +187,7 @@ export function SettingsDraftProvider({
       setSaveError(undefined);
       setSaveState("clean");
     }
-    // 没有项目时只读取全局 Activity 快照，不伪造项目 ID，也不加载项目模型或会话。
     const refreshBase = snapshotRef.current;
-    // 预热请求（warmSettingsSnapshot）与正常读取共用同一个 promise：打开设置时
-    // 数据可能已经在路上甚至已到达，只订阅一次，不重复 IPC。
     const warmed = bucket(inFlightRequests, window.biny);
     const pending = warmed.get(cacheKey);
     warmed.delete(cacheKey);
@@ -232,7 +203,6 @@ export function SettingsDraftProvider({
     request
       .then(() => { if (!cancelled) loadedGenerationRef.current = generation; })
       .catch((error: unknown) => {
-        // 后台校验失败不该把已经能用的缓存内容换成一屏错误。
         if (!cancelled && !reusable) setLoadError(error instanceof Error ? error.message : String(error));
       })
       .finally(() => {
@@ -247,7 +217,6 @@ export function SettingsDraftProvider({
   }, [active, loadSnapshot, adoptSnapshot, cacheKey, importRevision, loadAttempt, projectId, sessionId]);
 
   const retryLoad = useCallback((): void => {
-    // 重试只用于初次读取失败；已存在的跨页草稿不能被刷新覆盖。
     if (!loading && !snapshotRef.current) setLoadAttempt((attempt) => attempt + 1);
   }, [loading]);
 
@@ -329,8 +298,6 @@ export function SettingsDraftProvider({
     setDraft((current) => current ? { ...current, subagent: value } : current);
   }, []);
 
-
-
   const setPermission = useCallback((value: DesktopPermissionSettings): void => {
     setDraft((current) => current ? { ...current, permission: value } : current);
   }, []);
@@ -395,8 +362,6 @@ export function SettingsDraftProvider({
       if (profile === undefined) delete providerProfiles[modelId];
       else providerProfiles[modelId] = profile;
       const modelProfiles = { ...current.models.modelProfiles };
-      // 空对象是「清空该连接全部 profile」的显式值；如果删掉 provider 键，后端会按
-      // 未列出的 provider 保持现状，最后一个 profile 就无法真正删除。
       modelProfiles[providerAlias] = providerProfiles;
       return {
         ...current,
@@ -443,13 +408,11 @@ export function SettingsDraftProvider({
     const nonPreferenceDirtyCount = countNonPreferenceDirtyFields(snapshot, draft);
     return { dirtyCount: countPreferenceDirtyFields(snapshot, draft) + nonPreferenceDirtyCount, nonPreferenceDirtyCount };
   }, [snapshot, draft, earlyAppearanceState]);
-  // 主题和字体只影响 DesktopStateStore，不会改变运行中的 Agent 配置。
   const preferencesOnly = dirtyCount > 0 && nonPreferenceDirtyCount === 0;
   const invalid = draft ? !validDraft(draft) : false;
   const projectSkillsOnly = nonPreferenceDirtyCount === 1 && snapshot && draft
     && sameJson(draft.skills.globalDefaults, snapshot.skills.globalDefaults)
     && !sameJson(draft.skills.projectOverrides, snapshot.skills.projectOverrides);
-  // 全局忙态不能推断目标项目忙；项目范围写入仍由后端即时复核准入。
   const runtimeBlocked = !preferencesOnly && (sessionRunning || (snapshot?.hasRunningTasks === true && !projectSkillsOnly));
   const canSave = active
     && dirtyCount > 0
@@ -481,9 +444,7 @@ export function SettingsDraftProvider({
   }, []);
 
   useEffect(() => () => {
-    // 窗口被系统关闭或渲染进程卸载时也释放尚未提交的安全句柄；已提交句柄会先从集合清除。
     void releaseAllCredentials();
-    // Provider 已卸载后草稿已不存在；同步清除主进程的关闭握手投影，避免留下幽灵 dirty 状态。
     void window.biny.updateSettingsDraftState({ dirty: false, canSave: false, open: false }).catch(() => undefined);
   }, [releaseAllCredentials]);
 
@@ -505,7 +466,6 @@ export function SettingsDraftProvider({
     await window.biny.updateSettingsDraftState({ dirty: false, canSave: false, open: active }).catch(() => undefined);
   }, [active, adoptSnapshot, onFontPreview, onThemePreview, releaseAllCredentials]);
 
-  // 即时保存只携带本次增量；依赖模型偏好的更新在队列内根据最新快照计算。
   const modelsSaveTailRef = useRef<Promise<unknown>>(Promise.resolve());
   const modelSaveFailuresRef = useRef(0);
   const pendingModelSavesRef = useRef(0);
@@ -523,7 +483,6 @@ export function SettingsDraftProvider({
       tail = modelsSaveTailRef.current;
       await tail;
     } while (tail !== modelsSaveTailRef.current);
-    // 只阻止本轮等待期间的失败；用户看见错误后仍可再次主动关闭。
     return failures === modelSaveFailuresRef.current;
   }, []);
 
@@ -541,7 +500,6 @@ export function SettingsDraftProvider({
     setModelSelectionSaving(pendingModelSelectionSavesRef.current === pendingModelSavesRef.current);
     setSaveState("saving");
     const operation = modelsSaveTailRef.current.then(async (): Promise<DesktopSettingsSaveResult | undefined> => {
-      // 队列执行时取最新基线：前一笔即时保存可能已经推进了 configRevision。
       const snapshotNow = snapshotRef.current;
       if (!snapshotNow || generation !== loadGenerationRef.current) throw new Error("设置页面已切换，请重新操作。");
       if (snapshotNow.pendingRecovery) throw new Error("存在未恢复的保存事务，请先处理再修改模型配置。");
@@ -556,8 +514,6 @@ export function SettingsDraftProvider({
       if (result.status === "committed") {
         const nextSnapshot = committedSettingsSnapshot(snapshotRef.current ?? snapshotNow, result);
         writePersistedSnapshot(window.biny, cacheKeyRef.current, nextSnapshot);
-        // 模型变更可能同时改变后端派生的默认设置。未编辑字段跟随新快照，
-        // 只有真正偏离旧基线的字段才保留，避免旧默认值造成幽灵 dirty 状态。
         snapshotRef.current = nextSnapshot;
         setSnapshot(nextSnapshot);
         setSaveState(nextSnapshot.pendingRecovery ? "recovery_required" : pendingModelSavesRef.current > 1 ? "saving" : "clean");
@@ -609,29 +565,22 @@ export function SettingsDraftProvider({
     setManualSaving(true);
     setSaveError(undefined);
     setSaveState("saving");
-    // 看门狗：保存走单互斥事务，前序操作若撞上 Keychain security 超时可能长时间占用；
-    // 超时不取消后端事务（它最终会自行落盘并清理），只把 UI 从「保存中」复位，避免死锁观感。
     let watchdog: ReturnType<typeof setTimeout> | undefined;
     const watchdogTrip = new Promise<never>((_, reject) => {
       watchdog = setTimeout(() => reject(new Error("保存超时，可能仍在后台完成；如状态未更新请重试。")), 20_000);
     });
     try {
       const result = await Promise.race([window.biny.saveSettings(snapshot.projectId, saveInput(snapshot, draft)), watchdogTrip]);
-      // 关闭或切换项目/会话后，旧事务仍可完成，但不能覆盖新页面的草稿或保存状态。
       if (loadGenerationRef.current !== loadGeneration) return result;
       if (result.status === "committed") {
         const nextSnapshot = committedSettingsSnapshot(snapshotRef.current ?? snapshot, result);
         credentialHandlesRef.current.clear();
         adoptSnapshot(nextSnapshot, draft);
-        // 关闭握手由 layout effect 投影实际剩余草稿，不把保存期间的新编辑标记为已保存。
         onCommitted(nextSnapshot, result.preferences ? "preferences" : result.settings ? "settings" : undefined, result.appliedFields);
       } else if (result.status === "rolled_back") {
-        // 后端已验证补偿完成；只更新 CAS 基线，用户的草稿值继续保留以便处理冲突后重试。
         const nextSnapshot = result.snapshot ?? { ...(snapshotRef.current ?? snapshot), ...(result.settings ?? result.preferences) };
         setSnapshot(nextSnapshot);
         snapshotRef.current = nextSnapshot;
-        // 主题和字体是未落盘的即时预览。补偿完成后 UI 必须先恢复权威值，
-        // 但不能丢掉草稿本身，用户仍可修正冲突后再次保存。
         onThemePreview(nextSnapshot.themePreference);
         onFontPreview(nextSnapshot.fontPreference);
         setSaveState("dirty");
@@ -772,7 +721,6 @@ function draftFromSnapshot(snapshot: DesktopSettingsSnapshot): DesktopSettingsDr
   };
 }
 
-/** 只推进相对提交基线未修改的字段；保存期间新增的其它分页编辑也不能被覆盖。 */
 function rebaseUneditedFields(current: DesktopSettingsDraft, before: DesktopSettingsDraft, after: DesktopSettingsDraft): DesktopSettingsDraft {
   const rebased = { ...current };
   const rebaseField = <K extends keyof DesktopSettingsDraft>(key: K): void => {

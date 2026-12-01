@@ -1,4 +1,3 @@
-/** 消息的反向引用弹层；关系和来源内容都由主进程在当前项目内重新验证。 */
 import { useEffect, useState } from "react";
 import { Dialog, DialogHeader } from "@astryxdesign/core/Dialog";
 import type { LocalReferenceResult } from "../../../../../session/localReferences.js";

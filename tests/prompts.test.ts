@@ -23,7 +23,6 @@ const bundle = buildPromptBundle({
 });
 
 assert.match(bundle.systemPrompt, /Available Skill metadata/u);
-// 技能优先级链与自进化是无条件常驻指引，不依赖本回合工具筛选。
 for (const command of ["biny memory search", "biny memory add", "biny history search", "biny skill list --query", "biny skill search", "biny skill install"]) {
   assert.ok(bundle.systemPrompt.includes(command), `CLI guidance must include ${command}`);
 }

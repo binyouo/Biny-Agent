@@ -1,5 +1,3 @@
-/** Pure point-read regression: execute only the AST-selected sessions method with memory fakes.
- * This does not execute public resolve, visibility, filesystem security checks, or product imports. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { runInNewContext } from "node:vm";
@@ -124,7 +122,6 @@ async function main(): Promise<void> {
     const rows = await fake.read("same");
     assert.equal(JSON.stringify(fake.calls), JSON.stringify([entries[0]!.file, entries[2]!.file]));
     assert.equal(rows.length, 2);
-    // This find models only the existing caller's selection, not public resolve.
     assert.equal(rows.find((row) => row.id === "same")?.events[0]?.content, entries[0]!.file);
     assert.equal(fake.parses(), 2);
   });

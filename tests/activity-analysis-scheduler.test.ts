@@ -1,4 +1,3 @@
-/** ActivityAnalyzer 的时机层测试：覆盖首次 120s、周期 10min 和活跃跳过行为。 */
 import assert from "node:assert/strict";
 import {
   ACTIVITY_ANALYSIS_INITIAL_DELAY_MS,
@@ -135,7 +134,6 @@ async function testRunningSweepIsNotReentered(): Promise<void> {
   scheduler.stop();
 }
 
-// A run may synchronously change settings and restart its scheduler.
 {
   const timers = new FakeTimers();
   let restarted = false;

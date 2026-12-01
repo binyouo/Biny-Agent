@@ -252,7 +252,6 @@ function main(): void {
   ]);
   assert.deepEqual(emptyCanonicalAssistant, [{ role: "user", content: "resume after empty canonical message" }]);
 
-  // 一步里的多个 reasoning block 各自签名，必须逐块回放，不能拼成一个块共用最后一个签名。
   const firstSignature = { anthropic: { signature: "first-signature" } };
   const secondSignature = { anthropic: { signature: "second-signature" } };
   const multiBlock = sessionEventsToConversation([
@@ -270,7 +269,6 @@ function main(): void {
   assert.deepEqual(reasoningParts(multiBlock[1]).map((part) => part.text), ["first thought", "second thought"]);
   assert.deepEqual(reasoningParts(multiBlock[1]).map((part) => part.providerMetadata), [firstSignature, secondSignature]);
 
-  // 签名丢失的块不能靠回合级 providerOptions 蒙混过关，只能整块丢弃。
   const partiallySigned = sessionEventsToConversation([
     { type: "user_message", content: "think twice" },
     {

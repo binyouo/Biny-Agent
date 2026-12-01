@@ -1,7 +1,6 @@
 import { updateConfig, type AgentConfigStore } from "../config/store.js";
 import { computerAppSchema, type ComputerAppApproval } from "./protocol.js";
 
-/** 应用身份来自本机进程目录；审批与工具权限独立，写入统一配置 CAS。 */
 export class ComputerAppApprovals {
   constructor(private readonly store: AgentConfigStore) {}
   async read() { return (await this.store.load()).computer; }

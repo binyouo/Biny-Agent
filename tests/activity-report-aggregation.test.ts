@@ -1,4 +1,3 @@
-/** 日报骨架聚合契约：从 SQLite session/analysis 经 REST 返回主题、实体和统计。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";

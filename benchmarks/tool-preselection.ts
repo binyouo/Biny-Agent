@@ -1,4 +1,3 @@
-/** 固定目录和任务，移除每回合辅助预选；不改变主模型、ToolSearch 或历史恢复。 */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -60,7 +59,6 @@ export async function run(args: string[]): Promise<void> {
     chat: { ...defaultConfig.chat, temperature: 0, maxOutputTokens: 2048, skillExtraction: { ...defaultConfig.chat.skillExtraction, enabled: false } },
     context: { ...defaultConfig.context, memory: { ...defaultConfig.context.memory, useMemories: false, generateMemories: false } }
   });
-  // 后续 session、记忆与技能均隔离；配置凭据只在当前进程中使用。
   process.env.BINY_AGENT_DIR = path.join(output, "state");
   const metadata = { main: config.models[config.defaultModel]?.model, auxiliary: config.models[toolAlias]?.model,
     repeats, catalogue, tasks, temperature: 0, maxSteps: 8, timeoutMs: 120_000,
@@ -76,7 +74,6 @@ export async function run(args: string[]): Promise<void> {
   const turns: Turn[] = [];
   for (let repetition = 0; repetition < repeats; repetition++) {
     for (const task of tasks) {
-      // 交替 AB/BA，避免始终由一个变体承担连接和 Provider 缓存冷启动。
       for (const variant of repetition % 2 ? ["on-demand", "preselect"] : ["preselect", "on-demand"]) {
         const trial = path.join(output, `${task.id}-${repetition}-${variant}`);
         await mkdir(trial);

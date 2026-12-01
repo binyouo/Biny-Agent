@@ -34,7 +34,6 @@ export class BoundedHostSocketWriter {
     socket.on("close", this.dispose);
   }
 
-  /** Accepted writes may still be backpressured; replay producers must yield. */
   get ready(): boolean {
     return !this.disposed && !this.socket.destroyed && !this.waitingForDrain && this.queue.length === 0;
   }

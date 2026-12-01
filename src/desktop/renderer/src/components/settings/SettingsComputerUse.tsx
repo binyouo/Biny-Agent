@@ -114,7 +114,6 @@ export function SettingsComputerUse({ active = true }: { active?: boolean }): Re
     <section className="settings-section cu-card">
       <h3 className="cu-title"><Icon name="cpu" size={16} />Computer Use</h3>
       <div className="settings-section-body">
-        {/* 总开关作为卡片首行，与所属功能同卡片；下方组件/权限/审批是启用前的准备项，不随开关置灰。 */}
         <div className="cu-master">
           <SettingsSwitch label="桌面控制" checked={enabled} disabled={unavailable || !status} detail="在后台操作原生 Mac 应用，需要桌面控制组件及 macOS 权限；截图会发送给当前模型。关闭会停止控制。" onChange={value => void perform(async () => { await updateStatus(() => value ? api.enable() : api.control("stop")); await readDiagnostic(); })} />
         </div>

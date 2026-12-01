@@ -1,9 +1,3 @@
-/**
- * 用户消息的展示文本提取。
- *
- * 早期 Durable Task 写进 session 的 user_message 可能包了一层验收脚手架。当前普通 Loop
- * 不再生成这种消息，但回放旧 session 时仍要只展示用户真正输入的部分。
- */
 const verifierAttemptMarker = "\n\nThis is a verifier-driven task.";
 const continuationPrefix = "Continue the same project-level task autonomously.";
 const originalObjectivePrefix = "\n\nOriginal objective: ";
@@ -13,7 +7,6 @@ const skillWrapperEnd = "</skill>";
 const notificationOpenTag = "<biny_notification>";
 const notificationBlockPattern = /<biny_notification>[\s\S]*?<\/biny_notification>/gu;
 
-/** 取出消息中面向用户的那一段；识别不出脚手架时原样返回。 */
 export function publicUserMessage(content: string): string {
   const skillMatch = content.match(skillWrapperPattern);
   if (skillMatch?.[1]) {
@@ -22,27 +15,18 @@ export function publicUserMessage(content: string): string {
     return task ? `Skill: ${skillMatch[1]}\n\n${task}` : `Skill: ${skillMatch[1]}`;
   }
 
-  // 首次尝试：脚手架追加在用户输入之后，截到标记为止。
   const firstAttemptMarker = content.indexOf(verifierAttemptMarker);
   if (firstAttemptMarker > 0) return content.slice(0, firstAttemptMarker).trimEnd();
   if (!content.startsWith(continuationPrefix)) return content;
 
-  // 续跑尝试：用户输入被夹在「原始目标」和「上次反馈」之间，取中间那段。
   const objectiveStart = content.indexOf(originalObjectivePrefix);
   const feedbackStart = content.indexOf(previousFeedbackPrefix, objectiveStart + originalObjectivePrefix.length);
   if (objectiveStart === -1 || feedbackStart === -1 || feedbackStart <= objectiveStart) return content;
   return content.slice(objectiveStart + originalObjectivePrefix.length, feedbackStart).trim();
 }
 
-/**
- * 隐藏后台通知协议，只返回可以进入聊天界面的 assistant 正文。
- *
- * 完整块用于清理旧 session；流式输出还可能只到达起始标签的一部分，因此也要扣住与
- * 起始标签匹配的末尾前缀，避免 XML 在下一帧补全前短暂闪到界面上。
- */
 export function publicAssistantMessage(content: string): string {
   content = stripReasoningEnvelope(content);
-  // 先去掉每个完整块，保留块之间的正文；不能把首个开始标签到最后一个结束标签一并吞掉。
   content = content.replace(notificationBlockPattern, "");
 
   const openTagIndex = content.indexOf(notificationOpenTag);
@@ -56,7 +40,6 @@ export function publicAssistantMessage(content: string): string {
   return content;
 }
 
-/** 隔离误写入正文的思考协议；代码围栏中的标签仍是用户内容，不参与解析。 */
 function stripReasoningEnvelope(content: string): string {
   let output = "";
   let thinking = false;
@@ -82,7 +65,6 @@ function stripReasoningEnvelope(content: string): string {
       thinking = false;
       line = line.slice(close.index + close[0].length);
     } else if (/^\s*<\/(?:think|thinking)>(?:\s|$)/u.test(line)) {
-      // 已观察到网关把答复放在孤立结束标签前、内部分析放在其后；该段余下内容不可公开。
       break;
     }
     const fragment = line.trim();
@@ -100,16 +82,6 @@ const maxStreamPrefix = 256;
 
 type StreamLineMode = "prefix" | "text" | "fence-prefix" | "fence-run" | "thinking";
 
-/**
- * Append-only streaming projection. Each source character is consumed once; only
- * an unfinished tag/line prefix is retained, never the accumulated response.
- *
- * The canonical projector is not monotone: whitespace preceding a later <think>
- * disappears, and a standalone closing tag is ambiguous until its next character.
- * We therefore withhold those prefixes. An exceptional >256-character ambiguous
- * prefix defers the rest of this step to finish(), bounding the streaming buffer.
- * finish receives the already-canonical step text (the caller still owns it).
- */
 export class PublicAssistantStream {
   private mode: StreamLineMode = "prefix";
   private prefix = "";
@@ -164,7 +136,6 @@ export class PublicAssistantStream {
     return visible;
   }
 
-  /** Flush safe ambiguity only against the completed canonical projection. */
   finish(canonical: string): string {
     if (this.finished) return "";
     this.finished = true;
@@ -183,7 +154,6 @@ export class PublicAssistantStream {
       if (reasoningCloseTags.includes(this.thinkingSuffix)) {
         this.thinkingSuffix = "";
         this.mode = "prefix";
-        // The canonical parser recognizes only one envelope per source line.
         this.allowEnvelope = false;
       } else {
         while (this.thinkingSuffix && !reasoningCloseTags.some((tag) => tag.startsWith(this.thinkingSuffix))) {
@@ -218,8 +188,6 @@ export class PublicAssistantStream {
       this.mode = "text";
     }
     if (this.mode === "text") {
-      // A marker run is only a closing candidate until the rest of its line
-      // proves empty. Text after it leaves the original code fence open.
       if (this.closingFence) {
         if (character === "\n") this.fence = undefined;
         else if (character === "\r" && !this.closingFenceCarriageReturn) this.closingFenceCarriageReturn = true;
@@ -232,8 +200,6 @@ export class PublicAssistantStream {
 
     this.prefix += character;
     if (this.prefix.length > maxStreamPrefix) {
-      // Arbitrary mixed whitespace cannot be losslessly retained in a fixed-size
-      // suffix. The final canonical message will supply this rare deferred tail.
       this.prefix = "";
       this.deferred = true;
       return;
@@ -287,7 +253,6 @@ export class PublicAssistantStream {
     this.closingFenceCarriageReturn = false;
   }
 
-  /** Notification filtering follows reasoning filtering, including across removals. */
   private publish(text: string, output: string[]): void {
     for (const character of text) {
       const tag = this.notification ? notificationCloseTag : notificationOpenTag;
@@ -305,11 +270,6 @@ export class PublicAssistantStream {
     }
   }
 
-  /**
-   * Canonical block removal is followed by an unmatched-open/suffix guard.
-   * Removing a block can join previously separate fragments into another tag;
-   * that assembled tag must truncate the output, not be removed recursively.
-   */
   private publishNotificationCharacter(character: string, output: string[]): void {
     this.publicNotificationSuffix += character;
     if (this.publicNotificationSuffix === notificationOpenTag) {

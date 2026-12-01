@@ -1,4 +1,3 @@
-/** Local calendar days remain half-open when midnight is skipped by a clock change. */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";
@@ -55,8 +54,6 @@ try {
         store.recordEvent({ sessionId: id, occurredAt: start, eventType: "app_focus", application: "Editor" });
         store.endSession(id, end);
       };
-      // September 6 begins at 01:00; September 7 begins at 00:00. A session is
-      // assigned by its start, and its complete duration is retained across midnight.
       seed("2026-09-05T23:30:00-04:00", "2026-09-05T23:40:00-04:00");
       seed("2026-09-06T01:00:00-03:00", "2026-09-06T01:10:00-03:00");
       seed("2026-09-06T23:30:00-03:00", "2026-09-07T00:10:00-03:00");

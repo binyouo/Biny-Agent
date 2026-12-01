@@ -21,8 +21,6 @@ test("public eval command rejects a partly unknown selection before model work",
   } finally { await fs.rm(root, { recursive: true, force: true }); }
 });
 
-// Execute the actual CLI function and report writes. Only configuration loading and
-// the expensive model-suite boundary are inert; no model/runtime is imported.
 const commandSource = ts.createSourceFile("evals.ts", readFileSync(new URL("../src/cli/commands/evals.ts", import.meta.url), "utf8"), ts.ScriptTarget.Latest, true);
 const declarations = ["evalRunCommand", "sanitizeLabel"].map(name => {
   const found = commandSource.statements.filter((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === name);

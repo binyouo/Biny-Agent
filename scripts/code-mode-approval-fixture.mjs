@@ -1,4 +1,3 @@
-/** Shared source/compiled-artifact probe; application dependencies are supplied by the caller. */
 import assert from "node:assert/strict";
 import { mkdir, readFile } from "node:fs/promises";
 import { mock } from "node:test";
@@ -55,8 +54,6 @@ export async function exerciseCodeModeApprovalGate({ workspace, policy, idPrefix
     await approved.waitForIdle();
     await assertAuditOnce(approvedId);
 
-    // Freeze only host-side timers so disk/scheduler latency cannot decide which
-    // approval stage is reached. Both cases expire the original 150ms budget.
     for (const beforePermission of [true, false]) {
       const entered = deferred();
       const release = deferred();
@@ -77,8 +74,6 @@ export async function exerciseCodeModeApprovalGate({ workspace, policy, idPrefix
         })]));
         assert.equal(approvals, beforePermission ? 1 : 2, "The intended approval stage must be observed before expiration");
         mock.timers.tick(150);
-        // Preparation must settle after cancellation before its coordinator can
-        // finish; permission remains held until the cancelled cell has ended.
         if (beforePermission) release.resolve();
         const timedOut = await bounded(pending);
         assert.equal(timedOut.isError, true);
@@ -86,7 +81,7 @@ export async function exerciseCodeModeApprovalGate({ workspace, policy, idPrefix
         assert.equal(timedOut.details.outcomeUnknown, undefined);
         assert.equal(timedOut.details.childCalls.length, 1);
         release.resolve();
-        await nextTurn(); // Drain the late approval's abort check, without sleeping.
+        await nextTurn();
         await bounded(late.waitForIdle());
         assert.equal(approvals, beforePermission ? 1 : 2);
         assert.equal(calls, 1, "Late permission cannot dispatch the cancelled child");
@@ -103,8 +98,6 @@ export async function exerciseCodeModeApprovalGate({ workspace, policy, idPrefix
   } finally { await recorder.close(); }
 }
 
-// A real watchdog diagnoses a broken entry gate even while production timers
-// are frozen; it never drives the behavior being asserted.
 async function bounded(promise) {
   let timer;
   try {

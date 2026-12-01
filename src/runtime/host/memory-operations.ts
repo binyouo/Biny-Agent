@@ -1,9 +1,3 @@
-/**
- * Runtime Host Memory 协议操作。
- *
- * socket Server 只负责决定是否进入独占 lane；Memory 的写事务和派生索引副作用在这里
- * 统一落到 AgentSession，避免协议路由层直接拼装领域读写细节。
- */
 import type { CommandRuntime } from "../CommandRuntime.js";
 import {
   optionalSafeInteger,
@@ -21,7 +15,6 @@ export async function executeRuntimeHostMemoryOperation(
   const action = requiredString(payload.action, "action");
   if (action === "overview") {
     if (payload.summaryOnly === true) return { overview: await memory.getOverview() };
-    // 各读取来自独立原子快照；允许它们跨越一次写入，避免为 UI 读请求占用 Runtime。
     const [overview, entries, maintenance] = await Promise.all([
       memory.getOverview(),
       memory.listMemoryEntries(),

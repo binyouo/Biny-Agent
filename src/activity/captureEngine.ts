@@ -1,4 +1,3 @@
-/** 主进程截图选择和变化检测。 */
 import type { ActivitySettings } from "./settings.js";
 import { CaptureBusyError, desktopCaptureSchedule } from "../computer/captureSchedule.js";
 export interface ActivityFrame { jpeg: Buffer; width: number; height: number; pixels: Buffer; contentHash?: string; histogram?: number[]; histogramChange?: number; pixelDiff?: number; privacyEpoch?: number }
@@ -15,7 +14,7 @@ export class ActivityCaptureEngine {
   private lastAttempt = -Infinity;
   private nextAllowedAt = 0;
   private failures = 0;
-  constructor(private readonly deps: ActivityCaptureDependencies) { }
+  constructor(private readonly deps: ActivityCaptureDependencies) {}
   restart(): void { this.nativeFailed = false; this.lastAttempt = -Infinity; this.nextAllowedAt = 0; this.failures = 0; this.resetBaseline(); }
   get lastAttemptAt(): number { return this.lastAttempt; }
   resetBaseline(): void { this.previous = undefined; }

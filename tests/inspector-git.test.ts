@@ -1,4 +1,3 @@
-/** 真实临时仓库验证桌面提交的路径与暂存区边界。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { execFile } from "node:child_process";

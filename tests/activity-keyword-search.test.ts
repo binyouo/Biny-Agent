@@ -1,4 +1,3 @@
-/** Keyword searches treat SQL LIKE metacharacters as literal OCR text. No sockets or capture host are used. */
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
@@ -33,7 +32,6 @@ const cases = [
 
 function fixtureDatabase(): DatabaseSync {
   const database = new DatabaseSync(":memory:");
-  // Isolate the query against real SQLite from on-disk schema migration and capture setup.
   database.exec(`
     CREATE TABLE activity_generation (id INTEGER PRIMARY KEY, revision TEXT NOT NULL);
     INSERT INTO activity_generation VALUES (1, 'fixture');
@@ -70,7 +68,6 @@ test("ActivityStore keyword search matches literal substrings", async (t) => {
 
 test("Activity REST keyword routes preserve literal queries and response metadata", async (t) => {
   const database = fixtureDatabase();
-  // Exercise the handler and production query without opening a listener or persistent store.
   t.mock.method(ActivityStore.prototype, "open", async function (this: ActivityStore) {
     Object.assign(this, { database });
   });

@@ -1,4 +1,3 @@
-/** 本地引用关系与临时状态；所有可打开的结果仍回到原始对象服务复核。 */
 import { createHash, randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync } from "node:fs";
 import path from "node:path";
@@ -32,14 +31,13 @@ export class LocalReferenceGraph {
         CREATE TABLE IF NOT EXISTS ref_pins(project_id TEXT NOT NULL, uri TEXT NOT NULL, PRIMARY KEY(project_id,uri));
       `);
     } catch (error) {
-      try { db.close(); } catch { /* Preserve the initialization failure. */ }
+      try { db.close(); } catch {}
       throw error;
     }
     this.database = db;
     return db;
   }
 
-  /** 自动关系每次从当前活动消息重建，保证编辑、删除和版本切换后没有旧反链。 */
   private async refreshAutomatic(projectId: string): Promise<void> {
     const messages = await this.service.allMessages(projectId);
     const edges: LocalReferenceLink[] = [];
@@ -48,7 +46,7 @@ export class LocalReferenceGraph {
       try {
         await this.service.resolve(targetUri, projectId);
         edges.push({ sourceUri: message.uri, targetUri, kind: "automatic" });
-      } catch { /* 来源消息仍存在，但失效或越权目标不生成可打开的反链。 */ }
+      } catch {}
     }
     const db = this.open();
     db.exec("BEGIN IMMEDIATE");
@@ -84,7 +82,7 @@ export class LocalReferenceGraph {
       try {
         await Promise.all([this.service.resolve(row.source_uri, projectId), this.service.resolve(row.target_uri, projectId)]);
         valid.push({ sourceUri: row.source_uri, targetUri: row.target_uri, kind: row.kind });
-      } catch { /* 旧显式关系留作审计，但不对外返回失效目标。 */ }
+      } catch {}
     }
     return valid.slice(0, limit);
   }
@@ -127,13 +125,11 @@ export class LocalReferenceGraph {
     return await this.captureSnippet(sourceUri, start, start + quote.length, projectId);
   }
 
-  /** Markdown 视图选区是展示文本快照；来源消息仍需在当前项目和活动路径中可解析。 */
   async captureSelectionQuote(sourceUri: string, quote: string, projectId: string): Promise<LocalReferenceResult> {
     const text = quote.trim();
     if (!text || text.length > 4_000) throw new Error("Invalid quote selection.");
     if (parseLocalReferenceUri(sourceUri).kind !== "message") throw new Error("Snippet source must be a message.");
     const source = await this.service.resolve(sourceUri, projectId);
-    // -1/-1 distinguishes immutable UI text from captureSnippet's verified raw-source interval.
     const id = createHash("sha256").update(`${projectId}\0${sourceUri}\0-1\0-1\0${text}`).digest("hex");
     this.open().prepare("INSERT OR IGNORE INTO ref_snippets(id,project_id,source_uri,start_offset,end_offset,quote) VALUES(?,?,?,?,?,?)")
       .run(id, projectId, sourceUri, -1, -1, text);
@@ -207,7 +203,7 @@ export class LocalReferenceGraph {
           if (!scope.sessionId || !source?.source_uri.startsWith(`${localReferenceUri({ kind: "thread", id: scope.sessionId })}/message/`)) continue;
         }
         results.push(await this.service.resolve(row.uri, projectId));
-      } catch { /* 只显示当前可打开的固定引用。 */ }
+      } catch {}
     }
     return results;
   }
@@ -225,7 +221,7 @@ export class LocalReferenceGraph {
     for (const row of rows) {
       if (!row.text.toLocaleLowerCase().includes(query.toLocaleLowerCase())) continue;
       try { results.push(await this.resolve(localReferenceUri({ kind, id: row.id }), projectId, now)); }
-      catch { /* 源版本变化或到期后不展示候选。 */ }
+      catch {}
       if (results.length >= limit) break;
     }
     return results;

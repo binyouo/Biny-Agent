@@ -1,7 +1,6 @@
 import Foundation
 import Security
 
-/// 配对链接相当于主机访问钥匙，只保存在本机钥匙串；不随 iCloud 同步。
 enum Keychain {
     private static let service = "com.biny.mobile.remote"
 

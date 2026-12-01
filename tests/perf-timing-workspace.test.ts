@@ -1,6 +1,3 @@
-/** Real diagnostic sink controls plus source-only checks of production root plumbing.
- * Source checks do not execute AgentSession, Host, memory retrieval or providers.
- */
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
@@ -104,8 +101,6 @@ test("sink: append failure is diagnostic-only and does not replace the obstructi
   assert.equal(readFileSync(marker, "utf8"), "unchanged");
 }));
 
-// This override changes AST input only. Runtime imports above always use this test's
-// candidate helper; it must never load baseline session/store as a runtime dependency.
 const sourceRoot = process.env.BINY_PERF_TIMING_SOURCE_ROOT ?? fileURLToPath(new URL("../", import.meta.url));
 function source(relative: string): ts.SourceFile {
   return ts.createSourceFile(relative, readFileSync(path.join(sourceRoot, relative), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
@@ -157,7 +152,6 @@ test("source: session assembler binds retrieval and both context instances to it
   assert.equal(contexts.length, 1);
   assert.equal(contexts[0]?.arguments?.length, 14);
   assert.equal(contexts[0]?.arguments?.[12]?.getText(ast), "options.workspaceRoot");
-  // 自动召回的记忆作用域取自同一工作区根。
   assert.equal(contexts[0]?.arguments?.[13]?.getText(ast), "localReferenceProjectId(options.workspaceRoot)");
   const factories = collect(ast, ts.isVariableDeclaration).filter(node => node.name.getText(ast) === "makeContextMemory");
   assert.equal(factories.length, 1);

@@ -1,4 +1,3 @@
-/** 从接收回执派生保存但未交付的消息；恢复投影不创建执行或改写运行结果。 */
 import type { AttachmentReference } from "../attachments/store.js";
 import { attachmentRelativePath } from "../attachments/paths.js";
 import type { SessionEvent } from "./recorder.js";
@@ -41,7 +40,6 @@ function pendingQueuedMessages(events: readonly SessionEvent[]): SavedQueuedMess
   return [...receipts.values()].filter((receipt) => !settled.has(receipt.messageId));
 }
 
-/** 这里只校验可展示引用；文件存在性和读取权限仍由附件存储负责。 */
 function validSavedAttachments(value: unknown): AttachmentReference[] {
   if (!Array.isArray(value)) return [];
   return value.filter((item): item is AttachmentReference => {
@@ -52,7 +50,6 @@ function validSavedAttachments(value: unknown): AttachmentReference[] {
   }).map((item) => ({ name: item.name, mimeType: item.mimeType, path: item.path, size: item.size }));
 }
 
-/** run 内的 canonical 回答比共享的原始用户节点更能证明重试分支；缺证据时不猜目标。 */
 export function savedQueuedMessages(events: readonly SessionEvent[]): SavedQueuedMessage[] {
   const pending = pendingQueuedMessages(events);
   if (!pending.length) return [];
@@ -86,7 +83,6 @@ export function savedQueuedMessages(events: readonly SessionEvent[]): SavedQueue
   }
   return pending.flatMap((receipt) => {
     const run = receipt.runId === undefined ? undefined : runs.get(receipt.runId);
-    // 带 canonical ID 的最终正文明确标识分支终点，中间回答可能被后续重试共享。
     const anchors = run?.finalAnswers.size ? run.finalAnswers : run?.answers.size ? run.answers : run?.users;
     if (anchors?.size && [...anchors].every((id) => !active.has(id))) return [];
     const targets = anchors === undefined ? [] : [...anchors].map(targetUser);
@@ -96,7 +92,6 @@ export function savedQueuedMessages(events: readonly SessionEvent[]): SavedQueue
   });
 }
 
-/** 只防止重复写入 notice；已写入的 notice 不是交付证据，展示仍从原始回执读取。 */
 export function undeliveredMessageNotices(events: readonly SessionEvent[]): SessionEvent[] {
   const noticed = new Set(events.flatMap((event) => isUndeliveredMessageNotice(event) ? [event.detail.queuedMessageId] : []));
   return pendingQueuedMessages(events).filter((message) => !noticed.has(message.messageId)).map((message) => ({

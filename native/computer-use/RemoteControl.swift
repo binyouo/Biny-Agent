@@ -1,13 +1,6 @@
 import AppKit
 import ApplicationServices
 
-/// 手机远程查看与控制这台电脑时的原生界面与输入。
-///
-/// - 确认框用 NSAlert，由守护进程弹出：Electron 在 macOS 上没有父窗口的对话框会同步阻塞主进程，
-///   而手机连接的中继隧道就在主进程里。
-/// - 查看或控制期间显示不抢焦点的悬浮提示和菜单栏图标，两处都能停止；它们不会出现在截屏里。
-/// - 这里的输入是**全局**键鼠事件，会移动用户的真实光标。只在用户允许的远程控制会话里由宿主调用，
-///   和 Biny 自己操作电脑时的后台投递是两条路。
 @MainActor final class RemoteControl: NSObject {
     private var indicatorTexts: [String: String] = [:]
     private var panel: NSPanel?
@@ -16,7 +9,6 @@ import ApplicationServices
     private var statusTitle: NSMenuItem?
     private var consentOpen = false
     private var consentTimedOut = false
-    /// 每次点「停止」加一；宿主记下会话开始时的值，变大就结束会话。多个手机会话共用一个停止入口。
     private(set) var stopEpoch = 0
     private var lastInjectedAt = Date.distantPast
 
@@ -24,9 +16,6 @@ import ApplicationServices
         NSError(domain: "remote", code: 64, userInfo: [NSLocalizedDescriptionKey: "\(code): \(message)"])
     }
 
-    // MARK: - 确认
-
-    /// 弹出「是否允许这台手机控制电脑」。超时视为拒绝；同一时间只允许一个确认框。
     func consent(_ args: [String: Any]) -> [String: Any] {
         let device = (args["device"] as? String).map { String($0.prefix(80)) } ?? "手机"
         let timeout = min(120, max(5, (args["timeout_ms"] as? Double ?? 30_000) / 1000))
@@ -45,7 +34,6 @@ import ApplicationServices
         NSApp.activate(ignoringOtherApps: true)
         alert.window.level = .modalPanel
         consentTimedOut = false
-        // runModal 期间主运行循环处于 modalPanel 模式，计时器必须挂在这个模式上才会触发。
         let timer = Timer(timeInterval: timeout, repeats: false) { [weak self] _ in
             MainActor.assumeIsolated {
                 self?.consentTimedOut = true
@@ -59,9 +47,6 @@ import ApplicationServices
         return ["allowed": allowed, "always": allowed && alert.suppressionButton?.state == .on, "timed_out": consentTimedOut]
     }
 
-    // MARK: - 提示
-
-    /// 按会话登记提示文字；text 为空表示该会话结束。只要还有会话，就显示最新一条。
     func indicator(_ args: [String: Any]) throws -> [String: Any] {
         guard let key = args["key"] as? String, !key.isEmpty, key.count <= 200 else { throw failure("remote_indicator_needs_key", "缺少会话标识") }
         if let text = args["text"] as? String, !text.isEmpty {
@@ -74,7 +59,6 @@ import ApplicationServices
     }
 
     func status() -> [String: Any] {
-        // 只统计真实硬件输入；自己刚注入过的事件也会刷新这个计数，所以要排除注入后的短暂时间。
         let anyInput = CGEventType(rawValue: ~0)!
         let idle = CGEventSource.secondsSinceLastEventType(.hidSystemState, eventType: anyInput)
         let injectedRecently = Date().timeIntervalSince(lastInjectedAt) < 1.5
@@ -131,7 +115,6 @@ import ApplicationServices
         panel.isOpaque = false
         panel.backgroundColor = .clear
         panel.hasShadow = true
-        // 提示本身不进截屏，手机上看到的画面里不会有它。
         panel.sharingType = .none
         let effect = NSVisualEffectView()
         effect.material = .hudWindow
@@ -172,9 +155,6 @@ import ApplicationServices
         self.label = label
     }
 
-    // MARK: - 全局输入
-
-    /// 坐标是主显示器上的比例（0…1），在这里换算成屏幕点。
     func input(_ args: [String: Any]) throws -> [String: Any] {
         guard axTrusted() else { throw axNotGranted() }
         let source = CGEventSource(stateID: .combinedSessionState)

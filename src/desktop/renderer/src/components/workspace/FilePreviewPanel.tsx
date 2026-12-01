@@ -1,10 +1,3 @@
-/**
- * 右侧 Inspector 的文件面板。
- *
- * 左侧文件树可收起、宽度可拖拽，右侧独立阅读文件。文本/代码走高亮 + 行号 gutter；图片走主进程
- * data URL 内联显示；音视频读取本地流地址，其他二进制/超限给「使用系统应用打开」兜底。文件树支持懒加载展开
- * 和名称过滤。这里只做展示与本地交互，数据请求全部由 useWorkspaceInspector 的回调注入。
- */
 import { memo, useDeferredValue, useLayoutEffect, useRef, useState } from "react";
 import { IconButton } from "@astryxdesign/core/IconButton";
 import type {
@@ -35,7 +28,6 @@ export interface FileDirectoryState {
   error?: string;
 }
 
-/** 文件树宽度约束（120–400、默认 200）；预览区最小保留宽度。 */
 const MIN_TREE_WIDTH = 120;
 const MAX_TREE_WIDTH = 400;
 const DEFAULT_TREE_WIDTH = 200;
@@ -70,7 +62,6 @@ export const FilePreviewPanel = memo(function FilePreviewPanel({ width, preview,
   const treeVisible = !preview || (fileTreeOpen && !narrow);
   const resizeCleanup = useRef<(() => void) | undefined>(undefined);
   useLayoutEffect(() => () => { resizeCleanup.current?.(); }, [projectId, treeVisible, browserOnly, width]);
-  // 按目标宽度布局，开合中的裁切宽度不回写用户的文件树宽度。
   const startTreeResize = (event: React.PointerEvent<HTMLDivElement>): void => {
     event.preventDefault();
     event.stopPropagation();
@@ -81,7 +72,6 @@ export const FilePreviewPanel = memo(function FilePreviewPanel({ width, preview,
     setResizing(true);
     const startX = event.clientX;
     const startWidth = treeWidth;
-    // 上限用拖拽起点的面板宽算一次；拖树期间面板宽不变，每帧重算反而白费。
     const maxWidth = Math.min(MAX_TREE_WIDTH, Math.max(MIN_TREE_WIDTH, width - MIN_PREVIEW_WIDTH));
     let retired = false;
     const move = (moveEvent: PointerEvent): void => {
@@ -148,7 +138,6 @@ export const FilePreviewPanel = memo(function FilePreviewPanel({ width, preview,
   );
 });
 
-/** 可内联显示的图片扩展名（与主进程 readInlineImage 的 media type 表一致）。 */
 const imageExtensions = new Set(["avif", "bmp", "gif", "ico", "jpeg", "jpg", "png", "svg", "webp"]);
 
 const FilePreviewContent = memo(function FilePreviewContent({ preview, projectId, onOpenFile, onPreviewFile, onRunHtml }: {
@@ -191,7 +180,6 @@ const FilePreviewContent = memo(function FilePreviewContent({ preview, projectId
   </div>;
 });
 
-/** 文本/代码预览：语言 + 大小元信息行，正文是行号 gutter + 高亮代码。 */
 function CodeFilePreview({ file, onRunHtml }: { file: DesktopWorkspaceFilePreview; onRunHtml?(path: string): void }): React.JSX.Element {
   const highlighted = useHighlightedCode(file.content ?? "", undefined, file.path);
   const lines = (file.content ?? "").split("\n");
@@ -216,7 +204,6 @@ function CodeFilePreview({ file, onRunHtml }: { file: DesktopWorkspaceFilePrevie
   );
 }
 
-/** 图片预览：主进程转 data URL 内联显示；读不到或超限时退回二进制兜底。 */
 function ImagePreview({ path, projectId, revision, onOpenFile }: { path: string; projectId: string; revision?: number; onOpenFile(path: string): void }): React.JSX.Element {
   const { source, loading } = useInlineImageState(projectId, path, false, revision);
   const [dimensions, setDimensions] = useState<{ width: number; height: number }>();
@@ -302,7 +289,6 @@ const FileTree = memo(function FileTree({ path, query, directoryStates, expanded
   );
 });
 
-// Primitive display props preserve updates even when callers mutate entry objects.
 const FileTreeRow = memo(function FileTreeRow({ path, name, isDirectory, isExpanded, isSelected, depth, onToggleDirectory, onPreviewFile }: {
   path: string;
   name: string;

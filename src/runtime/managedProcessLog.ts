@@ -1,4 +1,3 @@
-/** A managed log keeps its creation-time inode identity while allowing normal appends. */
 import { isUtf8 } from "node:buffer";
 import { constants, promises as fs, type BigIntStats } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
@@ -11,14 +10,12 @@ export interface ManagedProcessLogBinding {
   readonly inode: bigint;
 }
 
-/** A stable logical byte range; segmented storage supplies its own bound reads. */
 export interface ManagedProcessLogSource {
   path: string;
   totalBytes: number;
   read(buffer: Buffer, offset: number, length: number, position: number): Promise<{ bytesRead: number }>;
 }
 
-/** Bind a creation-time descriptor before another operation can replace its path. */
 export async function bindManagedProcessLog(logPath: string, handle: FileHandle): Promise<ManagedProcessLogBinding> {
   const metadata = await handle.stat({ bigint: true });
   const binding = Object.freeze({ path: path.resolve(logPath), device: metadata.dev, inode: metadata.ino });
@@ -70,7 +67,6 @@ export async function readManagedProcessLog(
     throw new RangeError("offset must be a non-negative integer.");
   }
   signal?.throwIfAborted();
-  // Validate before opening, and use nonblocking open so a raced-in FIFO cannot stall the host.
   const segmented = "read" in binding;
   if (!segmented) await assertLogPath(binding);
   const file = segmented ? binding : await fs.open(binding.path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
@@ -83,8 +79,6 @@ export async function readManagedProcessLog(
     if (!Number.isSafeInteger(totalBytes)) throw new Error("Managed process log is too large to paginate safely.");
     const startOffset = options.fromEnd === true ? Math.max(0, totalBytes - maxBytes) : Math.min(requestedOffset, totalBytes);
     const buffer = Buffer.alloc(Math.min(maxBytes, totalBytes - startOffset));
-    // A successful read may be short even before EOF. Fill only this size snapshot
-    // so a short read cannot masquerade as an undersized UTF-8 page.
     let filled = 0;
     while (filled < buffer.length) {
       signal?.throwIfAborted();
@@ -103,17 +97,10 @@ export async function readManagedProcessLog(
   } finally {
     if (!segmented) await (file as FileHandle).close();
   }
-  // Validation and handle release can yield after the last read-time check.
   signal?.throwIfAborted();
   return output;
 }
 
-/**
- * maxBytes bounds consumed source bytes. Inspect at most three extra bytes,
- * without advancing the cursor, to prove a valid code point crosses this page.
- * A live snapshot may end mid-character: leave its valid prefix at nextOffset.
- * Malformed bytes, explicit starting offsets, and final EOF retain decoding.
- */
 async function completeUtf8PageBytes(
   file: Pick<ManagedProcessLogSource, "read">,
   validate: () => Promise<{ size: bigint }>,
@@ -137,7 +124,6 @@ async function completeUtf8PageBytes(
   const needed = Math.min(width - prefixBytes, totalBytes - pageEnd);
   if (final && prefixBytes + needed < width) return unchanged;
 
-  // Never inspect bytes appended after the initial size snapshot.
   const peekEnd = pageEnd + needed;
   const before = await validate();
   signal?.throwIfAborted();
@@ -165,7 +151,6 @@ async function completeUtf8PageBytes(
   return { consumedBytes: characterStart };
 }
 
-/** A proper prefix of one scalar value, excluding overlong/surrogate/out-of-range encodings. */
 function isExtendableUtf8Prefix(bytes: Buffer): boolean {
   for (let index = 1; index < bytes.length; index++) {
     if ((bytes[index]! & 0xc0) !== 0x80) return false;

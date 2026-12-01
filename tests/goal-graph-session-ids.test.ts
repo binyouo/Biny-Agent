@@ -5,7 +5,6 @@ import { test } from "node:test";
 import { GoalGraphStore, type GraphStatus } from "../src/runtime/GoalGraphStore.js";
 import type { RuntimeEventAuthority } from "../src/runtime/RuntimeAuthority.js";
 
-// Read the production DDL as text; never open an Authority or execute migrations.
 const authoritySource = readFileSync("src/runtime/RuntimeAuthority.ts", "utf8");
 const schema = ["graphs", "graph_nodes"].map((name) => {
   const match = authoritySource.match(new RegExp(`CREATE TABLE IF NOT EXISTS ${name} \\([\\s\\S]*?\\n          \\);`));
@@ -21,7 +20,6 @@ for (const populated of [false, true]) {
     const database = new DatabaseSync(":memory:", { enableForeignKeyConstraints: true });
     database.exec(schema);
     const access = new Set<string>();
-    // Query-only adapter: fail on any Authority operation beyond the two read dependencies.
     const authority = new Proxy({ workspaceId, databaseHandle: () => database }, {
       get(target, key) {
         assert.ok(key === "workspaceId" || key === "databaseHandle", `Unexpected Authority access: ${String(key)}`);
@@ -43,7 +41,6 @@ for (const populated of [false, true]) {
             .map((graph) => graph.graphId));
           assert.equal(database.isTransaction, transaction);
           const current = observe(database, () => graphs.listSupervisedGraphIds(sessionId));
-          // Ties compare the current engine's observed sequence, not a portable tie-break contract.
           assert.deepEqual(current.ids, old.ids);
           const expected = !populated || sessionId === "missing" ? [] : sessionId === "owner"
             ? statuses.map((_, index) => `history-${index}`) : [`session-${sessions.indexOf(sessionId)}`];
@@ -77,7 +74,6 @@ function seed(database: DatabaseSync): void {
     insertGraph.run(id, workspace, status, mode, session, JSON.stringify({ objective: "Read synthetic facts" }), created, created);
     insertNode.run(`${id}-node`, id, JSON.stringify({ prompt: "Read synthetic facts", planBlock: { taskKey: "report", title: "Report", acceptance: ["State observed facts"], kind: "report" } }));
   }
-  // Persisted query fixtures, not claims that every state is creatable through the writer API.
   statuses.forEach((status, index) => add(`history-${index}`, "owner", status, workspaceId, "supervised", 3 - index % 3));
   sessions.slice(1, -1).forEach((session, index) => add(`session-${index + 1}`, session));
   for (const [index, workspace] of ["foreign", "Workspace'_%", "workspace'_% "].entries()) {

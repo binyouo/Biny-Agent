@@ -1,4 +1,3 @@
-/** Actual pure consumers and the real DiffLine attribute expression; no React or product imports. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -34,8 +33,6 @@ visit(lineComponent);
 assert.equal(attributes.length, 1);
 const initializer = attributes[0]!.initializer;
 assert.ok(initializer && ts.isJsxExpression(initializer) && initializer.expression);
-// Evaluate the exact actual attribute expression. On baseline this calls the real
-// diffLineKind(line.text); on the repair it reads the stored kind. No missing-API red.
 const attributeExpression = initializer.expression.getText(activity);
 assert.ok(["diffLineKind(line.text)", "line.kind"].includes(attributeExpression));
 const selected = [

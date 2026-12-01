@@ -1,8 +1,3 @@
-/**
- * Runtime Host 的请求调度边界。
- *
- * 这里仅决定请求进入哪条因果队列；具体 frame 处理和领域操作由 Server 与独立 operation 模块执行。
- */
 import type { OperationLane } from "./types.js";
 import { sessionIdFromFile } from "../../session/store.js";
 import { runtimeCommandOperation } from "../commands.js";
@@ -18,13 +13,11 @@ export function commandWritesSession(input: string): boolean {
     && (action === "set" || action === "append-trait" || action === "reset" || action === "delete");
 }
 
-/** 准入已结束，RPC 仍需等待的结果；不能直接返回 Promise，否则它会继续占用因果队列。 */
 export class OperationCompletion<T> {
   readonly completion: Promise<T>;
 
   constructor(completion: Promise<T>) {
     this.completion = completion;
-    // 排队结果传到调用方前，后台执行也可能失败；最终错误仍由原 completion 传回。
     void completion.catch(() => undefined);
   }
 }
@@ -44,7 +37,6 @@ export class OperationDispatcher {
 
   dispatch<T>(lane: OperationLane, work: () => Promise<T | OperationCompletion<T>>, key?: string): Promise<T> {
     const complete = (result: T | OperationCompletion<T>): T | Promise<T> => result instanceof OperationCompletion ? result.completion : result;
-    // 查询不占因果写队列：wait-idle 或远端 MCP 读取不能挡住其他会话的快照和订阅。
     if (lane === "query") return Promise.resolve().then(work).then(complete);
     if (lane !== "run" || key === undefined) {
       const result = this.tails[lane].then(work, work);
@@ -77,8 +69,6 @@ export function operationLaneKey(operation: string, payload: Record<string, unkn
 export function operationLane(operation: string, payload: Record<string, unknown> = {}): OperationLane {
   if (operation === "session.command") {
     if (payload.command === "TodoShow") return "query";
-    // GoalGet/PlanStatus retain audit and per-run inspection state, so keep their
-    // ordering with their own session without blocking unrelated maintenance.
     if (payload.command === "GoalGet" || payload.command === "PlanStatus") return "run";
   }
   if (operation === "command" && typeof payload.input === "string") {
@@ -98,9 +88,6 @@ export function operationLane(operation: string, payload: Record<string, unknown
       || command === "/undo" && action === "list") return "query";
   }
   if (operation === "memory" && memoryQueryActions.has(String(payload.action))) return "query";
-  // 会话的创建、替换、写入者和准入共用短因果队列；重建与权限写入不能交错，
-  // 但一个会话的生命周期不应排在其它会话的 MCP/记忆维护之后。
-  // 队列只等 submit 返回运行句柄，不等待模型执行完成。
   if (
     operation === "session.ensure"
     || operation === "session.close"

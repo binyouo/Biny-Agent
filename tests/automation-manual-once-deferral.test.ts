@@ -23,8 +23,6 @@ async function fixture(t: TestContext) {
     store?: AutomationStore;
     scheduler?: AutomationScheduler;
   } = {};
-  // Register cleanup before opening real persistence. Runtime completions below
-  // are already-resolved promises; there are no held runs or timer waits to drain.
   t.after(async () => {
     try {
       resources.scheduler?.stop();
@@ -96,7 +94,6 @@ async function fixture(t: TestContext) {
     getRuntime: () => runtime,
     createFreshRuntime: async (sessionId) => {
       assert.equal(sessionId, "target");
-      // Same boundary/error as Runtime Host resolving an existing busy target.
       if (busy) throw new AutomationTargetBusyError("target");
       return runtime;
     }
@@ -124,8 +121,6 @@ for (const offset of [0, -1, 1]) {
     assert.deepEqual(f.submissions, []);
     assert.equal(f.scheduler.hasActiveWork(), false);
 
-    // Default once retry delay is five seconds. Visit both exact deadlines;
-    // adjacent-millisecond controls must not depend on event-loop wall time.
     f.ready();
     t.mock.timers.setTime(start + Math.min(5_000, 5_000 + offset) - 1);
     await f.scheduler.tick();
@@ -136,7 +131,6 @@ for (const offset of [0, -1, 1]) {
     await f.scheduler.tick();
 
     const fires = f.store.listPending(automation.automationId);
-    // First target assertion: the colliding baseline submits only once.
     assert.equal(f.submissions.length, 2, "the manual run must not consume the original once execution");
     assert.equal(fires.length, 2);
     assert.equal(new Set(fires.map((fire) => fire.fireId)).size, 2);

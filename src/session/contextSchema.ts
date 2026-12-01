@@ -1,4 +1,3 @@
-/** 会话上下文的持久化边界校验；日志与快照恢复共用，不能将任意对象当成可信状态。 */
 import { z } from "zod";
 import { sessionContextCheckpointFields } from "./metadata.js";
 

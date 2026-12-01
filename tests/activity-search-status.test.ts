@@ -41,8 +41,6 @@ test("semantic REST preserves query-vector failure diagnostics verbatim", async 
 test("semantic REST keeps successful empty results free of failure diagnostics", async () => {
   await withSearchStore(async ({ store, read }) => {
     await seedOcr(store, true);
-    // An incompatible stored/query dimension is filtered by the real cosine path.
-    // This exercises ok:true/hits:[] rather than the no-index failure branch.
     const response = await read(fakeRuntime([new Float32Array([1, 0, 0])]));
     assert.equal(response.status, 200);
     assert.deepEqual(response.body, { results: [] });

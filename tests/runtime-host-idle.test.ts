@@ -1,6 +1,5 @@
 import { readyHostClient } from "./helpers/readyHostClient.js";
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
-/** 真实 Host、socket 和持久化目录上的生命周期契约；时间等待只用于验证空闲宽限窗口。 */
 import assert from "node:assert/strict";
 import { mkdtemp, access } from "node:fs/promises";
 import os from "node:os";
@@ -42,7 +41,6 @@ try {
   const automation = local.commands.automationStore.create({ name: "future work", triggerType: "interval", schedule: { intervalMs: 86_400_000 }, executionTemplate: { prompt: "Never invoke a model in this test" } });
   assert.equal(await server.retireIfIdle(0), false, "future scheduled work is residency, not idle");
   local.commands.automationStore.pause(automation.automationId);
-  // 进程查询期间到达的新请求必须打断本次回收，即使连接本身不保活。
   const listProcesses = local.commands.managedProcesses.list.bind(local.commands.managedProcesses);
   let releaseProbe!: () => void;
   let enteredProbe!: () => void;
@@ -81,7 +79,6 @@ try {
   local.commands.automationStore.claimFire(finishedFire.fireId);
   local.commands.automationStore.completeFire(finishedFire.fireId, "completed-run");
   assert.equal(local.commands.automationStore.get(finishedAutomation.automationId)?.status, "completed");
-  // 宽限计时基于真实进程断连；最多轮询 5 秒，不以睡够某段时间作为成功条件。
   const deadline = Date.now() + 5_000;
   let retired = false;
   while (!retired && Date.now() < deadline) {

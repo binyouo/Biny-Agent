@@ -5,11 +5,6 @@ import { isDeepStrictEqual } from "node:util";
 import { clearMaskRecords, maskingDetail, maskingOverview } from "../../privacy/record.js";
 import { forkSession } from "../../session/fork.js";
 import { validateRunOptions, type RunCommandOptions } from "../oneShot.js";
-/**
- * Runtime Host 执行域：Session、共享资源、领域请求和调度装配。
- *
- * 连接、准入、writer 与事件传输由 Server 提供，领域操作不拥有端点或 owner 锁。
- */
 import { randomUUID } from "node:crypto";
 import path from "node:path";
 import type { AgentSessionInfo } from "../../agent/AgentSession.js";
@@ -110,7 +105,6 @@ export class RuntimeHostExecution {
     const paused = await Promise.all(ownedSessionIds.map(async (sessionId) => await this.host.dispatcher.dispatch(
       "run",
       async () => {
-        // Queue behind earlier writes for this session, then recheck ownership before touching its run.
         const goalOwner = this.sessionGoalOwners.get(sessionId);
         const writerOwned = this.host.ownsSessionWriter(connection.clientId, sessionId);
         if (!writerOwned && goalOwner?.clientId !== connection.clientId) return undefined;
@@ -156,7 +150,6 @@ export class RuntimeHostExecution {
       const processes = await commands.managedProcesses.list({ includeExited: false });
       const heartbeat = commands.heartbeat.status();
       const snapshot = runtime.getSnapshot();
-      // 暂停队列尚未交付且只在内存中；自动退出必须等用户清空或继续。
       const activeWork = runtimeIsBusy(snapshot)
         || Boolean(snapshot.queuedMessages?.length)
         || commands.hasBackgroundWork()
@@ -165,7 +158,6 @@ export class RuntimeHostExecution {
         || commands.automationStore.listPending().some((entry) => entry.status === "running")
         || (retainScheduled ? ["queued", "running", "verifying"] as const : ["running", "verifying"] as const)
           .some((status) => Boolean(commands.taskRuns.list({ status, limit: 1 }).tasks.length));
-      // 仅有客户端时为未来的定时职责保留进程；已开始的工作仍须排空。
       const scheduledWork = retainScheduled && (heartbeat.enabled
         || commands.automationStore.list().some((entry) => entry.status === "active")
         || commands.graphs.listGraphs().some((entry) => entry.status === "running"));
@@ -322,8 +314,6 @@ export class RuntimeHostExecution {
       if (writeIntent && sessionId !== undefined) this.host.assertSessionWriterAvailable(connection, sessionId);
       if (sessionId !== undefined) await this.runtimeRestartPromises.get(sessionId);
       const resident = sessionId === undefined ? undefined : this.registry.get(sessionId);
-      // 注册表中的实例已经确认过 checkout 绑定。普通发送复用它，不再枚举整个会话目录；
-      // 显式更改隔离方式仍走下方完整校验，写入者仍需取得真实 session lease。
       if (resident && runOptions) throw new Error("Run overrides require a new session.");
       if (resident && requestedIsolation === undefined) {
         this.registry.touch(resident.sessionId);
@@ -354,8 +344,6 @@ export class RuntimeHostExecution {
       if (payload.restoreDecisions === true && !sessionFileExists && requestedSessionId) throw new Error("原会话不存在。");
       if (runOptions && sessionFileExists) throw new Error("Run overrides require a new session.");
       const worktree = sessionId === undefined ? undefined : await this.worktrees.get(sessionId);
-      // 物理 worktree 是 catalog 写入失败后的最后事实来源；一旦 session 已有 runtime，
-      // isolation 也不能靠传入的新参数静默改写，否则同一份 transcript 会同时绑定两个 checkout。
       const configuredIsolation = worktree === undefined ? catalog?.isolation ?? "shared" : "worktree";
       if (requestedIsolation !== undefined && requestedIsolation !== configuredIsolation
         && (catalog !== undefined || worktree !== undefined || sessionFileExists || (sessionId !== undefined && this.registry.get(sessionId) !== undefined))) {
@@ -383,8 +371,6 @@ export class RuntimeHostExecution {
       }
       if (writeIntent) {
         this.host.assertSessionWriterAvailable(connection, managed.sessionId);
-        // 新 session 还没有 JSONL 时，runtime 尚未能建立文件 lease；先登记连接 owner，
-        // 首次 submit 会建立执行 lease，本次探测结束前就清掉这份短期意图。
         if (sessionFileExists) {
           await this.host.claimSessionWriter(connection, managed.sessionId);
           if (payload.restoreDecisions === true && connection.surface === "desktop") {
@@ -530,8 +516,6 @@ export class RuntimeHostExecution {
         : commands.taskRuns.events(taskRunId, optionalSafeInteger(payload.limit) ?? 100);
     }
     const graphRead = frame.operation === "graph.inspect" || frame.operation === "graph.list" || frame.operation === "graph.events";
-    // Keep every revision-bearing command on its original route. A cold target has no
-    // live revision, and its reconstruction must not depend on a borrowed read connection.
     const graphReadCommand = frame.operation === "command" && payload.expectedRevision === undefined
       && (admissionOperation === "graph.inspect" || admissionOperation === "graph.events");
     if (graphRead || graphReadCommand) {
@@ -549,7 +533,6 @@ export class RuntimeHostExecution {
         requiredString(payload.input, "input"), source === "desktop" ? "desktop" : "tui");
     }
     if (frame.operation === "run.inspect") {
-      // 先排空已收到的同 run 准入，再让持久 authority 确定真实 owner 和运行状态。
       await this.host.waitForPendingRunAdmissions(requiredString(payload.runId, "runId"));
     }
     if (frame.operation === "run.inspect" || frame.operation === "run.list" || frame.operation === "runtime.events") {
@@ -694,8 +677,6 @@ export class RuntimeHostExecution {
           this.host.admission.assertAdmission();
           const snapshot = runtime.getSnapshot();
           const expected = optionalSafeInteger(payload.expectedRevision);
-          // This result is created only here, synchronously before writer acquisition
-          // and submitPrompt. A similarly worded exception cannot claim no admission.
           if (expected !== undefined && expected !== snapshot.revision) {
             return {
               accepted: false,
@@ -773,7 +754,6 @@ export class RuntimeHostExecution {
         if (action === "update") {
           if (!runtime.updateQueuedRunMessage) throw new Error("Queued message controls are unavailable.");
           if (typeof payload.input !== "string") throw new Error("Runtime Host field input must be a string.");
-          // The runtime rejects an empty edit unless this queued item retains attachments.
           await runtime.updateQueuedRunMessage(messageId, payload.input);
           return undefined;
         }
@@ -834,7 +814,6 @@ export class RuntimeHostExecution {
           : { runId: submitted.runId, messageId: submitted.messageId };
       }
       case "cancel": {
-        // 取消可绕过滞后的 revision，但必须绑定具体 run，不能让迟到请求影响后续运行。
         const reason = readCancellationReason(payload.reason);
         this.pauseGoalForRun(runtime, commands, requiredString(payload.runId, "runId"));
         return runtime.cancelRun(
@@ -848,7 +827,6 @@ export class RuntimeHostExecution {
         return undefined;
       case "run.cancel":
         return await this.host.executeControl(async () => {
-          // 取消与运行状态更新并发到达时，不用 revision 拒绝同一 run，但不允许旧请求取消新 run。
           const runId = requiredString(payload.runId, "runId");
           const reason = readCancellationReason(payload.reason);
           this.pauseGoalForRun(runtime, commands, runId);
@@ -892,7 +870,6 @@ export class RuntimeHostExecution {
       case "diary.refresh": {
         const sessionId = managed.sessionId;
         return new OperationCompletion(this.diaryDispatcher.dispatch("mutation", async () => {
-          // 前一次模型调用期间可能已关闭 Host 或重建 session；未开跑的请求不能使用旧 commands。
           if (this.host.closePromise) throw new Error("Runtime Host is shutting down.");
           if (connection.exitingForPause) throw new Error("This Runtime Host client is exiting and cannot start new work.");
           this.host.admission.assertAdmission();
@@ -1113,8 +1090,6 @@ export class RuntimeHostExecution {
           "switch_model",
           async () => {
             const info = await commands.agent.switchModel(requiredString(payload.alias, "alias"), readThinking(payload.thinking));
-            // 模型信息不一定伴随回合事件变化；主动广播才能让已连接的 App/TUI
-            // 共享同一份当前模型和思考深度，而不是只有发起请求的一侧拿到新值。
             this.host.publishSnapshot(runtime);
             return info;
           }
@@ -1125,8 +1100,6 @@ export class RuntimeHostExecution {
           "permission",
           async () => await commands.agent.setPermissionMode(readPermissionMode(payload.mode))
         );
-        // 权限模式是跨端共享的配置状态；模型切换后已有广播，权限切换也必须让其它
-        // 已连接的 Desktop/TUI 立即收到同一份快照。
         this.host.publishSnapshot(runtime);
         return runtime.getSnapshot().permissionMode;
       case "agent.permission-command": {
@@ -1196,7 +1169,6 @@ export class RuntimeHostExecution {
         }
         const failures: unknown[] = [];
         for (const entries of groups.values()) {
-          // 同一连接的所有借用者先进入空闲独占，避免活动回合看到半套目录。
           const configure = async (index: number): Promise<void> => {
             const entry = entries[index];
             if (entry) return await entry.runtime.runExclusiveOperation("mcp", async () => await configure(index + 1));
@@ -1243,8 +1215,6 @@ export class RuntimeHostExecution {
             ? this.registry.primary()
             : await this.registry.ensure(sessionId, await this.factoryOptionsForSession(sessionId));
           this.assertRevision(payload, target.runtime);
-          // 编辑历史消息会先重建对应 AgentSession；它和 resume 一样必须先取得
-          // writer claim，否则第二个 surface 可能在重建后悄悄接管同一份 transcript。
           if (sessionId !== undefined) await this.host.claimSessionWriter(connection, sessionId);
           const result = await this.restartRuntime(sessionId);
           if (sessionId !== undefined) {
@@ -1338,8 +1308,6 @@ export class RuntimeHostExecution {
       this.host.trackCompletion(submitted);
       return { runId: submitted.runId, messageId: submitted.messageId };
     } catch (error) {
-      // claim 发生在真正读取断点之前；读取失败或没有断点时必须释放它，否则
-      // 后续恢复请求会被旧 childRunId 永久挡住。若 child 已经落库，release 会保留 claim。
       if (claim) authority?.releaseContinuationClaim(sourceRunId, claim.childRunId, "continuation admission failed");
       throw error;
     }
@@ -1359,7 +1327,6 @@ export class RuntimeHostExecution {
     const sessionId = requestedSessionId ?? runSessionId ?? this.registry.primary().sessionId;
     await this.runtimeRestartPromises.get(sessionId);
     const sourceSessionId = (this.registry.get(sessionId) ?? this.registry.get(routingSessionId) ?? this.registry.primary()).sessionId;
-    // 冷会话只借用持久 authority；等待期间连接可能被替换，不能保留旧实例。
     await this.runtimeRestartPromises.get(sourceSessionId);
     if (this.host.closePromise) throw new Error("Runtime Host is shutting down.");
     return (this.registry.get(sessionId) ?? this.registry.get(sourceSessionId) ?? this.registry.primary()).commands.runtimeAuthority;
@@ -1378,7 +1345,6 @@ export class RuntimeHostExecution {
     const sessionId = requestedSessionId ?? taskSessionId ?? this.registry.primary().sessionId;
     await this.runtimeRestartPromises.get(sessionId);
     const sourceSessionId = (this.registry.get(sessionId) ?? this.registry.get(routingSessionId) ?? this.registry.primary()).sessionId;
-    // A cold owner borrows a resident connection; never retain a closed pre-restart store.
     await this.runtimeRestartPromises.get(sourceSessionId);
     return (this.registry.get(sessionId) ?? this.registry.get(sourceSessionId) ?? this.registry.primary()).commands;
   }
@@ -1398,7 +1364,6 @@ export class RuntimeHostExecution {
     const sessionId = requestedSessionId ?? graphSessionId ?? this.registry.primary().sessionId;
     await this.runtimeRestartPromises.get(sessionId);
     const sourceSessionId = (this.registry.get(sessionId) ?? this.registry.get(routingSessionId) ?? this.registry.primary()).sessionId;
-    // A cold target borrows a resident connection, which may itself be rebuilding.
     await this.runtimeRestartPromises.get(sourceSessionId);
     const resident = this.registry.get(sessionId);
     return {
@@ -1422,8 +1387,6 @@ export class RuntimeHostExecution {
       : operation === "cancel" || operation === "run.cancel"
         ? optionalString(payload.runId)
         : undefined;
-    // 各会话连接同一份 authority 数据库；优先用目标会话的连接读取身份映射，
-    // 避免 primary 重建时把其它会话的取消/继续也挂起。
     const routingSessionId = this.registry.get(explicitSessionId ?? sessionFromFile ?? "")?.sessionId ?? this.registry.primary().sessionId;
     if (taskRunId !== undefined || graphId !== undefined || sourceRunId !== undefined) {
       await this.runtimeRestartPromises.get(routingSessionId);
@@ -1489,7 +1452,6 @@ export class RuntimeHostExecution {
       const tree = sessionMessageTree(events);
       const activeIds = activeSessionMessageIds(events, tree);
       const reply = tree.findLast(node => node.message.role === "assistant" && events[node.eventIndex]?.runtime?.runId === pick.sourceRunId);
-      // 编辑首轮时，旧回复可能仍是新版的祖先；同一消息位置的显式版本优先。
       const selected = events.findLast(event => event.type === "message_version_selected" && event.slotId === reply?.slotId);
       const selectedNode = selected?.type === "message_version_selected" ? tree.find(node => node.id === selected.messageId) : undefined;
       if (!reply || !activeIds.has(reply.id) || (selectedNode && events[selectedNode.eventIndex]?.runtime?.runId !== pick.sourceRunId)) {
@@ -1632,7 +1594,6 @@ export class RuntimeHostExecution {
     }
     const previousSessionId = target.sessionId;
     if (target.primary) this.primaryGoalSchedulingReady = false;
-    // 旧实例先停止并释放 session lease，新实例才能以相同身份恢复；关闭同时拒绝新 submit。
     await target.runtime.close();
     const factoryOptions = await this.factoryOptionsForSession(previousSessionId);
     const next = await this.createRuntime(previousSessionId, factoryOptions);
@@ -1656,8 +1617,6 @@ export class RuntimeHostExecution {
       if (!isNotFound(error)) throw error;
     }
     if (catalog?.isolation !== "worktree") {
-      // LRU 可能驱逐一个尚未落盘的草稿；重新取回它时必须用同一个 id fresh 创建，
-      // 不能先随机创建一个 runtime 再调用 resumeSession。
       return sessionFileExists
         ? { resourceRegistry: this.resourceRegistry }
         : { sessionId, fresh: true, isolation: "shared", resourceRegistry: this.resourceRegistry };

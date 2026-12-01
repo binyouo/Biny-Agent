@@ -1,10 +1,3 @@
-/**
- * Session replay projection.
- *
- * Recorded events are rebuilt into the same discriminated TranscriptItem
- * model used by live rendering. Tool calls and results are paired by id (with
- * a same-tool fallback for older sessions) instead of becoming system text.
- */
 import type { SessionEvent } from "../session/recorder.js";
 import { replaySessionEvents } from "../session/replay.js";
 import { activitySummaryText } from "../runtime/activitySummary.js";
@@ -14,7 +7,6 @@ import { projectTuiUserMessage } from "./transcriptText.js";
 import type { ToolTranscriptItem, TranscriptItem } from "./types.js";
 
 export function sessionEventsToTranscript(events: SessionEvent[]): TranscriptItem[] {
-  // 新文件协议的中断结果由同一个 recovery 决定，TUI 不再自行把已提交调用标记为 skipped。
   if (events.some((event) => event.type === "tool_execution" && event.change)) events = replaySessionEvents(events).events;
   const items: TranscriptItem[] = [];
   const pendingTools: ToolTranscriptItem[] = [];
@@ -84,7 +76,6 @@ export function sessionEventsToTranscript(events: SessionEvent[]): TranscriptIte
         }
       }
       if (event.status === "completed") continue;
-      // 失败路径通常先写 error 再写结构化终态；历史里只保留后者这一份明确结论。
       if (items.at(-1)?.kind === "error") items.pop();
       items.push(event.status === "failed"
         ? { id: replayId("error", index), kind: "error", content }
@@ -97,7 +88,6 @@ export function sessionEventsToTranscript(events: SessionEvent[]): TranscriptIte
       continue;
     }
 
-    // 权威模型消息只供恢复模型上下文；历史界面继续使用稳定审计事件，避免重复展示。
     if (event.type === "agent_message") continue;
     if (event.type === "tool_execution") continue;
     if (event.type === "context_checkpoint") continue;

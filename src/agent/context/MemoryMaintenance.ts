@@ -1,4 +1,3 @@
-/** 全局 owner 的 Sleep 编排；会话抽取与维护生命周期相互独立。 */
 import { randomUUID } from "node:crypto";
 import { redactSecrets } from "../../utils/secrets.js";
 import { z } from "zod";
@@ -15,10 +14,8 @@ const defaultSleepSimilarityLow = 0.75;
 const sleepSimilarityMergeThreshold = 0.95;
 const maxSleepClusterSize = 50;
 
-/** Sleep 的模糊合并协议：模型只决定删除哪些旧 id，以及是否生成新事实。 */
 const sleepMergeSchema = z.object({
   delete: z.array(z.unknown()).default([]),
-  // 任一合成无效都放弃整批，不能截断或丢掉替代事实后仍执行配套删除。
   synthesize: z.array(z.object({
     content: z.string().trim().min(1).max(maxMemoryContentChars),
     durability: z.enum(["temporary", "permanent"]).default("permanent")
@@ -38,7 +35,6 @@ interface MemoryTokenUsage {
   outputTokens: number;
 }
 
-/** 手动 Sleep 仅在本次终态记录成功落库后返回此审计结果。 */
 export class PersistedSleepRunError extends Error {
   constructor(readonly run: MemorySleepRun, cause: unknown) {
     super(cause instanceof Error ? cause.message : String(cause), { cause });
@@ -162,7 +158,6 @@ export class MemoryMaintenance {
           const survivor = selectSleepSurvivor(group, true);
           for (const entry of group) if (entry.id !== survivor.id) archiveProposed.push({ id: entry.id, content: entry.content, reason: "exact_dup", mergedInto: survivor.id });
         }
-        // 预览各阶段读取同一份未变更数据，建议可重叠，不模拟实际归档。
         options.signal?.throwIfAborted();
         for (const entry of active) {
           if (isExpiredTemporaryMemory(entry, now, options.temporaryTtl ?? 30)) archiveProposed.push({ id: entry.id, content: entry.content, reason: "expired" });
@@ -178,7 +173,6 @@ export class MemoryMaintenance {
             for (const cluster of buildSimilarityClusters(namespace, scan.pairs, low)) {
               options.signal?.throwIfAborted();
               if (cluster.entries.length > maxSleepClusterSize) continue;
-              // temporary 或带来源消息时间的事实不能仅凭向量相似度决定归档。
               const direct = cluster.entries.some((entry) => entry.durability === "temporary" || Boolean(entry.originAnchors?.length))
                 ? undefined
                 : directSimilarityDuplicates(cluster.entries, scan.pairs, clampSimilarity(options.similarityMergeThreshold, sleepSimilarityMergeThreshold));
@@ -231,13 +225,10 @@ export class MemoryMaintenance {
   async loadMaintenanceStatus(options: MemoryReadOptions & { historyLimit?: number } = {}): Promise<MemoryMaintenanceStatus> {
     options.signal?.throwIfAborted();
     if (options.historyLimit !== undefined && (!Number.isSafeInteger(options.historyLimit) || options.historyLimit <= 0)) throw new Error("Invalid memory history limit.");
-    // owner 一直持有到终态写入结束；期间磁盘仍可能保留上一阶段的 running 快照。
     if (this.maintenanceOwnerToken) return this.maintenanceStatus(options.historyLimit);
     const previous = this.maintenance;
     const loaded = await this.storage.recoverInterruptedMaintenanceStatus(options.signal, options.historyLimit);
-    // 恢复读取期间可能已启动甚至完成新一轮 Sleep；终态释放 owner 后也不能被旧快照覆盖。
     if (this.maintenance === previous) {
-      // 有界读取仅返回投影，不能让并发完整历史读取误把它当作新的运行状态。
       if (options.historyLimit !== undefined) return loaded;
       this.maintenance = loaded;
     }
@@ -251,7 +242,6 @@ export class MemoryMaintenance {
     const now = options.now ?? new Date();
     const startedAt = now.toISOString();
     const runId = `${startedAt}-${randomUUID()}`;
-    // claim 同时返回数据库中的最新历史；不能沿用实例曾读取的 running 快照。
     this.maintenance = await this.storage.acquireSleepOwner(runId, options.signal);
     this.maintenanceOwnerToken = runId;
     const leaseController = this.maintenanceAbort;
@@ -332,7 +322,6 @@ export class MemoryMaintenance {
       progressEvents.push({ sequence: ++progressSequence, stage, examined, archivedExact: exact, archivedExpired: expired,
         archivedSimilarity: similarity, archivedLlm: llm, purged, namespaceUserId,
         skippedOversizedClusters: skippedOversizedClusters || undefined });
-      // 首两个阶段解释后续累计值；大量用户时只保留最近的相似扫描结果。
       if (progressEvents.length > 64) progressEvents.splice(2, progressEvents.length - 64);
     };
     const persistProgress = async (): Promise<void> => {
@@ -375,12 +364,10 @@ export class MemoryMaintenance {
     };
     try {
       await this.storage.writeMaintenanceStatus(this.maintenance, options.signal, runId);
-      // Sleep 直接扫描现有 active entries；记忆写入不再经过延迟候选队列。
       let active = (await this.storage.listEntries({ signal: options.signal })).entries;
       scanned = active.length;
       this.maintenance.eligible = scanned;
 
-      // Layer 1: 精确去重，完全确定性处理。
       for (const group of exactDuplicateGroups(active)) {
         options.signal?.throwIfAborted();
         const survivor = selectSleepSurvivor(group, true);
@@ -407,7 +394,6 @@ export class MemoryMaintenance {
       progressStage = "expired";
       await persistProgress();
 
-      // Layer 1b: temporary 只按 durability 过期；缺省值由格式层统一按 permanent 处理。
       const expiredIds = active
         .filter((entry) => isExpiredTemporaryMemory(entry, now, options.temporaryTtl ?? 30))
         .map((entry) => entry.id);
@@ -433,7 +419,6 @@ export class MemoryMaintenance {
       progressStage = "similarity";
       await persistProgress();
 
-      // Layer 2/3: 先按 embedding 相似度做 union-find，再把模糊簇交给 LLM。
       active = (await this.storage.listEntries({ signal: options.signal })).entries;
       const lowThreshold = clampSimilarity(options.llmMergeLow, defaultSleepSimilarityLow);
       const similarityMergeThreshold = clampSimilarity(options.similarityMergeThreshold, sleepSimilarityMergeThreshold);
@@ -453,7 +438,6 @@ export class MemoryMaintenance {
               const activeIds = new Set(active.map((entry) => entry.id));
               const current = cluster.entries.filter((entry) => activeIds.has(entry.id));
               if (current.length < 2) continue;
-              // 与预览使用相同门槛，避免维护执行时直接丢弃时效或来源差异。
               const direct = current.some((entry) => entry.durability === "temporary" || Boolean(entry.originAnchors?.length))
                 ? undefined
                 : directSimilarityDuplicates(current, scan.pairs, similarityMergeThreshold);
@@ -502,7 +486,6 @@ export class MemoryMaintenance {
         }
       }
       if (!derivedIndex?.findSimilarPairs || !namespaces.length) recordProgress("similarity");
-      // 本轮任一阶段失败时保留旧归档，避免失败的维护顺带永久删除恢复来源。
       if (runStatus === "completed") {
         progressStage = "purge";
         await persistProgress();
@@ -566,7 +549,6 @@ export class MemoryMaintenance {
         lastRun,
         sleepRuns: [...history, lastRun].slice(-20)
       };
-      // Abort 后仍要留下已验证的清理/失败状态；状态写入不复用已中止 signal。
       clearInterval(leaseTimer);
       try {
         await this.storage.writeMaintenanceStatus(this.maintenance, undefined, runId);
@@ -627,22 +609,16 @@ export class MemoryMaintenance {
     sleepUsage?: MemoryTokenUsage,
     archivedBy = "sleep"
   ): Promise<{ written: number; archived: number; archivedIds: string[]; synthesisFailed: number }> {
-    // 单条合成失败独立计数，来源按模型明确给出的 delete 列表归档。
     let synthesisFailed = 0;
     const parsed = await this.sleepMergeEntriesWithModel(entries, options.signal, sleepUsage);
     const sourceIds = new Set(entries.map((entry) => entry.id));
-    // 模型可能会带出簇外 ID；过滤它们，保留同一响应里的合法删除决定。
     const deleteIds = [...new Set(parsed.delete.filter((id) => sourceIds.has(id)))];
     if (!deleteIds.length && !parsed.synthesize.length) {
       return { written: 0, archived: 0, archivedIds: [], synthesisFailed: 0 };
     }
     if (deleteIds.length === entries.length && parsed.synthesize.length === 0) {
-      // 没有保留条目也没有 synthesis 时，放弃这一簇；把它当作 no-op，
-      // 不把模型的过激判断升级成维护失败。
       return { written: 0, archived: 0, archivedIds: [], synthesisFailed: 0 };
     }
-    // synthesis 不等于删除原始记忆。只归档模型明确列在 delete 中的条目；
-    // synthesis 且 delete=[] 时，旧条目和新条目会暂时同时保留。
     const archiveIds = deleteIds;
 
     if (!entries.length) throw new Error("Sleep similarity cluster is empty.");
@@ -683,7 +659,6 @@ export class MemoryMaintenance {
             indexedSyntheses.push(result.entry);
           } catch {
             options.signal?.throwIfAborted();
-            // 事实已落库不代表能被召回；标记重建，来源仍按显式删除决定归档。
             synthesisFailed += 1;
             notifySleepIndexRebuild(derivedIndex);
           }
@@ -732,7 +707,6 @@ export class MemoryMaintenance {
       onRequestMetrics: this.onModelRequest,
       requestContext: { ...(this.getModelRequestContext() ?? {}), operation: "memory" }
     }).catch(() => {
-      // 单批模型失败不影响其他簇；主动取消仍交给外层终止本轮。
       signal?.throwIfAborted();
       return undefined;
     });
@@ -768,7 +742,6 @@ interface SleepSimilarityCluster { entries: MemoryEntry[]; }
 function exactDuplicateGroups(entries: readonly MemoryEntry[]): MemoryEntry[][] {
   const grouped = new Map<string, MemoryEntry[]>();
   for (const entry of entries) {
-    // 相同正文若来自不同原始消息时间，不能在 Sleep 中视为同一条事实。
     const provenance = entry.originAnchors?.length
       ? JSON.stringify(entry.originAnchors.map((anchor) => JSON.stringify(anchor)).sort())
       : entry.durability === "temporary" ? `unknown-source:${entry.id}` : "";
@@ -778,7 +751,6 @@ function exactDuplicateGroups(entries: readonly MemoryEntry[]): MemoryEntry[][] 
   return [...grouped.values()].filter((group) => group.length > 1);
 }
 
-/** 按用户与工作区分区；不同工作区的事实不能合并成同一条。 */
 function sleepUserNamespaces(entries: readonly MemoryEntry[]): MemoryEntry[][] {
   const namespaces = new Map<string, MemoryEntry[]>();
   for (const entry of entries) {
@@ -815,7 +787,6 @@ function buildSimilarityClusters(
     const left = entriesById.get(pair.leftId);
     const right = entriesById.get(pair.rightId);
     if (!left || !right) continue;
-    // 相似度只是候选信号，不能让一个用户或工作区的事实归档到另一个的 survivor。
     if (left.userId !== right.userId || left.workspaceId !== right.workspaceId) continue;
     usablePairs.push(pair);
     union(pair.leftId, pair.rightId);
@@ -850,7 +821,6 @@ function directSimilarityDuplicates(
 }
 
 function selectSleepSurvivor(entries: readonly MemoryEntry[], exactDuplicate = false): MemoryEntry {
-  // 访问次数与重要性共同贡献总分。
   const score = (entry: MemoryEntry): number => (
     (entry.durability === "permanent" ? 1_000_000 : 0)
     + (exactDuplicate ? 100_000 : 0)
@@ -882,7 +852,5 @@ function normalizeSleepBatchSize(value: number | undefined): number {
 function notifySleepIndexRebuild(derivedIndex: MemoryDerivedIndexSink | undefined): void {
   try {
     derivedIndex?.requestRebuild?.();
-  } catch {
-    // 派生索引通知失败不能回滚已经提交的 SQLite 归档。
-  }
+  } catch {}
 }

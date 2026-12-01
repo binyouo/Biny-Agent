@@ -164,7 +164,6 @@ for (const delivery of ["queue", "steer"] as const) for (const reserve of [false
   assert.ok(original?.role === "user");
   assert.ok(original.emotionSnapshot, "the original exchange retains its persisted mood");
   assert.ok(String(original.content).endsWith("</biny_emotion_history>\n\nORIGINAL_REQUEST"));
-  // Existing tree semantics retain descendants of a selected ancestor. Preserve it.
   await cold.switchMessageVersion(replies[1]!.messageId!, "prev");
   const ancestorSelected = await cold.resume(f.sessionId);
   assert.ok(ancestorSelected.messageReferences.some(reference => reference.id === replies[1]?.messageId));
@@ -190,8 +189,6 @@ test("intermediate reply before queued delivery remains explicitly unresolved wi
   assert.ok(delivery > 0);
   const file = f.session.getInfo().sessionFile;
   await f.session.close();
-  // Labeled recorded-prefix fixture: preserve receipt + intermediate selection,
-  // omit canonical delivery and subsequent facts; no pretend process-kill claim.
   await writeFile(file, facts.slice(0, delivery).map(event => JSON.stringify(event)).join("\n") + "\n");
   await writeFile(f.turnPath, JSON.stringify({ version: 5, turn: admission }));
   const cold = f.make(); await cold.initialize(); await cold.resume(f.sessionId);
@@ -207,7 +204,6 @@ test("intermediate reply before queued delivery remains explicitly unresolved wi
   assert.ok(after.some(event => event.type === "error" && event.message.includes("UNDELIVERED_FOLLOWUP")));
 });
 
-
 test("owned retry rehydrates the exact source attachment after cold pause", async t => {
   const f = await fixture(t, true); const controller = new AbortController();
   f.setResponse(async () => { controller.abort(new AgentTurnCancellationError("paused")); throw controller.signal.reason; });
@@ -221,7 +217,6 @@ test("owned retry rehydrates the exact source attachment after cold pause", asyn
   assert.equal(media.length, 1); assert.equal(media[0]?.data, Buffer.from("retry-image-data").toString("base64"));
   assert.equal((await f.events()).filter(event => event.type === "user_message").length, 1);
 });
-
 
 for (const missingMetrics of [false, true]) test(`cold retry after bare selection witness ${missingMetrics ? "without" : "with"} optional metrics`, async t => {
   const f = await fixture(t);
@@ -237,8 +232,6 @@ for (const missingMetrics of [false, true]) test(`cold retry after bare selectio
   const cold = f.make(); await cold.initialize(); await cold.resume(f.sessionId);
   let prevented = 0;
   if (missingMetrics) {
-    // Inject only the explicitly best-effort metrics persistence failure. Every
-    // domain event and all execution paths still use the real recorder/session.
     const original = SessionRecorder.prototype.recordWithRuntimeContext;
     t.mock.method(SessionRecorder.prototype, "recordWithRuntimeContext", function (this: SessionRecorder,
       event: SessionEvent, context?: RuntimeEventContext) {

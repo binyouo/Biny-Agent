@@ -5,9 +5,6 @@ import { test } from "node:test";
 import vm from "node:vm";
 import ts from "typescript";
 
-// Compile only these named, side-effect-free declarations and borrowed methods.
-// Only source-text reads occur; no product module, Host constructor, product
-// filesystem operation or socket runs.
 const root = process.env.BINY_BASH_EVENT_SOURCE_ROOT ?? process.cwd();
 const serverPath = process.env.BINY_BASH_EVENT_BASELINE_SERVER ?? path.join(root, "src/runtime/host/server.ts");
 function source(file: string): ts.SourceFile {

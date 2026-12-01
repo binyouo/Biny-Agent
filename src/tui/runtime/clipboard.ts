@@ -1,9 +1,3 @@
-/**
- * 终端剪贴板读取。
- *
- * 优先使用可选原生模块，在 Linux 再退回 Wayland/X11 工具，
- * 因为 Ctrl+V 只会把控制字符交给终端，图片二进制必须从系统剪贴板单独读取。
- */
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { readFileSync, unlinkSync } from "node:fs";
@@ -37,7 +31,6 @@ function nativeClipboard(): NativeClipboard | undefined {
   try {
     return moduleRequire("@mariozechner/clipboard") as NativeClipboard;
   } catch {
-    // 这是可选依赖。没有预构建二进制时仍可走 wl-paste/xclip，文本则保持终端默认行为。
     return undefined;
   }
 }
@@ -118,9 +111,7 @@ function readWslImage(): ClipboardImage | undefined {
   } finally {
     try {
       unlinkSync(temporary);
-    } catch {
-      // 临时文件清理失败不影响输入；系统会回收 tmp 目录。
-    }
+    } catch {}
   }
 }
 
@@ -154,9 +145,7 @@ export async function readClipboardText(): Promise<string | undefined> {
   if (clipboard) {
     try {
       return (await clipboard.getText()) || undefined;
-    } catch {
-      // Fall through to platform commands below.
-    }
+    } catch {}
   }
   const text = process.env.TERMUX_VERSION
     ? command("termux-clipboard-get", [])

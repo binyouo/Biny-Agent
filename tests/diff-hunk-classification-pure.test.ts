@@ -1,4 +1,3 @@
-/** Actual pure diff producer and display consumers, extracted without importing product modules. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
@@ -173,7 +172,6 @@ test("creation and deletion of header-looking content are not empty summaries", 
   ] as const) {
     const diff = produced(oldText, newText);
     const file = api.parseDiffFiles(diff, "counter.ts")[0]!;
-    // The lightweight producer keeps +++ b/path even for deletion; preserve its existing operation label.
     assert.deepEqual([file.operation, file.additions, file.deletions], [operation, add, del]);
     assert.deepEqual(plain(api.countDiffStats(diff)), { add, del });
   }
@@ -223,7 +221,6 @@ test("ordinary source output remains unchanged", () => {
   assert.equal(api.formatUnifiedDiffPreview("counter.ts", diff, 16), "变更：counter.ts\n   1 - old\n   1 + new\n   2   shared");
   assert.deepEqual(plain(api.countDiffStats(diff)), { add: 1, del: 1 });
 });
-
 
 test("concatenated local diffs distinguish final header-looking body pairs from real headers", () => {
   const diff = produced("-- a/false-old\n", "++ b/false-new\n", "first.ts")

@@ -24,7 +24,7 @@ import type { AgentModel, ModelStreamEvent } from "../src/agent/core/types.js";
 import { refreshActivitySummaryWithNarrative } from "../src/activity/summary.js";
 import { narrateActivityReport } from "../src/activity/reportNarrative.js";
 
-const NOW = new Date(2026, 7, 26, 15, 30, 0); // 本地 2026-08-26 15:30
+const NOW = new Date(2026, 7, 26, 15, 30, 0);
 
 for (const type of ["feedback", "user", "project", "reference"] as const) {
   const context = { sessionId: "activity-source", analyzedAt: NOW.toISOString(), project: "  Project A  ", model: {} as AgentModel };
@@ -182,7 +182,6 @@ async function testSweepPrioritizesNewestPendingSession(): Promise<void> {
   });
 }
 
-/** 心跳/零星 session（事件数 < 阈值）不调用模型，直接落低置信度占位记录。 */
 async function testTrivialSessionSkipsModel(): Promise<void> {
   await withStore(async (store) => {
     const sessionId = seedEndedSession(
@@ -203,7 +202,6 @@ async function testTrivialSessionSkipsModel(): Promise<void> {
   });
 }
 
-/** 相邻且使用同一应用的待分析 session 在 sweep 前合并，避免一次活动被切成两段。 */
 async function testMergesPendingAdjacentSessions(): Promise<void> {
   await withStore(async (store) => {
     const first = seedEndedSession(store, todayAt(9), new Date(Date.parse(todayAt(9)) + 5 * 60_000).toISOString(), 2);
@@ -232,7 +230,6 @@ async function testMergesRecentAdjacentSessionsBeyondPendingWindow(): Promise<vo
   });
 }
 
-/** 尚未结束（进行中）的 session 不分析。 */
 async function testUnendedSessionSkipped(): Promise<void> {
   await withStore(async (store) => {
     const sessionId = store.startSession(todayAt(9));
@@ -254,7 +251,6 @@ async function testUnendedSessionSkipped(): Promise<void> {
   });
 }
 
-/** 正常分析：解析模型输出落库；输入未变时第二次直接命中缓存，不重复调用模型。 */
 async function testAnalyzeThenCacheIsIdempotent(): Promise<void> {
   await withStore(async (store) => {
     const sessionId = seedEndedSession(store, todayAt(9), todayAt(10), 3);
@@ -281,7 +277,6 @@ async function testAnalyzeThenCacheIsIdempotent(): Promise<void> {
   });
 }
 
-/** 模型只接收最早 400 帧 OCR；超过取样窗口的帧仍参与输入 hash。 */
 async function testAnalysisPromptUsesFirstFourHundredOcrFrames(): Promise<void> {
   await withStore(async (store) => {
     const sessionId = seedEndedSession(store, todayAt(9), todayAt(10), 3);
@@ -328,7 +323,6 @@ async function testAnalysisPromptUsesFirstFourHundredOcrFrames(): Promise<void> 
   });
 }
 
-/** 分析完成后补到的 OCR 会使同一 session 回到 pending，并清掉过期分析投影。 */
 async function testLateOcrRequeuesAnalyzedSession(): Promise<void> {
   await withStore(async (store) => {
     const sessionId = seedEndedSession(store, todayAt(9), todayAt(10), 3);
@@ -349,7 +343,6 @@ async function testLateOcrRequeuesAnalyzedSession(): Promise<void> {
   });
 }
 
-/** 分析结果既写入活动分析表，也通过幂等旁路交给统一记忆和主题层。 */
 async function testAnalysisFeedsMemoryAndCallbacks(): Promise<void> {
   await withStore(async (store) => {
     const sessionId = seedEndedSession(store, todayAt(9), todayAt(10), 3);
@@ -439,7 +432,6 @@ async function testWorthGateSkipsLongTermProjections(): Promise<void> {
   });
 }
 
-/** 外部工具模型直接分析并落库，不需要额外授权。 */
 async function testExternalModelWithoutExtraConsent(): Promise<void> {
   await withStore(async (store) => {
     const sessionId = seedEndedSession(store, todayAt(9), todayAt(10), 3);
@@ -469,7 +461,6 @@ async function testExternalModelWithoutExtraConsent(): Promise<void> {
   });
 }
 
-/** 周期分析与手动分析使用同样的工具模型路径。 */
 async function testSweepUsesExternalModel(): Promise<void> {
   await withStore(async (store) => {
     const first = seedEndedSession(store, todayAt(9), todayAt(10), 3);
@@ -486,7 +477,6 @@ async function testSweepUsesExternalModel(): Promise<void> {
   });
 }
 
-/** 分析失败先落 failed；显式批量入队后，下一轮 sweep 可以恢复。 */
 async function testSweepRetriesAfterModelError(): Promise<void> {
   await withStore(async (store) => {
     const sessionId = seedEndedSession(store, todayAt(9), todayAt(10), 3);
@@ -507,7 +497,6 @@ async function testSweepRetriesAfterModelError(): Promise<void> {
   });
 }
 
-/** 模型/网络失败：返回 error 且记录 failed，不生成伪分析行。 */
 async function testAnalysisModelErrorRecordsFailed(): Promise<void> {
   await withStore(async (store) => {
     const sessionId = seedEndedSession(store, todayAt(9), todayAt(10), 3);
@@ -521,7 +510,6 @@ async function testAnalysisModelErrorRecordsFailed(): Promise<void> {
   });
 }
 
-/** 两次输出都无法解析时记录 failed 状态，不把失败伪装成可用分析。 */
 async function testParseFailureRecordsFailedStatus(): Promise<void> {
   await withStore(async (store) => {
     const sessionId = seedEndedSession(store, todayAt(9), todayAt(10), 3);
@@ -534,7 +522,6 @@ async function testParseFailureRecordsFailedStatus(): Promise<void> {
   });
 }
 
-/** 报告按项目分组渲染，过滤零星/失败占位，且只取目标日期的 session。渲染本身不调用模型。 */
 async function testBuildReportGroupsAndFilters(): Promise<void> {
   await withStore(async (store) => {
     const a = seedEndedSession(store, todayAt(9), todayAt(10), 1);
@@ -571,7 +558,6 @@ async function testBuildReportGroupsAndFilters(): Promise<void> {
   });
 }
 
-/** 普通报告只读取已保存分析；待分析会话由显式分析或周期 sweep 处理。 */
 async function testBuildReportLeavesPendingInRange(): Promise<void> {
   await withStore(async (store) => {
     const sessionId = seedEndedSession(store, todayAt(9), todayAt(10), 3);
@@ -586,7 +572,6 @@ async function testBuildReportLeavesPendingInRange(): Promise<void> {
   });
 }
 
-/** 提供外部工具模型也不让报告补分析。 */
 async function testBuildReportUsesSavedAnalysisWithExternalModel(): Promise<void> {
   await withStore(async (store) => {
     const sessionId = seedEndedSession(store, todayAt(9), todayAt(10), 3);
@@ -666,7 +651,6 @@ function testReportRangeParsing(): void {
   assert.equal(new Date(explicit.startIso).getHours(), 0);
 
   assert.throws(() => resolveActivityReportRange("last week", NOW), /无法识别/u);
-  // Date 构造对越界日期会进位（2026-02-31 → 3 月 3 日）而非报错，必须按无效输入拒绝。
   assert.throws(() => resolveActivityReportRange("2026-02-29", NOW), /无效日期/u);
   assert.throws(() => resolveActivityReportRange("2026-02-31", NOW), /无效日期/u);
   assert.throws(() => resolveActivityReportRange("2026-13-01", NOW), /无效日期/u);
@@ -738,7 +722,6 @@ async function testReportNarrativeAndSkeleton(): Promise<void> {
   });
 }
 
-/** 模型按输入骨架保留日报标题和主题层级时，不能被叙事结构校验误拒。 */
 async function testNarrativeAcceptsReportHeadingStructure(): Promise<void> {
   await withStore(async (store) => {
     const sessionId = seedEndedSession(store, todayAt(14), todayAt(15), 1);
@@ -774,7 +757,6 @@ function deps(store: ActivityStore, model?: AgentModel): ActivityAnalyzerDeps {
   return { store, model, now: () => new Date(NOW.getTime()) };
 }
 
-/** 本地某时刻的 ISO；同一本地日历日，必然落在 resolveActivityReportRange("today") 的 [start,end) 内。 */
 function todayAt(hour: number): string {
   return new Date(NOW.getFullYear(), NOW.getMonth(), NOW.getDate(), hour, 0, 0).toISOString();
 }
@@ -783,7 +765,6 @@ function yesterdayAt(hour: number): string {
   return new Date(NOW.getFullYear(), NOW.getMonth(), NOW.getDate() - 1, hour, 0, 0).toISOString();
 }
 
-/** 建立一条已结束 session 并写入 eventCount 条事件；store 会据此生成脱敏 summary。 */
 function seedEndedSession(store: ActivityStore, startedAt: string, endedAt: string, eventCount: number): string {
   const sessionId = store.startSession(startedAt);
   const startMs = Date.parse(startedAt);
@@ -827,7 +808,6 @@ function analysisRow(sessionId: string, overrides: Partial<ActivitySessionAnalys
   };
 }
 
-/** 受控的分析模型：按脚本逐次吐出 JSON 文本或错误，并记录被调用次数。 */
 function scriptedModel(
   script: Array<string | Error>,
   identity: { runtime?: ActivityModelRuntime; dataResidency?: ActivityDataResidency } = {}

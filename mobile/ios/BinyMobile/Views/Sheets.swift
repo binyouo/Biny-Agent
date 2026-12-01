@@ -1,6 +1,5 @@
 import SwiftUI
 
-/// 运行中的任务：汇总这台手机已打开过的项目里正在运行的对话；点一行进入对话。
 struct RunningSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -55,7 +54,6 @@ struct RunningSheet: View {
     }
 }
 
-/// 模型选择：按服务商分组，底部搜索。在对话里选会立即切换该对话的模型；在主页选会用于下一次新建的对话。
 struct ModelSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
@@ -164,7 +162,6 @@ struct ModelSheet: View {
     }
 }
 
-/// 设置：配对过的电脑（点选切换）、当前连接信息与忘记此设备。
 struct SettingsSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss

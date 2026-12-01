@@ -1,9 +1,3 @@
-/**
- * 底部信息区、状态行和启动头部。
- *
- * 这些组件都直接实现终端 `Component`：按当前宽度算好一行文本再着色，
- * 宽度不够时整条丢弃或截断，不会撑破终端。
- */
 import os from "node:os";
 import path from "node:path";
 import { type Component, type TUI, truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
@@ -30,7 +24,6 @@ export interface FooterData {
   status?: TuiStatus;
 }
 
-/** 预算 → footer 水位字段；百分比按模型自身上下文窗口算，没有窗口信息时才退回输入预算。 */
 export function footerUsageFromBudget(budget: ContextBudgetStatus): Pick<FooterData, "contextUsedTokens" | "contextMaxTokens" | "contextSource"> {
   return {
     contextUsedTokens: budget.usedTokens,
@@ -39,7 +32,6 @@ export function footerUsageFromBudget(budget: ContextBudgetStatus): Pick<FooterD
   };
 }
 
-/** 两行：工作区路径与会话，上下文用量与右对齐的模型。 */
 export class FooterComponent implements Component {
   private data: FooterData;
 
@@ -51,9 +43,7 @@ export class FooterComponent implements Component {
     this.data = data;
   }
 
-  invalidate(): void {
-    // 每次 render 都重新计算，无缓存需要失效。
-  }
+  invalidate(): void {}
 
   render(width: number): string[] {
     const layout = footerLayout(this.data, width);
@@ -104,7 +94,6 @@ export function footerLayout(data: FooterData, width: number): {
     : data.modelLabel;
 
   const modelWidth = visibleWidth(model);
-  // 宽终端展示完整缓存命中率；窄终端优先隐藏 CH/S-CH 遥测，保留模型名可读。
   const meta = visibleWidth(context) + visibleWidth(fullMeta) + 2 + modelWidth <= safeWidth
     ? fullMeta
     : baseMeta;
@@ -120,7 +109,6 @@ export function footerLayout(data: FooterData, width: number): {
     };
   }
 
-  // 极窄终端优先保留上下文用量，模型名截断后紧跟其后。
   const available = Math.max(0, safeWidth - leftWidth - 1);
   const truncatedModel = available > 0 ? truncateToWidth(model, available, "…") : "";
   return {
@@ -133,7 +121,6 @@ export function footerLayout(data: FooterData, width: number): {
   };
 }
 
-/** 上下文用量：`ctx 25%/128k`，未知窗口时只显示已用量。 */
 export function formatContextUsage(
   used: number | undefined,
   max: number | undefined,
@@ -145,7 +132,6 @@ export function formatContextUsage(
   return `ctx ${prefix}${String(contextPercent(used, max) ?? 0)}%/${formatTokens(max)}`;
 }
 
-/** Token 数量的紧凑显示：1.2k / 128k / 1.5M。 */
 export function formatTokens(count: number): string {
   if (count < 1000) return String(Math.max(0, Math.round(count)));
   if (count < 10_000) return `${(count / 1000).toFixed(1)}k`;
@@ -154,12 +140,6 @@ export function formatTokens(count: number): string {
   return `${String(Math.round(count / 1_000_000))}M`;
 }
 
-/**
- * 会话标识的短形式。
- *
- * 会话 id 通常是 UUIDv7，时间戳位于前半部分；终端空间有限时取最后一段随机部分，
- * 没有分段时才退回截断。
- */
 export function shortSessionId(sessionId: string): string {
   const trimmed = sessionId.trim();
   if (!trimmed) return "";
@@ -186,7 +166,6 @@ function contextColorize(percent: number | undefined, text: string): string {
   return theme.fg("dim", text);
 }
 
-/** 运行状态行：只展示 Agent 回合传入的实时和完成耗时。 */
 export class StatusIndicatorComponent implements Component {
   private readonly ui: TUI;
   private readonly frames = ["•", "◦", "·", "◦"];
@@ -212,8 +191,6 @@ export class StatusIndicatorComponent implements Component {
       this.finishedDurationMs = undefined;
       this.startTicker();
     } else {
-      // 耗时以 reducer 中的真实 Agent 回合为唯一来源；模型切换等维护状态
-      // 返回空闲时没有完成耗时，不能由组件自行结算出 `Worked for`。
       this.finishedDurationMs = finishedDurationMs;
       this.startedAtMs = undefined;
       if (this.mcpStartup?.loading) this.startTicker();
@@ -252,9 +229,7 @@ export class StatusIndicatorComponent implements Component {
     this.stopTicker();
   }
 
-  invalidate(): void {
-    // 每次 render 都按当前时间计算耗时，无缓存需要失效。
-  }
+  invalidate(): void {}
 
   render(width: number): string[] {
     if (this.exitHintTimer !== undefined) return [theme.fg("warning", truncateToWidth("Ctrl+C 再按一次退出", width, "…"))];
@@ -316,7 +291,6 @@ export function statusMessage(status: TuiStatus, durationMs?: number, indicator 
   return "";
 }
 
-/** 将状态文案嵌入整行分割线，避免底部出现孤立的完成提示。 */
 export function statusDivider(message: string, width: number): string {
   const safeWidth = Math.max(1, Math.floor(width));
   const labelWidth = safeWidth - 3;
@@ -348,7 +322,6 @@ export function shortcutHints(status: TuiStatus): ShortcutHint[] {
   } else {
     hints.push({ key: "enter", description: "send" }, { key: "/", description: "commands" });
   }
-  // 越靠前越重要：窄终端从末尾开始丢弃提示。
   if (status !== "waiting_permission") hints.push({ key: "ctrl+o", description: "details" });
   hints.push(
     { key: "↑/↓", description: "history" },
@@ -370,13 +343,10 @@ export function visibleShortcutHints(hints: readonly ShortcutHint[], width: numb
   return visible;
 }
 
-/** 启动头部：产品名与版本、一行紧凑提示、工作区和引导语。 */
 export class WelcomeComponent implements Component {
   constructor(private readonly cwd: string, private readonly version: string | undefined) {}
 
-  invalidate(): void {
-    // 无缓存。
-  }
+  invalidate(): void {}
 
   render(width: number): string[] {
     const safeWidth = Math.max(1, Math.floor(width));

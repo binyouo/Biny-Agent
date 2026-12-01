@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { runtimeHostLaunchAgentPlist } from "../src/cli/commands/runtimeManagement.js";
 
-// launchd 的 KeepAlive 会在进程退出后立即重启它；被常驻托管的 Host 若仍按 ephemeral 空闲退出，就会循环重启。
 const plist = runtimeHostLaunchAgentPlist("com.biny.runtime.test", "/tmp/biny-daemon-workspace");
 assert.match(plist, /<key>KeepAlive<\/key><true\/>/u);
 const programArguments = [...(plist.match(/<key>ProgramArguments<\/key><array>(.*?)<\/array>/u)?.[1] ?? "")

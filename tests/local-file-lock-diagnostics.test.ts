@@ -1,4 +1,3 @@
-/** 文件锁异常只公开锁文件名和失败类别，便于定位跨进程竞态。 */
 import assert from "node:assert/strict";
 import { link, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import os from "node:os";

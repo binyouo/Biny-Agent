@@ -1,4 +1,3 @@
-/** 字面源码复制使用完整 helper 的惰性源码提取；系统剪贴板和 DOM 仅为 VM 内记录替身。 */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -34,7 +33,6 @@ assert.ok(optionSource === "undefined" || optionSource === "{ preserveNonBreakin
 type Sink = "modern" | "fallback" | "rejected-modern";
 interface Result { ok: boolean; modern: string[]; fallback: string[]; removed: number; }
 function copy(text: string, sink: Sink, sourceMode: boolean, fallbackOk = true): Result {
-  // Everything below lives inside a fresh bounded VM: no host browser objects or native callbacks.
   const context = vm.createContext({}, { codeGeneration: { strings: false, wasm: false }, microtaskMode: "afterEvaluate" });
   const setup = `"use strict";
     const modern = [], fallback = [];

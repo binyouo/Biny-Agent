@@ -1,4 +1,3 @@
-/** Plain-Node behavioral probe. Every application import is compiled artifact code. */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import { createRequire, register } from "node:module";
@@ -19,7 +18,6 @@ const root = path.resolve(argument("--artifact-root", process.cwd()));
 const modulePath = path.resolve(argument("--module", path.join(root, "dist/agent/codeMode.js")));
 const results = [];
 const temporary = await mkdtemp(path.join(os.tmpdir(), "biny-artifact-runtime-"));
-// Even the source checkout fixture must never read or create real user state.
 process.env.BINY_AGENT_DIR = path.join(temporary, "agent");
 process.env.HOME = path.join(temporary, "home");
 process.env.XDG_CONFIG_HOME = path.join(temporary, "config");
@@ -111,7 +109,6 @@ try {
     }
 
     await fixture("small CPU slices accumulate across legitimate host waits", async () => {
-      // 用连续短段的公开超时结果校准负载，覆盖热循环。
       const sliceCode = iterations => `let sum = 0; for (let i = 0; i < ${iterations}; i++) sum += i;`;
       const executionPolicy = { ...policy, timeoutMs: 800, maxCellDurationMs: 6_000 };
       let iterations = 10_000;

@@ -1,4 +1,3 @@
-/** 旧版真实 create/claimDue 投影：只验证显示顺序，不改写或执行旧任务。 */
 import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
@@ -12,9 +11,6 @@ interface LegacyFixture {
   cases: Array<{ name: string; pendingFires: PendingProjection[]; expectedAutomationIds: string[] }>;
 }
 
-// The fixture records e62a055 Host validation -> create -> claimDue output after
-// reopening through the supported schema 12-to-13 migration. Only random fire
-// IDs are relabeled; timestamps, status and source order are preserved.
 const fixture = JSON.parse(await readFile(new URL("./fixtures/legacy-pending-date-projection.json", import.meta.url), "utf8")) as LegacyFixture;
 
 async function query(pendingFires: PendingProjection[], tasks: { tasks: unknown[] } = { tasks: [] }) {
@@ -50,8 +46,6 @@ await test("legacy run display applies its cap after chronological ordering", as
   const examples = fixture.cases[0]!.pendingFires;
   const earlier = examples.find((fire) => fire.automationId === "earlier")!;
   const later = examples.find((fire) => fire.automationId === "later")!;
-  // Scale the captured projection shapes; these copies are display fixtures,
-  // not claims that new current-version discovery emits legacy timestamp forms.
   const pending = [...Array.from({ length: 100 }, (_, index) => ({ ...later, fireId: `later-${index}` })), earlier];
   const detail = await query(pending);
   assert.deepEqual(detail.runs.map((run) => run.id), [earlier.fireId, ...pending.slice(0, 99).map((fire) => fire.fireId)]);

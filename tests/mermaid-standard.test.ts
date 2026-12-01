@@ -1,4 +1,3 @@
-/** 标准图种用真实 Mermaid 装配；jsdom 几何接口只用于 SVG 契约，不代表视觉验收。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
@@ -9,7 +8,6 @@ test("标准渲染器的图种、文字、安全与临时节点生命周期", as
   for (const key of ["window", "document", "DOMParser", "XMLSerializer", "Element", "HTMLElement", "SVGElement", "Node", "CSSStyleSheet", "screen", "getComputedStyle"]) globals[key] = (dom.window as unknown as Record<string, unknown>)[key];
   Object.defineProperty(dom.window.SVGElement.prototype, "getBBox", { value(this: SVGElement) { return { x: 0, y: 0, width: Math.max(20, (this.textContent?.length ?? 0) * 8), height: 20 }; } });
   Object.defineProperty(dom.window.SVGElement.prototype, "getComputedTextLength", { value(this: SVGElement) { return Math.max(20, (this.textContent?.length ?? 0) * 8); } });
-  // Cytoscape 的布局使用真实 CPU 算法；画布边界不绘制像素，只提供文本测量与绘制接口。
   Object.defineProperty(dom.window.HTMLCanvasElement.prototype, "getContext", { configurable: true, value(this: HTMLCanvasElement) {
     return new Proxy({ canvas: this, measureText: (text: string) => ({ width: text.length * 8 }) }, { get(target, key) { return key in target ? target[key as keyof typeof target] : () => undefined; } });
   } });

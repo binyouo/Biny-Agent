@@ -1,4 +1,3 @@
-/** Electron 是可注入边界；验证标签隔离、导航限制和隐藏/关闭生命周期。 */
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { registerHooks } from "node:module";

@@ -1,4 +1,3 @@
-/** idle 恢复后的点击归属不能被之后的首次应用切换追溯覆盖。全部输入均为合成数据。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -134,7 +133,6 @@ createInterface({ input: process.stdin }).on('line', line => {
     } finally {
       try { await service.stop(); }
       finally {
-        // stop 支持再次 initialize，故不关闭宿主连接；fixture 退出时单独释放它。
         try { await (service as unknown as { store: { close(): Promise<void> } }).store.close(); }
         finally {
           try { await store.close(); }

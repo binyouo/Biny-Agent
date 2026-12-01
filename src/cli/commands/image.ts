@@ -1,9 +1,3 @@
-/**
- * `biny image` — 本地生图/改图 CLI。
- *
- * 模型选择权威在 `imageGen.model` 配置；未配置时按内置优先级自动挑选。
- * 图片内容发给指定服务商；生成结果写入独立的本地临时文件。
- */
 import { canonicalProviderType } from "../../ai/providerRules.js";
 import { promises as fs } from "node:fs";
 import { isIP } from "node:net";
@@ -39,7 +33,6 @@ export interface ImageCommandOptions {
   size?: string;
   reference?: string[];
   json?: boolean;
-  /** Internal route used only by the owner-only local selfie command. */
   localOnly?: boolean;
 }
 

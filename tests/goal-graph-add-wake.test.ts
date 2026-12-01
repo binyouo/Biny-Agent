@@ -1,4 +1,3 @@
-/** Add must preserve supervision without releasing failed dependencies or executing work. */
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { mkdir, mkdtemp, readdir, realpath, rm } from "node:fs/promises";
@@ -80,7 +79,6 @@ await test("add exposes attention while independent work stays ready for supervi
   assert.deepEqual(f.store.readyNodes(added.graphId).map((item) => item.nodeKey), ["C"]);
   assert.equal(f.store.claimIntent(added.graphId, node(added, "B").nodeId), undefined);
   assert.equal(f.store.supervisorCheckpoint(added), "needs_attention");
-  // GraphSupervisor.scan already delivers listed supervisor wakes before ready nodes.
   const wakes = f.store.listSupervisorWakes();
   assert.equal(wakes.length, 1);
   assert.equal(wakes[0]?.graphRevision, added.revision);

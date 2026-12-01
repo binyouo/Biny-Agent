@@ -1,4 +1,3 @@
-/** Missing edit targets must retain their filesystem error instead of a misleading text-match error. */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -71,7 +70,6 @@ for (const mode of ["replace", "hashline"] as const) {
   });
 }
 
-// Existing file mismatches remain edit errors; only create-capable operations accept a missing target.
 test("permission previews distinguish existing text mismatches from valid file creation", async () => {
   const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "biny-edit-preview-controls-"));
   try {

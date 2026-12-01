@@ -1,4 +1,3 @@
-/** Actual manager/store/communication; isolates only CommandRuntime's original snapshot callback. */
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { mkdtemp, mkdir, rm } from "node:fs/promises";

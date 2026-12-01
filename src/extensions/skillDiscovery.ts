@@ -1,9 +1,3 @@
-/**
- * 远程 Skill 仓库发现能力。
- *
- * 仓库扫描和 skills.sh 请求都在主进程执行；Renderer 只拿经过字段、URL 和大小限制的
- * 元数据。安装时重新解析 GitHub tree，并把技能目录原子写入 `~/.config/biny/skills`。
- */
 import { randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -225,7 +219,6 @@ export async function installDiscoveredSkill(options: {
   const { skill } = options;
   const repository: SkillRepository = { owner: skill.repoOwner, name: skill.repoName, branch: skill.repoBranch, enabled: true };
   assertRepository(repository);
-  // 已安装的仓库根技能将来源目录保存为 "."；文件路径仍使用严格的相对路径校验。
   if (skill.directory !== "." && !isSafeSkillPath(skill.directory)) throw new Error("Skill 目录路径无效。");
   options.signal?.throwIfAborted();
   const baseFetch = options.fetcher ?? getSharedProxyAwareFetch();
@@ -329,7 +322,6 @@ async function fetchRepositoryTreeWithFallback(repository: SkillRepository, fetc
       if (!isHttp404(error)) throw error;
     }
   }
-  // 常规分支全部 404：查仓库真实默认分支再试一次，覆盖默认分支非 main/master 的仓库。
   const defaultBranch = await fetchDefaultBranch(repository, fetcher);
   if (defaultBranch) {
     try {
@@ -352,7 +344,6 @@ async function fetchDefaultBranch(repository: SkillRepository, fetcher: typeof g
     const repositoryInfo = await fetchJson<{ default_branch?: unknown }>(fetcher, `${githubApiBase}/repos/${encodeURIComponent(repository.owner)}/${encodeURIComponent(repository.name)}`, maxMetadataBytes);
     return typeof repositoryInfo.default_branch === "string" && repositoryInfo.default_branch ? repositoryInfo.default_branch : undefined;
   } catch {
-    // 仓库信息读取失败不阻断既有错误上报。
     return undefined;
   }
 }
@@ -411,11 +402,8 @@ async function fetchBytes(fetcher: typeof globalThis.fetch, url: string, maxByte
 
 function cancelErrorResponseBody(response: Response): void {
   try {
-    // Best effort: a failed or pending cleanup must not replace or delay the HTTP error.
     void response.body?.cancel().catch(() => undefined);
-  } catch {
-    // Custom response implementations may throw synchronously during cancellation.
-  }
+  } catch {}
 }
 
 async function boundedResponseText(response: Response, maxBytes: number): Promise<string> {

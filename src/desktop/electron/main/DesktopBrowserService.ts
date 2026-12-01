@@ -1,17 +1,3 @@
-/**
- * 桌面端内嵌浏览器、隔离环境与 Cookie 管理。
- *
- * 默认环境沿用原有持久 partition，Cookie 会同步到共享 jar，供 `WebSearch` 和默认 `WebFetch`
- * 读取。自定义环境各用独立的持久 partition 保存登录态，不把 Cookie 写进共享 jar。
- *
- * 几个刻意的选择：
- * - 用隔离 partition 而不是默认 session：网页站点不能和应用自身的 session 混在一起；
- * - 保留既有默认 partition，让原来的浏览器登录态继续可用；
- * - 浏览器窗口不挂应用 preload：那座桥是给渲染层用的，网页拿到就等于拿到主进程能力；
- * - cookie 变化后延迟合并再落盘：一次登录会连着触发几十次 changed 事件，逐次写盘没有意义。
- *
- * 导入导出用 Cookie-Editor 的 JSON 格式，用户可以和浏览器扩展互相搬运登录态。
- */
 import { promises as fs } from "node:fs";
 import { randomBytes, randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
@@ -54,11 +40,9 @@ import { BrowserEnvironmentStore, browserPartitionForEnvironment, type BrowserEn
 
 const execFileAsync = promisify(execFile);
 
-/** 独立的持久 partition：登录态跨重启保留，且与应用自身 session 完全隔离。 */
 const browserPartition = "persist:biny-browser";
 const xiaohongshuPartition = "persist:biny-xiaohongshu";
 const homeUrl = "https://www.google.com";
-/** 一次登录会连续触发大量 cookie 变化，攒一下再落盘。 */
 const syncDebounceMs = 800;
 
 class BrowserInputNotDispatchedError extends Error {}
@@ -116,7 +100,6 @@ export class DesktopBrowserService {
       await this.startRelay();
       const extensionPath = await prepareBrowserExtension();
       if (regenerate) await this.relay!.disconnect();
-      // 密钥只经用户明确点击进入系统剪贴板，不发给 renderer 或模型。
       clipboard.writeText(this.relay!.pairingUrl());
       return { extensionPath };
     });
@@ -144,13 +127,11 @@ export class DesktopBrowserService {
   private readonly guardedPartitions = new Set<string>();
   private automationServer: net.Server | undefined;
   private automationCredentials: BrowserAutomationEndpoint | undefined;
-  /** 一个可见 BrowserWindow 对应一个上下文；来自不同 Runtime Host 的请求也必须在这里串行。 */
   private automationTail: Promise<void> = Promise.resolve();
   private readonly dialogWatchers = new Map<number, BrowserDialogWatcher>();
   private syncTimer: ReturnType<typeof setTimeout> | undefined;
   private syncTail = Promise.resolve();
   private cookieListenerAttached = false;
-  /** 仅在本进程真的使用过这个 session 后才在退出时覆盖 jar，避免覆盖 CLI 新导入的内容。 */
   private browserSessionManaged = false;
 
   constructor(
@@ -169,7 +150,6 @@ export class DesktopBrowserService {
 
   async createBrowserEnvironment(input: BrowserEnvironmentInput) {
     this.assertCookieMutationAllowed();
-    // Reserve and register ownership before the store can expose the new ID.
     const id = randomUUID();
     return await this.queueBrowserEnvironmentSave(id, async () => {
       const environment = await this.browserEnvironments.create(input, id);
@@ -311,7 +291,6 @@ export class DesktopBrowserService {
     await environmentSession.closeAllConnections();
   }
 
-  /** 网页由主进程创建，不注入应用 preload；隐藏标签不销毁页面，关窗时统一释放。 */
   attachDesktopWindow(host: BrowserWindow): void {
     if (this.desktopWindow === host) return;
     this.desktopWindow = host;
@@ -356,7 +335,6 @@ export class DesktopBrowserService {
       this.hideEmbeddedBrowser();
       if (targetPartition === browserPartition) this.attachCookieListener();
       const view = new WebContentsView({ webPreferences: { partition: targetPartition, contextIsolation: true, nodeIntegration: false, sandbox: true } });
-      // 未打开面板时也需要有效视口，否则 DOM 可读而命中检查始终失败。
       view.setBounds({ x: 0, y: 0, width: 1180, height: 820 });
       view.setVisible(false); host.contentView.addChildView(view);
       const id = randomUUID();
@@ -474,7 +452,6 @@ export class DesktopBrowserService {
   }
 
   private async captureInspectedElement(projectId: string, tab: EmbeddedTab, backendNodeId: number, sessionId?: string): Promise<void> {
-    // 取消、重新选取或同 URL 重载都会使旧结果失效。
     const inspection = tab.inspection;
     const contents = tab.view.webContents; const url = contents.getURL();
     const remote = await contents.debugger.sendCommand("DOM.resolveNode", { backendNodeId }, sessionId);
@@ -512,7 +489,6 @@ export class DesktopBrowserService {
     return `${String(page.title)}\n${url}\n\n${String(page.text)}`.slice(0, 4000);
   }
 
-  /** 主进程再次裁切到窗口范围，旧标签的迟到尺寸不能重新盖住新标签或其他项目。 */
   showEmbeddedBrowser(projectId: string, tabId: string, bounds?: DesktopBrowserBounds): void {
     if (!bounds) {
       if (this.shownBrowser?.projectId === projectId && this.shownBrowser.tabId === tabId) this.hideEmbeddedBrowser();
@@ -562,7 +538,6 @@ export class DesktopBrowserService {
     if (this.desktopWindow && !this.desktopWindow.isDestroyed()) this.desktopWindow.webContents.send(desktopIpc.browserState, this.browserSnapshot(projectId));
   }
 
-  /** 本地控制面在完成系统权限设置后才接纳连接，令牌仍由每次请求验证。 */
   async startAutomationServer(endpoint: string): Promise<BrowserAutomationEndpoint> {
     if (this.automationCredentials) return this.automationCredentials;
     endpoint = localIpcEndpoint(endpoint);
@@ -599,10 +574,6 @@ export class DesktopBrowserService {
     }
   }
 
-  /**
-   * 打开浏览器窗口并导航到目标地址；窗口已存在则复用（再开一个只会让登录态看起来分裂）。
-   * `url` 省略时打开首页。
-   */
   async open(url?: string, requiredEnvironment?: "default"): Promise<void> {
     await this.openPage(url, requiredEnvironment);
   }
@@ -646,7 +617,6 @@ export class DesktopBrowserService {
     });
     this.window = window;
     this.automationContents = window.webContents;
-    // 站内弹窗（OAuth 登录常用）留在同一个 partition 里开新窗口，否则登录流程会走不完。
     window.webContents.setWindowOpenHandler(({ url: requested }) => {
       if (!isHttpUrl(requested)) return { action: "deny" };
       return {
@@ -660,7 +630,6 @@ export class DesktopBrowserService {
     });
     window.on("closed", () => {
       this.window = undefined;
-      // 关窗时兜底同步一次：期间的 changed 事件可能还压在防抖窗口里没落盘。
       if (this.browserSessionManaged) void this.syncToJar().catch(() => undefined);
     });
     window.once("ready-to-show", () => window.show());
@@ -670,7 +639,6 @@ export class DesktopBrowserService {
     return window.webContents;
   }
 
-  /** 小红书凭据仅在主进程与系统剪贴板之间流动，不进入 renderer 快照。 */
   async exportXiaohongshuCookies(): Promise<DesktopCookieJarStatus> {
     this.assertCookieMutationAllowed();
     const cookies = (await session.fromPartition(xiaohongshuPartition).cookies.get({})).filter((cookie) => isXiaohongshuDomain(cookie.domain));
@@ -709,7 +677,6 @@ export class DesktopBrowserService {
   async openSettings(url: string, purpose: "google" | "xiaohongshu" | "webfetch"): Promise<void> {
     if (!isHttpUrl(url)) throw new Error("浏览器仅支持 HTTP 和 HTTPS 地址。");
     const partition = purpose === "xiaohongshu" ? xiaohongshuPartition : browserPartition;
-    // 登录页使用独立原生窗口，沿用当前窗口的尺寸和位置，网页加载后接管窗口标题。
     const bounds = (BrowserWindow.getFocusedWindow() ?? this.desktopWindow)?.getBounds();
     const title = purpose === "xiaohongshu" ? "小红书" : purpose === "google" ? "Google 搜索设置" : "WebFetch 浏览器";
     const window = new BrowserWindow({
@@ -730,7 +697,6 @@ export class DesktopBrowserService {
     return (await listBrowserProfiles()).map(({ id, appName, profileName, userName }) => ({ id, appName, profileName, userName }));
   }
 
-  /** 配置 ID 必须重新匹配主进程实际发现的路径，渲染层不得指定任意 SQLite 文件。 */
   async importProfile(profileId: string): Promise<{ imported: number; failed: number; appName: string }> {
     if (process.platform !== "darwin") throw new Error("浏览器配置导入目前仅支持 macOS。");
     const profile = (await listBrowserProfiles()).find((item) => item.id === profileId);
@@ -741,7 +707,7 @@ export class DesktopBrowserService {
       ["find-generic-password", "-w", "-s", profile.keychainService]
     ]) {
       try { secret = (await execFileAsync("security", args, { timeout: 15_000, maxBuffer: 4_096, windowsHide: true })).stdout.trim(); }
-      catch { /* 浏览器的钥匙串记录可能不带 account，继续尝试 service。 */ }
+      catch {}
       if (secret) break;
     }
     if (!secret) throw new Error(`无法读取 ${profile.appName} 的钥匙串凭据，请在 macOS 提示中授权后重试。`);
@@ -774,7 +740,6 @@ export class DesktopBrowserService {
     return { total: summary.total, domains: summary.domains.slice(0, 8), updatedAt: summary.updatedAt };
   }
 
-  /** 退出前先把内存里的最新登录态落盘，再销毁浏览器窗口。 */
   async dispose(): Promise<void> {
     for (const watcher of this.dialogWatchers.values()) watcher.close();
     await this.relayStarting?.catch(() => undefined);
@@ -850,8 +815,6 @@ export class DesktopBrowserService {
             if (contents.isDestroyed()) throw new Error("browser_preview_closed");
             const sessionId = typeof args.sessionId === "string" ? args.sessionId : undefined;
             let projectId = typeof args.projectId === "string" ? args.projectId : undefined;
-            // A session without an explicit project is resolved by the renderer.
-            // CLI requests without either identity may return to the source tab's project.
             if (projectId === undefined && sessionId === undefined) {
               for (const [id, group] of this.embeddedProjects) {
                 if ([...group.tabs.values()].some(tab => tab.view.webContents === contents)) { projectId = id; break; }
@@ -875,7 +838,6 @@ export class DesktopBrowserService {
     return run;
   }
 
-  /** 网页任务拥有独立页面；关闭侧栏时走隐藏窗口，避免改写用户当前标签。 */
   private async readWebPage(args: Record<string, unknown>, signal: AbortSignal): Promise<unknown> {
     const target = new URL(readString(args.url, "url"));
     const allowPrivateNetwork = args.allowPrivateNetwork === true;
@@ -945,7 +907,6 @@ export class DesktopBrowserService {
               const dates = [...document.querySelectorAll('time[datetime], relative-time[datetime]')].slice(0, 20).map(node => ({ datetime: node.getAttribute('datetime').slice(0, 120), context: (node.parentElement?.innerText || '').trim().slice(0, 200) }));
               return { ready, text: text.slice(0, ${maxCharacters}), dates, truncated: text.length > ${maxCharacters}, url: location.href, title: document.title.slice(0, 4096) };
             })()`, controller.signal, page) as { ready: boolean; text: string; dates: Array<{ datetime: string; context: string }>; truncated: boolean; url: string; title: string };
-            // 连续两次内容一致后返回，减少短暂空壳和分段渲染引发的额外读取。
             if (snapshot.ready && snapshot.text === previousText) {
               await assertFetchableUrl(new URL(snapshot.url), { allowPrivateNetwork, resolveHostname: this.resolveWebHostname });
               if (status >= 400) throw new Error(`网页返回 HTTP ${status}。`);
@@ -958,7 +919,6 @@ export class DesktopBrowserService {
         await page.loadURL(target.href);
         type WebReadPollResult = { ready: false } | { ready: true; html: string; body: string; finalUrl: string; title: string; contentType: string; truncatedAtByteLimit: boolean; googleChallenge?: boolean };
         let result: WebReadPollResult;
-        // 搜索站点在导航完成后异步渲染；以 DOM 条件完成，超时有硬上限。
         do {
           controller.signal.throwIfAborted();
           result = await page.executeJavaScript(`(() => {
@@ -992,7 +952,6 @@ export class DesktopBrowserService {
         if (!contents.isDestroyed()) contents.stop();
       }
       if (window && !window.isDestroyed()) window.destroy();
-      // 成功的可见标签保留供用户查看；失败或取消的任务页释放，避免继续发起请求。
       if (!completed && projectId && tabId && this.embeddedProjects.get(projectId)?.tabs.has(tabId)) this.browserAction(projectId, { type: "close", tabId });
     }
   }
@@ -1017,7 +976,6 @@ export class DesktopBrowserService {
       const owned = typeof args.sessionId === "string" ? [...(group?.tabs.values() ?? [])].find(tab => tab.agentSessionId === args.sessionId) : undefined;
       const environment = parsed.environment ?? owned?.state.environmentId ?? group?.tabs.get(group.activeId ?? "")?.state.environmentId ?? "default";
       const readSignal = signal ?? new AbortController().signal;
-      // 每页自行捕获错误并清理；批次取消也等全部 finally 完成后才释放队列。
       const pages = await Promise.all(parsed.urls.map(async url => {
         try {
           return await this.readWebPage({ url, environment, maxCharacters: parsed.maxCharacters, engine: "browser" }, readSignal) as { url: string; title: string; text: string; dates: Array<{ datetime: string; context: string }>; truncated: boolean };
@@ -1108,8 +1066,6 @@ export class DesktopBrowserService {
       } else {
         contents = await this.openInEnvironmentWindow(url, environment.id, observe, signal);
       }
-      // Selection may change through UI IPC while loadURL is pending. Report
-      // the page we actually navigated without restoring an older selection.
       onAction?.(contents);
       if (!observe) return await this.pageState(contents);
       const navigation = { url: contents.getURL(), title: contents.getTitle() };
@@ -1534,8 +1490,6 @@ export class DesktopBrowserService {
   }
 
   private async press(selector: string | undefined, key: string, signal?: AbortSignal, contents?: WebContents, onAction?: BrowserActionTarget): Promise<unknown> {
-    // UI tab selection is independent of automationTail. Keep this action on its
-    // original page without restoring selection over a newer user choice.
     const owner = contents ?? await this.ensureContents();
     if (selector) {
       await this.pageOperation("reveal", { selector }, signal, owner);
@@ -1563,7 +1517,6 @@ export class DesktopBrowserService {
     try {
       return await this.evaluate(`(${browserPageOperation.toString()})(${JSON.stringify(operation)},${JSON.stringify(args)})`, signal, contents, onAction);
     } catch (error) {
-      // 这些步骤只定位、检查或准备焦点；真正输入由后续 Input 命令派发。
       if (["reveal", "wait", "click", "fill", "type", "press", "locator_target", "dom_target"].includes(operation)) {
         throw new BrowserInputNotDispatchedError(error instanceof Error ? error.message : String(error), { cause: error });
       }
@@ -1669,10 +1622,6 @@ export class DesktopBrowserService {
     return cookies.map(toStoredCookie);
   }
 
-  /**
-   * 监听 cookie 变化，防抖后把整份 session cookie 覆盖写进 jar。
-   * 只在首次打开浏览器时挂载，避免重复注册监听器。
-   */
   private attachCookieListener(): void {
     if (this.cookieListenerAttached) return;
     this.cookieListenerAttached = true;
@@ -1690,14 +1639,11 @@ export class DesktopBrowserService {
     }, syncDebounceMs);
   }
 
-  /** 覆盖写 jar。串行化是因为防抖兜底和关窗兜底可能同时触发，并发写会互相截断。 */
   private async syncToJar(): Promise<void> {
     const run = this.syncTail.then(async () => {
       try {
         this.assertCookieMutationAllowed();
       } catch {
-        // 浏览器 session 可以继续登录，但共享 jar 必须保持本次 Agent 回合开始时的版本；
-        // 等所有项目空闲后再同步最新整份 cookie，避免落下部分登录态。
         this.scheduleSyncToJar();
         return;
       }
@@ -1723,17 +1669,12 @@ function toStoredCookie(cookie: Cookie): StoredCookie {
   };
 }
 
-/**
- * 还原成 `cookies.set` 需要的形状。它要的是 URL 而不是 domain，所以按 domain 反推一个：
- * 前导点表示包含子域名，去掉点即可；secure 决定用 https 还是 http。
- */
 function toCookiesSetDetails(cookie: StoredCookie): CookiesSetDetails {
   const host = cookie.domain.replace(/^\./, "");
   return {
     url: `${cookie.secure ? "https" : "http"}://${host}${cookie.path}`,
     name: cookie.name,
     value: cookie.value,
-    // hostOnly 的 cookie 不能带 domain，否则 Electron 会把它变成包含子域名的形式。
     domain: cookie.hostOnly ? undefined : cookie.domain,
     path: cookie.path,
     secure: cookie.secure,

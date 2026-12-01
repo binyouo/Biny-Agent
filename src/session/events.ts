@@ -1,10 +1,4 @@
 import { toolOptimizationSchema } from "./toolOptimization.js";
-/**
- * Session 事件读取模块。
- *
- * Session 文件是一行一个 JSON 事件。这里负责把 JSONL 解析成事件数组，并从中提取首条用户消息、
- * 最后一条 assistant 消息、事件数量和时间信息，供 `sessions` 列表与历史恢复界面使用。
- */
 import { constants, promises as fs, type Stats } from "node:fs";
 import { createHash } from "node:crypto";
 import type { FileHandle } from "node:fs/promises";
@@ -292,11 +286,9 @@ async function readValidatedSessionBytes(filePath: string): Promise<Buffer> {
   }
 }
 
-/** Complete validated snapshots are shared; consumers must not mutate their events. */
 export async function readSessionEvents(filePath: string): Promise<SessionEvent[]> {
   const handle = await fs.open(filePath, constants.O_RDONLY | noFollowFlag());
   try {
-    // Always validate the descriptor/path binding, including on zero-byte cache hits.
     for (let attempt = 0; attempt < 3; attempt += 1) {
       const before = sessionFileFingerprint(await assertStandaloneSessionBinding(filePath, handle));
       assertSessionFileSize(before.size, filePath);
@@ -308,7 +300,6 @@ export async function readSessionEvents(filePath: string): Promise<SessionEvent[
         if (sameSessionFingerprint(before, after)) return cached;
         continue;
       }
-      // 大文件不再同时保留整块字节、UTF-8 原文和解析缓存的原文副本。
       if (before.size > 16 * 1024 * 1024) {
         const events = await readCompleteSessionEvents(handle, before.size);
         const after = sessionFileFingerprint(await assertStandaloneSessionBinding(filePath, handle));
@@ -320,9 +311,6 @@ export async function readSessionEvents(filePath: string): Promise<SessionEvent[
       const after = sessionFileFingerprint(await assertStandaloneSessionBinding(filePath, handle));
       if (!sameSessionFingerprint(before, after) || bytes.length !== after.size) continue;
       const source = previous?.source;
-      // Size growth is not proof of append-only: an external writer may rewrite the
-      // prefix and append in one operation. Verify every old byte before reusing it.
-      // This deliberately saves JSON/Zod work, not prefix I/O, on changed files.
       const appended = previous !== undefined && source !== undefined
         && source.bytes.at(-1) === 0x0a
         && previous.fingerprint.dev === after.dev && previous.fingerprint.ino === after.ino
@@ -348,7 +336,6 @@ function countNewlines(bytes: Buffer, offset: number): number {
   return count;
 }
 
-/** 返回完整源文件及已投影前缀的摘要，供修复路径证明旧事实没有被改写。 */
 export async function readSessionEventsForBackfill(
   filePath: string,
   previousBytes: number
@@ -362,8 +349,6 @@ export async function readSessionEventsForBackfill(
     byteLength: bytes.length,
     contentHash: createHash("sha256").update(bytes).digest("hex"),
     prefixHash: prefix === undefined ? undefined : createHash("sha256").update(prefix).digest("hex"),
-    // Recovery copies need the physical event boundary as well as a byte proof.
-    // Preserve arbitrary-byte prefix hashing for existing backfill callers.
     prefixEventCount: prefix === undefined || previousBytes > 0 && prefix.at(-1) !== 0x0a ? undefined
       : previousBytes === bytes.length ? events.length : parseSessionEvents(prefix.toString("utf8")).length
   };
@@ -406,7 +391,6 @@ async function* validatedHistoryEvents(handle: FileHandle, size: number): AsyncG
   }
 }
 
-/** 只读取一个 session 的摘要，供打开会话和 catalog 缺失时的按需修复使用。 */
 export async function readSessionSummary(
   workspaceRoot: string,
   session: string | undefined
@@ -424,14 +408,11 @@ async function readSessionSummarySnapshot(
     if (entry && sameSessionFingerprint(entry.fingerprint, fingerprint)) {
       return { summary: entry.summary === undefined ? undefined : structuredClone(entry.summary) };
     }
-    // 完整读取已验证过同一文件快照时，复用事件投影摘要，避免再次读盘和逐行解析。
-    // 指纹不匹配时不调用 lookup，保留完整解析缓存供后续追加前缀校验使用。
     const previous = previousSessionParse(filePath);
     if (!previous || !sameSessionFingerprint(previous.fingerprint, fingerprint)) return undefined;
     const events = lookupSessionEvents(filePath, fingerprint);
     return events === undefined ? undefined : { summary: structuredClone(summarizeSessionEvents(path.basename(filePath), events, stat)) };
   }, async (handle, filePath, stat) => {
-    // 列表只保留摘要所需的消息，不累积图片和工具结果。
     let firstUser: SessionEvent | undefined;
     let lastAssistant: SessionEvent | undefined;
     let lastTurnStatus: SessionTurnStatusEvent | undefined;
@@ -457,7 +438,6 @@ async function readSessionSummarySnapshot(
   const previous = summaryCache.get(result.filePath);
   if (previous) summaryCacheBytes -= previous.weight;
   summaryCache.delete(result.filePath);
-  // 单条摘要超过总预算时不入缓存，避免先淘汰所有健康摘要、再淘汰自身。
   if (weight > maxSummaryCacheBytes) return { summary, fingerprint };
   summaryCache.set(result.filePath, { fingerprint, summary: structuredClone(summary), weight });
   summaryCacheBytes += weight;
@@ -470,7 +450,6 @@ async function readSessionSummarySnapshot(
   return { summary, fingerprint };
 }
 
-// 摘要独立缓存，列表扫描不占用恢复路径的完整事件缓存。容量与字节数同时有界。
 const summaryCache = new Map<string, { fingerprint: SessionFileFingerprint; summary: SessionSummary | undefined; weight: number }>();
 let summaryCacheBytes = 0;
 
@@ -507,16 +486,11 @@ export function summarizeSessionEvents(
 }
 
 export interface ParseSessionEventsOptions {
-  /**
-   * `reject`（默认）超限即抛错，用于校验和写入路径。
-   * `truncate` 保留最近的事件，用于"至少要能打开这条会话"的读取路径。
-   */
   overflow?: "reject" | "truncate";
 }
 
 export interface ParsedSessionEvents {
   events: SessionEvent[];
-  /** 事件数超过上限、头部事件被丢弃时为 true；只在 overflow: "truncate" 下可能发生。 */
   truncated: boolean;
 }
 
@@ -524,7 +498,6 @@ export function parseSessionEvents(raw: string, options: ParseSessionEventsOptio
   return parseSessionEventsDetailed(raw, options).events;
 }
 
-/** 与 parseSessionEvents 相同，但额外暴露是否发生了事件数截断，供读取路径如实上报。 */
 export function parseSessionEventsDetailed(raw: string, options: ParseSessionEventsOptions = {}): ParsedSessionEvents {
   return parseSessionEventsWithPrefix(raw, options, [], 0);
 }
@@ -571,7 +544,6 @@ function parseSessionEventsWithPrefix(
       if (overflow === "reject") {
         throw new Error(`Session cannot contain more than ${String(maxSessionEvents)} events.`);
       }
-      // 保留最近的事件：恢复会话时有用的是尾部，不是开头。
       truncated = true;
     }
     const event = validateSessionEvent(parsed, lineNumber);
@@ -593,8 +565,6 @@ export async function listSessionSummaries(workspaceRoot: string, includeHeartbe
   projection?: SessionSummaryProjection): Promise<SessionSummary[]> {
   const files = (await listSessionFileSnapshots(workspaceRoot))
     .filter(({ fileName }) => includeHeartbeat || !isHeartbeatSessionId(sessionIdFromFile(fileName)));
-  // Bound reads so a large history does not create an unbounded file-descriptor
-  // burst. A corrupt JSONL file is isolated from the rest of the session list.
   const summaries: Array<SessionSummary | undefined> = new Array(files.length);
   let nextIndex = 0;
   const workers = Array.from({ length: Math.min(sessionListReadConcurrency, files.length) }, async () => {
@@ -615,10 +585,7 @@ export async function listSessionSummaries(workspaceRoot: string, includeHeartbe
         const current = await readSessionSummarySnapshot(workspaceRoot, fileName);
         summaries[index] = current.summary;
         projection?.put(fileName, current);
-      } catch {
-        // Opening a corrupt session directly still reports the precise error;
-        // listing healthy sessions remains available for recovery.
-      }
+      } catch {}
     }
   });
   await Promise.all(workers);

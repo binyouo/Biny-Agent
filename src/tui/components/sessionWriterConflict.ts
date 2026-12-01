@@ -1,9 +1,3 @@
-/**
- * Session writer 冲突提示。
- *
- * 组件只负责把冲突状态和 Retry 键位画出来；取得 writer、读取历史和重试流程仍由
- * `BinyTui`/runtime 负责，避免展示层直接触碰 session 文件。
- */
 import { matchesKey, truncateToWidth, type Component } from "@earendil-works/pi-tui";
 import { theme } from "../theme/index.js";
 import type { SessionWriterConflictInfo } from "../../runtime/SessionLease.js";
@@ -27,9 +21,7 @@ export class SessionWriterConflictComponent implements Component {
     this.retrying = retrying;
   }
 
-  invalidate(): void {
-    // 每次 render 都按终端宽度截断，无缓存需要失效。
-  }
+  invalidate(): void {}
 
   handleInput(data: string): void {
     if (this.retrying) return;

@@ -322,7 +322,6 @@ async function testAbortedStartCleansProcess(workspaceRoot: string, serverScript
     pending = service.start({
       command: nodeCommand(serverScript, port),
       signal: controller.signal,
-      // The fixture returns 200: keep startup pending until this test cancels it.
       readiness: { type: "http", url: `http://127.0.0.1:${String(port)}/health`, expectedStatus: 204, timeoutMs: 10_000, intervalMs: 25 }
     });
     void pending.then(() => { settled = true; }, () => { settled = true; });
@@ -336,7 +335,6 @@ async function testAbortedStartCleansProcess(workspaceRoot: string, serverScript
     assert.equal(settled, false, "startup must still be pending at cancellation");
     controller.abort(reason);
     await assert.rejects(pending, (error: unknown) => error === reason);
-    // A post-spawn cancellation must retain ownership and actively stop the process.
     const [retained] = await service.list();
     assert.ok(retained);
     assert.equal(retained.processId, record.processId);

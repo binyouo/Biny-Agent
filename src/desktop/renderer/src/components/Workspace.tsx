@@ -1,9 +1,3 @@
-/**
- * Desktop 主工作区。
- *
- * 新建页使用紧凑的单框布局；已有会话继续沿用 Biny 的时间线、
- * 权限和文件检查器回调。页面层只负责把这些能力放到正确的视觉区域。
- */
 import { ProjectSuggestionBanner } from "../threadBrief/ProjectSuggestionBanner.js";
 import type { PermissionResult } from "../../../../permission/PermissionManager.js";
 import { useCallback, useMemo, useState } from "react";
@@ -31,7 +25,6 @@ import { ActivitySuggestions } from "./workspace/ActivitySuggestions.js";
 import { ChatHero } from "./workspace/ChatHero.js";
 import { useChatStartTransition } from "./workspace/useChatStartTransition.js";
 
-/** 发送消息的临时投影；真实消息或队列接管后由 App 清掉。 */
 export interface PendingPrompt {
   id: string;
   projectId: string;
@@ -65,13 +58,10 @@ interface WorkspaceProps {
   compactionState?: CompactionCommandState;
   onDismissCompaction?(): void;
   onRetryCompaction?(): void;
-  /** Runtime snapshot 里当前会话的活动 run；时间线用它兜底丢了 run.started 的 live 回合。 */
   runtimeActiveRunId?: string;
-  /** 当前会话的 Recipe 提示卡；固定在输入框上方，不随消息流滚走。 */
   recipeNotices?: RecipeNotice[];
   onDismissRecipe?(notice: RecipeNotice): void;
   onExtractRecipe?(notice: RecipeNotice): void;
-  /** 技能提取（自进化）进度卡；与 Recipe 卡同区域，run.started 后由事件桥清除。 */
   skillExtraction?: SkillExtractionCardState;
   onDismissSkillExtraction?(): void;
   onOpenExternal(url: string): void;
@@ -83,13 +73,9 @@ interface WorkspaceProps {
   onSwitchVersion(messageId: string, direction: "prev" | "next"): Promise<void>;
   onRetryRuntime(): Promise<void>;
   writerConflict?: DesktopSessionWriterConflict;
-  /** 会话体量接近持久化上限时的预警信息；未接近时缺省。 */
   sessionLimits?: DesktopSessionLimits;
-  /** 点「编辑」用户消息：文本回填到底部输入框。 */
   onEditRequest(turn: TimelineTurn): void;
-  /** 进行中的编辑重写投影；提交与清除都由 App 负责。 */
   editInFlight?: { turnId: string; user: string; userMessageIndex?: number };
-  /** 当前要展示的生成错误文本（由实时失败事件驱动）；空值 = 不展示。 */
   generationError?: string;
   recovery?: DesktopSessionDocument["recovery"];
   onResumeInterrupted?(): Promise<void>;
@@ -99,18 +85,13 @@ interface WorkspaceProps {
   onRuntimeError(error: unknown): void;
   onRuntimeMutation(operation: DesktopRuntimeMutation, payload: Record<string, unknown>): Promise<void>;
   onRuntimeRefresh(): Promise<void>;
-  /** 顶栏居中的项目/分支/工作树元信息（含菜单），由 App 装配；无项目时缺省。 */
   workspaceContext?: React.ReactNode;
-  /** 右侧收起态的工具入口。 */
   inspectorRail?: React.ReactNode;
-  /** 发送消息的临时投影；真实事件到达后由 App 清掉。 */
   pendingPrompt?: PendingPrompt;
   skillDescriptions?: ReadonlyMap<string, string>;
   skillLabels?: ReadonlyMap<string, string>;
-  /** 顶部自动化入口（搜索与新建任务在侧栏 chrome）。 */
   onOpenRuntime(): void;
   onSendActivitySuggestion?(text: string): Promise<void>;
-  /** 顶层新建会话：展示欢迎 hero（而不是裸的空态提示行）。 */
   heroStart?: boolean;
   children?: React.ReactNode;
 }
@@ -185,7 +166,6 @@ export function Workspace({
   const streaming = running || visiblePendingPrompt !== undefined || turns.some((turn) => turn.status === "running" || turn.status === "waiting_permission");
   const lastTurn = turns.at(-1);
   const displayedGenerationError = generationError ? generationErrorWithToolCause(generationError, lastTurn) : undefined;
-  // 上限预警按会话 dismiss：换会话要重新提示，同会话点掉后不再打扰。
   const [limitBannerDismissedFor, setLimitBannerDismissedFor] = useState<string>();
   const showLimitBanner = Boolean(sessionLimits?.nearSizeLimit && sessionId && limitBannerDismissedFor !== sessionId);
   const hasConversation = (turns.length > 0 || streaming || compacting) && Boolean(projectId);
@@ -201,8 +181,6 @@ export function Workspace({
         {runtimePanelOpen ? null : inspectorRail}
         <header className="biny-chat-toolbar">
           <div className="biny-chat-drag-region">
-            {/* 居中元信息落在顶部软边缘的满强度区内，不画底色或描边，与虚化层融为一体。
-              会话名只在侧栏非展开态补出，展开时由侧栏选中行承担。 */}
             {sessionTitle || workspaceContext ? (
               <div className="biny-chat-meta">
                 {sessionTitle ? <div className="biny-chat-title" title={sessionTitle}>{sessionTitle}</div> : null}

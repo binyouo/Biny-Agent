@@ -1,4 +1,3 @@
-/** Cancellation stops history work at I/O/transaction boundaries without narrowing its global scope. */
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import { syncBuiltinESMExports } from "node:module";

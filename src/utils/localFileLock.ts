@@ -1,4 +1,3 @@
-/** 本地文件写入的跨进程互斥：独立内核锁覆盖 owner 判定、发布、业务操作和释放。 */
 import { randomBytes } from "node:crypto";
 import { closeSync, constants, lstatSync, openSync, promises as fs, realpathSync, type Stats } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
@@ -27,14 +26,11 @@ interface OwnerRecord {
   authority?: unknown;
 }
 
-// Only acquisition may discard this observation and retry. Publication and
-// release still treat a missing/replaced marker as a binding failure.
 class OwnerMarkerChangedError extends Error {
   constructor() { super("Local file lock changed during access."); }
 }
 
 export interface LocalFileWriteLockOptions {
-  /** Compatibility window for legacy markers that publish neither a PID nor an authority. */
   unownedLegacyMarkerGraceMs?: number;
 }
 
@@ -66,8 +62,6 @@ export async function withLocalFileWriteLock<T>(root: string, lockFileName: stri
         await waitForLock(deadline);
       }
     }
-    // Keep pid/nonce readable by old binaries. Their fully published live markers
-    // remain protected, but the full race guarantee requires all writers upgraded.
     await handle.writeFile(`${JSON.stringify({ pid: process.pid, nonce, authority: authority.identity })}\n`, "utf8");
     await handle.chmod(0o600);
     await handle.sync();
@@ -83,9 +77,6 @@ export async function withLocalFileWriteLock<T>(root: string, lockFileName: stri
       await fs.unlink(lockPath);
     }
   } finally {
-    // Also runs when publication/binding validation fails before operation starts.
-    // Closing the marker is safe; never open/close the SQLite inode through an
-    // unrelated fd while it is locked (POSIX close can release process locks).
     await handle?.close().catch(() => undefined);
     authority.close();
   }
@@ -93,8 +84,6 @@ export async function withLocalFileWriteLock<T>(root: string, lockFileName: stri
 
 async function waitForLock(deadline: number): Promise<void> {
   if (Date.now() >= deadline) throw new Error("Timed out waiting for the local file write lock.");
-  // A synchronous SQLite busy_timeout could deadlock two callers in this process.
-  // Retry after yielding so the owner can finish its operation and release.
   await new Promise<void>((resolve) => setTimeout(resolve, lockPollMs));
 }
 
@@ -108,8 +97,6 @@ async function tryAcquireAuthority(lockPath: string, directoryIdentity: FileIden
   };
   assertDirectory();
   try {
-    // This permanent zero-byte inode is the lock authority, never its JSON marker.
-    // Never unlink/replace it, including on release, timeout, or crash recovery.
     const descriptor = openSync(databasePath, constants.O_CREAT | constants.O_EXCL | constants.O_RDWR | noFollowFlag(), 0o600);
     closeSync(descriptor);
   } catch (error) {
@@ -143,9 +130,6 @@ async function tryAcquireAuthority(lockPath: string, directoryIdentity: FileIden
   const database = new DatabaseSync(databasePath, { timeout: 0 });
   try {
     assertBinding();
-    // A dedicated, empty SQLite database per lock, with no data writes or side
-    // files. Its write transaction is only a kernel-released election gate; this
-    // does not hold any config/activity/business database transaction open.
     database.exec("PRAGMA journal_mode = MEMORY; BEGIN IMMEDIATE");
     assertBinding();
   } catch (error) {
@@ -191,9 +175,6 @@ async function removeDeadOwnerLock(lockPath: string, authority: LockAuthority, l
   } catch (error) {
     if (isNotFound(error)) return true;
     if (error instanceof OwnerMarkerChangedError) {
-      // Legacy owners do not hold the kernel gate and can remove their marker
-      // while it is being read. Never reclaim from that stale observation or
-      // trust a replacement's contents; re-open it on the next bounded poll.
       authority.assertBinding();
       return false;
     }
@@ -201,19 +182,13 @@ async function removeDeadOwnerLock(lockPath: string, authority: LockAuthority, l
   }
   const ownerAuthority = parseIdentity(owner?.authority);
   if (owner?.authority !== undefined && (!ownerAuthority || !sameIdentity(ownerAuthority, authority.identity))) {
-    // 重启或重新挂载后设备号可能变化；仅在旧 owner 已确认退出时恢复遗留标记。
     if (!ownerAuthority || !Number.isSafeInteger(owner.pid) || Number(owner.pid) <= 0 || processIsAlive(Number(owner.pid))) {
       throw new Error("Local file lock authority changed; refusing to reclaim the owner marker.");
     }
   }
   if (!ownerAuthority && Number.isSafeInteger(owner?.pid) && Number(owner?.pid) > 0 && processIsAlive(Number(owner?.pid))) return false;
-  // Some older callers published empty markers without a kernel gate. Respect
-  // their original freshness window before reclaiming an otherwise unowned marker.
-  // This policy is opt-in; it cannot protect legacy writers beyond that window.
   const hasOwnerPid = Number.isSafeInteger(owner?.pid) && Number(owner?.pid) > 0;
   if (legacyGraceMs > 0 && !ownerAuthority && !hasOwnerPid && Date.now() - initial.mtimeMs <= legacyGraceMs) return false;
-  // The unchanged kernel gate proves a gated or partially published owner no
-  // longer holds this lock. Do not rely on its PID, which may have been reused.
   const current = await safeLockStat(lockPath);
   if (!current || !sameIdentity(initial, current)) return false;
   authority.assertBinding();
@@ -254,7 +229,6 @@ function parseIdentity(value: unknown): FileIdentity | undefined {
 async function safeLockStat(lockPath: string): Promise<Stats | undefined> {
   try {
     const stat = await fs.lstat(lockPath);
-    // 旧 owner 可在内核完成路径查找后 unlink；零链接的普通文件等同于已消失。
     if (stat.isFile() && stat.nlink === 0) return undefined;
     const reason = stat.isSymbolicLink() ? "symbolic link"
       : !stat.isFile() ? "not a regular file"
@@ -275,16 +249,11 @@ async function assertLockBinding(
 ): Promise<Pick<Stats, "dev" | "ino">> {
   const descriptor = await handle.stat();
   const target = await safeLockStat(lockPath);
-  // Reject unsafe descriptors and target paths before classifying normal
-  // unlink/replacement as turnover. In particular, extra hardlinks and symlinks
-  // must never become retryable merely because the inode binding also changed.
   if (!descriptor.isFile() || (descriptor.nlink !== 0 && descriptor.nlink !== 1)) {
     throw new Error("Local file lock changed during access.");
   }
   if (expected && !sameIdentity(expected, descriptor)) throw new Error("Local file lock changed during access.");
   if (!target || descriptor.nlink === 0 || !sameIdentity(descriptor, target)) {
-    // The first fstat can predate the path change. Check the still-open inode
-    // again so newly added hardlinks cannot be hidden by removing its old name.
     const current = await handle.stat();
     if ((current.nlink !== 0 && current.nlink !== 1) || !sameIdentity(descriptor, current)) {
       throw new Error("Local file lock changed during access.");

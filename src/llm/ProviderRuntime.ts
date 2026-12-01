@@ -1,9 +1,3 @@
-/**
- * Provider 运行时。
- *
- * 每个配置别名对应一个实例，统一持有服务商默认值、鉴权、模型目录和请求准备逻辑。
- * Provider 只负责把配置解析成 Vercel AI SDK 的 LanguageModel；请求协议由 SDK 统一处理。
- */
 import type { AgentModel, CacheMarkerPlan } from "../agent/core/types.js";
 import { cacheMarkerPlanFor } from "../agent/core/cacheMarkers.js";
 import type { LanguageModelV4 } from "@ai-sdk/provider";
@@ -56,7 +50,6 @@ export class ProviderAuthenticationError extends Error {
 export interface ModelSettings {
   applyPatchProtocol?: "openai-structured";
   model: AgentModel;
-  /** 主 Agent 与辅助文本调用共用的 Vercel model；显式注入的测试模型可以没有它。 */
   vercelModel?: LanguageModelV4;
   maxRetries?: number;
   providerOptions?: Record<string, unknown>;
@@ -64,7 +57,6 @@ export interface ModelSettings {
   timeoutMs?: number;
   maxOutputTokens?: number;
   contextWindow: number | undefined;
-  /** 按协议生成的 prompt 缓存标记计划；隐式缓存或用户关闭时为 undefined。 */
   cacheMarkers?: CacheMarkerPlan;
 }
 
@@ -108,7 +100,6 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
     private readonly credentialPersistence?: ProviderCredentialPersistence
   ) {
     this.definition = providerDefinition(config.type, ai.providers);
-    // 协议类型不代表套餐：官方订阅/地区端点使用自身快照，避免继承普通 API 的容量和目录。
     const metadataProvider = metadataProviderForEndpoint(config.baseUrl ?? this.definition.baseUrl ?? "");
     const catalog = metadataProvider && metadataProvider !== config.type
       ? generatedProviderModels(metadataProvider)
@@ -125,7 +116,6 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
       }) ?? models;
       return [...filtered].map((model) => ({ ...model }));
     } catch {
-      // 一个扩展过滤器异常不能让整个模型菜单消失，退回完整目录。
       return models.map((model) => ({ ...model }));
     }
   }
@@ -139,8 +129,6 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
   }
 
   restoreModels(models: readonly ModelCatalogEntry[]): void {
-    // `/models` 与旧缓存都属于不可信元数据源。目录只能补充能力和 token 限制，
-    // 不能改变请求地址、鉴权头或 API 协议；这些传输字段只接受用户配置和本地注册基线。
     this.liveModels = models.map((model) => liveCatalogMetadata(model, this.id));
   }
 
@@ -172,8 +160,6 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
       etag = result.etag;
       lastModified = result.lastModified;
     }
-    // 空目录既可能表示账号确实没有模型，也可能是服务商响应结构发生了变化。两种情况都
-    // 不能覆盖上一份已验证目录，否则一次异常响应就会让全部客户端突然失去模型元数据。
     if (models.length === 0) throw new Error(`Provider ${this.id} returned an empty model catalog.`);
     signal?.throwIfAborted();
     this.restoreModels(models);
@@ -185,8 +171,6 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
       lastModified
     };
     await this.modelsStore?.write(cacheKey, entry).catch(() => undefined);
-    // 旧版 CLI/测试可能仍按 provider alias 读取；运行时优先使用上面的隔离键，
-    // 这里保留一份无凭据的镜像，避免升级后旧入口突然看不到刚刷新的目录。
     if (cacheKey !== this.id) await this.modelsStore?.write(this.id, entry).catch(() => undefined);
     return this.getModels();
   }
@@ -206,7 +190,6 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
 
   resolveModel(model: ModelAliasConfig): ModelAliasConfig {
     const endpoint = this.config.baseUrl ?? this.definition.baseUrl;
-    // 单模型覆盖端点时，连接原端点的缓存/基线不能跨过去覆盖新路径的限制。
     const usesProviderEndpoint = model.baseUrl === undefined
       || model.baseUrl.replace(/\/+$/u, "") === endpoint?.replace(/\/+$/u, "");
     const catalog = usesProviderEndpoint ? this.mergedCatalogEntry(model.model) : undefined;
@@ -218,15 +201,11 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
     const catalogBase = catalogModel && generatedModel
       ? mergeModelMetadata(generatedModel, catalogModel)
       : catalogModel ?? generatedModel;
-    // alias 里的能力曾由界面自动保存，不能作为覆盖当前目录的依据。
-    // 已知能力以当前目录为准，真正的手动覆盖统一放在 modelProfiles。
     const merged = catalogBase ? mergeModelMetadata(catalogBase, {
       ...model,
       capabilities: mergeCatalogCapabilities(catalogBase.capabilities, model.capabilities),
       supportsTools: catalogBase.capabilities?.tools ?? model.supportsTools
     }) : model;
-    // 旧默认配置把完整能力压缩成 off/high/max，并同时保存了两档 reasoning；只修复这
-    // 个可识别的旧形状。profile 是用户显式覆盖，后续仍按原样保留，不能被自动补全覆盖。
     const compactReasoning = merged.reasoning?.efforts.length === 2
       && merged.reasoning.efforts[0] === "high"
       && merged.reasoning.efforts[1] === "max"
@@ -309,7 +288,6 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
     const effort = enabled ? selection : undefined;
     const retry = this.config.retry ?? DEFAULT_PROVIDER_RETRY;
     const providerOptions = createProviderOptions(reasoningProtocol, this.config, normalizedModel, api, enabled, effort);
-    // 合并顺序：默认 → 连接 → 模型；SDK 最后写入鉴权头。配置了凭据时自定义的鉴权头不生效。
     const customHeaders = (headers: Record<string, string> | undefined) => apiKey ? withoutAuthHeaders(headers) : headers;
     const headers = {
       ...(this.config.type === "openai-codex" ? openAiCodexHeaders(apiKey) : {}),
@@ -326,11 +304,9 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
       supportsReasoning: capabilities.reasoning,
       supportsVision: capabilities.vision,
       compatibility,
-      // 端点统一去掉末尾斜杠（见 ai/providerRules.ts），实际请求路径与失败域、目录识别一致。
       baseUrl: normalizeBaseUrl(baseUrl),
       apiKey,
       headers,
-      // 连接超时只限制等待响应头；流开始后由主循环的空闲超时接管。
       fetcher: withResponseHeadersTimeout(this.fetcher, this.config.timeoutMs ?? DEFAULT_RESPONSE_HEADERS_TIMEOUT_MS),
       privacy: { settings: agentConfig.redaction }
     });
@@ -343,7 +319,6 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
         ? async (signal) => await this.prepareTextModel(agentConfig, model, executable, signal)
         : undefined,
       resolveTextReasoning(requested) {
-        // Use this model's resolved capabilities without changing its shared defaults or credentials.
         if (compatibility?.supportsReasoning === false || !capabilities.reasoning || modelReasoningConfig(normalizedModel) === undefined) {
           return { reasoning: undefined, providerOptions: undefined };
         }
@@ -376,7 +351,6 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
       maxRetries: Math.max(0, retry.maxAttempts - 1),
       providerOptions,
       reasoning: selection,
-      // 对话不设整次时限：等待响应头由 fetch 层限制，流式空闲由主循环限制。
       timeoutMs: undefined,
       maxOutputTokens: normalizedModel.maxOutputTokens,
       contextWindow: normalizedModel.contextWindow,
@@ -427,10 +401,8 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
     signal?.throwIfAborted();
     let flight = this.credentialPreparation;
     while (flight?.controller.signal.aborted) {
-      // 无人等待的旧续期仍可能正在保存已确认的轮换；排空前不能用旧令牌再发请求。
       try { await flight.promise; }
       catch (error) {
-        // 只跳过本 flight 的预期取消；迟到网络、连接变化和保存失败必须保留。
         if (flight.saving || error !== flight.controller.signal.reason) throw error;
       }
       signal?.throwIfAborted();
@@ -441,7 +413,6 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
         controller: new AbortController(), promise: Promise.resolve(this.config), waiters: 0, saving: false
       };
       this.credentialPreparation = created;
-      // 下一微任务才开始准备，先登记首个等待者及其取消监听。
       created.promise = Promise.resolve().then(async () => {
         const preparationSignal = created.controller.signal;
         preparationSignal.throwIfAborted();
@@ -456,7 +427,6 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
           this.preparedCredentials = previous;
           return previous;
         }
-        // 服务端已确认令牌轮换时必须保存新凭据；取消只阻止后续模型请求。
         created.saving = true;
         const saved = this.credentialPersistence ? await this.credentialPersistence.write(this.id, previous, renewed) : renewed;
         this.preparedCredentials = saved;
@@ -483,7 +453,6 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
     if (signal?.aborted) release();
     let prepared: ProviderConfig;
     try {
-      // 普通调用的快速取消由 nativeJson 负责；这里保留严格调用等待续期/保存结算的语义。
       prepared = await joined.promise;
     } catch (error) {
       if (joined.controller.signal.aborted && !joined.saving && error === joined.controller.signal.reason) signal?.throwIfAborted();
@@ -499,7 +468,6 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
     return provider;
   }
 
-  /** 配置里的 Key 优先，其次是环境变量；空白值视为未设置。 */
   private resolveApiKey(): string | undefined {
     if (this.config.apiKey?.trim()) return this.config.apiKey;
     const envName = this.config.apiKeyEnv ?? this.definition.apiKeyEnv;
@@ -511,7 +479,6 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
     const model = catalogEntryToModel(entry, generated !== undefined || entry.reasoningEffortsSource === "inferred");
     const generatedModel = generated ? metadataToModel(this.id, this.config.type, entry.id, generated) : undefined;
     const metadataModel = generatedModel ? mergeModelMetadata(generatedModel, model) : model;
-    // 目录与缓存只保存自动元数据，不能混入用户覆盖后再被当成自动基准。
     const accessPathModel = recoverKnownReasoningModel(metadataModel, generatedModel);
     const normalized = normalizeModelMetadata(accessPathModel, this.definition.modelDefaults);
     const reasoning = modelReasoningConfig(normalized);
@@ -540,11 +507,9 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
       ? this.liveModels
       : this.baselineModels;
     let selected: ModelCatalogEntry | undefined;
-    // Match Map seeding: the last duplicate ID wins before live entries are folded.
     for (const model of seed) {
       if (model.id === modelId) selected = model;
     }
-    // Codex also folds every live entry after live seeding, including the selected seed.
     for (const model of this.liveModels) {
       if (model.id === modelId) selected = selected ? mergeCatalogMetadata(model, selected) : model;
     }
@@ -557,8 +522,6 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
       : this.baselineModels).map((model) => [model.id, model]));
     for (const model of this.liveModels) {
       const existing = combined.get(model.id);
-      // mergeCatalogMetadata 的 base 参数优先；把实时目录放在 base，确保它覆盖静态
-      // models.dev/内置元数据，而本地 transport 字段仍由静态基线保留。
       combined.set(model.id, existing ? mergeCatalogMetadata(model, existing) : model);
     }
     return [...combined.values()];
@@ -659,16 +622,13 @@ function createProviderOptions(
     return anthropicThinkingOptions(model.model, enabled, effort, nativeEffort, budgetTokens);
   }
   if (reasoningProtocol === "deepseek") return { deepseek: { thinking: { type: enabled ? "enabled" : "disabled" }, reasoningEffort: enabled ? nativeEffort : undefined } };
-  // 关闭时按模型档位表取值：表里没有可关闭的取值时不发送，避免向不支持 none 的模型强塞参数。
   if (reasoningProtocol === "openai") return { openai: { reasoningEffort: enabled ? nativeEffort : modelThinkingLevelMap(model).off ?? undefined } };
   if (reasoningProtocol === "google") {
-    // 原生 generateContent 读取嵌套的 thinkingConfig；OpenAI 兼容端点只认 reasoning_effort，其他字段会被拒绝。
     if (api === "google_generative_ai") {
       return { google: { thinkingConfig: { thinkingBudget: enabled ? budgetTokens : 0, includeThoughts: enabled } } };
     }
     return { google: { reasoningEffort: enabled ? nativeEffort : "none" } };
   }
-  // DashScope 兼容接口只认 snake_case；这些字段不在 SDK 选项表里，会原样透传到请求体。
   if (reasoningProtocol === "alibaba") return { alibaba: { enable_thinking: enabled, thinking_budget: enabled ? budgetTokens : undefined } };
   if (reasoningProtocol === "moonshotai") {
     if (isKimiAlwaysThinkingModel(model.model) && !isKimiK3Model(model.model)) {
@@ -691,16 +651,6 @@ function isHttpEndpoint(value: string): boolean {
   }
 }
 
-
-/**
- * 恢复「其实是推理家族、但目录没给出任何推理信息」的模型的 canonical 档位。
- *
- * 触发条件是目录对该模型完全沉默：既没有声明任何 effort，也没有可用的 thinkingLevelMap。
- * 此时即便目录误标了 `reasoning: false`（OpenCode Zen/Go 和不少自定义 OpenAI 兼容 relay 对托管
- * 模型都这么做），也不能当作「显式不支持」——真正显式的信号是目录列出了具体 efforts，那条路径
- * 不会走到这里。对沉默的目录按模型 ID / 生成快照推断档位；推断不出（未知模型）则原样返回，
- * 维持保守关闭。恢复仅补充「开启档」，不改动「关闭档」，所以不会破坏原有关闭行为。
- */
 function recoverKnownReasoningModel(
   model: ModelAliasConfig,
   generatedModel: ModelAliasConfig | undefined,
@@ -737,8 +687,6 @@ function applyModelProfile(model: ModelAliasConfig, profile: ModelProfile): Mode
     maxInputTokens: profile.maxInputTokens,
     maxOutputTokens: profile.maxOutputTokens,
     thinkingLevelMap,
-    // profile 是最低层目录和旧 alias 之后的最终用户声明；有可用档位时必须解除
-    // 低优先级来源的 reasoning:false，否则 map 虽然保存了，实际请求仍永远不会带思考参数。
     capabilities: {
       ...profile.capabilities,
       reasoning: profile.capabilities?.reasoning ?? (thinkingLevelMap === undefined ? undefined : !disablesThinking),

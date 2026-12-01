@@ -1,4 +1,3 @@
-/** Real SQLite closure and filesystem. Only Worker/model and check process are injected. */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { chmod, mkdir, mkdtemp, rm, writeFile, rename, symlink } from "node:fs/promises";
@@ -147,7 +146,6 @@ test("replacing a parent directory with a symlink stays out of scope", { skip: p
   });
 });
 
-
 for (const state of ["running", "verifying", "passed", "approval", "completed", "repair"] as const) {
   test(`legacy ${state} checkpoint preserves the recovery boundary after reopen`, async () => {
     await workspace(async root => {
@@ -210,7 +208,6 @@ for (const state of ["running", "verifying", "passed", "approval", "completed", 
     });
   });
 }
-
 
 test("symlink workspace roots snapshot their real contents and directory metadata", { skip: process.platform === "win32" }, async () => {
   await workspace(async root => {

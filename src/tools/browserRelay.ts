@@ -1,4 +1,3 @@
-/** 日常浏览器工具使用统一权限与事件链，连接令牌不属于模型输入。 */
 import { requestBrowserRelay } from "../browser/relayClient.js";
 import { BrowserRelayError, isRelayMutation, relaySchemas, type RelayMethod } from "../browser/relayProtocol.js";
 import { ToolOutcomeUnknownError, type Tool, type ToolContext } from "./types.js";

@@ -1,4 +1,3 @@
-// 独立输入监听进程，只输出输入、应用焦点、锁屏与权限事件，不执行截图或 OCR。
 import Foundation
 import AppKit
 import ApplicationServices

@@ -5,9 +5,6 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 
-// Static source extraction only: no product import, initialization, filesystem
-// operation, shell execution, archive I/O, Recorder, Host, SQLite or model call.
-// The executed closure only collects memory messages and chooses replacements.
 const productPath = new URL("../src/agent/toolResultProjection.ts", import.meta.url);
 const source = ts.createSourceFile(productPath.pathname, readFileSync(productPath, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
 const optionalFunctionNames = source.statements.some((node) => ts.isFunctionDeclaration(node) && node.name?.text === "readResultLineRange")
@@ -28,7 +25,6 @@ const methodCalls = new Set([
   "Object.keys", "Array.isArray", "Number.isFinite", "JSON.parse", "JSON.stringify",
   ...(optionalFunctionNames.length ? ["Number.isSafeInteger"] : [])
 ]);
-// These receivers are syntactically fixed expressions in this exact closure.
 const expressionCalls = new Set([
   'message.content\n    .filter',
   '["bash", "processstatus"].includes',
@@ -81,8 +77,6 @@ const runtimeSource = ts.createSourceFile(runtimePath.pathname, readFileSync(run
 const runtimePredicate = runtimeSource.statements.find((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === "isRuntimeContext");
 assert.ok(runtimePredicate);
 validatePure(runtimePredicate);
-// Deterministic serialization of synthetic, non-sensitive plain JSON only.
-// This pure local substitute never invokes the product serializer or redaction.
 const pureSource = [
   'function serializeToolResult(value: unknown): string { return JSON.stringify(value) ?? "null"; }',
   runtimePredicate.getText(runtimeSource).replace(/^export\s+/u, ""),

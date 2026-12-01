@@ -61,7 +61,6 @@ for (const scope of ["project", "global"] as const) {
           ? { sizeBytes: 123, sha256: "a".repeat(64) }
           : { source: { repository: "https://github.com/example/plugins", path: id, branch: "main" } })
       }));
-      // Inert files are only counted/stat'ed. Never install, import or execute a plugin.
       for (const plugin of plugins) {
         const directory = path.join(pluginRoot, plugin.directory);
         await fs.mkdir(path.join(directory, "dist"), { recursive: true });
@@ -83,7 +82,6 @@ for (const scope of ["project", "global"] as const) {
       assert.deepEqual(initial.map((plugin) => plugin.status), ["configured", "disabled", "failed", "configured"]);
       assert.deepEqual(initial.map((plugin) => plugin.moduleCount), [2, 2, 2, 2]);
       assert.equal(initial[2]?.error, "Recorded load failure");
-      // 受管清单里的元数据字段透传到 summary，其中 settings 只含存储值，不合并默认值。
       assert.equal(initial[0]?.pluginId, "active");
       assert.equal(initial[0]?.entry, "dist/index.mjs");
       assert.deepEqual(initial[0]?.source, { repository: "https://github.com/example/plugins", path: "active", branch: "main" });
@@ -100,7 +98,6 @@ for (const scope of ["project", "global"] as const) {
       assert.deepEqual(initial[0]?.settings, { mode: "safe" });
       assert.equal((await enabledPaths()).length, 3);
 
-      // Helpers remain, so a directory-wide module count cannot detect these missing entries.
       for (const plugin of [plugins[0]!, plugins[1]!, plugins[3]!]) {
         await fs.rm(path.join(pluginRoot, plugin.directory, plugin.entry));
       }
@@ -117,7 +114,6 @@ for (const scope of ["project", "global"] as const) {
       assert.equal(available.length, 1);
       assert.ok(available[0]?.path.endsWith("/failed/dist/index.mjs"));
 
-      // A fresh snapshot recovers when the same files reappear; legacy metadata is untouched.
       await fs.rm(legacyEntry, { recursive: true });
       for (const plugin of [plugins[0]!, plugins[1]!, plugins[3]!]) {
         await fs.writeFile(path.join(pluginRoot, plugin.directory, plugin.entry), "// restored inert entry\n");
@@ -150,7 +146,6 @@ for (const scope of ["project", "global"] as const) {
       await assert.rejects(service.setPluginEnabled("project", "absent", true, scope), /Plugin 不存在/u);
       assert.equal(await fs.readFile(manifestPath, "utf8"), savedManifest, "a failed toggle preserves the manifest");
 
-      // 设置 IPC 校验声明后写入清单，返回该作用域内目标插件的最新 summary。
       const configured = await service.setPluginSettings("project", "active", { retries: 4 }, scope);
       assert.equal(configured.pluginId, "active");
       assert.deepEqual(configured.settings, { retries: 4 });

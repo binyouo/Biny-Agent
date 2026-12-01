@@ -53,7 +53,6 @@ test("a returned Worker keeps the runtime resident until its background verifica
 });
 
 async function waitForFile(file: string): Promise<void> {
-  // 真实子进程通过文件报告已启动；最多等待五秒，不以固定等待时间判定成功。
   const deadline = Date.now() + 5000;
   while (Date.now() < deadline) {
     try { await access(file); return; } catch (error) { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }
@@ -62,7 +61,6 @@ async function waitForFile(file: string): Promise<void> {
   assert.fail("verification process did not reach its gate");
 }
 
-// A model-issued follow-up must keep the same explicit parent-cancellation boundary as Task.
 test("a continued child preserves scope and is cancelled with the requesting parent run", { timeout: 10_000 }, async () => {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "biny-followup-cancellation-")));
   const originalFetch = globalThis.fetch;

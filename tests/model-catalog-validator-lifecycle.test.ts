@@ -1,4 +1,3 @@
-/** A new catalog body must never inherit validators belonging to the replaced body. */
 import assert from "node:assert/strict";
 import test from "node:test";
 import { fetchModelCatalogSnapshot, type ModelCatalogValidators } from "../src/ai/modelCatalog.js";
@@ -86,7 +85,6 @@ test("200 with an invalid Last-Modified does not revive the previous body's time
   assert.equal(snapshot.etag, undefined);
 });
 
-/** Exercise the production Desktop catalog entry point with only its I/O dependencies substituted. */
 function desktopCatalog(store: ModelsStore, fetcher: typeof fetch) {
   const manager = Object.create(DesktopAgentManager.prototype) as DesktopAgentManager;
   Object.assign(manager, {
@@ -135,7 +133,6 @@ for (const initial of [{ etag: oldValidators.etag }, oldValidators] satisfies Mo
       observed.push(sent);
       if (observed.length === 1) return response(200_000, initial);
       if (observed.length === 2) return response(64_000);
-      // A's representation and ETag recur. The server is entitled to answer 304 only if nominated.
       return sent.get("if-none-match") === oldValidators.etag
         ? new Response(null, { status: 304, headers: headers(initial) })
         : response(200_000, initial);

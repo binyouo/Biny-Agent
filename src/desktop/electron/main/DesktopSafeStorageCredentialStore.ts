@@ -1,17 +1,3 @@
-/**
- * 桌面端模型凭据存储：用 Electron `safeStorage` 加密后落盘到一个 biny 自管文件。
- *
- * 为什么不沿用 CLI 的 `security` 子进程：`security` 以命令行身份写 Keychain，创建的条目
- * 访问控制（ACL）不会绑定到 Biny 的应用签名身份，于是每次写入都要重新授权；而 CLI 模式
- * 下系统授权框常常不弹出，进程就那么阻塞到超时——这正是设置保存卡死的根因。
- *
- * `safeStorage` 走系统 Keychain Services 派生加密密钥，能正常弹授权且授权一次记住；
- * 凭据本体加密后存在我们自己的文件里，后续读写只是本地文件 + 一次进程内解密，不再碰
- * `security`，也不会再有 ACL 卡死。
- *
- * `electron` 通过惰性 import 引入：这个模块可能被 Node（测试/构建）加载，顶层静态 import
- * electron 会在非 Electron 环境直接抛错。加解密函数在首次实际使用时才解析。
- */
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { CredentialStore } from "../../../config/credentials.js";
@@ -19,7 +5,6 @@ import { assertTestStatePathIsolated } from "../../../config/paths.js";
 
 const CREDENTIALS_FILE = "credentials.enc";
 
-/** 抽象加解密，便于测试注入内存实现；生产默认走 Electron safeStorage。 */
 export interface SafeStorageCipher {
   isAvailable(): boolean;
   encrypt(plain: string): Buffer;
@@ -38,7 +23,6 @@ export async function electronSafeStorageCipher(): Promise<SafeStorageCipher> {
 export class DesktopSafeStorageCredentialStore implements CredentialStore {
   readonly persistent = true;
   private readonly filePath: string;
-  /** 同步其它 Electron 进程的轮换/撤销；同一文件版本内只解密一次。 */
   private cache: Record<string, string> | undefined;
   private cacheRevision: string | undefined;
   private writeTail = Promise.resolve();
@@ -95,8 +79,6 @@ export class DesktopSafeStorageCredentialStore implements CredentialStore {
       this.cacheRevision = "missing";
       return {};
     }
-    // Only an actual ENOENT read skips Keychain. A file created after stat must
-    // still pass the same security check; other filesystem errors propagate.
     const cipher = await this.cipher();
     if (!cipher.isAvailable()) {
       throw new Error("系统加密存储不可用，无法读取模型凭据。");

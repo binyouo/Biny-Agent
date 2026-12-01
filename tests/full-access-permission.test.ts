@@ -1,4 +1,3 @@
-/** 用无副作用的模拟 Bash 验证真实权限执行链，不执行测试命令中的删除操作。 */
 import assert from "node:assert/strict";
 import { mkdtemp, rm } from "node:fs/promises";
 import os from "node:os";

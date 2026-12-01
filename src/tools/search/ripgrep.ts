@@ -19,8 +19,6 @@ export interface RipgrepMatch {
   text: string;
 }
 
-// Only the configured Electron application archive has an unpacked binary tree.
-// Ordinary CLI/development directories ending in .asar are not archives.
 function resolveRipgrepExecutable(): string {
   const resources = (process as NodeJS.Process & { resourcesPath?: string }).resourcesPath;
   if (!process.versions.electron || !resources || !path.isAbsolute(resources) || !path.isAbsolute(rgPath)) return rgPath;
@@ -68,15 +66,10 @@ export async function searchRipgrepFiles(options: {
   });
   child.stderr.setEncoding("utf8").on("data", (data: string) => { stderr = (stderr + data).slice(0, 16_384); });
   child.on("error", (error) => fail(new RipgrepError("Bundled ripgrep could not start.", { cause: error })));
-  // A child can reject its arguments before consuming stdin. Keep its diagnostic
-  // ahead of EPIPE, but never accept a successful exit after a failed transfer.
   child.stdin.on("error", (error) => { inputFailure ??= new RipgrepError("Could not send the ripgrep query.", { cause: error }); });
   try {
     const closed = new Promise<number | null>((resolve) => { child.once("close", resolve); });
     try {
-      // Keep patterns out of Windows' bounded command line. EOF terminates the
-      // single UTF-8 pattern without stripping an allowed trailing carriage return.
-      // The public tool rejects empty queries; preserve the helper's empty pattern.
       child.stdin.end(options.query === "" ? "\n" : options.query, "utf8");
     } catch (error) {
       fail(new RipgrepError("Could not send the ripgrep query.", { cause: error }));

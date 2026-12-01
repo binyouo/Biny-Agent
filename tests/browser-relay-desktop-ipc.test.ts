@@ -1,4 +1,3 @@
-/** 真实 preload、IPC、安装资源和 Relay 服务；仅系统窗口、剪贴板和启动进程使用 fake。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { registerHooks, syncBuiltinESMExports } from "node:module";

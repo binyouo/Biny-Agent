@@ -1,4 +1,3 @@
-/** 工作区媒体使用本地流地址；播放器只在可见时存在，不自动恢复播放。 */
 import React, { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import { Icon } from "../Icon.js";
 import { readThemeColors } from "../../themeColors.js";

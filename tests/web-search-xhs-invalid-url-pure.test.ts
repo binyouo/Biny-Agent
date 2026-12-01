@@ -1,4 +1,3 @@
-/** Actual-source parser boundary regression; synthetic cards, not live-site evidence. */
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
@@ -34,8 +33,6 @@ function parse(input: string, limit = 5): Outcome {
       timeout: 1000, contextCodeGeneration: { strings: false, wasm: false }, microtaskMode: "afterEvaluate"
     });
   } catch (error) {
-    // Only the native URL rejection is represented as a business outcome.
-    // Syntax, setup, VM timeout and unrelated exceptions remain thrown test failures.
     if (!(error instanceof TypeError) || !("code" in error) || error.code !== "ERR_INVALID_URL"
       || !("input" in error) || typeof error.input !== "string") throw error;
     return { kind: "invalid-url", name: "TypeError", code: "ERR_INVALID_URL", input: error.input };

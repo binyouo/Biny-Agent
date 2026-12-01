@@ -1,8 +1,6 @@
 import MarkdownUI
 import SwiftUI
 
-/// 一问一答回合；步骤顺序与桌面 MessageTimeline 一致。连续的工具调用（以及夹在其间的思考）
-/// 收成一个「使用了 N 个工具」的叠放图标栈，展开后按顺序列出；待处理的授权始终显示在栈下方。
 struct TurnView: View {
     let turn: TimelineTurn
     let model: SessionModel
@@ -88,7 +86,6 @@ struct UserBubble: View {
     }
 }
 
-/// 回合开头的思考：圆形脑图标 + 「已思考」，点开看全文。主机不提供每段思考的耗时，所以不显示秒数。
 struct ThoughtRow: View {
     let text: String
     let live: Bool
@@ -114,7 +111,6 @@ struct ThoughtRow: View {
     }
 }
 
-/// 叠放工具图标栈。运行中默认展开，结束后默认收起；用户点过之后以用户选择为准。
 struct ToolStackView: View {
     let steps: [TimelineStep]
     let turnRunning: Bool
@@ -192,7 +188,6 @@ struct ToolStackView: View {
     }
 }
 
-/// 工具栈里的一行：状态、工具名与摘要；点开显示命令输出、diff、参数与结果。
 struct TraceToolRow: View {
     let tool: TimelineTool
     let model: SessionModel

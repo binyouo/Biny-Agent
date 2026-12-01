@@ -124,8 +124,7 @@ console.log("run command tests passed");
 
 function testShellOutputCapTrimsByBytes(): void {
   const maxOutputBytes = 1024 * 1024;
-  // 输出上限按字节计：多字节字符超限截断时不能按字符数删（会成倍多删），也不能切断半个 UTF-8 序列。
-  const chunk = "字".repeat(400_000); // 1_200_000 字节，超出 1 MiB 上限
+  const chunk = "字".repeat(400_000);
   const capped = appendCapped("", chunk);
   const keptCharacters = Math.floor(maxOutputBytes / 3);
   assert.equal(Buffer.byteLength(capped, "utf8"), keptCharacters * 3);

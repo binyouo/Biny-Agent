@@ -1,4 +1,3 @@
-/** Real MCP editor; clipboard reads and all desktop requests are synthetic boundaries. */
 import assert from "node:assert/strict";
 import { after, test, type TestContext } from "node:test";
 import { JSDOM } from "jsdom";
@@ -17,7 +16,6 @@ for (const [name, value] of Object.entries({
   savedGlobals.set(name, Object.getOwnPropertyDescriptor(globalThis, name));
   Object.defineProperty(globalThis, name, { configurable: true, value });
 }
-// React DOM must discover the DOM before installing its real input event handling.
 const { createRoot } = await import("react-dom/client");
 const { McpServersView } = await import("../src/desktop/renderer/src/components/McpServersView.js");
 const { SettingsDetailHostContext } = await import("../src/desktop/renderer/src/components/settings/SettingsDetailHostContext.js");
@@ -118,8 +116,6 @@ async function fixture(t: TestContext, overrides: Partial<Pick<DesktopApi, "mcpU
   return { notices, capabilities, click, fill, field, close, unmount, render };
 }
 
-
-
 const importedText = (name = "imported") => JSON.stringify({ mcpServers: { [name]: { command: `${name}-command`, args: [] } } });
 type ReadOutcome = "valid" | "invalid" | "reject";
 async function clipboardFixture(t: TestContext, overrides: Parameters<typeof fixture>[1] = {}) {
@@ -177,7 +173,6 @@ for (const outcome of ["valid", "invalid", "reject"] as const) {
       if (destination === "host-hidden") await h.render();
       assert.equal(h.field("服务器名称").value, destination === "B" ? "B" : "A");
       assert.equal(h.field("命令").value, destination === "edited" || destination === "B" ? "new user text" : "synthetic-A");
-      // Retiring one read must not disable a fresh explicit import.
       await h.read(); await h.finish(1, "valid", "current");
       assert.equal(h.field("命令").value, "current-command");
     });

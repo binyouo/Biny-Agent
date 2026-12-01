@@ -1,4 +1,3 @@
-/** 真实授权摘要经共用投影到桌面和终端；验证操作语义、脱敏与权限选项边界。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mkdtemp, writeFile, rm } from "node:fs/promises";

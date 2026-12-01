@@ -1,4 +1,3 @@
-/** 文件审批与命令沙箱共用路径规则；无路径前缀的名称匹配任意层级，其他规则相对工作区解析。 */
 import { realpathSync } from "node:fs";
 import path from "node:path";
 
@@ -12,7 +11,6 @@ export function compileDeniedPaths(rules: readonly string[], workspaceRoot: stri
     }
     const absolute = path.resolve(workspaceRoot, rule);
     return [...new Set([absolute, canonicalPath(absolute)])].map((entry) => {
-      // 否则命令能先重命名父目录，再从新路径读取原先被禁止的内容。
       for (let parent = path.dirname(entry); parent !== path.dirname(parent); parent = path.dirname(parent)) {
         ancestors.add(parent);
       }
@@ -32,7 +30,6 @@ export function matchingDeniedPath(target: string, rules: readonly string[], wor
   });
 }
 
-// 新建文件也需要解析已有父目录的符号链接，不能在 ENOENT 时把整个路径当作未解析路径。
 export function canonicalPath(value: string): string {
   try {
     return realpathSync.native(value);

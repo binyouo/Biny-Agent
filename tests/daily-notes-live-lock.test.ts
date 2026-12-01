@@ -65,7 +65,6 @@ if (process.argv[2] === "--daily-note-legacy-worker") {
     await api.appendDailyMemoryEntry(date,'聊天摘要','existing','Existing chat',{configDir:root});
     const original=await api.readDailyMemoryNote(date,{configDir:root});
     const child=await writer(root);
-    // Real marker metadata only; no product clocks, filesystem functions or locks mocked.
     await fs.utimes(path.join(root,'memory',date+'.md.lock'),new Date(0),new Date(0));
     await assert.rejects(api.appendDailyMemoryEntry(date,'聊天摘要','turn-B','Chat B committed',{configDir:root}),/Timed out/);
     assert.equal(await api.readDailyMemoryNote(date,{configDir:root}),original);
@@ -96,7 +95,6 @@ if (process.argv[2] === "--daily-note-legacy-worker") {
     const marker = path.join(root, "memory", `${date}.md.lock`);
     const initialMtime = (await fs.stat(marker)).mtimeMs;
     const pending = api.writeDailyActivityNote(date, "New activity", { configDir: root });
-    // Keep the real legacy owner alive briefly; the final contents detect early takeover.
     await new Promise(resolve => setTimeout(resolve, 250));
     assert.equal((await fs.stat(marker)).mtimeMs, initialMtime);
     await release(child);
@@ -118,7 +116,6 @@ if (process.argv[2] === "--daily-note-legacy-worker") {
     const root = await fixture(t);
     const marker = path.join(root, "other.lock");
     await fs.writeFile(marker, "");
-    // Even a future timestamp must not activate a grace policy for default callers.
     await fs.utimes(marker, new Date(Date.now() + 60000), new Date(Date.now() + 60000));
     let called = false;
     await withLocalFileWriteLock(root, "other.lock", async () => { called = true; });

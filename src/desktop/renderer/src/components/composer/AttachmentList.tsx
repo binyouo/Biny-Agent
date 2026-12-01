@@ -1,4 +1,3 @@
-/** Composer 中待发送附件的展示和删除交互。 */
 import type { DesktopAttachment } from "../../../../protocol.js";
 import { ComposerActionButton } from "./ComposerActionButton.js";
 import { Icon } from "../Icon.js";

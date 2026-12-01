@@ -1,4 +1,3 @@
-/** 从 Host 节点推导当前任务分组，不保存另一份计划状态或覆盖历史证据。 */
 import type { DesktopPlanProjection } from "../../../../protocol.js";
 
 export type Plan = DesktopPlanProjection["plans"][number];

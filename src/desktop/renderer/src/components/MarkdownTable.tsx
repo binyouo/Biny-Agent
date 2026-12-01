@@ -1,4 +1,3 @@
-/** 表格控件从当前 DOM 读取可见单元格，流式更新不保存第二份表格数据。 */
 import React, { useEffect, useRef, useState } from "react";
 import { Icon } from "./Icon.js";
 import { serializeMarkdownTable } from "./markdownTableExport.js";
@@ -76,7 +75,6 @@ export function MarkdownTable({ children, streaming = false }: { children: React
     } catch {
       setError("下载失败，请重试");
     } finally {
-      // 下载导航先消费 URL，再释放对应 Blob；即使控件卸载也会回收。
       if (url) {
         const downloadUrl = url;
         window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1_000);

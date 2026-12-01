@@ -1,4 +1,3 @@
-/** 空 @ 候选按真实种类保留发现机会，不被构建文件占满。 */
 import assert from "node:assert/strict";
 import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";

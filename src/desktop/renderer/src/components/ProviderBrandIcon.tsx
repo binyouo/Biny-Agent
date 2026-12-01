@@ -1,9 +1,3 @@
-/**
- * 品牌图标渲染器。
- *
- * 图标数据是懒加载的，所以先用同步读缓存出图（已加载过就不会闪兜底字形），
- * 再在 effect 里补一次解析。active 标志防止 iconId 快速切换时旧请求覆盖新图标。
- */
 import React, { useEffect, useState } from "react";
 import { getCachedProviderIconData, loadProviderIconData } from "./ProviderIconData.js";
 

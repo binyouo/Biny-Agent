@@ -1,4 +1,3 @@
-/** 文件卡片按路径展示位置；日记与其它全局文件使用相同规则。 */
 import assert from "node:assert/strict";
 import { fileResourceLocation } from "../src/desktop/renderer/src/fileResourceLocation.js";
 assert.equal(fileResourceLocation("/Users/example/.config/biny/memory/2026-09-22.md"), "全局");

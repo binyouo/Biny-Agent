@@ -1,9 +1,3 @@
-/**
- * Desktop 开发环境增量准备。
- *
- * Activity sidecar 只在源码变更后重建；Electron 只在二进制缺失时补装；node-pty
- * 只在 Electron/node-pty 版本或平台变化后重建。避免每次 `desktop:dev` 都重复跑原生编译。
- */
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";

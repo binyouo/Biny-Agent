@@ -1,9 +1,3 @@
-/**
- * MCP 服务器管理页。
- *
- * 页面只保存当前编辑中的临时表单值；已保存的环境变量和请求头由主进程脱敏投影，
- * 保存时通过一次性 IPC 传入并落到 Keychain，渲染层不会把凭据写入配置或快照。
- */
 import { SettingsSwitch } from "./settings/SettingsSwitch.js";
 import { NativeSelect } from "./NativeSelect.js";
 import { memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -91,7 +85,6 @@ export function McpServersView({ projectId, onError, onSuccess, onCapabilitiesCh
 
   useLayoutEffect(() => {
     setTestResult(undefined);
-    // 编辑相关回执随草稿退休；撤销展示/关闭权，不取消已发起操作或隐藏保存结果。
     return () => {
       testRequestRef.current += 1;
       saveEditorRef.current += 1;
@@ -139,12 +132,9 @@ export function McpServersView({ projectId, onError, onSuccess, onCapabilitiesCh
 
   const selectTab = useCallback((nextTab: McpTab): void => {
     setTab(nextTab);
-    // 配置快照已带上内存中的市场缓存；只有首次进入且没有缓存时才访问网络。
     if (nextTab === "market" && catalog.status === "idle") void refreshCatalog();
   }, [catalog.status, refreshCatalog]);
 
-  // 市场加载失败以顶部浮层 toast 提示，可手动叉掉，也会自动消失。
-  // 错误被清除（如下次刷新成功）后重置 dismiss，保证同样的错误再次出现时仍会提示。
   const catalogNotice = catalog.error
     ? `${catalog.error}${catalog.status === "stale" ? " 当前显示上次成功加载的市场内容。" : ""}`
     : undefined;
@@ -273,8 +263,6 @@ export function McpServersView({ projectId, onError, onSuccess, onCapabilitiesCh
       const nextDraft = toProtocolDraft(draft);
       setBusyName(draft.name.trim());
       const next = await window.biny.mcpUpsertServer(projectId, editingName, nextDraft, snapshot.configRevision);
-      // Persistence still completed even if its editor was replaced. Never apply
-      // the old project's runtime projection to a new project or an unmounted view.
       if (project && saveProjectRef.current === project) updateSnapshot(next);
       else {
         if (next.saved?.runtimeRefresh !== "not_needed") onCapabilitiesChanged?.();
@@ -288,7 +276,6 @@ export function McpServersView({ projectId, onError, onSuccess, onCapabilitiesCh
     } catch (error) {
       onError(errorMessage(error));
     } finally {
-      // Editing retires the presentation owner, not the in-flight save's busy state.
       setBusyName(undefined);
     }
   }, [draft, editingName, onCapabilitiesChanged, onError, onSuccess, projectId, snapshot, updateSnapshot]);

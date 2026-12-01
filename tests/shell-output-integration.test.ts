@@ -1,4 +1,3 @@
-/** Production shell/coordinator integration under an isolated fixture policy; restrictive defaults are tested separately. */
 import assert from "node:assert/strict";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
@@ -38,9 +37,6 @@ async function fixture(name: string, turnBudget = 4 * 1024 * 1024, restrictive =
   const command = `${shellQuote(process.execPath)} output.cjs`;
   const config = structuredClone(defaultConfig);
   config.permission.mode = "full-access";
-  // Isolated application fixture policy for printing known local test data only.
-  // Executor/OS enforcement and production defaults are unchanged; the restrictive
-  // default policy is exercised below, where Linux must run and disclose that it is unenforced.
   if (!restrictive) config.permission.denyPaths = [];
   config.checkpoints.enabled = false;
   config.context.maxTurnToolResultBytes = turnBudget;
@@ -208,8 +204,6 @@ try {
     }, async () => {
       const callId = `signal-${signal}`;
       const f = await fixture(callId);
-      // Kill only this finite shell itself. Its close event is the completion
-      // boundary; the tool timeout is a watchdog, not a sleep-based assertion.
       const command = `printf before-signal; printf failure-context >&2; kill -${signal} $$`;
       const result = await f.tool("Bash").execute(callId, { command, timeoutMs: 3_000 });
       assert.equal(result.isError, true);
@@ -268,8 +262,6 @@ try {
 
   await test("low turn budget plus archive failure stays bounded and preserves a durable original on replay", async () => {
     const f = await fixture("archive-failure", 256);
-    // A regular file where an archive directory belongs causes a real write failure,
-    // even when this test is run as root. The recorder is already safely open.
     const archiveDirectory = path.join(agentDir(f.workspaceRoot), "tool-results");
     await rm(archiveDirectory, { recursive: true });
     await writeFile(archiveDirectory, "archive storage deliberately unavailable");

@@ -1,6 +1,5 @@
 import type { TimelineTool } from "./sessionTimeline.js";
 
-/** 把脚本内部调用归入其父调用，保留独立调用与各子调用的执行顺序。 */
 export function toolCallTree(tools: TimelineTool[]): TimelineTool[] {
   const parents = tools.filter(tool => tool.tool === "run_script" || tool.tool === "exec");
   const byId = new Map<string, TimelineTool[]>();
@@ -22,7 +21,6 @@ export function toolCallTree(tools: TimelineTool[]): TimelineTool[] {
   for (const tool of tools) {
     const parentId = tool.parentToolCallId;
     let parent = parentId === undefined ? undefined : byId.get(parentId)?.find(candidate => candidate !== tool);
-    // 旧 exec 子调用由 ID 前缀定位；与显式父 ID 冲突时仍采用最早出现的父调用。
     for (let index = tool.id.indexOf(":nested:"); index >= 0; index = tool.id.indexOf(":nested:", index + 1)) {
       const candidate = execById.get(tool.id.slice(0, index))?.find(value => value !== tool);
       if (candidate && (!parent || order.get(candidate)! < order.get(parent)!)) parent = candidate;

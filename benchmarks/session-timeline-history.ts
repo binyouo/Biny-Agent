@@ -1,4 +1,3 @@
-/** node --expose-gc --import tsx benchmarks/session-timeline-history.ts [absolute sessionTimeline.ts] */
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { pathToFileURL } from "node:url";

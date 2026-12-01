@@ -1,4 +1,3 @@
-/** 对话摘要 IPC 只接受会话和建议 ID，不允许渲染层指定要读取的本地文件。 */
 import type { BriefThreadReference, ThreadBriefSettings, ThreadBriefSnapshot } from "../session/threadBriefTypes.js";
 
 export type DesktopThreadBriefRequest =

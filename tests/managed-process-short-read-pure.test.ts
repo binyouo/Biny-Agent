@@ -1,4 +1,3 @@
-/** Actual-source reader with inert byte storage; no process or real log file is opened. */
 import assert from "node:assert/strict";
 import { Buffer, isUtf8 } from "node:buffer";
 import { constants, readFileSync } from "node:fs";

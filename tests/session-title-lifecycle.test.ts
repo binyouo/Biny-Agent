@@ -1,6 +1,5 @@
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
-/** Same-runtime session changes use real Runtime/AgentSession methods and only synthetic model streams. */
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import { mkdtemp, realpath, } from "node:fs/promises";
@@ -105,7 +104,6 @@ async function fixture() {
   return { root, agent, runtime, calls, titles, started, titlePublished,
     maximumActive: () => maximumActive,
     async settled() {
-      // Observe completion only; every trigger and session transition uses production methods.
       while (agent["titleTask"]) await bounded(agent["titleTask"], "title task settlement");
     },
     async startedCount(count: number) {
@@ -115,8 +113,6 @@ async function fixture() {
       await bounded(ready.promise, `title request ${count}`);
     },
     async prompt(input: string) {
-      // Explicit continuation provenance disables unrelated delayed emotion analysis;
-      // this is still an ordinary root prompt and reaches scheduleTitle in its finally.
       const outcome = await runtime.submitPrompt(input, [], { continuationSource: "title-lifecycle-test" }, undefined,
         { tools: "none", skills: "none" }).completion;
       assert.equal(outcome.status, "completed", outcome.error);
@@ -338,7 +334,6 @@ test("close owns the title's nested index publication after releasing its catalo
   try {
     const sessionId = await f.prompt("SESSION_INDEX_OWNER");
     await f.started("SESSION_INDEX_OWNER");
-    // Observe the existing owned task; do not replace the production title path.
     const titleTask = f.agent["titleTask"];
     assert.ok(titleTask);
     void titleTask.then(() => { titleSettled = true; }, () => { titleSettled = true; });
@@ -348,7 +343,6 @@ test("close owns the title's nested index publication after releasing its catalo
     assert.equal(titleSettled, false, "title completion must include its nested index write");
     closing = f.runtime.close();
     void closing.then(() => { closeSettled = true; }, () => { closeSettled = true; });
-    // Real same-record I/O remains available while shutdown is joining the title.
     await updateSessionCatalogMetadata(f.root, sessionId, { title: "Owned index title" }, undefined, { indexRefresh: "wait" });
     assert.equal(closeSettled, false, "runtime close must not abandon the title-owned writer");
     await bounded(new Promise<void>((resolve) => {

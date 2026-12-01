@@ -136,7 +136,6 @@ for (const scenario of ["absent-payload-array", "malformed-entry", "oversize", "
     let expectedReason: "missing" | "too-large" | "invalid" = "invalid";
     if (scenario === "absent-payload-array") {
       delete (f.bundle as Partial<BinySessionBundle>).attachments;
-      // A descriptive manifest is not attachment identity or restoration evidence.
       f.bundle.manifest.skippedAttachments = ["unrelated manifest name"];
       expectedReason = "missing";
     } else if (scenario === "malformed-entry") {

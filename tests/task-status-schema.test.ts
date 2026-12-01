@@ -57,7 +57,6 @@ test("TaskStatus publishes and executes the existing valid argument boundaries",
       { taskRunId: "task-1" },
       { taskRunId: "task-1", waitMs: 0, afterRevision: 0 },
       { taskRunId: "task-1", waitMs: 60_000, afterRevision: Number.MAX_SAFE_INTEGER },
-      // Zod's existing int() constraint is not safe(): do not invent a revision cap.
       { taskRunId: "task-1", afterRevision: Number.MAX_SAFE_INTEGER + 1 },
       { taskRunId: " task-1 ", waitMs: 1 }
     ];

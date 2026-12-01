@@ -1,4 +1,3 @@
-/** 分块必须使用 Markdown 语法边界，不能按空行切断围栏、列表或引用定义。 */
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createMarkdownBlockParser, splitMarkdownBlocks } from "../src/desktop/renderer/src/markdownBlocks.js";

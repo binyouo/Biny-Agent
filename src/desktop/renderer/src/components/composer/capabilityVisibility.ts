@@ -2,12 +2,10 @@ import type { DesktopSkillCatalogEntry, DesktopToolCatalogEntry } from "../../..
 
 import { isToolUserSelectable } from "../../../../../tools/presentation.js";
 
-/** MCP capabilities are selected by server; model exposure alone does not make a user menu item. */
 export function shouldShowToolInCapabilityMenu(tool: Pick<DesktopToolCatalogEntry, "name" | "source" | "exposure">): boolean {
   return tool.source !== "mcp" && isToolUserSelectable(tool);
 }
 
-/** 工具菜单固定顺序；目录返回顺序不能成为用户界面的排序依据。 */
 const TOOL_ORDER = [
   "Glob", "Grep", "Read", "Edit", "Write", "apply_patch",
   "Bash", "ProcessStatus", "KillShell",
@@ -18,7 +16,6 @@ const TOOL_ORDER = [
 ];
 const TOOL_ORDER_INDEX = new Map(TOOL_ORDER.map((name, index) => [name, index]));
 
-/** 对工具目录做稳定排序：先按固定顺序，未内置映射的工具再按名称排序。 */
 export function compareCapabilityTools(left: Pick<DesktopToolCatalogEntry, "name">, right: Pick<DesktopToolCatalogEntry, "name">): number {
   const leftIndex = TOOL_ORDER_INDEX.get(left.name);
   const rightIndex = TOOL_ORDER_INDEX.get(right.name);
@@ -30,7 +27,6 @@ export function compareCapabilityTools(left: Pick<DesktopToolCatalogEntry, "name
 
 export type SkillCapabilityGroupId = "bundled" | "personal" | "claudeCode" | "codex" | "marketplace" | "project" | "external";
 
-/** Skill 分区顺序固定；没有条目的分区不会渲染。 */
 export const SKILL_CAPABILITY_GROUPS: ReadonlyArray<{ id: SkillCapabilityGroupId; label: string; icon: "folder-open" | "person" | "terminal" | "wand" }> = [
   { id: "bundled", label: "内置技能", icon: "wand" },
   { id: "personal", label: "个人技能", icon: "person" },
@@ -41,7 +37,6 @@ export const SKILL_CAPABILITY_GROUPS: ReadonlyArray<{ id: SkillCapabilityGroupId
   { id: "external", label: "外部 Agent 技能", icon: "wand" }
 ];
 
-/** 按 Skill 的实际作用域和来源归类，不用扫描返回顺序猜测分区。 */
 export function skillCapabilityGroupId(skill: Pick<DesktopSkillCatalogEntry, "scope" | "source" | "engine">): SkillCapabilityGroupId {
   if (skill.scope === "builtin" || skill.source === "builtin") return "bundled";
   if (skill.scope === "project") return "project";
@@ -53,7 +48,6 @@ export function skillCapabilityGroupId(skill: Pick<DesktopSkillCatalogEntry, "sc
   return skill.scope === "global" ? "personal" : "external";
 }
 
-/** Skill 名称在分区内稳定升序，名称相同再用 ref/id 消除并列抖动。 */
 export function compareCapabilitySkills(left: Pick<DesktopSkillCatalogEntry, "name" | "ref" | "id">, right: Pick<DesktopSkillCatalogEntry, "name" | "ref" | "id">): number {
   return left.name.localeCompare(right.name) || left.ref.localeCompare(right.ref) || left.id.localeCompare(right.id);
 }

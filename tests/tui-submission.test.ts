@@ -31,8 +31,6 @@ async function readSessionEventsIfStable(filePath: string): Promise<SessionEvent
   try {
     return await readSessionEvents(filePath);
   } catch (error) {
-    // A provider reply starts asynchronous writes. The bounded assertion poll
-    // may retry a contested snapshot, but must still surface invalid histories.
     if (error instanceof Error && error.message === `Session changed repeatedly while reading: ${filePath}`) return undefined;
     throw error;
   }
@@ -56,8 +54,6 @@ test("session event polling waits for stable writes and preserves read failures"
         handle.read = new Proxy(handle.read, {
           async apply(target, receiver, parameters: unknown[]) {
             const result: unknown = await Reflect.apply(target, receiver, parameters);
-            // Force one valid append during each of the reader's three attempts.
-            // No sleeps or changes to production snapshot validation are needed.
             if (parameters[3] === 0 && appends < 3) {
               appends++;
               await fs.appendFile(file, row(`append ${appends}`));
@@ -119,8 +115,6 @@ test("command picker executes the chosen command without a second submission", a
   try {
     await app.submit("/");
     assert.ok(dialog instanceof SelectDialog);
-    // Given the command picker is open, When its selection callback confirms
-    // /theme, Then that command opens its own picker immediately.
     dialog.handleInput("/theme");
     dialog.handleInput("\r");
     assert.match(dialog.render(80).join("\n"), /Terminal theme/u);
@@ -130,7 +124,6 @@ test("command picker executes the chosen command without a second submission", a
 test("absolute file paths are submitted as messages instead of slash commands", async () => {
   const ui = new TUI(terminal());
   const app = new BinyTui(ui, "/unused");
-  // Keep this regression focused on input routing without starting a Runtime Host.
   (app as unknown as { ensureRuntimeStarted: () => Promise<void> }).ensureRuntimeStarted = async () => undefined;
   try {
     await app.submit("/Users/think/Desktop/宋彬健pt11.pdf");
@@ -213,8 +206,6 @@ test("TUI serializes admissions, queues follow-ups and preserves the next draft"
     const attachments = composer.children.find((component) => component instanceof PendingAttachmentsComponent);
     assert.ok(editor instanceof Editor);
     assert.ok(attachments instanceof PendingAttachmentsComponent);
-    // The socket is attached while the new session is still initializing. A
-    // submission here must wait for that session instead of using the primary.
     await draftStarted;
     const previousInfo = host.getCurrentRuntime().getSnapshot().info;
     await host.getCurrentRuntime().submitPrompt("previous-session-probe").completion;
@@ -275,8 +266,6 @@ test("TUI serializes admissions, queues follow-ups and preserves the next draft"
     assert.deepEqual(app.tuiState.transcript.committed.filter((item) => item.kind === "error"), []);
     await observer.waitForIdle(app.tuiState.sessionId);
 
-    // The unit contract goes through the installed input listener and the real
-    // framework Editor; no terminal rendering or manual acceptance is inferred.
     assert.ok(listener);
     const submitted: string[] = [];
     editor.onSubmit = (text) => submitted.push(text);

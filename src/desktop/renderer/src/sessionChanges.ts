@@ -1,18 +1,9 @@
-/**
- * 会话级文件变更收集（右侧 dock「变更」视图的数据源）。
- *
- * 从时间线轮次里抽出已准备或已提交的文件变更，按路径聚合成「每个文件一行」的变更记录：
- * 保留最近一次操作类型、工具调用次数、按时间拼接的合并 diff 与 ±行数，最近修改的
- * 文件排最前。unified diff 的 hunk 拆分与 ±行数统计也放在这里，聊天里的合并编辑行
- * 与 dock 变更视图共用同一份解析。
- */
 import type { TimelineTool, TimelineTurn } from "./sessionTimeline.js";
 import { classifyDiffLines } from "../../../utils/diffLines.js";
 
 export interface DiffHunkLine {
   kind: "add" | "del" | "ctx";
   text: string;
-  /** 展示行号：add/ctx 用新行号，del 用旧行号。 */
   lineNo?: number;
 }
 
@@ -22,7 +13,6 @@ export interface DiffHunk {
   lines: DiffHunkLine[];
 }
 
-/** 把 unified diff 拆成 hunk；meta 行（diff --git/index/---/+++）不渲染，路径已在行上表达。 */
 export function parseDiffHunks(diff: string): DiffHunk[] {
   const hunks: DiffHunk[] = [];
   let current: DiffHunk | undefined;
@@ -69,7 +59,6 @@ export function countDiffStats(diff: string): { add: number; del: number } {
 
 const toolDiffStats = new WeakMap<TimelineTool, { diff: string; stats: { add: number; del: number } }>();
 
-/** 聊天行与变更面板共享统计；工具快照释放后不再保留对应 diff。 */
 export function countToolDiffStats(tool: TimelineTool): { add: number; del: number } {
   const diff = typeof tool.diff === "string" ? tool.diff : "";
   let cached = toolDiffStats.get(tool);
@@ -83,11 +72,8 @@ export function countToolDiffStats(tool: TimelineTool): { add: number; del: numb
 export interface SessionFileChange {
   path: string;
   sourcePath?: string;
-  /** 该路径最近一次已知操作。 */
   operation: "create" | "update" | "delete" | "move";
-  /** 该路径上的文件变更调用次数（≥2 时展示「N 次」）。 */
   changeCount: number;
-  /** 各次操作的 diff 按时间顺序拼接；尚未完成的工具可能没有 diff。 */
   diff: string;
   add: number;
   del: number;
@@ -147,7 +133,6 @@ export function collectSessionChanges(turns: TimelineTurn[]): SessionFileChange[
       }
     }
   }
-  // Map 保序：最后写入的排在末尾，反转后最近修改的排最前。
   return [...changes.values()].reverse();
 }
 

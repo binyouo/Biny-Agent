@@ -1,4 +1,3 @@
-/** 驻留模型管理器重读配置时，目录必须跟随连接来源，同时保留未变更连接的实时目录。 */
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { ModelCatalogEntry } from "../src/ai/types.js";
@@ -119,8 +118,6 @@ for (const batch of [true, false]) {
       await models.write(key, { sourceKey: key, models: [...catalog(window), ...catalog(window, extra)] });
     }
     const manager = await ModelManager.create("/synthetic", structuredClone(a), configs, new AiRegistry(), models);
-    // B has no cached catalog: changing only protocol must drop A's live
-    // metadata, rather than relabeling its budget or dynamic picker entries.
     const bKey = modelCatalogCacheKey("gateway", b.providers.gateway!);
     const cachedB = await models.read(bKey);
     assert.ok(cachedB);
@@ -234,7 +231,6 @@ test("unchanged sources retain live catalogs across reloads and model descriptor
   await store.save(next);
   assert.equal((await manager.refreshFromDisk()).contextWindow, 64_000);
   assert.equal(manager.getModel().modelId, "custom-next");
-  // 对话不设整次时限（连接超时只限制等待响应头）；重新加载后的连接超时体现在模型请求选项上。
   assert.equal(manager.getModel().vercelOptions?.timeoutMs, 1234);
   next.models.selected.contextWindow = 48_000;
   await store.save(next);
