@@ -152,6 +152,7 @@ for (const mode of ["text", "tool", "restart", "acp", "stale", "write-failure", 
     provider.closeAllConnections();
     await new Promise<void>(resolve => provider.close(() => resolve()));
     if (saved === undefined) delete process.env.BINY_AGENT_DIR; else process.env.BINY_AGENT_DIR = saved;
-    await removeTestRoot(root, { recursive: true, force: true });
+    // 关闭运行时后仍可能有最后一笔写入落盘；删除目录允许短暂重试。
+    await removeTestRoot(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   }
 });
