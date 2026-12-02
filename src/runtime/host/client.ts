@@ -133,7 +133,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
   private readonly capabilityOfferListeners = new Set<(offer: { invocation: CapabilityInvocation; registration: CapabilityRegistration }) => void>();
   private readonly ownerNotificationListeners = new Set<(notification: { notificationId: string; text: string }) => void | Promise<void>>();
   private ownerNotificationsSubscribed = false;
-  private browserDecisionRecovery = false;
   private readonly pendingUpdates: AgentRuntimeUpdate[] = [];
   private readonly snapshots = new Map<string, InteractiveRuntimeSnapshot>();
   private readonly snapshotSequences = new Map<string, number>();
@@ -377,7 +376,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
       runId: ids.runId,
       messageId: ids.messageId,
       turnId: ids.turnId,
-      browserChoices: requestIds?.browserChoices,
       allowUserInput: this.options.surface === "desktop",
       parentRunId: ids.parentRunId,
       continuationSource: ids.continuationSource,
@@ -426,22 +424,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     return await this.queueRunMessageForSession(this.focusedSessionId, input, delivery, attachments, requestIds);
   }
 
-  async restoreBrowserDecisions(): Promise<void> {
-    this.browserDecisionRecovery = true;
-    if (!this.capabilities.includes("browser.decisions")) return;
-    const ids = await this.request<string[]>("decision.pendingSessions", {});
-    const results = await Promise.allSettled(ids.map(sessionId => this.ensureSession({ sessionId, focus: false, writeIntent: true, restoreDecisions: true })));
-    for (const result of results) if (result.status === "rejected") this.reportError(result.reason);
-  }
-
-  async browserDecision(sessionId: string, autoRunId?: string): Promise<import("../../agent/browserDecision.js").BrowserDecisionOffer | undefined> {
-    return await this.request("decision.view", { sessionId, autoRunId });
-  }
-
-  async pickBrowserDecision(sessionId: string, runId: string, optionId: string, note: string): Promise<"sent" | "queued"> {
-    return await this.request("decision.pick", { sessionId, runId, optionId, note });
-  }
-
   async queueRunMessageForSession(
     sessionId: string | undefined,
     input: string,
@@ -452,7 +434,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
   ): Promise<HostOperationResult<QueuedAgentMessage>> {
     const ids = normalizeRequestIds(requestIds);
     return await this.request("run.queue", {
-      browserChoices: requestIds?.browserChoices,
       input,
       delivery,
       attachments,
@@ -975,13 +956,13 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     return await this.request("run.execute", { sessionId, input, attachments, options, runId });
   }
 
-  async ensureSession(options: { restoreDecisions?: boolean; sessionId?: string; isolation?: RuntimeIsolation; writeIntent?: boolean; focus?: boolean; runOptions?: RunCommandOptions; processLifetime?: "runtime" | "execution-environment" } = {}): Promise<{ sessionId: string; snapshot: InteractiveRuntimeSnapshot }> {
+  async ensureSession(options: { sessionId?: string; isolation?: RuntimeIsolation; writeIntent?: boolean; focus?: boolean; runOptions?: RunCommandOptions; processLifetime?: "runtime" | "execution-environment" } = {}): Promise<{ sessionId: string; snapshot: InteractiveRuntimeSnapshot }> {
     const result = await this.request<{
       sessionId: string;
       snapshot: InteractiveRuntimeSnapshot;
       sequence: number;
       sessions: RuntimeHostSessionSummary[];
-    }>("session.ensure", { restoreDecisions: options.restoreDecisions, sessionId: options.sessionId, isolation: options.isolation, writeIntent: options.writeIntent, runOptions: options.runOptions, processLifetime: options.processLifetime });
+    }>("session.ensure", { sessionId: options.sessionId, isolation: options.isolation, writeIntent: options.writeIntent, runOptions: options.runOptions, processLifetime: options.processLifetime });
     if (options.focus !== false) this.focusedSessionId = result.sessionId;
     this.applySessionSummaries(result.sessions, result.sequence);
     this.applySnapshot(result.snapshot, result.sequence, undefined, true);
@@ -1544,7 +1525,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
       if (!currentConnection()) return;
       this.acknowledgeEvents(result.sequence, result.hostEpoch);
       this.connectionState = { kind: "synchronized", socket };
-      if (this.browserDecisionRecovery) void this.restoreBrowserDecisions().catch(error => this.reportError(error));
       runtimeHostSpawnCircuitFor(this.options.registration.endpoint).recordSuccess();
       this.connectionRecoveryError = undefined;
       this.connectionRecoveryAttempt = undefined;

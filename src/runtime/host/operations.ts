@@ -105,8 +105,6 @@ export function operationLane(operation: string, payload: Record<string, unknown
     || operation === "permission"
     || operation === "run.cancel"
     || operation === "run.permission"
-    || operation === "decision.pick"
-    || operation === "decision.view"
     || operation === "input.answer"
     || operation === "start-interrupted"
     || operation === "run.submit"

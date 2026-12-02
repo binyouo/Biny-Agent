@@ -1,6 +1,7 @@
-import { BrowserDecisionStore } from "../runtime/BrowserDecisionStore.js";
-import { realpath } from "node:fs/promises";
-import { projectSessionsDir } from "../config/paths.js";
+import { lstat, realpath } from "node:fs/promises";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { projectSessionsDir, workspaceAgentDir } from "../config/paths.js";
 import { deleteSessionCatalogRecord } from "./catalog.js";
 import { deleteInterruptedTurn } from "./turnStore.js";
 import { RecipeStateStore } from "./recipes.js";
@@ -20,7 +21,7 @@ export async function deleteSessionArtifacts(persistenceRoot: string, sessionId:
     firstError = error;
   }
   for (const step of [
-    () => BrowserDecisionStore.forgetSession(persistenceRoot, sessionId),
+    () => deleteLegacyBrowserChoices(persistenceRoot, sessionId),
     () => deleteSessionCatalogRecord(persistenceRoot, sessionId),
     async () => {
       const projection = await openSessionSummaryProjection(persistenceRoot, false);
@@ -40,4 +41,25 @@ export async function deleteSessionArtifacts(persistenceRoot: string, sessionId:
     }
   }
   if (firstError !== undefined) throw firstError;
+}
+
+// 支持从写入浏览器选择表的旧版本升级期间，删除会话时也要清理选择记录。
+async function deleteLegacyBrowserChoices(root: string, sessionId: string): Promise<void> {
+  const file = path.join(workspaceAgentDir(await realpath(root)), "runtime.sqlite");
+  try {
+    if (!(await lstat(file)).isFile() || await realpath(file) !== file) {
+      throw new Error("运行时数据库路径无效。");
+    }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+  const db = new DatabaseSync(file, { timeout: 5000 });
+  try {
+    if (db.prepare("SELECT 1 FROM sqlite_schema WHERE type='table' AND name='browser_decisions'").get()) {
+      db.prepare("DELETE FROM browser_decisions WHERE session_id=?").run(sessionId);
+    }
+  } finally {
+    db.close();
+  }
 }

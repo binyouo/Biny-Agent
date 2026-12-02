@@ -120,7 +120,6 @@ export interface TimelineModelRequest extends ModelRequestMetrics {
 }
 
 export interface TimelineTurn {
-  browserDecisionRunId?: string;
   pendingSteering?: { messageId: string; content: string }[];
   userSteering?: boolean;
   savedMessages?: SavedQueuedMessage[];
@@ -431,10 +430,6 @@ function createHistoricalTimelineFold(initialEvents: SessionEvent[]): { append(e
           }
           continue;
         }
-        if (event.type === "message_metadata" && event.runtime?.runId && event.metadata.browserDecisionRunId === event.runtime.runId) {
-          ensureTurn(event.time).browserDecisionRunId = event.runtime.runId;
-          continue;
-        }
         if (event.type === "turn_status") {
           const turn = ensureTurn(event.time);
           turn.status = event.status;
@@ -646,10 +641,6 @@ function buildVersionedHistoricalTurns(events: SessionEvent[]): TimelineTurn[] {
           reasoning: ""
         };
       }
-      continue;
-    }
-    if (event.type === "message_metadata" && event.runtime?.runId && event.metadata.browserDecisionRunId === event.runtime.runId) {
-      turnForEvent(event, event.time).browserDecisionRunId = event.runtime.runId;
       continue;
     }
     if (event.type === "turn_status") {
@@ -1053,7 +1044,6 @@ function createLiveTimelineFold(initialUserMessageIndex: number): LiveTimelineFo
       if (!event.approved) tool.status = "denied";
       turn.status = "running";
     } else if (event.type === "run.completed") {
-      if (event.browserDecisionReady) turn.browserDecisionRunId = event.runId;
       turn.status = "completed";
       turn.resumable = undefined;
       turn.timestamp = event.timestamp;

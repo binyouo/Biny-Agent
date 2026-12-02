@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, type TestContext } from "node:test";
+import { workspaceAgentDir } from "../src/config/paths.js";
 import { deleteSessionArtifacts } from "../src/session/cleanup.js";
 import { SessionSearchIndex } from "../src/session/searchIndex.js";
 import { sessionSearchDatabaseFileName } from "../src/session/searchIndexStore.js";
@@ -58,6 +59,22 @@ test("repeated public cleanup releases each owned connection and keeps an existi
     assert.deepEqual(f.index.status(), { indexedSessions: 1, indexedMessages: 1 });
     assert.equal(f.index.grep("retained-session")[0]?.sessionId, "retained-session");
     assert.deepEqual(f.index.grep(id), []);
+  }
+});
+
+test("session deletion removes only its saved browser choices from an existing runtime database", async (t) => {
+  const f = await fixture(t);
+  await f.create("deleted-session");
+  const database = new DatabaseSync(path.join(workspaceAgentDir(f.workspace), "runtime.sqlite"));
+  try {
+    database.exec("CREATE TABLE browser_decisions (session_id TEXT, note TEXT)");
+    database.prepare("INSERT INTO browser_decisions VALUES (?, ?), (?, ?)")
+      .run("deleted-session", "deleted note", "retained-session", "retained note");
+    await deleteSessionArtifacts(f.workspace, "deleted-session");
+    assert.deepEqual(database.prepare("SELECT session_id, note FROM browser_decisions").all()
+      .map(row => [row.session_id, row.note]), [["retained-session", "retained note"]]);
+  } finally {
+    database.close();
   }
 });
 

@@ -632,8 +632,6 @@ export function registerDesktopIpc(context: IpcContext): void {
     await context.agents.cancelRun(idSchema.parse(projectId), idSchema.parse(runId));
   });
 
-  handleRecoveryGated(desktopIpc.reopenBrowserDecision, async (_event, projectId: unknown, sessionId: unknown, runId: unknown) =>
-    await context.agents.reopenBrowserDecision(idSchema.parse(projectId), idSchema.parse(sessionId), idSchema.parse(runId)));
 
   handle(desktopIpc.runSlashCommand, async (_event, projectId: unknown, sessionId: unknown, command: unknown) => {
     const operation = typeof command === "string" ? runtimeCommandOperation(command) : undefined;

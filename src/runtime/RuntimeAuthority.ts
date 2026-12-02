@@ -1,4 +1,3 @@
-import { BrowserDecisionStore } from "./BrowserDecisionStore.js";
 import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
@@ -183,7 +182,6 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
     );
     try {
       authority.migrate();
-      BrowserDecisionStore.initialize(database);
       authority.ensureTaskAttemptIndex();
       if (options.reconcileSessions !== false) await authority.reconcileSessionProjections();
       return authority;

@@ -13,7 +13,6 @@ const terminalOnly = ["tui"] as const;
 const allInteractive = ["tui", "desktop"] as const;
 
 export const SLASH_COMMANDS: readonly SlashCommandDefinition[] = [
-  { name: "/compare", description: "Compare alternatives in the browser", category: "session", acceptsArgs: true, surfaces: ["desktop"] },
   { name: "/clear", description: "Clear visible messages", category: "system", surfaces: terminalOnly },
   { name: "/usage", description: "Show model token usage and cost", category: "system", surfaces: terminalOnly },
   { name: "/compact", description: "Compact older conversation history", category: "system", acceptsArgs: true, surfaces: allInteractive },

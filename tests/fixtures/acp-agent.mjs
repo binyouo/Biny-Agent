@@ -46,11 +46,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   else if (message.method === "session/prompt") {
     count++;
     const text = message.params.prompt.filter((p) => p.type === "text").map((p) => p.text).join("\n");
-    if (text.endsWith("/compare fixture") && text.includes("biny-choices")) {
-      finish(message.id, "方案 A：侧栏\n便于切换\n方案 B：标签\n节省空间");
-    } else if (text.includes("我选择「标签」") && text.includes("保留快捷键")) {
-      finish(message.id, "继续实施标签布局。");
-    } else if (text.startsWith("cancel-drain-fixture:")) {
+    if (text.startsWith("cancel-drain-fixture:")) {
       pending = message.id;
       cancelDrain = text.slice("cancel-drain-fixture:".length);
       update({ sessionUpdate: "tool_call", toolCallId: "read-1", title: "Read fixture", kind: "read", status: "in_progress", rawInput: { path: "fixture.txt" } });

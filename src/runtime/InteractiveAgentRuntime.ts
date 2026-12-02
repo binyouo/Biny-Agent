@@ -40,19 +40,15 @@ import type {
 } from "./agentEvents.js";
 import { reduceInteractiveRunState } from "./agentEvents.js";
 import { toBackgroundProcessSnapshot } from "./ManagedProcessService.js";
-import { type BrowserDecision, decisionFromText, isComparisonRequest, repairDecisionText } from "../agent/browserDecision.js";
-import { BrowserDecisionStore } from "./BrowserDecisionStore.js";
 import { perfNow, recordPerfPhase } from "../observability/perfTiming.js";
 
 export interface SubmittedAgentRun {
-  userAdmission?: Promise<void>;
   runId: string;
   messageId: string;
   completion: Promise<AgentRunOutcome>;
 }
 
 export interface RuntimeRequestIds {
-  browserChoices?: boolean;
   allowUserInput?: boolean;
   runId?: string;
   messageId?: string;
@@ -126,9 +122,6 @@ interface BackgroundOperation {
 }
 
 interface AgentRun extends ActiveRunSnapshot {
-  browserChoices: boolean;
-  decision?: BrowserDecision;
-  userAdmission?: Promise<void>;
   allowUserInput: boolean;
   turnId: string;
   startedAtMs: number;
@@ -158,7 +151,6 @@ interface ActiveTool {
 }
 
 interface RuntimeQueuedMessage {
-  browserChoices?: boolean;
   messageId: string;
   input: string;
   attachments: AgentAttachment[];
@@ -329,7 +321,6 @@ export class InteractiveAgentRuntime {
       if (this.activeExecution?.run === run) this.emit({ ...this.eventBase(run), type: "steering.accepted", messageId, content: redactSecrets(input) });
     } else {
       this.queuedMessages.push({
-        browserChoices: requestIds?.browserChoices,
         messageId,
         input,
         attachments: attachments.map((attachment) => ({ ...attachment }))
@@ -458,7 +449,7 @@ export class InteractiveAgentRuntime {
         input || "请分析这些附件。",
         attachments,
         false,
-        { parentRunId: previousRun.runId, continuationSource: "message_queue", allowUserInput: previousRun.allowUserInput, browserChoices: queued.every(item => item.browserChoices) },
+        { parentRunId: previousRun.runId, continuationSource: "message_queue", allowUserInput: previousRun.allowUserInput },
         undefined,
         undefined,
         previousRun.capabilitySelection,
@@ -526,7 +517,6 @@ export class InteractiveAgentRuntime {
     const messageId = requestIds?.messageId ?? randomUUID();
     const startedAtMs = Date.now();
     const run: AgentRun = {
-      browserChoices: requestIds?.browserChoices === true,
       allowUserInput: requestIds?.allowUserInput === true,
       sessionId,
       runId,
@@ -618,7 +608,7 @@ export class InteractiveAgentRuntime {
         else if (this.queuedMessages.length) this.heldQueueRun = run;
         this.releaseSessionLeaseIfIdle();
       }).then(resolveCompletion, rejectCompletion);
-    return { runId, messageId, completion, userAdmission: run.userAdmission };
+    return { runId, messageId, completion };
   }
 
   cancelCurrentRun(reason: AgentTurnCancellationReason): void {
@@ -1224,7 +1214,7 @@ export class InteractiveAgentRuntime {
     this.tools.clear();
     const replacingUserMessage = run.replaceUserMessageId !== undefined && run.replacementUserMessageId !== undefined;
     if (!run.continuation && !run.emptyTurn && !run.supervision && (run.retryOfMessageId === undefined || replacingUserMessage) && typeof agent.admitUserMessage === "function") {
-      run.userAdmission = agent.admitUserMessage(run.input, {
+      await agent.admitUserMessage(run.input, {
         runId: run.runId,
         turnId: run.turnId,
         messageId: replacingUserMessage ? run.replacementUserMessageId ?? run.messageId : run.messageId,
@@ -1233,7 +1223,6 @@ export class InteractiveAgentRuntime {
         replacementUserMessageId: replacingUserMessage ? run.replacementUserMessageId : undefined,
         source: run.source
       });
-      await run.userAdmission;
     }
     if (!run.supervision && !run.continuation && !run.emptyTurn && run.retryOfMessageId === undefined) {
       this.emit({
@@ -1275,9 +1264,8 @@ export class InteractiveAgentRuntime {
       });
 
       this.runtimeAuthority?.markRunRunning(run.runId, run.startedAt);
-      const browserChoices = run.browserChoices && !run.source && !run.supervision && !run.emptyTurn;
       this.commandRuntime.setUserInputRun?.(run.allowUserInput && run.source === undefined && !run.supervision
-        ? { sessionId: run.sessionId, runId: run.runId } : undefined, browserChoices ? decision => { run.decision = decision; } : undefined);
+        ? { sessionId: run.sessionId, runId: run.runId } : undefined);
       recordPerfPhase("runtime.executeRun.pre", executePerfStartedAt, { runId: run.runId, sessionId: run.sessionId }, this.commandRuntime.workspaceRoot);
       let turn: AgentTurnOutcome | undefined;
       let terminalEvents = 0;
@@ -1286,7 +1274,6 @@ export class InteractiveAgentRuntime {
         abortSignal: signal,
         confirmPermission: async (request: AgentPermissionEventRequest) => await this.waitForPermission(run, request),
         attachments: run.attachments,
-        browserChoices,
         promptContext: run.promptContext,
         capabilitySelection: run.capabilitySelection,
         fastMode: run.fastMode,
@@ -1375,21 +1362,9 @@ export class InteractiveAgentRuntime {
       finishReason: turn.finishReason,
       steps: turn.steps
     });
-    let browserDecisionReady = false;
-    if (run.browserChoices && this.runtimeAuthority) {
-      const decision = run.decision ?? decisionFromText(turn.output) ?? (isComparisonRequest(run.input) ? repairDecisionText(turn.output) : undefined);
-      if (decision) {
-        try {
-          new BrowserDecisionStore(this.runtimeAuthority.databaseHandle(), run.sessionId).offer(run.runId, decision);
-          browserDecisionReady = true;
-          await this.commandRuntime.agent.recordBrowserDecision(run.messageId, run.runId, run.turnId);
-        } catch (error) { this.commandRuntime.agent.recordError(error); }
-      }
-    }
     this.emit({
       ...this.eventBase(run),
       type: "run.completed",
-      browserDecisionReady: browserDecisionReady || undefined,
       durationMs,
       stopReason: turn.stopReason,
       finishReason: turn.finishReason,

@@ -414,7 +414,7 @@ export const Composer = memo(function Composer({
         onWarning("准备期间草稿已更新，内容已保留，请重新发送。");
         return;
       }
-      if (!resume && slashCommand && (value === slashCommand.name || slashCommand.acceptsArgs && slashName !== "/compare")) {
+      if (!resume && slashCommand && (value === slashCommand.name || slashCommand.acceptsArgs)) {
         await runSlash(value, suggestion === undefined);
         return;
       }

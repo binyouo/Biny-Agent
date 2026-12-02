@@ -32,7 +32,6 @@ const toolPresentations: Record<string, ToolPresentation> = {
   PlanDraft: { label: "拟定计划", selectable: false },
   GoalGet: { label: "查看目标", selectable: false },
   GoalUpdate: { label: "更新目标", selectable: false },
-  PresentChoices: { label: "比较方案", selectable: false },
   AskUserQuestion: { label: "向用户提问", selectable: false },
   ToolSearch: { label: "搜索工具", selectable: false },
   WidgetReadme: { label: "读取组件说明", selectable: false },

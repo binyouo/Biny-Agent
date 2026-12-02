@@ -219,7 +219,6 @@ export function Workspace({
               streaming={streaming || compacting}
             >
               <MessageTimeline
-                localDecisions
                 externalAgent={externalAgent}
                 compacting={compacting}
                 sessionId={sessionId}

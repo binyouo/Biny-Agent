@@ -139,7 +139,6 @@ export const desktopIpc = {
   retryPrompt: "desktop:agent:retry",
   switchMessageVersion: "desktop:agent:message-version",
   cancelRun: "desktop:agent:cancel",
-  reopenBrowserDecision: "desktop:agent:reopen-decision",
   runSlashCommand: "desktop:agent:slash",
   resolvePermission: "desktop:permission:resolve",
   answerUserInput: "desktop:input:answer",
@@ -1734,7 +1733,6 @@ export interface DesktopApi {
   retryPrompt(projectId: string, sessionId: string, targetMessageId: string, input: string, attachments: DesktopAttachment[], idempotencyKey?: string): Promise<DesktopRunReceipt>;
   switchMessageVersion(projectId: string, sessionId: string, messageId: string, direction: "prev" | "next"): Promise<DesktopSessionDocument>;
   cancelRun(projectId: string, runId: string): Promise<void>;
-  reopenBrowserDecision(projectId: string, sessionId: string, runId: string): Promise<void>;
   runSlashCommand(projectId: string, sessionId: string | undefined, command: string): Promise<DesktopSlashResult>;
   runInspectorCommand(projectId: string, owner: string, kind: "review" | "side-chat", input: string, history: import("./inspectorTask.js").InspectorMessage[]): Promise<DesktopSlashResult>;
   resolvePermission(projectId: string, requestId: string, result: PermissionResult): Promise<void>;

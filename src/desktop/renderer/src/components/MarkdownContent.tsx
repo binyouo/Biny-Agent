@@ -12,7 +12,6 @@ import rehypeSanitize, { defaultSchema } from "rehype-sanitize";
 import remend from "remend";
 import { useInlineImage } from "../inlineImage.js";
 import { openDeepLink } from "../deepLinks.js";
-import { decisionFromText } from "../../../../agent/browserDecision.js";
 import { MarkdownCodeBlock } from "./MarkdownCodeBlock.js";
 import { FileLinkCard } from "./FileLinkCard.js";
 import { MarkdownTable } from "./MarkdownTable.js";
@@ -148,12 +147,6 @@ export const MarkdownContent = memo(function MarkdownContent({
     pre: function Pre({ children }) {
       const isStreaming = useContext(StreamingContext);
       const block = fencedCode(children);
-      if (block.language === "biny-choices") {
-        const decision = decisionFromText("```biny-choices\n" + block.code + "\n```");
-        if (decision) return <section><strong>{decision.title}</strong><ul>{decision.options.map(option =>
-          <li key={option.id}><b>{option.title}</b> · {option.detail}</li>)}</ul></section>;
-        if (isStreaming) return <p role="status">正在整理方案…</p>;
-      }
       if (block.language?.toLowerCase() === "mermaid") return <Suspense fallback={<MarkdownCodeBlock code={block.code} language="mermaid" />}><MermaidBlock code={block.code} isStreaming={isStreaming} /></Suspense>;
       if (block.language?.toLowerCase() === "infographic") return <InfographicBlock code={block.code} isStreaming={isStreaming} />;
       if (["strudel", "tidal"].includes(block.language?.toLowerCase() ?? "")) return <PatternBlock code={block.code} isStreaming={isStreaming} />;

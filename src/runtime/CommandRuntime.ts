@@ -16,8 +16,6 @@ import { ensureAgentDirs } from "../session/store.js";
 import { createToolRegistry, ToolRegistry, type ToolCatalogDefinition } from "../tools/registry.js";
 import { getToolExposure, isToolModelVisible } from "../tools/exposure.js";
 import { createTodoTool } from "../tools/todo.js";
-import type { BrowserDecision } from "../agent/browserDecision.js";
-import { createPresentChoicesTool } from "../tools/presentChoices.js";
 import { createAskUserQuestionTool } from "../tools/askUserQuestion.js";
 import { UserInputRequests } from "./userInput.js";
 
@@ -111,7 +109,7 @@ export interface CommandRuntime {
   taskCommunication?: TaskCommunication;
   isTaskExecuting(taskRunId: string): boolean;
   userInput?: UserInputRequests;
-  setUserInputRun?(run?: { sessionId: string; runId: string }, offer?: (decision: BrowserDecision) => void): void;
+  setUserInputRun?(run?: { sessionId: string; runId: string }): void;
   setOwnerNotificationSink?(sink: ((notification: string) => Promise<void>) | undefined): void;
   extensionReport(section?: ExtensionSection): string;
   extensionStatus(): ExtensionStatus;
@@ -1426,9 +1424,7 @@ async function initializeCommandRuntime(
     taskCommunication,
     userInput,
     setOwnerNotificationSink(sink) { ownerNotificationSink = sink; },
-    setUserInputRun(run, offer) {
-      toolRegistry.unregister("PresentChoices");
-      if (run && offer) toolRegistry.registerBuiltinTool(createPresentChoicesTool(offer));
+    setUserInputRun(run) {
       userInput.setRun(run);
       toolRegistry.unregister("AskUserQuestion");
       if (run) toolRegistry.registerBuiltinTool(createAskUserQuestionTool(userInput));

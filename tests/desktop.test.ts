@@ -4420,7 +4420,6 @@ function testDesktopComposerSlashItems(): void {
   const skillItems = items.filter((item) => item.auxiliaryData?.kind === "skill");
 
   assert.deepEqual(commandItems.map((item) => item.label), [
-    "/compare",
     "/compact",
     "/subagent",
     "/goal",

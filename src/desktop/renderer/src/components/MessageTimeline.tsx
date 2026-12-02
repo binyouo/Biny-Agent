@@ -28,7 +28,6 @@ import { UserInputCard } from "./chat/UserInputCard.js";
 import type { SavedQueuedMessage } from "../../../../session/queuedMessages.js";
 
 interface MessageTimelineProps {
-  localDecisions?: boolean;
   externalAgent?: boolean;
   sessionId?: string;
   readOnly?: boolean;
@@ -110,7 +109,7 @@ function messageQuoteSource(markdown: Element | null | undefined): { element: HT
   return article && messageId ? { element: article, messageId } : undefined;
 }
 
-export const MessageTimeline = memo(function MessageTimeline({ localDecisions, sessionId, readOnly = false, externalAgent = false, projectId, turns, skillDescriptions, skillLabels, pendingUserMessage, runtimeActiveRunId, onPreviewFile, onOpenExternal, onReferenceMessage, onShowMessageReferences, onAddQuoteToConversation, onResolvePermission, thinking, compacting = false, onRetry, onSwitchVersion, onEditRequest, editInFlight, onCreateBranch, onRollbackFiles, recovery, onResume }: MessageTimelineProps): React.JSX.Element {
+export const MessageTimeline = memo(function MessageTimeline({ sessionId, readOnly = false, externalAgent = false, projectId, turns, skillDescriptions, skillLabels, pendingUserMessage, runtimeActiveRunId, onPreviewFile, onOpenExternal, onReferenceMessage, onShowMessageReferences, onAddQuoteToConversation, onResolvePermission, thinking, compacting = false, onRetry, onSwitchVersion, onEditRequest, editInFlight, onCreateBranch, onRollbackFiles, recovery, onResume }: MessageTimelineProps): React.JSX.Element {
   const [optimisticRewrite, setOptimisticRewrite] = useState<OptimisticRewrite>();
   const [quoteSelection, setQuoteSelection] = useState<{ owner: QuoteSelectionOwner; top: number; left: number }>();
   const [addingQuote, setAddingQuote] = useState(false);
@@ -331,7 +330,6 @@ export const MessageTimeline = memo(function MessageTimeline({ localDecisions, s
         turn.recoveryOnly ? <SavedMessageRecovery key={turn.id} messages={turn.savedMessages ?? []} detached /> :
         <Turn
           busy={busy}
-          localDecisions={localDecisions}
           suppressRunStatus={compacting}
           readOnly={readOnly}
           externalAgent={externalAgent}
@@ -424,7 +422,6 @@ function optimisticRewriteTurn(turn: TimelineTurn, user: string): TimelineTurn {
 }
 
 const Turn = memo(function Turn({
-  localDecisions,
   sessionId,
   busy,
   suppressRunStatus,
@@ -450,7 +447,6 @@ const Turn = memo(function Turn({
   onRollbackFiles,
   resumeAction,
 }: {
-  localDecisions?: boolean;
   sessionId?: string;
   busy: boolean;
   suppressRunStatus: boolean;
@@ -477,7 +473,6 @@ const Turn = memo(function Turn({
   resumeAction?: { message: string; onResume(): Promise<void> };
 }): React.JSX.Element {
   const running = turnIsRunning(turn, runtimeActiveRunId);
-  const [decisionError, setDecisionError] = useState<string>();
   const retryPromiseRef = useRef<Promise<void> | undefined>(undefined);
   const retry = useCallback((): Promise<void> => {
     if (externalAgent || readOnly || running || busy || !onRetry) return Promise.resolve();
@@ -560,13 +555,6 @@ const Turn = memo(function Turn({
         ) : null}
         {emptyCompletedTurn ? <div className="execution-empty-response" role="status">本轮已结束，但没有生成回复正文。</div> : null}
         {!executionSteps.some((step) => step.kind === "assistant") && turn.assistant ? <TypewriterMarkdown active={running} content={turn.assistant} onOpenExternal={onOpenExternal} onPreviewFile={onPreviewFile} projectId={projectId} /> : null}
-        {localDecisions && !readOnly && sessionId && turn.browserDecisionRunId && turn.status === "completed" ? <div>
-          <button type="button" className="settings-action" onClick={() => {
-            setDecisionError(undefined);
-            void window.biny.reopenBrowserDecision(projectId, sessionId, turn.browserDecisionRunId!).catch((error: Error) => setDecisionError(error.message));
-          }}>重新打开方案</button>
-          {decisionError ? <p role="alert">{decisionError}</p> : null}
-        </div> : null}
         {running && !suppressRunStatus ? <RunStatus turn={turn} /> : null}
         {!running && completedChangedFiles.length > 0 ? (
           <ChangesSummary files={completedChangedFiles} onPreviewFile={onPreviewFile} />

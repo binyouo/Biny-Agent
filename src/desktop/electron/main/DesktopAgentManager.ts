@@ -1,4 +1,3 @@
-import { DecisionBrowser } from "./DecisionBrowser.js";
 import { maskingOverview, type MaskRecord, type MaskingOverview } from "../../../privacy/record.js";
 import { TaskCommunication, type TaskInspection, type TaskInspectionOptions } from "../../../runtime/TaskCommunication.js";
 import { toBackgroundProcessSnapshot } from "../../../runtime/ManagedProcessService.js";
@@ -248,7 +247,6 @@ export class DesktopAgentManager {
   private readonly pendingSessionReadPublications = new Set<Promise<void>>();
   private readonly modelLoginOperations = new Map<string, AbortController>();
   private readonly stagedSettingsCredentials = new Map<string, StagedSettingsCredential>();
-  private readonly decisionBrowser: DecisionBrowser;
   private readonly modelLogin: DesktopModelLoginService;
   private readonly identityStorage = new IdentityStorage();
   private readonly sessionReadEpochs = new Map<string, number>();
@@ -268,9 +266,9 @@ export class DesktopAgentManager {
     private readonly browserAutomation?: BrowserAutomationEndpoint,
     private readonly runtimeHostAppPath?: string
   ) {
-    const openBrowser = openExternal ?? (async () => { throw new Error("当前环境无法打开浏览器。"); });
-    this.modelLogin = new DesktopModelLoginService(openBrowser, this.fetcher);
-    this.decisionBrowser = new DecisionBrowser(openBrowser);
+    this.modelLogin = new DesktopModelLoginService(openExternal ?? (async () => {
+      throw new Error("当前环境无法打开浏览器。");
+    }), this.fetcher);
   }
 
   async findMemorySimilarEntries(
@@ -559,11 +557,6 @@ export class DesktopAgentManager {
         observed.set(id, { runId: running.runId, readEpoch: this.sessionReadEpochs.get(key) ?? 0, pending: false });
       }
       if (event && isTerminalRunEvent(event)) observed.delete(event.sessionId);
-      if (event?.type === "run.completed" && event.browserDecisionReady && !this.closing) {
-        void this.openBrowserDecision(projectId, event.sessionId, runtime, event.runId).catch(() => {
-          console.warn("[BrowserDecision] 打开方案失败，可从原会话重新打开。");
-        });
-      }
       if (!event && update.snapshot.state.kind === "idle") {
         this.projectEvents(projectId).delete(id);
         const candidate = observed.get(id);
@@ -769,28 +762,6 @@ export class DesktopAgentManager {
     return sessionMetadataReceipt(projectId, record, { unread: record.unread === true });
   }
 
-  async reopenBrowserDecision(projectId: string, sessionId: string, expectedRunId?: string): Promise<void> {
-    const { runtime } = await this.resolveSessionRuntime(projectId, sessionId, false);
-    await this.openBrowserDecision(projectId, sessionId, runtime, undefined, expectedRunId);
-  }
-
-  private async openBrowserDecision(projectId: string, sessionId: string, runtime: RuntimeHostClient, autoRunId?: string, expectedRunId?: string): Promise<void> {
-    const offer = await runtime.browserDecision(sessionId, autoRunId);
-    if (!offer) {
-      if (autoRunId) return;
-      throw new Error("此会话还没有方案。输入 /compare 加上要比较的内容。");
-    }
-    if (expectedRunId && offer.runId !== expectedRunId) throw new Error("此方案已更新，请打开最新方案。");
-    if (this.closing) return;
-    await this.decisionBrowser.open(offer.decision, async (option, note) => {
-      if (this.closing) throw new Error("Biny 正在退出，请重新打开原会话。");
-      const project = this.projects.requireProject(projectId);
-      await resolveSessionFile(await this.projects.dataRoot(project), sessionId);
-      const managed = await this.resolveSessionRuntime(projectId, sessionId, false);
-      return await managed.runtime.pickBrowserDecision(sessionId, offer.runId, option, note);
-    });
-  }
-
   async preparePrompt(projectId: string): Promise<void> {
     const managed = await this.ensureRuntime(projectId);
     await managed.runtime.waitForReady();
@@ -855,7 +826,7 @@ export class DesktopAgentManager {
     const attachmentsPerfStartedAt = perfNow();
     const agentAttachments = await loadAgentAttachments(project.path, attachments);
     recordPerfPhase("desktop.loadAttachments", attachmentsPerfStartedAt, { count: attachments.length }, project.path);
-    const requestIds = { messageId, browserChoices: true };
+    const requestIds = { messageId };
     if (delivery === "steer" && !runtimeIsBusy(snapshot)) throw new Error("当前任务已结束，补充未发送。");
     if (runtimeIsBusy(snapshot)) {
       const queued: HostOperationResult<import("../../../runtime/InteractiveAgentRuntime.js").QueuedAgentMessage> = await runtime.queueRunMessageForSession(targetSessionId, prompt, delivery === "steer" ? "steer" : "queue", agentAttachments, requestIds, expectedRunId);
@@ -996,7 +967,7 @@ export class DesktopAgentManager {
         }));
       const prompt = splitAttachmentReferences(input).text;
       const agentAttachments = await loadAgentAttachments(project.path, retryAttachments);
-      const requestIds = { retryOfMessageId: targetMessageId, browserChoices: true };
+      const requestIds = { retryOfMessageId: targetMessageId };
       const accepted = await runtime.submitRunForSession(sessionId, prompt, agentAttachments, requestIds);
       if (!accepted.accepted || accepted.result === undefined) throw errorFromHostOperation(accepted);
       await this.state.setSelectedSession(projectId, sessionId);
@@ -1038,8 +1009,7 @@ export class DesktopAgentManager {
     const agentAttachments = await loadAgentAttachments(project.path, attachments);
     const requestIds = {
       retryOfMessageId: targetMessageId,
-      replaceUserMessageId: targetMessageId,
-      browserChoices: true
+      replaceUserMessageId: targetMessageId
     };
     const accepted = await runtime.submitRunForSession(sessionId, prompt, agentAttachments, requestIds);
     if (!accepted.accepted || accepted.result === undefined) throw errorFromHostOperation(accepted);
@@ -2264,11 +2234,6 @@ export class DesktopAgentManager {
 
   async runSlashCommand(projectId: string, sessionId: string | undefined, input: string): Promise<DesktopSlashResult> {
     const [command, action] = input.trim().split(/\s+/u);
-    if (command === "/compare") {
-      if (!sessionId) throw new Error("请先输入 /compare 加上要比较的内容。");
-      await this.reopenBrowserDecision(projectId, sessionId);
-      return { command, title: "方案选择", content: "已在默认浏览器打开本次方案。" };
-    }
     if (command === "/memories") {
       const patch = memoryPolicyPatch(action);
       const current = await this.currentPersonalizationState(projectId, sessionId);
@@ -2616,7 +2581,6 @@ export class DesktopAgentManager {
 
   async closeAll(): Promise<void> {
     this.closing = true;
-    await this.decisionBrowser.close();
     for (const operation of this.modelLoginOperations.values()) operation.abort(new DOMException("Desktop is shutting down", "AbortError"));
     this.modelLoginOperations.clear();
     this.stagedSettingsCredentials.clear();
@@ -2860,7 +2824,6 @@ export class DesktopAgentManager {
       const managed: ManagedRuntime = { runtime, host, unsubscribe };
       this.runtimes.set(projectId, managed);
       published = true;
-      void runtime.restoreBrowserDecisions().catch(() => console.warn("[BrowserDecision] 待发选择恢复失败，可从原会话重试。"));
       for (const entry of runtime.runtimeSnapshots()) {
         this.emit(projectId, { snapshot: entry.snapshot }, { sessionId: entry.sessionId, primary: entry.primary });
       }

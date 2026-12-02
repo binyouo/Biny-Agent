@@ -30,7 +30,6 @@ export function isRuntimeHostAdmissionOperation(operation: string): boolean {
     || operation === "runtime.rotate-primary"
     || operation === "queue"
     || operation === "start-interrupted"
-    || operation === "decision.pick"
     || operation === "run.submit"
     || operation === "run.execute"
     || operation === "run.queue"
