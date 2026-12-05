@@ -18,6 +18,21 @@ function fixture(enabled = false) {
   return { controller, calls, lifecycle, previews, setStart: (value: typeof start) => { start = value; }, setAction: (value: typeof action) => { action = value; }, setObserve: (value: typeof observe) => { observe = value; }, advance: () => { now = 60_001; } };
 }
 
+test("a new session can discover a replacement window after an action loses its observation", async () => {
+  const f = fixture(true);
+  await f.controller.observe("first", target);
+  f.setObserve(async () => { throw new Error("window_not_found"); });
+  const reply = await f.controller.act("first", { ...target, captureId: "c1", action: "click", x: 1, y: 2 });
+  assert.equal(reply.data.doNotRepeat, true);
+  assert.equal(f.controller.status().state, "unknown");
+  await f.controller.list("first", target.pid);
+  f.controller.release("first");
+  await f.controller.list("second", target.pid);
+  assert.equal(f.controller.status().state, "unknown");
+  await assert.rejects(f.controller.act("second", { ...target, captureId: "c1", action: "press_key", key: "Return" }), /computer_unknown/);
+  assert.deepEqual(f.calls, ["click"]);
+});
+
 for (const stop of ["refused", "missing-frame", "pause", "unknown"] as const) test(`连续动作在${stop}后不派发后续输入，原有单动作覆盖无法检查剩余步骤`, async () => {
   const f = fixture(true);
   await f.controller.observe("s", target);
@@ -130,7 +145,7 @@ test("连续动作总时限中断在途输入并保留已完成步数，立即�
   t.mock.timers.tick(15_000);
   await rejection;
   assert.deepEqual(f.calls, ["click", "type_text"]);
-  assert.equal(f.controller.status().state, "unknown");
+  assert.equal(f.controller.status().state, "ready", "结果未知不锁定后续输入");
 });
 
 test("文字等待被接管时立即退出且不恢复控制，超时用例没有用户中断", async () => {
@@ -296,7 +311,7 @@ test("crash requires explicit rearm and clears the first-start cache", async () 
   await f.controller.list("new");
   assert.deepEqual(f.lifecycle, ["start", "list", "start", "list"]);
 });
-test("exact session, target, TTL and one-use capture; action followed by observation", async () => {
+test("exact session and target; the window's latest observation stays usable until replaced", async () => {
   const f = fixture(); await f.controller.enable();
   await f.controller.observe("s", target);
   await assert.rejects(f.controller.observe("other-session", target), /owner/);
@@ -305,7 +320,8 @@ test("exact session, target, TTL and one-use capture; action followed by observa
   const reply = await f.controller.act("s", { ...target, action: "click", captureId: "c1", x: 1, y: 2 });
   assert.equal(reply.data.status, "completed"); assert.equal(reply.images.length, 1);
   f.advance();
-  await assert.rejects(f.controller.act("s", { ...target, action: "click", captureId: "c1", x: 1, y: 2 }), /capture_expired/);
+  assert.equal((await f.controller.act("s", { ...target, action: "click", x: 1, y: 2 })).data.status, "completed", "观察不过期，capture_id 可省略");
+  await assert.rejects(f.controller.act("s", { ...other, action: "click", x: 1, y: 2 }), /capture/, "其他窗口仍须先观察");
 });
 test("background refusal is preserved without foreground retry; unverifiable is not success", async () => {
   const f = fixture(); await f.controller.enable(); await f.controller.observe("s", target);
@@ -334,10 +350,11 @@ test("disconnect/crash outcome is unknown, no automatic replay, preview close/re
   f.controller.setPreview(true); assert.equal(f.previews.length, 2);
   f.setAction(async () => { throw new Error("connection closed"); });
   await assert.rejects(f.controller.act("s", { ...target, action: "click", captureId: "c1", x: 1, y: 2 }), /unknown/);
-  assert.equal(f.controller.status().state, "unknown"); assert.equal(f.controller.status().lastOutcome, "unknown");
+  assert.equal(f.controller.status().state, "ready"); assert.equal(f.controller.status().lastOutcome, "unknown");
   const lifecycle = [...f.lifecycle];
-  await f.controller.enable(); await assert.rejects(f.controller.list("s"), /unknown/u);
-  assert.deepEqual(f.lifecycle, lifecycle, "unknown outcomes cannot automatically resume or restart the driver");
+  await f.controller.list("s");
+  assert.deepEqual(f.lifecycle, [...lifecycle, "list"], "discovery cannot replay input or restart the driver");
+  assert.deepEqual(f.calls, ["click"], "结果未知的输入不会被自动重放");
   f.controller.control("resume"); await f.controller.observe("s", target); assert.notEqual(f.previews.at(-1), undefined);
   await f.controller.disable(); assert.equal(f.controller.status().owner, undefined);
 });
@@ -462,15 +479,17 @@ test("the preview lights up with activity, times out on its own, and re-arms on 
   }
 });
 
-test("the audit trail records which app and why it failed, but never the arguments", async () => {
-  const f = fixture(); await f.controller.enable(); f.controller.setLogging(true);
+test("the audit trail records the app, the action arguments without typed text, and why it failed", async () => {
+  const f = fixture(); await f.controller.enable();
   await f.controller.observe("s", target);
 
   await f.controller.act("s", { ...target, action: "press_key", captureId: "c1", key: "Return" });
+  await f.controller.act("s", { ...target, action: "type_text", text: "密码 secret", inputMethod: "unicode" });
   const ok = f.controller.audit();
-  assert.equal(ok.length, 1);
-  assert.equal(ok[0]?.action, "press_key");
-  assert.equal("args" in (ok[0] ?? {}), false, "参数（可能含用户输入）不得进审计");
+  assert.equal(ok.length, 2, "操作日志默认开启");
+  assert.deepEqual(ok[0]?.args, { key: "Return" });
+  assert.deepEqual(ok[1]?.args, { text: { length: 9 }, inputMethod: "unicode" }, "输入的文字只记长度");
+  assert.equal(JSON.stringify(ok).includes("secret"), false);
 
   f.setAction(async () => ({ data: { effect: "refused", code: "background_unavailable" }, images: [] }));
   await f.controller.observe("s", target);
@@ -491,15 +510,15 @@ test("screenshot drag endpoints stay inside the observed frame while screen-spac
   assert.deepEqual(calls, ["drag"]); await controller.disable();
 });
 
-test("结果未知后只读观察可恢复输入，用户主动暂停仍必须由用户恢复", async () => {
+test("结果未知后该窗口的观察仍可用于下一步输入，用户主动暂停仍必须由用户恢复", async () => {
   const f = fixture(true);
   await f.controller.observe("s", target);
   f.setAction(async () => { throw new Error("connection closed"); });
   await assert.rejects(f.controller.act("s", { ...target, action: "click", captureId: "c1", x: 1, y: 2 }), /unknown/);
-  await assert.rejects(f.controller.act("s", { ...target, action: "click", captureId: "c1", x: 1, y: 2 }), /unknown/);
-  await f.controller.observe("s", target);
   assert.equal(f.controller.status().state, "ready");
-  assert.equal(f.calls.length, 1, "观察恢复不得重放上次输入");
+  f.setAction(async () => ({ data: { effect: "confirmed" }, images: [] }));
+  assert.equal((await f.controller.act("s", { ...target, action: "press_key", key: "Return" })).data.status, "completed", "不必重新观察");
+  assert.deepEqual(f.calls, ["click", "press_key"], "结果未知的输入不会被自动重放");
   f.controller.control("pause");
   await assert.rejects(f.controller.observe("s", target), /paused/);
   await f.controller.disable();

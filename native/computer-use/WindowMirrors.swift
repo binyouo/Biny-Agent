@@ -46,6 +46,7 @@ private final class MirrorStreamSink: NSObject, SCStreamOutput, SCStreamDelegate
     var lastImage: CGImage?
     var sourceFrame = CGRect.zero
     var requestID: String?
+    var connectionID: ObjectIdentifier?
     var external = false
     var layoutKey = ""
     var onClose: (() -> Void)?
@@ -59,17 +60,23 @@ private final class MirrorStreamSink: NSObject, SCStreamOutput, SCStreamDelegate
 @MainActor final class WindowMirrors {
     private let sessions = MirrorSessions()
     private var mirrors: [Int: WindowMirror] = [:]
-    private var opening: [Int: (lease: UUID, requestID: String?)] = [:]
+    private var opening: [Int: (lease: UUID, requestID: String?, connectionID: ObjectIdentifier?)] = [:]
     private var freshnessTimer: Timer?
     var isEmpty: Bool { sessions.isEmpty }
-    func list() -> [String: Any] { sessions.list() }
+    func list(_ args: [String: Any]) -> [String: Any] {
+        guard let requestID = args["request_id"] as? String else { return sessions.list() }
+        return sessions.list(windowIDs: Set(mirrors.compactMap { $0.value.requestID == requestID ? $0.key : nil }))
+    }
 
-    func open(_ args: [String: Any]) async throws -> [String: Any] {
+    func open(_ args: [String: Any], connection: NativeConnection?) async throws -> [String: Any] {
         guard let windowID = args["window_id"] as? Int, windowID > 0, windowID <= Int(UInt32.max) else { throw failure("pip_invalid_window_id") }
+        guard connection?.isOpen != false else { throw failure("pip_open_cancelled") }
         let armed = args["on_minimize"] as? Bool ?? false
         let requestID = args["request_id"] as? String
+        let connectionID = connection.map(ObjectIdentifier.init)
         if let existing = mirrors[windowID] {
             if let requestID, existing.requestID != requestID { throw failure("pip_owner_conflict") }
+            if let connectionID, existing.connectionID != connectionID { throw failure("pip_owner_conflict") }
             if let pid = args["pid"] as? Int, pid != existing.session.pid { throw failure("pip_window_identity_changed") }
             try await existing.startup?.value
             guard sessions.contains(existing.session) else { throw failure("pip_open_cancelled") }
@@ -80,10 +87,10 @@ private final class MirrorStreamSink: NSObject, SCStreamOutput, SCStreamDelegate
         guard opening[windowID] == nil else { throw failure("pip_open_in_progress") }
         guard Set(mirrors.keys).union(opening.keys).count < 8 else { throw failure("pip_session_limit") }
         let lease = UUID()
-        opening[windowID] = (lease, requestID)
+        opening[windowID] = (lease, requestID, connectionID)
         defer { if opening[windowID]?.lease == lease { opening.removeValue(forKey: windowID) } }
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
-        guard opening[windowID]?.lease == lease else { throw failure("pip_open_cancelled") }
+        guard opening[windowID]?.lease == lease, connection?.isOpen != false else { throw failure("pip_open_cancelled") }
         guard let window = content.windows.first(where: { Int($0.windowID) == windowID }),
               let owner = window.owningApplication, owner.processID != getpid() else { throw failure("pip_window_not_found") }
         if let requested = args["pid"] as? Int, requested != Int(owner.processID) { throw failure("pip_window_identity_changed") }
@@ -91,6 +98,7 @@ private final class MirrorStreamSink: NSObject, SCStreamOutput, SCStreamDelegate
         let mirror = WindowMirror(session)
         mirror.sourceFrame = window.frame
         mirror.requestID = requestID
+        mirror.connectionID = connectionID
         mirror.external = args["external"] as? Bool ?? false
         mirror.layoutKey = "biny-pip-" + SHA256.hash(data: Data((owner.bundleIdentifier + ":" + (window.title ?? "")).utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
         mirrors[windowID] = mirror
@@ -155,6 +163,13 @@ private final class MirrorStreamSink: NSObject, SCStreamOutput, SCStreamDelegate
         return ["closed": count]
     }
 
+    func closeOwned(by connection: NativeConnection) {
+        let owner = ObjectIdentifier(connection)
+        let pending = opening.compactMap { $0.value.connectionID == owner ? $0.key : nil }
+        let active = mirrors.compactMap { $0.value.connectionID == owner ? $0.key : nil }
+        for id in Set(pending + active) { _ = close(["window_id": id]) }
+    }
+
     func frame(_ args: [String: Any]) throws -> [String: Any] {
         guard let id = args["window_id"] as? Int, let mirror = mirrors[id], mirror.external,
               let owner = args["request_id"] as? String, mirror.requestID == owner else { throw failure("pip_owner_conflict") }
@@ -164,8 +179,7 @@ private final class MirrorStreamSink: NSObject, SCStreamOutput, SCStreamDelegate
             if let bytes = representation.representation(using: .jpeg, properties: [.compressionFactor: 0.45]), bytes.count <= 1048576 {
                 data["image"] = ["mimeType": "image/jpeg", "dataBase64": bytes.base64EncodedString()]
                 if var cursor = cursorSnapshot(mirror)?.payload {
-                    cursor["image"] = ActionIndicatorView.cursorPayload
-                    cursor["hotspot"] = ["x": ActionIndicatorView.hotspot.x, "y": ActionIndicatorView.hotspot.y]
+                    cursor.merge(ActionIndicatorView.appearance.feedbackFields) { _, appearance in appearance }
                     data["cursor"] = cursor
                 }
             } else { data["error"] = "pip_frame_budget_exceeded" }

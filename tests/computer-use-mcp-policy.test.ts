@@ -41,7 +41,7 @@ test("external MCP uses persistent application approval, refuses disabled contro
     await updateConfig(store, undefined, config => ({ ...config, computer: { ...config.computer, enabled: false } }));
     assert.equal((await client.callTool({ name: "type_text", arguments: { pid: 12, text: "must-not-dispatch" } })).isError, true); assert.equal(dispatched, 1);
     journal.close(); const reopened = new ComputerAuditStore(path.join(root, "actions.sqlite"));
-    try { const records = reopened.recent(); assert.equal(records.length, 1); assert.equal(records[0]?.bundleId, "test.notes"); assert.doesNotMatch(JSON.stringify(records), /private|input|ref|image/); } finally { reopened.close(); }
+    try { const records = reopened.recent(); assert.equal(records.length, 1); assert.equal(records[0]?.bundleId, "test.notes"); assert.deepEqual(records[0]?.args, { ref: "private-ref", text: { length: 13 } }); assert.doesNotMatch(JSON.stringify(records), /private-input|image/); } finally { reopened.close(); }
   } finally { await client.close(); await server.close(); journal.close(); await driver.dispose(); await rm(root, { recursive: true, force: true }); }
 });
 
@@ -82,12 +82,18 @@ test("input target comes from the structured observation rather than its display
       const input = { pid: 12, window_id: 42, text: "test" };
       await policy.run("type_text", input, async () => { dispatched++; assert.equal(input.pid, 12); assert.equal(input.window_id, 42); return { content: [] }; });
     }
-    assert.equal(dispatched, 2);
+    await policy.run("press_key", { key: "Return" }, async () => { dispatched++; return { content: [] }; });
+    await assert.rejects(policy.run("type_text", { text: "unknown" }, async () => { dispatched++; throw new Error("socket closed"); }), /socket closed/);
+    await policy.run("type_text", { text: "next" }, async () => { dispatched++; return { content: [] }; });
+    assert.equal(dispatched, 5);
+    await policy.run("get_app_state", { pid: 12, window_id: 42 }, async () => ({
+      content: [{ type: "image", mimeType: "image/jpeg", data: "/9j/2Q==" }], structuredContent: { pid: 12, window_id: 42 }
+    }));
     await assert.rejects(policy.run("get_app_state", { pid: 12, window_id: 42 }, async () => ({
       content: [{ type: "text", text: '{"pid":12,"window_id":42}' }, { type: "image", mimeType: "image/jpeg", data: "/9j/2Q==" }],
       structuredContent: { pid: 12, window_id: 999 }
     })), /capture_target_mismatch/);
     await assert.rejects(policy.run("type_text", { pid: 12, text: "blocked" }, async () => { dispatched++; return { content: [] }; }), /computer_observation_required/);
-    assert.equal(dispatched, 2);
+    assert.equal(dispatched, 5);
   } finally { await policy.close(); await driver.dispose(); await rm(root, { recursive: true, force: true }); }
 });

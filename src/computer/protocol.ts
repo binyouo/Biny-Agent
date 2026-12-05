@@ -7,7 +7,7 @@ export const computerAppSchema = z.object({
 }).strict();
 export type ComputerAppApproval = z.infer<typeof computerAppSchema>;
 export const computerSettingsSchema = z.object({
-  enabled: z.boolean().default(true), previewEnabled: z.boolean().default(true), actionLogging: z.boolean().default(false), strictApproval: z.boolean().default(false),
+  enabled: z.boolean().default(true), previewEnabled: z.boolean().default(true), actionLogging: z.boolean().default(true), strictApproval: z.boolean().default(false),
   apps: z.array(computerAppSchema).max(256).default([])
 }).strict().refine(value => new Set(value.apps.map(app => app.bundleId)).size === value.apps.length, "Duplicate computer application identity");
 
@@ -49,7 +49,7 @@ export const computerActionPayload = z.object({
   inputMethod: z.enum(["auto", "physical", "unicode", "ax"]).optional().describe("auto tries AX with a writable ref, then a complete physical key plan, then Unicode. With a ref, keyboard fallback requires the target or its child to have focus. physical rejects unrepresentable text before input; unicode uses keyboard focus; ax requires an element token."),
   button: z.enum(["left", "right", "middle"]).optional(),
   clickCount: z.number().int().min(1).max(3).optional(),
-  strategy: z.enum(["auto", "physical", "ax"]).optional().describe("auto prefers a physical click when the element has bounds; without bounds, a single left click tries AX. ax only performs the control's action. Input errors never fall back to another route."),
+  strategy: z.enum(["auto", "physical", "ax"]).optional().describe("auto first performs the control's accessibility action and clicks its bounds only when the control does not support one; double and non-left clicks are physical. ax only performs the control's action. Input errors never fall back to another route."),
   coordinateSpace: z.enum(["screenshot", "screen"]).optional(),
   x: z.number().finite().optional(), y: z.number().finite().optional(),
   text: z.string().max(4000).optional(), key: z.string().min(1).max(40).optional().describe("Key or chord such as Return, F1, cmd+s or cmd+opt+esc; unknown keys and modifiers are rejected."),
@@ -85,13 +85,13 @@ export function validateComputerAction(value: z.infer<typeof computerActionPaylo
 export const computerActionPayloadSchema = computerActionPayload.superRefine(validateComputerAction);
 const computerActionObjectSchema = computerActionPayload.extend({
   ...windowTargetSchema.shape,
-  captureId: z.string().min(1).max(256),
+  captureId: z.string().min(1).max(256).optional(),
 });
 export const computerActionSchema = computerActionObjectSchema.superRefine(validateComputerAction);
 
 export type ComputerAction = z.infer<typeof computerActionSchema>;
 export const computerSequenceSchema = windowTargetSchema.extend({
-  captureId: z.string().min(1).max(256),
+  captureId: z.string().min(1).max(256).optional(),
   actions: z.array(computerActionObjectSchema.omit({ pid: true, windowId: true, captureId: true })).min(1).max(5),
 }).strict().superRefine((value, context) => {
   for (const [index, step] of value.actions.entries()) {
@@ -111,6 +111,7 @@ export interface ComputerAuditEntry {
   outcome: ComputerStatus["lastOutcome"]; durationMs: number;
   bundleId?: string;
   errorCode?: string;
+  args?: Record<string, unknown>;
 }
 export interface ComputerActionLimit { action: ComputerAction["action"]; code: string; message: string }
 export interface ComputerDiagnostics {
@@ -127,7 +128,7 @@ export interface ComputerDiagnostics {
 export interface ComputerPreview { image: ComputerImage; target: WindowTarget; capturedAt: number; cursor?: {
   x: number; y: number; expiresAt: number;
   eventId?: number; action?: "click" | "drag" | "type" | "scroll"; symbol?: string;
-  image?: ComputerImage; hotspot?: { x: number; y: number };
+  image?: ComputerImage; hotspot?: { x: number; y: number }; size?: { width: number; height: number };
 } }
 export type ComputerControl = "pause" | "resume" | "takeover" | "stop";
 export interface ComputerDesktopApi {

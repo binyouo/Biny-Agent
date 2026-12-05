@@ -111,8 +111,10 @@ await test("default Computer Use keeps observations isolated between Agent sessi
     assert.equal(inputs, 0, "another session cannot use the first session's observation");
     assert.equal((await call("click", { pid: 121, window_id: 9, x: 1, y: 1 }, "first")).isError, undefined);
     assert.equal(inputs, 1);
-    assert.equal((await call("click", { pid: 121, window_id: 9, x: 1, y: 1 }, "first")).isError, true);
-    assert.equal(inputs, 1, "the observation is consumed after input");
+    assert.equal((await call("click", { pid: 121, window_id: 9, x: 1, y: 1 }, "first")).isError, undefined);
+    assert.equal(inputs, 2, "the observing session keeps its observation for consecutive actions");
+    assert.equal((await call("click", { pid: 121, window_id: 9, x: 1, y: 1 }, "second")).isError, true);
+    assert.equal(inputs, 2, "other sessions still cannot act on it");
   } finally {
     await scope.close();
     context.mock.restoreAll();

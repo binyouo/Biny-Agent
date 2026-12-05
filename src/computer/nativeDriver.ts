@@ -10,7 +10,7 @@ import path from "node:path";
 import crypto from "node:crypto";
 import os from "node:os";
 import type { ComputerDriver, DriverReply } from "./controller.js";
-import type { ComputerMirrorRequest, ComputerAction, WindowObserve } from "./protocol.js";
+import { windowTargetSchema, type ComputerMirrorRequest, type ComputerAction, type WindowObserve } from "./protocol.js";
 import { ToolOutcomeUnknownError } from "../tools/types.js";
 
 const maxIpcBytes = 2 * 1024 * 1024;
@@ -541,7 +541,19 @@ export class NativeProcessDriver implements ComputerDriver {
 
   grantAccessibility(): Promise<DriverReply> { return this.call("grant", {}); }
 
-  launchApp(bundle: string, signal?: AbortSignal): Promise<DriverReply> { return this.call("launch_app", { bundle }, signal); }
+  async launchApp(bundle: string, signal?: AbortSignal): Promise<DriverReply> {
+    let reply: DriverReply;
+    try { reply = await this.call("launch_app", { bundle }, signal); }
+    catch (error) {
+      if (!(error instanceof NativeCommandError)) throw error;
+      if (error.message.startsWith("computer_launch_outcome_unknown:")) throw new ToolOutcomeUnknownError("interrupted", error.message);
+      return { data: {}, images: [], errorCode: error.message };
+    }
+    if (!windowTargetSchema.shape.pid.safeParse(reply.data.pid).success) {
+      throw new ToolOutcomeUnknownError("interrupted", "应用启动结果未知，请先查询是否已运行，不要重复启动。");
+    }
+    return reply;
+  }
 
   async observeRaw(args: Record<string, unknown>, signal?: AbortSignal): Promise<DriverReply> {
     this.lastCapture = undefined;

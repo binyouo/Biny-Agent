@@ -29,13 +29,21 @@ export function registerComputerCommands(program: Command): void {
       const reply = await requestComputer(endpoint, "release", { session: `cli:${options.session}` });
       console.log(options.json ? JSON.stringify(reply) : "已释放桌面控制权");
     });
-  const execute = async (operation: (policy: ComputerAppApprovals) => Promise<void>, json?: boolean): Promise<void> => {
+  const execute = async (operation: ((policy: ComputerAppApprovals) => Promise<void>) | undefined, json?: boolean): Promise<void> => {
     const policy = new ComputerAppApprovals(createFileConfigStore(process.cwd()));
-    await operation(policy);
+    if (operation) {
+      await operation(policy);
+      try {
+        const endpoint = await computerDesktopConnection();
+        if (endpoint) await requestComputer(endpoint, "approval_changed", {}, undefined, true);
+      } catch (error) {
+        throw new Error("应用授权已保存，但未确认 Desktop 释放了旧的观察与镜像。", { cause: error });
+      }
+    }
     const value = await policy.read();
     console.log(json ? JSON.stringify(value) : `Strict application approval: ${value.strictApproval ? "on" : "off"}\n${value.apps.map(app => `${app.bundleId}\t${app.appName}\t${app.approvedAt && !app.revokedAt ? "approved" : app.revokedAt ? "revoked" : "pending"}\t${app.useCount}`).join("\n")}`);
   };
-  computer.command("status").option("--json", "print JSON").action((options: { json?: boolean }) => execute(async () => undefined, options.json));
+  computer.command("status").option("--json", "print JSON").action((options: { json?: boolean }) => execute(undefined, options.json));
   computer.command("strict").argument("<mode>", "on or off").option("--json", "print JSON").action((mode: string, options: { json?: boolean }) => {
     if (mode !== "on" && mode !== "off") throw new Error("Strict mode must be on or off.");
     return execute(async policy => await policy.setStrict(mode === "on"), options.json);

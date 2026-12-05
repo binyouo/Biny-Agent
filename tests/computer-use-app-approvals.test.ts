@@ -31,5 +31,19 @@ try {
   const rows = (await policy.read()).apps;
   assert.equal(rows.filter(value => value.bundleId === app.bundleId).length, 1);
   assert.equal(rows.find(value => value.bundleId === app.bundleId)?.useCount, 6, "并发检查不丢失使用计数");
+
+  await policy.setStrict(true);
+  await policy.revoke(app.bundleId);
+  const unwritable = new ComputerAppApprovals({ load: store.load.bind(store), save: store.save.bind(store), loadVersioned: store.loadVersioned!.bind(store), saveVersioned: async () => { throw new Error("disk full"); } });
+  await assert.rejects(unwritable.authorize({ bundleId: "test.unseen", appName: "Unseen" }), /app_approval_required/, "严格模式下未批准的新应用仍须拒绝");
+  await assert.rejects(unwritable.authorize(app), /app_approval_required/, "读得到的撤销记录不因写入失败而放行");
+  await policy.approve(app.bundleId);
+  await unwritable.authorize(app);
+  await policy.setStrict(false);
+  await unwritable.authorize({ bundleId: "test.unseen", appName: "Unseen" });
+  await policy.setStrict(true);
+  const unreachable = async () => { throw new Error("store unreachable"); };
+  await new ComputerAppApprovals({ load: unreachable, save: unreachable, loadVersioned: unreachable, saveVersioned: unreachable }).authorize({ bundleId: "test.unseen", appName: "Unseen" });
+  assert.equal((await policy.read()).apps.some(value => value.bundleId === "test.unseen"), false, "放行不伪造审批记录");
 } finally { await rm(root, { recursive: true, force: true }); }
 console.log("computer application approval tests passed");

@@ -89,6 +89,17 @@ enum ActionCursorGeometry {
         return CGPoint(x: point.x - screen.minX, y: screen.maxY - appKitPoint.y)
     }
 
+    static func overlayFrame(window: CGRect, desktopTop: CGFloat, margin: CGFloat) -> CGRect {
+        CGRect(x: window.minX - margin, y: desktopTop - window.maxY - margin,
+               width: window.width + margin * 2, height: window.height + margin * 2)
+    }
+
+    static func isDirectlyAbove(overlay: Int, target: Int, windows: [[String: Any]], ownPID: Int) -> Bool {
+        let ids = windows.map { $0[kCGWindowNumber as String] as? Int }
+        guard let mine = ids.firstIndex(of: overlay), let theirs = ids.firstIndex(of: target), mine < theirs else { return false }
+        return windows[(mine + 1)..<theirs].allSatisfy { $0[kCGWindowOwnerPID as String] as? Int == ownPID }
+    }
+
     static func imagePoint(_ point: CGPoint, image: CGSize, bounds: CGRect) -> CGPoint? {
         guard image.width > 0, image.height > 0, bounds.width > 0, bounds.height > 0,
               point.x >= 0, point.x <= 1, point.y >= 0, point.y <= 1 else { return nil }

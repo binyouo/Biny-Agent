@@ -593,7 +593,7 @@ const canonicalConfigSchema = z.object({
   }),
   activity: activitySettingsSchema,
   appshots: appshotsSettingsSchema.default({ hotkey: "", target: "current" }),
-  computer: computerSettingsSchema.prefault({ enabled: true, previewEnabled: true, actionLogging: false, strictApproval: false, apps: [] }),
+  computer: computerSettingsSchema.prefault({ enabled: true, previewEnabled: true, actionLogging: true, strictApproval: false, apps: [] }),
   context: contextSchema,
   chat: chatParamsSchema,
   diagnostics: diagnosticsSchema,
@@ -701,6 +701,10 @@ export const configSchema = z.preprocess(value => {
   if (!checked || typeof checked !== "object" || Array.isArray(checked)) return checked;
   const config = { ...(checked as Record<string, unknown>) };
   delete config.crystal;
+  if (config.computer && typeof config.computer === "object" && !Array.isArray(config.computer)) {
+    const { shareMode: _shareMode, allowActivation: _allowActivation, ...computer } = config.computer as Record<string, unknown>;
+    config.computer = computer;
+  }
   const activity = config.activity as Record<string, unknown> | undefined;
   if (!activity || typeof activity !== "object" || typeof activity.appshotHotkey !== "string") return config;
   const { appshotHotkey, ...remaining } = activity;
@@ -758,7 +762,7 @@ export const defaultConfig: AgentConfig = {
   configVersion: GLOBAL_CONFIG_VERSION,
   needsEmbeddingRebuild: false,
   appshots: { hotkey: "", target: "current" },
-  computer: { enabled: true, previewEnabled: true, actionLogging: false, strictApproval: false, apps: [] },
+  computer: { enabled: true, previewEnabled: true, actionLogging: true, strictApproval: false, apps: [] },
   defaultModel: "deepseek-v4-flash",
   toolModel: undefined,
   providers: {

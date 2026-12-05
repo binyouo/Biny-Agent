@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { ComputerUseController, type ComputerDriver } from "../src/computer/controller.js";
 
 const target = { pid: 42, windowId: "900" };
-test("opt-in action audit retains only bounded metadata and survives stop and opt-out without retaining input", async () => {
+test("action audit is bounded, keeps action arguments with typed text reduced to its length, and survives stop and opt-out", async () => {
   const driver: ComputerDriver = {
     start: async () => undefined, stop: async () => undefined,
     list: async () => ({ data: {}, images: [] }),
@@ -12,16 +12,15 @@ test("opt-in action audit retains only bounded metadata and survives stop and op
   };
   const controller = new ComputerUseController(driver);
   await controller.enable();
-  controller.setLogging(true);
   for (let index = 0; index < 52; index++) {
     await controller.observe("s", target);
     await controller.act("s", { ...target, action: "type_text", text: "private-input", elementToken: "private-token", captureId: "c1" });
   }
   const entries = controller.audit();
   assert.equal(entries.length, 50);
-  assert.deepEqual(Object.keys(entries[0]!).sort(), ["action", "at", "bundleId", "durationMs", "errorCode", "outcome", "target"]);
-  assert.equal("args" in entries[0]!, false, "审计不得保留动作参数");
-  assert.doesNotMatch(JSON.stringify(entries), /private|capture|image|token/);
+  assert.deepEqual(Object.keys(entries[0]!).sort(), ["action", "args", "at", "bundleId", "durationMs", "errorCode", "outcome", "target"]);
+  assert.deepEqual(entries[0]!.args, { text: { length: 13 }, elementToken: "private-token" }, "操作日志默认开启并记录动作参数");
+  assert.doesNotMatch(JSON.stringify(entries), /private-input|private-frame|private-response|c1|image/);
   entries[0]!.target.pid = 999;
   assert.equal(controller.audit()[0]!.target.pid, 42, "caller cannot mutate retained audit");
   controller.setLogging(false); assert.equal(controller.audit().length, 50);

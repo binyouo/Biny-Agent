@@ -21,6 +21,8 @@ const position=()=>{
   const hotspot=feedback.image?(feedback.hotspot??{x:0,y:0}):{x:11,y:11};
   cursor.style.marginLeft=-hotspot.x+'px';cursor.style.marginTop=-hotspot.y+'px';
   cursor.style.setProperty('--hotspot-x',hotspot.x+'px');cursor.style.setProperty('--hotspot-y',hotspot.y+'px');
+  const size=feedback.image?(feedback.size??{width:26,height:26}):undefined;
+  if(size){cursor.style.setProperty('--cursor-w',size.width+'px');cursor.style.setProperty('--cursor-h',size.height+'px');}
   if(feedback.image){const pointerSrc='data:'+feedback.image.mimeType+';base64,'+feedback.image.dataBase64;if(arrow.getAttribute('src')!==pointerSrc)arrow.src=pointerSrc;}else{arrow.removeAttribute('src');stopTravel();}
   const icon=({'keyboard':'⌨','arrow.up':'↑','arrow.down':'↓','arrow.left':'←','arrow.right':'→'})[feedback.symbol]??'';
   document.getElementById('agent-cursor-badge').textContent=feedback.image?'Biny'+(icon?' '+icon:''):'';
@@ -32,16 +34,8 @@ const position=()=>{
     if(feedback.image&&hasPrevious&&!reduced&&arrow.animate){
       const current=new DOMMatrix(getComputedStyle(arrow).transform),dx=previousLeft-left+current.m41,dy=previousTop-top+current.m42,distance=Math.hypot(dx,dy);
       stopTravel();
-      if(distance>1){
-        const hops=Math.max(1,Math.min(4,Math.ceil(distance/70))),frames=[];
-        for(let index=0;index<=hops*16;index++){
-          const hop=Math.min(hops-1,Math.floor(index/16)),phase=(index-hop*16)/16,progress=(hop+phase*phase*(3-2*phase))/hops;
-          const air=phase>.08&&phase<.92,lift=Math.min(10,Math.max(4,distance/hops*.12))*Math.sin(Math.PI*Math.max(0,Math.min(1,(phase-.08)/.84)));
-          const squash=phase<.08?phase/.08:Math.max(0,(1-phase)/.08),sx=air?.94:1+.16*squash,sy=air?1.08:1-.2*squash;
-          frames.push({transform:'translate('+dx*(1-progress)+'px,'+(dy*(1-progress)-lift)+'px) scale('+sx+','+sy+')',clipPath:air?'inset(0 0 5.5px 0)':'inset(0)',offset:index/(hops*16)});
-        }
-        const travel=arrow.animate(frames,{duration:Math.max(180,Math.min(650,distance/650*1000))});travel.id='agent-travel';
-      }
+      // 与桌面指针一致：沿直线减速滑到落点，时长随距离 120–250 毫秒。
+      if(distance>1){const travel=arrow.animate([{transform:'translate('+dx+'px,'+dy+'px)'},{transform:'translate(0px,0px)'}],{duration:Math.max(120,Math.min(250,distance/1.6)),easing:'cubic-bezier(0,0,.58,1)'});travel.id='agent-travel';}
     }
   }
   cursor.dataset.eventKey=eventKey;cursor.dataset.sourceId=sourceId;cursor.dataset.left=String(left);cursor.dataset.top=String(top);cursor.dataset.expiresAt=String(feedback.expiresAt);
