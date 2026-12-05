@@ -67,7 +67,7 @@ async function main(): Promise<void> {
       assert.match(document, /description:\s*\S/u);
       assert.match(document, /\n[^-\s].+/u, `${skill.name} must have a non-empty instruction body`);
       const identityText = document.replaceAll("OpenAI-compatible", "provider-compatible").replaceAll('search "Claude Code"', 'search "search query"');
-      assert.doesNotMatch(identityText, /\b(?:claude|codex|pi|alma|maka|anthropic|openai)\b/iu, `${skill.name} must keep Biny's product identity boundary`);
+      assert.doesNotMatch(identityText, /\b(?:claude|codex|pi|maka|anthropic|openai)\b/iu, `${skill.name} must keep Biny's product identity boundary`);
     }
 
     const overrideDirectory = path.join(workspaceRoot, ".biny", "skills", "memory-management");

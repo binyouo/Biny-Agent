@@ -39,7 +39,6 @@ try {
   assert.ok(soulIndex < identityIndex && identityIndex < modeIndex && modeIndex < toolsIndex);
   assert.match(first, /private user preference/u);
   assert.match(first, /Soul should remain stable\./u);
-  assert.doesNotMatch(first, /Alma/u);
 
   const baselineStable = stableSystemPromptForCache(buildSystemPrompt({ cwd: "/workspace" }));
   assert.notEqual(

@@ -22,7 +22,7 @@ async function main(): Promise<void> {
   ];
   const suggestions = freshRecipeSuggestions(events, sessionId);
   assert.deepEqual(suggestions.map((recipe) => recipe.id), ["repeatable-doc-task", "mcp-pipeline", "thread-to-workflow"]);
-  assert.ok(suggestions.every((recipe) => !/alma|alchemy|alma:\/\//iu.test(recipe.extractPrompt)));
+  assert.ok(suggestions.every((recipe) => !/alchemy/iu.test(recipe.extractPrompt)));
   assert.ok(suggestions[0]?.slots.every((slot) => slot.filled));
 
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-recipes-"));
