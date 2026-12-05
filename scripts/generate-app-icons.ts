@@ -4,21 +4,37 @@ import { fileURLToPath } from "node:url";
 import sharp from "sharp";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const mask = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="824" height="824"><rect width="824" height="824" rx="185" fill="white"/></svg>');
+const squircle = (size: number, r: number): string => {
+  const [a, b, c, d, e, f, g] = [1.52866483, 1.08849323, 0.86840701, 0.63149379, 0.074911, 0.37282383, 0.16905899];
+  const corner = [[a, 0], [b, 0], [c, 0], [d, e], [f, g], [g, f], [e, d], [0, c], [0, b], [0, a]];
+  const maps = [
+    (u: number, v: number) => [size - u, v], (u: number, v: number) => [size - v, size - u],
+    (u: number, v: number) => [u, size - v], (u: number, v: number) => [v, u],
+  ];
+  return maps.map((map, index) => {
+    const [start, ...rest] = corner.map(([u, v]) => map(u * r, v * r).map((n) => n.toFixed(2)).join(","));
+    return `${index === 0 ? "M" : "L"}${start} C${rest.slice(0, 3).join(" ")} C${rest.slice(3, 6).join(" ")} C${rest.slice(6).join(" ")}`;
+  }).join(" ") + " Z";
+};
+const tileSvg = (fill: string): Buffer => Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="824" height="824"><path d="${squircle(824, 185)}" fill="${fill}"/></svg>`);
 async function renderIcon(filename: string): Promise<Buffer> {
   const tile = await sharp(path.join(root, "build", filename)).resize(824, 824)
-    .composite([{ input: mask, blend: "dest-in" }]).png().toBuffer();
-  return await sharp({ create: { width: 1024, height: 1024, channels: 4, background: "#00000000" } })
-    .composite([{ input: tile, left: 100, top: 100 }]).png().toBuffer();
+    .composite([{ input: tileSvg("white"), blend: "dest-in" }]).png().toBuffer();
+  const shadow = await sharp({ create: { width: 1024, height: 1024, channels: 4, background: "#00000000" } })
+    .composite([{ input: tileSvg("black"), left: 100, top: 110 }]).png().toBuffer();
+  const blurred = await sharp(shadow).blur(12).linear([1, 1, 1, 0.3], [0, 0, 0, 0]).png().toBuffer();
+  return await sharp(blurred).composite([{ input: tile, left: 100, top: 100 }]).png().toBuffer();
 }
 const master = await renderIcon("icon-source.png");
-const png = async (size: number): Promise<Buffer> => await sharp(master).resize(size, size).png().toBuffer();
+const shrink = (input: string | Buffer, size: number): sharp.Sharp => {
+  const resized = sharp(input).resize(size, size, { kernel: "lanczos3" });
+  return size <= 64 ? resized.sharpen({ sigma: size <= 32 ? 0.5 : 0.7 }) : resized;
+};
+const png = async (size: number): Promise<Buffer> => await shrink(master, size).png().toBuffer();
 await writeFile(path.join(root, "build/icon-master.png"), master);
-await writeFile(path.join(root, "build/icon-blink.png"), await renderIcon("icon-blink-source.png"));
-await sharp(path.join(root, "build/icon-source.png")).resize(64, 64).png().toFile(path.join(root, "src/desktop/renderer/public/favicon.png"));
-for (const [input, output] of [["icon-source.png", "app-icon.png"], ["icon-blink-source.png", "app-icon-blink.png"]]) {
-  await sharp(path.join(root, "build", input)).resize(256, 256).png().toFile(path.join(root, "src/desktop/renderer/src/assets", output));
-}
+const source = path.join(root, "build/icon-source.png");
+await shrink(source, 64).png().toFile(path.join(root, "src/desktop/renderer/public/favicon.png"));
+await shrink(source, 256).png().toFile(path.join(root, "src/desktop/renderer/src/assets/app-icon.png"));
 
 const chunks: Buffer[] = [];
 for (const [kind, size] of [["icp4", 16], ["icp5", 32], ["icp6", 64], ["ic07", 128], ["ic08", 256], ["ic09", 512], ["ic10", 1024]] as const) {
