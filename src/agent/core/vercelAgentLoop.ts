@@ -68,6 +68,7 @@ export interface VercelLoopState {
   stopRequested: boolean;
   streamFailure: string | undefined;
   directModelError: unknown;
+  providerStreamFailed: boolean;
   sequentialToolTail: Promise<void>;
   currentText: string;
   currentReasoning: Map<string, { text: string; providerMetadata?: Record<string, unknown> }>;
@@ -124,6 +125,7 @@ export async function* vercelAgentLoopContinue(
     stopRequested: false,
     streamFailure: undefined,
     directModelError: undefined,
+    providerStreamFailed: false,
     sequentialToolTail: Promise.resolve(),
     currentText: "",
     currentReasoning: new Map(),
@@ -158,6 +160,7 @@ export async function* vercelAgentLoopContinue(
     state.terminateRequested = false;
     state.streamFailure = undefined;
     state.directModelError = undefined;
+    state.providerStreamFailed = false;
     state.directAttempts = [];
     state.toolResults.clear();
     state.outputProducedSinceStep = false;
@@ -321,6 +324,7 @@ function streamModelStep(state: VercelLoopState) {
                 }
                 toolCallIds.add(part.toolCallId);
               }
+              if (part.type === "error") state.providerStreamFailed = true;
               if (part.type === "finish" || part.type === "error") {
                 terminal = true;
                 stopIdleTimer();

@@ -28,6 +28,7 @@ export function createVercelTools(state: VercelLoopState): ToolSet {
       }),
       execute: async (input: unknown, options: { toolCallId: string; abortSignal?: AbortSignal }) => {
         const execute = async (): Promise<AgentToolResult> => {
+          if (state.providerStreamFailed) return { content: [{ type: "text", text: "Tool not run: the model stream reported an error." }], isError: true };
           const args = isRecord(input) ? input : {};
           state.displayEvents.push({
             type: "tool_execution_start",

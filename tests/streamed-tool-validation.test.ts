@@ -24,7 +24,7 @@ const usage = { inputTokens: { total: 1, noCache: 1, cacheRead: 0, cacheWrite: 0
 type Transport = "direct" | "compatible";
 type Call = { id: string; name?: string; input: string };
 
-function fixture(calls: Call[], options: { transport?: Transport; noArguments?: boolean; failure?: boolean; disconnected?: boolean; agentTool?: AgentTool; parameters?: AgentTool["parameters"]; finishGate?: Promise<void> } = {}) {
+function fixture(calls: Call[], options: { transport?: Transport; noArguments?: boolean; failure?: boolean; midStreamError?: boolean; disconnected?: boolean; agentTool?: AgentTool; parameters?: AgentTool["parameters"]; finishGate?: Promise<void> } = {}) {
   const executions: Array<{ id: string; args: Record<string, unknown> }> = [];
   const events: AgentEvent[] = [];
   let requests = 0;
@@ -46,7 +46,7 @@ function fixture(calls: Call[], options: { transport?: Transport; noArguments?: 
         for (const call of calls) controller.enqueue({ type: "tool-call", toolCallId: call.id, toolName: call.name ?? "Inspect", input: call.input });
         await options.finishGate;
         if (options.disconnected) { controller.error(new Error("fixture connection lost")); return; }
-        if (options.failure) controller.enqueue({ type: "error", error: new Error("fixture provider failed") });
+        if (options.failure || options.midStreamError) controller.enqueue({ type: "error", error: new Error("fixture provider failed") });
         controller.enqueue({ type: "finish", finishReason: { unified: options.failure ? "error" : "tool-calls", raw: undefined }, usage });
         controller.close();
       } }) };
@@ -71,8 +71,8 @@ function fixture(calls: Call[], options: { transport?: Transport; noArguments?: 
         }
         await options.finishGate;
         if (options.disconnected) { controller.error(new Error("fixture connection lost")); return; }
-        if (options.failure) send({ error: { message: "fixture provider failed", type: "fixture_error" } });
-        else send({ choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }] });
+        if (options.failure || options.midStreamError) send({ error: { message: "fixture provider failed", type: "fixture_error" } });
+        if (!options.failure) send({ choices: [{ index: 0, delta: {}, finish_reason: "tool_calls" }] });
         controller.enqueue(new TextEncoder().encode("data: [DONE]\n\n"));
         controller.close();
       } }), { headers: { "content-type": "text/event-stream" } });
@@ -189,6 +189,15 @@ for (const transport of ["direct", "compatible"] as const) {
     assert.deepEqual(run.executions, []);
     assert.equal(run.requests(), 1);
     assert.equal(run.events.some(event => event.type === "error" && event.fatal), true);
+  });
+
+  test(`${transport}: a mid-stream provider error stops tools even if the stream later finishes with tool calls`, async () => {
+    const run = fixture([{ id: "after-error", input: '{"path":"fixture"}' }], { transport, midStreamError: true });
+    await run.done;
+    assert.deepEqual(run.executions, [], "a step whose stream reported an error must not dispatch side effects");
+    assert.equal(run.requests(), 1);
+    assert.equal(run.events.some(event => event.type === "tool_execution_start"), false);
+    assert.ok(run.events.some(event => event.type === "error" && event.fatal && /fixture provider failed/u.test(event.error)));
   });
 
   test(`${transport}: interleaved fragmented Unicode calls wait for completion and execute once`, async () => {
