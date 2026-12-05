@@ -1,7 +1,8 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { DownloadButton } from "./MarkdownDownload.js";
 import { Icon } from "./Icon.js";
+import { boxTransform, canAnimate, layoutBox, prefersReducedMotion, visibleBox, zoomTiming } from "../imageZoom.js";
 
 type Dimensions = { width: number; height: number };
 const dimensionCache = new Map<string, Dimensions>();
@@ -12,7 +13,7 @@ export function MarkdownImage({ src, alt, title, local = false }: {
 }): React.JSX.Element {
   const [state, setState] = useState<{ source: string; status: "loading" | "ready" | "error"; dimensions?: Dimensions }>({ source: src, status: "loading" });
   const [revision, setRevision] = useState(0);
-  const [lightbox, setLightbox] = useState(false);
+  const [lightbox, setLightbox] = useState<{ keyboard: boolean }>();
   const [menu, setMenu] = useState<{ left: number; top: number }>();
   const image = useRef<HTMLImageElement>(null);
   const menuPanel = useRef<HTMLDivElement>(null);
@@ -25,13 +26,13 @@ export function MarkdownImage({ src, alt, title, local = false }: {
     if (!response.ok) throw new Error("Image download failed");
     return response.blob();
   };
-  const closeLightbox = useCallback(() => setLightbox(false), []);
+  const closeLightbox = useCallback(() => setLightbox(undefined), []);
   const closeMenu = useCallback(() => { setMenu(undefined); image.current?.focus(); }, []);
-  const openImage = (): void => { setMenu(undefined); setLightbox(true); };
+  const openImage = (keyboard = false): void => { setMenu(undefined); setLightbox({ keyboard }); };
   useEffect(() => {
     setState({ source: src, status: "loading" });
     setMenu(undefined);
-    setLightbox(false);
+    setLightbox(undefined);
   }, [src]);
   useEffect(() => {
     if (!menu) return;
@@ -91,7 +92,7 @@ export function MarkdownImage({ src, alt, title, local = false }: {
           loading="lazy" decoding="async"
           onClick={previewable ? (event) => { event.preventDefault(); event.stopPropagation(); openImage(); } : undefined}
           onKeyDown={previewable ? (event) => {
-            if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); openImage(); }
+            if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.stopPropagation(); openImage(true); }
           } : undefined}
           onContextMenu={showMenu}
           onLoad={(event) => {
@@ -109,23 +110,77 @@ export function MarkdownImage({ src, alt, title, local = false }: {
     </span>
     {menu ? createPortal(<div ref={menuPanel} role="menu" aria-label="图片操作" className="markdown-image-menu"
       style={{ left: menu.left, top: menu.top }} onKeyDown={menuKeys} onContextMenu={(event) => event.preventDefault()}>
-      {status === "ready" ? <button type="button" role="menuitem" onClick={openImage}><Icon name="external" size={14} />打开图片</button> : null}
+      {status === "ready" ? <button type="button" role="menuitem" onClick={() => openImage()}><Icon name="external" size={14} />打开图片</button> : null}
       <DownloadButton label="下载图片" filename={filename} getContent={download} showLabel />
     </div>, document.body) : null}
-    {lightbox ? createPortal(<ImageLightbox src={src} alt={alt} filename={filename} getContent={download} onClose={closeLightbox} />, document.body) : null}
+    {lightbox ? createPortal(<ImageLightbox src={src} alt={alt} filename={filename} getContent={download} keyboard={lightbox.keyboard} thumbnailRef={image} onClose={closeLightbox} />, document.body) : null}
   </>;
 }
 
-function ImageLightbox({ src, alt, filename, getContent, onClose }: {
-  src: string; alt: string; filename: string; getContent(): Promise<Blob>; onClose(): void;
+function ImageLightbox({ src, alt, filename, getContent, keyboard, thumbnailRef, onClose }: {
+  src: string; alt: string; filename: string; getContent(): Promise<Blob>; keyboard: boolean;
+  thumbnailRef: RefObject<HTMLImageElement | null>; onClose(): void;
 }): React.JSX.Element {
   const [transform, setTransform] = useState({ scale: 1, x: 0, y: 0 });
   const [dragging, setDragging] = useState(false);
   const panel = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
+  const picture = useRef<HTMLImageElement>(null);
+  const toolbar = useRef<HTMLElement>(null);
+  const closing = useRef(false);
   const drag = useRef<{ pointerId: number; clientX: number; clientY: number; x: number; y: number } | undefined>(undefined);
   const zoom = useCallback((factor: number) => setTransform(previous => ({ ...previous, scale: Math.min(5, Math.max(.5, previous.scale * factor)) })), []);
   const reset = (): void => setTransform({ scale: 1, x: 0, y: 0 });
+  useLayoutEffect(() => {
+    const source = thumbnailRef.current;
+    const image = picture.current;
+    const frame = panel.current;
+    if (!image || !frame || !canAnimate()) return;
+    const timing = zoomTiming(keyboard);
+    const from = visibleBox(source);
+    const start = (): void => {
+      const layout = layoutBox(image);
+      if (!source || !from || !layout.width || prefersReducedMotion()) {
+        frame.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150, easing: "ease-out" });
+        return;
+      }
+      source.style.visibility = "hidden";
+      const move = image.animate([{ transform: boxTransform(layout, from, "fill") }, { transform: image.style.transform || "none" }], timing);
+      frame.animate([{ backgroundColor: "rgba(0, 0, 0, 0)" }, { backgroundColor: getComputedStyle(frame).backgroundColor }], timing);
+      toolbar.current?.animate([{ opacity: 0 }, { opacity: 1 }], { delay: timing.duration * .5, duration: timing.duration * .4, easing: "ease-out", fill: "backwards" });
+      const reveal = (): void => { if (!closing.current) source.style.visibility = ""; };
+      move.finished.then(reveal, reveal);
+    };
+    if (image.complete && image.naturalWidth) start();
+    else image.addEventListener("load", start, { once: true });
+    return () => {
+      image.removeEventListener("load", start);
+      if (source) source.style.visibility = "";
+    };
+  }, [keyboard, thumbnailRef]);
+  const requestClose = useCallback(() => {
+    if (closing.current) return;
+    const image = picture.current;
+    const frame = panel.current;
+    if (!image || !frame || !canAnimate()) { onClose(); return; }
+    closing.current = true;
+    frame.style.pointerEvents = "none";
+    const timing = zoomTiming(false);
+    const source = thumbnailRef.current;
+    const to = visibleBox(source);
+    const current = getComputedStyle(image).transform;
+    const background = getComputedStyle(frame).backgroundColor;
+    for (const element of [image, frame, toolbar.current]) for (const animation of element?.getAnimations() ?? []) animation.cancel();
+    if (!source || !to || prefersReducedMotion()) {
+      frame.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 150, easing: "ease-out", fill: "forwards" }).finished.then(onClose, onClose);
+      return;
+    }
+    source.style.visibility = "hidden";
+    const move = image.animate([{ transform: current }, { transform: boxTransform(layoutBox(image), to, "fill") }], { ...timing, fill: "forwards" });
+    frame.animate([{ backgroundColor: background }, { backgroundColor: "rgba(0, 0, 0, 0)" }], { ...timing, fill: "forwards" });
+    toolbar.current?.animate([{ opacity: 1 }, { opacity: 0 }], { duration: timing.duration * .3, easing: "ease-out", fill: "forwards" });
+    move.finished.then(onClose, onClose);
+  }, [onClose, thumbnailRef]);
   useEffect(() => {
     const previousFocus = document.activeElement as HTMLElement | null;
     const app = document.getElementById("root");
@@ -133,7 +188,7 @@ function ImageLightbox({ src, alt, filename, getContent, onClose }: {
     if (app) app.inert = true;
     panel.current?.querySelector<HTMLButtonElement>('[aria-label="关闭图片预览"]')?.focus();
     const key = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); onClose(); return; }
+      if (event.key === "Escape") { event.preventDefault(); event.stopPropagation(); requestClose(); return; }
       if (event.key !== "Tab") return;
       const controls = [...panel.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? []];
       if (!controls.length) return;
@@ -148,7 +203,7 @@ function ImageLightbox({ src, alt, filename, getContent, onClose }: {
       if (app) app.inert = previousInert ?? false;
       if (previousFocus?.isConnected) previousFocus.focus();
     };
-  }, [onClose]);
+  }, [requestClose]);
   useEffect(() => {
     const element = viewport.current;
     if (!element) return;
@@ -162,7 +217,7 @@ function ImageLightbox({ src, alt, filename, getContent, onClose }: {
     if (event.currentTarget.hasPointerCapture?.(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
   };
   return <div ref={panel} className="markdown-image-lightbox" role="dialog" aria-modal="true" aria-label={`预览 ${alt || filename}`}>
-    <header className="markdown-image-lightbox-toolbar">
+    <header className="markdown-image-lightbox-toolbar" ref={toolbar}>
       <span className="markdown-image-lightbox-name">{filename}</span>
       <div className="markdown-image-lightbox-controls">
         <button type="button" aria-label="缩小图片" disabled={transform.scale <= .5} onClick={() => zoom(.9)}><Icon name="minus" size={16} /></button>
@@ -170,7 +225,7 @@ function ImageLightbox({ src, alt, filename, getContent, onClose }: {
         <button type="button" aria-label="放大图片" disabled={transform.scale >= 5} onClick={() => zoom(1.1)}><Icon name="add" size={16} /></button>
         <button type="button" aria-label="适应窗口" onClick={reset}><Icon name="expand" size={16} /></button>
         <DownloadButton label="下载图片" filename={filename} getContent={getContent} />
-        <button type="button" aria-label="关闭图片预览" onClick={onClose}><Icon name="close" size={16} /></button>
+        <button type="button" aria-label="关闭图片预览" onClick={requestClose}><Icon name="close" size={16} /></button>
       </div>
     </header>
     <div ref={viewport} className={`markdown-image-lightbox-viewport${dragging ? " is-dragging" : ""}`}
@@ -187,7 +242,7 @@ function ImageLightbox({ src, alt, filename, getContent, onClose }: {
       }}
       onPointerUp={stopDrag} onPointerCancel={stopDrag} onLostPointerCapture={stopDrag}
       onDoubleClick={() => setTransform(previous => previous.scale > 1 ? { scale: 1, x: 0, y: 0 } : { ...previous, scale: 2 })}>
-      <img src={src} alt={alt} draggable={false} style={{ transform: `scale(${transform.scale}) translate(${transform.x / transform.scale}px, ${transform.y / transform.scale}px)` }} />
+      <img ref={picture} src={src} alt={alt} draggable={false} style={{ transform: `scale(${transform.scale}) translate(${transform.x / transform.scale}px, ${transform.y / transform.scale}px)` }} />
     </div>
   </div>;
 }

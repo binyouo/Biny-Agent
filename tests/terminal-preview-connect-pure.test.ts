@@ -8,7 +8,7 @@ import ts from "typescript";
 interface Handle { terminalId: string; replay: string; sequence: number }
 type Preview = (Handle & { kind: "script"; command: string }) | { kind: "static"; url: string };
 interface Api {
-  createTerminal(projectId: string, cols: number, rows: number, slotId: string): Promise<Handle>;
+  createTerminal(projectId: string, cols: number, rows: number, slotId: string, expectedTerminalId?: string): Promise<Handle>;
   startProjectPreview(projectId: string): Promise<Preview>;
   writeTerminal(): never;
   disposeTerminal(): never;
@@ -42,7 +42,7 @@ function setup(slotId: string, restartToken: number, outcome: Preview | Error = 
     startProjectPreview: async (...args) => { calls.push(["preview", ...args]); if (outcome instanceof Error) throw outcome; return outcome; },
     writeTerminal: forbidden, disposeTerminal: forbidden, stopProjectPreview: forbidden
   };
-  const context = vm.createContext({ window: { biny: api }, projectId: "project", slotId, restartToken }, { codeGeneration: { strings: false, wasm: false } });
+  const context = vm.createContext({ window: { biny: api }, projectId: "project", slotId, restartToken, listedTerminalRef: { current: "listed" } }, { codeGeneration: { strings: false, wasm: false } });
   const connect = vm.runInContext(compiled.outputText, context, { timeout: 1_000 }) as () => Promise<Handle>;
   return { connect, calls, generic, outcome };
 }
@@ -51,7 +51,7 @@ for (const [slot, token] of [["default", 0], ["ordinary-uuid", 2], ["preview", 0
   test(`generic connection remains unchanged for ${slot}/${token}`, async () => {
     const fixture = setup(slot, token);
     assert.equal(await fixture.connect(), fixture.generic);
-    assert.deepEqual(fixture.calls, [["create", "project", 80, 24, slot]]);
+    assert.deepEqual(fixture.calls, [["create", "project", 80, 24, slot, token === 0 ? "listed" : undefined]]);
   });
 }
 test("explicit preview restart uses dedicated start and preserves the complete handle", async () => {

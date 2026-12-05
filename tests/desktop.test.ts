@@ -1377,12 +1377,15 @@ function testWorkspaceFileMarkers(): void {
 }
 
 async function testFilePanelSizing(): Promise<void> {
-  assert.equal(clampFilePanelWidth(650, 1_000), 650);
-  assert.equal(clampFilePanelWidth(650, 700), 380);
-  assert.equal(clampFilePanelWidth(700, 700), 380);
-  assert.equal(clampFilePanelWidth(650, 1_000, 260), 420);
+  assert.equal(clampFilePanelWidth(650, 1_000), 450);
+  assert.equal(clampFilePanelWidth(650, 700), 300);
+  assert.equal(clampFilePanelWidth(700, 700), 300);
+  assert.equal(clampFilePanelWidth(650, 1_000, 260), 380);
   assert.equal(clampFilePanelWidth(650, 900, 260), MIN_FILE_PANEL_WIDTH);
   assert.equal(clampFilePanelWidth(650, 700, 260), MIN_FILE_PANEL_WIDTH);
+  assert.equal(clampFilePanelWidth(900, 1_600, 280), 900);
+  assert.equal(clampFilePanelWidth(1_200, 1_600, 280), 960);
+  assert.equal(clampFilePanelWidth(200, 1_600, 280), 300);
 
   const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "biny-file-panel-"));
   try {

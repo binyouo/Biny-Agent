@@ -1,8 +1,8 @@
 import React from "react";
 import type { SVGProps } from "react";
 import {
-  Activity, Archive, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, AtSign, Bell, Box, Brain, BrainCircuit,
-  Calendar, Camera, ChartColumn, Check, ChevronDown, CirclePlus, CircleCheck, CircleHelp, CircleX, Code, Copy,
+  Activity, Archive, ArrowDown, ArrowLeftRight, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, AtSign, Bell, Box, Brain, BrainCircuit,
+  Calendar, Camera, ChartColumn, Check, ChevronDown, CirclePlus, Clock, CircleCheck, CircleHelp, CircleX, Code, Copy,
   CornerDownRight, Cpu, Crop, Database, Diff, Download, Ellipsis, Eye, EyeOff, ExternalLink, File, FileDiff,
   FilePen, FileText, FlaskConical, FoldVertical, Folder, FolderOpen, Folders, GitBranch, GitCommitHorizontal,
   GitPullRequest, Globe, Goal, GripVertical, Hand, History, House, Image, Info, KeyRound, LayoutGrid, LayoutList,
@@ -17,6 +17,8 @@ import type { LucideIcon } from "lucide-react";
 const ICONS = {
   at: AtSign,
   activity: Activity,
+  clock: Clock,
+  swap: ArrowLeftRight,
   add: Plus,
   archive: Archive,
   "arrow-down": ArrowDown,

@@ -77,16 +77,16 @@ test("侧栏与工具栏点击复用未变化的文件和工具内容，窗口�
     for (let index = 0; index < 30; index++) { animatedSidebar = 250 - index * 8; await resize(sidebar); }
     console.log(JSON.stringify({ workload: "30 sidebar animation resize notifications", commits: commits - baseline }));
     assert.equal(commits - baseline, 0, "CSS 插值不能触发整棵 App 的 React 提交");
-    assert.equal(inspector.layout.width, 423);
+    assert.equal(inspector.layout.width, 580, "为聊天保留 360px");
     options.sidebarFlowWidth = 0;
     await render();
-    assert.equal(inspector.layout.width, 540);
+    assert.equal(inspector.layout.width, 600);
     width = 900;
     await resize(shell);
-    assert.equal(inspector.layout.width, 405);
+    assert.equal(inspector.layout.width, 350, "左栏收起时扣掉 190px 按钮区");
     options.sidebarFlowWidth = 260;
     await render();
-    assert.equal(inspector.layout.width, 280, "仍需为聊天保留 360px");
+    assert.equal(inspector.layout.width, 300, "窗口过窄时面板下限优先");
     width = 1800;
     options.sidebarFlowWidth = 0;
     await render();

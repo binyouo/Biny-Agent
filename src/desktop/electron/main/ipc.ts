@@ -1,3 +1,4 @@
+import path from "node:path";
 import { remoteHostNameMaxLength, type RemoteAccess } from "../../../remote/access.js";
 import type { DesktopRemoteClientService } from "./DesktopRemoteClientService.js";
 import { findRtk } from "../../../tools/shell/rtk.js";
@@ -23,6 +24,7 @@ import type { DesktopThreadBriefService } from "./DesktopThreadBriefService.js";
 import { agentCapabilitySelectionSchema } from "../../../agent/capabilitySelection.js";
 import { userInputResponseSchema } from "../../../runtime/userInput.js";
 import { runtimeCommandOperation } from "../../../runtime/commands.js";
+import { personalPermissionsSchema } from "../../../runtime/personalPolicy.js";
 import { pluginSettingsSchema } from "../../../extensions/pluginSettings.js";
 import {
   chatPersonalizationSchema,
@@ -36,8 +38,11 @@ import {
   thinkingSchema
 } from "./settingsSaveInputSchema.js";
 import { clampFontSize } from "../../fontPreference.js";
-import type { DesktopActiveView, DesktopBootstrap, DesktopQuickChatSettings, DesktopSettingsCloseResponse, DesktopSettingsDraftState, DesktopSettingsSaveInput, DesktopSystemSettingsPane, DesktopThemePreference } from "../../protocol.js";
+import type { DesktopActiveView, DesktopBootstrap, DesktopRemoteHostsSnapshot, DesktopQuickChatSettings, DesktopSettingsCloseResponse, DesktopSettingsDraftState, DesktopSettingsSaveInput, DesktopSystemSettingsPane, DesktopThemePreference } from "../../protocol.js";
 import { desktopIpc } from "../../protocol.js";
+import type { RemoteHostService } from "../../../remoteHosts/service.js";
+import { parseSshTarget } from "../../../remoteHosts/sshConfig.js";
+import { ensureRemoteWorkspace } from "../../../remoteHosts/workspace.js";
 import { DesktopAgentManager } from "./DesktopAgentManager.js";
 import { ActivityRecorderService } from "./ActivityRecorderService.js";
 import type { ActivityPermissionStatus } from "../../../activity/httpServer.js";
@@ -77,6 +82,7 @@ interface IpcContext {
   remoteAccess: RemoteAccess;
   personal: DesktopPersonalService;
   remoteClient: DesktopRemoteClientService;
+  remoteHosts: RemoteHostService;
   applicationImports: DesktopApplicationImports;
   appearance: AppearancePreviewCoordinator;
   threadBriefs: DesktopThreadBriefService;
@@ -107,6 +113,7 @@ const promptContextSchema = z.string().max(30_000).optional();
 const userMessageIndexSchema = z.number().int().nonnegative();
 const titleSchema = z.string().trim().min(1).max(120);
 const identityDocumentSchema = z.enum(["user"]);
+const personalSettingsPatchSchema = z.object({ reportResults: z.boolean().optional(), permissions: personalPermissionsSchema.partial().optional() }).strict();
 const identityContentSchema = z.string().max(64 * 1024);
 const pluginScopeSchema = z.enum(["project", "global"]).optional();
 const identityReasonSchema = z.string().max(1_000).optional();
@@ -186,7 +193,7 @@ const runtimeMutationSchema = z.enum([
   "plan.start",
   "session.goal.set", "session.goal.pause", "session.goal.resume", "session.goal.clear",
   "task.create", "task.start", "task.run", "task.message", "task.continue", "task.cancel", "task.approve", "task.resume", "task.retry",
-  "automation.create", "automation.pause", "automation.resume", "automation.run", "automation.delete",
+  "automation.create", "automation.update", "automation.pause", "automation.resume", "automation.run", "automation.delete",
   "graph.pause", "graph.resume", "graph.cancel",
   "capability.register", "capability.replace", "capability.admit", "capability.reject", "capability.release",
   "capability.invoke", "capability.accept", "capability.start", "capability.result", "capability.chunk", "capability.fail", "capability.cancel",
@@ -397,10 +404,11 @@ export function registerDesktopIpc(context: IpcContext): void {
     const project = context.projects.requireProject(idSchema.parse(projectId));
     return context.terminals.list(project.id);
   });
-  handle(desktopIpc.createTerminal, async (_event, projectId: unknown, cols: unknown, rows: unknown, slotId: unknown) => {
+  handle(desktopIpc.createTerminal, async (_event, projectId: unknown, cols: unknown, rows: unknown, slotId: unknown, expectedTerminalId: unknown) => {
     const project = context.projects.requireProject(idSchema.parse(projectId));
     if (project.missing) throw new Error("项目目录不可用，无法打开终端。");
-    return await context.terminals.create(project.id, project.path, terminalSizeSchema.parse(cols), terminalSizeSchema.parse(rows), z.string().min(1).max(100).optional().parse(slotId));
+    return await context.terminals.create(project.id, project.path, terminalSizeSchema.parse(cols), terminalSizeSchema.parse(rows),
+      z.string().min(1).max(100).optional().parse(slotId), idSchema.optional().parse(expectedTerminalId));
   });
 
   ipcMain.on(desktopIpc.writeTerminal, (_event, terminalId: unknown, data: unknown) => {
@@ -729,6 +737,7 @@ export function registerDesktopIpc(context: IpcContext): void {
     return await context.agents.planProjection(idSchema.parse(projectId), idSchema.parse(sessionId));
   });
 
+  handleRecoveryGated(desktopIpc.automationOverview, async () => await context.agents.automationOverview());
   handle(desktopIpc.runtimeMutation, async (_event, projectId: unknown, operation: unknown, payload: unknown) => {
     const parsedOperation = runtimeMutationSchema.parse(operation);
     if (runtimeMutationStartsWork(parsedOperation)) await settings.assertRuntimeReady();
@@ -807,6 +816,18 @@ export function registerDesktopIpc(context: IpcContext): void {
     assertBrowserSender(event);
     return await context.personal.main();
   });
+  handle(desktopIpc.personalSettings, async (event) => {
+    assertBrowserSender(event);
+    return await context.personal.settings();
+  });
+  handleRecoveryGated(desktopIpc.personalUpdateSettings, async (event, patch: unknown) => {
+    assertBrowserSender(event);
+    return await context.personal.updateSettings(personalSettingsPatchSchema.parse(patch));
+  });
+  handleRecoveryGated(desktopIpc.personalSetCheckIn, async (event, enabled: unknown) => {
+    assertBrowserSender(event);
+    return await context.personal.setCheckIn(z.boolean().parse(enabled));
+  });
   handleRecoveryGated(desktopIpc.remoteAccessStart, (event) => {
     assertBrowserSender(event);
     return context.remoteAccess.start();
@@ -858,6 +879,50 @@ export function registerDesktopIpc(context: IpcContext): void {
   handle(desktopIpc.remoteClientSetOpenOnLaunch, async (event, mode: unknown) => {
     assertBrowserSender(event);
     return await context.remoteClient.setOpenOnLaunch(z.enum(["none", "last"]).parse(mode));
+  });
+  const remoteHostsSnapshot = async (): Promise<DesktopRemoteHostsSnapshot> => {
+    const [hosts, candidates] = await Promise.all([context.remoteHosts.list(), context.remoteHosts.sshConfigCandidates()]);
+    const added = new Set(hosts.map(host => host.sshTarget));
+    return {
+      hosts: hosts.map(host => ({ id: host.id, name: host.name, sshTarget: host.sshTarget, port: host.port, projectCount: host.projectCount,
+        status: { state: host.status.state, error: host.status.error, latencyMs: host.status.latencyMs } })),
+      sshConfig: candidates.filter(candidate => !added.has(candidate.alias))
+    };
+  };
+  const remoteHostId = z.string().uuid();
+  handle(desktopIpc.remoteHosts, async event => {
+    assertBrowserSender(event);
+    return await remoteHostsSnapshot();
+  });
+  handle(desktopIpc.remoteHostCreate, async (event, input: unknown) => {
+    assertBrowserSender(event);
+    const parsed = z.object({ sshTarget: z.string().trim().min(1).max(300), name: z.string().trim().min(1).max(120).optional() }).strict().parse(input);
+    const target = parseSshTarget(parsed.sshTarget);
+    await context.remoteHosts.create({ sshTarget: target.target, port: target.port, name: parsed.name });
+    return await remoteHostsSnapshot();
+  });
+  handle(desktopIpc.remoteHostRemove, async (event, hostId: unknown) => {
+    assertBrowserSender(event);
+    await context.remoteHosts.remove(remoteHostId.parse(hostId));
+    return await remoteHostsSnapshot();
+  });
+  handle(desktopIpc.remoteHostTest, async (event, hostId: unknown) => {
+    assertBrowserSender(event);
+    await context.remoteHosts.test(remoteHostId.parse(hostId)).catch(() => undefined);
+    return await remoteHostsSnapshot();
+  });
+  handle(desktopIpc.remoteHostBrowse, async (event, hostId: unknown, dir: unknown) => {
+    assertBrowserSender(event);
+    return await context.remoteHosts.browse(remoteHostId.parse(hostId), z.string().min(1).max(4096).optional().parse(dir));
+  });
+  handle(desktopIpc.remoteHostOpenProject, async (event, hostId: unknown, dir: unknown) => {
+    assertBrowserSender(event);
+    const id = remoteHostId.parse(hostId);
+    const listing = await context.remoteHosts.browse(id, z.string().min(1).max(4096).parse(dir));
+    const host = await context.remoteHosts.require(id);
+    const root = await ensureRemoteWorkspace({ hostId: id, path: listing.path });
+    const project = await context.projects.createProject(root, undefined, `${path.posix.basename(listing.path) || listing.path} · ${host.name}`);
+    return await context.agents.workspaceSnapshot(project.id);
   });
   handle(desktopIpc.browserRelayInstall, async (event) => {
     assertBrowserSender(event);

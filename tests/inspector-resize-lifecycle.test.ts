@@ -19,7 +19,10 @@ test("inspector resize retires capture and isolates pointer ownership", async ()
     saved.set(key, Object.getOwnPropertyDescriptor(globalThis, key));
     Object.defineProperty(globalThis, key, { configurable: true, value });
   }
-  dom.window.requestAnimationFrame = () => 1; dom.window.cancelAnimationFrame = () => {};
+  const frames = new Map<number, FrameRequestCallback>();
+  let frameId = 0;
+  dom.window.requestAnimationFrame = (callback: FrameRequestCallback) => { frames.set(++frameId, callback); return frameId; };
+  dom.window.cancelAnimationFrame = (id: number) => { frames.delete(id); };
   const { createRoot } = await import("react-dom/client");
   const { useWorkspaceInspector } = await import("../src/desktop/renderer/src/components/workspace/useWorkspaceInspector.js");
   const widths: number[] = [], ends: number[] = [];
@@ -58,6 +61,7 @@ test("inspector resize retires capture and isolates pointer ownership", async ()
     return el;
   };
   const count = () => listeners.get("pointermove")?.size ?? 0;
+  const flushFrames = async () => act(() => { const pending = [...frames.values()]; frames.clear(); for (const callback of pending) callback(0); });
   try {
     await render();
     Object.defineProperty(document.querySelector(".biny-app-shell")!, "clientWidth", { value: 1600 });
@@ -65,7 +69,12 @@ test("inspector resize retires capture and isolates pointer ownership", async ()
     let el = handle();
     await pointer(el, "pointerdown", 1);
     await pointer(window, "pointermove", 1, 460);
-    assert.equal(widths.at(-1), 540);
+    assert.equal(el.parentElement!.style.getPropertyValue("--biny-inspector-content-width"), "540px", "拖动先直接改宽度变量");
+    assert.equal(widths.length, 0, "React 状态等到下一帧再同步");
+    await pointer(window, "pointermove", 1, 455);
+    await pointer(window, "pointermove", 1, 460);
+    await flushFrames();
+    assert.deepEqual(widths, [540], "同一帧内的多次移动只同步最后的宽度");
     await pointer(el, "lostpointercapture", 1);
     assert.equal(count(), 0, "capture loss must retire global handlers");
     assert.deepEqual(ends, [540]);
@@ -92,6 +101,24 @@ test("inspector resize retires capture and isolates pointer ownership", async ()
     assert.equal(count(), 0);
     await act(() => { el.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "ArrowLeft", bubbles: true })); });
     assert.equal(widths.at(-1), 516); assert.equal(ends.at(-1), 516);
+    const wrap = el.parentElement!;
+    await pointer(el, "pointerdown", 7);
+    await pointer(window, "pointermove", 7, 100);
+    assert.equal(wrap.style.getPropertyValue("--biny-inspector-content-width"), "1050px", "拖过 4/5 吸附到最大");
+    assert.equal(wrap.style.transition, "width 200ms ease-out");
+    await pointer(window, "pointermove", 7, 300);
+    assert.equal(wrap.style.getPropertyValue("--biny-inspector-content-width"), "700px");
+    assert.equal(wrap.style.transition, "none", "离开吸附区恢复即时跟随");
+    await pointer(window, "pointerup", 7);
+    assert.equal(ends.at(-1), 700); assert.equal(wrap.style.transition, "");
+    Object.defineProperty(wrap, "getBoundingClientRect", { configurable: true, value: () => ({ width: 1045 }) });
+    await pointer(el, "pointerdown", 8);
+    await pointer(window, "pointermove", 8, 520);
+    await pointer(window, "pointerup", 8);
+    assert.equal(ends.at(-1), 1025, "从最大宽度往回拖不再吸附");
+    Object.defineProperty(wrap, "getBoundingClientRect", { configurable: true, value: () => ({ width: 500 }) });
+    await act(() => { el.dispatchEvent(new dom.window.MouseEvent("dblclick", { bubbles: true })); });
+    assert.equal(widths.at(-1), 460); assert.equal(ends.at(-1), 460, "双击恢复默认宽度");
     const beforeScope = ends.length;
     await pointer(el, "pointerdown", 5);
     options.source = "p:new"; await render();
@@ -103,7 +130,7 @@ test("inspector resize retires capture and isolates pointer ownership", async ()
     await act(() => root.unmount());
     assert.equal(count(), 0);
     assert.equal(listeners.get("pointerup")?.size, 0); assert.equal(listeners.get("pointercancel")?.size, 0);
-    assert.equal(starts, 6);
+    assert.equal(starts, 8);
   } finally {
     await act(() => root.unmount()); dom.window.close(); hook.deregister();
     for (const [key, descriptor] of saved) { if (descriptor) Object.defineProperty(globalThis, key, descriptor); else Reflect.deleteProperty(globalThis, key); }

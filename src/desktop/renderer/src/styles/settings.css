@@ -333,3 +333,44 @@
 }
 
 .desktop-settings-dialog .settings-modal input[type="checkbox"]:not(.settings-switch) { accent-color: var(--st-primary); }
+
+.settings-automations { display: grid; gap: var(--st-card-gap); }
+.settings-automations-toolbar { display: flex; justify-content: flex-end; }
+.settings-automations-empty { display: grid; gap: 4px; padding: 28px var(--st-card-padding); border-radius: var(--st-radius); background: var(--st-card); text-align: center; }
+.settings-automations-empty > strong { font-size: calc(14px * var(--font-scale, 1)); font-weight: 600; }
+.settings-automations-empty > p { margin: 0; color: var(--text-secondary); font-size: calc(12px * var(--font-scale, 1)); }
+.settings-automation-list { display: grid; gap: var(--st-card-gap); }
+.settings-automation-card { display: grid; gap: 10px; padding: 12px 14px 12px var(--st-card-padding); border: 1px solid var(--border-subtle); border-radius: var(--st-radius); background: var(--st-card); }
+.settings-automation-row { display: flex; align-items: center; gap: var(--st-control-gap); min-width: 0; }
+.settings-automation-copy { display: grid; flex: 1; gap: 2px; min-width: 0; }
+.settings-automation-copy > strong { overflow: hidden; font-size: calc(14px * var(--font-scale, 1)); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.settings-automation-copy > small { overflow: hidden; color: var(--text-secondary); font-size: calc(12px * var(--font-scale, 1)); text-overflow: ellipsis; white-space: nowrap; }
+.settings-automation-copy > small.is-error,
+.settings-automation-runs li.is-error { color: var(--red-text); }
+.settings-automation-actions { display: flex; flex: none; align-items: center; gap: 6px; }
+.settings-automation-actions > .settings-action { align-self: center; }
+.settings-action.settings-automation-icon { width: var(--st-control-h); padding: 0; }
+.settings-automation-actions > .settings-switch { margin-left: 4px; }
+.settings-automation-runs { display: grid; gap: 6px; padding-top: 10px; border-top: 1px solid var(--border-subtle); font-size: calc(12px * var(--font-scale, 1)); }
+.settings-automation-runs > strong { font-weight: 600; }
+.settings-automation-runs > ol { display: grid; gap: 4px; margin: 0; padding: 0; color: var(--text-secondary); list-style: none; }
+.settings-automation-dialog { display: grid; gap: 14px; width: min(480px, 100%); }
+.settings-automation-dialog > h3 { margin: 0; }
+.settings-automation-field { display: grid; gap: 6px; font-size: calc(12px * var(--font-scale, 1)); }
+.settings-automation-field > span { font-weight: 600; }
+.settings-automation-field > span > em { margin-left: 2px; color: var(--red-text); font-style: normal; }
+.settings-automation-field > small.is-error,
+.settings-automation-dialog-error { margin: 0; color: var(--red-text); font-size: calc(12px * var(--font-scale, 1)); }
+.settings-automation-when { display: flex; flex-wrap: wrap; gap: 8px; }
+.settings-automation-when > select:first-child { width: 172px; }
+.settings-automation-when > .settings-automation-clock { width: 104px; }
+.settings-automation-when > .settings-automation-every { width: 80px; }
+.settings-automation-when > .settings-automation-unit { width: 96px; }
+.settings-automation-when > :is(.settings-automation-at, .settings-automation-cron) { flex: 1; min-width: 180px; }
+.settings-automation-move { display: grid; gap: 12px; width: min(440px, 100%); }
+.settings-automation-move > h3 { margin: 0; }
+.settings-automation-move > input { margin: 0; }
+.settings-automation-move-list { display: grid; max-height: 280px; margin: 0; padding: 0; overflow: auto; list-style: none; }
+.settings-automation-move-list button { display: block; width: 100%; padding: 8px 10px; overflow: hidden; border: 0; border-radius: var(--st-button-radius); background: transparent; color: var(--text); font: inherit; font-size: calc(13px * var(--font-scale, 1)); text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.settings-automation-move-list button:hover:not(:disabled) { background: var(--st-action-bg-hover); }
+.settings-automation-move-actions button:last-child { color: var(--text); background: var(--st-action-bg); }

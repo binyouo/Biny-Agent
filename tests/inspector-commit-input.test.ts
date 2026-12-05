@@ -15,11 +15,15 @@ test("Git 状态刷新不禁用提交说明，提交成功只清除本次已提�
   const snapshot: DesktopGitStatus = { branch: "main", revision: "1", files: [{ path: "a.txt", status: " M" }] };
   const writes: DesktopGitCommitInput[] = [];
   let releaseRead: ((value: DesktopGitStatus) => void) | undefined;
+  let releaseBranches: (() => void) | undefined;
   let releaseCommit: ((value: DesktopGitStatus) => void) | undefined;
   let deferRead = false;
   Object.assign(dom.window, { biny: {
     projectGitStatus: async () => deferRead ? await new Promise<DesktopGitStatus>(resolve => { releaseRead = resolve; }) : snapshot,
-    listProjectBranches: async () => [{ name: "main", current: true }],
+    listProjectBranches: async () => {
+      await new Promise<void>(resolve => { releaseBranches = resolve; });
+      return [{ name: "other", current: false }];
+    },
     commitProjectFiles: async (_projectId: string, input: DesktopGitCommitInput) => {
       writes.push(input);
       return await new Promise<DesktopGitStatus>(resolve => { releaseCommit = resolve; });
@@ -40,6 +44,9 @@ test("Git 状态刷新不禁用提交说明，提交成功只清除本次已提�
   const submit = async (): Promise<void> => { await act(() => document.querySelector("form")!.dispatchEvent(new dom.window.Event("submit", { bubbles: true, cancelable: true }))); };
   try {
     await act(() => root.render(React.createElement(WorkspaceCommitPanel, { projectId: "p", active: true, onCount() {}, onSwitchBranch: async () => {}, onPreviewFile() {} })));
+    assert.ok(document.querySelector('[aria-label="选择 a.txt"]'), "Git 状态到达后不等待分支列表");
+    await act(() => releaseBranches!());
+    assert.ok(document.querySelector('option[value="other"]'));
     await type("第一笔提交");
     await act(() => field().focus());
     deferRead = true;
@@ -47,6 +54,7 @@ test("Git 状态刷新不禁用提交说明，提交成功只清除本次已提�
     await type("第一笔提交（继续编辑）");
     assert.equal(document.activeElement, field(), "刷新保留编辑焦点");
     await act(() => releaseRead!(snapshot)); deferRead = false;
+    await act(() => releaseBranches!());
     await act(() => document.querySelector<HTMLInputElement>('[aria-label="选择 a.txt"]')!.click());
     await submit();
     assert.equal(writes.length, 1);
@@ -61,7 +69,7 @@ test("Git 状态刷新不禁用提交说明，提交成功只清除本次已提�
     await act(() => releaseCommit!({ ...snapshot, revision: "3" }));
     assert.equal(field().value, "", "未再编辑时仍清除本次成功提交的说明");
   } finally {
-    await act(() => { releaseRead?.(snapshot); releaseCommit?.(snapshot); root.unmount(); });
+    await act(() => { releaseRead?.(snapshot); releaseBranches?.(); releaseCommit?.(snapshot); root.unmount(); });
     dom.window.close();
     for (const [key, descriptor] of saved) {
       if (descriptor) Object.defineProperty(globalThis, key, descriptor);

@@ -7,10 +7,10 @@ import type { SessionRootPageState } from "../app/useSessionRootPages.js";
 import type { LoadedSessionTreePage } from "../app/sessionTreePageLifetime.js";
 import type { SidebarPeekHandlers, SidebarResizeHandlers } from "../app/useSidebarLayout.js";
 import { useClosingPresence } from "../useClosingPresence.js";
-import { useFluidHover, useRegisterFluidHoverItem, type UseFluidHoverReturn } from "../useFluidHover.js";
+import { useListReflow } from "../listReflow.js";
+import { AppIcon } from "./AppIcon.js";
 import { CopyButton } from "./CopyButton.js";
 import { Collapse } from "./Collapse.js";
-import { FluidHoverHighlight } from "./FluidHoverHighlight.js";
 import { Icon, type IconName } from "./Icon.js";
 import { SessionDeleteButton } from "./SessionDeleteButton.js";
 import { WorkingIndicator } from "./WorkingIndicator.js";
@@ -58,6 +58,7 @@ interface SidebarProps {
   selectedSessionId?: string;
   onOpenProject(): void;
   onCreateEmptyProject(): void;
+  onOpenRemoteProject(): void;
   onSelectSession(projectId: string, sessionId: string): void;
   onLoadSessionChildren(projectId: string, parentSessionId: string, cursor?: string): Promise<LoadedSessionTreePage>;
   onSessionAction(session: DesktopSessionSummary, action: DesktopSessionMenuAction): void;
@@ -93,6 +94,7 @@ export const Sidebar = memo(function Sidebar({
   selectedSessionId,
   onOpenProject,
   onCreateEmptyProject,
+  onOpenRemoteProject,
   onSelectSession,
   onLoadSessionChildren,
   onSessionAction,
@@ -119,6 +121,8 @@ export const Sidebar = memo(function Sidebar({
   const mounted = useRef(true);
   const deletionFlights = useRef(new Set<string>());
   const deletionTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const reflow = useListReflow(scrollRef);
   useEffect(() => {
     mounted.current = true;
     const timers = deletionTimers.current;
@@ -169,6 +173,7 @@ export const Sidebar = memo(function Sidebar({
       if (reducedMotion) return;
       const timer = setTimeout(() => {
         deletionTimers.current.delete(timer);
+        if (mounted.current) reflow.arm();
         setDeletions(current => {
           const next = new Map(current);
           for (const key of animated) {
@@ -179,7 +184,7 @@ export const Sidebar = memo(function Sidebar({
           }
           return next;
         });
-      }, 750);
+      }, 160);
       deletionTimers.current.add(timer);
     };
     if (!confirm) startExit();
@@ -377,6 +382,7 @@ export const Sidebar = memo(function Sidebar({
       placement
     );
     if (nextIds.join("\0") === orderedProjects.map((project) => project.id).join("\0")) return;
+    reflow.arm();
     updateProjectSort("manual");
     onReorderProjects(nextIds);
   };
@@ -459,6 +465,10 @@ export const Sidebar = memo(function Sidebar({
   const renderProject = (project: DesktopProject, section: "pinned" | "projects"): React.JSX.Element => {
     const projectSessions = sessionsFor(project.id);
     const expanded = expandedProjectIds.has(project.id);
+    const rootPage = sessionRootPages?.get(project.id);
+    const canLoadRoots = Boolean(onLoadProjectSessions) && !project.missing && (rootPage
+      ? !rootPage.initialized || Boolean(rootPage.nextCursor)
+      : projectSessions.length >= 32);
     return (
       <div
         className={`biny-project-group${dragState?.sourceId === project.id ? " is-dragging" : ""}${projectDropClass(project.id, section)}`}
@@ -489,7 +499,7 @@ export const Sidebar = memo(function Sidebar({
           onNewIsolatedTask={() => { setProjectMenuOpen(undefined); onNewTask(project.id, "worktree"); }}
           onImportSession={() => { setProjectMenuOpen(undefined); onImportSession(project.id); }}
           onOpenTerminal={() => { setProjectMenuOpen(undefined); onOpenTerminalProject(project.id); }}
-          onPin={() => { setProjectMenuOpen(undefined); onProjectPinned(project.id, !project.pinned); }}
+          onPin={() => { setProjectMenuOpen(undefined); reflow.arm(); onProjectPinned(project.id, !project.pinned); }}
           onRefresh={() => { setProjectMenuOpen(undefined); onRefreshProject(project.id); }}
           onRemove={() => { setProjectMenuOpen(undefined); onRemoveProject(project.id); }}
           onRename={() => { setProjectMenuOpen(undefined); onRenameProject(project.id); }}
@@ -497,9 +507,10 @@ export const Sidebar = memo(function Sidebar({
           onSelect={selectOrToggleProject}
           project={project}
           selected={project.id === activeProjectId && !selectedSessionId}
+          sessionCount={sessionCountLabel(countRootSessions(projectSessions), canLoadRoots)}
           sessionsExpanded={expanded}
         />
-        <Collapse open={expanded}>
+        <Collapse className="biny-project-sessions" open={expanded}>
           <ProjectSessions
             actions={rowActions}
             limit={PROJECT_SESSION_COLLAPSE_LIMIT}
@@ -508,10 +519,8 @@ export const Sidebar = memo(function Sidebar({
             projectId={project.id}
             selectedSessionId={selectedSessionId}
             sessions={projectSessions}
-            rootPage={sessionRootPages?.get(project.id)}
-            canLoadRoots={Boolean(onLoadProjectSessions) && !project.missing && (sessionRootPages?.has(project.id)
-              ? !sessionRootPages.get(project.id)!.initialized || Boolean(sessionRootPages.get(project.id)!.nextCursor)
-              : projectSessions.length >= 32)}
+            rootPage={rootPage}
+            canLoadRoots={canLoadRoots}
             onLoadRoots={() => { void loadProjectSessions(project.id); }}
             expandedSessionIds={expandedSessionIds}
             loadingSessionIds={loadingSessionIds}
@@ -548,9 +557,9 @@ export const Sidebar = memo(function Sidebar({
       </div> : null}
       {deletionError ? <div className="biny-session-delete-error" role="alert">{deletionError}</div> : null}
       <div className="biny-sidebar-body">
-        <div className="biny-sidebar-scroll">
-          <button aria-current={personalActive ? "page" : undefined} className={`biny-sidebar-settings-item biny-sidebar-personal${personalActive ? " is-active" : ""}`} onClick={onOpenPersonal} title="个人助手" type="button">
-            <Icon name="spark" size={16} />
+        <div className="biny-sidebar-scroll" ref={scrollRef}>
+          <button aria-current={personalActive ? "page" : undefined} aria-label="个人助手" className={`biny-sidebar-settings-item biny-sidebar-personal${personalActive ? " is-active" : ""}`} onClick={onOpenPersonal} type="button">
+            <AppIcon className="biny-sidebar-personal-avatar" size={18} />
             <span>个人助手</span>
           </button>
           {showPinnedSection ? (
@@ -609,7 +618,7 @@ export const Sidebar = memo(function Sidebar({
                 </button>
                 <SidebarOrganizationMenu
                   anchorRef={projectOrganizationButtonRef}
-                  onSortChange={(value) => { updateProjectSort(value); setProjectOrganizationMenuOpen(false); }}
+                  onSortChange={(value) => { if (value !== projectSort) reflow.arm(); updateProjectSort(value); setProjectOrganizationMenuOpen(false); }}
                   open={projectOrganizationMenuOpen}
                   sort={projectSort}
                 />
@@ -617,6 +626,7 @@ export const Sidebar = memo(function Sidebar({
                   anchorRef={projectCreateButtonRef}
                   onCreateEmptyProject={() => { setProjectCreateMenuOpen(false); onCreateEmptyProject(); }}
                   onOpenProject={() => { setProjectCreateMenuOpen(false); onOpenProject(); }}
+                  onOpenRemoteProject={() => { setProjectCreateMenuOpen(false); onOpenRemoteProject(); }}
                   open={projectCreateMenuOpen}
                 />
               </div>
@@ -671,7 +681,10 @@ export const Sidebar = memo(function Sidebar({
           setSessionMenuVisible(false);
           if (!sessionMenu) return;
           if (action === "delete") void deleteRows(selection?.has(sessionKey(sessionMenu.session)) ? selectedRows : [sessionMenu.session], true);
-          else onSessionAction(sessionMenu.session, action);
+          else {
+            if (action === "pin" || action === "unpin") reflow.arm();
+            onSessionAction(sessionMenu.session, action);
+          }
         }}
         open={sessionMenuVisible}
       />
@@ -788,7 +801,7 @@ function SidebarResizer({ width, onResizeStart, onWidthChange, onResizeEnd }: { 
 function SidebarSection({ label, icon, expanded, actions, onToggle, children }: { label: string; icon?: IconName; expanded: boolean; actions?: React.ReactNode; onToggle(): void; children: React.ReactNode }): React.JSX.Element {
   return (
     <section aria-label={label} className={`biny-sidebar-section${expanded ? " is-expanded" : ""}${icon ? " has-compact-icon" : ""}`}>
-      <div className="biny-sidebar-section-header">
+      <div className="biny-sidebar-section-header" data-reflow-key={`section:${label}`}>
         <button aria-expanded={expanded} aria-label={label} className="biny-sidebar-section-trigger" onClick={onToggle} type="button">
           {icon ? <span aria-hidden="true" className="biny-sidebar-section-icon"><Icon name={icon} size={16} /></span> : null}
           <span className="biny-sidebar-section-label">{label}</span>
@@ -828,6 +841,7 @@ function ProjectSessions({ actions, projectId, sessions, selectedSessionId, onSe
 interface SessionListProps {
   actions: SessionRowActions;
   flat?: boolean;
+  rootLimit?: number;
   projectId?: string;
   sessions: DesktopSessionSummary[];
   selectedSessionId?: string;
@@ -842,34 +856,31 @@ interface SessionListProps {
 
 function CollapsibleSessionList({ limit, rootPage, canLoadRoots, onLoadRoots, ...props }: SessionListProps & { limit: number; rootPage?: SessionRootPageState; canLoadRoots?: boolean; onLoadRoots?(): void }): React.JSX.Element {
   const [expanded, setExpanded] = useState(false);
-  const shouldCollapse = props.sessions.length > limit;
+  const rootCount = useMemo(() => countRootSessions(props.sessions), [props.sessions]);
+  const shouldCollapse = rootCount > limit;
   useEffect(() => {
     if (!shouldCollapse) setExpanded(false);
   }, [shouldCollapse]);
-  const visibleSessions = useMemo(() => expanded ? props.sessions : props.sessions.slice(0, limit), [expanded, props.sessions, limit]);
   return (
     <>
-      <SessionList {...props} sessions={visibleSessions} />
+      <SessionList {...props} rootLimit={expanded ? undefined : limit} />
       {(expanded || !shouldCollapse) && canLoadRoots ? <>
         {rootPage?.error ? <div className="biny-sidebar-empty-row" role="alert">{rootPage.error}</div> : null}
-        <button aria-busy={rootPage?.loading} className="biny-sidebar-session-expand" disabled={rootPage?.loading} onClick={onLoadRoots} type="button">
+        <button aria-busy={rootPage?.loading} className="biny-sidebar-session-expand" data-reflow-key={`older:${props.projectId ?? "dialogue"}`} disabled={rootPage?.loading} onClick={onLoadRoots} type="button">
           加载更早会话
         </button>
       </> : null}
       {shouldCollapse ? (
-        <button aria-expanded={expanded} className="biny-sidebar-session-expand" onClick={() => setExpanded((current) => !current)} type="button">
-          {expanded ? "收起" : "显示更多"}
+        <button aria-expanded={expanded} className="biny-sidebar-session-expand" data-reflow-key={`more:${props.projectId ?? "dialogue"}`} onClick={() => setExpanded((current) => !current)} type="button">
+          <Icon name="chevron" size={10} />
+          <span>{expanded ? "收起" : `显示全部 · 还有 ${sessionCountLabel(rootCount - limit, Boolean(canLoadRoots))} 条`}</span>
         </button>
       ) : null}
     </>
   );
 }
 
-function SessionList({ actions, flat = false, projectId, sessions, selectedSessionId, onSelectSession, onSessionContextMenu, expandedSessionIds, loadingSessionIds, sessionNextCursors, onToggleSession, onLoadMoreSessionChildren }: SessionListProps): React.JSX.Element {
-  const listRef = useRef<HTMLDivElement>(null);
-  const hover = useFluidHover(listRef, {
-    isItemDisabled: (element) => element.closest("[inert]") !== null
-  });
+function SessionList({ actions, flat = false, rootLimit, projectId, sessions, selectedSessionId, onSelectSession, onSessionContextMenu, expandedSessionIds, loadingSessionIds, sessionNextCursors, onToggleSession, onLoadMoreSessionChildren }: SessionListProps): React.JSX.Element {
   const byParent = useMemo(() => {
     const byParent = new Map<string | undefined, DesktopSessionSummary[]>();
     const ids = new Set(sessions.map((session) => session.id));
@@ -885,7 +896,6 @@ function SessionList({ actions, flat = false, projectId, sessions, selectedSessi
     let dateFormatter: Intl.DateTimeFormat | undefined;
     const formatUpdatedAt = (value: string): string => sidebarSessionUpdatedAt(value,
       dateFormatter ??= new Intl.DateTimeFormat("zh-CN", { dateStyle: "medium", timeStyle: "short" }));
-    let rowIndex = 0;
     const renderNode = (session: DesktopSessionSummary, ancestors: Set<string>): React.JSX.Element[] => {
       if (ancestors.has(session.id)) return [];
       const nextAncestors = new Set(ancestors).add(session.id);
@@ -900,14 +910,13 @@ function SessionList({ actions, flat = false, projectId, sessions, selectedSessi
           actions={actions}
           expandable={expandable}
           expanded={expanded}
-          index={rowIndex++}
+          pinnedCopy={flat}
           key={`${session.projectId}:${session.id}`}
           loading={loading}
           onContextMenu={onSessionContextMenu}
           onSelect={onSelectSession}
           onToggle={onToggleSession}
           projectId={projectId}
-          registerItem={hover.registerItem}
           selected={session.id === selectedSessionId}
           session={session}
         />,
@@ -923,11 +932,10 @@ function SessionList({ actions, flat = false, projectId, sessions, selectedSessi
         ] : [])
       ];
     };
-    return (byParent.get(undefined) ?? []).flatMap((session) => renderNode(session, new Set()));
-  }, [actions, byParent, flat, projectId, selectedSessionId, onSelectSession, onSessionContextMenu, expandedSessionIds, loadingSessionIds, sessionNextCursors, onToggleSession, onLoadMoreSessionChildren, hover.registerItem]);
+    return (byParent.get(undefined) ?? []).slice(0, rootLimit).flatMap((session) => renderNode(session, new Set()));
+  }, [actions, byParent, flat, rootLimit, projectId, selectedSessionId, onSelectSession, onSessionContextMenu, expandedSessionIds, loadingSessionIds, sessionNextCursors, onToggleSession, onLoadMoreSessionChildren]);
   return (
-    <div ref={listRef} className={`biny-sidebar-session-list${projectId ? " is-indented" : ""}`} {...hover.handlers}>
-      <FluidHoverHighlight hover={hover} className="has-row-radius" />
+    <div className={`biny-sidebar-session-list${projectId ? " is-indented" : ""}`}>
       {rows}
     </div>
   );
@@ -938,10 +946,9 @@ function SessionTreeRow({
   actions,
   expandable,
   expanded,
-  index,
   loading,
+  pinnedCopy,
   projectId,
-  registerItem,
   selected,
   session,
   onContextMenu,
@@ -952,18 +959,15 @@ function SessionTreeRow({
   actions: SessionRowActions;
   expandable: boolean;
   expanded: boolean;
-  index: number;
   loading: boolean;
+  pinnedCopy: boolean;
   projectId: string | undefined;
-  registerItem: UseFluidHoverReturn["registerItem"];
   selected: boolean;
   session: DesktopSessionSummary;
   onContextMenu(session: DesktopSessionSummary, point: { x: number; y: number }): void;
   onSelect(projectId: string, sessionId: string): void;
   onToggle(session: DesktopSessionSummary): void;
 }): React.JSX.Element {
-  const ref = useRef<HTMLDivElement>(null);
-  useRegisterFluidHoverItem(registerItem, index, ref);
   const deleting = actions.deletions.get(sessionKey(session));
   const multiSelected = actions.selection?.has(sessionKey(session));
   const running = isSessionRunning(session);
@@ -975,7 +979,7 @@ function SessionTreeRow({
     ? [title, "Git 工作树", metaTitle].filter((value): value is string => Boolean(value)).join(" · ")
     : undefined;
   return (
-    <div ref={ref} inert={Boolean(deleting)} aria-busy={deleting ? true : undefined} className={`biny-sidebar-session-tree-row${selected && !actions.selection ? " is-selected" : ""}${multiSelected ? " is-multi-selected" : ""}${deleting?.phase === "exiting" ? " is-removing" : ""}`} data-worktree={worktree ? "true" : undefined}>
+    <div inert={Boolean(deleting)} aria-busy={deleting ? true : undefined} className={`biny-sidebar-session-tree-row${selected && !actions.selection ? " is-selected" : ""}${multiSelected ? " is-multi-selected" : ""}${deleting?.phase === "exiting" ? " is-removing" : ""}`} data-reflow-key={`${pinnedCopy ? "pin" : "row"}:${sessionKey(session)}`} data-reflow-source={pinnedCopy ? `row:${sessionKey(session)}` : undefined} data-worktree={worktree ? "true" : undefined}>
       <button
         aria-expanded={expandable ? expanded : undefined}
         aria-label={expandable ? (expanded ? "收起子会话" : "展开子会话") : undefined}
@@ -1015,6 +1019,7 @@ function SessionTreeRow({
 const ProjectRow = memo(function ProjectRow({
   project,
   selected,
+  sessionCount,
   sessionsExpanded,
   dragActive,
   menuOpen,
@@ -1035,6 +1040,7 @@ const ProjectRow = memo(function ProjectRow({
 }: {
   project: DesktopProject;
   selected: boolean;
+  sessionCount: string | undefined;
   sessionsExpanded: boolean;
   dragActive: boolean;
   menuOpen: boolean;
@@ -1058,6 +1064,7 @@ const ProjectRow = memo(function ProjectRow({
   return (
     <div
       className={`biny-project-row-wrap${selected ? " is-active" : ""}${dragActive ? " is-drag-active" : ""}`}
+      data-reflow-key={`project:${project.id}`}
       draggable
       onDragEnd={(event) => {
         event.preventDefault();
@@ -1094,6 +1101,7 @@ const ProjectRow = memo(function ProjectRow({
           : <Icon name={sessionsExpanded ? "folder-open" : "folder"} size={16} />}
         <span className="biny-project-row-label">{project.name}</span>
         {project.missing ? <span className="biny-project-status is-failed" title="路径不可用" /> : null}
+        {sessionCount ? <span aria-label={`${sessionCount} 个会话`} className="biny-project-row-count">{sessionCount}</span> : null}
       </div>
       <div className={`biny-project-row-actions${menuOpen ? " is-open" : ""} biny-sidebar-menu-anchor`}>
         <button aria-label={`新建任务 ${project.name}`} className="biny-project-row-action" onClick={onNewTask} title="新建任务" type="button"><Icon name="compose" size={14} /></button>
@@ -1156,11 +1164,12 @@ function SidebarOrganizationMenu({ anchorRef, open, sort, onSortChange }: { anch
   );
 }
 
-function SidebarCreationMenu({ anchorRef, open, onCreateEmptyProject, onOpenProject }: { anchorRef: FloatingMenuAnchor; open: boolean; onCreateEmptyProject(): void; onOpenProject(): void }): React.JSX.Element {
+function SidebarCreationMenu({ anchorRef, open, onCreateEmptyProject, onOpenProject, onOpenRemoteProject }: { anchorRef: FloatingMenuAnchor; open: boolean; onCreateEmptyProject(): void; onOpenProject(): void; onOpenRemoteProject(): void }): React.JSX.Element {
   return (
     <FloatingSidebarMenu anchorRef={anchorRef} ariaLabel="添加项目菜单" open={open}>
       <button onClick={onCreateEmptyProject} role="menuitem" type="button"><Icon name="add" size={15} /><span>新建空项目</span></button>
       <button onClick={onOpenProject} role="menuitem" type="button"><Icon name="folder" size={15} /><span>使用现有文件夹</span></button>
+      <button onClick={onOpenRemoteProject} role="menuitem" type="button"><Icon name="globe" size={15} /><span>远程主机上的文件夹</span></button>
     </FloatingSidebarMenu>
   );
 }
@@ -1269,16 +1278,25 @@ function isSessionRunning(session: DesktopSessionSummary): boolean {
 function sidebarSessionMeta(session: DesktopSessionSummary): string | undefined {
   const updatedAt = Date.parse(session.updatedAt);
   if (!Number.isFinite(updatedAt)) return undefined;
-  const elapsedMs = Math.max(0, Date.now() - updatedAt);
-  const elapsedMinutes = Math.floor(elapsedMs / 60_000);
-  if (elapsedMinutes < 1) return "刚刚";
-  if (elapsedMinutes < 60) return `${elapsedMinutes} 分`;
-  const elapsedHours = Math.floor(elapsedMinutes / 60);
-  if (elapsedHours < 24) return `${elapsedHours} 小时`;
-  const elapsedDays = Math.floor(elapsedHours / 24);
-  if (elapsedDays < 7) return `${elapsedDays} 天`;
-  const date = new Date(updatedAt);
-  return `${date.getMonth() + 1}/${date.getDate()}`;
+  const minutes = Math.floor(Math.max(0, Date.now() - updatedAt) / 60_000);
+  if (minutes < 1) return "刚刚";
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d`;
+  if (days < 30) return `${Math.floor(days / 7)}w`;
+  if (days < 365) return `${Math.floor(days / 30)}mo`;
+  return `${Math.floor(days / 365)}y`;
+}
+
+function countRootSessions(sessions: DesktopSessionSummary[]): number {
+  const ids = new Set(sessions.map((session) => session.id));
+  return sessions.filter((session) => !session.parentSessionId || !ids.has(session.parentSessionId)).length;
+}
+
+function sessionCountLabel(count: number, more: boolean): string | undefined {
+  return count > 0 ? `${count}${more ? "+" : ""}` : undefined;
 }
 
 function sidebarSessionUpdatedAt(value: string, formatter: Intl.DateTimeFormat): string {

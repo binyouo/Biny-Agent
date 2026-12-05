@@ -47,7 +47,7 @@ async function appModule() {
   const actual = new Set(["react", "./app/desktopState.js", "./app/desktopApi.js", "./app/sessionTreePageLifetime.js", "./app/useSessionRootPages.js",
     "./app/useDesktopEventBridge.js", "../../../runtime/agentEvents.js",
     "./components/overlays/RenameOverlay.js", "../../../personalization/index.js",
-    "./components/composer/composerDraft.js", "./chatModel.js", "./skillActivity.js", "./threadBrief/context.js"]);
+    "./components/composer/composerDraft.js", "./chatModel.js", "./skillActivity.js", "./threadBrief/context.js", "./app/inspectorSessionProjection.js"]);
   const implementations: Record<string, string> = {
     ChatResponseContext: "createContext(undefined)", RenderingPreviewContext: "createContext(undefined)",
     AppearanceProvider: "({children}) => children",
@@ -81,7 +81,7 @@ async function appModule() {
             if (args.path === "production-sidebar") return { path: sidebarEntry };
             const key = `${args.importer}:${args.path}`;
             if ((args.importer === entry && actual.has(args.path))
-              || (args.importer === sidebarEntry && ["./SessionDeleteButton.js", "../../../sidebarSizing.js"].includes(args.path)) || !imports.has(key)) return undefined;
+              || (args.importer === sidebarEntry && ["./SessionDeleteButton.js", "../../../sidebarSizing.js", "../listReflow.js"].includes(args.path)) || !imports.has(key)) return undefined;
             return { path: key, namespace: "fixture" };
           });
           builder.onLoad({ filter: /.*/, namespace: "fixture" }, args => ({

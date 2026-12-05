@@ -73,7 +73,7 @@ async function appModule() {
     }
   }
   const actual = new Set(["react", "./app/desktopState.js", "./app/desktopApi.js", "./app/sessionTreePageLifetime.js", "./app/useSessionRootPages.js", "./app/useDesktopEventBridge.js", "../../../runtime/agentEvents.js",
-    "./components/composer/composerDraft.js", "./chatModel.js", "./skillActivity.js", "./threadBrief/context.js"]);
+    "./components/composer/composerDraft.js", "./chatModel.js", "./skillActivity.js", "./threadBrief/context.js", "./app/inspectorSessionProjection.js"]);
   const implementations: Record<string, string> = {
     ChatResponseContext: "createContext(undefined)", RenderingPreviewContext: "createContext(undefined)", SubagentNavigationContext: "createContext(undefined)",
     AppearanceProvider: "({children}) => children",
@@ -99,7 +99,7 @@ async function appModule() {
       if (args.path === "react" || args.path === "react-dom") return { path: args.path, external: true };
       if (args.path === "production-sidebar") return { path: sidebarEntry };
       const key = `${args.importer}:${args.path}`;
-      if ((args.importer === entry && actual.has(args.path)) || (args.importer === sidebarEntry && args.path === "./SessionDeleteButton.js") || !imports.has(key)) return undefined;
+      if ((args.importer === entry && actual.has(args.path)) || (args.importer === sidebarEntry && (args.path === "./SessionDeleteButton.js" || args.path === "../listReflow.js")) || !imports.has(key)) return undefined;
       return { path: key, namespace: "fixture" };
     });
     builder.onLoad({ filter: /.*/, namespace: "fixture" }, (args) => ({ contents: `
@@ -432,11 +432,12 @@ test("real Sidebar retries stale first and next pages without stuck loading or o
   assert.equal(more(), undefined);
 });
 
-test("root-level 显示更多 expands the collapsed session list and reports aria state", async (context) => {
+test("root-level 显示全部 reports the hidden root count, expands the collapsed list and reports aria state", async (context) => {
   const roots = Array.from({ length: 7 }, (_, index) => session(`root-${String(index)}`));
   const view = await fixture(context, true);
   await view.refresh(workspace("project", roots));
-  const more = () => view.buttons().find((button) => button.textContent === "显示更多" && !button.closest(".biny-sidebar-session-children"))!;
+  const more = () => view.buttons().find((button) => button.textContent?.startsWith("显示全部") && !button.closest(".biny-sidebar-session-children"))!;
+  assert.equal(more().textContent, "显示全部 · 还有 2 条");
   assert.equal(more().getAttribute("aria-expanded"), "false");
   await view.click(more());
   const less = view.buttons().find((button) => button.textContent === "收起");
@@ -1051,7 +1052,7 @@ test("row delete exits before a slow response and restores failures without bloc
   assert.ok(view.document.querySelector(".biny-sidebar-session-tree-row")?.classList.contains("is-removing"), "exit retains the original row position");
   await view.click(view.buttons().find(button => button.title === "second")!);
   assert.equal(view.opens.at(-1)?.sessionId, "second", "other sessions remain selectable during deletion");
-  await act(async () => context.mock.timers.tick(750));
+  await act(async () => context.mock.timers.tick(160));
   assert.equal(remove(), undefined, "the row leaves on schedule even while the request remains pending");
   await act(async () => view.mutations[0]!.reject(new Error("file locked")));
   assert.ok(remove(), "a failed delete remains available for retry");
@@ -1074,14 +1075,14 @@ test("retrying a failed delete keeps its own animation deadline after an early s
     await act(async () => confirm.click());
   };
   await deleteRow();
-  await act(async () => context.mock.timers.tick(200));
+  await act(async () => context.mock.timers.tick(40));
   await act(async () => view.mutations[0]!.reject(new Error("file locked")));
   await deleteRow();
   await act(async () => view.mutations[1]!.resolve(workspace("project", [])));
   assert.ok(view.document.querySelector(".is-removing"), "fast storage completion does not cut off the animation");
-  await act(async () => context.mock.timers.tick(550));
+  await act(async () => context.mock.timers.tick(130));
   assert.ok(view.document.querySelector(".is-removing"), "the failed attempt's deadline cannot remove the retry");
-  await act(async () => context.mock.timers.tick(199));
+  await act(async () => context.mock.timers.tick(29));
   assert.ok(view.document.querySelector(".is-removing"));
   await act(async () => context.mock.timers.tick(1));
   assert.equal(view.document.querySelector(".is-removing"), null);

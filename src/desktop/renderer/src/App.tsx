@@ -41,7 +41,7 @@ import { DEFAULT_FILE_PANEL_WIDTH } from "../../filePanelSizing.js";
 import { DEFAULT_SIDEBAR_WIDTH } from "../../sidebarSizing.js";
 import { AppearanceProvider } from "./AppearanceProvider.js";
 import { useDesktopAppearance } from "./useDesktopAppearance.js";
-import { collectSessionChanges } from "./sessionChanges.js";
+import { createInspectorSessionProjector } from "./app/inspectorSessionProjection.js";
 import type { TimelineTurn } from "./sessionTimeline.js";
 import { splitAttachmentReferences } from "../../attachmentReferences.js";
 import { desktopApiVersionMismatchMessage, errorMessage, readDesktopSession } from "./app/desktopApi.js";
@@ -67,10 +67,12 @@ import { useSidebarLayout } from "./app/useSidebarLayout.js";
 import { Composer, type ComposerHandle, type ComposerMemoryState } from "./components/Composer.js";
 import { WorkspaceContextBar } from "./components/project/WorkspaceContextBar.js";
 import { NewProjectDialog } from "./components/project/NewProjectDialog.js";
+import { RemoteProjectDialog } from "./components/project/RemoteProjectDialog.js";
 import { resolveSessionContextUsage, type ContextUsage } from "./usagePresentation.js";
 import { DesktopShell } from "./components/DesktopShell.js";
 import { Sidebar } from "./components/Sidebar.js";
 import { Workspace, type PendingPrompt } from "./components/Workspace.js";
+import { pendingApprovalItems } from "./components/workspace/PendingApprovalsBanner.js";
 import { DesktopToast } from "./components/overlays/DesktopToast.js";
 import { RenameOverlay } from "./components/overlays/RenameOverlay.js";
 import { SearchOverlay } from "./components/overlays/SearchOverlay.js";
@@ -164,6 +166,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   const [branchesLoading, setBranchesLoading] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
   const [newProjectOpen, setNewProjectOpen] = useState(false);
+  const [remoteProjectOpen, setRemoteProjectOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [quickChatSettings, setQuickChatSettings] = useState<DesktopQuickChatSettings>();
   const [settingsTargetTab, setSettingsTargetTab] = useState<SettingsTab>();
@@ -826,6 +829,16 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   const createEmptyProject = useCallback((): void => {
     setNewProjectOpen(true);
   }, []);
+
+  const openRemoteProject = useCallback(async (hostId: string, remotePath: string): Promise<void> => {
+    const request = ++loadRequestRef.current;
+    setPendingNavigation(undefined);
+    setLoading(false);
+    const snapshot = await window.biny.remoteHostOpenProject(hostId, remotePath);
+    setProjects((current) => current.some((project) => project.id === snapshot.project.id)
+      ? current : mergeProject(current, snapshot.project));
+    if (loadRequestRef.current === request) await adoptWorkspace(snapshot);
+  }, [adoptWorkspace]);
 
   const submitNewProject = useCallback(async (siteUrl?: string): Promise<void> => {
     const request = ++loadRequestRef.current;
@@ -1614,6 +1627,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   const openSidebarProject = useCallback((): void => {
     void openProject();
   }, [openProject]);
+  const openSidebarRemoteProject = useCallback((): void => { setRemoteProjectOpen(true); }, []);
   const openSidebarTerminalProject = useCallback((projectId: string): void => {
     void window.biny.openProjectTerminal(projectId).catch((error) => setWarning(errorMessage(error)));
   }, []);
@@ -1638,6 +1652,8 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   const personalProjectId = useMemo(() => projects.find(project => project.path === personalWorkspacePath)?.id, [personalWorkspacePath, projects]);
   const sidebarProjects = useMemo(() => personalProjectId ? projects.filter(project => project.id !== personalProjectId) : projects, [personalProjectId, projects]);
   const sidebarVisibleSessions = useMemo(() => personalProjectId ? sidebarSessions.filter(session => session.projectId !== personalProjectId) : sidebarSessions, [personalProjectId, sidebarSessions]);
+  const personalViewing = personalProjectId !== undefined && workspace?.project.id === personalProjectId;
+  const pendingApprovals = useMemo(() => personalViewing ? pendingApprovalItems(sidebarVisibleSessions, projects) : undefined, [personalViewing, projects, sidebarVisibleSessions]);
   const openPersonal = useCallback(async (): Promise<void> => {
     try {
       const main = await window.biny.personalMain();
@@ -1682,15 +1698,15 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   }, []);
 
   const turns = useSessionTimeline(document);
-  const sessionChanges = useMemo(() => collectSessionChanges(turns), [turns]);
-  const sessionTools = useMemo(() => turns.flatMap((turn) => turn.tools), [turns]);
-  const sessionSkills = useMemo(() => {
-    const loaded = new Set<string>();
-    for (const turn of turns) {
-      for (const skill of turn.skills) loaded.add(skill);
-    }
-    return skillActivities([...loaded], undefined, [], skillLabels);
-  }, [turns, skillLabels]);
+  const projectInspectorSession = useMemo(() => createInspectorSessionProjector(), []);
+  const { changes: sessionChanges, tools: sessionTools, loadedSkills } = projectInspectorSession(turns);
+  const sessionSkills = useMemo(() => skillActivities(loadedSkills, undefined, [], skillLabels), [loadedSkills, skillLabels]);
+  const switchInspectorBranch = useCallback(async (projectId: string, branch: string): Promise<void> => {
+    const snapshot = await window.biny.switchProjectBranch(projectId, branch);
+    mergeProjectSnapshot(snapshot);
+    setContextBudget(undefined);
+    await loadProjectBranches(projectId);
+  }, [loadProjectBranches, mergeProjectSnapshot]);
   const inspector = useWorkspaceInspector({
     changes: sessionChanges,
     sidebarFlowWidth: sidebarLayout.flowWidth,
@@ -1717,12 +1733,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       composerRef.current?.appendText(`@[${label}](${reference.uri})`);
       setFocusToken((value) => value + 1);
     },
-    onSwitchBranch: async (projectId, branch) => {
-      const snapshot = await window.biny.switchProjectBranch(projectId, branch);
-      mergeProjectSnapshot(snapshot);
-      setContextBudget(undefined);
-      await loadProjectBranches(projectId);
-    },
+    onSwitchBranch: switchInspectorBranch,
     onReadFile: readWorkspaceFile,
     onWarning: setWarning,
     projectId: workspace?.project.id,
@@ -2254,6 +2265,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
             sessions={sidebarSessions}
           />
           <NewProjectDialog open={newProjectOpen} onClose={() => setNewProjectOpen(false)} onCreate={submitNewProject} />
+          <RemoteProjectDialog open={remoteProjectOpen} onClose={() => setRemoteProjectOpen(false)} onOpen={openRemoteProject} />
           <SettingsOverlay
             quickChatSettings={quickChatSettings}
             onQuickChatSettingsChanged={setQuickChatSettings}
@@ -2266,6 +2278,8 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
             onClearMemory={clearMemory}
             onClose={closeSettings}
             onOpenProject={() => { closeSettings(); void openProject(); }}
+            onOpenSession={(projectId, sessionId) => { closeSettings(); void navigateToSession(projectId, sessionId); }}
+            personalProjectId={personalProjectId}
             onDeleteMemoryEntry={deleteMemoryEntry}
             onArchiveMemoryEntry={archiveMemoryEntry}
             onLoadArchivedMemory={loadArchivedMemory}
@@ -2362,6 +2376,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
         <Sidebar
           activeProjectId={pendingNavigation?.projectId ?? workspace?.project.id}
           onCreateEmptyProject={createSidebarProject}
+          onOpenRemoteProject={openSidebarRemoteProject}
           onNewTask={createSidebarTask}
           onNewTopLevelTask={createTopLevelTask}
           onImportSession={importSidebarSession}
@@ -2398,6 +2413,8 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     >
       <Workspace
         externalAgent={externalAgent}
+        pendingApprovals={pendingApprovals}
+        onOpenPendingApproval={selectSidebarSession}
         loading={loading}
         onSendActivitySuggestion={async text => { await composerRef.current?.submitSuggestion(text); }}
         heroStart={heroStart && selectedSessionId === undefined}

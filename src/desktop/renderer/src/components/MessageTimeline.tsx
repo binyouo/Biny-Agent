@@ -517,7 +517,9 @@ const Turn = memo(function Turn({
   const retryAction = turn.status === "failed" && canRetry ? retry : undefined;
   return (
     <section className={`timeline-turn is-${turn.status}`}>
-      {turn.user || turn.userAttachments?.length ? (
+      {turn.automated ? (
+        <div className="automated-turn-label" title={turn.user}>定时触发{turn.timestamp ? ` · ${formatMessageClock(Date.parse(turn.timestamp))}` : ""}</div>
+      ) : turn.user || turn.userAttachments?.length ? (
         <UserMessage
           steering={turn.userSteering}
           content={turn.user}

@@ -38,9 +38,10 @@ test("sidebar reuses topology across presentation updates and invalidates on new
     onImportSession: noop, onRemoveProject: noop, onSearch: noop, onToggleSidebar: noop };
   const root = createRoot(document.getElementById("root")!);
   const render = async () => { await act(() => root.render(React.createElement(Sidebar, props))); };
-  const more = () => [...document.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "显示更多")!;
+  const more = () => [...document.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.startsWith("显示全部"))!;
   try {
     await render();
+    assert.equal(more().textContent, "显示全部 · 还有 189 条");
     await act(() => more().click());
     assert.equal(document.querySelectorAll(".biny-sidebar-session-tree-row").length, 200);
     const before = parentReads;
@@ -63,7 +64,8 @@ test("sidebar reuses topology across presentation updates and invalidates on new
     assert.ok(parent2.nextElementSibling?.textContent?.includes("s1"), "reparented child renders under its new parent");
     const afterSnapshot = parentReads;
     await act(() => [...document.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "收起")!.click());
-    assert.ok(parentReads > afterSnapshot, "collapsing changes the visible input slice");
+    assert.equal(document.querySelectorAll(".biny-sidebar-session-tree-row").length, 11);
+    assert.equal(parentReads, afterSnapshot, "collapsing slices roots without rebuilding topology");
     const collapsedReads = parentReads;
     for (let i = 0; i < 20; i++) {
       props.layout = resolveSidebarLayout({ baseMode: "expanded", peekPhase: "idle", expandedWidth: 240 + i });

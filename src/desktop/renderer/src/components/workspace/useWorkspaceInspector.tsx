@@ -3,7 +3,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react
 import type { DesktopWorkspaceDirectory, DesktopWorkspaceFilePreview } from "../../../../protocol.js";
 import {
   clampFilePanelWidth,
-  MAX_FILE_PANEL_WIDTH,
+  DEFAULT_FILE_PANEL_WIDTH,
+  filePanelMaxWidth,
   MIN_FILE_PANEL_WIDTH
 } from "../../../../filePanelSizing.js";
 import type { TimelineTool } from "../../sessionTimeline.js";
@@ -135,7 +136,7 @@ export function useWorkspaceInspector({
   const previousSource = useRef({ source, projectId });
   const renderingOpener = useRef<HTMLElement>(undefined);
   const [rendering, setRendering] = useState<{ scope: string; projectId: string; previews: RenderingPreview[]; activeId: string }>();
-  const [renderingWidth, setRenderingWidth] = useState(420);
+  const [renderingWidth, setRenderingWidth] = useState(RENDERING_DEFAULT_WIDTH);
   const [renderingResizing, setRenderingResizing] = useState(false);
   const [renderingExpanded, setRenderingExpanded] = useState(false);
   const currentProjectIdRef = useRef(projectId);
@@ -166,13 +167,20 @@ export function useWorkspaceInspector({
   useEffect(() => () => clearTimeout(railHideTimer.current), []);
   const renderingView = inspectorView === "rendering";
   const focused = inspectorOpen && (renderingView ? renderingExpanded : browserExpanded && inspectorView === "browser");
-  const panelWidth = focused ? availableWidth : renderingView ? Math.min(renderingWidth, availableWidth) : Math.min(filePanelWidth, Math.max(0, Math.min(availableWidth * 0.45, availableWidth - 360)));
+  const panelMaxWidth = renderingView ? availableWidth : filePanelMaxWidth(viewportWidth, sidebarFlowWidth);
+  const panelWidth = focused ? availableWidth : renderingView ? Math.min(renderingWidth, availableWidth) : clampFilePanelWidth(filePanelWidth, viewportWidth, sidebarFlowWidth);
   const [gitChangeCount, setGitChangeCount] = useState<number>();
   const [reference, setReference] = useState<Pick<LocalReferenceResult, "projectId" | "uri">>();
   const [preview, setPreview] = useState<FilePreviewState>();
   const [directoryStates, setDirectoryStates] = useState<Map<string, FileDirectoryState>>(new Map());
   const [expandedDirectories, setExpandedDirectories] = useState<Set<string>>(() => new Set());
   const effectiveOpen = inspectorOpen && Boolean(projectId);
+  const [contentReady, setContentReady] = useState(effectiveOpen);
+  useEffect(() => {
+    const timer = setTimeout(() => setContentReady(effectiveOpen), effectiveOpen ? 50 : 0);
+    return () => clearTimeout(timer);
+  }, [effectiveOpen]);
+  const contentActive = effectiveOpen && contentReady;
   useLayoutEffect(() => {
     clearTimeout(railHideTimer.current);
     railPointerDown.current = false;
@@ -463,11 +471,11 @@ export function useWorkspaceInspector({
   }, [activePreview, visibleExpandedDirectories, loadDirectory, previewFile]);
   const collapseDirectories = useCallback((): void => setExpandedDirectories(new Set()), []);
   const toolContent = (view: InspectorView): React.JSX.Element | null => !projectId ? null : view === "rendering" ? activeRendering ? <RenderingPreviewPanel previews={activeRendering.previews} activeId={activeRendering.activeId} expanded={renderingExpanded} active={effectiveOpen && renderingView} onSelect={activeId => setRendering(previous => previous ? { ...previous, activeId } : previous)} onClosePreview={closeRendering} onToggleExpanded={() => setRenderingExpanded(value => !value)} onClose={() => { setRenderingExpanded(false); closeInspector(); }} /> : null
-    : view === "terminal" ? <TerminalView projectId={projectId} active={inspectorOpen && inspectorView === "terminal"} />
+    : view === "terminal" ? <TerminalView projectId={projectId} active={contentActive && inspectorView === "terminal"} />
     : view === "files" ? <FilePreviewPanel width={Math.max(0, panelWidth - 1)} directoryStates={directoryStates} expandedDirectories={expandedDirectories} onOpenFile={onOpenFile} onPreviewFile={previewFile} onRunHtml={runHtml} onShowFiles={showFileBrowser} onToggleDirectory={toggleDirectory} preview={activePreview} projectId={projectId} onRefresh={refreshFiles} onCollapse={collapseDirectories} />
       : view === "changes" ? <SessionChangesPanel changes={changes} onPreviewFile={previewFile} />
-        : view === "commit" ? <WorkspaceCommitPanel projectId={projectId} active={effectiveOpen && inspectorView === "commit"} onCount={setGitChangeCount} onSwitchBranch={onSwitchBranch} onPreviewFile={previewFile} />
-          : view === "browser" ? <WorkspaceBrowserPanel projectId={projectId} active={effectiveOpen && inspectorView === "browser"} expanded={focused} onToggleExpanded={() => setBrowserExpanded((value) => !value)} onAttachReference={onAttachBrowserReference ? (value) => { setBrowserExpanded(false); onAttachBrowserReference(value); } : undefined} onWarning={onWarning} onOpenTerminal={() => openInspector("terminal")} onFixPreview={onFixPreview} />
+        : view === "commit" ? <WorkspaceCommitPanel projectId={projectId} active={contentActive && inspectorView === "commit"} onCount={setGitChangeCount} onSwitchBranch={onSwitchBranch} onPreviewFile={previewFile} />
+          : view === "browser" ? <WorkspaceBrowserPanel projectId={projectId} active={contentActive && inspectorView === "browser"} expanded={focused} onToggleExpanded={() => setBrowserExpanded((value) => !value)} onAttachReference={onAttachBrowserReference ? (value) => { setBrowserExpanded(false); onAttachBrowserReference(value); } : undefined} onWarning={onWarning} onOpenTerminal={() => openInspector("terminal")} onFixPreview={onFixPreview} />
             : view === "references" ? <WorkspaceReferencesPanel projectId={projectId} reference={reference} onSelect={setReference} />
               : <WorkspaceToolsPanel tools={tools} skills={skills} />;
   const changeCount = changes.length;
@@ -508,7 +516,9 @@ export function useWorkspaceInspector({
         onResizeStart={renderingView ? () => setRenderingResizing(true) : onFilePanelResizeStart}
         onWidthChange={renderingView ? setRenderingWidth : onFilePanelWidthChange}
         width={panelWidth}
-        renderingMaxWidth={renderingView ? availableWidth : undefined}
+        minWidth={renderingView ? RENDERING_MIN_WIDTH : MIN_FILE_PANEL_WIDTH}
+        maxWidth={panelMaxWidth}
+        defaultWidth={renderingView ? RENDERING_DEFAULT_WIDTH : DEFAULT_FILE_PANEL_WIDTH}
         scope={`${source}:${inspectorView}`}
         active={effectiveOpen && !focused}
       />
@@ -635,9 +645,11 @@ export function useWorkspaceInspector({
   };
 }
 
-function FilePanelResizer({ width, onWidthChange, onResizeStart, onResizeEnd, renderingMaxWidth, scope, active }: {
+function FilePanelResizer({ width, minWidth, maxWidth, defaultWidth, onWidthChange, onResizeStart, onResizeEnd, scope, active }: {
   width: number;
-  renderingMaxWidth?: number;
+  minWidth: number;
+  maxWidth: number;
+  defaultWidth: number;
   scope: string;
   active: boolean;
   onWidthChange(width: number): void;
@@ -646,13 +658,11 @@ function FilePanelResizer({ width, onWidthChange, onResizeStart, onResizeEnd, re
 }): React.JSX.Element {
   const cancelResize = useRef<(() => void) | undefined>(undefined);
   useEffect(() => () => cancelResize.current?.(), [active, scope]);
-  const clampWidth = (next: number, layoutRoot: HTMLElement | null): number => renderingMaxWidth !== undefined ? Math.min(renderingMaxWidth, Math.max(300, next)) : clampFilePanelWidthForLayout(next, layoutRoot);
+  const clampWidth = (next: number): number => Math.round(Math.min(maxWidth, Math.max(Math.min(minWidth, maxWidth), next)));
+  const commit = (next: number): void => { onWidthChange(next); onResizeEnd(next); };
   const resizeWithKeyboard = (direction: -1 | 1, resizer: HTMLDivElement): void => {
-    const layoutRoot = resizer.closest<HTMLElement>(".biny-app-shell");
     const currentWidth = resizer.parentElement?.getBoundingClientRect().width || width;
-    const next = clampWidth(currentWidth + direction * 16, layoutRoot);
-    onWidthChange(next);
-    onResizeEnd(next);
+    commit(clampWidth(currentWidth + direction * 16));
   };
   const startResize = (event: React.PointerEvent<HTMLDivElement>): void => {
     if (!active) return;
@@ -663,19 +673,32 @@ function FilePanelResizer({ width, onWidthChange, onResizeStart, onResizeEnd, re
     const pointerId = event.pointerId;
     target.setPointerCapture(pointerId);
     onResizeStart();
-    const layoutRoot = event.currentTarget.closest<HTMLElement>(".biny-app-shell");
+    const wrap = target.parentElement;
+    const root = target.closest<HTMLElement>(".biny-root");
     const startX = event.clientX;
-    const startWidth = event.currentTarget.parentElement?.getBoundingClientRect().width || width;
+    const startWidth = wrap?.getBoundingClientRect().width || width;
+    const startedAtMax = startWidth >= maxWidth - 10;
     let currentWidth = startWidth;
+    let snapping = false;
+    let frame = 0;
     let resizing = true;
     const move = (moveEvent: PointerEvent): void => {
       if (!resizing || moveEvent.pointerId !== pointerId) return;
-      currentWidth = clampWidth(startWidth + startX - moveEvent.clientX, layoutRoot);
-      onWidthChange(currentWidth);
+      let next = clampWidth(startWidth + startX - moveEvent.clientX);
+      const snap = !startedAtMax && next >= maxWidth * 0.8;
+      if (snap) next = maxWidth;
+      if (wrap && snap !== snapping) wrap.style.transition = snap ? "width 200ms ease-out" : "none";
+      snapping = snap;
+      currentWidth = next;
+      root?.style.setProperty("--biny-inspector-flow-width", `${next}px`);
+      wrap?.style.setProperty("--biny-inspector-content-width", `${next}px`);
+      frame ||= window.requestAnimationFrame(() => { frame = 0; onWidthChange(currentWidth); });
     };
     const clean = (): void => {
       if (!resizing) return;
       resizing = false;
+      if (frame) { window.cancelAnimationFrame(frame); frame = 0; onWidthChange(currentWidth); }
+      if (wrap) wrap.style.transition = "";
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", stop);
       window.removeEventListener("pointercancel", stop);
@@ -685,7 +708,7 @@ function FilePanelResizer({ width, onWidthChange, onResizeStart, onResizeEnd, re
     const stop = (endEvent: PointerEvent): void => {
       if (!resizing || endEvent.pointerId !== pointerId) return;
       clean();
-      onResizeEnd(currentWidth);
+      commit(currentWidth);
     };
     cancelResize.current = clean;
     window.addEventListener("pointermove", move);
@@ -697,10 +720,11 @@ function FilePanelResizer({ width, onWidthChange, onResizeStart, onResizeEnd, re
     <div
       aria-label="调整检查器宽度"
       aria-orientation="vertical"
-      aria-valuemax={renderingMaxWidth ?? MAX_FILE_PANEL_WIDTH}
-      aria-valuemin={renderingMaxWidth !== undefined ? Math.min(300, renderingMaxWidth) : MIN_FILE_PANEL_WIDTH}
+      aria-valuemax={maxWidth}
+      aria-valuemin={Math.min(minWidth, maxWidth)}
       aria-valuenow={Math.round(width)}
       className="desktop-inspector-resizer"
+      onDoubleClick={() => { if (active) commit(clampWidth(defaultWidth)); }}
       onKeyDown={(event) => {
         if (event.key === "ArrowLeft") { event.preventDefault(); resizeWithKeyboard(1, event.currentTarget); }
         if (event.key === "ArrowRight") { event.preventDefault(); resizeWithKeyboard(-1, event.currentTarget); }
@@ -712,12 +736,8 @@ function FilePanelResizer({ width, onWidthChange, onResizeStart, onResizeEnd, re
   );
 }
 
-function clampFilePanelWidthForLayout(width: number, layoutRoot: HTMLElement | null): number {
-  const appWidth = layoutRoot?.clientWidth ?? document.documentElement.clientWidth;
-  const sidebar = layoutRoot?.querySelector<HTMLElement>(":scope > .biny-sidebar-block");
-  const sidebarWidth = sidebar?.getBoundingClientRect().width ?? 0;
-  return clampFilePanelWidth(width, appWidth, sidebarWidth);
-}
+const RENDERING_DEFAULT_WIDTH = 420;
+const RENDERING_MIN_WIDTH = 300;
 
 function normalizeWorkspacePath(value: string): string {
   const normalized = value.replaceAll("\\", "/").replace(/^\.\//, "");

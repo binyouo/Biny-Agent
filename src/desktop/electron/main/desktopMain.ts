@@ -25,6 +25,9 @@ import { createDesktopActivityHttpDependencies } from "./activityHttpApi.js";
 import { ActivityRecorderService, defaultActivityInputMonitorPath } from "./ActivityRecorderService.js";
 import { activityTrayItems } from "./activityTrayMenu.js";
 import { createComputerUseService } from "./computerUseService.js";
+import { createElectronRemoteRtcHost, type RemoteIceServer } from "./remoteRtcHost.js";
+import { RemoteHostService } from "../../../remoteHosts/service.js";
+import { createRemoteHostStore, createSshExecutor, readRemoteWorkspaceBinding } from "../../../remoteHosts/workspace.js";
 import { DesktopAgentManager } from "./DesktopAgentManager.js";
 import { DesktopBrowserService } from "./DesktopBrowserService.js";
 import { DesktopCommandService } from "./DesktopCommandService.js";
@@ -41,13 +44,13 @@ import { DesktopStateStore } from "./DesktopStateStore.js";
 import { DesktopTerminalManager } from "./DesktopTerminalManager.js";
 import { DesktopThreadBriefService } from "./DesktopThreadBriefService.js";
 import { DesktopUserDataStore } from "./DesktopUserDataStore.js";
-import { animateDockStartup } from "./dockStartupIcon.js";
 import { registerDesktopIpc } from "./ipc.js";
 import { installApplicationMenu } from "./menu.js";
 import { QuickChatContextService } from "./QuickChatContextService.js";
 import { DesktopRemoteClientService } from "./DesktopRemoteClientService.js";
 import { DesktopRemoteStore } from "./DesktopRemoteStore.js";
 import { DesktopPersonalService, personalAssistantTitle } from "./DesktopPersonalService.js";
+import { renderRemoteThumbnail } from "./remoteThumbnails.js";
 import { electronSafeStorageCipher } from "./DesktopSafeStorageCredentialStore.js";
 import { findRemotePairingArgument, openRemoteClientWindow } from "./remoteClientWindow.js";
 import { createQuickChatWindow, type QuickChatWindowController } from "./quickChatWindow.js";
@@ -73,12 +76,10 @@ app.on("open-url", (event, url) => {
 });
 if (app.isPackaged) app.setAsDefaultProtocolClient("biny");
 
-let finishDesktopStartupIcon = (): void => {};
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
   void startDesktopApplication().catch((error: unknown) => {
-    finishDesktopStartupIcon();
     const message = error instanceof Error ? error.stack ?? error.message : String(error);
     console.error(message);
     dialog.showErrorBox("Biny 无法启动", message);
@@ -96,7 +97,7 @@ async function startDesktopApplication(): Promise<void> {
     app.getAppPath(),
     app.isPackaged ? "dist/runtime/hostProcess.js" : "src/runtime/hostProcess.ts"
   );
-  finishDesktopStartupIcon = setDesktopIcon();
+  setDesktopIcon();
   const userDataRoot = app.getPath("userData");
   const desktopRoot = path.join(userDataRoot, "workspaces", "default");
   const storage = new DesktopUserDataStore(desktopRoot);
@@ -107,7 +108,17 @@ async function startDesktopApplication(): Promise<void> {
   const configStore = new DesktopConfigStore(globalConfigDir());
   await registerDesktopRuntimeHost({ executable: process.execPath, appPath: app.getAppPath(), configDir: globalConfigDir() });
   const projects = new DesktopProjectService(state, storage, configStore);
-  const personal = new DesktopPersonalService(projects, path.join(userDataRoot, "personal"), path.join(desktopRoot, "personal-assistant.json"));
+  const remoteHosts = new RemoteHostService({ store: createRemoteHostStore(), ssh: createSshExecutor(), projectCount: async hostId => {
+    const bindings = await Promise.all(state.projects().map(project => readRemoteWorkspaceBinding(project.path).catch(() => undefined)));
+    return bindings.filter(binding => binding?.hostId === hostId).length;
+  } });
+  const personal = new DesktopPersonalService(projects, path.join(userDataRoot, "personal"), path.join(desktopRoot, "personal-assistant.json"), {
+    list: async (projectId) => await agents.listAutomations(projectId),
+    create: async (projectId, input) => await agents.runtimeMutation(projectId, "automation.create", { ...input }),
+    update: async (projectId, automationId, input) => await agents.runtimeMutation(projectId, "automation.update", { ...input, automationId }),
+    pause: async (projectId, automationId) => await agents.runtimeMutation(projectId, "automation.pause", { automationId }),
+    resume: async (projectId, automationId) => await agents.runtimeMutation(projectId, "automation.resume", { automationId })
+  });
   const skills = new DesktopSkillService(state, configStore, net.fetch.bind(net) as unknown as typeof globalThis.fetch);
   let mainWindow: BrowserWindow | undefined;
   let activityTray: Tray | undefined;
@@ -275,16 +286,21 @@ async function startDesktopApplication(): Promise<void> {
   const remoteAccess = new RemoteAccess({
     list: async () => (await projects.remoteWorkspaces()).filter(workspace => workspace.path !== personal.workspacePath),
     personal: async () => ({ ...await personal.main(), title: personalAssistantTitle }),
+    listHidden: async () => (await projects.remoteWorkspaces()).filter(workspace => workspace.path === personal.workspacePath),
     attach: projectId => agents.attachRemoteClient(projectId),
-    screen: process.platform === "darwin" ? computerUse.remoteScreen : undefined,
+    resident: () => agents.residentProjectIds(),
+    screen: process.platform === "darwin"
+      ? { ...computerUse.remoteScreen, rtc: createElectronRemoteRtcHost({ agentWindow: computerUse.screenWindow, iceServers: (): Promise<RemoteIceServer[]> => remoteAccess.iceServers() }) }
+      : undefined,
     pinSession: async (projectId, sessionId, pinned) => { await agents.pinSession(projectId, sessionId, pinned); },
     deleteSession: async (projectId, sessionId) => {
       const result = await agents.deleteSessions([{ projectId, sessionId }]);
       if (result.failures.length > 0) throw new Error(result.failures[0]!.error);
-    }
+    },
+    thumbnail: renderRemoteThumbnail
   }, () => {
     sendToDesktopWindow(mainWindow, desktopIpc.remoteAccessChanged, undefined);
-  }, { saved: remoteStore.host(), save: remoteStore.persistent ? state => remoteStore.saveHost(state) : undefined });
+  }, { saved: remoteStore.host(), save: remoteStore.persistent ? state => remoteStore.saveHost(state) : undefined, lan: {} });
   const remoteClient = new DesktopRemoteClientService(remoteStore,
     () => ({ name: remoteAccess.status().hostName, app: `Biny Desktop ${app.getVersion()}` }), openRemoteClientWindow);
   const desktopCommands = new DesktopCommandService({ state, projects, agents, terminals, preview, appearance, configStore, browser }, windowCapture.exportFile);
@@ -387,16 +403,11 @@ async function startDesktopApplication(): Promise<void> {
     mainWindow = createDesktopWindow(state, decideWindowClose, () => appearance.snapshot());
     appearance.refresh();
     browser.attachDesktopWindow(mainWindow);
-    mainWindow.webContents.on("did-fail-load", (_event, _code, _description, _url, isMainFrame) => {
-      if (isMainFrame) finishDesktopStartupIcon();
-    });
-    mainWindow.webContents.once("render-process-gone", () => finishDesktopStartupIcon());
     mainWindow.webContents.once("did-finish-load", () => {
       if (pendingReferenceOpen) mainWindow?.webContents.send(desktopIpc.referenceOpen, pendingReferenceOpen);
       pendingReferenceOpen = undefined;
     });
     mainWindow.on("closed", () => {
-      finishDesktopStartupIcon();
       pauseComputer();
       mainWindow = undefined;
     });
@@ -437,6 +448,7 @@ async function startDesktopApplication(): Promise<void> {
     remoteAccess,
     personal,
     remoteClient,
+    remoteHosts,
     preview,
     applicationImports,
     appearance,
@@ -457,10 +469,7 @@ async function startDesktopApplication(): Promise<void> {
     getQuickChatWindow: () => quickChatWindow,
     quickChatContext,
     toggleQuickChat,
-    bootstrap: async () => {
-      try { return await bootstrap(); }
-      finally { finishDesktopStartupIcon(); }
-    },
+    bootstrap,
     updateSettingsDraftState: (draftState) => { importDraftOpen = draftState.dirty; settingsClose.updateState(draftState); },
     resolveSettingsCloseRequest: (requestId, response) => settingsClose.resolve(requestId, response)
   });
@@ -471,6 +480,11 @@ async function startDesktopApplication(): Promise<void> {
   else void remoteClient.openOnLaunch().catch(() => undefined);
   pendingRemotePairing = undefined;
   remoteAccess.resume();
+  void personal.syncCheckIn().catch((error: unknown) => console.warn("[biny] 主动问候同步失败：", redactSecrets(error instanceof Error ? error.message : String(error))));
+  void (async () => {
+    if (!(await configStore.load()).heartbeat.enabled || !await personal.hasMain()) return;
+    await agents.connectRuntime((await personal.main()).projectId);
+  })().catch((error: unknown) => console.warn("[biny] 个人助手心跳连接失败：", redactSecrets(error instanceof Error ? error.message : String(error))));
   if (process.platform === "darwin") {
     const sourceIcon = nativeImage.createFromPath(app.isPackaged
       ? path.join(process.resourcesPath, "native/tray-icon.png")
@@ -573,7 +587,6 @@ async function startDesktopApplication(): Promise<void> {
         }
         confirmed = true;
         quitCommitted = true;
-        finishDesktopStartupIcon();
         mainWindow?.hide();
         if (process.platform === "darwin") app.dock?.hide();
         globalShortcut.unregisterAll();
@@ -582,6 +595,7 @@ async function startDesktopApplication(): Promise<void> {
         quickChatWindow?.destroy();
         const cleanupResult = await waitForDesktopQuitCleanup(async () => {
           await remoteAccess.shutdown();
+          remoteHosts.dispose();
           await applicationImports.close();
           await threadBriefs.close();
           await fs.unlink(computerDesktopEndpoint()).catch(error => { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; });
@@ -648,17 +662,11 @@ function resolveActivityProject(
   ));
 }
 
-function setDesktopIcon(): () => void {
-  if (process.platform !== "darwin" || !app.dock) return () => {};
-  const iconPath = app.isPackaged
-    ? path.join(process.resourcesPath, "native/tray-icon.png")
-    : path.join(app.getAppPath(), "build/icon-master.png");
-  const blinkPath = app.isPackaged
-    ? path.join(process.resourcesPath, "native/icon-blink.png")
-    : path.join(app.getAppPath(), "build/icon-blink.png");
-  const frames = { open: nativeImage.createFromPath(iconPath), closed: nativeImage.createFromPath(blinkPath) };
-  if (frames.open.isEmpty() || frames.closed.isEmpty()) throw new Error("无法加载应用图标资源");
-  return animateDockStartup(app.dock, frames, () => systemPreferences.getAnimationSettings().prefersReducedMotion);
+function setDesktopIcon(): void {
+  if (process.platform !== "darwin" || !app.dock || app.isPackaged) return;
+  const icon = nativeImage.createFromPath(path.join(app.getAppPath(), "build/icon-master.png"));
+  if (icon.isEmpty()) throw new Error("无法加载应用图标资源");
+  app.dock.setIcon(icon);
 }
 
 async function showMessage(

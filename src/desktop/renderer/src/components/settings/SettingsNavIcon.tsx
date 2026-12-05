@@ -92,6 +92,17 @@ function pathFor(page: SettingsTab): React.JSX.Element {
       <circle {...S} cx="12" cy="10.5" r="2.6" fill="currentColor" fillOpacity="0.12" />
       <path {...S} d="M12 9.4v1.1l.9.6" />
     </>;
+    case "个人助手": return <>
+      <path {...S} d="M12 3.5c4.7 0 8.5 3.2 8.5 7.3S16.7 18 12 18c-.9 0-1.8-.1-2.6-.3L4.5 20l1.2-3.6c-1.4-1.3-2.2-3.2-2.2-5.6 0-4.1 3.8-7.3 8.5-7.3Z" fill="currentColor" fillOpacity="0.1" />
+      <circle {...F} cx="9.2" cy="9.8" r="1.1" />
+      <circle {...F} cx="14.8" cy="9.8" r="1.1" />
+      <path {...S} d="M9.3 13.1a3.6 3.6 0 0 0 5.4 0" />
+    </>;
+    case "定时任务": return <>
+      <circle {...S} cx="11" cy="13" r="7" fill="currentColor" fillOpacity="0.1" />
+      <path {...S} d="M11 9.5V13l2.4 1.6" />
+      <path {...S} d="M16.5 3.8a4.5 4.5 0 0 1 3.7 3.7M18.6 3.2l-2.1.6.6 2.1" />
+    </>;
     case "导入": return <>
       <path {...S} d="M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3" />
       <path {...S} d="M12 4v9" />

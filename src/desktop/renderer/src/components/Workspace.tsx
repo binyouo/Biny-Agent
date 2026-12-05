@@ -19,6 +19,7 @@ import { PlanPanel } from "./workspace/PlanPanel.js";
 import { TodoProgressPanel } from "./workspace/TodoProgressPanel.js";
 import { SessionGoalPanel } from "./workspace/SessionGoalPanel.js";
 import { RuntimeRecoveryBanner } from "./workspace/RuntimeRecoveryBanner.js";
+import { PendingApprovalsBanner, type PendingApprovalItem } from "./workspace/PendingApprovalsBanner.js";
 import type { CompactionCommandState } from "../app/useCompactionCommand.js";
 import { CompactionStatus } from "./chat/CompactionStatus.js";
 import { ActivitySuggestions } from "./workspace/ActivitySuggestions.js";
@@ -36,6 +37,8 @@ export interface PendingPrompt {
 
 interface WorkspaceProps {
   externalAgent?: boolean;
+  pendingApprovals?: PendingApprovalItem[];
+  onOpenPendingApproval?(projectId: string, sessionId: string): void;
   onWidgetDraftPrompt?(text: string): void;
   projectId?: string;
   sessionId?: string;
@@ -98,6 +101,8 @@ interface WorkspaceProps {
 
 export function Workspace({
   externalAgent = false,
+  pendingApprovals,
+  onOpenPendingApproval,
   projectId,
   sessionId,
   sessionTitle,
@@ -277,6 +282,7 @@ export function Workspace({
               <TodoProgressPanel sessionId={sessionId} projection={planProjection} running={running} />
               <PlanPanel sessionId={sessionId} busy={running} projection={planProjection} onMutation={onRuntimeMutation} onError={onRuntimeError} />
             </> : null}
+            {pendingApprovals && onOpenPendingApproval ? <PendingApprovalsBanner items={pendingApprovals} onOpen={onOpenPendingApproval} /> : null}
             {recipeNotices && recipeNotices.length > 0 && projectId ? (
               <div className="biny-recipe-ready-notices">
                 <RecipeReadyBanner

@@ -32,7 +32,7 @@ function selectMemo(source: string): string {
   assert.equal(initializer.arguments.length, 2);
   const [callback, dependencies] = initializer.arguments;
   assert.ok(callback && ts.isArrowFunction(callback) && callback.parameters.length === 0);
-  assert.equal(compact(dependencies?.getText(file) ?? ""), "[turns,skillLabels]");
+  assert.equal(compact(dependencies?.getText(file) ?? ""), "[loadedSkills,skillLabels]");
   checkCalls(callback, file, ["skillActivities", "loaded.add", "turns.flatMap",
     "turns.flatMap((turn) => skillActivities(turn.skills, undefined, [], skillLabels)).map",
     "new Map(turns.flatMap((turn) => skillActivities(turn.skills, undefined, [], skillLabels)).map((skill) => [skill.name, skill])).values"], ["Map", "Set"]);
@@ -47,10 +47,13 @@ assert.ok(formatter);
 checkCalls(formatter, skillFile, ["labels?.get", "/^[a-f\\d]{32}$/iu.test", "value.includes", "value.slice", "value.lastIndexOf",
   '(value.includes(":") ? value.slice(value.lastIndexOf(":") + 1) : value).trim', "nameFor", "activities.set", "activities.values", "activities.has", "Array.isArray"], ["Map"]);
 const formatterSource = formatter.getText(skillFile).replace(/^export /u, "");
+const projectorSource = readFileSync("src/desktop/renderer/src/app/inspectorSessionProjection.ts", "utf8")
+  .replace(/^import .*$/gmu, "").replace(/^export /gmu, "");
 interface Turn { skills: string[]; capabilitySelection?: { skills: string[] }; tools: Array<{ status: string }> }
 interface Observation { result: Array<{ name: string; status: string }>; formatterCalls: number; maps: number; labelGets: number }
 function evaluate(callback: string, turns: Turn[], labels: Array<[string, string]> = []): Observation {
-  const selected = ts.transpileModule(`${formatterSource}\nconst derive = ${callback};`, {
+  const derived = callback === legacy ? "" : "const loadedSkills = createInspectorSessionProjector()(turns).loadedSkills;";
+  const selected = ts.transpileModule(`${formatterSource}\n${projectorSource}\nconst collectSessionChanges = () => [];\nconst derive = () => { ${derived} return (${callback})(); };`, {
     reportDiagnostics: true, compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None }
   });
   assert.equal(selected.diagnostics?.length ?? 0, 0);

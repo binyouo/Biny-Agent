@@ -13,7 +13,7 @@ async function harness() {
   const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: "https://desktop.local", pretendToBeVisual: true });
   const React = await import("react");
   Object.assign(dom.window, { matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }),
-    biny: { updateSettingsDraftState: async () => {}, previewAppearance: async () => {}, activitySettings: async () => { throw new Error("offline"); },
+    biny: { updateSettingsDraftState: async () => {}, personalSettings: async () => ({ checkIn: false, reportResults: true, permissions: { web: "allow", browser: "allow", files: "allow", send: "ask", spend: "ask" } }), previewAppearance: async () => {}, activitySettings: async () => { throw new Error("offline"); },
       quickChatSettings: async () => ({ autoHideOnBlur: true, injectScreenContext: false, clickThrough: false }),
       applicationImports: async () => ({ sources: [], history: [], sync: { enabled: false, hasSelection: false } }),
       toolOptimizationStats: async (): Promise<DesktopToolOptimizationStats> => ({
@@ -208,7 +208,7 @@ test("设置页面直接导航，通用保留外观和字体并移除配色管�
     assert.ok(document.querySelector('#appearance-font-family'), '通用页可直接修改字体');
     assert.ok(document.querySelector('#appearance-font-size'), '通用页可直接修改字号');
     assert.equal(document.querySelector('[data-settings-tab="用户界面"]'), null, '合并后不再提供独立的用户界面入口');
-    const pages = [["通用", "通用"], ["模型", "模型供应商"], ["聊天", "聊天偏好"], ["Token 节省", "Token 节省"], ["记忆", "记忆"], ["技能", "技能"], ["MCP 服务器", "MCP 服务器"], ["插件", "插件"], ["网络搜索", "网络搜索"], ["浏览器", "浏览器"], ["远程访问", "远程访问"], ["Appshots", "Appshots"], ["Computer Use", "Computer Use"], ["隐私脱敏", "隐私脱敏"], ["Computer History", "Computer History"], ["导入", "导入"], ["关于", "关于"]];
+    const pages = [["通用", "通用"], ["模型", "模型供应商"], ["聊天", "聊天偏好"], ["Token 节省", "Token 节省"], ["记忆", "记忆"], ["个人助手", "个人助手"], ["定时任务", "定时任务"], ["技能", "技能"], ["MCP 服务器", "MCP 服务器"], ["插件", "插件"], ["网络搜索", "网络搜索"], ["浏览器", "浏览器"], ["远程访问", "远程访问"], ["Appshots", "Appshots"], ["Computer Use", "Computer Use"], ["隐私脱敏", "隐私脱敏"], ["Computer History", "Computer History"], ["导入", "导入"], ["关于", "关于"]];
     assert.deepEqual([...document.querySelectorAll('.settings-nav-list button')].map(node => node.textContent), pages.map(page => page[1]));
     assert.equal(document.querySelectorAll('.settings-nav-group').length, 0);
     assert.equal(document.querySelectorAll('.settings-titlebar p, .settings-save-hint').length, 0);
@@ -221,6 +221,7 @@ test("设置页面直接导航，通用保留外观和字体并移除配色管�
       assert.equal(document.querySelector('.settings-titlebar h2')?.textContent, label, route);
       assert.equal(document.querySelector('.settings-subnav'), null, route);
       if (route === "Token 节省") assert.ok(document.querySelector('.tool-optimization-page'), "统计页面应正常加载");
+      if (route === "个人助手") assert.match(document.querySelector("#personal-assistant")?.textContent ?? "", /主动问候/u, "个人助手页提供主动问候开关");
     }
     await h.render(h.React.createElement(SettingsOverlay, { ...props, targetTab: "配色" } as unknown as React.ComponentProps<typeof SettingsOverlay>));
     assert.equal(document.querySelector('.settings-titlebar h2')?.textContent, "通用");
@@ -267,6 +268,26 @@ test("项目排序只提供有区别的手动排序与最近打开", async () =>
     } as unknown as React.ComponentProps<typeof Sidebar>));
     await h.click('[aria-label="项目排序"]');
     assert.deepEqual([...document.querySelectorAll('[aria-label="项目排序菜单"] [role="menuitemradio"]')].map(node => node.textContent), ["最近打开", "手动排序"]);
+  } finally { await h.close(); }
+});
+
+test("项目行显示根会话数，有未加载分页时带 +", async () => {
+  const h = await harness();
+  try {
+    const { Sidebar } = await import("../src/desktop/renderer/src/components/Sidebar.js");
+    const project = { id: "p", path: "/synthetic/p", name: "biny", dirty: false, missing: false, pinned: false, addedAt: "2026-10-01T00:00:00Z", lastOpenedAt: "2026-10-01T00:00:00Z" };
+    const row = (id: string, parentSessionId?: string): DesktopSessionSummary => ({ id, projectId: "p", fileName: `${id}.jsonl`, title: id,
+      firstUserMessage: "", lastAssistantMessage: "", eventCount: 1, createdAt: "2026-10-01T00:00:00Z", updatedAt: "2026-10-01T00:00:00Z",
+      pinned: false, status: "completed", parentSessionId, hasChildren: id === "r0" });
+    const sessions = [row("r0"), row("child", "r0"), row("r1"), row("r2"), row("r3"), row("r4"), row("r5")];
+    const props = { projects: [project], sessions, activeProjectId: "p", layout: { mode: "expanded", contentWidth: 260 },
+      peekDrawerHandlers: {}, peekTriggerHandlers: {}, resizeHandlers: {} } as unknown as React.ComponentProps<typeof Sidebar>;
+    await h.render(h.React.createElement(Sidebar, props));
+    assert.equal(document.querySelector(".biny-project-row-count")?.textContent, "6");
+    assert.equal(document.querySelector(".biny-project-group .biny-sidebar-session-expand")?.textContent, "显示全部 · 还有 1 条");
+    await h.render(h.React.createElement(Sidebar, { ...props, onLoadProjectSessions: async () => undefined,
+      sessionRootPages: new Map([["p", { initialized: true, nextCursor: "next", loading: false }]]) }));
+    assert.equal(document.querySelector(".biny-project-row-count")?.textContent, "6+");
   } finally { await h.close(); }
 });
 
@@ -326,9 +347,10 @@ test("侧栏跨行悬停复用会话内容，选择、更新、展开与删除�
     for (const index of [0, 10, 20, 30, 40, 50, 60, 70]) {
       await h.React.act(async () => list.dispatchEvent(new h.dom.window.MouseEvent("mousemove", { bubbles: true, clientX: 40, clientY: index * 30 + 15 })));
       await frame();
-      assert.equal(list.getAttribute("data-fluid-hover-active-index"), String(index));
     }
-    assert.equal(timestampReads, 0, "仅移动高亮不应重新读取或格式化 80 行会话时间");
+    assert.equal(list.querySelector(".biny-fluid-hover-highlight"), null);
+    assert.equal(list.hasAttribute("data-fluid-hover-active-index"), false);
+    assert.equal(timestampReads, 0, "指针移动不应重新读取或格式化 80 行会话时间");
     await h.React.act(async () => document.querySelectorAll<HTMLButtonElement>(".biny-sidebar-session-item")[10]!.click());
     assert.deepEqual(selected, ["session-10"]);
     const updatedSessions = sessions.map((session, index) => index === 0 ? { ...session, title: "更新后的会话", hasChildren: true } : session);
