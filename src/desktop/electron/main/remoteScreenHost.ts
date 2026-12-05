@@ -33,7 +33,13 @@ export function createDesktopRemoteScreenHost(driver: RemoteScreenDriver, agentW
     async capture(target, quality) {
       const window = target === "agent" ? agentWindow() : undefined;
       if (target === "agent" && !window) return undefined;
-      const reply = await driver.capturePreview(window ? { pid: window.pid, windowId: window.windowId } : undefined, undefined, qualities[quality]);
+      let reply: DriverReply;
+      try {
+        reply = await driver.capturePreview(window ? { pid: window.pid, windowId: window.windowId } : undefined, undefined, qualities[quality]);
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith("capture_busy:")) return "capture_busy";
+        throw error;
+      }
       const image = reply.images[0];
       if (reply.errorCode || !image?.dataBase64) return undefined;
       const width = typeof reply.data.width === "number" ? reply.data.width : 0;

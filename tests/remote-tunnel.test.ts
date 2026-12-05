@@ -5,10 +5,11 @@ import { test, type TestContext } from "node:test";
 import { WebSocketServer, type WebSocket } from "ws";
 import { runRemoteTunnel } from "../src/remote/tunnel.js";
 import { remotePairingUrl, remoteRelayUrl } from "../src/remote/address.js";
-import { beginRemoteHandshake, generateConnectCode, routingToken } from "../src/remote/crypto.js";
+import { generateConnectCode, initiateRemoteHandshake, RemotePairingReplacedError, routingToken } from "../src/remote/crypto.js";
+import { openFromRelay, phoneHandshake, sealForRelay } from "./helpers/remotePhone.js";
 
 type Frame = Record<string, any>;
-async function fixture(t: TestContext, rejectRegistration = false) {
+async function fixture(t: TestContext, rejectRegistration = false, retired = false) {
   const server = new WebSocketServer({ port: 0, host: "127.0.0.1" });
   await once(server, "listening");
   const address = server.address();
@@ -50,7 +51,7 @@ async function fixture(t: TestContext, rejectRegistration = false) {
   const requests: unknown[] = [];
   let notify: ((value: unknown) => void) | undefined;
   const running = runRemoteTunnel({ relay: `http://127.0.0.1:${address.port}`, code, registrationKey: "test-registration-key",
-    createPeer(emit) { opened++; notify = emit; return { async handle(request) { requests.push(request); return { answer: "private answer" }; }, close() { closed++; } }; }
+    createPeer: retired ? undefined : emit => { opened++; notify = emit; return { async handle(request) { requests.push(request); return { answer: "private answer" }; }, close() { closed++; } }; }
   }, controller.signal);
   void running.catch(() => undefined);
   t.after(async () => {
@@ -77,9 +78,18 @@ test("remote tunnel refuses plaintext and unauthenticated channels before creati
   await relay.next("werr", "invalid");
   relay.send({ t: "wopen", id: "wrong-code", path: "/__biny_e2e__" });
   await relay.next("wopened", "wrong-code");
-  const wrong = await beginRemoteHandshake(generateConnectCode());
-  relay.send({ t: "wmsg", id: "wrong-code", s: JSON.stringify(wrong.hello) });
+  const wrong = await initiateRemoteHandshake(generateConnectCode());
+  relay.send({ t: "wmsg", id: "wrong-code", s: wrong.hi });
+  const failure = await wrong.finish((await relay.next("wmsg", "wrong-code")).s).then(() => undefined, (error: { reply?: string }) => error);
+  assert.ok(failure?.reply, "the initiator reports the failed confirmation");
+  relay.send({ t: "wmsg", id: "wrong-code", s: failure.reply });
   await relay.next("wclose", "wrong-code");
+  relay.send({ t: "wopen", id: "forged-ok", path: "/__biny_e2e__" });
+  await relay.next("wopened", "forged-ok");
+  relay.send({ t: "wmsg", id: "forged-ok", s: (await initiateRemoteHandshake(relay.code)).hi });
+  await relay.next("wmsg", "forged-ok");
+  relay.send({ t: "wmsg", id: "forged-ok", s: JSON.stringify({ t: "ok", ci: "A".repeat(43) }) });
+  await relay.next("wclose", "forged-ok");
   assert.deepEqual(relay.counts(), { opened: 0, closed: 0, connections: 1 });
   assert.deepEqual(relay.requests, []);
 });
@@ -88,18 +98,17 @@ test("remote tunnel dispatches only authenticated requests, encrypts replies/eve
   const relay = await fixture(t);
   relay.send({ t: "wopen", id: "phone", path: "/__biny_e2e__" });
   await relay.next("wopened", "phone");
-  const hello = await beginRemoteHandshake(relay.code);
-  relay.send({ t: "wmsg", id: "phone", s: JSON.stringify(hello.hello) });
-  const cipher = await hello.finish(JSON.parse((await relay.next("wmsg", "phone")).s));
+  const cipher = await phoneHandshake(relay.code, text => relay.send({ t: "wmsg", id: "phone", s: text }), async () => (await relay.next("wmsg", "phone")).s);
   const id = randomUUID();
-  const packet = await cipher.encrypt({ id, method: "projects" });
-  relay.send({ t: "wmsg", id: "phone", s: packet });
+  const packet = await sealForRelay(cipher, { id, method: "projects" });
+  relay.send({ t: "wmsg", id: "phone", b: packet });
   const response = await relay.next("wmsg", "phone");
-  assert.ok(!response.s.includes("private answer"));
-  assert.deepEqual(await cipher.decrypt(response.s), { t: "response", id, result: { answer: "private answer" } });
+  assert.equal(response.s, undefined, "after the handshake the host sends only encrypted binary packets");
+  assert.ok(!Buffer.from(response.b, "base64").toString("latin1").includes("private answer"));
+  assert.deepEqual(await openFromRelay(cipher, response.b), { t: "response", id, result: { answer: "private answer" } });
   relay.notify({ t: "update", content: "private update" });
-  assert.deepEqual(await cipher.decrypt((await relay.next("wmsg", "phone")).s), { t: "update", content: "private update" });
-  relay.send({ t: "wmsg", id: "phone", s: packet });
+  assert.deepEqual(await openFromRelay(cipher, (await relay.next("wmsg", "phone")).b), { t: "update", content: "private update" });
+  relay.send({ t: "wmsg", id: "phone", b: packet });
   await relay.next("wclose", "phone");
   assert.equal(relay.requests.length, 1);
   assert.deepEqual(relay.counts(), { opened: 1, closed: 1, connections: 1 });
@@ -107,6 +116,20 @@ test("remote tunnel dispatches only authenticated requests, encrypts replies/eve
   await relay.running;
   relay.notify({ t: "update", content: "late" });
   assert.equal(relay.counts().closed, 1);
+});
+
+test("a retired pairing code answers every handshake with proof that the code was replaced, and never reaches the Host", { timeout: 5000 }, async t => {
+  const relay = await fixture(t, false, true);
+  relay.send({ t: "wopen", id: "old-phone", path: "/__biny_e2e__" });
+  await relay.next("wopened", "old-phone");
+  const handshake = await initiateRemoteHandshake(relay.code);
+  relay.send({ t: "wmsg", id: "old-phone", s: handshake.hi });
+  const reply = await relay.next("wmsg", "old-phone");
+  await relay.next("wclose", "old-phone");
+  await assert.rejects(handshake.finish(reply.s), RemotePairingReplacedError);
+  const other = await initiateRemoteHandshake(relay.code);
+  await assert.rejects(other.finish(reply.s), (error: Error) => !(error instanceof RemotePairingReplacedError) && /rejected handshake/u.test(error.message));
+  assert.deepEqual(relay.counts(), { opened: 0, closed: 0, connections: 1 });
 });
 
 test("registration rejection stops without redialing", { timeout: 5000 }, async t => {

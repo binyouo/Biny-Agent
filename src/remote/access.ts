@@ -1,8 +1,10 @@
 import os from "node:os";
+import { z } from "zod";
 import { redactSecrets } from "../utils/secrets.js";
-import { createRemotePeerApi, type RemoteDeviceInfo, type RemoteHostProvider } from "./api.js";
+import { createRemotePeerApi, type RemoteDeviceInfo, type RemoteHostProvider, type RemotePeerApi } from "./api.js";
 import { binyRelayOrigin, remotePairingUrl, remoteRelayUrl } from "./address.js";
 import { generateConnectCode } from "./crypto.js";
+import { startRemoteLanListener, type RemoteLanCandidates, type RemoteLanListener } from "./lan.js";
 import { RelayRegistrationRejectedError, runRemoteTunnel } from "./tunnel.js";
 
 export interface RemoteDeviceRecord { id: string; name: string; app?: string; lastSeen: string; remoteControl?: "always" }
@@ -30,13 +32,17 @@ export interface RemoteAccessSaved {
   pairing?: { relay: string; code: string };
   devices: RemoteDeviceRecord[];
   revokedDevices: string[];
+  retired?: RetiredCode[];
 }
+
+export interface RetiredCode { relay: string; code: string; at: string }
 
 interface RemoteAccessOptions {
   saved?: RemoteAccessSaved;
   save?(state: RemoteAccessSaved): Promise<void>;
   defaultHostName?: string;
   now?(): Date;
+  lan?: { port?: number; host?: string };
 }
 
 interface AccessRun {
@@ -48,6 +54,10 @@ interface AccessRun {
 }
 
 const maxDevices = 20;
+const iceServerSchema = z.object({ urls: z.union([z.string().max(512), z.array(z.string().max(512)).max(8)]), username: z.string().max(512).optional(), credential: z.string().max(512).optional() });
+const iceServersSchema = z.union([z.array(iceServerSchema).max(8), z.object({ iceServers: z.array(iceServerSchema).max(8) })]);
+const retiredCodeTtlMs = 30 * 24 * 60 * 60 * 1000;
+const maxRetiredCodes = 20;
 export const remoteHostNameMaxLength = 64;
 
 export function systemHostName(): string {
@@ -113,7 +123,9 @@ export class RemoteAccess {
     this.current = run;
     this.snapshot = { state: "connecting", connections: 0 };
     this.changed();
-    run.task = this.run(run);
+    run.task = Promise.allSettled([this.run(run), ...this.retiredCodes(relay).map(retired => this.runRetired(run, retired.code))]).then(([main]) => {
+      if (main!.status === "rejected") throw main!.reason;
+    });
     void run.task.catch(() => {
       this.snapshot = { state: "error", connections: 0, error: "远程连接资源未能完全释放，请退出并重新启动 Biny。" };
       this.changed();
@@ -165,15 +177,16 @@ export class RemoteAccess {
     run.controller.abort();
     this.snapshot = { state: "disabled", connections: 0 };
     this.changed();
-    await run.task;
-    if (this.current === run) this.current = undefined;
+    try { await run.task; }
+    finally { if (this.current === run) this.current = undefined; }
     return this.status();
   }
 
   async regenerate(): Promise<RemoteAccessStatus> {
     if (!this.current) throw new Error("请先开启远程访问。");
+    this.saved = { ...this.saved, retired: this.retire(this.saved.pairing), pairing: undefined, devices: [], revokedDevices: [] };
+    this.persist();
     await this.halt();
-    this.saved = { ...this.saved, pairing: undefined, devices: [], revokedDevices: [] };
     return this.start();
   }
 
@@ -186,13 +199,14 @@ export class RemoteAccess {
     return this.status();
   }
 
-  removeDevice(deviceId: string): RemoteAccessStatus {
+  async removeDevice(deviceId: string): Promise<RemoteAccessStatus> {
+    const pairing = this.saved.pairing;
     this.saved = { ...this.saved, devices: this.saved.devices.filter(device => device.id !== deviceId),
-      revokedDevices: [...new Set([...this.saved.revokedDevices, deviceId])] };
+      retired: this.retire(pairing), pairing: pairing ? { relay: pairing.relay, code: generateConnectCode() } : undefined };
     this.persist();
-    for (const [key, entry] of this.online) if (entry.deviceId === deviceId) { this.online.delete(key); entry.close(); }
-    this.changed();
-    return this.status();
+    if (!this.current) { this.changed(); return this.status(); }
+    await this.halt();
+    return this.start();
   }
 
   setRemoteControl(deviceId: string, policy: "ask" | "always"): RemoteAccessStatus {
@@ -201,6 +215,17 @@ export class RemoteAccess {
     this.persist();
     this.changed();
     return this.status();
+  }
+
+  private retire(pairing: RemoteAccessSaved["pairing"]): RetiredCode[] | undefined {
+    const kept = this.retiredCodes();
+    const next = (pairing ? [...kept, { relay: pairing.relay, code: pairing.code, at: this.now() }] : kept).slice(-maxRetiredCodes);
+    return next.length ? next : undefined;
+  }
+
+  private retiredCodes(relay?: string): RetiredCode[] {
+    const cutoff = (this.options.now?.() ?? new Date()).getTime() - retiredCodeTtlMs;
+    return (this.saved.retired ?? []).filter(item => Date.parse(item.at) > cutoff && (relay === undefined || item.relay === relay));
   }
 
   private hostName(): string {
@@ -244,33 +269,66 @@ export class RemoteAccess {
     });
   }
 
+  private async runRetired(run: AccessRun, code: string): Promise<void> {
+    await runRemoteTunnel({ relay: run.relay, code, registrationKey: run.token, name: this.hostName() }, run.controller.signal).catch(() => undefined);
+  }
+
+  async iceServers(): Promise<Array<{ urls: string | string[]; username?: string; credential?: string }>> {
+    const run = this.current;
+    if (!run) return [];
+    try {
+      const response = await fetch(new URL("/turn", run.relay), { method: "POST", headers: run.token ? { authorization: `Bearer ${run.token}` } : {}, signal: AbortSignal.timeout(3000) });
+      if (!response.ok) return [];
+      const body = iceServersSchema.safeParse(await response.json());
+      if (!body.success) return [];
+      return Array.isArray(body.data) ? body.data : body.data.iceServers;
+    } catch { return []; }
+  }
+
+  private createPeer(run: AccessRun, lan: (() => RemoteLanCandidates) | undefined, emit: (value: unknown) => void, close: () => void): RemotePeerApi {
+    const key = Symbol("remote-peer");
+    const api = createRemotePeerApi(this.provider, emit, {
+      identify: device => this.identify(run, key, device, close),
+      screenDevice: device => ({
+        name: device.name,
+        controlAlwaysAllowed: () => this.saved.devices.find(item => item.id === device.id)?.remoteControl === "always",
+        rememberControl: () => { this.setRemoteControl(device.id, "always"); }
+      }),
+      lan
+    });
+    return { handle: request => api.handle(request), close: async () => { this.released(key); await api.close(); } };
+  }
+
+  private async runLan(run: AccessRun, counts: { relay: number; lan: number }, publish: () => void): Promise<RemoteLanListener | undefined> {
+    if (!this.options.lan) return undefined;
+    const listener: RemoteLanListener | undefined = await startRemoteLanListener({
+      code: run.code, port: this.options.lan.port, host: this.options.lan.host,
+      createPeer: (emit, close) => this.createPeer(run, () => listener!.candidates(), emit, close),
+      onPeerCount: count => { counts.lan = count; publish(); }
+    }).catch(() => undefined);
+    if (listener && run.controller.signal.aborted) { await listener.close(); return undefined; }
+    return listener;
+  }
+
   private async run(run: AccessRun): Promise<void> {
+    const counts = { relay: 0, lan: 0 };
+    const publish = (): void => {
+      if (run.controller.signal.aborted) return;
+      this.snapshot = { ...this.snapshot, connections: counts.relay + counts.lan };
+      this.changed();
+    };
+    const lan = await this.runLan(run, counts, publish);
     try {
       await runRemoteTunnel({
         relay: run.relay, code: run.code, registrationKey: run.token, name: this.hostName(),
-        createPeer: (emit, close) => {
-          const key = Symbol("remote-peer");
-          const api = createRemotePeerApi(this.provider, emit, {
-            identify: device => this.identify(run, key, device, close),
-            screenDevice: device => ({
-              name: device.name,
-              controlAlwaysAllowed: () => this.saved.devices.find(item => item.id === device.id)?.remoteControl === "always",
-              rememberControl: () => { this.setRemoteControl(device.id, "always"); }
-            })
-          });
-          return { handle: request => api.handle(request), close: async () => { this.released(key); await api.close(); } };
-        },
+        createPeer: (emit, close) => this.createPeer(run, lan ? () => lan.candidates() : undefined, emit, close),
         onStatus: state => {
           if (run.controller.signal.aborted) return;
           this.snapshot = { state, connections: this.snapshot.connections,
             pairingUrl: state === "connected" ? remotePairingUrl(run.relay, run.code) : undefined };
           this.changed();
         },
-        onPeerCount: connections => {
-          if (run.controller.signal.aborted) return;
-          this.snapshot = { ...this.snapshot, connections };
-          this.changed();
-        }
+        onPeerCount: connections => { counts.relay = connections; publish(); }
       }, run.controller.signal);
     } catch (cause) {
       if (run.controller.signal.aborted) throw cause;
@@ -280,6 +338,8 @@ export class RemoteAccess {
       this.snapshot = { state: "error", connections: 0,
         error: run.token ? message.replaceAll(run.token, "[redacted]") : message };
       this.changed();
+    } finally {
+      await lan?.close();
     }
   }
 }

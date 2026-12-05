@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { remoteRequestSchema } from "../src/remote/api.js";
-import { compactTimelineValue, fitTimelineTurns } from "../src/remote/timeline.js";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { compactTimelineValue, createRemoteSessionTimeline, fitTimelineTurns } from "../src/remote/timeline.js";
+import { SessionRecorder } from "../src/session/recorder.js";
+import { ensureAgentDirs } from "../src/session/store.js";
 import { toolDisplayName } from "../src/tools/presentation.js";
 import type { TimelineTurn } from "../src/desktop/renderer/src/sessionTimeline.js";
 import { mergeRemoteTurn } from "../src/desktop/renderer/src/remoteClient/remoteTurns.js";
@@ -30,6 +35,14 @@ test("timeline payloads truncate long text and drop the oldest turns to fit one 
   assert.ok(!JSON.stringify(secret).includes("abcdefghijklmnopqrstuvwxyz0123456789"), "secrets are redacted before leaving the host");
 });
 
+test("the timeline budget counts UTF-8 bytes, so Chinese text cannot overflow the encrypted message limit", () => {
+  const turns = Array.from({ length: 3 }, (_, index) => turn(`t${index}`, "中".repeat(7_000)));
+  const fitted = fitTimelineTurns(turns, 30_000);
+  assert.ok(Buffer.byteLength(JSON.stringify(fitted)) <= 30_000);
+  assert.deepEqual(fitted.map(item => item.id), ["t2"]);
+  assert.equal(fitted[0]!.assistant, "中".repeat(7_000), "the kept turn is not truncated when it fits on its own");
+});
+
 test("live turn pushes replace the matching turn, including after the persisted id changes", () => {
   const history = [turn("t1", "one", "m1"), turn("run-2", "partial", "m2")];
   assert.deepEqual(mergeRemoteTurn(history, turn("run-2", "more", "m2")).map(item => item.assistant), ["one", "more"]);
@@ -54,4 +67,32 @@ test("remote permission answers carry the desktop card's actions without widenin
   ] as const) assert.equal(remoteRequestSchema.safeParse({ ...base, ...fields }).success, valid, JSON.stringify(fields));
   assert.equal(remoteRequestSchema.safeParse({ id: base.id, method: "timeline", sessionId: "s1", turns: 31 }).success, false);
   assert.equal(remoteRequestSchema.safeParse({ id: base.id, method: "answer", sessionId: "s1", runId: "r", toolCallId: "c", response: { status: "skipped" } }).success, true);
+});
+
+test("earlier timeline pages walk back from the oldest loaded turn until the first one", async t => {
+  const root = await mkdtemp(path.join(tmpdir(), "biny-remote-pages-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await ensureAgentDirs(root);
+  const recorder = new SessionRecorder(root);
+  for (let index = 0; index < 5; index++) {
+    recorder.record({ type: "user_message", messageId: `u${index}`, content: `question ${index}` });
+    recorder.record({ type: "assistant_message", content: `answer ${index}` });
+  }
+  await recorder.close();
+  const timeline = createRemoteSessionTimeline(root, recorder.sessionId, () => undefined);
+  t.after(() => timeline.close());
+
+  const latest = await timeline.read(2);
+  assert.deepEqual(latest.turns.map(turn => turn.user), ["question 3", "question 4"]);
+  assert.equal(latest.total, 5);
+  assert.equal(latest.hasEarlier, true);
+  const middle = await timeline.read(2, latest.turns[0]!.id);
+  assert.deepEqual(middle.turns.map(turn => turn.user), ["question 1", "question 2"]);
+  assert.equal(middle.hasEarlier, true);
+  const first = await timeline.read(2, "u1");
+  assert.deepEqual(first.turns.map(turn => turn.user), ["question 0"]);
+  assert.equal(first.hasEarlier, false);
+  assert.deepEqual((await timeline.read(2, first.turns[0]!.id)).turns, []);
+  assert.equal((await timeline.read(30)).hasEarlier, false, "a page that reaches the first turn has nothing earlier");
+  await assert.rejects(timeline.read(2, "missing-turn"), /Earlier turns changed/u);
 });

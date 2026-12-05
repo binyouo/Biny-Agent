@@ -27,7 +27,7 @@ export async function relayWithHost(t: TestContext, hostCode: string, handle: (r
         const frame = JSON.parse(data.toString());
         wire.push(data.toString());
         if (frame.t === "register") { tokenHash = frame.tokenHash; socket.send(JSON.stringify({ t: "registered", proto: 1 })); registered(); }
-        else if (frame.t === "wmsg") phones.get(frame.id)?.send(frame.s);
+        else if (frame.t === "wmsg") phones.get(frame.id)?.send(typeof frame.b === "string" ? Buffer.from(frame.b, "base64") : frame.s);
         else if (frame.t === "wclose") phones.get(frame.id)?.close(4000, "closed");
       });
       return;
@@ -37,7 +37,11 @@ export async function relayWithHost(t: TestContext, hostCode: string, handle: (r
     const id = `phone-${++nextPhone}`;
     phones.set(id, socket);
     agent!.send(JSON.stringify({ t: "wopen", id, path: "/__biny_e2e__" }));
-    socket.on("message", data => { wire.push(data.toString()); agent!.send(JSON.stringify({ t: "wmsg", id, s: data.toString() })); });
+    socket.on("message", (data, binary) => {
+      const bytes = Buffer.isBuffer(data) ? data : Buffer.from(data as ArrayBuffer);
+      wire.push(binary ? bytes.toString("latin1") : bytes.toString());
+      agent!.send(JSON.stringify(binary ? { t: "wmsg", id, b: bytes.toString("base64") } : { t: "wmsg", id, s: bytes.toString() }));
+    });
     socket.on("close", () => { phones.delete(id); if (agent?.readyState === NodeWebSocket.OPEN) agent.send(JSON.stringify({ t: "wclose", id })); });
   });
   const controller = new AbortController();

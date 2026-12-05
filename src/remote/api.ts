@@ -5,12 +5,20 @@ import { listSessionCatalog, querySessionCatalog, type SessionCatalogItem } from
 import { readSessionMessages } from "../session/inspection.js";
 import { redactSecrets, redactSensitiveValue } from "../utils/secrets.js";
 import { userInputResponseSchema } from "../runtime/userInput.js";
-import { createRemoteSessionTimeline, type RemoteSessionTimeline } from "./timeline.js";
-import { createRemoteScreenSession, remoteScreenInputSchema, type RemoteScreenDevice, type RemoteScreenHost, type RemoteScreenSession } from "./screen.js";
+import { createRemoteSessionTimeline, fitRemoteValue, type RemoteSessionTimeline } from "./timeline.js";
+import type { RemoteLanCandidates } from "./lan.js";
+import { readAttachment, type AgentAttachment } from "../attachments/store.js";
+import { attachmentRelativePath } from "../attachments/paths.js";
+import { createRemoteUploads, remoteUploadBeginFields, remoteUploadChunkFields } from "./upload.js";
+import { readRemoteThumbnail, type RemoteThumbnailRenderer } from "./thumbnail.js";
+import { createRemoteScreenSession, remoteRtcCandidateSchema, remoteScreenInputSchema, type RemoteScreenDevice, type RemoteScreenHost, type RemoteScreenSession } from "./screen.js";
 
 const sessionId = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,199}$/u);
 const projectId = z.string().min(1).max(200);
 const deviceLabel = z.string().trim().min(1).max(80);
+const attachmentPath = z.string().max(600).refine(value => attachmentRelativePath(value) !== undefined, "Invalid attachment path.");
+const attachmentReference = z.object({ path: attachmentPath,
+  name: z.string().min(1).max(240), mimeType: z.string().max(200), size: z.number().int().min(0).optional() }).strict();
 export const remoteDeviceSchema = z.object({ id: z.string().uuid(), name: deviceLabel, app: deviceLabel.optional() }).strict();
 export type RemoteDeviceInfo = z.infer<typeof remoteDeviceSchema>;
 export const remoteRequestSchema = z.discriminatedUnion("method", [
@@ -24,15 +32,24 @@ export const remoteRequestSchema = z.discriminatedUnion("method", [
   z.object({ id: z.string().uuid(), method: z.literal("model"), sessionId, alias: z.string().min(1).max(200) }).strict(),
   z.object({ id: z.string().uuid(), method: z.literal("running") }).strict(),
   z.object({ id: z.string().uuid(), method: z.literal("personal") }).strict(),
-  z.object({ id: z.string().uuid(), method: z.literal("screen.start"), target: z.enum(["agent", "desktop"]), quality: z.enum(["low", "balanced", "high"]).optional() }).strict(),
+  z.object({ id: z.string().uuid(), method: z.literal("lan") }).strict(),
+  z.object({ id: z.string().uuid(), method: z.literal("screen.start"), target: z.enum(["agent", "desktop"]), quality: z.enum(["low", "balanced", "high"]).optional(), rtc: z.object({ audio: z.boolean() }).strict().optional() }).strict(),
+  z.object({ id: z.string().uuid(), method: z.literal("screen.rtc.answer"), sdp: z.string().min(1).max(200_000) }).strict(),
+  z.object({ id: z.string().uuid(), method: z.literal("screen.rtc.ice"), candidate: remoteRtcCandidateSchema }).strict(),
   z.object({ id: z.string().uuid(), method: z.literal("screen.stop") }).strict(),
   z.object({ id: z.string().uuid(), method: z.literal("screen.ack"), seq: z.number().int().min(1) }).strict(),
   z.object({ id: z.string().uuid(), method: z.literal("screen.input"), event: remoteScreenInputSchema }).strict(),
   z.object({ id: z.string().uuid(), method: z.literal("open"), projectId, sessionId }).strict(),
   z.object({ id: z.string().uuid(), method: z.literal("create"), projectId }).strict(),
   z.object({ id: z.string().uuid(), method: z.literal("history"), sessionId, offset: z.number().int().min(0).optional() }).strict(),
-  z.object({ id: z.string().uuid(), method: z.literal("timeline"), sessionId, turns: z.number().int().min(1).max(30).optional() }).strict(),
-  z.object({ id: z.string().uuid(), method: z.literal("send"), sessionId, text: z.string().trim().min(1).max(32_000) }).strict(),
+  z.object({ id: z.string().uuid(), method: z.literal("timeline"), sessionId, turns: z.number().int().min(1).max(30).optional(), before: z.string().min(1).max(200).optional() }).strict(),
+  z.object({ id: z.string().uuid(), method: z.literal("send"), sessionId, text: z.string().trim().max(32_000), attachments: z.array(attachmentReference).max(8).optional() }).strict()
+    .refine(value => value.text.length > 0 || (value.attachments?.length ?? 0) > 0, "Message is empty."),
+  z.object({ id: z.string().uuid(), method: z.literal("upload.begin"), sessionId, ...remoteUploadBeginFields }).strict(),
+  z.object({ id: z.string().uuid(), method: z.literal("upload.chunk"), sessionId, ...remoteUploadChunkFields }).strict(),
+  z.object({ id: z.string().uuid(), method: z.literal("upload.commit"), sessionId, uploadId: z.string().uuid(), sha256: z.string().regex(/^[0-9a-f]{64}$/iu) }).strict(),
+  z.object({ id: z.string().uuid(), method: z.literal("upload.cancel"), sessionId, uploadId: z.string().uuid() }).strict(),
+  z.object({ id: z.string().uuid(), method: z.literal("attachment.thumbnail"), sessionId, path: attachmentPath }).strict(),
   z.object({ id: z.string().uuid(), method: z.literal("cancel"), sessionId, runId: z.string().uuid() }).strict(),
   z.object({ id: z.string().uuid(), method: z.literal("permission"), sessionId, requestId: z.string().min(1).max(200), approved: z.boolean(), confirmation: z.string().max(10).optional(),
     action: z.enum(["allow_once", "allow_always", "deny", "deny_with_reason"]).optional(),
@@ -49,6 +66,17 @@ export interface RemoteView {
   model: string;
   modelAlias: string;
   state: { kind: "idle" | "maintenance" } | { kind: "runs"; activeRun: { runId: string }; pendingPermission?: PendingPermissionSnapshot };
+  queued?: Array<{ messageId: string; content: string }>;
+}
+
+export interface RemoteRunningItem {
+  projectId: string;
+  projectName: string;
+  sessionId: string;
+  title: string;
+  runId: string;
+  waitingPermission: boolean;
+  waitingInput: boolean;
 }
 
 export interface RemoteSessionItem {
@@ -62,8 +90,9 @@ export interface RemoteSessionItem {
 
 function view(snapshot: InteractiveRuntimeSnapshot): RemoteView {
   const state = snapshot.state;
-  return redactSensitiveValue({ sessionId: snapshot.info.sessionId, model: snapshot.info.modelLabel, modelAlias: snapshot.info.modelAlias,
-    state: state.kind === "runs" ? { kind: state.kind, activeRun: { runId: state.activeRun.runId }, pendingPermission: state.pendingPermission } : { kind: state.kind } }) as RemoteView;
+  return fitRemoteValue(redactSensitiveValue({ sessionId: snapshot.info.sessionId, model: snapshot.info.modelLabel, modelAlias: snapshot.info.modelAlias,
+    state: state.kind === "runs" ? { kind: state.kind, activeRun: { runId: state.activeRun.runId }, pendingPermission: state.pendingPermission } : { kind: state.kind },
+    queued: snapshot.queuedMessages?.length ? snapshot.queuedMessages.map(item => ({ messageId: item.messageId, content: item.content })) : undefined }) as RemoteView);
 }
 
 function sessionItem(workspace: RemoteWorkspace, item: SessionCatalogItem): RemoteSessionItem {
@@ -71,11 +100,21 @@ function sessionItem(workspace: RemoteWorkspace, item: SessionCatalogItem): Remo
     projectId: workspace.id, projectName: workspace.name, updatedAt: item.summary.updatedAt, pinned: item.pinned === true };
 }
 
+const queuedSends = new Set<string>();
+const maxQueuedSends = 500;
+function rememberQueuedSend(key: string): void {
+  queuedSends.add(key);
+  if (queuedSends.size > maxQueuedSends) queuedSends.delete(queuedSends.values().next().value!);
+}
+
 const recentLimit = 40;
+const runningSettleMs = 250;
+const streamingEvents = new Set(["assistant.delta", "reasoning.delta", "tool.progress", "tool.input"]);
 
 export interface RemotePeerSession {
   identify(device: RemoteDeviceInfo): { hostName?: string };
   screenDevice?(device: RemoteDeviceInfo): RemoteScreenDevice;
+  lan?(): RemoteLanCandidates | null;
 }
 
 export interface RemotePeerApi {
@@ -96,6 +135,9 @@ export interface RemoteHostProvider {
   deleteSession?(projectId: string, sessionId: string): Promise<void>;
   screen?: RemoteScreenHost;
   personal?(): Promise<{ projectId: string; sessionId: string; title: string }>;
+  resident?(): string[];
+  listHidden?(): Promise<RemoteWorkspace[]>;
+  thumbnail?: RemoteThumbnailRenderer;
 }
 
 export function createRemotePeerApi(provider: RemoteHostProvider, emit: (value: unknown) => void, session?: RemotePeerSession): RemotePeerApi {
@@ -104,8 +146,57 @@ export function createRemotePeerApi(provider: RemoteHostProvider, emit: (value: 
   let identified: RemoteDeviceInfo | undefined;
   let rejected = false;
   let screen: RemoteScreenSession | undefined;
+  const uploads = createRemoteUploads();
   const attachments = new Map<string, Promise<{ workspaceRoot: string; client: RuntimeHostClient }>>();
   const releases: Array<() => void> = [];
+  let runningWatched = false;
+  let runningTimer: ReturnType<typeof setTimeout> | undefined;
+  let runningSent: string | undefined;
+  let runningReads: Promise<unknown> = Promise.resolve();
+  const runningWorkspaces = async (): Promise<RemoteWorkspace[]> => [...await provider.list(), ...await provider.listHidden?.() ?? []];
+  const listRunning = async (): Promise<RemoteRunningItem[]> => {
+    const entries = await Promise.allSettled([...attachments.entries()].map(async ([projectId, pending]) => ({ projectId, attached: await pending })));
+    const workspaces = new Map((await runningWorkspaces()).map(workspace => [workspace.id, workspace]));
+    const items: RemoteRunningItem[] = [];
+    for (const entry of entries) {
+      if (entry.status !== "fulfilled") continue;
+      const workspace = workspaces.get(entry.value.projectId);
+      if (!workspace) continue;
+      const client = entry.value.attached.client;
+      const sessions = (await client.listRuntimeSessions()).filter(session => session.snapshot.state.kind === "runs");
+      if (sessions.length === 0) continue;
+      const catalog = await listSessionCatalog(workspace.workspaceRoot).catch(() => []);
+      for (const session of sessions) {
+        const state = session.snapshot.state;
+        if (state.kind !== "runs") continue;
+        const item = catalog.find(candidate => candidate.id === session.sessionId);
+        const waitingInput = state.pendingPermission === undefined && (await client.pendingUserInput(session.sessionId).catch(() => [])).length > 0;
+        items.push({ projectId: workspace.id, projectName: workspace.name, sessionId: session.sessionId,
+          title: item ? sessionItem(workspace, item).title : session.sessionId, runId: state.activeRun.runId,
+          waitingPermission: state.pendingPermission !== undefined, waitingInput });
+      }
+    }
+    return items;
+  };
+  const readRunning = (): Promise<RemoteRunningItem[]> => {
+    const read = runningReads.then(async () => {
+      const items = await listRunning();
+      runningSent = JSON.stringify(items);
+      return items;
+    });
+    runningReads = read.catch(() => undefined);
+    return read;
+  };
+  const scheduleRunning = (): void => {
+    if (!runningWatched || closed || runningTimer) return;
+    runningTimer = setTimeout(() => {
+      runningTimer = undefined;
+      const previous = runningSent;
+      void readRunning().then(items => {
+        if (!closed && JSON.stringify(items) !== previous) emit({ t: "running", items });
+      }, () => undefined);
+    }, runningSettleMs);
+  };
   const attach = (id: string): Promise<{ workspaceRoot: string; client: RuntimeHostClient }> => {
     if (closed) return Promise.reject(new Error("Remote peer is closed."));
     let pending = attachments.get(id);
@@ -116,10 +207,12 @@ export function createRemotePeerApi(provider: RemoteHostProvider, emit: (value: 
           throw new Error("Remote peer is closed.");
         }
         releases.push(entry.client.subscribeAllRuntimeEvents(update => {
-          if (selected?.client !== entry.client || update.snapshot.info.sessionId !== selected.sessionId) return;
           const event = update.event;
+          const streaming = event !== undefined && streamingEvents.has(event.type);
+          if (!streaming) scheduleRunning();
+          if (selected?.client !== entry.client || update.snapshot.info.sessionId !== selected.sessionId) return;
           if (event) selected.timeline.observe(event);
-          if (event && ["assistant.delta", "reasoning.delta", "tool.progress", "tool.input"].includes(event.type)) return;
+          if (streaming) return;
           emit({ t: "update", view: view(update.snapshot), event: event?.type });
         }));
         return entry;
@@ -133,6 +226,8 @@ export function createRemotePeerApi(provider: RemoteHostProvider, emit: (value: 
     async close() {
       if (closed) return;
       closed = true;
+      clearTimeout(runningTimer);
+      uploads.clear();
       await screen?.close();
       selected?.timeline.close();
       selected = undefined;
@@ -149,13 +244,21 @@ export function createRemotePeerApi(provider: RemoteHostProvider, emit: (value: 
         try { host = session?.identify(request.device) ?? {}; }
         catch (error) { rejected = true; throw error; }
         identified = request.device;
-        return { host: { name: host.hostName } };
+        return { host: { name: host.hostName }, immediateProbe: true, attachmentThumbnails: provider.thumbnail ? true : undefined,
+          lan: session?.lan ? true : undefined, screenRtc: provider.screen?.rtc ? true : undefined };
       }
-      if (request.method === "screen.start" || request.method === "screen.stop" || request.method === "screen.ack" || request.method === "screen.input") {
+      if (request.method === "lan") {
+        if (!identified) throw new Error("Identify this device before sending other requests.");
+        return session?.lan?.() ?? null;
+      }
+      if (!identified) throw new Error("Identify this device before sending other requests.");
+      if (request.method === "screen.start" || request.method === "screen.stop" || request.method === "screen.ack" || request.method === "screen.input" || request.method === "screen.rtc.answer" || request.method === "screen.rtc.ice") {
         if (!provider.screen) throw new Error("This host does not support viewing its screen.");
         if (!identified || !session?.screenDevice) throw new Error("Update the Biny app to view this computer's screen.");
         screen ??= createRemoteScreenSession(provider.screen, session.screenDevice(identified), emit);
-        if (request.method === "screen.start") return await screen.start(request.target, request.quality);
+        if (request.method === "screen.start") return await screen.start(request.target, request.quality, request.rtc);
+        if (request.method === "screen.rtc.answer") { await screen.rtcAnswer(request.sdp); return { ok: true }; }
+        if (request.method === "screen.rtc.ice") { await screen.rtcCandidate(request.candidate); return { ok: true }; }
         if (request.method === "screen.stop") { await screen.stop(); return { stopped: true }; }
         if (request.method === "screen.ack") { screen.ack(request.seq); return { ok: true }; }
         await screen.input(request.event);
@@ -204,31 +307,17 @@ export function createRemotePeerApi(provider: RemoteHostProvider, emit: (value: 
         return await provider.personal();
       }
       if (request.method === "running") {
-        const entries = await Promise.allSettled([...attachments.entries()].map(async ([projectId, pending]) => ({ projectId, attached: await pending })));
-        const workspaces = new Map((await provider.list()).map(workspace => [workspace.id, workspace]));
-        const items: Array<{ projectId: string; projectName: string; sessionId: string; title: string; runId: string; waitingPermission: boolean }> = [];
-        for (const entry of entries) {
-          if (entry.status !== "fulfilled") continue;
-          const workspace = workspaces.get(entry.value.projectId);
-          if (!workspace) continue;
-          const sessions = (await entry.value.attached.client.listRuntimeSessions()).filter(session => session.snapshot.state.kind === "runs");
-          if (sessions.length === 0) continue;
-          const catalog = await listSessionCatalog(workspace.workspaceRoot);
-          for (const session of sessions) {
-            const state = session.snapshot.state;
-            if (state.kind !== "runs") continue;
-            const item = catalog.find(candidate => candidate.id === session.sessionId);
-            items.push({ projectId: workspace.id, projectName: workspace.name, sessionId: session.sessionId,
-              title: item ? sessionItem(workspace, item).title : session.sessionId, runId: state.activeRun.runId, waitingPermission: state.pendingPermission !== undefined });
-          }
-        }
-        return { items };
+        const visible = new Set((await runningWorkspaces()).map(workspace => workspace.id));
+        await Promise.allSettled((provider.resident?.() ?? []).filter(id => visible.has(id)).map(id => attach(id)));
+        runningWatched = true;
+        return { items: await readRunning() };
       }
       if (request.method === "open" || request.method === "create") {
         const attached = await attach(request.projectId);
         const result = await attached.client.ensureSession({ sessionId: request.method === "open" ? request.sessionId : undefined, focus: false });
-        selected?.timeline.close();
         const sessionId = result.sessionId;
+        if (selected?.sessionId !== sessionId) uploads.clear();
+        selected?.timeline.close();
         selected = { sessionId, workspaceRoot: attached.workspaceRoot, client: attached.client,
           timeline: createRemoteSessionTimeline(attached.workspaceRoot, sessionId, turn => emit({ t: "turn", sessionId, turn })) };
         return view(result.snapshot);
@@ -237,10 +326,40 @@ export function createRemotePeerApi(provider: RemoteHostProvider, emit: (value: 
       const active = selected;
       if (request.method === "history") {
         const page = await readSessionMessages(active.workspaceRoot, active.sessionId, { offset: request.offset ?? 0, limit: 20, full: true, fromEnd: request.offset === undefined });
-        return { ...page, messages: page.messages.map(({ parts: _parts, ...message }) => message) };
+        return fitRemoteValue({ ...page, messages: page.messages.map(({ parts: _parts, ...message }) => message) });
       }
-      if (request.method === "timeline") return await active.timeline.read(request.turns ?? 12);
-      if (request.method === "send") return await active.client.submitRunForSession(active.sessionId, request.text, [], { runId: request.id, messageId: request.id, turnId: request.id });
+      if (request.method === "timeline") return await active.timeline.read(request.turns ?? 12, request.before);
+      if (request.method === "upload.begin") return uploads.begin(active.workspaceRoot, active.sessionId, request);
+      if (request.method === "upload.chunk") return uploads.chunk(active.sessionId, request.uploadId, request.index, request.data);
+      if (request.method === "upload.commit") return await uploads.commit(active.sessionId, request.uploadId, request.sha256);
+      if (request.method === "upload.cancel") { uploads.cancel(active.sessionId, request.uploadId); return { cancelled: true }; }
+      if (request.method === "attachment.thumbnail") {
+        if (!provider.thumbnail) throw new Error("This host does not support attachment thumbnails.");
+        return await readRemoteThumbnail(active.workspaceRoot, request.path, provider.thumbnail);
+      }
+      if (request.method === "send") {
+        const ids = { runId: request.id, messageId: request.id, turnId: request.id };
+        const sent = `${active.sessionId}\0${request.id}`;
+        const admitted = await active.client.inspectRun(request.id).catch(() => undefined) as { runId?: unknown } | undefined;
+        if (admitted?.runId === request.id || queuedSends.has(sent)) return { runId: request.id, messageId: request.id, duplicate: true };
+        const attachments: AgentAttachment[] = [];
+        for (const reference of request.attachments ?? []) {
+          const loaded = await readAttachment(active.workspaceRoot, reference).catch(() => undefined);
+          if (!loaded) throw new Error(`附件文件不可读取：${reference.name}。请重新添加附件后重试。`);
+          attachments.push(loaded);
+        }
+        const running = (): boolean => { try { return active.client.getSnapshot(active.sessionId).state.kind === "runs"; } catch { return false; } };
+        if (!running()) return await active.client.submitRunForSession(active.sessionId, request.text, attachments, ids);
+        try {
+          const queued = await active.client.queueRunMessageForSession(active.sessionId, request.text, "queue", attachments, ids);
+          rememberQueuedSend(sent);
+          return queued;
+        }
+        catch (error) {
+          if (running()) throw error;
+          return await active.client.submitRunForSession(active.sessionId, request.text, attachments, ids);
+        }
+      }
       if (request.method === "cancel") return await active.client.cancelRunRequest(request.runId, "cancelled", active.sessionId);
       if (request.method === "answer") return await active.client.answerUserInput(active.sessionId, request.runId, request.toolCallId, request.response);
       if (request.method === "model") {

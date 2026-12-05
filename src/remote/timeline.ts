@@ -20,6 +20,17 @@ export function compactTimelineValue<T>(value: T, maxString: number): T {
   return walk(value) as T;
 }
 
+const jsonBytes = (value: unknown): number => Buffer.byteLength(JSON.stringify(value));
+
+export function fitRemoteValue<T>(value: T, budget = messageBudget): T {
+  if (jsonBytes(value) <= budget) return value;
+  for (const maxString of [8_000, 2_000, 500]) {
+    const fitted = compactTimelineValue(value, maxString);
+    if (jsonBytes(fitted) <= budget) return fitted;
+  }
+  return compactTimelineValue(value, 200);
+}
+
 function labelTool(tool: TimelineTool): TimelineTool & { label: string } {
   return { ...tool, label: toolDisplayName(tool.tool), children: tool.children?.map(labelTool) };
 }
@@ -33,14 +44,14 @@ export function fitTimelineTurns(input: TimelineTurn[], budget = messageBudget):
   const turns = labelTimelineTurns(input);
   for (const maxString of [8_000, 2_000, 500]) {
     let fitted = compactTimelineValue(redactSensitiveValue(turns) as TimelineTurn[], maxString);
-    while (fitted.length > 1 && JSON.stringify(fitted).length > budget) fitted = fitted.slice(1);
-    if (JSON.stringify(fitted).length <= budget) return fitted;
+    while (fitted.length > 1 && jsonBytes(fitted) > budget) fitted = fitted.slice(1);
+    if (jsonBytes(fitted) <= budget) return fitted;
   }
   return compactTimelineValue(redactSensitiveValue(turns.slice(-1)) as TimelineTurn[], 200);
 }
 
 export interface RemoteSessionTimeline {
-  read(count: number): Promise<{ turns: TimelineTurn[]; total: number }>;
+  read(count: number, before?: string): Promise<{ turns: TimelineTurn[]; total: number; hasEarlier: boolean }>;
   observe(event: AgentHostEvent): void;
   close(): void;
 }
@@ -71,10 +82,13 @@ export function createRemoteSessionTimeline(workspaceRoot: string, sessionId: st
     timer ??= setTimeout(flush, flushDelayMs);
   };
   return {
-    async read(count) {
+    async read(count, before) {
       if (!events) await (loading ?? reload());
       const turns = project();
-      return { turns: fitTimelineTurns(turns.slice(-count)), total: turns.length };
+      const end = before === undefined ? turns.length : turns.findIndex(turn => turn.id === before || turn.userMessageId === before);
+      if (end < 0) throw new Error("Earlier turns changed. Reload the session.");
+      const fitted = fitTimelineTurns(turns.slice(Math.max(0, end - count), end));
+      return { turns: fitted, total: turns.length, hasEarlier: end - fitted.length > 0 };
     },
     observe(event) {
       if (closed) return;

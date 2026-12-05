@@ -36,6 +36,7 @@ export function registerRemoteCommands(program: Command, workspaceRoot: string, 
               await attached.waitForReady();
               return { workspaceRoot, client: attached };
             },
+            resident: () => ["workspace"],
             pinSession: async (_projectId, sessionId, pinned) => { await updateSessionCatalogMetadata(workspaceRoot, sessionId, { pinned }); }
           }, emit),
           onStatus(status) {
