@@ -812,3 +812,49 @@ test("命令摘要优先使用调用方任务描述，空白描述回退命令",
   assert.equal(activityToolRow({ ...base, args: { command: "pwd", description: "  " }, description: "" }).object, "pwd");
   assert.equal(activityToolRow({ ...base, args: {}, description: "" }).object, "Shell 命令");
 });
+
+test("sessionTimeline 标出定时触发的回合，并隐藏无事可报的那几轮", () => {
+  const timeline = buildSessionTimeline([
+    { type: "user_message", content: "明天提醒我交报告" },
+    { type: "assistant_message", content: "好的。" },
+    { type: "user_message", content: "[Scheduled check-in] ...", metadata: { source: "auto" } },
+    { type: "assistant_message", content: "HEARTBEAT_OK" },
+    { type: "user_message", content: "[Scheduled check-in] ...", metadata: { source: "auto" } },
+    { type: "assistant_message", content: "报告今天下午五点截止，别忘了。" }
+  ] as never[], []);
+  assert.deepEqual(timeline.map(turn => [turn.assistant, turn.automated ?? false]), [["好的。", false], ["报告今天下午五点截止，别忘了。", true]]);
+  const versioned = buildSessionTimeline([
+    { type: "user_message", content: "明天提醒我交报告", messageId: "u1" },
+    { type: "assistant_message", content: "好的。", messageId: "a1", parentMessageId: "u1" },
+    { type: "user_message", content: "[Scheduled check-in] ...", messageId: "u2", parentMessageId: "a1", metadata: { source: "auto" } },
+    { type: "assistant_message", content: "HEARTBEAT_OK", messageId: "a2", parentMessageId: "u2" }
+  ] as never[], []);
+  assert.deepEqual(versioned.map(turn => turn.assistant), ["好的。"]);
+  const own = buildSessionTimeline([
+    { type: "user_message", content: "回我 HEARTBEAT_OK" },
+    { type: "assistant_message", content: "HEARTBEAT_OK" }
+  ] as never[], []);
+  assert.equal(own.length, 1);
+});
+
+test("sessionTimeline 实时的定时触发回合同样带标记", () => {
+  const base = { sessionId: "s1", runId: "r1", timestamp: "2026-12-04T09:30:00.000Z" };
+  const timeline = buildSessionTimeline([], [
+    { ...base, type: "run.started", input: "[Scheduled check-in] ...", messageId: "u1" },
+    { ...base, type: "message.user", messageId: "u1", content: "[Scheduled check-in] ...", source: "auto" }
+  ] as never[]);
+  assert.equal(timeline[0]?.automated, true);
+});
+
+test("MessageTimeline 用一行标记代替定时触发的提示词", () => {
+  const markup = renderToStaticMarkup(createElement(MessageTimeline, {
+    sessionId: "s1",
+    turns: buildSessionTimeline([
+      { type: "user_message", content: "[Scheduled check-in] internal prompt", metadata: { source: "auto" } },
+      { type: "assistant_message", content: "记得交报告。" }
+    ] as never[], [])
+  } as never));
+  assert.match(markup, /automated-turn-label/u);
+  assert.match(markup, /定时触发/u);
+  assert.doesNotMatch(markup, /user-bubble/u);
+});

@@ -1,0 +1,148 @@
+import assert from "node:assert/strict";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { z } from "zod";
+import { ToolExecutionCoordinator } from "../src/agent/toolExecutionCoordinator.js";
+import { defaultConfig } from "../src/config/schema.js";
+import { createSubagentTools } from "../src/extensions/subagent.js";
+import { PermissionManager } from "../src/permission/PermissionManager.js";
+import { writePersonalMainPointer } from "../src/runtime/personalHeartbeat.js";
+import {
+  defaultPersonalRunSettings, personalToolCategories, personalToolDecision, personalToolGate, personalUnattendedRules,
+  readPersonalRunSettings, writePersonalRunSettings, type PersonalRunSettings
+} from "../src/runtime/personalPolicy.js";
+import { SessionRecorder } from "../src/session/recorder.js";
+import { agentDir, createSessionFile, ensureAgentDirs } from "../src/session/store.js";
+import { ToolRegistry, createToolRegistry } from "../src/tools/registry.js";
+
+const cases: Array<{ name: string; tool: string; capability?: string; args: unknown; expected: string[] }> = [
+  { name: "web search", tool: "WebSearch", args: { query: "weather" }, expected: ["web"] },
+  { name: "reading a page", tool: "WebFetch", args: { url: "https://example.com" }, expected: ["web"] },
+  { name: "reading a browser tab", tool: "BrowserRead", args: {}, expected: ["browser"] },
+  { name: "clicking an ordinary button", tool: "BrowserClick", args: { selector: "#next" }, expected: ["browser"] },
+  { name: "clicking a checkout button", tool: "BrowserClick", args: { selector: "button", text: "Place order" }, expected: ["browser", "spend"] },
+  { name: "confirming a payment in an app", tool: "ComputerAction", args: { action: "click", element: "确认支付" }, expected: ["browser", "spend"] },
+  { name: "looking at a window", tool: "ComputerObserve", args: { windowId: 1 }, expected: ["browser"] },
+  { name: "writing a file", tool: "Write", capability: "filesystem.write", args: { path: "a.md" }, expected: ["files"] },
+  { name: "editing a file", tool: "apply_patch", capability: "filesystem.edit", args: { patch: "" }, expected: ["files"] },
+  { name: "reading a file", tool: "Read", capability: "filesystem.read", args: { path: "a.md" }, expected: [] },
+  { name: "an ordinary command", tool: "Bash", args: { command: "ls -la" }, expected: [] },
+  { name: "opening a pull request", tool: "Bash", args: { command: "gh pr create --fill" }, expected: ["send"] },
+  { name: "posting to a Slack webhook", tool: "Bash", args: { command: "curl -X POST https://hooks.slack.com/services/x -d '{}'" }, expected: ["send"] },
+  { name: "sending mail from the shell", tool: "Bash", args: { command: "echo hi | mail -s subject a@example.com" }, expected: ["send"] },
+  { name: "driving the browser from the shell", tool: "Bash", args: { command: "biny iab screenshot" }, expected: ["browser"] },
+  { name: "buying through the browser CLI", tool: "Bash", args: { command: "biny iab click 'button.buy-now' # Buy now" }, expected: ["browser", "spend"] },
+  { name: "a goal update", tool: "GoalUpdate", args: {}, expected: [] }
+];
+
+for (const item of cases) {
+  test(`categories: ${item.name}`, () => {
+    assert.deepEqual(personalToolCategories(item.tool, item.capability, item.args), item.expected);
+  });
+}
+
+const settingsWith = (permissions: Partial<PersonalRunSettings["permissions"]>): PersonalRunSettings =>
+  ({ reportResults: true, permissions: { ...defaultPersonalRunSettings.permissions, ...permissions } });
+
+test("the strictest level among the categories decides; allowed calls fall through to normal permissions", () => {
+  const checkout = { selector: "button", text: "Place order" };
+  assert.equal(personalToolDecision(settingsWith({ browser: "allow", spend: "ask" }), "BrowserClick", undefined, checkout)?.decision, "ask");
+  assert.equal(personalToolDecision(settingsWith({ browser: "ask", spend: "never" }), "BrowserClick", undefined, checkout)?.decision, "deny");
+  assert.equal(personalToolDecision(settingsWith({ browser: "allow", spend: "allow" }), "BrowserClick", undefined, checkout), undefined);
+  assert.equal(personalToolDecision(settingsWith({ send: "never" }), "Bash", undefined, { command: "ls" }), undefined);
+  assert.match(personalToolDecision(settingsWith({ send: "never" }), "Bash", undefined, { command: "gh issue comment 1 -b x" })!.reason, /以你的名义发消息或邮件/u);
+});
+
+test("the rules for unattended runs list each level in words the model can follow", () => {
+  const rules = personalUnattendedRules(settingsWith({ files: "never", web: "ask" }));
+  assert.match(rules, /You may: use the browser or apps on this computer\./u);
+  assert.match(rules, /Ask first: search and read the web; send messages or email as the user; buy, pay or book anything\./u);
+  assert.match(rules, /Never: change files on this computer\./u);
+  assert.doesNotMatch(personalUnattendedRules(settingsWith({ send: "allow", spend: "allow" })), /Ask first|Never:/u);
+});
+
+async function personalRoot(t: { after(fn: () => Promise<void>): void }, withMain: boolean): Promise<string> {
+  const root = await mkdtemp(path.join(os.tmpdir(), "biny-personal-policy-"));
+  t.after(async () => { await rm(root, { recursive: true, force: true }); });
+  await ensureAgentDirs(root);
+  if (withMain) {
+    await createSessionFile(root, "main-session", new Uint8Array());
+    await writePersonalMainPointer(root, "main-session");
+  }
+  return root;
+}
+
+test("other workspaces have no personal rules; the personal workspace uses defaults until Desktop writes its copy", async (t) => {
+  assert.equal(await readPersonalRunSettings(await personalRoot(t, false)), undefined);
+  const root = await personalRoot(t, true);
+  assert.deepEqual(await readPersonalRunSettings(root), defaultPersonalRunSettings);
+  const custom = settingsWith({ web: "never" });
+  await writePersonalRunSettings(root, { ...custom, reportResults: false });
+  assert.deepEqual(await readPersonalRunSettings(root), { ...custom, reportResults: false });
+});
+
+test("a damaged copy falls back to the defaults instead of lifting the limits", async (t) => {
+  const root = await personalRoot(t, false);
+  await mkdir(agentDir(root), { recursive: true });
+  await writeFile(path.join(agentDir(root), "personal-settings.json"), JSON.stringify({ version: 1, reportResults: true, permissions: { send: "allow" } }));
+  assert.deepEqual(await readPersonalRunSettings(root), defaultPersonalRunSettings);
+  assert.equal((await personalToolGate(root, "Bash", undefined, { command: "gh pr create" }))?.decision, "ask");
+});
+
+function bashStub(executions: string[]): ToolRegistry {
+  const registry = new ToolRegistry();
+  registry.register({
+    name: "Bash", description: "Permission test stub", risk: "execute",
+    parameters: { type: "object", properties: { command: { type: "string" } }, required: ["command"] },
+    schema: z.object({ command: z.string() }),
+    resolveExecution: (args: { command: string }) => ({ execute: async () => { executions.push(args.command); return { output: "ok" }; } })
+  });
+  return registry;
+}
+
+for (const scenario of [
+  { name: "asks even when every tool is auto-approved, and does not run it when declined", level: "ask", approvals: 1, ran: false },
+  { name: "refuses without asking", level: "never", approvals: 0, ran: false },
+  { name: "leaves allowed actions to the normal permissions", level: "allow", approvals: 0, ran: true }
+] as const) {
+  test(`unattended turn: sending ${scenario.name}`, async (t) => {
+    const root = await personalRoot(t, true);
+    await writePersonalRunSettings(root, settingsWith({ send: scenario.level }));
+    const config = structuredClone(defaultConfig);
+    config.permission.mode = "full-access";
+    const executions: string[] = [];
+    const prompts: Array<{ canRemember?: boolean }> = [];
+    const recorder = new SessionRecorder(root);
+    t.after(async () => { await recorder.close(); });
+    const coordinator = new ToolExecutionCoordinator({
+      workspaceRoot: root, config, recorder, toolRegistry: bashStub(executions),
+      confirmPermission: async (request) => { prompts.push({ canRemember: request.canRemember }); return { approved: false }; },
+      toolGate: async (toolName, capability, args) => await personalToolGate(root, toolName, capability, args)
+    }, new PermissionManager(config.permission), () => undefined, () => ({}));
+    const tool = coordinator.createAgentTools().find((item) => item.name === "Bash")!;
+    await tool.execute("send-call", { command: "gh pr comment 3 --body done" });
+    await tool.execute("plain-call", { command: "ls" });
+    await coordinator.waitForIdle();
+    assert.equal(prompts.length, scenario.approvals);
+    assert.ok(prompts.every(prompt => prompt.canRemember === false), "a background approval is not remembered for later calls");
+    assert.deepEqual(executions, scenario.ran ? ["gh pr comment 3 --body done", "ls"] : ["ls"], "commands outside the category are unaffected");
+  });
+}
+
+test("a background task stops at a held action and reports why, without changing the file", async (t) => {
+  const root = await personalRoot(t, true);
+  await writePersonalRunSettings(root, settingsWith({ files: "ask" }));
+  const registry = createToolRegistry({ workspaceRoot: root, ignore: [] }, { ...defaultConfig.web.search, enabled: false });
+  const tools = createSubagentTools(registry, ["Write"], {
+    accessMode: "workspace",
+    permission: { manager: new PermissionManager({ mode: "full-access" }), workspaceRoot: root },
+    toolGate: async (toolName, capability, args) => await personalToolGate(root, toolName, capability, args)
+  });
+  const write = tools.find((tool) => tool.name === "Write")!;
+  const result = await write.execute("write-call", { path: "notes.md", content: "hello\n" });
+  assert.equal(result.isError, true);
+  assert.match(result.content.map(part => part.type === "text" ? part.text : "").join(""), /修改这台电脑上的文件要先问你/u);
+  await assert.rejects(readFile(path.join(root, "notes.md"), "utf8"), { code: "ENOENT" });
+});

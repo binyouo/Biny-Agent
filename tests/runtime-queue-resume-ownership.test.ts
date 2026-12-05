@@ -190,8 +190,10 @@ async function fixture(t: TestContext) {
     track(submitted.completion);
     return submitted;
   }
+  let pausedRun: { runId: string; messageId: string } | undefined;
   async function pauseWithQueue() {
     const first = submit("Start A and wait at the synthetic provider");
+    pausedRun = first;
     await bounded(entered.promise, "first model request");
     const queued = await runtime.enqueue(queuedText);
     assert.equal(runtime.cancelRun(first.runId, "paused"), true);
@@ -213,6 +215,7 @@ async function fixture(t: TestContext) {
   }
   return { root, runtime, agent, observer, a, b, aPath, bPath, bBefore, events,
     pauseWithQueue, continueAndDrain, submit, release, track,
+    get pausedRun() { return pausedRun; },
     get requests() { return requests; } };
 }
 
@@ -367,3 +370,24 @@ test("a held queue can be sent explicitly while idle", { timeout: 30_000 }, asyn
   assert.equal(events.filter(event => event.type === "user_message" && event.content === queuedText && !event.auditOnly).length, 1);
   assert.equal(f.requests, 2);
 });
+
+for (const kind of ["retry", "edit"] as const) {
+  test(`a ${kind} after pause keeps the held queue as its own later turn`, { timeout: 30_000 }, async t => {
+    const f = await fixture(t);
+    await f.pauseWithQueue();
+    const target = f.pausedRun!.messageId;
+    const editedText = "Edited prompt for A";
+    const submitted = f.runtime.submitUserPrompt(kind === "edit" ? editedText : "Start A and wait at the synthetic provider", [],
+      kind === "edit" ? { retryOfMessageId: target, replaceUserMessageId: target } : { retryOfMessageId: target });
+    f.track(submitted.completion);
+    assert.equal(f.runtime.getSnapshot().queuedMessages?.[0]?.content, queuedText, "重试或编辑不能取走保留的队列");
+    assert.equal((await bounded(submitted.completion, `${kind} turn`)).status, "completed");
+    await bounded(f.runtime.waitForIdle(), `queue after ${kind}`);
+    assert.equal(f.runtime.getSnapshot().queuedMessages?.length, 0);
+    const users = (await readSessionEvents(f.aPath)).filter(event => event.type === "user_message" && !event.auditOnly).map(event => event.content);
+    assert.equal(users.filter(content => content === queuedText).length, 1, "排队消息作为独立用户消息投递一次");
+    assert.equal(users.some(content => content.includes(queuedText) && content !== queuedText), false, "排队消息不能并入其他消息");
+    if (kind === "edit") assert.ok(users.includes(editedText), "编辑后的正文只包含用户编辑的内容");
+    assert.equal(f.requests, 3);
+  });
+}

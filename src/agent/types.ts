@@ -122,6 +122,7 @@ export interface AgentRuntimeContext {
   capabilities?: CapabilityStore;
   runId?: string;
   turnId?: string;
+  toolGate?: (toolName: string, capability: string | undefined, args: unknown) => Promise<{ decision: "ask" | "deny"; reason: string } | undefined>;
 }
 
 export type AgentStatus =

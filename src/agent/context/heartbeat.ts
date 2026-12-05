@@ -7,6 +7,7 @@ import { withGlobalConfigWriteLock } from "../../config/versioned.js";
 import { TravelStorage, travelHeartbeatPrompt } from "./travel.js";
 import { readDailyMemoryNote, readDailyMemorySection } from "../../activity/dailyNotes.js";
 import { hasReflectionDate, markReflectionDate, readReflectionDiary } from "./reflectionDates.js";
+export { isHeartbeatQuietOutput } from "./quietReply.js";
 
 export interface HeartbeatSchedule {
   intervalMinutes: number;
@@ -62,11 +63,6 @@ export function heartbeatTaskReviewPrompt(items: readonly HeartbeatTaskReviewIte
     JSON.stringify(records),
     "This check is read-only: do not start, resume, pause, complete, or edit any task or checklist. Report a recent task result only when it is useful to the owner and has not already been reported. If nothing needs attention, reply HEARTBEAT_OK."
   ].join("\n");
-}
-
-export function isHeartbeatQuietOutput(output: string): boolean {
-  const trimmed = output.trim();
-  return /^HEARTBEAT_OK/iu.test(trimmed) || /HEARTBEAT_OK$/iu.test(trimmed);
 }
 
 const defaultTimers: NonNullable<HeartbeatSchedulerOptions["timers"]> = {

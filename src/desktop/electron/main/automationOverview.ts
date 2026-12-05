@@ -1,0 +1,55 @@
+import { z } from "zod";
+import type { DesktopAutomationItem } from "../../protocol.js";
+
+const automationSchema = z.object({
+  automationId: z.string(),
+  name: z.string(),
+  triggerType: z.enum(["heartbeat", "cron", "interval", "once"]),
+  schedule: z.object({ cron: z.string().optional(), timezone: z.string().optional(), intervalMs: z.number().optional(), at: z.string().optional() }).passthrough(),
+  executionTemplate: z.object({ prompt: z.string(), sessionId: z.string().optional() }).passthrough(),
+  status: z.enum(["active", "paused", "completed", "failed", "expired"]),
+  nextFireAt: z.string().optional(),
+  lastFireAt: z.string().optional()
+}).passthrough();
+
+const fireSchema = z.object({
+  fireId: z.string(),
+  automationId: z.string(),
+  scheduledAt: z.string(),
+  status: z.string(),
+  runId: z.string().optional(),
+  error: z.string().optional()
+}).passthrough();
+
+const runsPerAutomation = 20;
+
+export function desktopAutomationItems(project: { id: string; name: string }, automations: unknown, fires: unknown): DesktopAutomationItem[] {
+  const parsedFires = (Array.isArray(fires) ? fires : []).flatMap((value) => {
+    const parsed = fireSchema.safeParse(value);
+    return parsed.success ? [parsed.data] : [];
+  });
+  return (Array.isArray(automations) ? automations : []).flatMap((value): DesktopAutomationItem[] => {
+    const parsed = automationSchema.safeParse(value);
+    if (!parsed.success) return [];
+    const automation = parsed.data;
+    const runs = parsedFires
+      .filter((fire) => fire.automationId === automation.automationId)
+      .sort((a, b) => Date.parse(b.scheduledAt) - Date.parse(a.scheduledAt))
+      .slice(0, runsPerAutomation)
+      .map((fire) => ({ fireId: fire.fireId, status: fire.status, scheduledAt: fire.scheduledAt, runId: fire.runId, error: fire.error }));
+    return [{
+      projectId: project.id,
+      projectName: project.name,
+      automationId: automation.automationId,
+      name: automation.name,
+      triggerType: automation.triggerType,
+      schedule: { cron: automation.schedule.cron, timezone: automation.schedule.timezone, intervalMs: automation.schedule.intervalMs, at: automation.schedule.at },
+      prompt: automation.executionTemplate.prompt,
+      sessionId: automation.executionTemplate.sessionId,
+      status: automation.status,
+      nextFireAt: automation.nextFireAt,
+      lastFireAt: automation.lastFireAt,
+      runs
+    }];
+  });
+}

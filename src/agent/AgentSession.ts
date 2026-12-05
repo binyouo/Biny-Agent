@@ -73,6 +73,7 @@ import {
 } from "./toolExecutionCoordinator.js";
 import {
   appendExternalTurnContext,
+  appendHostTurnRules,
   appendLocalReferenceContext,
   buildPromptBundle,
   type PromptBundle,
@@ -155,6 +156,8 @@ import { archiveToolResult } from "../session/toolResultArchive.js";
 import { TodoStore } from "../session/todoStore.js";
 import type { SessionGoalExpectation, SessionGoalStore } from "../runtime/SessionGoalStore.js";
 import { recordSessionGoalRequestUsage } from "../runtime/sessionGoalUsage.js";
+import { readPersonalMainPointer } from "../runtime/personalHeartbeat.js";
+import { personalMainPrompt, personalToolGate, personalUnattendedRules, readPersonalRunSettings } from "../runtime/personalPolicy.js";
 import { freshRecipeSuggestions, RecipeStateStore } from "../session/recipes.js";
 import { resolveRunBudget, type RunBudget } from "./runBudget.js";
 import { undeliveredMessageNotices } from "../session/queuedMessages.js";
@@ -211,6 +214,7 @@ export interface AgentSessionOptions {
   skillPrompt?: string | ((selection?: AgentCapabilitySelection["skills"], runId?: string) => string | undefined | Promise<string | undefined>);
   skillNames?: (selection?: AgentCapabilitySelection["skills"], runId?: string) => string[];
   subagentPrompt?: string;
+  workspacePrompt?: string;
   skillPaths?: string[] | ((selection?: AgentCapabilitySelection["skills"], runId?: string) => string[]);
   selectCapabilities?: (input: CapabilityPreselectionInput, runId?: string) => Promise<AgentCapabilitySelection>;
   prepareToolDiscovery?: AgentRuntimeContext["prepareToolDiscovery"];
@@ -612,6 +616,7 @@ export class AgentSession {
     await this.options.todoStore?.refresh();
     const sections = [
       selectedSkillPrompt?.trim(),
+      this.options.workspacePrompt?.trim(),
       this.options.subagentPrompt?.trim(),
       this.options.mcpPrompt?.().trim()
     ].filter(Boolean);
@@ -710,6 +715,11 @@ export class AgentSession {
     }
   }
 
+  private async personalAssistantPrompt(): Promise<string | undefined> {
+    const main = await readPersonalMainPointer(this.persistenceRoot()).catch(() => undefined);
+    return main === this.recorder.sessionId ? personalMainPrompt() : undefined;
+  }
+
   private async baseSystemPrompt(
     input: string,
     personalization: ResolvedChatPersonalization,
@@ -725,6 +735,7 @@ export class AgentSession {
       readSecurityPolicy(),
       this.soulStorage.read(),
       this.parentThreadPrompt(),
+      this.personalAssistantPrompt(),
       this.currentEmotionPrompt(promptNow),
       this.dailyNotesPrompt(promptNow),
       this.activityContextPrompt(input, promptNow, signal)
@@ -733,7 +744,7 @@ export class AgentSession {
     if (selectionResult.status === "rejected") throw selectionResult.reason;
     if (contextResult.status === "rejected") throw contextResult.reason;
     const selection = selectionResult.value;
-    const [identityPrompt, securityPrompt, soulSnapshot, parentThreadPrompt, emotionPrompt, dailyNotesPrompt, activityContextPrompt] = contextResult.value;
+    const [identityPrompt, securityPrompt, soulSnapshot, parentThreadPrompt, personalAssistantPrompt, emotionPrompt, dailyNotesPrompt, activityContextPrompt] = contextResult.value;
     signal?.throwIfAborted();
     const soulPrompt = soulSnapshot.source === "user"
       ? renderSoulPrompt(soulSnapshot.content, soulSnapshot.source, soulSnapshot.path)
@@ -749,6 +760,7 @@ export class AgentSession {
       setupUserPath: this.activeConfig.context.identity.enabled && this.activeConfig.context.identity.userEnabled && !identityPrompt
         ? path.join(this.identityStorage.directory, "USER.md") : undefined,
       parentThreadPrompt,
+      personalAssistantPrompt,
       emotionPrompt,
       soulSource: soulSnapshot.source,
       dailyNotesPrompt,
@@ -2248,8 +2260,12 @@ export class AgentSession {
       }
       const systemPromptPerfStartedAt = perfNow();
       const basePrompt = this.baseSystemPrompt(input, turnPersonalization, selection, abortSignal, runtimeRunId)
-        .then((prompt) => {
+        .then(async (prompt) => {
           recordPerfPhase("turn.baseSystemPrompt", systemPromptPerfStartedAt, { runId: runtimeRunId }, this.options.workspaceRoot);
+          if (runOptions.source === "auto") {
+            const personal = await readPersonalRunSettings(this.persistenceRoot()).catch(() => undefined);
+            if (personal) prompt = appendHostTurnRules(prompt, personalUnattendedRules(personal));
+          }
           return appendExternalTurnContext(prompt, runOptions.promptContext);
         });
       const prepareTurnPerfStartedAt = perfNow();
@@ -4467,7 +4483,10 @@ export class AgentSession {
       abortSignal: runOptions.abortSignal,
       capabilities: this.options.capabilities,
       runId: runOptions.runId,
-      turnId: runOptions.turnId
+      turnId: runOptions.turnId,
+      toolGate: runOptions.source === "auto"
+        ? async (toolName, capability, args) => await personalToolGate(this.persistenceRoot(), toolName, capability, args)
+        : undefined
     };
   }
 

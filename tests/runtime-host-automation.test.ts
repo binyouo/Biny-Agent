@@ -3,7 +3,7 @@ import { AutomationScheduler, type AutomationRecord, type AutomationPendingFire,
 import type { InteractiveRuntimeHandle, SubmittedAgentRun } from "../src/runtime/InteractiveAgentRuntime.js";
 import type { InteractiveRuntimeSnapshot } from "../src/runtime/agentEvents.js";
 
-function runtime(sessionId: string, busy = false): InteractiveRuntimeHandle {
+function runtime(sessionId: string, busy = false, queued = false): InteractiveRuntimeHandle {
   const snapshot = {
     revision: 0,
     info: {
@@ -20,7 +20,8 @@ function runtime(sessionId: string, busy = false): InteractiveRuntimeHandle {
     permissionMode: "ask",
     state: busy
       ? { kind: "runs", activeRun: { runId: `run-${sessionId}`, status: "thinking" } }
-      : { kind: "idle" }
+      : { kind: "idle" },
+    queuedMessages: queued ? [{ messageId: "queued-user-message", content: "held by the user", attachmentCount: 0 }] : []
   } as unknown as InteractiveRuntimeSnapshot;
   return {
     submitPrompt: (_input, _attachments, requestIds) => {
@@ -131,7 +132,7 @@ assert.equal(
   "a non-heartbeat automation must not wait for the interactive primary runtime"
 );
 
-async function runDeferredTargetCase(): Promise<void> {
+async function runDeferredTargetCase(target: InteractiveRuntimeHandle): Promise<void> {
   const record = automation("session-target");
   const fire: AutomationPendingFire = {
     fireId: "fire-target-busy",
@@ -161,7 +162,7 @@ async function runDeferredTargetCase(): Promise<void> {
   const scheduler = new AutomationScheduler({
     getRuntime: () => runtime("primary"),
     getStore: () => store,
-    createFreshRuntime: async () => runtime("session-target", true),
+    createFreshRuntime: async () => target,
     canStartRun: () => true
   });
   await scheduler.tick();
@@ -169,6 +170,7 @@ async function runDeferredTargetCase(): Promise<void> {
   assert.match(deferredReason ?? "", /busy/u, "目标 session 忙时 automation fire 必须延后而不是记失败");
 }
 
-await runDeferredTargetCase();
+await runDeferredTargetCase(runtime("session-target", true));
+await runDeferredTargetCase(runtime("session-target", false, true));
 
 console.log("runtime-host automation tests passed");

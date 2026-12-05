@@ -641,6 +641,10 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     return await this.request("automation.create", input);
   }
 
+  async automationUpdate(automationId: string, input: Omit<AutomationCreateInput, "automationId">): Promise<HostOperationResult<unknown>> {
+    return await this.request("automation.update", { ...input, automationId });
+  }
+
   async automationList(): Promise<unknown> {
     return await this.request("automation.list", {});
   }

@@ -152,6 +152,7 @@ export interface BuildSystemPromptOptions {
   identityPrompt?: string;
   setupUserPath?: string;
   parentThreadPrompt?: string;
+  personalAssistantPrompt?: string;
   emotionPrompt?: string;
   dailyNotesPrompt?: string;
   activityGreetingPrompt?: string;
@@ -227,6 +228,7 @@ export function buildPromptBundle(options: BuildSystemPromptOptions): PromptBund
 
     FILE_PROTOCOL_PROMPT.trim(),
     parentThreadPromptBlock(options.parentThreadPrompt),
+    options.personalAssistantPrompt?.trim() ?? "",
     WORKSPACE_PROMPT.trim(),
     WORK_DISCIPLINE_PROMPT.trim(),
     REACHABLE_CONTEXT_PROMPT.trim(),
@@ -270,6 +272,11 @@ export function appendExternalTurnContext(bundle: PromptBundle, promptContext: s
     externalContextEnd
   ].join("\n");
   return { ...bundle, turnContext: insertBeforeTurnContextEnd(bundle.turnContext, block) };
+}
+
+export function appendHostTurnRules(bundle: PromptBundle, rules: string): PromptBundle {
+  const trimmed = rules.trim();
+  return trimmed ? { ...bundle, turnContext: insertBeforeTurnContextEnd(bundle.turnContext, trimmed) } : bundle;
 }
 
 export function appendLocalReferenceContext(bundle: PromptBundle, context: string): PromptBundle {
