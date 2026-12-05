@@ -55,6 +55,8 @@ import { evaluateTaskRetry } from "./TaskRetryPolicy.js";
 import { readWorkerAttemptCheckpoint, runTaskClosure, type TaskClosureResult } from "./TaskClosure.js";
 import { isSessionWriterConflictError, SessionLeaseStore } from "./SessionLease.js";
 import { resolveHeartbeatSessionId } from "./heartbeatSession.js";
+import { readPersonalMainPointer, scheduleHeartbeatNote } from "./personalHeartbeat.js";
+import { personalToolGate } from "./personalPolicy.js";
 import { readWorkerSessionCheckpoint } from "./WorkerSession.js";
 import { WorktreeManager } from "./host/worktree.js";
 import { AutomationStore } from "./AutomationScheduler.js";
@@ -74,6 +76,7 @@ import { createWebSearchTool } from "../tools/web/search.js";
 import { ToolExecutionCoordinator } from "../agent/toolExecutionCoordinator.js";
 import { sendTelegramOwnerNotification } from "../channels/telegram.js";
 import type { AgentSessionEvent, AgentToolEvent } from "../agent/types.js";
+import { attachRemoteWorkspaceTools } from "../remoteHosts/runtime.js";
 import {
   isTaskVerificationEvidence,
   isTaskVerificationPermissionResult,
@@ -335,6 +338,7 @@ async function initializeCommandRuntime(
     },
     async () => (await configStore.load(workspaceRoot)).agent.rtkEnabled
   );
+  const remoteWorkspace = await attachRemoteWorkspaceTools(toolRegistry, { workspaceRoot, ignore: config.workspace.ignore, attachmentRoot: projectAttachmentRoot });
   const browserToolNames = ["BrowserRead", "BrowserOpen", "BrowserListEnvironments", "BrowserListProfiles", "BrowserProfileHistory", "BrowserReadDom", "BrowserDOMSnapshot", "BrowserDOMAction", "BrowserLocatorRead", "BrowserLocatorAction", "BrowserCUA", "BrowserScreenshot", "BrowserTabFloat", "BrowserClick", "BrowserType", "BrowserPress", "BrowserWait", "BrowserBack", "BrowserForward", "BrowserReload", "BrowserClose", "BrowserScroll", "BrowserSelectOption", "BrowserSetChecked", "BrowserViewport", "BrowserEval", "BrowserCDP", "BrowserDialogStatus", "BrowserDialogRespond", "BrowserDialogAutoReply", "BrowserClipboardRead", "BrowserClipboardWrite", "BrowserUpload", "BrowserDownload", "BrowserExport", "ComputerLaunch", "ComputerMirror", "ComputerList", "ComputerObserve", "ComputerAction", "ComputerSequence"];
   let registeredMcpTools: string[] = [];
   let browserAutomationAttached = false;
@@ -481,6 +485,7 @@ async function initializeCommandRuntime(
     },
     communication: taskCommunication,
     cancelTask: (taskRunId, reason) => cancelTaskRun(taskRunId, reason),
+    toolGate: async (toolName, capability, args) => await personalToolGate(persistenceRoot, toolName, capability, args),
     runTask: async (input, context) => {
       const sessionId = context.sessionId ?? recorder.sessionId;
       const taskRunId = `agent-task:${sessionId}:${context.toolCallId}`;
@@ -692,6 +697,7 @@ async function initializeCommandRuntime(
       refreshSkills: () => resourceScope.refreshSkills(true)
     }),
     subagentPrompt: buildSubagentDefinitionsPrompt(subagentDefinitions),
+    workspacePrompt: remoteWorkspace?.prompt,
     skillPaths: (selection, runId) => skillPathsForSelection(skillsForRun(runId), selection),
     selectCapabilities: async (input, runId) => {
       return await preselectCapabilities({
@@ -754,6 +760,7 @@ async function initializeCommandRuntime(
         recorder: heartbeatRecorder,
         skillPrompt: (selection, runId) => skillPromptForSelection(skillsForRun(runId), selection),
         subagentPrompt: buildSubagentDefinitionsPrompt(subagentDefinitions),
+        workspacePrompt: remoteWorkspace?.prompt,
         skillPaths: (selection, runId) => skillPathsForSelection(skillsForRun(runId), selection),
         selectCapabilities: async (input, runId) => await preselectCapabilities({
           ...input,
@@ -842,12 +849,23 @@ async function initializeCommandRuntime(
           if (outcome.status !== "completed") throw new Error(outcome.error ?? "Heartbeat did not complete.");
           const heartbeatNotification = isHeartbeatQuietOutput(outcome.output) ? undefined : outcome.notification;
           if (heartbeatNotification && heartbeatNotificationDeduper.shouldSend(heartbeatNotification)) {
+            let delivered = false;
+            const personalMain = await readPersonalMainPointer(persistenceRoot).catch(() => undefined);
+            if (personalMain) {
+              try {
+                scheduleHeartbeatNote(automationStore, personalMain, heartbeatNotification);
+                delivered = true;
+              } catch (error) { console.warn(`[biny] Heartbeat note for the personal assistant failed: ${redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 500)}`); }
+            }
             try {
               if (ownerNotificationSink) await ownerNotificationSink(heartbeatNotification);
               else if (!await sendTelegramOwnerNotification(heartbeatNotification)) throw new Error("Telegram owner notification is not configured.");
-              heartbeatNotificationDeduper.recordDelivered(heartbeatNotification);
+              delivered = true;
             }
-            catch (error) { console.warn(`[biny] Telegram heartbeat notification failed: ${redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 500)}`); }
+            catch (error) {
+              if (!delivered) console.warn(`[biny] Telegram heartbeat notification failed: ${redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 500)}`);
+            }
+            if (delivered) heartbeatNotificationDeduper.recordDelivered(heartbeatNotification);
           }
         } finally {
           try {
@@ -1608,6 +1626,7 @@ async function initializeCommandRuntime(
         await agent.close();
       } finally {
         try {
+          remoteWorkspace?.dispose();
           await managedProcesses.close();
         } finally {
           try {

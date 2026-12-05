@@ -1,0 +1,345 @@
+import path from "node:path";
+import { z } from "zod";
+import { isToolResultArchiveReference } from "../session/toolResultArchive.js";
+import { createUnifiedDiff } from "../utils/diff.js";
+import { ToolAccesses } from "../tools/access.js";
+import { createReadFileTool } from "../tools/file/readFile.js";
+import { fileChangeOutputSchema, type FileChangeResult } from "../tools/file/fileChange.js";
+import { applyStringEdit } from "../tools/file/stringEdit.js";
+import { hashlineAnchor } from "../tools/file/hashline.js";
+import type { RunCommandResult } from "../tools/shell/runCommand.js";
+import type { Tool, ToolContext } from "../tools/types.js";
+import { zodToolInput } from "../tools/zodToolInput.js";
+import { RemoteFileError, type RemoteDaemon } from "./daemon.js";
+import { cdScript, shellQuote, SshConnectionError, type SshExecutor } from "./ssh.js";
+import type { RemoteHostRecord } from "./store.js";
+
+export interface RemoteWorkspaceTarget {
+  host: RemoteHostRecord;
+  root: string;
+}
+
+interface RemoteBackend {
+  ssh: SshExecutor;
+  daemon(): Promise<RemoteDaemon>;
+}
+
+interface RemoteStat { type: "file" | "directory" | "symlink" | "other"; size: number; mtimeMs: number }
+
+const defaultLineCount = 200;
+const maxLineCount = 2_000;
+const maxReadBytes = 8 * 1024 * 1024;
+const maxEditBytes = 4 * 1024 * 1024;
+const outputTail = 64 * 1024;
+
+export function resolveRemotePath(root: string, requested: string): { absolute: string; relative: string } {
+  const absolute = path.posix.normalize(path.posix.isAbsolute(requested) ? requested : path.posix.join(root, requested));
+  const relative = path.posix.relative(root, absolute);
+  if (relative.startsWith("..") || path.posix.isAbsolute(relative)) throw new Error(`Path is outside the remote workspace: ${requested}`);
+  return { absolute, relative: relative || "." };
+}
+
+function accessPath(context: ToolContext, relative: string): string {
+  return path.join(context.workspaceRoot, ".remote-workspace", relative);
+}
+
+async function readRemoteText(daemon: RemoteDaemon, absolute: string, maxBytes: number): Promise<{ content: string; stat: { size: number; mtimeMs: number } } | undefined> {
+  try {
+    const file = await daemon.call<{ b64: string; size: number; mtimeMs: number }>("readFile", { path: absolute, maxBytes });
+    const bytes = Buffer.from(file.b64, "base64");
+    const content = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    return { content, stat: { size: file.size, mtimeMs: file.mtimeMs } };
+  } catch (error) {
+    if (error instanceof RemoteFileError && error.code === "ENOENT") return undefined;
+    if (error instanceof TypeError) throw new Error(`${absolute} is not valid UTF-8 text.`);
+    throw error;
+  }
+}
+
+function hostLabel(target: RemoteWorkspaceTarget): string {
+  return target.host.name;
+}
+
+export function createRemoteWorkspaceTools(context: ToolContext, target: RemoteWorkspaceTarget, backend: RemoteBackend): Tool[] {
+  return [readTool(context, target, backend), globTool(context, target, backend), grepTool(context, target, backend),
+    writeTool(context, target, backend), editTool(context, target, backend), bashTool(context, target, backend)] as Tool[];
+}
+
+function readTool(context: ToolContext, target: RemoteWorkspaceTarget, backend: RemoteBackend): Tool<{ path: string; startLine?: number; lineCount?: number; offset?: number; length?: number }, unknown> {
+  const local = createReadFileTool(context);
+  return {
+    ...local,
+    description: `${local.description}\n\nWorkspace files live on the remote host ${hostLabel(target)} (${target.root}).`,
+    resolveExecution(args) {
+      if (isToolResultArchiveReference(args.path) || args.path.startsWith("@attachments/")) return local.resolveExecution(args);
+      if (args.offset !== undefined || args.length !== undefined) throw new Error("Workspace files use startLine and lineCount, not offset and length.");
+      const resolved = resolveRemotePath(target.root, args.path);
+      return {
+        accesses: ToolAccesses.readFile(accessPath(context, resolved.relative)),
+        display: { kind: "file_io", operation: "read", path: args.path },
+        description: `Read ${args.path}`,
+        approvalRule: `Read(${args.path})`,
+        async execute({ signal }) {
+          signal?.throwIfAborted();
+          const file = await readRemoteText(await backend.daemon(), resolved.absolute, maxReadBytes);
+          if (!file) throw new Error(`File not found on ${hostLabel(target)}: ${args.path}`);
+          const lines = file.content.split("\n");
+          if (lines.at(-1) === "") lines.pop();
+          const startLine = args.startLine ?? 1;
+          const page = lines.slice(startLine - 1, startLine - 1 + Math.min(args.lineCount ?? defaultLineCount, maxLineCount));
+          const endLine = page.length === 0 ? startLine - 1 : startLine + page.length - 1;
+          const hasMore = endLine < lines.length;
+          return { path: args.path, content: page.join("\n"), startLine, endLine, hasMore, nextStartLine: hasMore ? endLine + 1 : undefined };
+        }
+      };
+    }
+  };
+}
+
+function globTool(context: ToolContext, target: RemoteWorkspaceTarget, backend: RemoteBackend): Tool<{ path?: string; pattern?: string; cursor?: string; limit?: number }, unknown> {
+  return {
+    name: "Glob",
+    description: `List workspace files on the remote host ${hostLabel(target)} in stable path order. Supports a workspace-relative root path, glob filtering, and cursor pagination.`,
+    promptSnippet: "List workspace files with root, glob, and cursor pagination",
+    ...zodToolInput(z.object({
+      path: z.string().min(1).optional().describe("Workspace-relative directory to list. Defaults to the workspace root."),
+      pattern: z.string().min(1).optional().describe("Optional glob matched against workspace-relative file paths."),
+      cursor: z.string().min(1).optional().describe("Exclusive workspace-relative path cursor returned by a previous page."),
+      limit: z.number().int().min(1).max(1000).optional().describe("Maximum files to return. Defaults to 200.")
+    }).strict()),
+    capability: "filesystem.list",
+    risk: "read",
+    resolveExecution(args) {
+      const base = resolveRemotePath(target.root, args.path ?? ".");
+      return {
+        accesses: ToolAccesses.searchTree(accessPath(context, base.relative)),
+        display: { kind: "file_io", operation: "list", path: args.path ?? "." },
+        description: `List ${args.path ?? "."}`,
+        approvalRule: `Glob(${args.path ?? "."})`,
+        async execute({ signal }) {
+          signal?.throwIfAborted();
+          const limit = args.limit ?? 200;
+          const listed = await (await backend.daemon()).call<{ items: Array<{ path: string; type: string }>; truncated: boolean }>("glob", { cwd: base.absolute, pattern: args.pattern ?? "**/*", limit: 5000, dot: true });
+          const prefix = base.relative === "." ? "" : `${base.relative}/`;
+          const files = listed.items.filter(item => item.type === "file").map(item => `${prefix}${item.path}`).sort()
+            .filter(file => args.cursor === undefined || file > args.cursor);
+          const page = files.slice(0, limit);
+          const hasMore = files.length > limit || listed.truncated;
+          return { files: page, hasMore, nextCursor: hasMore && page.length ? page.at(-1) : undefined };
+        }
+      };
+    }
+  };
+}
+
+function grepTool(context: ToolContext, target: RemoteWorkspaceTarget, backend: RemoteBackend): Tool<{ query: string; mode?: "literal" | "regex"; path?: string; glob?: string; caseSensitive?: boolean; offset?: number; limit?: number }, unknown> {
+  return {
+    name: "Grep",
+    description: `Search UTF-8 workspace files on the remote host ${hostLabel(target)} with ripgrep (or grep when ripgrep is not installed). Supports literal text or regular expressions, workspace-relative path and glob filters, case control, and offset/limit pagination.`,
+    promptSnippet: "Search workspace text with filters and pagination",
+    ...zodToolInput(z.object({
+      query: z.string().min(1).describe("Single-line literal text or regular expression."),
+      mode: z.enum(["literal", "regex"]).optional().describe("Search interpretation. Defaults to literal."),
+      path: z.string().min(1).optional().describe("Workspace-relative directory to search. Defaults to the workspace root."),
+      glob: z.string().min(1).optional().describe("Optional glob matched against file paths."),
+      caseSensitive: z.boolean().optional().describe("Whether matching is case-sensitive. Defaults to true."),
+      offset: z.number().int().min(0).optional().describe("Number of matching lines to skip. Defaults to 0."),
+      limit: z.number().int().min(1).max(200).optional().describe("Maximum matches to return. Defaults to 50.")
+    }).strict()),
+    capability: "filesystem.search",
+    risk: "read",
+    resolveExecution(args) {
+      if (args.query.includes("\n") || args.query.includes("\0")) throw new Error("Grep queries must be a single line without NUL bytes.");
+      const base = resolveRemotePath(target.root, args.path ?? ".");
+      return {
+        accesses: ToolAccesses.searchTree(accessPath(context, base.relative)),
+        display: { kind: "file_io", operation: "grep", path: args.path ?? ".", detail: args.query },
+        description: `Search ${args.query}`,
+        approvalRule: `Grep(${args.path ?? "."})`,
+        async execute({ signal }) {
+          const offset = args.offset ?? 0;
+          const limit = args.limit ?? 50;
+          const literal = (args.mode ?? "literal") === "literal";
+          const ignoreCase = args.caseSensitive === false;
+          const rg = ["rg", "--no-heading", "--line-number", "--color=never", "--max-columns=500", ...(literal ? ["-F"] : []), ...(ignoreCase ? ["-i"] : []),
+            ...(args.glob ? ["--glob", args.glob] : []), "-e", args.query, "."].map(shellQuote).join(" ");
+          const grep = ["grep", "-rIn", "--exclude-dir=.git", ...(literal ? ["-F"] : ["-E"]), ...(ignoreCase ? ["-i"] : []),
+            ...(args.glob ? [`--include=${args.glob}`] : []), "-e", args.query, "."].map(shellQuote).join(" ");
+          const script = `${cdScript(base.absolute)} || exit 96; if command -v rg >/dev/null 2>&1; then ${rg}; else ${grep}; fi`;
+          const result = await backend.ssh.run(target.host, script, { timeoutMs: 60_000, signal, maxOutputBytes: 8 * 1024 * 1024 });
+          if (result.exitCode === 96) throw new Error(`Directory not found on ${hostLabel(target)}: ${args.path ?? "."}`);
+          if (result.exitCode > 1) throw new Error(result.stderr.trim() || `Search failed (exit ${String(result.exitCode)}).`);
+          const prefix = base.relative === "." ? "" : `${base.relative}/`;
+          const matches = result.stdout.split("\n").filter(Boolean).flatMap(line => {
+            const match = /^(?:\.\/)?(.+?):(\d+):(.*)$/u.exec(line);
+            if (!match) return [];
+            const text = match[3]!;
+            const lineNumber = Number(match[2]);
+            return [{ path: `${prefix}${match[1]!}`, line: lineNumber, column: 1, anchor: hashlineAnchor(text, lineNumber), text, before: [], after: [] }];
+          });
+          const page = matches.slice(offset, offset + limit);
+          const hasMore = matches.length > offset + limit || result.truncated === true;
+          return { matches: page, offset, limit, hasMore, nextOffset: hasMore ? offset + page.length : undefined, scannedFiles: new Set(matches.map(item => item.path)).size };
+        }
+      };
+    }
+  };
+}
+
+function writeTool(context: ToolContext, target: RemoteWorkspaceTarget, backend: RemoteBackend): Tool<{ path: string; content: string }, FileChangeResult> {
+  return {
+    name: "Write",
+    description: `Create a new file or overwrite an existing file on the remote host ${hostLabel(target)} with the complete UTF-8 content supplied. Missing parent directories are created. Use Edit for localized changes. Returns {change} with operation create or update, path, committed, diff, and bytes written.`,
+    promptSnippet: "Create a new file or replace a file with complete UTF-8 content",
+    ...zodToolInput(z.object({
+      path: z.string().min(1).describe("Workspace-relative file path to create or overwrite."),
+      content: z.string().describe("Complete UTF-8 file content.")
+    }).strict()),
+    outputSchema: fileChangeOutputSchema,
+    capability: "filesystem.write",
+    risk: "write",
+    resolveExecution(args) {
+      const resolved = resolveRemotePath(target.root, args.path);
+      const server = hostLabel(target);
+      return {
+        accesses: ToolAccesses.writeFile(accessPath(context, resolved.relative)),
+        fileChange: { operation: "write", path: resolved.relative, server },
+        fileChangeIsResult: true,
+        display: { kind: "file_io", operation: "write", path: resolved.relative, content: args.content },
+        description: `Write ${resolved.relative}`,
+        retrySafety: "unsafe",
+        approvalRule: `Write(${args.path})`,
+        async execute({ signal, onFileChangeCommitted, onExecutionState }) {
+          signal?.throwIfAborted();
+          const daemon = await backend.daemon();
+          const before = await readRemoteText(daemon, resolved.absolute, maxReadBytes).catch(error => {
+            if (error instanceof RemoteFileError && error.code === "EFBIG") return { content: "", stat: undefined };
+            throw error;
+          });
+          const change: FileChangeResult["change"] = { operation: before ? "update" : "create", path: resolved.relative, committed: true,
+            diff: createUnifiedDiff(resolved.relative, before?.content ?? "", args.content), bytes: Buffer.byteLength(args.content, "utf8"), server };
+          signal?.throwIfAborted();
+          await daemon.call("writeFile", { path: resolved.absolute, b64: Buffer.from(args.content, "utf8").toString("base64"), mkdirp: true, expected: before?.stat ?? null });
+          await onFileChangeCommitted?.(change);
+          if (!onFileChangeCommitted) onExecutionState?.("side_effect_committed", `Wrote ${resolved.relative} on ${server}`);
+          return { change };
+        }
+      };
+    }
+  };
+}
+
+type RemoteEditArgs = { operation: "update"; path: string; old_string: string; new_string: string; replace_all: boolean } | { operation: "delete"; path: string } | { operation: "move"; path: string; to: string };
+
+function editTool(context: ToolContext, target: RemoteWorkspaceTarget, backend: RemoteBackend): Tool<RemoteEditArgs, FileChangeResult> {
+  const schema = z.union([
+    z.object({ operation: z.literal("update").default("update").describe("Replace text in an existing file; the default operation"), path: z.string().min(1).describe("Workspace-relative file path to update"),
+      old_string: z.string().min(1).describe("Text copied from Read, including whitespace; must identify one occurrence unless replace_all is true"),
+      new_string: z.string().describe("Replacement text"), replace_all: z.boolean().default(false).describe("Replace every occurrence") }).strict(),
+    z.object({ operation: z.literal("delete").describe("Remove one regular file"), path: z.string().min(1).describe("Workspace-relative file path to delete") }).strict(),
+    z.object({ operation: z.literal("move").describe("Move one regular file without overwriting the destination"), path: z.string().min(1).describe("Workspace-relative source file path"), to: z.string().min(1).describe("Workspace-relative destination path; must not exist") }).strict()
+  ]);
+  return {
+    name: "Edit",
+    description: `Change one existing file on the remote host ${hostLabel(target)} with operation update, delete, or move.\n\nupdate (default): Read first, then supply old_string and new_string. Include enough context for one match; use replace_all only when every occurrence should change.\n\nReturns {change} with operation, path, committed, diff, and operation-specific details.`,
+    promptSnippet: "Update, delete, or move one workspace file",
+    ...zodToolInput<RemoteEditArgs>(schema as unknown as z.ZodType<RemoteEditArgs>),
+    outputSchema: fileChangeOutputSchema,
+    capability: "filesystem.edit",
+    risk: "write",
+    resolveExecution(args) {
+      const source = resolveRemotePath(target.root, args.path);
+      const destination = args.operation === "move" ? resolveRemotePath(target.root, args.to) : undefined;
+      const server = hostLabel(target);
+      return {
+        accesses: destination ? [...ToolAccesses.readWriteFile(accessPath(context, source.relative)), ...ToolAccesses.writeFile(accessPath(context, destination.relative))]
+          : ToolAccesses.readWriteFile(accessPath(context, source.relative)),
+        fileChange: { operation: args.operation, path: source.relative, destinationPath: destination?.relative, server },
+        fileChangeIsResult: true,
+        display: { kind: "file_io", operation: args.operation, path: source.relative, destinationPath: destination?.relative },
+        description: destination ? `Move ${source.relative} to ${destination.relative}` : `${args.operation === "delete" ? "Delete" : "Update"} ${source.relative}`,
+        retrySafety: "unsafe",
+        approvalRule: destination ? `Edit(move:${source.relative}->${destination.relative})` : `Edit(${args.operation}:${source.relative})`,
+        async execute({ signal, onFileChangeCommitted, onExecutionState }) {
+          signal?.throwIfAborted();
+          const daemon = await backend.daemon();
+          const committed = async (change: FileChangeResult["change"]): Promise<FileChangeResult> => {
+            await onFileChangeCommitted?.(change);
+            if (!onFileChangeCommitted) onExecutionState?.("side_effect_committed", `${change.operation} ${change.path} on ${server}`);
+            return { change };
+          };
+          if (args.operation === "move") {
+            const exists = await daemon.call<{ exists: boolean }>("exists", { path: destination!.absolute });
+            if (exists.exists) throw new Error(`Destination already exists: ${destination!.relative}`);
+            await daemon.call("rename", { from: source.absolute, to: destination!.absolute });
+            return await committed({ operation: "move", path: source.relative, destinationPath: destination!.relative, committed: true,
+              diff: `diff --git a/${source.relative} b/${destination!.relative}\nsimilarity index 100%\nrename from ${source.relative}\nrename to ${destination!.relative}`, server });
+          }
+          const file = await readRemoteText(daemon, source.absolute, maxEditBytes);
+          if (!file) throw new Error(`File not found on ${server}: ${source.relative}`);
+          if (args.operation === "delete") {
+            const stat = await daemon.call<RemoteStat>("lstat", { path: source.absolute });
+            if (stat.type !== "file") throw new Error(`Only regular files can be deleted: ${source.relative}`);
+            await daemon.call("rm", { path: source.absolute });
+            return await committed({ operation: "delete", path: source.relative, committed: true, diff: createUnifiedDiff(source.relative, file.content, ""), server });
+          }
+          const next = applyStringEdit(file.content, args.old_string, args.new_string, args.replace_all);
+          signal?.throwIfAborted();
+          await daemon.call("writeFile", { path: source.absolute, b64: Buffer.from(next.content, "utf8").toString("base64"), expected: file.stat });
+          return await committed({ operation: "update", path: source.relative, committed: true, diff: createUnifiedDiff(source.relative, file.content, next.content),
+            edits: next.replacements, firstChangedLine: next.firstChangedLine, server });
+        }
+      };
+    }
+  };
+}
+
+function bashTool(context: ToolContext, target: RemoteWorkspaceTarget, backend: RemoteBackend): Tool<{ command: string; description?: string; cwd?: string; timeoutMs?: number }, RunCommandResult & { background: false }> {
+  return {
+    name: "Bash",
+    description: `Run a shell command in the workspace on the remote host ${hostLabel(target)} over SSH (sh login shell, project directory as the working directory). Foreground only, with a bounded timeout; long-running servers are not supported on remote hosts.`,
+    promptSnippet: "Run a finite command on the remote host",
+    promptGuidelines: ["Provide a brief description of the command purpose in the user's language", "Pass a workspace-relative cwd for commands in a subdirectory"],
+    ...zodToolInput(z.object({
+      command: z.string().min(1).describe("Shell command to run in the workspace."),
+      description: z.string().trim().max(200).optional().describe("Brief task description in the user's language for the activity row."),
+      cwd: z.string().min(1).optional().describe("Optional workspace-relative working directory."),
+      timeoutMs: z.number().int().min(1).max(600_000).optional().describe("Timeout in milliseconds; defaults to 120000.")
+    }).strict()),
+    capability: "shell.execute",
+    risk: "execute",
+    resolveExecution(args) {
+      const cwd = resolveRemotePath(target.root, args.cwd ?? ".");
+      const preview = args.command.length > 80 ? `${args.command.slice(0, 80)}...` : args.command;
+      return {
+        accesses: ToolAccesses.all(),
+        display: { kind: "command", command: args.command, cwd: cwd.relative === "." ? undefined : cwd.relative, description: args.description },
+        description: args.description ?? `Run ${preview}`,
+        retrySafety: "unsafe",
+        approvalRule: `Bash(${args.command})`,
+        async execute({ signal, onUpdate }) {
+          const script = `${cdScript(cwd.absolute)} || { echo "Directory not found: ${cwd.relative.replaceAll("\"", "")}" >&2; exit 96; }; exec sh -lc ${shellQuote(args.command)}`;
+          const result = await backend.ssh.run(target.host, script, { timeoutMs: args.timeoutMs ?? 120_000, signal,
+            onStdout: chunk => onUpdate?.({ kind: "stdout", text: chunk.toString("utf8") }), onStderr: chunk => onUpdate?.({ kind: "stderr", text: chunk.toString("utf8") }) })
+            .catch(error => {
+              if (error instanceof SshConnectionError && error.mark.includes("timed out")) return { stdout: "", stderr: error.message, exitCode: -1, timedOut: true };
+              throw error;
+            });
+          const tail = (text: string) => text.length > outputTail ? text.slice(-outputTail) : text;
+          const stdout = tail(result.stdout);
+          const stderr = tail(result.stderr);
+          const timedOut = "timedOut" in result;
+          return {
+            background: false,
+            status: timedOut ? "timed_out" : result.exitCode === 0 ? "completed" : "failed",
+            stdout, stderr,
+            stdoutBytes: Buffer.byteLength(result.stdout), stdoutRetainedBytes: Buffer.byteLength(stdout), stdoutTruncated: stdout.length < result.stdout.length, stdoutTruncationDirection: stdout.length < result.stdout.length ? "tail" : undefined,
+            stderrBytes: Buffer.byteLength(result.stderr), stderrRetainedBytes: Buffer.byteLength(stderr), stderrTruncated: stderr.length < result.stderr.length, stderrTruncationDirection: stderr.length < result.stderr.length ? "tail" : undefined,
+            exitCode: result.exitCode,
+            sandbox: `remote host ${hostLabel(target)} over SSH`
+          };
+        }
+      };
+    }
+  };
+}

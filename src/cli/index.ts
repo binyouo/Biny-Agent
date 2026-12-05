@@ -16,6 +16,7 @@ import { registerCuCommands } from "./commands/cu.js";
 import { registerBrowserCommands } from "./commands/browser.js";
 import { registerInAppBrowserCommands } from "./commands/iab.js";
 import { registerRemoteCommands } from "./commands/remote.js";
+import { registerRemoteHostCommands } from "./commands/remoteHosts.js";
 import { referenceKindsCommand, referenceSearchCommand, referenceResolveCommand, referenceGraphCommand,
   referenceTokenCommand, referenceContextCommand, referenceOpenCommand } from "./commands/references.js";
 import { registerFatigueCommands } from "./commands/fatigue.js";
@@ -143,6 +144,7 @@ registerCuCommands(program);
 registerBrowserCommands(program);
 registerInAppBrowserCommands(program);
 registerRemoteCommands(program, workspaceRoot, wrap);
+registerRemoteHostCommands(program, wrap);
 
 program.command("acp").description("Inspect external ACP Agents").command("check")
   .argument("<provider>", "configured ACP provider alias").option("--json", "print JSON")

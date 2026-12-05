@@ -45,6 +45,7 @@ Agent 对话与执行（`run`、`chat`、`tui`）统一连接或拉起本机的 
 | `session messages/search`、`usage` | 直接读取本地持久化 JSONL / SQLite 记录，无需启动 Host 或模型。 |
 | `iab` | 依赖 Desktop 运行中的内置浏览器服务。 |
 | `remote run` | 在当前项目启动前台加密中继，输出移动端配对链接，详见 [远程访问](REMOTE.md)。 |
+| `remote-host list\|add\|remove\|test\|browse\|open` | 管理经 SSH 使用的远程主机，`open` 为主机上的目录准备本地项目目录，详见 [远程访问](REMOTE.md#远程主机上的项目ssh)。 |
 
 环境变量 `BINY_AGENT_DIR` 可统一重定向配置与运行数据目录；访问同一数据的 Desktop、Host 与 CLI 须保持该变量一致。脚本调用时传 `--json` 会将结构化结果输出至 stdout，失败信息写入 stderr 并返回非零退出码。
 
