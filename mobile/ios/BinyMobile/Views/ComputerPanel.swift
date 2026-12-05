@@ -1,11 +1,12 @@
 import SwiftUI
 import UIKit
+import WebRTC
 
 struct ComputerPanel: View {
     enum InputMode { case tap, trackpad }
 
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(AppModel.self) private var app
     let session: SessionModel?
     @State private var screen: ScreenModel
     @State private var mode = InputMode.tap
@@ -24,48 +25,46 @@ struct ComputerPanel: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                Text("电脑").font(.system(size: 17, weight: .semibold)).foregroundStyle(Palette.text)
-                HStack { Spacer(); DonePill { dismiss() } }
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 16)
-            toolbar.padding(.top, 12)
-            statusChip.padding(.horizontal, 16).padding(.top, 8)
-            screenArea.padding(.top, 12)
-            Spacer(minLength: 8)
-            if let notice {
-                Text(notice).font(.footnote).foregroundStyle(Palette.red).padding(.horizontal, 16).padding(.bottom, 6)
-            }
-            meta.padding(.horizontal, 16).padding(.bottom, 8)
-            if screen.controlling {
-                keyboardBar
-            } else if screen.target == .agent, let session, session.runningRunId != nil {
-                Button { Task { await session.cancel() } } label: {
-                    Label("停止任务", systemImage: "stop.fill")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(Palette.red)
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(Capsule().fill(Palette.control))
+        NavigationStack {
+            VStack(spacing: 0) {
+                sourceBar.padding(.top, 4)
+                statusChip.padding(.horizontal, 16).padding(.top, 8)
+                screenArea.padding(.top, 12)
+                Spacer(minLength: 8)
+                if let notice {
+                    Text(notice).font(.footnote).foregroundStyle(Palette.red).padding(.horizontal, 16).padding(.bottom, 6)
                 }
-                .buttonStyle(.plain)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 12)
+                meta.padding(.horizontal, 16).padding(.bottom, 8)
+                if screen.controlling {
+                    keyboardBar
+                } else if screen.target == .agent, let session, session.runningRunId != nil {
+                    Button { Task { await session.cancel() } } label: {
+                        Label("停止任务", systemImage: "stop.fill")
+                            .font(.headline)
+                            .foregroundStyle(Palette.red)
+                            .frame(maxWidth: .infinity, minHeight: 50)
+                            .background(Capsule().fill(Palette.control))
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.horizontal, 16)
+                    .padding(.bottom, 12)
+                }
             }
+            .navigationTitle("电脑")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { SheetDoneButton() } }
         }
-        .background(Palette.pageSheet.ignoresSafeArea())
         .presentationDetents([.large])
-        .presentationBackground(Palette.pageSheet)
-        .presentationCornerRadius(38)
         .task { await screen.start() }
         .onDisappear { Task { await screen.stop() } }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .background { Task { await screen.stop() } }
+            if phase == .background { Task { await screen.stop(reason: ScreenModel.pausedReason) } }
+            if phase == .active, app.phase == .connected { Task { await screen.resume() } }
         }
+        .onChange(of: app.connectionGeneration) { _, _ in Task { await screen.resume() } }
     }
 
-    private var toolbar: some View {
+    private var sourceBar: some View {
         HStack(spacing: 10) {
             Menu {
                 Button { Task { await screen.switchTarget(.agent) } } label: {
@@ -76,9 +75,9 @@ struct ComputerPanel: View {
                 }
             } label: {
                 HStack(spacing: 6) {
-                    Image(systemName: screen.target == .agent ? "macwindow" : "display").font(.system(size: 15))
-                    Text(screen.target == .agent ? "Biny 正在用的窗口" : "整个桌面").font(.system(size: 15))
-                    Image(systemName: "chevron.down").font(.system(size: 12, weight: .semibold)).foregroundStyle(Palette.secondary)
+                    Image(systemName: screen.target == .agent ? "macwindow" : "display").font(.subheadline)
+                    Text(screen.target == .agent ? "Biny 正在用的窗口" : "整个桌面").font(.subheadline)
+                    Image(systemName: "chevron.down").font(.caption.weight(.semibold)).foregroundStyle(Palette.secondary)
                 }
                 .foregroundStyle(Palette.text)
                 .padding(.horizontal, 10)
@@ -92,8 +91,12 @@ struct ComputerPanel: View {
                         if quality == screen.quality { Label("\(quality.title) · \(quality.detail)", systemImage: "checkmark") } else { Text("\(quality.title) · \(quality.detail)") }
                     }
                 }
+                if app.hostScreenRtc {
+                    Divider()
+                    Toggle("电脑声音", systemImage: "speaker.wave.2", isOn: Binding(get: { screen.liveAudio }, set: { value in Task { await screen.setLiveAudio(value) } }))
+                }
             } label: {
-                Image(systemName: "gauge.with.dots.needle.33percent").font(.system(size: 19)).foregroundStyle(Palette.text).frame(width: 36, height: 36)
+                Image(systemName: "gauge.with.dots.needle.33percent").font(.title3).foregroundStyle(Palette.text).frame(width: 36, height: 36)
             }
             .accessibilityLabel("清晰度")
         }
@@ -112,9 +115,9 @@ struct ComputerPanel: View {
         }()
         HStack(spacing: 8) {
             if screen.phase == .waitingConsent || screen.phase == .starting { ProgressView().controlSize(.small) } else { Circle().fill(tint).frame(width: 7, height: 7) }
-            Text(text).font(.system(size: 14)).foregroundStyle(tint).lineLimit(2)
+            Text(text).font(.subheadline).foregroundStyle(tint).lineLimit(2)
             Spacer(minLength: 4)
-            if !detail.isEmpty { Text(detail).font(.system(size: 13)).foregroundStyle(Palette.tertiary) }
+            if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(Palette.tertiary) }
             if case .ended = screen.phase { restartButton }
             if case .failed = screen.phase { restartButton }
         }
@@ -125,22 +128,29 @@ struct ComputerPanel: View {
 
     private var restartButton: some View {
         Button("重新开始") { Task { await screen.start() } }
-            .font(.system(size: 13, weight: .semibold))
+            .font(.footnote.weight(.semibold))
             .foregroundStyle(Palette.text)
             .buttonStyle(.plain)
     }
 
+    @ViewBuilder private var picture: some View {
+        if screen.live, let track = screen.liveTrack {
+            RtcVideoView(track: track) { size in screen.liveSize = size }
+                .aspectRatio(screen.liveSize.width > 0 && screen.liveSize.height > 0 ? screen.liveSize.width / screen.liveSize.height : 16 / 10, contentMode: .fit)
+        } else if let image = screen.image {
+            Image(uiImage: image).resizable().aspectRatio(contentMode: .fit)
+        }
+    }
+
     @ViewBuilder private var screenArea: some View {
-        if let image = screen.image {
-            Image(uiImage: image)
-                .resizable()
-                .aspectRatio(contentMode: .fit)
+        if screen.hasPicture {
+            picture
                 .overlay {
                     GeometryReader { geometry in
                         ZStack(alignment: .topLeading) {
                             Color.clear.contentShape(Rectangle())
                             if screen.controlling && mode == .trackpad {
-                                Image(systemName: "cursorarrow").font(.system(size: 16)).foregroundStyle(.white).shadow(radius: 1)
+                                Image(systemName: "cursorarrow").font(.callout).foregroundStyle(.white).shadow(radius: 1)
                                     .position(x: cursor.x * geometry.size.width + 5, y: cursor.y * geometry.size.height + 8)
                             }
                         }
@@ -158,9 +168,9 @@ struct ComputerPanel: View {
                 .overlay {
                     if screen.phase == .waitingConsent {
                         VStack(spacing: 6) {
-                            Text("已向电脑发送控制请求").font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.text)
+                            Text("已向电脑发送控制请求").font(.callout.weight(.semibold)).foregroundStyle(Palette.text)
                             Text("请在电脑上的弹窗里点「允许」。人不在电脑旁？可以在电脑上把这台手机设为「始终允许」。")
-                                .font(.system(size: 14)).foregroundStyle(Palette.secondary).multilineTextAlignment(.center)
+                                .font(.subheadline).foregroundStyle(Palette.secondary).multilineTextAlignment(.center)
                         }
                         .padding(.horizontal, 28)
                     } else if screen.phase == .starting {
@@ -180,11 +190,15 @@ struct ComputerPanel: View {
                 .pickerStyle(.segmented)
                 .frame(width: 150)
             } else {
-                Text(screen.target == .agent ? "只传这个窗口 · 经加密中继" : "经加密中继").font(.system(size: 13)).foregroundStyle(Palette.tertiary)
+                Text(screen.target == .agent ? "只传这个窗口 · \(app.direct ? "同网直连" : "经加密中继")" : app.direct ? "同网直连 · 端到端加密" : "经加密中继").font(.footnote).foregroundStyle(Palette.tertiary)
             }
             Spacer()
-            Text(String(format: "约 %.0f 帧/秒 · 本次 %.1f MB", screen.framesPerSecond, Double(screen.bytes) / 1_048_576))
-                .font(.system(size: 13)).foregroundStyle(Palette.tertiary).monospacedDigit()
+            if screen.live {
+                Text(screen.liveAudio ? "实时画面 · 含电脑声音" : "实时画面").font(.footnote).foregroundStyle(Palette.tertiary)
+            } else {
+                Text(String(format: "约 %.0f 帧/秒 · 本次 %.1f MB", screen.framesPerSecond, Double(screen.bytes) / 1_048_576))
+                    .font(.footnote).foregroundStyle(Palette.tertiary).monospacedDigit()
+            }
         }
     }
 
@@ -236,14 +250,14 @@ struct ComputerPanel: View {
                 HStack(spacing: 8) {
                     TextField("输入要发送到电脑的文字", text: $draft)
                         .focused($focused)
-                        .font(.system(size: 16))
+                        .font(.callout)
                         .foregroundStyle(Palette.text)
                         .padding(.horizontal, 14)
                         .frame(height: 38)
                         .background(Capsule().fill(Palette.controlActive))
                         .onSubmit(submitText)
                         .submitLabel(.send)
-                    Button("发送", action: submitText).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.blue).buttonStyle(.plain)
+                    Button("发送", action: submitText).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.blue).buttonStyle(.plain)
                 }
             }
             HStack(spacing: 5) {
@@ -269,22 +283,22 @@ struct ComputerPanel: View {
                     Button("向左") { key("left") }
                     Button("向右") { key("right") }
                 } label: {
-                    Image(systemName: "ellipsis").font(.system(size: 17)).foregroundStyle(Palette.text)
+                    Image(systemName: "ellipsis").font(.body).foregroundStyle(Palette.text)
                         .frame(minWidth: 36, minHeight: 29).background(RoundedRectangle(cornerRadius: 10).fill(Palette.controlActive))
                 }
             }
             HStack(spacing: 10) {
-                Button { key("delete") } label: { Image(systemName: "delete.left").font(.system(size: 20)) }
+                Button { key("delete") } label: { Image(systemName: "delete.left").font(.title3) }
                     .buttonStyle(.plain).foregroundStyle(Palette.text).frame(width: 36, height: 35).accessibilityLabel("删除")
                 Button {
                     typing.toggle()
                     if typing { DispatchQueue.main.async { focused = true } }
                 } label: {
-                    Label("键盘", systemImage: "keyboard").font(.system(size: 17)).foregroundStyle(Palette.text)
+                    Label("键盘", systemImage: "keyboard").font(.body).foregroundStyle(Palette.text)
                         .frame(maxWidth: .infinity, minHeight: 35).background(Capsule().fill(Palette.controlActive))
                 }
                 .buttonStyle(.plain)
-                Button { key("return") } label: { Image(systemName: "return").font(.system(size: 20)) }
+                Button { key("return") } label: { Image(systemName: "return").font(.title3) }
                     .buttonStyle(.plain).foregroundStyle(Palette.text).frame(width: 36, height: 35).accessibilityLabel("回车")
             }
         }
@@ -315,11 +329,48 @@ private struct KeyStyle: ButtonStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 17))
+            .font(.body)
             .foregroundStyle(held ? Palette.background : tint)
             .padding(.horizontal, 8)
             .frame(minWidth: 36, minHeight: 29)
             .background(RoundedRectangle(cornerRadius: 10).fill(held ? Palette.blue : fill))
             .opacity(configuration.isPressed ? 0.7 : 1)
+    }
+}
+
+private struct RtcVideoView: UIViewRepresentable {
+    let track: RTCVideoTrack
+    let onSize: (CGSize) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(onSize: onSize) }
+
+    func makeUIView(context: Context) -> RTCMTLVideoView {
+        let view = RTCMTLVideoView(frame: .zero)
+        view.videoContentMode = .scaleAspectFit
+        view.delegate = context.coordinator
+        track.add(view)
+        context.coordinator.track = track
+        return view
+    }
+
+    func updateUIView(_ view: RTCMTLVideoView, context: Context) {
+        context.coordinator.onSize = onSize
+        guard context.coordinator.track !== track else { return }
+        context.coordinator.track?.remove(view)
+        track.add(view)
+        context.coordinator.track = track
+    }
+
+    static func dismantleUIView(_ view: RTCMTLVideoView, coordinator: Coordinator) {
+        coordinator.track?.remove(view)
+    }
+
+    final class Coordinator: NSObject, RTCVideoViewDelegate {
+        var onSize: (CGSize) -> Void
+        var track: RTCVideoTrack?
+        init(onSize: @escaping (CGSize) -> Void) { self.onSize = onSize }
+        func videoView(_ videoView: RTCVideoRenderer, didChangeVideoSize size: CGSize) {
+            DispatchQueue.main.async { self.onSize(size) }
+        }
     }
 }

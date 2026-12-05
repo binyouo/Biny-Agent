@@ -3,15 +3,20 @@ import SwiftUI
 import WebKit
 
 enum EngineEvent {
-    case connected(hostName: String?, relayHost: String, link: String)
+    case connected(hostName: String?, relayHost: String, link: String, attachmentThumbnails: Bool, screenRtc: Bool, direct: Bool)
+    case lan(JSONValue?)
     case closed(reason: String?)
     case update(view: RemoteView, event: String?)
     case turn(sessionId: String, turn: TimelineTurn)
     case screen(JSONValue)
+    case running([RunningTask])
 }
 
 struct EngineError: LocalizedError {
     let message: String
+    var superseded = false
+    var outcomeUnknown = false
+    var pairingReplaced = false
     var errorDescription: String? { message }
 }
 
@@ -43,7 +48,7 @@ final class RemoteEngine: NSObject {
         let safeScript = script.replacingOccurrences(of: "</script", with: "<\\/script")
         let html = """
         <!doctype html><meta charset="utf-8">
-        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src wss: ws://127.0.0.1:* ws://localhost:*">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; connect-src wss: ws:">
         <script>\(safeScript)</script>
         """
         webView.loadHTMLString(html, baseURL: URL(string: "http://localhost/"))
@@ -68,15 +73,25 @@ final class RemoteEngine: NSObject {
         }
     }
 
+    func probe(timeout: Duration) async -> Bool {
+        (try? await send(["type": "probe", "timeoutMs": Int(timeout.components.seconds * 1000)]))?.bool ?? false
+    }
+
     fileprivate func receive(_ body: Any) {
         guard let value = try? JSONValue.from(foundation: body), let type = value["type"]?.string else { return }
         switch type {
         case "reply":
             guard let id = value["id"]?.string, let continuation = pending.removeValue(forKey: id) else { return }
             if value["ok"]?.bool == true { continuation.resume(returning: value["result"] ?? .null) }
-            else { continuation.resume(throwing: EngineError(message: value["error"]?.string ?? "操作失败。")) }
+            else { continuation.resume(throwing: EngineError(message: value["error"]?.string ?? "操作失败。", superseded: value["superseded"]?.bool == true,
+                                                          outcomeUnknown: value["unknown"]?.bool == true, pairingReplaced: value["replaced"]?.bool == true)) }
         case "connected":
-            onEvent?(.connected(hostName: value["hostName"]?.string, relayHost: value["relayHost"]?.string ?? "", link: value["link"]?.string ?? ""))
+            onEvent?(.connected(hostName: value["hostName"]?.string, relayHost: value["relayHost"]?.string ?? "", link: value["link"]?.string ?? "",
+                                attachmentThumbnails: value["attachmentThumbnails"]?.bool == true, screenRtc: value["screenRtc"]?.bool == true,
+                                direct: value["route"]?.string == "direct"))
+        case "lan":
+            let candidates = value["candidates"]
+            onEvent?(.lan(candidates == .null ? nil : candidates))
         case "closed":
             onEvent?(.closed(reason: value["reason"]?.string))
         case "update":
@@ -85,6 +100,8 @@ final class RemoteEngine: NSObject {
             if let sessionId = value["sessionId"]?.string, let turn = try? value["turn"]?.decode(TimelineTurn.self) { onEvent?(.turn(sessionId: sessionId, turn: turn)) }
         case "screen":
             if let push = value["push"] { onEvent?(.screen(push)) }
+        case "running":
+            if let items = try? value["items"]?.decode([RunningTask].self) { onEvent?(.running(items)) }
         default:
             break
         }
@@ -105,7 +122,7 @@ extension RemoteEngine: WKNavigationDelegate {
         Task { @MainActor in
             let failed = self.pending
             self.pending.removeAll()
-            failed.values.forEach { $0.resume(throwing: EngineError(message: "连接已中断；操作结果未知，请刷新会话确认。")) }
+            failed.values.forEach { $0.resume(throwing: EngineError(message: "连接已中断。", outcomeUnknown: true)) }
             self.onEvent?(.closed(reason: "连接已中断。"))
             self.load()
         }

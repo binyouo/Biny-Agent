@@ -39,12 +39,12 @@ struct WelcomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 VStack(alignment: .leading, spacing: 12) {
-                    BunnyAvatar(size: 72)
+                    BinyAvatar(size: 72)
                     Text("在手机上继续电脑里的工作")
-                        .font(.system(size: 28, weight: .bold))
+                        .font(.title.weight(.bold))
                         .foregroundStyle(Palette.text)
                     Text("连接后可以和电脑上的 Biny 对话、看工具执行过程，并处理授权请求。电脑和手机之间全程端到端加密。")
-                        .font(.system(size: 16))
+                        .font(.callout)
                         .foregroundStyle(Palette.secondary)
                 }
                 VStack(alignment: .leading, spacing: 14) {
@@ -55,7 +55,7 @@ struct WelcomeView: View {
                 VStack(spacing: 12) {
                     Button { sheet = QRScannerView.isAvailable ? .scan : .paste } label: {
                         Label("扫码连接电脑", systemImage: "qrcode.viewfinder")
-                            .font(.system(size: 17, weight: .semibold))
+                            .font(.headline)
                             .foregroundStyle(Palette.background)
                             .frame(maxWidth: .infinity, minHeight: 52)
                             .background(Capsule().fill(Palette.text))
@@ -94,7 +94,7 @@ private struct StepRow: View {
                 .foregroundStyle(Palette.background)
                 .frame(width: 22, height: 22)
                 .background(Circle().fill(Palette.text))
-            Text(text).font(.system(size: 15)).foregroundStyle(Palette.text)
+            Text(text).font(.subheadline).foregroundStyle(Palette.text)
         }
     }
 }

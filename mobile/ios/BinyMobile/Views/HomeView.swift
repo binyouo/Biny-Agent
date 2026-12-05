@@ -11,41 +11,59 @@ struct HomeView: View {
     @State private var showRunning = false
     @State private var showSettings = false
     @State private var showModels = false
+    @Namespace private var sheetZoom
     @State private var main: SessionModel?
     @State private var mainError: String?
 
-    private static let headerInset: CGFloat = 128
+    private static let avatarLift: CGFloat = 44
+    private static let headerInset: CGFloat = 58
 
     var body: some View {
         ZStack(alignment: .top) {
             Palette.background.ignoresSafeArea()
             if segment == .chat {
                 conversation
+                    .bottomBar {
+                        VStack(spacing: 6) {
+                            AttentionBanner(excluding: main?.sessionId)
+                            if let queued = main?.view?.queued, !queued.isEmpty { QueuedMessagesView(items: queued) }
+                            if let main, !main.unconfirmed.isEmpty { UnconfirmedSendsView(model: main) }
+                            if let error = main?.error ?? mainError, app.phase == .connected {
+                                Text(error).font(.footnote).foregroundStyle(Palette.red).padding(.horizontal, 24)
+                            }
+                            VoiceComposer(running: main?.runningRunId != nil, busy: main == nil || main?.busy == true || app.phase != .connected,
+                                          modelLabel: main?.view?.model ?? "选择模型",
+                                          draftRequest: main?.draftRequest, sheetZoom: sheetZoom, session: main,
+                                          onSend: { text in await main?.send(text, includeAttachments: true) ?? false },
+                                          onModel: { if main != nil { showModels = true } },
+                                          onStop: { Task { await main?.cancel() } })
+                        }
+                        .animation(.liquid, value: main?.view?.queued)
+                        .animation(.liquid, value: main?.unconfirmed)
+                    }
             } else {
                 empty.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
             header
         }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            if segment == .chat {
-                VStack(spacing: 6) {
-                    if let error = main?.error ?? mainError {
-                        Text(error).font(.footnote).foregroundStyle(Palette.red).padding(.horizontal, 24)
-                    }
-                    VoiceComposer(running: main?.runningRunId != nil, busy: main == nil || main?.busy == true || app.phase != .connected,
-                                  modelLabel: main?.view?.model ?? "选择模型",
-                                  onSend: { text in await main?.send(text) ?? false },
-                                  onModel: { if main != nil { showModels = true } },
-                                  onStop: { Task { await main?.cancel() } })
-                }
+        .navigationTitle("主页")
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+            ToolbarItem(placement: .topBarLeading) {
+                Button("会话列表", systemImage: "bubble.left.and.bubble.right") { app.path.append(.sessions) }
+            }
+            ToolbarItemGroup(placement: .topBarTrailing) {
+                Button("运行中的任务", systemImage: "rays") { showRunning = true }
+                Button("设置", systemImage: "person") { showSettings = true }
             }
         }
-        .toolbar(.hidden, for: .navigationBar)
+        .toolbarBackground(.hidden, for: .navigationBar)
         .task(id: app.connectionGeneration) { await loadMain() }
         .onAppear { if let main, app.activeSession !== main { Task { await main.load() } } }
         .sheet(isPresented: $showRunning) { RunningSheet() }
         .sheet(isPresented: $showSettings) { SettingsSheet() }
-        .sheet(isPresented: $showModels) { ModelSheet(session: main) }
+        .sheet(isPresented: $showModels) { ModelSheet(session: main).sheetZoom("model", in: sheetZoom, enabled: true) }
     }
 
     @ViewBuilder private var conversation: some View {
@@ -59,54 +77,25 @@ struct HomeView: View {
     }
 
     private var header: some View {
-        ZStack(alignment: .top) {
-            HStack(alignment: .top) {
-                RoundButton(systemImage: "bubble.left.and.bubble.right", label: "会话列表") { app.path.append(.sessions) }
-                Spacer()
-                Button { showRunning = true } label: {
-                    Image(systemName: "rays").font(.system(size: 19)).foregroundStyle(Palette.text).frame(width: 36, height: 44)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("运行中的任务")
-                RoundButton(systemImage: "person", label: "设置") { showSettings = true }
+        VStack(spacing: 18) {
+            VStack(spacing: -4) {
+                BinyAvatar(size: 64)
+                segmentPill.zIndex(1)
             }
-            .padding(.horizontal, 16)
-            .padding(.top, 16)
-            VStack(spacing: 22) {
-                VStack(spacing: -4) {
-                    BunnyAvatar(size: 72)
-                    segmentPill.zIndex(1)
-                }
-                ConnectionPill()
-            }
-            .padding(.top, 2)
+            ConnectionPill()
         }
+        .padding(.top, -Self.avatarLift)
+        .frame(maxWidth: .infinity)
         .background(alignment: .top) {
             LinearGradient(colors: [Palette.background, Palette.background, Palette.background.opacity(0)], startPoint: .top, endPoint: .bottom)
-                .frame(height: Self.headerInset + 16)
+                .frame(height: Self.headerInset + Self.avatarLift + 16)
                 .ignoresSafeArea(edges: .top)
                 .allowsHitTesting(false)
         }
     }
 
     private var segmentPill: some View {
-        HStack(spacing: 0) {
-            ForEach(Segment.allCases) { item in
-                Button { segment = item } label: {
-                    Text(item.rawValue)
-                        .font(.system(size: 15, weight: segment == item ? .medium : .regular))
-                        .foregroundStyle(segment == item ? Palette.text : Palette.secondary)
-                        .padding(.horizontal, 14)
-                        .frame(height: 29)
-                        .background(Capsule().fill(segment == item ? Palette.controlActive : .clear))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(2)
-        .background(Capsule().fill(Palette.control))
-        .overlay(Capsule().strokeBorder(Palette.controlBorder, lineWidth: 0.75))
-        .shadow(color: .black.opacity(0.4), radius: 11, y: 8)
+        GlassSegments(items: Segment.allCases, selection: $segment) { $0.rawValue }
     }
 
     private var empty: some View {
@@ -115,16 +104,14 @@ struct HomeView: View {
         case .today: ("sun.max", "今天的记忆笔记会显示在这里。")
         case .routine: ("repeat", "定时运行的自动化会显示在这里。")
         }
-        return VStack(spacing: 10) {
-            Image(systemName: icon).font(.system(size: 30)).foregroundStyle(Palette.tertiary)
-            Text(text).font(.system(size: 15)).foregroundStyle(Palette.secondary)
-        }
+        return ContentUnavailableView { Label(segment.rawValue, systemImage: icon) } description: { Text(text) }
     }
 
     private func loadMain() async {
         guard app.phase == .connected else { return }
         do {
             let info = try await app.request(["method": "personal"], as: PersonalMain.self)
+            app.personalSessionId = info.sessionId
             if main?.sessionId != info.sessionId {
                 main?.detach()
                 main = SessionModel(route: ChatRoute(projectId: info.projectId, projectName: info.title, sessionId: info.sessionId, title: info.title),

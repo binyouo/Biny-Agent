@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import UIKit
+import WebRTC
 
 @MainActor
 @Observable
@@ -42,6 +43,11 @@ final class ScreenModel {
     private(set) var label = ""
     private(set) var bytes = 0
     private(set) var framesPerSecond = 0.0
+    private(set) var liveTrack: RTCVideoTrack?
+    private(set) var live = false
+    var liveSize: CGSize = .zero
+    private(set) var liveAudio = UserDefaults.standard.bool(forKey: "screen.audio")
+    @ObservationIgnored private let receiver = RtcReceiver()
     @ObservationIgnored private var frameTimes: [Date] = []
     @ObservationIgnored private weak var app: AppModel?
     @ObservationIgnored private var request = 0
@@ -49,6 +55,31 @@ final class ScreenModel {
     init(target: Target, app: AppModel) {
         self.target = target
         self.app = app
+        receiver.onTrack = { [weak self] track in self?.liveTrack = track }
+        receiver.onState = { [weak self] state in
+            guard let self else { return }
+            if state == .connected { self.live = true; if self.phase != .streaming { self.phase = .streaming } }
+            if state == .failed { self.endLive() }
+        }
+        receiver.onCandidate = { [weak self] candidate in
+            Task { try? await self?.app?.perform(["method": "screen.rtc.ice", "candidate": candidate]) }
+        }
+    }
+
+    var hasPicture: Bool { image != nil || (live && liveTrack != nil) }
+
+    func setLiveAudio(_ enabled: Bool) async {
+        guard enabled != liveAudio else { return }
+        liveAudio = enabled
+        UserDefaults.standard.set(enabled, forKey: "screen.audio")
+        if phase == .streaming { await start() }
+    }
+
+    private func endLive() {
+        receiver.close()
+        live = false
+        liveTrack = nil
+        liveSize = .zero
     }
 
     var controlling: Bool { target == .desktop && phase == .streaming }
@@ -58,13 +89,16 @@ final class ScreenModel {
         request += 1
         let mine = request
         app.activeScreen = self
+        endLive()
         image = nil
         frameTimes = []
         framesPerSecond = 0
         phase = target == .desktop ? .waitingConsent : .starting
         do {
             struct Started: Decodable { let label: String }
-            let started = try await app.request(["method": "screen.start", "target": target.rawValue, "quality": quality.rawValue], as: Started.self)
+            var body: [String: Any] = ["method": "screen.start", "target": target.rawValue, "quality": quality.rawValue]
+            if app.hostScreenRtc { body["rtc"] = ["audio": liveAudio] }
+            let started = try await app.request(body, as: Started.self)
             guard mine == request else { return }
             label = started.label
             if phase != .streaming { phase = .streaming }
@@ -86,15 +120,25 @@ final class ScreenModel {
         await start()
     }
 
-    func stop() async {
+    static let pausedReason = "切到后台时画面已暂停。"
+
+    func stop(reason: String? = nil) async {
         request += 1
         if app?.activeScreen === self { app?.activeScreen = nil }
-        if phase == .streaming || phase == .starting || phase == .waitingConsent { try? await app?.perform(["method": "screen.stop"]) }
-        phase = .idle
+        endLive()
+        let active = phase == .streaming || phase == .starting || phase == .waitingConsent
+        if let reason { phase = .ended(reason) } else { phase = .idle }
+        if active { try? await app?.perform(["method": "screen.stop"]) }
+    }
+
+    func resume() async {
+        guard target == .agent, phase == .ended(Self.pausedReason) else { return }
+        await start()
     }
 
     func connectionClosed() {
         request += 1
+        endLive()
         if phase == .streaming || phase == .starting || phase == .waitingConsent { phase = .ended("与电脑的连接断开了。") }
     }
 
@@ -112,7 +156,32 @@ final class ScreenModel {
             Task { try? await app?.perform(["method": "screen.ack", "seq": Int(seq)]) }
         case "screen.end":
             request += 1
+            endLive()
             phase = .ended(Self.endText(push["reason"]?.string))
+        case "rtc":
+            receiveRtc(push)
+        default:
+            break
+        }
+    }
+
+    private func receiveRtc(_ push: JSONValue) {
+        switch push["kind"]?.string {
+        case "offer":
+            guard let sdp = push["sdp"]?.string else { return }
+            let servers = (push["iceServers"]?.foundationValue as? [[String: Any]]) ?? []
+            let mine = request
+            Task {
+                do {
+                    let answer = try await receiver.answer(offer: sdp, iceServers: servers)
+                    guard mine == request else { return }
+                    try await app?.perform(["method": "screen.rtc.answer", "sdp": answer])
+                } catch {
+                    if mine == request { endLive() }
+                }
+            }
+        case "state":
+            if push["state"]?.string == "closed" || push["state"]?.string == "failed" { endLive() }
         default:
             break
         }

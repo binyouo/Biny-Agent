@@ -31,8 +31,15 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>1</string>
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSAllowsLocalNetworking</key>
+		<true/>
+	</dict>
 	<key>NSCameraUsageDescription</key>
-	<string>Biny 使用相机扫描主机 Biny「设置 → 远程访问」中的配对二维码。</string>
+	<string>Biny 使用相机扫描主机 Biny「设置 → 远程访问」中的配对二维码，以及拍照作为附件发给电脑。</string>
+	<key>NSLocalNetworkUsageDescription</key>
+	<string>手机和电脑在同一网络时，Biny 直接连到电脑，不经中继转发，速度更快。</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>按住说话时，Biny 用麦克风录下你的语音并转成文字发送给电脑。</string>
 	<key>NSSpeechRecognitionUsageDescription</key>

@@ -20,6 +20,7 @@ struct RemoteSession: Codable, Identifiable, Hashable {
 struct SessionPage: Codable {
     let items: [RemoteSession]
     let nextCursor: String?
+    let revisionChanged: Bool?
 }
 
 struct RecentSessions: Codable { let items: [RemoteSession] }
@@ -40,7 +41,11 @@ struct RunningTask: Codable, Identifiable, Hashable {
     let title: String
     let runId: String
     let waitingPermission: Bool
+    let waitingInput: Bool?
     var id: String { sessionId }
+    var waiting: Bool { waitingPermission || waitingInput == true }
+    var status: String { waitingPermission ? "等你授权" : waitingInput == true ? "等你回答" : "运行中" }
+    var route: ChatRoute { ChatRoute(projectId: projectId, projectName: projectName, sessionId: sessionId, title: title) }
 }
 
 struct RunningList: Codable { let items: [RunningTask] }
@@ -50,16 +55,25 @@ struct ModelSwitch: Codable {
     let model: String
 }
 
+struct QueuedMessage: Codable, Identifiable, Hashable {
+    let messageId: String
+    let content: String
+    var id: String { messageId }
+}
+
 struct RemoteView: Codable {
     struct ActiveRun: Codable { let runId: String }
+    struct PendingPermission: Codable { let requestId: String }
     struct State: Codable {
         let kind: String
         let activeRun: ActiveRun?
+        let pendingPermission: PendingPermission?
     }
     let sessionId: String
     let model: String
     let modelAlias: String?
     let state: State
+    let queued: [QueuedMessage]?
 
     var runningRunId: String? { state.kind == "runs" ? state.activeRun?.runId : nil }
 }
@@ -67,6 +81,33 @@ struct RemoteView: Codable {
 struct TimelinePage: Codable {
     let turns: [TimelineTurn]
     let total: Int
+    let hasEarlier: Bool?
+}
+
+struct AttachmentRef: Codable, Equatable, Hashable {
+    let name: String
+    let mimeType: String
+    let path: String
+    let size: Int?
+
+    var isImage: Bool { mimeType.hasPrefix("image/") }
+    var body: [String: Any] {
+        var value: [String: Any] = ["name": name, "mimeType": mimeType, "path": path]
+        if let size { value["size"] = size }
+        return value
+    }
+}
+
+struct AttachmentThumbnail: Codable {
+    let mimeType: String
+    let data: String
+    let width: Int
+    let height: Int
+}
+
+struct UploadStart: Codable {
+    let uploadId: String
+    let chunkBytes: Int
 }
 
 struct TimelineTurn: Codable, Identifiable, Equatable {
@@ -83,6 +124,8 @@ struct TimelineTurn: Codable, Identifiable, Equatable {
     let durationMs: Double?
     let model: Model?
     let timestamp: String?
+    let userAttachments: [AttachmentRef]?
+    let automated: Bool?
 
     var isRunning: Bool { status == "running" || status == "waiting_permission" }
 }

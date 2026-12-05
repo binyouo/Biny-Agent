@@ -54,6 +54,12 @@ docs/TUI_INTERACTION_REQUIREMENTS.md
 # Product showcase site (separate project, own toolchain)
 /website/
 
+# iOS 工程、协议引擎包与预编译框架由构建脚本生成。
+/mobile/ios/BinyMobile.xcodeproj/
+/mobile/ios/BinyMobile/Resources/engine.js
+/mobile/ios/Vendor/downloads/
+/mobile/ios/Vendor/*/*.xcframework/
+
 # 本地生成文件和测试产物
 *.log
 *.tsbuildinfo

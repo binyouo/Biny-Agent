@@ -8,10 +8,18 @@ packages:
   MarkdownUI:
     url: https://github.com/gonzalezreal/swift-markdown-ui
     exactVersion: 2.4.1
+  # 「电脑」面板的实时画面与电脑声音；预编译框架由 npm run vendor 下载校验后放进本地包。
+  WebRTC:
+    path: Vendor/WebRTC
+  # 本机离线语音识别（sherpa-onnx C API）；同样由 npm run vendor 准备。
+  SherpaOnnx:
+    path: Vendor/SherpaOnnx
 targets:
   BinyMobile:
     type: application
     platform: iOS
+    scheme:
+      testTargets: [BinyMobileTests]
     sources:
       - path: BinyMobile
         excludes:
@@ -21,6 +29,9 @@ targets:
         buildPhase: resources
     dependencies:
       - package: MarkdownUI
+      - package: WebRTC
+      - package: SherpaOnnx
+        product: SherpaOnnxC
     info:
       path: BinyMobile/Info.plist
       properties:
@@ -30,9 +41,13 @@ targets:
         UILaunchScreen: {}
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
-        NSCameraUsageDescription: Biny 使用相机扫描主机 Biny「设置 → 远程访问」中的配对二维码。
+        NSCameraUsageDescription: Biny 使用相机扫描主机 Biny「设置 → 远程访问」中的配对二维码，以及拍照作为附件发给电脑。
         NSMicrophoneUsageDescription: 按住说话时，Biny 用麦克风录下你的语音并转成文字发送给电脑。
         NSSpeechRecognitionUsageDescription: Biny 把按住说话录下的语音识别成文字，再发送给电脑上的 Biny。
+        NSLocalNetworkUsageDescription: 手机和电脑在同一网络时，Biny 直接连到电脑，不经中继转发，速度更快。
+        # 局域网直连用 ws:// 连电脑的私有地址；内容仍经端到端加密。
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
         CFBundleURLTypes:
           - CFBundleURLName: com.biny.mobile.connect
             CFBundleURLSchemes: [biny]
@@ -47,3 +62,18 @@ targets:
         TARGETED_DEVICE_FAMILY: "1,2"
         GENERATE_INFOPLIST_FILE: NO
         ENABLE_PREVIEWS: YES
+        # 系统翻译面板从 iOS 17.4 才有，弱链接后 17.0–17.3 也能启动，运行时按版本隐藏「翻译」。
+        OTHER_LDFLAGS: ["$(inherited)", "-weak_framework", "Translation"]
+  # 纯逻辑单元测试（时间线合并、通知判定），在 iOS 模拟器上由 App 宿主加载运行。
+  BinyMobileTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: BinyMobileTests
+    dependencies:
+      - target: BinyMobile
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.biny.mobile.tests
+        GENERATE_INFOPLIST_FILE: YES
+        SWIFT_VERSION: "5.0"
