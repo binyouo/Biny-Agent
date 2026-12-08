@@ -19,7 +19,7 @@ function client(sessionId: string, provider: string, baseUrl?: string, protocol:
     return new Response(JSON.stringify({ content: reply }), { headers: { "content-type": "application/json" } });
   }, { settings, provider, model: "fixture", protocol, baseUrl });
   return { bodies, reply: (text: string) => { reply = text; }, send: async (messages: unknown[], url = "https://fixture.invalid/v1/chat/completions") => {
-    const response = await fetch(url, { method: "POST", headers: { "x-session-id": sessionId }, body: JSON.stringify(protocol === "responses" ? { input: messages } : { messages }) });
+    const response = await fetch(url, { method: "POST", headers: { "x-biny-privacy-session-id": sessionId }, body: JSON.stringify(protocol === "responses" ? { input: messages } : { messages }) });
     return await response.json();
   } };
 }
@@ -73,7 +73,7 @@ test("a late response uses its original snapshot even when another target discov
   let release!: (response: Response) => void;
   const a = createPrivacyFetch(async () => await new Promise<Response>(resolve => { release = resolve; }),
     { settings, provider: "provider-a", model: "fixture", protocol: "chat" });
-  const pending = a("https://one.invalid", { method: "POST", headers: { "x-session-id": sessionId }, body: JSON.stringify({ messages: [{ role: "user", content: "Before." }] }) });
+  const pending = a("https://one.invalid", { method: "POST", headers: { "x-biny-privacy-session-id": sessionId }, body: JSON.stringify({ messages: [{ role: "user", content: "Before." }] }) });
   const b = client(sessionId, "provider-b");
   await b.send([disclosed]);
   const tag = /\{\{SECRET_[a-z2-7]{8}\}\}/u.exec(b.bodies[0]!)![0];
@@ -107,11 +107,11 @@ test("the SDK supplies one stable endpoint identity across models and isolates a
   const a2 = model("https://one.invalid/v1", "model-b");
   const b = model("https://two.invalid/v1", "model-a");
   const prompt = [{ role: "user" as const, content: [{ type: "text" as const, text: history.content }] }];
-  await a.doGenerate({ prompt, headers: { "x-session-id": sessionId } });
-  await a.doGenerate({ prompt: [...prompt, { role: "user", content: [{ type: "text", text: disclosed.content }] }], headers: { "x-session-id": sessionId } });
-  await a2.doGenerate({ prompt, headers: { "x-session-id": sessionId } });
+  await a.doGenerate({ prompt, headers: { "x-biny-privacy-session-id": sessionId } });
+  await a.doGenerate({ prompt: [...prompt, { role: "user", content: [{ type: "text", text: disclosed.content }] }], headers: { "x-biny-privacy-session-id": sessionId } });
+  await a2.doGenerate({ prompt, headers: { "x-biny-privacy-session-id": sessionId } });
   assert.equal(JSON.parse(bodies[2]!).messages[0].content, history.content);
-  await b.doGenerate({ prompt, headers: { "x-session-id": sessionId } });
+  await b.doGenerate({ prompt, headers: { "x-biny-privacy-session-id": sessionId } });
   assert.ok(!bodies[3]!.includes(secret));
 });
 
@@ -128,7 +128,7 @@ test("the native Gemini SDK shares history decisions across generate and stream 
         ? new Response(`data: ${JSON.stringify(body)}\n\n`, { headers: { "content-type": "text/event-stream" } })
         : new Response(JSON.stringify(body), { headers: { "content-type": "application/json" } });
     } });
-  const headers = { "x-session-id": randomUUID() };
+  const headers = { "x-biny-privacy-session-id": randomUUID() };
   const prompt = [{ role: "user" as const, content: [{ type: "text" as const, text: history.content }] }];
   await model.doGenerate({ prompt, headers });
   const response = await model.doStream({ prompt: [...prompt, { role: "user", content: [{ type: "text", text: disclosed.content }] }], headers });

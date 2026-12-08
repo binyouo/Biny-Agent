@@ -107,7 +107,7 @@ async function startFixture(fixture: FixtureModel, options: LanguageModelV4CallO
   return await fixture.stream(requestContext(options), {
     signal: options.abortSignal, maxOutputTokens: options.maxOutputTokens, temperature: options.temperature,
     reasoning: reasoning as ModelStreamOptions["reasoning"], providerOptions: options.providerOptions,
-    requestContext: { sessionId: options.headers?.["x-session-id"], operation: options.headers?.["x-biny-operation"] as ModelRequestContext["operation"] }
+    requestContext: { sessionId: options.headers?.["x-biny-privacy-session-id"], operation: options.headers?.["x-biny-operation"] as ModelRequestContext["operation"] }
   });
 }
 

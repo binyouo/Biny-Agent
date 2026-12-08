@@ -7,6 +7,7 @@ import { withCompatibleToolMetadata } from "./compatibleToolMetadata.js";
 import type { LanguageModelV4 } from "@ai-sdk/provider";
 import type { ModelApiBackend, ModelCompatibility, ProviderConfig } from "../config/schema.js";
 import { createPrivacyFetch, type PrivacyFetchContext } from "../privacy/privacyFetch.js";
+import { privacySessionHeader } from "../privacy/sessionHeader.js";
 import { withChatToolImages } from "./chatToolImages.js";
 
 export interface VercelModelInput {
@@ -31,8 +32,15 @@ export function vercelWireProtocol(input: Pick<VercelModelInput, "api">) {
 
 export function createVercelLanguageModel(input: VercelModelInput): LanguageModelV4 {
   const protocol = vercelWireProtocol(input);
+  // 内部脱敏会话头只在进程内使用；无论是否启用脱敏都不能发往上游。
+  const upstreamFetcher: typeof globalThis.fetch = (url, init) => {
+    const headers = new Headers(init?.headers ?? (url instanceof Request ? url.headers : undefined));
+    if (!headers.has(privacySessionHeader)) return input.fetcher(url, init);
+    headers.delete(privacySessionHeader);
+    return input.fetcher(url, { ...init, headers });
+  };
   const privacyFetcher = input.privacy
-    ? createPrivacyFetch(input.fetcher, {
+    ? createPrivacyFetch(upstreamFetcher, {
       settings: input.privacy.settings,
       provider: input.providerAlias,
       model: input.modelId,
@@ -40,7 +48,7 @@ export function createVercelLanguageModel(input: VercelModelInput): LanguageMode
       providerType: input.providerType,
       baseUrl: input.baseUrl
     })
-    : input.fetcher;
+    : upstreamFetcher;
   const configuredUserAgent = Object.keys(input.headers).some((name) => name.toLowerCase() === "user-agent");
   const fetcher: typeof globalThis.fetch = configuredUserAgent ? privacyFetcher : (url, init) => {
     const headers = new Headers(init?.headers ?? (url instanceof Request ? url.headers : undefined));

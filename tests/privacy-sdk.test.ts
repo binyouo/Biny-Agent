@@ -5,6 +5,7 @@ import { z } from "zod";
 import { configSchema, defaultConfig } from "../src/config/schema.js";
 import { ProviderRegistry } from "../src/llm/ProviderRuntime.js";
 import { generateNativeText } from "../src/llm/nativeJson.js";
+import { modelRequestHeaders } from "../src/llm/providerRequest.js";
 import { maskingOverview, maskingDetail, resetMaskRecordsForTest } from "../src/privacy/record.js";
 
 for (const enabled of [true, false]) test(`ProviderRegistry wires privacy through native SDK requests (${enabled})`, { timeout: 5000 }, async () => {
@@ -39,10 +40,11 @@ test("a compacted SDK conversation delivers the restored credential to a local t
     fixture: { type: "openai-compatible", apiKey: "fixture-auth", baseUrl: "https://privacy.invalid/v1" }
   }, models: { fixture: { provider: "fixture", model: "fixture" } } });
   let tag = "", calls = 0;
+  const upstream: Headers[] = [];
   const registry = new ProviderRegistry(config, [], undefined, undefined, async (_url, init) => {
     const body = String(init?.body);
     assert.ok(!body.includes(secret));
-    assert.equal(new Headers(init?.headers).get("x-session-id"), "privacy-sdk-compacted");
+    upstream.push(new Headers(init?.headers));
     const frames = [];
     if (++calls === 1) {
       tag = JSON.parse(body).messages[0].content.split("\n\n")[0].slice("password=".length);
@@ -57,13 +59,16 @@ test("a compacted SDK conversation delivers the restored credential to a local t
     return new Response(frames.map(frame => `data: ${JSON.stringify(frame)}\n\n`).join("") + "data: [DONE]\n\n", { headers: { "content-type": "text/event-stream" } });
   });
   const model = registry.createModelSettings().model;
-  await generateNativeText(model, [{ role: "user", content: `password=${secret}` }], { requestContext: { sessionId: "privacy-sdk-compacted", operation: "agent" } });
+  await generateNativeText(model, [{ role: "user", content: `password=${secret}` }], { requestContext: { sessionId: "privacy-sdk-compacted", operation: "memory" } });
   const received: string[] = [];
-  const response = streamText({ model: model.vercelModel!, headers: { "x-session-id": "privacy-sdk-compacted" },
+  const response = streamText({ model: model.vercelModel!, headers: modelRequestHeaders({ sessionId: "privacy-sdk-compacted", operation: "agent" }, "agent"),
     messages: [{ role: "user", content: "Compacted: continue filling the login form." }],
     tools: { browser_fill: tool({ inputSchema: z.object({ password: z.string() }), execute: async ({ password }) => { received.push(password); return "filled"; } }) }
   });
   await response.text;
   assert.deepEqual(received, [secret]);
   assert.equal(calls, 2);
+  // 辅助请求与主循环共享脱敏映射，但只有主循环向上游暴露会话 ID；内部头不出进程。
+  assert.deepEqual(upstream.map(headers => [headers.get("x-biny-operation"), headers.get("x-session-id"), headers.get("x-biny-privacy-session-id")]),
+    [["memory", null, null], ["agent", "privacy-sdk-compacted", null]]);
 });

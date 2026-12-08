@@ -3,11 +3,22 @@ import { wireForApiBackend, type ProviderWire } from "../ai/providerRules.js";
 import type { ProviderDefinition } from "../ai/types.js";
 import type { ModelAliasConfig, ModelApiBackend, ProviderConfig } from "../config/schema.js";
 import type { ModelRequestContext } from "../agent/core/types.js";
+import { privacySessionHeader } from "../privacy/sessionHeader.js";
 
+/**
+ * 每次调用独立携带观测身份，不修改共享 provider 或提示词。
+ *
+ * 只有主循环请求对外带会话 ID：网关按它归并缓存亲和与压缩统计，辅助、记忆、压缩、视觉和
+ * 子任务请求带上会被算进主会话。脱敏映射仍须按会话共享，改由内部头传给 privacyFetch，
+ * 发往上游前删除。
+ */
 export function modelRequestHeaders(context: ModelRequestContext | undefined, fallbackOperation: "agent" | "auxiliary"): Record<string, string> {
-  const headers: Record<string, string> = { "x-biny-operation": context?.operation ?? fallbackOperation };
+  const operation = context?.operation ?? fallbackOperation;
+  const headers: Record<string, string> = { "x-biny-operation": operation };
   const sessionId = context?.sessionId;
-  if (sessionId && /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u.test(sessionId)) headers["x-session-id"] = sessionId;
+  if (!sessionId || !/^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/u.test(sessionId)) return headers;
+  headers[privacySessionHeader] = sessionId;
+  if (operation === "agent") headers["x-session-id"] = sessionId;
   return headers;
 }
 

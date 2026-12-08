@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { RedactionStore } from "../src/privacy/store.js";
-import { maskJson, maskText } from "../src/privacy/index.js";
+import { maskText } from "../src/privacy/engine.js";
+import { maskJson } from "../src/privacy/json.js";
 import { createPrivacyFetch } from "../src/privacy/privacyFetch.js";
 
 const settings = { enabled: true };
@@ -64,9 +65,9 @@ test("a response cannot restore a value belonging to another session", { timeout
     if (sent.messages[0].content.includes("{{")) stolen = sent.messages[0].content;
     return new Response(JSON.stringify({ content: stolen }), { headers: { "content-type": "application/json" } });
   }, { settings, provider: "test", model: "test" });
-  const first = await fetch("https://test.invalid/chat", { method: "POST", headers: { "x-session-id": "one" }, body: JSON.stringify({ messages: [{ content: key }] }) });
+  const first = await fetch("https://test.invalid/chat", { method: "POST", headers: { "x-biny-privacy-session-id": "one" }, body: JSON.stringify({ messages: [{ content: key }] }) });
   assert.equal((await first.json()).content, key);
-  const second = await fetch("https://test.invalid/chat", { method: "POST", headers: { "x-session-id": "two" }, body: JSON.stringify({ messages: [{ content: "hello" }] }) });
+  const second = await fetch("https://test.invalid/chat", { method: "POST", headers: { "x-biny-privacy-session-id": "two" }, body: JSON.stringify({ messages: [{ content: "hello" }] }) });
   assert.equal((await second.json()).content, stolen);
 });
 

@@ -9,7 +9,7 @@ import { SseRestorer } from "../src/privacy/stream.js";
 const settings = { enabled: true };
 const secret = "sk-proj-fixture0123456789abcdefghijklmnop";
 const json = (value: unknown): Response => new Response(JSON.stringify(value), { headers: { "content-type": "application/json" } });
-const request = (session: string, messages: unknown[]) => ({ method: "POST", headers: { "x-session-id": session }, body: JSON.stringify({ messages }) });
+const request = (session: string, messages: unknown[]) => ({ method: "POST", headers: { "x-biny-privacy-session-id": session }, body: JSON.stringify({ messages }) });
 
 test("a compacted session restores an earlier tool credential, but another session cannot", { timeout: 5000 }, async () => {
   const session = randomUUID();

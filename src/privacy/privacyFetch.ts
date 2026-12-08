@@ -8,6 +8,7 @@ import { restorePlaceholders } from "./placeholders.js";
 import { globalConfigDir } from "../config/paths.js";
 import { redactionWanted, type RedactionSettings } from "./settings.js";
 import { withPlaceholderNote, type PlaceholderNoteContext } from "./placeholderNote.js";
+import { privacySessionHeader } from "./sessionHeader.js";
 
 export interface PrivacyFetchContext extends PlaceholderNoteContext { settings: RedactionSettings; provider: string; model: string; baseUrl?: string }
 const stores = new Map<string, RedactionStore>();
@@ -45,7 +46,7 @@ export function createPrivacyFetch(baseFetch: typeof globalThis.fetch, context: 
     const signal = init?.signal ?? (input instanceof Request ? input.signal : undefined);
     signal?.throwIfAborted();
     const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
-    const sessionId = headers.get("x-session-id") ?? undefined;
+    const sessionId = headers.get(privacySessionHeader) ?? undefined;
     let body = init?.body;
     if (body == null && input instanceof Request && input.body) body = await readBody(input.clone().body!);
     if (body != null && typeof body !== "string") throw new Error("Privacy requires a JSON text request body.");
