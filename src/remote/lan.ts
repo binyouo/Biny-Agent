@@ -141,7 +141,13 @@ export async function startRemoteLanListener(options: RemoteLanOptions): Promise
       for (const ws of live) ws.terminate();
       await new Promise<void>(resolve => server.close(() => resolve()));
       sockets.close();
-      await Promise.allSettled([...pending]);
+      // 与中继通道相同：等待中的请求最多 10 秒，超时报错交给上层的资源释放提示，不让停止一直挂住。
+      let drainTimeout: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([Promise.allSettled([...pending]), new Promise<never>((_resolve, reject) => {
+          drainTimeout = setTimeout(() => reject(new Error("LAN requests did not drain within 10 seconds.")), 10_000);
+        })]);
+      } finally { if (drainTimeout) clearTimeout(drainTimeout); }
     }
   };
 }

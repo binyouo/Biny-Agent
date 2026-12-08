@@ -417,3 +417,21 @@ test("the display stays awake while any phone is watching, even when withdrawing
   await assert.rejects(host.indicator("b", undefined));
   assert.deepEqual(awake, [true, false]);
 });
+
+test("a phone that starts watching while another stops keeps the display awake", async () => {
+  const awake: boolean[] = [];
+  let releaseStart: (() => void) | undefined;
+  const host = createDesktopRemoteScreenHost({
+    daemonCommand: async (_cmd, args) => {
+      if (args?.key === "a" && args.text) await new Promise<void>(resolve => { releaseStart = resolve; });
+      return { data: { stop_epoch: 0 }, images: [] };
+    },
+    capturePreview: async () => ({ data: {}, images: [] })
+  }, () => undefined, on => awake.push(on));
+  await host.indicator("b", "watching");
+  const starting = host.indicator("a", "watching");
+  await host.indicator("b", undefined);
+  releaseStart!();
+  await starting;
+  assert.deepEqual(awake, [true, false, true], "the display is kept awake again once the second phone is watching");
+});

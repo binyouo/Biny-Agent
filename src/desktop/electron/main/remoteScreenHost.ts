@@ -31,6 +31,7 @@ function checked(reply: DriverReply): Record<string, unknown> {
  */
 export function createDesktopRemoteScreenHost(driver: RemoteScreenDriver, agentWindow: () => AgentWindow | undefined, keepAwake?: (on: boolean) => void): RemoteScreenHost {
   const watching = new Set<string>();
+  let awake = false;
   return {
     agentWindow: () => {
       const window = agentWindow();
@@ -57,7 +58,6 @@ export function createDesktopRemoteScreenHost(driver: RemoteScreenDriver, agentW
       return { allowed: data.allowed, always: data.always, timedOut: data.timed_out };
     },
     async indicator(key, text) {
-      const before = watching.size > 0;
       // 撤销时即使守护进程没有回应也不再算作在看，免得显示器一直不休眠。
       try {
         const data = indicatorReply.parse(checked(await driver.daemonCommand("remote_indicator", { key, text })));
@@ -65,7 +65,8 @@ export function createDesktopRemoteScreenHost(driver: RemoteScreenDriver, agentW
         return { stopEpoch: data.stop_epoch };
       } finally {
         if (!text) watching.delete(key);
-        if (before !== watching.size > 0) keepAwake?.(watching.size > 0);
+        // 并发的开始与结束会交错：与上次实际设置的状态比较，而不是与调用开始时的快照比较。
+        if (awake !== watching.size > 0) { awake = watching.size > 0; keepAwake?.(awake); }
       }
     },
     async status() {
