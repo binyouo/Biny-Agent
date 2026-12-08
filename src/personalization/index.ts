@@ -23,7 +23,7 @@ const rawMemoryPolicySchema = z.object({
   rewriteModel: z.string().min(1).optional(),
   extractModel: z.string().min(1).optional(),
   embeddingModel: embeddingModelRefSchema.optional(),
-  // 与默认本地嵌入模型（multilingual-e5-small，推荐 0.8）以及 Alma 的默认档位一致；0.1 会把几乎每条记忆都判为命中。
+  // 默认本地嵌入模型 multilingual-e5-small 推荐 0.8；0.1 会把几乎每条记忆都判为命中。
   similarityThreshold: z.number().min(0).max(1).default(0.8),
   maxRecalled: z.number().int().min(1).max(20).default(5),
   sleepEnabled: z.boolean().default(true),
