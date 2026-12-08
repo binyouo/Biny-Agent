@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "build:engine": "node ../node_modules/vite/bin/vite.js build --config engine/vite.config.ts",
-    "project": "npm run build:engine && cd ios && xcodegen generate"
+    "vendor": "node scripts/fetch-vendor.mjs",
+    "project": "npm run build:engine && npm run vendor && cd ios && xcodegen generate"
   }
 }

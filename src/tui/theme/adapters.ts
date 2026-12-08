@@ -1,4 +1,4 @@
-import type { EditorTheme, MarkdownTheme, SelectListTheme, SettingsListTheme } from "@earendil-works/pi-tui";
+import type { EditorTheme, MarkdownTheme, SelectListTheme } from "@earendil-works/pi-tui";
 import { getTheme } from "./theme.js";
 import type { ThemeBg, ThemeColor } from "./tokens.js";
 
@@ -49,15 +49,5 @@ export function editorTheme(): EditorTheme {
   return {
     borderColor: (text) => theme.fg("borderMuted", text),
     selectList: selectListTheme()
-  };
-}
-
-export function settingsListTheme(): SettingsListTheme {
-  return {
-    label: (text, selected) => (selected ? theme.fg("accent", text) : text),
-    value: (text, selected) => (selected ? theme.fg("accent", text) : theme.fg("muted", text)),
-    description: (text) => theme.fg("dim", text),
-    cursor: theme.fg("accent", "→ "),
-    hint: (text) => theme.fg("dim", text)
   };
 }

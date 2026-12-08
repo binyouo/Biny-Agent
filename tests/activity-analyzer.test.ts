@@ -71,6 +71,7 @@ await testExternalModelWithoutExtraConsent();
 await testSweepUsesExternalModel();
 await testSweepPrioritizesNewestPendingSession();
 await testSweepRetriesAfterModelError();
+await testSweepStopsWhileModelServiceIsUnavailable();
 await testSweepCancellationKeepsRemainingSessionsPending();
 await testCancelledAnalysisAndSummaryLeaveNoResult();
   await testAnalysisModelErrorRecordsFailed();
@@ -495,6 +496,24 @@ async function testSweepRetriesAfterModelError(): Promise<void> {
     assert.equal(second.analyzed, 1);
     assert.ok(store.getAnalysis(sessionId), "下一轮 sweep 自然重试成功");
   });
+}
+
+/** 网关 5xx、DNS 失败等服务不可用：本轮立即停下，失败的与其余会话都保持 pending 等退避后重试。 */
+async function testSweepStopsWhileModelServiceIsUnavailable(): Promise<void> {
+  for (const error of [
+    Object.assign(new Error("Bad gateway"), { statusCode: 502 }),
+    new TypeError("fetch failed", { cause: Object.assign(new Error("getaddrinfo ENOTFOUND relay.invalid"), { code: "ENOTFOUND" }) }),
+    Object.assign(new Error("request (9000 tokens) exceeds the available context size (4096 tokens)"), { statusCode: 400 })
+  ]) {
+    await withStore(async (store) => {
+      const ids = [seedEndedSession(store, todayAt(9), todayAt(10), 3), seedEndedSession(store, todayAt(11), todayAt(12), 3), seedEndedSession(store, todayAt(13), todayAt(14), 3)];
+      const { model, calls } = scriptedModel([error, ANALYSIS_JSON, ANALYSIS_JSON]);
+      const result = await analyzePendingActivitySessions(deps(store, model));
+      assert.equal(result.serviceUnavailable, true, error.message);
+      assert.equal(calls(), 1, "服务不可用后不能继续请求剩余会话");
+      assert.deepEqual(store.listSessionsPendingAnalysis().map((session) => session.id).sort(), [...ids].sort());
+    });
+  }
 }
 
 async function testAnalysisModelErrorRecordsFailed(): Promise<void> {

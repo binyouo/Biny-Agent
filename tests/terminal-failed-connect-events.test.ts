@@ -3,7 +3,8 @@ import { registerHooks } from "node:module";
 import { test } from "node:test";
 import type { DesktopTerminalEvent, DesktopTerminalHandle } from "../src/desktop/protocol.js";
 
-test("failed terminal connection retires its event subscription and explicit retry gets a fresh one", async () => {
+test("terminal screens connect on selection, preserve hidden output and retire failed subscriptions", async (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
   const { JSDOM } = await import("jsdom");
   const dom = new JSDOM('<div id="root"></div>', { pretendToBeVisual: true });
   const React = await import("react");
@@ -13,7 +14,10 @@ test("failed terminal connection retires its event subscription and explicit ret
   const requests: { resolve(value: DesktopTerminalHandle): void; reject(reason: Error): void }[] = [];
   const globals = new Map<string, PropertyDescriptor | undefined>();
   Object.assign(dom.window, { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }), biny: {
-    listTerminals: async () => [{ terminalId: "old", slotId: "default" }],
+    listTerminals: async () => [
+      { terminalId: "old", slotId: "default" },
+      { terminalId: "other", slotId: "other" }
+    ],
     createTerminal: () => new Promise<DesktopTerminalHandle>((resolve, reject) => requests.push({ resolve, reject })),
     onTerminalEvent: (listener: (event: DesktopTerminalEvent) => void) => {
       const index = unsubscribes.push(0) - 1;
@@ -57,7 +61,7 @@ test("failed terminal connection retires its event subscription and explicit ret
   let unmounted = false;
   try {
     await React.act(async () => root.render(React.createElement(TerminalView, { projectId: "project" })));
-    assert.equal(requests.length, 1);
+    assert.equal(requests.length, 1, "首开只连接当前终端");
     assert.equal(listeners.size, 1, "subscription precedes handle receipt");
     emit("other", 1, "other output while pending");
     await React.act(async () => requests[0]!.reject(new Error("connect failed")));
@@ -80,17 +84,37 @@ test("failed terminal connection retires its event subscription and explicit ret
     const retiredListener = [...listeners][0]!;
     emit("new", 4, "live");
     assert.deepEqual(writes, ["replay", "new output", "live"]);
+    await React.act(async () => root.render(React.createElement(TerminalView, { projectId: "project", active: false })));
+    emit("new", 5, "hidden ");
+    emit("new", 6, "output");
+    assert.deepEqual(writes, ["replay", "new output", "live"], "隐藏终端合并连续输出");
+    context.mock.timers.tick(100);
+    assert.deepEqual(writes, ["replay", "new output", "live", "hidden output"], "隐藏输出在有界时间内合并写入");
+    emit("new", 7, "before reveal");
+    await React.act(async () => root.render(React.createElement(TerminalView, { projectId: "project" })));
+    assert.deepEqual(writes, ["replay", "new output", "live", "hidden output", "before reveal"], "重新显示时写入完整缓冲");
+    await React.act(async () => document.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="false"]')!.click());
+    assert.equal(requests.length, 3, "未访问的终端在首次选中时连接");
+    await React.act(async () => requests[2]!.resolve({ terminalId: "other", replay: "", sequence: 0 }));
+    emit("new", 8, "before exit");
+    await React.act(() => {
+      for (const listener of listeners) listener({ terminalId: "new", type: "exit", exitCode: 7, sequence: 9 });
+    });
+    const expected = ["replay", "new output", "live", "hidden output", "before reveal", "before exit"];
+    assert.deepEqual(writes, expected, "退出回执之前写入剩余输出");
+    await React.act(async () => document.querySelector<HTMLButtonElement>('[role="tab"][aria-selected="false"]')!.click());
+    assert.match(document.querySelector('[role="alert"]')?.textContent ?? "", /进程已退出（7）/u);
     await React.act(async () => root.render(React.createElement(TerminalView, { key: "replacement", projectId: "replacement" })));
-    assert.equal(requests.length, 3);
+    assert.equal(requests.length, 4);
     assert.equal(listeners.size, 1);
-    assert.deepEqual(unsubscribes, [1, 1, 0]);
-    retiredListener({ terminalId: "new", sequence: 5, type: "data", data: "late callback" });
-    assert.deepEqual(writes, ["replay", "new output", "live"], "already dispatched callbacks cannot write to a retired screen");
+    assert.deepEqual(unsubscribes, [1, 1, 1, 0]);
+    retiredListener({ terminalId: "new", sequence: 10, type: "data", data: "late callback" });
+    assert.deepEqual(writes, expected, "already dispatched callbacks cannot write to a retired screen");
     await React.act(async () => root.unmount()); unmounted = true;
     assert.equal(listeners.size, 0);
-    assert.deepEqual(unsubscribes, [1, 1, 1]);
-    await React.act(async () => requests[2]!.reject(new Error("late rejected connection")));
-    assert.deepEqual(unsubscribes, [1, 1, 1], "late failure must not unsubscribe twice");
+    assert.deepEqual(unsubscribes, [1, 1, 1, 1]);
+    await React.act(async () => requests[3]!.reject(new Error("late rejected connection")));
+    assert.deepEqual(unsubscribes, [1, 1, 1, 1], "late failure must not unsubscribe twice");
   } finally {
     if (!unmounted) await React.act(async () => root.unmount());
     hooks.deregister(); dom.window.close();

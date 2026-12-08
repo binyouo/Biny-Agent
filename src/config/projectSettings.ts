@@ -9,6 +9,7 @@ import {
 import { projectBinyDir, projectSettingsPath } from "./paths.js";
 import { reasoningEffortSchema } from "./schema.js";
 import { withGlobalConfigWriteLock } from "./versioned.js";
+import { isNotFound } from "../utils/fs.js";
 
 const maxConfigFileBytes = 1024 * 1024;
 
@@ -201,8 +202,4 @@ async function assertOptionalSettingsFile(filePath: string): Promise<void> {
   } catch (error) {
     if (!isNotFound(error)) throw error;
   }
-}
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
 }

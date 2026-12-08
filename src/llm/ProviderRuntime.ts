@@ -16,7 +16,7 @@ import { resolveProviderRequestRoute } from "./providerRequest.js";
 import { openAiCodexHeaders, refreshSubscriptionOAuthTokens, SubscriptionOAuthRefreshError } from "./subscriptionAuth.js";
 import { AiRegistry } from "./AiRegistry.js";
 import { modelCatalogCacheKey, readProviderCatalog, type ModelsStore } from "./ModelsStore.js";
-import { createProxyAwareFetch } from "../network/proxyFetch.js";
+import { getSharedProxyAwareFetch } from "../network/proxyFetch.js";
 import {
   listProviderEmbeddingModels,
   ProviderEmbeddingRuntime,
@@ -96,7 +96,7 @@ export class ConfiguredProviderRuntime implements ProviderRuntime {
     private readonly ai: AiRegistry,
     baselineModels: readonly ModelCatalogEntry[] = [],
     private readonly modelsStore?: ModelsStore,
-    private readonly fetcher: typeof globalThis.fetch = createProxyAwareFetch(),
+    private readonly fetcher: typeof globalThis.fetch = getSharedProxyAwareFetch(),
     private readonly credentialPersistence?: ProviderCredentialPersistence
   ) {
     this.definition = providerDefinition(config.type, ai.providers);
@@ -536,7 +536,7 @@ export class ProviderRegistry {
     catalogs: readonly [string, ModelCatalogEntry[]][] = [],
     private readonly ai: AiRegistry = new AiRegistry(),
     modelsStore?: ModelsStore,
-    private readonly fetcher: typeof globalThis.fetch = createProxyAwareFetch(),
+    private readonly fetcher: typeof globalThis.fetch = getSharedProxyAwareFetch(),
     private readonly credentialPersistence?: ProviderCredentialPersistence
   ) {
     for (const [id, provider] of Object.entries(config.providers)) {

@@ -60,7 +60,7 @@ import {
   updateRuntimeInfo
 } from "../src/desktop/renderer/src/app/desktopState.js";
 import { buildSessionTimeline, listChangedFiles, liveTimelineEvents } from "../src/desktop/renderer/src/sessionTimeline.js";
-import { formatContextUsage, formatUsageCost } from "../src/desktop/renderer/src/usagePresentation.js";
+import { formatContextUsage } from "../src/desktop/renderer/src/usagePresentation.js";
 import { reasoningDetailText } from "../src/desktop/renderer/src/reasoningPresentation.js";
 import { projectWebSearchView } from "../src/desktop/renderer/src/webSearchPresentation.js";
 import { catalogForConnection, customCatalogEntry, providerCatalog } from "../src/desktop/renderer/src/providerCatalog.js";
@@ -1377,12 +1377,16 @@ function testWorkspaceFileMarkers(): void {
 }
 
 async function testFilePanelSizing(): Promise<void> {
-  assert.equal(clampFilePanelWidth(650, 1_000), 650);
-  assert.equal(clampFilePanelWidth(650, 700), 380);
-  assert.equal(clampFilePanelWidth(700, 700), 380);
-  assert.equal(clampFilePanelWidth(650, 1_000, 260), 420);
+  // 上限 = 窗口 − 左栏（收起时按 190px 按钮区）− 对话区 360px；没有固定上限，窗口过窄时下限 300px 优先。
+  assert.equal(clampFilePanelWidth(650, 1_000), 450);
+  assert.equal(clampFilePanelWidth(650, 700), 300);
+  assert.equal(clampFilePanelWidth(700, 700), 300);
+  assert.equal(clampFilePanelWidth(650, 1_000, 260), 380);
   assert.equal(clampFilePanelWidth(650, 900, 260), MIN_FILE_PANEL_WIDTH);
   assert.equal(clampFilePanelWidth(650, 700, 260), MIN_FILE_PANEL_WIDTH);
+  assert.equal(clampFilePanelWidth(900, 1_600, 280), 900);
+  assert.equal(clampFilePanelWidth(1_200, 1_600, 280), 960);
+  assert.equal(clampFilePanelWidth(200, 1_600, 280), 300);
 
   const workspaceRoot = await mkdtemp(path.join(os.tmpdir(), "biny-file-panel-"));
   try {
@@ -3828,10 +3832,6 @@ function testLiveRetryReplacesTargetTurn(): void {
 }
 
 function testDesktopUsagePresentation(): void {
-  assert.equal(formatUsageCost({ calls: 1, costUsd: 0.000002, pricingKnown: true }), "$0.000002");
-  assert.equal(formatUsageCost({ calls: 2, costUsd: 0.000002, pricingKnown: false }), "未知");
-  assert.equal(formatUsageCost({ calls: 0, costUsd: undefined, pricingKnown: false }), "—");
-
   const context = formatContextUsage({ usedTokens: 109_000, contextWindow: 1_000_000, source: "provider" });
   assert.equal(context?.percent, 10.9);
   assert.equal(context?.max, "1,000,000");

@@ -1714,16 +1714,6 @@ export class ActivityStore {
     };
   }
 
-  listWorthMemoryAnalyses(limit = 50): ActivitySessionAnalysis[] {
-    const rows = this.requireDatabase().prepare(`
-      SELECT * FROM activity_sessions
-      WHERE input_hash IS NOT NULL AND worth_memory = 1
-      ORDER BY analysis_generated_at ASC, id ASC
-      LIMIT ?
-    `).all(limit) as Array<Record<string, unknown>>;
-    return rows.map(parseAnalysisRow);
-  }
-
   listRecentProjects(sinceIso: string, limit = 20): string[] {
     const rows = this.requireDatabase().prepare(`
       SELECT project, COUNT(*) AS n

@@ -62,9 +62,10 @@ export async function withLocalFileWriteLock<T>(root: string, lockFileName: stri
         await waitForLock(deadline);
       }
     }
+    // 锁标记只在当前进程存活期间存在，并在释放时立即 unlink；写入 OS 页缓存后同机进程立即可见，
+    // 无需额外对临时锁文件执行高耗时的磁盘 fsync。
     await handle.writeFile(`${JSON.stringify({ pid: process.pid, nonce, authority: authority.identity })}\n`, "utf8");
     await handle.chmod(0o600);
-    await handle.sync();
     const identity = await assertLockBinding(lockPath, handle);
     authority.assertBinding();
     try {

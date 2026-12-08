@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 
-test("native pointer projects multiple displays and mirror letterboxing, preserves action identity and respects reduced motion", { skip: process.platform !== "darwin" }, async () => {
+test("native pointer binds to the target window, glides before acting, ripples after dispatch and respects reduced motion", { skip: process.platform !== "darwin" }, async () => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "biny-indicator-"));
   try {
     const source = path.join(directory, "main.swift"), executable = path.join(directory, "test");
@@ -37,6 +37,12 @@ precondition(ActionCursorGeometry.windowVisible(at: CGPoint(x: 100, y: 150), pid
 precondition(!ActionCursorGeometry.windowVisible(at: CGPoint(x: 100, y: 150), pid: 12, windowID: 42, windows: [], ignoringPID: 99))
 precondition(!ActionCursorGeometry.windowVisible(at: CGPoint(x: 100, y: 150), pid: 12, windowID: 42, windows: [window(13, 42)], ignoringPID: 99))
 let display = CGRect(x: 0, y: 0, width: 400, height: 300)
+precondition(ActionCursorGeometry.overlayFrame(window: CGRect(x: 100, y: 50, width: 400, height: 300), desktopTop: 900, margin: 40) == CGRect(x: 60, y: 510, width: 480, height: 380), "the overlay covers the target window plus its margin in AppKit coordinates")
+let overlayWindow = window(99, 90), helperWindow = window(99, 91)
+precondition(ActionCursorGeometry.isDirectlyAbove(overlay: 90, target: 42, windows: [overlayWindow, helperWindow, source, other], ownPID: 99))
+precondition(!ActionCursorGeometry.isDirectlyAbove(overlay: 90, target: 42, windows: [overlayWindow, other, source], ownPID: 99), "another app between the overlay and its target means the pointer would float over it")
+precondition(!ActionCursorGeometry.isDirectlyAbove(overlay: 90, target: 42, windows: [source, overlayWindow], ownPID: 99))
+precondition(!ActionCursorGeometry.isDirectlyAbove(overlay: 90, target: 42, windows: [overlayWindow], ownPID: 99))
 let dockBackdrop = window(55, 71, layer: Int(CGWindowLevelForKey(.dockWindow)))
 precondition(ActionCursorGeometry.windowVisible(at: CGPoint(x: 100, y: 150), pid: 12, windowID: 42, windows: [dockBackdrop, source], ignoringPID: 99, dockPID: 55, displays: [display]), "the system Dock display backdrop must not hide a visible action pointer")
 var dockBar = dockBackdrop
@@ -65,7 +71,13 @@ precondition(cursor.snapshot(pid: 12, windowID: 42, frame: frame) == nil)
 MainActor.assumeIsolated {
     NSApplication.shared.setActivationPolicy(.prohibited)
     let view = ActionIndicatorView(frame: bounds)
-    precondition(ActionIndicatorView.hotspot == CGPoint(x: 13, y: 22), "the character's feet must stay on the actual input point")
+    // 指针采用系统箭头：尺寸和热点跟随系统图像与「指针大小」倍数。
+    let system = NSCursor.arrow
+    let scaled = ActionIndicatorView.makeAppearance(scale: 2)
+    precondition(scaled.size == CGSize(width: system.image.size.width * 2, height: system.image.size.height * 2) && scaled.hotspot == CGPoint(x: system.hotSpot.x * 2, y: system.hotSpot.y * 2), "the system pointer size setting scales the arrow and its hotspot")
+    precondition(scaled.image?.width == Int(system.image.size.width * 4), "the arrow is rendered at 2x for Retina displays")
+    let appearance = ActionIndicatorView.appearance
+    precondition(appearance.scale == ActionIndicatorView.systemCursorScale() && appearance.hotspot == CGPoint(x: system.hotSpot.x * appearance.scale, y: system.hotSpot.y * appearance.scale))
     precondition(view.isFlipped && view.hitTest(CGPoint(x: 100, y: 150)) == nil)
     view.show(at: CGPoint(x: 100, y: 150), action: .click, symbol: nil, eventID: 1, reduceMotion: false)
     precondition(view.cursorLayer.contents != nil && view.cursorLayer.position == CGPoint(x: 100, y: 150))
@@ -77,30 +89,45 @@ MainActor.assumeIsolated {
     precondition(view.pulseLayer.animation(forKey: "click") == nil)
     precondition(view.cursorLayer.animation(forKey: "move") == nil, "repainting the same action must not restart travel")
     view.show(at: CGPoint(x: 200, y: 150), action: .scroll, symbol: "arrow.down", eventID: 2, reduceMotion: false)
-    precondition(view.cursorLayer.animation(forKey: "move") != nil)
-    let travel = view.cursorLayer.animation(forKey: "move") as? CAAnimationGroup
-    let position = travel?.animations?.compactMap { $0 as? CAKeyframeAnimation }.first { $0.keyPath == "position" }
-    precondition((position?.values?.count ?? 0) > 2, "movement needs intermediate hop positions")
-    precondition(position?.values?.compactMap { ($0 as? NSValue)?.pointValue.y }.contains(where: { $0 < 150 }) == true, "the character must lift off between endpoints")
+    let travel = view.cursorLayer.animation(forKey: "move") as? CABasicAnimation
+    precondition(travel?.keyPath == "position" && (travel?.fromValue as? NSValue)?.pointValue == CGPoint(x: 100, y: 150) && (travel?.toValue as? NSValue)?.pointValue == CGPoint(x: 200, y: 150), "the pointer glides straight from the previous point to the new one")
+    func points(_ timing: CAMediaTimingFunction?) -> [Float] {
+        (1...2).flatMap { index -> [Float] in var value: [Float] = [0, 0]; timing?.getControlPoint(at: index, values: &value); return value }
+    }
+    precondition(travel?.timingFunction != nil && points(travel?.timingFunction) == points(CAMediaTimingFunction(name: .easeOut)) && travel!.duration <= ActionIndicatorView.maximumTravel, "the pointer decelerates into the target")
+    precondition(view.badgeLayer.animation(forKey: "move") != nil && view.label == "Biny · 滚动 ↓", "the action label travels with the pointer")
+    precondition(view.pulseLayer.animation(forKey: "click") == nil, "only clicks ripple")
+    precondition(ActionIndicatorView.travelDuration(distance: 0) == 0 && ActionIndicatorView.travelDuration(distance: 10) == 0.12 && ActionIndicatorView.travelDuration(distance: 4000) == ActionIndicatorView.maximumTravel)
+    // 动作执行前先移动和显示标签，派发后才播放落点波纹。
+    let glide = view.prepare(at: CGPoint(x: 300, y: 100), label: "点击", highlight: CGRect(x: 280, y: 90, width: 40, height: 20), eventID: 4, reduceMotion: false)
+    precondition(glide > 0 && glide <= ActionIndicatorView.maximumTravel && view.pulseLayer.animation(forKey: "click") == nil)
+    precondition(view.highlightLayer.opacity == 1 && view.highlightLayer.path?.boundingBox == CGRect(x: 277, y: 87, width: 46, height: 26), "the target control is outlined")
+    view.land(action: .click, reduceMotion: false)
+    precondition(view.pulseLayer.animation(forKey: "click") != nil)
+    precondition(view.prepare(at: CGPoint(x: 300, y: 100), label: "输入", highlight: nil, eventID: 5, reduceMotion: false) == 0 && view.highlightLayer.opacity == 0, "an action at the same point does not move")
+    view.relocate(to: CGPoint(x: 320, y: 120), highlight: nil)
+    precondition(view.cursorLayer.position == CGPoint(x: 320, y: 120) && view.cursorLayer.animation(forKey: "move") == nil, "following a moved window does not replay travel")
+    view.badgeLayer.bounds = CGRect(x: 0, y: 0, width: 60, height: 18)
+    view.relocate(to: CGPoint(x: 380, y: 120), highlight: nil)
+    precondition(view.badgeLayer.position.x < 380, "the label flips left near the overlay edge")
     view.show(at: CGPoint(x: 250, y: 150), action: .click, symbol: nil, eventID: 3, reduceMotion: true)
     precondition(view.cursorLayer.animationKeys() == nil && view.pulseLayer.animationKeys() == nil)
     precondition(view.cursorLayer.opacity == 1 && view.pulseLayer.opacity > 0)
-    precondition(ActionIndicatorView.cursorPayload?["mimeType"] as? String == "image/png")
-    let payload = ActionIndicatorView.cursorPayload!["dataBase64"] as! String
-    let png = Data(base64Encoded: payload)!
-    let frames = CGImageSourceCreateWithData(png as CFData, nil)!
-    precondition(CGImageSourceGetCount(frames) == (NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 1 : 2), "blink frames must respect reduced motion")
-    let bitmap = NSBitmapImageRep(cgImage: CGImageSourceCreateImageAtIndex(frames, 0, nil)!)
-    precondition(bitmap.pixelsWide == 52 && bitmap.pixelsHigh == 52)
-    precondition(bitmap.colorAt(x: 0, y: 0)!.alphaComponent == 0)
-    var orangePixels = 0
-    for y in 0..<bitmap.pixelsHigh {
-        for x in 0..<bitmap.pixelsWide {
-            let color = bitmap.colorAt(x: x, y: y)!
-            if color.alphaComponent > 0.9 && abs(color.redComponent - 217.0/255) < 0.01 && abs(color.greenComponent - 119.0/255) < 0.01 && abs(color.blueComponent - 87.0/255) < 0.01 { orangePixels += 1 }
-        }
-    }
-    precondition(orangePixels > 200, "the payload must contain the warm pixel character")
+    precondition(view.cursorLayer.bounds.size == appearance.size)
+    let image = appearance.feedbackFields["image"] as? [String: String]
+    precondition(image?["mimeType"] == "image/png")
+    let frames = CGImageSourceCreateWithData(Data(base64Encoded: image!["dataBase64"]!)! as CFData, nil)!
+    precondition(CGImageSourceGetCount(frames) == 1, "the pointer is a still arrow without idle animation frames")
+    let unit = ActionIndicatorView.makeAppearance(scale: 1)
+    let bitmap = NSBitmapImageRep(cgImage: unit.image!)
+    precondition(bitmap.pixelsWide == Int(system.image.size.width * 2) && bitmap.pixelsHigh == Int(system.image.size.height * 2))
+    // 2x 位图中的点位：尖端热点为白色描边，尖端左上方透明，箭身内部为强调色 #D97757。
+    let hot = CGPoint(x: system.hotSpot.x * 2, y: system.hotSpot.y * 2)
+    let tip = bitmap.colorAt(x: Int(hot.x), y: Int(hot.y))!, outside = bitmap.colorAt(x: Int(hot.x) - 2, y: Int(hot.y) - 2)!
+    let body = bitmap.colorAt(x: Int(hot.x) + 4, y: Int(hot.y) + 12)!
+    precondition(outside.alphaComponent < 0.1, "nothing is drawn above and left of the tip")
+    precondition(tip.alphaComponent > 0.9 && tip.redComponent > 0.95 && tip.greenComponent > 0.95 && tip.blueComponent > 0.95, "a white outline keeps the arrow visible on dark and accent backgrounds")
+    precondition(body.alphaComponent > 0.99 && abs(body.redComponent - 217.0/255) < 0.02 && abs(body.greenComponent - 119.0/255) < 0.02 && abs(body.blueComponent - 87.0/255) < 0.02, "the arrow is filled with the agent color")
     view.hide()
     precondition(view.cursorLayer.opacity == 0 && view.pulseLayer.opacity == 0)
 }

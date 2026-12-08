@@ -45,13 +45,20 @@ for (const scenario of ["no-text-error", "partial-text-error", "stop", "length"]
     assert.equal(metrics.length, 1, "error plus finish must retain one request record");
     const record = metrics[0]!;
     assert.equal(record.attempts.length, 1);
-    assert.equal(record.finishReason, failure ? "error" : scenario);
-    assert.equal(record.error, undefined, "summary-only repair does not fabricate producer diagnostics");
     assert.equal(record.status, undefined, "HTTP 200 SSE errors are not assigned an invented HTTP failure code");
-    assert.equal(record.usage?.inputTokens, 100);
-    assert.equal(record.usage?.outputTokens, outputTokens);
-    assert.equal(record.usage?.totalTokens, 100 + outputTokens);
-    assert.equal(metrics.reduce((sum, item) => sum + (item.usage?.inputTokens ?? 0), 0), 100,
+    if (failure) {
+      // 流内 error 会在流边界终止本步，之后的 finish 与用量块不再到达，记录只保留服务商原样返回的错误。
+      assert.equal(record.finishReason, undefined);
+      assert.match(record.error ?? "", /Fixture stream unavailable/u);
+      assert.equal(record.usage, undefined);
+    } else {
+      assert.equal(record.finishReason, scenario);
+      assert.equal(record.error, undefined, "summary-only repair does not fabricate producer diagnostics");
+      assert.equal(record.usage?.inputTokens, 100);
+      assert.equal(record.usage?.outputTokens, outputTokens);
+      assert.equal(record.usage?.totalTokens, 100 + outputTokens);
+    }
+    assert.equal(metrics.reduce((sum, item) => sum + (item.usage?.inputTokens ?? 0), 0), failure ? 0 : 100,
       "neither an earlier cumulative snapshot nor a duplicate terminal record is added");
     const before = JSON.stringify(metrics);
     const summary = summarizeModelRequests(metrics);

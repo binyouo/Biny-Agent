@@ -7,6 +7,8 @@ import { withGlobalConfigWriteLock } from "../../config/versioned.js";
 import { TravelStorage, travelHeartbeatPrompt } from "./travel.js";
 import { readDailyMemoryNote, readDailyMemorySection } from "../../activity/dailyNotes.js";
 import { hasReflectionDate, markReflectionDate, readReflectionDiary } from "./reflectionDates.js";
+import { isNotFound } from "../../utils/fs.js";
+export { isHeartbeatQuietOutput } from "./quietReply.js";
 
 export interface HeartbeatSchedule {
   intervalMinutes: number;
@@ -62,11 +64,6 @@ export function heartbeatTaskReviewPrompt(items: readonly HeartbeatTaskReviewIte
     JSON.stringify(records),
     "This check is read-only: do not start, resume, pause, complete, or edit any task or checklist. Report a recent task result only when it is useful to the owner and has not already been reported. If nothing needs attention, reply HEARTBEAT_OK."
   ].join("\n");
-}
-
-export function isHeartbeatQuietOutput(output: string): boolean {
-  const trimmed = output.trim();
-  return /^HEARTBEAT_OK/iu.test(trimmed) || /HEARTBEAT_OK$/iu.test(trimmed);
 }
 
 const defaultTimers: NonNullable<HeartbeatSchedulerOptions["timers"]> = {
@@ -150,6 +147,9 @@ export class HeartbeatScheduler {
   private inFlight = false;
   private lastHeartbeatAt?: string;
   private lastError?: string;
+  /** 连续失败后按 2、4 倍间隔退避（默认 30 分钟间隔即 60、120 分钟），成功后恢复。 */
+  private consecutiveFailures = 0;
+  private retryAt = 0;
 
   constructor(options: HeartbeatSchedulerOptions) {
     this.schedule = options.schedule ?? defaultHeartbeatSchedule;
@@ -192,8 +192,10 @@ export class HeartbeatScheduler {
   private async tick(force = false): Promise<boolean> {
     if (this.inFlight) return false;
     if (!force && !isActiveHour(this.schedule, this.now())) return false;
+    if (!force && this.now().getTime() < this.retryAt) return false;
     this.inFlight = true;
     this.lastError = undefined;
+    const startedAt = this.now().getTime();
     try {
       const now = this.now();
       const content = await this.fileStore.read();
@@ -223,9 +225,17 @@ export class HeartbeatScheduler {
         }
       }
       this.lastHeartbeatAt = this.now().toISOString();
+      this.consecutiveFailures = 0;
+      this.retryAt = 0;
       return true;
     } catch (error) {
-      if (!this.abort.signal.aborted) this.lastError = errorMessage(error);
+      if (!this.abort.signal.aborted) {
+        this.lastError = errorMessage(error);
+        this.consecutiveFailures += 1;
+        // 从本轮开始时刻计，减半个间隔吸收定时器抖动，让退避后的那一拍按时执行。
+        const intervalMs = this.schedule.intervalMinutes * 60_000;
+        this.retryAt = startedAt + intervalMs * Math.min(2 ** this.consecutiveFailures, 4) - intervalMs / 2;
+      }
       return false;
     } finally {
       this.inFlight = false;
@@ -371,11 +381,6 @@ function defaultHeartbeatDocument(): string {
     ""
   ].join("\n");
 }
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
-}
-
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

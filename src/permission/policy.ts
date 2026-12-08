@@ -5,19 +5,6 @@ import { preparedFileChange, type PreparedFileChange } from "../tools/file/fileC
 import { isProtectedCredentialPath } from "../utils/secrets.js";
 import path from "node:path";
 
-export type ToolName =
-  | "Read"
-  | "Write"
-  | "Edit"
-  | "Glob"
-  | "Grep"
-  | "Bash"
-  | "ProcessStatus"
-  | "KillShell"
-  | "WebSearch"
-  | "WebFetch"
-  | "TodoWrite";
-
 export interface AnalyzePermissionInput {
   toolName: string;
   args: unknown;
@@ -33,7 +20,10 @@ export function analyzePermissionRequest(input: AnalyzePermissionInput): Permiss
   if (fileChange?.server) {
     return {
       ...base(input), actionType: fileChange.operation === "delete" ? "delete" : "write",
-      riskLevel: "high", reason: `Remote file ${fileChange.operation} on ${fileChange.server}: ${fileChange.path}${fileChange.destinationPath ? ` -> ${fileChange.destinationPath}` : ""}`
+      riskLevel: "high", reason: `Remote file ${fileChange.operation} on ${fileChange.server}: ${fileChange.path}${fileChange.destinationPath ? ` -> ${fileChange.destinationPath}` : ""}`,
+      // 远端路径同样是项目相对路径，项目的拒绝路径规则照样适用。
+      targetPath: normalizePermissionPath(fileChange.path) || undefined,
+      secondaryTargetPath: fileChange.destinationPath ? normalizePermissionPath(fileChange.destinationPath) || undefined : undefined
     };
   }
 

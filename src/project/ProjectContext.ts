@@ -71,15 +71,19 @@ export function formatProjectContext(context: ProjectContext): string {
 }
 
 async function detectPackageManager(workspaceRoot: string, ignore: string[], signal?: AbortSignal): Promise<string> {
+  // 通过 lockfile 并行探测包管理器，结果仍按 pnpm > yarn > npm > bun 优先级选取。
   signal?.throwIfAborted();
-  if (await hasWorkspaceFile(workspaceRoot, "pnpm-lock.yaml", ignore)) return "pnpm";
+  const [hasPnpm, hasYarn, hasNpm, hasBun] = await Promise.all([
+    hasWorkspaceFile(workspaceRoot, "pnpm-lock.yaml", ignore),
+    hasWorkspaceFile(workspaceRoot, "yarn.lock", ignore),
+    hasWorkspaceFile(workspaceRoot, "package-lock.json", ignore),
+    hasWorkspaceFile(workspaceRoot, "bun.lockb", ignore)
+  ]);
   signal?.throwIfAborted();
-  if (await hasWorkspaceFile(workspaceRoot, "yarn.lock", ignore)) return "yarn";
-  signal?.throwIfAborted();
-  if (await hasWorkspaceFile(workspaceRoot, "package-lock.json", ignore)) return "npm";
-  signal?.throwIfAborted();
-  if (await hasWorkspaceFile(workspaceRoot, "bun.lockb", ignore)) return "bun";
-  signal?.throwIfAborted();
+  if (hasPnpm) return "pnpm";
+  if (hasYarn) return "yarn";
+  if (hasNpm) return "npm";
+  if (hasBun) return "bun";
   return "unknown";
 }
 

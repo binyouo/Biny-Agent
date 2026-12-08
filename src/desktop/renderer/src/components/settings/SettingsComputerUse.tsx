@@ -150,7 +150,7 @@ export function SettingsComputerUse({ active = true }: { active?: boolean }): Re
         </div>
         <div className="cu-toggles">
           <div className="cu-toggle"><Icon name="lock" size={14} /><SettingsSwitch label="严格应用审批" checked={diagnostic?.strictApproval ?? false} disabled={unavailable || !diagnostic} detail="仅允许已批准的应用；关闭时首次使用自动授权。" onChange={value => void perform(() => readDiagnostic(() => api.strict(value)))} /></div>
-          <div className="cu-toggle"><Icon name="shield" size={14} /><SettingsSwitch label="记录操作日志" checked={status?.actionLogging ?? false} disabled={unavailable || !status} detail="本地记录动作与结果，不保存输入或截图。" onChange={value => void perform(() => updateStatus(() => api.logging(value)), false)} /></div>
+          <div className="cu-toggle"><Icon name="shield" size={14} /><SettingsSwitch label="记录操作日志" checked={status?.actionLogging ?? false} disabled={unavailable || !status} detail="本地记录动作、参数与结果；输入的文字只记长度，不保存截图。" onChange={value => void perform(() => updateStatus(() => api.logging(value)), false)} /></div>
           <div className="cu-toggle"><Icon name="eye" size={14} /><SettingsSwitch label="画中画" checked={status?.preview ?? false} disabled={unavailable || !status} detail="操控时在桌面与全屏空间悬浮显示，空闲自动收起；显示期间暂停活动截图。" onChange={value => void perform(() => updateStatus(() => api.preview(value)), false)} /></div>
         </div>
       </div>

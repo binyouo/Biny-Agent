@@ -1,11 +1,12 @@
 import { randomBytes } from "node:crypto";
-import { constants, promises as fs, type Stats } from "node:fs";
+import { constants, promises as fs, type BigIntStats, type Stats } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { configSchema, defaultConfig, type AgentConfig } from "./schema.js";
 import { assertTestStatePathIsolated, globalConfigDir } from "./paths.js";
 import { loadProjectSettings, type ProjectSettings } from "./projectSettings.js";
 import { trustedProjectSettings } from "./projectTrust.js";
+import { isAlreadyExists, isNotFound, isSymbolicLinkError, noFollowFlag } from "../utils/fs.js";
 
 export const CONFIG_FILE = "config.json";
 export const maxConfigFileBytes = 1024 * 1024;
@@ -21,17 +22,41 @@ export interface ConfigPathOptions {
   globalDir?: string;
 }
 
+let parsedDefaultConfigCache: AgentConfig | undefined;
+function cloneDefaultConfig(): AgentConfig {
+  parsedDefaultConfigCache ??= configSchema.parse(defaultConfig);
+  return structuredClone(parsedDefaultConfigCache);
+}
+
+interface ParsedConfigCacheEntry {
+  dev: bigint;
+  ino: bigint;
+  size: bigint;
+  mtimeNs: bigint;
+  ctimeNs: bigint;
+  config: AgentConfig;
+}
+
+const parsedConfigCache = new Map<string, ParsedConfigCacheEntry>();
+const maxParsedConfigCacheEntries = 32;
+
 export async function loadConfig(workspaceRoot: string, options: ConfigPathOptions = {}): Promise<AgentConfig> {
-  const globalConfig = await loadGlobalConfig(options);
-  return applyProjectSettings(globalConfig, await loadEffectiveProjectSettings(workspaceRoot, options));
+  const [globalConfig, projectSettings] = await Promise.all([
+    loadGlobalConfig(options),
+    loadEffectiveProjectSettings(workspaceRoot, options)
+  ]);
+  if (Object.keys(projectSettings).length === 0) return globalConfig;
+  return applyProjectSettings(globalConfig, projectSettings);
 }
 
 export async function loadEffectiveProjectSettings(workspaceRoot: string, options: ConfigPathOptions = {}): Promise<ProjectSettings> {
   const projectSettings = await loadProjectSettings(workspaceRoot);
+  if (Object.keys(projectSettings).length === 0) return projectSettings;
   return (await trustedProjectSettings(workspaceRoot, projectSettings, options.globalDir ?? globalConfigDir())).settings;
 }
 
 export function applyProjectSettings(globalConfig: AgentConfig, projectSettings: ProjectSettings): AgentConfig {
+  if (Object.keys(projectSettings).length === 0) return structuredClone(globalConfig);
   if (projectSettings.defaultModel && !globalConfig.models[projectSettings.defaultModel]) {
     throw new Error(
       `Project defaultModel "${projectSettings.defaultModel}" is not configured in global ${CONFIG_FILE}.`
@@ -44,7 +69,7 @@ export async function loadGlobalConfig(options: ConfigPathOptions = {}): Promise
   try {
     return await loadConfigFile(options.globalDir ?? globalConfigDir());
   } catch (error) {
-    if (isNotFound(error)) return configSchema.parse(defaultConfig);
+    if (isNotFound(error)) return cloneDefaultConfig();
     throw error;
   }
 }
@@ -54,17 +79,44 @@ export async function loadConfigFile(root: string): Promise<AgentConfig> {
   try {
     location = await resolveConfigLocation(root);
   } catch (error) {
-    if (isNotFound(error)) return configSchema.parse(defaultConfig);
+    if (isNotFound(error)) return cloneDefaultConfig();
     throw error;
   }
   let handle: FileHandle | undefined;
   try {
-    handle = await openExistingConfig(location);
-    await tightenConfigMode(handle);
+    const opened = await openExistingConfigWithStat(location);
+    handle = opened.handle;
+    let stat = opened.stat;
+    if ((stat.mode & 0o777n) !== 0o600n) {
+      await handle.chmod(0o600);
+      stat = await handle.stat({ bigint: true });
+    }
+    const cached = parsedConfigCache.get(location.filePath);
+    if (
+      cached
+      && cached.dev === stat.dev
+      && cached.ino === stat.ino
+      && cached.size === stat.size
+      && cached.mtimeNs === stat.mtimeNs
+      && cached.ctimeNs === stat.ctimeNs
+    ) {
+      return structuredClone(cached.config);
+    }
     const raw = await readBoundedConfig(location, handle);
-    return configSchema.parse(JSON.parse(raw));
+    const parsed = configSchema.parse(JSON.parse(raw));
+    const afterStat = await handle.stat({ bigint: true });
+    if (parsedConfigCache.size >= maxParsedConfigCacheEntries) parsedConfigCache.clear();
+    parsedConfigCache.set(location.filePath, {
+      dev: afterStat.dev,
+      ino: afterStat.ino,
+      size: afterStat.size,
+      mtimeNs: afterStat.mtimeNs,
+      ctimeNs: afterStat.ctimeNs,
+      config: structuredClone(parsed)
+    });
+    return parsed;
   } catch (error) {
-    if (isNotFound(error)) return configSchema.parse(defaultConfig);
+    if (isNotFound(error)) return cloneDefaultConfig();
     throw new Error(`Failed to load ${CONFIG_FILE}: ${error instanceof Error ? error.message : String(error)}`);
   } finally {
     await handle?.close();
@@ -111,6 +163,7 @@ async function writeConfigDocumentFile(root: string, settings: AgentConfig): Pro
     await assertConfigRoot(location);
     await validateOptionalExistingConfig(location, false);
     await fs.rename(temporaryPath, location.filePath);
+    parsedConfigCache.delete(location.filePath);
     await assertConfigBinding(location, handle);
     await tightenConfigMode(handle);
     await handle.sync();
@@ -169,6 +222,10 @@ async function resolveConfigLocation(workspaceRoot: string): Promise<ConfigLocat
 }
 
 async function openExistingConfig(location: ConfigLocation): Promise<FileHandle> {
+  return (await openExistingConfigWithStat(location)).handle;
+}
+
+async function openExistingConfigWithStat(location: ConfigLocation): Promise<{ handle: FileHandle; stat: BigIntStats }> {
   await assertConfigRoot(location);
   await assertSafeConfigLeaf(location.filePath);
   let handle: FileHandle;
@@ -180,7 +237,8 @@ async function openExistingConfig(location: ConfigLocation): Promise<FileHandle>
   }
   try {
     await assertConfigBinding(location, handle);
-    return handle;
+    const stat = await handle.stat({ bigint: true });
+    return { handle, stat };
   } catch (error) {
     await handle.close();
     throw error;
@@ -309,27 +367,9 @@ async function removeBoundTemporaryConfig(
 function writeNewFlags(): number {
   return constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | noFollowFlag();
 }
-
-function noFollowFlag(): number {
-  return typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0;
-}
-
 function unsafeConfigError(): Error {
   return new Error(`${CONFIG_FILE} must be a single-link regular file, not a symbolic link or hardlink.`);
 }
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
-}
-
-function isAlreadyExists(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "EEXIST";
-}
-
-function isSymbolicLinkError(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && (error.code === "ELOOP" || error.code === "EMLINK");
-}
-
 async function ensureConfigDirectory(root: string): Promise<void> {
   assertTestStatePathIsolated(root);
   try {

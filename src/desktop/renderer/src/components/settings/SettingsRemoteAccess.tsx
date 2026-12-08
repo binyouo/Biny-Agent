@@ -4,6 +4,7 @@ import type { RemoteAccessStatus } from "../../../../../remote/access.js";
 import { Icon } from "../Icon.js";
 import { lastSeenLabel } from "./remoteAccessFormat.js";
 import { SettingsRemoteClient } from "./SettingsRemoteClient.js";
+import { SettingsRemoteHosts } from "./SettingsRemoteHosts.js";
 import { SettingsSegmentedControl } from "./SettingsSegmentedControl.js";
 import { SettingsSwitch } from "./SettingsSwitch.js";
 import "./remote-access.css";
@@ -162,7 +163,7 @@ export function SettingsRemoteAccess({ active }: { active: boolean }): React.JSX
             </select>
           </label>
           <button type="button" className="icon-button" aria-label={`移除 ${device.name}`} title="移除设备" disabled={busy}
-            onClick={() => { if (window.confirm(`移除「${device.name}」？它会立即断开，之后无法用当前配对码重新连接；其他设备不受影响。`)) void perform(() => window.biny.remoteAccessRemoveDevice(device.id)); }}><Icon name="trash" size={14} /></button>
+            onClick={() => { if (window.confirm(`移除「${device.name}」？配对码会随之更换，所有设备立即断开；其他设备需要用新的配对链接重新连接。`)) void perform(() => window.biny.remoteAccessRemoveDevice(device.id)); }}><Icon name="trash" size={14} /></button>
         </li>)}</ul> : null}
         <div className="remote-access-qr-frame">
           {pairingUrl && qr?.link === pairingUrl ? <img className={`remote-access-qr${secretVisible ? "" : " is-masked"}`} src={qr.image} alt="Biny 手机配对二维码" onClick={() => setSecretVisible(value => !value)} title={secretVisible ? "点击遮蔽二维码" : "点击显示二维码"} />
@@ -187,5 +188,6 @@ export function SettingsRemoteAccess({ active }: { active: boolean }): React.JSX
       </div>
     </section> : null}
     <SettingsRemoteClient active={active} />
+    <SettingsRemoteHosts active={active} />
   </div>;
 }

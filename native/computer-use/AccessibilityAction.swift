@@ -99,17 +99,18 @@ func performAccessibilityActions(_ actions: [String], perform: (String) throws -
     return .unsupported
 }
 
+/// 按控件点击：`auto` 先执行控件的无障碍动作，控件明确不支持时才按其位置投递物理点击；
+/// 无障碍动作结果未知时直接报告，不改用物理事件重放。双击、非左键和显式 `physical` 只能用物理事件。
 func performElementClick(strategy: String, requiresPhysical: Bool,
                          physical: () async throws -> Bool,
                          accessibility: () throws -> AccessibilityActionResult) async throws -> String {
     if strategy == "ax" && requiresPhysical {
         throw NSError(domain: "click", code: 65, userInfo: [NSLocalizedDescriptionKey: "ax_cannot_express_this_click: AX 只有单次左键动作，双击或其它按键请用 strategy=physical"])
     }
-    if strategy == "physical" || strategy == "auto" {
+    if strategy == "physical" || requiresPhysical {
+        // false 仅表示没有可用位置且尚未派发；派发错误直接抛出。
         if try await physical() { return "physical" }
-        if strategy == "physical" || requiresPhysical {
-            throw NSError(domain: "click", code: 66, userInfo: [NSLocalizedDescriptionKey: "element_has_no_frame: 元素没有坐标，做不了物理点击"])
-        }
+        throw NSError(domain: "click", code: 66, userInfo: [NSLocalizedDescriptionKey: "element_has_no_frame: 元素没有坐标，做不了物理点击"])
     }
     switch try accessibility() {
     case .success: return "ax"
@@ -117,6 +118,7 @@ func performElementClick(strategy: String, requiresPhysical: Bool,
         if strategy == "ax" {
             throw NSError(domain: "click", code: 67, userInfo: [NSLocalizedDescriptionKey: "click_action_unsupported: 这个控件不支持 AX 点击动作"])
         }
+        if try await physical() { return "physical" }
         throw NSError(domain: "click", code: 66, userInfo: [NSLocalizedDescriptionKey: "click_action_unavailable: 控件不支持 AX 点击且没有可点击位置"])
     case .unknown(let code):
         throw NSError(domain: "click", code: 65, userInfo: [NSLocalizedDescriptionKey: "click_action_outcome_unknown: AX 点击结果未知 (\(code))，不要重试；先观察目标"])

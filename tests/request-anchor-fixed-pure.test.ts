@@ -24,7 +24,8 @@ function guard(nodes: readonly ts.Node[], source: ts.SourceFile): void {
     "createHash", "createHash(\"sha256\").update", "createHash(\"sha256\").update(JSON.stringify(value)).digest",
     "JSON.stringify", "hash", "requestFingerprintHash", "fixedRequestFingerprint", "requestFingerprints",
     "context.tools.map", "context.messages.map", "anchor.messageFingerprints.some", "context.messages.slice",
-    "projectMessageSentAt", "estimateMessageTokens", "messages.reduce", "messageTokenCost", "estimateTokens", "Math.ceil", "Buffer.byteLength"
+    "projectMessageSentAt", "estimateMessageTokens", "messages.reduce", "messageTokenCost", "estimateTokens", "Math.ceil", "Buffer.byteLength",
+    "messageTokenCostCache.get", "messageTokenCostCache.set"
   ]);
   const visit = (node: ts.Node): void => {
     assert.ok(!ts.isImportDeclaration(node) && !ts.isImportEqualsDeclaration(node) && !ts.isNewExpression(node)
@@ -73,7 +74,8 @@ function fixture(code = selectedProgram) {
     projectMessageSentAt,
     createHash: (algorithm: string) => { assert.equal(algorithm, "sha256"); counts.hashes++; return createHash(algorithm); },
     JSON: Object.freeze({ stringify: (value: unknown) => { counts.json++; return JSON.stringify(value); } }),
-    Buffer: Object.freeze({ byteLength: (value: string, encoding: BufferEncoding) => Buffer.byteLength(value, encoding) })
+    Buffer: Object.freeze({ byteLength: (value: string, encoding: BufferEncoding) => Buffer.byteLength(value, encoding) }),
+    messageTokenCostCache: new WeakMap()
   }, { timeout: 1_000, contextCodeGeneration: { strings: false, wasm: false } }) as Api;
   return { api, counts, reset: () => { counts.hashes = 0; counts.json = 0; } };
 }
@@ -166,7 +168,8 @@ test("matching requests still hash every message once without a duplicate fixed 
     { role: "user", content: [{ type: "image", data: "inert-data", mimeType: "image/png" }, { type: "audio", data: "inert", mimeType: "audio/wav" }] }
   ];
   const next = { ...original, messages: [...original.messages, ...tail] };
-  const expected = 100 + f.api.estimateMessageTokens(tail);
+  // 用独立 fixture 计算预期，避免预先填充被测 fixture 的 token 估算缓存。
+  const expected = 100 + fixture().api.estimateMessageTokens(tail);
   check(f, a, model, next, expected);
   assert.equal(f.counts.hashes, next.messages.length + 1, "matching path retains original whole map");
   assert.equal(f.counts.json, next.messages.length + 2, "one extra JSON operation comes only from the real tail tool-call estimator");

@@ -8,6 +8,7 @@ import { collectProjectContext } from "../../project/ProjectContext.js";
 import { resolveWorkspaceDirectory, resolveWorkspacePath, toWorkspaceRelative } from "../../workspace/resolvePath.js";
 import { scanWorkspaceFiles } from "../../workspace/scanner.js";
 import type { LoadedInstruction, ProjectSnapshot, RecentWorkspaceActivity, RepoMapEntry, RepoMapRole, WorkspaceTurnData } from "./types.js";
+import { isNotFound } from "../../utils/fs.js";
 
 const instructionFileNames = ["AGENTS.override.md", "AGENTS.md"];
 const codeExtensions = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".json", ".md"]);
@@ -38,6 +39,7 @@ export class WorkspaceContext {
   private snapshotDirty = true;
   private repoEntries: RepoMapEntry[] = [];
   private repoEntryCache = new Map<string, { fingerprint: string; entry: RepoMapEntry }>();
+  private instructionFileCache = new Map<string, { fingerprint: string; content: string }>();
   private repoMapRefreshedAt: string | undefined;
   private repoMapDirty = true;
   private initialized = false;
@@ -209,18 +211,27 @@ export class WorkspaceContext {
     const filePath = this.globalInstructionFile;
     if (!filePath) return;
     signal?.throwIfAborted();
+    let fingerprint: string;
     try {
       const stat = await fs.lstat(filePath);
       if (stat.isSymbolicLink() || !stat.isFile()) return;
+      fingerprint = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
     } catch {
       return;
     }
     let content: string;
-    try {
-      content = await fs.readFile(filePath, { encoding: "utf8", signal });
-    } catch {
-      signal?.throwIfAborted();
-      return;
+    const cached = this.instructionFileCache.get(filePath);
+    if (cached?.fingerprint === fingerprint) {
+      content = cached.content;
+    } else {
+      try {
+        content = await fs.readFile(filePath, { encoding: "utf8", signal });
+        this.instructionFileCache.set(filePath, { fingerprint, content });
+      } catch {
+        // 全局指令是辅助上下文；不可读时跳过，取消信号仍需正常传播。
+        signal?.throwIfAborted();
+        return;
+      }
     }
     signal?.throwIfAborted();
     const selectedContent = truncateUtf8(content, this.instructionMaxBytes - this.instructionBytes);
@@ -247,7 +258,15 @@ export class WorkspaceContext {
 
     let content: string;
     try {
-      content = await fs.readFile(filePath, { encoding: "utf8", signal });
+      const stat = await fs.stat(filePath);
+      const fingerprint = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+      const cached = this.instructionFileCache.get(filePath);
+      if (cached?.fingerprint === fingerprint) {
+        content = cached.content;
+      } else {
+        content = await fs.readFile(filePath, { encoding: "utf8", signal });
+        this.instructionFileCache.set(filePath, { fingerprint, content });
+      }
     } catch {
       signal?.throwIfAborted();
       this.visitedInstructionDirectories.add(canonicalDirectory);
@@ -503,8 +522,4 @@ function addUnique(values: string[], value: string, limit: number): void {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
 }

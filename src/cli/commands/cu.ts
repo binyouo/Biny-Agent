@@ -4,8 +4,8 @@ import { open, rename, unlink } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import type { Command } from "commander";
-import { NativeProcessDriver } from "../../computer/nativeDriver.js";
-import { renderElementTree, type ElementLike } from "../../computer/elementTree.js";
+import type { NativeProcessDriver } from "../../computer/nativeDriver.js";
+import type { ElementLike } from "../../computer/elementTree.js";
 
 export function registerCuCommands(program: Command): void {
 const withCursorFlag = (options: Record<string, unknown>): Record<string, unknown> =>
@@ -17,6 +17,7 @@ const withPid = (options: { pid?: string }): Record<string, unknown> =>
 const cu = program.command("cu").description("Drive the Mac from the terminal (same daemon the agent uses)");
 
   const withDriver = async <T>(work: (driver: NativeProcessDriver) => Promise<T>): Promise<T> => {
+    const { NativeProcessDriver } = await import("../../computer/nativeDriver.js");
     const driver = new NativeProcessDriver(() => undefined);
     try {
       return await work(driver);
@@ -142,6 +143,7 @@ command.action(async (value: string, options: { window?: string; out?: string; s
           await rename(temporary, screenshot);
         } finally { await unlink(temporary).catch(error => { if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error; }); }
       }
+      const { renderElementTree } = await import("../../computer/elementTree.js");
       const tree = renderElementTree(data.elements);
       if (options.json) return print({ ...data, window_id: windowId, screenshot, tree }, true);
       const header = [

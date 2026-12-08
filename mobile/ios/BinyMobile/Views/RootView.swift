@@ -3,23 +3,25 @@ import SwiftUI
 struct RootView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
+    @Namespace private var chatZoom
 
     var body: some View {
         @Bindable var app = app
         ZStack {
-            EngineHostView(webView: app.engine.webView)
-                .frame(width: 1, height: 1)
-                .opacity(0.01)
-                .allowsHitTesting(false)
-                .accessibilityHidden(true)
+            if let engine = app.loadedEngine {
+                EngineHostView(webView: engine.webView)
+                    .frame(width: 1, height: 1)
+                    .opacity(0.01)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            }
             if app.hasHost {
                 NavigationStack(path: $app.path) {
                     HomeView()
                         .navigationDestination(for: Route.self) { route in
                             switch route {
-                            case .sessions: SessionsView()
-                            case .project(let project): ProjectSessionsView(project: project)
-                            case .chat(let chat): ChatView(route: chat, app: app)
+                            case .sessions: SessionsView(chatZoom: chatZoom)
+                            case .chat(let chat): ChatView(route: chat, app: app).chatZoomDestination(chat, in: chatZoom)
                             }
                         }
                 }
@@ -35,7 +37,9 @@ struct RootView: View {
             Task { await app.connect(url.absoluteString) }
         }
         .onChange(of: scenePhase) { _, phase in
-            if phase == .active { app.resumeIfNeeded() }
+            app.foreground = phase == .active
+            if phase == .active { app.notifier.endBackground(); app.resumeIfNeeded() }
+            if phase == .background { app.notifier.enterBackground() }
         }
     }
 }
@@ -77,20 +81,17 @@ struct ConnectionPill: View {
                     if spinning {
                         ProgressView().controlSize(.small).tint(Palette.secondary)
                     } else {
-                        Image(systemName: "wifi.slash").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.amber)
+                        Image(systemName: "wifi.slash").font(.footnote.weight(.semibold)).foregroundStyle(Palette.amber)
                     }
                     Text(title).fontWeight(.medium).foregroundStyle(Palette.text)
                     Text("·").foregroundStyle(Palette.tertiary)
                     Text(detail).foregroundStyle(Palette.secondary).lineLimit(1)
                 }
-                .font(.system(size: 15))
+                .font(.subheadline)
                 .padding(.horizontal, 14)
                 .frame(height: 32)
-                .background(Capsule().fill(Palette.control))
-                .overlay(Capsule().strokeBorder(Palette.controlBorder, lineWidth: 0.75))
-                .shadow(color: .black.opacity(0.35), radius: 10, y: 6)
             }
-            .buttonStyle(.plain)
+            .buttonStyle(GlassButtonStyle(shape: Capsule()))
             .allowsHitTesting(app.phase != .connecting)
             .accessibilityLabel("\(title)，\(detail)")
             .accessibilityHint("未完成的操作不会自动重发。")

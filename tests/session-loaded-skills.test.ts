@@ -32,7 +32,14 @@ function selectMemo(source: string): string {
   assert.equal(initializer.arguments.length, 2);
   const [callback, dependencies] = initializer.arguments;
   assert.ok(callback && ts.isArrowFunction(callback) && callback.parameters.length === 0);
-  assert.equal(compact(dependencies?.getText(file) ?? ""), "[turns,skillLabels]");
+  assert.equal(compact(dependencies?.getText(file) ?? ""), "[loadedSkills,skillLabels]");
+  // loadedSkills 必须来自同一组件里对 turns 的检查器投影。
+  const projections = root.body.statements.filter(ts.isVariableStatement)
+    .flatMap(statement => [...statement.declarationList.declarations])
+    .filter(declaration => ts.isObjectBindingPattern(declaration.name)
+      && declaration.name.elements.some(element => element.name.getText(file) === "loadedSkills"));
+  assert.equal(projections.length, 1);
+  assert.equal(compact(projections[0]?.initializer?.getText(file) ?? ""), "projectInspectorSession(turns)");
   checkCalls(callback, file, ["skillActivities", "loaded.add", "turns.flatMap",
     "turns.flatMap((turn) => skillActivities(turn.skills, undefined, [], skillLabels)).map",
     "new Map(turns.flatMap((turn) => skillActivities(turn.skills, undefined, [], skillLabels)).map((skill) => [skill.name, skill])).values"], ["Map", "Set"]);
@@ -47,10 +54,14 @@ assert.ok(formatter);
 checkCalls(formatter, skillFile, ["labels?.get", "/^[a-f\\d]{32}$/iu.test", "value.includes", "value.slice", "value.lastIndexOf",
   '(value.includes(":") ? value.slice(value.lastIndexOf(":") + 1) : value).trim', "nameFor", "activities.set", "activities.values", "activities.has", "Array.isArray"], ["Map"]);
 const formatterSource = formatter.getText(skillFile).replace(/^export /u, "");
+const projectionFile = ts.createSourceFile("inspectorSessionProjection.ts", readFileSync("src/desktop/renderer/src/app/inspectorSessionProjection.ts", "utf8"), ts.ScriptTarget.ES2022, true);
+const projectors = projectionFile.statements.filter(ts.isFunctionDeclaration).filter(node => node.name?.text === "createInspectorSessionProjector");
+assert.equal(projectors.length, 1);
+const projectorSource = projectors[0]!.getText(projectionFile).replace(/^export /u, "");
 interface Turn { skills: string[]; capabilitySelection?: { skills: string[] }; tools: Array<{ status: string }> }
 interface Observation { result: Array<{ name: string; status: string }>; formatterCalls: number; maps: number; labelGets: number }
 function evaluate(callback: string, turns: Turn[], labels: Array<[string, string]> = []): Observation {
-  const selected = ts.transpileModule(`${formatterSource}\nconst derive = ${callback};`, {
+  const selected = ts.transpileModule(`${formatterSource}\n${projectorSource}\nconst derive = ${callback};`, {
     reportDiagnostics: true, compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None }
   });
   assert.equal(selected.diagnostics?.length ?? 0, 0);
@@ -67,12 +78,14 @@ function evaluate(callback: string, turns: Turn[], labels: Array<[string, string
     }
     freeze(turns); Object.freeze(skillLabels);
     const before = JSON.stringify([turns, [...skillLabels]]);
+    const collectSessionChanges = () => [];
     const NativeMap = Map, nativeGet = Map.prototype.get;
     let formatterCalls = 0, maps = 0, labelGets = 0;
     let result;
     ${selected.outputText}
     const actualFormatter = skillActivities;
     skillActivities = (...args) => { formatterCalls++; return actualFormatter(...args); };
+    const { loadedSkills } = createInspectorSessionProjector()(turns);
     try {
       Map = new Proxy(NativeMap, { construct(target, args) { maps++; return Reflect.construct(target, args); } });
       NativeMap.prototype.get = function (...args) {

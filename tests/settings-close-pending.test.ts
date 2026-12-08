@@ -36,6 +36,7 @@ async function fixture(withProject: boolean) {
     confirm: (message: string) => { confirmations.push(message); return false; },
     matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }),
     biny: {
+      personalSettings: async () => ({ checkIn: false, reportResults: true, permissions: { web: "allow", browser: "allow", files: "allow", send: "ask", spend: "ask" } }),
       quickChatSettings: async () => ({ autoHideOnBlur: true, injectScreenContext: false, clickThrough: false }),
       settingsSnapshot: async () => base, activitySettings: async () => ({ activity: base.activity }),
       previewAppearance: async () => {}, updateSettingsDraftState: async () => {}, releaseSettingsCredentials: async () => {},

@@ -18,8 +18,9 @@ test("default computer enablement survives config reload without starting native
   };
   try {
     const config = configSchema.parse(defaultConfig);
-    assert.deepEqual(config.computer, { enabled: true, previewEnabled: true, actionLogging: false, strictApproval: false, apps: [] });
+    assert.deepEqual(config.computer, { enabled: true, previewEnabled: true, actionLogging: true, strictApproval: false, apps: [] });
     assert.throws(() => configSchema.parse({ ...config, computer: { enabled: "yes" } }));
+    assert.deepEqual(configSchema.parse({ ...config, computer: { ...config.computer, allowActivation: true, shareMode: "window" } }).computer, config.computer, "旧开发构建写入的已移除设置不阻断配置读取");
     const store = createFileConfigStore(root, { globalDir: root, credentialStore });
     await updateConfig(store, undefined, current => current);
     const restartedStore = createFileConfigStore(root, { globalDir: root, credentialStore });
@@ -32,7 +33,7 @@ test("default computer enablement survives config reload without starting native
     await controller.disable();
     await updateConfig(restartedStore, undefined, current => ({ ...current, computer: { ...current.computer, enabled: false } }));
     const saved = JSON.parse(await readFile(path.join(root, "config.json"), "utf8"));
-    assert.deepEqual(saved.computer, { enabled: false, previewEnabled: true, actionLogging: false, strictApproval: false, apps: [] });
+    assert.deepEqual(saved.computer, { enabled: false, previewEnabled: true, actionLogging: true, strictApproval: false, apps: [] });
     const stopped = new ComputerUseController(driver, { enabled: (await restartedStore.load()).computer.enabled });
     await assert.rejects(stopped.list("fixture"), /computer_disabled/);
     assert.deepEqual(calls, ["start", "list", "stop"]);

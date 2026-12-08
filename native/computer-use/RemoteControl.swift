@@ -11,6 +11,10 @@ import ApplicationServices
     private var consentTimedOut = false
     private(set) var stopEpoch = 0
     private var lastInjectedAt = Date.distantPast
+    /// 手机按下还没抬起的鼠标键；期间的移动发成拖动事件，否则应用收不到拖拽。
+    private var pressedButton: CGMouseButton?
+    /// 按下时的连击计数；抬起没带计数时沿用，双击的第二次抬起才能被识别。
+    private var pressedClicks = 1
 
     private func failure(_ code: String, _ message: String) -> NSError {
         NSError(domain: "remote", code: 64, userInfo: [NSLocalizedDescriptionKey: "\(code): \(message)"])
@@ -180,12 +184,34 @@ import ApplicationServices
             try post(up)
         }
         let kind = args["kind"] as? String ?? ""
+        let button: CGMouseButton = args["button"] as? String == "right" ? .right : .left
         switch kind {
         case "move":
-            try post(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: try point(), mouseButton: .left))
+            let type: CGEventType = switch pressedButton {
+            case .left: .leftMouseDragged
+            case .right: .rightMouseDragged
+            default: .mouseMoved
+            }
+            try post(CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: try point(), mouseButton: pressedButton ?? .left))
+        case "down":
+            let at = try point()
+            try post(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: at, mouseButton: button))
+            let down = CGEvent(mouseEventSource: source, mouseType: button == .right ? .rightMouseDown : .leftMouseDown, mouseCursorPosition: at, mouseButton: button)
+            let clicks = max(1, min(3, args["clicks"] as? Int ?? 1))
+            down?.setIntegerValueField(.mouseEventClickState, value: Int64(clicks))
+            try post(down)
+            pressedButton = button
+            pressedClicks = clicks
+        case "up":
+            let held = pressedButton ?? button
+            let up = CGEvent(mouseEventSource: source, mouseType: held == .right ? .rightMouseUp : .leftMouseUp, mouseCursorPosition: try point(), mouseButton: held)
+            up?.setIntegerValueField(.mouseEventClickState, value: Int64(max(1, min(3, args["clicks"] as? Int ?? pressedClicks))))
+            pressedButton = nil
+            try post(up)
         case "click":
             let at = try point()
-            let right = args["button"] as? String == "right"
+            pressedButton = nil
+            let right = button == .right
             let clicks = max(1, min(3, args["clicks"] as? Int ?? 1))
             let (downType, upType, button): (CGEventType, CGEventType, CGMouseButton) = right ? (.rightMouseDown, .rightMouseUp, .right) : (.leftMouseDown, .leftMouseUp, .left)
             try post(CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: at, mouseButton: button))

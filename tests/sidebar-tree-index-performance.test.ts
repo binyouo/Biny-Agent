@@ -38,9 +38,11 @@ test("sidebar reuses topology across presentation updates and invalidates on new
     onImportSession: noop, onRemoveProject: noop, onSearch: noop, onToggleSidebar: noop };
   const root = createRoot(document.getElementById("root")!);
   const render = async () => { await act(() => root.render(React.createElement(Sidebar, props))); };
-  const more = () => [...document.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "显示更多")!;
+  const more = () => [...document.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.startsWith("显示全部"))!;
   try {
     await render();
+    // 200 个会话中 s1 是 s0 的子会话，共 199 个根；对话区默认显示 10 个，余下 189 个。
+    assert.equal(more().textContent, "显示全部 · 还有 189 条");
     await act(() => more().click());
     assert.equal(document.querySelectorAll(".biny-sidebar-session-tree-row").length, 200);
     const before = parentReads;
@@ -63,7 +65,9 @@ test("sidebar reuses topology across presentation updates and invalidates on new
     assert.ok(parent2.nextElementSibling?.textContent?.includes("s1"), "reparented child renders under its new parent");
     const afterSnapshot = parentReads;
     await act(() => [...document.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "收起")!.click());
-    assert.ok(parentReads > afterSnapshot, "collapsing changes the visible input slice");
+    // 折叠只截取前 10 个根会话（s0、s2…s10），s1 作为 s2 的子行随父行保留，不重建父子索引。
+    assert.equal(document.querySelectorAll(".biny-sidebar-session-tree-row").length, 11);
+    assert.equal(parentReads, afterSnapshot, "collapsing slices roots without rebuilding topology");
     const collapsedReads = parentReads;
     for (let i = 0; i < 20; i++) {
       props.layout = resolveSidebarLayout({ baseMode: "expanded", peekPhase: "idle", expandedWidth: 240 + i });

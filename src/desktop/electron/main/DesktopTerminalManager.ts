@@ -96,10 +96,11 @@ export class DesktopTerminalManager {
     if (this.previews.get(projectId) === launch) this.schedulePreviewProbe(projectId, launch);
   }
 
-  async create(projectId: string, cwd: string, cols: number, rows: number, slotId = "default"): Promise<DesktopTerminalCreation> {
+  async create(projectId: string, cwd: string, cols: number, rows: number, slotId = "default", expectedTerminalId?: string): Promise<DesktopTerminalCreation> {
     const key = JSON.stringify([projectId, slotId]);
     const existingId = this.byProject.get(key);
     const existing = existingId ? this.sessions.get(existingId) : undefined;
+    if (expectedTerminalId !== undefined && existing?.id !== expectedTerminalId) throw new Error("终端进程已退出。");
     if (existing) {
       existing.pty.resize(sanitizeSize(cols, 80), sanitizeSize(rows, 24));
       return { terminalId: existing.id, replay: existing.replay, sequence: existing.sequence };

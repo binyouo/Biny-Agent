@@ -93,3 +93,40 @@ test("ordinary session turns preserve the actual prior request and keep new refe
   assert.match(JSON.stringify(requests[1]!.messages), /REFERENCE_B/u);
   assert.doesNotMatch(requests[1]!.systemPrompt ?? "", /REFERENCE_|RepoMap candidates|Project snapshot/u);
 });
+
+test("an over-budget turn trims once in a batch and keeps the sent prefix stable afterwards", async () => {
+  const archiveResult = async () => ({ archivePath: `.biny/tool-results/tool-result-${"c".repeat(64)}.json`, resultBytes: 4_000 });
+  const messages: AgentMessage[] = [{ role: "user", content: "inspect every source" }];
+  const views: string[][] = [];
+  for (let i = 0; i < 20; i++) {
+    messages.push({ role: "assistant", content: [{ type: "toolCall", id: `lookup-${i}`, name: "lookup", arguments: { id: i } }] });
+    messages.push({ role: "toolResult", toolName: "lookup", toolCallId: `lookup-${i}`, content: [{ type: "text", text: `source ${i}: ` + "x".repeat(4_000) }] });
+    const projected = await projectStableToolResultsForModel(messages, { maxRetainedBytes: 40_000, archiveResult });
+    views.push(projected.map(message => JSON.stringify(message.content)));
+    const turnBytes = projected.reduce((sum, message) => sum + (message.role === "toolResult" ? Buffer.byteLength(JSON.stringify(message.content)) : 0), 0);
+    assert.ok(turnBytes <= 40_000, `step ${i} retained ${turnBytes} bytes`);
+  }
+  // 每条约 4KB、预算 40KB：第 10 条越线后一次裁到一半以内，要再累积约 7 步才会再次越线；
+  // 逐条淘汰则会让越线后的每一步（共 11 步）都改写已发送前缀。
+  const rewrites = views.slice(1).filter((view, step) => views[step]!.some((sent, index) => view[index] !== sent)).length;
+  assert.ok(rewrites > 0 && rewrites <= 3, `the sent prefix was rewritten on ${rewrites} of 19 steps`);
+});
+
+test("the tool result budget does not rewrite results already sent in earlier turns", async () => {
+  const archiveResult = async () => ({ archivePath: `.biny/tool-results/tool-result-${"d".repeat(64)}.json`, resultBytes: 3_000 });
+  const messages: AgentMessage[] = [{ role: "user", content: "first task" }];
+  let sent: string[] = [];
+  for (let i = 0; i < 3; i++) {
+    messages.push({ role: "assistant", content: [{ type: "toolCall", id: `old-${i}`, name: "lookup", arguments: { id: i } }] });
+    messages.push({ role: "toolResult", toolName: "lookup", toolCallId: `old-${i}`, content: [{ type: "text", text: `earlier ${i}: ` + "y".repeat(3_000) }] });
+    sent = (await projectStableToolResultsForModel(messages, { maxRetainedBytes: 10_000, archiveResult })).map(message => JSON.stringify(message.content));
+  }
+  messages.push({ role: "assistant", content: [{ type: "text", text: "done" }] }, { role: "user", content: "second task" });
+  for (let i = 0; i < 2; i++) {
+    messages.push({ role: "assistant", content: [{ type: "toolCall", id: `new-${i}`, name: "lookup", arguments: { id: 10 + i } }] });
+    messages.push({ role: "toolResult", toolName: "lookup", toolCallId: `new-${i}`, content: [{ type: "text", text: `current ${i}: ` + "z".repeat(3_000) }] });
+  }
+  const projected = await projectStableToolResultsForModel(messages, { maxRetainedBytes: 10_000, archiveResult });
+  assert.deepEqual(projected.slice(0, sent.length).map(message => JSON.stringify(message.content)), sent,
+    "earlier turns stayed within their own budget when sent and now belong to the cached prefix");
+});

@@ -1,6 +1,5 @@
 import type { Command } from "commander";
-import { connectRuntimeHost } from "../../runtime/RuntimeHost.js";
-import { userInputQuestionsSchema, userInputResponseSchema, type UserInputResult } from "../../runtime/userInput.js";
+import type { UserInputResult } from "../../runtime/userInput.js";
 import { executeSessionCommand } from "./sessionManagement.js";
 
 export function registerUserInputCommands(program: Command, wrap: (action: () => Promise<void>) => () => Promise<void>): void {
@@ -13,6 +12,7 @@ export function registerUserInputCommands(program: Command, wrap: (action: () =>
     .addHelpText("after", '\nExamples:\n  biny input ask "What is the project name?" --json\n  biny input ask --input \'{"questions":[{"id":"place","question":"Where should the files go?","options":[{"label":"Desktop"},{"label":"Downloads"}]}]}\' --json')
     .action((question: string | undefined, options: { input?: string; session?: string; json?: boolean }) => wrap(async () => {
       if ((question !== undefined) === (options.input !== undefined)) throw new Error("Provide either a question or --input, but not both.");
+      const { userInputQuestionsSchema } = await import("../../runtime/userInput.js");
       const input = userInputQuestionsSchema.parse(options.input === undefined ? { questions: [{ id: "answer", question }] } : JSON.parse(options.input));
       if (!process.env.BINY_AGENT_CONTEXT) throw new Error("Asking requires the current foreground model command context.");
       const result = await executeSessionCommand(process.cwd(), "AskUserQuestion", input, inputSessionId(options.session)) as UserInputResult;
@@ -31,6 +31,7 @@ export function registerUserInputCommands(program: Command, wrap: (action: () =>
     .addHelpText("after", "\nExamples:\n  biny input list --session <session-id> --json")
     .action((options: { session?: string; json?: boolean }) => wrap(async () => {
       const sessionId = inputSessionId(options.session);
+      const { connectRuntimeHost } = await import("../../runtime/RuntimeHost.js");
       const client = await connectRuntimeHost(process.cwd(), { surface: "cli", clientId: `input-${process.pid}` });
       if (!client) throw new Error("Runtime Host is not running.");
       try {
@@ -51,6 +52,10 @@ export function registerUserInputCommands(program: Command, wrap: (action: () =>
     .action((toolCallId: string, options: { session?: string; run: string; answers?: string; question?: string; text?: string; skip?: boolean; json?: boolean }) => wrap(async () => {
       if ([options.skip, options.answers !== undefined, options.text !== undefined].filter(Boolean).length !== 1
         || Boolean(options.question) !== (options.text !== undefined)) throw new Error("Provide --answers, --question with --text, or --skip.");
+      const [{ userInputResponseSchema }, { connectRuntimeHost }] = await Promise.all([
+        import("../../runtime/userInput.js"),
+        import("../../runtime/RuntimeHost.js")
+      ]);
       const response = userInputResponseSchema.parse(options.skip ? { status: "skipped" } : { status: "answered", answers: options.text !== undefined
         ? [{ id: options.question, selected: [], text: options.text }] : JSON.parse(options.answers!) as unknown });
       const sessionId = inputSessionId(options.session);

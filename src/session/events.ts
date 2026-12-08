@@ -625,7 +625,132 @@ function noFollowFlag(): number {
   return typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0;
 }
 
+const validExecutionStatuses = new Set(["cancelled", "succeeded", "failed", "unknown"]);
+const validOutcomeUnknownReasons = new Set([
+  "host_restarted", "host_shutdown", "timeout", "interrupted", "replaced", "cancelled", "paused",
+  "result_persistence_failed", "unsettled_previous_invocation", "operation_identity_ambiguous", "transport_error"
+]);
+const validTurnStatuses = new Set(["completed", "incomplete", "blocked", "cancelled", "failed", "aborted"]);
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function isOptionalString(value: unknown): boolean {
+  return value === undefined || typeof value === "string";
+}
+
+function isOptionalBoolean(value: unknown): boolean {
+  return value === undefined || typeof value === "boolean";
+}
+
+function isOptionalFiniteNumber(value: unknown): boolean {
+  return value === undefined || (typeof value === "number" && Number.isFinite(value));
+}
+
+function isOptionalRecord(value: unknown): boolean {
+  return value === undefined || isPlainRecord(value);
+}
+
+function isOptionalStringArray(value: unknown): boolean {
+  return value === undefined || (Array.isArray(value) && value.every((item) => typeof item === "string"));
+}
+
+/**
+ * 常见合法事件的快速路径校验：只放行与 sessionEventSchema 完全等价的无嵌套子结构事件，
+ * 遇到嵌套字段（attachments、contextState、optimization、importSource 等）或任何非法字段时
+ * 一律回退 Zod，保留完整契约与精确报错信息。
+ */
+function fastValidateSessionEvent(value: unknown): SessionEvent | undefined {
+  if (!isPlainRecord(value) || value.importSource !== undefined) return undefined;
+  const type = value.type;
+  if (type === "user_message") {
+    if (
+      typeof value.content === "string"
+      && value.attachments === undefined
+      && value.contextState === undefined
+      && value.preparationUsage === undefined
+      && isOptionalRecord(value.metadata)
+      && isOptionalStringArray(value.skills)
+      && isOptionalString(value.messageId)
+      && isOptionalString(value.parentMessageId)
+      && isOptionalString(value.slotId)
+      && isOptionalBoolean(value.auditOnly)
+      && isOptionalString(value.time)
+    ) return value as unknown as SessionEvent;
+    return undefined;
+  }
+  if (type === "assistant_message") {
+    if (
+      typeof value.content === "string"
+      && value.reasoningBlocks === undefined
+      && value.relatedUsage === undefined
+      && value.contextState === undefined
+      && isOptionalRecord(value.metadata)
+      && isOptionalString(value.reasoningContent)
+      && isOptionalRecord(value.usage)
+      && isOptionalString(value.messageId)
+      && isOptionalString(value.parentMessageId)
+      && isOptionalString(value.slotId)
+      && isOptionalString(value.replyToMessageId)
+      && isOptionalString(value.retryOfMessageId)
+      && isOptionalBoolean(value.auditOnly)
+      && isOptionalString(value.time)
+    ) return value as unknown as SessionEvent;
+    return undefined;
+  }
+  if (type === "tool_call") {
+    if (
+      typeof value.tool === "string"
+      && value.reasoningBlocks === undefined
+      && isOptionalString(value.parentToolCallId)
+      && isOptionalString(value.toolCallId)
+      && isOptionalFiniteNumber(value.sequence)
+      && isOptionalString(value.assistantContent)
+      && isOptionalString(value.reasoningContent)
+      && isOptionalBoolean(value.auditOnly)
+      && isOptionalString(value.time)
+    ) return value as unknown as SessionEvent;
+    return undefined;
+  }
+  if (type === "tool_result") {
+    if (
+      typeof value.tool === "string"
+      && value.optimization === undefined
+      && value.relatedUsage === undefined
+      && isOptionalString(value.toolCallId)
+      && isOptionalFiniteNumber(value.sequence)
+      && (value.executionStatus === undefined || (typeof value.executionStatus === "string" && validExecutionStatuses.has(value.executionStatus)))
+      && (value.outcomeUnknownReason === undefined || (typeof value.outcomeUnknownReason === "string" && validOutcomeUnknownReasons.has(value.outcomeUnknownReason)))
+      && isOptionalBoolean(value.recovered)
+      && isOptionalString(value.operationId)
+      && isOptionalString(value.evidence)
+      && isOptionalBoolean(value.auditOnly)
+      && isOptionalString(value.time)
+    ) return value as unknown as SessionEvent;
+    return undefined;
+  }
+  if (type === "turn_status") {
+    if (
+      typeof value.status === "string" && validTurnStatuses.has(value.status)
+      && typeof value.stopReason === "string"
+      && typeof value.steps === "number" && Number.isInteger(value.steps) && value.steps >= 0
+      && isOptionalString(value.finishReason)
+      && isOptionalString(value.summary)
+      && isOptionalBoolean(value.resumable)
+      && isOptionalString(value.blockedReason)
+      && isOptionalString(value.requiredAction)
+      && isOptionalStringArray(value.affectedTodoIds)
+      && isOptionalString(value.time)
+    ) return value as unknown as SessionEvent;
+    return undefined;
+  }
+  return undefined;
+}
+
 function validateSessionEvent(value: unknown, lineNumber: number): SessionEvent {
+  const fast = fastValidateSessionEvent(value);
+  if (fast !== undefined) return fast;
   const parsed = sessionEventSchema.safeParse(value);
   if (parsed.success) return parsed.data as SessionEvent;
   const detail = parsed.error.issues

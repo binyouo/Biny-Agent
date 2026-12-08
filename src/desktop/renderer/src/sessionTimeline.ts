@@ -8,6 +8,7 @@ import { parseFileChange } from "../../../tools/file/fileChange.js";
 import type { AgentPermissionEventRequest, AgentRunModel, AgentHostEvent } from "../../../runtime/agentEvents.js";
 import type { PermissionAction } from "../../../permission/PermissionManager.js";
 import { redactSecrets } from "../../../utils/redaction.js";
+import { isHeartbeatQuietOutput } from "../../../agent/context/quietReply.js";
 import { resolvedCapabilitySelectionSchema, type AgentCapabilitySelection } from "../../../agent/capabilitySelection.js";
 import { activeSessionMessageIds, activeSessionEventsForPath, sessionMessageMetadataForIds } from "../../../session/messageTree.js";
 import type { SessionEvent } from "../../../session/recorder.js";
@@ -129,6 +130,8 @@ export interface TimelineTurn {
   preparationStage?: import("../../../agent/context/types.js").PreparationStage;
   id: string;
   user: string;
+  /** 本轮由定时任务或主动问候触发，user 是内部触发提示词，界面不当作用户消息展示。 */
+  automated?: boolean;
   userMessageIndex?: number;
   userMessageId?: string;
   assistant: string;
@@ -203,6 +206,8 @@ function appendLiveReasoning(existing: string, next: string): string {
 }
 
 function isVisibleTimelineTurn(turn: TimelineTurn): boolean {
+  // 自动触发且回复「无事可报」的轮次仍留在会话与模型上下文里，只是不打扰用户。
+  if (turn.automated && isHeartbeatQuietOutput(turn.assistant)) return false;
   return Boolean(turn.user || turn.assistant || turn.steps.length || turn.tools.length || turn.error || turn.savedMessages?.length || turn.pendingSteering?.length);
 }
 
@@ -396,6 +401,7 @@ function createHistoricalTimelineFold(initialEvents: SessionEvent[]): { append(e
           current.userMessageIndex = userMessageIndex;
           current.userMessageId = event.messageId;
           current.userSteering = event.metadata?.queuedDelivery === "steer";
+          current.automated = event.metadata?.source === "auto" || undefined;
           current.capabilitySelection = selectedCapabilities(metadataById, event.messageId);
           current.skills = loadedSkillNames(metadataById, event.messageId);
           userMessageIndex += 1;
@@ -606,6 +612,7 @@ function buildVersionedHistoricalTurns(events: SessionEvent[]): TimelineTurn[] {
       current.userMessageIndex = event.messageId === undefined ? activeUserIndex : userIndexes.get(event.messageId) ?? activeUserIndex;
       current.userMessageId = event.messageId;
       current.userSteering = event.metadata?.queuedDelivery === "steer";
+      current.automated = event.metadata?.source === "auto" || undefined;
       current.capabilitySelection = selectedCapabilities(metadataById, event.messageId);
       current.skills = loadedSkillNames(metadataById, event.messageId);
       activeUserIndex += 1;
@@ -914,6 +921,7 @@ function createLiveTimelineFold(initialUserMessageIndex: number): LiveTimelineFo
         turn.userMessageIndex = userMessageIndex;
         turn.userMessageId = event.messageId;
         turn.userSteering = event.delivery === "steer";
+        turn.automated = ("source" in event && event.source === "auto") || undefined;
       }
       userMessageIndex += 1;
       turn.status = "running";
@@ -1204,6 +1212,7 @@ function mergeLiveRetryTurns(history: TimelineTurn[], live: TimelineTurn[], acti
       ...liveTurn,
       id: target.id,
       user: hasReplacementUser ? liveTurn.user : target.user,
+      automated: hasReplacementUser ? liveTurn.automated : target.automated,
       userMessageIndex: target.userMessageIndex,
       userMessageId: hasReplacementUser ? liveTurn.userMessageId : target.userMessageId,
       versionSlotId: target.versionSlotId ?? target.userMessageId,

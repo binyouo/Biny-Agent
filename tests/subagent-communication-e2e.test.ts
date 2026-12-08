@@ -122,7 +122,7 @@ test("parent tools, Host and CLI coordinate an asynchronous Worker through durab
     chat: { ...defaultConfig.chat, defaultToolSelection: "auto", defaultSkillSelection: "none" },
     permission: { ...defaultConfig.permission, mode: "full-access", denyPaths: [], criticalAlwaysAsk: false },
     providers: { local: { type: "openai-compatible", baseUrl: `http://127.0.0.1:${address.port}/v1`, requiresApiKey: false, retry: { maxAttempts: 1 } } },
-    models: { synthetic: { ...defaultConfig.models["deepseek-v4-flash"], provider: "local", model: "synthetic", capabilities: { tools: true, reasoning: false, streaming: true } } },
+    models: { synthetic: { ...defaultConfig.models["deepseek-v4-flash"], provider: "local", model: "synthetic", contextWindow: 131_072, capabilities: { tools: true, reasoning: false, streaming: true } } },
     extensions: { ...defaultConfig.extensions, subagent: { ...defaultConfig.extensions.subagent, enabled: true, maxSteps: 4 } },
     context: { ...defaultConfig.context, memory: { ...defaultConfig.context.memory, useMemories: false, generateMemories: false } }
   }));

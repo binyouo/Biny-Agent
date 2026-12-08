@@ -72,6 +72,50 @@ test("deleting a heartbeat session does not prevent later runtime heartbeats or 
   }
 });
 
+test("a heartbeat session whose history grows past the limit hands over to a fresh session with only the last report", { timeout: 30_000 }, async context => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "biny-heartbeat-rotation-"));
+  const previousAgentDir = process.env.BINY_AGENT_DIR;
+  process.env.BINY_AGENT_DIR = path.join(root, "state");
+  let runtime: CommandRuntime | undefined;
+  const bodies: string[] = [];
+  const longReport = "build host disk usage detail ".repeat(2_500);
+  context.mock.method(globalThis, "fetch", async (_input: unknown, init?: RequestInit) => {
+    bodies.push(String(init?.body));
+    const content = bodies.length === 1 ? `${longReport}\n<biny_notification>Build host disk is almost full</biny_notification>` : "HEARTBEAT_OK";
+    return new Response(`data: ${JSON.stringify({ choices: [{ index: 0, delta: { content }, finish_reason: null }] })}\n\ndata: {"choices":[{"index":0,"delta":{},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n`, { headers: { "content-type": "text/event-stream" } });
+  });
+  try {
+    const config = configSchema.parse({
+      ...defaultConfig, defaultModel: "fixture", toolModel: "fixture",
+      providers: { fixture: { type: "openai-compatible", baseUrl: "http://heartbeat-rotation.invalid/v1", requiresApiKey: false, retry: { maxAttempts: 1 } } },
+      models: { fixture: { provider: "fixture", model: "fixture", contextWindow: 1_000_000, capabilities: { tools: true, reasoning: false, streaming: true } } },
+      thinking: { ...defaultConfig.thinking, enabled: false }, checkpoints: { enabled: false },
+      chat: { ...defaultConfig.chat, defaultToolSelection: "all", defaultSkillSelection: "none", skillExtraction: { enabled: false, minToolCalls: 5 } },
+      activity: { ...defaultConfig.activity, enabled: false },
+      context: { ...defaultConfig.context, identity: { enabled: false, userEnabled: false }, memory: { ...defaultConfig.context.memory, useMemories: false, generateMemories: false } },
+      heartbeat: { ...defaultConfig.heartbeat, enabled: false }
+    });
+    const notifications: string[] = [];
+    runtime = await createCommandRuntime(root, { configStore: { load: async () => config, save: async () => undefined } });
+    runtime.setOwnerNotificationSink?.(async (text) => { notifications.push(text); });
+    for (let run = 0; run < 3; run++) assert.equal(await runtime.heartbeat.triggerNow(), true, runtime.heartbeat.status().lastError);
+    assert.deepEqual(notifications, ["Build host disk is almost full"]);
+    assert.ok(bodies[1]!.includes(longReport.slice(0, 200)), "the second heartbeat still continues the same session");
+    assert.ok(!bodies[2]!.includes(longReport.slice(0, 200)), "the long history is not resent after the handover");
+    assert.match(bodies[2]!, /PREVIOUS HEARTBEAT REPORT[^"]*Build host disk is almost full/u);
+    const sessions = [];
+    for (const file of await listSessionFilePaths(root)) {
+      if ((await readSessionEvents(file)).some(event => event.type === "user_message" && event.metadata?.source === "heartbeat")) sessions.push(file);
+    }
+    assert.equal(sessions.length, 2, "the archived heartbeat session stays readable");
+  } finally {
+    await runtime?.close();
+    context.mock.restoreAll();
+    if (previousAgentDir === undefined) delete process.env.BINY_AGENT_DIR; else process.env.BINY_AGENT_DIR = previousAgentDir;
+    await removeTestRoot(root, { recursive: true, force: true });
+  }
+});
+
 async function heartbeatFile(root: string): Promise<string> {
   const matches: string[] = [];
   for (const file of await listSessionFilePaths(root)) {

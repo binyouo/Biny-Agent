@@ -4,7 +4,7 @@ import { ModelRegistry, type ModelChoice, type RegisteredModel } from "./ModelRe
 import { ProviderRegistry, type ModelSettings, type ProviderCredentialPersistence } from "./ProviderRuntime.js";
 import { AiRegistry } from "./AiRegistry.js";
 import type { ModelsStore } from "./ModelsStore.js";
-import { createProxyAwareFetch } from "../network/proxyFetch.js";
+import { getSharedProxyAwareFetch } from "../network/proxyFetch.js";
 
 export class ModelRuntime {
   private readonly providers: ProviderRegistry;
@@ -16,7 +16,7 @@ export class ModelRuntime {
     catalogs: readonly [string, ModelCatalogEntry[]][] = [],
     ai: AiRegistry = new AiRegistry(),
     modelsStore?: ModelsStore,
-    fetcher: typeof globalThis.fetch = createProxyAwareFetch(),
+    fetcher: typeof globalThis.fetch = getSharedProxyAwareFetch(),
     credentials?: ProviderCredentialPersistence
   ) {
     this.providers = new ProviderRegistry(config, catalogs, ai, modelsStore, fetcher, credentials);

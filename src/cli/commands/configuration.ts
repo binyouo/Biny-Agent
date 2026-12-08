@@ -2,12 +2,36 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { Command } from "commander";
-import { executeConfigurationCommand } from "../../config/commands.js";
-import { loadGlobalConfig } from "../../config/loader.js";
-import { currentProjectTrustMaterial, recordProjectTrust } from "../../config/projectTrust.js";
 import { globalConfigDir } from "../../config/paths.js";
-import { createFileConfigStore } from "../../config/store.js";
+import { createFileConfigStore, type AgentConfigStore } from "../../config/store.js";
 import { requestDesktopCommand } from "./desktop.js";
+
+// 延迟加载 ModelManager / projectTrust 等重依赖，避免 `biny --help` 冷启动被拖慢；
+// 包装函数放在顶层，保持 registerConfigurationCommands 函数体不含动态 import。
+async function executeConfigurationCommand(
+  store: AgentConfigStore,
+  action: string,
+  input: Record<string, unknown>,
+  configRoot?: string
+): Promise<unknown> {
+  const { executeConfigurationCommand: run } = await import("../../config/commands.js");
+  return await run(store, action, input, configRoot);
+}
+
+async function loadGlobalConfig() {
+  const { loadGlobalConfig: load } = await import("../../config/loader.js");
+  return await load();
+}
+
+async function currentProjectTrustMaterial(workspaceRoot: string, agentPaths: string[]) {
+  const { currentProjectTrustMaterial: collect } = await import("../../config/projectTrust.js");
+  return await collect(workspaceRoot, agentPaths);
+}
+
+async function recordProjectTrust(workspaceRoot: string, material: Awaited<ReturnType<typeof currentProjectTrustMaterial>>) {
+  const { recordProjectTrust: record } = await import("../../config/projectTrust.js");
+  return await record(workspaceRoot, material);
+}
 
 export function registerConfigurationCommands(program: Command, wrap: (action: () => Promise<void>) => () => Promise<void>): void {
   const configRoot = globalConfigDir();
@@ -39,17 +63,15 @@ export function registerConfigurationCommands(program: Command, wrap: (action: (
   const config = program.command("config").description("Read and update global settings");
   config.command("get").argument("[path]", "dot-separated setting; omit for global Agent configuration")
     .option("--json", "print JSON").action((key: string | undefined, options: { json?: boolean }) => wrap(async () => {
-      if (key && desktopPreferencePath(key)) {
-        console.log(JSON.stringify(await requestDesktopCommand("preferences.get", { path: key }), null, options.json ? undefined : 2));
-      } else await execute("config.get", { path: key }, options.json);
+      if (key && desktopPreferencePath(key)) console.log(JSON.stringify(await requestDesktopCommand("preferences.get", { path: key }), null, options.json ? undefined : 2));
+      else await execute("config.get", { path: key }, options.json);
     })());
   config.command("set").argument("<path>", "dot-separated setting").argument("<value>", "JSON value, or unquoted text")
     .option("--json", "print JSON").action((key: string, raw: string, options: { json?: boolean }) => wrap(async () => {
       let value: unknown;
       try { value = JSON.parse(raw); } catch { value = raw; }
-      if (desktopPreferencePath(key)) {
-        console.log(JSON.stringify(await requestDesktopCommand("preferences.set", { path: key, value }), null, options.json ? undefined : 2));
-      } else await execute("config.set", { path: key, value }, options.json);
+      if (desktopPreferencePath(key)) console.log(JSON.stringify(await requestDesktopCommand("preferences.set", { path: key, value }), null, options.json ? undefined : 2));
+      else await execute("config.set", { path: key, value }, options.json);
     })());
   config.command("trust")
     .description("Allow this workspace's .biny diagnostics commands, sandbox loosening and external-runtime agents as they are now; any later change needs trust again")

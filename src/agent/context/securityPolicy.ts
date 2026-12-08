@@ -1,6 +1,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { globalConfigDir } from "../../config/paths.js";
+import { isNotFound } from "../../utils/fs.js";
 
 export const securityPolicyFileName = "SECURITY.md";
 export const maxSecurityPolicyChars = 32_000;
@@ -38,8 +39,4 @@ async function readOptional(filePath: string): Promise<string | undefined> {
     if (isNotFound(error)) return undefined;
     throw error;
   }
-}
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
 }

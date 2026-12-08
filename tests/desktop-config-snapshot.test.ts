@@ -24,6 +24,7 @@ for (const failWrite of [false, true]) await testWriterBeforeReader(failWrite);
 await testDeferredRollbackAndFinalize();
 for (const side of ["before", "target"] as const) await testJournalRecovery(side);
 for (const name of ["Error", "AbortError"]) await testReadFailureReleasesLock(name);
+await testPlainLoadDuringWrite();
 console.log("desktop config snapshot tests passed");
 
 async function testReaderBeforeWriter(writerKind: "desktop" | "file"): Promise<void> {
@@ -72,6 +73,45 @@ async function testReaderBeforeWriter(writerKind: "desktop" | "file"): Promise<v
     release.resolve();
     await Promise.allSettled([reading, writing]);
     contention.restore();
+    await fs.rm(fixture.root, { recursive: true, force: true });
+  }
+}
+
+// 普通读取不持写锁；写入在读取文档与凭据之间完成时，结果仍须是同一版本的端点与凭据。
+async function testPlainLoadDuringWrite(): Promise<void> {
+  const fixture = await createFixture();
+  const entered = barrier();
+  const release = barrier();
+  let reading: Promise<AgentConfig> | undefined;
+  try {
+    let armed = true;
+    const reader = createFileConfigStore(fixture.root, {
+      globalDir: fixture.root,
+      credentialStore: {
+        ...fixture.credentials,
+        get: async (key) => {
+          if (armed && key === account) {
+            armed = false;
+            entered.resolve();
+            await release.promise;
+          }
+          return await fixture.credentials.get(key);
+        }
+      }
+    });
+    const writer = new DesktopConfigStore(fixture.root, fixture.credentials);
+    const before = await writer.loadVersioned();
+    reading = reader.load();
+    await bounded(entered.promise);
+    const saved = await bounded(writer.saveVersioned(targetConfig(before.config), before.revision));
+    release.resolve();
+    const loaded = await bounded(reading);
+    assert.deepEqual(snapshotFields(loaded), snapshotFields(saved.config),
+      "plain load must not pair an old endpoint/generation with a new credential");
+    await assertUnlocked(fixture.root);
+  } finally {
+    release.resolve();
+    await Promise.allSettled([reading]);
     await fs.rm(fixture.root, { recursive: true, force: true });
   }
 }

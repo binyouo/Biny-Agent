@@ -1,4 +1,4 @@
-import { ipcMain, shell, systemPreferences, type BrowserWindow } from "electron";
+import { ipcMain, powerSaveBlocker, shell, systemPreferences, type BrowserWindow } from "electron";
 import { z } from "zod";
 import { existsSync } from "node:fs";
 import { execFile } from "node:child_process";
@@ -30,7 +30,8 @@ const previewDataSchema = z.object({ cursor: z.object({
   x: z.number().min(0).max(1), y: z.number().min(0).max(1), remainingMs: z.number().min(0).max(8000),
   eventId: z.number().int().nonnegative().optional(), action: z.enum(["click", "drag", "type", "scroll"]).optional(),
   symbol: z.string().max(64).optional(), image: computerImageSchema.optional(),
-  hotspot: z.object({ x: z.number().min(0).max(26), y: z.number().min(0).max(26) }).optional()
+  hotspot: z.object({ x: z.number().min(0).max(128), y: z.number().min(0).max(128) }).optional(),
+  size: z.object({ width: z.number().positive().max(128), height: z.number().positive().max(128) }).optional()
 }).optional() }).passthrough();
 const previewWindowsSchema = z.array(z.object({ window_id: z.number().int().min(0).max(4294967295), onscreen: z.boolean().optional(), minimized: z.boolean().optional() }).passthrough()).optional();
 function previewCursor(data: unknown, now: number): ComputerPreview["cursor"] {
@@ -293,23 +294,32 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
     return controller.status();
   });
   ipcMain.handle(computerIpc.logging, async (event, value: unknown) => { assertSender(event); const enabled = z.boolean().parse(value); await updateConfig(configStore, undefined, current => ({ ...current, computer: { ...current.computer, actionLogging: enabled } })); assertSender(event); controller.setLogging(enabled); return controller.status(); });
-  async function changeApproval(update: () => Promise<void>): Promise<ComputerDiagnostics> {
-    clearNativeSources(); controller.authorizationChanged();
-    const write = approvalWrites.then(update).finally(() => {
-      clearNativeSources(); controller.authorizationChanged();
+  async function changeApproval(update?: () => Promise<void>): Promise<void> {
+    clearNativeSources();
+    const previousCleanup = controller.authorizationChanged();
+    const write = approvalWrites.then(async () => {
+      const [saved] = await Promise.allSettled([update?.()]);
+      clearNativeSources();
+      const failures = (await Promise.all([previousCleanup, controller.authorizationChanged()])).flat();
+      if (failures.length) {
+        if (saved.status === "rejected") failures.unshift(saved.reason);
+        throw new AggregateError(failures, "computer_approval_cleanup_failed");
+      }
+      if (saved.status === "rejected") throw saved.reason;
     });
     approvalWrites = write.catch(() => undefined);
     intentWrites.add(write);
     try { await write; } finally { intentWrites.delete(write); }
-    return await diagnostics();
   }
   ipcMain.handle(computerIpc.strict, async (event, value: unknown) => {
     assertSender(event); const enabled = z.boolean().parse(value);
-    return await changeApproval(async () => await approvals.setStrict(enabled));
+    await changeApproval(() => approvals.setStrict(enabled));
+    return await diagnostics();
   });
   for (const operation of ["approve", "revoke"] as const) ipcMain.handle(computerIpc[operation], async (event, value: unknown) => {
     assertSender(event); const bundle = z.string().min(1).max(256).parse(value);
-    return await changeApproval(async () => await approvals[operation](bundle));
+    await changeApproval(() => approvals[operation](bundle));
+    return await diagnostics();
   });
   ipcMain.handle(computerIpc.diagnostics, async event => { assertSender(event); return await diagnostics(); });
   ipcMain.handle(computerIpc.accessibility, async event => {
@@ -367,6 +377,11 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
       if (projectId && sessionProjects.get(session)?.projectId !== projectId) return { data: { released: false }, images: [] };
       controller.release(session); sessionProjects.delete(session); return { data: { released: true }, images: [] };
     }
+    if (method === "computer_approval_changed") {
+      z.object({}).strict().parse(input);
+      await changeApproval();
+      return { data: { invalidated: true }, images: [] };
+    }
     await assertWorkAllowed();
     if (method === "computer_external_activity") {
       if (!externalPreviewCurrent()) return { data: { visible: false }, images: [] };
@@ -399,12 +414,19 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
       throw new Error("Unsupported computer method");
     } finally { if (binding && controller.status().owner !== session && sessionProjects.get(session) === binding) sessionProjects.delete(session); }
   });
-  const remoteScreen = createDesktopRemoteScreenHost(driver, () => {
+  const screenWindow = (): AgentWindow | undefined => {
     if (closed || !agentWindow || controller.status().state === "disabled" || Date.now() - agentWindow.at > 600_000) return undefined;
     return agentWindow;
-  });
-  return { controller, remoteScreen, close: async () => {
-    closed = true; nativeSourceEpoch++; clearInterval(sourceTimer); for (const timer of pendingSources.values()) clearTimeout(timer); pendingSources.clear(); browser.attachPreviewActivity(undefined); sources.clear(); dismissed.clear(); sessionProjects.clear();
+  };
+  // 手机在看或控制时显示器不休眠，否则画面会变黑、操作也落不到屏幕上。
+  let awake: number | undefined;
+  const keepAwake = (on: boolean): void => {
+    if (on && awake === undefined) awake = powerSaveBlocker.start("prevent-display-sleep");
+    if (!on && awake !== undefined) { powerSaveBlocker.stop(awake); awake = undefined; }
+  };
+  const remoteScreen = createDesktopRemoteScreenHost(driver, screenWindow, keepAwake);
+  return { controller, remoteScreen, screenWindow, close: async () => {
+    closed = true; keepAwake(false); nativeSourceEpoch++; clearInterval(sourceTimer); for (const timer of pendingSources.values()) clearTimeout(timer); pendingSources.clear(); browser.attachPreviewActivity(undefined); sources.clear(); dismissed.clear(); sessionProjects.clear();
     const cleanup: Promise<unknown>[] = [controller.disable()];
     try { preview.close(); } catch (error) { cleanup.push(Promise.reject(error)); }
     for (const overlay of guideOverlays) { try { overlay.close(); } catch {} }

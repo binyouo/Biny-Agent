@@ -2,6 +2,7 @@ import { constants, promises as fs } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { agentDir, ensureAgentDirs } from "../session/store.js";
+import { isNotFound, isSymbolicLinkError, noFollowFlag } from "../utils/fs.js";
 
 const maxHistoryItems = 100;
 const historyFileName = "input-history.jsonl";
@@ -151,16 +152,4 @@ async function assertDirectoryIdentity(identity: PathIdentity): Promise<void> {
 
 function unsafeHistoryError(): Error {
   return new Error("TUI input history must be a single-link regular file.");
-}
-
-function noFollowFlag(): number {
-  return typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0;
-}
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
-}
-
-function isSymbolicLinkError(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && (error.code === "ELOOP" || error.code === "EMLINK");
 }

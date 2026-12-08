@@ -1,4 +1,3 @@
-import path from "node:path";
 import { redactSecrets } from "./redaction.js";
 
 export { redactSecrets } from "./redaction.js";
@@ -23,14 +22,28 @@ const protectedCredentialDirectories = new Set([
 ]);
 
 export function isProtectedCredentialPath(value: string): boolean {
-  const normalized = value.replaceAll("\\", "/").replace(/^\.\//, "");
-  const segments = normalized.split("/").filter(Boolean);
-  const fileName = path.posix.basename(normalized);
-  return fileName === ".env"
-    || fileName.startsWith(".env.")
-    || fileName.startsWith("config.json.")
-    || segments.some((segment) => protectedCredentialDirectories.has(segment))
-    || protectedCredentialFiles.has(fileName);
+  // 原地按 '/' 与 '\\' 扫描路径段，避免每次调用做正则替换、split 和 filter 分配。
+  let start = 0;
+  const length = value.length;
+  if (length >= 2 && value.charCodeAt(0) === 46 && (value.charCodeAt(1) === 47 || value.charCodeAt(1) === 92)) {
+    start = 2;
+  }
+  let lastSegment = "";
+  let segStart = start;
+  for (let index = start; index <= length; index += 1) {
+    if (index === length || value.charCodeAt(index) === 47 || value.charCodeAt(index) === 92) {
+      if (index > segStart) {
+        const segment = value.slice(segStart, index);
+        if (protectedCredentialDirectories.has(segment)) return true;
+        lastSegment = segment;
+      }
+      segStart = index + 1;
+    }
+  }
+  return lastSegment === ".env"
+    || lastSegment.startsWith(".env.")
+    || lastSegment.startsWith("config.json.")
+    || protectedCredentialFiles.has(lastSegment);
 }
 
 export interface SensitiveValueRedactionOptions {

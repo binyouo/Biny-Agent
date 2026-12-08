@@ -1,7 +1,4 @@
-import { planCommandSchemas } from "../../extensions/plan.js";
 import { InvalidArgumentError, type Command } from "commander";
-import { connectOrSpawnRuntimeHost, connectRuntimeHost } from "../../runtime/RuntimeHost.js";
-import { resolveSessionFile, sessionIdFromFile } from "../../session/store.js";
 export function unwrapHostOperationResult(value: unknown): unknown {
   if (typeof value !== "object" || value === null || typeof (value as { accepted?: unknown }).accepted !== "boolean") return value;
   const result = value as { accepted: boolean; result?: unknown; reason?: string };
@@ -10,6 +7,10 @@ export function unwrapHostOperationResult(value: unknown): unknown {
 }
 
 export async function executeSessionCommand(workspaceRoot: string, command: string, input: unknown, session?: string, revision?: number): Promise<unknown> {
+  const [{ connectOrSpawnRuntimeHost, connectRuntimeHost }, { resolveSessionFile, sessionIdFromFile }] = await Promise.all([
+    import("../../runtime/RuntimeHost.js"),
+    import("../../session/store.js")
+  ]);
   const scope = process.env.BINY_AGENT_CONTEXT || undefined;
   const sessionId = session ?? process.env.BINY_AGENT_SESSION_ID ?? sessionIdFromFile(await resolveSessionFile(workspaceRoot, "latest"));
   const options = { surface: "cli" as const, clientId: `cli-${process.pid}` };
@@ -35,6 +36,7 @@ export function registerSessionManagementCommands(program: Command, goal: Comman
   const plan = program.command("plan").description("Draft, start, inspect and supervise durable session plans");
   plan.command("schema").argument("<action>", "draft, start or update").option("--json", "print JSON")
     .action((action: string) => wrap(async () => {
+      const { planCommandSchemas } = await import("../../extensions/plan.js");
       if (!Object.hasOwn(planCommandSchemas, action)) throw new Error("Plan schema action must be draft, start or update.");
       console.log(JSON.stringify(planCommandSchemas[action as keyof typeof planCommandSchemas], null, 2));
     })());

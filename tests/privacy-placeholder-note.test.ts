@@ -17,7 +17,7 @@ async function outgoing(protocol: Protocol, body: unknown, options: { enabled?: 
     sent = String(init?.body);
     return new Response("{}", { headers: { "content-type": "application/json" } });
   }, { settings: { enabled: options.enabled ?? true }, provider: "fixture", model: "fixture", protocol, providerType: options.providerType });
-  await (await fetch("https://fixture.invalid", { method: "POST", headers: { "x-session-id": options.sessionId ?? randomUUID() },
+  await (await fetch("https://fixture.invalid", { method: "POST", headers: { "x-biny-privacy-session-id": options.sessionId ?? randomUUID() },
     body: typeof body === "string" ? body : JSON.stringify(body) })).text();
   return sent;
 }
@@ -135,7 +135,7 @@ test("known placeholders in compacted text are explained and an existing notice 
   const bodies: string[] = [];
   const fetch = createPrivacyFetch(async (_url, init) => { bodies.push(String(init?.body)); return new Response("{}"); },
     { settings: { enabled: true }, provider: "fixture", model: "fixture", protocol: "chat" });
-  const headers = { "x-session-id": randomUUID() };
+  const headers = { "x-biny-privacy-session-id": randomUUID() };
   await fetch("https://fixture.invalid", { method: "POST", headers, body: JSON.stringify(conversations.chat) });
   const tag = /\{\{API_KEY_[a-z2-7]{8}\}\}/u.exec(bodies[0]!)![0];
   await fetch("https://fixture.invalid", { method: "POST", headers, body: JSON.stringify({ messages: [{ role: "user", content: `Summary: use ${tag}` }] }) });

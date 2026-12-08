@@ -2,6 +2,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { globalConfigDir } from "../config/paths.js";
+import { isNotFound } from "../utils/fs.js";
 
 const maxAgentCount = 16;
 const maxAgentFileBytes = 32 * 1024;
@@ -272,8 +273,4 @@ async function readBoundedRegularFile(rootPath: string, filePath: string, maxByt
 function escapes(rootPath: string, target: string): boolean {
   const relative = path.relative(rootPath, target);
   return relative === ".." || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative);
-}
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
 }

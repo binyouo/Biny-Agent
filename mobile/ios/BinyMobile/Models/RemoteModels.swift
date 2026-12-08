@@ -20,6 +20,8 @@ struct RemoteSession: Codable, Identifiable, Hashable {
 struct SessionPage: Codable {
     let items: [RemoteSession]
     let nextCursor: String?
+    /// 游标绑定会话目录的版本；期间有会话更新时主机返回空页并置 true，需从第一页重读。
+    let revisionChanged: Bool?
 }
 
 struct RecentSessions: Codable { let items: [RemoteSession] }
@@ -40,7 +42,12 @@ struct RunningTask: Codable, Identifiable, Hashable {
     let title: String
     let runId: String
     let waitingPermission: Bool
+    /// 旧版主机不报告提问。
+    let waitingInput: Bool?
     var id: String { sessionId }
+    var waiting: Bool { waitingPermission || waitingInput == true }
+    var status: String { waitingPermission ? "等你授权" : waitingInput == true ? "等你回答" : "运行中" }
+    var route: ChatRoute { ChatRoute(projectId: projectId, projectName: projectName, sessionId: sessionId, title: title) }
 }
 
 struct RunningList: Codable { let items: [RunningTask] }
@@ -50,16 +57,26 @@ struct ModelSwitch: Codable {
     let model: String
 }
 
+struct QueuedMessage: Codable, Identifiable, Hashable {
+    let messageId: String
+    let content: String
+    var id: String { messageId }
+}
+
 struct RemoteView: Codable {
     struct ActiveRun: Codable { let runId: String }
+    struct PendingPermission: Codable { let requestId: String }
     struct State: Codable {
         let kind: String
         let activeRun: ActiveRun?
+        let pendingPermission: PendingPermission?
     }
     let sessionId: String
     let model: String
     let modelAlias: String?
     let state: State
+    /// 当前回合结束后依次发送的消息；旧版主机不返回。
+    let queued: [QueuedMessage]?
 
     var runningRunId: String? { state.kind == "runs" ? state.activeRun?.runId : nil }
 }
@@ -67,6 +84,36 @@ struct RemoteView: Codable {
 struct TimelinePage: Codable {
     let turns: [TimelineTurn]
     let total: Int
+    /// 裁剪后的这一页之前还有更早的轮次；旧版主机不返回，也不支持按 before 分页。
+    let hasEarlier: Bool?
+}
+
+/// 项目附件存储里的一个文件，对应 src/attachments/store.ts 的 AttachmentReference；发送消息时原样带回主机。
+struct AttachmentRef: Codable, Equatable, Hashable {
+    let name: String
+    let mimeType: String
+    let path: String
+    let size: Int?
+
+    var isImage: Bool { mimeType.hasPrefix("image/") }
+    var body: [String: Any] {
+        var value: [String: Any] = ["name": name, "mimeType": mimeType, "path": path]
+        if let size { value["size"] = size }
+        return value
+    }
+}
+
+/// 电脑为历史附件图片生成的 JPEG 缩略图（attachment.thumbnail），data 为 base64。
+struct AttachmentThumbnail: Codable {
+    let mimeType: String
+    let data: String
+    let width: Int
+    let height: Int
+}
+
+struct UploadStart: Codable {
+    let uploadId: String
+    let chunkBytes: Int
 }
 
 struct TimelineTurn: Codable, Identifiable, Equatable {
@@ -83,6 +130,9 @@ struct TimelineTurn: Codable, Identifiable, Equatable {
     let durationMs: Double?
     let model: Model?
     let timestamp: String?
+    let userAttachments: [AttachmentRef]?
+    /// 由定时任务触发：用户消息是内部提示词，不当作用户发言展示。
+    let automated: Bool?
 
     var isRunning: Bool { status == "running" || status == "waiting_permission" }
 }

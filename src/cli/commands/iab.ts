@@ -2,14 +2,8 @@ import type { Command } from "commander";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import { computerDesktopConnection } from "../../computer/desktopActivity.js";
-import { requestBrowser, type BrowserAutomationEndpoint } from "../../tools/browser.js";
-import { extractReadableHtml } from "../../tools/web/html.js";
+import type { BrowserAutomationEndpoint } from "../../tools/browser.js";
 import { redactSecrets } from "../../utils/secrets.js";
-import { prepareBrowserFile, readBrowserUploadFiles } from "../../browser/transfers.js";
-import { browserLocatorActionSchema, browserLocatorReadSchema } from "../../browser/locatorSchema.js";
-import { browserCuaSchema, browserDomActionSchema } from "../../browser/cuaSchema.js";
-import { browserProfileHistorySchema } from "../../browser/profileHistorySchema.js";
 
 type IabMethod = "list_environments" | "navigate" | "read_dom" | "web_read" | "click" | "fill" | "press"
   | "status" | "back" | "forward" | "reload" | "history" | "list_profiles" | "profile_history" | "screenshot" | "scroll" | "desktop_command"
@@ -21,8 +15,14 @@ export interface InAppBrowserCliDependencies {
 }
 
 const defaultDependencies: InAppBrowserCliDependencies = {
-  connection: computerDesktopConnection,
-  request: requestBrowser
+  async connection() {
+    const { computerDesktopConnection } = await import("../../computer/desktopActivity.js");
+    return await computerDesktopConnection();
+  },
+  async request(endpoint, method, args) {
+    const { requestBrowser } = await import("../../tools/browser.js");
+    return await requestBrowser(endpoint, method, args);
+  }
 };
 
 export function registerInAppBrowserCommands(program: Command, dependencies = defaultDependencies): void {
@@ -45,13 +45,17 @@ export function registerInAppBrowserCommands(program: Command, dependencies = de
   viewport.command("reset").option("--json", "print JSON").action((options: { json?: boolean }) => perform("viewport", { action: "reset" }, options.json));
   iab.command("upload").argument("<selector>").argument("<files...>", "workspace file paths").option("--json", "print JSON")
     .action(async (selector: string, files: string[], options: { json?: boolean }) => {
-      try { await perform("upload", { selector, files: await readBrowserUploadFiles(files, fileOptions) }, options.json); }
+      try {
+        const { readBrowserUploadFiles } = await import("../../browser/transfers.js");
+        await perform("upload", { selector, files: await readBrowserUploadFiles(files, fileOptions) }, options.json);
+      }
       catch (error) { printError(error, options.json); }
     });
   for (const method of ["download", "export"] as const) iab.command(method).argument(method === "download" ? "<url>" : "<format>", method === "download" ? "HTTP(S) URL" : "pdf, html, mhtml or md")
     .requiredOption("--out <path>", "new workspace output file").option("--json", "print JSON")
     .action(async (value: string, options: { out: string; json?: boolean }) => {
       try {
+        const { prepareBrowserFile } = await import("../../browser/transfers.js");
         const save = prepareBrowserFile(options.out, fileOptions);
         const result = await save(await send(method, method === "download" ? { url: value } : { format: value }));
         console.log(options.json ? JSON.stringify(result) : result.path);
@@ -61,6 +65,7 @@ export function registerInAppBrowserCommands(program: Command, dependencies = de
     .requiredOption("--out <path>", "new workspace output file").option("--json", "print JSON")
     .action(async (selector: string, options: { out: string; json?: boolean }) => {
       try {
+        const { prepareBrowserFile } = await import("../../browser/transfers.js");
         const save = prepareBrowserFile(options.out, fileOptions);
         const result = await save(await send("download_media", { selector }));
         console.log(options.json ? JSON.stringify(result) : result.path);
@@ -70,6 +75,7 @@ export function registerInAppBrowserCommands(program: Command, dependencies = de
     .requiredOption("--out <path>", "new workspace output file").option("--json", "print JSON")
     .action(async (format: string, options: { out: string; json?: boolean }) => {
       try {
+        const { prepareBrowserFile } = await import("../../browser/transfers.js");
         const save = prepareBrowserFile(options.out, fileOptions);
         const result = await save(await send("export_gsuite", { format }));
         console.log(options.json ? JSON.stringify(result) : result.path);
@@ -107,6 +113,7 @@ export function registerInAppBrowserCommands(program: Command, dependencies = de
       try {
         if (options.out === undefined) temporary = await mkdtemp(path.join(os.tmpdir(), "biny-browser-"));
         const destination = options.out ?? path.join(temporary!, "screenshot.png");
+        const { prepareBrowserFile } = await import("../../browser/transfers.js");
         const save = prepareBrowserFile(destination, temporary ? { workspaceRoot: temporary, ignore: [] } : fileOptions, true);
         const result = await save(await send("screenshot", { fullPage: options.fullPage }));
         console.log(options.json ? JSON.stringify(result) : result.path);
@@ -139,10 +146,11 @@ export function registerInAppBrowserCommands(program: Command, dependencies = de
     .action((id: string, options: { json?: boolean }) => perform("desktop_command", { action: "browser.profile.import", id }, options.json));
   profile.command("history").argument("<profile-id>", "ID returned by profile list")
     .option("--query <text>", "match visit URL or title").option("--limit <count>", "maximum results", "50").option("--json", "print JSON")
-    .action((profileId: string, options: { query?: string; limit: string; json?: boolean }) => {
+    .action(async (profileId: string, options: { query?: string; limit: string; json?: boolean }) => {
       try {
+        const { browserProfileHistorySchema } = await import("../../browser/profileHistorySchema.js");
         const args = browserProfileHistorySchema.parse({ profileId, query: options.query, limit: Number(options.limit) });
-        return perform("profile_history", args, options.json);
+        return await perform("profile_history", args, options.json);
       } catch (error) { printError(error, options.json); }
     });
   const tab = iab.command("tab").description("Manage the current project's embedded browser tabs");
@@ -166,32 +174,35 @@ export function registerInAppBrowserCommands(program: Command, dependencies = de
   iab.command("press").argument("<key>", "key name").option("--selector <selector>", "focus this element first").option("--json", "print JSON")
     .action(async (key: string, options: { selector?: string; json?: boolean }) => await perform("press", { key, selector: options.selector }, options.json));
   iab.command("locator").argument("<json>", "JSON containing locator steps and a terminal action").option("--json", "print JSON")
-    .action((source: string, options: { json?: boolean }) => {
+    .action(async (source: string, options: { json?: boolean }) => {
       try {
+        const { browserLocatorActionSchema, browserLocatorReadSchema } = await import("../../browser/locatorSchema.js");
         const input: unknown = JSON.parse(source);
         const read = browserLocatorReadSchema.safeParse(input);
-        if (read.success) return perform("locator_read", read.data, options.json);
+        if (read.success) return await perform("locator_read", read.data, options.json);
         const action = browserLocatorActionSchema.safeParse(input);
-        if (action.success) return perform("locator_action", action.data, options.json);
+        if (action.success) return await perform("locator_action", action.data, options.json);
         throw new Error("Locator JSON must contain valid steps and a supported read or action operation.");
       } catch (error) { printError(error, options.json); }
     });
   iab.command("dom-snapshot").description("Read visible interactive elements with temporary references").option("--json", "print JSON")
     .action((options: { json?: boolean }) => perform("dom_snapshot", {}, options.json));
   iab.command("dom-action").argument("<json>", "JSON containing snapshotId, ref, and one action").option("--json", "print JSON")
-    .action((source: string, options: { json?: boolean }) => {
+    .action(async (source: string, options: { json?: boolean }) => {
       try {
+        const { browserDomActionSchema } = await import("../../browser/cuaSchema.js");
         const parsed = browserDomActionSchema.safeParse(JSON.parse(source) as unknown);
         if (!parsed.success) throw new Error("DOM action JSON must contain a current snapshotId, ref, and supported action.");
-        return perform("dom_action", parsed.data, options.json);
+        return await perform("dom_action", parsed.data, options.json);
       } catch (error) { printError(error, options.json); }
     });
   iab.command("cua").argument("<json>", "JSON containing bounded coordinate or keyboard input").option("--json", "print JSON")
-    .action((source: string, options: { json?: boolean }) => {
+    .action(async (source: string, options: { json?: boolean }) => {
       try {
+        const { browserCuaSchema } = await import("../../browser/cuaSchema.js");
         const parsed = browserCuaSchema.safeParse(JSON.parse(source) as unknown);
         if (!parsed.success) throw new Error("CUA JSON must contain a supported coordinate, text, or key action.");
-        return perform("cua", { action: parsed.data }, options.json);
+        return await perform("cua", { action: parsed.data }, options.json);
       } catch (error) { printError(error, options.json); }
     });
 
@@ -241,7 +252,7 @@ export function registerInAppBrowserCommands(program: Command, dependencies = de
           const page = asFetchedPage(result);
           const content = options.html || !page.contentType.toLowerCase().includes("html")
             ? (options.html ? page.html : page.body)
-            : (await extractReadableHtml(page.html, page.finalUrl)).text;
+            : (await (await import("../../tools/web/html.js")).extractReadableHtml(page.html, page.finalUrl)).text;
           pages.push({ url: target.href, finalUrl: page.finalUrl, title: page.title || undefined, status: page.status, content, truncatedAtByteLimit: page.truncatedAtByteLimit });
         }
         if (options.json) console.log(JSON.stringify(pages));

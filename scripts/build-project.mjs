@@ -5,8 +5,8 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repository = fileURLToPath(new URL("..", import.meta.url));
-const generatedIcons = ["build/icon-master.png", "build/icon-blink.png", "build/icon.icns", "build/icon.ico",
-  "src/desktop/renderer/public/favicon.png", "src/desktop/renderer/src/assets/app-icon.png", "src/desktop/renderer/src/assets/app-icon-blink.png"];
+const generatedIcons = ["build/icon-master.png", "build/icon.icns", "build/icon.ico",
+  "src/desktop/renderer/public/favicon.png", "src/desktop/renderer/src/assets/app-icon.png"];
 
 export function fingerprint(root, files, metadataOnly = false, excluded = []) {
   const hash = createHash("sha256");

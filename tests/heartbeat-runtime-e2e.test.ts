@@ -8,11 +8,12 @@ import { FileModelsStore, modelCatalogCacheKey } from "../src/llm/ModelsStore.js
 import { InteractiveAgentRuntime } from "../src/runtime/InteractiveAgentRuntime.js";
 import { createCommandRuntime, type CommandRuntime } from "../src/runtime/CommandRuntime.js";
 import type { AgentHostEvent } from "../src/runtime/agentEvents.js";
-import { listAllSessionFiles } from "../src/session/store.js";
+import { listAllSessionFiles, sessionFilePath } from "../src/session/store.js";
 import { TodoStore } from "../src/session/todoStore.js";
 import { readSessionEvents } from "../src/session/events.js";
 import type { SessionEvent } from "../src/session/recorder.js";
 import { buildSessionTimeline, listChangedFiles } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { writePersonalMainPointer } from "../src/runtime/personalHeartbeat.js";
 const root = await mkdtemp(path.join(os.tmpdir(), "biny-heartbeat-runtime-"));
 const oldAgentDir = process.env.BINY_AGENT_DIR;
 process.env.BINY_AGENT_DIR = path.join(root, "global");
@@ -123,8 +124,17 @@ try {
   assertRequestModel(await readSessionEvents(heartbeatFile), "main", "main-model", 1_048_576);
   failToolOnly = false;
   quietHeartbeat = false;
+  // 个人助手工作区：Desktop 留下主对话指针后，心跳结论也排进主对话。
+  const mainSessionFile = sessionFilePath(runtime.persistenceRoot, "personal-main-chat");
+  await mkdir(path.dirname(mainSessionFile), { recursive: true });
+  await writeFile(mainSessionFile, "");
+  await writePersonalMainPointer(runtime.persistenceRoot, "personal-main-chat");
   assert.equal(await runtime.heartbeat.triggerNow(), true);
   assert.deepEqual(notifications, ["有一项任务等待主人决定"], "attention-worthy heartbeat notifications reach the configured sink");
+  const relayed = runtime.automationStore.list().filter(automation => automation.automationId.startsWith("heartbeat-note-"));
+  assert.equal(relayed.length, 1, "the note is queued for the personal main conversation");
+  assert.equal(relayed[0]!.executionTemplate.sessionId, "personal-main-chat");
+  assert.match(relayed[0]!.executionTemplate.prompt, /有一项任务等待主人决定/u);
   await writeFile(path.join(process.env.BINY_AGENT_DIR!, "HEARTBEAT.md"), "DAILY DIARY TIME: write the diary.");
   quietHeartbeat = true;
   written = false;

@@ -2,16 +2,8 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { InvalidArgumentError } from "commander";
 import type { Command } from "commander";
-import { defaultManagedSkillRoot, parseManagedSkillMetadata } from "../../extensions/managedSkillSources.js";
-import { discoverSkillRepositories, installDiscoveredSkill, searchSkillsSh, updateDiscoveredSkill } from "../../extensions/skillDiscovery.js";
-import { readManagedSkillVersion, rollbackSkillVersion } from "../../extensions/skillVersions.js";
-import { withGlobalConfigWriteLock } from "../../config/versioned.js";
-import { loadSkills, rankSkillsByQuery, type SkillBundle } from "../../extensions/skills.js";
-import { createProjectSkillKey } from "../../extensions/skillRef.js";
-import { loadConfig } from "../../config/loader.js";
-import { scanSkillCatalog } from "../../extensions/skillCatalog.js";
-import { diagnoseSkill } from "../../extensions/skillDiagnostics.js";
-import { createFileConfigStore } from "../../config/store.js";
+import type { SkillBundle } from "../../extensions/skills.js";
+import { isNotFound } from "../../utils/fs.js";
 
 interface SkillOutputOptions {
   json?: boolean;
@@ -52,6 +44,11 @@ export function registerSkillCommands(program: Command, workspaceRoot: string): 
     .argument("[name]", "check one Skill, or all discovered Skills")
     .option("--json", "print JSON")
     .action((name: string | undefined, options: SkillOutputOptions) => execute(async () => {
+      const [{ scanSkillCatalog }, { createFileConfigStore }, { diagnoseSkill }] = await Promise.all([
+        import("../../extensions/skillCatalog.js"),
+        import("../../config/store.js"),
+        import("../../extensions/skillDiagnostics.js")
+      ]);
       const catalog = await scanSkillCatalog({ projectRoots: [workspaceRoot] });
       const config = await createFileConfigStore(workspaceRoot).load();
       const skills = catalog.inventory.filter((skill) => name === undefined || skill.name === name || skill.ref === name);
@@ -72,6 +69,10 @@ export function registerSkillCommands(program: Command, workspaceRoot: string): 
     .description("Restore the previous managed version without overwriting local edits")
     .argument("<name>", "Skill name")
     .action((name: string) => execute(async () => {
+      const [{ defaultManagedSkillRoot }, { readManagedSkillVersion, rollbackSkillVersion }] = await Promise.all([
+        import("../../extensions/managedSkillSources.js"),
+        import("../../extensions/skillVersions.js")
+      ]);
       const root = defaultManagedSkillRoot();
       const current = await readManagedSkillVersion(root, name);
       if (!current) throw new Error("This Skill has no managed version history.");
@@ -95,6 +96,11 @@ interface SkillSearchOptions extends SkillOutputOptions {
 }
 
 async function loadWorkspaceSkills(workspaceRoot: string): Promise<SkillBundle> {
+  const [{ loadConfig }, { loadSkills }, { createProjectSkillKey }] = await Promise.all([
+    import("../../config/loader.js"),
+    import("../../extensions/skills.js"),
+    import("../../extensions/skillRef.js")
+  ]);
   const config = await loadConfig(workspaceRoot);
   return await loadSkills({
     workspaceRoot,
@@ -105,7 +111,12 @@ async function loadWorkspaceSkills(workspaceRoot: string): Promise<SkillBundle> 
 }
 
 async function skillListCommand(workspaceRoot: string, options: SkillOutputOptions & { query?: string } = {}): Promise<void> {
-  const bundle = await loadWorkspaceSkills(workspaceRoot);
+  const [bundle, { rankSkillsByQuery }, { readManagedSkillVersion }, { defaultManagedSkillRoot }] = await Promise.all([
+    loadWorkspaceSkills(workspaceRoot),
+    import("../../extensions/skills.js"),
+    import("../../extensions/skillVersions.js"),
+    import("../../extensions/managedSkillSources.js")
+  ]);
   const installations = (await Promise.all((await managedSkillNames()).map((name) => readManagedSkillVersion(defaultManagedSkillRoot(), name)))).filter(Boolean);
   const result = {
     skills: (options.query === undefined ? bundle.skills : rankSkillsByQuery(bundle.skills, options.query, bundle.skills.length)).map((skill) => ({
@@ -139,7 +150,10 @@ async function skillListCommand(workspaceRoot: string, options: SkillOutputOptio
 }
 
 async function skillSearchCommand(workspaceRoot: string, query: string, options: SkillSearchOptions = {}): Promise<void> {
-  const bundle = await loadWorkspaceSkills(workspaceRoot);
+  const [bundle, { searchSkillsSh }] = await Promise.all([
+    loadWorkspaceSkills(workspaceRoot),
+    import("../../extensions/skillDiscovery.js")
+  ]);
   const result = await searchSkillsSh({
     query,
     limit: options.limit,
@@ -169,6 +183,7 @@ async function skillInstallCommand(source: string, options: SkillOutputOptions =
   if (!owner || !repositoryName || (parts.length > 2 && (parts[2] !== "tree" || !parts[3]))) throw new Error("Use owner/repository@skill or a GitHub tree URL.");
   const branch = parts[3] ?? "main";
   const directory = parts.length > 4 ? parts.slice(4).join("/") : undefined;
+  const { discoverSkillRepositories, installDiscoveredSkill } = await import("../../extensions/skillDiscovery.js");
   const result = await discoverSkillRepositories({ repositories: [{ owner, name: repositoryName, branch, enabled: true }] });
   const candidates = result.skills.filter((skill) => (!selectedName || skill.name === selectedName) && (!directory || skill.directory === directory));
   if (candidates.length !== 1) throw new Error(candidates.length ? `Choose a Skill with @name: ${candidates.map((skill) => skill.name).join(", ")}` : `Skill not found. ${result.warnings.join(" ")}`);
@@ -179,6 +194,11 @@ async function skillInstallCommand(source: string, options: SkillOutputOptions =
 }
 
 async function skillUpdateCommand(name?: string): Promise<void> {
+  const [{ defaultManagedSkillRoot }, { readManagedSkillVersion }, { updateDiscoveredSkill }] = await Promise.all([
+    import("../../extensions/managedSkillSources.js"),
+    import("../../extensions/skillVersions.js"),
+    import("../../extensions/skillDiscovery.js")
+  ]);
   const names = name === undefined ? await managedSkillNames() : [name];
   let updated = 0;
   for (const candidate of names) {
@@ -193,6 +213,10 @@ async function skillUpdateCommand(name?: string): Promise<void> {
 
 async function skillUninstallCommand(name: string): Promise<void> {
   assertSkillDirectoryName(name);
+  const [{ defaultManagedSkillRoot }, { withGlobalConfigWriteLock }] = await Promise.all([
+    import("../../extensions/managedSkillSources.js"),
+    import("../../config/versioned.js")
+  ]);
   const root = defaultManagedSkillRoot();
   await withGlobalConfigWriteLock(root, async () => {
     const target = path.join(root, name);
@@ -203,12 +227,17 @@ async function skillUninstallCommand(name: string): Promise<void> {
 }
 
 async function managedSkillNames(): Promise<string[]> {
+  const { defaultManagedSkillRoot } = await import("../../extensions/managedSkillSources.js");
   try { return (await fs.readdir(defaultManagedSkillRoot())).filter((name) => /^[a-z0-9]+(?:-[a-z0-9]+)*$/u.test(name) && name.length <= 64); }
   catch (error) { if (isNotFound(error)) return []; throw error; }
 }
 
 async function skillCreateCommand(name: string, source: string): Promise<void> {
   assertSkillDirectoryName(name);
+  const [{ defaultManagedSkillRoot, parseManagedSkillMetadata }, { withGlobalConfigWriteLock }] = await Promise.all([
+    import("../../extensions/managedSkillSources.js"),
+    import("../../config/versioned.js")
+  ]);
   const content = source === "-" ? await readStdin() : await fs.readFile(source, "utf8");
   parseManagedSkillMetadata(content, name);
   const root = defaultManagedSkillRoot();
@@ -261,8 +290,4 @@ async function pathExists(filePath: string): Promise<boolean> {
     if (isNotFound(error)) return false;
     throw error;
   }
-}
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
 }

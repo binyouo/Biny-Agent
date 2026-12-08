@@ -78,7 +78,7 @@ for (const protocol of ["chat", "anthropic", "responses", "gemini"] as const) te
   const body = protocol === "responses" ? { input: [{ role: "user", content: [{ type: "input_text", text: source }] }] }
     : protocol === "gemini" ? { contents: [{ role: "user", parts: [{ text: source }] }] }
       : { messages: [{ role: "user", content: [{ type: "text", text: source }] }] };
-  const response = await fetch("https://fixture.invalid", { method: "POST", headers: { "x-session-id": randomUUID() }, body: JSON.stringify(body) });
+  const response = await fetch("https://fixture.invalid", { method: "POST", headers: { "x-biny-privacy-session-id": randomUUID() }, body: JSON.stringify(body) });
   assert.ok(!sent.includes(value));
   const event = JSON.parse((await response.text()).split("\n")[0]!.slice(6));
   const restored = protocol === "chat" ? JSON.parse(event.choices[0].delta.tool_calls[0].function.arguments).password
@@ -97,7 +97,7 @@ test("the real SDK request masks a numeric password and returns its original val
       const tag = /\{\{PASSWORD_[a-z2-7]{8}\}\}/u.exec(sent)![0];
       return new Response(JSON.stringify({ choices: [{ index: 0, message: { role: "assistant", content: tag }, finish_reason: "stop" }] }), { headers: { "content-type": "application/json" } });
     } });
-  const result = await model.doGenerate({ prompt: [{ role: "user", content: [{ type: "text", text: "password=" + value }] }], headers: { "x-session-id": randomUUID() } });
+  const result = await model.doGenerate({ prompt: [{ role: "user", content: [{ type: "text", text: "password=" + value }] }], headers: { "x-biny-privacy-session-id": randomUUID() } });
   assert.ok(!sent.includes(value));
   assert.ok(result.content.some(part => part.type === "text" && part.text === value));
 });

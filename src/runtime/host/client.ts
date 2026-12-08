@@ -641,6 +641,10 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     return await this.request("automation.create", input);
   }
 
+  async automationUpdate(automationId: string, input: Omit<AutomationCreateInput, "automationId">): Promise<HostOperationResult<unknown>> {
+    return await this.request("automation.update", { ...input, automationId });
+  }
+
   async automationList(): Promise<unknown> {
     return await this.request("automation.list", {});
   }
@@ -767,15 +771,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
 
   async capabilityCancel(invocationId: string, reason?: string): Promise<HostOperationResult<CapabilityInvocation>> {
     return await this.request("capability.cancel", { invocationId, reason });
-  }
-
-  async capabilityGet(invocationId: string): Promise<CapabilityInvocation | undefined> {
-    return await this.request("capability.get", { invocationId });
-  }
-
-  onCapabilityOffer(listener: (offer: { invocation: CapabilityInvocation; registration: CapabilityRegistration }) => void): () => void {
-    this.capabilityOfferListeners.add(listener);
-    return () => this.capabilityOfferListeners.delete(listener);
   }
 
   async steer(input: string, attachments: AgentAttachment[] = [], requestIds?: RuntimeRequestIds): Promise<QueuedAgentMessage> {
@@ -1199,10 +1194,6 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
 
   async runMemorySleep(): Promise<unknown> {
     return await this.memory("sleep-run-now", {});
-  }
-
-  async listArchivedMemory(): Promise<unknown> {
-    return await this.memory("archive-list", {});
   }
 
   async memorySleepStatus(): Promise<{ state: string; lastRun?: unknown; sleepRuns?: unknown[] }> {

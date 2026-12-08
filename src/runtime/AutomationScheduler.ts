@@ -204,6 +204,38 @@ export class AutomationStore {
     });
   }
 
+  /**
+   * 修改名称、触发方式、计划与执行模板；身份、运行记录和启停状态保留。
+   * 按旧计划排好但尚未认领的触发作废，下一次时间按新计划重算；暂停中的周期任务留到恢复时再算。
+   */
+  update(automationId: string, input: Omit<AutomationCreateInput, "automationId">): AutomationRecord {
+    this.assertOpen();
+    const automation = this.require(automationId);
+    const normalized = normalizeAutomationInput({ ...input, automationId });
+    const now = new Date().toISOString();
+    const computed = initialFireAt(normalized.triggerType, normalized.schedule, now);
+    const next = automation.status === "active" || normalized.triggerType === "once" ? computed : undefined;
+    const { automationId: _id, ...payload } = normalized;
+    return this.withAutomationEvent(automation, "automation.updated", payload, now, () => {
+      this.database.prepare(
+        "UPDATE automations SET name = ?, trigger_type = ?, schedule_json = ?, execution_template_json = ?, next_fire_at = ?, max_fires = ?, expires_at = ?, consecutive_failures = 0, revision = revision + 1, updated_at = ? WHERE automation_id = ? AND workspace_id = ?"
+      ).run(
+        normalized.name,
+        normalized.triggerType,
+        JSON.stringify(normalized.schedule),
+        JSON.stringify(normalized.executionTemplate),
+        next ?? null,
+        normalized.maxFires ?? null,
+        normalized.expiresAt ?? null,
+        now,
+        automationId,
+        this.authority.workspaceId
+      );
+      this.database.prepare("DELETE FROM automation_pending_fires WHERE automation_id = ? AND status = 'pending' AND claim_token IS NULL AND run_id IS NULL").run(automationId);
+      return this.require(automationId);
+    });
+  }
+
   delete(automationId: string): void {
     const automation = this.require(automationId);
     const now = new Date().toISOString();
@@ -533,6 +565,15 @@ interface QueuedAutomationFire {
 
 const maxConcurrentAutomationFires = 4;
 
+/**
+ * 有运行，或有用户排队待发的消息（包括暂停后保留的）都视为忙碌。automation 不能抢在这些
+ * 消息之前运行，否则它结束时的队列收尾会替用户把消息发出，并带上 automation 的运行设置。
+ */
+function acceptsAutomationRun(runtime: InteractiveRuntimeHandle): boolean {
+  const snapshot = runtime.getSnapshot();
+  return snapshot.state.kind === "idle" && !snapshot.queuedMessages?.length;
+}
+
 export class AutomationScheduler {
   private readonly tickMs: number;
   private timer: ReturnType<typeof setInterval> | undefined;
@@ -600,7 +641,7 @@ export class AutomationScheduler {
       return;
     }
     const current = this.options.getRuntime();
-    if (!usesDedicatedRuntime && current.getSnapshot().state.kind !== "idle") {
+    if (!usesDedicatedRuntime && !acceptsAutomationRun(current)) {
       store.deferFire(claimed.fireId, new Date(Date.now() + deferDelay(automation)), "Runtime Host is busy; fire deferred.");
       return;
     }
@@ -611,7 +652,7 @@ export class AutomationScheduler {
         target = await this.options.createFreshRuntime(targetSessionId);
         this.options.onRuntimeReplaced?.(target);
       }
-      if (target.getSnapshot().state.kind !== "idle") {
+      if (!acceptsAutomationRun(target)) {
         if (targetSessionId !== undefined) throw new AutomationTargetBusyError(targetSessionId);
         const ready = this.revalidateUnsubmittedFire(claimed);
         ready?.store.deferFire(claimed.fireId, new Date(Date.now() + deferDelay(ready.automation)), "Runtime Host is busy; fire deferred.");

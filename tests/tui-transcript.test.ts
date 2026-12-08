@@ -59,11 +59,7 @@ import type { UsageSummary } from "../src/session/metadata.js";
 import { activitySummaryText } from "../src/runtime/activitySummary.js";
 import { modelThinkingOptions, selectedThinkingForModel } from "../src/tui/modelOptions.js";
 import type { ReasoningEffort } from "../src/config/schema.js";
-import {
-  confirmedPermissionChoice,
-  createPermissionPromptInteractionState,
-  permissionPromptStateForRequest
-} from "../src/tui/permissionOptions.js";
+import { confirmedPermissionChoice } from "../src/tui/permissionOptions.js";
 import { isFullYesConfirmation, permissionResultFromAnswer } from "../src/permission/confirmation.js";
 import { permissionChoiceToResult } from "../src/tui/runtime/permissionChoice.js";
 import type { SessionEvent } from "../src/session/recorder.js";
@@ -287,23 +283,6 @@ function testPermissionConfirmationContract(): void {
   assert.equal(confirmedPermissionChoice(2, true, "yes"), "allow_once");
   assert.equal(confirmedPermissionChoice(3, true, "yes"), "allow_always");
   assert.equal(confirmedPermissionChoice(2, false, ""), "allow_once");
-
-  const enteredState = {
-    ...createPermissionPromptInteractionState(baseRequest),
-    selectedIndex: 3,
-    confirmation: "yes",
-    confirmationAttempted: true
-  };
-  assert.equal(permissionPromptStateForRequest(enteredState, baseRequest), enteredState);
-  assert.deepEqual(permissionPromptStateForRequest(enteredState, { ...baseRequest, title: "Next request" }), {
-    request: { ...baseRequest, title: "Next request" },
-    selectedIndex: 2,
-    confirmation: "",
-    confirmationAttempted: false,
-    denialReason: "",
-    denialReasonAttempted: false
-  });
-
 }
 
 function testSlashCommandParity(): void {

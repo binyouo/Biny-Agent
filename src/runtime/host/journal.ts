@@ -64,6 +64,10 @@ export class RuntimeHostEventJournal {
   private lastError: string | undefined;
   private needsRewrite = false;
   private tail: Promise<void> = Promise.resolve();
+  private pendingSequence = 0;
+  private pendingRewrite = false;
+  private pendingReadHistory: (() => readonly RuntimeHostJournalRecord[]) | undefined;
+  private draining = false;
   private readonly widgetPreviews = new Map<string, { sequence: number; html: string }>();
 
   constructor(
@@ -136,36 +140,74 @@ export class RuntimeHostEventJournal {
   }
 
   persist(sequence: number, readHistory: () => readonly RuntimeHostJournalRecord[], rewrite = false): Promise<void> {
-    this.tail = this.tail.then(async () => {
-      if (sequence <= this.persistedSequence) return;
-      const history = readHistory();
-      const record = history[sequence - (history[0]?.sequence ?? sequence)];
-      if (record?.sequence !== sequence) throw new Error("Runtime Host event is missing from the in-memory replay history.");
-      const replaceJournal = rewrite || this.needsRewrite || this.lastError !== undefined
-        || sequence % this.historyLimit === 0
-        || sequence !== this.persistedSequence + 1;
-      if (replaceJournal) {
-        const records = [...history];
-        const latestSequence = records.at(-1)?.sequence ?? sequence;
-        await writeRuntimeHostJournalAtomically(
-          this.filePath,
-          records.map((item) => JSON.stringify(item)).join("\n") + (records.length ? "\n" : "")
-        );
-        this.persistedSequence = latestSequence;
-        this.widgetPreviews.clear();
-        for (const item of records) this.rememberWidgetPreview(item);
-      } else {
-        await fs.appendFile(this.filePath, `${JSON.stringify(this.encodeWidgetPreview(record))}\n`, { mode: 0o600 });
-        this.persistedSequence = sequence;
-        this.rememberWidgetPreview(record);
-      }
-      this.needsRewrite = false;
-      this.lastError = undefined;
-    }).catch(() => {
-      this.lastError = journalFailureMessage;
-      this.widgetPreviews.clear();
-    });
+    if (sequence > this.pendingSequence) this.pendingSequence = sequence;
+    if (rewrite) this.pendingRewrite = true;
+    this.pendingReadHistory = readHistory;
+    if (!this.draining) {
+      this.draining = true;
+      this.tail = this.tail.then(() => this.drainPending()).finally(() => {
+        this.draining = false;
+      });
+    }
     return this.tail;
+  }
+
+  private async drainPending(): Promise<void> {
+    while (this.pendingSequence > this.persistedSequence || this.pendingRewrite) {
+      const target = this.pendingSequence;
+      const rewrite = this.pendingRewrite;
+      const readHistory = this.pendingReadHistory;
+      this.pendingRewrite = false;
+      if (!readHistory) break;
+      try {
+        if (target <= this.persistedSequence && !rewrite) continue;
+        const history = readHistory();
+        const firstSequence = history[0]?.sequence;
+        const nextSequence = this.persistedSequence + 1;
+        const crossesCompaction = Math.floor(target / this.historyLimit) > Math.floor(this.persistedSequence / this.historyLimit);
+        const startIndex = firstSequence === undefined ? -1 : nextSequence - firstSequence;
+        const endIndex = firstSequence === undefined ? -1 : target - firstSequence;
+        const canAppendBatch = !rewrite && !this.needsRewrite && this.lastError === undefined
+          && !crossesCompaction
+          && startIndex >= 0 && endIndex >= startIndex && endIndex < history.length
+          && history[startIndex]?.sequence === nextSequence
+          && history[endIndex]?.sequence === target;
+        if (!canAppendBatch) {
+          const targetRecord = firstSequence === undefined ? undefined : history[target - firstSequence];
+          if (!rewrite && targetRecord?.sequence !== target && (firstSequence === undefined || target > (history.at(-1)?.sequence ?? 0))) {
+            throw new Error("Runtime Host event is missing from the in-memory replay history.");
+          }
+          const records = [...history];
+          const latestSequence = records.at(-1)?.sequence ?? target;
+          await writeRuntimeHostJournalAtomically(
+            this.filePath,
+            records.map((item) => JSON.stringify(item)).join("\n") + (records.length ? "\n" : "")
+          );
+          this.persistedSequence = latestSequence;
+          this.widgetPreviews.clear();
+          for (const item of records) this.rememberWidgetPreview(item);
+        } else {
+          // 合并突发事件为单次 appendFile，降低高频流式 token 落盘的系统调用次数。
+          const lines: string[] = [];
+          for (let index = startIndex; index <= endIndex; index += 1) {
+            const item = history[index];
+            if (item?.sequence !== firstSequence! + index) {
+              throw new Error("Runtime Host event is missing from the in-memory replay history.");
+            }
+            lines.push(JSON.stringify(this.encodeWidgetPreview(item)));
+            this.rememberWidgetPreview(item);
+          }
+          await fs.appendFile(this.filePath, `${lines.join("\n")}\n`, { mode: 0o600 });
+          this.persistedSequence = target;
+        }
+        this.needsRewrite = false;
+        this.lastError = undefined;
+      } catch {
+        this.lastError = journalFailureMessage;
+        this.widgetPreviews.clear();
+        if (this.pendingSequence === target && !this.pendingRewrite) break;
+      }
+    }
   }
 
   status(sequence: number): RuntimeHostJournalStatus {

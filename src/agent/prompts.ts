@@ -152,6 +152,8 @@ export interface BuildSystemPromptOptions {
   identityPrompt?: string;
   setupUserPath?: string;
   parentThreadPrompt?: string;
+  /** 个人助手主对话的角色说明；只有主对话会话提供。 */
+  personalAssistantPrompt?: string;
   emotionPrompt?: string;
   dailyNotesPrompt?: string;
   activityGreetingPrompt?: string;
@@ -227,6 +229,7 @@ export function buildPromptBundle(options: BuildSystemPromptOptions): PromptBund
 
     FILE_PROTOCOL_PROMPT.trim(),
     parentThreadPromptBlock(options.parentThreadPrompt),
+    options.personalAssistantPrompt?.trim() ?? "",
     WORKSPACE_PROMPT.trim(),
     WORK_DISCIPLINE_PROMPT.trim(),
     REACHABLE_CONTEXT_PROMPT.trim(),
@@ -270,6 +273,12 @@ export function appendExternalTurnContext(bundle: PromptBundle, promptContext: s
     externalContextEnd
   ].join("\n");
   return { ...bundle, turnContext: insertBeforeTurnContextEnd(bundle.turnContext, block) };
+}
+
+/** 宿主生成的本轮规则（不是外部数据），放在参考资料段之外，保持指令层级。 */
+export function appendHostTurnRules(bundle: PromptBundle, rules: string): PromptBundle {
+  const trimmed = rules.trim();
+  return trimmed ? { ...bundle, turnContext: insertBeforeTurnContextEnd(bundle.turnContext, trimmed) } : bundle;
 }
 
 export function appendLocalReferenceContext(bundle: PromptBundle, context: string): PromptBundle {
@@ -362,7 +371,10 @@ export function refreshRuntimeSystemPrompt(systemPrompt: string | undefined): st
   return replacePromptBlock(systemPrompt, stableRuntimePromptStart, stableRuntimePromptEnd, stableRuntimePrompt());
 }
 
+let cachedStableRuntimePrompt: string | undefined;
+
 function stableRuntimePrompt(): string {
+  if (cachedStableRuntimePrompt !== undefined) return cachedStableRuntimePrompt;
   const guidelines = uniqueGuidelines([
     "For dependent or restart-durable work, use `biny plan draft|start|status|update`. Read `biny plan schema <draft|start|update> --json` for exact input fields. Draft only when execution has not been authorized; start only authorized work. Inspect status in the same run before every bounded update. A completed report is not deterministic verification.",
     "Before improvising a workflow, check <available_skills>. With shell access, use `biny skill list --query <keywords> --json` to find installed skills, `biny skill search <query> --json` to find installable skills, and `biny skill install <GitHub-tree-URL> --json` to install an exact matching result through normal shell permissions. Invoke Skill with its name before following the installed instructions.",
@@ -377,7 +389,8 @@ function stableRuntimePrompt(): string {
     "Sent-at timestamps describe when a message was sent, NOT when an event happened or work was completed. Resolve \"today/tomorrow/next Monday\" against the original message's date/timezone. Distinguish promises/plans from completed work, imported historical records from recent accomplishments, and background task activity from user participation. Preserve these distinctions and absolute dates in summaries and memory.",
     "Never invent or claim file contents, command results, edits, or other actions that tool results do not confirm"
   ]).sort(stableCompare);
-  return [stableRuntimePromptStart, "Available tools are defined by the supplied tool schemas and successful tool-loading results; runtime guidance does not grant permission.", `Guidelines:\n${guidelines.map((guideline) => `- ${guideline}`).join("\n")}`, stableRuntimePromptEnd].join("\n\n");
+  cachedStableRuntimePrompt = [stableRuntimePromptStart, "Available tools are defined by the supplied tool schemas and successful tool-loading results; runtime guidance does not grant permission.", `Guidelines:\n${guidelines.map((guideline) => `- ${guideline}`).join("\n")}`, stableRuntimePromptEnd].join("\n\n");
+  return cachedStableRuntimePrompt;
 }
 
 function soulPromptBlock(soulPrompt: string | undefined): string {
@@ -390,18 +403,38 @@ function securityPromptBlock(securityPrompt: string | undefined): string {
   return trimmed ? [securityPromptStart, trimmed, securityPromptEnd].join("\n") : "";
 }
 
+const englishWeekdays = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
+let cachedDateAwareness: { key: string; rendered: string } | undefined;
+let cachedTimeZone: { envTz: string | undefined; timeZone: string } | undefined;
+
+function resolveLocalTimeZone(): string {
+  const envTz = process.env.TZ;
+  if (cachedTimeZone && cachedTimeZone.envTz === envTz) return cachedTimeZone.timeZone;
+  const timeZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  cachedTimeZone = { envTz, timeZone };
+  return timeZone;
+}
+
 function renderDateAwareness(now: Date): string {
-  const date = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-  const weekday = new Intl.DateTimeFormat("en", { weekday: "long" }).format(now);
+  const year = now.getFullYear();
+  const month = now.getMonth() + 1;
+  const day = now.getDate();
   const offset = -now.getTimezoneOffset();
+  const envTz = process.env.TZ ?? "";
+  const cacheKey = `${year}-${month}-${day}:${offset}:${envTz}`;
+  if (cachedDateAwareness?.key === cacheKey) return cachedDateAwareness.rendered;
+  const date = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  const weekday = englishWeekdays[now.getDay()] ?? "Sunday";
   const hours = Math.floor(Math.abs(offset) / 60);
   const minutes = Math.abs(offset) % 60;
   const timezone = `UTC${offset >= 0 ? "+" : "-"}${hours}${minutes ? `:${String(minutes).padStart(2, "0")}` : ""}`;
-  return ["<biny_date_context>",
-    `- Authoritative local date: ${date}`, `- Weekday: ${weekday}`, `- Timezone: ${timezone} (${Intl.DateTimeFormat().resolvedOptions().timeZone})`,
+  const rendered = ["<biny_date_context>",
+    `- Authoritative local date: ${date}`, `- Weekday: ${weekday}`, `- Timezone: ${timezone} (${resolveLocalTimeZone()})`,
     "This runtime clock update supersedes earlier current-date context. It is not a user message or a new task.",
     'When the user says "today/昨天/明天/this year/今年", anchor to this date. Never guess or hardcode an old year. Historical relative dates remain anchored to the original message date and timezone.',
     "</biny_date_context>"].join("\n");
+  cachedDateAwareness = { key: cacheKey, rendered };
+  return rendered;
 }
 
 function renderTurnContext(options: {

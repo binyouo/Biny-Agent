@@ -42,11 +42,12 @@ Object.assign(globalThis, { __computerServiceLifecycleElectron: {
   nativeImage: { createFromBuffer: () => ({ getSize: () => ({ width: 0, height: 0 }) }) },
   screen: { getDisplayMatching: () => ({ id: 1, workArea: { x: 0, y: 0, width: 1920, height: 1080 } }), getCursorScreenPoint: () => ({ x: 500, y: 500 }), getDisplayNearestPoint: () => ({ id: 1, workArea: { x: 0, y: 0, width: 1920, height: 1080 } }) },
   ipcMain: { handle: (channel: string, handler: (event: IpcMainInvokeEvent, value?: unknown) => unknown) => handlers.set(channel, handler), removeHandler: (channel: string) => handlers.delete(channel) },
+  powerSaveBlocker: { start: () => 1, stop: () => undefined },
   systemPreferences: { getMediaAccessStatus: () => "granted", isTrustedAccessibilityClient: () => true }
 } });
 const hooks = registerHooks({ load(url, context, next) {
   return /\/electron\/index\.js$/.test(url) ? { format: "module", shortCircuit: true,
-    source: "export const {app,BrowserWindow,WebContentsView,clipboard,session,ipcMain,shell,systemPreferences,screen,nativeImage}=globalThis.__computerServiceLifecycleElectron;"
+    source: "export const {app,BrowserWindow,WebContentsView,clipboard,dialog,session,ipcMain,shell,powerSaveBlocker,systemPreferences,screen,nativeImage}=globalThis.__computerServiceLifecycleElectron;"
   } : next(url, context);
 } });
 const { createComputerUseService } = await import("../src/desktop/electron/main/computerUseService.js");
@@ -62,7 +63,7 @@ function deferred<T = void>() {
   return { promise, resolve };
 }
 type Stage = "work" | "config" | "identity" | "authorization" | "authorization-commit";
-type DriverFixture = Pick<NativeProcessDriver, "start" | "stop" | "dispose" | "workerPath" | "list" | "launchApp" | "observe" | "act" | "mirror" | "daemonCommand" | "capturePreview" | "diagnostics">;
+type DriverFixture = Pick<NativeProcessDriver, "start" | "stop" | "dispose" | "workerPath" | "list" | "launchApp" | "observe" | "act" | "mirror" | "daemonCommand" | "capturePreview" | "diagnostics" | "onNativeEvent">;
 async function fixture(t: TestContext, overrides: Partial<DriverFixture> = {}, mockDate = false) {
   if (mockDate) t.mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: 1_000_000 });
   else t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
@@ -100,6 +101,7 @@ async function fixture(t: TestContext, overrides: Partial<DriverFixture> = {}, m
     daemonCommand: async (_cmd, args) => { calls.push(`pip_frame:${args?.window_id}`); return { data: { state: "armed", pid: 42, last_frame_age_ms: null }, images: [] }; },
     capturePreview: async input => { calls.push(`capturePreview:${input?.windowId}`); return { data: {}, images: [image] }; },
     diagnostics: async () => ({ data: {}, images: [] }),
+    onNativeEvent: () => () => undefined,
     ...overrides
   };
   const command = driver.daemonCommand;

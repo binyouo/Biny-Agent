@@ -1,7 +1,8 @@
 import Foundation
 import Darwin
 
-final class NativeConnection {
+// 连接由读线程、回复任务和镜像管理器共享，状态与描述符操作均由锁保护。
+final class NativeConnection: @unchecked Sendable {
     private let stateLock = NSLock()
     private let ioLock = NSLock()
     private let fd: Int32
@@ -9,6 +10,11 @@ final class NativeConnection {
     private var inputs: [String: NativeInputDispatch] = [:]
 
     init(_ fd: Int32) { self.fd = fd }
+
+    var isOpen: Bool {
+        stateLock.lock(); defer { stateLock.unlock() }
+        return !closed
+    }
 
     func registerInput(requestID: String, state: NativeInputDispatch) -> Bool {
         stateLock.lock(); defer { stateLock.unlock() }
@@ -66,6 +72,10 @@ final class NativeConnection {
     if value["ok"] as? Bool == false, let dispatch = NativeInputDispatch.current, var error = value["error"] as? [String: Any] {
         error["inputNotDispatched"] = dispatch.inputNotDispatched
         response["error"] = error
+    }
+    if value["ok"] as? Bool == true, let warning = NativeInputDispatch.current?.warning, var body = value["data"] as? [String: Any] {
+        body["focusGuardWarning"] = warning
+        response["data"] = body
     }
     guard var data = try? JSONSerialization.data(withJSONObject: response) else { return false }
     data.append(10)

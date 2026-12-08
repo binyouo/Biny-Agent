@@ -6,7 +6,7 @@ import { ZodError } from "zod";
 import { routeEditingTools, type EditingMode } from "../tools/file/editingMode.js";
 import { confirmPermissionRequest } from "../permission/confirm.js";
 import { isFullYesConfirmation } from "../permission/confirmation.js";
-import { PermissionManager } from "../permission/PermissionManager.js";
+import { PermissionManager, type PermissionEvaluation } from "../permission/PermissionManager.js";
 import { analyzePermissionRequest, permissionApprovalFingerprint } from "../permission/policy.js";
 import { createToolPermissionRequest } from "../tools/display/ToolDisplay.js";
 import { ToolAccesses } from "../tools/access.js";
@@ -641,7 +641,14 @@ export class ToolExecutionCoordinator {
           const permissionSnapshot = await this.buildPermissionSnapshot(call, prepared.args, prepared.execution, toolDefinition.risk, signal);
           const permissionRequest = permissionSnapshot.request;
           signal?.throwIfAborted();
-          const evaluation = this.permissionManager.evaluate(permissionRequest);
+          const gate = await this.context.toolGate?.(call.name, toolDefinition.capability, prepared.args);
+          signal?.throwIfAborted();
+          const evaluate = (): PermissionEvaluation => {
+            const base = this.permissionManager.evaluate(permissionRequest);
+            if (!gate || base.decision === "deny") return base;
+            return gate.decision === "deny" ? { decision: "deny", reason: gate.reason } : { decision: "ask", canRemember: false, reason: gate.reason };
+          };
+          const evaluation = evaluate();
           let grantedPermission: AgentPermissionResult | undefined;
           if (evaluation.decision === "deny") {
             this.permissionManager.applyResult(permissionRequest, { approved: false, message: evaluation.reason });
@@ -651,7 +658,7 @@ export class ToolExecutionCoordinator {
           if (evaluation.decision === "ask") {
             const permissionResult: AgentPermissionResult = await this.withPermissionGate(async () => {
               signal?.throwIfAborted();
-              const gatedEvaluation = this.permissionManager.evaluate(permissionRequest);
+              const gatedEvaluation = evaluate();
               if (gatedEvaluation.decision === "deny") {
                 const result = { approved: false as const, message: gatedEvaluation.reason };
                 this.permissionManager.applyResult(permissionRequest, result);

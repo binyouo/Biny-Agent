@@ -31,6 +31,7 @@ import {
   type MemorySleepRun,
   type MemoryWriteResult
 } from "./memoryTypes.js";
+import { isAlreadyExists, isNotFound } from "../../utils/fs.js";
 
 const memorySchemaVersion = 6;
 const sqliteBusyTimeoutMs = 5_000;
@@ -183,6 +184,7 @@ interface SleepOwner {
 export class MemoryStorage {
   private database: DatabaseSync | undefined;
   private databaseOpening: Promise<DatabaseSync | undefined> | undefined;
+  private fullListCache: { includeArchived: boolean; dataVersion: number; revision: number; result: MemoryEntriesResult } | undefined;
 
   private readonly agentDir: string | undefined;
 
@@ -194,6 +196,7 @@ export class MemoryStorage {
     this.database?.close();
     this.database = undefined;
     this.databaseOpening = undefined;
+    this.fullListCache = undefined;
   }
 
   async getOverview(options: MemoryReadOptions = {}): Promise<MemoryOverview> {
@@ -261,24 +264,44 @@ export class MemoryStorage {
   async listEntries(options: MemoryListOptions = {}): Promise<MemoryEntriesResult> {
     options.signal?.throwIfAborted();
     const database = await this.openDatabase(false);
-    const page = database === undefined ? { rows: [], total: 0 }
-      : readMemoryEntryPage(database, {
-        includeArchived: options.includeArchived === true,
-        threadId: options.threadId,
-        limit: options.limit === undefined || !Number.isFinite(options.limit)
-          ? -1
-          : normalizeLimit(options.limit, 0),
-        offset: normalizeLimit(options.offset, 0)
-      });
+    if (database === undefined) {
+      return { entries: [], paths: undefined, storeRevision: 0, total: 0 };
+    }
+    const includeArchived = options.includeArchived === true;
+    const isFullUnfiltered = options.threadId === undefined && options.limit === undefined && (options.offset === undefined || options.offset === 0);
+    if (isFullUnfiltered && this.fullListCache && this.fullListCache.includeArchived === includeArchived) {
+      const dataVersion = safeCounter((database.prepare("PRAGMA data_version").get() as Record<string, unknown> | undefined)?.data_version);
+      const revision = readRevision(database);
+      if (this.fullListCache.dataVersion === dataVersion && this.fullListCache.revision === revision) {
+        return {
+          entries: this.fullListCache.result.entries,
+          paths: this.fullListCache.result.paths,
+          storeRevision: revision,
+          total: this.fullListCache.result.total
+        };
+      }
+    }
+    const page = readMemoryEntryPage(database, {
+      includeArchived,
+      threadId: options.threadId,
+      limit: options.limit === undefined || !Number.isFinite(options.limit)
+        ? -1
+        : normalizeLimit(options.limit, 0),
+      offset: normalizeLimit(options.offset, 0)
+    });
     const records = memoryEntriesFromRows(page.rows);
-    return {
+    const storeRevision = readRevision(database);
+    const result: MemoryEntriesResult = {
       entries: records,
-      paths: database === undefined
-        ? undefined
-        : Object.fromEntries(records.map((entry) => [entry.id, memoryReference(entry.id)])),
-      storeRevision: database === undefined ? 0 : readRevision(database),
+      paths: Object.fromEntries(records.map((entry) => [entry.id, memoryReference(entry.id)])),
+      storeRevision,
       total: page.total
     };
+    if (isFullUnfiltered) {
+      const dataVersion = safeCounter((database.prepare("PRAGMA data_version").get() as Record<string, unknown> | undefined)?.data_version);
+      this.fullListCache = { includeArchived, dataVersion, revision: storeRevision, result };
+    }
+    return result;
   }
 
   async listArchivedEntries(options: MemoryListOptions = {}): Promise<MemoryArchiveEntriesResult> {
@@ -677,6 +700,7 @@ export class MemoryStorage {
     signal?.throwIfAborted();
     const database = await this.openDatabase(true);
     if (database === undefined) throw new Error("Failed to create memory database.");
+    this.fullListCache = undefined;
     return runTransaction(database, signal, operation);
   }
 }
@@ -1291,6 +1315,15 @@ async function resolveMemoryDatabasePath(create: boolean, agentDir?: string): Pr
   const configuredAgentPath = path.resolve(agentDir ?? globalAgentDir());
   const agent = await ensureRealDirectory(configuredAgentPath, create, "global agent directory");
   if (!agent) return undefined;
+  if (!create) {
+    // 读路径先检查目标数据库文件是否存在，缺失时直接返回，避免反复执行两次 realpath。
+    try {
+      await fs.lstat(path.join(configuredAgentPath, AGENT_DATABASE_FILE));
+    } catch (error) {
+      if (isNotFound(error)) return undefined;
+      throw error;
+    }
+  }
   const canonicalAgent = await fs.realpath(configuredAgentPath);
   const databasePath = path.join(canonicalAgent, AGENT_DATABASE_FILE);
   try {
@@ -1389,12 +1422,4 @@ function safeOptionalTime(value: string | undefined): string | undefined {
 function sanitizeError(value: string | undefined): string | undefined {
   if (value === undefined || !value.trim()) return undefined;
   return redactSecrets(value).trim().slice(0, maxMaintenanceErrorChars) || undefined;
-}
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
-}
-
-function isAlreadyExists(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "EEXIST";
 }

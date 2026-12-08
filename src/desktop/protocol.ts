@@ -3,6 +3,7 @@ import type { MaskRecord, MaskRecordSummary, MaskingOverview } from "../privacy/
 import type { MaskSegment } from "../privacy/engine.js";
 import type { ToolOptimizationOverview } from "../session/toolOptimizationOverview.js";
 import type { TaskInspection, TaskInspectionOptions } from "../runtime/TaskCommunication.js";
+import type { PersonalPermissions, PersonalRunSettings } from "../runtime/personalPolicy.js";
 import type { ApplicationImportSource, ApplicationImportSnapshot, ApplicationImportPreview, ApplicationImportHistory } from "../imports/types.js";
 
 export interface DesktopApplicationImportsChanged {
@@ -156,6 +157,7 @@ export const desktopIpc = {
   stopBackgroundProcess: "desktop:process:stop",
   planProjection: "desktop:runtime:plans",
   runtimeMutation: "desktop:runtime:mutation",
+  automationOverview: "desktop:automation:overview",
   runtimeEvents: "desktop:runtime:events",
   openBrowser: "desktop:browser:open",
   browserSnapshot: "desktop:browser:snapshot",
@@ -164,6 +166,9 @@ export const desktopIpc = {
   browserRelayStatus: "desktop:browser:relay-status",
   remoteAccessStatus: "desktop:remote:status",
   personalMain: "desktop:personal:main",
+  personalSettings: "desktop:personal:settings",
+  personalUpdateSettings: "desktop:personal:update-settings",
+  personalSetCheckIn: "desktop:personal:set-check-in",
   remoteAccessStart: "desktop:remote:start",
   remoteAccessStop: "desktop:remote:stop",
   remoteAccessRegenerate: "desktop:remote:regenerate",
@@ -177,6 +182,12 @@ export const desktopIpc = {
   remoteClientOpen: "desktop:remote-client:open",
   remoteClientForget: "desktop:remote-client:forget",
   remoteClientSetOpenOnLaunch: "desktop:remote-client:open-on-launch",
+  remoteHosts: "desktop:remote-hosts:list",
+  remoteHostCreate: "desktop:remote-hosts:create",
+  remoteHostRemove: "desktop:remote-hosts:remove",
+  remoteHostTest: "desktop:remote-hosts:test",
+  remoteHostBrowse: "desktop:remote-hosts:browse",
+  remoteHostOpenProject: "desktop:remote-hosts:open-project",
   browserRelayInstall: "desktop:browser:relay-install",
   browserRelayOpenChrome: "desktop:browser:relay-open-chrome",
   browserRelaySetup: "desktop:browser:relay-setup",
@@ -1505,6 +1516,41 @@ export interface DesktopSlashResult {
   chatMetadata?: { receipt: DesktopSessionMetadataReceipt; previousRevision: string };
 }
 
+/** 设置「个人助手」页：主动问候、后台结果回报与用户不在场时各类操作的档位。 */
+export interface DesktopPersonalSettings extends PersonalRunSettings {
+  checkIn: boolean;
+}
+
+export interface DesktopPersonalSettingsPatch {
+  reportResults?: boolean;
+  permissions?: Partial<PersonalPermissions>;
+}
+
+/** 个人助手主动问候的定时任务 ID；它的启停归设置「个人助手」页的开关管，定时任务页不直接编辑或删除。 */
+export const personalCheckInAutomationId = "personal-check-in";
+
+/** 设置「定时任务」页的一行：定义、下一次时间与最近的触发记录（新的在前）。 */
+export interface DesktopAutomationItem {
+  projectId: string;
+  projectName: string;
+  automationId: string;
+  name: string;
+  triggerType: "heartbeat" | "cron" | "interval" | "once";
+  schedule: { cron?: string; timezone?: string; intervalMs?: number; at?: string };
+  prompt: string;
+  /** 绑定的会话；没有时每次在独立会话中运行。 */
+  sessionId?: string;
+  status: "active" | "paused" | "completed" | "failed" | "expired";
+  nextFireAt?: string;
+  lastFireAt?: string;
+  runs: Array<{ fireId: string; status: string; scheduledAt: string; runId?: string; error?: string }>;
+}
+
+export interface DesktopAutomationOverview {
+  items: DesktopAutomationItem[];
+  failures: Array<{ projectId: string; projectName: string; error: string }>;
+}
+
 export interface DesktopRuntimeProjection {
   tasks: unknown;
   automations: unknown;
@@ -1547,6 +1593,7 @@ export type DesktopRuntimeMutation =
   | "task.resume"
   | "task.retry"
   | "automation.create"
+  | "automation.update"
   | "automation.pause"
   | "automation.resume"
   | "automation.run"
@@ -1620,6 +1667,22 @@ export interface DesktopRemoteClientStatus {
 }
 export type DesktopRemoteClientOpenInput = { link: string; remember: boolean } | { hostId: string };
 
+/** 经 SSH 使用的远程主机：项目文件和命令在主机上，会话与设置留在本机。 */
+export interface DesktopRemoteHost {
+  id: string;
+  name: string;
+  sshTarget: string;
+  port?: number;
+  status: { state: "unknown" | "connected" | "error"; error?: string; latencyMs?: number };
+  projectCount: number;
+}
+export interface DesktopRemoteHostsSnapshot {
+  hosts: DesktopRemoteHost[];
+  /** ~/.ssh/config 里还没添加的主机。 */
+  sshConfig: Array<{ alias: string; hostname?: string; user?: string; port?: number }>;
+}
+export interface DesktopRemoteDirectory { path: string; parent: string | null; entries: Array<{ name: string; isDirectory: boolean }> }
+
 export interface DesktopBackgroundProcessOutputOptions {
   offset?: number;
   maxBytes?: number;
@@ -1648,6 +1711,10 @@ export interface DesktopBackgroundProcessOutputResult {
 export interface DesktopApi {
   remoteAccessStatus(): Promise<RemoteAccessStatus>;
   personalMain(): Promise<{ projectId: string; sessionId: string }>;
+  /** 只读个人助手设置，不为查看而创建主对话。 */
+  personalSettings(): Promise<DesktopPersonalSettings>;
+  personalSetCheckIn(enabled: boolean): Promise<boolean>;
+  personalUpdateSettings(patch: DesktopPersonalSettingsPatch): Promise<DesktopPersonalSettings>;
   remoteAccessStart(): Promise<RemoteAccessStatus>;
   remoteAccessSetRelay(relay: string | null): Promise<RemoteAccessStatus>;
   remoteAccessSetToken(token: string | null): Promise<RemoteAccessStatus>;
@@ -1661,6 +1728,13 @@ export interface DesktopApi {
   remoteClientOpen(input: DesktopRemoteClientOpenInput): Promise<DesktopRemoteClientStatus>;
   remoteClientForget(hostId: string): Promise<DesktopRemoteClientStatus>;
   remoteClientSetOpenOnLaunch(mode: DesktopRemoteClientStatus["openOnLaunch"]): Promise<DesktopRemoteClientStatus>;
+  remoteHosts(): Promise<DesktopRemoteHostsSnapshot>;
+  remoteHostCreate(input: { sshTarget: string; name?: string }): Promise<DesktopRemoteHostsSnapshot>;
+  remoteHostRemove(hostId: string): Promise<DesktopRemoteHostsSnapshot>;
+  remoteHostTest(hostId: string): Promise<DesktopRemoteHostsSnapshot>;
+  remoteHostBrowse(hostId: string, path?: string): Promise<DesktopRemoteDirectory>;
+  /** 把主机上的目录加为项目并返回它的工作区；同一目录重复添加得到同一项目。 */
+  remoteHostOpenProject(hostId: string, path: string): Promise<DesktopWorkspaceSnapshot>;
   rtkStatus(): Promise<{ path?: string; version?: string; reason?: string }>;
   toolOptimizationDetail(projectId: string, sessionId: string, toolCallId: string): Promise<{ events: SessionEvent[] }>;
   toolOptimizationStats(days: 1 | 7 | 30 | "all", projectId?: string, sessionId?: string, refresh?: boolean): Promise<DesktopToolOptimizationStats>;
@@ -1751,6 +1825,8 @@ export interface DesktopApi {
   runtimeProjection(projectId: string): Promise<DesktopRuntimeProjection>;
   planProjection(projectId: string, sessionId: string): Promise<DesktopPlanProjection>;
   runtimeMutation(projectId: string, operation: DesktopRuntimeMutation, payload?: Record<string, unknown>): Promise<unknown>;
+  /** 所有项目的定时任务，供设置「定时任务」页使用。 */
+  automationOverview(): Promise<DesktopAutomationOverview>;
   runtimeEvents(projectId: string, afterSequence?: number, limit?: number): Promise<unknown>;
   openBrowser(url?: string, purpose?: "google" | "xiaohongshu" | "webfetch"): Promise<void>;
   startProjectPreview(projectId: string, entry?: string): Promise<{ kind: "script"; terminalId: string; replay: string; sequence: number; command: string } | { kind: "static"; url: string }>;
@@ -1873,7 +1949,8 @@ export interface DesktopApi {
   onQuickChatContext(listener: (context: DesktopQuickChatScreenContext) => void): () => void;
   onQuickChatFocusInput(listener: () => void): () => void;
   onQuickChatClickThroughChanged(listener: (enabled: boolean) => void): () => void;
-  createTerminal(projectId: string, cols: number, rows: number, slotId?: string): Promise<DesktopTerminalHandle>;
+  /** 指定 expectedTerminalId 时只连接该槽位中仍在运行的对应终端。 */
+  createTerminal(projectId: string, cols: number, rows: number, slotId?: string, expectedTerminalId?: string): Promise<DesktopTerminalHandle>;
   listTerminals(projectId: string): Promise<DesktopTerminalTab[]>;
   writeTerminal(terminalId: string, data: string): void;
   resizeTerminal(terminalId: string, cols: number, rows: number): void;

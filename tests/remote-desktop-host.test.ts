@@ -65,6 +65,7 @@ test("Desktop pairing lets a phone pick its project Host and keeps working when 
         if (result.failures.length > 0) throw new Error(result.failures[0]!.error);
       }
     }, value => { pushed.push(value as { t: string }); });
+    await peer.handle({ id: crypto.randomUUID(), method: "identify", device: { id: crypto.randomUUID(), name: "Test phone" } });
     const listed = await peer.handle({ id: crypto.randomUUID(), method: "projects" }) as { items: Array<{ id: string; name: string }> };
     assert.deepEqual(listed.items.map(item => item.id).sort(), [first.id, second.id].sort());
     const created = await peer.handle({ id: crypto.randomUUID(), method: "create", projectId: first.id }) as RemoteView;

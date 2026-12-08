@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { updateActivitySettings } from "../src/activity/index.js";
 import { redactActivityOcrText } from "../src/activity/redaction.js";
 import { createFileConfigStore } from "../src/config/store.js";
 import { configSchema, defaultConfig } from "../src/config/schema.js";
@@ -50,13 +49,6 @@ try {
     assert.equal(persisted.activity.enabled, enabled);
     for (const key of obsoleteKeys) assert.equal(key in persisted.activity, false);
   }
-  const before = await store.load();
-  const updated = await updateActivitySettings(store, workspace, (current) => ({ ...current, enabled: true }));
-  const after = await store.load();
-  assert.equal(updated.enabled, true);
-  assert.equal(after.activity.enabled, true);
-  assert.equal(after.permission.mode, before.permission.mode);
-  assert.equal(after.defaultModel, before.defaultModel);
 } finally {
   await fs.rm(root, { recursive: true, force: true });
 }

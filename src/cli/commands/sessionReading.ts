@@ -1,5 +1,4 @@
 import { InvalidArgumentError, type Command } from "commander";
-import { readGlobalUsage, readSessionMessages, searchSessions } from "../../session/inspection.js";
 
 export function registerSessionReadingCommands(program: Command, session: Command, workspaceRoot: string, wrap: (action: () => Promise<void>) => () => Promise<void>): void {
   const integer = (value: string): number => {
@@ -16,16 +15,19 @@ export function registerSessionReadingCommands(program: Command, session: Comman
     .option("--offset <number>", "first message index", integer, 0).option("--limit <number>", "maximum messages", limit, 20)
     .option("--full", "include full text and structured message parts").option("--json", "print JSON")
     .action((id: string, options: { offset: number; limit: number; full?: boolean; json?: boolean }) => wrap(async () => {
+      const { readSessionMessages } = await import("../../session/inspection.js");
       console.log(JSON.stringify(await readSessionMessages(workspaceRoot, id, options), null, options.json ? undefined : 2));
     })());
   session.command("search").argument("<query>").description("Find sessions in the current workspace by title, labels or message text")
     .option("--limit <number>", "maximum sessions", limit, 20).option("--cursor <cursor>", "continue the same search")
     .option("--json", "print JSON")
     .action((query: string, options: { limit: number; cursor?: string; json?: boolean }) => wrap(async () => {
+      const { searchSessions } = await import("../../session/inspection.js");
       console.log(JSON.stringify(await searchSessions(workspaceRoot, query, options), null, options.json ? undefined : 2));
     })());
   program.command("usage").description("Summarize persisted model usage across local workspaces").option("--json", "print JSON")
     .action((options: { json?: boolean }) => wrap(async () => {
+      const { readGlobalUsage } = await import("../../session/inspection.js");
       const result = await readGlobalUsage();
       console.log(options.json ? JSON.stringify(result) : result.report);
     })());

@@ -5,6 +5,7 @@ import path from "node:path";
 import { agentDir, ensureAgentDirs } from "../session/store.js";
 import { withLocalFileWriteLock } from "../utils/localFileLock.js";
 import { attachmentPathPrefix, attachmentRelativePath } from "./paths.js";
+import { isNotFound } from "../utils/fs.js";
 export { attachmentPathPrefix } from "./paths.js";
 
 export interface AttachmentReference {
@@ -362,11 +363,6 @@ export function sanitizeAttachmentName(name: string): string {
   const base = path.basename(name).replace(/[^a-zA-Z0-9._\-\u4e00-\u9fff]/g, "_");
   return base && base !== "." && base !== ".." ? base.slice(0, 180) : "attachment";
 }
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
-}
-
 export async function saveAttachmentContext(root: string, virtualPath: string, context: string): Promise<void> {
   const file = attachmentFilePath(root, virtualPath);
   if (!file || Buffer.byteLength(context) > 128000) throw new Error("attachment_context_invalid");

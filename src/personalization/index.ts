@@ -14,8 +14,6 @@ export const embeddingModelRefSchema: z.ZodType<EmbeddingModelRef> = z.discrimin
   }).strict()
 ]);
 
-export type { EmbeddingModelRef } from "../llm/embedding/types.js";
-
 const rawMemoryPolicySchema = z.object({
   enabled: z.boolean().optional(),
   useMemories: z.boolean().default(true),
@@ -25,7 +23,8 @@ const rawMemoryPolicySchema = z.object({
   rewriteModel: z.string().min(1).optional(),
   extractModel: z.string().min(1).optional(),
   embeddingModel: embeddingModelRefSchema.optional(),
-  similarityThreshold: z.number().min(0).max(1).default(0.1),
+  // 与默认本地嵌入模型（multilingual-e5-small，推荐 0.8）以及 Alma 的默认档位一致；0.1 会把几乎每条记忆都判为命中。
+  similarityThreshold: z.number().min(0).max(1).default(0.8),
   maxRecalled: z.number().int().min(1).max(20).default(5),
   sleepEnabled: z.boolean().default(true),
   sleepTime: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/u).default("03:00"),
@@ -57,7 +56,7 @@ export const memoryPolicySchema = z.preprocess(value => {
   rewriteModel: undefined,
   extractModel: undefined,
   embeddingModel: { ...defaultEmbeddingModelRef },
-  similarityThreshold: 0.1,
+  similarityThreshold: 0.8,
   maxRecalled: 5,
   sleepEnabled: true,
   sleepTime: "03:00",
@@ -91,8 +90,6 @@ export const defaultChatPersonalizationOverride: ChatPersonalizationOverride = {
 };
 
 export type ChatPersonalizationOverridePatch = z.infer<typeof chatPersonalizationOverridePatchSchema>;
-
-export type PersonalizationMetadata = object;
 
 export interface ResolvedChatPersonalization {
   memoryEnabled: boolean;

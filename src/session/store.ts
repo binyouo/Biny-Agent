@@ -60,14 +60,16 @@ export async function ensureAgentDirs(workspaceRoot: string): Promise<void> {
   if (canonicalAgent !== agentPath) {
     throw new Error("Workspace runtime storage resolves outside the global workspace state directory.");
   }
-  for (const name of managedStateDirectories) {
-    const directory = path.join(agentPath, name);
-    await ensureRealDirectory(directory, `workspace runtime/${name}`);
-    if (await fs.realpath(directory) !== path.join(canonicalAgent, name)) {
-      throw new Error(`Workspace runtime/${name} resolves outside the canonical workspace runtime directory.`);
-    }
-  }
-  await ensureProjectSessionStorage(canonicalWorkspace);
+  await Promise.all([
+    ...managedStateDirectories.map(async (name) => {
+      const directory = path.join(agentPath, name);
+      await ensureRealDirectory(directory, `workspace runtime/${name}`);
+      if (await fs.realpath(directory) !== path.join(canonicalAgent, name)) {
+        throw new Error(`Workspace runtime/${name} resolves outside the canonical workspace runtime directory.`);
+      }
+    }),
+    ensureProjectSessionStorage(canonicalWorkspace)
+  ]);
 }
 
 export function sessionFilePath(workspaceRoot: string, sessionId: string): string {

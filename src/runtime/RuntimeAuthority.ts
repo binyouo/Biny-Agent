@@ -1,11 +1,11 @@
 import { createHash, randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, type StatementSync } from "node:sqlite";
 import path from "node:path";
 import { ensureAgentDirs, agentDir, listSessionFilePaths, resolveSessionFile, sessionIdFromFile } from "../session/store.js";
 import { readSessionEvents, readSessionEventsForBackfill } from "../session/events.js";
 import type { SessionEvent } from "../session/recorder.js";
-import { assertRuntimeEventSequence, validateRuntimeEventStream, type RuntimeEventIdentity, type RuntimeEventSink } from "../session/runtimeEvent.js";
+import { assertRuntimeEventSequence, validateRuntimeEventStream, type RuntimeEventIdentity, type RuntimeEventSink, type RuntimeEventSinkInput } from "../session/runtimeEvent.js";
 
 const schemaVersion = 16;
 const busyTimeoutMs = 5_000;
@@ -158,6 +158,11 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
   readonly databasePath: string;
   readonly workspaceId: string;
   private closed = false;
+  private selectEventByIdStmt: StatementSync | undefined;
+  private selectNextSeqStmt: StatementSync | undefined;
+  private insertEventStmt: StatementSync | undefined;
+  private updateEventSeqStmt: StatementSync | undefined;
+  private selectEventSeqConflictStmt: StatementSync | undefined;
 
   private constructor(
     private readonly persistenceRoot: string,
@@ -232,25 +237,21 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
     });
   }
 
-  appendSessionEvent(input: {
-    sessionId: string;
-    runtime: RuntimeEventIdentity;
-    event: unknown;
-    createdAt: string;
-  }): void {
-    const runtime = input.runtime;
-    const runId = runtime.runId ?? `session:${input.sessionId}`;
-    const turnId = runtime.turnId ?? runId;
-    this.appendEvent({
-      eventId: runtime.eventId,
-      eventSeq: runtime.eventSeq,
-      sessionId: input.sessionId,
-      invocationId: runtime.runId ?? runtime.eventId,
-      runId,
-      turnId,
-      eventType: sessionEventType(input.event),
-      payload: input.event,
-      createdAt: input.createdAt
+  appendSessionEvent(input: RuntimeEventSinkInput): void {
+    this.appendEvent(toSessionEventAppendInput(input));
+  }
+
+  appendSessionEvents(inputs: readonly RuntimeEventSinkInput[]): void {
+    if (!inputs.length) return;
+    if (inputs.length === 1) {
+      this.appendSessionEvent(inputs[0]!);
+      return;
+    }
+    this.assertOpen();
+    this.transaction(() => {
+      for (const input of inputs) {
+        this.appendEventInTransaction(toSessionEventAppendInput(input));
+      }
     });
   }
 
@@ -617,6 +618,11 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
   close(): void {
     if (this.closed) return;
     this.closed = true;
+    this.selectEventByIdStmt = undefined;
+    this.selectNextSeqStmt = undefined;
+    this.insertEventStmt = undefined;
+    this.updateEventSeqStmt = undefined;
+    this.selectEventSeqConflictStmt = undefined;
     this.database.close();
   }
 
@@ -752,7 +758,9 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
   }
 
   private migrate(): void {
-    this.database.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = FULL; PRAGMA foreign_keys = ON;");
+    // WAL 模式下 synchronous = NORMAL 保证进程崩溃原子性与结构完整，避免每次提交触发 APFS 全盘 F_FULLFSYNC；
+    // 会话事实本身已先经 SessionRecorder fsync 到 JSONL，启动对账会补齐任何未落盘投影。
+    this.database.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA foreign_keys = ON;");
     const revision = this.schemaRevision();
     if (revision !== 0 && revision !== schemaVersion) throw new Error(`Unsupported runtime schema revision ${String(revision)}.`);
     if (revision === 0) {
@@ -1081,11 +1089,12 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
     assertNonEmpty(input.eventType, "eventType");
     if (input.eventSeq !== undefined) assertRuntimeEventSequence(input.eventSeq);
     const eventId = input.eventId ?? randomUUID();
-    const existing = this.database.prepare(`
+    this.selectEventByIdStmt ??= this.database.prepare(`
       SELECT event_id, workspace_id, session_id, invocation_id, run_id, turn_id,
              event_seq, sequence, event_type, payload_json, created_at
       FROM runtime_events WHERE event_id = ?
-    `).get(eventId) as unknown as RuntimeEventRow | undefined;
+    `);
+    const existing = this.selectEventByIdStmt.get(eventId) as unknown as RuntimeEventRow | undefined;
     if (existing) {
       const current = toRuntimeEvent(existing);
       const payloadMatches = current.eventType.startsWith("session.")
@@ -1116,7 +1125,8 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
       }
       if (current.eventSeq === undefined && input.eventSeq !== undefined) {
         try {
-          this.database.prepare("UPDATE runtime_events SET event_seq = ? WHERE event_id = ?").run(input.eventSeq, eventId);
+          this.updateEventSeqStmt ??= this.database.prepare("UPDATE runtime_events SET event_seq = ? WHERE event_id = ?");
+          this.updateEventSeqStmt.run(input.eventSeq, eventId);
         } catch (error) {
           this.rethrowEventSequenceConflict(error, input, eventId);
         }
@@ -1124,7 +1134,8 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
       }
       return current;
     }
-    const next = this.database.prepare("SELECT COALESCE(MAX(sequence), 0) + 1 AS sequence FROM runtime_events WHERE workspace_id = ?").get(this.workspaceId) as Record<string, unknown> | undefined;
+    this.selectNextSeqStmt ??= this.database.prepare("SELECT COALESCE(MAX(sequence), 0) + 1 AS sequence FROM runtime_events WHERE workspace_id = ?");
+    const next = this.selectNextSeqStmt.get(this.workspaceId) as Record<string, unknown> | undefined;
     const sequence = toInteger(next?.sequence, "runtime sequence");
     const event: RuntimeEvent = {
       eventId,
@@ -1140,12 +1151,13 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
       createdAt: input.createdAt ?? new Date().toISOString()
     };
     try {
-      this.database.prepare(`
+      this.insertEventStmt ??= this.database.prepare(`
         INSERT INTO runtime_events (
           event_id, workspace_id, session_id, invocation_id, run_id, turn_id,
           event_seq, sequence, event_type, payload_json, created_at
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-      `).run(
+      `);
+      this.insertEventStmt.run(
         event.eventId,
         event.workspaceId,
         event.sessionId,
@@ -1166,9 +1178,10 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
 
   private rethrowEventSequenceConflict(error: unknown, input: RuntimeEventAppendInput, eventId: string): never {
     if (input.eventSeq !== undefined && error instanceof Error && "errcode" in error && error.errcode === 2067) {
-      const existing = this.database.prepare(`
+      this.selectEventSeqConflictStmt ??= this.database.prepare(`
         SELECT event_id FROM runtime_events WHERE workspace_id = ? AND session_id = ? AND event_seq = ?
-      `).get(this.workspaceId, input.sessionId, input.eventSeq) as { event_id: string } | undefined;
+      `);
+      const existing = this.selectEventSeqConflictStmt.get(this.workspaceId, input.sessionId, input.eventSeq) as { event_id: string } | undefined;
       if (existing && existing.event_id !== eventId) {
         throw new Error(`Runtime event sequence ${String(input.eventSeq)} is already bound to another fact. `
           + `Session: ${input.sessionId}. Saved event: ${existing.event_id}. Incoming event: ${eventId}. `
@@ -1225,6 +1238,23 @@ export class RuntimeEventAuthority implements RuntimeEventSink {
 
 function workspaceIdForRoot(root: string): string {
   return createHash("sha256").update(path.resolve(root)).digest("hex").slice(0, 32);
+}
+
+function toSessionEventAppendInput(input: RuntimeEventSinkInput): RuntimeEventAppendInput {
+  const runtime = input.runtime;
+  const runId = runtime.runId ?? `session:${input.sessionId}`;
+  const turnId = runtime.turnId ?? runId;
+  return {
+    eventId: runtime.eventId,
+    eventSeq: runtime.eventSeq,
+    sessionId: input.sessionId,
+    invocationId: runtime.runId ?? runtime.eventId,
+    runId,
+    turnId,
+    eventType: sessionEventType(input.event),
+    payload: input.event,
+    createdAt: input.createdAt
+  };
 }
 
 function sessionEventType(event: unknown): string {

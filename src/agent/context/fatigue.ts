@@ -38,6 +38,13 @@ export class FatigueService {
   get path(): string { return this.filePath; }
   async initialize(): Promise<void> { await this.read(); }
   async read(): Promise<FatigueState> {
+    const quick = await this.readState();
+    const beforeQuick = JSON.stringify(quick);
+    this.refreshSleep(quick, this.now());
+    if (beforeQuick === JSON.stringify(quick)) {
+      this.state = quick;
+      return { ...quick };
+    }
     return await withGlobalConfigWriteLock(path.dirname(this.filePath), async () => {
       const state = await this.readState();
       const before = JSON.stringify(state);
@@ -118,10 +125,14 @@ export class FatigueService {
   }
   private async writeState(state: FatigueState): Promise<void> {
     const temporary = `${this.filePath}.${randomUUID()}.tmp`;
+    let renamed = false;
     try {
       await fs.writeFile(temporary, `${JSON.stringify(state, null, 2)}\n`, { mode: 0o600 });
       await fs.rename(temporary, this.filePath);
-    } finally { await fs.unlink(temporary).catch(() => undefined); }
+      renamed = true;
+    } finally {
+      if (!renamed) await fs.unlink(temporary).catch(() => undefined);
+    }
   }
 }
 export function fatigueLevel(value: number): FatigueLevel {

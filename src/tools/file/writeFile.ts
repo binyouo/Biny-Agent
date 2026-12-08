@@ -12,16 +12,18 @@ export interface WriteFileArgs {
   content: string;
 }
 
+const writeFileInput = zodToolInput(z.object({
+  path: z.string().min(1).describe("Workspace-relative file path to create or overwrite."),
+  content: z.string().describe("Complete UTF-8 file content. Replaces all existing content; an empty string writes an empty file.")
+}).strict());
+
 export function createWriteFileTool(context: ToolContext): Tool<WriteFileArgs, FileChangeResult> {
   return {
     name: "Write",
     description: "Create a new workspace file or overwrite an existing file with the complete UTF-8 content supplied. Missing parent directories are created safely. Use Edit for localized changes; Write replaces the entire file. Returns {change} with operation create or update, path, committed, diff, and bytes written.",
     promptSnippet: "Create a new file or replace a file with complete UTF-8 content",
     promptGuidelines: ["Use Write for new files or intentional full rewrites; use Edit for localized changes"],
-    ...zodToolInput(z.object({
-      path: z.string().min(1).describe("Workspace-relative file path to create or overwrite."),
-      content: z.string().describe("Complete UTF-8 file content. Replaces all existing content; an empty string writes an empty file.")
-    }).strict()),
+    ...writeFileInput,
     outputSchema: fileChangeOutputSchema,
     capability: "filesystem.write",
     risk: "write",

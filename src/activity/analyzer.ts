@@ -3,6 +3,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import type { AgentModel } from "../agent/core/types.js";
 import { generateNativeText, nativeJsonMessages } from "../llm/nativeJson.js";
+import { isModelServiceUnavailable } from "../llm/toolModelRequest.js";
 import { buildActivitySummary } from "./summary.js";
 import type {
   ActivityAnalysisCommit,
@@ -110,7 +111,7 @@ export type ActivityAnalysisOutcome =
   | { status: "analyzed"; analysis: ActivitySessionAnalysis; cached: boolean }
   | { status: "trivial"; analysis: ActivitySessionAnalysis }
   | { status: "skipped"; reason: "session_not_ended" | "no_model" | "session_changed" }
-  | { status: "error"; error: string };
+  | { status: "error"; error: string; serviceUnavailable?: boolean };
 
 export interface ActivityMemoryCandidate {
   type: "project" | "feedback" | "reference" | "user";
@@ -147,6 +148,8 @@ export interface ActivitySweepResult {
   trivial: number;
   blocked: number;
   errors: number;
+  /** 模型服务不可用时本轮提前停止，其余会话保持 pending；调用方据此退避。 */
+  serviceUnavailable: boolean;
 }
 
 export interface ActivityReportRange {
@@ -308,6 +311,7 @@ export async function analyzeActivitySession(
 
   let parsed: AnalysisOutput | undefined;
   let failure: string | undefined;
+  let serviceUnavailable = false;
   try {
     parsed = await requestSessionAnalysis(
       model,
@@ -323,7 +327,10 @@ export async function analyzeActivitySession(
     await deps.checkpoint?.();
     deps.signal?.throwIfAborted();
     failure = errorMessage(error);
+    serviceUnavailable = isModelServiceUnavailable(error);
   }
+  // 服务不可用与会话内容无关：保持原状态，恢复后由周期 sweep 重试，不记成需要显式重试的 failed。
+  if (serviceUnavailable) return { status: "error", error: failure ?? "Model service unavailable", serviceUnavailable };
   if (!parsed) {
     const error = failure ?? "LLM did not return parseable JSON";
     if (!store.commitAnalysisIfCurrent(snapshot, { status: "failed", details: { model: model.modelId, error, analyzedAt } })) {
@@ -422,7 +429,7 @@ export async function analyzePendingActivitySessions(
   deps.signal?.throwIfAborted();
   deps.store.mergePendingAdjacent();
   const pending = deps.store.listSessionsPendingAnalysis(limit);
-  const result: ActivitySweepResult = { evaluated: pending.length, analyzed: 0, trivial: 0, blocked: 0, errors: 0 };
+  const result: ActivitySweepResult = { evaluated: pending.length, analyzed: 0, trivial: 0, blocked: 0, errors: 0, serviceUnavailable: false };
   const projections: Promise<void>[] = [];
   const scopedDeps: ActivityAnalyzerDeps = {
     ...deps,
@@ -441,6 +448,10 @@ export async function analyzePendingActivitySessions(
         else if (outcome.status === "trivial") result.trivial += 1;
         else if (outcome.status === "skipped") result.blocked += 1;
         else if (outcome.status === "error") result.errors += 1;
+        if (outcome.status === "error" && outcome.serviceUnavailable) {
+          result.serviceUnavailable = true;
+          break;
+        }
       } catch {
         deps.signal?.throwIfAborted();
         result.errors += 1;

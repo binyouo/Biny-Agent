@@ -9,6 +9,7 @@ import type { AgentConfig } from "../config/schema.js";
 import { vercelAgentLoopContinue } from "../agent/core/vercelAgentLoop.js";
 import type { AgentAssistantMessage, AgentMessage, AgentTool, AgentToolResult, AgentUsage, ModelRequestContext, ModelRequestObserver } from "../agent/core/types.js";
 import type { ModelSettings } from "../llm/modelFactory.js";
+import type { AgentRuntimeContext } from "../agent/types.js";
 import { calculateUsageCost, type ModelUsageObserver } from "../observability/usage.js";
 import { SubagentTaskIncompleteError } from "../runtime/SubagentTaskManager.js";
 import type { SubagentAccessMode } from "../runtime/SubagentTaskManager.js";
@@ -146,6 +147,8 @@ export interface SubagentOptions {
   readTaskResult?: (input: { taskRunId: string; waitMs?: number; afterRevision?: number }, context: ToolExecutionContext) => Promise<unknown>;
   communication?: TaskCommunication;
   cancelTask?: (taskRunId: string, reason?: string) => unknown;
+  /** 后台任务没有人在场确认：返回 ask 或 deny 的调用直接停下，把原因交回父会话。 */
+  toolGate?: AgentRuntimeContext["toolGate"];
 }
 
 export function createSubagentTool(options: SubagentOptions): Tool<SubagentToolInput, unknown> {
@@ -381,6 +384,7 @@ async function runNativeSubagentTask(
   const tools = createSubagentTools(options.toolRegistry, allowedTools, {
     accessMode, scheduler, session,
     permission: { manager: options.permissionManager, workspaceRoot: options.workspaceRoot },
+    toolGate: options.toolGate,
     onBlocked: (error) => { blocked ??= error; },
     onActivity: reportActivity,
     editing: { mode: resolveEditingMode(options.config.chat.hashlineEdit, modelSettings.applyPatchProtocol), context: { workspaceRoot: options.workspaceRoot, ignore: options.config.workspace.ignore } }
@@ -585,6 +589,12 @@ export function createSubagentTools(
           if ("isError" in resolved) {
             return { content: [{ type: "text", text: stringifySubagentValue(resolved.result) }], details: resolved.result, isError: true };
           }
+          const gate = await options.toolGate?.(entry.name, entry.capability, parsed);
+          if (gate) {
+            blocked = new SubagentTaskIncompleteError(gate.decision === "ask" ? "approval_required" : "permission_denied", gate.reason);
+            options.onBlocked?.(blocked);
+            throw blocked;
+          }
           const authorize = (): void => {
             if (blocked) throw blocked;
             if (!options.permission) {
@@ -694,6 +704,7 @@ async function resolveSubagentDefinition(options: SubagentOptions, agentName?: s
 
 export interface CreateSubagentToolsOptions {
   permission?: { manager: PermissionManager; workspaceRoot: string };
+  toolGate?: AgentRuntimeContext["toolGate"];
   onBlocked?: (error: SubagentTaskIncompleteError) => void;
   onActivity?: () => void;
   editing?: { mode: EditingMode; context: ToolContext };

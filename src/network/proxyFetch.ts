@@ -3,9 +3,11 @@ import { Agent, fetch as undiciFetch, ProxyAgent, type Dispatcher } from "undici
 
 const nativeFetch = globalThis.fetch;
 const browserFetchMetadataHeaders = new Set(["sec-fetch-mode", "sec-fetch-site", "sec-fetch-dest", "sec-fetch-user"]);
+const macSystemProxyCacheTtlMs = 5_000;
 
 let sharedProxyAwareFetch: typeof globalThis.fetch | undefined;
 let sharedNonBrowserFetch: typeof globalThis.fetch | undefined;
+let cachedMacSystemProxy: { output: string | undefined; expiresAt: number } | undefined;
 
 export function getSharedProxyAwareFetch(): typeof globalThis.fetch {
   sharedProxyAwareFetch ??= createProxyAwareFetch();
@@ -38,8 +40,10 @@ export function createProxyAwareFetch(options: ProxyFetchOptions = {}): typeof g
   const baseFetch = options.baseFetch ?? globalThis.fetch;
   const followsGlobalFetch = options.baseFetch === undefined;
   if (!followsGlobalFetch && baseFetch !== nativeFetch && options.env === undefined && options.systemProxyOutput === undefined && !omitBrowserFetchMetadata) return baseFetch;
-  const settings = resolveProxySettings(options);
-  if (!settings && !omitBrowserFetchMetadata) {
+  const resolveLazily = options.env === undefined && options.systemProxyOutput === undefined && options.platform === undefined;
+  let settingsResolved = !resolveLazily;
+  let settings = resolveLazily ? undefined : resolveProxySettings(options);
+  if (settingsResolved && !settings && !omitBrowserFetchMetadata) {
     return followsGlobalFetch
       ? async (input, init) => await globalThis.fetch(input, init)
       : baseFetch;
@@ -51,6 +55,10 @@ export function createProxyAwareFetch(options: ProxyFetchOptions = {}): typeof g
   return async (input, init) => {
     const activeBaseFetch = followsGlobalFetch ? globalThis.fetch : baseFetch;
     if (followsGlobalFetch && activeBaseFetch !== nativeFetch) return await activeBaseFetch(input, init);
+    if (!settingsResolved) {
+      settings = resolveProxySettings(options);
+      settingsResolved = true;
+    }
     const url = requestUrl(input);
     const proxy = url && settings ? proxyForUrl(url, settings) : undefined;
     const dispatcher = requestDispatcher(init);
@@ -250,14 +258,21 @@ function stripBrowserFetchMetadataHeaders(
 }
 
 function readMacSystemProxy(): string | undefined {
+  const now = Date.now();
+  if (cachedMacSystemProxy && now < cachedMacSystemProxy.expiresAt) {
+    return cachedMacSystemProxy.output;
+  }
+  let output: string | undefined;
   try {
-    return execFileSync("scutil", ["--proxy"], {
+    output = execFileSync("scutil", ["--proxy"], {
       encoding: "utf8",
       timeout: 1_000,
       maxBuffer: 64 * 1024,
       stdio: ["ignore", "pipe", "ignore"]
     });
   } catch {
-    return undefined;
+    output = undefined;
   }
+  cachedMacSystemProxy = { output, expiresAt: now + macSystemProxyCacheTtlMs };
+  return output;
 }

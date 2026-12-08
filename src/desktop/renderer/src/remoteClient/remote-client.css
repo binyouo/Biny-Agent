@@ -108,3 +108,20 @@ body { background: var(--rc-bg); }
 @media (max-width: 768px), (pointer: coarse) {
   .rc-field input, .rc-composer textarea { font-size: 16px; }
 }
+
+.rc-computer { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+.rc-computer-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--rc-border); background: var(--rc-surface); }
+.rc-computer-spacer { flex: 1; }
+.rc-segment { display: inline-flex; border: 1px solid var(--rc-border); border-radius: 8px; overflow: hidden; }
+.rc-segment button { border: 0; background: transparent; color: var(--rc-text); font: inherit; padding: 6px 10px; cursor: pointer; }
+.rc-segment button[aria-pressed="true"] { background: var(--rc-accent); color: var(--rc-accent-text); }
+.rc-segment button:disabled { opacity: 0.5; cursor: default; }
+.rc-select { border: 1px solid var(--rc-border); border-radius: 8px; padding: 6px 8px; font: inherit; color: var(--rc-text); background: var(--rc-surface); }
+.rc-check { display: inline-flex; align-items: center; gap: 4px; color: var(--rc-muted); }
+.rc-stage { position: relative; flex: 1; min-height: 0; background: #000; overflow: hidden; }
+.rc-stage-control { cursor: default; }
+.rc-stage video, .rc-stage img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; user-select: none; }
+.rc-stage-status { position: absolute; inset: 0; margin: 0; display: grid; place-items: center; padding: 24px; text-align: center; color: #d0d0d0; pointer-events: none; }
+.rc-stage-notice { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); margin: 0; padding: 6px 12px; border-radius: 8px; background: rgba(0, 0, 0, 0.75); color: #ffffff; pointer-events: none; }
+.rc-keys { position: absolute; left: 0; top: 0; width: 1px; height: 1px; opacity: 0; border: 0; padding: 0; resize: none; pointer-events: none; }
+.rc-computer-foot { display: flex; justify-content: space-between; gap: 12px; padding: 6px 12px; border-top: 1px solid var(--rc-border); background: var(--rc-surface); }

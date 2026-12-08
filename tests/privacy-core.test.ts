@@ -1,16 +1,11 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { RedactionStore } from "../src/privacy/store.js";
-import {
-  maskText,
-  maskJson,
-  restoreJson,
-  pendingTailLength,
-  placeholderTag,
-  placeholderPattern,
-  defaultRedactionSettings,
-  type RedactionSettings
-} from "../src/privacy/index.js";
+import { placeholderPattern, placeholderTag } from "../src/privacy/crypto.js";
+import { maskText } from "../src/privacy/engine.js";
+import { maskJson, restoreJson } from "../src/privacy/json.js";
+import { defaultRedactionSettings, type RedactionSettings } from "../src/privacy/settings.js";
+import { pendingTailLength } from "../src/privacy/stream.js";
 
 function on(): RedactionSettings {
   return { ...defaultRedactionSettings, enabled: true };

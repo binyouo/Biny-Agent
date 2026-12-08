@@ -5,6 +5,7 @@ import { clampSidebarWidth, DEFAULT_SIDEBAR_WIDTH } from "../../sidebarSizing.js
 import { clampStoredFilePanelWidth, DEFAULT_FILE_PANEL_WIDTH } from "../../filePanelSizing.js";
 import { DEFAULT_FONT_PREFERENCE, normalizeFontPreference } from "../../fontPreference.js";
 import type { DesktopActiveView, DesktopFontPreference, DesktopProject, DesktopQuickChatSettings, DesktopThemePreference } from "../../protocol.js";
+import { isNotFound } from "../../../utils/fs.js";
 
 export interface DesktopWindowBounds {
   x?: number;
@@ -54,6 +55,7 @@ const defaultState: PersistedDesktopState = {
 export class DesktopStateStore {
   private state: PersistedDesktopState = structuredClone(defaultState);
   private writeTail = Promise.resolve();
+  private lastOrdinarySave = Promise.resolve();
   private readonly projectInspectionTokens = new WeakMap<DesktopProject, object>();
   private readonly projectGitInspectionTokens = new WeakMap<DesktopProject, object>();
 
@@ -124,6 +126,7 @@ export class DesktopStateStore {
     const inspected = await inspect({ ...storedProject });
     const current = this.state.projects.find((project) => project.id === projectId);
     if (current !== storedProject) return current ? { ...current } : undefined;
+    const { missing, branch, dirty } = current;
     if (this.projectInspectionTokens.get(current) === token) {
       current.missing = inspected.missing;
       if (inspected.missing) this.projectGitInspectionTokens.delete(current);
@@ -135,7 +138,7 @@ export class DesktopStateStore {
       current.branch = inspected.branch;
       current.dirty = inspected.dirty;
     }
-    await this.save();
+    await this.save(current.missing !== missing || current.branch !== branch || current.dirty !== dirty);
     return this.project(projectId);
   }
 
@@ -212,9 +215,10 @@ export class DesktopStateStore {
   }
 
   async setSelectedSession(projectId: string, sessionId: string | undefined): Promise<void> {
+    const previous = this.state.selectedSessionIds[projectId];
     if (sessionId === undefined) delete this.state.selectedSessionIds[projectId];
     else this.state.selectedSessionIds[projectId] = sessionId;
-    await this.save();
+    await this.save(previous !== sessionId);
   }
 
   sidebarWidth(): number {
@@ -339,12 +343,15 @@ export class DesktopStateStore {
     await this.save();
   }
 
-  private save(): Promise<void> {
+  private save(changed = true): Promise<void> {
+    // 内存先于磁盘更新。相同值仍要等前一次普通写入成功，失败后重试当前状态。
+    if (!changed) return this.lastOrdinarySave.catch(() => this.save());
     const snapshot = structuredClone(this.state);
-    return this.enqueueWrite(async () => {
+    this.lastOrdinarySave = this.enqueueWrite(async () => {
       const { revision, ...preferences } = this.settingsPreferences();
       await this.writeSnapshot({ ...snapshot, ...preferences, preferenceRevision: revision, quickChat: this.quickChatSettings() });
     });
+    return this.lastOrdinarySave;
   }
 
   private enqueueWrite<T>(operation: () => Promise<T>): Promise<T> {
@@ -424,8 +431,4 @@ function stringRecord(value: Record<string, unknown>): Record<string, string> {
 function validWindowBounds(value: unknown): value is DesktopWindowBounds {
   if (!isRecord(value)) return false;
   return typeof value.width === "number" && typeof value.height === "number";
-}
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
 }

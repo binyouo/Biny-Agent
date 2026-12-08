@@ -34,6 +34,8 @@ export interface InterruptedTurnTerminal {
 }
 
 export class TurnStore {
+  private dirEnsured = false;
+
   constructor(private readonly persistenceRoot: string, private readonly sessionId: string) {}
 
   async save(
@@ -54,7 +56,10 @@ export class TurnStore {
     if (retryWindow !== undefined && (!retryOrigin || !isRetryWindow(retryWindow))) throw new Error("Invalid retry window.");
     if (retryCommit !== undefined && (!retryWindow || !isRetryCommit(retryCommit)
       || retryCommit.replyMessageId !== retryWindow.replyMessageId)) throw new Error("Invalid retry commit phase.");
-    await ensureAgentDirs(this.persistenceRoot);
+    if (!this.dirEnsured) {
+      await ensureAgentDirs(this.persistenceRoot);
+      this.dirEnsured = true;
+    }
     const payload: InterruptedTurn = {
       sessionId: this.sessionId,
       turnId,
@@ -70,25 +75,45 @@ export class TurnStore {
       retryCommit: retryCommit === undefined ? undefined : structuredClone(retryCommit),
       updatedAt: new Date().toISOString()
     };
+    const serialized = `${JSON.stringify({ version: turnStateVersion, turn: payload })}\n`;
     const target = this.filePath();
-    const temporary = `${target}.${randomUUID()}.tmp`;
-    try {
-      await fs.writeFile(temporary, `${JSON.stringify({ version: turnStateVersion, turn: payload })}\n`, { encoding: "utf8", mode: 0o600 });
-      const handle = await fs.open(temporary, "r");
+    // 终态保留和重试提交屏障需要完整断电落盘；在途普通进度断点使用临时文件 + 原子 rename，
+    // 兼顾进程崩溃原子性与步骤写入耗时。
+    const requiresFsync = retryCommit !== undefined || terminal !== undefined;
+    const writeOnce = async (): Promise<void> => {
+      // 临时名带随机成分：并发 save 共用固定名会互相截断对方的临时文件。
+      const temporary = `${target}.${randomUUID()}.tmp`;
+      let handle: Awaited<ReturnType<typeof fs.open>> | undefined;
+      let renamed = false;
       try {
-        await handle.sync();
-      } finally {
+        handle = await fs.open(temporary, "wx", 0o600);
+        await handle.writeFile(serialized, "utf8");
+        if (requiresFsync) await handle.sync();
         await handle.close();
-      }
-      await fs.rename(temporary, target);
-      const directory = await fs.open(path.dirname(target), "r");
-      try {
-        await directory.sync();
+        handle = undefined;
+        await fs.rename(temporary, target);
+        renamed = true;
+        if (requiresFsync && process.platform !== "win32") {
+          const directory = await fs.open(path.dirname(target), "r");
+          try {
+            await directory.sync();
+          } finally {
+            await directory.close();
+          }
+        }
       } finally {
-        await directory.close();
+        await handle?.close().catch(() => undefined);
+        if (!renamed) await fs.rm(temporary, { force: true }).catch(() => undefined);
       }
-    } finally {
-      await fs.rm(temporary, { force: true }).catch(() => undefined);
+    };
+    try {
+      await writeOnce();
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      this.dirEnsured = false;
+      await ensureAgentDirs(this.persistenceRoot);
+      this.dirEnsured = true;
+      await writeOnce();
     }
   }
 

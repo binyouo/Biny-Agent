@@ -87,7 +87,7 @@ test("the outbound request keeps order ids and restores masked phone tool argume
     const sent = JSON.parse(sentBody);
     return new Response(JSON.stringify({ choices: [{ message: { tool_calls: [{ function: { name: "contact", arguments: JSON.stringify({ phone: sent.messages[0].content[0].input.phone }) } }] } }] }), { headers: { "content-type": "application/json" } });
   }, { settings, provider: "fixture", model: "fixture", protocol: "anthropic" });
-  const response = await fetch("https://fixture.invalid", { method: "POST", headers: { "x-session-id": randomUUID() },
+  const response = await fetch("https://fixture.invalid", { method: "POST", headers: { "x-biny-privacy-session-id": randomUUID() },
     body: JSON.stringify(domains[0]!.body({ order_id: phone, phone })) });
   const sent = JSON.parse(sentBody);
   assert.equal(sent.messages[0].content[0].input.order_id, phone);

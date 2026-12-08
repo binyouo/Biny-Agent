@@ -16,6 +16,7 @@ const startsWork: Record<DesktopRuntimeMutation, boolean> = {
   "task.resume": true,
   "task.retry": true,
   "automation.create": true,
+  "automation.update": true,
   "automation.pause": false,
   "automation.resume": true,
   "automation.run": true,

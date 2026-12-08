@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { test } from "node:test";
 import { WebSocketServer, type WebSocket } from "ws";
 import type { RuntimeHostClient } from "../src/runtime/host/client.js";
 import { RemoteAccess, type RemoteAccessSaved } from "../src/remote/access.js";
-import { beginRemoteHandshake, type RemoteCipher } from "../src/remote/crypto.js";
+import { RemotePairingReplacedError, routingToken, type RemoteCipher } from "../src/remote/crypto.js";
+import { openFromRelay, phoneHandshake, sealForRelay } from "./helpers/remotePhone.js";
 
 async function until(check: () => boolean): Promise<void> {
   const deadline = Date.now() + 5000;
@@ -23,41 +24,62 @@ function fakeClient(counters: Counters): RuntimeHostClient {
   } as unknown as RuntimeHostClient;
 }
 
-async function relaySocket(t: { after(work: () => void | Promise<void>): void }, reject = false): Promise<{ url: string; agent: () => WebSocket; frames: Array<{ t: string; id?: string; s?: string; key?: string; name?: string }> }> {
+type RelayFrame = { t: string; id?: string; s?: string; b?: string; key?: string; name?: string; tokenHash?: string };
+interface Relay { url: string; agent(code: string): Promise<WebSocket>; frames: RelayFrame[] }
+
+/** 中继替身：每个配对码（当前码与仍在应答的旧码）各有一条主机注册连接，按路由键区分。 */
+async function relaySocket(t: { after(work: () => void | Promise<void>): void }, reject = false): Promise<Relay> {
   const relay = new WebSocketServer({ port: 0, host: "127.0.0.1" });
   await once(relay, "listening");
   const address = relay.address();
   assert.ok(typeof address !== "string" && address);
-  let agent: WebSocket;
-  const frames: Array<{ t: string; id?: string; s?: string; key?: string; name?: string }> = [];
-  relay.on("connection", socket => { agent = socket; socket.on("message", data => {
-    const frame = JSON.parse(data.toString()); frames.push(frame);
-    if (frame.t === "register") { if (reject) socket.close(4003, "Rejected"); else socket.send(JSON.stringify({ t: "registered", proto: 1 })); }
+  const agents = new Map<string, WebSocket>();
+  const frames: RelayFrame[] = [];
+  relay.on("connection", socket => { socket.on("message", data => {
+    const frame = JSON.parse(data.toString()) as RelayFrame; frames.push(frame);
+    if (frame.t === "register") {
+      agents.set(frame.tokenHash!, socket);
+      if (reject) socket.close(4003, "Rejected"); else socket.send(JSON.stringify({ t: "registered", proto: 1 }));
+    }
   }); });
   t.after(async () => { for (const socket of relay.clients) socket.terminate(); await new Promise<void>(resolve => relay.close(() => resolve())); });
-  return { url: `http://127.0.0.1:${address.port}`, agent: () => agent, frames };
+  return { url: `http://127.0.0.1:${address.port}`, frames, async agent(code) {
+    const tokenHash = createHash("sha256").update(await routingToken(code)).digest("hex");
+    await until(() => agents.get(tokenHash)?.readyState === WebSocket.OPEN);
+    return agents.get(tokenHash)!;
+  } };
 }
 
-async function phone(agent: WebSocket, frames: Array<{ t: string; id?: string; s?: string }>, id: string, code: string): Promise<{ request(method: string, fields?: Record<string, unknown>): Promise<{ result?: unknown; error?: string }> }> {
-  const handshake = await beginRemoteHandshake(code);
-  agent.send(JSON.stringify({ t: "wopen", id, path: "/__biny_e2e__" }));
-  agent.send(JSON.stringify({ t: "wmsg", id, s: JSON.stringify(handshake.hello) }));
+async function nextFrame(frames: RelayFrame[], match: (frame: RelayFrame) => boolean, from = 0): Promise<RelayFrame> {
   const deadline = Date.now() + 5000;
-  let welcome: { s?: string } | undefined;
-  while (!(welcome = frames.find(frame => frame.t === "wmsg" && frame.id === id))) { assert.ok(Date.now() < deadline, "Handshake was not answered"); await new Promise(resolve => setTimeout(resolve, 5)); }
-  const cipher: RemoteCipher = await handshake.finish(JSON.parse(welcome.s!));
-  let consumed = 0;
+  for (;;) {
+    const frame = frames.slice(from).find(match);
+    if (frame) return frame;
+    assert.ok(Date.now() < deadline, "Handshake was not answered");
+    await new Promise(resolve => setTimeout(resolve, 5));
+  }
+}
+
+async function phone(relay: Relay, id: string, code: string): Promise<{ cipher: RemoteCipher; send(value: Record<string, unknown>): Promise<void>; request(method: string, fields?: Record<string, unknown>): Promise<{ result?: unknown; error?: string }> }> {
+  const agent = await relay.agent(code);
+  const { frames } = relay;
+  agent.send(JSON.stringify({ t: "wopen", id, path: "/__biny_e2e__" }));
+  const start = frames.length;
+  const cipher = await phoneHandshake(code, text => agent.send(JSON.stringify({ t: "wmsg", id, s: text })),
+    async () => (await nextFrame(frames, frame => frame.t === "wmsg" && frame.id === id && typeof frame.s === "string", start)).s!);
+  let consumed = frames.length;
   const inbox = new Map<string, { result?: unknown; error?: string }>();
-  return { async request(method, fields = {}) {
+  const send = async (value: Record<string, unknown>): Promise<void> => { agent.send(JSON.stringify({ t: "wmsg", id, b: await sealForRelay(cipher, value) })); };
+  return { cipher, send, async request(method, fields = {}) {
     const requestId = randomUUID();
-    agent.send(JSON.stringify({ t: "wmsg", id, s: await cipher.encrypt({ id: requestId, method, ...fields }) }));
+    await send({ id: requestId, method, ...fields });
     const requestDeadline = Date.now() + 5000;
     for (;;) {
       for (; consumed < frames.length; consumed++) {
         const frame = frames[consumed]!;
-        if (frame.t !== "wmsg" || frame.id !== id) continue;
-        const value = await cipher.decrypt(frame.s!).catch(() => undefined) as { t?: string; id?: string; result?: unknown; error?: string } | undefined;
-        if (value?.t === "response" && value.id) inbox.set(value.id, value);
+        if (frame.t !== "wmsg" || frame.id !== id || typeof frame.b !== "string") continue;
+        const value = await openFromRelay(cipher, frame.b) as { t?: string; id?: string; result?: unknown; error?: string };
+        if (value.t === "response" && value.id) inbox.set(value.id, value);
       }
       const value = inbox.get(requestId);
       if (value) return value;
@@ -68,7 +90,8 @@ async function phone(agent: WebSocket, frames: Array<{ t: string; id?: string; s
 }
 
 test("desktop access publishes only registered pairing, attaches the phone-selected project on demand, and revokes old codes", async t => {
-  const { url, agent, frames } = await relaySocket(t);
+  const relay = await relaySocket(t);
+  const { url, frames } = relay;
   const counters = { closed: 0, subscriptions: 0 };
   const attached: string[] = [];
   const access = new RemoteAccess({
@@ -93,34 +116,14 @@ test("desktop access publishes only registered pairing, attaches the phone-selec
   assert.equal(frames.find(frame => frame.t === "register")?.key, "private-relay-key");
   assert.deepEqual(attached, []);
   const code = new URL(link).searchParams.get("k")!;
-  const oldHandshake = await beginRemoteHandshake(code);
-  agent().send(JSON.stringify({ t: "wopen", id: "first", path: "/__biny_e2e__" }));
-  assert.equal(access.status().connections, 0);
-  agent().send(JSON.stringify({ t: "wmsg", id: "first", s: JSON.stringify(oldHandshake.hello) }));
+  (await relay.agent(code)).send(JSON.stringify({ t: "wopen", id: "unauthenticated", path: "/__biny_e2e__" }));
+  await nextFrame(frames, frame => frame.t === "wopened" && frame.id === "unauthenticated");
+  assert.equal(access.status().connections, 0, "a channel counts only after the encrypted handshake");
+  const first = await phone(relay, "first", code);
   await until(() => access.status().connections === 1);
-  await until(() => frames.some(frame => frame.t === "wmsg" && frame.id === "first"));
-  const welcome = frames.find(frame => frame.t === "wmsg" && frame.id === "first")!;
-  const cipher = await oldHandshake.finish(JSON.parse(welcome.s!));
   assert.equal(counters.subscriptions, 0);
-  let consumed = 0;
-  const inbox = new Map<string, { result?: unknown; error?: string }>();
-  const request = async (method: string, fields: Record<string, unknown> = {}): Promise<{ result?: unknown; error?: string }> => {
-    const requestId = randomUUID();
-    agent().send(JSON.stringify({ t: "wmsg", id: "first", s: await cipher.encrypt({ id: requestId, method, ...fields }) }));
-    const deadline = Date.now() + 5000;
-    for (;;) {
-      for (; consumed < frames.length; consumed++) {
-        const frame = frames[consumed]!;
-        if (frame.t !== "wmsg" || frame.id !== "first") continue;
-        const value = await cipher.decrypt(frame.s!).catch(() => undefined) as { t?: string; id?: string; result?: unknown; error?: string } | undefined;
-        if (value?.t === "response" && value.id) inbox.set(value.id, value);
-      }
-      const value = inbox.get(requestId);
-      if (value) return value;
-      assert.ok(Date.now() < deadline, `No response for ${method}`);
-      await new Promise(resolve => setTimeout(resolve, 5));
-    }
-  };
+  const request = first.request;
+  assert.ok((await request("identify", { device: { id: randomUUID(), name: "Test phone" } })).result);
   const projects = await request("projects");
   assert.deepEqual((projects.result as { items: Array<{ id: string }> }).items.map(item => item.id), ["project-one"]);
   assert.equal(counters.subscriptions, 0);
@@ -139,12 +142,13 @@ test("desktop access publishes only registered pairing, attaches the phone-selec
   assert.equal(counters.subscriptions, 0);
   await until(() => access.status().state === "connected");
   assert.notEqual(access.status().pairingUrl, link);
-  agent().send(JSON.stringify({ t: "wopen", id: "stale", path: "/__biny_e2e__" }));
-  agent().send(JSON.stringify({ t: "wmsg", id: "stale", s: JSON.stringify(oldHandshake.hello) }));
+  // 旧码仍在原中继上应答：持旧链接的设备得到经旧码证明的「配对码已更换」，而不是一直连不上。
+  await assert.rejects(phone(relay, "stale", code), RemotePairingReplacedError);
   await until(() => frames.some(frame => frame.t === "wclose" && frame.id === "stale"));
   assert.equal(access.status().connections, 0);
   assert.equal(counters.subscriptions, 0);
-  const second = await phone(agent(), frames, "second", new URL(access.status().pairingUrl!).searchParams.get("k")!);
+  const second = await phone(relay, "second", new URL(access.status().pairingUrl!).searchParams.get("k")!);
+  assert.ok((await second.request("identify", { device: { id: randomUUID(), name: "Second phone" } })).result);
   const secondCreated = await second.request("create", { projectId: "project-one" });
   assert.ok(secondCreated.result);
   assert.deepEqual(attached, ["project-one", "project-one"]);
@@ -156,7 +160,8 @@ test("desktop access publishes only registered pairing, attaches the phone-selec
 });
 
 test("stopping during Host attachment waits for release without exposing a late pairing", async t => {
-  const { url, agent, frames } = await relaySocket(t);
+  const relay = await relaySocket(t);
+  const { url } = relay;
   let resolveAttach!: (value: { workspaceRoot: string; client: RuntimeHostClient }) => void;
   const attachment = new Promise<{ workspaceRoot: string; client: RuntimeHostClient }>(done => { resolveAttach = done; });
   let closed = false, attachStarted = false;
@@ -170,14 +175,11 @@ test("stopping during Host attachment waits for release without exposing a late 
   access.start();
   await until(() => access.status().state === "connected");
   const code = new URL(access.status().pairingUrl!).searchParams.get("k")!;
-  const handshake = await beginRemoteHandshake(code);
-  agent().send(JSON.stringify({ t: "wopen", id: "phone", path: "/__biny_e2e__" }));
-  agent().send(JSON.stringify({ t: "wmsg", id: "phone", s: JSON.stringify(handshake.hello) }));
+  const mobile = await phone(relay, "phone", code);
   await until(() => access.status().connections === 1);
-  await until(() => frames.some(frame => frame.t === "wmsg" && frame.id === "phone"));
-  const welcome = frames.find(frame => frame.t === "wmsg" && frame.id === "phone")!;
-  const cipher = await handshake.finish(JSON.parse(welcome.s!));
-  agent().send(JSON.stringify({ t: "wmsg", id: "phone", s: await cipher.encrypt({ id: randomUUID(), method: "create", projectId: "project-one" }) }));
+  // 同一通道的请求按到达顺序处理，登记先于 create 完成。
+  await mobile.send({ id: randomUUID(), method: "identify", device: { id: randomUUID(), name: "Test phone" } });
+  await mobile.send({ id: randomUUID(), method: "create", projectId: "project-one" });
   await until(() => attachStarted);
   const stopped = access.stop();
   assert.equal(access.status().pairingUrl, undefined);
@@ -247,8 +249,9 @@ test("pairing survives restarts with the same code until the user regenerates it
   assert.ok(!third.status().error!.includes(code));
 });
 
-test("identified devices are listed with presence, and a removed device cannot identify again until regeneration", async t => {
-  const { url, agent, frames } = await relaySocket(t);
+test("identified devices are listed with presence, and removing one rotates the pairing code", async t => {
+  const relay = await relaySocket(t);
+  const { url } = relay;
   let clock = Date.parse("2026-11-26T08:00:00.000Z");
   const saves: RemoteAccessSaved[] = [];
   const access = new RemoteAccess(provider, () => undefined, { save: async state => { saves.push(state); }, defaultHostName: "Studio Mac", now: () => new Date(clock) });
@@ -258,15 +261,15 @@ test("identified devices are listed with presence, and a removed device cannot i
   await until(() => access.status().state === "connected");
   const code = () => new URL(access.status().pairingUrl!).searchParams.get("k")!;
   const phoneId = randomUUID(), laptopId = randomUUID();
-  const iphone = await phone(agent(), frames, "iphone", code());
-  assert.deepEqual((await iphone.request("identify", { device: { id: phoneId, name: "Taylor's iPhone", app: "Biny iOS 1.0" } })).result, { host: { name: "Studio Mac" } });
+  const iphone = await phone(relay, "iphone", code());
+  assert.deepEqual((await iphone.request("identify", { device: { id: phoneId, name: "Taylor's iPhone", app: "Biny iOS 1.0" } })).result, { host: { name: "Studio Mac" }, immediateProbe: true });
   assert.match((await iphone.request("identify", { device: { id: phoneId, name: "again" } })).error!, /already identified/u);
   assert.deepEqual(access.status().devices, [{ id: phoneId, name: "Taylor's iPhone", app: "Biny iOS 1.0", lastSeen: "2026-11-26T08:00:00.000Z", remoteControl: undefined, online: true }]);
   assert.deepEqual(saves.at(-1)?.devices.map(device => device.id), [phoneId]);
 
   access.setRemoteControl(phoneId, "always");
   await until(() => saves.at(-1)?.devices.find(device => device.id === phoneId)?.remoteControl === "always");
-  const reconnected = await phone(agent(), frames, "iphone-reconnected", code());
+  const reconnected = await phone(relay, "iphone-reconnected", code());
   await reconnected.request("identify", { device: { id: phoneId, name: "Taylor's iPhone", app: "Biny iOS 1.0" } });
   assert.equal(access.status().devices.find(device => device.id === phoneId)?.remoteControl, "always");
   access.setRemoteControl(phoneId, "ask");
@@ -277,30 +280,36 @@ test("identified devices are listed with presence, and a removed device cannot i
   access.setHostName("  Desk  ");
   assert.equal(access.status().hostName, "Desk");
   assert.equal(access.status().customHostName, "Desk");
-  const laptop = await phone(agent(), frames, "laptop", code());
-  assert.deepEqual((await laptop.request("identify", { device: { id: laptopId, name: "Work laptop" } })).result, { host: { name: "Desk" } });
+  const laptop = await phone(relay, "laptop", code());
+  assert.deepEqual((await laptop.request("identify", { device: { id: laptopId, name: "Work laptop" } })).result, { host: { name: "Desk" }, immediateProbe: true });
   access.setHostName("");
   assert.equal(access.status().hostName, "Studio Mac");
   assert.equal(access.status().customHostName, undefined);
   assert.throws(() => access.setHostName("x".repeat(65)), /64/u);
 
   clock += 5 * 60_000;
-  agent().send(JSON.stringify({ t: "wclose", id: "laptop" }));
+  (await relay.agent(code())).send(JSON.stringify({ t: "wclose", id: "laptop" }));
   await until(() => access.status().devices.find(device => device.id === laptopId)?.online === false);
   assert.equal(access.status().devices.find(device => device.id === laptopId)?.lastSeen, "2026-11-26T08:05:00.000Z");
 
-  access.removeDevice(phoneId);
-  await until(() => frames.some(frame => frame.t === "wclose" && frame.id === "iphone"));
-  assert.deepEqual(access.status().devices.map(device => device.id), [laptopId]);
-  const returning = await phone(agent(), frames, "iphone-again", code());
-  assert.match((await returning.request("identify", { device: { id: phoneId, name: "Taylor's iPhone" } })).error!, /已在主机上移除/u);
-  assert.match((await returning.request("projects")).error!, /removed/u, "a rejected device cannot keep using the channel");
-  assert.deepEqual(saves.at(-1)?.revokedDevices, [phoneId]);
+  // 设备 ID 由客户端自报，移除必须换掉它持有的配对码：旧码连同换个新 ID 都无法再进入。
+  const oldCode = code();
+  await access.removeDevice(phoneId);
+  await until(() => access.status().state === "connected");
+  assert.notEqual(code(), oldCode);
+  assert.deepEqual(access.status().devices.map(device => device.id), [laptopId], "其他设备的记录保留，用新链接重新配对");
+  assert.equal(saves.at(-1)?.pairing?.code, code());
+  await assert.rejects(phone(relay, "iphone-old-code", oldCode), RemotePairingReplacedError, "被移除的设备换个 ID 也不能用旧码进入，只会被告知需要重新配对");
+  assert.deepEqual(saves.at(-1)?.retired?.map(item => item.code), [oldCode], "换掉的码保留下来继续应答");
+  const relinked = await phone(relay, "laptop-new-code", code());
+  assert.match((await relinked.request("projects")).error!, /Identify this device/u, "未登记的通道不能读取项目");
+  assert.ok((await relinked.request("identify", { device: { id: laptopId, name: "Work laptop" } })).result);
+  assert.ok((await relinked.request("projects")).result);
 
   await access.regenerate();
   await until(() => access.status().state === "connected");
   assert.deepEqual(access.status().devices, []);
-  const repaired = await phone(agent(), frames, "iphone-new-code", code());
+  const repaired = await phone(relay, "iphone-new-code", code());
   assert.ok((await repaired.request("identify", { device: { id: phoneId, name: "Taylor's iPhone" } })).result, "regenerating clears removals");
 });
 

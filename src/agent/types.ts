@@ -122,6 +122,11 @@ export interface AgentRuntimeContext {
   capabilities?: CapabilityStore;
   runId?: string;
   turnId?: string;
+  /**
+   * 用户不看着的回合（个人助手的定时与后台回合）对工具调用的额外限制；返回 undefined 时只按普通权限判断。
+   * 它只能收紧：deny 直接拒绝，ask 即使普通权限已放行也要逐次询问。
+   */
+  toolGate?: (toolName: string, capability: string | undefined, args: unknown) => Promise<{ decision: "ask" | "deny"; reason: string } | undefined>;
 }
 
 export type AgentStatus =

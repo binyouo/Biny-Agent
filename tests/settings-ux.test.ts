@@ -41,7 +41,7 @@ async function harness(api: Record<string, unknown> = {}) {
   dom.window.confirm = message => { confirmations.push(message ?? ""); return false; };
   Object.assign(dom.window, {
     matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }),
-    biny: { updateSettingsDraftState: async () => {}, releaseSettingsCredentials: async () => {}, previewAppearance: async () => {},
+    biny: { updateSettingsDraftState: async () => {}, personalSettings: async () => ({ checkIn: false, reportResults: true, permissions: { web: "allow", browser: "allow", files: "allow", send: "ask", spend: "ask" } }), releaseSettingsCredentials: async () => {}, previewAppearance: async () => {},
       settingsSnapshot: async () => snapshot(), onActivityEvent: () => () => {}, activitySnapshot: async () => { throw new Error("offline"); },
       activityPermissions: async () => { throw new Error("offline"); },
       quickChatSettings: async () => ({ autoHideOnBlur: true, injectScreenContext: false, clickThrough: false }),
@@ -235,7 +235,7 @@ test("独立页面切换保留未保存主题和关闭确认，Activity Record �
     await h.overlay({ targetTab: "通用" });
     await h.click('input[value="dark"]');
     const navLabels = [...document.querySelectorAll<HTMLButtonElement>(".settings-nav-list button")].map(button => button.textContent);
-    assert.deepEqual(navLabels.slice(0, 6), ["通用", "模型供应商", "聊天偏好", "Token 节省", "记忆", "技能"], "日常偏好应先于扩展与系统工具，旧覆盖只检查入口存在");
+    assert.deepEqual(navLabels.slice(0, 8), ["通用", "模型供应商", "聊天偏好", "Token 节省", "记忆", "个人助手", "定时任务", "技能"], "日常偏好应先于扩展与系统工具，旧覆盖只检查入口存在");
     assert.ok(!navLabels.includes("快速对话"), "快速对话不再是独立页面，已并入通用");
     assert.ok(!navLabels.includes("工具模型"), "工具模型不再是独立页面，已并入通用");
     const general = [...document.querySelectorAll<HTMLButtonElement>(".settings-nav-list button")].find(button => button.textContent === "通用");
@@ -252,6 +252,7 @@ test("独立页面切换保留未保存主题和关闭确认，Activity Record �
     assert.ok(document.querySelector("#appearance-theme")!.compareDocumentPosition(document.querySelector("#tool-model")!) & 4, "外观设置位于工具模型之前");
     assert.ok(document.querySelector("#quickchat-behavior"), "快速对话卡片在通用页里");
     assert.ok(document.querySelector("#quickchat-shortcut") === null, "移除没有配置入口的快捷键展示块");
+    assert.equal(document.querySelector("#personal-assistant"), null, "个人助手设置单列一页，不再放在通用页");
     assert.ok(document.activeElement === general, "切换页面后应保留导航按钮焦点");
     await h.input('[aria-label="搜索设置"]', "电脑历史");
     assert.match(document.querySelector('[aria-label="设置搜索结果"]')?.textContent ?? "", /Computer History/u);

@@ -4,6 +4,7 @@ import path from "node:path";
 import { dailyNoteForModel } from "../../activity/modelContext.js";
 import { globalConfigDir } from "../../config/paths.js";
 import { readDailyMemoryNote } from "../../activity/dailyNotes.js";
+import { isAlreadyExists, isNotFound } from "../../utils/fs.js";
 
 const longTermFileName = "MEMORY.md";
 const lockTimeoutMs = 5_000;
@@ -155,12 +156,4 @@ function isOnlyHeading(content: string): boolean {
 
 function formatLocalDate(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(date.getDate()).padStart(2, "0")}`;
-}
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
-}
-
-function isAlreadyExists(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "EEXIST";
 }

@@ -72,7 +72,7 @@ assert.equal(budget.contextWindow, 16_384);
 assert.equal(budget.effectiveContextWindow, 15_564);
 assert.equal(budget.effectiveContextWindowPercent, 95);
 assert.equal(budget.contextReserveTokens, 820);
-assert.equal(budget.autoCompactTokenLimit, 14_745);
+assert.equal(budget.autoCompactTokenLimit, 13_107);
 assert.equal(budget.maxInputTokens, 15_564);
 assert.equal(budget.maxOutputTokens, 4_096);
 assert.equal(budget.reasoningReserveTokens, 0);

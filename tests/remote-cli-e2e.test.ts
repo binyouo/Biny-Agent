@@ -15,7 +15,8 @@ import { readSessionEvents } from "../src/session/events.js";
 import { createSessionFile, ensureAgentDirs, sessionFilePath } from "../src/session/store.js";
 import { readSessionMessages } from "../src/session/inspection.js";
 import type { RemoteView } from "../src/remote/api.js";
-import { beginRemoteHandshake, routingToken } from "../src/remote/crypto.js";
+import { routingToken } from "../src/remote/crypto.js";
+import { phoneHandshake } from "./helpers/remotePhone.js";
 import { removeTestRoot } from "./helpers/memoryOwnerCleanup.js";
 
 async function until(condition: () => boolean | Promise<boolean>, message: () => string = () => "Expected state was not observed"): Promise<void> {
@@ -120,7 +121,7 @@ test("native pairing uses the built CLI, shared Host, permission and persisted s
         wire.push(raw);
         const frame = JSON.parse(raw);
         if (frame.t === "register") { tokenHash = frame.tokenHash; socket.send(JSON.stringify({ t: "registered", proto: 1 })); }
-        else if (frame.t === "wmsg") phones.get(frame.id)?.send(frame.s);
+        else if (frame.t === "wmsg") phones.get(frame.id)?.send(typeof frame.b === "string" ? Buffer.from(frame.b, "base64") : frame.s);
         else if (frame.t === "wclose") phones.get(frame.id)?.close(frame.code, frame.reason);
       });
     } else {
@@ -129,7 +130,11 @@ test("native pairing uses the built CLI, shared Host, permission and persisted s
       const id = `phone-${++nextPhone}`;
       phones.set(id, socket);
       agent!.send(JSON.stringify({ t: "wopen", id, path: "/__biny_e2e__" }));
-      socket.on("message", data => { wire.push(data.toString()); agent!.send(JSON.stringify({ t: "wmsg", id, s: data.toString() })); });
+      socket.on("message", (data, binary) => {
+        const bytes = data as Buffer;
+        wire.push(binary ? bytes.toString("latin1") : bytes.toString());
+        agent!.send(JSON.stringify(binary ? { t: "wmsg", id, b: bytes.toString("base64") } : { t: "wmsg", id, s: bytes.toString() }));
+      });
       socket.on("close", () => { phones.delete(id); if (agent?.readyState === WebSocket.OPEN) agent.send(JSON.stringify({ t: "wclose", id })); });
     }
   });
@@ -149,26 +154,25 @@ test("native pairing uses the built CLI, shared Host, permission and persisted s
   assert.equal(link.searchParams.get("e2e"), "1");
   assert.equal(link.searchParams.get("u"), relayUrl);
   assert.equal(link.searchParams.get("k"), pairing.code);
+  // 与真实手机一样，每条通道先用固定的设备 ID 登记，之后的请求才会被受理。
+  const device = { id: crypto.randomUUID(), name: "CLI e2e phone" };
   const connectPhone = async () => {
     const socket = new WebSocket(`${relayUrl.replace("http:", "ws:")}/c/${await routingToken(pairing.code)}/__biny_e2e__`);
     cleanup(async () => { if (socket.readyState !== WebSocket.CLOSED) { const closed = once(socket, "close"); socket.terminate(); await closed; } });
     await once(socket, "open");
-    const handshake = await beginRemoteHandshake(link.searchParams.get("k")!);
-    const welcome = once(socket, "message");
-    socket.send(JSON.stringify(handshake.hello));
-    const cipher = await handshake.finish(JSON.parse((await welcome)[0].toString()));
+    const cipher = await phoneHandshake(link.searchParams.get("k")!, text => socket.send(text), async () => String((await once(socket, "message"))[0]));
     let view: RemoteView | undefined;
     const pending = new Map<string, (value: { result?: unknown; error?: string }) => void>();
     let incoming = Promise.resolve();
     let failure: unknown;
     socket.on("message", data => {
       incoming = incoming.then(async () => {
-        const value = await cipher.decrypt(data.toString()) as { t: string; id: string; view?: RemoteView; result?: unknown; error?: string };
+        const value = await cipher.open(data as Buffer) as { t: string; id: string; view?: RemoteView; result?: unknown; error?: string };
         if (value.t === "response") { pending.get(value.id)?.(value); pending.delete(value.id); }
         else if (value.view) view = value.view;
       }).catch(error => { failure = error; socket.terminate(); });
     });
-    return {
+    const phone = {
       view: () => view,
       async request<T>(method: string, fields: Record<string, unknown> = {}): Promise<T> {
         const id = crypto.randomUUID();
@@ -177,12 +181,15 @@ test("native pairing uses the built CLI, shared Host, permission and persisted s
           return await new Promise<T>((resolve, reject) => {
             timer = setTimeout(() => reject(failure ?? new Error(`No response for ${method}`)), 10000);
             pending.set(id, response => response.error ? reject(new Error(response.error)) : resolve(response.result as T));
-            void cipher.encrypt({ id, method, ...fields }).then(packet => socket.send(packet)).catch(reject);
+            void cipher.seal(cipher.encode({ id, method, ...fields })).then(packet => socket.send(packet)).catch(reject);
           });
         } finally { clearTimeout(timer); pending.delete(id); }
       },
       async close() { const closed = once(socket, "close"); socket.close(); await closed; await incoming; assert.equal(failure, undefined); }
     };
+    const identified = await phone.request<{ immediateProbe?: boolean }>("identify", { device });
+    assert.equal(identified.immediateProbe, true);
+    return phone;
   };
   let phone = await connectPhone();
   const listed = await phone.request<{ items: Array<{ id: string; name: string; path: string }> }>("projects");

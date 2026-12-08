@@ -27,10 +27,12 @@ test("重复启动开发服务器复用同一终端，不重复写入命令；�
     assert.deepEqual(manager.previewStatus("p"), { kind: "running", terminalId: a.terminalId, url: `http://localhost:${address.port}/` });
     await manager.startPreview("p", "/tmp", "npm run dev"); assert.equal(writes.length, 1);
     manager.dispose(a.terminalId);
-    await manager.startPreview("p", "/tmp", "npm run dev"); assert.equal(created, 2);
+    const restarted = await manager.startPreview("p", "/tmp", "npm run dev"); assert.equal(created, 2);
     dataHandler?.("missing dependency\r\n"); exitHandler?.({ exitCode: 1 });
     assert.match(manager.previewFailure("p") ?? "", /missing dependency/);
     assert.match(manager.previewStatus("p").kind, /failed/);
+    await assert.rejects(manager.create("p", "/tmp", 80, 24, "preview", restarted.terminalId), /终端进程已退出/u);
+    assert.equal(manager.list("p").length, 0, "选择已退出的终端不能重启 shell");
     await manager.startPreview("p", "/tmp", "npm run dev");
     exitHandler?.({ exitCode: 0 });
     assert.equal(manager.previewStatus("p").kind, "failed");

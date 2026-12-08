@@ -26,7 +26,7 @@ function fixture(headers: Record<string, string> = {}) {
   return { requests, model, main };
 }
 
-test("shared provider requests keep stable session IDs and distinguish primary and auxiliary work on the wire", async () => {
+test("only primary agent requests expose the session ID on the wire", async () => {
   const f = fixture();
   await Promise.all([
     f.main("session-a", "first user message"),
@@ -42,7 +42,8 @@ test("shared provider requests keep stable session IDs and distinguish primary a
   assert.deepEqual(primary.map(headers => headers.get("x-session-id")).sort(), ["session-a", "session-a", "session-b"]);
   for (const headers of primary) assert.match(headers.get("user-agent") ?? "", /^biny(?:\s|$)/u);
   const auxiliary = f.requests.find(headers => headers.get("x-biny-operation") === "memory");
-  assert.equal(auxiliary?.get("x-session-id"), "session-a");
+  assert.equal(auxiliary?.get("x-session-id"), null, "辅助请求不能并入主会话的网关缓存与压缩统计");
+  for (const headers of f.requests) assert.equal(headers.get("x-biny-privacy-session-id"), null);
   assert.match(auxiliary?.get("user-agent") ?? "", /^biny(?:\s|$)/u, "辅助请求不再向网关暴露独立 agent 身份");
   for (const headers of f.requests) assert.equal(headers.get("authorization"), "Bearer fixture-key");
 });

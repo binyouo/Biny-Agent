@@ -138,9 +138,8 @@ async function readBoundedFile(
   signal?: AbortSignal
 ): Promise<{ content: Buffer; truncated: boolean; snapshot: FileSnapshot }> {
   signal?.throwIfAborted();
-  const handle = await openBoundRegularFile(filePath);
+  const { handle, snapshot: initial } = await openBoundRegularFileWithSnapshot(filePath);
   try {
-    const initial = await assertFileBinding(filePath, handle);
     if (overflow === "reject" && initial.size > BigInt(maxBytes)) {
       throw new FileReadLimitError(initial.size, maxBytes);
     }
@@ -544,6 +543,18 @@ async function removeCreatedDirectories(created: readonly CreatedDirectory[]): P
 }
 
 export async function openBoundRegularFile(filePath: string): Promise<FileHandle> {
+  return (await openBoundRegularFileWithSnapshot(filePath)).handle;
+}
+
+/** 核对普通文件可读且路径绑定未变，仅执行一次 open + binding 校验并返回快照。 */
+export async function snapshotReadableRegularFile(filePath: string, signal?: AbortSignal): Promise<FileSnapshot> {
+  signal?.throwIfAborted();
+  const { handle, snapshot } = await openBoundRegularFileWithSnapshot(filePath);
+  await handle.close();
+  return snapshot;
+}
+
+async function openBoundRegularFileWithSnapshot(filePath: string): Promise<{ handle: FileHandle; snapshot: FileSnapshot }> {
   let handle: FileHandle;
   try {
     handle = await fs.open(filePath, constants.O_RDONLY | noFollowFlag() | nonBlockingReadFlag);
@@ -552,8 +563,8 @@ export async function openBoundRegularFile(filePath: string): Promise<FileHandle
     throw error;
   }
   try {
-    await assertFileBinding(filePath, handle);
-    return handle;
+    const snapshot = await assertFileBinding(filePath, handle);
+    return { handle, snapshot };
   } catch (error) {
     await handle.close();
     throw error;
@@ -561,8 +572,11 @@ export async function openBoundRegularFile(filePath: string): Promise<FileHandle
 }
 
 async function assertFileBinding(filePath: string, handle: FileHandle, requireSingleLink = false): Promise<FileSnapshot> {
-  const descriptorStat = await handle.stat({ bigint: true });
-  const pathStat = await fs.lstat(filePath, { bigint: true });
+  const [descriptorStat, pathStat, real] = await Promise.all([
+    handle.stat({ bigint: true }),
+    fs.lstat(filePath, { bigint: true }),
+    fs.realpath(filePath)
+  ]);
   if (
     !descriptorStat.isFile()
     || !pathStat.isFile()
@@ -570,7 +584,7 @@ async function assertFileBinding(filePath: string, handle: FileHandle, requireSi
     || descriptorStat.dev !== pathStat.dev
     || descriptorStat.ino !== pathStat.ino
     || (requireSingleLink && (descriptorStat.nlink !== 1n || pathStat.nlink !== 1n))
-    || await fs.realpath(filePath) !== path.resolve(filePath)
+    || real !== path.resolve(filePath)
   ) {
     throw new Error("File path changed during access.");
   }

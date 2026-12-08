@@ -244,6 +244,7 @@ export class RuntimeHostExecution {
           if (existing) return existing.commands;
           return (await this.registry.ensure(sessionId, await this.factoryOptionsForSession(sessionId))).commands;
         },
+      listResidentSessions: () => this.registry.list(),
       sessionExists: async (sessionId) => this.registry.get(sessionId) !== undefined
         || (await listSessionFiles(this.host.registration.persistenceRoot)).includes(`${sessionId}.jsonl`),
       canStartAutomationRun: () => !this.host.admission.isDraining(),
@@ -900,6 +901,10 @@ export class RuntimeHostExecution {
         });
       case "automation.create":
         return await this.host.executeAdmission(async () => commands.automationStore.create(readAutomationCreateInput(payload)), runtime);
+      case "automation.update": {
+        const { automationId: _ignored, ...input } = readAutomationCreateInput(payload);
+        return await this.host.executeControl(async () => commands.automationStore.update(requiredString(payload.automationId, "automationId"), input), runtime);
+      }
       case "automation.list":
         return commands.automationStore.list();
       case "automation.pause":

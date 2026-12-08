@@ -202,19 +202,26 @@ export const MessageTimeline = memo(function MessageTimeline({ sessionId, readOn
         quoteSelectionOwnerRef.current = undefined;
       }
     };
+    const updateQuoteSelectionOnScroll = (): void => {
+      if (!quoteSelectionOwnerRef.current) {
+        const selection = window.getSelection();
+        if (!selection || selection.isCollapsed) return;
+      }
+      updateQuoteSelection();
+    };
     const escape = (event: KeyboardEvent): void => { if (event.key === "Escape") dismissQuoteSelection(); };
     document.addEventListener("selectionchange", scheduleSelectionUpdate);
     document.addEventListener("pointerdown", closeOutside);
     document.addEventListener("keydown", escape);
-    window.addEventListener("scroll", updateQuoteSelection, true);
-    window.addEventListener("resize", updateQuoteSelection);
+    window.addEventListener("scroll", updateQuoteSelectionOnScroll, true);
+    window.addEventListener("resize", updateQuoteSelectionOnScroll);
     return () => {
       document.removeEventListener("selectionchange", scheduleSelectionUpdate);
       if (selectionTimer !== undefined) window.clearTimeout(selectionTimer);
       document.removeEventListener("pointerdown", closeOutside);
       document.removeEventListener("keydown", escape);
-      window.removeEventListener("scroll", updateQuoteSelection, true);
-      window.removeEventListener("resize", updateQuoteSelection);
+      window.removeEventListener("scroll", updateQuoteSelectionOnScroll, true);
+      window.removeEventListener("resize", updateQuoteSelectionOnScroll);
     };
   }, [captureQuoteSelection, dismissQuoteSelection, isDismissedQuoteSelection, projectId, sessionId, updateQuoteSelection]);
 
@@ -517,7 +524,10 @@ const Turn = memo(function Turn({
   const retryAction = turn.status === "failed" && canRetry ? retry : undefined;
   return (
     <section className={`timeline-turn is-${turn.status}`}>
-      {turn.user || turn.userAttachments?.length ? (
+      {/* 定时触发的提示词不是用户说的话，只留一行标记，悬停可看原文。 */}
+      {turn.automated ? (
+        <div className="automated-turn-label" title={turn.user}>定时触发{turn.timestamp ? ` · ${formatMessageClock(Date.parse(turn.timestamp))}` : ""}</div>
+      ) : turn.user || turn.userAttachments?.length ? (
         <UserMessage
           steering={turn.userSteering}
           content={turn.user}

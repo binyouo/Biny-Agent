@@ -5,7 +5,6 @@ import os from "node:os";
 import path from "node:path";
 import { IdentityStorage } from "../src/agent/context/identityStorage.js";
 import {
-  detectIdentitySecretWarning,
   identityDocumentFileNames,
   renderIdentityPrompt
 } from "../src/agent/context/identityFormat.js";
@@ -50,10 +49,6 @@ async function main(): Promise<void> {
     assert.match(systemPrompt, /NEVER call yourself "a program", "AI assistant"/u);
     assert.match(systemPrompt, /Never fabricate file contents/u);
     assert.doesNotMatch(systemPrompt, /<biny_soul source="builtin">/u);
-
-    assert.equal(detectIdentitySecretWarning("apiKey=sk-identity-secret-value"), "检测到疑似凭据字段。");
-    assert.equal(detectIdentitySecretWarning("token ghp_abcdefghijklmnopqrstuvwxyz123"), "检测到疑似访问凭据。");
-    assert.equal(detectIdentitySecretWarning("Just a normal preference."), undefined);
   } finally {
     await rm(root, { recursive: true, force: true });
   }

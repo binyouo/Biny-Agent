@@ -51,6 +51,12 @@ export function toWorkspaceRelative(workspaceRoot: string, absolutePath: string)
 
 function canonicalizePath(value: string): string {
   const absolute = path.resolve(value);
+  try {
+    return realpathSync.native(absolute);
+  } catch (error) {
+    if (!isMissingPathError(error)) throw error;
+  }
+  // 目标路径不存在或含悬空软链时回退逐段解析，保留原有报错语义与缺失后缀拼接行为。
   const parsed = path.parse(absolute);
   const segments = absolute.slice(parsed.root.length).split(path.sep).filter(Boolean);
   let current = parsed.root;

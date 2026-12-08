@@ -67,6 +67,7 @@ async function appModule() {
     useWorkspaceInspector: "() => ({})",
     useSessionTimeline: "() => []",
     collectSessionChanges: "() => []",
+    createInspectorSessionProjector: "() => () => ({ changes: [], tools: [], loadedSkills: [] })",
     DEFAULT_FILE_PANEL_WIDTH: "320", DEFAULT_SIDEBAR_WIDTH: "240"
   };
   try {
@@ -81,7 +82,7 @@ async function appModule() {
             if (args.path === "production-sidebar") return { path: sidebarEntry };
             const key = `${args.importer}:${args.path}`;
             if ((args.importer === entry && actual.has(args.path))
-              || (args.importer === sidebarEntry && ["./SessionDeleteButton.js", "../../../sidebarSizing.js"].includes(args.path)) || !imports.has(key)) return undefined;
+              || (args.importer === sidebarEntry && ["./SessionDeleteButton.js", "../../../sidebarSizing.js", "../listReflow.js"].includes(args.path)) || !imports.has(key)) return undefined;
             return { path: key, namespace: "fixture" };
           });
           builder.onLoad({ filter: /.*/, namespace: "fixture" }, args => ({

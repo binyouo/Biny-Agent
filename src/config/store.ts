@@ -1,3 +1,4 @@
+import { promises as fs } from "node:fs";
 import path from "node:path";
 import { CONFIG_FILE, applyProjectSettings, loadConfig, loadEffectiveProjectSettings, saveConfig, type ConfigPathOptions } from "./loader.js";
 import {
@@ -149,17 +150,49 @@ export class FileConfigStore implements AgentConfigStore {
     this.currentRevision += 1;
   }
 
-  load = (workspaceRoot = this.workspaceRoot): Promise<AgentConfig> => {
-    return this.transaction(() => this.loadUnlocked(workspaceRoot));
+  private async hasPendingCredentialJournal(): Promise<boolean> {
+    try {
+      await fs.lstat(this.journalPath);
+      return true;
+    } catch (error) {
+      return !(typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT");
+    }
+  }
+
+  load = async (workspaceRoot = this.workspaceRoot): Promise<AgentConfig> => {
+    // 常规只读跳过全局文件写锁；存在未恢复 journal 或明文凭据迁移需求时自动升级回锁内事务。
+    await this.writeTail;
+    if (await this.hasPendingCredentialJournal()) {
+      return await this.transaction(() => this.loadUnlocked(workspaceRoot));
+    }
+    // 首次运行时目录可能还不存在；加锁的事务会先建好目录，按原路径读取。
+    const document = await loadConfig(workspaceRoot, this.pathOptions).catch((error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      throw error;
+    });
+    if (!document || Object.values(document.providers).some(provider => Boolean(provider.apiKey || provider.oauth?.refreshToken))) {
+      return await this.transaction(() => this.loadUnlocked(workspaceRoot));
+    }
+    const revision = configDocumentRevision(document);
+    const config = await applyStoredCredentials(document, this.credentials);
+    // 无锁读取期间若有写入开始或已完成，文档与凭据可能来自不同版本；回到锁内重读，避免旧端点配新凭据。
+    const current = await loadConfig(workspaceRoot, this.pathOptions).catch(() => undefined);
+    if (await this.hasPendingCredentialJournal() || current === undefined || configDocumentRevision(current) !== revision) {
+      return await this.transaction(() => this.loadUnlocked(workspaceRoot));
+    }
+    return config;
   }
 
   save = (config: AgentConfig, workspaceRoot = this.workspaceRoot): Promise<void> => {
     return this.transaction(() => this.saveUnlocked(config, workspaceRoot));
   }
 
-  loadVersioned = async (workspaceRoot = this.workspaceRoot): Promise<VersionedConfigSnapshot> => {
-    const config = await this.load(workspaceRoot);
-    return { config, revision: configDocumentRevision(config) };
+  // 版本化快照用于读改写，和写入串行，读到的版本即调用开始时已提交的版本。
+  loadVersioned = (workspaceRoot = this.workspaceRoot): Promise<VersionedConfigSnapshot> => {
+    return this.transaction(async () => {
+      const config = await this.loadUnlocked(workspaceRoot);
+      return { config, revision: configDocumentRevision(config) };
+    });
   }
 
   saveVersioned = (config: AgentConfig, expectedRevision: string, workspaceRoot = this.workspaceRoot): Promise<VersionedConfigSnapshot> => {
