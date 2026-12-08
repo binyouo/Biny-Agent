@@ -4437,6 +4437,10 @@ export class AgentSession {
           && (model.providerAlias === undefined || model.providerAlias === configuredDefault.provider)) {
           matchingAlias = config.defaultModel;
           matchingPricing = configuredDefault.pricing;
+          // 别名未写价格时由 ModelRuntime 合并目录默认价格，快速路径不能把它丢掉。
+          if (matchingPricing === undefined) {
+            try { matchingPricing = new ModelRuntime(config).resolve(config.defaultModel).model.pricing; } catch {}
+          }
         }
       } else {
         let resolved: ReturnType<ModelRuntime["resolve"]> | undefined;
