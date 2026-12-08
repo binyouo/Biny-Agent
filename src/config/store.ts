@@ -173,19 +173,26 @@ export class FileConfigStore implements AgentConfigStore {
     if (!document || Object.values(document.providers).some(provider => Boolean(provider.apiKey || provider.oauth?.refreshToken))) {
       return await this.transaction(() => this.loadUnlocked(workspaceRoot));
     }
-    if (await this.hasPendingCredentialJournal()) {
+    const revision = configDocumentRevision(document);
+    const config = await applyStoredCredentials(document, this.credentials);
+    // 无锁读取期间若有写入开始或已完成，文档与凭据可能来自不同版本；回到锁内重读，避免旧端点配新凭据。
+    const current = await loadConfig(workspaceRoot, this.pathOptions).catch(() => undefined);
+    if (await this.hasPendingCredentialJournal() || current === undefined || configDocumentRevision(current) !== revision) {
       return await this.transaction(() => this.loadUnlocked(workspaceRoot));
     }
-    return await applyStoredCredentials(document, this.credentials);
+    return config;
   }
 
   save = (config: AgentConfig, workspaceRoot = this.workspaceRoot): Promise<void> => {
     return this.transaction(() => this.saveUnlocked(config, workspaceRoot));
   }
 
-  loadVersioned = async (workspaceRoot = this.workspaceRoot): Promise<VersionedConfigSnapshot> => {
-    const config = await this.load(workspaceRoot);
-    return { config, revision: configDocumentRevision(config) };
+  // 版本化快照用于读改写，和写入串行，读到的版本即调用开始时已提交的版本。
+  loadVersioned = (workspaceRoot = this.workspaceRoot): Promise<VersionedConfigSnapshot> => {
+    return this.transaction(async () => {
+      const config = await this.loadUnlocked(workspaceRoot);
+      return { config, revision: configDocumentRevision(config) };
+    });
   }
 
   saveVersioned = (config: AgentConfig, expectedRevision: string, workspaceRoot = this.workspaceRoot): Promise<VersionedConfigSnapshot> => {
