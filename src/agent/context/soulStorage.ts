@@ -5,6 +5,7 @@ import { unified } from "unified";
 import remarkParse from "remark-parse";
 import { globalConfigDir } from "../../config/paths.js";
 import { renderSoulPrompt, type SoulPromptSource } from "../builtinSoul.js";
+import { isAlreadyExists, isNotFound } from "../../utils/fs.js";
 
 const soulFileName = "SOUL.md";
 const lockDirectoryName = ".soul.lock";
@@ -239,12 +240,4 @@ async function readOptional(filePath: string): Promise<string | undefined> {
     if (isNotFound(error)) return undefined;
     throw error;
   }
-}
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
-}
-
-function isAlreadyExists(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "EEXIST";
 }

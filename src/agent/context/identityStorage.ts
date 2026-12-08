@@ -13,6 +13,7 @@ import {
   type IdentityDocument,
   type IdentityDocumentKind
 } from "./identityTypes.js";
+import { isAlreadyExists, isNotFound } from "../../utils/fs.js";
 
 const identityVersion = 1;
 const stateFileName = ".identity-state.json";
@@ -267,12 +268,4 @@ async function readOptional(filePath: string): Promise<string | undefined> {
     if (isNotFound(error)) return undefined;
     throw error;
   }
-}
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
-}
-
-function isAlreadyExists(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "EEXIST";
 }

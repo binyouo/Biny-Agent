@@ -7,6 +7,7 @@ import { gitInspectionEnvironment } from "../../tools/git/environment.js";
 import { listSessionCatalog, readSessionCatalogRecord } from "../../session/catalog.js";
 import { agentDir, listSessionFiles } from "../../session/store.js";
 import type { RuntimeHostFactoryOptions } from "./types.js";
+import { isNotFound } from "../../utils/fs.js";
 
 const execFileAsync = promisify(execFile);
 const registryVersion = 1 as const;
@@ -560,8 +561,4 @@ async function pathExists(target: string): Promise<boolean> {
     if (isNotFound(error)) return false;
     throw error;
   }
-}
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
 }

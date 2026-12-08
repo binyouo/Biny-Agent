@@ -35,6 +35,7 @@ import {
   type PreparedDesktopSettingsChat,
   type PreparedDesktopSettingsConfig
 } from "./DesktopAgentManager.js";
+import { isNotFound } from "../../../utils/fs.js";
 
 const journalVersion = 1 as const;
 const recoveryPayloadVersion = 1 as const;
@@ -1407,8 +1408,4 @@ function conflictFromError(error: unknown): DesktopSettingsConflict | undefined 
 
 function safeMessage(error: unknown): string {
   return error instanceof Error ? error.message : "未知错误";
-}
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
 }

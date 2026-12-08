@@ -8,6 +8,7 @@ import { collectProjectContext } from "../../project/ProjectContext.js";
 import { resolveWorkspaceDirectory, resolveWorkspacePath, toWorkspaceRelative } from "../../workspace/resolvePath.js";
 import { scanWorkspaceFiles } from "../../workspace/scanner.js";
 import type { LoadedInstruction, ProjectSnapshot, RecentWorkspaceActivity, RepoMapEntry, RepoMapRole, WorkspaceTurnData } from "./types.js";
+import { isNotFound } from "../../utils/fs.js";
 
 const instructionFileNames = ["AGENTS.override.md", "AGENTS.md"];
 const codeExtensions = new Set([".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".json", ".md"]);
@@ -503,8 +504,4 @@ function addUnique(values: string[], value: string, limit: number): void {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
 }

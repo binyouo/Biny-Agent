@@ -7,6 +7,7 @@ import { withGlobalConfigWriteLock } from "../../config/versioned.js";
 import { TravelStorage, travelHeartbeatPrompt } from "./travel.js";
 import { readDailyMemoryNote, readDailyMemorySection } from "../../activity/dailyNotes.js";
 import { hasReflectionDate, markReflectionDate, readReflectionDiary } from "./reflectionDates.js";
+import { isNotFound } from "../../utils/fs.js";
 export { isHeartbeatQuietOutput } from "./quietReply.js";
 
 export interface HeartbeatSchedule {
@@ -367,11 +368,6 @@ function defaultHeartbeatDocument(): string {
     ""
   ].join("\n");
 }
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
-}
-
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

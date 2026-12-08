@@ -15,6 +15,7 @@ import { globalConfigDir } from "../config/paths.js";
 import { createSkillId, createSkillRef, normalizeSkillName } from "./skillRef.js";
 import { builtinSkillRoot } from "./builtinSkills.js";
 import { isManagedSkillVersionPath } from "./skillVersions.js";
+import { isNotFound } from "../utils/fs.js";
 
 const maxMetadataBytes = 64 * 1024;
 const maxEditorBytes = 512 * 1024;
@@ -546,11 +547,6 @@ function firstDescriptionLine(content: string): string | undefined {
 function truncate(value: string, maxLength: number): string {
   return value.length <= maxLength ? value : `${value.slice(0, maxLength - 1)}…`;
 }
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
-}
-
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

@@ -12,6 +12,7 @@ import { loadConfig } from "../../config/loader.js";
 import { scanSkillCatalog } from "../../extensions/skillCatalog.js";
 import { diagnoseSkill } from "../../extensions/skillDiagnostics.js";
 import { createFileConfigStore } from "../../config/store.js";
+import { isNotFound } from "../../utils/fs.js";
 
 interface SkillOutputOptions {
   json?: boolean;
@@ -261,8 +262,4 @@ async function pathExists(filePath: string): Promise<boolean> {
     if (isNotFound(error)) return false;
     throw error;
   }
-}
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
 }

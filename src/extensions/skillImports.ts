@@ -5,6 +5,7 @@ import path from "node:path";
 import { globalConfigDir } from "../config/paths.js";
 import { withGlobalConfigWriteLock } from "../config/versioned.js";
 import { scanSkillCatalog, type SkillCatalogEngine, type SkillCatalogEntry, type SkillCatalogSnapshot } from "./skillCatalog.js";
+import { isAlreadyExists, isNotFound } from "../utils/fs.js";
 
 const maxImportedFileCount = 1_024;
 const maxImportedBytes = 32 * 1024 * 1024;
@@ -156,12 +157,4 @@ function assertSafeDirectoryName(value: string): void {
 
 function normalise(value: string): string {
   return value.trim().toLocaleLowerCase();
-}
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
-}
-
-function isAlreadyExists(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "EEXIST";
 }

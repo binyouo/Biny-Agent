@@ -6,6 +6,7 @@ import { configSchema, defaultConfig, type AgentConfig } from "./schema.js";
 import { assertTestStatePathIsolated, globalConfigDir } from "./paths.js";
 import { loadProjectSettings, type ProjectSettings } from "./projectSettings.js";
 import { trustedProjectSettings } from "./projectTrust.js";
+import { isAlreadyExists, isNotFound, isSymbolicLinkError, noFollowFlag } from "../utils/fs.js";
 
 export const CONFIG_FILE = "config.json";
 export const maxConfigFileBytes = 1024 * 1024;
@@ -309,27 +310,9 @@ async function removeBoundTemporaryConfig(
 function writeNewFlags(): number {
   return constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY | noFollowFlag();
 }
-
-function noFollowFlag(): number {
-  return typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0;
-}
-
 function unsafeConfigError(): Error {
   return new Error(`${CONFIG_FILE} must be a single-link regular file, not a symbolic link or hardlink.`);
 }
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
-}
-
-function isAlreadyExists(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "EEXIST";
-}
-
-function isSymbolicLinkError(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && (error.code === "ELOOP" || error.code === "EMLINK");
-}
-
 async function ensureConfigDirectory(root: string): Promise<void> {
   assertTestStatePathIsolated(root);
   try {

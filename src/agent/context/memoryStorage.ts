@@ -31,6 +31,7 @@ import {
   type MemorySleepRun,
   type MemoryWriteResult
 } from "./memoryTypes.js";
+import { isAlreadyExists, isNotFound } from "../../utils/fs.js";
 
 const memorySchemaVersion = 6;
 const sqliteBusyTimeoutMs = 5_000;
@@ -1389,12 +1390,4 @@ function safeOptionalTime(value: string | undefined): string | undefined {
 function sanitizeError(value: string | undefined): string | undefined {
   if (value === undefined || !value.trim()) return undefined;
   return redactSecrets(value).trim().slice(0, maxMaintenanceErrorChars) || undefined;
-}
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
-}
-
-function isAlreadyExists(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "EEXIST";
 }

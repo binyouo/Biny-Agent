@@ -5,6 +5,7 @@ import { clampSidebarWidth, DEFAULT_SIDEBAR_WIDTH } from "../../sidebarSizing.js
 import { clampStoredFilePanelWidth, DEFAULT_FILE_PANEL_WIDTH } from "../../filePanelSizing.js";
 import { DEFAULT_FONT_PREFERENCE, normalizeFontPreference } from "../../fontPreference.js";
 import type { DesktopActiveView, DesktopFontPreference, DesktopProject, DesktopQuickChatSettings, DesktopThemePreference } from "../../protocol.js";
+import { isNotFound } from "../../../utils/fs.js";
 
 export interface DesktopWindowBounds {
   x?: number;
@@ -424,8 +425,4 @@ function stringRecord(value: Record<string, unknown>): Record<string, string> {
 function validWindowBounds(value: unknown): value is DesktopWindowBounds {
   if (!isRecord(value)) return false;
   return typeof value.width === "number" && typeof value.height === "number";
-}
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
 }
