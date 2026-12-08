@@ -85,6 +85,8 @@ export interface InteractiveRuntimeHandle {
   submitPrompt(input: string, attachments?: AgentAttachment[], requestIds?: RuntimeRequestIds, promptContext?: string, capabilitySelection?: AgentCapabilitySelection, modelRoute?: "tool", fastMode?: boolean): SubmittedAgentRun;
   submitUserPrompt?(input: string, attachments?: AgentAttachment[], requestIds?: RuntimeRequestIds, promptContext?: string, capabilitySelection?: AgentCapabilitySelection, modelRoute?: "tool", fastMode?: boolean): SubmittedAgentRun;
   submitFollowupTurn?(requestIds: RuntimeRequestIds): SubmittedAgentRun;
+  /** 不带用户消息的回合：后台任务结论由任务通知在回合开始时注入。 */
+  submitTaskReportTurn?(requestIds: RuntimeRequestIds): SubmittedAgentRun;
   submitSupervisionTurn?(input: string, requestIds: RuntimeRequestIds, promptContext?: string): SubmittedAgentRun;
   steer(input: string, attachments?: AgentAttachment[], requestIds?: RuntimeRequestIds): Promise<QueuedAgentMessage>;
   enqueue(input: string, attachments?: AgentAttachment[], requestIds?: RuntimeRequestIds): Promise<QueuedAgentMessage>;
@@ -261,7 +263,8 @@ export class InteractiveAgentRuntime {
     modelRoute?: "tool",
     fastMode?: boolean
   ): SubmittedAgentRun {
-    const held = this.activeExecution ? [] : this.queuedMessages;
+    // 重试按原消息重放、编辑替换原消息正文，二者都不是新输入；队列留到它们结束后作为独立一轮投递。
+    const held = this.activeExecution || requestIds?.retryOfMessageId !== undefined ? [] : this.queuedMessages;
     if (!held.length) return this.submitPrompt(input, attachments, requestIds, promptContext, capabilitySelection, modelRoute, fastMode);
     this.queuedMessages = [];
     const merged = [...held.map((item) => item.input), input].filter((content) => content.trim()).join("\n\n");
@@ -280,6 +283,10 @@ export class InteractiveAgentRuntime {
 
   submitFollowupTurn(requestIds: RuntimeRequestIds): SubmittedAgentRun {
     return this.startRun("继续推进当前会话目标，按完整目标逐项核对当前事实与完成证据。", [], false, requestIds, undefined, undefined, undefined, true);
+  }
+
+  submitTaskReportTurn(requestIds: RuntimeRequestIds): SubmittedAgentRun {
+    return this.startRun("", [], false, requestIds, undefined, undefined, undefined, false, true);
   }
 
   submitSupervisionTurn(input: string, requestIds: RuntimeRequestIds, promptContext?: string): SubmittedAgentRun {
@@ -542,7 +549,8 @@ export class InteractiveAgentRuntime {
       replacementUserMessageId: requestIds?.replaceUserMessageId === undefined ? undefined : randomUUID(),
       supervision,
       planSupervision,
-      source: /^(?:automation:|graph:|plan-wake:|goal:)/u.test(requestIds?.continuationSource ?? "") ? "auto" : undefined
+      // 后台任务回报的回合没有用户消息，标成 auto 只用于按「用户不在场」执行。
+      source: /^(?:automation:|graph:|plan-wake:|goal:|task-report:)/u.test(requestIds?.continuationSource ?? "") ? "auto" : undefined
     };
     const controller = new AbortController();
     try {
@@ -1230,7 +1238,8 @@ export class InteractiveAgentRuntime {
         type: "message.user",
         messageId: run.messageId,
         content: run.input,
-        attachments: sessionAttachmentReferences(run.attachments)
+        attachments: sessionAttachmentReferences(run.attachments),
+        source: run.source
       });
     } else if (replacingUserMessage) {
       this.emit({

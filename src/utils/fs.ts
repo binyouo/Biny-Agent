@@ -1,9 +1,5 @@
-import { promises as fs } from "node:fs";
-import path from "node:path";
-
-export async function ensureDir(dirPath: string): Promise<void> {
-  await fs.mkdir(dirPath, { recursive: true });
-}
+/** 跨模块复用的小型 fs 辅助函数，不携带 agent 业务语义。 */
+import { constants, promises as fs } from "node:fs";
 
 export async function pathExists(filePath: string): Promise<boolean> {
   try {
@@ -14,7 +10,19 @@ export async function pathExists(filePath: string): Promise<boolean> {
   }
 }
 
-export async function writeJson(filePath: string, value: unknown): Promise<void> {
-  await ensureDir(path.dirname(filePath));
-  await fs.writeFile(filePath, `${JSON.stringify(value, null, 2)}\n`, "utf8");
+export function isNotFound(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
+}
+
+export function isAlreadyExists(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && error.code === "EEXIST";
+}
+
+export function isSymbolicLinkError(error: unknown): boolean {
+  return typeof error === "object" && error !== null && "code" in error && (error.code === "ELOOP" || error.code === "EMLINK");
+}
+
+/** 平台不支持 O_NOFOLLOW 时返回 0，调用方仍需自行检查符号链接。 */
+export function noFollowFlag(): number {
+  return typeof constants.O_NOFOLLOW === "number" ? constants.O_NOFOLLOW : 0;
 }

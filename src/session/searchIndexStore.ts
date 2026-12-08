@@ -160,7 +160,46 @@ export class SessionSearchStore {
   private async scanAll(signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted();
     const root = this.getAgentRoot();
-    for (const file of await listAllSessionFiles(root, signal)) {
+    const files = await listAllSessionFiles(root, signal);
+    if (!files.length) return;
+    // 先一次性读出已记录偏移快照，批量 stat 过滤掉未变化的会话文件，避免对每个未变文件逐个走 worker/SQLite 往返。
+    const stateBySource = new Map<string, IndexStateRow>();
+    const rows = this.open().prepare(
+      "SELECT source_path, byte_offset, source_dev, source_ino, source_size, source_mtime_ms FROM session_index_state"
+    ).all() as unknown as Array<IndexStateRow & { source_path?: unknown }>;
+    for (const row of rows) {
+      if (typeof row.source_path === "string") stateBySource.set(row.source_path, row);
+    }
+    const changed: string[] = [];
+    const batchSize = 16;
+    for (let offset = 0; offset < files.length;) {
+      signal?.throwIfAborted();
+      const batch = files.slice(offset, offset + batchSize);
+      offset += batch.length;
+      const checks = await Promise.all(batch.map(async (file) => {
+        const sourcePath = await canonicalSessionSearchSource(file);
+        const known = stateBySource.get(sourcePath);
+        if (!known) return true;
+        try {
+          const fileStat = await stat(sourcePath);
+          return !(
+            fileStat.size === Number(known.byte_offset)
+            && fileStat.dev === Number(known.source_dev)
+            && fileStat.ino === Number(known.source_ino)
+            && fileStat.size === Number(known.source_size)
+            && fileStat.mtimeMs === Number(known.source_mtime_ms)
+          );
+        } catch (error) {
+          signal?.throwIfAborted();
+          if (typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") return false;
+          throw error;
+        }
+      }));
+      for (const [index, needsIndex] of checks.entries()) {
+        if (needsIndex) changed.push(batch[index]!);
+      }
+    }
+    for (const file of changed) {
       signal?.throwIfAborted();
       await this.indexSessionFile(sessionIdFromFile(file), file, signal);
     }

@@ -3,7 +3,9 @@ import test from "node:test";
 import { RedactionStore } from "../src/privacy/store.js";
 import { createPrivacyFetch } from "../src/privacy/privacyFetch.js";
 import { recordMask, maskingOverview, maskingDetail, resetMaskRecordsForTest } from "../src/privacy/record.js";
-import { maskText, defaultRedactionSettings, placeholderTag, type RedactionSettings } from "../src/privacy/index.js";
+import { placeholderTag } from "../src/privacy/crypto.js";
+import { maskText } from "../src/privacy/engine.js";
+import { defaultRedactionSettings, type RedactionSettings } from "../src/privacy/settings.js";
 
 function on(): RedactionSettings {
   return { ...defaultRedactionSettings, enabled: true };

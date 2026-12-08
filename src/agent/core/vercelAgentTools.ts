@@ -5,27 +5,57 @@ import type { JSONSchema7 } from "@ai-sdk/provider";
 import { assistantSnapshot, type VercelLoopState } from "./vercelAgentLoop.js";
 import type { AgentToolResult } from "./types.js";
 import { errorMessage, isRecord } from "./vercelAgentUtils.js";
-import { normalizeToolParameters, openAiCompatibleToolParameters, validateJsonSchema } from "../../tools/schema.js";
+import { normalizeToolParameters, openAiCompatibleToolParameters, validateJsonSchema, type JsonObjectSchema } from "../../tools/schema.js";
 import { stableAgentTools } from "../../llm/promptCache.js";
+import type { AgentTool } from "./types.js";
+
+const toolSchemaWrapperCache = new WeakMap<AgentTool, {
+  parameters: unknown;
+  name: string;
+  standard?: { parameters: JsonObjectSchema; inputSchema: ReturnType<typeof jsonSchema> };
+  openAiCompatible?: { parameters: JsonObjectSchema; inputSchema: ReturnType<typeof jsonSchema> };
+}>();
+
+function cachedToolInputSchema(agentTool: AgentTool, openAiCompatible: boolean): { parameters: JsonObjectSchema; inputSchema: ReturnType<typeof jsonSchema> } {
+  let entry = toolSchemaWrapperCache.get(agentTool);
+  if (!entry || entry.parameters !== agentTool.parameters || entry.name !== agentTool.name) {
+    entry = { parameters: agentTool.parameters, name: agentTool.name };
+    toolSchemaWrapperCache.set(agentTool, entry);
+  }
+  const slot = openAiCompatible ? "openAiCompatible" : "standard";
+  const existing = entry[slot];
+  if (existing) return existing;
+  // AI SDK 的 schema 也属于 provider 出站边界；不能只在 prompt-cache 投影时修正。
+  // 这里提前校验，首轮失败会在任何 tool.started 之前变成带工具名和路径的本地错误。
+  const parameters = openAiCompatible
+    ? openAiCompatibleToolParameters(agentTool.name, agentTool.parameters)
+    : normalizeToolParameters(agentTool.name, agentTool.parameters);
+  const wrapped = {
+    parameters,
+    inputSchema: jsonSchema(parameters as unknown as JSONSchema7, {
+      // jsonSchema 本身只描述出站 schema；显式校验才能触发 SDK 的参数修复和拒绝路径。
+      validate: (value) => {
+        const validation = validateJsonSchema(parameters, value);
+        return validation.ok
+          ? { success: true, value }
+          : { success: false, error: new Error(`Invalid tool arguments for ${agentTool.name}: ${validation.errors.join("; ")}`) };
+      }
+    })
+  };
+  entry[slot] = wrapped;
+  return wrapped;
+}
 
 export function createVercelTools(state: VercelLoopState): ToolSet {
+  const openAiCompatible = state.model.provider === "openai-compatible";
   const entries = stableAgentTools(state.tools, state.promptProjectionCache).map((agentTool) => {
-    const parameters = state.model.provider === "openai-compatible"
-      ? openAiCompatibleToolParameters(agentTool.name, agentTool.parameters)
-      : normalizeToolParameters(agentTool.name, agentTool.parameters);
+    const { inputSchema } = cachedToolInputSchema(agentTool, openAiCompatible);
     return [
     agentTool.name,
     tool({
       description: agentTool.description,
       providerOptions: agentTool.anthropicDeferredDigest ? { anthropic: { deferLoading: true } } : undefined,
-      inputSchema: jsonSchema(parameters as unknown as JSONSchema7, {
-        validate: (value) => {
-          const validation = validateJsonSchema(parameters, value);
-          return validation.ok
-            ? { success: true, value }
-            : { success: false, error: new Error(`Invalid tool arguments for ${agentTool.name}: ${validation.errors.join("; ")}`) };
-        }
-      }),
+      inputSchema,
       execute: async (input: unknown, options: { toolCallId: string; abortSignal?: AbortSignal }) => {
         const execute = async (): Promise<AgentToolResult> => {
           const args = isRecord(input) ? input : {};

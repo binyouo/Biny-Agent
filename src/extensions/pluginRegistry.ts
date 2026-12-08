@@ -15,6 +15,7 @@ import {
   resolvePluginSettings,
   retainPluginSettings
 } from "./pluginSettings.js";
+import { isNotFound } from "../utils/fs.js";
 
 export const BINY_PLUGIN_REGISTRY_URL = "https://raw.githubusercontent.com/Thinkya1/Biny/main/plugins/registry.json";
 const githubApiBase = "https://api.github.com";
@@ -684,11 +685,6 @@ async function writeJsonAtomic(target: string, value: unknown): Promise<void> {
     await fs.rm(temporary, { force: true }).catch(() => undefined);
   }
 }
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
-}
-
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

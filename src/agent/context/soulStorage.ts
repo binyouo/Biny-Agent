@@ -1,10 +1,18 @@
 import { promises as fs } from "node:fs";
 import { createHash, randomUUID } from "node:crypto";
 import path from "node:path";
-import { unified } from "unified";
-import remarkParse from "remark-parse";
 import { globalConfigDir } from "../../config/paths.js";
 import { renderSoulPrompt, type SoulPromptSource } from "../builtinSoul.js";
+import { isAlreadyExists, isNotFound } from "../../utils/fs.js";
+
+type SoulMarkdownParser = { parse(content: string): { children: Array<{ type: string; depth?: number; value?: string; ordered?: boolean | null; position?: { start: { line: number }; end: { line: number } }; children?: Array<{ position?: { start: { line: number }; end: { line: number } } }> }> } };
+let soulMarkdownParserPromise: Promise<SoulMarkdownParser> | undefined;
+async function getSoulMarkdownParser(): Promise<SoulMarkdownParser> {
+  soulMarkdownParserPromise ??= Promise.all([import("unified"), import("remark-parse")]).then(
+    ([{ unified }, { default: remarkParse }]) => unified().use(remarkParse) as unknown as SoulMarkdownParser
+  );
+  return await soulMarkdownParserPromise;
+}
 
 const soulFileName = "SOUL.md";
 const lockDirectoryName = ".soul.lock";
@@ -24,10 +32,13 @@ export interface SoulSnapshot {
   path: string;
 }
 
+const emptySha256 = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
 export class SoulStorage {
   private readonly now: () => Date;
   private readonly root: string;
   private readonly filePath: string;
+  private cachedRead: { key: string; snapshot: SoulSnapshot } | undefined;
 
   constructor(options: SoulStorageOptions = {}) {
     this.now = options.now ?? (() => new Date());
@@ -48,13 +59,32 @@ export class SoulStorage {
   }
 
   async read(): Promise<SoulSnapshot> {
+    let statKey: string | undefined;
+    try {
+      const stat = await fs.stat(this.filePath);
+      statKey = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
+      if (this.cachedRead?.key === statKey) return { ...this.cachedRead.snapshot };
+    } catch (error) {
+      if (isNotFound(error)) {
+        this.cachedRead = undefined;
+        return {
+          content: "",
+          revision: emptySha256,
+          source: "builtin",
+          path: this.filePath
+        };
+      }
+      throw error;
+    }
     const userContent = normalizeSoulContent(await readOptional(this.filePath));
-    return {
+    const snapshot: SoulSnapshot = {
       content: userContent,
-      revision: createHash("sha256").update(userContent).digest("hex"),
+      revision: userContent ? createHash("sha256").update(userContent).digest("hex") : emptySha256,
       source: userContent ? "user" : "builtin",
       path: this.filePath
     };
+    if (statKey) this.cachedRead = { key: statKey, snapshot };
+    return { ...snapshot };
   }
 
   async promptText(): Promise<string | undefined> {
@@ -90,7 +120,7 @@ export class SoulStorage {
   async appendTrait(description: string): Promise<SoulSnapshot> {
     return await this.withLock(async () => {
       const current = normalizeSoulContent(await readOptional(this.filePath));
-      const next = appendTrait(current, description, this.now());
+      const next = await appendTrait(current, description, this.now());
       if (next !== current) await this.writeFile(this.filePath, validateSoulContent(next) + "\n");
       return await this.read();
     });
@@ -164,15 +194,13 @@ function normalizeTrait(description: string): string {
     .trim();
 }
 
-const soulMarkdownParser = unified().use(remarkParse);
-
-function soulTraitSection(content: string) {
+function soulTraitSection(parser: SoulMarkdownParser, content: string) {
   const lines = content.split("\n");
-  const blocks = soulMarkdownParser.parse(content).children;
+  const blocks = parser.parse(content).children;
   let start = -1;
   let end = lines.length;
   for (const block of blocks) {
-    if (block.type !== "heading" || block.depth > 2 || !block.position) continue;
+    if (block.type !== "heading" || (block.depth ?? 0) > 2 || !block.position) continue;
     const index = block.position.start.line - 1;
     if (start >= 0) { end = index; break; }
     if (lines[index]?.trim().toLowerCase() === "## evolved traits") start = index;
@@ -182,25 +210,26 @@ function soulTraitSection(content: string) {
   if (start >= 0) for (const block of blocks) {
     if (!block.position || block.position.start.line - 1 <= start || block.position.end.line - 1 >= end) continue;
     if (block.type === "list" && !block.ordered) {
-      for (const item of block.children) {
+      for (const item of block.children ?? []) {
         if (!item.position) continue;
         const index = item.position.start.line - 1;
         const description = traitDescription(lines[index] ?? "");
         if (description !== undefined) traits.push({ start: index, end: item.position.end.line, description });
       }
     } else if (block.type === "html" && block.position.start.line === block.position.end.line
-      && /^<!-- biny-soul-growth:\d{4}-\d{2}-\d{2} -->$/u.test(block.value.trim())) {
+      && /^<!-- biny-soul-growth:\d{4}-\d{2}-\d{2} -->$/u.test((block.value ?? "").trim())) {
       markers.push(block.position.start.line - 1);
     }
   }
   return { lines, start, end, traits, markers };
 }
 
-function appendTrait(content: string, description: string, now: Date): string {
+async function appendTrait(content: string, description: string, now: Date): Promise<string> {
+  const parser = await getSoulMarkdownParser();
   const trait = validateTrait(description);
-  let section = soulTraitSection(content);
+  let section = soulTraitSection(parser, content);
   if (section.start < 0) {
-    section = soulTraitSection(`${content}\n\n## Evolved Traits\n`);
+    section = soulTraitSection(parser, `${content}\n\n## Evolved Traits\n`);
     if (section.start < 0) throw new Error("Cannot append a Soul trait while Markdown hides the Evolved Traits section.");
   }
   const duplicate = section.traits.some((item) => item.description === trait);
@@ -216,7 +245,7 @@ function appendTrait(content: string, description: string, now: Date): string {
     body.splice(insertion, 0, ...separator, `- [${now.toISOString().slice(0, 10)}] ${trait}`);
   }
   const result = [...section.lines.slice(0, section.start + 1), ...body, ...section.lines.slice(section.end)].join("\n").trim();
-  if (!duplicate && !soulTraitSection(result).traits.some((item) => item.description === trait)) {
+  if (!duplicate && !soulTraitSection(parser, result).traits.some((item) => item.description === trait)) {
     throw new Error("Cannot append a Soul trait while Markdown hides the new list item.");
   }
   return result;
@@ -239,12 +268,4 @@ async function readOptional(filePath: string): Promise<string | undefined> {
     if (isNotFound(error)) return undefined;
     throw error;
   }
-}
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
-}
-
-function isAlreadyExists(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "EEXIST";
 }

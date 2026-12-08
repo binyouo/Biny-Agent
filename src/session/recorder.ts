@@ -126,6 +126,8 @@ export class SessionRecorder {
   private lastRuntimeEvent: RuntimeHighWater | undefined;
   private readonly pendingProjections: Array<{ append: number; input: Parameters<RuntimeEventSink["appendSessionEvent"]>[0] }> = [];
   private appendedEvents = 0;
+  private syncedThrough = 0;
+  private inFlightFlush: { target: number; promise: Promise<void> } | undefined;
   private readonly projectionFailures = new WeakMap<SessionEvent, unknown>();
 
   constructor(
@@ -196,10 +198,22 @@ export class SessionRecorder {
   }
 
   private projectDurable(throughAppend: number): void {
+    const batch: Array<Parameters<RuntimeEventSink["appendSessionEvent"]>[0]> = [];
     while (this.pendingProjections.length && this.pendingProjections[0]!.append <= throughAppend) {
-      const { input } = this.pendingProjections.shift()!;
+      batch.push(this.pendingProjections.shift()!.input);
+    }
+    if (!batch.length || !this.runtimeEventSink) return;
+    if (batch.length > 1 && this.runtimeEventSink.appendSessionEvents) {
       try {
-        this.runtimeEventSink?.appendSessionEvent(input);
+        this.runtimeEventSink.appendSessionEvents(batch);
+        return;
+      } catch {
+        // 批量失败时退回逐条投影，保留单条事件的精确错误归因。
+      }
+    }
+    for (const input of batch) {
+      try {
+        this.runtimeEventSink.appendSessionEvent(input);
       } catch (error) {
         this.projectionFailures.set(input.event as SessionEvent, error);
       }
@@ -531,20 +545,42 @@ export class SessionRecorder {
     }
     const stream = this.stream;
     const durableThrough = this.appendedEvents;
-    await new Promise<void>((resolve, reject) => {
-      stream.write("", (error?: Error | null) => {
-        if (error) reject(error);
-        else resolve();
+    if (durableThrough <= this.syncedThrough) {
+      if (this.streamError) throw this.streamError;
+      this.projectDurable(durableThrough);
+      return;
+    }
+    const existing = this.inFlightFlush;
+    if (existing && existing.target >= durableThrough) {
+      await existing.promise;
+      if (this.streamError) throw this.streamError;
+      this.projectDurable(durableThrough);
+      return;
+    }
+    const run = (async () => {
+      await new Promise<void>((resolve, reject) => {
+        stream.write("", (error?: Error | null) => {
+          if (error) reject(error);
+          else resolve();
+        });
       });
-    });
-    if (this.streamError) throw this.streamError;
-    const descriptor = (stream as WriteStream & { fd?: number | null }).fd;
-    if (typeof descriptor !== "number") return;
-    await new Promise<void>((resolve, reject) => {
-      fsync(descriptor, (error) => error ? reject(error) : resolve());
-    });
-    if (this.streamError) throw this.streamError;
-    this.projectDurable(durableThrough);
+      if (this.streamError) throw this.streamError;
+      const descriptor = (stream as WriteStream & { fd?: number | null }).fd;
+      if (typeof descriptor !== "number") return;
+      await new Promise<void>((resolve, reject) => {
+        fsync(descriptor, (error) => error ? reject(error) : resolve());
+      });
+      if (this.streamError) throw this.streamError;
+      if (durableThrough > this.syncedThrough) this.syncedThrough = durableThrough;
+      this.projectDurable(durableThrough);
+    })();
+    const tracked = { target: durableThrough, promise: run };
+    this.inFlightFlush = tracked;
+    try {
+      await run;
+    } finally {
+      if (this.inFlightFlush === tracked) this.inFlightFlush = undefined;
+    }
   }
 
   nextToolCallSequence(): number {

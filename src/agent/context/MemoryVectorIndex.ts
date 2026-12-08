@@ -5,7 +5,7 @@ import {
   statSync
 } from "node:fs";
 import path from "node:path";
-import { DatabaseSync } from "node:sqlite";
+import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { getLoadablePath } from "sqlite-vec";
 import { normalizeEmbedding } from "../../llm/embedding/vector.js";
 import { AGENT_DATABASE_FILE } from "../../config/paths.js";
@@ -51,6 +51,12 @@ export class MemoryVectorIndex {
   private readonly database: DatabaseSync;
   private readonly vectorExtensionAvailable: boolean;
   private closed = false;
+  private hasSchemaStmt: StatementSync | undefined;
+  private readMetadataStmt: StatementSync | undefined;
+  private readProjectionHeaderStmt: StatementSync | undefined;
+  private countStmt: StatementSync | undefined;
+  private isCurrentEntryStmt: StatementSync | undefined;
+  private searchStmt: StatementSync | undefined;
 
   static openReadOnly(memoryRoot: string): MemoryVectorIndex | undefined {
     const resolvedRoot = path.resolve(memoryRoot);
@@ -203,11 +209,14 @@ export class MemoryVectorIndex {
     if (!active || active.modelFingerprint !== options.modelFingerprint || active.dimensions !== query.length) return [];
     if (!this.vectorExtensionAvailable) return [];
     const normalizedQuery = normalizeEmbedding(query);
-    const rows = this.database.prepare(
+    const queryBytes = float32Bytes(normalizedQuery);
+    const entryIdsJson = options.entryIds ? JSON.stringify([...options.entryIds]) : null;
+    // for a different dimension. vec0 accepts raw little-endian Float32 BLOBs directly.
+    this.searchStmt ??= this.database.prepare(
       `SELECT memory_id, CASE
          WHEN (SELECT value FROM memory_metadata WHERE key = 'embedding_model') = ?
            AND length(embedding) = ?
-         THEN 1 - vec_distance_cosine(embedding, vec_f32(?))
+         THEN 1 - vec_distance_cosine(embedding, ?)
        END AS similarity
        FROM memory_embeddings
        WHERE similarity >= ?
@@ -215,13 +224,14 @@ export class MemoryVectorIndex {
          AND (? IS NULL OR memory_id IN (SELECT value FROM json_each(?)))
        ORDER BY similarity DESC, memory_id ASC
        LIMIT ?`
-    ).all(
+    );
+    const rows = this.searchStmt.all(
       options.modelFingerprint,
       active.dimensions * 4,
-      JSON.stringify([...normalizedQuery]),
+      queryBytes,
       minimumSimilarity,
-      options.entryIds ? JSON.stringify([...options.entryIds]) : null,
-      options.entryIds ? JSON.stringify([...options.entryIds]) : null,
+      entryIdsJson,
+      entryIdsJson,
       limit
     ) as unknown as Array<{ memory_id?: unknown; similarity?: unknown }>;
     return rows.flatMap((row) => {
@@ -258,19 +268,42 @@ export class MemoryVectorIndex {
 
   status(entryIds?: ReadonlySet<string>): MemoryVectorIndexStatus {
     this.assertOpen();
-    if (!this.hasSchema()) return {};
-    const model = this.readMetadata("embedding_model");
-    const dimensions = this.readDimensions();
-    const createdAt = this.readMetadata("embedding_created_at");
-    const completedAt = this.readMetadata("embedding_completed_at");
-    if (!model || !dimensions || !createdAt || !completedAt) return {};
+    const header = this.activeProjectionHeader();
+    if (!header) return {};
     const scope = entryIds === undefined ? null : JSON.stringify([...entryIds]);
+    this.countStmt ??= this.database.prepare(
+      `SELECT COUNT(*) AS count FROM memory_embeddings WHERE memory_id IN (${currentVectorIds})
+        AND (? IS NULL OR memory_id IN (SELECT value FROM json_each(?)))`
+    );
     const vectorCount = nonNegativeInteger(
-      (this.database.prepare(`SELECT COUNT(*) AS count FROM memory_embeddings WHERE memory_id IN (${currentVectorIds})
-        AND (? IS NULL OR memory_id IN (SELECT value FROM json_each(?)))`).get(scope, scope) as { count?: unknown } | undefined)?.count,
+      (this.countStmt.get(scope, scope) as { count?: unknown } | undefined)?.count,
       "vector count"
     );
-    return { active: { modelFingerprint: model, dimensions, vectorCount, createdAt, completedAt } };
+    return { active: { ...header, vectorCount } };
+  }
+
+  private activeProjectionHeader(): { modelFingerprint: string; dimensions: number; createdAt: string; completedAt: string } | undefined {
+    if (!this.hasSchema()) return undefined;
+    this.readProjectionHeaderStmt ??= this.database.prepare(
+      "SELECT key, value FROM memory_metadata WHERE key IN ('embedding_model', 'embedding_dimensions', 'embedding_created_at', 'embedding_completed_at')"
+    );
+    const rows = this.readProjectionHeaderStmt.all() as Array<{ key?: unknown; value?: unknown }>;
+    let model: string | undefined;
+    let storedDimensions: number | undefined;
+    let createdAt: string | undefined;
+    let completedAt: string | undefined;
+    for (const row of rows) {
+      if (typeof row.value !== "string" || !row.value) continue;
+      if (row.key === "embedding_model") model = row.value;
+      else if (row.key === "embedding_dimensions") {
+        const parsed = Number(row.value);
+        if (Number.isSafeInteger(parsed) && parsed > 0) storedDimensions = parsed;
+      } else if (row.key === "embedding_created_at") createdAt = row.value;
+      else if (row.key === "embedding_completed_at") completedAt = row.value;
+    }
+    const dimensions = storedDimensions ?? this.readDimensions();
+    if (!model || !dimensions || !createdAt || !completedAt) return undefined;
+    return { modelFingerprint: model, dimensions, createdAt, completedAt };
   }
 
   close(): void {
@@ -305,7 +338,11 @@ export class MemoryVectorIndex {
     validateDimensions(dimensions);
     const current = this.readDimensions();
     if (this.hasSchema() && current === dimensions) return;
-    if (this.hasSchema()) this.database.exec("DROP TABLE IF EXISTS memory_embeddings");
+    if (this.hasSchema()) {
+      this.database.exec("DROP TABLE IF EXISTS memory_embeddings");
+      this.searchStmt = undefined;
+      this.countStmt = undefined;
+    }
     this.database.exec(`CREATE VIRTUAL TABLE memory_embeddings USING vec0(memory_id TEXT PRIMARY KEY, embedding FLOAT[${String(dimensions)}])`);
     this.writeMetadata({ embedding_dimensions: String(dimensions) });
   }
@@ -314,13 +351,14 @@ export class MemoryVectorIndex {
     const insert = this.database.prepare("INSERT INTO memory_embeddings (memory_id, embedding) VALUES (?, ?)");
     const version = this.database.prepare("INSERT INTO memory_embedding_versions (memory_id, revision) VALUES (?, ?) ON CONFLICT(memory_id) DO UPDATE SET revision = excluded.revision");
     for (const input of inputs) {
-      insert.run(input.entryId, JSON.stringify([...input.embedding]));
+      insert.run(input.entryId, float32Bytes(input.embedding));
       version.run(input.entryId, input.revision);
     }
   }
 
   private isCurrentEntry(input: PreparedVectorInput): boolean {
-    const current = this.database.prepare("SELECT revision FROM memories WHERE id = ?").get(input.entryId);
+    this.isCurrentEntryStmt ??= this.database.prepare("SELECT revision FROM memories WHERE id = ?");
+    const current = this.isCurrentEntryStmt.get(input.entryId);
     return current?.revision === input.revision;
   }
 
@@ -332,7 +370,8 @@ export class MemoryVectorIndex {
   }
 
   private readMetadata(key: string): string | undefined {
-    const row = this.database.prepare("SELECT value FROM memory_metadata WHERE key = ?").get(key) as { value?: unknown } | undefined;
+    this.readMetadataStmt ??= this.database.prepare("SELECT value FROM memory_metadata WHERE key = ?");
+    const row = this.readMetadataStmt.get(key) as { value?: unknown } | undefined;
     return typeof row?.value === "string" && row.value ? row.value : undefined;
   }
 
@@ -347,9 +386,10 @@ export class MemoryVectorIndex {
   }
 
   private hasSchema(): boolean {
-    return this.database.prepare(
+    this.hasSchemaStmt ??= this.database.prepare(
       "SELECT COUNT(*) AS count FROM sqlite_master WHERE type = 'table' AND name IN ('memory_embeddings', 'memory_embedding_versions', 'memories')"
-    ).get()?.count === 3;
+    );
+    return this.hasSchemaStmt.get()?.count === 3;
   }
 
   private transaction<T>(execute: () => T): T {
@@ -375,6 +415,10 @@ interface PreparedVectorInput {
   entryId: string;
   revision: number;
   embedding: Float32Array;
+}
+
+function float32Bytes(vector: Float32Array): Uint8Array {
+  return new Uint8Array(vector.buffer, vector.byteOffset, vector.byteLength);
 }
 
 function prepareInputs(inputs: readonly MemoryVectorInput[], dimensions: number): PreparedVectorInput[] {

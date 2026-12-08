@@ -4,7 +4,7 @@ import { scanWorkspaceFiles } from "../../workspace/scanner.js";
 import { resolveWorkspaceDirectory, resolveWorkspacePath, toWorkspaceRelative } from "../../workspace/resolvePath.js";
 import { ToolAccesses } from "../access.js";
 import { hashlineAnchor } from "../file/hashline.js";
-import { readBoundedUtf8File, sameFileSnapshot, visitBoundUtf8Lines, type FileSnapshot } from "../file/safeFileIo.js";
+import { sameFileSnapshot, snapshotReadableRegularFile, visitBoundUtf8Lines, type FileSnapshot } from "../file/safeFileIo.js";
 import type { Tool, ToolContext } from "../types.js";
 import { searchRipgrepFiles, maxSearchQueryBytes, RipgrepError, type RipgrepMatch } from "./ripgrep.js";
 
@@ -131,23 +131,36 @@ export function createSearchFilesTool(context: ToolContext): Tool<SearchFilesArg
           let stopSearch = false;
 
           const eligible = candidates.slice(0, maxScannedFiles);
+          const maxBatchFiles = process.platform === "win32" ? 64 : 512;
+          const maxBatchPathBytes = process.platform === "win32" ? 16_384 : 65_536;
+          const snapshotConcurrency = 24;
           for (let batchStart = 0; batchStart < eligible.length && !stopSearch;) {
-            const snapshots = new Map<string, FileSnapshot>();
             const batch: string[] = [];
             let pathBytes = 0;
-            while (batchStart < eligible.length && batch.length < 64 && pathBytes < 16_384) {
+            while (batchStart < eligible.length && batch.length < maxBatchFiles && pathBytes < maxBatchPathBytes) {
               const file = eligible[batchStart++]!;
               pathBytes += Buffer.byteLength(file);
               batch.push(file);
-              try {
-                snapshots.set(file, (await readBoundedUtf8File(resolveWorkspacePath(context.workspaceRoot, file, context.ignore), 0, "truncate", signal)).snapshot);
-              } catch {
-                signal?.throwIfAborted();
-              }
             }
-            const nativeMatches = snapshots.size ? await searchRipgrepFiles({
+            const snapshots = new Map<string, FileSnapshot>();
+            let cursor = 0;
+            const workers = Array.from({ length: Math.min(snapshotConcurrency, batch.length) }, async () => {
+              while (cursor < batch.length) {
+                const file = batch[cursor++]!;
+                try {
+                  const resolved = resolveWorkspacePath(context.workspaceRoot, file, context.ignore);
+                  const snapshot = await snapshotReadableRegularFile(resolved, signal);
+                  snapshots.set(file, snapshot);
+                } catch {
+                  signal?.throwIfAborted();
+                }
+              }
+            });
+            await Promise.all(workers);
+            const orderedBatchFiles = batch.filter((file) => snapshots.has(file));
+            const nativeMatches = orderedBatchFiles.length ? await searchRipgrepFiles({
               query: args.query, mode, caseSensitive, workspaceRoot: context.workspaceRoot,
-              files: [...snapshots.keys()], maxMatches: offset + limit - matchedLines + 1, signal
+              files: orderedBatchFiles, maxMatches: offset + limit - matchedLines + 1, signal
             }) : new Map<string, RipgrepMatch[]>();
             for (const file of batch) {
               signal?.throwIfAborted();

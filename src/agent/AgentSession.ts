@@ -73,6 +73,7 @@ import {
 } from "./toolExecutionCoordinator.js";
 import {
   appendExternalTurnContext,
+  appendHostTurnRules,
   appendLocalReferenceContext,
   buildPromptBundle,
   type PromptBundle,
@@ -155,6 +156,8 @@ import { archiveToolResult } from "../session/toolResultArchive.js";
 import { TodoStore } from "../session/todoStore.js";
 import type { SessionGoalExpectation, SessionGoalStore } from "../runtime/SessionGoalStore.js";
 import { recordSessionGoalRequestUsage } from "../runtime/sessionGoalUsage.js";
+import { readPersonalMainPointer } from "../runtime/personalHeartbeat.js";
+import { personalMainPrompt, personalToolGate, personalUnattendedRules, readPersonalRunSettings } from "../runtime/personalPolicy.js";
 import { freshRecipeSuggestions, RecipeStateStore } from "../session/recipes.js";
 import { resolveRunBudget, type RunBudget } from "./runBudget.js";
 import { undeliveredMessageNotices } from "../session/queuedMessages.js";
@@ -174,8 +177,7 @@ import {
 import type {
   MemoryEntry,
   MemorySearchOptions,
-  MemorySearchResult,
-  MemorySimilarityScan
+  MemorySearchResult
 } from "./context/memoryTypes.js";
 import { resolvedCapabilitySelectionSchema, capabilitySelectionValueSchema, resolveCapabilityNames, completeToolSelection, type AgentCapabilitySelection } from "./capabilitySelection.js";
 import { getToolExposure, isToolModelVisibleInMode } from "../tools/exposure.js";
@@ -211,6 +213,8 @@ export interface AgentSessionOptions {
   skillPrompt?: string | ((selection?: AgentCapabilitySelection["skills"], runId?: string) => string | undefined | Promise<string | undefined>);
   skillNames?: (selection?: AgentCapabilitySelection["skills"], runId?: string) => string[];
   subagentPrompt?: string;
+  /** 工作区本身的说明，例如远程项目的主机与目录。 */
+  workspacePrompt?: string;
   skillPaths?: string[] | ((selection?: AgentCapabilitySelection["skills"], runId?: string) => string[]);
   selectCapabilities?: (input: CapabilityPreselectionInput, runId?: string) => Promise<AgentCapabilitySelection>;
   prepareToolDiscovery?: AgentRuntimeContext["prepareToolDiscovery"];
@@ -360,6 +364,9 @@ export class AgentSession {
   private readonly soulStorage: SoulStorage;
   private readonly emotionStorage: EmotionStorage;
   private readonly fatigueService: FatigueService;
+  private readonly parentSessionCache = new Map<string, { hasParent: false } | { hasParent: true; parentSessionId: string; branchPoint?: unknown }>();
+  private readonly recordedTerminals = new Map<string, Extract<SessionEvent, { type: "turn_status" }>>();
+  private readonly freshlyStartedRunIds = new Set<string>();
   private readonly activityContextAbort = new AbortController();
   private readonly pendingActivityContextTasks = new Set<Promise<unknown>>();
   private activityContextClose: Promise<void> | undefined;
@@ -551,6 +558,7 @@ export class AgentSession {
         return currentSummaryModel();
       }
     };
+    const configurationIdentityCache = new WeakMap<AgentConfig, string>();
     const contextCompactionOptions: ContextCompactionOptions = {
         ...options.config.context.compaction,
         canRequestSummary: () => this.activeOperation !== "agent turn" || !this.sessionGoalBudgetStopped(),
@@ -559,9 +567,13 @@ export class AgentSession {
         resolveSummaryBudget: (model) => summaryBudgets.get(model),
         configurationIdentity: () => {
           const config = this.manualCompactionConfig ?? this.activeConfig;
-          return createHash("sha256").update(JSON.stringify([
+          const cached = configurationIdentityCache.get(config);
+          if (cached !== undefined) return cached;
+          const computed = createHash("sha256").update(JSON.stringify([
             config.providers, config.models, config.thinking, config.chat.maxOutputTokens
           ])).digest("hex");
+          configurationIdentityCache.set(config, computed);
+          return computed;
         },
         onFailure: async () => {
           await this.recorder.recordAndFlush({ type: "assistant_message", content: "", contextState: this.checkpointPersistenceError ? undefined : this.contextMemory.snapshot() });
@@ -612,6 +624,7 @@ export class AgentSession {
     await this.options.todoStore?.refresh();
     const sections = [
       selectedSkillPrompt?.trim(),
+      this.options.workspacePrompt?.trim(),
       this.options.subagentPrompt?.trim(),
       this.options.mcpPrompt?.().trim()
     ].filter(Boolean);
@@ -632,7 +645,7 @@ export class AgentSession {
 
   private async recordLoadedSkills(messageId: string | undefined, skills: string[], clearWhenEmpty = false): Promise<void> {
     if (!messageId || (!skills.length && !clearWhenEmpty)) return;
-    await this.recorder.recordAndFlush({ type: "message_metadata", messageId, metadata: { loadedSkills: [...skills] } });
+    this.recorder.record({ type: "message_metadata", messageId, metadata: { loadedSkills: [...skills] } });
   }
 
   private async dailyNotesPrompt(now = new Date()): Promise<string | undefined> {
@@ -688,9 +701,17 @@ export class AgentSession {
 
   private async parentThreadPrompt(): Promise<string | undefined> {
     try {
-      const current = await readSessionCatalogRecord(this.persistenceRoot(), this.recorder.sessionId);
-      const parentSessionId = current?.parentSessionId;
-      if (!parentSessionId) return undefined;
+      const sessionId = this.recorder.sessionId;
+      let cached = this.parentSessionCache.get(sessionId);
+      if (!cached) {
+        const current = await readSessionCatalogRecord(this.persistenceRoot(), sessionId);
+        cached = current?.parentSessionId
+          ? { hasParent: true, parentSessionId: current.parentSessionId, branchPoint: current.branchPoint }
+          : { hasParent: false };
+        this.parentSessionCache.set(sessionId, cached);
+      }
+      if (!cached.hasParent) return undefined;
+      const parentSessionId = cached.parentSessionId;
       const [parent, summary] = await Promise.all([
         readSessionCatalogRecord(this.persistenceRoot(), parentSessionId),
         readSessionSummary(this.persistenceRoot(), parentSessionId)
@@ -699,7 +720,7 @@ export class AgentSession {
         "PARENT THREAD — This conversation was forked from an earlier Biny session.",
         `Parent session: ${parentSessionId}`,
         parent?.title ? `Parent title: ${parent.title}` : undefined,
-        current.branchPoint ? `Fork point: ${JSON.stringify(current.branchPoint)}` : undefined,
+        cached.branchPoint ? `Fork point: ${JSON.stringify(cached.branchPoint)}` : undefined,
         summary?.firstUserMessage ? `Parent first request: ${summary.firstUserMessage.slice(0, 1_200)}` : undefined,
         summary?.lastAssistantMessage ? `Parent latest verified reply: ${summary.lastAssistantMessage.slice(0, 1_200)}` : undefined,
         "The active fork history, current user request, and verified tool results take precedence over this summary."
@@ -708,6 +729,12 @@ export class AgentSession {
     } catch {
       return undefined;
     }
+  }
+
+  /** 只有个人助手主对话带角色说明；主对话指针只存在于个人助手工作区。读取失败按普通会话处理。 */
+  private async personalAssistantPrompt(): Promise<string | undefined> {
+    const main = await readPersonalMainPointer(this.persistenceRoot()).catch(() => undefined);
+    return main === this.recorder.sessionId ? personalMainPrompt() : undefined;
   }
 
   private async baseSystemPrompt(
@@ -725,6 +752,7 @@ export class AgentSession {
       readSecurityPolicy(),
       this.soulStorage.read(),
       this.parentThreadPrompt(),
+      this.personalAssistantPrompt(),
       this.currentEmotionPrompt(promptNow),
       this.dailyNotesPrompt(promptNow),
       this.activityContextPrompt(input, promptNow, signal)
@@ -733,7 +761,7 @@ export class AgentSession {
     if (selectionResult.status === "rejected") throw selectionResult.reason;
     if (contextResult.status === "rejected") throw contextResult.reason;
     const selection = selectionResult.value;
-    const [identityPrompt, securityPrompt, soulSnapshot, parentThreadPrompt, emotionPrompt, dailyNotesPrompt, activityContextPrompt] = contextResult.value;
+    const [identityPrompt, securityPrompt, soulSnapshot, parentThreadPrompt, personalAssistantPrompt, emotionPrompt, dailyNotesPrompt, activityContextPrompt] = contextResult.value;
     signal?.throwIfAborted();
     const soulPrompt = soulSnapshot.source === "user"
       ? renderSoulPrompt(soulSnapshot.content, soulSnapshot.source, soulSnapshot.path)
@@ -749,6 +777,7 @@ export class AgentSession {
       setupUserPath: this.activeConfig.context.identity.enabled && this.activeConfig.context.identity.userEnabled && !identityPrompt
         ? path.join(this.identityStorage.directory, "USER.md") : undefined,
       parentThreadPrompt,
+      personalAssistantPrompt,
       emotionPrompt,
       soulSource: soulSnapshot.source,
       dailyNotesPrompt,
@@ -759,6 +788,7 @@ export class AgentSession {
       cwd: this.options.workspaceRoot
     });
     bundle.loadedSkills = extensions.loadedSkills;
+    if (!input.includes("@[") || !input.includes("(biny://")) return bundle;
     const projectId = localReferenceProjectId(this.options.workspaceRoot);
     const service = new LocalReferenceService({ projects: [{ id: projectId, path: this.options.workspaceRoot, name: this.options.workspaceRoot }] });
     return appendLocalReferenceContext(bundle, await localReferenceContext(input, service, projectId));
@@ -823,7 +853,7 @@ export class AgentSession {
       }
     }
     if (!this.options.selectCapabilities) {
-      if (options.messageId) await this.recorder.recordAndFlush({ type: "message_metadata", messageId: options.messageId, metadata: {
+      if (options.messageId) this.recorder.record({ type: "message_metadata", messageId: options.messageId, metadata: {
         capabilitySelection: options.selection ?? { tools: toolAccessSelection, skills: this.activeConfig.chat.defaultSkillSelection },
         toolAccessSelection,
         automaticToolSelection: toolAccessSelection === "auto"
@@ -853,7 +883,7 @@ export class AgentSession {
       selectionController.signal.throwIfAborted();
       recordPerfPhase("turn.capabilities", startedAt, { runId: this.recorder.runtimeContextSnapshot()?.runId }, this.options.workspaceRoot);
       if (options.messageId) {
-        await this.recorder.recordAndFlush({ type: "message_metadata", messageId: options.messageId, metadata: {
+        this.recorder.record({ type: "message_metadata", messageId: options.messageId, metadata: {
           capabilitySelection: selected,
           toolAccessSelection: selected.tools === "none" ? "none" : toolAccessSelection,
           automaticToolSelection: (options.selection?.tools ?? this.activeConfig.chat.defaultToolSelection) === "auto",
@@ -1224,10 +1254,6 @@ export class AgentSession {
     return this.localMemory;
   }
 
-  getSessionSearchIndex(): SessionSearchIndex {
-    return this.sessionSearchIndex;
-  }
-
   async flushSessionSearchIndex(signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted();
     await this.sessionSearchIndex.indexSessionFile(this.recorder.sessionId, this.recorder.filePath, signal);
@@ -1255,10 +1281,6 @@ export class AgentSession {
 
   async getEmbeddingRuntime(): Promise<EmbeddingModelRuntime | undefined> {
     return this.memoryEmbeddingService.embeddingRuntime();
-  }
-
-  getIdentityStorage(): IdentityStorage {
-    return this.identityStorage;
   }
 
   getFatigue(): number {
@@ -1313,12 +1335,6 @@ export class AgentSession {
     return await this.memoryEmbeddingService.status();
   }
 
-  storedMemoryEmbeddingModel(): string | null {
-    const index = MemoryVectorIndex.openReadOnly(globalAgentDir());
-    try { return index?.storedModelId() ?? null; }
-    finally { index?.close(); }
-  }
-
   async downloadMemoryEmbeddingModel(model: LocalEmbeddingModelId, signal?: AbortSignal): Promise<void> {
     await this.refreshMemoryConfig();
     signal?.throwIfAborted();
@@ -1347,15 +1363,6 @@ export class AgentSession {
   async indexMemoryEntry(entry: MemoryEntry): Promise<void> {
     await this.refreshMemoryConfig().catch(() => undefined);
     await this.memoryEmbeddingService.indexEntry(entry);
-  }
-
-  async findMemorySimilarityPairs(
-    entries: readonly MemoryEntry[],
-    minimumSimilarity: number,
-    signal?: AbortSignal
-  ): Promise<MemorySimilarityScan> {
-    await this.refreshMemoryConfig().catch(() => undefined);
-    return await this.memoryEmbeddingService.findSimilarPairs(entries, minimumSimilarity, signal);
   }
 
   async removeMemoryEmbeddingEntries(entryIds: readonly string[]): Promise<void> {
@@ -2039,7 +2046,9 @@ export class AgentSession {
         messageId: runOptions.messageId, auditOnly: true, metadata: { turnTrigger: "resume_interrupted_task" } }));
       runOptions.emptyTurnAuditRecorded = true;
     }
+    let rootFatiguePromise: Promise<void> | undefined;
     if (!continuing && !admitted) {
+      if (!runOptions.retryOrigin) this.freshlyStartedRunIds.add(runtimeRunId);
       if (runOptions.retryOrigin) {
         await this.recorder.flush();
         const events = await readSessionEvents(this.recorder.filePath);
@@ -2054,6 +2063,8 @@ export class AgentSession {
         assertRetryWindow(events, runOptions.retryOrigin, runOptions.retryWindow);
       }
       recordUserMessage();
+      // 疲劳记录与首条消息落盘互不依赖，并发执行避免串行累加耗时。
+      rootFatiguePromise = recordRootFatigue();
       try {
         if (runOptions.emptyTurn && !runOptions.emptyTurnAuditRecorded) {
           await this.recorder.recordAndFlush({
@@ -2069,6 +2080,7 @@ export class AgentSession {
           undefined, undefined, runOptions.previousTerminals, this.recorder.runtimeHighWater(), runtimeTurnId, runOptions.retryOrigin, runOptions.retryWindow);
         if (runOptions.retryOrigin) this.retryScopedView = true;
       } catch (error) {
+        await rootFatiguePromise;
         const message = `初始检查点持久化失败：${errorMessage(error)}`;
         const outcome = failedTurn(message, 0, "provider_error");
         this.recordError(message);
@@ -2084,7 +2096,7 @@ export class AgentSession {
     } else if (ordinaryRootMessage) {
       this.emotionAnalysisScheduler.cancel();
     }
-    await recordRootFatigue();
+    await (rootFatiguePromise ?? recordRootFatigue());
     if (abortSignal.aborted) {
       recordUserMessage();
       const outcome = cancelledTurn("Current turn cancelled before execution.", completedStepsBeforeRun, turnCancellationReason(abortSignal));
@@ -2248,8 +2260,12 @@ export class AgentSession {
       }
       const systemPromptPerfStartedAt = perfNow();
       const basePrompt = this.baseSystemPrompt(input, turnPersonalization, selection, abortSignal, runtimeRunId)
-        .then((prompt) => {
+        .then(async (prompt) => {
           recordPerfPhase("turn.baseSystemPrompt", systemPromptPerfStartedAt, { runId: runtimeRunId }, this.options.workspaceRoot);
+          if (runOptions.source === "auto") {
+            const personal = await readPersonalRunSettings(this.persistenceRoot()).catch(() => undefined);
+            if (personal) prompt = appendHostTurnRules(prompt, personalUnattendedRules(personal));
+          }
           return appendExternalTurnContext(prompt, runOptions.promptContext);
         });
       const prepareTurnPerfStartedAt = perfNow();
@@ -2740,7 +2756,7 @@ export class AgentSession {
       const snapshot = prompt ? emotionSnapshotFromPrompt(prompt) : undefined;
       if (message?.role === "user" && snapshot) message.emotionSnapshot = snapshot;
       if (!messageId || !snapshot || savedEmotionSnapshots.get(messageId) === snapshot) return;
-      await this.recorder.recordAndFlush({ type: "message_metadata", messageId, metadata: { emotionSnapshot: snapshot } });
+      this.recorder.record({ type: "message_metadata", messageId, metadata: { emotionSnapshot: snapshot } });
       savedEmotionSnapshots.set(messageId, snapshot);
     };
     let loopContext: AgentContext;
@@ -2985,7 +3001,10 @@ export class AgentSession {
               toolDiscoveryFailure = toolResult.details;
             }
           }
-          await this.recorder.flush();
+          // 非重试的最终回复步骤立即进入 recordTurnOutcome 统一落盘，避免相隔不足 1ms 连续两次 fsync。
+          if (!finalMessage || toolResults.length > 0 || runOptions.retryOrigin) {
+            await this.recorder.flush();
+          }
           if (runOptions.emotionAnalysis !== false && args.selectionMessageId && stepAssistantContent.trim()
             && !(runOptions.retryOrigin && finalMessage)) {
             this.emotionAnalysisScheduler.schedule(this.recorder.sessionId, args.selectionMessageId);
@@ -3402,12 +3421,12 @@ export class AgentSession {
             await memoryRecorder.flush();
           };
           const memoryTask = (async () => {
-            const memoryEvents = await readSessionEvents(memoryRecorder.filePath);
-            if (memoryMessageId && sessionMessageMetadata(memoryEvents, memoryMessageId).memoryExtracted) return;
             if (!contributeMemories) {
               await markMemoryHandled({ created: [], deleted: [] });
               return;
             }
+            const memoryEvents = await readSessionEvents(memoryRecorder.filePath);
+            if (memoryMessageId && sessionMessageMetadata(memoryEvents, memoryMessageId).memoryExtracted) return;
             const extractionMessages = recentMemoryConversation(finalMessages);
             const originAnchors = extractionMessages
               .flatMap((message) => {
@@ -3524,6 +3543,9 @@ export class AgentSession {
 
   async resume(session: string | undefined): Promise<ResumedAgentSession> {
     const release = this.beginOperation("session resume");
+    this.parentSessionCache.clear();
+    this.recordedTerminals.clear();
+    this.freshlyStartedRunIds.clear();
     try {
     await ensureAgentDirs(this.persistenceRoot());
     const filePath = await resolveSessionFile(this.persistenceRoot(), session);
@@ -3660,6 +3682,9 @@ export class AgentSession {
       this.nextSessionMessageIndex = 0;
       await this.options.todoStore?.useSession(nextRecorder.sessionId);
       this.recorder = nextRecorder;
+      this.parentSessionCache.clear();
+      this.recordedTerminals.clear();
+      this.freshlyStartedRunIds.clear();
       this.retryScopedView = false;
       this.turnStore = new TurnStore(this.persistenceRoot(), nextRecorder.sessionId);
       return nextRecorder.sessionId;
@@ -4185,14 +4210,28 @@ export class AgentSession {
   }
 
   async ensureTerminalOutcome(runId: string, turnId: string, outcome: AgentTurnOutcome): Promise<RuntimeHighWater> {
-    const terminal = await this.readTerminalOutcome(runId, turnId);
-    const existing = terminal?.runtime;
-    if (existing) {
-      if (!sameTerminalOutcome(terminal, outcome)) {
+    const cachedTerminal = this.recordedTerminals.get(runId);
+    if (cachedTerminal) {
+      if (cachedTerminal.runtime && cachedTerminal.runtime.turnId !== turnId) {
+        throw new Error(`Run ${runId} terminal event belongs to another turn.`);
+      }
+      if (!sameTerminalOutcome(cachedTerminal, outcome)) {
         throw new Error(`Run ${runId} already has a conflicting terminal outcome.`);
       }
-      return existing;
+      if (cachedTerminal.runtime) return cachedTerminal.runtime;
     }
+    if (!this.freshlyStartedRunIds.has(runId)) {
+      const terminal = await this.readTerminalOutcome(runId, turnId);
+      const existing = terminal?.runtime;
+      if (existing) {
+        this.recordedTerminals.set(runId, terminal);
+        if (!sameTerminalOutcome(terminal, outcome)) {
+          throw new Error(`Run ${runId} already has a conflicting terminal outcome.`);
+        }
+        return existing;
+      }
+    }
+    this.freshlyStartedRunIds.delete(runId);
     const previousContext = this.recorder.runtimeContextSnapshot();
     this.recorder.setRuntimeContext({ runId, turnId });
     try {
@@ -4209,6 +4248,7 @@ export class AgentSession {
         affectedTodoIds: outcome.affectedTodoIds
       });
       if (!recorded.runtime) throw new Error(`Run ${runId} terminal event has no runtime identity.`);
+      if (recorded.type === "turn_status") this.recordedTerminals.set(runId, recorded);
       return recorded.runtime;
     } finally {
       this.recorder.setRuntimeContext(previousContext);
@@ -4387,16 +4427,32 @@ export class AgentSession {
     }
     const managedInfo = this.currentModelManager()?.getInfo();
     if (!managedInfo && modelAlias === undefined && model) {
-      let resolved: ReturnType<ModelRuntime["resolve"]> | undefined;
-      try { resolved = new ModelRuntime(config).resolve(config.defaultModel); } catch {}
-      const matching = resolved && config.providers[resolved.providerAlias]?.type === model.provider
-        && resolved.model.model === modelIdentifier(model)
-        && (model.providerAlias === undefined || model.providerAlias === resolved.providerAlias) ? resolved : undefined;
+      const configuredDefault = config.models[config.defaultModel];
+      let matchingAlias: string | undefined;
+      let matchingPricing: ModelAliasConfig["pricing"];
+      if (configuredDefault) {
+        const providerCfg = config.providers[configuredDefault.provider];
+        if (providerCfg?.type === model.provider
+          && configuredDefault.model === modelIdentifier(model)
+          && (model.providerAlias === undefined || model.providerAlias === configuredDefault.provider)) {
+          matchingAlias = config.defaultModel;
+          matchingPricing = configuredDefault.pricing;
+        }
+      } else {
+        let resolved: ReturnType<ModelRuntime["resolve"]> | undefined;
+        try { resolved = new ModelRuntime(config).resolve(config.defaultModel); } catch {}
+        if (resolved && config.providers[resolved.providerAlias]?.type === model.provider
+          && resolved.model.model === modelIdentifier(model)
+          && (model.providerAlias === undefined || model.providerAlias === resolved.providerAlias)) {
+          matchingAlias = resolved.alias;
+          matchingPricing = resolved.model.pricing;
+        }
+      }
       return {
-        modelAlias: matching?.alias ?? `${model.providerAlias ?? model.provider}/${modelIdentifier(model)}`,
+        modelAlias: matchingAlias ?? `${model.providerAlias ?? model.provider}/${modelIdentifier(model)}`,
         provider: model.provider,
         model: modelIdentifier(model),
-        pricing: matching?.model.pricing === undefined ? undefined : { ...matching.model.pricing }
+        pricing: matchingPricing === undefined ? undefined : { ...matchingPricing }
       };
     }
     const info = managedInfo ?? modelRuntimeInfo(config);
@@ -4467,7 +4523,10 @@ export class AgentSession {
       abortSignal: runOptions.abortSignal,
       capabilities: this.options.capabilities,
       runId: runOptions.runId,
-      turnId: runOptions.turnId
+      turnId: runOptions.turnId,
+      toolGate: runOptions.source === "auto"
+        ? async (toolName, capability, args) => await personalToolGate(this.persistenceRoot(), toolName, capability, args)
+        : undefined
     };
   }
 

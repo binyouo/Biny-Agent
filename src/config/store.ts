@@ -1,3 +1,4 @@
+import { promises as fs } from "node:fs";
 import path from "node:path";
 import { CONFIG_FILE, applyProjectSettings, loadConfig, loadEffectiveProjectSettings, saveConfig, type ConfigPathOptions } from "./loader.js";
 import {
@@ -149,8 +150,29 @@ export class FileConfigStore implements AgentConfigStore {
     this.currentRevision += 1;
   }
 
-  load = (workspaceRoot = this.workspaceRoot): Promise<AgentConfig> => {
-    return this.transaction(() => this.loadUnlocked(workspaceRoot));
+  private async hasPendingCredentialJournal(): Promise<boolean> {
+    try {
+      await fs.lstat(this.journalPath);
+      return true;
+    } catch (error) {
+      return !(typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT");
+    }
+  }
+
+  load = async (workspaceRoot = this.workspaceRoot): Promise<AgentConfig> => {
+    // 常规只读跳过全局文件写锁；存在未恢复 journal 或明文凭据迁移需求时自动升级回锁内事务。
+    await this.writeTail;
+    if (await this.hasPendingCredentialJournal()) {
+      return await this.transaction(() => this.loadUnlocked(workspaceRoot));
+    }
+    const document = await loadConfig(workspaceRoot, this.pathOptions);
+    if (Object.values(document.providers).some(provider => Boolean(provider.apiKey || provider.oauth?.refreshToken))) {
+      return await this.transaction(() => this.loadUnlocked(workspaceRoot));
+    }
+    if (await this.hasPendingCredentialJournal()) {
+      return await this.transaction(() => this.loadUnlocked(workspaceRoot));
+    }
+    return await applyStoredCredentials(document, this.credentials);
   }
 
   save = (config: AgentConfig, workspaceRoot = this.workspaceRoot): Promise<void> => {

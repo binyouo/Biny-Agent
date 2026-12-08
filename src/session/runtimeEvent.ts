@@ -21,13 +21,17 @@ export interface RuntimeHighWater {
   turnId?: string;
 }
 
+export interface RuntimeEventSinkInput {
+  sessionId: string;
+  runtime: RuntimeEventIdentity;
+  event: unknown;
+  createdAt: string;
+}
+
 export interface RuntimeEventSink {
-  appendSessionEvent(input: {
-    sessionId: string;
-    runtime: RuntimeEventIdentity;
-    event: unknown;
-    createdAt: string;
-  }): void;
+  appendSessionEvent(input: RuntimeEventSinkInput): void;
+  /** 可选批量投影入口：单次事务落库多个已 fsync 事件，提升多事件 flush 吞吐。 */
+  appendSessionEvents?(inputs: readonly RuntimeEventSinkInput[]): void;
 }
 
 export function createRuntimeEventIdentity(

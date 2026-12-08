@@ -1,6 +1,5 @@
 import type { Command } from "commander";
-import { createFileConfigStore, type AgentConfigStore } from "../../config/store.js";
-import { ApplicationImportService } from "../../imports/service.js";
+import type { AgentConfigStore } from "../../config/store.js";
 import type { ApplicationImportHistory, ApplicationImportPreview, ApplicationImportSnapshot, ApplicationImportSource } from "../../imports/types.js";
 
 export interface ApplicationImportsCommandOptions {
@@ -16,7 +15,11 @@ export interface ApplicationImportsCommandOptions {
 export type ApplicationImportsAction = "status" | "preview" | "run" | "sync" | "enable-sync" | "disable-sync" | "select-sync";
 
 export async function applicationImportsCommand(workspaceRoot: string, action: ApplicationImportsAction, options: ApplicationImportsCommandOptions = {}): Promise<ApplicationImportSnapshot | ApplicationImportPreview | ApplicationImportHistory> {
-  const service = new ApplicationImportService({ configStore: options.configStore ?? createFileConfigStore(workspaceRoot), homeDir: options.homeDir, stateRoot: options.stateRoot });
+  const [{ ApplicationImportService }, configStore] = await Promise.all([
+    import("../../imports/service.js"),
+    options.configStore ? Promise.resolve(options.configStore) : import("../../config/store.js").then((m) => m.createFileConfigStore(workspaceRoot))
+  ]);
+  const service = new ApplicationImportService({ configStore, homeDir: options.homeDir, stateRoot: options.stateRoot });
   let result: ApplicationImportSnapshot | ApplicationImportPreview | ApplicationImportHistory;
   if (action === "preview") {
     if (!options.source || !["claude", "codex", "chatgpt"].includes(options.source)) throw new Error("Choose claude, codex, or chatgpt as the import source.");

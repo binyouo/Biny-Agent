@@ -13,6 +13,7 @@ import {
   type IdentityDocument,
   type IdentityDocumentKind
 } from "./identityTypes.js";
+import { isAlreadyExists, isNotFound } from "../../utils/fs.js";
 
 const identityVersion = 1;
 const stateFileName = ".identity-state.json";
@@ -113,30 +114,6 @@ export class IdentityStorage {
       await this.writeDocument(next);
       await this.writeHistory(next);
       state.documents[document] = {
-        revision: next.revision,
-        updatedAt: next.updatedAt,
-        contentHash: next.contentHash
-      };
-      state.revision = nextRevision;
-      state.updatedAt = timestamp;
-      await this.writeState(state);
-      return await this.overviewFromState(state);
-    });
-  }
-
-  async appendUserFact(fact: string, section = "## Learned"): Promise<IdentityOverview> {
-    const normalizedFact = fact.replace(/\r\n?/gu, " ").replace(/\s+/gu, " ").trim();
-    if (!normalizedFact) throw new Error("User profile fact cannot be empty.");
-    return await this.withLock(async () => {
-      const state = await this.readState();
-      const existing = await this.readDocument("user", state);
-      const content = appendSection(existing?.content ?? "", section, normalizedFact);
-      const timestamp = this.now().toISOString();
-      const nextRevision = state.revision + 1;
-      const next = identityDocument("user", content, nextRevision, timestamp);
-      await this.writeDocument(next);
-      await this.writeHistory(next);
-      state.documents.user = {
         revision: next.revision,
         updatedAt: next.updatedAt,
         contentHash: next.contentHash
@@ -279,20 +256,6 @@ function emptyState(): IdentityState {
   return { version: 1, revision: 0, updatedAt: new Date(0).toISOString(), documents: {} };
 }
 
-function appendSection(existing: string, sectionTitle: string, fact: string): string {
-  const heading = sectionTitle.trim().startsWith("## ") ? sectionTitle.trim() : `## ${sectionTitle.trim()}`;
-  const root = existing.trim() || "# User";
-  if (root.split("\n").some((line) => line.trim() === `- ${fact}`)) return root;
-  const lines = root.split("\n");
-  const start = lines.findIndex((line) => line.trim() === heading);
-  if (start < 0) return `${root}\n\n${heading}\n\n- ${fact}`;
-  let end = start + 1;
-  while (end < lines.length && !/^#{1,2} /u.test(lines[end] ?? "")) end += 1;
-  const body = lines.slice(start + 1, end).join("\n").trim();
-  const nextBody = body ? `${body}\n- ${fact}` : `- ${fact}`;
-  return [...lines.slice(0, start), heading, "", nextBody, ...lines.slice(end)].join("\n").trim();
-}
-
 function assertExpectedRevision(expected: number, actual: number): void {
   if (!Number.isSafeInteger(expected) || expected < 0) throw new Error("Identity expected revision is invalid.");
   if (expected !== actual) throw new IdentityRevisionConflictError(expected, actual);
@@ -305,12 +268,4 @@ async function readOptional(filePath: string): Promise<string | undefined> {
     if (isNotFound(error)) return undefined;
     throw error;
   }
-}
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
-}
-
-function isAlreadyExists(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "EEXIST";
 }

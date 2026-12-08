@@ -84,12 +84,10 @@ export class ThinkingComponent extends Container implements TranscriptItemCompon
   readonly itemId: string;
   private readonly header: Text;
   private readonly body: Markdown;
-  private item: ReasoningTranscriptItem;
 
   constructor(item: ReasoningTranscriptItem) {
     super();
     this.itemId = item.id;
-    this.item = item;
     this.header = new Text(thinkingHeader(item), 1, 0);
     this.body = new Markdown(reasoningBody(), 1, 0, markdownTheme(), {
       color: (text) => theme.fg("thinkingText", text),
@@ -102,7 +100,6 @@ export class ThinkingComponent extends Container implements TranscriptItemCompon
 
   update(item: TranscriptItem): void {
     if (item.kind !== "reasoning") return;
-    this.item = item;
     this.header.setText(thinkingHeader(item));
     this.body.setText(reasoningBody());
   }

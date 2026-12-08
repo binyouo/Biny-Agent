@@ -1,7 +1,5 @@
 import { spawnSync } from "node:child_process";
 import type { Command } from "commander";
-import { runSoulCommand } from "../../agent/context/soulCommands.js";
-import { SoulStorage } from "../../agent/context/soulStorage.js";
 
 export function registerSoulCommands(program: Command): void {
   const command = program.command("soul").description("Show and evolve the persistent Soul");
@@ -14,6 +12,10 @@ export function registerSoulCommands(program: Command): void {
     }
   };
   const show = async (args: string[] = []): Promise<void> => {
+    const [{ runSoulCommand }, { SoulStorage }] = await Promise.all([
+      import("../../agent/context/soulCommands.js"),
+      import("../../agent/context/soulStorage.js")
+    ]);
     console.log(await runSoulCommand(new SoulStorage(), args));
   };
 
@@ -32,6 +34,7 @@ export function registerSoulCommands(program: Command): void {
 }
 
 async function editSoulCommand(): Promise<void> {
+  const { SoulStorage } = await import("../../agent/context/soulStorage.js");
   const storage = new SoulStorage();
   const snapshot = await storage.ensureEditable();
   const configuredEditor = process.env.VISUAL?.trim() || process.env.EDITOR?.trim();

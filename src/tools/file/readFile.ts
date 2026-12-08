@@ -42,6 +42,17 @@ const maxArchiveLength = 200_000;
 const defaultLineCount = 200;
 const maxLineCount = 2_000;
 const maxPageBytes = 1024 * 1024;
+const readFileInput = zodToolInput(z.object({
+  path: z.string().min(1).describe("Required workspace-relative UTF-8 file path, @attachments/ path, or .biny/tool-results reference."),
+  startLine: z.number().int().min(1).optional().describe("Files and attachments only: one-based first line. Defaults to 1; use nextStartLine to continue."),
+  lineCount: z.number().int().min(1).max(maxLineCount).optional().describe(`Files and attachments only: maximum lines, default ${String(defaultLineCount)}.`),
+  offset: z.number().int().min(0).optional().describe("Archives only: UTF-16 code-unit offset, default 0; use nextOffset to continue."),
+  length: z.number().int().min(1).max(maxArchiveLength).optional().describe(`Archives only: maximum UTF-16 code units, default ${String(defaultArchiveLength)}. A surrogate pair may require two units.`)
+}).strict());
+const readFileOutputSchema = zodSchema(z.union([
+  z.object({ path: z.string(), content: z.string(), startLine: z.number().int(), endLine: z.number().int(), hasMore: z.boolean(), nextStartLine: z.number().int().optional() }),
+  z.object({ path: z.string(), content: z.string(), tool: z.string(), archivedAt: z.string(), totalCharacters: z.number().int(), offset: z.number().int(), nextOffset: z.number().int(), hasMore: z.boolean() })
+])).jsonSchema as JsonSchema;
 
 export function createReadFileTool(context: ToolContext, hashline = false): Tool<ReadFileArgs, ReadFileResult | ReadArchivedResult> {
   return {
@@ -55,17 +66,8 @@ export function createReadFileTool(context: ToolContext, hashline = false): Tool
     ].join("\n\n"),
     promptSnippet: hashline ? "Read UTF-8 file contents with LINE#HASH edit anchors" : "Read UTF-8 file contents",
     promptGuidelines: ["When a result reports archivePath, pass it as Read.path and page with offset and length", hashline ? "Use Read before Edit and pass its LINE#HASH anchors unchanged; read again when an anchor is stale" : "Read before editing and copy the exact text including whitespace"],
-    ...zodToolInput(z.object({
-      path: z.string().min(1).describe("Required workspace-relative UTF-8 file path, @attachments/ path, or .biny/tool-results reference."),
-      startLine: z.number().int().min(1).optional().describe("Files and attachments only: one-based first line. Defaults to 1; use nextStartLine to continue."),
-      lineCount: z.number().int().min(1).max(maxLineCount).optional().describe(`Files and attachments only: maximum lines, default ${String(defaultLineCount)}.`),
-      offset: z.number().int().min(0).optional().describe("Archives only: UTF-16 code-unit offset, default 0; use nextOffset to continue."),
-      length: z.number().int().min(1).max(maxArchiveLength).optional().describe(`Archives only: maximum UTF-16 code units, default ${String(defaultArchiveLength)}. A surrogate pair may require two units.`)
-    }).strict()),
-    outputSchema: zodSchema(z.union([
-      z.object({ path: z.string(), content: z.string(), startLine: z.number().int(), endLine: z.number().int(), hasMore: z.boolean(), nextStartLine: z.number().int().optional() }),
-      z.object({ path: z.string(), content: z.string(), tool: z.string(), archivedAt: z.string(), totalCharacters: z.number().int(), offset: z.number().int(), nextOffset: z.number().int(), hasMore: z.boolean() })
-    ])).jsonSchema as JsonSchema,
+    ...readFileInput,
+    outputSchema: readFileOutputSchema,
     capability: "filesystem.read",
     risk: "read",
     resolveExecution(args) {

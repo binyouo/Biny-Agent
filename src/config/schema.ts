@@ -75,7 +75,6 @@ export const skillExtractionSchema = z.object({
   minToolCalls: z.number().int().min(1).max(100).default(5)
 }).default({ enabled: true, minToolCalls: 5 });
 
-export type SkillExtractionConfig = z.infer<typeof skillExtractionSchema>;
 
 export const chatResponseSettingsSchema = z.object({
   streaming: z.boolean().optional(),
@@ -153,7 +152,7 @@ const contextSchema = z.object({
     rewriteModel: undefined,
     extractModel: undefined,
     embeddingModel: { kind: "local", model: "multilingual-e5-small" },
-    similarityThreshold: 0.1,
+    similarityThreshold: 0.8,
     maxRecalled: 5
   }
 });
@@ -593,7 +592,7 @@ const canonicalConfigSchema = z.object({
   }),
   activity: activitySettingsSchema,
   appshots: appshotsSettingsSchema.default({ hotkey: "", target: "current" }),
-  computer: computerSettingsSchema.prefault({ enabled: true, previewEnabled: true, actionLogging: false, strictApproval: false, apps: [] }),
+  computer: computerSettingsSchema.prefault({ enabled: true, previewEnabled: true, actionLogging: true, strictApproval: false, apps: [] }),
   context: contextSchema,
   chat: chatParamsSchema,
   diagnostics: diagnosticsSchema,
@@ -701,6 +700,11 @@ export const configSchema = z.preprocess(value => {
   if (!checked || typeof checked !== "object" || Array.isArray(checked)) return checked;
   const config = { ...(checked as Record<string, unknown>) };
   delete config.crystal;
+  // 未发布的开发构建曾写入 computer.shareMode 与 computer.allowActivation；两项设置已移除，本机配置重新保存后即可删除这段兼容。
+  if (config.computer && typeof config.computer === "object" && !Array.isArray(config.computer)) {
+    const { shareMode: _shareMode, allowActivation: _allowActivation, ...computer } = config.computer as Record<string, unknown>;
+    config.computer = computer;
+  }
   const activity = config.activity as Record<string, unknown> | undefined;
   if (!activity || typeof activity !== "object" || typeof activity.appshotHotkey !== "string") return config;
   const { appshotHotkey, ...remaining } = activity;
@@ -708,13 +712,11 @@ export const configSchema = z.preprocess(value => {
 }, canonicalConfigSchema);
 
 export type AgentConfig = z.infer<typeof canonicalConfigSchema>;
-export type HeartbeatConfig = AgentConfig["heartbeat"];
 export type CompactionConfig = AgentConfig["context"]["compaction"];
 export type ChatParamsConfig = AgentConfig["chat"];
 export type ModelProvider = z.infer<typeof modelProviderSchema>;
 export type ProviderConfig = z.infer<typeof providerConfigSchema>;
 export type ModelProfile = z.infer<typeof modelProfileSchema>;
-export type ProviderEmbeddingModelConfig = z.infer<typeof providerEmbeddingModelSchema>;
 export type ModelAliasConfig = z.infer<typeof modelAliasSchema>;
 export type ReasoningEffort = z.infer<typeof reasoningEffortSchema>;
 export type ThinkingLevel = z.infer<typeof thinkingLevelSchema>;
@@ -722,21 +724,16 @@ export type ThinkingLevelMap = z.infer<typeof thinkingLevelMapSchema>;
 export type ModelApiBackend = z.infer<typeof modelApiBackendSchema>;
 export type ModelCompatibility = z.infer<typeof modelCompatibilitySchema>;
 export type ModelThinkingConfig = z.infer<typeof modelThinkingSchema>;
-export type ModelReasoningConfig = z.infer<typeof thinkingSchema>;
 export type ModelPricing = z.infer<typeof modelPricingSchema>;
 export type ModelLimits = z.infer<typeof modelLimitsSchema>;
 export type McpServerConfig = z.infer<typeof mcpServerSchema>;
-export type ExtensionsConfig = z.infer<typeof extensionsSchema>;
 export type HookConfig = z.infer<typeof hookSchema>;
 export type HooksConfig = z.infer<typeof hooksSchema>;
 export type SandboxConfig = z.infer<typeof sandboxSchema>;
-export type CheckpointsConfig = z.infer<typeof checkpointsSchema>;
 export type DiagnosticsConfig = z.infer<typeof diagnosticsSchema>;
 export type WebFetchConfig = z.infer<typeof webFetchSchema>;
 export type WebSearchConfig = z.infer<typeof webSearchSchema>;
-export type RedactionConfig = z.infer<typeof redactionSchema>;
 export type WebCookiesConfig = z.infer<typeof webCookiesSchema>;
-export type WebConfig = z.infer<typeof webSchema>;
 export type { ActivityDataResidency, ActivitySettings, MemoryPolicy };
 
 const defaultWorkspaceIgnore = [
@@ -758,7 +755,7 @@ export const defaultConfig: AgentConfig = {
   configVersion: GLOBAL_CONFIG_VERSION,
   needsEmbeddingRebuild: false,
   appshots: { hotkey: "", target: "current" },
-  computer: { enabled: true, previewEnabled: true, actionLogging: false, strictApproval: false, apps: [] },
+  computer: { enabled: true, previewEnabled: true, actionLogging: true, strictApproval: false, apps: [] },
   defaultModel: "deepseek-v4-flash",
   toolModel: undefined,
   providers: {
@@ -836,7 +833,7 @@ export const defaultConfig: AgentConfig = {
       rewriteModel: undefined,
       extractModel: undefined,
       embeddingModel: { kind: "local", model: "multilingual-e5-small" },
-      similarityThreshold: 0.1,
+      similarityThreshold: 0.8,
       maxRecalled: 5,
       sleepEnabled: true,
       sleepTime: "03:00",

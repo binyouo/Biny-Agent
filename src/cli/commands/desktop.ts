@@ -1,10 +1,12 @@
 import os from "node:os";
 import path from "node:path";
 import type { Command } from "commander";
-import { computerDesktopConnection } from "../../computer/desktopActivity.js";
-import { requestBrowser } from "../../tools/browser.js";
 
 export async function requestDesktopCommand(action: string, input: Record<string, unknown> = {}): Promise<unknown> {
+  const [{ computerDesktopConnection }, { requestBrowser }] = await Promise.all([
+    import("../../computer/desktopActivity.js"),
+    import("../../tools/browser.js")
+  ]);
   const connection = await computerDesktopConnection();
   if (!connection) throw new Error("Start Biny Desktop before using this command.");
   return await requestBrowser(connection, "desktop_command", { action, ...input });

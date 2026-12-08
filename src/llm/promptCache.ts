@@ -6,7 +6,7 @@ const stableTextHashCache = new Map<string, string>();
 const stableTextHashCacheLimit = 16;
 const toolIdentityIds = new WeakMap<object, number>();
 const toolSchemaCache = new WeakMap<readonly AgentTool[], ToolSchemaCacheEntry>();
-const messageShapeCache = new WeakMap<object, unknown>();
+const messageShapeCache = new WeakMap<object, { content: unknown; json: string }>();
 const messageProjectionCache = new WeakMap<readonly AgentMessage[], MessageProjectionCacheEntry>();
 let nextToolIdentityId = 1;
 
@@ -317,12 +317,12 @@ function epochReasonFromPrefixChange(reason: PromptPrefixChangeReason): PromptEp
   return "initial";
 }
 
-function messageShape(message: AgentMessage): unknown {
+function messageShape(message: AgentMessage): string {
   const cached = messageShapeCache.get(message);
-  if (cached !== undefined) return cached;
-  const shape = createMessageShape(message);
-  messageShapeCache.set(message, shape);
-  return shape;
+  if (cached !== undefined && cached.content === message.content) return cached.json;
+  const json = stableStringify(createMessageShape(message));
+  messageShapeCache.set(message, { content: message.content, json });
+  return json;
 }
 
 function createMessageShape(message: AgentMessage): unknown {
@@ -355,7 +355,7 @@ function messageProjectionHash(messages: readonly AgentMessage[]): string {
     const openHash = cached.openHash.copy();
     for (let index = cached.length; index < messages.length; index += 1) {
       if (index > 0) openHash.update(",");
-      openHash.update(stableStringify(messageShape(messages[index]!)));
+      openHash.update(messageShape(messages[index]!));
     }
     const next = {
       length: messages.length,
@@ -369,7 +369,7 @@ function messageProjectionHash(messages: readonly AgentMessage[]): string {
   const openHash = createHash("sha256").update("[");
   for (const [index, message] of messages.entries()) {
     if (index > 0) openHash.update(",");
-    openHash.update(stableStringify(messageShape(message)));
+    openHash.update(messageShape(message));
   }
   messageProjectionCache.set(messages, {
     length: messages.length,
@@ -433,12 +433,18 @@ interface MessageProjectionCacheEntry {
 }
 
 function canonicalize(value: unknown): unknown {
-  if (Array.isArray(value)) return value.map(canonicalize);
+  if (Array.isArray(value)) {
+    const out = new Array<unknown>(value.length);
+    for (let i = 0; i < value.length; i += 1) out[i] = canonicalize(value[i]);
+    return out;
+  }
   if (typeof value !== "object" || value === null) return value;
   const record = value as Record<string, unknown>;
-  return Object.fromEntries(
-    Object.keys(record)
-      .sort()
-      .map((key) => [key, canonicalize(record[key])])
-  );
+  const keys = Object.keys(record).sort();
+  const out: Record<string, unknown> = {};
+  for (let i = 0; i < keys.length; i += 1) {
+    const key = keys[i]!;
+    out[key] = canonicalize(record[key]);
+  }
+  return out;
 }

@@ -3,8 +3,15 @@ import { Readable, Writable } from "node:stream";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { createHash, randomUUID } from "node:crypto";
-import { client, ndJsonStream, PROTOCOL_VERSION, RequestError, type ClientConnection, type McpServer, type RequestPermissionRequest,
-  type RequestPermissionResponse, type SessionNotification, type SessionConfigOption, type ContentBlock } from "@agentclientprotocol/sdk";
+import type { ClientConnection, McpServer, RequestPermissionRequest,
+  RequestPermissionResponse, SessionNotification, SessionConfigOption, ContentBlock } from "@agentclientprotocol/sdk";
+
+type AcpSdk = typeof import("@agentclientprotocol/sdk");
+let acpSdkPromise: Promise<AcpSdk> | undefined;
+function loadAcpSdk(): Promise<AcpSdk> {
+  acpSdkPromise ??= import("@agentclientprotocol/sdk");
+  return acpSdkPromise;
+}
 import { redactSecrets } from "../utils/secrets.js";
 import type { AcpConfig, AgentConfig } from "../config/schema.js";
 
@@ -93,6 +100,7 @@ export class AcpClient {
     if (stored && stored.fingerprint !== fingerprint) throw new Error("ACP 连接配置已变化，请新建会话，避免将旧会话关联到其他 Agent。");
     this.outputBytes = 0;
 
+    const { client, ndJsonStream, PROTOCOL_VERSION, RequestError } = await loadAcpSdk();
     const child = spawn(launch.command, launch.args, { cwd, env, stdio: "pipe", shell: false, detached: process.platform !== "win32", windowsHide: true });
     this.child = child;
     this.stderr = "";

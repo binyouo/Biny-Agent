@@ -1,4 +1,4 @@
-import type { PermissionChoice, TuiPermissionRequest } from "./types.js";
+import type { PermissionChoice } from "./types.js";
 import { isFullYesConfirmation } from "../permission/confirmation.js";
 
 export interface PermissionOption {
@@ -6,15 +6,6 @@ export interface PermissionOption {
   description: string;
   choice: PermissionChoice;
   dangerous?: boolean;
-}
-
-export interface PermissionPromptInteractionState {
-  request?: TuiPermissionRequest;
-  selectedIndex: number;
-  confirmation: string;
-  confirmationAttempted: boolean;
-  denialReason: string;
-  denialReasonAttempted: boolean;
 }
 
 export const DEFAULT_PERMISSION_SELECTION = 2;
@@ -56,26 +47,6 @@ export function appendPermissionConfirmation(current: string, input: string): st
 export function appendPermissionReason(current: string, input: string): string {
   const printable = input.replace(/[\u0000-\u001F\u007F]/gu, "");
   return `${current}${printable}`.slice(0, 240);
-}
-
-export function createPermissionPromptInteractionState(
-  request?: TuiPermissionRequest
-): PermissionPromptInteractionState {
-  return {
-    request,
-    selectedIndex: DEFAULT_PERMISSION_SELECTION,
-    confirmation: "",
-    confirmationAttempted: false,
-    denialReason: "",
-    denialReasonAttempted: false
-  };
-}
-
-export function permissionPromptStateForRequest(
-  state: PermissionPromptInteractionState,
-  request?: TuiPermissionRequest
-): PermissionPromptInteractionState {
-  return state.request === request ? state : createPermissionPromptInteractionState(request);
 }
 
 export function normalizePermissionSelection(index: number): number {

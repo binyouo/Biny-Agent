@@ -13,7 +13,8 @@ const composition = createRuntimeHostBusinessComposition({
   resolveSessionRuntime: async () => runtime,
   resolveSessionCommands: async () => commands,
   createFreshRuntime: async () => { throw new Error("Missing automation cannot dispatch"); },
-  admitGoal: async (_sessionId, execute) => execute()
+  admitGoal: async (_sessionId, execute) => execute(),
+  listResidentSessions: () => []
 });
 try {
   composition.start();

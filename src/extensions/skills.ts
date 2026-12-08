@@ -78,64 +78,105 @@ interface SkillCandidate {
   precedence: number;
 }
 
+interface ParsedSkillCacheEntry {
+  snapshot: SkillFileSnapshot;
+  content: string;
+  name: string;
+  description: string;
+  frontmatter: SkillMetadata;
+}
+
+const parsedSkillCache = new Map<string, ParsedSkillCacheEntry>();
+const maxParsedSkillCacheEntries = 512;
+
 export async function loadSkills(options: LoadSkillsOptions): Promise<SkillBundle> {
   const canonicalWorkspace = await fs.realpath(path.resolve(options.workspaceRoot));
-  const candidates: SkillCandidate[] = [];
-  const warnings: string[] = [];
-  const errors: string[] = [];
-  const seen = new Set<string>();
-  for (const configuredPath of [...new Set([...DEFAULT_PROJECT_SKILL_PATHS, ...options.projectPaths])]) {
-    if (isOfficialProjectSkillPath(configuredPath)) {
-      const repositoryRoot = await findRepositoryRoot(canonicalWorkspace);
-      for (const target of officialProjectSkillTargets(canonicalWorkspace, repositoryRoot)) {
-        const relative = path.relative(repositoryRoot, target);
-        const absolutePath = await resolveRootedSkillPath(repositoryRoot, relative);
-        if (!absolutePath) continue;
-        const files: SkillFileCandidate[] = [];
-        await collectSkillFiles(repositoryRoot, absolutePath, files, seen);
-        await appendSkillDefinitions(candidates, warnings, errors, canonicalWorkspace, files, "project", skillRootPrecedence("project", ".agents/skills"), "agents");
+
+  const collectProjectScope = async (): Promise<{ candidates: SkillCandidate[]; warnings: string[]; errors: string[] }> => {
+    const candidates: SkillCandidate[] = [];
+    const warnings: string[] = [];
+    const errors: string[] = [];
+    const seen = new Set<string>();
+    for (const configuredPath of [...new Set([...DEFAULT_PROJECT_SKILL_PATHS, ...options.projectPaths])]) {
+      if (isOfficialProjectSkillPath(configuredPath)) {
+        const repositoryRoot = await findRepositoryRoot(canonicalWorkspace);
+        for (const target of officialProjectSkillTargets(canonicalWorkspace, repositoryRoot)) {
+          const relative = path.relative(repositoryRoot, target);
+          const absolutePath = await resolveRootedSkillPath(repositoryRoot, relative);
+          if (!absolutePath) continue;
+          const files: SkillFileCandidate[] = [];
+          await collectSkillFiles(repositoryRoot, absolutePath, files, seen);
+          // 目标目录按构造就是各级 .agents/skills，source 固定为 agents；当候选落在
+          // canonicalWorkspace 之外（工作区是仓库子目录）时不能靠相对路径推断。
+          await appendSkillDefinitions(candidates, warnings, errors, canonicalWorkspace, files, "project", skillRootPrecedence("project", ".agents/skills"), "agents");
+        }
+        continue;
       }
-      continue;
+      const absolutePath = await resolveRootedSkillPath(canonicalWorkspace, configuredPath);
+      if (!absolutePath) continue;
+      const files: SkillFileCandidate[] = [];
+      await collectSkillFiles(canonicalWorkspace, absolutePath, files, seen);
+      await appendSkillDefinitions(candidates, warnings, errors, canonicalWorkspace, files, "project", skillRootPrecedence("project", configuredPath), sourceForProjectSkill(files[0]?.path, canonicalWorkspace));
     }
-    const absolutePath = await resolveRootedSkillPath(canonicalWorkspace, configuredPath);
-    if (!absolutePath) continue;
-    const files: SkillFileCandidate[] = [];
-    await collectSkillFiles(canonicalWorkspace, absolutePath, files, seen);
-    await appendSkillDefinitions(candidates, warnings, errors, canonicalWorkspace, files, "project", skillRootPrecedence("project", configuredPath), sourceForProjectSkill(files[0]?.path, canonicalWorkspace));
-  }
+    return { candidates, warnings, errors };
+  };
 
-  const globalRoots = options.globalRoot
-    ? [options.globalRoot]
-    : defaultGlobalSkillRoots();
-  const resolvedGlobalRoots: Array<{ configuredPath: string; canonicalPath: string }> = [];
-  for (const configuredPath of globalRoots) {
-    try {
-      const canonicalPath = await resolveGlobalSkillRoot(configuredPath);
-      if (canonicalPath) resolvedGlobalRoots.push({ configuredPath, canonicalPath });
-    } catch (error) {
-      const message = `Skipped skill root ${configuredPath}: ${errorMessage(error)}`;
-      warnings.push(message);
-      errors.push(message);
+  const collectGlobalScope = async (): Promise<{ candidates: SkillCandidate[]; warnings: string[]; errors: string[] }> => {
+    const candidates: SkillCandidate[] = [];
+    const warnings: string[] = [];
+    const errors: string[] = [];
+    // 显式传 globalRoot 时只扫描该目录（测试和嵌入方可隔离）；默认与桌面技能目录共用同一根目录。
+    const globalRoots = options.globalRoot
+      ? [options.globalRoot]
+      : defaultGlobalSkillRoots();
+    const resolvedGlobalRoots: Array<{ configuredPath: string; canonicalPath: string }> = [];
+    const rootResolutions = await Promise.allSettled(globalRoots.map((configuredPath) => resolveGlobalSkillRoot(configuredPath)));
+    for (const [index, result] of rootResolutions.entries()) {
+      const configuredPath = globalRoots[index]!;
+      if (result.status === "fulfilled") {
+        if (result.value) resolvedGlobalRoots.push({ configuredPath, canonicalPath: result.value });
+      } else {
+        const message = `Skipped skill root ${configuredPath}: ${errorMessage(result.reason)}`;
+        warnings.push(message);
+        errors.push(message);
+      }
     }
-  }
-  const allowedGlobalDirectories = [...new Set(resolvedGlobalRoots.map(({ canonicalPath }) => canonicalPath))];
-  const globalSeen = new Set<string>();
-  for (const { configuredPath, canonicalPath } of resolvedGlobalRoots) {
-    try {
-      const globalFiles: SkillFileCandidate[] = [];
-      await collectSkillFiles(canonicalPath, canonicalPath, globalFiles, globalSeen, true, allowedGlobalDirectories);
-      await appendSkillDefinitions(candidates, warnings, errors, canonicalWorkspace, globalFiles, "global", skillRootPrecedence("global", configuredPath), sourceForGlobalRoot(configuredPath));
-    } catch (error) {
-      const message = `Skipped skill root ${canonicalPath}: ${errorMessage(error)}`;
-      warnings.push(message);
-      errors.push(message);
+    const allowedGlobalDirectories = [...new Set(resolvedGlobalRoots.map(({ canonicalPath }) => canonicalPath))];
+    const globalSeen = new Set<string>();
+    for (const { configuredPath, canonicalPath } of resolvedGlobalRoots) {
+      try {
+        const globalFiles: SkillFileCandidate[] = [];
+        await collectSkillFiles(canonicalPath, canonicalPath, globalFiles, globalSeen, true, allowedGlobalDirectories);
+        await appendSkillDefinitions(candidates, warnings, errors, canonicalWorkspace, globalFiles, "global", skillRootPrecedence("global", configuredPath), sourceForGlobalRoot(configuredPath));
+      } catch (error) {
+        const message = `Skipped skill root ${canonicalPath}: ${errorMessage(error)}`;
+        warnings.push(message);
+        errors.push(message);
+      }
     }
-  }
+    return { candidates, warnings, errors };
+  };
 
-  const bundledRoot = builtinSkillRoot();
-  const bundledFiles: SkillFileCandidate[] = [];
-  await collectSkillFiles(bundledRoot, bundledRoot, bundledFiles, new Set<string>());
-  await appendSkillDefinitions(candidates, warnings, errors, canonicalWorkspace, bundledFiles, "builtin", skillRootPrecedence("builtin", bundledRoot), "builtin");
+  const collectBuiltinScope = async (): Promise<{ candidates: SkillCandidate[]; warnings: string[]; errors: string[] }> => {
+    const candidates: SkillCandidate[] = [];
+    const warnings: string[] = [];
+    const errors: string[] = [];
+    const bundledRoot = builtinSkillRoot();
+    const bundledFiles: SkillFileCandidate[] = [];
+    await collectSkillFiles(bundledRoot, bundledRoot, bundledFiles, new Set<string>());
+    await appendSkillDefinitions(candidates, warnings, errors, canonicalWorkspace, bundledFiles, "builtin", skillRootPrecedence("builtin", bundledRoot), "builtin");
+    return { candidates, warnings, errors };
+  };
+
+  // project / global / builtin 三个独立作用域并行扫描，归并时严格保留原顺序。
+  const [projectResult, globalResult, builtinResult] = await Promise.all([
+    collectProjectScope(),
+    collectGlobalScope(),
+    collectBuiltinScope()
+  ]);
+  const candidates = [...projectResult.candidates, ...globalResult.candidates, ...builtinResult.candidates];
+  const warnings = [...projectResult.warnings, ...globalResult.warnings, ...builtinResult.warnings];
+  const errors = [...projectResult.errors, ...globalResult.errors, ...builtinResult.errors];
 
   const { skills, conflicts } = selectSkillCandidates(candidates, options, warnings);
   return {
@@ -489,32 +530,44 @@ function resolveSkill(bundle: SkillBundle, requested: string): SkillDefinition |
 
 async function readSkillMetadata(projectRoot: string, candidate: SkillFileCandidate, scope: SkillScope, source: SkillRootSource): Promise<{ skill: SkillDefinition; content: string }> {
   const rootPath = candidate.rootPath;
-  const content = await readBoundedSkillFile(rootPath, candidate, maxSkillFileBytes);
-  const standardSkill = path.basename(candidate.path) === "SKILL.md";
-  let frontmatter: SkillMetadata = {};
-  let body = content;
-  try {
-    ({ frontmatter, body } = splitFrontmatter(content));
-    if (!standardSkill && !frontmatter.name && !frontmatter.description) body = content;
-  } catch (error) {
-    if (standardSkill) throw error;
+  const cached = parsedSkillCache.get(candidate.path);
+  let content: string;
+  let frontmatter: SkillMetadata;
+  let name: string;
+  let description: string;
+  if (cached && sameSkillSnapshot(cached.snapshot, candidate.snapshot)) {
+    ({ content, frontmatter, name, description } = cached);
+  } else {
+    content = await readBoundedSkillFile(rootPath, candidate, maxSkillFileBytes);
+    const standardSkill = path.basename(candidate.path) === "SKILL.md";
+    frontmatter = {};
+    let body = content;
+    try {
+      ({ frontmatter, body } = splitFrontmatter(content));
+      if (!standardSkill && !frontmatter.name && !frontmatter.description) body = content;
+    } catch (error) {
+      if (standardSkill) throw error;
+    }
+    const fallbackName = deriveSkillName(candidate.path);
+    const parsedName = frontmatter.name ?? (standardSkill ? undefined : fallbackName);
+    if (!parsedName) throw new Error("SKILL.md frontmatter must include name.");
+    if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(parsedName) || parsedName.length > 64) {
+      throw new Error(`Invalid skill name: ${parsedName}. Use 1-64 lowercase letters, numbers, and single hyphens.`);
+    }
+    if (standardSkill && path.basename(path.dirname(candidate.path)) !== parsedName) {
+      throw new Error(`Skill name ${parsedName} must match its directory name.`);
+    }
+    if (standardSkill && !frontmatter.description) throw new Error("SKILL.md frontmatter must include description.");
+    const rawDescription = (frontmatter.description ?? firstDescriptiveLine(body) ?? "No description provided.").trim();
+    if (standardSkill && rawDescription.length > maxSkillDescriptionChars) {
+      throw new Error(`Skill description exceeds ${String(maxSkillDescriptionChars)} characters.`);
+    }
+    description = truncateChars(rawDescription, maxSkillDescriptionChars);
+    if (!description) throw new Error("Skill description cannot be empty.");
+    name = parsedName;
+    if (parsedSkillCache.size >= maxParsedSkillCacheEntries) parsedSkillCache.clear();
+    parsedSkillCache.set(candidate.path, { snapshot: candidate.snapshot, content, name, description, frontmatter });
   }
-  const fallbackName = deriveSkillName(candidate.path);
-  const name = frontmatter.name ?? (standardSkill ? undefined : fallbackName);
-  if (!name) throw new Error("SKILL.md frontmatter must include name.");
-  if (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(name) || name.length > 64) {
-    throw new Error(`Invalid skill name: ${name}. Use 1-64 lowercase letters, numbers, and single hyphens.`);
-  }
-  if (standardSkill && path.basename(path.dirname(candidate.path)) !== name) {
-    throw new Error(`Skill name ${name} must match its directory name.`);
-  }
-  if (standardSkill && !frontmatter.description) throw new Error("SKILL.md frontmatter must include description.");
-  const rawDescription = (frontmatter.description ?? firstDescriptiveLine(body) ?? "No description provided.").trim();
-  if (standardSkill && rawDescription.length > maxSkillDescriptionChars) {
-    throw new Error(`Skill description exceeds ${String(maxSkillDescriptionChars)} characters.`);
-  }
-  const description = truncateChars(rawDescription, maxSkillDescriptionChars);
-  if (!description) throw new Error("Skill description cannot be empty.");
   const relative = path.relative(rootPath, candidate.path);
   const ref = createSkillRef({ scope, name, projectRoot: scope === "project" ? projectRoot : undefined, source });
   return { content, skill: {
@@ -524,8 +577,8 @@ async function readSkillMetadata(projectRoot: string, candidate: SkillFileCandid
     description,
     license: frontmatter.license,
     compatibility: frontmatter.compatibility,
-    allowedTools: frontmatter.allowedTools,
-    metadata: frontmatter.metadata,
+    allowedTools: frontmatter.allowedTools ? [...frontmatter.allowedTools] : undefined,
+    metadata: frontmatter.metadata ? { ...frontmatter.metadata } : undefined,
     path: scope === "global" ? globalDisplayPath(rootPath, relative) : scope === "builtin" ? `builtin/${relative}` : relative,
     filePath: candidate.path,
     rootPath,
@@ -722,9 +775,27 @@ async function collectSkillFiles(
     await collectSkillFiles(rootPath, path.join(target, skillEntry.name), files, seen);
     return;
   }
-  for (const entry of entries.sort((left, right) => left.name.localeCompare(right.name))) {
-    if (entry.name.startsWith(".") || entry.name === "node_modules" || entry.name === ".git") continue;
-    await collectSkillFiles(rootPath, path.join(target, entry.name), files, seen, allowDirectDirectorySymlink, allowedDirectorySymlinks);
+  const visibleEntries = entries
+    .filter((entry) => !entry.name.startsWith(".") && entry.name !== "node_modules" && entry.name !== ".git")
+    .sort((left, right) => left.name.localeCompare(right.name));
+  // 同层多个技能子目录按有界批次并行扫描，再按排序后顺序归并，保留确定性与去重语义。
+  for (let offset = 0; offset < visibleEntries.length;) {
+    const batch = visibleEntries.slice(offset, offset + 12);
+    offset += batch.length;
+    const collected = await Promise.all(batch.map(async (entry) => {
+      const localFiles: SkillFileCandidate[] = [];
+      const localSeen = new Set<string>();
+      await collectSkillFiles(rootPath, path.join(target, entry.name), localFiles, localSeen, allowDirectDirectorySymlink, allowedDirectorySymlinks);
+      return localFiles;
+    }));
+    for (const localFiles of collected) {
+      for (const candidate of localFiles) {
+        if (!seen.has(candidate.path)) {
+          seen.add(candidate.path);
+          files.push(candidate);
+        }
+      }
+    }
   }
 }
 

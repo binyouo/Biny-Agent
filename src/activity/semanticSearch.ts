@@ -93,16 +93,23 @@ export async function searchActivitySemantic(deps: ActivitySemanticSearchDeps): 
   const queryVector = queryResult.embeddings[0];
   if (!queryVector) return { ok: false, reason: "no_vectors", message: "查询向量生成失败。" };
 
-  const scored: ActivitySemanticHit[] = ocrRows
-    .map((row) => ({ row, similarity: cosineSimilarity(queryVector, row.embedding) }))
-    .filter(({ similarity }) => Number.isFinite(similarity))
-    .sort((left, right) => right.similarity - left.similarity)
-    .slice(0, Math.max(1, Math.min(100, deps.limit ?? 20)))
-    .map(({ row, similarity }) => ({
-      createdAt: row.createdAt, id: row.id, snapshotId: row.snapshotId, text: row.text, score: similarity,
-      sessionId: row.sessionId, startedAt: row.startedAt, occurredAt: row.occurredAt,
-      similarity, summary: row.text, topics: [], highlights: [], source: "ocr", excerpt: row.text
-    }));
+  const limit = Math.max(1, Math.min(100, deps.limit ?? 20));
+  // 只维护有序 Top-K 窗口，避免对最多 5,000 条向量全量建数组并 O(N log N) 排序。
+  const top: Array<{ row: (typeof ocrRows)[number]; similarity: number }> = [];
+  for (const row of ocrRows) {
+    const similarity = cosineSimilarity(queryVector, row.embedding);
+    if (!Number.isFinite(similarity)) continue;
+    if (top.length === limit && similarity <= top[top.length - 1]!.similarity) continue;
+    let insertAt = top.length;
+    while (insertAt > 0 && similarity > top[insertAt - 1]!.similarity) insertAt -= 1;
+    top.splice(insertAt, 0, { row, similarity });
+    if (top.length > limit) top.pop();
+  }
+  const scored: ActivitySemanticHit[] = top.map(({ row, similarity }) => ({
+    createdAt: row.createdAt, id: row.id, snapshotId: row.snapshotId, text: row.text, score: similarity,
+    sessionId: row.sessionId, startedAt: row.startedAt, occurredAt: row.occurredAt,
+    similarity, summary: row.text, topics: [], highlights: [], source: "ocr", excerpt: row.text
+  }));
 
   return {
     ok: true,

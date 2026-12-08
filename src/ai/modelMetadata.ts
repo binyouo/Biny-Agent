@@ -4,7 +4,7 @@ import {
   GENERATED_MODELS_DEV_METADATA_ENDPOINTS,
   GENERATED_MODELS_DEV_PROVIDER_ALIASES
 } from "./modelMetadata.generated.js";
-import { completeThinkingLevelMap, inferReasoningEfforts, supportsThinkingOff, projectThinkingLevelMap, thinkingLevelMapForModel } from "./capabilities.js";
+import { completeThinkingLevelMap, inferReasoningEfforts, supportsThinkingOff, thinkingLevelMapForModel } from "./capabilities.js";
 import { openAiCodexThinkingLevelMaps } from "./codexModels.js";
 import type { ModelCapabilities, ModelCatalogEntry } from "./types.js";
 import type { ModelPricing, ReasoningEffort, ThinkingLevelMap } from "../config/schema.js";
@@ -150,8 +150,4 @@ function metadataToCatalogEntry(id: string, metadata: ModelMetadata, provider: s
       : metadata.reasoningEfforts.length ? thinkingLevelMapForModel(id, true, metadata.reasoningEfforts) : undefined,
     pricing: metadata.pricing ? { ...metadata.pricing } : undefined
   };
-}
-
-export function thinkingLevelMapForEfforts(efforts: readonly ReasoningEffort[]): ThinkingLevelMap {
-  return projectThinkingLevelMap(efforts, true);
 }

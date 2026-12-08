@@ -2,10 +2,14 @@ import { zodSchema } from "ai";
 import type { z } from "zod";
 import { normalizeToolParameters, type JsonObjectSchema, type JsonSchema } from "./schema.js";
 
+const zodToolParametersCache = new WeakMap<object, JsonObjectSchema>();
+
 export function zodToolInput<T>(schema: z.ZodType<T, unknown>): {
   schema: typeof schema;
   parameters: JsonObjectSchema;
 } {
+  const cached = zodToolParametersCache.get(schema as object);
+  if (cached) return { schema, parameters: cached };
   const generated = normalizeDisjointUnions(zodSchema(schema, { useReferences: false }).jsonSchema) as JsonSchema;
   let parameters: JsonObjectSchema;
   if ("type" in generated && generated.type === "object") parameters = generated;
@@ -21,7 +25,9 @@ export function zodToolInput<T>(schema: z.ZodType<T, unknown>): {
     }
     parameters = { ...generated, type: "object", properties, anyOf: generated.anyOf, additionalProperties: false };
   }
-  return { schema, parameters: normalizeToolParameters("Zod input", parameters) };
+  const normalized = normalizeToolParameters("Zod input", parameters);
+  zodToolParametersCache.set(schema as object, normalized);
+  return { schema, parameters: normalized };
 }
 
 function isSchemaRecord(value: unknown): value is Record<string, unknown> {

@@ -14,7 +14,6 @@ export const runtimeHostMaxUnixSocketPathLength = 90;
 export const runtimeHostStartupTimeoutMs = 8_000;
 export const runtimeHostHandshakeTimeoutMs = 10_000;
 export const runtimeHostJournalFile = "runtime-host-events.jsonl";
-export const runtimeHostMemoryMaintenanceIntervalMs = 60 * 1_000;
 export const runtimeHostDirectoryName = "biny-runtime-host";
 
 export const runtimeHostCapabilities = [

@@ -2,6 +2,8 @@ import { AutomationScheduler } from "../AutomationScheduler.js";
 import type { CommandRuntime } from "../CommandRuntime.js";
 import { GraphSupervisor } from "../GoalGraphStore.js";
 import { SessionGoalRunner } from "../SessionGoalRunner.js";
+import { TaskReportWaker } from "../TaskReportWaker.js";
+import { personalReportsResults } from "../personalPolicy.js";
 import type { InteractiveRuntimeHandle } from "../InteractiveAgentRuntime.js";
 import type { AgentRuntimeUpdate } from "../agentEvents.js";
 
@@ -28,6 +30,8 @@ export interface RuntimeHostBusinessCompositionOptions {
   canStartGoalRun?: () => boolean;
   onGraphChange?(): void;
   admitGoal<T>(sessionId: string, execute: () => Promise<T>): Promise<T>;
+  /** 当前驻留的会话；后台任务结论只唤醒仍在 Host 中的父会话。 */
+  listResidentSessions(): ReadonlyArray<{ runtime: InteractiveRuntimeHandle; commands: CommandRuntime }>;
 }
 
 export function createRuntimeHostBusinessComposition(
@@ -63,13 +67,23 @@ export function createRuntimeHostBusinessComposition(
     onChange: options.onGraphChange
   });
 
+  const taskReports = new TaskReportWaker({
+    listSessions: options.listResidentSessions,
+    canStart: () => !stopped && (options.canStartAutomationRun?.() ?? true),
+    admit: options.admitGoal,
+    onActivity: options.onActivity,
+    // 个人助手的「后台做完告诉我」关闭时不主动开回合；其它工作区没有这份设置，照常回报。
+    shouldReport: async (commands) => await personalReportsResults(commands.persistenceRoot)
+  });
+
   return {
-    hasActiveWork: () => Boolean(automationScheduler.hasActiveWork()) || Boolean(graphSupervisor.hasActiveWork()) || Boolean(goalRunner.hasActiveWork()),
+    hasActiveWork: () => Boolean(automationScheduler.hasActiveWork()) || Boolean(graphSupervisor.hasActiveWork()) || Boolean(goalRunner.hasActiveWork()) || taskReports.hasActiveWork(),
     start(): void {
       if (stopped) return;
       automationScheduler.start();
       graphSupervisor.start();
       goalRunner.start();
+      taskReports.start();
     },
     stop(): void {
       if (stopped) return;
@@ -77,6 +91,7 @@ export function createRuntimeHostBusinessComposition(
       automationScheduler.stop();
       graphSupervisor.stop();
       goalRunner.stop();
+      taskReports.stop();
       unsubscribeGraphs();
     },
     handleRuntimeUpdate(update: AgentRuntimeUpdate): void {
@@ -84,6 +99,7 @@ export function createRuntimeHostBusinessComposition(
         graphSupervisor.requestTick();
         goalRunner.requestTick();
       }
+      if (update.snapshot.state.kind === "idle") taskReports.requestTick();
     },
     async runAutomation(automationId: string): Promise<unknown> {
       return await automationScheduler.runNow(automationId);

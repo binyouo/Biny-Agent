@@ -321,7 +321,18 @@ function streamModelStep(state: VercelLoopState) {
                 }
                 toolCallIds.add(part.toolCallId);
               }
-              if (part.type === "finish" || part.type === "error") {
+              if (part.type === "error") {
+                // 兼容协议适配器遇到坏块或流内 error 后会继续读取，随后的 finish 仍可让 SDK
+                // 派发工具；而 Biny 会丢弃这个出错步骤，副作用发生却不进历史。在流边界终止，
+                // 使 model-call-end 永远不会到达。
+                stopIdleTimer();
+                const { error } = part;
+                // 兼容协议的流内 error 是服务商原样返回的对象，保留其 message 作为诊断。
+                controller.error(error instanceof Error ? error
+                  : new Error(isRecord(error) && typeof error.message === "string" ? error.message : errorMessage(error)));
+                return;
+              }
+              if (part.type === "finish") {
                 terminal = true;
                 stopIdleTimer();
               }

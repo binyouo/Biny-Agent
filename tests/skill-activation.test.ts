@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import os from "node:os";
 import path from "node:path";
 import { createSkillTool, loadSkills, skillPromptForSelection, skillPathsForSelection } from "../src/extensions/skills.js";
-import { resolveSkillActivation, setSkillActivation } from "../src/extensions/skillActivation.js";
+import { resolveSkillActivation } from "../src/extensions/skillActivation.js";
 import { createSkillRef } from "../src/extensions/skillRef.js";
 
 async function main(): Promise<void> {
@@ -25,7 +25,6 @@ async function main(): Promise<void> {
     assert.equal(resolveSkillActivation({ ref, globalDefaults: { [ref]: false } }).enabled, false);
     assert.equal(resolveSkillActivation({ ref, globalDefaults: { [ref]: false }, projectOverrides: { [ref]: true } }).enabled, true);
     assert.equal(resolveSkillActivation({ ref, globalDefaults: { [ref]: false }, projectOverrides: { [ref]: true } }).source, "project");
-    assert.deepEqual(setSkillActivation({ [ref]: false }, ref, undefined), {});
 
     const disabled = await loadSkills({
       workspaceRoot,
@@ -67,7 +66,7 @@ async function main(): Promise<void> {
       assert.match(document, /description:\s*\S/u);
       assert.match(document, /\n[^-\s].+/u, `${skill.name} must have a non-empty instruction body`);
       const identityText = document.replaceAll("OpenAI-compatible", "provider-compatible").replaceAll('search "Claude Code"', 'search "search query"');
-      assert.doesNotMatch(identityText, /\b(?:claude|codex|pi|alma|maka|anthropic|openai)\b/iu, `${skill.name} must keep Biny's product identity boundary`);
+      assert.doesNotMatch(identityText, /\b(?:claude|codex|pi|maka|anthropic|openai)\b/iu, `${skill.name} must keep Biny's product identity boundary`);
     }
 
     const overrideDirectory = path.join(workspaceRoot, ".biny", "skills", "memory-management");

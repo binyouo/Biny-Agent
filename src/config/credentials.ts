@@ -5,6 +5,7 @@ import path from "node:path";
 import type { AgentConfig, McpServerConfig } from "./schema.js";
 import { configDocumentRevision } from "./versioned.js";
 import { isTestProcess } from "./paths.js";
+import { isNotFound } from "../utils/fs.js";
 
 export const BINY_KEYCHAIN_SERVICE = "com.biny.agent";
 export const CREDENTIAL_TRANSACTION_JOURNAL = ".credentials.transaction.json";
@@ -600,11 +601,6 @@ function isKeychainItemMissing(error: unknown): boolean {
   const stderr = "stderr" in error && typeof error.stderr === "string" ? error.stderr : "";
   return code === 44 || /could not be found|SecKeychainSearchCopyNext|The specified item could not be found/i.test(stderr);
 }
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
-}
-
 function keychainError(action: string, account: string, error: unknown): Error {
   const message = error instanceof Error ? error.message : String(error);
   return new Error(`无法${action} macOS Keychain 凭据 ${account}：${message}`);
