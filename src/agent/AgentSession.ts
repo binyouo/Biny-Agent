@@ -2262,7 +2262,8 @@ export class AgentSession {
       const basePrompt = this.baseSystemPrompt(input, turnPersonalization, selection, abortSignal, runtimeRunId)
         .then(async (prompt) => {
           recordPerfPhase("turn.baseSystemPrompt", systemPromptPerfStartedAt, { runId: runtimeRunId }, this.options.workspaceRoot);
-          if (runOptions.source === "auto") {
+          // 心跳与自动回合都是用户不在场时运行，同样受个人助手的后台规则约束。
+          if (runOptions.source !== undefined) {
             const personal = await readPersonalRunSettings(this.persistenceRoot()).catch(() => undefined);
             if (personal) prompt = appendHostTurnRules(prompt, personalUnattendedRules(personal));
           }
@@ -4528,7 +4529,7 @@ export class AgentSession {
       capabilities: this.options.capabilities,
       runId: runOptions.runId,
       turnId: runOptions.turnId,
-      toolGate: runOptions.source === "auto"
+      toolGate: runOptions.source !== undefined
         ? async (toolName, capability, args) => await personalToolGate(this.persistenceRoot(), toolName, capability, args)
         : undefined
     };

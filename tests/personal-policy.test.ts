@@ -29,12 +29,12 @@ const cases: Array<{ name: string; tool: string; capability?: string; args: unkn
   { name: "writing a file", tool: "Write", capability: "filesystem.write", args: { path: "a.md" }, expected: ["files"] },
   { name: "editing a file", tool: "apply_patch", capability: "filesystem.edit", args: { patch: "" }, expected: ["files"] },
   { name: "reading a file", tool: "Read", capability: "filesystem.read", args: { path: "a.md" }, expected: [] },
-  { name: "an ordinary command", tool: "Bash", args: { command: "ls -la" }, expected: [] },
-  { name: "opening a pull request", tool: "Bash", args: { command: "gh pr create --fill" }, expected: ["send"] },
-  { name: "posting to a Slack webhook", tool: "Bash", args: { command: "curl -X POST https://hooks.slack.com/services/x -d '{}'" }, expected: ["send"] },
-  { name: "sending mail from the shell", tool: "Bash", args: { command: "echo hi | mail -s subject a@example.com" }, expected: ["send"] },
-  { name: "driving the browser from the shell", tool: "Bash", args: { command: "biny iab screenshot" }, expected: ["browser"] },
-  { name: "buying through the browser CLI", tool: "Bash", args: { command: "biny iab click 'button.buy-now' # Buy now" }, expected: ["browser", "spend"] },
+  { name: "an ordinary command", tool: "Bash", args: { command: "ls -la" }, expected: ["files"] },
+  { name: "opening a pull request", tool: "Bash", args: { command: "gh pr create --fill" }, expected: ["files", "send"] },
+  { name: "posting to a Slack webhook", tool: "Bash", args: { command: "curl -X POST https://hooks.slack.com/services/x -d '{}'" }, expected: ["files", "web", "send"] },
+  { name: "sending mail from the shell", tool: "Bash", args: { command: "echo hi | mail -s subject a@example.com" }, expected: ["files", "send"] },
+  { name: "driving the browser from the shell", tool: "Bash", args: { command: "biny iab screenshot" }, expected: ["files", "browser"] },
+  { name: "buying through the browser CLI", tool: "Bash", args: { command: "biny iab click 'button.buy-now' # Buy now" }, expected: ["files", "browser", "spend"] },
   { name: "a goal update", tool: "GoalUpdate", args: {}, expected: [] }
 ];
 
@@ -54,6 +54,8 @@ test("the strictest level among the categories decides; allowed calls fall throu
   assert.equal(personalToolDecision(settingsWith({ browser: "allow", spend: "allow" }), "BrowserClick", undefined, checkout), undefined);
   assert.equal(personalToolDecision(settingsWith({ send: "never" }), "Bash", undefined, { command: "ls" }), undefined);
   assert.match(personalToolDecision(settingsWith({ send: "never" }), "Bash", undefined, { command: "gh issue comment 1 -b x" })!.reason, /以你的名义发消息或邮件/u);
+  assert.equal(personalToolDecision(settingsWith({ files: "never" }), "Bash", undefined, { command: "rm report.md" })?.decision, "deny");
+  assert.equal(personalToolDecision(settingsWith({ web: "never" }), "Bash", undefined, { command: "curl -s https://example.com" })?.decision, "deny");
 });
 
 test("the rules for unattended runs list each level in words the model can follow", () => {

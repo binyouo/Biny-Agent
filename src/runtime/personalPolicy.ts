@@ -102,6 +102,7 @@ const shellSend = new RegExp([
   String.raw`\bgh\s+(?:issue|pr)\s+(?:create|comment|review)\b`,
   String.raw`\bcurl\b[\s\S]*(?:api\.telegram\.org\/bot[^\s]*\/send|hooks\.slack\.com|discord(?:app)?\.com\/api\/webhooks|api\.sendgrid\.com|api\.mailgun\.net|api\.twilio\.com)`
 ].join("|"), "iu");
+const shellWeb = /\b(?:curl|wget)\b/iu;
 const shellBrowser = /\bbiny\s+(?:browser|iab|cu|computer)\b/iu;
 const shellBrowserInput = /\bbiny\s+(?:browser|iab|cu)\s+(?:[\w-]+\s+)?(?:act|click|fill|type|press|eval|cdp|submit)\b/iu;
 
@@ -110,7 +111,9 @@ export function personalToolCategories(toolName: string, capability: string | un
   const text = argumentText(args);
   if (toolName === "Bash") {
     const command = isRecord(args) && typeof args.command === "string" ? args.command : text;
-    const categories: PersonalPermissionCategory[] = [];
+    // 任意 shell 命令都可能改动文件；直接联网的命令同时算作上网。
+    const categories: PersonalPermissionCategory[] = ["files"];
+    if (shellWeb.test(command)) categories.push("web");
     if (shellBrowser.test(command)) categories.push("browser");
     if (shellBrowserInput.test(command) && purchaseIntent.test(command)) categories.push("spend");
     if (shellSend.test(command)) categories.push("send");
