@@ -381,15 +381,3 @@ export function useFluidHover<T extends HTMLElement>(
     measureItems,
   };
 }
-
-export function useRegisterFluidHoverItem(
-  registerItem: ((index: number, element: HTMLElement | null) => void) | undefined,
-  index: number | undefined,
-  ref: RefObject<HTMLElement | null>
-) {
-  useEffect(() => {
-    if (!registerItem || index === undefined) return;
-    registerItem(index, ref.current);
-    return () => registerItem(index, null);
-  }, [index, registerItem, ref]);
-}

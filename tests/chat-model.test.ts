@@ -9,7 +9,6 @@ import {
   formatDuration,
   formatLatencySeconds,
   formatMessageClock,
-  formatTokens,
   formatTokensPerSecond,
   turnMetrics,
 } from "../src/desktop/renderer/src/chatModel.js";
@@ -108,13 +107,6 @@ test("暂停后保留的队列可直接按顺序发送，不再显示插话", ()
   assert.doesNotMatch(send, /disabled/u);
   assert.match(markup, /任务已暂停/u);
   assert.doesNotMatch(markup, /停止当前任务|插话/u);
-});
-
-test("formatTokens 紧凑计数", () => {
-  assert.equal(formatTokens(517), "517");
-  assert.equal(formatTokens(12_345), "12.3K");
-  assert.equal(formatTokens(517_000), "517K");
-  assert.equal(formatTokens(1_234_567), "1.2M");
 });
 
 test("formatDuration 紧凑时长", () => {

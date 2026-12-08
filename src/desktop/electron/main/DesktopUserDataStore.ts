@@ -30,11 +30,4 @@ export class DesktopUserDataStore {
     await ensureAgentDirs(targetRoot);
     return targetRoot;
   }
-
-  async ensureAttachmentsRoot(project: DesktopProject): Promise<string> {
-    await this.ensureProjectData(project);
-    const directory = this.attachmentsRoot(project);
-    await fs.mkdir(directory, { recursive: true, mode: 0o700 });
-    return directory;
-  }
 }

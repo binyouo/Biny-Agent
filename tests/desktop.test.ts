@@ -60,7 +60,7 @@ import {
   updateRuntimeInfo
 } from "../src/desktop/renderer/src/app/desktopState.js";
 import { buildSessionTimeline, listChangedFiles, liveTimelineEvents } from "../src/desktop/renderer/src/sessionTimeline.js";
-import { formatContextUsage, formatUsageCost } from "../src/desktop/renderer/src/usagePresentation.js";
+import { formatContextUsage } from "../src/desktop/renderer/src/usagePresentation.js";
 import { reasoningDetailText } from "../src/desktop/renderer/src/reasoningPresentation.js";
 import { projectWebSearchView } from "../src/desktop/renderer/src/webSearchPresentation.js";
 import { catalogForConnection, customCatalogEntry, providerCatalog } from "../src/desktop/renderer/src/providerCatalog.js";
@@ -3831,10 +3831,6 @@ function testLiveRetryReplacesTargetTurn(): void {
 }
 
 function testDesktopUsagePresentation(): void {
-  assert.equal(formatUsageCost({ calls: 1, costUsd: 0.000002, pricingKnown: true }), "$0.000002");
-  assert.equal(formatUsageCost({ calls: 2, costUsd: 0.000002, pricingKnown: false }), "未知");
-  assert.equal(formatUsageCost({ calls: 0, costUsd: undefined, pricingKnown: false }), "—");
-
   const context = formatContextUsage({ usedTokens: 109_000, contextWindow: 1_000_000, source: "provider" });
   assert.equal(context?.percent, 10.9);
   assert.equal(context?.max, "1,000,000");

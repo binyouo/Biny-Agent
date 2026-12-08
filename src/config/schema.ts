@@ -75,8 +75,6 @@ export const skillExtractionSchema = z.object({
   minToolCalls: z.number().int().min(1).max(100).default(5)
 }).default({ enabled: true, minToolCalls: 5 });
 
-export type SkillExtractionConfig = z.infer<typeof skillExtractionSchema>;
-
 export const chatResponseSettingsSchema = z.object({
   streaming: z.boolean().optional(),
   showTokenUsage: z.boolean().optional(),
@@ -712,13 +710,11 @@ export const configSchema = z.preprocess(value => {
 }, canonicalConfigSchema);
 
 export type AgentConfig = z.infer<typeof canonicalConfigSchema>;
-export type HeartbeatConfig = AgentConfig["heartbeat"];
 export type CompactionConfig = AgentConfig["context"]["compaction"];
 export type ChatParamsConfig = AgentConfig["chat"];
 export type ModelProvider = z.infer<typeof modelProviderSchema>;
 export type ProviderConfig = z.infer<typeof providerConfigSchema>;
 export type ModelProfile = z.infer<typeof modelProfileSchema>;
-export type ProviderEmbeddingModelConfig = z.infer<typeof providerEmbeddingModelSchema>;
 export type ModelAliasConfig = z.infer<typeof modelAliasSchema>;
 export type ReasoningEffort = z.infer<typeof reasoningEffortSchema>;
 export type ThinkingLevel = z.infer<typeof thinkingLevelSchema>;
@@ -726,21 +722,16 @@ export type ThinkingLevelMap = z.infer<typeof thinkingLevelMapSchema>;
 export type ModelApiBackend = z.infer<typeof modelApiBackendSchema>;
 export type ModelCompatibility = z.infer<typeof modelCompatibilitySchema>;
 export type ModelThinkingConfig = z.infer<typeof modelThinkingSchema>;
-export type ModelReasoningConfig = z.infer<typeof thinkingSchema>;
 export type ModelPricing = z.infer<typeof modelPricingSchema>;
 export type ModelLimits = z.infer<typeof modelLimitsSchema>;
 export type McpServerConfig = z.infer<typeof mcpServerSchema>;
-export type ExtensionsConfig = z.infer<typeof extensionsSchema>;
 export type HookConfig = z.infer<typeof hookSchema>;
 export type HooksConfig = z.infer<typeof hooksSchema>;
 export type SandboxConfig = z.infer<typeof sandboxSchema>;
-export type CheckpointsConfig = z.infer<typeof checkpointsSchema>;
 export type DiagnosticsConfig = z.infer<typeof diagnosticsSchema>;
 export type WebFetchConfig = z.infer<typeof webFetchSchema>;
 export type WebSearchConfig = z.infer<typeof webSearchSchema>;
-export type RedactionConfig = z.infer<typeof redactionSchema>;
 export type WebCookiesConfig = z.infer<typeof webCookiesSchema>;
-export type WebConfig = z.infer<typeof webSchema>;
 export type { ActivityDataResidency, ActivitySettings, MemoryPolicy };
 
 const defaultWorkspaceIgnore = [

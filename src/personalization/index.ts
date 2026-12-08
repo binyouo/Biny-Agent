@@ -14,8 +14,6 @@ export const embeddingModelRefSchema: z.ZodType<EmbeddingModelRef> = z.discrimin
   }).strict()
 ]);
 
-export type { EmbeddingModelRef } from "../llm/embedding/types.js";
-
 const rawMemoryPolicySchema = z.object({
   enabled: z.boolean().optional(),
   useMemories: z.boolean().default(true),
@@ -91,8 +89,6 @@ export const defaultChatPersonalizationOverride: ChatPersonalizationOverride = {
 };
 
 export type ChatPersonalizationOverridePatch = z.infer<typeof chatPersonalizationOverridePatchSchema>;
-
-export type PersonalizationMetadata = object;
 
 export interface ResolvedChatPersonalization {
   memoryEnabled: boolean;

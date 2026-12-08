@@ -117,10 +117,6 @@ export class ModelRegistry {
     return choices;
   }
 
-  listAvailableModels(): ModelChoice[] {
-    return this.listModels().filter((choice) => choice.available);
-  }
-
   listEmbeddingModels(): EmbeddingModelDescriptor[] {
     return this.providers.listEmbeddingModels();
   }

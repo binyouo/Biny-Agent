@@ -25,22 +25,3 @@ export function resolveSkillActivation(input: SkillActivationInput): SkillActiva
     source: projectValue !== undefined ? "project" : globalValue !== undefined ? "global" : "default"
   };
 }
-
-export function setSkillActivation(
-  values: Readonly<Record<string, boolean>>,
-  ref: SkillRef,
-  enabled: boolean | undefined
-): Record<string, boolean> {
-  const next = { ...values };
-  if (enabled === undefined) delete next[ref];
-  else next[ref] = enabled;
-  return next;
-}
-
-export function effectiveSkillRefs(
-  refs: readonly SkillRef[],
-  globalDefaults?: Readonly<Record<string, boolean>>,
-  projectOverrides?: Readonly<Record<string, boolean>>
-): SkillRef[] {
-  return refs.filter((ref) => resolveSkillActivation({ ref, globalDefaults, projectOverrides }).enabled);
-}

@@ -6,8 +6,6 @@ export interface EmotionState {
   trigger?: string;
 }
 
-export type EmotionScope = "base" | "context";
-
 export interface BlendedEmotion extends EmotionState {
   fatigue: number;
   base?: EmotionState;

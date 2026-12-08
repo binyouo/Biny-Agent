@@ -7,19 +7,6 @@ export function hasSubmittedUserMessage(turns: TimelineTurn[], messageId: string
   return messageId !== undefined && turns.some((turn) => turn.userMessageId === messageId);
 }
 
-export function firstLine(text: string): string {
-  const newline = text.indexOf("\n");
-  return newline === -1 ? text : text.slice(0, newline);
-}
-
-export function formatTokens(n: number): string {
-  const scaled = (v: number): string =>
-    v >= 100 ? String(Math.round(v)) : String(Math.round(v * 10) / 10);
-  if (n < 1_000) return String(n);
-  if (n < 1_000_000) return `${scaled(n / 1_000)}K`;
-  return `${scaled(n / 1_000_000)}M`;
-}
-
 export function formatDuration(ms: number): string {
   const s = ms / 1_000;
   if (s < 60) return `${Math.round(s * 10) / 10}s`;

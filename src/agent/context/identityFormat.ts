@@ -24,13 +24,6 @@ export function identityContentHash(content: string): string {
   return createHash("sha256").update(content, "utf8").digest("hex");
 }
 
-export function detectIdentitySecretWarning(value: string): string | undefined {
-  if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/u.test(value)) return "检测到疑似私钥。";
-  if (/(?:^|\s)(?:sk|rk|pk|ghp|github_pat|AKIA)[A-Za-z0-9_-]{16,}(?:$|\s)/u.test(value)) return "检测到疑似访问凭据。";
-  if (/(?:api[_-]?key|access[_-]?token|refresh[_-]?token|password|secret)\s*[:=]\s*[^\s`]{16,}/iu.test(value)) return "检测到疑似凭据字段。";
-  return undefined;
-}
-
 export function identityDocument(
   kind: IdentityDocumentKind,
   content: string,

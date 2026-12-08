@@ -177,8 +177,7 @@ import {
 import type {
   MemoryEntry,
   MemorySearchOptions,
-  MemorySearchResult,
-  MemorySimilarityScan
+  MemorySearchResult
 } from "./context/memoryTypes.js";
 import { resolvedCapabilitySelectionSchema, capabilitySelectionValueSchema, resolveCapabilityNames, completeToolSelection, type AgentCapabilitySelection } from "./capabilitySelection.js";
 import { getToolExposure, isToolModelVisibleInMode } from "../tools/exposure.js";
@@ -1236,10 +1235,6 @@ export class AgentSession {
     return this.localMemory;
   }
 
-  getSessionSearchIndex(): SessionSearchIndex {
-    return this.sessionSearchIndex;
-  }
-
   async flushSessionSearchIndex(signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted();
     await this.sessionSearchIndex.indexSessionFile(this.recorder.sessionId, this.recorder.filePath, signal);
@@ -1267,10 +1262,6 @@ export class AgentSession {
 
   async getEmbeddingRuntime(): Promise<EmbeddingModelRuntime | undefined> {
     return this.memoryEmbeddingService.embeddingRuntime();
-  }
-
-  getIdentityStorage(): IdentityStorage {
-    return this.identityStorage;
   }
 
   getFatigue(): number {
@@ -1325,12 +1316,6 @@ export class AgentSession {
     return await this.memoryEmbeddingService.status();
   }
 
-  storedMemoryEmbeddingModel(): string | null {
-    const index = MemoryVectorIndex.openReadOnly(globalAgentDir());
-    try { return index?.storedModelId() ?? null; }
-    finally { index?.close(); }
-  }
-
   async downloadMemoryEmbeddingModel(model: LocalEmbeddingModelId, signal?: AbortSignal): Promise<void> {
     await this.refreshMemoryConfig();
     signal?.throwIfAborted();
@@ -1359,15 +1344,6 @@ export class AgentSession {
   async indexMemoryEntry(entry: MemoryEntry): Promise<void> {
     await this.refreshMemoryConfig().catch(() => undefined);
     await this.memoryEmbeddingService.indexEntry(entry);
-  }
-
-  async findMemorySimilarityPairs(
-    entries: readonly MemoryEntry[],
-    minimumSimilarity: number,
-    signal?: AbortSignal
-  ): Promise<MemorySimilarityScan> {
-    await this.refreshMemoryConfig().catch(() => undefined);
-    return await this.memoryEmbeddingService.findSimilarPairs(entries, minimumSimilarity, signal);
   }
 
   async removeMemoryEmbeddingEntries(entryIds: readonly string[]): Promise<void> {

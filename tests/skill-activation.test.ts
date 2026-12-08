@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promi
 import os from "node:os";
 import path from "node:path";
 import { createSkillTool, loadSkills, skillPromptForSelection, skillPathsForSelection } from "../src/extensions/skills.js";
-import { resolveSkillActivation, setSkillActivation } from "../src/extensions/skillActivation.js";
+import { resolveSkillActivation } from "../src/extensions/skillActivation.js";
 import { createSkillRef } from "../src/extensions/skillRef.js";
 
 async function main(): Promise<void> {
@@ -25,7 +25,6 @@ async function main(): Promise<void> {
     assert.equal(resolveSkillActivation({ ref, globalDefaults: { [ref]: false } }).enabled, false);
     assert.equal(resolveSkillActivation({ ref, globalDefaults: { [ref]: false }, projectOverrides: { [ref]: true } }).enabled, true);
     assert.equal(resolveSkillActivation({ ref, globalDefaults: { [ref]: false }, projectOverrides: { [ref]: true } }).source, "project");
-    assert.deepEqual(setSkillActivation({ [ref]: false }, ref, undefined), {});
 
     const disabled = await loadSkills({
       workspaceRoot,

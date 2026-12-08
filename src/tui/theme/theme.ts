@@ -220,21 +220,6 @@ export function setTheme(name: string): Theme {
   return activeTheme;
 }
 
-export function setThemeDefinition(definition: ThemeDefinition): Theme {
-  activeTheme = new Theme(definition);
-  for (const listener of themeListeners) listener();
-  return activeTheme;
-}
-
-export function onThemeChange(listener: () => void): () => void {
-  themeListeners.add(listener);
-  return () => themeListeners.delete(listener);
-}
-
 export function availableThemes(): string[] {
   return Object.keys(builtInThemes);
-}
-
-export function colorToken(token: ColorToken): string {
-  return activeTheme.color(token);
 }

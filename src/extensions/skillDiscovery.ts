@@ -55,12 +55,6 @@ export interface SkillsShSearchResult {
   query: string;
 }
 
-export interface SkillDiscoverySnapshot {
-  repositories: SkillRepository[];
-  skills: DiscoverableSkill[];
-  warnings: string[];
-}
-
 export interface SkillInstallResult {
   name: string;
   directory: string;

@@ -35,8 +35,6 @@ function migrateLegacyHost(value: unknown): unknown {
   const { registrationKey, enabled, relay, code } = pairing as { registrationKey?: string; enabled?: boolean; relay: string; code: string };
   return { ...host, relay: relay === binyRelayOrigin ? undefined : relay, token: registrationKey, enabled, pairing: { relay, code } };
 }
-
-export type RemoteHostLink = z.infer<typeof remoteHostLink>;
 export type RemoteClientSaved = z.infer<typeof persistedSchema>["client"];
 type Persisted = z.infer<typeof persistedSchema>;
 
