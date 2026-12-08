@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { parseRemotePairingUrl, type RemotePairing } from "../../../../remote/address.js";
 import type { RemoteDeviceInfo, RemoteView } from "../../../../remote/api.js";
-import { connectRemoteHost, type RemoteHostConnection } from "../../../../remote/client.js";
+import type { RemoteHostConnection } from "../../../../remote/client.js";
+import type { RemoteLanCandidates } from "../../../../remote/lan.js";
+import { createRemoteRouter, RemoteConnectSupersededError, type RemoteNetwork, type RemoteRouter } from "../../../../remote/router.js";
 import { RemoteChat } from "./RemoteChat.js";
+import { RemoteComputer } from "./RemoteComputer.js";
 import type { RemoteClientPlatform } from "./platform.js";
 
 interface Project { id: string; name: string; path: string }
 interface SessionItem { id: string; title: string }
-type Screen =
+type Page =
   | { kind: "projects" }
   | { kind: "sessions"; project: Project }
   | { kind: "chat"; project: Project; sessionId: string; title: string };
+type Screen = Page | { kind: "computer"; back: Page };
 
 const AUTO_RECONNECT_DELAYS_MS = [3_000, 6_000, 12_000, 24_000, 30_000];
 
@@ -32,11 +36,34 @@ export function RemoteClientApp({ platform }: { platform: RemoteClientPlatform }
   const [confirmDisconnect, setConfirmDisconnect] = useState(false);
   const [pairError, setPairError] = useState("");
   const [screen, setScreen] = useState<Screen>({ kind: "projects" });
-  const current = useRef<RemoteHostConnection>(undefined);
   const attempt = useRef(0);
+  const lan = useRef<RemoteLanCandidates>(undefined);
+  // 窗口拿不到系统的网络信息：按在本地网络处理，联网状态恢复时当作换了网络，重新允许试直连。
+  const network = useRef<RemoteNetwork>({ key: "network-0", local: true });
+  const router = useRef<RemoteRouter>(undefined);
   const device = useRef<RemoteDeviceInfo>(undefined);
   const reconnectTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const disconnectConfirmTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+
+  // 先于读取启动链接的 effect 建立；卸载时断开并作废进行中的连接。
+  useEffect(() => {
+    const created = createRemoteRouter({
+      connected: next => setConnection(next),
+      closed: reason => {
+        setConnection(undefined);
+        if (reason) {
+          setDisconnected(reason);
+          setAutoReconnectAttempt(1);
+        }
+      },
+      lan: candidates => { lan.current = candidates ?? undefined; }
+    });
+    router.current = created;
+    return () => {
+      created.disconnect();
+      router.current = undefined;
+    };
+  }, []);
 
   const clearReconnectTimer = useCallback((): void => {
     if (reconnectTimer.current) {
@@ -47,31 +74,20 @@ export function RemoteClientApp({ platform }: { platform: RemoteClientPlatform }
 
   const connect = useCallback(async (target: RemotePairing, restore: boolean, nextRetryIndex = 0): Promise<void> => {
     clearReconnectTimer();
+    const active = router.current;
+    if (!active) return;
     const version = ++attempt.current;
-    current.current?.close();
-    current.current = undefined;
     setConnection(undefined);
     setConnecting(true); setPairError("");
     try {
-      const next = await connectRemoteHost(target, { device: device.current });
-      if (version !== attempt.current) { next.close(); return; }
+      await active.connect(target, { device: device.current, lan: lan.current, network: network.current });
+      if (version !== attempt.current) return;
       if (!restore) setScreen({ kind: "projects" });
-      current.current = next;
       setDisconnected(undefined);
       setAutoReconnectAttempt(0);
       setPairing(target);
-      setConnection(next);
-      void next.closed.then(reason => {
-        if (current.current !== next) return;
-        current.current = undefined;
-        setConnection(undefined);
-        if (reason) {
-          setDisconnected(reason);
-          setAutoReconnectAttempt(1);
-        }
-      });
     } catch (error) {
-      if (version !== attempt.current) return;
+      if (version !== attempt.current || error instanceof RemoteConnectSupersededError) return;
       if (restore) {
         setDisconnected(message(error, "重新连接失败。"));
         setAutoReconnectAttempt(nextRetryIndex > 0 ? nextRetryIndex : 0);
@@ -82,6 +98,15 @@ export function RemoteClientApp({ platform }: { platform: RemoteClientPlatform }
       if (version === attempt.current) setConnecting(false);
     }
   }, [clearReconnectTimer]);
+
+  useEffect(() => {
+    const online = (): void => {
+      network.current = { key: `network-${Date.now()}`, local: true };
+      router.current?.network(network.current);
+    };
+    window.addEventListener("online", online);
+    return () => window.removeEventListener("online", online);
+  }, []);
 
   useEffect(() => {
     if (!pairing || connection || !disconnected || connecting) return;
@@ -98,6 +123,7 @@ export function RemoteClientApp({ platform }: { platform: RemoteClientPlatform }
     let target: RemotePairing;
     try { target = parseRemotePairingUrl(link); }
     catch (error) { setPairError(message(error, "配对链接无效。")); return; }
+    lan.current = undefined;
     void connect(target, false);
   }, [connect]);
 
@@ -109,13 +135,11 @@ export function RemoteClientApp({ platform }: { platform: RemoteClientPlatform }
       if (active && link) pair(link);
     })();
     const attempts = attempt;
-    const live = current;
     return () => {
       active = false;
       attempts.current++;
       clearReconnectTimer();
       clearTimeout(disconnectConfirmTimer.current);
-      live.current?.close();
     };
   }, [clearReconnectTimer, pair, platform]);
 
@@ -129,8 +153,7 @@ export function RemoteClientApp({ platform }: { platform: RemoteClientPlatform }
     setConfirmDisconnect(false);
     setAutoReconnectAttempt(0);
     attempt.current++;
-    current.current?.close();
-    current.current = undefined;
+    router.current?.disconnect();
     setConnection(undefined); setPairing(undefined); setDisconnected(undefined); setScreen({ kind: "projects" });
   };
 
@@ -146,11 +169,12 @@ export function RemoteClientApp({ platform }: { platform: RemoteClientPlatform }
   const scheduledRetry = autoReconnectAttempt >= 1 && autoReconnectAttempt <= AUTO_RECONNECT_DELAYS_MS.length;
   return <div className="rc-app">
     <header className="rc-header">
-      {screen.kind !== "projects" ? <button type="button" className="rc-button rc-ghost" onClick={() => setScreen(screen.kind === "chat" ? { kind: "sessions", project: screen.project } : { kind: "projects" })}>返回</button> : null}
+      {screen.kind !== "projects" ? <button type="button" className="rc-button rc-ghost" onClick={() => setScreen(screen.kind === "computer" ? screen.back : screen.kind === "chat" ? { kind: "sessions", project: screen.project } : { kind: "projects" })}>返回</button> : null}
       <div className="rc-header-title">
-        <strong>{screen.kind === "projects" ? "项目" : screen.kind === "sessions" ? screen.project.name : screen.title}</strong>
-        <small>{connection?.hostName ? `${connection.hostName} · ` : ""}{safeUrlHost(pairing.relay)} · 端到端加密</small>
+        <strong>{screen.kind === "projects" ? "项目" : screen.kind === "sessions" ? screen.project.name : screen.kind === "computer" ? "电脑画面" : screen.title}</strong>
+        <small>{connection?.hostName ? `${connection.hostName} · ` : ""}{connection?.route === "direct" ? "局域网直连" : safeUrlHost(pairing.relay)} · 端到端加密</small>
       </div>
+      {screen.kind !== "computer" ? <button type="button" className="rc-button rc-ghost" disabled={!connection} onClick={() => setScreen({ kind: "computer", back: screen })}>电脑画面</button> : null}
       {confirmDisconnect ? <div className="rc-header-actions">
         <button type="button" className="rc-button rc-danger" onClick={disconnect}>确认断开</button>
         <button type="button" className="rc-button rc-ghost" onClick={() => { clearTimeout(disconnectConfirmTimer.current); setConfirmDisconnect(false); }}>取消</button>
@@ -164,6 +188,7 @@ export function RemoteClientApp({ platform }: { platform: RemoteClientPlatform }
       {screen.kind === "projects" ? <ProjectList connection={connection} onOpen={project => setScreen({ kind: "sessions", project })} /> : null}
       {screen.kind === "sessions" ? <SessionList connection={connection} project={screen.project} onOpen={(sessionId, title) => setScreen({ kind: "chat", project: screen.project, sessionId, title })} /> : null}
       {screen.kind === "chat" ? <RemoteChat key={screen.sessionId} connection={connection} projectId={screen.project.id} sessionId={screen.sessionId} /> : null}
+      {screen.kind === "computer" ? <RemoteComputer connection={connection} /> : null}
     </main>
   </div>;
 }

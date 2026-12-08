@@ -1,7 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { remoteRequestSchema } from "../src/remote/api.js";
-import { compactTimelineValue, fitTimelineTurns } from "../src/remote/timeline.js";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { compactTimelineValue, createRemoteSessionTimeline, fitTimelineTurns } from "../src/remote/timeline.js";
+import { SessionRecorder } from "../src/session/recorder.js";
+import { ensureAgentDirs } from "../src/session/store.js";
 import { toolDisplayName } from "../src/tools/presentation.js";
 import type { TimelineTurn } from "../src/desktop/renderer/src/sessionTimeline.js";
 import { mergeRemoteTurn } from "../src/desktop/renderer/src/remoteClient/remoteTurns.js";
@@ -30,6 +35,27 @@ test("timeline payloads truncate long text and drop the oldest turns to fit one 
   assert.ok(!JSON.stringify(secret).includes("abcdefghijklmnopqrstuvwxyz0123456789"), "secrets are redacted before leaving the host");
 });
 
+test("the timeline budget counts UTF-8 bytes, so Chinese text cannot overflow the encrypted message limit", () => {
+  // 每轮 7000 个汉字：未触发字符串截断，按字符数三轮约 2.1 万，按 UTF-8 字节约 6.3 万。
+  const turns = Array.from({ length: 3 }, (_, index) => turn(`t${index}`, "中".repeat(7_000)));
+  const fitted = fitTimelineTurns(turns, 30_000);
+  assert.ok(Buffer.byteLength(JSON.stringify(fitted)) <= 30_000);
+  assert.deepEqual(fitted.map(item => item.id), ["t2"]);
+  assert.equal(fitted[0]!.assistant, "中".repeat(7_000), "the kept turn is not truncated when it fits on its own");
+});
+
+test("timeline fitting stops reading older payloads once the newest suffix fills the budget", () => {
+  let oldestReads = 0;
+  const oldest = { ...turn("oldest", ""), get assistant() { oldestReads++; return "old"; } };
+  const newest = turn("newest", '中文😀"\\\n');
+  const middle = turn("middle", "history");
+  const budget = Buffer.byteLength(JSON.stringify([middle, newest]));
+  const turns = [oldest, turn("too-large", "a".repeat(400)), middle, newest];
+  assert.deepEqual(fitTimelineTurns(turns, budget), [middle, newest]);
+  assert.deepEqual(fitTimelineTurns(turns, budget - 1), [newest]);
+  assert.equal(oldestReads, 0, "turns before the first excluded turn need no payload processing");
+});
+
 test("live turn pushes replace the matching turn, including after the persisted id changes", () => {
   const history = [turn("t1", "one", "m1"), turn("run-2", "partial", "m2")];
   assert.deepEqual(mergeRemoteTurn(history, turn("run-2", "more", "m2")).map(item => item.assistant), ["one", "more"]);
@@ -54,4 +80,58 @@ test("remote permission answers carry the desktop card's actions without widenin
   ] as const) assert.equal(remoteRequestSchema.safeParse({ ...base, ...fields }).success, valid, JSON.stringify(fields));
   assert.equal(remoteRequestSchema.safeParse({ id: base.id, method: "timeline", sessionId: "s1", turns: 31 }).success, false);
   assert.equal(remoteRequestSchema.safeParse({ id: base.id, method: "answer", sessionId: "s1", runId: "r", toolCallId: "c", response: { status: "skipped" } }).success, true);
+});
+
+test("earlier timeline pages walk back from the oldest loaded turn until the first one", async t => {
+  const root = await mkdtemp(path.join(tmpdir(), "biny-remote-pages-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await ensureAgentDirs(root);
+  const recorder = new SessionRecorder(root);
+  for (let index = 0; index < 5; index++) {
+    recorder.record({ type: "user_message", messageId: `u${index}`, content: `question ${index}` });
+    recorder.record({ type: "assistant_message", content: `answer ${index}` });
+  }
+  await recorder.close();
+  const timeline = createRemoteSessionTimeline(root, recorder.sessionId, () => undefined);
+  t.after(() => timeline.close());
+
+  const latest = await timeline.read(2);
+  assert.deepEqual(latest.turns.map(turn => turn.user), ["question 3", "question 4"]);
+  assert.equal(latest.total, 5);
+  assert.equal(latest.hasEarlier, true);
+  const middle = await timeline.read(2, latest.turns[0]!.id);
+  assert.deepEqual(middle.turns.map(turn => turn.user), ["question 1", "question 2"]);
+  assert.equal(middle.hasEarlier, true);
+  // 用户消息 id 也能定位：实时回合的 id 落盘后会变，用户消息 id 不变。
+  const first = await timeline.read(2, "u1");
+  assert.deepEqual(first.turns.map(turn => turn.user), ["question 0"]);
+  assert.equal(first.hasEarlier, false);
+  assert.deepEqual((await timeline.read(2, first.turns[0]!.id)).turns, []);
+  assert.equal((await timeline.read(30)).hasEarlier, false, "a page that reaches the first turn has nothing earlier");
+  await assert.rejects(timeline.read(2, "missing-turn"), /Earlier turns changed/u);
+});
+
+test("a loaded remote chat publishes its first answer immediately and batches subsequent deltas", async t => {
+  const root = await mkdtemp(path.join(tmpdir(), "biny-remote-first-text-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await ensureAgentDirs(root);
+  const recorder = new SessionRecorder(root);
+  recorder.record({ type: "user_message", content: "previous question" });
+  await recorder.close();
+  const pushes: string[] = [];
+  let complete!: () => void;
+  const batched = new Promise<void>(resolve => { complete = resolve; });
+  const timeline = createRemoteSessionTimeline(root, recorder.sessionId, turn => {
+    pushes.push(turn.assistant);
+    if (turn.assistant === "one two") complete();
+  });
+  t.after(() => timeline.close());
+  await timeline.read(20);
+  const base = { sessionId: recorder.sessionId, runId: "new-run", timestamp: new Date().toISOString() };
+  timeline.observe({ ...base, type: "message.user", messageId: "m", content: "new question" });
+  timeline.observe({ ...base, type: "assistant.delta", content: "one" });
+  assert.deepEqual(pushes, ["one"]);
+  timeline.observe({ ...base, type: "assistant.delta", content: " two" });
+  assert.deepEqual(pushes, ["one"]);
+  await batched;
 });

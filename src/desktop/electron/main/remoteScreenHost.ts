@@ -9,10 +9,11 @@ export interface RemoteScreenDriver {
 
 export interface AgentWindow { pid: number; windowId?: string; label: string }
 
+// 逐帧画面（实时画面没连通时）的尺寸与 JPEG 质量；原画档给 1920 宽、0.8 质量，其余 1280 宽、0.55。
 const qualities: Record<RemoteScreenQuality, { maxWidth: number; quality: number }> = {
-  low: { maxWidth: 960, quality: 0.5 },
-  balanced: { maxWidth: 1280, quality: 0.6 },
-  high: { maxWidth: 1920, quality: 0.6 }
+  original: { maxWidth: 1920, quality: 0.8 },
+  hd: { maxWidth: 1280, quality: 0.55 },
+  smooth: { maxWidth: 1280, quality: 0.55 }
 };
 
 const consentReply = z.object({ allowed: z.boolean(), always: z.boolean(), timed_out: z.boolean().optional() }).passthrough();
@@ -24,7 +25,12 @@ function checked(reply: DriverReply): Record<string, unknown> {
   return reply.data;
 }
 
-export function createDesktopRemoteScreenHost(driver: RemoteScreenDriver, agentWindow: () => AgentWindow | undefined): RemoteScreenHost {
+/**
+ * 用 computer-use 守护进程实现手机「电脑」面板：取帧、电脑上的原生确认与提示、整台电脑的输入。
+ * 有手机在看时 keepAwake(true) 阻止显示器休眠，最后一路画面结束时 keepAwake(false)。
+ */
+export function createDesktopRemoteScreenHost(driver: RemoteScreenDriver, agentWindow: () => AgentWindow | undefined, keepAwake?: (on: boolean) => void): RemoteScreenHost {
+  const watching = new Set<string>();
   return {
     agentWindow: () => {
       const window = agentWindow();
@@ -33,7 +39,13 @@ export function createDesktopRemoteScreenHost(driver: RemoteScreenDriver, agentW
     async capture(target, quality) {
       const window = target === "agent" ? agentWindow() : undefined;
       if (target === "agent" && !window) return undefined;
-      const reply = await driver.capturePreview(window ? { pid: window.pid, windowId: window.windowId } : undefined, undefined, qualities[quality]);
+      let reply: DriverReply;
+      try {
+        reply = await driver.capturePreview(window ? { pid: window.pid, windowId: window.windowId } : undefined, undefined, qualities[quality]);
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith("capture_busy:")) return "capture_busy";
+        throw error;
+      }
       const image = reply.images[0];
       if (reply.errorCode || !image?.dataBase64) return undefined;
       const width = typeof reply.data.width === "number" ? reply.data.width : 0;
@@ -45,8 +57,16 @@ export function createDesktopRemoteScreenHost(driver: RemoteScreenDriver, agentW
       return { allowed: data.allowed, always: data.always, timedOut: data.timed_out };
     },
     async indicator(key, text) {
-      const data = indicatorReply.parse(checked(await driver.daemonCommand("remote_indicator", { key, text })));
-      return { stopEpoch: data.stop_epoch };
+      const before = watching.size > 0;
+      // 撤销时即使守护进程没有回应也不再算作在看，免得显示器一直不休眠。
+      try {
+        const data = indicatorReply.parse(checked(await driver.daemonCommand("remote_indicator", { key, text })));
+        if (text) watching.add(key);
+        return { stopEpoch: data.stop_epoch };
+      } finally {
+        if (!text) watching.delete(key);
+        if (before !== watching.size > 0) keepAwake?.(watching.size > 0);
+      }
     },
     async status() {
       const data = statusReply.parse(checked(await driver.daemonCommand("remote_status")));

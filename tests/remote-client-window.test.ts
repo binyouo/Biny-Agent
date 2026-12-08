@@ -9,7 +9,7 @@ hooks.deregister();
 
 const rendererDir = "/Applications/Biny App.app/Contents/Resources/app.asar/out/renderer";
 
-test("remote client window loads only its own renderer files and relay WebSockets", () => {
+test("remote client window loads only its own renderer files, relay WebSockets and LAN direct links", () => {
   const packaged = { rendererDir };
   for (const [url, allowed] of [
     ["file:///Applications/Biny%20App.app/Contents/Resources/app.asar/out/renderer/remote.html", true],
@@ -21,6 +21,19 @@ test("remote client window loads only its own renderer files and relay WebSocket
     ["ws://relay.example.com/c/token/__biny_e2e__", false],
     ["ws://127.0.0.1:8787/c/token/__biny_e2e__", true],
     ["ws://localhost:8787/c/token/__biny_e2e__", true],
+    ["ws://192.168.1.20:23019/__biny_e2e__", true],
+    ["ws://10.0.0.5:23019/__biny_e2e__", true],
+    ["ws://172.16.4.2:23019/__biny_e2e__", true],
+    ["ws://100.101.2.3:23019/__biny_e2e__", true],
+    ["ws://studio.local:23019/__biny_e2e__", true],
+    ["ws://192.168.1.20:23019/other", false],
+    ["ws://172.32.0.1:23019/__biny_e2e__", false],
+    ["ws://100.128.0.1:23019/__biny_e2e__", false],
+    ["ws://8.8.8.8:23019/__biny_e2e__", false],
+    ["ws://10.evil.example:23019/__biny_e2e__", false],
+    ["ws://192.168.evil.example:23019/__biny_e2e__", false],
+    ["ws://studio.local.example.com:23019/__biny_e2e__", false],
+    ["http://192.168.1.20:23019/__biny_e2e__", false],
     ["https://relay.example.com/api", false],
     ["http://127.0.0.1:3000/api", false],
     ["data:image/png;base64,AAAA", true],

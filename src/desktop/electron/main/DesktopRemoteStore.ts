@@ -16,7 +16,8 @@ const persistedSchema = z.object({
     enabled: z.boolean().optional(),
     pairing: z.object({ relay: z.string().max(2048), code: z.string().max(200) }).strict().optional(),
     devices: z.array(deviceRecord).max(100),
-    revokedDevices: z.array(z.string().max(200)).max(1000)
+    revokedDevices: z.array(z.string().max(200)).max(1000),
+    retired: z.array(z.object({ relay: z.string().max(2048), code: z.string().max(200), at: z.string().max(64) }).strict()).max(100).optional()
   }).strict()),
   client: z.object({
     deviceId: z.string().uuid().optional(),
@@ -34,8 +35,6 @@ function migrateLegacyHost(value: unknown): unknown {
   const { registrationKey, enabled, relay, code } = pairing as { registrationKey?: string; enabled?: boolean; relay: string; code: string };
   return { ...host, relay: relay === binyRelayOrigin ? undefined : relay, token: registrationKey, enabled, pairing: { relay, code } };
 }
-
-export type RemoteHostLink = z.infer<typeof remoteHostLink>;
 export type RemoteClientSaved = z.infer<typeof persistedSchema>["client"];
 type Persisted = z.infer<typeof persistedSchema>;
 
