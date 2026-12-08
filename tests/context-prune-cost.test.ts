@@ -52,7 +52,7 @@ const allowedCalls = new Set([
   "Math.floor", "this.inputBudget", "estimateMessageTokens", "messages.reduce", "isPrunedToolResult", "indexes.push",
   "prunableIndexes.slice", "Math.max", "prunedToolResultMessage", "messageTokenCost", "Math.ceil", "Buffer.byteLength",
   "projectMessageSentAt", "estimateTokens", "JSON.stringify", "message.content.map", "stringify", "String", "message.content[0].text.startsWith",
-  "messageText", "original.match", "messageToolName", "truncateTextToTokens", "value.slice", "suffix.slice"
+  "messageText", "original.match", "messageToolName", "truncateTextToTokens", "value.slice", "suffix.slice", "messageTokenCostCache.get", "messageTokenCostCache.set"
 ]);
 for (const [node, source] of selected) {
   const visit = (child: ts.Node): void => {
@@ -98,7 +98,7 @@ interface Pure {
   reset(): void;
   counts(): { costCalls: number; budgetReads: number };
 }
-const api = runInNewContext(compiled.outputText, { projectMessageSentAt, Buffer: { byteLength: Buffer.byteLength } },
+const api = runInNewContext(compiled.outputText, { projectMessageSentAt, Buffer: { byteLength: Buffer.byteLength }, messageTokenCostCache: new WeakMap() },
   { timeout: 1000, contextCodeGeneration: { strings: false, wasm: false } }) as Pure;
 const marker = "[earlier tool result compacted for this model step]";
 const archivedPath = `.biny/tool-results/tool-result-${"a".repeat(64)}.json`;
