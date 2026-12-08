@@ -63,6 +63,7 @@ const electron = {
   nativeImage: { createFromBuffer: () => ({ getSize: () => ({ width: 0, height: 0 }) }) },
   screen: { getDisplayMatching: () => ({ id: 1, workArea: { x: 0, y: 0, width: 1920, height: 1080 } }), getCursorScreenPoint: () => ({ x: 500, y: 500 }), getDisplayNearestPoint: () => ({ id: 1, workArea: { x: 0, y: 0, width: 1920, height: 1080 } }) },
   ipcMain: { handle() {}, removeHandler() {} },
+  powerSaveBlocker: { start: () => 1, stop: () => undefined },
   systemPreferences: { getMediaAccessStatus: () => "granted", isTrustedAccessibilityClient: () => true }
 };
 Object.assign(globalThis, { __computerDispatchElectron: electron });
@@ -336,7 +337,7 @@ async function fixture(t: TestContext, apps: Record<string, unknown>[] = [
   const hooks = registerHooks({ load(url, context, next) {
     return /\/electron\/index\.js$/.test(url) ? {
       format: "module", shortCircuit: true,
-      source: "export const {app,BrowserWindow,WebContentsView,clipboard,session,ipcMain,shell,systemPreferences,screen,nativeImage}=globalThis.__computerDispatchElectron;"
+      source: "export const {app,BrowserWindow,WebContentsView,clipboard,session,ipcMain,shell,powerSaveBlocker,systemPreferences,screen,nativeImage}=globalThis.__computerDispatchElectron;"
     } : next(url, context);
   } });
   const { DesktopBrowserService } = await import("../src/desktop/electron/main/DesktopBrowserService.js");

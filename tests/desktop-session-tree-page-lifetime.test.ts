@@ -92,6 +92,7 @@ async function appModule() {
     useWorkspaceInspector: "() => ({})",
     useSessionTimeline: "(document) => { window.__sessionDocument = document; return []; }",
     collectSessionChanges: "() => []",
+    createInspectorSessionProjector: "() => () => ({ changes: [], tools: [], loadedSkills: [] })",
     DEFAULT_FILE_PANEL_WIDTH: "320", DEFAULT_SIDEBAR_WIDTH: "240"
   };
   await build({ entryPoints: [entry], outfile: path.join(directory, "app.mjs"), bundle: true, platform: "node", format: "esm", packages: "external", jsx: "automatic", plugins: [{ name: "presentation-fixture", setup(builder) {

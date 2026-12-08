@@ -42,11 +42,12 @@ Object.assign(globalThis, { __computerServiceLifecycleElectron: {
   nativeImage: { createFromBuffer: () => ({ getSize: () => ({ width: 0, height: 0 }) }) },
   screen: { getDisplayMatching: () => ({ id: 1, workArea: { x: 0, y: 0, width: 1920, height: 1080 } }), getCursorScreenPoint: () => ({ x: 500, y: 500 }), getDisplayNearestPoint: () => ({ id: 1, workArea: { x: 0, y: 0, width: 1920, height: 1080 } }) },
   ipcMain: { handle: (channel: string, handler: (event: IpcMainInvokeEvent, value?: unknown) => unknown) => handlers.set(channel, handler), removeHandler: (channel: string) => handlers.delete(channel) },
+  powerSaveBlocker: { start: () => 1, stop: () => undefined },
   systemPreferences: { getMediaAccessStatus: () => "granted", isTrustedAccessibilityClient: () => true }
 } });
 const hooks = registerHooks({ load(url, context, next) {
   return /\/electron\/index\.js$/.test(url) ? { format: "module", shortCircuit: true,
-    source: "export const {app,BrowserWindow,WebContentsView,clipboard,dialog,session,ipcMain,shell,systemPreferences,screen,nativeImage}=globalThis.__computerServiceLifecycleElectron;"
+    source: "export const {app,BrowserWindow,WebContentsView,clipboard,dialog,session,ipcMain,shell,powerSaveBlocker,systemPreferences,screen,nativeImage}=globalThis.__computerServiceLifecycleElectron;"
   } : next(url, context);
 } });
 const { createComputerUseService } = await import("../src/desktop/electron/main/computerUseService.js");
