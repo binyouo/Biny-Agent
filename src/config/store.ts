@@ -165,8 +165,12 @@ export class FileConfigStore implements AgentConfigStore {
     if (await this.hasPendingCredentialJournal()) {
       return await this.transaction(() => this.loadUnlocked(workspaceRoot));
     }
-    const document = await loadConfig(workspaceRoot, this.pathOptions);
-    if (Object.values(document.providers).some(provider => Boolean(provider.apiKey || provider.oauth?.refreshToken))) {
+    // 首次运行时目录可能还不存在；加锁的事务会先建好目录，按原路径读取。
+    const document = await loadConfig(workspaceRoot, this.pathOptions).catch((error: unknown) => {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      throw error;
+    });
+    if (!document || Object.values(document.providers).some(provider => Boolean(provider.apiKey || provider.oauth?.refreshToken))) {
       return await this.transaction(() => this.loadUnlocked(workspaceRoot));
     }
     if (await this.hasPendingCredentialJournal()) {
