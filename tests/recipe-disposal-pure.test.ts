@@ -121,6 +121,7 @@ function fixture(options: { gate?: "readEvents" | "writeFile"; state?: string; q
     session.sessionSearchIndex = {close: async () => undefined}; session.titleAbort = new AbortController();
     session.emotionAnalysisScheduler = {close: async () => undefined, cancelAndDrain: async () => undefined};
     session.pendingMemoryTasks = new Set(); session.closed = false;
+    session.parentSessionCache = new Map(); session.recordedTerminals = new Map(); session.freshlyStartedRunIds = new Set();
     session.memoryRetriever = session.localMemory = {close(){}}; session.takeRelatedUsage = () => undefined;
     session.activeConfig = {context:{memory:{}}}; session.contextMemory = {restore(){},invalidateWorkspace(){},setPersonalization(){}};
     session.beginOperation = () => () => undefined; session.rehydrateSessionMessages = async messages => messages;

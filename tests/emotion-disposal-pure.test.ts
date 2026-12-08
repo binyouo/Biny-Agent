@@ -107,6 +107,7 @@ function fixture(gate: Gate = "rename", activityPending = false) {
     session.closeActivityContext = async () => { if (activityPending) await activity; };
     session.sessionSearchIndex = {close: async () => undefined}; session.titleAbort = new AbortController();
     session.pendingMemoryTasks = new Set(); session.closed = false;
+    session.parentSessionCache = new Map(); session.recordedTerminals = new Map(); session.freshlyStartedRunIds = new Set();
     session.memoryRetriever = session.localMemory = {close() {}};
     session.drainRecipeSuggestions = async () => undefined;
     session.takeRelatedUsage = () => undefined; session.toolModel = () => ({});
