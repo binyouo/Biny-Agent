@@ -14,6 +14,7 @@ import { projectShellStreams, shellOutputExcerpt } from "./shellOutputProjection
 
 const defaultProjectionThresholdBytes = 8 * 1024;
 const defaultKeepRecentResults = 2;
+const budgetTrimRatio = 0.5;
 const maxReadContentCharacters = 10_000;
 const maxSearchMatchCharacters = 600;
 const maxSearchOutputBytes = 12 * 1024;
@@ -115,6 +116,12 @@ export async function projectSingleToolResultForModel(
   });
 }
 
+/**
+ * 首次发送前固定精简结果；已发送的投影是缓存前缀，平时不再改写。
+ *
+ * `maxRetainedBytes` 只约束当前回合的工具结果，更早回合由上下文窗口剪枝与压缩管理。
+ * 超过预算时一次裁到预算的一半再冻结，避免每步只淘汰一条、在同一回合里反复击穿缓存。
+ */
 export async function projectStableToolResultsForModel(messages: AgentMessage[], options: ToolResultProjectionOptions = {}): Promise<AgentMessage[]> {
   let projected: AgentMessage[] = messages.map(message => message.role === "toolResult"
     ? { ...message, ...message.requestSnapshot, requestSnapshot: undefined } : message);
@@ -122,9 +129,11 @@ export async function projectStableToolResultsForModel(messages: AgentMessage[],
     const candidates = await projectToolResultsForModel(projected, { ...options, keepRecentResults: 0, maxRetainedBytes: undefined });
     projected = projected.map((message, index) => message.role === "toolResult" && messages[index]?.role === "toolResult" && !messages[index].requestSnapshot ? candidates[index]! : message);
   }
-  const bytes = projected.reduce((sum, message) => sum + (message.role === "toolResult" ? Buffer.byteLength(JSON.stringify(message.content), "utf8") : 0), 0);
+  const turnStart = latestUserMessageIndex(projected);
+  const bytes = projected.reduce((sum, message, index) => sum + (index > turnStart && message.role === "toolResult" ? Buffer.byteLength(JSON.stringify(message.content), "utf8") : 0), 0);
   if (options.maxRetainedBytes !== undefined && bytes > options.maxRetainedBytes) {
-    projected = await projectToolResultsForModel(projected, options);
+    const trimmed = await projectToolResultsForModel(projected, { ...options, maxRetainedBytes: Math.floor(options.maxRetainedBytes * budgetTrimRatio) });
+    projected = projected.map((message, index) => index > turnStart ? trimmed[index]! : message);
   }
   for (const [index, message] of messages.entries()) {
     const view = projected[index];
@@ -190,13 +199,14 @@ export async function projectToolResultsForModel(
     changed = true;
   }
   if (options.maxRetainedBytes !== undefined) {
+    // 预算只计当前回合；更早回合的结果已在之前的请求里发送过。
     const limit = Math.max(0, options.maxRetainedBytes);
-    const sizes = entries.map((entry) => Buffer.byteLength(JSON.stringify(projected[entry.index]!.content), "utf8"));
+    const sizes = entries.map((entry) => entry.currentTurn ? Buffer.byteLength(JSON.stringify(projected[entry.index]!.content), "utf8") : 0);
     let retainedBytes = sizes.reduce((total, bytes) => total + bytes, 0);
     const recentSteps = new Set(entries.filter((entry) => recentIndexes.has(entry.index)).map((entry) => entry.step));
     for (const [position, entry] of entries.entries()) {
       if (retainedBytes <= limit) break;
-      if (entry.message.toolName === "ToolSearch") continue;
+      if (!entry.currentTurn || entry.message.toolName === "ToolSearch") continue;
       if (recentIndexes.has(entry.index) || recentSteps.has(entry.step)
         || entry.message.content.some((part) => part.type !== "text")) continue;
       const current = projected[entry.index];
@@ -211,6 +221,15 @@ export async function projectToolResultsForModel(
     }
   }
   return changed ? projected : messages;
+}
+
+/** 与 `collectToolResults` 的回合划分一致：运行时上下文更新不是新的用户回合。 */
+function latestUserMessageIndex(messages: readonly AgentMessage[]): number {
+  for (let index = messages.length - 1; index >= 0; index--) {
+    const message = messages[index]!;
+    if (message.role === "user" && !isRuntimeContext(message)) return index;
+  }
+  return -1;
 }
 
 function collectToolResults(messages: AgentMessage[]): ToolResultEntry[] {
