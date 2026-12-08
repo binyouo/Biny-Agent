@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { RedactionStore } from "../src/privacy/store.js";
-import { maskJson, maskText } from "../src/privacy/index.js";
+import { maskText } from "../src/privacy/engine.js";
+import { maskJson } from "../src/privacy/json.js";
 import { createPrivacyFetch } from "../src/privacy/privacyFetch.js";
 
 const settings = { enabled: true };
