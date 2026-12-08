@@ -55,6 +55,8 @@ import { evaluateTaskRetry } from "./TaskRetryPolicy.js";
 import { readWorkerAttemptCheckpoint, runTaskClosure, type TaskClosureResult } from "./TaskClosure.js";
 import { isSessionWriterConflictError, SessionLeaseStore } from "./SessionLease.js";
 import { resolveHeartbeatSessionId } from "./heartbeatSession.js";
+import { readPersonalMainPointer, scheduleHeartbeatNote } from "./personalHeartbeat.js";
+import { personalToolGate } from "./personalPolicy.js";
 import { readWorkerSessionCheckpoint } from "./WorkerSession.js";
 import { WorktreeManager } from "./host/worktree.js";
 import { AutomationStore } from "./AutomationScheduler.js";
@@ -74,6 +76,7 @@ import { createWebSearchTool } from "../tools/web/search.js";
 import { ToolExecutionCoordinator } from "../agent/toolExecutionCoordinator.js";
 import { sendTelegramOwnerNotification } from "../channels/telegram.js";
 import type { AgentSessionEvent, AgentToolEvent } from "../agent/types.js";
+import { attachRemoteWorkspaceTools } from "../remoteHosts/runtime.js";
 import {
   isTaskVerificationEvidence,
   isTaskVerificationPermissionResult,
@@ -272,6 +275,9 @@ async function initializeCommandRuntime(
   const resourceBoot = options.resourceBoot ?? (ownsResourceScope ? "blocking" : "background");
   const resourceStart = resourceScope.start();
   const ai = new AiRegistry();
+  // 提前并发启动 git 快照探测；ensureAttachmentRoot 内部依赖 ensureAgentDirs，保持串行避免重复检查。
+  const checkpointsPromise = config.checkpoints.enabled ? CheckpointStore.open(workspaceRoot) : Promise.resolve(undefined);
+  void checkpointsPromise.catch(() => undefined);
   await ensureAgentDirs(persistenceRoot);
   await ensureAttachmentRoot(persistenceRoot);
   const runtimeAuthority = await RuntimeEventAuthority.open(persistenceRoot);
@@ -297,7 +303,11 @@ async function initializeCommandRuntime(
   };
   const managedProcesses = options.resourceRegistry?.createManagedProcesses(managedProcessOptions) ?? new ManagedProcessService(managedProcessOptions);
   cleanup.processes = () => managedProcesses.close();
-  await managedProcesses.initialize();
+  const todos = new TodoStore(persistenceRoot, recorder.sessionId);
+  const managedProcessesInit = managedProcesses.initialize();
+  const todosInit = todos.initialize();
+  void todosInit.catch(() => undefined);
+  await managedProcessesInit;
   let toolModelSelectionState: ToolModelSelectionState = { unavailableConnections: new Map() };
   let toolModelConfigHash: string | undefined;
   let toolModelConfig = config;
@@ -335,6 +345,8 @@ async function initializeCommandRuntime(
     },
     async () => (await configStore.load(workspaceRoot)).agent.rtkEnabled
   );
+  // 远程项目：本机目录只放会话与设置，文件与命令工具改道到绑定的 SSH 主机；后台进程与管理工具不支持远端。
+  const remoteWorkspace = await attachRemoteWorkspaceTools(toolRegistry, { workspaceRoot, ignore: config.workspace.ignore, attachmentRoot: projectAttachmentRoot });
   const browserToolNames = ["BrowserRead", "BrowserOpen", "BrowserListEnvironments", "BrowserListProfiles", "BrowserProfileHistory", "BrowserReadDom", "BrowserDOMSnapshot", "BrowserDOMAction", "BrowserLocatorRead", "BrowserLocatorAction", "BrowserCUA", "BrowserScreenshot", "BrowserTabFloat", "BrowserClick", "BrowserType", "BrowserPress", "BrowserWait", "BrowserBack", "BrowserForward", "BrowserReload", "BrowserClose", "BrowserScroll", "BrowserSelectOption", "BrowserSetChecked", "BrowserViewport", "BrowserEval", "BrowserCDP", "BrowserDialogStatus", "BrowserDialogRespond", "BrowserDialogAutoReply", "BrowserClipboardRead", "BrowserClipboardWrite", "BrowserUpload", "BrowserDownload", "BrowserExport", "ComputerLaunch", "ComputerMirror", "ComputerList", "ComputerObserve", "ComputerAction", "ComputerSequence"];
   let registeredMcpTools: string[] = [];
   let browserAutomationAttached = false;
@@ -360,9 +372,7 @@ async function initializeCommandRuntime(
     }
   };
   setBrowserAutomation(options.browserAutomation);
-  const checkpoints = config.checkpoints.enabled ? await CheckpointStore.open(workspaceRoot) : undefined;
-  const todos = new TodoStore(persistenceRoot, recorder.sessionId);
-  await todos.initialize();
+  const [checkpoints] = await Promise.all([checkpointsPromise, todosInit]);
   managementTools.registerBuiltinTool(createTodoTool(todos));
   const userInput = new UserInputRequests();
   const permissionManager = new PermissionManager({ ...config.permission, source: "global config.json + project .biny/settings.json" });
@@ -481,6 +491,8 @@ async function initializeCommandRuntime(
     },
     communication: taskCommunication,
     cancelTask: (taskRunId, reason) => cancelTaskRun(taskRunId, reason),
+    // 个人助手派出的后台任务按用户在设置里定的后台规则执行；其它工作区没有这份设置，不受影响。
+    toolGate: async (toolName, capability, args) => await personalToolGate(persistenceRoot, toolName, capability, args),
     runTask: async (input, context) => {
       const sessionId = context.sessionId ?? recorder.sessionId;
       const taskRunId = `agent-task:${sessionId}:${context.toolCallId}`;
@@ -603,10 +615,17 @@ async function initializeCommandRuntime(
   toolRegistry.registerHostReadQuery(createSkillResourceTool(currentSkillBundle), "read_skill_resource");
   refreshExtensionTools();
   const pluginsPerfStartedAt = perfNow();
-  const managedPlugins = await listEnabledProjectPlugins(workspaceRoot).catch((error: unknown) => {
-    loadedPlugins.push(`managed plugins (failed: ${error instanceof Error ? error.message : String(error)})`);
-    return [];
-  });
+  const [managedPlugins, managedGlobalPlugins, initialSubagentDefinitions] = await Promise.all([
+    listEnabledProjectPlugins(workspaceRoot).catch((error: unknown) => {
+      loadedPlugins.push(`managed plugins (failed: ${error instanceof Error ? error.message : String(error)})`);
+      return [];
+    }),
+    listEnabledGlobalPlugins().catch((error: unknown) => {
+      loadedPlugins.push(`global managed plugins (failed: ${error instanceof Error ? error.message : String(error)})`);
+      return [];
+    }),
+    config.extensions.subagent.enabled ? loadAgentDefinitions() : Promise.resolve([] as SubagentDefinition[])
+  ]);
   for (const plugin of [...config.extensions.plugins, ...managedPlugins]) {
     const label = typeof plugin === "string" ? plugin : plugin.path;
     try {
@@ -617,10 +636,6 @@ async function initializeCommandRuntime(
       loadedPlugins.push(`${label} (failed: ${error instanceof Error ? error.message : String(error)})`);
     }
   }
-  const managedGlobalPlugins = await listEnabledGlobalPlugins().catch((error: unknown) => {
-    loadedPlugins.push(`global managed plugins (failed: ${error instanceof Error ? error.message : String(error)})`);
-    return [];
-  });
   const globalPluginPaths = [...config.extensions.globalPlugins, ...managedGlobalPlugins];
   if (globalPluginPaths.length) {
     try {
@@ -657,7 +672,7 @@ async function initializeCommandRuntime(
       if (tool.name === "PlanStatus") managementTools.registerHostReadQuery(tool, "PlanStatus");
       else managementTools.registerSubagentTool(tool);
     }
-    subagentDefinitions = await loadAgentDefinitions();
+    subagentDefinitions = initialSubagentDefinitions;
   }
   toolRegistry.registerBuiltinTool(createCheckpointEvidenceTool(async (args, signal) => {
     if (!agent) throw new Error("Session is unavailable.");
@@ -692,6 +707,7 @@ async function initializeCommandRuntime(
       refreshSkills: () => resourceScope.refreshSkills(true)
     }),
     subagentPrompt: buildSubagentDefinitionsPrompt(subagentDefinitions),
+    workspacePrompt: remoteWorkspace?.prompt,
     skillPaths: (selection, runId) => skillPathsForSelection(skillsForRun(runId), selection),
     selectCapabilities: async (input, runId) => {
       return await preselectCapabilities({
@@ -754,6 +770,7 @@ async function initializeCommandRuntime(
         recorder: heartbeatRecorder,
         skillPrompt: (selection, runId) => skillPromptForSelection(skillsForRun(runId), selection),
         subagentPrompt: buildSubagentDefinitionsPrompt(subagentDefinitions),
+        workspacePrompt: remoteWorkspace?.prompt,
         skillPaths: (selection, runId) => skillPathsForSelection(skillsForRun(runId), selection),
         selectCapabilities: async (input, runId) => await preselectCapabilities({
           ...input,
@@ -842,12 +859,24 @@ async function initializeCommandRuntime(
           if (outcome.status !== "completed") throw new Error(outcome.error ?? "Heartbeat did not complete.");
           const heartbeatNotification = isHeartbeatQuietOutput(outcome.output) ? undefined : outcome.notification;
           if (heartbeatNotification && heartbeatNotificationDeduper.shouldSend(heartbeatNotification)) {
+            // 个人助手工作区的 Host 先把结论排进主对话；Telegram 仍照常尝试，两路任一送达即算已送达。
+            let delivered = false;
+            const personalMain = await readPersonalMainPointer(persistenceRoot).catch(() => undefined);
+            if (personalMain) {
+              try {
+                scheduleHeartbeatNote(automationStore, personalMain, heartbeatNotification);
+                delivered = true;
+              } catch (error) { console.warn(`[biny] Heartbeat note for the personal assistant failed: ${redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 500)}`); }
+            }
             try {
               if (ownerNotificationSink) await ownerNotificationSink(heartbeatNotification);
               else if (!await sendTelegramOwnerNotification(heartbeatNotification)) throw new Error("Telegram owner notification is not configured.");
-              heartbeatNotificationDeduper.recordDelivered(heartbeatNotification);
+              delivered = true;
             }
-            catch (error) { console.warn(`[biny] Telegram heartbeat notification failed: ${redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 500)}`); }
+            catch (error) {
+              if (!delivered) console.warn(`[biny] Telegram heartbeat notification failed: ${redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 500)}`);
+            }
+            if (delivered) heartbeatNotificationDeduper.recordDelivered(heartbeatNotification);
           }
         } finally {
           try {
@@ -1608,6 +1637,7 @@ async function initializeCommandRuntime(
         await agent.close();
       } finally {
         try {
+          remoteWorkspace?.dispose();
           await managedProcesses.close();
         } finally {
           try {
