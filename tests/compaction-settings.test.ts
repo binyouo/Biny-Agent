@@ -316,6 +316,19 @@ async function testRequestAnchorAndPersistentFailure(): Promise<void> {
     restored.recordProviderUsage({});
     assert.equal(restored.shouldCompactRunContext(context), true, "无 usage 响应不能复用前一次实测");
 
+    // Given 大上下文的 usage 不到本地估算一半（上游漏报缓存读取），Then 不采信为锚点，仍按估算触发压缩。
+    const large = makeMemory(workspaceRoot, provider, options, 100_000);
+    const largeContext = { systemPrompt: "system", tools: [], messages: [userMessage(270_000)] };
+    large.recordRequest({ ...largeContext, toolSources: new Map() });
+    large.recordProviderUsage({ inputTokens: 8_000 });
+    assert.equal(large.snapshot().usageAnchor, undefined);
+    assert.equal(large.getBudget().source, "estimated");
+    assert.equal(large.shouldCompactRunContext(largeContext), true, "低报的 usage 不能让将要爆窗的上下文躲过压缩");
+    large.recordRequest({ ...largeContext, toolSources: new Map() });
+    large.recordProviderUsage({ inputTokens: 60_000 });
+    assert.equal(large.snapshot().usageAnchor?.inputTokens, 60_000, "与估算同量级的实测仍作为锚点");
+    assert.equal(large.shouldCompactRunContext(largeContext), false);
+
     let now = 1_000;
     const bad = makeMemory(workspaceRoot, new RecordingModel(checkpointSummary), { ...options, now: () => now });
     const busy = { ...context, messages: [userMessage(12_000), userMessage(12_000)] };

@@ -4,7 +4,8 @@ import type { ModelCapabilities, ModelContextBudget, ModelLimits, ProviderModelD
 export const defaultModelContextWindow = 32_768;
 export const defaultModelOutputTokens = 8_192;
 export const defaultEffectiveContextWindowPercent = 95;
-export const defaultAutoCompactContextWindowPercent = 90;
+/** 默认在原始窗口达到 80% 时触发自动压缩，给单轮输出留出余量；设置页未配置时也按 80% 展示。 */
+export const defaultAutoCompactContextWindowPercent = 80;
 const defaultToolSchemaReserveTokens = 1_024;
 const defaultSystemPromptReserveTokens = 1_024;
 const defaultProtocolSafetyMarginTokens = 512;

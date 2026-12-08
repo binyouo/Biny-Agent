@@ -334,15 +334,21 @@ export class ContextMemory {
   recordProviderUsage(usage: AgentUsage, cacheHitRate?: number): void {
     const request = this.pendingRequest;
     this.pendingRequest = undefined;
-    this.usageAnchor = request && usage.inputTokens !== undefined && Number.isFinite(usage.inputTokens) && usage.inputTokens >= 0
-      ? { ...request, inputTokens: usage.inputTokens, measuredAt: new Date().toISOString() }
+    const inputTokens = usage.inputTokens;
+    const estimatedTokens = this.lastBudget.estimatedTokens;
+    // 上游漏报缓存读取等情况会把输入低报成估算的零头；据此锚定会把将要爆窗的上下文当成很小，
+    // 所以明显低于本地估算的 usage 不采信，继续按估算判断压缩。
+    const measured = inputTokens !== undefined && Number.isFinite(inputTokens) && inputTokens >= 0
+      && !(estimatedTokens !== undefined && estimatedTokens > 16_000 && inputTokens < estimatedTokens * 0.5);
+    this.usageAnchor = request && measured
+      ? { ...request, inputTokens, measuredAt: new Date().toISOString() }
       : undefined;
     this.lastBudget = { ...this.lastBudget, cacheHitRate };
-    if (usage.inputTokens === undefined || !Number.isFinite(usage.inputTokens) || usage.inputTokens < 0) return;
+    if (!measured) return;
     this.lastBudget = {
       ...this.lastBudget,
-      usedTokens: Math.max(0, usage.inputTokens),
-      providerInputTokens: Math.max(0, usage.inputTokens),
+      usedTokens: inputTokens,
+      providerInputTokens: inputTokens,
       source: "provider",
       measuredAt: new Date().toISOString()
     };
