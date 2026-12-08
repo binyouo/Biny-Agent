@@ -25,9 +25,11 @@ export interface RemoteWorkspaceTarget {
   root: string;
 }
 
+type RemoteFiles = Pick<RemoteDaemon, "call">;
+
 interface RemoteBackend {
   ssh: SshExecutor;
-  daemon(): Promise<RemoteDaemon>;
+  daemon(): Promise<RemoteFiles>;
 }
 
 interface RemoteStat { type: "file" | "directory" | "symlink" | "other"; size: number; mtimeMs: number }
@@ -51,7 +53,7 @@ function accessPath(context: ToolContext, relative: string): string {
   return path.join(context.workspaceRoot, ".remote-workspace", relative);
 }
 
-async function readRemoteText(daemon: RemoteDaemon, absolute: string, maxBytes: number): Promise<{ content: string; stat: { size: number; mtimeMs: number } } | undefined> {
+async function readRemoteText(daemon: RemoteFiles, absolute: string, maxBytes: number): Promise<{ content: string; stat: { size: number; mtimeMs: number } } | undefined> {
   try {
     const file = await daemon.call<{ b64: string; size: number; mtimeMs: number }>("readFile", { path: absolute, maxBytes });
     const bytes = Buffer.from(file.b64, "base64");
@@ -68,7 +70,12 @@ function hostLabel(target: RemoteWorkspaceTarget): string {
   return target.host.name;
 }
 
-export function createRemoteWorkspaceTools(context: ToolContext, target: RemoteWorkspaceTarget, backend: RemoteBackend): Tool[] {
+export function createRemoteWorkspaceTools(context: ToolContext, target: RemoteWorkspaceTarget, remote: RemoteBackend): Tool[] {
+  // 每次文件调用都带上项目根目录，由远端助手拒绝经符号链接落到项目外的路径。
+  const backend: RemoteBackend = { ssh: remote.ssh, daemon: async () => {
+    const daemon = await remote.daemon();
+    return { call: async (method, params = {}, timeoutMs) => await daemon.call(method, { ...params, root: target.root }, timeoutMs) };
+  } };
   return [readTool(context, target, backend), globTool(context, target, backend), grepTool(context, target, backend),
     writeTool(context, target, backend), editTool(context, target, backend), bashTool(context, target, backend)] as Tool[];
 }
@@ -173,6 +180,7 @@ function grepTool(context: ToolContext, target: RemoteWorkspaceTarget, backend: 
             ...(args.glob ? ["--glob", args.glob] : []), "-e", args.query, "."].map(shellQuote).join(" ");
           const grep = ["grep", "-rIn", "--exclude-dir=.git", ...(literal ? ["-F"] : ["-E"]), ...(ignoreCase ? ["-i"] : []),
             ...(args.glob ? [`--include=${args.glob}`] : []), "-e", args.query, "."].map(shellQuote).join(" ");
+          await (await backend.daemon()).call("exists", { path: base.absolute });
           const script = `${cdScript(base.absolute)} || exit 96; if command -v rg >/dev/null 2>&1; then ${rg}; else ${grep}; fi`;
           const result = await backend.ssh.run(target.host, script, { timeoutMs: 60_000, signal, maxOutputBytes: 8 * 1024 * 1024 });
           if (result.exitCode === 96) throw new Error(`Directory not found on ${hostLabel(target)}: ${args.path ?? "."}`);
@@ -327,7 +335,7 @@ function bashTool(context: ToolContext, target: RemoteWorkspaceTarget, backend: 
         approvalRule: `Bash(${args.command})`,
         async execute({ signal, onUpdate }) {
           // 远端先用登录 shell 载入用户环境，再在项目目录执行命令；不转发本机环境变量与凭据。
-          const script = `${cdScript(cwd.absolute)} || { echo "Directory not found: ${cwd.relative.replaceAll("\"", "")}" >&2; exit 96; }; exec sh -lc ${shellQuote(args.command)}`;
+          const script = `${cdScript(cwd.absolute)} || { printf '%s\\n' ${shellQuote(`Directory not found: ${cwd.relative}`)} >&2; exit 96; }; exec sh -lc ${shellQuote(args.command)}`;
           const result = await backend.ssh.run(target.host, script, { timeoutMs: args.timeoutMs ?? 120_000, signal,
             onStdout: chunk => onUpdate?.({ kind: "stdout", text: chunk.toString("utf8") }), onStderr: chunk => onUpdate?.({ kind: "stderr", text: chunk.toString("utf8") }) })
             .catch(error => {

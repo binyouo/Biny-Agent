@@ -23,6 +23,27 @@ function expand(p) {
   return p;
 }
 
+// 调用方给出 root 时，目标（不存在则取最近的已存在上级）的真实路径必须仍在 root 的真实路径之内，
+// 防止项目里的符号链接把读写带到工作区外。
+async function contained(p, root) {
+  const base = await fs.realpath(expand(root));
+  let probe = path.resolve(expand(p));
+  for (;;) {
+    let real;
+    try { real = await fs.realpath(probe); } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
+      const parent = path.dirname(probe);
+      if (parent === probe) return;
+      probe = parent;
+      continue;
+    }
+    const rel = path.relative(base, real);
+    if (rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel)) throw Object.assign(new Error('path resolves outside the workspace: ' + p), { code: 'EOUTSIDE' });
+    return;
+  }
+}
+const PATH_KEYS = ['path', 'from', 'to', 'cwd'];
+
 function info(st) {
   return { type: st.isDirectory() ? 'directory' : st.isFile() ? 'file' : st.isSymbolicLink() ? 'symlink' : 'other', size: st.size, mtimeMs: st.mtimeMs, mode: st.mode & 0o7777 };
 }
@@ -131,7 +152,11 @@ input.on('line', async line => {
   try { request = JSON.parse(line); } catch { return; }
   const method = methods[request.method];
   if (!method) { send({ id: request.id, error: { code: 'ENOMETHOD', message: 'unknown method ' + request.method } }); return; }
-  try { send({ id: request.id, result: await method(request.params || {}) }); }
+  try {
+    const params = request.params || {};
+    if (params.root !== undefined) for (const key of PATH_KEYS) if (params[key] !== undefined) await contained(params[key], params.root);
+    send({ id: request.id, result: await method(params) });
+  }
   catch (error) { send({ id: request.id, error: { code: error.code || 'EUNKNOWN', message: String(error.message || error) } }); }
 });
 input.on('close', () => process.exit(0));

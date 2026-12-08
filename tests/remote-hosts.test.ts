@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { access, chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -10,6 +10,8 @@ import { parseSshTarget, readSshConfigHosts } from "../src/remoteHosts/sshConfig
 import { RemoteHostConflictError, RemoteHostStore, type RemoteHostRecord } from "../src/remoteHosts/store.js";
 import { createRemoteWorkspaceTools, resolveRemotePath } from "../src/remoteHosts/tools.js";
 import type { Tool } from "../src/tools/types.js";
+import { PermissionManager } from "../src/permission/PermissionManager.js";
+import { analyzePermissionRequest } from "../src/permission/policy.js";
 
 /**
  * ssh 替身：跳过连接选项，把远端命令交给本机 sh 在隔离的 HOME 下执行；-O check 报告没有共享连接。
@@ -216,4 +218,40 @@ test("remote workspace tools read, write, edit, list, search and run commands in
   }) as typeof daemon.call;
   await assert.rejects(stale.execute({ toolCallId: "c2", operationId: "op2" }), /changed after it was read/u);
   assert.equal(await readFile(path.join(project, "src", "main.ts"), "utf8"), "changed elsewhere\n");
+});
+
+test("remote workspace tools refuse symlinks that leave the project and keep cwd out of the shell", { timeout: 60_000 }, async t => {
+  const fake = await fakeSsh(t);
+  const project = path.join(fake.home, "app");
+  const outside = path.join(fake.home, "outside");
+  await mkdir(project, { recursive: true });
+  await mkdir(outside, { recursive: true });
+  await writeFile(path.join(outside, "secret.txt"), "private\n");
+  await symlink(path.join(outside, "secret.txt"), path.join(project, "leak.txt"));
+  await symlink(outside, path.join(project, "linked"));
+  const local = await mkdtemp(path.join(tmpdir(), "biny-remote-ws-"));
+  t.after(() => rm(local, { recursive: true, force: true }));
+  const ssh = new SshExecutor({ controlDir: local, sshBinary: fake.binary, platform: "win32" });
+  const daemon = new RemoteDaemon(host(), ssh);
+  t.after(() => daemon.dispose());
+  const tools = createRemoteWorkspaceTools({ workspaceRoot: local, ignore: [] }, { host: host(), root: project }, { ssh, daemon: async () => daemon });
+
+  await assert.rejects(call(tool(tools, "Read"), { path: "leak.txt" }), /outside the workspace/u);
+  await assert.rejects(call(tool(tools, "Write"), { path: "linked/planted.txt", content: "x\n" }), /outside the workspace/u);
+  await assert.rejects(access(path.join(outside, "planted.txt")));
+  await assert.rejects(call(tool(tools, "Grep"), { query: "private", path: "linked" }), /outside the workspace/u);
+
+  const marker = path.join(fake.home, "pwned");
+  const ran = await call(tool(tools, "Bash"), { command: "true", cwd: `missing$(touch ${marker})` });
+  assert.equal(ran.status, "failed");
+  await assert.rejects(access(marker), "the cwd text is never evaluated by the remote shell");
+});
+
+test("project deny paths also stop remote writes and moves", () => {
+  const permissions = new PermissionManager({ mode: "full-access", denyPaths: [".env"] });
+  const request = (fileChange: { operation: "write" | "move"; path: string; destinationPath?: string }) =>
+    analyzePermissionRequest({ toolName: "Edit", args: {}, sessionId: "s", projectRoot: "/tmp/project", fileChange: { ...fileChange, server: "build box" } });
+  assert.equal(permissions.evaluate(request({ operation: "write", path: ".env" })).decision, "deny");
+  assert.equal(permissions.evaluate(request({ operation: "move", path: "notes.md", destinationPath: ".env" })).decision, "deny");
+  assert.notEqual(permissions.evaluate(request({ operation: "write", path: "src/main.ts" })).decision, "deny");
 });
