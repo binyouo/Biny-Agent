@@ -1,12 +1,5 @@
-import type { experimental_runCodeMode as ExperimentalRunCodeMode } from "@ai-sdk/code-mode";
+import { CodeModeToolError, experimental_runCodeMode } from "@ai-sdk/code-mode";
 import { jsonSchema, tool } from "ai";
-
-type CodeModeSdk = typeof import("@ai-sdk/code-mode");
-let codeModeSdkPromise: Promise<CodeModeSdk> | undefined;
-function loadCodeModeSdk(): Promise<CodeModeSdk> {
-  codeModeSdkPromise ??= import("@ai-sdk/code-mode");
-  return codeModeSdkPromise;
-}
 import { z } from "zod";
 import { zodToolInput } from "../tools/zodToolInput.js";
 import type { AgentTool, AgentToolResult } from "./core/types.js";
@@ -57,6 +50,8 @@ export const codeModeDescription = [
   `All nested calls use normal permissions. Up to ${String(codeModePolicy.maxInFlightBridgeRequests)} bridge requests can be in flight. No direct filesystem, process, module imports, or unrestricted network access. Supply a short description in the user's language. timeout_ms defaults to 120000, maximum 600000.`
 ].join("\n\n");
 const hostDrainTimeoutMs = 500;
+
+class RecoverableCodeModeToolError extends CodeModeToolError {}
 
 export interface CodeModeResult {
   ok: boolean;
@@ -133,9 +128,7 @@ export async function executeCodeModeCell(input: {
     }
   }
   policy.maxCellDurationMs = Math.min(policy.maxCellDurationMs, input.timeoutMs ?? 120_000);
-  const { CodeModeToolError, experimental_runCodeMode } = await loadCodeModeSdk();
-  class RecoverableCodeModeToolError extends CodeModeToolError {}
-  const runner = experimental_runCodeMode as typeof ExperimentalRunCodeMode & { executionTimeoutBudgetVersion?: number; consoleOutputVersion?: number };
+  const runner = experimental_runCodeMode as typeof experimental_runCodeMode & { executionTimeoutBudgetVersion?: number; consoleOutputVersion?: number };
   if (runner.executionTimeoutBudgetVersion !== 1 || runner.consoleOutputVersion !== 1) {
     return { ok: false, error: "Code Mode execution-time protection or streaming console support is unavailable. Install the pinned runtime patches before using Code Mode.", childCalls: [] };
   }
@@ -155,7 +148,7 @@ export async function executeCodeModeCell(input: {
     fatalError ??= message;
     bridgeAbort.abort(new Error(message));
   };
-  const toolSet: Parameters<typeof ExperimentalRunCodeMode>[0]["tools"] = Object.create(null);
+  const toolSet: Parameters<typeof experimental_runCodeMode>[0]["tools"] = Object.create(null);
   const cellSignal = (signal?: AbortSignal): AbortSignal => signal ? AbortSignal.any([cellAbortSignal, signal]) : cellAbortSignal;
   const availableTools = () => [...active.values()].filter((entry) => input.isCurrent(entry.name, entry));
   const discoveryTools = () => [...new Map([...(input.getModelTools?.() ?? []), ...availableTools()].map((entry) => [entry.name, entry])).values()]
