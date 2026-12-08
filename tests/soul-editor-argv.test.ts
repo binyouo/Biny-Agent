@@ -62,7 +62,7 @@ function invoke(options: Options = {}): Outcome {
         error: settings.spawnError ? new Error("synthetic spawn failure") : undefined };
     }
     ${code}
-    void editSoulCommand().then(() => { output.done = true; }, error => { output.error = error.message; output.done = true; });
+    void editSoulCommand(new SoulStorage()).then(() => { output.done = true; }, error => { output.error = error.message; output.done = true; });
   `).runInContext(context, { timeout: 1_000 });
   const outcome = JSON.parse(new Script("JSON.stringify(output)").runInContext(context, { timeout: 1_000 }) as string) as Outcome;
   assert.equal(outcome.done, true);

@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import type { Command } from "commander";
+import type { SoulStorage } from "../../agent/context/soulStorage.js";
 
 export function registerSoulCommands(program: Command): void {
   const command = program.command("soul").description("Show and evolve the persistent Soul");
@@ -30,12 +31,13 @@ export function registerSoulCommands(program: Command): void {
   command.command("reset").alias("delete").description("Remove the user override and use the fixed default persona")
     .action(() => execute(async () => await show(["reset"])));
   command.command("edit").description("Open SOUL.md in the configured editor")
-    .action(() => execute(editSoulCommand));
+    .action(() => execute(async () => {
+      const { SoulStorage } = await import("../../agent/context/soulStorage.js");
+      await editSoulCommand(new SoulStorage());
+    }));
 }
 
-async function editSoulCommand(): Promise<void> {
-  const { SoulStorage } = await import("../../agent/context/soulStorage.js");
-  const storage = new SoulStorage();
+async function editSoulCommand(storage: Pick<SoulStorage, "ensureEditable">): Promise<void> {
   const snapshot = await storage.ensureEditable();
   const configuredEditor = process.env.VISUAL?.trim() || process.env.EDITOR?.trim();
   if (!configuredEditor && process.platform !== "darwin") {
