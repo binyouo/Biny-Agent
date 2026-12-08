@@ -26,11 +26,11 @@ for (const mode of ["warm", "cold", "batch-warm", "batch-cold", "compacted", "br
         await fs.rm(root, { recursive: true, force: true });
       }
     });
-    const bodies: Array<{ messages: Array<{ role: string; content: unknown }> }> = [];
+    const bodies: Array<{ messages: Array<{ role: string; content: unknown }>; operation?: string }> = [];
     context.mock.method(globalThis, "fetch", async (input: unknown, init?: RequestInit) => {
       assert.equal(input instanceof Request ? input.url : String(input), "http://notice-fixture.invalid/v1/chat/completions");
       const body = JSON.parse(String(init?.body));
-      bodies.push(body);
+      bodies.push({ ...body, operation: new Headers(init?.headers).get("x-biny-operation") ?? undefined });
       const output = JSON.stringify(body.messages).includes("durable context checkpoint") ? checkpointText(JSON.stringify(body.messages).match(/\[source (m\d+) kind=message role=user\]/u)?.[1]) : "Fixture complete";
       return new Response([{ choices: [{ index: 0, delta: { content: output }, finish_reason: null }] }, { choices: [{ index: 0, delta: {}, finish_reason: "stop" }] }, "[DONE]"].map(chunk => `data: ${typeof chunk === "string" ? chunk : JSON.stringify(chunk)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
     });
@@ -134,7 +134,9 @@ for (const mode of ["warm", "cold", "batch-warm", "batch-cold", "compacted", "br
       await run();
       for (const [index, report] of reports.entries()) {
         assert.ok(bodies.some(body => JSON.stringify(body.messages).includes(report)), "durable report must remain in restored model context");
-        for (const body of bodies) assert.equal(JSON.stringify(body.messages).split(report).length - 1, 1, "report appears once per request, not reinjected twice");
+        // 后台标题、记忆等辅助请求可能晚到且不携带会话上下文；只检查主循环请求。
+        assert.ok(bodies.some(item => item.operation === "agent"), "main loop requests are captured");
+        for (const body of bodies.filter(item => item.operation === "agent")) assert.equal(JSON.stringify(body.messages).split(report).length - 1, 1, "report appears once per request, not reinjected twice");
         assert.equal(runtime.taskRuns.hasMessageReceipt(task.taskRunId, reportIds[index]!), true);
         assert.equal((await readSessionEvents(file)).filter(event => event.type === "user_message" && event.messageId === reportIds[index]).length, 1);
       }
