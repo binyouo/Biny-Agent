@@ -25,8 +25,10 @@ test("scheduled heartbeats back off after consecutive failures and resume their 
   const fireAt = async (hour: number, minute: number) => {
     now = new Date(2026, 8, 22, hour, minute);
     tick!();
-    for (let turn = 0; scheduler.status().running; turn++) {
-      assert.ok(turn < 1_000, "heartbeat tick did not settle");
+    // tick 会写状态文件，负载高时需要的事件循环轮数不固定；按真实时间设硬超时。
+    const deadline = performance.now() + 5_000;
+    while (scheduler.status().running) {
+      assert.ok(performance.now() < deadline, "heartbeat tick did not settle");
       await nextTurn();
     }
   };
