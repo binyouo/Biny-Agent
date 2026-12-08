@@ -25,6 +25,19 @@ export async function resolveHeartbeatSessionId(persistenceRoot: string): Promis
     .map(async file => ({ id: sessionIdFromFile(file), modified: (await fs.stat(file)).mtimeMs })));
   legacy.sort((a, b) => b.modified - a.modified || b.id.localeCompare(a.id));
   const id = legacy[0]?.id ?? `heartbeat-${randomUUID()}`;
+  await writeBinding(bindingPath, id);
+  return id;
+}
+
+/**
+ * 心跳间隔通常长于 provider 缓存有效期，每次都冷发整段历史；历史过长时换绑一个新会话，
+ * 旧会话原样保留可查。调用方持有项目的心跳租约。
+ */
+export async function rotateHeartbeatSession(persistenceRoot: string): Promise<void> {
+  await writeBinding(path.join(agentDir(persistenceRoot), "heartbeat-session"), `heartbeat-${randomUUID()}`);
+}
+
+async function writeBinding(bindingPath: string, id: string): Promise<void> {
   const temporary = `${bindingPath}.${randomUUID()}.tmp`;
   try {
     await fs.writeFile(temporary, `${id}\n`, { mode: 0o600, flag: "wx" });
@@ -32,5 +45,4 @@ export async function resolveHeartbeatSessionId(persistenceRoot: string): Promis
   } finally {
     await fs.rm(temporary, { force: true });
   }
-  return id;
 }

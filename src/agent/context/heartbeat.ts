@@ -147,6 +147,9 @@ export class HeartbeatScheduler {
   private inFlight = false;
   private lastHeartbeatAt?: string;
   private lastError?: string;
+  /** 连续失败后按 2、4 倍间隔退避（默认 30 分钟间隔即 60、120 分钟），成功后恢复。 */
+  private consecutiveFailures = 0;
+  private retryAt = 0;
 
   constructor(options: HeartbeatSchedulerOptions) {
     this.schedule = options.schedule ?? defaultHeartbeatSchedule;
@@ -189,8 +192,10 @@ export class HeartbeatScheduler {
   private async tick(force = false): Promise<boolean> {
     if (this.inFlight) return false;
     if (!force && !isActiveHour(this.schedule, this.now())) return false;
+    if (!force && this.now().getTime() < this.retryAt) return false;
     this.inFlight = true;
     this.lastError = undefined;
+    const startedAt = this.now().getTime();
     try {
       const now = this.now();
       const content = await this.fileStore.read();
@@ -220,9 +225,17 @@ export class HeartbeatScheduler {
         }
       }
       this.lastHeartbeatAt = this.now().toISOString();
+      this.consecutiveFailures = 0;
+      this.retryAt = 0;
       return true;
     } catch (error) {
-      if (!this.abort.signal.aborted) this.lastError = errorMessage(error);
+      if (!this.abort.signal.aborted) {
+        this.lastError = errorMessage(error);
+        this.consecutiveFailures += 1;
+        // 从本轮开始时刻计，减半个间隔吸收定时器抖动，让退避后的那一拍按时执行。
+        const intervalMs = this.schedule.intervalMinutes * 60_000;
+        this.retryAt = startedAt + intervalMs * Math.min(2 ** this.consecutiveFailures, 4) - intervalMs / 2;
+      }
       return false;
     } finally {
       this.inFlight = false;

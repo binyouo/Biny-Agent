@@ -54,7 +54,7 @@ import { DurableTaskRunStore, isTaskRunTerminal, type TaskRetrySafety, type Task
 import { evaluateTaskRetry } from "./TaskRetryPolicy.js";
 import { readWorkerAttemptCheckpoint, runTaskClosure, type TaskClosureResult } from "./TaskClosure.js";
 import { isSessionWriterConflictError, SessionLeaseStore } from "./SessionLease.js";
-import { resolveHeartbeatSessionId } from "./heartbeatSession.js";
+import { resolveHeartbeatSessionId, rotateHeartbeatSession } from "./heartbeatSession.js";
 import { readPersonalMainPointer, scheduleHeartbeatNote } from "./personalHeartbeat.js";
 import { personalToolGate } from "./personalPolicy.js";
 import { readWorkerSessionCheckpoint } from "./WorkerSession.js";
@@ -183,6 +183,8 @@ export interface RuntimeToolCatalogEntry {
 }
 
 const backgroundOwners = new Set<{ start(): void; stop(): void }>();
+/** 心跳会话历史（不含系统提示与工具定义）的估算上限，超过后换新会话。 */
+const heartbeatHistoryTokenLimit = 16_000;
 
 export interface CommandRuntimeOptions {
   persistenceRoot?: string;
@@ -740,6 +742,9 @@ async function initializeCommandRuntime(
   if (!agent) throw new Error("Failed to initialize Biny agent runtime.");
 
   const heartbeatNotificationDeduper = new HeartbeatNotificationDeduper();
+  /** 最近一次非 quiet 的心跳结论；换到新会话后放进首轮提示，避免重复提醒同一件事。 */
+  let lastHeartbeatReport: string | undefined;
+  let heartbeatCarryover: string | undefined;
   const runModelManager = async (currentConfig: AgentConfig, alias: string, signal?: AbortSignal): Promise<ModelManager> => {
     signal?.throwIfAborted();
     const cloned = structuredClone(currentConfig);
@@ -830,8 +835,11 @@ async function initializeCommandRuntime(
           const sessionId = await resolveHeartbeatSessionId(persistenceRoot);
           leases.acquire(sessionId);
           const taskReview = await buildHeartbeatTaskReview(persistenceRoot, agent.getSessionRecorder().sessionId, sessionGoals, graphs, taskRuns);
-          const heartbeatPrompt = taskReview ? `${prompt}\n\n${taskReview}` : prompt;
-          const diary = /(?:DAILY DIARY TIME|MISSED DIARY CATCH-UP)/u.test(heartbeatPrompt);
+          const basePrompt = taskReview ? `${prompt}\n\n${taskReview}` : prompt;
+          const heartbeatPrompt = heartbeatCarryover
+            ? `${basePrompt}\n\nPREVIOUS HEARTBEAT REPORT (earlier heartbeat history was archived):\n${heartbeatCarryover}`
+            : basePrompt;
+          const diary = /(?:DAILY DIARY TIME|MISSED DIARY CATCH-UP)/u.test(basePrompt);
           const currentConfig = await configStore.load(workspaceRoot);
           const alias = (!diary ? resolveToolModelAlias(currentConfig) : undefined) ?? currentConfig.defaultModel;
           const model = await runModelManager(currentConfig, alias, signal);
@@ -857,7 +865,9 @@ async function initializeCommandRuntime(
             }
           }
           if (outcome.status !== "completed") throw new Error(outcome.error ?? "Heartbeat did not complete.");
+          heartbeatCarryover = undefined;
           const heartbeatNotification = isHeartbeatQuietOutput(outcome.output) ? undefined : outcome.notification;
+          if (heartbeatNotification) lastHeartbeatReport = heartbeatNotification.slice(0, 2_000);
           if (heartbeatNotification && heartbeatNotificationDeduper.shouldSend(heartbeatNotification)) {
             // 个人助手工作区的 Host 先把结论排进主对话；Telegram 仍照常尝试，两路任一送达即算已送达。
             let delivered = false;
@@ -877,6 +887,14 @@ async function initializeCommandRuntime(
               if (!delivered) console.warn(`[biny] Telegram heartbeat notification failed: ${redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 500)}`);
             }
             if (delivered) heartbeatNotificationDeduper.recordDelivered(heartbeatNotification);
+          }
+          // 心跳间隔长于缓存有效期，每次都冷发整段历史；历史超过上限就换新会话，只带上最近结论。
+          // 换绑失败只是继续沿用旧会话，不能把已完成的巡检记成失败。
+          if (((await session.contextStatus()).budget.breakdown?.messages ?? 0) > heartbeatHistoryTokenLimit) {
+            try {
+              await rotateHeartbeatSession(persistenceRoot);
+              heartbeatCarryover = lastHeartbeatReport;
+            } catch (error) { console.warn(`[biny] Heartbeat session rotation failed: ${redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 500)}`); }
           }
         } finally {
           try {
