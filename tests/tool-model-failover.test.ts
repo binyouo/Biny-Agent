@@ -5,7 +5,7 @@ import test from "node:test";
 import type { AgentModel, ModelStreamEvent } from "../src/agent/core/types.js";
 import { configSchema, defaultConfig } from "../src/config/schema.js";
 import { resolveToolModelCandidates, type ToolModelCandidate } from "../src/llm/toolModel.js";
-import { type ToolModelSelectionState, generateToolModelText, toolModelFailureScope, ToolModelCandidatesExhaustedError } from "../src/llm/toolModelRequest.js";
+import { type ToolModelSelectionState, generateToolModelText, isModelServiceUnavailable, toolModelFailureScope, ToolModelCandidatesExhaustedError } from "../src/llm/toolModelRequest.js";
 
 function candidate(id: string, domain: string, operation: () => Promise<string>): ToolModelCandidate {
   const model: AgentModel = testModel({
@@ -130,6 +130,18 @@ test("普通 429、网络错误和 5xx 不扩大到其他连接", async () => {
       candidate("other", "other", async () => { nextCalls++; return "wrong"; })
     ], [{ role: "user", content: "select" }]), (actual) => actual === error);
     assert.equal(nextCalls, 0);
+  }
+});
+
+test("后台任务把限流、网关故障、网络故障和上下文不足视为服务不可用，内容类错误不算", () => {
+  const network = (code: string) => new TypeError("fetch failed", { cause: Object.assign(new Error(code), { code }) });
+  for (const error of [failure(402, "Insufficient Balance"), failure(429, "rate limited"), failure(502), failure(503), failure(524),
+    network("ENOTFOUND"), network("ECONNRESET"), new Error("outer", { cause: failure(503) }),
+    failure(400, "request (9000 tokens) exceeds the available context size (4096 tokens)")]) {
+    assert.equal(isModelServiceUnavailable(error), true, error.message);
+  }
+  for (const error of [new Error("LLM did not return parseable JSON"), failure(400, "invalid request body"), new TypeError("fetch failed"), "boom"]) {
+    assert.equal(isModelServiceUnavailable(error), false, String(error));
   }
 });
 

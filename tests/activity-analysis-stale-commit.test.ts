@@ -6,6 +6,7 @@ import { test } from "node:test";
 import { runInNewContext } from "node:vm";
 import ts from "typescript";
 import { z } from "zod";
+import { isModelServiceUnavailable } from "../src/llm/toolModelRequest.js";
 
 const root = new URL("../", import.meta.url);
 function source(path: string): ts.SourceFile {
@@ -173,7 +174,7 @@ function fixture(response: Response = "success") {
     }
   };
   const api = runInNewContext(javascript, {
-    createHash, z, Error,
+    createHash, z, Error, isModelServiceUnavailable,
     console: { error() {} },
     nativeJsonMessages: (system: string, prompt: string) => ({ system, prompt }),
     generateNativeText: async (_model: unknown, messages: { prompt: string }) => {

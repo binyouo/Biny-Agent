@@ -5,6 +5,7 @@ import { z } from "zod";
 import { generateNativeText, type NativeTextGenerationOptions, type NativeTextGenerationResult } from "./nativeJson.js";
 import type { ToolModelCandidate } from "./toolModel.js";
 import { ProviderAuthenticationError } from "./ProviderRuntime.js";
+import { isModelContextOverflowError } from "./modelErrors.js";
 
 export interface ToolModelSelectionState {
   unavailableConnections: Map<string, { retryAt: number; failures: number }>;
@@ -77,6 +78,31 @@ export function toolModelFailureScope(error: unknown): "connection" | "model" | 
     current = failure.cause;
   }
   return modelFailure ? "model" : undefined;
+}
+
+/** 限流、网关与服务端整体不可用。 */
+const unavailableStatusCodes = new Set([429, 502, 503, 504, 524, 529]);
+/** 连接级网络故障（DNS、拒绝、重置、超时）。 */
+const networkFailureCodes = new Set(["ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ECONNRESET", "ETIMEDOUT", "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_SOCKET"]);
+
+/**
+ * 后台批量任务据此整轮停下并退避：除连接永久失败外，限流、网关 5xx、DNS 等网络故障和
+ * 上游上下文窗口不足也会让后续逐条请求连环失败。交互式候选切换仍只看 `toolModelFailureScope`，
+ * 不因瞬时故障扩大到其他连接。解析失败等与服务状态无关的错误不在此列。
+ */
+export function isModelServiceUnavailable(error: unknown): boolean {
+  if (toolModelFailureScope(error) !== undefined) return true;
+  const seen = new Set<object>();
+  let current = error;
+  for (let depth = 0; depth < 8 && typeof current === "object" && current !== null && !seen.has(current); depth++) {
+    seen.add(current);
+    const failure = current as { statusCode?: unknown; code?: unknown; cause?: unknown };
+    if (typeof failure.statusCode === "number" && unavailableStatusCodes.has(failure.statusCode)) return true;
+    if (typeof failure.code === "string" && networkFailureCodes.has(failure.code)) return true;
+    if (isModelContextOverflowError(current)) return true;
+    current = RetryError.isInstance(current) ? current.lastError : failure.cause;
+  }
+  return false;
 }
 
 export async function generateToolModelText(

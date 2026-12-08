@@ -26,6 +26,7 @@ import { narrateActivityReport } from "../../../activity/reportNarrative.js";
 import { resolveToolModel } from "../../../llm/toolModel.js";
 import { generateActivitySuggestions, type ActivitySuggestionsResult } from "../../../activity/suggestions.js";
 import { ActivityAnalysisScheduler } from "../../../activity/analysisScheduler.js";
+import { ActivityModelBackoff } from "../../../activity/modelBackoff.js";
 import { ActivityEmbeddingScheduler } from "../../../activity/embeddingScheduler.js";
 import { precomputeActivityEmbeddings } from "../../../activity/semanticSearch.js";
 import { writeDailyActivityNote } from "../../../activity/dailyNotes.js";
@@ -201,6 +202,8 @@ export class ActivityRecorderService {
   private stopEpoch = 0;
   private analysisAbort = new AbortController();
   private readonly analysisScheduler: ActivityAnalysisScheduler;
+  /** 会话分析与日报共用同一工具模型，失败退避也共用，避免两路各自撞墙。 */
+  private readonly modelBackoff: ActivityModelBackoff;
   private readonly embeddingScheduler: ActivityEmbeddingScheduler;
   private readonly getEmbeddingRuntime: (() => Promise<EmbeddingModelRuntime | undefined>) | undefined;
   private readonly dailySummaryTimers: import("../../../activity/analysisScheduler.js").ActivityAnalysisSchedulerTimers;
@@ -223,6 +226,7 @@ export class ActivityRecorderService {
     this.captureTimerScheduler = options.captureTimers ?? {setInterval,clearInterval};
     this.sessionIdleTimers = options.sessionIdleTimers ?? {setTimeout,clearTimeout};
     this.now = options.now ?? Date.now;
+    this.modelBackoff = new ActivityModelBackoff(this.now);
     this.readFrontmostBundle = options.readFrontmostBundle ?? readMacFrontmostBundle;
     this.hasScreenRecordingPermission = options.hasScreenRecordingPermission ?? checkMacScreenRecordingPermission;
     this.independentCaptureAvailable = process.platform === "darwin"
@@ -574,11 +578,14 @@ export class ActivityRecorderService {
     const settings = await this.runtimeSettingsSnapshot();
 
     const model = resolveToolModel(config);
+    if (model && this.modelBackoff.blocked(model)) return;
     const store = new ActivityStore();
     await store.open(settings.outputDirectory, this.agentDir);
     try {
       const operation = createActivityOperation(store, settings, () => this.runtimeSettingsSnapshot(), signal);
-      await analyzePendingActivitySessions({ store, model, ...operation, writeMemories: this.writeMemories, onAnalyzed: this.onAnalyzed });
+      const result = await analyzePendingActivitySessions({ store, model, ...operation, writeMemories: this.writeMemories, onAnalyzed: this.onAnalyzed });
+      if (model && result.serviceUnavailable) this.modelBackoff.recordFailure(model);
+      else if (model && result.analyzed > 0) this.modelBackoff.recordSuccess(model);
     } finally {
       await store.close();
     }
@@ -1338,6 +1345,8 @@ export class ActivityRecorderService {
         const dateKey = formatLocalDateKey(yesterday);
         const config = await this.configStore.load();
         signal.throwIfAborted();
+        const model = resolveToolModel(config);
+        if (model && this.modelBackoff.blocked(model)) return;
         const settings = await this.runtimeSettingsSnapshot();
 
         const store = new ActivityStore();
@@ -1348,13 +1357,15 @@ export class ActivityRecorderService {
             const latest = buildActivitySummary(store, "daily", dateKey, new Date(existing.generatedAt));
             if (Object.entries(latest.stats).every(([key, value]) => isDeepStrictEqual(existing.stats[key as keyof typeof latest.stats], value))) return;
           }
-          await refreshActivitySummaryWithNarrative(store, "daily", dateKey, {
-            model: resolveToolModel(config),
-
+          const summary = await refreshActivitySummaryWithNarrative(store, "daily", dateKey, {
+            model,
             ...createActivityOperation(store, settings, () => this.runtimeSettingsSnapshot(), signal),
             now,
             withNarrative: true
           });
+          // 叙事失败时只保留了统计 fallback；退避后再试，不在同一故障上每 15 分钟重发。
+          if (model && summary.model === undefined) this.modelBackoff.recordFailure(model);
+          else if (model) this.modelBackoff.recordSuccess(model);
         } finally {
           await store.close();
         }
