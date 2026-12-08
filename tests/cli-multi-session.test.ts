@@ -18,9 +18,10 @@ const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "biny-cli-paral
 const previousAgentDir = process.env.BINY_AGENT_DIR;
 process.env.BINY_AGENT_DIR = path.join(root, "agent");
 const responses = new Map<string, ServerResponse>();
-let providerRequests = 0;
+// 标题等后台辅助请求可能在任意阶段晚到；“不得执行”只看主循环请求。
+let agentRequests = 0;
 const provider = createServer(async (request, response) => {
-  providerRequests++;
+  if (request.headers["x-biny-operation"] === "agent") agentRequests++;
   let text = "";
   for await (const chunk of request) text += String(chunk);
   const body = JSON.parse(text) as { messages: Array<{ role: string; content: unknown }> };
@@ -104,11 +105,11 @@ try {
 
   phase = "reject invalid plan subcommand";
   const sessionsBeforeInvalidCommand = (await client.listRuntimeSessions()).map((session) => session.sessionId).sort();
-  const requestsBeforeInvalidCommand = providerRequests;
+  const requestsBeforeInvalidCommand = agentRequests;
   const invalidCommand = await command(["plan", "must-not-execute"]);
   assert.notEqual(invalidCommand.code, 0);
   assert.match(invalidCommand.output, /unknown command 'must-not-execute'/u);
-  assert.equal(providerRequests, requestsBeforeInvalidCommand, "非法子命令不得发起模型请求");
+  assert.equal(agentRequests, requestsBeforeInvalidCommand, "非法子命令不得发起模型请求");
   assert.deepEqual((await client.listRuntimeSessions()).map((session) => session.sessionId).sort(), sessionsBeforeInvalidCommand,
     "非法子命令不得创建执行会话");
 
