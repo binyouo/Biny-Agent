@@ -168,7 +168,7 @@ async function fixture(t: TestContext) {
   const expand = async (id = "a"): Promise<void> => {
     const row = group(id).querySelector('.biny-project-row')!;
     if (row.getAttribute("aria-expanded") !== "true") await click(row);
-    const localMore = button("显示更多", group(id)); if (localMore) await click(localMore);
+    const localMore = [...group(id).querySelectorAll<HTMLButtonElement>("button")].find(item => item.textContent?.startsWith("显示全部")); if (localMore) await click(localMore);
   };
   const load = async (id = "a"): Promise<void> => {
     await expand(id);

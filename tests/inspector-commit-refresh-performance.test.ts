@@ -22,8 +22,15 @@ test("Git refresh reconciles selected paths without scanning every file per sele
   const act = async (action: () => void): Promise<void> => { await React.act(async () => { action(); }); };
   const refresh = async (): Promise<void> => await act(() => dom.window.dispatchEvent(new dom.window.Event("focus")));
   const checkbox = (path: string): HTMLInputElement => document.querySelector(`[aria-label="选择 ${path}"]`)!;
+  const props = { projectId: "p", onCount() {}, onSwitchBranch: async () => {}, onPreviewFile() {} };
+  const render = async (active: boolean): Promise<void> => await act(() => root.render(React.createElement(WorkspaceCommitPanel, { ...props, active })));
   try {
-    await act(() => root.render(React.createElement(WorkspaceCommitPanel, { projectId: "p", active: true, onCount() {}, onSwitchBranch: async () => {}, onPreviewFile() {} })));
+    await render(true);
+    await render(false);
+    reads = 0;
+    await render(false);
+    assert.equal(reads, 0, "无关父组件更新不遍历隐藏的提交文件");
+    await render(true);
     await act(() => document.querySelector<HTMLInputElement>('[aria-label="选择所有变更"]')!.click());
     reads = 0;
     await refresh();

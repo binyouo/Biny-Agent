@@ -42,7 +42,7 @@ test("sidebar reuses a date formatter per list render while preserving timestamp
     onImportSession: noop, onRemoveProject: noop, onSearch: noop, onToggleSidebar: noop };
   const root = createRoot(document.getElementById("root")!);
   const render = async () => { await act(() => root.render(React.createElement(Sidebar, props))); };
-  const more = () => [...document.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent === "显示更多")!;
+  const more = () => [...document.querySelectorAll<HTMLButtonElement>("button")].find(b => b.textContent?.startsWith("显示全部"))!;
   try {
     await render();
     await act(() => more().click());

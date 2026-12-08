@@ -1,3 +1,4 @@
+/** 已选中的项目终端连接 PTY；关闭标签才终止对应 shell。 */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Terminal } from "@xterm/xterm";
 import { FitAddon } from "@xterm/addon-fit";
@@ -5,6 +6,9 @@ import type { DesktopTerminalHandle, DesktopTerminalTab } from "../../../protoco
 import { readThemeColors } from "../themeColors.js";
 import { Icon } from "./Icon.js";
 import "@xterm/xterm/css/xterm.css";
+
+const HIDDEN_OUTPUT_BATCH_MS = 100;
+const HIDDEN_OUTPUT_BATCH_LENGTH = 64 * 1024;
 
 export function TerminalView({ projectId, active = true }: { projectId: string; active?: boolean }): React.JSX.Element {
   const [tabs, setTabs] = useState<DesktopTerminalTab[]>();
@@ -69,24 +73,31 @@ export function TerminalView({ projectId, active = true }: { projectId: string; 
     {tabs === undefined && !error ? <div className="inspector-empty" role="status">正在连接终端…</div> : null}
     {tabs?.length === 0 ? <div className="inspector-empty"><Icon name="terminal" size={24} /><p>没有打开的终端</p><button type="button" disabled={busy} onClick={() => void add()}>新建终端</button></div> : null}
     {(tabs ?? []).map((tab) => <div className="inspector-terminal-screen" hidden={activeSlot !== tab.slotId} key={tab.slotId}>
-      <TerminalScreen projectId={projectId} slotId={tab.slotId} active={active && activeSlot === tab.slotId} onHandle={(terminalId) => setTabs((current) => current?.map((entry) => entry.slotId === tab.slotId && entry.terminalId !== terminalId ? { ...entry, terminalId } : entry))} />
+      <TerminalScreen projectId={projectId} tab={tab} active={active && activeSlot === tab.slotId} onHandle={(terminalId) => setTabs((current) => current?.map((entry) => entry.slotId === tab.slotId && entry.terminalId !== terminalId ? { ...entry, terminalId } : entry))} />
     </div>)}
   </section>;
 }
 
-function TerminalScreen({ projectId, slotId, active, onHandle }: { projectId: string; slotId: string; active: boolean; onHandle(id: string): void }): React.JSX.Element {
+function TerminalScreen({ projectId, tab: { slotId, terminalId: listedTerminalId }, active, onHandle }: { projectId: string; tab: DesktopTerminalTab; active: boolean; onHandle(id: string): void }): React.JSX.Element {
   const containerRef = useRef<HTMLDivElement>(null);
   const terminalRef = useRef<Terminal | undefined>(undefined);
   const fitRef = useRef<FitAddon | undefined>(undefined);
+  const flushOutputRef = useRef<() => void>(undefined);
   const activeRef = useRef(active);
+  const listedTerminalRef = useRef(listedTerminalId);
   const handleRef = useRef(onHandle);
-  useLayoutEffect(() => { activeRef.current = active; handleRef.current = onHandle; }, [active, onHandle]);
+  const [started, setStarted] = useState(active);
+  useLayoutEffect(() => {
+    activeRef.current = active;
+    listedTerminalRef.current = listedTerminalId;
+    handleRef.current = onHandle;
+  }, [active, listedTerminalId, onHandle]);
   const [error, setError] = useState<string>();
   const [exitCode, setExitCode] = useState<number>();
   const [restartToken, setRestartToken] = useState(0);
   useEffect(() => {
     const container = containerRef.current;
-    if (!container) return;
+    if (!container || !started) return;
     setError(undefined);
     setExitCode(undefined);
     const term = new Terminal({ cursorBlink: true, scrollback: 5_000, fontSize: 13, lineHeight: 1.3,
@@ -98,6 +109,16 @@ function TerminalScreen({ projectId, slotId, active, onHandle }: { projectId: st
     fitRef.current = fit;
     let terminalId: string | undefined;
     let disposed = false;
+    let bufferedOutput = "";
+    let flushTimer: ReturnType<typeof setTimeout> | undefined;
+    const flushOutput = (): void => {
+      clearTimeout(flushTimer);
+      flushTimer = undefined;
+      if (!bufferedOutput) return;
+      term.write(bufferedOutput);
+      bufferedOutput = "";
+    };
+    flushOutputRef.current = flushOutput;
     const applyTheme = (): void => {
       term.options.theme = readThemeColors(container, {
         background: "--code", foreground: "--text", cursor: "--accent", cursorAccent: "--code",
@@ -121,6 +142,13 @@ function TerminalScreen({ projectId, slotId, active, onHandle }: { projectId: st
     const pending: import("../../../protocol.js").DesktopTerminalEvent[] = [];
     const applyEvent = (event: import("../../../protocol.js").DesktopTerminalEvent): void => {
       if (event.terminalId !== terminalId) return;
+      if (event.type === "data" && !activeRef.current) {
+        bufferedOutput += event.data;
+        if (bufferedOutput.length >= HIDDEN_OUTPUT_BATCH_LENGTH) flushOutput();
+        else flushTimer ??= setTimeout(flushOutput, HIDDEN_OUTPUT_BATCH_MS);
+        return;
+      }
+      flushOutput();
       if (event.type === "data") term.write(event.data);
       else setExitCode(event.exitCode);
     };
@@ -137,7 +165,7 @@ function TerminalScreen({ projectId, slotId, active, onHandle }: { projectId: st
     };
     const connect = async (): Promise<DesktopTerminalHandle> => {
       if (slotId !== "preview" || restartToken === 0) {
-        return await window.biny.createTerminal(projectId, 80, 24, slotId);
+        return await window.biny.createTerminal(projectId, 80, 24, slotId, restartToken === 0 ? listedTerminalRef.current : undefined);
       }
       const result = await window.biny.startProjectPreview(projectId);
       if (result.kind !== "script") throw new Error("当前项目使用静态预览，请在浏览器面板查看。");
@@ -153,13 +181,22 @@ function TerminalScreen({ projectId, slotId, active, onHandle }: { projectId: st
       fitVisible();
       if (activeRef.current) term.focus();
     }).catch((reason: unknown) => { stopEvents(); if (!disposed) setError(String(reason)); });
-    return () => { disposed = true; observer.disconnect(); themeObserver.disconnect(); themeMedia.removeEventListener("change", applyTheme); stopEvents(); data.dispose(); resize.dispose(); term.dispose(); terminalRef.current = undefined; fitRef.current = undefined; };
-  }, [projectId, slotId, restartToken]);
+    return () => {
+      disposed = true;
+      clearTimeout(flushTimer);
+      flushOutputRef.current = undefined;
+      observer.disconnect(); themeObserver.disconnect(); themeMedia.removeEventListener("change", applyTheme);
+      stopEvents(); data.dispose(); resize.dispose(); term.dispose();
+      terminalRef.current = undefined; fitRef.current = undefined;
+    };
+  }, [projectId, slotId, restartToken, started]);
   useEffect(() => {
     if (!active) return;
+    if (!started) { setStarted(true); return; }
+    flushOutputRef.current?.();
     const frame = requestAnimationFrame(() => { if ((containerRef.current?.clientWidth ?? 0) > 40) { fitRef.current?.fit(); terminalRef.current?.focus(); } });
     return () => cancelAnimationFrame(frame);
-  }, [active]);
+  }, [active, started]);
   return <div className="terminal-view">
     <div className="terminal-screen" ref={containerRef} />
     {error !== undefined || exitCode !== undefined ? <div className="terminal-overlay" role="alert"><span>{error ?? `进程已退出（${exitCode}）`}</span><button autoFocus type="button" onClick={() => setRestartToken((token) => token + 1)}>重新启动</button></div> : null}

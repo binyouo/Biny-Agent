@@ -1,8 +1,8 @@
 import React from "react";
 import type { SVGProps } from "react";
 import {
-  Activity, Archive, ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, AtSign, Bell, Box, Brain, BrainCircuit,
-  Calendar, Camera, ChartColumn, Check, ChevronDown, CirclePlus, CircleCheck, CircleHelp, CircleX, Code, Copy,
+  Activity, Archive, ArrowDown, ArrowLeftRight, ArrowLeft, ArrowRight, ArrowUp, ArrowUpRight, AtSign, Bell, Box, Brain, BrainCircuit,
+  Calendar, Camera, ChartColumn, Check, ChevronDown, CirclePlus, Clock, CircleCheck, CircleHelp, CircleX, Code, Copy,
   CornerDownRight, Cpu, Crop, Database, Diff, Download, Ellipsis, Eye, EyeOff, ExternalLink, File, FileDiff,
   FilePen, FileText, FlaskConical, FoldVertical, Folder, FolderOpen, Folders, GitBranch, GitCommitHorizontal,
   GitPullRequest, Globe, Goal, GripVertical, Hand, History, House, Image, Info, KeyRound, LayoutGrid, LayoutList,
@@ -17,6 +17,8 @@ import type { LucideIcon } from "lucide-react";
 const ICONS = {
   at: AtSign,
   activity: Activity,
+  clock: Clock,
+  swap: ArrowLeftRight,
   add: Plus,
   archive: Archive,
   "arrow-down": ArrowDown,
@@ -148,14 +150,5 @@ export function Icon({ name, size = 16, ...props }: IconProps): React.JSX.Elemen
     <Glyph aria-hidden="true" fill={FILLED.has(name) ? "currentColor" : "none"} size={size} strokeWidth={1.75} {...props}>
       {name === "memory-off" ? <path d="m4 4 16 16" /> : null}
     </Glyph>
-  );
-}
-
-export function BinyMark({ size = 30 }: { size?: number }): React.JSX.Element {
-  return (
-    <svg aria-hidden="true" className="biny-mark" height={size} viewBox="0 0 32 32" width={size}>
-      <rect fill="currentColor" height="30" rx="9" width="30" x="1" y="1" />
-      <path d="M10 8.5h6.7c4 0 6.4 1.8 6.4 4.8 0 1.8-.9 3.2-2.6 4 2.2.7 3.4 2.2 3.4 4.4 0 3.4-2.8 5.8-7.2 5.8H10a2 2 0 0 1-2-2v-15a2 2 0 0 1 2-2Zm3.2 3v4.3h3.3c1.8 0 2.8-.8 2.8-2.2 0-1.4-1-2.1-3-2.1h-3.1Zm0 7.2v5.8h3.7c2.1 0 3.2-1 3.2-2.9 0-1.9-1.2-2.9-3.6-2.9h-3.3Z" fill="var(--mark-ink)" />
-    </svg>
   );
 }

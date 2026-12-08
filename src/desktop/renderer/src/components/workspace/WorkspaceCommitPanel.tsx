@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import type { DesktopGitBranch, DesktopGitStatus } from "../../../../protocol.js";
 import { Icon } from "../Icon.js";
 
-export function WorkspaceCommitPanel({ projectId, active, onCount, onSwitchBranch, onPreviewFile }: {
+export const WorkspaceCommitPanel = memo(function WorkspaceCommitPanel({ projectId, active, onCount, onSwitchBranch, onPreviewFile }: {
   projectId: string;
   active: boolean;
   onCount(count: number): void;
@@ -34,8 +34,11 @@ export function WorkspaceCommitPanel({ projectId, active, onCount, onSwitchBranc
     inFlight.current = true; setBusy(true); setError(undefined);
     try {
       const next = await window.biny.projectGitStatus(projectId);
+      if (!alive.current) return;
+      adopt(next);
+      setNotRepository(false);
       const refs = await window.biny.listProjectBranches(projectId);
-      if (alive.current) { adopt(next); setBranches(refs); setNotRepository(false); }
+      if (alive.current) setBranches(refs);
     } catch (reason) {
       if (alive.current) {
         if (/当前项目不是 Git 仓库/u.test(String(reason))) { setSnapshot(undefined); setBranches([]); onCount(0); setNotRepository(true); }
@@ -114,4 +117,4 @@ export function WorkspaceCommitPanel({ projectId, active, onCount, onSwitchBranc
       {snapshot?.files.map((file) => <div className="inspector-commit-file" key={file.path}><input type="checkbox" aria-label={`选择 ${file.path}`} checked={selected.has(file.path)} disabled={busy || /U|AA|DD/u.test(file.status)} onChange={() => setSelected((previous) => { const next = new Set(previous); if (next.has(file.path)) next.delete(file.path); else next.add(file.path); return next; })} /><code>{file.status}</code><button type="button" onClick={() => onPreviewFile(file.path)} title={file.path}>{file.path}</button></div>)}
     </div>
   </section>;
-}
+});

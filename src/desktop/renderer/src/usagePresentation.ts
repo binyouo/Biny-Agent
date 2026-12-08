@@ -1,6 +1,6 @@
 import type { ModelChoice } from "../../../llm/ModelRegistry.js";
 import type { InteractiveRuntimeSnapshot } from "../../../runtime/agentEvents.js";
-import type { ContextTokenBreakdown, SessionContextUsage, UsageSummary } from "../../../session/metadata.js";
+import type { ContextTokenBreakdown, SessionContextUsage } from "../../../session/metadata.js";
 import type { SessionEvent } from "../../../session/recorder.js";
 import type { DesktopSessionDocument } from "../../protocol.js";
 import { lastReportedInputTokens } from "./app/desktopState.js";
@@ -81,16 +81,6 @@ export function resolveContextCapacity(
   return current.find((value) => value?.contextWindowIsFallback !== true) ?? current[0] ?? historical;
 }
 
-export function formatUsageCost(summary: Pick<UsageSummary, "calls" | "costUsd" | "pricingKnown">): string {
-  if (!summary.calls) return "—";
-  if (!summary.pricingKnown || summary.costUsd === undefined) return "未知";
-  return formatUsd(summary.costUsd);
-}
-
-export function formatTokenCount(tokens: number): string {
-  return tokens.toLocaleString("zh-CN");
-}
-
 export function formatContextUsage(usage?: ContextUsage) {
   if (!usage || !Number.isFinite(usage.contextWindow) || usage.contextWindow <= 0 || !Number.isFinite(usage.usedTokens)) return undefined;
   const usedTokens = Math.max(0, usage.usedTokens);
@@ -133,13 +123,4 @@ export function formatContextUsage(usage?: ContextUsage) {
       ? "未提供"
       : `${(Math.min(1, Math.max(0, usage.cacheHitRate)) * 100).toFixed(1)}%`
   };
-}
-
-export function formatCacheHitRate(rate: number | undefined): string {
-  if (rate === undefined) return "—";
-  return `${String(Math.round(Math.min(1, Math.max(0, rate)) * 100))}%`;
-}
-
-function formatUsd(value: number): string {
-  return `$${value.toFixed(value >= 0.01 ? 2 : 6)}`;
 }

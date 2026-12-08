@@ -221,9 +221,10 @@ export class DesktopProjectService {
 
   async projectGitStatus(projectIdValue: string): Promise<DesktopGitStatus> {
     const project = this.requireProject(projectIdValue);
-    await assertGitRepository(project);
-    const top = (await runGit(project.path, ["rev-parse", "--show-toplevel"])).stdout.replace(/\n$/u, "");
-    if (await fs.realpath(top) !== await fs.realpath(project.path)) throw new Error("请打开 Git 仓库根目录后操作提交。");
+    // 一次 rev-parse --show-toplevel 同时校验仓库存在与顶层路径，省去独立的 rev-parse --git-dir 子进程。
+    const top = await assertGitRepositoryTopLevel(project);
+    const [realTop, realProject] = await Promise.all([fs.realpath(top), fs.realpath(project.path)]);
+    if (realTop !== realProject) throw new Error("请打开 Git 仓库根目录后操作提交。");
     const [status, branch, head] = await Promise.all([
       runGit(project.path, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=all"]),
       runGit(project.path, ["branch", "--show-current"]),
@@ -976,6 +977,17 @@ async function assertGitRepository(project: DesktopProject): Promise<void> {
   if (project.missing || !await directoryExists(project.path)) throw new Error("项目目录不可用，无法操作 Git 分支。");
   try {
     await runGit(project.path, ["rev-parse", "--git-dir"]);
+  } catch (error) {
+    if (isGitRepositoryMissing(error)) throw new Error("当前项目不是 Git 仓库。");
+    throw new Error(`检查 Git 仓库失败：${gitErrorText(error)}`);
+  }
+}
+
+async function assertGitRepositoryTopLevel(project: DesktopProject): Promise<string> {
+  if (project.missing || !await directoryExists(project.path)) throw new Error("项目目录不可用，无法操作 Git 分支。");
+  try {
+    // Git appends one LF; any other trailing whitespace belongs to the path.
+    return (await runGit(project.path, ["rev-parse", "--show-toplevel"])).stdout.replace(/\n$/u, "");
   } catch (error) {
     if (isGitRepositoryMissing(error)) throw new Error("当前项目不是 Git 仓库。");
     throw new Error(`检查 Git 仓库失败：${gitErrorText(error)}`);

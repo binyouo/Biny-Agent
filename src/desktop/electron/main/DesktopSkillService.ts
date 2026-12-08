@@ -45,6 +45,7 @@ import type {
 } from "../../protocol.js";
 import { DesktopStateStore } from "./DesktopStateStore.js";
 import { readManagedSkillVersion, rollbackSkillVersion, type ManagedSkillVersion } from "../../../extensions/skillVersions.js";
+import { isNotFound } from "../../../utils/fs.js";
 
 const maxPluginEntries = 64;
 
@@ -499,11 +500,6 @@ async function countPluginModules(target: string): Promise<number | undefined> {
 function isPluginModule(filePath: string): boolean {
   return [".js", ".mjs", ".cjs"].includes(path.extname(filePath).toLowerCase());
 }
-
-function isNotFound(error: unknown): boolean {
-  return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT";
-}
-
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }

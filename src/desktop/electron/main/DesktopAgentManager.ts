@@ -95,6 +95,8 @@ import { activeRun, isTerminalRunEvent, pendingPermission, runtimeIsBusy, type A
 import { DurableTaskRunStore } from "../../../runtime/TaskRunStore.js";
 import { splitAttachmentReferences } from "../../attachmentReferences.js";
 import type {
+  DesktopAutomationItem,
+  DesktopAutomationOverview,
   DesktopAttachment,
   DesktopChatPersonalizationOverride,
   DesktopEmbeddingModelDescriptor,
@@ -156,6 +158,8 @@ import type {
 import { McpToolHost, type McpServerDetails, type McpServerStatus } from "../../../extensions/mcp.js";
 import { attachDesktopComputerMcp } from "../../../computer/desktopMcp.js";
 import type { AutomationCreateInput } from "../../../runtime/AutomationScheduler.js";
+import { desktopAutomationItems } from "./automationOverview.js";
+import { redactSecrets } from "../../../utils/secrets.js";
 import { GoalGraphStore } from "../../../runtime/GoalGraphStore.js";
 import { CapabilityStore } from "../../../runtime/CapabilityStore.js";
 import { WorktreeManager, type WorktreeStatusView } from "../../../runtime/host/worktree.js";
@@ -2400,6 +2404,40 @@ export class DesktopAgentManager {
     }
   }
 
+  /**
+   * 设置「定时任务」页：列出所有项目的定时任务与触发记录。运行中的 Host 直接查询，
+   * 其余项目只读打开本地库，不为查看而启动 Host。单个项目读取失败单独报告。
+   */
+  async automationOverview(): Promise<DesktopAutomationOverview> {
+    const items: DesktopAutomationItem[] = [];
+    const failures: DesktopAutomationOverview["failures"] = [];
+    await Promise.all(this.state.projects().filter(project => !project.missing).map(async (project) => {
+      try {
+        const { automations, fires } = await this.readAutomations(project.id);
+        items.push(...desktopAutomationItems(project, automations, fires));
+      } catch (error) {
+        failures.push({ projectId: project.id, projectName: project.name, error: redactSecrets(error instanceof Error ? error.message : String(error)) });
+      }
+    }));
+    items.sort((a, b) => a.projectName.localeCompare(b.projectName) || a.name.localeCompare(b.name));
+    return { items, failures };
+  }
+
+  private async readAutomations(projectId: string): Promise<{ automations: unknown; fires: unknown }> {
+    const managed = await this.getRuntime(projectId, false);
+    if (managed && !managed.runtime.isRetired) {
+      const [automations, fires] = await Promise.all([managed.runtime.automationList(), managed.runtime.automationPending()]);
+      return { automations, fires };
+    }
+    const persistenceRoot = await this.projects.dataRoot(this.projects.requireProject(projectId));
+    const authority = await RuntimeEventAuthority.openReadOnly(persistenceRoot);
+    if (!authority) return { automations: [], fires: [] };
+    try {
+      const store = await AutomationStore.open(persistenceRoot, authority);
+      return { automations: store.list(), fires: store.listPending() };
+    } finally { authority.close(); }
+  }
+
   async referenceEntries(projectId: string, kind?: LocalReferenceKind): Promise<RuntimeReferenceEntry[]> {
     if (kind === "tool") return runtimeReferenceEntries({}, await this.toolCatalog(projectId));
     const project = this.projects.requireProject(projectId);
@@ -2431,6 +2469,17 @@ export class DesktopAgentManager {
   async runtimeEvents(projectId: string, afterSequence?: number, limit?: number): Promise<unknown> {
     const { runtime } = await this.ensureRuntime(projectId);
     return await runtime.subscribeRuntimeEvents({ afterSequence, limit });
+  }
+
+  /** 连上（必要时启动）项目 Host 后读取定时任务；连接随后保留，Host 才会按时触发。 */
+  /** 只建立到项目 Host 的连接，不读取工作区；Host 是否常驻由它自己的后台职责决定。 */
+  async connectRuntime(projectId: string): Promise<void> {
+    await this.ensureRuntime(projectId);
+  }
+
+  async listAutomations(projectId: string): Promise<unknown> {
+    const { runtime } = await this.ensureRuntime(projectId);
+    return await runtime.automationList();
   }
 
   async runtimeMutation(projectId: string, operation: DesktopRuntimeMutation, payload: Record<string, unknown> = {}): Promise<unknown> {
@@ -2521,6 +2570,11 @@ export class DesktopAgentManager {
     } finally {
       if (this.projectDisposals.get(projectId) === disposal) this.projectDisposals.delete(projectId);
     }
+  }
+
+  /** 运行时已经驻留的项目；远程手机接入它们来跟踪运行状态，不会因此启动新的 Host。 */
+  residentProjectIds(): string[] {
+    return [...this.runtimes.keys()];
   }
 
   hasRunningTasks(): boolean {
@@ -3335,6 +3389,10 @@ async function executeRemoteRuntimeMutation(runtime: RuntimeHostClient, operatio
   if (operation === "task.resume") return await unwrapHostOperationResult(runtime.taskResume(requiredPayloadString(payload.taskRunId, "taskRunId"), { runId: optionalPayloadString(payload.runId), turnId: optionalPayloadString(payload.turnId), retrySafety: optionalPayloadString(payload.retrySafety) }));
   if (operation === "task.retry") return await unwrapHostOperationResult(runtime.taskRetry(requiredPayloadString(payload.taskRunId, "taskRunId")));
   if (operation === "automation.create") return await unwrapHostOperationResult(runtime.automationCreate(payload as unknown as AutomationCreateInput));
+  if (operation === "automation.update") {
+    const { automationId, ...input } = payload;
+    return await unwrapHostOperationResult(runtime.automationUpdate(requiredPayloadString(automationId, "automationId"), input as unknown as Omit<AutomationCreateInput, "automationId">));
+  }
   if (operation === "automation.pause") return await unwrapHostOperationResult(runtime.automationPause(requiredPayloadString(payload.automationId, "automationId")));
   if (operation === "automation.resume") return await unwrapHostOperationResult(runtime.automationResume(requiredPayloadString(payload.automationId, "automationId")));
   if (operation === "automation.run") return await unwrapHostOperationResult(runtime.automationRun(requiredPayloadString(payload.automationId, "automationId")));

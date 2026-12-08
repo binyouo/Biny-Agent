@@ -6,6 +6,8 @@ import { SettingsWebSearch } from "./SettingsWebSearch.js";
 import { SettingsPrivacy } from "./SettingsPrivacy.js";
 import { SettingsBrowser } from "./SettingsBrowser.js";
 import { SettingsRemoteAccess } from "./SettingsRemoteAccess.js";
+import { SettingsPersonal } from "./SettingsPersonal.js";
+import { SettingsAutomations } from "./SettingsAutomations.js";
 import { SettingsComputerUse } from "./SettingsComputerUse.js";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
@@ -60,6 +62,10 @@ interface SettingsOverlayProps {
   onResolveCloseRequest(requestId: string, response: DesktopSettingsCloseResponse): Promise<void>;
   onClose(): void;
   onOpenProject?(): void;
+  /** 打开定时任务绑定的对话；由 App 切换会话并关闭设置。 */
+  onOpenSession?(projectId: string, sessionId: string): void;
+  /** 个人助手工作区对应的项目；定时任务新建时默认放进个人助手主对话。 */
+  personalProjectId?: string;
   onTestModelConfiguration(configuration: DesktopModelConfigurationInput): Promise<DesktopModelConnectionTestResult>;
   onFetchModelCatalog(providerAlias: string): Promise<DesktopModelCatalogResult>;
   onReadModelApiKey(providerAlias: string): Promise<string | undefined>;
@@ -96,7 +102,7 @@ interface SettingsOverlayProps {
   onCancelModelLogin(provider: DesktopModelLoginProvider, authRequestId: string): Promise<void>;
 }
 
-export type SettingsTab = "Token 节省" | "导入" | "通用" | "聊天" | "模型" | "MCP 服务器" | "技能" | "插件" | "Computer History" | "记忆" | "网络搜索" | "浏览器" | "远程访问" | "Computer Use" | "Appshots" | "隐私脱敏" | "关于";
+export type SettingsTab = "Token 节省" | "导入" | "通用" | "聊天" | "模型" | "MCP 服务器" | "技能" | "插件" | "Computer History" | "记忆" | "个人助手" | "定时任务" | "网络搜索" | "浏览器" | "远程访问" | "Computer Use" | "Appshots" | "隐私脱敏" | "关于";
 
 const settingsNav: Array<{ tab: SettingsTab }> = [
   { tab: "通用" },
@@ -104,6 +110,8 @@ const settingsNav: Array<{ tab: SettingsTab }> = [
   { tab: "聊天" },
   { tab: "Token 节省" },
   { tab: "记忆" },
+  { tab: "个人助手" },
+  { tab: "定时任务" },
   { tab: "技能" },
   { tab: "MCP 服务器" },
   { tab: "插件" },
@@ -135,6 +143,8 @@ const settingsPages: Record<SettingsTab, { description: string; keywords: string
   Appshots: { description: "把应用截图与上下文放入聊天草稿。", keywords: "appshots 应用截图 双击 修饰键 Command Option Shift 快捷键 聊天 附件 辅助功能 权限" },
   "Computer Use": { description: "管理本机桌面控制、权限与实时预览。", keywords: "computer use 桌面 操控 截图 点击 输入 辅助功能 屏幕录制 画中画 PiP" },
   记忆: { description: "管理长期记忆、检索与后台整理。", keywords: "记忆 memory 向量 embedding 模型 下载 索引 睡眠 清理" },
+  个人助手: { description: "主动问候、结果回报、你不在时能做的事和后台任务。", keywords: "个人助手 主对话 主动问候 check-in 提醒 打扰 后台 任务 回报 权限 发消息 邮件 付款 购买 预订 网页 浏览器 文件 personal assistant" },
+  定时任务: { description: "查看、运行和管理各项目的定时任务。", keywords: "定时任务 自动化 automation cron 计划 定时 周期 提醒 运行记录" },
   ["Computer History"]: { description: "查看本机屏幕与输入的本地采集历史，随时可清除。", keywords: "computer history 电脑历史 屏幕 截图 录制 OCR 采集 隐私 存储 排除" },
   关于: { description: "版本信息与项目链接。", keywords: "版本 更新 帮助" }
 };
@@ -197,6 +207,8 @@ function SettingsOverlayContent({
   onNotify: _onNotify,
   onClose,
   onOpenProject,
+  onOpenSession,
+  personalProjectId,
   onCapabilitiesChanged,
   onTestModelConfiguration,
   onFetchModelCatalog,
@@ -461,6 +473,8 @@ function SettingsOverlayContent({
           {activeTab === "Computer Use" ? <SettingsComputerUse active={open} /> : null}
           {activeTab === "Appshots" ? <SettingsAppshots /> : null}
           {activeTab === "隐私脱敏" ? <SettingsPrivacy /> : null}
+          {activeTab === "个人助手" ? <SettingsPersonal personalProjectId={personalProjectId} onOpenSession={onOpenSession} /> : null}
+          {activeTab === "定时任务" ? <SettingsAutomations active={open} projects={projects} personalProjectId={personalProjectId} onOpenSession={onOpenSession} onNotify={(nextMessage) => notifyForTab("定时任务", nextMessage)} /> : null}
           {activeTab === "网络搜索" ? <SettingsWebSearch
             onOpenBrowser={onOpenBrowser}
             onExportCookies={onExportCookies}

@@ -46,8 +46,9 @@ test("渲染预览打开真实右栏，保留预览状态并按会话隔离", as
     flushSync(() => resizer.dispatchEvent(pointer("pointerdown", 900)));
     assert.equal(inspector!.layout.resizing, true);
     flushSync(() => dom.window.dispatchEvent(pointer("pointermove", 720)));
-    assert.equal(inspector!.layout.width, 600);
+    assert.equal(resizer.parentElement!.style.getPropertyValue("--biny-inspector-content-width"), "600px", "拖动中直接跟随指针");
     flushSync(() => dom.window.dispatchEvent(pointer("pointerup", 720)));
+    assert.equal(inspector!.layout.width, 600);
     assert.equal(inspector!.layout.resizing, false);
     for (let step = 0; step < 20; step++) flushSync(() => resizer.dispatchEvent(new dom.window.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true })));
     assert.equal(inspector!.layout.width, 300);

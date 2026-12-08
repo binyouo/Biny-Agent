@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, stat } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -12,6 +12,29 @@ import { DesktopUserDataStore } from "../src/desktop/electron/main/DesktopUserDa
 import { SessionRecorder } from "../src/session/recorder.js";
 import { readSessionEvents } from "../src/session/events.js";
 import { ensureAgentDirs, sessionFilePath } from "../src/session/store.js";
+
+test("unchanged startup inspections and send receipts reuse persisted desktop state", async t => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "biny-state-noop-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const file = path.join(root, "state.json");
+  const state = new DesktopStateStore(file);
+  await state.upsertProject({ id: "p", name: "P", path: root, missing: false, dirty: false, pinned: false, addedAt: "now", lastOpenedAt: "now" });
+  await state.setSelectedSession("p", "old");
+  const before = await stat(file, { bigint: true });
+  await state.refreshProjectInspection("p", async project => project, false);
+  await state.setSelectedSession("p", "old");
+  const after = await stat(file, { bigint: true });
+  assert.deepEqual([after.ino, after.mtimeNs], [before.ino, before.mtimeNs]);
+
+  // 先前写入失败时，内存里的相同值仍需要落盘。
+  await mkdir(file + ".tmp");
+  await assert.rejects(state.setSelectedSession("p", "new"), { code: "EISDIR" });
+  await rm(file + ".tmp", { recursive: true });
+  await state.setSelectedSession("p", "new");
+  const reopened = new DesktopStateStore(file);
+  await reopened.load();
+  assert.equal(reopened.selectedSessionId("p"), "new");
+});
 
 test("首屏从配置返回实际模型与思考档位；缺少凭据仍可浏览历史", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-bootstrap-"));
