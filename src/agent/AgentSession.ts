@@ -3002,10 +3002,7 @@ export class AgentSession {
               toolDiscoveryFailure = toolResult.details;
             }
           }
-          // 非重试的最终回复步骤立即进入 recordTurnOutcome 统一落盘，避免相隔不足 1ms 连续两次 fsync。
-          if (!finalMessage || toolResults.length > 0 || runOptions.retryOrigin) {
-            await this.recorder.flush();
-          }
+          await this.recorder.flush();
           if (runOptions.emotionAnalysis !== false && args.selectionMessageId && stepAssistantContent.trim()
             && !(runOptions.retryOrigin && finalMessage)) {
             this.emotionAnalysisScheduler.schedule(this.recorder.sessionId, args.selectionMessageId);
