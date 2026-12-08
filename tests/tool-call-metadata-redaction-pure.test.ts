@@ -11,7 +11,7 @@ import { z } from "zod";
 const root = process.env.BINY_TOOL_METADATA_SOURCE_ROOT ?? process.cwd();
 const directCalls = new Set(["matchesWireArguments", "keys", "redactSensitiveValueInternal", "redactSecrets", "isSensitiveFieldName", "redactSensitiveValue", "isDeepStrictEqual", "redactToolCallForPersistence", "redactBrowserToolCall", "redactBrowserToolArguments"]);
 const methods: Readonly<Record<string, readonly string[]>> = {
-  JSON: ["parse", "stringify"], json: ["replace"], message: ["map", "every"], messages: ["map"], value: ["map", "replace", "slice"], normalized: ["endsWith"],
+  JSON: ["parse", "stringify"], json: ["replace"], message: ["map", "every"], messages: ["map"], value: ["map", "replace", "slice", "includes"], normalized: ["endsWith"],
   ancestors: ["has", "add", "delete"], Array: ["isArray"],
   Object: ["entries", "fromEntries", "map"],
   beginPattern: ["exec"], endPattern: ["exec"], legacyQuotedPattern: ["exec"], completeQuotedPattern: ["exec"],
