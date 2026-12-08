@@ -6,6 +6,13 @@ final class NativeInputDispatch {
     private let lock = NSLock()
     private var started = false
     private var cancelled = false
+    private var pendingWarning: String?
+
+    /// 随本次输入的成功回执一并返回的警告。
+    var warning: String? {
+        get { lock.lock(); defer { lock.unlock() }; return pendingWarning }
+        set { lock.lock(); pendingWarning = newValue; lock.unlock() }
+    }
 
     var inputNotDispatched: Bool {
         lock.lock(); defer { lock.unlock() }

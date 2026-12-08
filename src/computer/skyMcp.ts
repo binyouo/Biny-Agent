@@ -176,9 +176,11 @@ export function registerSkyComputerTools(server: McpServer, dispatch: Dispatch, 
     let refreshRevision: number;
     const actionReceipt = receipt(result);
     if (typeof actionReceipt?.capture_id === "string" && actionReceipt.capture_id.length > 0 && actionReceipt.observationRequired === false) {
+      // Desktop 动作回执已包含完整的新观察。
       next = result;
       refreshRevision = revision;
     } else {
+      // 独立服务的动作截图不刷新控件引用，需要另行观察。
       const refresh = dispatch("get_app_state", { bundle: observed.bundle, pid: observed.pid, window_id: observed.windowId, auto_launch: false }, extra);
       refreshRevision = generation();
       try { next = await refresh; } catch { return await unavailable(request === observationRequest && refreshRevision === generation()); }

@@ -22,6 +22,7 @@ import { McpToolHost } from "../src/extensions/mcp.js";
 import { attachDesktopComputerMcp } from "../src/computer/desktopMcp.js";
 import { LocalComputerMcpPolicy } from "../src/computer/mcpPolicy.js";
 import { ComputerAuditStore } from "../src/computer/auditStore.js";
+import { globalConfigDir } from "../src/config/paths.js";
 import { ToolOutcomeUnknownError } from "../src/tools/types.js";
 import { CapabilityStore } from "../src/runtime/CapabilityStore.js";
 import { RuntimeEventAuthority } from "../src/runtime/RuntimeAuthority.js";
@@ -114,6 +115,56 @@ test("target authorization never scans application history during observation an
   assert.ok(entries.filter(entry => entry.cmd === "app_identity" && entry.args.pid === target.pid).length >= 2);
 });
 
+test("CLI revocation closes an existing Desktop mirror before acknowledging the change", { timeout: 8_000 }, async t => {
+  const previousAgentDir = process.env.BINY_AGENT_DIR;
+  const agentDir = await mkdtemp(path.join(os.tmpdir(), "biny-computer-cli-agent-"));
+  process.env.BINY_AGENT_DIR = agentDir;
+  t.after(async () => {
+    if (previousAgentDir === undefined) delete process.env.BINY_AGENT_DIR; else process.env.BINY_AGENT_DIR = previousAgentDir;
+    await rm(agentDir, { recursive: true, force: true });
+  });
+  const f = await fixture(t, undefined, { globalDir: globalConfigDir() });
+  await f.invoke("ComputerMirror", { operation: "open", ...target });
+  await updateConfig(f.store, undefined, config => ({ ...config, computer: { ...config.computer, strictApproval: true } }));
+  const endpointPath = computerDesktopEndpoint();
+  await mkdir(path.dirname(endpointPath), { recursive: true });
+  await writeFile(endpointPath, JSON.stringify(f.endpoint), { mode: 0o600 });
+  t.after(() => rm(endpointPath, { force: true }));
+  const output: string[] = [];
+  t.mock.method(console, "log", (value: string) => output.push(value));
+  const cli = new Command().exitOverride();
+  registerComputerCommands(cli);
+  await cli.parseAsync(["node", "biny", "computer", "revoke", "test.fixture", "--json"]);
+  assert.ok(JSON.parse(output.at(-1)!).apps[0].revokedAt);
+  assert.ok((await f.store.load()).computer.apps[0]?.revokedAt);
+  const entries = await f.entries();
+  const open = entries.find(entry => entry.cmd === "pip_open");
+  assert.ok(open?.args.request_id);
+  assert.ok(entries.some(entry => entry.cmd === "pip_close" && entry.args.request_id === open.args.request_id));
+  await assert.rejects(f.invoke("ComputerObserve", target), /approval_required/);
+});
+
+for (const failure of ["pid-zero", "system-error"] as const) test(`failed native launch is surfaced through Desktop and external MCP: ${failure}`, { timeout: 8_000 }, async t => {
+  const f = await fixture(t, undefined, { launchFailure: failure });
+  if (failure === "pid-zero") {
+    await assert.rejects(f.invoke("ComputerLaunch", { bundleId: "test.fixture" }), /启动结果未知/);
+  } else {
+    const result = await f.invoke("ComputerLaunch", { bundleId: "test.fixture" });
+    assert.match(String(result.error), /app_launch_failed.*fixture error/);
+  }
+  const policy = new LocalComputerMcpPolicy(f.driver, f.store, new ComputerAuditStore(), async () => undefined, async () => undefined);
+  const server = createComputerUseMcpServer(f.driver, policy);
+  const client = new Client({ name: "launch-failure", version: "1" });
+  const [left, right] = InMemoryTransport.createLinkedPair();
+  try {
+    await Promise.all([client.connect(left), server.connect(right)]);
+    const result = await client.callTool({ name: "launch_app", arguments: { bundle: "test.fixture" } });
+    assert.equal(result.isError, true);
+    if (failure === "pid-zero") assert.equal(result.structuredContent?.outcomeUnknown, true);
+    else assert.match(JSON.stringify(result.content), /app_launch_failed.*fixture error/);
+  } finally { await client.close(); await server.close(); }
+});
+
 test("launch approval accepts a known bundle with multiple running processes without choosing an observation target", { timeout: 8_000 }, async t => {
   const f = await fixture(t, [
     { pid: 42, name: "Fixture", bundleId: "test.fixture", running: true },
@@ -160,7 +211,7 @@ test("外部 MCP 文字选区通过 Desktop 放置光标而不替换正文", { t
   } finally { await client.close(); await server.close(); }
 });
 
-test("连续动作在同一窗口逐步刷新凭据并仅返回最终画面，单动作覆盖不能证明后续步骤被实际派发", { timeout: 8_000 }, async t => {
+test("连续动作在同一窗口逐步刷新观察并仅返回最终画面，单动作覆盖不能证明后续步骤被实际派发", { timeout: 8_000 }, async t => {
   const f = await fixture(t, undefined, { actionEffect: "unverified" });
   assert.ok(f.mcp.createTools().some(tool => tool.name === "ComputerSequence"), "必须向模型提供连续动作入口");
   await ensureAgentDirs(f.directory);
@@ -184,7 +235,8 @@ test("连续动作在同一窗口逐步刷新凭据并仅返回最终画面，�
   const entries = await f.entries();
   const actions = entries.filter(entry => ["click", "type_text", "press_key"].includes(entry.cmd));
   assert.deepEqual(actions.map(entry => entry.cmd), ["click", "type_text", "press_key"]);
-  assert.equal(new Set(actions.map(entry => entry.args.capture_id)).size, 3);
+  assert.deepEqual(entries.filter(entry => ["get_app_state", "click", "type_text", "press_key"].includes(entry.cmd)).map(entry => entry.cmd),
+    ["get_app_state", "click", "get_app_state", "type_text", "get_app_state", "press_key", "get_app_state"], "每一步都在上一步之后的新观察上执行");
   assert.equal(entries.filter(entry => entry.cmd === "get_app_state").length, 4);
   assert.deepEqual(entries.filter(entry => entry.cmd === "get_app_state").map(entry => entry.args.max_depth), [undefined, 0, 0, undefined]);
   assert.equal(result.verificationRequired, true);
@@ -277,7 +329,7 @@ test("仅截图观察取得新凭据且不保留旧控件，原有完整观察�
 async function fixture(t: TestContext, apps: Record<string, unknown>[] = [
   { pid: 42, name: "Fixture", bundleId: "test.fixture", running: true },
   { name: "Recently Used", bundleId: "test.recent", running: false, lastUsed: "2026-10-07T00:00:00Z" }
-], options: { actionEffect?: "confirmed" | "unverified"; readbackEffect?: "confirmed" | "unverifiable"; autoInputMethod?: "physical" | "unicode"; partialScroll?: boolean; menuKeyboard?: boolean; emptyTree?: boolean; semanticElement?: boolean; observationElement?: Record<string, unknown>; observationPid?: number; observationWindowId?: number; holdActionReply?: boolean; nativeRefusal?: boolean; rejectDelivery?: boolean; nativeError?: string; nativeInputNotDispatched?: boolean | string; failPostObservation?: boolean; failObservationAt?: number; screenshotFailure?: "capture" | "missing-file" | "oversized"; observationWarning?: string; observationWarnings?: (string | null)[]; observationTitles?: string[]; observationRefs?: string[]; previewCursor?: { x: number; y: number; remainingMs: number }; launchWindows?: { window_id: number; onscreen?: boolean }[]; launchWindowSequence?: { window_id: number; onscreen?: boolean }[][]; windowBundleSequence?: string[]; projectId?: string } = {}) {
+], options: { globalDir?: string; actionEffect?: "confirmed" | "unverified"; readbackEffect?: "confirmed" | "unverifiable"; autoInputMethod?: "physical" | "unicode"; partialScroll?: boolean; menuKeyboard?: boolean; emptyTree?: boolean; semanticElement?: boolean; observationElement?: Record<string, unknown>; observationPid?: number; observationWindowId?: number; holdActionReply?: boolean; nativeRefusal?: boolean; rejectDelivery?: boolean; nativeError?: string; nativeInputNotDispatched?: boolean | string; failPostObservation?: boolean; failObservationAt?: number; screenshotFailure?: "capture" | "missing-file" | "oversized"; observationWarning?: string; observationWarnings?: (string | null)[]; observationTitles?: string[]; observationRefs?: string[]; previewCursor?: { x: number; y: number; remainingMs: number }; launchFailure?: "pid-zero" | "system-error"; launchWindows?: { window_id: number; onscreen?: boolean }[]; launchWindowSequence?: { window_id: number; onscreen?: boolean }[][]; windowBundleSequence?: string[]; projectId?: string; onShareStopped?: (session: string) => void } = {}) {
   const firstWindow = previewWindows.length;
   const directory = await mkdtemp(path.join(os.tmpdir(), "biny-dispatch-"));
   previewUserData = directory;
@@ -328,7 +380,12 @@ const server = net.createServer(socket => {
         data = matches[0] ? { ...matches[0] } : { bundleId: args.bundle, name: 'Fixture', running: false };
         if (matches.length > 1) delete data.pid;
       }
-      else if (cmd === 'launch_app') { apps = [{ pid: 42, bundleId: args.bundle, name: 'Fixture', running: true }]; data = { pid: 42, activated: false }; }
+      else if (cmd === 'launch_app') {
+        const failure = ${JSON.stringify(options.launchFailure ?? null)};
+        if (failure === 'system-error') { socket.write(JSON.stringify({ id, ok: false, error: { code: 'app_launch_failed: fixture error' } }) + '\\n'); continue; }
+        if (failure === 'pid-zero') data = { pid: 0, activated: false };
+        else { apps = [{ pid: 42, bundleId: args.bundle, name: 'Fixture', running: true }]; data = { pid: 42, activated: false }; }
+      }
       else if (cmd === 'pip_open') data = { state: 'open', window_id: args.window_id };
       else if (cmd === 'get_app_state') {
         ++generation; ref = ${JSON.stringify(options.observationRefs ?? [])}[generation - 1] || 'e' + generation;
@@ -377,7 +434,7 @@ const socketPath = process.argv[process.argv.indexOf('--socket') + 1];
 try { fs.unlinkSync(socketPath); } catch (error) { if (error.code !== 'ENOENT') throw error; }
 server.listen(socketPath, () => console.log('ready'));
 `, { mode: 0o700 });
-  const store = createFileConfigStore(directory, { globalDir: directory, credentialStore: { persistent: false, get: async () => undefined, set: async () => undefined, delete: async () => undefined } });
+  const store = createFileConfigStore(directory, { globalDir: options.globalDir ?? directory, credentialStore: { persistent: false, get: async () => undefined, set: async () => undefined, delete: async () => undefined } });
   await updateConfig(store, undefined, () => configSchema.parse({ ...defaultConfig, computer: { enabled: true, strictApproval: false, apps: [] } }));
   const navigation: { channel: string; target: unknown }[] = [];
   const main = Object.assign(new EventEmitter(), { isDestroyed: () => false, isMinimized: () => false, restore: () => undefined, show: () => undefined, focus: () => undefined,
@@ -1149,6 +1206,8 @@ for (const route of ["standalone", "desktop-mcp"] as const) test(`sky observatio
     const ambiguous = await client.callTool({ name: "sky_get_app_state", arguments: { app: "test.fixture" } });
     assert.equal(ambiguous.isError, true);
     assert.match(JSON.stringify(ambiguous.content), /computer_window_selection_required/);
+    assert.deepEqual(ambiguous.structuredContent?.windows, [{ window_id: 900 }, { window_id: 901 }]);
+    assert.match(JSON.stringify(ambiguous.content), /900.*901/);
     assert.equal((await f.entries()).some(entry => entry.cmd === "get_app_state"), false);
     const selected = await client.callTool({ name: "sky_get_app_state", arguments: { app: "test.fixture", window_id: 900 } });
     assert.notEqual(selected.isError, true);
@@ -1429,7 +1488,6 @@ test("unverified input returns its fresh image without claiming success or repla
   assert.equal(f.images.length, 2);
   assert.deepEqual(f.images[1], { type: "image", mimeType: "image/jpeg", data: "/9j/2Q==" });
   assert.notEqual(result.capture_id, observed.capture_id);
-  await assert.rejects(f.invoke("ComputerAction", { ...target, action: "click", x: 1, y: 2, captureId: observed.capture_id }), /capture_target_mismatch/);
   assert.equal((await f.entries()).filter(entry => entry.cmd === "click").length, 1);
 });
 
@@ -1500,9 +1558,6 @@ for (const failPostObservation of [false, true]) test(`已投递待核对的输�
   assert.equal(next.isError, false);
   assert.equal((await f.entries()).filter(entry => entry.cmd === "get_app_state").length, failPostObservation ? 4 : 3, "仅回图失败时额外观察，不重复派发动作");
   assert.deepEqual((await f.entries()).filter(entry => ["click", "type_text"].includes(entry.cmd)).map(entry => entry.cmd), ["click", "type_text"]);
-  const stale = await action.execute("model-stale", { ...target, action: "click", x: 1, y: 2, captureId: observed.capture_id });
-  assert.equal(stale.isError, true);
-  assert.equal(stale.content.filter(part => part.type === "image").length, 0);
   await recorder.close();
   const events = (await readFile(recorder.filePath, "utf8")).trim().split("\n").map(line => JSON.parse(line));
   assert.ok(events.some(event => event.type === "tool_result" && JSON.stringify(event).includes("unverified")));
@@ -1511,7 +1566,7 @@ for (const failPostObservation of [false, true]) test(`已投递待核对的输�
   assert.equal(JSON.stringify(events).includes("/9j/2Q=="), false, "retaining model evidence must not persist screenshot bytes in the session ledger");
 });
 
-test("custom windows without AX elements accept focused keyboard input but still require fresh exact-window captures", { timeout: 8_000 }, async t => {
+test("custom windows without AX elements accept focused keyboard input but still require an exact-window observation", { timeout: 8_000 }, async t => {
   const f = await fixture(t, undefined, { emptyTree: true, actionEffect: "unverified" });
   const observed = await f.invoke("ComputerObserve", target);
   assert.equal(observed.tree, undefined);
@@ -1522,7 +1577,6 @@ test("custom windows without AX elements accept focused keyboard input but still
   assert.equal(typed.status, "unverified");
   assert.equal(typed.imageReturned, true);
   assert.equal(typed.doNotRepeat, true);
-  await assert.rejects(f.invoke("ComputerAction", { ...target, action: "type_text", captureId: observed.capture_id, text: "一半一半" }), /capture_target_mismatch/);
   const pressed = await f.invoke("ComputerAction", { ...target, action: "press_key", captureId: typed.capture_id, key: "Return" });
   assert.equal(pressed.imageReturned, true);
   const requests = await f.entries();
@@ -1859,7 +1913,8 @@ test("reference-only click uses the current snapshot and rejects stale or invent
   await assert.rejects(f.invoke("ComputerAction", { ...target, action: "click", elementToken: "invented", captureId: observed.capture_id }), /element_token_not_in_observation/);
   const result = await f.invoke("ComputerAction", { ...target, action: "click", elementToken: "e1", captureId: observed.capture_id });
   assert.equal(result.status, "completed");
-  await assert.rejects(f.invoke("ComputerAction", { ...target, action: "click", elementToken: "e1", captureId: observed.capture_id }), /capture_target_mismatch/);
+  // 动作后的验证观察替换了旧观察；旧控件引用不在新观察中时输入前拒绝。
+  await assert.rejects(f.invoke("ComputerAction", { ...target, action: "click", elementToken: "e1", captureId: observed.capture_id }), /element_token_not_in_observation/);
   assert.equal((await f.entries()).filter(entry => entry.cmd === "click").length, 1);
   const action = JSON.parse(await readFile(path.join(f.directory, "action.json"), "utf8"));
   assert.equal(action.args.ref, "e1"); assert.equal("x" in action.args, false);
@@ -2081,7 +2136,7 @@ for (const refused of [true, false]) test(`controlled CLI preserves native dispa
   await run("observe", target);
   const captureId = JSON.parse(output.at(-1)!).data.capture_id;
   await assert.rejects(run("action", { ...target, captureId, action: "click", elementToken: "e1" }), (error: unknown) => error instanceof Error && (error instanceof ToolOutcomeUnknownError) !== refused);
-  assert.equal(f.service.controller.status().state, refused ? "ready" : "unknown");
+  assert.equal(f.service.controller.status().state, "ready", "结果未知不锁定后续输入");
   if (refused) {
     assert.equal(JSON.parse(output.at(-1)!).data.status, "refused");
     await run("observe", target);
@@ -2212,8 +2267,8 @@ for (const [action, code] of [["click", "click_action_outcome_unknown"], ["scrol
   await assert.rejects(f.invoke("ComputerAction", { ...target, action, elementToken: "e1", captureId: observed.capture_id,
     direction: action === "scroll" ? "down" : undefined, value: action === "set_value" ? "abc" : undefined,
     matchText: action === "select_text" ? "abc" : undefined, text: action === "type_text" ? "abc" : undefined, inputMethod: action === "type_text" ? code === "text_input_outcome_unknown" ? "ax" : "unicode" : undefined, key: action === "press_key" ? "cmd+s" : undefined }), /outcome unknown|outcome_unknown/i);
-  assert.equal(f.service.controller.status().state, "unknown");
-  assert.equal((await f.entries()).filter(entry => entry.cmd === action).length, 1);
+  assert.equal(f.service.controller.status().state, "ready", "结果未知不锁定后续输入");
+  assert.equal((await f.entries()).filter(entry => entry.cmd === action).length, 1, "结果未知的输入不会被自动重放");
 });
 
 for (const route of ["standalone", "desktop-mcp"] as const) test(`外部 MCP 的 AX 未知结果不会重放输入: ${route}`, { timeout: 12_000 }, async t => {
@@ -2228,8 +2283,6 @@ for (const route of ["standalone", "desktop-mcp"] as const) test(`外部 MCP 的
     const result = await client.callTool({ name: "click", arguments: { pid: 42, window_id: 900, ref: "e1" } });
     assert.equal(result.isError, true);
     assert.match(JSON.stringify(result.content), /outcome unknown|outcome_unknown/i);
-    const again = await client.callTool({ name: "click", arguments: { pid: 42, window_id: 900, ref: "e1" } });
-    assert.equal(again.isError, true);
     assert.equal((await f.entries()).filter(entry => entry.cmd === "click").length, 1);
   } finally { await client.close(); await server.close(); await policy.close(); }
 });

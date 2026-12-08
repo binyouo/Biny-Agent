@@ -50,8 +50,8 @@ final class MirrorSessions {
         if let error = session.error { result["error"] = error }
         return result
     }
-    func list() -> [String: Any] {
-        let ordered = sessions.keys.sorted().compactMap { state(windowID: $0) }
+    func list(windowIDs: Set<Int>? = nil) -> [String: Any] {
+        let ordered = (windowIDs ?? Set(sessions.keys)).sorted().compactMap { state(windowID: $0) }
         return ["sessions": ordered.filter { $0["state"] as? String != "armed" },
                 "armed": ordered.filter { $0["state"] as? String == "armed" }]
     }

@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 
-test("native click prefers physical bounds, honors explicit strategies and never repeats uncertain input", { skip: process.platform !== "darwin", timeout: 30_000 }, () => {
+test("native click tries the control's accessibility action first, honors explicit strategies and never repeats uncertain input", { skip: process.platform !== "darwin", timeout: 30_000 }, () => {
   const directory = mkdtempSync(path.join(os.tmpdir(), "biny-click-route-"));
   try {
     const source = path.join(directory, "test.swift");
@@ -33,7 +33,9 @@ import ApplicationServices
             "noBounds": await run(bounds: false),
             "unavailable": await run(bounds: false, ax: .unsupported),
             "axUnknown": await run(bounds: false, ax: .unknown(-25204)),
-            "physicalUnknown": await run(physicalError: true),
+            "fallback": await run(ax: .unsupported),
+            "unknownWithBounds": await run(ax: .unknown(-25204)),
+            "physicalUnknown": await run(ax: .unsupported, physicalError: true),
             "ax": await run("ax"),
             "axUnsupported": await run("ax", ax: .unsupported),
             "axExplicitUnknown": await run("ax", ax: .unknown(-25204)),
@@ -51,11 +53,13 @@ import ApplicationServices
     execFileSync("xcrun", ["swiftc", "-swift-version", "5", "native/computer-use/AccessibilityAction.swift", source, "-o", executable], { timeout: 20_000 });
     const results = JSON.parse(execFileSync(executable, { encoding: "utf8", timeout: 5_000 }));
     assert.deepEqual(results, {
-      auto: { result: "physical", calls: ["bounds", "physical"] },
-      noBounds: { result: "ax", calls: ["bounds", "ax"] },
-      unavailable: { result: "click_action_unavailable", calls: ["bounds", "ax"] },
-      axUnknown: { result: "click_action_outcome_unknown", calls: ["bounds", "ax"] },
-      physicalUnknown: { result: "physical_outcome_unknown", calls: ["bounds", "physical"] },
+      auto: { result: "ax", calls: ["ax"] },
+      noBounds: { result: "ax", calls: ["ax"] },
+      fallback: { result: "physical", calls: ["ax", "bounds", "physical"] },
+      unknownWithBounds: { result: "click_action_outcome_unknown", calls: ["ax"] },
+      unavailable: { result: "click_action_unavailable", calls: ["ax", "bounds"] },
+      axUnknown: { result: "click_action_outcome_unknown", calls: ["ax"] },
+      physicalUnknown: { result: "physical_outcome_unknown", calls: ["ax", "bounds", "physical"] },
       ax: { result: "ax", calls: ["ax"] },
       axUnsupported: { result: "click_action_unsupported", calls: ["ax"] },
       axExplicitUnknown: { result: "click_action_outcome_unknown", calls: ["ax"] },

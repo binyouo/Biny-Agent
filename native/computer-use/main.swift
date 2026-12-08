@@ -206,32 +206,68 @@ let knownNeteaseRoutes = ["dailyRecommend", "historyRecommend", "historyPlaylist
                           "similarArtist", "ranking", "playlist", "album", "artist", "albumlist",
                           "musicDesktop", "localMusic", "login"]
 
-let lensOverlay = MainActor.assumeIsolated { LensOverlay() }
+/// 让用户**看见** agent 正在哪里动手：虚拟指针绑定在目标窗口上，动作前移到落点，
+/// 动作后播放落点反馈。`lens on|off|toggle` 开关它，单个动作可以用 `show_cursor=false` 临时不显示。
+/// **穿透点击**（ignoresMouseEvents）· **不抢焦点**（覆盖层永不成为 key/main）·
+/// **不进 Dock**（daemon 本身是 LSUIElement）。
+let lensOverlay = MainActor.assumeIsolated { CursorOverlayController() }
 var lensEnabled = true
 var lastIndicatorOutcome = "none"
 let observationDiffs = ObservationDiffStore()
 
 let actionCursor = ActionCursor()
 
-func noteActionPoint(_ args: [String: Any], _ point: CGPoint?, symbol: String?, action: ActionCursor.Action = .click) {
-    lastIndicatorOutcome = !lensEnabled ? "disabled" : ((args["show_cursor"] as? Bool ?? true) ? "shown" : "suppressed")
+/// 指示器侧的反馈实现：覆盖层、镜像窗和预览帧里的指针状态都在这里联动。
+/// 命令处理跑在全局队列线程上，AppKit 部分派到主线程。
+final class LensActionFeedback: ActionFeedback {
+    func willPerform(_ step: ActionStep) async {
+        // 让"这一次显示了没有"变成**可读的量**：`--no-cursor` 无法只靠肉眼核对。
+        lastIndicatorOutcome = !lensEnabled ? "disabled" : (step.visible ? "shown" : "suppressed")
+        guard lensEnabled, step.visible else {
+            actionCursor.clear(pid: step.pid, windowID: step.windowID)
+            await MainActor.run { lensOverlay.hide(); windowMirrors.hideIndicators() }
+            return
+        }
+        guard let pid = step.pid, let windowID = step.windowID, windowID > 0 else { return }
+        let travel = await MainActor.run {
+            lensOverlay.willPerform(point: step.point, target: OverlayTarget(pid: pid, windowID: windowID), label: step.label, highlight: step.highlight)
+        }
+        // 等指针到位再执行；时长有上限，取消由随后的输入检查负责。
+        if travel > 0 { try? await Task.sleep(nanoseconds: UInt64(min(travel, ActionIndicatorView.maximumTravel) * 1_000_000_000)) }
+    }
+
+    func didPerform(_ step: ActionStep, dispatched: Bool) async {
+        guard dispatched, lensEnabled, step.visible, let pid = step.pid, let windowID = step.windowID, windowID > 0 else { return }
+        _ = actionCursor.mark(pid: pid, windowID: windowID, owner: step.owner, point: step.endPoint ?? step.point, action: step.action, symbol: step.symbol)
+        await MainActor.run {
+            lensOverlay.didPerform(action: step.action, endPoint: step.endPoint, label: step.label)
+            windowMirrors.updateIndicator(pid: pid, windowID: windowID)
+        }
+    }
+}
+
+let actionExecutor = ActionExecutor(feedback: LensActionFeedback())
+
+/// 由请求参数和当前观察组装一次动作的反馈描述。
+func actionStep(_ args: [String: Any], point: CGPoint?, action: ActionCursor.Action = .click, symbol: String? = nil,
+                label: String? = nil, highlight: CGRect? = nil, endPoint: CGPoint? = nil) -> ActionStep {
     let observation = NativeObservationContext.current
-    let pid = (args["pid"] as? Int) ?? observation.map { Int($0.pid) }
-    let windowID = (args["window_id"] as? Int) ?? observation?.windowID
-    let owner = (args["client_id"] as? String) ?? observation?.owner ?? "direct-cli"
-    guard lensEnabled, args["show_cursor"] as? Bool ?? true else {
-        actionCursor.clear(pid: pid, windowID: windowID)
-        DispatchQueue.main.async { lensOverlay.hide(); windowMirrors.hideIndicators() }
-        return
-    }
-    let target: CGPoint?
-    if let pid, let windowID, windowID > 0 { target = actionCursor.mark(pid: pid, windowID: windowID, owner: owner, point: point, action: action, symbol: symbol) }
-    else { target = point }
-    guard let target else { return }
-    DispatchQueue.main.async {
-        lensOverlay.show(at: target, action: action, symbol: symbol, pid: pid, windowID: windowID)
-        if let pid, let windowID { windowMirrors.updateIndicator(pid: pid, windowID: windowID) }
-    }
+    return ActionStep(pid: (args["pid"] as? Int) ?? observation.map { Int($0.pid) },
+                      windowID: (args["window_id"] as? Int) ?? observation?.windowID,
+                      owner: (args["client_id"] as? String) ?? observation?.owner ?? "direct-cli",
+                      point: point, endPoint: endPoint, action: action, symbol: symbol,
+                      label: label ?? ActionIndicatorView.label(for: action, symbol: symbol),
+                      highlight: highlight, visible: args["show_cursor"] as? Bool ?? true)
+}
+
+/// 控件外框（CG 全局坐标），供输入或按控件操作时高亮。
+func elementRect(_ element: AXUIElement?) -> CGRect? {
+    guard let element, let frame = axFrame(element), let x = frame["x"], let y = frame["y"], let w = frame["w"], let h = frame["h"] else { return nil }
+    return CGRect(x: x, y: y, width: w, height: h)
+}
+
+func clickLabel(button: CGMouseButton, clicks: Int) -> String {
+    button == .right ? "右键" : button == .center ? "中键" : clicks == 2 ? "双击" : clicks == 3 ? "三击" : "点击"
 }
 
 func actionPoint(_ args: [String: Any], element: AXUIElement?) -> CGPoint? {
@@ -384,50 +420,6 @@ func resolvePid(_ parameters: [String: Any], fallbackPid: pid_t? = nil) throws -
     throw NSError(domain: "app", code: 64, userInfo: [NSLocalizedDescriptionKey: "app_not_found: missing pid/bundle"])
 }
 
-private let setWindowLocationFn: (@convention(c) (CGEvent, CGPoint) -> Void)? = {
-    guard let handle = dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", RTLD_NOW),
-          let symbol = dlsym(handle, "CGEventSetWindowLocation") else { return nil }
-    return unsafeBitCast(symbol, to: (@convention(c) (CGEvent, CGPoint) -> Void).self)
-}()
-
-func prepareMouseEvent(_ pid: pid_t, _ type: CGEventType, _ point: CGPoint, _ button: CGMouseButton = .left, clickState: Int64 = 1, windowID: Int? = nil) throws -> CGEvent {
-    guard let windowID, let setLocation = setWindowLocationFn,
-          let origin = windowScreenBounds(pid: Int(pid), windowID: windowID) else {
-        throw NSError(domain: "input", code: 64, userInfo: [NSLocalizedDescriptionKey: "background_window_unavailable: exact window-local delivery is required; input was not dispatched"])
-    }
-    let event = try BackgroundInput.mouseEvent(pid: pid, windowID: windowID, type: type, point: point, button: button, clickState: clickState)
-    setLocation(event, CGPoint(x: point.x - (origin["x"] ?? 0), y: point.y - (origin["y"] ?? 0)))
-    return event
-}
-
-func postMouse(_ pid: pid_t, _ type: CGEventType, _ point: CGPoint, _ button: CGMouseButton = .left, clickState: Int64 = 1, windowID: Int? = nil) throws {
-    let event = try prepareMouseEvent(pid, type, point, button, clickState: clickState, windowID: windowID)
-    try NativeInputDispatch.beginInput()
-    event.postToPid(pid)
-}
-
-func postKey(_ pid: pid_t, keyCode: CGKeyCode, flags: CGEventFlags, global: Bool = false, windowID: Int? = nil) throws {
-    if let windowID { try validateActiveInputTarget(pid, windowID, foreground: global) }
-    let (down, up) = try keyboardEventPair { CGEvent(keyboardEventSource: nil, virtualKey: keyCode, keyDown: $0) }
-    down.flags = flags; up.flags = flags
-    try NativeInputDispatch.beginInput()
-    if global { down.post(tap: .cghidEventTap); up.post(tap: .cghidEventTap) }
-    else { down.postToPid(pid); up.postToPid(pid) }
-}
-func postUnicode(_ pid: pid_t, _ text: String, windowID: Int? = nil) throws {
-    for scalar in text.unicodeScalars {
-        if let windowID { try validateActiveInputTarget(pid, windowID, foreground: false) }
-        let units = Array(String(scalar).utf16)
-        let (down, up) = try keyboardEventPair { CGEvent(keyboardEventSource: nil, virtualKey: 0, keyDown: $0) }
-        units.withUnsafeBufferPointer { buffer in
-            down.keyboardSetUnicodeString(stringLength: buffer.count, unicodeString: buffer.baseAddress)
-            up.keyboardSetUnicodeString(stringLength: buffer.count, unicodeString: buffer.baseAddress)
-        }
-        try NativeInputDispatch.beginInput()
-        down.postToPid(pid); up.postToPid(pid)
-    }
-}
-
 typealias AXGetWindowFn = @convention(c) (AXUIElement, UnsafeMutablePointer<CGWindowID>) -> AXError
 let axWindowIdFn: AXGetWindowFn? = {
     guard let handle = dlopen("/System/Library/Frameworks/ApplicationServices.framework/ApplicationServices", RTLD_LAZY),
@@ -493,29 +485,6 @@ func mouseButton(_ name: String?) -> CGMouseButton {
     case "middle": return .center
     default: return .left
     }
-}
-
-func postClick(_ pid: pid_t, _ point: CGPoint, button: CGMouseButton, clicks: Int, windowID: Int? = nil) throws {
-    let down: CGEventType = button == .right ? .rightMouseDown : button == .center ? .otherMouseDown : .leftMouseDown
-    let up: CGEventType = button == .right ? .rightMouseUp : button == .center ? .otherMouseUp : .leftMouseUp
-    let total = max(1, clicks)
-    for index in 1...total {
-        let press = try prepareMouseEvent(pid, down, point, button, clickState: Int64(index), windowID: windowID)
-        let release = try prepareMouseEvent(pid, up, point, button, clickState: Int64(index), windowID: windowID)
-        try NativeInputDispatch.beginInput()
-        press.postToPid(pid)
-        release.postToPid(pid)
-        if index < total { usleep(60_000) }
-    }
-}
-
-let backgroundFocusGuard = BackgroundFocusGuard()
-func withFocusGuard<T>(_ pid: pid_t, _ body: () async throws -> T) async rethrows -> T {
-    backgroundFocusGuard.block(pid)
-    defer { backgroundFocusGuard.release(pid) }
-    let value = try await body()
-    try? await Task.sleep(nanoseconds: 75_000_000)
-    return value
 }
 
 let accessibilityEnablement = AccessibilityEnablement()
@@ -586,29 +555,13 @@ func screenPoint(_ pid: pid_t, _ x: Double, _ y: Double, screenSpace: Bool) -> C
     return CGPoint(x: sx, y: sy)
 }
 
-func validateCoordinateObservation(_ snapshot: ComputerObservation<AXUIElement>, args: [String: Any]) throws {
-    guard args["x"] != nil || args["x1"] != nil else { return }
-    guard let frame = windowScreenBounds(pid: Int(snapshot.pid), windowID: snapshot.windowID) else {
-        throw NSError(domain: "observation", code: 65, userInfo: [NSLocalizedDescriptionKey: "observation_window_unavailable: 目标窗口当前不在屏幕上，未派发输入；请重新观察"])
-    }
-    guard ["x", "y", "w", "h"].allSatisfy({ key in
-        guard let before = snapshot.geometry[key], let current = frame[key] else { return false }
-        return abs(before - current) < 1
-    }) else {
-        throw NSError(domain: "observation", code: 65, userInfo: [NSLocalizedDescriptionKey: "observation_geometry_changed: 窗口位置或尺寸已变化，未派发输入；请重新观察"])
-    }
-}
-
-func postDrag(_ pid: pid_t, from: CGPoint, to: CGPoint, button: CGMouseButton = .left, windowID: Int? = nil) throws {
-    let (down, dragged, up) = BackgroundInput.dragTypes(button: button)
-    let release = try prepareMouseEvent(pid, up, to, button, windowID: windowID)
-    try postMouse(pid, down, from, button, windowID: windowID)
-    defer { release.postToPid(pid) }
-    let steps = 8
-    for step in 1...steps {
-        let progress = Double(step) / Double(steps)
-        try postMouse(pid, dragged, CGPoint(x: from.x + (to.x - from.x) * progress, y: from.y + (to.y - from.y) * progress), button, windowID: windowID)
-    }
+/// 截图坐标相对窗口内容：按窗口当前位置平移观察的换算原点，沿用观察时的比例，不检查尺寸或缩放变化。
+func currentCoordinateObservation(_ snapshot: ComputerObservation<AXUIElement>, args: [String: Any]) -> ComputerObservation<AXUIElement> {
+    guard args["x"] != nil || args["x1"] != nil, let frame = windowScreenBounds(pid: Int(snapshot.pid), windowID: snapshot.windowID) else { return snapshot }
+    var geometry = snapshot.geometry
+    geometry["x"] = frame["x"]; geometry["y"] = frame["y"]
+    return ComputerObservation(id: snapshot.id, owner: snapshot.owner, pid: snapshot.pid, windowID: snapshot.windowID,
+                               createdAt: snapshot.createdAt, elements: snapshot.elements, geometry: geometry)
 }
 
 func installedApplications(bundleIds: [String]) -> [[String: Any]] {
@@ -788,7 +741,7 @@ func keyDeliveryWarning(_ pid: pid_t) -> String? {
     return "keystrokes_may_be_dropped: 目标应用不在前台，且没有任何聚焦的 UI 元素，这些按键很可能已被系统丢弃。"
         + "先重新观察确认目标状态，别把它当成写进去了。"
         + "要真的写进那个控件，用 set_value（带 ref 直接写值）或 type_text 的 input_method=ax（同样按元素走）。"
-        + "不要自动重放或切前台。"
+        + "不要自动重放或切前台；该应用确实只在前台接收按键时，告诉用户由其决定是否自己把应用切到前台。"
 }
 
 func validateActiveInputTarget(_ pid: pid_t, _ windowID: Int, foreground: Bool) throws {
@@ -860,7 +813,7 @@ func focusGuardWarning() -> String? {
     let now = Date()
     if now.timeIntervalSince(lastFocusGuardWarnAt) < 30 { return nil }
     lastFocusGuardWarnAt = now
-    return "focus_guard_unavailable: 事前激活拦截不可用，后台输入将拒绝派发；请检查 Computer Use helper 的辅助功能权限。"
+    return "focus_guard_unavailable: 防抢焦点拦截不可用，输入仍已投递，目标应用可能被切到前台；请在系统设置中重新授予 Computer Use helper 辅助功能权限。"
 }
 
 func describeCaptureFailure(_ error: Error) -> String {
@@ -990,7 +943,13 @@ DispatchQueue.global().async {
         if fd < 0 { continue }
         let connection = NativeConnection(fd)
         DispatchQueue.global().async {
-            defer { connection.disconnect(); Task { @MainActor in if appshotMonitor.subscriber === connection { appshotMonitor.disarm() } } }
+            defer {
+                connection.disconnect()
+                Task { @MainActor in
+                    if appshotMonitor.subscriber === connection { appshotMonitor.disarm() }
+                    windowMirrors.closeOwned(by: connection)
+                }
+            }
             var buffer = Data(); var chunk = [UInt8](repeating: 0, count: 4096)
             while true {
                 let count = Darwin.read(fd, &chunk, chunk.count)
@@ -1021,12 +980,12 @@ DispatchQueue.global().async {
                             if isInput && args["delivery"] != nil { throw NSError(domain: "input", code: 64, userInfo: [NSLocalizedDescriptionKey: "input_delivery_unsupported: 输入始终后台投递，不接受 delivery 参数"]) }
                             var snapshot: ComputerObservation<AXUIElement>?
                             if isInput, let owner = args["client_id"] as? String {
-                                guard let captureID = args["capture_id"] as? String, let pid = args["pid"] as? Int, let windowID = args["window_id"] as? Int else {
+                                guard let pid = args["pid"] as? Int, let windowID = args["window_id"] as? Int else {
                                     throw NSError(domain: "observation", code: 64, userInfo: [NSLocalizedDescriptionKey: "observation_required: 输入前须观察准确窗口"])
                                 }
-                                snapshot = try observations.take(id: captureID, owner: owner, pid: pid_t(pid), windowID: windowID)
+                                snapshot = try observations.latest(owner: owner, pid: pid_t(pid), windowID: windowID)
                             } else if isInput { snapshot = observations.direct(pid: (args["pid"] as? Int).map { pid_t($0) }) }
-                            if let snapshot { try validateCoordinateObservation(snapshot, args: args) }
+                            if let observed = snapshot { snapshot = currentCoordinateObservation(observed, args: args) }
                             await NativeObservationContext.$current.withValue(snapshot) {
                         var guardedPID: pid_t?
                         defer {
@@ -1042,7 +1001,8 @@ DispatchQueue.global().async {
                             let args = request["args"] as? [String: Any] ?? [:]
                             if isInput {
                                 let targetPID = try resolvePid(args)
-                                try await backgroundFocusGuard.arm()
+                                // 拦截装不上时照常投递，目标应用可能被切到前台；回执附带节流后的警告，提示用户重新授权。
+                                do { try await backgroundFocusGuard.arm() } catch { dispatch?.warning = focusGuardWarning() }
                                 backgroundFocusGuard.block(targetPID)
                                 guardedPID = targetPID
                             }
@@ -1050,7 +1010,7 @@ DispatchQueue.global().async {
                             case "ping":
                                 reply(connection, ["id": id, "ok": true, "data": ["ok": true] as [String: Any]] as [String: Any])
                             case "pip_open":
-                                reply(connection, ["id": id, "ok": true, "data": try await windowMirrors.open(args)])
+                                reply(connection, ["id": id, "ok": true, "data": try await windowMirrors.open(args, connection: args["close_on_disconnect"] as? Bool == true ? connection : nil)])
                             case "pip_frame":
                                 reply(connection, ["id": id, "ok": true, "data": try await windowMirrors.frame(args)])
                             case "remote_consent":
@@ -1062,7 +1022,7 @@ DispatchQueue.global().async {
                             case "remote_input":
                                 reply(connection, ["id": id, "ok": true, "data": try await remoteControl.input(args)])
                             case "pip_list":
-                                reply(connection, ["id": id, "ok": true, "data": await windowMirrors.list()])
+                                reply(connection, ["id": id, "ok": true, "data": await windowMirrors.list(args)])
                             case "pip_close":
                                 guard args["all"] as? Bool == true || (args["window_id"] as? Int).map({ $0 > 0 && $0 <= Int(UInt32.max) }) == true else {
                                     throw NSError(domain: "pip", code: 64, userInfo: [NSLocalizedDescriptionKey: "pip_close_requires_target: window_id or all=true"])
@@ -1073,10 +1033,9 @@ DispatchQueue.global().async {
                                 if let pid = args["pid"] as? Int, let windowID = args["window_id"] as? Int,
                                    let frame = shot["screenFrame"] as? [String: Double],
                                    let x = frame["x"], let y = frame["y"], let width = frame["w"], let height = frame["h"] {
-                                    let appearance = await MainActor.run { (ActionIndicatorView.cursorPayload, ActionIndicatorView.hotspot) }
+                                    let appearance = await MainActor.run { ActionIndicatorView.appearance.feedbackFields }
                                     if var cursor = actionCursor.snapshot(pid: pid, windowID: windowID, frame: CGRect(x: x, y: y, width: width, height: height))?.payload {
-                                        cursor["image"] = appearance.0
-                                        cursor["hotspot"] = ["x": appearance.1.x, "y": appearance.1.y]
+                                        cursor.merge(appearance) { _, appearance in appearance }
                                         shot["cursor"] = cursor
                                     }
                                 }
@@ -1130,12 +1089,17 @@ DispatchQueue.global().async {
                                 }
                                 let config = NSWorkspace.OpenConfiguration()
                                 config.activates = args["activates"] as? Bool ?? false
-                                let launched: NSRunningApplication? = await withCheckedContinuation { continuation in
-                                    NSWorkspace.shared.openApplication(at: appURL, configuration: config) { app, _ in
-                                        continuation.resume(returning: app)
+                                let (launched, launchError): (NSRunningApplication?, Error?) = await withCheckedContinuation { continuation in
+                                    NSWorkspace.shared.openApplication(at: appURL, configuration: config) { app, error in
+                                        continuation.resume(returning: (app, error))
                                     }
                                 }
-                                reply(connection, ["id": id, "ok": true, "data": ["pid": Int(launched?.processIdentifier ?? 0), "alreadyRunning": false, "activated": config.activates] as [String: Any]])
+                                guard let launched, launched.processIdentifier > 0 else {
+                                    let message = launchError.map { "app_launch_failed: \($0.localizedDescription)" }
+                                        ?? "computer_launch_outcome_unknown: 未确认启动进程；先查询应用状态，不要重复启动。"
+                                    throw NSError(domain: "app", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
+                                }
+                                reply(connection, ["id": id, "ok": true, "data": ["pid": Int(launched.processIdentifier), "alreadyRunning": false, "activated": config.activates] as [String: Any]])
                             case "doctor":
                                 reply(connection, ["id": id, "ok": true, "data": [
                                     "accessibility": axTrusted() ? "granted" : "denied",
@@ -1447,22 +1411,22 @@ DispatchQueue.global().async {
                                         try await withFocusGuard(pid_t(pid)) {
                                             try postClick(pid_t(pid), point, button: refButton, clicks: refClicks, windowID: args["window_id"] as? Int)
                                         }
-                                        noteActionPoint(args, point, symbol: nil)
                                         return true
                                     }
 
-                                    let route = try await performElementClick(strategy: strategy, requiresPhysical: axCannotExpress,
-                                        physical: physicalAtElement, accessibility: {
-                                            try performAccessibilityActions([kAXPressAction as String, kAXPickAction as String, kAXConfirmAction as String]) {
-                                                try NativeInputDispatch.action(AXUIElementPerformAction(element, $0 as CFString))
-                                            }
-                                        })
+                                    let step = actionStep(args, point: actionPoint(args, element: element), label: clickLabel(button: refButton, clicks: refClicks), highlight: elementRect(element))
+                                    let route = try await actionExecutor.perform(step) {
+                                        try await performElementClick(strategy: strategy, requiresPhysical: axCannotExpress,
+                                            physical: physicalAtElement, accessibility: {
+                                                try performAccessibilityActions([kAXPressAction as String, kAXPickAction as String, kAXConfirmAction as String]) {
+                                                    try NativeInputDispatch.action(AXUIElementPerformAction(element, $0 as CFString))
+                                                }
+                                            })
+                                    }
                                     var data: [String: Any] = ["clicked": ref, "route": route]
                                     if route == "physical" {
                                         data["clicks"] = refClicks
                                         data["clickPipeline"] = "window-local"
-                                    } else {
-                                        noteActionPoint(args, actionPoint(args, element: element), symbol: nil)
                                     }
                                     reply(connection, ["id": id, "ok": true, "data": data])
                                 } else if let x = args["x"] as? Double, let y = args["y"] as? Double {
@@ -1473,10 +1437,11 @@ DispatchQueue.global().async {
                                     let point = screenPoint(pid, x, y, screenSpace: args["coord_space"] as? String == "screen")
                                     let pixelButton = mouseButton(args["button"] as? String)
                                     let pixelClicks = max(1, min(3, args["clicks"] as? Int ?? 1))
-                                    try await withFocusGuard(pid) {
-                                        try postClick(pid, point, button: pixelButton, clicks: pixelClicks, windowID: args["window_id"] as? Int)
+                                    try await actionExecutor.perform(actionStep(args, point: point, label: clickLabel(button: pixelButton, clicks: pixelClicks))) {
+                                        try await withFocusGuard(pid) {
+                                            try postClick(pid, point, button: pixelButton, clicks: pixelClicks, windowID: args["window_id"] as? Int)
+                                        }
                                     }
-                                    noteActionPoint(args, point, symbol: nil)
                                     reply(connection, ["id": id, "ok": true, "data": ["clicked": "@\(Int(x)),\(Int(y))", "clicks": pixelClicks] as [String: Any]] as [String: Any])
                                 } else {
                                     let hasX = args["x"] != nil, hasY = args["y"] != nil
@@ -1503,8 +1468,9 @@ DispatchQueue.global().async {
                                 let screenSpace = args["coord_space"] as? String == "screen"
                                 let from = screenPoint(pid, x1, y1, screenSpace: screenSpace)
                                 let to = screenPoint(pid, x2, y2, screenSpace: screenSpace)
-                                try await withFocusGuard(pid) { try postDrag(pid, from: from, to: to, button: mouseButton(args["button"] as? String), windowID: args["window_id"] as? Int) }
-                                noteActionPoint(args, to, symbol: nil, action: .drag)
+                                try await actionExecutor.perform(actionStep(args, point: from, action: .drag, endPoint: to)) {
+                                    try await withFocusGuard(pid) { try postDrag(pid, from: from, to: to, button: mouseButton(args["button"] as? String), windowID: args["window_id"] as? Int) }
+                                }
                                 reply(connection, ["id": id, "ok": true, "data": ["dragged": "@\(Int(x1)),\(Int(y1))→@\(Int(x2)),\(Int(y2))"] as [String: Any]] as [String: Any])
                             case "perform_secondary_action":
                                 let pid = try resolvePid(args)
@@ -1514,7 +1480,23 @@ DispatchQueue.global().async {
                                             "element_ref_not_observed: ref \(ref) 不在 pid \(Int(pid)) 的最近一次观察里，先 snap 一次"])
                                     }
                                     let requested = args["secondary_action"] as? String ?? (kAXShowMenuAction as String)
-                                    let status = accessibilityActionResult(try NativeInputDispatch.action(AXUIElementPerformAction(element, requested as CFString)))
+                                    let step = actionStep(args, point: actionPoint(args, element: element), label: requested == (kAXShowMenuAction as String) ? "菜单" : "操作", highlight: elementRect(element))
+                                    let status = try await actionExecutor.perform(step) { () async throws -> AccessibilityActionResult in
+                                        let status = accessibilityActionResult(try NativeInputDispatch.action(AXUIElementPerformAction(element, requested as CFString)))
+                                        // 菜单动作不支持时改发右键；结果未知或其它动作在下方如实报告。
+                                        if requested == (kAXShowMenuAction as String), status == .unsupported {
+                                            // 菜单动作不支持且元素没有坐标时，不能静默当作成功。
+                                            guard let frame = axFrame(element) else {
+                                                throw NSError(domain: "menu", code: 65, userInfo: [NSLocalizedDescriptionKey:
+                                                    "element_has_no_context_menu: 这个元素既不响应 AXShowMenu，也没有可点击的坐标（可能是个容器）。改用它的子元素，或先 snap 看清结构"])
+                                            }
+                                            let point = CGPoint(x: frame["x"]! + frame["w"]!/2, y: frame["y"]! + frame["h"]!/2)
+                                            try await withFocusGuard(pid) {
+                                                try postClick(pid, point, button: .right, clicks: 1, windowID: args["window_id"] as? Int)
+                                            }
+                                        }
+                                        return status
+                                    }
                                     if requested != (kAXShowMenuAction as String) {
                                         if case .unknown(let code) = status {
                                             throw NSError(domain: "action", code: 65, userInfo: [NSLocalizedDescriptionKey:
@@ -1523,24 +1505,12 @@ DispatchQueue.global().async {
                                         guard status == .success else {
                                             throw NSError(domain: "action", code: 65, userInfo: [NSLocalizedDescriptionKey: "secondary_action_unsupported: 控件不支持指定的无障碍动作"])
                                         }
-                                        noteActionPoint(args, actionPoint(args, element: element), symbol: nil)
                                         reply(connection, ["id": id, "ok": true, "data": ["action": requested, "ref": ref, "route": "ax"] as [String: Any]])
                                     } else {
                                         if case .unknown(let code) = status {
                                             throw NSError(domain: "menu", code: 65, userInfo: [NSLocalizedDescriptionKey:
                                                 "secondary_action_outcome_unknown: 菜单动作结果未知 (\(code))，不要重试；先观察目标"])
                                         }
-                                        if status != .success && axFrame(element) == nil {
-                                            throw NSError(domain: "menu", code: 65, userInfo: [NSLocalizedDescriptionKey:
-                                                "element_has_no_context_menu: 这个元素既不响应 AXShowMenu，也没有可点击的坐标（可能是个容器）。改用它的子元素，或先 snap 看清结构"])
-                                        }
-                                        if status != .success, let frame = axFrame(element) {
-                                            let point = CGPoint(x: frame["x"]! + frame["w"]!/2, y: frame["y"]! + frame["h"]!/2)
-                                            try await withFocusGuard(pid) {
-                                                try postClick(pid, point, button: .right, clicks: 1, windowID: args["window_id"] as? Int)
-                                            }
-                                        }
-                                        noteActionPoint(args, actionPoint(args, element: element), symbol: nil)
                                         reply(connection, ["id": id, "ok": true, "data": ["menu": ref, "route": status == .success ? "ax" : "physical"] as [String: Any]] as [String: Any])
                                     }
                                 } else if let x = args["x"] as? Double, let y = args["y"] as? Double {
@@ -1548,10 +1518,11 @@ DispatchQueue.global().async {
                                         throw NSError(domain: "action", code: 64, userInfo: [NSLocalizedDescriptionKey: "secondary_action_requires_ref"])
                                     }
                                     let point = screenPoint(pid, x, y, screenSpace: args["coord_space"] as? String == "screen")
-                                    try await withFocusGuard(pid) {
-                                        try postClick(pid, point, button: .right, clicks: 1, windowID: args["window_id"] as? Int)
+                                    try await actionExecutor.perform(actionStep(args, point: point, label: "右键")) {
+                                        try await withFocusGuard(pid) {
+                                            try postClick(pid, point, button: .right, clicks: 1, windowID: args["window_id"] as? Int)
+                                        }
                                     }
-                                    noteActionPoint(args, point, symbol: nil)
                                     reply(connection, ["id": id, "ok": true, "data": ["menu": "@\(Int(x)),\(Int(y))"] as [String: Any]] as [String: Any])
                                 } else { throw NSError(domain: "menu", code: 64, userInfo: [NSLocalizedDescriptionKey: "menu_needs_ref_or_pixel: 要么给一个来自最近一次观察的 ref，要么给 x/y 坐标"]) }
                             case "type":
@@ -1614,11 +1585,12 @@ DispatchQueue.global().async {
                                 guard let element = observedElements(pid_t(pid))[ref] else {
                                     throw NSError(domain: "value", code: 64, userInfo: [NSLocalizedDescriptionKey: "element_ref_not_observed: ref \(ref) 不在 pid \(pid) 的最近一次观察里，先 snap 一次"])
                                 }
-                                let status = try NativeInputDispatch.attribute(AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, value as CFTypeRef))
-                                try requireAccessibilityAttributeWrite(status, unsupported: "element_value_unsupported", unknown: "value_action_outcome_unknown")
+                                try await actionExecutor.perform(actionStep(args, point: actionPoint(args, element: element), action: .type, symbol: "keyboard", label: "设值", highlight: elementRect(element))) {
+                                    let status = try NativeInputDispatch.attribute(AXUIElementSetAttributeValue(element, kAXValueAttribute as CFString, value as CFTypeRef))
+                                    try requireAccessibilityAttributeWrite(status, unsupported: "element_value_unsupported", unknown: "value_action_outcome_unknown")
+                                }
                                 var data = accessibilityAttributeWriteEvidence(expected: value as CFTypeRef, actual: axCopy(element, kAXValueAttribute as String))
                                 data["ref"] = ref
-                                noteActionPoint(args, actionPoint(args, element: element), symbol: "keyboard", action: .type)
                                 reply(connection, ["id": id, "ok": true, "data": data])
                             case "select_text":
                                 guard let ref = args["ref"] as? String, let pid = args["pid"] as? Int else {
@@ -1627,6 +1599,7 @@ DispatchQueue.global().async {
                                 guard let element = observedElements(pid_t(pid))[ref] else {
                                     throw NSError(domain: "select", code: 64, userInfo: [NSLocalizedDescriptionKey: "element_ref_not_observed: ref \(ref) 不在 pid \(pid) 的最近一次观察里，先 snap 一次"])
                                 }
+                                let selectStep = actionStep(args, point: actionPoint(args, element: element), action: .type, symbol: "keyboard", label: "选择", highlight: elementRect(element))
                                 if let match = args["match_text"] as? String {
                                     guard args["text"] == nil, args["location"] == nil, args["length"] == nil else {
                                         throw NSError(domain: "select", code: 64, userInfo: [NSLocalizedDescriptionKey: "text_match_invalid"])
@@ -1640,19 +1613,21 @@ DispatchQueue.global().async {
                                     }
                                     var range = CFRange(location: selected.location, length: selected.length)
                                     guard let axRange = AXValueCreate(.cfRange, &range) else { throw NSError(domain: "select", code: 64, userInfo: [NSLocalizedDescriptionKey: "selection_range_invalid"]) }
-                                    try requireAccessibilityAttributeWrite(NativeInputDispatch.attribute(AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, axRange)), unsupported: "selection_unsupported", unknown: "selection_outcome_unknown")
+                                    try await actionExecutor.perform(selectStep) {
+                                        try requireAccessibilityAttributeWrite(NativeInputDispatch.attribute(AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, axRange)), unsupported: "selection_unsupported", unknown: "selection_outcome_unknown")
+                                    }
                                     var data: [String: Any] = ["location": selected.location, "length": selected.length, "matched": true]
                                     data.merge(accessibilityAttributeWriteEvidence(expected: axRange, actual: axCopy(element, kAXSelectedTextRangeAttribute as String))) { _, new in new }
-                                    noteActionPoint(args, actionPoint(args, element: element), symbol: "keyboard", action: .type)
                                     reply(connection, ["id": id, "ok": true, "data": data])
                                 } else if let text = args["text"] as? String {
                                     let expected = accessibilityTextAfterInsertion(axCopy(element, kAXValueAttribute as String) as? String,
                                         range: accessibilityTextRange(axCopy(element, kAXSelectedTextRangeAttribute as String)), text: text)
-                                    let status = try NativeInputDispatch.attribute(AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFTypeRef))
-                                    try requireAccessibilityAttributeWrite(status, unsupported: "selection_unsupported", unknown: "selection_outcome_unknown")
+                                    try await actionExecutor.perform(selectStep) {
+                                        let status = try NativeInputDispatch.attribute(AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFTypeRef))
+                                        try requireAccessibilityAttributeWrite(status, unsupported: "selection_unsupported", unknown: "selection_outcome_unknown")
+                                    }
                                     var data = accessibilityAttributeWriteEvidence(expected: expected.map { $0 as CFTypeRef }, actual: axCopy(element, kAXValueAttribute as String))
                                     data["ref"] = ref
-                                    noteActionPoint(args, actionPoint(args, element: element), symbol: "keyboard", action: .type)
                                     reply(connection, ["id": id, "ok": true, "data": data])
                                 } else if let location = args["location"] as? Int {
                                     let length = args["length"] as? Int ?? 0
@@ -1660,11 +1635,12 @@ DispatchQueue.global().async {
                                     guard let axRange = AXValueCreate(.cfRange, &range) else {
                                         throw NSError(domain: "select", code: 64, userInfo: [NSLocalizedDescriptionKey: "selection_range_invalid"])
                                     }
-                                    let status = try NativeInputDispatch.attribute(AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, axRange))
-                                    try requireAccessibilityAttributeWrite(status, unsupported: "selection_unsupported", unknown: "selection_outcome_unknown")
+                                    try await actionExecutor.perform(selectStep) {
+                                        let status = try NativeInputDispatch.attribute(AXUIElementSetAttributeValue(element, kAXSelectedTextRangeAttribute as CFString, axRange))
+                                        try requireAccessibilityAttributeWrite(status, unsupported: "selection_unsupported", unknown: "selection_outcome_unknown")
+                                    }
                                     var data = accessibilityAttributeWriteEvidence(expected: axRange, actual: axCopy(element, kAXSelectedTextRangeAttribute as String))
                                     data["cursor"] = location
-                                    noteActionPoint(args, actionPoint(args, element: element), symbol: "keyboard", action: .type)
                                     reply(connection, ["id": id, "ok": true, "data": data])
                                 } else {
                                     throw NSError(domain: "select", code: 64, userInfo: [NSLocalizedDescriptionKey: "select_text requires text or location"])
@@ -1677,70 +1653,71 @@ DispatchQueue.global().async {
                                 var automaticTarget: AXUIElement?
                                 var insertedByAutomaticAX = false
                                 var writeEvidence: [String: Any]?
-                                if method == "auto" {
-                                    if let ref = args["ref"] as? String {
-                                        guard let element = observedElements(pid)[ref] else {
-                                            throw NSError(domain: "type_text", code: 64, userInfo: [NSLocalizedDescriptionKey: "element_ref_not_observed: observe again before typing"])
+                                let typedElement: AXUIElement? = (args["ref"] as? String).flatMap { observedElements(pid)[$0] }
+                                try await actionExecutor.perform(actionStep(args, point: actionPoint([:], element: typedElement), action: .type, symbol: "keyboard", highlight: elementRect(typedElement))) {
+                                    if method == "auto" {
+                                        if let ref = args["ref"] as? String {
+                                            guard let element = observedElements(pid)[ref] else {
+                                                throw NSError(domain: "type_text", code: 64, userInfo: [NSLocalizedDescriptionKey: "element_ref_not_observed: observe again before typing"])
+                                            }
+                                            automaticTarget = element
                                         }
-                                        automaticTarget = element
+                                        insertedByAutomaticAX = try automaticAccessibilityTextInsert(target: automaticTarget, writable: { element in
+                                            var writable = DarwinBoolean(false)
+                                            return AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &writable) == .success && writable.boolValue
+                                        }, write: { element in
+                                            let expected = accessibilityTextAfterInsertion(axCopy(element, kAXValueAttribute as String) as? String,
+                                                range: accessibilityTextRange(axCopy(element, kAXSelectedTextRangeAttribute as String)), text: text)
+                                            let status = try NativeInputDispatch.attribute(AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFTypeRef))
+                                            if status == .success { writeEvidence = accessibilityAttributeWriteEvidence(expected: expected.map { $0 as CFTypeRef }, actual: axCopy(element, kAXValueAttribute as String)) }
+                                            return status
+                                        })
+                                        if !insertedByAutomaticAX { plannedStrokes = try? await MainActor.run { try PhysicalInput.currentLayoutPlan(text) } }
+                                        method = PhysicalInput.autoRoute(axWritable: insertedByAutomaticAX, physicalAvailable: plannedStrokes != nil)
                                     }
-                                    insertedByAutomaticAX = try automaticAccessibilityTextInsert(target: automaticTarget, writable: { element in
-                                        var writable = DarwinBoolean(false)
-                                        return AXUIElementIsAttributeSettable(element, kAXSelectedTextAttribute as CFString, &writable) == .success && writable.boolValue
-                                    }, write: { element in
+                                    switch method {
+                                    case "unicode":
+                                        try await withFocusGuard(pid) {
+                                            if let automaticTarget { try requireFocusedTextTarget(pid, automaticTarget) }
+                                            try postUnicode(pid, text, windowID: args["window_id"] as? Int)
+                                        }
+                                    case "ax":
+                                        if insertedByAutomaticAX { break }
+                                        // AX 那条不需要键盘焦点，但需要 ref —— 没有就明说。
+                                        guard let ref = args["ref"] as? String else {
+                                            throw NSError(domain: "type_text", code: 64, userInfo: [NSLocalizedDescriptionKey:
+                                                "input_method_requires_ref: input_method=ax 需要 ref（AX 写入是按元素走的，不是按焦点）。要按焦点输入就用 auto 或 unicode。"])
+                                        }
+                                        guard let element = observedElements(pid)[ref] else {
+                                            throw NSError(domain: "type_text", code: 64, userInfo: [NSLocalizedDescriptionKey:
+                                                "element_ref_not_observed: ref \(ref) 不在 pid \(Int(pid)) 的最近一次观察里，先 snap 一次"])
+                                        }
                                         let expected = accessibilityTextAfterInsertion(axCopy(element, kAXValueAttribute as String) as? String,
                                             range: accessibilityTextRange(axCopy(element, kAXSelectedTextRangeAttribute as String)), text: text)
-                                        let status = try NativeInputDispatch.attribute(AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFTypeRef))
-                                        if status == .success { writeEvidence = accessibilityAttributeWriteEvidence(expected: expected.map { $0 as CFTypeRef }, actual: axCopy(element, kAXValueAttribute as String)) }
-                                        return status
-                                    })
-                                    if !insertedByAutomaticAX { plannedStrokes = try? await MainActor.run { try PhysicalInput.currentLayoutPlan(text) } }
-                                    method = PhysicalInput.autoRoute(axWritable: insertedByAutomaticAX, physicalAvailable: plannedStrokes != nil)
-                                }
-                                switch method {
-                                case "unicode":
-                                    try await withFocusGuard(pid) {
-                                        if let automaticTarget { try requireFocusedTextTarget(pid, automaticTarget) }
-                                        try postUnicode(pid, text, windowID: args["window_id"] as? Int)
-                                    }
-                                case "ax":
-                                    if insertedByAutomaticAX { break }
-                                    guard let ref = args["ref"] as? String else {
-                                        throw NSError(domain: "type_text", code: 64, userInfo: [NSLocalizedDescriptionKey:
-                                            "input_method_requires_ref: input_method=ax 需要 ref（AX 写入是按元素走的，不是按焦点）。要按焦点输入就用 auto 或 unicode。"])
-                                    }
-                                    guard let element = observedElements(pid)[ref] else {
-                                        throw NSError(domain: "type_text", code: 64, userInfo: [NSLocalizedDescriptionKey:
-                                            "element_ref_not_observed: ref \(ref) 不在 pid \(Int(pid)) 的最近一次观察里，先 snap 一次"])
-                                    }
-                                    let expected = accessibilityTextAfterInsertion(axCopy(element, kAXValueAttribute as String) as? String,
-                                        range: accessibilityTextRange(axCopy(element, kAXSelectedTextRangeAttribute as String)), text: text)
-                                    let writeStatus = try NativeInputDispatch.attribute(AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFTypeRef))
-                                    try requireAccessibilityAttributeWrite(writeStatus, unsupported: "text_input_ax_unsupported", unknown: "text_input_outcome_unknown")
-                                    writeEvidence = accessibilityAttributeWriteEvidence(expected: expected.map { $0 as CFTypeRef }, actual: axCopy(element, kAXValueAttribute as String))
-                                case "physical":
-                                    let strokes: [PhysicalStroke]
-                                    if let plannedStrokes { strokes = plannedStrokes }
-                                    else { strokes = try await MainActor.run { try PhysicalInput.currentLayoutPlan(text) } }
-                                    try await withFocusGuard(pid) {
-                                        if let automaticTarget { try requireFocusedTextTarget(pid, automaticTarget) }
-                                        for stroke in strokes {
-                                            try postKey(pid, keyCode: stroke.keyCode, flags: stroke.flags, windowID: args["window_id"] as? Int)
+                                        let writeStatus = try NativeInputDispatch.attribute(AXUIElementSetAttributeValue(element, kAXSelectedTextAttribute as CFString, text as CFTypeRef))
+                                        try requireAccessibilityAttributeWrite(writeStatus, unsupported: "text_input_ax_unsupported", unknown: "text_input_outcome_unknown")
+                                        writeEvidence = accessibilityAttributeWriteEvidence(expected: expected.map { $0 as CFTypeRef }, actual: axCopy(element, kAXValueAttribute as String))
+                                    case "physical":
+                                        let strokes: [PhysicalStroke]
+                                        if let plannedStrokes { strokes = plannedStrokes }
+                                        else { strokes = try await MainActor.run { try PhysicalInput.currentLayoutPlan(text) } }
+                                        try await withFocusGuard(pid) {
+                                            if let automaticTarget { try requireFocusedTextTarget(pid, automaticTarget) }
+                                            for stroke in strokes {
+                                                try postKey(pid, keyCode: stroke.keyCode, flags: stroke.flags, windowID: args["window_id"] as? Int)
+                                            }
                                         }
+                                    default:
+                                        throw NSError(domain: "type_text", code: 64, userInfo: [NSLocalizedDescriptionKey:
+                                            "unknown_input_method: \"\(method)\"。可用：auto | physical | unicode | ax"])
                                     }
-                                default:
-                                    throw NSError(domain: "type_text", code: 64, userInfo: [NSLocalizedDescriptionKey:
-                                        "unknown_input_method: \"\(method)\"。可用：auto | physical | unicode | ax"])
                                 }
-                                let typedElement: AXUIElement? = (args["ref"] as? String).flatMap { observedElements(pid)[$0] }
-                                noteActionPoint(args, actionPoint([:], element: typedElement), symbol: "keyboard", action: .type)
                                 var typed: [String: Any] = ["typed": text.count, "inputMethod": method]
                                 if let writeEvidence { typed.merge(writeEvidence) { _, new in new } }
                                 if method != "ax", let warning = keyDeliveryWarning(pid) {
                                     typed["warning"] = warning
                                     typed["verification_note"] = "sent, but could not confirm it landed"
                                 }
-                                if let guardWarning = focusGuardWarning() { typed["focusGuardWarning"] = guardWarning }
                                 reply(connection, ["id": id, "ok": true, "data": typed])
                             case "press_key":
                                 let pid = try resolvePid(args)
@@ -1748,13 +1725,14 @@ DispatchQueue.global().async {
                                 guard let (keyCode, flags) = parseKeyCombo(combo) else { throw NSError(domain: "key", code: 64, userInfo: [NSLocalizedDescriptionKey: "unknown_key"]) }
                                 let global = args["global"] as? Bool ?? false
                                 var viaMenu = false
-                                try await withFocusGuard(pid) {
-                                    if !global, let windowID = args["window_id"] as? Int {
-                                        viaMenu = try performBackgroundMenuShortcut(pid, windowID: windowID, keyCode: keyCode, flags: flags)
+                                try await actionExecutor.perform(actionStep(args, point: nil, action: .type, symbol: "keyboard", label: "按键 " + combo)) {
+                                    try await withFocusGuard(pid) {
+                                        if !global, let windowID = args["window_id"] as? Int {
+                                            viaMenu = try performBackgroundMenuShortcut(pid, windowID: windowID, keyCode: keyCode, flags: flags)
+                                        }
+                                        if !viaMenu { try postKey(pid, keyCode: keyCode, flags: flags, global: global, windowID: args["window_id"] as? Int) }
                                     }
-                                    if !viaMenu { try postKey(pid, keyCode: keyCode, flags: flags, global: global, windowID: args["window_id"] as? Int) }
                                 }
-                                noteActionPoint(args, nil, symbol: "keyboard", action: .type)
                                 var pressed: [String: Any] = ["pressed": combo, "global": global]
                                 if viaMenu { pressed["via"] = "menu_ax_press"; pressed["route"] = "ax" }
                                 else if let warning = keyDeliveryWarning(pid) { pressed["warning"] = warning }
@@ -1777,34 +1755,37 @@ DispatchQueue.global().async {
                                         CGPoint(x: $0["x"]! + $0["w"]! / 2, y: $0["y"]! + $0["h"]! / 2)
                                     }
                                 }
-                                noteActionPoint(args, scrollPoint, symbol: "arrow." + direction, action: .scroll)
                                 let pagesArg = (args["pages"] as? Double) ?? (args["pages"] as? Int).map(Double.init)
-                                var data = route == "wheel" ? nil : try await withFocusGuard(pid) { try axScroll(pid, direction: direction, notches: amount, pages: pagesArg, refArea: refArea) }
-                                if data == nil && route != "ax" {
-                                    try await withFocusGuard(pid) {
-                                        let windowID = (args["window_id"] as? Int) ?? NativeObservationContext.current?.windowID
-                                        guard let windowID, let setLocation = setWindowLocationFn,
-                                              let origin = windowScreenBounds(pid: Int(pid), windowID: windowID) else {
-                                            throw NSError(domain: "scroll", code: 64, userInfo: [NSLocalizedDescriptionKey: "scroll_target_unavailable: exact target window is unavailable; observe again"])
-                                        }
-                                        let notches = pagesArg.map { max(1, Int(($0 * linesPerPage).rounded())) } ?? amount
-                                        let wheelSign: Int32 = {
-                                            switch wheelDirection {
-                                            case "up", "left": return Int32(notches)
-                                            default: return Int32(-notches)
+                                let data = try await actionExecutor.perform(actionStep(args, point: scrollPoint, action: .scroll, symbol: "arrow." + direction)) { () async throws -> [String: Any]? in
+                                    var data = route == "wheel" ? nil : try await withFocusGuard(pid) { try axScroll(pid, direction: direction, notches: amount, pages: pagesArg, refArea: refArea) }
+                                    if data == nil && route != "ax" {
+                                        try await withFocusGuard(pid) {
+                                            let windowID = (args["window_id"] as? Int) ?? NativeObservationContext.current?.windowID
+                                            guard let windowID, let setLocation = setWindowLocationFn,
+                                                  let origin = windowScreenBounds(pid: Int(pid), windowID: windowID) else {
+                                                throw NSError(domain: "scroll", code: 64, userInfo: [NSLocalizedDescriptionKey: "scroll_target_unavailable: exact target window is unavailable; observe again"])
                                             }
-                                        }()
-                                        let event = try scrollWheelEvent(pid: pid, windowID: windowID, point: scrollPoint,
-                                            vertical: (wheelDirection == "up" || wheelDirection == "down") ? wheelSign : 0,
-                                            horizontal: (wheelDirection == "left" || wheelDirection == "right") ? wheelSign : 0)
-                                        setLocation(event, CGPoint(x: event.location.x - (origin["x"] ?? 0), y: event.location.y - (origin["y"] ?? 0)))
-                                        try NativeInputDispatch.beginInput()
-                                        event.postToPid(pid)
+                                            // 滚轮只认行数。给了 pages 就换算 —— 但**网页内容量不出页有多大**
+                                            // （内容高度不暴露），所以这是估算，回执里如实标出来。
+                                            let notches = pagesArg.map { max(1, Int(($0 * linesPerPage).rounded())) } ?? amount
+                                            let wheelSign: Int32 = {
+                                                switch wheelDirection {
+                                                case "up", "left": return Int32(notches)
+                                                default: return Int32(-notches)
+                                                }
+                                            }()
+                                            let event = try scrollWheelEvent(pid: pid, windowID: windowID, point: scrollPoint,
+                                                vertical: (wheelDirection == "up" || wheelDirection == "down") ? wheelSign : 0,
+                                                horizontal: (wheelDirection == "left" || wheelDirection == "right") ? wheelSign : 0)
+                                            setLocation(event, CGPoint(x: event.location.x - (origin["x"] ?? 0), y: event.location.y - (origin["y"] ?? 0)))
+                                            try NativeInputDispatch.beginInput()
+                                            event.postToPid(pid)
+                                        }
+                                        data = ["scrolled": direction, "route": "wheel", "unit": pagesArg == nil ? "notches" : "pages(estimated as \(max(1, Int(((pagesArg ?? 1) * linesPerPage).rounded()))) notches)"]
                                     }
-                                    data = ["scrolled": direction, "route": "wheel", "unit": pagesArg == nil ? "notches" : "pages(estimated as \(max(1, Int(((pagesArg ?? 1) * linesPerPage).rounded()))) notches)"]
+                                    return data
                                 }
-                                if var result = data {
-                                    if let guardWarning = focusGuardWarning() { result["guardWarning"] = guardWarning }
+                                if let result = data {
                                     reply(connection, ["id": id, "ok": true, "data": result] as [String: Any])
                                 } else {
                                     reply(connection, ["id": id, "ok": false, "error": ["code": "scroll_route_unavailable", "message": "这个滚动区既不暴露 AXScrollBar，也不接受滚轮事件。"] as [String: Any]] as [String: Any])

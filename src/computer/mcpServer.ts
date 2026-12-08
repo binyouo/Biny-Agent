@@ -1,4 +1,4 @@
-import { LocalComputerMcpPolicy, type ComputerMcpPolicy } from "./mcpPolicy.js";
+import { ComputerWindowSelectionError, LocalComputerMcpPolicy, type ComputerMcpPolicy } from "./mcpPolicy.js";
 import type { ToolCallback } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { externalElements, renderElementTree, type ElementLike } from "./elementTree.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
@@ -24,8 +24,8 @@ export function createComputerUseMcpServer(driver: NativeProcessDriver, policy: 
       maxToolInputElements: 256,
       instructions:
         "通过 Biny 操作 macOS 原生应用。先观察准确窗口，再使用该次观察中的控件引用或截图坐标。\n" +
-        "优先使用无障碍控件；输入默认后台投递，不自动升级到前台。每次输入消费观察凭据，" +
-        "下一次输入前重新观察，或使用明确返回的新观察。sky 动作会尝试刷新观察并保留同一控件的编号；纯回执截图不更新控件引用。\n" +
+        "优先使用无障碍控件；输入默认后台投递，不自动升级到前台。输入按该窗口最近一次观察换算坐标和控件引用，" +
+        "界面变化后重新观察。sky 动作会尝试刷新观察并保留同一控件的编号；纯回执截图不更新控件引用。\n" +
         "动作已投递不代表业务目标完成。已有新画面时直接核对并决定下一步，缺少所需信息时才重新观察。请求中断时停止输入，不重放动作；暂停和人工接管后等待用户恢复。"
     }
   );
@@ -49,7 +49,8 @@ export function createComputerUseMcpServer(driver: NativeProcessDriver, policy: 
   };
   const fail = (error: unknown) => ({
     isError: true,
-    structuredContent: error instanceof ToolOutcomeUnknownError ? { outcomeUnknown: true, message: error.message } : undefined,
+    structuredContent: error instanceof ToolOutcomeUnknownError ? { outcomeUnknown: true, message: error.message }
+      : error instanceof ComputerWindowSelectionError ? { pid: error.pid, windows: error.windows } : undefined,
     content: [{ type: "text" as const, text: error instanceof Error ? error.message : String(error) }]
   });
   const canonical = new Map<string, { schema: z.ZodObject<z.ZodRawShape>; run: InternalToolCallback<z.ZodRawShape> }>();
@@ -61,7 +62,7 @@ export function createComputerUseMcpServer(driver: NativeProcessDriver, policy: 
         if (computerActionPayload.shape.action.safeParse(name).success) legacyActionPayload(name, args);
         if (name === "get_app_state") legacyObservationOptions(args);
         if (name === "get_app_state" || name === "launch_app" || name === "sequence" || computerActionPayload.shape.action.safeParse(name).success) generation++;
-        return await policy.run(name, args as Record<string, unknown>, async () => await (callback as InternalToolCallback<z.ZodRawShape>)(args, extra, options), extra.signal); }
+        return await policy.run(name, args as Record<string, unknown>, async signal => await (callback as InternalToolCallback<z.ZodRawShape>)(args, { ...extra, signal: signal ?? extra.signal }, options), extra.signal); }
       catch (error) { return fail(error); }
     };
     const inputSchema = z.object(config.inputSchema).strict();
@@ -72,19 +73,19 @@ export function createComputerUseMcpServer(driver: NativeProcessDriver, policy: 
   registerTool("pip_open", {
     description: "Open a mirror of an exact window without raising its app. Set on_minimize to arm automatic presentation when the user minimizes that window. A stopped frame stays visible with its age; no window is restored or activated.",
     inputSchema: { window_id: z.number().int().positive().max(4294967295), pid: appSchema.pid, on_minimize: z.boolean().optional() }
-  }, async args => {
-    return { content: [{ type: "text" as const, text: asText((await driver.daemonCommand("pip_open", args)).data) }] };
+  }, async (args, extra) => {
+    return { content: [{ type: "text" as const, text: asText((await driver.daemonCommand("pip_open", args, extra.signal)).data) }] };
   });
   registerTool("pip_close", {
-    description: "Close one window mirror by window_id or all mirrors with all=true. Also disarms automatic presentation on minimize.",
+    description: "Close a mirror owned by this session by window_id, or close all of this session's mirrors with all=true. Also disarms automatic presentation on minimize.",
     inputSchema: { window_id: z.number().int().positive().max(4294967295).optional(), all: z.boolean().optional() }
-  }, async ({ window_id, all }) => {
-    return { content: [{ type: "text" as const, text: asText((await driver.daemonCommand("pip_close", { window_id, all })).data) }] };
+  }, async (args, extra) => {
+    return { content: [{ type: "text" as const, text: asText((await driver.daemonCommand("pip_close", args, extra.signal)).data) }] };
   });
   registerTool("pip_list", {
     description: "List open window mirrors and armed minimize observers, including last_frame_age_ms (null before the first frame) and capture errors.", inputSchema: {}
-  }, async () => {
-    return { content: [{ type: "text" as const, text: asText((await driver.daemonCommand("pip_list")).data) }] };
+  }, async (args, extra) => {
+    return { content: [{ type: "text" as const, text: asText((await driver.daemonCommand("pip_list", args, extra.signal)).data) }] };
   });
 
   registerTool(
@@ -97,6 +98,7 @@ export function createComputerUseMcpServer(driver: NativeProcessDriver, policy: 
     },
     async ({ bundle }, extra) => {
       const reply = await driver.launchApp(bundle, extra.signal);
+      if (reply.errorCode) return fail(new Error(reply.errorCode));
       return { content: [{ type: "text" as const, text: asText(reply.data) }] };
     }
   );
@@ -241,7 +243,7 @@ export function createComputerUseMcpServer(driver: NativeProcessDriver, policy: 
   );
 
   registerTool("sequence", {
-    title: "连续动作", description: "通过 Desktop 在同一窗口连续执行最多 5 步。首步之后只允许输入或按键；发生部分完成、拒绝、回图失败或中断立即停止，不自动重放。使用最近观察的 capture_id 作为 captureId。",
+    title: "连续动作", description: "通过 Desktop 在同一窗口连续执行最多 5 步。首步之后只允许输入或按键；发生部分完成、拒绝、回图失败或中断立即停止，不自动重放。坐标和控件引用按该窗口最近一次观察换算。",
     inputSchema: computerSequenceSchema.shape
   }, async () => fail(new Error("computer_desktop_required: 连续动作需要正在运行的 Desktop 控制器")));
 
@@ -299,8 +301,17 @@ export async function runComputerUseMcpServer(): Promise<void> {
   const driver = new NativeProcessDriver(() => undefined);
   const server = createComputerUseMcpServer(driver);
   const transport = new StdioServerTransport();
-  const shutdown = (): void => { void server.close().finally(() => driver.dispose()).finally(() => process.exit(0)); };
-  process.on("SIGINT", shutdown);
-  process.on("SIGTERM", shutdown);
+  let closing = false;
+  const shutdown = (): void => {
+    if (closing) return;
+    closing = true;
+    void server.close().catch(error => {
+      process.stderr.write(`Computer Use MCP cleanup failed: ${error instanceof Error ? error.message : String(error)}\n`);
+      process.exitCode = 1;
+    }).finally(() => driver.detach());
+  };
+  process.once("SIGINT", shutdown);
+  process.once("SIGTERM", shutdown);
+  process.stdin.once("end", shutdown);
   await server.connect(transport);
 }

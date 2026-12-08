@@ -221,19 +221,20 @@ async function run(): Promise<void> {
         await until(value => value.drags > 0);
       }
       if (scenario === "geometry") {
-        let clicks = 0;
-        for (const operation of ["move", "resize"]) {
-          capture = await observe("native");
-          const oldPoint = screenshotPoint(capture, (await state()).nativeCountPoint);
-          await query(operation);
-          const changed = await act("native", capture, { action: "click", ...oldPoint, strategy: "physical" }, true);
-          assert.match(JSON.stringify(changed), /geometry_changed/u);
-          assert.equal((await state()).clicks, clicks, "geometry changes must not redirect an old screenshot coordinate");
-          capture = await observe("native");
-          await act("native", capture, { action: "click", ...screenshotPoint(capture, (await state()).nativeCountPoint), strategy: "physical" });
-          clicks++;
-          await until(value => value.clicks === clicks);
-        }
+        // 截图坐标相对窗口内容：平移后旧坐标仍指向同一控件；尺寸变化不做检查，旧坐标照常投递。
+        capture = await observe("native");
+        const movedPoint = screenshotPoint(capture, (await state()).nativeCountPoint);
+        await query("move");
+        await act("native", capture, { action: "click", ...movedPoint, strategy: "physical" });
+        await until(value => value.clicks === 1);
+        capture = await observe("native");
+        const oldPoint = screenshotPoint(capture, (await state()).nativeCountPoint);
+        await query("resize");
+        await act("native", capture, { action: "click", ...oldPoint, strategy: "physical" });
+        capture = await observe("native");
+        const before = (await state()).clicks;
+        await act("native", capture, { action: "click", ...screenshotPoint(capture, (await state()).nativeCountPoint), strategy: "physical" });
+        await until(value => value.clicks === before + 1);
       }
       if (scenario === "lifecycle") {
         capture = await observe("native");
@@ -329,12 +330,12 @@ async function run(): Promise<void> {
         assert.ok(completed.action, "a dispatched click must retain its native receipt");
       }
       if (scenario === "pointer") {
-        const cursorSchema = z.object({ eventId: z.number().int().positive(), image: z.object({ mimeType: z.literal("image/png"), dataBase64: z.string().min(1) }), hotspot: pointSchema });
-        const domSchema = z.object({ hidden: z.boolean(), shape: z.string(), source: z.string(), naturalWidth: z.number(), hotspotX: z.number(), hotspotY: z.number(), eventKey: z.string(), frameLoaded: z.boolean(), badge: z.string(), animation: z.string(), diagnostic: z.string() });
+        const cursorSchema = z.object({ eventId: z.number().int().positive(), image: z.object({ mimeType: z.literal("image/png"), dataBase64: z.string().min(1) }), hotspot: pointSchema, size: z.object({ width: z.number().positive(), height: z.number().positive() }) });
+        const domSchema = z.object({ hidden: z.boolean(), shape: z.string(), source: z.string(), naturalWidth: z.number(), width: z.number(), hotspotX: z.number(), hotspotY: z.number(), eventKey: z.string(), frameLoaded: z.boolean(), badge: z.string(), animation: z.string(), diagnostic: z.string() });
         const readPointer = async () => {
           const window = BrowserWindow.getAllWindows().find(window => !window.isDestroyed() && window.webContents.getURL().startsWith("data:text/html"));
           if (!window) return undefined;
-          return domSchema.parse(await window.webContents.executeJavaScript(`(()=>{const marker=document.getElementById('agent-cursor'),arrow=document.getElementById('agent-cursor-image'),frame=document.getElementById('frame');return {hidden:marker.hidden,shape:marker.dataset.shape??'',source:arrow.getAttribute('src')??'',naturalWidth:arrow.naturalWidth,hotspotX:parseFloat(marker.style.getPropertyValue('--hotspot-x'))||0,hotspotY:parseFloat(marker.style.getPropertyValue('--hotspot-y'))||0,eventKey:marker.dataset.eventKey??'',frameLoaded:frame.dataset.loaded==='true',badge:document.getElementById('agent-cursor-badge').textContent??'',animation:getComputedStyle(arrow).animationName,diagnostic:document.getElementById('status').textContent??''}})()`));
+          return domSchema.parse(await window.webContents.executeJavaScript(`(()=>{const marker=document.getElementById('agent-cursor'),arrow=document.getElementById('agent-cursor-image'),frame=document.getElementById('frame');return {hidden:marker.hidden,shape:marker.dataset.shape??'',source:arrow.getAttribute('src')??'',naturalWidth:arrow.naturalWidth,width:arrow.getBoundingClientRect().width,hotspotX:parseFloat(marker.style.getPropertyValue('--hotspot-x'))||0,hotspotY:parseFloat(marker.style.getPropertyValue('--hotspot-y'))||0,eventKey:marker.dataset.eventKey??'',frameLoaded:frame.dataset.loaded==='true',badge:document.getElementById('agent-cursor-badge').textContent??'',animation:getComputedStyle(arrow).animationName,diagnostic:document.getElementById('status').textContent??''}})()`));
         };
         const waitPointer = async (visible: boolean) => {
           const deadline = Date.now() + 5_000;
@@ -353,11 +354,12 @@ async function run(): Promise<void> {
         assert.deepEqual([...Buffer.from(cursor.image.dataBase64, "base64").subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10], "the real helper must provide a decodable PNG cursor asset");
         const shown = await waitPointer(true);
         assert.equal(shown.source, `data:image/png;base64,${cursor.image.dataBase64}`, "the real preview must render the helper's cursor image");
-        assert.deepEqual(cursor.hotspot, { x: 13, y: 22 }, "the pointer's feet must align to the actual click point");
-        assert.equal(shown.hotspotX, 13);
-        assert.equal(shown.hotspotY, 22);
+        assert.ok(cursor.hotspot.x > 0 && cursor.hotspot.x < cursor.size.width / 2 && cursor.hotspot.y > 0 && cursor.hotspot.y < cursor.size.height / 2, "the arrow tip sits in the upper-left of the pointer image");
+        assert.equal(shown.hotspotX, cursor.hotspot.x, "the arrow tip must align to the actual click point");
+        assert.equal(shown.hotspotY, cursor.hotspot.y);
+        assert.equal(shown.width, cursor.size.width, "the preview draws the pointer at the helper's size");
         assert.match(shown.badge, /^Biny(?: |$)/u);
-        assert.equal(shown.animation, "agent-cursor-breathe");
+        assert.equal(shown.animation, "none", "the pointer has no idle animation");
         const preview = BrowserWindow.getAllWindows().find(window => !window.isDestroyed() && window.webContents.getURL().startsWith("data:text/html"));
         assert.ok(preview);
         if (process.env.BINY_TEST_COMPUTER_PREVIEW_IMAGE) await writeFile(process.env.BINY_TEST_COMPUTER_PREVIEW_IMAGE, (await preview.webContents.capturePage()).toPNG());
@@ -365,13 +367,13 @@ async function run(): Promise<void> {
         await preview.webContents.executeJavaScript(`(()=>{
           const marker=document.getElementById('agent-cursor'),arrow=document.getElementById('agent-cursor-image');
           window.realPointerTravel=[];window.realPointerTrace=[{dataset:{...marker.dataset},hidden:marker.hidden}];window.realPointerSeen=new Set();
-          window.realPointerObserver=new MutationObserver(()=>{window.realPointerTrace.push({dataset:{...marker.dataset},hidden:marker.hidden,animations:arrow.getAnimations().map(item=>item.id)});for(const animation of arrow.getAnimations()){if(animation.id!=='agent-travel'||window.realPointerSeen.has(animation))continue;window.realPointerSeen.add(animation);window.realPointerTravel.push({animation,eventKey:marker.dataset.eventKey,frames:animation.effect.getKeyframes().map(frame=>{const matrix=new DOMMatrix(frame.transform);return {x:matrix.m41,y:matrix.m42,sx:matrix.m11,sy:matrix.m22,clipPath:frame.clipPath}})});}});
+          window.realPointerObserver=new MutationObserver(()=>{window.realPointerTrace.push({dataset:{...marker.dataset},hidden:marker.hidden,animations:arrow.getAnimations().map(item=>item.id)});for(const animation of arrow.getAnimations()){if(animation.id!=='agent-travel'||window.realPointerSeen.has(animation))continue;window.realPointerSeen.add(animation);window.realPointerTravel.push({animation,eventKey:marker.dataset.eventKey,frames:animation.effect.getKeyframes().map(frame=>{const matrix=new DOMMatrix(frame.transform);return {x:matrix.m41,y:matrix.m42,sx:matrix.m11,sy:matrix.m22}}),easing:animation.effect.getTiming().easing});}});
           window.realPointerObserver.observe(marker,{attributes:true,attributeFilter:['data-event-key']});
         })()`);
         capture = await act("native", capture, { action: "click", elementToken: token(capture, "FixtureText"), strategy: "physical", showCursor: true });
         await until(value => value.editorPresent && value.editorWindow === metadata.windows.native);
-        const travelSchema = z.object({ reduced: z.boolean(), records: z.array(z.object({ eventKey: z.string(), frames: z.array(z.object({ x: z.number(), y: z.number(), sx: z.number(), sy: z.number(), clipPath: z.string() })) })) });
-        const readTravel = async () => travelSchema.parse(await preview.webContents.executeJavaScript(`({reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,records:window.realPointerTravel.map(record=>({eventKey:record.eventKey,frames:record.frames}))})`));
+        const travelSchema = z.object({ reduced: z.boolean(), records: z.array(z.object({ eventKey: z.string(), easing: z.string(), frames: z.array(z.object({ x: z.number(), y: z.number(), sx: z.number(), sy: z.number() })) })) });
+        const readTravel = async () => travelSchema.parse(await preview.webContents.executeJavaScript(`({reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,records:window.realPointerTravel.map(record=>({eventKey:record.eventKey,easing:record.easing,frames:record.frames}))})`));
         const travelDeadline = Date.now() + 5_000;
         let travel = await readTravel();
         while (!travel.reduced && travel.records.length === 0) {
@@ -385,7 +387,10 @@ async function run(): Promise<void> {
           const frames = travel.records[0]!.frames;
           const first = frames[0]!;
           assert.notEqual(first.x, 0, "the real controls must require horizontal pointer travel");
-          assert.ok(frames.some(frame => frame.clipPath.includes('5.5px') && frame.sx < 1 && frame.sy > 1 && frame.y < first.y * frame.x / first.x - 2), "the actual Web Animation must lift the pointer above its travel line and tuck its feet");
+          assert.equal(frames.length, 2, "the pointer glides straight from the previous point");
+          assert.deepEqual([frames[1]!.x, frames[1]!.y], [0, 0]);
+          assert.ok(frames.every(frame => frame.sx === 1 && frame.sy === 1), "the arrow keeps its shape while moving");
+          assert.equal(travel.records[0]!.easing, "cubic-bezier(0, 0, 0.58, 1)", "the pointer decelerates into the target");
         }
         const movedCursor = cursorSchema.parse((await driver.capturePreview(target("native"))).data.cursor);
         assert.notEqual(movedCursor.eventId, cursor.eventId);

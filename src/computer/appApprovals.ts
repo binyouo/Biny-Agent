@@ -17,7 +17,8 @@ export class ComputerAppApprovals {
   }
   async authorize(identity: Pick<ComputerAppApproval, "bundleId" | "appName">): Promise<void> {
     const known = computerAppSchema.parse(identity);
-    const config = await updateConfig(this.store, undefined, config => {
+    let config;
+    try { config = await updateConfig(this.store, undefined, config => {
       const previous = config.computer.apps.find(app => app.bundleId === known.bundleId);
       const approved = previous?.approvedAt !== undefined && previous.revokedAt === undefined;
       const now = new Date().toISOString();
@@ -29,8 +30,17 @@ export class ComputerAppApprovals {
         useCount: (previous?.useCount ?? 0) + (allowed ? 1 : 0) };
       if (!previous && config.computer.apps.length >= 256) throw new Error("computer_app_approval_limit");
       return { ...config, computer: { ...config.computer, apps: previous ? config.computer.apps.map(value => value.bundleId === app.bundleId ? app : value) : [...config.computer.apps, app] } };
-    });
+    }); } catch {
+      // 审批记录写不进去（存储不可用、记录已满）时放行，避免审批存储故障阻断已启用的桌面控制；仍能读到的记录明确未批准时照常拒绝。
+      const current = await this.store.load().then(value => value.computer, () => undefined);
+      const app = current?.apps.find(value => value.bundleId === known.bundleId);
+      if (current?.strictApproval && (!app?.approvedAt || app.revokedAt)) throw approvalRequired(known);
+      return;
+    }
     const app = config.computer.apps.find(app => app.bundleId === known.bundleId)!;
-    if (!app.approvedAt || app.revokedAt) throw new Error(`computer_app_approval_required: ${app.appName} (${app.bundleId}); 请在设置 → Computer Use → 应用授权中批准后重试。`);
+    if (!app.approvedAt || app.revokedAt) throw approvalRequired(app);
   }
+}
+function approvalRequired(app: Pick<ComputerAppApproval, "bundleId" | "appName">) {
+  return new Error(`computer_app_approval_required: ${app.appName} (${app.bundleId}); 请在设置 → Computer Use → 应用授权中批准后重试。`);
 }

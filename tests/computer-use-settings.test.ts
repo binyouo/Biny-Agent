@@ -632,7 +632,7 @@ test("removed control and diagnostic panels no longer render, and no foreground 
     assert.doesNotMatch(dom.window.document.body.textContent ?? "", /日志共/u);
 
     assert.equal(dom.window.document.querySelector(".cu-foreground"), null);
-    assert.doesNotMatch(dom.window.document.body.textContent ?? "", /允许.*前台动作/u);
+    assert.equal(dom.window.document.querySelector('[role="switch"][aria-label="允许激活目标窗口"]'), null, "输入始终后台投递，没有激活窗口的开关");
 
   } finally {
     await act(async () => { root.unmount(); });
