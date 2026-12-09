@@ -73,7 +73,16 @@ test("Desktop pairing lets a phone pick its project Host and keeps working when 
     const sent = await peer.handle({ id: crypto.randomUUID(), method: "send", sessionId: created.sessionId, text: "Persist this mobile conversation" }) as { accepted: boolean };
     assert.equal(sent.accepted, true);
     const deadline = Date.now() + 5000;
-    while (!(await readSessionMessages(attachedEntry!.workspaceRoot, created.sessionId, { offset: 0, limit: 20, full: true })).messages.some(message => message.content.includes("Scoped mobile reply"))) {
+    // 运行仍在追加会话文件时，读取可能因文件持续变化放弃本次读取；轮询把它当作尚未就绪。
+    const persisted = async (): Promise<boolean> => {
+      try {
+        return (await readSessionMessages(attachedEntry!.workspaceRoot, created.sessionId, { offset: 0, limit: 20, full: true })).messages.some(message => message.content.includes("Scoped mobile reply"));
+      } catch (error) {
+        if (error instanceof Error && error.message.startsWith("Session changed repeatedly while reading")) return false;
+        throw error;
+      }
+    };
+    while (!(await persisted())) {
       assert.ok(Date.now() < deadline, "Mobile message was not persisted by the Desktop Host");
       await new Promise(resolve => setTimeout(resolve, 10));
     }
