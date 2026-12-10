@@ -3206,7 +3206,7 @@ button.capability-check[aria-checked="true"] {
   max-width: none;
 }
 
-.composer-edit-banner {
+:is(.composer-edit-banner, .composer-failed-draft) {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -3219,7 +3219,7 @@ button.capability-check[aria-checked="true"] {
   font-size: calc(12px * var(--font-scale, 1));
 }
 
-.composer-edit-banner > span {
+:is(.composer-edit-banner, .composer-failed-draft) > span {
   flex: 1;
   min-width: 0;
   overflow: hidden;

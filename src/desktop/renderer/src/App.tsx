@@ -163,6 +163,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   const draftWidgetPrompt = useCallback((text: string) => composerRef.current?.appendText(text), []);
   const [pendingPrompt, setPendingPrompt] = useState<PendingPrompt>();
   const [draftProjectId, setDraftProjectId] = useState<string>();
+  const draftTargetVersion = useRef(0);
   const [heroStart, setHeroStart] = useState(false);
   const [projectBranches, setProjectBranches] = useState<DesktopGitBranch[]>([]);
   const [branchesLoading, setBranchesLoading] = useState(false);
@@ -569,7 +570,8 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     showLoader = true,
     activeRequest?: number,
     nextWorkspace?: DesktopWorkspaceSnapshot | Promise<DesktopWorkspaceSnapshot>,
-    activeView: DesktopActiveView = "chat"
+    activeView: DesktopActiveView = "chat",
+    beforeAdopt?: () => boolean
   ): Promise<boolean> => {
     const projectLifetime = projectRemovalRef.current.get(projectId);
     const request = activeRequest ?? loadRequestRef.current + 1;
@@ -584,6 +586,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     try {
       const { document: nextDocument, workspace: resolvedWorkspace } = await readDesktopSession(window.biny, projectId, sessionId, nextWorkspace);
       if (loadRequestRef.current !== request || projectRemovalRef.current.get(projectId) !== projectLifetime) return false;
+      if (beforeAdopt?.() === false) return false;
       if (resolvedWorkspace) {
         if (projectRef.current !== resolvedWorkspace.project.id) {
           permissionModeRequestRef.current += 1;
@@ -885,12 +888,14 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
 
   const selectComposerProject = useCallback((projectId: string): void => {
     if (selectedRef.current === undefined) {
+      if (projectId === (draftProjectId ?? projectRef.current)) return;
+      draftTargetVersion.current += 1;
       setComposerDraft(undefined);
       setDraftProjectId(projectId === projectRef.current ? undefined : projectId);
       return;
     }
     void selectProject(projectId);
-  }, [selectProject]);
+  }, [draftProjectId, selectProject]);
 
   const switchProjectBranch = useCallback(async (projectId: string, branchName: string): Promise<void> => {
     try {
@@ -1192,11 +1197,14 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     const switchingDraftProject = projectId !== activeProjectId;
     const navigationRequest = loadRequestRef.current;
     const projectLifetime = projectRemovalRef.current.get(projectId);
-    const isCurrent = (): boolean => loadRequestRef.current === navigationRequest
-      && projectRemovalRef.current.get(projectId) === projectLifetime;
     const previousSessionId = selectedRef.current;
+    const targetVersion = draftTargetVersion.current;
+    const isCurrent = (): boolean => loadRequestRef.current === navigationRequest
+      && projectRemovalRef.current.get(projectId) === projectLifetime
+      && (previousSessionId !== undefined || draftTargetVersion.current === targetVersion);
     setComposerDraft(undefined);
-    const sendingDraft = previousSessionId === undefined ? composerDrafts.get(`${projectId}:draft`) : undefined;
+    const draftKey = `${projectId}:draft`;
+    const sendingDraft = previousSessionId === undefined ? composerDrafts.get(draftKey) : undefined;
     const sentMemory = sendingDraft?.getMemoryOverride();
     const receipt = await window.biny.sendPrompt(
       projectId,
@@ -1216,11 +1224,20 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       ? { ...current, recovery: undefined }
       : current);
     if (!isCurrent()) return receipt;
+    const adoptSentDraft = (): boolean => {
+      if (!isCurrent()) return false;
+      const sessionKey = `${projectId}:${receipt.sessionId}`;
+      if (sendingDraft && composerDrafts.get(draftKey) === sendingDraft && !composerDrafts.has(sessionKey)) {
+        composerDrafts.set(sessionKey, sendingDraft);
+        composerDrafts.delete(draftKey);
+      }
+      return true;
+    };
     if (switchingDraftProject) {
       try {
         const snapshot = await window.biny.selectProject(projectId);
         if (!isCurrent()) return receipt;
-        const opened = await openSession(projectId, receipt.sessionId, false, navigationRequest, snapshot);
+        const opened = await openSession(projectId, receipt.sessionId, false, navigationRequest, snapshot, "chat", adoptSentDraft);
         if (!opened || !isCurrent()) return receipt;
       } catch (error) {
         if (!isCurrent()) return receipt;
@@ -1229,6 +1246,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       }
       return receipt;
     }
+    if (!adoptSentDraft()) return receipt;
     setSelectedSessionId(receipt.sessionId);
     setDraftProjectId(undefined);
     setPendingSessionMemory(undefined);

@@ -155,7 +155,16 @@ async function fixture(t: TestContext) {
     assert.equal(document.querySelectorAll("dialog[open]").length, 0, "No synthetic background clicks through a modal");
     await React.act(async () => target.click());
   };
-  return { document, api, sends, click,
+  return { document, api, sends, click, act: React.act,
+    async typeDraft(value: string) {
+      const input = document.querySelector<HTMLTextAreaElement>("textarea");
+      assert.ok(input && !input.disabled);
+      await React.act(async () => {
+        Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(input, value);
+        input.dispatchEvent(new window.Event("input", { bubbles: true }));
+      });
+      assert.equal(input.value, value);
+    },
     async selectDraftProject(id: string) {
       await click('[title="选择项目"]');
       const option = [...document.querySelectorAll('[role="menuitemradio"]')].find(item => item.textContent.includes(`Project ${id}`));
@@ -222,6 +231,63 @@ test("a new session shows buffered output when receipt is the last notification"
   await h.receipt();
   assert.match(h.body(), /Hello from the completed run/);
   assert.doesNotMatch(h.body(), /Thinking\.\.\./);
+});
+
+test("the first send carries a follow-up draft into the accepted session", async t => {
+  const h = await fixture(t);
+  await h.send();
+  await h.typeDraft("Next message");
+  await h.receipt();
+  assert.equal(h.document.querySelector("textarea")?.value, "Next message");
+  assert.equal(h.sends.length, 1);
+});
+
+test("the first send hands off the draft to its selected project", async t => {
+  const h = await fixture(t);
+  h.api.openSession = async (id: string, sessionId: string): Promise<DesktopSessionDocument> => ({
+    ...documentFor(id), session: { ...session(id), id: sessionId }
+  });
+  await h.selectDraftProject("b");
+  await h.send();
+  await h.typeDraft("Follow-up for B");
+  await h.receipt();
+  assert.equal(h.document.querySelector("textarea")?.value, "Follow-up for B");
+  assert.equal(h.sends[0]![0], "b");
+});
+
+test("a first-send receipt cannot take over a draft in a newly selected project", async t => {
+  const h = await fixture(t);
+  await h.send();
+  await h.typeDraft("Follow-up for A");
+  await h.selectDraftProject("b");
+  await h.typeDraft("New chat in B");
+  await h.receipt();
+  assert.equal(h.document.querySelector("textarea")?.value, "New chat in B");
+  await h.selectDraftProject("a");
+  assert.equal(h.document.querySelector("textarea")?.value, "Follow-up for A");
+});
+
+test("a late history read cannot take over a different draft after a cross-project first send", async t => {
+  const h = await fixture(t);
+  const opening = deferred<DesktopSessionDocument>();
+  let openingProject: string | undefined;
+  h.api.openSession = (projectId: string) => { openingProject = projectId; return opening.promise; };
+  const opened = { ...documentFor("b"), session: { ...session("b"), id: "new-session" } };
+  try {
+    await h.selectDraftProject("b");
+    await h.send();
+    await h.typeDraft("Follow-up for B");
+    await h.receipt();
+    assert.equal(openingProject, "b");
+    await h.selectDraftProject("a");
+    await h.typeDraft("New chat in A");
+    await h.act(async () => opening.resolve(opened));
+    assert.equal(h.document.querySelector("textarea")?.value, "New chat in A");
+    await h.selectDraftProject("b");
+    assert.equal(h.document.querySelector("textarea")?.value, "Follow-up for B");
+  } finally {
+    await h.act(async () => opening.resolve(opened));
+  }
 });
 
 test("receipt joins buffered head events before subsequent streamed output without duplication", async t => {
