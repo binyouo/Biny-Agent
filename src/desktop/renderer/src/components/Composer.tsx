@@ -27,7 +27,7 @@ import { desktopCommandAllowsNoModel } from "./composer/desktopSlashCommands.js"
 import { insertDraftReference, materializeDraftReferences, normalizeDraftReferences, reconcileDraftReferenceChange,
   referenceDraftHistoryStep, type ReferenceDraft, type ReferenceDraftTransition } from "./composer/referenceCompletion.js";
 import type { BackgroundProcessSnapshot, QueuedRunMessageSnapshot } from "../../../../runtime/agentEvents.js";
-import { ComposerDraftState } from "./composer/composerDraft.js";
+import { ComposerDraftState, hasComposerDraftContent } from "./composer/composerDraft.js";
 import { QueuedMessages } from "./composer/QueuedMessages.js";
 import { BackgroundTasksBar } from "./composer/BackgroundTasksBar.js";
 
@@ -80,7 +80,7 @@ interface ComposerProps {
   skills: DesktopSkillCatalogEntry[];
   toolCatalog: DesktopToolCatalogEntry[];
   onPrepare?(): Promise<void>;
-  onSend(input: string, attachments: DesktopAttachment[], delivery?: "steer" | "queue", idempotencyKey?: string, capabilitySelection?: AgentCapabilitySelection, fastMode?: boolean, expectedRunId?: string): Promise<void>;
+  onSend(input: string, attachments: DesktopAttachment[], delivery?: "steer" | "queue", idempotencyKey?: string, capabilitySelection?: AgentCapabilitySelection, fastMode?: boolean, expectedRunId?: string, submittedDraft?: ComposerDraftState): Promise<void>;
   onMutateQueuedMessage(action: "update" | "remove" | "move" | "steer" | "send-all", mutation?: { messageId?: string; input?: string; targetMessageId?: string; placeAfter?: boolean }): Promise<void>;
   editingMessage?: { nonce: number; value: string };
   onSubmitEdit(input: string): Promise<void>;
@@ -218,6 +218,7 @@ export const Composer = memo(function Composer({
   const [capabilitySelection, setCapabilitySelection] = useState<AgentCapabilitySelection>(() => selectionFromDefaults(capabilityDefaults));
   const [menu, setMenu] = useState<ComposerMenu>(null);
   const [localBusy, setBusy] = useState(false);
+  const [awaitingAdmission, setAwaitingAdmission] = useState(false);
   const busy = compacting || localBusy || snapshot.submitting || (!editing && snapshot.pendingAttachments.some((item) => item.status === "uploading"));
   const [stopPending, setStopPending] = useState(false);
   const [optimisticModel, setOptimisticModel] = useState<PendingModelSelection>();
@@ -418,27 +419,32 @@ export const Composer = memo(function Composer({
         await runSlash(value, suggestion === undefined);
         return;
       }
-      const sentHistory = draftState.getSnapshot().history;
       setBusy(true);
       try {
         if (suggestion === undefined) {
-          clearHistory();
-          setDraft({ value: "", tokens: [] });
-          setAttachments([]);
+          draftState.update({ draft: { value: "", tokens: [] }, history: [], attachments: [] });
         }
         if (resume) {
           if (!recovery?.canContinue) throw new Error(recovery?.message ?? "当前任务无法继续。");
           await onResume();
         } else {
-          await onSend(value, sentAttachments, delivery ?? (running ? "queue" : undefined), globalThis.crypto.randomUUID(), capabilitySelection, fastMode, delivery === "steer" ? activeRunId : undefined);
+          if (suggestion === undefined) setAwaitingAdmission(true);
+          await onSend(value, sentAttachments, delivery ?? (running ? "queue" : undefined), globalThis.crypto.randomUUID(), capabilitySelection,
+            fastMode, delivery === "steer" ? activeRunId : undefined, suggestion === undefined ? draftState : undefined);
           if (mounted.current) {
             setCapabilitySelection(selectionFromDefaults({ tools: defaultToolSelection, skills: defaultSkillSelection }));
           }
         }
       } catch (submitError) {
-        if (suggestion === undefined) draftState.update({ draft: originalDraft, attachments, history: sentHistory });
+        if (suggestion === undefined && !resume) {
+          const rejected = { draft: originalDraft, attachments, history: originalSnapshot.history };
+          draftState.update(current => hasComposerDraftContent(current)
+            ? { rejected: [...current.rejected, rejected] }
+            : rejected);
+        }
         if (mounted.current) onSubmitError(errorMessage(submitError));
       } finally {
+        setAwaitingAdmission(false);
         setBusy(false);
       }
     } finally {
@@ -598,7 +604,8 @@ export const Composer = memo(function Composer({
     isEnabled: Boolean(usage),
     placement: "above"
   });
-  const inputDisabled = sessionWriterConflict || busy;
+  const inputDisabled = sessionWriterConflict || compacting || (busy && (!awaitingAdmission || editing));
+  const canRestoreRejected = !busy && !sessionWriterConflict && !hasComposerDraftContent(snapshot);
   const attachmentCount = attachments.length + pendingAttachments.length;
   const hasDraft = Boolean(input.trim() || attachments.length);
   const resumeAction = recovery?.paused === true && !running && !editing && isResumeInput(input, attachmentCount);
@@ -691,6 +698,24 @@ export const Composer = memo(function Composer({
           </button>
         </div>
       ) : null}
+      {!editing && snapshot.rejected.length > 0 ? (
+        <div className="composer-failed-draft">
+          <span role="status">{snapshot.rejected.length} 条未发送消息</span>
+          <ComposerActionButton
+            className="biny-model-pill"
+            disabled={!canRestoreRejected}
+            disabledReason={hasComposerDraftContent(snapshot) ? "请先发送或清空当前草稿" : undefined}
+            label="取回未发送消息"
+            onClick={() => {
+              const current = draftState.getSnapshot();
+              const [first, ...rest] = current.rejected;
+              if (!first || hasComposerDraftContent(current)) return;
+              draftState.update({ ...first, rejected: rest });
+              inputRef.current?.focus();
+            }}
+          >取回草稿</ComposerActionButton>
+        </div>
+      ) : null}
       <QueuedMessages
         lastQueuedRef={lastQueuedRef}
         onReturnToDraft={() => inputRef.current?.focus()}
@@ -731,7 +756,7 @@ export const Composer = memo(function Composer({
           referenceTokens={referenceTokens}
           onSubmit={() => void submit()}
           onSteer={running && !editing ? () => { if (!externalAgent && !sendDisabled) void submit("steer"); } : undefined}
-          onEditLastQueued={!inputDisabled && !editing && !attachmentCount && queuedMessages.length ? () => lastQueuedRef.current?.click() : undefined}
+          onEditLastQueued={!busy && !inputDisabled && !editing && !attachmentCount && queuedMessages.length ? () => lastQueuedRef.current?.click() : undefined}
           onCancelEdit={editing ? onCancelEdit : undefined}
           onFiles={(files) => void addFiles(files)}
           disabled={inputDisabled}

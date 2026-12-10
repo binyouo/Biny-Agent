@@ -54,7 +54,7 @@ let nextFrame = 0;
 function requestFrame(callback: FrameRequestCallback): number { assert.ok(frameHost); return frameHost.request(callback); }
 function cancelFrame(id: number): void { frameHost?.cancel(id); }
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, includeHistory = false) {
   const resources: { dom?: JSDOM; root?: Root; React?: typeof import("react"); imports?: ReturnType<typeof registerHooks> } = {};
   const restore: Array<() => void> = [];
   const frames = new Map<number, FrameRequestCallback>();
@@ -139,6 +139,10 @@ async function fixture(t: TestContext) {
     openSession: async (projectId: string, sessionId: string) => { opened.push({ projectId, sessionId }); return documentFor(projectId, sessionId); },
     commitSelection: async (projectId: string, sessionId: string | undefined, activeView: string) => { commitments.push({ projectId, sessionId, activeView }); },
     workspaceFileIndex: async (projectId: string) => { scans.push(projectId); return { projectId, files: [], incomplete: false, scannedAt: time }; },
+    searchSessions: async (query: string) => ({
+      sessions: includeHistory && query === "b history root-035" ? [catalog("b")[35]] : [],
+      incomplete: false
+    }),
     skillCatalog: async () => ({ skills: [], warnings: [] }), skillSettings: async () => ({ activations: [] }), toolCatalog: async () => [],
     listProjectBranches: async () => [], recipeSuggestions: async () => [], planProjection: async () => ({ plans: [], activePlan: undefined }),
     activitySuggestions: async () => [], setSidebarWidth: async () => {}, setFilePanelWidth: async () => {}
@@ -217,6 +221,15 @@ function paletteInput(h: Awaited<ReturnType<typeof fixture>>): HTMLInputElement 
   const input = h.document.querySelector<HTMLInputElement>('input[placeholder="搜索项目、任务或当前项目文件…"]');
   assert.ok(input); return input;
 }
+
+test("typed search opens an older conversation in another project without loading sidebar pages", async t => {
+  const h = await fixture(t, true);
+  await h.search("b history root-035");
+  assert.deepEqual(h.searchTitles(), ["b history root-035"]);
+  assert.equal(h.pages.length, 0);
+  await h.click(h.document.querySelector(".command-palette-row"));
+  assert.deepEqual(h.opened, [{ projectId: "b", sessionId: "root-035" }]);
+});
 
 test("live root search: pending page refreshes the unchanged query and opens its exact row", async t => {
   const h = await fixture(t); await h.load(); await h.search("a history root-045");

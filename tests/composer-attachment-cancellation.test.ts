@@ -14,7 +14,7 @@ type Preparation = { name: string; gate: ReturnType<typeof deferred<Attachment>>
 const requestFrame = (): number => 0;
 const cancelFrame = (): void => {};
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, submit?: { wait: Promise<void>; onError(message: string): void }) {
   const restore: Array<() => void> = [];
   const preparations: Preparation[] = [];
   const inFlight = new Set<Promise<unknown>>();
@@ -101,7 +101,10 @@ async function fixture(t: TestContext) {
     drafts, models: [], memoryState: "enabled", memoryToggleBusy: false, memoryToggleDisabled: false,
     running: false, runtimeBusy: false, queuedMessages: [], sessionWriterConflict: false, modelSetupRequired: false,
     focusToken: 0, capabilityDefaults: { tools: "none", skills: "none" }, skills: [], toolCatalog: [],
-    onSend: async (text, attachments) => { sends.push({ text, attachments: attachments.map(item => ({ ...item })) }); },
+    onSend: async (text, attachments) => {
+      sends.push({ text, attachments: attachments.map(item => ({ ...item })) });
+      await submit?.wait;
+    },
     onMutateQueuedMessage: noop, onResume: noop, onSubmitEdit: noop, onCancelEdit() {},
     onSlashCommand(value) {
       const command = { value, gate: deferred<void>(), settled: false };
@@ -119,7 +122,10 @@ async function fixture(t: TestContext) {
       return pending.gate.promise;
     },
     onWarning(message) { warnings.push(message); },
-    onSubmitError(message) { assert.fail(`Unexpected submit error: ${message}`); }
+    onSubmitError(message) {
+      if (submit) submit.onError(message);
+      else assert.fail(`Unexpected submit error: ${message}`);
+    }
   };
   const root = createRoot(document.getElementById("root")!);
   resources.root = root;
@@ -174,8 +180,55 @@ async function fixture(t: TestContext) {
     await React.act(async () => { command.settled = true; command.gate.resolve(); });
   };
   await render();
-  return { document, textarea, button, buttonDisabled, click, input, select, selectTwice, settle, settleCommand, render, preparations, commands, sends, warnings };
+  return { act: React.act, document, textarea, button, buttonDisabled, click, input, select, selectTwice, settle, settleCommand, render, preparations, commands, sends, warnings };
 }
+
+test("a rejected send preserves a newer draft and keeps the failed message and attachment recoverable", { timeout: 10_000 }, async t => {
+  const receipt = deferred<void>();
+  const errors: string[] = [];
+  const h = await fixture(t, { wait: receipt.promise, onError: message => errors.push(message) });
+  try {
+    await h.select("original.txt");
+    await h.settle(0);
+    await h.input("Original message");
+    await h.click("发送消息");
+    assert.deepEqual(h.sends.map(item => item.text), ["Original message"]);
+    assert.equal(h.textarea().value, "");
+    await h.input("Next message");
+    await h.act(async () => { receipt.reject(new Error("Host rejected this message")); });
+    assert.deepEqual(errors, ["Host rejected this message"]);
+    assert.equal(h.textarea().value, "Next message");
+    assert.equal(h.buttonDisabled("取回未发送消息"), true);
+    await h.render("q:b");
+    assert.equal(h.document.querySelector('[aria-label="取回未发送消息"]'), null);
+    await h.render("p:a");
+    assert.equal(h.textarea().value, "Next message");
+    await h.input("");
+    await h.click("取回未发送消息");
+    assert.equal(h.textarea().value, "Original message");
+    assert.ok(h.button("移除 original.txt"));
+    assert.equal(h.document.querySelector('[aria-label="取回未发送消息"]'), null);
+    assert.equal(h.sends.length, 1);
+  } finally {
+    receipt.resolve();
+  }
+});
+
+test("a rejected send directly restores the original input when the draft is still empty", { timeout: 10_000 }, async t => {
+  const receipt = deferred<void>();
+  const errors: string[] = [];
+  const h = await fixture(t, { wait: receipt.promise, onError: message => errors.push(message) });
+  try {
+    await h.input("Original message");
+    await h.click("发送消息");
+    await h.act(async () => { receipt.reject(new Error("Host rejected this message")); });
+    assert.deepEqual(errors, ["Host rejected this message"]);
+    assert.equal(h.textarea().value, "Original message");
+    assert.equal(h.document.querySelector('[aria-label="取回未发送消息"]'), null);
+  } finally {
+    receipt.resolve();
+  }
+});
 
 for (const lateOutcome of ["success", "failure"] as const) {
   for (const order of ["old-first", "replacement-first"] as const) {

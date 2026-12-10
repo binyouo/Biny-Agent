@@ -110,10 +110,10 @@ test("successful suggestion submission preserves the unsent text, reference hist
     assert.deepEqual(h.sends[0]?.[1], []);
     assert.deepEqual(h.sends[0]?.[4], { tools: [], skills: [] });
     await h.React.act(async () => { h.result.resolve(); await submitted; });
-    assert.deepEqual(h.draft.getSnapshot(), { ...h.original, pendingAttachments: [], submitting: false }, "sending a suggestion must not discard an unrelated unsent draft");
+    assert.deepEqual(h.draft.getSnapshot(), { ...h.original, pendingAttachments: [], submitting: false, rejected: [] }, "sending a suggestion must not discard an unrelated unsent draft");
     await h.render({ draftKey: "p:new-session" });
     await h.render();
-    assert.deepEqual(h.props.drafts.get("p:draft")!.getSnapshot(), { ...h.original, pendingAttachments: [], submitting: false });
+    assert.deepEqual(h.props.drafts.get("p:draft")!.getSnapshot(), { ...h.original, pendingAttachments: [], submitting: false, rejected: [] });
     assert.deepEqual(h.props.drafts.get("p:new-session")!.getSnapshot().draft, { value: "", tokens: [] });
     assert.deepEqual(h.errors, []);
   } finally { await h.close(); }
@@ -150,14 +150,14 @@ for (const outcome of ["success", "failure"] as const) {
       assert.equal(h.sends.length, 1);
       assert.equal(h.sends[0]?.[0], "看看 @[notes.txt](biny://file/notes.txt)");
       assert.deepEqual(h.sends[0]?.[1], h.original.attachments);
-      assert.deepEqual(h.draft.getSnapshot(), { draft: { value: "", tokens: [] }, history: [], attachments: [], pendingAttachments: [], submitting: true });
-      assert.equal(h.input().disabled, true, "ordinary keyboard editing remains disabled while submission is pending");
+      assert.deepEqual(h.draft.getSnapshot(), { draft: { value: "", tokens: [] }, history: [], attachments: [], pendingAttachments: [], submitting: true, rejected: [] });
+      assert.equal(h.input().disabled, false, "the composer accepts follow-up text while waiting for admission");
       await h.React.act(async () => {
         if (outcome === "success") h.result.resolve(); else h.result.reject(new Error("send failed"));
       });
       assert.deepEqual(h.draft.getSnapshot(), outcome === "success"
-        ? { draft: { value: "", tokens: [] }, history: [], attachments: [], pendingAttachments: [], submitting: false }
-        : { ...h.original, pendingAttachments: [], submitting: false });
+        ? { draft: { value: "", tokens: [] }, history: [], attachments: [], pendingAttachments: [], submitting: false, rejected: [] }
+        : { ...h.original, pendingAttachments: [], submitting: false, rejected: [] });
       assert.deepEqual(h.errors, outcome === "success" ? [] : ["send failed"]);
     } finally { await h.close(); }
   });
@@ -175,7 +175,7 @@ for (const outcome of ["success", "failure"] as const) {
         if (outcome === "success") h.result.resolve(); else h.result.reject(new Error("goal failed"));
         await submitted;
       });
-      assert.deepEqual(h.draft.getSnapshot(), { ...h.original, pendingAttachments: [], submitting: false });
+      assert.deepEqual(h.draft.getSnapshot(), { ...h.original, pendingAttachments: [], submitting: false, rejected: [] });
       assert.deepEqual(h.warnings, outcome === "success" ? [] : ["goal failed"]);
     } finally { await h.close(); }
   });
@@ -194,7 +194,7 @@ for (const outcome of ["success", "failure"] as const) {
         if (outcome === "success") h.result.resolve(); else h.result.reject(new Error("goal failed"));
       });
       assert.deepEqual(h.draft.getSnapshot(), { draft: { value: outcome === "success" ? "" : "/goal show", tokens: [] },
-        history: [], attachments: h.original.attachments, pendingAttachments: [], submitting: false });
+        history: [], attachments: h.original.attachments, pendingAttachments: [], submitting: false, rejected: [] });
       assert.deepEqual(h.warnings, outcome === "success" ? [] : ["goal failed"]);
     } finally { await h.close(); }
   });

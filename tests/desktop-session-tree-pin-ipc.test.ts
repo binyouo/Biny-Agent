@@ -63,7 +63,7 @@ test("tree-page IPC carries authoritative pins only when requested without start
     }
     await updateSessionCatalogMetadata(project.path, "child-00", { pinned: true });
     const { registerDesktopIpc } = await import("../src/desktop/electron/main/ipc.js");
-    registerDesktopIpc({ agents: manager, settings: {} } as unknown as Parameters<typeof registerDesktopIpc>[0]);
+    registerDesktopIpc({ agents: manager, projects, settings: {} } as unknown as Parameters<typeof registerDesktopIpc>[0]);
     await import("../src/desktop/electron/preload/index.js");
     const api = exposed.biny as DesktopApi;
     const options = { parentSessionId: "parent", limit: 32, includeArchived: true };
@@ -88,6 +88,15 @@ test("tree-page IPC carries authoritative pins only when requested without start
     assert.equal(invalid.supplementalSessions, undefined, "a stale page cannot confirm requested rows were removed");
     const fresh = await api.listSessionTreePage(project.id, { ...options, includePinnedSessions: true });
     assert.deepEqual(fresh.pinnedSessions, []);
+    assert.equal(fresh.sessions.some(row => row.id === "child-00"), false);
+    await updateSessionCatalogMetadata(project.path, "child-00", { title: "Archived planning notes", archived: true });
+    assert.deepEqual(await api.searchSessions("ARCHIVED notes"), {
+      sessions: [{ id: "child-00", projectId: project.id, title: "Archived planning notes", firstUserMessage: "child-00" }],
+      incomplete: false
+    });
+    const broadSearch = await api.searchSessions("child");
+    assert.equal(broadSearch.sessions.length, 20);
+    assert.equal(broadSearch.sessions[0]?.id, "child-32");
     await assert.rejects(api.listSessionTreePage(project.id, { ...options, includePinnedSessions: "yes" as unknown as boolean }), /boolean/);
     await assert.rejects(api.listSessionTreePage(project.id, { sessionIds: [""] }));
     await assert.rejects(api.listSessionTreePage(project.id, { sessionIds: ["x".repeat(241)] }));

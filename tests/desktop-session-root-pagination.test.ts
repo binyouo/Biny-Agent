@@ -138,6 +138,10 @@ async function fixture(t: TestContext) {
     openSession: async (projectId: string, sessionId: string) => { opened.push({ projectId, sessionId }); return documentFor(projectId, sessionId); },
     commitSelection: async (projectId: string, sessionId: string | undefined, activeView: string) => { commitments.push({ projectId, sessionId, activeView }); },
     workspaceFileIndex: async (projectId: string) => ({ projectId, files: [], incomplete: false, scannedAt: time }),
+    searchSessions: async (query: string) => ({
+      sessions: query === "a history root-070" ? [catalog("a")[70]] : [],
+      incomplete: false
+    }),
     skillCatalog: async () => ({ skills: [], warnings: [] }), skillSettings: async () => ({ activations: [] }), toolCatalog: async () => [],
     listProjectBranches: async () => [], recipeSuggestions: async () => [], planProjection: async () => ({ plans: [], activePlan: undefined }),
     activitySuggestions: async () => [], setSidebarWidth: async () => {}, setFilePanelWidth: async () => {}
@@ -461,9 +465,11 @@ test("unpin refresh removes a shortcut-only row from loaded history", async t =>
   assert.equal(Boolean(row),false);
 });
 
-test("Cmd+K excludes an unloaded older non-pinned root", async t => {
+test("Cmd+K can find an unloaded older non-pinned root without paging the sidebar", async t => {
   const h = await fixture(t); await h.search("a history root-070");
-  assert.deepEqual(h.searchTitles(),[]); assert.equal(h.pages.length,0);
+  assert.deepEqual(h.searchTitles(), ["a history root-070"]);
+  assert.equal(h.pages.length, 0);
+  assert.equal(h.rowTitles().includes("a history root-070"), false);
 });
 
 test("all-loaded same-revision refresh does not resurrect root continuation", async t => {

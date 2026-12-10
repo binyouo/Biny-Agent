@@ -140,6 +140,7 @@ async function fixture(t: TestContext, initialSessionId?: string, legacyDraftPro
       const loading = false;
       const selectProject = async () => { throw new Error('Unexpected workspace navigation'); };
       ${declaration(app, "draftProjectId")}
+      ${declaration(app, "draftTargetVersion")}
       ${declaration(app, "composerDrafts")}
       ${declaration(app, "composerProject")}
       ${declaration(app, "composerKey")}
