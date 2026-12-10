@@ -122,7 +122,7 @@ async function fixture(t: TestContext) {
     sendPrompt: (...args: unknown[]) => { sends.push(args); return sendGate.promise; },
     skillCatalog: async () => ({ skills: [], warnings: [] }), skillSettings: async () => ({ activations: [] }), toolCatalog: async () => [],
     listProjectBranches: async () => [], recipeSuggestions: async () => [], planProjection: async () => ({ plans: [], activePlan: undefined }),
-    activitySuggestions: async () => [],
+    activitySuggestions: async () => ["Suggested message"],
     listSessionTreePage: async (projectId: string, options?: { parentSessionId?: string; sessionIds?: string[] }) => {
       const roots = [session("a"), session("b")].filter(entry => entry.projectId === projectId);
       if (options?.sessionIds?.length) {
@@ -240,6 +240,17 @@ test("the first send carries a follow-up draft into the accepted session", async
   await h.receipt();
   assert.equal(h.document.querySelector("textarea")?.value, "Next message");
   assert.equal(h.sends.length, 1);
+});
+
+test("sending a suggestion leaves an unrelated draft in the new-chat composer", async t => {
+  const h = await fixture(t);
+  await h.typeDraft("Unrelated draft");
+  await h.click(".suggestion-chip");
+  assert.equal(h.sends[0]?.[2], "Suggested message");
+  await h.receipt();
+  assert.equal(h.document.querySelector("textarea")?.value, "");
+  await h.navigate({ projectId: "a" });
+  assert.equal(h.document.querySelector("textarea")?.value, "Unrelated draft");
 });
 
 test("the first send hands off the draft to its selected project", async t => {

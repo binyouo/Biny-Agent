@@ -80,7 +80,7 @@ interface ComposerProps {
   skills: DesktopSkillCatalogEntry[];
   toolCatalog: DesktopToolCatalogEntry[];
   onPrepare?(): Promise<void>;
-  onSend(input: string, attachments: DesktopAttachment[], delivery?: "steer" | "queue", idempotencyKey?: string, capabilitySelection?: AgentCapabilitySelection, fastMode?: boolean, expectedRunId?: string): Promise<void>;
+  onSend(input: string, attachments: DesktopAttachment[], delivery?: "steer" | "queue", idempotencyKey?: string, capabilitySelection?: AgentCapabilitySelection, fastMode?: boolean, expectedRunId?: string, submittedDraft?: ComposerDraftState): Promise<void>;
   onMutateQueuedMessage(action: "update" | "remove" | "move" | "steer" | "send-all", mutation?: { messageId?: string; input?: string; targetMessageId?: string; placeAfter?: boolean }): Promise<void>;
   editingMessage?: { nonce: number; value: string };
   onSubmitEdit(input: string): Promise<void>;
@@ -429,7 +429,8 @@ export const Composer = memo(function Composer({
           await onResume();
         } else {
           if (suggestion === undefined) setAwaitingAdmission(true);
-          await onSend(value, sentAttachments, delivery ?? (running ? "queue" : undefined), globalThis.crypto.randomUUID(), capabilitySelection, fastMode, delivery === "steer" ? activeRunId : undefined);
+          await onSend(value, sentAttachments, delivery ?? (running ? "queue" : undefined), globalThis.crypto.randomUUID(), capabilitySelection,
+            fastMode, delivery === "steer" ? activeRunId : undefined, suggestion === undefined ? draftState : undefined);
           if (mounted.current) {
             setCapabilitySelection(selectionFromDefaults({ tools: defaultToolSelection, skills: defaultSkillSelection }));
           }

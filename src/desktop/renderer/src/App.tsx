@@ -1188,7 +1188,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     };
   }, [newTask, openProject, openSearch, openSettings, toggleSidebar]);
 
-  const sendPrompt = useCallback(async (input: string, attachments: DesktopAttachment[], delivery?: "steer" | "queue", idempotencyKey?: string, capabilitySelection?: AgentCapabilitySelection, fastMode?: boolean, expectedRunId?: string): Promise<DesktopRunReceipt> => {
+  const sendPrompt = useCallback(async (input: string, attachments: DesktopAttachment[], delivery?: "steer" | "queue", idempotencyKey?: string, capabilitySelection?: AgentCapabilitySelection, fastMode?: boolean, expectedRunId?: string, submittedDraft?: ComposerDraftState): Promise<DesktopRunReceipt> => {
     const activeProjectId = projectRef.current;
     const projectId = selectedRef.current === undefined
       ? draftProjectId ?? activeProjectId
@@ -1227,7 +1227,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     const adoptSentDraft = (): boolean => {
       if (!isCurrent()) return false;
       const sessionKey = `${projectId}:${receipt.sessionId}`;
-      if (sendingDraft && composerDrafts.get(draftKey) === sendingDraft && !composerDrafts.has(sessionKey)) {
+      if (submittedDraft && submittedDraft === sendingDraft && composerDrafts.get(draftKey) === submittedDraft && !composerDrafts.has(sessionKey)) {
         composerDrafts.set(sessionKey, sendingDraft);
         composerDrafts.delete(draftKey);
       }
@@ -1315,7 +1315,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     await continueInterrupted().catch((error: unknown) => { setGenerationError(errorMessage(error)); });
   }, [continueInterrupted]);
 
-  const sendPromptWithTransition = useCallback(async (input: string, attachments: DesktopAttachment[], delivery?: "steer" | "queue", idempotencyKey?: string, capabilitySelection?: AgentCapabilitySelection, fastMode?: boolean, expectedRunId?: string): Promise<void> => {
+  const sendPromptWithTransition = useCallback(async (input: string, attachments: DesktopAttachment[], delivery?: "steer" | "queue", idempotencyKey?: string, capabilitySelection?: AgentCapabilitySelection, fastMode?: boolean, expectedRunId?: string, submittedDraft?: ComposerDraftState): Promise<void> => {
     if (loading) throw new Error("会话正在加载，请稍后发送。");
     setGenerationError(undefined);
     const pendingProjectId = selectedRef.current === undefined ? draftProjectId ?? projectRef.current : projectRef.current;
@@ -1332,7 +1332,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       });
     }
     try {
-      const receipt = await sendPrompt(input, attachments, delivery, pendingId, capabilitySelection, fastMode, expectedRunId);
+      const receipt = await sendPrompt(input, attachments, delivery, pendingId, capabilitySelection, fastMode, expectedRunId, submittedDraft);
       if (pendingProjectId) {
         setPendingPrompt((current) => current?.id === pendingId
           ? { ...current, sessionId: receipt.sessionId, messageId: receipt.messageId }
