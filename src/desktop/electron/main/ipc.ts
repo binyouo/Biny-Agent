@@ -452,6 +452,10 @@ export function registerDesktopIpc(context: IpcContext): void {
     return await context.agents.listSessionTreePage(idSchema.parse(projectId), sessionTreePageOptionsSchema.parse(options) ?? {});
   });
 
+  handle(desktopIpc.searchSessions, async (_event, query: unknown) => {
+    return await context.projects.searchSessions(z.string().trim().min(1).max(4096).parse(query));
+  });
+
   handle(desktopIpc.renameSession, async (_event, projectId: unknown, sessionId: unknown, title: unknown, expectedRevision: unknown) => {
     const parsedProjectId = idSchema.parse(projectId);
     return await context.agents.renameSession(parsedProjectId, idSchema.parse(sessionId), titleSchema.parse(title), revisionSchema.parse(expectedRevision));

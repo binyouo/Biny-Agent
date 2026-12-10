@@ -62,6 +62,7 @@ import type {
   DesktopWorkspaceDirectory,
   DesktopWorkspaceDirectoryEntry,
   DesktopSessionSummary,
+  DesktopSessionSearchResult,
   DesktopWorkspaceFilePreview
 } from "../../protocol.js";
 import { DesktopStateStore } from "./DesktopStateStore.js";
@@ -408,6 +409,37 @@ export class DesktopProjectService {
     const visible = catalog.filter((item) => item.pinned || pageIds.has(item.id));
     const latestRuns = await RuntimeEventAuthority.readLatestSessionRuns(dataRoot, visible.map((item) => item.id));
     return visible.map((item) => desktopSessionSummary(project.id, item, runtime, liveEvents, latestRuns.get(item.id)));
+  }
+
+  private readonly sessionCatalogReads = new Map<string, Promise<SessionCatalogItem[]>>();
+
+  async searchSessions(query: string): Promise<DesktopSessionSearchResult> {
+    const normalized = query.trim().toLocaleLowerCase();
+    if (!normalized) return { sessions: [], incomplete: false };
+    const terms = normalized.split(/\s+/u);
+    const groups = await Promise.allSettled(this.state.projects().filter(project => !project.missing).map(async project => {
+      let read = this.sessionCatalogReads.get(project.path);
+      if (!read) {
+        read = listSessionCatalog(project.path, true).finally(() => { this.sessionCatalogReads.delete(project.path); });
+        this.sessionCatalogReads.set(project.path, read);
+      }
+      const projectKeywords = `${project.name} ${project.path}`.toLocaleLowerCase();
+      return (await read).flatMap(item => {
+        const { firstUserMessage, updatedAt } = item.summary;
+        const title = item.title ?? sessionTitle(firstUserMessage);
+        const label = title.toLocaleLowerCase();
+        const searchable = `${label} ${projectKeywords} ${firstUserMessage.toLocaleLowerCase()}`;
+        if (!terms.every(term => searchable.includes(term))) return [];
+        const rank = label === normalized ? 0 : label.startsWith(normalized) ? 1 : terms.every(term => label.includes(term)) ? 2 : 3;
+        return [{ match: { id: item.id, projectId: project.id, title, firstUserMessage }, rank, updatedAt }];
+      });
+    }));
+    const matches = groups.flatMap(group => group.status === "fulfilled" ? group.value : []);
+    matches.sort((a, b) => a.rank - b.rank || b.updatedAt.localeCompare(a.updatedAt));
+    return {
+      sessions: matches.slice(0, 20).map(({ match }) => match),
+      incomplete: groups.some(group => group.status === "rejected")
+    };
   }
 
   async listWorkspaceSessions(

@@ -114,6 +114,7 @@ export const desktopIpc = {
   sessionHandoff: "desktop:session:handoff",
   referenceOpen: "desktop:references:open",
   listSessionTreePage: "desktop:session:tree-page",
+  searchSessions: "desktop:session:search",
   renameSession: "desktop:session:rename",
   pinSession: "desktop:session:pin",
   archiveSession: "desktop:session:archive",
@@ -501,6 +502,13 @@ export interface DesktopSessionSummary {
   fastMode?: boolean;
   hasChildren?: boolean;
   latestRun?: DesktopSessionRunSummary;
+}
+
+export type DesktopSessionSearchMatch = Pick<DesktopSessionSummary, "id" | "projectId" | "title" | "firstUserMessage">;
+
+export interface DesktopSessionSearchResult {
+  sessions: DesktopSessionSearchMatch[];
+  incomplete: boolean;
 }
 
 export interface DesktopSessionMetadataReceipt {
@@ -1772,6 +1780,7 @@ export interface DesktopApi {
   openSession(projectId: string, sessionId: string): Promise<DesktopSessionDocument>;
   retryRuntime(projectId: string, sessionId?: string): Promise<DesktopRuntimeRetryResult>;
   listSessionTreePage(projectId: string, options?: DesktopSessionTreePageOptions): Promise<DesktopSessionTreePage>;
+  searchSessions(query: string): Promise<DesktopSessionSearchResult>;
   renameSession(projectId: string, sessionId: string, title: string, expectedRevision?: string): Promise<DesktopSessionMetadataReceipt>;
   pinSession(projectId: string, sessionId: string, pinned: boolean, expectedRevision?: string): Promise<DesktopSessionMetadataReceipt>;
   archiveSession(projectId: string, sessionId: string, archived: boolean, expectedRevision?: string): Promise<DesktopSessionMetadataReceipt>;

@@ -35,7 +35,8 @@ function requestFrame(callback: FrameRequestCallback): number {
 }
 function cancelFrame(id: number): void { frameHost?.cancel(id); }
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, searchSessions: import("../src/desktop/protocol.js").DesktopApi["searchSessions"] =
+  async () => ({ sessions: [], incomplete: false })) {
   const resources: { dom?: JSDOM; root?: Root; React?: typeof import("react") } = {};
   const restore: Array<() => void> = [];
   const frames = new Map<number, FrameRequestCallback>();
@@ -120,6 +121,7 @@ async function fixture(t: TestContext) {
   t.mock.method(globalThis, "fetch", async () => { network.push("fetch"); throw new Error("Unexpected fetch"); });
   t.mock.method(Socket.prototype, "connect", () => { network.push("socket"); throw new Error("Unexpected socket"); });
   replace(window, "biny", {
+    searchSessions,
     workspaceFileIndex(projectId: string) {
       const gate = deferred<DesktopWorkspaceFileIndex>();
       scans.push({ projectId, gate });
@@ -294,6 +296,35 @@ test("a failed file scan preserves project and session search navigation", async
   await h.resolve(h.scans.length - 1, index());
   await h.choose("project:b");
   assert.deepEqual(h.projectSelections, ["b"]);
+});
+
+test("history search keeps newer results when an earlier query settles late", async t => {
+  type SearchResult = import("../src/desktop/protocol.js").DesktopSessionSearchResult;
+  const alpha = deferred<SearchResult>();
+  const beta = deferred<SearchResult>();
+  const h = await fixture(t, query => query === "alpha" ? alpha.promise : beta.promise);
+  try {
+    await h.type("alpha");
+    await h.type("beta");
+    await h.resolve(0, index());
+    await h.act(async () => beta.resolve({
+      sessions: [{ id: "history-beta", projectId: "b", title: "Beta history", firstUserMessage: "" }],
+      incomplete: true
+    }));
+    const dialog = h.document.querySelector("dialog[open]")!;
+    assert.match(dialog.textContent, /历史会话搜索不完整/u);
+    await h.act(async () => alpha.resolve({
+      sessions: [{ id: "history-alpha", projectId: "a", title: "Alpha history", firstUserMessage: "" }],
+      incomplete: false
+    }));
+    assert.doesNotMatch(dialog.textContent, /Alpha history/u);
+    assert.match(dialog.textContent, /历史会话搜索不完整/u);
+    await h.choose("session:b:history-beta");
+    assert.deepEqual(h.sessionSelections, [["b", "history-beta"]]);
+  } finally {
+    alpha.resolve({ sessions: [], incomplete: false });
+    beta.resolve({ sessions: [], incomplete: false });
+  }
 });
 
 test("file lookup reports failure and partial results independently of matches and can retry", async t => {
