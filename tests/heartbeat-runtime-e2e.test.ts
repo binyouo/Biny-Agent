@@ -13,7 +13,8 @@ import { TodoStore } from "../src/session/todoStore.js";
 import { readSessionEvents } from "../src/session/events.js";
 import type { SessionEvent } from "../src/session/recorder.js";
 import { buildSessionTimeline, listChangedFiles } from "../src/desktop/renderer/src/sessionTimeline.js";
-import { writePersonalMainPointer } from "../src/runtime/personalHeartbeat.js";
+import { writePersonalMainPointer } from "../src/runtime/personalMain.js";
+import { listPersonalNotices } from "../src/runtime/personalNotices.js";
 const root = await mkdtemp(path.join(os.tmpdir(), "biny-heartbeat-runtime-"));
 const oldAgentDir = process.env.BINY_AGENT_DIR;
 process.env.BINY_AGENT_DIR = path.join(root, "global");
@@ -131,10 +132,10 @@ try {
   await writePersonalMainPointer(runtime.persistenceRoot, "personal-main-chat");
   assert.equal(await runtime.heartbeat.triggerNow(), true);
   assert.deepEqual(notifications, ["有一项任务等待主人决定"], "attention-worthy heartbeat notifications reach the configured sink");
-  const relayed = runtime.automationStore.list().filter(automation => automation.automationId.startsWith("heartbeat-note-"));
-  assert.equal(relayed.length, 1, "the note is queued for the personal main conversation");
-  assert.equal(relayed[0]!.executionTemplate.sessionId, "personal-main-chat");
-  assert.match(relayed[0]!.executionTemplate.prompt, /有一项任务等待主人决定/u);
+  const relayed = await listPersonalNotices();
+  assert.deepEqual(relayed.map(notice => [notice.kind, notice.status, notice.content]), [["heartbeat", "pending", "有一项任务等待主人决定"]],
+    "the note waits in the notice queue to be posted to the personal main conversation");
+  assert.equal(runtime.automationStore.list().some(automation => automation.automationId.startsWith("heartbeat-note-")), false, "no relay run is scheduled");
   await writeFile(path.join(process.env.BINY_AGENT_DIR!, "HEARTBEAT.md"), "DAILY DIARY TIME: write the diary.");
   quietHeartbeat = true;
   written = false;
@@ -165,6 +166,21 @@ try {
   assert.equal(agentModels[normalStart], "main-model");
   assertRequestModel(await readSessionEvents(runtime.agent.getSessionRecorder().filePath), "main", "main-model", 1_048_576);
   assert.equal(contextUpdates.at(-1)?.context.budget.modelAlias, "main");
+  // 个人助手的通知队列：结论作为一条助手消息直接贴进会话，走完整的回合生命周期但不请求模型。
+  const noticeEvents: AgentHostEvent[] = [];
+  const offNotice = interactive.subscribe(update => { if (update.event?.runId === "notice-e2e") noticeEvents.push(update.event); });
+  const noticeModelStart = agentModels.length;
+  const posted = interactive.submitNoticeTurn({ content: "整理好了，放在 tax-2026。", metadata: { notice: { key: "task:e2e", kind: "task", title: "整理报税材料" } } },
+    { runId: "notice-e2e", continuationSource: "notice:task" });
+  assert.equal((await posted.completion).status, "completed");
+  offNotice();
+  assert.equal(agentModels.length, noticeModelStart, "posting a result does not call the model");
+  assert.deepEqual(noticeEvents.map(event => event.type).filter(type => type === "run.started" || type === "assistant.completed" || type === "run.completed"),
+    ["run.started", "assistant.completed", "run.completed"]);
+  assert.equal(noticeEvents.some(event => event.type === "message.user"), false, "no user bubble is shown for a posted result");
+  const noticeTimeline = JSON.stringify(buildSessionTimeline(await readSessionEvents(runtime.agent.getSessionRecorder().filePath), []));
+  assert.ok(noticeTimeline.includes("整理好了，放在 tax-2026。"), "the posted result shows in the reloaded timeline");
+  assert.equal(interactive.getSnapshot().state.kind, "idle");
   unsubscribe();
   await interactive.close();
   runtime = undefined;
