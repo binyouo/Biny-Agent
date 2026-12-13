@@ -21,10 +21,10 @@ import {
 import { z } from "zod";
 import { localEmbeddingModelIds } from "../../../llm/embedding/types.js";
 import type { DesktopThreadBriefService } from "./DesktopThreadBriefService.js";
-import { agentCapabilitySelectionSchema } from "../../../agent/capabilitySelection.js";
+import { agentCapabilitySelectionSchema, sessionToolSelectionSchema } from "../../../agent/capabilitySelection.js";
 import { userInputResponseSchema } from "../../../runtime/userInput.js";
 import { runtimeCommandOperation } from "../../../runtime/commands.js";
-import { personalPermissionsSchema } from "../../../runtime/personalPolicy.js";
+import { personalActionSchema, personalPermissionsSchema, personalEmojiSchema, personalQuietHoursSchema } from "../../../runtime/personalPolicy.js";
 import { pluginSettingsSchema } from "../../../extensions/pluginSettings.js";
 import {
   chatPersonalizationSchema,
@@ -77,10 +77,12 @@ import { createTemporalModelExtractor } from "../../../session/temporalModelExtr
 import { TemporalMemoryIndex } from "../../../session/temporalMemory.js";
 import { resolveSessionFile } from "../../../session/store.js";
 import type { DesktopPersonalService } from "./DesktopPersonalService.js";
+import type { DesktopPersonalOverview } from "./DesktopPersonalOverview.js";
 
 interface IpcContext {
   remoteAccess: RemoteAccess;
   personal: DesktopPersonalService;
+  personalOverview: DesktopPersonalOverview;
   remoteClient: DesktopRemoteClientService;
   remoteHosts: RemoteHostService;
   applicationImports: DesktopApplicationImports;
@@ -110,10 +112,13 @@ interface IpcContext {
 
 const promptSchema = z.string().min(1).max(1_000_000);
 const promptContextSchema = z.string().max(30_000).optional();
-const userMessageIndexSchema = z.number().int().nonnegative();
+const userMessageIndexSchema = z.union([z.number().int().nonnegative(), z.string().min(1).max(512)]);
 const titleSchema = z.string().trim().min(1).max(120);
 const identityDocumentSchema = z.enum(["user"]);
-const personalSettingsPatchSchema = z.object({ reportResults: z.boolean().optional(), permissions: personalPermissionsSchema.partial().optional() }).strict();
+const personalSettingsPatchSchema = z.object({
+  reportResults: z.boolean().optional(), permissions: personalPermissionsSchema.partial().optional(),
+  quietHours: personalQuietHoursSchema.nullable().optional(), receiptEmoji: personalEmojiSchema.nullable().optional()
+}).strict();
 const identityContentSchema = z.string().max(64 * 1024);
 const pluginScopeSchema = z.enum(["project", "global"]).optional();
 const identityReasonSchema = z.string().max(1_000).optional();
@@ -435,6 +440,11 @@ export function registerDesktopIpc(context: IpcContext): void {
     return reuse && mode !== "worktree" ? await context.agents.startDraft(id, mode, true) : await context.agents.startDraft(id, mode);
   });
 
+  // Trace 只读磁盘，不经 AgentManager.openSession，避免抢占当前会话或启动模型运行时。
+  handle(desktopIpc.readEarlierHistory, async (_event, projectId: unknown, sessionId: unknown, before: unknown) => {
+    const project = context.projects.requireProject(idSchema.parse(projectId));
+    return await context.projects.readEarlierHistory(project, idSchema.parse(sessionId), z.string().min(1).max(150).parse(before));
+  });
   handle(desktopIpc.readSessionTrace, async (_event, projectId: unknown, sessionId: unknown) => {
     const project = context.projects.requireProject(idSchema.parse(projectId));
     return (await context.projects.openSession(project, idSchema.parse(sessionId), [], new Map())).events;
@@ -474,6 +484,11 @@ export function registerDesktopIpc(context: IpcContext): void {
   handle(desktopIpc.setSessionFastMode, async (_event, projectId: unknown, sessionId: unknown, fastMode: unknown, expectedRevision: unknown) => {
     const parsedProjectId = idSchema.parse(projectId);
     return await context.agents.setSessionFastMode(parsedProjectId, idSchema.parse(sessionId), z.boolean().parse(fastMode), revisionSchema.parse(expectedRevision));
+  });
+
+  handle(desktopIpc.setSessionToolSelection, async (_event, projectId: unknown, sessionId: unknown, selection: unknown) => {
+    const parsedProjectId = idSchema.parse(projectId);
+    return await context.agents.setSessionToolSelection(parsedProjectId, idSchema.parse(sessionId), sessionToolSelectionSchema.parse(selection));
   });
 
   handle(desktopIpc.markSessionRead, async (_event, projectId: unknown, sessionId: unknown, expectedRevision: unknown) => {
@@ -831,6 +846,43 @@ export function registerDesktopIpc(context: IpcContext): void {
   handleRecoveryGated(desktopIpc.personalSetCheckIn, async (event, enabled: unknown) => {
     assertBrowserSender(event);
     return await context.personal.setCheckIn(z.boolean().parse(enabled));
+  });
+  handleRecoveryGated(desktopIpc.personalSetMain, async (event, projectId: unknown, sessionId: unknown) => {
+    assertBrowserSender(event);
+    return await context.personal.setMain(z.string().min(1).parse(projectId), z.string().min(1).parse(sessionId));
+  });
+  handleRecoveryGated(desktopIpc.personalNewMain, async (event) => {
+    assertBrowserSender(event);
+    return await context.personal.newMain();
+  });
+  handle(desktopIpc.personalPastMains, async (event) => {
+    assertBrowserSender(event);
+    return await context.personal.pastMains();
+  });
+  handle(desktopIpc.personalOverview, async (event) => {
+    assertBrowserSender(event);
+    return await context.personalOverview.overview();
+  });
+  handleRecoveryGated(desktopIpc.personalAction, async (event, action: unknown) => {
+    assertBrowserSender(event);
+    await context.personalOverview.act(personalActionSchema.parse(action));
+  });
+  handle(desktopIpc.personalPreferences, async (event) => {
+    assertBrowserSender(event);
+    return await context.personalOverview.preferences();
+  });
+  handleRecoveryGated(desktopIpc.personalAddPreference, async (event, text: unknown) => {
+    assertBrowserSender(event);
+    return await context.personalOverview.addPreference(z.string().trim().min(1).max(200).parse(text));
+  });
+  handleRecoveryGated(desktopIpc.personalRemovePreference, async (event, id: unknown) => {
+    assertBrowserSender(event);
+    return await context.personalOverview.removePreference(z.string().regex(/^pref-[a-f0-9]{8}$/u).parse(id));
+  });
+  handleRecoveryGated(desktopIpc.messageReact, async (event, projectId: unknown, sessionId: unknown, messageId: unknown, emoji: unknown, remove: unknown) => {
+    assertBrowserSender(event);
+    return await context.agents.messageReact(z.string().min(1).parse(projectId), z.string().min(1).max(200).parse(sessionId),
+      z.string().min(1).max(200).parse(messageId), z.string().min(1).max(16).parse(emoji), z.boolean().parse(remove));
   });
   handleRecoveryGated(desktopIpc.remoteAccessStart, (event) => {
     assertBrowserSender(event);

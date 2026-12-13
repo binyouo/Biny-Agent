@@ -1,10 +1,15 @@
 import type { AgentHostEvent } from "../runtime/agentEvents.js";
-import { readSessionEvents } from "../session/events.js";
+import { readPersonalMainPointer } from "../runtime/personalMain.js";
+import { readSessionEvents, readSessionHistoryPage } from "../session/events.js";
 import type { SessionEvent } from "../session/recorder.js";
 import { resolveSessionFile } from "../session/store.js";
 import { toolDisplayName } from "../tools/presentation.js";
 import { redactSensitiveValue } from "../utils/secrets.js";
-import { appendLiveTimelineEvents, createSessionTimelineProjector, type TimelineTool, type TimelineTurn } from "../desktop/renderer/src/sessionTimeline.js";
+import { mergeLiveTimelineEvent, createSessionTimelineProjector, type TimelineTool, type TimelineTurn } from "../desktop/renderer/src/sessionTimeline.js";
+import { messageReactions, type MessageReaction } from "../session/reactions.js";
+
+/** 手机端的轮次另带两条消息上的表情；桌面端从会话事件另算，不进共享的轮次结构。 */
+export type RemoteTimelineTurn = TimelineTurn & { userReactions?: MessageReaction[]; assistantReactions?: MessageReaction[] };
 
 const terminalEvents = new Set(["run.completed", "run.blocked", "run.incomplete", "run.cancelled", "run.aborted", "run.failed"]);
 const flushDelayMs = 150;
@@ -76,18 +81,45 @@ export interface RemoteSessionTimeline {
 export function createRemoteSessionTimeline(workspaceRoot: string, sessionId: string, push: (turn: TimelineTurn) => void): RemoteSessionTimeline {
   const projector = createSessionTimelineProjector();
   let events: SessionEvent[] | undefined;
+  let earlierCursor: string | undefined;
+  let paged = false;
   let liveEvents: AgentHostEvent[] = [];
   let loading: Promise<void> | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let firstAnswerRunId: string | undefined;
   let closed = false;
   const reload = (): Promise<void> => {
-    const current = (async () => { events = await readSessionEvents(await resolveSessionFile(workspaceRoot, sessionId)); })();
+    const current = (async () => {
+      if (await readPersonalMainPointer(workspaceRoot) === sessionId) {
+        const page = await readSessionHistoryPage(workspaceRoot, sessionId);
+        events = page.events;
+        earlierCursor = page.earlierCursor;
+        paged = true;
+      } else {
+        events = await readSessionEvents(await resolveSessionFile(workspaceRoot, sessionId));
+        earlierCursor = undefined;
+        paged = false;
+      }
+    })();
     loading = current;
     void current.catch(() => undefined).finally(() => { if (loading === current) loading = undefined; });
     return current;
   };
-  const project = (): TimelineTurn[] => projector.update({ sessionId, events: events ?? [], liveEvents });
+  const project = (): RemoteTimelineTurn[] => {
+    const projected = projector.update({ sessionId, events: events ?? [], liveEvents });
+    // 前插历史会改变 history-N 序号，手机的 before 游标必须仍指向同一条消息。
+    const turns = !paged ? projected : projected.map(turn => {
+      const id = turn.userMessageId ?? turn.assistantMessageId;
+      return id && turn.id.startsWith("history-") ? { ...turn, id: `history:${id}` } : turn;
+    });
+    const reactions = messageReactions(events ?? []);
+    if (!reactions.size) return turns;
+    return turns.map(turn => {
+      const userReactions = turn.userMessageId ? reactions.get(turn.userMessageId) : undefined;
+      const assistantReactions = turn.assistantMessageId ? reactions.get(turn.assistantMessageId) : undefined;
+      return userReactions || assistantReactions ? { ...turn, userReactions, assistantReactions } : turn;
+    });
+  };
   const flush = (): void => {
     timer = undefined;
     if (closed || !events) return;
@@ -102,16 +134,29 @@ export function createRemoteSessionTimeline(workspaceRoot: string, sessionId: st
   return {
     async read(count, before) {
       if (!events) await (loading ?? reload());
-      const turns = project();
-      // 较早的轮次都已落盘，id 稳定；按 id 或用户消息 id 定位，找不到说明记录已变化，由客户端整页重读。
-      const end = before === undefined ? turns.length : turns.findIndex(turn => turn.id === before || turn.userMessageId === before);
+      let turns = project();
+      const endIndex = (): number => before === undefined ? turns.length : turns.findIndex(turn => turn.id === before || turn.userMessageId === before);
+      let end = endIndex();
+      while (earlierCursor && end >= 0 && end < count) {
+        const snapshot = events;
+        const page = await readSessionHistoryPage(workspaceRoot, sessionId, earlierCursor);
+        if (closed || snapshot !== events) throw new Error("Earlier turns changed. Reload the session.");
+        events = [...page.events, ...(events ?? [])];
+        earlierCursor = page.earlierCursor;
+        turns = project();
+        end = endIndex();
+      }
       if (end < 0) throw new Error("Earlier turns changed. Reload the session.");
       const fitted = fitTimelineTurns(turns.slice(Math.max(0, end - count), end));
-      return { turns: fitted, total: turns.length, hasEarlier: end - fitted.length > 0 };
+      return { turns: fitted, total: turns.length, hasEarlier: earlierCursor !== undefined || end - fitted.length > 0 };
     },
     observe(event) {
       if (closed) return;
-      liveEvents = appendLiveTimelineEvents(liveEvents, [event]);
+      // 表情由客户端按推送更新；这里只重读落盘事件，下次读取时带上。
+      if (event.type === "message.reactions") { void reload().catch(() => undefined); return; }
+      const merged = mergeLiveTimelineEvent(liveEvents.at(-1), event);
+      if (merged) liveEvents[liveEvents.length - 1] = merged;
+      else liveEvents.push(event);
       if (terminalEvents.has(event.type)) {
         const settled = liveEvents.length;
         void reload().then(() => { liveEvents = liveEvents.slice(settled); schedule(true); }, () => schedule());
