@@ -59,11 +59,18 @@ final class AppModel {
     /// 场景是否在前台；由根视图按 scenePhase 更新，决定正在看的对话是否需要通知。
     @ObservationIgnored var foreground = true
     /// 主页个人助手主对话的会话 ID；点开它的通知时回到主页，而不是另开一页。
-    @ObservationIgnored var personalSessionId: String?
+    var personalSessionId: String?
+    private(set) var personalRevision = 0
     /// 当前电脑能为历史附件图片生成缩略图；不支持时用户气泡里的历史图片只显示文件名。
     private(set) var hostThumbnails = false
     /// 当前电脑能用 WebRTC 发送实时画面与电脑声音；不支持时「电脑」面板逐帧显示截图。
     private(set) var hostScreenRtc = false
+    /// 当前电脑提供个人助手的「今日」「例行任务」；旧版电脑不支持时这两页只显示说明。
+    private(set) var hostPersonalPages = false
+    /// 个人助手的汇总；连接后和这两页出现时读取，操作后刷新。nil 表示还没读到。
+    private(set) var personalOverview: PersonalOverview?
+    /// 个人助手的安静时段和回执表情；安静时段里手机不发通知。
+    private(set) var personalNotices: PersonalNoticeSettings?
     /// 当前连接直连电脑（同一局域网或 Tailscale），没有经过中继。
     private(set) var direct = false
     /// 同网时直连电脑；关掉后始终经中继。
@@ -202,7 +209,7 @@ final class AppModel {
     }
 
     /// 只读请求没有副作用，没收到回复时可以直接再读，界面不提「结果未知」。
-    private static let reads: Set<String> = ["projects", "sessions", "recent", "models", "running", "personal", "open", "timeline", "history", "attachment.thumbnail"]
+    private static let reads: Set<String> = ["projects", "sessions", "recent", "models", "running", "personal", "personal.overview", "open", "timeline", "history", "attachment.thumbnail"]
 
     /// `id` 由调用方指定时可在事后核对写操作的结果：发送消息时它就是消息和运行的 ID。
     func request<T: Decodable>(_ body: [String: Any], as type: T.Type, id: String? = nil) async throws -> T {
@@ -278,6 +285,42 @@ final class AppModel {
         return ChatRoute(projectId: target.id, projectName: target.name, sessionId: view.sessionId, title: "新对话")
     }
 
+    // MARK: - 个人助手
+
+    /// 读汇总；换了电脑后到达的旧结果丢弃。
+    func refreshPersonal() async throws {
+        guard hostPersonalPages else { return }
+        let generation = connectionGeneration
+        let overview = try await request(["method": "personal.overview"], as: PersonalOverview.self)
+        if generation == connectionGeneration { personalOverview = overview }
+    }
+
+    /// 批准或拒绝、停下后台运行、立即运行 / 暂停 / 恢复 / 删除例行任务；做完刷新汇总。
+    func personalAct(_ action: [String: Any]) async throws {
+        defer { Task { try? await refreshPersonal() } }
+        try await perform(["method": "personal.action", "action": action])
+    }
+
+    func personalPreferences(add: String? = nil, remove: String? = nil) async throws -> [PersonalPreference] {
+        var body: [String: Any] = ["method": "personal.preferences"]
+        if let add { body["add"] = add }
+        if let remove { body["remove"] = remove }
+        return try await request(body, as: PersonalPreferenceList.self).items
+    }
+
+    /// 改安静时段或回执表情；quietHours 传 .some(nil) 表示关闭。
+    func updatePersonalNotices(quietHours: PersonalQuietHours?? = nil, receiptEmoji: String?? = nil) async throws {
+        var body: [String: Any] = ["method": "personal.settings"]
+        if let quietHours { body["quietHours"] = quietHours.map { ["start": $0.start, "end": $0.end] } ?? NSNull() }
+        if let receiptEmoji { body["receiptEmoji"] = receiptEmoji ?? NSNull() }
+        personalNotices = try await request(body, as: PersonalNoticeSettings.self)
+    }
+
+    private func loadPersonalNotices() async {
+        guard hostPersonalPages else { personalNotices = nil; return }
+        if let value = try? await request(["method": "personal.settings"], as: PersonalNoticeSettings.self) { personalNotices = value }
+    }
+
     // MARK: - 通知
 
     /// 点开通知：个人助手主对话回到主页，其它对话打开对应会话页；已经在那一页时不重复压栈。
@@ -290,6 +333,8 @@ final class AppModel {
     /// 是否提醒由 NotificationGate 判定：同一事件只处理一次，前台正停在这条对话上时不提醒，之后也不补发。
     private func notify(key: String, route: ChatRoute, title: String, body: String) {
         guard notificationGate.admit(key, sessionId: route.sessionId, foreground: foreground, viewingSessionId: activeSession?.sessionId) else { return }
+        // 安静时段只记下不打扰：结果照常在主对话和「今日」里，只是不弹通知。
+        if personalNotices?.quietHours?.contains() == true { return }
         notifier.post(id: key, route: route, title: title, body: body)
     }
 
@@ -322,10 +367,12 @@ final class AppModel {
 
     private func handle(_ event: EngineEvent) {
         switch event {
-        case .connected(let hostName, let relayHost, let link, let attachmentThumbnails, let screenRtc, let direct):
+        case .connected(let hostName, let relayHost, let link, let attachmentThumbnails, let screenRtc, let personalPages, let direct):
             record(link: link, requested: connectingLink, hostName: hostName, relayHost: relayHost)
             hostThumbnails = attachmentThumbnails
             hostScreenRtc = screenRtc
+            if hostPersonalPages != personalPages { personalOverview = nil }
+            hostPersonalPages = personalPages
             self.direct = direct
             connectionGeneration += 1
             cancelRetry()
@@ -334,6 +381,7 @@ final class AppModel {
             phase = .connected
             if let session = activeSession { Task { await session.load() } }
             Task { try? await refreshRunning() }
+            Task { await loadPersonalNotices() }
             notifier.requestAuthorizationIfNeeded()
         case .closed(let reason):
             if phase == .connected {
@@ -347,13 +395,26 @@ final class AppModel {
             activeSession?.apply(view: view, event: event)
         case .turn(let sessionId, let turn):
             activeSession?.apply(turn: turn, sessionId: sessionId)
+        case .reactions(let sessionId, let messageId, let reactions):
+            activeSession?.apply(reactions: reactions, messageId: messageId, sessionId: sessionId)
         case .screen(let push):
             activeScreen?.receive(push)
         case .lan(let candidates):
             if let currentId { LocalState.setLan(candidates, computerId: currentId) }
+        case .personalNotice(let project, let session, let run):
+            if activeSession?.sessionId != session {
+                let route = ChatRoute(projectId: project, projectName: "个人助手", sessionId: session, title: "个人助手")
+                notify(key: "done:\(run)", route: route, title: route.title, body: "有新的后台结果。")
+            }
+            if personalOverview != nil { Task { try? await refreshPersonal() } }
+        case .personalChanged:
+            personalRevision += 1
+            Task { await loadPersonalNotices(); try? await refreshPersonal() }
         case .running(let items):
             if let previous = runningTasks { notifyRunningChanges(from: previous, to: items) }
             runningTasks = items
+            // 个人助手的后台会话开始或结束时运行中列表会变，顺带刷新「今日」「例行任务」。
+            if personalOverview != nil { Task { try? await refreshPersonal() } }
         }
     }
 

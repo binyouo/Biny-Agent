@@ -5,8 +5,13 @@ import Translation
 import UIKit
 
 struct TurnView: View {
+    @Environment(AppModel.self) private var app
     let turn: TimelineTurn
     let model: SessionModel
+    var onReveal: ((String) -> Void)?
+
+    /// 表情回应只在个人助手主对话里开。
+    private var reactionsOn: Bool { app.hostPersonalPages && model.sessionId == app.personalSessionId }
 
     private enum Segment: Identifiable {
         case user(id: String, text: String, steering: Bool)
@@ -54,13 +59,26 @@ struct TurnView: View {
     var body: some View {
         let segments = self.segments
         VStack(alignment: .leading, spacing: 16) {
-            // 定时触发的轮次，用户消息是内部提示词：不显示成用户气泡，只标出触发时间。
-            if turn.automated == true {
+            // 后台贴回的结论：标出来源和时间，回应的是你哪句话。
+            if let notice = turn.notice {
+                VStack(alignment: .leading, spacing: 4) {
+                    Label(turn.timestamp.map { "\(notice.label) · \(RelativeTime.clock($0))" } ?? notice.label, systemImage: "tray.and.arrow.down")
+                    if let reply = notice.replyTo {
+                        Button { onReveal?(reply.messageId) } label: {
+                            Label("回复自「\(reply.text)」", systemImage: "arrow.turn.down.right").lineLimit(1)
+                        }.buttonStyle(.plain).foregroundStyle(Palette.secondary)
+                    }
+                }
+                .font(.caption)
+                .foregroundStyle(Palette.secondary)
+            } else if turn.automated == true {
+                // 定时触发的轮次，用户消息是内部提示词：不显示成用户气泡，只标出触发时间。
                 Label(turn.timestamp.map { "定时触发 · \(RelativeTime.clock($0))" } ?? "定时触发", systemImage: "clock")
                     .font(.caption)
                     .foregroundStyle(Palette.secondary)
             } else if !turn.user.isEmpty || !(turn.userAttachments ?? []).isEmpty {
                 UserBubble(text: turn.user, steering: false, model: model, attachments: turn.userAttachments ?? [])
+                if reactionsOn { ReactionRow(messageId: turn.userMessageId, reactions: turn.userReactions ?? [], fromUser: true, model: model).padding(.top, -10) }
             }
             ForEach(segments) { segment in
                 Group {
@@ -73,6 +91,9 @@ struct TurnView: View {
                     }
                 }
                 .transition(.messageAppear)
+            }
+            if reactionsOn && !turn.isRunning && !turn.assistant.isEmpty {
+                ReactionRow(messageId: turn.assistantMessageId, reactions: turn.assistantReactions ?? [], fromUser: false, model: model).padding(.top, -8)
             }
             TurnFooter(turn: turn)
         }
