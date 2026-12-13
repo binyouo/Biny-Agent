@@ -11,10 +11,9 @@ assert.ok(service);
 const methods = service.members.filter(ts.isMethodDeclaration);
 const sessions = methods.find((node) => node.name.getText(parsed) === "sessions");
 assert.ok(sessions);
-const baselineMethod = "private async sessions(project: LocalReferenceProject): Promise<Array<{ id: string; events: SessionEvent[] }>> {\n    const rows: Array<{ id: string; events: SessionEvent[] }> = [];\n    for (const { id, file } of await this.sessionFiles(project)) {\n      const events: SessionEvent[] = [];\n      for (const line of (await readFile(file, \"utf8\")).split(\"\\n\")) {\n        if (!line.trim()) continue;\n        try { events.push(JSON.parse(line) as SessionEvent); } catch { break; }\n      }\n      rows.push({ id, events });\n    }\n    return rows;\n  }";
-const candidateMethod = "private async sessions(project: LocalReferenceProject, threadId?: string): Promise<Array<{ id: string; events: SessionEvent[] }>> {\n    const rows: Array<{ id: string; events: SessionEvent[] }> = [];\n    for (const { id, file } of await this.sessionFiles(project, threadId)) {\n      const events: SessionEvent[] = [];\n      for (const line of (await readFile(file, \"utf8\")).split(\"\\n\")) {\n        if (!line.trim()) continue;\n        try { events.push(JSON.parse(line) as SessionEvent); } catch { break; }\n      }\n      rows.push({ id, events });\n    }\n    return rows;\n  }";
-assert.ok([baselineMethod, candidateMethod].includes(sessions.getText(parsed)), "execute only an exact reviewed method");
-const methodText = sessions.getText(parsed).replace(/^private async sessions/u, "async function sessions");
+const reviewedMethod = "private async *sessions(project: LocalReferenceProject, threadId?: string): AsyncGenerator<{ id: string; events: SessionEvent[] }> {\n    for await (const { id, file } of this.sessionFiles(project, threadId)) {\n      const events: SessionEvent[] = [];\n      for (const line of (await readFile(file, \"utf8\")).split(\"\\n\")) {\n        if (!line.trim()) continue;\n        try { events.push(JSON.parse(line) as SessionEvent); } catch { break; }\n      }\n      yield { id, events };\n    }\n  }";
+assert.equal(sessions.getText(parsed), reviewedMethod, "execute only an exact reviewed method");
+const methodText = sessions.getText(parsed).replace(/^private async \*sessions/u, "async function* sessions");
 const compiled = ts.transpileModule(methodText + "\nsessions;", {
   fileName: "isolated-sessions.ts", reportDiagnostics: true,
   compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None, strict: true }
@@ -24,7 +23,7 @@ assert.equal((compiled.diagnostics ?? []).filter((item) => item.category === ts.
 type Entry = { id: string; file: string };
 type Event = { type: string; content?: string; toolCallId?: string; [key: string]: unknown };
 type Row = { id: string; events: Event[] };
-type Sessions = (this: { sessionFiles(project: object, threadId?: string): Promise<Entry[]> }, project: object, threadId?: string) => Promise<Row[]>;
+type Sessions = (this: { sessionFiles(project: object, threadId?: string): Entry[] }, project: object, threadId?: string) => AsyncGenerator<Row>;
 const project = Object.freeze({ id: "project-one", path: "/synthetic/project-one", name: "Synthetic" });
 function harness(entries: Entry[], files: Map<string, string | Error>, enumerationError?: Error) {
   const calls: string[] = [];
@@ -50,7 +49,7 @@ function harness(entries: Entry[], files: Map<string, string | Error>, enumerati
     JSON: Object.freeze({ parse })
   }, { timeout: 1_000, contextCodeGeneration: { strings: false, wasm: false } }) as Sessions;
   const receiver = {
-    sessionFiles: async (requested: object, threadId?: string): Promise<Entry[]> => {
+    sessionFiles: (requested: object, threadId?: string): Entry[] => {
       assert.equal(requested, project);
       enumerations += 1;
       if (enumerationError) throw enumerationError;
@@ -58,7 +57,11 @@ function harness(entries: Entry[], files: Map<string, string | Error>, enumerati
     }
   };
   return {
-    read: (threadId?: string) => run.call(receiver, project, threadId),
+    read: async (threadId?: string) => {
+      const rows: Row[] = [];
+      for await (const row of run.call(receiver, project, threadId)) rows.push(row);
+      return rows;
+    },
     calls,
     parses: () => parses,
     enumerations: () => enumerations,
@@ -190,7 +193,7 @@ async function main(): Promise<void> {
     assert.equal(JSON.stringify(found), JSON.stringify([
       { method: "resolve", callee: "sessions", args: ["project", "threadId"] },
       { method: "search", callee: "sessions", args: ["project", "scope?.sessionId"] },
-      { method: "allMessages", callee: "messageReferences", args: ["projectId"] },
+      { method: "allMessages", callee: "messageReferences", args: ["projectId", "threadId"] },
       { method: "messageReferences", callee: "sessions", args: ["project", "threadId"] },
       { method: "referenceForMessage", callee: "messageReferences", args: ["projectId", "threadId"] }
     ]));

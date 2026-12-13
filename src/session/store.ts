@@ -3,9 +3,12 @@ import { chmodSync, constants, lstatSync, mkdirSync, promises as fs, readdirSync
 import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
 import { globalAgentDir, projectSessionsDir, workspaceAgentDir } from "../config/paths.js";
+import { mapConcurrent } from "../utils/concurrency.js";
 import { sameSessionFingerprint } from "./parseCache.js";
 
 const sessionMetadataConcurrency = 8;
+/** session 目录可能有上万个同级分支；同级并发遍历，串行等待 readdir 会占满整个扫描时间。 */
+const sessionDirectoryScanConcurrency = 8;
 
 export function isHeartbeatSessionId(sessionId: string): boolean {
   return /^heartbeat-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(sessionId);
@@ -137,6 +140,19 @@ export async function listAllSessionFiles(agentDir?: string, signal?: AbortSigna
   signal?.throwIfAborted();
   const root = path.join(path.resolve(agentDir ?? globalAgentDir()), "sessions");
   return await listJsonlFiles(root, signal);
+}
+
+/** 日期详情也覆盖旧版按年月日分层的历史，但不能跟随被替换成符号链接的项目目录。 */
+export async function listProjectHistoryFiles(workspaceRoot: string, agentRoot: string, signal?: AbortSignal): Promise<string[]> {
+  signal?.throwIfAborted();
+  const directory = projectSessionsDir(workspaceRoot, { env: { BINY_AGENT_DIR: agentRoot } });
+  try {
+    if (await fs.realpath(directory) !== directory) return [];
+  } catch (error) {
+    if (hasErrorCode(error, "ENOENT")) return [];
+    throw error;
+  }
+  return await listJsonlFiles(directory, signal);
 }
 
 export async function resolveSessionFile(workspaceRoot: string, session: string | undefined): Promise<string> {
@@ -480,26 +496,28 @@ async function listSessionFileEntries(location: SessionStorageLocation, validate
 }
 
 async function listJsonlFiles(directory: string, signal?: AbortSignal): Promise<string[]> {
-  signal?.throwIfAborted();
-  let entries;
-  try {
-    entries = await fs.readdir(directory, { withFileTypes: true });
-  } catch (error) {
-    signal?.throwIfAborted();
-    if (hasErrorCode(error, "ENOENT")) return [];
-    throw error;
-  }
-  signal?.throwIfAborted();
   const files: string[] = [];
-  for (const entry of entries) {
-    signal?.throwIfAborted();
-    if (entry.isSymbolicLink()) continue;
-    const filePath = path.join(directory, entry.name);
-    if (entry.isDirectory()) {
-      files.push(...await listJsonlFiles(filePath, signal));
-    } else if (entry.isFile() && entry.name.endsWith(".jsonl")) {
-      files.push(filePath);
-    }
+  let directories = [directory];
+  while (directories.length) {
+    const children: string[] = [];
+    await mapConcurrent(directories, sessionDirectoryScanConcurrency, async (parent) => {
+      signal?.throwIfAborted();
+      let entries;
+      try {
+        entries = await fs.readdir(parent, { withFileTypes: true });
+      } catch (error) {
+        signal?.throwIfAborted();
+        if (hasErrorCode(error, "ENOENT")) return;
+        throw error;
+      }
+      signal?.throwIfAborted();
+      // Dirent 的名字是单个路径分量；只接受真实目录和普通文件，跳过符号链接。
+      for (const entry of entries) {
+        if (entry.isDirectory()) children.push(parent + path.sep + entry.name);
+        else if (entry.isFile() && entry.name.endsWith(".jsonl")) files.push(parent + path.sep + entry.name);
+      }
+    });
+    directories = children;
   }
   return files.sort((left, right) => left.localeCompare(right));
 }

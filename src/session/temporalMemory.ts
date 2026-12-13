@@ -144,21 +144,45 @@ export class TemporalMemoryIndex {
 
   async refreshAll(signal?: AbortSignal): Promise<void> {
     if (!signal) {
-      this.refreshFlight ??= this.scanAll().finally(() => { this.refreshFlight = undefined; });
+      this.refreshFlight ??= this.scanSources().finally(() => { this.refreshFlight = undefined; });
       return await this.refreshFlight;
     }
     if (this.refreshFlight) await this.refreshFlight;
-    await this.scanAll(signal);
+    await this.scanSources(signal);
   }
 
-  private async scanAll(signal?: AbortSignal): Promise<void> {
+  /** 日期详情不触发提取。只复核已有事实的原文，旧库未绑定路径的记录仍须按会话和原文验证。 */
+  async queryCurrentFacts(query: TemporalQuery & { sourcePaths: string[] }, signal?: AbortSignal) {
+    signal?.throwIfAborted();
+    const paths = query.sourcePaths.map(canonicalSourcePath);
+    const candidates = this.open().prepare(
+      "SELECT DISTINCT s.source_path, s.session_id FROM temporal_sources s " +
+      "WHERE (s.source_path IN (SELECT value FROM json_each(?)) OR s.source_path IS NULL) " +
+      "AND EXISTS (SELECT 1 FROM temporal_facts f WHERE f.source_id = s.id)"
+    ).all(JSON.stringify(paths)) as Array<{ source_path: string | null; session_id: string }>;
+    const bound = new Set<string>();
+    const legacy = new Set<string>();
+    for (const row of candidates) {
+      if (row.source_path === null) legacy.add(row.session_id);
+      else bound.add(row.source_path);
+    }
+    const sourcePaths = paths.filter(file => bound.has(file) || legacy.has(sessionIdFromFile(file)));
+    if (sourcePaths.length) await this.scanSources(signal, sourcePaths);
+    signal?.throwIfAborted();
+    return this.queryFacts({ ...query, sourcePaths });
+  }
+
+  private async scanSources(signal?: AbortSignal, scope?: string[]): Promise<void> {
+    signal?.throwIfAborted();
     const db = this.open();
     const version = JSON.stringify([db.prepare("PRAGMA data_version").get(), dateReferenceKeyFingerprint(this.root)]);
     if (version !== this.scanVersion) this.scannedFiles.clear();
     this.scanVersion = version;
-    const files = (await listAllSessionFiles(this.root)).map(canonicalSourcePath);
-    const currentFiles = new Set(files);
-    for (const file of this.scannedFiles.keys()) if (!currentFiles.has(file)) this.scannedFiles.delete(file);
+    const files = scope ?? (await listAllSessionFiles(this.root, signal)).map(canonicalSourcePath);
+    if (!scope) {
+      const currentFiles = new Set(files);
+      for (const file of this.scannedFiles.keys()) if (!currentFiles.has(file)) this.scannedFiles.delete(file);
+    }
     const present = new Set<string>();
     const canCache = !this.extractor.extractFacts;
     for (const file of files) {
@@ -166,15 +190,24 @@ export class TemporalMemoryIndex {
       const sessionId = sessionIdFromFile(file);
       const before = await sessionFileSignature(file);
       const cached = canCache ? this.scannedFiles.get(file) : undefined;
-      const ids = cached?.signature === before ? cached.ids : await this.indexSessionFile(sessionId, file, signal);
+      if (cached?.signature === before) {
+        for (const id of cached.ids) present.add(id);
+        continue;
+      }
+      const ids = await this.indexSessionFile(sessionId, file, signal);
       for (const id of ids) present.add(id);
       if (canCache && await sessionFileSignature(file) === before) this.scannedFiles.set(file, { signature: before, ids });
       else this.scannedFiles.delete(file);
     }
+    signal?.throwIfAborted();
     db.exec("BEGIN IMMEDIATE");
     try {
-      for (const row of db.prepare("SELECT id FROM temporal_sources WHERE source_path IS NOT NULL").all() as Array<{ id: string }>) {
-        if (!present.has(row.id)) db.prepare("DELETE FROM temporal_sources WHERE id = ?").run(row.id);
+      const rows = scope
+        ? db.prepare("SELECT id FROM temporal_sources WHERE source_path IN (SELECT value FROM json_each(?))").all(JSON.stringify(files))
+        : db.prepare("SELECT id FROM temporal_sources WHERE source_path IS NOT NULL").all();
+      const remove = db.prepare("DELETE FROM temporal_sources WHERE id = ?");
+      for (const row of rows as Array<{ id: string }>) {
+        if (!present.has(row.id)) remove.run(row.id);
       }
       db.exec("COMMIT");
     } catch (error) { db.exec("ROLLBACK"); throw error; }
@@ -304,8 +337,8 @@ export class TemporalMemoryIndex {
 
   queryFacts(query: TemporalQuery): { facts: TemporalFactHit[]; hasMore: boolean; nextOffset: number | null; coverage: string } {
     const { limit, offset } = queryBounds(query);
-    this.evictUnavailableSources();
     const sourcePaths = query.sourcePaths === undefined ? null : JSON.stringify(query.sourcePaths.map(canonicalSourcePath));
+    this.evictUnavailableSources(sourcePaths);
     const rows = this.open().prepare(
       "SELECT f.*,s.source_path,s.sent_at,s.time_zone FROM temporal_facts f JOIN temporal_sources s ON s.id=f.source_id " +
       "WHERE ((f.event_date>=? AND f.event_date<?) OR (f.due_date>=? AND f.due_date<?) OR (f.completed_date>=? AND f.completed_date<?)) " +
@@ -332,10 +365,11 @@ export class TemporalMemoryIndex {
     };
   }
 
-  private evictUnavailableSources(): void {
+  private evictUnavailableSources(sourcePaths: string | null): void {
     const db = this.open();
-    const rows = db.prepare("SELECT DISTINCT session_id, source_path AS file_path FROM temporal_sources WHERE source_path IS NOT NULL")
-      .all() as Array<{ session_id: string; file_path: string | null }>;
+    const select = "SELECT DISTINCT session_id, source_path AS file_path FROM temporal_sources WHERE source_path ";
+    const rows = (sourcePaths === null ? db.prepare(select + "IS NOT NULL").all()
+      : db.prepare(select + "IN (SELECT value FROM json_each(?))").all(sourcePaths)) as Array<{ session_id: string; file_path: string | null }>;
     for (const row of rows) {
       try {
         const filePath = row.file_path ? path.resolve(row.file_path) : undefined;
@@ -408,6 +442,7 @@ export class TemporalMemoryIndex {
         if (!columns.some((column) => column.name === "source_path")) {
           db.exec("ALTER TABLE temporal_sources ADD COLUMN source_path TEXT");
         }
+        db.exec("CREATE INDEX IF NOT EXISTS temporal_sources_path ON temporal_sources(source_path); CREATE INDEX IF NOT EXISTS temporal_facts_source ON temporal_facts(source_id)");
         if (columns.some((column) => column.name === "parser")) {
           db.exec("ALTER TABLE temporal_sources DROP COLUMN parser");
         }

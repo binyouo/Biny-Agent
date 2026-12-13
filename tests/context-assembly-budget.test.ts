@@ -33,7 +33,12 @@ for (const node of tail.slice(0, -1)) {
 }
 const helpers = ["estimateTokens", "messageTokenCost", "estimateMessageTokens"].map(name => one(
   tokens.statements.filter((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === name), name));
-const allowedCalls = new Set(["projectMessageSentAt", "systemParts.join", "estimateTokens", "estimateMessageTokens", "messageTokenCost", "Math.ceil", "Buffer.byteLength", "JSON.stringify", "messages.reduce", "messageTokenCostCache.get", "messageTokenCostCache.set"]);
+// 成本估算在进程内记忆化；缓存声明必须和三个辅助函数一起执行，否则源码里引用不到它。
+// 它自己含 `new WeakMap()`，所以只随源码加载，不进入下面“纯辅助函数不新建对象”的审查。
+const costCache = one(tokens.statements.filter((node): node is ts.VariableStatement =>
+  ts.isVariableStatement(node) && node.declarationList.declarations.some(declaration =>
+    ts.isIdentifier(declaration.name) && declaration.name.text === "messageTokenCostCache")), "messageTokenCostCache");
+const allowedCalls = new Set(["projectMessageSentAt", "systemParts.join", "estimateTokens", "estimateMessageTokens", "messageTokenCost", "messageTokenCostCache.get", "messageTokenCostCache.set", "Math.ceil", "Buffer.byteLength", "JSON.stringify", "messages.reduce"]);
 for (const [nodes, source] of [[tail, context], [helpers, tokens]] as const) {
   for (const node of nodes) {
     const visit = (child: ts.Node): void => {
@@ -44,7 +49,8 @@ for (const [nodes, source] of [[tail, context], [helpers, tokens]] as const) {
     visit(node);
   }
 }
-const source = `${helpers.map(node => node.getText(tokens).replace(/^export /u, "")).join("\n")}
+const source = `${costCache.getText(tokens)}
+${helpers.map(node => node.getText(tokens).replace(/^export /u, "")).join("\n")}
 let costCalls = 0;
 let systemCalls = 0;
 let stringifyCalls = 0;
@@ -181,4 +187,20 @@ test("one final-budget estimate prices thirteen messages, five calls and the sys
   api.reset();
   api.assemble({ ...inputs(), systemParts: [] });
   assert.deepEqual({ ...api.counts() }, { costCalls: 0, systemCalls: 1, stringifyCalls: 0 });
+});
+
+test("重复估算同一批未改动消息命中记忆化，不再重算内容开销", () => {
+  const messages = fixedMessages();
+  api.reset();
+  api.estimate(messages);
+  assert.deepEqual({ ...api.counts() }, { costCalls: 13, systemCalls: 0, stringifyCalls: 5 });
+  // 命中缓存时仍逐个进入 messageTokenCost（计数不变），但不再 JSON.stringify 工具参数。
+  api.reset();
+  api.estimate(messages);
+  assert.deepEqual({ ...api.counts() }, { costCalls: 13, systemCalls: 0, stringifyCalls: 0 });
+  // 内容被替换后必须重算，缓存不能吃掉真实变化。
+  messages[1] = { role: "assistant", content: [{ type: "toolCall", id: "call-0", name: "Read", arguments: { path: "other.ts" } }] };
+  api.reset();
+  api.estimate(messages);
+  assert.deepEqual({ ...api.counts() }, { costCalls: 13, systemCalls: 0, stringifyCalls: 1 });
 });
