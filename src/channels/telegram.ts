@@ -135,16 +135,26 @@ const telegramGroupStateSchema = z.object({
   lastReactionAt: z.number().int().nonnegative().optional()
 }).strict();
 
+/** 别人（不是主人）私信 Biny 的消息：不回复，静下来后分诊，值得告诉主人的贴进个人助手主对话。 */
+const telegramInboxStateSchema = z.object({
+  sender: z.string().max(120),
+  messages: z.array(telegramHistoryMessageSchema).max(20),
+  /** 分诊到的最后一条消息的时间；之后到的才算新消息。 */
+  triagedAt: z.number().int().nonnegative().optional()
+}).strict();
+
 const telegramStateSchema = z.object({
   version: z.literal(1),
   ownerId: z.string().regex(/^[1-9]\d*$/u).optional(),
   nextUpdateId: z.number().int().nonnegative().optional(),
   pendingUpdates: z.array(telegramUpdateSchema).optional(),
   sessions: z.record(z.string(), z.string()),
-  groups: z.record(z.string(), telegramGroupStateSchema)
+  groups: z.record(z.string(), telegramGroupStateSchema),
+  inbox: z.record(z.string(), telegramInboxStateSchema).optional()
 }).strict();
 
 export type TelegramGroupState = z.infer<typeof telegramGroupStateSchema>;
+export type TelegramInboxState = z.infer<typeof telegramInboxStateSchema>;
 export type TelegramChannelState = z.infer<typeof telegramStateSchema>;
 
 export interface TelegramDownloadedFile {
