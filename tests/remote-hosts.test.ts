@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { access, chmod, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from "node:fs/promises";
+import { access, chmod, mkdir, mkdtemp, readdir, readFile, readlink, rename, rm, stat, symlink, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -9,6 +9,7 @@ import { cdScript, explainSshFailure, shellQuote, SshConnectionError, SshExecuto
 import { parseSshTarget, readSshConfigHosts } from "../src/remoteHosts/sshConfig.js";
 import { RemoteHostConflictError, RemoteHostStore, type RemoteHostRecord } from "../src/remoteHosts/store.js";
 import { createRemoteWorkspaceTools, resolveRemotePath } from "../src/remoteHosts/tools.js";
+import { FileChangeUncertainError } from "../src/tools/file/fileChange.js";
 import type { Tool } from "../src/tools/types.js";
 import { PermissionManager } from "../src/permission/PermissionManager.js";
 import { analyzePermissionRequest } from "../src/permission/policy.js";
@@ -173,11 +174,11 @@ function tool(tools: Tool[], name: string): Tool {
   return tools.find(item => item.name === name)!;
 }
 
-async function call(entry: Tool, args: unknown): Promise<any> {
+async function call(entry: Tool, args: unknown, signal?: AbortSignal): Promise<any> {
   const parsed = entry.schema ? entry.schema.parse(args) : args;
   const execution = await entry.resolveExecution(parsed as never);
   assert.ok(!("isError" in execution));
-  return await execution.execute({ toolCallId: "c1", operationId: "op1" });
+  return await execution.execute({ toolCallId: "c1", operationId: "op1", signal });
 }
 
 test("remote workspace tools read, write, edit, list, search and run commands inside the remote project", { timeout: 60_000 }, async t => {
@@ -254,4 +255,291 @@ test("project deny paths also stop remote writes and moves", () => {
   assert.equal(permissions.evaluate(request({ operation: "write", path: ".env" })).decision, "deny");
   assert.equal(permissions.evaluate(request({ operation: "move", path: "notes.md", destinationPath: ".env" })).decision, "deny");
   assert.notEqual(permissions.evaluate(request({ operation: "write", path: "src/main.ts" })).decision, "deny");
+});
+
+async function remoteFiles(t: TestContext, behaviour = "") {
+  const fake = await fakeSsh(t, behaviour);
+  const project = path.join(fake.home, "app");
+  await mkdir(project);
+  const ssh = new SshExecutor({ controlDir: fake.home, sshBinary: fake.binary, platform: "win32" });
+  const daemon = new RemoteDaemon(host(), ssh);
+  t.after(() => daemon.dispose());
+  const tools = createRemoteWorkspaceTools({ workspaceRoot: fake.home, ignore: [] }, { host: host(), root: project }, { ssh, daemon: async () => daemon });
+  return { project, ssh, daemon, run: (name: string, args: unknown, signal?: AbortSignal) => call(tool(tools, name), args, signal) };
+}
+
+test("远端 Read 的 CRLF 分页和本地一致，局部编辑保留 UTF-8 BOM", async t => {
+  const { project, run } = await remoteFiles(t);
+  const file = path.join(project, "note");
+  await writeFile(file, "\uFEFFfirst\r\nsecond\r\nthird\r");
+  const result = await run("Read", { path: "note", lineCount: 2 });
+  assert.equal(result.content, "\uFEFFfirst\nsecond");
+  assert.equal((await run("Read", { path: "note", startLine: result.nextStartLine })).content, "third\r");
+  await run("Edit", { path: "note", old_string: "second", new_string: "next" });
+  assert.equal(await readFile(file, "utf8"), "\uFEFFfirst\r\nnext\r\nthird\r");
+});
+
+test("远端 Read 按输出页检查字节数，短页不受后续长行影响", async t => {
+  const { project, run } = await remoteFiles(t);
+  await writeFile(path.join(project, "large"), "short\n" + "中".repeat(350_000));
+  assert.equal((await run("Read", { path: "large", lineCount: 1 })).content, "short");
+  await assert.rejects(run("Read", { path: "large" }), /output limit/u);
+});
+
+test("远端文件名可以以两个点开头，父目录仍然越界", () => {
+  assert.deepEqual(resolveRemotePath("/app", "..notes"), { absolute: "/app/..notes", relative: "..notes" });
+  assert.throws(() => resolveRemotePath("/app", "../notes"), /outside/u);
+  assert.throws(() => resolveRemotePath("/app", ".."), /outside/u);
+});
+
+test("远端移动只接受普通文件，不会把整个目录改名", async t => {
+  const { project, run } = await remoteFiles(t);
+  await mkdir(path.join(project, "dir"));
+  await writeFile(path.join(project, "dir/keep"), "keep");
+  await assert.rejects(run("Edit", { operation: "move", path: "dir", to: "moved" }), /regular file/u);
+  assert.equal(await readFile(path.join(project, "dir/keep"), "utf8"), "keep");
+});
+
+test("远端移动不覆盖检查后出现的文件或断开的符号链接", async t => {
+  const { project, daemon, run } = await remoteFiles(t);
+  const source = path.join(project, "source");
+  const dest = path.join(project, "dest");
+  await writeFile(source, "keep");
+  const move = () => run("Edit", { operation: "move", path: "source", to: "dest" });
+  const original = daemon.call.bind(daemon);
+  daemon.call = (async (method: string, params?: Record<string, unknown>) => {
+    if (method === "rename") await writeFile(dest, "other");
+    return await original(method, params);
+  }) as typeof daemon.call;
+  await assert.rejects(move(), /exists/u);
+  assert.equal(await readFile(dest, "utf8"), "other");
+  daemon.call = original;
+  await rm(dest);
+  await symlink("missing", dest);
+  await assert.rejects(move(), /exists/u);
+  assert.equal(await readlink(dest), "missing");
+  await rm(dest);
+  assert.equal((await move()).change.operation, "move");
+  assert.equal(await readFile(dest, "utf8"), "keep");
+  assert.deepEqual(await readdir(project), ["dest"]);
+});
+
+for (const method of ["rm", "writeFile", "rename"]) {
+  test("远端 " + method + " 拒绝操作同大小、同修改时间的替换文件", async t => {
+    const { project, daemon, run } = await remoteFiles(t);
+    const source = path.join(project, "source");
+    const other = path.join(project, "other");
+    const date = new Date("2026-01-01T00:00:00Z");
+    await writeFile(source, "old");
+    await writeFile(other, "new");
+    await utimes(source, date, date);
+    await utimes(other, date, date);
+    const original = daemon.call.bind(daemon);
+    daemon.call = (async (name: string, params?: Record<string, unknown>) => {
+      if (name === method) await rename(other, source);
+      return await original(name, params);
+    }) as typeof daemon.call;
+    const args = method === "rm" ? { operation: "delete" } : method === "rename" ? { operation: "move", to: "dest" } : { old_string: "old", new_string: "overwritten" };
+    await assert.rejects(run("Edit", { path: "source", ...args }), /changed after it was read/u);
+    assert.equal(await readFile(source, "utf8"), "new");
+    assert.deepEqual(await readdir(project), ["source"]);
+  });
+}
+
+test("远端写入拒绝替换符号链接，保留链接和目标", async t => {
+  const { project, run } = await remoteFiles(t);
+  const link = path.join(project, "link");
+  await symlink("target", link);
+  await assert.rejects(run("Write", { path: "link", content: "new" }), /exists|created/u);
+  await writeFile(path.join(project, "target"), "old");
+  await assert.rejects(run("Write", { path: "link", content: "new" }), /regular file/u);
+  assert.equal(await readlink(link), "target");
+  assert.equal(await readFile(path.join(project, "target"), "utf8"), "old");
+});
+
+test("远端临时文件支持长文件名，覆盖后保留原文件的普通权限位", async t => {
+  const { project, run } = await remoteFiles(t);
+  const name = "a".repeat(250);
+  const file = path.join(project, name);
+  await run("Write", { path: name, content: "old" });
+  await chmod(file, 0o776);
+  await run("Write", { path: name, content: "new" });
+  assert.equal((await stat(file)).mode & 0o777, 0o776);
+  assert.deepEqual(await readdir(project), [name]);
+});
+
+test("远端覆盖超限文件时说明大小限制，保留原文件", async t => {
+  const { project, run } = await remoteFiles(t);
+  const file = path.join(project, "large");
+  const size = 8 * 1024 * 1024 + 1;
+  await writeFile(file, Buffer.alloc(size));
+  await assert.rejects(run("Write", { path: "large", content: "" }), /larger than/u);
+  assert.equal((await stat(file)).size, size);
+});
+
+test("远端助手收到写入请求后断联，工具返回结果未知", async t => {
+  const { run } = await remoteFiles(t, `
+case "$*" in
+  *--stdio*)
+    echo '{"event":"ready"}'
+    read -r hello && echo '{"id":1,"result":{"home":"/","platform":"linux"}}'
+    read -r lookup && echo '{"id":2,"error":{"code":"ENOENT"}}'
+    read -r write
+    exit 1 ;;
+esac`);
+  await assert.rejects(run("Write", { path: "file", content: "new" }), FileChangeUncertainError);
+});
+
+test("移除主机后，不继续向它上传或启动文件助手", async t => {
+  const { daemon, ssh } = await remoteFiles(t);
+  const original = ssh.run.bind(ssh);
+  const calls = t.mock.method(ssh, "run", async (...args: Parameters<typeof original>) => {
+    daemon.dispose();
+    return await original(...args);
+  });
+  await assert.rejects(daemon.call("hello"), /已移除/u);
+  assert.equal(calls.mock.callCount(), 1);
+});
+
+test("在读取快照时取消远端删除或移动，文件保持原位", async t => {
+  const { project, daemon, run } = await remoteFiles(t);
+  const file = path.join(project, "source");
+  await writeFile(file, "keep");
+  const original = daemon.call.bind(daemon);
+  for (const args of [{ operation: "delete" }, { operation: "move", to: "dest" }]) {
+    const controller = new AbortController();
+    daemon.call = (async (method: string, params?: Record<string, unknown>) => {
+      const result = await original(method, params);
+      if (method === "readFile" || method === "lstat") controller.abort();
+      return result;
+    }) as typeof daemon.call;
+    await assert.rejects(run("Edit", { path: "source", ...args }, controller.signal), { name: "AbortError" });
+    assert.equal(await readFile(file, "utf8"), "keep");
+  }
+});
+
+test("远端并发创建和同快照覆盖只能有一次成功，不遗留临时文件", async t => {
+  const { project, daemon } = await remoteFiles(t);
+  const file = path.join(project, "file");
+  for (const create of [true, false]) {
+    const expected = create ? null : (await daemon.call<{ version: string }>("readFile", { path: file })).version;
+    const contents = ["a", "b"].map(value => value.repeat(create ? 1 : 2));
+    const results = await Promise.allSettled(contents.map(content => daemon.call("writeFile", {
+      path: file, b64: Buffer.from(content).toString("base64"), expected
+    })));
+    assert.equal(results.filter(result => result.status === "fulfilled").length, 1);
+    assert.equal(await readFile(file, "utf8"), contents[results.findIndex(result => result.status === "fulfilled")]);
+    assert.deepEqual(await readdir(project), ["file"]);
+  }
+});
+
+test("远端 Glob 在子目录中仍按项目相对路径过滤，按完整路径翻页", async t => {
+  const { project, run } = await remoteFiles(t);
+  await mkdir(path.join(project, "src/a"), { recursive: true });
+  for (const name of ["a/x.ts", "a.ts", "b.ts", "z.md"]) await writeFile(path.join(project, "src", name), "");
+  const args = { path: "src", pattern: "src/**/*.ts", limit: 2 };
+  const page = await run("Glob", args);
+  assert.deepEqual(page.files, ["src/a.ts", "src/a/x.ts"]);
+  assert.equal(page.hasMore, true);
+  const last = await run("Glob", { ...args, cursor: page.nextCursor });
+  assert.deepEqual(last.files, ["src/b.ts"]);
+  assert.equal(last.hasMore, false);
+});
+
+test("远端 Glob 在文件助手内应用游标和文件数量限制，目录不占名额", async t => {
+  const { project, daemon } = await remoteFiles(t);
+  await mkdir(path.join(project, "a"));
+  for (const name of ["a/z", "a.txt", "b", "c"]) await writeFile(path.join(project, name), "");
+  const result = await daemon.call<{ items: Array<{ path: string }> }>("glob", { cwd: project, cursor: "a.txt", limit: 2 });
+  assert.deepEqual(result.items.map(item => item.path), ["a/z", "b"]);
+});
+
+test("远端 Grep 不把截断和异常退出伪装成可以继续翻页的结果", async t => {
+  const { run, ssh, daemon, project } = await remoteFiles(t);
+  await daemon.call("lstat", { path: project });
+  t.mock.method(ssh, "run", async () => ({ exitCode: -1, stdout: "a:1:partial", stderr: "", truncated: true }));
+  await assert.rejects(run("Grep", { query: "partial", offset: 1 }), /narrow/u);
+});
+
+test("远端 Grep 能处理含冒号的路径、中文列号和长行", async t => {
+  const { project, run } = await remoteFiles(t);
+  const line = "🙂中文" + "a".repeat(501) + " needle";
+  await writeFile(path.join(project, "a:2:b"), line + "\r\n");
+  const { matches } = await run("Grep", { query: "needle" });
+  assert.deepEqual(matches.map(({ path, line, column, text }: { path: string; line: number; column: number; text: string }) =>
+    [path, line, column, text]), [["a:2:b", 1, line.indexOf("needle") + 1, line]]);
+});
+
+test("远端 Grep 不将异常结束当成空结果", async t => {
+  const { run, ssh, daemon, project } = await remoteFiles(t);
+  await daemon.call("lstat", { path: project });
+  t.mock.method(ssh, "run", async () => ({ exitCode: -1, stdout: "", stderr: "" }));
+  await assert.rejects(run("Grep", { query: "text" }), /Search failed/u);
+});
+
+test("远端命令输出按 UTF-8 字节保留尾部，跨块字符不损坏", async t => {
+  const { project, ssh } = await remoteFiles(t);
+  const stdout = "中".repeat(25_000) + "🙂";
+  t.mock.method(ssh, "run", async (_host: unknown, _script: string, options: import("../src/remoteHosts/ssh.js").SshRunOptions) => {
+    const bytes = Buffer.from(stdout);
+    options.onStdout?.(bytes.subarray(0, 2));
+    options.onStdout?.(bytes.subarray(2));
+    return { stdout, stderr: "", exitCode: 0 };
+  });
+  const tools = createRemoteWorkspaceTools({ workspaceRoot: project, ignore: [] }, { host: host(), root: project }, { ssh, daemon: async () => assert.fail() });
+  const execution = await tool(tools, "Bash").resolveExecution({ command: "echo" } as never);
+  assert.ok(!("isError" in execution));
+  const chunks: string[] = [];
+  const result = await execution.execute({ toolCallId: "c", operationId: "op",
+    onUpdate: update => { if (update.kind === "stdout" && update.text) chunks.push(update.text); }
+  }) as import("../src/tools/shell/runCommand.js").RunCommandResult;
+  assert.equal(chunks.join("") === stdout, true);
+  assert.equal(result.stdoutTruncated, true);
+  assert.equal(result.stdoutRetainedBytes, 65536);
+  assert.equal(result.stdout === "中".repeat(21844) + "🙂", true);
+});
+
+test("远端工作目录不存在时，诊断中的目录名保持原文", async t => {
+  const { run } = await remoteFiles(t);
+  const failed = await run("Bash", { command: "pwd", cwd: 'folder "$HOME"' });
+  assert.equal(failed.exitCode, 96);
+  assert.ok(failed.stderr.includes('Directory not found: folder "$HOME"'));
+});
+
+test("远端 Grep 使用 grep 时不把文本开头的数字解析成列号", async t => {
+  const { run, ssh, daemon, project } = await remoteFiles(t);
+  await daemon.call("lstat", { path: project });
+  t.mock.method(ssh, "run", async () => ({ exitCode: 0, stdout: "grep\n./dir:a\u00002:22:中文needle\n", stderr: "" }));
+  const { matches } = await run("Grep", { query: "needle" });
+  assert.equal(matches[0]?.path, "dir:a");
+  assert.equal(matches[0]?.text, "22:中文needle");
+  assert.equal(matches[0]?.column, 6);
+});
+
+test("远端 Grep 保留文件名内的换行", async t => {
+  const { project, run } = await remoteFiles(t);
+  const file = "line\nbreak.txt";
+  await writeFile(path.join(project, file), "needle\n");
+  const result = await run("Grep", { query: "needle" });
+  assert.equal(result.matches[0]?.path, file);
+});
+
+test("远端 Glob 保留可读文件并报告无法进入的子目录", { skip: process.platform === "win32" || process.getuid?.() === 0 }, async t => {
+  const { project, run } = await remoteFiles(t);
+  const blocked = path.join(project, "src/blocked");
+  await mkdir(blocked, { recursive: true });
+  await writeFile(path.join(project, "src/readable.txt"), "ok");
+  await chmod(blocked, 0o000);
+  try {
+    const listed = await run("Glob", { path: "src" });
+    assert.deepEqual(listed.files, ["src/readable.txt"]);
+    assert.deepEqual(listed.unreadableDirectories, ["src/blocked"]);
+  } finally { await chmod(blocked, 0o700); }
+});
+
+test("远端 Write 拒绝不完整的 Unicode，允许完整的补充平面字符", async t => {
+  const { project, run } = await remoteFiles(t);
+  await run("Write", { path: "note", content: "🌱" });
+  await assert.rejects(run("Write", { path: "note", content: "\uDC00" }), /valid Unicode/u);
+  assert.equal(await readFile(path.join(project, "note"), "utf8"), "🌱");
 });

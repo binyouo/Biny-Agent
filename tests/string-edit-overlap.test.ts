@@ -193,3 +193,34 @@ async function withWorkspace(work: (root: string) => Promise<void>): Promise<voi
   try { await work(root); }
   finally { await rm(root, { recursive: true, force: true }); }
 }
+
+test("密集替换不会为每个匹配重新复制整个文件", t => {
+  const source = "a".repeat(10_000);
+  const slice = String.prototype.slice;
+  let copied = 0;
+  const tracked = t.mock.method(String.prototype, "slice", function (this: string, start?: number, end?: number) {
+    const part = slice.call(this, start, end);
+    copied += part.length;
+    return part;
+  });
+  try {
+    const result = applyStringEdit(source, "a", "$&", true);
+    assert.equal(result.content, "$&".repeat(source.length));
+    assert.equal(result.replacements, source.length);
+    assert.ok(copied <= source.length * 2, `sliced ${copied} characters`);
+  } finally { tracked.mock.restore(); }
+});
+
+test("拒绝用半个代理对匹配或替换，预览和实际文件不会出现损坏字符", async () => {
+  await withWorkspace(async root => {
+    const original = "a😀b";
+    const file = path.join(root, "target.txt");
+    await writeFile(file, original);
+    for (const [old_string, new_string] of [["\ud83d", "x"], ["a", "\udc00"]]) {
+      const args = { path: "target.txt", old_string, new_string };
+      await assert.rejects(edit(root, args), /Unicode/u);
+      await assert.rejects(createToolPermissionRequest({ id: "unicode", name: "Edit", args }, { workspaceRoot: root, ignore: [] }), /Unicode/u);
+      assert.equal(await readFile(file, "utf8"), original);
+    }
+  });
+});

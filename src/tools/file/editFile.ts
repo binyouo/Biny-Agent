@@ -118,7 +118,7 @@ export function createEditFileTool(context: ToolContext, hashline = false): Tool
             if (!onFileChangeCommitted) onExecutionState?.("side_effect_committed", evidence);
           };
           if (args.operation === "delete") {
-            const change: FileChangeResult["change"] = { operation: "delete", path, committed: true, diff: createUnifiedDiff(path, content, "") };
+            const change: FileChangeResult["change"] = { operation: "delete", path, committed: true, diff: createUnifiedDiff(path, content, "", "delete") };
             await deleteBoundRegularFile(absolutePath, snapshot, signal, commit(change));
             return { change };
           }
@@ -131,7 +131,7 @@ export function createEditFileTool(context: ToolContext, hashline = false): Tool
           const next = "edits" in args ? applyHashlineEdits(content, args.edits) : applyStringEdit(content, args.old_string, args.new_string, args.replace_all);
           const change: FileChangeResult["change"] = {
             operation: "update", path, committed: true,
-            diff: createUnifiedDiff(path, content, next.content),
+            diff: createUnifiedDiff(path, content, next.content, "update"),
             edits: "edits" in args ? args.edits.length : (next as ReturnType<typeof applyStringEdit>).replacements, firstChangedLine: next.firstChangedLine
           };
           signal?.throwIfAborted();
