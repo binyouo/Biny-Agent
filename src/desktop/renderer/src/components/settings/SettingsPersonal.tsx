@@ -3,11 +3,14 @@
  * 每项修改即时生效：主进程写入个人助手状态，并同步给个人助手工作区的 Host。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { DesktopPersonalSettings, DesktopPersonalSettingsPatch } from "../../../../protocol.js";
+import type { DesktopPersonalPastMain, DesktopPersonalSettings, DesktopPersonalSettingsPatch } from "../../../../protocol.js";
+import { personalRunStatusText } from "../../../../../runtime/personalOverview.js";
+import type { PersonalPreference } from "../../../../../runtime/personalPreferences.js";
 import { Icon } from "../Icon.js";
+import { personalAgo, personalCost } from "../personal/personalText.js";
+import { usePersonalOverview } from "../personal/usePersonalOverview.js";
 import { SettingsSegmentedControl } from "./SettingsSegmentedControl.js";
 import { SettingsSwitch } from "./SettingsSwitch.js";
-import { personalTaskItems, personalTaskStatusText, type PersonalTaskItem } from "./personalTasks.js";
 
 type PersonalPermissionCategory = keyof DesktopPersonalSettings["permissions"];
 type PersonalPermissionLevel = DesktopPersonalSettings["permissions"][PersonalPermissionCategory];
@@ -24,51 +27,79 @@ const levels: ReadonlyArray<{ value: PersonalPermissionLevel; label: string }> =
   { value: "ask", label: "先问我" },
   { value: "never", label: "不可以" }
 ];
-/** 有任务在跑时定期刷新列表，全部结束后停止。 */
-const taskRefreshMs = 5_000;
+const receiptOptions: ReadonlyArray<{ value: string; label: string }> = [
+  { value: "👀", label: "👀" },
+  { value: "👍", label: "👍" },
+  { value: "💪", label: "💪" },
+  { value: "off", label: "不加" }
+];
+const defaultQuietHours = { start: "22:00", end: "08:00" };
 
 const errorText = (reason: unknown): string => reason instanceof Error ? reason.message : String(reason);
 
-export function SettingsPersonal({ personalProjectId, onOpenSession }: {
-  /** 个人助手还没用过时为空：此时没有后台任务可列。 */
+export function SettingsPersonal({ personalProjectId, onOpenSession, onMainChanged }: {
+  /** 个人助手还没用过时为空：此时没有后台运行可列。 */
   personalProjectId?: string;
   onOpenSession?(projectId: string, sessionId: string): void;
+  onMainChanged?(main: { projectId: string; sessionId: string }): void;
 }): React.JSX.Element {
   const [settings, setSettings] = useState<DesktopPersonalSettings>();
   const [error, setError] = useState<string>();
   const [saving, setSaving] = useState(false);
-  const [tasks, setTasks] = useState<PersonalTaskItem[]>();
-  const [stopping, setStopping] = useState<string>();
-  const [now, setNow] = useState(() => Date.now());
+  const [past, setPast] = useState<DesktopPersonalPastMain[]>();
+  const [preferences, setPreferences] = useState<PersonalPreference[]>();
+  const [preferenceDraft, setPreferenceDraft] = useState("");
+  const overview = usePersonalOverview(personalProjectId !== undefined);
+  const [switching, setSwitching] = useState(false);
   const mounted = useRef(true);
+
+  const loadPast = useCallback(async (): Promise<void> => {
+    try {
+      const items = await window.biny.personalPastMains();
+      if (mounted.current) setPast(items);
+    } catch (reason) {
+      if (mounted.current) setError(errorText(reason));
+    }
+  }, []);
 
   useEffect(() => {
     mounted.current = true;
     void window.biny.personalSettings()
       .then((value) => { if (mounted.current) setSettings(value); })
       .catch((reason: unknown) => { if (mounted.current) setError(errorText(reason)); });
+    void loadPast();
+    void window.biny.personalPreferences()
+      .then((items) => { if (mounted.current) setPreferences(items); })
+      .catch((reason: unknown) => { if (mounted.current) setError(errorText(reason)); });
     return () => { mounted.current = false; };
-  }, []);
+  }, [loadPast]);
 
-  const loadTasks = useCallback(async (): Promise<void> => {
-    if (!personalProjectId) return;
-    try {
-      const projection = await window.biny.runtimeProjection(personalProjectId);
-      if (!mounted.current) return;
-      setTasks(personalTaskItems(projection.tasks));
-      setNow(Date.now());
-    } catch (reason) {
-      if (mounted.current) setError(errorText(reason));
-    }
-  }, [personalProjectId]);
+  const changePreferences = (work: () => Promise<PersonalPreference[]>): void => {
+    setError(undefined);
+    void work()
+      .then((items) => { if (mounted.current) setPreferences(items); })
+      .catch((reason: unknown) => { if (mounted.current) setError(errorText(reason)); });
+  };
+  const addPreference = (): void => {
+    const text = preferenceDraft.trim();
+    if (!text) return;
+    setPreferenceDraft("");
+    changePreferences(async () => await window.biny.personalAddPreference(text));
+  };
 
-  useEffect(() => { void loadTasks(); }, [loadTasks]);
-  const running = tasks?.some(task => task.active) === true;
-  useEffect(() => {
-    if (!running) return;
-    const timer = setInterval(() => { void loadTasks(); }, taskRefreshMs);
-    return () => clearInterval(timer);
-  }, [loadTasks, running]);
+  /** 新建或切回主对话后打开它；设置页随之关闭。 */
+  const changeMain = (work: () => Promise<{ projectId: string; sessionId: string }>): void => {
+    setSwitching(true);
+    setError(undefined);
+    void work()
+      .then((main) => {
+        onMainChanged?.(main);
+        if (onOpenSession) onOpenSession(main.projectId, main.sessionId);
+        else return loadPast();
+      })
+      .catch((reason: unknown) => { if (mounted.current) setError(errorText(reason)); })
+      .finally(() => { if (mounted.current) setSwitching(false); });
+  };
 
   const save = (work: () => Promise<DesktopPersonalSettings>): void => {
     setSaving(true);
@@ -84,19 +115,49 @@ export function SettingsPersonal({ personalProjectId, onOpenSession }: {
     return { ...(settings ?? await window.biny.personalSettings()), checkIn };
   });
 
-  const stop = (task: PersonalTaskItem): void => {
-    if (!personalProjectId) return;
-    setStopping(task.taskRunId);
-    setError(undefined);
-    void window.biny.runtimeMutation(personalProjectId, "task.cancel", { taskRunId: task.taskRunId, reason: "Stopped from personal assistant settings." })
-      .then(() => loadTasks())
-      .catch((reason: unknown) => { if (mounted.current) setError(errorText(reason)); })
-      .finally(() => { if (mounted.current) setStopping(undefined); });
-  };
-
   const disabled = saving || settings === undefined;
+  const runs = overview.overview?.runs.filter(run => run.kind === "dispatch");
+  const now = new Date();
+  const quietHours = settings?.quietHours;
   return (
     <div className="settings-preferences">
+      <section className="settings-preference-section" id="personal-main">
+        <h3>主对话</h3>
+        <div className="settings-row-group" aria-busy={switching}>
+          <div className="settings-preference-row">
+            <div className="settings-row-copy">
+              <strong>新对话</strong>
+              <p>换一条空的主对话，现在这条进「过去的主对话」。也可以在侧栏任意会话上右键「设为主对话」。</p>
+            </div>
+            <button className="settings-action settings-secondary-button" disabled={switching} onClick={() => changeMain(async () => await window.biny.personalNewMain())} type="button">
+              <Icon name="add" size={14} /> 新对话
+            </button>
+          </div>
+        </div>
+        {past?.length ? (
+          <div className="settings-automation-list" aria-label="过去的主对话">
+            {past.map(item => (
+              <div className="settings-automation-card" key={`${item.projectId}:${item.sessionId}`}>
+                <div className="settings-automation-row">
+                  <div className="settings-automation-copy">
+                    <strong title={item.title}>{item.title}</strong>
+                    <small>{[item.projectName, `${new Date(item.endedAt).toLocaleDateString()} 换下`].filter(Boolean).join(" · ")}</small>
+                  </div>
+                  <div className="settings-automation-actions">
+                    <button className="settings-action settings-secondary-button" disabled={switching} onClick={() => changeMain(async () => await window.biny.personalSetMain(item.projectId, item.sessionId))} type="button">
+                      切回
+                    </button>
+                    <button aria-label="打开对话" className="settings-action settings-automation-icon" disabled={!onOpenSession}
+                      onClick={() => onOpenSession?.(item.projectId, item.sessionId)} title="打开对话" type="button">
+                      <Icon name="message" size={16} />
+                    </button>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : null}
+      </section>
       <section className="settings-preference-section" id="personal-assistant" tabIndex={-1}>
         <h3>主动联系</h3>
         <div className="settings-row-group" aria-busy={disabled}>
@@ -114,6 +175,56 @@ export function SettingsPersonal({ personalProjectId, onOpenSession }: {
             label="后台做完告诉我"
             onChange={(reportResults) => update({ reportResults })}
           />
+          <SettingsSwitch
+            disabled={disabled}
+            checked={quietHours !== null && quietHours !== undefined}
+            detail="这段时间里后台结果照常记下、贴进主对话，但电脑和手机都不弹通知。"
+            label="安静时段"
+            onChange={(on) => update({ quietHours: on ? defaultQuietHours : null })}
+          />
+          {quietHours ? (
+            <div className="settings-preference-row">
+              <div className="settings-row-copy"><strong>从</strong></div>
+              <input aria-label="安静时段开始" className="settings-field" disabled={disabled} type="time" value={quietHours.start}
+                onChange={(event) => { if (event.target.value) update({ quietHours: { ...quietHours, start: event.target.value } }); }} />
+              <div className="settings-row-copy"><strong>到</strong></div>
+              <input aria-label="安静时段结束" className="settings-field" disabled={disabled} type="time" value={quietHours.end}
+                onChange={(event) => { if (event.target.value) update({ quietHours: { ...quietHours, end: event.target.value } }); }} />
+            </div>
+          ) : null}
+          <div className="settings-preference-row">
+            <div className="settings-row-copy">
+              <strong>回执表情</strong>
+              <p>主对话里 Biny 开始动手做你交代的事时，在你那条消息上挂一个表情。消息上已经有表情时不加。</p>
+            </div>
+            <SettingsSegmentedControl
+              disabled={disabled}
+              label="回执表情"
+              options={receiptOptions}
+              value={settings?.receiptEmoji ?? "off"}
+              onChange={(value) => update({ receiptEmoji: value === "off" ? null : value })}
+            />
+          </div>
+        </div>
+      </section>
+      <section className="settings-preference-section" id="personal-preferences">
+        <h3>主动偏好</h3>
+        <div className="settings-row-group">
+          <div className="settings-preference-row">
+            <div className="settings-row-copy"><p>Biny 主动联系你和做例行任务时按这些来。在对话里说「以后别提醒我…」也会记到这里。</p></div>
+          </div>
+          {preferences?.map(item => (
+            <div className="settings-preference-row" key={item.id}>
+              <div className="settings-row-copy"><strong>{item.text}</strong></div>
+              <button aria-label={`删除「${item.text}」`} className="settings-action settings-automation-icon" onClick={() => changePreferences(async () => await window.biny.personalRemovePreference(item.id))} title="删除" type="button">
+                <Icon name="trash" size={14} />
+              </button>
+            </div>
+          ))}
+          <form className="settings-preference-row" onSubmit={(event) => { event.preventDefault(); addPreference(); }}>
+            <input aria-label="新的偏好" className="settings-field" maxLength={200} onChange={(event) => setPreferenceDraft(event.target.value)} placeholder="例如：周末不要提醒工作上的事" value={preferenceDraft} />
+            <button className="settings-action settings-secondary-button" disabled={!preferenceDraft.trim()} type="submit"><Icon name="add" size={14} /> 添加</button>
+          </form>
         </div>
       </section>
       <section className="settings-preference-section" id="personal-permissions">
@@ -138,31 +249,33 @@ export function SettingsPersonal({ personalProjectId, onOpenSession }: {
       </section>
       {personalProjectId ? (
         <section className="settings-preference-section" id="personal-tasks">
-          <h3>后台任务</h3>
-          {tasks === undefined ? <p className="settings-inline-status" role="status">正在读取…</p> : null}
-          {tasks?.length === 0 ? (
+          <h3>后台运行</h3>
+          {runs === undefined ? <p className="settings-inline-status" role="status">{overview.error ?? "正在读取…"}</p> : null}
+          {runs?.length === 0 ? (
             <div className="settings-automations-empty">
-              <strong>还没有后台任务</strong>
-              <p>在个人助手里交代要花点时间的事，它会派到后台去做。</p>
+              <strong>还没有后台运行</strong>
+              <p>在个人助手里交代要花点时间的事，它会派到后台去做，做完在主对话里告诉你。</p>
             </div>
           ) : null}
           <div className="settings-automation-list">
-            {tasks?.map(task => (
-              <div className="settings-automation-card" key={task.taskRunId} aria-busy={stopping === task.taskRunId}>
+            {runs?.map(run => (
+              <div className="settings-automation-card" key={run.id} aria-busy={overview.acting === `stop:${run.id}`}>
                 <div className="settings-automation-row">
                   <div className="settings-automation-copy">
-                    <strong title={task.title}>{task.title}</strong>
-                    <small className={task.status === "failed" ? "is-error" : undefined}>{personalTaskStatusText(task, now)}</small>
+                    <strong title={run.title}>{run.title}</strong>
+                    <small className={run.status === "failed" ? "is-error" : undefined}>
+                      {[personalRunStatusText(run.status), personalAgo(run, now), personalCost(run.costUsd)].filter(Boolean).join(" · ")}
+                    </small>
                   </div>
                   <div className="settings-automation-actions">
-                    {task.active ? (
-                      <button className="settings-action settings-secondary-button" disabled={stopping !== undefined} onClick={() => stop(task)} type="button">
+                    {run.status === "running" || run.status === "waiting" ? (
+                      <button className="settings-action settings-secondary-button" disabled={overview.acting !== undefined} onClick={() => void overview.act(`stop:${run.id}`, { kind: "stop-run", runId: run.id })} type="button">
                         <Icon name="stop" size={14} /> 停止
                       </button>
                     ) : null}
-                    <button aria-label="打开对话" className="settings-action settings-automation-icon" disabled={!task.sessionId || !onOpenSession}
-                      onClick={() => { if (task.sessionId) onOpenSession?.(personalProjectId, task.sessionId); }} title="打开对话" type="button">
-                      <Icon name="message" size={15} />
+                    <button aria-label="打开对话" className="settings-action settings-automation-icon" disabled={!run.projectId || !run.sessionId || !onOpenSession}
+                      onClick={() => { if (run.projectId && run.sessionId) onOpenSession?.(run.projectId, run.sessionId); }} title="打开对话" type="button">
+                      <Icon name="message" size={16} />
                     </button>
                   </div>
                 </div>

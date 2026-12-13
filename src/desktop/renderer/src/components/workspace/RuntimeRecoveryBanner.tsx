@@ -47,11 +47,7 @@ export function RuntimeRecoveryBanner({ writerConflict, runtimeError, onRetry, o
   return (
     <div className="biny-runtime-recovery-container">
       <aside aria-busy={action !== undefined} aria-live="polite" className="biny-runtime-recovery" role="alert">
-        {writerConflict ? <svg aria-hidden="true" fill="none" height="18" viewBox="0 0 18 18" width="18">
-          <rect height="8.8" rx="2.25" stroke="currentColor" strokeWidth="1.33" width="11.6" x="3.2" y="6.2" />
-          <path d="M5.3 6.3V6a3.7 3.7 0 0 1 7.4 0v.3" stroke="currentColor" strokeLinejoin="round" strokeWidth="1.33" />
-          <path d="M8.5 10.5h1" stroke="currentColor" strokeLinecap="round" strokeWidth="1.33" />
-        </svg> : <Icon name="warning" size={18} />}
+        <Icon name={writerConflict ? "lock" : "warning"} size={18} />
         <div className="biny-runtime-recovery-copy">
           <h3>{title}</h3>
           <span>{description}</span>

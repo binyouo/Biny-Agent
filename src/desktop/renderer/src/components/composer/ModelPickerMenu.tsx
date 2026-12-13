@@ -1,9 +1,8 @@
 import { autoUpdate } from "@floating-ui/dom";
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { CSSProperties, RefObject } from "react";
 import type { ModelChoice } from "../../../../../llm/ModelManager.js";
-import type { ThinkingSelection } from "../../../../../llm/modelThinking.js";
 import { catalogForConnection } from "../../providerCatalog.js";
 import { providerTypeLabel } from "../../../../../ai/providerAccess.js";
 import { modelFamilyIconId, resolveProviderIconId } from "../../providerIconIds.js";
@@ -13,7 +12,6 @@ import { ModelCapabilityBadges } from "../ModelCapabilityBadges.js";
 import { modelChoiceCapabilities } from "../modelCapabilities.js";
 import { ProviderBrandGlyph } from "../ProviderBrandGlyph.js";
 import { ProviderBrandIcon } from "../ProviderBrandIcon.js";
-import { thinkingLabel } from "./composerLabels.js";
 
 interface ModelGroup {
   key: string;
@@ -22,7 +20,6 @@ interface ModelGroup {
   iconId?: string;
   iconTone: string;
   host?: string;
-  mixedFamilies: boolean;
   models: ModelChoice[];
 }
 
@@ -39,36 +36,30 @@ const OPTION_SELECTOR = '[role="menuitemradio"]';
 export function ModelPickerMenu({
   anchorRef,
   currentAlias,
-  currentThinking,
   models,
   onClose,
   onOpenModelSettings,
   onSelectModel,
-  onSelectThinking,
   open,
-  thinkingLevels,
   unsetLabel
 }: {
   anchorRef: RefObject<HTMLElement | null>;
   currentAlias?: string;
-  currentThinking?: ThinkingSelection;
   models: ModelChoice[];
   onClose(): void;
   onOpenModelSettings?(): void;
   onSelectModel(alias: string): void;
-  onSelectThinking(thinking: ThinkingSelection): void;
   open: boolean;
-  thinkingLevels: ThinkingSelection[];
   unsetLabel?: string;
 }): React.JSX.Element | null {
   const presence = useDropdownPresence(open);
   const [portalTarget, setPortalTarget] = useState<HTMLElement | null>(null);
   const [position, setPosition] = useState<PanelPosition>();
   const [query, setQuery] = useState("");
+  const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(() => new Set());
   const surfaceRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
-  const thinkingId = useId();
   const groups = useMemo(() => groupModels(models), [models]);
   const filteredGroups = useMemo(() => filterModelGroups(groups, query), [groups, query]);
   const duplicateLabels = useMemo(() => {
@@ -176,7 +167,7 @@ export function ModelPickerMenu({
 
   return createPortal(
     <div
-      aria-label="模型与推理强度"
+      aria-label="选择模型"
       className={`composer-popover t-dropdown model-picker-panel ${presenceClass(presence.phase)}`}
       data-origin={position?.origin ?? "bottom-left"}
       data-popover-phase={presence.phase}
@@ -200,13 +191,14 @@ export function ModelPickerMenu({
               : options.find((option) => option.getAttribute("aria-checked") === "true") ?? options[0];
             candidate?.click();
           }}
-          placeholder="搜索模型或服务商"
+          placeholder="搜索模型…"
           ref={searchRef}
           type="search"
           value={query}
         />
       </label>
-      <div aria-label="选择模型" className="model-picker-options" ref={listRef} role="menu">
+      {/* 选项单独一层：滚动只发生在这里。 */}
+      <div aria-label="模型列表" className="model-picker-options" ref={listRef} role="menu">
         {unsetLabel ? (
           <button
             aria-checked={currentAlias === undefined}
@@ -215,39 +207,56 @@ export function ModelPickerMenu({
             role="menuitemradio"
             type="button"
           >
-            <span className="model-picker-option-label"><strong>{unsetLabel}</strong></span>
             <span className="model-picker-option-check">{currentAlias === undefined ? <Icon name="check" size={14} /> : null}</span>
+            <span className="model-picker-option-body">
+              <span className="model-picker-option-name"><strong>{unsetLabel}</strong></span>
+            </span>
           </button>
         ) : null}
-        {filteredGroups.map((group) => (
-          <div className="model-picker-group" key={group.key} role="group" aria-label={group.label}>
-            <div className="model-picker-group-heading">
-              <span className="model-picker-group-brand">
-                <ProviderBrandIcon className="provider-logo" fallback={<ProviderBrandGlyph type={group.iconTone} />} iconId={group.iconId} />
-                <span>{group.label}</span>
-              </span>
-              <small>{duplicateLabels.has(group.label) ? group.providerAlias : group.host}</small>
+        {filteredGroups.map((group) => {
+          // 搜索时匹配项全部展开，折叠只作用于完整列表。
+          const searching = Boolean(query.trim());
+          const expanded = searching || !collapsed.has(group.key);
+          return (
+            <div className="model-picker-group" key={group.key} role="group" aria-label={group.label}>
+              <button
+                aria-expanded={expanded}
+                className="model-picker-group-heading"
+                onClick={() => { if (!searching) setCollapsed((current) => toggled(current, group.key)); }}
+                type="button"
+              >
+                <span className="model-picker-group-brand">
+                  <ProviderBrandIcon className="provider-logo" fallback={<ProviderBrandGlyph type={group.iconTone} />} iconId={group.iconId} />
+                  <span>{group.label}</span>
+                </span>
+                <small>{duplicateLabels.has(group.label) ? group.providerAlias : group.host}</small>
+                <Icon className="model-picker-group-chevron" name="chevron" size={12} />
+              </button>
+              {expanded ? group.models.map((model) => {
+                const selected = model.alias === currentAlias;
+                const name = model.displayName || model.model;
+                return (
+                  <button
+                    aria-checked={selected}
+                    className={`model-picker-option${selected ? " is-selected" : ""}`}
+                    key={model.alias}
+                    onClick={() => select(model.alias)}
+                    role="menuitemradio"
+                    type="button"
+                  >
+                    <span className="model-picker-option-check">{selected ? <Icon name="check" size={14} /> : null}</span>
+                    <span className="model-picker-option-body">
+                      <span className="model-picker-option-name" title={modelOptionTitle(group.label, model)}>
+                        <strong>{name}</strong>
+                      </span>
+                      <ModelOptionMeta model={model} name={name} />
+                    </span>
+                  </button>
+                );
+              }) : null}
             </div>
-            {group.models.map((model) => {
-              const selected = model.alias === currentAlias;
-              return (
-                <button
-                  aria-checked={selected}
-                  className={`model-picker-option${selected ? " is-selected" : ""}`}
-                  key={model.alias}
-                  onClick={() => select(model.alias)}
-                  role="menuitemradio"
-                  type="button"
-                >
-                  {group.mixedFamilies ? <ModelFamilyMark model={model.model} /> : null}
-                  <span className="model-picker-option-label" title={modelOptionTitle(group.label, model)}><strong>{model.model}</strong></span>
-                  <ModelCapabilityBadges capabilities={modelChoiceCapabilities(model)} />
-                  <span className="model-picker-option-check">{selected ? <Icon name="check" size={14} /> : null}</span>
-                </button>
-              );
-            })}
-          </div>
-        ))}
+          );
+        })}
         {!filteredGroups.length ? (
           <div className="model-picker-empty">
             <span>{groups.length ? "没有匹配的模型" : "没有可用模型"}</span>
@@ -261,25 +270,6 @@ export function ModelPickerMenu({
           </div>
         ) : null}
       </div>
-      {thinkingLevels.length ? (
-        <div className="model-picker-thinking">
-          <span id={thinkingId}>推理强度</span>
-          <div aria-label="选择推理强度" className="model-picker-thinking-options" role="menu">
-            {thinkingLevels.map((level) => (
-              <button
-                aria-checked={level === currentThinking}
-                className={level === currentThinking ? "is-selected" : undefined}
-                key={level}
-                onClick={() => { if (open) onSelectThinking(level); }}
-                role="menuitemradio"
-                type="button"
-              >
-                {thinkingLabel(level)}
-              </button>
-            ))}
-          </div>
-        </div>
-      ) : null}
     </div>,
     portalTarget ?? document.body
   );
@@ -287,54 +277,43 @@ export function ModelPickerMenu({
 
 function moveFocus(event: React.KeyboardEvent<HTMLElement>, list: HTMLElement | null, search: HTMLInputElement | null): void {
   const active = document.activeElement as HTMLElement | null;
-  const thinking = active?.closest(".model-picker-thinking-options");
-  if (thinking && ["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) {
-    const items = [...thinking.querySelectorAll<HTMLElement>(OPTION_SELECTOR)];
-    const current = items.indexOf(active!);
-    const next = event.key === "Home" ? 0 : event.key === "End" ? items.length - 1
-      : event.key === "ArrowRight" ? (current + 1) % items.length : (current - 1 + items.length) % items.length;
-    event.preventDefault();
-    items[next]?.focus();
-    return;
-  }
   if (!["ArrowDown", "ArrowUp"].includes(event.key) && !(active !== search && ["Home", "End"].includes(event.key))) return;
   const items = [...(list?.querySelectorAll<HTMLElement>(`${OPTION_SELECTOR}:not(:disabled)`) ?? [])];
-  if (thinking) {
-    if (event.key === "ArrowUp") {
-      event.preventDefault();
-      event.stopPropagation();
-      (items.at(-1) ?? search)?.focus();
-      items.at(-1)?.scrollIntoView?.({ block: "nearest" });
-    }
-    return;
-  }
   if (!items.length) return;
   event.preventDefault();
   event.stopPropagation();
   const current = items.indexOf(active!);
   if (event.key === "Home") items[0]?.focus();
   else if (event.key === "End") items[items.length - 1]?.focus();
-  else if (event.key === "ArrowDown") {
-    if (current === items.length - 1) {
-      const thinkingGroup = list?.parentElement?.querySelector<HTMLElement>(".model-picker-thinking-options");
-      const targetThinking = thinkingGroup?.querySelector<HTMLElement>('[aria-checked="true"]')
-        ?? thinkingGroup?.querySelector<HTMLElement>(OPTION_SELECTOR);
-      if (targetThinking) { targetThinking.focus(); return; }
-    }
-    items[current < 0 ? 0 : Math.min(current + 1, items.length - 1)]?.focus();
-  }
+  else if (event.key === "ArrowDown") items[current < 0 ? 0 : Math.min(current + 1, items.length - 1)]?.focus();
   else if (current <= 0) search?.focus();
   else items[current - 1]?.focus();
   items.find((item) => item === document.activeElement)?.scrollIntoView?.({ block: "nearest" });
 }
 
-function modelOptionTitle(provider: string, model: ModelChoice): string {
-  return [provider, model.model, model.displayName !== model.model ? model.displayName : undefined].filter(Boolean).join(" · ");
+/** 行的第二层：能力徽标在左，与显示名不同的模型 ID 在右；两者都没有时不渲染。 */
+function ModelOptionMeta({ model, name }: { model: ModelChoice; name: string }): React.JSX.Element | null {
+  const capabilities = modelChoiceCapabilities(model);
+  const showId = model.model !== name;
+  const hasBadges = capabilities.vision || capabilities.tools || capabilities.reasoning || capabilities.contextWindow !== undefined;
+  if (!showId && !hasBadges) return null;
+  return (
+    <span className="model-picker-option-meta">
+      <ModelCapabilityBadges capabilities={capabilities} />
+      {showId ? <code className="model-picker-option-id">{model.model}</code> : null}
+    </span>
+  );
 }
 
-function ModelFamilyMark({ model }: { model: string }): React.JSX.Element {
-  const iconId = modelFamilyIconId(model);
-  return <span aria-hidden="true" className="model-picker-option-brand">{iconId ? <ProviderBrandIcon className="provider-logo" iconId={iconId} /> : null}</span>;
+function toggled(set: ReadonlySet<string>, key: string): ReadonlySet<string> {
+  const next = new Set(set);
+  if (!next.delete(key)) next.add(key);
+  return next;
+}
+
+/** 名称悬停：服务商、模型 ID 与不同于 ID 的显示名；能力由徽标各自说明。 */
+function modelOptionTitle(provider: string, model: ModelChoice): string {
+  return [provider, model.model, model.displayName !== model.model ? model.displayName : undefined].filter(Boolean).join(" · ");
 }
 
 function groupModels(models: ModelChoice[]): ModelGroup[] {
@@ -350,10 +329,9 @@ function groupModels(models: ModelChoice[]): ModelGroup[] {
       key,
       label: catalog?.label ?? providerTypeLabel(model.providerType) ?? model.provider,
       providerAlias: model.provider,
-      iconId: resolveProviderIconId(undefined, catalog?.id),
+      iconId: resolveProviderIconId(undefined, catalog?.id, model.provider),
       iconTone: catalog?.iconTone ?? model.providerType,
       host: hostLabel(model.baseUrl ?? catalog?.baseUrl),
-      mixedFamilies: false,
       models: []
     };
     group.models.push(model);
@@ -362,8 +340,7 @@ function groupModels(models: ModelChoice[]): ModelGroup[] {
   return [...groups.values()].map((group) => {
     const families = new Set(group.models.map((model) => modelFamilyIconId(model.model)));
     const [onlyFamily] = families;
-    if (families.size > 1) return { ...group, mixedFamilies: true };
-    return group.iconId === undefined && onlyFamily ? { ...group, iconId: onlyFamily } : group;
+    return group.iconId === undefined && families.size === 1 && onlyFamily ? { ...group, iconId: onlyFamily } : group;
   });
 }
 

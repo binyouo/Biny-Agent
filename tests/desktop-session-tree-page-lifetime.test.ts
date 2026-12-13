@@ -73,7 +73,7 @@ async function appModule() {
     }
   }
   const actual = new Set(["react", "./app/desktopState.js", "./app/desktopApi.js", "./app/sessionTreePageLifetime.js", "./app/useSessionRootPages.js", "./app/useDesktopEventBridge.js", "../../../runtime/agentEvents.js",
-    "./components/composer/composerDraft.js", "./chatModel.js", "./skillActivity.js", "./threadBrief/context.js"]);
+    "./components/chat/messageReactionsContext.js", "./components/composer/composerDraft.js", "./chatModel.js", "./skillActivity.js", "./threadBrief/context.js"]);
   const implementations: Record<string, string> = {
     ChatResponseContext: "createContext(undefined)", RenderingPreviewContext: "createContext(undefined)", SubagentNavigationContext: "createContext(undefined)",
     AppearanceProvider: "({children}) => children",
@@ -92,6 +92,7 @@ async function appModule() {
     useWorkspaceInspector: "() => ({})",
     useSessionTimeline: "(document) => { window.__sessionDocument = document; return []; }",
     collectSessionChanges: "() => []",
+    usePersonalOverview: "() => ({ refresh: noop, act: noop })",
     createInspectorSessionProjector: "() => () => ({ changes: [], tools: [], loadedSkills: [] })",
     DEFAULT_FILE_PANEL_WIDTH: "320", DEFAULT_SIDEBAR_WIDTH: "240"
   };
@@ -134,7 +135,10 @@ async function fixture(context: TestContext, realSidebar = false, deferBootstrap
   const snapshots: Array<ReturnType<typeof deferred<DesktopWorkspaceSnapshot>>> = [];
   const mutations: Array<ReturnType<typeof deferred<DesktopWorkspaceSnapshot>>> = [];
   const bootstraps: Array<ReturnType<typeof deferred<DesktopBootstrap>>> = [];
-  let subscriber: ((envelope: DesktopAgentEventEnvelope) => void) | undefined;
+  const subscribers = new Set<(envelope: DesktopAgentEventEnvelope) => void>();
+  const publish = (envelope: DesktopAgentEventEnvelope): void => {
+    for (const listener of subscribers) listener(envelope);
+  };
   Object.assign(dom.window, { requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(() => callback(0), 16), cancelAnimationFrame: clearTimeout, __realSidebar: realSidebar, biny: {
     bootstrap: async () => deferBootstrap ? await initialBootstrap.promise : bootstrap(),
     refreshProject() { const value = deferred<DesktopWorkspaceSnapshot>(); snapshots.push(value); return value.promise; },
@@ -157,7 +161,7 @@ async function fixture(context: TestContext, realSidebar = false, deferBootstrap
     sendPrompt: async (projectId: string, sessionId: string) => { sends.push(`${projectId}:${sessionId}`); throw new Error("unexpected send"); },
     recipeSuggestions: async () => [],
     skillCatalog: async () => ({ skills: [], warnings: [] }), skillSettings: async () => ({ activations: [] }), toolCatalog: async () => [],
-    onAgentEvent(listener: typeof subscriber) { subscriber = listener; return () => { subscriber = undefined; }; },
+    onAgentEvent(listener: (envelope: DesktopAgentEventEnvelope) => void) { subscribers.add(listener); return () => { subscribers.delete(listener); }; },
     onReferenceOpen: () => () => {}, onSessionHandoff: () => () => {}, onMenuAction: () => () => {}, onSettingsCloseRequest: () => () => {}, onBrowserOpenRequest: () => () => {}
   } });
   const root = createRoot(dom.window.document.getElementById("root")!);
@@ -191,7 +195,7 @@ async function fixture(context: TestContext, realSidebar = false, deferBootstrap
     search: () => (dom.window as unknown as { __search: { onProject(projectId: string): void } }).__search,
     buttons: () => Array.from(dom.window.document.querySelectorAll("button")),
     click: async (button: HTMLButtonElement) => { await act(async () => button.click()); },
-    send: async (envelope: DesktopAgentEventEnvelope) => { await act(async () => { subscriber!(envelope); context.mock.timers.tick(16); }); } };
+    send: async (envelope: DesktopAgentEventEnvelope) => { await act(async () => { publish(envelope); context.mock.timers.tick(16); }); } };
 }
 
 test("terminal catalog reconciliation retains loaded descendants and publishes durable selected history", async (context) => {

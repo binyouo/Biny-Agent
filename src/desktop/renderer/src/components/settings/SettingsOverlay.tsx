@@ -66,6 +66,8 @@ interface SettingsOverlayProps {
   onOpenSession?(projectId: string, sessionId: string): void;
   /** 个人助手工作区对应的项目；定时任务新建时默认放进个人助手主对话。 */
   personalProjectId?: string;
+  /** 设置里新建或切回主对话后，App 更新侧栏顶部入口指向的会话。 */
+  onPersonalMainChanged?(main: { projectId: string; sessionId: string }): void;
   onTestModelConfiguration(configuration: DesktopModelConfigurationInput): Promise<DesktopModelConnectionTestResult>;
   onFetchModelCatalog(providerAlias: string): Promise<DesktopModelCatalogResult>;
   onReadModelApiKey(providerAlias: string): Promise<string | undefined>;
@@ -209,6 +211,7 @@ function SettingsOverlayContent({
   onOpenProject,
   onOpenSession,
   personalProjectId,
+  onPersonalMainChanged,
   onCapabilitiesChanged,
   onTestModelConfiguration,
   onFetchModelCatalog,
@@ -473,7 +476,7 @@ function SettingsOverlayContent({
           {activeTab === "Computer Use" ? <SettingsComputerUse active={open} /> : null}
           {activeTab === "Appshots" ? <SettingsAppshots /> : null}
           {activeTab === "隐私脱敏" ? <SettingsPrivacy /> : null}
-          {activeTab === "个人助手" ? <SettingsPersonal personalProjectId={personalProjectId} onOpenSession={onOpenSession} /> : null}
+          {activeTab === "个人助手" ? <SettingsPersonal personalProjectId={personalProjectId} onOpenSession={onOpenSession} onMainChanged={onPersonalMainChanged} /> : null}
           {activeTab === "定时任务" ? <SettingsAutomations active={open} projects={projects} personalProjectId={personalProjectId} onOpenSession={onOpenSession} onNotify={(nextMessage) => notifyForTab("定时任务", nextMessage)} /> : null}
           {activeTab === "网络搜索" ? <SettingsWebSearch
             onOpenBrowser={onOpenBrowser}
@@ -548,7 +551,7 @@ function SettingsNavigation({ activeTab, open, targetTab, onSelectTab, onSearchR
   };
   return <>
     <div className="settings-search">
-      <Icon name="search" size={15} />
+      <Icon name="search" size={16} />
       <input className="settings-field" aria-label="搜索设置" placeholder="搜索设置" ref={searchRef} type="search" value={search}
         onChange={(event) => { setSearch(event.target.value); setSelectedIndex(0); }}
         onKeyDown={(event) => {
@@ -566,7 +569,7 @@ function SettingsNavigation({ activeTab, open, targetTab, onSelectTab, onSearchR
             if (picked) { event.preventDefault(); void selectSearchResult(picked.value); }
           }
         }} />
-      {search ? <button aria-label="清除设置搜索" onClick={() => { setSearch(""); setSelectedIndex(0); searchRef.current?.focus(); }} type="button"><Icon name="close" size={13} /></button> : null}
+      {search ? <button aria-label="清除设置搜索" onClick={() => { setSearch(""); setSelectedIndex(0); searchRef.current?.focus(); }} type="button"><Icon name="close" size={14} /></button> : null}
     </div>
     {searchQuery ? <nav aria-label="设置搜索结果" className="settings-search-results">
       <p className="settings-search-count" role="status">{searchResults.length ? `${searchResults.length} 个相关页面` : "没有找到相关设置"}</p>

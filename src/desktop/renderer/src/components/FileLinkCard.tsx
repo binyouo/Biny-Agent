@@ -15,7 +15,7 @@ export function FileLinkCard({ path, description, onPreviewFile }: { path: strin
         <span className="markdown-file-link-title"><span className="markdown-file-link-name">{name}</span>{location ? <span className="biny-output-location">{location}</span> : null}</span>
         {description || dir ? <span className="markdown-file-link-dir">{description ?? dir}</span> : null}
       </span>
-      <span className="markdown-file-link-open"><Icon name="arrow-up-right" size={13} /></span>
+      <span className="markdown-file-link-open"><Icon name="arrow-up-right" size={14} /></span>
     </button>
   );
 }

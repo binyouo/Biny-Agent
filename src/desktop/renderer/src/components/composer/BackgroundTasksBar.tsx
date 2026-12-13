@@ -266,7 +266,7 @@ function BackgroundTaskRow({
             {active ? <Icon className="biny-bg-task-spinner" name="loader" size={14} />
               : process.state === "exited" ? <Icon name="circle-check" size={14} />
                 : process.state === "failed" ? <Icon name="circle-close" size={14} />
-                  : <Icon name="stop" size={11} />}
+                  : <Icon name="stop" size={12} />}
           </span>
           <span className="biny-bg-task-copy">
             <span className="biny-bg-task-title" title={title}>{title}</span>
@@ -287,7 +287,7 @@ function BackgroundTaskRow({
               title={process.url}
               type="button"
             >
-              <Icon name="external" size={13} />
+              <Icon name="external" size={14} />
             </button>
           ) : null}
           {active ? (
@@ -310,7 +310,7 @@ function BackgroundTaskRow({
             title={expanded ? "收起日志" : "查看日志"}
             type="button"
           >
-            <Icon name="chevron" size={13} />
+            <Icon name="chevron" size={14} />
           </button>
         </div>
       </div>

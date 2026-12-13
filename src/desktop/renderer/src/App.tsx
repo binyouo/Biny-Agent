@@ -6,7 +6,7 @@ import { useThreadBrief } from "./threadBrief/context.js";
 import { hasSubmittedUserMessage } from "./chatModel.js";
 import { skillActivities } from "./skillActivity.js";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
-import type { AgentCapabilitySelection } from "../../../agent/capabilitySelection.js";
+import type { AgentCapabilitySelection, SessionToolSelection } from "../../../agent/capabilitySelection.js";
 import type { ContextBudgetStatus } from "../../../agent/context/types.js";
 import type { PermissionResult } from "../../../permission/PermissionManager.js";
 import { defaultChatPersonalizationOverride, formatPersonalizationState, memoryPolicyPatch, mergeChatPersonalizationOverride,
@@ -90,6 +90,10 @@ import { sessionGoalSlashFeedback } from "./components/workspace/sessionGoalCont
 import { parseBinyDeepLink, setDeepLinkHandler } from "./deepLinks.js";
 import { QuickChatApp } from "./quickchat/QuickChatApp.js";
 import { desktopWorktreeView } from "./worktreePresentation.js";
+import { PersonalRoutinesPage, PersonalRunningButton, PersonalTodayPage, PersonalViewSwitch, type PersonalView } from "./components/personal/PersonalPages.js";
+import { usePersonalOverview } from "./components/personal/usePersonalOverview.js";
+import { ReactionsContext, useMessageReactions } from "./components/chat/messageReactionsContext.js";
+import { personalDayContent } from "./components/personal/personalText.js";
 
 interface RenameTarget {
   kind: "project" | "session";
@@ -117,6 +121,8 @@ export function App({ settingsEnabled = true }: { settingsEnabled?: boolean }): 
 function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JSX.Element {
   const [version, setVersion] = useState("0.1.0");
   const [personalWorkspacePath, setPersonalWorkspacePath] = useState<string>();
+  /** 当前主对话：它可以在任意项目里，侧栏顶部入口和个人助手视图据此判断。 */
+  const [personalMain, setPersonalMain] = useState<{ projectId: string; sessionId: string }>();
   const [projects, setProjects] = useState<DesktopProject[]>([]);
   const [sidebarSessions, setSidebarSessions] = useState<DesktopSessionSummary[]>([]);
   const [workspace, setWorkspace] = useState<DesktopWorkspaceSnapshot>();
@@ -124,11 +130,12 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   const { states: sessionRootPages, adopt: adoptSessionRootPage, reset: resetSessionRootPages, invalidate: invalidateSessionRootPage, load: loadProjectSessions, loadedIds: loadedRootIds } = useSessionRootPages(sessionTreePages, sidebarSessions, setSidebarSessions);
   useEffect(() => () => sessionTreePages.replaceAll(), [sessionTreePages]);
   const [composerCatalog, setComposerCatalog] = useState<{
-    projectId: string; skills: DesktopSkillCatalogEntry[]; tools: DesktopToolCatalogEntry[]; warnings: string[];
+    projectId: string; skills: DesktopSkillCatalogEntry[]; tools: DesktopToolCatalogEntry[];
   }>();
-  const { skills: composerSkills, tools: composerTools, warnings: composerSkillWarnings } = useMemo(() => (
+  // 已加载目录也属于原工作区；切换后的首帧不能把旧选项交给新 Composer。
+  const { skills: composerSkills, tools: composerTools } = useMemo(() => (
     composerCatalog?.projectId === workspace?.project.id && composerCatalog
-      ? composerCatalog : { skills: [], tools: [], warnings: [] }
+      ? composerCatalog : { skills: [], tools: [] }
   ), [composerCatalog, workspace?.project.id]);
   const skillDescriptions = useMemo(() => new Map(composerSkills.map((skill) => [skill.name, skill.description])), [composerSkills]);
   const skillLabels = useMemo(() => {
@@ -147,6 +154,9 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   const [selectedSessionId, setSelectedSessionId] = useState<string>();
   const [lastFastMode, setLastFastMode] = useState(readLastFastMode);
   const [fastModeOverride, setFastModeOverride] = useState<{ sessionId?: string; value: boolean }>();
+  /** 尚未写回目录的工具选择，按输入框归属（项目:会话或项目:draft）区分。 */
+  const [toolSelectionOverride, setToolSelectionOverride] = useState<{ key: string; value: SessionToolSelection }>();
+  const toolSelectionWrites = useRef<Promise<void>>(Promise.resolve());
   const [loading, setLoading] = useState(true);
   const [starting, setStarting] = useState(true);
   const [filePanelWidth, setFilePanelWidth] = useState(DEFAULT_FILE_PANEL_WIDTH);
@@ -299,6 +309,9 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     : workspace?.project;
   const composerKey = `${composerProject?.id ?? "none"}:${selectedSessionId ?? "draft"}`;
   const activeDraft = ComposerDraftState.forKey(composerDrafts, composerKey);
+  const composerToolSelection = toolSelectionOverride?.key === composerKey ? toolSelectionOverride.value : selectedSession?.toolSelection;
+  const latestSessionsRef = useRef(workspace?.sessions);
+  useLayoutEffect(() => { latestSessionsRef.current = workspace?.sessions; });
   const draftMemoryOverride = useSyncExternalStore(activeDraft.subscribe, activeDraft.getMemoryOverride, activeDraft.getMemoryOverride);
   useLayoutEffect(() => {
     branchProjectRef.current = composerProject?.id;
@@ -318,7 +331,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       .then(([catalog, settings]) => {
         if (!active) return;
         const enabledById = new Map(settings.activations.map(activation => [activation.id, activation.enabled]));
-        setComposerCatalog(current => ({ projectId, warnings: catalog.warnings,
+        setComposerCatalog(current => ({ projectId,
           skills: catalog.skills.filter(skill => enabledById.get(skill.id) !== false),
           tools: current?.projectId === projectId ? current.tools : [] }));
       }).catch(error => { if (active) setWarning(`无法加载技能补全：${errorMessage(error)}`); });
@@ -332,8 +345,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     void window.biny.toolCatalog(projectId).then(tools => {
       if (!active) return;
       setComposerCatalog(current => ({ projectId, tools,
-        skills: current?.projectId === projectId ? current.skills : [],
-        warnings: current?.projectId === projectId ? current.warnings : [] }));
+        skills: current?.projectId === projectId ? current.skills : [] }));
     }).catch(error => { if (active) setWarning(`无法加载工具目录：${errorMessage(error)}`); });
     return () => { active = false; };
   }, [composerCatalogNonce.tools, workspace?.project.id, composerResourceRevision]);
@@ -499,6 +511,33 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   const reportRuntimeError = useCallback((error: unknown): void => {
     setWarning(errorMessage(error));
   }, []);
+
+  const loadEarlierHistory = useCallback(async (targetId?: string): Promise<boolean> => {
+    const source = documentRef.current;
+    if (!source?.earlierCursor) return false;
+    const { projectId, id } = source.session;
+    const navigation = loadRequestRef.current;
+    const pages: DesktopSessionDocument["events"][] = [];
+    let cursor: string | undefined = source.earlierCursor;
+    try {
+      while (cursor) {
+        const page = await window.biny.readEarlierHistory(projectId, id, cursor);
+        if (navigation !== loadRequestRef.current || source.earlierCursor !== documentRef.current?.earlierCursor) return false;
+        pages.push(page.events);
+        cursor = page.earlierCursor;
+        if (!targetId || page.events.some(event => event.type === "user_message" && event.messageId === targetId)) break;
+        if (!cursor) throw new Error("未在当前会话找到原消息。");
+      }
+      const prefix = pages.reverse().flat();
+      setDocument(current => current?.session.projectId === projectId && current.session.id === id && current.earlierCursor === source.earlierCursor
+        ? { ...current, events: [...prefix, ...current.events], earlierCursor: cursor }
+        : current);
+      return true;
+    } catch (error) {
+      if (navigation === loadRequestRef.current) reportRuntimeError(error);
+      return false;
+    }
+  }, [reportRuntimeError]);
 
   const loadSessionChildren = useCallback(async (
     projectId: string,
@@ -721,6 +760,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       if (!active) return;
       setVersion(bootstrap.version);
       setPersonalWorkspacePath(bootstrap.personalWorkspacePath);
+      setPersonalMain(bootstrap.personalMain);
       setQuickChatSettings(bootstrap.quickChatSettings);
       setProjects(bootstrap.projects);
       sessionTreePages.replaceAll(bootstrap.sidebarSessions, bootstrap.projects.map(project => project.id));
@@ -1062,6 +1102,27 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     }
   }, [mergeSessionMetadata, selectedSession, sessionTreePages]);
 
+  /** 按调用顺序串行写回；工具选择不做修订号校验，后写覆盖先写。 */
+  const persistToolSelection = useCallback((projectId: string, sessionId: string, value: SessionToolSelection): Promise<void> => {
+    const write = toolSelectionWrites.current.then(async () => {
+      const revision = latestSessionsRef.current?.find((session) => session.id === sessionId)?.metadataRevision;
+      const receipt = await window.biny.setSessionToolSelection(projectId, sessionId, value);
+      mergeSessionMetadata(receipt, revision);
+    });
+    toolSelectionWrites.current = write.catch(() => undefined);
+    return write;
+  }, [mergeSessionMetadata]);
+
+  const changeToolSelection = useCallback((value: SessionToolSelection): void => {
+    const pending = { key: composerKey, value };
+    setToolSelectionOverride(pending);
+    if (!selectedSession) return;
+    const ownsProject = sessionTreePages.captureCatalogProject(selectedSession.projectId);
+    void persistToolSelection(selectedSession.projectId, selectedSession.id, value)
+      .catch((error: unknown) => { if (ownsProject()) setWarning(`工具选择未能保存：${errorMessage(error)}`); })
+      .finally(() => setToolSelectionOverride((current) => current === pending ? undefined : current));
+  }, [composerKey, persistToolSelection, selectedSession, sessionTreePages]);
+
   const toggleSessionPinned = useCallback(async (session: DesktopSessionSummary, pinned = !session.pinned): Promise<void> => {
     const ownsProject = sessionTreePages.captureCatalogProject(session.projectId);
     try {
@@ -1152,6 +1213,11 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
         await adoptWorkspace(snapshot, snapshot.selectedSessionId);
         return;
       }
+      if (action === "set-main") {
+        setPersonalMain(await window.biny.personalSetMain(session.projectId, session.id));
+        setToast("已设为主对话，之前的主对话在设置的「个人助手」里");
+        return;
+      }
       if (action === "delete") await deleteSidebarSessions([session]);
     } catch (error) {
       setWarning(errorMessage(error));
@@ -1206,6 +1272,8 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     const draftKey = `${projectId}:draft`;
     const sendingDraft = previousSessionId === undefined ? composerDrafts.get(draftKey) : undefined;
     const sentMemory = sendingDraft?.getMemoryOverride();
+    const draftToolSelection = previousSessionId === undefined && toolSelectionOverride?.key === `${projectId}:draft`
+      ? toolSelectionOverride.value : undefined;
     const receipt = await window.biny.sendPrompt(
       projectId,
       switchingDraftProject ? undefined : selectedRef.current,
@@ -1220,6 +1288,15 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       expectedRunId
     );
     if (sentMemory && sendingDraft?.getMemoryOverride() === sentMemory) sendingDraft.update({ memoryOverride: undefined });
+    // 新会话第一条消息之前在草稿里改过的工具选择，随会话创建写回目录。
+    if (draftToolSelection) {
+      const pending = { key: `${projectId}:${receipt.sessionId}`, value: draftToolSelection };
+      setToolSelectionOverride(pending);
+      void persistToolSelection(projectId, receipt.sessionId, draftToolSelection)
+        .catch((error: unknown) => setWarning(`工具选择未能保存：${errorMessage(error)}`))
+        .finally(() => setToolSelectionOverride((current) => current === pending ? undefined : current));
+    }
+    // 新输入已被 Runtime 接收，旧断点不再是当前会话可继续的任务。
     setDocument((current) => current?.session.id === receipt.sessionId && current.recovery
       ? { ...current, recovery: undefined }
       : current);
@@ -1255,7 +1332,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       setDocument({ session: summary, events: [], liveEvents: [] });
     }
     return receipt;
-  }, [composerDrafts, document, draftProjectId, openSession, workspace?.sessions]);
+  }, [composerDrafts, document, draftProjectId, openSession, persistToolSelection, toolSelectionOverride, workspace?.sessions]);
 
   const retryRuntime = useCallback(async (): Promise<void> => {
     const projectId = projectRef.current;
@@ -1403,6 +1480,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     attachments: DesktopAttachment[],
     sessionId: string,
     userMessageIndex: number,
+    userMessageId?: string,
     idempotencyKey?: string
   ): Promise<void> => {
     const projectId = projectRef.current;
@@ -1412,6 +1490,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     const isCurrentScope = (): boolean => loadRequestRef.current === navigationRequest
       && projectRef.current === projectId && selectedRef.current === sessionId;
     const previousDocument = documentRef.current;
+    if (previousDocument?.earlierCursor && !userMessageId) throw new Error("这条历史消息缺少版本 ID，无法在原会话中编辑。");
     const edit = window.biny.editPrompt;
     if (typeof edit !== "function") throw new Error(desktopApiVersionMismatchMessage);
     if (previousDocument?.session.id === sessionId) {
@@ -1422,7 +1501,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     }
     let receipt: Awaited<ReturnType<typeof edit>>;
     try {
-      receipt = await edit(projectId, sessionId, userMessageIndex, input, attachments, idempotencyKey);
+      receipt = await edit(projectId, sessionId, userMessageId ?? userMessageIndex, input, attachments, idempotencyKey);
     } catch (error) {
       if (isCurrentScope()) {
         if (previousDocument) setDocument(previousDocument);
@@ -1439,10 +1518,10 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     const prefixEvents = previousDocument?.session.id === sessionId
       ? eventsBeforeUserMessage(previousDocument.events, userMessageIndex)
       : [];
-    setDocument({ session: summary, events: prefixEvents, liveEvents: [] });
+    setDocument({ session: summary, events: prefixEvents, liveEvents: [], earlierCursor: previousDocument?.earlierCursor });
   }, [refreshRuntimeFailure, workspace?.sessions]);
 
-  const [editingMessage, setEditingMessage] = useState<{ turnId: string; userMessageIndex: number; value: string; nonce: number; attachments: NonNullable<TimelineTurn["userAttachments"]> }>();
+  const [editingMessage, setEditingMessage] = useState<{ turnId: string; userMessageIndex: number; userMessageId?: string; value: string; nonce: number; attachments: NonNullable<TimelineTurn["userAttachments"]> }>();
   const editUserMessage = useCallback(async (input: string, userMessageIndex: number, idempotencyKey?: string): Promise<void> => {
     const sessionId = selectedRef.current;
     if (!sessionId) {
@@ -1450,7 +1529,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     }
     const current = editingMessage;
     const attachments = current?.userMessageIndex === userMessageIndex ? current.attachments : [];
-    await editPrompt(input, attachments.map((attachment) => ({ ...attachment, size: attachment.size ?? 0 })), sessionId, userMessageIndex, idempotencyKey);
+    await editPrompt(input, attachments.map((attachment) => ({ ...attachment, size: attachment.size ?? 0 })), sessionId, userMessageIndex, current?.userMessageId, idempotencyKey);
   }, [editPrompt, editingMessage]);
 
   const [editInFlight, setEditInFlight] = useState<{ turnId: string; user: string; userMessageIndex?: number }>();
@@ -1459,6 +1538,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     setEditingMessage({
       turnId: turn.id,
       userMessageIndex: turn.userMessageIndex,
+      userMessageId: turn.userMessageId,
       value: splitAttachmentReferences(turn.user).text,
       nonce: Date.now(),
       attachments: turn.userAttachments ?? []
@@ -1672,13 +1752,46 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   }, [navigateToSession]);
   const personalProjectId = useMemo(() => projects.find(project => project.path === personalWorkspacePath)?.id, [personalWorkspacePath, projects]);
   const sidebarProjects = useMemo(() => personalProjectId ? projects.filter(project => project.id !== personalProjectId) : projects, [personalProjectId, projects]);
-  const sidebarVisibleSessions = useMemo(() => personalProjectId ? sidebarSessions.filter(session => session.projectId !== personalProjectId) : sidebarSessions, [personalProjectId, sidebarSessions]);
+  // 个人助手的后台会话（例行检查、例行任务、后台运行）不进侧栏，置顶后照常显示。
+  const sidebarVisibleSessions = useMemo(() => sidebarSessions.filter(session => session.projectId !== personalProjectId && (!session.background || session.pinned)),
+    [personalProjectId, sidebarSessions]);
   // 在个人助手里汇总各项目等待授权的会话；会话状态来自侧栏已随运行事件更新的摘要。
-  const personalViewing = personalProjectId !== undefined && workspace?.project.id === personalProjectId;
-  const pendingApprovals = useMemo(() => personalViewing ? pendingApprovalItems(sidebarVisibleSessions, projects) : undefined, [personalViewing, projects, sidebarVisibleSessions]);
+  const isPersonalMain = useCallback((projectId: string | undefined, sessionId: string | undefined): boolean =>
+    personalMain !== undefined && projectId === personalMain.projectId && sessionId === personalMain.sessionId, [personalMain]);
+  // 「个人」工作区里的会话（含过去的主对话）和当前主对话（可能在别的项目里）都按个人助手显示。
+  const personalViewing = (personalProjectId !== undefined && workspace?.project.id === personalProjectId) || isPersonalMain(workspace?.project.id, selectedSessionId);
+  // 后台会话不在侧栏里，它们等你授权时只能从这里进去；正在看的这条会话自己会显示授权卡。
+  const pendingApprovals = useMemo(() => personalViewing
+    ? pendingApprovalItems(sidebarSessions.filter(session => !(session.projectId === workspace?.project.id && session.id === selectedSessionId)), projects)
+    : undefined, [personalViewing, projects, selectedSessionId, sidebarSessions, workspace?.project.id]);
+  // 主对话的标题栏是「对话 / 今日 / 例行任务」；换到别的会话就回到对话。
+  const viewingPersonalMain = isPersonalMain(workspace?.project.id, selectedSessionId);
+  const [personalViewState, setPersonalView] = useState<PersonalView>("chat");
+  const personalView: PersonalView = viewingPersonalMain ? personalViewState : "chat";
+  useEffect(() => { if (!viewingPersonalMain) setPersonalView("chat"); }, [viewingPersonalMain]);
+  const personalOverview = usePersonalOverview(viewingPersonalMain);
+  const personalAttention = useMemo(() => {
+    if (!personalOverview.overview) return false;
+    const today = personalDayContent(personalOverview.overview, "today", new Date());
+    return today.approvals.length + today.failed.length > 0;
+  }, [personalOverview.overview]);
+  const openPersonalSession = useCallback((projectId: string, sessionId: string): void => {
+    setPersonalView("chat");
+    void navigateToSession(projectId, sessionId);
+  }, [navigateToSession]);
+  const personalSwitch = viewingPersonalMain
+    ? <PersonalViewSwitch attention={personalAttention} onView={setPersonalView} view={personalView} />
+    : undefined;
+  const personalPage = personalView === "today"
+    ? <PersonalTodayPage onOpenChat={() => setPersonalView("chat")} onOpenSession={openPersonalSession} state={personalOverview} />
+    : personalView === "routines"
+      ? <PersonalRoutinesPage mainSessionId={personalMain?.sessionId} onCreate={() => { setPersonalView("chat"); draftWidgetPrompt("帮我建一个例行任务：每天 "); }}
+        onOpenChat={() => setPersonalView("chat")} onOpenRules={() => openSettings("个人助手")} onOpenSession={openPersonalSession} state={personalOverview} />
+      : undefined;
   const openPersonal = useCallback(async (): Promise<void> => {
     try {
       const main = await window.biny.personalMain();
+      setPersonalMain(main);
       await navigateToSession(main.projectId, main.sessionId);
     } catch (error) {
       setWarning(errorMessage(error));
@@ -1873,6 +1986,11 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   }, [activeProjectId, selectedSessionId]);
   const externalAgent = workspace?.selectedModel?.provider === "acp" || selectedRuntimeSnapshot?.info.provider === "acp"
     || Boolean(document?.events.some((event) => event.type === "message_metadata" && typeof event.metadata.acpProvider === "string"));
+  // 本地会话可手动回应，只有主对话会由 Host 自动加回执。
+  const messageReactions = useMessageReactions(Boolean(activeProjectId && selectedSessionId && !externalAgent
+    && !writerConflict && !document?.runtimeError && !workspace?.runtimeError), activeProjectId, selectedSessionId,
+    document?.session.id === selectedSessionId && document?.session.projectId === activeProjectId ? document?.events : undefined, reportRuntimeError);
+  // 展示最近请求的完整输入 / 模型完整窗口；压缩预算继续由后端独立控制。
   const contextUsage = useMemo<ContextUsage | undefined>(() => resolveSessionContextUsage({
     sessionId: selectedSessionId,
     document,
@@ -2201,6 +2319,9 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   const composer = (
     <>
     <Composer
+      footerAccessory={viewingPersonalMain
+        ? <PersonalRunningButton onOpenRoutines={() => setPersonalView("routines")} onOpenSession={openPersonalSession} state={personalOverview} />
+        : undefined}
       key={composerKey}
       draftKey={composerKey}
       draftProjectId={composerProject?.id}
@@ -2228,6 +2349,8 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       connections={workspace?.connections}
       fastMode={composerFastMode}
       onChangeFastMode={(fastMode) => { void changeFastMode(fastMode); }}
+      toolSelection={composerToolSelection}
+      onChangeToolSelection={changeToolSelection}
       onSaveAttachment={saveAttachment}
       onPrepare={async () => { if (composerProject && !externalAgent) await window.biny.preparePrompt(composerProject.id); }}
       onSend={sendPromptWithTransition}
@@ -2262,16 +2385,14 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       onReadBackgroundProcessOutput={activeProjectId && selectedSessionId ? readBackgroundProcessOutput : undefined}
       onStopBackgroundProcess={activeProjectId && selectedSessionId ? stopBackgroundProcess : undefined}
       onOpenExternal={openExternalLink}
-      resourceState={selectedRuntimeSnapshot?.resourceReadiness?.state}
       resourceRevision={selectedRuntimeSnapshot?.resourceReadiness?.revision}
-      skillWarnings={composerSkillWarnings}
       runtimeInfo={workspace?.selectedModel ?? selectedRuntimeSnapshot?.info}
     />
     </>
   );
 
   return (
-    <AppearanceProvider snapshot={appearance.snapshot}><ChatResponseContext value={chatResponse}><RenderingPreviewContext value={inspector.previewRendering}><DesktopShell
+    <AppearanceProvider snapshot={appearance.snapshot}><ChatResponseContext value={chatResponse}><RenderingPreviewContext value={inspector.previewRendering}><ReactionsContext value={messageReactions}><DesktopShell
       starting={starting}
       overlays={(
         <>
@@ -2303,6 +2424,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
             onOpenProject={() => { closeSettings(); void openProject(); }}
             onOpenSession={(projectId, sessionId) => { closeSettings(); void navigateToSession(projectId, sessionId); }}
             personalProjectId={personalProjectId}
+            onPersonalMainChanged={setPersonalMain}
             onDeleteMemoryEntry={deleteMemoryEntry}
             onArchiveMemoryEntry={archiveMemoryEntry}
             onLoadArchivedMemory={loadArchivedMemory}
@@ -2419,7 +2541,9 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
           onSettings={settingsEnabled ? openSettings : undefined}
           onToggleSidebar={toggleSidebar}
           onOpenPersonal={() => { void openPersonal(); }}
-          personalActive={personalProjectId !== undefined && (pendingNavigation?.projectId ?? workspace?.project.id) === personalProjectId}
+          personalActive={(personalProjectId !== undefined && (pendingNavigation?.projectId ?? workspace?.project.id) === personalProjectId)
+            || isPersonalMain(pendingNavigation?.projectId ?? workspace?.project.id, pendingNavigation ? pendingNavigation.sessionId : selectedSessionId)}
+          personalMain={personalMain}
           layout={sidebarLayout}
           projects={sidebarProjects}
           selectedSessionId={pendingNavigation ? pendingNavigation.sessionId : selectedSessionId}
@@ -2435,6 +2559,8 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       theme={themePreference}
     >
       <Workspace
+        personalSwitch={personalSwitch}
+        personalPage={personalPage}
         externalAgent={externalAgent}
         pendingApprovals={pendingApprovals}
         onOpenPendingApproval={selectSidebarSession}
@@ -2471,6 +2597,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
         sessionId={selectedSessionId}
         sessionIsolation={sessionSummary?.isolation}
         sessionLimits={document?.limits}
+        onLoadEarlier={document?.earlierCursor ? loadEarlierHistory : undefined}
         sessionTitle={sessionSummary?.title}
         recipeNotices={recipeNotices}
         onDismissRecipe={dismissRecipe}
@@ -2498,7 +2625,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
         {composer}
       </Workspace>
       {appearanceError ? <div className="biny-appearance-error" role="alert">{appearanceError}<button type="button" onClick={() => setAppearanceError(undefined)}>关闭</button></div> : null}
-    </DesktopShell></RenderingPreviewContext></ChatResponseContext></AppearanceProvider>
+    </DesktopShell></ReactionsContext></RenderingPreviewContext></ChatResponseContext></AppearanceProvider>
   );
 }
 

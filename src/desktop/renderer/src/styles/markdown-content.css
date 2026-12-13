@@ -16,7 +16,7 @@
 :is(.biny-chat-scroll, .inspector-result-scroll) .markdown-body li::marker { color: var(--biny-text-secondary); font-weight: 500; }
 :is(.biny-chat-scroll, .inspector-result-scroll) .markdown-body .contains-task-list,
 :is(.biny-chat-scroll, .inspector-result-scroll) .markdown-body .task-list-item { padding-left: 0; list-style: none; }
-:is(.biny-chat-scroll, .inspector-result-scroll) .markdown-body .task-list-item input { margin-right: .55em; accent-color: var(--biny-focus); }
+:is(.biny-chat-scroll, .inspector-result-scroll) .markdown-body .task-list-item input { margin-right: .55em; }
 :is(.biny-chat-scroll, .inspector-result-scroll) .markdown-body blockquote { padding-left: var(--markdown-unit); border-left: 4px solid var(--biny-border); font-style: italic; color: var(--biny-text-secondary); }
 :is(.biny-chat-scroll, .inspector-result-scroll) .markdown-body blockquote > :last-child { margin-bottom: 0; }
 :is(.biny-chat-scroll, .inspector-result-scroll) .markdown-body hr { border: 0; border-top: 1px solid var(--biny-border); }
@@ -69,7 +69,7 @@
   max-height: 16px;
   margin-right: .35em;
   vertical-align: -.15em;
-  border-radius: 3px;
+  border-radius: 4px;
   object-fit: contain;
 }
 .markdown-link-favicon.is-fallback { opacity: .6; }
@@ -103,15 +103,15 @@
 .markdown-action-menu { position: relative; }
 .markdown-action-menu > summary { list-style: none; cursor: pointer; padding: 5px; color: var(--biny-text-secondary); border-radius: 4px; }
 .markdown-action-menu > summary::-webkit-details-marker { display: none; }
-.markdown-action-menu > div { position: absolute; right: 0; top: 100%; z-index: 5; min-width: 120px; padding: 4px; border: 1px solid var(--biny-border); border-radius: 6px; background: var(--biny-surface-elevated); box-shadow: 0 4px 12px var(--biny-shadow-soft); }
-.markdown-action-menu > div button { display: flex; position: static; width: 100%; align-items: center; padding: 8px 12px; gap: 6px; text-align: left; font-size: 13px; opacity: 1; }
+.markdown-action-menu > div { position: absolute; right: 0; top: 100%; z-index: 5; min-width: 120px; padding: 4px; border: 1px solid var(--biny-border); border-radius: 8px; background: var(--biny-surface-elevated); box-shadow: 0 4px 12px var(--biny-shadow-soft); }
+.markdown-action-menu > div button { display: flex; position: static; width: 100%; align-items: center; padding: 8px 12px; gap: 6px; text-align: left; font-size: calc(13px * var(--font-scale, 1)); opacity: 1; }
 .markdown-download { display: inline-flex; align-items: center; justify-content: center; padding: 5px; border: 0; border-radius: 4px; background: transparent; color: var(--biny-text-secondary); cursor: pointer; }
 .markdown-download:disabled { opacity: .5; cursor: wait; }
 .markdown-action-menu summary:hover, .markdown-action-menu button:hover, .markdown-download:hover { background: var(--biny-surface-hover); color: var(--biny-text); }
 .markdown-action-menu summary:focus-visible, .markdown-download:focus-visible, .markdown-table:focus-visible { outline: 1px solid var(--biny-focus); outline-offset: 0px; }
-.markdown-resource-error { color: var(--biny-danger); font-size: 12px; }
+.markdown-resource-error { color: var(--biny-danger); font-size: calc(12px * var(--font-scale, 1)); }
 .markdown-body :is(video, audio) { display: block; max-width: 100%; margin-block: .75em; }
-.markdown-body video { max-height: 60vh; border-radius: 6px; }
+.markdown-body video { max-height: 60vh; border-radius: 8px; }
 @media (prefers-reduced-motion: reduce) { .markdown-code-corner { transition: none; } }
 .markdown-body[data-streaming] .markdown-stream-word { animation: markdown-word-reveal .6s ease-out; }
 @keyframes markdown-word-reveal { from { opacity: 0; } to { opacity: 1; } }

@@ -14,7 +14,7 @@ function relativeUseTime(value?: string): string {
   return `${Math.round(elapsed / 86_400_000)} 天前`;
 }
 function PermissionRow({ name, label, state }: { name: string; label: string; state: ComputerPermissionState }): React.JSX.Element {
-  return <div className="cu-permission" data-permission={name}><span>{label}</span><span className={`cu-permission-state is-${state}`}><span className="cu-sr-only">{permissionLabels[state]}</span><Icon name={state === "granted" ? "circle-check" : state === "denied" ? "close" : "help"} size={17} /></span></div>;
+  return <div className="cu-permission" data-permission={name}><span>{label}</span><span className={`cu-permission-state is-${state}`}><span className="cu-sr-only">{permissionLabels[state]}</span><Icon name={state === "granted" ? "circle-check" : state === "denied" ? "close" : "help"} size={16} /></span></div>;
 }
 function RevokeDialog({ bundle, busy, error, onClose, onConfirm }: { bundle: string; busy: boolean; error: string; onClose(): void; onConfirm(): void }): React.JSX.Element {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -118,7 +118,7 @@ export function SettingsComputerUse({ active = true }: { active?: boolean }): Re
           <SettingsSwitch label="桌面控制" checked={enabled} disabled={unavailable || !status} detail="在后台操作原生 Mac 应用，需要桌面控制组件及 macOS 权限；截图会发送给当前模型。关闭会停止控制。" onChange={value => void perform(async () => { await updateStatus(() => value ? api.enable() : api.control("stop")); await readDiagnostic(); })} />
         </div>
         <div className="cu-section"><h4>桌面控制组件</h4><div className="cu-helper" data-loaded={helperPresent}>
-          <Icon name={helperPresent ? "circle-check" : "help"} size={17} />
+          <Icon name={helperPresent ? "circle-check" : "help"} size={16} />
           <strong className={helperPresent ? "cu-path" : undefined}>{!diagnostic ? "正在检查…" : helperPresent ? diagnostic.workerPath : "未找到"}</strong><span>{helperPresent ? `已安装${diagnostic?.driverVersion ? ` · v${diagnostic.driverVersion}` : ""}` : ""}</span>
         </div></div>
         <div className="cu-section"><h4>权限</h4><div className="cu-permission-grid">

@@ -8,7 +8,7 @@
   --rc-accent-text: #ffffff;
   --rc-danger: #c93b3b;
   --rc-warning-bg: #fff6e0;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "Segoe UI", sans-serif;
+  font-family: var(--font-sans);
   font-size: 14px;
   color: var(--rc-text);
   background: var(--rc-bg);

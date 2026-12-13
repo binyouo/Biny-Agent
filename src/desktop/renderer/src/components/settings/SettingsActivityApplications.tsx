@@ -77,8 +77,8 @@ export function SettingsActivityApplications({ excluded, onChange }: {
       })}
     </ul> : <p className="activity-section-description">尚未排除任何应用。</p>}
     <div className="activity-application-actions">
-      <button className="settings-action settings-secondary-button ghost-button" disabled={saving || excluded.length >= 256} onClick={() => { setQuery(""); setSaveError(undefined); setPickerOpen(true); }} type="button"><Icon name="add" size={13} />添加应用</button>
-      <button aria-label="刷新应用列表" className="settings-action settings-secondary-button ghost-button" disabled={loading || saving} onClick={() => void loadApplications()} type="button"><Icon name="refresh" size={13} />刷新列表</button>
+      <button className="settings-action settings-secondary-button ghost-button" disabled={saving || excluded.length >= 256} onClick={() => { setQuery(""); setSaveError(undefined); setPickerOpen(true); }} type="button"><Icon name="add" size={14} />添加应用</button>
+      <button aria-label="刷新应用列表" className="settings-action settings-secondary-button ghost-button" disabled={loading || saving} onClick={() => void loadApplications()} type="button"><Icon name="refresh" size={14} />刷新列表</button>
     </div>
     {excluded.length >= 256 ? <p className="activity-section-description">最多排除 256 个应用，请先移除已有条目。</p> : null}
     {!pickerOpen ? <>{catalogFeedback}{saveFeedback}</> : null}
