@@ -44,7 +44,6 @@
     "lint": "eslint config/electron.vite.config.ts scripts src tests",
     "check:boundaries": "node scripts/check-boundaries.mjs",
     "check:docs": "node scripts/check-docs.mjs",
-    "check:docs:local": "node scripts/check-docs.mjs --local",
     "check:project": "node --test scripts/project-checks.test.mjs && pnpm check:boundaries && pnpm check:docs",
     "test:models": "node --test scripts/sync-model-metadata.test.mjs",
     "test:runtime-host": "node scripts/run-tests.mjs runtime-host",

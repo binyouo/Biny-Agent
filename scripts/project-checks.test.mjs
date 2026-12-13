@@ -31,34 +31,21 @@ const publicDocs = {
   "CONTRIBUTING.md": "# Contributing\n",
   "docs/README.md": "# Docs\n",
 };
-const localDocs = {
-  ...publicDocs,
-  "docs/specs/features/README.md": "# Contracts\n\n| 子系统 | 唯一契约入口 | 实现说明 |\n| --- | --- | --- |\n| 会话 | [会话](session.md) | [实现](../implementation/session.md) |\n",
-  "docs/specs/features/session.md": "# Session\n\n## Failure handling\n\n[Implementation](../implementation/session.md)\n",
-  "docs/specs/implementation/session.md": "# Implementation\n\n`src/session/store.ts`\n",
-  "src/session/store.ts": "export const stored = true;\n",
-};
-
-test("public documentation checks do not require ignored specs; explicit local checks refuse absent specs", context => {
-  const root = fixture(context, publicDocs);
-  assert.equal(check("check-docs.mjs", root).status, 0);
-  const result = check("check-docs.mjs", root, "--local");
-  assert.notEqual(result.status, 0);
-  assert.match(result.output, /docs\/specs\/features\/README\.md/);
-});
-
-test("valid local contracts resolve reference links, anchors and source paths without inspecting examples", context => {
+test("public documentation resolves links, anchors and source paths without inspecting examples", context => {
   const root = fixture(context, {
-    ...localDocs,
-    "docs/README.md": "# Docs\n\n[Failure][contract]\n\n[contract]: specs/features/session.md#failure-handling\n\n```md\n[example](not-a-file.md)\n`tests/not-a-test.ts`\n```\n",
+    ...publicDocs,
+    "docs/README.md": "# Docs\n\n[Failure][session]\n\n[session]: SESSIONS.md#failure-handling\n\n```md\n[example](not-a-file.md)\n`tests/not-a-test.ts`\n```\n",
+    "docs/SESSIONS.md": "# Session\n\n## Failure handling\n\n`src/session/store.ts`\n",
+    "src/session/store.ts": "export const stored = true;\n",
   });
-  const result = check("check-docs.mjs", root, "--local");
+  const result = check("check-docs.mjs", root);
   assert.equal(result.status, 0, result.output);
 });
 
 for (const [name, content, expected] of [
   ["missing linked file", "[Missing](missing.md)", /missing\.md/],
   ["missing source path", "`src/session/removed.ts`", /removed\.ts/],
+  ["removed local document path", "`docs/specs/retired.md`", /missing path: docs\/specs\/retired\.md/],
   ["missing anchor", "[Missing](../README.md#not-a-heading)", /not-a-heading/],
   ["broken reference link", "[Missing][target]\n\n[target]: missing-reference.md", /missing-reference\.md/],
 ]) {
@@ -69,51 +56,6 @@ for (const [name, content, expected] of [
     assert.match(result.output, expected);
   });
 }
-
-test("a subsystem cannot register two contract owners", context => {
-  const root = fixture(context, {
-    ...localDocs,
-    "docs/specs/features/README.md": localDocs["docs/specs/features/README.md"] + "| 会话 | [其他](other.md) | [实现](../implementation/session.md) |\n",
-    "docs/specs/features/other.md": "# Other\n",
-  });
-  const result = check("check-docs.mjs", root, "--local");
-  assert.notEqual(result.status, 0);
-  assert.match(result.output, /duplicate subsystem.*会话/i);
-});
-
-for (const directory of ["features", "implementation"]) {
-  test(`unregistered ${directory} pages cannot become hidden parallel authorities`, context => {
-    const root = fixture(context, { ...localDocs, [`docs/specs/${directory}/orphan.md`]: "# Orphan\n" });
-    const result = check("check-docs.mjs", root, "--local");
-    assert.notEqual(result.status, 0);
-    assert.match(result.output, /unregistered.*orphan\.md/i);
-  });
-}
-
-test("two subsystem names cannot silently share one contract owner", context => {
-  const root = fixture(context, {
-    ...localDocs,
-    "docs/specs/features/README.md": localDocs["docs/specs/features/README.md"] + "| 运行时 | [同一入口](session.md) | [实现](../implementation/session.md) |\n",
-  });
-  const result = check("check-docs.mjs", root, "--local");
-  assert.notEqual(result.status, 0);
-  assert.match(result.output, /duplicate contract owner.*session\.md/i);
-});
-
-test("each subsystem row has exactly one contract and cannot appoint implementation notes as its owner", context => {
-  for (const [owner, expected] of [
-    ["[会话](session.md) [另一个](session.md)", /exactly one contract owner/],
-    ["[实现](../implementation/session.md)", /invalid contract owner/],
-  ]) {
-    const root = fixture(context, {
-      ...localDocs,
-      "docs/specs/features/README.md": localDocs["docs/specs/features/README.md"].replace("[会话](session.md)", owner),
-    });
-    const result = check("check-docs.mjs", root, "--local");
-    assert.notEqual(result.status, 0);
-    assert.match(result.output, expected);
-  }
-});
 
 test("renderer projections may use pure shared modules and type-only platform declarations", context => {
   const root = fixture(context, {
