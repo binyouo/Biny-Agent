@@ -151,7 +151,7 @@ const allowedCalls = new Set([
   "this.catalogs.get", "this.catalogs.get(providerAlias)?.find", "catalogEntryToModel", "catalogModelAlias", "entries.find", "this.forModel", "registry.createModelSettings", "registry.forModel",
   "provider.createModelSettings", "createModelSettings", "createProxyAwareFetch", "new ProviderRegistry(config, [], undefined, undefined, fetcher, credentials).createModelSettings",
   "options.onRequestMetrics", "randomUUID", "new Date(startedAtMs).toISOString", "Math.max", "Date.now", "String",
-  "response.trim", "text.match", "parse", "operations.push", "text.includes", "events.flatMap", "isRuntimeContext"
+  "response.trim", "text.match", "parse", "operations.push", "text.includes", "usage.push", "isRuntimeContext"
 ]);
 const allowedNew = new Set(["Error", "LocalMemory", "MemoryStorage", "Date", "Set", "Map", "WeakMap", "ModelRegistry", "ProviderRegistry", "ModelRuntime"]);
 const unexpectedCalls = new Set<string>();
