@@ -33,7 +33,9 @@ test("sidebar resize owns listeners across capture loss, replacement and unmount
   const listeners = new Map<string, Set<EventListenerOrEventListenerObject>>();
   const originalAdd = window.addEventListener.bind(window), originalRemove = window.removeEventListener.bind(window);
   window.addEventListener = ((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions) => {
-    if (type.startsWith("pointer")) { const set = listeners.get(type) ?? new Set(); set.add(listener); listeners.set(type, set); }
+    // 侧栏吉祥物的被动指针监听属于常驻视觉效果，只统计拖拽手势自己的监听器。
+    const ambient = typeof options === "object" && options.passive === true;
+    if (type.startsWith("pointer") && !ambient) { const set = listeners.get(type) ?? new Set(); set.add(listener); listeners.set(type, set); }
     originalAdd(type, listener, options);
   }) as typeof window.addEventListener;
   window.removeEventListener = ((type: string, listener: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions) => {
