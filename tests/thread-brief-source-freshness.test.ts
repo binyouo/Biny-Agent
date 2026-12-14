@@ -63,7 +63,7 @@ const calls = new Set([
   "selectedSlots.delete", "selectedSlots.set", "nodes.map", "path.has", "path.add", "byId.get",
   "pathFor", "[...selectedSlots].every", "compatibleSessionSelections", "selectedSlots.values",
   "counts.has", "positions.has", "positions.set", "trail.push", "counts.get", "positions.get",
-  "trail.splice", "cycle.reduce", "Number", "selected.has", "counts.set", "[...nodes].reverse",
+  "trail.splice", "cycle.reduce", "nodes.push", "Number", "selected.has", "counts.set", "[...nodes].reverse",
   "[...nodes].reverse().find", "nodes.at", "choices.some", "byId.has", "roots.push",
   "children.get", "siblings.push", "children.set", "roots.map", "stack.pop", "ends.set",
   "starts.set", "stack.push", "starts.get", "ends.get", "ancestorOf", "selected.add"
