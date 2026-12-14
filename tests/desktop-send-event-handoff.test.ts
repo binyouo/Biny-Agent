@@ -47,6 +47,7 @@ async function fixture(t: TestContext) {
   const unknown: string[] = [];
   const sendGate = deferred<DesktopRunReceipt>();
   const sends: unknown[][] = [];
+  const agentListeners = new Set<(event: DesktopAgentEventEnvelope) => void>();
   const listeners = new Map<string, (...args: never[]) => void>();
   let timersEnabled = false;
   t.after(async () => {
@@ -134,7 +135,11 @@ async function fixture(t: TestContext) {
     },
     setSidebarWidth: async () => {}, setFilePanelWidth: async () => {}
   };
-  for (const name of ["onAppearanceChanged", "onApplicationImportsChanged", "onAgentEvent", "onSessionHandoff", "onMenuAction",
+  api.onAgentEvent = (listener: (event: DesktopAgentEventEnvelope) => void) => {
+    agentListeners.add(listener);
+    return () => { agentListeners.delete(listener); };
+  };
+  for (const name of ["onAppearanceChanged", "onApplicationImportsChanged", "onSessionHandoff", "onMenuAction",
     "onSettingsCloseRequest", "onBrowserOpenRequest", "onReferenceOpen"]) {
     api[name] = (listener: (...args: never[]) => void) => { listeners.set(name, listener); return () => listeners.delete(name); };
   }
@@ -183,7 +188,7 @@ async function fixture(t: TestContext) {
       await click('[aria-label="发送消息"]');
       assert.equal(sends.length, 1);
     },
-    async event(event: DesktopAgentEventEnvelope) { await React.act(async () => { listeners.get("onAgentEvent")!(event as never); }); },
+    async event(event: DesktopAgentEventEnvelope) { await React.act(async () => { for (const listener of agentListeners) listener(event); }); },
     async receipt() { await React.act(async () => sendGate.resolve({ sessionId: "new-session", runId: "new-run", messageId: sends[0]![6] as string })); },
     body: () => document.querySelector(".biny-chat-body")?.textContent ?? ""
   };
