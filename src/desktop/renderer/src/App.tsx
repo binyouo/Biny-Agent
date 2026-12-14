@@ -2385,6 +2385,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       onReadBackgroundProcessOutput={activeProjectId && selectedSessionId ? readBackgroundProcessOutput : undefined}
       onStopBackgroundProcess={activeProjectId && selectedSessionId ? stopBackgroundProcess : undefined}
       onOpenExternal={openExternalLink}
+      resourceState={selectedRuntimeSnapshot?.resourceReadiness?.state}
       resourceRevision={selectedRuntimeSnapshot?.resourceReadiness?.revision}
       runtimeInfo={workspace?.selectedModel ?? selectedRuntimeSnapshot?.info}
     />

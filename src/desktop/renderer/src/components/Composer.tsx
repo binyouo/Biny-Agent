@@ -74,6 +74,8 @@ interface ComposerProps {
   onReadBackgroundProcessOutput?(processId: string, options?: DesktopBackgroundProcessOutputOptions): Promise<DesktopBackgroundProcessOutputResult>;
   onStopBackgroundProcess?(processId: string): Promise<BackgroundProcessSnapshot>;
   onOpenExternal?(url: string): void;
+  /** 运行时资源就绪状态；降级时在工具与技能入口保留可检查的提示。 */
+  resourceState?: "loading" | "ready" | "degraded";
   resourceRevision?: number;
   sessionWriterConflict: boolean;
   modelSetupRequired: boolean;
@@ -143,6 +145,7 @@ export const Composer = memo(function Composer({
   onReadBackgroundProcessOutput,
   onStopBackgroundProcess,
   onOpenExternal,
+  resourceState,
   resourceRevision,
   sessionWriterConflict,
   modelSetupRequired,
@@ -818,7 +821,7 @@ export const Composer = memo(function Composer({
                   data-composer-menu="capabilities"
                   data-selected={capabilityCount > 0 ? "true" : undefined}
                   disabled={capabilitySwitchDisabled}
-                  label="工具与技能"
+                  label={resourceState === "degraded" ? "工具与技能，部分能力不可用" : "工具与技能"}
                   onClick={() => {
                     // 悬停已展开时点击不收起，只把焦点交给搜索框。
                     setCapabilityFocusOnOpen(true);
@@ -826,6 +829,7 @@ export const Composer = memo(function Composer({
                   }}
                 >
                   <Icon name="sliders" size={16} />
+                  {resourceState === "degraded" ? <span className="capabilities-status-dot" /> : null}
                   {capabilityCount > 0 ? <span className="biny-capabilities-count">{capabilityCount}</span> : null}
                 </ComposerActionButton>
                 <CapabilitiesMenu
