@@ -2471,6 +2471,16 @@
   position: relative;
 }
 
+.capabilities-status-dot {
+  position: absolute;
+  top: 7px;
+  right: 6px;
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--biny-text-tertiary);
+}
+
 .biny-capabilities-count {
   color: var(--biny-text-tertiary);
   font-size: calc(11px * var(--font-scale));
