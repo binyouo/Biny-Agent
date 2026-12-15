@@ -2,22 +2,13 @@ import { OptimizationCallDetail } from "./OptimizationCallDetail.js";
 import type { ToolOptimizationEntry } from "../../../../../session/toolOptimization.js";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { toolOptimizationState } from "./toolOptimizationState.js";
+import { Icon, type IconName } from "../Icon.js";
 
 type MetricIcon = "code" | "zap" | "sparkles" | "layers" | "down" | "input" | "output" | "clock" | "terminal";
 const iconColor: Record<MetricIcon, string> = { code: "emerald", zap: "emerald", sparkles: "cyan", layers: "blue", down: "cyan", input: "violet", output: "fuchsia", clock: "amber", terminal: "blue" };
+const SAVINGS_ICONS: Record<MetricIcon, IconName> = { code: "code", zap: "zap", sparkles: "spark", layers: "layers", down: "trending-down", input: "download", output: "upload", clock: "clock", terminal: "terminal" };
 function SavingsIcon({ name, size = 16 }: { name: MetricIcon; size?: number }): React.JSX.Element {
-  const paths: Record<MetricIcon, ReactNode> = {
-    code: <><path d="m18 16 4-4-4-4M6 8l-4 4 4 4m8-12-4 16" /></>,
-    zap: <path d="m13 2-10 12h8l-1 8L21 10h-8l1-8" />,
-    sparkles: <><path d="m12 3 2.5 7.5L22 13l-7.5 2.5L12 23l-2.5-7.5L2 13l7.5-2.5L12 3ZM5 2v4M3 4h4" /></>,
-    layers: <><path d="m12 3 10 5-10 5L2 8l10-5Zm-10 9 10 5 10-5M2 16l10 5 10-5" /></>,
-    down: <path d="m22 17-8-8-5 5-7-7m14 10h6v-6" />,
-    input: <path d="M12 3v12m-5-5 5 5 5-5M5 17v4h14v-4" />,
-    output: <path d="M12 17V5m-5 5 5-5 5 5M5 17v4h14v-4" />,
-    clock: <><circle cx="12" cy="12" r="10" /><path d="M12 6v6l4 2" /></>,
-    terminal: <><path d="m4 17 6-5-6-5m8 12h8" /></>
-  };
-  return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{paths[name]}</svg>;
+  return <Icon name={SAVINGS_ICONS[name]} size={size} />;
 }
 function SavingsCard({ title, description, icon, children }: { title: string; description?: string; icon?: MetricIcon; children: ReactNode }): React.JSX.Element {
   return <section className="settings-section savings-card"><header><h3>{icon ? <span className="savings-emerald"><SavingsIcon name={icon} size={18} /></span> : null}{title}</h3>{description ? <p>{description}</p> : null}</header><div className="settings-section-body savings-card-content">{children}</div></section>;

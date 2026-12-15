@@ -200,7 +200,7 @@ export function PrivacyComparison({ groups, truncated = false }: { groups: Deskt
           <details className="privacy-unchanged" key={index} open={!anyChanged}>
             <summary>
               <span className="privacy-unchanged-lead">
-                <Icon name="chevron" size={13} />
+                <Icon name="chevron" size={14} />
                 {chunk.groups.length} 段未改动
               </span>
               <span className="privacy-unchanged-size">

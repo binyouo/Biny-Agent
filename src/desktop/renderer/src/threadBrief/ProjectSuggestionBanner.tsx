@@ -11,13 +11,13 @@ export function ProjectSuggestionBanner({ sessionId }: { sessionId?: string }): 
   if (!state || !suggestion) return null;
   return <>
     <section className="biny-project-suggestion-banner" aria-label="项目建议">
-      <Icon name="folder" size={15} />
+      <Icon name="folder" size={16} />
       <div><strong>{suggestion.kind === "link" ? "这段对话像是你已有项目的一部分" : "你有几段对话看起来是同一件事"}</strong><small>{suggestion.reason}</small>{error ? <small role="alert">{error}</small> : null}</div>
       <button type="button" onClick={() => setOpenId(suggestion.id)}>看看草稿</button>
       <button type="button" aria-label="先不处理" disabled={busy} onClick={() => {
         setBusy(true); setError(undefined);
         void state.request({ action: "dismiss", id: suggestion.id }).catch((reason: unknown) => setError(reason instanceof Error ? reason.message : String(reason))).finally(() => setBusy(false));
-      }}><Icon name="close" size={13} /></button>
+      }}><Icon name="close" size={14} /></button>
     </section>
     {openId === suggestion.id ? <ProjectSuggestionDialog key={`${sessionId}:${suggestion.id}`} suggestion={suggestion} state={state} onClose={() => setOpenId(undefined)} /> : null}
   </>;
@@ -49,7 +49,7 @@ function ProjectSuggestionDialog({ suggestion, state, onClose }: { suggestion: B
       {!isLink ? <label>项目名<input value={draft.name} maxLength={120} onChange={(event) => setDraft({ ...draft, name: event.target.value })} /></label> : null}
       <label>Biny 对这件事的理解<textarea value={draft.brief} maxLength={2000} rows={3} disabled={isLink} onChange={(event) => setDraft({ ...draft, brief: event.target.value })} /></label>
       {!isLink ? <label>目前进展<textarea value={draft.focus} maxLength={500} rows={2} onChange={(event) => setDraft({ ...draft, focus: event.target.value })} /></label> : null}
-      <div className="biny-suggestion-threads"><strong>包含的对话（{kept.length}）</strong>{draft.threads.map((thread) => <div key={thread.sessionId} className={dropped.has(thread.sessionId) ? "is-dropped" : ""}><Icon name="message" size={13} /><span>{thread.title}<small>{state.snapshot?.briefs.find((brief) => brief.sessionId === thread.sessionId)?.brief.topic}</small></span><button type="button" onClick={() => setDropped((previous) => { const next = new Set(previous); if (next.has(thread.sessionId)) next.delete(thread.sessionId); else next.add(thread.sessionId); return next; })}><span className="button-state-label"><span aria-hidden={dropped.has(thread.sessionId)}>不是这件事</span><span aria-hidden={!dropped.has(thread.sessionId)}>放回来</span></span></button></div>)}</div>
+      <div className="biny-suggestion-threads"><strong>包含的对话（{kept.length}）</strong>{draft.threads.map((thread) => <div key={thread.sessionId} className={dropped.has(thread.sessionId) ? "is-dropped" : ""}><Icon name="message" size={14} /><span>{thread.title}<small>{state.snapshot?.briefs.find((brief) => brief.sessionId === thread.sessionId)?.brief.topic}</small></span><button type="button" onClick={() => setDropped((previous) => { const next = new Set(previous); if (next.has(thread.sessionId)) next.delete(thread.sessionId); else next.add(thread.sessionId); return next; })}><span className="button-state-label"><span aria-hidden={dropped.has(thread.sessionId)}>不是这件事</span><span aria-hidden={!dropped.has(thread.sessionId)}>放回来</span></span></button></div>)}</div>
       {conclusions.length ? <div><strong>已有结论</strong><ul>{conclusions.slice(0, 12).map((text) => <li key={text}>{text}</li>)}</ul></div> : null}
       <label>保存位置<div className="biny-suggestion-location"><input readOnly value={draft.location ?? ""} placeholder={isLink ? "已有项目目录" : "选择项目保存位置"} />{!isLink ? <button type="button" onClick={() => void run(async () => {
         const next = await state.request({ action: "choose-location", id: draft.id });

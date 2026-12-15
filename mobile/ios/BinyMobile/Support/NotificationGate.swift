@@ -29,7 +29,8 @@ struct NotificationGate {
     /// 运行中列表只在变化时推送，同一轮从不等待变为等待就是一次新的请求。
     static func runningChanges(from previous: [RunningTask], to items: [RunningTask], activeSessionId: String?) -> [Change] {
         let finished = previous.filter { old in
-            old.sessionId != activeSessionId && !items.contains { $0.sessionId == old.sessionId && $0.runId == old.runId }
+            // 隐藏运行由主对话的实际送达事件提醒，静默结果不会有送达事件。
+            old.background != true && old.sessionId != activeSessionId && !items.contains { $0.sessionId == old.sessionId && $0.runId == old.runId }
         }.map(Change.finished)
         let waiting = items.filter { item in
             item.sessionId != activeSessionId && item.waiting

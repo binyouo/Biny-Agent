@@ -6,14 +6,20 @@ enum EngineEvent {
     /// attachmentThumbnails：电脑能为历史附件图片生成缩略图；旧版电脑收到未知请求会断开通道，不支持时不能请求。
     /// screenRtc：电脑能用 WebRTC 发送实时画面与声音。direct：这条连接直连电脑，没有经过中继。
     /// 引擎从中继换到直连时会再发一次 connected，与重连一样需要重新打开会话。
-    case connected(hostName: String?, relayHost: String, link: String, attachmentThumbnails: Bool, screenRtc: Bool, direct: Bool)
+    /// personalPages：电脑提供个人助手的「今日」「例行任务」；旧版电脑收到这些请求会断开通道。
+    case connected(hostName: String?, relayHost: String, link: String, attachmentThumbnails: Bool, screenRtc: Bool, personalPages: Bool, direct: Bool)
     /// 电脑报来的局域网直连地址；按电脑保存，下次连接时交回引擎。nil 表示电脑没有开放直连。
     case lan(JSONValue?)
     case closed(reason: String?)
     case update(view: RemoteView, event: String?)
     case turn(sessionId: String, turn: TimelineTurn)
+    /// 当前会话里一条消息的表情变了；reactions 是这条消息现在的完整列表。
+    case reactions(sessionId: String, messageId: String, reactions: [MessageReaction])
+    /// 「电脑」面板的画面推送（一帧或结束），原样交给 ScreenModel 解析。
     case screen(JSONValue)
     /// 主机推送的整份运行中列表。
+    case personalChanged
+    case personalNotice(projectId: String, sessionId: String, runId: String)
     case running([RunningTask])
 }
 
@@ -97,7 +103,7 @@ final class RemoteEngine: NSObject {
         case "connected":
             onEvent?(.connected(hostName: value["hostName"]?.string, relayHost: value["relayHost"]?.string ?? "", link: value["link"]?.string ?? "",
                                 attachmentThumbnails: value["attachmentThumbnails"]?.bool == true, screenRtc: value["screenRtc"]?.bool == true,
-                                direct: value["route"]?.string == "direct"))
+                                personalPages: value["personalPages"]?.bool == true, direct: value["route"]?.string == "direct"))
         case "lan":
             let candidates = value["candidates"]
             onEvent?(.lan(candidates == .null ? nil : candidates))
@@ -107,6 +113,16 @@ final class RemoteEngine: NSObject {
             if let view = try? value["view"]?.decode(RemoteView.self) { onEvent?(.update(view: view, event: value["event"]?.string)) }
         case "turn":
             if let sessionId = value["sessionId"]?.string, let turn = try? value["turn"]?.decode(TimelineTurn.self) { onEvent?(.turn(sessionId: sessionId, turn: turn)) }
+        case "personal.notice":
+            if let project = value["projectId"]?.string, let session = value["sessionId"]?.string, let run = value["runId"]?.string {
+                onEvent?(.personalNotice(projectId: project, sessionId: session, runId: run))
+            }
+        case "personal.changed": onEvent?(.personalChanged)
+        case "reactions":
+            if let sessionId = value["sessionId"]?.string, let messageId = value["messageId"]?.string,
+               let reactions = try? value["reactions"]?.decode([MessageReaction].self) {
+                onEvent?(.reactions(sessionId: sessionId, messageId: messageId, reactions: reactions))
+            }
         case "screen":
             if let push = value["push"] { onEvent?(.screen(push)) }
         case "running":

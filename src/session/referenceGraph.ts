@@ -38,20 +38,34 @@ export class LocalReferenceGraph {
     return db;
   }
 
-  private async refreshAutomatic(projectId: string): Promise<void> {
-    const messages = await this.service.allMessages(projectId);
+  /** 只刷新本次要读取的自动关系。反链可能来自项目内任意会话，出链只来自当前消息。 */
+  private async refreshAutomatic(projectId: string, uri: string, direction: "in" | "out" | "both", limit: number): Promise<void> {
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error("Invalid graph limit.");
+    const source = await this.service.resolve(uri, projectId);
+    const messages = direction !== "out" ? await this.service.allMessages(projectId)
+      : source.kind === "message" ? await this.service.allMessages(projectId, source.threadId) : [];
     const edges: LocalReferenceLink[] = [];
-    for (const message of messages) for (const match of message.content.matchAll(inlineReference)) {
-      const targetUri = match[1]!;
-      try {
-        await this.service.resolve(targetUri, projectId);
-        edges.push({ sourceUri: message.uri, targetUri, kind: "automatic" });
-      } catch {}
+    const available = new Map([[uri, true]]);
+    for (const message of messages) {
+      if (direction === "out" && message.uri !== uri) continue;
+      for (const match of message.content.matchAll(inlineReference)) {
+        const targetUri = match[1]!;
+        if (targetUri !== uri && (direction === "in" || message.uri !== uri)) continue;
+        if (!available.has(targetUri)) {
+          try {
+            await this.service.resolve(targetUri, projectId);
+            available.set(targetUri, true);
+          } catch { available.set(targetUri, false); }
+        }
+        if (available.get(targetUri)) edges.push({ sourceUri: message.uri, targetUri, kind: "automatic" });
+      }
     }
     const db = this.open();
     db.exec("BEGIN IMMEDIATE");
     try {
-      db.prepare("DELETE FROM ref_links WHERE project_id=? AND kind='automatic'").run(projectId);
+      const field = direction === "in" ? "target_uri=?" : direction === "out" ? "source_uri=?" : "(source_uri=? OR target_uri=?)";
+      db.prepare(`DELETE FROM ref_links WHERE project_id=? AND kind='automatic' AND ${field}`)
+        .run(projectId, uri, ...direction === "both" ? [uri] : []);
       const insert = db.prepare("INSERT OR IGNORE INTO ref_links(project_id,source_uri,target_uri,kind) VALUES(?,?,?,'automatic')");
       for (const edge of edges) insert.run(projectId, edge.sourceUri, edge.targetUri);
       db.exec("COMMIT");
@@ -72,9 +86,6 @@ export class LocalReferenceGraph {
   }
 
   private async links(projectId: string, field: "source_uri" | "target_uri", uri: string, limit: number): Promise<LocalReferenceLink[]> {
-    if (!Number.isInteger(limit) || limit < 1 || limit > 100) throw new Error("Invalid graph limit.");
-    await this.service.resolve(uri, projectId);
-    await this.refreshAutomatic(projectId);
     const rows = this.open().prepare(`SELECT source_uri,target_uri,kind FROM ref_links WHERE project_id=? AND ${field}=? ORDER BY kind,source_uri,target_uri LIMIT ?`)
       .all(projectId, uri, limit + 1) as Array<{ source_uri: string; target_uri: string; kind: "explicit" | "automatic" }>;
     const valid: LocalReferenceLink[] = [];
@@ -87,18 +98,24 @@ export class LocalReferenceGraph {
     return valid.slice(0, limit);
   }
 
-  backlinks(uri: string, projectId: string, limit = 50): Promise<LocalReferenceLink[]> {
+  async backlinks(uri: string, projectId: string, limit = 50): Promise<LocalReferenceLink[]> {
+    await this.refreshAutomatic(projectId, uri, "in", limit);
     return this.links(projectId, "target_uri", uri, limit);
   }
-  outlinks(uri: string, projectId: string, limit = 50): Promise<LocalReferenceLink[]> {
+  async outlinks(uri: string, projectId: string, limit = 50): Promise<LocalReferenceLink[]> {
+    await this.refreshAutomatic(projectId, uri, "out", limit);
     return this.links(projectId, "source_uri", uri, limit);
   }
+  private async bothDirections(uri: string, projectId: string, limit: number): Promise<[LocalReferenceLink[], LocalReferenceLink[]]> {
+    await this.refreshAutomatic(projectId, uri, "both", limit);
+    return Promise.all([this.links(projectId, "target_uri", uri, limit), this.links(projectId, "source_uri", uri, limit)]);
+  }
   async related(uri: string, projectId: string, limit = 50): Promise<string[]> {
-    const [inbound, outbound] = await Promise.all([this.backlinks(uri, projectId, limit), this.outlinks(uri, projectId, limit)]);
+    const [inbound, outbound] = await this.bothDirections(uri, projectId, limit);
     return [...new Set([...inbound.map((edge) => edge.sourceUri), ...outbound.map((edge) => edge.targetUri)])].slice(0, limit);
   }
   async graph(uri: string, projectId: string, limit = 50): Promise<{ nodes: string[]; links: LocalReferenceLink[] }> {
-    const [inbound, outbound] = await Promise.all([this.backlinks(uri, projectId, limit), this.outlinks(uri, projectId, limit)]);
+    const [inbound, outbound] = await this.bothDirections(uri, projectId, limit);
     const links = [...inbound, ...outbound].slice(0, limit);
     return { nodes: [...new Set([uri, ...links.flatMap((edge) => [edge.sourceUri, edge.targetUri])])], links };
   }
@@ -212,8 +229,11 @@ export class LocalReferenceGraph {
     if (kind === "snippet" && scope && !scope.sessionId) return [];
     const table = kind === "snippet" ? "ref_snippets" : "ref_scratch";
     const field = kind === "snippet" ? "quote" : "content";
-    const prefix = kind === "snippet" && scope?.sessionId
-      ? `${localReferenceUri({ kind: "thread", id: scope.sessionId })}/message/` : undefined;
+    let prefix: string | undefined;
+    if (kind === "snippet" && scope?.sessionId) {
+      try { prefix = `${localReferenceUri({ kind: "thread", id: scope.sessionId })}/message/`; }
+      catch { return []; }
+    }
     const filter = prefix === undefined ? "" : " AND substr(source_uri,1,?)=?";
     const rows = this.open().prepare(`SELECT id,${field} AS text FROM ${table} WHERE project_id=?${filter} ORDER BY id LIMIT 1000`)
       .all(...(prefix === undefined ? [projectId] : [projectId, prefix.length, prefix])) as Array<{ id: string; text: string }>;

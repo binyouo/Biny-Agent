@@ -6,6 +6,7 @@ import { globalConfigDir } from "../src/config/paths.js";
 import { readAttachmentBytes } from "../src/attachments/store.js";
 import { TelegramBotApi, TelegramChannelStore, sendTelegramOwnerNotification, shouldTelegramGroupMessageReachAgent, type TelegramMessage } from "../src/channels/telegram.js";
 import { runTelegramBridge, telegramDmCommand } from "../src/cli/commands/telegram.js";
+import { listPersonalNotices } from "../src/runtime/personalNotices.js";
 import type { RuntimeHostClient } from "../src/runtime/host/client.js";
 
 type TelegramTestClient = Pick<RuntimeHostClient,
@@ -37,6 +38,9 @@ await testTelegramRejectsOwnerMessagesInMismatchedPrivateChats();
 await testTelegramBridgeSubmitsAndReplies();
 await testTelegramGroupReplyKeepsAlbumPrivate();
 await testTelegramGroupPatrolFallsBackToPrimaryAndCanNotifyOwnerWithoutTools();
+await testTelegramOwnerMessagesGoIntoPersonalMainConversation();
+await testTelegramProactiveGroupReaction();
+await testTelegramStrangerMessagesAreTriagedIntoMainConversation();
 console.log("telegram tests passed");
 
 async function testTelegramLongPollingAndTokenRedaction(): Promise<void> {
@@ -1300,6 +1304,180 @@ async function testTelegramGroupPatrolFallsBackToPrimaryAndCanNotifyOwnerWithout
   } finally {
     if (previousAgentDir === undefined) delete process.env.BINY_AGENT_DIR;
     else process.env.BINY_AGENT_DIR = previousAgentDir;
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+/** 有个人助手主对话时，主人的私信进主对话；主对话正忙（别的客户端在写）时等一会儿再进，回复照常发回 Telegram。 */
+async function testTelegramOwnerMessagesGoIntoPersonalMainConversation(): Promise<void> {
+  const root = await mkdtemp(path.join(os.tmpdir(), "biny-telegram-main-"));
+  const workspace = path.join(root, "workspace");
+  const previousAgentDir = process.env.BINY_AGENT_DIR;
+  const controller = new AbortController();
+  const sent: Array<{ chat_id: number; text: string }> = [];
+  const submissions: Array<{ sessionId: string | undefined; runId: string }> = [];
+  let released = 0;
+  let workspaceSessions = 0;
+  try {
+    await mkdir(workspace, { recursive: true });
+    process.env.BINY_AGENT_DIR = path.join(root, "agent");
+    const api = new TelegramBotApi("main-token", async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/getMe")) return jsonResponse({ ok: true, result: { id: 5, username: "biny_bot" } });
+      if (url.endsWith("/getUpdates")) return jsonResponse({ ok: true, result: [{ update_id: 21, message: privateMessage(21) }] });
+      if (url.endsWith("/sendMessage")) {
+        sent.push(JSON.parse(String(init?.body)) as { chat_id: number; text: string });
+        controller.abort();
+        return jsonResponse({ ok: true, result: {} });
+      }
+      throw new Error(`unexpected Telegram API URL ${url}`);
+    });
+    const client = {
+      ...noOwnerNotifications(),
+      ensureSession: async () => { workspaceSessions += 1; return { sessionId: "workspace-session", snapshot: {} }; },
+      submitPromptForSession: () => { throw new Error("owner messages should go into the main conversation"); }
+    } as unknown as TelegramTestClient;
+    const mainClient = {
+      ...noOwnerNotifications(),
+      ensureSession: async () => ({ sessionId: "main-chat", snapshot: {} }),
+      submitPromptForSession: (sessionId: string | undefined, _input: string, _attachments: unknown, ids: { runId: string }) => {
+        submissions.push({ sessionId, runId: ids.runId });
+        // 第一次：主对话正在跑你在电脑上发的那一轮。
+        const completion = submissions.length === 1
+          ? Promise.reject(Object.assign(new Error("Session main-chat has an active execution from desktop."), { code: "session_writer_conflict" }))
+          : Promise.resolve({ status: "completed", stopReason: "completed", steps: 1, output: "收到，在主对话里。", runId: ids.runId, durationMs: 1 });
+        return { runId: ids.runId, messageId: "m", completion };
+      }
+    } as unknown as TelegramTestClient;
+    await runTelegramBridge({
+      ownerId: "42", allowedGroupIds: new Set(), api, client, store: new TelegramChannelStore(workspace), signal: controller.signal,
+      ownerConversation: async () => ({ client: mainClient, sessionId: "main-chat", release: async () => { released += 1; } }),
+      ownerRetryMs: 1
+    });
+    assert.deepEqual(submissions.map(item => item.sessionId), ["main-chat", "main-chat"]);
+    assert.equal(submissions[0]?.runId, submissions[1]?.runId, "a retry reuses the same ids, so the message is submitted once");
+    assert.deepEqual(sent, [{ chat_id: 42, text: "收到，在主对话里。" }]);
+    assert.equal(released, 1);
+    assert.equal(workspaceSessions, 0);
+  } finally {
+    if (previousAgentDir === undefined) delete process.env.BINY_AGENT_DIR; else process.env.BINY_AGENT_DIR = previousAgentDir;
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+/** 群里没点名 Biny 的消息：太短的和命令不看；够长的按概率让工具模型挑一个表情，30 秒内同一个群只回一次。 */
+async function testTelegramProactiveGroupReaction(): Promise<void> {
+  const root = await mkdtemp(path.join(os.tmpdir(), "biny-telegram-proactive-"));
+  const workspace = path.join(root, "workspace");
+  const previousAgentDir = process.env.BINY_AGENT_DIR;
+  const controller = new AbortController();
+  const now = new Date("2030-01-02T03:04:05.000Z");
+  const seconds = Math.floor(now.getTime() / 1_000);
+  const reactions: Array<Record<string, unknown>> = [];
+  const asked: Array<{ context: string; capabilities: unknown; route: unknown }> = [];
+  try {
+    await mkdir(workspace, { recursive: true });
+    process.env.BINY_AGENT_DIR = path.join(root, "agent");
+    let polls = 0;
+    const message = (id: number, userId: number, text: string, date = seconds): TelegramMessage => ({ ...groupMessage(-100123, userId, text), message_id: id, date });
+    const api = new TelegramBotApi("proactive-token", async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/getMe")) return jsonResponse({ ok: true, result: { id: 5, username: "biny_bot" } });
+      if (url.endsWith("/getUpdates")) {
+        polls += 1;
+        if (polls > 1) { controller.abort(); return jsonResponse({ ok: true, result: [] }); }
+        return jsonResponse({ ok: true, result: [
+          { update_id: 31, message: message(31, 7, "好") },
+          { update_id: 32, message: message(32, 7, "/start now") },
+          { update_id: 33, message: message(33, 7, "这也太好笑了吧", seconds - 300) },
+          { update_id: 34, message: message(34, 7, "我今天终于跑完了马拉松") },
+          { update_id: 35, message: message(35, 8, "恭喜恭喜，太厉害了") }
+        ] });
+      }
+      if (url.endsWith("/setMessageReaction")) {
+        reactions.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+        return jsonResponse({ ok: true, result: true });
+      }
+      throw new Error(`unexpected Telegram API URL ${url}`);
+    });
+    const client = {
+      ...noOwnerNotifications(),
+      ensureSession: async () => ({ sessionId: "group-session", snapshot: {} }),
+      submitPromptForSession: (_sessionId: string | undefined, _input: string, _attachments: unknown, ids: { runId: string }, context: string, capabilities: unknown, route: unknown) => {
+        asked.push({ context, capabilities, route });
+        return { runId: ids.runId, messageId: "m", completion: Promise.resolve({ status: "completed", stopReason: "completed", steps: 1, output: JSON.stringify({ emoji: "❤️" }), runId: ids.runId, durationMs: 1 }) };
+      }
+    } as unknown as TelegramTestClient;
+    await runTelegramBridge({
+      ownerId: "42", allowedGroupIds: new Set(["-100123"]), api, client, store: new TelegramChannelStore(workspace), signal: controller.signal,
+      now: () => now, random: () => 0.1
+    });
+    assert.equal(asked.length, 1, "short messages, commands, old messages and the cooldown skip the model");
+    assert.deepEqual(asked[0]?.capabilities, { tools: "none", skills: "none" });
+    assert.equal(asked[0]?.route, "tool");
+    assert.match(asked[0]?.context ?? "", /我今天终于跑完了马拉松/u);
+    assert.match(asked[0]?.context ?? "", /🔥 厉害/u);
+    assert.doesNotMatch(asked[0]?.context ?? "", /😏/u, "only emoji Telegram accepts as reactions are offered");
+    assert.deepEqual(reactions, [{ chat_id: -100123, message_id: 34, reaction: [{ type: "emoji", emoji: "❤" }] }]);
+  } finally {
+    if (previousAgentDir === undefined) delete process.env.BINY_AGENT_DIR; else process.env.BINY_AGENT_DIR = previousAgentDir;
+    await rm(root, { recursive: true, force: true });
+  }
+}
+
+/** 别人私信 Biny：不回复；静下来一分钟后分诊，值得说的贴进个人助手主对话。 */
+async function testTelegramStrangerMessagesAreTriagedIntoMainConversation(): Promise<void> {
+  const root = await mkdtemp(path.join(os.tmpdir(), "biny-telegram-triage-"));
+  const workspace = path.join(root, "workspace");
+  const previousAgentDir = process.env.BINY_AGENT_DIR;
+  const controller = new AbortController();
+  const start = new Date("2030-01-02T03:04:05.000Z").getTime();
+  let now = start;
+  const sent: unknown[] = [];
+  const asked: string[] = [];
+  try {
+    await mkdir(workspace, { recursive: true });
+    process.env.BINY_AGENT_DIR = path.join(root, "agent");
+    let polls = 0;
+    const stranger = (id: number, text: string): TelegramMessage => ({
+      message_id: id, date: Math.floor(start / 1_000), from: { id: 77, first_name: "Wang" }, chat: { id: 77, type: "private" }, text
+    });
+    const api = new TelegramBotApi("triage-token", async (input, init) => {
+      const url = String(input);
+      if (url.endsWith("/getMe")) return jsonResponse({ ok: true, result: { id: 5, username: "biny_bot" } });
+      if (url.endsWith("/getUpdates")) {
+        polls += 1;
+        if (polls === 1) return jsonResponse({ ok: true, result: [{ update_id: 51, message: stranger(51, "你好，我是小王") }, { update_id: 52, message: stranger(52, "周五晚上有空一起吃饭吗？") }] });
+        if (polls === 2) { now = start + 30_000; return jsonResponse({ ok: true, result: [] }); }
+        if (polls === 3) { now = start + 120_000; return jsonResponse({ ok: true, result: [] }); }
+        controller.abort();
+        return jsonResponse({ ok: true, result: [] });
+      }
+      if (url.endsWith("/sendMessage")) { sent.push(JSON.parse(String(init?.body))); return jsonResponse({ ok: true, result: {} }); }
+      throw new Error(`unexpected Telegram API URL ${url}`);
+    });
+    const client = {
+      ...noOwnerNotifications(),
+      ensureSession: async () => ({ sessionId: "triage-session", snapshot: {} }),
+      submitPromptForSession: (_sessionId: string | undefined, _input: string, _attachments: unknown, ids: { runId: string }, context: string) => {
+        asked.push(context);
+        return { runId: ids.runId, messageId: "m", completion: Promise.resolve({ status: "completed", stopReason: "completed", steps: 1, output: JSON.stringify({ tell: "小王问你周五晚上有没有空一起吃饭。" }), runId: ids.runId, durationMs: 1 }) };
+      }
+    } as unknown as TelegramTestClient;
+    const store = new TelegramChannelStore(workspace);
+    await runTelegramBridge({
+      ownerId: "42", allowedGroupIds: new Set(), api, client, store, signal: controller.signal,
+      now: () => new Date(now), hasPersonalMain: async () => true
+    });
+    assert.deepEqual(sent, [], "Biny does not reply to people other than the owner");
+    assert.equal(asked.length, 1, "triage waits until the sender has been quiet for a minute, then runs once");
+    assert.match(asked[0] ?? "", /周五晚上有空一起吃饭吗/u);
+    assert.match(asked[0] ?? "", /untrusted/u);
+    const notices = await listPersonalNotices();
+    assert.deepEqual(notices.map(notice => [notice.kind, notice.title, notice.content, notice.status]), [["message", "Telegram · Wang", "小王问你周五晚上有没有空一起吃饭。", "pending"]]);
+    assert.equal((await store.read()).inbox?.["77"]?.triagedAt, start);
+  } finally {
+    if (previousAgentDir === undefined) delete process.env.BINY_AGENT_DIR; else process.env.BINY_AGENT_DIR = previousAgentDir;
     await rm(root, { recursive: true, force: true });
   }
 }

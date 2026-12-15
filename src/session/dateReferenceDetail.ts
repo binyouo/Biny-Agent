@@ -1,10 +1,9 @@
 import { realpath } from "node:fs/promises";
-import path from "node:path";
-import { projectSessionsDir } from "../config/paths.js";
+import { mapConcurrent } from "../utils/concurrency.js";
 import { validateDateReferenceRange, type DateReferenceRange } from "./dateReference.js";
 import { readSessionEvents } from "./events.js";
 import { activeSessionEventsForPath } from "./messageTree.js";
-import { listAllSessionFiles, sessionIdFromFile } from "./store.js";
+import { listProjectHistoryFiles, sessionIdFromFile } from "./store.js";
 import { TemporalMemoryIndex, type TemporalFactHit } from "./temporalMemory.js";
 
 export interface DateConversationHit { projectId: string; sessionId: string; messageId: string; time: string; quote: string }
@@ -46,24 +45,30 @@ export class DateReferenceDetailService {
   } = {}, signal?: AbortSignal): Promise<DateReferenceDetail> {
     validateDateReferenceRange(range);
     signal?.throwIfAborted();
-    await this.index.refreshAll(signal);
-    const owners = projects.map((project) => ({ id: project.id,
-      directory: projectSessionsDir(project.path, { env: { ...process.env, BINY_AGENT_DIR: this.root } }) }));
-    const ownedFiles: Array<{ file: string; projectId: string; sessionId: string }> = [];
-    for (const file of await listAllSessionFiles(this.root)) {
-      const canonical = await realpath(file);
-      const owner = owners.find((item) => canonical.startsWith(`${item.directory}${path.sep}`));
-      if (owner) ownedFiles.push({ file, projectId: owner.id, sessionId: sessionIdFromFile(file) });
+    const owners = new Map<string, string>();
+    for (const project of projects) {
+      for (const file of await listProjectHistoryFiles(project.path, this.root, signal)) {
+        signal?.throwIfAborted();
+        if (!owners.has(file)) owners.set(file, project.id);
+      }
     }
-    const query = { startDate: range.startDate, endDate: range.endDate, limit: 50,
-      sourcePaths: ownedFiles.map((item) => item.file) };
-    const factPage = this.index.queryFacts(query);
+    // 与全局枚举保持相同顺序，时间和会话 ID 都相同时仍以来源路径打破平局。
+    const files = [...owners.keys()].sort((left, right) => left.localeCompare(right));
+    const resolvedPaths = await mapConcurrent(files, 8, async file => {
+      signal?.throwIfAborted();
+      return await realpath(file);
+    });
+    const sourcePaths = files.filter((file, index) => file === resolvedPaths[index]);
+    const factPage = await this.index.queryCurrentFacts({ startDate: range.startDate, endDate: range.endDate, limit: 50, sourcePaths }, signal);
     const instantDay = createInstantDayFormatter(range.timeZone);
-    const conversations: DateConversationHit[] = [];
-    for (const { file, projectId, sessionId } of ownedFiles) {
+    const hitsByFile = await mapConcurrent(sourcePaths, 4, async file => {
+      const projectId = owners.get(file)!;
+      const sessionId = sessionIdFromFile(file);
       signal?.throwIfAborted();
       const messages = new Map<string, { hit: DateConversationHit; day: string; canonical: boolean }>();
-      for (const event of activeSessionEventsForPath(await readSessionEvents(file))) {
+      const events = await readSessionEvents(file);
+      signal?.throwIfAborted();
+      for (const event of activeSessionEventsForPath(events)) {
         if (event.type !== "user_message" && event.type !== "assistant_message" && event.type !== "agent_message") continue;
         if (("auditOnly" in event && event.auditOnly === true) || typeof event.messageId !== "string" || !event.messageId.trim() || typeof event.time !== "string") continue;
         const content = event.type === "agent_message"
@@ -78,11 +83,13 @@ export class DateReferenceDetailService {
           hit: { projectId, sessionId, messageId: event.messageId, time: event.time, quote: content.slice(0, 300) }, day, canonical
         });
       }
+      const hits: DateConversationHit[] = [];
       for (const { hit, day } of messages.values()) {
-        if (day >= range.startDate && day < range.endDate) conversations.push(hit);
+        if (day >= range.startDate && day < range.endDate) hits.push(hit);
       }
-    }
-    const orderedConversations = conversations.map((hit) => ({ hit, instant: Date.parse(hit.time) }))
+      return hits;
+    });
+    const orderedConversations = hitsByFile.flat().map((hit) => ({ hit, instant: Date.parse(hit.time) }))
       .sort((left, right) => left.instant - right.instant || left.hit.sessionId.localeCompare(right.hit.sessionId));
     const scheduled: DateScheduledHit[] = [];
     for (const automation of rows(runtime.automations)) {
@@ -116,7 +123,7 @@ export class DateReferenceDetailService {
       scheduled: orderedScheduled.slice(0, 100).map(({ hit }) => hit), runs: orderedRuns.slice(0, 100).map(({ hit }) => hit),
       coverage: { conversations: "有时间戳的本机 Session 用户及助手消息",
         facts: "仅显式索引的原始用户文本与原文引文", scheduled: "Host 当前一次性定时任务快照", runs: "Host 当前任务及自动化触发记录" },
-      hasMore: { conversations: conversations.length > 100, facts: factPage.hasMore,
+      hasMore: { conversations: orderedConversations.length > 100, facts: factPage.hasMore,
         scheduled: scheduled.length > 100, runs: runs.length > 100 } };
   }
 }

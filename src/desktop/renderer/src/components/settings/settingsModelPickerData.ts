@@ -62,6 +62,7 @@ function modelProviderPresentation(
   return {
     label: catalog?.label ?? model.provider,
     iconTone: catalog?.iconTone ?? model.providerType,
-    iconId: resolveProviderIconId(connectionIcon, catalog?.id)
+    // 内置目录服务商一律用自带品牌图标（见 providerIconIds.ts）；自定义服务商才回落到用户挑的。
+    iconId: resolveProviderIconId(connectionIcon, catalog?.id, model.provider)
   };
 }

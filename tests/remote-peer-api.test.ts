@@ -97,8 +97,8 @@ function fakeRuntime() {
     admitted: new Set<string>(),
     // 排队时回合恰好结束：Host 拒绝排队，快照随之回到空闲。
     queueEndsRun: false,
-    publish(event?: { type: string }) {
-      for (const listener of listeners) listener({ event: event && { ...event, sessionId: "s1", runId: "r1", timestamp: "2026-11-30T00:00:00.000Z" }, snapshot: snapshot() });
+    publish(event?: { type: string; runId?: string }) {
+      for (const listener of listeners) listener({ event: event && { ...event, sessionId: "s1", runId: event.runId ?? "r1", timestamp: "2026-11-30T00:00:00.000Z" }, snapshot: snapshot() });
     }
   };
   const snapshot = () => ({ revision: 1, info: { sessionId: "s1", modelLabel: "Model", modelAlias: "model" }, permissionMode: "default", state: control.state, queuedMessages: control.queued });
@@ -161,6 +161,9 @@ test("the running list covers projects already running on the computer and is pu
   runtime.control.publish({ type: "run.completed" });
   await until(() => pushed.length === 2, "the finished run was not pushed");
   assert.deepEqual(pushed[1], { t: "running", items: [] });
+  const runId = "notice-" + "a".repeat(40);
+  runtime.control.publish({ type: "run.completed", runId });
+  assert.deepEqual(pushed[2], { t: "personal.notice", projectId: "p1", sessionId: "s1", runId });
 });
 
 test("a run in the personal assistant workspace is listed as running although that workspace is hidden from the project list", { timeout: 10_000 }, async t => {

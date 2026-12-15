@@ -17,11 +17,14 @@ export type EngineCommand =
 export type EngineEvent =
   | { type: "reply"; id: string; ok: true; result?: unknown }
   | { type: "reply"; id: string; ok: false; error: string; superseded?: true; unknown?: true; replaced?: true }
-  | { type: "connected"; hostName?: string; relayHost: string; link: string; attachmentThumbnails?: true; screenRtc?: true; route?: "direct" }
+  | { type: "connected"; hostName?: string; relayHost: string; link: string; attachmentThumbnails?: true; screenRtc?: true; personalPages?: true; route?: "direct" }
   | { type: "closed"; reason?: string }
   | { type: "update"; view: unknown; event?: string }
   | { type: "turn"; sessionId: string; turn: unknown }
+  | { type: "reactions"; sessionId: string; messageId: string; reactions: unknown }
   | { type: "screen"; push: unknown }
+  | { type: "personal.changed" }
+  | { type: "personal.notice"; projectId: string; sessionId: string; runId: string }
   | { type: "running"; items: unknown }
   | { type: "lan"; candidates: RemoteLanCandidates | null };
 
@@ -38,10 +41,13 @@ export function createRemoteEngine(post: (event: EngineEvent) => void, connect =
     connected(next, target: RemotePairing) {
       next.onUpdate(update => post({ type: "update", view: update.view, event: update.event }));
       next.onTurn(update => post({ type: "turn", sessionId: update.sessionId, turn: update.turn }));
+      next.onReactions(update => post({ type: "reactions", sessionId: update.sessionId, messageId: update.messageId, reactions: update.reactions }));
       next.onScreen(push => post({ type: "screen", push }));
+      next.onPersonalChanged(notice => post(notice ? { type: "personal.notice", ...notice } : { type: "personal.changed" }));
       next.onRunning(push => post({ type: "running", items: push.items }));
       post({ type: "connected", hostName: next.hostName, relayHost: new URL(target.relay).host, link: remotePairingUrl(target.relay, target.code),
-        attachmentThumbnails: next.attachmentThumbnails ? true : undefined, screenRtc: next.screenRtc ? true : undefined, route: next.route === "direct" ? "direct" : undefined });
+        attachmentThumbnails: next.attachmentThumbnails ? true : undefined, screenRtc: next.screenRtc ? true : undefined,
+        personalPages: next.personalPages ? true : undefined, route: next.route === "direct" ? "direct" : undefined });
     },
     closed: reason => post({ type: "closed", reason }),
     lan: candidates => post({ type: "lan", candidates })

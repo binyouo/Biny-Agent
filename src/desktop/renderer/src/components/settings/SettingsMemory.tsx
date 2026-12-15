@@ -84,7 +84,7 @@ function embeddingPickerGroups(models: readonly DesktopEmbeddingModelDescriptor[
       key: groupKey,
       label: local ? "本地模型" : connections.find(connection => connection.providerAlias === providerAlias)?.displayName ?? catalog?.label ?? providerAlias,
       iconTone: local ? "local" : catalog?.iconTone ?? providerType,
-      iconId: resolveProviderIconId(undefined, catalog?.id),
+      iconId: resolveProviderIconId(undefined, catalog?.id, providerAlias),
       options: []
     };
     if (model.ref.kind === "auto") continue;
@@ -854,7 +854,7 @@ export function SettingsMemory({
                       <div className="activity-memory-entry-meta"><span>{entry.source === "manual" ? "手动" : "自动"}</span><span>{entry.durability === "temporary" ? "临时" : "长期"}</span><span>{formatDate(entry.updatedAt)}</span>{entry.accessCount > 0 ? <span>已访问 {entry.accessCount} 次</span> : null}</div>
                       <p>{entry.content}</p>
                     </div>
-                    <div className="activity-memory-entry-actions"><button aria-label="编辑记忆" className="icon-button" disabled={saving} onClick={() => setEditor({ id: entry.id, value: entry.content })} type="button"><Icon name="edit" size={13} /></button><button aria-label="删除记忆" className="icon-button" disabled={saving} onClick={() => { void remove(entry); }} type="button"><Icon name="trash" size={13} /></button></div>
+                    <div className="activity-memory-entry-actions"><button aria-label="编辑记忆" className="icon-button" disabled={saving} onClick={() => setEditor({ id: entry.id, value: entry.content })} type="button"><Icon name="edit" size={14} /></button><button aria-label="删除记忆" className="icon-button" disabled={saving} onClick={() => { void remove(entry); }} type="button"><Icon name="trash" size={14} /></button></div>
                   </>}
                 </article>
               ))}
@@ -1069,9 +1069,9 @@ export function SettingsMemory({
                   </article>
                 ))}
                 {archivePages > 1 ? <div className="activity-memory-archive-pagination">
-                  <button aria-label="上一页归档记忆" className="settings-action settings-secondary-button ghost-button" disabled={archiveLoading || visibleArchivePage === 0} onClick={() => { void loadPage(visibleArchivePage - 1, "archive"); }} type="button">←</button>
+                  <button aria-label="上一页归档记忆" className="settings-action settings-secondary-button ghost-button" disabled={archiveLoading || visibleArchivePage === 0} onClick={() => { void loadPage(visibleArchivePage - 1, "archive"); }} type="button"><Icon name="arrow-left" size={14} /></button>
                   <span>{visibleArchivePage + 1} / {archivePages}</span>
-                  <button aria-label="下一页归档记忆" className="settings-action settings-secondary-button ghost-button" disabled={archiveLoading || visibleArchivePage + 1 >= archivePages} onClick={() => { void loadPage(visibleArchivePage + 1, "archive"); }} type="button">→</button>
+                  <button aria-label="下一页归档记忆" className="settings-action settings-secondary-button ghost-button" disabled={archiveLoading || visibleArchivePage + 1 >= archivePages} onClick={() => { void loadPage(visibleArchivePage + 1, "archive"); }} type="button"><Icon name="arrow-right" size={14} /></button>
                 </div> : null}
               </div>
               <details className="activity-memory-run-details" open={runsOpen}>
@@ -1146,8 +1146,8 @@ function MemoryPagination({ currentPage, disabled, onPageChange, totalEntries }:
   const rangeStart = currentPage * PAGE_SIZE + 1;
   const rangeEnd = Math.min((currentPage + 1) * PAGE_SIZE, totalEntries);
   return <div className="activity-memory-pagination">
-    <span>{rangeStart}-{rangeEnd} of {totalEntries}</span>
-    <div><button className="settings-action settings-secondary-button ghost-button" disabled={disabled || currentPage === 0} onClick={() => onPageChange(currentPage - 1)} type="button">←</button><span>{currentPage + 1} / {totalPages}</span><button className="settings-action settings-secondary-button ghost-button" disabled={disabled || currentPage + 1 >= totalPages} onClick={() => onPageChange(currentPage + 1)} type="button">→</button></div>
+    <span>第 {rangeStart}–{rangeEnd} 条，共 {totalEntries} 条</span>
+    <div><button aria-label="上一页" className="settings-action settings-secondary-button ghost-button" disabled={disabled || currentPage === 0} onClick={() => onPageChange(currentPage - 1)} type="button"><Icon name="arrow-left" size={14} /></button><span>{currentPage + 1} / {totalPages}</span><button aria-label="下一页" className="settings-action settings-secondary-button ghost-button" disabled={disabled || currentPage + 1 >= totalPages} onClick={() => onPageChange(currentPage + 1)} type="button"><Icon name="arrow-right" size={14} /></button></div>
   </div>;
 }
 

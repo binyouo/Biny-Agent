@@ -13,6 +13,9 @@ import { useDesktopAppearance } from "../useDesktopAppearance.js";
 import { Icon } from "../components/Icon.js";
 import { MarkdownContent } from "../components/MarkdownContent.js";
 import { ModelPickerMenu } from "../components/composer/ModelPickerMenu.js";
+import { ThinkingPickerMenu } from "../components/composer/ThinkingPickerMenu.js";
+import { useHoverMenu } from "../components/composer/useHoverMenu.js";
+import { thinkingLabel } from "../components/composer/composerLabels.js";
 import { UserInputCard } from "../components/chat/UserInputCard.js";
 import { ToolPermission } from "../components/ToolActivity.js";
 import type { PermissionResult } from "../../../../permission/PermissionManager.js";
@@ -180,6 +183,7 @@ export function QuickChatApp(): React.JSX.Element {
   const [modelAlias, setModelAlias] = useState<string | undefined>(undefined);
   const [thinking, setThinking] = useState<ThinkingSelection>("off");
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
+  const [thinkingMenu, setThinkingMenu] = useState<{ open: boolean; focus: boolean }>({ open: false, focus: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
   const appearance = useDesktopAppearance(setError);
@@ -188,6 +192,7 @@ export function QuickChatApp(): React.JSX.Element {
   const composingRef = useRef(false);
   const scrollPinnedRef = useRef(true);
   const modelAnchorRef = useRef<HTMLDivElement>(null);
+  const thinkingAnchorRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const projectIdRef = useRef<string | undefined>(undefined);
   const sessionIdRef = useRef<string | undefined>(undefined);
@@ -294,7 +299,7 @@ export function QuickChatApp(): React.JSX.Element {
     const onWindowKeyDown = (event: KeyboardEvent): void => {
       if (event.isComposing || composingRef.current || event.keyCode === 229) return;
       if (event.key === "Escape") {
-        if (modelMenuOpen) return;
+        if (modelMenuOpen || thinkingMenu.open) return;
         event.preventDefault();
         void window.biny.hideQuickChat();
       } else if (event.key === " " && (event.metaKey || event.ctrlKey) && event.shiftKey) {
@@ -304,7 +309,7 @@ export function QuickChatApp(): React.JSX.Element {
     };
     window.addEventListener("keydown", onWindowKeyDown);
     return () => window.removeEventListener("keydown", onWindowKeyDown);
-  }, [modelMenuOpen]);
+  }, [modelMenuOpen, thinkingMenu.open]);
 
   const models = useMemo(() => bootstrap?.workspace?.pickerModels ?? [], [bootstrap]);
   const selectedModel = useMemo(
@@ -318,6 +323,11 @@ export function QuickChatApp(): React.JSX.Element {
   );
   const currentThinking = selectedModel?.efforts.length ? thinking : "off";
   const hasModel = selectedAlias !== undefined && models.length > 0;
+  // 推理强度悬停展开；模型面板开着时不抢占。
+  const thinkingHover = useHoverMenu((open) => {
+    if (open && modelMenuOpen) return;
+    setThinkingMenu((current) => open ? { open: true, focus: current.open && current.focus } : { open: false, focus: false });
+  }, !busy);
   const noProject = projectId === undefined;
   const includeContext = settings?.injectScreenContext ?? true;
   const contextAttached = includeContext && Boolean(context.promptContext);
@@ -402,7 +412,7 @@ export function QuickChatApp(): React.JSX.Element {
 
   const chooseThinking = useCallback((next: ThinkingSelection): void => {
     setThinking(next);
-    setModelMenuOpen(false);
+    setThinkingMenu({ open: false, focus: false });
   }, []);
 
   const updateIncludeContext = useCallback(async (enabled: boolean): Promise<void> => {
@@ -484,6 +494,32 @@ export function QuickChatApp(): React.JSX.Element {
           <span>快速对话{clickThrough ? " · ambient（按快捷键唤醒）" : ""}</span>
         </div>
         <div className="quickchat-title-actions">
+          {selectedModel?.efforts.length ? (
+            <div className="quickchat-model-anchor" onPointerEnter={thinkingHover.onPointerEnter} onPointerLeave={thinkingHover.onPointerLeave} ref={thinkingAnchorRef}>
+              <button
+                aria-expanded={thinkingMenu.open}
+                aria-haspopup="menu"
+                aria-label={`推理强度 ${thinkingLabel(currentThinking)}`}
+                className="quickchat-model-button"
+                disabled={busy}
+                onClick={() => setThinkingMenu({ open: true, focus: true })}
+                type="button"
+              >
+                <Icon name="lightbulb" size={14} />
+                <span>{thinkingLabel(currentThinking)}</span>
+              </button>
+              <ThinkingPickerMenu
+                anchorRef={thinkingAnchorRef}
+                current={currentThinking}
+                focusOnOpen={thinkingMenu.focus}
+                hover={thinkingHover}
+                levels={thinkingLevels}
+                onClose={() => setThinkingMenu({ open: false, focus: false })}
+                onSelect={chooseThinking}
+                open={thinkingMenu.open && !busy}
+              />
+            </div>
+          ) : null}
           <div className="quickchat-model-anchor" ref={modelAnchorRef}>
             <button
               aria-expanded={modelMenuOpen}
@@ -495,19 +531,15 @@ export function QuickChatApp(): React.JSX.Element {
               type="button"
             >
               <span>{selectedModel?.displayName ?? "无可用模型"}</span>
-              {selectedModel?.efforts.length ? <small>{currentThinking}</small> : null}
-              <Icon name="chevron" size={11} />
+              <Icon name="chevron" size={12} />
             </button>
             <ModelPickerMenu
               anchorRef={modelAnchorRef}
               currentAlias={selectedAlias}
-              currentThinking={currentThinking}
               models={models}
               onClose={() => setModelMenuOpen(false)}
               onSelectModel={chooseModel}
-              onSelectThinking={chooseThinking}
               open={modelMenuOpen}
-              thinkingLevels={thinkingLevels}
             />
           </div>
           <button
@@ -517,7 +549,7 @@ export function QuickChatApp(): React.JSX.Element {
             title={clickThrough ? "关闭点击穿透" : "开启点击穿透"}
             type="button"
           >
-            <Icon name={clickThrough ? "eye-off" : "eye"} size={15} />
+            <Icon name={clickThrough ? "eye-off" : "eye"} size={16} />
           </button>
           {projectId ? (
             <button
@@ -527,7 +559,7 @@ export function QuickChatApp(): React.JSX.Element {
               title={state.messages.length > 0 ? "在主窗口中打开当前会话" : "切换到主窗口"}
               type="button"
             >
-              <Icon name="external" size={15} />
+              <Icon name="external" size={16} />
             </button>
           ) : null}
           <button
@@ -548,7 +580,7 @@ export function QuickChatApp(): React.JSX.Element {
 
       {context.frontApp ? (
         <section className="quickchat-context-chip" aria-label="当前前台应用上下文">
-          {context.appIconDataUrl ? <img alt="" className="quickchat-context-icon" src={context.appIconDataUrl} /> : <span className="quickchat-context-icon quickchat-context-icon-placeholder"><Icon name="display" size={15} /></span>}
+          {context.appIconDataUrl ? <img alt="" className="quickchat-context-icon" src={context.appIconDataUrl} /> : <span className="quickchat-context-icon quickchat-context-icon-placeholder"><Icon name="display" size={16} /></span>}
           <div className="quickchat-context-copy">
             <strong>{context.frontApp.appName || "前台应用"}</strong>
             <span>{windowTitle || "当前窗口"}</span>
@@ -657,7 +689,7 @@ export function QuickChatApp(): React.JSX.Element {
             onClick={() => void (busy ? stop() : send())}
             type="button"
           >
-            <Icon name={busy ? "stop" : "arrow-up"} size={15} />
+            <Icon name={busy ? "stop" : "arrow-up"} size={16} />
           </button>
         </div>
       </footer>

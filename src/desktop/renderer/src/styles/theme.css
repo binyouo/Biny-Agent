@@ -56,6 +56,9 @@
   --syntax-operator: light-dark(#a21caf, #f0abfc);
   --code: light-dark(#f0f0f0, #1f1f1f);
   --user-bubble: light-dark(#ededed, #2b2b2b);
+  /* 聊天区用户气泡：浅色用青灰实底配白字，深色用石板灰。 */
+  --chat-user-bg: light-dark(#7299a0, #2f3643);
+  --chat-user-fg: light-dark(#f8fafc, #f6f8fb);
   --text-selection: light-dark(#cfe3f6, #294968);
   --savings-emerald: #10b981;
   --savings-cyan: #06b6d4;
@@ -125,8 +128,8 @@
   --biny-send-bg: var(--accent);
   --biny-send-icon: var(--accent-foreground);
   --biny-pill: var(--surface-soft);
-  --biny-chat-user-bg: linear-gradient(190deg, color-mix(in srgb, var(--accent) 10%, transparent), color-mix(in srgb, var(--accent) 15%, transparent));
-  --biny-chat-user-fg: var(--text);
+  --biny-chat-user-bg: var(--chat-user-bg);
+  --biny-chat-user-fg: var(--chat-user-fg);
   --biny-selection-surface: var(--surface-selected);
   --biny-selection-text: var(--accent-foreground);
   --biny-selection-muted: var(--text-secondary);

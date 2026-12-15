@@ -69,6 +69,7 @@ export function tuiReducer(state: TuiState, event: TuiAction): TuiState {
       return { ...state, turnStartedAt: undefined, lastWorkedMs: undefined };
     case "run.started":
     case "session.title":
+    case "message.reactions":
     case "tool.input":
       return state;
     case "run.completed": {

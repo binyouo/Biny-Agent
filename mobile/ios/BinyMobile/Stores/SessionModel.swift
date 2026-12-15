@@ -197,6 +197,28 @@ final class SessionModel {
         for tool in questions(turn.tools) { app?.sessionNeedsYou(self, key: "question:\(tool.id)", body: "等你回答") }
     }
 
+    /// 主机推来的表情变化：找到这条消息所在的轮次就地更新。
+    func apply(reactions: [MessageReaction], messageId: String, sessionId: String) {
+        guard sessionId == self.sessionId, var turns else { return }
+        for index in turns.indices {
+            if turns[index].userMessageId == messageId { turns[index].userReactions = reactions }
+            if turns[index].assistantMessageId == messageId { turns[index].assistantReactions = reactions }
+        }
+        self.turns = turns
+    }
+
+    /// 你给一条消息加或删表情；点一下已有的表情就是删掉它（Biny 加的也能删）。
+    func react(messageId: String, emoji: String, remove: Bool) async {
+        guard let app else { return }
+        do {
+            struct Result: Decodable { let reactions: [MessageReaction]? }
+            let result = try await app.request(["method": "react", "sessionId": sessionId, "messageId": messageId, "emoji": emoji, "remove": remove], as: Result.self)
+            apply(reactions: result.reactions ?? [], messageId: messageId, sessionId: sessionId)
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
     /// 空闲时直接发送；运行中由主机排在当前回合之后，回合结束后依次发送。
     /// 没收到回复时草稿照样清掉，这条消息进入待核对列表，由下方核对流程确认送达或给出重发。
     /// 输入框发送时带上已上传完的附件（`includeAttachments`）；长按「再发一次」只重发文字。

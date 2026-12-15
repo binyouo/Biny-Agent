@@ -22,6 +22,7 @@
 @import "./activity-applications.css" layer(desktop);
 @import "./computer-use.css" layer(desktop);
 @import "./app-icon.css" layer(desktop);
+@import "./personal.css" layer(desktop);
 
 @import "./thread-brief.css" layer(desktop);
 @import "./appearance.css" layer(desktop);

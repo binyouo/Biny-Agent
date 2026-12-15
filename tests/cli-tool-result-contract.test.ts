@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import test from "node:test";
 import { runInNewContext } from "node:vm";
-import { Command } from "commander";
+import { Command, InvalidArgumentError } from "commander";
 import ts from "typescript";
 
 type Register = (program: Command, session: Command, root: string, wrap: (action: () => Promise<void>) => () => Promise<void>) => void;
@@ -29,7 +29,8 @@ function load<T>(source: string, imports: ReadonlyMap<string, unknown>, bindings
 }
 const unused = (): never => { throw new Error("Unrelated production capability must not execute."); };
 const management = load<ManagementModule>(managementSource, new Map<string, unknown>([
-  ["commander", { InvalidArgumentError: class InvalidArgumentError extends Error {} }],
+  // 命令层用 commander 做参数校验是它的正常职责；被审计的是“不得引入 Host 传输”。
+  ["commander", { InvalidArgumentError }],
   ["../../extensions/plan.js", { planCommandSchemas: Object.freeze({}) }],
   ["../../runtime/RuntimeHost.js", { connectRuntimeHost: unused, connectOrSpawnRuntimeHost: unused }],
   ["../../session/store.js", { resolveSessionFile: unused, sessionIdFromFile: unused }]

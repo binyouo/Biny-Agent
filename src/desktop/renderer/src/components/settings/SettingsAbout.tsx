@@ -90,11 +90,11 @@ export function SettingsAbout({
             onClick={() => openLink(WEBSITE_URL)}
           >
             <span className="about-link-icon" aria-hidden="true">
-              <Icon name="globe" size={15} />
+              <Icon name="globe" size={16} />
             </span>
             <span>biny.online</span>
             <span className="about-link-arrow" aria-hidden="true">
-              <Icon name="arrow-up-right" size={13} />
+              <Icon name="arrow-up-right" size={14} />
             </span>
           </button>
 
@@ -108,7 +108,7 @@ export function SettingsAbout({
             </span>
             <span>GitHub</span>
             <span className="about-link-arrow" aria-hidden="true">
-              <Icon name="arrow-up-right" size={13} />
+              <Icon name="arrow-up-right" size={14} />
             </span>
           </button>
         </div>

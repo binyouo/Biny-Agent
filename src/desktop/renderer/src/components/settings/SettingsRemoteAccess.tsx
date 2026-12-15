@@ -8,6 +8,7 @@ import { SettingsRemoteHosts } from "./SettingsRemoteHosts.js";
 import { SettingsSegmentedControl } from "./SettingsSegmentedControl.js";
 import { SettingsSwitch } from "./SettingsSwitch.js";
 import "./remote-access.css";
+import { NativeSelect } from "../NativeSelect.js";
 
 function safeUrlHost(value: string): string {
   try { return new URL(value).host || value; }
@@ -140,7 +141,7 @@ export function SettingsRemoteAccess({ active }: { active: boolean }): React.JSX
           </span>
         </form>
       </div>
-      <p className="remote-access-footnote"><Icon name="shield" size={13} />端到端加密始终开启：只有手机和这台电脑能解密内容，中继只转发密文。</p>
+      <p className="remote-access-footnote"><Icon name="shield" size={14} />端到端加密始终开启：只有手机和这台电脑能解密内容，中继只转发密文。</p>
       {status && !status.persistent ? <p className="remote-access-footnote is-warning">系统加密存储不可用：设置不会跨重启保存，重启后需要重新开启并配对。</p> : null}
       {status?.error && !status.tokenRejected ? <p className="remote-access-footnote is-error" role="alert">{status.error}</p> : null}
       {error ? <div className="settings-inline-error"><p role="alert">{error}</p><button type="button" className="settings-action settings-secondary-button" disabled={busy} onClick={() => void read()}>重试</button></div> : null}
@@ -156,11 +157,11 @@ export function SettingsRemoteAccess({ active }: { active: boolean }): React.JSX
           {device.app ? <small>{device.app}</small> : null}
           <span className={`remote-access-device-seen${device.online ? " is-online" : ""}`}>{device.online ? "在线" : `最近连接 ${lastSeenLabel(device.lastSeen)}`}</span>
           <label className="remote-access-device-control" title="这台手机请求远程控制整台电脑时，是否每次在这台电脑上确认">远程控制
-            <select className="settings-field" aria-label={`${device.name} 的远程控制`} value={device.remoteControl === "always" ? "always" : "ask"} disabled={busy}
+            <NativeSelect className="settings-field" aria-label={`${device.name} 的远程控制`} value={device.remoteControl === "always" ? "always" : "ask"} disabled={busy}
               onChange={event => { const policy = event.currentTarget.value === "always" ? "always" : "ask"; void perform(() => window.biny.remoteAccessSetRemoteControl(device.id, policy)); }}>
               <option value="ask">每次询问</option>
               <option value="always">始终允许</option>
-            </select>
+            </NativeSelect>
           </label>
           <button type="button" className="icon-button" aria-label={`移除 ${device.name}`} title="移除设备" disabled={busy}
             onClick={() => { if (window.confirm(`移除「${device.name}」？配对码会随之更换，所有设备立即断开；其他设备需要用新的配对链接重新连接。`)) void perform(() => window.biny.remoteAccessRemoveDevice(device.id)); }}><Icon name="trash" size={14} /></button>

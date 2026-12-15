@@ -1,8 +1,8 @@
 import type { LocalReferenceResult } from "../../../../session/localReferences.js";
 import { useTooltip } from "@astryxdesign/core/Tooltip";
-import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { ModelRuntimeInfo } from "../../../../llm/ModelManager.js";
-import type { AgentCapabilitySelection } from "../../../../agent/capabilitySelection.js";
+import type { AgentCapabilitySelection, CapabilitySelectionValue, SessionToolSelection } from "../../../../agent/capabilitySelection.js";
 import type { ModelChoice } from "../../../../llm/ModelManager.js";
 import { modelThinkingSelections, thinkingSelectionForModel, type ThinkingSelection } from "../../../../llm/modelThinking.js";
 import type { DesktopAttachment, DesktopBackgroundProcessOutputOptions, DesktopBackgroundProcessOutputResult, DesktopModelConnection, DesktopCapabilityDefaults, DesktopProject, DesktopSessionDocument, DesktopSkillCatalogEntry, DesktopToolCatalogEntry } from "../../../protocol.js";
@@ -13,8 +13,11 @@ import { AttachmentList } from "./composer/AttachmentList.js";
 import type { PendingAttachment } from "./composer/AttachmentList.js";
 import { ComposerActionButton } from "./composer/ComposerActionButton.js";
 import { CapabilitiesMenu } from "./composer/CapabilitiesMenu.js";
-import { capabilitySelectionBadge } from "./composer/capabilitySelectionView.js";
+import { skillSelectionCount, toolSelectionCount } from "./composer/capabilitySelectionView.js";
+import { compareCapabilitySkills, menuToolNames } from "./composer/capabilityVisibility.js";
 import { ModelPickerMenu } from "./composer/ModelPickerMenu.js";
+import { ThinkingPickerMenu } from "./composer/ThinkingPickerMenu.js";
+import { useHoverMenu } from "./composer/useHoverMenu.js";
 import { thinkingLabel } from "./composer/composerLabels.js";
 import { Icon } from "./Icon.js";
 import { ProviderBrandGlyph } from "./ProviderBrandGlyph.js";
@@ -41,6 +44,8 @@ export interface ComposerHandle {
 
 interface ComposerProps {
   externalAgent?: boolean;
+  /** 个人助手主对话里输入框左下角的「N 个在运行」。 */
+  footerAccessory?: React.ReactNode;
   ref?: React.Ref<ComposerHandle>;
   project?: DesktopProject;
   draftProjectId?: string;
@@ -69,14 +74,17 @@ interface ComposerProps {
   onReadBackgroundProcessOutput?(processId: string, options?: DesktopBackgroundProcessOutputOptions): Promise<DesktopBackgroundProcessOutputResult>;
   onStopBackgroundProcess?(processId: string): Promise<BackgroundProcessSnapshot>;
   onOpenExternal?(url: string): void;
+  /** 运行时资源就绪状态；降级时在工具与技能入口保留可检查的提示。 */
   resourceState?: "loading" | "ready" | "degraded";
   resourceRevision?: number;
-  skillWarnings?: string[];
   sessionWriterConflict: boolean;
   modelSetupRequired: boolean;
   focusToken: number;
   prefillInput?: string;
   capabilityDefaults: DesktopCapabilityDefaults;
+  /** 会话保存的工具选择；未设置时按默认值。 */
+  toolSelection?: SessionToolSelection;
+  onChangeToolSelection(next: SessionToolSelection): void;
   skills: DesktopSkillCatalogEntry[];
   toolCatalog: DesktopToolCatalogEntry[];
   onPrepare?(): Promise<void>;
@@ -98,21 +106,19 @@ interface ComposerProps {
   onSubmitError(message: string): void;
 }
 
-type ComposerMenu = "model" | "capabilities" | null;
+type ComposerMenu = "model" | "thinking" | "capabilities" | null;
 type PendingModelSelection = { alias: string; thinking: ThinkingSelection };
 
 const MAX_COMPOSER_ATTACHMENTS = 8;
 const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024;
 
-function selectionFromDefaults(defaults: DesktopCapabilityDefaults): AgentCapabilitySelection {
-  return {
-    tools: defaults.tools === "none" ? [] : defaults.tools,
-    skills: defaults.skills === "none" ? [] : defaults.skills
-  };
+function defaultSelection(mode: DesktopCapabilityDefaults["tools"]): CapabilitySelectionValue {
+  return mode === "none" ? [] : mode;
 }
 
 export const Composer = memo(function Composer({
   ref,
+  footerAccessory,
   project,
   draftProjectId = project?.id,
   drafts,
@@ -141,12 +147,13 @@ export const Composer = memo(function Composer({
   onOpenExternal,
   resourceState,
   resourceRevision,
-  skillWarnings,
   sessionWriterConflict,
   modelSetupRequired,
   focusToken,
   prefillInput,
   capabilityDefaults,
+  toolSelection,
+  onChangeToolSelection,
   skills,
   toolCatalog,
   sessionId,
@@ -215,7 +222,7 @@ export const Composer = memo(function Composer({
   const setPendingAttachments = (change: PendingAttachment[] | ((current: PendingAttachment[]) => PendingAttachment[])): void => {
     draftState.update((current) => ({ pendingAttachments: typeof change === "function" ? change(current.pendingAttachments) : change }));
   };
-  const [capabilitySelection, setCapabilitySelection] = useState<AgentCapabilitySelection>(() => selectionFromDefaults(capabilityDefaults));
+  const [skillSelection, setSkillSelection] = useState<CapabilitySelectionValue>(() => defaultSelection(capabilityDefaults.skills));
   const [menu, setMenu] = useState<ComposerMenu>(null);
   const [localBusy, setBusy] = useState(false);
   const [awaitingAdmission, setAwaitingAdmission] = useState(false);
@@ -273,6 +280,9 @@ export const Composer = memo(function Composer({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const capabilityAnchorRef = useRef<HTMLDivElement>(null);
   const modelAnchorRef = useRef<HTMLDivElement>(null);
+  const thinkingAnchorRef = useRef<HTMLDivElement>(null);
+  const [thinkingFocusOnOpen, setThinkingFocusOnOpen] = useState(false);
+  const [capabilityFocusOnOpen, setCapabilityFocusOnOpen] = useState(false);
   const modelSwitchPromiseRef = useRef<Promise<void> | undefined>(undefined);
   const modelSwitchRequestRef = useRef(0);
   const submitFlightRef = useRef(false);
@@ -281,9 +291,15 @@ export const Composer = memo(function Composer({
   const defaultToolSelection = capabilityDefaults.tools;
   const defaultSkillSelection = capabilityDefaults.skills;
 
+  const resolvedToolSelection = useMemo<SessionToolSelection>(
+    () => toolSelection ?? { tools: defaultSelection(defaultToolSelection), mcpServers: [] },
+    [defaultToolSelection, toolSelection]
+  );
+  const capabilitySelection: AgentCapabilitySelection = { tools: resolvedToolSelection.tools, skills: skillSelection };
+
   useEffect(() => {
-    setCapabilitySelection(selectionFromDefaults({ tools: defaultToolSelection, skills: defaultSkillSelection }));
-  }, [defaultSkillSelection, defaultToolSelection]);
+    setSkillSelection(defaultSelection(defaultSkillSelection));
+  }, [defaultSkillSelection]);
 
   useEffect(() => {
     if (focusToken) inputRef.current?.focus();
@@ -431,9 +447,8 @@ export const Composer = memo(function Composer({
           if (suggestion === undefined) setAwaitingAdmission(true);
           await onSend(value, sentAttachments, delivery ?? (running ? "queue" : undefined), globalThis.crypto.randomUUID(), capabilitySelection,
             fastMode, delivery === "steer" ? activeRunId : undefined, suggestion === undefined ? draftState : undefined);
-          if (mounted.current) {
-            setCapabilitySelection(selectionFromDefaults({ tools: defaultToolSelection, skills: defaultSkillSelection }));
-          }
+          // 技能手选只作用于这一轮回复；工具选择随会话保存，不在发送后重置。
+          if (mounted.current) setSkillSelection(defaultSelection(defaultSkillSelection));
         }
       } catch (submitError) {
         if (suggestion === undefined && !resume) {
@@ -637,7 +652,8 @@ export const Composer = memo(function Composer({
     : resumeAction && recovery?.canContinue
       ? "任务已暂停 · 按 Enter 继续，或输入新指令…"
       : running ? "输入下一条消息…" : "输入消息…";
-  const capabilityBadge = capabilitySelectionBadge(capabilitySelection, capabilityDefaults);
+  const capabilityCount = toolSelectionCount(resolvedToolSelection.tools, resolvedToolSelection.mcpServers, menuToolNames(toolCatalog, resolvedToolSelection.mcpServers))
+    + skillSelectionCount(skillSelection, [...skills].sort(compareCapabilitySkills).map((skill) => skill.ref));
   const modelSwitchPending = Boolean(optimisticModel);
   const modelSwitchDisabled = !project || sessionWriterConflict || busy;
   const modelSwitchDisabledReason = !project
@@ -647,16 +663,24 @@ export const Composer = memo(function Composer({
       : busy
         ? "当前附件或命令正在处理，请稍候。"
         : undefined;
-  const capabilitySwitchDisabled = externalAgent || !project || busy || sessionWriterConflict;
-  const capabilitySwitchDisabledReason = externalAgent ? "此聊天使用外部 Agent 的工具；MCP 在 ACP 连接中配置。" : !project
-    ? "请先打开一个项目。"
-    : sessionWriterConflict
-      ? "会话已在另一个应用中打开。"
-      : busy
-        ? "当前附件或命令正在处理，请稍候。"
-        : undefined;
+  // 回复进行中不可修改，排队消息沿用当前选择。
+  const capabilitySwitchDisabled = externalAgent || !project || busy || sessionWriterConflict || running;
+  // 工具与技能和推理强度一样悬停展开；其它菜单开着时不抢占，离开后只关闭自己。
+  const capabilityHover = useHoverMenu((next) => {
+    if (next) setCapabilityFocusOnOpen(false);
+    setMenu((current) => next
+      ? current === null ? "capabilities" : current
+      : current === "capabilities" ? null : current);
+  }, toolsSupported && !capabilitySwitchDisabled);
+  // 推理强度悬停展开；其它菜单开着时不抢占，离开后只关闭自己。
+  const thinkingHover = useHoverMenu((next) => {
+    if (next) setThinkingFocusOnOpen(false);
+    setMenu((current) => next
+      ? current === null ? "thinking" : current
+      : current === "thinking" ? null : current);
+  }, thinkingAvailable && !modelSwitchDisabled);
   useEffect(() => {
-    if (modelSwitchDisabled && menu === "model") setMenu(null);
+    if (modelSwitchDisabled && (menu === "model" || menu === "thinking")) setMenu(null);
   }, [modelSwitchDisabled, menu]);
   useEffect(() => {
     if (capabilitySwitchDisabled && menu === "capabilities") setMenu(null);
@@ -680,10 +704,10 @@ export const Composer = memo(function Composer({
         void addFiles([...event.dataTransfer.files]);
       }}
     >
-      {draggingFiles ? <div className="attachment-drop-hint" role="status"><Icon name="paperclip" size={22} /><strong>松开以添加附件</strong><span>图片、PDF 和文件 · 最多 8 个，每个 50 MB</span></div> : null}
+      {draggingFiles ? <div className="attachment-drop-hint" role="status"><Icon name="paperclip" size={24} /><strong>松开以添加附件</strong><span>图片、PDF 和文件 · 最多 8 个，每个 50 MB</span></div> : null}
       {editing ? (
         <div className="composer-edit-banner" role="status">
-          <Icon name="edit" size={13} />
+          <Icon name="edit" size={14} />
           <span>编辑消息{editingMessage?.value ? `「${editingMessage.value.replace(/\s+/gu, " ").trim().slice(0, 28)}${editingMessage.value.trim().length > 28 ? "…" : ""}」` : ""} · 发送后重新生成回复</span>
           <button
             aria-label="取消编辑"
@@ -694,7 +718,7 @@ export const Composer = memo(function Composer({
             title="取消编辑（Esc）"
             type="button"
           >
-            <Icon name="close" size={13} />
+            <Icon name="close" size={14} />
           </button>
         </div>
       ) : null}
@@ -784,46 +808,86 @@ export const Composer = memo(function Composer({
                 onClick={() => { setMenu(null); fileInputRef.current?.click(); }}
                 tooltip="添加附件"
               >
-                <Icon name="add" size={15} />
+                <Icon name="add" size={16} />
               </ComposerActionButton>
             </div>
-            <div className="composer-menu-anchor" ref={capabilityAnchorRef}>
-              <ComposerActionButton
-                active={menu === "capabilities" || Boolean(capabilityBadge)}
-                aria-expanded={menu === "capabilities"}
-                aria-haspopup="dialog"
-                className="biny-capabilities-pill"
-                data-composer-menu="capabilities"
-                disabled={capabilitySwitchDisabled}
-                disabledReason={capabilitySwitchDisabledReason}
-                label={resourceState === "degraded" ? "工具与技能，部分能力不可用" : capabilityBadge ? `工具与技能（本条消息：${capabilityBadge}）` : "工具与技能"}
-                onClick={() => setMenu(menu === "capabilities" ? null : "capabilities")}
-                tooltip={menu === "capabilities" ? undefined : running ? "工具与技能选择用于后续回合" : resourceState === "degraded" ? "部分能力不可用，点击查看" : capabilityBadge ? `本条消息能力覆盖：${capabilityBadge}` : "工具与技能"}
-              >
-                <span className="capabilities-trigger-icon">
-                  <Icon name="sliders" size={15} />
+            {toolsSupported ? (
+              <div className="composer-menu-anchor" onPointerEnter={capabilityHover.onPointerEnter} onPointerLeave={capabilityHover.onPointerLeave} ref={capabilityAnchorRef}>
+                <ComposerActionButton
+                  active={menu === "capabilities"}
+                  aria-expanded={menu === "capabilities"}
+                  aria-haspopup="dialog"
+                  className="biny-capabilities-pill"
+                  data-composer-menu="capabilities"
+                  data-selected={capabilityCount > 0 ? "true" : undefined}
+                  disabled={capabilitySwitchDisabled}
+                  label={resourceState === "degraded" ? "工具与技能，部分能力不可用" : "工具与技能"}
+                  onClick={() => {
+                    // 悬停已展开时点击不收起，只把焦点交给搜索框。
+                    setCapabilityFocusOnOpen(true);
+                    setMenu("capabilities");
+                  }}
+                >
+                  <Icon name="sliders" size={16} />
                   {resourceState === "degraded" ? <span className="capabilities-status-dot" /> : null}
-                </span>
-                {capabilityBadge ? <span className="biny-capabilities-count">{capabilityBadge}</span> : null}
-              </ComposerActionButton>
-              <CapabilitiesMenu
-                key={project?.id}
-                resourceState={resourceState}
-                resourceRevision={resourceRevision}
-                skillWarnings={skillWarnings}
-                anchorRef={capabilityAnchorRef}
-                onChange={setCapabilitySelection}
-                onOpenMcpSettings={onOpenMcpSettings}
-                onRefreshCatalog={onRefreshCatalog}
-                onWarning={onWarning}
-                open={menu === "capabilities"}
-                projectId={project?.id}
-                selection={capabilitySelection}
-                skills={skills}
-                tools={toolCatalog}
-                toolsSupported={toolsSupported}
-              />
-            </div>
+                  {capabilityCount > 0 ? <span className="biny-capabilities-count">{capabilityCount}</span> : null}
+                </ComposerActionButton>
+                <CapabilitiesMenu
+                  key={project?.id}
+                  anchorRef={capabilityAnchorRef}
+                  focusOnOpen={capabilityFocusOnOpen}
+                  hover={capabilityHover}
+                  onChangeSkills={setSkillSelection}
+                  onChangeTools={onChangeToolSelection}
+                  onOpenMcpSettings={onOpenMcpSettings}
+                  onRefreshCatalog={onRefreshCatalog}
+                  open={menu === "capabilities" && !capabilitySwitchDisabled}
+                  projectId={project?.id}
+                  resourceRevision={resourceRevision}
+                  skillSelection={skillSelection}
+                  skills={skills}
+                  toolSelection={resolvedToolSelection}
+                  tools={toolCatalog}
+                />
+              </div>
+            ) : null}
+            {thinkingAvailable && currentThinking ? (
+              <div className="composer-menu-anchor" onPointerEnter={thinkingHover.onPointerEnter} onPointerLeave={thinkingHover.onPointerLeave} ref={thinkingAnchorRef}>
+                <ComposerActionButton
+                  className="biny-model-pill biny-thinking-pill"
+                  data-composer-menu="thinking"
+                  disabled={modelSwitchDisabled}
+                  disabledReason={modelSwitchDisabledReason}
+                  loading={modelSwitchPending}
+                  active={menu === "thinking"}
+                  aria-expanded={menu === "thinking"}
+                  aria-haspopup="menu"
+                  label={`推理强度 ${thinkingLabel(currentThinking)}`}
+                  onClick={() => {
+                    // 悬停已展开时点击不收起，只把焦点交给档位列表。
+                    setThinkingFocusOnOpen(true);
+                    setMenu("thinking");
+                  }}
+                  tooltip={menu === "thinking" ? undefined : running ? "推理强度用于后续回合" : undefined}
+                >
+                  <Icon name="lightbulb" size={14} />
+                  <span>{thinkingLabel(currentThinking)}</span>
+                </ComposerActionButton>
+                <ThinkingPickerMenu
+                  anchorRef={thinkingAnchorRef}
+                  current={currentThinking}
+                  focusOnOpen={thinkingFocusOnOpen}
+                  hover={thinkingHover}
+                  levels={thinkingLevels}
+                  onClose={() => setMenu((current) => current === "thinking" ? null : current)}
+                  onSelect={(thinking) => {
+                    setMenu(null);
+                    if (currentAlias) startModelSwitch(currentAlias, thinking);
+                  }}
+                  open={menu === "thinking" && !modelSwitchDisabled}
+                />
+              </div>
+            ) : null}
             <div className="composer-menu-anchor" ref={modelAnchorRef}>
               <ComposerActionButton
                 className="biny-model-pill"
@@ -834,37 +898,30 @@ export const Composer = memo(function Composer({
                 active={menu === "model"}
                 aria-expanded={menu === "model"}
                 aria-haspopup="menu"
-                label={thinkingAvailable && currentThinking ? `${modelName} · ${thinkingLabel(currentThinking)}` : modelName}
+                label={modelName}
                 onClick={() => setMenu(menu === "model" ? null : "model")}
-                tooltip={menu === "model" ? undefined : running ? "模型与推理强度用于后续回合" : "模型与推理强度"}
+                tooltip={menu === "model" ? undefined : running ? "模型选择用于后续回合" : "选择模型"}
               >
                 {selectedModel ? (
                   <span className="model-trigger-brand">
                     <ProviderBrandIcon
                       className="provider-logo"
                       fallback={<ProviderBrandGlyph type={selectedModelCatalog?.iconTone ?? selectedModel.providerType} />}
-                      iconId={resolveProviderIconId(connections?.find((connection) => connection.providerAlias === selectedModel.provider)?.icon, selectedModelCatalog?.id) ?? modelFamilyIconId(selectedModel.model)}
+                      iconId={resolveProviderIconId(connections?.find((connection) => connection.providerAlias === selectedModel.provider)?.icon, selectedModelCatalog?.id, selectedModel.provider) ?? modelFamilyIconId(selectedModel.model)}
                     />
                   </span>
                 ) : null}
                 <span>{modelName}</span>
-                {thinkingAvailable && currentThinking ? <span className="model-trigger-thinking">{thinkingLabel(currentThinking)}</span> : null}
-                <Icon name="chevron" size={11} />
+                <Icon name="chevron" size={12} />
               </ComposerActionButton>
               <ModelPickerMenu
                 anchorRef={modelAnchorRef}
                 currentAlias={currentAlias}
-                currentThinking={currentThinking}
                 models={models}
                 onClose={() => setMenu(null)}
                 onOpenModelSettings={onOpenModelSettings}
                 onSelectModel={chooseModel}
-                onSelectThinking={(thinking) => {
-                  setMenu(null);
-                  if (currentAlias) startModelSwitch(currentAlias, thinking);
-                }}
                 open={menu === "model" && !modelSwitchDisabled}
-                thinkingLevels={thinkingLevels}
               />
             </div>
             {fastModeSupported ? (
@@ -882,6 +939,7 @@ export const Composer = memo(function Composer({
                 快速
               </ComposerActionButton>
             ) : null}
+            {footerAccessory}
           </div>
           <div className="biny-composer-footer-end">
             <div className="composer-menu-anchor">

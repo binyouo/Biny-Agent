@@ -66,7 +66,7 @@ async function testSelectionRecovery(mode: "none" | "manual" | "discovered", ste
       } else {
         if (phase === "resumed") {
           resumedSteps++;
-          const expected = mode === "none" ? [] : mode === "manual" ? ["Read"] : ["ToolSearch", "current_task_tool"];
+          const expected = mode === "none" ? [] : mode === "manual" ? ["Read", "ToolSearch"] : ["ToolSearch", "current_task_tool"];
           assert.deepEqual(context.tools.map((tool) => tool.name).sort(), expected.sort(), "terminal continuation must preserve original selection and only current-task discovery");
           assert.ok(context.messages.at(-1)?.role === "user", "terminal continuation retains its synthetic user instruction without treating it as new selection authority");
         }

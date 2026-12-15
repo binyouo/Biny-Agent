@@ -120,7 +120,7 @@ function MediaPlayback({ url, mimeType, kind, onRetry, onOpen }: { url: string; 
     <div className="file-media-controls" role="group" aria-label={`${label}播放控制`}>
       <button type="button" aria-label={`${playing ? "暂停" : "播放"}${label}`} disabled={!ready || pending || !!error} onClick={() => void togglePlay()}><Icon name={playing ? "pause" : "play"} size={16} /></button>
       <span className="file-media-time">{formatMediaTime(time)}</span>
-      <input type="range" aria-label="播放进度" min={0} max={duration || 100} step={0.1} value={Math.min(time, duration || time)} disabled={!ready || !duration || !!error} onInput={event => {
+      <input className="settings-range" type="range" aria-label="播放进度" min={0} max={duration || 100} step={0.1} value={Math.min(time, duration || time)} style={{ "--range-progress": `${duration ? Math.min(100, (time / duration) * 100) : 0}%` } as React.CSSProperties} disabled={!ready || !duration || !!error} onInput={event => {
         const value = Math.min(duration, Math.max(0, Number(event.currentTarget.value)));
         if (media.current && Number.isFinite(value)) { media.current.currentTime = value; setTime(value); }
       }} />

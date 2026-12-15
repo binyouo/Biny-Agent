@@ -51,7 +51,7 @@ export function SessionGoalPanel({ sessionId, projection, onMutation, onError }:
   };
   return <section className="biny-session-goal" aria-label="当前目标" aria-busy={pending}>
     <div className="biny-session-goal-row">
-      <Icon name="target-circle" size={15} className={`biny-session-goal-icon${goal.status === "active" ? " is-active" : ""}`} />
+      <Icon name="target-circle" size={16} className={`biny-session-goal-icon${goal.status === "active" ? " is-active" : ""}`} />
       <span className="biny-session-goal-label" role="status">{labels[goal.status]}</span>
       {editing ? <textarea ref={input} className="biny-session-goal-editor" aria-label="编辑目标正文" value={draft} rows={1} maxLength={20_000} disabled={pending}
         onChange={(event) => setDraft(event.target.value)} onBlur={() => void saveEdit()}
@@ -62,16 +62,16 @@ export function SessionGoalPanel({ sessionId, projection, onMutation, onError }:
         }} /> : <button type="button" className="biny-session-goal-preview" title={goal.evidence?.summary ? `${goal.objective}\n${goal.evidence.summary}` : goal.objective}
         aria-label="查看完整目标" aria-expanded={expanded} aria-controls={detailsId} onClick={() => setExpanded(!expanded)}>{goal.objective}</button>}
       <div className="biny-session-goal-actions">
-        {goal.status === "active" ? <button type="button" title="暂停" aria-label="暂停目标" disabled={pending} onMouseDown={(event) => { if (editing) event.preventDefault(); }} onClick={() => void change("session.goal.pause")}><Icon name="pause-outline" size={15} /></button> : null}
-        {goal.status === "paused" || goal.status === "blocked" ? <button type="button" title="继续" aria-label="继续目标" disabled={pending} onMouseDown={(event) => { if (editing) event.preventDefault(); }} onClick={() => void change("session.goal.resume")}><Icon name="play-outline" size={15} /></button> : null}
+        {goal.status === "active" ? <button type="button" title="暂停" aria-label="暂停目标" disabled={pending} onMouseDown={(event) => { if (editing) event.preventDefault(); }} onClick={() => void change("session.goal.pause")}><Icon name="pause-outline" size={16} /></button> : null}
+        {goal.status === "paused" || goal.status === "blocked" ? <button type="button" title="继续" aria-label="继续目标" disabled={pending} onMouseDown={(event) => { if (editing) event.preventDefault(); }} onClick={() => void change("session.goal.resume")}><Icon name="play-outline" size={16} /></button> : null}
         <button type="button" title={editing ? "取消编辑" : "编辑"} aria-label={editing ? "取消编辑目标" : "编辑目标"} disabled={pending} onMouseDown={(event) => { if (editing) event.preventDefault(); }} onClick={() => {
           if (editing) { cancelEdit(); return; }
           editedGoal.current = goal;
           setDraft(goal.objective);
           setError(undefined);
           setEditing(true);
-        }}><Icon name={editing ? "close" : "edit"} size={15} /></button>
-        <button type="button" title="删除" aria-label="删除目标" disabled={pending} onMouseDown={(event) => { if (editing) event.preventDefault(); }} onClick={() => void change("session.goal.clear")}><Icon name="trash" size={15} /></button>
+        }}><Icon name={editing ? "close" : "edit"} size={16} /></button>
+        <button type="button" title="删除" aria-label="删除目标" disabled={pending} onMouseDown={(event) => { if (editing) event.preventDefault(); }} onClick={() => void change("session.goal.clear")}><Icon name="trash" size={16} /></button>
       </div>
     </div>
     <div id={detailsId} className="biny-session-goal-details" hidden={!expanded}>

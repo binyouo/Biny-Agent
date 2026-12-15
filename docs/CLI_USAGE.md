@@ -123,7 +123,7 @@ biny tool call Read '{"path":"README.md"}' --session <session-id> --json
 ### 用量核算与工具直调
 
 - `session usage`：查询指定会话的 Token 消耗、费用估算与请求统计。
-- `biny usage`：汇总全局运行目录已落盘的本地历史用量（基于运行事件 ID 去重）。
+- `biny usage`：汇总全局运行目录已落盘的本地历史用量（基于运行事件 ID 去重）。只解析带用量字段的事件行，未改动的会话走 `.usage-v2.sqlite` 派生缓存不再重读；读不出或只有部分行可解析的会话会被跳过并在报告中单独说明，不再因为单个损坏文件放弃整份汇总。
 - `tool list`：查询当前会话已注册的可用工具目录及参数 Schema。
 - `tool call <name> [JSON]`：**不请求大模型**，直接通过所属 Host 工具执行器执行底层工具。调用严格遵循参数校验、路径权限、审批规则与审计日志；要求会话处于空闲状态。调用进程退出或按 `Ctrl+C` 时，Host 自动取消该次执行并安全收尾。
 
@@ -262,6 +262,7 @@ biny iab profile history <profile-id> --query github --limit 50 --json
 | **人格与情绪作息** | `soul`、`emotion`、`fatigue`、`sleep`、`wake`、`rest`、`selfie`、`travel` | 终端运行 `biny <模块> --help`。 |
 | **对象双链与引用** | `ref` | [扩展](EXTENSIONS.md)。 |
 | **任务目标与自动化** | `todo`、`task`、`goal`、`plan`、`graph`、`automation` | [目标与自动化](AUTOMATION.md)。 |
+| **个人助手** | `background`、`react`、`personal prefs` | [后台运行](AUTOMATION.md#后台运行)、[今日与例行任务](AUTOMATION.md#今日与例行任务)。 |
 | **交互提问** | `input` | [扩展](EXTENSIONS.md)。 |
 | **Skills 与外部导入** | `skill`、`imports` | [Skills](EXTENSIONS.md#skills) 与 [从其他应用导入](IMPORTS.md)。 |
 | **桌面控制** | `computer`、`cu` | [Computer Use](COMPUTER_USE.md)。 |

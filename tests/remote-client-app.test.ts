@@ -48,7 +48,9 @@ test("remote client pairs from the window hash, drives a Host session, and never
       case "projects": return { items: [{ id: "p1", name: "Demo project", path: "/work/demo" }] };
       case "sessions": return { items: [{ id: "s1", title: "Earlier work" }] };
       case "open": return idle;
-      case "timeline": return { turns: [earlier], total: 1 };
+      case "timeline": return request.before
+        ? { turns: [{ ...earlier, id: "t0", userMessageId: "m0", assistant: "First answer" }], hasEarlier: false, total: 2 }
+        : { turns: [earlier], hasEarlier: true, total: 2 };
       default: return { accepted: true };
     }
   });
@@ -81,6 +83,11 @@ test("remote client pairs from the window hash, drives a Host session, and never
     await settle(() => text().includes("Earlier work"), "session list");
     await React.act(async () => button("Earlier work").click());
     await settle(() => text().includes("Earlier answer"), "chat history");
+    await React.act(async () => button("加载更早消息").click());
+    await settle(() => text().includes("First answer"), "preceding history");
+    assert.ok(text().indexOf("First answer") < text().indexOf("Earlier answer"));
+    assert.ok(requests.some(request => request.method === "timeline" && request.before === "m1" && request.turns === 20));
+    assert.doesNotMatch(text(), /加载更早消息/u);
     assert.deepEqual(requests.filter(request => request.method === "open").map(request => (request as { sessionId: string }).sessionId), ["s1"]);
 
     await type(document.querySelector<HTMLTextAreaElement>(".rc-composer textarea")!, "Run the release checks");
@@ -124,7 +131,7 @@ test("remote client pairs from the window hash, drives a Host session, and never
     const opensBefore = requests.filter(request => request.method === "open").length;
     await React.act(async () => button("重新连接").click());
     await settle(() => requests.filter(request => request.method === "open").length === opensBefore + 1 && !text().includes("未完成的操作"), "session reopened after reconnect");
-    await settle(() => text().includes("Earlier answer") && requests.filter(request => request.method === "timeline").length >= 2, "timeline after reconnect");
+    await settle(() => text().includes("Earlier answer") && requests.filter(request => request.method === "timeline").length >= 3, "timeline after reconnect");
     assert.equal(requests.filter(request => request.method === "send").length, sendsBefore, "reconnecting does not resend messages");
 
     await React.act(async () => button("断开").click());
