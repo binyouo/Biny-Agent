@@ -61,3 +61,4 @@ docs/TUI_INTERACTION_REQUIREMENTS.md
 *.pyc
 .*-snapshots/
 .
+.alma-snapshots
