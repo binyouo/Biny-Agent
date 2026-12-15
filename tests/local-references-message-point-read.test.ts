@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { projectSessionsDir } from "../src/config/paths.js";
-import { LocalReferenceService } from "../src/session/localReferences.js";
+import { LocalReferenceGraph, LocalReferenceService } from "../src/session/localReferences.js";
 
 test("message reference creation reads only its requested session and keeps current visibility", async () => {
   const root = await fs.realpath(await fs.mkdtemp(path.join(os.tmpdir(), "reference-message-point-")));
@@ -31,6 +31,38 @@ test("message reference creation reads only its requested session and keeps curr
     assert.equal(result.content, "thread 63");
     assert.equal(result.uri, "biny://thread/thread-63/message/slot");
     assert.deepEqual(reads, [file("thread-63")]);
+
+    reads.length = 0;
+    assert.equal((await service.search("", "project", "thread", 1))[0]?.threadId, "thread-0");
+    assert.deepEqual(reads, []);
+    assert.deepEqual((await service.search("", "project", "message", 3)).map(item => item.threadId),
+      ["thread-0", "thread-1", "thread-10"]);
+    assert.deepEqual(reads, [file("thread-0"), file("thread-1"), file("thread-10")]);
+    reads.length = 0;
+    assert.deepEqual(await service.search("no matches", "project", "message", 1), []);
+    assert.equal(reads.length, 64);
+    const target = "biny://thread/thread-2";
+    const source = "biny://thread/thread-0/message/shared";
+    await write("thread-0", [
+      { type: "user_message", messageId: "shared", content: `@[t](${target}) @[t](${target})` },
+      { type: "tool_call", tool: "Read", toolCallId: "call", args: {} }
+    ]);
+    reads.length = 0;
+    assert.equal((await service.search("", "project", "tool-call", 1))[0]?.threadId, "thread-0");
+    assert.deepEqual(reads, [file("thread-0")]);
+    const graph = new LocalReferenceGraph(root, service);
+    try {
+      reads.length = 0;
+      const edge = { sourceUri: source, targetUri: target, kind: "automatic" };
+      assert.deepEqual(await graph.outlinks(source, "project"), [edge]);
+      assert.deepEqual([...new Set(reads)], [file("thread-0")]);
+      reads.length = 0;
+      assert.deepEqual(await graph.graph(target, "project"), { nodes: [target, source], links: [edge] });
+      assert.equal(reads.filter(name => name === file("thread-1")).length, 1);
+      await write("thread-0", [{ type: "user_message", messageId: "shared", content: "edited" }]);
+      assert.deepEqual(await graph.outlinks(source, "project"), []);
+      assert.deepEqual(await graph.related(target, "project"), []);
+    } finally { graph.close(); }
 
     await write("thread-63", [
       { type: "user_message", messageId: "shared", slotId: "slot", content: "old" },

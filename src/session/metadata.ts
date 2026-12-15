@@ -78,6 +78,10 @@ export interface SessionContextCheckpointState {
   userMessages: string[];
   nextSteps: string[];
   criticalContext: string[];
+  /** 答应了还没做的事；做完或取消前每次压缩都要带上。旧检查点没有这一栏，读取时按空列表补齐。 */
+  promises: string[];
+  /** 在等谁、等什么（回复、快递、后台运行、审批、某个日期）。旧检查点同样按空列表补齐。 */
+  waitingOn: string[];
 }
 
 export const sessionContextCheckpointFields = [
@@ -90,7 +94,9 @@ export const sessionContextCheckpointFields = [
   "errorsAndFixes",
   "userMessages",
   "nextSteps",
-  "criticalContext"
+  "criticalContext",
+  "promises",
+  "waitingOn"
 ] as const satisfies readonly (keyof SessionContextCheckpointState)[];
 
 export type SessionContextCheckpointField = typeof sessionContextCheckpointFields[number];

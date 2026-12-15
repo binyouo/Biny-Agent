@@ -20,25 +20,7 @@ export function assertSessionFileSize(size: number, label: string): void {
   }
 }
 
-export async function readBoundedSessionHandle(handle: FileHandle, label: string): Promise<Buffer> {
-  const initialStat = await handle.stat();
-  assertSessionFileSize(initialStat.size, label);
-  const chunks: Buffer[] = [];
-  let totalBytes = 0;
-  while (totalBytes <= maxSessionFileBytes) {
-    const remaining = maxSessionFileBytes + 1 - totalBytes;
-    const buffer = Buffer.allocUnsafe(Math.min(sessionReadChunkBytes, remaining));
-    const { bytesRead } = await handle.read(buffer, 0, buffer.length, totalBytes);
-    if (bytesRead === 0) break;
-    chunks.push(buffer.subarray(0, bytesRead));
-    totalBytes += bytesRead;
-  }
-  assertSessionFileSize(totalBytes, label);
-  const finalStat = await handle.stat();
-  assertSessionFileSize(finalStat.size, label);
-  return Buffer.concat(chunks, totalBytes);
-}
-
+/** 固定读取开始时的文件长度，按 JSONL 的 LF 分行；内存只保留一行与一个读取块。 */
 export async function* readSessionEventLines(handle: FileHandle, size: number): AsyncGenerator<string> {
   if (!Number.isSafeInteger(size) || size < 0) throw new Error("Session has an unreadable size.");
   let offset = 0;
@@ -54,19 +36,53 @@ export async function* readSessionEventLines(handle: FileHandle, size: number): 
     while (start < bytesRead) {
       const newline = buffer.indexOf(0x0a, start);
       const end = newline < 0 || newline >= bytesRead ? bytesRead : newline;
-      const part = buffer.subarray(start, end);
-      lineBytes += part.length;
+      lineBytes += end - start;
       if (lineBytes > maxSessionEventLineBytes) {
         throw new Error(`Session event line ${String(lineNumber)} exceeds the maximum size of ${String(maxSessionEventLineBytes)} bytes.`);
       }
-      parts.push(part);
-      if (end === bytesRead) break;
-      yield Buffer.concat(parts, lineBytes).toString("utf8") + "\n";
-      parts = [];
+      if (end === bytesRead) {
+        parts.push(buffer.subarray(start, end));
+        break;
+      }
+      // 同块内的完整行直接解码，只有跨块行才需要拼接 UTF-8 字节。
+      if (!parts.length) yield buffer.toString("utf8", start, end + 1);
+      else {
+        parts.push(buffer.subarray(start, end));
+        yield Buffer.concat(parts, lineBytes).toString("utf8") + "\n";
+        parts = [];
+      }
       lineBytes = 0;
       lineNumber++;
       start = end + 1;
     }
   }
   if (lineBytes) yield Buffer.concat(parts, lineBytes).toString("utf8");
+}
+
+/** 从上一页的起点往回读，按字节找换行，拼完整行后才解码 UTF-8。 */
+export async function* readEarlierSessionLines(handle: FileHandle, end: number): AsyncGenerator<{ offset: number; line: string }> {
+  let parts: Buffer[] = [];
+  let length = 0;
+  let terminated = false;
+  for (let position = end; position > 0;) {
+    const chunk = Buffer.allocUnsafe(Math.min(position, sessionReadChunkBytes));
+    position -= chunk.length;
+    const { bytesRead } = await handle.read(chunk, 0, chunk.length, position);
+    if (bytesRead !== chunk.length) throw new Error("Session changed while reading history.");
+    let right = chunk.length;
+    while (right > 0) {
+      const newline = chunk.lastIndexOf(0x0a, right - 1);
+      const part = chunk.subarray(newline + 1, right);
+      length += part.length;
+      if (length > maxSessionEventLineBytes) throw new Error("Session event exceeds the maximum line size.");
+      parts.push(part);
+      if (newline === -1) break;
+      if (length) yield { offset: position + newline + 1, line: Buffer.concat(parts.reverse(), length).toString("utf8") + (terminated ? "\n" : "") };
+      terminated = true;
+      parts = [];
+      length = 0;
+      right = newline;
+    }
+  }
+  if (length) yield { offset: 0, line: Buffer.concat(parts.reverse(), length).toString("utf8") + (terminated ? "\n" : "") };
 }

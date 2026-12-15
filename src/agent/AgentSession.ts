@@ -3915,7 +3915,7 @@ export class AgentSession {
     const previousCheckpoint = this.contextMemory.snapshot().checkpoint;
     const state: SessionContextCheckpointState | undefined = result.checkpoint === undefined ? undefined : {
       goal: [], constraints: [], done: [], inProgress: [], blocked: [], decisions: [],
-      errorsAndFixes: [], userMessages: [], nextSteps: [], criticalContext: []
+      errorsAndFixes: [], userMessages: [], nextSteps: [], criticalContext: [], promises: [], waitingOn: []
     };
     const evidence: SessionContextCheckpoint["evidence"] = [];
     for (const field of sessionContextCheckpointFields) {
