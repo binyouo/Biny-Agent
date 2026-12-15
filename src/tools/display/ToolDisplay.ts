@@ -5,10 +5,11 @@ import { classifyDiffLines } from "../../utils/diffLines.js";
 import { redactSecrets, redactSensitiveValue } from "../../utils/secrets.js";
 import { resolveWorkspaceFileEntry, resolveWorkspacePath } from "../../workspace/resolvePath.js";
 import { applyHashlineEdits } from "../file/hashline.js";
-import { applyStringEdit } from "../file/stringEdit.js";
+import { applyStringEdit, assertUnicodeText } from "../file/stringEdit.js";
 import { patchArgsSchema, patchContent } from "../file/applyPatch.js";
 import { editArgsSchema } from "../file/editFile.js";
-import { maxEditFileBytes, readBoundedUtf8File } from "../file/safeFileIo.js";
+import { readOptionalFile } from "../file/writeFile.js";
+import { readUtf8FileForEdit } from "../file/safeFileIo.js";
 export interface ToolCallInput {
   id: string;
   name: string;
@@ -71,8 +72,11 @@ export const toolDisplayRules: Record<string, ToolDisplayRule> = {
     async summarize(args, context) {
       const { operation } = patchArgsSchema.parse(args);
       if (operation.type === "delete_file") resolveWorkspaceFileEntry(context.workspaceRoot, operation.path, context.ignore);
-      const content = await readExistingFileForDiff(operation.path, context, operation.type === "create_file");
-      const diff = createUnifiedDiff(operation.path, content, patchContent(content, operation));
+      const absolute = resolveWorkspacePath(context.workspaceRoot, operation.path, context.ignore);
+      const { content } = operation.type === "create_file" ? await readOptionalFile(absolute)
+        : await readUtf8FileForEdit(absolute, undefined, operation.type === "update_file");
+      const kind = operation.type === "create_file" ? "create" : operation.type === "delete_file" ? "delete" : "update";
+      const diff = createUnifiedDiff(operation.path, content, patchContent(content, operation), kind);
       return { details: `${operation.type}: ${operation.path}`, diff, preview: formatUnifiedDiffPreview(operation.path, diff, 16), requireFullYes: operation.type === "delete_file" };
     }
   },
@@ -93,16 +97,17 @@ export const toolDisplayRules: Record<string, ToolDisplayRule> = {
     async summarize(args, context) {
       const filePath = getStringField(args, "path");
       const content = getStringField(args, "content");
-      const oldContent = await readExistingFileForDiff(filePath, context, true);
-      const diff = oldContent ? createUnifiedDiff(filePath, oldContent, content) : undefined;
-      const preview = oldContent
+      assertUnicodeText(content, "content");
+      const before = await readOptionalFile(resolveWorkspacePath(context.workspaceRoot, filePath, context.ignore));
+      const diff = before.snapshot ? createUnifiedDiff(filePath, before.content, content, "update") : undefined;
+      const preview = before.snapshot
         ? formatUnifiedDiffPreview(filePath, diff ?? "", 16)
         : formatFileContentPreview(filePath, content, 16);
       return {
         details: `File: ${filePath}\nBytes: ${Buffer.byteLength(content, "utf8")}`,
         diff,
         preview,
-        changeSummary: oldContent ? `Overwrite ${filePath}` : `Create ${filePath}`
+        changeSummary: before.snapshot ? `Overwrite ${filePath}` : `Create ${filePath}`
       };
     }
   },
@@ -112,9 +117,10 @@ export const toolDisplayRules: Record<string, ToolDisplayRule> = {
       const parsed = editArgsSchema.parse(args);
       const filePath = parsed.path;
       if (parsed.operation === "delete" || parsed.operation === "move") resolveWorkspaceFileEntry(context.workspaceRoot, filePath, context.ignore);
-      const oldContent = await readExistingFileForDiff(filePath, context);
+      const absolute = resolveWorkspacePath(context.workspaceRoot, filePath, context.ignore);
+      const { content: oldContent } = await readUtf8FileForEdit(absolute, undefined, parsed.operation === "update");
       if (parsed.operation === "delete") {
-        const diff = createUnifiedDiff(filePath, oldContent, "");
+        const diff = createUnifiedDiff(filePath, oldContent, "", "delete");
         return {
           details: `File: ${filePath}\nBytes: ${Buffer.byteLength(oldContent, "utf8")}`,
           diff,
@@ -132,7 +138,7 @@ export const toolDisplayRules: Record<string, ToolDisplayRule> = {
         };
       }
       const next = "edits" in parsed ? applyHashlineEdits(oldContent, parsed.edits) : applyStringEdit(oldContent, parsed.old_string, parsed.new_string, parsed.replace_all);
-      const diff = createUnifiedDiff(filePath, oldContent, next.content);
+      const diff = createUnifiedDiff(filePath, oldContent, next.content, "update");
       const preview = formatUnifiedDiffPreview(filePath, diff, 16);
       return {
         details: `File: ${filePath}`,
@@ -173,16 +179,6 @@ const defaultDisplayRule: ToolDisplayRule = {
     return { details: JSON.stringify(redactSensitiveValue(args), null, 2) };
   }
 };
-
-async function readExistingFileForDiff(filePath: string, context: ToolDisplayContext, allowMissing = false): Promise<string> {
-  const absolutePath = resolveWorkspacePath(context.workspaceRoot, filePath, context.ignore);
-  try {
-    return (await readBoundedUtf8File(absolutePath, maxEditFileBytes, "reject")).content;
-  } catch (error) {
-    if (allowMissing && typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT") return "";
-    throw error;
-  }
-}
 
 function getStringField(value: unknown, key: string): string {
   if (typeof value !== "object" || value === null) return "";

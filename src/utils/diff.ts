@@ -1,10 +1,19 @@
-export function createUnifiedDiff(filePath: string, oldContent: string, newContent: string): string {
-  if (oldContent === newContent) return `(no changes in ${filePath})`;
+/**
+ * 轻量 diff 生成模块。
+ *
+ * 这里生成的 unified diff 主要用于写入或编辑前的权限确认展示。它不追求完整 git diff hunk
+ * 元数据，只需要让用户清楚看到旧内容和新内容的逐行差异。
+ */
+export function createUnifiedDiff(filePath: string, oldContent: string, newContent: string, operation?: "create" | "update" | "delete"): string {
+  if (oldContent === newContent && operation !== "create" && operation !== "delete") return `(no changes in ${filePath})`;
 
   const oldLines = splitLines(oldContent);
   const newLines = splitLines(newContent);
-  const oldHeader = oldContent ? `a/${filePath}` : "/dev/null";
-  const lines = [`--- ${oldHeader}`, `+++ b/${filePath}`, "@@"];
+  // 文件存在性不能从空字符串推断。调用方有实际操作类型时以它为准。
+  const created = operation === undefined ? !oldContent : operation === "create";
+  const oldHeader = created ? "/dev/null" : `a/${filePath}`;
+  const newHeader = operation === "delete" ? "/dev/null" : `b/${filePath}`;
+  const lines = [`--- ${oldHeader}`, `+++ ${newHeader}`, "@@"];
   const max = Math.max(oldLines.length, newLines.length);
 
   for (let index = 0; index < max; index += 1) {

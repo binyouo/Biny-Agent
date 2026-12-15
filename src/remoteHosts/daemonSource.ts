@@ -6,6 +6,8 @@
 export const remoteDaemonVersion = 1;
 
 export const remoteDaemonSource = String.raw`#!/usr/bin/env node
+import { randomUUID } from 'node:crypto';
+import { linkSync, lstatSync, renameSync, unlinkSync } from 'node:fs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -44,8 +46,12 @@ async function contained(p, root) {
 }
 const PATH_KEYS = ['path', 'from', 'to', 'cwd'];
 
+function version(st) {
+  return [st.dev, st.ino, st.size, st.mtimeMs, st.ctimeMs].join(':');
+}
+
 function info(st) {
-  return { type: st.isDirectory() ? 'directory' : st.isFile() ? 'file' : st.isSymbolicLink() ? 'symlink' : 'other', size: st.size, mtimeMs: st.mtimeMs, mode: st.mode & 0o7777 };
+  return { version: version(st), type: st.isDirectory() ? 'directory' : st.isFile() ? 'file' : st.isSymbolicLink() ? 'symlink' : 'other', size: st.size, mtimeMs: st.mtimeMs, mode: st.mode & 0o7777 };
 }
 
 function globRegExp(pattern) {
@@ -76,46 +82,102 @@ async function glob(params) {
   const matcher = globRegExp(String(params.pattern || '**/*'));
   const limit = Math.min(Number(params.limit) || 200, 5000);
   const out = [];
+  const unreadableDirectories = [];
   let seen = 0;
+  const key = entry => entry.name + (entry.isDirectory() ? '/' : '');
   const walk = async (dir, rel) => {
     let entries;
-    try { entries = await fs.readdir(dir, { withFileTypes: true }); } catch { return; }
+    try { entries = await fs.readdir(dir, { withFileTypes: true }); }
+    catch {
+      unreadableDirectories.push(rel ? rel.slice(0, -1) : '.');
+      return;
+    }
+    // 先按完整路径顺序遍历，再应用游标和页长，保证下一页能越过前一页的扫描范围。
+    entries.sort((a, b) => key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0);
     for (const entry of entries) {
       if (out.length >= limit || ++seen > MAX_WALK_ENTRIES) return;
       if (SKIP.has(entry.name)) continue;
       if (!params.dot && entry.name.startsWith('.')) continue;
-      const relative = rel ? rel + '/' + entry.name : entry.name;
-      const full = path.join(dir, entry.name);
-      if (matcher.test(relative)) {
-        try { const st = await fs.stat(full); out.push({ path: relative, type: info(st).type, size: st.size, mtimeMs: st.mtimeMs }); } catch {}
+      const relative = rel + entry.name;
+      if (entry.isDirectory()) {
+        const prefix = relative + '/';
+        if (!params.cursor || prefix >= params.cursor || params.cursor.startsWith(prefix)) {
+          await walk(path.join(dir, entry.name), prefix);
+        }
+      } else if (entry.isFile() && (!params.cursor || relative > params.cursor) && matcher.test(relative)) {
+        out.push({ path: relative });
       }
-      if (entry.isDirectory()) await walk(full, relative);
     }
   };
-  await walk(root, '');
-  return { items: out, truncated: out.length >= limit || seen > MAX_WALK_ENTRIES };
+  await walk(root, params.prefix || '');
+  return { items: out, truncated: seen > MAX_WALK_ENTRIES, unreadableDirectories };
+}
+
+function changed() {
+  return Object.assign(new Error('file changed after it was read'), { code: 'ECHANGED' });
+}
+
+// 让同一助手内其他请求无法插入最后一次校验和提交之间。
+function checkedFile(file, expected) {
+  const st = lstatSync(file, { throwIfNoEntry: false });
+  if (!st) throw changed();
+  if (!st.isFile()) throw Object.assign(new Error('not a regular file'), { code: 'EINVAL' });
+  if (version(st) !== expected) throw changed();
+  return st;
+}
+
+function uncertain(error) {
+  return Object.assign(new Error('Check file state before retrying: ' + error.message), { code: 'EUNCERTAIN' });
 }
 
 async function writeAtomic(params) {
   const target = expand(params.path);
   const data = Buffer.from(String(params.b64 || ''), 'base64');
-  if (params.mkdirp) await fs.mkdir(path.dirname(target), { recursive: true });
-  let mode;
+  const previous = params.expected === null ? undefined : checkedFile(target, params.expected);
+  if (!previous && params.mkdirp) await fs.mkdir(path.dirname(target), { recursive: true });
+  const temporary = path.join(path.dirname(target), '.biny-' + randomUUID() + '.tmp');
+  const handle = await fs.open(temporary, 'wx', previous ? 0o600 : 0o666);
+  let committed = false;
   try {
-    const st = await fs.stat(target);
-    if (params.exclusive) throw Object.assign(new Error('file exists'), { code: 'EEXIST' });
-    if (params.expected === null) throw Object.assign(new Error('file was created after it was read'), { code: 'ECHANGED' });
-    if (params.expected && (st.size !== params.expected.size || st.mtimeMs !== params.expected.mtimeMs)) throw Object.assign(new Error('file changed after it was read'), { code: 'ECHANGED' });
-    mode = st.mode & 0o7777;
-  } catch (error) {
-    if (error.code !== 'ENOENT') throw error;
-    if (params.expected) throw Object.assign(new Error('file was removed after it was read'), { code: 'ECHANGED' });
+    try {
+      await handle.writeFile(data);
+      if (previous) await handle.chmod(previous.mode & 0o777);
+    } finally {
+      await handle.close();
+    }
+    if (previous) {
+      checkedFile(target, params.expected);
+      renameSync(temporary, target);
+    } else {
+      // 创建时由文件系统独占目标名，不能覆盖并发创建的文件或悬空链接。
+      linkSync(temporary, target);
+    }
+    committed = true;
+    return {};
+  } finally {
+    if (!committed || !previous) {
+      try { await fs.unlink(temporary); }
+      catch (error) { throw committed ? uncertain(error) : error; }
+    }
   }
-  const temporary = path.join(path.dirname(target), '.' + path.basename(target) + '.biny-' + process.pid + '-' + Date.now() + '.tmp');
-  await fs.writeFile(temporary, data, mode === undefined ? undefined : { mode });
-  try { await fs.rename(temporary, target); } catch (error) { await fs.rm(temporary, { force: true }); throw error; }
-  const st = await fs.stat(target);
-  return { size: st.size, mtimeMs: st.mtimeMs };
+}
+
+function moveFile(p) {
+  const from = expand(p.from);
+  const to = expand(p.to);
+  const before = checkedFile(from, p.expected);
+  linkSync(from, to);
+  try {
+    // 硬链接会更新 ctime。删源文件前再次确认两个路径都指向刚才的普通文件。
+    for (const file of [from, to]) {
+      const st = lstatSync(file);
+      if (st.dev !== before.dev || st.ino !== before.ino || st.size !== before.size || st.mtimeMs !== before.mtimeMs) throw changed();
+    }
+    unlinkSync(from);
+    return {};
+  } catch (error) {
+    throw uncertain(error);
+  }
 }
 
 const methods = {
@@ -124,20 +186,31 @@ const methods = {
   },
   async stat(p) { return info(await fs.stat(expand(p.path))); },
   async lstat(p) { return info(await fs.lstat(expand(p.path))); },
-  async exists(p) { try { await fs.access(expand(p.path)); return { exists: true }; } catch { return { exists: false }; } },
   async readFile(p) {
     const file = expand(p.path);
     const st = await fs.stat(file);
     if (!st.isFile()) throw Object.assign(new Error('not a regular file'), { code: 'EISDIR' });
     const max = Math.min(Number(p.maxBytes) || MAX_READ_BYTES, MAX_READ_BYTES);
     if (st.size > max) throw Object.assign(new Error('file is larger than ' + max + ' bytes'), { code: 'EFBIG' });
-    const data = await fs.readFile(file);
-    return { b64: data.toString('base64'), size: st.size, mtimeMs: st.mtimeMs };
+    try {
+      const data = await fs.readFile(file);
+      if (version(await fs.stat(file)) !== version(st)) throw changed();
+      return { b64: data.toString('base64'), version: version(st) };
+    } catch (error) {
+      // 只有初次查询的 ENOENT 才代表可新建，读取中被删除属于冲突。
+      if (error.code === 'ENOENT') throw changed();
+      throw error;
+    }
   },
   writeFile: writeAtomic,
   async mkdir(p) { await fs.mkdir(expand(p.path), { recursive: p.recursive !== false }); return {}; },
-  async rm(p) { await fs.rm(expand(p.path), { recursive: Boolean(p.recursive), force: Boolean(p.force) }); return {}; },
-  async rename(p) { await fs.rename(expand(p.from), expand(p.to)); return {}; },
+  rm(p) {
+    const file = expand(p.path);
+    checkedFile(file, p.expected);
+    unlinkSync(file);
+    return {};
+  },
+  rename: moveFile,
   async readdir(p) {
     const entries = await fs.readdir(expand(p.path), { withFileTypes: true });
     return entries.map(e => ({ name: e.name, type: e.isDirectory() ? 'directory' : e.isFile() ? 'file' : e.isSymbolicLink() ? 'symlink' : 'other' }));

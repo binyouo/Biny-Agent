@@ -1,6 +1,19 @@
+// Unicode 模式只命中未配对的代理项，避免匹配半个字符或在 UTF-8 落盘时被改写为 U+FFFD。
+export function assertUnicodeText(value: string, field: string): void {
+  if (/[\uD800-\uDFFF]/u.test(value)) throw new Error(`${field} must contain valid Unicode.`);
+}
+
+/** 搜索替换输入：先精确匹配，再容忍换行和行内空白差异；歧义不静默选第一个位置。 */
 export function applyStringEdit(content: string, oldString: string, newString: string, replaceAll = false): { content: string; firstChangedLine: number; replacements: number } {
   if (!oldString) throw new Error("old_string must not be empty. Use Write to create a file.");
   if (oldString === newString) throw new Error("old_string and new_string are identical.");
+  assertUnicodeText(oldString, "old_string");
+  assertUnicodeText(newString, "new_string");
+  // 用字面量分隔和拼接，避免逐个分配匹配对象，也让替换文本里的 $& 等字符保持原样。
+  if (replaceAll && content.indexOf(oldString, 0) >= 0) {
+    const parts = content.split(oldString);
+    return { content: parts.join(newString), firstChangedLine: parts[0]!.split("\n").length, replacements: parts.length - 1 };
+  }
   const spans: Array<{ start: number; end: number }> = [];
   let offset = 0;
   while (offset <= content.length - oldString.length) {
@@ -38,15 +51,17 @@ export function applyStringEdit(content: string, oldString: string, newString: s
   }
   if (!spans.length) throw new Error("old_string was not found. Read the file and use the exact text.");
   if (spans.length > 1 && !replaceAll) throw new Error(`old_string matches ${String(spans.length)} locations. Provide more context or set replace_all.`);
-  for (let index = 1; index < spans.length; index += 1) {
-    if (spans[index]!.start < spans[index - 1]!.end) throw new Error("Replacement spans overlap. Provide more exact context.");
-  }
   const firstChangedLine = content.slice(0, spans[0]!.start).split("\n").length;
-  let result = content;
-  for (let index = spans.length - 1; index >= 0; index -= 1) {
-    const span = spans[index]!;
-    result = result.slice(0, span.start) + newString + result.slice(span.end);
+  // 只截取未替换的原文片段，避免密集替换时为每一处匹配重建整份文件。
+  const pieces: string[] = [];
+  let cursor = 0;
+  for (const span of spans) {
+    if (span.start < cursor) throw new Error("Replacement spans overlap. Provide more exact context.");
+    pieces.push(content.slice(cursor, span.start));
+    cursor = span.end;
   }
+  pieces.push(content.slice(cursor));
+  const result = pieces.join(newString);
   if (result === content) throw new Error("The replacement does not change the file.");
   return { content: result, firstChangedLine, replacements: spans.length };
 }
