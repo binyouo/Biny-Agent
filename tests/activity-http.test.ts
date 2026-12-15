@@ -99,7 +99,7 @@ async function testActivityRestSummaryAndReportProjection(): Promise<void> {
 }
 
 async function testActivityStatusProjectsRunningHost(): Promise<void> {
-  const settings = { ...defaultActivitySettings, outputDirectory: "/tmp/activity-rest-status" };
+  const settings = { ...defaultActivitySettings, enabled: true, outputDirectory: "/tmp/activity-rest-status" };
   const runtime = {
     state: "running" as const, collectorAvailable: true, screenRecordingGranted: true,
     accessibilityGranted: true, fallbackAvailable: true, screenLocked: true,

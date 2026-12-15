@@ -6,6 +6,10 @@ import { redactActivityOcrText } from "../src/activity/redaction.js";
 import { createFileConfigStore } from "../src/config/store.js";
 import { configSchema, defaultConfig } from "../src/config/schema.js";
 
+assert.equal(defaultConfig.activity.enabled, false);
+assert.equal(configSchema.parse({ ...defaultConfig, activity: undefined }).activity.enabled, false);
+assert.equal(configSchema.parse({ ...defaultConfig, activity: { jpegQuality: 60 } }).activity.enabled, false);
+
 const obsoleteKeys = ["externalPolicy", "externalConfirmed", "analysisPolicy", "analysisExternalConfirmed"];
 for (const policy of ["local_only", "confirm_external", "external_allowed"]) {
   const parsed = configSchema.parse({
@@ -37,6 +41,7 @@ const store = createFileConfigStore(workspace, {
   }
 });
 try {
+  assert.equal((await store.load()).activity.enabled, false, "首次启动不自动采集");
   for (const enabled of [true, false]) {
     const current = await store.loadVersioned!();
     const saved = await store.saveVersioned!({

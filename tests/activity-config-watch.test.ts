@@ -23,7 +23,7 @@ createInterface({input:process.stdin}).on('line', line => {
 });
 `, { mode: 0o700 });
 const service = new ActivityRecorderService({ agentDir: root, configStore: store, inputMonitorPath });
-const config = { ...defaultConfig, activity: { ...defaultActivitySettings, outputDirectory: path.join(root, "records"), enabled: false } };
+const config = { ...defaultConfig, activity: { ...defaultActivitySettings, outputDirectory: path.join(root, "records") } };
 const starts = async (): Promise<Array<typeof config.activity>> => (await readFile(startsPath, "utf8").catch(() => "")).trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
 const updates = async (): Promise<Array<typeof config.activity>> => (await readFile(updatesPath, "utf8").catch(() => "")).trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
 const save = async (): Promise<void> => {
@@ -35,6 +35,8 @@ try {
   await store.save(config);
   await service.initialize();
   assert.equal(service.snapshot().state, "paused");
+  assert.equal(service.httpCaptureStatus().running, false);
+  assert.deepEqual(await starts(), [], "首次启动不拉起权限监听进程");
   config.activity.enabled = true;
   await save();
   await waitFor(async () => (await starts()).length === 1);

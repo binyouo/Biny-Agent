@@ -94,6 +94,7 @@ try {
 
     const settings = {
       ...defaultActivitySettings,
+      enabled: true,
       outputDirectory: path.join(root, "records"),
       captureDebounceMs: 3_000,
       heartbeatMs: 60_000,

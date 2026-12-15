@@ -79,8 +79,6 @@ import { SearchOverlay } from "./components/overlays/SearchOverlay.js";
 import { SlashResultOverlay } from "./components/overlays/SlashResultOverlay.js";
 import { MessageReferencesDialog } from "./components/overlays/MessageReferencesDialog.js";
 import { DateReferenceDetailDialog } from "./components/overlays/DateReferenceDetailDialog.js";
-import { PermissionsIntro } from "./components/overlays/PermissionsIntro.js";
-import { permissionsIntroPending } from "./components/overlays/permissionsIntroState.js";
 import { SettingsOverlay, type SettingsTab } from "./components/settings/SettingsOverlay.js";
 import { warmSettingsSnapshot } from "./components/settings/SettingsDraftProvider.js";
 import { settingsPageNeedsSnapshot } from "./components/settings/settingsData.js";
@@ -171,7 +169,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [remoteProjectOpen, setRemoteProjectOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [permissionsIntro, setPermissionsIntro] = useState(permissionsIntroPending);
   const [quickChatSettings, setQuickChatSettings] = useState<DesktopQuickChatSettings>();
   const [settingsTargetTab, setSettingsTargetTab] = useState<SettingsTab>();
   const [temporalSourceTarget, setTemporalSourceTarget] = useState<{ sessionId: string; messageId: string }>();
@@ -2286,7 +2283,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
             selectedProjectId={workspace?.project.id}
             sessions={sidebarSessions}
           />
-          {permissionsIntro ? <PermissionsIntro onDone={() => setPermissionsIntro(false)} /> : null}
           <NewProjectDialog open={newProjectOpen} onClose={() => setNewProjectOpen(false)} onCreate={submitNewProject} />
           <RemoteProjectDialog open={remoteProjectOpen} onClose={() => setRemoteProjectOpen(false)} onOpen={openRemoteProject} />
           <SettingsOverlay

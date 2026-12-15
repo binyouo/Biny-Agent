@@ -56,7 +56,7 @@ function requestFrame(callback: FrameRequestCallback): number {
 }
 function cancelFrame(id: number): void { frameHost?.cancel(id); }
 
-async function fixture(t: TestContext) {
+async function fixture(t: TestContext, platform = "linux") {
   const resources: { dom?: JSDOM; root?: Root; React?: typeof import("react"); imports?: ReturnType<typeof registerHooks> } = {};
   const restore: Array<() => void> = [];
   const frames = new Map<number, FrameRequestCallback>();
@@ -101,6 +101,7 @@ async function fixture(t: TestContext) {
   const dom = new DOM('<!doctype html><div id="root"></div>', { url: "https://desktop.test", pretendToBeVisual: true });
   resources.dom = dom;
   const window = dom.window; const document = window.document;
+  document.documentElement.dataset.platform = platform;
   frameHost = { request(callback) { const id = ++nextFrame; frames.set(id, callback); return id; }, cancel(id) { frames.delete(id); } };
   class LayoutObserver { observe(): void {} unobserve(): void {} disconnect(): void {} }
   for (const [key, value] of Object.entries({
@@ -130,7 +131,7 @@ async function fixture(t: TestContext) {
   const api: Record<string, unknown> = {
     resolvePermission(projectId: string, requestId: string, result: PermissionResult) { const gate = deferred<void>(); permissions.push({ projectId, requestId, result, gate }); return gate.promise; },
     refreshProject: async (projectId: string) => workspace(projectId),
-    bootstrap: async (): Promise<DesktopBootstrap> => ({ version: "test", platform: "linux", projects: [project("a"), project("b")],
+    bootstrap: async (): Promise<DesktopBootstrap> => ({ version: "test", platform, projects: [project("a"), project("b")],
       sidebarSessions: [session("a"), session("a", "second-a"), session("b")], workspace: workspace("a"), activeView: "chat",
       sidebarWidth: 240, filePanelWidth: 320, themePreference: "light", fontPreference: { family: "system", size: 14 } }),
     selectProject: async (id: string) => workspace(id),
@@ -180,6 +181,15 @@ async function fixture(t: TestContext) {
     card: () => document.querySelector(".permission-card")?.textContent ?? ""
   };
 }
+
+test("fresh macOS launch and refocus do not open a system permission dialog or call permission IPC", async t => {
+  // The fixture rejects every IPC call outside its allowlist, including permission reads and requests.
+  const h = await fixture(t, "darwin");
+  assert.equal(h.window.localStorage.getItem("biny.permissionsIntroDone"), null);
+  assert.doesNotMatch(h.text(), /系统权限/u);
+  await h.React.act(async () => { h.window.dispatchEvent(new h.window.Event("focus")); });
+  assert.doesNotMatch(h.text(), /系统权限/u);
+});
 
 async function prepare(t: TestContext, choice: "allow" | "deny" = "allow") {
   const h = await fixture(t);

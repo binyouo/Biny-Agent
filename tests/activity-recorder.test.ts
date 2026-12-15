@@ -132,7 +132,7 @@ async function testActivityServiceLifecycleQueue(): Promise<void> {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-activity-service-"));
   const config = {
     ...defaultConfig,
-    activity: { ...defaultActivitySettings, outputDirectory: root }
+    activity: { ...defaultActivitySettings, enabled: true, outputDirectory: root }
   };
   const configStore = {
     load: async () => config,
@@ -167,7 +167,7 @@ done
   await chmod(inputMonitorPath, 0o700);
   const config = {
     ...defaultConfig,
-    activity: { ...defaultActivitySettings, outputDirectory: root }
+    activity: { ...defaultActivitySettings, enabled: true, outputDirectory: root }
   };
   const configStore = { load: async () => config } as AgentConfigStore;
   const service = new ActivityRecorderService({ agentDir: root, configStore, inputMonitorPath });
@@ -206,7 +206,7 @@ done
   await chmod(inputMonitorPath, 0o700);
   let config = {
     ...defaultConfig,
-    activity: { ...defaultActivitySettings, outputDirectory: root }
+    activity: { ...defaultActivitySettings, enabled: true, outputDirectory: root }
   };
   let revision = "1";
   const configStore = {
@@ -249,7 +249,7 @@ exit 64
   await chmod(inputMonitorPath, 0o700);
   const config = {
     ...defaultConfig,
-    activity: { ...defaultActivitySettings, outputDirectory: root }
+    activity: { ...defaultActivitySettings, enabled: true, outputDirectory: root }
   };
   const configStore = { load: async () => config } as AgentConfigStore;
   const service = new ActivityRecorderService({ agentDir: root, configStore, inputMonitorPath });
@@ -1092,7 +1092,7 @@ async function testBuildReportPersistsDailyNote(): Promise<void> {
 
     const config = {
       ...defaultConfig,
-      activity: { ...defaultActivitySettings, outputDirectory: root }
+      activity: { ...defaultActivitySettings, enabled: true, outputDirectory: root }
     };
     const configStore = { load: async () => config } as AgentConfigStore;
     const service = new ActivityRecorderService({ agentDir: root,

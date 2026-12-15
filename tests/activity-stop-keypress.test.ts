@@ -127,6 +127,7 @@ async function fixture(
   await writeFile(inputMonitorPath, script, { mode: 0o700 });
   const settings = {
     ...defaultActivitySettings,
+    enabled: true,
     outputDirectory: path.join(root, "records"),
     sensitiveApplications: [privateBundle]
   };

@@ -3,7 +3,7 @@ import { z } from "zod";
 export const activityDataResidencySchema = z.enum(["local", "external"]);
 
 export const defaultActivitySettings = {
-  enabled: true,
+  enabled: false,
   captureDebounceMs: 4_000,
   heartbeatMs: 120_000,
   idleTimeoutMs: 30_000,
@@ -69,7 +69,7 @@ function stripDeprecatedActivitySettings(value: unknown): unknown {
 }
 
 const activitySettingsObjectSchema = z.object({
-  enabled: z.boolean().default(true),
+  enabled: z.boolean().default(defaultActivitySettings.enabled),
   captureDebounceMs: z.number().int().min(0).max(30_000).default(4_000),
   heartbeatMs: z.number().int().min(0).max(300_000).default(120_000),
   idleTimeoutMs: z.number().int().min(0).max(600_000).default(30_000),
