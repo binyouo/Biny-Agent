@@ -4,7 +4,8 @@ import XCTest
 final class TimelineMergeTests: XCTestCase {
     private func turn(_ id: String, message: String? = nil, reply: String = "") -> TimelineTurn {
         TimelineTurn(id: id, user: "q", userMessageId: message, assistant: reply, reasoning: "", status: "completed", tools: [], steps: [],
-                     error: nil, durationMs: nil, model: nil, timestamp: nil, userAttachments: nil, automated: nil)
+                     error: nil, durationMs: nil, model: nil, timestamp: nil, userAttachments: nil, automated: nil,
+                     assistantMessageId: nil, notice: nil, userReactions: nil, assistantReactions: nil)
     }
 
     private func ids(_ turns: [TimelineTurn]?) -> [String]? { turns?.map(\.id) }
