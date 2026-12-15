@@ -32,6 +32,8 @@ export interface CompletedChatDiaryEntry {
 }
 
 export interface ChatDiaryRefreshOptions {
+  /** 自动日记限定到主对话；手动全局日报不指定。 */
+  sessionFile?: string;
   allowActivity?: boolean;
   configDir?: string;
   agentDir?: string;
@@ -74,9 +76,9 @@ export async function appendCompletedChatDiaryEntry(
 
 export async function backfillDailyChatDiaryEntries(
   dateKey: string,
-  options: { configDir?: string; agentDir?: string } = {}
+  options: Pick<ChatDiaryRefreshOptions, "configDir" | "agentDir" | "sessionFile"> = {}
 ): Promise<number> {
-  const files = await listAllSessionFiles(options.agentDir);
+  const files = options.sessionFile ? [options.sessionFile] : await listAllSessionFiles(options.agentDir);
   const note = await readDailyMemoryNote(dateKey, { configDir: options.configDir });
   const existingMarkers = new Set(note?.match(/<!-- biny-daily-entry:[0-9a-f]{24} -->/gu) ?? []);
   let backfilled = 0;
@@ -85,7 +87,8 @@ export async function backfillDailyChatDiaryEntries(
     let events;
     try {
       events = await readSessionEvents(filePath);
-    } catch {
+    } catch (error) {
+      if (options.sessionFile) throw error;
       continue;
     }
     const sessionId = sessionIdFromFile(filePath);
@@ -114,7 +117,7 @@ export async function refreshChatDailyDiary(
   dateKey: string,
   options: ChatDiaryRefreshOptions = {}
 ): Promise<ChatDiaryRefreshResult> {
-  const backfilled = await backfillDailyChatDiaryEntries(dateKey, { agentDir: options.agentDir, configDir: options.configDir });
+  const backfilled = await backfillDailyChatDiaryEntries(dateKey, options);
   const note = await readDailyMemoryNote(dateKey, { configDir: options.configDir });
   if (!note) return { dateKey, written: false, backfilled, reason: "empty" };
 

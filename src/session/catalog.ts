@@ -10,6 +10,7 @@ import {
   cloneChatPersonalizationOverride,
   type ChatPersonalizationOverride
 } from "../personalization/index.js";
+import { sessionToolSelectionSchema, type SessionToolSelection } from "../agent/capabilitySelection.js";
 import { listSessionSummaries, readSessionSummary, type SessionSummary } from "./events.js";
 import { sameSessionFingerprint, sessionFileFingerprint, type SessionFileFingerprint } from "./parseCache.js";
 import { ensureAgentDirs } from "./store.js";
@@ -31,6 +32,19 @@ export type SessionBranchPoint =
 
 export type SessionIsolation = "shared" | "worktree";
 
+/**
+ * 后台会话：个人助手的例行检查、例行任务和后台运行建的隐藏会话。侧栏和手机列表不显示，
+ * 置顶（收藏）后照常显示；在个人助手的「例行任务」里查看。
+ */
+export interface SessionBackground {
+  /** triage：外部消息分诊用的会话（Telegram 桥接）。 */
+  kind: "check-in" | "routine" | "run" | "triage";
+  /** 例行任务 ID 或后台运行 ID。 */
+  sourceId?: string;
+  /** 例行任务这一次触发的 ID；「例行任务」页据此找到每次运行的会话和费用。 */
+  fireId?: string;
+}
+
 export interface SessionCatalogRecord {
   version: typeof catalogVersion;
   sessionId: string;
@@ -45,6 +59,8 @@ export interface SessionCatalogRecord {
   personalization?: ChatPersonalizationOverride;
   isolation?: SessionIsolation;
   fastMode?: boolean;
+  toolSelection?: SessionToolSelection;
+  background?: SessionBackground;
   createdAt: string;
   updatedAt: string;
 }
@@ -64,6 +80,8 @@ export interface SessionCatalogItem {
   personalization?: ChatPersonalizationOverride;
   isolation?: SessionIsolation;
   fastMode?: boolean;
+  toolSelection?: SessionToolSelection;
+  background?: SessionBackground;
   metadataRevision?: string;
   hasChildren: boolean;
 }
@@ -102,6 +120,8 @@ export interface SessionCatalogMetadataPatch {
   personalization?: ChatPersonalizationOverride;
   isolation?: SessionIsolation;
   fastMode?: boolean;
+  toolSelection?: SessionToolSelection;
+  background?: SessionBackground;
 }
 
 export class SessionCatalogConflictError extends Error {
@@ -152,6 +172,7 @@ export async function registerSessionBranch(
       : cloneChatPersonalizationOverride(parent.personalization),
     isolation: parent?.isolation,
     fastMode: parent?.fastMode,
+    toolSelection: parent?.toolSelection,
     createdAt: now,
     updatedAt: now
   });
@@ -222,12 +243,17 @@ export async function updateSessionCatalogMetadata(
           : cloneChatPersonalizationOverride(patch.personalization),
         isolation: patch.isolation === undefined ? base.isolation : patch.isolation,
         fastMode: patch.fastMode === undefined ? base.fastMode : patch.fastMode,
+        toolSelection: patch.toolSelection === undefined ? base.toolSelection : patch.toolSelection,
+        background: patch.background === undefined ? base.background : { ...patch.background },
         updatedAt: now
       };
       assertCatalogRecord(next);
       if (existing && catalogMetadataEquals(existing, next)) return existing;
       await writeAtomically(target, `${JSON.stringify(next)}\n`);
-      if (patch.personalization === undefined || Object.entries(patch).some(([key, value]) => key !== "personalization" && value !== undefined)) {
+      // 个性化与工具选择只影响会话的执行策略，从未出现在外部 index.json 中。
+      const executionOnly = (patch.personalization !== undefined || patch.toolSelection !== undefined)
+        && Object.entries(patch).every(([key, value]) => value === undefined || key === "personalization" || key === "toolSelection");
+      if (!executionOnly) {
         indexRefresh.completion = refreshSessionIndex(workspaceRoot);
         options.onIndexRefresh?.(indexRefresh.completion);
       }
@@ -394,6 +420,8 @@ function toCatalogItem(summary: SessionSummary, record: SessionCatalogRecord | u
       : cloneChatPersonalizationOverride(record.personalization),
     isolation: record?.isolation,
     fastMode: record?.fastMode,
+    toolSelection: record?.toolSelection,
+    background: record?.background ? { ...record.background } : undefined,
     metadataRevision: record === undefined ? undefined : sessionCatalogRecordRevision(record),
     hasChildren: false
   };
@@ -430,6 +458,7 @@ function catalogRevision(items: readonly SessionCatalogItem[]): string {
     labels: item.labels,
     personalization: item.personalization,
     isolation: item.isolation,
+    background: item.background,
     metadataRevision: item.metadataRevision
   }));
   return `sha256:${createHash("sha256").update(JSON.stringify(payload)).digest("hex")}`;
@@ -592,7 +621,9 @@ function catalogMetadataEquals(left: SessionCatalogRecord, right: SessionCatalog
     && optionalStringArraysEqual(left.labels, right.labels)
     && JSON.stringify(left.personalization) === JSON.stringify(right.personalization)
     && left.isolation === right.isolation
-    && left.fastMode === right.fastMode;
+    && left.fastMode === right.fastMode
+    && JSON.stringify(left.toolSelection) === JSON.stringify(right.toolSelection)
+    && JSON.stringify(left.background) === JSON.stringify(right.background);
 }
 
 function optionalStringArraysEqual(left: readonly string[] | undefined, right: readonly string[] | undefined): boolean {
@@ -788,6 +819,8 @@ function isCatalogRecord(value: unknown): value is SessionCatalogRecord {
   if (value.personalization !== undefined && !chatPersonalizationOverrideSchema.safeParse(value.personalization).success) return false;
   if (value.isolation !== undefined && value.isolation !== "shared" && value.isolation !== "worktree") return false;
   if (value.fastMode !== undefined && typeof value.fastMode !== "boolean") return false;
+  if (value.toolSelection !== undefined && !sessionToolSelectionSchema.safeParse(value.toolSelection).success) return false;
+  if (value.background !== undefined && !isSessionBackground(value.background)) return false;
   return typeof value.createdAt === "string" && typeof value.updatedAt === "string";
 }
 
@@ -799,6 +832,15 @@ function assertCatalogMetadata(record: SessionCatalogRecord): void {
     throw new Error("Invalid session isolation.");
   }
   if (record.fastMode !== undefined && typeof record.fastMode !== "boolean") throw new Error("Invalid session fast mode.");
+  if (record.toolSelection !== undefined) sessionToolSelectionSchema.parse(record.toolSelection);
+  if (record.background !== undefined && !isSessionBackground(record.background)) throw new Error("Invalid session background marker.");
+}
+
+function isSessionBackground(value: unknown): value is SessionBackground {
+  return isRecord(value) && (value.kind === "check-in" || value.kind === "routine" || value.kind === "run" || value.kind === "triage")
+    && (value.sourceId === undefined || (typeof value.sourceId === "string" && value.sourceId.length <= 200))
+    && (value.fireId === undefined || (typeof value.fireId === "string" && value.fireId.length <= 200))
+    && Object.keys(value).every(key => key === "kind" || key === "sourceId" || key === "fireId");
 }
 
 function assertBranchPoint(value: SessionBranchPoint): void {

@@ -29,14 +29,16 @@ export async function readConversationDay(dateKey: string, options: { agentDir?:
 export async function searchConversationHistory(
   index: Pick<SessionSearchIndex, "refreshAll" | "search" | "grep">,
   query: string,
-  options: { limit?: number; literal?: boolean; signal?: AbortSignal } = {}
+  options: { limit?: number; literal?: boolean; sessionId?: string; signal?: AbortSignal } = {}
 ) {
   options.signal?.throwIfAborted();
   const normalized = query.trim();
   if (!normalized) throw new Error("History search requires a query.");
+  // 字面检索按时间截取前 N 条，事后再按会话过滤会漏掉结果；它目前也没有按会话检索的入口。
+  if (options.literal && options.sessionId !== undefined) throw new Error("Literal history search cannot be limited to one session.");
   await index.refreshAll({ maxAgeMs: sessionSearchRefreshMaxAgeMs, signal: options.signal });
   options.signal?.throwIfAborted();
-  const hits = options.literal ? index.grep(normalized, options.limit) : index.search(normalized, { limit: options.limit ?? 8, signal: options.signal });
+  const hits = options.literal ? index.grep(normalized, options.limit) : index.search(normalized, { limit: options.limit ?? 8, sessionIds: options.sessionId === undefined ? undefined : [options.sessionId], signal: options.signal });
   options.signal?.throwIfAborted();
   return { query: normalized, hits };
 }

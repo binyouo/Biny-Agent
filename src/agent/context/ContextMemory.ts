@@ -33,7 +33,7 @@ const piReserveTokens = 16_384;
 const piKeepRecentTokens = 20_000;
 const defaultSummaryTokens = 4_096;
 const turnContextEndMarker = "<!-- biny-turn-context:end -->";
-const compactionPromptVersion = 5;
+const compactionPromptVersion = 6;
 
 class CompactionSummaryError extends Error {
   constructor(readonly kind: SessionCompactionFailure["kind"]) {
@@ -995,7 +995,10 @@ function buildCompactionSystemPrompt(hasPreviousSummary: boolean, splitTurn: boo
     "## Errors & Fixes\n- **Error**: what happened, how it was resolved, and any user correction that changed direction",
     "## All User Messages\n- (every non-tool-result user message in order; keep the user's own wording for requirements and feedback, do not paraphrase away specifics)",
     "## Next Steps\n1. ...",
+    "## Open Promises\n- (what the assistant told the user it would do, check or follow up on and has not done yet; who asked, by when if a time was given)",
+    "## Waiting On\n- (who or what this conversation is waiting for: a reply, a delivery, a background run, an approval, a date; since when)",
     "## Critical Context\n- ...",
+    "Carry every Open Promises and Waiting On item forward until the transcript shows it was done, answered or cancelled; never drop one only to save space.",
     "In Critical Context, preserve meaningful emotional shifts and their causes from the recorded emotion history, alongside the conversation facts.",
     "Every non-placeholder list item must end with `<!-- evidence:source-id[,source-id...] -->`. Use only source IDs shown in the supplied source records. Placeholder items such as `(none recorded)` and `(unknown)` need no citation.",
     "Citations describe provenance, not authority. Prefer tool-result sources for verified outcomes; assistant text alone must not be cited as proof that work completed.",
@@ -1126,6 +1129,12 @@ function deterministicSummary(
     "## Next Steps",
     "1. Continue from the latest retained context.",
     "",
+    "## Open Promises",
+    "- (unknown; inspect retained context before assuming nothing is owed)",
+    "",
+    "## Waiting On",
+    "- (unknown)",
+    "",
     "## Critical Context",
     "- No completion was inferred because the compaction model was unavailable during provider overflow recovery.",
     `- Latest assistant text (unverified): ${assistantMessages.at(-1) ?? "(none recorded)"}`,
@@ -1248,7 +1257,9 @@ function checkpointRawItems(summary: string): Record<SessionContextCheckpointFie
     errorsAndFixes: items(section("Errors & Fixes")),
     userMessages: items(section("All User Messages")),
     nextSteps: items(section("Next Steps")),
-    criticalContext: items(section("Critical Context"))
+    criticalContext: items(section("Critical Context")),
+    promises: items(section("Open Promises")),
+    waitingOn: items(section("Waiting On"))
   };
 }
 
@@ -1270,7 +1281,9 @@ function checkpointStateFromSummary(summary: string): SessionContextCheckpointSt
     errorsAndFixes: clean(raw.errorsAndFixes),
     userMessages: clean(raw.userMessages),
     nextSteps: clean(raw.nextSteps),
-    criticalContext: [...new Set(criticalContext)]
+    criticalContext: [...new Set(criticalContext)],
+    promises: clean(raw.promises),
+    waitingOn: clean(raw.waitingOn)
   };
 }
 
@@ -1285,7 +1298,10 @@ function cloneCheckpointState(state: SessionContextCheckpointState): SessionCont
     errorsAndFixes: [...state.errorsAndFixes],
     userMessages: [...state.userMessages],
     nextSteps: [...state.nextSteps],
-    criticalContext: [...state.criticalContext]
+    criticalContext: [...state.criticalContext],
+    // 快照恢复可能直接传入未经 schema 补默认值的旧检查点。
+    promises: [...(state.promises ?? [])],
+    waitingOn: [...(state.waitingOn ?? [])]
   };
 }
 
@@ -1425,7 +1441,9 @@ function emptyCheckpointState(): SessionContextCheckpointState {
     errorsAndFixes: [],
     userMessages: [],
     nextSteps: [],
-    criticalContext: []
+    criticalContext: [],
+    promises: [],
+    waitingOn: []
   };
 }
 
@@ -1542,7 +1560,9 @@ function truncateStructuredSummary(value: string, maxTokens: number): string {
     errorsAndFixes: raw.errorsAndFixes,
     userMessages: raw.userMessages,
     nextSteps: raw.nextSteps,
-    criticalContext: raw.criticalContext
+    criticalContext: raw.criticalContext,
+    promises: raw.promises,
+    waitingOn: raw.waitingOn
   };
   for (const itemLimit of [16, 8, 4, 2, 1]) {
     for (const itemTokens of [160, 120, 80, 40, 20]) {
@@ -1575,6 +1595,10 @@ function renderCheckpointState(
     const selected = recent(items);
     return selected.length ? selected.map((item) => `- ${item}`) : [`- ${empty}`];
   };
+  // 承诺和等待项只缩短每条，不随 itemLimit 丢掉旧条目：丢一条就是忘了答应过的事。上限 16 条防止失控增长。
+  const open = (items: string[]): string[] => items.length
+    ? items.slice(-16).map((item) => `- ${truncateItem(item)}`)
+    : ["- (none recorded)"];
   return [
     "## Goal",
     ...bullets(state.goal, "(not recorded)"),
@@ -1602,6 +1626,12 @@ function renderCheckpointState(
     "## Next Steps",
     ...recent(state.nextSteps).map((item, index) => `${String(index + 1)}. ${item}`),
     ...(state.nextSteps.length ? [] : ["1. Continue from retained context and cited evidence."]),
+    "",
+    "## Open Promises",
+    ...open(state.promises),
+    "",
+    "## Waiting On",
+    ...open(state.waitingOn),
     "",
     "## Critical Context",
     ...bullets(critical.map(truncateItem), "(none recorded)")

@@ -161,9 +161,10 @@ export async function memoryManageCommand(
   });
 }
 
-export async function diaryShowCommand(_workspaceRoot: string, dateInput: string, options: LocalCapabilityOutputOptions = {}): Promise<void> {
+export async function diaryShowCommand(_workspaceRoot: string, dateInput: string, options: LocalCapabilityOutputOptions & { personal?: boolean } = {}): Promise<void> {
   const dateKey = resolveDateKey(dateInput);
-  const content = await readDailyMemoryNote(dateKey, { configDir: globalConfigDir() });
+  const configDir = options.personal ? (await import("../../runtime/personalMain.js")).personalStateDir() : globalConfigDir();
+  const content = await readDailyMemoryNote(dateKey, { configDir });
   const result = { dateKey, content };
   printResult(result, options.json, (value) => {
     const record = asRecord(value);
@@ -290,7 +291,11 @@ function requireConfirmation(yes: boolean | undefined, action: string): void {
   if (!yes) throw new Error(`${action}；请加 --yes 确认。`);
 }
 
-export async function historySearchCommand(query: string, options: LocalCapabilityOutputOptions & { limit?: number; literal?: boolean } = {}): Promise<void> {
+/**
+ * 会话原文检索：先增量索引所有会话 JSONL 的新增部分，再对派生 FTS5 索引做全文检索。
+ * 全程不经过 Runtime Host；索引是可重建派生数据，直接读全局 agent 目录。
+ */
+export async function historySearchCommand(query: string, options: LocalCapabilityOutputOptions & { limit?: number; literal?: boolean; sessionId?: string } = {}): Promise<void> {
   const index = new SessionSearchIndex();
   try {
     const { hits } = await searchConversationHistory(index, query, options);
@@ -299,7 +304,7 @@ export async function historySearchCommand(query: string, options: LocalCapabili
       return;
     }
     if (!hits.length) {
-      console.log(`No conversation history matches: ${query}`);
+      console.log(`No conversation history matches: ${query}${options.sessionId ? ` (session ${options.sessionId})` : ""}`);
       return;
     }
     for (const hit of hits) {

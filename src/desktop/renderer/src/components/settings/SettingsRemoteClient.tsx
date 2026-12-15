@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { DesktopRemoteClientOpenInput, DesktopRemoteClientStatus } from "../../../../protocol.js";
 import { Icon } from "../Icon.js";
 import { SettingsSwitch } from "./SettingsSwitch.js";
+import { NativeSelect } from "../NativeSelect.js";
 
 export function SettingsRemoteClient({ active }: { active: boolean }): React.JSX.Element {
   const [status, setStatus] = useState<DesktopRemoteClientStatus>();
@@ -43,11 +44,11 @@ export function SettingsRemoteClient({ active }: { active: boolean }): React.JSX
         checked={remember} disabled={busy || status?.persistent === false} onChange={setRemember} />
       <div className="settings-preference-row">
         <div className="settings-row-copy"><label htmlFor="remote-client-launch">启动时打开</label><p>启动 Biny 时自动打开接力窗口。</p></div>
-        <select id="remote-client-launch" className="settings-field" aria-label="启动时打开" value={status?.openOnLaunch ?? "none"} disabled={busy || !status}
+        <NativeSelect id="remote-client-launch" className="settings-field" aria-label="启动时打开" value={status?.openOnLaunch ?? "none"} disabled={busy || !status}
           onChange={event => void perform(() => window.biny.remoteClientSetOpenOnLaunch(event.target.value as DesktopRemoteClientStatus["openOnLaunch"]))}>
           <option value="none">不打开</option>
           <option value="last">上次用的电脑</option>
-        </select>
+        </NativeSelect>
       </div>
       {status?.hosts.map(host => <div className="settings-preference-row remote-access-device" key={host.id}>
         <Icon name="monitor" size={16} />

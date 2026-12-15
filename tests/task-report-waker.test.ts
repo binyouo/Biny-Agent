@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { setImmediate } from "node:timers/promises";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { TaskReportWaker } from "../src/runtime/TaskReportWaker.js";
 import { defaultPersonalRunSettings, personalReportsResults, writePersonalRunSettings } from "../src/runtime/personalPolicy.js";
+import { writePersonalMainPointer } from "../src/runtime/personalMain.js";
+import { sessionFilePath } from "../src/session/store.js";
 import type { CommandRuntime } from "../src/runtime/CommandRuntime.js";
 import type { InteractiveRuntimeHandle, RuntimeRequestIds } from "../src/runtime/InteractiveAgentRuntime.js";
 import type { TaskNotification } from "../src/runtime/TaskCommunication.js";
@@ -125,7 +127,11 @@ function createWaker(sessions: FakeSession[]): TaskReportWaker {
   const off = await mkdtemp(path.join(os.tmpdir(), "biny-report-off-"));
   const other = await mkdtemp(path.join(os.tmpdir(), "biny-report-other-"));
   try {
-    await writePersonalRunSettings(off, { ...defaultPersonalRunSettings, reportResults: false });
+    // 「个人」工作区由全局主对话指针认出；设置副本是全局的，只对个人助手的工作区生效。
+    await mkdir(path.dirname(sessionFilePath(off, "main")), { recursive: true });
+    await writeFile(sessionFilePath(off, "main"), "");
+    await writePersonalMainPointer(off, "main", off);
+    await writePersonalRunSettings({ ...defaultPersonalRunSettings, reportResults: false });
     const quiet = fakeSession("personal", [notice("task-result:a", "t1", true)]);
     const ordinary = fakeSession("project", [notice("task-result:b", "t2", true)]);
     const roots = new Map([["personal", off], ["project", other]]);
@@ -149,6 +155,52 @@ function createWaker(sessions: FakeSession[]): TaskReportWaker {
     await rm(off, { recursive: true, force: true });
     await rm(other, { recursive: true, force: true });
   }
+}
+
+// 接手的结论（个人助手主对话排进通知队列）不再开模型回合，也不会第二次交出；没接手的照常唤醒。
+{
+  const main = fakeSession("main", [{ ...notice("task-result:a", "t1", true), report: "整理好了。", title: "整理报税材料" }]);
+  const other = fakeSession("other", [notice("task-result:b", "t2", true)]);
+  const taken: string[] = [];
+  const waker = new TaskReportWaker({
+    listSessions: () => [main, other].map(entry),
+    canStart: () => true,
+    admit: async (_id, execute) => await execute(),
+    takeOver: async (_commands, sessionId, found) => {
+      if (sessionId !== "main") return false;
+      taken.push(`${found.id}|${found.report ?? ""}|${found.title ?? ""}`);
+      return true;
+    },
+    intervalMs: 60_000
+  });
+  waker.start();
+  try {
+    await settle(waker);
+    await settle(waker);
+    assert.deepEqual(taken, ["task-result:a|整理好了。|整理报税材料"]);
+    assert.deepEqual(main.submitted, []);
+    assert.equal(other.submitted.length, 1);
+  } finally { waker.stop(); }
+}
+
+// 接手失败（例如通知队列写不进去）时下一轮重试，不把结论丢掉。
+{
+  const main = fakeSession("main", [{ ...notice("task-result:a", "t1", true), report: "整理好了。" }]);
+  let attempts = 0;
+  const waker = new TaskReportWaker({
+    listSessions: () => [entry(main)],
+    canStart: () => true,
+    admit: async (_id, execute) => await execute(),
+    takeOver: async () => { attempts += 1; if (attempts === 1) throw new Error("disk full"); return true; },
+    intervalMs: 60_000
+  });
+  waker.start();
+  try {
+    await settle(waker);
+    await settle(waker);
+    assert.equal(attempts, 2);
+    assert.deepEqual(main.submitted, []);
+  } finally { waker.stop(); }
 }
 
 console.log("task report waker tests passed");

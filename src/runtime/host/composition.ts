@@ -30,6 +30,10 @@ import { type HostRequestFrame } from "./protocol.js";
 import { SessionRuntimeRegistry, type ManagedSessionRuntime } from "./registry.js";
 import { RuntimeHostResourceRegistry } from "./resources.js";
 import { createRuntimeHostBusinessComposition, type RuntimeHostBusinessComposition } from "./scheduling.js";
+import { redactSecrets } from "../../utils/secrets.js";
+import { isPersonalWorkspace } from "../personalMain.js";
+import { recordPersonalRoutineSource } from "../personalRoutines.js";
+import { listPersonalRuns } from "../personalRuns.js";
 import type { HostRegistration, RuntimeHostFactory, RuntimeHostFactoryOptions } from "./types.js";
 import { asRecord, optionalSafeInteger, optionalString, publicError, publicErrorCode, publicErrorData, readAttachments, readAutomationCreateInput, readCapabilityOwnerType, readCapabilitySelection, readFastMode, readLocalEmbeddingModel, readModelRoute, readOptionalRunStatus, readOptionalTaskStatus, readPermissionMode, readPermissionResult, readPromptContext, readPromptInput, readRequestIds, readRuntimeIsolation, readStringArray, readSurface, readTaskRetrySafety, readThinking, requiredInteger, requiredString } from "./validation.js";
 import { WorktreeDirtyError, WorktreeManager } from "./worktree.js";
@@ -900,7 +904,16 @@ export class RuntimeHostExecution {
           order: optionalString(payload.order) as "asc" | "desc" | undefined
         });
       case "automation.create":
-        return await this.host.executeAdmission(async () => commands.automationStore.create(readAutomationCreateInput(payload)), runtime);
+        return await this.host.executeAdmission(async () => {
+          const created = commands.automationStore.create(readAutomationCreateInput(payload));
+          // 个人助手工作区里从对话建的例行任务记下来源；记不下只少一行说明，不影响任务本身。
+          const sourceSessionId = optionalString(payload.sourceSessionId);
+          if (sourceSessionId && await isPersonalWorkspace(commands.persistenceRoot)) {
+            await recordPersonalRoutineSource({ persistenceRoot: commands.persistenceRoot, automationId: created.automationId, sessionId: sourceSessionId })
+              .catch((error: unknown) => console.warn(`[biny] 例行任务来源没有记下：${redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 300)}`));
+          }
+          return created;
+        }, runtime);
       case "automation.update": {
         const { automationId: _ignored, ...input } = readAutomationCreateInput(payload);
         return await this.host.executeControl(async () => commands.automationStore.update(requiredString(payload.automationId, "automationId"), input), runtime);
@@ -922,6 +935,33 @@ export class RuntimeHostExecution {
         }, runtime);
       case "automation.pending":
         return commands.automationStore.listPending(optionalString(payload.automationId));
+      case "message.react":
+        return await this.host.executeControl(async () => {
+          const sessionId = requiredString(payload.sessionId, "sessionId");
+          const managed = this.registry.get(sessionId) ?? await this.registry.ensure(sessionId, await this.factoryOptionsForSession(sessionId));
+          if (!managed.runtime.react) throw new Error("This session cannot take reactions.");
+          // 没指定消息时回应你最近说的那句：对话里的 Biny 用 `biny react` 回表情就是这样。
+          const messageId = optionalString(payload.messageId) ?? await managed.commands.agent.latestUserMessageId();
+          if (!messageId) throw new Error("There is no message to react to yet.");
+          return await managed.runtime.react(messageId, {
+            emoji: requiredString(payload.emoji, "emoji"),
+            by: payload.by === "assistant" ? "assistant" : "user",
+            remove: payload.remove === true
+          });
+        }, runtime);
+      case "personal.run.start":
+        return await this.host.executeAdmission(async () => await this.businessComposition.personalRuns.dispatch({
+          title: requiredString(payload.title, "title"),
+          task: requiredString(payload.task, "task"),
+          parentSessionId: requiredString(payload.sessionId, "sessionId")
+        }), runtime);
+      case "personal.run.list":
+        return await listPersonalRuns();
+      case "personal.run.message":
+        return await this.host.executeControl(async () => await this.businessComposition.personalRuns.message(
+          requiredString(payload.runId, "runId"), requiredString(payload.message, "message")), runtime);
+      case "personal.run.stop":
+        return await this.host.executeControl(async () => await this.businessComposition.personalRuns.stopRun(requiredString(payload.runId, "runId")), runtime);
       case "graph.pause":
         return await this.host.executeControl(async () => commands.graphs.pauseGraph(requiredString(payload.graphId, "graphId")), runtime);
       case "graph.resume":

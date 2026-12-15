@@ -11,7 +11,7 @@ import type { ModelStreamEvent } from "../src/agent/core/types.js";
 import { BINY_AGENT_DIR_ENV } from "../src/config/paths.js";
 import { defaultConfig } from "../src/config/schema.js";
 import { PermissionManager } from "../src/permission/PermissionManager.js";
-import { writePersonalMainPointer } from "../src/runtime/personalHeartbeat.js";
+import { writePersonalMainPointer } from "../src/runtime/personalMain.js";
 import { defaultPersonalRunSettings, writePersonalRunSettings } from "../src/runtime/personalPolicy.js";
 import { SessionRecorder } from "../src/session/recorder.js";
 import { createSessionFile, ensureAgentDirs } from "../src/session/store.js";
@@ -47,7 +47,7 @@ async function session(context: TestContext, personalMain: boolean): Promise<{ a
   const mainSessionId = personalMain ? recorder.sessionId : "other-main";
   if (!personalMain) await createSessionFile(root, mainSessionId, new Uint8Array());
   await writePersonalMainPointer(root, mainSessionId);
-  await writePersonalRunSettings(root, { ...defaultPersonalRunSettings, permissions: { ...defaultPersonalRunSettings.permissions, files: "never" } });
+  await writePersonalRunSettings({ ...defaultPersonalRunSettings, permissions: { ...defaultPersonalRunSettings.permissions, files: "never" } });
   const requests: Request[] = [];
   const agent = new AgentSession({
     workspaceRoot: root, persistenceRoot: root, config, recorder, toolRegistry: new ToolRegistry(),
@@ -68,12 +68,13 @@ async function session(context: TestContext, personalMain: boolean): Promise<{ a
   return { agent, requests };
 }
 
-test("the main conversation talks like a friend and hands longer jobs to background tasks", async (context) => {
+test("the main conversation talks like a friend and hands longer jobs to background runs", async (context) => {
   const { agent, requests } = await session(context, true);
   await agent.runTask("帮我整理一下下周的安排", { emotionAnalysis: false });
   assert.equal(requests.length, 1);
   assert.match(requests[0]!.system, /PERSONAL ASSISTANT MAIN CONVERSATION/u);
-  assert.match(requests[0]!.system, /call Task with background: true/u);
+  assert.match(requests[0]!.system, /biny background start/u);
+  assert.doesNotMatch(requests[0]!.system, /cannot use the network/u, "background runs have the same tools as the main conversation");
   assert.doesNotMatch(requests[0]!.messages, /BACKGROUND RUN RULES/u, "the user is watching an ordinary turn");
 });
 

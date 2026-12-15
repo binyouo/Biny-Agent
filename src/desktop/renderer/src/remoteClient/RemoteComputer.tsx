@@ -8,6 +8,7 @@ import type { RemoteHostConnection, RemoteScreenPush } from "../../../../remote/
 import type { RemoteScreenInput, RemoteScreenQuality, RemoteScreenView } from "../../../../remote/screen.js";
 import { LiveReceiver } from "./liveReceiver.js";
 import { keyInput, pictureRatio, pictureView, wheelScroll } from "./screenInput.js";
+import { NativeSelect } from "../components/NativeSelect.js";
 
 type Target = "desktop" | "agent";
 type Phase = { kind: "idle" } | { kind: "starting" } | { kind: "streaming" } | { kind: "ended"; text: string } | { kind: "failed"; text: string };
@@ -360,9 +361,9 @@ export function RemoteComputer({ connection }: { connection?: RemoteHostConnecti
         <button type="button" aria-pressed={target === "desktop"} disabled={!connection} onClick={() => choose("desktop")}>整个桌面</button>
         <button type="button" aria-pressed={target === "agent"} disabled={!connection} onClick={() => choose("agent")}>Biny 的窗口</button>
       </div>
-      <select className="rc-select" value={quality} aria-label="清晰度" onChange={event => changeQuality(event.target.value as RemoteScreenQuality)}>
+      <NativeSelect className="rc-select" value={quality} aria-label="清晰度" onChange={event => changeQuality(event.target.value as RemoteScreenQuality)}>
         {qualities.map(item => <option key={item.value} value={item.value}>{item.title}</option>)}
-      </select>
+      </NativeSelect>
       {connection?.screenRtc ? <label className="rc-check"><input type="checkbox" checked={audio} onChange={event => changeAudio(event.target.checked)} />电脑声音</label> : null}
       <span className="rc-computer-spacer" />
       {active ? <>

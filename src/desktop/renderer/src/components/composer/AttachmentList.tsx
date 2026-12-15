@@ -40,7 +40,7 @@ export function AttachmentList({ attachments, projectId, onRemove, onRemovePendi
             onClick={() => onRemovePending(attachment.id)}
             tooltip={attachment.status === "error" ? `移除失败附件 ${attachment.name}` : `取消附件 ${attachment.name}`}
           >
-            <Icon name="close" size={11} />
+            <Icon name="close" size={12} />
           </ComposerActionButton>
         </div>
       ))}

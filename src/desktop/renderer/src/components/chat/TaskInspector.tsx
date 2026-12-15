@@ -6,6 +6,7 @@ import { subagentColor, subagentFailurePresentation, subagentStatusLabel } from 
 import { ExecutionTimeline } from "../MessageTimeline.js";
 import { MarkdownContent } from "../MarkdownContent.js";
 import { Icon } from "../Icon.js";
+import { NativeSelect } from "../NativeSelect.js";
 
 interface Selection { projectId: string; sessionId?: string; taskRunId?: string; name: string; tool?: TimelineTool }
 const activeStatuses = new Set(["created", "queued", "running", "verifying", "needs_approval", "blocked", "delegated", "waiting"]);
@@ -114,17 +115,17 @@ export function TaskInspector({ selection, initialStatus = "running", onPreviewF
   return <details className="subagent-card" data-agent-color={subagentColor(taskRunId ?? tool?.id ?? name)} open={open}
     onToggle={event => setOpen(event.currentTarget.open)}>
     <summary className="subagent-card-header" aria-label={`${title} · ${statusLabel}`} aria-controls={bodyId} aria-expanded={open}>
-      <span className="subagent-avatar"><Icon name="person" size={15} /></span>
+      <span className="subagent-avatar"><Icon name="person" size={16} /></span>
       <strong title={title}>{title}</strong>
-      <Icon name="chevron" size={13} />
+      <Icon name="chevron" size={14} />
       {description && workerName !== "子代理" && workerName !== description ? <span className="subagent-name" title={workerName}>{workerName}</span> : null}
       <span className={`subagent-card-status${running ? " is-running" : ""}`} role="status">{statusLabel}</span>
       <span className="subagent-model" title={model ? `${model.provider} / ${model.id}` : undefined}>{model?.id ?? (inspection?.hasMore || !inspection && !error && sessionId && taskRunId ? "正在读取模型…" : running ? "等待模型信息" : "模型未记录")}</span>
     </summary>
     {open ? <div className="subagent-card-body" id={bodyId}>
-      {inspection && inspection.attempts.length > 1 ? <div className="subagent-card-toolbar"><select aria-label="选择子代理执行记录" value={attemptId ?? "current"} onChange={event => { following.current = true; setBehind(false); setAttemptId(event.target.value === "current" ? undefined : event.target.value); }}>
+      {inspection && inspection.attempts.length > 1 ? <div className="subagent-card-toolbar"><NativeSelect aria-label="选择子代理执行记录" value={attemptId ?? "current"} onChange={event => { following.current = true; setBehind(false); setAttemptId(event.target.value === "current" ? undefined : event.target.value); }}>
         <option value="current">当前执行</option>{inspection.attempts.map((attempt, index) => <option key={attempt.attemptId} value={attempt.attemptId}>第 {index + 1} 次 · {subagentStatusLabel(attempt.status)}</option>)}
-      </select></div> : null}
+      </NativeSelect></div> : null}
       {error ? <div className="subagent-card-notice" role="alert">{error} <button type="button" onClick={() => setRetry(value => value + 1)}>重新读取</button></div> : null}
       {failure.reason ? <div className="subagent-card-outcome">{failure.reason}</div> : null}
       <div className="subagent-card-scroll" ref={scroll} onScroll={event => {

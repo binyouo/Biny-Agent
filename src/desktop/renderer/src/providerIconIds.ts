@@ -31,7 +31,21 @@ export function modelFamilyIconId(model: string): string | undefined {
   return MODEL_FAMILY_ICON_IDS.find(([pattern]) => pattern.test(name))?.[1];
 }
 
-export function resolveProviderIconId(icon: string | undefined, catalogId: string | undefined): string | undefined {
+/**
+ * 自定义连接的名字（别名或显示名）带出的品牌：本机网关、聚合服务这类走 OpenAI 兼容接口、
+ * 不在内置目录里的服务商，按名字认出品牌；认不出返回 undefined。
+ */
+const PROVIDER_NAME_ICON_IDS: Array<[RegExp, string]> = [
+  [/magpie/, "Magpie"],
+  [/opencode/, "OpenCode"]
+];
+
+export function providerNameIconId(name: string | undefined): string | undefined {
+  const value = name?.toLowerCase() ?? "";
+  return PROVIDER_NAME_ICON_IDS.find(([pattern]) => pattern.test(value))?.[1];
+}
+
+export function resolveProviderIconId(icon: string | undefined, catalogId: string | undefined, name?: string): string | undefined {
   const builtIn = catalogId ? PROVIDER_CATALOG_ICON_IDS[catalogId] : undefined;
-  return builtIn ?? icon;
+  return builtIn ?? icon ?? providerNameIconId(name);
 }

@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import type { DesktopGitBranch, DesktopGitStatus } from "../../../../protocol.js";
 import { Icon } from "../Icon.js";
+import { NativeSelect } from "../NativeSelect.js";
 
 export const WorkspaceCommitPanel = memo(function WorkspaceCommitPanel({ projectId, active, onCount, onSwitchBranch, onPreviewFile }: {
   projectId: string;
@@ -94,14 +95,14 @@ export const WorkspaceCommitPanel = memo(function WorkspaceCommitPanel({ project
   </section>;
   return <section className="inspector-utility-panel" aria-label="Git 提交">
     <div className="inspector-subtoolbar">
-      <Icon name="branch" size={15} />
-      <select aria-label="当前分支" value={snapshot?.branch ?? ""} disabled={busy || !snapshot} onChange={(event) => void run("branch", event.target.value)}>
+      <Icon name="branch" size={16} />
+      <NativeSelect aria-label="当前分支" value={snapshot?.branch ?? ""} disabled={busy || !snapshot} onChange={(event) => void run("branch", event.target.value)}>
         {!branches.some((entry) => entry.name === snapshot?.branch) ? <option value={snapshot?.branch ?? ""}>{snapshot?.branch ?? "读取分支…"}</option> : null}
         {branches.map((branch) => <option key={branch.name} value={branch.name}>{branch.name}</option>)}
-      </select><span />
-      <button type="button" aria-label="刷新 Git 状态" title="刷新" disabled={busy} onClick={() => void refresh()}><Icon name="refresh" size={15} /></button>
-      <button type="button" aria-label="拉取（仅快进）" title="拉取（仅快进）" disabled={busy || !snapshot} onClick={() => void run("pull")}><Icon name="arrow-down" size={15} /></button>
-      <button type="button" aria-label="推送" title="推送" disabled={busy || !snapshot} onClick={() => void run("push")}><Icon name="arrow-up" size={15} /></button>
+      </NativeSelect><span />
+      <button type="button" aria-label="刷新 Git 状态" title="刷新" disabled={busy} onClick={() => void refresh()}><Icon name="refresh" size={16} /></button>
+      <button type="button" aria-label="拉取（仅快进）" title="拉取（仅快进）" disabled={busy || !snapshot} onClick={() => void run("pull")}><Icon name="arrow-down" size={16} /></button>
+      <button type="button" aria-label="推送" title="推送" disabled={busy || !snapshot} onClick={() => void run("push")}><Icon name="arrow-up" size={16} /></button>
     </div>
     <form className="inspector-commit-form" onSubmit={(event) => { event.preventDefault(); void run("commit"); }}>
       <textarea aria-label="提交说明" placeholder="提交说明…" value={message} onChange={(event) => { messageRevisionRef.current += 1; setMessage(event.target.value); }} onKeyDown={(event) => { if ((event.metaKey || event.ctrlKey) && event.key === "Enter" && message.trim() && selected.size) { event.preventDefault(); void run("commit"); } }} />

@@ -23,7 +23,7 @@ const { version: cliVersion } = createRequire(import.meta.url)("../../package.js
 
 const inlineCommandNames = new Set([
   "acp", "image", "video", "telegram", "ref", "init", "doctor", "chat", "tui", "runtime-host",
-  "daemon", "automation", "task", "memory", "history", "diary", "reflection", "heartbeat",
+  "daemon", "automation", "background", "personal", "react", "task", "memory", "history", "diary", "reflection", "heartbeat",
   "todo", "widget", "graph", "sessions", "activity", "emotion", "run", "eval", "resume"
 ]);
 
@@ -236,8 +236,9 @@ if (userArgs.length === 1 && (userArgs[0] === "-V" || userArgs[0] === "--version
     .option("--session <id>", "heartbeat target session")
     .option("--max-fires <count>", "maximum fire count", parsePositiveInteger)
     .option("--expires-at <timestamp>", "ISO expiry timestamp")
+    .option("--source-session <id>", "conversation the routine was asked for in; defaults to BINY_AGENT_SESSION_ID")
     .option("--json", "print JSON")
-    .action((name: string, options: { prompt: string; trigger: string; cron?: string; timezone?: string; intervalMs?: number; at?: string; jitterMs?: number; session?: string; maxFires?: number; expiresAt?: string; json?: boolean }) => wrap(async () => {
+    .action((name: string, options: { prompt: string; trigger: string; cron?: string; timezone?: string; intervalMs?: number; at?: string; jitterMs?: number; session?: string; maxFires?: number; expiresAt?: string; sourceSession?: string; json?: boolean }) => wrap(async () => {
       const { automationCreateCommand } = await import("./commands/runtimeManagement.js");
       await automationCreateCommand(workspaceRoot, {
         name,
@@ -245,7 +246,8 @@ if (userArgs.length === 1 && (userArgs[0] === "-V" || userArgs[0] === "--version
         schedule: { cron: options.cron, timezone: options.timezone, intervalMs: options.intervalMs, at: options.at, jitterMs: options.jitterMs },
         executionTemplate: { prompt: options.prompt, sessionId: options.session },
         maxFires: options.maxFires,
-        expiresAt: options.expiresAt
+        expiresAt: options.expiresAt,
+        sourceSessionId: options.sourceSession ?? process.env.BINY_AGENT_SESSION_ID
       }, options);
     })());
   for (const [name, fnName] of [["pause", "automationPauseCommand"], ["resume", "automationResumeCommand"], ["run", "automationRunCommand"], ["delete", "automationDeleteCommand"]] as const) {
@@ -254,6 +256,60 @@ if (userArgs.length === 1 && (userArgs[0] === "-V" || userArgs[0] === "--version
       await mod[fnName](workspaceRoot, automationId, options);
     })());
   }
+
+  const background = program.command("background").description("Run jobs for the personal assistant in hidden background conversations");
+  background.command("start").argument("<title>", "short title in the user's language")
+    .requiredOption("--task <text>", "what to do, the specifics and what done looks like")
+    .option("--session <id>", "the main conversation dispatching it; defaults to BINY_AGENT_SESSION_ID").option("--json", "print JSON")
+    .action((title: string, options: { task: string; session?: string; json?: boolean }) => wrap(async () => {
+      const session = options.session ?? process.env.BINY_AGENT_SESSION_ID;
+      if (!session) throw new Error("Specify --session or BINY_AGENT_SESSION_ID.");
+      const { backgroundStartCommand } = await import("./commands/runtimeManagement.js");
+      await backgroundStartCommand(workspaceRoot, title, { ...options, session });
+    })());
+  background.command("list").option("--json", "print JSON").action((options: { json?: boolean }) => wrap(async () => {
+    const { backgroundListCommand } = await import("./commands/runtimeManagement.js");
+    await backgroundListCommand(workspaceRoot, options);
+  })());
+  background.command("message").argument("<runId>", "background run id").argument("<message...>", "extra instructions").option("--json", "print JSON")
+    .action((runId: string, message: string[], options: { json?: boolean }) => wrap(async () => {
+      const { backgroundMessageCommand } = await import("./commands/runtimeManagement.js");
+      await backgroundMessageCommand(workspaceRoot, runId, message.join(" "), options);
+    })());
+  background.command("stop").argument("<runId>", "background run id").option("--json", "print JSON")
+    .action((runId: string, options: { json?: boolean }) => wrap(async () => {
+      const { backgroundStopCommand } = await import("./commands/runtimeManagement.js");
+      await backgroundStopCommand(workspaceRoot, runId, options);
+    })());
+
+  program.command("react").description("React to a message in this conversation with an emoji").argument("<emoji>", "one emoji")
+    .option("--message <id>", "message id; defaults to the user's latest message").option("--remove", "remove your reaction instead")
+    .option("--session <id>", "conversation; defaults to BINY_AGENT_SESSION_ID").option("--json", "print JSON")
+    .action((emoji: string, options: { message?: string; remove?: boolean; session?: string; json?: boolean }) => wrap(async () => {
+      const session = options.session ?? process.env.BINY_AGENT_SESSION_ID;
+      if (!session) throw new Error("Specify --session or BINY_AGENT_SESSION_ID.");
+      const { reactCommand } = await import("./commands/runtimeManagement.js");
+      await reactCommand(workspaceRoot, emoji, { ...options, session });
+    })());
+
+  const personal = program.command("personal").description("Personal assistant settings the assistant keeps for you");
+  const prefs = personal.command("prefs").description("Preferences about when the assistant should speak up");
+  const printPreferences = (value: unknown, json?: boolean): void => { console.log(json ? JSON.stringify(value) : JSON.stringify(value, null, 2)); };
+  prefs.command("list").option("--json", "print JSON").action((options: { json?: boolean }) => wrap(async () => {
+    const { listPersonalPreferences } = await import("../runtime/personalPreferences.js");
+    printPreferences(await listPersonalPreferences(), options.json);
+  })());
+  prefs.command("add").argument("<text...>", "the preference in the user's words, e.g. 价格变化超过 ¥100 再告诉我").option("--json", "print JSON")
+    .action((text: string[], options: { json?: boolean }) => wrap(async () => {
+      const { addPersonalPreference } = await import("../runtime/personalPreferences.js");
+      printPreferences(await addPersonalPreference(text.join(" ")), options.json);
+    })());
+  prefs.command("remove").argument("<id>", "preference id from list").option("--json", "print JSON")
+    .action((id: string, options: { json?: boolean }) => wrap(async () => {
+      const { removePersonalPreference } = await import("../runtime/personalPreferences.js");
+      if (!await removePersonalPreference(id)) throw new Error(`Unknown preference: ${id}`);
+      printPreferences({ removed: id }, options.json);
+    })());
 
   const task = program.command("task").description("Manage durable TaskRuns");
   task
@@ -406,9 +462,10 @@ if (userArgs.length === 1 && (userArgs[0] === "-V" || userArgs[0] === "--version
       const { historyDayCommand } = await import("./commands/localCapabilities.js");
       await historyDayCommand(date, options);
     })());
-  history.command("search").argument("<query...>", "full-text query over past user and assistant messages").option("--limit <n>", "maximum hits", parsePositiveInteger, 8).option("--json", "print JSON").action((query: string[], options: { limit: number; json?: boolean }) => wrap(async () => {
+  history.command("search").argument("<query...>", "full-text query over past user and assistant messages").option("--limit <n>", "maximum hits", parsePositiveInteger, 8)
+    .option("--session <id>", "only search one conversation").option("--json", "print JSON").action((query: string[], options: { limit: number; session?: string; json?: boolean }) => wrap(async () => {
     const { historySearchCommand } = await import("./commands/localCapabilities.js");
-    await historySearchCommand(query.join(" "), { limit: options.limit, json: options.json });
+    await historySearchCommand(query.join(" "), { limit: options.limit, sessionId: options.session, json: options.json });
   })());
 
   memory.command("sleep").option("--run", "run maintenance now").option("--preview", "preview without mutation").option("--runs", "recent maintenance runs").option("--cancel", "cancel active maintenance").option("--yes", "confirm maintenance").option("--json", "print JSON").action((options: Parameters<typeof memorySleepCommand>[1]) => wrap(async () => {
@@ -417,7 +474,7 @@ if (userArgs.length === 1 && (userArgs[0] === "-V" || userArgs[0] === "--version
   })());
 
   const diary = program.command("diary").description("Show or refresh daily notes");
-  diary.command("show").argument("[date]", "today, yesterday, or YYYY-MM-DD", "today").option("--json", "print JSON").action((date: string, options: { json?: boolean }) => wrap(async () => {
+  diary.command("show").argument("[date]", "today, yesterday, or YYYY-MM-DD", "today").option("--personal", "show the personal assistant diary").option("--json", "print JSON").action((date: string, options: { json?: boolean; personal?: boolean }) => wrap(async () => {
     const { diaryShowCommand } = await import("./commands/localCapabilities.js");
     await diaryShowCommand(workspaceRoot, date, options);
   })());

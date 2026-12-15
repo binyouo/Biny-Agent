@@ -164,12 +164,12 @@ function SettingsActivityForm({ activity, onChange, onRefreshRuntime, onRefreshP
         <div className="activity-overview-heading">
           <div className="activity-heading-copy">
             <div className="activity-title-line">
-              <Icon name="activity" size={15} />
+              <Icon name="activity" size={16} />
               <h3>Computer History</h3>
               <span className={`activity-status-badge${activityStatusClass}`}>
                 {runtimeLabel}
               </span>
-              {isRuntimeRunning && runtime?.screenLocked ? <span className="activity-status-badge is-locked"><Icon name="lock" size={11} />已锁屏</span> : null}
+              {isRuntimeRunning && runtime?.screenLocked ? <span className="activity-status-badge is-locked"><Icon name="lock" size={12} />已锁屏</span> : null}
             </div>
             <p>以周期截屏和本地 OCR 生成时间线，原始截图始终留在本机。</p>
           </div>
@@ -203,7 +203,7 @@ function SettingsActivityForm({ activity, onChange, onRefreshRuntime, onRefreshP
             <ActivityPermission detail="隐私与安全性 → 屏幕录制" label="屏幕录制" status={screenPermission} />
             {screenPermission === "需授权" ? (
               <button aria-busy={requestingPermission === "screen-recording"} aria-label="申请并在 macOS 系统设置中管理屏幕录制权限" className="settings-action settings-secondary-button activity-secondary-button" disabled={requestingPermission !== undefined} onClick={openScreenRecordingSettings} type="button">
-                <Icon name="external" size={13} />
+                <Icon name="external" size={14} />
                 申请并打开设置
               </button>
             ) : null}
@@ -212,7 +212,7 @@ function SettingsActivityForm({ activity, onChange, onRefreshRuntime, onRefreshP
             <ActivityPermission detail="隐私与安全性 → 辅助功能" label="辅助功能" status={accessibilityPermission} />
             {accessibilityPermission === "需授权" ? (
               <button aria-busy={requestingPermission === "accessibility"} aria-label="申请并在 macOS 系统设置中管理辅助功能权限" className="settings-action settings-secondary-button activity-secondary-button" disabled={requestingPermission !== undefined} onClick={openAccessibilitySettings} type="button">
-                <Icon name="external" size={13} />
+                <Icon name="external" size={14} />
                 申请并打开设置
               </button>
             ) : null}
@@ -288,7 +288,7 @@ function SettingsActivityForm({ activity, onChange, onRefreshRuntime, onRefreshP
       ) : null}
 
       <section className="settings-section activity-card activity-danger-zone" id="activity-danger" tabIndex={-1}>
-        <div className="activity-section-title is-danger"><Icon name="trash" size={15} /><h3>危险区</h3></div>
+        <div className="activity-section-title is-danger"><Icon name="trash" size={16} /><h3>危险区</h3></div>
         <div className="settings-section-body">
           <p className="activity-section-description">删除活动会话、事件、OCR、截图、分析和摘要。此操作不可撤销。</p>
           <button aria-busy={clearing} className="settings-action settings-danger-button activity-danger-button" disabled={clearing || runtime?.sessions === 0 || runtime === undefined} onClick={clearActivity} type="button"><Icon name="trash" size={14} />清除全部活动数据</button>
@@ -349,7 +349,7 @@ function ActivitySection({ action, children, icon, id, title }: { action?: React
   return (
     <section className="settings-section activity-card" id={id} tabIndex={-1}>
       <div className="activity-section-heading">
-        <div className="activity-section-title"><Icon name={icon} size={15} /><h3>{title}</h3></div>
+        <div className="activity-section-title"><Icon name={icon} size={16} /><h3>{title}</h3></div>
         {action}
       </div>
       <div className="settings-section-body">
@@ -373,7 +373,7 @@ function ActivityPermission({ detail, label, status }: { detail: string; label: 
   const stateIcon: IconName = status === "已授权" ? "check" : status === "需授权" ? "warning" : "shield";
   return (
     <div className={`activity-permission-copy ${stateClass}`}>
-      <span className="activity-permission-state"><Icon name={stateIcon} size={11} /></span>
+      <span className="activity-permission-state"><Icon name={stateIcon} size={12} /></span>
       <span className="activity-permission-text">
         <strong>{label}<em>{status}</em></strong>
         <small>{detail}</small>

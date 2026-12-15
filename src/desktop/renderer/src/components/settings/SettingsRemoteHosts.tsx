@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { DesktopRemoteHostsSnapshot } from "../../../../protocol.js";
 import { Icon } from "../Icon.js";
+import { NativeSelect } from "../NativeSelect.js";
 
 /** 经 SSH 使用的远程主机：添加（手动或从 ~/.ssh/config）、测试连接、移除。项目在侧栏「远程主机上的文件夹」里添加。 */
 export function SettingsRemoteHosts({ active }: { active: boolean }): React.JSX.Element {
@@ -58,11 +59,11 @@ export function SettingsRemoteHosts({ active }: { active: boolean }): React.JSX.
       </div>)}
       {snapshot?.sshConfig.length ? <div className="settings-preference-row">
         <div className="settings-row-copy"><label htmlFor="remote-host-config">从 ~/.ssh/config 添加</label></div>
-        <select id="remote-host-config" className="settings-field" aria-label="从 ~/.ssh/config 添加" value="" disabled={Boolean(busy)}
+        <NativeSelect id="remote-host-config" className="settings-field" aria-label="从 ~/.ssh/config 添加" value="" disabled={Boolean(busy)}
           onChange={event => { if (event.target.value) add(event.target.value); }}>
           <option value="">选择主机…</option>
           {snapshot.sshConfig.map(item => <option key={item.alias} value={item.alias}>{item.alias}{item.hostname ? `（${item.user ? `${item.user}@` : ""}${item.hostname}）` : ""}</option>)}
-        </select>
+        </NativeSelect>
       </div> : null}
     </div>
     <p className="remote-access-footnote">远程项目的文件读写、搜索与命令都经 SSH 在主机上执行，会话、设置和记忆留在本机。主机需要能运行 Node.js 或 Bun；不支持 Windows 主机，远程项目暂不支持后台进程和工作树。</p>

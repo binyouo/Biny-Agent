@@ -6,6 +6,15 @@ final class NotificationGateTests: XCTestCase {
         RunningTask(projectId: "p", projectName: "Demo", sessionId: session, title: "T", runId: run, waitingPermission: permission, waitingInput: input)
     }
 
+    func testHiddenRunsOnlySignalApprovals() {
+        var hidden = task("check-in", run: "r1")
+        hidden.background = true
+        XCTAssertTrue(NotificationGate.runningChanges(from: [hidden], to: [], activeSessionId: "main").isEmpty)
+        var waiting = task("check-in", run: "r1", permission: true)
+        waiting.background = true
+        XCTAssertEqual(NotificationGate.runningChanges(from: [hidden], to: [waiting], activeSessionId: "main"), [.waiting(waiting)])
+    }
+
     func testEachEventIsAdmittedOnce() {
         var gate = NotificationGate()
         XCTAssertTrue(gate.admit("done:r1", sessionId: "s1", foreground: false, viewingSessionId: nil))

@@ -4,6 +4,7 @@ import { Icon, type IconName } from "../Icon.js";
 import { SettingsSwitch } from "../settings/SettingsSwitch.js";
 import { captureBackgrounds, composeCapture, loadCaptureImage } from "./captureCanvas.js";
 import "./window-capture.css";
+import { NativeSelect } from "../NativeSelect.js";
 
 type Edit = { crop: CaptureRect; regions: CaptureRect[] };
 type Drag = { kind: "pan"; x: number; y: number; panX: number; panY: number } | { kind: "selection"; x: number; y: number };
@@ -153,7 +154,7 @@ export function WindowCapture() {
     <div className="window-capture-body">
       <div className="capture-workspace">
         <div className="capture-toolbar">
-          <select aria-label="截取范围" disabled={busy} value={scope} onChange={event => { const value = event.target.value as CaptureScope; setScope(value); void take(value); }}><option value="window">整个窗口</option><option value="content">当前内容</option></select>
+          <NativeSelect aria-label="截取范围" disabled={busy} value={scope} onChange={event => { const value = event.target.value as CaptureScope; setScope(value); void take(value); }}><option value="window">整个窗口</option><option value="content">当前内容</option></NativeSelect>
           <div className="capture-tools" role="group" aria-label="截图编辑">
             <CaptureTool label="拖动" icon="hand" onClick={() => { clearDrag(); setMode("pan"); }} disabled={busy || !image} pressed={mode === "pan"} />
             <CaptureTool label="打码" icon="inspect" onClick={() => { clearDrag(); setMode("redact"); }} disabled={busy || !image} pressed={mode === "redact"} />
@@ -207,7 +208,7 @@ export function WindowCapture() {
           const url = URL.createObjectURL(file);
           void chooseBackground("custom", url).finally(() => URL.revokeObjectURL(url));
         }} />
-        <label className="capture-padding">边距 <output>{padding}px</output><input aria-label="边距" type="range" min="0" max="160" step="8" disabled={busy} value={padding} onChange={event => { clearDrag(); setPadding(Number(event.target.value)); resetView(); }} /></label>
+        <label className="capture-padding">边距 <output>{padding}px</output><input className="settings-range" aria-label="边距" type="range" min="0" max="160" step="8" style={{ "--range-progress": `${(padding / 160) * 100}%` } as React.CSSProperties} disabled={busy} value={padding} onChange={event => { clearDrag(); setPadding(Number(event.target.value)); resetView(); }} /></label>
         <fieldset className="capture-display"><legend>显示</legend>
           <SettingsSwitch checked={shadow} disabled={busy} label="阴影" onChange={setShadow} />
         </fieldset>
@@ -219,6 +220,6 @@ export function WindowCapture() {
         </fieldset>
       </aside>
     </div>
-    <footer><button type="button" className="capture-retake" disabled={busy} onClick={() => void take(scope)}><Icon name="refresh" size={15} />重拍</button><span role={failed ? "alert" : "status"}>{backgroundBusy ? "正在读取背景…" : notice}</span><button type="button" disabled={busy || backgroundBusy || !image} onClick={() => void exportImage("save")}><Icon name="download" size={15} />保存…</button><button type="button" className="capture-primary" disabled={busy || backgroundBusy || !image} onClick={() => void exportImage("copy")}><Icon name="copy" size={15} />复制</button></footer>
+    <footer><button type="button" className="capture-retake" disabled={busy} onClick={() => void take(scope)}><Icon name="refresh" size={16} />重拍</button><span role={failed ? "alert" : "status"}>{backgroundBusy ? "正在读取背景…" : notice}</span><button type="button" disabled={busy || backgroundBusy || !image} onClick={() => void exportImage("save")}><Icon name="download" size={16} />保存…</button><button type="button" className="capture-primary" disabled={busy || backgroundBusy || !image} onClick={() => void exportImage("copy")}><Icon name="copy" size={16} />复制</button></footer>
   </dialog>;
 }

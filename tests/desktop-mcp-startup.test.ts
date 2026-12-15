@@ -42,12 +42,16 @@ try {
   assert.equal(render({ sessionWriterConflict: true }).querySelector('button[aria-label="发送消息"]')?.getAttribute("aria-disabled"), "true");
   assert.equal(render({ modelSetupRequired: true }).querySelector('button[aria-label="发送消息"]')?.getAttribute("aria-disabled"), "true");
   assert.equal(render({ memoryToggleBusy: true }).querySelector('button[aria-label="发送消息"]')?.getAttribute("aria-disabled"), "true");
+  const runningModel = render({ running: true, runtimeBusy: true }).querySelector('[data-composer-menu="model"]');
+  assert.ok(runningModel);
+  assert.notEqual(runningModel.getAttribute("aria-disabled"), "true", "运行中允许为后续回合选择模型");
+  assert.equal(runningModel.hasAttribute("disabled"), false);
+  // 排队消息沿用当前工具与技能选择，回复进行中不可修改。
+  const runningCapabilities = render({ running: true, runtimeBusy: true }).querySelector('[data-composer-menu="capabilities"]');
+  assert.ok(runningCapabilities?.hasAttribute("disabled") || runningCapabilities?.getAttribute("aria-disabled") === "true");
   for (const selector of ['[data-composer-menu="capabilities"]', '[data-composer-menu="model"]']) {
-    const control = render({ running: true, runtimeBusy: true }).querySelector(selector);
-    assert.ok(control, selector);
-    assert.notEqual(control.getAttribute("aria-disabled"), "true", "运行中允许为后续回合选择模型与能力");
-    assert.equal(control.hasAttribute("disabled"), false);
-    assert.equal(render({ sessionWriterConflict: true }).querySelector(selector)?.getAttribute("aria-disabled"), "true");
+    const control = render({ sessionWriterConflict: true }).querySelector(selector);
+    assert.ok(control?.hasAttribute("disabled") || control?.getAttribute("aria-disabled") === "true", selector);
   }
 } finally {
   imports.deregister();

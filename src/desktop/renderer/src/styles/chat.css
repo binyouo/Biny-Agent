@@ -2,15 +2,17 @@
   margin-block: 16px;
   padding: 14px 16px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 12px;
   color: var(--text);
 }
-.saved-message-recovery h3 { margin: 0; font-size: 13px; font-weight: 600; }
-.saved-message-recovery > p, .saved-message-recovery-label { color: var(--text-muted); font-size: 12px; }
+.saved-message-recovery h3 { margin: 0; font-size: calc(13px * var(--font-scale, 1)); font-weight: 600; }
+.saved-message-recovery > p, .saved-message-recovery-label { color: var(--text-muted); font-size: calc(12px * var(--font-scale, 1)); }
 .saved-message-recovery-entry + .saved-message-recovery-entry { margin-top: 16px; }
 .saved-message-recovery-body { margin-top: 6px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .saved-message-recovery-attachments { padding-left: 18px; margin-block: 8px 0; user-select: text; }
-.saved-message-recovery-attachments code { display: block; overflow-wrap: anywhere; font-size: 12px; }
+.saved-message-recovery-attachments code { display: block; overflow-wrap: anywhere; font-size: calc(12px * var(--font-scale, 1)); }
+
+/* ============ 动画 ============ */
 
 @keyframes chat-breath-core {
   0%, 100% { opacity: 1; }
@@ -34,7 +36,7 @@
 @keyframes chat-user-message-enter {
   0% { opacity: 0; transform: translate3d(0, 18px, 0) scale(0.95); box-shadow: 0 24px 36px var(--shadow-heavy); }
   70% { opacity: 1; transform: translate3d(0, -4px, 0) scale(1.02); box-shadow: 0 16px 24px var(--shadow-soft); }
-  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); box-shadow: none; }
+  100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
 @keyframes chat-user-sheen {
@@ -147,7 +149,7 @@
   align-items: center;
   gap: 10px;
   min-height: 32px;
-  border-radius: 6px;
+  border-radius: 8px;
   transition: background 150ms ease;
 }
 
@@ -352,7 +354,7 @@
   margin-inline: -6px;
   padding: 2px 6px;
   border: none;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
   color: inherit;
   font: inherit;
@@ -580,7 +582,7 @@ button.chat-think-chip:focus-visible {
   width: 24px;
   height: 24px;
   border: 0;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
   color: inherit;
   cursor: pointer;
@@ -606,7 +608,7 @@ button.chat-think-chip:focus-visible {
   border-radius: 8px;
   background: color-mix(in srgb, var(--biny-surface-hover) 20%, transparent);
   color: var(--biny-text-secondary);
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   line-height: 1.65;
   white-space: normal;
   overflow-x: auto;
@@ -689,10 +691,10 @@ button.chat-think-chip:focus-visible {
   gap: 6px;
   padding: 3px 5px;
   border: none;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
   color: var(--biny-text-tertiary);
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   cursor: pointer;
   opacity: 0;
   transition: opacity var(--biny-motion-quick, 120ms) ease, background var(--biny-motion-quick, 120ms) ease, color var(--biny-motion-quick, 120ms) ease;
@@ -1178,7 +1180,7 @@ button.chat-think-chip:focus-visible {
   gap: 6px;
   flex: none;
   font-family: var(--font-mono);
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   font-variant-numeric: tabular-nums;
 }
 
@@ -1251,7 +1253,7 @@ button.chat-think-chip:focus-visible {
   gap: 6px;
   padding: 2px 2px 4px;
   color: var(--biny-text-secondary);
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
 }
 
 .chat-changes-list {
@@ -1271,7 +1273,7 @@ button.chat-think-chip:focus-visible {
   min-width: 0;
   padding: 2px 6px;
   border: none;
-  border-radius: 6px;
+  border-radius: 8px;
   background: none;
   color: var(--biny-text-secondary);
   font: inherit;
@@ -1371,7 +1373,7 @@ button.chat-think-chip:focus-visible {
   padding: 0;
   border: none;
   background: none;
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   color: var(--biny-focus);
   cursor: pointer;
 }
@@ -1493,7 +1495,7 @@ button.chat-think-chip:focus-visible {
   border-top: 1px dashed color-mix(in srgb, var(--biny-border) 80%, transparent);
   background: none;
   color: var(--biny-text-tertiary);
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   cursor: pointer;
   text-align: left;
 }
@@ -1585,7 +1587,7 @@ button.chat-think-chip:focus-visible {
   width: 100%;
   padding: 8px;
   border: none;
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
   text-align: left;
   cursor: pointer;
@@ -1641,7 +1643,7 @@ button.chat-think-chip:focus-visible {
 
 .web-search-result-domain {
   flex: none;
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   color: var(--biny-text-tertiary);
 }
 
@@ -1669,7 +1671,7 @@ button.chat-think-chip:focus-visible {
 
 .empty-output {
   padding: 8px 0;
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   line-height: 1.4;
   color: var(--biny-text-tertiary);
 }
@@ -1680,7 +1682,7 @@ button.chat-think-chip:focus-visible {
 .tool-parameter.is-block { display: grid; gap: 6px; min-width: 0; }
 .tool-parameter-name { color: color-mix(in srgb, var(--biny-text-tertiary) 70%, transparent); font: calc(12px * var(--font-scale, 1))/1.5 var(--font-mono); overflow-wrap: anywhere; }
 .tool-parameter-value { min-width: 0; margin: 0; color: var(--biny-text); font: calc(12px * var(--font-scale, 1))/1.5 var(--font-mono); white-space: pre-wrap; overflow-wrap: anywhere; }
-.tool-code-block { position: relative; min-width: 0; overflow: hidden; border: 1px solid var(--biny-border); border-radius: 6px; background: color-mix(in srgb, var(--biny-surface-soft) 40%, transparent); }
+.tool-code-block { position: relative; min-width: 0; overflow: hidden; border: 1px solid var(--biny-border); border-radius: 8px; background: color-mix(in srgb, var(--biny-surface-soft) 40%, transparent); }
 .tool-code-block.is-parameter { border-style: dashed; border-color: color-mix(in srgb, var(--biny-border) 60%, transparent); }
 .tool-code-block.is-error { border-color: color-mix(in srgb, var(--biny-danger) 35%, transparent); }
 .tool-code-block.is-error > pre { color: var(--biny-danger); }
@@ -1703,7 +1705,7 @@ button.chat-think-chip:focus-visible {
 .script-calls-toggle:hover { color: var(--biny-text); }
 .script-calls-toggle > svg { transform: rotate(-90deg); }
 .script-calls-toggle[aria-expanded="true"] > svg { transform: rotate(0); }
-.script-child-calls { list-style: none; margin: 0; padding: 0; min-width: 0; overflow: hidden; border: 1px solid var(--biny-border); border-radius: 6px; background: color-mix(in srgb, var(--biny-surface-soft) 30%, transparent); }
+.script-child-calls { list-style: none; margin: 0; padding: 0; min-width: 0; overflow: hidden; border: 1px solid var(--biny-border); border-radius: 8px; background: color-mix(in srgb, var(--biny-surface-soft) 30%, transparent); }
 .script-child-call + .script-child-call { border-top: 1px solid var(--biny-border); }
 .script-child-call > button { display: flex; align-items: center; gap: 8px; width: 100%; padding: 6px 12px; border: 0; background: transparent; color: var(--biny-text-tertiary); font: calc(11px * var(--font-scale, 1))/1.5 var(--font-mono); text-align: left; cursor: pointer; }
 .script-child-call > button:hover { background: var(--biny-surface-hover); }
@@ -1720,7 +1722,7 @@ button.chat-think-chip:focus-visible {
 
 .chat-io-card {
   border: 1px solid var(--biny-border);
-  border-radius: 6px;
+  border-radius: 8px;
   background: color-mix(in srgb, var(--biny-surface-soft) 35%, transparent);
   overflow: hidden;
 }
@@ -1895,14 +1897,14 @@ button.chat-think-chip:focus-visible {
 .biny-chat-scroll .user-bubble {
   position: relative;
   min-width: 0;
-  max-width: 85%;
+  max-width: 80%;
   overflow: hidden;
   overflow-wrap: break-word;
-  padding: 12px;
+  padding: 12px 16px;
   border: 0;
-  border-radius: 12px;
+  border-radius: 24px 4px 24px 24px;
   background: var(--biny-chat-user-bg);
-  box-shadow: none;
+  box-shadow: 0 1px 2px var(--shadow-soft);
   color: var(--biny-chat-user-fg);
   line-height: 1.5;
   white-space: pre-wrap;
@@ -1922,9 +1924,72 @@ button.chat-think-chip:focus-visible {
 }
 
 .biny-chat-scroll .user-bubble .markdown-body a {
-  color: var(--biny-focus);
-  text-decoration: none;
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }
+
+/* 表情在正文和操作行之间常显。选择器挂在 body，避开气泡与时间线的裁剪。 */
+.biny-reactions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+}
+.biny-reactions.is-user { justify-content: flex-end; margin-top: 5px; }
+.biny-reaction,
+.biny-reaction-grid button {
+  display: inline-grid;
+  place-items: center;
+  padding: 0;
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  line-height: 1;
+  cursor: pointer;
+}
+.biny-reaction {
+  min-width: 32px;
+  height: 24px;
+  padding-inline: 7px;
+  font-size: 14px;
+  border: 1px solid var(--biny-border);
+  border-radius: 999px;
+  background: var(--biny-surface-hover);
+}
+.biny-reaction.is-mine,
+.biny-reaction-grid button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--biny-text) 9%, transparent);
+  border-color: color-mix(in srgb, var(--biny-text) 24%, transparent);
+}
+.biny-reaction:hover { border-color: var(--biny-text-secondary); }
+.biny-reaction-picker {
+  position: fixed;
+  z-index: 1000;
+  box-sizing: border-box;
+  overflow: auto;
+  padding: 6px;
+  border-radius: 14px;
+  border: 1px solid var(--biny-border);
+  background: var(--surface-raised);
+  box-shadow: var(--biny-shadow-dialog);
+}
+.biny-reaction-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(30px, 1fr));
+  gap: 2px;
+}
+.biny-reaction-grid button {
+  height: 30px;
+  font-size: 18px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+}
+.biny-reaction-grid button:disabled { opacity: .38; cursor: default; }
+.biny-reaction-grid button:hover:not(:disabled) { background: var(--biny-surface-hover); }
+.biny-reaction-grid button:focus-visible,
+.biny-reaction:focus-visible { outline: 2px solid var(--biny-text-secondary); outline-offset: -2px; }
+.biny-reaction-picker small { display: block; padding: 5px; font-size: 12px; color: var(--biny-text-secondary); }
 
 .biny-chat-scroll .user-message-actions {
   display: flex;
@@ -1935,6 +2000,7 @@ button.chat-think-chip:focus-visible {
 
 .biny-chat-scroll .assistant-actions {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
@@ -1965,7 +2031,7 @@ button.chat-think-chip:focus-visible {
 }
 
 .biny-chat-scroll .message-version-button {
-  font-size: calc(17px * var(--font-scale, 1));
+  font-size: calc(18px * var(--font-scale, 1));
   line-height: 1;
 }
 
@@ -1992,12 +2058,15 @@ button.chat-think-chip:focus-visible {
 
 .biny-chat-scroll .assistant-actions-buttons {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
 }
 
 .biny-chat-scroll .user-message:hover .user-message-actions,
 .biny-chat-scroll .desktop-assistant-message:hover .assistant-actions-buttons,
+.biny-chat-scroll .user-message-actions:has([aria-expanded="true"]),
+.biny-chat-scroll .assistant-actions-buttons:has([aria-expanded="true"]),
 .biny-chat-scroll .user-message-actions.is-open,
 .biny-chat-scroll .assistant-actions.is-open .assistant-actions-buttons,
 .biny-chat-scroll .user-message-actions:focus-within,
@@ -2112,7 +2181,7 @@ button.chat-think-chip:focus-visible {
   min-width: 0;
   overflow: hidden;
   color: var(--biny-text-tertiary);
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   white-space: nowrap;
   text-overflow: ellipsis;
   user-select: none;
@@ -2164,7 +2233,7 @@ button.chat-think-chip:focus-visible {
   margin: 2px 0;
   padding: 8px 12px;
   border: 1px solid var(--biny-border);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--biny-surface-soft);
   font: inherit;
   text-align: left;
@@ -2420,7 +2489,7 @@ button.chat-think-chip:focus-visible {
   margin-left: auto;
   color: var(--biny-text);
   font-family: var(--font-mono);
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   font-variant-numeric: tabular-nums;
 }
 
@@ -2455,7 +2524,7 @@ button.chat-think-chip:focus-visible {
   flex-direction: column;
   gap: 8px;
   margin-top: 8px;
-  font-size: 13px;
+  font-size: calc(13px * var(--font-scale, 1));
   line-height: 1.4;
 }
 
@@ -2514,21 +2583,23 @@ button.chat-think-chip:focus-visible {
 
 .markdown-body.is-plain-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 
-.message-menu-item > small { margin-left: auto; color: var(--biny-text-secondary); font-size: 11px; white-space: nowrap; }
+/* 消息上下文为菜单的侧向子面板，Trace 明细独立滚动。 */
+.message-menu-item > small { margin-left: auto; color: var(--biny-text-secondary); font-size: calc(11px * var(--font-scale, 1)); white-space: nowrap; }
 .message-context-submenu { position: fixed; z-index: 2100; width: min(280px, calc(100vw - 16px)); max-height: min(480px, calc(100vh - 16px)); overflow: auto; border: 1px solid var(--biny-border); border-radius: 12px; background: var(--biny-surface-elevated); color: var(--biny-text); box-shadow: 0 8px 24px var(--biny-shadow-heavy); }
 .message-context-submenu section { padding: 12px 16px; }
 .skill-activity-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .skill-activity-row > span { min-width: 0; overflow-wrap: anywhere; }
-.skill-activity-row > small { flex-shrink: 0; color: var(--biny-text-secondary); font-size: 11px; }
+.skill-activity-row > small { flex-shrink: 0; color: var(--biny-text-secondary); font-size: calc(11px * var(--font-scale, 1)); }
 .message-context-submenu section + section { border-top: 1px solid var(--biny-border); }
-.message-context-submenu h4 { margin: 0 0 10px; color: var(--biny-text-secondary); font-size: 12px; }
-.message-context-submenu p { margin: 4px 0; font-size: 13px; overflow-wrap: anywhere; }
-.execution-trace { overflow: auto; max-height: 70vh; padding: 0 4px 8px; font-size: 12px; line-height: 1.5; }
-.execution-trace-summary, .execution-trace-step { border: 1px solid var(--biny-border-strong, var(--biny-border)); border-radius: 9px; padding: 10px; margin-bottom: 8px; }
+.message-context-submenu h4 { margin: 0 0 10px; color: var(--biny-text-secondary); font-size: calc(12px * var(--font-scale, 1)); }
+.message-context-submenu p { margin: 4px 0; font-size: calc(13px * var(--font-scale, 1)); overflow-wrap: anywhere; }
+/* Trace 按逆向材料的紧凑步骤列表呈现；仅保留步骤摘要，不展示底层请求与工具载荷。 */
+.execution-trace { overflow: auto; max-height: 70vh; padding: 0 4px 8px; font-size: calc(12px * var(--font-scale, 1)); line-height: 1.5; }
+.execution-trace-summary, .execution-trace-step { border: 1px solid var(--biny-border-strong, var(--biny-border)); border-radius: 8px; padding: 10px; margin-bottom: 8px; }
 .execution-trace-summary { background: var(--biny-surface-elevated); padding: 12px; margin-bottom: 12px; }
 .execution-trace-summary > div, .trace-step-heading { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; min-width: 0; }
 .execution-trace-summary > div + div { margin-top: 8px; }
-.execution-trace-summary code { color: var(--biny-text); font-size: 12px; }
+.execution-trace-summary code { color: var(--biny-text); font-size: calc(12px * var(--font-scale, 1)); }
 .execution-trace small, .trace-step-heading, .execution-trace-empty, .trace-text-preview { color: var(--biny-text-secondary); }
 .trace-status { margin-left: auto; border-radius: 999px; padding: 1px 8px; background: var(--biny-surface-hover); }
 .trace-status.is-completed { color: var(--biny-success); background: color-mix(in srgb, var(--biny-success) 15%, transparent); }
@@ -2541,14 +2612,14 @@ button.chat-think-chip:focus-visible {
 .trace-reason.is-tool i { background: var(--biny-accent); }
 .trace-reason.is-error i { background: var(--biny-danger); }
 .trace-reason.is-limit i, .trace-reason.is-filter i { background: var(--biny-warning); }
-.trace-totals, .trace-step-heading > small { margin-left: auto; font-size: 11px; }
+.trace-totals, .trace-step-heading > small { margin-left: auto; font-size: calc(11px * var(--font-scale, 1)); }
 .trace-step-type { display: inline-flex; align-items: center; gap: 4px; padding: 1px 6px; border-radius: 4px; background: var(--biny-surface-hover); }
 .trace-step-type.is-tool, .trace-tool-tags > span { color: var(--biny-accent); background: color-mix(in srgb, var(--biny-accent) 15%, transparent); }
 .trace-tool-tags { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
 .trace-tool-tags > span { padding: 1px 6px; border-radius: 4px; font-family: var(--font-mono); }
 .trace-text-preview { margin: 6px 0 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .execution-trace code { white-space: pre-wrap; overflow-wrap: anywhere; }
-.execution-trace-empty { padding: 24px 0; font-size: 12px; }
+.execution-trace-empty { padding: 24px 0; font-size: calc(12px * var(--font-scale, 1)); }
 .execution-trace-empty button { display: block; margin-top: 8px; }
 
 .biny-chat-scroll .chat-compaction-body .markdown-body {
@@ -2580,7 +2651,7 @@ button.chat-think-chip:focus-visible {
   background: var(--surface-raised);
   color: var(--text);
   box-shadow: 0 4px 16px var(--shadow);
-  font-size: 12px;
+  font-size: calc(12px * var(--font-scale, 1));
 }
 .markdown-link-address { padding: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-secondary); }
 .markdown-link-actions button { min-height: 30px; padding: 5px 8px; border: 0; border-radius: 4px; background: transparent; color: inherit; text-align: left; cursor: pointer; }
@@ -2588,11 +2659,12 @@ button.chat-think-chip:focus-visible {
 .markdown-link-actions button:focus-visible { outline: 1px solid var(--text); outline-offset: -2px; }
 .markdown-link-actions.is-context-menu { width: min(248px, calc(100vw - 16px)); gap: 1px; padding: 5px; }
 .markdown-link-actions.is-context-menu button { min-height: 32px; padding: 6px 9px; }
-.markdown-link-menu-heading { padding: 6px 9px 4px; color: var(--text-secondary); font-size: 11px; }
+.markdown-link-menu-heading { padding: 6px 9px 4px; color: var(--text-secondary); font-size: calc(11px * var(--font-scale, 1)); }
 .markdown-link-menu-separator { height: 1px; margin: 4px 3px; background: var(--border); }
-.markdown-link-feedback { position: fixed; z-index: 2201; max-width: min(240px, calc(100vw - 16px)); padding: 7px 10px; border: 1px solid var(--border); border-radius: 7px; background: var(--surface-raised); color: var(--text); box-shadow: 0 4px 16px var(--shadow); font-size: 12px; pointer-events: none; }
+.markdown-link-feedback { position: fixed; z-index: 2201; max-width: min(240px, calc(100vw - 16px)); padding: 7px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-raised); color: var(--text); box-shadow: 0 4px 16px var(--shadow); font-size: calc(12px * var(--font-scale, 1)); pointer-events: none; }
 
-.user-input-card { border: 1px solid var(--biny-border); border-radius: 10px; margin: 8px 0; min-width: 0; font-size: .92em; }
+/* 需求澄清保留独立入口。 */
+.user-input-card { border: 1px solid var(--biny-border); border-radius: 8px; margin: 8px 0; min-width: 0; font-size: .92em; }
 .user-input-card > summary { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 8px 12px; cursor: pointer; list-style: none; }
 .user-input-card > summary::-webkit-details-marker { display: none; }
 .user-input-card > summary > svg { flex: none; }
@@ -2601,17 +2673,17 @@ button.chat-think-chip:focus-visible {
 
 .user-input-card form { padding: 0 12px 12px; }
 .user-input-card fieldset { border: 0; margin: 0 0 14px; padding: 0; min-width: 0; }
-.user-input-card legend { font-weight: 550; padding: 4px 0 10px; overflow-wrap: anywhere; }
+.user-input-card legend { font-weight: 500; padding: 4px 0 10px; overflow-wrap: anywhere; }
 .user-input-option { display: flex; gap: 10px; align-items: flex-start; padding: 10px; border: 1px solid var(--biny-border); border-radius: 8px; margin-bottom: 6px; cursor: pointer; }
 .user-input-option:has(input:checked) { border-color: var(--biny-accent); background: color-mix(in srgb, var(--biny-accent) 10%, transparent); }
-.user-input-option input { margin-top: 3px; accent-color: var(--biny-accent); flex: none; }
+.user-input-option input { margin-top: 3px; flex: none; }
 .user-input-option > span { min-width: 0; overflow-wrap: anywhere; }
 .user-input-option small { display: block; opacity: .7; margin-top: 3px; }
 .user-input-custom { display: grid; gap: 6px; margin-top: 10px; font-size: .92em; }
-.user-input-custom textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 60px; max-height: 200px; border: 1px solid var(--biny-border); border-radius: 6px; background: transparent; color: inherit; padding: 8px; font: inherit; }
+.user-input-custom textarea { width: 100%; box-sizing: border-box; resize: vertical; min-height: 60px; max-height: 200px; border: 1px solid var(--biny-border); border-radius: 8px; background: transparent; color: inherit; padding: 8px; font: inherit; }
 .user-input-answer { white-space: pre-wrap; overflow-wrap: anywhere; }
 .user-input-actions { display: flex; justify-content: flex-end; gap: 8px; }
-.user-input-actions button { min-height: 32px; padding: 5px 12px; border: 1px solid var(--biny-border); border-radius: 6px; background: transparent; color: inherit; cursor: pointer; font: inherit; }
+.user-input-actions button { min-height: 32px; padding: 5px 12px; border: 1px solid var(--biny-border); border-radius: 8px; background: transparent; color: inherit; cursor: pointer; font: inherit; }
 .user-input-actions button[type=submit] { background: var(--biny-accent); color: var(--accent-foreground); }
 .user-input-actions button:disabled { opacity: .45; cursor: default; }
 .user-input-card :focus-visible { outline: 1px solid var(--biny-accent); outline-offset: -2px; }
@@ -2623,35 +2695,35 @@ button.chat-think-chip:focus-visible {
 [data-agent-color="rose"] { --subagent-color: var(--agent-rose); }
 [data-agent-color="blue"] { --subagent-color: var(--agent-blue); }
 .subagent-card { width: 100%; min-width: 0; margin: 12px 0; border: 1px solid var(--biny-border); border-radius: 12px; overflow: clip; background: var(--biny-surface); }
-.subagent-card-header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 46px; padding: 10px 14px; background: var(--biny-surface-soft); cursor: pointer; list-style: none; font-size: 13px; }
+.subagent-card-header { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-height: 46px; padding: 10px 14px; background: var(--biny-surface-soft); cursor: pointer; list-style: none; font-size: calc(13px * var(--font-scale, 1)); }
 .subagent-card-header::-webkit-details-marker { display: none; }
 .subagent-card-header:hover { background: var(--biny-surface-hover); }
 .subagent-card[open] > .subagent-card-header { border-bottom: 1px solid var(--biny-border-subtle); }
-.subagent-card-header strong { min-width: 0; max-width: min(42ch, 65%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 550; }
+.subagent-card-header strong { min-width: 0; max-width: min(42ch, 65%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; }
 .subagent-card-header > svg { flex: none; color: var(--biny-text-tertiary); transform: rotate(-90deg); }
 .subagent-card[open] > .subagent-card-header > svg { transform: rotate(180deg); }
 .subagent-avatar { display: grid; place-items: center; flex: none; width: 24px; height: 24px; color: var(--subagent-color); }
-.subagent-card-status { display: inline-flex; align-items: center; gap: 6px; font-size: 11px; color: var(--biny-text-secondary); }
-.subagent-name { min-width: 0; max-width: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--biny-text-secondary); }
+.subagent-card-status { display: inline-flex; align-items: center; gap: 6px; font-size: calc(11px * var(--font-scale, 1)); color: var(--biny-text-secondary); }
+.subagent-name { min-width: 0; max-width: 18ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(11px * var(--font-scale, 1)); color: var(--biny-text-secondary); }
 .subagent-card-status.is-running::before { content: ""; width: 5px; height: 5px; border-radius: 50%; background: var(--subagent-color); }
-.subagent-model { min-width: 0; max-width: 45%; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--biny-text-tertiary); }
+.subagent-model { min-width: 0; max-width: 45%; margin-left: auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: calc(11px * var(--font-scale, 1)); color: var(--biny-text-tertiary); }
 .subagent-card-body { position: relative; min-width: 0; }
 .subagent-card-scroll { max-height: min(60vh, 640px); min-height: 48px; overflow-y: auto; overscroll-behavior-y: contain; overflow-anchor: none; padding: 14px 16px; }
-.subagent-card .execution-timeline { font-size: 13px; }
+.subagent-card .execution-timeline { font-size: calc(13px * var(--font-scale, 1)); }
 .subagent-card .execution-assistant-step { margin: 8px 0; }
 .subagent-card .chat-activity { min-width: 0; max-width: 100%; }
 .subagent-card-toolbar { display: flex; padding: 8px 14px 0; }
 .subagent-card select, .subagent-card button { font: inherit; }
-.subagent-card-toolbar select { max-width: 100%; min-height: 28px; padding: 3px 8px; border: 1px solid var(--biny-border-subtle); border-radius: 6px; background: var(--biny-surface); color: var(--biny-text-secondary); font-size: 12px; }
-.subagent-card-notice, .subagent-card-outcome { margin: 10px 14px 0; padding: 8px 10px; border-radius: 6px; background: var(--biny-surface-soft); color: var(--biny-text-secondary); font-size: 12px; line-height: 1.5; overflow-wrap: anywhere; }
+.subagent-card-toolbar select { max-width: 100%; min-height: 28px; padding: 3px 8px; border: 1px solid var(--biny-border-subtle); border-radius: 8px; background: var(--biny-surface); color: var(--biny-text-secondary); font-size: calc(12px * var(--font-scale, 1)); }
+.subagent-card-notice, .subagent-card-outcome { margin: 10px 14px 0; padding: 8px 10px; border-radius: 8px; background: var(--biny-surface-soft); color: var(--biny-text-secondary); font-size: calc(12px * var(--font-scale, 1)); line-height: 1.5; overflow-wrap: anywhere; }
 .subagent-card-notice[role=alert] { color: var(--biny-danger); }
 .subagent-card-notice button { padding: 3px 6px; margin-left: 4px; border: 1px solid var(--biny-border); border-radius: 4px; background: transparent; color: var(--biny-text); cursor: pointer; }
-.subagent-card-empty { margin: 4px 0; color: var(--biny-text-tertiary); font-size: 13px; }
-.subagent-card-latest { position: absolute; right: 16px; bottom: 12px; display: flex; align-items: center; gap: 5px; min-height: 30px; padding: 4px 10px; border: 1px solid var(--biny-border); border-radius: 16px; background: var(--biny-surface); color: var(--biny-text-secondary); font-size: 12px; cursor: pointer; box-shadow: 0 2px 6px var(--shadow); }
+.subagent-card-empty { margin: 4px 0; color: var(--biny-text-tertiary); font-size: calc(13px * var(--font-scale, 1)); }
+.subagent-card-latest { position: absolute; right: 16px; bottom: 12px; display: flex; align-items: center; gap: 5px; min-height: 30px; padding: 4px 10px; border: 1px solid var(--biny-border); border-radius: 16px; background: var(--biny-surface); color: var(--biny-text-secondary); font-size: calc(12px * var(--font-scale, 1)); cursor: pointer; box-shadow: 0 2px 6px var(--shadow); }
 .subagent-card-latest:hover { background: var(--biny-surface-hover); }
 .subagent-card :is(summary, button, select):focus-visible { outline: 1px solid var(--biny-accent); outline-offset: -2px; }
 .subagent-card > .tool-permission { margin: 10px 14px; }
-.subagent-messages { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--biny-border-subtle); font-size: 12px; }
+.subagent-messages { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--biny-border-subtle); font-size: calc(12px * var(--font-scale, 1)); }
 .subagent-messages summary { color: var(--biny-text-secondary); cursor: pointer; }
 .subagent-messages ol { padding-left: 18px; }
 .subagent-messages li { padding: 8px 0; }
@@ -2680,7 +2752,7 @@ button.chat-think-chip:focus-visible {
   gap: 4px;
   padding: 2px 8px;
   border: 1px solid var(--biny-border);
-  border-radius: 6px;
+  border-radius: 8px;
   background: transparent;
   color: var(--biny-text-secondary);
   font: inherit;

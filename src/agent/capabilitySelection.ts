@@ -13,6 +13,17 @@ export const resolvedCapabilitySelectionSchema = agentCapabilitySelectionSchema.
   skills: z.union([capabilitySelectionModeSchema, capabilityNamesSchema])
 });
 
+/**
+ * 会话保存的工具选择：工具名单、菜单里开启的 MCP 服务器与列表布局，随会话持续生效直到用户再改。
+ * 技能手选只作用于下一轮回复，不在此保存。
+ */
+export const sessionToolSelectionSchema = z.object({
+  tools: capabilitySelectionValueSchema,
+  mcpServers: z.array(z.string().trim().min(1).max(240)).max(256),
+  layout: z.enum(["list", "grid"]).optional()
+}).strict();
+
+export type SessionToolSelection = z.infer<typeof sessionToolSelectionSchema>;
 export type CapabilitySelectionMode = z.infer<typeof capabilitySelectionModeSchema>;
 export type CapabilitySelectionValue = z.infer<typeof capabilitySelectionValueSchema>;
 export type AgentCapabilitySelection = z.infer<typeof agentCapabilitySelectionSchema>;

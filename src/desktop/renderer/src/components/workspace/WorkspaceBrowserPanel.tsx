@@ -358,7 +358,7 @@ export function WorkspaceBrowserPanel({ projectId, active, expanded, onToggleExp
         <button type="button" aria-label={selected?.floating ? "收回浮动窗口" : "在浮动窗口浏览"} title={selected?.floating ? "收回浮动窗口" : "在浮动窗口浏览"} aria-pressed={Boolean(selected?.floating)} disabled={busy || !selected?.url} onClick={() => selected && void perform({ type: "float", tabId: selected.id })}><Icon name="pip" size={16} /></button>
       </div>
       <div className="inspector-browser-address">
-        <Icon name="globe" size={15} />
+        <Icon name="globe" size={16} />
         <input ref={addressInput} aria-label="网页地址" placeholder="搜索或输入网址" autoComplete="off" spellCheck={false} value={address} onChange={(event) => { addressEditRef.current.edited = true; setAddress(event.target.value); }} onKeyDown={(event) => {
           if (event.key === "Escape") { event.preventDefault(); addressEditRef.current.edited = false; setAddress(selected?.url ?? ""); setError(undefined); }
         }} />
@@ -375,7 +375,7 @@ export function WorkspaceBrowserPanel({ projectId, active, expanded, onToggleExp
     {selected?.inspectionError ? <div className="inspector-error" role="alert">元素选取失败：{selected.inspectionError}</div> : null}
     {selected?.selection ? <div className="inspector-subtoolbar inspector-browser-selection"><span title={selected.selection.selector}>已选取 {selected.selection.tag}：{selected.selection.text.slice(0, 80) || selected.selection.selector}</span><button type="button" disabled={busy || !onAttachReference} onClick={() => void capture(true)}>附加元素</button></div> : null}
     {serverNotice || serverId || staticUrl ? <div className="inspector-subtoolbar" role="status"><span>{serverNotice || "预览正在运行"}</span><button type="button" onClick={onOpenTerminal}>查看终端</button></div> : null}
-    {displayedFailure ? <div className="inspector-preview-failure" role="alert"><Icon name="warning" size={17} /><div><strong>无法启动预览</strong><p>{displayedFailure}</p></div><button type="button" disabled={serverBusy || previewUnavailable} onClick={() => void toggleServer()}>重试</button>{onFixPreview ? <button type="button" onClick={() => onFixPreview(displayedFailure)}>用 AI 修复</button> : null}</div> : null}
+    {displayedFailure ? <div className="inspector-preview-failure" role="alert"><Icon name="warning" size={16} /><div><strong>无法启动预览</strong><p>{displayedFailure}</p></div><button type="button" disabled={serverBusy || previewUnavailable} onClick={() => void toggleServer()}>重试</button>{onFixPreview ? <button type="button" onClick={() => onFixPreview(displayedFailure)}>用 AI 修复</button> : null}</div> : null}
     {error ? <div className="inspector-error" role="alert">{error}<button type="button" onClick={() => void window.biny.browserSnapshot(projectId).then((next) => { adopt(next); setError(undefined); }).catch((reason: unknown) => setError(String(reason)))}>重试连接</button></div> : null}
     {selected?.loading ? <div className="inspector-browser-progress" role="status" aria-label="网页加载中" /> : null}
     <div className="inspector-browser-slot" ref={slot}>

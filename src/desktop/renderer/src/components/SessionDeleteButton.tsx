@@ -29,7 +29,7 @@ export function SessionDeleteButton({ title, onDelete }: { title: string; onDele
     onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); cancel(); } }}
     type="button"
   >
-    <span aria-hidden={confirming}><Icon name="trash" size={13} /></span>
-    <span aria-hidden={!confirming}><Icon name="trash" size={13} />删除</span>
+    <span aria-hidden={confirming}><Icon name="trash" size={14} /></span>
+    <span aria-hidden={!confirming}><Icon name="trash" size={14} />删除</span>
   </button>;
 }
