@@ -17,7 +17,7 @@
 | `run-tb21.sh` | 唯一入口。清 docker 网络池 → 组装 verifier env → 调 `harbor run` |
 | `rerun-failures.sh` | 等主批次跑完，把没拿 reward=1 的题单独补跑一批 |
 | `verifier-env.sh` | 交给 verifier 的 `KEY=VALUE` 列表（由 `run-tb21.sh` 转成 `--verifier-env`） |
-| `classify_job.py` | 按 `docs/evaluation-plan.md` 的状态模型给一个 job 的失败分流 |
+| `classify_job.py` | 按 verifier 的 reward 判分，并单独归类每个任务的执行状态。见[成绩口径](../../../docs/EVALUATION.md#成绩口径) |
 | `merge_results.py` | 跨多个 job 合并结果（union / latest） |
 | `fast_verifier.py` | 只替换已精确预置的 pytest/uv 引导；保留原测试断言，并单独安装 qemu 用例所需的 `sshpass` |
 | `legacy/` | 旧的 zai 专用路径，只为复现历史成绩保留 |
