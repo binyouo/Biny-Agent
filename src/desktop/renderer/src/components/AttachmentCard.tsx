@@ -85,7 +85,7 @@ export function AttachmentCard({ attachment, projectId, onRemove }: {
         <span className="attachment-card-thumbnail" ref={thumbnail}>{source ? <img src={source} alt="" /> : <FileTypeMarker name={attachment.name} />}</span>
         <span className="attachment-card-copy"><span>{attachment.name}</span><small>{attachmentSize(attachment.size)} · {opening ? "正在打开…" : loading ? "正在加载图片…" : source ? "点击预览" : "系统应用打开"}</small></span>
       </button>
-      {onRemove ? <button className="attachment-card-remove" type="button" aria-label={`移除 ${attachment.name}`} title="移除附件" onClick={onRemove}><Icon name="close" size={13} /></button> : null}
+      {onRemove ? <button className="attachment-card-remove" type="button" aria-label={`移除 ${attachment.name}`} title="移除附件" onClick={onRemove}><Icon name="close" size={14} /></button> : null}
     </div>
     {error ? <small className="attachment-card-error" role="alert">{error}</small> : null}
     {source ? <dialog ref={dialog} className="attachment-image-dialog" aria-label={`预览 ${attachment.name}`} onClose={settleClosed}

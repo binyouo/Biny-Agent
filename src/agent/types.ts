@@ -80,6 +80,12 @@ export interface AgentTurnOutcome {
   notification?: string;
 }
 
+/** 后台已经写好的结论，原样作为一条助手消息贴进会话；metadata 记录来源，供时间线和送达记录使用。 */
+export interface AssistantNotice {
+  content: string;
+  metadata: Record<string, unknown>;
+}
+
 export type AgentSessionUpdate =
   | { type: "preparation.updated"; stage: import("./context/types.js").PreparationStage }
   | { type: "context.updated"; context: ContextStatus }
@@ -126,7 +132,7 @@ export interface AgentRuntimeContext {
    * 用户不看着的回合（个人助手的定时与后台回合）对工具调用的额外限制；返回 undefined 时只按普通权限判断。
    * 它只能收紧：deny 直接拒绝，ask 即使普通权限已放行也要逐次询问。
    */
-  toolGate?: (toolName: string, capability: string | undefined, args: unknown) => Promise<{ decision: "ask" | "deny"; reason: string } | undefined>;
+  toolGate?: (toolName: string, capability: string | undefined, args: unknown) => Promise<{ decision: "ask" | "deny"; reason: string; grant?: () => void } | undefined>;
 }
 
 export type AgentStatus =

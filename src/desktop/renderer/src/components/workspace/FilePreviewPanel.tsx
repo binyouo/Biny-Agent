@@ -107,7 +107,7 @@ export const FilePreviewPanel = memo(function FilePreviewPanel({ width, preview,
             <button type="button" aria-label="折叠所有目录" onClick={onCollapse}><Icon name="fold" size={14} /></button>
             <button type="button" aria-label="刷新文件" onClick={onRefresh}><Icon name="refresh" size={14} /></button>
           </div>
-          {filterOpen ? <div className="inspector-file-filter"><Icon name="search" size={13} /><input autoFocus aria-label="按名称筛选文件" placeholder="筛选文件…" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setQuery(""); setFilterOpen(false); } }} /><button type="button" aria-label="清除筛选" onClick={() => setQuery("")}><Icon name="close" size={12} /></button></div> : null}
+          {filterOpen ? <div className="inspector-file-filter"><Icon name="search" size={14} /><input autoFocus aria-label="按名称筛选文件" placeholder="筛选文件…" value={query} onChange={(event) => setQuery(event.target.value)} onKeyDown={(event) => { if (event.key === "Escape") { event.stopPropagation(); setQuery(""); setFilterOpen(false); } }} /><button type="button" aria-label="清除筛选" onClick={() => setQuery("")}><Icon name="close" size={12} /></button></div> : null}
           <FileTree
             directoryStates={directoryStates}
             expandedDirectories={expandedDirectories}
@@ -169,8 +169,8 @@ const FilePreviewContent = memo(function FilePreviewContent({ preview, projectId
   if (!renderable) return <CodeFilePreview file={file} onRunHtml={extension === "html" || extension === "htm" ? onRunHtml : undefined} />;
   return <div className="inspector-document-preview">
     <div className="inspector-subtoolbar" role="group" aria-label="文件显示模式">
-      <button type="button" aria-pressed={mode === "preview"} onClick={() => setMode("preview")}><Icon name="eye" size={13} />预览</button>
-      <button type="button" aria-pressed={mode === "code"} onClick={() => setMode("code")}><Icon name="code" size={13} />源码</button>
+      <button type="button" aria-pressed={mode === "preview"} onClick={() => setMode("preview")}><Icon name="eye" size={14} />预览</button>
+      <button type="button" aria-pressed={mode === "code"} onClick={() => setMode("code")}><Icon name="code" size={14} />源码</button>
       <span />
       <CopyButton label="复制文件内容" preserveTrailingNewline preserveNonBreakingSpaces showTooltip={false} value={file.content} />
     </div>
@@ -307,7 +307,7 @@ const FileTreeRow = memo(function FileTreeRow({ path, name, isDirectory, isExpan
         event.preventDefault(); next?.focus();
       } else if (isDirectory && ((event.key === "ArrowRight" && !isExpanded) || (event.key === "ArrowLeft" && isExpanded))) { event.preventDefault(); onToggleDirectory(path); }
     }} style={{ paddingLeft: `${8 + depth * 16}px` }} type="button">
-      {isDirectory ? <span className={`file-tree-disclosure${isExpanded ? " is-expanded" : ""}`}><Icon name="chevron" size={13} /></span> : <span aria-hidden="true" className="file-tree-disclosure is-file-slot" />}
+      {isDirectory ? <span className={`file-tree-disclosure${isExpanded ? " is-expanded" : ""}`}><Icon name="chevron" size={14} /></span> : <span aria-hidden="true" className="file-tree-disclosure is-file-slot" />}
       {isDirectory ? <Icon className="file-tree-folder-icon" name="folder" size={14} /> : <FileTypeMarker name={name} />}
       <span>{name}</span>
     </button>

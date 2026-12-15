@@ -2,6 +2,7 @@ import { Dialog } from "@astryxdesign/core/Dialog";
 import { useEffect, useState } from "react";
 import type { DesktopRemoteDirectory, DesktopRemoteHostsSnapshot } from "../../../../protocol.js";
 import { Icon } from "../Icon.js";
+import { NativeSelect } from "../NativeSelect.js";
 
 /**
  * 把远程主机上的目录加为项目：选主机、逐级浏览或直接输入路径。文件与命令在主机上执行，会话保存在本机。
@@ -65,18 +66,18 @@ export function RemoteProjectDialog({ open, onClose, onOpen }: {
       <header><span className="biny-project-create-dialog-icon"><Icon name="globe" size={18} /></span><div><h2>打开远程文件夹</h2><p>经 SSH 使用主机上的目录，命令和文件改动都在主机上进行</p></div></header>
       {hosts?.length === 0 ? <p className="biny-project-create-hint">还没有远程主机。请先在「设置 → 远程访问 → 远程主机」里添加。</p> : <>
         <label>主机
-          <select disabled={busy || !hosts} onChange={(event) => setHostId(event.target.value)} value={hostId}>
+          <NativeSelect disabled={busy || !hosts} onChange={(event) => setHostId(event.target.value)} value={hostId}>
             {hosts?.map(host => <option key={host.id} value={host.id}>{host.name}{host.name !== host.sshTarget ? `（${host.sshTarget}）` : ""}</option>)}
-          </select>
+          </NativeSelect>
         </label>
         <label>目录
           <input disabled={busy || !hostId} onBlur={() => { if (path.trim() && path.trim() !== listing?.path) void browse(path.trim()); }}
             onChange={(event) => setPath(event.target.value)} placeholder="/home/me/project" spellCheck={false} type="text" value={path} />
         </label>
         {listing ? <ul className="biny-remote-directory" aria-label="远程目录" aria-busy={busy}>
-          {listing.parent ? <li><button disabled={busy} onClick={() => void browse(listing.parent!)} type="button"><Icon name="arrow-up" size={13} /><span>上一级</span></button></li> : null}
+          {listing.parent ? <li><button disabled={busy} onClick={() => void browse(listing.parent!)} type="button"><Icon name="arrow-up" size={14} /><span>上一级</span></button></li> : null}
           {listing.entries.filter(entry => entry.isDirectory).map(entry => <li key={entry.name}>
-            <button disabled={busy} onClick={() => void browse(`${listing.path === "/" ? "" : listing.path}/${entry.name}`)} type="button"><Icon name="folder" size={13} /><span>{entry.name}</span></button>
+            <button disabled={busy} onClick={() => void browse(`${listing.path === "/" ? "" : listing.path}/${entry.name}`)} type="button"><Icon name="folder" size={14} /><span>{entry.name}</span></button>
           </li>)}
         </ul> : null}
       </>}

@@ -2,7 +2,7 @@
 import type { DesktopAutomationItem } from "../../../../protocol.js";
 
 export type AutomationWhen = "daily" | "weekdays" | "interval" | "once" | "cron";
-export type AutomationIntervalUnit = "minutes" | "hours" | "days";
+export type AutomationIntervalUnit = "milliseconds" | "seconds" | "minutes" | "hours" | "days";
 
 export interface AutomationDraft {
   prompt: string;
@@ -17,12 +17,13 @@ export interface AutomationDraft {
   name: string;
   /** 编辑已有 cron 类任务时沿用原时区；新建时留空，由 Host 取本机时区。 */
   timezone?: string;
+  original?: Pick<DesktopAutomationItem, "triggerType" | "schedule">;
 }
 
 export type AutomationInput = {
   name: string;
-  triggerType: "cron" | "interval" | "once";
-  schedule: { cron?: string; timezone?: string; intervalMs?: number; at?: string };
+  triggerType: DesktopAutomationItem["triggerType"];
+  schedule: DesktopAutomationItem["schedule"];
   executionTemplate: { prompt: string; sessionId?: string };
 };
 
@@ -31,12 +32,16 @@ export interface AutomationDraftError {
   message: string;
 }
 
-const unitMs: Record<AutomationIntervalUnit, number> = { minutes: 60_000, hours: 3_600_000, days: 86_400_000 };
-const unitLabel: Record<AutomationIntervalUnit, string> = { minutes: "分钟", hours: "小时", days: "天" };
+const unitMs: Record<AutomationIntervalUnit, number> = { milliseconds: 1, seconds: 1_000, minutes: 60_000, hours: 3_600_000, days: 86_400_000 };
+const unitLabel: Record<AutomationIntervalUnit, string> = { milliseconds: "毫秒", seconds: "秒", minutes: "分钟", hours: "小时", days: "天" };
 const pad = (value: number): string => String(value).padStart(2, "0");
 
 export function newAutomationDraft(): AutomationDraft {
   return { prompt: "", when: "daily", clock: "09:00", every: "1", unit: "hours", at: "", cron: "0 9 * * *", name: "" };
+}
+
+function intervalUnit(ms: number): AutomationIntervalUnit {
+  return (["days", "hours", "minutes", "seconds"] as const).find(unit => ms % unitMs[unit] === 0) ?? "milliseconds";
 }
 
 function parseClock(value: string): { hour: number; minute: number } | undefined {
@@ -48,12 +53,14 @@ function parseClock(value: string): { hour: number; minute: number } | undefined
 }
 
 function parseLocalDateTime(value: string): Date | undefined {
-  const match = /^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})$/u.exec(value.trim());
+  const match = /^(\d{4})-(\d{1,2})-(\d{1,2})[ T](\d{1,2}):(\d{2})(?::(\d{2})(?:\.(\d{1,3}))?)?$/u.exec(value.trim());
   if (!match) return undefined;
   const [year, month, day, hour, minute] = match.slice(1).map(Number) as [number, number, number, number, number];
-  const date = new Date(year, month - 1, day, hour, minute);
-  // 拒绝 2 月 30 日这类被 Date 自动进位的输入。
-  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day || hour > 23 || minute > 59) return undefined;
+  const second = Number(match[6] ?? 0);
+  const date = new Date(year, month - 1, day, hour, minute, second, Number((match[7] ?? "").padEnd(3, "0")));
+  // 拒绝不存在的日期和夏令时跳过的本地时刻，避免 Date 自动进位。
+  if (date.getFullYear() !== year || date.getMonth() !== month - 1 || date.getDate() !== day
+    || date.getHours() !== hour || date.getMinutes() !== minute || date.getSeconds() !== second) return undefined;
   return date;
 }
 
@@ -61,7 +68,13 @@ export function localDateTimeText(iso: string | undefined): string {
   if (!iso) return "";
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return "";
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${localClockText(date)}`;
+}
+
+function localClockText(date: Date): string {
+  const ms = date.getMilliseconds() ? `.${String(date.getMilliseconds()).padStart(3, "0")}` : "";
+  const seconds = date.getSeconds() || ms ? `:${pad(date.getSeconds())}${ms}` : "";
+  return `${pad(date.getHours())}:${pad(date.getMinutes())}${seconds}`;
 }
 
 /** 名称可省略：取要做什么的第一行开头。 */
@@ -69,7 +82,12 @@ function nameFor(draft: AutomationDraft, prompt: string): string {
   const name = draft.name.trim();
   if (name) return name;
   const line = prompt.split("\n")[0]!.trim();
-  return line.length > 24 ? `${line.slice(0, 24)}…` : line;
+  if (line.length <= 24) return line;
+  let count = 0;
+  for (const { index } of new Intl.Segmenter("zh", { granularity: "grapheme" }).segment(line)) {
+    if (count++ === 24) return `${line.slice(0, index)}…`;
+  }
+  return line;
 }
 
 /** 校验表单并转成 Host 的创建/更新参数；不合法时返回出错的字段和给用户看的文案。 */
@@ -77,6 +95,12 @@ export function automationDraftInput(draft: AutomationDraft, sessionId: string |
   const prompt = draft.prompt.trim();
   if (!prompt) return { field: "prompt", message: "请填写要做什么" };
   const base = { name: nameFor(draft, prompt), executionTemplate: { prompt, sessionId } };
+  const original = draft.original;
+  if (original?.triggerType === "cron" && draft.timezone === original.schedule.timezone) {
+    const simple = simpleCron(original.schedule.cron);
+    if (simple ? draft.when === simple.when && draft.clock === simple.clock
+      : draft.when === "cron" && draft.cron === original.schedule.cron) return { ...base, ...original };
+  }
   if (draft.when === "daily" || draft.when === "weekdays") {
     const clock = parseClock(draft.clock);
     if (!clock) return { field: "when", message: "请输入时间，如 09:00" };
@@ -86,16 +110,23 @@ export function automationDraftInput(draft: AutomationDraft, sessionId: string |
   if (draft.when === "interval") {
     const every = Number(draft.every.trim());
     if (!/^\d+$/u.test(draft.every.trim()) || every < 1) return { field: "when", message: "请输入整数" };
-    return { ...base, triggerType: "interval", schedule: { intervalMs: every * unitMs[draft.unit] } };
+    const intervalMs = every * unitMs[draft.unit];
+    if (intervalMs < 100) return { field: "when", message: "间隔至少为 100 毫秒" };
+    if (!Number.isSafeInteger(intervalMs) || Number.isNaN(new Date(now + intervalMs).getTime())) return { field: "when", message: "间隔太长" };
+    const triggerType = draft.original?.triggerType === "heartbeat" ? "heartbeat" : "interval";
+    const jitterMs = draft.original?.schedule.jitterMs;
+    return { ...base, triggerType, schedule: jitterMs === undefined ? { intervalMs } : { intervalMs, jitterMs } };
   }
   if (draft.when === "once") {
+    // 夏令时回拨后同一钟点出现两次，未改时间时沿用原始时刻。
+    if (original?.triggerType === "once" && draft.at === localDateTimeText(original.schedule.at)) return { ...base, ...original };
     const at = parseLocalDateTime(draft.at);
     if (!at) return { field: "when", message: "请输入日期和时间，如 2026-12-04 09:00" };
     if (at.getTime() <= now) return { field: "when", message: "这个时间已经过了" };
     return { ...base, triggerType: "once", schedule: { at: at.toISOString() } };
   }
   const cron = draft.cron.trim().replace(/\s+/gu, " ");
-  if (cron.split(" ").length !== 5) return { field: "when", message: "Cron 表达式有五段：分 时 日 月 周" };
+  if (![5, 6, 7].includes(cron.split(" ").length)) return { field: "when", message: "Cron 表达式需要 5 至 7 段，可选秒和年" };
   return { ...base, triggerType: "cron", schedule: { cron, timezone: draft.timezone } };
 }
 
@@ -107,24 +138,24 @@ function simpleCron(cron: string | undefined): { when: "daily" | "weekdays"; clo
 }
 
 export function automationDraftFromItem(item: DesktopAutomationItem): AutomationDraft {
-  const draft = { ...newAutomationDraft(), prompt: item.prompt, name: item.name, timezone: item.schedule.timezone };
+  const original = { triggerType: item.triggerType, schedule: item.schedule };
+  const draft = { ...newAutomationDraft(), prompt: item.prompt, name: item.name, timezone: item.schedule.timezone, original };
   if (item.triggerType === "cron") {
     const simple = simpleCron(item.schedule.cron);
     return simple ? { ...draft, ...simple } : { ...draft, when: "cron", cron: item.schedule.cron ?? "" };
   }
   if (item.triggerType === "once") return { ...draft, when: "once", at: localDateTimeText(item.schedule.at) };
   const ms = item.schedule.intervalMs ?? unitMs.hours;
-  const unit: AutomationIntervalUnit = ms % unitMs.days === 0 ? "days" : ms % unitMs.hours === 0 ? "hours" : "minutes";
-  return { ...draft, when: "interval", unit, every: String(Math.max(1, Math.round(ms / unitMs[unit]))) };
+  const unit = intervalUnit(ms);
+  return { ...draft, when: "interval", unit, every: String(ms / unitMs[unit]) };
 }
 
 /** 保持任务其它字段不变，只换绑定的对话。 */
 export function automationRebindInput(item: DesktopAutomationItem, sessionId: string): AutomationInput {
-  const triggerType = item.triggerType === "heartbeat" ? "interval" : item.triggerType;
   return {
     name: item.name,
-    triggerType,
-    schedule: { cron: item.schedule.cron, timezone: item.schedule.timezone, intervalMs: item.schedule.intervalMs, at: item.schedule.at },
+    triggerType: item.triggerType,
+    schedule: item.schedule,
     executionTemplate: { prompt: item.prompt, sessionId }
   };
 }
@@ -147,11 +178,11 @@ export function automationScheduleText(item: Pick<DesktopAutomationItem, "trigge
   }
   if (item.triggerType === "once") {
     const at = item.schedule.at ? new Date(item.schedule.at) : undefined;
-    return at && !Number.isNaN(at.getTime()) ? `于 ${at.getMonth() + 1}月${at.getDate()}日 ${pad(at.getHours())}:${pad(at.getMinutes())} 执行一次` : "执行一次";
+    return at && !Number.isNaN(at.getTime()) ? `于 ${at.getMonth() + 1}月${at.getDate()}日 ${localClockText(at)} 执行一次` : "执行一次";
   }
   const ms = item.schedule.intervalMs ?? 0;
-  const unit: AutomationIntervalUnit = ms >= unitMs.days && ms % unitMs.days === 0 ? "days" : ms >= unitMs.hours && ms % unitMs.hours === 0 ? "hours" : "minutes";
-  return `每 ${Math.max(1, Math.round(ms / unitMs[unit]))} ${unitLabel[unit]}`;
+  const unit = intervalUnit(ms);
+  return `每 ${ms / unitMs[unit]} ${unitLabel[unit]}`;
 }
 
 /** 「大约 3 小时后运行」；非活动状态直接给状态词。 */
@@ -178,6 +209,17 @@ const runStatusText: Record<string, string> = {
   failed: "失败",
   needs_approval: "等待确认"
 };
+
+export function automationRunFeedback(result: unknown): string {
+  if (!result || typeof result !== "object" || !("status" in result)) return "已提交运行请求";
+  switch (result.status) {
+    case "failed": return "运行失败";
+    case "deferred": return "已延后，稍后运行";
+    case "running": return "已开始运行";
+    case "pending": case "completed": case "needs_approval": return runStatusText[result.status]!;
+    default: return "已提交运行请求";
+  }
+}
 
 /** 卡片第三行：只在最近一次运行值得注意时显示（进行中、失败、延后、待确认）。 */
 export function automationRunNotice(run: DesktopAutomationItem["runs"][number] | undefined): string | undefined {

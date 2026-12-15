@@ -179,14 +179,14 @@ export function PromptInput({ value, onChange, onReferenceChange, onInspectRefer
         {token.type === "skill"
           ? <span className="biny-prompt-skill-token" data-skill-name={token.name} aria-hidden="true">
             <span className="biny-prompt-skill-source">{value.slice(token.start, token.end)}</span>
-            <span className="biny-prompt-skill-label"><Icon name="wand" size={11} /><span className="biny-prompt-skill-label-name">{token.name}</span></span>
+            <span className="biny-prompt-skill-label"><Icon name="wand" size={12} /><span className="biny-prompt-skill-label-name">{token.name}</span></span>
           </span>
           : <span className="biny-prompt-reference-token" data-reference-kind={token.kind}
             role={onInspectReference && !disabled ? "button" : undefined} tabIndex={onInspectReference && !disabled ? 0 : undefined}
             aria-label={`查看引用：${token.label}`} onMouseDown={event => event.preventDefault()}
             onClick={() => { if (!disabled) onInspectReference?.({ uri: token.uri, projectId: token.projectId ?? projectId }); }}
             onKeyDown={event => { if (event.key === "Enter" || event.key === " ") { event.preventDefault(); event.currentTarget.click(); } }}>
-            <span className="biny-prompt-reference-icon"><span>@</span><Icon name={referenceIcons[token.kind]} size={11} /></span>
+            <span className="biny-prompt-reference-icon"><span>@</span><Icon name={referenceIcons[token.kind]} size={12} /></span>
             {value.slice(token.start + 1, token.end)}
           </span>}
       </React.Fragment>)}
@@ -335,7 +335,7 @@ export function PromptInput({ value, onChange, onReferenceChange, onInspectRefer
               aria-selected={index === selectedReference} tabIndex={-1} onMouseDown={(event) => event.preventDefault()}
               ref={index === selectedReference ? (element) => element?.scrollIntoView({ block: "nearest" }) : undefined}
               onClick={() => chooseReference(index)}>
-              <span className="biny-reference-row"><Icon name={referenceIcons[result.kind]} size={15} />
+              <span className="biny-reference-row"><Icon name={referenceIcons[result.kind]} size={16} />
                 <code title={result.label}>{referenceResultName(result)}</code>
                 <small title={subtitle}>{subtitle}</small>
               </span>
@@ -348,7 +348,7 @@ export function PromptInput({ value, onChange, onReferenceChange, onInspectRefer
             aria-selected={index === selectedReference} tabIndex={-1} onMouseDown={event => event.preventDefault()}
             ref={index === selectedReference ? element => element?.scrollIntoView({ block: "nearest" }) : undefined}
             onClick={() => chooseReference(index)}>
-            <span className="biny-reference-row"><Icon name={referenceIcons[kind]} size={15} />仅查找{referenceKindLabel(kind)}</span>
+            <span className="biny-reference-row"><Icon name={referenceIcons[kind]} size={16} />仅查找{referenceKindLabel(kind)}</span>
           </button>;
         })}
       </div>

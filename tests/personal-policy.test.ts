@@ -9,16 +9,18 @@ import { ToolExecutionCoordinator } from "../src/agent/toolExecutionCoordinator.
 import { defaultConfig } from "../src/config/schema.js";
 import { createSubagentTools } from "../src/extensions/subagent.js";
 import { PermissionManager } from "../src/permission/PermissionManager.js";
-import { writePersonalMainPointer } from "../src/runtime/personalHeartbeat.js";
+import { personalStateDir, writePersonalMainPointer } from "../src/runtime/personalMain.js";
 import {
-  defaultPersonalRunSettings, personalToolCategories, personalToolDecision, personalToolGate, personalUnattendedRules,
-  readPersonalRunSettings, writePersonalRunSettings, type PersonalRunSettings
+  defaultPersonalRunSettings, personalGrantMs, personalToolCategories, personalToolDecision, personalToolGate, personalUnattendedRules,
+  readPersonalRunSettings, writePersonalRunSettings, type PersonalGrants, type PersonalRunSettings
 } from "../src/runtime/personalPolicy.js";
 import { SessionRecorder } from "../src/session/recorder.js";
 import { agentDir, createSessionFile, ensureAgentDirs } from "../src/session/store.js";
 import { ToolRegistry, createToolRegistry } from "../src/tools/registry.js";
 
 const cases: Array<{ name: string; tool: string; capability?: string; args: unknown; expected: string[] }> = [
+  { name: "Telegram DM", tool: "Bash", args: { command: "biny telegram dm 123 hello" }, expected: ["files", "send"] },
+  { name: "Telegram owner", tool: "Bash", args: { command: "biny telegram dm-owner hello" }, expected: ["files", "send"] },
   { name: "web search", tool: "WebSearch", args: { query: "weather" }, expected: ["web"] },
   { name: "reading a page", tool: "WebFetch", args: { url: "https://example.com" }, expected: ["web"] },
   { name: "reading a browser tab", tool: "BrowserRead", args: {}, expected: ["browser"] },
@@ -45,7 +47,7 @@ for (const item of cases) {
 }
 
 const settingsWith = (permissions: Partial<PersonalRunSettings["permissions"]>): PersonalRunSettings =>
-  ({ reportResults: true, permissions: { ...defaultPersonalRunSettings.permissions, ...permissions } });
+  ({ ...defaultPersonalRunSettings, reportResults: true, permissions: { ...defaultPersonalRunSettings.permissions, ...permissions } });
 
 test("the strictest level among the categories decides; allowed calls fall through to normal permissions", () => {
   const checkout = { selector: "button", text: "Place order" };
@@ -69,6 +71,8 @@ test("the rules for unattended runs list each level in words the model can follo
 async function personalRoot(t: { after(fn: () => Promise<void>): void }, withMain: boolean): Promise<string> {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-personal-policy-"));
   t.after(async () => { await rm(root, { recursive: true, force: true }); });
+  // 主对话指针和设置副本是全局的；每个用例从空的个人助手状态开始。
+  await rm(personalStateDir(), { recursive: true, force: true });
   await ensureAgentDirs(root);
   if (withMain) {
     await createSessionFile(root, "main-session", new Uint8Array());
@@ -78,20 +82,56 @@ async function personalRoot(t: { after(fn: () => Promise<void>): void }, withMai
 }
 
 test("other workspaces have no personal rules; the personal workspace uses defaults until Desktop writes its copy", async (t) => {
-  assert.equal(await readPersonalRunSettings(await personalRoot(t, false)), undefined);
+  const other = await personalRoot(t, false);
   const root = await personalRoot(t, true);
+  assert.equal(await readPersonalRunSettings(other), undefined);
   assert.deepEqual(await readPersonalRunSettings(root), defaultPersonalRunSettings);
   const custom = settingsWith({ web: "never" });
-  await writePersonalRunSettings(root, { ...custom, reportResults: false });
+  await writePersonalRunSettings({ ...custom, reportResults: false });
   assert.deepEqual(await readPersonalRunSettings(root), { ...custom, reportResults: false });
+  assert.equal(await readPersonalRunSettings(other), undefined, "the shared copy does not reach unrelated projects");
+});
+
+test("the personal folder keeps its rules after the main conversation moves to a project, and that project gets them too", async (t) => {
+  const home = await personalRoot(t, false);
+  const project = await personalRoot(t, false);
+  const other = await personalRoot(t, false);
+  await createSessionFile(project, "project-main", new Uint8Array());
+  await writePersonalMainPointer(project, "project-main", home);
+  await writePersonalRunSettings(settingsWith({ spend: "never" }));
+  for (const root of [home, project]) assert.equal((await readPersonalRunSettings(root))?.permissions.spend, "never");
+  assert.equal(await readPersonalRunSettings(other), undefined);
 });
 
 test("a damaged copy falls back to the defaults instead of lifting the limits", async (t) => {
-  const root = await personalRoot(t, false);
-  await mkdir(agentDir(root), { recursive: true });
-  await writeFile(path.join(agentDir(root), "personal-settings.json"), JSON.stringify({ version: 1, reportResults: true, permissions: { send: "allow" } }));
+  const root = await personalRoot(t, true);
+  await mkdir(personalStateDir(), { recursive: true });
+  await writeFile(path.join(personalStateDir(), "settings.json"), JSON.stringify({ version: 1, reportResults: true, permissions: { send: "allow" } }));
   assert.deepEqual(await readPersonalRunSettings(root), defaultPersonalRunSettings);
   assert.equal((await personalToolGate(root, "Bash", undefined, { command: "gh pr create" }))?.decision, "ask");
+});
+
+test("before Desktop writes the shared copy, the copy in the personal workspace from the previous version still applies", async (t) => {
+  const root = await personalRoot(t, false);
+  await createSessionFile(root, "legacy-main", new Uint8Array());
+  await writeFile(path.join(agentDir(root), "personal-main"), "legacy-main\n");
+  await writeFile(path.join(agentDir(root), "personal-settings.json"), JSON.stringify({ version: 1, ...settingsWith({ spend: "never" }) }));
+  assert.equal((await readPersonalRunSettings(root))?.permissions.spend, "never");
+});
+
+test("after the user approves a held step, the same kind of step in that conversation goes ahead for 30 minutes", () => {
+  const settings = settingsWith({ spend: "ask", send: "never" });
+  const grants: PersonalGrants = new Map();
+  const pay = { command: "biny browser act click 'Confirm and pay'" };
+  const now = Date.now();
+  const held = personalToolDecision(settings, "Bash", undefined, pay, grants, now);
+  assert.equal(held?.decision, "ask");
+  assert.match(held?.reason ?? "", /30 分钟/u);
+  held?.grant?.();
+  assert.equal(personalToolDecision(settings, "Bash", undefined, pay, grants, now + 1_000), undefined, "approved once, not asked again");
+  assert.equal(personalToolDecision(settings, "Bash", undefined, pay, grants, now + personalGrantMs + 1_000)?.decision, "ask", "asked again after it expires");
+  assert.equal(personalToolDecision(settings, "Bash", undefined, { command: "gh pr comment 3 --body hi" }, grants, now + 1_000)?.decision, "deny", "never stays never");
+  assert.equal(personalToolDecision(settings, "Bash", undefined, pay, new Map(), now + 1_000)?.decision, "ask", "another conversation still asks");
 });
 
 function bashStub(executions: string[]): ToolRegistry {
@@ -112,7 +152,7 @@ for (const scenario of [
 ] as const) {
   test(`unattended turn: sending ${scenario.name}`, async (t) => {
     const root = await personalRoot(t, true);
-    await writePersonalRunSettings(root, settingsWith({ send: scenario.level }));
+    await writePersonalRunSettings(settingsWith({ send: scenario.level }));
     const config = structuredClone(defaultConfig);
     config.permission.mode = "full-access";
     const executions: string[] = [];
@@ -134,9 +174,32 @@ for (const scenario of [
   });
 }
 
+test("unattended turn: an approved send is not asked again in the same conversation", async (t) => {
+  const root = await personalRoot(t, true);
+  await writePersonalRunSettings(settingsWith({ send: "ask" }));
+  const config = structuredClone(defaultConfig);
+  config.permission.mode = "full-access";
+  const executions: string[] = [];
+  let prompts = 0;
+  const grants: PersonalGrants = new Map();
+  const recorder = new SessionRecorder(root);
+  t.after(async () => { await recorder.close(); });
+  const coordinator = new ToolExecutionCoordinator({
+    workspaceRoot: root, config, recorder, toolRegistry: bashStub(executions),
+    confirmPermission: async () => { prompts += 1; return { approved: true, scope: "once" }; },
+    toolGate: async (toolName, capability, args) => await personalToolGate(root, toolName, capability, args, grants)
+  }, new PermissionManager(config.permission), () => undefined, () => ({}));
+  const tool = coordinator.createAgentTools().find((item) => item.name === "Bash")!;
+  await tool.execute("send-1", { command: "gh pr comment 3 --body first" });
+  await tool.execute("send-2", { command: "gh pr comment 3 --body second" });
+  await coordinator.waitForIdle();
+  assert.equal(prompts, 1);
+  assert.deepEqual(executions, ["gh pr comment 3 --body first", "gh pr comment 3 --body second"]);
+});
+
 test("a background task stops at a held action and reports why, without changing the file", async (t) => {
   const root = await personalRoot(t, true);
-  await writePersonalRunSettings(root, settingsWith({ files: "ask" }));
+  await writePersonalRunSettings(settingsWith({ files: "ask" }));
   const registry = createToolRegistry({ workspaceRoot: root, ignore: [] }, { ...defaultConfig.web.search, enabled: false });
   const tools = createSubagentTools(registry, ["Write"], {
     accessMode: "workspace",
@@ -148,4 +211,11 @@ test("a background task stops at a held action and reports why, without changing
   assert.equal(result.isError, true);
   assert.match(result.content.map(part => part.type === "text" ? part.text : "").join(""), /修改这台电脑上的文件要先问你/u);
   await assert.rejects(readFile(path.join(root, "notes.md"), "utf8"), { code: "ENOENT" });
+});
+
+test("旧副本里非单个的回执表情不影响权限和安静时段", async t => {
+  const root = await personalRoot(t, true);
+  const settings = { ...settingsWith({ files: "never" }), reportResults: false, quietHours: null };
+  await writeFile(path.join(personalStateDir(), "settings.json"), JSON.stringify({ version: 1, ...settings, receiptEmoji: "👍👍" }));
+  assert.deepEqual(await readPersonalRunSettings(root), { ...settings, receiptEmoji: null });
 });

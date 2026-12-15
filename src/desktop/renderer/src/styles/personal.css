@@ -1,0 +1,172 @@
+/*
+ * 个人助手：标题栏「对话 / 今日 / 例行任务」、今日和例行任务整页、输入框的「N 个在运行」、消息上的表情和「回复自」。
+ * 按钮和开关沿用设置页控件；那套控件的尺寸参数只挂在设置弹窗上，这里给个人助手页补上同一组。
+ */
+.biny-personal-page,
+.biny-personal-popover,
+.biny-personal-running {
+  --st-rem: calc(14px * var(--font-scale, 1));
+  --st-control-h: calc(28px * var(--font-scale, 1));
+  --st-control-px: calc(10px * var(--font-scale, 1));
+  --st-control-py: calc(4px * var(--font-scale, 1));
+  --st-control-gap: calc(6px * var(--font-scale, 1));
+  --st-button-font-size: calc(12.5px * var(--font-scale, 1));
+  --st-action-radius: var(--biny-radius-control);
+  --st-primary: var(--text);
+  --st-on-primary: var(--surface-raised);
+  --st-primary-hover: color-mix(in srgb, var(--text) 84%, var(--surface-raised));
+  --st-primary-active: color-mix(in srgb, var(--text) 72%, var(--surface-raised));
+  --st-action-bg: color-mix(in srgb, var(--text) 7%, transparent);
+  --st-action-bg-hover: color-mix(in srgb, var(--text) 12%, transparent);
+  --st-action-bg-active: color-mix(in srgb, var(--text) 16%, transparent);
+  --st-ease: cubic-bezier(0.4, 0, 0.2, 1);
+  --st-ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --st-motion-fast: 150ms;
+  --st-motion-base: 200ms;
+  --biny-personal-running: var(--amber);
+}
+
+/* 看今日或例行任务时对话区和输入框只是藏起来：草稿、滚动位置和运行状态都留着 */
+.biny-workspace-main > :is(.biny-chat-body, .biny-chat-composer)[hidden] { display: none; }
+
+/* 标题栏切换：压在拖动区上，自己退出拖动 */
+.biny-personal-switch {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--segment-track);
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+.biny-personal-switch button {
+  height: calc(26px * var(--font-scale, 1));
+  padding: 0 14px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: calc(13px * var(--font-scale, 1));
+  white-space: nowrap;
+  cursor: pointer;
+}
+.biny-personal-switch button.is-on { background: var(--segment-thumb); color: var(--text); font-weight: 500; box-shadow: 0 1px 2px color-mix(in srgb, var(--text) 8%, transparent); }
+.biny-personal-badge { display: inline-block; width: 6px; height: 6px; margin-left: 5px; border-radius: 50%; background: var(--biny-personal-running, var(--amber)); vertical-align: 2px; }
+
+/* 整页视图：居中单列，和对话列同宽 */
+.biny-personal-page { flex: 1; min-height: 0; overflow: auto; padding: 14px 32px 32px; }
+.biny-personal-column { display: flex; max-width: 680px; margin: 0 auto; flex-direction: column; gap: 8px; }
+.biny-personal-column > * { flex: none; }
+.biny-personal-days { display: flex; justify-content: center; padding-bottom: 6px; }
+.biny-personal-days-switch { display: inline-flex; padding: 2px; border-radius: 999px; background: var(--segment-track); }
+.biny-personal-days-switch button { height: 24px; padding: 0 12px; border: 0; border-radius: 999px; background: transparent; color: var(--text-secondary); font: inherit; font-size: calc(12px * var(--font-scale, 1)); cursor: pointer; }
+.biny-personal-days-switch button.is-on { background: var(--segment-thumb); color: var(--text); font-weight: 500; }
+.biny-personal-day-title { display: flex; align-items: baseline; gap: 10px; padding: 0 10px; }
+.biny-personal-day-title b { font-size: calc(18px * var(--font-scale, 1)); font-weight: 600; }
+.biny-personal-day-title small,
+.biny-personal-section { color: var(--text-tertiary); font-size: calc(12px * var(--font-scale, 1)); }
+.biny-personal-section { margin: 10px 10px 0; font-weight: 500; }
+.biny-personal-section span { margin-left: 4px; }
+.biny-personal-empty { margin: 12px 10px; color: var(--text-tertiary); font-size: calc(13px * var(--font-scale, 1)); }
+.biny-personal-error { margin: 8px 10px; color: var(--red-text); font-size: calc(12px * var(--font-scale, 1)); }
+
+/* 今日的行：不套卡片，悬停才有底色 */
+.biny-personal-row { display: flex; width: 100%; gap: 10px; padding: 9px 10px; border: 0; border-radius: 10px; background: transparent; color: var(--text); font: inherit; text-align: left; }
+button.biny-personal-row { cursor: pointer; }
+button.biny-personal-row:hover:not(:disabled) { background: var(--surface-hover); }
+.biny-personal-row.is-quiet { opacity: 0.7; }
+.biny-personal-icon { display: inline-flex; width: 28px; height: 28px; flex: none; align-items: center; justify-content: center; border-radius: 8px; background: var(--surface-soft); color: var(--text-secondary); }
+.biny-personal-icon.is-wait { background: var(--amber-bg); color: var(--amber-text); }
+.biny-personal-icon.is-fail { background: var(--red-bg); color: var(--red-text); }
+.biny-personal-row-copy { min-width: 0; flex: 1; }
+.biny-personal-row-head { display: flex; align-items: baseline; gap: 8px; }
+.biny-personal-row-head b { min-width: 0; overflow: hidden; flex: 1; font-size: calc(13px * var(--font-scale, 1)); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.biny-personal-row-head time { color: var(--text-tertiary); font-size: calc(12px * var(--font-scale, 1)); }
+.biny-personal-row-copy p,
+.biny-personal-run p { display: -webkit-box; margin: 2px 0 0; overflow: hidden; color: var(--text-secondary); font-size: calc(12.5px * var(--font-scale, 1)); line-height: 1.5; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.biny-personal-row-copy p .is-fail { color: var(--red-text); }
+.biny-personal-actions { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
+.biny-personal-spacer { flex: 1; }
+.biny-personal-fold,
+.biny-personal-link,
+.biny-personal-back { display: inline-flex; align-items: center; gap: 4px; align-self: flex-start; height: 26px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--text-secondary); font: inherit; font-size: calc(12px * var(--font-scale, 1)); cursor: pointer; }
+.biny-personal-fold:hover,
+.biny-personal-link:hover,
+.biny-personal-back:hover { background: var(--surface-hover); color: var(--text); }
+
+/* 例行任务整页 */
+.biny-personal-headline { margin: 4px 2px; color: var(--text-tertiary); font-size: calc(20px * var(--font-scale, 1)); font-weight: 600; line-height: 1.4; }
+.biny-personal-headline b { color: var(--text); font-weight: 600; }
+.biny-personal-stat { display: flex; align-items: center; gap: 16px; padding: 12px 14px; border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--surface-raised); }
+.biny-personal-stat > div { display: flex; align-items: baseline; gap: 8px; }
+.biny-personal-stat > div:nth-child(2) { flex: 1; }
+.biny-personal-stat small { color: var(--text-tertiary); font-size: calc(12px * var(--font-scale, 1)); }
+.biny-personal-stat b { font-size: calc(18px * var(--font-scale, 1)); font-weight: 600; font-variant-numeric: tabular-nums; }
+.biny-personal-box { overflow: hidden; border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--surface-raised); }
+.biny-personal-box > header { display: flex; align-items: center; height: 40px; padding: 0 14px; border-bottom: 1px solid var(--border-subtle); }
+.biny-personal-box > header b { flex: 1; font-size: calc(13px * var(--font-scale, 1)); font-weight: 600; }
+.biny-personal-box > header button { border: 0; background: transparent; color: var(--text-secondary); font: inherit; font-size: calc(12px * var(--font-scale, 1)); cursor: pointer; }
+.biny-personal-box > footer { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-top: 1px solid var(--border-subtle); }
+.biny-personal-box > footer small { color: var(--text-tertiary); font-size: calc(12px * var(--font-scale, 1)); }
+.biny-personal-run { display: flex; align-items: center; gap: 10px; padding: 10px 14px; }
+.biny-personal-run + .biny-personal-run { border-top: 1px solid var(--border-subtle); }
+.biny-personal-run.is-quiet { opacity: 0.7; }
+.biny-personal-run-open { min-width: 0; flex: 1; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.biny-personal-run-open:disabled { cursor: default; }
+.biny-personal-run p { -webkit-line-clamp: 1; }
+.biny-personal-run small { color: var(--text-tertiary); font-size: calc(11.5px * var(--font-scale, 1)); }
+.biny-personal-status { flex: none; color: var(--text-tertiary); font-size: calc(12px * var(--font-scale, 1)); }
+.biny-personal-status.is-running { color: var(--biny-personal-running); }
+.biny-personal-status.is-waiting { color: var(--amber-text); }
+.biny-personal-status.is-failed { color: var(--red-text); }
+.biny-personal-status.is-completed { color: var(--green-text); }
+.biny-personal-cost { flex: none; color: var(--text-tertiary); font-size: calc(12px * var(--font-scale, 1)); font-variant-numeric: tabular-nums; }
+.biny-personal-routine { display: flex; align-items: center; gap: 12px; padding: 10px 14px; }
+.biny-personal-routine + .biny-personal-routine { border-top: 1px solid var(--border-subtle); }
+.biny-personal-routine-open { display: flex; min-width: 0; flex: 1; flex-direction: column; gap: 2px; padding: 0; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.biny-personal-routine-open b { font-size: calc(13px * var(--font-scale, 1)); font-weight: 600; }
+.biny-personal-routine-open small { overflow: hidden; color: var(--text-tertiary); font-size: calc(12px * var(--font-scale, 1)); text-overflow: ellipsis; white-space: nowrap; }
+
+/* 例行任务详情 */
+.biny-personal-detail h2 { display: flex; align-items: center; gap: 10px; margin: 4px 2px 0; font-size: calc(20px * var(--font-scale, 1)); font-weight: 600; }
+.biny-personal-from { margin: 0 2px; color: var(--text-tertiary); font-size: calc(12px * var(--font-scale, 1)); }
+.biny-personal-kv { display: grid; grid-template-columns: 48px 1fr; gap: 8px 12px; margin: 10px 2px 0; font-size: calc(13px * var(--font-scale, 1)); }
+.biny-personal-kv dt { color: var(--text-tertiary); }
+.biny-personal-kv dd { margin: 0; }
+.biny-personal-prompt { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface-raised); font-size: calc(13px * var(--font-scale, 1)); line-height: 1.6; white-space: pre-wrap; }
+.biny-personal-prompt small { display: block; color: var(--text-tertiary); font-size: calc(11px * var(--font-scale, 1)); }
+.biny-personal-detail-run { display: flex; width: 100%; gap: 12px; padding: 8px 2px; border: 0; border-bottom: 1px solid var(--border-subtle); background: transparent; color: var(--text); font: inherit; font-size: calc(13px * var(--font-scale, 1)); text-align: left; cursor: pointer; }
+.biny-personal-detail-run:disabled { cursor: default; }
+.biny-personal-detail-run time { flex: none; width: 88px; color: var(--text-tertiary); }
+.biny-personal-detail-run > span:nth-of-type(1) { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.biny-personal-detail-run.is-quiet { color: var(--text-secondary); }
+
+/* 输入框里的「N 个在运行」，点开是运行中的任务 */
+.biny-personal-running { position: relative; }
+.biny-personal-running-button { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px; border: 0; border-radius: 999px; background: transparent; color: var(--text-secondary); font: inherit; font-size: calc(12px * var(--font-scale, 1)); cursor: pointer; }
+.biny-personal-running-button:hover,
+.biny-personal-running-button.is-open { background: var(--surface-hover); color: var(--text); }
+.biny-personal-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--biny-personal-running); animation: biny-personal-pulse 1.6s ease-in-out infinite; }
+@keyframes biny-personal-pulse { 50% { opacity: 0.35; } }
+@media (prefers-reduced-motion: reduce) { .biny-personal-dot { animation: none; } }
+.biny-personal-popover { position: absolute; bottom: calc(100% + 8px); left: 0; z-index: 30; width: 400px; overflow: hidden; border: 1px solid var(--border-subtle); border-radius: 14px; background: var(--surface-raised); box-shadow: var(--biny-shadow-dialog); }
+.biny-personal-popover > header { display: flex; align-items: center; height: 44px; padding: 0 8px 0 14px; border-bottom: 1px solid var(--border-subtle); }
+.biny-personal-popover > header b { flex: 1; font-size: calc(13px * var(--font-scale, 1)); font-weight: 600; }
+.biny-personal-popover > header button { display: inline-flex; width: 26px; height: 26px; align-items: center; justify-content: center; border: 0; border-radius: 8px; background: transparent; color: var(--text-secondary); cursor: pointer; }
+.biny-personal-popover-run { display: flex; width: 100%; align-items: center; gap: 12px; padding: 9px 14px; border: 0; background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.biny-personal-popover-run + .biny-personal-popover-run { border-top: 1px solid var(--border-subtle); }
+.biny-personal-popover-run:hover:not(:disabled) { background: var(--surface-hover); }
+.biny-personal-popover-run p { -webkit-line-clamp: 1; }
+.biny-personal-popover-run > svg { flex: none; color: var(--text-tertiary); transform: rotate(-90deg); }
+.biny-personal-popover-section { padding: 10px 14px 4px; border-top: 1px solid var(--border-subtle); color: var(--text-tertiary); font-size: calc(12px * var(--font-scale, 1)); }
+.biny-personal-popover-more { display: block; width: 100%; padding: 10px 14px; border: 0; border-top: 1px solid var(--border-subtle); background: transparent; color: var(--text-secondary); font: inherit; font-size: calc(12px * var(--font-scale, 1)); text-align: left; cursor: pointer; }
+.biny-personal-popover-more:hover { background: var(--surface-hover); color: var(--text); }
+
+/* 后台结论回应的是哪句话 */
+.biny-reply-to { display: inline-flex; max-width: 100%; align-items: center; gap: 4px; margin: 0 0 4px; padding: 0; border: 0; background: transparent; color: var(--text-tertiary); font: inherit; font-size: calc(12px * var(--font-scale, 1)); cursor: pointer; }
+.biny-reply-to:hover { color: var(--text-secondary); }
+.biny-reply-to span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 主对话从最近一个检查点开始显示；顶部按页展开更早的回合。 */
+.message-timeline-earlier { display: block; margin: 4px auto 12px; padding: 4px 12px; border: 1px solid var(--border-subtle); border-radius: 999px; background: transparent; color: var(--text-secondary); font: inherit; font-size: calc(12px * var(--font-scale, 1)); cursor: pointer; }
+.message-timeline-earlier:hover { color: var(--text); background: var(--surface-hover); }

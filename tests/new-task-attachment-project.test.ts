@@ -146,6 +146,8 @@ async function fixture(t: TestContext, initialSessionId?: string, legacyDraftPro
       ${declaration(app, "composerKey")}
       ${declaration(app, "selectComposerProject")}
       ${declaration(app, "saveAttachment")}
+      const [toolSelectionOverride, setToolSelectionOverride] = useState();
+      const persistToolSelection = async () => {};
       ${declaration(app, "sendPrompt")}
       ${declaration(app, "sendPromptWithTransition")}
       return <><button onClick={() => prefillComposer("Suggested text")}>Prefill draft</button><WorkspaceContextBar project={composerProject} projects={projects} branches={[]} branchesLoading={false}
@@ -388,10 +390,11 @@ test("retargeting does not reapply a consumed prefill over another project's dra
 test("new-task B keeps the workspace A capability catalog and MCP actions", { timeout: 15_000 }, async t => {
   const h = await fixture(t);
   await h.choose("b"); await h.click("工具与技能");
-  assert.equal(h.document.querySelector(".capability-row strong")?.textContent, "a_catalog_tool");
   assert.deepEqual(h.catalogReads, ["skills:a", "settings:a", "tools:a"]);
-  await h.click("MCP 服务器"); await h.click("连接 synthetic-mcp");
-  assert.deepEqual(h.reads, ["mcp:a", "reconnect:a:synthetic-mcp", "mcp:a"]);
+  await h.click("MCP 服务器");
+  assert.ok(h.document.querySelector('[role="switch"][aria-label="synthetic-mcp"]'), "synthetic-mcp");
+  await h.click("刷新 MCP 服务器");
+  assert.deepEqual(h.reads, ["mcp:a", "mcp:a"]);
   assert.deepEqual(h.catalogReads, ["skills:a", "settings:a", "tools:a", "skills:a", "settings:a", "tools:a"]);
 });
 

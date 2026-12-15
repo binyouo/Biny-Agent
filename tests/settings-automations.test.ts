@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
 import { JSDOM } from "jsdom";
 import {
-  automationDraftFromItem, automationDraftInput, automationLastText, automationNextText, automationScheduleText, newAutomationDraft, type AutomationDraft
+  automationDraftFromItem, automationDraftInput, automationLastText, automationNextText, automationRebindInput, automationScheduleText, newAutomationDraft, type AutomationDraft
 } from "../src/desktop/renderer/src/components/settings/automationText.js";
 import { pendingApprovalItems } from "../src/desktop/renderer/src/components/workspace/PendingApprovalsBanner.js";
 import { desktopAutomationItems } from "../src/desktop/electron/main/automationOverview.js";
@@ -51,7 +51,7 @@ test("invalid times are reported on the time field with a concrete hint", () => 
     [{ when: "once", at: "明天" }, "when", "请输入日期和时间，如 2026-12-04 09:00"],
     [{ when: "once", at: "2026-02-30 09:00" }, "when", "请输入日期和时间，如 2026-12-04 09:00"],
     [{ when: "once", at: "2026-12-04 07:59" }, "when", "这个时间已经过了"],
-    [{ when: "cron", cron: "0 9 * *" }, "when", "Cron 表达式有五段：分 时 日 月 周"]
+    [{ when: "cron", cron: "0 9 * *" }, "when", "Cron 表达式需要 5 至 7 段，可选秒和年"]
   ] as const) assert.deepEqual(automationDraftInput(draft(patch), undefined, now), { field, message }, JSON.stringify(patch));
 });
 
@@ -110,7 +110,7 @@ test("pending approvals list only sessions waiting for permission, with their pr
   ]);
 });
 
-async function fixture(t: TestContext, overview: DesktopAutomationOverview) {
+async function fixture(t: TestContext, overview: DesktopAutomationOverview, runResult: unknown = { status: "running" }) {
   const dom = new JSDOM("<div id='root'></div><div id='host'></div>");
   const saved = new Map<string, PropertyDescriptor | undefined>();
   for (const [key, value] of Object.entries({ window: dom.window, document: dom.window.document, navigator: dom.window.navigator, HTMLElement: dom.window.HTMLElement, HTMLInputElement: dom.window.HTMLInputElement, HTMLTextAreaElement: dom.window.HTMLTextAreaElement, HTMLSelectElement: dom.window.HTMLSelectElement, React, IS_REACT_ACT_ENVIRONMENT: true })) {
@@ -123,7 +123,7 @@ async function fixture(t: TestContext, overview: DesktopAutomationOverview) {
   Object.assign(dom.window, {
     biny: {
       automationOverview: async () => overview,
-      runtimeMutation: async (...args: unknown[]) => { calls.push(["mutation", ...args]); return undefined; },
+      runtimeMutation: async (...args: unknown[]) => { calls.push(["mutation", ...args]); return runResult; },
       personalSetCheckIn: async (enabled: boolean) => { calls.push(["checkIn", enabled]); return enabled; },
       personalMain: async () => { calls.push(["personalMain"]); return { projectId: "personal", sessionId: "main" }; },
       listSessionTreePage: async (projectId: string) => ({ projectId, revision: "r1", sessions: [
@@ -186,14 +186,14 @@ test("a task card reads like a schedule and its actions reach the owning project
 test("the check-in task is switched through the personal assistant setting and cannot be edited, moved or deleted here", async t => {
   const { doc, calls, button, click } = await fixture(t, { items: [item({ automationId: "personal-check-in", name: "主动问候" })], failures: [] });
   const card = doc.querySelector(".settings-automation-card")!;
-  assert.equal(card.querySelector<HTMLButtonElement>("button[aria-label^='主动问候固定']")?.disabled, true, "move is disabled");
+  assert.equal(card.querySelector<HTMLButtonElement>("button[aria-label^='主动问候每次单独运行']")?.disabled, true, "move is disabled");
   assert.equal(card.querySelector<HTMLButtonElement>("button[aria-label^='主动问候在']")?.disabled, true, "edit is disabled with a pointer to the setting");
   assert.equal(button(card, "删除").disabled, true);
   await click(card.querySelector<HTMLInputElement>("input[role=switch]")!);
   assert.deepEqual(calls, [["checkIn", false]]);
 });
 
-test("new tasks are filled in a small dialog and land in the personal main conversation by default", async t => {
+test("new tasks are filled in a small dialog and run separately in the personal workspace by default", async t => {
   const { doc, host, calls, button, type, click } = await fixture(t, { items: [], failures: [] });
   assert.match(doc.body.textContent ?? "", /没有定时任务/u);
   await click(button(doc, "新建任务"));
@@ -212,7 +212,7 @@ test("new tasks are filled in a small dialog and land in the personal main conve
   await type(dialog.querySelector<HTMLInputElement>("input[aria-label=时刻]")!, "07:30");
   await click(save);
   assert.deepEqual(calls, [["personalMain"], ["mutation", "personal", "automation.create", {
-    name: "总结我的未读邮件", triggerType: "cron", schedule: { cron: "30 7 * * *", timezone: undefined }, executionTemplate: { prompt: "总结我的未读邮件", sessionId: "main" }
+    name: "总结我的未读邮件", triggerType: "cron", schedule: { cron: "30 7 * * *", timezone: undefined }, executionTemplate: { prompt: "总结我的未读邮件", sessionId: undefined }
   }]]);
   assert.equal(host.querySelector("[role=dialog]"), null, "the dialog closes after saving");
 });
@@ -266,7 +266,96 @@ test("a task can move to another conversation in its project", async t => {
   assert.deepEqual(options.map(node => node.textContent), ["旅行计划"]);
   await click(options[0]!);
   assert.deepEqual(calls, [["mutation", "personal", "automation.update", {
-    name: "晨报", triggerType: "cron", schedule: { cron: "0 9 * * *", timezone: "UTC", intervalMs: undefined, at: undefined }, executionTemplate: { prompt: "总结我的未读邮件", sessionId: "s3" }, automationId: "daily"
+    name: "晨报", triggerType: "cron", schedule: { cron: "0 9 * * *", timezone: "UTC" }, executionTemplate: { prompt: "总结我的未读邮件", sessionId: "s3" }, automationId: "daily"
   }]]);
   assert.equal(host.querySelector("[role=dialog]"), null);
+});
+
+for (const [triggerType, schedule] of [
+  ["heartbeat", { intervalMs: 90_000, jitterMs: 500 }],
+  ["interval", { intervalMs: 1_250 }],
+  ["interval", { intervalMs: 3_600_000, jitterMs: 5_000 }],
+  ["once", { at: "2099-01-02T03:04:05.123Z" }],
+  ["cron", { cron: "15 30 9 * * *", timezone: "UTC" }],
+  ["cron", { cron: "15 30 9 * * * 2099", timezone: "Asia/Shanghai" }]
+] as const) {
+  test(`编辑任务说明或移到其他会话不改变计划 ${triggerType} ${JSON.stringify(schedule)}`, () => {
+    const original = item({ triggerType, schedule });
+    const [row] = desktopAutomationItems({ id: "project", name: "项目" }, [{
+      ...original, executionTemplate: { prompt: "original", sessionId: "one" }
+    }], []);
+    const edit = automationDraftInput({ ...automationDraftFromItem(row!), prompt: "updated" }, "one", now);
+    assert.ok(!("field" in edit));
+    for (const input of [edit, automationRebindInput(row!, "two")]) {
+      assert.equal(input.triggerType, triggerType);
+      assert.deepEqual(JSON.parse(JSON.stringify(input.schedule)), schedule);
+    }
+  });
+}
+
+test("夏令时跳过的本地时间不能自动改成一小时后", t => {
+  const previous = process.env.TZ;
+  t.after(() => { if (previous === undefined) delete process.env.TZ; else process.env.TZ = previous; });
+  process.env.TZ = "America/New_York";
+  assert.ok("field" in automationDraftInput(draft({ when: "once", at: "2030-03-10 02:30" }), undefined, now));
+  const repeated = item({ triggerType: "once", schedule: { at: "2030-11-03T06:30:00.000Z" } });
+  const edit = automationDraftInput(automationDraftFromItem(repeated), "main", now);
+  assert.ok(!("field" in edit));
+  assert.equal(edit.schedule.at, repeated.schedule.at);
+});
+
+test("间隔显示不四舍五入，不接受 Host 无法调度的巨大值", () => {
+  assert.equal(automationScheduleText(item({ triggerType: "interval", schedule: { intervalMs: 90_000 } })), "每 90 秒");
+  assert.equal(automationScheduleText(item({ triggerType: "interval", schedule: { intervalMs: 250 } })), "每 250 毫秒");
+  assert.ok("field" in automationDraftInput(draft({ when: "interval", every: "999999999999999" }), undefined, now));
+});
+
+test("创建个人任务等待主对话期间连点保存只创建一次", async t => {
+  const { doc, host, calls, dom, button, type, click } = await fixture(t, { items: [], failures: [] });
+  const main = Promise.withResolvers<{ projectId: string }>();
+  Object.assign((dom.window as unknown as Window).biny, { personalMain: () => main.promise });
+  await click(button(doc, "新建任务"));
+  const dialog = host.querySelector<HTMLFormElement>("[role=dialog]")!;
+  await type(dialog.querySelector("textarea")!, "写日报");
+  const save = button(dialog, "保存");
+  await click(save);
+  await click(save);
+  await act(async () => main.resolve({ projectId: "personal" }));
+  assert.equal(calls.length, 1);
+});
+
+for (const [status, expected] of [["failed", "运行失败"], ["pending", "等待运行"], ["deferred", "稍后运行"], ["completed", "已完成"]]) {
+  test(`立即运行按 Host 结果提示 ${status}`, async t => {
+    const { doc, notices, button, click } = await fixture(t, { items: [item({})], failures: [] }, { status });
+    await click(button(doc, "立即运行"));
+    assert.ok(notices[0]?.includes(expected!), notices[0]);
+  });
+}
+
+test("只改名称时原样保留已有计划，包括立即执行和带前导零的 Cron", () => {
+  for (const original of [
+    item({ triggerType: "once", schedule: {} }),
+    item({ schedule: { cron: "00 09 * * *", timezone: "UTC" } }),
+    item({ schedule: { cron: "0  9,13 * * *", timezone: "UTC" } })
+  ]) {
+    const edited = automationDraftInput({ ...automationDraftFromItem(original), name: "新名称" }, "main", now);
+    assert.ok(!("field" in edited));
+    assert.deepEqual(edited.schedule, original.schedule);
+  }
+});
+
+test("按秒和毫秒创建任务时检查 Host 下限和实际时刻", () => {
+  assert.ok("field" in automationDraftInput(draft({ when: "interval", unit: "milliseconds", every: "99" }), undefined, now));
+  const once = automationDraftInput(draft({ when: "once", at: "2026-12-05 07:15:39.1" }), undefined, now);
+  assert.ok(!("field" in once));
+  assert.equal(once.schedule.at, new Date(2026, 11, 5, 7, 15, 39, 100).toISOString());
+});
+
+test("自动命名按字符截断，不拆开表情，也不在完整名称末尾加省略号", () => {
+  const prefix = "字".repeat(23) + "🧑🏽‍💻";
+  for (const [prompt, expected] of [[prefix, prefix], [prefix + "更多", prefix + "…"]] as const) {
+    const input = automationDraftInput(draft({ prompt }), undefined, now);
+    assert.ok(!("field" in input));
+    assert.equal(input.name, expected);
+  }
 });

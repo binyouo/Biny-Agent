@@ -209,7 +209,7 @@ async function fixture(t: TestContext, options: { recovery?: boolean; settings?:
       });
     },
     async think(thinking: ThinkingSelection) {
-      const trigger = document.querySelector<HTMLButtonElement>('.biny-model-pill[data-composer-menu="model"]')!;
+      const trigger = document.querySelector<HTMLButtonElement>('[data-composer-menu="thinking"]')!;
       if (trigger.getAttribute("aria-expanded") !== "true") await React.act(async () => trigger.click());
       const option = [...document.querySelectorAll<HTMLButtonElement>('[aria-label="选择推理强度"] [role="menuitemradio"]')].find(button => button.textContent?.toLowerCase() === thinking);
       assert.ok(option); await React.act(async () => option.click());
@@ -320,11 +320,13 @@ test("new model and thinking retain their order through real menu controls", asy
   const h = await fixture(t);
   await h.choose("beta"); await h.think("max");
   assert.equal(h.switches.length, 1);
-  assert.match(h.document.querySelector('.biny-model-pill[data-composer-menu="model"]')!.textContent ?? "", /beta.*Max/u);
+  assert.match(h.document.querySelector('.biny-model-pill[data-composer-menu="model"]')!.textContent ?? "", /beta/u);
+  assert.equal(h.document.querySelector('[data-composer-menu="thinking"]')!.textContent, "Max");
   await h.resolveSwitch(0); assert.equal(h.switches.length, 2);
   assert.equal(h.switches[1]!.alias, "beta"); assert.equal(h.switches[1]!.thinking, "max");
   await h.resolveSwitch(1);
-  assert.match(h.document.querySelector('.biny-model-pill[data-composer-menu="model"]')!.textContent ?? "", /beta.*Max/u);
+  assert.match(h.document.querySelector('.biny-model-pill[data-composer-menu="model"]')!.textContent ?? "", /beta/u);
+  assert.equal(h.document.querySelector('[data-composer-menu="thinking"]')!.textContent, "Max");
 });
 
 test("repeated submission while a selection is pending admits one action", async t => {

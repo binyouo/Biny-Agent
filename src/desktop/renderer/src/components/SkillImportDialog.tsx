@@ -52,7 +52,7 @@ export const SkillImportDialog = memo(function SkillImportDialog({ candidates, i
               </span>
             </label>)}
           </div>
-        </> : <div className="biny-skill-import-empty"><Icon name="check" size={22} /><strong>没有发现待导入的技能</strong><span>已有全局技能都已被 Biny 管理，或当前目录没有可识别的 SKILL.md。</span></div>}
+        </> : <div className="biny-skill-import-empty"><Icon name="check" size={24} /><strong>没有发现待导入的技能</strong><span>已有全局技能都已被 Biny 管理，或当前目录没有可识别的 SKILL.md。</span></div>}
         <div className="biny-skill-dialog-footer"><button disabled={importing} onClick={onClose} type="button">取消</button><button aria-busy={importing} className="is-primary" disabled={!selectedCount || importing} onClick={() => onImport([...selected])} type="button">{`导入已选 (${String(selectedCount)})`}</button></div>
       </section>
     </Dialog>, document.body

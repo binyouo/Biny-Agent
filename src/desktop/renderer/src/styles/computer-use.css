@@ -72,7 +72,7 @@
 }
 .appshot-settings .appshot-hero-copy { display: flex; min-width: 0; flex-direction: column; gap: 4px; }
 .appshot-settings .appshot-hero-copy h3 { margin: 0; }
-.appshot-settings .appshot-hero-copy strong { color: var(--text); font-weight: 550; }
+.appshot-settings .appshot-hero-copy strong { color: var(--text); font-weight: 500; }
 
 .desktop-settings-dialog .settings-modal .settings-sections.appshot-settings > section.appshot-rows { padding: 0; gap: 0; }
 .appshot-settings .appshot-row {
@@ -88,7 +88,7 @@
 .appshot-settings .appshot-row-copy > strong {
   color: var(--text);
   font-size: calc(13px * var(--font-scale, 1));
-  font-weight: 550;
+  font-weight: 500;
 }
 .appshot-settings .appshot-row-copy > p {
   margin: 0;
@@ -96,7 +96,7 @@
   font-size: calc(12px * var(--font-scale, 1));
   line-height: 1.5;
 }
-.appshot-settings .appshot-row-copy > p strong { color: var(--text); font-weight: 550; }
+.appshot-settings .appshot-row-copy > p strong { color: var(--text); font-weight: 500; }
 .appshot-settings .appshot-row-copy .appshot-error {
   display: flex;
   align-items: center;

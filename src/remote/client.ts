@@ -1,3 +1,9 @@
+/**
+ * 远程客户端连接：经中继与主机 Biny 握手，之后只收发加密的 remoteRequestSchema 请求。
+ * 只依赖 WebSocket 与 WebCrypto，桌面客户端窗口和后续移动端外壳共用；不自动重连、不重发请求，
+ * 断线后由界面重新连接并读取会话确认结果。
+ */
+import type { MessageReaction } from "../session/reactions.js";
 import type { RemotePairing } from "./address.js";
 import type { RemoteDeviceInfo, RemoteRequest, RemoteRunningItem, RemoteView } from "./api.js";
 import { initiateRemoteHandshake, RemoteHandshakeError, RemotePairingReplacedError, routingToken, type RemoteCipher, type RemoteFrame } from "./crypto.js";
@@ -7,7 +13,10 @@ type WithoutId<T> = T extends unknown ? Omit<T, "id"> : never;
 export type RemoteRequestInput = WithoutId<RemoteRequest>;
 export interface RemoteUpdate { view: RemoteView; event?: string }
 export interface RemoteTurnUpdate { sessionId: string; turn: TimelineTurn }
+/** 当前会话里一条消息的表情变了；reactions 是这条消息现在的完整列表。 */
+export interface RemoteReactionsUpdate { sessionId: string; messageId: string; reactions: MessageReaction[] }
 /** 主机推送的整份运行中列表；只在列表变化时发送。 */
+export interface RemotePersonalNotice { projectId: string; sessionId: string; runId: string }
 export interface RemoteRunningPush { items: RemoteRunningItem[] }
 export type RemoteScreenPush = { t: "screen"; seq: number; [key: string]: unknown } | { t: "screen.end"; reason: string } | { t: "screen.notice"; message: string } | { t: "rtc"; kind: string; [key: string]: unknown };
 
@@ -26,6 +35,8 @@ export interface RemoteHostConnection {
   readonly lan?: boolean;
   /** 主机能用 WebRTC 发送实时画面与声音（screen.start 的 rtc 字段）。 */
   readonly screenRtc?: boolean;
+  /** 主机提供个人助手的「今日」「例行任务」（personal.overview 等请求）。 */
+  readonly personalPages?: boolean;
   /** 这条连接是经中继还是直连到电脑。 */
   readonly route: "relay" | "direct";
   /** 没有等待回复的请求；换线路前据此确认不会打断进行中的操作。 */
@@ -34,6 +45,8 @@ export interface RemoteHostConnection {
   request<T>(input: RemoteRequestInput, call?: { id?: string }): Promise<T>;
   onUpdate(listener: (update: RemoteUpdate) => void): () => void;
   onTurn(listener: (update: RemoteTurnUpdate) => void): () => void;
+  onPersonalChanged(listener: (notice?: RemotePersonalNotice) => void): () => void;
+  onReactions(listener: (update: RemoteReactionsUpdate) => void): () => void;
   onScreen(listener: (push: RemoteScreenPush) => void): () => void;
   onRunning(listener: (push: RemoteRunningPush) => void): () => void;
   /**
@@ -84,6 +97,8 @@ export async function connectRemoteHost(pairing: RemotePairing, options: Connect
   const pending = new Map<string, { resolve(value: unknown): void; reject(error: Error): void; timer: ReturnType<typeof setTimeout>; slow?: ReturnType<typeof setTimeout>; bytes: number }>();
   const listeners = new Set<(update: RemoteUpdate) => void>();
   const turnListeners = new Set<(update: RemoteTurnUpdate) => void>();
+  const personalListeners = new Set<(notice?: RemotePersonalNotice) => void>();
+  const reactionListeners = new Set<(update: RemoteReactionsUpdate) => void>();
   const screenListeners = new Set<(push: RemoteScreenPush) => void>();
   const runningListeners = new Set<(push: RemoteRunningPush) => void>();
   let handshakeFrame: ((data: string) => void) | undefined;
@@ -101,6 +116,8 @@ export async function connectRemoteHost(pairing: RemotePairing, options: Connect
     turnListeners.clear();
     screenListeners.clear();
     runningListeners.clear();
+    personalListeners.clear();
+    reactionListeners.clear();
     if (socket.readyState === Socket.CONNECTING || socket.readyState === Socket.OPEN) socket.close();
     finish(reason);
   };
@@ -120,7 +137,7 @@ export async function connectRemoteHost(pairing: RemotePairing, options: Connect
     // 解密依赖收包计数器，必须按到达顺序串行处理。
     incoming = incoming.then(async () => {
       if (ended || !cipher) return;
-      const value = await cipher.open(packet) as { t?: string; id?: string; result?: unknown; error?: string; view?: RemoteView; event?: string; sessionId?: string; turn?: TimelineTurn; seq?: unknown; reason?: unknown; message?: unknown; items?: unknown; b?: unknown; image?: unknown };
+      const value = await cipher.open(packet) as { t?: string; id?: string; result?: unknown; error?: string; view?: RemoteView; event?: string; projectId?: string; sessionId?: string; runId?: string; turn?: TimelineTurn; seq?: unknown; reason?: unknown; message?: unknown; messageId?: unknown; reactions?: unknown; items?: unknown; b?: unknown; image?: unknown };
       if (value.t === "response" && typeof value.id === "string") {
         const entry = pending.get(value.id);
         if (!entry) return;
@@ -133,6 +150,12 @@ export async function connectRemoteHost(pairing: RemotePairing, options: Connect
         for (const listener of listeners) listener({ view: value.view, event: value.event });
       } else if (value.t === "turn" && typeof value.sessionId === "string" && value.turn) {
         for (const listener of turnListeners) listener({ sessionId: value.sessionId, turn: value.turn });
+      } else if (value.t === "personal.notice" && typeof value.projectId === "string" && typeof value.sessionId === "string" && typeof value.runId === "string") {
+        for (const listener of personalListeners) listener({ projectId: value.projectId, sessionId: value.sessionId, runId: value.runId });
+      } else if (value.t === "personal.changed") {
+        for (const listener of personalListeners) listener();
+      } else if (value.t === "reactions" && typeof value.sessionId === "string" && typeof value.messageId === "string" && Array.isArray(value.reactions)) {
+        for (const listener of reactionListeners) listener({ sessionId: value.sessionId, messageId: value.messageId, reactions: value.reactions as MessageReaction[] });
       } else if (value.t === "screen" && typeof value.seq === "number") {
         // 画面以二进制字段传输；交给界面时还原成 base64，与截图接口的格式一致。
         const { b: image, ...push } = value;
@@ -243,6 +266,15 @@ export async function connectRemoteHost(pairing: RemotePairing, options: Connect
       turnListeners.add(listener);
       return () => { turnListeners.delete(listener); };
     },
+    onPersonalChanged(listener) {
+      personalListeners.add(listener);
+      return () => { personalListeners.delete(listener); };
+    },
+    onReactions(listener) {
+      if (ended) return () => undefined;
+      reactionListeners.add(listener);
+      return () => { reactionListeners.delete(listener); };
+    },
     onScreen(listener) {
       if (ended) return () => undefined;
       screenListeners.add(listener);
@@ -279,10 +311,10 @@ export async function connectRemoteHost(pairing: RemotePairing, options: Connect
   };
   if (!options.device) return connection;
   try {
-    const identified = await connection.request<{ host?: { name?: string }; immediateProbe?: boolean; attachmentThumbnails?: boolean; lan?: boolean; screenRtc?: boolean }>({ method: "identify", device: options.device });
+    const identified = await connection.request<{ host?: { name?: string }; immediateProbe?: boolean; attachmentThumbnails?: boolean; lan?: boolean; screenRtc?: boolean; personalPages?: boolean }>({ method: "identify", device: options.device });
     immediateProbe = identified.immediateProbe === true;
     return { ...connection, hostName: identified.host?.name, attachmentThumbnails: identified.attachmentThumbnails === true,
-      lan: identified.lan === true, screenRtc: identified.screenRtc === true };
+      lan: identified.lan === true, screenRtc: identified.screenRtc === true, personalPages: identified.personalPages === true };
   } catch (error) {
     end(error instanceof Error ? error.message : "主机拒绝了此设备。");
     throw error;

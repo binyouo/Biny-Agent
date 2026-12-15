@@ -72,18 +72,18 @@
 .settings-advanced[open] > summary::after { transform: rotate(45deg); }
 .settings-advanced > summary:focus-visible { outline: 1px solid var(--accent); outline-offset: -2px; }
 .settings-advanced > summary > span { display: grid; gap: 4px; }
-.settings-advanced > summary strong { font-size: calc(13px * var(--font-scale, 1)); font-weight: 550; }
+.settings-advanced > summary strong { font-size: calc(13px * var(--font-scale, 1)); font-weight: 500; }
 .settings-advanced > summary small { color: var(--text-secondary); font-size: calc(12px * var(--font-scale, 1)); }
 .settings-advanced[open] > summary { border-bottom: 1px solid var(--border-subtle); border-radius: var(--st-radius) var(--st-radius) 0 0; }
 .desktop-settings-dialog .settings-modal .settings-chat-page .setting-row { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; justify-content: stretch; gap: 8px; min-height: 0; margin: 0; padding: 0; border: 0; }
 .desktop-settings-dialog .settings-modal .settings-chat-page .setting-row > .activity-number-input { width: min(100%, 180px); }
 .desktop-settings-dialog .settings-modal .settings-chat-page .chat-params-settings .activity-number-input { width: 100%; }
 .desktop-settings-dialog .settings-modal .chat-params-settings .setting-row > span { display: grid; gap: 4px; }
-.desktop-settings-dialog .settings-modal .chat-params-settings .setting-row strong { font-size: calc(13px * var(--font-scale, 1)); font-weight: 550; }
+.desktop-settings-dialog .settings-modal .chat-params-settings .setting-row strong { font-size: calc(13px * var(--font-scale, 1)); font-weight: 500; }
 .desktop-settings-dialog .settings-modal .chat-params-settings .setting-row small { color: var(--text-secondary); font-size: calc(12px * var(--font-scale, 1)); line-height: 1.5; }
 
 .settings-load-state { display: grid; justify-items: start; align-content: center; gap: 14px; min-height: 180px; padding: var(--st-card-padding); border: 0; border-radius: var(--st-radius); background: var(--st-card); }
-.settings-load-state h3 { margin: 0; font-size: calc(15px * var(--font-scale, 1)); font-weight: 550; }
+.settings-load-state h3 { margin: 0; font-size: calc(16px * var(--font-scale, 1)); font-weight: 500; }
 .settings-load-state p { margin: 8px 0 0; color: var(--text-secondary); overflow-wrap: anywhere; line-height: 1.5; }
 .settings-save-feedback p { margin: 0; overflow-wrap: anywhere; }
 .settings-save-status > span { display: block; margin-top: 2px; }
@@ -108,7 +108,7 @@
 .settings-static-group > :is(p, ol) { margin-block: 0; }
 .settings-install-guide ol { padding-left: 20px; line-height: 1.8; }
 .browser-connection-heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--st-card-gap); }
-.desktop-settings-dialog .settings-modal .browser-connection-heading h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: calc(15px * var(--font-scale, 1)); font-weight: 550; }
+.desktop-settings-dialog .settings-modal .browser-connection-heading h3 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: calc(16px * var(--font-scale, 1)); font-weight: 500; }
 .browser-connection-settings .settings-button-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--st-control-gap); }
 .browser-connection-status { display: flex; align-items: center; gap: var(--st-control-gap); overflow-wrap: anywhere; }
 .browser-connection-status > span { width: 8px; height: 8px; flex: none; border-radius: 50%; background: var(--text-tertiary); }
@@ -128,7 +128,7 @@
 .desktop-settings-dialog .settings-modal .activity-memory-settings .activity-memory-stat-grid { gap: 12px; }
 .desktop-settings-dialog .settings-modal .activity-memory-settings #memory-add textarea { min-height: 64px; }
 .desktop-settings-dialog .settings-modal .provider-panel { padding: var(--st-card-padding); border-radius: var(--st-radius); }
-.desktop-settings-dialog .settings-modal .provider-panel-title h3 { font-size: calc(15px * var(--font-scale, 1)); }
+.desktop-settings-dialog .settings-modal .provider-panel-title h3 { font-size: calc(16px * var(--font-scale, 1)); }
 .desktop-settings-dialog .settings-modal .provider-panel-title p { margin-top: 5px; font-size: calc(12px * var(--font-scale, 1)); }
 .desktop-settings-dialog .settings-modal .about-settings {
   display: flex;
@@ -177,7 +177,7 @@
   background: var(--st-card);
   color: var(--text-secondary);
   font-family: var(--font-mono, monospace);
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   line-height: 1.4;
   cursor: pointer;
   transition: color var(--st-motion-fast) var(--st-ease), border-color var(--st-motion-fast) var(--st-ease), background-color var(--st-motion-fast) var(--st-ease);
@@ -303,11 +303,11 @@
 .import-preview-item:last-child { border-radius: 0 0 var(--st-radius) var(--st-radius); }
 .import-preview-item:hover:has(input:not(:disabled)) { background: var(--surface-hover); }
 .import-preview-item:focus-within { outline: 1px solid var(--accent); outline-offset: -2px; }
-.import-preview-item > input { flex: none; width: 16px; height: 16px; margin: 3px 0 0; accent-color: var(--st-primary, var(--accent)); }
+.import-preview-item > input { flex: none; width: 16px; height: 16px; margin: 3px 0 0; }
 .import-preview-item:has(input:disabled) { cursor: default; opacity: .6; }
 .import-preview-item span { min-width: 0; overflow-wrap: anywhere; }
 .import-preview-item strong, .import-preview-item small { display: block; }
-.import-preview-item strong { margin-block: 4px; font-size: calc(13px * var(--font-scale, 1)); font-weight: 550; }
+.import-preview-item strong { margin-block: 4px; font-size: calc(13px * var(--font-scale, 1)); font-weight: 500; }
 .import-preview-item small { color: var(--text-secondary); font-size: calc(12px * var(--font-scale, 1)); line-height: 1.5; }
 
 .import-result.is-imported { color: var(--green-text); }
@@ -331,8 +331,6 @@
 .desktop-settings-dialog .settings-modal .settings-general .tool-model-row {
   gap: 8px;
 }
-
-.desktop-settings-dialog .settings-modal input[type="checkbox"]:not(.settings-switch) { accent-color: var(--st-primary); }
 
 /* 定时任务：每个任务一张卡片，左侧名称与计划，右侧操作与开关；新建与编辑在小窗口里完成。 */
 .settings-automations { display: grid; gap: var(--st-card-gap); }

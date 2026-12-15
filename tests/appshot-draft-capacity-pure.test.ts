@@ -17,7 +17,7 @@ function between(source: string, start: string, end: string, includeEnd = false)
 }
 const effect = between(app, "  useEffect(() => {\n    const api = window.binyAppshots;", "  }, [composerDrafts]);", true);
 const addFiles = between(composer, "  const addFiles = async (files: File[]): Promise<void> => {", "  const requestStop =");
-const setters = between(composer, "  const setAttachments =", "  const [capabilitySelection,");
+const setters = between(composer, "  const setAttachments =", "  const [skillSelection,");
 const draftClass = draftSource.slice(draftSource.indexOf("export class ComposerDraftState")).replace("export class", "class");
 assert.ok(draftClass.startsWith("class ComposerDraftState"));
 assert.equal(draftSource.split("export class ComposerDraftState").length, 2);

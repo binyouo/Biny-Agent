@@ -109,7 +109,7 @@ export function SettingsBrowser({ active = true }: { active?: boolean }): React.
     if (confirmation && event.key === "Escape") { event.preventDefault(); event.stopPropagation(); setConfirmation(undefined); }
   }}>
     <section className="settings-section" aria-labelledby="browser-connection-title">
-      <div className="browser-connection-heading"><h3 id="browser-connection-title"><Icon name="globe" size={17} />连接状态</h3>
+      <div className="browser-connection-heading"><h3 id="browser-connection-title"><Icon name="globe" size={16} />连接状态</h3>
         <button type="button" className="settings-action settings-secondary-button" disabled={busy !== undefined || connection.kind === "loading"} onClick={refreshStatus}><Icon name="refresh" size={14} />刷新状态</button>
       </div>
       <div className="settings-section-body">

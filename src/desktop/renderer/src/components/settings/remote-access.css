@@ -25,7 +25,7 @@
 .remote-access-device-control .settings-field { width: auto; }
 
 .remote-access-qr-frame { display: flex; justify-content: center; }
-.remote-access-qr { display: block; width: 216px; height: 216px; padding: 14px; border-radius: 14px; background: white; box-shadow: 0 0 0 1px var(--border-subtle); transition: filter 160ms ease; }
+.remote-access-qr { display: block; width: 216px; height: 216px; padding: 14px; border-radius: 12px; background: white; box-shadow: 0 0 0 1px var(--border-subtle); transition: filter 160ms ease; }
 .remote-access-qr.is-masked { filter: blur(10px); cursor: pointer; }
 .remote-access-qr.is-pending { display: grid; place-items: center; padding: 24px; color: #6b6b6b; font-size: calc(12px * var(--font-scale, 1)); text-align: center; }
 

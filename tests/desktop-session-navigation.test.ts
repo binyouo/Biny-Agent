@@ -20,6 +20,8 @@ import { startRuntimeHost } from "../src/runtime/RuntimeHost.js";
 import { SessionRecorder } from "../src/session/recorder.js";
 import { forkSession } from "../src/session/fork.js";
 import { readSessionEvents } from "../src/session/events.js";
+import { messageReactions } from "../src/session/reactions.js";
+import { writePersonalMainPointer } from "../src/runtime/personalMain.js";
 import { sessionFilePath } from "../src/session/store.js";
 import { readDesktopSession } from "../src/desktop/renderer/src/app/desktopApi.js";
 import type { DesktopWorkspaceSnapshot } from "../src/desktop/protocol.js";
@@ -354,4 +356,59 @@ test("batch deletion deduplicates targets and reports partial failures without r
   assert.equal(result.failures[0]?.projectId, "missing-project");
   for (const id of ["batch-a", "batch-b"]) await assert.rejects(stat(sessionFilePath(dataRoot, id)), { code: "ENOENT" });
   assert.ok((await stat(project.path)).isDirectory());
+});
+
+test("personal browsing pages across UTF-8 blocks without changing trace or edit targets", async context => {
+  const previous = process.env.BINY_AGENT_DIR;
+  const global = await mkdtemp(path.join(os.tmpdir(), "biny-personal-browse-"));
+  process.env.BINY_AGENT_DIR = global;
+  context.after(async () => {
+    if (previous === undefined) delete process.env.BINY_AGENT_DIR;
+    else process.env.BINY_AGENT_DIR = previous;
+    await rm(global, { recursive: true, force: true });
+  });
+  const { project, projects, dataRoot } = await fixture(context);
+  const recorder = new SessionRecorder(dataRoot);
+  const id = recorder.sessionId;
+  for (let index = 0; index < 115; index++) {
+    recorder.record({ type: "user_message", messageId: `u${index}`, content: index === 45 ? "中文🙂".repeat(15000) : String(index) });
+    recorder.record({ type: "assistant_message", content: `reply ${index}` });
+  }
+  await recorder.close();
+  await writePersonalMainPointer(dataRoot, id);
+  const doc = await projects.openSession(project, id, [], new Map(), true);
+  assert.equal(doc.session.firstUserMessage, "0");
+  assert.equal(doc.events.length, 160);
+  assert.ok(doc.earlierCursor);
+  const middle = await projects.readEarlierHistory(project, id, doc.earlierCursor);
+  assert.equal(middle.events.length, 60);
+  assert.ok(middle.earlierCursor);
+  const first = await projects.readEarlierHistory(project, id, middle.earlierCursor);
+  assert.equal(first.earlierCursor, undefined);
+  const trace = await projects.openSession(project, id, [], new Map());
+  assert.deepEqual([...first.events, ...middle.events, ...doc.events], trace.events);
+  assert.equal(await projects.sessionUserMessageIdAtIndex(project, id, "u35"), "u35");
+  await assert.rejects(projects.sessionUserMessageIdAtIndex(project, id, "unknown"), /已不在/u);
+  await assert.rejects(projects.readEarlierHistory(project, id, "invalid"), /历史已变更/u);
+});
+
+test("普通项目会话从桌面操作表情，重新打开仍显示在对应消息下", { timeout: 15_000 }, async context => {
+  const { project, dataRoot, manager } = await fixture(context);
+  const recorder = new SessionRecorder(dataRoot);
+  const id = recorder.sessionId;
+  recorder.record({ type: "user_message", messageId: "question", content: "收到吗" });
+  recorder.record({ type: "assistant_message", messageId: "answer", content: "收到" });
+  await recorder.close();
+  await manager.openSession(project.id, id);
+  await manager.messageReact(project.id, id, "question", "👀", false);
+  await manager.messageReact(project.id, id, "answer", "👍", false);
+  const read = async () => messageReactions((await manager.openSession(project.id, id)).events);
+  assert.deepEqual([...(await read())], [
+    ["question", [{ emoji: "👀", by: "user" }]],
+    ["answer", [{ emoji: "👍", by: "user" }]]
+  ]);
+  await manager.messageReact(project.id, id, "answer", "👍", true);
+  const after = await read();
+  assert.deepEqual(after.get("answer"), []);
+  assert.deepEqual(after.get("question"), [{ emoji: "👀", by: "user" }]);
 });

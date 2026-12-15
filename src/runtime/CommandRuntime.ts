@@ -55,7 +55,8 @@ import { evaluateTaskRetry } from "./TaskRetryPolicy.js";
 import { readWorkerAttemptCheckpoint, runTaskClosure, type TaskClosureResult } from "./TaskClosure.js";
 import { isSessionWriterConflictError, SessionLeaseStore } from "./SessionLease.js";
 import { resolveHeartbeatSessionId, rotateHeartbeatSession } from "./heartbeatSession.js";
-import { readPersonalMainPointer, scheduleHeartbeatNote } from "./personalHeartbeat.js";
+import { isPersonalWorkspace } from "./personalMain.js";
+import { enqueuePersonalNotice } from "./personalNotices.js";
 import { personalToolGate } from "./personalPolicy.js";
 import { readWorkerSessionCheckpoint } from "./WorkerSession.js";
 import { WorktreeManager } from "./host/worktree.js";
@@ -871,10 +872,9 @@ async function initializeCommandRuntime(
           if (heartbeatNotification && heartbeatNotificationDeduper.shouldSend(heartbeatNotification)) {
             // 个人助手工作区的 Host 先把结论排进主对话；Telegram 仍照常尝试，两路任一送达即算已送达。
             let delivered = false;
-            const personalMain = await readPersonalMainPointer(persistenceRoot).catch(() => undefined);
-            if (personalMain) {
+            if (await isPersonalWorkspace(persistenceRoot).catch(() => false)) {
               try {
-                scheduleHeartbeatNote(automationStore, personalMain, heartbeatNotification);
+                await enqueuePersonalNotice({ key: `heartbeat:${randomUUID()}`, kind: "heartbeat", title: "心跳", content: heartbeatNotification });
                 delivered = true;
               } catch (error) { console.warn(`[biny] Heartbeat note for the personal assistant failed: ${redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 500)}`); }
             }

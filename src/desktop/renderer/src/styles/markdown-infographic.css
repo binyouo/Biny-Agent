@@ -43,7 +43,7 @@
 .markdown-infographic-canvas { flex: none; padding: var(--markdown-infographic-unit) 0; user-select: none; transform-origin: center center; transition: transform 100ms ease-out; }
 .markdown-infographic-canvas.is-dragging { transition: none; }
 .markdown-infographic-canvas svg { display: block; height: auto; border-radius: calc(var(--markdown-infographic-unit) * .625 - 2px); }
-.markdown-infographic-error { padding: 8px 12px; color: var(--biny-danger); font-size: 12px; }
+.markdown-infographic-error { padding: 8px 12px; color: var(--biny-danger); font-size: calc(12px * var(--font-scale, 1)); }
 .markdown-infographic-error button { margin-left: 8px; color: var(--biny-text); }
 .markdown-infographic-scale { min-width: 3em; text-align: center; }
 .markdown-infographic.is-expanded { display: flex; flex-direction: column; height: min(80vh, 900px); margin: 0; }

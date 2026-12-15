@@ -1,6 +1,14 @@
+import { useAnchoredMenu } from "./chat/useAnchoredMenu.js";
+import { MessageReactions, ReactionButton } from "./chat/MessageReactions.js";
 import { summarizeToolOptimizations } from "../../../../session/toolOptimization.js";
 import { useChatResponseSettings } from "../chatResponseSettings.js";
-import React, { memo, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+/**
+ * 对话时间线：逐轮渲染用户消息、思考过程、助手回复和工具活动。
+ *
+ * 数据由 `buildSessionTimeline` 算好，这里只做渲染和局部交互（展开思考、复制、编辑重发、
+ * 回滚文件等）。整体用 memo 包住，因为流式输出期间父组件会高频重渲染。
+ */
+import React, { createContext, memo, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import type { PermissionResult } from "../../../../permission/PermissionManager.js";
 import type { SessionUsage } from "../../../../session/metadata.js";
@@ -8,7 +16,7 @@ import { splitAttachmentReferences, type AttachmentReference } from "../../../at
 import { markdownPlainText } from "../markdownPlainText.js";
 import { copyToClipboard } from "../copyToClipboard.js";
 import { AttachmentCard } from "./AttachmentCard.js";
-import { listChangedFiles, type TimelineStep, type TimelineTurn } from "../sessionTimeline.js";
+import { checkpointPageStart, listChangedFiles, type TimelineStep, type TimelineTurn } from "../sessionTimeline.js";
 import { generationErrorSummary, hasSubmittedUserMessage, buildUsageDetailRows, finishReasonTone, formatDuration, formatMessageClock, parseCompactionNotice, turnMetrics, type TurnMetrics } from "../chatModel.js";
 import { speak, speechSupported } from "../speech.js";
 import { CopyButton } from "./CopyButton.js";
@@ -53,8 +61,18 @@ interface MessageTimelineProps {
   onRollbackFiles?(turn: TimelineTurn): void;
   recovery?: { canContinue: boolean; message: string; paused: boolean };
   onResume?(): Promise<void>;
+  /** 个人助手主对话：从最近一个检查点开始显示，更早的按页展开，用几个月也不会一次渲染整条对话。 */
+  pageFromCheckpoint?: boolean;
+  onLoadEarlier?(targetId?: string): Promise<boolean>;
 }
 
+/** 每次「显示更早的」多展开的轮数。 */
+const earlierPageSize = 30;
+
+/** 「回复自」跳到的消息可能还在没展开的更早部分里：先展开到那一轮再滚过去。 */
+const RevealMessageContext = createContext<(messageId: string) => void>(() => undefined);
+
+/** 失败、阻塞和无正文的未完成回合在时间线内保留原因；重发新消息后仍能看出上一条为何没有回复。 */
 function turnOutcomeNotice(turn: Pick<TimelineTurn, "status" | "error" | "assistant">): string | undefined {
   if (turn.status === "failed") return generationErrorSummary(turn.error ?? "");
   if (turn.status === "blocked") return turn.error?.trim() || "本轮已阻塞，需要处理后再继续。";
@@ -109,7 +127,9 @@ function messageQuoteSource(markdown: Element | null | undefined): { element: HT
   return article && messageId ? { element: article, messageId } : undefined;
 }
 
-export const MessageTimeline = memo(function MessageTimeline({ sessionId, readOnly = false, externalAgent = false, projectId, turns, skillDescriptions, skillLabels, pendingUserMessage, runtimeActiveRunId, onPreviewFile, onOpenExternal, onReferenceMessage, onShowMessageReferences, onAddQuoteToConversation, onResolvePermission, thinking, compacting = false, onRetry, onSwitchVersion, onEditRequest, editInFlight, onCreateBranch, onRollbackFiles, recovery, onResume }: MessageTimelineProps): React.JSX.Element {
+export const MessageTimeline = memo(function MessageTimeline({ sessionId, readOnly = false, externalAgent = false, projectId, turns, skillDescriptions, skillLabels, pendingUserMessage, runtimeActiveRunId, onPreviewFile, onOpenExternal, onReferenceMessage, onShowMessageReferences, onAddQuoteToConversation, onResolvePermission, thinking, compacting = false, onRetry, onSwitchVersion, onEditRequest, editInFlight, onCreateBranch, onRollbackFiles, recovery, onResume, onLoadEarlier, pageFromCheckpoint = false }: MessageTimelineProps): React.JSX.Element {
+  // 重试会先把目标之后的消息从视图中撤掉，再等待新回合流入；这里保留同样的乐观投影。
+  // 编辑的重写投影来自 App（editInFlight），提交入口在底部输入框，不经过本组件状态。
   const [optimisticRewrite, setOptimisticRewrite] = useState<OptimisticRewrite>();
   const [quoteSelection, setQuoteSelection] = useState<{ owner: QuoteSelectionOwner; top: number; left: number }>();
   const [addingQuote, setAddingQuote] = useState(false);
@@ -312,7 +332,8 @@ export const MessageTimeline = memo(function MessageTimeline({ sessionId, readOn
     }, pending.user)];
   }, [rewrite, turns]);
 
-  const visibleTurns: TimelineTurn[] = pendingUserMessage && !hasRealPendingMessage
+  // 临时消息和确认事件共用消息 ID、回合结构与气泡节点，确认时只更新数据。
+  const visibleTurns = useMemo((): TimelineTurn[] => pendingUserMessage && !hasRealPendingMessage
     ? [...displayedTurns, {
       id: pendingUserMessage.id,
       userMessageId: pendingUserMessage.messageId,
@@ -325,15 +346,60 @@ export const MessageTimeline = memo(function MessageTimeline({ sessionId, readOn
       tools: [],
       steps: []
     }]
-    : displayedTurns;
+    : displayedTurns, [displayedTurns, hasRealPendingMessage, pendingUserMessage]);
   const busy = compacting || thinking || Boolean(rewrite) || visibleTurns.some((turn) => turnIsRunning(turn, runtimeActiveRunId));
   const resumeAction = !busy && !readOnly && !externalAgent && onResume && recovery?.canContinue && !recovery.paused
     ? { message: recovery.message, onResume } : undefined;
   const lastTurnId = visibleTurns.at(-1)?.id;
   const christmasThread = christmasSeasonActive() && visibleTurns.some((turn) => turn.assistant.includes("<--Christmas-->"));
+  // 换会话时回到首屏的分页。
+  const [earlier, setEarlier] = useState({ sessionId, count: 0 });
+  const earlierCount = earlier.sessionId === sessionId ? earlier.count : 0;
+  const pageStart = pageFromCheckpoint ? checkpointPageStart(visibleTurns, earlierCount) : 0;
+  const pagedTurns = pageStart > 0 ? visibleTurns.slice(pageStart) : visibleTurns;
+  const [revealing, setRevealing] = useState<string>();
+  const [loadingEarlier, setLoadingEarlier] = useState(false);
+  const loadEarlier = useCallback(async (messageId?: string): Promise<void> => {
+    if (!onLoadEarlier || loadingEarlier) return;
+    setLoadingEarlier(true);
+    try {
+      if (!await onLoadEarlier(messageId)) return;
+      setEarlier({ sessionId, count: messageId ? Number.MAX_SAFE_INTEGER : earlierCount + earlierPageSize });
+      if (messageId) setRevealing(messageId);
+    } finally {
+      setLoadingEarlier(false);
+    }
+  }, [earlierCount, loadingEarlier, onLoadEarlier, sessionId]);
+  const reveal = useCallback((messageId: string): void => {
+    const index = visibleTurns.findIndex((turn) => turn.userMessageId === messageId || turn.assistantMessageId === messageId);
+    if (index < 0 && onLoadEarlier) {
+      void loadEarlier(messageId);
+      return;
+    }
+    if (index >= 0 && index < pageStart) setEarlier({ sessionId, count: earlierCount + pageStart - index });
+    setRevealing(messageId);
+  }, [earlierCount, loadEarlier, onLoadEarlier, pageStart, sessionId, visibleTurns]);
+  useEffect(() => {
+    if (!revealing) return;
+    const target = document.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(revealing)}"]`);
+    target?.scrollIntoView({ block: "center", behavior: "smooth" });
+    target?.focus({ preventScroll: true });
+    setRevealing(undefined);
+  }, [pageStart, revealing]);
+  // 失败状态跟随对应消息，切会话、重启后仍可定位和重试。
   return (
+    <RevealMessageContext value={reveal}>
     <div className="message-timeline" data-christmas={christmasThread ? "true" : undefined} ref={timelineRef} onMouseUp={updateQuoteSelection}>
-      {visibleTurns.map((turn) => (
+      {pageStart > 0 ? (
+        <button className="message-timeline-earlier" onClick={() => setEarlier({ sessionId, count: earlierCount + earlierPageSize })} type="button">
+          显示更早的 {Math.min(earlierPageSize, pageStart)} 轮
+        </button>
+      ) : onLoadEarlier ? (
+        <button className="message-timeline-earlier" disabled={loadingEarlier} onClick={() => void loadEarlier()} type="button">
+          {loadingEarlier ? "正在加载…" : "显示更早的消息"}
+        </button>
+      ) : null}
+      {pagedTurns.map((turn) => (
         turn.recoveryOnly ? <SavedMessageRecovery key={turn.id} messages={turn.savedMessages ?? []} detached /> :
         <Turn
           busy={busy}
@@ -379,6 +445,7 @@ export const MessageTimeline = memo(function MessageTimeline({ sessionId, readOn
           });
         }} type="button"><Icon name="quote" size={14} />添加到对话</button>, document.body) : null}
     </div>
+    </RevealMessageContext>
   );
 });
 
@@ -525,7 +592,9 @@ const Turn = memo(function Turn({
   return (
     <section className={`timeline-turn is-${turn.status}`}>
       {/* 定时触发的提示词不是用户说的话，只留一行标记，悬停可看原文。 */}
-      {turn.automated ? (
+      {turn.notice ? (
+        <div className="automated-turn-label">{noticeLabel(turn.notice)}{turn.timestamp ? ` · ${formatMessageClock(Date.parse(turn.timestamp))}` : ""}</div>
+      ) : turn.automated ? (
         <div className="automated-turn-label" title={turn.user}>定时触发{turn.timestamp ? ` · ${formatMessageClock(Date.parse(turn.timestamp))}` : ""}</div>
       ) : turn.user || turn.userAttachments?.length ? (
         <UserMessage
@@ -550,6 +619,7 @@ const Turn = memo(function Turn({
       {running || executionSteps.length > 0 || turn.assistant.trim() || completedChangedFiles.length > 0 || emptyCompletedTurn ? (
       <article className="chat-message desktop-assistant-message" data-message-id={turn.assistantMessageId} data-sender="assistant" tabIndex={-1}>
         <div className="agent-response">
+        {turn.notice?.replyTo ? <ReplyTo messageId={turn.notice.replyTo.messageId} text={turn.notice.replyTo.text} /> : null}
         {executionSteps.length ? (
           <ExecutionTimeline
             readOnly={readOnly}
@@ -570,6 +640,7 @@ const Turn = memo(function Turn({
           <ChangesSummary files={completedChangedFiles} onPreviewFile={onPreviewFile} />
         ) : null}
 
+        {!running ? <MessageReactions messageId={turn.assistantMessageId} side="assistant" /> : null}
         {!running && (turn.assistant.trim() || (turn.status === "completed" && turn.tools.length > 0)) ? (
           <AssistantActions
             projectId={projectId}
@@ -797,8 +868,10 @@ function UserMessage({
         {message.text ? <MarkdownContent content={message.text} onOpenExternal={onOpenExternal} onPreviewFile={onPreviewFile} projectId={projectId} /> : null}
         {message.attachments.length ? <MessageAttachments attachments={message.attachments} projectId={projectId} /> : null}
       </div>
+      {pending ? null : <MessageReactions messageId={messageId} side="user" />}
       <div className={`user-message-actions${menuOpen ? " is-open" : ""}`} data-time-hover-root>
         {clock}
+        {!pending && <ReactionButton messageId={messageId} side="user" />}
         <CopyButton className="user-message-action" label="复制消息" size={16} value={message.text} />
         {onRegenerate ? <button aria-label="重新生成" className="user-message-action" onClick={() => { void onRegenerate(); }} title="重新生成" type="button"><Icon name="refresh" size={16} /></button> : null}
         {onEdit ? <button aria-label="编辑消息" className="user-message-action" onClick={onEdit} title="编辑消息" type="button"><Icon name="edit" size={16} /></button> : null}
@@ -816,6 +889,23 @@ function UserMessage({
         document.body
       ) : null}
     </article>
+  );
+}
+
+function noticeLabel(notice: NonNullable<TimelineTurn["notice"]>): string {
+  // 外部消息的标题就是来源和发信人（「Telegram · 某人」）。
+  if (notice.kind === "message") return notice.title ? `来自 ${notice.title}` : "来自外部消息";
+  const source = notice.kind === "task" ? "后台运行" : notice.kind === "heartbeat" ? "例行检查" : "例行任务";
+  return notice.title ? `来自${source} · ${notice.title}` : `来自${source}`;
+}
+
+/** 后台结论回应的那句话；点了滚到那条消息。那条不在当前时间线里时只显示文字。 */
+function ReplyTo({ messageId, text }: { messageId: string; text: string }): React.JSX.Element {
+  const reveal = useContext(RevealMessageContext);
+  return (
+    <button className="biny-reply-to" onClick={() => reveal(messageId)} title={text} type="button">
+      <Icon name="corner-down-right" size={12} /><span>回复自「{text}」</span>
+    </button>
   );
 }
 
@@ -979,6 +1069,7 @@ function AssistantActions({ projectId, sessionId, turn, skillDescriptions, skill
         <span>{durationText}</span>
       </div>
       <div className="assistant-actions-buttons">
+        <ReactionButton messageId={turn.assistantMessageId} side="assistant" />
         {hasContent ? <CopyButton className="assistant-action" label="复制回复" size={16} value={content} /> : null}
         {hasContent && speechSupported() ? (
           <button aria-label={speaking ? "停止朗读" : "朗读回复"} className={`assistant-action${speaking ? " is-active" : ""}`} onClick={toggleSpeech} title={speaking ? "停止朗读" : "朗读回复"} type="button"><Icon name={speaking ? "volume-off" : "volume"} size={16} /></button>
@@ -1130,75 +1221,4 @@ function MessageAttachments({ attachments, projectId }: { attachments: Attachmen
       ))}
     </div>
   );
-}
-
-function useAnchoredMenu({ width, estimatedHeight, align = "start" }: { width: number; estimatedHeight: number; align?: "start" | "end" }): {
-  open: boolean;
-  position: { direction: "up" | "down"; style: CSSProperties } | undefined;
-  anchorRef: React.RefObject<HTMLButtonElement | null>;
-  menuRef: React.RefObject<HTMLDivElement | null>;
-  toggle(): void;
-  close(): void;
-} {
-  const [open, setOpen] = useState(false);
-  const [position, setPosition] = useState<{ direction: "up" | "down"; style: CSSProperties }>();
-  const anchorRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  const close = useCallback((): void => setOpen(false), []);
-
-  const toggle = useCallback((): void => {
-    if (open) {
-      setOpen(false);
-      return;
-    }
-    const anchor = anchorRef.current?.getBoundingClientRect();
-    if (!anchor) {
-      setOpen(true);
-      return;
-    }
-    const gap = 6;
-    const spaceBelow = window.innerHeight - anchor.bottom - gap;
-    const direction = spaceBelow >= estimatedHeight || spaceBelow >= anchor.top - gap ? "down" : "up";
-    const menuWidth = Math.min(width, window.innerWidth - 16);
-    const left = Math.max(8, Math.min(align === "end" ? anchor.right - menuWidth : anchor.left, window.innerWidth - menuWidth - 8));
-    const maxHeight = Math.max(0, (direction === "down" ? spaceBelow : anchor.top - gap) - 8);
-    const style: CSSProperties = { left, width: menuWidth, maxHeight, transformOrigin: `${align === "end" ? "right" : "left"} ${direction === "down" ? "top" : "bottom"}` };
-    setPosition(direction === "down"
-      ? { direction, style: { ...style, top: anchor.bottom + gap } }
-      : { direction, style: { ...style, bottom: window.innerHeight - anchor.top + gap } });
-    setOpen(true);
-  }, [open, estimatedHeight, width, align]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onPointerDown = (event: PointerEvent): void => {
-      const target = event.target as Node;
-      if (anchorRef.current?.contains(target) || menuRef.current?.contains(target) || (target instanceof Element && target.closest(".message-context-submenu"))) return;
-      setOpen(false);
-    };
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === "Escape") setOpen(false);
-    };
-    const dismiss = (event: Event): void => {
-      const target = event.target;
-      if (target instanceof Node && (menuRef.current?.contains(target) || (target instanceof Element && target.closest(".message-context-submenu, .tool-output-surface, .chat-activity")))) {
-        return;
-      }
-      setOpen(false);
-    };
-    const dismissOnResize = (): void => setOpen(false);
-    window.addEventListener("pointerdown", onPointerDown);
-    window.addEventListener("keydown", onKeyDown);
-    window.addEventListener("scroll", dismiss, true);
-    window.addEventListener("resize", dismissOnResize);
-    return () => {
-      window.removeEventListener("pointerdown", onPointerDown);
-      window.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("scroll", dismiss, true);
-      window.removeEventListener("resize", dismissOnResize);
-    };
-  }, [open]);
-
-  return { open, position, anchorRef, menuRef, toggle, close };
 }

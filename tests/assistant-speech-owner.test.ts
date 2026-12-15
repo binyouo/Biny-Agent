@@ -6,11 +6,12 @@ import React, { act } from "react";
 import { createRoot } from "react-dom/client";
 import { JSDOM } from "jsdom";
 import ts from "typescript";
+import { useAnchoredMenu } from "../src/desktop/renderer/src/components/chat/useAnchoredMenu.js";
 import { markdownPlainText } from "../src/desktop/renderer/src/markdownPlainText.ts";
 
 const source = readFileSync(new URL("../src/desktop/renderer/src/components/MessageTimeline.tsx", import.meta.url), "utf8");
 const parsed = ts.createSourceFile("MessageTimeline.tsx", source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
-const names = ["AssistantActions", "VersionSwitcher", "useAnchoredMenu", "plainTextFromMarkdown"];
+const names = ["AssistantActions", "VersionSwitcher", "plainTextFromMarkdown"];
 const extracted = names.map(name => {
   const matches = parsed.statements.filter((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === name);
   assert.equal(matches.length, 1, `exactly one ${name}`);
@@ -74,7 +75,7 @@ async function harness() {
     useChatResponseSettings: () => ({ showTokenUsage: false }),
     summarizeToolOptimizations: () => ({ runs: 0 }), buildUsageDetailRows: fail,
     finishReasonTone: fail, formatMessageClock: fail, formatDuration: fail, copyToClipboard: fail,
-    Icon: nullComponent, CopyButton: nullComponent, MessageContextMenu: nullComponent, ExecutionTraceDialog: fail,
+    useAnchoredMenu, ReactionButton: nullComponent, Icon: nullComponent, CopyButton: nullComponent, MessageContextMenu: nullComponent, ExecutionTraceDialog: fail,
     createPortal: fail, fetch: fail, WebSocket: fail, SpeechSynthesisUtterance: fail,
     require: fail, process: undefined
   };

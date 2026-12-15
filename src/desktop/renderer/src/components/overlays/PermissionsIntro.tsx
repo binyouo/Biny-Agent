@@ -90,7 +90,7 @@ export function PermissionsIntro({ onDone }: { onDone(): void }): React.JSX.Elem
       <ul className="biny-permissions-intro-list">{rows.map(row => <li key={row.key} data-permission={row.key} data-state={row.state}>
         <div><strong>{row.title}</strong><p>{row.detail}</p></div>
         {row.state === "granted"
-          ? <span className="biny-permissions-intro-granted"><Icon name="circle-check" size={15} />已授权</span>
+          ? <span className="biny-permissions-intro-granted"><Icon name="circle-check" size={16} />已授权</span>
           : <button type="button" disabled={busy !== undefined} aria-busy={row.busy} onClick={row.onGrant}>{row.busy ? "请求中…" : row.state === "unknown" && row.key === "computer" ? "检查并授权" : "授权"}</button>}
       </li>)}</ul>
       {helperScreenMissing ? <p className="biny-permissions-intro-note">Computer Use 组件还没有屏幕录制权限：在系统设置的「屏幕录制」里打开「Biny Computer Use」。

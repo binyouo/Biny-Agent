@@ -16,7 +16,8 @@ import {
   type AgentHostEvent,
   type InteractiveRuntimeSnapshot
 } from "../../../runtime/agentEvents.js";
-import { readStoredSessionEvents } from "../../../session/events.js";
+import { readPersonalMainPointer } from "../../../runtime/personalMain.js";
+import { readSessionHistoryPage, readStoredSessionEvents } from "../../../session/events.js";
 import { isSessionNearLimit, maxSessionEvents, maxSessionFileBytes } from "../../../session/limits.js";
 import {
   listSessionCatalog,
@@ -119,6 +120,11 @@ export class DesktopProjectService {
     await this.storage.ensureProjectData(project);
     await this.state.upsertProject(project);
     return project;
+  }
+
+  async renameProject(projectId: string, name: string): Promise<DesktopProject> {
+    await this.state.setProjectName(projectId, name);
+    return this.requireProject(projectId);
   }
 
   async createEmptyProject(projectPath: string, iconDataUrl?: string): Promise<DesktopProject> {
@@ -588,16 +594,26 @@ export class DesktopProjectService {
     });
   }
 
+  async readEarlierHistory(project: DesktopProject, sessionId: string, before: string) {
+    if (project.missing) throw new Error(`Session not found: ${sessionId}`);
+    const { events, earlierCursor } = await readSessionHistoryPage(await this.dataRoot(project), sessionId, before);
+    return { events, earlierCursor };
+  }
+
   async openSession(
     project: DesktopProject,
     sessionId: string,
     runtime: RuntimeSnapshotsInput,
-    liveEvents: ReadonlyMap<string, AgentHostEvent[]>
+    liveEvents: ReadonlyMap<string, AgentHostEvent[]>,
+    browse = false
   ): Promise<DesktopSessionDocument> {
     if (project.missing) throw new Error(`Session not found: ${sessionId}`);
     const dataRoot = await this.storage.ensureProjectData(project);
     await ensureAgentDirs(dataRoot);
-    const stored = await readStoredSessionEvents(dataRoot, sessionId).catch((error: unknown) => {
+    // 恢复判断和执行轨迹必须基于完整历史。分页仅服务于主对话的浏览。
+    const checkpoint = await new TurnStore(dataRoot, sessionId).load().then(turn => ({ turn }), (error: unknown) => ({ error }));
+    const paged = browse && "turn" in checkpoint && !checkpoint.turn && await readPersonalMainPointer(dataRoot) === sessionId;
+    const stored = await (paged ? readSessionHistoryPage(dataRoot, sessionId) : readStoredSessionEvents(dataRoot, sessionId)).catch((error: unknown) => {
       if (isNotFound(error)) return undefined;
       throw error;
     });
@@ -618,6 +634,8 @@ export class DesktopProjectService {
       labels: catalogRecord?.labels,
       personalization: catalogRecord?.personalization,
       fastMode: catalogRecord?.fastMode,
+      toolSelection: catalogRecord?.toolSelection,
+      background: catalogRecord?.background,
       metadataRevision: catalogRecord === undefined ? undefined : sessionCatalogRecordRevision(catalogRecord),
       hasChildren: false
     };
@@ -626,10 +644,11 @@ export class DesktopProjectService {
       hasChildren: undefined
     };
     const sizeBytes = stored.sizeBytes;
-    const eventCount = stored.events.length;
+    const eventCount = summary.eventCount;
     let recovery: DesktopSessionDocument["recovery"];
     try {
-      const turn = await new TurnStore(dataRoot, sessionId).load();
+      if ("error" in checkpoint) throw checkpoint.error;
+      const turn = checkpoint.turn;
       if (turn) {
         const replay = replaySessionEvents(stored.events, { sessionId, expectedRuntimeHighWater: turn.runtimeHighWater });
         const plan = resolveContinuationPlan(turn, replay, Number.MAX_SAFE_INTEGER);
@@ -654,6 +673,7 @@ export class DesktopProjectService {
     return {
       session,
       recovery,
+      earlierCursor: "earlierCursor" in stored ? stored.earlierCursor : undefined,
       events: stored.events,
       liveEvents: [...(liveEvents.get(sessionId) ?? [])],
       limits: {
@@ -706,13 +726,14 @@ export class DesktopProjectService {
     return targetSessionId;
   }
 
-  async sessionUserMessageIdAtIndex(project: DesktopProject, sessionId: string, userMessageIndex: number): Promise<string> {
+  /** 分页时用消息 ID 定位；未分页的旧调用仍按整段历史里的序号解析。 */
+  async sessionUserMessageIdAtIndex(project: DesktopProject, sessionId: string, userMessageIndex: number | string): Promise<string> {
     const dataRoot = await this.storage.ensureProjectData(project);
     const stored = await readStoredSessionEvents(dataRoot, sessionId);
     let seen = 0;
     for (const event of stored.events) {
       if (event.type !== "user_message" || event.auditOnly || event.metadata?.source === "subagent") continue;
-      if (seen === userMessageIndex) {
+      if (seen === userMessageIndex || event.messageId === userMessageIndex) {
         if (event.messageId === undefined) throw new Error("这条历史消息缺少版本 ID，无法在原会话中编辑。");
         return event.messageId;
       }
@@ -763,7 +784,7 @@ export class DesktopProjectService {
 
   private async copyCatalogMetadata(
     dataRoot: string,
-    source: Pick<SessionCatalogItem, "title" | "labels" | "fastMode"> | undefined,
+    source: Pick<SessionCatalogItem, "title" | "labels" | "fastMode" | "toolSelection"> | undefined,
     targetSessionId: string
   ): Promise<void> {
     await updateSessionCatalogMetadata(dataRoot, targetSessionId, {
@@ -772,7 +793,8 @@ export class DesktopProjectService {
       archived: false,
       unread: false,
       labels: source?.labels === undefined ? undefined : [...source.labels],
-      fastMode: source?.fastMode
+      fastMode: source?.fastMode,
+      toolSelection: source?.toolSelection
     });
   }
 
@@ -970,6 +992,8 @@ function desktopSessionSummary(
     metadataRevision: item.metadataRevision,
     personalization: item.personalization,
     fastMode: item.fastMode,
+    toolSelection: item.toolSelection,
+    background: item.background,
     hasChildren: item.hasChildren,
     rootSessionId: item.rootSessionId,
     parentSessionId: item.parentSessionId,

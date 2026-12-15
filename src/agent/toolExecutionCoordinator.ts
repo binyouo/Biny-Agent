@@ -643,6 +643,8 @@ export class ToolExecutionCoordinator {
           signal?.throwIfAborted();
           const gate = await this.context.toolGate?.(call.name, toolDefinition.capability, prepared.args);
           signal?.throwIfAborted();
+          // 个人助手档位要求先问时，授权卡片上写的是为什么要问，而不是命令本身的描述。
+          if (gate?.decision === "ask") permissionRequest.reason = gate.reason;
           const evaluate = (): PermissionEvaluation => {
             const base = this.permissionManager.evaluate(permissionRequest);
             if (!gate || base.decision === "deny") return base;
@@ -672,7 +674,10 @@ export class ToolExecutionCoordinator {
               signal?.throwIfAborted();
               const validatedResult = validateStrongConfirmation(permissionRequest, result);
               this.permissionManager.applyResult(permissionRequest, validatedResult);
-              if (validatedResult.approved) grantedPermission = validatedResult;
+              if (validatedResult.approved) {
+                grantedPermission = validatedResult;
+                if (gate?.decision === "ask") gate.grant?.();
+              }
               return validatedResult;
             }, signal);
             if (!permissionResult.approved) {

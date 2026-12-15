@@ -53,7 +53,7 @@ export function RenderingPreviewPanel({ previews, activeId, expanded, active, on
       event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
     }}>{previews.map(item => <div key={item.id} className="rendering-preview-tab" data-active={item.id === preview.id}>
       <button type="button" role="tab" aria-selected={item.id === preview.id} aria-controls={contentId(item.id)} id={`${contentId(item.id)}-tab`} tabIndex={item.id === preview.id ? 0 : -1} onClick={() => onSelect(item.id)}><Icon name="chart" size={12} /><span>{item.title}</span></button>
-      <button type="button" className="rendering-preview-tab-close" aria-label={`关闭图表 ${item.title}`} title="关闭图表" onClick={() => { setViews(previous => { const next = new Map(previous); next.delete(item.id); return next; }); onClosePreview(item.id); }}><Icon name="close" size={10} /></button>
+      <button type="button" className="rendering-preview-tab-close" aria-label={`关闭图表 ${item.title}`} title="关闭图表" onClick={() => { setViews(previous => { const next = new Map(previous); next.delete(item.id); return next; }); onClosePreview(item.id); }}><Icon name="close" size={12} /></button>
     </div>)}</nav> : null}
     <div className="rendering-preview-items">{previews.map(item => {
       const itemView = views.get(item.id) ?? "preview";

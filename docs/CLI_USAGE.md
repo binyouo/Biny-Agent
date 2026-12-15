@@ -262,6 +262,7 @@ biny iab profile history <profile-id> --query github --limit 50 --json
 | **人格与情绪作息** | `soul`、`emotion`、`fatigue`、`sleep`、`wake`、`rest`、`selfie`、`travel` | 终端运行 `biny <模块> --help`。 |
 | **对象双链与引用** | `ref` | [扩展](EXTENSIONS.md)。 |
 | **任务目标与自动化** | `todo`、`task`、`goal`、`plan`、`graph`、`automation` | [目标与自动化](AUTOMATION.md)。 |
+| **个人助手** | `background`、`react`、`personal prefs` | [后台运行](AUTOMATION.md#后台运行)、[今日与例行任务](AUTOMATION.md#今日与例行任务)。 |
 | **交互提问** | `input` | [扩展](EXTENSIONS.md)。 |
 | **Skills 与外部导入** | `skill`、`imports` | [Skills](EXTENSIONS.md#skills) 与 [从其他应用导入](IMPORTS.md)。 |
 | **桌面控制** | `computer`、`cu` | [Computer Use](COMPUTER_USE.md)。 |
