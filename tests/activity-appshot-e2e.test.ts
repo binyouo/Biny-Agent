@@ -28,7 +28,7 @@ const server=createServer(socket=>createInterface({input:socket}).on('line', lin
 let frontmost = "com.example.editor";
 const service = new ActivityRecorderService({
   agentDir: root, inputMonitorPath: input, readFrontmostBundle: async () => frontmost,
-  configStore: { load: async () => ({ ...defaultConfig, activity: { ...defaultActivitySettings, appshotHotkey: "Control+Alt+C", ocrEnabled: false, outputDirectory: path.join(root, "records"), sensitiveApplications: ["com.example.private"] } }) } as AgentConfigStore,
+  configStore: { load: async () => ({ ...defaultConfig, activity: { ...defaultActivitySettings, enabled: true, appshotHotkey: "Control+Alt+C", ocrEnabled: false, outputDirectory: path.join(root, "records"), sensitiveApplications: ["com.example.private"] } }) } as AgentConfigStore,
   captureDesktopScreen: async () => { throw new Error("manual capture must not reach desktop fallback"); },
   encodeFrame: async jpeg => ({ jpeg, width: 1, height: 1, pixels: Buffer.from([0, 0, 0, 255]) }),
   captureTimers: { setInterval: (() => ({ unref() {} })) as unknown as typeof setInterval, clearInterval: () => undefined }

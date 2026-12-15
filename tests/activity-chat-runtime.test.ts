@@ -166,6 +166,7 @@ function fakeRuntime(): EmbeddingModelRuntime {
 
 function testConfig(activityDirectory: string): AgentConfig {
   const config = structuredClone(defaultConfig) as AgentConfig;
+  config.activity.enabled = true;
   config.activity.outputDirectory = activityDirectory;
   config.context.memory.useMemories = false;
   config.context.memory.generateMemories = false;

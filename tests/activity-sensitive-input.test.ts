@@ -15,6 +15,7 @@ let clock = 0;
 const callbacks = new Map<number, () => void>();
 const settings = {
   ...defaultActivitySettings,
+  enabled: true,
   outputDirectory: path.join(root, "records"),
   captureDebounceMs: 0,
   ocrEnabled: false,

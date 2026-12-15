@@ -12,7 +12,7 @@ for (const source of ["input", "electron"] as const) {
   const root = await mkdtemp(path.join(os.tmpdir(), `biny-activity-unlock-${source}-`));
   const inputMonitorPath = path.join(root, "activity-input-monitor");
   await writeFile(inputMonitorPath, `#!${process.execPath}\nimport {createInterface} from 'node:readline';\ncreateInterface({input:process.stdin}).on('line',line=>{const command=JSON.parse(line);if(command.type==='stop')process.exit(0);if(command.type==='start'){console.log(JSON.stringify({type:'status',status:'running',screenRecordingGranted:true,accessibilityGranted:true}));${source === "input" ? "setTimeout(()=>{console.log(JSON.stringify({type:'event',eventType:'lock',occurredAt:new Date().toISOString()}));console.log(JSON.stringify({type:'event',eventType:'unlock',occurredAt:new Date().toISOString()}));},20);" : ""}}});\n`, {mode: 0o700});
-  const settings = {...defaultActivitySettings, outputDirectory: path.join(root, "records"), captureDebounceMs: 0};
+  const settings = {...defaultActivitySettings, enabled: true, outputDirectory: path.join(root, "records"), captureDebounceMs: 0};
   const callbacks = new Map<number, () => void>();
   let captures = 0;
   const service = new ActivityRecorderService({

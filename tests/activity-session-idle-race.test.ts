@@ -19,7 +19,7 @@ const service = new ActivityRecorderService({
   agentDir: root,
   inputMonitorPath,
   configStore: { load: async () => ({ ...defaultConfig, activity: {
-    ...defaultActivitySettings, outputDirectory: root, idleTimeoutMs: 10_000
+    ...defaultActivitySettings, enabled: true, outputDirectory: root, idleTimeoutMs: 10_000
   } }) } as AgentConfigStore,
   sessionIdleTimers: {
     setTimeout: ((callback: () => void) => {

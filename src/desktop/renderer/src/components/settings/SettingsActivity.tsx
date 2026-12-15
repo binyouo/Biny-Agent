@@ -171,7 +171,7 @@ function SettingsActivityForm({ activity, onChange, onRefreshRuntime, onRefreshP
               </span>
               {isRuntimeRunning && runtime?.screenLocked ? <span className="activity-status-badge is-locked"><Icon name="lock" size={12} />已锁屏</span> : null}
             </div>
-            <p>以周期截屏和本地 OCR 生成时间线，原始截图始终留在本机。</p>
+            <p>开启后定期截屏，使用本地 OCR 生成时间线。原始截图只保存在本机。</p>
           </div>
           <ActivitySwitch busy={activityUpdating} checked={activity.enabled} disabled={activityUpdating} label="启用 Computer History" onChange={(enabled) => updateActivity({ enabled })} />
         </div>
@@ -200,7 +200,7 @@ function SettingsActivityForm({ activity, onChange, onRefreshRuntime, onRefreshP
       >
         <div className="activity-permission-list">
           <div className="activity-permission-row">
-            <ActivityPermission detail="隐私与安全性 → 屏幕录制" label="屏幕录制" status={screenPermission} />
+            <ActivityPermission detail="用于截屏和识别画面中的文字。" label="屏幕录制" status={screenPermission} />
             {screenPermission === "需授权" ? (
               <button aria-busy={requestingPermission === "screen-recording"} aria-label="申请并在 macOS 系统设置中管理屏幕录制权限" className="settings-action settings-secondary-button activity-secondary-button" disabled={requestingPermission !== undefined} onClick={openScreenRecordingSettings} type="button">
                 <Icon name="external" size={14} />
@@ -209,7 +209,7 @@ function SettingsActivityForm({ activity, onChange, onRefreshRuntime, onRefreshP
             ) : null}
           </div>
           <div className="activity-permission-row">
-            <ActivityPermission detail="隐私与安全性 → 辅助功能" label="辅助功能" status={accessibilityPermission} />
+            <ActivityPermission detail="用于统计按键和点击。" label="辅助功能" status={accessibilityPermission} />
             {accessibilityPermission === "需授权" ? (
               <button aria-busy={requestingPermission === "accessibility"} aria-label="申请并在 macOS 系统设置中管理辅助功能权限" className="settings-action settings-secondary-button activity-secondary-button" disabled={requestingPermission !== undefined} onClick={openAccessibilitySettings} type="button">
                 <Icon name="external" size={14} />
@@ -217,8 +217,9 @@ function SettingsActivityForm({ activity, onChange, onRefreshRuntime, onRefreshP
               </button>
             ) : null}
           </div>
+          {activity.browserPollIntervalMs > 0 ? <p className="activity-section-description">首次记录浏览器网址时，macOS 可能询问是否允许控制浏览器。拒绝后仍可记录其他活动。</p> : null}
           {permissionError ? <p className="activity-section-description is-error" role="alert">系统权限读取失败：{permissionError}</p> : null}
-          {permissions?.screenRecording !== "granted" && permissions !== undefined && runtime?.collectorAvailable === true
+          {activity.enabled && permissions?.screenRecording !== "granted" && permissions !== undefined && runtime?.collectorAvailable === true
             ? <p className="activity-section-description">输入事件仍可记录，但截图与 OCR 暂不可用。</p>
             : null}
         </div>

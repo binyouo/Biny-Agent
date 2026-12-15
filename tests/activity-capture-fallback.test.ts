@@ -23,7 +23,7 @@ async function testBrowserPollAfterInputMonitorExit(): Promise<void> {
   const inputMonitorPath = path.join(root, "activity-input-monitor");
   await writeFile(inputMonitorPath, `#!${process.execPath}\nimport { createInterface } from 'node:readline';\ncreateInterface({input:process.stdin}).on('line',line=>{const command=JSON.parse(line);if(command.type==='start'){console.log(JSON.stringify({type:'status',status:'running',screenRecordingGranted:true,accessibilityGranted:true}));console.log(JSON.stringify({type:'event',eventType:'scroll',occurredAt:new Date().toISOString(),application:'Arc',bundleId:'company.thebrowser.Browser'}));setTimeout(()=>process.exit(17),20)}if(command.type==='stop')process.exit(0)});\n`, { mode: 0o700 });
   const callbacks = new Map<number, () => void>();
-  const settings = { ...defaultActivitySettings, outputDirectory: path.join(root, "records"), captureDebounceMs: 0 };
+  const settings = { ...defaultActivitySettings, enabled: true, outputDirectory: path.join(root, "records"), captureDebounceMs: 0 };
   const service = new ActivityRecorderService({
     agentDir: root,
     configStore: { load: async () => ({ ...defaultConfig, activity: settings }) } as AgentConfigStore,
@@ -82,7 +82,7 @@ async function testPermissionDenialBlocksCaptureAfterMonitorExit(): Promise<void
   const inputMonitorPath = path.join(root, "activity-input-monitor");
   await writeFile(inputMonitorPath, `#!${process.execPath}\nimport { createInterface } from 'node:readline';\ncreateInterface({input:process.stdin}).on('line',line=>{const command=JSON.parse(line);if(command.type==='start'){console.log(JSON.stringify({type:'status',status:'permission_required',screenRecordingGranted:false,accessibilityGranted:true}));setTimeout(()=>process.exit(17),20)}if(command.type==='stop')process.exit(0)});\n`, { mode: 0o700 });
   const callbacks = new Map<number, () => void>();
-  const settings = { ...defaultActivitySettings, outputDirectory: path.join(root, "records") };
+  const settings = { ...defaultActivitySettings, enabled: true, outputDirectory: path.join(root, "records") };
   const service = new ActivityRecorderService({
     agentDir: root,
     configStore: { load: async () => ({ ...defaultConfig, activity: settings }) } as AgentConfigStore,
@@ -121,7 +121,7 @@ async function testCaptureSurvivesInputMonitorExit(): Promise<void> {
   const callbacks = new Map<number, () => void>();
   const activeTimers = new Set<ReturnType<typeof setInterval>>();
   let heartbeatRegistrations = 0;
-  let settings = { ...defaultActivitySettings, outputDirectory: path.join(root, "records"), captureDebounceMs: 0, ocrEveryNFrames: 1 };
+  let settings = { ...defaultActivitySettings, enabled: true, outputDirectory: path.join(root, "records"), captureDebounceMs: 0, ocrEveryNFrames: 1 };
   const service = new ActivityRecorderService({
     agentDir: root,
     configStore: { load: async () => ({ ...defaultConfig, activity: settings }) } as AgentConfigStore,
@@ -191,7 +191,7 @@ async function testMissingOcrBinaryKeepsCadence(): Promise<void> {
   const inputMonitorPath = path.join(root, "activity-input-monitor");
   await writeFile(inputMonitorPath, `#!${process.execPath}\nimport { createInterface } from 'node:readline';\ncreateInterface({input:process.stdin}).on('line',line=>{const command=JSON.parse(line);if(command.type==='stop')process.exit(0);if(command.type==='start')console.log(JSON.stringify({type:'status',status:'running',screenRecordingGranted:true,accessibilityGranted:true}));});\n`, {mode:0o700});
   const callbacks = new Map<number, () => void>();
-  const settings = { ...defaultActivitySettings, outputDirectory:path.join(root,"records"), captureDebounceMs:1, ocrEveryNFrames:2 };
+  const settings = { ...defaultActivitySettings, enabled: true, outputDirectory:path.join(root,"records"), captureDebounceMs:1, ocrEveryNFrames:2 };
   const service = new ActivityRecorderService({
     agentDir:root,
     configStore:{load:async()=>({...defaultConfig,activity:settings})} as AgentConfigStore,
@@ -241,7 +241,7 @@ async function testFailedSnapshotDoesNotAdvanceOcrCadence(): Promise<void> {
   await writeFile(inputMonitorPath, `#!${process.execPath}\nimport { createInterface } from 'node:readline';\ncreateInterface({input:process.stdin}).on('line',line=>{const command=JSON.parse(line);if(command.type==='stop')process.exit(0);if(command.type==='start')console.log(JSON.stringify({type:'status',status:'running',screenRecordingGranted:true,accessibilityGranted:true}));});\n`, { mode: 0o700 });
   await writeFile(path.join(root, "activity-ocr"), `#!${process.execPath}\nconsole.log('cadence OCR result');\n`, { mode: 0o700 });
   const callbacks = new Map<number, () => void>();
-  const settings = { ...defaultActivitySettings, outputDirectory: path.join(root, "records"), captureDebounceMs: 3000, ocrEveryNFrames: 2 };
+  const settings = { ...defaultActivitySettings, enabled: true, outputDirectory: path.join(root, "records"), captureDebounceMs: 3000, ocrEveryNFrames: 2 };
   const service = new ActivityRecorderService({
     agentDir: root,
     configStore: { load: async () => ({ ...defaultConfig, activity: settings }) } as AgentConfigStore,
@@ -312,7 +312,7 @@ createInterface({input:process.stdin}).on('line', line => {
   }
 });
 `, { mode: 0o700 });
-  const config = { ...defaultConfig, activity: { ...defaultActivitySettings, outputDirectory: path.join(root, "records") } };
+  const config = { ...defaultConfig, activity: { ...defaultActivitySettings, enabled: true, outputDirectory: path.join(root, "records") } };
   const service = new ActivityRecorderService({ agentDir: root, configStore: { load: async () => config } as AgentConfigStore, inputMonitorPath });
   const externalStore = new ActivityStore();
   let database: DatabaseSync | undefined;
@@ -375,7 +375,7 @@ import {writeFileSync,existsSync} from 'node:fs';
 writeFileSync(${JSON.stringify(path.join(root,'ocr-started'))}, 'ready');
 const timer=setInterval(()=>{if(existsSync(${JSON.stringify(path.join(root,'ocr-release'))})) {clearInterval(timer);console.log('independent OCR evidence');}},10);
 `, {mode:0o700});
-  const config = { ...defaultConfig, activity: { ...defaultActivitySettings, outputDirectory: path.join(root, "records"), ocrEveryNFrames: 1 } };
+  const config = { ...defaultConfig, activity: { ...defaultActivitySettings, enabled: true, outputDirectory: path.join(root, "records"), ocrEveryNFrames: 1 } };
   const service = new ActivityRecorderService({ agentDir: root,
     configStore: { load: async () => config } as AgentConfigStore, inputMonitorPath: input,
     captureDesktopScreen: async () => { throw new Error("native should succeed"); },
@@ -417,7 +417,7 @@ createInterface({input: process.stdin}).on('line', line => {
  }
 });
 `, {mode: 0o700});
-  const config = { ...defaultConfig, activity: { ...defaultActivitySettings, outputDirectory: path.join(root, "records") } };
+  const config = { ...defaultConfig, activity: { ...defaultActivitySettings, enabled: true, outputDirectory: path.join(root, "records") } };
   const service = new ActivityRecorderService({ agentDir: root,
     configStore: { load: async () => config } as AgentConfigStore, inputMonitorPath: input });
   let db: DatabaseSync | undefined;
@@ -460,7 +460,7 @@ async function waitFor(predicate: () => Promise<boolean>): Promise<void> {
 import {createInterface} from 'node:readline';
 createInterface({input:process.stdin}).on('line',line=>{const c=JSON.parse(line);if(c.type==='stop')process.exit(0);if(c.type==='start')for(let i=0;i<45;i++)console.log(JSON.stringify({type:'event',eventType:'keypress',occurredAt:new Date().toISOString(),application:'Editor',inputEventCount:1}));});
 `,{mode:0o700});
- const config={...defaultConfig,activity:{...defaultActivitySettings,outputDirectory:path.join(root,'records')}};
+ const config={...defaultConfig,activity:{...defaultActivitySettings,enabled:true,outputDirectory:path.join(root,'records')}};
  const service=new ActivityRecorderService({agentDir:root,configStore:{load:async()=>config} as AgentConfigStore,inputMonitorPath:input});
  let db:DatabaseSync|undefined;
  try {await service.initialize();db=new DatabaseSync(path.join(root,'agent.sqlite'));

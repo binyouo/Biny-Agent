@@ -251,7 +251,7 @@ export function createComputerUseMcpServer(driver: NativeProcessDriver, policy: 
     "grant",
     {
       title: "Request permissions",
-      description: "Poke macOS to raise its Accessibility prompt for the helper. Only call this when permissions reports Accessibility missing — it puts a dialog on the user's screen.",
+      description: "Show the macOS Accessibility prompt for Biny Computer Use only when Accessibility is missing and the user explicitly asks to start authorization. Do not retry after denial.",
       inputSchema: {}
     },
     async () => {

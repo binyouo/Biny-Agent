@@ -189,7 +189,7 @@ done
     ...defaultConfig,
     providers: {},
     models: {},
-    activity: { ...defaultActivitySettings, outputDirectory: root }
+    activity: { ...defaultActivitySettings, enabled: true, outputDirectory: root }
   };
   const configStore = { load: async () => config } as AgentConfigStore;
   const timers = new FakeTimers();
@@ -273,7 +273,7 @@ async function testSettingsFenceLateBackgroundEmbedding(): Promise<void> {
   for (const action of ["pause", "sensitive-apps", "clear"] as const) {
     const root = await mkdtemp(path.join(os.tmpdir(), "biny-activity-settings-fence-"));
     const store = new ActivityStore();
-    let config = { ...defaultConfig, activity: { ...defaultActivitySettings, outputDirectory: root } };
+    let config = { ...defaultConfig, activity: { ...defaultActivitySettings, enabled: true, outputDirectory: root } };
     const timers = new FakeTimers();
     let release: (() => void) | undefined;
     let activeSignal: AbortSignal | undefined;

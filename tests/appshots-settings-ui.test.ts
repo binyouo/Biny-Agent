@@ -31,6 +31,13 @@ async function fixture(t: TestContext, overrides: Partial<AppshotsApi> = {}) {
   return { dom };
 }
 
+for (const error of ["appshot_tap_unavailable", "screen_recording_not_granted"]) {
+  test(`Appshots identifies the separately signed helper for ${error}`, async t => {
+    const { dom } = await fixture(t, { prewarm: async () => ({ ...initial, active: false, error }) });
+    assert.match(dom.window.document.querySelector('[role="alert"]')?.textContent ?? "", /Biny Computer Use/u);
+  });
+}
+
 test("the shortcut select is labelled by its visible row title without a duplicated in-field label", async t => {
   const { dom } = await fixture(t);
   const select = dom.window.document.querySelector("select")!;

@@ -7,8 +7,8 @@ import { SettingsSegmentedControl } from "./SettingsSegmentedControl.js";
 declare global { interface Window { binyAppshots: AppshotsApi } }
 
 function appshotError(error: string): string {
-  if (/appshot_tap_unavailable|accessibility_not_granted|ax_not_granted/.test(error)) return "辅助功能权限尚未就绪——双击修饰键由系统的全局事件监听分发，没有这项权限热键不会被触发。请点「授权辅助功能」后重试。";
-  if (/screen_recording|sc_not_granted/.test(error)) return "屏幕录制尚未授权——没有它拿不到窗口画面。请在系统设置里允许 Biny 录制屏幕，然后回到这里重试。";
+  if (/appshot_tap_unavailable|accessibility_not_granted|ax_not_granted/.test(error)) return "请点「打开辅助功能设置」，为「Biny Computer Use」开启辅助功能后重试快捷键。";
+  if (/screen_recording|sc_not_granted/.test(error)) return "请在「屏幕录制设置」中为「Biny Computer Use」开启屏幕录制，然后重试截图。";
   if (/excluded|application_excluded/.test(error)) return "当前应用在排除名单里（截图与窗口上下文都不会被采集）。请切到别的应用后重试。";
   if (/frontmost_changed/.test(error)) return "截图期间目标应用发生了变化——请先切到你要截的窗口，再触发一次。";
   if (/frontmost_unavailable|no_window/.test(error)) return "当前没有可捕获的应用窗口。请先切到目标应用。";

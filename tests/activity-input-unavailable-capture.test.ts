@@ -18,6 +18,7 @@ let holdFrontmost: (() => Promise<string | undefined>) | undefined;
 let holdDesktop: (() => Promise<void>) | undefined;
 const settings = {
   ...defaultActivitySettings,
+  enabled: true,
   outputDirectory: path.join(root, "records"),
   captureDebounceMs: 0,
   ocrEnabled: false,

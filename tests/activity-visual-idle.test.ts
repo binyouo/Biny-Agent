@@ -11,7 +11,7 @@ const root = await mkdtemp(path.join(os.tmpdir(), "biny-activity-visual-idle-"))
 const callbacks = new Map<number, () => void>();
 let now = Date.now() + 60_000_000;
 let desktopReads = 0;
-const settings = { ...defaultActivitySettings, outputDirectory: path.join(root, "records"), ocrEnabled: false, browserPollIntervalMs: 0 };
+const settings = { ...defaultActivitySettings, enabled: true, outputDirectory: path.join(root, "records"), ocrEnabled: false, browserPollIntervalMs: 0 };
 const service = new ActivityRecorderService({
   agentDir: root,
   inputMonitorPath: undefined,

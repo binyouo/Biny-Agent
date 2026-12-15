@@ -12,7 +12,7 @@ const root = await mkdtemp(path.join(os.tmpdir(), "biny-activity-lock-status-"))
 const inputMonitorPath = path.join(root, "activity-input-monitor");
 await writeFile(inputMonitorPath, `#!${process.execPath}\nimport { createInterface } from 'node:readline';\ncreateInterface({input:process.stdin}).on('line', line => { const command = JSON.parse(line); if (command.type === 'start') { console.log(JSON.stringify({type:'status',status:'running',screenRecordingGranted:true,accessibilityGranted:true,screenLocked:false,currentApplication:'First'})); setTimeout(() => console.log(JSON.stringify({type:'status',status:'running',screenRecordingGranted:true,accessibilityGranted:true,screenLocked:false,currentApplication:'Late'})), 60); } if (command.type === 'stop') process.exit(0); });\n`, {mode: 0o700});
 const callbacks = new Map<number, () => void>();
-const settings = {...defaultActivitySettings, outputDirectory: path.join(root, "records"), captureDebounceMs: 0};
+const settings = {...defaultActivitySettings, enabled: true, outputDirectory: path.join(root, "records"), captureDebounceMs: 0};
 const service = new ActivityRecorderService({
   agentDir: root,
   inputMonitorPath,
