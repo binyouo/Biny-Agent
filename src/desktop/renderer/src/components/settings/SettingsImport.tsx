@@ -4,6 +4,7 @@ import type { DesktopProject } from "../../../../protocol.js";
 import { Icon } from "../Icon.js";
 import { SettingsSwitch } from "./SettingsSwitch.js";
 import { SettingsDetailLayer } from "./SettingsDetailLayer.js";
+import { NativeSelect } from "../NativeSelect.js";
 
 const categoryLabels = { settings: "模型设置", mcp: "MCP 服务器", sessions: "会话" };
 const resultLabels = { imported: "已导入", skipped: "已跳过", failed: "失败", unknown: "结果待确认" };
@@ -93,7 +94,7 @@ export function SettingsImport({ projectId, projects: allProjects, hidden = fals
       <section role="dialog" aria-modal="true" aria-labelledby="import-preview-title" className="model-dialog import-preview-dialog" aria-busy={busy}>
         <header><h3 id="import-preview-title">从 {preview.label} 导入</h3><button type="button" aria-label="关闭导入选择" disabled={busy} onClick={() => setPreview(undefined)}><Icon name="close" size={16} /></button></header>
         <div className="import-preview-body">
-        <label className="import-target">导入到项目<select className="settings-field" data-settings-detail-autofocus value={target} disabled={busy || disabled} onChange={event => setTarget(event.target.value)}><option value="">选择项目</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</select></label>
+        <label className="import-target">导入到项目<NativeSelect className="settings-field" data-settings-detail-autofocus value={target} disabled={busy || disabled} onChange={event => setTarget(event.target.value)}><option value="">选择项目</option>{projects.map(project => <option key={project.id} value={project.id}>{project.name}</option>)}</NativeSelect></label>
         <p>会话保存到所选项目；模型设置和 MCP 配置保存为全局配置。同名配置会跳过，MCP 导入后默认关闭。</p>
         {preview.warnings.map((warning, index) => <p className="import-warning" key={index}>{warning}</p>)}
         <div className="import-preview-items">{preview.items.length ? preview.items.map(item => <label key={item.id} className="import-preview-item">

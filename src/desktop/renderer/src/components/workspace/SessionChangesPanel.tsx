@@ -152,7 +152,7 @@ function ChangeDetails({ change, onPreviewFile }: { change: SessionFileChange; o
       <div className="biny-session-change-detail-header">
         <span>{change.changeCount > 1 ? `${change.changeCount} 次操作记录` : "操作记录"}</span>
         {change.operation !== "delete" ? <button onClick={() => onPreviewFile(change.path)} type="button">
-          <Icon name="eye" size={13} />
+          <Icon name="eye" size={14} />
           预览文件
         </button> : null}
       </div>

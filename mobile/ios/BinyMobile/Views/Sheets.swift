@@ -7,19 +7,39 @@ struct RunningSheet: View {
     @State private var error: String?
 
     private var items: [RunningTask]? { app.runningTasks }
+    /// 个人助手的后台运行和例行任务：进行中的在前，另列最近结束的三条。
+    private var personalActive: [PersonalOverview.Run] { app.personalOverview?.runs.filter(\.active) ?? [] }
+    private var personalRecent: [PersonalOverview.Run] { Array((app.personalOverview?.runs.filter { !$0.active } ?? []).prefix(3)) }
+    /// 后台运行在隐藏会话里，运行中列表也会列出它们；已经在上面按运行显示的不再重复。
+    private var visibleItems: [RunningTask]? {
+        let hidden = Set(personalActive.compactMap(\.sessionId))
+        return items?.filter { !hidden.contains($0.sessionId) }
+    }
 
     var body: some View {
         NavigationStack {
             Group {
-                if let items, !items.isEmpty {
-                    List(items) { item in
-                        Button {
-                            dismiss()
-                            app.path.append(.chat(item.route))
-                        } label: {
-                            SessionRow(title: item.title, subtitle: "\(item.projectName) · \(item.status)")
+                if let items = visibleItems, !items.isEmpty || !personalActive.isEmpty {
+                    List {
+                        if !personalActive.isEmpty {
+                            Section("后台运行") { ForEach(personalActive) { PersonalRunRow(run: $0) } }
                         }
-                        .foregroundStyle(Palette.text)
+                        if !items.isEmpty {
+                            Section(personalActive.isEmpty ? "" : "对话") {
+                                ForEach(items) { item in
+                                    Button {
+                                        dismiss()
+                                        app.path.append(.chat(item.route))
+                                    } label: {
+                                        SessionRow(title: item.title, subtitle: "\(item.projectName) · \(item.status)")
+                                    }
+                                    .foregroundStyle(Palette.text)
+                                }
+                            }
+                        }
+                        if !personalRecent.isEmpty {
+                            Section("最近") { ForEach(personalRecent) { PersonalRunRow(run: $0) } }
+                        }
                     }
                     .listStyle(.plain)
                 } else if let error {
@@ -27,8 +47,15 @@ struct RunningSheet: View {
                 } else if items == nil {
                     ProgressView()
                 } else {
-                    ContentUnavailableView("没有在运行的任务", systemImage: "checkmark.circle",
-                                           description: Text("例行任务和你交给 Biny 的工作，运行时会显示在这里。"))
+                    List {
+                        ContentUnavailableView("没有在运行的任务", systemImage: "checkmark.circle",
+                                               description: Text("例行任务和你交给 Biny 的工作，运行时会显示在这里。"))
+                            .listRowSeparator(.hidden)
+                        if !personalRecent.isEmpty {
+                            Section("最近") { ForEach(personalRecent) { PersonalRunRow(run: $0) } }
+                        }
+                    }
+                    .listStyle(.plain)
                 }
             }
             .navigationTitle("运行中的任务")
@@ -39,6 +66,7 @@ struct RunningSheet: View {
         .task(id: app.connectionGeneration) {
             guard app.phase == .connected else { return }
             do { try await app.refreshRunning(); error = nil } catch { self.error = error.localizedDescription }
+            try? await app.refreshPersonal()
         }
     }
 }
@@ -175,6 +203,7 @@ struct SettingsSheet: View {
                         Text("忘记后需要重新扫码配对；电脑上已经提交的任务不会停止。")
                     }
                 }
+                if app.hostPersonalPages { PersonalSettingsSection() }
                 VoiceSettingsSection()
             }
             .navigationTitle("设置")
@@ -199,6 +228,82 @@ struct SettingsSheet: View {
         case .disconnected: return "未连接"
         case .idle: return "未连接"
         }
+    }
+}
+
+/// 设置里的「个人助手」：安静时段、回执表情和主动偏好。改动立即写回电脑。
+private struct PersonalSettingsSection: View {
+    @Environment(AppModel.self) private var app
+    @State private var preferences: [PersonalPreference]?
+    @State private var draft = ""
+    @State private var error: String?
+    private static let receipts = ["👀", "👍", "💪"]
+
+    var body: some View {
+        Section {
+            Toggle("安静时段", isOn: Binding(get: { app.personalNotices?.quietHours != nil },
+                                          set: { on in update(quietHours: .some(on ? PersonalQuietHours(start: "22:00", end: "08:00") : nil)) }))
+            if let quiet = app.personalNotices?.quietHours {
+                DatePicker("从", selection: clock(quiet.start) { update(quietHours: .some(PersonalQuietHours(start: $0, end: quiet.end))) }, displayedComponents: .hourAndMinute)
+                DatePicker("到", selection: clock(quiet.end) { update(quietHours: .some(PersonalQuietHours(start: quiet.start, end: $0))) }, displayedComponents: .hourAndMinute)
+            }
+            Picker("回执表情", selection: Binding(get: { app.personalNotices?.receiptEmoji ?? "" },
+                                               set: { value in update(receiptEmoji: .some(value.isEmpty ? nil : value)) })) {
+                ForEach(Self.receipts, id: \.self) { Text($0).tag($0) }
+                Text("不加").tag("")
+            }
+        } header: {
+            Text("个人助手")
+        } footer: {
+            Text("安静时段里后台结果照常记下，手机和电脑都不弹通知。回执表情是 Biny 开始动手做你交代的事时挂在你消息上的那个。")
+        }
+        Section {
+            ForEach(preferences ?? []) { item in
+                Text(item.text)
+                    .swipeActions { Button("删除", role: .destructive) { change { try await app.personalPreferences(remove: item.id) } } }
+            }
+            HStack {
+                TextField("添加偏好", text: $draft).submitLabel(.done).onSubmit(add)
+                if !draft.trimmingCharacters(in: .whitespaces).isEmpty { Button("添加", action: add) }
+            }
+            if let error { Text(error).font(.footnote).foregroundStyle(Palette.red) }
+        } header: {
+            Text("主动偏好")
+        } footer: {
+            Text("在对话里说「以后别提醒我…」也会记到这里。")
+        }
+        .task(id: app.connectionGeneration) { change { try await app.personalPreferences() } }
+    }
+
+    private func add() {
+        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return }
+        draft = ""
+        change { try await app.personalPreferences(add: text) }
+    }
+
+    private func change(_ work: @escaping () async throws -> [PersonalPreference]) {
+        Task {
+            do { preferences = try await work(); error = nil } catch { self.error = error.localizedDescription }
+        }
+    }
+
+    private func update(quietHours: PersonalQuietHours?? = nil, receiptEmoji: String?? = nil) {
+        Task {
+            do { try await app.updatePersonalNotices(quietHours: quietHours, receiptEmoji: receiptEmoji); error = nil }
+            catch { self.error = error.localizedDescription }
+        }
+    }
+
+    /// 「22:00」这样的时钟与 DatePicker 的日期互转；只取时和分。
+    private func clock(_ value: String, set: @escaping (String) -> Void) -> Binding<Date> {
+        Binding(get: {
+            let parts = value.split(separator: ":").compactMap { Int($0) }
+            return Calendar.current.date(bySettingHour: parts.first ?? 0, minute: parts.last ?? 0, second: 0, of: .now) ?? .now
+        }, set: { date in
+            let parts = Calendar.current.dateComponents([.hour, .minute], from: date)
+            set(String(format: "%02d:%02d", parts.hour ?? 0, parts.minute ?? 0))
+        })
     }
 }
 

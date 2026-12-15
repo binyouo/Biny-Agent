@@ -7,7 +7,7 @@ import { generateText } from "ai";
 import type { LanguageModelV4CallOptions } from "@ai-sdk/provider";
 import { planStatus } from "../../../extensions/plan.js";
 import { TodoStore } from "../../../session/todoStore.js";
-import type { AgentCapabilitySelection } from "../../../agent/capabilitySelection.js";
+import type { AgentCapabilitySelection, SessionToolSelection } from "../../../agent/capabilitySelection.js";
 import type {
   MemoryArchiveEntriesResult,
   MemoryEntriesResult,
@@ -91,7 +91,10 @@ import {
   resolveChatPersonalization,
   type AgentPersonalizationState
 } from "../../../personalization/index.js";
-import { activeRun, isTerminalRunEvent, pendingPermission, runtimeIsBusy, type AgentHostEvent, type AgentRuntimeUpdate, type InteractiveRuntimeSnapshot } from "../../../runtime/agentEvents.js";
+import {
+  activeRun, isTerminalRunEvent, pendingPermission, runtimeIsBusy, type AgentHostEvent, type AgentRuntimeUpdate, type InteractiveRuntimeSnapshot, type PendingPermissionSnapshot
+} from "../../../runtime/agentEvents.js";
+import type { MessageReaction } from "../../../session/reactions.js";
 import { DurableTaskRunStore } from "../../../runtime/TaskRunStore.js";
 import { splitAttachmentReferences } from "../../attachmentReferences.js";
 import type {
@@ -673,8 +676,7 @@ export class DesktopAgentManager {
   }
 
   async renameProject(projectId: string, name: string): Promise<DesktopProject> {
-    await this.state.setProjectName(projectId, name);
-    return this.projects.requireProject(projectId);
+    return await this.projects.renameProject(projectId, name);
   }
 
   async removeProject(projectId: string): Promise<void> {
@@ -689,7 +691,7 @@ export class DesktopAgentManager {
     const project = this.projects.requireProject(projectId);
     if (this.draftSessionIds.get(projectId) !== sessionId) this.draftSessionIds.delete(projectId);
     const snapshots = this.runtimeSnapshots(projectId);
-    const document = await this.projects.openSession(project, sessionId, snapshots, this.projectEvents(projectId));
+    const document = await this.projects.openSession(project, sessionId, snapshots, this.projectEvents(projectId), true);
     const runtimeSnapshot = this.runtimeSnapshots(projectId).find((snapshot) => snapshot.info.sessionId === sessionId);
     const runtimeError = this.runtimeErrors.get(projectId);
     const writerConflict = this.writerConflicts.get(`${projectId}\0${sessionId}`);
@@ -756,6 +758,12 @@ export class DesktopAgentManager {
     const revision = await this.resolvePendingSessionRead(projectId, sessionId, expectedRevision);
     const record = await this.projects.updateSessionMetadata(this.projects.requireProject(projectId), sessionId, { fastMode }, revision);
     return sessionMetadataReceipt(projectId, record, { fastMode: record.fastMode });
+  }
+
+  /** 工具选择是偏好而非并发编辑的内容，后写覆盖先写，不带修订号校验。 */
+  async setSessionToolSelection(projectId: string, sessionId: string, toolSelection: SessionToolSelection): Promise<DesktopSessionMetadataReceipt> {
+    const record = await this.projects.updateSessionMetadata(this.projects.requireProject(projectId), sessionId, { toolSelection });
+    return sessionMetadataReceipt(projectId, record, { toolSelection: record.toolSelection });
   }
 
   async markSessionRead(projectId: string, sessionId: string, expectedRevision?: string): Promise<DesktopSessionMetadataReceipt> {
@@ -928,7 +936,7 @@ export class DesktopAgentManager {
   async editPrompt(
     projectId: string,
     sessionId: string,
-    userMessageIndex: number,
+    userMessageIndex: number | string,
     input: string,
     attachments: DesktopAttachment[],
     idempotencyKey?: string
@@ -993,7 +1001,7 @@ export class DesktopAgentManager {
   private async editPromptOnce(
     projectId: string,
     sessionId: string,
-    userMessageIndex: number,
+    userMessageIndex: number | string,
     input: string,
     attachments: DesktopAttachment[]
   ): Promise<DesktopRunReceipt> {
@@ -2421,6 +2429,29 @@ export class DesktopAgentManager {
     }));
     items.sort((a, b) => a.projectName.localeCompare(b.projectName) || a.name.localeCompare(b.name));
     return { items, failures };
+  }
+
+  /** 个人助手页面用：一个项目的定时任务和触发记录，不为查看启动 Host。 */
+  async projectAutomations(projectId: string): Promise<{ automations: unknown; fires: unknown }> {
+    return await this.readAutomations(projectId);
+  }
+
+  /** 这个项目常驻 Host 里各会话等你确认的请求；Host 没在跑时为空。 */
+  pendingPermissions(projectId: string): PendingPermissionSnapshot[] {
+    const managed = this.residentRuntime(projectId);
+    if (managed === undefined || managed.runtime.isRetired) return [];
+    return managed.runtime.runtimeSnapshots().flatMap(({ snapshot }) => pendingPermission(snapshot) ?? []);
+  }
+
+  async personalRunStop(projectId: string, runId: string): Promise<unknown> {
+    const { runtime } = await this.ensureRuntime(projectId);
+    return await unwrapHostOperationResult(runtime.personalRunStop(runId));
+  }
+
+  /** 你给一条消息加或删表情；规则见 session/reactions.ts。 */
+  async messageReact(projectId: string, sessionId: string, messageId: string, emoji: string, remove: boolean): Promise<MessageReaction[]> {
+    const { runtime } = await this.ensureRuntime(projectId);
+    return await unwrapHostOperationResult(runtime.messageReact(sessionId, messageId, emoji, { by: "user", remove })) as MessageReaction[];
   }
 
   private async readAutomations(projectId: string): Promise<{ automations: unknown; fires: unknown }> {

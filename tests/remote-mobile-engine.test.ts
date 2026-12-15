@@ -38,6 +38,12 @@ test("the iOS protocol engine connects, relays requests and pushes, and reports 
   assert.deepEqual(reply("r1"), { type: "reply", id: "r1", ok: true, result: { items: [{ id: "p1", name: "Demo", path: "/work/demo" }] } });
   assert.deepEqual(reply("r2"), { type: "reply", id: "r2", ok: false, error: "Unknown project." });
 
+  emit({ t: "personal.changed" });
+  const notice = { projectId: "p1", sessionId: "main", runId: "notice-1" };
+  emit({ t: "personal.notice", ...notice });
+  await until(() => events.some(event => event.type === "personal.notice"), "personal notice");
+  assert.ok(events.some(event => event.type === "personal.changed"));
+  assert.deepEqual(events.find(event => event.type === "personal.notice"), { type: "personal.notice", ...notice });
   emit({ t: "update", view: { sessionId: "s1", model: "m", state: { kind: "idle" } }, event: "run.completed" });
   emit({ t: "turn", sessionId: "s1", turn: { id: "t1", user: "hi", assistant: "hello" } });
   await until(() => events.some(event => event.type === "turn"), "turn push");
@@ -74,8 +80,9 @@ test("a connect replaced by a newer one is always answered and marked, and probe
     request: async () => ({}),
     onUpdate: () => () => undefined,
     onTurn: () => () => undefined,
+    onReactions: () => () => undefined,
     onScreen: () => () => undefined,
-    onRunning: () => () => undefined
+    onPersonalChanged: () => () => undefined, onRunning: () => () => undefined
   });
 
   engine.handle({ id: "p0", type: "probe" });
@@ -118,8 +125,9 @@ test("requests can carry their own id and a request left without a reply is repo
     },
     onUpdate: () => () => undefined,
     onTurn: () => () => undefined,
+    onReactions: () => () => undefined,
     onScreen: () => () => undefined,
-    onRunning: () => () => undefined
+    onPersonalChanged: () => () => undefined, onRunning: () => () => undefined
   };
   const engine = createRemoteEngine(event => events.push(JSON.parse(JSON.stringify(event)) as EngineEvent), async () => connection);
   const reply = (id: string) => events.find(event => event.type === "reply" && event.id === id);
@@ -154,7 +162,7 @@ test("over the relay the engine fetches the computer's LAN addresses and moves t
   const fake = (route: "relay" | "direct", extra: Partial<RemoteHostConnection> = {}): RemoteHostConnection => ({
     closed: new Promise(() => undefined), close: () => { if (route === "relay") relayClosed++; }, probe: async () => true, route, idle: () => route === "direct" || relayIdle,
     request: async <T>(input: { method: string }) => (input.method === "lan" ? { port: 23019, hosts: ["studio.local", "192.168.1.20"] } : {}) as T,
-    onUpdate: () => () => undefined, onTurn: () => () => undefined, onScreen: () => () => undefined, onRunning: () => () => undefined, lan: true, ...extra
+    onUpdate: () => () => undefined, onTurn: () => () => undefined, onReactions: () => () => undefined, onScreen: () => () => undefined, onPersonalChanged: () => () => undefined, onRunning: () => () => undefined, lan: true, ...extra
   });
   const engine = createRemoteEngine(event => events.push(JSON.parse(JSON.stringify(event)) as EngineEvent), async (_pairing, options) => {
     dials.push(options?.direct?.host);
@@ -184,7 +192,7 @@ test("direct dialing waits for a network that may share the computer's LAN and s
   const lan = { port: 23019, hosts: ["192.168.1.20"] };
   const relay: RemoteHostConnection = {
     closed: new Promise(() => undefined), close: () => undefined, probe: async () => true, route: "relay", idle: () => true, request: async <T>() => ({}) as T,
-    onUpdate: () => () => undefined, onTurn: () => () => undefined, onScreen: () => () => undefined, onRunning: () => () => undefined
+    onUpdate: () => () => undefined, onTurn: () => () => undefined, onReactions: () => () => undefined, onScreen: () => () => undefined, onPersonalChanged: () => () => undefined, onRunning: () => () => undefined
   };
   const events: EngineEvent[] = [];
   const engine = createRemoteEngine(event => events.push(event), async (_pairing, options) => {

@@ -122,6 +122,9 @@ export function operationLane(operation: string, payload: Record<string, unknown
     || operation === "session.goal.clear"
   ) return "run";
   if (operation === "task.continue" || operation === "task.start" || operation === "task.run" || operation === "task.retry" || operation === "task.approve") return "admission";
+  if (operation === "personal.run.start") return "admission";
+  if (operation === "personal.run.list") return "query";
+  if (operation === "personal.run.message" || operation === "personal.run.stop" || operation === "message.react") return "control";
   if (operation === "diary.refresh" || operation === "reflection.run" || operation === "heartbeat.run") return "admission";
   if (
     operation === "snapshot"

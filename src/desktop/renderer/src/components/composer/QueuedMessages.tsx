@@ -63,7 +63,7 @@ export function QueuedMessages({ messages, running, lastQueuedRef, onReturnToDra
   return (
     <section aria-label={`${String(messages.length)} 条待发送消息`} className="biny-queued-messages">
       <header className="biny-queued-messages-header">
-        <span><Icon name="timer" size={17} />{messages.length} 条待发送消息{running ? null : <small className="biny-queued-messages-held" title="发送新消息时会先发出这些消息">任务已暂停</small>}</span>
+        <span><Icon name="timer" size={16} />{messages.length} 条待发送消息{running ? null : <small className="biny-queued-messages-held" title="发送新消息时会先发出这些消息">任务已暂停</small>}</span>
         <button
           aria-label={sendLabel}
           className="biny-queued-send-now"
@@ -72,7 +72,7 @@ export function QueuedMessages({ messages, running, lastQueuedRef, onReturnToDra
           title={sendLabel}
           type="button"
         >
-          <Icon name="arrow-up" size={17} /><span>{running ? "停止并发送" : "发送"}</span>
+          <Icon name="arrow-up" size={16} /><span>{running ? "停止并发送" : "发送"}</span>
         </button>
       </header>
       <div className="biny-queued-message-list">

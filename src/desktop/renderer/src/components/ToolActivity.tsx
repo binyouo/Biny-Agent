@@ -132,7 +132,7 @@ function PermissionCard({
   if (permission.resolved) {
     return (
       <div className={`permission-card is-resolved${permission.approved ? " is-approved" : " is-denied"}`}>
-        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={permission.approved ? "M20 6 9 17 4 12" : "M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11"} />{!permission.approved ? <path d="M12 8v4m0 4h.01" /> : null}</svg>
+        <Icon name={permission.approved ? "check" : "shield-alert"} />
         <span>{resolvedPermissionLabel(permission.action, permission.approved === true)}</span>
         {permission.message ? <span className="permission-resolved-reason">· {permission.message}</span> : null}
       </div>
@@ -140,7 +140,7 @@ function PermissionCard({
   }
   return (
     <section className={`permission-card${["high", "critical"].includes(request.riskLevel) ? " is-critical" : ""}`} aria-label="工具授权" aria-busy={disabled}>
-      <span className="permission-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M12 22s8-4 8-11V5l-8-3-8 3v6c0 7 8 11 8 11" /><path d="M12 8v4m0 4h.01" /></svg></span>
+      <span className="permission-icon" aria-hidden="true"><Icon name="shield-alert" /></span>
       <div className="permission-body">
         <span className="permission-strip-title">需要你的确认</span>
         <h4 className="permission-headline">{title}</h4>
@@ -305,7 +305,7 @@ function WebSearchLog({ view, tool, onOpenExternal }: { view: WebSearchView; too
                   </span>
                   {result.snippet ? <span className="web-search-result-snippet">{result.snippet}</span> : null}
                 </span>
-                <span className="web-search-result-open"><Icon name="external" size={13} /></span>
+                <span className="web-search-result-open"><Icon name="external" size={14} /></span>
               </button>
             </li>
           ))}

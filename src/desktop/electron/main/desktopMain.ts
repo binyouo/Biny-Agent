@@ -50,6 +50,8 @@ import { QuickChatContextService } from "./QuickChatContextService.js";
 import { DesktopRemoteClientService } from "./DesktopRemoteClientService.js";
 import { DesktopRemoteStore } from "./DesktopRemoteStore.js";
 import { DesktopPersonalService, personalAssistantTitle } from "./DesktopPersonalService.js";
+import { DesktopPersonalOverview } from "./DesktopPersonalOverview.js";
+import { isPersonalQuietTime } from "../../../runtime/personalPolicy.js";
 import { renderRemoteThumbnail } from "./remoteThumbnails.js";
 import { electronSafeStorageCipher } from "./DesktopSafeStorageCredentialStore.js";
 import { findRemotePairingArgument, openRemoteClientWindow } from "./remoteClientWindow.js";
@@ -120,6 +122,27 @@ async function startDesktopApplication(): Promise<void> {
     update: async (projectId, automationId, input) => await agents.runtimeMutation(projectId, "automation.update", { ...input, automationId }),
     pause: async (projectId, automationId) => await agents.runtimeMutation(projectId, "automation.pause", { automationId }),
     resume: async (projectId, automationId) => await agents.runtimeMutation(projectId, "automation.resume", { automationId })
+  });
+  /** 这个项目是个人助手的工作区，而且现在是安静时段。读不到设置时按不安静处理，通知照常发。 */
+  const personalQuiet = async (projectId: string): Promise<boolean> => {
+    try {
+      if (!(await personal.workspaces()).some(workspace => workspace.id === projectId)) return false;
+      return isPersonalQuietTime((await personal.settings()).quietHours);
+    } catch {
+      return false;
+    }
+  };
+  const personalOverview = new DesktopPersonalOverview({
+    workspaces: async () => await personal.workspaces(),
+    pastWorkspaces: () => personal.pastWorkspaces(),
+    checkInProject: () => personal.checkInProject(),
+    project: projectId => projects.requireProject(projectId),
+    automations: async projectId => await agents.projectAutomations(projectId),
+    pendingPermissions: projectId => agents.pendingPermissions(projectId),
+    mutate: async (projectId, operation, payload) => await agents.runtimeMutation(projectId, operation, payload),
+    stopRun: async (projectId, runId) => await agents.personalRunStop(projectId, runId),
+    resolvePermission: async (projectId, requestId, result) => { await agents.resolvePermission(projectId, requestId, result); },
+    setCheckIn: async (enabled, remove) => await personal.setCheckIn(enabled, remove)
   });
   const skills = new DesktopSkillService(state, configStore, net.fetch.bind(net) as unknown as typeof globalThis.fetch);
   let mainWindow: BrowserWindow | undefined;
@@ -219,11 +242,10 @@ async function startDesktopApplication(): Promise<void> {
     }
     if (event && (event.type === "run.completed" || event.type === "run.blocked") && event.notification
       && (!mainWindow || !mainWindow.isFocused() || !mainWindow.isVisible()) && Notification.isSupported()) {
-      new Notification({
-        title: "Biny",
-        body: event.notification,
-        silent: true
-      }).show();
+      const body = event.notification;
+      void personalQuiet(projectId).then((quiet) => {
+        if (!quiet) new Notification({ title: "Biny", body, silent: true }).show();
+      });
     }
   }, async (url) => await shell.openExternal(url), undefined, net.fetch.bind(net) as unknown as typeof globalThis.fetch, browserAutomation, app.getAppPath());
   const mcp = new DesktopMcpService(
@@ -300,7 +322,19 @@ async function startDesktopApplication(): Promise<void> {
       if (result.failures.length > 0) throw new Error(result.failures[0]!.error);
     },
     // 手机端历史图片附件的缩略图。
-    thumbnail: renderRemoteThumbnail
+    thumbnail: renderRemoteThumbnail,
+    // 手机主页的「今日」「例行任务」与桌面同一份汇总和操作。
+    personalPages: {
+      subscribe: listener => personal.subscribe(listener),
+      overview: async () => await personalOverview.overview(),
+      act: async action => await personalOverview.act(action),
+      preferences: async ({ add, remove }) => add !== undefined ? await personalOverview.addPreference(add)
+        : remove !== undefined ? await personalOverview.removePreference(remove) : await personalOverview.preferences(),
+      settings: async (patch) => {
+        const next = patch.quietHours === undefined && patch.receiptEmoji === undefined ? await personal.settings() : await personal.updateSettings(patch);
+        return { quietHours: next.quietHours, receiptEmoji: next.receiptEmoji };
+      }
+    }
   }, () => {
     sendToDesktopWindow(mainWindow, desktopIpc.remoteAccessChanged, undefined);
   }, { saved: remoteStore.host(), save: remoteStore.persistent ? state => remoteStore.saveHost(state) : undefined, lan: {} });
@@ -373,6 +407,7 @@ async function startDesktopApplication(): Promise<void> {
       fontPreference: appearance.snapshot().fontPreference,
       quickChatSettings: state.quickChatSettings(),
       personalWorkspacePath: personal.workspacePath,
+      personalMain: await personal.current().catch(() => undefined),
     };
   };
 
@@ -450,6 +485,7 @@ async function startDesktopApplication(): Promise<void> {
   registerDesktopIpc({
     remoteAccess,
     personal,
+    personalOverview,
     remoteClient,
     remoteHosts,
     preview,

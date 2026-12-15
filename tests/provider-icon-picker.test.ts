@@ -88,8 +88,8 @@ async function typeInto(dom: JSDOM, input: HTMLInputElement, value: string): Pro
 test("图标数据与目录清单一一对应，且每条都能画出 svg", () => {
   const ids = Object.keys(PROVIDER_ICON_DATA).sort();
   const listed = PROVIDER_ICON_LIST.map((entry) => entry.id).sort();
-  assert.equal(ids.length, 257, "图标数据条数");
-  assert.equal(listed.length, 257, "目录清单条数");
+  assert.equal(ids.length, 260, "图标数据条数");
+  assert.equal(listed.length, 260, "目录清单条数");
   assert.deepEqual(ids, listed, "两边 id 集合必须完全一致");
   assert.equal(new Set(listed).size, listed.length, "目录清单不应有重复 id");
   for (const entry of PROVIDER_ICON_LIST) {
@@ -233,6 +233,15 @@ test("图标边界：自带品牌图标的服务商一律用自带的，只有�
   assert.equal(resolveProviderIconId("Zhipu", "custom"), "Zhipu");
   assert.equal(resolveProviderIconId(undefined, "custom"), undefined);
   assert.equal(resolveProviderIconId(undefined, undefined), undefined);
+
+  // 没选过图标的自定义连接按名字认品牌；用户选过的、内置目录自带的都不被名字覆盖。
+  assert.equal(resolveProviderIconId(undefined, "custom", "magpie"), "Magpie");
+  assert.equal(resolveProviderIconId(undefined, undefined, "My Magpie Gateway"), "Magpie");
+  assert.equal(resolveProviderIconId(undefined, undefined, "opencode-go"), "OpenCode");
+  assert.equal(resolveProviderIconId("Apple", "custom", "magpie"), "Apple");
+  assert.equal(resolveProviderIconId(undefined, "deepseek", "magpie"), "DeepSeek");
+  assert.equal(resolveProviderIconId(undefined, "custom", "free"), undefined);
+  assert.ok(PROVIDER_ICON_DATA.Magpie && PROVIDER_ICON_DATA.OpenCode, "名字匹配的图标必须在图标集里");
 });
 
 test("模型家族图标：认不出服务商时按模型 id 识别品牌，认不出就不给", () => {

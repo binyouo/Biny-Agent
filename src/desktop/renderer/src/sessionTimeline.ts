@@ -120,7 +120,16 @@ export interface TimelineModelRequest extends ModelRequestMetrics {
   output?: { messageId?: string; toolCalls: Array<{ id: string; name: string }>; textPreview: string };
 }
 
+/** 后台结论贴回主对话时带的来源：哪次后台运行或例行任务，以及它回应的是你哪句话。 */
+export interface TimelineNotice {
+  kind: "task" | "routine" | "heartbeat" | "message";
+  title: string;
+  replyTo?: { messageId: string; text: string };
+}
+
 export interface TimelineTurn {
+  /** 这一轮是后台贴回来的结论，不是对某条消息的回复。 */
+  notice?: TimelineNotice;
   pendingSteering?: { messageId: string; content: string }[];
   userSteering?: boolean;
   savedMessages?: SavedQueuedMessage[];
@@ -410,6 +419,15 @@ function createHistoricalTimelineFold(initialEvents: SessionEvent[]): { append(e
         }
         if (event.type === "assistant_message") {
           if (event.auditOnly) continue;
+          const notice = timelineNotice(event.metadata);
+          if (notice) {
+            // 后台结论自成一轮：没有用户消息，不能并进上一轮的回复里。
+            anonymousIndex += 1;
+            current = emptyTurn(`history-${String(anonymousIndex)}`, event.time);
+            current.automated = true;
+            current.notice = notice;
+            turns.push(current);
+          }
           const turn = ensureTurn(event.time);
           turn.assistant = event.content || turn.assistant;
           const memoryCount = event.metadata?.memoryInjectedCount;
@@ -624,6 +642,16 @@ function buildVersionedHistoricalTurns(events: SessionEvent[]): TimelineTurn[] {
     if (event.type === "assistant_message") {
       if (event.auditOnly) continue;
       if (!event.content && !event.reasoningContent) continue;
+      const notice = timelineNotice(event.metadata);
+      if (notice) {
+        // 后台结论自成一轮：没有用户消息，不能并进上一轮的回复里。
+        anonymousIndex += 1;
+        current = emptyTurn(`history-${String(anonymousIndex)}`, event.time);
+        current.automated = true;
+        current.notice = notice;
+        turns.push(current);
+        if (event.runtime?.runId) turnsByRunId.set(event.runtime.runId, current);
+      }
       const turn = turnForEvent(event, event.time);
       turn.assistant = event.content || turn.assistant;
       const memoryCount = event.metadata?.memoryInjectedCount;
@@ -1328,7 +1356,13 @@ export function createSessionTimelineProjector(): SessionTimelineProjector {
         processedTail = liveEvents.at(-1);
       }
       const liveTurns = (fold ? fold.snapshot() : []).filter(isVisibleTimelineTurn);
-      published = appendSavedMessageRecovery(mergeLiveRetryTurns(historyTurns, liveTurns.map(attachRequests), activeIds), savedMessages, liveTurns).filter(isVisibleTimelineTurn);
+      const liveWithMetrics = liveTurns.map(attachRequests);
+      // 普通实时回合只追加到已筛选的历史。重试和消息恢复可能修改已有轮次的可见内容。
+      if (!savedMessages.length && !liveTurns.some(turn => turn.retryOfMessageId !== undefined)) {
+        published = historyTurns.concat(liveWithMetrics);
+      } else {
+        published = appendSavedMessageRecovery(mergeLiveRetryTurns(historyTurns, liveWithMetrics, activeIds), savedMessages, liveTurns).filter(isVisibleTimelineTurn);
+      }
       return published;
     }
   };
@@ -1336,6 +1370,19 @@ export function createSessionTimelineProjector(): SessionTimelineProjector {
 
 function latestAssistantContent(turn: TimelineTurn): string | undefined {
   return [...turn.steps].reverse().find((step): step is TimelineAssistantStep => step.kind === "assistant" && !step.summary)?.content;
+}
+
+function timelineNotice(metadata: Record<string, unknown> | undefined): TimelineNotice | undefined {
+  const notice = metadata?.notice;
+  if (typeof notice !== "object" || notice === null) return undefined;
+  const { kind, title, replyTo } = notice as { kind?: unknown; title?: unknown; replyTo?: unknown };
+  if (kind !== "task" && kind !== "routine" && kind !== "heartbeat" && kind !== "message") return undefined;
+  const reply = typeof replyTo === "object" && replyTo !== null ? replyTo as { messageId?: unknown; text?: unknown } : undefined;
+  return {
+    kind,
+    title: typeof title === "string" ? title : "",
+    replyTo: typeof reply?.messageId === "string" && typeof reply.text === "string" ? { messageId: reply.messageId, text: reply.text } : undefined
+  };
 }
 
 function emptyTurn(id: string, timestamp?: string): TimelineTurn {
@@ -1525,6 +1572,22 @@ function historicalToolProjection(tool: string, args: unknown): { display?: Tool
   }
   if (tool === "Glob") return { path: undefined, display: { kind: "file_io", operation: "list", path: "." } };
   return { path: undefined, display: undefined };
+}
+
+/** 分页时首屏至少显示的轮数，以及最多显示的轮数（检查点之后的回合很多时也只先显示这么多）。 */
+const checkpointPageMin = 20;
+const checkpointPageMax = 80;
+
+/**
+ * 个人助手主对话分页显示的第一轮：最近一个检查点（压缩分隔）那一轮，夹在最少和最多轮数之间，再往前多展开 earlier 轮。
+ * 只裁渲染，不裁事件：编辑消息、版本切换按完整历史里的序号定位。
+ */
+export function checkpointPageStart(turns: readonly TimelineTurn[], earlier: number): number {
+  const checkpoint = turns.findLastIndex((turn) => !turn.user && turn.steps.some((step) => step.kind === "reasoning" && step.notice === "compaction"));
+  const latest = Math.max(0, turns.length - checkpointPageMin);
+  const oldest = Math.max(0, turns.length - checkpointPageMax);
+  const start = checkpoint < 0 ? oldest : Math.min(Math.max(checkpoint, oldest), latest);
+  return Math.max(0, start - earlier);
 }
 
 export function listChangedFiles(turn: TimelineTurn): TimelineChangedFile[] {

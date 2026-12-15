@@ -116,7 +116,22 @@ struct SessionTimeline: View {
                 LazyVStack(alignment: .leading, spacing: 18) {
                     if model.hasEarlier { earlierRow }
                     ForEach(model.turns ?? []) { turn in
-                        TurnView(turn: turn, model: model)
+                        TurnView(turn: turn, model: model) { messageId in
+                            following = false
+                            Task {
+                                while !Task.isCancelled {
+                                    if let origin = model.turns?.first(where: { $0.userMessageId == messageId }) {
+                                        withAnimation(.liquid) { proxy.scrollTo(origin.id, anchor: .center) }
+                                        return
+                                    }
+                                    guard model.hasEarlier, !model.loadingEarlier else { break }
+                                    let oldest = model.turns?.first?.id
+                                    await model.loadEarlier()
+                                    if model.turns?.first?.id == oldest { break }
+                                }
+                                model.error = "当前对话里找不到原消息。"
+                            }
+                        }
                             .transition(.messageAppear)
                     }
                     Color.clear.frame(height: 1).id("bottom")

@@ -3,7 +3,10 @@ import type { MaskRecord, MaskRecordSummary, MaskingOverview } from "../privacy/
 import type { MaskSegment } from "../privacy/engine.js";
 import type { ToolOptimizationOverview } from "../session/toolOptimizationOverview.js";
 import type { TaskInspection, TaskInspectionOptions } from "../runtime/TaskCommunication.js";
-import type { PersonalPermissions, PersonalRunSettings } from "../runtime/personalPolicy.js";
+import type { PersonalAction, PersonalPermissions, PersonalQuietHours, PersonalRunSettings } from "../runtime/personalPolicy.js";
+import type { PersonalOverview } from "../runtime/personalOverview.js";
+import type { PersonalPreference } from "../runtime/personalPreferences.js";
+import type { MessageReaction } from "../session/reactions.js";
 import type { ApplicationImportSource, ApplicationImportSnapshot, ApplicationImportPreview, ApplicationImportHistory } from "../imports/types.js";
 
 export interface DesktopApplicationImportsChanged {
@@ -18,7 +21,7 @@ import type { TodoItem } from "../session/todoStore.js";
 import type { AcpConfig } from "../config/schema.js";
 import type { AcpSessionInfo } from "../acp/client.js";
 import type { SessionGoalRecord, SessionGoalStatus } from "../runtime/SessionGoalStore.js";
-import type { AgentCapabilitySelection, CapabilitySelectionMode } from "../agent/capabilitySelection.js";
+import type { AgentCapabilitySelection, CapabilitySelectionMode, SessionToolSelection } from "../agent/capabilitySelection.js";
 import type { ActivitySettings, ActivitySettingsInput, ActivitySettingsPatch } from "../activity/settings.js";
 import type { ActivityRuntimeSnapshot } from "../activity/types.js";
 import type { ActivityPermissionStatus } from "../activity/httpServer.js";
@@ -48,7 +51,7 @@ import type { PermissionMode, PermissionResult } from "../permission/PermissionM
 import type { UserInputResponse } from "../runtime/userInput.js";
 import type { AgentHostEvent, AgentRuntimeUpdate, BackgroundProcessSnapshot, InteractiveRuntimeSnapshot } from "../runtime/agentEvents.js";
 import { slashCommandsForSurface, type SlashCommandDefinition } from "../runtime/commandRegistry.js";
-import type { SessionBranchPoint, SessionIsolation } from "../session/catalog.js";
+import type { SessionBackground, SessionBranchPoint, SessionIsolation } from "../session/catalog.js";
 import type { SessionEvent } from "../session/recorder.js";
 import type { RuntimeRunStatus } from "../runtime/RuntimeAuthority.js";
 import type { LocalReferenceKind, LocalReferenceResult, LocalReferenceSearchScope } from "../session/localReferences.js";
@@ -105,6 +108,7 @@ export const desktopIpc = {
   revealProject: "desktop:project:reveal",
   openProjectTerminal: "desktop:project:terminal",
   startDraft: "desktop:session:draft",
+  readEarlierHistory: "desktop:session:earlier",
   readSessionTrace: "desktop:session:trace",
   toolOptimizationStats: "desktop:tools:optimization-stats",
   toolOptimizationDetail: "desktop:tools:optimization-detail",
@@ -119,6 +123,7 @@ export const desktopIpc = {
   pinSession: "desktop:session:pin",
   archiveSession: "desktop:session:archive",
   setSessionFastMode: "desktop:session:fast-mode",
+  setSessionToolSelection: "desktop:session:tool-selection",
   markSessionRead: "desktop:session:mark-read",
   duplicateSession: "desktop:session:duplicate",
   confirmSessionDeletion: "desktop:sessions:confirm-delete",
@@ -170,6 +175,15 @@ export const desktopIpc = {
   personalSettings: "desktop:personal:settings",
   personalUpdateSettings: "desktop:personal:update-settings",
   personalSetCheckIn: "desktop:personal:set-check-in",
+  personalSetMain: "desktop:personal:set-main",
+  personalNewMain: "desktop:personal:new-main",
+  personalPastMains: "desktop:personal:past-mains",
+  personalOverview: "desktop:personal:overview",
+  personalAction: "desktop:personal:action",
+  personalPreferences: "desktop:personal:preferences",
+  personalAddPreference: "desktop:personal:add-preference",
+  personalRemovePreference: "desktop:personal:remove-preference",
+  messageReact: "desktop:message:react",
   remoteAccessStart: "desktop:remote:start",
   remoteAccessStop: "desktop:remote:stop",
   remoteAccessRegenerate: "desktop:remote:regenerate",
@@ -500,6 +514,10 @@ export interface DesktopSessionSummary {
   metadataRevision?: string;
   personalization?: DesktopChatPersonalizationOverride;
   fastMode?: boolean;
+  /** 会话保存的工具选择；未设置时按「新对话默认能力」。 */
+  toolSelection?: SessionToolSelection;
+  /** 个人助手建的后台会话；侧栏不显示，置顶后照常显示。 */
+  background?: SessionBackground;
   hasChildren?: boolean;
   latestRun?: DesktopSessionRunSummary;
 }
@@ -516,7 +534,7 @@ export interface DesktopSessionMetadataReceipt {
   sessionId: string;
   metadata: Pick<DesktopSessionSummary, "updatedAt"> & {
     metadataRevision: string;
-  } & Partial<Pick<DesktopSessionSummary, "title" | "pinned" | "archived" | "unread" | "fastMode" | "personalization">>;
+  } & Partial<Pick<DesktopSessionSummary, "title" | "pinned" | "archived" | "unread" | "fastMode" | "toolSelection" | "personalization">>;
 }
 
 export interface DesktopPermissionReceipt {
@@ -536,6 +554,7 @@ export interface DesktopSessionRunSummary {
 }
 
 export interface DesktopSessionDocument {
+  earlierCursor?: string;
   session: DesktopSessionSummary;
   events: SessionEvent[];
   liveEvents: AgentHostEvent[];
@@ -655,6 +674,8 @@ export interface DesktopBootstrap {
   themePreference: DesktopThemePreference;
   fontPreference: DesktopFontPreference;
   personalWorkspacePath: string;
+  /** 当前主对话；还没用过个人助手时为空。可以在任意项目里。 */
+  personalMain?: { projectId: string; sessionId: string };
 }
 
 export interface DesktopRunReceipt {
@@ -1529,10 +1550,26 @@ export interface DesktopPersonalSettings extends PersonalRunSettings {
   checkIn: boolean;
 }
 
+/** 换下来的主对话；projectName 只在不属于「个人」工作区时给出。 */
+export interface DesktopPersonalPastMain {
+  projectId: string;
+  projectName?: string;
+  sessionId: string;
+  title: string;
+  endedAt: string;
+}
+
 export interface DesktopPersonalSettingsPatch {
   reportResults?: boolean;
   permissions?: Partial<PersonalPermissions>;
+  /** null 关闭安静时段。 */
+  quietHours?: PersonalQuietHours | null;
+  /** null 关闭回执表情。 */
+  receiptEmoji?: string | null;
 }
+
+/** 「今日」「例行任务」页上的操作。例行任务的操作只对个人助手工作区里的任务有效。 */
+export type DesktopPersonalAction = PersonalAction;
 
 /** 个人助手主动问候的定时任务 ID；它的启停归设置「个人助手」页的开关管，定时任务页不直接编辑或删除。 */
 export const personalCheckInAutomationId = "personal-check-in";
@@ -1544,13 +1581,17 @@ export interface DesktopAutomationItem {
   automationId: string;
   name: string;
   triggerType: "heartbeat" | "cron" | "interval" | "once";
-  schedule: { cron?: string; timezone?: string; intervalMs?: number; at?: string };
+  schedule: { cron?: string; timezone?: string; intervalMs?: number; at?: string; jitterMs?: number };
   prompt: string;
   /** 绑定的会话；没有时每次在独立会话中运行。 */
   sessionId?: string;
   status: "active" | "paused" | "completed" | "failed" | "expired";
   nextFireAt?: string;
   lastFireAt?: string;
+  /** 已触发次数和结束条件：跑满几次、到哪天为止。 */
+  fireCount?: number;
+  maxFires?: number;
+  expiresAt?: string;
   runs: Array<{ fireId: string; status: string; scheduledAt: string; runId?: string; error?: string }>;
 }
 
@@ -1636,7 +1677,7 @@ export interface DesktopSessionDeleteResult {
   failures: Array<DesktopSessionTarget & { error: string }>;
 }
 
-export type DesktopSessionMenuAction = "rename" | "pin" | "unpin" | "archive" | "unarchive" | "duplicate" | "export-bundle" | "export-claude" | "delete";
+export type DesktopSessionMenuAction = "rename" | "pin" | "unpin" | "archive" | "unarchive" | "duplicate" | "export-bundle" | "export-claude" | "delete" | "set-main";
 
 export interface DesktopTerminalHandle {
   terminalId: string;
@@ -1723,6 +1764,21 @@ export interface DesktopApi {
   personalSettings(): Promise<DesktopPersonalSettings>;
   personalSetCheckIn(enabled: boolean): Promise<boolean>;
   personalUpdateSettings(patch: DesktopPersonalSettingsPatch): Promise<DesktopPersonalSettings>;
+  /** 把任意项目里的一条会话设为主对话；之前的进「过去的主对话」。 */
+  personalSetMain(projectId: string, sessionId: string): Promise<{ projectId: string; sessionId: string }>;
+  /** 在「个人」工作区新建一条主对话。 */
+  personalNewMain(): Promise<{ projectId: string; sessionId: string }>;
+  personalPastMains(): Promise<DesktopPersonalPastMain[]>;
+  /** 「今日」「例行任务」和运行中的任务；还没用过个人助手时各项为空。 */
+  personalOverview(): Promise<PersonalOverview>;
+  personalAction(action: DesktopPersonalAction): Promise<void>;
+  /** 主动偏好：「以后别提醒我…」这类话记下的条目。 */
+  personalPreferences(): Promise<PersonalPreference[]>;
+  personalAddPreference(text: string): Promise<PersonalPreference[]>;
+  personalRemovePreference(id: string): Promise<PersonalPreference[]>;
+  /** 你给一条消息加或删表情；返回这条消息现在的表情。 */
+  messageReact(projectId: string, sessionId: string, messageId: string, emoji: string, remove: boolean): Promise<MessageReaction[]>;
+  /** 用已保存的中继与令牌开启远程访问。 */
   remoteAccessStart(): Promise<RemoteAccessStatus>;
   remoteAccessSetRelay(relay: string | null): Promise<RemoteAccessStatus>;
   remoteAccessSetToken(token: string | null): Promise<RemoteAccessStatus>;
@@ -1776,6 +1832,7 @@ export interface DesktopApi {
   openProjectTerminal(projectId: string): Promise<void>;
   startDraft(projectId: string, isolation?: "shared" | "worktree"): Promise<DesktopWorkspaceSnapshot>;
   startDraft(projectId: string, isolation: "shared" | undefined, reuseWorkspace: true): Promise<undefined>;
+  readEarlierHistory(projectId: string, sessionId: string, before: string): Promise<{ events: SessionEvent[]; earlierCursor?: string }>;
   readSessionTrace(projectId: string, sessionId: string): Promise<SessionEvent[]>;
   openSession(projectId: string, sessionId: string): Promise<DesktopSessionDocument>;
   retryRuntime(projectId: string, sessionId?: string): Promise<DesktopRuntimeRetryResult>;
@@ -1785,6 +1842,7 @@ export interface DesktopApi {
   pinSession(projectId: string, sessionId: string, pinned: boolean, expectedRevision?: string): Promise<DesktopSessionMetadataReceipt>;
   archiveSession(projectId: string, sessionId: string, archived: boolean, expectedRevision?: string): Promise<DesktopSessionMetadataReceipt>;
   setSessionFastMode(projectId: string, sessionId: string, fastMode: boolean, expectedRevision?: string): Promise<DesktopSessionMetadataReceipt>;
+  setSessionToolSelection(projectId: string, sessionId: string, selection: SessionToolSelection): Promise<DesktopSessionMetadataReceipt>;
   markSessionRead(projectId: string, sessionId: string, expectedRevision?: string): Promise<DesktopSessionMetadataReceipt>;
   duplicateSession(projectId: string, sessionId: string): Promise<DesktopWorkspaceSnapshot>;
   deleteSessions(targets: DesktopSessionTarget[], confirm?: boolean, onStarted?: () => void): Promise<DesktopSessionDeleteResult>;
@@ -1812,7 +1870,7 @@ export interface DesktopApi {
   ): Promise<void>;
   toolCatalog(projectId: string): Promise<DesktopToolCatalogEntry[]>;
   resumeInterruptedTurn(projectId: string, sessionId: string): Promise<DesktopRunReceipt | undefined>;
-  editPrompt(projectId: string, sessionId: string, userMessageIndex: number, input: string, attachments: DesktopAttachment[], idempotencyKey?: string): Promise<DesktopRunReceipt>;
+  editPrompt(projectId: string, sessionId: string, userMessageIndex: number | string, input: string, attachments: DesktopAttachment[], idempotencyKey?: string): Promise<DesktopRunReceipt>;
   retryPrompt(projectId: string, sessionId: string, targetMessageId: string, input: string, attachments: DesktopAttachment[], idempotencyKey?: string): Promise<DesktopRunReceipt>;
   switchMessageVersion(projectId: string, sessionId: string, messageId: string, direction: "prev" | "next"): Promise<DesktopSessionDocument>;
   cancelRun(projectId: string, runId: string): Promise<void>;

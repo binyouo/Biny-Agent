@@ -22,7 +22,7 @@ export function RecipeReadyBanner({
         <ul className="biny-recipe-ready-slots">
           {notice.slots.map((slot) => (
             <li className={slot.filled ? "is-filled" : ""} key={slot.key}>
-              <span aria-hidden="true">{slot.filled ? "✓" : "○"}</span>
+              <Icon name={slot.filled ? "circle-check" : "circle"} size={12} />
               {slot.label}
             </li>
           ))}

@@ -1,8 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
+import { pendingPermission } from "./agentEvents.js";
 import { nextCron, nextCronOccurrence } from "./AutomationCron.js";
 import type { RuntimeEventAuthority } from "./RuntimeAuthority.js";
 import type { AgentRunOutcome, InteractiveRuntimeHandle, SubmittedAgentRun } from "./InteractiveAgentRuntime.js";
+import { redactSecrets } from "../utils/secrets.js";
 
 export type AutomationTriggerType = "heartbeat" | "cron" | "interval" | "once";
 export type AutomationStatus = "active" | "paused" | "completed" | "failed" | "expired";
@@ -73,6 +75,7 @@ export class AutomationTargetBusyError extends Error {
 
 class AutomationClaimRejectedError extends Error {}
 class AutomationCreationExpiredError extends Error {}
+export const approvalTimeoutMessage = "授权请求 24 小时没有处理，已取消。";
 const isolatedAutomationRunTimeoutMs = 8 * 60_000;
 
 interface AutomationRow {
@@ -211,10 +214,16 @@ export class AutomationStore {
   update(automationId: string, input: Omit<AutomationCreateInput, "automationId">): AutomationRecord {
     this.assertOpen();
     const automation = this.require(automationId);
-    const normalized = normalizeAutomationInput({ ...input, automationId });
+    const normalized = normalizeAutomationInput({
+      ...input, automationId, maxFires: input.maxFires ?? automation.maxFires, expiresAt: input.expiresAt ?? automation.expiresAt
+    });
     const now = new Date().toISOString();
-    const computed = initialFireAt(normalized.triggerType, normalized.schedule, now);
-    const next = automation.status === "active" || normalized.triggerType === "once" ? computed : undefined;
+    const rescheduled = !sameSchedule(automation, normalized);
+    let next = automation.nextFireAt;
+    if (rescheduled) {
+      const computed = initialFireAt(normalized.triggerType, normalized.schedule, now);
+      next = automation.status === "active" || normalized.triggerType === "once" ? computed : undefined;
+    }
     const { automationId: _id, ...payload } = normalized;
     return this.withAutomationEvent(automation, "automation.updated", payload, now, () => {
       this.database.prepare(
@@ -231,7 +240,9 @@ export class AutomationStore {
         automationId,
         this.authority.workspaceId
       );
-      this.database.prepare("DELETE FROM automation_pending_fires WHERE automation_id = ? AND status = 'pending' AND claim_token IS NULL AND run_id IS NULL").run(automationId);
+      if (rescheduled) {
+        this.database.prepare("DELETE FROM automation_pending_fires WHERE automation_id = ? AND status IN ('pending', 'deferred') AND claim_token IS NULL AND run_id IS NULL").run(automationId);
+      }
       return this.require(automationId);
     });
   }
@@ -244,10 +255,11 @@ export class AutomationStore {
     });
   }
 
-  forceFire(automationId: string, scheduledAt = new Date().toISOString()): AutomationPendingFire {
-    if (!Number.isFinite(Date.parse(scheduledAt))) throw new Error("Automation fire scheduledAt must be a valid timestamp.");
+  forceFire(automationId: string, requestedAt?: string): AutomationPendingFire {
     const automation = this.require(automationId);
     const now = new Date().toISOString();
+    let scheduledAt = requestedAt ?? now;
+    if (!Number.isFinite(Date.parse(scheduledAt))) throw new Error("Automation fire scheduledAt must be a valid timestamp.");
     const expiry = automation.expiresAt === undefined ? undefined : Date.parse(automation.expiresAt);
     if (expiry !== undefined && !Number.isFinite(expiry)) throw new Error(`Automation ${automationId} has invalid expiresAt.`);
     if (automation.status === "expired" || (expiry !== undefined && expiry <= Date.parse(now))) {
@@ -255,6 +267,14 @@ export class AutomationStore {
     }
     if (automation.maxFires !== undefined && automation.fireCount >= automation.maxFires) {
       throw new Error(`Automation ${automationId} reached its maximum fire count.`);
+    }
+    if (requestedAt === undefined) {
+      // (automation_id, scheduled_at) 是触发唯一键。手动执行撞到同毫秒的计划或记录时，
+      // 向前找最近的空位，避免占用计划或推迟执行；created_at 仍记录真实入队时间。
+      const existing = this.database.prepare("SELECT 1 FROM automation_pending_fires WHERE automation_id = ? AND scheduled_at = ?");
+      while (scheduledAt === automation.nextFireAt || existing.get(automationId, scheduledAt)) {
+        scheduledAt = new Date(Date.parse(scheduledAt) - 1).toISOString();
+      }
     }
     const fireId = randomUUID();
     this.withAutomationEvent(automation, "automation.fire.pending", { fireId, scheduledAt }, now, () => {
@@ -384,8 +404,9 @@ export class AutomationStore {
   claimFire(fireId: string, claimToken = randomUUID()): AutomationPendingFire | undefined {
     this.assertOpen();
     const now = new Date().toISOString();
-    const pending = this.requireFire(fireId);
-    if (pending.status !== "pending" && pending.status !== "deferred") return undefined;
+    // 内存队列可能仍持有改期或删除前排入的触发。
+    const pending = this.getFire(fireId);
+    if (!pending || (pending.status !== "pending" && pending.status !== "deferred")) return undefined;
     const automation = this.require(pending.automationId);
     if (!canClaimFire(automation, pending)) return undefined;
     try {
@@ -410,6 +431,12 @@ export class AutomationStore {
       throw error;
     }
     return this.requireFire(fireId);
+  }
+
+  /** 只有持有领取凭据、且确认尚未提交的调度器能撤销准备中的旧计划。 */
+  discardUnsubmittedFire(fireId: string, claimToken: string): void {
+    this.assertOpen();
+    this.database.prepare("DELETE FROM automation_pending_fires WHERE fire_id = ? AND status = 'running' AND claim_token = ? AND run_id IS NULL").run(fireId, claimToken);
   }
 
   completeFire(fireId: string, runId: string): AutomationPendingFire {
@@ -553,6 +580,10 @@ export interface AutomationSchedulerOptions {
   createFreshRuntime: (sessionId?: string) => Promise<InteractiveRuntimeHandle>;
   onRuntimeReplaced?: (runtime: InteractiveRuntimeHandle) => void;
   canStartRun?: () => boolean;
+  /** 独立运行的 fire 建好新会话、提交前调用：可标记会话，返回本次运行的附加上下文（只进本轮提示，不写成用户消息）。 */
+  prepareIsolatedRun?: (automation: AutomationRecord, sessionId: string, fire: AutomationPendingFire) => Promise<{ context?: string; approvalTimeoutMs: number } | undefined>;
+  /** 独立运行的 fire 结束后（不论成败）交出结果和所在会话；这里出错只记日志，不改变 fire 的结果。 */
+  onIsolatedRunFinished?: (automation: AutomationRecord, fire: AutomationPendingFire, outcome: AgentRunOutcome, sessionId: string, prepared: boolean) => Promise<void>;
   tickMs?: number;
 }
 
@@ -610,7 +641,11 @@ export class AutomationScheduler {
     this.ensureRecovered();
     const fire = this.store().forceFire(automationId);
     await this.enqueueFire(fire);
-    return this.store().listPending(automationId).find((candidate) => candidate.fireId === fire.fireId) ?? fire;
+    const saved = this.store().getFire(fire.fireId);
+    if (saved) return saved;
+    // 已提交的运行可以在执行期间删除自身，此时结果由 executeFire 写回；未提交的旧触发已撤销。
+    if (fire.status === "pending") throw new Error("Automation fire was cancelled before submission.");
+    return fire;
   }
 
   stop(): void {
@@ -646,22 +681,26 @@ export class AutomationScheduler {
       return;
     }
     let didSubmit = false;
+    const isolated = automation.triggerType !== "heartbeat" && targetSessionId === undefined;
     try {
       let target = current;
       if (usesDedicatedRuntime) {
         target = await this.options.createFreshRuntime(targetSessionId);
         this.options.onRuntimeReplaced?.(target);
       }
+      const preparation = isolated ? await this.options.prepareIsolatedRun?.(automation, target.getSnapshot().info.sessionId, claimed) : undefined;
       if (!acceptsAutomationRun(target)) {
         if (targetSessionId !== undefined) throw new AutomationTargetBusyError(targetSessionId);
-        const ready = this.revalidateUnsubmittedFire(claimed);
+        const ready = this.revalidateUnsubmittedFire(claimed, automation);
         ready?.store.deferFire(claimed.fireId, new Date(Date.now() + deferDelay(ready.automation)), "Runtime Host is busy; fire deferred.");
         return;
       }
       if (targetSessionId !== undefined && target.getSnapshot().info.sessionId !== targetSessionId) {
         throw new Error(`Automation runtime does not own session ${targetSessionId}.`);
       }
-      const ready = this.revalidateUnsubmittedFire(claimed);
+      // Preparation may await a pause, deletion, or Store replacement. Recheck
+      // this unbound claim and Host admission with no await before submission.
+      const ready = this.revalidateUnsubmittedFire(claimed, automation);
       if (!ready) return;
       store = ready.store;
       if (this.closed || (this.options.canStartRun && !this.options.canStartRun())) {
@@ -671,35 +710,59 @@ export class AutomationScheduler {
       const submitted = target.submitPrompt(
         automation.executionTemplate.prompt,
         [],
-        { runId: randomUUID(), continuationSource: "automation:" + automation.automationId }
+        { runId: randomUUID(), continuationSource: "automation:" + automation.automationId },
+        preparation?.context
       );
       didSubmit = true;
       store.bindFireRun(claimed.fireId, submitted.runId);
-      const outcome = automation.triggerType !== "heartbeat" && targetSessionId === undefined
-        ? await waitForIsolatedAutomationRun(target, submitted)
+      const outcome = isolated
+        ? await waitForIsolatedAutomationRun(target, submitted, preparation?.approvalTimeoutMs)
         : await submitted.completion;
       store = this.store();
-      if (outcome.status === "completed") store.completeFire(claimed.fireId, submitted.runId);
+      // 达标后例行任务可能已自行删除，级联清掉 fire。保留已提交运行的真实结果并继续交付，不重建任务。
+      if (!store.getFire(claimed.fireId)) {
+        fire.status = outcome.status === "completed" ? "completed" : "failed";
+        fire.runId = submitted.runId;
+        fire.error = outcome.error;
+      } else if (outcome.status === "completed") store.completeFire(claimed.fireId, submitted.runId);
       else store.failFire(claimed.fireId, outcome.error ?? "Automation run ended as " + outcome.status + ".");
+      if (isolated) {
+        await this.options.onIsolatedRunFinished?.(ready.automation, claimed, outcome, target.getSnapshot().info.sessionId, preparation !== undefined).catch((error: unknown) => {
+          console.warn(`[biny] Automation ${automation.automationId} result was not handed over: ${redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 500)}`);
+        });
+      }
     } catch (error) {
-      const ready = didSubmit ? undefined : this.revalidateUnsubmittedFire(claimed);
+      // Submitted runs keep their existing outcome handling. Preparation errors
+      // cannot fail or defer a deleted, replaced, or no-longer-eligible claim.
+      const ready = didSubmit ? undefined : this.revalidateUnsubmittedFire(claimed, automation);
       if (!didSubmit && !ready) return;
       const currentStore = ready?.store ?? this.store();
       if (error instanceof AutomationTargetBusyError) {
         currentStore.deferFire(claimed.fireId, new Date(Date.now() + deferDelay(ready?.automation ?? automation)), error.message);
         return;
       }
+      if (didSubmit && !currentStore.getFire(claimed.fireId)) throw error;
       currentStore.failFire(claimed.fireId, error instanceof Error ? error.message : String(error));
     }
   }
 
-  private revalidateUnsubmittedFire(claimed: AutomationPendingFire): { store: AutomationStore; automation: AutomationRecord } | undefined {
+  private revalidateUnsubmittedFire(claimed: AutomationPendingFire, prepared: AutomationRecord): { store: AutomationStore; automation: AutomationRecord } | undefined {
     const store = this.store();
     const fire = store.getFire(claimed.fireId);
     if (!fire || fire.automationId !== claimed.automationId || fire.status !== "running"
       || claimed.claimToken === undefined || fire.claimToken !== claimed.claimToken || fire.runId !== undefined) return undefined;
     const automation = store.get(claimed.automationId);
     if (!automation) return undefined;
+    if (!sameSchedule(automation, prepared)) {
+      store.discardUnsubmittedFire(fire.fireId, claimed.claimToken);
+      return undefined;
+    }
+    // 重新排队，让新模板重新选择会话和准备上下文，不能沿用旧会话的运行环境。
+    if (automation.executionTemplate.sessionId !== prepared.executionTemplate.sessionId
+      || automation.executionTemplate.prompt !== prepared.executionTemplate.prompt) {
+      store.deferFire(fire.fireId, new Date(), "Automation instructions changed during preparation.");
+      return undefined;
+    }
     if (!canClaimFire(automation, fire)
       || (automation.maxFires !== undefined && automation.fireCount >= automation.maxFires)) {
       store.deferFire(fire.fireId, new Date(Date.now() + deferDelay(automation)), "Automation no longer accepts this fire; fire deferred.");
@@ -774,6 +837,15 @@ export class AutomationScheduler {
   }
 }
 
+function sameSchedule(left: AutomationCreateInput, right: AutomationCreateInput): boolean {
+  const a = left.schedule;
+  const b = right.schedule;
+  if (left.triggerType !== right.triggerType) return false;
+  if (left.triggerType === "cron") return a.cron === b.cron && a.timezone === b.timezone;
+  if (left.triggerType === "once") return a.at === b.at || (a.at !== undefined && b.at !== undefined && Date.parse(a.at) === Date.parse(b.at));
+  return a.intervalMs === b.intervalMs && (a.jitterMs ?? 0) === (b.jitterMs ?? 0);
+}
+
 function normalizeAutomationInput(input: AutomationCreateInput): AutomationCreateInput {
   if (!input.name.trim()) throw new Error("Automation name cannot be empty.");
   const executionTemplate = normalizeExecutionTemplate(input.executionTemplate);
@@ -830,21 +902,38 @@ function jitter(maximum = 0): number {
   return maximum > 0 ? Math.floor(Math.random() * (maximum + 1)) : 0;
 }
 
-async function waitForIsolatedAutomationRun(target: InteractiveRuntimeHandle, submitted: SubmittedAgentRun): Promise<AgentRunOutcome> {
+async function waitForIsolatedAutomationRun(target: InteractiveRuntimeHandle, submitted: SubmittedAgentRun, approvalTimeoutMs?: number): Promise<AgentRunOutcome> {
   let timer: ReturnType<typeof setTimeout> | undefined;
+  let unsubscribe: (() => void) | undefined;
+  let requestId: string | undefined;
+  let budget = isolatedAutomationRunTimeoutMs;
+  let started = Date.now();
   try {
     const result = await Promise.race([
       submitted.completion.then(outcome => ({ outcome })),
-      new Promise<{ timedOut: true }>(resolve => {
-        timer = setTimeout(() => resolve({ timedOut: true }), isolatedAutomationRunTimeoutMs);
-        timer.unref?.();
+      new Promise<{ approval: boolean }>(resolve => {
+        // 等用户确认期间暂停执行预算。只在审批请求变化时换计时器，进度事件不能重置时限。
+        const arm = (): void => {
+          const next = approvalTimeoutMs === undefined ? undefined : pendingPermission(target.getSnapshot())?.requestId;
+          if (timer && next === requestId) return;
+          if (!requestId) budget -= Date.now() - started;
+          requestId = next;
+          started = Date.now();
+          clearTimeout(timer);
+          timer = setTimeout(() => resolve({ approval: !!next }), next ? approvalTimeoutMs : Math.max(1, budget));
+          timer.unref?.();
+        };
+        arm();
+        if (approvalTimeoutMs !== undefined) unsubscribe = target.subscribe(arm);
       })
     ]);
     if ("outcome" in result) return result.outcome;
     if (!target.cancelRun(submitted.runId, "cancelled")) return await submitted.completion;
-    await submitted.completion;
+    const cancelled = await submitted.completion;
+    if (result.approval) return { ...cancelled, status: "failed", error: approvalTimeoutMessage };
     throw new Error("Isolated automation run exceeded its 8-minute time limit and was cancelled.");
   } finally {
+    unsubscribe?.();
     if (timer !== undefined) clearTimeout(timer);
   }
 }

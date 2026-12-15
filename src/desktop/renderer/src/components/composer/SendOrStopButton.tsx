@@ -43,7 +43,7 @@ export function SendOrStopButton({
             onClick={onStop}
             tooltip={stopPending ? "正在暂停当前任务，点击可重试" : "暂停当前任务"}
           >
-            <Icon name="pause" size={15} />
+            <Icon name="pause" size={16} />
           </ComposerActionButton>
         </span>
       ) : null}
@@ -58,7 +58,7 @@ export function SendOrStopButton({
             onClick={onSend}
             tooltip={sendTooltip}
           >
-            <Icon name={resume ? "play" : "arrow-up"} size={15} />
+            <Icon name={resume ? "play" : "arrow-up"} size={16} />
           </ComposerActionButton>
         </span>
       ) : null}

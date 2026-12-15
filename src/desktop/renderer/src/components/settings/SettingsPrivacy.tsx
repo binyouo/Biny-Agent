@@ -7,6 +7,7 @@ import { NativeSelect } from "../NativeSelect.js";
 import { ProviderBrandGlyph } from "../ProviderBrandGlyph.js";
 import { useSettingsDraft } from "./SettingsDraftContext.js";
 import { PrivacyComparison } from "./PrivacyComparison.js";
+import { SettingsConfirmDialog } from "./SettingsConfirmDialog.js";
 import { PrivacyFlow } from "./PrivacyFlow.js";
 import { PrivacyLensHero } from "./PrivacyLensHero.js";
 import { providerBrandType } from "./providerBrand.js";
@@ -34,6 +35,7 @@ function PrivacyRecords({ projectId, enabled }: { projectId: string; enabled: bo
   const [detailError, setDetailError] = useState<string>();
   const [actionError, setActionError] = useState<string>();
   const [clearing, setClearing] = useState(false);
+  const [confirmingClear, setConfirmingClear] = useState(false);
   const [provider, setProvider] = useState("");
   const [session, setSession] = useState("");
   const [kind, setKind] = useState("");
@@ -91,7 +93,7 @@ function PrivacyRecords({ projectId, enabled }: { projectId: string; enabled: bo
 
   const reset = (): void => { setProvider(""); setSession(""); setKind(""); setDay(""); setPage(0); };
   const clear = async (): Promise<void> => {
-    if (!window.confirm("清除全部隐私脱敏审计记录？此操作无法撤销。")) return;
+    setConfirmingClear(false);
     setClearing(true);
     setActionError(undefined);
     setSelected(undefined);
@@ -103,6 +105,7 @@ function PrivacyRecords({ projectId, enabled }: { projectId: string; enabled: bo
       className="privacy-records"
       onKeyDown={(event) => { if (event.key === "Escape" && selected) { event.stopPropagation(); back(); } }}
     >
+      {confirmingClear ? <SettingsConfirmDialog actionLabel="清除" description="会删除这个项目全部隐私脱敏审计记录，此操作无法撤销。" onCancel={() => setConfirmingClear(false)} onConfirm={() => void clear()} title="清除全部审计记录？" /> : null}
       {error || actionError ? <p className="privacy-alert" role="alert">{error ?? actionError}</p> : null}
       {!data && !error ? <p className="privacy-status" role="status">正在读取记录…</p> : null}
 
@@ -171,7 +174,7 @@ function PrivacyRecords({ projectId, enabled }: { projectId: string; enabled: bo
                       title="取消按日期筛选"
                     >
                       {day}
-                      <Icon name="close" size={11} />
+                      <Icon name="close" size={12} />
                     </button>
                   ) : null}
                 </div>
@@ -228,7 +231,7 @@ function PrivacyRecords({ projectId, enabled }: { projectId: string; enabled: bo
                     className="settings-action settings-text-action is-danger"
                     aria-busy={clearing}
                     disabled={clearing || !records.length}
-                    onClick={() => void clear()}
+                    onClick={() => setConfirmingClear(true)}
                   >清除</button>
                 </div>
               </div>
@@ -394,7 +397,7 @@ function PrivacyRecords({ projectId, enabled }: { projectId: string; enabled: bo
                       {detail.sessionId ? `会话 ${detail.sessionId.slice(-6)}` : "辅助请求"}
                     </span>
                     <span className="privacy-summary-arrow" aria-hidden="true">
-                      <Icon name="shield" size={13} />
+                      <Icon name="shield" size={14} />
                     </span>
                     <span className="privacy-summary-endpoint">
                       <span className="privacy-summary-icon"><ProviderBrandGlyph type={providerBrandType(detail.provider)} /></span>

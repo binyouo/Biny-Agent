@@ -17,10 +17,10 @@ export function GenerationErrorBanner({ error, model, title = "生成错误", on
         <strong className="biny-generation-error-title">{title}</strong> {message}{model ? `\n模型 ${model}` : ""}
       </p>
       <button aria-controls={textId} aria-expanded={open} aria-label={open ? "收起错误详情" : "展开错误详情"} className="biny-generation-error-toggle" onClick={() => setOpen((value) => !value)} title={open ? "收起" : "展开"} type="button">
-        <Icon name="chevron" size={13} />
+        <Icon name="chevron" size={14} />
       </button>
       <button aria-label="关闭错误提示" onClick={onDismiss} title="关闭" type="button">
-        <Icon name="close" size={13} />
+        <Icon name="close" size={14} />
       </button>
     </div>
   );

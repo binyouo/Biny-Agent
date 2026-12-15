@@ -2,6 +2,7 @@ import React, { useId, useState } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import type { DesktopRuntimeMutation, DesktopPlanProjection } from "../../../../protocol.js";
 import { copyToClipboard } from "../../copyToClipboard.js";
+import { Icon, type IconName } from "../Icon.js";
 import { presentPlan, type Plan, type PlanNode } from "./planPresentation.js";
 
 export function PlanPanel({ sessionId, busy, projection, onMutation, onError }: {
@@ -96,31 +97,8 @@ function nodeStateLabel(node: PlanNode): string {
   return ({ running: "执行中", pending: "等待依赖", ready: "待执行", blocked: "受阻", failed: "失败", cancelled: "已停止" })[node.status] ?? node.status;
 }
 
-/*!
- * 下方内联图标保留 Lucide 的许可声明，不为有限的图标新增运行时依赖。
- * ISC License
- * Copyright (c) for portions of Lucide are held by Cole Bemis 2013-2022 as part of Feather (MIT).
- * All other copyright (c) for Lucide are held by Lucide Contributors 2022.
- * Permission to use, copy, modify, and/or distribute this software for any
- * purpose with or without fee is hereby granted, provided that the above
- * copyright notice and this permission notice appear in all copies.
- * THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
- * WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
- * MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
- * ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
- * WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
- * ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
- * OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
- */
-function PlanGlyph({ name, size = 16, className }: { name: "waypoints" | "check" | "ban" | "loader" | "circle" | "chevron" | "warning" | "shield"; size?: number; className?: string }): React.JSX.Element {
-  return <svg aria-hidden="true" width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className}>
-    {name === "waypoints" ? <><circle cx="12" cy="4.5" r="2.5" /><path d="m10.2 6.3-3.9 3.9M7 12h10m-3.2 5.7 3.9-3.9" /><circle cx="4.5" cy="12" r="2.5" /><circle cx="19.5" cy="12" r="2.5" /><circle cx="12" cy="19.5" r="2.5" /></> : null}
-    {name === "circle" || name === "check" || name === "ban" ? <circle cx="12" cy="12" r="10" /> : null}
-    {name === "check" ? <path d="m9 12 2 2 4-4" /> : null}
-    {name === "ban" ? <path d="m4.9 4.9 14.2 14.2" /> : null}
-    {name === "loader" ? <path d="M21 12a9 9 0 1 1-6.219-8.56" /> : null}
-    {name === "chevron" ? <path d="m18 15-6-6-6 6" /> : null}
-    {name === "warning" ? <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3M12 9v4M12 17h.01" /> : null}
-    {name === "shield" ? <><path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z" /><path d="m9 12 2 2 4-4" /></> : null}
-  </svg>;
+const PLAN_ICONS = { waypoints: "waypoints", check: "circle-check", ban: "ban", loader: "loader", circle: "circle", chevron: "chevron-up", warning: "warning", shield: "shield-check" } as const satisfies Record<string, IconName>;
+
+function PlanGlyph({ name, size = 16, className }: { name: keyof typeof PLAN_ICONS; size?: number; className?: string }): React.JSX.Element {
+  return <Icon className={className} name={PLAN_ICONS[name]} size={size} />;
 }

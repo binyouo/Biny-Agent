@@ -47,7 +47,7 @@ async function appModule() {
   const actual = new Set(["react", "./app/desktopState.js", "./app/desktopApi.js", "./app/sessionTreePageLifetime.js", "./app/useSessionRootPages.js",
     "./app/useDesktopEventBridge.js", "../../../runtime/agentEvents.js",
     "./components/overlays/RenameOverlay.js", "../../../personalization/index.js",
-    "./components/composer/composerDraft.js", "./chatModel.js", "./skillActivity.js", "./threadBrief/context.js"]);
+    "./components/chat/messageReactionsContext.js", "./components/composer/composerDraft.js", "./chatModel.js", "./skillActivity.js", "./threadBrief/context.js"]);
   const implementations: Record<string, string> = {
     ChatResponseContext: "createContext(undefined)", RenderingPreviewContext: "createContext(undefined)",
     AppearanceProvider: "({children}) => children",
@@ -67,6 +67,7 @@ async function appModule() {
     useWorkspaceInspector: "() => ({})",
     useSessionTimeline: "() => []",
     collectSessionChanges: "() => []",
+    usePersonalOverview: "() => ({ refresh: noop, act: noop })",
     createInspectorSessionProjector: "() => () => ({ changes: [], tools: [], loadedSkills: [] })",
     DEFAULT_FILE_PANEL_WIDTH: "320", DEFAULT_SIDEBAR_WIDTH: "240"
   };
@@ -241,7 +242,10 @@ async function fixture(context: TestContext) {
   const projectWrites: Promise<DesktopProject>[] = [];
   const gates: ReadGate[] = [];
   let armed: ReadGate | undefined;
-  let subscriber: ((envelope: DesktopAgentEventEnvelope) => void) | undefined;
+  const subscribers = new Set<(envelope: DesktopAgentEventEnvelope) => void>();
+  const publish = (envelope: DesktopAgentEventEnvelope): void => {
+    for (const listener of subscribers) listener(envelope);
+  };
   const noop = () => {};
   const projectFor = (id: string): DesktopProject => projects.requireProject(id);
   Object.assign(dom.window, { biny: {
@@ -301,7 +305,7 @@ async function fixture(context: TestContext) {
     planProjection: async () => undefined,
     skillCatalog: async () => ({ skills: [], warnings: [] }), skillSettings: async () => ({ activations: [] }),
     toolCatalog: async () => [],
-    onAgentEvent(listener: typeof subscriber) { subscriber = listener; return () => { subscriber = undefined; }; },
+    onAgentEvent(listener: (envelope: DesktopAgentEventEnvelope) => void) { subscribers.add(listener); return () => { subscribers.delete(listener); }; },
     onReferenceOpen: () => noop, onSessionHandoff: () => noop, onMenuAction: () => noop,
     onSettingsCloseRequest: () => noop, onBrowserOpenRequest: () => noop
   } });
@@ -344,7 +348,7 @@ async function fixture(context: TestContext) {
     return gate;
   };
   const event = async (targetProject = project.id, targetSession = sessionId) => {
-    subscriber!({ projectId: targetProject, event: {
+    publish({ projectId: targetProject, event: {
       type: "session.title", title: "Generated title", sessionId: targetSession, runId: "",
       timestamp: new Date().toISOString()
     } } as DesktopAgentEventEnvelope);

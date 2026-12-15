@@ -119,7 +119,7 @@ const allowedCalls = new Set([
   'createHash("sha256").update(`${options.model.provider}\\0${options.model.modelId}`).digest',
   "summaryModels.get", "summaryModels.clear", "summaryModels.set", "summaryBudgets.set", "modelContextBudget", "currentSummaryModel", "console.warn", "errorMessage",
   "recorder.flush", "recorder.runtimeContextSnapshot", "analyzeContextEmotion", "this.toolModel", "this.recentEmotionMessages", "recorder.recordWithRuntimeContext",
-  "refreshChatDailyDiary", "options.getModel", "options.getUsageModelInfo", "options.getUsageModelInfo?.", "options.getMessages", "normalizeMessages",
+  "refreshChatDailyDiary", "this.readPersonalizationState", "personalStateDir", "options.getModel", "options.getUsageModelInfo", "options.getUsageModelInfo?.", "options.getMessages", "normalizeMessages",
   "options.onUsage", "options.onUsage?.", "autoEmotionResultSchema.safeParse", "now", "options.storage.readBase", "options.storage.readContext", "options.storage.writeContext", "options.onUpdated", "options.onUpdated?.",
   "options.onAnalyzed", "options.onAnalyzed?.", "options.onFailed", "options.onFailed?.",
   "result.text.trim().replace", "unfenced.replace", "cleaned.indexOf", "cleaned.lastIndexOf", "Math.round", "Number",
@@ -151,7 +151,7 @@ const allowedCalls = new Set([
   "this.catalogs.get", "this.catalogs.get(providerAlias)?.find", "catalogEntryToModel", "catalogModelAlias", "entries.find", "this.forModel", "registry.createModelSettings", "registry.forModel",
   "provider.createModelSettings", "createModelSettings", "createProxyAwareFetch", "new ProviderRegistry(config, [], undefined, undefined, fetcher, credentials).createModelSettings",
   "options.onRequestMetrics", "randomUUID", "new Date(startedAtMs).toISOString", "Math.max", "Date.now", "String",
-  "response.trim", "text.match", "parse", "operations.push", "text.includes", "events.flatMap", "isRuntimeContext"
+  "response.trim", "text.match", "parse", "operations.push", "text.includes", "usage.push", "isRuntimeContext"
 ]);
 const allowedNew = new Set(["Error", "LocalMemory", "MemoryStorage", "Date", "Set", "Map", "WeakMap", "ModelRegistry", "ProviderRegistry", "ModelRuntime"]);
 const unexpectedCalls = new Set<string>();

@@ -5,6 +5,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { compactTimelineValue, createRemoteSessionTimeline, fitTimelineTurns } from "../src/remote/timeline.js";
+import { writePersonalMainPointer } from "../src/runtime/personalMain.js";
 import { SessionRecorder } from "../src/session/recorder.js";
 import { ensureAgentDirs } from "../src/session/store.js";
 import { toolDisplayName } from "../src/tools/presentation.js";
@@ -134,4 +135,31 @@ test("a loaded remote chat publishes its first answer immediately and batches su
   timeline.observe({ ...base, type: "assistant.delta", content: " two" });
   assert.deepEqual(pushes, ["one"]);
   await batched;
+});
+
+test("personal timeline cursor survives multiple reads across disk pages", async t => {
+  const root = await mkdtemp(path.join(tmpdir(), "biny-remote-main-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const previous = process.env.BINY_AGENT_DIR;
+  process.env.BINY_AGENT_DIR = path.join(root, "global");
+  t.after(() => { if (previous === undefined) delete process.env.BINY_AGENT_DIR; else process.env.BINY_AGENT_DIR = previous; });
+  await ensureAgentDirs(root);
+  const recorder = new SessionRecorder(root);
+  for (let index = 0; index < 123; index++) {
+    recorder.record({ type: "user_message", messageId: `u${index}`, content: `question ${index}` });
+    recorder.record({ type: "assistant_message", content: `answer ${index}` });
+  }
+  await recorder.close();
+  await writePersonalMainPointer(root, recorder.sessionId);
+  const timeline = createRemoteSessionTimeline(root, recorder.sessionId, () => undefined);
+  t.after(() => timeline.close());
+  const messages: string[] = [];
+  let cursor: string | undefined;
+  for (let index = 0; index < 7; index++) {
+    const page = await timeline.read(20, cursor);
+    messages.unshift(...page.turns.map(turn => turn.user));
+    assert.equal(page.hasEarlier, index < 6);
+    cursor = page.turns[0]?.id;
+  }
+  assert.deepEqual(messages, Array.from({ length: 123 }, (_, index) => `question ${index}`));
 });

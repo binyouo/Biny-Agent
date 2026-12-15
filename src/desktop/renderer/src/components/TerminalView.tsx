@@ -60,11 +60,11 @@ export function TerminalView({ projectId, active = true }: { projectId: string; 
         event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
       }}>
         {(tabs ?? []).map((tab, index) => <div className={`inspector-terminal-tab${activeSlot === tab.slotId ? " is-active" : ""}`} key={tab.slotId}>
-          <button type="button" role="tab" aria-selected={activeSlot === tab.slotId} tabIndex={activeSlot === tab.slotId ? 0 : -1} onClick={() => setSelected(tab.slotId)}><Icon name="terminal" size={13} />{tab.slotId === "preview" ? "开发服务器" : `终端 ${index + 1}`}</button>
+          <button type="button" role="tab" aria-selected={activeSlot === tab.slotId} tabIndex={activeSlot === tab.slotId ? 0 : -1} onClick={() => setSelected(tab.slotId)}><Icon name="terminal" size={14} />{tab.slotId === "preview" ? "开发服务器" : `终端 ${index + 1}`}</button>
           <button type="button" aria-label={`关闭终端 ${index + 1} 并终止进程`} title="关闭并终止进程" onClick={() => void close(tab)}><Icon name="close" size={12} /></button>
         </div>)}
       </div>
-      <button type="button" aria-label="新建终端" title="新建终端" disabled={busy || tabs === undefined} onClick={() => void add()}><Icon name="add" size={15} /></button>
+      <button type="button" aria-label="新建终端" title="新建终端" disabled={busy || tabs === undefined} onClick={() => void add()}><Icon name="add" size={16} /></button>
     </div>
     {error ? <div className="inspector-error" role="alert">{error}<button type="button" onClick={() => {
       if (tabs !== undefined) { setError(undefined); return; }

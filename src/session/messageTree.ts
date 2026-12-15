@@ -60,29 +60,20 @@ function mergeMessageMetadata(previous: Record<string, unknown>, patch: Record<s
 }
 
 export function sessionMessageTree(events: readonly SessionEvent[]): SessionMessageNode[] {
-  return events.flatMap((event, eventIndex): SessionMessageNode[] => {
-    if (event.type === "user_message" && !event.auditOnly) {
-      if (!event.messageId) return [];
-      return [{
-        id: event.messageId,
-        parentId: event.parentMessageId,
-        slotId: event.slotId ?? event.messageId,
-        eventIndex,
-        message: { role: "user", content: event.content }
-      }];
-    }
-    if (event.type === "agent_message") {
-      if (!event.messageId) return [];
-      return [{
-        id: event.messageId,
-        parentId: event.parentMessageId,
-        slotId: event.slotId ?? event.messageId,
-        eventIndex,
-        message: event.message
-      }];
-    }
-    return [];
-  });
+  const nodes: SessionMessageNode[] = [];
+  for (let eventIndex = 0; eventIndex < events.length; eventIndex++) {
+    const event = events[eventIndex]!;
+    if (event.type !== "agent_message" && (event.type !== "user_message" || event.auditOnly)) continue;
+    if (!event.messageId) continue;
+    nodes.push({
+      id: event.messageId,
+      parentId: event.parentMessageId,
+      slotId: event.slotId ?? event.messageId,
+      eventIndex,
+      message: event.type === "user_message" ? { role: "user", content: event.content } : event.message
+    });
+  }
+  return nodes;
 }
 
 export function activeSessionMessageIds(
@@ -185,19 +176,22 @@ function compatibleSessionSelections(
   return selected;
 }
 
-export function activeSessionEventsForPath(events: readonly SessionEvent[]): SessionEvent[] {
-  const recordedEvents = [...events];
-  const nodes = sessionMessageTree(recordedEvents);
-  const messageTreeIds = new Set(nodes.map((node) => node.id));
-  const activeIds = activeSessionMessageIds(recordedEvents, nodes);
-  if (!activeIds.size) return recordedEvents;
-  const activeRuns = new Set(
-    nodes
-      .filter((node) => activeIds.has(node.id))
-      .map((node) => recordedEvents[node.eventIndex]?.runtime?.runId)
-      .filter((runId): runId is string => runId !== undefined)
-  );
-  return recordedEvents.filter((event) => {
+/** 保留活动消息对应的工具、终态和扁平投影，避免旧版本在回放时重新出现。 */
+export function activeSessionEventsForPath(
+  events: readonly SessionEvent[],
+  nodes: readonly SessionMessageNode[] = sessionMessageTree(events)
+): SessionEvent[] {
+  const activeIds = activeSessionMessageIds(events, nodes);
+  if (!activeIds.size) return [...events];
+  const messageTreeIds = new Set<string>();
+  const activeRuns = new Set<string>();
+  for (const node of nodes) {
+    messageTreeIds.add(node.id);
+    if (!activeIds.has(node.id)) continue;
+    const runId = events[node.eventIndex]?.runtime?.runId;
+    if (runId !== undefined) activeRuns.add(runId);
+  }
+  return events.filter((event) => {
     if (event.type === "message_version_selected") return true;
     if (event.type === "user_message" || event.type === "agent_message") {
       return event.messageId === undefined || activeIds.has(event.messageId);

@@ -28,6 +28,7 @@ import {
 import { PermissionManager, type PermissionMode } from "../permission/PermissionManager.js";
 import { runPermissionCommand } from "../permission/commands.js";
 import { listSessionSummaries, readSessionEvents, readSessionEventsForBackfill, readSessionSummary, type SessionSummary } from "../session/events.js";
+import { applyReaction, messageReactions, type MessageReaction } from "../session/reactions.js";
 import { sessionMessageMetadata } from "../session/messageTree.js";
 import { assertSessionFileSize } from "../session/limits.js";
 import { sessionFileFingerprint } from "../session/parseCache.js";
@@ -92,7 +93,8 @@ import type {
   AgentRuntimeContext,
   AgentSessionEvent,
   AgentToolEvent,
-  AgentTurnOutcome
+  AgentTurnOutcome,
+  AssistantNotice
 } from "./types.js";
 import { AgentTurnCancellationError, type AgentTurnCancellationReason } from "./types.js";
 import { ContextMemory, type ContextCompactionOptions, type RunContextCompaction } from "./context/ContextMemory.js";
@@ -156,8 +158,11 @@ import { archiveToolResult } from "../session/toolResultArchive.js";
 import { TodoStore } from "../session/todoStore.js";
 import type { SessionGoalExpectation, SessionGoalStore } from "../runtime/SessionGoalStore.js";
 import { recordSessionGoalRequestUsage } from "../runtime/sessionGoalUsage.js";
-import { readPersonalMainPointer } from "../runtime/personalHeartbeat.js";
-import { personalMainPrompt, personalToolGate, personalUnattendedRules, readPersonalRunSettings } from "../runtime/personalPolicy.js";
+import { personalStateDir, readPersonalMainPointer } from "../runtime/personalMain.js";
+import {
+  parsePersonalPromise, personalBusyRules, personalMainPrompt, personalPromiseJudgePrompt, personalToolGate, personalUnattendedRules, readPersonalRunSettings, type PersonalGrants
+} from "../runtime/personalPolicy.js";
+import { listPersonalRuns } from "../runtime/personalRuns.js";
 import { freshRecipeSuggestions, RecipeStateStore } from "../session/recipes.js";
 import { resolveRunBudget, type RunBudget } from "./runBudget.js";
 import { undeliveredMessageNotices } from "../session/queuedMessages.js";
@@ -238,6 +243,8 @@ export interface AgentSessionOptions {
   }) => Promise<SkillExtractionOutcome | undefined>;
   onSkillExtractionUpdate?: (notice: SkillExtractionNotice & { runId: string; sessionId: string }) => void;
   onTitleGenerated?: (sessionId: string, title: string) => void;
+  /** 消息上的表情变了；runtime 据此给界面发实时事件。 */
+  onReactionsChanged?: (sessionId: string, messageId: string, reactions: MessageReaction[]) => void;
 }
 
 export interface AgentRunOptions {
@@ -245,6 +252,8 @@ export interface AgentRunOptions {
   modelOverride?: ModelManager;
   fastMode?: boolean;
   source?: "heartbeat" | "auto";
+  /** 已派出的个人助手运行归属不随主对话切换而改变。 */
+  personalRun?: boolean;
   confirmPermission?: (request: AgentPermissionRequest) => Promise<AgentPermissionResult>;
   maxSteps?: number;
   continueFrom?: AgentMessage[];
@@ -391,6 +400,7 @@ export class AgentSession {
   private recorder: SessionRecorder;
   private turnStore: TurnStore;
   private activeOperation: string | undefined;
+  private reactionWrites = Promise.resolve();
   private activeRunMessageQueues: ActiveRunMessageQueues | undefined;
   private readonly unavailableLifeContext = new WeakMap<SessionRecorder, Set<string>>();
   private readonly lingeringExternalTools = new Map<Promise<unknown>, { tool: string; toolCallId: string }>();
@@ -401,6 +411,9 @@ export class AgentSession {
   private retryScopedView = false;
   private closed = false;
   private checkpointPersistenceError: Error | undefined;
+  /** 个人助手用户不在场的回合里批准过的「先问我」类别：本会话内 30 分钟不再问（例如后台运行批准付款后接着订）。 */
+  private readonly personalGrants: PersonalGrants = new Map();
+  /** 与 ContextMemory history 一一对应；内部 steering 消息没有持久化引用。 */
   private contextMessageReferences: Array<SessionMessageReference | undefined> = [];
   private nextSessionMessageIndex = 0;
   private activeConfig: AgentConfig;
@@ -737,6 +750,36 @@ export class AgentSession {
     return main === this.recorder.sessionId ? personalMainPrompt() : undefined;
   }
 
+  /**
+   * 主对话回复的最后一句是不是答应了马上要用工具做的事；是的话返回那件事。没有工具模型或判断失败时当作没有。
+   * 只看回复末尾一小段，用工具模型判断，不写进会话。
+   */
+  async personalPromiseInReply(reply: string, signal?: AbortSignal): Promise<string | undefined> {
+    const model = this.toolModel();
+    const text = redactSecrets(publicAssistantMessage(reply)).trim();
+    if (!model || !text) return undefined;
+    try {
+      const result = await generateNativeText(model, [{ role: "user", content: [{ type: "text", text: text.slice(-400) }] }], {
+        systemPrompt: personalPromiseJudgePrompt, signal, timeoutMs: 20_000, maxOutputTokens: 120, reasoning: "off"
+      });
+      return parsePersonalPromise(result.text);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** 主对话里还在跑的后台运行；不是主对话或没有在跑的时返回 undefined。 */
+  private async personalBusyTurnRules(): Promise<string | undefined> {
+    try {
+      const main = await readPersonalMainPointer(this.persistenceRoot());
+      if (main !== this.recorder.sessionId) return undefined;
+      return personalBusyRules((await listPersonalRuns()).filter(run => run.parentSessionId === main));
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** 重新生成也要使用和普通回合相同的稳定系统提示词，只替换消息上下文。 */
   private async baseSystemPrompt(
     input: string,
     personalization: ResolvedChatPersonalization,
@@ -819,8 +862,11 @@ export class AgentSession {
     const mode = capabilitySelection?.tools ?? this.activeConfig.chat.defaultToolSelection;
     const goalTools = this.options.sessionGoals?.get(this.recorder.sessionId)?.status === "active"
       ? ["Bash"] : [];
+    // 手动名单只列出菜单里的工具；附带工具搜索，菜单外的工具（浏览器、电脑操作等）仍可按需找到并放行。
+    // 空名单（全不选）表示不用任何工具，不附带。
+    const discovery = resolved?.size && this.activeConfig.agent.toolExecutionMode === "direct" ? [toolSearchToolName] : [];
     if (resolved || mode !== "auto" || this.options.toolRegistry.list().length <= 40) {
-      return resolved && mode !== "none" ? new Set([...resolved, ...goalTools]) : resolved ?? (mode === "auto"
+      return resolved && mode !== "none" ? new Set([...resolved, ...discovery, ...goalTools]) : resolved ?? (mode === "auto"
         ? new Set(this.options.toolRegistry.list().filter((tool) => getToolExposure(tool) === "direct" || getToolExposure(tool) === "model-only").map((tool) => tool.name)) : undefined);
     }
     const fallback = new Set([...stableCodingToolNames, ...(this.activeConfig.agent.toolExecutionMode === "direct" ? [toolSearchToolName] : []), ...goalTools]);
@@ -1261,8 +1307,11 @@ export class AgentSession {
 
   async refreshDailyDiary(
     dateKey: string,
-    options: { signal?: AbortSignal; force?: boolean } = {}
+    options: { signal?: AbortSignal; force?: boolean; personal?: boolean } = {}
   ): Promise<ChatDiaryRefreshResult> {
+    if (options.personal && !(await this.readPersonalizationState()).state.resolved.contributeMemories) {
+      return { dateKey, written: false, backfilled: 0, reason: "empty" };
+    }
     let model: AgentModel | undefined;
     try {
       model = this.memoryModelFor("memoryModel");
@@ -1270,7 +1319,9 @@ export class AgentSession {
     const usageModel = model ? this.auxiliaryUsageModels.get(model) : undefined;
     return await refreshChatDailyDiary(dateKey, {
       model,
-      allowActivity: this.activeConfig.activity.enabled,
+      sessionFile: options.personal ? this.recorder.filePath : undefined,
+      configDir: options.personal ? personalStateDir() : undefined,
+      allowActivity: !options.personal && this.activeConfig.activity.enabled,
       signal: options.signal,
       force: options.force,
       onUsage: (usage, operation) => { this.recordModelUsage(usage, operation, usageModel); },
@@ -1920,6 +1971,10 @@ export class AgentSession {
     const alias = this.currentModelManager()?.getInfo().modelAlias ?? turnConfig.defaultModel;
     const selected = turnConfig.models[alias];
     await this.recorder.flush();
+    if (runOptions.source === "auto") {
+      const background = (await readSessionCatalogRecord(this.persistenceRoot(), this.recorder.sessionId))?.background;
+      if (background && background.kind !== "triage") runOptions = { ...runOptions, personalRun: true };
+    }
     const executionEvents = await readSessionEvents(this.recorder.filePath);
     const acpProviders = executionEvents.flatMap((event) => (event.type === "message_metadata" || event.type === "user_message")
       && typeof event.metadata?.acpProvider === "string" ? [event.metadata.acpProvider] : []);
@@ -2264,8 +2319,12 @@ export class AgentSession {
           recordPerfPhase("turn.baseSystemPrompt", systemPromptPerfStartedAt, { runId: runtimeRunId }, this.options.workspaceRoot);
           // 心跳与自动回合都是用户不在场时运行，同样受个人助手的后台规则约束。
           if (runOptions.source !== undefined) {
-            const personal = await readPersonalRunSettings(this.persistenceRoot()).catch(() => undefined);
+            const personal = await readPersonalRunSettings(this.persistenceRoot(), runOptions.personalRun).catch(() => undefined);
             if (personal) prompt = appendHostTurnRules(prompt, personalUnattendedRules(personal));
+          } else if (!runOptions.emptyTurn) {
+            // 主对话有后台运行在跑时，新消息先分流：闲聊直接回，新工作另派，同一件事转给那次运行。
+            const busy = await this.personalBusyTurnRules();
+            if (busy) prompt = appendHostTurnRules(prompt, busy);
           }
           return appendExternalTurnContext(prompt, runOptions.promptContext);
         });
@@ -2420,6 +2479,35 @@ export class AgentSession {
       }
     }
     } finally { this.activeModelOverride?.cancelCatalogRefresh(); this.activeModelOverride = undefined; release(); }
+  }
+
+  /**
+   * 把后台已经写好的结论直接贴成一条助手消息，不调用模型。落盘、上下文和回合终态与普通回复一致，
+   * 时间线、手机端和下一轮模型看到的都是同一条消息。
+   */
+  async *postNotice(notice: AssistantNotice, options: AgentRunOptions = {}): AsyncGenerator<AgentSessionEvent> {
+    const release = this.beginOperation("notice");
+    this.recorder.setRuntimeContext({ runId: options.runId ?? randomUUID(), turnId: options.turnId ?? randomUUID() });
+    try {
+      const message: AgentAssistantMessage = { role: "assistant", content: [{ type: "text", text: notice.content }], stopReason: "stop" };
+      const reference = this.recordCanonicalMessage({ type: "agent_message", message, metadata: notice.metadata });
+      this.contextMessageReferences.push(reference);
+      this.contextMemory.replaceHistory([...this.contextMemory.getHistory(), message]);
+      this.recorder.record({
+        type: "assistant_message", content: notice.content, metadata: notice.metadata,
+        contextState: this.checkpointPersistenceError ? undefined : this.contextMemory.snapshot(),
+        messageId: reference.id, parentMessageId: reference.parentId, slotId: reference.slotId
+      });
+      const outcome: AgentTurnOutcome = { status: "completed", stopReason: "model_stop", steps: 0, output: notice.content };
+      await this.recordTurnOutcome(outcome);
+      await this.recorder.flush();
+      yield { type: "assistant.completed", content: notice.content };
+      yield { type: "status", status: "completed" };
+      yield doneEvent(outcome);
+    } finally {
+      this.recorder.setRuntimeContext(undefined);
+      release();
+    }
   }
 
   private async *runExternalAcp(input: string, options: AgentRunOptions, providerAlias: string, model: string): AsyncGenerator<AgentSessionEvent> {
@@ -3915,7 +4003,7 @@ export class AgentSession {
     const previousCheckpoint = this.contextMemory.snapshot().checkpoint;
     const state: SessionContextCheckpointState | undefined = result.checkpoint === undefined ? undefined : {
       goal: [], constraints: [], done: [], inProgress: [], blocked: [], decisions: [],
-      errorsAndFixes: [], userMessages: [], nextSteps: [], criticalContext: []
+      errorsAndFixes: [], userMessages: [], nextSteps: [], criticalContext: [], promises: [], waitingOn: []
     };
     const evidence: SessionContextCheckpoint["evidence"] = [];
     for (const field of sessionContextCheckpointFields) {
@@ -4039,6 +4127,46 @@ export class AgentSession {
 
   setOnTitleGenerated(callback: AgentSessionOptions["onTitleGenerated"]): void {
     this.options.onTitleGenerated = callback;
+  }
+
+  setOnReactionsChanged(callback: AgentSessionOptions["onReactionsChanged"]): void {
+    this.options.onReactionsChanged = callback;
+  }
+
+  /**
+   * 给当前会话里的一条消息加或删一个表情，返回这条消息现在的表情。规则见 session/reactions.ts。
+   * 消息必须在这条会话里；记录立即落盘，后一次操作总是在前一次的基础上改。
+   */
+  async react(messageId: string, change: MessageReaction & { remove?: boolean; ifNone?: boolean }): Promise<MessageReaction[]> {
+    // 回执与手动回应会同时读改写同一份列表，按本会话的提交顺序落盘。
+    const recorder = this.recorder;
+    const write = this.reactionWrites.then(() => this.writeReaction(recorder, messageId, change));
+    this.reactionWrites = write.then(() => undefined, () => undefined);
+    return await write;
+  }
+
+  private async writeReaction(recorder: SessionRecorder, messageId: string, change: MessageReaction & { remove?: boolean; ifNone?: boolean }): Promise<MessageReaction[]> {
+    const events = await readSessionEvents(recorder.filePath);
+    const known = events.some(event => (event.type === "user_message" || event.type === "assistant_message") && event.messageId === messageId && !event.auditOnly);
+    if (!known) throw new Error("That message is not in this conversation.");
+    const current = messageReactions(events).get(messageId) ?? [];
+    // 回执表情：这条消息上已经有表情时不再加。
+    if (change.ifNone && current.length) return current;
+    const next = applyReaction(current, change);
+    if (next.length === current.length && next.every((reaction, index) => reaction.emoji === current[index]?.emoji)) return next;
+    await recorder.recordAndFlush({ type: "message_metadata", messageId, metadata: { reactions: next } });
+    this.options.onReactionsChanged?.(recorder.sessionId, messageId, next);
+    return next;
+  }
+
+  /** 这条会话里最近一条你亲自发的消息（不算后台回合和插入的消息）。 */
+  async latestUserMessageId(): Promise<string | undefined> {
+    const events = await readSessionEvents(this.recorder.filePath);
+    for (let index = events.length - 1; index >= 0; index -= 1) {
+      const event = events[index]!;
+      if (event.type === "user_message" && event.messageId && !event.auditOnly && event.metadata?.source !== "auto" && event.metadata?.source !== "subagent") return event.messageId;
+    }
+    return undefined;
   }
 
   private scheduleTitle(): void {
@@ -4374,6 +4502,7 @@ export class AgentSession {
     await this.titleTask;
     await Promise.allSettled([...this.pendingMemoryTasks]);
     await this.pendingSkillExtraction;
+    await this.reactionWrites;
     this.closed = true;
     this.memoryRetriever.close();
     this.localMemory.close();
@@ -4527,7 +4656,7 @@ export class AgentSession {
       runId: runOptions.runId,
       turnId: runOptions.turnId,
       toolGate: runOptions.source !== undefined
-        ? async (toolName, capability, args) => await personalToolGate(this.persistenceRoot(), toolName, capability, args)
+        ? async (toolName, capability, args) => await personalToolGate(this.persistenceRoot(), toolName, capability, args, this.personalGrants, runOptions.personalRun)
         : undefined
     };
   }

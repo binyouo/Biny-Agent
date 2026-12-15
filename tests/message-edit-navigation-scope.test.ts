@@ -289,7 +289,8 @@ async function setupFixture(t: TestContext, twoTurns: boolean) {
     editPrompt: (...args: Parameters<DesktopApi["editPrompt"]>) => tracked(async () => {
       const [projectId, sessionId, index, input, attachments, key] = args;
       assert.equal(projectId, sessionInfo(sessionId).projectId);
-      assert.ok(index === 0 || (twoTurns && sessionId === SESSION && index === 1), "The API target must be one of the declared editable messages");
+      // 编辑目标优先使用用户消息 ID，缺失时才回退到序号。
+      assert.ok(index === sessionId + "-user" || (twoTurns && sessionId === SESSION && index === SESSION + "-user-second"), "The API target must be one of the declared editable messages");
       assert.ok(input.trim()); assert.deepEqual(attachments, []);
       assert.equal(typeof key, "string"); assert.ok(key);
       const edit = { args, gate: deferred<Receipt>(), settled: false };
@@ -471,7 +472,7 @@ for (const destination of [SESSION_B, SESSION_C]) {
     h.assertCurrent(destination);
     assert.equal(h.input() === currentInput, true, "An old receipt cannot replace the destination Composer");
     assert.equal(h.input().value, "Destination unsent draft");
-    assert.deepEqual(h.edits[0]!.args.slice(0, 5), [PROJECT, SESSION, 0, "Submitted source edit", []]);
+    assert.deepEqual(h.edits[0]!.args.slice(0, 5), [PROJECT, SESSION, SESSION + "-user", "Submitted source edit", []]);
     assert.deepEqual(h.calls.selection.at(-1), [sessionInfo(destination).projectId, destination, "chat"]);
     await h.navigate(SESSION); assert.equal(h.input().value, "Source unsent draft");
     assert.deepEqual(h.calls.network, []);
@@ -492,7 +493,7 @@ for (const destination of [SESSION_B, SESSION_C]) {
       assert.equal(h.input().value, "Destination edited message");
       assert.equal(h.document.body.textContent?.includes("Old source edit failed"), false);
       await h.typeInput("Destination continued edit"); await h.submit();
-      assert.deepEqual(h.edits[1]!.args.slice(0, 5), [sessionInfo(destination).projectId, destination, 0, "Destination continued edit", []]);
+      assert.deepEqual(h.edits[1]!.args.slice(0, 5), [sessionInfo(destination).projectId, destination, destination + "-user", "Destination continued edit", []]);
       await h.settle(1);
       assert.equal(h.document.querySelector(".composer-edit-banner") === null, true);
       assert.equal(h.input().value, "Destination ordinary draft");
@@ -566,7 +567,7 @@ test("current edit failure retains edited text and a deliberate retry uses a fre
   assert.deepEqual(h.calls.refresh, [PROJECT]);
   await h.typeInput("Retried current edit"); await h.submit();
   assert.notEqual(h.edits[1]!.args[5], h.edits[0]!.args[5]);
-  assert.deepEqual(h.edits[1]!.args.slice(0, 5), [PROJECT, SESSION, 0, "Retried current edit", []]);
+  assert.deepEqual(h.edits[1]!.args.slice(0, 5), [PROJECT, SESSION, SESSION + "-user", "Retried current edit", []]);
   await h.settle(1);
   assert.equal(h.input().value, "Separate ordinary draft");
   assert.equal(h.document.querySelector(".composer-edit-banner") === null, true);
@@ -650,7 +651,7 @@ for (const cancelFirst of [false, true]) {
       }
       await h.typeInput("Separate current-session draft");
       await h.beginEdit(SESSION, 1); await h.typeInput("Submitted second-message edit"); await h.submit();
-      assert.equal(h.edits[0]!.args[2], 1);
+      assert.equal(h.edits[0]!.args[2], SESSION + "-user-second");
       if (cancelFirst) await h.cancelEdit();
       await h.beginEdit(SESSION, 0);
       assert.equal(h.input().disabled, true, "Switching edit targets does not bypass the pending submit gate");
@@ -662,7 +663,7 @@ for (const cancelFirst of [false, true]) {
       assert.equal(h.input().value, "Read Edit source A.", "The old failed draft cannot replace text belonging to a different message index");
       assert.equal(h.document.body.textContent?.includes("Earlier second-message edit failed"), false);
       await h.typeInput("Explicit first-message edit"); await h.submit();
-      assert.deepEqual(h.edits[1]!.args.slice(0, 5), [PROJECT, SESSION, 0, "Explicit first-message edit", []]);
+      assert.deepEqual(h.edits[1]!.args.slice(0, 5), [PROJECT, SESSION, SESSION + "-user", "Explicit first-message edit", []]);
       await h.settle(1);
       assert.equal(h.document.querySelector(".composer-edit-banner") === null, true);
       assert.equal(h.input().value, "Separate current-session draft");

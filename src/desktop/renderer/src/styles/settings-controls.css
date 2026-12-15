@@ -226,6 +226,9 @@ textarea.settings-field { min-height: calc(88px * var(--font-scale, 1)); resize:
 .settings-switch:disabled { opacity: .5; cursor: default; }
 
 .settings-range {
+  --range-fill: var(--st-primary, var(--text));
+  --range-thumb: var(--surface);
+  --range-halo: color-mix(in srgb, var(--text) 14%, transparent);
   width: 100%;
   height: 22px;
   margin: 0;
@@ -234,19 +237,19 @@ textarea.settings-field { min-height: calc(88px * var(--font-scale, 1)); resize:
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-  accent-color: var(--st-primary);
+  accent-color: var(--range-fill);
   appearance: none;
 }
-.settings-range::-webkit-slider-runnable-track { height: 4px; border-radius: 999px; background: linear-gradient(90deg, var(--st-primary) 0 var(--range-progress, 0%), color-mix(in srgb, var(--text) 14%, transparent) var(--range-progress, 0%) 100%); }
-.settings-range::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -6px; border: 0; border-radius: 50%; background: var(--st-primary); box-shadow: 0 0 0 2px var(--st-card), 0 1px 3px var(--shadow-soft); }
-.settings-range::-moz-range-track { height: 4px; border-radius: 999px; background: color-mix(in srgb, var(--text) 14%, transparent); }
-.settings-range::-moz-range-progress { height: 4px; border-radius: 999px; background: var(--st-primary); }
-.settings-range::-moz-range-thumb { width: 16px; height: 16px; border: 0; border-radius: 50%; background: var(--st-primary); box-shadow: 0 0 0 2px var(--st-card), 0 1px 3px var(--shadow-soft); }
-.settings-range:focus-visible { outline: 1px solid var(--accent); outline-offset: 0px; }
+.settings-range::-webkit-slider-runnable-track { height: 6px; border-radius: 999px; background: linear-gradient(90deg, var(--range-fill) 0 var(--range-progress, 0%), var(--st-action-bg-active, color-mix(in srgb, var(--text) 14%, transparent)) var(--range-progress, 0%) 100%); }
+.settings-range::-webkit-slider-thumb { appearance: none; width: 16px; height: 16px; margin-top: -5px; border: 1px solid var(--range-fill); border-radius: 50%; background: var(--range-thumb); box-shadow: 0 1px 2px var(--shadow-soft); transition: box-shadow var(--st-motion-fast, 150ms) var(--st-ease, ease); }
+.settings-range::-moz-range-track { height: 6px; border-radius: 999px; background: var(--st-action-bg-active, color-mix(in srgb, var(--text) 14%, transparent)); }
+.settings-range::-moz-range-progress { height: 6px; border-radius: 999px; background: var(--range-fill); }
+.settings-range::-moz-range-thumb { width: 16px; height: 16px; border: 1px solid var(--range-fill); border-radius: 50%; background: var(--range-thumb); box-shadow: 0 1px 2px var(--shadow-soft); }
+.settings-range:focus-visible { outline: none; }
 .settings-range:not(:disabled) { cursor: pointer; }
-.settings-range::-webkit-slider-thumb { transition: transform var(--st-motion-fast) var(--st-ease-out), box-shadow var(--st-motion-fast) var(--st-ease); }
-.settings-range:hover:not(:disabled)::-webkit-slider-thumb { transform: scale(1.12); }
-.settings-range:active:not(:disabled)::-webkit-slider-thumb { transform: scale(1.2); box-shadow: 0 0 0 2px var(--st-card), 0 0 0 6px color-mix(in srgb, var(--text) 10%, transparent); }
+.settings-range:disabled { opacity: .5; }
+.settings-range:is(:hover, :focus-visible):not(:disabled)::-webkit-slider-thumb { box-shadow: 0 1px 2px var(--shadow-soft), 0 0 0 4px var(--range-halo); }
+.settings-range:is(:hover, :focus-visible):not(:disabled)::-moz-range-thumb { box-shadow: 0 1px 2px var(--shadow-soft), 0 0 0 4px var(--range-halo); }
 
 .settings-segmented, .settings-choice-tabs {
   display: inline-flex;

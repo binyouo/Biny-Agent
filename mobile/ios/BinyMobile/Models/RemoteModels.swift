@@ -44,6 +44,7 @@ struct RunningTask: Codable, Identifiable, Hashable {
     let waitingPermission: Bool
     /// 旧版主机不报告提问。
     let waitingInput: Bool?
+    var background: Bool? = nil
     var id: String { sessionId }
     var waiting: Bool { waitingPermission || waitingInput == true }
     var status: String { waitingPermission ? "等你授权" : waitingInput == true ? "等你回答" : "运行中" }
@@ -133,6 +134,12 @@ struct TimelineTurn: Codable, Identifiable, Equatable {
     let userAttachments: [AttachmentRef]?
     /// 由定时任务触发：用户消息是内部提示词，不当作用户发言展示。
     let automated: Bool?
+    let assistantMessageId: String?
+    /// 后台贴回主对话的结论：来源和它回应的那句话。
+    let notice: TimelineNotice?
+    /// 你那条消息和这条回复上的表情；主机推送变化时就地更新。
+    var userReactions: [MessageReaction]?
+    var assistantReactions: [MessageReaction]?
 
     var isRunning: Bool { status == "running" || status == "waiting_permission" }
 }

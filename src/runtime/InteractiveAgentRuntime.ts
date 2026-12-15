@@ -1,3 +1,4 @@
+import type { MessageReaction } from "../session/reactions.js";
 import { hasNativeMediaContent } from "../attachments/input.js";
 import { createRunDeadlineSignal } from "./runDeadline.js";
 import { validateRunOptions, parseRunVerification, withRunTaskGuidance, resolveRunDeadlineBudget, runVerificationApproval, closureStopReason, type RunCommandOptions, type RunCommandResult } from "./oneShot.js";
@@ -15,6 +16,7 @@ import {
   type AgentTurnOutcome,
   type AgentTurnStatus,
   type AgentTurnStopReason,
+  type AssistantNotice,
   type BlockedReason
 } from "../agent/types.js";
 import { isFullYesConfirmation } from "../permission/confirmation.js";
@@ -81,13 +83,27 @@ export interface InteractiveAgentHost {
   commands: CommandRuntime;
 }
 
+/** Desktop、TUI 和 Unix socket 客户端共享的最小交互运行时形状。 */
+/**
+ * 这些来源的回合按「用户不在场」执行（个人助手的五类档位和后台规则生效）：定时任务、目标与计划推进、后台任务回报、
+ * 个人助手的后台运行，以及这类回合里排队接着跑的消息（auto:）。
+ */
+export function isUnattendedContinuation(continuationSource: string | undefined): boolean {
+  return /^(?:automation:|graph:|plan-wake:|goal:|task-report:|personal-run:|personal-followup:|auto:)/u.test(continuationSource ?? "");
+}
+
 export interface InteractiveRuntimeHandle {
   submitPrompt(input: string, attachments?: AgentAttachment[], requestIds?: RuntimeRequestIds, promptContext?: string, capabilitySelection?: AgentCapabilitySelection, modelRoute?: "tool", fastMode?: boolean): SubmittedAgentRun;
   submitUserPrompt?(input: string, attachments?: AgentAttachment[], requestIds?: RuntimeRequestIds, promptContext?: string, capabilitySelection?: AgentCapabilitySelection, modelRoute?: "tool", fastMode?: boolean): SubmittedAgentRun;
   submitFollowupTurn?(requestIds: RuntimeRequestIds): SubmittedAgentRun;
   /** 不带用户消息的回合：后台任务结论由任务通知在回合开始时注入。 */
   submitTaskReportTurn?(requestIds: RuntimeRequestIds): SubmittedAgentRun;
+  /** 不带用户消息、也不调用模型的回合：把后台写好的结论直接贴进会话。 */
+  submitNoticeTurn?(notice: AssistantNotice, requestIds: RuntimeRequestIds): SubmittedAgentRun;
+  /** Host 内部监督回合：输入只进入本轮上下文，不写成新的 user_message。 */
   submitSupervisionTurn?(input: string, requestIds: RuntimeRequestIds, promptContext?: string): SubmittedAgentRun;
+  /** 给这条会话里的一条消息加或删一个表情；返回这条消息现在的表情。 */
+  react?(messageId: string, change: { emoji: string; by: "user" | "assistant"; remove?: boolean; ifNone?: boolean }): Promise<MessageReaction[]>;
   steer(input: string, attachments?: AgentAttachment[], requestIds?: RuntimeRequestIds): Promise<QueuedAgentMessage>;
   enqueue(input: string, attachments?: AgentAttachment[], requestIds?: RuntimeRequestIds): Promise<QueuedAgentMessage>;
   updateQueuedRunMessage?(messageId: string, input: string): Promise<void>;
@@ -142,6 +158,8 @@ interface AgentRun extends ActiveRunSnapshot {
   supervision: boolean;
   planSupervision: boolean;
   source?: "auto";
+  /** 贴结论的回合：不调用模型，直接把这条消息写进会话。 */
+  notice?: AssistantNotice;
 }
 
 interface PendingPermission extends PendingPermissionSnapshot {
@@ -234,6 +252,9 @@ export class InteractiveAgentRuntime {
     commandRuntime.agent.setOnTitleGenerated?.((sessionId, title) => {
       this.emit({ type: "session.title", sessionId, title, runId: "", timestamp: new Date().toISOString() });
     });
+    commandRuntime.agent.setOnReactionsChanged?.((sessionId, messageId, reactions) => {
+      this.emit({ type: "message.reactions", sessionId, messageId, reactions, runId: "", timestamp: new Date().toISOString() });
+    });
   }
 
   private getInfo(): AgentSessionInfo {
@@ -287,6 +308,16 @@ export class InteractiveAgentRuntime {
 
   submitTaskReportTurn(requestIds: RuntimeRequestIds): SubmittedAgentRun {
     return this.startRun("", [], false, requestIds, undefined, undefined, undefined, false, true);
+  }
+
+  async react(messageId: string, change: { emoji: string; by: "user" | "assistant"; remove?: boolean; ifNone?: boolean }): Promise<MessageReaction[]> {
+    if (this.closed) throw new Error("Agent runtime is closed.");
+    return await this.commandRuntime.agent.react(messageId, change);
+  }
+
+  submitNoticeTurn(notice: AssistantNotice, requestIds: RuntimeRequestIds): SubmittedAgentRun {
+    if (!notice.content.trim()) throw new Error("Notice content cannot be empty.");
+    return this.startRun("", [], false, requestIds, undefined, undefined, undefined, false, true, false, undefined, undefined, notice);
   }
 
   submitSupervisionTurn(input: string, requestIds: RuntimeRequestIds, promptContext?: string): SubmittedAgentRun {
@@ -456,7 +487,8 @@ export class InteractiveAgentRuntime {
         input || "请分析这些附件。",
         attachments,
         false,
-        { parentRunId: previousRun.runId, continuationSource: "message_queue", allowUserInput: previousRun.allowUserInput },
+        // 用户不在场的回合里排队的消息接着按用户不在场执行：后台会话里追加的指令不能绕过个人助手的档位。
+        { parentRunId: previousRun.runId, continuationSource: previousRun.source === "auto" ? "auto:message_queue" : "message_queue", allowUserInput: previousRun.allowUserInput },
         undefined,
         undefined,
         previousRun.capabilitySelection,
@@ -505,7 +537,8 @@ export class InteractiveAgentRuntime {
     emptyTurn = false,
     planSupervision = false,
     modelRoute?: "tool",
-    fastMode?: boolean
+    fastMode?: boolean,
+    notice?: AssistantNotice
   ): SubmittedAgentRun {
     if (this.closed) throw new Error("Agent runtime is closed.");
     if (this.state.kind === "maintenance") {
@@ -549,8 +582,9 @@ export class InteractiveAgentRuntime {
       replacementUserMessageId: requestIds?.replaceUserMessageId === undefined ? undefined : randomUUID(),
       supervision,
       planSupervision,
+      notice,
       // 后台任务回报的回合没有用户消息，标成 auto 只用于按「用户不在场」执行。
-      source: /^(?:automation:|graph:|plan-wake:|goal:|task-report:)/u.test(requestIds?.continuationSource ?? "") ? "auto" : undefined
+      source: isUnattendedContinuation(requestIds?.continuationSource) ? "auto" : undefined
     };
     const controller = new AbortController();
     try {
@@ -1298,7 +1332,9 @@ export class InteractiveAgentRuntime {
         source: run.source,
         recordSessionUserMessage: run.supervision ? false : undefined
       };
-      const stream = run.emptyTurn
+      const stream = run.notice
+        ? agent.postNotice(run.notice, runOptions)
+        : run.emptyTurn
         ? agent.startInterruptedFollowup(runOptions)
         : run.continuation
           ? agent.continueInterruptedTurn(runOptions)

@@ -78,6 +78,8 @@ interface WorkspaceProps {
   onRetryRuntime(): Promise<void>;
   writerConflict?: DesktopSessionWriterConflict;
   sessionLimits?: DesktopSessionLimits;
+  onLoadEarlier?(targetId?: string): Promise<boolean>;
+  /** 点「编辑」用户消息：文本回填到底部输入框。 */
   onEditRequest(turn: TimelineTurn): void;
   editInFlight?: { turnId: string; user: string; userMessageIndex?: number };
   generationError?: string;
@@ -97,10 +99,16 @@ interface WorkspaceProps {
   onOpenRuntime(): void;
   onSendActivitySuggestion?(text: string): Promise<void>;
   heroStart?: boolean;
+  /** 个人助手主对话：标题栏居中换成「对话 / 今日 / 例行任务」。 */
+  personalSwitch?: React.ReactNode;
+  /** 今日或例行任务：整页替换对话区和输入框。 */
+  personalPage?: React.ReactNode;
   children?: React.ReactNode;
 }
 
 export function Workspace({
+  personalSwitch,
+  personalPage,
   externalAgent = false,
   pendingApprovals,
   onOpenPendingApproval,
@@ -141,6 +149,7 @@ export function Workspace({
   onRetryRuntime,
   writerConflict,
   sessionLimits,
+  onLoadEarlier,
   onEditRequest,
   editInFlight,
   generationError,
@@ -187,12 +196,14 @@ export function Workspace({
         {runtimePanelOpen ? null : inspectorRail}
         <header className="biny-chat-toolbar">
           <div className="biny-chat-drag-region">
-            {sessionTitle || workspaceContext ? (
+            {/* 居中元信息落在顶部软边缘的满强度区内，不画底色或描边，与虚化层融为一体。
+              会话名只在侧栏非展开态补出，展开时由侧栏选中行承担。 */}
+            {personalSwitch ?? (sessionTitle || workspaceContext ? (
               <div className="biny-chat-meta">
                 {sessionTitle ? <div className="biny-chat-title" title={sessionTitle}>{sessionTitle}</div> : null}
                 {workspaceContext}
               </div>
-            ) : null}
+            ) : null)}
           </div>
         </header>
         <RuntimePanel
@@ -206,15 +217,16 @@ export function Workspace({
           selectedSessionId={sessionId}
           worktreeSession={sessionIsolation === "worktree"}
         />
-        <div className="biny-chat-body" ref={bodyRef}>
+        {personalPage}
+        <div className="biny-chat-body" hidden={personalPage !== undefined} ref={bodyRef}>
           {showLimitBanner && sessionLimits && sessionId ? (
             <div className="biny-session-limit-banner" role="status">
               <span>
                 这个会话已写入 {(sessionLimits.sizeBytes / 1048576).toFixed(1)} MB / {Math.round(sessionLimits.maxSizeBytes / 1048576)} MB（{sessionLimits.eventCount.toLocaleString()} 个事件）。
-                越大打开和回放越慢，建议分叉出新会话继续。
+                {personalSwitch ? "接近上限后可能无法继续，请在个人助手设置中新建主对话。" : "越大打开和回放越慢，建议分叉出新会话继续。"}
               </span>
-              <button onClick={onCreateBranch} type="button">分叉新会话</button>
-              <button aria-label="忽略" className="biny-session-limit-dismiss" onClick={() => setLimitBannerDismissedFor(sessionId)} type="button">×</button>
+              {!personalSwitch && <button onClick={onCreateBranch} type="button">分叉新会话</button>}
+              <button aria-label="忽略" className="biny-session-limit-dismiss" onClick={() => setLimitBannerDismissedFor(sessionId)} type="button"><Icon name="close" size={14} /></button>
             </div>
           ) : null}
           {loading ? <LoadingState /> : hasConversation && projectId ? (
@@ -252,6 +264,8 @@ export function Workspace({
                 turns={turns}
                 recovery={recovery}
                 onResume={onResumeInterrupted}
+                pageFromCheckpoint={personalSwitch !== undefined}
+                onLoadEarlier={onLoadEarlier}
               />
             </ChatScroll>
           ) : showHero ? null : (
@@ -277,7 +291,7 @@ export function Workspace({
             </ChatHero>
           ) : null}
         </div>
-        <div ref={composerRef} className={`biny-chat-composer${writerConflict || runtimeError ? " has-runtime-recovery" : ""}`} inert={loading} aria-busy={loading}>
+        <div ref={composerRef} className={`biny-chat-composer${writerConflict || runtimeError ? " has-runtime-recovery" : ""}`} hidden={personalPage !== undefined} inert={loading} aria-busy={loading}>
             {sessionId && !writerConflict && !runtimeError ? <>
               <SessionGoalPanel key={`${sessionId}:${planProjection?.goal?.goalId ?? ""}`} sessionId={sessionId} projection={planProjection} onMutation={onRuntimeMutation} onError={onRuntimeError} />
               <TodoProgressPanel sessionId={sessionId} projection={planProjection} running={running} />

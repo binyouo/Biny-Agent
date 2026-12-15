@@ -77,7 +77,7 @@ export async function automationListCommand(workspaceRoot: string, options: Json
   await hostAction(workspaceRoot, options, async (client) => await client.automationList());
 }
 
-export async function automationCreateCommand(workspaceRoot: string, input: AutomationCreateInput, options: JsonOption = {}): Promise<void> {
+export async function automationCreateCommand(workspaceRoot: string, input: AutomationCreateInput & { sourceSessionId?: string }, options: JsonOption = {}): Promise<void> {
   await hostAction(workspaceRoot, options, async (client) => await client.automationCreate(input));
 }
 
@@ -148,6 +148,26 @@ export async function taskInspectCommand(workspaceRoot: string, taskRunId: strin
 
 export async function taskWaitCommand(workspaceRoot: string, taskRunId: string, options: JsonOption & { session: string; waitMs?: number; afterRevision?: number }): Promise<void> {
   await hostAction(workspaceRoot, options, async (client) => await client.taskWait(taskRunId, options.session, options.waitMs, options.afterRevision));
+}
+
+export async function reactCommand(workspaceRoot: string, emoji: string, options: JsonOption & { session: string; message?: string; remove?: boolean }): Promise<void> {
+  await hostAction(workspaceRoot, options, async (client) => await client.messageReact(options.session, options.message, emoji, { by: "assistant", remove: options.remove }));
+}
+
+export async function backgroundStartCommand(workspaceRoot: string, title: string, options: JsonOption & { task: string; session: string }): Promise<void> {
+  await hostAction(workspaceRoot, options, async (client) => await client.personalRunStart(title, options.task, options.session));
+}
+
+export async function backgroundListCommand(workspaceRoot: string, options: JsonOption = {}): Promise<void> {
+  await hostAction(workspaceRoot, options, async (client) => await client.personalRunList());
+}
+
+export async function backgroundMessageCommand(workspaceRoot: string, runId: string, message: string, options: JsonOption = {}): Promise<void> {
+  await hostAction(workspaceRoot, options, async (client) => await client.personalRunMessage(runId, message));
+}
+
+export async function backgroundStopCommand(workspaceRoot: string, runId: string, options: JsonOption = {}): Promise<void> {
+  await hostAction(workspaceRoot, options, async (client) => await client.personalRunStop(runId));
 }
 
 export async function taskListCommand(workspaceRoot: string, options: JsonOption & { status?: string; limit?: number; cursor?: number; newestFirst?: boolean } = {}): Promise<void> {
