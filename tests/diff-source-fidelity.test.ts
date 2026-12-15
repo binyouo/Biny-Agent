@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { createToolPermissionRequest } from "../src/tools/display/ToolDisplay.js";
 import { createEditFileTool } from "../src/tools/file/editFile.js";
+import { createWriteFileTool } from "../src/tools/file/writeFile.js";
 import { formatToolDiffSummary } from "../src/tui/toolDiffSummary.js";
 import { countDiffStats, parseDiffHunks } from "../src/desktop/renderer/src/sessionChanges.js";
 import { ToolPermission } from "../src/desktop/renderer/src/components/ToolActivity.js";
@@ -120,3 +121,48 @@ function runnable<TResult>(execution: ToolExecution<TResult>): RunnableToolExecu
   if ("isError" in execution) throw new Error(execution.errorMessage);
   return execution;
 }
+
+test("覆盖空文件时确认提示和提交记录都应标明原文件存在", async () => {
+  await withWorkspace(async workspaceRoot => {
+    const context = { workspaceRoot, ignore: [] };
+    const args = { path: "empty.txt", content: "text\n" };
+    await writeFile(path.join(workspaceRoot, args.path), "");
+    const request = await createToolPermissionRequest({ id: "empty", name: "Write", args }, context);
+    const execution = runnable(await createWriteFileTool(context).resolveExecution(args));
+    const { change } = await execution.execute({ toolCallId: "empty", operationId: "write" });
+    assert.equal(request.changeSummary, "Overwrite empty.txt");
+    assert.equal(change.operation, "update");
+    assert.equal(change.diff, "--- a/empty.txt\n+++ b/empty.txt\n@@\n+text");
+    assert.equal(request.diff, change.diff);
+  });
+});
+
+test("创建和删除空文件不应显示无变化，删除预览与提交一致", async () => {
+  await withWorkspace(async workspaceRoot => {
+    const context = { workspaceRoot, ignore: [] };
+    const create = runnable(await createWriteFileTool(context).resolveExecution({ path: "empty.txt", content: "" }));
+    const created = await create.execute({ toolCallId: "empty", operationId: "create" });
+    assert.match(created.change.diff, /^--- \/dev\/null\n\+\+\+ b\/empty\.txt/u);
+    const args = { path: "empty.txt", operation: "delete" } as const;
+    const request = await createToolPermissionRequest({ id: "remove", name: "Edit", args }, context);
+    const remove = runnable(await createEditFileTool(context).resolveExecution(args));
+    const removed = await remove.execute({ toolCallId: "remove", operationId: "delete" });
+    assert.match(removed.change.diff, /^--- a\/empty\.txt\n\+\+\+ \/dev\/null/u);
+    assert.equal(request.diff, removed.change.diff);
+  });
+});
+
+test("Write 不把未配对的代理项静默替换成 U+FFFD", async () => {
+  await withWorkspace(async workspaceRoot => {
+    const tool = createWriteFileTool({ workspaceRoot, ignore: [] });
+    const file = path.join(workspaceRoot, "old");
+    await writeFile(file, "original");
+    const args = { path: "old", content: "🌱\uD800" };
+    await assert.rejects(createToolPermissionRequest({ id: "unicode", name: "Write", args }, { workspaceRoot, ignore: [] }), /valid Unicode/u);
+    await assert.rejects(async () => {
+      const execution = runnable(await tool.resolveExecution(args));
+      await execution.execute({ toolCallId: "unicode", operationId: "write" });
+    }, /valid Unicode/u);
+    assert.equal(await readFile(file, "utf8"), "original");
+  });
+});

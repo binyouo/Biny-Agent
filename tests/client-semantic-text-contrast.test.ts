@@ -85,7 +85,8 @@ test("MCP contrast fixture follows the actual title and opaque dialog background
   assert.match(component, /className=\{`biny-mcp-test-result is-\$\{testResult\.success \? "success" : "error"\}`\}[\s\S]*?<div><strong>\{testResult\.success \? "连接测试成功" : "连接测试失败"\}<\/strong><span>/u);
   assert.equal(declaration(".biny-mcp-dialog", "background"), "var(--biny-surface-elevated)");
   assert.equal(declaration(".biny-mcp-dialog-scroll", "background"), undefined);
-  assert.equal(declaration(".biny-mcp-test-result", "font-size"), "11px");
+  // 基准 11px 随界面字号缩放；对比度计算用的就是这条基准值。
+  assert.equal(declaration(".biny-mcp-test-result", "font-size"), "calc(11px * var(--font-scale, 1))");
   for (const selector of [".biny-mcp-test-result span", ".biny-mcp-test-result small"]) {
     assert.equal(declaration(selector, "color"), "var(--biny-text-secondary)");
   }

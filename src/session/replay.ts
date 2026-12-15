@@ -76,16 +76,16 @@ export function replaySessionEvents(recordedEvents: SessionEvent[], options: Ses
   const recovery = interruptedToolResults(recordedEvents, options);
   const recoveredToolResults = recovery.results;
   const events = orderRecoveredToolResults(recordedEvents, recoveredToolResults);
+  const messageTree = sessionMessageTree(events);
   const activeEvents = activeRetry && options.retryOrigin
     ? retryProjectionEvents(events, activeRetry, options.retryOrigin)
-    : activeSessionEventsForPath(events);
+    : activeSessionEventsForPath(events, messageTree);
   const projectionOptions = {
     discardedToolCallIds: new Set(recovery.discarded.map((call) => call.toolCallId).filter((id): id is string => id !== undefined)),
     recoveredToolResults,
     ownedRetryTurnId: activeRetry ? options.retryOrigin?.ownerTurnId : undefined
   };
   const projection = projectSessionConversation(activeEvents, projectionOptions, events);
-  const messageTree = sessionMessageTree(events);
   const checkpointPath = contextCheckpointPath(events, messageTree, projection, projectionOptions,
     activeRetry && options.retryOrigin ? prefix => {
       const witness = options.retryOrigin!.admissionHighWater;
@@ -198,10 +198,37 @@ function orderRecoveredToolResults(recordedEvents: SessionEvent[], newResults: T
   if (!recoveryEvents.length) return recordedEvents;
 
   const base = recordedEvents.filter((event) => event.type !== "tool_result" || !event.recovered);
+  // 从尾往前只记录最近一次调用之后的消息边界。canonical 消息本身也可能包含调用。
+  const missing = new Set(recoveryEvents.map((result) => result.toolCallId));
+  const legacy = missing.delete(undefined);
+  const byId = new Map<string, number>();
+  const byTool = new Map<string, Map<number | undefined, number>>();
+  let next = base.length;
+  for (let index = base.length - 1; index >= 0 && (missing.size || legacy); index -= 1) {
+    const event = base[index]!;
+    if (event.type === "tool_call") {
+      if (event.toolCallId !== undefined && missing.delete(event.toolCallId)) byId.set(event.toolCallId, next);
+      if (legacy) {
+        const sequences = byTool.get(event.tool) ?? new Map<number | undefined, number>();
+        if (!sequences.has(undefined)) sequences.set(undefined, next);
+        if (!sequences.has(event.sequence)) sequences.set(event.sequence, next);
+        byTool.set(event.tool, sequences);
+      }
+    } else if (event.type === "agent_message" && event.message.role === "assistant") {
+      for (const part of event.message.content) {
+        if (part.type === "toolCall" && missing.delete(part.id)) byId.set(part.id, next);
+      }
+      next = index;
+    } else if ((event.type === "user_message" || event.type === "assistant_message") && !event.auditOnly) {
+      next = index;
+    }
+  }
+
   const insertBefore = new Map<number, ToolResultEvent[]>();
   for (const result of recoveryEvents) {
-    const callIndex = findRecoveryCallIndex(base, result);
-    const boundary = findRecoveryBoundary(base, callIndex);
+    const boundary = (result.toolCallId === undefined
+      ? byTool.get(result.tool)?.get(result.sequence)
+      : byId.get(result.toolCallId)) ?? base.length;
     const pending = insertBefore.get(boundary) ?? [];
     pending.push(result);
     insertBefore.set(boundary, pending);
@@ -216,31 +243,13 @@ function orderRecoveredToolResults(recordedEvents: SessionEvent[], newResults: T
   return ordered;
 }
 
-function findRecoveryCallIndex(events: SessionEvent[], result: ToolResultEvent): number {
-  for (let index = events.length - 1; index >= 0; index -= 1) {
-    const event = events[index];
-    if (event?.type === "tool_call") {
-      if (result.toolCallId !== undefined && event.toolCallId === result.toolCallId) return index;
-      if (result.toolCallId === undefined
-        && event.tool === result.tool
-        && (result.sequence === undefined || event.sequence === result.sequence)) return index;
-    }
-    if (event?.type === "agent_message" && event.message.role === "assistant" && result.toolCallId !== undefined
-      && event.message.content.some((part) => part.type === "toolCall" && part.id === result.toolCallId)) return index;
-  }
-  return events.length - 1;
-}
-
-function findRecoveryBoundary(events: SessionEvent[], callIndex: number): number {
-  const start = Math.max(0, callIndex + 1);
-  for (let index = start; index < events.length; index += 1) {
-    const event = events[index];
-    if ((event?.type === "user_message" || event?.type === "assistant_message") && !event.auditOnly) return index;
-    if (event?.type === "agent_message" && event.message.role === "assistant") return index;
-  }
-  return events.length;
-}
-
+/**
+ * 补齐没有结果的工具调用。
+ *
+ * 进程被 Ctrl+C 或崩溃打断时，session 里会留下只有 tool_call 没有 tool_result 的记录，
+ * 而模型协议要求每个 tool-call 必须有对应结果，缺一个整段历史就会被拒。这里根据审计账本
+ * 补一条成功、取消、失败或 unknown 的结果；未提交执行证据的调用保守处理为 unknown。
+ */
 interface RecoveryLedgerEntry {
   tool: string;
   toolCallId?: string;
@@ -729,7 +738,9 @@ function latestContextCheckpoint(
         errorsAndFixes: [...event.state.errorsAndFixes],
         userMessages: [...event.state.userMessages],
         nextSteps: [...event.state.nextSteps],
-        criticalContext: [...event.state.criticalContext]
+        criticalContext: [...event.state.criticalContext],
+        promises: [...event.state.promises],
+        waitingOn: [...event.state.waitingOn]
       },
       evidence: event.evidence?.map((claim) => ({
         ...claim,
@@ -765,16 +776,23 @@ function applyContextCheckpoint(
 }
 
 export function sessionUsage(events: SessionEvent[]): SessionUsage[] {
-  return events.flatMap((event) => {
-    const usage = event.type === "assistant_message" && event.usage !== undefined ? [event.usage] : [];
-    const preparationUsage = event.type === "user_message" && event.preparationUsage !== undefined ? event.preparationUsage : [];
-    const relatedUsage = "relatedUsage" in event && event.relatedUsage !== undefined ? event.relatedUsage : [];
-    return [...usage, ...preparationUsage, ...relatedUsage];
-  });
+  const usage: SessionUsage[] = [];
+  for (const event of events) {
+    if (event.type === "assistant_message" && event.usage !== undefined) usage.push(event.usage);
+    if (event.type === "user_message" && event.preparationUsage !== undefined) {
+      for (const item of event.preparationUsage) usage.push(item);
+    }
+    if ("relatedUsage" in event && event.relatedUsage !== undefined) {
+      for (const item of event.relatedUsage) usage.push(item);
+    }
+  }
+  return usage;
 }
 
 function sessionModelRequests(events: SessionEvent[]): ModelRequestMetrics[] {
-  return events.flatMap((event) => event.type === "model_request" ? [event.metrics] : []);
+  const requests: ModelRequestMetrics[] = [];
+  for (const event of events) if (event.type === "model_request") requests.push(event.metrics);
+  return requests;
 }
 
 export function sessionEventsToConversation(
@@ -796,8 +814,9 @@ function uncoveredCanonicalToolCalls(
   events: readonly SessionEvent[],
   sourceEvents: readonly SessionEvent[]
 ): ReadonlySet<SessionEvent> {
-  const projected = new Set(events);
   const uncovered = new Set<SessionEvent>();
+  if (!events.some(event => event.type === "agent_message" && event.message.role === "assistant")) return uncovered;
+  const projected = new Set(events);
   let frontier: Extract<SessionEvent, { type: "agent_message" }> | undefined;
   let tail: SessionEvent[] = [];
   const finishSegment = (): void => {
@@ -813,7 +832,7 @@ function uncoveredCanonicalToolCalls(
     } else if (event.type === "agent_message" && event.message.role === "assistant") {
       frontier = event;
       tail = [];
-    } else if (event.type === "tool_call" && event.toolCallId && !event.auditOnly && event.importSource === undefined) {
+    } else if (frontier && event.type === "tool_call" && event.toolCallId && !event.auditOnly && event.importSource === undefined) {
       tail.push(event);
     }
   }
@@ -830,8 +849,9 @@ function projectSessionConversation(
   } = {},
   sourceEvents: readonly SessionEvent[] = events
 ): SessionConversationProjection {
-  const emotionMetadata = sessionMessageMetadataForIds(events,
-    new Set(events.flatMap(event => event.type === "user_message" && event.messageId ? [event.messageId] : [])));
+  const userIds = new Set<string>();
+  for (const event of events) if (event.type === "user_message" && event.messageId) userIds.add(event.messageId);
+  const emotionMetadata = sessionMessageMetadataForIds(events, userIds);
   const uncoveredCalls = new Set(uncoveredCanonicalToolCalls(events, sourceEvents));
   if (options.ownedRetryTurnId) for (const event of events) {
     if (event.type === "tool_call" && !event.auditOnly && event.importSource === undefined
@@ -842,18 +862,20 @@ function projectSessionConversation(
   const references: SessionMessageReference[] = [];
   const pendingCalls: Array<{ id: string; name: string; args: unknown }> = [];
   const openCalls = new Map<string, { id: string; name: string; args: unknown }>();
-  const canonicalCallIds = new Set(events.flatMap((event) => event.type === "agent_message" && event.message.role === "assistant"
-    ? event.message.content.flatMap((part) => part.type === "toolCall" ? [part.id] : [])
-    : []));
-  const canonicalResultIds = new Set(events.flatMap((event) => event.type === "agent_message" && event.message.role === "toolResult"
-    ? [event.message.toolCallId]
-    : []));
+  // Canonical agent_message 与审计事件会同时记录同一次调用；无论落盘顺序如何都只投影一次。
+  const canonicalCallIds = new Set<string>();
+  const canonicalResultIds = new Set<string>();
+  for (const event of events) {
+    if (event.type !== "agent_message") continue;
+    if (event.message.role === "toolResult") canonicalResultIds.add(event.message.toolCallId);
+    else for (const part of event.message.content) if (part.type === "toolCall") canonicalCallIds.add(part.id);
+  }
   let pendingAssistantContent = "";
   let pendingReasoningBlocks: ReasoningBlock[] | undefined;
   let callsFlushed = false;
   let canonicalTurn = false;
   const projectedTailCallIds = new Set<string>();
-  const recoveredResults = new Set(options.recoveredToolResults ?? []);
+  let recoveryByCall: Map<string, Array<{ event: ToolResultEvent; order: number }>> | undefined;
   const consumedRecoveredResults = new Set<Extract<SessionEvent, { type: "tool_result" }>>();
   const appendMessage = (message: AgentMessage, id?: string, parentId?: string, slotId?: string): void => {
     references.push({ id, index: messages.length, parentId, slotId });
@@ -902,10 +924,27 @@ function projectSessionConversation(
   };
 
   const appendRecoveredResultsForOpenCalls = (): void => {
-    for (const event of recoveredResults) {
-      if (consumedRecoveredResults.has(event)) continue;
-      const toolCallId = event.toolCallId;
-      if (!toolCallId || !openCalls.has(toolCallId)) continue;
+    if (!openCalls.size || !options.recoveredToolResults?.length) return;
+    // 被分支筛选或中断标记隔开的调用才需要补查。每个调用按恢复顺序消费一次。
+    if (!recoveryByCall) {
+      recoveryByCall = new Map();
+      const results = [...new Set(options.recoveredToolResults)];
+      for (let order = results.length - 1; order >= 0; order--) {
+        const event = results[order]!;
+        if (!event.toolCallId) continue;
+        const queue = recoveryByCall.get(event.toolCallId) ?? [];
+        queue.push({ event, order });
+        recoveryByCall.set(event.toolCallId, queue);
+      }
+    }
+    const pending = [];
+    for (const id of openCalls.keys()) {
+      const next = recoveryByCall.get(id)?.pop();
+      if (next) pending.push(next);
+    }
+    pending.sort((left, right) => left.order - right.order);
+    for (const { event } of pending) {
+      const toolCallId = event.toolCallId!;
       consumedRecoveredResults.add(event);
       if (event.auditOnly || options.discardedToolCallIds?.has(toolCallId)) {
         openCalls.delete(toolCallId);
@@ -1008,7 +1047,8 @@ function projectSessionConversation(
     if (event.type === "tool_result") {
       if (event.toolCallId && options.discardedToolCallIds?.has(event.toolCallId)) continue;
       if (event.toolCallId && canonicalResultIds.has(event.toolCallId)) continue;
-      if (event.recovered && recoveredResults.has(event) && consumedRecoveredResults.has(event)) continue;
+      if (event.recovered && consumedRecoveredResults.has(event)) continue;
+      // 已提交批次继续使用 canonical；未提交尾批次的持久结果随已投影的调用一起保留。
       if (canonicalTurn && !event.recovered && event.importSource === undefined
         && !(event.toolCallId && projectedTailCallIds.has(event.toolCallId))) continue;
       const toolCallId = event.toolCallId!;
@@ -1026,23 +1066,34 @@ function projectSessionConversation(
 }
 
 function completeCanonicalStepResults(events: SessionEvent[]): SessionEvent[] {
-  const canonicalResults = new Set(events.flatMap((event) => event.type === "agent_message" && event.message.role === "toolResult" ? [event.message.toolCallId] : []));
-  const auditedResults = new Map(events.flatMap((event) => event.type === "tool_result" && event.toolCallId && !event.auditOnly ? [[event.toolCallId, event] as const] : []));
-  return events.flatMap((event): SessionEvent[] => {
-    if (event.type !== "agent_message" || event.message.role !== "assistant") return [event];
-    const missing = event.message.content.flatMap((part): SessionEvent[] => {
-      if (part.type !== "toolCall" || canonicalResults.has(part.id)) return [];
+  if (!events.some(event => event.type === "agent_message" && event.message.role === "assistant")) return events;
+  const canonicalResults = new Set<string>();
+  const auditedResults = new Map<string, ToolResultEvent>();
+  for (const event of events) {
+    if (event.type === "agent_message") {
+      if (event.message.role === "toolResult") canonicalResults.add(event.message.toolCallId);
+    } else if (event.type === "tool_result" && event.toolCallId && !event.auditOnly) {
+      auditedResults.set(event.toolCallId, event);
+    }
+  }
+  if (!auditedResults.size) return events;
+  const completed: SessionEvent[] = [];
+  for (const event of events) {
+    completed.push(event);
+    if (event.type !== "agent_message" || event.message.role !== "assistant") continue;
+    for (const part of event.message.content) {
+      if (part.type !== "toolCall" || canonicalResults.has(part.id)) continue;
       const result = auditedResults.get(part.id);
-      if (!result || result.tool !== part.name) return [];
+      if (!result || result.tool !== part.name) continue;
       canonicalResults.add(part.id);
-      return [{ type: "agent_message", message: {
+      completed.push({ type: "agent_message", message: {
         role: "toolResult", toolCallId: part.id, toolName: part.name,
         content: [{ type: "text", text: stringifyResult(result.result) }], details: result.result,
         isError: result.executionStatus !== undefined && result.executionStatus !== "succeeded"
-      } }];
-    });
-    return [event, ...missing];
-  });
+      } });
+    }
+  }
+  return completed;
 }
 
 function replayReasoningParts(blocks: ReasoningBlock[] | undefined): AgentReasoningContent[] {

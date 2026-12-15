@@ -14,6 +14,7 @@ async function harness() {
   const React = await import("react");
   Object.assign(dom.window, { matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }),
     biny: { updateSettingsDraftState: async () => {}, personalSettings: async () => ({ checkIn: false, reportResults: true, permissions: { web: "allow", browser: "allow", files: "allow", send: "ask", spend: "ask" } }), previewAppearance: async () => {}, activitySettings: async () => { throw new Error("offline"); },
+      personalPastMains: async () => [], personalPreferences: async () => [],
       quickChatSettings: async () => ({ autoHideOnBlur: true, injectScreenContext: false, clickThrough: false }),
       applicationImports: async () => ({ sources: [], history: [], sync: { enabled: false, hasSelection: false } }),
       toolOptimizationStats: async (): Promise<DesktopToolOptimizationStats> => ({
@@ -413,7 +414,7 @@ test("侧栏菜单支持方向键和首尾导航，Escape 还原触发按钮；�
   } finally { await h.close(); }
 });
 
-test("模型面板打开即聚焦搜索，方向键在搜索与模型间移动，推理强度在同一面板内选择，Escape 关闭后恢复焦点", async () => {
+test("模型面板打开即聚焦搜索，方向键在搜索与模型间移动，Escape 关闭后恢复焦点", async () => {
   const h = await harness();
   const anchor = document.createElement("button");
   anchor.textContent = "选择模型";
@@ -422,11 +423,10 @@ test("模型面板打开即聚焦搜索，方向键在搜索与模型间移动�
   anchor.focus();
   try {
     const { ModelPickerMenu } = await import("../src/desktop/renderer/src/components/composer/ModelPickerMenu.js");
-    const selected: string[] = [];
     function PickerExample(): React.ReactNode {
       const [open, setOpen] = h.React.useState(true);
-      return h.React.createElement(ModelPickerMenu, { anchorRef: { current: anchor }, currentAlias: "first", currentThinking: "off", open,
-        thinkingLevels: ["off", "high"], onClose: () => setOpen(false), onSelectModel() {}, onSelectThinking: value => { selected.push(value); },
+      return h.React.createElement(ModelPickerMenu, { anchorRef: { current: anchor }, currentAlias: "first", open,
+        onClose: () => setOpen(false), onSelectModel() {},
         models: [{ alias: "first", displayName: "快速模型", model: "first-model" }, { alias: "second", displayName: "备用模型", model: "second-model" }]
           .map(model => ({ ...model, provider: "local", providerType: "openai-compatible", available: true, efforts: [], thinkingLevelMap: {}, defaultThinking: "off" })) } as unknown as Parameters<typeof ModelPickerMenu>[0]);
     }
@@ -445,21 +445,13 @@ test("模型面板打开即聚焦搜索，方向键在搜索与模型间移动�
     await press("ArrowUp");
     await press("ArrowUp");
     assert.ok(document.activeElement === search, "从第一项向上回到搜索框");
-
-    const levels = [...document.querySelectorAll<HTMLElement>('[aria-label="选择推理强度"] [role="menuitemradio"]')];
-    assert.deepEqual(levels.map(node => node.textContent), ["Off", "High"]);
-    assert.equal(levels[0]!.getAttribute("aria-checked"), "true");
-    levels[0]!.focus();
-    await press("ArrowRight");
-    assert.ok(document.activeElement === levels[1]);
-    await h.React.act(() => levels[1]!.click());
-    assert.deepEqual(selected, ["high"], "原生按钮激活也必须提交选项，不能只监听指针按下");
+    assert.equal(document.querySelector('[aria-label="选择推理强度"]'), null, "推理强度不在模型面板内");
     await press("Escape");
     assert.ok(document.activeElement === anchor, "关闭后焦点回到触发器");
   } finally { anchor.remove(); await h.close(); }
 });
 
-test("聊天模型面板显示模型 ID，保留显示名搜索，面板退场期间不可操作且快速重开可继续选择", async context => {
+test("聊天模型面板分两层显示名称、能力与模型 ID，保留显示名搜索，面板退场期间不可操作且快速重开可继续选择", async context => {
   const h = await harness();
   const anchor = document.createElement("button");
   document.body.append(anchor);
@@ -489,7 +481,7 @@ test("聊天模型面板显示模型 ID，保留显示名搜索，面板退场�
       const [open, setOpen] = h.React.useState(true);
       reopen = () => setOpen(true);
       return h.React.createElement(ModelPickerMenu, { anchorRef: { current: anchor }, open, currentAlias: "first",
-        thinkingLevels: [], onClose: () => setOpen(false), onSelectThinking() {},
+        onClose: () => setOpen(false),
         onSelectModel: alias => { chosen.push(alias); setOpen(false); },
         models: [{ alias: "first", displayName: "快速模型", model: "first-model", contextWindow: 1_000_000, capabilities: { vision: true } },
           { alias: "second", displayName: "备用模型", model: "second-model", supportsTools: false }].map(model => ({ ...model,
@@ -498,21 +490,26 @@ test("聊天模型面板显示模型 ID，保留显示名搜索，面板退场�
     }
     await h.render(h.React.createElement(Example));
     await frame();
-    assert.deepEqual([...document.querySelectorAll('.model-picker-option-label strong')].map(node => node.textContent), ["first-model", "second-model"]);
+    assert.deepEqual([...document.querySelectorAll('.model-picker-option-name strong')].map(node => node.textContent), ["快速模型", "备用模型"]);
+    // 行首是选中勾；上层显示名，下层左侧能力徽标（固定顺序、只列具备的能力）、右侧模型 ID。
     const [firstRow, secondRow] = [...document.querySelectorAll<HTMLElement>('.model-picker-option')];
-    assert.deepEqual([...firstRow!.children].map(node => node.className), ["model-picker-option-label", "model-capability-badges", "model-picker-option-check"]);
-    assert.deepEqual([...firstRow!.querySelectorAll(".model-capability-badge")].map(node => [node.getAttribute("data-capability"), node.getAttribute("aria-label")]),
+    assert.deepEqual([...firstRow!.children].map(node => node.className), ["model-picker-option-check", "model-picker-option-body"]);
+    assert.ok(firstRow!.querySelector(".model-picker-option-check svg"), "当前模型在行首打勾");
+    assert.equal(secondRow!.querySelector(".model-picker-option-check svg"), null);
+    const firstMeta = firstRow!.querySelector(".model-picker-option-meta")!;
+    assert.deepEqual([...firstMeta.children].map(node => node.className), ["model-capability-badges", "model-picker-option-id"]);
+    assert.deepEqual([...firstMeta.querySelectorAll(".model-capability-badge")].map(node => [node.getAttribute("data-capability"), node.getAttribute("aria-label")]),
       [["vision", "图片输入"], ["tools", "工具调用"]]);
-    assert.equal(firstRow!.querySelector(".model-capability-context")?.textContent, "1M");
-    assert.ok(firstRow!.querySelector(".model-picker-option-check svg"), "当前模型在行尾打勾");
-    assert.deepEqual([...secondRow!.children].map(node => node.className), ["model-picker-option-label", "model-picker-option-check"], "不支持工具且无已知窗口时不占徽标位");
-    assert.match(firstRow!.querySelector<HTMLElement>(".model-picker-option-label")!.title, / · first-model · 快速模型$/u);
+    assert.equal(firstMeta.querySelector(".model-capability-context")?.textContent, "1M");
+    assert.equal(firstMeta.querySelector(".model-picker-option-id")?.textContent, "first-model");
+    assert.deepEqual([...secondRow!.querySelector(".model-picker-option-meta")!.children].map(node => node.className), ["model-picker-option-id"],
+      "不支持工具且无已知窗口时不占徽标位");
+    assert.match(firstRow!.querySelector<HTMLElement>(".model-picker-option-name")!.title, / · first-model · 快速模型$/u);
     assert.equal(firstRow!.title, "", "行本身不挂原生提示，避免和徽标说明叠在一起");
-    assert.equal(document.querySelector('.model-picker-thinking'), null, "没有推理档位时不显示底栏");
     await search("备用");
     assert.equal(document.querySelectorAll('.model-picker-option').length, 1);
     await h.React.act(async () => document.activeElement!.dispatchEvent(new h.dom.window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
-    const panel = document.querySelector('[aria-label="模型与推理强度"]');
+    const panel = document.querySelector('[aria-label="选择模型"]');
     assert.ok(panel, "面板保留节点完成退场");
     assert.ok(panel.hasAttribute("inert"));
     assert.equal(document.querySelector<HTMLInputElement>('[aria-label="搜索模型"]')?.value, "备用", "退场期间保留当前搜索结果");
@@ -520,7 +517,7 @@ test("聊天模型面板显示模型 ID，保留显示名搜索，面板退场�
     await h.React.act(async () => reopen());
     await frame();
     await h.React.act(async () => context.mock.timers.tick(180));
-    assert.equal(document.querySelector('[aria-label="模型与推理强度"]'), panel, "快速重开取消旧退场，复用同一面板");
+    assert.equal(document.querySelector('[aria-label="选择模型"]'), panel, "快速重开取消旧退场，复用同一面板");
     assert.equal(panel.hasAttribute("inert"), false);
     assert.equal(document.querySelector<HTMLInputElement>('[aria-label="搜索模型"]')?.value, "");
     await search("备用");
@@ -530,11 +527,11 @@ test("聊天模型面板显示模型 ID，保留显示名搜索，面板退场�
     await h.click('.model-picker-option');
     assert.deepEqual(chosen, ["second"], "退场中的面板不响应点击");
     await h.React.act(async () => context.mock.timers.tick(180));
-    assert.equal(document.querySelector('[aria-label="模型与推理强度"]'), null);
+    assert.equal(document.querySelector('[aria-label="选择模型"]'), null);
   } finally { anchor.remove(); await h.close(); context.mock.timers.reset(); }
 });
 
-test("模型面板按模型家族标出品牌：混合分组逐行标注，单一家族的自定义连接用家族图标作组头；推理强度与触发器同名", async () => {
+test("模型面板只在组头标品牌：混合分组保留服务商标识且模型行不标品牌，单一家族的自定义连接用家族图标作组头；组头可折叠，搜索时忽略折叠", async () => {
   const h = await harness();
   const anchor = document.createElement("button");
   document.body.append(anchor);
@@ -552,22 +549,104 @@ test("模型面板按模型家族标出品牌：混合分组逐行标注，单�
       connection("gateway", "https://gateway.example/v1", "deepseek-chat"),
       connection("gateway", "https://gateway.example/v1", "deepseek-reasoner")
     ];
-    await h.render(h.React.createElement(ModelPickerMenu, { anchorRef: { current: anchor }, open: true, currentAlias: "relay-deepseek-v4.1-flash",
-      currentThinking: "high", thinkingLevels: ["off", "high"], models,
-      onClose() {}, onSelectModel() {}, onSelectThinking() {} } as unknown as Parameters<typeof ModelPickerMenu>[0]));
+    await h.render(h.React.createElement(ModelPickerMenu, { anchorRef: { current: anchor }, open: true, currentAlias: "relay-deepseek-v4.1-flash", models,
+      onClose() {}, onSelectModel() {} } as unknown as Parameters<typeof ModelPickerMenu>[0]));
     await h.React.act(async () => { await loadProviderIconData(); });
     const groups = [...document.querySelectorAll<HTMLElement>(".model-picker-group")];
     assert.equal(groups.length, 2);
-    const relayMarks = [...groups[0]!.querySelectorAll(".model-picker-option-brand")];
-    assert.equal(relayMarks.length, 3);
-    assert.equal(relayMarks[0]!.querySelector("svg")?.innerHTML, PROVIDER_ICON_DATA.DeepSeek!.body);
-    assert.equal(relayMarks[1]!.querySelector("svg")?.innerHTML, PROVIDER_ICON_DATA.Claude!.body);
-    assert.equal(relayMarks[2]!.querySelector("svg"), null);
-    assert.equal(groups[1]!.querySelectorAll(".model-picker-option-brand").length, 0);
+    // 中转站混有 DeepSeek、Claude 和认不出的模型：模型行不标品牌，两层文字紧跟选中勾。
+    const relayRows = [...groups[0]!.querySelectorAll<HTMLElement>(".model-picker-option")];
+    assert.deepEqual(relayRows.map(row => [...row.children].map(node => node.className)),
+      Array(3).fill(["model-picker-option-check", "model-picker-option-body"]));
+    assert.equal(document.querySelectorAll(".model-picker-option .provider-logo").length, 0);
+    const relayHeadingMark = groups[0]!.querySelector(".model-picker-group-brand svg");
+    assert.ok(relayHeadingMark);
+    assert.notEqual(relayHeadingMark.innerHTML, PROVIDER_ICON_DATA.DeepSeek!.body, "混合分组的组头保留服务商标识");
+    // 只有 DeepSeek 的自定义网关：组头换成 DeepSeek 标识。
     assert.equal(groups[1]!.querySelector(".model-picker-group-brand svg")?.innerHTML, PROVIDER_ICON_DATA.DeepSeek!.body);
+    // 显示名与模型 ID 相同时不重复显示 ID。
+    assert.equal(document.querySelector(".model-picker-option-id"), null);
 
-    const levels = [...document.querySelectorAll('[aria-label="选择推理强度"] [role="menuitemradio"]')];
-    assert.deepEqual(levels.map(node => node.textContent), ["Off", "High"]);
-    assert.equal(levels[1]!.getAttribute("aria-checked"), "true", "当前档位以选中态标出");
+    const optionNames = () => [...document.querySelectorAll(".model-picker-option-name strong")].map(node => node.textContent);
+    const gatewayHeading = groups[1]!.querySelector<HTMLButtonElement>(".model-picker-group-heading")!;
+    assert.equal(gatewayHeading.getAttribute("aria-expanded"), "true");
+    await h.React.act(async () => gatewayHeading.click());
+    assert.equal(gatewayHeading.getAttribute("aria-expanded"), "false");
+    assert.deepEqual(optionNames(), ["deepseek-v4.1-flash", "claude-sonnet-4-5", "my-local-model"], "折叠的组只留组头");
+    await h.React.act(async () => {
+      const input = document.querySelector<HTMLInputElement>('[aria-label="搜索模型"]')!;
+      Object.getOwnPropertyDescriptor(h.dom.window.HTMLInputElement.prototype, "value")!.set!.call(input, "reasoner");
+      input.dispatchEvent(new h.dom.window.Event("input", { bubbles: true }));
+    });
+    assert.deepEqual(optionNames(), ["deepseek-reasoner"], "搜索结果不受折叠影响");
   } finally { anchor.remove(); await h.close(); }
+});
+
+test("推理强度单独成列：悬停触发器展开且不抢输入焦点，离开后收起；点击打开时焦点落在当前档位，Escape 关闭后回到触发器", async context => {
+  const h = await harness();
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const input = document.createElement("textarea");
+  document.body.append(input);
+  input.focus();
+  Object.defineProperty(h.dom.window.HTMLElement.prototype, "offsetWidth", { configurable: true, get: () => 168 });
+  try {
+    const { ThinkingPickerMenu } = await import("../src/desktop/renderer/src/components/composer/ThinkingPickerMenu.js");
+    const { useHoverMenu } = await import("../src/desktop/renderer/src/components/composer/useHoverMenu.js");
+    const selected: string[] = [];
+    function Example(): React.ReactNode {
+      const anchorRef = h.React.useRef<HTMLDivElement>(null);
+      const [state, setState] = h.React.useState({ open: false, focus: false });
+      const hover = useHoverMenu(open => setState(current => ({ open, focus: open && current.focus })), true);
+      return h.React.createElement("div", { className: "thinking-anchor", onPointerEnter: hover.onPointerEnter, onPointerLeave: hover.onPointerLeave, ref: anchorRef },
+        h.React.createElement("button", { "aria-expanded": state.open, className: "thinking-trigger", onClick: () => setState({ open: true, focus: true }), type: "button" }, "High"),
+        h.React.createElement(ThinkingPickerMenu, { anchorRef, current: "high", focusOnOpen: state.focus, hover, levels: ["off", "low", "high"],
+          onClose: () => setState({ open: false, focus: false }), onSelect: level => { selected.push(level); setState({ open: false, focus: false }); }, open: state.open }));
+    }
+    await h.render(h.React.createElement(Example));
+    const anchor = document.querySelector<HTMLElement>(".thinking-anchor")!;
+    const trigger = document.querySelector<HTMLButtonElement>(".thinking-trigger")!;
+    const pointer = async (target: Element, type: "pointerover" | "pointerout", pointerType = "mouse") => {
+      await h.React.act(async () => target.dispatchEvent(new h.dom.window.PointerEvent(type, { bubbles: true, pointerType })));
+    };
+    const menu = () => document.querySelector('[aria-label="选择推理强度"]');
+
+    await pointer(trigger, "pointerover", "touch");
+    await h.React.act(async () => context.mock.timers.tick(500));
+    assert.equal(menu(), null, "触控不会悬停展开");
+
+    await pointer(trigger, "pointerover");
+    assert.equal(menu(), null, "短暂掠过不展开");
+    await h.React.act(async () => context.mock.timers.tick(100));
+    assert.equal(trigger.getAttribute("aria-expanded"), "true");
+    const levels = [...menu()!.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+    assert.deepEqual(levels.map(node => node.textContent), ["Off", "Low", "High"]);
+    assert.deepEqual(levels.map(node => node.getAttribute("aria-checked")), ["false", "false", "true"]);
+    assert.ok(document.activeElement === input, "悬停展开不抢输入框焦点");
+
+    // 指针从触发器移进面板：先离开再进入，面板保持打开。
+    const panel = menu()!.parentElement!;
+    await pointer(anchor, "pointerout");
+    await pointer(panel, "pointerover");
+    await h.React.act(async () => context.mock.timers.tick(500));
+    assert.equal(trigger.getAttribute("aria-expanded"), "true", "移进面板保持展开");
+    await pointer(panel, "pointerout");
+    await h.React.act(async () => context.mock.timers.tick(500));
+    assert.equal(trigger.getAttribute("aria-expanded"), "false", "离开两者后收起");
+
+    await h.React.act(async () => trigger.click());
+    await h.React.act(async () => context.mock.timers.tick(500));
+    const reopened = [...menu()!.querySelectorAll<HTMLElement>('[role="menuitemradio"]')];
+    assert.ok(document.activeElement === reopened[2], "点击打开时焦点落在当前档位");
+    const press = async (key: string) => { await h.React.act(async () => document.activeElement!.dispatchEvent(new h.dom.window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }))); };
+    await press("ArrowDown");
+    assert.ok(document.activeElement === reopened[0], "方向键循环移动");
+    await press("Escape");
+    assert.equal(trigger.getAttribute("aria-expanded"), "false");
+    assert.ok(document.activeElement === trigger, "Escape 关闭后焦点回到触发器");
+
+    await h.React.act(async () => trigger.click());
+    await h.React.act(async () => context.mock.timers.tick(500));
+    await h.React.act(async () => menu()!.querySelectorAll<HTMLElement>('[role="menuitemradio"]')[1]!.click());
+    assert.deepEqual(selected, ["low"]);
+  } finally { input.remove(); await h.close(); context.mock.timers.reset(); }
 });

@@ -9,11 +9,14 @@ const automationSchema = z.object({
   automationId: z.string(),
   name: z.string(),
   triggerType: z.enum(["heartbeat", "cron", "interval", "once"]),
-  schedule: z.object({ cron: z.string().optional(), timezone: z.string().optional(), intervalMs: z.number().optional(), at: z.string().optional() }).passthrough(),
+  schedule: z.object({ cron: z.string().optional(), timezone: z.string().optional(), intervalMs: z.number().optional(), at: z.string().optional(), jitterMs: z.number().optional() }),
   executionTemplate: z.object({ prompt: z.string(), sessionId: z.string().optional() }).passthrough(),
   status: z.enum(["active", "paused", "completed", "failed", "expired"]),
   nextFireAt: z.string().optional(),
-  lastFireAt: z.string().optional()
+  lastFireAt: z.string().optional(),
+  fireCount: z.number().optional(),
+  maxFires: z.number().optional(),
+  expiresAt: z.string().optional()
 }).passthrough();
 
 const fireSchema = z.object({
@@ -48,12 +51,15 @@ export function desktopAutomationItems(project: { id: string; name: string }, au
       automationId: automation.automationId,
       name: automation.name,
       triggerType: automation.triggerType,
-      schedule: { cron: automation.schedule.cron, timezone: automation.schedule.timezone, intervalMs: automation.schedule.intervalMs, at: automation.schedule.at },
+      schedule: automation.schedule,
       prompt: automation.executionTemplate.prompt,
       sessionId: automation.executionTemplate.sessionId,
       status: automation.status,
       nextFireAt: automation.nextFireAt,
       lastFireAt: automation.lastFireAt,
+      fireCount: automation.fireCount,
+      maxFires: automation.maxFires,
+      expiresAt: automation.expiresAt,
       runs
     }];
   });

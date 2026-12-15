@@ -27,10 +27,10 @@ export function TopToast({ message, icon, onDismiss }: TopToastProps): React.JSX
 
   return (
     <div className={exiting ? "desktop-top-toast is-exiting" : "desktop-top-toast"} role={icon === "warning" ? "alert" : "status"}>
-      {icon === "warning" ? <Icon name="warning" size={15} /> : null}
+      {icon === "warning" ? <Icon name="warning" size={16} /> : null}
       <span className="desktop-top-toast-message" title={message}>{message}</span>
       <button aria-label="关闭提示" className="desktop-top-toast-close" onClick={beginDismiss} type="button">
-        <Icon name="close" size={13} />
+        <Icon name="close" size={14} />
       </button>
     </div>
   );

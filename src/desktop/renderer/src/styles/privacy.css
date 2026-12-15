@@ -69,7 +69,7 @@
   margin: 0;
   padding-inline: 2px;
   color: var(--text-tertiary);
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   line-height: 1.5;
 }
 
@@ -130,7 +130,7 @@
   align-items: center;
   gap: 5px;
   color: var(--text-tertiary);
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
 }
 
 .privacy-status-dot::before {
@@ -178,7 +178,7 @@
   background: transparent;
   color: var(--text-secondary);
   font: inherit;
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   line-height: 1.35;
   cursor: pointer;
   transition:
@@ -206,7 +206,7 @@
 
 .privacy-lens-hit-summary {
   color: var(--text-tertiary);
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   font-variant-numeric: tabular-nums;
 }
 
@@ -312,7 +312,7 @@
   grid-area: slot;
   width: 100%;
   padding: 1px 6px;
-  border-radius: 5px;
+  border-radius: 4px;
   white-space: pre-wrap;
 }
 
@@ -567,7 +567,7 @@
   background: color-mix(in srgb, var(--accent) 10%, transparent);
   color: var(--accent);
   font: inherit;
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
@@ -624,7 +624,7 @@
 .privacy-history > button:focus-visible {
   outline: 1px solid var(--accent);
   outline-offset: 0;
-  border-radius: 3px;
+  border-radius: 4px;
 }
 
 .privacy-history-labels {
@@ -632,7 +632,7 @@
   justify-content: space-between;
   margin-top: -8px;
   color: var(--text-tertiary);
-  font-size: calc(10.5px * var(--font-scale, 1));
+  font-size: calc(11px * var(--font-scale, 1));
   font-variant-numeric: tabular-nums;
 }
 
@@ -894,7 +894,7 @@
   background: transparent;
   color: var(--text-secondary);
   font: inherit;
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   line-height: 1.35;
   cursor: pointer;
   transition: background-color var(--st-motion-fast) var(--st-ease), border-color var(--st-motion-fast) var(--st-ease), color var(--st-motion-fast) var(--st-ease);
@@ -989,7 +989,7 @@
   height: 24px;
   flex: none;
   border: 1px solid var(--border-subtle);
-  border-radius: 7px;
+  border-radius: 8px;
   background: var(--surface);
   color: var(--text-secondary);
 }
@@ -1010,7 +1010,7 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: calc(12.5px * var(--font-scale, 1));
+  font-size: calc(13px * var(--font-scale, 1));
   font-weight: 500;
 }
 
@@ -1035,7 +1035,7 @@
   border-radius: 999px;
   background: var(--surface);
   color: var(--text-secondary);
-  font-size: calc(10.5px * var(--font-scale, 1));
+  font-size: calc(11px * var(--font-scale, 1));
   white-space: nowrap;
 }
 
@@ -1064,7 +1064,7 @@
 
 .privacy-record-chevron {
   color: var(--text-tertiary);
-  font-size: calc(15px * var(--font-scale, 1));
+  font-size: calc(16px * var(--font-scale, 1));
   line-height: 1;
   transition: transform var(--st-motion-fast) var(--st-ease-out), color var(--st-motion-fast) var(--st-ease);
 }
@@ -1078,7 +1078,7 @@
   margin: 0;
   padding: 28px 16px;
   color: var(--text-secondary);
-  font-size: calc(12.5px * var(--font-scale, 1));
+  font-size: calc(13px * var(--font-scale, 1));
   text-align: center;
 }
 
@@ -1137,7 +1137,7 @@
   gap: 7px;
   min-width: 0;
   color: var(--text);
-  font-weight: 550;
+  font-weight: 500;
   overflow-wrap: anywhere;
 }
 
@@ -1148,7 +1148,7 @@
   height: 22px;
   flex: none;
   border: 1px solid var(--border-subtle);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--surface);
   color: var(--text-secondary);
 }
@@ -1175,7 +1175,7 @@
   height: 22px;
   padding: 0 8px;
   border: 1px solid var(--border-subtle);
-  border-radius: 6px;
+  border-radius: 8px;
   background: var(--surface);
   color: var(--text-secondary);
   font-family: var(--font-mono, monospace);
@@ -1203,7 +1203,7 @@
   margin: 0;
   color: var(--text-tertiary);
   overflow-wrap: anywhere;
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   font-variant-numeric: tabular-nums;
 }
 
@@ -1223,7 +1223,7 @@
 .privacy-summary-stats dt {
   margin-bottom: 4px;
   color: var(--text);
-  font-weight: 550;
+  font-weight: 500;
 }
 
 .privacy-summary-stats dd {
@@ -1258,7 +1258,7 @@
 
 .privacy-content-title > strong {
   color: var(--text);
-  font-size: calc(13.5px * var(--font-scale, 1));
+  font-size: calc(14px * var(--font-scale, 1));
   font-weight: 600;
 }
 
@@ -1281,7 +1281,7 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   padding: 0 12px;
   color: var(--text-secondary);
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
   font-weight: 500;
 }
 
@@ -1326,7 +1326,7 @@
   border-bottom: 1px solid var(--border-subtle);
   background: color-mix(in srgb, var(--st-card) 55%, var(--surface));
   color: var(--text-secondary);
-  font-size: calc(11.5px * var(--font-scale, 1));
+  font-size: calc(12px * var(--font-scale, 1));
 }
 
 .privacy-field-name {
@@ -1342,7 +1342,7 @@
   background: var(--surface-soft);
   color: var(--text);
   font-weight: 500;
-  font-size: calc(10.5px * var(--font-scale, 1));
+  font-size: calc(11px * var(--font-scale, 1));
 }
 
 .privacy-group > header code {
@@ -1356,7 +1356,7 @@
   border-radius: 999px;
   background: color-mix(in srgb, var(--accent) 12%, transparent);
   color: var(--accent);
-  font-size: calc(10.5px * var(--font-scale, 1));
+  font-size: calc(11px * var(--font-scale, 1));
   font-variant-numeric: tabular-nums;
 }
 
@@ -1432,7 +1432,7 @@
   max-width: min(340px, calc(100vw - 24px));
   padding: 10px 12px;
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--surface-raised);
   color: var(--text);
   box-shadow: 0 8px 24px var(--shadow-heavy);
@@ -1450,7 +1450,7 @@
   background: var(--surface-soft);
   color: var(--text-secondary);
   font-family: var(--font-sans, sans-serif);
-  font-size: calc(10.5px * var(--font-scale, 1));
+  font-size: calc(11px * var(--font-scale, 1));
   font-weight: 500;
 }
 
@@ -1462,7 +1462,7 @@
 .privacy-hit-tooltip-arrow {
   color: var(--text-tertiary);
   font-family: var(--font-sans, sans-serif);
-  font-size: calc(10.5px * var(--font-scale, 1));
+  font-size: calc(11px * var(--font-scale, 1));
 }
 
 .privacy-hit-tooltip > code {
@@ -1594,7 +1594,7 @@
     display: block;
     margin-bottom: 6px;
     color: var(--text-secondary);
-    font-size: calc(10.5px * var(--font-scale, 1));
+    font-size: calc(11px * var(--font-scale, 1));
     font-weight: 500;
   }
   .privacy-comparison.is-compare > .privacy-comparison-pane.is-original::before {

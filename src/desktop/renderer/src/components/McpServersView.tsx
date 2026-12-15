@@ -431,8 +431,8 @@ export function McpServersView({ projectId, onError, onSuccess, onCapabilitiesCh
       selectTab(next);
       event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next === "market" ? 0 : 1]?.focus();
     }}>
-      <button aria-selected={tab === "market"} tabIndex={tab === "market" ? 0 : -1} className={tab === "market" ? "is-active" : ""} onClick={() => selectTab("market")} role="tab" type="button"><Icon name="site" size={15} />应用市场</button>
-      <button aria-selected={tab === "installed"} tabIndex={tab === "installed" ? 0 : -1} className={tab === "installed" ? "is-active" : ""} onClick={() => selectTab("installed")} role="tab" type="button"><Icon name="server" size={15} />已安装 <span>{snapshot?.servers.length ?? 0}</span></button>
+      <button aria-selected={tab === "market"} tabIndex={tab === "market" ? 0 : -1} className={tab === "market" ? "is-active" : ""} onClick={() => selectTab("market")} role="tab" type="button"><Icon name="site" size={16} />应用市场</button>
+      <button aria-selected={tab === "installed"} tabIndex={tab === "installed" ? 0 : -1} className={tab === "installed" ? "is-active" : ""} onClick={() => selectTab("installed")} role="tab" type="button"><Icon name="server" size={16} />已安装 <span>{snapshot?.servers.length ?? 0}</span></button>
     </div>
   );
 
@@ -443,13 +443,13 @@ export function McpServersView({ projectId, onError, onSuccess, onCapabilitiesCh
         <>
           <div className="settings-plugin-toolbar biny-mcp-toolbar">
             {tabSwitcher}
-            <button className="settings-action settings-secondary-button settings-plugin-action" disabled={catalogLoading} onClick={() => void refreshCatalog()} type="button"><Icon name="refresh" size={15} />刷新</button>
+            <button className="settings-action settings-secondary-button settings-plugin-action" disabled={catalogLoading} onClick={() => void refreshCatalog()} type="button"><Icon name="refresh" size={16} />刷新</button>
           </div>
           <div className="biny-mcp-filter-row">
             <label className="settings-search-field biny-mcp-search settings-extension-search">
-              <Icon name="search" size={15} />
+              <Icon name="search" size={16} />
               <input className="settings-field" aria-label="搜索 MCP 服务器" onChange={(event) => setQuery(event.target.value)} placeholder="搜索 MCP 服务器…" value={query} />
-              {query ? <button aria-label="清空搜索" onClick={() => setQuery("")} type="button"><Icon name="close" size={13} /></button> : null}
+              {query ? <button aria-label="清空搜索" onClick={() => setQuery("")} type="button"><Icon name="close" size={14} /></button> : null}
             </label>
             <label className="biny-mcp-category"><span className="sr-only">筛选分类</span><NativeSelect className="settings-field" aria-label="筛选分类" onChange={(event) => setCategory(event.target.value)} value={category}><option value="">所有分类</option>{catalog.categories.map((item) => <option key={item} value={item}>{item}</option>)}</NativeSelect></label>
           </div>
@@ -458,8 +458,8 @@ export function McpServersView({ projectId, onError, onSuccess, onCapabilitiesCh
         <div className="settings-plugin-toolbar biny-mcp-toolbar">
           {tabSwitcher}
           <div className="biny-mcp-toolbar-actions">
-            <button className="settings-action settings-primary-button settings-plugin-install-button biny-mcp-add-button" onClick={openNew} type="button"><Icon name="add" size={15} />添加服务器</button>
-            <button className="settings-action settings-secondary-button settings-plugin-action" disabled={snapshotLoading} onClick={() => void loadSnapshot()} type="button"><Icon name="refresh" size={15} />刷新</button>
+            <button className="settings-action settings-primary-button settings-plugin-install-button biny-mcp-add-button" onClick={openNew} type="button"><Icon name="add" size={16} />添加服务器</button>
+            <button className="settings-action settings-secondary-button settings-plugin-action" disabled={snapshotLoading} onClick={() => void loadSnapshot()} type="button"><Icon name="refresh" size={16} />刷新</button>
           </div>
         </div>
       )}
@@ -546,7 +546,7 @@ const McpMarketCard = memo(function McpMarketCard({ entry, onInstall, onOpenExte
       </div>
       <div className="biny-mcp-card-footer">
         <div className="biny-mcp-install-options">{initialInstallation ? <button aria-label={`安装 ${entry.name}`} className="settings-action settings-primary-button biny-mcp-install-button" onClick={() => onInstall(entry, initialInstallation)} title={`安装 ${entry.name}`} type="button"><Icon name="download" size={14} />安装</button> : null}</div>
-        {entry.repositoryUrl || entry.websiteUrl ? <button aria-label={`打开 ${entry.name} 页面`} className="biny-mcp-link-button" onClick={() => onOpenExternal(entry.repositoryUrl ?? entry.websiteUrl ?? "")} title="打开项目页面" type="button"><Icon name="external" size={15} /></button> : null}
+        {entry.repositoryUrl || entry.websiteUrl ? <button aria-label={`打开 ${entry.name} 页面`} className="biny-mcp-link-button" onClick={() => onOpenExternal(entry.repositoryUrl ?? entry.websiteUrl ?? "")} title="打开项目页面" type="button"><Icon name="external" size={16} /></button> : null}
       </div>
     </article>
   );
@@ -592,7 +592,7 @@ const McpInstalledCard = memo(function McpInstalledCard({ projectId, onAuthentic
         </div>
       </div>
       {server.oauth ? <McpOAuthControls key={`${projectId ?? "global"}:${server.name}`} projectId={projectId} name={server.name} enabled={server.enabled} onChange={onAuthenticated} /> : null}
-      {server.lastError ? <p className="biny-mcp-card-error"><Icon name="warning" size={13} /><span className="biny-mcp-card-error-text">{server.lastError}</span></p> : null}
+      {server.lastError ? <p className="biny-mcp-card-error"><Icon name="warning" size={14} /><span className="biny-mcp-card-error-text">{server.lastError}</span></p> : null}
     </article>
   );
 });
@@ -617,7 +617,7 @@ const McpDetailsDialog = memo(function McpDetailsDialog({ server, resources, loa
         <div className="biny-mcp-dialog-scroll biny-mcp-details-body">
           {displayError ? (
             <p className="biny-mcp-card-error" role="alert">
-              <Icon name="warning" size={13} />
+              <Icon name="warning" size={14} />
               <span className="biny-mcp-card-error-text">{displayError}</span>
             </p>
           ) : null}
@@ -723,7 +723,7 @@ const McpMarketInstallDialog = memo(function McpMarketInstallDialog({ entry, ini
           </NativeSelect>
           {installation.tags.length ? <div className="biny-mcp-install-prerequisites"><strong>前置条件</strong><div>{installation.tags.map((tag) => <span key={tag}>{tag}</span>)}</div></div> : null}
           {installation.parameters.length ? <div className="biny-mcp-install-parameters"><span>可选参数</span>{installation.parameters.map((parameter) => <label key={parameter.key}><strong>{parameter.name}{parameter.required ? " *" : ""}</strong><input className="settings-field" onChange={(event) => setValues((current) => ({ ...current, [parameter.key]: event.target.value }))} placeholder={parameter.placeholder} required={parameter.required} value={values[parameter.key] ?? ""} /></label>)}</div> : null}
-          {validationError ? <p className="biny-mcp-install-validation"><Icon name="warning" size={15} />{validationError}</p> : null}
+          {validationError ? <p className="biny-mcp-install-validation"><Icon name="warning" size={16} />{validationError}</p> : null}
         </div>
         <footer className="biny-mcp-install-footer"><button className="settings-action settings-secondary-button biny-mcp-secondary-button" disabled={saving} onClick={onClose} type="button">取消</button><button aria-busy={saving} className="settings-action settings-primary-button biny-mcp-primary-button" disabled={saving} type="submit"><Icon name="download" size={16} />安装</button></footer>
       </form>
@@ -737,7 +737,7 @@ const McpServerDialog = memo(function McpServerDialog({ dirty, draft, editing, s
   return (
     <SettingsDetailLayer busy={saving} dirty={dirty} onClose={onClose}>
       <form aria-labelledby="mcp-dialog-title" aria-modal="true" className="biny-mcp-dialog" onSubmit={submit} role="dialog">
-        <header className="biny-mcp-dialog-header"><span className="biny-mcp-title-icon"><Icon name="server" size={21} /></span><div><h2 id="mcp-dialog-title">{editing ? "编辑服务器" : "添加服务器"}</h2><p>{editing ? "更新 MCP 服务器配置" : "添加自定义 MCP 服务器配置"}</p></div><button aria-label="关闭" className="biny-mcp-icon-button" disabled={saving} onClick={onClose} type="button"><Icon name="close" size={17} /></button></header>
+        <header className="biny-mcp-dialog-header"><span className="biny-mcp-title-icon"><Icon name="server" size={20} /></span><div><h2 id="mcp-dialog-title">{editing ? "编辑服务器" : "添加服务器"}</h2><p>{editing ? "更新 MCP 服务器配置" : "添加自定义 MCP 服务器配置"}</p></div><button aria-label="关闭" className="biny-mcp-icon-button" disabled={saving} onClick={onClose} type="button"><Icon name="close" size={16} /></button></header>
         <div className="biny-mcp-dialog-scroll">
           <button className="settings-action settings-secondary-button biny-mcp-clipboard-button" onClick={onImportClipboard} type="button"><Icon name="copy" size={16} />从剪贴板导入</button>
           <McpFormSection icon="settings" title="基本信息"><div className="biny-mcp-form-grid"><McpInput label="服务器名称" required onChange={(value) => setValue("name", value)} placeholder="例如：filesystem" value={draft.name} /><McpInput label="描述" onChange={(value) => setValue("description", value)} placeholder="可选描述" value={draft.description} wide /></div><div className="biny-mcp-form-label">传输类型</div><div className="settings-choice-tabs biny-mcp-segmented"><button aria-pressed={draft.transport === "stdio"} className={draft.transport === "stdio" ? "is-active" : ""} onClick={() => onChange({ ...draft, transport: "stdio" })} type="button"><Icon name="terminal" size={16} />Stdio</button><button aria-pressed={draft.transport === "remote"} className={draft.transport === "remote" ? "is-active" : ""} onClick={() => onChange({ ...draft, transport: "remote" })} type="button"><Icon name="remote" size={16} />Remote</button></div></McpFormSection>
@@ -746,9 +746,9 @@ const McpServerDialog = memo(function McpServerDialog({ dirty, draft, editing, s
           {draft.transport === "remote" ? <McpSecretFields label="请求头" location="headers" rows={draft.headers} onAdd={onAddField} onRemove={onRemoveField} onUpdate={onUpdateField} /> : null}
           <McpInput label="启动超时（毫秒）" onChange={(value) => setValue("startupTimeoutMs", value)} placeholder="默认 30000" value={draft.startupTimeoutMs} />
           <McpInput label="请求超时（毫秒）" onChange={(value) => setValue("timeoutMs", value)} placeholder="默认 60000" value={draft.timeoutMs} />
-          {testResult ? <div className={`biny-mcp-test-result is-${testResult.success ? "success" : "error"}`}><Icon name={testResult.success ? "check" : "warning"} size={15} /><div><strong>{testResult.success ? "连接测试成功" : "连接测试失败"}</strong><span>{testResult.message ?? testResult.error}</span>{testResult.success ? <small>工具 {testResult.toolNames.length} · 提示 {testResult.promptNames.length} · 资源 {testResult.hasResources ? "有" : "无"}</small> : null}</div></div> : null}
+          {testResult ? <div className={`biny-mcp-test-result is-${testResult.success ? "success" : "error"}`}><Icon name={testResult.success ? "check" : "warning"} size={16} /><div><strong>{testResult.success ? "连接测试成功" : "连接测试失败"}</strong><span>{testResult.message ?? testResult.error}</span>{testResult.success ? <small>工具 {testResult.toolNames.length} · 提示 {testResult.promptNames.length} · 资源 {testResult.hasResources ? "有" : "无"}</small> : null}</div></div> : null}
         </div>
-        <footer className="biny-mcp-dialog-footer"><button className="settings-action settings-secondary-button biny-mcp-secondary-button" onClick={onClose} type="button">取消</button><button className="settings-action settings-secondary-button biny-mcp-secondary-button" disabled={saving} onClick={onTest} type="button"><Icon name="network" size={15} />测试连接</button><button aria-busy={saving} className="settings-action settings-primary-button biny-mcp-primary-button" disabled={saving} type="submit"><Icon name={editing ? "check" : "add"} size={15} />{editing ? "保存" : "添加"}</button></footer>
+        <footer className="biny-mcp-dialog-footer"><button className="settings-action settings-secondary-button biny-mcp-secondary-button" onClick={onClose} type="button">取消</button><button className="settings-action settings-secondary-button biny-mcp-secondary-button" disabled={saving} onClick={onTest} type="button"><Icon name="network" size={16} />测试连接</button><button aria-busy={saving} className="settings-action settings-primary-button biny-mcp-primary-button" disabled={saving} type="submit"><Icon name={editing ? "check" : "add"} size={16} />{editing ? "保存" : "添加"}</button></footer>
       </form>
     </SettingsDetailLayer>
   );
@@ -767,7 +767,7 @@ const McpSecretFields = memo(function McpSecretFields({ label, location, rows, o
 });
 
 const McpDeleteDialog = memo(function McpDeleteDialog({ busy, name, onCancel, onConfirm }: { busy: boolean; name: string; onCancel(): void; onConfirm(): void }): React.JSX.Element {
-  return <SettingsDetailLayer busy={busy} onClose={onCancel}><section aria-label="确认删除 MCP 服务器" aria-modal="true" className="biny-mcp-confirm-dialog" role="alertdialog"><span className="biny-mcp-confirm-icon"><Icon name="warning" size={21} /></span><h2>删除 MCP 服务器？</h2><p>“{name}”的配置和凭据引用将被移除，此操作无法撤销。</p><div className="biny-mcp-dialog-actions"><button className="settings-action settings-secondary-button biny-mcp-secondary-button" disabled={busy} onClick={onCancel} type="button">取消</button><button aria-busy={busy} className="settings-action settings-danger-button biny-mcp-danger-button" disabled={busy} onClick={onConfirm} type="button">删除</button></div></section></SettingsDetailLayer>;
+  return <SettingsDetailLayer busy={busy} onClose={onCancel}><section aria-label="确认删除 MCP 服务器" aria-modal="true" className="biny-mcp-confirm-dialog" role="alertdialog"><span className="biny-mcp-confirm-icon"><Icon name="warning" size={20} /></span><h2>删除 MCP 服务器？</h2><p>“{name}”的配置和凭据引用将被移除，此操作无法撤销。</p><div className="biny-mcp-dialog-actions"><button className="settings-action settings-secondary-button biny-mcp-secondary-button" disabled={busy} onClick={onCancel} type="button">取消</button><button aria-busy={busy} className="settings-action settings-danger-button biny-mcp-danger-button" disabled={busy} onClick={onConfirm} type="button">删除</button></div></section></SettingsDetailLayer>;
 });
 
 function McpEmpty({ icon, title, detail }: { icon: "refresh" | "search" | "server"; title: string; detail: string }): React.JSX.Element {

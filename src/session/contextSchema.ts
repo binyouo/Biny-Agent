@@ -11,7 +11,9 @@ const contextCheckpointStateSchema = z.object({
   errorsAndFixes: z.array(z.string()),
   userMessages: z.array(z.string()),
   nextSteps: z.array(z.string()),
-  criticalContext: z.array(z.string())
+  criticalContext: z.array(z.string()),
+  promises: z.array(z.string()).default([]),
+  waitingOn: z.array(z.string()).default([])
 }).passthrough();
 const contextEvidenceSchema = z.object({
   role: z.enum(["user", "assistant", "toolResult"]).optional(),

@@ -16,29 +16,32 @@ function message(error: unknown, fallback: string): string {
 export function RemoteChat({ connection, projectId, sessionId }: { connection?: RemoteHostConnection; projectId: string; sessionId: string }): React.JSX.Element {
   const [view, setView] = useState<RemoteView>();
   const [turns, setTurns] = useState<TimelineTurn[]>();
-  const [totalTurns, setTotalTurns] = useState<number>();
-  const [turnLimit, setTurnLimit] = useState(20);
+  const [hasOlderTurns, setHasOlderTurns] = useState(false);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const [draft, setDraft] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const refreshTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const turnLimitRef = useRef(turnLimit);
-  useEffect(() => { turnLimitRef.current = turnLimit; }, [turnLimit]);
-
-  const refresh = useCallback(async (limit = turnLimitRef.current): Promise<void> => {
+  const currentRead = useRef<symbol>(undefined);
+  const refresh = useCallback(async (before?: string): Promise<void> => {
     if (!connection) return;
+    const read = Symbol();
+    currentRead.current = read;
     try {
-      const page = await connection.request<{ turns: TimelineTurn[]; total?: number }>({ method: "timeline", sessionId, turns: limit });
-      setTurns(page.turns);
-      setTotalTurns(page.total);
-    } catch (cause) { setError(message(cause, "读取会话失败。")); }
+      const page = await connection.request<{ turns: TimelineTurn[]; hasEarlier?: boolean; total?: number }>({
+        method: "timeline", sessionId, turns: 20, before
+      });
+      if (read !== currentRead.current) return;
+      setTurns(current => before ? [...page.turns, ...(current ?? [])] : page.turns);
+      setHasOlderTurns(page.hasEarlier ?? (!before && (page.total ?? 0) > page.turns.length));
+    } catch (cause) {
+      if (read === currentRead.current) setError(message(cause, "读取会话失败。"));
+    }
   }, [connection, sessionId]);
 
   useEffect(() => {
     setTurns(undefined);
-    setTotalTurns(undefined);
-    setTurnLimit(20);
+    setHasOlderTurns(false);
     setView(undefined);
   }, [projectId, sessionId]);
 
@@ -59,6 +62,7 @@ export function RemoteChat({ connection, projectId, sessionId }: { connection?: 
       }
     });
     return () => {
+      currentRead.current = undefined;
       offTurn(); offUpdate(); setRemoteBridgeTarget(undefined);
       if (refreshTimer.current) clearTimeout(refreshTimer.current);
       refreshTimer.current = undefined;
@@ -78,15 +82,13 @@ export function RemoteChat({ connection, projectId, sessionId }: { connection?: 
     if (await act(() => connection.request({ method: "send", sessionId, text }), "发送失败；结果未知时请先确认会话记录再重发。")) setDraft("");
   };
   const loadOlder = async (): Promise<void> => {
-    if (!connection || loadingOlder) return;
-    const nextLimit = turnLimit + 20;
-    setTurnLimit(nextLimit);
+    const oldest = turns?.[0];
+    if (!connection || loadingOlder || !oldest) return;
     setLoadingOlder(true);
-    try { await refresh(nextLimit); }
+    try { await refresh(oldest.userMessageId ?? oldest.id); }
     finally { setLoadingOlder(false); }
   };
   const unsupported = (): Promise<void> => { setError(remoteUnsupported); return Promise.resolve(); };
-  const hasOlderTurns = turns !== undefined && totalTurns !== undefined && turns.length < totalTurns;
 
   return <div className="rc-chat">
     <div className="biny-chat-body rc-chat-body">
@@ -95,7 +97,7 @@ export function RemoteChat({ connection, projectId, sessionId }: { connection?: 
           {hasOlderTurns ? (
             <div className="rc-history-more">
               <button type="button" className="rc-button rc-ghost" disabled={!connection || loadingOlder} aria-busy={loadingOlder} onClick={() => void loadOlder()}>
-                {loadingOlder ? "正在加载…" : `加载更早消息（还有 ${totalTurns! - turns.length} 轮）`}
+                {loadingOlder ? "正在加载…" : "加载更早消息"}
               </button>
             </div>
           ) : null}

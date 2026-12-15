@@ -137,7 +137,7 @@ export function ProviderSettings({
         description: neutral.description,
         badge: neutral.badge,
         iconTone: neutral.iconTone,
-        iconId: resolveProviderIconId(info?.icon, undefined),
+        iconId: resolveProviderIconId(info?.icon, undefined, group.displayName ?? group.provider),
         group,
         connection: info
       });
@@ -943,7 +943,7 @@ export function ProviderSettings({
           {!loading && !filteredEntries.length ? <div className="provider-list-empty">没有匹配的服务商</div> : null}
         </div>
         <footer className="provider-list-footer">
-          <Icon name="info" size={13} />
+          <Icon name="info" size={14} />
           <span>找不到想要的服务商？点右上角「添加自定义服务商」接入任意 OpenAI 兼容端点。</span>
         </footer>
       </aside>
@@ -1055,7 +1055,7 @@ export function ProviderSettings({
                 启用服务商
               </button>
               {apiKeyUrl ? (
-                <a className="settings-link provider-key-link" href={apiKeyUrl} onClick={(event) => { event.preventDefault(); void onOpenExternal(apiKeyUrl); }} rel="noreferrer">获取密钥<Icon name="external" size={11} /></a>
+                <a className="settings-link provider-key-link" href={apiKeyUrl} onClick={(event) => { event.preventDefault(); void onOpenExternal(apiKeyUrl); }} rel="noreferrer">获取密钥<Icon name="external" size={12} /></a>
               ) : null}
             </div>
           </section>
@@ -1436,7 +1436,7 @@ function ConnectedProviderPanel({
               disabled={saving}
               onClick={onDeleteConnection}
               type="button"
-            ><Icon name="trash" size={15} /></button>
+            ><Icon name="trash" size={16} /></button>
           </Tooltip>
         ) : null}
         <TestConnectionButton
@@ -1485,7 +1485,7 @@ function ConnectedProviderPanel({
             <div className="provider-row-heading">
               <label className="provider-row-label" htmlFor={`${fieldPrefix}-api-key`}>API Key</label>
               {apiKeyUrl ? (
-                <a className="settings-link provider-key-link" href={apiKeyUrl} onClick={(event) => { event.preventDefault(); void onOpenExternal(apiKeyUrl); }} rel="noreferrer">获取密钥<Icon name="external" size={11} /></a>
+                <a className="settings-link provider-key-link" href={apiKeyUrl} onClick={(event) => { event.preventDefault(); void onOpenExternal(apiKeyUrl); }} rel="noreferrer">获取密钥<Icon name="external" size={12} /></a>
               ) : null}
             </div>
             <div className="secret-input-row">
@@ -1631,7 +1631,7 @@ function TestConnectionButton({
         >
           <ModelTestStatusIcon lastResult={lastResult} testing={testing} />
           <span>测试</span>
-          <Icon className="provider-test-caret" name="chevron" size={11} />
+          <Icon className="provider-test-caret" name="chevron" size={12} />
         </button>
       </Tooltip>
       {open ? (
@@ -1732,12 +1732,12 @@ function ModelsSection({
       <div className="provider-models-head">
         <div className="provider-models-heading"><h4>模型</h4><span className="provider-model-count">{query.trim() ? `${String(models.length)} 个结果` : `${String(models.length)} 个 · 已选择 ${String(enabledChoiceByModel.size)} 个`}</span></div>
         <button aria-busy={fetchingCatalog} className="settings-action settings-secondary-button ghost-button" disabled={fetchingCatalog} onClick={onRefreshCatalog} type="button" aria-label="获取模型">
-          <Icon name="refresh" size={13} />获取
+          <Icon name="refresh" size={14} />获取
         </button>
       </div>
       {models.length > 0 || query.trim() ? (
         <label className="settings-search-field provider-model-search">
-          <Icon name="search" size={13} />
+          <Icon name="search" size={14} />
           <input className="settings-field" aria-label="搜索模型" onChange={(event) => onQuery(event.target.value)} placeholder="搜索模型…" value={query} />
         </label>
       ) : null}
@@ -1771,7 +1771,7 @@ function ModelsSection({
                   onClick={() => { if (choice) onOpenModelOptions(choice); }}
                   type="button"
                 >
-                  <Icon name="sliders" size={13} />
+                  <Icon name="sliders" size={14} />
                 </button>
                 {model.isManual && choice ? (
                   <button
@@ -1782,7 +1782,7 @@ function ModelsSection({
                     onClick={() => void onRemoveModel(choice)}
                     type="button"
                   >
-                    <Icon name="trash" size={13} />
+                    <Icon name="trash" size={14} />
                   </button>
                 ) : null}
                 <button
@@ -1812,7 +1812,7 @@ function ModelsSection({
         <button className="settings-action settings-text-action settings-link" type="button" disabled={adding || saving} aria-label={manualOpen ? "收起手动添加" : "手动添加模型"} aria-expanded={manualOpen} onClick={() => {
           focusManualRef.current = !manualOpen;
           setManualOpen(!manualOpen);
-        }}><Icon name="add" size={12} /><span className="button-state-label"><span aria-hidden={manualOpen}>手动添加</span><span aria-hidden={!manualOpen}>收起手动添加</span></span></button>
+        }}><Icon name={manualOpen ? "chevron-up" : "add"} size={12} />手动添加</button>
         {models.length > 0 ? <button className="settings-action settings-text-action settings-link" type="button" disabled={fetchingCatalog || saving} aria-busy={saving} onClick={() => void onToggleMany(models, !allVisibleEnabled)}><span className="button-state-label"><span aria-hidden={allVisibleEnabled}>全选{query.trim() ? "搜索结果" : ""}</span><span aria-hidden={!allVisibleEnabled}>取消全选{query.trim() ? "搜索结果" : ""}</span></span></button> : null}
       </div>
       {manualOpen ? <div className="provider-manual-row">
@@ -1835,7 +1835,7 @@ function ModelsSection({
           value={manualDisplayName}
         />
         <button aria-busy={adding} className="settings-action settings-secondary-button ghost-button" disabled={adding || saving || !manualModelId.trim()} onClick={() => void submitManual()} type="button">
-          <Icon name="add" size={13} />
+          <Icon name="add" size={14} />
           添加
         </button>
       </div> : null}

@@ -63,6 +63,8 @@ export type AgentHostEvent =
   | (AgentEventBase & { type: "steering.accepted"; messageId: string; content: string })
   | RunStartedEvent
   | (AgentEventBase & { type: "session.title"; title: string })
+  /** 消息上的表情变了；reactions 是这条消息现在的完整列表。 */
+  | (AgentEventBase & { type: "message.reactions"; messageId: string; reactions: import("../session/reactions.js").MessageReaction[] })
   | (AgentEventBase & { type: "message.user"; messageId: string; content: string; attachments?: AttachmentReference[]; delivery?: "steer" | "queue"; source?: "auto" })
   | (AgentEventBase & AgentSessionUpdate)
   | (AgentEventBase & { type: "permission.requested"; requestId: string; toolCallId: string; request: AgentPermissionEventRequest })

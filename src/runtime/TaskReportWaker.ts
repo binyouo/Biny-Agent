@@ -17,6 +17,11 @@ export interface TaskReportWakerOptions {
   onActivity?(): void;
   /** 返回 false 时不为该会话唤醒；结论仍随下一轮用户消息注入。默认唤醒。 */
   shouldReport?(commands: CommandRuntime): Promise<boolean>;
+  /**
+   * 返回 true 表示这条结论已由调用方接手（个人助手主对话把它排进通知队列、原样贴出），不再开模型回合。
+   * 抛错时下一轮重试。
+   */
+  takeOver?(commands: CommandRuntime, sessionId: string, notice: TaskNotification): Promise<boolean>;
   /** 子代理结束不一定让父会话产生事件，用低频轮询兜底。 */
   intervalMs?: number;
 }
@@ -72,8 +77,15 @@ export class TaskReportWaker {
       const runId = `task-report-${createHash("sha256").update(`${sessionId}\0${notice.id}`).digest("hex").slice(0, 40)}`;
       if (this.attempted.has(runId)) continue;
       this.attempted.add(runId);
+      const found = notice;
       const work = this.options.admit(sessionId, async () => {
         if (this.options.shouldReport && !await this.options.shouldReport(commands)) return;
+        try {
+          if (this.options.takeOver && await this.options.takeOver(commands, sessionId, found)) return;
+        } catch (error) {
+          this.attempted.delete(runId);
+          throw error;
+        }
         const current = runtime.getSnapshot();
         if (this.stopped || runtimeIsBusy(current) || current.queuedMessages?.length) {
           // 用户抢先发了消息：结论会随那一轮注入，不再单独唤醒。

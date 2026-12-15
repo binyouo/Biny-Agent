@@ -22,7 +22,7 @@ import { createCommandRuntime } from "../src/runtime/CommandRuntime.js";
 import { FileModelsStore } from "../src/llm/ModelsStore.js";
 
 registerHooks({ load(url, context, next) {
-  for (const [file, name, capture] of [["ModelPickerMenu", "ModelPickerMenu", "__modelAuditPicker"], ["PromptInput", "PromptInput", "__modelAuditInput"]]) {
+  for (const [file, name, capture] of [["ModelPickerMenu", "ModelPickerMenu", "__modelAuditPicker"], ["ThinkingPickerMenu", "ThinkingPickerMenu", "__modelAuditThinking"], ["PromptInput", "PromptInput", "__modelAuditInput"]]) {
     if (url.endsWith(`/composer/${file}.tsx`)) return { format: "module", shortCircuit: true, source: `
       import { createElement } from "react";
       import { ${name} as Original } from ${JSON.stringify(`${url}?audit-observer`)};
@@ -130,9 +130,11 @@ async function fixture(autoIpc = false) {
   const root = createRoot(document.getElementById("root")!);
   const render = async (sessionId = "draft") => { await React.act(async () => root.render(React.createElement(Harness, { sessionId }))); };
   await render();
-  const picker = () => (window as unknown as { __modelAuditPicker: { currentAlias: string; currentThinking: ThinkingSelection; onSelectModel(alias: string): void; onSelectThinking(thinking: ThinkingSelection): void } }).__modelAuditPicker;
-  const choose = async (alias: string) => { await React.act(async () => picker().onSelectModel(alias)); };
-  const think = async (thinking: ThinkingSelection) => { await React.act(async () => picker().onSelectThinking(thinking)); };
+  const modelPicker = () => (window as unknown as { __modelAuditPicker: { currentAlias: string; onSelectModel(alias: string): void } }).__modelAuditPicker;
+  const thinkingPicker = () => (window as unknown as { __modelAuditThinking: { current: ThinkingSelection; onSelect(thinking: ThinkingSelection): void } }).__modelAuditThinking;
+  const picker = () => ({ currentAlias: modelPicker().currentAlias, currentThinking: thinkingPicker().current });
+  const choose = async (alias: string) => { await React.act(async () => modelPicker().onSelectModel(alias)); };
+  const think = async (thinking: ThinkingSelection) => { await React.act(async () => thinkingPicker().onSelect(thinking)); };
   const commit = async (index: number) => { const call = calls[index]!; return await agents.switchModel(call.projectId, call.alias, call.thinking); };
   const receipt = async (index: number, info: ModelRuntimeInfo) => { await React.act(async () => calls[index]!.result.resolve(info)); };
   async function actualNextPrompt(targetWorkspacePath = workspacePath) {

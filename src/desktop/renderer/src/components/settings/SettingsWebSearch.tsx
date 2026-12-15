@@ -4,6 +4,7 @@ import { Icon } from "../Icon.js";
 import { NativeSelect } from "../NativeSelect.js";
 import { SettingsSwitch } from "./SettingsSwitch.js";
 import { useSettingsDraft } from "./SettingsDraftContext.js";
+import { SettingsConfirmDialog } from "./SettingsConfirmDialog.js";
 
 export function SettingsWebSearch({ onOpenBrowser, onExportCookies, onImportCookies, onClearCookies, sessionRunning }: {
   onOpenBrowser(url?: string, purpose?: "google" | "xiaohongshu" | "webfetch"): Promise<void>;
@@ -15,6 +16,7 @@ export function SettingsWebSearch({ onOpenBrowser, onExportCookies, onImportCook
   const { draft, setWebSearch } = useSettingsDraft();
   const [browserUrl, setBrowserUrl] = useState("https://");
   const [busy, setBusy] = useState(false);
+  const [confirmingClear, setConfirmingClear] = useState(false);
   const running = useRef(false);
   const [message, setMessage] = useState<{ text: string; error: boolean }>();
   const search = draft?.webSearch;
@@ -69,15 +71,13 @@ export function SettingsWebSearch({ onOpenBrowser, onExportCookies, onImportCook
       <div className="settings-section-body">
         <p>登录小红书以使用账户的搜索结果。</p>
         <button className="settings-action settings-secondary-button web-search-action" disabled={disabled} onClick={() => open("https://www.xiaohongshu.com/", "xiaohongshu")} type="button">打开小红书设置</button>
+        {confirmingClear ? <SettingsConfirmDialog actionLabel="清除" description="清除后需要重新登录小红书。" onCancel={() => setConfirmingClear(false)} onConfirm={() => { setConfirmingClear(false); void run(onClearCookies, "已清除小红书 Cookie"); }} title="清除小红书登录 Cookie？" /> : null}
         <section className="settings-static-group web-search-cookie-actions"><h4>Cookie 管理</h4>
           <p>通过剪贴板导入或导出 Cookie，共享登录状态。</p>
           <div className="settings-button-row">
             <button className="settings-action settings-secondary-button web-search-action" disabled={disabled} onClick={() => void run(onExportCookies, "小红书 Cookie 已复制到剪贴板")} type="button"><Icon name="download" />导出</button>
             <button className="settings-action settings-secondary-button web-search-action" disabled={disabled} onClick={() => void run(onImportCookies, "已从剪贴板导入小红书 Cookie")} type="button"><Icon name="arrow-up" />导入</button>
-            <button className="settings-action settings-secondary-button web-search-action" disabled={disabled} onClick={() => {
-              if (!window.confirm("清除已保存的小红书登录 Cookie？")) return;
-              void run(onClearCookies, "已清除小红书 Cookie");
-            }} type="button"><Icon name="trash" />清除</button>
+            <button className="settings-action settings-secondary-button web-search-action" disabled={disabled} onClick={() => setConfirmingClear(true)} type="button"><Icon name="trash" />清除</button>
           </div>
         </section>
       </div>

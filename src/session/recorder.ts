@@ -783,7 +783,9 @@ function redactSessionEvent(event: SessionEvent, resultRedactionOptions: Sensiti
         errorsAndFixes: event.state.errorsAndFixes.map(redactSecrets),
         userMessages: event.state.userMessages.map(redactSecrets),
         nextSteps: event.state.nextSteps.map(redactSecrets),
-        criticalContext: event.state.criticalContext.map(redactSecrets)
+        criticalContext: event.state.criticalContext.map(redactSecrets),
+        promises: event.state.promises.map(redactSecrets),
+        waitingOn: event.state.waitingOn.map(redactSecrets)
       },
       evidence: event.evidence?.map((claim) => ({
         ...claim,

@@ -60,7 +60,7 @@ await test("CommandRuntime admits only exact host-owned read queries without cha
       assert.ok(plan, "only explicitly scripted model requests are permitted");
       const active = plan;
       assert.deepEqual(context.tools.map((tool) => tool.name).sort(),
-        active.mode === "code_mode" ? [...selectedTools, "run_script"].sort() : [...selectedTools].sort());
+        [...selectedTools, active.mode === "code_mode" ? "run_script" : "ToolSearch"].sort());
       assert.doesNotMatch(context.systemPrompt ?? "", /DO_NOT_ACTIVATE_FIXTURE/u,
         "queries must not activate a skill or inject its instructions");
       let response: ModelStreamEvent[];

@@ -2,6 +2,7 @@ import { readyHostClient } from "./helpers/readyHostClient.js";
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import assert from "node:assert/strict";
 import type { ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createServer, type ServerResponse } from "node:http";
 import { mkdtemp, readFile, realpath, writeFile } from "node:fs/promises";
@@ -14,6 +15,26 @@ import { saveConfigFile } from "../src/config/loader.js";
 import { spawnRuntimeHost, type RuntimeHostClient } from "../src/runtime/RuntimeHost.js";
 import { terminateSpawnedHost } from "../src/runtime/host/lifecycle.js";
 import { SessionSearchIndex } from "../src/session/searchIndex.js";
+
+/**
+ * Node 22 加载 `node:sqlite` 会打一条实验性警告，Node 24 起不再打。
+ * 这条警告是“Worker 的 stderr 真的传到了 Host 的 stderr”唯一的天然见证，所以探测当前运行时
+ * 是否还会产生它，而不是把 Node 版本写死在断言里。
+ *
+ * 只在需要它的分支里延迟探测：这会在模块加载后多起一个子进程，不要让它出现在 Host 启动的
+ * 时限里。
+ */
+let sqliteExperimentalWarningProbe: Promise<boolean> | undefined;
+function sqliteEmitsExperimentalWarning(): Promise<boolean> {
+  sqliteExperimentalWarningProbe ??= new Promise<boolean>((resolve) => {
+    const probe = spawn(process.execPath, ["-e", "require('node:sqlite')"], { stdio: ["ignore", "ignore", "pipe"] });
+    let text = "";
+    probe.stderr.on("data", (chunk) => { text += String(chunk); });
+    probe.once("error", () => resolve(false));
+    probe.once("close", () => resolve(/SQLite is an experimental feature/u.test(text)));
+  });
+  return sqliteExperimentalWarningProbe;
+}
 
 for (const closeReader of [false, true]) {
   test(`detached Host indexes a completed turn with stderr reader ${closeReader ? "closed" : "open"}`, { timeout: 25_000, concurrency: false }, async () => {
@@ -127,8 +148,14 @@ for (const closeReader of [false, true]) {
       assert.equal(child.exitCode, null);
       assert.equal(child.signalCode, null);
       if (!closeReader) {
-        await bounded(waitFor(() => /SQLite is an experimental feature/u.test(stderr)), "worker stderr reaches open reader");
-        assert.match(stderr, /SQLite is an experimental feature/u);
+        phase = "worker stderr reaches open reader";
+        if (await sqliteEmitsExperimentalWarning()) {
+          await bounded(waitFor(() => /SQLite is an experimental feature/u.test(stderr)), phase);
+          assert.match(stderr, /SQLite is an experimental feature/u);
+        }
+        // 新版 Node 不再为 node:sqlite 打警告，stderr 上没有任何内容可等；这种情况下
+        // “没人读 stderr 也不会拖住 Host”由上面的索引完成、IPC 可用和进程存活断言覆盖。
+        assert.equal(child.exitCode, null);
       }
       phase = "normal Host shutdown after indexing";
       const normalExit = once(child, "exit");

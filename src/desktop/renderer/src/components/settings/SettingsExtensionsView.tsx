@@ -488,7 +488,7 @@ const SkillsSettingsContent = memo(function SkillsSettingsContent({
       <section className="settings-extension-scroll" aria-label="技能列表">
         {loading && !skills.length ? <ExtensionSettingsLoading /> : !skills.length ? <ExtensionSettingsEmpty icon="wand" title="没有匹配的技能" detail="换一个搜索词或刷新技能目录试试。" /> : groups.map((group) => (
           <section className="settings-skill-group" aria-label={group.label} key={group.scope}>
-            <div className="settings-extension-group-title"><Icon name={group.icon} size={19} /><h3>{group.label}</h3><span>{group.skills.length}</span></div>
+            <div className="settings-extension-group-title"><Icon name={group.icon} size={20} /><h3>{group.label}</h3><span>{group.skills.length}</span></div>
             {group.skills.map((skill) => <SkillSettingsCard
               projectId={skill.scope === "project" ? projectId : undefined}
               onError={onError}
@@ -559,14 +559,14 @@ const SkillSettingsCard = memo(function SkillSettingsCard({ onError, onVersionCh
         <div className="settings-skill-card-heading"><h4>{skill.name}</h4></div>
         <p>{skill.description || "暂无描述"}</p>
         <div className="settings-skill-card-footer">
-          <button aria-expanded={expanded} className="settings-action settings-text-action settings-skill-content-toggle" onClick={onToggleContent} type="button"><Icon name="chevron" size={15} />{expanded ? "收起内容" : "查看内容"}</button>
+          <button aria-expanded={expanded} className="settings-action settings-text-action settings-skill-content-toggle" onClick={onToggleContent} type="button"><Icon name="chevron" size={16} />{expanded ? "收起内容" : "查看内容"}</button>
           <code className="settings-skill-path" title={skill.absolutePath}>{skill.absolutePath}</code>
         </div>
       </div>
       <button aria-checked={activation.enabled} aria-label={`${activation.enabled ? "停用" : "启用"}技能 ${skill.name}`} className={`settings-switch settings-extension-switch${activation.enabled ? " is-on" : ""}`} onClick={onToggle} role="switch" type="button" />
       {expanded ? <div className="settings-skill-content" aria-label={`${skill.name} 内容`}>
         <div className="settings-skill-card-actions">
-          <button className="settings-action settings-text-action settings-skill-content-toggle" onClick={onOpenDirectory} type="button"><Icon name="folder-open" size={15} />打开文件夹</button>
+          <button className="settings-action settings-text-action settings-skill-content-toggle" onClick={onOpenDirectory} type="button"><Icon name="folder-open" size={16} />打开文件夹</button>
           {activation.projectOverride !== undefined ? <button className="settings-action settings-text-action settings-skill-content-toggle" onClick={onInherit} type="button">恢复继承</button> : null}
           {activation.projectOverride !== undefined ? <button className="settings-action settings-text-action settings-skill-content-toggle" onClick={onSetGlobal} type="button">设为全局默认</button> : null}
         </div>
@@ -655,7 +655,7 @@ const PluginsSettingsContent = memo(function PluginsSettingsContent({ busyPlugin
     {pluginTab === "market" ? <p className="settings-plugin-trust">安装后需在“已安装”中启用。插件在 Biny 进程中运行，无沙箱隔离，请只安装信任的插件。</p> : null}
     {pluginTab === "market" ? <section className="settings-extension-scroll" aria-label="Plugin 应用市场">{loading && !market.length ? <ExtensionSettingsLoading /> : !market.length ? <ExtensionSettingsEmpty icon="puzzle" title="没有匹配的插件" detail="刷新市场或换一个搜索词。" /> : market.map((plugin) => <PluginMarketCard busy={busyPlugins.has(`${pluginScope}:${plugin.id}`)} installed={plugins.find((entry) => entry.managed && entry.scope === pluginScope && entry.pluginId === plugin.id)} key={plugin.id} onError={onError} onInstall={(candidate) => onInstall(candidate, pluginScope)} plugin={plugin} />)}</section> : <div className="settings-plugin-list" aria-label="已安装 Plugin">{loading && !plugins.length ? <ExtensionSettingsLoading /> : !plugins.length ? <div className="settings-plugin-empty"><ExtensionSettingsEmpty icon="puzzle" title="还没有安装插件" detail="从应用市场安装后，可在这里启用。" /><button className="settings-action settings-secondary-button" onClick={() => onPluginTab("market")} type="button">浏览应用市场</button></div> : !installed.length ? <div className="settings-plugin-empty"><ExtensionSettingsEmpty icon="puzzle" title="该分类下没有插件" detail="换一个分类查看。" /></div> : ([ ["global", "全局插件", "globe"], ["project", "项目插件", "folder"] ] as const).map(([scope, label, icon]) => {
       const group = installed.filter((plugin) => plugin.scope === scope);
-      return group.length ? <section className="settings-plugin-group" key={scope}><div className="settings-extension-group-title"><Icon name={icon} size={17} /><h3>{label}</h3><span>{group.length}</span></div>{group.map((plugin) => <PluginSettingsCard busy={(plugin.pluginId !== undefined && busyPlugins.has(`${plugin.scope}:${plugin.pluginId}`)) || pendingPluginToggles.has(`${plugin.scope}:${plugin.id}`)} key={`${plugin.scope}:${plugin.id}`} latestVersion={updates.get(`${plugin.scope}:${plugin.id}`)} onConfigure={onConfigure} onError={onError} onSetEnabled={onSetEnabled} onUninstall={onUninstall} onUpdate={onUpdate} plugin={plugin} />)}</section> : null;
+      return group.length ? <section className="settings-plugin-group" key={scope}><div className="settings-extension-group-title"><Icon name={icon} size={16} /><h3>{label}</h3><span>{group.length}</span></div>{group.map((plugin) => <PluginSettingsCard busy={(plugin.pluginId !== undefined && busyPlugins.has(`${plugin.scope}:${plugin.pluginId}`)) || pendingPluginToggles.has(`${plugin.scope}:${plugin.id}`)} key={`${plugin.scope}:${plugin.id}`} latestVersion={updates.get(`${plugin.scope}:${plugin.id}`)} onConfigure={onConfigure} onError={onError} onSetEnabled={onSetEnabled} onUninstall={onUninstall} onUpdate={onUpdate} plugin={plugin} />)}</section> : null;
     })}</div>}
   </>;
 });
@@ -683,7 +683,7 @@ const PluginMarketCard = memo(function PluginMarketCard({ busy, installed, onErr
         {!installed ? <button aria-busy={busy} className="settings-action settings-primary-button settings-plugin-install-button" disabled={busy} onClick={() => onInstall(plugin)} type="button"><Icon name="download" size={14} />安装</button>
           : updateAvailable ? <button aria-busy={busy} className="settings-action settings-primary-button settings-plugin-install-button" disabled={busy} onClick={() => onInstall(plugin)} type="button"><Icon name="arrow-up" size={14} />更新到 v{plugin.version}</button>
           : <>
-            <span className="settings-plugin-badge is-installed"><Icon name="check" size={11} />已安装</span>
+            <span className="settings-plugin-badge is-installed"><Icon name="check" size={12} />已安装</span>
             <button className="settings-action settings-secondary-button settings-plugin-install-button" disabled={busy} onClick={() => onInstall(plugin)} type="button">重新安装</button>
           </>}
       </div>
@@ -712,7 +712,7 @@ const PluginSettingsCard = memo(function PluginSettingsCard({ busy, latestVersio
         <h3>
           <span className="settings-plugin-card-name">{plugin.name}</span>
           {plugin.version ? <span className="settings-plugin-badge">v{plugin.version}</span> : null}
-          {latestVersion ? <span className="settings-plugin-badge is-update" title={`可更新到 v${latestVersion}`}><Icon name="arrow-up" size={10} />v{latestVersion}</span> : null}
+          {latestVersion ? <span className="settings-plugin-badge is-update" title={`可更新到 v${latestVersion}`}><Icon name="arrow-up" size={12} />v{latestVersion}</span> : null}
           {plugin.category ? <span className="settings-plugin-badge is-category">{plugin.category}</span> : null}
           {status ? <span className="settings-plugin-badge is-danger">{status === "missing" ? "路径不可用" : "加载失败"}</span> : null}
         </h3>
@@ -721,7 +721,7 @@ const PluginSettingsCard = memo(function PluginSettingsCard({ busy, latestVersio
       </div>
       {plugin.managed ? <button aria-checked={plugin.enabled === true} aria-label={`${plugin.enabled === true ? "停用" : "启用"}插件 ${plugin.name}`} className={`settings-switch settings-extension-switch${plugin.enabled === true ? " is-on" : ""}`} disabled={busy} onClick={() => onSetEnabled(plugin)} role="switch" type="button" /> : null}
     </div>
-    {plugin.error ? <p className="settings-plugin-card-error"><Icon name="warning" size={13} />{plugin.error}</p> : null}
+    {plugin.error ? <p className="settings-plugin-card-error"><Icon name="warning" size={14} />{plugin.error}</p> : null}
     <div className="settings-plugin-card-actions">
       <span className="settings-plugin-card-actions-start">
         <button aria-expanded={expanded} className="settings-action settings-text-action settings-plugin-link" disabled={busy} onClick={() => setExpanded(current => !current)} type="button"><Icon className={expanded ? "is-rotated" : ""} name="chevron" size={14} />{expanded ? "收起详情" : "查看详情"}</button>
@@ -778,7 +778,7 @@ function PluginSettingsDialog({ onClose, onSave, plugin }: {
   };
   return <SettingsDetailLayer onClose={() => { if (!saving) onClose(); }}>
     <form aria-labelledby="plugin-config-title" aria-modal="true" className="model-dialog settings-plugin-config-dialog" onSubmit={(event) => void submit(event)} role="dialog">
-      <header><h3 id="plugin-config-title"><Icon name="sliders" size={17} />{configuration.title ?? plugin.name}</h3><button aria-label="关闭" disabled={saving} onClick={onClose} type="button"><Icon name="close" size={16} /></button></header>
+      <header><h3 id="plugin-config-title"><Icon name="sliders" size={16} />{configuration.title ?? plugin.name}</h3><button aria-label="关闭" disabled={saving} onClick={onClose} type="button"><Icon name="close" size={16} /></button></header>
       <div className="settings-plugin-config-body">
         <p>保存后，插件下次加载时使用新设置。</p>
         {Object.entries(configuration.properties).map(([key, property]) => {

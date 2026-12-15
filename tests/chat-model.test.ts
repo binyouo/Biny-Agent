@@ -515,7 +515,7 @@ test("能力菜单隐藏记忆、技能内部工具和原始 MCP 工具", () => 
 test("能力菜单按固定分区和顺序整理工具与 Skill", () => {
   const toolNames = ["WebSearch", "BrowserPress", "Bash", "BrowserOpen", "Read", "Glob"].map((name) => ({ name }));
   assert.deepEqual(toolNames.sort(compareCapabilityTools).map((tool) => tool.name), ["Glob", "Read", "Bash", "BrowserOpen", "BrowserPress", "WebSearch"]);
-  assert.equal(shouldShowToolInCapabilityMenu({ name: "BrowserOpen", source: "builtin" }), true);
+  assert.equal(shouldShowToolInCapabilityMenu({ name: "BrowserOpen", source: "builtin" }), false);
   assert.deepEqual(SKILL_CAPABILITY_GROUPS.map((group) => group.id), ["bundled", "personal", "claudeCode", "codex", "marketplace", "project", "external"]);
   assert.equal(skillCapabilityGroupId({ scope: "builtin", source: "builtin", engine: "biny" }), "bundled");
   assert.equal(skillCapabilityGroupId({ scope: "global", source: "agents", engine: "claude" }), "claudeCode");

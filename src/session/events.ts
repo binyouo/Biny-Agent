@@ -10,8 +10,8 @@ import {
   maxSessionEventLineBytes,
   maxSessionEvents,
   maxSessionFileBytes,
-  readSessionEventLines,
-  readBoundedSessionHandle
+  readEarlierSessionLines,
+  readSessionEventLines
 } from "./limits.js";
 import { cachedSessionEvents, lookupSessionEvents, previousSessionParse, sameSessionFingerprint, sessionFileFingerprint, type SessionFileFingerprint } from "./parseCache.js";
 import { isHeartbeatSessionId, listSessionFileSnapshots, readSessionFileOrCached, sessionIdFromFile } from "./store.js";
@@ -274,18 +274,42 @@ export interface SessionSummary {
   updatedAt: string;
 }
 
-async function readValidatedSessionBytes(filePath: string): Promise<Buffer> {
+/**
+ * 只读原始字节，但完成与完整解析相同的绑定校验；返回读取后的指纹，供派生缓存按同一身份失效。
+ *
+ * 读取期间文件被替换、被追加到超过上限或与路径不再同一 inode 时重试，重试仍不稳定就报错，
+ * 不能把两次不同内容拼成一份“完整”快照。
+ */
+export async function readBoundSessionBytes(filePath: string): Promise<{ bytes: Buffer; fingerprint: SessionFileFingerprint }> {
   const handle = await fs.open(filePath, constants.O_RDONLY | noFollowFlag());
   try {
-    await assertStandaloneSessionBinding(filePath, handle);
-    const bytes = await readBoundedSessionHandle(handle, filePath);
-    await assertStandaloneSessionBinding(filePath, handle);
-    return bytes;
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const before = sessionFileFingerprint(await assertStandaloneSessionBinding(filePath, handle));
+      assertSessionFileSize(before.size, filePath);
+      const bytes = await readWholeSessionFile(handle, before.size);
+      const after = sessionFileFingerprint(await assertStandaloneSessionBinding(filePath, handle));
+      assertSessionFileSize(after.size, filePath);
+      if (sameSessionFingerprint(before, after) && bytes.length === after.size) return { bytes, fingerprint: after };
+    }
+    throw new Error(`Session changed while being read: ${path.basename(filePath)}`);
   } finally {
     await handle.close();
   }
 }
 
+/** 调用方已校验长度，读取后会再次核对文件长度和指纹。正常读满无需再做一次空读。 */
+async function readWholeSessionFile(handle: FileHandle, size: number): Promise<Buffer> {
+  const buffer = Buffer.allocUnsafe(size);
+  let totalBytes = 0;
+  while (totalBytes < buffer.length) {
+    const { bytesRead } = await handle.read(buffer, totalBytes, buffer.length - totalBytes, totalBytes);
+    if (bytesRead === 0) break;
+    totalBytes += bytesRead;
+  }
+  return totalBytes === buffer.length ? buffer : buffer.subarray(0, totalBytes);
+}
+
+/** Complete validated snapshots are shared; consumers must not mutate their events. */
 export async function readSessionEvents(filePath: string): Promise<SessionEvent[]> {
   const handle = await fs.open(filePath, constants.O_RDONLY | noFollowFlag());
   try {
@@ -307,8 +331,9 @@ export async function readSessionEvents(filePath: string): Promise<SessionEvent[
         if (!sameSessionFingerprint(before, after)) continue;
         return cachedSessionEvents(filePath, after, () => ({ events, complete: true }));
       }
-      const bytes = await readBoundedSessionHandle(handle, filePath);
+      const bytes = await readWholeSessionFile(handle, before.size);
       const after = sessionFileFingerprint(await assertStandaloneSessionBinding(filePath, handle));
+      assertSessionFileSize(after.size, filePath);
       if (!sameSessionFingerprint(before, after) || bytes.length !== after.size) continue;
       const source = previous?.source;
       const appended = previous !== undefined && source !== undefined
@@ -340,7 +365,7 @@ export async function readSessionEventsForBackfill(
   filePath: string,
   previousBytes: number
 ): Promise<{ events: SessionEvent[]; byteLength: number; contentHash: string; prefixHash?: string; prefixEventCount?: number }> {
-  const bytes = await readValidatedSessionBytes(filePath);
+  const { bytes } = await readBoundSessionBytes(filePath);
   const events = parseSessionEvents(bytes.toString("utf8"));
   const validPrefix = Number.isSafeInteger(previousBytes) && previousBytes >= 0 && previousBytes <= bytes.length;
   const prefix = validPrefix ? bytes.subarray(0, previousBytes) : undefined;
@@ -372,6 +397,66 @@ export async function readStoredSessionEvents(
     sizeBytes: result.stat.size,
     summary: summarizeSessionEvents(path.basename(result.filePath), events, result.stat)
   };
+}
+
+/** 仅用于浏览，不能放进完整回放缓存，也不能用来恢复运行中的任务。 */
+export async function readSessionHistoryPage(workspaceRoot: string, session: string, before?: string) {
+  const result = await readSessionFileOrCached(workspaceRoot, session, () => undefined, async (handle, filePath, stat) => {
+    const identity = `${stat.dev}:${stat.ino}:${stat.birthtimeMs}:`;
+    const end = before === undefined ? stat.size : Number(before.slice(identity.length));
+    if (before !== undefined && (before !== identity + end || !Number.isSafeInteger(end) || end <= 0 || end >= stat.size)) {
+      throw new Error("会话历史已变更，请重新打开。");
+    }
+    const events: SessionEvent[] = [];
+    let earlierCursor: string | undefined;
+    let turns = 0;
+    let checkpoint = false;
+    for await (const { offset, line } of readEarlierSessionLines(handle, end)) {
+      assertSessionFileSize(end - offset, filePath);
+      const event = parseSessionEvents(line)[0];
+      if (!event) continue;
+      if (events.length >= maxSessionEvents) throw new Error("Session page exceeds the maximum event count.");
+      events.push(event);
+      // 切换版本或重试可能引用页外的消息树，保留完整祖先链。
+      if (event.type === "message_version_selected" || ((event.type === "agent_message" || event.type === "assistant_message") && event.retryOfMessageId)) {
+        assertSessionFileSize(end, filePath);
+        return { events: await readCompleteSessionEvents(handle, end), earlierCursor: undefined, first: undefined };
+      }
+      if (event.type === "context_checkpoint") checkpoint = true;
+      if (event.type !== "user_message" || event.auditOnly || event.metadata?.source === "subagent") continue;
+      turns++;
+      if (before ? turns >= 30 : turns >= 80 || (checkpoint && turns >= 20)) {
+        if (offset) earlierCursor = identity + offset;
+        break;
+      }
+    }
+    // 冷启动还没有侧栏摘要时，也不能把本页第一句话误当成会话标题。
+    let first: SessionEvent | undefined;
+    if (earlierCursor && !before) {
+      for await (const event of validatedHistoryEvents(handle, stat.size)) {
+        if (event.type === "user_message" && !event.auditOnly) {
+          first = event;
+          break;
+        }
+      }
+    }
+    return { events: events.reverse(), earlierCursor, first };
+  });
+  const { events, earlierCursor } = result.value;
+  const { filePath, stat } = result;
+  const cached = summaryCache.get(filePath);
+  let summary = cached && sameSessionFingerprint(cached.fingerprint, sessionFileFingerprint(stat)) ? cached.summary : undefined;
+  summary ??= summarizeSessionEvents(path.basename(filePath), events, stat);
+  if (summary && earlierCursor && summary.eventCount === events.length) {
+    const first = result.value.first;
+    summary = {
+      ...summary,
+      firstUserMessage: first?.type === "user_message" ? publicUserMessage(first.content) : summary.firstUserMessage,
+      eventCount: Math.max(events.length, events.at(-1)?.runtime?.eventSeq ?? 0),
+      createdAt: first?.time ?? stat.birthtime.toISOString()
+    };
+  }
+  return { events, earlierCursor, summary, sizeBytes: stat.size };
 }
 
 async function readCompleteSessionEvents(handle: FileHandle, size: number): Promise<SessionEvent[]> {

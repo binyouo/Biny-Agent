@@ -51,6 +51,8 @@ async function fixture(t: TestContext, options: { hideSidebarB?: boolean } = {})
   const commitments: Array<{ projectId: string; sessionId?: string; activeView: string }> = [];
   const appshotAttachments: Array<{ projectId: string; id: string }> = [];
   const listeners = new Map<string, (...args: never[]) => void>();
+  // App 内多个模块各自订阅 Agent 事件，需全部收到。
+  const agentListeners = new Set<(...args: never[]) => void>();
   let timersEnabled = false;
   t.after(async () => {
     const errors: unknown[] = [];
@@ -135,7 +137,9 @@ async function fixture(t: TestContext, options: { hideSidebarB?: boolean } = {})
   api.readInlineImage = async () => undefined;
   for (const name of ["onAppearanceChanged", "onApplicationImportsChanged", "onAgentEvent", "onSessionHandoff", "onMenuAction",
     "onSettingsCloseRequest", "onBrowserOpenRequest", "onReferenceOpen", "onBrowserState", "onTerminalEvent"]) {
-    api[name] = (listener: (...args: never[]) => void) => { listeners.set(name, listener); return () => listeners.delete(name); };
+    api[name] = name === "onAgentEvent"
+      ? (listener: (...args: never[]) => void) => { agentListeners.add(listener); return () => { agentListeners.delete(listener); }; }
+      : (listener: (...args: never[]) => void) => { listeners.set(name, listener); return () => listeners.delete(name); };
   }
   replace(window, "biny", new Proxy(api, { get(target, name: string) {
     if (name in target) return target[name];
@@ -160,6 +164,11 @@ async function fixture(t: TestContext, options: { hideSidebarB?: boolean } = {})
     await React.act(async () => target.click());
   };
   const emit = async (name: string, value: DesktopAgentEventEnvelope | DesktopMenuAction | DesktopSessionHandoff): Promise<void> => {
+    if (name === "onAgentEvent") {
+      assert.ok(agentListeners.size, "Production App subscribed to onAgentEvent");
+      await React.act(async () => { for (const listener of agentListeners) listener(value as never); });
+      return;
+    }
     assert.ok(listeners.has(name), `Production App subscribed to ${name}`);
     await React.act(async () => listeners.get(name)!(value as never));
   };

@@ -562,7 +562,7 @@ export function useWorkspaceInspector({
           </nav>
           <button aria-label="切换会话时保持工具栏展开" aria-pressed={pinned} className="desktop-inspector-close" title="切换会话时保持展开" onClick={() => setPinned((value) => !value)} type="button"><Icon name="pin" size={14} /></button>
           <button aria-label="收起工作区工具" className="desktop-inspector-close" onClick={closeInspector} title="收起工作区工具" type="button">
-            <Icon name="close" size={15} />
+            <Icon name="close" size={16} />
           </button>
         </header>
         <div className="desktop-inspector-body" id="desktop-inspector-panel">

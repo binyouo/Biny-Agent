@@ -41,15 +41,28 @@ export class RemoteDaemon {
 
   async call<T>(method: string, params: Record<string, unknown> = {}, timeoutMs = defaultCallTimeoutMs): Promise<T> {
     const child = await this.start();
+    return await this.send<T>(child, method, params, timeoutMs);
+  }
+
+  private async send<T>(child: ChildProcessWithoutNullStreams, method: string, params: Record<string, unknown>, timeoutMs: number): Promise<T> {
+    this.assertActive();
+    if (this.child !== child) throw new SshConnectionError("与远程文件助手的连接已重置。", "remote helper reset");
     const id = this.nextId++;
+    const request = JSON.stringify({ id, method, params });
     return await new Promise<T>((resolve, reject) => {
+      // 只有派发后失去回执的变更才是结果未知，启动失败和助手明确返回的错误仍按原样报告。
+      const fail = (error: Error) => {
+        if (!(error instanceof RemoteFileError) && (method === "writeFile" || method === "rm" || method === "rename")) {
+          reject(new RemoteFileError("EUNCERTAIN", error.message + " 操作结果未知，请先确认远程文件状态。"));
+        } else reject(error);
+      };
       const timer = setTimeout(() => {
         this.pending.delete(id);
-        reject(new SshConnectionError(`远程文件操作超时（${method}）：SSH 连接可能已经断开。`, "remote file operation timed out"));
+        fail(new SshConnectionError(`远程文件操作超时（${method}）：SSH 连接可能已经断开。`, "remote file operation timed out"));
         this.restart();
       }, timeoutMs);
-      this.pending.set(id, { resolve: value => resolve(value as T), reject, timer });
-      child.stdin.write(`${JSON.stringify({ id, method, params })}\n`);
+      this.pending.set(id, { resolve: value => resolve(value as T), reject: fail, timer });
+      child.stdin.write(`${request}\n`);
     });
   }
 
@@ -71,27 +84,39 @@ export class RemoteDaemon {
     for (const [id, entry] of this.pending) { clearTimeout(entry.timer); entry.reject(reason); this.pending.delete(id); }
   }
 
-  private async start(): Promise<ChildProcessWithoutNullStreams> {
+  private assertActive(): void {
     if (this.disposed) throw new Error("远程主机已移除。");
+  }
+
+  private async start(): Promise<ChildProcessWithoutNullStreams> {
+    this.assertActive();
+    if (this.starting) return await this.starting;
     if (this.child) return this.child;
-    this.starting ??= this.launch().catch(async error => {
-      this.starting = undefined;
+    const starting = this.starting = this.launch();
+    try {
+      return await starting;
+    } catch (error) {
+      if (this.starting === starting) this.stop(error instanceof Error ? error : new Error(String(error)));
       throw error;
-    });
-    return await this.starting;
+    } finally {
+      if (this.starting === starting) this.starting = undefined;
+    }
   }
 
   private async upload(): Promise<void> {
     const present = await this.ssh.run(this.host, `[ -f ${daemonPath} ] && echo __BINY_PRESENT__ || echo __BINY_MISSING__`, { timeoutMs: 20_000 });
+    this.assertActive();
     if (present.stdout.includes("__BINY_PRESENT__")) return;
-    const written = await this.ssh.run(this.host, `mkdir -p "$HOME"/.cache/biny && cat > ${daemonPath}.tmp && mv ${daemonPath}.tmp ${daemonPath}`, { stdin: remoteDaemonSource, timeoutMs: 30_000 });
+    const written = await this.ssh.run(this.host, `mkdir -p "$HOME"/.cache/biny && cat > ${daemonPath}.$$.tmp && mv ${daemonPath}.$$.tmp ${daemonPath}`, { stdin: remoteDaemonSource, timeoutMs: 30_000 });
     if (written.exitCode !== 0) throw new Error(`无法把文件助手上传到 ${this.host.name}：${written.stderr.trim() || `退出码 ${written.exitCode}`}`);
   }
 
   private async launch(): Promise<ChildProcessWithoutNullStreams> {
     await this.upload();
+    this.assertActive();
     const script = `${findRuntime}; [ -n "$RUNTIME" ] || { echo __BINY_NO_RUNTIME__ >&2; exit 95; }; exec "$RUNTIME" ${daemonPath} --stdio`;
     const child = spawn(this.ssh.binary, [...this.ssh.args(this.host), this.host.sshTarget, `sh -lc ${shellQuote(script)}`], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+    this.child = child;
     this.stderrTail = "";
     child.stderr.on("data", (chunk: Buffer) => { this.stderrTail = (this.stderrTail + chunk.toString("utf8")).slice(-4000); });
     child.stdin.on("error", () => undefined);
@@ -120,8 +145,7 @@ export class RemoteDaemon {
       });
     });
     await ready;
-    this.child = child;
-    const hello = await this.call<{ home: string; platform: string }>("hello", {}, 15_000);
+    const hello = await this.send<{ home: string; platform: string }>(child, "hello", {}, 15_000);
     this.home = hello.home;
     this.platform = hello.platform;
     return child;

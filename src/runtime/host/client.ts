@@ -637,7 +637,8 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     return await this.request("task.events", { taskRunId, limit });
   }
 
-  async automationCreate(input: AutomationCreateInput): Promise<HostOperationResult<unknown>> {
+  /** sourceSessionId：在哪条对话里要求建的；个人助手工作区里据此记下例行任务的来源。 */
+  async automationCreate(input: AutomationCreateInput & { sourceSessionId?: string }): Promise<HostOperationResult<unknown>> {
     return await this.request("automation.create", input);
   }
 
@@ -667,6 +668,28 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
 
   async automationPending(automationId?: string): Promise<unknown> {
     return await this.request("automation.pending", { automationId });
+  }
+
+  /** 个人助手主对话派出一次后台运行；sessionId 是派出它的主对话。 */
+  async personalRunStart(title: string, task: string, sessionId: string): Promise<HostOperationResult<unknown>> {
+    return await this.request("personal.run.start", { title, task, sessionId });
+  }
+
+  /** 给一条消息加或删表情；by 为 assistant 时是 Biny 自己加的（只能删自己加的）。 */
+  async messageReact(sessionId: string, messageId: string | undefined, emoji: string, options: { by?: "user" | "assistant"; remove?: boolean } = {}): Promise<HostOperationResult<unknown>> {
+    return await this.request("message.react", { sessionId, messageId, emoji, by: options.by, remove: options.remove });
+  }
+
+  async personalRunList(): Promise<HostOperationResult<unknown>> {
+    return await this.request("personal.run.list", {});
+  }
+
+  async personalRunMessage(runId: string, message: string): Promise<HostOperationResult<unknown>> {
+    return await this.request("personal.run.message", { runId, message });
+  }
+
+  async personalRunStop(runId: string): Promise<HostOperationResult<unknown>> {
+    return await this.request("personal.run.stop", { runId });
   }
 
   async sessionCommand(command: string, input: unknown, sessionId: string, scope?: string, revision?: number): Promise<unknown> {

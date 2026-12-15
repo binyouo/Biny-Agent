@@ -6,6 +6,9 @@ import { readSessionMessages } from "../session/inspection.js";
 import { redactSecrets, redactSensitiveValue } from "../utils/secrets.js";
 import { userInputResponseSchema } from "../runtime/userInput.js";
 import { createRemoteSessionTimeline, fitRemoteValue, type RemoteSessionTimeline } from "./timeline.js";
+import { personalActionSchema, personalEmojiSchema, personalQuietHoursSchema, type PersonalAction, type PersonalQuietHours } from "../runtime/personalPolicy.js";
+import type { PersonalOverview } from "../runtime/personalOverview.js";
+import type { PersonalPreference } from "../runtime/personalPreferences.js";
 import type { RemoteLanCandidates } from "./lan.js";
 import { readAttachment, type AgentAttachment } from "../attachments/store.js";
 import { attachmentRelativePath } from "../attachments/paths.js";
@@ -33,6 +36,11 @@ export const remoteRequestSchema = z.discriminatedUnion("method", [
   z.object({ id: z.string().uuid(), method: z.literal("model"), sessionId, alias: z.string().min(1).max(200) }).strict(),
   z.object({ id: z.string().uuid(), method: z.literal("running") }).strict(),
   z.object({ id: z.string().uuid(), method: z.literal("personal") }).strict(),
+  // 个人助手的「今日」「例行任务」：只在 identify 声明 personalPages 时使用，旧版主机收到不认识的请求会关闭通道。
+  z.object({ id: z.string().uuid(), method: z.literal("personal.overview") }).strict(),
+  z.object({ id: z.string().uuid(), method: z.literal("personal.action"), action: personalActionSchema }).strict(),
+  z.object({ id: z.string().uuid(), method: z.literal("personal.preferences"), add: z.string().trim().min(1).max(200).optional(), remove: z.string().regex(/^pref-[a-f0-9]{8}$/u).optional() }).strict(),
+  z.object({ id: z.string().uuid(), method: z.literal("personal.settings"), quietHours: personalQuietHoursSchema.nullable().optional(), receiptEmoji: personalEmojiSchema.nullable().optional() }).strict(),
   z.object({ id: z.string().uuid(), method: z.literal("lan") }).strict(),
   z.object({ id: z.string().uuid(), method: z.literal("screen.start"), target: z.enum(["agent", "desktop"]), quality: z.enum(remoteScreenQualities).optional(), view: remoteScreenViewSchema.optional(), rtc: z.object({ audio: z.boolean() }).strict().optional() }).strict(),
   z.object({ id: z.string().uuid(), method: z.literal("screen.update"), quality: z.enum(remoteScreenQualities).optional(), view: remoteScreenViewSchema.optional(), audio: z.boolean().optional() }).strict(),
@@ -61,7 +69,8 @@ export const remoteRequestSchema = z.discriminatedUnion("method", [
     .refine(value => value.action === undefined || value.approved === value.action.startsWith("allow"), "Permission action does not match approval.")
     .refine(value => value.message === undefined || value.action === "deny_with_reason", "Only a reasoned denial carries a message.")
     .refine(value => value.action === "allow_always" || value.scope === undefined || value.scope === "once", "Only session approvals can be remembered."),
-  z.object({ id: z.string().uuid(), method: z.literal("answer"), sessionId, runId: z.string().min(1).max(200), toolCallId: z.string().min(1).max(200), response: userInputResponseSchema }).strict()
+  z.object({ id: z.string().uuid(), method: z.literal("answer"), sessionId, runId: z.string().min(1).max(200), toolCallId: z.string().min(1).max(200), response: userInputResponseSchema }).strict(),
+  z.object({ id: z.string().uuid(), method: z.literal("react"), sessionId, messageId: z.string().min(1).max(200), emoji: personalEmojiSchema, remove: z.boolean() }).strict()
 ]);
 export type RemoteRequest = z.infer<typeof remoteRequestSchema>;
 export interface RemoteView {
@@ -82,6 +91,7 @@ export interface RemoteRunningItem {
   runId: string;
   waitingPermission: boolean;
   waitingInput: boolean;
+  background?: boolean;
 }
 
 export interface RemoteSessionItem {
@@ -99,6 +109,11 @@ function view(snapshot: InteractiveRuntimeSnapshot): RemoteView {
   return fitRemoteValue(redactSensitiveValue({ sessionId: snapshot.info.sessionId, model: snapshot.info.modelLabel, modelAlias: snapshot.info.modelAlias,
     state: state.kind === "runs" ? { kind: state.kind, activeRun: { runId: state.activeRun.runId }, pendingPermission: state.pendingPermission } : { kind: state.kind },
     queued: snapshot.queuedMessages?.length ? snapshot.queuedMessages.map(item => ({ messageId: item.messageId, content: item.content })) : undefined }) as RemoteView);
+}
+
+/** 个人助手的后台会话不进手机的会话列表，置顶后照常显示。 */
+function listed(item: SessionCatalogItem): boolean {
+  return !item.background || item.pinned === true;
 }
 
 function sessionItem(workspace: RemoteWorkspace, item: SessionCatalogItem): RemoteSessionItem {
@@ -151,6 +166,18 @@ export interface RemoteHostProvider {
   listHidden?(): Promise<RemoteWorkspace[]>;
   /** 历史附件图片的缩略图渲染；未提供时手机不请求缩略图，只显示文件名。 */
   thumbnail?: RemoteThumbnailRenderer;
+  /** 个人助手的「今日」「例行任务」、偏好和安静时段；未提供时手机不显示这些页面。 */
+  personalPages?: RemotePersonalPages;
+}
+
+export interface RemotePersonalPages {
+  subscribe?(listener: () => void): () => void;
+  overview(): Promise<PersonalOverview>;
+  act(action: PersonalAction): Promise<void>;
+  /** 加或删一条偏好，返回现在的列表；都不传时只读。 */
+  preferences(change: { add?: string; remove?: string }): Promise<PersonalPreference[]>;
+  /** 改安静时段或回执表情（null 关闭，不传不改），返回现在的值。 */
+  settings(patch: { quietHours?: PersonalQuietHours | null; receiptEmoji?: string | null }): Promise<{ quietHours: PersonalQuietHours | null; receiptEmoji: string | null }>;
 }
 
 export function createRemotePeerApi(provider: RemoteHostProvider, emit: (value: unknown) => void, session?: RemotePeerSession): RemotePeerApi {
@@ -189,7 +216,7 @@ export function createRemotePeerApi(provider: RemoteHostProvider, emit: (value: 
         const waitingInput = state.pendingPermission === undefined && (await client.pendingUserInput(session.sessionId).catch(() => [])).length > 0;
         items.push({ projectId: workspace.id, projectName: workspace.name, sessionId: session.sessionId,
           title: item ? sessionItem(workspace, item).title : session.sessionId, runId: state.activeRun.runId,
-          waitingPermission: state.pendingPermission !== undefined, waitingInput });
+          ...(item?.background ? { background: true } : {}), waitingPermission: state.pendingPermission !== undefined, waitingInput });
       }
     }
     return items;
@@ -227,8 +254,13 @@ export function createRemotePeerApi(provider: RemoteHostProvider, emit: (value: 
           const event = update.event;
           const streaming = event !== undefined && streamingEvents.has(event.type);
           if (!streaming) scheduleRunning();
+          // 贴回主对话只需写一条消息，可能在两次运行列表刷新之间就结束。
+          if (!closed && runningWatched && event?.type === "run.completed" && /^notice-[a-f0-9]{40}$/u.test(event.runId)) {
+            emit({ t: "personal.notice", projectId: id, sessionId: event.sessionId, runId: event.runId });
+          }
           if (selected?.client !== entry.client || update.snapshot.info.sessionId !== selected.sessionId) return;
           if (event) selected.timeline.observe(event);
+          if (event?.type === "message.reactions") { emit({ t: "reactions", sessionId: selected.sessionId, messageId: event.messageId, reactions: event.reactions }); return; }
           if (streaming) return;
           emit({ t: "update", view: view(update.snapshot), event: event?.type });
         }));
@@ -261,10 +293,13 @@ export function createRemotePeerApi(provider: RemoteHostProvider, emit: (value: 
         try { host = session?.identify(request.device) ?? {}; }
         catch (error) { rejected = true; throw error; }
         identified = request.device;
+        if (provider.personalPages?.subscribe) releases.push(provider.personalPages.subscribe(() => {
+          if (!closed) emit({ t: "personal.changed" });
+        }));
         // 隧道即时回复 projects 探测，客户端据此可以在请求迟迟没有回复时提前确认通道。
         // lan / screenRtc：旧版主机收到不认识的请求或字段会关闭通道，客户端只在这里声明支持时才使用。
         return { host: { name: host.hostName }, immediateProbe: true, attachmentThumbnails: provider.thumbnail ? true : undefined,
-          lan: session?.lan ? true : undefined, screenRtc: provider.screen?.rtc ? true : undefined };
+          lan: session?.lan ? true : undefined, screenRtc: provider.screen?.rtc ? true : undefined, personalPages: provider.personalPages ? true : undefined };
       }
       if (request.method === "lan") {
         if (!identified) throw new Error("Identify this device before sending other requests.");
@@ -293,12 +328,12 @@ export function createRemotePeerApi(provider: RemoteHostProvider, emit: (value: 
         const workspace = (await provider.list()).find(item => item.id === request.projectId);
         if (!workspace) throw new Error("Unknown project.");
         const page = await querySessionCatalog(workspace.workspaceRoot, { limit: 20, cursor: request.cursor, includeArchived: false });
-        return { items: page.items.map(item => sessionItem(workspace, item)), nextCursor: page.nextCursor, revisionChanged: page.revisionChanged };
+        return { items: page.items.filter(listed).map(item => sessionItem(workspace, item)), nextCursor: page.nextCursor, revisionChanged: page.revisionChanged };
       }
       if (request.method === "recent") {
         const workspaces = await provider.list();
         const pages = await Promise.allSettled(workspaces.map(async workspace =>
-          (await listSessionCatalog(workspace.workspaceRoot)).filter(item => !item.archived).map(item => sessionItem(workspace, item))));
+          (await listSessionCatalog(workspace.workspaceRoot)).filter(item => !item.archived && listed(item)).map(item => sessionItem(workspace, item))));
         const failed = pages.find(page => page.status === "rejected");
         if (failed && pages.every(page => page.status === "rejected")) throw failed.reason;
         const items = pages.flatMap(page => page.status === "fulfilled" ? page.value : [])
@@ -326,6 +361,14 @@ export function createRemotePeerApi(provider: RemoteHostProvider, emit: (value: 
       if (request.method === "personal") {
         if (!provider.personal) throw new Error("This host does not provide a personal assistant.");
         return await provider.personal();
+      }
+      if (request.method === "personal.overview" || request.method === "personal.action" || request.method === "personal.preferences" || request.method === "personal.settings") {
+        const pages = provider.personalPages;
+        if (!pages) throw new Error("This host does not provide the personal assistant's pages.");
+        if (request.method === "personal.overview") return fitRemoteValue(await pages.overview());
+        if (request.method === "personal.action") { await pages.act(request.action); return { ok: true }; }
+        if (request.method === "personal.preferences") return { items: await pages.preferences({ add: request.add, remove: request.remove }) };
+        return await pages.settings({ quietHours: request.quietHours, receiptEmoji: request.receiptEmoji });
       }
       if (request.method === "running") {
         // 汇总这台手机已接入的项目，以及电脑上已经在运行的项目；不为查状态去启动其它项目的 Host。
@@ -388,6 +431,11 @@ export function createRemotePeerApi(provider: RemoteHostProvider, emit: (value: 
       }
       if (request.method === "cancel") return await active.client.cancelRunRequest(request.runId, "cancelled", active.sessionId);
       if (request.method === "answer") return await active.client.answerUserInput(active.sessionId, request.runId, request.toolCallId, request.response);
+      if (request.method === "react") {
+        const result = await active.client.messageReact(active.sessionId, request.messageId, request.emoji, { by: "user", remove: request.remove });
+        if (!result.accepted) throw new Error(result.reason ?? "The host did not accept the reaction.");
+        return { reactions: result.result };
+      }
       if (request.method === "model") {
         const info = await active.client.switchModel(request.alias, undefined, active.sessionId);
         return { modelAlias: info.modelAlias, model: info.modelLabel };

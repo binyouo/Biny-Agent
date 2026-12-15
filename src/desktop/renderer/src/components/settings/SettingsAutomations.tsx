@@ -7,9 +7,10 @@ import { personalCheckInAutomationId, type DesktopAutomationItem, type DesktopAu
 import { Icon } from "../Icon.js";
 import { SettingsDetailLayer } from "./SettingsDetailLayer.js";
 import {
-  automationDraftFromItem, automationDraftInput, automationLastText, automationNextText, automationRebindInput, automationRunNotice,
+  automationDraftFromItem, automationDraftInput, automationLastText, automationNextText, automationRebindInput, automationRunFeedback, automationRunNotice,
   automationRunText, automationScheduleText, newAutomationDraft, type AutomationDraft, type AutomationDraftError
 } from "./automationText.js";
+import { NativeSelect } from "../NativeSelect.js";
 
 interface SettingsAutomationsProps {
   active: boolean;
@@ -63,11 +64,11 @@ export function SettingsAutomations({ active, projects, personalProjectId, onOpe
       await load();
     } finally { setBusy(undefined); }
   };
-  const mutateInline = (item: DesktopAutomationItem, operation: DesktopRuntimeMutation, after?: string): void => {
+  const mutateInline = (item: DesktopAutomationItem, operation: DesktopRuntimeMutation): void => {
     setError(undefined);
     void perform(keyOf(item), async () => {
-      await window.biny.runtimeMutation(item.projectId, operation, { automationId: item.automationId });
-      if (after) onNotify?.(after);
+      const result = await window.biny.runtimeMutation(item.projectId, operation, { automationId: item.automationId });
+      if (operation === "automation.run") onNotify?.(automationRunFeedback(result));
     }).catch((reason: unknown) => setError(errorText(reason)));
   };
   const toggle = (item: DesktopAutomationItem, enabled: boolean): void => {
@@ -87,10 +88,12 @@ export function SettingsAutomations({ active, projects, personalProjectId, onOpe
       if ("field" in input) throw new Error(input.message);
       await perform(keyOf(item), async () => await window.biny.runtimeMutation(item.projectId, "automation.update", { ...input, automationId: item.automationId }));
     } else {
-      const target = location === personalLocation ? await window.biny.personalMain() : { projectId: location, sessionId: undefined };
-      const input = automationDraftInput(draft, target.sessionId);
+      const input = automationDraftInput(draft, undefined);
       if ("field" in input) throw new Error(input.message);
-      await perform("new", async () => await window.biny.runtimeMutation(target.projectId, "automation.create", input));
+      await perform("new", async () => {
+        const projectId = location === personalLocation ? (await window.biny.personalMain()).projectId : location;
+        return await window.biny.runtimeMutation(projectId, "automation.create", input);
+      });
     }
     setEditing(undefined);
   };
@@ -104,7 +107,7 @@ export function SettingsAutomations({ active, projects, personalProjectId, onOpe
   };
 
   const locations = [
-    ...(personalProjectId ? [{ value: personalLocation, label: "个人助手主对话" }] : []),
+    ...(personalProjectId ? [{ value: personalLocation, label: "个人助手 · 每次在新会话中运行" }] : []),
     ...projects.filter(project => !project.missing && project.id !== personalProjectId).map(project => ({ value: project.id, label: `${project.name} · 每次在新会话中运行` }))
   ];
   return (
@@ -138,12 +141,12 @@ export function SettingsAutomations({ active, projects, personalProjectId, onOpe
                   {notice ? <small className={item.runs[0]?.status === "failed" ? "is-error" : undefined} title={notice}>{notice}</small> : null}
                 </div>
                 <div className="settings-automation-actions">
-                  <button className="settings-action settings-secondary-button" disabled={locked} onClick={() => mutateInline(item, "automation.run", "已开始运行")} type="button">
+                  <button className="settings-action settings-secondary-button" disabled={locked} onClick={() => mutateInline(item, "automation.run")} type="button">
                     <Icon name="play" size={14} /> 立即运行
                   </button>
                   <IconButton expanded={expanded === key} icon="clock" label="最近运行" onClick={() => setExpanded(expanded === key ? undefined : key)} />
                   <IconButton disabled={!item.sessionId || !onOpenSession} icon="message" label={item.sessionId ? "打开对话" : "每次在新会话中运行"} onClick={() => { if (item.sessionId) onOpenSession?.(item.projectId, item.sessionId); }} />
-                  <IconButton disabled={locked || checkIn} icon="swap" label={checkIn ? "主动问候固定在个人助手主对话" : "移到其他对话"} onClick={() => setMoving(item)} />
+                  <IconButton disabled={locked || checkIn} icon="swap" label={checkIn ? "主动问候每次单独运行，有事才贴进个人助手主对话" : "移到其他对话"} onClick={() => setMoving(item)} />
                   <IconButton disabled={locked || checkIn} icon="edit" label={checkIn ? "主动问候在设置的「个人助手」页开关" : "编辑"} onClick={() => setEditing({ item })} />
                   <IconButton danger disabled={locked || checkIn} icon="trash" label="删除" onClick={() => setDeleting(item)} />
                   <input aria-checked={item.status === "active"} aria-label={item.status === "active" ? "停用" : "启用"} checked={item.status === "active"} className="settings-switch"
@@ -194,7 +197,7 @@ function IconButton({ icon, label, onClick, disabled = false, danger = false, ex
 }): React.JSX.Element {
   return (
     <button aria-expanded={expanded} aria-label={label} className={`settings-action settings-automation-icon${danger ? " is-danger" : ""}`} disabled={disabled} onClick={onClick} title={label} type="button">
-      <Icon name={icon} size={15} />
+      <Icon name={icon} size={16} />
     </button>
   );
 }
@@ -217,6 +220,7 @@ function AutomationDialog({ title, initial, locations, busy, onCancel, onSave }:
 
   const submit = (event: React.FormEvent): void => {
     event.preventDefault();
+    if (busy) return;
     // 这里只校验表单本身；绑定哪个对话在保存时按位置确定。
     const checked = automationDraftInput(draft, undefined);
     if ("field" in checked) { setProblem(checked); return; }
@@ -236,23 +240,25 @@ function AutomationDialog({ title, initial, locations, busy, onCancel, onSave }:
         <div className="settings-automation-field">
           <span id="automation-when-label">时间<em aria-hidden="true">*</em></span>
           <div className="settings-automation-when" role="group" aria-labelledby="automation-when-label">
-            <select aria-label="重复方式" className="settings-field" value={draft.when} onChange={event => set({ when: event.target.value as AutomationDraft["when"] })}>
+            <NativeSelect aria-label="重复方式" className="settings-field" value={draft.when} onChange={event => set({ when: event.target.value as AutomationDraft["when"] })}>
               <option value="daily">每天</option>
               <option value="weekdays">工作日</option>
               <option value="interval">每隔</option>
               <option value="once">一次</option>
               <option value="cron">Cron 表达式</option>
-            </select>
+            </NativeSelect>
             {draft.when === "daily" || draft.when === "weekdays" ? (
               <input aria-invalid={problem?.field === "when"} aria-label="时刻" className="settings-field settings-automation-clock" placeholder="09:00" value={draft.clock} onChange={event => set({ clock: event.target.value })} />
             ) : null}
             {draft.when === "interval" ? <>
               <input aria-invalid={problem?.field === "when"} aria-label="间隔" className="settings-field settings-automation-every" inputMode="numeric" value={draft.every} onChange={event => set({ every: event.target.value })} />
-              <select aria-label="间隔单位" className="settings-field settings-automation-unit" value={draft.unit} onChange={event => set({ unit: event.target.value as AutomationDraft["unit"] })}>
+              <NativeSelect aria-label="间隔单位" className="settings-field settings-automation-unit" value={draft.unit} onChange={event => set({ unit: event.target.value as AutomationDraft["unit"] })}>
+                <option value="milliseconds">毫秒</option>
+                <option value="seconds">秒</option>
                 <option value="minutes">分钟</option>
                 <option value="hours">小时</option>
                 <option value="days">天</option>
-              </select>
+              </NativeSelect>
             </> : null}
             {draft.when === "once" ? (
               <input aria-invalid={problem?.field === "when"} aria-label="日期和时间" className="settings-field settings-automation-at" placeholder="2026-12-04 09:00" value={draft.at} onChange={event => set({ at: event.target.value })} />
@@ -270,9 +276,9 @@ function AutomationDialog({ title, initial, locations, busy, onCancel, onSave }:
         {locations && locations.length > 1 ? (
           <label className="settings-automation-field">
             <span>在哪里运行</span>
-            <select className="settings-field" value={location} onChange={event => setLocation(event.target.value)}>
+            <NativeSelect className="settings-field" value={location} onChange={event => setLocation(event.target.value)}>
               {locations.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}
-            </select>
+            </NativeSelect>
           </label>
         ) : null}
         {saveError ? <p className="settings-automation-dialog-error" role="alert">{saveError}</p> : null}

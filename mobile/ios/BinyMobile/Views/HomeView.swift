@@ -46,8 +46,13 @@ struct HomeView: View {
                         .animation(.liquid, value: main?.view?.queued)
                         .animation(.liquid, value: main?.unconfirmed)
                     }
+            } else if segment == .today {
+                PersonalTodayView(topInset: Self.headerInset) { segment = .chat }
             } else {
-                empty.frame(maxWidth: .infinity, maxHeight: .infinity)
+                PersonalRoutinesView(topInset: Self.headerInset) {
+                    segment = .chat
+                    main?.requestDraft("帮我建一个例行任务：每天 ", quoting: false)
+                }
             }
             header
         }
@@ -61,12 +66,14 @@ struct HomeView: View {
             }
             ToolbarItemGroup(placement: .topBarTrailing) {
                 Button("运行中的任务", systemImage: "rays") { showRunning = true }
+                    .symbolEffect(.pulse, isActive: app.personalOverview?.runs.contains { $0.active } == true)
                 Button("设置", systemImage: "person") { showSettings = true }
             }
         }
         // 头像区自带渐隐，导航栏不再叠一层底色。
         .toolbarBackground(.hidden, for: .navigationBar)
-        .task(id: app.connectionGeneration) { await loadMain() }
+        .task(id: [app.connectionGeneration, app.personalRevision]) { await loadMain() }
+        // 从会话列表或其它对话返回时，主机的会话选择已经被那一页占用，需要重新打开主对话。
         .onAppear { if let main, app.activeSession !== main { Task { await main.load() } } }
         .sheet(isPresented: $showRunning) { RunningSheet() }
         .sheet(isPresented: $showSettings) { SettingsSheet() }
@@ -106,20 +113,16 @@ struct HomeView: View {
     }
 
     private var empty: some View {
-        let (icon, text): (String, String) = switch segment {
-        case .chat: ("bubble.left.and.bubble.right", "向你的电脑问任何事。")
-        case .today: ("sun.max", "今天的记忆笔记会显示在这里。")
-        case .routine: ("repeat", "定时运行的自动化会显示在这里。")
-        }
-        return ContentUnavailableView { Label(segment.rawValue, systemImage: icon) } description: { Text(text) }
+        ContentUnavailableView { Label("对话", systemImage: "bubble.left.and.bubble.right") } description: { Text("向你的电脑问任何事。") }
     }
 
     private func loadMain() async {
         guard app.phase == .connected else { return }
         do {
             let info = try await app.request(["method": "personal"], as: PersonalMain.self)
+            guard !Task.isCancelled else { return }
             app.personalSessionId = info.sessionId
-            if main?.sessionId != info.sessionId {
+            if main?.sessionId != info.sessionId || main?.projectId != info.projectId {
                 main?.detach()
                 main = SessionModel(route: ChatRoute(projectId: info.projectId, projectName: info.title, sessionId: info.sessionId, title: info.title),
                                     app: app, remembersProject: false)

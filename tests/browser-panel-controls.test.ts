@@ -120,7 +120,8 @@ test("浏览器新建后聚焦地址、搜索、恢复地址及标签键盘切�
       Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, "value")!.set!.call(environmentName, "Work");
       environmentName.dispatchEvent(new dom.window.Event("input", { bubbles: true }));
     });
-    await React.act(async () => (document.querySelector('.inspector-browser-environment-form button') as HTMLButtonElement).click());
+    const saveEnvironment = [...document.querySelectorAll<HTMLButtonElement>('.inspector-browser-environment-form button')].find((button) => button.textContent === "保存")!;
+    await React.act(async () => saveEnvironment.click());
     assert.equal(environments.at(-1)?.name, "Work", "环境菜单创建持久环境");
     const workButton = [...document.querySelectorAll<HTMLButtonElement>('.inspector-browser-environment-open')].find((button) => button.textContent?.includes("Work"))!;
     await React.act(async () => workButton.click());

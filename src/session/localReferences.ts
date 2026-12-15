@@ -90,6 +90,15 @@ export function localReferenceUri(reference: ParsedLocalReference): string {
   return `biny://${reference.kind}/${encodedParts.join("/")}`;
 }
 
+/** 含字面量 % 等无法编码的标识不能成为引用；搜索跳过该对象，避免一个候选让整次搜索失败。 */
+function candidateUri(reference: ParsedLocalReference): string | undefined {
+  try { return localReferenceUri(reference); }
+  catch (cause) {
+    if (cause instanceof Error && cause.message === "Invalid reference identifier.") return undefined;
+    throw cause;
+  }
+}
+
 export function formatLocalReference(label: string, uri: string): string {
   const reference = parseLocalReferenceUri(uri);
   if (!label.trim() || label.length > 80 || /[\]\n\r]/u.test(label)) throw new Error("Invalid reference label.");
@@ -107,8 +116,8 @@ function textOf(event: SessionEvent): string | undefined {
 
 function visibleMessages(events: SessionEvent[]): Array<{ slotId: string; messageId: string; content: string }> {
   const nodes = sessionMessageTree(events);
-  const active = activeSessionMessageIds(events);
   const hasParentLinks = nodes.some((node) => node.parentId !== undefined);
+  const active = hasParentLinks ? activeSessionMessageIds(events, nodes) : undefined;
   const selected = new Map<string, string>();
   const roles = new Map<string, string>();
   const ambiguous = new Set<string>();
@@ -120,27 +129,28 @@ function visibleMessages(events: SessionEvent[]): Array<{ slotId: string; messag
   }
   for (const event of events) if (event.type === "message_version_selected") selected.set(event.slotId, event.messageId);
   return nodes.flatMap((node) => {
-    if (!node.slotId || ambiguous.has(node.slotId) || selected.get(node.slotId) !== node.id || (hasParentLinks && !active.has(node.id))) return [];
+    // A slot reused across roles cannot safely resolve a historical message reference.
+    if (!node.slotId || ambiguous.has(node.slotId) || selected.get(node.slotId) !== node.id || (active && !active.has(node.id))) return [];
     const content = textOf(events[node.eventIndex]!);
     return content === undefined ? [] : [{ slotId: node.slotId, messageId: node.id, content }];
   });
 }
 
-function visibleToolCalls(events: SessionEvent[], threadId: string, projectId: string): LocalReferenceResult[] {
+function* visibleToolCalls(events: SessionEvent[], threadId: string, projectId: string, requestedUri?: string): Generator<LocalReferenceResult> {
   const active = activeSessionEventsForPath(events);
   const results = new Map<string, Extract<SessionEvent, { type: "tool_result" }>>();
   for (const event of active) if (event.type === "tool_result" && !event.auditOnly && event.toolCallId) {
     results.set(event.toolCallId, event);
   }
-  return active.flatMap((event) => {
-    if (event.type !== "tool_call" || event.auditOnly || !event.toolCallId) return [];
+  for (const event of active) {
+    if (event.type !== "tool_call" || event.auditOnly || !event.toolCallId) continue;
+    const uri = candidateUri({ kind: "tool-call", threadId, id: event.toolCallId });
+    if (!uri || (requestedUri !== undefined && uri !== requestedUri)) continue;
     const result = results.get(event.toolCallId);
     const content = JSON.stringify({ tool: event.tool, args: redactSensitiveValue(event.args), result: redactSensitiveValue(result?.result),
       executionStatus: result?.executionStatus ?? "pending" }).slice(0, 64 * 1024);
-    return [{ kind: "tool-call" as const,
-      uri: localReferenceUri({ kind: "tool-call", threadId, id: event.toolCallId }), label: event.tool.slice(0, 80),
-      content, projectId, threadId }];
-  });
+    yield { kind: "tool-call", uri, label: event.tool.slice(0, 80), content, projectId, threadId };
+  }
 }
 
 export class LocalReferenceService {
@@ -165,7 +175,7 @@ export class LocalReferenceService {
     return project;
   }
 
-  private async sessionFiles(project: LocalReferenceProject, threadId?: string): Promise<Array<{ id: string; file: string }>> {
+  private async *sessionFiles(project: LocalReferenceProject, threadId?: string): AsyncGenerator<{ id: string; file: string }> {
     const directory = projectSessionsDir(project.path, { env: { ...process.env, BINY_AGENT_DIR: this.root } });
     try {
       const stat = await lstat(directory);
@@ -173,7 +183,7 @@ export class LocalReferenceService {
         throw new Error("Project session storage is not a real directory.");
       }
     } catch (cause) {
-      if ((cause as NodeJS.ErrnoException).code === "ENOENT") return [];
+      if ((cause as NodeJS.ErrnoException).code === "ENOENT") return;
       throw cause;
     }
     const rows: Array<{ id: string; file: string }> = [];
@@ -187,25 +197,28 @@ export class LocalReferenceService {
         }
         if (!entry.isFile() || !entry.name.endsWith(".jsonl")) continue;
         if (threadId !== undefined && entry.name !== `${threadId}.jsonl`) continue;
-        if (await realpath(file) !== file || !(await lstat(file)).isFile()) continue;
         rows.push({ id: sessionIdFromFile(file), file });
       }
     };
     await walk(directory);
-    return rows.sort((left, right) => left.file.localeCompare(right.file));
+    // 保留跨目录排序，只在实际消费候选时复核文件路径和类型。
+    rows.sort((left, right) => left.file.localeCompare(right.file));
+    for (const row of rows) {
+      const [resolved, stat] = await Promise.all([realpath(row.file), lstat(row.file)]);
+      if (resolved !== row.file || !stat.isFile()) continue;
+      yield row;
+    }
   }
 
-  private async sessions(project: LocalReferenceProject, threadId?: string): Promise<Array<{ id: string; events: SessionEvent[] }>> {
-    const rows: Array<{ id: string; events: SessionEvent[] }> = [];
-    for (const { id, file } of await this.sessionFiles(project, threadId)) {
+  private async *sessions(project: LocalReferenceProject, threadId?: string): AsyncGenerator<{ id: string; events: SessionEvent[] }> {
+    for await (const { id, file } of this.sessionFiles(project, threadId)) {
       const events: SessionEvent[] = [];
       for (const line of (await readFile(file, "utf8")).split("\n")) {
         if (!line.trim()) continue;
         try { events.push(JSON.parse(line) as SessionEvent); } catch { break; }
       }
-      rows.push({ id, events });
+      yield { id, events };
     }
-    return rows;
   }
 
   async resolve(uri: string, projectId: string): Promise<LocalReferenceResult> {
@@ -245,15 +258,17 @@ export class LocalReferenceService {
     }
     const threadId = ref.kind === "message" || ref.kind === "tool-call" ? ref.threadId : ref.id;
     if (ref.kind === "thread") {
-      if (!(await this.sessionFiles(project)).some((item) => item.id === threadId)) throw new Error("Conversation is not available.");
-      return { kind: "thread", uri, label: threadId, content: threadId, projectId, threadId };
+      for await (const { id } of this.sessionFiles(project, threadId)) {
+        if (id === threadId) return { kind: "thread", uri, label: threadId, content: threadId, projectId, threadId };
+      }
+      throw new Error("Conversation is not available.");
     }
-    const session = (await this.sessions(project, threadId)).find((item) => item.id === threadId);
+    let session;
+    for await (const row of this.sessions(project, threadId)) session ??= row;
     if (!session) throw new Error("Conversation is not available.");
     if (ref.kind === "tool-call") {
-      const call = visibleToolCalls(session.events, threadId, projectId).find((item) => item.uri === uri);
-      if (!call) throw new Error("Tool call is not available.");
-      return call;
+      for (const call of visibleToolCalls(session.events, threadId, projectId, uri)) return call;
+      throw new Error("Tool call is not available.");
     }
     const message = visibleMessages(session.events).find((item) => item.slotId === ref.id);
     if (!message) throw new Error("Message is not available.");
@@ -320,9 +335,11 @@ export class LocalReferenceService {
           const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
           if (entry.isDirectory()) await walk(path.join(directory, entry.name), relative, depth + 1);
           else if (entry.isFile() && matches(relative)) {
-            results.push({ kind: "file", uri: localReferenceUri({ kind: "file", id: relative }),
-              label: relative, content: relative, projectId });
-            fileMatches += 1;
+            const uri = candidateUri({ kind: "file", id: relative });
+            if (uri) {
+              results.push({ kind: "file", uri, label: relative, content: relative, projectId });
+              fileMatches += 1;
+            }
           }
           if (fileMatches >= limit) break;
         }
@@ -333,42 +350,50 @@ export class LocalReferenceService {
       let threadMatches = 0;
       let messageMatches = 0;
       let toolCallMatches = 0;
-      const sessions = kind === "thread" || (scope && !kind)
-        ? (await this.sessionFiles(project)).map((item) => ({ id: item.id, events: [] as SessionEvent[] }))
-        : [];
-      if (kind !== "thread" && (!scope || scope.sessionId)) {
-        sessions.push(...await this.sessions(project, scope?.sessionId));
+      const addThread = (id: string): void => {
+        if (threadMatches >= limit || !matches(id)) return;
+        const uri = candidateUri({ kind: "thread", id });
+        if (!uri) return;
+        results.push({ kind: "thread", uri, label: id, content: id, projectId, threadId: id });
+        threadMatches += 1;
+      };
+      if (kind === "thread" || (scope && !kind)) {
+        for await (const { id } of this.sessionFiles(project)) {
+          addThread(id);
+          if (threadMatches >= limit) break;
+        }
       }
-      for (const session of sessions) {
-        if ((!kind || kind === "thread") && threadMatches < limit && matches(session.id)) {
-          results.push({ kind: "thread", uri: localReferenceUri({ kind: "thread", id: session.id }),
-            label: session.id, content: session.id, projectId, threadId: session.id });
-          threadMatches += 1;
-        }
-        if (!kind || kind === "message") for (const message of visibleMessages(session.events)) {
-          if (messageMatches < limit && matches(message.content)) {
-            results.push({ kind: "message",
-            uri: localReferenceUri({ kind: "message", threadId: session.id, id: message.slotId }),
-            label: message.content.slice(0, 80), content: message.content, projectId, threadId: session.id, messageId: message.messageId });
-            messageMatches += 1;
+      if (kind !== "thread" && (!scope || scope.sessionId)) {
+        for await (const session of this.sessions(project, scope?.sessionId)) {
+          if (!kind && !scope) addThread(session.id);
+          if ((!kind || kind === "message") && messageMatches < limit) {
+            for (const message of visibleMessages(session.events)) {
+              if (!matches(message.content)) continue;
+              const uri = candidateUri({ kind: "message", threadId: session.id, id: message.slotId });
+              if (!uri) continue;
+              results.push({ kind: "message", uri, label: message.content.slice(0, 80), content: message.content,
+                projectId, threadId: session.id, messageId: message.messageId });
+              if (++messageMatches >= limit) break;
+            }
           }
-        }
-        if (!kind || kind === "tool-call") for (const call of visibleToolCalls(session.events, session.id, projectId)) {
-          if (toolCallMatches < limit && (matches(call.label) || matches(call.content))) {
-            results.push(call);
-            toolCallMatches += 1;
+          if ((!kind || kind === "tool-call") && toolCallMatches < limit) {
+            for (const call of visibleToolCalls(session.events, session.id, projectId)) {
+              if (!matches(call.label) && !matches(call.content)) continue;
+              results.push(call);
+              if (++toolCallMatches >= limit) break;
+            }
           }
+          if ((kind || scope || threadMatches >= limit) && (kind === "tool-call" || messageMatches >= limit)
+            && (kind === "message" || toolCallMatches >= limit)) break;
         }
-        if ((kind === "thread" && threadMatches >= limit) || (kind === "message" && messageMatches >= limit)
-          || (kind === "tool-call" && toolCallMatches >= limit)
-          || (!kind && threadMatches >= limit && messageMatches >= limit && toolCallMatches >= limit)) break;
       }
     }
     if (!kind || kind === "memory") {
       const store = new MemoryStorage(project.path, { agentDir: this.root });
       let memoryMatches = 0;
       try { for (const entry of (await store.listEntries({ limit: 1000 })).entries) {
-        if (matches(entry.content)) results.push({ kind: "memory", uri: localReferenceUri({ kind: "memory", id: entry.id }),
+        const uri = candidateUri({ kind: "memory", id: entry.id });
+        if (uri && matches(entry.content)) results.push({ kind: "memory", uri,
           label: entry.content.slice(0, 80), content: entry.content, projectId });
         if (matches(entry.content)) memoryMatches += 1;
         if (memoryMatches >= limit) break;
@@ -407,16 +432,21 @@ export class LocalReferenceService {
       - localReferenceKinds.findIndex((item) => item.kind === right.kind))];
   }
 
-  async allMessages(projectId: string): Promise<LocalReferenceResult[]> {
-    return this.messageReferences(projectId);
+  async allMessages(projectId: string, threadId?: string): Promise<LocalReferenceResult[]> {
+    return this.messageReferences(projectId, threadId);
   }
 
   private async messageReferences(projectId: string, threadId?: string): Promise<LocalReferenceResult[]> {
     const project = this.project(projectId);
-    return (await this.sessions(project, threadId)).flatMap((session) => visibleMessages(session.events).map((message) => ({
-      kind: "message" as const, uri: localReferenceUri({ kind: "message", threadId: session.id, id: message.slotId }),
-      label: message.content.slice(0, 80), content: message.content, projectId, threadId: session.id, messageId: message.messageId
-    })));
+    const messages: LocalReferenceResult[] = [];
+    for await (const session of this.sessions(project, threadId)) {
+      for (const message of visibleMessages(session.events)) {
+        const uri = candidateUri({ kind: "message", threadId: session.id, id: message.slotId });
+        if (uri) messages.push({ kind: "message", uri, label: message.content.slice(0, 80), content: message.content,
+          projectId, threadId: session.id, messageId: message.messageId });
+      }
+    }
+    return messages;
   }
 
   async referenceForMessage(threadId: string, messageId: string, projectId: string): Promise<LocalReferenceResult> {
@@ -429,8 +459,9 @@ export class LocalReferenceService {
     const project = this.project(projectId);
     const result: LocalReferenceResult[] = [];
     const add = (entryKind: LocalReferenceKind, id: string, label: string, content: string): void => {
-      result.push({ kind: entryKind, uri: localReferenceUri({ kind: entryKind as Exclude<LocalReferenceKind, "date" | "message" | "tool-call">, id }),
-        label: label.slice(0, 80), content: content.slice(0, 64 * 1024), projectId });
+      const uri = candidateUri({ kind: entryKind as Exclude<LocalReferenceKind, "date" | "message" | "tool-call">, id });
+      if (!uri) return;
+      result.push({ kind: entryKind, uri, label: label.slice(0, 80), content: content.slice(0, 64 * 1024), projectId });
     };
     if (!kind || ["provider", "model", "mcp", "skill", "agent"].includes(kind)) {
       const config = await this.loadConfig(project.path);

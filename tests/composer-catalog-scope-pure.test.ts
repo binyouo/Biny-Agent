@@ -9,7 +9,7 @@ const filename = "src/desktop/renderer/src/App.tsx";
 const source = ts.createSourceFile(filename, readFileSync(path.join(process.cwd(), filename), "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
 const app = source.statements.find((node): node is ts.FunctionDeclaration => ts.isFunctionDeclaration(node) && node.name?.text === "DesktopApp");
 assert.ok(app?.body);
-const names = new Set(["composerCatalog", "composerSkills", "composerTools", "composerSkillWarnings"]);
+const names = new Set(["composerCatalog", "composerSkills", "composerTools"]);
 function includesBinding(name: ts.BindingName): boolean {
   return ts.isIdentifier(name) ? names.has(name.text) : name.elements.some(element => ts.isBindingElement(element) && includesBinding(element.name));
 }
@@ -37,7 +37,7 @@ for (const node of [...declarations, ...effects]) audit(node);
 const extracted = `function render(workspace, settingsOpen, composerCatalogNonce, composerResourceRevision) {
 ${declarations.map(node => node.getText(source)).join("\n")}
 ${effects.map(node => node.getText(source)).join("\n")}
-return {skills: composerSkills, tools: composerTools, warnings: composerSkillWarnings};
+return {skills: composerSkills, tools: composerTools};
 }\nglobalThis.renderCatalog = render;`;
 assert.equal(/require\s*\(|import\s*\(|process|setTimeout|fetch\s*\(/u.test(extracted), false);
 const emitted = ts.transpileModule(extracted, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.None }, reportDiagnostics: true });
@@ -45,7 +45,7 @@ assert.equal(emitted.diagnostics?.length ?? 0, 0);
 
 interface Skill { id: string; name: string }
 interface Tool { name: string }
-interface Catalog { skills: Skill[]; tools: Tool[]; warnings: string[] }
+interface Catalog { skills: Skill[]; tools: Tool[] }
 interface Request {
   project: string;
   catalog: ReturnType<typeof deferred<{ skills: Skill[]; warnings: string[] }>>;
@@ -57,8 +57,8 @@ function deferred<T>() {
   const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
   return { promise, resolve, reject };
 }
-const data = (project: string): Catalog => ({ skills: [{ id: `${project}-skill`, name: `${project}-skill` }], tools: [{ name: `${project}-tool` }], warnings: [`${project}-warning`] });
-const empty: Catalog = { skills: [], tools: [], warnings: [] };
+const data = (project: string): Catalog => ({ skills: [{ id: `${project}-skill`, name: `${project}-skill` }], tools: [{ name: `${project}-tool` }] });
+const empty: Catalog = { skills: [], tools: [] };
 const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 async function flush(): Promise<void> { for (let count = 0; count < 6; count++) await Promise.resolve(); }
 function fixture() {
@@ -101,7 +101,7 @@ function fixture() {
     close(): void { for (const cleanup of cleanups) cleanup?.(); cleanups.length = 0; },
     async resolve(index: number, payload = data(requests[index]!.project), disabled = false): Promise<void> {
       const request = requests[index]!;
-      request.catalog.resolve({ skills: payload.skills, warnings: payload.warnings });
+      request.catalog.resolve({ skills: payload.skills, warnings: [`${request.project}-warning`] });
       request.settings.resolve({ activations: payload.skills.map(skill => ({ id: skill.id, enabled: !disabled })) });
       request.tools.resolve(payload.tools); await flush();
     },
@@ -110,7 +110,7 @@ function fixture() {
 }
 async function loadedA() { const f = fixture(); f.render("a"); f.commit(); await f.resolve(0); assert.deepEqual(plain(f.render("a")), data("a")); f.commit(); return f; }
 
-test("new workspace hides published old skills, tools and warnings before effects run", async () => {
+test("new workspace hides published old skills and tools before effects run", async () => {
   const f = await loadedA(); assert.deepEqual(plain(f.render("b")), empty); assert.equal(f.requests.length, 1); f.close();
 });
 test("new workspace stays empty while pending and publishes its own complete catalog", async () => {
@@ -155,7 +155,7 @@ test("settings-open navigation hides the old catalog and loads the new workspace
 test("settings-open refresh in the same workspace preserves its catalog", async () => {
   const f = await loadedA(); assert.deepEqual(plain(f.render("a", true)), data("a")); f.commit(); assert.equal(f.requests.length, 1); f.close();
 });
-test("disabled skills remain filtered while tools and warnings are preserved", async () => {
+test("disabled skills remain filtered while tools are preserved", async () => {
   const f = fixture(); f.render("a"); f.commit(); await f.resolve(0, data("a"), true);
   assert.deepEqual(plain(f.render("a")), { ...data("a"), skills: [] }); f.close();
 });

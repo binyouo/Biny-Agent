@@ -41,7 +41,7 @@ const defaultArchiveLength = 16_000;
 const maxArchiveLength = 200_000;
 const defaultLineCount = 200;
 const maxLineCount = 2_000;
-const maxPageBytes = 1024 * 1024;
+export const maxReadPageBytes = 1024 * 1024;
 const readFileInput = zodToolInput(z.object({
   path: z.string().min(1).describe("Required workspace-relative UTF-8 file path, @attachments/ path, or .biny/tool-results reference."),
   startLine: z.number().int().min(1).optional().describe("Files and attachments only: one-based first line. Defaults to 1; use nextStartLine to continue."),
@@ -59,7 +59,7 @@ export function createReadFileTool(context: ToolContext, hashline = false): Tool
     name: "Read",
     description: [
       "Read a page of UTF-8 text from a workspace file, supplied attachment, or archived tool result. Returns an object; the text is in content.",
-      `Files and attachments: pass path, optionally startLine (one-based) and lineCount (default ${String(defaultLineCount)}, maximum ${String(maxLineCount)}). Returns path, content, startLine, endLine, hasMore, and nextStartLine when more lines remain. Continue with startLine: nextStartLine. Pages exceeding ${String(maxPageBytes)} bytes fail; request fewer lines.`,
+      `Files and attachments: pass path, optionally startLine (one-based) and lineCount (default ${String(defaultLineCount)}, maximum ${String(maxLineCount)}). Returns path, content, startLine, endLine, hasMore, and nextStartLine when more lines remain. Continue with startLine: nextStartLine. Pages exceeding ${String(maxReadPageBytes)} bytes fail; request fewer lines.`,
       hashline ? "File lines use LINE#HASH:text for Edit; copy anchors unchanged." : "File text is returned without edit tags.",
       `Archived results: pass the .biny/tool-results reference as path and page with offset and length (default ${String(defaultArchiveLength)}, maximum ${String(maxArchiveLength)}). Returns content, offset, nextOffset, hasMore, and archive metadata. Continue with offset: nextOffset. Do not use file-line parameters for archives.`,
       "Archive offsets and lengths count UTF-16 code units. Surrogate pairs are preserved; pass the returned nextOffset unchanged. Archived text never receives edit tags."
@@ -115,8 +115,8 @@ export function createReadFileTool(context: ToolContext, hashline = false): Tool
             if (lineNumber < startLine) return;
             const formatted = hashline ? formatHashlineLine(line, lineNumber) : line;
             pageBytes += Buffer.byteLength(formatted, "utf8") + (formattedLines.length > 0 ? 1 : 0);
-            if (pageBytes > maxPageBytes) {
-              throw new Error(`Read page exceeds the ${String(maxPageBytes)}-byte output limit; request fewer lines.`);
+            if (pageBytes > maxReadPageBytes) {
+              throw new Error(`Read page exceeds the ${String(maxReadPageBytes)}-byte output limit; request fewer lines.`);
             }
             formattedLines.push(formatted);
             return formattedLines.length < lineCount;

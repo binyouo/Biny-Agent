@@ -186,7 +186,7 @@ function ProjectMenu({
         role="menu"
       >
         <label className="biny-workspace-context-search">
-          <Icon name="search" size={13} />
+          <Icon name="search" size={14} />
           <input
             aria-label="搜索项目"
             onChange={(event) => setQuery(event.target.value)}
@@ -226,7 +226,7 @@ function ProjectMenu({
                 title={candidate.path}
                 type="button"
               >
-                <Icon className="biny-workspace-context-option-icon" name={selected ? "folder-open" : "folder"} size={15} />
+                <Icon className="biny-workspace-context-option-icon" name={selected ? "folder-open" : "folder"} size={16} />
                 <span className="biny-workspace-context-option-text">
                   <span>{candidate.name}</span>
                   <small>{candidate.missing ? "路径不可用" : homeRelativePath(candidate.path)}</small>
@@ -339,7 +339,7 @@ function BranchMenu({
         role="menu"
       >
         <label className="biny-workspace-context-search">
-          <Icon name="search" size={13} />
+          <Icon name="search" size={14} />
           <input
             aria-label="搜索或新建分支"
             disabled={submitting}

@@ -5,6 +5,7 @@ import { ToolAccesses } from "../access.js";
 import type { Tool, ToolContext } from "../types.js";
 import { zodToolInput } from "../zodToolInput.js";
 import { fileChangeOutputSchema, type FileChangeResult } from "./fileChange.js";
+import { assertUnicodeText } from "./stringEdit.js";
 import { atomicWriteWorkspaceUtf8File, readUtf8FileForEdit } from "./safeFileIo.js";
 
 export interface WriteFileArgs {
@@ -28,6 +29,7 @@ export function createWriteFileTool(context: ToolContext): Tool<WriteFileArgs, F
     capability: "filesystem.write",
     risk: "write",
     resolveExecution(args) {
+      assertUnicodeText(args.content, "content");
       const absolutePath = resolveWorkspacePath(context.workspaceRoot, args.path, context.ignore);
       const path = toWorkspaceRelative(context.workspaceRoot, absolutePath);
       return {
@@ -50,7 +52,7 @@ export function createWriteFileTool(context: ToolContext): Tool<WriteFileArgs, F
             operation: before.snapshot ? "update" : "create",
             path,
             committed: true,
-            diff: createUnifiedDiff(path, before.content, args.content),
+            diff: createUnifiedDiff(path, before.content, args.content, before.snapshot ? "update" : "create"),
             bytes: Buffer.byteLength(args.content, "utf8")
           };
           await atomicWriteWorkspaceUtf8File(

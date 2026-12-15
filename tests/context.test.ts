@@ -1328,7 +1328,9 @@ async function testSessionAndToolDisplayRedaction(): Promise<void> {
         errorsAndFixes: [],
         userMessages: [],
         nextSteps: [],
-        criticalContext: []
+        criticalContext: [],
+        promises: [],
+        waitingOn: []
       },
       evidence: [{
         field: "goal",

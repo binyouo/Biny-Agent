@@ -63,7 +63,8 @@ async function fixture(t: TestContext, platform = "linux") {
   const network: string[] = [];
   const unknown: string[] = [];
   const permissions: Array<{ projectId: string; requestId: string; result: PermissionResult; gate: ReturnType<typeof deferred<void>> }> = [];
-  const listeners = new Map<string, (...args: never[]) => void>();
+  // App 内多个模块各自订阅同一类事件，按名称保留全部监听器。
+  const listeners = new Map<string, Set<(...args: never[]) => void>>();
   let timersEnabled = false;
   t.after(async () => {
     const errors: unknown[] = [];
@@ -145,7 +146,10 @@ async function fixture(t: TestContext, platform = "linux") {
   };
   for (const name of ["onAppearanceChanged", "onApplicationImportsChanged", "onAgentEvent", "onSessionHandoff", "onMenuAction",
     "onSettingsCloseRequest", "onBrowserOpenRequest", "onReferenceOpen"]) {
-    api[name] = (listener: (...args: never[]) => void) => { listeners.set(name, listener); return () => listeners.delete(name); };
+    api[name] = (listener: (...args: never[]) => void) => {
+      const set = listeners.get(name) ?? new Set(); set.add(listener); listeners.set(name, set);
+      return () => { set.delete(listener); };
+    };
   }
   replace(window, "biny", new Proxy(api, { get(target, name: string) {
     if (name in target) return target[name];
@@ -162,8 +166,8 @@ async function fixture(t: TestContext, platform = "linux") {
     await React.act(async () => target.click());
   };
   const emit = async (name: string, value: DesktopMenuAction | DesktopSessionHandoff | DesktopAgentEventEnvelope): Promise<void> => {
-    assert.ok(listeners.has(name), `Production App subscribed to ${name}`);
-    await React.act(async () => listeners.get(name)!(value as never));
+    assert.ok(listeners.get(name)?.size, `Production App subscribed to ${name}`);
+    await React.act(async () => { for (const listener of listeners.get(name)!) listener(value as never); });
   };
   return { document, window, React, permissions, click, emit,
     async permissionEvent(event: AgentHostEvent) {

@@ -3,12 +3,14 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { DesktopPersonalOverview } from "../src/desktop/electron/main/DesktopPersonalOverview.js";
+import { markBackgroundSession } from "../src/runtime/personalRuns.js";
 import { DesktopPersonalService, type PersonalAutomations } from "../src/desktop/electron/main/DesktopPersonalService.js";
 import type { AutomationStore } from "../src/runtime/AutomationScheduler.js";
 import { createHostTestStores } from "./helpers/hostStores.js";
-import { readSessionCatalogRecord } from "../src/session/catalog.js";
-import { agentDir, deleteSessionFile, ensureAgentDirs, listSessionFiles } from "../src/session/store.js";
-import { readPersonalMainPointer } from "../src/runtime/personalHeartbeat.js";
+import { readSessionCatalogRecord, updateSessionCatalogMetadata, writeSessionCatalogRecord } from "../src/session/catalog.js";
+import { deleteSessionFile, ensureAgentDirs, listSessionFiles, sessionFilePath } from "../src/session/store.js";
+import { isPersonalWorkspace, personalStateDir, readPersonalMain, readPersonalMainPointer } from "../src/runtime/personalMain.js";
 import { readPersonalRunSettings } from "../src/runtime/personalPolicy.js";
 
 interface StoreAutomations extends PersonalAutomations {
@@ -31,16 +33,38 @@ async function storeAutomations(): Promise<StoreAutomations> {
   };
 }
 
-async function fixture(automations?: PersonalAutomations, timeZone = (): string => "Asia/Shanghai"): Promise<{ root: string; dataRoot: string; registered: string[]; service: DesktopPersonalService; statePath: string; cleanup(): Promise<void> }> {
+async function fixture(automations?: PersonalAutomations, timeZone = (): string => "Asia/Shanghai", existingProjectName?: string): Promise<{ root: string; dataRoot: string; workRoot: string; registered: string[]; projectName(): string | undefined; service: DesktopPersonalService; statePath: string; cleanup(): Promise<void> }> {
+  // 主对话指针和设置副本是全局的；每个用例从空的个人助手状态开始。
+  await rm(personalStateDir(), { recursive: true, force: true });
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-personal-"));
   const dataRoot = path.join(root, "data");
+  const workRoot = path.join(root, "work-data");
   const registered: string[] = [];
   const statePath = path.join(root, "state", "personal-assistant.json");
+  // 与桌面项目存储一致：同一路径重复登记时沿用已有名称。
+  let projectName = existingProjectName;
+  const roots: Record<string, string> = { "personal-project": dataRoot, "work-project": workRoot };
   const service = new DesktopPersonalService({
-    createProject: async (projectPath, _icon, name) => { registered.push(`${projectPath}|${name}`); return { id: "personal-project", path: projectPath }; },
-    dataRoot: async () => { await mkdir(dataRoot, { recursive: true }); await ensureAgentDirs(dataRoot); return dataRoot; }
+    createProject: async (projectPath, _icon, name) => { registered.push(`${projectPath}|${name}`); projectName ??= name; return { id: "personal-project", path: projectPath, name: projectName }; },
+    renameProject: async (_projectId, name) => { projectName = name; },
+    // 与桌面项目存储一致：数据目录在交给会话存储前已经建好。
+    dataRoot: async (project) => { const target = roots[project.id]!; await mkdir(target, { recursive: true }); await ensureAgentDirs(target); return target; },
+    requireProject: (projectId) => {
+      if (projectId === "personal-project") return { id: projectId, path: path.join(root, "personal"), name: projectName ?? "Biny" };
+      if (projectId === "work-project") return { id: projectId, path: path.join(root, "work"), name: "Work" };
+      throw new Error(`Unknown project: ${projectId}`);
+    }
   }, path.join(root, "personal"), statePath, automations, () => timeZone());
-  return { root, dataRoot, registered, service, statePath, cleanup: () => rm(root, { recursive: true, force: true }) };
+  return { root, dataRoot, workRoot, registered, projectName: () => projectName, service, statePath, cleanup: () => rm(root, { recursive: true, force: true }) };
+}
+
+/** 在工作项目里建一条普通会话，代表用户想设为主对话的那条。 */
+async function workSession(workRoot: string, sessionId: string, title: string): Promise<void> {
+  await mkdir(workRoot, { recursive: true });
+  await ensureAgentDirs(workRoot);
+  const now = new Date().toISOString();
+  await writeSessionCatalogRecord(workRoot, { version: 1, sessionId, rootSessionId: sessionId, title, createdAt: now, updatedAt: now });
+  await writeFile(sessionFilePath(workRoot, sessionId), "");
 }
 
 test("the main conversation is created once and reused across calls", async () => {
@@ -50,11 +74,11 @@ test("the main conversation is created once and reused across calls", async () =
     assert.equal(first.projectId, "personal-project");
     assert.deepEqual(concurrent, first);
     assert.deepEqual(await listSessionFiles(dataRoot), [`${first.sessionId}.jsonl`]);
-    assert.equal((await readSessionCatalogRecord(dataRoot, first.sessionId))?.title, "个人助手");
+    assert.equal((await readSessionCatalogRecord(dataRoot, first.sessionId))?.title, "Biny");
     assert.deepEqual(JSON.parse(await readFile(statePath, "utf8")), { version: 1, mainSessionId: first.sessionId });
     assert.deepEqual(await service.main(), first);
     assert.deepEqual(await listSessionFiles(dataRoot), [`${first.sessionId}.jsonl`]);
-    assert.ok(registered.every(entry => entry === `${path.join(root, "personal")}|个人助手`));
+    assert.ok(registered.every(entry => entry === `${path.join(root, "personal")}|Biny`));
   } finally { await cleanup(); }
 });
 
@@ -71,6 +95,25 @@ test("a deleted main conversation is replaced by a new empty one", async () => {
   } finally { await cleanup(); }
 });
 
+test("a workspace and main conversation still carrying the old default name are renamed to Biny once; names the user chose stay", async () => {
+  const legacy = await fixture(undefined, undefined, "个人助手");
+  try {
+    const { sessionId } = await legacy.service.main();
+    await updateSessionCatalogMetadata(legacy.dataRoot, sessionId, { title: "个人助手" });
+    assert.deepEqual(await legacy.service.main(), { projectId: "personal-project", sessionId });
+    assert.equal(legacy.projectName(), "Biny");
+    assert.equal((await readSessionCatalogRecord(legacy.dataRoot, sessionId))?.title, "Biny");
+  } finally { await legacy.cleanup(); }
+  const chosen = await fixture(undefined, undefined, "我的助手");
+  try {
+    const { sessionId } = await chosen.service.main();
+    await updateSessionCatalogMetadata(chosen.dataRoot, sessionId, { title: "日常" });
+    await chosen.service.main();
+    assert.equal(chosen.projectName(), "我的助手");
+    assert.equal((await readSessionCatalogRecord(chosen.dataRoot, sessionId))?.title, "日常");
+  } finally { await chosen.cleanup(); }
+});
+
 test("an unreadable pointer is reported instead of silently starting another conversation", async () => {
   const { dataRoot, service, statePath, cleanup } = await fixture();
   try {
@@ -82,7 +125,7 @@ test("an unreadable pointer is reported instead of silently starting another con
   } finally { await cleanup(); }
 });
 
-test("turning check-ins on creates one daily schedule bound to the main conversation; turning off pauses it", async () => {
+test("turning check-ins on creates one daily schedule that runs on its own; turning off pauses it", async () => {
   const automations = await storeAutomations();
   const { service, statePath, cleanup } = await fixture(automations);
   try {
@@ -96,9 +139,10 @@ test("turning check-ins on creates one daily schedule bound to the main conversa
     assert.equal(record!.triggerType, "cron");
     assert.equal(record!.schedule.cron, "30 9,13,17,21 * * *");
     assert.equal(record!.schedule.timezone, "Asia/Shanghai");
-    assert.equal(record!.executionTemplate.sessionId, main.sessionId);
-    // 无事可报的约定与界面隐藏规则使用同一个哨兵词。
-    assert.match(record!.executionTemplate.prompt, /reply exactly HEARTBEAT_OK/u);
+    // 每次在新的隐藏会话里跑，不占用主对话；无事可报时回 (no output)，通知队列据此只记不贴。
+    assert.equal(record!.executionTemplate.sessionId, undefined);
+    assert.match(record!.executionTemplate.prompt, /reply exactly \(no output\)/u);
+    assert.match(record!.executionTemplate.prompt, /MAIN CONVERSATION/u);
     assert.deepEqual(JSON.parse(await readFile(statePath, "utf8")), { version: 1, mainSessionId: main.sessionId, checkIn: true });
 
     assert.equal(await service.setCheckIn(false), false);
@@ -107,6 +151,110 @@ test("turning check-ins on creates one daily schedule bound to the main conversa
     assert.equal(await service.setCheckIn(true), true);
     assert.equal(automations.store.get("personal-check-in")?.status, "active");
     assert.equal(automations.store.list().length, 1);
+  } finally { await cleanup(); }
+});
+
+test("删除主动问候后可从设置恢复同一个任务，手机能收到两次变更", async () => {
+  const automations = await storeAutomations();
+  const { service, cleanup } = await fixture(automations);
+  try {
+    await service.setCheckIn(true);
+    let changes = 0;
+    const unsubscribe = service.subscribe(() => { changes++; });
+    await service.setCheckIn(false, true);
+    assert.equal(await service.checkInProject(), undefined);
+    assert.equal(automations.store.get("personal-check-in")?.status, "paused");
+    await service.setCheckIn(true);
+    assert.equal(await service.checkInProject(), "personal-project");
+    assert.equal(automations.store.list().length, 1);
+    assert.equal(changes, 2);
+    unsubscribe();
+    await service.setCheckIn(false);
+    assert.equal(changes, 2);
+  } finally { await cleanup(); }
+});
+
+test("an older check-in bound to the main conversation moves to its own run on startup", async () => {
+  const automations = await storeAutomations();
+  const { service, statePath, cleanup } = await fixture(automations);
+  try {
+    const main = await service.main();
+    automations.store.create({
+      automationId: "personal-check-in", name: "主动问候", triggerType: "cron",
+      schedule: { cron: "30 9,13,17,21 * * *", timezone: "Asia/Shanghai" },
+      executionTemplate: { prompt: "[Scheduled check-in] old prompt; reply exactly HEARTBEAT_OK", sessionId: main.sessionId }
+    });
+    await writeFile(statePath, JSON.stringify({ version: 1, mainSessionId: main.sessionId, checkIn: true }));
+    await service.syncCheckIn();
+    const record = automations.store.get("personal-check-in");
+    assert.equal(record?.executionTemplate.sessionId, undefined, "the check-in no longer runs inside the main conversation");
+    assert.match(record?.executionTemplate.prompt ?? "", /\(no output\)/u);
+    assert.equal(record?.status, "active");
+    assert.equal(automations.store.list().length, 1);
+  } finally { await cleanup(); }
+});
+
+test("any conversation can become the main one; the previous one is kept in past mains and the check-in follows", async () => {
+  const automations = await storeAutomations();
+  const { dataRoot, workRoot, service, statePath, cleanup } = await fixture(automations);
+  const workStore = (await createHostTestStores()).automationStore;
+  const projectStores: Record<string, AutomationStore> = { "personal-project": automations.store, "work-project": workStore };
+  // 每个项目有自己的 Host 和定时任务库。
+  Object.assign(automations, {
+    list: async (projectId: string) => projectStores[projectId]!.list(),
+    create: async (projectId: string, input: Parameters<AutomationStore["create"]>[0]) => projectStores[projectId]!.create(input),
+    update: async (projectId: string, automationId: string, input: Parameters<AutomationStore["update"]>[1]) => projectStores[projectId]!.update(automationId, input),
+    pause: async (projectId: string, automationId: string) => projectStores[projectId]!.pause(automationId),
+    resume: async (projectId: string, automationId: string) => projectStores[projectId]!.resume(automationId)
+  });
+  try {
+    await service.setCheckIn(true);
+    const first = await service.main();
+    await workSession(workRoot, "trip-chat", "东京旅行");
+    assert.deepEqual(await service.setMain("work-project", "trip-chat"), { projectId: "work-project", sessionId: "trip-chat" });
+    assert.deepEqual(await service.main(), { projectId: "work-project", sessionId: "trip-chat" });
+    assert.deepEqual(await service.current(), { projectId: "work-project", sessionId: "trip-chat" });
+    const state = JSON.parse(await readFile(statePath, "utf8")) as { mainProjectId?: string; past?: Array<{ projectId?: string; sessionId: string }> };
+    assert.equal(state.mainProjectId, "work-project");
+    assert.deepEqual(state.past?.map(entry => [entry.projectId, entry.sessionId]), [[undefined, first.sessionId]]);
+    assert.equal(await readPersonalMainPointer(workRoot), "trip-chat", "the project's Host now posts into it");
+    assert.equal(await readPersonalMainPointer(dataRoot), undefined);
+    assert.equal((await readPersonalMain())?.homeRoot, path.resolve(dataRoot));
+    assert.equal(await isPersonalWorkspace(dataRoot), true, "the personal folder keeps the personal rules");
+    assert.equal(workStore.get("personal-check-in")?.status, "active", "the check-in runs where the main conversation is");
+    assert.equal(automations.store.get("personal-check-in")?.status, "paused");
+    assert.deepEqual((await service.pastMains()).map(item => [item.projectId, item.sessionId, item.title, item.projectName]),
+      [["personal-project", first.sessionId, "Biny", undefined]]);
+
+    const fresh = await service.newMain();
+    assert.equal(fresh.projectId, "personal-project");
+    assert.notEqual(fresh.sessionId, first.sessionId);
+    assert.ok((await listSessionFiles(dataRoot)).includes(`${fresh.sessionId}.jsonl`));
+    assert.deepEqual((await service.pastMains()).map(item => [item.sessionId, item.projectName]), [["trip-chat", "Work"], [first.sessionId, undefined]]);
+    assert.equal(automations.store.get("personal-check-in")?.status, "active");
+    assert.equal(workStore.get("personal-check-in")?.status, "paused");
+
+    // 切回过去的主对话：它从列表里拿掉，当前的这条进列表；已删除的不再列出。
+    await service.setMain("personal-project", first.sessionId);
+    assert.deepEqual((await service.pastMains()).map(item => item.sessionId), [fresh.sessionId, "trip-chat"]);
+    await deleteSessionFile(workRoot, "trip-chat");
+    assert.deepEqual((await service.pastMains()).map(item => item.sessionId), [fresh.sessionId]);
+    await assert.rejects(service.setMain("work-project", "trip-chat"), /不在了/u);
+    await assert.rejects(service.setMain("missing-project", "x"), /Unknown project/u);
+  } finally { await cleanup(); }
+});
+
+test("a deleted main conversation in a project is replaced by a new one in the personal folder", async () => {
+  const { dataRoot, workRoot, service, statePath, cleanup } = await fixture();
+  try {
+    await service.main();
+    await workSession(workRoot, "trip-chat", "东京旅行");
+    await service.setMain("work-project", "trip-chat");
+    await deleteSessionFile(workRoot, "trip-chat");
+    const replaced = await service.main();
+    assert.equal(replaced.projectId, "personal-project");
+    assert.equal(await readPersonalMainPointer(dataRoot), replaced.sessionId);
+    assert.equal((JSON.parse(await readFile(statePath, "utf8")) as { mainProjectId?: string }).mainProjectId, undefined);
   } finally { await cleanup(); }
 });
 
@@ -123,7 +271,7 @@ test("startup sync leaves a matching schedule alone and does not start the Host 
   } finally { await cleanup(); }
 });
 
-test("the schedule follows a time zone change and a replaced main conversation, also after being switched off", async () => {
+test("the schedule follows a time zone change, survives a replaced main conversation and moves off the main conversation", async () => {
   const automations = await storeAutomations();
   let zone = "Asia/Shanghai";
   const { dataRoot, service, cleanup } = await fixture(automations, () => zone);
@@ -138,7 +286,8 @@ test("the schedule follows a time zone change and a replaced main conversation, 
     const second = await service.main();
     // 新主对话创建后自动改绑；等待串行队列里的那次同步完成。
     await service.syncCheckIn();
-    assert.equal(automations.store.get("personal-check-in")?.executionTemplate.sessionId, second.sessionId);
+    assert.notEqual(second.sessionId, first.sessionId);
+    assert.equal(automations.store.get("personal-check-in")?.executionTemplate.sessionId, undefined);
 
     await service.setCheckIn(false);
     zone = "Europe/Berlin";
@@ -154,14 +303,16 @@ test("background rules default to asking before sending or spending, and changes
   const automations = await storeAutomations();
   const { dataRoot, service, statePath, cleanup } = await fixture(automations);
   try {
+    // 安静时段和回执表情没改过时按默认值。
+    const notices = { quietHours: { start: "22:00", end: "08:00" }, receiptEmoji: "👀" };
     assert.deepEqual(await service.settings(), {
       checkIn: false, reportResults: true,
-      permissions: { web: "allow", browser: "allow", files: "allow", send: "ask", spend: "ask" }
+      permissions: { web: "allow", browser: "allow", files: "allow", send: "ask", spend: "ask" }, ...notices
     });
     assert.deepEqual(automations.calls, [], "reading settings does not create the main conversation or start the Host");
     await service.setCheckIn(true);
     const updated = await service.updateSettings({ reportResults: false, permissions: { files: "ask", spend: "never" } });
-    const expected = { reportResults: false, permissions: { web: "allow", browser: "allow", files: "ask", send: "ask", spend: "never" } } as const;
+    const expected = { reportResults: false, permissions: { web: "allow", browser: "allow", files: "ask", send: "ask", spend: "never" }, ...notices } as const;
     assert.deepEqual(updated, { checkIn: true, ...expected });
     assert.deepEqual(await service.settings(), updated);
     assert.deepEqual(await readPersonalRunSettings(dataRoot), expected, "the personal Host reads the same rules");
@@ -171,6 +322,12 @@ test("background rules default to asking before sending or spending, and changes
       "only changed values are stored");
     await service.setCheckIn(false);
     assert.deepEqual(await service.settings(), { checkIn: false, ...expected }, "switching check-ins keeps the background rules");
+    // 关掉安静时段和回执表情存成 null，与「没改过、用默认值」区分开。
+    const quiet = await service.updateSettings({ quietHours: null, receiptEmoji: "💪" });
+    assert.equal(quiet.quietHours, null);
+    assert.equal(quiet.receiptEmoji, "💪");
+    assert.deepEqual((await readPersonalRunSettings(dataRoot))?.quietHours, null);
+    await assert.rejects(service.updateSettings({ receiptEmoji: "ok" } as never));
   } finally { await cleanup(); }
 });
 
@@ -178,9 +335,51 @@ test("entering the main conversation restores a Host copy that was removed or ed
   const { dataRoot, service, cleanup } = await fixture();
   try {
     await service.updateSettings({ permissions: { send: "never" } });
-    const copy = path.join(agentDir(dataRoot), "personal-settings.json");
+    const copy = path.join(personalStateDir(), "settings.json");
     await writeFile(copy, JSON.stringify({ version: 1, reportResults: true, permissions: { web: "allow", browser: "allow", files: "allow", send: "allow", spend: "allow" } }));
     await service.main();
     assert.equal((await readPersonalRunSettings(dataRoot))?.permissions.send, "never");
+  } finally { await cleanup(); }
+});
+
+test("切换项目后只保留原项目后台会话的授权，仍需逐项确认", async () => {
+  const { service, workRoot, cleanup } = await fixture();
+  try {
+    await workSession(workRoot, "old", "原主对话");
+    await service.setMain("work-project", "old");
+    await workSession(workRoot, "routine", "独立运行");
+    await markBackgroundSession(workRoot, "routine", { kind: "routine", sourceId: "daily", fireId: "f1" });
+    await service.newMain();
+    const resolved: string[] = [];
+    const overview = new DesktopPersonalOverview({
+      workspaces: () => service.workspaces(), pastWorkspaces: () => service.pastWorkspaces(),
+      checkInProject: () => service.checkInProject(), project: id => ({ id, name: id }),
+      automations: async () => ({ automations: [], fires: [] }),
+      pendingPermissions: id => id === "work-project" ? ["old", "routine", "critical"].map(requestId => ({
+        sessionId: requestId === "old" ? "old" : "routine", requestId, runId: "r1", toolCallId: requestId,
+        request: { toolCallId: requestId, tool: "Bash", title: requestId, details: "", requireFullYes: requestId === "critical", actionType: "command", riskLevel: "high" }
+      })) : [],
+      mutate: async () => assert.fail(), stopRun: async () => assert.fail(), setCheckIn: async () => assert.fail(),
+      resolvePermission: async (_, id, result) => { resolved.push(id); assert.equal(result.action, "allow_once"); }
+    });
+    assert.deepEqual((await overview.overview()).approvals.map(item => item.requestId), ["routine", "critical"]);
+    const approve = (requestId: string) => overview.act({ kind: "approval", approved: true, projectId: "work-project", requestId });
+    await assert.rejects(approve("old"), /失效/u);
+    await assert.rejects(approve("critical"), /原会话/u);
+    await approve("routine");
+    assert.deepEqual(resolved, ["routine"]);
+  } finally { await cleanup(); }
+});
+
+test("拒绝无效设置时不破坏主对话指针和已保存的规则", async () => {
+  const { service, statePath, cleanup } = await fixture();
+  try {
+    const expected = await service.updateSettings({ permissions: { files: "never" } });
+    const before = await readFile(statePath, "utf8");
+    await assert.rejects(service.updateSettings({ receiptEmoji: "ok" }));
+    assert.equal(await readFile(statePath, "utf8"), before);
+    assert.deepEqual(await service.settings(), expected);
+    await writeFile(statePath, JSON.stringify({ ...JSON.parse(before), receiptEmoji: "👍👍" }));
+    assert.deepEqual(await service.settings(), { ...expected, receiptEmoji: null });
   } finally { await cleanup(); }
 });

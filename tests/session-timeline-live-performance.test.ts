@@ -62,6 +62,35 @@ test("streaming preserves completed steps and never rescans their public prose",
   assert.equal(initial.steps[0]?.kind === "assistant" && initial.steps[0].content, prose.trimEnd());
 });
 
+test("streaming does not reevaluate visibility for completed historical turns", (context) => {
+  const report = "Historical scheduled report";
+  const events: SessionEvent[] = [
+    { type: "user_message", content: "Scheduled task", metadata: { source: "auto" } },
+    { type: "assistant_message", content: report },
+    { type: "user_message", content: "Idle heartbeat", metadata: { source: "auto" } },
+    { type: "assistant_message", content: "HEARTBEAT_OK" }
+  ];
+  let checks = 0;
+  const trim = String.prototype.trim;
+  context.mock.method(String.prototype, "trim", function (this: string) {
+    if (this === report) checks++;
+    return trim.call(this);
+  });
+  const projector = createSessionTimelineProjector();
+  const liveEvents: AgentHostEvent[] = [user];
+  const project = () => projector.update({ sessionId: base.sessionId, events, liveEvents });
+  const first = project();
+  assert.deepEqual(first.map(turn => turn.user), ["Scheduled task", "Inspect the project"]);
+  assert.ok(checks > 0, "the historical report went through the initial visibility check");
+  checks = 0;
+  for (const content of ["Current", " reply"]) {
+    liveEvents.push({ ...base, type: "assistant.delta", content });
+    assert.equal(project()[0], first[0]);
+  }
+  assert.deepEqual(project().map(turn => turn.assistant), [report, "Current reply"]);
+  assert.equal(checks, 0, "live text updates must reuse the visibility of settled history");
+});
+
 test("published active steps and tool output stay immutable as later deltas arrive", () => {
   const projector = createSessionTimelineProjector();
   const events: SessionEvent[] = [];
