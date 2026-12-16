@@ -33,16 +33,18 @@ test("只有 not_worth 活动且没有应用记录时不提供背景，按普通
   });
 });
 
-test("有项目活动时只给项目、主题和大致时段，不带标题里的分支、文件与精确时间", async () => {
+test("问候只取项目名，标题和主题中的分支、命令、文件和错误码不进入背景", async () => {
   await withStore(async (store) => {
     record(store, 26 * 60, 26 * 60 - 70, {
-      project: "星河笔记", topics: ["星河笔记", "offline-sync"],
+      project: "星河笔记", topics: ["http-530", "queue.test.ts", "git rebase"],
       title: "Rebase feat/offline-sync in src/sync/queue.ts", description: "Ran git rebase main"
     });
+    record(store, 60, 40, { title: "Rebase feat/private in src/client.ts" });
+    record(store, 30, 20, { topics: ["error-1033", "branch-rebase"] });
     const context = recentActivityForGreeting(store, "hi", now) ?? "";
     assert.match(context, /^现在是下午$/mu);
-    assert.match(context, /- 星河笔记（offline-sync）：最近一次在昨天下午 4 点多，前后大约 1 小时/u);
-    assert.doesNotMatch(context, /feat\/|queue\.ts|git rebase|2026-|\d+ 分钟/u);
+    assert.match(context, /- 星河笔记：最近一次在昨天下午 4 点多，前后大约 1 小时/u);
+    assert.doesNotMatch(context, /feat\/|queue\.|rebase|530|1033|2026-|\d+ 分钟/iu);
   });
 });
 
@@ -67,7 +69,39 @@ test("只有应用统计时给出应用名，不带 Bundle ID，也不标成在�
     await store.open(path.join(root, "activity"), root);
     const context = recentActivityForGreeting(store, "hi", now) ?? "";
     assert.match(context, /刚才在用：Chat Client、Browser/u, "最后聚焦的应用排在前面");
-    assert.doesNotMatch(context, /org\.example|近两天在忙的事/u);
+    assert.doesNotMatch(context, /org\.example|近两天在忙的事|Future App|来回切换/u);
+  });
+});
+
+test("长会话的早期应用不算刚才在用，今日应用不附会话总时长", async () => {
+  await withStore(async (store) => {
+    const id = store.startSession(minutesAgo(125));
+    for (const [minutes, application] of [[125, "EarlyApp"], [124, "Editor"], [2, "Browser"]] as const) {
+      store.recordEvent({ sessionId: id, occurredAt: minutesAgo(minutes), eventType: "app_focus", application });
+    }
+    const context = recentActivityForGreeting(store, "hi", now) ?? "";
+    assert.match(context, /^刚才在用：Browser$/mu);
+    assert.match(context, /^今天用得较多的应用：Editor$/mu);
+    assert.doesNotMatch(context, /EarlyApp|累计|来回切换/u);
+    store.recordEvent({ sessionId: id, occurredAt: minutesAgo(1), eventType: "app_focus", application: "Editor" });
+    assert.doesNotMatch(recentActivityForGreeting(store, "hi", now) ?? "", /来回切换/u);
+    store.recordEvent({ sessionId: id, occurredAt: minutesAgo(0), eventType: "app_focus", application: "Browser" });
+    assert.match(recentActivityForGreeting(store, "hi", now) ?? "", /刚才来回切换：Browser、Editor/u);
+  });
+});
+
+test("已结束的会话用焦点时间，短暂使用的唯一应用不算常用", async () => {
+  await withStore(async (store) => {
+    const id = store.startSession(minutesAgo(61));
+    store.recordEvent({ sessionId: id, occurredAt: minutesAgo(60), eventType: "app_focus", application: "Editor" });
+    store.endSession(id, minutesAgo(2));
+    assert.match(recentActivityForGreeting(store, "hi", now) ?? "", /今天下午 4 点多在用：Editor/u);
+  });
+  await withStore(async (store) => {
+    const brief = store.startSession(minutesAgo(1));
+    store.recordEvent({ sessionId: brief, occurredAt: minutesAgo(1), eventType: "app_focus", application: "Brief" });
+    store.endSession(brief, minutesAgo(0.9));
+    assert.doesNotMatch(recentActivityForGreeting(store, "hi", now) ?? "", /今天用得较多的应用：.*Brief/u);
   });
 });
 
@@ -78,7 +112,7 @@ test("只开过一小会儿的应用不算今天用得较多", async () => {
     store.recordEvent({ sessionId: id, occurredAt: minutesAgo(2), eventType: "app_focus", application: "Brief App" });
     store.endSession(id, minutesAgo(1));
     const context = recentActivityForGreeting(store, "hi", now) ?? "";
-    assert.match(context, /今天用得较多的应用：Browser（/u);
+    assert.match(context, /^今天用得较多的应用：Browser$/mu);
     assert.match(context, /刚才在用：.*Brief App/u);
   });
 });

@@ -83,6 +83,14 @@ try {
     assert.equal((await agent.runTask("问")).status, "completed");
     assert.doesNotMatch(requestText((requests.at(-1)?.messages ?? []).filter(message => message.role === "user" && !/<biny_(?:runtime|date)_context/u.test(JSON.stringify(message.content))).slice(-1)), /登录排查完成/u,
       "当前回合不复用旧 Activity 查询结果，已发送历史保持原样");
+
+    assert.equal((await agent.runTask("早安")).status, "completed");
+    const afterWork = requests.at(-1)!.messages.filter(message => message.role === "user");
+    assert.match(requestText(afterWork.slice(0, -1)), /feat\/login-fix/u, "保留之前查询的历史上下文");
+    const latestGreeting = requestText(afterWork.slice(-1));
+    assert.match(latestGreeting, /Personalize this greeting reply/u);
+    assert.match(latestGreeting, /- Biny：/u);
+    assert.doesNotMatch(latestGreeting, /feat\/login-fix|登录排查完成|定位到配置差异/u, "再问候时不重新注入活动细节");
   } finally {
     await agent.close();
   }
