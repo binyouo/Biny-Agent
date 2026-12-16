@@ -41,7 +41,7 @@ test("保留近期问题的标题和描述，无需项目名，不额外附上�
     });
     const context = recentActivityForGreeting(store, "hi", now) ?? "";
     assert.match(context, /26h ago, ~70m: \*\*排查离线同步\*\* — 在 feat\/offline-sync 分支 复现失败/u);
-    assert.doesNotMatch(context, /queue\.test|530|确认发布配置|2026-/u);
+    assert.doesNotMatch(context, /queue\.test|530|确认发布配置|2026-|No session summaries/u);
   });
 });
 
@@ -92,6 +92,7 @@ test("只有应用统计时给出应用名，不带 Bundle ID，也不标成在�
     await store.open(path.join(root, "activity"), root);
     const context = recentActivityForGreeting(store, "hi", now) ?? "";
     assert.match(context, /Current session apps: Browser, Chat Client/u, "按首次出现排序");
+    assert.match(context, /No session summaries available/u);
     assert.doesNotMatch(context, /org\.example|Recent sessions|Future App|switching/u);
     const { turnContext } = buildPromptBundle({ cwd: root, now, activityGreetingPrompt: context });
     assert.match(turnContext, /If all you have is app names and statistics, just say a warm hello without mentioning activity/u);

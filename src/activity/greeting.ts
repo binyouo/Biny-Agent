@@ -42,7 +42,8 @@ export function recentActivityForGreeting(store: ActivityStore, input: string, n
     .filter(session => session.analysisTitle?.trim()
       && session.analysisTitle !== ACTIVITY_TRIVIAL_SUMMARY && session.analysisTitle !== ACTIVITY_ANALYSIS_FAILED_SUMMARY)
     .slice(0, 5);
-  if (recent.length) lines.push("- Recent sessions (last 48 hours):");
+  if (!lines.length && !recent.length) return undefined;
+  lines.push(recent.length ? "- Recent sessions (last 48 hours):" : "- No session summaries available. Only app names and statistics.");
   for (const session of recent) {
     const age = minutes(at - session.startedAt);
     const when = age < 1 ? "just now" : age < 60 ? `${age}m ago` : `${Math.round(age / 60)}h ago`;
@@ -51,7 +52,6 @@ export function recentActivityForGreeting(store: ActivityStore, input: string, n
     const description = redactSecrets(session.analysisDescription ?? "").replace(/\s+/gu, " ").trim().slice(0, 140);
     lines.push(`  - ${when}, ~${duration}m: **${title}**${description ? ` — ${description}` : ""}`);
   }
-  if (!lines.length) return undefined;
   const context = redactSecrets(["## Recent activity context", ...lines].join("\n"));
   const suffix = "\n… [truncated]";
   return context.length <= greetingMaxChars ? context : context.slice(0, greetingMaxChars - suffix.length) + suffix;
