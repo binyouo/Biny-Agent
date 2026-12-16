@@ -19,13 +19,17 @@ export function isBareGreeting(input: string): boolean {
   return text.length > 0 && text.length <= 30 && greetingPatterns.some((pattern) => pattern.test(text));
 }
 
-/** 纯问候只取应用、项目名和大致时段。活动标题、描述和主题都可能包含分支、文件和命令。 */
+/** 问候使用当前会话统计、应用和项目概况。活动标题、描述和主题都可能包含分支、文件和命令。 */
 export function recentActivityForGreeting(store: ActivityStore, input: string, now = new Date()): string | undefined {
   if (!isBareGreeting(input)) return undefined;
   const lines: string[] = [];
   const latest = store.listOpenHttpSessions(1).find((session) => session.startedAt <= now.getTime())
     ?? store.listHttpSessions({ since: now.getTime() - greetingLookbackMs, until: now.getTime(), limit: 1 })[0];
   if (latest && latest.analysisStatus !== "not_worth") {
+    if (latest.endedAt === null) {
+      const minutes = Math.round((now.getTime() - latest.startedAt) / 60_000);
+      lines.push(`当前桌面会话：${minutes} 分钟，${latest.eventCount} 个事件，${latest.snapshotCount} 张截图`);
+    }
     const events = store.listApplicationFocus(latest.id, now.getTime() - greetingLookbackMs, now.getTime(), 32);
     const last = events[0];
     if (last) {

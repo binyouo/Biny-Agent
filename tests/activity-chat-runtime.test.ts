@@ -63,6 +63,7 @@ try {
     await agent.initialize();
     assert.equal((await agent.runTask("hi")).status, "completed");
     const greeting = requestText(requests.at(-1)?.messages ?? []);
+    assert.match(greeting, /当前桌面会话：\d+ 分钟，1 个事件，0 张截图/u, "只统计正在进行的会话，不累计上一段截图");
     assert.match(greeting, /刚才在用：Chat Client/u);
     assert.match(greeting, /近两天在忙的事.*- Biny：/su, "真实模型请求带上在忙的项目");
     assert.match(greeting, /Personalize this greeting reply/u);
@@ -74,6 +75,7 @@ try {
     const first = requestText(requests.at(-1)?.messages ?? []);
     assert.match(first, /登录排查完成/u);
     assert.match(first, /feat\/login-fix/u, "主动询问时活动日记的细节完整可用");
+    assert.doesNotMatch(requestText((requests.at(-1)?.messages ?? []).slice(-1)), /当前桌面会话/u);
     assert.doesNotMatch(first, /OCR_SECRET_831/u);
     assert.doesNotMatch(requestText((requests.at(-1)?.messages ?? []).filter(message => message.role === "user" && !/<biny_(?:runtime|date)_context/u.test(JSON.stringify(message.content))).slice(-1)), /org\.example\.editor/u, "问候焦点引用不会重复注入新的用户消息");
     const events = await readSessionEvents(recorder.filePath);

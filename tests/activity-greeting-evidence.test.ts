@@ -59,6 +59,25 @@ test("同一项目的连续活动合成一条，不挤掉其他在忙的事", as
   });
 });
 
+test("当前桌面会话的时长、事件数和截图数单独提供，结束后不再带入", async () => {
+  await withStore(async (store) => {
+    const id = store.startSession(minutesAgo(12));
+    await store.recordFallbackCapture({ sessionId: id, occurredAt: minutesAgo(10), eventType: "fallback_capture",
+      application: "Browser", rawOcrText: "OCR_PRIVATE_804", jpeg: Buffer.from("fixture") });
+    const captureOnly = recentActivityForGreeting(store, "hi", now) ?? "";
+    assert.match(captureOnly, /当前桌面会话：12 分钟，0 个事件，1 张截图/u);
+    assert.doesNotMatch(captureOnly, /OCR_PRIVATE_804/u);
+    for (const minutes of [5, 2]) {
+      store.recordEvent({ sessionId: id, occurredAt: minutesAgo(minutes), eventType: "app_focus", application: "Editor" });
+    }
+    const active = recentActivityForGreeting(store, "早安", now) ?? "";
+    assert.match(active, /当前桌面会话：12 分钟，2 个事件，1 张截图/u);
+    assert.doesNotMatch(active, /OCR_PRIVATE_804/u);
+    store.endSession(id, minutesAgo(1));
+    assert.doesNotMatch(recentActivityForGreeting(store, "hi", now) ?? "", /当前桌面会话|个事件|张截图/u);
+  });
+});
+
 test("只有应用统计时给出应用名，不带 Bundle ID，也不标成在忙的事", async () => {
   await withStore(async (store, root) => {
     const id = store.startSession(minutesAgo(10));
