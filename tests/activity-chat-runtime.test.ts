@@ -63,19 +63,18 @@ try {
     await agent.initialize();
     assert.equal((await agent.runTask("hi")).status, "completed");
     const greeting = requestText(requests.at(-1)?.messages ?? []);
-    assert.match(greeting, /当前桌面会话：\d+ 分钟，1 个事件，0 张截图/u, "只统计正在进行的会话，不累计上一段截图");
-    assert.match(greeting, /刚才在用：Chat Client/u);
-    assert.match(greeting, /近两天在忙的事.*- Biny：/su, "真实模型请求带上在忙的项目");
-    assert.match(greeting, /Personalize this greeting reply/u);
-    assert.doesNotMatch(greeting, /org\.example\.editor|登录排查完成|定位到配置差异|feat\/login-fix|OCR_SECRET_831/u,
-      "Bundle ID、活动标题与描述、活动日记里的分支都不进入问候");
+    assert.match(greeting, /Current session apps: Chat Client \(\d+ min, events: 1, snapshots: 0\)/u, "只统计正在进行的会话");
+    assert.match(greeting, /登录排查完成.*定位到配置差异.*Personalize this greeting reply/su);
+    assert.match(greeting, /Prefer recognizable situations and outcomes over technical identifiers/u);
+    assert.doesNotMatch(greeting, /org\.example\.editor|feat\/login-fix|OCR_SECRET_831/u,
+      "不附 Bundle ID、日记里的分支或原始 OCR");
     assert.ok(!greeting.includes(started), "问候不带精确时间戳");
     assert.match(greeting, /昨晚聊过旅行计划/u, "问候仍保留聊天摘要这类非活动记忆");
     assert.equal((await agent.runTask("上次登录排查结论是什么")).status, "completed");
-    const first = requestText(requests.at(-1)?.messages ?? []);
+    const first = requestText((requests.at(-1)?.messages ?? []).filter(message => message.role === "user").slice(-1));
     assert.match(first, /登录排查完成/u);
     assert.match(first, /feat\/login-fix/u, "主动询问时活动日记的细节完整可用");
-    assert.doesNotMatch(requestText((requests.at(-1)?.messages ?? []).slice(-1)), /当前桌面会话/u);
+    assert.doesNotMatch(first, /Current session apps/u);
     assert.doesNotMatch(first, /OCR_SECRET_831/u);
     assert.doesNotMatch(requestText((requests.at(-1)?.messages ?? []).filter(message => message.role === "user" && !/<biny_(?:runtime|date)_context/u.test(JSON.stringify(message.content))).slice(-1)), /org\.example\.editor/u, "问候焦点引用不会重复注入新的用户消息");
     const events = await readSessionEvents(recorder.filePath);
@@ -91,8 +90,8 @@ try {
     assert.match(requestText(afterWork.slice(0, -1)), /feat\/login-fix/u, "保留之前查询的历史上下文");
     const latestGreeting = requestText(afterWork.slice(-1));
     assert.match(latestGreeting, /Personalize this greeting reply/u);
-    assert.match(latestGreeting, /- Biny：/u);
-    assert.doesNotMatch(latestGreeting, /feat\/login-fix|登录排查完成|定位到配置差异/u, "再问候时不重新注入活动细节");
+    assert.match(latestGreeting, /登录排查完成.*定位到配置差异/su);
+    assert.doesNotMatch(latestGreeting, /feat\/login-fix|OCR_SECRET_831/u, "再问候时不重新注入活动日记或 OCR");
   } finally {
     await agent.close();
   }

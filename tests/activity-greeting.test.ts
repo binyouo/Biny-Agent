@@ -55,7 +55,7 @@ try {
   await store.recordFallbackCapture({ sessionId: screenshotOnly, occurredAt: "2026-09-24T07:05:00.000Z",
     eventType: "fallback_capture", application: "Browser", jpeg: Buffer.from("fixture-jpeg") });
   store.endSession(screenshotOnly, "2026-09-24T08:00:00.000Z");
-  assert.match(recentActivityForGreeting(store, "你好", now) ?? "", /今天用得较多的应用：Browser/u,
+  assert.match(recentActivityForGreeting(store, "你好", now) ?? "", /Today so far: .*top: Browser \(60m\)/u,
     "仅有截图的会话也应从已保存的应用归属进入今日主要应用");
 
   const active = store.startSession(new Date(now.getTime() - 10 * 60_000).toISOString());
@@ -63,15 +63,15 @@ try {
     eventType: "app_focus", application: "Terminal", rawText: "当前活动" });
   const withToday = recentActivityForGreeting(store, "你好", now) ?? "";
   assert.match(withToday, /Terminal/u, "正在使用的应用进入问候概况");
-  assert.match(withToday, /今天/u, "今天的活动统计进入问候概况");
-  assert.match(withToday, /今天用得较多的应用：Browser/u, "今天的主要应用也进入活动概况");
+  assert.match(withToday, /Today so far/u, "今天的活动统计进入问候概况");
+  assert.match(withToday, /Today so far: .*top: Browser \(60m\)/u, "今天的主要应用也进入活动概况");
 
   for (let index = 0; index < 50; index += 1) {
     const startedAt = new Date(now.getTime() - 8 * 60_000 + index * 1_000);
     const later = store.startSession(startedAt.toISOString());
     store.endSession(later, new Date(startedAt.getTime() + 500).toISOString());
   }
-  assert.match(recentActivityForGreeting(store, "你好", now) ?? "", /刚才在用：Terminal/u,
+  assert.match(recentActivityForGreeting(store, "你好", now) ?? "", /Current session apps: Terminal/u,
     "较旧的开放会话不能被最近 50 个已结束会话挤出当前活动");
 } finally {
   await store.close();

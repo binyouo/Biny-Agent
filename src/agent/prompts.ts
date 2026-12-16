@@ -251,7 +251,7 @@ export function buildPromptBundle(options: BuildSystemPromptOptions): PromptBund
       dailyNotesPrompt: options.dailyNotesPrompt,
       activityGreetingPrompt: options.activityGreetingPrompt,
       activityRelevantPrompt: options.activityRelevantPrompt,
-      situationalPrompt: [seasonalPrompt(now), options.activityGreetingPrompt ? greetingPersonalityPrompt : ""].filter(Boolean).join("\n\n")
+      situationalPrompt: seasonalPrompt(now)
     })
   };
 }
@@ -460,7 +460,7 @@ function renderTurnContext(options: {
 
 function activityGreetingPromptBlock(activityGreetingPrompt: string | undefined): string {
   const trimmed = activityGreetingPrompt?.trim();
-  return trimmed ? [activityPromptStart, "Rough sense of the user's recent activity (approximate background):", trimmed, activityPromptEnd].join("\n") : "";
+  return trimmed ? [activityPromptStart, trimmed, activityPromptEnd, greetingPersonalityPrompt].join("\n\n") : "";
 }
 
 function activityRelevantPromptBlock(activityRelevantPrompt: string | undefined): string {

@@ -11,88 +11,54 @@ const greetingPatterns = [
   /^(안녕|안녕하세요)[\s!?~]*$/iu
 ];
 const greetingLookbackMs = 48 * 60 * 60 * 1_000;
-const greetingThreadLimit = 5;
-const recentFocusMs = 30 * 60_000;
+const greetingMaxChars = 900;
 
 export function isBareGreeting(input: string): boolean {
   const text = input.trim();
   return text.length > 0 && text.length <= 30 && greetingPatterns.some((pattern) => pattern.test(text));
 }
 
-/** 问候使用当前会话统计、应用和项目概况。活动标题、描述和主题都可能包含分支、文件和命令。 */
+/** 给问候提供最近的活动摘要。原始事件、截图和 OCR 正文不随问候发送。 */
 export function recentActivityForGreeting(store: ActivityStore, input: string, now = new Date()): string | undefined {
   if (!isBareGreeting(input)) return undefined;
+  const at = now.getTime();
   const lines: string[] = [];
-  const latest = store.listOpenHttpSessions(1).find((session) => session.startedAt <= now.getTime())
-    ?? store.listHttpSessions({ since: now.getTime() - greetingLookbackMs, until: now.getTime(), limit: 1 })[0];
-  if (latest && latest.analysisStatus !== "not_worth") {
-    if (latest.endedAt === null) {
-      const minutes = Math.round((now.getTime() - latest.startedAt) / 60_000);
-      lines.push(`当前桌面会话：${minutes} 分钟，${latest.eventCount} 个事件，${latest.snapshotCount} 张截图`);
-    }
-    const events = store.listApplicationFocus(latest.id, now.getTime() - greetingLookbackMs, now.getTime(), 32);
-    const last = events[0];
-    if (last) {
-      const recent = events.filter(event => now.getTime() - event.at < recentFocusMs);
-      const apps = recent.map(event => event.app).filter((app, index, all) => app !== all[index - 1]);
-      // 按时间倒序，只有最近三次不同焦点形成 A → B → A 才能说明来回切换。
-      if (apps[2] === last.app) lines.push(`刚才来回切换：${last.app}、${apps[1]}`);
-      else lines.push(`${roughTime(last.at, now)}在用：${[...new Set([last.app, ...apps])].slice(0, 4).join("、")}`);
-    }
+  const active = store.listOpenHttpSessions(1).find(session => session.startedAt <= at);
+  if (active) {
+    const apps = store.listSessionApplications(active.id, at, 3).join(", ") || "(unknown)";
+    lines.push(`- Current session apps: ${apps} (${minutes(at - active.startedAt)} min, events: ${active.eventCount}, snapshots: ${active.snapshotCount})`);
   }
+
   const today = buildActivitySummary(store, "daily", localDateKey(now), now, 500).stats;
-  const topAppMs = today.apps[0]?.durationMs ?? 0;
-  // 只开过一小会儿的应用不算「用得较多」，否则会被说成用了很久。
-  const topApps = today.apps.filter(({ durationMs }) => durationMs >= Math.max(5 * 60_000, topAppMs / 5)).slice(0, 3);
-  if (topApps.length) lines.push(`今天用得较多的应用：${topApps.map(({ app }) => app).join("、")}`);
-  const threads = recentThreads(store, now);
-  if (threads.length) lines.push("近两天在忙的事（从近到远）：", ...threads);
-  if (!lines.length) return undefined;
-  return redactSecrets([`现在是${dayPart(now)}`, ...lines].join("\n")).slice(0, 900);
-}
-
-/** 同一项目的多段活动合成一条，避免连续几小时的同一件事占满名额。 */
-function recentThreads(store: ActivityStore, now: Date): string[] {
-  const threads = new Map<string, { name: string; latestAt: number; durationMs: number }>();
-  for (const { analysis, startedAt, endedAt } of store.listSessionsWithAnalysis({
-    sinceIso: new Date(now.getTime() - greetingLookbackMs).toISOString(),
-    untilIso: now.toISOString(), analysisStatus: "analyzed", startedAtOnly: true, limit: 200
-  })) {
-    const title = analysis?.title?.trim();
-    if (!analysis || !title || analysis.summary === ACTIVITY_TRIVIAL_SUMMARY || analysis.summary === ACTIVITY_ANALYSIS_FAILED_SUMMARY) continue;
-    const name = analysis.project?.trim();
-    if (!name) continue;
-    const startedMs = Date.parse(startedAt);
-    const endedMs = endedAt ? Math.min(Date.parse(endedAt), now.getTime()) : now.getTime();
-    const thread = threads.get(name.toLowerCase()) ?? { name, latestAt: endedMs, durationMs: 0 };
-    thread.durationMs += Math.max(0, endedMs - startedMs);
-    threads.set(name.toLowerCase(), thread);
+  // 日报总时长只计已结束的会话，分应用时长还包括进行中的会话。
+  const liveMs = active && localDateKey(new Date(active.startedAt)) === localDateKey(now) ? at - active.startedAt : 0;
+  const totalMs = today.totalActiveMs + liveMs;
+  if (totalMs > 0) {
+    const top = today.apps.filter(({ durationMs }) => durationMs > 0).slice(0, 3).map(({ app, durationMs }) => `${app} (${minutes(durationMs)}m)`).join(", ");
+    lines.push(`- Today so far: ${minutes(totalMs)} min across ${today.sessionCount} sessions${top ? ` — top: ${top}` : ""}`);
   }
-  return [...threads.values()].slice(0, greetingThreadLimit).map(({ name, latestAt, durationMs }) =>
-    `- ${name}：最近一次在${roughTime(latestAt, now)}，前后${roughDuration(durationMs)}`
-  );
+
+  const recent = store.listHttpSessions({ since: at - greetingLookbackMs, until: at + 1, analysisStatus: "analyzed", limit: 200 })
+    .filter(session => session.analysisTitle?.trim()
+      && session.analysisTitle !== ACTIVITY_TRIVIAL_SUMMARY && session.analysisTitle !== ACTIVITY_ANALYSIS_FAILED_SUMMARY)
+    .slice(0, 5);
+  if (recent.length) lines.push("- Recent sessions (last 48 hours):");
+  for (const session of recent) {
+    const age = minutes(at - session.startedAt);
+    const when = age < 1 ? "just now" : age < 60 ? `${age}m ago` : `${Math.round(age / 60)}h ago`;
+    const duration = minutes(session.durationMs ?? 0);
+    const title = session.analysisTitle!.replace(/\s+/gu, " ").trim();
+    const description = redactSecrets(session.analysisDescription ?? "").replace(/\s+/gu, " ").trim().slice(0, 140);
+    lines.push(`  - ${when}, ~${duration}m: **${title}**${description ? ` — ${description}` : ""}`);
+  }
+  if (!lines.length) return undefined;
+  const context = redactSecrets(["## Recent activity context", ...lines].join("\n"));
+  const suffix = "\n… [truncated]";
+  return context.length <= greetingMaxChars ? context : context.slice(0, greetingMaxChars - suffix.length) + suffix;
 }
 
-function roughTime(at: number, now: Date): string {
-  if (now.getTime() - at < recentFocusMs) return "刚才";
-  const date = new Date(at);
-  const days = Math.round((startOfDay(now) - startOfDay(date)) / 86_400_000);
-  // 带上大概钟点：只说「昨天晚上」时，模型会把八点多收工说成熬夜。
-  return `${["今天", "昨天", "前天"][days] ?? "前几天"}${dayPart(date)} ${date.getHours() % 12 || 12} 点多`;
-}
-
-function roughDuration(durationMs: number): string {
-  const hours = Math.round(durationMs / 3_600_000);
-  return hours < 1 ? "不到一小时" : `大约 ${hours} 小时`;
-}
-
-function dayPart(date: Date): string {
-  const hour = date.getHours();
-  return hour < 5 ? "凌晨" : hour < 9 ? "早上" : hour < 12 ? "上午" : hour < 14 ? "中午" : hour < 18 ? "下午" : hour < 23 ? "晚上" : "深夜";
-}
-
-function startOfDay(date: Date): number {
-  return new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
+function minutes(ms: number): number {
+  return Math.round(ms / 60_000);
 }
 
 function localDateKey(date: Date): string {

@@ -1643,14 +1643,17 @@ export class ActivityStore {
     return rows.map(parseHttpSessionRow);
   }
 
-  listApplicationFocus(sessionId: string, since: number, until: number, limit: number): Array<{ at: number; app: string }> {
+  listSessionApplications(sessionId: string, until: number, limit: number): string[] {
     const rows = this.requireDatabase().prepare(`
-      SELECT timestamp, app_name FROM activity_events
-      WHERE session_id = ? AND kind = 'app_focus' AND timestamp BETWEEN ? AND ?
-        AND TRIM(app_name) <> ''
-      ORDER BY timestamp DESC, id DESC LIMIT ?
-    `).all(sessionId, since, until, limit);
-    return rows.map(row => ({ at: Number(row.timestamp), app: String(row.app_name).trim() }));
+      SELECT app_name FROM (
+        SELECT timestamp, app_name FROM activity_events WHERE session_id = ? AND timestamp <= ?
+        UNION ALL
+        SELECT timestamp, app_name FROM activity_snapshots WHERE session_id = ? AND timestamp <= ?
+      )
+      WHERE TRIM(app_name) <> ''
+      GROUP BY app_name ORDER BY MIN(timestamp), app_name LIMIT ?
+    `).all(sessionId, until, sessionId, until, limit);
+    return rows.map(row => String(row.app_name));
   }
 
   listOpenHttpSessions(limit = 1): ActivityHttpSessionRecord[] {
