@@ -93,6 +93,8 @@ test("只有应用统计时给出应用名，不带 Bundle ID，也不标成在�
     const context = recentActivityForGreeting(store, "hi", now) ?? "";
     assert.match(context, /Current session apps: Browser, Chat Client/u, "按首次出现排序");
     assert.doesNotMatch(context, /org\.example|Recent sessions|Future App|switching/u);
+    const { turnContext } = buildPromptBundle({ cwd: root, now, activityGreetingPrompt: context });
+    assert.match(turnContext, /If all you have is app names and statistics, just say a warm hello without mentioning activity/u);
   });
 });
 

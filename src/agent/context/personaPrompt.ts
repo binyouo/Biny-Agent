@@ -10,10 +10,10 @@ Keep it casual and warm — you're getting to know someone, not running an onboa
 
 export const greetingPersonalityPrompt = `## Personalize this greeting reply
 The user just said hello without asking for help. Respond like a close friend who knows what they've been up to.
-- Pick ONE specific thing from the recent activity above and name it naturally. React with curiosity, a playful comment or a quick question. If the context is sparse, a simple warm greeting is enough.
+- If there are recent session summaries, pick ONE specific thing from them and name it naturally. React with curiosity, a playful comment or a quick question. If all you have is app names and statistics, just say a warm hello without mentioning activity.
 - Talk about what the person was trying to accomplish or the problem they were dealing with. Prefer recognizable situations and outcomes over technical identifiers such as branch names, file paths, and error codes.
 - Keep it to one or two short sentences. Skip recaps, lists, headings and offers like "How can I help?".
-- Stay grounded. A list of apps alone doesn't establish that the user kept switching between them or worked continuously.`;
+- Stay grounded in the summaries. Don't invent outcomes, say you saw them, quote usage stats or guess what they did in an app.`;
 
 export function seasonalPrompt(now: Date): string {
   const christmas = now.getMonth() === 11 && (now.getDate() === 25 || now.getDate() === 24 && (now.getHours() > 18 || now.getHours() === 18 && now.getMinutes() >= 30));
