@@ -1,7 +1,6 @@
 package app
 
 import (
-	"os"
 	"path"
 	"strings"
 
@@ -65,24 +64,7 @@ func (s *Store) newPanels() *panels.Panels {
 	p.SidebarResizing = s.side.layout.resizing.Get
 	p.NewPage = s.platform.NewPage
 	p.Draft = func(text string) { s.currentComposer().AppendText(text) }
-	p.AttachImage = func(data []byte) {
-		f, err := os.CreateTemp("", "biny-browser-*.png")
-		if err != nil {
-			s.fail(err)
-			return
-		}
-		_, err = f.Write(data)
-		closeErr := f.Close()
-		if err == nil {
-			err = closeErr
-		}
-		if err != nil {
-			os.Remove(f.Name())
-			s.fail(err)
-			return
-		}
-		s.currentComposer().AddFiles([]string{f.Name()}, true)
-	}
+	p.AttachImage = func(data []byte) { s.currentComposer().addPNG(data, "capture.png") }
 	p.Document = s.document
 	p.ChangeCount = func() int { return len(s.changedFiles()) }
 	p.ChangesView = s.changedFilesView

@@ -353,16 +353,22 @@ func (c *Composer) paste(text string) bool {
 	if text != "" || len(image) == 0 {
 		return false
 	}
+	c.addPNG(image, "image.png")
+	return true
+}
+
+// 截图和粘贴都由同一条上传路径消费，每次只拥有自己的临时目录。
+func (c *Composer) addPNG(image []byte, name string) {
 	dir, err := os.MkdirTemp("", "biny-paste-")
 	if err == nil {
-		path := filepath.Join(dir, "image.png")
-		if err = os.WriteFile(path, image, 0o600); err == nil {
-			c.AddFiles([]string{path}, true)
-			return true
+		file := filepath.Join(dir, name)
+		if err = os.WriteFile(file, image, 0o600); err == nil {
+			c.AddFiles([]string{file}, true)
+			return
 		}
+		upload{Path: file, temporary: true}.discard()
 	}
-	c.s.warn("无法读取剪贴板图片：" + err.Error())
-	return true
+	c.s.warn("无法保存图片：" + err.Error())
 }
 
 // action 是输入区工具条上的一个按钮。不可用时保留提示，说明原因。

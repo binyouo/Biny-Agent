@@ -811,7 +811,8 @@ func (c *Composer) removeUpload(id string) {
 // discard 删除粘贴图片用过的临时目录，用户自己的文件不动。
 func (u upload) discard() {
 	if u.temporary {
-		_ = os.RemoveAll(filepath.Dir(u.Path))
+		_ = os.Remove(u.Path)
+		_ = os.Remove(filepath.Dir(u.Path))
 	}
 }
 
