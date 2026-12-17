@@ -27,7 +27,8 @@ import { DesktopTerminalManager } from "../electron/main/DesktopTerminalManager.
 import { DesktopThreadBriefService } from "../electron/main/DesktopThreadBriefService.js";
 import { registerDesktopIpc } from "../electron/main/ipc.js";
 import { StaticPreviewServer } from "../electron/main/StaticPreviewServer.js";
-import { desktopIpc, type DesktopBootstrap } from "../protocol.js";
+import type { DesktopBootstrap } from "../protocol.js";
+import { bridgeDesktopIpc as desktopIpc, type NativeNotification } from "./nativeIpc.js";
 import { createBridgeShell, type BridgeWindowPort, type DesktopHandler } from "./windowPort.js";
 
 export type DesktopMethod = keyof typeof desktopIpc;
@@ -47,7 +48,7 @@ interface BridgeDesktopOptions {
   port: BridgeWindowPort;
   systemDark(): boolean;
   /** 推送与 Electron 版同名的桌面事件。 */
-  emit(method: DesktopMethod, payload: unknown): void;
+  emit(method: DesktopMethod | NativeNotification, payload: unknown): void;
 }
 
 /**
@@ -55,6 +56,7 @@ interface BridgeDesktopOptions {
  * 需要独立窗口或浏览器内核的服务尚未接入时，相应调用明确报错，不返回假数据。
  */
 export class BridgeDesktopApi {
+  releaseComputer?: (sessionId: string) => void;
   private readonly disposers: Array<() => Promise<void> | void> = [];
 
   private constructor(private readonly handlers: ReadonlyMap<string, DesktopHandler>, readonly personal: DesktopPersonalService) {}
@@ -142,8 +144,9 @@ export class BridgeDesktopApi {
     }, async () => { await agents.refreshMcpRuntimes(); });
     const mcp = new DesktopMcpService(configStore, projects, agents, globalThis.fetch);
     const handlers = new Map<string, DesktopHandler>();
+    const host = createBridgeShell(options.port, handlers, options.systemDark);
     registerDesktopIpc({
-      host: createBridgeShell(options.port, handlers, options.systemDark),
+      host,
       remoteAccess, personal, personalOverview, remoteHosts, appearance, threadBriefs, state, projects, agents, settings, activity, terminals, staticPreview,
       applicationImports: imports,
       preview: new DesktopPreviewService(projects, terminals, staticPreview),
@@ -165,7 +168,15 @@ export class BridgeDesktopApi {
     });
     const api = new BridgeDesktopApi(handlers, personal);
     if (options.browser) {
-      api.disposers.push(async () => agents.detachBrowserAutomation(), async () => options.browser?.dispose());
+      const { attachNativeServices } = await import("./nativeServices.js");
+      const services = await attachNativeServices({
+        ipc: host.ipc, event: browserEvent,
+        appshot: event => emit("appshotsEvent", event),
+        navigate: target => emit("computerNavigate", target),
+        show: async visible => { await options.port.request(visible ? "window.show" : "window.hide", {}); }
+      }, options.browser, projects, configStore, () => settings.assertRuntimeReady());
+      api.releaseComputer = services.release;
+      api.disposers.push(async () => agents.detachBrowserAutomation(), services.close, async () => options.browser?.dispose());
     }
     api.disposers.push(
       async () => { await remoteAccess.shutdown(); }, () => { remoteHosts.dispose(); }, async () => { await imports.close(); },
@@ -177,6 +188,7 @@ export class BridgeDesktopApi {
 
   async invoke(method: DesktopMethod, args: readonly unknown[]): Promise<unknown> {
     const handler = this.handlers.get(desktopIpc[method]);
+    if (!handler && /^desktop:(computer|appshots):/u.test(desktopIpc[method])) throw new Error("桌面控制和应用截图需要共享模式，请使用 pnpm mygo:shared 启动。");
     if (!handler) throw new Error(`桌面接口 ${method} 不可调用。`);
     return await handler(browserEvent, ...args);
   }

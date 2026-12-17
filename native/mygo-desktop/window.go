@@ -52,6 +52,15 @@ func (d *desktop) windowRequest(action string, body json.RawMessage, done func(r
 			result, err := showDialog(action, parent, options)
 			d.queue.Post(func() { done(result, err) })
 		}()
+	case "window.hide":
+		if d.window != nil && !d.window.IsDestroyed() {
+			d.captureHidden = true
+			d.window.Hide()
+		}
+		done(nil, nil)
+	case "window.show":
+		d.show()
+		done(nil, nil)
 	case "shell.external":
 		done(nil, mygo.Shell.OpenExternal(target.URL))
 	case "shell.path":

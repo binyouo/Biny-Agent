@@ -1,3 +1,4 @@
+import type { NativeServicePort } from "./nativeServicePort.js";
 import { ipcMain, powerSaveBlocker, shell, systemPreferences, type BrowserWindow } from "electron";
 import { z } from "zod";
 import { existsSync } from "node:fs";
@@ -51,7 +52,8 @@ function runOcr(imagePath: string, workerPath: string): Promise<string> {
   });
 }
 
-export async function createComputerUseService(browser: DesktopBrowserService, getWindow: () => BrowserWindow | undefined, assertWorkAllowed: () => Promise<void>, configStore: AgentConfigStore, createDriver = (onExit: () => void) => new NativeProcessDriver(onExit)) {
+export async function createComputerUseService(browser: DesktopBrowserService, getWindow: () => BrowserWindow | undefined, assertWorkAllowed: () => Promise<void>, configStore: AgentConfigStore, createDriver = (onExit: () => void) => new NativeProcessDriver(onExit), native?: NativeServicePort) {
+  const ipc = native?.ipc ?? ipcMain;
   const config = await configStore.load();
   const auditStore = new ComputerAuditStore(path.join(configStore.configPath ? path.dirname(configStore.configPath()) : globalAgentDir(), "computer-actions.sqlite"));
   let closed = false;
@@ -82,7 +84,9 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
     source.diagnostic = sources.get(id)?.diagnostic;
     sources.set(id, source);
   }
-  const returnToChat = (sessionId?: string, projectId?: string, revealBrowser?: boolean): void => { const window = getWindow(); if (!window || window.isDestroyed()) return; if (window.isMinimized()) window.restore(); window.show(); window.focus(); window.webContents.send(computerIpc.navigate, { sessionId, projectId, revealBrowser }); };
+  const returnToChat = (sessionId?: string, projectId?: string, revealBrowser?: boolean): void => {
+    if (native) { native.navigate({ sessionId, projectId, revealBrowser }); return; }
+    const window = getWindow(); if (!window || window.isDestroyed()) return; if (window.isMinimized()) window.restore(); window.show(); window.focus(); window.webContents.send(computerIpc.navigate, { sessionId, projectId, revealBrowser }); };
   const preview = new ComputerPreviewWindow(control => { void controlComputer(control).catch(() => undefined); }, () => controller.dismissPreview(), getWindow);
   const driver = createDriver(() => controller.crashed());
   async function readIdentity(pid: number, signal: AbortSignal) {
@@ -268,11 +272,12 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
   }
   const assertSender = (event: Electron.IpcMainInvokeEvent): void => {
     if (closed) throw new Error("Computer use service is closed");
+    if (native && event === native.event) return;
     const contents = getWindow()?.webContents;
     if (!contents || event.sender !== contents || event.senderFrame !== contents.mainFrame) throw new Error("Untrusted computer-use IPC sender");
   };
-  ipcMain.handle(computerIpc.status, event => { assertSender(event); return controller.status(); });
-  ipcMain.handle(computerIpc.enable, async event => {
+  ipc.handle(computerIpc.status, event => { assertSender(event); return controller.status(); });
+  ipc.handle(computerIpc.enable, async event => {
     assertSender(event);
     const epoch = ++controlEpoch;
     await assertWorkAllowed();
@@ -281,8 +286,8 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
     if (!closed && epoch === controlEpoch) await controller.enable();
     return controller.status();
   });
-  ipcMain.handle(computerIpc.control, async (event, value: unknown) => { assertSender(event); return await controlComputer(z.enum(["pause", "resume", "takeover", "stop"]).parse(value)); });
-  ipcMain.handle(computerIpc.preview, async (event, value: unknown) => {
+  ipc.handle(computerIpc.control, async (event, value: unknown) => { assertSender(event); return await controlComputer(z.enum(["pause", "resume", "takeover", "stop"]).parse(value)); });
+  ipc.handle(computerIpc.preview, async (event, value: unknown) => {
     assertSender(event); const enabled = z.boolean().parse(value);
     if (!enabled) nativeSourceEpoch++;
     await updateConfig(configStore, undefined, current => ({ ...current, computer: { ...current.computer, previewEnabled: enabled } }));
@@ -293,7 +298,7 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
     if (!enabled) { for (const id of preview.itemIds()) preview.remove(id); sources.clear(); }
     return controller.status();
   });
-  ipcMain.handle(computerIpc.logging, async (event, value: unknown) => { assertSender(event); const enabled = z.boolean().parse(value); await updateConfig(configStore, undefined, current => ({ ...current, computer: { ...current.computer, actionLogging: enabled } })); assertSender(event); controller.setLogging(enabled); return controller.status(); });
+  ipc.handle(computerIpc.logging, async (event, value: unknown) => { assertSender(event); const enabled = z.boolean().parse(value); await updateConfig(configStore, undefined, current => ({ ...current, computer: { ...current.computer, actionLogging: enabled } })); assertSender(event); controller.setLogging(enabled); return controller.status(); });
   async function changeApproval(update?: () => Promise<void>): Promise<void> {
     clearNativeSources();
     const previousCleanup = controller.authorizationChanged();
@@ -311,18 +316,18 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
     intentWrites.add(write);
     try { await write; } finally { intentWrites.delete(write); }
   }
-  ipcMain.handle(computerIpc.strict, async (event, value: unknown) => {
+  ipc.handle(computerIpc.strict, async (event, value: unknown) => {
     assertSender(event); const enabled = z.boolean().parse(value);
     await changeApproval(() => approvals.setStrict(enabled));
     return await diagnostics();
   });
-  for (const operation of ["approve", "revoke"] as const) ipcMain.handle(computerIpc[operation], async (event, value: unknown) => {
+  for (const operation of ["approve", "revoke"] as const) ipc.handle(computerIpc[operation], async (event, value: unknown) => {
     assertSender(event); const bundle = z.string().min(1).max(256).parse(value);
     await changeApproval(() => approvals[operation](bundle));
     return await diagnostics();
   });
-  ipcMain.handle(computerIpc.diagnostics, async event => { assertSender(event); return await diagnostics(); });
-  ipcMain.handle(computerIpc.accessibility, async event => {
+  ipc.handle(computerIpc.diagnostics, async event => { assertSender(event); return await diagnostics(); });
+  ipc.handle(computerIpc.accessibility, async event => {
     assertSender(event);
     if (process.platform !== "darwin") throw new Error("Accessibility setup is available on macOS only");
     await driver.grantAccessibility().catch(() => undefined);
@@ -351,7 +356,7 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
     }
     return result;
   });
-  ipcMain.handle(computerIpc.test, async event => {
+  ipc.handle(computerIpc.test, async event => {
     assertSender(event); await assertWorkAllowed();
     assertSender(event);
     if (!setupTest) {
@@ -433,7 +438,7 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
     guideOverlays.clear();
     cleanup.push(driver.dispose(), ...[...probes].map(probe => probe.dispose()), ...intentWrites);
     const results = await Promise.allSettled(cleanup);
-    for (const channel of Object.values(computerIpc)) ipcMain.removeHandler(channel);
+    for (const channel of Object.values(computerIpc)) ipc.removeHandler(channel);
     auditStore.close();
     const failures = results.filter(result => result.status === "rejected").map(result => result.reason);
     if (failures.length === 1) throw failures[0];

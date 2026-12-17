@@ -1,0 +1,86 @@
+package settings
+
+import (
+	"errors"
+	"testing"
+
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
+	"github.com/egoist/mygo/ui"
+)
+
+func TestComputerControlsAreExplicit(t *testing.T) {
+	r := newRig(t, 960, 730)
+	r.c.hooks.Shared = true
+	r.backend.set("computerStatus", doc{"state": "ready", "preview": true})
+	r.backend.set("computerControl", doc{"state": "paused", "preview": true})
+	r.backend.set("computerDiagnostics", doc{"strictApproval": true, "permissions": doc{"accessibility": "granted", "screenRecording": "denied"}, "approvals": []doc{{"bundleId": "test.demo", "appName": "Demo"}}})
+	r.open("Computer Use")
+	if len(r.backend.named("computerDiagnostics")) != 0 || len(r.backend.named("computerTest")) != 0 {
+		t.Fatal("页面加载不应启动权限检查")
+	}
+	r.click("暂停控制")
+	if args := r.last("computerControl"); len(args) != 1 || args[0] != "pause" {
+		t.Fatal(args)
+	}
+	r.click("恢复控制")
+	if args := r.last("computerControl"); args[0] != "resume" {
+		t.Fatal(args)
+	}
+	r.backend.set("computerPreview", errors.New("fixture rejected"))
+	r.click("实时预览")
+	r.click("实时预览")
+	if args := r.last("computerPreview"); args[0] != false || len(r.backend.named("computerPreview")) != 2 {
+		t.Fatal("失败不应改变预览状态", args)
+	}
+	r.click("检查权限")
+	r.click("允许 Demo")
+	if args := r.last("computerApprove"); args[0] != "test.demo" {
+		t.Fatal(args)
+	}
+}
+func TestAppshotTargetPatch(t *testing.T) {
+	r := newRig(t, 880, 680)
+	r.c.hooks.Shared = true
+	r.backend.set("appshotsState", doc{"settings": doc{"target": "current", "hotkey": "double-cmd"}, "active": true})
+	r.backend.set("appshotsSettings", doc{"settings": doc{"target": "new", "hotkey": "double-cmd"}, "active": true})
+	r.open("Appshots")
+	if len(r.backend.named("appshotsPrewarm")) != 0 || len(r.backend.named("appshotsCapture")) != 0 {
+		t.Fatal("打开设置不应主动截图或开监听")
+	}
+	r.click("新对话")
+	patch := r.last("appshotsSettings")[0].(map[string]any)
+	if len(patch) != 1 || patch["target"] != "new" {
+		t.Fatal(patch)
+	}
+}
+func TestNativeSettingsBounds(t *testing.T) {
+	for _, tab := range []string{"Computer Use", "Appshots"} {
+		for _, dark := range []bool{false, true} {
+			for _, size := range []float32{10, 13, 32} {
+				t.Run(tab, func(t *testing.T) {
+					r := newRig(t, 800, 600)
+					r.SetDark(dark)
+					kit.FontSize.Set(size)
+					t.Cleanup(func() { kit.FontSize.Set(13) })
+					r.c.hooks.Shared = true
+					r.backend.set("computerStatus", doc{"state": "ready"})
+					r.backend.set("appshotsState", doc{"settings": doc{"target": "current"}})
+					r.open(tab)
+					labels := []string{"暂停控制", "接管控制", "停止控制"}
+					if tab == "Appshots" {
+						labels = []string{"立即截图", "预热与重试"}
+					}
+					var prev ui.Rect
+					for _, label := range labels {
+						a, ok := r.control(label, clickRoles...)
+						b := a.Bounds
+						if !ok || b.W < 20 || b.H < 15 || b.X < 0 || b.Y < 0 || b.X+b.W > 800 || b.Y+b.H > 600 || prev.X+prev.W > b.X+1 && prev.Y+prev.H > b.Y+1 {
+							t.Fatalf("不可操作或重叠 %v %v size=%v dark=%v", prev, b, size, dark)
+						}
+						prev = b
+					}
+				})
+			}
+		}
+	}
+}

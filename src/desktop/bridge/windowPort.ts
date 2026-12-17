@@ -3,7 +3,7 @@ import type { MessageBoxReturnValue, OpenDialogReturnValue, SaveDialogReturnValu
 import type { DesktopShell } from "../electron/main/desktopShell.js";
 
 /** 需要窗口参与的动作。适配器只发出请求，由原生界面执行并回复。 */
-type WindowRequest = "dialog.open" | "dialog.save" | "dialog.message" | "shell.external" | "shell.path" | "shell.reveal" | "accessibility.prompt" | "theme";
+type WindowRequest = "dialog.open" | "dialog.save" | "dialog.message" | "shell.external" | "shell.path" | "shell.reveal" | "accessibility.prompt" | "window.show" | "window.hide" | "theme";
 
 interface Waiter {
   resolve(value: unknown): void;

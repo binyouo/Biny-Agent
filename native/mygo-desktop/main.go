@@ -25,12 +25,13 @@ import (
 const appName = "Biny MyGo Beta"
 
 type desktop struct {
-	store      *app.Store
-	supervisor *bridge.Supervisor
-	queue      *mainqueue.Queue
-	window     *mygo.Window
-	quitting   bool
-	confirming bool
+	store         *app.Store
+	supervisor    *bridge.Supervisor
+	queue         *mainqueue.Queue
+	window        *mygo.Window
+	quitting      bool
+	confirming    bool
+	captureHidden bool
 }
 
 func main() {
@@ -56,7 +57,14 @@ func main() {
 	backend := desk.Backend(failedBackend{layoutErr})
 	if layoutErr == nil {
 		d.supervisor = bridge.NewSupervisor(bridge.Command{Node: layout.Node, Entry: layout.Entry, Env: layout.Environment(os.Environ()), Log: logFile},
-			func(phase bridge.Phase, err error) { d.queue.Post(func() { d.store.OnPhase(phase, err) }) },
+			func(phase bridge.Phase, err error) {
+				d.queue.Post(func() {
+					if d.captureHidden && (phase == bridge.Restarting || phase == bridge.Failed) {
+						d.show()
+					}
+					d.store.OnPhase(phase, err)
+				})
+			},
 			func(event json.RawMessage) { d.queue.Post(func() { d.store.OnEvent(event) }) })
 		backend = d.supervisor
 	}
@@ -90,6 +98,7 @@ func (d *desktop) dispatch(run func()) {
 }
 
 func (d *desktop) show() {
+	d.captureHidden = false
 	if d.window != nil && !d.window.IsDestroyed() {
 		d.window.Show()
 		d.window.Focus()

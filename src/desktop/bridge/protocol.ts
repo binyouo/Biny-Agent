@@ -2,7 +2,7 @@ import { z } from "zod";
 import { agentCapabilitySelectionSchema } from "../../agent/capabilitySelection.js";
 import { userInputResponseSchema } from "../../runtime/userInput.js";
 import { chatPersonalizationSchema } from "../electron/main/settingsSaveInputSchema.js";
-import { desktopIpc } from "../protocol.js";
+import { bridgeDesktopIpc as desktopIpc } from "./nativeIpc.js";
 
 /** 两端必须一致；不一致时界面提示重新安装，不猜测字段含义。 */
 export const bridgeProtocolVersion = 2;

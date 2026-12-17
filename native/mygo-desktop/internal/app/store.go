@@ -176,6 +176,7 @@ func NewStore(backend desk.Backend, prefs *desk.Prefs, platform Platform, post f
 	s.branches = newBranches(s)
 	s.suggest.list = ui.NewSignalFunc[[]string](nil, slices.Equal)
 	s.client.On("appearanceChanged", s.useAppearance)
+	s.listenNativeServices()
 	return s
 }
 

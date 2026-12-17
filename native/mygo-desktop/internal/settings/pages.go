@@ -44,6 +44,8 @@ func init() {
 		"导入":               (*Center).importsPage,
 		"远程访问":             (*Center).remotePage,
 		"Computer History": (*Center).activityPage,
+		"Appshots":         (*Center).appshotsPage,
+		"Computer Use":     (*Center).computerPage,
 	}
 	for i := range pages {
 		pages[i].view = views[pages[i].tab]

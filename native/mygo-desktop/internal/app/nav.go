@@ -6,7 +6,8 @@ import (
 
 // navigation 是进行中的一次切换。内容到齐前继续显示原来的会话，侧栏先高亮目标。
 type navigation struct {
-	target desk.SessionRef
+	target    desk.SessionRef
+	afterOpen func()
 	// workspace 在切换项目时与会话一起到达。
 	workspace     *desk.Workspace
 	needWorkspace bool
@@ -98,6 +99,9 @@ func (s *Store) arrive(going *navigation) {
 	}
 	for _, frame := range going.frames {
 		s.applyTimeline(frame)
+	}
+	if going.afterOpen != nil {
+		going.afterOpen()
 	}
 }
 

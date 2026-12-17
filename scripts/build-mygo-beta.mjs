@@ -134,6 +134,12 @@ function buildRuntime() {
   run(process.execPath, [path.join(root, "node_modules/typescript/bin/tsc"), "-p", "config/tsconfig.bridge.json"]);
   run(process.execPath, ["scripts/copy-bundled-skills.mjs", "out/mygo/runtime/dist/bundled-skills"]);
   run(process.execPath, ["scripts/prepare-rtk.mjs"]);
+  run(process.execPath, ["scripts/build-activity-sidecar.mjs"]);
+  // NativeProcessDriver 在 dist/computer 下解析 ../../out/native，保留独立签名的辅助应用。
+  for (const name of ["computer-use.app", "activity-ocr"]) {
+    cpSync(path.join(root, "out/native", name), path.join(runtime, "out/native", name), { recursive: true });
+  }
+  run("codesign", ["--verify", "--deep", "--strict", path.join(runtime, "out/native/computer-use.app")]);
   const rtk = path.join(root, "out/rtk", process.arch);
   if (existsSync(rtk)) cpSync(rtk, path.join(runtime, "out/rtk", process.arch), { recursive: true });
   const { name, version, type, license } = manifest(root);

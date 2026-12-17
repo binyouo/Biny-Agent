@@ -48,6 +48,12 @@ test("共享模式互斥、浏览器环境持久化和 MCP 服务管理", {
       assert.equal((await other.exited).code, 73);
     } finally { await other.close(); }
     assert.equal((await active.desktop("remoteAccessStatus")).state, "disabled");
+    assert.equal((await active.desktop("computerStatus")).preview, defaultConfig.computer.previewEnabled);
+    assert.deepEqual((await active.desktop("appshotsState")).settings, defaultConfig.appshots);
+    await assert.rejects(active.desktop("computerControl", "invalid"));
+    await assert.rejects(active.desktop("appshotsSettings", { target: "invalid" }));
+    assert.equal((await active.desktop("appshotsSettings", { target: "new" })).settings.target, "new");
+    assert.equal(workers().length, 0);
     const directory = path.join(root, "project");
     mkdirSync(directory);
     const { project } = await active.openProject(directory);
@@ -59,6 +65,7 @@ test("共享模式互斥、浏览器环境持久化和 MCP 服务管理", {
     await active.call("hello", { protocol: 2 });
     const restored = await active.call("bootstrap");
     assert.equal(restored.activeProjectId, project.id);
+    assert.equal((await active.desktop("appshotsState")).settings.target, "new");
     const skills = await active.desktop("skillCatalog", project.id);
     const skill = skills.skills.find((entry: { name: string }) => entry.name === "browser");
     assert.ok(skill);

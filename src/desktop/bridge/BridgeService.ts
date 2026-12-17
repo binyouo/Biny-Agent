@@ -125,8 +125,8 @@ export class BridgeService {
       desktopRoot: environment.desktopRoot, userDataRoot, browser, version: (createRequire(import.meta.url)("../../../package.json") as { version: string }).version, configStore, state, projects, agents, settings, port: window,
       systemDark: () => appearance.dark,
       emit: (method, payload) => {
-        // 终端输出必须逐条送达；其余只是“有变化”或最新快照，积压时合并。
-        if (method === "terminalEvent") outbox.send({ type: "desktop", method, payload });
+        // 终端输出、截图和导航事件必须逐条送达；其余只是“有变化”或最新快照，积压时合并。
+        if (method === "terminalEvent" || method === "appshotsEvent" || method === "computerNavigate") outbox.send({ type: "desktop", method, payload });
         else outbox.publish(`desktop:${method}`, () => ({ type: "desktop", method, payload }));
       }
     });
@@ -318,6 +318,7 @@ export class BridgeService {
     if (this.closed) return;
     const event = update.event;
     const sessionId = event?.sessionId ?? metaSessionId ?? update.snapshot.info.sessionId;
+    if (event?.type === "run.completed" && sessionId) this.desktop.releaseComputer?.(sessionId);
     const key = viewKey(projectId, sessionId);
     const before = this.snapshots.get(key);
     this.snapshots.set(key, update.snapshot);
