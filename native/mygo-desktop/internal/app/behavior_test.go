@@ -70,7 +70,7 @@ func TestSendShowsOneMessageWhenEventArrivesBeforeReceipt(t *testing.T) {
 	r := started(t)
 	r.open("s1", 1)
 	r.state("s1", func(*SessionState) {})
-	r.backend.hold["send"] = true
+	r.backend.holdOp("send")
 	r.typeMessage("只发一次")
 	r.Key(0, ui.KeyEnter)
 	r.Key(0, ui.KeyEnter)
@@ -96,7 +96,8 @@ func TestLostReceiptIsVerifiedInsteadOfResent(t *testing.T) {
 	r := started(t)
 	r.open("s1", 1)
 	r.state("s1", func(*SessionState) {})
-	r.backend.hold["send"], r.backend.hold["send.verify"] = true, true
+	r.backend.holdOp("send")
+	r.backend.holdOp("send.verify")
 	r.typeMessage("回执会丢")
 	r.Key(0, ui.KeyEnter)
 	r.settle()
@@ -137,14 +138,14 @@ func TestLostReceiptIsVerifiedInsteadOfResent(t *testing.T) {
 
 func TestRejectedSendRestoresDraftAndAttachments(t *testing.T) {
 	r := started(t)
-	r.backend.results["attachment.add"] = Attachment{Name: "a.txt", Path: "/data/a.txt", MimeType: "text/plain", Size: 12}
+	r.backend.set("attachment.add", Attachment{Name: "a.txt", Path: "/data/a.txt", MimeType: "text/plain", Size: 12})
 	r.open("s1", 1)
 	r.state("s1", func(*SessionState) {})
 	r.click("添加附件")
 	if got := len(r.store.currentComposer().files.Peek()); got != 1 {
 		t.Fatalf("重复附件应只保留一份，实际 %d", got)
 	}
-	r.backend.hold["send"] = true
+	r.backend.holdOp("send")
 	r.typeMessage("带附件")
 	r.Key(0, ui.KeyEnter)
 	r.settle()
@@ -161,7 +162,7 @@ func TestAttachmentsFromDropAndPaste(t *testing.T) {
 	r := started(t)
 	r.open("s1", 1)
 	r.state("s1", func(*SessionState) {})
-	r.backend.hold["attachment.add"] = true
+	r.backend.holdOp("attachment.add")
 	field, _ := r.AccessNamed("任务输入")
 	over := ui.Point{X: field.Bounds.X + 20, Y: field.Bounds.Y + 10}
 	r.DragFiles(over)
@@ -224,7 +225,8 @@ func TestSwitchingSessionsKeepsDraftsAndLateResultsApart(t *testing.T) {
 	if r.input() != "" {
 		t.Fatalf("草稿串到了另一个会话：%q", r.input())
 	}
-	r.backend.hold["send"], r.backend.hold["attachment.add"] = true, true
+	r.backend.holdOp("send")
+	r.backend.holdOp("attachment.add")
 	r.click("添加附件")
 	r.open("s1", 3, userRow("m1", "会话一的历史"))
 	r.answer("attachment.add", 0, Attachment{Name: "a.txt", Path: "/data/a.txt"}, nil)
@@ -257,7 +259,7 @@ func TestSwitchingSessionsKeepsDraftsAndLateResultsApart(t *testing.T) {
 func TestNewSessionFollowsReceiptOnlyWhileStillVisible(t *testing.T) {
 	r := started(t)
 	r.click("新建任务")
-	r.backend.hold["send"] = true
+	r.backend.holdOp("send")
 	r.typeMessage("第一条")
 	r.Key(0, ui.KeyEnter)
 	r.settle()
@@ -332,7 +334,7 @@ func TestRunningSessionQueuesSteersAndStopsCurrentRun(t *testing.T) {
 	if len(sends) != 2 || sends[0].Params["delivery"] != "queue" || sends[1].Params["delivery"] != "steer" || sends[1].Params["expectedRunId"] != "run-1" {
 		t.Fatalf("排队或插话参数不正确：%v %v", sends[0].Params, sends[1].Params)
 	}
-	r.backend.hold["run.stop"] = true
+	r.backend.holdOp("run.stop")
 	r.click("暂停生成")
 	r.store.Stop()
 	r.settle()
@@ -391,7 +393,7 @@ func TestApprovalSubmitsOnceAndSurvivesSwitching(t *testing.T) {
 	if field, ok := r.AccessByRole(ui.RoleTextField, "拒绝理由"); !ok || field.Value != "先别写" {
 		t.Fatal("切换会话后丢失了拒绝理由")
 	}
-	r.backend.hold["permission.resolve"] = true
+	r.backend.holdOp("permission.resolve")
 	r.click("提交拒绝理由")
 	r.store.Resolve(*permissionRow(false).Permission, "once")
 	r.settle()
@@ -434,7 +436,7 @@ func TestQuestionAnswersSkipsAndRetries(t *testing.T) {
 	}
 	r.Type("保持简单")
 	r.settle()
-	r.backend.hold["question.answer"] = true
+	r.backend.holdOp("question.answer")
 	r.click("提交回答")
 	r.store.Answer(*question, true)
 	r.settle()
@@ -777,7 +779,9 @@ func TestLateResultsAfterCloseAreDropped(t *testing.T) {
 	before := runtime.NumGoroutine()
 	for range 20 {
 		r := started(t)
-		r.backend.hold["item.detail"], r.backend.hold["session.open"], r.backend.hold["send"] = true, true, true
+		r.backend.holdOp("item.detail")
+		r.backend.holdOp("session.open")
+		r.backend.holdOp("send")
 		for round := range 10 {
 			r.store.OpenSession(desk.SessionRef{ProjectID: "p1", SessionID: fmt.Sprintf("s%d", round%2+1)})
 			r.store.OpenSettings("")

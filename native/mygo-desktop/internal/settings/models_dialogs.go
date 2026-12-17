@@ -62,7 +62,7 @@ func (p *providers) createDialog() {
 					})
 				})
 				labeled("API Key（可选）", nil, func() {
-					secretField("API Key（可选）", key, fixed("留空，稍后在面板中填写"), busy.Get, func(field *ui.TextInputElement) { field.OnSubmit(submit) })
+					secretField("API Key（可选）", key, fixed("留空，稍后在面板中填写"), busy.Get, func(field *ui.TextInputElement) { field.OnSubmit(submit) }, nil)
 				})
 				labeled("API 格式", nil, func() {
 					choose("API 格式", func() []option {

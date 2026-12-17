@@ -337,22 +337,41 @@ func labeled(label string, extra, control func()) {
 	})
 }
 
-// secretField 是密钥输入框，眼睛按钮只显示正在输入的内容，不会读取已保存的密钥。
-func secretField(label string, text *ui.Signal[string], placeholder func() string, disabled func() bool, setup func(*ui.TextInputElement)) {
+// secretField 是密钥输入框；reveal 不为空时，首次显示会读取已保存的密钥。
+func secretField(label string, text *ui.Signal[string], placeholder func() string, disabled func() bool, setup func(*ui.TextInputElement), reveal func(done func(string, error))) {
 	shown := ui.NewSignal(false)
+	loading := ui.NewSignal(false)
 	ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(6)).Children(func() {
 		field := ui.TextInputBase(text).Placeholder(placeholder).Password(func() bool { return !shown.Get() })
 		if setup != nil {
 			setup(field)
 		}
-		field.Label(label).FocusRing(false).Disabled(disabled).Style(fieldBase, fieldFont, kit.Grow, st.PlaceholderColor(kit.Tertiary), st.Focused(fieldRing))
+		field.Label(label).FocusRing(false).Disabled(func() bool { return disabled() || loading.Get() }).Style(fieldBase, fieldFont, kit.Grow, st.PlaceholderColor(kit.Tertiary), st.Focused(fieldRing))
 		name := func() string {
 			if shown.Get() {
 				return "隐藏密钥"
 			}
 			return "显示密钥"
 		}
-		ui.ButtonBase().Label(name).Tooltip(name).FocusRing(false).Disabled(disabled).OnClick(func() { shown.Set(!shown.Peek()) }).Style(
+		ui.ButtonBase().Label(name).Tooltip(name).FocusRing(false).Disabled(func() bool { return disabled() || loading.Get() }).OnClick(func() {
+			if shown.Peek() {
+				shown.Set(false)
+				return
+			}
+			if reveal == nil || text.Peek() != "" {
+				shown.Set(true)
+				return
+			}
+			loading.Set(true)
+			reveal(func(value string, err error) {
+				loading.Set(false)
+				if err != nil {
+					return
+				}
+				text.Set(value)
+				shown.Set(true)
+			})
+		}).Style(
 			st.Size(28), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center), st.Radius(999), st.TextColor(kit.Secondary), st.Hover(st.Background(kit.Hover), st.TextColor(kit.Text)), focusOutline, colors(fast),
 		).Children(func() {
 			kit.IconOf(func() string {
@@ -435,6 +454,13 @@ func (p *providers) connectedPanel(narrow func() bool) {
 						edit.leaveKey()
 					}
 				})
+			}, func(done func(string, error)) {
+				p.c.Client.Invoke(func(value string, err error) {
+					if err != nil {
+						p.c.Fail(err)
+					}
+					done(value, err)
+				}, "readModelApiKey", p.c.draft.project, edit.alias)
 			})
 			ui.Show(func() bool { return edit.keyState.Get() != "" }, func() {
 				states := map[string]struct {

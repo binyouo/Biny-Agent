@@ -33,21 +33,22 @@ type previewStart struct {
 }
 
 type projectPreview struct {
-	p         *Panels
-	project   string
-	available *ui.Signal[*previewAvailability]
-	checking  *ui.Signal[bool]
-	serverID  *ui.Signal[string]
-	staticURL *ui.Signal[string]
-	starting  *ui.Signal[bool]
-	busy      *ui.Signal[bool]
-	failure   *ui.Signal[string]
-	notice    *ui.Signal[string]
-	choosing  *ui.Signal[bool]
-	checked   bool
-	opened    map[string]bool
-	polling   bool
-	seq       int
+	p             *Panels
+	project       string
+	available     *ui.Signal[*previewAvailability]
+	checking      *ui.Signal[bool]
+	serverID      *ui.Signal[string]
+	staticURL     *ui.Signal[string]
+	starting      *ui.Signal[bool]
+	busy          *ui.Signal[bool]
+	failure       *ui.Signal[string]
+	notice        *ui.Signal[string]
+	choosing      *ui.Signal[bool]
+	selectedEntry *ui.Signal[string]
+	checked       bool
+	opened        map[string]bool
+	polling       bool
+	seq           int
 }
 
 func (b *browser) preview(project string) *projectPreview {
@@ -56,7 +57,7 @@ func (b *browser) preview(project string) *projectPreview {
 			p: b.p, project: project,
 			available: ui.NewSignal[*previewAvailability](nil), checking: ui.NewSignal(false),
 			serverID: ui.NewSignal(""), staticURL: ui.NewSignal(""), starting: ui.NewSignal(false), busy: ui.NewSignal(false),
-			failure: ui.NewSignal(""), notice: ui.NewSignal(""), choosing: ui.NewSignal(false), opened: map[string]bool{},
+			failure: ui.NewSignal(""), notice: ui.NewSignal(""), choosing: ui.NewSignal(false), selectedEntry: ui.NewSignal(""), opened: map[string]bool{},
 		}
 	}
 	return b.previews[project]
@@ -96,8 +97,16 @@ func (v *projectPreview) refreshAvailability() {
 			return
 		}
 		v.available.Set(&result)
-		if result.Kind != "static" || !containsString(result.Entries, result.Entry) {
+		if result.Kind != "static" {
 			v.choosing.Set(false)
+			v.selectedEntry.Set("")
+		} else {
+			if !containsString(result.Entries, result.Entry) {
+				v.choosing.Set(false)
+			}
+			if chosen := v.selectedEntry.Peek(); chosen != "" && !containsString(result.Entries, chosen) {
+				v.selectedEntry.Set("")
+			}
 		}
 	}, "projectPreviewAvailability", v.project)
 }
@@ -185,7 +194,11 @@ func (v *projectPreview) toggle(entry string) {
 	if !v.running() && !v.starting.Peek() && availability != nil && !availability.Available {
 		return
 	}
-	if entry == "" && !v.running() && !v.starting.Peek() && availability != nil && availability.Kind == "static" &&
+	chosen := entry
+	if chosen == "" {
+		chosen = v.selectedEntry.Peek()
+	}
+	if entry == "" && chosen == "" && !v.running() && !v.starting.Peek() && availability != nil && availability.Kind == "static" &&
 		!containsString(availability.Entries, "index.html") && len(availability.Entries) > 1 {
 		v.choosing.Set(true)
 		return
@@ -195,7 +208,13 @@ func (v *projectPreview) toggle(entry string) {
 		v.stop()
 		return
 	}
-	v.start(entry)
+	if chosen == "" && availability != nil && availability.Kind == "static" {
+		chosen = availability.Entry
+	}
+	if chosen != "" {
+		v.selectedEntry.Set(chosen)
+	}
+	v.start(chosen)
 }
 
 func (v *projectPreview) start(entry string) {

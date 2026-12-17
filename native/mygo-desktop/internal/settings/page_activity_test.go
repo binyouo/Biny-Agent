@@ -11,6 +11,7 @@ func TestComputerHistoryPage(t *testing.T) {
 	runtime := activityRuntime{State: "running", CollectorAvailable: true, Sessions: 3, StorageBytes: 1234567, CurrentApplication: "Xcode", CurrentSessionID: "s1"}
 	r.backend.set("activitySnapshot", func([]any) any { return runtime })
 	r.backend.set("activityPermissions", activityPermissions{Platform: "darwin", ScreenRecording: "denied", Accessibility: false, OpenSettingsCapable: true})
+	r.backend.set("activityApplications", []activityApplication{{BundleID: "com.apple.keychainaccess", Name: "Keychain Access", Path: "/System/Applications/Utilities/Keychain Access.app"}, {BundleID: "com.example.secret", Name: "Secret App", Path: "/Applications/Secret.app"}})
 	revision := "v1"
 	r.backend.set("activityUpdateSettings", func(args []any) any {
 		patch := args[0].(map[string]any)
@@ -47,8 +48,9 @@ func TestComputerHistoryPage(t *testing.T) {
 	if args := r.last("openSystemSettings"); len(args) != 1 || args[0] != "screen-recording" {
 		t.Fatal(args)
 	}
-	r.enter("添加排除的应用", "com.example.secret")
 	r.click("添加应用")
+	r.want("Secret App")
+	r.click("不记录 Secret App（com.example.secret）")
 	apps := activityStringList(fields(r.last("activityUpdateSettings")[0]), "sensitiveApplications")
 	if len(apps) != 7 || apps[len(apps)-1] != "com.example.secret" {
 		t.Fatalf("排除列表 %v", apps)
@@ -56,6 +58,11 @@ func TestComputerHistoryPage(t *testing.T) {
 	r.enter("最大存储（MB）", "20480")
 	r.press(ui.KeyEnter)
 	if args := r.last("activityUpdateSettings"); num(args[0], "maxStorageMb") != 20480 {
+		t.Fatal(args)
+	}
+	r.enter("画面轮询（毫秒）", "0")
+	r.press(ui.KeyEnter)
+	if args := r.last("activityUpdateSettings"); num(args[0], "visualPollMs") != 0 {
 		t.Fatal(args)
 	}
 	r.enter("OCR 语言", "en-US, zh-Hans")

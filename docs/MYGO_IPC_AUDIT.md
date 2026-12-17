@@ -2,7 +2,7 @@
 
 由 `node scripts/audit-mygo-parity.mjs` 生成。功能结论、验收范围和优先级见 [日常替代审计](MYGO_PARITY.md)。
 
-共 276 项，同名引用 181，未检出 69，专用协议 16，原生路径 10。
+共 276 项，同名引用 188，未检出 62，专用协议 16，原生路径 10。
 
 以 `src/desktop/protocol.ts` 中的 desktopIpc 为全集，含事件和窗口操作。按声明顺序逐项列出。证据路径相对于 `native/mygo-desktop/internal`，顶层 Go 文件除外。
 
@@ -79,7 +79,7 @@
 | `setPermissionMode` | `desktop:permission:mode` | 同名引用 | app/store.go |
 | `switchModel` | `desktop:model:switch` | 同名引用 | app/chatprefs.go |
 | `testModelConfiguration` | `desktop:model:test-configuration` | 同名引用 | settings/models_login.go |
-| `readModelApiKey` | `desktop:model:read-api-key` | 未检出 | — |
+| `readModelApiKey` | `desktop:model:read-api-key` | 同名引用 | settings/page_models.go |
 | `fetchModelCatalog` | `desktop:model:fetch-catalog` | 同名引用 | settings/memory_embedding.go |
 | `startModelLogin` | `desktop:model:login:start` | 同名引用 | settings/providers.go |
 | `cancelModelLogin` | `desktop:model:login:cancel` | 同名引用 | settings/providers.go |
@@ -149,11 +149,11 @@
 | `projectPreviewStatus` | `desktop:project:preview:status` | 同名引用 | panels/preview.go |
 | `stopProjectPreview` | `desktop:project:preview:stop` | 同名引用 | panels/preview.go |
 | `cookieJarStatus` | `desktop:browser:cookies:status` | 未检出 | — |
-| `exportCookies` | `desktop:browser:cookies:export` | 未检出 | — |
-| `importCookies` | `desktop:browser:cookies:import` | 未检出 | — |
+| `exportCookies` | `desktop:browser:cookies:export` | 同名引用 | settings/page_search.go |
+| `importCookies` | `desktop:browser:cookies:import` | 同名引用 | settings/page_search.go |
 | `listBrowserProfiles` | `desktop:browser:profiles:list` | 未检出 | — |
 | `importBrowserProfile` | `desktop:browser:profiles:import` | 未检出 | — |
-| `clearCookies` | `desktop:browser:cookies:clear` | 未检出 | — |
+| `clearCookies` | `desktop:browser:cookies:clear` | 同名引用 | settings/page_search.go |
 | `personalizationOverview` | `desktop:personalization:overview` | 未检出 | — |
 | `saveChatPersonalization` | `desktop:personalization:save-chat` | 同名引用 | app/chatprefs.go |
 | `memoryOverview` | `desktop:memory:overview` | 未检出 | — |
@@ -188,7 +188,7 @@
 | `maskingClear` | `desktop:masking:clear` | 同名引用 | settings/page_privacy.go |
 | `activityPermissions` | `desktop:activity:permissions` | 同名引用 | settings/page_activity.go |
 | `activitySettings` | `desktop:activity:settings` | 同名引用 | settings/draft.go |
-| `activityApplications` | `desktop:activity:applications` | 未检出 | — |
+| `activityApplications` | `desktop:activity:applications` | 同名引用 | settings/page_activity.go |
 | `activityUpdateSettings` | `desktop:activity:update-settings` | 同名引用 | settings/draft.go |
 | `activityRequestPermission` | `desktop:activity:request-permission` | 同名引用 | settings/page_activity.go |
 | `activitySearch` | `desktop:activity:search` | 同名引用 | settings/page_activity.go |
@@ -199,7 +199,7 @@
 | `threadBriefChanged` | `desktop:thread-brief:changed` | 未检出 | — |
 | `dailyMemoryNote` | `desktop:memory:daily-note` | 未检出 | — |
 | `activityClear` | `desktop:activity:clear` | 同名引用 | settings/page_activity.go |
-| `activityEvent` | `desktop:activity:event` | 未检出 | — |
+| `activityEvent` | `desktop:activity:event` | 同名引用 | settings/center.go |
 | `searchMemory` | `desktop:memory:search` | 同名引用 | settings/page_memory.go |
 | `addMemoryEntry` | `desktop:memory:add` | 同名引用 | settings/page_memory.go |
 | `updateMemoryEntry` | `desktop:memory:update` | 同名引用 | settings/page_memory.go |
@@ -223,7 +223,7 @@
 | `listWorkspaceDirectory` | `desktop:file:list-directory` | 同名引用 | panels/files.go |
 | `workspaceFileIndex` | `desktop:file:index` | 同名引用 | app/search.go |
 | `readWorkspaceFile` | `desktop:file:read` | 同名引用 | panels/files.go |
-| `htmlPreviewUrl` | `desktop:file:html-preview-url` | 未检出 | — |
+| `htmlPreviewUrl` | `desktop:file:html-preview-url` | 同名引用 | panels/files.go |
 | `getWorkspaceMediaUrl` | `desktop:file:media-url` | 未检出 | — |
 | `readInlineImage` | `desktop:file:read-image` | 同名引用 | app/view.go |
 | `openWorkspaceFile` | `desktop:file:open` | 同名引用 | app/attachments.go |

@@ -256,7 +256,7 @@ func (p *completion) search() {
 					answer = findings{key: key, err: err.Error()}
 				}
 				p.found.Set(answer)
-			}, "referenceSearch", p.projectID, found.Query, optional(found.Kind), time.Now().Location().String(), map[string]any{"sessionId": optional(p.sessionID)})
+			}, "referenceSearch", p.projectID, found.Query, optional(found.Kind), localTimeZone(), map[string]any{"sessionId": optional(p.sessionID)})
 		})
 	})
 }

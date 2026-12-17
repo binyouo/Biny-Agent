@@ -74,3 +74,59 @@ func TestBrowserSettings(t *testing.T) {
 		t.Fatal(args)
 	}
 }
+
+func TestPluginGlobalCapabilities(t *testing.T) {
+	r := newRig(t, 1440, 900)
+	var scopes []string
+	r.c.hooks.CapabilitiesChanged = func(_, project string) { scopes = append(scopes, project) }
+	r.backend.set("pluginCatalog", doc{"plugins": []any{
+		doc{"name": "globalp", "pluginId": "g", "scope": "global", "managed": true, "enabled": true},
+		doc{"name": "projp", "pluginId": "p", "scope": "project", "managed": true, "enabled": true},
+	}})
+	r.open("插件")
+	r.click("启用 globalp")
+	if len(scopes) == 0 || scopes[len(scopes)-1] != "" {
+		t.Fatalf("全局插件应刷新全部项目能力：%v", scopes)
+	}
+	r.click("启用 projp")
+	if len(scopes) == 0 || scopes[len(scopes)-1] != "p1" {
+		t.Fatalf("项目插件应只刷新当前项目：%v", scopes)
+	}
+}
+
+func TestMCPArguments(t *testing.T) {
+	if got := parseMcpArguments("npx -y pkg"); len(got) != 3 || got[0] != "npx" || got[1] != "-y" || got[2] != "pkg" {
+		t.Fatalf("单行参数 %v", got)
+	}
+	if got := parseMcpArguments("first arg\n\n  second arg  \r\n"); len(got) != 2 || got[0] != "first arg" || got[1] != "second arg" {
+		t.Fatalf("多行参数 %v", got)
+	}
+	if got := parseMcpArguments("   \n  "); len(got) != 0 {
+		t.Fatalf("空参数 %v", got)
+	}
+}
+
+func TestBrowserRelayActions(t *testing.T) {
+	r := newRig(t, 1440, 920)
+	r.c.hooks.Shared = true
+	r.backend.set("browserEnvironments", []doc{})
+	r.backend.set("browserRelayStatus", doc{"running": true, "connected": false, "browsers": []any{}})
+	r.backend.set("browserRelayInstall", doc{"extensionPath": "/tmp/biny-extension"})
+	r.backend.set("browserRelaySetup", doc{"extensionPath": "/tmp/biny-extension"})
+	r.open("浏览器")
+	r.click("打开扩展目录")
+	r.want("/tmp/biny-extension", "扩展目录已打开")
+	r.click("重新配对")
+	r.clickIn("重新生成配对地址？", "确认并复制新地址")
+	if args := r.last("browserRelaySetup"); len(args) != 1 || args[0] != true {
+		t.Fatal(args)
+	}
+	r.want("新配对地址已复制")
+	r.click("断开连接")
+	if len(r.backend.named("browserRelayDisconnect")) != 0 {
+		t.Fatal("未确认时不应断开")
+	}
+	r.clickIn("撤销全部连接？", "确认撤销")
+	r.last("browserRelayDisconnect")
+	r.want("连接已撤销")
+}

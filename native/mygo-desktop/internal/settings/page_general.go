@@ -453,7 +453,7 @@ func (d *draft) restrictions() string {
 }
 
 func (c *Center) systemPermissions() {
-	app, helper := ui.NewSignalFunc[doc](nil, nil), ui.NewSignalFunc[doc](nil, nil)
+	app := ui.NewSignalFunc[doc](nil, nil)
 	work := c.task()
 	permissions := func(value doc) { app.Set(value) }
 	grant := func(pane string) func() {
@@ -484,7 +484,7 @@ func (c *Center) systemPermissions() {
 	}
 	section("系统权限", func() {
 		rows(func() {
-			row("屏幕录制与辅助功能", "普通聊天无需授权。检查时会启动 Biny Computer Use，修改权限后请手动刷新。", func() {
+			row("屏幕录制与辅助功能", "普通聊天无需授权。修改权限后请手动刷新；Computer Use 组件的权限尚未接入 MyGo。", func() {
 				button(func() string {
 					if app.Get() != nil {
 						return "刷新权限"
@@ -492,36 +492,14 @@ func (c *Center) systemPermissions() {
 					return "检查权限"
 				}, secondary, func() {
 					app.Set(nil)
-					helper.Set(nil)
 					work.run("check", func(value doc) {
 						permissions(value)
-						work.run("helper", func(result doc) {
-							if !yes(result, "runtimeReady") {
-								work.err.Set("无法读取 Biny Computer Use 的权限，请在 Computer Use 设置中检查组件。")
-								return
-							}
-							helper.Set(fields(result, "permissions"))
-						}, computerDiagnostics)
 					}, "activityPermissions")
 				}).Disabled(work.busy)
 			})
 			ui.Show(func() bool { return app.Get() != nil }, func() {
 				item("屏幕录制", "用于活动记录截图和远程查看屏幕。", func() bool { return str(app.Get(), "screenRecording") == "granted" }, "授权", grant("screen-recording"))
 				item("辅助功能", "用于快速对话读取窗口文字和活动记录统计输入。", func() bool { return yes(app.Get(), "accessibility") }, "授权", grant("accessibility"))
-			})
-			ui.Show(func() bool { return helper.Get() != nil }, func() {
-				item("Biny Computer Use · 辅助功能", "用于操作应用和监听 Appshots 快捷键。", func() bool { return str(helper.Get(), "accessibility") == "granted" }, "授权", func() {
-					work.run("helper", func(result doc) {
-						if yes(result, "runtimeReady") {
-							helper.Set(fields(result, "permissions"))
-						} else {
-							work.err.Set("无法确认辅助功能权限，请刷新后重试。")
-						}
-					}, computerAccessibility)
-				})
-				item("Biny Computer Use · 屏幕录制", "用于桌面操作和 Appshots 截图。", func() bool { return str(helper.Get(), "screenRecording") == "granted" }, "打开设置", func() {
-					work.run[json.RawMessage]("settings", nil, "openSystemSettings", "screen-recording")
-				})
 			})
 			ui.Show(func() bool { return work.err.Get() != "" }, func() {
 				line(func() { ui.Text(work.err.Get).Role(ui.RoleAlert).Selectable().Style(kit.Grow, st.TextColor(kit.Red)) })

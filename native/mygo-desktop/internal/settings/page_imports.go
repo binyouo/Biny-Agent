@@ -106,9 +106,40 @@ func (c *Center) importsPage() {
 			} else {
 				target.Set(defaultTarget(""))
 			}
+			targetID := target.Peek()
+			workspaceRoot := workspace
+			if workspaceRoot == "" {
+				for _, project := range c.hooks.projects() {
+					if project.ID == targetID {
+						workspaceRoot = project.Path
+						break
+					}
+				}
+			}
+			chosen := savedIDs
+			hasSaved := savedIDs != nil
+			if !hasSaved && workspaceRoot != "" {
+				for _, selection := range snapshot.get().Sync.Selections {
+					if selection.Source != source || selection.WorkspaceRoot != workspaceRoot {
+						continue
+					}
+					found := false
+					for _, item := range preview.Items {
+						if slices.Contains(selection.ItemIDs, item.ID) {
+							found = true
+							break
+						}
+					}
+					if found {
+						chosen = selection.ItemIDs
+						hasSaved = true
+						break
+					}
+				}
+			}
 			var ids []string
 			for _, item := range preview.Items {
-				if len(savedIDs) == 0 || slices.Contains(savedIDs, item.ID) {
+				if !hasSaved || slices.Contains(chosen, item.ID) {
 					ids = append(ids, item.ID)
 				}
 			}
@@ -118,7 +149,7 @@ func (c *Center) importsPage() {
 	}
 	run := func() {
 		preview := dialog.Peek()
-		if preview == nil || target.Peek() == "" || selected.PeekLen() == 0 || work.busy() {
+		if preview == nil || target.Peek() == "" || work.busy() || (!selectionOnly.Peek() && selected.PeekLen() == 0) {
 			return
 		}
 		ids := selected.PeekKeys()
@@ -362,7 +393,7 @@ func (c *Center) importsPage() {
 					}
 					return "导入所选内容"
 				}, primary, run).Disabled(func() bool {
-					return work.busy() || target.Get() == "" || selected.Len() == 0
+					return work.busy() || target.Get() == "" || (!selectionOnly.Get() && selected.Len() == 0)
 				}).Busy(work.busy)
 			})
 		})

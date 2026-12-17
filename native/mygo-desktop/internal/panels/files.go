@@ -1,6 +1,7 @@
 package panels
 
 import (
+	"encoding/base64"
 	"fmt"
 	"path"
 	"strings"
@@ -23,6 +24,7 @@ type preview struct {
 	Binary, Truncated bool
 	loading           bool
 	failure           string
+	Image             ui.ImageSource `json:"-"`
 }
 type files struct {
 	p                        *Panels
@@ -89,12 +91,63 @@ func (f *files) preview(name string, refresh bool) {
 		}
 		if err != nil {
 			result.failure = err.Error()
+			if result.Path == "" {
+				result.Path = name
+			}
+			f.selected.Set(&result)
+			return
 		}
 		if result.Path == "" {
 			result.Path = name
 		}
+		if imagePath(name) {
+			f.p.shell.Client.Invoke(func(source string, imageErr error) {
+				if f.selected.Peek() != request || f.p.scope.Peek().files != f {
+					return
+				}
+				if imageErr != nil {
+					result.failure = imageErr.Error()
+				} else if image := decodeDataImage(source); image != nil {
+					result.Image = image
+					result.Binary = false
+				} else if result.failure == "" {
+					result.failure = "无法显示这张图片，可以使用上方按钮在系统应用中打开。"
+				}
+				f.selected.Set(&result)
+			}, "readInlineImage", f.project, name, false)
+			return
+		}
 		f.selected.Set(&result)
 	}, "readWorkspaceFile", f.project, name)
+}
+
+func imagePath(name string) bool {
+	switch strings.ToLower(path.Ext(name)) {
+	case ".avif", ".bmp", ".gif", ".ico", ".jpeg", ".jpg", ".png", ".svg", ".webp":
+		return true
+	}
+	return false
+}
+
+func decodeDataImage(url string) ui.ImageSource {
+	head, body, found := strings.Cut(url, ";base64,")
+	if !found || !strings.HasPrefix(head, "data:image/") {
+		return nil
+	}
+	data, err := base64.StdEncoding.DecodeString(body)
+	if err != nil {
+		return nil
+	}
+	if strings.HasPrefix(head, "data:image/svg") {
+		if svg, err := ui.ParseSVG(data); err == nil {
+			return svg
+		}
+		return nil
+	}
+	if bitmap, err := ui.DecodeBitmap(data); err == nil {
+		return bitmap
+	}
+	return nil
 }
 func (f *files) toggle(name string) {
 	if f.expanded.PeekHas(name) {
@@ -270,12 +323,29 @@ func (f *files) tree() {
 		})
 	}).Label("工作区文件").RowHeight(28).RowStyle(st.Of(st.Width(st.Fill), st.Padding(0, 4), st.Align(st.Center))).Style(rest, st.Padding(5, 0))
 }
+func (f *files) runHTML(name string) {
+	f.p.shell.Client.Invoke(func(url string, err error) {
+		if err != nil {
+			f.p.shell.Fail(err)
+			return
+		}
+		if url != "" {
+			f.p.OpenBrowser(url)
+		}
+	}, "htmlPreviewUrl", f.project, name)
+}
+
 func (f *files) document(file *preview) {
 	closeFile := func() { f.selected.Set(nil); f.hideTree.Set(false) }
 	refresh := func() { f.preview(file.Path, true) }
+	ext := strings.ToLower(path.Ext(file.Path))
+	html := ext == ".html" || ext == ".htm"
 	toolbar(func() {
 		ui.Show(f.narrow, func() { toolButton("arrow-left", 24, 14, "返回文件列表", closeFile) })
 		ui.Text(file.Path).Tooltip(file.Path).TruncateStart().Style(kit.Grow, st.SingleLine(true))
+		if html && !file.loading && file.failure == "" {
+			toolButton("play", 24, 14, "运行页面", func() { f.runHTML(file.Path) })
+		}
 		if !file.loading && file.failure == "" {
 			toolButton("external", 24, 14, "使用系统应用打开", func() { f.p.shell.Client.Run(f.p.shell.Fail, "openWorkspaceFile", f.project, file.Path) })
 		}
@@ -295,12 +365,15 @@ func (f *files) document(file *preview) {
 		progress("正在读取文件…")
 	case file.failure != "":
 		errorBox(file.failure, "重试读取", refresh)
+	case file.Image != nil:
+		ui.Box().Style(rest, st.Align(st.Center), st.Justify(st.Center), st.Padding(12), st.Background(kit.Soft)).Children(func() {
+			ui.Image(func() ui.ImageSource { return file.Image }).Style(st.Width(st.Fill), st.Height(st.Fill), st.MinHeight(0))
+		})
 	case file.Binary:
 		emptyState("file", "二进制文件", "可以使用上方按钮在系统应用中打开。", nil)
 	case file.Content == "":
 		emptyState("file", "空文件", "", nil)
 	default:
-		ext := strings.ToLower(path.Ext(file.Path))
 		md := ext == ".md" || ext == ".markdown"
 		source := ui.NewSignal(!md)
 		toolbar(func() {

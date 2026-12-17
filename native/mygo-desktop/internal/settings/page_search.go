@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"encoding/json"
 	"strconv"
 	"strings"
 	"time"
@@ -50,6 +51,64 @@ func (c *Center) webSearchPage() {
 		rows(func() {
 			switchRow("可视化 Agent 浏览", "控制 Agent 浏览偏好。共享模式下，Agent 使用独立的浏览器窗口。", func() bool { return yes(d.get("webSearch", "visibleBrowsing")) }, func(on bool) { d.set(on, "webSearch", "visibleBrowsing") }, d.locked)
 		})
+	})
+	work := c.task()
+	notice := ui.NewSignal("")
+	running := func() bool { return c.hooks.running() }
+	disabled := func() bool { return work.busy() || running() }
+	openBrowser := func(url, purpose, message string) {
+		work.run("open", func(_ json.RawMessage) {
+			if message != "" {
+				notice.Set(message)
+			}
+		}, "openBrowser", url, purpose)
+	}
+	ui.Show(func() bool { return running() }, func() {
+		note("当前任务运行中，登录和 Cookie 操作将在任务结束后可用。")
+	})
+	section("Google 搜索设置", func() {
+		extensionToolbar(func() {
+			button("打开 Google 设置", secondary, func() { openBrowser("https://www.google.com/preferences", "google", "") }).Disabled(disabled)
+		})
+	})
+	sectionAbout("小红书设置", "登录小红书以使用账户的搜索结果。", func() {
+		extensionToolbar(func() {
+			button("打开小红书设置", secondary, func() { openBrowser("https://www.xiaohongshu.com/", "xiaohongshu", "") }).Disabled(disabled)
+		})
+		rows(func() {
+			row("Cookie 管理", "通过剪贴板导入或导出 Cookie，共享登录状态。", func() {
+				ui.Row().Style(st.Align(st.Center), st.Gap(6)).Children(func() {
+					button("导出 Cookie", secondary, func() {
+						work.run("export", func(_ json.RawMessage) { notice.Set("小红书 Cookie 已复制到剪贴板") }, "exportCookies")
+					}).Disabled(disabled)
+					button("导入 Cookie", secondary, func() {
+						work.run("import", func(_ json.RawMessage) { notice.Set("已从剪贴板导入小红书 Cookie") }, "importCookies")
+					}).Disabled(disabled)
+					button("清除 Cookie", secondary, func() {
+						work.run("clear", func(_ json.RawMessage) { notice.Set("已清除小红书 Cookie") }, "clearCookies")
+					}).Disabled(disabled)
+				})
+			})
+		})
+	})
+	url := ui.NewSignal("https://")
+	openURL := func() {
+		target := strings.TrimSpace(url.Peek())
+		if target == "" || disabled() {
+			return
+		}
+		openBrowser(target, "webfetch", "")
+	}
+	sectionAbout("网站登录", "登录后，网页抓取可使用该网站的登录状态。", func() {
+		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
+			field := input("网站地址", "https://", url)
+			field.OnSubmit(openURL).Style(kit.Grow)
+			button("打开浏览器", secondary, openURL).Disabled(func() bool { return disabled() || strings.TrimSpace(url.Get()) == "" })
+		})
+	})
+	alert(func() string { return work.err.Get() })
+	ui.Show(func() bool { return notice.Get() != "" }, func() {
+		ui.Text(notice).Role(ui.RoleStatus).Style(caption, st.TextColor(kit.Green))
 	})
 }
 

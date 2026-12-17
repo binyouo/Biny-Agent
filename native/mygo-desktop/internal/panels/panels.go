@@ -395,6 +395,11 @@ func (p *Panels) mount() {
 	size := c.Size()
 	p.window = ui.NewSignal(ui.Untrack(size.Get).Width)
 	ui.Watch(func() float32 { return size.Get().Width }, func(w, _ float32) { p.window.Set(w) })
+	ui.Watch(c.WindowActive().Get, func(active, _ bool) {
+		if active && p.isActive(Commit) {
+			p.scope.Peek().commit.refresh()
+		}
+	})
 	// 展开时先让宽度过渡起步，再激活面板，避免首次读取挤进动画首帧；收起时立即停用。
 	var waiting func()
 	follow := func(open bool) {
@@ -431,7 +436,9 @@ func (p *Panels) shortcuts() {
 	}
 	bind(ui.Ctrl, ui.KeyBackquote, p.ToggleTerminal)
 	bind(ui.Cmd|ui.Alt, ui.KeyB, func() { p.Toggle(Browser) })
+	bind(ui.Cmd, ui.KeyT, func() { p.Toggle(Browser) })
 	bind(ui.Cmd|ui.Shift, ui.KeyD, func() { p.Toggle(Changes) })
+	bind(ui.Cmd|ui.Shift, ui.KeyG, func() { p.Toggle(Commit) })
 	bind(ui.Cmd, ui.KeyP, func() { p.Toggle(Files) })
 	bind(ui.Cmd|ui.Alt, ui.KeyS, func() { p.Toggle(Tools) })
 }

@@ -2,6 +2,7 @@ package settings
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -47,6 +48,12 @@ type activityPermissions struct {
 	OpenSettingsCapable bool   `json:"openSettingsCapable"`
 }
 
+type activityApplication struct {
+	BundleID string `json:"bundleId"`
+	Name     string `json:"name"`
+	Path     string `json:"path"`
+}
+
 type activitySearchResult struct {
 	ID           string `json:"id"`
 	SessionID    string `json:"sessionId"`
@@ -70,34 +77,39 @@ type activityReport struct {
 
 type activityPage struct {
 	*Center
-	draft       *draft
-	runtime     *remote[activityRuntime]
-	permissions *remote[activityPermissions]
-	work        *task
-	clear       *task
-	newApp      *ui.Signal[string]
-	query       *ui.Signal[string]
-	results     *ui.Signal[[]activitySearchResult]
-	report      *ui.Signal[string]
+	draft        *draft
+	runtime      *remote[activityRuntime]
+	permissions  *remote[activityPermissions]
+	applications *remote[[]activityApplication]
+	work         *task
+	clear        *task
+	picker       *ui.Signal[bool]
+	appQuery     *ui.Signal[string]
+	query        *ui.Signal[string]
+	results      *ui.Signal[[]activitySearchResult]
+	report       *ui.Signal[string]
 }
 
 func (c *Center) activityPage() {
 	a := &activityPage{
 		Center: c, draft: c.draft,
-		runtime:     newRemote[activityRuntime](c, "activitySnapshot", func() []any { return []any{true} }),
-		permissions: newRemote[activityPermissions](c, "activityPermissions", nil),
-		work:        c.task(), clear: c.task(),
-		newApp: ui.NewSignal(""), query: ui.NewSignal(""),
+		runtime:      newRemote[activityRuntime](c, "activitySnapshot", func() []any { return []any{false} }),
+		permissions:  newRemote[activityPermissions](c, "activityPermissions", nil),
+		applications: newRemote[[]activityApplication](c, "activityApplications", nil),
+		work:         c.task(), clear: c.task(),
+		picker: ui.NewSignal(false), appQuery: ui.NewSignal(""), query: ui.NewSignal(""),
 		results: ui.NewSignalFunc[[]activitySearchResult](nil, nil), report: ui.NewSignal(""),
 	}
 	ui.Current().After(0, func() {
 		a.runtime.load()
 		a.permissions.load()
+		a.applications.load()
 	})
-	poll(fixed(2*time.Second), func(done func()) {
+	poll(fixed(5*time.Second), func(done func()) {
 		a.runtime.load()
 		done()
 	})
+	ui.Watch(c.activityVersion.Get, func(_, _ int) { a.runtime.load() })
 	a.view()
 }
 
@@ -170,6 +182,7 @@ func (a *activityPage) view() {
 		a.storage()
 		a.ocrSection()
 		a.captureSection()
+		a.recentSessions()
 		a.searchSection()
 	})
 }
@@ -225,7 +238,7 @@ func (a *activityPage) overview() {
 					a.ask(question{title: "清除全部 Computer History 数据？", text: "会删除本机采集的会话、截图、OCR 与事件记录，此操作无法撤销。", action: "清除", yes: func() {
 						a.clear.run("clear", func(next activityRuntime) { a.runtime.use(next) }, "activityClear")
 					}})
-				}).Disabled(func() bool { return a.clear.busy() })
+				}).Disabled(func() bool { return a.clear.busy() || runtime.Sessions == 0 })
 			})
 			alert(func() string {
 				if message := a.work.err.Get(); message != "" {
@@ -300,17 +313,31 @@ func (a *activityPage) requestPermission(pane string) {
 }
 
 func (a *activityPage) sensitiveApps() {
-	sectionAbout("不记录的应用", "这些应用的截图与窗口文本不会被采集。", func() {
+	sectionAbout("不记录的应用", "这些应用在前台时，暂停记录其活动和截图。移除后恢复记录，不影响已有历史。", func() {
 		ui.Dynamic(func() {
 			apps := activityStringList(a.draft.activity(), "sensitiveApplications")
+			catalog := a.applications.get()
+			names := map[string]activityApplication{}
+			for _, app := range catalog {
+				names[app.BundleID] = app
+			}
 			if len(apps) == 0 {
 				note("尚未排除任何应用。")
 			} else {
 				rows(func() {
 					for _, bundle := range apps {
 						bundle := bundle
-						row(bundle, "", func() {
-							button("移除", quiet, func() {
+						label := bundle
+						detail := "未找到此应用，排除设置仍保留"
+						if app, ok := names[bundle]; ok {
+							label = app.Name
+							detail = app.Path
+							if detail == "" {
+								detail = app.BundleID
+							}
+						}
+						row(label, detail, func() {
+							button("恢复记录 "+label, quiet, func() {
 								next := slices.DeleteFunc(slices.Clone(apps), func(item string) bool { return item == bundle })
 								a.update(doc{"sensitiveApplications": next}, nil)
 							}).Disabled(func() bool { return a.work.busy() })
@@ -318,38 +345,113 @@ func (a *activityPage) sensitiveApps() {
 					}
 				})
 			}
+			ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
+				button("添加应用", secondary, func() {
+					a.appQuery.Set("")
+					a.work.err.Set("")
+					a.picker.Set(true)
+				}).Disabled(func() bool { return a.work.busy() || len(apps) >= 256 })
+				button("刷新列表", secondary, a.applications.load).Disabled(func() bool { return a.applications.loading.Get() || a.work.busy() })
+			})
+			ui.Show(func() bool { return len(apps) >= 256 }, func() {
+				note("最多排除 256 个应用，请先移除已有条目。")
+			})
+			failure(a.applications.err.Get, a.applications.load)
+			alert(func() string { return a.work.err.Get() })
 		})
-		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
-			input("添加排除的应用", "应用 Bundle ID，例如 com.example.app", a.newApp).Style(kit.Grow)
-			button("添加应用", secondary, func() {
-				value := strings.TrimSpace(a.newApp.Peek())
-				if value == "" {
-					return
+	})
+	ui.DynamicOn(a.picker.Get, func(open bool) {
+		if !open {
+			return
+		}
+		a.appPicker()
+	})
+}
+
+func (a *activityPage) appPicker() {
+	closePicker := func() {
+		if !a.work.busy() {
+			a.picker.Set(false)
+		}
+	}
+	a.layer(detail{label: "添加不记录的应用", width: 520, busy: a.work.busy, close: closePicker}, func() {
+		detailHeader("添加不记录的应用", "", closePicker)
+		detailBody(func() {
+			input("搜索应用", "搜索应用名称", a.appQuery).Style(st.Width(st.Fill))
+			ui.Dynamic(func() {
+				catalog := a.applications.get()
+				excluded := activityStringList(a.draft.activity(), "sensitiveApplications")
+				query := strings.ToLower(strings.TrimSpace(a.appQuery.Get()))
+				choices := make([]activityApplication, 0, len(catalog))
+				for _, app := range catalog {
+					if query == "" || strings.Contains(strings.ToLower(app.Name+"\n"+app.BundleID), query) {
+						choices = append(choices, app)
+					}
 				}
-				apps := activityStringList(a.draft.activity(), "sensitiveApplications")
-				if slices.Contains(apps, value) {
-					a.newApp.Set("")
-					return
+				ui.Show(func() bool { return a.applications.loading.Get() }, func() { note("正在加载应用列表…") })
+				failure(a.applications.err.Get, a.applications.load)
+				alert(func() string { return a.work.err.Get() })
+				if len(choices) == 0 && !a.applications.loading.Get() && a.applications.err.Get() == "" {
+					if query != "" {
+						note("没有匹配的应用。")
+					} else {
+						note("未找到可添加的应用，请刷新列表。")
+					}
 				}
-				apps = append(apps, value)
-				a.update(doc{"sensitiveApplications": apps}, func() { a.newApp.Set("") })
-			}).Disabled(func() bool { return a.work.busy() || strings.TrimSpace(a.newApp.Get()) == "" })
+				rows(func() {
+					for _, app := range choices {
+						app := app
+						selected := slices.Contains(excluded, app.BundleID)
+						detail := app.Path
+						if detail == "" {
+							detail = app.BundleID
+						}
+						row(app.Name, detail, func() {
+							button(func() string {
+								if selected {
+									return "已添加"
+								}
+								return "添加"
+							}, secondary, func() {
+								if selected || len(excluded) >= 256 {
+									return
+								}
+								next := append(slices.Clone(excluded), app.BundleID)
+								a.update(doc{"sensitiveApplications": next}, func() { a.picker.Set(false) })
+							}).Label("不记录 " + app.Name + "（" + app.BundleID + "）").Disabled(func() bool {
+								return a.work.busy() || selected || len(excluded) >= 256
+							})
+						})
+					}
+				})
+			})
+		})
+		detailFooter(func() {
+			button("关闭", quiet, closePicker).Disabled(a.work.busy)
 		})
 	})
 }
 
-func (a *activityPage) numberField(label, key string, low, high, step float64) *ui.TextInputElement {
+func (a *activityPage) numberField(label, key string, low, high, step float64, disabled func() bool) *ui.TextInputElement {
 	pending := ui.NewSignal(0.0)
+	dirty := ui.NewSignal(false)
 	field, _ := numberText(label, "", func() (float64, bool) {
 		return num(a.draft.activity(), key), true
 	}, func(value float64, ok bool) {
 		if ok {
 			pending.Set(value)
+			dirty.Set(true)
+		} else {
+			dirty.Set(false)
 		}
 	}, low, high, step)
 	commit := func() {
-		value := pending.Peek()
-		if value == 0 || value == num(a.draft.activity(), key) {
+		if !dirty.Peek() {
+			return
+		}
+		dirty.Set(false)
+		value := math.Trunc(min(max(pending.Peek(), low), high))
+		if value == num(a.draft.activity(), key) {
 			return
 		}
 		a.update(doc{key: value}, nil)
@@ -360,14 +462,18 @@ func (a *activityPage) numberField(label, key string, low, high, step float64) *
 			commit()
 		}
 	}).Style(fieldBase, st.Width(140))
+	if disabled != nil {
+		field.Disabled(disabled)
+	}
 	return field
 }
 
 func (a *activityPage) storage() {
+	disabled := func() bool { return a.work.busy() || !yes(a.draft.activity(), "enabled") }
 	section("存储配额", func() {
 		rows(func() {
 			row("最大存储（MB）", "只限制截图 JPEG；10240 = 10 GB。事件和脱敏摘要不受容量上限影响。", func() {
-				a.numberField("最大存储（MB）", "maxStorageMb", 100, 200000, 100)
+				a.numberField("最大存储（MB）", "maxStorageMb", 100, 200000, 100, disabled)
 			})
 			row("输出目录", "全局目录，不写入当前项目。", func() {
 				ui.Text(func() string { return str(a.draft.activity(), "outputDirectory") }).Selectable().Style(fieldBase, st.Width(260), st.SingleLine(true), st.TextColor(kit.Secondary))
@@ -377,6 +483,7 @@ func (a *activityPage) storage() {
 }
 
 func (a *activityPage) ocrSection() {
+	disabled := func() bool { return a.work.busy() || !yes(a.draft.activity(), "enabled") }
 	languages := ui.NewSignal("")
 	ui.Watch(func() string {
 		return strings.Join(activityStringList(a.draft.activity(), "ocrLanguages"), ", ")
@@ -416,27 +523,111 @@ func (a *activityPage) ocrSection() {
 				field.Style(st.Width(260))
 			})
 			row("每 N 张快照 OCR 一次", "", func() {
-				a.numberField("每 N 张快照 OCR 一次", "ocrEveryNFrames", 1, 20, 1)
+				a.numberField("每 N 张快照 OCR 一次", "ocrEveryNFrames", 1, 20, 1, disabled)
 			})
 		})
 	})
 }
 
 func (a *activityPage) captureSection() {
+	disabled := func() bool { return a.work.busy() || !yes(a.draft.activity(), "enabled") }
 	section("采集参数", func() {
 		rows(func() {
-			row("截屏防抖（毫秒）", "", func() { a.numberField("截屏防抖（毫秒）", "captureDebounceMs", 0, 30000, 100) })
-			row("心跳间隔（毫秒）", "", func() { a.numberField("心跳间隔（毫秒）", "heartbeatMs", 0, 300000, 1000) })
-			row("空闲超时（毫秒）", "", func() { a.numberField("空闲超时（毫秒）", "idleTimeoutMs", 0, 600000, 1000) })
-			row("输入暂停（毫秒）", "", func() { a.numberField("输入暂停（毫秒）", "inputPauseMs", 0, 5000, 100) })
-			row("画面轮询（毫秒）", "0 表示关闭。", func() { a.numberField("画面轮询（毫秒）", "visualPollMs", 0, 30000, 1000) })
-			row("浏览器轮询（毫秒）", "0 表示关闭。", func() { a.numberField("浏览器轮询（毫秒）", "browserPollIntervalMs", 0, 600000, 1000) })
-			row("JPEG 质量", "", func() { a.numberField("JPEG 质量", "jpegQuality", 30, 95, 5) })
-			row("直方图变化阈值", "", func() { a.numberField("直方图变化阈值", "histogramChangeThreshold", 0, 1, 0.01) })
-			row("像素差异阈值", "", func() { a.numberField("像素差异阈值", "pixelDiffThreshold", 0, 1, 0.01) })
-			row("像素容差", "", func() { a.numberField("像素容差", "pixelTolerance", 0, 255, 1) })
+			row("截屏防抖（毫秒）", "范围：3000–30000", func() { a.numberField("截屏防抖（毫秒）", "captureDebounceMs", 3000, 30000, 100, disabled) })
+			row("心跳间隔（毫秒）", "画面不变时仍按此间隔保留时间锚点", func() { a.numberField("心跳间隔（毫秒）", "heartbeatMs", 60000, 300000, 1000, disabled) })
+			row("空闲超时（毫秒）", "无事件达到该时长后关闭当前会话", func() { a.numberField("空闲超时（毫秒）", "idleTimeoutMs", 10000, 600000, 5000, disabled) })
+			row("输入暂停（毫秒）", "无输入 N 毫秒后检查是否需要截图", func() { a.numberField("输入暂停（毫秒）", "inputPauseMs", 800, 5000, 100, disabled) })
+			row("画面轮询（毫秒）", "定期检查画面并触发截图；0 表示关闭。", func() { a.numberField("画面轮询（毫秒）", "visualPollMs", 0, 30000, 500, disabled) })
+			row("浏览器轮询（毫秒）", "0 表示关闭。", func() {
+				a.numberField("浏览器轮询（毫秒）", "browserPollIntervalMs", 0, 30000, 1000, disabled)
+			})
+			row("JPEG 质量", "30–95，越低文件越小", func() { a.numberField("JPEG 质量", "jpegQuality", 30, 95, 5, disabled) })
+			row("直方图变化阈值", "", func() { a.numberField("直方图变化阈值", "histogramChangeThreshold", 0, 1, 0.01, disabled) })
+			row("像素差异阈值", "", func() { a.numberField("像素差异阈值", "pixelDiffThreshold", 0, 1, 0.01, disabled) })
+			row("像素容差", "", func() { a.numberField("像素容差", "pixelTolerance", 0, 255, 1, disabled) })
 		})
 	})
+}
+
+func (a *activityPage) recentSessions() {
+	ui.Dynamic(func() {
+		activity := a.draft.activity()
+		runtime := a.runtime.get()
+		if !yes(activity, "enabled") || len(runtime.RecentSessions) == 0 {
+			return
+		}
+		sectionWith("最近会话", func() {
+			iconButton("refresh", "刷新最近会话", quiet, a.runtime.load).Disabled(a.runtime.loading.Get)
+		}, func() {
+			rows(func() {
+				for i, session := range runtime.RecentSessions {
+					if i >= 8 {
+						break
+					}
+					session := session
+					title := session.AnalysisTitle
+					if title == "" {
+						title = strings.Join(session.Applications, ", ")
+					}
+					if title == "" {
+						title = "会话"
+					}
+					meta := formatActivityRelative(session.StartedAt)
+					if session.EndedAt != "" {
+						meta += " · " + formatActivityDuration(session.StartedAt, session.EndedAt)
+					} else {
+						meta += " · 活跃"
+					}
+					meta += fmt.Sprintf(" · %d 张快照 · %d 个事件", session.SnapshotCount, session.EventCount)
+					ui.Column().Style(st.Width(st.Fill), st.Padding(10, 20), st.Gap(4)).Children(func() {
+						ui.Text(title).Style(kit.Font(13), st.FontWeight(st.Medium), st.SingleLine(true))
+						ui.Text(meta).Style(caption)
+						if session.AnalysisDescription != "" {
+							ui.Text(session.AnalysisDescription).Style(caption)
+						}
+					})
+				}
+			})
+		})
+	})
+}
+
+func formatActivityRelative(value string) string {
+	parsed, err := time.Parse(time.RFC3339, value)
+	if err != nil {
+		parsed, err = time.Parse(time.RFC3339Nano, value)
+	}
+	if err != nil {
+		return value
+	}
+	minutes := int(time.Since(parsed).Minutes() + 0.5)
+	switch {
+	case minutes < 1:
+		return "刚刚"
+	case minutes < 60:
+		return fmt.Sprintf("%d 分钟前", minutes)
+	case minutes < 60*24:
+		return fmt.Sprintf("%d 小时前", minutes/60)
+	default:
+		return fmt.Sprintf("%d 天前", minutes/(60*24))
+	}
+}
+
+func formatActivityDuration(start, end string) string {
+	started, err1 := time.Parse(time.RFC3339, start)
+	ended, err2 := time.Parse(time.RFC3339, end)
+	if err1 != nil || err2 != nil {
+		started, err1 = time.Parse(time.RFC3339Nano, start)
+		ended, err2 = time.Parse(time.RFC3339Nano, end)
+	}
+	if err1 != nil || err2 != nil {
+		return ""
+	}
+	minutes := int(ended.Sub(started).Minutes() + 0.5)
+	if minutes < 60 {
+		return fmt.Sprintf("%d 分钟", minutes)
+	}
+	return fmt.Sprintf("%d 小时 %d 分钟", minutes/60, minutes%60)
 }
 
 func (a *activityPage) searchSection() {

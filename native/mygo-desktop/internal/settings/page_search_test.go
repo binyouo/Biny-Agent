@@ -69,3 +69,30 @@ func TestAboutPage(t *testing.T) {
 		t.Fatalf("打开链接 %v", r.opened)
 	}
 }
+
+func TestWebSearchBrowserAndCookies(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.open("网络搜索")
+	r.click("打开 Google 设置")
+	if args := r.last("openBrowser"); len(args) != 2 || args[0] != "https://www.google.com/preferences" || args[1] != "google" {
+		t.Fatal(args)
+	}
+	r.click("打开小红书设置")
+	if args := r.last("openBrowser"); len(args) != 2 || args[0] != "https://www.xiaohongshu.com/" || args[1] != "xiaohongshu" {
+		t.Fatal(args)
+	}
+	r.click("导出 Cookie")
+	r.last("exportCookies")
+	r.want("小红书 Cookie 已复制到剪贴板")
+	r.click("导入 Cookie")
+	r.last("importCookies")
+	r.want("已从剪贴板导入小红书 Cookie")
+	r.click("清除 Cookie")
+	r.last("clearCookies")
+	r.want("已清除小红书 Cookie")
+	r.enter("网站地址", "https://example.com/login")
+	r.click("打开浏览器")
+	if args := r.last("openBrowser"); len(args) != 2 || args[0] != "https://example.com/login" || args[1] != "webfetch" {
+		t.Fatal(args)
+	}
+}

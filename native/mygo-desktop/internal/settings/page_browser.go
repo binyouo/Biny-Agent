@@ -3,7 +3,10 @@ package settings
 import (
 	"strings"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 )
 
 func (c *Center) browserPage() {
@@ -43,7 +46,12 @@ func (c *Center) browserPage() {
 		return
 	}
 	work := c.task()
-	alert(work.err.Get)
+	notice := ui.NewSignal("")
+	extensionPath := ui.NewSignal("")
+	alert(func() string { return work.err.Get() })
+	ui.Show(func() bool { return notice.Get() != "" }, func() {
+		ui.Text(notice).Role(ui.RoleStatus).Style(caption, st.TextColor(kit.Green))
+	})
 	section("Agent 浏览器", func() {
 		note("Agent 使用独立的浏览器窗口，与原版共用登录状态。项目浏览器的网站数据单独保存。")
 		extensionToolbar(func() {
@@ -79,17 +87,53 @@ func (c *Center) browserPage() {
 			})
 		})
 		note("在 Chrome 扩展管理中开启开发者模式，加载扩展目录，再将配对地址粘贴到扩展。请勿分享配对地址。")
+		ui.Show(func() bool { return extensionPath.Get() != "" }, func() {
+			ui.Column().Style(st.Gap(4)).Children(func() {
+				ui.Text("扩展目录").Style(faint)
+				ui.Text(extensionPath).Selectable().Style(caption, st.SingleLine(true), st.TextColor(kit.Secondary))
+			})
+		})
 		extensionToolbar(func() {
-			button("打开扩展目录", secondary, func() { work.run("install", refresh, "browserRelayInstall") }).Disabled(work.busy)
-			button("打开扩展管理", secondary, func() { work.run("chrome", refresh, "browserRelayOpenChrome") }).Disabled(work.busy)
+			button("打开扩展目录", secondary, func() {
+				work.run("install", func(result doc) {
+					if path := str(result, "extensionPath"); path != "" {
+						extensionPath.Set(path)
+					}
+					notice.Set("扩展目录已打开。在 Chrome 中开启开发者模式，选择「加载已解压的扩展程序」并加载此目录。")
+					refresh(result)
+				}, "browserRelayInstall")
+			}).Disabled(work.busy)
+			button("打开扩展管理", secondary, func() {
+				work.run("chrome", func(result any) {
+					notice.Set("Chrome 扩展管理已打开。加载扩展后，继续复制配对地址。")
+					refresh(result)
+				}, "browserRelayOpenChrome")
+			}).Disabled(work.busy)
 			pair := func(reset bool) {
-				work.run("pair", func(any) { status.load(); c.notify("浏览器", "配对地址已复制", false) }, "browserRelaySetup", reset)
+				work.run("pair", func(result doc) {
+					if path := str(result, "extensionPath"); path != "" {
+						extensionPath.Set(path)
+					}
+					status.load()
+					if reset {
+						notice.Set("新配对地址已复制，旧配对地址已失效。请在各 Chrome 配置的扩展设置中重新连接。")
+					} else {
+						notice.Set("配对地址已复制。在扩展设置中粘贴地址，选择「保存并连接」。")
+					}
+				}, "browserRelaySetup", reset)
 			}
 			button("复制配对地址", secondary, func() { pair(false) }).Disabled(work.busy)
 			button("重新配对", quiet, func() {
-				c.ask(question{title: "重新生成配对地址？", text: "原配对地址将失效。", action: "重新生成", yes: func() { pair(true) }})
+				c.ask(question{title: "重新生成配对地址？", text: "重新生成会断开全部 Chrome 配置，旧配对地址立即失效。继续并复制新地址？", action: "确认并复制新地址", yes: func() { pair(true) }})
 			}).Disabled(work.busy)
-			button("断开连接", quiet, func() { work.run("disconnect", refresh, "browserRelayDisconnect") }).Disabled(work.busy)
+			button("断开连接", quiet, func() {
+				c.ask(question{title: "撤销全部连接？", text: "撤销会断开全部 Chrome 配置，旧配对地址立即失效。确认撤销？", action: "确认撤销", yes: func() {
+					work.run("disconnect", func(result any) {
+						notice.Set("连接已撤销，旧配对地址已失效。")
+						refresh(result)
+					}, "browserRelayDisconnect")
+				}})
+			}).Disabled(work.busy)
 		})
 	})
 }

@@ -79,6 +79,19 @@ func (b *fakeBackend) Call(ctx context.Context, op string, in, out any) error {
 	return nil
 }
 
+// set、holdOp 用互斥锁更新测试配置，避免与后台请求读取映射并发。
+func (b *fakeBackend) set(op string, value any) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.results[op] = value
+}
+
+func (b *fakeBackend) holdOp(op string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.hold[op] = true
+}
+
 func (b *fakeBackend) Retry() { b.retries++ }
 
 func (b *fakeBackend) named(op string) []*call {
