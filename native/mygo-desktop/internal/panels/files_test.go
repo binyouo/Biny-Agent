@@ -43,7 +43,7 @@ func TestProjectTree(t *testing.T) {
 }
 func TestPreviewOrdering(t *testing.T) {
 	r := newRig(t, 1240, 820)
-	r.backend.hold["readWorkspaceFile"] = true
+	r.backend.holdOp("readWorkspaceFile")
 	r.panels.PreviewFile("x.txt")
 	r.run(400 * time.Millisecond)
 	first := r.count("readWorkspaceFile", 1)

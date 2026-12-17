@@ -9,7 +9,7 @@ import (
 
 func TestChangeRevisionAndFilter(t *testing.T) {
 	r := loadFixture(t).mount(t)
-	r.backend.hold["change.read"] = true
+	r.backend.holdOp("change.read")
 	update := func(status, revision string) {
 		r.state("s1", func(s *SessionState) {
 			s.Changes = []ChangedFile{{Path: "a.txt", Status: status, Operation: "update", Revision: revision, ChangeCount: 1}, {Path: "b.txt", Status: "completed", Operation: "delete", Revision: "d", ChangeCount: 1}}

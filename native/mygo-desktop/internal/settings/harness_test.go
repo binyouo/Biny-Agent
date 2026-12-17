@@ -91,6 +91,12 @@ func (b *fakeBackend) Call(ctx context.Context, op string, in, out any) error {
 
 func (b *fakeBackend) Retry() {}
 
+func (b *fakeBackend) holdOp(method string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.hold[method] = true
+}
+
 func (b *fakeBackend) named(method string) []*call {
 	b.mu.Lock()
 	defer b.mu.Unlock()

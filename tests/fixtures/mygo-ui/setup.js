@@ -1,3 +1,4 @@
+/* eslint-disable no-undef */
 import f from "fixture-input";
 
 const { project, session, model } = f;

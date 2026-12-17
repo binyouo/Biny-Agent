@@ -35,7 +35,7 @@ func (r *rig) emitTerminal(e terminalEvent) {
 
 func TestTerminalInitialListOwnsCreation(t *testing.T) {
 	r := newRig(t, 800, 600)
-	r.backend.hold["listTerminals"] = true
+	r.backend.holdOp("listTerminals")
 	r.open(Terminal)
 	pending := r.count("listTerminals", 1)
 	r.panels.Close()
@@ -56,7 +56,7 @@ func TestTerminalPreviewReplayAndRestart(t *testing.T) {
 	r := newRig(t, 800, 600)
 	defer r.panels.Dispose()
 	r.backend.results["listTerminals"] = []terminalSlot{{SlotID: "default", TerminalID: "one"}, {SlotID: "preview", TerminalID: "web"}}
-	r.backend.hold["createTerminal"] = true
+	r.backend.holdOp("createTerminal")
 	r.backend.results["startProjectPreview"] = terminalHandle{TerminalID: "web2", Kind: "script", Replay: "boot"}
 	r.panels.shells("p1").requested = "preview"
 	r.open(Terminal)
@@ -122,7 +122,7 @@ func TestTerminalToolbarMatrix(t *testing.T) {
 	defer kit.FontSize.Set(kit.FontSize.Peek())
 	for _, width := range []float32{800, 1440} {
 		r := newRig(t, width, 600)
-		r.backend.hold["listTerminals"] = true
+		r.backend.holdOp("listTerminals")
 		r.panels.SetWidth(300)
 		r.open(Terminal)
 		for _, dark := range []bool{false, true} {

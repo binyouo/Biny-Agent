@@ -59,7 +59,7 @@ func TestTokensStats(t *testing.T) {
 	}
 	r.want("压缩率 66.5%", "101.3K", "1,247 ms", "2026-11-04：-900 tokens，-61.6%", "(-66.7%)", "有 2 个会话或项目无法读取")
 	r.shot("tokens-data")
-	r.backend.hold["toolOptimizationDetail"] = true
+	r.backend.holdOp("toolOptimizationDetail")
 	r.click("git diff --stat HEAD~3")
 	r.want("正在读取调用…", "会话 s1 · t1")
 	r.reply("toolOptimizationDetail", doc{"events": []any{

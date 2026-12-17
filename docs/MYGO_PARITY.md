@@ -80,12 +80,12 @@ Apple M4 上对同一份 `BenchmarkTimelineAppend` 运行三次，每次 200 ms�
 
 ```sh
 node scripts/audit-mygo-parity.mjs --check
-pnpm mygo:build
+CC=/usr/bin/clang pnpm mygo:build
 codesign --verify --deep --strict 'out/mygo/Biny MyGo Beta.app'
 BINY_MYGO_TEST_RUNTIME="$PWD/out/mygo/Biny MyGo Beta.app/Contents/Resources/runtime" node scripts/run-tests.mjs mygo-bridge
 cd native/mygo-desktop
-go tool mygo vet .
-BINY_MYGO_TEST_PTY=1 go test -race -p 1 ./...
+CC=/usr/bin/clang go tool mygo vet .
+BINY_MYGO_TEST_PTY=1 CC=/usr/bin/clang go test -race -p 1 ./...
 go test ./internal/app -run '^$' -bench BenchmarkTimelineAppend -benchmem -benchtime=200ms -count=3
 ```
 

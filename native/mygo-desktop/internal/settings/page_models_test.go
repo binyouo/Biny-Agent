@@ -117,7 +117,7 @@ func TestProviderFormatAndTest(t *testing.T) {
 	if got := at(r.models(), "providerApiFormats", "mock"); got != "responses" {
 		t.Errorf("没有写入接口格式：%v", r.models())
 	}
-	r.backend.hold["testModelConfiguration"] = true
+	r.backend.holdOp("testModelConfiguration")
 	r.click("测试连接")
 	if input := r.last("testModelConfiguration")[1]; str(input, "alias") != "mock/mock-model" || str(input, "providerAlias") != "mock" || has(input, "apiKey") {
 		t.Errorf("测试参数不对：%v", input)

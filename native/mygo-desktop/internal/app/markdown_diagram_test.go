@@ -17,7 +17,7 @@ const diagramMarkdown = "```mermaid\n"+diagramFixture+"\n```"
 func TestChatDiagramStreamingAndRetry(t *testing.T) {
 	r:=newRig(t, 1000,700)
 	r.ready(sessionOne,sessionTwo)
-	r.backend.hold["render.diagram"]=true
+	r.backend.holdOp("render.diagram")
 	r.open("s1",1,RowData{Key:"a",Kind:"assistant",Text:"```mermaid\nflowchart LR\n A",Turn:"t"})
 	r.state("s1",func(*SessionState){})
 	r.Advance(time.Second)

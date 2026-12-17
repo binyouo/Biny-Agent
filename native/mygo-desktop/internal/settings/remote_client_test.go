@@ -47,7 +47,7 @@ func TestRemoteClientConnectionState(t *testing.T) {
 
 func TestPairingQRRejectsStaleResults(t *testing.T) {
 	r := newRig(t, 1100, 840)
-	r.backend.hold["remotePairingQRCode"] = true
+	r.backend.holdOp("remotePairingQRCode")
 	set := func(state, link string) {
 		r.backend.set("remoteAccessStatus", remoteAccessStatus{State: state, PairingURL: link})
 	}

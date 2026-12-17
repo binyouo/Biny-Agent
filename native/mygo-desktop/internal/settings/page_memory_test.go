@@ -123,7 +123,7 @@ func TestMemoryEmbedding(t *testing.T) {
 	if got := str(r.saved(), "memory", "embeddingModel", "model"); got != "all-MiniLM-L6-v2" {
 		t.Errorf("没有切换嵌入模型：%v", got)
 	}
-	r.backend.hold["downloadMemoryEmbeddingModel"] = true
+	r.backend.holdOp("downloadMemoryEmbeddingModel")
 	r.click("下载模型")
 	r.backend.set("memoryEmbeddingStatus", doc{"operation": doc{"kind": "download", "state": "running", "model": "all-MiniLM-L6-v2", "progress": doc{"progress": 0.42}}})
 	r.Advance(800 * time.Millisecond)
@@ -147,7 +147,7 @@ func TestMemorySleep(t *testing.T) {
 	r.backend.set("previewMemorySleep", doc{"available": true, "archiveProposed": []any{doc{}, doc{}}, "archivedToDelete": 3, "synthesisProposed": []any{doc{"content": "合成后的记忆"}}})
 	r.click("预览下一次周期")
 	r.want("拟归档 2 条 · 拟合成 1 条 · 将删除 3 条旧归档", "+ 合成后的记忆")
-	r.backend.hold["runMemorySleep"] = true
+	r.backend.holdOp("runMemorySleep")
 	r.click("立即运行睡眠周期")
 	r.reply("runMemorySleep", doc{"maintenance": doc{"lastRun": doc{"status": "failed", "error": "模型不可用"}}}, nil)
 	r.want("记忆整理失败：模型不可用")

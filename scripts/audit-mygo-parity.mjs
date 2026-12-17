@@ -7,8 +7,8 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const read = file => readFileSync(path.join(root, file), "utf8");
 const base = "native/mygo-desktop";
 const protocol = read("src/desktop/protocol.ts").split("export const desktopIpc = {")[1].split("} as const;")[0];
-const entries = [...protocol.matchAll(/^  (\w+): "([^"]+)"/gm)].map(([, key, channel]) => [key, channel]);
-if (!entries.length || entries.length !== protocol.split("\n").filter(line => /^  \w+:/u.test(line)).length) throw new Error("无法完整解析 desktopIpc");
+const entries = [...protocol.matchAll(/^ {2}(\w+): "([^"]+)"/gm)].map(([, key, channel]) => [key, channel]);
+if (!entries.length || entries.length !== protocol.split("\n").filter(line => /^ {2}\w+:/u.test(line)).length) throw new Error("无法完整解析 desktopIpc");
 const files = readdirSync(path.join(root, base), { recursive: true })
   .filter(name => /^(?:internal\/.*|[^/]+)\.go$/u.test(name) && !name.endsWith("_test.go")).sort();
 const references = new Map();
@@ -20,7 +20,7 @@ for (const file of files) {
 }
 const keys = new Set(entries.map(([key]) => key));
 const preload = read("src/desktop/electron/preload/index.ts");
-for (const [, alias, method] of preload.matchAll(/^  (\w+): .*?desktopIpc\.(\w+)/gm)) {
+for (const [, alias, method] of preload.matchAll(/^ {2}(\w+): .*?desktopIpc\.(\w+)/gm)) {
   if (alias !== method && !keys.has(alias) && references.has(alias)) {
     throw new Error(`${references.get(alias)} 使用了 preload 别名 ${alias}，请核对协议键 ${method}`);
   }

@@ -41,8 +41,8 @@ func mediaRig(t *testing.T, source string) *rig {
 	t.Helper()
 	r := newRig(t, 800, 600)
 	r.ready(sessionOne, sessionTwo)
-	r.backend.hold["readInlineImage"] = true
-	r.backend.hold["getWorkspaceMediaUrl"] = true
+	r.backend.holdOp("readInlineImage")
+	r.backend.holdOp("getWorkspaceMediaUrl")
 	r.open("s1", 1, RowData{Key: "t", Kind: "assistant", Turn: "a", Done: true, Text: source})
 	r.state("s1", func(*SessionState) {})
 	r.Advance(time.Second)

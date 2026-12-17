@@ -78,9 +78,9 @@ func TestBrowserEnvironmentActions(t *testing.T) {
 	r.panels.SetWidth(300)
 	r.backend.results["browserEnvironments"] = []browserEnvironment{{ID: "work", Name: "Work"}}
 	state := browserSnapshot{ProjectID: "p1", Revision: 1, ActiveID: "a", Tabs: []environmentPage{{ID: "a", EnvironmentName: "Work", EnvironmentID: "work"}}}
-	r.backend.hold["browserAction"] = true
-	r.backend.hold["browserInspect"] = true
-	r.backend.hold["browserCapture"] = true
+	r.backend.holdOp("browserAction")
+	r.backend.holdOp("browserInspect")
+	r.backend.holdOp("browserCapture")
 	var picture bytes.Buffer
 	if err := png.Encode(&picture, image.NewRGBA(image.Rect(0, 0, 4, 4))); err != nil {
 		t.Fatal(err)

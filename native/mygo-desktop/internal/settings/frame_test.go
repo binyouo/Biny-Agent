@@ -114,7 +114,7 @@ func TestReopenShowsCachedThenRefreshes(t *testing.T) {
 	r := newRig(t, 1240, 820)
 	r.open("聊天")
 	r.press(ui.KeyEscape)
-	r.backend.hold["settingsSnapshot"] = true
+	r.backend.holdOp("settingsSnapshot")
 	r.open("")
 	r.wantNo("正在加载设置…")
 	r.want("无待保存更改")

@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports, no-undef */
 // Run the production renderer in a hidden, sandboxed window. No preload, live IPC or network.
 const { app, BrowserWindow, session } = require("electron");
 const fs = require("node:fs");
