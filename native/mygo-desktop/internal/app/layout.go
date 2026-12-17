@@ -1,6 +1,7 @@
 package app
 
 import (
+	"math"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -58,14 +59,15 @@ func (l *sidebarLayout) mount() {
 	l.after = ui.Current().After
 	l.opening, l.closing, l.inside = nil, nil, false
 	ui.OnCleanup(func() { l.phase.Set(peekIdle) })
-	width, shade := l.width.Peek(), float32(1)
+	width, flow := sidebarWidths(l.collapsed.Peek(), l.phase.Peek(), l.width.Peek())
+	shade := float32(1)
 	if l.collapsed.Peek() {
-		width, shade = 0, 0
+		shade = 0
 	}
 	slow := ui.Animation{Duration: sidebarTransition, Ease: kit.EaseStandard}
 	fade := slow
 	fade.NonMotion = true
-	l.visual, l.flow = ui.NewAnimated(width, slow), ui.NewAnimated(width, slow)
+	l.visual, l.flow = ui.NewAnimated(width, slow), ui.NewAnimated(flow, slow)
 	l.slide, l.shade = ui.NewAnimated(1, ui.Animation{Duration: kit.Base, Ease: kit.EaseEmphasized}), ui.NewAnimated(shade, fade)
 }
 
@@ -76,8 +78,25 @@ func stop(cancel *func()) {
 	}
 }
 
+func clampSidebarWidth(width float32) float32 {
+	if math.IsNaN(float64(width)) || math.IsInf(float64(width), 0) {
+		return defaultSidebarWidth
+	}
+	return clamp(float32(math.Round(float64(width))), minSidebarWidth, maxSidebarWidth)
+}
+
+func sidebarWidths(collapsed bool, phase peekPhase, width float32) (visual, flow float32) {
+	if !collapsed || phase == peekPinning {
+		return width, width
+	}
+	if phase == peekIdle {
+		return 0, 0
+	}
+	return width, 0
+}
+
 func (l *sidebarLayout) setWidth(width float32) {
-	l.width.Set(clamp(width, minSidebarWidth, maxSidebarWidth))
+	l.width.Set(clampSidebarWidth(width))
 	if l.visual != nil && !l.collapsed.Peek() {
 		l.visual.Jump(l.width.Peek())
 		l.flow.Jump(l.width.Peek())
@@ -165,10 +184,10 @@ func (l *sidebarLayout) blur() {
 
 func (l *sidebarLayout) closePeek() {
 	stop(&l.opening)
-	stop(&l.closing)
 	if l.phase.Peek() != peekOpen {
 		return
 	}
+	stop(&l.closing)
 	l.phase.Set(peekClosing)
 	l.slide.Animate(0, ui.Animation{Duration: kit.Base, Ease: kit.EaseStandard})
 	l.closing = l.after(200*time.Millisecond, func() {

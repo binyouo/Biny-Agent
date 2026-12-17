@@ -37,7 +37,14 @@ func (p *Panels) maxWidth() float32 {
 	if p.view.Get() == Rendering {
 		return p.available()
 	}
-	window, reserve := p.window.Get(), p.sidebar()
+	return filePanelMaxWidth(p.window.Get(), p.sidebar())
+}
+
+func filePanelWidth(width, window, sidebar float32) float32 {
+	return min(filePanelMaxWidth(window, sidebar), max(minWidth, round(width)))
+}
+
+func filePanelMaxWidth(window, reserve float32) float32 {
 	if reserve <= 0 {
 		reserve = collapsedReserve
 	}
@@ -52,7 +59,7 @@ func (p *Panels) Width() float32 {
 	case p.view.Get() == Rendering:
 		return min(p.renderWidth.Get(), p.available())
 	}
-	return min(p.maxWidth(), max(minWidth, round(p.width.Get())))
+	return filePanelWidth(p.width.Get(), p.window.Get(), p.sidebar())
 }
 
 func round(v float32) float32 { return float32(int(v + 0.5)) }

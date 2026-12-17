@@ -210,7 +210,7 @@ func (p *Panels) RailInset() float32 {
 // SetWidth 恢复保存的检查器宽度。
 func (p *Panels) SetWidth(width float32) {
 	if width > 0 {
-		p.width.Set(min(max(width, minWidth), maxStoredWidth))
+		p.width.Set(min(max(round(width), minWidth), maxStoredWidth))
 	}
 }
 
