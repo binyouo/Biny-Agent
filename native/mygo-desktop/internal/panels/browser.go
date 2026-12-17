@@ -14,38 +14,68 @@ import (
 )
 
 type PageFactory func(mygo.WebViewOptions) (*mygo.WebView, error)
+
+type managedPage struct {
+	page  *ui.Signal[environmentPage]
+	image *ui.Signal[ui.ImageSource]
+}
+
 type browser struct {
-	p         *Panels
-	byProject map[string]*browserTabs
-	previews  map[string]*projectPreview
+	p            *Panels
+	byProject    map[string]*browserTabs
+	previews     map[string]*projectPreview
+	environments *ui.Signal[[]browserEnvironment]
+	envOpen      *ui.Signal[bool]
+	envLoaded    bool
+	envLoading   bool
 }
+
 type browserTabs struct {
-	tabs    *ui.Signal[[]*webTab]
-	current *ui.Signal[*webTab]
-	project string
+	tabs     *ui.Signal[[]*webTab]
+	current  *ui.Signal[*webTab]
+	project  string
+	revision int64
+	err      *ui.Signal[string]
 }
+
 type webTab struct {
 	view                                     *mygo.WebView
 	title, location, address, draft, problem *ui.Signal[string]
 	private                                  bool
 	edited                                   bool
+	focusAddress                             bool
+	managed                                  *managedPage
 }
 
 func newBrowser(p *Panels) *browser {
-	return &browser{p: p, byProject: map[string]*browserTabs{}, previews: map[string]*projectPreview{}}
+	b := &browser{p: p, byProject: map[string]*browserTabs{}, previews: map[string]*projectPreview{},
+		environments: ui.NewSignalFunc[[]browserEnvironment](nil, nil), envOpen: ui.NewSignal(false)}
+	if p.shell.Client != nil {
+		p.shell.Client.On("browserState", func(state browserSnapshot) { b.receive(state) })
+	}
+	return b
 }
+
 func (b *browser) group(id string) *browserTabs {
 	if b.byProject[id] == nil {
-		b.byProject[id] = &browserTabs{project: id, tabs: ui.NewSignalFunc[[]*webTab](nil, nil), current: ui.NewSignal[*webTab](nil)}
+		b.byProject[id] = &browserTabs{
+			project: id, tabs: ui.NewSignalFunc[[]*webTab](nil, nil), current: ui.NewSignal[*webTab](nil),
+			err: ui.NewSignal(""),
+		}
 	}
 	return b.byProject[id]
 }
+
 func (g *browserTabs) add(private bool) *webTab {
-	t := &webTab{title: ui.NewSignal("新标签页"), location: ui.NewSignal(""), address: ui.NewSignal(""), draft: ui.NewSignal(""), problem: ui.NewSignal(""), private: private}
+	t := &webTab{
+		title: ui.NewSignal("新标签页"), location: ui.NewSignal(""), address: ui.NewSignal(""), draft: ui.NewSignal(""),
+		problem: ui.NewSignal(""), private: private, focusAddress: true,
+	}
 	g.tabs.Set(append(slices.Clone(g.tabs.Peek()), t))
 	g.current.Set(t)
 	return t
 }
+
 func (g *browserTabs) remove(t *webTab) {
 	tabs := slices.Clone(g.tabs.Peek())
 	i := slices.Index(tabs, t)
@@ -61,11 +91,21 @@ func (g *browserTabs) remove(t *webTab) {
 			g.current.Set(nil)
 		}
 	}
-	if t.view != nil {
+	if t.view != nil && t.managed == nil {
 		t.view.Destroy()
 		t.view = nil
 	}
 }
+
+func (g *browserTabs) managedTab(id string) *webTab {
+	for _, tab := range g.tabs.Peek() {
+		if tab.managed != nil && tab.managed.page.Peek().ID == id {
+			return tab
+		}
+	}
+	return nil
+}
+
 func (b *browser) dispose() {
 	for _, g := range b.byProject {
 		for _, t := range g.tabs.Peek() {
@@ -73,10 +113,12 @@ func (b *browser) dispose() {
 		}
 	}
 }
+
 func webURL(raw string) bool {
 	u, err := url.Parse(raw)
 	return err == nil && (u.Scheme == "https" || u.Scheme == "http") && u.Hostname() != "" && u.User == nil
 }
+
 func browserAddress(raw, engine string) (string, error) {
 	text := strings.TrimSpace(raw)
 	if text == "" {
@@ -107,6 +149,156 @@ func browserAddress(raw, engine string) (string, error) {
 	}
 	return base + url.QueryEscape(text), nil
 }
+
+func (b *browser) loadEnvironments() {
+	if b.envLoaded || b.envLoading {
+		return
+	}
+	b.envLoading = true
+	b.p.shell.Client.Invoke(func(list []browserEnvironment, err error) {
+		b.envLoading = false
+		if err != nil {
+			return
+		}
+		b.envLoaded = true
+		b.environments.Set(list)
+	}, "browserEnvironments")
+}
+
+func (b *browser) receive(next browserSnapshot) {
+	if next.ProjectID == "" {
+		return
+	}
+	g := b.group(next.ProjectID)
+	if !acceptBrowserSnapshot(next.ProjectID, g.revision, next) {
+		return
+	}
+	b.apply(g, next)
+}
+
+func (b *browser) apply(g *browserTabs, next browserSnapshot) {
+	g.revision = next.Revision
+	oldTabs := g.tabs.Peek()
+	var locals, managed []*webTab
+	for _, tab := range oldTabs {
+		if tab.managed == nil {
+			locals = append(locals, tab)
+		}
+	}
+	var active, autoFloat *webTab
+	for _, page := range next.Tabs {
+		var tab *webTab
+		var previous environmentPage
+		found := false
+		for _, old := range oldTabs {
+			if old.managed != nil && old.managed.page.Peek().ID == page.ID {
+				tab = old
+				previous = old.managed.page.Peek()
+				found = true
+				break
+			}
+		}
+		if tab == nil {
+			tab = &webTab{
+				title: ui.NewSignal(page.Title), location: ui.NewSignal(page.URL), address: ui.NewSignal(page.URL),
+				draft: ui.NewSignal(page.URL), problem: ui.NewSignal(page.Error), private: false,
+				managed: &managedPage{page: ui.NewSignal(page), image: ui.NewSignal[ui.ImageSource](nil)},
+			}
+		} else {
+			tab.title.Set(page.Title)
+			tab.location.Set(page.URL)
+			tab.address.Set(updatedAddress(previous.URL, tab.address.Peek(), page.URL))
+			tab.draft.Set(page.URL)
+			tab.problem.Set(page.Error)
+			tab.managed.page.Set(page)
+		}
+		managed = append(managed, tab)
+		if page.ID == next.ActiveID {
+			active = tab
+			if page.URL != "" && !page.Floating && page.Error == "" && (!found || previous.URL != page.URL) {
+				autoFloat = tab
+			}
+		}
+	}
+	all := append(slices.Clone(locals), managed...)
+	g.tabs.Set(all)
+	current := g.current.Peek()
+	if active != nil {
+		if current != active {
+			g.current.Set(active)
+		}
+	} else if current == nil || (current.managed != nil && !slices.Contains(managed, current)) {
+		if len(all) > 0 {
+			g.current.Set(all[0])
+		} else {
+			g.current.Set(nil)
+		}
+	}
+	if autoFloat != nil && b.p.Showing(Browser) && b.p.scope.Peek().project == g.project {
+		page := autoFloat.managed.page.Peek()
+		b.action(g.project, map[string]any{"type": "float", "tabId": page.ID})
+	}
+}
+
+func (b *browser) action(project string, action map[string]any) {
+	b.p.shell.Client.Invoke(func(next browserSnapshot, err error) {
+		if err != nil {
+			b.group(project).err.Set(err.Error())
+			return
+		}
+		b.group(project).err.Set("")
+		b.receive(next)
+	}, "browserAction", project, action)
+}
+
+func (b *browser) inspect(project, tabID string, enabled bool) {
+	b.p.shell.Client.Invoke(func(next browserSnapshot, err error) {
+		if err != nil {
+			b.group(project).err.Set(err.Error())
+			return
+		}
+		b.group(project).err.Set("")
+		b.receive(next)
+	}, "browserInspect", project, tabID, enabled)
+}
+
+func (b *browser) capture(project, tabID string, selection bool, source *scope, attach func(Reference)) {
+	b.p.shell.Client.Invoke(func(ref Reference, err error) {
+		if err != nil {
+			b.group(project).err.Set(err.Error())
+			return
+		}
+		if source != b.p.scope.Peek() {
+			return
+		}
+		if attach != nil {
+			attach(ref)
+		}
+	}, "browserCapture", project, tabID, selection)
+}
+
+func (b *browser) screenshot(project string, tab *webTab, source *scope, attach func([]byte)) {
+	if tab == nil || tab.managed == nil {
+		return
+	}
+	id := tab.managed.page.Peek().ID
+	b.p.shell.Client.Invoke(func(data []byte, err error) {
+		if err != nil {
+			b.group(project).err.Set(err.Error())
+			return
+		}
+		if bitmap, err := ui.DecodeBitmap(data); err == nil && tab.managed != nil {
+			tab.managed.image.Set(bitmap)
+		}
+		if source != b.p.scope.Peek() {
+			return
+		}
+		if attach != nil {
+			attach(data)
+		}
+	}, "browserScreenshot", project, id)
+}
+
 func (p *Panels) OpenBrowser(address string) {
 	p.Show(Browser)
 	id := p.scope.Peek().project
@@ -117,11 +309,29 @@ func (p *Panels) OpenBrowser(address string) {
 	t := g.current.Peek()
 	if t == nil || t.location.Peek() != "" {
 		t = g.add(p.shell.Prefs.Bool("browser.private"))
+		if address != "" {
+			p.navigate(g, t, address)
+		}
+		return
 	}
 	if address != "" {
 		p.navigate(g, t, address)
 	}
 }
+
+func (p *Panels) closeBrowserTab(project string, g *browserTabs) {
+	t := g.current.Peek()
+	if t == nil {
+		return
+	}
+	if t.managed != nil {
+		page := t.managed.page.Peek()
+		p.browser.action(project, map[string]any{"type": "close", "tabId": page.ID})
+		return
+	}
+	g.remove(t)
+}
+
 func (p *Panels) navigate(g *browserTabs, t *webTab, address string) {
 	target, err := browserAddress(address, p.shell.Prefs.Get("browser.search"))
 	if err != nil {
@@ -129,6 +339,11 @@ func (p *Panels) navigate(g *browserTabs, t *webTab, address string) {
 		return
 	}
 	t.problem.Set("")
+	if t.managed != nil {
+		page := t.managed.page.Peek()
+		p.browser.action(g.project, map[string]any{"type": "navigate", "tabId": page.ID, "url": target})
+		return
+	}
 	if t.view == nil || t.view.IsDestroyed() {
 		if p.NewPage == nil {
 			t.problem.Set("浏览器需要原生窗口")
@@ -152,8 +367,9 @@ func (p *Panels) navigate(g *browserTabs, t *webTab, address string) {
 		})
 		page.OnDidNavigate(func(address string) {
 			if t.view == view && webURL(address) {
+				previous := t.location.Peek()
 				t.location.Set(address)
-				t.address.Set(address)
+				t.address.Set(updatedAddress(previous, t.address.Peek(), address))
 				if !t.edited {
 					t.draft.Set(address)
 				}
@@ -189,46 +405,80 @@ func (p *Panels) navigate(g *browserTabs, t *webTab, address string) {
 	t.draft.Set(target)
 	t.edited = false
 }
+
 func (p *Panels) browserView(project string) {
 	if project == "" {
 		return
 	}
-	g := p.browser.group(project)
+	b := p.browser
+	g := b.group(project)
 	toolbar(func() {
+		toolButton("layers", 26, 15, "选择浏览器环境", func() {
+			b.loadEnvironments()
+			b.envOpen.Set(!b.envOpen.Peek())
+		})
 		toolButton("add", 26, 15, "新建标签页", func() { g.add(p.shell.Prefs.Bool("browser.private")) })
 		toolButton("globe", 26, 15, "新建无痕标签页", func() { g.add(true) })
-		ui.Box().Style(kit.Grow).Children(func() {
+		ui.Box().Style(kit.Grow, st.MinWidth(0)).Children(func() {
 			ui.Dynamic(func() {
 				tabs, t := g.tabs.Get(), g.current.Get()
 				if t == nil {
-					ui.Text("浏览器")
+					ui.Text("浏览器").Style(st.SingleLine(true))
 					return
 				}
-				ui.ButtonBase().Label("切换标签页").Style(st.Width(st.Fill)).OnClick(func() {
-					if len(tabs) > 1 {
-						g.current.Set(tabs[(slices.Index(tabs, t)+1)%len(tabs)])
-					}
-				}).Children(func() {
-					ui.Text(func() string {
-						prefix := ""
-						if t.private {
-							prefix = "无痕 · "
-						}
-						return fmt.Sprintf("%d/%d  %s%s", slices.Index(tabs, t)+1, len(tabs), prefix, t.title.Get())
-					}).Style(st.SingleLine(true), st.Width(st.Fill))
-				}).ContextMenu(func(menu *ui.Menu) {
-					for _, item := range tabs {
-						menu.Item(item.title.Peek()).OnClick(func() { g.current.Set(item) })
-					}
-				})
+				title := t.title.Get()
+				if t.managed != nil {
+					page := t.managed.page.Get()
+					title = page.Title
+				}
+				ui.Text(fmt.Sprintf("%d/%d  %s", slices.Index(tabs, t)+1, len(tabs), title)).Style(st.SingleLine(true), st.Width(st.Fill), st.TextColor(kit.Secondary))
 			})
 		})
-		toolButton("expand", 26, 15, "切换浏览器宽度", func() { p.expanded.Set(!p.expanded.Peek()) })
-		toolButton("close", 26, 15, "关闭标签页", func() {
-			if t := g.current.Peek(); t != nil {
-				g.remove(t)
+		switchButton := toolButton("swap", 26, 15, "切换标签页", func() {
+			tabs := g.tabs.Peek()
+			if len(tabs) > 1 {
+				if at := slices.Index(tabs, g.current.Peek()); at >= 0 {
+					g.current.Set(tabs[(at+1)%len(tabs)])
+				}
 			}
 		})
+		switchButton.OnKey(func(e ui.KeyEvent) bool {
+			tabs := g.tabs.Peek()
+			next, ok := browserTabIndex(slices.Index(tabs, g.current.Peek()), len(tabs), e.Key)
+			if !ok {
+				return false
+			}
+			g.current.Set(tabs[next])
+			return true
+		})
+		toolButton("expand", 26, 15, "切换浏览器宽度", func() { p.expanded.Set(!p.expanded.Peek()) })
+		toolButton("close", 26, 15, "关闭标签页", func() { p.closeBrowserTab(project, g) })
+	})
+	ui.Dynamic(func() {
+		if !b.envOpen.Get() {
+			return
+		}
+		ui.Row().Style(st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Gap(6), st.Padding(6, 8), st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.BorderSubtle), st.Background(kit.Soft), st.Wrap(true)).Children(func() {
+			ui.Dynamic(func() {
+				envs := b.environments.Get()
+				if len(envs) == 0 {
+					ui.Text("正在读取浏览器环境…").Style(text12, st.TextColor(kit.Tertiary))
+					return
+				}
+				for _, env := range envs {
+					env := env
+					ui.ButtonBase().Label("使用环境 "+env.Name).FocusRing(false).OnClick(func() {
+						b.envOpen.Set(false)
+						b.action(project, map[string]any{"type": "new", "environmentId": env.ID})
+					}).Style(st.Padding(4, 8), st.Radius(8), st.BorderWidth(1), st.BorderColor(kit.Border), st.Background(kit.Raised), text12, st.TextColor(kit.Text), st.Hover(st.Background(kit.Hover)), kit.FocusRing).Children(func() {
+						ui.Text("使用环境 " + env.Name).Style(st.SingleLine(true))
+					})
+				}
+			})
+		})
+	})
+	ui.Show(func() bool { return g.err.Get() != "" }, func() {
+		ui.Text(g.err).Role(ui.RoleAlert).Style(text12, st.TextColor(kit.Red), st.Padding(6, 10))
 	})
 	ui.Dynamic(func() { p.browser.preview(project).toolbar() })
 	ui.DynamicOn(g.current.Get, func(t *webTab) {
@@ -238,85 +488,194 @@ func (p *Panels) browserView(project string) {
 			})
 			return
 		}
-		ui.Current().After(0, func() {
-			if t.view != nil && t.view.IsDestroyed() {
-				t.view = nil
-				if t.location.Peek() != "" {
-					address := t.location.Peek()
-					t.location.Set("")
-					p.navigate(g, t, address)
-				}
-			}
-		})
-		withPage := func(f func(*mygo.Page)) func() {
-			return func() {
-				if t.view != nil && !t.view.IsDestroyed() {
-					f(t.view.Page())
-				}
-			}
+		if t.managed != nil {
+			p.managedBrowserView(g, t)
+			return
 		}
-		visit := func() { p.navigate(g, t, t.draft.Peek()) }
+		p.localBrowserView(g, t)
+	})
+}
+
+func (p *Panels) managedBrowserView(g *browserTabs, t *webTab) {
+	project := g.project
+	b := p.browser
+	ui.Dynamic(func() {
+		page := t.managed.page.Get()
 		toolbar(func() {
-			toolButton("arrow-left", 24, 14, "后退", withPage((*mygo.Page).GoBack))
-			toolButton("arrow-right", 24, 14, "前进", withPage((*mygo.Page).GoForward))
-			toolButton("refresh", 24, 14, "重新加载网页", withPage((*mygo.Page).Reload))
-			address := ui.TextInput(t.draft).Placeholder("输入网址或搜索").OnSubmit(visit).Label("浏览器地址")
-			address.OnChange(func() { t.edited = true }).OnKey(func(e ui.KeyEvent) bool {
+			toolButton("arrow-left", 24, 14, "后退", func() {
+				if page.CanGoBack {
+					b.action(project, map[string]any{"type": "back", "tabId": page.ID})
+				}
+			})
+			toolButton("arrow-right", 24, 14, "前进", func() {
+				if page.CanGoForward {
+					b.action(project, map[string]any{"type": "forward", "tabId": page.ID})
+				}
+			})
+			visit := func() { p.navigate(g, t, t.address.Peek()) }
+			input := ui.TextInput(t.address).Placeholder("输入网址或搜索").OnSubmit(visit).Label("浏览器地址").Style(kit.Grow, text12)
+			input.OnChange(func() { t.edited = true }).OnKey(func(e ui.KeyEvent) bool {
 				if e.Key != ui.KeyEscape {
 					return false
 				}
-				t.draft.Set(firstNonEmpty(t.location.Peek(), t.address.Peek()))
+				t.address.Set(firstNonEmpty(t.location.Peek(), t.address.Peek()))
 				t.edited = false
 				return true
 			})
-			address.Style(kit.Grow, text12)
 			toolButton("arrow-up-right", 24, 14, "访问", visit)
 		})
-		ui.Show(func() bool { return t.problem.Get() != "" }, func() { ui.Text(t.problem).Style(text12, st.TextColor(kit.Red), st.Padding(8)) })
-		ui.Show(func() bool { return t.location.Get() != "" }, func() {
-			toolbar(func() {
-				toolButton("arrow-up-right", 24, 14, "在系统浏览器中打开", func() { p.shell.OpenURL(t.location.Peek()) })
-				toolButton("copy", 24, 14, "复制网址", func() { ui.Current().WriteClipboard(t.location.Peek()) })
-				toolButton("camera", 24, 14, "截图添加到草稿", func() {
-					if t.view == nil || p.AttachImage == nil {
-						return
-					}
-					view := t.view
-					source := p.scope.Peek()
-					go func() {
-						data, err := view.CapturePage()
-						p.shell.Client.Post(func() {
-							if err != nil {
-								p.shell.Fail(err)
-								return
-							}
-							if p.scope.Peek() == source && t.view == view {
-								p.AttachImage(data)
-							}
-						})
-					}()
+		toolbar(func() {
+			toolButton("inspect", 24, 14, "检查元素", func() { b.inspect(project, page.ID, !page.Inspecting) })
+			toolButton("camera", 24, 14, "截图添加到草稿", func() {
+				b.screenshot(project, t, p.scope.Peek(), p.AttachImage)
+			})
+			toolButton("paperclip", 24, 14, "附加页面", func() {
+				b.capture(project, page.ID, false, p.scope.Peek(), p.AttachReference)
+			})
+			if page.Selection != nil {
+				textButton("", "附加所选元素", 24, func() {
+					b.capture(project, page.ID, true, p.scope.Peek(), p.AttachReference)
 				})
-				toolButton("wrench", 24, 14, "开发者工具", withPage((*mygo.Page).OpenDevTools))
-				textButton("", "引用网址", 24, func() {
-					if p.Draft != nil {
-						p.Draft(t.location.Peek())
+			}
+			floatLabel := "在浮动窗口浏览"
+			if page.Floating {
+				floatLabel = "收回浮动窗口"
+			}
+			toolButton("pip", 24, 14, floatLabel, func() {
+				b.action(project, map[string]any{"type": "float", "tabId": page.ID})
+			})
+		})
+		if page.Error != "" {
+			ui.Row().Role(ui.RoleAlert).Style(st.Gap(8), st.Padding(8, 10), st.TextColor(kit.Red), text12).Children(func() {
+				kit.Icon("warning", 14)
+				ui.Text("网页加载失败：" + page.Error).Selectable().Style(kit.Grow)
+			})
+		}
+		if page.Inspecting {
+			ui.Row().Role(ui.RoleStatus).Style(st.Gap(8), st.Padding(6, 10), text12, st.TextColor(kit.Secondary)).Children(func() {
+				ui.Text("点击网页中的元素以选取")
+			})
+		}
+		if page.InspectionError != "" {
+			ui.Text("元素选取失败："+page.InspectionError).Role(ui.RoleAlert).Style(text12, st.TextColor(kit.Red), st.Padding(6, 10))
+		}
+		if page.Selection != nil {
+			ui.Row().Role(ui.RoleStatus).Style(st.Gap(8), st.Padding(6, 10), text12, st.TextColor(kit.Secondary)).Children(func() {
+				ui.Text("已选取 "+page.Selection.Tag+"："+firstNonEmpty(page.Selection.Text, page.Selection.Selector)).Style(kit.Grow, st.SingleLine(true))
+			})
+		}
+		ui.Dynamic(func() {
+			if src := t.managed.image.Get(); src != nil {
+				ui.Box().Style(kit.Grow, st.MinHeight(0), st.Width(st.Fill), st.Background(kit.Code), st.Overflow(st.Clip)).Children(func() {
+					ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain).Style(st.Width(st.Fill), st.Height(st.Fill))
+				})
+				return
+			}
+			ui.Box().Style(rest, st.Align(st.Center), st.Justify(st.Center), st.Padding(18)).Children(func() {
+				ui.Column().Style(st.Align(st.Center), st.Gap(8), st.TextColor(kit.Tertiary)).Children(func() {
+					kit.Icon("globe", 28)
+					text := "在浮动窗口中浏览"
+					if page.URL == "" {
+						text = "输入网址或搜索"
+					} else if !page.Floating {
+						text = "页面已收回"
 					}
+					ui.Text(text).Style(text12, st.TextAlign(st.Center))
 				})
 			})
-			ui.Show(func() bool { return p.active(Browser) }, func() {
-				if t.view != nil && !t.view.IsDestroyed() {
-					ui.WebView(t.view).Style(rest)
+		})
+	})
+}
+
+func (p *Panels) localBrowserView(g *browserTabs, t *webTab) {
+	ui.Current().After(0, func() {
+		if t.view != nil && t.view.IsDestroyed() {
+			t.view = nil
+			if t.location.Peek() != "" {
+				address := t.location.Peek()
+				t.location.Set("")
+				p.navigate(g, t, address)
+			}
+		}
+	})
+	withPage := func(f func(*mygo.Page)) func() {
+		return func() {
+			if t.view != nil && !t.view.IsDestroyed() {
+				f(t.view.Page())
+			}
+		}
+	}
+	visit := func() { p.navigate(g, t, t.address.Peek()) }
+	toolbar(func() {
+		toolButton("arrow-left", 24, 14, "后退", withPage((*mygo.Page).GoBack))
+		toolButton("arrow-right", 24, 14, "前进", withPage((*mygo.Page).GoForward))
+		toolButton("refresh", 24, 14, "重新加载网页", withPage((*mygo.Page).Reload))
+		address := ui.TextInput(t.address).Placeholder("输入网址或搜索").OnSubmit(visit).Label("浏览器地址")
+		address.OnChange(func() { t.edited = true }).OnKey(func(e ui.KeyEvent) bool {
+			if e.Key != ui.KeyEscape {
+				return false
+			}
+			t.address.Set(firstNonEmpty(t.location.Peek(), t.address.Peek()))
+			t.edited = false
+			return true
+		})
+		if t.focusAddress {
+			address.AutoFocus()
+			t.focusAddress = false
+			ui.Current().After(0, func() { address.Focus() })
+		}
+		address.Style(kit.Grow, text12)
+		toolButton("arrow-up-right", 24, 14, "访问", visit)
+	})
+	ui.Show(func() bool { return t.problem.Get() != "" }, func() {
+		ui.Text(t.problem).Role(ui.RoleAlert).Style(text12, st.TextColor(kit.Red), st.Padding(8))
+	})
+	ui.Show(func() bool { return t.location.Get() != "" }, func() {
+		toolbar(func() {
+			toolButton("arrow-up-right", 24, 14, "在系统浏览器中打开", func() { p.shell.OpenURL(t.location.Peek()) })
+			toolButton("copy", 24, 14, "复制网址", func() { ui.Current().WriteClipboard(t.location.Peek()) })
+			toolButton("camera", 24, 14, "截图添加到草稿", func() {
+				if t.view == nil || p.AttachImage == nil {
+					return
+				}
+				view := t.view
+				source := p.scope.Peek()
+				go func() {
+					data, err := view.CapturePage()
+					p.shell.Client.Post(func() {
+						if err != nil {
+							p.shell.Fail(err)
+							return
+						}
+						if p.scope.Peek() == source && t.view == view {
+							p.AttachImage(data)
+						}
+					})
+				}()
+			})
+			toolButton("wrench", 24, 14, "开发者工具", withPage((*mygo.Page).OpenDevTools))
+			textButton("", "引用网址", 24, func() {
+				if p.Draft != nil {
+					p.Draft(t.location.Peek())
 				}
 			})
-		}, func() {
+		})
+		ui.Show(func() bool { return p.active(Browser) }, func() {
+			if t.view != nil && !t.view.IsDestroyed() {
+				ui.WebView(t.view).Style(rest)
+			}
+		})
+	}, func() {
+		ui.Show(func() bool { return !t.focusAddress }, func() {
 			emptyState("globe", "输入网址或搜索", "本地服务可以直接输入 localhost:端口。", nil)
 		})
 	})
 }
+
 func (p *Panels) ClearBrowser(project string) {
 	g := p.browser.group(project)
 	for _, t := range g.tabs.Peek() {
-		if !t.private {
+		if !t.private && t.managed == nil {
 			g.remove(t)
 		}
 	}

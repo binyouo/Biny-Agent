@@ -17,6 +17,8 @@ import { DesktopMcpService } from "../electron/main/DesktopMcpService.js";
 import { DesktopPersonalOverview } from "../electron/main/DesktopPersonalOverview.js";
 import { DesktopPersonalService, personalAssistantTitle } from "../electron/main/DesktopPersonalService.js";
 import { DesktopPreviewService } from "../electron/main/DesktopPreviewService.js";
+import { DesktopRemoteClientService } from "../electron/main/DesktopRemoteClientService.js";
+import { pairingCode } from "./pairingCode.js";
 import { DesktopRemoteStore } from "../electron/main/DesktopRemoteStore.js";
 import { electronSafeStorageCipher } from "../electron/main/DesktopSafeStorageCredentialStore.js";
 import type { DesktopProjectService } from "../electron/main/DesktopProjectService.js";
@@ -135,7 +137,12 @@ export class BridgeDesktopApi {
       attach: (projectId) => agents.attachRemoteClient(projectId),
       resident: () => agents.residentProjectIds()
     }, () => emit("remoteAccessChanged", undefined), { saved: remoteStore.host(), save: remoteStore.persistent ? (state) => remoteStore.saveHost(state) : undefined, lan: {} });
+    const remoteClient = options.shared ? new DesktopRemoteClientService(remoteStore,
+      () => ({ name: remoteAccess.status().hostName, app: `Biny MyGo ${options.version}` }),
+      (await import("../electron/main/remoteClientWindow.js")).openRemoteClientWindow
+    ) : undefined;
     remoteAccess.resume();
+    if (remoteClient) void remoteClient.openOnLaunch().catch((error: unknown) => console.error("[RemoteClient]", redactSecrets(String(error))));
     let draftOpen = false;
     const imports = new DesktopApplicationImports(new ApplicationImportService({ configStore }), async () => {
       if (draftOpen) throw new Error("请先保存或取消其他设置更改，再导入内容。");
@@ -145,6 +152,7 @@ export class BridgeDesktopApi {
     const mcp = new DesktopMcpService(configStore, projects, agents, globalThis.fetch);
     const handlers = new Map<string, DesktopHandler>();
     const host = createBridgeShell(options.port, handlers, options.systemDark);
+    handlers.set(desktopIpc.remotePairingQRCode, async (_event, expected: unknown) => await pairingCode(() => remoteAccess.status(), expected));
     registerDesktopIpc({
       host,
       remoteAccess, personal, personalOverview, remoteHosts, appearance, threadBriefs, state, projects, agents, settings, activity, terminals, staticPreview,
@@ -156,7 +164,7 @@ export class BridgeDesktopApi {
       // 适配器只有一个受信任的界面进程，等价于原版的主窗口。
       nativeWindowEvent: browserEvent,
       browser: options.browser ?? pending<RegisterContext["browser"]>("内置浏览器"),
-      remoteClient: pending<RegisterContext["remoteClient"]>("远程连接窗口"),
+      remoteClient: remoteClient ?? pending<RegisterContext["remoteClient"]>("远程连接窗口需要共享模式，隔离模式"),
       quickChatContext: pending<RegisterContext["quickChatContext"]>("Quick Chat"),
       getWindow: () => undefined,
       ensureQuickChatWindow: () => pending<ReturnType<RegisterContext["ensureQuickChatWindow"]>>("Quick Chat"),

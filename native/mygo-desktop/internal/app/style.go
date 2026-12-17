@@ -39,5 +39,9 @@ func text(value string) func() string { return func() string { return value } }
 func (s *Store) markdownOptions(fontSize float32) *markdown.Options {
 	options := s.documentOptions(fontSize)
 	options.Block = s.chatBlock
+	options.Code = map[string]func(*markdown.CodeBlockView){
+		"mermaid":     s.chatDiagram,
+		"infographic": s.chatDiagram,
+	}
 	return options
 }

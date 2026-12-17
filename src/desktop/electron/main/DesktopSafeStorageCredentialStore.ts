@@ -1,4 +1,5 @@
-import { promises as fs } from "node:fs";
+import { existsSync, promises as fs } from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import type { CredentialStore } from "../../../config/credentials.js";
 import { assertTestStatePathIsolated } from "../../../config/paths.js";
@@ -9,6 +10,22 @@ export interface SafeStorageCipher {
   isAvailable(): boolean;
   encrypt(plain: string): Buffer;
   decrypt(payload: Buffer): string;
+}
+
+/** Chromium safeStorage reads the login Keychain, which an isolated HOME (tests or sandboxes) does not have. */
+export function configureSafeStorageForHome(
+  app: { commandLine: { appendSwitch(name: string): void } },
+  platform: NodeJS.Platform = process.platform,
+  homeDir: string = os.homedir()
+): boolean {
+  if (platform !== "darwin" || hasMacLoginKeychain(homeDir)) return false;
+  app.commandLine.appendSwitch("use-mock-keychain");
+  return true;
+}
+
+function hasMacLoginKeychain(homeDir: string): boolean {
+  return ["login.keychain-db", "login.keychain"]
+    .some((name) => existsSync(path.join(homeDir, "Library", "Keychains", name)));
 }
 
 export async function electronSafeStorageCipher(): Promise<SafeStorageCipher> {

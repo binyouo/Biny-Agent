@@ -15,7 +15,15 @@ import (
 )
 
 func (s *Store) chatBlock(doc *parser.Document, i int) bool {
+	return s.chatBlockStream(doc, i, func() bool { return false })
+}
+
+func (s *Store) chatBlockStream(doc *parser.Document, i int, streaming func() bool) bool {
 	b := doc.Block(i)
+	if b.Kind == parser.Table {
+		s.chatTable(doc, i, streaming)
+		return true
+	}
 	if b.Kind != parser.Paragraph && b.Kind != parser.HTMLBlock {
 		return false
 	}
@@ -31,6 +39,10 @@ func (s *Store) chatBlock(doc *parser.Document, i int) bool {
 		return false
 	}
 	in := doc.Inlines(i)
+	if name, ok := singleFileLink(in, root); ok {
+		s.chatFileCard(name)
+		return true
+	}
 	var images []parser.Inline
 	for k := 0; k < len(in); k = in[k].Next {
 		item := in[k]
@@ -71,15 +83,18 @@ func (s *Store) chatImage(img parser.Inline, root string) {
 	}
 	attempt := ui.NewSignal(0)
 	ui.DynamicOn(attempt.Get, func(n int) {
-		source := ui.NewSignal[ui.ImageSource](nil)
-		failed := ui.NewSignal("")
+		var initial ui.ImageSource
+		initialFailure := ""
 		if embedded {
 			if src := dataImage(img.Dest); src != nil {
-				source.Set(src)
+				initial = src
 			} else {
-				failed.Set("无法解码内嵌图片")
+				initialFailure = "无法解码内嵌图片"
 			}
-		} else {
+		}
+		source := ui.NewSignal(initial)
+		failed := ui.NewSignal(initialFailure)
+		if !embedded {
 			s.client.Invoke(func(data string, err error) {
 				if err != nil {
 					failed.Set(err.Error())

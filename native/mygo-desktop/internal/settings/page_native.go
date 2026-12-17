@@ -119,9 +119,12 @@ func (c *Center) computerPage() {
 				rows(func() {
 					switchRow("逐个应用授权", "只允许已明确授权的应用。", fixed(d.StrictApproval), func(on bool) { inspect("computerStrict", on) }, work.busy)
 					for _, app := range d.Approvals {
+						app := app
 						row(app.AppName, app.BundleID, func() {
 							if app.ApprovedAt != "" && app.RevokedAt == "" {
-								button("撤销", danger, func() { inspect("computerRevoke", app.BundleID) }).Label("撤销 " + app.AppName).Disabled(work.busy)
+								button("撤销", danger, func() {
+									c.ask(question{title: "撤销该应用的授权？", text: "撤销 " + app.BundleID + " 的授权。严格审批开启时，重新批准前将无法操作；关闭严格审批时，下次使用会自动授权。", action: "确认撤销", yes: func() { inspect("computerRevoke", app.BundleID) }})
+								}).Label("撤销 " + app.AppName).Disabled(work.busy)
 							} else {
 								button("允许", secondary, func() { inspect("computerApprove", app.BundleID) }).Label("允许 " + app.AppName).Disabled(work.busy)
 							}
@@ -151,12 +154,30 @@ type appshotsState struct {
 
 func appshotError(message string) string {
 	switch {
-	case strings.Contains(message, "tap_unavailable"), strings.Contains(message, "accessibility_not_granted"):
+	case strings.Contains(message, "tap_unavailable"), strings.Contains(message, "accessibility_not_granted"), strings.Contains(message, "ax_not_granted"):
 		return "请在辅助功能设置中允许 Biny Computer Use，然后重试快捷键。"
 	case strings.Contains(message, "screen_recording"), strings.Contains(message, "sc_not_granted"):
 		return "请在屏幕录制设置中允许 Biny Computer Use，然后重新截图。"
+	case strings.Contains(message, "excluded"), strings.Contains(message, "application_excluded"):
+		return "当前应用在排除名单里（截图与窗口上下文都不会被采集）。请切到别的应用后重试。"
+	case strings.Contains(message, "frontmost_changed"):
+		return "截图期间目标应用发生了变化——请先切到你要截的窗口，再触发一次。"
+	case strings.Contains(message, "frontmost_unavailable"), strings.Contains(message, "no_window"):
+		return "当前没有可捕获的应用窗口。请先切到目标应用。"
+	case strings.Contains(message, "capture_busy"):
+		return "上一次截图还没结束，请稍候片刻再试。"
+	case strings.Contains(message, "capture_expired"):
+		return "这一张截图已过期（保留 5 分钟），请重新触发。"
+	case strings.Contains(message, "budget_exceeded"):
+		return "窗口内容超过 4 MB 上限，无法作为附件。请截一个内容更少的窗口。"
+	case strings.Contains(message, "disconnected"):
+		return "与桌面控制组件的连接已断开——请点「预热与重试」重新建立。"
 	}
 	return message
+}
+
+func appshotNeedsAccessibility(message string) bool {
+	return strings.Contains(message, "tap_unavailable") || strings.Contains(message, "accessibility_not_granted") || strings.Contains(message, "ax_not_granted")
 }
 
 func (c *Center) appshotsPage() {
@@ -203,6 +224,14 @@ func (c *Center) appshotsPage() {
 					return "未开启快捷键监听。"
 				})
 				alert(func() string { return appshotError(status.get().Error) })
+				ui.Show(func() bool { return appshotNeedsAccessibility(status.get().Error) }, func() {
+					button("打开辅助功能设置", secondary, func() {
+						work.run("access", func(_ doc) {
+							status.load()
+							work.run("warm", status.use, "appshotsPrewarm")
+						}, "computerAccessibility")
+					}).Disabled(work.busy)
+				})
 			})
 		})
 		section("组件权限", func() {
@@ -214,4 +243,12 @@ func (c *Center) appshotsPage() {
 		})
 	})
 	alert(func() string { return appshotError(work.err.Get()) })
+	ui.Show(func() bool { return appshotNeedsAccessibility(work.err.Get()) }, func() {
+		button("打开辅助功能设置", secondary, func() {
+			work.run("access", func(_ doc) {
+				status.load()
+				work.run("warm", status.use, "appshotsPrewarm")
+			}, "computerAccessibility")
+		}).Disabled(work.busy)
+	})
 }

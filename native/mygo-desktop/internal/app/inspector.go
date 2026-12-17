@@ -13,42 +13,8 @@ import (
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/panels"
 )
 
-// changedFiles 汇总当前会话已改动的文件，后发生的改动排在前面。
-func (s *Store) changedFiles() []ChangedFile {
-	seen := map[string]bool{}
-	var files []ChangedFile
-	rows := s.rows.Get()
-	for i := len(rows) - 1; i >= 0; i-- {
-		if rows[i].Kind != "footer" && rows[i].Kind != "files" {
-			continue
-		}
-		for _, file := range rows[i].data.Get().Files {
-			if !seen[file.Path] {
-				seen[file.Path] = true
-				files = append(files, file)
-			}
-		}
-	}
-	return files
-}
-
 func (s *Store) inspectorMessage(text string) {
 	ui.Text(text).Style(st.Padding(12, 14), st.TextColor(kit.Tertiary))
-}
-
-func (s *Store) changedFilesView() {
-	ui.Show(func() bool { return len(s.changedFiles()) == 0 }, func() {
-		s.inspectorMessage("这个会话还没有改动文件。点击回复中的文件引用也会在这里预览。")
-	}, func() {
-		ui.ScrollView().Style(st.Grow(1), st.MinHeight(0), st.Padding(0, 8)).Children(func() {
-			ui.For(s.changedFiles, func(file ChangedFile) string { return file.Path }, func(file ChangedFile) {
-				ui.ButtonBase().Label("预览 " + file.Path).Style(listRow).OnClick(func() { s.openLink(file.Path) }).Children(func() {
-					kit.Icon("file-pen", 14).Style(st.TextColor(kit.Tertiary))
-					ui.Text(file.Path).TruncateStart().Style(st.SingleLine(true), st.Grow(1), st.MinWidth(0))
-				})
-			})
-		})
-	})
 }
 
 type panelSource[T any] func() T

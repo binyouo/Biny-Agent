@@ -42,9 +42,11 @@ export const bridgeOperations = {
   "item.output": session.extend({ itemId: id, task: id.optional() }),
   "task.read": session.extend({ taskRunId: id, attemptId: id.optional(), name: z.string().max(200), revision: z.string().max(100).optional() }),
   "turn.text": session.extend({ turn: id, side: z.enum(["user", "assistant"]), format: z.enum(["markdown", "plain"]) }),
+  "change.read": session.extend({ path: z.string().min(1).max(4000), revision: id, offset: z.number().int().nonnegative() }),
   "turn.trace": session.extend({ turn: id }),
   "message.version": session.extend({ messageId: id, direction: z.enum(["prev", "next"]) }),
   "message.react": session.extend({ messageId: id, emoji: z.string().min(1).max(32), remove: z.boolean() }),
+  "render.diagram": z.object({ language: z.enum(["mermaid", "infographic"]), code: z.string().trim().min(1).max(64_000), dark: z.boolean() }),
   "highlight": z.object({ code: z.string().max(1_000_000), language: z.string().max(60).optional(), path: z.string().max(4_000).optional() }),
   "send": project.extend({
     sessionId: id.optional(), text: prompt, attachments: z.array(attachment).max(20).default([]),

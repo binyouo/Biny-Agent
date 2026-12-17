@@ -285,6 +285,13 @@ test("一轮里的思考、工具和改动按阶段分组，详情、着色和�
   const diff = (await detail(making.tools[0].id)).find((block) => block.kind === "diff");
   assert.equal(diff.marks.length, diff.text.split("\n").length);
   assert.deepEqual([diff.additions, diff.deletions], [3, 1]);
+  const changes = await client.until(() => client.events.findLast(event => event.type === "session" && event.sessionId === sessionId && event.changes?.some((file: any) => file.status === "completed"))?.changes, "会话变更") as any[];
+  const file = changes.find(entry => entry.path.endsWith("README.md"));
+  assert.deepEqual([file.add, file.del, file.status], [3, 1, "completed"]);
+  assert.ok(!("diff" in file));
+  const change = { projectId, sessionId, path: file.path, revision: file.revision, offset: 0 };
+  assert.deepEqual(await client.call("change.read", change), { text: diff.text });
+  await assert.rejects(client.call("change.read", { ...change, revision: "obsolete" }));
   const { actions } = row(sessionId, "actions");
   assert.deepEqual(actions.tools, ["Read", "Grep", "Edit", "Bash"]);
   assert.ok(actions.hasContent && actions.usage.length > 0 && actions.duration.startsWith("Worked for "));

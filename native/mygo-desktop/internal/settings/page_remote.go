@@ -92,6 +92,9 @@ type remotePage struct {
 	relayDirty    *ui.Signal[bool]
 	token         *ui.Signal[string]
 	secretVisible *ui.Signal[bool]
+	qr            *ui.Signal[*ui.Bitmap]
+	qrError       *ui.Signal[string]
+	pairingSeq    int
 	copied        *ui.Signal[bool]
 	notice        *ui.Signal[string]
 	browse        *ui.Signal[*remoteBrowse]
@@ -107,11 +110,14 @@ func (c *Center) remotePage() {
 		work:     c.task(),
 		hostName: ui.NewSignal(""), hostNameDirty: ui.NewSignal(false),
 		customRelay: ui.NewSignal(false), relayDraft: ui.NewSignal(""), relayDirty: ui.NewSignal(false),
+		qr: ui.NewSignal[*ui.Bitmap](nil), qrError: ui.NewSignal(""),
 		token: ui.NewSignal(""), secretVisible: ui.NewSignal(false), copied: ui.NewSignal(false),
 		notice: ui.NewSignal(""), browse: ui.NewSignal[*remoteBrowse](nil),
 		newTarget: ui.NewSignal(""), newName: ui.NewSignal(""),
 	}
 	ui.Current().After(0, r.load)
+	ui.Watch(func() string { return r.status.get().activePairing() }, func(next, _ string) { r.loadPairing(next) })
+	ui.OnCleanup(func() { r.pairingSeq++ })
 	ui.Watch(c.remoteVersion.Get, func(_, _ int) { r.status.load() })
 	ui.Watch(func() string { return r.status.get().CustomHostName }, func(next, _ string) {
 		if !r.hostNameDirty.Peek() {
@@ -340,6 +346,7 @@ func (r *remotePage) openRemoteProject(state *remoteBrowse) {
 
 func (r *remotePage) view() {
 	r.body()
+	r.remoteClientSection()
 	ui.DynamicOn(r.browse.Get, func(state *remoteBrowse) {
 		if state == nil {
 			return
@@ -540,7 +547,7 @@ func (r *remotePage) pairing(status remoteAccessStatus, busy bool) {
 				}
 			})
 		}
-		if status.PairingURL != "" {
+		if link := status.activePairing(); link != "" {
 			ui.Column().Style(card, pad(12, 20), st.Gap(10)).Children(func() {
 				ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
 					ui.Text("配对链接").Style(heading)
@@ -572,7 +579,7 @@ func (r *remotePage) pairing(status remoteAccessStatus, busy bool) {
 					})
 					button("重新生成", quiet, r.regenerate).Disabled(busy)
 				})
-				note("重启 Biny 后沿用同一配对码，已配对的手机不用重新扫码。二维码由原版 Electron 界面生成，这里可直接复制配对链接。")
+				r.pairingImage(link)
 			})
 		} else {
 			ui.Column().Style(card, pad(16, 20), st.Align(st.Center), st.Gap(6)).Children(func() {

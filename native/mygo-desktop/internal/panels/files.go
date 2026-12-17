@@ -3,11 +3,14 @@ package panels
 import (
 	"encoding/base64"
 	"fmt"
+	"net/url"
 	"path"
 	"strings"
+	"time"
 
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/video"
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 )
@@ -24,8 +27,79 @@ type preview struct {
 	Binary, Truncated bool
 	loading           bool
 	failure           string
-	Image             ui.ImageSource `json:"-"`
 }
+
+type fileMediaAddress struct{ URL, MimeType string }
+
+func (a fileMediaAddress) playable(kind string) bool {
+	u, err := url.Parse(a.URL)
+	if err != nil || u.Scheme != "http" || u.User != nil || u.Port() == "" {
+		return false
+	}
+	host := u.Hostname()
+	if host != "127.0.0.1" && host != "localhost" && host != "::1" {
+		return false
+	}
+	return strings.HasPrefix(a.MimeType, kind+"/")
+}
+
+func fileImageExt(ext string) bool {
+	switch strings.ToLower(strings.TrimPrefix(ext, ".")) {
+	case "avif", "bmp", "gif", "ico", "jpeg", "jpg", "png", "svg", "webp":
+		return true
+	}
+	return false
+}
+
+func fileMediaKind(name string) string {
+	switch strings.ToLower(strings.TrimPrefix(path.Ext(name), ".")) {
+	case "mp4", "webm", "mov", "avi", "mkv", "m4v", "ogv", "mpeg", "mpg":
+		return "video"
+	case "mp3", "wav", "ogg", "oga", "flac", "aac", "m4a", "wma", "aif", "aiff", "opus":
+		return "audio"
+	}
+	return ""
+}
+
+func decodeFileImage(data string) ui.ImageSource {
+	head, body, ok := strings.Cut(data, ";base64,")
+	if !ok || !strings.HasPrefix(head, "data:image/") {
+		return nil
+	}
+	value, err := base64.StdEncoding.DecodeString(body)
+	if err != nil {
+		return nil
+	}
+	if strings.HasPrefix(head, "data:image/svg") {
+		if svg, err := ui.ParseSVG(value); err == nil {
+			return svg
+		}
+		return nil
+	}
+	if bitmap, err := ui.DecodeBitmap(value); err == nil {
+		return bitmap
+	}
+	return nil
+}
+
+func fileLocation(name string) string {
+	normalized := strings.ReplaceAll(name, "\\", "/")
+	if strings.HasPrefix(normalized, "/tmp/") || strings.HasPrefix(normalized, "/var/tmp/") ||
+		strings.HasPrefix(normalized, "/var/folders/") || strings.HasPrefix(normalized, "/private/var/folders/") ||
+		strings.Contains(normalized, "/AppData/Local/Temp/") {
+		return "临时"
+	}
+	for _, marker := range []string{"/.config/", "/.biny/", "/Library/Application Support/", "/AppData/Roaming/"} {
+		if strings.Contains(normalized, marker) {
+			return "全局"
+		}
+	}
+	if !strings.HasPrefix(normalized, "/") && !strings.HasPrefix(normalized, "../") && !(len(normalized) > 2 && normalized[1] == ':' && normalized[2] == '/') {
+		return "项目"
+	}
+	return ""
+}
+
 type files struct {
 	p                        *Panels
 	project                  string
@@ -91,63 +165,12 @@ func (f *files) preview(name string, refresh bool) {
 		}
 		if err != nil {
 			result.failure = err.Error()
-			if result.Path == "" {
-				result.Path = name
-			}
-			f.selected.Set(&result)
-			return
 		}
 		if result.Path == "" {
 			result.Path = name
 		}
-		if imagePath(name) {
-			f.p.shell.Client.Invoke(func(source string, imageErr error) {
-				if f.selected.Peek() != request || f.p.scope.Peek().files != f {
-					return
-				}
-				if imageErr != nil {
-					result.failure = imageErr.Error()
-				} else if image := decodeDataImage(source); image != nil {
-					result.Image = image
-					result.Binary = false
-				} else if result.failure == "" {
-					result.failure = "无法显示这张图片，可以使用上方按钮在系统应用中打开。"
-				}
-				f.selected.Set(&result)
-			}, "readInlineImage", f.project, name, false)
-			return
-		}
 		f.selected.Set(&result)
 	}, "readWorkspaceFile", f.project, name)
-}
-
-func imagePath(name string) bool {
-	switch strings.ToLower(path.Ext(name)) {
-	case ".avif", ".bmp", ".gif", ".ico", ".jpeg", ".jpg", ".png", ".svg", ".webp":
-		return true
-	}
-	return false
-}
-
-func decodeDataImage(url string) ui.ImageSource {
-	head, body, found := strings.Cut(url, ";base64,")
-	if !found || !strings.HasPrefix(head, "data:image/") {
-		return nil
-	}
-	data, err := base64.StdEncoding.DecodeString(body)
-	if err != nil {
-		return nil
-	}
-	if strings.HasPrefix(head, "data:image/svg") {
-		if svg, err := ui.ParseSVG(data); err == nil {
-			return svg
-		}
-		return nil
-	}
-	if bitmap, err := ui.DecodeBitmap(data); err == nil {
-		return bitmap
-	}
-	return nil
 }
 func (f *files) toggle(name string) {
 	if f.expanded.PeekHas(name) {
@@ -323,30 +346,192 @@ func (f *files) tree() {
 		})
 	}).Label("工作区文件").RowHeight(28).RowStyle(st.Of(st.Width(st.Fill), st.Padding(0, 4), st.Align(st.Center))).Style(rest, st.Padding(5, 0))
 }
-func (f *files) runHTML(name string) {
-	f.p.shell.Client.Invoke(func(url string, err error) {
+func (f *files) runHtml(name string) {
+	f.p.shell.Client.Invoke(func(result struct{ URL string }, err error) {
 		if err != nil {
 			f.p.shell.Fail(err)
 			return
 		}
-		if url != "" {
-			f.p.OpenBrowser(url)
+		if result.URL == "" {
+			f.p.shell.Fail(fmt.Errorf("没有可运行的 HTML 预览地址"))
+			return
 		}
+		f.p.shell.Client.Post(func() {
+			if f.p.scope.Peek().project != f.project {
+				return
+			}
+			f.p.browser.action(f.project, map[string]any{"type": "new", "url": result.URL})
+			f.p.Show(Browser)
+		})
 	}, "htmlPreviewUrl", f.project, name)
+}
+
+func (f *files) imageDocument(file *preview) {
+	ext := strings.ToUpper(strings.TrimPrefix(path.Ext(file.Path), "."))
+	attempt := ui.NewSignal(0)
+	ui.DynamicOn(attempt.Get, func(n int) {
+		source := ui.NewSignal[ui.ImageSource](nil)
+		failure := ui.NewSignal("")
+		f.p.shell.Client.Invoke(func(data string, err error) {
+			if err != nil {
+				failure.Set(err.Error())
+				return
+			}
+			if src := decodeFileImage(data); src != nil {
+				source.Set(src)
+			} else {
+				failure.Set("图片无法内联预览，请使用系统应用打开。")
+			}
+		}, "readInlineImage", f.project, file.Path, false)
+		zoom := ui.NewSignal(100)
+		rotation := ui.NewSignal(0)
+		ui.Dynamic(func() {
+			src := source.Get()
+			why := failure.Get()
+			toolbar(func() {
+				ui.Text(ext).Style(kit.Font(11), st.TextColor(kit.Tertiary))
+				if src != nil {
+					w, h := ui.ImageSize(src)
+					ui.Text(fmt.Sprintf("%d × %d", int(w), int(h))).Style(kit.Font(11), st.TextColor(kit.Tertiary), kit.Tabular)
+					toolButton("minus", 24, 14, "缩小图片", func() { zoom.Update(func(v int) int { return max(25, int(float32(v)/1.25)) }) }).Disabled(func() bool { return zoom.Get() <= 25 })
+					ui.Text(fmt.Sprintf("%d%%", zoom.Get())).Style(kit.Font(11), st.TextColor(kit.Secondary), kit.Tabular)
+					toolButton("add", 24, 14, "放大图片", func() { zoom.Update(func(v int) int { return min(400, int(float32(v)*1.25)) }) }).Disabled(func() bool { return zoom.Get() >= 400 })
+					toolButton("undo", 24, 14, "向左旋转图片", func() { rotation.Update(func(v int) int { return v - 90 }) })
+					toolButton("redo", 24, 14, "向右旋转图片", func() { rotation.Update(func(v int) int { return v + 90 }) })
+					toolButton("expand", 24, 14, "适应窗口", func() { zoom.Set(100); rotation.Set(0) })
+				}
+			})
+			switch {
+			case why != "":
+				errorBox(why, "重试读取图片", func() { attempt.Set(attempt.Peek() + 1) })
+			case src == nil:
+				progress("正在读取图片…")
+			default:
+				w, h := ui.ImageSize(src)
+				scale := float32(zoom.Get()) / 100
+				ui.Box().Style(kit.Grow, st.MinHeight(0), st.Width(st.Fill), st.Overflow(st.Scroll), st.Background(kit.Code), st.Align(st.Center), st.Justify(st.Center)).Children(func() {
+					ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain).Style(
+						st.Width(max(24, w*scale)), st.Height(max(16, h*scale)), st.Rotate(float32(rotation.Get())),
+					)
+				})
+			}
+		})
+	})
+}
+
+func (f *files) mediaDocument(file *preview, kind string) {
+	attempt := ui.NewSignal(0)
+	ui.DynamicOn(attempt.Get, func(n int) {
+		address := ui.NewSignal(fileMediaAddress{})
+		loaded := ui.NewSignal(false)
+		failure := ui.NewSignal("")
+		player := ui.NewSignal[*ui.VideoPlayer](nil)
+		playFailure := ui.NewSignal("")
+		ui.OnCleanup(func() {
+			if p := player.Peek(); p != nil {
+				p.Close()
+			}
+		})
+		f.p.shell.Client.Invoke(func(a fileMediaAddress, err error) {
+			loaded.Set(true)
+			if err != nil {
+				failure.Set(err.Error())
+				return
+			}
+			if !a.playable(kind) {
+				failure.Set("媒体类型或播放地址不匹配")
+				return
+			}
+			address.Set(a)
+		}, "getWorkspaceMediaUrl", f.project, file.Path)
+		open := func() {
+			if p := player.Peek(); p != nil {
+				p.Play()
+				return
+			}
+			a := address.Peek()
+			if a.URL == "" {
+				return
+			}
+			p, err := video.OpenURL(a.URL)
+			if err != nil {
+				playFailure.Set(err.Error())
+				return
+			}
+			player.Set(p)
+			p.Play()
+		}
+		ui.Dynamic(func() {
+			if why := failure.Get(); why != "" {
+				errorBox(why, "重试媒体预览", func() { attempt.Set(attempt.Peek() + 1) })
+				return
+			}
+			if !loaded.Get() || address.Get().URL == "" {
+				progress("正在读取媒体…")
+				return
+			}
+			if err := playFailure.Get(); err != "" {
+				errorBox(err, "重试媒体预览", func() { attempt.Set(attempt.Peek() + 1) })
+				return
+			}
+			p := player.Get()
+			if p == nil {
+				ui.Column().Style(st.Grow(1), st.MinHeight(0), st.Align(st.Center), st.Justify(st.Center), st.Gap(12)).Children(func() {
+					kit.Icon("play", 28).Style(st.TextColor(kit.Tertiary))
+					play := "播放视频"
+					if kind == "audio" {
+						play = "播放音频"
+					}
+					kit.Button(play, open)
+					ui.Text(path.Base(file.Path)).Style(text12, st.TextColor(kit.Secondary))
+				})
+				return
+			}
+			ui.Box().Style(kit.Grow, st.MinHeight(0), st.Width(st.Fill), st.Padding(12), st.Gap(8)).Children(func() {
+				if p.Err() != nil {
+					errorBox("系统播放器无法解码这份媒体", "重试媒体预览", func() { attempt.Set(attempt.Peek() + 1) })
+				} else {
+					fileMediaControls(p, kind, path.Base(file.Path))
+				}
+			})
+		})
+	})
+}
+
+func fileMediaControls(p *ui.VideoPlayer, kind, name string) {
+	height := float32(1)
+	if kind == "video" {
+		height = 260
+	}
+	ui.Video(p).Fit(ui.Contain).Style(st.Width(st.Fill), st.Height(height))
+	ui.Row().Style(st.Align(st.Center), st.Gap(6)).Children(func() {
+		ui.Show(p.IsPlaying, func() { kit.FilledIconButton("pause", 28, 14, "暂停播放", p.Pause) }, func() { kit.FilledIconButton("play", 28, 14, "继续播放", p.Play) })
+		kit.Ellipsis(name).Style(kit.Grow)
+		stamp := func(d time.Duration) string { return fmt.Sprintf("%d:%02d", int(d/time.Minute), int(d/time.Second)%60) }
+		ui.Text(func() string { return stamp(p.Position()) + " / " + stamp(p.Duration()) }).Style(st.FontSize(11), st.TextColor(kit.Secondary), kit.Tabular)
+		muted := ui.NewSignal(p.Muted())
+		ui.Show(muted, func() {
+			kit.FilledIconButton("volume-off", 28, 14, "取消静音", func() { p.SetMuted(false); muted.Set(false) })
+		}, func() { kit.FilledIconButton("volume", 28, 14, "静音", func() { p.SetMuted(true); muted.Set(true) }) })
+	})
+	ui.Show(func() bool { return p.Duration() > 0 }, func() {
+		elapsed := ui.NewSignal(float64(0))
+		ui.Watch(p.Position, func(now, _ time.Duration) { elapsed.Set(float64(now) / float64(ui.Untrack(p.Duration))) })
+		ui.Slider(elapsed, 0, 1).Label("播放进度").Style(st.Width(st.Fill)).OnChange(func() { p.Seek(time.Duration(elapsed.Peek() * float64(ui.Untrack(p.Duration)))) })
+	})
 }
 
 func (f *files) document(file *preview) {
 	closeFile := func() { f.selected.Set(nil); f.hideTree.Set(false) }
 	refresh := func() { f.preview(file.Path, true) }
-	ext := strings.ToLower(path.Ext(file.Path))
-	html := ext == ".html" || ext == ".htm"
 	toolbar(func() {
 		ui.Show(f.narrow, func() { toolButton("arrow-left", 24, 14, "返回文件列表", closeFile) })
 		ui.Text(file.Path).Tooltip(file.Path).TruncateStart().Style(kit.Grow, st.SingleLine(true))
-		if html && !file.loading && file.failure == "" {
-			toolButton("play", 24, 14, "运行页面", func() { f.runHTML(file.Path) })
-		}
 		if !file.loading && file.failure == "" {
+			ext := strings.ToLower(path.Ext(file.Path))
+			if ext == ".html" || ext == ".htm" {
+				textButton("globe", "运行页面", 24, func() { f.runHtml(file.Path) })
+			}
 			toolButton("external", 24, 14, "使用系统应用打开", func() { f.p.shell.Client.Run(f.p.shell.Fail, "openWorkspaceFile", f.project, file.Path) })
 		}
 		toolButton("refresh", 24, 14, "重新读取", refresh)
@@ -360,15 +545,16 @@ func (f *files) document(file *preview) {
 		})
 		toolButton("close", 24, 14, "关闭当前文件", closeFile)
 	})
+	ext := strings.ToLower(path.Ext(file.Path))
 	switch {
 	case file.loading:
 		progress("正在读取文件…")
 	case file.failure != "":
 		errorBox(file.failure, "重试读取", refresh)
-	case file.Image != nil:
-		ui.Box().Style(rest, st.Align(st.Center), st.Justify(st.Center), st.Padding(12), st.Background(kit.Soft)).Children(func() {
-			ui.Image(func() ui.ImageSource { return file.Image }).Style(st.Width(st.Fill), st.Height(st.Fill), st.MinHeight(0))
-		})
+	case fileImageExt(ext):
+		f.imageDocument(file)
+	case fileMediaKind(file.Path) != "":
+		f.mediaDocument(file, fileMediaKind(file.Path))
 	case file.Binary:
 		emptyState("file", "二进制文件", "可以使用上方按钮在系统应用中打开。", nil)
 	case file.Content == "":

@@ -309,7 +309,7 @@ func (c *Center) visionModel() {
 		}
 		var models []desk.Model
 		for _, model := range c.configured() {
-			if model.Capabilities.Vision && active[model.Provider] {
+			if model.Available && model.Capabilities.Vision && active[model.Provider] {
 				models = append(models, model)
 			}
 		}

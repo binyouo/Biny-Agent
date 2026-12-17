@@ -126,7 +126,7 @@ function bundleHelper() {
   console.log(`共享数据辅助程序 Electron ${version}。`);
 }
 
-function buildRuntime() {
+async function buildRuntime() {
   if (process.platform !== "darwin") throw new Error("Beta 目前只支持在 macOS 上构建。");
   const [major] = process.versions.node.split(".").map(Number);
   if (major < 22) throw new Error("需要 Node.js 22 或更高版本。");
@@ -150,6 +150,17 @@ function buildRuntime() {
   mkdirSync(shared, { recursive: true });
   writeFileSync(path.join(shared, "package.json"), JSON.stringify({ name: "Biny", version, type, main: "main.mjs" }));
   writeFileSync(path.join(shared, "main.mjs"), 'import "../dist/desktop/bridge/shared.js";\n');
+  // 接力窗口和沙盒图表页使用原版组件。只构建两个入口，不写 Electron 应用产物。
+  const { build } = await import("vite");
+  const { default: react } = await import("@vitejs/plugin-react");
+  const renderer = path.join(root, "src/desktop/renderer");
+  await build({
+    configFile: false, root: renderer, base: "./", plugins: [react()], logLevel: "warn",
+    build: {
+      outDir: path.join(shared, "out/renderer"), emptyOutDir: true, reportCompressedSize: false,
+      rollupOptions: { input: [path.join(renderer, "remote.html"), path.join(renderer, "mygo-diagram.html")] }
+    }
+  });
   const packages = importedPackages(path.join(runtime, "dist"));
   const count = installClosure(packages);
   bundleNode();
@@ -176,5 +187,5 @@ function buildApp() {
   console.log(`\n${target}`);
 }
 
-buildRuntime();
+await buildRuntime();
 if (!process.argv.includes("--runtime-only")) buildApp();

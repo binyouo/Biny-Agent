@@ -160,7 +160,7 @@ func (p *Panels) sync() {
 	p.renderResizing.Set(false)
 	p.rail.reset()
 	p.scope.Set(p.newScope())
-	if changed && p.view.Peek() == Rendering {
+	if p.view.Peek() == Rendering {
 		p.view.Set(Files)
 	}
 	if p.open.Peek() {

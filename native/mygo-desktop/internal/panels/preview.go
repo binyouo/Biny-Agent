@@ -361,12 +361,12 @@ func (v *projectPreview) toolbar() {
 			v.refreshAvailability()
 			v.refreshStatus(nil)
 		}).Disabled(func() bool { return v.checking.Get() || busy })
-		if v.serverID.Get() != "" {
+		ui.Show(func() bool { return v.serverID.Get() != "" }, func() {
 			toolButton("terminal", 24, 14, "查看开发服务器终端", func() {
 				v.p.shells(v.project).requested = "preview"
 				v.p.Show(Terminal)
 			})
-		}
+		})
 		ui.Box().Style(kit.Grow).Children(func() {
 			ui.Show(func() bool { return v.notice.Get() != "" }, func() {
 				ui.Text(v.notice).Style(text11, st.TextColor(kit.Tertiary), st.SingleLine(true))

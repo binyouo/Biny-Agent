@@ -5,6 +5,7 @@ import { desktopIpc } from "../protocol.js";
 // 这两组原版接口独立于 desktopIpc，沿用原通道和参数。事件不能作为请求调用。
 export const bridgeDesktopIpc = {
   ...desktopIpc,
+  remotePairingQRCode: "mygo:remote:pairing-qr",
   computerStatus: computerIpc.status, computerEnable: computerIpc.enable, computerControl: computerIpc.control,
   computerPreview: computerIpc.preview, computerLogging: computerIpc.logging, computerStrict: computerIpc.strict,
   computerApprove: computerIpc.approve, computerRevoke: computerIpc.revoke, computerDiagnostics: computerIpc.diagnostics,

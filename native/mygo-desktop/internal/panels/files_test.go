@@ -1,9 +1,11 @@
 package panels
 
 import (
-	"github.com/egoist/mygo/ui"
+	"encoding/base64"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func TestProjectTree(t *testing.T) {
@@ -88,30 +90,66 @@ func TestFindAndAttachReference(t *testing.T) {
 	r.clean()
 }
 
-func TestImageAndHTMLPreview(t *testing.T) {
-	r := newRig(t, 1440, 900)
-	r.backend.results["listWorkspaceDirectory"] = directory{Entries: []fileEntry{{"a.png", "a.png", "file"}, {"index.html", "index.html", "file"}}}
+func imageDataURL() string {
+	return "data:image/svg+xml;base64," + base64.StdEncoding.EncodeToString([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24"></svg>`))
+}
+
+func TestImageAndMediaFilePreview(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.panels.SetWidth(670)
+	r.backend.results["listWorkspaceDirectory"] = directory{Entries: []fileEntry{{"pic.png", "pic.png", "file"}, {"clip.mp4", "clip.mp4", "file"}}}
 	r.backend.results["readWorkspaceFile"] = answer(func(args []any) (any, error) {
-		switch args[1] {
-		case "a.png":
-			return preview{Path: "a.png", Binary: true}, nil
-		case "index.html":
-			return preview{Path: "index.html", Content: "<h1>hello</h1>", Bytes: 14}, nil
-		}
-		return preview{Path: args[1].(string)}, nil
+		return preview{Path: args[1].(string), Binary: true, Bytes: 12}, nil
 	})
-	r.backend.results["readInlineImage"] = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
-	r.backend.results["htmlPreviewUrl"] = "http://127.0.0.1:4173/index.html"
+	r.backend.results["readInlineImage"] = imageDataURL()
+	r.backend.results["getWorkspaceMediaUrl"] = fileMediaAddress{URL: "http://127.0.0.1:3210/media/clip.mp4", MimeType: "video/mp4"}
 	r.open(Files)
-	r.click("a.png")
-	r.count("readInlineImage", 1)
-	r.wantNo("二进制文件")
-	r.click("返回文件列表")
-	r.click("index.html")
+	r.click("pic.png")
+	r.want("缩小图片", "放大图片", "100%", "24 × 24", "向左旋转图片", "向右旋转图片", "适应窗口")
+	if len(r.backend.named("readInlineImage")) != 1 {
+		t.Fatal("did not load the project image")
+	}
+	r.click("放大图片")
+	r.want("125%")
+	r.click("适应窗口")
+	r.want("100%")
+	r.click("clip.mp4")
+	r.want("播放视频", "clip.mp4")
+	if calls := r.backend.named("getWorkspaceMediaUrl"); len(calls) != 1 || calls[0].Args[0] != "p1" || calls[0].Args[1] != "clip.mp4" {
+		t.Fatalf("media request: %#v", calls)
+	}
+	r.clean()
+}
+
+func TestMediaFilePreviewFailureAndRetry(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.backend.results["listWorkspaceDirectory"] = directory{Entries: []fileEntry{{"clip.mp4", "clip.mp4", "file"}}}
+	r.backend.results["readWorkspaceFile"] = preview{Path: "clip.mp4", Binary: true}
+	r.backend.results["getWorkspaceMediaUrl"] = fileMediaAddress{URL: "http://127.0.0.1:3210/media/clip.mp4", MimeType: "text/plain"}
+	r.open(Files)
+	r.click("clip.mp4")
+	r.want("媒体类型或播放地址不匹配")
+	r.backend.results["getWorkspaceMediaUrl"] = fileMediaAddress{URL: "http://127.0.0.1:3210/media/clip.mp4", MimeType: "video/mp4"}
+	r.click("重试媒体预览")
+	r.want("播放视频")
+	r.clean()
+}
+
+func TestRunHTMLPreviewOpensBrowser(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.backend.results["listWorkspaceDirectory"] = directory{Entries: []fileEntry{{"site.html", "site.html", "file"}}}
+	r.backend.results["readWorkspaceFile"] = preview{Path: "site.html", Content: "<h1>hello</h1>", Bytes: 16}
+	r.backend.results["htmlPreviewUrl"] = map[string]any{"url": "http://127.0.0.1:4173/site.html"}
+	r.open(Files)
+	r.click("site.html")
 	r.click("运行页面")
-	r.count("htmlPreviewUrl", 1)
+	action := r.count("browserAction", 1)
+	a, _ := action.Args[1].(map[string]any)
+	if a["type"] != "new" || a["url"] != "http://127.0.0.1:4173/site.html" {
+		t.Fatalf("browser action: %#v", action.Args)
+	}
 	if !r.panels.Showing(Browser) {
-		t.Fatal("运行页面后应切到浏览器面板")
+		t.Fatal("did not open the browser panel")
 	}
 	r.clean()
 }

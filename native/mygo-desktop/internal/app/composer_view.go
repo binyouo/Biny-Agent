@@ -42,38 +42,55 @@ func (s *Store) composerArea(hero func() bool) {
 	})
 }
 
+type bannerButton struct {
+	label string
+	run   func()
+}
+
 // statusBanner 显示妨碍继续对话的状态，以及对应的处理入口。
 func (s *Store) statusBanner() {
 	ui.Dynamic(func() {
 		workspace, state := s.workspace.Get(), s.state.Get()
 		switch {
 		case workspace.Project.Missing:
-			s.banner(kit.Amber, "warning", "项目文件夹不可用", "历史仍可阅读。文件夹恢复后重新打开项目即可继续。", "", nil)
+			s.banner(kit.Amber, "warning", "项目文件夹不可用", "历史仍可阅读。文件夹恢复后重新打开项目即可继续。", bannerButton{"打开其他项目", s.OpenProject})
 		case workspace.Project.ID != "" && workspace.RequiresModel:
-			s.banner(kit.Accent, "info", "还没有可用的模型", "填写服务商端点、模型和密钥后就能开始对话。", "配置模型供应商…", func() { s.OpenSettings("模型") })
+			s.banner(kit.Accent, "info", "还没有可用的模型", "填写服务商端点、模型和密钥后就能开始对话。", bannerButton{"配置模型供应商…", func() { s.OpenSettings("模型") }})
 		case state.Conflict != "":
-			s.banner(kit.Amber, "warning", "会话正在别处使用", state.Conflict, "重试", s.RetryRuntime)
-		case firstOf(state.RuntimeError, runtimeMessage(workspace)) != "":
-			s.banner(kit.Red, "circle-alert", "后台运行出错", firstOf(state.RuntimeError, runtimeMessage(workspace)), "重试", s.RetryRuntime)
-		case state.Recovery != nil && !state.Busy:
-			label, run := "", (func())(nil)
-			if state.Recovery.CanContinue {
-				label, run = "继续", s.Resume
+			actions := []bannerButton{{"刷新状态", s.RetryRuntime}}
+			if s.here().SessionID != "" {
+				actions = append(actions, bannerButton{"创建聊天分支", func() { s.BranchSession(s.here()) }})
 			}
-			s.banner(kit.Amber, "play", "任务已暂停", firstOf(state.Recovery.Message, "可以继续，也可以直接发送新的要求。"), label, run)
+			s.banner(kit.Amber, "warning", "会话正在别处使用", state.Conflict, actions...)
+		case firstOf(state.RuntimeError, runtimeMessage(workspace)) != "":
+			s.banner(kit.Red, "circle-alert", "后台运行出错", firstOf(state.RuntimeError, runtimeMessage(workspace)),
+				bannerButton{"重试", s.RetryRuntime}, bannerButton{"打开其他项目", s.OpenProject})
+		case state.Recovery != nil && !state.Busy:
+			var actions []bannerButton
+			if state.Recovery.CanContinue {
+				actions = append(actions, bannerButton{"继续", s.Resume})
+			}
+			actions = append(actions, bannerButton{"打开其他项目", s.OpenProject})
+			s.banner(kit.Amber, "play", "任务已暂停", firstOf(state.Recovery.Message, "可以继续，也可以直接发送新的要求。"), actions...)
 		}
 	})
 }
 
-func (s *Store) banner(color st.Color, svg string, title, text, action string, run func()) {
-	ui.Row().Role(ui.RoleStatus).Label(title).Style(st.Align(st.Center), st.Gap(10), st.Padding(8, 12), st.Radius(10), st.Background(kit.Soft), st.Width(st.Fill)).Children(func() {
+func (s *Store) banner(color st.Color, svg string, title, text string, actions ...bannerButton) {
+	ui.Row().Role(ui.RoleStatus).Label(title).Style(st.Align(st.Center), st.Gap(10), st.Wrap(true), st.Padding(8, 12), st.Radius(10), st.Background(kit.Soft), st.Width(st.Fill)).Children(func() {
 		kit.Icon(svg, 16).Style(st.TextColor(color))
 		ui.Column().Style(st.Grow(1), st.MinWidth(0), st.Gap(1)).Children(func() {
 			ui.Text(title).Style(st.FontWeight(st.Medium))
 			ui.Text(text).Selectable().Style(kit.Font(12), st.TextColor(kit.Secondary), st.MaxLines(4))
 		})
-		if run != nil {
-			kit.Button(action, run)
+		if len(actions) > 0 {
+			ui.Row().Style(st.NoShrink(true), st.Align(st.Center), st.Gap(6), st.Wrap(true)).Children(func() {
+				for _, action := range actions {
+					if action.run != nil {
+						kit.Button(action.label, action.run)
+					}
+				}
+			})
 		}
 	})
 }

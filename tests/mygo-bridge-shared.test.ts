@@ -48,6 +48,13 @@ test("共享模式互斥、浏览器环境持久化和 MCP 服务管理", {
       assert.equal((await other.exited).code, 73);
     } finally { await other.close(); }
     assert.equal((await active.desktop("remoteAccessStatus")).state, "disabled");
+    assert.deepEqual((await active.desktop("remoteClientStatus")).hosts, []);
+    await assert.rejects(active.desktop("remoteClientOpen", { link: "not-a-pairing-link", remember: false }));
+    await assert.rejects(active.desktop("remotePairingQRCode", "not-a-pairing-link"));
+    const remote = readFileSync(path.join(runtime!, "shared/out/renderer/remote.html"), "utf8");
+    const script = /src="(\.\/assets\/remote-[^"]+\.js)"/u.exec(remote)?.[1];
+    assert.ok(script);
+    assert.ok(readFileSync(path.join(runtime!, "shared/out/renderer", script)).length > 0);
     assert.equal((await active.desktop("computerStatus")).preview, defaultConfig.computer.previewEnabled);
     assert.deepEqual((await active.desktop("appshotsState")).settings, defaultConfig.appshots);
     await assert.rejects(active.desktop("computerControl", "invalid"));

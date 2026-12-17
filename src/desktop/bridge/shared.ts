@@ -8,9 +8,11 @@ import os from "node:os";
 import path from "node:path";
 import { globalAgentDir, globalConfigDir } from "../../config/paths.js";
 import { DesktopConfigStore } from "../electron/main/DesktopConfigStore.js";
+import { configureSafeStorageForHome } from "../electron/main/DesktopSafeStorageCredentialStore.js";
 import { startRuntimeHostApp } from "../electron/main/runtimeHostStartup.js";
 
 app.setName("Biny");
+configureSafeStorageForHome(app);
 const userDataRoot = path.join(os.homedir(), "Library", "Application Support", "Biny");
 app.setPath("userData", userDataRoot);
 globalThis.console = new Console(process.stderr, process.stderr);

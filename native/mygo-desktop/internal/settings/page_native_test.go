@@ -37,6 +37,20 @@ func TestComputerControlsAreExplicit(t *testing.T) {
 	if args := r.last("computerApprove"); args[0] != "test.demo" {
 		t.Fatal(args)
 	}
+	approved := doc{"strictApproval": true, "permissions": doc{"accessibility": "granted", "screenRecording": "denied"}, "approvals": []doc{{"bundleId": "test.demo", "appName": "Demo", "approvedAt": "2026-12-18T00:00:00Z"}}}
+	r.backend.set("computerDiagnostics", approved)
+	r.backend.set("computerRevoke", approved)
+	r.click("检查权限")
+	r.click("撤销 Demo")
+	if len(r.backend.named("computerRevoke")) != 0 {
+		t.Fatal("revoke should ask for confirmation")
+	}
+	r.click("取消")
+	r.click("撤销 Demo")
+	r.click("确认撤销")
+	if args := r.last("computerRevoke"); args[0] != "test.demo" {
+		t.Fatal(args)
+	}
 }
 func TestAppshotTargetPatch(t *testing.T) {
 	r := newRig(t, 880, 680)
@@ -51,6 +65,20 @@ func TestAppshotTargetPatch(t *testing.T) {
 	patch := r.last("appshotsSettings")[0].(map[string]any)
 	if len(patch) != 1 || patch["target"] != "new" {
 		t.Fatal(patch)
+	}
+}
+
+func TestAppshotPermissionLink(t *testing.T) {
+	r := newRig(t, 960, 730)
+	r.c.hooks.Shared = true
+	r.backend.set("appshotsState", doc{"settings": doc{"target": "current"}, "error": "tap_unavailable"})
+	r.backend.set("computerAccessibility", doc{})
+	r.backend.set("appshotsPrewarm", doc{"settings": doc{"target": "current"}, "active": true})
+	r.open("Appshots")
+	r.want("打开辅助功能设置")
+	r.click("打开辅助功能设置")
+	if len(r.backend.named("computerAccessibility")) != 1 || len(r.backend.named("appshotsPrewarm")) != 1 {
+		t.Fatal("permission link should request accessibility and prewarm")
 	}
 }
 func TestNativeSettingsBounds(t *testing.T) {

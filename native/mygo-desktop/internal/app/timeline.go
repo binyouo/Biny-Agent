@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 )
@@ -129,6 +130,9 @@ func (v *timelineView) streamOptions(row *Row) *markdown.Options {
 		return v.md
 	}
 	options, reveal := v.s.markdownOptions(kit.FontSize.Peek()), &markdown.Reveal{Unit: markdown.AtOnce, Fade: -1}
+	options.Block = func(doc *parser.Document, i int) bool {
+		return v.s.chatBlockStream(doc, i, func() bool { return !row.done.Get() })
+	}
 	options.Reveal = reveal
 	ui.Current().After(50*time.Millisecond, func() { *reveal = markdown.DefaultReveal })
 	return options
@@ -379,8 +383,8 @@ func (s *Store) codeBlock(text string, diff bool, filename string, maxHeight flo
 		}
 		return ui.Column().Style(box, st.Height(height), st.Padding(8, 0)).Children(func() {
 			ui.List(items, func(l line) int { return l.index }, func(l line, r ui.ListRow) {
-				ui.Text(strings.ReplaceAll(l.text, "\t", "    ")).PreserveSpaces().Style(st.Font(kit.MonoFont), st.FontSize(size), st.NoWrap(true), st.Padding(0, 12), diffLine(l.text))
-			}).RowHeight(lineHeight).RowStyle(st.Of(st.Padding(0), st.Width(st.Fill), st.Align(st.Stretch))).Label("差异").Style(st.Grow(1))
+				ui.Text(strings.ReplaceAll(l.text, "\t", "    ")).PreserveSpaces().Style(st.Font(kit.MonoFont), st.FontSize(size), st.Width(st.Fill), st.MinHeight(lineHeight), st.LineHeight(1.55), st.Padding(0, 12), diffLine(l.text))
+			}).EstimatedRowHeight(lineHeight).RowStyle(st.Of(st.Padding(0), st.Width(st.Fill), st.Align(st.Stretch))).Label("差异").Style(st.Grow(1))
 		})
 	}
 	if filename == "" && len(text) <= 8192 {
@@ -569,7 +573,8 @@ func (v *timelineView) assistant(row *Row) {
 	ui.Show(func() bool { return v.s.streaming.Get() || row.done.Get() }, func() {
 		raw := ui.NewSignal(false)
 		ui.Show(func() bool { return v.s.renderMarkdown.Get() && !raw.Get() }, func() {
-			markdown.Stream(row.text, row.done, v.streamOptions(row)).ContextMenu(func(m *ui.Menu) {
+			display := ui.NewMemo(func() string { return strings.ReplaceAll(row.text.Get(), "<--Christmas-->", "🎄") })
+			markdown.Stream(display, row.done, v.streamOptions(row)).ContextMenu(func(m *ui.Menu) {
 				m.Item("查看 Markdown 源码").OnClick(func() { raw.Set(true) })
 				m.Item("复制 Markdown").OnClick(func() { ui.Current().WriteClipboard(row.text.Peek()) })
 				m.EditItems()

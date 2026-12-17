@@ -14,6 +14,7 @@ func TestRemoteAccessPage(t *testing.T) {
 		Devices:    []remoteDevice{{ID: "d1", Name: "iPhone", App: "Biny iOS", LastSeen: "2026-12-17T08:00:00Z", RemoteControl: "ask"}},
 		Persistent: true,
 	}
+	r.backend.set("remotePairingQRCode", qrPlaceholder(t))
 	r.backend.set("remoteAccessStatus", func([]any) any { return status })
 	r.backend.set("remoteAccessStart", func([]any) any {
 		status.State = "connected"
@@ -98,7 +99,13 @@ func TestRemoteAccessPage(t *testing.T) {
 	r.want("biny://pair?code=abc")
 	r.click("重新生成")
 	r.clickIn("重新生成配对码？", "重新生成")
-	r.want("biny://pair?code=new")
+	if r.has("biny://pair?code=new") {
+		t.Fatal("换码后不应继续显示密钥")
+	}
+	r.click("显示")
+	if r.last("remotePairingQRCode")[0] != "biny://pair?code=new" {
+		t.Fatal("二维码未更新")
+	}
 	r.click("移除 iPhone")
 	r.clickIn("移除「iPhone」？", "移除")
 	r.last("remoteAccessRemoveDevice")

@@ -203,6 +203,7 @@ export class BridgeService {
       return current === revision ? { revision: current } : { revision: current, view };
     },
     "turn.text": async ({ projectId, sessionId, turn, side, format }) => ({ text: present(this.requireView(projectId, sessionId).text(turn, side, format)) }),
+    "change.read": async ({ projectId, sessionId, path, revision, offset }) => this.requireView(projectId, sessionId).changes().read(path, revision, offset),
     "turn.trace": async ({ projectId, sessionId, turn }) => {
       const shown = present(this.requireView(projectId, sessionId).turn(turn));
       const stored = buildSessionTimeline(await this.desktop.invoke("readSessionTrace", [projectId, sessionId]) as SessionEvent[], [])
@@ -227,6 +228,7 @@ export class BridgeService {
       this.publishView(view);
       return {};
     },
+    "render.diagram": async input => (await import("./diagram.js")).renderDiagram(input),
     "highlight": async ({ code, language, path: file }) => await highlightCode(code, language, file),
     "send": async ({ projectId, sessionId, text, attachments, messageId, delivery, expectedRunId, memory, capabilities, fastMode }) => {
       if (delivery === "steer" && !expectedRunId) throw new BridgeOperationError("invalid_request", "插话需要指明目标回合。");
@@ -459,6 +461,7 @@ export class BridgeService {
     const run = activeRun(snapshot);
     const document = view.current;
     const next = {
+      changes: view.changes().summaries,
       type: "session", projectId: view.projectId, sessionId: view.sessionId, view: view.view, title: this.titles.get(key),
       busy: run !== undefined || pendingPermission(snapshot) !== undefined, runId: run?.runId ?? pendingPermission(snapshot)?.runId, runStatus: run?.status,
       compacting: snapshot?.state.kind === "maintenance" && snapshot.state.operation === "compact",

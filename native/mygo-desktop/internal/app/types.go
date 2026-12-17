@@ -42,6 +42,7 @@ type Recovery struct {
 type Reaction struct{ Emoji, By string }
 
 type SessionState struct {
+	Changes        []ChangedFile         `json:"changes"`
 	Reactions      map[string][]Reaction `json:"reactions,omitempty"`
 	ProjectID      string                `json:"projectId"`
 	SessionID      string                `json:"sessionId"`
@@ -165,10 +166,12 @@ type Question struct {
 }
 
 type ChangedFile struct {
-	Description string `json:"description"`
-	Path        string `json:"path"`
-	Operation   string `json:"operation"`
-	Status      string `json:"status"`
+	SourcePath, Revision  string
+	ChangeCount, Add, Del int
+	Description           string `json:"description"`
+	Path                  string `json:"path"`
+	Operation             string `json:"operation"`
+	Status                string `json:"status"`
 }
 
 type MessageVersion struct{ Index, Count int }

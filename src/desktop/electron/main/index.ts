@@ -1,8 +1,10 @@
 import { app } from "electron";
 import { globalConfigDir } from "../../../config/paths.js";
 import { startRuntimeHostApp } from "./runtimeHostStartup.js";
+import { configureSafeStorageForHome } from "./DesktopSafeStorageCredentialStore.js";
 
 app.setName("Biny");
+configureSafeStorageForHome(app);
 
 const runtimeHostLaunchIndex = process.argv.indexOf("--biny-runtime-host");
 const memoryOwnerLaunchIndex = process.argv.indexOf("--biny-memory-owner");

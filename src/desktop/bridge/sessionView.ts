@@ -1,3 +1,4 @@
+import { createChangeReader } from "./changes.js";
 import { isTerminalRunEvent, type AgentHostEvent } from "../../runtime/agentEvents.js";
 import { splitAttachmentReferences } from "../../attachments/references.js";
 import type { TaskInspection, TaskInspectionOptions } from "../../runtime/TaskCommunication.js";
@@ -48,6 +49,9 @@ interface PendingRewrite {
  * 快照读取期间到达的事件按对象身份去重，既不漏也不重复。
  */
 export class BridgeSessionView {
+  private readonly changeReader = createChangeReader();
+  changes() { return this.changeReader(this.rewritten(this.turns())); }
+
   private readonly projector = createSessionTimelineProjector();
   private cache = new WeakMap<TimelineTurn, BridgeRow[]>();
   private cachedReadOnly = false;

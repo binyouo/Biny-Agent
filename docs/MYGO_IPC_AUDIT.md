@@ -2,7 +2,7 @@
 
 由 `node scripts/audit-mygo-parity.mjs` 生成。功能结论、验收范围和优先级见 [日常替代审计](MYGO_PARITY.md)。
 
-共 276 项，同名引用 188，未检出 62，专用协议 16，原生路径 10。
+共 276 项，同名引用 195，未检出 55，专用协议 16，原生路径 10。
 
 以 `src/desktop/protocol.ts` 中的 desktopIpc 为全集，含事件和窗口操作。按声明顺序逐项列出。证据路径相对于 `native/mygo-desktop/internal`，顶层 Go 文件除外。
 
@@ -94,8 +94,8 @@
 | `runtimeEvents` | `desktop:runtime:events` | 未检出 | — |
 | `openBrowser` | `desktop:browser:open` | 原生路径 | panels/browser.go |
 | `browserSnapshot` | `desktop:browser:snapshot` | 未检出 | — |
-| `browserInspect` | `desktop:browser:inspect` | 未检出 | — |
-| `browserCapture` | `desktop:browser:capture` | 未检出 | — |
+| `browserInspect` | `desktop:browser:inspect` | 同名引用 | panels/browser.go |
+| `browserCapture` | `desktop:browser:capture` | 同名引用 | panels/browser.go |
 | `browserRelayStatus` | `desktop:browser:relay-status` | 同名引用 | settings/page_browser.go |
 | `remoteAccessStatus` | `desktop:remote:status` | 同名引用 | settings/page_remote.go |
 | `personalMain` | `desktop:personal:main` | 同名引用 | app/sessions.go |
@@ -120,10 +120,10 @@
 | `remoteAccessSetToken` | `desktop:remote:token` | 同名引用 | settings/page_remote.go |
 | `remoteAccessRemoveDevice` | `desktop:remote:remove-device` | 同名引用 | settings/page_remote.go |
 | `remoteAccessSetRemoteControl` | `desktop:remote:set-remote-control` | 同名引用 | settings/page_remote.go |
-| `remoteClientStatus` | `desktop:remote-client:status` | 未检出 | — |
-| `remoteClientOpen` | `desktop:remote-client:open` | 未检出 | — |
-| `remoteClientForget` | `desktop:remote-client:forget` | 未检出 | — |
-| `remoteClientSetOpenOnLaunch` | `desktop:remote-client:open-on-launch` | 未检出 | — |
+| `remoteClientStatus` | `desktop:remote-client:status` | 同名引用 | settings/remote_client.go |
+| `remoteClientOpen` | `desktop:remote-client:open` | 同名引用 | settings/remote_client.go |
+| `remoteClientForget` | `desktop:remote-client:forget` | 同名引用 | settings/remote_client.go |
+| `remoteClientSetOpenOnLaunch` | `desktop:remote-client:open-on-launch` | 同名引用 | settings/remote_client.go |
 | `remoteHosts` | `desktop:remote-hosts:list` | 同名引用 | app/dialogs.go |
 | `remoteHostCreate` | `desktop:remote-hosts:create` | 同名引用 | settings/page_remote.go |
 | `remoteHostRemove` | `desktop:remote-hosts:remove` | 同名引用 | settings/page_remote.go |
@@ -134,7 +134,7 @@
 | `browserRelayOpenChrome` | `desktop:browser:relay-open-chrome` | 同名引用 | settings/page_browser.go |
 | `browserRelaySetup` | `desktop:browser:relay-setup` | 同名引用 | settings/page_browser.go |
 | `browserRelayDisconnect` | `desktop:browser:relay-disconnect` | 同名引用 | settings/page_browser.go |
-| `browserEnvironments` | `desktop:browser:environments` | 同名引用 | settings/page_browser.go |
+| `browserEnvironments` | `desktop:browser:environments` | 同名引用 | panels/browser.go |
 | `browserEnvironmentCreate` | `desktop:browser:environment:create` | 同名引用 | settings/page_browser.go |
 | `browserEnvironmentUpdate` | `desktop:browser:environment:update` | 同名引用 | settings/page_browser.go |
 | `browserEnvironmentDelete` | `desktop:browser:environment:delete` | 同名引用 | settings/page_browser.go |
@@ -161,7 +161,7 @@
 | `memoryEntries` | `desktop:memory:entries` | 同名引用 | settings/page_memory.go |
 | `referenceKinds` | `desktop:references:kinds` | 未检出 | — |
 | `referenceSearch` | `desktop:references:search` | 同名引用 | app/completion.go |
-| `referenceResolve` | `desktop:references:resolve` | 同名引用 | panels/references.go |
+| `referenceResolve` | `desktop:references:resolve` | 同名引用 | app/links.go |
 | `referenceBacklinks` | `desktop:references:backlinks` | 未检出 | — |
 | `referenceCaptureSnippet` | `desktop:references:snippet` | 未检出 | — |
 | `referenceCaptureQuote` | `desktop:references:quote` | 未检出 | — |
@@ -224,8 +224,8 @@
 | `workspaceFileIndex` | `desktop:file:index` | 同名引用 | app/search.go |
 | `readWorkspaceFile` | `desktop:file:read` | 同名引用 | panels/files.go |
 | `htmlPreviewUrl` | `desktop:file:html-preview-url` | 同名引用 | panels/files.go |
-| `getWorkspaceMediaUrl` | `desktop:file:media-url` | 未检出 | — |
-| `readInlineImage` | `desktop:file:read-image` | 同名引用 | app/view.go |
+| `getWorkspaceMediaUrl` | `desktop:file:media-url` | 同名引用 | app/markdown_media_view.go |
+| `readInlineImage` | `desktop:file:read-image` | 同名引用 | app/markdown_media_view.go |
 | `openWorkspaceFile` | `desktop:file:open` | 同名引用 | app/attachments.go |
 | `openExternal` | `desktop:external:open` | 同名引用 | settings/page_mcp.go |
 | `openSystemSettings` | `desktop:system-settings:open` | 同名引用 | settings/page_activity.go |
