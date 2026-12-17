@@ -1,0 +1,35 @@
+{
+  "version": 2,
+  "projects": [
+    {
+      "id": "p1",
+      "name": "示例项目",
+      "path": "/work/示例项目",
+      "pinned": true
+    }
+  ],
+  "activeProjectId": "p1",
+  "selectedSessionIds": {
+    "p1": "s1"
+  },
+  "activeView": "chat",
+  "sidebarWidth": 277,
+  "filePanelWidth": 516,
+  "themePreference": "dark",
+  "fontPreference": {
+    "family": "system",
+    "size": 17
+  },
+  "quickChat": {
+    "autoHideOnBlur": true,
+    "injectScreenContext": false,
+    "clickThrough": true
+  },
+  "preferenceRevision": 42,
+  "windowBounds": {
+    "x": 5,
+    "y": 10,
+    "width": 1180,
+    "height": 760
+  }
+}
