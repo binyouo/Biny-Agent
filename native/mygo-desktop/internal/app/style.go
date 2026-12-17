@@ -17,7 +17,7 @@ var listRow = st.Of(
 	st.Hover(st.Background(kit.Hover)),
 )
 
-func (s *Store) markdownOptions(fontSize float32) *markdown.Options {
+func (s *Store) documentOptions(fontSize float32) *markdown.Options {
 	extensions := parser.Default
 	if s.dollarMath.Peek() {
 		extensions |= parser.ExtDollarMath
@@ -35,3 +35,9 @@ func (s *Store) markdownOptions(fontSize float32) *markdown.Options {
 
 // text 是固定不变的文字。
 func text(value string) func() string { return func() string { return value } }
+
+func (s *Store) markdownOptions(fontSize float32) *markdown.Options {
+	options := s.documentOptions(fontSize)
+	options.Block = s.chatBlock
+	return options
+}

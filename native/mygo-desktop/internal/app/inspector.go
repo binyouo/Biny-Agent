@@ -85,7 +85,7 @@ func (s *Store) document(name, content string, render bool) {
 			s.codeBlock(content, false, name, 1e6).Style(st.Height(st.Auto), st.Grow(1), st.MinHeight(0), st.Radius(0), st.BorderWidth(0))
 			return
 		}
-		options := s.markdownOptions(size)
+		options := s.documentOptions(size)
 		resolve := func(target string) string {
 			if isWebLink(target) || strings.HasPrefix(target, "/") || strings.HasPrefix(target, "#") || strings.Contains(target, ":") {
 				return target

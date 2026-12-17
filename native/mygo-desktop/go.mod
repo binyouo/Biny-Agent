@@ -2,7 +2,10 @@ module github.com/binyouo/Biny-Agent/native/mygo-desktop
 
 go 1.27.3
 
-require github.com/egoist/mygo v1.0.0-beta.13.0.20261216183845-f5673e101cf0
+require (
+	github.com/egoist/mygo v1.0.0-beta.13.0.20261216183845-f5673e101cf0
+	golang.org/x/net v0.59.0
+)
 
 require (
 	github.com/ProtonMail/go-crypto v1.4.1 // indirect
