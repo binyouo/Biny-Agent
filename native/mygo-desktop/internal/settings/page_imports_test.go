@@ -35,7 +35,10 @@ func TestImportsPage(t *testing.T) {
 	r.backend.set("configureApplicationImportSync", func([]any) any { return snapshot })
 
 	r.open("导入")
-	r.want("Claude Code", "Codex", "未检测到", "从 Claude Code 导入", "会话 A")
+	r.want("Claude Code", "Codex", "未检测到", "从 Claude Code 导入")
+	r.wantNo("会话 A")
+	r.click("从 Claude Code 导入")
+	r.want("会话 A")
 	r.click("选择文件")
 	if len(r.backend.named("previewApplicationImport")) != 1 {
 		t.Fatal("ChatGPT 取消选择后不应打开预览")

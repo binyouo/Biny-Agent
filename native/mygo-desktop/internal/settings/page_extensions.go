@@ -49,10 +49,18 @@ func (c *Center) skillsPage() {
 	catalog := fetch[skillCatalog](c, "skillCatalog", project)
 	query, selected, tab := ui.NewSignal(""), ui.NewSignal(""), ui.NewSignal("skills")
 	work := c.task()
+	importOpen, importPicked := ui.NewSignal(false), ui.NewSet[string]()
 	changed := func(any) { catalog.load(); c.hooks.capabilities("skills", project) }
 	extensionToolbar(func() {
 		segmented("技能来源", []option{{"skills", "已安装"}, {"import", "可导入"}}, tab.Get, func(v string) { tab.Set(v); selected.Set("") }, never)
 		searchBox("搜索技能", "名称、说明或路径", query).Style(kit.Grow)
+		ui.Show(func() bool { return catalog.ready.Get() && len(catalog.get().UnmanagedSkills) > 0 }, func() {
+			button(func() string { return fmt.Sprintf("导入已有 (%d)", len(catalog.get().UnmanagedSkills)) }, secondary, func() {
+				importPicked.Clear()
+				work.err.Set("")
+				importOpen.Set(true)
+			}).Disabled(work.busy)
+		})
 		iconButton("refresh", "刷新技能", secondary, catalog.load).Disabled(catalog.loading.Get)
 	})
 	failure(catalog.err.Get, catalog.load)
@@ -186,6 +194,55 @@ func (c *Center) skillsPage() {
 			if count == 0 {
 				note("没有匹配的技能")
 			}
+		})
+	})
+
+	ui.DynamicOn(importOpen.Get, func(open bool) {
+		if !open {
+			return
+		}
+		close := func() {
+			if !work.busy() {
+				importOpen.Set(false)
+			}
+		}
+		c.layer(detail{label: "导入已有技能", width: 560, busy: work.busy, close: close}, func() {
+			detailHeader("导入已有", "选择要导入到 Biny 统一管理的技能", close)
+			detailBody(func() {
+				items := catalog.value.Peek().UnmanagedSkills
+				if len(items) == 0 {
+					note("没有发现待导入的技能")
+				}
+				for _, item := range items {
+					item := item
+					ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(10), st.Padding(6, 0)).Children(func() {
+						kit.CheckBox(func() bool { return importPicked.Has(item.ID) }, "选择 "+item.Name, func() { importPicked.Toggle(item.ID) })
+						ui.Column().Style(kit.Grow, st.MinWidth(0), st.Gap(2)).Children(func() {
+							ui.Text(item.Name).Style(kit.Font(13), st.FontWeight(st.Medium), st.SingleLine(true))
+							if item.Description != "" {
+								ui.Text(item.Description).Style(caption, st.MaxLines(2))
+							}
+							ui.Text(item.Path).Style(faint, st.SingleLine(true))
+						})
+					})
+				}
+				alert(work.err.Get)
+			})
+			detailFooter(func() {
+				ui.Text(func() string { return fmt.Sprintf("%d 项已选", importPicked.Len()) }).Style(caption, kit.Grow)
+				button("取消", secondary, close).Disabled(work.busy)
+				button("导入已选", primary, func() {
+					ids := importPicked.PeekKeys()
+					if len(ids) == 0 {
+						return
+					}
+					work.run("import", func(next skillCatalog) {
+						catalog.use(next)
+						importOpen.Set(false)
+						c.hooks.capabilities("skills", project)
+					}, "skillImportExisting", ids)
+				}).Disabled(func() bool { return work.busy() || importPicked.Len() == 0 }).Busy(work.busy)
+			})
 		})
 	})
 }

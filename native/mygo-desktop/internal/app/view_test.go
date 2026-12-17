@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 )
 
 const mixedMarkdown = "先看入口 `src/desktop/bridge/main.ts:12`，再核对 **Runtime Host** 的协议版本。\n\n1. 读取历史只走磁盘，不启动模型。\n2. 发送时带上 `messageId`，断线后按它核对。\n\n```ts\nexport async function send(input: SendInput): Promise<Receipt> {\n  // 回执丢失时只核对，不重发\n  return await host.call(\"send\", { ...input, messageId });\n}\n```\n\n| 状态 | 归属 |\n| --- | --- |\n| 运行 | Host |\n| 草稿 | 界面 |\n\n参考 [文档](https://example.com/docs)。"
@@ -103,5 +104,24 @@ func TestSidebarCollapsePeekAndPin(t *testing.T) {
 	r.Advance(2 * time.Second)
 	if composer() != expanded || r.store.side.layout.collapsed.Peek() {
 		t.Fatalf("固定后主区域位置不对：%v", composer())
+	}
+}
+
+func TestActivityWidthScalesWithFont(t *testing.T) {
+	for _, size := range []float32{10, 13, 32} {
+		r := newRig(t, 1180, 760)
+		t.Cleanup(func() { kit.FontSize.Set(13) })
+		r.ready(sessionOne)
+		kit.FontSize.Set(size)
+		r.open("s1", 1, RowData{Key: "a", Kind: "activity", Turn: "u", Title: "已探索 2 个文件", Items: []ActivityItem{{ID: "r1", Type: "reasoning", Verb: "思考", Revision: "1"}}})
+		r.state("s1", func(*SessionState) {})
+		info, ok := r.AccessByRole(ui.RoleButton, "已探索 2 个文件")
+		if !ok {
+			t.Fatal("activity header missing")
+		}
+		want := min(float32(842), max(float32(300), 36*size))
+		if diff := info.Bounds.W - want; diff < -1 || diff > 1 {
+			t.Fatalf("font %.0f: activity width %.1f, want %.1f bounds=%+v", size, info.Bounds.W, want, info.Bounds)
+		}
 	}
 }

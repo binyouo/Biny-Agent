@@ -130,3 +130,21 @@ func TestBrowserRelayActions(t *testing.T) {
 	r.last("browserRelayDisconnect")
 	r.want("连接已撤销")
 }
+
+func TestSkillImportDialog(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.backend.set("skillCatalog", doc{"skills": []any{}, "unmanagedSkills": []any{
+		doc{"id": "u1", "name": "existing", "description": "已有技能", "path": "/tmp/skills/existing"},
+	}})
+	r.backend.set("skillImportExisting", doc{"skills": []any{doc{"id": "s1", "name": "existing", "ref": "global:existing", "description": "已有技能"}}})
+	r.open("技能")
+	r.click("导入已有 (1)")
+	r.want("导入已有", "选择要导入到 Biny 统一管理的技能", "existing")
+	r.want("0 项已选")
+	r.click("选择 existing")
+	r.want("1 项已选")
+	r.click("导入已选")
+	if ids, ok := r.last("skillImportExisting")[0].([]any); !ok || len(ids) != 1 || ids[0] != "u1" {
+		t.Fatalf("import ids: %#v", r.last("skillImportExisting"))
+	}
+}

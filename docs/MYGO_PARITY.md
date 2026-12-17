@@ -130,6 +130,14 @@ go test ./internal/app -run '^$' -bench BenchmarkTimelineAppend -benchmem -bench
 - 目标详情：目标条新增“查看完整目标”，展开显示完整目标正文与证据摘要。
 - 回归测试：`internal/app/message_interactions_test.go`、`chat_notices_test.go`、`plan_test.go`。
 
+## 适配修补批（2026-12-18 续）
+
+- 思考/执行活动宽度：由固定 484px 改为对应 Electron `.chat-activity` 的 36em，随字号缩放（10/13/32）并以对话内容宽度为上限；子项宽度同步跟随，修复“思考”区域与消息列不对齐。
+- 用户消息气泡：对齐消息时间线顶部间距、24px 圆角、1.5 行高和正常字重；右侧工具条让位改为 50px，气泡右缘与基线一致。
+- 导入历史：每条历史改为可展开/收起卡片，默认只显示来源、时间与已导入数量，展开后查看目标项目与逐项结果，和原版 `<details>` 行为一致。
+- 技能导入：补“导入已有 (n)”弹窗，支持逐项勾选、已选数量、取消与“导入已选”，并写回 `skillImportExisting`。
+- 回归测试：`TestActivityWidthScalesWithFont`、`TestImportsPage`、`TestSkillImportDialog` 与 UI 几何基线对比。
+
 ## 与原版的主要未完成/薄弱项
 
 按影响排序，以下项不能按“已对齐”验收：

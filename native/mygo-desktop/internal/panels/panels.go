@@ -204,7 +204,7 @@ func (p *Panels) RailInset() float32 {
 	if p.project.Get().ID == "" || p.Open() {
 		return 0
 	}
-	return 48
+	return 50
 }
 
 // SetWidth 恢复保存的检查器宽度。

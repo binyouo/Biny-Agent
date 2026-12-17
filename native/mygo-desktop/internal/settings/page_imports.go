@@ -267,6 +267,7 @@ func (c *Center) importsPage() {
 			}
 			for _, item := range history {
 				item := item
+				open := ui.NewSignal(false)
 				imported := 0
 				for _, result := range item.Results {
 					if result.Status == "imported" {
@@ -274,30 +275,37 @@ func (c *Center) importsPage() {
 					}
 				}
 				rows(func() {
-					ui.Column().Style(st.Width(st.Fill), st.Padding(12, 20), st.Gap(6)).Children(func() {
-						ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(8)).Children(func() {
-							ui.Text("从 "+item.Label+" 导入").Style(kit.Font(13), st.FontWeight(st.Medium))
+					ui.Column().Style(st.Width(st.Fill)).Children(func() {
+						ui.ButtonBase().Label("从 "+item.Label+" 导入").Expanded(open).FocusRing(false).OnClick(func() { open.Set(!open.Peek()) }).Style(
+							st.Width(st.Fill), st.Align(st.Center), st.Gap(8), st.Padding(12, 20), st.Hover(st.Background(kit.Hover)), kit.FocusRing,
+						).Children(func() {
+							ui.Text("从 "+item.Label+" 导入").Style(kit.Font(13), st.FontWeight(st.Medium), kit.Grow)
 							ui.Text(formatImportTime(item.Time) + fmt.Sprintf(" · 已导入 %d 项", imported)).Style(caption)
+							kit.Icon("chevron", 13).Style(st.TextColor(kit.Tertiary), st.Rotate(-90), st.When(open, st.Rotate(0)))
 						})
-						ui.Text(item.WorkspaceRoot).Style(caption)
-						for _, result := range item.Results {
-							ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
-								ui.Text(importResultLabels[result.Status]).Style(faint, st.Width(64), st.NoShrink(true), st.TextColor(func() st.Color {
-									switch result.Status {
-									case "failed":
-										return kit.Red
-									case "imported":
-										return kit.Green
-									default:
-										return kit.Tertiary
+						ui.Show(open, func() {
+							ui.Column().Style(st.Width(st.Fill), st.Padding(12, 20, 14, 20), st.Gap(6)).Children(func() {
+								ui.Text(item.WorkspaceRoot).Style(caption)
+								for _, result := range item.Results {
+									ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
+										ui.Text(importResultLabels[result.Status]).Style(faint, st.Width(64), st.NoShrink(true), st.TextColor(func() st.Color {
+											switch result.Status {
+											case "failed":
+												return kit.Red
+											case "imported":
+												return kit.Green
+											default:
+												return kit.Tertiary
+											}
+										}()))
+										ui.Text(importSourceLabels[result.Category]+" · "+result.Label).Style(caption, kit.Grow, st.SingleLine(true))
+									})
+									if result.Detail != "" {
+										ui.Text(result.Detail).Style(faint, st.PaddingLeft(72))
 									}
-								}()))
-								ui.Text(importSourceLabels[result.Category]+" · "+result.Label).Style(caption, kit.Grow, st.SingleLine(true))
+								}
 							})
-							if result.Detail != "" {
-								ui.Text(result.Detail).Style(faint, st.PaddingLeft(72))
-							}
-						}
+						})
 					})
 				})
 			}

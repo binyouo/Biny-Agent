@@ -203,7 +203,7 @@ func (v *timelineView) selectableMessage(row *Row, end bool, content func()) ui.
 
 func (v *timelineView) user(row *Row) {
 	s := v.s
-	ui.Column().Style(st.Align(st.End), st.Gap(6), st.Padding(16, 0, 20, 0)).Children(func() {
+	ui.Column().Style(st.Align(st.End), st.Gap(6), st.Padding(7, 0, 20, 0)).Children(func() {
 		ui.Dynamic(func() {
 			if files := row.data.Get().Attachments; len(files) > 0 {
 				ui.Row().Style(st.Wrap(true), st.Gap(6), st.Justify(st.End), st.MaxWidth(st.Percent(86))).Children(func() {
@@ -216,7 +216,7 @@ func (v *timelineView) user(row *Row) {
 		ui.Show(func() bool { return row.text.Get() != "" }, func() {
 			v.selectableMessage(row, true, func() {
 				ui.Row().Style(st.Width(st.Fill), st.Justify(st.End)).Children(func() {
-					bubble := ui.Text(row.text).Style(st.Background(kit.ChatUserBg), st.TextColor(kit.ChatUserText), st.Padding(12, 16), st.Radius(22, 4, 22, 22), st.MaxWidth(st.Percent(80)), st.LineHeight(1.6), st.FontWeight(st.Medium))
+					bubble := ui.Text(row.text).Style(st.Background(kit.ChatUserBg), st.TextColor(kit.ChatUserText), st.Padding(12, 16), st.Radius(24, 4, 24, 24), st.MaxWidth(st.Percent(80)), st.LineHeight(1.5))
 					bubble.ContextMenu(func(m *ui.Menu) {
 						m.Item("复制").OnClick(func() { ui.Current().WriteClipboard(row.text.Peek()) })
 						if data := row.data.Peek(); data.MessageID != "" {
@@ -264,7 +264,7 @@ func (v *timelineView) activity(row *Row) {
 	}
 	ui.Column().Style(st.Gap(2)).Children(func() {
 		ui.ButtonBase().Label(func() string { return row.data.Get().Title }).Expanded(open).
-			Style(st.Direction(st.Horizontal), st.Align(st.Center), st.Gap(9), st.Padding(4, 8, 4, 4), st.Margin(0, 0, 0, -4), st.Radius(10), st.Width(st.Fill), st.MaxWidth(activityWidth), st.Hover(st.Background(kit.Soft))).
+			Style(st.Direction(st.Horizontal), st.Align(st.Center), st.Gap(9), st.Padding(4, 8, 4, 4), st.Margin(0, 0, 0, -4), st.Radius(10), st.Width(st.Fill), st.MaxWidth(activityMaxWidth), st.Hover(st.Background(kit.Soft))).
 			OnClick(func() { v.toggle(row.Key) }).Children(func() {
 			ui.Box().Style(st.Size(24), st.Radius(12), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center), st.BorderWidth(1), st.BorderColor(kit.Border), st.TextColor(kit.Secondary)).Children(func() {
 				ui.Show(func() bool { return row.data.Get().Live }, func() { ui.Spinner().Style(st.Size(12)) }, func() {
@@ -288,8 +288,14 @@ func (v *timelineView) activity(row *Row) {
 	})
 }
 
-// activityWidth 限制活动标题行的宽度，展开箭头不会离标题太远。
-const activityWidth = 484
+// activityMaxWidth 对应原版 .chat-activity 的 36em 宽度，随字号缩放并受对话内容宽度限制。
+func activityMaxWidth() float32 {
+	width := 36 * kit.FontSize.Get()
+	if width < 300 {
+		width = 300
+	}
+	return min(width, contentWidth-28)
+}
 
 // activityIcon 取这一组里最能代表动作的图标：改动优先，其次是工具，最后是思考。
 func activityIcon(items []ActivityItem) string {
@@ -337,7 +343,7 @@ func (v *timelineView) activityItem(row *Row, id string) {
 	}
 	ui.Column().Style(st.When(func() bool { return item.Get().Nested }, st.PaddingLeft(16))).Children(func() {
 		ui.ButtonBase().Label(func() string { return itemLabel(item.Get()) }).Expanded(open).
-			Style(st.Direction(st.Horizontal), st.Align(st.Center), st.Gap(8), st.Padding(5, 8), st.Radius(8), st.Width(st.Fill), st.MaxWidth(activityWidth-28), st.Hover(st.Background(kit.Soft))).
+			Style(st.Direction(st.Horizontal), st.Align(st.Center), st.Gap(8), st.Padding(5, 8), st.Radius(8), st.Width(st.Fill), st.MaxWidth(func() float32 { return activityMaxWidth() - 28 }), st.Hover(st.Background(kit.Soft))).
 			OnClick(func() { v.toggle(key) }).Children(func() {
 			kit.IconOf(func() string { return itemIcon(item.Get()) }, 14).Style(st.TextColor(kit.Secondary))
 			ui.Text(func() string { return item.Get().Verb }).Style(st.NoWrap(true), st.NoShrink(true), st.FontWeight(st.Medium))
