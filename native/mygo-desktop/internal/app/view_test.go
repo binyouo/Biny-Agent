@@ -45,7 +45,7 @@ func TestConversationRendersAndLinksStaySafe(t *testing.T) {
 	r.want("帮我检查 bridge")
 	r.shot("chat-light")
 	r.click("已探索 2 个文件")
-	r.backend.results["item.detail"] = ItemDetail{ID: "t2", Sections: []DetailSection{{Title: "src/desktop/bridge/server.ts", Kind: "diff", Text: "@@ -1,3 +1,3 @@\n import x\n-const a = 1;\n+const a = 2;\n 中文注释"}}}
+	r.backend.set("item.detail", ItemDetail{ID: "t2", Sections: []DetailSection{{Title: "src/desktop/bridge/server.ts", Kind: "diff", Text: "@@ -1,3 +1,3 @@\n import x\n-const a = 1;\n+const a = 2;\n 中文注释"}}})
 	r.click("编辑 src/desktop/bridge/server.ts")
 	r.want("+const a = 2;")
 	r.shot("tools-light")

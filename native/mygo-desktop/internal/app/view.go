@@ -59,6 +59,7 @@ func (s *Store) View() {
 	s.slashDialog()
 	s.settings.View()
 	s.taskDetailView()
+	s.goalDialogView()
 	s.search.view()
 	s.notices.View()
 	var tick func()

@@ -642,7 +642,12 @@ func (r *remotePage) hostsSection(busy bool) {
 					row(host.Name, detail, func() {
 						button("测试连接", secondary, func() { r.hostAction("host", "remoteHostTest", host) }).Disabled(busy)
 						button("浏览目录", secondary, func() { r.openBrowse(host) }).Disabled(busy)
-						button("移除", quiet, func() { r.removeHost(host) }).Disabled(busy)
+						button("移除", quiet, func() { r.removeHost(host) }).Disabled(busy || host.ProjectCount > 0).Tooltip(func() string {
+							if host.ProjectCount > 0 {
+								return "先移除使用这台主机的项目"
+							}
+							return "移除"
+						})
 					})
 				}
 			})

@@ -20,8 +20,8 @@ var demoCatalog = map[string]any{
 func chatting(t *testing.T, change func(*SessionState)) *rig {
 	r := newRig(t, 1240, 820)
 	r.SetSystemMenus(false)
-	r.backend.results["composer.catalog"] = demoCatalog
-	r.backend.results["mcpSnapshot"] = map[string]any{"servers": []mcpServer{{Name: "docs", Enabled: true, State: "connected"}, {Name: "坏的", Enabled: true, State: "disconnected", LastError: "连接被拒绝"}, {Name: "关掉的"}}}
+	r.backend.set("composer.catalog", demoCatalog)
+	r.backend.set("mcpSnapshot", map[string]any{"servers": []mcpServer{{Name: "docs", Enabled: true, State: "connected"}, {Name: "坏的", Enabled: true, State: "disconnected", LastError: "连接被拒绝"}, {Name: "关掉的"}}})
 	r.ready(sessionOne, sessionTwo)
 	r.open("s1", 1, userRow("m1", "开始"))
 	r.state("s1", change)
@@ -40,7 +40,7 @@ func TestCompletionInsertsCommandsAndReferences(t *testing.T) {
 		t.Fatalf("没有插入技能：%q", r.input())
 	}
 	r.wantNo("没有匹配的命令或技能")
-	r.backend.results["referenceSearch"] = []reference{{Kind: "file", Label: "src/a.ts", URI: fileURI, ProjectID: "p1"}}
+	r.backend.set("referenceSearch", []reference{{Kind: "file", Label: "src/a.ts", URI: fileURI, ProjectID: "p1"}})
 	r.Type("@a")
 	r.settle()
 	r.want("正在查找引用…")
@@ -72,7 +72,7 @@ func TestCompletionInsertsCommandsAndReferences(t *testing.T) {
 
 func TestCompletionEscapeKeepsTextAndStaleResultsOut(t *testing.T) {
 	r := chatting(t, func(*SessionState) {})
-	r.backend.hold["referenceSearch"] = true
+	r.backend.holdOp("referenceSearch")
 	r.typeMessage("@a")
 	r.Advance(200 * time.Millisecond)
 	r.settle()
@@ -171,7 +171,7 @@ func TestBackgroundBarReadsLogsAndStops(t *testing.T) {
 		s.Processes = []Process{{ID: "b1", Command: "pnpm dev", Description: "开发服务器", State: "running", StartedAt: started, URL: "http://127.0.0.1:3000"}}
 	})
 	r.want("1 个后台任务运行中")
-	r.backend.results["readBackgroundProcessOutput"] = map[string]any{"output": map[string]any{"content": "ready on 3000", "nextOffset": 14}, "process": map[string]any{"state": "running"}}
+	r.backend.set("readBackgroundProcessOutput", map[string]any{"output": map[string]any{"content": "ready on 3000", "nextOffset": 14}, "process": map[string]any{"state": "running"}})
 	r.click("1 个后台任务运行中")
 	r.Advance(300 * time.Millisecond)
 	r.settle()
@@ -214,7 +214,7 @@ func TestEditingMessageKeepsDraft(t *testing.T) {
 
 func TestEditUsesBridgeAndRestoresDraft(t *testing.T) {
 	r := chatting(t, func(*SessionState) {})
-	r.backend.results["run.edit"] = Receipt{SessionID: "s1"}
+	r.backend.set("run.edit", Receipt{SessionID: "s1"})
 	r.typeMessage("原草稿")
 	r.click("编辑消息")
 	r.settle()

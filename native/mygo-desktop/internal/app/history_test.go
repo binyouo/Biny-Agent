@@ -24,9 +24,7 @@ func TestVersionNavigationAndLateReplyID(t *testing.T) {
 	actions["retry"] = "a2"
 	update(3)
 	r.want("2 / 2")
-	r.backend.mu.Lock()
-	r.backend.hold["message.version"] = true
-	r.backend.mu.Unlock()
+	r.backend.holdOp("message.version")
 	r.click("上一版回复")
 	r.store.historyAction("message.version", "a2", params{"direction": "prev"})
 	sent := r.backend.named("message.version")
@@ -48,9 +46,7 @@ func TestVersionNavigationAndLateReplyID(t *testing.T) {
 func TestBranchDoesNotStealNavigation(t *testing.T) {
 	r := started(t)
 	r.open("s1", 1)
-	r.backend.mu.Lock()
-	r.backend.hold["duplicateSession"] = true
-	r.backend.mu.Unlock()
+	r.backend.holdOp("duplicateSession")
 	ref := r.store.here()
 	r.store.BranchSession(ref)
 	r.store.BranchSession(ref)
@@ -68,9 +64,7 @@ func TestBranchDoesNotStealNavigation(t *testing.T) {
 func TestSessionImportCancelledOrOutdated(t *testing.T) {
 	r := started(t)
 	r.open("s1", 1)
-	r.backend.mu.Lock()
-	r.backend.hold["importSession"] = true
-	r.backend.mu.Unlock()
+	r.backend.holdOp("importSession")
 	project := r.store.here().ProjectID
 	r.store.ImportSession(project)
 	r.settle()

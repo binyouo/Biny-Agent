@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -52,15 +53,16 @@ type PlanApproval struct {
 }
 
 type PlanNode struct {
-	NodeID         string        `json:"nodeId"`
-	Key            string        `json:"key"`
-	Title          string        `json:"title"`
-	Status         string        `json:"status"`
-	TaskStatus     string        `json:"taskStatus"`
-	Dependencies   []string      `json:"dependencies"`
-	ReplacesNodeID string        `json:"replacesNodeId"`
-	Approval       *PlanApproval `json:"approval"`
-	Block          *PlanBlock    `json:"block"`
+	NodeID         string          `json:"nodeId"`
+	Key            string          `json:"key"`
+	Title          string          `json:"title"`
+	Status         string          `json:"status"`
+	TaskStatus     string          `json:"taskStatus"`
+	Dependencies   []string        `json:"dependencies"`
+	ReplacesNodeID string          `json:"replacesNodeId"`
+	Approval       *PlanApproval   `json:"approval"`
+	Block          *PlanBlock      `json:"block"`
+	Report         json.RawMessage `json:"report"`
 }
 
 type TodoItem struct {
@@ -120,19 +122,33 @@ func (s *Store) schedulePlan() {
 }
 
 func (s *Store) runtimeMutation(operation string, payload params, done func()) {
+	s.mutateRuntime(operation, payload, func(err error) {
+		if err != nil {
+			s.fail(err)
+		} else if done != nil {
+			done()
+		}
+	})
+}
+
+// mutateRuntime 执行运行时变更；调用方自己处理错误，同一时间只允许一个变更。
+func (s *Store) mutateRuntime(operation string, payload params, done func(error)) {
 	project, session := s.project.Peek(), s.session.Peek()
-	if project == "" {
+	if project == "" || s.planBusy.Peek() {
+		if done != nil {
+			done(errMutationBusy)
+		}
 		return
 	}
 	if payload == nil {
 		payload = params{}
 	}
 	payload["sessionId"] = session
+	s.planBusy.Set(true)
 	s.client.Invoke(func(_ json.RawMessage, err error) {
-		if err != nil {
-			s.fail(err)
-		} else if done != nil {
-			done()
+		s.planBusy.Set(false)
+		if done != nil {
+			done(err)
 		}
 		if project == s.project.Peek() && session == s.session.Peek() {
 			s.loadPlan()
@@ -147,14 +163,15 @@ func (s *Store) planBars() {
 		if projection == nil || projection.SessionID != session || session == "" {
 			return
 		}
+		busy := s.planBusy.Get()
 		if goal := projection.Goal; goal != nil && goal.SessionID == session && goal.Status != "completed" {
-			s.goalBar(goal)
+			s.goalBar(goal, busy)
 		}
 		if len(projection.Todos) > 0 {
 			s.todoBar(projection.Todos)
 		}
 		if plan := activePlan(projection.Plans); plan != nil {
-			s.planBar(*plan)
+			s.planBar(*plan, busy)
 		}
 	})
 }
@@ -196,24 +213,25 @@ func goalStatusLabel(status string) string {
 	}
 }
 
-func (s *Store) goalBar(goal *SessionGoal) {
+func (s *Store) goalBar(goal *SessionGoal, busy bool) {
 	ui.Column().Style(st.Width(st.Fill), st.Padding(8, 12), st.Radius(10), st.Background(kit.Soft), st.Gap(4)).Children(func() {
 		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
 			kit.Icon("target-circle", 15).Style(st.TextColor(kit.Accent))
 			ui.Text(goalStatusLabel(goal.Status)).Style(kit.Font(12), st.FontWeight(st.Medium), st.TextColor(kit.Secondary), st.NoShrink(true))
-			ui.Text(goal.Objective).Selectable().Style(kit.Font(13), kit.Grow, st.SingleLine(true)).Tooltip(goal.Objective)
+			ui.Text(goal.Objective).Selectable().Style(kit.Font(13), kit.Grow, st.MaxLines(2)).Tooltip(goal.Objective)
 			ui.Row().Style(st.NoShrink(true), st.Align(st.Center), st.Gap(4)).Children(func() {
 				if goal.Status == "active" {
-					iconButton("pause-outline", "暂停目标", func() {
+					iconButton("pause-outline", "暂停目标", busy, func() {
 						s.runtimeMutation("session.goal.pause", params{"expected": params{"goalId": goal.GoalID, "revision": goal.Revision}}, nil)
 					})
 				}
 				if goal.Status == "paused" || goal.Status == "blocked" {
-					iconButton("play-outline", "继续目标", func() {
+					iconButton("play-outline", "继续目标", busy, func() {
 						s.runtimeMutation("session.goal.resume", params{"expected": params{"goalId": goal.GoalID, "revision": goal.Revision}}, nil)
 					})
 				}
-				iconButton("trash", "删除目标", func() {
+				iconButton("edit", "编辑目标", busy, func() { s.editGoal(goal) })
+				iconButton("trash", "删除目标", busy, func() {
 					s.runtimeMutation("session.goal.clear", params{"expected": params{"goalId": goal.GoalID, "revision": goal.Revision}}, nil)
 				})
 			})
@@ -221,12 +239,15 @@ func (s *Store) goalBar(goal *SessionGoal) {
 		if usage := goalUsage(goal); usage != "" {
 			ui.Text(usage).Style(kit.Font(11), st.TextColor(kit.Tertiary))
 		}
+		if goal.Evidence != nil && goal.Evidence.Summary != "" {
+			ui.Text(goal.Evidence.Summary).Style(kit.Font(11), st.TextColor(kit.Tertiary), st.MaxLines(2))
+		}
 	})
 }
 
 func goalUsage(goal *SessionGoal) string {
 	if !goal.UsageKnown {
-		return ""
+		return "用量不完整"
 	}
 	if goal.TokenBudget != nil {
 		return fmt.Sprintf("%d / %d tokens", goal.TokensUsed, *goal.TokenBudget)
@@ -234,10 +255,10 @@ func goalUsage(goal *SessionGoal) string {
 	return fmt.Sprintf("%d tokens", goal.TokensUsed)
 }
 
-func iconButton(icon, label string, run func()) ui.Element {
-	return ui.ButtonBase().Label(label).Tooltip(label).FocusRing(false).OnClick(run).Style(
+func iconButton(icon, label string, disabled bool, run func()) ui.Element {
+	return ui.ButtonBase().Label(label).Tooltip(label).FocusRing(false).Disabled(disabled).OnClick(run).Style(
 		st.Size(24), st.NoShrink(true), st.Radius(6), st.Align(st.Center), st.Justify(st.Center), st.TextColor(kit.Secondary),
-		st.Hover(st.TextColor(kit.Text), st.Background(kit.Hover)), kit.FocusRing, kit.Colors(kit.Quick),
+		st.Hover(st.TextColor(kit.Text), st.Background(kit.Hover)), st.Disabled(st.Opacity(0.4)), kit.FocusRing, kit.Colors(kit.Quick),
 	).Children(func() { kit.Icon(icon, 14) })
 }
 
@@ -295,7 +316,27 @@ func (s *Store) todoBar(todos []TodoItem) {
 	})
 }
 
-func planNodeStatus(node PlanNode) string {
+type planNodeDisplay struct {
+	node   PlanNode
+	status string
+}
+
+type planTaskGroup struct {
+	key, title   string
+	status       string
+	nodes        []planNodeDisplay
+	dependencies []string
+}
+
+type planDisplay struct {
+	tasks    []planTaskGroup
+	feedback string
+	active   string
+	done     int
+	total    int
+}
+
+func planNodeStatus(node PlanNode, dependency func(string) *PlanNode) string {
 	if node.Status == "completed" {
 		return "done"
 	}
@@ -303,30 +344,161 @@ func planNodeStatus(node PlanNode) string {
 		return "blocked"
 	}
 	if node.Status == "running" {
-		return "running"
+		return "in_progress"
 	}
-	return "pending"
+	for _, key := range node.Dependencies {
+		if dep := dependency(key); dep == nil || dep.Status != "completed" {
+			return "pending"
+		}
+	}
+	return "ready"
 }
 
-func (s *Store) planBar(plan Plan) {
-	replacements := map[string]bool{}
-	for _, node := range plan.Nodes {
+func reviewVerdict(node PlanNode) string {
+	if len(node.Report) == 0 {
+		return ""
+	}
+	var report struct {
+		Review *struct {
+			Verdict string `json:"verdict"`
+		} `json:"review"`
+	}
+	if json.Unmarshal(node.Report, &report) != nil || report.Review == nil {
+		return ""
+	}
+	return report.Review.Verdict
+}
+
+func presentPlan(plan Plan) planDisplay {
+	replacements := map[string]*PlanNode{}
+	byKey := map[string]*PlanNode{}
+	for i := range plan.Nodes {
+		node := &plan.Nodes[i]
+		byKey[node.Key] = node
 		if node.ReplacesNodeID != "" {
-			replacements[node.ReplacesNodeID] = true
+			replacements[node.ReplacesNodeID] = node
 		}
 	}
 	current := make([]PlanNode, 0, len(plan.Nodes))
 	for _, node := range plan.Nodes {
-		if !replacements[node.NodeID] {
+		if replacements[node.NodeID] == nil {
 			current = append(current, node)
 		}
 	}
-	done := 0
+	dependency := func(key string) *PlanNode {
+		node := byKey[key]
+		for depth := 0; node != nil && depth < len(plan.Nodes); depth++ {
+			if next := replacements[node.NodeID]; next != nil {
+				node = next
+			} else {
+				break
+			}
+		}
+		return node
+	}
+	groups := map[string]*planTaskGroup{}
+	var order []string
+	for _, node := range current {
+		key := node.Key
+		title := node.Key
+		if node.Block != nil {
+			if node.Block.TaskKey != "" {
+				key = node.Block.TaskKey
+			}
+			if node.Block.Title != "" {
+				title = node.Block.Title
+			}
+		}
+		group := groups[key]
+		if group == nil {
+			group = &planTaskGroup{key: key, title: title}
+			groups[key] = group
+			order = append(order, key)
+		}
+		group.nodes = append(group.nodes, planNodeDisplay{node: node, status: planNodeStatus(node, dependency)})
+	}
+	result := planDisplay{total: len(current)}
+	for _, key := range order {
+		group := groups[key]
+		allDone, anyProgress, anyBlocked, anyReady := true, false, false, false
+		for _, display := range group.nodes {
+			switch display.status {
+			case "done":
+			case "in_progress":
+				allDone, anyProgress = false, true
+			case "blocked":
+				allDone, anyBlocked = false, true
+			case "ready":
+				allDone, anyReady = false, true
+			default:
+				allDone = false
+			}
+		}
+		switch {
+		case allDone:
+			group.status = "done"
+		case anyProgress:
+			group.status = "in_progress"
+		case anyBlocked:
+			group.status = "blocked"
+		case anyReady:
+			group.status = "ready"
+		default:
+			group.status = "pending"
+		}
+		seen := map[string]bool{}
+		for _, display := range group.nodes {
+			for _, depKey := range display.node.Dependencies {
+				dep := dependency(depKey)
+				name := depKey
+				if dep != nil && dep.Block != nil && dep.Block.TaskKey != "" {
+					name = dep.Block.TaskKey
+				}
+				if name != group.key && !seen[name] {
+					seen[name] = true
+					group.dependencies = append(group.dependencies, name)
+				}
+			}
+		}
+		result.tasks = append(result.tasks, *group)
+	}
 	for _, node := range current {
 		if node.Status == "completed" {
-			done++
+			result.done++
+		}
+		if result.active == "" && planNodeStatus(node, dependency) == "in_progress" {
+			result.active = firstOf(node.Title, node.Key)
 		}
 	}
+	for i := len(plan.Nodes) - 1; i >= 0; i-- {
+		node := plan.Nodes[i]
+		if reviewVerdict(node) != "needs_changes" {
+			continue
+		}
+		if replacements[node.NodeID] == nil {
+			result.feedback = node.Key
+			break
+		}
+		review := dependency(node.Key)
+		if review == nil {
+			continue
+		}
+		for _, depKey := range review.Dependencies {
+			repair := dependency(depKey)
+			if repair != nil && repair.Block != nil && repair.Block.Kind == "implementation" && repair.Status != "completed" && repair.ReplacesNodeID != "" {
+				result.feedback = node.Key
+				break
+			}
+		}
+		if result.feedback != "" {
+			break
+		}
+	}
+	return result
+}
+
+func (s *Store) planBar(plan Plan, busy bool) {
+	view := presentPlan(plan)
 	title := plan.Objective
 	if strings.TrimSpace(title) == "" {
 		title = "执行计划"
@@ -335,50 +507,80 @@ func (s *Store) planBar(plan Plan) {
 		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(6)).Children(func() {
 			kit.Icon("waypoints", 14).Style(st.TextColor(kit.Accent))
 			ui.Text(title).Style(kit.Font(12), st.FontWeight(st.Medium), kit.Grow, st.SingleLine(true)).Tooltip(title)
-			ui.Text(fmt.Sprintf("(%d/%d)", done, len(current))).Style(kit.Font(11), st.TextColor(kit.Tertiary), kit.Tabular)
+			ui.Text(fmt.Sprintf("(%d/%d)", view.done, view.total)).Style(kit.Font(11), st.TextColor(kit.Tertiary), kit.Tabular)
 			if plan.Status == "draft" {
-				ui.ButtonBase().Label("确认并开始").FocusRing(false).OnClick(func() {
+				ui.ButtonBase().Label("确认并开始").FocusRing(false).Disabled(busy).OnClick(func() {
 					s.runtimeMutation("plan.start", params{"graphId": plan.GraphID, "revision": plan.Revision}, nil)
 				}).Style(
 					st.Height(24), st.Padding(0, 10), st.Radius(6), st.Background(kit.Accent), st.TextColor(kit.OnAccent), kit.Font(12), st.FontWeight(st.Medium),
-					st.Hover(st.Background(kit.AccentHover)), kit.FocusRing, kit.Colors(kit.Quick),
+					st.Hover(st.Background(kit.AccentHover)), st.Disabled(st.Opacity(0.4)), kit.FocusRing, kit.Colors(kit.Quick),
 				).Children(func() { ui.Text("确认并开始") })
 			}
 		})
-		groups := map[string]int{}
-		var order []string
-		for _, node := range current {
-			key := node.Key
-			if node.Block != nil && node.Block.TaskKey != "" {
-				key = node.Block.TaskKey
-			}
-			if _, seen := groups[key]; !seen {
-				order = append(order, key)
-			}
-			groups[key]++
+		if view.feedback != "" {
+			ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(6), st.Padding(4, 2)).Children(func() {
+				kit.Icon("warning", 12).Style(st.TextColor(kit.Amber))
+				ui.Text("评审 "+view.feedback+" 要求返工").Style(kit.Font(11), st.TextColor(kit.Amber))
+			})
 		}
-		for _, node := range current {
-			state := planNodeStatus(node)
-			icon := "circle"
-			color := kit.Tertiary
-			switch state {
-			case "done":
-				icon, color = "check", kit.Green
-			case "running":
-				icon, color = "loader", kit.Accent
-			case "blocked":
-				icon, color = "ban", kit.Red
-			}
-			label := node.Title
-			if label == "" && node.Block != nil {
-				label = node.Block.Title
-			}
-			if label == "" {
-				label = node.Key
-			}
-			ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(6), st.PaddingLeft(2)).Children(func() {
-				kit.Icon(icon, 12).Style(st.TextColor(color))
-				ui.Text(label).Style(kit.Font(12), kit.Grow, st.SingleLine(true)).Tooltip(label)
+		for _, task := range view.tasks {
+			task := task
+			ui.Column().Style(st.Width(st.Fill), st.Gap(2)).Children(func() {
+				ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(6), st.PaddingLeft(2)).Children(func() {
+					icon, color := "circle", kit.Tertiary
+					switch task.status {
+					case "done":
+						icon, color = "check", kit.Green
+					case "in_progress":
+						icon, color = "loader", kit.Accent
+					case "blocked":
+						icon, color = "ban", kit.Red
+					case "ready":
+						icon, color = "circle", kit.Secondary
+					}
+					kit.Icon(icon, 12).Style(st.TextColor(color))
+					ui.Text(task.title).Style(kit.Font(12), st.FontWeight(st.Medium), kit.Grow, st.SingleLine(true)).Tooltip(task.title)
+					if task.status == "pending" && len(task.dependencies) > 0 {
+						ui.Text("先做 "+strings.Join(task.dependencies, ", ")).Style(kit.Font(10), st.TextColor(kit.Tertiary), st.NoShrink(true))
+					}
+				})
+				ui.Row().Style(st.Wrap(true), st.Gap(4), st.PaddingLeft(16)).Children(func() {
+					for _, display := range task.nodes {
+						display := display
+						label := display.node.Title
+						if label == "" && display.node.Block != nil {
+							label = display.node.Block.Title
+						}
+						if label == "" && display.node.Block != nil {
+							switch display.node.Block.Kind {
+							case "review":
+								label = "独立评审"
+							case "report":
+								label = "只读分析"
+							default:
+								label = "实施"
+							}
+						}
+						if label == "" {
+							label = display.node.Key
+						}
+						icon, color := "circle", kit.Tertiary
+						switch display.status {
+						case "done":
+							icon, color = "check", kit.Green
+						case "in_progress":
+							icon, color = "loader", kit.Accent
+						case "blocked":
+							icon, color = "ban", kit.Red
+						case "ready":
+							icon, color = "circle", kit.Secondary
+						}
+						ui.Row().Style(st.Align(st.Center), st.Gap(3), st.Padding(2, 5), st.Radius(6), st.Background(kit.Raised), st.BorderWidth(1), st.BorderColor(kit.BorderSubtle)).Children(func() {
+							kit.Icon(icon, 10).Style(st.TextColor(color))
+							ui.Text(label).Style(kit.Font(11), st.TextColor(kit.Secondary), st.NoWrap(true))
+						})
+					}
+				})
 			})
 		}
 		for _, approval := range plan.PendingApprovals {
@@ -387,11 +589,11 @@ func (s *Store) planBar(plan Plan) {
 				ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(6)).Children(func() {
 					kit.Icon("warning", 13).Style(st.TextColor(kit.Amber))
 					ui.Text("等待验收授权 · "+approval.Key).Style(kit.Font(12), st.FontWeight(st.Medium), kit.Grow)
-					ui.ButtonBase().Label("批准验收").FocusRing(false).OnClick(func() {
+					ui.ButtonBase().Label("批准验收").FocusRing(false).Disabled(busy).OnClick(func() {
 						s.runtimeMutation("task.approve", params{"taskRunId": approval.TaskRunID, "approvalId": approval.ApprovalID}, nil)
 					}).Style(
 						st.Height(24), st.Padding(0, 10), st.Radius(6), st.Background(kit.Accent), st.TextColor(kit.OnAccent), kit.Font(12), st.FontWeight(st.Medium),
-						st.Hover(st.Background(kit.AccentHover)), kit.FocusRing, kit.Colors(kit.Quick),
+						st.Hover(st.Background(kit.AccentHover)), st.Disabled(st.Opacity(0.4)), kit.FocusRing, kit.Colors(kit.Quick),
 					).Children(func() { ui.Text("批准验收") })
 				})
 				if approval.Reason != "" {
@@ -400,7 +602,101 @@ func (s *Store) planBar(plan Plan) {
 				if approval.Command != "" {
 					ui.Text(approval.Command).Selectable().Style(kit.Font(11), st.Font(kit.MonoFont), st.TextColor(kit.Tertiary), st.SingleLine(true))
 				}
+				if approval.Cwd != "" {
+					ui.Text("cwd: "+approval.Cwd).Style(kit.Font(10), st.TextColor(kit.Tertiary), st.SingleLine(true))
+				}
+				cli := fmt.Sprintf("biny task approve %s --approval-id %s", approval.TaskRunID, approval.ApprovalID)
+				ui.Row().Style(st.Align(st.Center), st.Gap(6)).Children(func() {
+					ui.Text(cli).Selectable().Style(kit.Font(10), st.Font(kit.MonoFont), st.TextColor(kit.Tertiary), kit.Grow, st.SingleLine(true))
+					ui.ButtonBase().Label("复制 CLI 命令").FocusRing(false).OnClick(func() { ui.Current().WriteClipboard(cli) }).Style(
+						st.Height(20), st.Padding(0, 6), st.Radius(5), kit.Font(10), st.TextColor(kit.Secondary), st.Hover(st.Background(kit.Hover)), kit.FocusRing,
+					).Children(func() { ui.Text("复制 CLI 命令") })
+				})
 			})
 		}
+	})
+}
+
+var errMutationBusy = errors.New("正在处理上一次操作，请稍候。")
+
+type goalEdit struct {
+	project, session, goalID, previous string
+	revision                           int
+}
+
+func (s *Store) editGoal(goal *SessionGoal) {
+	if goal == nil || s.planBusy.Peek() {
+		return
+	}
+	s.goalEdit.Set(&goalEdit{
+		project: s.project.Peek(), session: s.session.Peek(), goalID: goal.GoalID,
+		previous: goal.Objective, revision: goal.Revision,
+	})
+	s.goalText.Set(goal.Objective)
+	s.goalErr.Set("")
+	s.goalSaving.Set(false)
+	s.goalOpen.Set(true)
+}
+
+func (s *Store) closeGoalEdit() {
+	if s.goalSaving.Peek() {
+		return
+	}
+	s.goalOpen.Set(false)
+	s.goalEdit.Set(nil)
+}
+
+func (s *Store) saveGoalEdit() {
+	edit := s.goalEdit.Peek()
+	if edit == nil || s.goalSaving.Peek() {
+		return
+	}
+	next := strings.TrimSpace(s.goalText.Peek())
+	if next == "" {
+		s.goalErr.Set("目标不能为空。")
+		return
+	}
+	if next == strings.TrimSpace(edit.previous) {
+		s.closeGoalEdit()
+		return
+	}
+	s.goalSaving.Set(true)
+	s.goalErr.Set("")
+	s.mutateRuntime("session.goal.set", params{
+		"expected":  params{"goalId": edit.goalID, "revision": edit.revision},
+		"objective": next,
+	}, func(err error) {
+		s.goalSaving.Set(false)
+		if err != nil {
+			if errors.Is(err, errMutationBusy) {
+				s.goalErr.Set(err.Error())
+				return
+			}
+			s.goalErr.Set(err.Error())
+			return
+		}
+		s.goalOpen.Set(false)
+		s.goalEdit.Set(nil)
+	})
+}
+
+func (s *Store) goalDialogView() {
+	kit.Dialog(s.goalOpen, 520, "编辑目标", nil, func() {
+		ui.DynamicOn(s.goalEdit.Get, func(edit *goalEdit) {
+			if edit == nil {
+				return
+			}
+			kit.Header("编辑目标", s.closeGoalEdit)
+			ui.Column().Style(st.Padding(16), st.Gap(12)).Children(func() {
+				area := ui.TextAreaBase(s.goalText).Lines(3, 10).MaxLength(20000).Placeholder("目标正文").Label("编辑目标正文").FocusRing(false)
+				area.Style(kit.FieldStyle, st.Width(st.Fill), st.MinHeight(88), st.LineHeight(1.55))
+				ui.Current().After(0, func() { area.AutoFocus() })
+				kit.ErrorText(s.goalErr)
+				kit.Actions(func() {
+					kit.GhostButton("取消", s.closeGoalEdit).Disabled(s.goalSaving)
+					kit.PrimaryButton("保存目标", s.saveGoalEdit).Busy(s.goalSaving).Disabled(s.goalSaving)
+				})
+			})
+		})
 	})
 }

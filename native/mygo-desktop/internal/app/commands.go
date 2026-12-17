@@ -95,9 +95,13 @@ func (c *Composer) runCommand(command string, consume bool, done func(error)) {
 		if result.Metadata != nil {
 			s.catalog.update(c.ref(), result.Metadata.Receipt.Merge)
 		}
-		if result.Goal != nil && c.sessionID == "" && result.SessionID != "" {
-			s.OpenSession(desk.SessionRef{ProjectID: c.projectID, SessionID: result.SessionID})
-			s.catalog.Refresh(c.projectID, "", result.SessionID)
+		if result.Goal != nil {
+			if c.sessionID == "" && result.SessionID != "" {
+				s.OpenSession(desk.SessionRef{ProjectID: c.projectID, SessionID: result.SessionID})
+				s.catalog.Refresh(c.projectID, "", result.SessionID)
+			} else if c.sessionID == s.session.Peek() {
+				s.loadPlan()
+			}
 		}
 		if notice := result.goalNotice(); notice != "" {
 			s.slashResult.Set(nil)

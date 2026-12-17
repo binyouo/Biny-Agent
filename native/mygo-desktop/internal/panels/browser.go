@@ -25,9 +25,10 @@ type browserTabs struct {
 	project string
 }
 type webTab struct {
-	view                              *mygo.WebView
-	title, location, address, problem *ui.Signal[string]
-	private                           bool
+	view                                     *mygo.WebView
+	title, location, address, draft, problem *ui.Signal[string]
+	private                                  bool
+	edited                                   bool
 }
 
 func newBrowser(p *Panels) *browser {
@@ -40,7 +41,7 @@ func (b *browser) group(id string) *browserTabs {
 	return b.byProject[id]
 }
 func (g *browserTabs) add(private bool) *webTab {
-	t := &webTab{title: ui.NewSignal("新标签页"), location: ui.NewSignal(""), address: ui.NewSignal(""), problem: ui.NewSignal(""), private: private}
+	t := &webTab{title: ui.NewSignal("新标签页"), location: ui.NewSignal(""), address: ui.NewSignal(""), draft: ui.NewSignal(""), problem: ui.NewSignal(""), private: private}
 	g.tabs.Set(append(slices.Clone(g.tabs.Peek()), t))
 	g.current.Set(t)
 	return t
@@ -153,6 +154,9 @@ func (p *Panels) navigate(g *browserTabs, t *webTab, address string) {
 			if t.view == view && webURL(address) {
 				t.location.Set(address)
 				t.address.Set(address)
+				if !t.edited {
+					t.draft.Set(address)
+				}
 				t.problem.Set("")
 			}
 		})
@@ -182,6 +186,8 @@ func (p *Panels) navigate(g *browserTabs, t *webTab, address string) {
 	}
 	t.location.Set(target)
 	t.address.Set(target)
+	t.draft.Set(target)
+	t.edited = false
 }
 func (p *Panels) browserView(project string) {
 	if project == "" {
@@ -249,12 +255,21 @@ func (p *Panels) browserView(project string) {
 				}
 			}
 		}
-		visit := func() { p.navigate(g, t, t.address.Peek()) }
+		visit := func() { p.navigate(g, t, t.draft.Peek()) }
 		toolbar(func() {
 			toolButton("arrow-left", 24, 14, "后退", withPage((*mygo.Page).GoBack))
 			toolButton("arrow-right", 24, 14, "前进", withPage((*mygo.Page).GoForward))
 			toolButton("refresh", 24, 14, "重新加载网页", withPage((*mygo.Page).Reload))
-			ui.TextInput(t.address).Placeholder("输入网址或搜索").OnSubmit(visit).Label("浏览器地址").Style(kit.Grow, text12)
+			address := ui.TextInput(t.draft).Placeholder("输入网址或搜索").OnSubmit(visit).Label("浏览器地址")
+			address.OnChange(func() { t.edited = true }).OnKey(func(e ui.KeyEvent) bool {
+				if e.Key != ui.KeyEscape {
+					return false
+				}
+				t.draft.Set(firstNonEmpty(t.location.Peek(), t.address.Peek()))
+				t.edited = false
+				return true
+			})
+			address.Style(kit.Grow, text12)
 			toolButton("arrow-up-right", 24, 14, "访问", visit)
 		})
 		ui.Show(func() bool { return t.problem.Get() != "" }, func() { ui.Text(t.problem).Style(text12, st.TextColor(kit.Red), st.Padding(8)) })
@@ -315,4 +330,13 @@ func (p *Panels) ClearBrowser(project string) {
 			}
 		})
 	}()
+}
+
+func firstNonEmpty(values ...string) string {
+	for _, value := range values {
+		if value != "" {
+			return value
+		}
+	}
+	return ""
 }

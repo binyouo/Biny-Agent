@@ -92,7 +92,7 @@ func (m *mcpEditor) payload() (doc, error) {
 			optionalField(key)
 		}
 		if args := get("args"); args != "" {
-			out["args"] = strings.Split(strings.ReplaceAll(args, "\r\n", "\n"), "\n")
+			out["args"] = parseMcpArguments(args)
 		}
 	} else {
 		if get("url") == "" {
@@ -413,4 +413,21 @@ func (m *mcpEditor) form(work *task, submit func(bool), cancel func()) {
 			button("保存服务器", primary, func() { submit(false) }).Disabled(work.busy)
 		})
 	})
+}
+
+// parseMcpArguments 与 Electron 版一致：多行按行拆，单行按空白拆，忽略空行。
+func parseMcpArguments(value string) []string {
+	var lines []string
+	for _, line := range strings.Split(strings.ReplaceAll(value, "\r\n", "\n"), "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			lines = append(lines, trimmed)
+		}
+	}
+	if len(lines) <= 1 {
+		if len(lines) == 0 {
+			return []string{}
+		}
+		return strings.Fields(lines[0])
+	}
+	return lines
 }

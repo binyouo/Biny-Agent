@@ -299,3 +299,16 @@ func TestACPProvider(t *testing.T) {
 		t.Errorf("外部 Agent 的配置不对：%v", upsert)
 	}
 }
+
+func TestProviderKeyReveal(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.backend.set("readModelApiKey", "saved-secret")
+	r.open("模型")
+	r.click("127.0.0.1")
+	r.click("显示密钥")
+	args := r.last("readModelApiKey")
+	if len(args) != 2 || args[0] != "p1" || args[1] != "mock" {
+		t.Fatalf("读取密钥参数 %v", args)
+	}
+	r.want("saved-secret")
+}

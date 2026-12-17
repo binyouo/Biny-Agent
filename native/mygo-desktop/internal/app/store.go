@@ -130,7 +130,13 @@ type Store struct {
 	suggest                   suggestions
 	systemDark                bool
 	plan                      *ui.Signal[*PlanProjection]
+	planBusy                  *ui.Signal[bool]
 	planTimer                 *time.Timer
+	goalOpen                  *ui.Signal[bool]
+	goalEdit                  *ui.Signal[*goalEdit]
+	goalText                  *ui.Signal[string]
+	goalSaving                *ui.Signal[bool]
+	goalErr                   *ui.Signal[string]
 	taskOpen                  *ui.Signal[bool]
 	taskDetail                *ui.Signal[*taskDetail]
 	taskSeq                   int
@@ -158,7 +164,8 @@ func NewStore(backend desk.Backend, prefs *desk.Prefs, platform Platform, post f
 		stopping: ui.NewSignal(""), composers: map[string]*Composer{}, theme: ui.NewSignal("system"),
 
 		renderMarkdown: ui.NewSignal(true), streaming: ui.NewSignal(true), pointer: ui.NewSignal(kit.PointerAt{}), dialogs: newDialogs(),
-		plan: ui.NewSignal[*PlanProjection](nil), taskOpen: ui.NewSignal(false), taskDetail: ui.NewSignal[*taskDetail](nil),
+		plan: ui.NewSignal[*PlanProjection](nil), planBusy: ui.NewSignal(false), taskOpen: ui.NewSignal(false), taskDetail: ui.NewSignal[*taskDetail](nil),
+		goalOpen: ui.NewSignal(false), goalEdit: ui.NewSignal[*goalEdit](nil), goalText: ui.NewSignal(""), goalSaving: ui.NewSignal(false), goalErr: ui.NewSignal(""),
 	}
 	s.shell = desk.Shell{Client: s.client, Prefs: prefs, Tell: s.tell, Fail: s.fail, OpenURL: platform.OpenURL, RevealPath: platform.RevealPath, ChooseFiles: platform.ChooseFiles}
 	s.tools = ui.NewSignalFunc(composerCatalog{}, nil)

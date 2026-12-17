@@ -65,5 +65,13 @@ func TestPreviewScriptAndHtmlEntry(t *testing.T) {
 	if args := other.count("startProjectPreview", 1).Args; len(args) != 2 || args[1] != "b.html" {
 		t.Fatal(args)
 	}
+	other.want("停止预览")
+	other.click("停止预览")
+	other.want("运行预览")
+	other.click("运行预览")
+	if args := other.count("startProjectPreview", 2).Args; len(args) != 2 || args[1] != "b.html" {
+		t.Fatal(args)
+	}
+	other.wantNo("选择要预览的 HTML 页面")
 	other.clean()
 }

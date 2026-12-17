@@ -124,6 +124,19 @@ func (s *Store) switchTaskAttempt(detail *taskDetail, attemptID string) {
 	next.revision = ""
 	next.loading = true
 	next.err = ""
+	// 切换尝试时清空旧执行正文，避免把上一次的记录显示在新尝试下。
+	next.view = TaskView{Title: detail.view.Title, Name: detail.view.Name, Attempts: detail.view.Attempts}
+	s.taskDetail.Set(&next)
+	s.loadTask(&next)
+}
+
+func (s *Store) retryTask(detail *taskDetail) {
+	if detail == nil || detail.loading {
+		return
+	}
+	next := *detail
+	next.loading = true
+	next.err = ""
 	s.taskDetail.Set(&next)
 	s.loadTask(&next)
 }
@@ -170,7 +183,10 @@ func (s *Store) taskDetailView() {
 					ui.Text(d.view.Failure).Role(ui.RoleAlert).Selectable().Style(kit.Font(12), st.TextColor(kit.Red), st.LineHeight(1.5))
 				}
 				if d.err != "" {
-					ui.Text(d.err).Role(ui.RoleAlert).Selectable().Style(kit.Font(12), st.TextColor(kit.Red))
+					ui.Row().Role(ui.RoleAlert).Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
+						ui.Text(d.err).Selectable().Style(kit.Font(12), st.TextColor(kit.Red), kit.Grow, st.LineHeight(1.5))
+						kit.Button("重新读取", func() { s.retryTask(d) }).Disabled(d.loading)
+					})
 				}
 				ui.Show(func() bool { return d.loading && len(d.view.Rows) == 0 && d.err == "" }, func() {
 					ui.Row().Style(st.Align(st.Center), st.Gap(8), st.TextColor(kit.Secondary), kit.Font(12)).Children(func() {

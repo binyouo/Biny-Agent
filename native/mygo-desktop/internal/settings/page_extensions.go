@@ -207,7 +207,14 @@ func (c *Center) pluginsPage() {
 	market := newRemote[pluginList](c, "pluginRegistry", func() []any { return []any{project} })
 	tab, query, scope, selected := ui.NewSignal("installed"), ui.NewSignal(""), ui.NewSignal("project"), ui.NewSignal("")
 	work := c.task()
-	changed := func(any) { catalog.load(); c.hooks.capabilities("all", project) }
+	changed := func(_ any, scope string) {
+		catalog.load()
+		if scope == "project" {
+			c.hooks.capabilities("all", project)
+		} else {
+			c.hooks.capabilities("all", "")
+		}
+	}
 	extensionToolbar(func() {
 		segmented("插件列表", []option{{"installed", "已安装"}, {"market", "插件市场"}}, tab.Get, func(v string) {
 			tab.Set(v)
@@ -264,14 +271,14 @@ func (c *Center) pluginsPage() {
 							}
 							if item.Managed && item.PluginID != "" {
 								toggle("启用 "+item.Name, fixed(item.Enabled), func(on bool) {
-									work.run("enabled", changed, "pluginSetEnabled", project, item.PluginID, on, item.Scope)
+									work.run("enabled", func(v any) { changed(v, item.Scope) }, "pluginSetEnabled", project, item.PluginID, on, item.Scope)
 								}, work.busy)
 							}
 						} else {
 							button("安装", primary, func() {
 								target := scope.Peek()
 								c.ask(question{title: "安装 " + item.Name + "？", text: "插件可以执行本地代码。请确认来源可信。\n" + item.Repository + "\n" + item.Path, action: "安装", plain: true, yes: func() {
-									work.run("install", func(v any) { changed(v); tab.Set("installed") }, "pluginInstall", project, item.ID, target)
+									work.run("install", func(v any) { changed(v, target); tab.Set("installed") }, "pluginInstall", project, item.ID, target)
 								}})
 							}).Disabled(work.busy)
 						}
@@ -297,14 +304,18 @@ func (c *Center) pluginsPage() {
 								}
 							})
 						}
-						button("检查并更新", quiet, func() { work.run("update", changed, "pluginInstall", project, item.PluginID, item.Scope) }).Disabled(work.busy)
+						button("检查并更新", quiet, func() {
+							work.run("update", func(v any) { changed(v, item.Scope) }, "pluginInstall", project, item.PluginID, item.Scope)
+						}).Disabled(work.busy)
 						button("卸载", quietDanger, func() {
-							c.ask(question{title: "卸载 " + item.Name + "？", text: item.Path, action: "卸载", yes: func() { work.run("remove", changed, "pluginUninstall", project, item.PluginID, item.Scope) }})
+							c.ask(question{title: "卸载 " + item.Name + "？", text: item.Path, action: "卸载", yes: func() {
+								work.run("remove", func(v any) { changed(v, item.Scope) }, "pluginUninstall", project, item.PluginID, item.Scope)
+							}})
 						}).Disabled(work.busy)
 					})
 					ui.Show(func() bool { return selected.Get() == key }, func() {
 						pluginSettings(item, work, func(values doc) {
-							work.run("settings", changed, "pluginSetSettings", project, item.PluginID, values, item.Scope)
+							work.run("settings", func(v any) { changed(v, item.Scope) }, "pluginSetSettings", project, item.PluginID, values, item.Scope)
 						})
 					})
 				})

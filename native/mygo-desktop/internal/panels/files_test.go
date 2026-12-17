@@ -87,3 +87,31 @@ func TestFindAndAttachReference(t *testing.T) {
 	r.wantNo("演示引用")
 	r.clean()
 }
+
+func TestImageAndHTMLPreview(t *testing.T) {
+	r := newRig(t, 1440, 900)
+	r.backend.results["listWorkspaceDirectory"] = directory{Entries: []fileEntry{{"a.png", "a.png", "file"}, {"index.html", "index.html", "file"}}}
+	r.backend.results["readWorkspaceFile"] = answer(func(args []any) (any, error) {
+		switch args[1] {
+		case "a.png":
+			return preview{Path: "a.png", Binary: true}, nil
+		case "index.html":
+			return preview{Path: "index.html", Content: "<h1>hello</h1>", Bytes: 14}, nil
+		}
+		return preview{Path: args[1].(string)}, nil
+	})
+	r.backend.results["readInlineImage"] = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+	r.backend.results["htmlPreviewUrl"] = "http://127.0.0.1:4173/index.html"
+	r.open(Files)
+	r.click("a.png")
+	r.count("readInlineImage", 1)
+	r.wantNo("二进制文件")
+	r.click("返回文件列表")
+	r.click("index.html")
+	r.click("运行页面")
+	r.count("htmlPreviewUrl", 1)
+	if !r.panels.Showing(Browser) {
+		t.Fatal("运行页面后应切到浏览器面板")
+	}
+	r.clean()
+}
