@@ -50,6 +50,35 @@ func (v *timelineView) reactionMenu(row *Row) {
 	})
 }
 
+func (v *timelineView) copyTurnText(turn, format string) {
+	s, context := v.s, ui.Current()
+	in := s.target()
+	in["turn"], in["side"], in["format"] = turn, "assistant", format
+	var result struct{ Text string }
+	s.call("turn.text", in, &result, func(err error) {
+		if err != nil {
+			s.fail(err)
+			return
+		}
+		context.WriteClipboard(result.Text)
+	})
+}
+
+func (v *timelineView) userMenu(row *Row) {
+	s := v.s
+	kit.DropMenu(kit.IconButton("more", 24, 14, "更多消息操作", nil), ui.NewSignal(false), kit.MenuOption{Label: "消息操作", Width: 200}, func(m *kit.Menu) {
+		data := row.data.Peek()
+		text := row.text.Peek()
+		m.Item("copy", "复制为 Markdown", func() { ui.Current().WriteClipboard(text) })
+		m.Item("file-text", "复制为纯文本", func() { ui.Current().WriteClipboard(text) })
+		m.Item("copy", "复制整个会话", func() { s.BranchSession(s.here()) }).Disabled(s.state.Peek().Busy)
+		if data.MessageID != "" {
+			m.Item("at", "引用消息", func() { s.referenceMessage(data.MessageID) })
+			m.Item("network", "查看引用来源", func() { s.showMessageReferences(data.MessageID) })
+		}
+	})
+}
+
 func (v *timelineView) replyMenu(row *Row) {
 	s := v.s
 	ui.Show(func() bool {
@@ -57,26 +86,19 @@ func (v *timelineView) replyMenu(row *Row) {
 	}, func() { v.reactionMenu(row) })
 	kit.DropMenu(kit.IconButton("more", 26, 15, "回复操作", nil), ui.NewSignal(false), kit.MenuOption{Label: "回复菜单", Width: 200}, func(m *kit.Menu) {
 		data := row.data.Peek()
-		context := ui.Current()
-		m.Item("copy", "复制纯文本", func() {
-			in := s.target()
-			in["turn"], in["side"], in["format"] = data.Turn, "assistant", "plain"
-			var result struct{ Text string }
-			s.call("turn.text", in, &result, func(err error) {
-				if err != nil {
-					s.fail(err)
-					return
-				}
-				context.WriteClipboard(result.Text)
-			})
-		})
+		m.Item("copy", "复制为 Markdown", func() { v.copyTurnText(data.Turn, "markdown") })
+		m.Item("file-text", "复制为纯文本", func() { v.copyTurnText(data.Turn, "plain") })
 		m.Item("activity", "执行详情", func() { s.showTrace(data.Turn) })
 		if data.Tokens != "" && s.showTokens.Peek() {
 			m.Item("gauge", "令牌用量", func() {
 				s.slashResult.Set(&slashResult{Title: "令牌用量", Command: data.Duration, Content: data.Tokens})
 			})
 		}
-		m.Item("copy", "创建会话分支", func() { s.BranchSession(s.here()) }).Disabled(s.state.Peek().Busy)
+		m.Item("copy", "复制整个会话", func() { s.BranchSession(s.here()) }).Disabled(s.state.Peek().Busy)
+		if data.MessageID != "" {
+			m.Item("at", "引用消息", func() { s.referenceMessage(data.MessageID) })
+			m.Item("network", "查看引用来源", func() { s.showMessageReferences(data.MessageID) })
+		}
 	})
 }
 

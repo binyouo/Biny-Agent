@@ -57,14 +57,24 @@ type SessionState struct {
 	Processes      []Process             `json:"processes"`
 	PermissionMode string                `json:"permissionMode"`
 	// Resources 是工具和技能的加载情况，ResourceRevision 变化时需要重读目录。
-	Resources        string    `json:"resources"`
-	ResourceRevision int       `json:"resourceRevision"`
-	Model            string    `json:"model"`
-	ExternalAgent    bool      `json:"externalAgent"`
-	Usage            *Usage    `json:"usage"`
-	Recovery         *Recovery `json:"recovery"`
-	Conflict         string    `json:"conflict"`
-	RuntimeError     string    `json:"runtimeError"`
+	Resources        string         `json:"resources"`
+	ResourceRevision int            `json:"resourceRevision"`
+	Model            string         `json:"model"`
+	ExternalAgent    bool           `json:"externalAgent"`
+	Usage            *Usage         `json:"usage"`
+	Recovery         *Recovery      `json:"recovery"`
+	Conflict         string         `json:"conflict"`
+	RuntimeError     string         `json:"runtimeError"`
+	Limits           *SessionLimits `json:"limits,omitempty"`
+}
+
+// SessionLimits 是一个会话接近本地上限时的用量摘要。
+type SessionLimits struct {
+	NearSizeLimit bool  `json:"nearSizeLimit"`
+	SizeBytes     int64 `json:"sizeBytes"`
+	EventCount    int   `json:"eventCount"`
+	MaxSizeBytes  int64 `json:"maxSizeBytes"`
+	MaxEvents     int   `json:"maxEvents"`
 }
 
 // Process 是会话启动的一个后台进程。

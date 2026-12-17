@@ -214,12 +214,14 @@ func goalStatusLabel(status string) string {
 }
 
 func (s *Store) goalBar(goal *SessionGoal, busy bool) {
+	expanded := ui.NewSignal(false)
 	ui.Column().Style(st.Width(st.Fill), st.Padding(8, 12), st.Radius(10), st.Background(kit.Soft), st.Gap(4)).Children(func() {
 		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
 			kit.Icon("target-circle", 15).Style(st.TextColor(kit.Accent))
 			ui.Text(goalStatusLabel(goal.Status)).Style(kit.Font(12), st.FontWeight(st.Medium), st.TextColor(kit.Secondary), st.NoShrink(true))
 			ui.Text(goal.Objective).Selectable().Style(kit.Font(13), kit.Grow, st.MaxLines(2)).Tooltip(goal.Objective)
 			ui.Row().Style(st.NoShrink(true), st.Align(st.Center), st.Gap(4)).Children(func() {
+				iconButton("chevron", "查看完整目标", busy, func() { expanded.Set(!expanded.Peek()) })
 				if goal.Status == "active" {
 					iconButton("pause-outline", "暂停目标", busy, func() {
 						s.runtimeMutation("session.goal.pause", params{"expected": params{"goalId": goal.GoalID, "revision": goal.Revision}}, nil)
@@ -242,6 +244,16 @@ func (s *Store) goalBar(goal *SessionGoal, busy bool) {
 		if goal.Evidence != nil && goal.Evidence.Summary != "" {
 			ui.Text(goal.Evidence.Summary).Style(kit.Font(11), st.TextColor(kit.Tertiary), st.MaxLines(2))
 		}
+		ui.Show(func() bool { return expanded.Get() }, func() {
+			ui.Column().Style(st.Width(st.Fill), st.Gap(4), st.Padding(4, 0, 0, 0)).Children(func() {
+				ui.Text("目标正文").Style(kit.Font(10), st.TextColor(kit.Tertiary))
+				ui.Text(goal.Objective).Selectable().Style(kit.Font(12), st.LineHeight(1.5), st.Width(st.Fill))
+				if goal.Evidence != nil && goal.Evidence.Summary != "" {
+					ui.Text("证据").Style(kit.Font(10), st.TextColor(kit.Tertiary))
+					ui.Text(goal.Evidence.Summary).Selectable().Style(kit.Font(12), st.LineHeight(1.5), st.Width(st.Fill), st.TextColor(kit.Secondary))
+				}
+			})
+		})
 	})
 }
 

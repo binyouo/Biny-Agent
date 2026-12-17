@@ -13,3 +13,10 @@
 项目图片和音视频通过现有 readInlineImage、getWorkspaceMediaUrl 读取，不直接加载本地文件。预览、播放位置和缩放仅活在当前会话，不写入共享档案。Mermaid 只从 TS 返回静态图像，原生端保留源码。测试不访问真实项目、网络媒体、桌面窗口或用户剪贴板。
 
 验收位置：`native/mygo-desktop/internal/app/markdown_media_test.go`、`markdown_diagram_test.go`、`markdown_table_test.go`、`fixture_test.go`，采集自 `native/mygo-desktop/internal/app/harness_test.go`；图表渲染与表格序列化分别在 `tests/mygo-bridge-diagram.test.ts`、`tests/mygo-bridge-changes.test.ts`。固定界面基线由 `node scripts/compare-mygo-ui.mjs` 对比。
+
+## 聊天页交互验收补充（2026-12-18）
+
+- 图片灯箱：缩放 25%–400%、适应窗口复位、左右旋转、下载图片；下载走 `dialog.save`，取消或失败不提示成功。
+- 消息引用：用户/助手菜单生成 `referenceForMessage` 引用并插入输入框，或打开引用详情；拖动选中文字后出现“引用所选文字”，生成 `referenceCaptureSelectionQuote` 片段。
+- 朗读回复：有 `Platform.Speak` 时显示朗读/停止按钮，切换或关闭时释放旧朗读。
+- 聊天通知：`recipeReady` 可提取或忽略并写回 `setRecipeState`；`skillExtraction` 随阶段更新并在关闭后消失；个人助手等待授权会话可点击跳转。

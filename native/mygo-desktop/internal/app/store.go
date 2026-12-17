@@ -22,6 +22,8 @@ type Platform struct {
 	ChooseFiles func(done func([]string))
 	OpenURL     func(string)
 	RevealPath  func(string)
+	// Speak 用系统语音朗读文本，并返回停止函数。
+	Speak func(text string, done func()) (stop func())
 	// Window 执行适配器转来的窗口请求，例如打开系统文件面板。
 	Window func(action string, params json.RawMessage, done func(result any, err error))
 }
@@ -58,6 +60,12 @@ type Store struct {
 	prefs                                    *desk.Prefs
 	shell                                    desk.Shell
 	platform                                 Platform
+	post                                     func(func())
+	speakingKey                              *ui.Signal[string]
+	speechStop                               func()
+	recipeNotices                            *ui.Signal[[]recipeNotice]
+	skillExtraction                          *ui.Signal[*skillExtractionState]
+	limitDismissed                           *ui.Signal[string]
 
 	phase      *ui.Signal[bridge.Phase]
 	phaseError *ui.Signal[string]
@@ -152,7 +160,8 @@ type detail struct {
 
 func NewStore(backend desk.Backend, prefs *desk.Prefs, platform Platform, post func(func())) *Store {
 	s := &Store{
-		client: desk.NewClient(backend, post), prefs: prefs, platform: platform,
+		client: desk.NewClient(backend, post), prefs: prefs, platform: platform, post: post, speakingKey: ui.NewSignal(""),
+		recipeNotices: ui.NewSignalFunc[[]recipeNotice](nil, nil), skillExtraction: ui.NewSignal[*skillExtractionState](nil), limitDismissed: ui.NewSignal(""),
 		phase: ui.NewSignal(bridge.Starting), phaseError: ui.NewSignal(""), notices: kit.NewNotices(),
 		project: ui.NewSignal(""), workspace: ui.NewSignalFunc(desk.Workspace{}, nil), session: ui.NewSignal(""), draftProject: ui.NewSignal(""),
 		heroStart: ui.NewSignal(false), pending: ui.NewSignal(desk.SessionRef{}), personalMain: ui.NewSignal(desk.SessionRef{}),
@@ -184,6 +193,7 @@ func NewStore(backend desk.Backend, prefs *desk.Prefs, platform Platform, post f
 	s.suggest.list = ui.NewSignalFunc[[]string](nil, slices.Equal)
 	s.client.On("appearanceChanged", s.useAppearance)
 	s.listenNativeServices()
+	s.listenChatNotices()
 	return s
 }
 
@@ -192,6 +202,7 @@ func (s *Store) Close() {
 	if s.planTimer != nil {
 		s.planTimer.Stop()
 	}
+	s.stopSpeech()
 	s.panels.Dispose()
 	s.client.Close()
 }
@@ -504,6 +515,8 @@ func (s *Store) resetTimeline() {
 	s.hasEarlier.Set(false)
 	s.stopping.Set("")
 	s.details = map[string]*detail{}
+	s.recipeNotices.Set(nil)
+	s.skillExtraction.Set(nil)
 }
 
 // adoptSession 在新会话首条消息被接收后切到正式会话，保留刚显示的消息。

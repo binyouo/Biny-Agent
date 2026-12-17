@@ -1,7 +1,10 @@
 package app
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"os"
 	"path"
 	"strings"
 	"time"
@@ -82,17 +85,21 @@ func (s *Store) chatImage(img parser.Inline, root string) {
 		label = path.Base(ref.path)
 	}
 	attempt := ui.NewSignal(0)
+	fileName := imageFileName(img.Dest, ref.path, label)
 	ui.DynamicOn(attempt.Get, func(n int) {
 		var initial ui.ImageSource
 		initialFailure := ""
+		rawData := ""
 		if embedded {
 			if src := dataImage(img.Dest); src != nil {
 				initial = src
+				rawData = img.Dest
 			} else {
 				initialFailure = "无法解码内嵌图片"
 			}
 		}
 		source := ui.NewSignal(initial)
+		raw := ui.NewSignal(rawData)
 		failed := ui.NewSignal(initialFailure)
 		if !embedded {
 			s.client.Invoke(func(data string, err error) {
@@ -101,6 +108,7 @@ func (s *Store) chatImage(img parser.Inline, root string) {
 					return
 				}
 				if src := dataImage(data); src != nil {
+					raw.Set(data)
 					source.Set(src)
 				} else {
 					failed.Set("图片不存在、过大或格式不支持")
@@ -122,17 +130,101 @@ func (s *Store) chatImage(img parser.Inline, root string) {
 				}
 				return
 			}
-			open := ui.NewSignal(false)
+			open, zoom, rotation := ui.NewSignal(false), ui.NewSignal(100), ui.NewSignal(0)
 			w, h := ui.ImageSize(src)
 			ui.ButtonBase().Label("预览图片 "+label).Tooltip(firstOf(img.Title, label)).OnClick(func() { open.Set(true) }).Style(st.AlignSelf(st.Start), st.Width(max(32, w)), st.MaxWidth(st.Fill), st.MinHeight(32), st.MaxHeight(360), st.AspectRatio(max(1, w)/max(1, h)), st.Radius(8), st.Overflow(st.Clip), kit.FocusRing).Children(func() {
 				ui.Image(source.Get).Fit(ui.Contain).Style(st.Width(st.Fill), st.Height(st.Fill))
 			})
-			kit.Dialog(open, 900, label, nil, func() {
+			kit.Dialog(open, 960, label, nil, func() {
 				kit.Header(label, func() { open.Set(false) })
+				ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(6), st.Padding(8, 12), st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.Border)).Children(func() {
+					kit.FilledIconButton("minus", 26, 14, "缩小图片", func() { zoom.Set(max(25, zoom.Peek()-25)) }).Disabled(func() bool { return zoom.Get() <= 25 })
+					ui.Text(func() string { return fmt.Sprintf("%d%%", zoom.Get()) }).Style(kit.Font(12), st.TextColor(kit.Secondary), st.MinWidth(44), st.TextAlign(st.Center), kit.Tabular)
+					kit.FilledIconButton("add", 26, 14, "放大图片", func() { zoom.Set(min(400, zoom.Peek()+25)) }).Disabled(func() bool { return zoom.Get() >= 400 })
+					kit.FilledIconButton("expand", 26, 14, "适应窗口", func() { zoom.Set(100); rotation.Set(0) })
+					kit.FilledIconButton("undo", 26, 14, "向左旋转图片", func() { rotation.Set(rotation.Peek() - 90) })
+					kit.FilledIconButton("redo", 26, 14, "向右旋转图片", func() { rotation.Set(rotation.Peek() + 90) })
+					ui.Spacer()
+					ui.Show(func() bool { return raw.Get() != "" }, func() {
+						kit.FilledIconButton("download", 26, 14, "下载图片", func() { s.saveInlineImage(fileName, label, raw.Peek()) })
+					})
+				})
 				size := ui.Current().Size()
-				ui.Image(source.Get).Fit(ui.Contain).Style(st.Width(st.Fill), st.Height(func() float32 { return size.Get().Height * .75 }))
+				ui.Column().Style(st.Width(st.Fill), st.Height(func() float32 { return size.Get().Height * .72 }), st.Background(kit.Code), st.Align(st.Center), st.Justify(st.Center), st.Overflow(st.Scroll)).Children(func() {
+					w, h := ui.ImageSize(source.Get())
+					scale := float32(zoom.Get()) / 100
+					ui.Image(source.Get).Fit(ui.Contain).Style(st.Width(max(24, w*scale)), st.Height(max(16, h*scale)), st.Rotate(float32(rotation.Get())))
+				})
 			})
 		})
+	})
+}
+
+func imageFileName(src, refPath, label string) string {
+	if refPath != "" {
+		return path.Base(refPath)
+	}
+	ext := ".png"
+	switch {
+	case strings.HasPrefix(src, "data:image/svg"):
+		ext = ".svg"
+	case strings.HasPrefix(src, "data:image/jpeg"):
+		ext = ".jpg"
+	case strings.HasPrefix(src, "data:image/gif"):
+		ext = ".gif"
+	case strings.HasPrefix(src, "data:image/webp"):
+		ext = ".webp"
+	}
+	name := strings.TrimSpace(label)
+	if name == "" {
+		name = "image"
+	}
+	if strings.EqualFold(path.Ext(name), ext) {
+		return name
+	}
+	return name + ext
+}
+
+// saveInlineImage 把已读取的 data URL 解码后交给系统保存面板。
+func (s *Store) saveInlineImage(name, label, src string) {
+	if name == "" {
+		name = "image.png"
+	}
+	if label == "" {
+		label = "图片"
+	}
+	body, err := json.Marshal(params{
+		"title": "保存图片", "defaultPath": name,
+		"filters": []params{{"name": label, "extensions": []string{strings.TrimPrefix(path.Ext(name), ".")}}},
+	})
+	if err != nil {
+		return
+	}
+	s.platform.Window("dialog.save", body, func(result any, err error) {
+		if err != nil {
+			s.warn(err.Error())
+			return
+		}
+		fields, _ := result.(map[string]any)
+		target, _ := fields["filePath"].(string)
+		if target == "" {
+			return
+		}
+		_, encoded, found := strings.Cut(src, ",")
+		if !found {
+			s.warn("图片数据无效")
+			return
+		}
+		data, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil {
+			s.warn("图片数据无效")
+			return
+		}
+		if err := os.WriteFile(target, data, 0o600); err != nil {
+			s.warn("保存图片失败：" + err.Error())
+			return
+		}
+		s.tell("图片已保存")
 	})
 }
 

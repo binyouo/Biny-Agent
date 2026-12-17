@@ -1,0 +1,178 @@
+package app
+
+import (
+	"strings"
+
+	st "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
+)
+
+type recipeSlot struct {
+	Key, Label string
+	Filled     bool
+}
+
+type recipeNotice struct {
+	ID, Title, Description, ExtractPrompt string
+	Slots                                 []recipeSlot
+	SessionID                             string
+}
+
+type skillExtractionState struct {
+	SessionID, RunID, Stage, SkillName, SkillDescription string
+	Updated                                              bool
+}
+
+func (s *Store) listenChatNotices() {
+	s.client.On("recipeReady", func(value recipeNotice) {
+		if value.SessionID == "" || value.SessionID != s.session.Peek() || value.ID == "" {
+			return
+		}
+		notices := s.recipeNotices.Peek()
+		for _, existing := range notices {
+			if existing.ID == value.ID {
+				return
+			}
+		}
+		s.recipeNotices.Set(append(append([]recipeNotice{}, notices...), value))
+	})
+	s.client.On("skillExtraction", func(value skillExtractionState) {
+		if value.SessionID == "" || value.SessionID != s.session.Peek() {
+			return
+		}
+		if value.Stage == "analyzing" {
+			return
+		}
+		if value.Stage == "skipped" {
+			if current := s.skillExtraction.Peek(); current != nil && current.SessionID == value.SessionID && current.RunID == value.RunID {
+				s.skillExtraction.Set(nil)
+			}
+			return
+		}
+		s.skillExtraction.Set(&value)
+	})
+}
+
+func (s *Store) setRecipeState(notice recipeNotice, state string) {
+	project := s.project.Peek()
+	if project == "" || notice.SessionID == "" {
+		return
+	}
+	s.client.Run(s.fail, "recipeState", project, notice.SessionID, notice.ID, state)
+}
+
+func (s *Store) dismissRecipe(notice recipeNotice) {
+	s.dropRecipe(notice.ID)
+	s.setRecipeState(notice, "dismissed")
+}
+
+func (s *Store) extractRecipe(notice recipeNotice) {
+	s.dropRecipe(notice.ID)
+	s.setRecipeState(notice, "extracted")
+	s.currentComposer().Prefill(notice.ExtractPrompt)
+	s.tell("提取指令已填入输入框 — 确认后发送")
+}
+
+func (s *Store) dropRecipe(id string) {
+	notices := s.recipeNotices.Peek()
+	next := make([]recipeNotice, 0, len(notices))
+	for _, notice := range notices {
+		if notice.ID != id {
+			next = append(next, notice)
+		}
+	}
+	s.recipeNotices.Set(next)
+}
+
+func (s *Store) chatNotices() {
+	s.recipeBanner()
+	s.skillExtractionCard()
+}
+
+func (s *Store) recipeBanner() {
+	ui.Show(func() bool { return len(s.recipeNotices.Get()) > 0 }, func() {
+		ui.Dynamic(func() {
+			ui.Column().Style(st.Width(st.Fill), st.Gap(8)).Children(func() {
+				for _, item := range s.recipeNotices.Get() {
+					item := item
+					ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(12), st.Padding(10, 12), st.Radius(12), st.BorderWidth(1), st.BorderColor(kit.Border), st.Background(kit.Raised)).Children(func() {
+						ui.Column().Style(kit.Grow, st.MinWidth(0), st.Gap(3)).Children(func() {
+							ui.Text("「"+item.Title+"」— 这些材料现在可以提取成一个可重复任务").Style(kit.Font(12), st.FontWeight(st.Semibold), st.SingleLine(true))
+							if item.Description != "" {
+								ui.Text(item.Description).Style(kit.Font(11), st.TextColor(kit.Secondary), st.MaxLines(2))
+							}
+							if len(item.Slots) > 0 {
+								var slots []string
+								for _, slot := range item.Slots {
+									mark := "○"
+									if slot.Filled {
+										mark = "●"
+									}
+									slots = append(slots, mark+" "+slot.Label)
+								}
+								ui.Text(strings.Join(slots, "  ")).Style(kit.Font(11), st.TextColor(kit.Tertiary), st.SingleLine(true))
+							}
+						})
+						kit.Button("提取", func() { s.extractRecipe(item) })
+						kit.FilledIconButton("close", 24, 14, "忽略此提示", func() { s.dismissRecipe(item) })
+					})
+				}
+			})
+		})
+	})
+}
+
+func skillExtractionLabel(state skillExtractionState) string {
+	switch state.Stage {
+	case "extracting":
+		return "正在提取技能…"
+	case "saving":
+		return "正在保存技能…"
+	case "done":
+		if state.Updated {
+			return "已更新技能"
+		}
+		return "已提取新技能"
+	case "failed":
+		return "技能提取失败"
+	}
+	return "技能提取"
+}
+
+func (s *Store) skillExtractionCard() {
+	ui.Show(func() bool { return s.skillExtraction.Get() != nil }, func() {
+		ui.Dynamic(func() {
+			state := s.skillExtraction.Get()
+			if state == nil {
+				return
+			}
+			running := state.Stage != "done" && state.Stage != "failed"
+			ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(10), st.Padding(10, 12), st.Radius(12), st.BorderWidth(1), st.BorderColor(kit.Border), st.Background(kit.Raised)).Children(func() {
+				if running {
+					ui.Spinner().Style(st.Size(14), st.NoShrink(true))
+				} else {
+					icon := "wand"
+					if state.Stage == "failed" {
+						icon = "info"
+					}
+					kit.Icon(icon, 15).Style(st.NoShrink(true), st.TextColor(kit.Secondary))
+				}
+				ui.Column().Style(kit.Grow, st.MinWidth(0), st.Gap(2)).Children(func() {
+					ui.Text(skillExtractionLabel(*state)).Style(kit.Font(12), st.FontWeight(st.Medium))
+					if state.SkillName != "" {
+						description := state.SkillName
+						if state.SkillDescription != "" {
+							description += " — " + state.SkillDescription
+						}
+						ui.Text(description).Style(kit.Font(11), st.TextColor(kit.Tertiary), st.SingleLine(true))
+					}
+				})
+				ui.Show(func() bool { return !running }, func() {
+					kit.FilledIconButton("close", 24, 14, "关闭技能提取提示", func() { s.skillExtraction.Set(nil) })
+				})
+			})
+		})
+	})
+}

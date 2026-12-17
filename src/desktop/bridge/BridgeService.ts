@@ -321,6 +321,11 @@ export class BridgeService {
     if (this.closed) return;
     const event = update.event;
     const sessionId = event?.sessionId ?? metaSessionId ?? update.snapshot.info.sessionId;
+    if (event?.type === "recipe.ready" && event.sessionId) {
+      this.outbox.send({ type: "desktop", method: "recipeReady", payload: { projectId, sessionId: event.sessionId, ...event.recipe } });
+    } else if (event?.type === "skill_extraction.updated" && event.sessionId) {
+      this.outbox.send({ type: "desktop", method: "skillExtraction", payload: { projectId, sessionId: event.sessionId, runId: event.runId, stage: event.stage, skillName: event.skillName, skillDescription: event.skillDescription, updated: event.updated } });
+    }
     if (event?.type === "run.completed" && sessionId) this.desktop.releaseComputer?.(sessionId);
     const key = viewKey(projectId, sessionId);
     const before = this.snapshots.get(key);

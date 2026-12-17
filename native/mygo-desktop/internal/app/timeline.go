@@ -138,6 +138,69 @@ func (v *timelineView) streamOptions(row *Row) *markdown.Options {
 	return options
 }
 
+// selectedQuoteText 把跨段选中的文字拼成一段引用。
+func selectedQuoteText(parts []ui.SelectedText) string {
+	lines := make([]string, 0, len(parts))
+	for _, part := range parts {
+		runes := []rune(part.Text)
+		start, end := max(0, min(part.Start, len(runes))), max(0, min(part.End, len(runes)))
+		if start < end {
+			lines = append(lines, string(runes[start:end]))
+		}
+	}
+	return strings.TrimSpace(strings.Join(lines, "\n"))
+}
+
+// messageID 取这条消息在运行记录里的编号；正文行本身没有编号时从同一轮的版本或操作行回退。
+func (v *timelineView) messageID(row *Row) string {
+	if data := row.data.Peek(); data.MessageID != "" {
+		return data.MessageID
+	}
+	turn := row.data.Peek().Turn
+	if turn == "" {
+		return ""
+	}
+	for _, other := range v.s.rows.Peek() {
+		data := other.data.Peek()
+		if data.Turn == turn && data.MessageID != "" && other.Kind != "user" {
+			return data.MessageID
+		}
+	}
+	return ""
+}
+
+// selectableMessage 给一条消息建立共享选择区，选中文字后浮出引用动作。
+func (v *timelineView) selectableMessage(row *Row, end bool, content func()) ui.Element {
+	quote := ui.NewSignal("")
+	var box ui.Element
+	justify := st.Justify(st.Start)
+	if end {
+		justify = st.Justify(st.End)
+	}
+	return ui.Column().Style(st.Width(st.Fill), st.Gap(4)).Children(func() {
+		box = ui.Column().Style(st.Width(st.Fill)).Selectable().CopyData(markdown.CopyData).Children(content)
+		ui.Effect(func() {
+			text := ""
+			if parts := box.SelectedTexts(); len(parts) > 0 && !box.Selecting() {
+				text = selectedQuoteText(parts)
+			}
+			if quote.Peek() != text {
+				quote.Set(text)
+			}
+		})
+		ui.Show(func() bool { return quote.Get() != "" }, func() {
+			ui.Row().Style(st.Width(st.Fill), justify, st.Align(st.Center), st.Gap(6)).Children(func() {
+				kit.FilledIconButton("quote", 24, 14, "引用所选文字", func() {
+					text := quote.Peek()
+					quote.Set("")
+					v.s.quoteMessage(v.messageID(row), text)
+				})
+				ui.Text("引用所选文字").Style(kit.Font(11), st.TextColor(kit.Tertiary))
+			})
+		})
+	})
+}
+
 func (v *timelineView) user(row *Row) {
 	s := v.s
 	ui.Column().Style(st.Align(st.End), st.Gap(6), st.Padding(16, 0, 20, 0)).Children(func() {
@@ -151,10 +214,17 @@ func (v *timelineView) user(row *Row) {
 			}
 		})
 		ui.Show(func() bool { return row.text.Get() != "" }, func() {
-			bubble := ui.Text(row.text).Selectable().Style(st.Background(kit.ChatUserBg), st.TextColor(kit.ChatUserText), st.Padding(12, 16), st.Radius(22, 4, 22, 22), st.MaxWidth(st.Percent(80)), st.LineHeight(1.6), st.FontWeight(st.Medium))
-			bubble.ContextMenu(func(m *ui.Menu) {
-				m.Item("复制").OnClick(func() { ui.Current().WriteClipboard(row.text.Peek()) })
-				m.EditItems()
+			v.selectableMessage(row, true, func() {
+				ui.Row().Style(st.Width(st.Fill), st.Justify(st.End)).Children(func() {
+					bubble := ui.Text(row.text).Style(st.Background(kit.ChatUserBg), st.TextColor(kit.ChatUserText), st.Padding(12, 16), st.Radius(22, 4, 22, 22), st.MaxWidth(st.Percent(80)), st.LineHeight(1.6), st.FontWeight(st.Medium))
+					bubble.ContextMenu(func(m *ui.Menu) {
+						m.Item("复制").OnClick(func() { ui.Current().WriteClipboard(row.text.Peek()) })
+						if data := row.data.Peek(); data.MessageID != "" {
+							m.Item("引用消息").OnClick(func() { s.referenceMessage(data.MessageID) })
+						}
+						m.EditItems()
+					})
+				})
 			})
 		})
 		ui.Show(func() bool {
@@ -169,6 +239,7 @@ func (v *timelineView) user(row *Row) {
 					s.EditMessage(data.MessageID, row.text.Peek(), data.Attachments)
 				})
 				v.reactionMenu(row)
+				v.userMenu(row)
 			})
 		})
 		ui.Show(func() bool { data := row.data.Get(); return data.Pending || data.Delivery != "" }, func() {
@@ -512,6 +583,7 @@ func (v *timelineView) footer(row *Row) {
 				c.After(1500*time.Millisecond, func() { copied.Set(false) })
 			})
 			v.versions(row)
+			v.speakButton(row)
 			v.replyMenu(row)
 			ui.Show(func() bool { return row.data.Get().CanRetry && s.canRewrite() }, func() {
 				kit.FilledIconButton("refresh", 28, 16, "重新生成", func() { s.Retry(firstOf(row.data.Peek().RetryID, row.data.Peek().MessageID)) })
@@ -572,20 +644,22 @@ func (s *Store) turnText(turn string) string {
 func (v *timelineView) assistant(row *Row) {
 	ui.Show(func() bool { return v.s.streaming.Get() || row.done.Get() }, func() {
 		raw := ui.NewSignal(false)
-		ui.Show(func() bool { return v.s.renderMarkdown.Get() && !raw.Get() }, func() {
-			display := ui.NewMemo(func() string { return strings.ReplaceAll(row.text.Get(), "<--Christmas-->", "🎄") })
-			markdown.Stream(display, row.done, v.streamOptions(row)).ContextMenu(func(m *ui.Menu) {
-				m.Item("查看 Markdown 源码").OnClick(func() { raw.Set(true) })
-				m.Item("复制 Markdown").OnClick(func() { ui.Current().WriteClipboard(row.text.Peek()) })
-				m.EditItems()
-			})
-		}, func() {
-			ui.Text(row.text).Selectable().PreserveSpaces().Style(st.Width(st.Fill), st.LineHeight(1.6)).ContextMenu(func(m *ui.Menu) {
-				if v.s.renderMarkdown.Peek() {
-					m.Item("恢复 Markdown 渲染").OnClick(func() { raw.Set(false) })
-				}
-				m.Item("复制 Markdown").OnClick(func() { ui.Current().WriteClipboard(row.text.Peek()) })
-				m.EditItems()
+		v.selectableMessage(row, false, func() {
+			ui.Show(func() bool { return v.s.renderMarkdown.Get() && !raw.Get() }, func() {
+				display := ui.NewMemo(func() string { return strings.ReplaceAll(row.text.Get(), "<--Christmas-->", "🎄") })
+				markdown.Stream(display, row.done, v.streamOptions(row)).ContextMenu(func(m *ui.Menu) {
+					m.Item("查看 Markdown 源码").OnClick(func() { raw.Set(true) })
+					m.Item("复制 Markdown").OnClick(func() { ui.Current().WriteClipboard(row.text.Peek()) })
+					m.EditItems()
+				})
+			}, func() {
+				ui.Text(row.text).PreserveSpaces().Style(st.Width(st.Fill), st.LineHeight(1.6)).ContextMenu(func(m *ui.Menu) {
+					if v.s.renderMarkdown.Peek() {
+						m.Item("恢复 Markdown 渲染").OnClick(func() { raw.Set(false) })
+					}
+					m.Item("复制 Markdown").OnClick(func() { ui.Current().WriteClipboard(row.text.Peek()) })
+					m.EditItems()
+				})
 			})
 		})
 	})

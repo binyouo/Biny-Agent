@@ -2,13 +2,16 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -195,7 +198,23 @@ func (d *desktop) platform(shared bool) app.Platform {
 			}
 		},
 		RevealPath: func(path string) { _ = mygo.Shell.RevealItem(path) },
-		Window:     d.windowRequest,
+		Speak: func(text string, done func()) func() {
+			ctx, cancel := context.WithCancel(context.Background())
+			cmd := exec.CommandContext(ctx, "say", text)
+			if err := cmd.Start(); err != nil {
+				cancel()
+				log.Printf("朗读失败：%v", err)
+				done()
+				return func() {}
+			}
+			go func() {
+				_ = cmd.Wait()
+				done()
+			}()
+			var once sync.Once
+			return func() { once.Do(cancel) }
+		},
+		Window: d.windowRequest,
 	}
 }
 

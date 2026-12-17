@@ -14,7 +14,7 @@
 
 ## 核对方法
 
-[完整协议清单](MYGO_IPC_AUDIT.md) 覆盖 `src/desktop/protocol.ts` 的全部 276 个桌面通道，其中同名引用 195、专用协议 16、原生路径 10、未检出 55。通道包含通知、配置和窗口操作，一个功能可能涉及多个通道。未检出也可能是内部复用，不以此推算完成率。额外检查了 `src/desktop/renderer/src/components`、`quickchat`、`remoteClient`、`threadBrief`、`src/desktop/bridge` 和 Go 生产代码，覆盖无独立 IPC 的渲染、输入和菜单。
+[完整协议清单](MYGO_IPC_AUDIT.md) 覆盖 `src/desktop/protocol.ts` 的全部 276 个桌面通道，其中同名引用 198、专用协议 16、原生路径 10、未检出 52。通道包含通知、配置和窗口操作，一个功能可能涉及多个通道。未检出也可能是内部复用，不以此推算完成率。额外检查了 `src/desktop/renderer/src/components`、`quickchat`、`remoteClient`、`threadBrief`、`src/desktop/bridge` 和 Go 生产代码，覆盖无独立 IPC 的渲染、输入和菜单。
 
 下表的“实测”指自动化跑通所列路径，可能使用模拟模型、假钥匙串或测试窗口。“界面”指 Go 组件测试或真实适配器驱动的无窗界面。“源码”仅确认存在入口。“部分”和“缺失”以影响使用的缺口为准。Go 文件线索相对于 `native/mygo-desktop/internal`。
 
@@ -31,7 +31,7 @@
 | 编辑、重新生成、切换版本 | 实测 · `app/history_test.go` 和桥接端到端测试，前后切换无需新模型请求 | 使用持久化回复 ID，保存完成前隐藏对应操作 |
 | 审批、追问与权限模式 | 实测 · 重连后批准只写一次，拒绝无写入，过期回答被拒绝。界面含单次、持续授权及确认 | 未穷举所有外部工具的风险确认与拒绝文案 |
 | 输入、附件与快捷指令 | 界面 · 粘贴、拖放、图片缩略图、草稿恢复、文件与技能补全、模型及能力选择、斜杠命令 | 超大附件、输入法组合和系统分享菜单未实测 |
-| Markdown、代码及复制 | 实测 · 基础 Markdown、原文切换、选择、链接、代码和差异、纯文本复制；项目图片与显式播放的音视频、Mermaid/信息图静态位图与预览面板、表格 CSV/TSV/Markdown 复制和保存/取消/失败分支、分块式文件链接卡片、`biny://` 本地引用/深链接与圣诞标记替换均有界面测试。表格复制同时提供 HTML 与文本。远程图片默认不加载 | **未完成**：公式未接 KaTeX（只显示 TeX 源）、Pattern 音乐块无播放器、安全 HTML 块/内联交互组件与 WidgetRenderer 未迁移、图片灯箱缺原图下载与缩放拖动、媒体多 source/poster/波形未完整对齐、Mermaid 流式阶段不保留上次有效图且内嵌视图缺拖动。`app/markdown_table_test.go` 仍以嵌套 Markdown 渲染表格，流式更新会重建表格节点 |
+| Markdown、代码及复制 | 实测 · 基础 Markdown、原文切换、选择、链接、代码和差异、纯文本复制；项目图片与显式播放的音视频、Mermaid/信息图静态位图与预览面板、表格 CSV/TSV/Markdown 复制和保存/取消/失败分支、分块式文件链接卡片、`biny://` 本地引用/深链接与圣诞标记替换均有界面测试。表格复制同时提供 HTML 与文本。远程图片默认不加载 | **未完成**：公式未接 KaTeX（只显示 TeX 源）、Pattern 音乐块无播放器、安全 HTML 块/内联交互组件与 WidgetRenderer 未迁移、图片灯箱已补缩放、旋转、适应窗口与下载，缺拖动查看原图细节、媒体多 source/poster/波形未完整对齐、Mermaid 流式阶段不保留上次有效图且内嵌视图缺拖动。`app/markdown_table_test.go` 仍以嵌套 Markdown 渲染表格，流式更新会重建表格节点 |
 | 执行记录、反应和用量 | 部分 · `app/message_actions.go`、`timeline.go` 和 `bridge_rows.go`，工具分组、详情、文件变更、表情、令牌与执行轨迹 | 轨迹以文本展示，缺少原版完整可视化、富工具卡片与逐项成本分析 |
 | 子代理、目标、计划、待办 | 界面 · 任务行可打开子代理详情，读取 `task.read` 的执行记录、尝试列表和代理间消息；对话输入区上方显示目标、待办进度和计划节点，支持开始计划、批准验收、暂停/继续/清除目标 | 目标正文暂不支持直接编辑；尝试切换只读展示；完整任务树与 Worktree 控制仍缺 |
 | 后台进程和恢复 | 源码 · `app/background.go` 提供日志、就绪状态和停止，运行时可重试 | 需长任务及崩溃后接管实测 |
@@ -116,6 +116,19 @@ go test ./internal/app -run '^$' -bench BenchmarkTimelineAppend -benchmem -bench
 - 表格：复制菜单补充 Markdown 格式，与 CSV/TSV 及保存导出保持同一所见单元格序列化。
 - 图表：Mermaid/信息图内嵌卡片增加“复制图表代码”，保留展开预览面板与保存入口。
 - 导入：预览/同步范围/历史、模型供应商、远程访问与浏览器环境的按钮交互由上述测试覆盖。
+
+## 聊天页补齐批（2026-12-18 续）
+
+- 消息操作：用户消息新增“更多消息操作”菜单（复制为 Markdown、复制为纯文本、复制整个会话、引用消息、查看引用来源）；助手回复菜单补充复制为 Markdown、复制为纯文本、引用消息、查看引用来源，并保留执行详情、用量、重试与版本切换。
+- 本地引用：从消息生成 `referenceForMessage` 引用插入输入框，或通过 `referenceForMessage` + `referenceResolve` 打开右侧引用详情。
+- 选中文字引用：消息列表按消息建立 `Selectable` 共享选择区与 `markdown.CopyData`；拖动选中文字后显示“引用所选文字”，经 `referenceCaptureSelectionQuote` 生成引用片段。
+- 朗读回复：回复动作新增“朗读回复/停止朗读”，通过原生 `say` 朗读；切换消息、停止或关闭应用会结束旧语音。
+- 图片预览：聊天图片灯箱补充缩小、放大、适应窗口、左右旋转和下载图片（保存前解码 data URL）。
+- 聊天提示：桥接转发 `recipe.ready` 与 `skill_extraction.updated`，界面提供“提取/忽略此提示”和技能提取进度卡片（进行中、完成、失败、关闭）。
+- 待授权汇总：个人助手视图下汇总其他项目 `waiting_permission` 会话，点击直接跳到对应会话处理授权。
+- 会话上限：接近本地大小上限时显示写入量与事件数提示，可“分叉新会话”或忽略当前提示。
+- 目标详情：目标条新增“查看完整目标”，展开显示完整目标正文与证据摘要。
+- 回归测试：`internal/app/message_interactions_test.go`、`chat_notices_test.go`、`plan_test.go`。
 
 ## 与原版的主要未完成/薄弱项
 

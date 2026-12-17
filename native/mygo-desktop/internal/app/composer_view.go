@@ -23,6 +23,8 @@ func (s *Store) composerArea(hero func() bool) {
 			}
 			return 1e5
 		})).Children(func() {
+			s.chatNotices()
+			s.pendingApprovalsBanner()
 			s.statusBanner()
 			s.planBars()
 			ui.Dynamic(func() { s.composer(s.composerKey()).compactionBar() })

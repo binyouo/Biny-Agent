@@ -140,3 +140,22 @@ func TestGoalEditDialog(t *testing.T) {
 	}
 	r.wantNo("目标正文")
 }
+
+func TestGoalFullDetails(t *testing.T) {
+	r := newRig(t, 1480, 920)
+	r.backend.set("planProjection", PlanProjection{
+		SessionID: "s1",
+		Goal: &SessionGoal{GoalID: "goal1", Revision: 1, SessionID: "s1", Objective: "完整目标正文", Status: "active", UsageKnown: true,
+			Evidence: &struct {
+				Summary string `json:"summary"`
+			}{Summary: "这是证据摘要"}},
+	})
+	r.ready(sessionOne)
+	r.open("s1", 1)
+	r.store.loadPlan()
+	r.settle()
+	r.click("查看完整目标")
+	r.want("目标正文")
+	r.want("证据")
+	r.want("这是证据摘要")
+}

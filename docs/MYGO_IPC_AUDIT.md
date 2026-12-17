@@ -2,7 +2,7 @@
 
 由 `node scripts/audit-mygo-parity.mjs` 生成。功能结论、验收范围和优先级见 [日常替代审计](MYGO_PARITY.md)。
 
-共 276 项，同名引用 195，未检出 55，专用协议 16，原生路径 10。
+共 276 项，同名引用 198，未检出 52，专用协议 16，原生路径 10。
 
 以 `src/desktop/protocol.ts` 中的 desktopIpc 为全集，含事件和窗口操作。按声明顺序逐项列出。证据路径相对于 `native/mygo-desktop/internal`，顶层 Go 文件除外。
 
@@ -165,8 +165,8 @@
 | `referenceBacklinks` | `desktop:references:backlinks` | 未检出 | — |
 | `referenceCaptureSnippet` | `desktop:references:snippet` | 未检出 | — |
 | `referenceCaptureQuote` | `desktop:references:quote` | 未检出 | — |
-| `referenceCaptureSelectionQuote` | `desktop:references:selection-quote` | 未检出 | — |
-| `referenceForMessage` | `desktop:references:message` | 未检出 | — |
+| `referenceCaptureSelectionQuote` | `desktop:references:selection-quote` | 同名引用 | app/message_references.go |
+| `referenceForMessage` | `desktop:references:message` | 同名引用 | app/message_references.go |
 | `referenceDateDetail` | `desktop:references:date-detail` | 未检出 | — |
 | `referenceDateCalendar` | `desktop:references:date-calendar` | 未检出 | — |
 | `referenceIndexOriginal` | `desktop:references:index-original` | 未检出 | — |
@@ -259,7 +259,7 @@
 | `event` | `desktop:agent:event` | 未检出 | — |
 | `menuAction` | `desktop:menu:action` | 未检出 | — |
 | `recipeSuggestions` | `desktop:recipe:suggestions` | 未检出 | — |
-| `recipeState` | `desktop:recipe:state` | 未检出 | — |
+| `recipeState` | `desktop:recipe:state` | 同名引用 | app/chat_notices.go |
 | `skillCatalog` | `desktop:skill:catalog` | 同名引用 | settings/page_extensions.go |
 | `skillImportExisting` | `desktop:skill:import-existing` | 同名引用 | settings/page_extensions.go |
 | `skillFileRead` | `desktop:skill:file-read` | 同名引用 | settings/page_extensions.go |

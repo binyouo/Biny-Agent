@@ -109,6 +109,7 @@ func (s *Store) mainColumn() {
 	ui.ZStack().Role(ui.RoleMain).Style(st.Grow(1), st.Basis(0), st.MinWidth(0), st.Height(st.Fill), st.Background(kit.Surface)).Children(func() {
 		ui.Show(func() bool { return s.phase.Get() == bridge.Failed }, s.failedView, func() {
 			ui.Column().Style(fill(), st.Align(st.Center), st.When(s.hero, st.Justify(st.Center), st.PaddingTop(titlebarHeight))).Children(func() {
+				s.sessionLimitBanner()
 				ui.Show(s.hero, s.heroView, func() { ui.Show(s.emptyChat, s.emptyView, s.timelineView) })
 				s.composerArea(s.hero)
 			})
@@ -214,4 +215,29 @@ func (s *Store) ChangeFontSize(step float32) {
 		return
 	}
 	s.setFontSize(kit.FontSize.Peek() + step)
+}
+
+// sessionLimitBanner 在会话接近本地文件上限时提醒并可分叉出新会话。
+func (s *Store) sessionLimitBanner() {
+	ui.Show(func() bool {
+		state := s.state.Get()
+		return state.SessionID != "" && state.Limits != nil && state.Limits.NearSizeLimit && s.limitDismissed.Get() != state.SessionID
+	}, func() {
+		ui.Dynamic(func() {
+			state := s.state.Get()
+			limits := state.Limits
+			if limits == nil || !limits.NearSizeLimit || s.limitDismissed.Get() == state.SessionID {
+				return
+			}
+			ui.Row().Role(ui.RoleStatus).Style(st.Width(st.Fill), st.NoShrink(true), st.MarginTop(titlebarHeight), st.Align(st.Center), st.Gap(10), st.Padding(8, 14), st.PaddingRight(func() float32 { return 14 + s.panels.RailInset() }), st.Background(kit.AmberBg), st.BorderWidth(1, 0, 1, 0), st.BorderColor(kit.Amber)).Children(func() {
+				kit.Icon("warning", 14).Style(st.TextColor(kit.Amber), st.NoShrink(true))
+				ui.Column().Style(kit.Grow, st.MinWidth(0), st.Gap(2)).Children(func() {
+					ui.Text(fmt.Sprintf("这个会话已写入 %.1f MB / %d MB（%d 个事件）。", float64(limits.SizeBytes)/1048576, limits.MaxSizeBytes/1048576, limits.EventCount)).Style(kit.Font(12), st.TextColor(kit.Amber), st.FontWeight(st.Medium))
+					ui.Text("接近上限后可能无法继续，越大打开和回放越慢，建议分叉出新会话继续。").Style(kit.Font(11), st.TextColor(kit.Secondary))
+				})
+				kit.Button("分叉新会话", func() { s.BranchSession(s.here()) }).Disabled(func() bool { return s.state.Peek().Busy })
+				kit.FilledIconButton("close", 24, 14, "忽略会话大小提示", func() { s.limitDismissed.Set(state.SessionID) })
+			})
+		})
+	})
 }
