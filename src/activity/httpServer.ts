@@ -271,7 +271,7 @@ export async function handleActivityHttpRequest(
       if (method === "GET" && pathname === "/api/activity-recorder/snapshot-file") {
         const requested = searchParams.get("path");
         if (!requested) return badRequest("path required");
-        const root = await realpath(resolveActivityDirectory(settings.outputDirectory));
+        const root = await realpath(resolveActivityDirectory(settings.outputDirectory, deps.agentDir ?? globalAgentDir()));
         let file: string;
         try {
           file = await realpath(path.resolve(requested));

@@ -1,0 +1,20 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "../src",
+    "outDir": "../out/mygo/runtime/dist",
+    "lib": ["ES2023", "DOM"],
+    "declaration": false,
+    "sourceMap": false
+  },
+  "files": [
+    "../src/desktop/bridge/main.ts",
+    "../src/desktop/bridge/shared.ts",
+    "../src/runtime/hostProcess.ts",
+    "../src/runtime/memoryProcess.ts",
+    "../src/session/searchIndexWorker.ts",
+    "../src/session/toolOptimizationWorker.ts"
+  ],
+  "include": ["../src/types/**/*.d.ts"],
+  "exclude": []
+}

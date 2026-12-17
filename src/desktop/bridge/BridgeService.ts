@@ -1,0 +1,615 @@
+import { createHash } from "node:crypto";
+import { promises as fs } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { globalConfigDir } from "../../config/paths.js";
+import { FileConfigStore } from "../../config/store.js";
+import { providerDefinition } from "../../ai/provider.js";
+import { permissionScopeForAlways } from "../../permission/permissionScope.js";
+import {
+  activeRun, isTerminalRunEvent, pendingPermission, runtimeIsBusy, type AgentHostEvent, type AgentRuntimeUpdate, type InteractiveRuntimeSnapshot
+} from "../../runtime/agentEvents.js";
+import { isTransientHostError } from "../../runtime/host/validation.js";
+import { isSessionWriterConflictError } from "../../runtime/SessionLease.js";
+import { redactSecrets } from "../../utils/redaction.js";
+import type { ModelProvider } from "../../config/schema.js";
+import { DesktopAgentManager } from "../electron/main/DesktopAgentManager.js";
+import { DesktopProjectService } from "../electron/main/DesktopProjectService.js";
+import { DesktopSettingsTransaction } from "../electron/main/DesktopSettingsTransaction.js";
+import { DesktopStateStore } from "../electron/main/DesktopStateStore.js";
+import { hasContextStatus } from "../renderer/src/app/desktopState.js";
+import { formatContextUsage, resolveSessionContextUsage } from "../renderer/src/usagePresentation.js";
+import type { SessionContextUsage } from "../../session/metadata.js";
+import type { SessionEvent } from "../../session/recorder.js";
+import type {
+  DesktopBootstrap, DesktopModelConfigurationInput, DesktopSkillCatalogEntry, DesktopSkillSettings, DesktopToolCatalogEntry, DesktopWorkspaceSnapshot
+} from "../protocol.js";
+import { buildSessionTimeline } from "../renderer/src/sessionTimeline.js";
+import { composerCatalog } from "./composerCatalog.js";
+import { BridgeDesktopApi } from "./desktopApi.js";
+import { BridgeDraftStore } from "./draftStore.js";
+import { highlightCode } from "./highlight.js";
+import type { BridgeEnvironment } from "./isolation.js";
+import { timelineItemDetail, timelineItemImages, timelineItemOutput } from "./itemDetail.js";
+import type { BridgeOutbox } from "./outbox.js";
+import {
+  bridgeOperations, bridgeProtocolVersion, type BridgeFailure, type BridgeInput, type BridgeOperation, type BridgeProviderInput
+} from "./protocol.js";
+import { BridgeSessionView } from "./sessionView.js";
+import { DesktopConfigStore } from "../electron/main/DesktopConfigStore.js";
+import { DesktopUserDataStore } from "../electron/main/DesktopUserDataStore.js";
+import { BridgeUserDataStore } from "./storage.js";
+import type { BridgeAttachment, BridgeRunState } from "./timelineRows.js";
+import { turnTrace } from "./turnTrace.js";
+import { BridgeWindowPort } from "./windowPort.js";
+import { providerAliasFor, providerCatalog } from "../renderer/src/providerCatalog.js";
+
+type Handlers = { [Operation in BridgeOperation]: (input: BridgeInput<Operation>) => Promise<unknown> };
+
+const attachmentLimitBytes = 50 * 1024 * 1024;
+const settledReloadDelayMs = 260;
+const runtimeStartupWaitMs = 20_000;
+
+export class BridgeOperationError extends Error {
+  constructor(readonly code: BridgeFailure["code"], message: string, options?: ErrorOptions) {
+    super(message, options);
+  }
+}
+
+/** 把界面需要的少量操作接到现有桌面服务。业务规则、幂等和持久化都留在被调用的一侧。 */
+export class BridgeService {
+  private readonly views = new Map<string, BridgeSessionView>();
+  private readonly snapshots = new Map<string, InteractiveRuntimeSnapshot>();
+  private readonly reloadTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly titles = new Map<string, string>();
+  /** 最近一次请求的上下文用量，只随当前打开的会话保留。 */
+  private readonly budgets = new Map<string, SessionContextUsage>();
+  /** 界面最近读到的模型目录，用来换算上下文容量。 */
+  private readonly models = new Map<string, DesktopWorkspaceSnapshot["models"]>();
+  private viewCounter = 0;
+  private closed = false;
+
+  private constructor(
+    private readonly environment: BridgeEnvironment,
+    private readonly state: DesktopStateStore,
+    private readonly projects: DesktopProjectService,
+    private readonly agents: DesktopAgentManager,
+    private readonly settings: DesktopSettingsTransaction,
+    private readonly drafts: BridgeDraftStore,
+    private readonly outbox: BridgeOutbox,
+    private readonly desktop: BridgeDesktopApi,
+    private readonly window: BridgeWindowPort,
+    private readonly appearance: { dark: boolean },
+    private readonly requestShutdown: () => void
+  ) {}
+
+  static async create(environment: BridgeEnvironment, outbox: BridgeOutbox, hostEntry: string, requestShutdown: () => void): Promise<BridgeService> {
+    const storage = environment.shared ? new DesktopUserDataStore(environment.desktopRoot) : new BridgeUserDataStore(environment.desktopRoot);
+    await storage.initialize();
+    const state = new DesktopStateStore(path.join(environment.desktopRoot, "desktop-state.json"));
+    const drafts = new BridgeDraftStore(path.join(environment.desktopRoot, "drafts.json"));
+    await Promise.all([state.load(), drafts.load()]);
+    const configRoot = globalConfigDir();
+    const configStore = environment.shared ? new DesktopConfigStore(configRoot) : new FileConfigStore(configRoot, { globalDir: configRoot });
+    const projects = new DesktopProjectService(state, storage, configStore);
+    // 恢复设置时就可能收到事件，那时服务还没建好，直接忽略。
+    const created: { service?: BridgeService } = {};
+    const window = new BridgeWindowPort((message) => outbox.send(message));
+    const userDataRoot = environment.shared ? path.dirname(path.dirname(environment.desktopRoot)) : path.dirname(environment.desktopRoot);
+    let browser: import("../electron/main/DesktopBrowserService.js").DesktopBrowserService | undefined;
+    let automation: import("../../tools/browser.js").BrowserAutomationEndpoint | undefined;
+    if (environment.shared) {
+      const { BrowserEnvironmentStore } = await import("../browserEnvironments.js");
+      const { DesktopBrowserService } = await import("../electron/main/DesktopBrowserService.js");
+      const profiles = new BrowserEnvironmentStore(path.join(userDataRoot, "browser-environments.json"));
+      await profiles.load();
+      browser = new DesktopBrowserService(
+        async () => (await configStore.load()).web.cookies.path ?? path.join(environment.desktopRoot, "cookies.json"),
+        () => created.service?.agents.assertNoRunningTasks("任务运行期间不能修改浏览器环境。"), undefined, profiles
+      );
+      await browser.initializeBrowserEnvironments();
+      const socket = path.join(environment.desktopRoot, "browser-control.sock");
+      // macOS 限制本地套接字路径长度。超长主目录仍可使用原生浏览器和其他桌面功能。
+      if (Buffer.byteLength(socket) < 104) automation = await browser.startAutomationServer(socket);
+      else console.warn("[Browser] 数据目录路径过长，未开启 Agent 浏览器自动化。");
+      await browser.startRelay().catch((error: unknown) => console.warn("[BrowserRelay]", redactSecrets(String(error))));
+    }
+    const agents = new DesktopAgentManager(state, projects, configStore,
+      (projectId, update, meta) => { created.service?.receive(projectId, update, meta?.sessionId); },
+      async (url) => { await window.request("shell.external", { url }); }, undefined, undefined, automation, hostEntry, environment.shared ? "attach" : "start");
+    const settings = new DesktopSettingsTransaction(state, agents);
+    await settings.recoverAtStartup();
+    const appearance = { dark: false };
+    const desktop = await BridgeDesktopApi.create({
+      desktopRoot: environment.desktopRoot, userDataRoot, browser, version: (createRequire(import.meta.url)("../../../package.json") as { version: string }).version, configStore, state, projects, agents, settings, port: window,
+      systemDark: () => appearance.dark,
+      emit: (method, payload) => {
+        // 终端输出必须逐条送达；其余只是“有变化”或最新快照，积压时合并。
+        if (method === "terminalEvent") outbox.send({ type: "desktop", method, payload });
+        else outbox.publish(`desktop:${method}`, () => ({ type: "desktop", method, payload }));
+      }
+    });
+    created.service = new BridgeService(environment, state, projects, agents, settings, drafts, outbox, desktop, window, appearance, requestShutdown);
+    return created.service;
+  }
+
+  async handle(operation: string, params: unknown): Promise<unknown> {
+    if (!Object.hasOwn(bridgeOperations, operation)) throw new BridgeOperationError("unknown_operation", `未知操作：${operation}`);
+    const name = operation as BridgeOperation;
+    const parsed = bridgeOperations[name].safeParse(params ?? undefined);
+    if (!parsed.success) throw new BridgeOperationError("invalid_request", parsed.error.issues[0]?.message ?? "请求参数无效。");
+    return await (this.handlers[name] as (input: unknown) => Promise<unknown>)(parsed.data);
+  }
+
+  async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
+    for (const timer of this.reloadTimers.values()) clearTimeout(timer);
+    this.reloadTimers.clear();
+    this.views.clear();
+    this.window.close();
+    await this.drafts.flush().catch(() => undefined);
+    await this.desktop.close();
+    await this.agents.closeAll();
+  }
+
+  private readonly handlers: Handlers = {
+    "hello": async ({ protocol }) => {
+      if (protocol !== bridgeProtocolVersion) {
+        throw new BridgeOperationError("protocol_mismatch", `界面协议 ${String(protocol)} 与后台协议 ${String(bridgeProtocolVersion)} 不一致，请重新安装 Beta。`);
+      }
+      return { protocol: bridgeProtocolVersion, pid: process.pid, node: process.version, agentDir: this.environment.agentDir, keychainService: this.environment.keychainService };
+    },
+    "ping": async () => ({ now: Date.now(), running: this.agents.hasRunningTasks() }),
+    "shutdown": async () => { this.requestShutdown(); return {}; },
+    "desktop": async ({ method, args }) => {
+      const value = await this.desktop.invoke(method, args.map(desktopArgument));
+      this.rememberModels(value);
+      return { value };
+    },
+    "window.reply": async ({ id, result, error }) => { this.window.settle(id, result, error); return {}; },
+    "window.appearance": async ({ dark }) => { this.appearance.dark = dark; return {}; },
+    "bootstrap": async () => {
+      const value = await this.desktop.invoke("bootstrap", []) as DesktopBootstrap;
+      this.rememberModels(value.workspace);
+      return { ...value, drafts: this.drafts.all() };
+    },
+    "session.open": async ({ projectId, sessionId, paged }) => await this.openSession(projectId, sessionId, paged === true),
+    "session.close": async ({ projectId, sessionId }) => { this.closeView(viewKey(projectId, sessionId)); return {}; },
+    "session.resync": async ({ projectId, sessionId }) => {
+      const view = this.requireView(projectId, sessionId);
+      view.requireReset();
+      this.publishView(view);
+      return {};
+    },
+    "session.earlier": async ({ projectId, sessionId, target }) => {
+      const view = this.requireView(projectId, sessionId);
+      await view.revealEarlier(target, async (before) => await this.projects.readEarlierHistory(this.projects.requireProject(projectId), sessionId, before));
+      if (this.views.get(viewKey(projectId, sessionId)) !== view) return {};
+      this.publishView(view);
+      return {};
+    },
+    "item.detail": async ({ projectId, sessionId, itemId, task }) => present(timelineItemDetail(this.requireView(projectId, sessionId).turnsOf(task), itemId)),
+    "item.images": async ({ projectId, sessionId, itemId, task }) => ({ images: present(timelineItemImages(this.requireView(projectId, sessionId).turnsOf(task), itemId)) }),
+    "item.output": async ({ projectId, sessionId, itemId, task }) => ({ text: present(timelineItemOutput(this.requireView(projectId, sessionId).turnsOf(task), itemId)) }),
+    "task.read": async ({ projectId, sessionId, taskRunId, attemptId, name, revision }) => {
+      const { transcript, tool } = this.requireView(projectId, sessionId).task(taskRunId, attemptId,
+        async (id, options) => await this.agents.taskInspection(projectId, sessionId, id, options));
+      const view = await transcript.read(tool, name, sessionId);
+      // 轮询大多没有变化，只回指纹，不重发整份记录。
+      const current = createHash("sha1").update(JSON.stringify(view)).digest("hex");
+      return current === revision ? { revision: current } : { revision: current, view };
+    },
+    "turn.text": async ({ projectId, sessionId, turn, side, format }) => ({ text: present(this.requireView(projectId, sessionId).text(turn, side, format)) }),
+    "turn.trace": async ({ projectId, sessionId, turn }) => {
+      const shown = present(this.requireView(projectId, sessionId).turn(turn));
+      const stored = buildSessionTimeline(await this.desktop.invoke("readSessionTrace", [projectId, sessionId]) as SessionEvent[], [])
+        .find((item) => shown.assistantMessageId ? item.assistantMessageId === shown.assistantMessageId : shown.userMessageId !== undefined && item.userMessageId === shown.userMessageId);
+      if (!stored) throw new BridgeOperationError("failed", "此消息已切换版本或无法读取，请关闭后重新打开。");
+      return turnTrace(stored);
+    },
+    "message.version": async ({ projectId, sessionId, messageId, direction }) => {
+      const view = this.requireView(projectId, sessionId);
+      await this.settings.assertRuntimeReady();
+      if (view.rewriting || this.views.get(viewKey(projectId, sessionId)) !== view) {
+        throw new BridgeOperationError("failed", "当前会话已切换或正在改写。");
+      }
+      // 版本切换会改变后续历史。只下发新的时间线帧，不把整份会话回传到窗口。
+      await this.agents.switchMessageVersion(projectId, sessionId, messageId, direction);
+      if (this.views.get(viewKey(projectId, sessionId)) === view) await this.load(view);
+      return {};
+    },
+    "message.react": async ({ projectId, sessionId, messageId, emoji, remove }) => {
+      const view = this.requireView(projectId, sessionId);
+      view.setReactions(messageId, await this.agents.messageReact(projectId, sessionId, messageId, emoji, remove));
+      this.publishView(view);
+      return {};
+    },
+    "highlight": async ({ code, language, path: file }) => await highlightCode(code, language, file),
+    "send": async ({ projectId, sessionId, text, attachments, messageId, delivery, expectedRunId, memory, capabilities, fastMode }) => {
+      if (delivery === "steer" && !expectedRunId) throw new BridgeOperationError("invalid_request", "插话需要指明目标回合。");
+      await this.settings.assertRuntimeReady();
+      try {
+        return await this.agents.sendPrompt(projectId, sessionId, text, attachments, delivery, memory, messageId,
+          undefined, capabilities, fastMode, delivery === "steer" ? expectedRunId : undefined);
+      } catch (error) {
+        // 连接在提交途中断开时 Host 可能已经收下。先按事实核对，仍无法判断就如实告诉界面。
+        if (!isTransientHostError(error)) throw error;
+        const outcome = await this.verifySend(projectId, sessionId, messageId).catch(() => undefined);
+        if (outcome?.state === "accepted") return { sessionId: outcome.sessionId, runId: outcome.runId ?? "", messageId };
+        throw new BridgeOperationError("outcome_unknown", "与后台的连接中断，暂时无法确认这条消息是否送达。", { cause: error });
+      }
+    },
+    "send.verify": async ({ projectId, sessionId, messageId }) => await this.verifySend(projectId, sessionId, messageId),
+    "run.stop": async ({ projectId, sessionId, runId }) => {
+      const current = activeRun(this.snapshots.get(viewKey(projectId, sessionId)));
+      if (current && current.runId !== runId) throw new BridgeOperationError("failed", "这一轮已经结束，停止请求未发送。");
+      await this.agents.cancelRun(projectId, runId);
+      return {};
+    },
+    "run.resume": async ({ projectId, sessionId }) => {
+      await this.settings.assertRuntimeReady();
+      const receipt = await this.agents.resumeInterruptedTurn(projectId, sessionId);
+      if (!receipt) throw new BridgeOperationError("failed", "没有可以继续的任务。");
+      return receipt;
+    },
+    "run.retry": async ({ projectId, sessionId, messageId, requestKey }) => {
+      await this.settings.assertRuntimeReady();
+      return await this.rewrite(projectId, sessionId, messageId, "retry", undefined,
+        async (source) => await this.agents.retryPrompt(projectId, sessionId, messageId, source.text, source.attachments, requestKey));
+    },
+    "run.edit": async ({ projectId, sessionId, messageId, text, attachments, requestKey }) => {
+      await this.settings.assertRuntimeReady();
+      return await this.rewrite(projectId, sessionId, messageId, "edit", text,
+        async () => await this.agents.editPrompt(projectId, sessionId, messageId, text, attachments, requestKey));
+    },
+    "permission.resolve": async ({ projectId, sessionId, requestId, decision, message, confirmation }) => {
+      const pending = pendingPermission(this.snapshots.get(viewKey(projectId, sessionId)));
+      if (pending && pending.requestId !== requestId) throw new BridgeOperationError("failed", "这个授权请求已经处理过。");
+      await this.agents.resolvePermission(projectId, requestId, decision === "deny"
+        ? { approved: false, action: message ? "deny_with_reason" : "deny", scope: "once", message, confirmation: undefined }
+        : decision === "always"
+          ? { approved: true, action: "allow_always", scope: pending ? permissionScopeForAlways(pending.request) : "tool", confirmation }
+          : { approved: true, action: "allow_once", scope: "once", confirmation });
+      return {};
+    },
+    "question.answer": async ({ projectId, sessionId, runId, toolCallId, response }) => {
+      await this.agents.answerUserInput(projectId, sessionId, runId, toolCallId, response);
+      return {};
+    },
+    "composer.catalog": async ({ projectId }) => {
+      const [tools, catalog, settings] = await Promise.all([
+        this.desktop.invoke("toolCatalog", [projectId]), this.desktop.invoke("skillCatalog", [projectId]), this.desktop.invoke("skillSettings", [projectId])
+      ]) as [DesktopToolCatalogEntry[], { skills: DesktopSkillCatalogEntry[] }, DesktopSkillSettings];
+      return composerCatalog(tools, catalog.skills, settings);
+    },
+    "attachment.add": async ({ projectId, path: source, name, consume }) => await this.addAttachment(projectId, source, name, consume === true),
+    "attachment.thumbnail": async ({ projectId, path: source }) => ({
+      image: await this.thumbnail(projectId, source)
+    }),
+    "draft.save": async ({ key, draft }) => { this.drafts.set(key, draft); return {}; },
+    "provider.list": async ({ projectId }) => {
+      const workspace = await this.agents.workspaceSnapshot(projectId, false);
+      return {
+        presets: providerPresets,
+        providers: workspace.connections.map(({ providerAlias, providerType, displayName, baseUrl, hasCredential, requiresApiKey, credentialSource }) => ({
+          providerAlias, providerType, displayName, baseUrl, hasCredential, requiresApiKey, credentialSource,
+          models: workspace.models.filter((model) => model.provider === providerAlias).map((model) => ({ alias: model.alias, model: model.model, label: model.displayName }))
+        }))
+      };
+    },
+    "provider.test": async ({ projectId, provider }) => {
+      const { ok, message, latencyMs } = await this.agents.testModelConfiguration(projectId, modelConfiguration(provider));
+      return { ok, message: redactSecrets(message), latencyMs };
+    },
+    "provider.save": async ({ projectId, provider }) => await this.saveProvider(projectId, provider),
+    "provider.remove": async ({ projectId, providerAlias }) => {
+      await this.waitForRuntimeStartup(projectId);
+      const revisions = await this.settings.snapshot(projectId);
+      return await this.commitModels(projectId, {
+        expectedPreferenceRevision: revisions.preferenceRevision, expectedConfigRevision: revisions.configRevision,
+        models: { upserts: [], removeAliases: [], removeProviderAliases: [providerAlias] }
+      });
+    }
+  };
+
+  private receive(projectId: string, update: AgentRuntimeUpdate, metaSessionId?: string): void {
+    if (this.closed) return;
+    const event = update.event;
+    const sessionId = event?.sessionId ?? metaSessionId ?? update.snapshot.info.sessionId;
+    const key = viewKey(projectId, sessionId);
+    const before = this.snapshots.get(key);
+    this.snapshots.set(key, update.snapshot);
+    const view = this.views.get(key);
+    if (view) {
+      if (event) view.receive(event);
+      if (event && hasContextStatus(event)) this.budgets.set(key, event.context.budget);
+      this.publishView(view);
+    }
+    if (!event ? update.snapshot.state.kind !== before?.state.kind : changesSidebar(event)) this.publishSidebar(projectId);
+    const settled = event ? isTerminalRunEvent(event) || event.type === "compact.completed" || event.type === "compact.failed"
+      : update.snapshot.state.kind === "idle" && before !== undefined && before.state.kind !== "idle";
+    if (settled && view) this.scheduleReload(projectId, sessionId);
+    if (event && isTerminalRunEvent(event) && !view) this.snapshots.delete(key);
+  }
+
+  private async openSession(projectId: string, sessionId: string, paged: boolean): Promise<unknown> {
+    const key = viewKey(projectId, sessionId);
+    for (const other of [...this.views.keys()]) if (other !== key) this.closeView(other);
+    this.closeView(key);
+    const view = new BridgeSessionView(projectId, sessionId, ++this.viewCounter, paged);
+    this.views.set(key, view);
+    try {
+      if (this.state.activeProjectId() !== projectId || this.state.selectedSessionId(projectId) !== sessionId ||
+          this.state.activeView() !== "chat") {
+        await this.state.commitSelection(projectId, sessionId, "chat");
+      }
+      await this.load(view);
+    } catch (error) {
+      if (this.views.get(key) === view) this.closeView(key);
+      throw error;
+    }
+    return { view: view.view, title: view.current?.session.title };
+  }
+
+  /** 读取期间若有回合结束，落盘可能晚于事件，重读一次拿到终态。 */
+  private async load(view: BridgeSessionView): Promise<void> {
+    const key = viewKey(view.projectId, view.sessionId);
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      view.beginLoad();
+      const document = await this.agents.openSession(view.projectId, view.sessionId).catch((error: unknown) => {
+        view.abortLoad();
+        throw error;
+      });
+      if (this.views.get(key) !== view) return;
+      if (document.runtimeSnapshot) this.snapshots.set(key, document.runtimeSnapshot);
+      this.titles.set(key, document.session.title);
+      const complete = view.completeLoad(document);
+      this.publishView(view);
+      if (complete) return;
+      await new Promise((resolve) => setTimeout(resolve, settledReloadDelayMs));
+      if (this.views.get(key) !== view) return;
+    }
+  }
+
+  private reload(projectId: string, sessionId: string): void {
+    const view = this.views.get(viewKey(projectId, sessionId));
+    if (!view) return;
+    void this.load(view).catch((error: unknown) => { this.report(error); });
+  }
+
+  private scheduleReload(projectId: string, sessionId: string): void {
+    const key = viewKey(projectId, sessionId);
+    clearTimeout(this.reloadTimers.get(key));
+    this.reloadTimers.set(key, setTimeout(() => {
+      this.reloadTimers.delete(key);
+      this.reload(projectId, sessionId);
+      this.publishSidebar(projectId);
+    }, settledReloadDelayMs));
+  }
+
+  private closeView(key: string): void {
+    if (!this.views.delete(key)) return;
+    clearTimeout(this.reloadTimers.get(key));
+    this.reloadTimers.delete(key);
+    this.titles.delete(key);
+    this.budgets.delete(key);
+    this.outbox.discard(`timeline:${key}`);
+    this.outbox.discard(`session:${key}`);
+  }
+
+  private requireView(projectId: string, sessionId: string): BridgeSessionView {
+    const view = this.views.get(viewKey(projectId, sessionId));
+    if (!view?.loaded) throw new BridgeOperationError("failed", "会话尚未打开。");
+    return view;
+  }
+
+  private publishView(view: BridgeSessionView): void {
+    const key = viewKey(view.projectId, view.sessionId);
+    this.outbox.publish(`timeline:${key}`, () => {
+      const document = view.current;
+      const readOnly = Boolean(document?.writerConflict ?? document?.runtimeError);
+      const { recovery } = document ?? {};
+      const resumable = recovery?.canContinue && !recovery.paused && !readOnly && !view.rewriting && !runtimeIsBusy(this.snapshots.get(key)) && !this.usesExternalAgent(view, key);
+      return view.frame({ run: this.runState(key), readOnly, resume: resumable ? recovery.message : undefined });
+    });
+    this.outbox.publish(`session:${key}`, () => view.loaded ? this.sessionState(view, key) : undefined);
+  }
+
+  /** 先把画面改成进行中再提交；提交失败时恢复原样。 */
+  private async rewrite<Receipt extends { runId: string; messageId: string }>(
+    projectId: string, sessionId: string, messageId: string, mode: "retry" | "edit", user: string | undefined,
+    submit: (source: { text: string; attachments: BridgeAttachment[] }) => Promise<Receipt>
+  ): Promise<Receipt> {
+    const view = this.requireView(projectId, sessionId);
+    const source = view.beginRewrite(messageId, mode, user);
+    if (!source) throw new BridgeOperationError("failed", "找不到要重新生成的消息。");
+    this.publishView(view);
+    let receipt: Receipt | undefined;
+    try {
+      receipt = await submit(source);
+      return receipt;
+    } finally {
+      view.settleRewrite(receipt);
+      if (this.views.get(viewKey(projectId, sessionId)) === view) this.publishView(view);
+    }
+  }
+
+  private usesExternalAgent(view: BridgeSessionView, key: string): boolean {
+    return this.snapshots.get(key)?.info.provider === "acp"
+      || view.current?.events.some((event) => event.type === "message_metadata" && typeof event.metadata.acpProvider === "string") === true;
+  }
+
+  private rememberModels(value: unknown): void {
+    const workspace = value as Partial<DesktopWorkspaceSnapshot> | undefined;
+    if (workspace?.project?.id && workspace.models) this.models.set(workspace.project.id, workspace.models);
+  }
+
+  private runState(key: string): BridgeRunState | undefined {
+    const snapshot = this.snapshots.get(key);
+    const run = activeRun(snapshot);
+    return run && { runId: run.runId, messageId: run.messageId, permission: pendingPermission(snapshot) };
+  }
+
+  private sessionState(view: BridgeSessionView, key: string): unknown {
+    const snapshot = this.snapshots.get(key);
+    const run = activeRun(snapshot);
+    const document = view.current;
+    const next = {
+      type: "session", projectId: view.projectId, sessionId: view.sessionId, view: view.view, title: this.titles.get(key),
+      busy: run !== undefined || pendingPermission(snapshot) !== undefined, runId: run?.runId ?? pendingPermission(snapshot)?.runId, runStatus: run?.status,
+      compacting: snapshot?.state.kind === "maintenance" && snapshot.state.operation === "compact",
+      queued: snapshot?.queuedMessages?.map(({ messageId, content, attachmentCount }) => ({ messageId, text: content, attachments: attachmentCount })),
+      processes: snapshot?.backgroundProcesses, resources: snapshot?.resourceReadiness?.state, resourceRevision: snapshot?.resourceReadiness?.revision,
+      model: snapshot?.info.modelLabel,
+      externalAgent: this.usesExternalAgent(view, key), rewriting: view.rewriting || undefined, reactions: view.reactions(), limits: document?.limits,
+      usage: formatContextUsage(resolveSessionContextUsage({
+        sessionId: view.sessionId, document, runtimeInfo: snapshot?.info, models: this.models.get(view.projectId) ?? [], liveBudget: this.budgets.get(key)
+      })),
+      recovery: runtimeIsBusy(snapshot) ? undefined : document?.recovery,
+      conflict: document?.writerConflict ? "这个会话正由另一个 Biny 进程写入，当前只能查看。" : undefined,
+      runtimeError: document?.runtimeError?.message
+    };
+    return view.changedState(JSON.stringify(next)) ? next : undefined;
+  }
+
+  /** 只通知目录有变化，界面按已加载的范围自行重读。 */
+  private publishSidebar(projectId: string): void {
+    this.outbox.publish(`sidebar:${projectId}`, () => ({ type: "sidebar", projectId }));
+  }
+
+  private async verifySend(projectId: string, sessionId: string | undefined, messageId: string): Promise<{ state: "accepted" | "absent"; sessionId?: string; runId?: string }> {
+    for (const [key, snapshot] of this.snapshots) {
+      if (!key.startsWith(`${projectId}\0`)) continue;
+      const run = activeRun(snapshot);
+      if (run?.messageId === messageId || snapshot.queuedMessages?.some((message) => message.messageId === messageId)) {
+        return { state: "accepted", sessionId: snapshot.info.sessionId, runId: run?.runId };
+      }
+    }
+    // 新会话的回执丢失时不知道会话编号，从最近更新的会话里找这条消息。
+    const candidates = sessionId === undefined
+      ? (await this.agents.listSessionTreePage(projectId, { limit: 5 })).sessions.map((session) => session.id)
+      : [sessionId];
+    for (const candidate of candidates) {
+      const project = this.projects.requireProject(projectId);
+      const document = await this.projects.openSession(project, candidate, undefined, new Map()).catch(() => undefined);
+      if (document?.events.some((event) => event.type === "user_message" && event.messageId === messageId)
+        || this.views.get(viewKey(projectId, candidate))?.hasUserMessage(messageId)) return { state: "accepted", sessionId: candidate };
+    }
+    return { state: "absent" };
+  }
+
+  private async addAttachment(projectId: string, source: string, name: string | undefined, consume: boolean): Promise<unknown> {
+    const project = this.projects.requireProject(projectId);
+    if (!path.isAbsolute(source)) throw new BridgeOperationError("invalid_request", "附件需要绝对路径。");
+    const stat = await fs.stat(source);
+    if (!stat.isFile()) throw new BridgeOperationError("invalid_request", "只能添加文件，不能添加文件夹。");
+    if (stat.size > attachmentLimitBytes) throw new BridgeOperationError("invalid_request", "附件不能超过 50 MB。");
+    const bytes = await fs.readFile(source);
+    const fileName = name ?? path.basename(source);
+    const saved = await this.projects.saveAttachment(project, fileName, mimeTypeFor(fileName), bytes);
+    if (consume) await fs.rm(source, { force: true });
+    return saved;
+  }
+
+  private async thumbnail(projectId: string, source: string): Promise<string | undefined> {
+    const file = this.projects.workspaceFile(this.projects.requireProject(projectId), source);
+    const stat = await fs.stat(file);
+    if (!stat.isFile() || stat.size > attachmentLimitBytes) return undefined;
+    const { default: sharp } = await import("sharp");
+    return (await sharp(file).rotate().resize(320, 320, { fit: "inside", withoutEnlargement: true }).png().toBuffer()).toString("base64");
+  }
+
+  private async saveProvider(projectId: string, provider: BridgeProviderInput): Promise<unknown> {
+    await this.waitForRuntimeStartup(projectId);
+    const revisions = await this.settings.snapshot(projectId);
+    const { apiKey, ...configuration } = modelConfiguration(provider);
+    const handle = apiKey === undefined ? undefined
+      : this.agents.stageSettingsCredential(apiKey, { projectId, purpose: "model", providerAlias: provider.providerAlias }).handle;
+    return await this.commitModels(projectId, {
+      expectedPreferenceRevision: revisions.preferenceRevision, expectedConfigRevision: revisions.configRevision,
+      models: { upserts: [{ ...configuration, apiKeyHandle: handle, makeDefault: true }], removeAliases: [] }
+    });
+  }
+
+  /** 刚打开项目时 Host 处于启动维护状态，共享设置会被当作“任务运行中”拒绝。只等维护结束，不等真正的回合。 */
+  private async waitForRuntimeStartup(projectId: string): Promise<void> {
+    // Host 启动失败不妨碍保存设置：缺模型正是首次启动失败的常见原因。
+    await this.agents.connectRuntime(projectId).catch(() => undefined);
+    const deadline = Date.now() + runtimeStartupWaitMs;
+    while (this.agents.hasRunningTasks() && Date.now() < deadline
+      && ![...this.snapshots.values()].some((snapshot) => activeRun(snapshot))) {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+
+  private async commitModels(projectId: string, input: Parameters<DesktopSettingsTransaction["save"]>[1]): Promise<DesktopWorkspaceSnapshot> {
+    const result = await this.settings.save(projectId, input);
+    if (result.status !== "committed") {
+      const message = "message" in result ? result.message : undefined;
+      throw new BridgeOperationError("failed", redactSecrets(message ?? "设置已被其他窗口修改，请重新打开设置后再试。"));
+    }
+    // 缺模型时 Host 会启动失败并记住错误，配置就绪后重试一次，避免界面继续显示旧错误。
+    const workspace = await this.agents.workspaceSnapshot(projectId, false);
+    return workspace.runtimeError ? (await this.agents.retryRuntime(projectId)).workspace : workspace;
+  }
+
+  report(error: unknown): void {
+    console.error("[bridge]", redactSecrets(error instanceof Error ? error.message : String(error)));
+  }
+}
+
+function present<Value>(value: Value | undefined): Value {
+  if (value === undefined) throw new BridgeOperationError("failed", "这条记录已不在当前会话中。");
+  return value;
+}
+
+export function bridgeFailure(error: unknown): BridgeFailure {
+  const message = redactSecrets(error instanceof Error ? error.message : String(error));
+  if (error instanceof BridgeOperationError) return { code: error.code, message };
+  if (isSessionWriterConflictError(error)) return { code: "writer_conflict", message };
+  return { code: "failed", message };
+}
+
+/** JSON 没有 undefined，界面用 null 表示省略的参数；确实需要 null 和字节时用带 $ 的标记。 */
+function desktopArgument(value: unknown): unknown {
+  if (value === null) return undefined;
+  if (typeof value !== "object") return value;
+  if ("$null" in value) return null;
+  return "$bytes" in value ? new Uint8Array(Buffer.from(String(value.$bytes), "base64")) : value;
+}
+
+function viewKey(projectId: string, sessionId: string): string {
+  return `${projectId}\0${sessionId}`;
+}
+
+function changesSidebar(event: AgentHostEvent): boolean {
+  return event.type === "message.user" || event.type === "run.started" || event.type === "permission.requested"
+    || event.type === "permission.resolved" || event.type === "session.title" || isTerminalRunEvent(event);
+}
+
+/** 与现版设置页同一份目录。账号登录和 ACP 需要额外授权流程，首版不提供。 */
+const providerPresets = providerCatalog.filter((item) => item.connectionMode === "api").map((item) => ({
+  type: item.value, label: item.label, description: item.description, baseUrl: item.baseUrl, protocol: item.protocol,
+  alias: item.baseUrl ? providerAliasFor(item, item.baseUrl) : "", requiresApiKey: item.requiresApiKey, model: item.models[0]?.id ?? ""
+}));
+
+function modelConfiguration(provider: BridgeProviderInput): DesktopModelConfigurationInput {
+  const type = provider.providerType as ModelProvider;
+  const definition = providerDefinition(type);
+  return {
+    alias: `${provider.providerAlias}/${provider.model}`.toLowerCase(), displayName: provider.displayName || provider.model,
+    providerAlias: provider.providerAlias, providerType: type, protocol: provider.protocol, model: provider.model, baseUrl: provider.baseUrl,
+    apiKey: provider.apiKey?.trim() || undefined,
+    requiresApiKey: definition.requiresApiKey && !(type === "openai-compatible" && !provider.apiKey), supportsTools: true
+  };
+}
+
+const mimeTypes: Record<string, string> = {
+  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml",
+  ".pdf": "application/pdf", ".json": "application/json", ".md": "text/markdown", ".txt": "text/plain", ".csv": "text/csv", ".html": "text/html"
+};
+
+function mimeTypeFor(name: string): string {
+  return mimeTypes[path.extname(name).toLowerCase()] ?? "application/octet-stream";
+}

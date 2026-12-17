@@ -1,0 +1,76 @@
+package settings
+
+import "testing"
+
+func TestSkillOverride(t *testing.T) {
+	r := newRig(t, 1440, 900)
+	r.backend.set("skillCatalog", doc{"skills": []any{doc{"id": "s", "name": "demo", "ref": "builtin:demo", "description": "Example"}}})
+	r.open("技能")
+	r.want("demo", "Example")
+	r.click("启用 demo")
+	if v := r.c.draft.get("skills", "projectOverrides", "builtin:demo"); v != false {
+		t.Fatalf("override %v", v)
+	}
+	r.click("详情")
+	r.click("恢复继承")
+	if v := r.c.draft.get("skills", "projectOverrides", "builtin:demo"); v != nil {
+		t.Fatalf("override %v", v)
+	}
+}
+func TestPluginScope(t *testing.T) {
+	r := newRig(t, 1440, 900)
+	r.backend.set("pluginCatalog", doc{"plugins": []any{doc{"name": "sample", "pluginId": "demo", "scope": "global", "managed": true, "enabled": true}}})
+	r.open("插件")
+	r.click("启用 sample")
+	args := r.last("pluginSetEnabled")
+	if len(args) != 4 || args[1] != "demo" || args[2] != false || args[3] != "global" {
+		t.Fatal(args)
+	}
+	r.click("卸载")
+	r.want("卸载 sample？")
+	r.click("取消")
+	if len(r.backend.named("pluginUninstall")) != 0 {
+		t.Fatal("未确认时不应卸载")
+	}
+}
+func TestMCPEditPreservesSecrets(t *testing.T) {
+	r := newRig(t, 1440, 920)
+	server := doc{"name": "mock", "transport": "stdio", "commandOrUrl": "node", "args": []any{"mcp.js", "a b"}, "state": "disabled", "environmentKeys": []any{"TOKEN", "OLD"}}
+	r.backend.set("mcpSnapshot", doc{"configRevision": "v2", "servers": []any{server}})
+	r.open("MCP 服务器")
+	r.want("mock", "已停用")
+	r.click("启用 mock")
+	args := r.last("mcpSetEnabled")
+	if len(args) != 4 || args[1] != "mock" || args[2] != true || args[3] != "v2" {
+		t.Fatal(args)
+	}
+	m := newMCPEditor(server, "mock", "v2")
+	m.env.Set(m.env.Peek()[:1])
+	body, err := m.payload()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mutations := body["env"].([]doc)
+	if len(mutations) != 2 || mutations[0]["action"] != "keep" || mutations[1]["action"] != "clear" || body["args"].([]string)[1] != "a b" {
+		t.Fatal(body)
+	}
+}
+func TestBrowserSettings(t *testing.T) {
+	r := newRig(t, 1440, 920)
+	r.c.hooks.Shared = true
+	r.backend.set("browserEnvironments", []doc{{"name": "默认", "id": "default", "proxy": doc{"mode": "system"}}})
+	r.backend.set("browserRelayStatus", doc{"running": true})
+	r.open("浏览器")
+	r.want("等待连接", "默认", "系统代理")
+	r.click("默认使用无痕标签页")
+	if !r.c.Prefs.Bool("browser.private") {
+		t.Fatal("无痕设置未保存")
+	}
+	r.click("新建浏览器环境")
+	r.enter("环境名称", "demo")
+	r.click("保存环境")
+	args := r.last("browserEnvironmentCreate")
+	if str(args[0], "name") != "demo" || str(args[0], "proxy", "mode") != "system" {
+		t.Fatal(args)
+	}
+}

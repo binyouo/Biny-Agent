@@ -24,6 +24,7 @@ import { activityEventData, ensureActivityTables, activityEventProjection } from
 import { activitySummary, redactActivityOcrText, redactActivityText } from "./redaction.js";
 import { withLocalFileWriteLock } from "../utils/localFileLock.js";
 import { AGENT_DATABASE_FILE } from "../config/paths.js";
+import { defaultActivityDirectory } from "./settings.js";
 
 export interface ActivitySummaryWriteSnapshot {
   kind: ActivitySummaryKind;
@@ -329,8 +330,13 @@ export interface ActivitySessionDetail {
   analysis?: ActivitySessionAnalysis;
 }
 
-export function resolveActivityDirectory(value: string): string {
+/**
+ * 截图索引在数据目录的数据库里。默认截图目录必须跟随同一数据目录，
+ * 否则独立环境的空索引会把日常目录中的截图当成无主文件清理掉。
+ */
+export function resolveActivityDirectory(value: string, agentDir: string): string {
   const trimmed = value.trim();
+  if (trimmed === defaultActivityDirectory) return path.join(path.resolve(agentDir), path.basename(defaultActivityDirectory));
   if (trimmed === "~") return os.homedir();
   if (trimmed.startsWith("~/")) return path.join(os.homedir(), trimmed.slice(2));
   return path.resolve(trimmed);
@@ -344,7 +350,7 @@ export class ActivityStore {
 
   async open(directory: string, agentDir: string): Promise<void> {
     await this.close();
-    const root = resolveActivityDirectory(directory);
+    const root = resolveActivityDirectory(directory, agentDir);
     const agentRoot = path.resolve(agentDir);
     const snapshots = path.join(root, "snapshots");
     await mkdir(agentRoot, { recursive: true, mode: 0o700 });

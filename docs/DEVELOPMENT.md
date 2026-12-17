@@ -37,6 +37,21 @@
 - 创建进程、任务、定时器或订阅的一方负责释放。取消后等待需要确认的资源退出或排空，设置明确的超时和失败结果。逐项释放独立资源并报告清理错误。
 - 测试使用隔离目录、动态端口或独立命名空间。失败和超时后也要回收派生进程，恢复进程状态，再移除临时资源。测试启动的 detached Memory owner 须主动关闭并确认退出，自停仅用于异常收尾。
 
+## MyGo 桌面 Beta
+
+`native/mygo-desktop` 是 macOS 桌面界面的实验版本，用 Go 和 MyGo 原生绘制，与 Electron 版并排安装。界面经标准输入输出连接 `src/desktop/bridge` 适配器，由适配器使用现有的 Runtime Host；Agent、权限、会话和记忆仍由 TypeScript 核心负责，界面不直接读写这些数据。
+
+- `pnpm mygo:shared` 直接使用 Biny 的默认桌面档案、项目、会话、模型与加密凭据。两版共用 Electron 单实例锁，切换前请使用 ⌘Q 完全退出另一版。设置或会话的修改会直接保留。加载项目和历史记录时只连接已有 Host，发送消息等需要启动 Host 的操作仍会运行原有自动任务。共享模式使用包内 Electron 辅助进程，保留原版实例锁和 safeStorage。启动、Host 和记忆服务均无需已安装的 Electron 开发版，也不修改原版的 `desktop-host.json` 登记。
+- 打包版检测到 `~/Library/Application Support/Biny/workspaces/default/desktop-state.json` 时默认共享。首次使用、设置自定义数据目录或指定 `BINY_MYGO_MODE=isolated` 时默认隔离。隔离模式使用包内 Node、独立数据目录和 Keychain 服务。MyGo 的界面偏好和草稿单独保存。共享模式会执行原版的配置恢复与凭据迁移，不能当作只读查看器。
+- 工作区终端使用本机 Shell，每个项目保留自己的标签页。项目浏览器使用 WebKit，登录状态按项目隔离。共享模式的 Agent 浏览器、网站登录和 Chrome 配对由 Electron 处理，与项目浏览器分开。
+- `pnpm mygo:dev` 启动开发窗口。首次运行会构建适配器，之后修改 Go 源码会重新编译并重启窗口。TypeScript 或运行依赖改动后，停止开发进程并执行 `pnpm mygo:dev --rebuild`。默认使用独立的 `Biny MyGo Beta Dev` 数据目录和 `com.biny.mygo-beta.dev` 钥匙串服务。
+- `pnpm mygo:build` 构建 `out/mygo/Biny MyGo Beta.app`。`--runtime-only` 更新 `out/mygo/runtime` 和同级的 `electron`，缺少对应架构的 Electron 时需先安装匹配的依赖。构建需要 Go 1.27.3，`go.mod` 固定版本，Go 工具链会自动选用。
+- 开发时先更新运行依赖，再进入 `native/mygo-desktop` 执行 `BINY_MYGO_RUNTIME=<仓库>/out/mygo/runtime BINY_MYGO_DATA_DIR=<临时目录> go run .`。使用不同的隔离目录可以与已打开的 Beta 同时运行。
+- 界面测试在同一目录执行 `go test -race ./...`，适配器测试执行 `node scripts/run-tests.mjs mygo-bridge`。后者启动真实 Host，模型与 Keychain 使用本地替身。
+- 验证打包版时使用 `BINY_MYGO_TEST_RUNTIME="$PWD/out/mygo/Biny MyGo Beta.app/Contents/Resources/runtime" node scripts/run-tests.mjs mygo-bridge`，会额外用临时 HOME 测试共享模式。使用临时档案，不要复制真实凭据或启动日常档案做自动测试。
+- [功能审计和验收边界](MYGO_PARITY.md) 与 [桌面协议清单](MYGO_IPC_AUDIT.md) 随代码维护。运行 `node scripts/audit-mygo-parity.mjs --check` 核对清单。
+- 分帧、操作和消息结构定义在 `src/desktop/bridge/protocol.ts` 与 `framing.ts`，两端一起发布。结构不兼容时递增 `bridgeProtocolVersion`，并同步 Go 端常量。
+
 ## 可执行检查
 
 - `pnpm check:docs` 从首页、贡献指南和公开索引检查可达专题的本地链接、Markdown 锚点和行内文件路径。代码块示例和外部网站不参与检查。

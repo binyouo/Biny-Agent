@@ -14,6 +14,7 @@ Biny 将**服务商连接（Provider）**与**模型选择（Model）**解耦管
 | `~/.biny/agent/` | 按项目分区存储会话事件、索引与本地状态。 |
 
 * **环境隔离**：设置环境变量 `BINY_AGENT_DIR` 可同时重定向配置目录与运行数据根目录。在使用同一套数据的 Desktop、CLI 与 Host 间需保持一致。
+* **凭据命名空间**：`BINY_AGENT_DIR` 不改变 macOS Keychain 的服务名。并排安装的独立构建需同时设置 `BINY_KEYCHAIN_SERVICE`（须以 `com.biny.` 开头），否则同名服务商会读写同一份密钥。
 * **项目级覆盖支持字段**：项目配置仅接受受支持的运行字段（如 `defaultModel`、`thinking`、`agent`、`context`、`sandbox`、`checkpoints`、`diagnostics`）。项目文件引用的模型别名必须在全局 `models` 中已声明。
 * **项目信任**：`.biny/settings.json` 随仓库进入本机，其中会执行命令或放宽隔离的设置——启用诊断（`diagnostics` 的 `enabled`、`autoDetect` 或任一 `commands`）、`sandbox.mode: "off"`、`sandbox.allowNetwork: true`——要在项目目录运行 `biny config trust` 后才生效；收紧隔离的沙箱设置与其他字段不受影响。信任绑定确认时的内容，之后任何改动都需要重新信任；记录保存在全局配置目录的 `trusted-projects.json`。`biny doctor` 会列出尚未生效的内容。
 

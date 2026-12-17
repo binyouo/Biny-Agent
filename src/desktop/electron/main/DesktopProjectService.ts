@@ -426,7 +426,7 @@ export class DesktopProjectService {
     const groups = await Promise.allSettled(this.state.projects().filter(project => !project.missing).map(async project => {
       let read = this.sessionCatalogReads.get(project.path);
       if (!read) {
-        read = listSessionCatalog(project.path, true).finally(() => { this.sessionCatalogReads.delete(project.path); });
+        read = this.dataRoot(project).then((dataRoot) => listSessionCatalog(dataRoot, true)).finally(() => { this.sessionCatalogReads.delete(project.path); });
         this.sessionCatalogReads.set(project.path, read);
       }
       const projectKeywords = `${project.name} ${project.path}`.toLocaleLowerCase();
@@ -692,7 +692,7 @@ export class DesktopProjectService {
     patch: SessionCatalogMetadataPatch,
     expectedRevision?: string
   ): Promise<SessionCatalogRecord> {
-    return await updateSessionCatalogMetadata(project.path, sessionId, patch, expectedRevision);
+    return await updateSessionCatalogMetadata(await this.dataRoot(project), sessionId, patch, expectedRevision);
   }
 
   async markSessionRead(
@@ -799,8 +799,8 @@ export class DesktopProjectService {
   }
 
   async saveAttachment(project: DesktopProject, name: string, mimeType: string, bytes: Uint8Array, hiddenContext?: string, contextPending = false): Promise<DesktopAttachment> {
-    await this.storage.ensureProjectData(project);
-    const attachment = await saveProjectAttachment(project.path, name, mimeType, bytes);
+    const dataRoot = await this.storage.ensureProjectData(project);
+    const attachment = await saveProjectAttachment(dataRoot, name, mimeType, bytes);
     if (hiddenContext) {
       try { await (contextPending ? savePendingAttachmentContext : saveAttachmentContext)(this.attachmentsRoot(project), attachment.path, hiddenContext); }
       catch (error) { const file = attachmentFilePath(this.attachmentsRoot(project), attachment.path); if (file) await fs.unlink(file); throw error; }

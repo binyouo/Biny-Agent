@@ -7,17 +7,7 @@ import { spawn } from "node:child_process";
 import { isDeepStrictEqual } from "node:util";
 import { interactiveShellInvocation } from "../../../tools/shell/shell.js";
 import { launchDetached } from "../../../utils/launchDetached.js";
-import {
-  BrowserWindow,
-  dialog,
-  ipcMain,
-  nativeTheme,
-  shell,
-  systemPreferences,
-  type MessageBoxOptions,
-  type OpenDialogOptions,
-  type SaveDialogOptions
-} from "electron";
+import type { BrowserWindow, IpcMain, MessageBoxOptions, OpenDialogOptions, SaveDialogOptions } from "electron";
 import { z } from "zod";
 import { localEmbeddingModelIds } from "../../../llm/embedding/types.js";
 import type { DesktopThreadBriefService } from "./DesktopThreadBriefService.js";
@@ -77,9 +67,13 @@ import { createTemporalModelExtractor } from "../../../session/temporalModelExtr
 import { TemporalMemoryIndex } from "../../../session/temporalMemory.js";
 import { resolveSessionFile } from "../../../session/store.js";
 import type { DesktopPersonalService } from "./DesktopPersonalService.js";
+import type { DesktopShell } from "./desktopShell.js";
 import type { DesktopPersonalOverview } from "./DesktopPersonalOverview.js";
 
 interface IpcContext {
+  /** 原生窗口经专用管道调用，事件对象只由适配器创建，不从请求反序列化。 */
+  nativeWindowEvent?: Electron.IpcMainInvokeEvent;
+  host: DesktopShell;
   remoteAccess: RemoteAccess;
   personal: DesktopPersonalService;
   personalOverview: DesktopPersonalOverview;
@@ -259,11 +253,16 @@ function settingsSaveRequiresIdleRuntime(input: DesktopSettingsSaveInput): boole
 }
 
 export function registerDesktopIpc(context: IpcContext): void {
+  const { dialog, ipc: ipcMain, nativeTheme, shell, systemPreferences } = context.host;
+  const handle = (channel: string, listener: Parameters<IpcMain["handle"]>[1]): void => {
+    ipcMain.removeHandler(channel);
+    ipcMain.handle(channel, listener);
+  };
   const referenceIndexRequests = new Map<string, AbortController>();
   const settings = context.settings;
   const handleRecoveryGated = (
     channel: string,
-    listener: Parameters<typeof ipcMain.handle>[1]
+    listener: Parameters<IpcMain["handle"]>[1]
   ): void => {
     handle(channel, async (event, ...args) => context.applicationImports.withRuntimeAdmission(async () => {
       await settings.assertRuntimeReady();
@@ -776,6 +775,7 @@ export function registerDesktopIpc(context: IpcContext): void {
   });
 
   const assertBrowserSender = (event: Electron.IpcMainInvokeEvent): void => {
+    if (context.nativeWindowEvent && event === context.nativeWindowEvent) return;
     const host = context.getWindow();
     if (!host || event.sender !== host.webContents || event.senderFrame !== host.webContents.mainFrame) throw new Error("浏览器面板只接受主窗口请求。");
   };
@@ -1295,10 +1295,10 @@ export function registerDesktopIpc(context: IpcContext): void {
       || snapshot.themePreference !== previousPreferences.themePreference
       || !isDeepStrictEqual(snapshot.fontPreference, previousPreferences.fontPreference))) {
       const preference = snapshot.themePreference;
-      applyNativeThemePreference(preference);
+      nativeTheme.themeSource = preference;
       const window = context.getWindow();
       if (window && !window.isDestroyed()) {
-        window.setBackgroundColor(themeBackgroundColor(preference));
+        window.setBackgroundColor(themeBackgroundColor(preference, nativeTheme.shouldUseDarkColors));
       }
       context.appearance.committed();
     }
@@ -1649,10 +1649,10 @@ export function registerDesktopIpc(context: IpcContext): void {
   handleRecoveryGated(desktopIpc.setThemePreference, async (_event, theme: unknown) => {
     const preference = themePreferenceSchema.parse(theme);
     await context.state.setThemePreference(preference);
-    applyNativeThemePreference(preference);
+    nativeTheme.themeSource = preference;
     const window = context.getWindow();
     if (window && !window.isDestroyed()) {
-      window.setBackgroundColor(themeBackgroundColor(preference));
+      window.setBackgroundColor(themeBackgroundColor(preference, nativeTheme.shouldUseDarkColors));
     }
     context.appearance.committed();
     return preference;
@@ -1728,16 +1728,7 @@ export function registerDesktopIpc(context: IpcContext): void {
   });
 }
 
-function applyNativeThemePreference(preference: DesktopThemePreference): void {
-  nativeTheme.themeSource = preference;
-}
-
-function themeBackgroundColor(preference: DesktopThemePreference): string {
-  const dark = preference === "dark" || (preference === "system" && nativeTheme.shouldUseDarkColors);
+function themeBackgroundColor(preference: DesktopThemePreference, systemDark: boolean): string {
+  const dark = preference === "dark" || (preference === "system" && systemDark);
   return dark ? "#1a1a1a" : "#f5f5f5";
-}
-
-function handle(channel: string, listener: Parameters<typeof ipcMain.handle>[1]): void {
-  ipcMain.removeHandler(channel);
-  ipcMain.handle(channel, listener);
 }

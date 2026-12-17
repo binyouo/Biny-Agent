@@ -1,0 +1,212 @@
+import path from "node:path";
+import { createActivityMemoryPipeline } from "../../activity/memoryPipeline.js";
+import type { ActivityPermissionStatus } from "../../activity/httpServer.js";
+import { globalAgentDir } from "../../config/paths.js";
+import type { FileConfigStore } from "../../config/store.js";
+import { ApplicationImportService } from "../../imports/service.js";
+import { LocalEmbeddingManager } from "../../llm/embedding/LocalEmbeddingRuntime.js";
+import { RemoteAccess } from "../../remote/access.js";
+import { RemoteHostService } from "../../remoteHosts/service.js";
+import { createRemoteHostStore, createSshExecutor, readRemoteWorkspaceBinding } from "../../remoteHosts/workspace.js";
+import { redactSecrets } from "../../utils/redaction.js";
+import { AppearancePreviewCoordinator } from "../appearanceCoordinator.js";
+import { ActivityRecorderService } from "../electron/main/ActivityRecorderService.js";
+import type { DesktopAgentManager } from "../electron/main/DesktopAgentManager.js";
+import { DesktopApplicationImports } from "../electron/main/DesktopApplicationImports.js";
+import { DesktopMcpService } from "../electron/main/DesktopMcpService.js";
+import { DesktopPersonalOverview } from "../electron/main/DesktopPersonalOverview.js";
+import { DesktopPersonalService, personalAssistantTitle } from "../electron/main/DesktopPersonalService.js";
+import { DesktopPreviewService } from "../electron/main/DesktopPreviewService.js";
+import type { DesktopProjectService } from "../electron/main/DesktopProjectService.js";
+import type { DesktopSettingsTransaction } from "../electron/main/DesktopSettingsTransaction.js";
+import { DesktopSkillService } from "../electron/main/DesktopSkillService.js";
+import type { DesktopStateStore } from "../electron/main/DesktopStateStore.js";
+import { DesktopTerminalManager } from "../electron/main/DesktopTerminalManager.js";
+import { DesktopThreadBriefService } from "../electron/main/DesktopThreadBriefService.js";
+import { registerDesktopIpc } from "../electron/main/ipc.js";
+import { StaticPreviewServer } from "../electron/main/StaticPreviewServer.js";
+import { desktopIpc, type DesktopBootstrap } from "../protocol.js";
+import { createBridgeShell, type BridgeWindowPort, type DesktopHandler } from "./windowPort.js";
+
+export type DesktopMethod = keyof typeof desktopIpc;
+type RegisterContext = Parameters<typeof registerDesktopIpc>[0];
+
+interface BridgeDesktopOptions {
+  desktopRoot: string;
+  userDataRoot: string;
+  browser?: RegisterContext["browser"];
+  version: string;
+  configStore: FileConfigStore;
+  state: DesktopStateStore;
+  projects: DesktopProjectService;
+  agents: DesktopAgentManager;
+  settings: DesktopSettingsTransaction;
+  port: BridgeWindowPort;
+  systemDark(): boolean;
+  /** 推送与 Electron 版同名的桌面事件。 */
+  emit(method: DesktopMethod, payload: unknown): void;
+}
+
+/**
+ * 桌面接口的完整实现。处理函数与 Electron 版是同一份，这里只负责装配服务；
+ * 需要独立窗口或浏览器内核的服务尚未接入时，相应调用明确报错，不返回假数据。
+ */
+export class BridgeDesktopApi {
+  private readonly disposers: Array<() => Promise<void> | void> = [];
+
+  private constructor(private readonly handlers: ReadonlyMap<string, DesktopHandler>, readonly personal: DesktopPersonalService) {}
+
+  static async create(options: BridgeDesktopOptions): Promise<BridgeDesktopApi> {
+    const { configStore, state, projects, agents, settings, desktopRoot, emit } = options;
+    const { userDataRoot } = options;
+    const remoteHosts = new RemoteHostService({ store: createRemoteHostStore(), ssh: createSshExecutor(), projectCount: async (hostId) => {
+      const bindings = await Promise.all(state.projects().map((project) => readRemoteWorkspaceBinding(project.path).catch(() => undefined)));
+      return bindings.filter((binding) => binding?.hostId === hostId).length;
+    } });
+    const personal = new DesktopPersonalService(projects, path.join(userDataRoot, "personal"), path.join(desktopRoot, "personal-assistant.json"), {
+      list: async (projectId) => await agents.listAutomations(projectId),
+      create: async (projectId, input) => await agents.runtimeMutation(projectId, "automation.create", { ...input }),
+      update: async (projectId, automationId, input) => await agents.runtimeMutation(projectId, "automation.update", { ...input, automationId }),
+      pause: async (projectId, automationId) => await agents.runtimeMutation(projectId, "automation.pause", { automationId }),
+      resume: async (projectId, automationId) => await agents.runtimeMutation(projectId, "automation.resume", { automationId })
+    });
+    const personalOverview = new DesktopPersonalOverview({
+      workspaces: async () => await personal.workspaces(),
+      pastWorkspaces: () => personal.pastWorkspaces(),
+      checkInProject: () => personal.checkInProject(),
+      project: (projectId) => projects.requireProject(projectId),
+      automations: async (projectId) => await agents.projectAutomations(projectId),
+      pendingPermissions: (projectId) => agents.pendingPermissions(projectId),
+      mutate: async (projectId, operation, payload) => await agents.runtimeMutation(projectId, operation, payload),
+      stopRun: async (projectId, runId) => await agents.personalRunStop(projectId, runId),
+      resolvePermission: async (projectId, requestId, result) => { await agents.resolvePermission(projectId, requestId, result); },
+      setCheckIn: async (enabled, remove) => await personal.setCheckIn(enabled, remove)
+    });
+    const appearance = new AppearancePreviewCoordinator({
+      read: () => ({ themePreference: state.themePreference(), fontPreference: state.fontPreference() }),
+      publish: (snapshot) => emit("appearanceChanged", snapshot)
+    });
+    const threadBriefs = new DesktopThreadBriefService({
+      configStore, state, projects,
+      onChange: () => emit("threadBriefChanged", {}),
+      chooseProjectDirectory: async (suggestion) => {
+        const result = await options.port.request("dialog.save", {
+          title: "选择项目保存位置", buttonLabel: "选择", message: "选择项目保存位置。确认创建前不会创建目录。",
+          defaultPath: suggestion.name.replace(/[/\\:*?"<>|]/gu, "-").replace(/^\.+/u, "") || "project"
+        }) as { canceled: boolean; filePath?: string };
+        return result.canceled ? undefined : result.filePath;
+      }
+    });
+    await threadBriefs.initialize();
+    const terminals = new DesktopTerminalManager((event) => emit("terminalEvent", event));
+    const staticPreview = new StaticPreviewServer();
+    const embeddings = new LocalEmbeddingManager(path.join(globalAgentDir(), "models", "embeddings"));
+    const getEmbeddingRuntime = async () => await embeddings.createRuntime("multilingual-e5-small").catch(() => undefined);
+    const memoryPipeline = await createActivityMemoryPipeline({
+      workspaceRoot: await projects.globalDataRoot(),
+      resolveWorkspace: async (projectName) => state.projects().find((project) => project.name === projectName)?.path,
+      skipUnknownWorkspace: true,
+      indexEntry: async (entry) => await agents.indexActivityMemoryEntry(entry),
+      findSimilarEntries: async (query, search) => await agents.findMemorySimilarEntries(query, search)
+    });
+    const activity = new ActivityRecorderService({
+      configStore,
+      inputMonitorPath: undefined,
+      captureDesktopScreen: () => { throw new Error("屏幕采集尚未接入。"); },
+      writeMemories: memoryPipeline.writeMemories,
+      getEmbeddingRuntime,
+      emit: (snapshot) => emit("activityEvent", snapshot)
+    });
+    await activity.initialize();
+    const remoteAccess = new RemoteAccess({
+      list: async () => (await projects.remoteWorkspaces()).filter((workspace) => workspace.path !== personal.workspacePath),
+      personal: async () => ({ ...await personal.main(), title: personalAssistantTitle }),
+      listHidden: async () => (await projects.remoteWorkspaces()).filter((workspace) => workspace.path === personal.workspacePath),
+      attach: (projectId) => agents.attachRemoteClient(projectId),
+      resident: () => agents.residentProjectIds()
+    }, () => emit("remoteAccessChanged", undefined), { lan: {} });
+    let draftOpen = false;
+    const imports = new DesktopApplicationImports(new ApplicationImportService({ configStore }), async () => {
+      if (draftOpen) throw new Error("请先保存或取消其他设置更改，再导入内容。");
+      await settings.assertRuntimeReady();
+      agents.assertNoRunningTasks("任务运行期间不能导入内容。");
+    }, async () => { await agents.refreshMcpRuntimes(); });
+    const mcp = new DesktopMcpService(configStore, projects, agents, globalThis.fetch);
+    const handlers = new Map<string, DesktopHandler>();
+    registerDesktopIpc({
+      host: createBridgeShell(options.port, handlers, options.systemDark),
+      remoteAccess, personal, personalOverview, remoteHosts, appearance, threadBriefs, state, projects, agents, settings, activity, terminals, staticPreview,
+      applicationImports: imports,
+      preview: new DesktopPreviewService(projects, terminals, staticPreview),
+      skills: new DesktopSkillService(state, configStore, globalThis.fetch),
+      mcp,
+      getActivityPermissions: (): ActivityPermissionStatus => ({ platform: process.platform, screenRecording: "unknown", accessibility: false, openSettingsCapable: true }),
+      nativeWindowEvent: options.browser ? browserEvent : undefined,
+      browser: options.browser ?? pending<RegisterContext["browser"]>("内置浏览器"),
+      remoteClient: pending<RegisterContext["remoteClient"]>("远程连接窗口"),
+      quickChatContext: pending<RegisterContext["quickChatContext"]>("Quick Chat"),
+      getWindow: () => undefined,
+      ensureQuickChatWindow: () => pending<ReturnType<RegisterContext["ensureQuickChatWindow"]>>("Quick Chat"),
+      getQuickChatWindow: () => undefined,
+      toggleQuickChat: async () => { throw new Error("Quick Chat 尚未接入。"); },
+      bootstrap: async () => await bootstrap(options, personal, appearance),
+      updateSettingsDraftState: (draft) => { draftOpen = draft.dirty; },
+      resolveSettingsCloseRequest: () => true
+    });
+    const api = new BridgeDesktopApi(handlers, personal);
+    if (options.browser) {
+      api.disposers.push(async () => agents.detachBrowserAutomation(), async () => options.browser?.dispose());
+    }
+    api.disposers.push(
+      async () => { await remoteAccess.shutdown(); }, () => { remoteHosts.dispose(); }, async () => { await imports.close(); },
+      async () => { await threadBriefs.close(); }, async () => { await terminals.disposeAll(); }, async () => { await staticPreview.disposeAll(); },
+      async () => { await activity.stop(); }, async () => { await embeddings.close(); }, async () => { await mcp.dispose(); }
+    );
+    return api;
+  }
+
+  async invoke(method: DesktopMethod, args: readonly unknown[]): Promise<unknown> {
+    const handler = this.handlers.get(desktopIpc[method]);
+    if (!handler) throw new Error(`桌面接口 ${method} 不可调用。`);
+    return await handler(browserMethods.has(method) ? browserEvent : bridgeEvent, ...args);
+  }
+
+  async close(): Promise<void> {
+    for (const dispose of this.disposers) {
+      await Promise.resolve().then(dispose).catch((error: unknown) => {
+        console.error("[bridge]", redactSecrets(error instanceof Error ? error.message : String(error)));
+      });
+    }
+  }
+}
+
+// 处理函数用发送方区分外观预览的归属。适配器只有一个界面，固定一个身份即可。
+const bridgeEvent = { sender: { id: 1, once: () => undefined } } as unknown as Parameters<DesktopHandler>[0];
+
+// 仅浏览器管理调用能通过主窗口校验，其他桌面通道继续使用普通管道事件。
+const browserEvent = { ...bridgeEvent };
+const browserMethods = new Set<DesktopMethod>([
+  "browserEnvironments", "browserEnvironmentCreate", "browserEnvironmentUpdate", "browserEnvironmentDelete", "browserEnvironmentClear",
+  "browserRelayStatus", "browserRelayInstall", "browserRelayOpenChrome", "browserRelaySetup", "browserRelayDisconnect"
+]);
+
+function pending<Service>(name: string): Service {
+  return new Proxy({}, { get: () => () => { throw new Error(`${name}尚未接入。`); } }) as Service;
+}
+
+async function bootstrap({ state, projects, agents, configStore, version }: BridgeDesktopOptions, personal: DesktopPersonalService, appearance: AppearancePreviewCoordinator): Promise<DesktopBootstrap> {
+  const all = await projects.refreshAllProjects(false);
+  const activeProjectId = all.find((project) => project.id === state.activeProjectId())?.id ?? all.at(0)?.id;
+  if (activeProjectId !== state.activeProjectId()) await state.setActiveProject(activeProjectId);
+  const workspace = activeProjectId === undefined ? undefined : await agents.prepareWorkspace(activeProjectId);
+  const stored = activeProjectId === undefined ? undefined : state.selectedSessionId(activeProjectId);
+  const selectedSessionId = workspace?.sessions.some((session) => session.id === stored) ? stored : undefined;
+  const { themePreference, fontPreference } = appearance.snapshot();
+  return {
+    version, platform: process.platform, projects: state.projects(), sidebarSessions: await agents.sidebarSessions(workspace),
+    activeProjectId, selectedSessionId, activeView: state.activeView(), workspace: workspace && { ...workspace, selectedSessionId },
+    sidebarWidth: state.sidebarWidth(), filePanelWidth: state.filePanelWidth(), themePreference, fontPreference,
+    chatResponse: (await configStore.load()).chat.response, quickChatSettings: state.quickChatSettings(),
+    personalWorkspacePath: personal.workspacePath, personalMain: await personal.current().catch(() => undefined)
+  };
+}

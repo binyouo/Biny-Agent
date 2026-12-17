@@ -1,0 +1,232 @@
+package app
+
+import (
+	"encoding/json"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+var demoCatalog = map[string]any{
+	"tools": []map[string]any{
+		{"name": "Bash", "label": "终端", "detail": "在工作区执行命令", "group": "shell"}, {"name": "Read", "label": "读取文件", "detail": "读取工作区文件", "group": "workspace"},
+		{"name": "Edit", "label": "编辑文件", "detail": "修改工作区文件", "group": "workspace"}, {"name": "mcp__docs__search", "label": "search", "detail": "搜索文档", "server": "docs"},
+	},
+	"skills": []map[string]any{{"ref": "project:review", "name": "review", "description": "审查改动", "group": "project"}},
+}
+
+func chatting(t *testing.T, change func(*SessionState)) *rig {
+	r := newRig(t, 1240, 820)
+	r.SetSystemMenus(false)
+	r.backend.results["composer.catalog"] = demoCatalog
+	r.backend.results["mcpSnapshot"] = map[string]any{"servers": []mcpServer{{Name: "docs", Enabled: true, State: "connected"}, {Name: "坏的", Enabled: true, State: "disconnected", LastError: "连接被拒绝"}, {Name: "关掉的"}}}
+	r.ready(sessionOne, sessionTwo)
+	r.open("s1", 1, userRow("m1", "开始"))
+	r.state("s1", change)
+	return r
+}
+
+func TestCompletionInsertsCommandsAndReferences(t *testing.T) {
+	r := chatting(t, func(*SessionState) {})
+	r.typeMessage("/rev")
+	r.want("/skills:review")
+	r.shot("composer-slash")
+	r.Key(0, ui.KeyDown)
+	r.Key(0, ui.KeyTab)
+	r.settle()
+	if r.input() != "/skills:review " {
+		t.Fatalf("没有插入技能：%q", r.input())
+	}
+	r.wantNo("没有匹配的命令或技能")
+	r.backend.results["referenceSearch"] = []reference{{Kind: "file", Label: "src/a.ts", URI: fileURI, ProjectID: "p1"}}
+	r.Type("@a")
+	r.settle()
+	r.want("正在查找引用…")
+	r.Advance(200 * time.Millisecond)
+	r.settle()
+	r.want("匹配的文件")
+	r.shot("composer-reference")
+	r.Key(0, ui.KeyEnter)
+	r.settle()
+	if r.input() != "/skills:review @a.ts " {
+		t.Fatalf("没有插入引用：%q", r.input())
+	}
+	r.shot("composer-tokens")
+	// 一次退格移除整个引用，撤销后仍是引用。
+	r.Key(0, ui.KeyBackspace)
+	r.settle()
+	if r.input() != "/skills:review " {
+		t.Fatalf("退格没有移除整个引用：%q", r.input())
+	}
+	r.Key(ui.Cmd, ui.KeyZ)
+	r.settle()
+	r.Key(0, ui.KeyEnter)
+	r.settle()
+	sends := r.backend.named("send")
+	if len(sends) != 1 || sends[0].Params["text"] != "/skills:review @[a.ts]("+fileURI+")" {
+		t.Fatalf("撤销后发出的引用不对：%q", sends[0].Params["text"])
+	}
+}
+
+func TestCompletionEscapeKeepsTextAndStaleResultsOut(t *testing.T) {
+	r := chatting(t, func(*SessionState) {})
+	r.backend.hold["referenceSearch"] = true
+	r.typeMessage("@a")
+	r.Advance(200 * time.Millisecond)
+	r.settle()
+	r.Type("b")
+	r.settle()
+	r.answer("referenceSearch", 0, []reference{{Kind: "file", Label: "旧结果.ts", URI: fileURI}}, nil)
+	r.wantNo("旧结果.ts")
+	r.Key(0, ui.KeyEscape)
+	r.settle()
+	r.wantNo("正在查找引用…")
+	if r.input() != "@ab" {
+		t.Fatalf("关闭补全改动了文字：%q", r.input())
+	}
+}
+
+func TestCapabilityMenuWritesSelection(t *testing.T) {
+	r := chatting(t, func(*SessionState) {})
+	r.click("工具与技能")
+	r.Advance(time.Second)
+	r.settle()
+	if !r.Focused("搜索工具与技能") {
+		t.Fatal("点击打开后焦点应在搜索框")
+	}
+	r.shot("composer-tools")
+	r.click("终端")
+	calls := r.backend.named("setSessionToolSelection")
+	if len(calls) != 1 {
+		t.Fatalf("没有保存工具选择：%v", calls)
+	}
+	body, _ := json.Marshal(calls[0].Args[2])
+	if want := `{"mcpServers":[],"tools":["Bash"]}`; string(body) != want {
+		t.Fatalf("保存内容不对：%s", body)
+	}
+	r.click("技能")
+	r.want("AI 自动选择相关技能")
+	r.click("工具")
+	r.click("MCP 服务器")
+	r.Advance(time.Second)
+	r.want("坏的")
+	r.wantNo("关掉的")
+	r.shot("composer-tools-mcp")
+	r.Key(0, ui.KeyEscape)
+	r.Advance(time.Second)
+	r.wantNo("选择要为此对话启用的 MCP 服务器。")
+}
+
+func TestHoverMenusOpenAndCloseWithDelay(t *testing.T) {
+	r := chatting(t, func(*SessionState) {})
+	button, ok := r.AccessNamed("推理强度 High")
+	if !ok {
+		t.Fatal("缺少推理强度按钮")
+	}
+	r.MoveTo(button.Bounds.Center())
+	r.Advance(20 * time.Millisecond)
+	r.wantNo("选择推理强度")
+	r.Advance(80 * time.Millisecond)
+	r.want("选择推理强度")
+	r.MoveTo(ui.Point{X: 700, Y: 200})
+	r.Advance(100 * time.Millisecond)
+	r.want("选择推理强度")
+	r.Advance(time.Second)
+	r.wantNo("选择推理强度")
+}
+
+func TestQueueRowsReorderEditAndSteer(t *testing.T) {
+	r := chatting(t, func(s *SessionState) {
+		s.Busy, s.RunID = true, "run-1"
+		s.Queued = []QueuedMessage{{MessageID: "q1", Text: "第一条"}, {MessageID: "q2", Text: "第二条"}, {MessageID: "q3", Attachments: 2}}
+	})
+	r.want("[2 个文件]")
+	r.shot("composer-queue")
+	if err := r.Focus("第二条"); err != nil {
+		t.Fatal(err)
+	}
+	r.Key(ui.Alt, ui.KeyUp)
+	r.settle()
+	moves := r.backend.named("mutateQueuedMessage")
+	if len(moves) != 1 || fmt.Sprintf("%v %v", moves[0].Args[2], moves[0].Args[3]) != "move map[messageId:q2 placeAfter:false targetMessageId:q1]" {
+		t.Fatalf("调整顺序的参数不对：%v", moves[0].Args)
+	}
+	r.click("第一条")
+	r.Key(0, ui.KeyEscape)
+	r.settle()
+	if len(r.backend.named("mutateQueuedMessage")) != 1 || !r.Focused("任务输入") {
+		t.Fatal("取消编辑不应保存，焦点应回到输入框")
+	}
+	r.click("第一条")
+	r.Type("改了没保存")
+	r.state("s1", func(s *SessionState) { s.Busy, s.RunID = true, "run-1" })
+	r.want("原消息已离开队列，修改未发送。")
+}
+
+func TestBackgroundBarReadsLogsAndStops(t *testing.T) {
+	started := time.Now().Add(-65 * time.Second)
+	r := chatting(t, func(s *SessionState) {
+		s.Processes = []Process{{ID: "b1", Command: "pnpm dev", Description: "开发服务器", State: "running", StartedAt: started, URL: "http://127.0.0.1:3000"}}
+	})
+	r.want("1 个后台任务运行中")
+	r.backend.results["readBackgroundProcessOutput"] = map[string]any{"output": map[string]any{"content": "ready on 3000", "nextOffset": 14}, "process": map[string]any{"state": "running"}}
+	r.click("1 个后台任务运行中")
+	r.Advance(300 * time.Millisecond)
+	r.settle()
+	r.want("ready on 3000")
+	r.shot("composer-background")
+	r.Advance(time.Second)
+	r.settle()
+	reads := r.backend.named("readBackgroundProcessOutput")
+	if len(reads) < 2 || fmt.Sprint(reads[0].Args[3]) != "map[fromEnd:true maxBytes:32768]" || fmt.Sprint(reads[1].Args[3]) != "map[maxBytes:32768 offset:14]" {
+		t.Fatalf("读取日志的参数不对：%v", reads)
+	}
+	r.click("停止 开发服务器")
+	if stops := r.backend.named("stopBackgroundProcess"); len(stops) != 1 || stops[0].Args[2] != "b1" {
+		t.Fatalf("停止请求不对：%v", stops)
+	}
+	r.state("s1", func(s *SessionState) {
+		s.Processes = []Process{{ID: "b1", Command: "pnpm dev", State: "stopped", StartedAt: started}}
+	})
+	r.Key(0, ui.KeyEscape)
+	r.Advance(time.Second)
+	r.click("收起后台任务提示")
+	r.wantNo("1 个后台任务已结束")
+}
+
+func TestEditingMessageKeepsDraft(t *testing.T) {
+	r := chatting(t, func(*SessionState) {})
+	r.typeMessage("原来的草稿")
+	r.click("编辑消息")
+	r.settle()
+	r.want("编辑消息「开始」 · 发送后重新生成回复")
+	if r.input() != "开始" {
+		t.Fatalf("没有载入要编辑的消息：%q", r.input())
+	}
+	r.Key(0, ui.KeyEscape)
+	r.settle()
+	if r.input() != "原来的草稿" {
+		t.Fatalf("取消编辑后草稿丢失：%q", r.input())
+	}
+}
+
+func TestEditUsesBridgeAndRestoresDraft(t *testing.T) {
+	r := chatting(t, func(*SessionState) {})
+	r.backend.results["run.edit"] = Receipt{SessionID: "s1"}
+	r.typeMessage("原草稿")
+	r.click("编辑消息")
+	r.settle()
+	r.store.currentComposer().edit.Peek().text.Set("改过的问题")
+	r.settle()
+	r.Key(0, ui.KeyEnter)
+	r.settle()
+	calls := r.backend.named("run.edit")
+	if len(calls) != 1 || calls[0].Params["messageId"] != "m1" || calls[0].Params["text"] != "改过的问题" || calls[0].Params["sessionId"] != "s1" || calls[0].Params["requestKey"] == "" {
+		t.Fatalf("编辑请求不正确 %v", calls)
+	}
+	if r.input() != "原草稿" {
+		t.Fatalf("提交后草稿丢失 %q", r.input())
+	}
+}

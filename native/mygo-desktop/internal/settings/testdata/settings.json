@@ -1,0 +1,754 @@
+{
+ "bootstrap": {
+  "version": "0.1.3",
+  "projects": [
+   {
+    "id": "p1",
+    "path": "/work/示例 项目",
+    "name": "示例 项目",
+    "dirty": false,
+    "missing": false,
+    "pinned": false,
+    "addedAt": "2026-12-16T21:51:36.844Z",
+    "lastOpenedAt": "2026-12-16T21:51:36.844Z"
+   }
+  ],
+  "workspace": {
+   "project": {
+    "id": "p1",
+    "path": "/work/示例 项目",
+    "name": "示例 项目",
+    "dirty": false,
+    "missing": false,
+    "pinned": false,
+    "addedAt": "2026-12-16T21:51:36.844Z",
+    "lastOpenedAt": "2026-12-16T21:51:36.844Z"
+   },
+   "sessions": [],
+   "selectedSessionId": "s1",
+   "runtime": {
+    "revision": 0,
+    "info": {
+     "workspaceRoot": "/work/示例 项目",
+     "sessionId": "20261217-055229-975-920a881a",
+     "sessionFile": "/work/data/agent/sessions/p1-6c5bb172/20261217-055229-975-920a881a.jsonl",
+     "modelAlias": "mock/mock-model",
+     "provider": "openai-compatible",
+     "modelLabel": "openai-compatible/mock-model",
+     "reasoningLabel": "Off",
+     "thinking": "off",
+     "contextWindow": 32768,
+     "contextWindowIsFallback": true,
+     "effectiveContextWindow": 31129,
+     "effectiveContextWindowPercent": 95,
+     "contextReserveTokens": 1639,
+     "autoCompactTokenLimit": 26214,
+     "maxInputTokens": 31129,
+     "skills": [
+      "builtin/browser/SKILL.md",
+      "builtin/computer-use/SKILL.md",
+      "builtin/daily-report/SKILL.md",
+      "builtin/file-manager/SKILL.md",
+      "builtin/image-gen/SKILL.md",
+      "builtin/memory-management/SKILL.md",
+      "builtin/notebook/SKILL.md",
+      "builtin/plan-weave/SKILL.md",
+      "builtin/references/SKILL.md",
+      "builtin/scheduler/SKILL.md",
+      "builtin/self-reflection/SKILL.md",
+      "builtin/selfie/SKILL.md",
+      "builtin/skill-hub/SKILL.md",
+      "builtin/skill-search/SKILL.md",
+      "builtin/system-info/SKILL.md",
+      "builtin/tasks/SKILL.md",
+      "builtin/todo/SKILL.md",
+      "builtin/travel/SKILL.md",
+      "builtin/twitter-cli/SKILL.md",
+      "builtin/twitter-media/SKILL.md",
+      "builtin/video-reader/SKILL.md",
+      "builtin/web-fetch/SKILL.md",
+      "builtin/web-search/SKILL.md",
+      "builtin/xiaohongshu-cli/SKILL.md"
+     ]
+    },
+    "permissionMode": "full-access",
+    "state": {
+     "kind": "idle"
+    },
+    "queuedMessages": [],
+    "resourceReadiness": {
+     "revision": 9,
+     "state": "ready"
+    }
+   },
+   "sessionRuntimes": {
+    "20261217-055229-975-920a881a": {
+     "revision": 0,
+     "info": {
+      "workspaceRoot": "/work/示例 项目",
+      "sessionId": "20261217-055229-975-920a881a",
+      "sessionFile": "/work/data/agent/sessions/p1-6c5bb172/20261217-055229-975-920a881a.jsonl",
+      "modelAlias": "mock/mock-model",
+      "provider": "openai-compatible",
+      "modelLabel": "openai-compatible/mock-model",
+      "reasoningLabel": "Off",
+      "thinking": "off",
+      "contextWindow": 32768,
+      "contextWindowIsFallback": true,
+      "effectiveContextWindow": 31129,
+      "effectiveContextWindowPercent": 95,
+      "contextReserveTokens": 1639,
+      "autoCompactTokenLimit": 26214,
+      "maxInputTokens": 31129,
+      "skills": [
+       "builtin/browser/SKILL.md",
+       "builtin/computer-use/SKILL.md",
+       "builtin/daily-report/SKILL.md",
+       "builtin/file-manager/SKILL.md",
+       "builtin/image-gen/SKILL.md",
+       "builtin/memory-management/SKILL.md",
+       "builtin/notebook/SKILL.md",
+       "builtin/plan-weave/SKILL.md",
+       "builtin/references/SKILL.md",
+       "builtin/scheduler/SKILL.md",
+       "builtin/self-reflection/SKILL.md",
+       "builtin/selfie/SKILL.md",
+       "builtin/skill-hub/SKILL.md",
+       "builtin/skill-search/SKILL.md",
+       "builtin/system-info/SKILL.md",
+       "builtin/tasks/SKILL.md",
+       "builtin/todo/SKILL.md",
+       "builtin/travel/SKILL.md",
+       "builtin/twitter-cli/SKILL.md",
+       "builtin/twitter-media/SKILL.md",
+       "builtin/video-reader/SKILL.md",
+       "builtin/web-fetch/SKILL.md",
+       "builtin/web-search/SKILL.md",
+       "builtin/xiaohongshu-cli/SKILL.md"
+      ]
+     },
+     "permissionMode": "full-access",
+     "state": {
+      "kind": "idle"
+     },
+     "queuedMessages": [],
+     "resourceReadiness": {
+      "revision": 9,
+      "state": "ready"
+     }
+    }
+   },
+   "memory": {
+    "enabled": true,
+    "useMemories": true,
+    "generateMemories": true,
+    "queryRewrite": true,
+    "embeddingModel": {
+     "kind": "local",
+     "model": "multilingual-e5-small"
+    },
+    "similarityThreshold": 0.8,
+    "maxRecalled": 5,
+    "sleepEnabled": true,
+    "sleepTime": "03:00",
+    "archiveRetentionDays": 30,
+    "temporaryTtl": 30,
+    "similarityMergeThreshold": 0.95,
+    "useLlm": true,
+    "llmMergeLow": 0.75,
+    "llmBatchSize": 20
+   },
+   "permissionMode": "full-access",
+   "capabilityDefaults": {
+    "tools": "auto",
+    "skills": "auto"
+   },
+   "requiresModelConfiguration": false,
+   "pickerModels": [
+    {
+     "alias": "mock/mock-model",
+     "displayName": "mock-model",
+     "provider": "mock",
+     "providerType": "openai-compatible",
+     "model": "mock-model",
+     "modelKey": "mock\u0000mock-model",
+     "supportsTools": true,
+     "capabilities": {
+      "tools": true,
+      "parallelToolCalls": true,
+      "reasoning": false,
+      "reasoningStream": false,
+      "reasoningSummary": false,
+      "audio": false,
+      "streaming": true
+     },
+     "contextWindow": 32768,
+     "contextWindowIsFallback": true,
+     "effectiveContextWindow": 31129,
+     "effectiveContextWindowPercent": 95,
+     "contextReserveTokens": 1639,
+     "autoCompactTokenLimit": 26214,
+     "inputBudgetTokens": 31129,
+     "outputReserveTokens": 8192,
+     "reasoningReserveTokens": 0,
+     "toolSchemaReserveTokens": 1024,
+     "systemPromptReserveTokens": 1024,
+     "protocolSafetyMarginTokens": 512,
+     "efforts": [],
+     "defaultThinking": "off",
+     "thinkingLevelMap": {
+      "off": "none"
+     },
+     "baseUrl": "http://127.0.0.1:18765/v1",
+     "showInPicker": true,
+     "available": true,
+     "source": "configured"
+    }
+   ],
+   "selectedModel": {
+    "modelAlias": "mock/mock-model",
+    "provider": "openai-compatible",
+    "modelLabel": "openai-compatible/mock-model",
+    "reasoningLabel": "Off",
+    "thinking": "off",
+    "contextWindow": 32768,
+    "contextWindowIsFallback": true,
+    "effectiveContextWindow": 31129,
+    "effectiveContextWindowPercent": 95,
+    "contextReserveTokens": 1639,
+    "autoCompactTokenLimit": 26214,
+    "maxInputTokens": 31129
+   },
+   "models": [
+    {
+     "alias": "mock/mock-model",
+     "displayName": "mock-model",
+     "provider": "mock",
+     "providerType": "openai-compatible",
+     "model": "mock-model",
+     "modelKey": "mock\u0000mock-model",
+     "supportsTools": true,
+     "capabilities": {
+      "tools": true,
+      "parallelToolCalls": true,
+      "reasoning": false,
+      "reasoningStream": false,
+      "reasoningSummary": false,
+      "audio": false,
+      "streaming": true
+     },
+     "contextWindow": 32768,
+     "contextWindowIsFallback": true,
+     "effectiveContextWindow": 31129,
+     "effectiveContextWindowPercent": 95,
+     "contextReserveTokens": 1639,
+     "autoCompactTokenLimit": 26214,
+     "inputBudgetTokens": 31129,
+     "outputReserveTokens": 8192,
+     "reasoningReserveTokens": 0,
+     "toolSchemaReserveTokens": 1024,
+     "systemPromptReserveTokens": 1024,
+     "protocolSafetyMarginTokens": 512,
+     "efforts": [],
+     "defaultThinking": "off",
+     "thinkingLevelMap": {
+      "off": "none"
+     },
+     "baseUrl": "http://127.0.0.1:18765/v1",
+     "showInPicker": true,
+     "available": true,
+     "source": "configured"
+    },
+    {
+     "alias": "deepseek-v4-flash",
+     "displayName": "DeepSeek V4 Flash",
+     "description": "Fast and affordable model for everyday work.",
+     "provider": "deepseek",
+     "providerType": "deepseek",
+     "model": "deepseek-v4-flash",
+     "modelKey": "deepseek\u0000deepseek-v4-flash",
+     "supportsTools": true,
+     "capabilities": {
+      "tools": true,
+      "parallelToolCalls": true,
+      "reasoning": true,
+      "reasoningStream": true,
+      "reasoningSummary": false,
+      "vision": true,
+      "audio": false,
+      "streaming": true
+     },
+     "contextWindow": 1000000,
+     "contextWindowIsFallback": false,
+     "effectiveContextWindow": 950000,
+     "effectiveContextWindowPercent": 95,
+     "contextReserveTokens": 50000,
+     "autoCompactTokenLimit": 800000,
+     "inputBudgetTokens": 950000,
+     "outputReserveTokens": 250000,
+     "reasoningReserveTokens": 0,
+     "toolSchemaReserveTokens": 1024,
+     "systemPromptReserveTokens": 1024,
+     "protocolSafetyMarginTokens": 512,
+     "maxOutputTokens": 384000,
+     "efforts": [
+      "low",
+      "high",
+      "max"
+     ],
+     "defaultThinking": "high",
+     "thinkingLevelMap": {
+      "off": "none",
+      "low": "low",
+      "high": "high",
+      "max": "max"
+     },
+     "baseUrl": "https://api.deepseek.com",
+     "pricing": {
+      "inputPerMillionTokens": 0.15,
+      "outputPerMillionTokens": 0.6,
+      "cacheReadPerMillionTokens": 0.003
+     },
+     "showInPicker": true,
+     "available": false,
+     "source": "configured"
+    },
+    {
+     "alias": "deepseek-v4-pro",
+     "displayName": "DeepSeek V4 Pro",
+     "description": "Frontier model for complex coding, research, and real-world work.",
+     "provider": "deepseek",
+     "providerType": "deepseek",
+     "model": "deepseek-v4-pro",
+     "modelKey": "deepseek\u0000deepseek-v4-pro",
+     "supportsTools": true,
+     "capabilities": {
+      "tools": true,
+      "parallelToolCalls": true,
+      "reasoning": true,
+      "reasoningStream": true,
+      "reasoningSummary": false,
+      "vision": false,
+      "audio": false,
+      "streaming": true
+     },
+     "contextWindow": 1000000,
+     "contextWindowIsFallback": false,
+     "effectiveContextWindow": 950000,
+     "effectiveContextWindowPercent": 95,
+     "contextReserveTokens": 50000,
+     "autoCompactTokenLimit": 800000,
+     "inputBudgetTokens": 950000,
+     "outputReserveTokens": 250000,
+     "reasoningReserveTokens": 0,
+     "toolSchemaReserveTokens": 1024,
+     "systemPromptReserveTokens": 1024,
+     "protocolSafetyMarginTokens": 512,
+     "maxOutputTokens": 384000,
+     "efforts": [
+      "high",
+      "max"
+     ],
+     "defaultThinking": "high",
+     "thinkingLevelMap": {
+      "off": "none",
+      "minimal": "high",
+      "low": "high",
+      "medium": "high",
+      "high": "high",
+      "xhigh": "high",
+      "max": "max"
+     },
+     "baseUrl": "https://api.deepseek.com",
+     "pricing": {
+      "inputPerMillionTokens": 0.435,
+      "outputPerMillionTokens": 0.87,
+      "cacheReadPerMillionTokens": 0.003625
+     },
+     "showInPicker": true,
+     "available": false,
+     "source": "configured"
+    }
+   ],
+   "connections": [
+    {
+     "providerAlias": "deepseek",
+     "providerType": "deepseek",
+     "enabled": true,
+     "supportsEmbedding": false,
+     "baseUrl": "https://api.deepseek.com",
+     "requiresApiKey": true,
+     "hasCredential": false,
+     "apiKeyEnv": "DEEPSEEK_API_KEY"
+    },
+    {
+     "providerAlias": "mock",
+     "providerType": "openai-compatible",
+     "enabled": true,
+     "supportsEmbedding": true,
+     "baseUrl": "http://127.0.0.1:18765/v1",
+     "requiresApiKey": true,
+     "hasCredential": true,
+     "credentialSource": "keychain"
+    }
+   ]
+  },
+  "quickChatSettings": {
+   "autoHideOnBlur": false,
+   "injectScreenContext": true,
+   "clickThrough": false
+  }
+ },
+ "snapshot": {
+  "projectId": "p1",
+  "hasRunningTasks": false,
+  "preferenceRevision": 0,
+  "configRevision": "sha256:b38b0364ba9983f44be8224acb8bb9807bd1d53023c533f29046ec1c9f77ccdd",
+  "themePreference": "system",
+  "fontPreference": {
+   "family": "system",
+   "size": 13
+  },
+  "activity": {
+   "enabled": false,
+   "captureDebounceMs": 4000,
+   "heartbeatMs": 120000,
+   "idleTimeoutMs": 30000,
+   "inputPauseMs": 1200,
+   "visualPollMs": 12000,
+   "browserPollIntervalMs": 12000,
+   "jpegQuality": 55,
+   "histogramChangeThreshold": 0.05,
+   "pixelDiffThreshold": 0.02,
+   "pixelTolerance": 30,
+   "ocrEnabled": true,
+   "inputMonitoringEnabled": true,
+   "ocrLanguages": [
+    "en-US",
+    "zh-Hans",
+    "zh-Hant",
+    "ja"
+   ],
+   "ocrEveryNFrames": 3,
+   "sensitiveApplications": [
+    "com.apple.keychainaccess",
+    "com.1password.1password",
+    "com.agilebits.onepassword7",
+    "org.bitwarden.desktop",
+    "com.lastpass.LastPass",
+    "com.dashlane.dashlanephonefinal"
+   ],
+   "maxStorageMb": 10240,
+   "outputDirectory": "~/.biny/agent/activity-records"
+  },
+  "identity": {
+   "enabled": true,
+   "userEnabled": true
+  },
+  "memory": {
+   "enabled": true,
+   "useMemories": true,
+   "generateMemories": true,
+   "queryRewrite": true,
+   "embeddingModel": {
+    "kind": "local",
+    "model": "multilingual-e5-small"
+   },
+   "similarityThreshold": 0.8,
+   "maxRecalled": 5,
+   "sleepEnabled": true,
+   "sleepTime": "03:00",
+   "archiveRetentionDays": 30,
+   "temporaryTtl": 30,
+   "similarityMergeThreshold": 0.95,
+   "useLlm": true,
+   "llmMergeLow": 0.75,
+   "llmBatchSize": 20
+  },
+  "compaction": {
+   "enabled": true,
+   "maxSummaryTokens": 4096
+  },
+  "chatParams": {
+   "cacheMarkers": true,
+   "defaultToolSelection": "auto",
+   "defaultSkillSelection": "auto",
+   "skillExtraction": {
+    "enabled": true,
+    "minToolCalls": 5
+   }
+  },
+  "rtkEnabled": true,
+  "toolExecutionMode": "code_mode",
+  "subagent": {
+   "enabled": false,
+   "runtime": "builtin"
+  },
+  "externalSubagentBlockers": [],
+  "permission": {
+   "mode": "full-access",
+   "allowTools": [
+    "Read",
+    "Glob",
+    "Grep",
+    "WebSearch"
+   ],
+   "allowPaths": [],
+   "denyPaths": [
+    ".env",
+    ".ssh/"
+   ],
+   "criticalAlwaysAsk": true
+  },
+  "webSearch": {
+   "provider": "google",
+   "visibleBrowsing": false,
+   "timeoutMs": 10000,
+   "maxResults": 5
+  },
+  "redaction": {
+   "enabled": false
+  },
+  "skills": {
+   "projectId": "p1",
+   "projectKey": "p1key",
+   "globalDefaults": {},
+   "projectOverrides": {},
+   "activations": []
+  },
+  "chat": {
+   "sessionId": "s1",
+   "metadataRevision": "sha256:4990f77ee2cc91fbebfbb153529968a4a6f8ce8a36468f2d3863b010356eab7e",
+   "personalization": {
+    "useMemories": false,
+    "contributeMemories": false
+   }
+  },
+  "models": {
+   "configured": [
+    {
+     "alias": "mock/mock-model",
+     "displayName": "mock-model",
+     "provider": "mock",
+     "providerType": "openai-compatible",
+     "model": "mock-model",
+     "modelKey": "mock\u0000mock-model",
+     "supportsTools": true,
+     "capabilities": {
+      "tools": true,
+      "parallelToolCalls": true,
+      "reasoning": false,
+      "reasoningStream": false,
+      "reasoningSummary": false,
+      "audio": false,
+      "streaming": true
+     },
+     "contextWindow": 32768,
+     "contextWindowIsFallback": true,
+     "effectiveContextWindow": 31129,
+     "effectiveContextWindowPercent": 95,
+     "contextReserveTokens": 1639,
+     "autoCompactTokenLimit": 26214,
+     "inputBudgetTokens": 31129,
+     "outputReserveTokens": 8192,
+     "reasoningReserveTokens": 0,
+     "toolSchemaReserveTokens": 1024,
+     "systemPromptReserveTokens": 1024,
+     "protocolSafetyMarginTokens": 512,
+     "efforts": [],
+     "defaultThinking": "off",
+     "thinkingLevelMap": {
+      "off": "none"
+     },
+     "baseUrl": "http://127.0.0.1:18765/v1",
+     "showInPicker": true,
+     "available": true,
+     "source": "configured"
+    },
+    {
+     "alias": "deepseek-v4-flash",
+     "displayName": "DeepSeek V4 Flash",
+     "description": "Fast and affordable model for everyday work.",
+     "provider": "deepseek",
+     "providerType": "deepseek",
+     "model": "deepseek-v4-flash",
+     "modelKey": "deepseek\u0000deepseek-v4-flash",
+     "supportsTools": true,
+     "capabilities": {
+      "tools": true,
+      "parallelToolCalls": true,
+      "reasoning": true,
+      "reasoningStream": true,
+      "reasoningSummary": false,
+      "vision": true,
+      "audio": false,
+      "streaming": true
+     },
+     "contextWindow": 1000000,
+     "contextWindowIsFallback": false,
+     "effectiveContextWindow": 950000,
+     "effectiveContextWindowPercent": 95,
+     "contextReserveTokens": 50000,
+     "autoCompactTokenLimit": 800000,
+     "inputBudgetTokens": 950000,
+     "outputReserveTokens": 250000,
+     "reasoningReserveTokens": 0,
+     "toolSchemaReserveTokens": 1024,
+     "systemPromptReserveTokens": 1024,
+     "protocolSafetyMarginTokens": 512,
+     "maxOutputTokens": 384000,
+     "efforts": [
+      "low",
+      "high",
+      "max"
+     ],
+     "defaultThinking": "high",
+     "thinkingLevelMap": {
+      "off": "none",
+      "low": "low",
+      "high": "high",
+      "max": "max"
+     },
+     "baseUrl": "https://api.deepseek.com",
+     "pricing": {
+      "inputPerMillionTokens": 0.15,
+      "outputPerMillionTokens": 0.6,
+      "cacheReadPerMillionTokens": 0.003
+     },
+     "showInPicker": true,
+     "available": false,
+     "source": "configured"
+    },
+    {
+     "alias": "deepseek-v4-pro",
+     "displayName": "DeepSeek V4 Pro",
+     "description": "Frontier model for complex coding, research, and real-world work.",
+     "provider": "deepseek",
+     "providerType": "deepseek",
+     "model": "deepseek-v4-pro",
+     "modelKey": "deepseek\u0000deepseek-v4-pro",
+     "supportsTools": true,
+     "capabilities": {
+      "tools": true,
+      "parallelToolCalls": true,
+      "reasoning": true,
+      "reasoningStream": true,
+      "reasoningSummary": false,
+      "vision": false,
+      "audio": false,
+      "streaming": true
+     },
+     "contextWindow": 1000000,
+     "contextWindowIsFallback": false,
+     "effectiveContextWindow": 950000,
+     "effectiveContextWindowPercent": 95,
+     "contextReserveTokens": 50000,
+     "autoCompactTokenLimit": 800000,
+     "inputBudgetTokens": 950000,
+     "outputReserveTokens": 250000,
+     "reasoningReserveTokens": 0,
+     "toolSchemaReserveTokens": 1024,
+     "systemPromptReserveTokens": 1024,
+     "protocolSafetyMarginTokens": 512,
+     "maxOutputTokens": 384000,
+     "efforts": [
+      "high",
+      "max"
+     ],
+     "defaultThinking": "high",
+     "thinkingLevelMap": {
+      "off": "none",
+      "minimal": "high",
+      "low": "high",
+      "medium": "high",
+      "high": "high",
+      "xhigh": "high",
+      "max": "max"
+     },
+     "baseUrl": "https://api.deepseek.com",
+     "pricing": {
+      "inputPerMillionTokens": 0.435,
+      "outputPerMillionTokens": 0.87,
+      "cacheReadPerMillionTokens": 0.003625
+     },
+     "showInPicker": true,
+     "available": false,
+     "source": "configured"
+    }
+   ],
+   "connections": [
+    {
+     "providerAlias": "deepseek",
+     "providerType": "deepseek",
+     "enabled": true,
+     "supportsEmbedding": false,
+     "baseUrl": "https://api.deepseek.com",
+     "requiresApiKey": true,
+     "hasCredential": false,
+     "apiKeyEnv": "DEEPSEEK_API_KEY"
+    },
+    {
+     "providerAlias": "mock",
+     "providerType": "openai-compatible",
+     "enabled": true,
+     "supportsEmbedding": true,
+     "baseUrl": "http://127.0.0.1:18765/v1",
+     "requiresApiKey": true,
+     "hasCredential": true,
+     "credentialSource": "keychain"
+    }
+   ],
+   "selectedModel": {
+    "modelAlias": "mock/mock-model",
+    "provider": "openai-compatible",
+    "modelLabel": "openai-compatible/mock-model",
+    "reasoningLabel": "Off",
+    "thinking": "off",
+    "contextWindow": 32768,
+    "contextWindowIsFallback": true,
+    "effectiveContextWindow": 31129,
+    "effectiveContextWindowPercent": 95,
+    "contextReserveTokens": 1639,
+    "autoCompactTokenLimit": 26214,
+    "maxInputTokens": 31129
+   },
+   "catalogs": {},
+   "embeddingModels": [
+    {
+     "ref": {
+      "kind": "local",
+      "model": "multilingual-e5-small"
+     },
+     "fingerprint": "6a8cfeff6e5e0fcd88dd36f2cb0007f3780248df847402d7e7b7eb791d7b74f8",
+     "displayName": "Multilingual E5 Small",
+     "description": "适合中英文检索；对原文做平均池化并归一化。",
+     "dimensions": 384,
+     "recommendedThreshold": 0.8,
+     "source": "local",
+     "modelSizeBytes": 152043520
+    },
+    {
+     "ref": {
+      "kind": "local",
+      "model": "all-MiniLM-L6-v2"
+     },
+     "fingerprint": "5ecc3239f4c58a294bf9318115feef6b48873af172afa2f3b180634bc6adea3a",
+     "displayName": "All MiniLM L6 v2",
+     "description": "适合英文短句检索；对原文做平均池化并归一化。",
+     "dimensions": 384,
+     "recommendedThreshold": 0.3,
+     "source": "local",
+     "modelSizeBytes": 24117248
+    }
+   ],
+   "defaultModel": "mock/mock-model",
+   "visionModelEnabled": false,
+   "resolvedToolModel": "mock/mock-model",
+   "thinking": "off",
+   "modelProfiles": {
+    "deepseek": {},
+    "mock": {}
+   }
+  }
+ }
+}

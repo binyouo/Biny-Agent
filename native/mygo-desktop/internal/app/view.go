@@ -1,0 +1,215 @@
+package app
+
+import (
+	"encoding/base64"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	st "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/bridge"
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
+
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
+)
+
+// View 是主窗口内容。窗口关闭后整棵视图销毁，Store 留在内存，重开时直接接上。
+func (s *Store) View() {
+	c := ui.Current()
+	ui.Effect(func() {
+		size := kit.FontSize.Get()
+		light, dark := kit.Theme(false, size), kit.Theme(true, size)
+		c.SetThemes(light, dark)
+		switch s.theme.Get() {
+		case "light":
+			c.SetTheme(light)
+		case "dark":
+			c.SetTheme(dark)
+		default:
+			c.SetTheme(nil)
+		}
+	})
+	s.shortcuts()
+	layout := &s.side.layout
+	layout.mount()
+	ui.Watch(c.WindowActive().Get, func(active, _ bool) {
+		if !active {
+			layout.blur()
+		}
+	})
+	ui.Box().Style(fill(), st.Background(kit.Surface)).OnPointerMove(func(x, y float32) {
+		s.pointer.Set(kit.PointerAt{X: x, Y: y, Inside: true})
+		layout.pointer(x, y)
+	}).OnHover(func(in bool) {
+		if !in {
+			s.pointer.Set(kit.PointerAt{})
+		}
+	}).Children(func() {
+		ui.Row().Style(fill()).Children(func() {
+			ui.Box().Style(st.NoShrink(true), st.Width(func() float32 { return layout.flow.Get() }))
+			s.mainColumn()
+			s.panels.View()
+		})
+		s.side.view()
+	})
+	s.dialogViews()
+	s.slashDialog()
+	s.settings.View()
+	s.search.view()
+	s.notices.View()
+	var tick func()
+	tick = func() {
+		s.clock.Set(s.clock.Peek() + 1)
+		c.After(time.Minute, tick)
+	}
+	c.After(time.Minute, tick)
+}
+
+func (s *Store) shortcuts() {
+	bind := func(mods ui.Modifiers, key ui.Key, run func()) {
+		ui.Shortcut(mods, key, func() {
+			if !ui.Current().ShortcutRepeated() {
+				run()
+			}
+		})
+	}
+	bind(ui.Cmd, ui.KeyN, s.NewTopLevelTask)
+	bind(ui.Cmd, ui.KeyO, s.OpenProject)
+	bind(ui.Cmd, ui.KeyK, s.OpenSearch)
+	bind(ui.Cmd, ui.KeyL, s.FocusInput)
+	bind(ui.Cmd, ui.KeyB, s.ToggleSidebar)
+	bind(ui.Cmd|ui.Alt, ui.KeyB, s.ToggleInspector)
+	bind(ui.Cmd, ui.KeyComma, func() { s.OpenSettings("") })
+	bind(ui.Cmd, ui.KeyPeriod, s.Stop)
+	ui.Shortcut(ui.Cmd, ui.KeyEqual, func() { s.setFontSize(kit.FontSize.Peek() + 1) })
+	ui.Shortcut(ui.Cmd, ui.KeyMinus, func() { s.setFontSize(kit.FontSize.Peek() - 1) })
+	bind(ui.Cmd, ui.Key0, func() { s.setFontSize(kit.DefaultFontSize) })
+}
+
+func (s *Store) title() string {
+	here := desk.SessionRef{ProjectID: s.project.Get(), SessionID: s.session.Get()}
+	if here.SessionID == "" {
+		return ""
+	}
+	for _, session := range s.catalog.sessions.Get() {
+		if session.Ref() == here {
+			return session.Title
+		}
+	}
+	return s.state.Get().Title
+}
+
+// mainColumn 是对话区。滚动内容铺到标题栏下方，首页则让输入区居中。
+func (s *Store) mainColumn() {
+	ui.ZStack().Role(ui.RoleMain).Style(st.Grow(1), st.Basis(0), st.MinWidth(0), st.Height(st.Fill), st.Background(kit.Surface)).Children(func() {
+		ui.Show(func() bool { return s.phase.Get() == bridge.Failed }, s.failedView, func() {
+			ui.Column().Style(fill(), st.Align(st.Center), st.When(s.hero, st.Justify(st.Center), st.PaddingTop(titlebarHeight))).Children(func() {
+				ui.Show(s.hero, s.heroView, func() { ui.Show(s.emptyChat, s.emptyView, s.timelineView) })
+				s.composerArea(s.hero)
+			})
+		})
+		s.titleBar()
+		s.panels.Rail()
+	})
+}
+
+// emptyChat 是项目内新建任务后的空白对话，输入区留在底部。
+func (s *Store) emptyChat() bool {
+	return s.session.Get() == "" && len(s.rows.Get()) == 0 && !s.loading.Get()
+}
+
+func (s *Store) emptyView() {
+	ui.Row().Style(st.Grow(1), st.Align(st.Center), st.Justify(st.Center), st.Gap(8), st.TextColor(kit.Secondary)).Children(func() {
+		kit.Icon("message", 20)
+		ui.Text(func() string {
+			if s.project.Get() == "" {
+				return "先打开一个项目，即可开始对话"
+			}
+			return "开始一段新的对话"
+		})
+		ui.Show(func() bool { return s.project.Get() == "" }, func() { kit.PrimaryButton("打开项目…", s.OpenProject) })
+	})
+}
+
+func (s *Store) failedView() {
+	ui.Column().Style(st.Grow(1), st.Align(st.Center), st.Justify(st.Center), st.Gap(10), st.Padding(24)).Children(func() {
+		kit.Icon("circle-alert", 22).Style(st.TextColor(kit.Red))
+		ui.Text("后台没有启动").Style(kit.Font(15), st.FontWeight(st.Semibold))
+		ui.Text(s.phaseError).Selectable().Style(st.TextColor(kit.Secondary), st.MaxWidth(520), st.TextAlign(st.Center))
+		kit.PrimaryButton("重新启动", s.client.Retry)
+	})
+}
+
+// dataImage 解码项目图标等内嵌图片，格式不支持时返回 nil。
+func dataImage(url string) ui.ImageSource {
+	head, body, found := strings.Cut(url, ";base64,")
+	if !found || !strings.HasPrefix(head, "data:image/") {
+		return nil
+	}
+	data, err := base64.StdEncoding.DecodeString(body)
+	if err != nil {
+		return nil
+	}
+	if strings.HasPrefix(head, "data:image/svg") {
+		if svg, err := ui.ParseSVG(data); err == nil {
+			return svg
+		}
+		return nil
+	}
+	if bitmap, err := ui.DecodeBitmap(data); err == nil {
+		return bitmap
+	}
+	return nil
+}
+
+// picture 是一张读取中或已读到的图片。
+type picture struct {
+	bitmap  *ui.Signal[*ui.Bitmap]
+	loading *ui.Signal[bool]
+}
+
+// picture 返回项目内或附件里的图片，首次使用时读取。small 为真时只要缩略图。
+func (s *Store) picture(projectID, path string, small bool) *picture {
+	key := fmt.Sprint(projectID, "|", path, "|", small)
+	if existing := s.pictures[key]; existing != nil {
+		return existing
+	}
+	// 只保留最近用到的一批，重新显示时再读。
+	if len(s.pictures) >= 64 {
+		clear(s.pictures)
+	}
+	entry := &picture{bitmap: ui.NewSignal[*ui.Bitmap](nil), loading: ui.NewSignal(true)}
+	s.pictures[key] = entry
+	s.client.Invoke(func(source string, err error) {
+		entry.loading.Set(false)
+		if err != nil {
+			delete(s.pictures, key)
+			return
+		}
+		if bitmap, ok := dataImage(source).(*ui.Bitmap); ok {
+			entry.bitmap.Set(bitmap)
+		}
+	}, "readInlineImage", projectID, path, small)
+	return entry
+}
+
+// HasRunningTasks 汇总当前会话和侧栏里仍在运行或等待确认的任务。
+func (s *Store) HasRunningTasks() bool {
+	return s.state.Peek().Busy || slices.ContainsFunc(s.catalog.sessions.Peek(), desk.Session.Running)
+}
+
+func (s *Store) FocusInput()      { s.focusInput.Set(s.focusInput.Peek() + 1) }
+func (s *Store) ToggleSidebar()   { s.side.layout.toggle() }
+func (s *Store) ToggleInspector() { s.panels.ToggleInspector() }
+
+// ChangeFontSize 按步长调整字号，0 表示恢复默认。
+func (s *Store) ChangeFontSize(step float32) {
+	if step == 0 {
+		s.setFontSize(kit.DefaultFontSize)
+		return
+	}
+	s.setFontSize(kit.FontSize.Peek() + step)
+}

@@ -1,0 +1,404 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import { after, before, test as base, type TestContext } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { BridgeClient, createSandbox } from "./fixtures/mygo-bridge-client.mjs";
+import { startMockModel } from "./fixtures/mygo-mock-model.mjs";
+
+// 真实 Runtime Host 与 Memory Owner，模型是本地模拟服务，Keychain 是沙箱里的假命令。
+// Beta 只面向 macOS，其他平台的凭据后端不同，整组跳过。
+const skip = process.platform !== "darwin";
+const test = (name: string, options: { timeout: number }, run: (context: TestContext) => Promise<void>): void => { base(name, { ...options, skip }, run); };
+// 设置 BINY_MYGO_TEST_RUNTIME 时改测打包后的运行目录，使用其中自带的 Node。
+const packaged = process.env.BINY_MYGO_TEST_RUNTIME;
+const entry = packaged ? path.join(packaged, "dist/desktop/bridge/main.js") : fileURLToPath(new URL("../src/desktop/bridge/main.ts", import.meta.url));
+// 源码入口靠加载器运行；放进环境变量，适配器启动的 Host 与 Memory Owner 才能一并继承。
+const launchOptions = packaged
+  ? { node: path.join(packaged, "bin/node") }
+  : { env: { NODE_OPTIONS: `--import ${pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href}` } };
+const sandbox = createSandbox();
+const secret = "sk-test-only-0123456789";
+let model: Awaited<ReturnType<typeof startMockModel>>;
+let client: InstanceType<typeof BridgeClient>;
+let projectId = "";
+
+const launch = (): InstanceType<typeof BridgeClient> => new BridgeClient(entry, sandbox, launchOptions);
+const processes = (): string[] => execFileSync("/bin/ps", ["-axww", "-o", "pid=,command="], { encoding: "utf8" }).split("\n").filter((line) => line.includes(sandbox.root));
+const userTurns = (): number => model.requests.filter(({ input }: { input: { tools?: unknown[] } }) => input.tools?.length).length;
+
+async function reconnect(sessionId?: string): Promise<void> {
+  client = launch();
+  await client.call("hello", { protocol: 2 });
+  await client.call("bootstrap");
+  await desktop("selectProject", projectId);
+  if (sessionId) await client.call("session.open", { projectId, sessionId });
+}
+
+async function start(text: string): Promise<string> {
+  const { sessionId } = await client.send(projectId, text) as { sessionId: string };
+  await client.call("session.open", { projectId, sessionId });
+  return sessionId;
+}
+
+const desktop = async (method: string, ...args: unknown[]): Promise<any> => await client.desktop(method, ...args);
+const row = (sessionId: string, kind: string): any => client.timeline(sessionId).findLast((item: any) => item.kind === kind);
+const idle = (sessionId: string): Promise<unknown> => client.until(() => client.sessions.get(sessionId)?.busy === false && row(sessionId, "user") && !row(sessionId, "status"), "回合结束");
+const calls = (sessionId: string): any[] => client.timeline(sessionId).flatMap((item: any) => item.kind === "activity" ? item.activity.phases.flatMap((phase: any) => phase.tools ?? []) : []);
+const approval = (sessionId: string): any => calls(sessionId).flatMap((tool) => tool.permissions ?? []).find((permission) => !permission.resolved) ?? row(sessionId, "permission")?.permission;
+
+before(async () => {
+  if (skip) return;
+  model = await startMockModel();
+  client = launch();
+  projectId = (await client.setup(sandbox, model.url, secret)).project.id;
+});
+
+after(async () => {
+  if (skip) return rmSync(sandbox.root, { recursive: true, force: true });
+  await client.close();
+  await model.close();
+  for (const line of processes()) try { process.kill(Number.parseInt(line, 10), "SIGTERM"); } catch { /* 已自行退出 */ }
+  // 进程收尾时还会写数据目录，确认全部退出后再删除。
+  for (const deadline = Date.now() + 15_000; processes().length > 0;) {
+    assert.ok(Date.now() < deadline, "Host 或 Memory Owner 没有按时退出");
+    await new Promise((resolve) => setTimeout(resolve, 100));
+  }
+  rmSync(sandbox.root, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+});
+
+test("桌面接口与 Electron 版共用处理函数，窗口动作转成反向请求", { timeout: 60_000 }, async () => {
+  const boot = await desktop("bootstrap");
+  assert.equal(boot.activeProjectId, projectId);
+  assert.equal(boot.workspace.project.id, projectId);
+  // 省略的参数用 null 占位，处理函数看到的是 undefined。
+  assert.ok(Array.isArray((await desktop("listSessionTreePage", projectId, null)).sessions));
+  await assert.rejects(desktop("renameProject", projectId, ""), /too_small|至少|>=1/u);
+  await assert.rejects(client.call("desktop", { method: "constructor", args: [] }), { code: "invalid_request" });
+  await assert.rejects(desktop("browserSnapshot", projectId), /主窗口|尚未接入/u);
+  const opening = desktop("openExternal", "https://example.com/");
+  const request: any = await client.until(() => client.events.find((event: any) => event.type === "window" && event.action === "shell.external"), "反向请求");
+  assert.deepEqual([request.action, request.params], ["shell.external", { url: "https://example.com/" }]);
+  await client.call("window.reply", { id: request.id, result: null });
+  await opening;
+});
+
+test("输入区目录按菜单分组返回，发送带上能力选择和用量", { timeout: 60_000 }, async () => {
+  const catalog: any = await client.call("composer.catalog", { projectId });
+  const names = catalog.tools.map((tool: any) => tool.name);
+  assert.ok(names.includes("Read") && names.includes("Bash"));
+  assert.equal(names.includes("AskUserQuestion"), false, "没有独立选择价值的工具不列出");
+  assert.deepEqual(catalog.tools.find((tool: any) => tool.name === "Read").group, "workspace");
+  assert.ok(Array.isArray(catalog.skills));
+  const { sessionId } = await client.call("send", {
+    projectId, text: "只用读取工具", messageId: "capability-1", capabilities: { tools: ["Read"], skills: [] }, memory: { useMemories: false, contributeMemories: false }
+  }) as { sessionId: string };
+  await client.call("session.open", { projectId, sessionId });
+  await idle(sessionId);
+  const sent = model.requests.findLast((request: any) => request.input.tools?.length);
+  const tools = sent.input.tools.map((tool: any) => tool.name ?? tool.function?.name);
+  assert.ok(tools.includes("Read"));
+  assert.equal(tools.includes("Bash"), false);
+  assert.ok(client.sessions.get(sessionId).usage, "会话状态带有格式化后的上下文用量");
+});
+
+test("凭据只进入测试 Keychain 服务，不落明文也不回传", { timeout: 60_000 }, async () => {
+  const listed = await client.call("provider.list", { projectId });
+  assert.equal(JSON.stringify([listed, client.events]).includes(secret), false);
+  const sessionId = await start("第一条");
+  await idle(sessionId);
+  assert.equal(model.requests.at(-1).authorization, `Bearer ${secret}`, "Host 能读到刚保存的密钥");
+  const calls = sandbox.keychainCalls();
+  assert.ok(calls.some((call: { action: string }) => call.action === "add-generic-password"));
+  assert.ok(calls.some((call: { action: string }) => call.action === "find-generic-password"));
+  assert.deepEqual([...new Set(calls.map((call: { service: string }) => call.service))], ["com.biny.mygo-beta.test"]);
+  // grep 以 1 退出表示一处都没找到。
+  const leaks = spawnSync("/usr/bin/grep", ["-rlF", secret, path.join(sandbox.root, "data"), sandbox.project, path.join(sandbox.root, "home")], { encoding: "utf8" });
+  assert.equal(leaks.status, 1, leaks.stdout);
+});
+
+test("与日常应用同名的服务商：保存、替换、删除都只动 Beta 自己的 Keychain 条目", { timeout: 60_000 }, async () => {
+  const items = path.join(sandbox.root, "items.json");
+  const read = (): Record<string, string> => JSON.parse(readFileSync(items, "utf8"));
+  const provider = { providerType: "openai-compatible", providerAlias: "deepseek", baseUrl: model.url, model: "mock-model" };
+  const seen = sandbox.keychainCalls().length;
+  await client.call("provider.save", { projectId, provider: { ...provider, apiKey: "sk-beta-first" } });
+  const [key] = Object.entries(read()).find(([, value]) => value.includes("sk-beta-first"))!;
+  // 日常应用用相同账号名保存过密钥；Beta 的任何操作都不能碰到它。
+  const daily = key.replace("com.biny.mygo-beta.test|", "com.biny.agent|");
+  writeFileSync(items, JSON.stringify({ ...read(), [daily]: "daily-secret" }));
+  await client.call("provider.save", { projectId, provider: { ...provider, apiKey: "sk-beta-second" } });
+  assert.match(read()[key], /sk-beta-second/u);
+  await client.call("provider.remove", { projectId, providerAlias: "deepseek" });
+  assert.equal(read()[daily], "daily-secret");
+  assert.equal(key in read(), false, "删除服务商后 Beta 的密钥也被清除");
+  const calls = sandbox.keychainCalls().slice(seen);
+  assert.ok(calls.some((call: { action: string }) => call.action === "delete-generic-password"));
+  assert.deepEqual([...new Set(calls.map((call: { service: string }) => call.service))], ["com.biny.mygo-beta.test"]);
+});
+
+test("Host 与 Memory Owner 由适配器启动，数据都在 Beta 目录，项目里不产生文件", { timeout: 60_000 }, async () => {
+  const commands = processes().join("\n");
+  assert.ok(commands.includes(`${entry} --biny-runtime-host`), "Host 使用同一入口与运行目录");
+  assert.doesNotMatch(commands, /Electron|Biny\.app/u);
+  assert.deepEqual(readdirSync(sandbox.project).sort(), ["README.md"]);
+  assert.deepEqual(readdirSync(path.join(sandbox.root, "home")), [], "主目录下的日常数据位置没有被创建");
+});
+
+test("打开历史只读：不请求模型、不产生新回合", { timeout: 60_000 }, async () => {
+  const sessionId = await start("只读历史");
+  await idle(sessionId);
+  await client.close();
+  const before = userTurns();
+  await reconnect(sessionId);
+  await new Promise((resolve) => setTimeout(resolve, 600));
+  assert.equal(userTurns(), before);
+  assert.equal(client.timeline(sessionId).filter((item: any) => item.kind === "user").length, 1);
+  assert.equal(client.sessions.get(sessionId)?.busy, false);
+});
+
+test("同一 messageId 重复发送只执行一次；回执丢失后按事实核对", { timeout: 60_000 }, async () => {
+  const messageId = "0b8f3a52-5a3e-4f38-9d9e-000000000001";
+  const before = userTurns();
+  const receipts = await Promise.allSettled([client.send(projectId, "只执行一次", { messageId }), client.send(projectId, "只执行一次", { messageId })]);
+  const accepted = receipts.find((result) => result.status === "fulfilled") as PromiseFulfilledResult<{ sessionId: string }>;
+  const { sessionId } = accepted.value;
+  await client.call("session.open", { projectId, sessionId });
+  await idle(sessionId);
+  assert.equal(userTurns(), before + 1);
+  // 适配器在回执送达前被杀：界面拿不到结果，重连后只核对、不重发。
+  const lostId = "0b8f3a52-5a3e-4f38-9d9e-000000000002";
+  const lost = client.send(projectId, "回执会丢", { messageId: lostId, sessionId }).then(() => "received", () => "lost");
+  await client.until(() => client.timeline(sessionId).some((item: any) => item.user?.messageId === lostId), "Host 已接受");
+  client.child.kill("SIGKILL");
+  await lost;
+  await client.exited;
+  await reconnect(sessionId);
+  const verified = await client.call("send.verify", { projectId, sessionId, messageId: lostId });
+  assert.equal((verified as { state: string }).state, "accepted");
+  const missing = await client.call("send.verify", { projectId, sessionId, messageId: "0b8f3a52-5a3e-4f38-9d9e-00000000dead" });
+  assert.notEqual((missing as { state: string }).state, "accepted");
+  await idle(sessionId);
+  assert.equal(client.timeline(sessionId).filter((item: any) => item.user?.messageId === lostId && item.kind === "user").length, 1);
+  assert.equal(userTurns(), before + 2);
+});
+
+test("审批：适配器被杀后仍能批准，文件只写一次；拒绝没有写入", { timeout: 90_000 }, async () => {
+  const { permissionMode } = await desktop("setPermissionMode", projectId, "ask") as { permissionMode: string };
+  assert.equal(permissionMode, "ask");
+  const sessionId = await start("[[write approved.txt 批准后写入]]");
+  const pending = await client.until(() => approval(sessionId), "等待审批");
+  assert.equal(existsSync(path.join(sandbox.project, "approved.txt")), false);
+  client.child.kill("SIGKILL");
+  await client.exited;
+  await reconnect(sessionId);
+  const restored = await client.until(() => approval(sessionId), "重连后恢复审批");
+  assert.equal(restored.requestId, pending.requestId);
+  const decision = { projectId, sessionId, requestId: pending.requestId, decision: "once" };
+  const results = await Promise.allSettled([client.call("permission.resolve", decision), client.call("permission.resolve", decision)]);
+  assert.equal(results.filter((result) => result.status === "fulfilled").length, 1, "重复批准只有一次生效");
+  await idle(sessionId);
+  assert.equal(readFileSync(path.join(sandbox.project, "approved.txt"), "utf8"), "批准后写入");
+  writeFileSync(path.join(sandbox.project, "approved.txt"), "用户改过");
+  await assert.rejects(client.call("permission.resolve", decision));
+  assert.equal(readFileSync(path.join(sandbox.project, "approved.txt"), "utf8"), "用户改过");
+
+  const denied = await start("[[write denied.txt 不该出现]]");
+  const request = await client.until(() => approval(denied), "等待审批");
+  await client.call("permission.resolve", { projectId, sessionId: denied, requestId: request.requestId, decision: "deny", message: "先别写" });
+  await idle(denied);
+  assert.equal(existsSync(path.join(sandbox.project, "denied.txt")), false);
+});
+
+test("提问：重连后恢复，过期的 runId 被拒绝，回答只提交一次", { timeout: 90_000 }, async () => {
+  await desktop("setPermissionMode", projectId, "full-access");
+  const sessionId = await start("[[ask]]");
+  const waiting = (): any => { const item = row(sessionId, "question"); return item?.question.state === "pending" && item.question.runId && item.question; };
+  const question = await client.until(waiting, "等待回答");
+  client.child.kill("SIGKILL");
+  await client.exited;
+  await reconnect(sessionId);
+  const restored = await client.until(waiting, "重连后恢复提问");
+  assert.deepEqual([restored.runId, restored.toolCallId], [question.runId, question.toolCallId]);
+  const answer = { projectId, sessionId, runId: question.runId, toolCallId: question.toolCallId, response: { status: "answered", answers: [{ id: "lang", selected: ["Go"] }, { id: "extra", selected: [], text: "保持简单" }] } };
+  await assert.rejects(client.call("question.answer", { ...answer, runId: "stale-run" }));
+  await client.call("question.answer", answer);
+  await idle(sessionId);
+  await assert.rejects(client.call("question.answer", answer));
+  assert.equal(row(sessionId, "question").question.state, "answered");
+});
+
+test("流式输出堵塞时仍能停止；旧 runId 不影响当前回合", { timeout: 90_000 }, async () => {
+  const sessionId = await start("[[long 3000]]");
+  const { runId } = await client.until(() => { const state = client.sessions.get(sessionId); return state?.busy && state.runId && state; }, "运行中");
+  await client.until(() => (row(sessionId, "assistant")?.text.length ?? 0) > 500, "已有流式内容");
+  client.child.stdout.pause();
+  await new Promise((resolve) => setTimeout(resolve, 1_500));
+  const stopped = client.call("run.stop", { projectId, sessionId, runId });
+  client.child.stdout.resume();
+  await stopped;
+  await client.until(() => client.sessions.get(sessionId)?.busy === false, "已停止");
+  await assert.rejects(client.call("run.stop", { projectId, sessionId, runId: "stale-run" }));
+  await assert.rejects(client.call("send", { projectId, sessionId, text: "过期插话", messageId: "stale-steer", delivery: "steer", expectedRunId: runId }));
+});
+
+test("超过 64 KiB 的正文完整到达；被截断的命令输出有标记", { timeout: 90_000 }, async () => {
+  writeFileSync(path.join(sandbox.project, "big.txt"), "一行较长的内容，用来检查大结果。\n".repeat(4_000));
+  const sessionId = await start("[[bash cat big.txt]]");
+  await idle(sessionId);
+  const [item] = calls(sessionId);
+  const detail: any = await client.call("item.detail", { projectId, sessionId, itemId: item.id });
+  // 界面只拿到输出末尾并标明截断，不能把它当成全文。
+  const command = detail.blocks.find((block: any) => block.kind === "command");
+  assert.equal(command.truncated, true);
+  assert.ok(command.output.startsWith("…\n") && command.output.length < 20_000);
+  const long = await start("[[long 2000]]");
+  await idle(long);
+  const text = row(long, "assistant").text;
+  assert.ok(Buffer.byteLength(text) > 64 * 1024);
+  assert.ok(text.endsWith("第 2000 行：混排 English 与 `code`，用于检查滚动和锚点。"));
+  await client.call("session.resync", { projectId, sessionId: long });
+  await client.until(() => client.events.at(-1)?.reset, "完整快照");
+  assert.equal(row(long, "assistant").text, text);
+});
+
+test("一轮里的思考、工具和改动按阶段分组，详情、着色和复制文本按需取", { timeout: 90_000 }, async () => {
+  const sessionId = await start("[[tour]]");
+  await idle(sessionId);
+  // Host 的空闲状态可能先于已持久化的工具和改动帧到达。
+  await client.until(() => row(sessionId, "actions")?.actions.messageId && row(sessionId, "activity") && row(sessionId, "files"), "完整的工具回合");
+  const activity = row(sessionId, "activity").activity;
+  assert.deepEqual(activity.phases.map((phase: any) => phase.kind), ["thinking", "exploring", "thinking", "making", "running", "thinking"]);
+  assert.deepEqual([activity.running, activity.toolCount], [false, 4]);
+  const [thinking, exploring, , making, running] = activity.phases;
+  assert.equal(thinking.summary, "先确认 README 里写了什么，再决定怎么改。");
+  assert.equal(thinking.expandable, true);
+  assert.equal(exploring.tools.length, 2);
+  assert.deepEqual([making.verb, making.rest, making.tools[0].plus], ["已修改", "编辑 1", 3]);
+  assert.equal(running.tools[0].object, "检查文档");
+  const detail = async (itemId: string): Promise<any[]> => (await client.call("item.detail", { projectId, sessionId, itemId }) as any).blocks;
+  assert.match((await detail(thinking.id))[0].text, /- 找到要改的标题/u);
+  const command = (await detail(running.tools[0].id)).find((block) => block.kind === "command");
+  assert.deepEqual([command.status, command.exitCode, command.output, command.error], ["failed", 3, "正在检查\n缺少文件\n", undefined]);
+  const diff = (await detail(making.tools[0].id)).find((block) => block.kind === "diff");
+  assert.equal(diff.marks.length, diff.text.split("\n").length);
+  assert.deepEqual([diff.additions, diff.deletions], [3, 1]);
+  const { actions } = row(sessionId, "actions");
+  assert.deepEqual(actions.tools, ["Read", "Grep", "Edit", "Bash"]);
+  assert.ok(actions.hasContent && actions.usage.length > 0 && actions.duration.startsWith("Worked for "));
+  assert.equal(row(sessionId, "files").files[0].description, "更新文件 · README.md");
+  const { turn } = row(sessionId, "actions");
+  const text = await client.call("turn.text", { projectId, sessionId, turn, side: "assistant", format: "plain" }) as { text: string };
+  assert.equal(text.text, "README 已更新，检查命令以退出码 3 结束：缺少文件。");
+  // 工具和技能的筛选请求也算在内，排在正式步骤前面。
+  const trace = await client.call("turn.trace", { projectId, sessionId, turn }) as any;
+  assert.deepEqual(trace.steps.slice(-5).map((step: any) => step.calls[0] ?? step.preview), ["读取文件", "搜索文件内容", "编辑文件", "执行命令", "README 已更新，检查命令以退出码 3 结束：缺少文件。"]);
+  const code = "const 名称 = \"值\"; // 说明\n";
+  const colored = await client.call("highlight", { code, language: "ts" }) as { language: string; styles: string[][]; runs: number[] };
+  assert.equal(colored.language, "typescript");
+  assert.equal(colored.runs.filter((_, index) => index % 2 === 0).reduce((sum, count) => sum + count, 0), Array.from(code).length);
+  assert.ok(colored.styles.length > 2);
+});
+
+test("重新生成和编辑立即改写画面，完成后由真实回合取代；回应随会话状态更新", { timeout: 90_000 }, async () => {
+  const sessionId = await start("原来的问题");
+  await idle(sessionId);
+  const answered = await client.until(() => { const actions = row(sessionId, "actions")?.actions; return actions?.messageId && actions; }, "回复已落盘") as any;
+  assert.equal(answered.retry, answered.messageId);
+  await client.call("message.react", { projectId, sessionId, messageId: answered.messageId, emoji: "👍", remove: false });
+  await client.until(() => client.sessions.get(sessionId)?.reactions?.[answered.messageId]?.[0]?.emoji === "👍", "回应已记录");
+  const seen = client.events.length;
+  await client.call("run.retry", { projectId, sessionId, messageId: answered.retry, requestKey: "retry-1" });
+  await client.until(() => { const actions = row(sessionId, "actions")?.actions; return actions?.messageId && actions.messageId !== answered.messageId && actions; }, "新回复");
+  await idle(sessionId);
+  const first = client.events.slice(seen).find((event: any) => event.type === "timeline" && event.order);
+  assert.ok(first.order.some((key: string) => key.endsWith("/status")) && !first.order.some((key: string) => key.endsWith("/actions")), "旧回复先撤下");
+  assert.deepEqual(row(sessionId, "actions").actions.version, { index: 1, count: 2 });
+  const latest = row(sessionId, "actions").actions.messageId;
+  assert.ok(latest);
+  const turns = userTurns();
+  await client.call("message.version", { projectId, sessionId, messageId: latest, direction: "prev" });
+  await client.until(() => row(sessionId, "actions")?.actions.messageId === answered.messageId, "切回第一版");
+  assert.deepEqual(row(sessionId, "actions").actions.version, { index: 0, count: 2 });
+  await client.call("message.version", { projectId, sessionId, messageId: answered.messageId, direction: "next" });
+  await client.until(() => row(sessionId, "actions")?.actions.messageId === latest, "恢复新版");
+  assert.equal(userTurns(), turns, "浏览历史版本不应调用模型");
+  const { user } = row(sessionId, "user");
+  assert.ok(user.messageId);
+  const edited = client.events.length;
+  await client.call("run.edit", { projectId, sessionId, messageId: user.messageId, text: "改过的问题", attachments: [], requestKey: "edit-1" });
+  await client.until(() => {
+    const replacement = row(sessionId, "user")?.user;
+    return replacement?.messageId && replacement.messageId !== user.messageId && replacement.text === "改过的问题";
+  }, "新消息");
+  await idle(sessionId);
+  await client.until(() => client.sessions.get(sessionId)?.rewriting === undefined, "改写结束");
+  const orders = client.events.slice(edited).filter((event: any) => event.type === "timeline" && event.order).map((event: any) => event.order);
+  assert.ok(orders.every((order: string[]) => order.filter((key) => key.endsWith("/user")).length === 1), "改写期间不会同时出现新旧两条");
+  assert.equal(row(sessionId, "user").user.text, "改过的问题");
+  assert.equal(client.timeline(sessionId).filter((item: any) => item.kind === "user").length, 1);
+});
+
+test("复制为分支保留父会话和历史，继续聊天不改变原记录", { timeout: 60_000 }, async () => {
+  const parent = await start("分支原文");
+  await idle(parent);
+  const workspace = await desktop("duplicateSession", projectId, parent);
+  const child = workspace.selectedSessionId;
+  assert.ok(child && child !== parent);
+  await client.call("session.open", { projectId, sessionId: child });
+  await client.until(() => row(child, "user")?.user.text === "分支原文", "分支继承历史");
+  await client.send(projectId, "分支追加", { sessionId: child });
+  await client.until(() => row(child, "user")?.user.text === "分支追加", "分支收到新消息");
+  await idle(child);
+  await client.call("session.open", { projectId, sessionId: parent });
+  assert.equal(row(parent, "user").user.text, "分支原文");
+});
+
+test("会话包从原生保存对话框导出，重新导入后可打开独立历史", { timeout: 60_000 }, async () => {
+  const source = await start("导出再导入");
+  await idle(source);
+  const file = path.join(sandbox.root, "roundtrip.biny.json");
+  const save = desktop("exportSession", projectId, source, "biny");
+  const dialog = async (action: string, result: unknown) => {
+    const request: any = await client.until(() => client.events.find((event: any) => event.type === "window" && event.action === action), action);
+    await client.call("window.reply", { id: request.id, result });
+  };
+  await dialog("dialog.save", { canceled: false, filePath: file });
+  await save;
+  assert.ok(existsSync(file));
+  const load = desktop("importSession", projectId);
+  await dialog("dialog.open", { canceled: false, filePaths: [file] });
+  const { selectedSessionId } = await load;
+  assert.ok(selectedSessionId && selectedSessionId !== source);
+  await client.call("session.open", { projectId, sessionId: selectedSessionId });
+  await client.until(() => row(selectedSessionId, "user")?.user.text === "导出再导入", "导入的历史");
+});
+
+test("子代理卡片按修订读取，没有变化时不重发", { timeout: 90_000 }, async () => {
+  assert.equal((await client.enableSubagents(projectId)).status, "committed");
+  const sessionId = await start("[[task]]");
+  const { task } = await client.until(() => row(sessionId, "task"), "子代理卡片") as any;
+  assert.deepEqual([task.title, task.name], ["检查文档结构", "文档助手"]);
+  await idle(sessionId);
+  const query = { projectId, sessionId, taskRunId: row(sessionId, "task").task.taskRunId, name: "文档助手" };
+  const read = await client.call("task.read", query) as any;
+  assert.equal(read.view.statusLabel, "已完成");
+  assert.ok(read.view.rows.some((item: any) => item.kind === "assistant" && item.text));
+  assert.deepEqual(await client.call("task.read", { ...query, revision: read.revision }), { revision: read.revision });
+});
+
+test("坏帧使适配器退出而不是错位继续；界面关闭管道后不残留", { timeout: 60_000 }, async () => {
+  const broken = launch();
+  await broken.call("hello", { protocol: 2 });
+  await assert.rejects(broken.call("hello", { protocol: 999 }));
+  await assert.rejects(broken.call("没有这个操作"));
+  broken.child.stdin.write(Buffer.from([0xff, 0xff, 0xff, 0xff, 0x7b]));
+  await broken.exited;
+  assert.equal(broken.child.signalCode, null);
+  client.child.stdin.end();
+  await client.exited;
+  assert.deepEqual([client.child.exitCode, client.child.signalCode], [0, null]);
+  await reconnect();
+});

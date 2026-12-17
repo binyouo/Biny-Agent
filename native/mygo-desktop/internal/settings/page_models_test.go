@@ -1,0 +1,301 @@
+package settings
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+)
+
+// models 取最近一次保存里的模型配置。
+func (r *rig) models() doc {
+	r.t.Helper()
+	return fields(fields(r.last("saveSettings")[1]), "models")
+}
+
+func TestModelsPage(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.open("模型")
+	r.want("DeepSeek", "缺少密钥", "127.0.0.1", "服务地址", "API 格式", "2 个 · 已选择 2 个", "DeepSeek V4 Flash")
+	r.shot("models-default")
+	r.enter("搜索服务商", "openr")
+	r.want("OpenRouter")
+	r.wantNo("Moonshot")
+	r.enter("搜索服务商", "没有这家")
+	r.want("没有匹配的服务商")
+	r.enter("搜索服务商", "")
+	r.enter("搜索模型", "pro")
+	r.want("1 个结果", "取消全选搜索结果")
+	r.enter("搜索模型", "没有")
+	r.want("没有匹配的模型")
+}
+
+func TestModelToggle(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.open("模型")
+	r.click("停用 DeepSeek V4 Flash")
+	models := r.models()
+	if at(models, "modelProfiles", "deepseek", "deepseek-v4-flash", "showInPicker") != false || len(list(models, "upserts")) != 0 {
+		t.Errorf("停用模型只应隐藏：%v", models)
+	}
+	r.click("停用整个服务商")
+	if patch := list(r.models(), "customProviders")[0]; str(patch, "alias") != "deepseek" || at(patch, "enabled") != false {
+		t.Errorf("没有停用服务商：%v", patch)
+	}
+	r.backend.set("saveSettings", errors.New("磁盘已满"))
+	r.click("停用整个服务商")
+	r.want("服务商状态未保存，请重试")
+}
+
+func TestProviderKey(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.backend.set("stageSettingsCredential", doc{"handle": "h1"})
+	r.backend.set("fetchModelCatalog", doc{"source": "live", "models": []any{doc{"id": "deepseek-v5", "displayName": "DeepSeek V5", "reasoningEfforts": []any{}, "capabilities": doc{"vision": true}}}})
+	r.open("模型")
+	r.enter("API Key", "test-key-1")
+	if !r.c.draft.pendingEdits.Peek() {
+		t.Error("输入后应标记为未写入")
+	}
+	if len(r.backend.named("stageSettingsCredential")) != 0 {
+		t.Error("停止输入前不应写入")
+	}
+	r.press(ui.KeyEnter)
+	if args := r.last("stageSettingsCredential"); args[0] != "test-key-1" || str(args[1], "providerAlias") != "deepseek" || str(args[1], "purpose") != "model" {
+		t.Errorf("暂存参数不对：%v", args[1:])
+	}
+	if patch := list(r.models(), "customProviders")[0]; str(patch, "apiKeyHandle") != "h1" || has(patch, "apiKey") {
+		t.Errorf("配置里只能出现凭据句柄：%v", patch)
+	}
+	if got := r.last("releaseSettingsCredentials")[0]; !same(got, []any{"h1"}) {
+		t.Errorf("没有释放暂存凭据：%v", got)
+	}
+	r.want("密钥已保存", "DeepSeek V5", "3 个 · 已选择 2 个")
+	r.click("搜索模型")
+	if r.c.draft.pendingEdits.Peek() {
+		t.Error("写入后不应再有未保存内容")
+	}
+	for _, info := range r.AccessAll() {
+		if strings.Contains(info.Value, "test-key-1") {
+			t.Error("密钥写入后仍留在界面上")
+		}
+	}
+	// 启用新获取的模型会写入完整配置。
+	r.click("启用 DeepSeek V5")
+	upsert := list(r.models(), "upserts")[0]
+	if str(upsert, "alias") != "deepseek-v5" || str(upsert, "model") != "deepseek-v5" || at(upsert, "supportsVision") != true {
+		t.Errorf("启用模型的配置不对：%v", upsert)
+	}
+}
+
+func TestProviderAddress(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.open("模型")
+	r.enter("服务地址", "https://example.com")
+	r.want("部分服务商要求地址以版本路径结尾")
+	// 切换服务商前先写完正在编辑的地址。
+	r.click("127.0.0.1")
+	if patch := list(r.models(), "customProviders")[0]; str(patch, "baseUrl") != "https://example.com" {
+		t.Errorf("没有写入地址：%v", patch)
+	}
+	r.enter("服务地址", "")
+	r.press(ui.KeyEnter)
+	r.want("请填写完整的服务地址。")
+	r.click("DeepSeek")
+	r.want("请填写完整的服务地址。")
+	if r.c.tab.Peek() != "模型" {
+		t.Error("不应离开")
+	}
+}
+
+func TestProviderFormatAndTest(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.open("模型")
+	r.click("127.0.0.1")
+	r.pick("API 格式", "OpenAI Responses")
+	if got := at(r.models(), "providerApiFormats", "mock"); got != "responses" {
+		t.Errorf("没有写入接口格式：%v", r.models())
+	}
+	r.backend.hold["testModelConfiguration"] = true
+	r.click("测试连接")
+	if input := r.last("testModelConfiguration")[1]; str(input, "alias") != "mock/mock-model" || str(input, "providerAlias") != "mock" || has(input, "apiKey") {
+		t.Errorf("测试参数不对：%v", input)
+	}
+	r.reply("testModelConfiguration", doc{"ok": true, "latencyMs": 321}, nil)
+	r.want("连接成功（321 ms）")
+	r.shot("models-tested")
+	r.click("测试连接")
+	r.reply("testModelConfiguration", doc{"ok": false, "message": "401 Bearer abc.def 无效"}, nil)
+	r.want("连接测试失败：401 Bearer [已隐藏] 无效")
+	r.wantNo("abc.def")
+	r.click("DeepSeek")
+	r.click("测试连接")
+	r.Advance(300 * time.Millisecond)
+	r.want("选择要测试的模型")
+	r.enter("搜索要测试的模型", "pro")
+	r.shot("models-test-menu")
+	r.click("DeepSeek V4 Pro")
+	if input := r.last("testModelConfiguration")[1]; str(input, "model") != "deepseek-v4-pro" {
+		t.Errorf("没有测试选中的模型：%v", input)
+	}
+	// 切换后迟到的结果不显示在别的服务商上。
+	r.click("127.0.0.1")
+	r.reply("testModelConfiguration", doc{"ok": true}, nil)
+	r.wantNo("连接成功")
+}
+
+func TestProviderLifecycle(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.backend.set("stageSettingsCredential", doc{"handle": "h2"})
+	r.open("模型")
+	r.click("添加自定义服务商")
+	r.want("OpenAI 兼容中转站、代理或自部署网关")
+	r.shot("models-add")
+	r.enter("服务地址", "example.com")
+	r.want("地址需要以 http:// 或 https:// 开头。")
+	r.enter("名称", "我的 Gateway")
+	r.enter("服务地址", "https://gateway.example.com/v1")
+	r.enter("API Key（可选）", "test-key-2")
+	r.click("图标")
+	r.Advance(300 * time.Millisecond)
+	r.enter("搜索图标", "qwen")
+	r.shot("models-icon-picker")
+	r.clickIn("选择图标", "Qwen (千问)")
+	r.backend.set("saveSettings", errors.New("sk-abcdef 无效"))
+	r.click("添加")
+	r.want("[已隐藏] 无效")
+	r.backend.set("saveSettings", func(args []any) any {
+		models := fields(args[1], "models")
+		for _, item := range list(models, "customProviders") {
+			connection := put(put(fields(item), str(item, "alias"), "providerAlias"), "openai-compatible", "providerType")
+			r.snapshot = put(r.snapshot, append(append([]any{}, list(r.snapshot, "models", "connections")...), put(put(connection, true, "hasCredential"), true, "enabled")), "models", "connections")
+		}
+		return r.save(doc{})
+	})
+	r.click("添加")
+	patch := list(r.models(), "customProviders")[0]
+	if str(patch, "alias") != "gateway" || str(patch, "displayName") != "我的 Gateway" || str(patch, "icon") != "Qwen" || str(patch, "apiKeyHandle") != "h2" || str(patch, "apiBackend") != "chat_completions" {
+		t.Errorf("自定义服务商的配置不对：%v", patch)
+	}
+	r.want("已添加自定义服务商 我的 Gateway", "尚未选择模型")
+	r.shot("models-custom")
+	// 手动添加模型。
+	r.enter("手动添加模型 ID", "my-model")
+	r.click("添加模型")
+	if upsert := list(r.models(), "upserts")[0]; str(upsert, "alias") != "gateway-my-model" || str(upsert, "providerAlias") != "gateway" || str(upsert, "baseUrl") != "https://gateway.example.com/v1" {
+		t.Errorf("手动模型的配置不对：%v", upsert)
+	}
+	// 删除前先确认，取消不写入。
+	saves := len(r.backend.named("saveSettings"))
+	r.click("删除连接")
+	r.want("确定要删除服务商「我的 Gateway」吗？")
+	r.click("取消")
+	if len(r.backend.named("saveSettings")) != saves {
+		t.Error("取消后不应写入")
+	}
+	r.click("删除连接")
+	r.click("删除")
+	if got := list(r.models(), "removeProviderAliases"); !same(got, []any{"gateway"}) {
+		t.Errorf("没有删除连接：%v", r.models())
+	}
+}
+
+func TestProviderEnable(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.open("模型")
+	r.click("Moonshot")
+	r.want("启用 Moonshot", "获取密钥")
+	r.shot("models-enable")
+	r.click("获取密钥")
+	if len(r.opened) != 1 || !strings.HasPrefix(r.opened[0], "https://") {
+		t.Errorf("没有打开获取密钥的页面：%v", r.opened)
+	}
+	r.click("启用服务商")
+	if upsert := list(r.models(), "upserts")[0]; str(upsert, "providerType") != "kimi" || at(upsert, "makeDefault") != false || at(upsert, "requiresApiKey") != true {
+		t.Errorf("启用的配置不对：%v", upsert)
+	}
+}
+
+func TestModelOptions(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.open("模型")
+	r.click("DeepSeek V4 Flash 模型选项")
+	r.want("模型能力", "文本容量", "自动：1,000,000", "请求格式")
+	r.shot("models-options")
+	r.enter("上下文容量", "200000")
+	r.enter("自定义请求头（JSON）", "不是 JSON")
+	r.click("工具调用")
+	save := func() { r.clickIn("模型设置", "保存") }
+	save()
+	r.want("自定义请求头格式有误")
+	r.enter("自定义请求头（JSON）", `{"X-Test": 1}`)
+	save()
+	upsert := list(r.models(), "upserts")[0]
+	if num(upsert, "modelProfile", "contextWindow") != 200000 || at(upsert, "modelProfile", "capabilities", "tools") != false || at(upsert, "supportsTools") != false || str(upsert, "headers", "X-Test") != "1" {
+		t.Errorf("模型选项不对：%v", upsert)
+	}
+	if has(upsert, "apiBackend") {
+		t.Error("跟随连接时不应写入接口格式")
+	}
+	r.wantNo("文本容量")
+}
+
+func TestModelLogin(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.backend.set("startModelLogin", doc{"method": "paste-code", "authRequestId": "a1", "stateHint": "abcd"})
+	r.open("模型")
+	r.click("Claude Code")
+	r.want("Claude 订阅 (Pro / Max)", "未登录")
+	r.shot("models-login")
+	r.click("登录 Claude Code")
+	r.want("等待登录...", "提示：你的 state 以 abcd 开头。")
+	r.shot("models-login-code")
+	r.backend.set("completeModelLoginForSettings", errors.New("授权码格式不正确"))
+	r.enter("授权码", "x")
+	r.click("提交授权码")
+	r.want("授权码格式不正确", "等待登录...")
+	r.backend.set("completeModelLoginForSettings", doc{"handle": "oauth1", "models": []any{doc{"id": "claude-x", "displayName": "Claude X", "supportsThinking": true}}})
+	r.enter("授权码", "code#state")
+	r.click("提交授权码")
+	if args := r.last("completeModelLoginForSettings"); args[2] != "a1" || args[3] != "code#state" {
+		t.Errorf("登录参数不对：%v", args)
+	}
+	models := r.models()
+	if !same(list(models, "oauthCredentialHandles"), []any{"oauth1"}) || str(list(models, "upserts")[0], "model") != "claude-x" {
+		t.Errorf("登录后的配置不对：%v", models)
+	}
+	// 离开页面时取消等待中的授权。
+	r.backend.set("startModelLogin", doc{"method": "paste-code", "authRequestId": "a2", "stateHint": "efgh"})
+	r.click("OpenAI Codex")
+	r.click("登录 OpenAI Codex")
+	r.click("通用")
+	if args := r.last("cancelModelLogin"); args[2] != "a2" {
+		t.Errorf("没有取消授权：%v", args)
+	}
+}
+
+func TestACPProvider(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.open("模型")
+	r.click("Claude Code（ACP）")
+	r.want("首次使用：安装与登录", "启动配置")
+	r.shot("models-acp")
+	r.click("复制安装命令")
+	if !strings.HasPrefix(r.Clipboard(), "npm install") {
+		t.Errorf("没有复制命令：%q", r.Clipboard())
+	}
+	r.enter("参数（JSON 数组）", "--stdio")
+	r.click("测试连接")
+	r.want("启动参数格式有误")
+	r.enter("参数（JSON 数组）", `["--stdio"]`)
+	r.backend.set("testModelConfiguration", doc{"ok": true, "acp": doc{"models": []any{doc{"id": "opus", "name": "Opus"}}, "modes": []any{}}})
+	r.click("测试连接")
+	r.want("连接测试成功")
+	r.pick("模型", "Opus")
+	r.click("连接并保存")
+	upsert := list(r.models(), "upserts")[0]
+	if str(upsert, "providerType") != "acp" || str(upsert, "model") != "opus" || !same(at(upsert, "acp", "args"), []any{"--stdio"}) || has(upsert, "acp", "modeId") {
+		t.Errorf("外部 Agent 的配置不对：%v", upsert)
+	}
+}

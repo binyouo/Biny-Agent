@@ -1,0 +1,99 @@
+// Package host 决定适配器用哪些文件启动，以及数据放在哪里。
+package host
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// KeychainService 是 Beta 专用的钥匙串服务名，与正式版的 com.biny.agent 完全分开。
+const KeychainService = "com.biny.mygo-beta"
+
+// Layout 是启动所需的绝对路径。
+type Layout struct {
+	Shared                                  bool
+	DataDir, AgentDir, LogFile, Node, Entry string
+}
+
+// Resolve 选择桌面档案与运行时。隔离模式使用包内 Node，共享模式使用随包的辅助程序。
+func Resolve(getenv func(string) string, executable, home string) (Layout, error) {
+	dataDir := getenv("BINY_MYGO_DATA_DIR")
+	if dataDir == "" {
+		dataDir = filepath.Join(home, "Library", "Application Support", "Biny MyGo Beta")
+	}
+	runtime := getenv("BINY_MYGO_RUNTIME")
+	if runtime == "" {
+		runtime = filepath.Join(filepath.Dir(executable), "..", "Resources", "runtime")
+	}
+	node := getenv("BINY_MYGO_NODE")
+	if node == "" {
+		node = filepath.Join(runtime, "bin", "node")
+	}
+	layout := Layout{
+		DataDir: filepath.Clean(dataDir), AgentDir: filepath.Join(dataDir, "agent"), LogFile: filepath.Join(dataDir, "logs", "adapter.log"),
+		Node: filepath.Clean(node), Entry: filepath.Join(runtime, "dist", "desktop", "bridge", "main.js"),
+	}
+	// 显式测试目录始终默认隔离。正式包在已有桌面档案时复用原来的主进程锁。
+	mode := getenv("BINY_MYGO_MODE")
+	_, profileErr := os.Stat(filepath.Join(home, "Library", "Application Support", "Biny", "workspaces", "default", "desktop-state.json"))
+	if mode == "shared" || mode == "" && getenv("BINY_MYGO_DATA_DIR") == "" && profileErr == nil {
+		layout.Shared = true
+		layout.AgentDir = filepath.Join(home, ".biny", "agent")
+		layout.Entry = filepath.Join(runtime, "shared")
+		if _, err := os.Stat(filepath.Join(layout.Entry, "main.mjs")); err != nil {
+			return layout, fmt.Errorf("缺少共享模式入口：%w", err)
+		}
+		layout.Node = filepath.Join(filepath.Dir(runtime), "electron", "Electron.app", "Contents", "MacOS", "Electron")
+	}
+	for _, path := range []string{layout.DataDir, layout.Node, layout.Entry} {
+		if !filepath.IsAbs(path) {
+			return layout, fmt.Errorf("需要绝对路径：%s", path)
+		}
+	}
+	for _, path := range []string{layout.Node, layout.Entry} {
+		if _, err := os.Stat(path); err != nil {
+			return layout, fmt.Errorf("应用内缺少运行文件：%s", path)
+		}
+	}
+	return layout, nil
+}
+
+// Environment 生成子进程环境。丢弃所有 BINY_*、Electron 和 Node 注入项，根据当前模式写入共享标记或隔离设置。
+func (l Layout) Environment(current []string) []string {
+	env := slices.DeleteFunc(slices.Clone(current), func(entry string) bool {
+		name, _, _ := strings.Cut(entry, "=")
+		return strings.HasPrefix(name, "BINY_") || strings.HasPrefix(name, "ELECTRON_") || strings.HasPrefix(name, "NODE_") || strings.HasPrefix(name, "npm_") ||
+			strings.HasPrefix(name, "MYGO_") || name == "PATH"
+	})
+	path := ""
+	for _, entry := range current {
+		if value, ok := strings.CutPrefix(entry, "PATH="); ok {
+			path = value
+		}
+	}
+	if l.Shared {
+		return append(env, "PATH="+searchPath(path), "BINY_MYGO_SHARED=1")
+	}
+	service := KeychainService
+	for _, entry := range current {
+		// 测试用独立的服务名，正式包内不设置这个变量。
+		if value, ok := strings.CutPrefix(entry, "BINY_MYGO_KEYCHAIN_SERVICE="); ok && value != "" {
+			service = value
+		}
+	}
+	return append(env, "PATH="+searchPath(path), "BINY_AGENT_DIR="+l.AgentDir, "BINY_KEYCHAIN_SERVICE="+service)
+}
+
+// searchPath 补上 Finder 启动时缺少的常用工具目录，终端里已有的顺序保持不变。
+func searchPath(path string) string {
+	parts := strings.Split(path, ":")
+	for _, dir := range []string{"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"} {
+		if !slices.Contains(parts, dir) {
+			parts = append(parts, dir)
+		}
+	}
+	return strings.Trim(strings.Join(parts, ":"), ":")
+}

@@ -5,6 +5,7 @@
 node_modules/
 dist/
 /out/
+/native/mygo-desktop/resources/icon.png
 /release/
 /artifacts/computer-use/
 .agent/

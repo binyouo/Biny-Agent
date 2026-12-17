@@ -5,7 +5,7 @@ import { computerDesktopEndpoint } from "../../../computer/desktopActivity.js";
 import { ApplicationImportService } from "../../../imports/service.js";
 import { createAppshotsService } from "./appshotsService.js";
 import { DesktopApplicationImports } from "./DesktopApplicationImports.js";
-import { app, BrowserWindow, dialog, globalShortcut, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, shell, systemPreferences, Tray } from "electron";
+import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, shell, systemPreferences, Tray } from "electron";
 import path from "node:path";
 import { formatActivityReportResult } from "../../../activity/analyzer.js";
 import { startActivityHttpEndpoint } from "../../../activity/httpEndpoint.js";
@@ -483,6 +483,7 @@ async function startDesktopApplication(): Promise<void> {
   });
 
   registerDesktopIpc({
+    host: { ipc: ipcMain, dialog, shell, nativeTheme, systemPreferences },
     remoteAccess,
     personal,
     personalOverview,

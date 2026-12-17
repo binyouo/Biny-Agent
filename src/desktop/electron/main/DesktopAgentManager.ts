@@ -271,7 +271,8 @@ export class DesktopAgentManager {
     private readonly modelsStore: ModelsStore = new FileModelsStore(),
     private readonly fetcher: typeof globalThis.fetch = globalThis.fetch,
     private readonly browserAutomation?: BrowserAutomationEndpoint,
-    private readonly runtimeHostAppPath?: string
+    private readonly runtimeHostAppPath?: string,
+    private readonly prewarmMode: "start" | "attach" = "start"
   ) {
     this.modelLogin = new DesktopModelLoginService(openExternal ?? (async () => {
       throw new Error("当前环境无法打开浏览器。");
@@ -315,7 +316,8 @@ export class DesktopAgentManager {
 
   private prewarmRuntime(projectId: string, lifetime = this.runtimeLifetime(projectId)): void {
     let warmed: ManagedRuntime | undefined;
-    void this.getRuntime(projectId, true, lifetime).then(async (managed) => {
+    // 共享档案只在预热时连接已有 Host，避免仅恢复历史会话就执行到期的自动任务。
+    void this.getRuntime(projectId, this.prewarmMode === "start", lifetime).then(async (managed) => {
       warmed = managed;
       if (!this.isRuntimeLifetimeCurrent(projectId, lifetime) || !managed
         || this.runtimes.get(projectId) !== managed) return;
@@ -836,7 +838,7 @@ export class DesktopAgentManager {
     recordPerfPhase("desktop.runtimeForPrompt", runtimeForPromptPerfStartedAt, { projectId }, project.path);
     const prompt = input;
     const attachmentsPerfStartedAt = perfNow();
-    const agentAttachments = await loadAgentAttachments(project.path, attachments);
+    const agentAttachments = await loadAgentAttachments(await this.projects.dataRoot(project), attachments);
     recordPerfPhase("desktop.loadAttachments", attachmentsPerfStartedAt, { count: attachments.length }, project.path);
     const requestIds = { messageId };
     if (delivery === "steer" && !runtimeIsBusy(snapshot)) throw new Error("当前任务已结束，补充未发送。");
@@ -978,7 +980,7 @@ export class DesktopAgentManager {
           size: attachment.size ?? 0
         }));
       const prompt = splitAttachmentReferences(input).text;
-      const agentAttachments = await loadAgentAttachments(project.path, retryAttachments);
+      const agentAttachments = await loadAgentAttachments(await this.projects.dataRoot(project), retryAttachments);
       const requestIds = { retryOfMessageId: targetMessageId };
       const accepted = await runtime.submitRunForSession(sessionId, prompt, agentAttachments, requestIds);
       if (!accepted.accepted || accepted.result === undefined) throw errorFromHostOperation(accepted);
@@ -1018,7 +1020,7 @@ export class DesktopAgentManager {
     const targetMessageId = await this.projects.sessionUserMessageIdAtIndex(project, sessionId, userMessageIndex);
     this.runtimeErrors.delete(projectId);
     const prompt = input;
-    const agentAttachments = await loadAgentAttachments(project.path, attachments);
+    const agentAttachments = await loadAgentAttachments(await this.projects.dataRoot(project), attachments);
     const requestIds = {
       retryOfMessageId: targetMessageId,
       replaceUserMessageId: targetMessageId
@@ -2471,13 +2473,13 @@ export class DesktopAgentManager {
 
   async referenceEntries(projectId: string, kind?: LocalReferenceKind): Promise<RuntimeReferenceEntry[]> {
     if (kind === "tool") return runtimeReferenceEntries({}, await this.toolCatalog(projectId));
-    const project = this.projects.requireProject(projectId);
-    const authority = await RuntimeEventAuthority.openReadOnly(project.path);
+    const persistenceRoot = await this.projects.dataRoot(this.projects.requireProject(projectId));
+    const authority = await RuntimeEventAuthority.openReadOnly(persistenceRoot);
     try {
       const [tasks, automations, graphs, tools] = await Promise.all([
-        authority && (!kind || kind === "task") ? DurableTaskRunStore.open(project.path, authority) : undefined,
-        authority && (!kind || kind === "cron") ? AutomationStore.open(project.path, authority) : undefined,
-        authority && (!kind || kind === "plan") ? GoalGraphStore.open(project.path, authority) : undefined,
+        authority && (!kind || kind === "task") ? DurableTaskRunStore.open(persistenceRoot, authority) : undefined,
+        authority && (!kind || kind === "cron") ? AutomationStore.open(persistenceRoot, authority) : undefined,
+        authority && (!kind || kind === "plan") ? GoalGraphStore.open(persistenceRoot, authority) : undefined,
         kind === undefined ? this.toolCatalog(projectId) : undefined
       ]);
       authority?.databaseHandle().exec("BEGIN");
@@ -2945,11 +2947,12 @@ export class DesktopAgentManager {
 
   private async currentPersonalizationState(projectId: string, sessionId?: string): Promise<AgentPersonalizationState> {
     const project = this.projects.requireProject(projectId);
+    const persistenceRoot = await this.projects.dataRoot(project);
     const [current, record] = await Promise.all([
       this.requireVersionedConfig().loadVersioned(project.path),
-      sessionId === undefined ? undefined : readSessionCatalogRecord(project.path, sessionId)
+      sessionId === undefined ? undefined : readSessionCatalogRecord(persistenceRoot, sessionId)
     ]);
-    if (sessionId !== undefined && record === undefined) await resolveSessionFile(project.path, `${sessionId}.jsonl`);
+    if (sessionId !== undefined && record === undefined) await resolveSessionFile(persistenceRoot, `${sessionId}.jsonl`);
     const override = record?.personalization ?? defaultChatPersonalizationOverride;
     const memory = current.config.context.memory;
     return {

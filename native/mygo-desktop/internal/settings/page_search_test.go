@@ -1,0 +1,71 @@
+package settings
+
+import (
+	"github.com/egoist/mygo/ui"
+	"testing"
+	"time"
+)
+
+func TestSearchSettingsSave(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.snapshot["webSearch"] = doc{"provider": "google", "timeoutMs": float64(7500), "maxResults": float64(5), "visibleBrowsing": false}
+	r.open("网络搜索")
+	r.want("7.5 秒（当前）")
+	r.click("小红书")
+	r.pick("搜索等待时间", "15 秒")
+	r.pick("最多返回结果", "8 条")
+	r.click("可视化 Agent 浏览")
+	r.shot("search-preferences")
+	input := r.saved()
+	if !same(input["webSearch"], doc{"provider": "xiaohongshu", "timeoutMs": float64(15000), "maxResults": float64(8), "visibleBrowsing": true}) || len(input) != 3 {
+		t.Fatalf("搜索配置不正确 %v", input)
+	}
+}
+func TestMaskingAudit(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.backend.set("maskingOverview", maskOverview{Records: []maskSummary{
+		{ID: "new", Provider: "mock", Model: "new-model", Time: time.Now(), Count: 2, Kinds: map[string]int{"EMAIL": 2}},
+		{ID: "old", Provider: "archive", Model: "old-model", Time: time.Now().AddDate(0, 0, -10), Count: 1, Kinds: map[string]int{"TOKEN": 1}},
+	}})
+	r.backend.set("maskingDetail", doc{"preview": []any{doc{"role": "user", "path": "messages.0", "original": "PRIVATE-EXAMPLE", "masked": "[EMAIL_1]"}}})
+	r.open("隐私脱敏")
+	r.want("new-model")
+	r.wantNo("old-model")
+	r.click("30 天")
+	r.want("old-model")
+	r.pick("类型", "EMAIL")
+	r.wantNo("old-model")
+	r.shot("privacy-records")
+	r.click("查看记录 new")
+	r.want("[EMAIL_1]")
+	r.wantNo("PRIVATE-EXAMPLE")
+	r.click("显示原文")
+	r.want("PRIVATE-EXAMPLE")
+	r.press(ui.KeyEscape)
+	r.wantNo("PRIVATE-EXAMPLE")
+	r.click("启用隐私脱敏")
+	if !yes(r.saved(), "redaction", "enabled") {
+		t.Fatal("未保存脱敏设置")
+	}
+	r.click("清除记录")
+	r.clickIn("清除全部审计记录？", "取消")
+	if len(r.backend.named("maskingClear")) != 0 {
+		t.Fatal("取消后不应清除记录")
+	}
+	r.click("清除记录")
+	r.clickIn("清除全部审计记录？", "清除")
+	r.want("暂无请求记录")
+	if got := r.last("maskingClear"); len(got) != 1 || got[0] != "p1" {
+		t.Fatalf("清除范围不正确 %v", got)
+	}
+}
+func TestAboutPage(t *testing.T) {
+	r := newRig(t, 800, 600)
+	r.open("关于")
+	r.click("版本 v0.1.3，点击复制")
+	r.want("已复制")
+	r.click("GitHub")
+	if len(r.opened) != 1 || r.opened[0] != "https://github.com/binyouo/Biny-Agent" {
+		t.Fatalf("打开链接 %v", r.opened)
+	}
+}

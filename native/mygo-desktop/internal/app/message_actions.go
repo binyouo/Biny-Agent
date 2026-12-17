@@ -1,0 +1,116 @@
+package app
+
+import (
+	"fmt"
+	"strings"
+
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
+	st "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+func (v *timelineView) react(id, emoji string, remove bool) {
+	if id == "" {
+		return
+	}
+	in := v.s.target()
+	in["messageId"], in["emoji"], in["remove"] = id, emoji, remove
+	v.s.run("message.react", in)
+}
+
+func (v *timelineView) reactionStrip(row *Row) {
+	ui.Dynamic(func() {
+		id := row.data.Get().MessageID
+		reactions := v.s.state.Get().Reactions[id]
+		if len(reactions) == 0 {
+			return
+		}
+		ui.Row().Style(st.Wrap(true), st.Gap(5)).Children(func() {
+			for _, reaction := range reactions {
+				kit.Button(reaction.Emoji, func() { v.react(id, reaction.Emoji, true) }).Label("移除回应 " + reaction.Emoji).Tooltip("移除回应")
+			}
+		})
+	})
+}
+
+func (v *timelineView) reactionMenu(row *Row) {
+	kit.DropMenu(kit.IconButton("smile", 24, 14, "添加回应", nil), ui.NewSignal(false), kit.MenuOption{Label: "表情回应", Width: 158}, func(m *kit.Menu) {
+		id := row.data.Peek().MessageID
+		for _, choice := range []string{"👍 同意", "❤️ 喜欢", "🎉 庆祝", "🤔 思考", "👀 关注", "😂 好笑", "🔥 厉害"} {
+			emoji, _, _ := strings.Cut(choice, " ")
+			found := false
+			for _, r := range v.s.state.Peek().Reactions[id] {
+				if r.Emoji == emoji {
+					found = true
+					break
+				}
+			}
+			m.Choice(choice, found, func() { v.react(id, emoji, found) })
+		}
+	})
+}
+
+func (v *timelineView) replyMenu(row *Row) {
+	s := v.s
+	ui.Show(func() bool {
+		return row.data.Get().MessageID != ""
+	}, func() { v.reactionMenu(row) })
+	kit.DropMenu(kit.IconButton("more", 26, 15, "回复操作", nil), ui.NewSignal(false), kit.MenuOption{Label: "回复菜单", Width: 200}, func(m *kit.Menu) {
+		data := row.data.Peek()
+		context := ui.Current()
+		m.Item("copy", "复制纯文本", func() {
+			in := s.target()
+			in["turn"], in["side"], in["format"] = data.Turn, "assistant", "plain"
+			var result struct{ Text string }
+			s.call("turn.text", in, &result, func(err error) {
+				if err != nil {
+					s.fail(err)
+					return
+				}
+				context.WriteClipboard(result.Text)
+			})
+		})
+		m.Item("activity", "执行详情", func() { s.showTrace(data.Turn) })
+		if data.Tokens != "" && s.showTokens.Peek() {
+			m.Item("gauge", "令牌用量", func() {
+				s.slashResult.Set(&slashResult{Title: "令牌用量", Command: data.Duration, Content: data.Tokens})
+			})
+		}
+		m.Item("copy", "创建会话分支", func() { s.BranchSession(s.here()) }).Disabled(s.state.Peek().Busy)
+	})
+}
+
+func (s *Store) showTrace(turn string) {
+	in, nav := s.target(), s.nav
+	in["turn"] = turn
+	var trace struct {
+		Model, Reason, Totals, Error string
+		Steps                        []struct {
+			Reason, Usage, Preview, Error string
+			Calls                         []string
+		}
+	}
+	s.call("turn.trace", in, &trace, func(err error) {
+		if nav != s.nav {
+			return
+		}
+		if err != nil {
+			s.fail(err)
+			return
+		}
+		var lines []string
+		lines = append(lines, trace.Totals, "结束原因  "+trace.Reason)
+		if trace.Error != "" {
+			lines = append(lines, trace.Error)
+		}
+		for i, step := range trace.Steps {
+			lines = append(lines, "", fmt.Sprintf("%d  %s  ·  %s", i+1, step.Reason, step.Usage))
+			for _, text := range []string{strings.Join(step.Calls, "、"), step.Preview, step.Error} {
+				if text != "" {
+					lines = append(lines, text)
+				}
+			}
+		}
+		s.slashResult.Set(&slashResult{Title: "执行详情", Command: trace.Model, Content: strings.Join(lines, "\n")})
+	})
+}

@@ -1,0 +1,682 @@
+package app
+
+import (
+	"encoding/json"
+	"maps"
+	"slices"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/bridge"
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/panels"
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/settings"
+)
+
+// Platform 是需要系统窗口参与的动作，测试用空实现代替。
+type Platform struct {
+	Shared      bool
+	NewPage     panels.PageFactory
+	ChooseFiles func(done func([]string))
+	OpenURL     func(string)
+	RevealPath  func(string)
+	// Window 执行适配器转来的窗口请求，例如打开系统文件面板。
+	Window func(action string, params json.RawMessage, done func(result any, err error))
+}
+
+// Row 是时间线的一行。整行变化写 data，正文增量只写 text，互不牵连。
+type Row struct {
+	Key  string
+	Kind string
+	data *ui.Signal[RowData]
+	text *ui.Signal[string]
+	done *ui.Signal[bool]
+}
+
+func newRow(data RowData) *Row {
+	return &Row{Key: data.Key, Kind: data.Kind, data: ui.NewSignalFunc(data, nil), text: ui.NewSignal(data.Text), done: ui.NewSignal(data.Done)}
+}
+
+func (r *Row) update(data RowData) {
+	r.data.Set(data)
+	r.text.Set(data.Text)
+	r.done.Set(data.Done)
+}
+
+type params map[string]any
+
+// Store 是界面的全部状态，只在界面线程读写。窗口关闭后它继续存在，重开窗口直接沿用。
+type Store struct {
+	browserLinks                             bool
+	showTokens, collapseThinking, dollarMath *ui.Signal[bool]
+	historyBusy                              *ui.Signal[bool]
+	branching                                map[desk.SessionRef]bool
+	earlierBusy                              *ui.Signal[bool]
+	client                                   *desk.Client
+	prefs                                    *desk.Prefs
+	shell                                    desk.Shell
+	platform                                 Platform
+
+	phase      *ui.Signal[bridge.Phase]
+	phaseError *ui.Signal[string]
+	notices    *kit.Notices
+	version    string
+
+	catalog   *catalog
+	project   *ui.Signal[string]
+	workspace *ui.Signal[desk.Workspace]
+	// session 为空表示新任务页。
+	session *ui.Signal[string]
+	// draftProject 是新任务页选中的目标项目，空值表示当前项目。
+	draftProject *ui.Signal[string]
+	heroStart    *ui.Signal[bool]
+	pending      *ui.Signal[desk.SessionRef]
+	going        *navigation
+	// nav 随每次导航递增，迟到的结果据此丢弃。
+	nav int
+
+	personalPath string
+	personalMain *ui.Signal[desk.SessionRef]
+
+	// clock 每分钟递增一次，让相对时间保持准确。
+	clock *ui.Signal[int]
+	// focusInput 递增时把键盘焦点移到输入区。
+	focusInput *ui.Signal[int]
+	// toEnd 递增时时间线回到末尾：自己刚发出的消息应当看得见。
+	toEnd *ui.Signal[int]
+
+	state       *ui.Signal[SessionState]
+	rows        *ui.Signal[[]*Row]
+	rowIndex    map[string]*Row
+	pendingRows []*Row
+	view, seq   int
+	resyncing   bool
+	hasEarlier  *ui.Signal[bool]
+	loading     *ui.Signal[bool]
+
+	expanded  *ui.Set[string]
+	details   map[string]*detail
+	forms     map[string]*questionForm
+	approvals map[string]*approvalForm
+	stopping  *ui.Signal[string]
+	composers map[string]*Composer
+	tools     *ui.Signal[composerCatalog]
+	// generationError 是当前会话最近一次没有成功的发送或继续。
+	generationError *ui.Signal[string]
+	slashResult     *ui.Signal[*slashResult]
+	compactions     *compactions
+	// editQueued 递增时就地修改最后一条排队消息。
+	editQueued      *ui.Signal[int]
+	dismissedTasks  *ui.Signal[string]
+	mcpExpanded     *ui.Signal[bool]
+	collapsedModels *ui.Set[string]
+	pictures        map[string]*picture
+	// inspectReference 在右侧面板查看一处引用。
+	inspectReference func(uri, projectID string)
+	model            modelSwitch
+	fastDefault      *ui.Signal[bool]
+
+	theme                     *ui.Signal[string]
+	side                      *sidebar
+	panels                    *panels.Panels
+	settings                  *settings.Center
+	renderMarkdown, streaming *ui.Signal[bool]
+	search                    *search
+	pointer                   *ui.Signal[kit.PointerAt]
+	dialogs                   *dialogs
+	branches                  *branches
+	suggest                   suggestions
+	systemDark                bool
+}
+
+type detail struct {
+	latest   ActivityItem
+	revision string
+	loading  bool
+	value    *ui.Signal[ItemDetail]
+	state    *ui.Signal[string]
+}
+
+func NewStore(backend desk.Backend, prefs *desk.Prefs, platform Platform, post func(func())) *Store {
+	s := &Store{
+		client: desk.NewClient(backend, post), prefs: prefs, platform: platform,
+		phase: ui.NewSignal(bridge.Starting), phaseError: ui.NewSignal(""), notices: kit.NewNotices(),
+		project: ui.NewSignal(""), workspace: ui.NewSignalFunc(desk.Workspace{}, nil), session: ui.NewSignal(""), draftProject: ui.NewSignal(""),
+		heroStart: ui.NewSignal(false), pending: ui.NewSignal(desk.SessionRef{}), personalMain: ui.NewSignal(desk.SessionRef{}),
+		showTokens: ui.NewSignal(true), collapseThinking: ui.NewSignal(true), dollarMath: ui.NewSignal(true), clock: ui.NewSignal(0), focusInput: ui.NewSignal(0), toEnd: ui.NewSignal(0),
+		state: ui.NewSignalFunc(SessionState{}, nil), rows: ui.NewSignalFunc[[]*Row](nil, slices.Equal),
+		historyBusy: ui.NewSignal(false), branching: map[desk.SessionRef]bool{}, earlierBusy: ui.NewSignal(false),
+		rowIndex: map[string]*Row{}, hasEarlier: ui.NewSignal(false), loading: ui.NewSignal(true),
+		expanded: ui.NewSet[string](), details: map[string]*detail{}, forms: map[string]*questionForm{}, approvals: map[string]*approvalForm{},
+		stopping: ui.NewSignal(""), composers: map[string]*Composer{}, theme: ui.NewSignal("system"),
+
+		renderMarkdown: ui.NewSignal(true), streaming: ui.NewSignal(true), pointer: ui.NewSignal(kit.PointerAt{}), dialogs: newDialogs(),
+	}
+	s.shell = desk.Shell{Client: s.client, Prefs: prefs, Tell: s.tell, Fail: s.fail, OpenURL: platform.OpenURL, RevealPath: platform.RevealPath, ChooseFiles: platform.ChooseFiles}
+	s.tools = ui.NewSignalFunc(composerCatalog{}, nil)
+	s.generationError, s.slashResult = ui.NewSignal(""), ui.NewSignal[*slashResult](nil)
+	s.compactions = newCompactions(s)
+	s.editQueued, s.dismissedTasks, s.mcpExpanded = ui.NewSignal(0), ui.NewSignal(""), ui.NewSignal(false)
+	s.collapsedModels, s.pictures = ui.NewSet[string](), map[string]*picture{}
+	s.model.pending = ui.NewSignal[*desk.ModelSelection](nil)
+	s.fastDefault = ui.NewSignal(prefs.Bool(fastModePref))
+	s.catalog = newCatalog(s)
+	s.side = newSidebar(s)
+	s.settings = s.newSettings()
+	s.panels = s.newPanels()
+	s.search = newSearch(s)
+	s.branches = newBranches(s)
+	s.suggest.list = ui.NewSignalFunc[[]string](nil, slices.Equal)
+	s.client.On("appearanceChanged", s.useAppearance)
+	return s
+}
+
+// Close 放弃等待中的调用。之后到达的结果不再写入界面状态。
+func (s *Store) Close() { s.panels.Dispose(); s.client.Close() }
+
+func (s *Store) call(op string, in, out any, done func(error)) { s.client.Op(op, in, out, done) }
+
+// run 执行只需要报告失败的操作。
+func (s *Store) run(op string, in any) {
+	s.call(op, in, nil, func(err error) {
+		if err != nil {
+			s.fail(err)
+		}
+	})
+}
+
+func (s *Store) fail(err error)      { s.warn(err.Error()) }
+func (s *Store) warn(message string) { s.notices.Error(message) }
+func (s *Store) tell(message string) { s.notices.Info(message) }
+
+// OnPhase 处理适配器进程状态变化。
+func (s *Store) OnPhase(phase bridge.Phase, err error) {
+	s.phase.Set(phase)
+	if err != nil {
+		s.phaseError.Set(err.Error())
+	}
+	switch phase {
+	case bridge.Ready:
+		s.phaseError.Set("")
+		s.SetSystemDark(s.systemDark)
+		s.bootstrap()
+	case bridge.Restarting, bridge.Failed:
+		// 断线期间的停止、审批都会得到明确失败；运行事实等重连后重新读取。
+		s.stopping.Set("")
+	}
+}
+
+// OnEvent 处理适配器推送。
+func (s *Store) OnEvent(body json.RawMessage) {
+	var head struct {
+		Type      string          `json:"type"`
+		ProjectID string          `json:"projectId"`
+		SessionID string          `json:"sessionId"`
+		ID        string          `json:"id"`
+		Action    string          `json:"action"`
+		Params    json.RawMessage `json:"params"`
+		Method    string          `json:"method"`
+		Payload   json.RawMessage `json:"payload"`
+	}
+	if json.Unmarshal(body, &head) != nil {
+		return
+	}
+	// 正在打开的会话先攒着，到齐后一次显示。
+	going := s.going
+	if going != nil && going.target != (desk.SessionRef{ProjectID: head.ProjectID, SessionID: head.SessionID}) {
+		going = nil
+	}
+	switch head.Type {
+	case "timeline":
+		var frame TimelineFrame
+		if json.Unmarshal(body, &frame) != nil {
+			return
+		}
+		if going != nil {
+			if frame.Reset {
+				going.frames = nil
+			}
+			if frame.Reset || len(going.frames) > 0 {
+				going.frames = append(going.frames, frame)
+			}
+			s.arrive(going)
+			return
+		}
+		s.applyTimeline(frame)
+	case "session":
+		var state SessionState
+		if json.Unmarshal(body, &state) != nil {
+			return
+		}
+		if going != nil {
+			going.state = &state
+			return
+		}
+		if s.isCurrent(state.ProjectID, state.SessionID) {
+			if !state.Busy || state.RunID != s.stopping.Peek() {
+				s.stopping.Set("")
+			}
+			if state.ResourceRevision != s.state.Peek().ResourceRevision {
+				s.loadTools()
+			}
+			s.state.Set(state)
+		}
+	case "sidebar":
+		s.catalog.Refresh(head.ProjectID, "")
+	case "desktop":
+		s.client.Emit(head.Method, head.Payload)
+	case "window":
+		s.platform.Window(head.Action, head.Params, func(result any, err error) {
+			reply := params{"id": head.ID, "result": result}
+			if err != nil {
+				reply = params{"id": head.ID, "error": err.Error()}
+			}
+			s.run("window.reply", reply)
+		})
+	}
+}
+
+// SetSystemDark 告诉适配器系统当前是否为深色，供「跟随系统」换算。
+func (s *Store) SetSystemDark(dark bool) {
+	s.systemDark = dark
+	if s.phase.Peek() == bridge.Ready {
+		s.run("window.appearance", params{"dark": dark})
+	}
+}
+
+func (s *Store) isCurrent(projectID, sessionID string) bool {
+	return sessionID != "" && projectID == s.project.Peek() && sessionID == s.session.Peek()
+}
+
+func (s *Store) applyTimeline(frame TimelineFrame) {
+	if !s.isCurrent(frame.ProjectID, frame.SessionID) {
+		return
+	}
+	if frame.Reset {
+		s.view, s.seq, s.resyncing = frame.View, frame.Seq, false
+		kept := s.rowIndex
+		s.rowIndex = make(map[string]*Row, len(frame.Rows))
+		order := make([]string, 0, len(frame.Rows))
+		for _, data := range frame.Rows {
+			// 已有的行原样保留，重连后阅读位置和展开状态不变。
+			if row := kept[data.Key]; row != nil && row.Kind == data.Kind {
+				s.rowIndex[data.Key] = row
+			}
+			s.putRow(data)
+			order = append(order, data.Key)
+		}
+		s.setOrder(order)
+	} else {
+		if frame.View != s.view || frame.Seq != s.seq+1 {
+			s.resync()
+			return
+		}
+		s.seq = frame.Seq
+		order := frame.Order
+		// 增量和原位更新不改变行顺序。只有插入、替换行对象时才扫描整张列表。
+		for _, data := range frame.Rows {
+			existing := s.rowIndex[data.Key]
+			if order == nil && (existing == nil || existing.Kind != data.Kind) {
+				order = s.confirmedOrder()
+			}
+			if s.putRow(data) && frame.Order == nil {
+				order = append(order, data.Key)
+			}
+		}
+		for _, change := range frame.Append {
+			if row := s.rowIndex[change.Key]; row != nil {
+				row.text.Set(row.text.Peek() + change.Text)
+			}
+		}
+		if order != nil {
+			s.setOrder(order)
+		}
+	}
+	s.hasEarlier.Set(frame.Hidden > 0 || frame.Stored || frame.HasEarlier)
+}
+
+// putRow 更新或新建一行，返回是否新建。
+func (s *Store) putRow(data RowData) bool {
+	s.dropPending(data.Key)
+	if row := s.rowIndex[data.Key]; row != nil && row.Kind == data.Kind {
+		row.update(data)
+		return false
+	}
+	_, existed := s.rowIndex[data.Key]
+	s.rowIndex[data.Key] = newRow(data)
+	return !existed
+}
+
+func (s *Store) confirmedOrder() []string {
+	var order []string
+	for _, row := range s.rows.Peek() {
+		if !row.data.Peek().Pending {
+			order = append(order, row.Key)
+		}
+	}
+	return order
+}
+
+func (s *Store) setOrder(order []string) {
+	rows := make([]*Row, 0, len(order)+len(s.pendingRows))
+	keep := make(map[string]bool, len(order))
+	for _, key := range order {
+		if row := s.rowIndex[key]; row != nil && !keep[key] {
+			rows = append(rows, row)
+			keep[key] = true
+		}
+	}
+	maps.DeleteFunc(s.rowIndex, func(key string, _ *Row) bool { return !keep[key] })
+	s.rows.Set(append(rows, s.pendingRows...))
+}
+
+// addPending 立即显示刚发出的消息。键与正式记录相同，回执后原地替换，不会出现两条。
+func (s *Store) addPending(messageID, text string, attachments []Attachment) {
+	s.pendingRows = append(s.pendingRows, newRow(RowData{
+		Key: messageID + "/user", Kind: "user", Turn: messageID, Text: text, MessageID: messageID, Attachments: attachments, Pending: true,
+	}))
+	s.setOrder(s.confirmedOrder())
+}
+
+func (s *Store) dropPending(key string) bool {
+	before := len(s.pendingRows)
+	s.pendingRows = slices.DeleteFunc(s.pendingRows, func(row *Row) bool { return row.Key == key })
+	return len(s.pendingRows) != before
+}
+
+func (s *Store) removePending(messageID string) {
+	if s.dropPending(messageID + "/user") {
+		s.setOrder(s.confirmedOrder())
+	}
+}
+
+// resync 在丢帧或视图错位时请求完整时间线，等待期间忽略后续增量。
+func (s *Store) resync() {
+	if s.resyncing {
+		return
+	}
+	s.resyncing = true
+	here := s.here()
+	s.call("session.resync", here, nil, func(err error) {
+		if err != nil && here == s.here() {
+			s.resyncing = false
+		}
+	})
+}
+
+func (s *Store) bootstrap() {
+	var boot Bootstrap
+	first := s.project.Peek() == ""
+	s.call("bootstrap", params{}, &boot, func(err error) {
+		if err != nil {
+			s.loading.Set(false)
+			s.warn("Biny 启动失败：" + err.Error())
+			return
+		}
+		s.version, s.personalPath = boot.Version, boot.PersonalWorkspacePath
+		if boot.PersonalMain != nil {
+			s.personalMain.Set(*boot.PersonalMain)
+		}
+		s.applyResponse(boot.ChatResponse)
+		s.catalog.start(boot.Bootstrap)
+		if !first {
+			// 适配器重启：保留当前选择和草稿，重新读取事实。
+			s.reconnect(boot.Bootstrap)
+			return
+		}
+		s.useAppearance(boot.Appearance)
+		s.side.layout.setWidth(boot.SidebarWidth)
+		s.panels.SetWidth(boot.FilePanelWidth)
+		for key, draft := range boot.Drafts {
+			s.composer(key).restore(draft)
+		}
+		s.heroStart.Set(boot.SelectedSessionID == "")
+		if boot.Workspace == nil {
+			s.loading.Set(false)
+			return
+		}
+		s.useWorkspace(*boot.Workspace)
+		if boot.SelectedSessionID == "" {
+			s.loading.Set(false)
+			return
+		}
+		s.OpenSession(desk.SessionRef{ProjectID: boot.Workspace.Project.ID, SessionID: boot.SelectedSessionID})
+	})
+}
+
+func (s *Store) reconnect(boot desk.Bootstrap) {
+	here := s.here()
+	if boot.Workspace != nil && boot.Workspace.Project.ID == here.ProjectID {
+		s.workspace.Set(*boot.Workspace)
+	} else {
+		s.RefreshProject(here.ProjectID)
+	}
+	if here.SessionID != "" {
+		s.nav++
+		s.finish(s.nav)
+		s.reopen()
+	}
+	for _, composer := range s.composers {
+		composer.verifyUnsure()
+	}
+}
+
+// useAppearance 应用主题和字体，启动、设置预览和其他窗口的修改都走这里。
+func (s *Store) useAppearance(appearance desk.Appearance) {
+	s.theme.Set(firstOf(appearance.Theme, "system"))
+	kit.FontSize.Set(kit.ClampFont(appearance.Font.Size))
+	family := appearance.Font.Family
+	if family == "system" {
+		family = ""
+	}
+	kit.FontFamily.Set(family)
+}
+
+func (s *Store) resetTimeline() {
+	s.view, s.seq, s.resyncing = 0, 0, false
+	s.rowIndex, s.pendingRows = map[string]*Row{}, nil
+	s.rows.Set(nil)
+	s.state.Set(SessionState{})
+	s.hasEarlier.Set(false)
+	s.stopping.Set("")
+	s.details = map[string]*detail{}
+}
+
+// adoptSession 在新会话首条消息被接收后切到正式会话，保留刚显示的消息。
+func (s *Store) adoptSession(projectID, sessionID string) {
+	if projectID != s.project.Peek() {
+		s.OpenSession(desk.SessionRef{ProjectID: projectID, SessionID: sessionID})
+		return
+	}
+	s.nav++
+	s.finish(s.nav)
+	s.session.Set(sessionID)
+	s.heroStart.Set(false)
+	s.draftProject.Set("")
+	s.reopen()
+	s.catalog.Refresh(projectID, "", sessionID)
+}
+
+func (s *Store) target() params {
+	return params{"projectId": s.project.Peek(), "sessionId": s.session.Peek()}
+}
+
+// Stop 停止当前回合，只作用于发出时的 runId。
+func (s *Store) Stop() {
+	run := s.state.Peek().RunID
+	if run == "" || s.stopping.Peek() == run {
+		return
+	}
+	s.stopping.Set(run)
+	in := s.target()
+	in["runId"] = run
+	s.call("run.stop", in, nil, func(err error) {
+		if err != nil {
+			if s.stopping.Peek() == run {
+				s.stopping.Set("")
+			}
+			s.fail(err)
+		}
+	})
+}
+
+func (s *Store) Resume() { s.run("run.resume", s.target()) }
+
+func (s *Store) canRewrite() bool {
+	state := s.state.Get()
+	return !s.historyBusy.Get() && !s.loading.Get() && !state.Busy && !state.Compacting && !state.Rewriting && !state.ExternalAgent && state.Conflict == "" && state.RuntimeError == "" && !s.currentComposer().editing()
+}
+
+func (s *Store) historyAction(op, messageID string, extra params) {
+	if messageID == "" || !ui.Untrack(s.canRewrite) {
+		return
+	}
+	in := s.target()
+	in["messageId"] = messageID
+	maps.Copy(in, extra)
+	s.historyBusy.Set(true)
+	s.call(op, in, nil, func(err error) {
+		s.historyBusy.Set(false)
+		if err != nil {
+			s.fail(err)
+		}
+	})
+}
+
+func (s *Store) Retry(messageID string) {
+	s.historyAction("run.retry", messageID, params{"requestKey": newID()})
+}
+
+func (s *Store) ShowEarlier() {
+	if s.earlierBusy.Peek() || !s.hasEarlier.Peek() {
+		return
+	}
+	s.earlierBusy.Set(true)
+	s.call("session.earlier", s.target(), nil, func(err error) {
+		s.earlierBusy.Set(false)
+		if err != nil {
+			s.fail(err)
+		}
+	})
+}
+
+func (s *Store) SetPermissionMode(mode string) {
+	project := s.project.Peek()
+	s.client.Invoke(func(result struct {
+		PermissionMode string `json:"permissionMode"`
+	}, err error) {
+		if err != nil {
+			s.fail(err)
+			return
+		}
+		if project == s.project.Peek() {
+			// 以 Host 返回的模式为准，不提前显示尚未生效的选择。
+			workspace := s.workspace.Peek()
+			workspace.PermissionMode = result.PermissionMode
+			s.workspace.Set(workspace)
+		}
+	}, "setPermissionMode", project, mode)
+}
+
+func (s *Store) RetryRuntime() {
+	here := s.here()
+	var session any
+	if here.SessionID != "" {
+		session = here.SessionID
+	}
+	s.client.Invoke(func(result struct {
+		Workspace desk.Workspace `json:"workspace"`
+	}, err error) {
+		if err != nil {
+			s.fail(err)
+			return
+		}
+		s.mergeWorkspace(result.Workspace)
+		if here.SessionID != "" && here == s.here() {
+			s.reopen()
+		}
+	}, "retryRuntime", here.ProjectID, session)
+}
+
+// itemDetail 返回展开内容，内容有变化时重新读取。
+func (s *Store) itemDetail(item ActivityItem) *detail {
+	entry := s.details[item.ID]
+	if entry == nil {
+		entry = &detail{value: ui.NewSignalFunc(ItemDetail{}, nil), state: ui.NewSignal("loading")}
+		s.details[item.ID] = entry
+	}
+	entry.latest = item
+	if !entry.loading && (entry.revision != item.Revision || entry.state.Peek() != "ready") {
+		s.loadDetail(entry, item)
+	}
+	return entry
+}
+
+func (s *Store) loadDetail(entry *detail, item ActivityItem) {
+	entry.revision, entry.loading = item.Revision, true
+	in := s.target()
+	in["itemId"] = item.ID
+	var value ItemDetail
+	s.call("item.detail", in, &value, func(err error) {
+		entry.loading = false
+		if s.details[item.ID] != entry {
+			return
+		}
+		if entry.latest.Revision != item.Revision {
+			s.loadDetail(entry, entry.latest)
+			return
+		}
+		if err != nil {
+			entry.revision = ""
+			if entry.state.Peek() != "ready" {
+				entry.state.Set(err.Error())
+			}
+			return
+		}
+		entry.value.Set(value)
+		entry.state.Set("ready")
+	})
+}
+
+// PreviewFile 在检查器中显示项目内文件。路径是否可读由适配器判断。
+func (s *Store) PreviewFile(path string) {
+	s.panels.PreviewFile(path)
+}
+
+func (s *Store) setFontSize(size float32) {
+	size = kit.ClampFont(size)
+	kit.FontSize.Set(size)
+	s.client.Run(s.fail, "setFontPreference", desk.FontPreference{Family: firstOf(kit.FontFamily.Peek(), "system"), Size: size})
+}
+
+// debounce 返回一个延迟执行的函数，连续调用只执行最后一次。
+func (s *Store) debounce(delay time.Duration, fn func()) (touch func(), flush func()) {
+	var timer *time.Timer
+	run := func() {
+		timer = nil
+		fn()
+	}
+	touch = func() {
+		if timer != nil {
+			timer.Stop()
+		}
+		var current *time.Timer
+		current = time.AfterFunc(delay, func() {
+			s.client.Post(func() {
+				if timer == current {
+					run()
+				}
+			})
+		})
+		timer = current
+	}
+	flush = func() {
+		if timer != nil {
+			timer.Stop()
+			run()
+		}
+	}
+	return touch, flush
+}

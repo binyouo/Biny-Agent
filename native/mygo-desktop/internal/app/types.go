@@ -1,0 +1,239 @@
+// Package app 是 Biny 的 MyGo 原生界面。运行事实来自适配器，这里只保存选择、草稿和展开状态。
+package app
+
+import (
+	"time"
+
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
+)
+
+// 以下结构对应适配器推送与返回的 JSON，字段含义见 src/desktop/bridge。
+
+// Bootstrap 是桌面启动数据，加上适配器保存的草稿。
+type Bootstrap struct {
+	desk.Bootstrap
+	Drafts map[string]Draft `json:"drafts"`
+}
+
+type Attachment struct {
+	Name     string `json:"name"`
+	Path     string `json:"path"`
+	MimeType string `json:"mimeType"`
+	Size     int64  `json:"size"`
+}
+
+type Draft struct {
+	Text        string       `json:"text"`
+	Attachments []Attachment `json:"attachments"`
+}
+
+type QueuedMessage struct {
+	MessageID   string `json:"messageId"`
+	Text        string `json:"text"`
+	Attachments int    `json:"attachments"`
+}
+
+type Recovery struct {
+	CanContinue bool   `json:"canContinue"`
+	Message     string `json:"message"`
+	Paused      bool   `json:"paused"`
+}
+
+type Reaction struct{ Emoji, By string }
+
+type SessionState struct {
+	Reactions      map[string][]Reaction `json:"reactions,omitempty"`
+	ProjectID      string                `json:"projectId"`
+	SessionID      string                `json:"sessionId"`
+	View           int                   `json:"view"`
+	Title          string                `json:"title"`
+	Busy           bool                  `json:"busy"`
+	Rewriting      bool                  `json:"rewriting"`
+	RunID          string                `json:"runId"`
+	RunStatus      string                `json:"runStatus"`
+	Compacting     bool                  `json:"compacting"`
+	Queued         []QueuedMessage       `json:"queued"`
+	Processes      []Process             `json:"processes"`
+	PermissionMode string                `json:"permissionMode"`
+	// Resources 是工具和技能的加载情况，ResourceRevision 变化时需要重读目录。
+	Resources        string    `json:"resources"`
+	ResourceRevision int       `json:"resourceRevision"`
+	Model            string    `json:"model"`
+	ExternalAgent    bool      `json:"externalAgent"`
+	Usage            *Usage    `json:"usage"`
+	Recovery         *Recovery `json:"recovery"`
+	Conflict         string    `json:"conflict"`
+	RuntimeError     string    `json:"runtimeError"`
+}
+
+// Process 是会话启动的一个后台进程。
+type Process struct {
+	ID          string     `json:"processId"`
+	Command     string     `json:"command"`
+	Description string     `json:"description"`
+	State       string     `json:"state"`
+	StartedAt   time.Time  `json:"startedAt"`
+	ExitedAt    *time.Time `json:"exitedAt"`
+	ExitCode    *int       `json:"exitCode"`
+	Signal      string     `json:"signal"`
+	URL         string     `json:"url"`
+	Readiness   *struct {
+		Status string `json:"status"`
+	} `json:"readiness"`
+}
+
+// Usage 是上下文占用，文字都已由适配器按显示要求格式化。
+type Usage struct {
+	Percent         float64 `json:"percent"`
+	FillPercent     float32 `json:"fillPercent"`
+	Used            string  `json:"used"`
+	Max             string  `json:"max"`
+	CompactUsed     string  `json:"compactUsed"`
+	CompactMax      string  `json:"compactMax"`
+	CapacityUnknown bool    `json:"contextWindowIsFallback"`
+	Estimated       bool    `json:"estimated"`
+	CacheHitRate    string  `json:"cacheHitRate"`
+	Categories      []struct {
+		ID      string  `json:"id"`
+		Label   string  `json:"label"`
+		Percent string  `json:"percent"`
+		Width   float32 `json:"width"`
+	} `json:"categories"`
+}
+
+type ActivityItem struct {
+	ID       string `json:"id"`
+	Type     string `json:"type"`
+	Verb     string `json:"verb"`
+	Object   string `json:"object"`
+	Status   string `json:"status"`
+	Running  bool   `json:"running"`
+	Error    bool   `json:"error"`
+	Nested   bool   `json:"nested"`
+	Plus     int    `json:"plus"`
+	Minus    int    `json:"minus"`
+	Duration string `json:"duration"`
+	Revision string `json:"revision"`
+}
+
+type Permission struct {
+	Preview        string `json:"preview"`
+	Critical       bool   `json:"critical"`
+	RequestID      string `json:"requestId"`
+	Tool           string `json:"tool"`
+	Title          string `json:"title"`
+	Details        string `json:"details"`
+	Reason         string `json:"reason"`
+	Command        string `json:"command"`
+	Path           string `json:"path"`
+	Diff           string `json:"diff"`
+	RiskLevel      string `json:"riskLevel"`
+	RequireFullYes bool   `json:"requireFullYes"`
+	CanRemember    bool   `json:"canRemember"`
+	RememberScope  string `json:"rememberScope"`
+	Resolved       bool   `json:"resolved"`
+	Approved       bool   `json:"approved"`
+	Action         string `json:"action"`
+	Message        string `json:"message"`
+}
+
+type QuestionOption struct {
+	Label       string `json:"label"`
+	Description string `json:"description"`
+}
+
+type QuestionItem struct {
+	ID          string           `json:"id"`
+	Question    string           `json:"question"`
+	Options     []QuestionOption `json:"options"`
+	MultiSelect bool             `json:"multiSelect"`
+}
+
+type Answer struct {
+	ID       string   `json:"id"`
+	Selected []string `json:"selected"`
+	Text     string   `json:"text,omitempty"`
+}
+
+type Question struct {
+	RunID      string         `json:"runId"`
+	ToolCallID string         `json:"toolCallId"`
+	State      string         `json:"state"`
+	Questions  []QuestionItem `json:"questions"`
+	Answers    []Answer       `json:"answers"`
+	Error      string         `json:"error"`
+}
+
+type ChangedFile struct {
+	Description string `json:"description"`
+	Path        string `json:"path"`
+	Operation   string `json:"operation"`
+	Status      string `json:"status"`
+}
+
+type MessageVersion struct{ Index, Count int }
+
+type RowData struct {
+	RetryID                         string          `json:"-"`
+	Version                         *MessageVersion `json:"version,omitempty"`
+	Approvals                       []Permission    `json:"-"`
+	Suppressed, CanContinue, Inline bool
+	Key                             string         `json:"key"`
+	Kind                            string         `json:"kind"`
+	Turn                            string         `json:"turn"`
+	Text                            string         `json:"text"`
+	Time                            string         `json:"time"`
+	MessageID                       string         `json:"messageId"`
+	Attachments                     []Attachment   `json:"attachments"`
+	Delivery                        string         `json:"delivery"`
+	Done                            bool           `json:"done"`
+	Live                            bool           `json:"live"`
+	Items                           []ActivityItem `json:"items"`
+	Permission                      *Permission    `json:"permission"`
+	Question                        *Question      `json:"question"`
+	Tone                            string         `json:"tone"`
+	Title                           string         `json:"title"`
+	Model                           string         `json:"model"`
+	Duration                        string         `json:"duration"`
+	Tokens                          string         `json:"tokens"`
+	Files                           []ChangedFile  `json:"files"`
+	CanRetry                        bool           `json:"canRetry"`
+	// Pending 标记只在本地显示、尚未收到回执的用户消息。
+	Pending bool `json:"-"`
+}
+
+type TimelineFrame struct {
+	Hidden     int       `json:"hidden"`
+	Stored     bool      `json:"stored"`
+	ProjectID  string    `json:"projectId"`
+	SessionID  string    `json:"sessionId"`
+	View       int       `json:"view"`
+	Seq        int       `json:"seq"`
+	Reset      bool      `json:"reset"`
+	HasEarlier bool      `json:"hasEarlier"`
+	Rows       []RowData `json:"rows"`
+	Append     []struct {
+		Key  string `json:"key"`
+		Text string `json:"text"`
+	} `json:"append"`
+	Order []string `json:"order"`
+}
+
+type DetailSection struct {
+	Title     string `json:"title"`
+	Kind      string `json:"kind"`
+	Text      string `json:"text"`
+	Truncated bool   `json:"truncated"`
+}
+
+type ItemDetail struct {
+	ID       string          `json:"id"`
+	Error    string          `json:"error"`
+	Sections []DetailSection `json:"sections"`
+}
+
+type Receipt struct {
+	SessionID string `json:"sessionId"`
+	RunID     string `json:"runId"`
+	MessageID string `json:"messageId"`
+}

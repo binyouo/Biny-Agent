@@ -1,0 +1,254 @@
+package app
+
+import (
+	"math"
+	"time"
+
+	st "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
+)
+
+const (
+	caretMove  = 120 * time.Millisecond
+	caretTrail = 180 * time.Millisecond
+	caretBlink = 1200 * time.Millisecond
+)
+
+var (
+	caretEase   = ui.CubicBezier(0.22, 1, 0.36, 1)
+	chipFill    = kit.Mix(kit.Accent, kit.Surface, 0.14)
+	chipBorder  = kit.Fade(kit.Accent, 0.45)
+	tokenFill   = kit.Fade(kit.Text, 0.06)
+	tokenBorder = kit.Fade(kit.Text, 0.16)
+)
+
+type trail struct {
+	x, width float32
+	right    bool
+	start    time.Time
+}
+
+// decorations 画出输入框里的引用、技能标签和呼吸光标。
+type decorations struct {
+	*composerView
+	f     *field
+	input *ui.TextAreaElement
+	lines ui.Reader[ui.TextLines]
+	// plain 为真时使用系统光标：组字时的文字还不在内容里，位置只有系统知道。
+	plain *ui.Signal[bool]
+	hover *ui.Signal[int]
+	after func(time.Duration, func()) func()
+
+	shown      bool
+	at         caretAt
+	x, y       float32
+	fromX      float32
+	moved      time.Time
+	blinked    time.Time
+	trails     []trail
+	lastTrail  time.Time
+	lastLayout *ui.TextLayout
+}
+
+func newDecorations(v *composerView, f *field, input *ui.TextAreaElement) *decorations {
+	return &decorations{composerView: v, f: f, input: input, plain: ui.NewSignal(false), hover: ui.NewSignal(-1)}
+}
+
+func (d *decorations) skills() []skillToken { return skillTokens(d.f.text.Get(), d.knownSkill) }
+
+func (d *decorations) attach() {
+	c, focused := ui.Current(), d.complete.focused
+	d.lines, d.after = d.input.TrackLines(), c.After
+	calm := func() bool { return c.Preferences().ReduceMotion }
+	breathing := func() bool { return focused.Get() && !d.plain.Get() && !d.locked() && !calm() }
+	d.input.TextRanges(func() []ui.TextRange {
+		// 引用的 @ 和技能的原文只占位置，图标和标签画在上面。
+		var ranges []ui.TextRange
+		for _, token := range (draftText{d.f.text.Get(), d.f.tokens.Get()}).live() {
+			ranges = append(ranges, ui.TextRange{Start: token.Start, End: token.Start + 1, Color: st.Transparent})
+		}
+		for _, token := range d.skills() {
+			ranges = append(ranges, ui.TextRange{Start: token.Start, End: token.End, Color: st.Transparent})
+		}
+		return ranges
+	}).Style(st.When(breathing, st.CaretColor(st.Transparent)))
+	d.input.DrawOver(func(p *ui.Painter, r ui.Rect) { ui.Untrack(func() bool { d.draw(p, r, breathing()); return true }) })
+	ui.Effect(func() {
+		d.f.text.Get()
+		d.f.tokens.Get()
+		d.lines.Get()
+		d.s.tools.Get()
+		d.hover.Get()
+		breathing()
+		d.input.Repaint()
+	})
+	d.input.OnPointer(d.pointer)
+	d.input.OnHover(func(in bool) {
+		if !in {
+			d.hover.Set(-1)
+		}
+	})
+}
+
+func (d *decorations) layout() *ui.TextLayout {
+	width := d.input.Bounds().W
+	if width <= 0 {
+		return nil
+	}
+	return ui.ShapeText(d.f.text.Peek(), st.Of(kit.Drawn(16), st.FixedLineHeight(22)), width)
+}
+
+// pointer 单击引用时查看它的内容。
+func (d *decorations) pointer(e ui.PointerEvent) {
+	if e.Kind != ui.PointerMove && e.Kind != ui.PointerRelease {
+		return
+	}
+	layout := d.layout()
+	if layout == nil {
+		return
+	}
+	lines := d.lines.Peek()
+	x, y := e.X-lines.Origin.X, e.Y-lines.Origin.Y+lines.ScrollY
+	hit := -1
+	tokens := d.f.draft().live()
+	for i, token := range tokens {
+		for _, box := range layout.Selection(token.Start, token.End) {
+			if x >= box.X && x <= box.X+box.W && y >= box.Y && y <= box.Y+box.H {
+				hit = i
+			}
+		}
+	}
+	d.hover.Set(hit)
+	start, end := d.input.TextSelection()
+	if e.Kind == ui.PointerRelease && e.Button == 0 && hit >= 0 && start == end && !ui.Untrack(d.locked) {
+		d.s.inspectReference(tokens[hit].URI, firstOf(tokens[hit].ProjectID, d.projectID))
+	}
+}
+
+func (d *decorations) draw(p *ui.Painter, r ui.Rect, breathing bool) {
+	composing := d.input.Composing()
+	if composing != d.plain.Peek() {
+		d.after(0, func() { d.plain.Set(d.input.Valid() && d.input.Composing()) })
+	}
+	start, end := d.input.TextSelection()
+	if at := (caretAt{start, end}); at != d.at {
+		d.at = at
+		d.after(0, d.complete.follow)
+	}
+	if composing {
+		d.shown = false
+		return
+	}
+	layout := d.layout()
+	if layout == nil {
+		return
+	}
+	lines := d.lines.Peek()
+	x, y := r.X+lines.Origin.X, r.Y+lines.Origin.Y-lines.ScrollY
+	p.Clip(r, 0, func() {
+		scale := kit.Scale()
+		for i, token := range d.f.draft().live() {
+			border := tokenBorder
+			if i == d.hover.Peek() {
+				border = kit.Accent
+			}
+			for j, box := range layout.Selection(token.Start, token.End) {
+				area := ui.Rect{X: x + box.X, Y: y + box.Y + 1, W: box.W, H: box.H - 2}
+				p.Fill(area, tokenFill, 4)
+				p.Border(area, border, 1, 4)
+				if j > 0 {
+					continue
+				}
+				box.W, _, _ = layout.Caret(token.Start + 1)
+				box.W -= box.X
+				kit.PaintIcon(p, kindInfo(token.Kind).icon, ui.Rect{X: x + box.X + (box.W-12)/2, Y: y + box.Y + (box.H-12)/2, W: 12, H: 12}, kit.Secondary)
+			}
+		}
+		for _, token := range d.skills() {
+			for i, box := range layout.Selection(token.Start, token.End) {
+				area := ui.Rect{X: x + box.X, Y: y + box.Y + 1, W: box.W, H: box.H - 2}
+				p.Fill(area, chipFill, 4)
+				p.Border(area, chipBorder, 1, 4)
+				if i > 0 {
+					continue
+				}
+				kit.PaintIcon(p, "wand", ui.Rect{X: area.X + 6, Y: area.Y + (area.H-12)/2, W: 12, H: 12}, kit.Accent)
+				label := p.ShapeText(token.Name, st.Of(kit.Drawn(11), st.LineHeight(1), st.SingleLine(true)), max(area.W-28, 1))
+				p.Text(label, area.X+22, area.Y+(area.H-label.Height)/2, kit.Accent)
+			}
+		}
+		if !breathing || start != end {
+			d.shown, d.trails = false, nil
+			return
+		}
+		cx, cy, height := layout.Caret(start)
+		caret := 13 * 1.2 * scale
+		d.caret(p, x+cx, y+cy+(height-caret)/2, caret)
+	})
+}
+
+// caret 画呼吸光标。同一行内移动会滑过去并留下拖尾，换行时直接到位。
+func (d *decorations) caret(p *ui.Painter, x, y, height float32) {
+	now := p.Now()
+	if d.blinked.IsZero() || !d.shown {
+		d.blinked = now
+	}
+	shown := d.current(now)
+	if x != d.x || y != d.y {
+		if snap := !d.shown || float32(math.Abs(float64(y-d.y))) >= 0.5; snap {
+			d.fromX, d.moved, d.trails = x, time.Time{}, nil
+		} else {
+			distance := x - d.x
+			d.fromX, d.moved = shown, now
+			if math.Abs(float64(distance)) >= 2 && now.Sub(d.lastTrail) >= 32*time.Millisecond {
+				d.lastTrail = now
+				width := min(96, float32(math.Abs(float64(distance))))
+				left := x
+				if distance > 0 {
+					left = x - width
+				}
+				d.trails = append(d.trails, trail{x: left, width: width, right: distance > 0, start: now})
+			}
+		}
+		d.x, d.y = x, y
+	}
+	d.shown = true
+	kept := d.trails[:0]
+	for _, t := range d.trails {
+		progress := float32(now.Sub(t.start)) / float32(caretTrail)
+		if progress >= 1 {
+			continue
+		}
+		kept = append(kept, t)
+		eased := caretEase(progress)
+		width, angle, left := t.width*(1-eased), float32(90), t.x
+		if t.right {
+			left += t.width - width
+		} else {
+			angle = 270
+		}
+		p.FillGradient(ui.Rect{X: left, Y: y, W: width, H: height}, ui.LinearGradient{From: kit.Fade(kit.Text, 0), To: kit.Fade(kit.Text, 0.6*(1-eased)), Angle: angle}, 1)
+	}
+	d.trails = kept
+	// 不透明度在 1 和 0.3 之间来回，每段都按 ease-in-out 变化。
+	phase := float32(now.Sub(d.blinked)%caretBlink) / float32(caretBlink)
+	alpha := 1 - 0.7*ui.EaseInOut(1-float32(math.Abs(float64(2*phase-1))))
+	box := ui.Rect{X: d.current(now), Y: y, W: 2.5, H: height}
+	p.Shadow(box, 1, 0, 0, 4, 0, kit.Fade(kit.Text, 0.25*alpha))
+	p.Fill(box, kit.Fade(kit.Text, alpha), 1)
+	if len(d.trails) > 0 || now.Sub(d.moved) < caretMove {
+		p.AnimationFrame()
+	} else {
+		p.AnimationFrameRate(30)
+	}
+}
+
+func (d *decorations) current(now time.Time) float32 {
+	progress := float32(now.Sub(d.moved)) / float32(caretMove)
+	if d.moved.IsZero() || progress >= 1 {
+		return d.x
+	}
+	return d.fromX + (d.x-d.fromX)*caretEase(progress)
+}

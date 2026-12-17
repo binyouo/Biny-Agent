@@ -2,6 +2,9 @@ import { z } from "zod";
 
 export const activityDataResidencySchema = z.enum(["local", "external"]);
 
+/** 默认值表示“当前数据目录下的 activity-records”，读取时按实际数据目录解析，不固定指向主目录。 */
+export const defaultActivityDirectory = "~/.biny/agent/activity-records";
+
 export const defaultActivitySettings = {
   enabled: false,
   captureDebounceMs: 4_000,
@@ -27,7 +30,7 @@ export const defaultActivitySettings = {
     "com.dashlane.dashlanephonefinal"
   ],
   maxStorageMb: 10_240,
-  outputDirectory: "~/.biny/agent/activity-records",
+  outputDirectory: defaultActivityDirectory,
 };
 
 interface ActivitySettingsNormalizationFields {
@@ -93,7 +96,7 @@ const activitySettingsObjectSchema = z.object({
     "com.dashlane.dashlanephonefinal"
   ]),
   maxStorageMb: z.number().int().min(100).max(200_000).default(10_240),
-  outputDirectory: z.string().trim().min(1).max(2_048).default("~/.biny/agent/activity-records"),
+  outputDirectory: z.string().trim().min(1).max(2_048).default(defaultActivityDirectory),
 }).strict();
 
 export const activitySettingsInputSchema = z.preprocess(

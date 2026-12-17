@@ -8,6 +8,17 @@ import { isTestProcess } from "./paths.js";
 import { isNotFound } from "../utils/fs.js";
 
 export const BINY_KEYCHAIN_SERVICE = "com.biny.agent";
+
+/**
+ * Keychain 账号只含 provider 别名，并排安装的构建会互相覆盖同名凭据。
+ * 独立构建用环境变量换服务名，Host 与 Memory Owner 随进程环境继承同一命名空间。
+ */
+export function keychainService(env: NodeJS.ProcessEnv = process.env): string {
+  const configured = env.BINY_KEYCHAIN_SERVICE?.trim();
+  if (!configured) return BINY_KEYCHAIN_SERVICE;
+  if (!/^com\.biny\.[a-z0-9][a-z0-9.-]{0,63}$/u.test(configured)) throw new Error("BINY_KEYCHAIN_SERVICE 必须是 com.biny. 开头的服务名。");
+  return configured;
+}
 export const CREDENTIAL_TRANSACTION_JOURNAL = ".credentials.transaction.json";
 
 export type ProviderCredentialKind = "apiKey" | "refreshToken";
@@ -97,7 +108,7 @@ export class MacKeychainCredentialStore implements CredentialStore {
     const generation = Symbol();
     this.cacheReadGenerations.set(account, generation);
     try {
-      const result = await this.run("security", ["find-generic-password", "-s", BINY_KEYCHAIN_SERVICE, "-a", account, "-w"]);
+      const result = await this.run("security", ["find-generic-password", "-s", keychainService(), "-a", account, "-w"]);
       const value = result.stdout.trim();
       const resolved = value || undefined;
       if (this.cacheReadGenerations.get(account) === generation) this.cache.set(account, resolved);
@@ -115,7 +126,7 @@ export class MacKeychainCredentialStore implements CredentialStore {
 
   async set(account: string, value: string): Promise<void> {
     try {
-      await this.run("security", ["add-generic-password", "-U", "-s", BINY_KEYCHAIN_SERVICE, "-a", account, "-w"], `${value}\n`);
+      await this.run("security", ["add-generic-password", "-U", "-s", keychainService(), "-a", account, "-w"], `${value}\n`);
       this.invalidateCache(account);
       this.cache.set(account, value);
     } catch (error) {
@@ -125,7 +136,7 @@ export class MacKeychainCredentialStore implements CredentialStore {
 
   async delete(account: string): Promise<void> {
     try {
-      await this.run("security", ["delete-generic-password", "-s", BINY_KEYCHAIN_SERVICE, "-a", account]);
+      await this.run("security", ["delete-generic-password", "-s", keychainService(), "-a", account]);
       this.invalidateCache(account);
     } catch (error) {
       if (isKeychainItemMissing(error)) {

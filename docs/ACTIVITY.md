@@ -84,7 +84,7 @@ flowchart TD
 ## 存储、清理与数据安全
 
 - **本地存储**：数据（会话、事件、OCR、分析、摘要）统一存放在全局 `agent.sqlite` 数据库中。
-- **截图目录与轮换**：JPEG 图片默认存储于 `~/.biny/agent/activity-records/snapshots/`（可通过 `activity.outputDirectory` 修改）。
+- **截图目录与轮换**：JPEG 图片默认存储于 `~/.biny/agent/activity-records/snapshots/`（可通过 `activity.outputDirectory` 修改）。设置 `BINY_AGENT_DIR` 后，默认位置随数据目录改为其中的 `activity-records/snapshots/`。
   * 截图按生命周期由 `hot` 逐步降级为 `warm` 和 `cold`（自动降低分辨率与压缩率）。
   * 超过 30 天且超出配额（默认上限 10,240 MiB）的冷数据自动清理。
   * 删除截图记录会级联删除关联的 OCR 文本与向量，但活动会话与分析摘要依然保留。

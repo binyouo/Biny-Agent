@@ -1,0 +1,160 @@
+package bridge
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"sync"
+)
+
+// ErrDisconnected 表示调用期间连接断开，请求是否执行未知。
+var ErrDisconnected = errors.New("与后台的连接已断开")
+
+// Error 是适配器返回的失败，Code 供界面区分处理。
+type Error struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+func (e *Error) Error() string { return e.Message }
+
+// OutcomeUnknown 报告请求可能已经执行：需要按事实核对，不能直接重发。
+func OutcomeUnknown(err error) bool {
+	var failure *Error
+	return errors.Is(err, ErrDisconnected) || errors.As(err, &failure) && failure.Code == "outcome_unknown"
+}
+
+type reply struct {
+	result json.RawMessage
+	err    error
+}
+
+type request struct {
+	ID     uint64 `json:"id"`
+	Op     string `json:"op"`
+	Params any    `json:"params,omitempty"`
+}
+
+// Conn 是一条到适配器的连接。断开后等待中的调用全部得到 ErrDisconnected。
+type Conn struct {
+	writeMu sync.Mutex
+	w       io.WriteCloser
+
+	mu      sync.Mutex
+	next    uint64
+	pending map[uint64]chan reply
+	closed  bool
+	done    chan struct{}
+}
+
+// NewConn 开始读取 r，推送事件按到达顺序交给 onEvent；它阻塞时读取随之停下，压力传回适配器。
+func NewConn(r io.Reader, w io.WriteCloser, onEvent func(json.RawMessage)) *Conn {
+	c := &Conn{w: w, pending: map[uint64]chan reply{}, done: make(chan struct{})}
+	go c.read(bufio.NewReaderSize(r, 64<<10), onEvent)
+	return c
+}
+
+// Done 在连接断开后关闭。
+func (c *Conn) Done() <-chan struct{} { return c.done }
+
+func (c *Conn) read(r io.Reader, onEvent func(json.RawMessage)) {
+	defer c.fail()
+	for {
+		body, err := ReadFrame(r)
+		if err != nil {
+			return
+		}
+		var head struct {
+			Type   string          `json:"type"`
+			ID     uint64          `json:"id"`
+			Result json.RawMessage `json:"result"`
+			Error  *Error          `json:"error"`
+		}
+		if json.Unmarshal(body, &head) != nil {
+			return
+		}
+		if head.Type != "response" {
+			onEvent(body)
+			continue
+		}
+		c.mu.Lock()
+		ch := c.pending[head.ID]
+		delete(c.pending, head.ID)
+		c.mu.Unlock()
+		if ch == nil {
+			continue
+		}
+		if head.Error != nil {
+			ch <- reply{err: head.Error}
+		} else {
+			ch <- reply{result: head.Result}
+		}
+	}
+}
+
+func (c *Conn) fail() {
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return
+	}
+	c.closed = true
+	pending := c.pending
+	c.pending = nil
+	c.mu.Unlock()
+	close(c.done)
+	for _, ch := range pending {
+		ch <- reply{err: ErrDisconnected}
+	}
+	_ = c.w.Close()
+}
+
+// Close 关闭写端，适配器读到结尾后自行收尾退出。
+func (c *Conn) Close() {
+	c.writeMu.Lock()
+	defer c.writeMu.Unlock()
+	_ = c.w.Close()
+}
+
+// Call 发送请求并等待结果。ctx 取消只放弃等待，不撤回已发出的请求。
+func (c *Conn) Call(ctx context.Context, op string, params, out any) error {
+	ch := make(chan reply, 1)
+	c.mu.Lock()
+	if c.closed {
+		c.mu.Unlock()
+		return ErrDisconnected
+	}
+	c.next++
+	id := c.next
+	c.pending[id] = ch
+	c.mu.Unlock()
+
+	c.writeMu.Lock()
+	err := WriteFrame(c.w, request{ID: id, Op: op, Params: params})
+	c.writeMu.Unlock()
+	if err != nil {
+		c.mu.Lock()
+		delete(c.pending, id)
+		c.mu.Unlock()
+		select {
+		case <-c.done:
+			return ErrDisconnected
+		default:
+			return err
+		}
+	}
+	select {
+	case r := <-ch:
+		if r.err != nil || out == nil {
+			return r.err
+		}
+		return json.Unmarshal(r.result, out)
+	case <-ctx.Done():
+		c.mu.Lock()
+		delete(c.pending, id)
+		c.mu.Unlock()
+		return ctx.Err()
+	}
+}

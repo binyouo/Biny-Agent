@@ -87,6 +87,27 @@ export function highlightFencedCode(content: string, fence?: string): Promise<Hi
   return highlight(content, languageForFence(fence));
 }
 
+async function highlighterFor(lang: BundledLanguage): Promise<HighlighterCore> {
+  const highlighter = await getHighlighter();
+  if (!highlighter.getLoadedLanguages().includes(lang)) {
+    let pending = languageLoads.get(lang);
+    if (!pending) {
+      pending = highlighter.loadLanguage(bundledLanguages[lang]).finally(() => { languageLoads.delete(lang); });
+      languageLoads.set(lang, pending);
+    }
+    await pending;
+  }
+  return highlighter;
+}
+
+/** 与 highlight 同一套主题和语言，返回逐段颜色而不是 HTML；不支持的语言或过长内容返回 undefined。 */
+export async function highlightTokens(content: string, language: string): Promise<{ content: string; htmlStyle?: Record<string, string> }[][] | undefined> {
+  if (content.length > highlightLimit || !(language in bundledLanguages)) return undefined;
+  const lang = language as BundledLanguage;
+  const { tokens } = (await highlighterFor(lang)).codeToTokens(content, { lang, themes: { light: LIGHT_THEME, dark: DARK_THEME }, defaultColor: false });
+  return tokens.map((line) => line.map(({ content: text, htmlStyle }) => ({ content: text, htmlStyle: typeof htmlStyle === "object" ? htmlStyle : undefined })));
+}
+
 async function highlight(content: string, language?: string): Promise<HighlightedCode> {
   if (!language || content.length > highlightLimit || !(language in bundledLanguages)) {
     return { html: escapeHtml(content), language };
@@ -99,17 +120,8 @@ async function highlight(content: string, language?: string): Promise<Highlighte
     return { ...cached.result };
   }
   try {
-    const highlighter = await getHighlighter();
     const lang = language as BundledLanguage;
-    if (!highlighter.getLoadedLanguages().includes(lang)) {
-      let pending = languageLoads.get(lang);
-      if (!pending) {
-        pending = highlighter.loadLanguage(bundledLanguages[lang]).finally(() => { languageLoads.delete(lang); });
-        languageLoads.set(lang, pending);
-      }
-      await pending;
-    }
-    const html = highlighter.codeToHtml(content, {
+    const html = (await highlighterFor(lang)).codeToHtml(content, {
       lang,
       themes: { light: LIGHT_THEME, dark: DARK_THEME },
       defaultColor: false

@@ -60,7 +60,7 @@ export async function activityStatusCommand(workspaceRoot: string, options: Acti
     else {
       console.log(`Activity: ${config.activity.enabled ? "enabled" : "paused"}`);
       console.log(`Database: ${path.join(globalAgentDir(), AGENT_DATABASE_FILE)}`);
-      console.log(`Snapshots: ${path.join(resolveActivityDirectory(config.activity.outputDirectory), "snapshots")}`);
+      console.log(`Snapshots: ${path.join(resolveActivityDirectory(config.activity.outputDirectory, globalAgentDir()), "snapshots")}`);
       console.log(`Sessions: ${String(result.store.sessions)}  Events: ${String(result.store.events)}  Screenshots: ${String(result.store.fallbackCaptures)}`);
       console.log(`Storage: ${formatBytes(result.store.storageBytes)}`);
     }
