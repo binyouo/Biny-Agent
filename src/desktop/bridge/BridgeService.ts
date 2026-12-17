@@ -105,7 +105,8 @@ export class BridgeService {
       await profiles.load();
       browser = new DesktopBrowserService(
         async () => (await configStore.load()).web.cookies.path ?? path.join(environment.desktopRoot, "cookies.json"),
-        () => created.service?.agents.assertNoRunningTasks("任务运行期间不能修改浏览器环境。"), undefined, profiles
+        () => created.service?.agents.assertNoRunningTasks("任务运行期间不能修改浏览器环境。"), undefined, profiles,
+        (payload) => outbox.publish(`desktop:browserState:${payload.projectId}`, () => ({ type: "desktop", method: "browserState", payload }))
       );
       await browser.initializeBrowserEnvironments();
       const socket = path.join(environment.desktopRoot, "browser-control.sock");

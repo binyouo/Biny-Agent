@@ -138,7 +138,9 @@ export class DesktopBrowserService {
     private readonly getJarPath: () => Promise<string>,
     private readonly assertCookieMutationAllowed: () => void = () => undefined,
     private readonly resolveWebHostname?: HostnameResolver,
-    private readonly browserEnvironments = new BrowserEnvironmentStore()
+    private readonly browserEnvironments = new BrowserEnvironmentStore(),
+    // MyGo 没有 Electron 主窗口。标签由本服务持有，显示时移交给同一套浮窗。
+    private readonly detachedState?: (snapshot: DesktopBrowserSnapshot) => void
   ) {}
 
   browserEnvironmentSnapshot() { return this.browserEnvironments.list(); }
@@ -321,7 +323,7 @@ export class DesktopBrowserService {
 
   browserAction(projectId: string, action: DesktopBrowserAction, partition?: string): DesktopBrowserSnapshot {
     const host = this.desktopWindow;
-    if (!host || host.isDestroyed()) throw new Error("浏览器主窗口不可用。");
+    if (!this.detachedState && (!host || host.isDestroyed())) throw new Error("浏览器主窗口不可用。");
     if ((action.type === "new" || action.type === "navigate") && action.url !== undefined && !isHttpUrl(action.url)) throw new Error("浏览器仅支持 HTTP 和 HTTPS 地址。");
     let group = this.embeddedProjects.get(projectId);
     if (!group) { group = { revision: 0, tabs: new Map() }; this.embeddedProjects.set(projectId, group); }
@@ -336,7 +338,7 @@ export class DesktopBrowserService {
       if (targetPartition === browserPartition) this.attachCookieListener();
       const view = new WebContentsView({ webPreferences: { partition: targetPartition, contextIsolation: true, nodeIntegration: false, sandbox: true } });
       view.setBounds({ x: 0, y: 0, width: 1180, height: 820 });
-      view.setVisible(false); host.contentView.addChildView(view);
+      view.setVisible(false); host?.contentView.addChildView(view);
       const id = randomUUID();
       const tab: EmbeddedTab = { view, navigation: 0, inspection: 0, state: {
         id, title: "新标签页", url: "", environmentId: managedEnvironmentPartition ? environment.id : undefined,
@@ -395,7 +397,7 @@ export class DesktopBrowserService {
       const contents = tab.view.webContents;
       if (action.type === "close") {
         tab.popup?.close();
-        group.tabs.delete(action.tabId); host.contentView.removeChildView(tab.view); contents.close();
+        group.tabs.delete(action.tabId); host?.contentView.removeChildView(tab.view); contents.close();
         if (group.activeId === action.tabId) group.activeId = group.tabs.keys().next().value;
         if (this.shownBrowser?.tabId === action.tabId) this.shownBrowser = undefined;
         if (this.automationContents === contents) {
@@ -411,7 +413,7 @@ export class DesktopBrowserService {
         else {
           if (!tab.state.url) throw new Error("请先打开网页。");
           this.hideEmbeddedBrowser();
-          host.contentView.removeChildView(tab.view);
+          host?.contentView.removeChildView(tab.view);
           const popup = new BrowserWindow({ width: 960, height: 680, minWidth: 320, minHeight: 240, title: tab.state.title, alwaysOnTop: true, show: false, webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
           tab.popup = popup; tab.state.floating = true;
           popup.contentView.addChildView(tab.view);
@@ -420,7 +422,7 @@ export class DesktopBrowserService {
           popup.once("close", () => {
             popup.contentView.removeChildView(tab.view); tab.popup = undefined; tab.state.floating = false;
             tab.view.setVisible(false);
-            if (!host.isDestroyed() && !contents.isDestroyed()) host.contentView.addChildView(tab.view);
+            if (host && !host.isDestroyed() && !contents.isDestroyed()) host.contentView.addChildView(tab.view);
             this.emitBrowserState(projectId);
           });
           resize(); tab.view.setVisible(true); popup.show();
@@ -474,6 +476,21 @@ export class DesktopBrowserService {
         if (tab.inspection === inspection) { tab.state.inspecting = false; this.emitBrowserState(projectId); }
       }
     }
+  }
+
+  async captureEmbeddedPNG(projectId: string, tabId: string): Promise<string> {
+    const tab = this.embeddedProjects.get(projectId)?.tabs.get(tabId);
+    if (!tab || !isHttpUrl(tab.state.url)) throw new Error("浏览器标签不可用。");
+    const contents = tab.view.webContents;
+    const url = tab.state.url;
+    const navigation = tab.navigation;
+    const image = await contents.capturePage();
+    if (contents.isDestroyed() || contents.getURL() !== url || tab.navigation !== navigation || this.embeddedProjects.get(projectId)?.tabs.get(tabId) !== tab) {
+      throw new Error("页面已导航，请重新截图。");
+    }
+    const data = image.toPNG();
+    if (!data.length || data.length > 10 * 1024 * 1024) throw new Error("截图为空或超过 10 MiB，请缩小浏览器窗口重试。");
+    return data.toString("base64");
   }
 
   async captureEmbeddedPage(projectId: string, tabId: string, selection = false): Promise<string> {
@@ -535,6 +552,7 @@ export class DesktopBrowserService {
   private emitBrowserState(projectId: string): void {
     const group = this.embeddedProjects.get(projectId);
     if (group) group.revision++;
+    this.detachedState?.(this.browserSnapshot(projectId));
     if (this.desktopWindow && !this.desktopWindow.isDestroyed()) this.desktopWindow.webContents.send(desktopIpc.browserState, this.browserSnapshot(projectId));
   }
 

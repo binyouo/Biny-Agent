@@ -10,6 +10,7 @@ export const bridgeDesktopIpc = {
   computerApprove: computerIpc.approve, computerRevoke: computerIpc.revoke, computerDiagnostics: computerIpc.diagnostics,
   computerTest: computerIpc.test, computerAccessibility: computerIpc.accessibility,
   appshotsState: appshotsIpc.state, appshotsSettings: appshotsIpc.settings, appshotsPrewarm: appshotsIpc.prewarm,
-  appshotsCapture: appshotsIpc.capture, appshotsAttach: appshotsIpc.attach
+  appshotsCapture: appshotsIpc.capture, appshotsAttach: appshotsIpc.attach,
+  browserScreenshot: "desktop:browser:screenshot"
 } as const;
 export type NativeNotification = "computerNavigate" | "appshotsEvent";

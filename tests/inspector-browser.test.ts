@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
+import type { DesktopBrowserSnapshot } from "../src/desktop/protocol.js";
 import { BrowserEnvironmentStore, browserPartitionForEnvironment } from "../src/desktop/browserEnvironments.js";
 
 class Contents extends EventEmitter {
@@ -116,4 +117,48 @@ test("内嵌浏览器标签按项目隔离，隐藏保留页面，关闭释放�
     host.emit("closed");
     assert.equal(View.instances[1]!.webContents.destroyed, true);
   } finally { hooks.deregister(); Reflect.deleteProperty(globalThis, "__inspectorElectron"); }
+});
+
+
+test("MyGo 环境页复用分区、浮窗和检查器，导航后拒绝迟到的截图", async () => {
+  // 同文件前面的测试通过加载钩子导入了服务。独立运行此测试也使用假 Electron。
+  const fake = { WebContentsView: View, BrowserWindow: Popup, session: { fromPartition: () => ({
+    cookies: { on() {}, get: async () => [] }, setProxy: async () => {}, closeAllConnections: async () => {}
+  }) } };
+  Object.assign(globalThis, { __mygoInspectorElectron: fake });
+  const hooks = registerHooks({ load(url, context, next) {
+    return /\/electron\/index\.js$/.test(url) ? { format: "module", source: "export const {WebContentsView,BrowserWindow,clipboard,session}=globalThis.__mygoInspectorElectron;", shortCircuit: true } : next(url, context);
+  } });
+  try {
+    const { DesktopBrowserService } = await import("../src/desktop/electron/main/DesktopBrowserService.js");
+    const events: DesktopBrowserSnapshot[] = [];
+    const browser = new DesktopBrowserService(async () => "/unused", undefined, undefined, new BrowserEnvironmentStore(), state => events.push(state));
+    const profile = await browser.createBrowserEnvironment({ name: "Work", proxy: { mode: "direct" } });
+    const { activeId } = await browser.applyBrowserAction("p", { type: "new", environmentId: profile.id, url: "https://example.org/" });
+    const tabId = activeId!;
+    const view = View.instances.at(-1)!;
+    assert.equal((view.options as { webPreferences: { partition: string } }).webPreferences.partition, browserPartitionForEnvironment(profile.id));
+    browser.browserAction("p", { type: "float", tabId });
+    assert.equal(events.at(-1)?.tabs[0]?.floating, true);
+    assert.equal(view.visible, true);
+    await browser.inspectEmbeddedPage("p", tabId, true);
+    assert.equal(events.at(-1)?.tabs[0]?.inspecting, true);
+    const data = Buffer.from("fixture");
+    Object.assign(view.webContents, { capturePage: async () => ({ toPNG: () => data }) });
+    assert.equal(await browser.captureEmbeddedPNG("p", tabId), data.toString("base64"));
+    await assert.rejects(browser.captureEmbeddedPNG("p2", tabId), /标签/);
+    const pending = browser.captureEmbeddedPNG("p", tabId);
+    browser.browserAction("p", { type: "navigate", tabId, url: "https://example.org/new" });
+    await assert.rejects(pending, /导航/);
+    Popup.instances.at(-1)!.close();
+    assert.equal(events.at(-1)?.tabs[0]?.floating, false);
+    assert.equal(view.visible, false);
+    assert.equal(view.webContents.destroyed, false);
+    browser.browserAction("p", { type: "close", tabId });
+    assert.equal(view.webContents.destroyed, true);
+    assert.equal(events.at(-1)?.tabs.length, 0);
+    await browser.dispose();
+  } finally {
+    hooks.deregister(); Reflect.deleteProperty(globalThis, "__mygoInspectorElectron");
+  }
 });

@@ -168,6 +168,11 @@ export class BridgeDesktopApi {
     });
     const api = new BridgeDesktopApi(handlers, personal);
     if (options.browser) {
+      const browser = options.browser;
+      handlers.set(desktopIpc.browserScreenshot, async (_event, projectId, tabId) => {
+        if (typeof projectId !== "string" || typeof tabId !== "string") throw new Error("浏览器标签不可用。");
+        return await browser.captureEmbeddedPNG(projects.requireProject(projectId).id, tabId);
+      });
       const { attachNativeServices } = await import("./nativeServices.js");
       const services = await attachNativeServices({
         ipc: host.ipc, event: browserEvent,
