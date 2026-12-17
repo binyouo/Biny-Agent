@@ -32,7 +32,7 @@ type viewInfo struct {
 }
 
 var viewInfos = []viewInfo{
-	{Files, "list-tree", "文件"}, {Changes, "file-diff", "变更"}, {Tools, "wrench", "工具"}, {Terminal, "terminal", "终端"}, {Browser, "globe", "浏览器"}, {References, "search", "引用"}, {Rendering, "chart", "预览"},
+	{Files, "list-tree", "文件"}, {Changes, "file-diff", "变更"}, {Commit, "commit", "提交"}, {Tools, "wrench", "工具"}, {Terminal, "terminal", "终端"}, {Browser, "globe", "浏览器"}, {References, "search", "引用"}, {Rendering, "chart", "预览"},
 }
 
 // Reference 是一条本地引用，字段对应 LocalReferenceResult。
@@ -251,9 +251,13 @@ func (p *Panels) entered(view View) {
 		if g.current.Peek() == nil {
 			g.add(p.shell.Prefs.Bool("browser.private"))
 		}
+		p.browser.preview(p.scope.Peek().project).enter()
 	}
 	if view == Files {
 		p.scope.Peek().files.load()
+	}
+	if view == Commit {
+		p.scope.Peek().commit.refresh()
 	}
 }
 
@@ -373,6 +377,11 @@ func (p *Panels) views() []viewInfo {
 
 // active 表示面板可见且展开动画已经起步，终端、Git 和浏览器据此开始或停止读取。
 func (p *Panels) active(view View) bool { return p.ready.Get() && p.Showing(view) }
+
+// isActive 是回调里用的无跟踪版本。
+func (p *Panels) isActive(view View) bool {
+	return p.ready.Peek() && p.open.Peek() && p.view.Peek() == view
+}
 
 // mount 把只在窗口存在时有效的观察接上，窗口重开时重新执行。
 func (p *Panels) mount() {

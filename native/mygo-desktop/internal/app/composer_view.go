@@ -24,6 +24,7 @@ func (s *Store) composerArea(hero func() bool) {
 			return 1e5
 		})).Children(func() {
 			s.statusBanner()
+			s.planBars()
 			ui.Dynamic(func() { s.composer(s.composerKey()).compactionBar() })
 			ui.Show(func() bool {
 				state := s.state.Get()

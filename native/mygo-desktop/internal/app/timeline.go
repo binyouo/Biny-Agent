@@ -85,6 +85,14 @@ func (v *timelineView) row(row *Row) {
 			v.permission(row)
 		case "task":
 			v.notice(row)
+			ui.Show(func() bool { return row.data.Get().TaskRunID != "" }, func() {
+				ui.Row().Style(st.PaddingLeft(12), st.PaddingBottom(4)).Children(func() {
+					kit.Button("查看子代理", func() {
+						data := row.data.Peek()
+						v.s.openTask(data.TaskRunID, firstOf(data.TaskName, data.Title))
+					})
+				})
+			})
 			v.permission(row)
 		case "question":
 			v.permission(row)

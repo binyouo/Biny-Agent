@@ -103,6 +103,11 @@ func TestTabsKeyboardAndShortcuts(t *testing.T) {
 	r.focus("变更，3 个文件")
 	r.KeyPress(0, ui.KeyRight)
 	r.settle()
+	if !r.panels.Showing(Commit) || !r.Focused("提交") {
+		t.Fatal("→ 应切到提交并移动焦点")
+	}
+	r.KeyPress(0, ui.KeyRight)
+	r.settle()
 	if !r.panels.Showing(Tools) || !r.Focused("工具") {
 		t.Fatal("→ 应切到工具并移动焦点")
 	}

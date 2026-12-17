@@ -33,6 +33,7 @@ func (s *Store) newSettings() *settings.Center {
 		},
 		Version:     func() string { return s.version },
 		OpenProject: s.OpenProject, OpenSession: s.OpenSession,
+		OpenWorkspace:       func(workspace desk.Workspace) { s.adoptWorkspace(workspace) },
 		PersonalMainChanged: func(ref desk.SessionRef) { s.personalMain.Set(ref) },
 		CapabilitiesChanged: func(_, project string) {
 			if project == "" || project == s.project.Peek() {

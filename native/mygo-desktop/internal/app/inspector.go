@@ -87,6 +87,9 @@ func (s *Store) newPanels() *panels.Panels {
 	p.ChangeCount = func() int { return len(s.changedFiles()) }
 	p.ChangesView = s.changedFilesView
 	p.ToolsView = s.toolsView
+	p.SwitchBranch = func(projectID, branch string, done func(error)) {
+		s.branches.change("switchProjectBranch", projectID, branch, "已切换到分支", done)
+	}
 	p.AttachReference = func(ref panels.Reference) {
 		s.currentComposer().AppendReference(reference{URI: ref.URI, ProjectID: ref.ProjectID, Kind: ref.Kind, Label: ref.Label, Content: ref.Content})
 	}

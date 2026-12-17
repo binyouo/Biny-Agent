@@ -2,7 +2,7 @@
 
 由 `node scripts/audit-mygo-parity.mjs` 生成。功能结论、验收范围和优先级见 [日常替代审计](MYGO_PARITY.md)。
 
-共 276 项，同名引用 149，未检出 101，专用协议 16，原生路径 10。
+共 276 项，同名引用 181，未检出 69，专用协议 16，原生路径 10。
 
 以 `src/desktop/protocol.ts` 中的 desktopIpc 为全集，含事件和窗口操作。按声明顺序逐项列出。证据路径相对于 `native/mygo-desktop/internal`，顶层 Go 文件除外。
 
@@ -26,11 +26,11 @@
 | `removeProject` | `desktop:project:remove` | 同名引用 | app/sessions.go |
 | `refreshProject` | `desktop:project:refresh` | 同名引用 | app/sessions.go |
 | `listProjectBranches` | `desktop:project:branches` | 同名引用 | app/titlebar.go |
-| `projectGitStatus` | `desktop:project:git:status` | 未检出 | — |
-| `initializeProjectGit` | `desktop:project:git:init` | 未检出 | — |
-| `commitProjectFiles` | `desktop:project:git:commit` | 未检出 | — |
-| `projectGitRemote` | `desktop:project:git:remote` | 未检出 | — |
-| `switchProjectBranch` | `desktop:project:branch:switch` | 同名引用 | app/titlebar.go |
+| `projectGitStatus` | `desktop:project:git:status` | 同名引用 | panels/git.go |
+| `initializeProjectGit` | `desktop:project:git:init` | 同名引用 | panels/git.go |
+| `commitProjectFiles` | `desktop:project:git:commit` | 同名引用 | panels/git.go |
+| `projectGitRemote` | `desktop:project:git:remote` | 同名引用 | panels/git.go |
+| `switchProjectBranch` | `desktop:project:branch:switch` | 同名引用 | app/inspector.go |
 | `createProjectBranch` | `desktop:project:branch:create` | 同名引用 | app/titlebar.go |
 | `revealProject` | `desktop:project:reveal` | 同名引用 | app/sidebar_view.go |
 | `openProjectTerminal` | `desktop:project:terminal` | 同名引用 | app/sidebar_view.go |
@@ -57,13 +57,13 @@
 | `deleteSessions` | `desktop:sessions:delete-confirmed` | 同名引用 | app/sidebar.go |
 | `exportSession` | `desktop:session:export` | 同名引用 | app/sidebar_view.go |
 | `importSession` | `desktop:session:import` | 同名引用 | app/sessions.go |
-| `applicationImports` | `desktop:imports:snapshot` | 未检出 | — |
+| `applicationImports` | `desktop:imports:snapshot` | 同名引用 | settings/page_imports.go |
 | `applicationImportsChanged` | `desktop:imports:changed` | 同名引用 | settings/center.go |
-| `previewApplicationImport` | `desktop:imports:preview` | 未检出 | — |
-| `runApplicationImport` | `desktop:imports:run` | 未检出 | — |
-| `setApplicationImportSync` | `desktop:imports:sync:set` | 未检出 | — |
-| `configureApplicationImportSync` | `desktop:imports:sync:selection` | 未检出 | — |
-| `syncApplicationImports` | `desktop:imports:sync:run` | 未检出 | — |
+| `previewApplicationImport` | `desktop:imports:preview` | 同名引用 | settings/page_imports.go |
+| `runApplicationImport` | `desktop:imports:run` | 同名引用 | settings/page_imports.go |
+| `setApplicationImportSync` | `desktop:imports:sync:set` | 同名引用 | settings/page_imports.go |
+| `configureApplicationImportSync` | `desktop:imports:sync:selection` | 同名引用 | settings/page_imports.go |
+| `syncApplicationImports` | `desktop:imports:sync:run` | 同名引用 | settings/page_imports.go |
 | `preparePrompt` | `desktop:agent:prepare-prompt` | 同名引用 | app/composer.go |
 | `sendPrompt` | `desktop:agent:send` | 专用协议 | send · app/composer.go |
 | `mutateQueuedMessage` | `desktop:agent:queue:mutate` | 同名引用 | app/composer.go |
@@ -88,8 +88,8 @@
 | `taskInspection` | `desktop:task:inspection` | 未检出 | — |
 | `readBackgroundProcessOutput` | `desktop:process:output` | 同名引用 | app/background.go |
 | `stopBackgroundProcess` | `desktop:process:stop` | 同名引用 | app/background.go |
-| `planProjection` | `desktop:runtime:plans` | 未检出 | — |
-| `runtimeMutation` | `desktop:runtime:mutation` | 同名引用 | settings/page_automations.go |
+| `planProjection` | `desktop:runtime:plans` | 同名引用 | app/plan.go |
+| `runtimeMutation` | `desktop:runtime:mutation` | 同名引用 | app/plan.go |
 | `automationOverview` | `desktop:automation:overview` | 同名引用 | settings/page_automations.go |
 | `runtimeEvents` | `desktop:runtime:events` | 未检出 | — |
 | `openBrowser` | `desktop:browser:open` | 原生路径 | panels/browser.go |
@@ -97,7 +97,7 @@
 | `browserInspect` | `desktop:browser:inspect` | 未检出 | — |
 | `browserCapture` | `desktop:browser:capture` | 未检出 | — |
 | `browserRelayStatus` | `desktop:browser:relay-status` | 同名引用 | settings/page_browser.go |
-| `remoteAccessStatus` | `desktop:remote:status` | 未检出 | — |
+| `remoteAccessStatus` | `desktop:remote:status` | 同名引用 | settings/page_remote.go |
 | `personalMain` | `desktop:personal:main` | 同名引用 | app/sessions.go |
 | `personalSettings` | `desktop:personal:settings` | 同名引用 | settings/page_personal.go |
 | `personalUpdateSettings` | `desktop:personal:update-settings` | 同名引用 | settings/page_personal.go |
@@ -111,23 +111,23 @@
 | `personalAddPreference` | `desktop:personal:add-preference` | 同名引用 | settings/page_personal.go |
 | `personalRemovePreference` | `desktop:personal:remove-preference` | 同名引用 | settings/page_personal.go |
 | `messageReact` | `desktop:message:react` | 专用协议 | message.react · app/message_actions.go |
-| `remoteAccessStart` | `desktop:remote:start` | 未检出 | — |
-| `remoteAccessStop` | `desktop:remote:stop` | 未检出 | — |
-| `remoteAccessRegenerate` | `desktop:remote:regenerate` | 未检出 | — |
-| `remoteAccessChanged` | `desktop:remote:changed` | 未检出 | — |
-| `remoteAccessSetHostName` | `desktop:remote:host-name` | 未检出 | — |
-| `remoteAccessSetRelay` | `desktop:remote:relay` | 未检出 | — |
-| `remoteAccessSetToken` | `desktop:remote:token` | 未检出 | — |
-| `remoteAccessRemoveDevice` | `desktop:remote:remove-device` | 未检出 | — |
-| `remoteAccessSetRemoteControl` | `desktop:remote:set-remote-control` | 未检出 | — |
+| `remoteAccessStart` | `desktop:remote:start` | 同名引用 | settings/page_remote.go |
+| `remoteAccessStop` | `desktop:remote:stop` | 同名引用 | settings/page_remote.go |
+| `remoteAccessRegenerate` | `desktop:remote:regenerate` | 同名引用 | settings/page_remote.go |
+| `remoteAccessChanged` | `desktop:remote:changed` | 同名引用 | settings/center.go |
+| `remoteAccessSetHostName` | `desktop:remote:host-name` | 同名引用 | settings/page_remote.go |
+| `remoteAccessSetRelay` | `desktop:remote:relay` | 同名引用 | settings/page_remote.go |
+| `remoteAccessSetToken` | `desktop:remote:token` | 同名引用 | settings/page_remote.go |
+| `remoteAccessRemoveDevice` | `desktop:remote:remove-device` | 同名引用 | settings/page_remote.go |
+| `remoteAccessSetRemoteControl` | `desktop:remote:set-remote-control` | 同名引用 | settings/page_remote.go |
 | `remoteClientStatus` | `desktop:remote-client:status` | 未检出 | — |
 | `remoteClientOpen` | `desktop:remote-client:open` | 未检出 | — |
 | `remoteClientForget` | `desktop:remote-client:forget` | 未检出 | — |
 | `remoteClientSetOpenOnLaunch` | `desktop:remote-client:open-on-launch` | 未检出 | — |
 | `remoteHosts` | `desktop:remote-hosts:list` | 同名引用 | app/dialogs.go |
-| `remoteHostCreate` | `desktop:remote-hosts:create` | 未检出 | — |
-| `remoteHostRemove` | `desktop:remote-hosts:remove` | 未检出 | — |
-| `remoteHostTest` | `desktop:remote-hosts:test` | 未检出 | — |
+| `remoteHostCreate` | `desktop:remote-hosts:create` | 同名引用 | settings/page_remote.go |
+| `remoteHostRemove` | `desktop:remote-hosts:remove` | 同名引用 | settings/page_remote.go |
+| `remoteHostTest` | `desktop:remote-hosts:test` | 同名引用 | settings/page_remote.go |
 | `remoteHostBrowse` | `desktop:remote-hosts:browse` | 同名引用 | app/dialogs.go |
 | `remoteHostOpenProject` | `desktop:remote-hosts:open-project` | 同名引用 | app/dialogs.go |
 | `browserRelayInstall` | `desktop:browser:relay-install` | 同名引用 | settings/page_browser.go |
@@ -144,10 +144,10 @@
 | `browserBounds` | `desktop:browser:bounds` | 原生路径 | panels/browser.go |
 | `browserState` | `desktop:browser:state` | 原生路径 | panels/browser.go |
 | `browserOpenRequest` | `desktop:browser:request` | 未检出 | — |
-| `startProjectPreview` | `desktop:project:preview:start` | 未检出 | — |
-| `projectPreviewAvailability` | `desktop:project:preview:availability` | 未检出 | — |
-| `projectPreviewStatus` | `desktop:project:preview:status` | 未检出 | — |
-| `stopProjectPreview` | `desktop:project:preview:stop` | 未检出 | — |
+| `startProjectPreview` | `desktop:project:preview:start` | 同名引用 | panels/preview.go |
+| `projectPreviewAvailability` | `desktop:project:preview:availability` | 同名引用 | panels/preview.go |
+| `projectPreviewStatus` | `desktop:project:preview:status` | 同名引用 | panels/preview.go |
+| `stopProjectPreview` | `desktop:project:preview:stop` | 同名引用 | panels/preview.go |
 | `cookieJarStatus` | `desktop:browser:cookies:status` | 未检出 | — |
 | `exportCookies` | `desktop:browser:cookies:export` | 未检出 | — |
 | `importCookies` | `desktop:browser:cookies:import` | 未检出 | — |
@@ -182,23 +182,23 @@
 | `settingsDraftState` | `desktop:settings:draft-state` | 同名引用 | settings/draft.go |
 | `settingsCloseRequest` | `desktop:settings:close-request` | 未检出 | — |
 | `settingsCloseResponse` | `desktop:settings:close-response` | 未检出 | — |
-| `activitySnapshot` | `desktop:activity:snapshot` | 未检出 | — |
+| `activitySnapshot` | `desktop:activity:snapshot` | 同名引用 | settings/page_activity.go |
 | `maskingOverview` | `desktop:masking:overview` | 同名引用 | settings/page_privacy.go |
 | `maskingDetail` | `desktop:masking:detail` | 同名引用 | settings/page_privacy.go |
 | `maskingClear` | `desktop:masking:clear` | 同名引用 | settings/page_privacy.go |
-| `activityPermissions` | `desktop:activity:permissions` | 同名引用 | settings/page_general.go |
+| `activityPermissions` | `desktop:activity:permissions` | 同名引用 | settings/page_activity.go |
 | `activitySettings` | `desktop:activity:settings` | 同名引用 | settings/draft.go |
 | `activityApplications` | `desktop:activity:applications` | 未检出 | — |
 | `activityUpdateSettings` | `desktop:activity:update-settings` | 同名引用 | settings/draft.go |
-| `activityRequestPermission` | `desktop:activity:request-permission` | 同名引用 | settings/page_general.go |
-| `activitySearch` | `desktop:activity:search` | 未检出 | — |
+| `activityRequestPermission` | `desktop:activity:request-permission` | 同名引用 | settings/page_activity.go |
+| `activitySearch` | `desktop:activity:search` | 同名引用 | settings/page_activity.go |
 | `activitySessionDetail` | `desktop:activity:session-detail` | 未检出 | — |
 | `activitySnapshotPreview` | `desktop:activity:snapshot-preview` | 未检出 | — |
-| `activityReport` | `desktop:activity:report` | 未检出 | — |
+| `activityReport` | `desktop:activity:report` | 同名引用 | settings/page_activity.go |
 | `threadBriefRequest` | `desktop:thread-brief:request` | 未检出 | — |
 | `threadBriefChanged` | `desktop:thread-brief:changed` | 未检出 | — |
 | `dailyMemoryNote` | `desktop:memory:daily-note` | 未检出 | — |
-| `activityClear` | `desktop:activity:clear` | 未检出 | — |
+| `activityClear` | `desktop:activity:clear` | 同名引用 | settings/page_activity.go |
 | `activityEvent` | `desktop:activity:event` | 未检出 | — |
 | `searchMemory` | `desktop:memory:search` | 同名引用 | settings/page_memory.go |
 | `addMemoryEntry` | `desktop:memory:add` | 同名引用 | settings/page_memory.go |
@@ -228,7 +228,7 @@
 | `readInlineImage` | `desktop:file:read-image` | 同名引用 | app/view.go |
 | `openWorkspaceFile` | `desktop:file:open` | 同名引用 | app/attachments.go |
 | `openExternal` | `desktop:external:open` | 同名引用 | settings/page_mcp.go |
-| `openSystemSettings` | `desktop:system-settings:open` | 同名引用 | settings/page_general.go |
+| `openSystemSettings` | `desktop:system-settings:open` | 同名引用 | settings/page_activity.go |
 | `setSidebarWidth` | `desktop:ui:sidebar-width` | 同名引用 | app/sidebar_view.go |
 | `setFilePanelWidth` | `desktop:ui:file-panel-width` | 同名引用 | panels/inspector.go |
 | `setThemePreference` | `desktop:ui:theme` | 同名引用 | settings/draft.go |

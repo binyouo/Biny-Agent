@@ -200,6 +200,11 @@ type RowData struct {
 	CanRetry                        bool           `json:"canRetry"`
 	// Pending 标记只在本地显示、尚未收到回执的用户消息。
 	Pending bool `json:"-"`
+	// TaskID、TaskRunID、TaskStatus 是子代理任务行的标识，用于打开执行记录。
+	TaskID     string `json:"-"`
+	TaskRunID  string `json:"-"`
+	TaskName   string `json:"-"`
+	TaskStatus string `json:"-"`
 }
 
 type TimelineFrame struct {

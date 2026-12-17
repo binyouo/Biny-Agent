@@ -17,6 +17,7 @@ type PageFactory func(mygo.WebViewOptions) (*mygo.WebView, error)
 type browser struct {
 	p         *Panels
 	byProject map[string]*browserTabs
+	previews  map[string]*projectPreview
 }
 type browserTabs struct {
 	tabs    *ui.Signal[[]*webTab]
@@ -29,7 +30,9 @@ type webTab struct {
 	private                           bool
 }
 
-func newBrowser(p *Panels) *browser { return &browser{p: p, byProject: map[string]*browserTabs{}} }
+func newBrowser(p *Panels) *browser {
+	return &browser{p: p, byProject: map[string]*browserTabs{}, previews: map[string]*projectPreview{}}
+}
 func (b *browser) group(id string) *browserTabs {
 	if b.byProject[id] == nil {
 		b.byProject[id] = &browserTabs{project: id, tabs: ui.NewSignalFunc[[]*webTab](nil, nil), current: ui.NewSignal[*webTab](nil)}
@@ -221,6 +224,7 @@ func (p *Panels) browserView(project string) {
 			}
 		})
 	})
+	ui.Dynamic(func() { p.browser.preview(project).toolbar() })
 	ui.DynamicOn(g.current.Get, func(t *webTab) {
 		if t == nil {
 			emptyState("globe", "新建标签页", "打开项目预览、本地服务或网站。", func() {

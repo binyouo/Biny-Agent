@@ -129,6 +129,11 @@ type Store struct {
 	branches                  *branches
 	suggest                   suggestions
 	systemDark                bool
+	plan                      *ui.Signal[*PlanProjection]
+	planTimer                 *time.Timer
+	taskOpen                  *ui.Signal[bool]
+	taskDetail                *ui.Signal[*taskDetail]
+	taskSeq                   int
 }
 
 type detail struct {
@@ -153,6 +158,7 @@ func NewStore(backend desk.Backend, prefs *desk.Prefs, platform Platform, post f
 		stopping: ui.NewSignal(""), composers: map[string]*Composer{}, theme: ui.NewSignal("system"),
 
 		renderMarkdown: ui.NewSignal(true), streaming: ui.NewSignal(true), pointer: ui.NewSignal(kit.PointerAt{}), dialogs: newDialogs(),
+		plan: ui.NewSignal[*PlanProjection](nil), taskOpen: ui.NewSignal(false), taskDetail: ui.NewSignal[*taskDetail](nil),
 	}
 	s.shell = desk.Shell{Client: s.client, Prefs: prefs, Tell: s.tell, Fail: s.fail, OpenURL: platform.OpenURL, RevealPath: platform.RevealPath, ChooseFiles: platform.ChooseFiles}
 	s.tools = ui.NewSignalFunc(composerCatalog{}, nil)
@@ -174,7 +180,13 @@ func NewStore(backend desk.Backend, prefs *desk.Prefs, platform Platform, post f
 }
 
 // Close 放弃等待中的调用。之后到达的结果不再写入界面状态。
-func (s *Store) Close() { s.panels.Dispose(); s.client.Close() }
+func (s *Store) Close() {
+	if s.planTimer != nil {
+		s.planTimer.Stop()
+	}
+	s.panels.Dispose()
+	s.client.Close()
+}
 
 func (s *Store) call(op string, in, out any, done func(error)) { s.client.Op(op, in, out, done) }
 
@@ -335,6 +347,7 @@ func (s *Store) applyTimeline(frame TimelineFrame) {
 		}
 	}
 	s.hasEarlier.Set(frame.Hidden > 0 || frame.Stored || frame.HasEarlier)
+	s.schedulePlan()
 }
 
 // putRow 更新或新建一行，返回是否新建。
@@ -456,6 +469,7 @@ func (s *Store) reconnect(boot desk.Bootstrap) {
 	if here.SessionID != "" {
 		s.nav++
 		s.finish(s.nav)
+		s.schedulePlan()
 		s.reopen()
 	}
 	for _, composer := range s.composers {
@@ -492,9 +506,11 @@ func (s *Store) adoptSession(projectID, sessionID string) {
 	}
 	s.nav++
 	s.finish(s.nav)
+	s.closeTask()
 	s.session.Set(sessionID)
 	s.heroStart.Set(false)
 	s.draftProject.Set("")
+	s.schedulePlan()
 	s.reopen()
 	s.catalog.Refresh(projectID, "", sessionID)
 }

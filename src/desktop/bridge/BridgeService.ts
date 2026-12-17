@@ -121,6 +121,7 @@ export class BridgeService {
     await settings.recoverAtStartup();
     const appearance = { dark: false };
     const desktop = await BridgeDesktopApi.create({
+      shared: environment.shared === true,
       desktopRoot: environment.desktopRoot, userDataRoot, browser, version: (createRequire(import.meta.url)("../../../package.json") as { version: string }).version, configStore, state, projects, agents, settings, port: window,
       systemDark: () => appearance.dark,
       emit: (method, payload) => {

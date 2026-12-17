@@ -29,18 +29,21 @@ var pages = []page{
 func init() {
 	views := map[string]func(*Center){
 		"技能": (*Center).skillsPage, "插件": (*Center).pluginsPage,
-		"MCP 服务器":  (*Center).mcpPage,
-		"浏览器":      (*Center).browserPage,
-		"关于":       (*Center).aboutPage,
-		"隐私脱敏":     (*Center).privacyPage,
-		"网络搜索":     (*Center).webSearchPage,
-		"通用":       (*Center).general,
-		"模型":       (*Center).modelsPage,
-		"聊天":       (*Center).chatPage,
-		"Token 节省": (*Center).tokensPage,
-		"记忆":       (*Center).memoryPage,
-		"个人助手":     (*Center).personalPage,
-		"定时任务":     (*Center).automationsPage,
+		"MCP 服务器":          (*Center).mcpPage,
+		"浏览器":              (*Center).browserPage,
+		"关于":               (*Center).aboutPage,
+		"隐私脱敏":             (*Center).privacyPage,
+		"网络搜索":             (*Center).webSearchPage,
+		"通用":               (*Center).general,
+		"模型":               (*Center).modelsPage,
+		"聊天":               (*Center).chatPage,
+		"Token 节省":         (*Center).tokensPage,
+		"记忆":               (*Center).memoryPage,
+		"个人助手":             (*Center).personalPage,
+		"定时任务":             (*Center).automationsPage,
+		"导入":               (*Center).importsPage,
+		"远程访问":             (*Center).remotePage,
+		"Computer History": (*Center).activityPage,
 	}
 	for i := range pages {
 		pages[i].view = views[pages[i].tab]

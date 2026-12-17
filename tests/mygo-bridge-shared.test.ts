@@ -47,7 +47,7 @@ test("共享模式互斥、浏览器环境持久化和 MCP 服务管理", {
       await assert.rejects(other.call("hello", { protocol: 2 }), /正在使用原有数据/u);
       assert.equal((await other.exited).code, 73);
     } finally { await other.close(); }
-    await assert.rejects(active.desktop("remoteAccessStatus"), /主窗口/u);
+    assert.equal((await active.desktop("remoteAccessStatus")).state, "disabled");
     const directory = path.join(root, "project");
     mkdirSync(directory);
     const { project } = await active.openProject(directory);

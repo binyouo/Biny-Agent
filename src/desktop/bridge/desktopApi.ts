@@ -17,6 +17,8 @@ import { DesktopMcpService } from "../electron/main/DesktopMcpService.js";
 import { DesktopPersonalOverview } from "../electron/main/DesktopPersonalOverview.js";
 import { DesktopPersonalService, personalAssistantTitle } from "../electron/main/DesktopPersonalService.js";
 import { DesktopPreviewService } from "../electron/main/DesktopPreviewService.js";
+import { DesktopRemoteStore } from "../electron/main/DesktopRemoteStore.js";
+import { electronSafeStorageCipher } from "../electron/main/DesktopSafeStorageCredentialStore.js";
 import type { DesktopProjectService } from "../electron/main/DesktopProjectService.js";
 import type { DesktopSettingsTransaction } from "../electron/main/DesktopSettingsTransaction.js";
 import { DesktopSkillService } from "../electron/main/DesktopSkillService.js";
@@ -32,6 +34,7 @@ export type DesktopMethod = keyof typeof desktopIpc;
 type RegisterContext = Parameters<typeof registerDesktopIpc>[0];
 
 interface BridgeDesktopOptions {
+  shared: boolean;
   desktopRoot: string;
   userDataRoot: string;
   browser?: RegisterContext["browser"];
@@ -118,13 +121,19 @@ export class BridgeDesktopApi {
       emit: (snapshot) => emit("activityEvent", snapshot)
     });
     await activity.initialize();
+    const remoteStore = new DesktopRemoteStore(desktopRoot, options.shared
+      ? electronSafeStorageCipher
+      : async () => ({ isAvailable: () => false, encrypt: () => { throw new Error("系统加密存储不可用。"); }, decrypt: () => { throw new Error("系统加密存储不可用。"); } }));
+    await remoteStore.load();
+    if (remoteStore.loadError) console.warn(`[RemoteAccess] ${remoteStore.loadError}`);
     const remoteAccess = new RemoteAccess({
       list: async () => (await projects.remoteWorkspaces()).filter((workspace) => workspace.path !== personal.workspacePath),
       personal: async () => ({ ...await personal.main(), title: personalAssistantTitle }),
       listHidden: async () => (await projects.remoteWorkspaces()).filter((workspace) => workspace.path === personal.workspacePath),
       attach: (projectId) => agents.attachRemoteClient(projectId),
       resident: () => agents.residentProjectIds()
-    }, () => emit("remoteAccessChanged", undefined), { lan: {} });
+    }, () => emit("remoteAccessChanged", undefined), { saved: remoteStore.host(), save: remoteStore.persistent ? (state) => remoteStore.saveHost(state) : undefined, lan: {} });
+    remoteAccess.resume();
     let draftOpen = false;
     const imports = new DesktopApplicationImports(new ApplicationImportService({ configStore }), async () => {
       if (draftOpen) throw new Error("请先保存或取消其他设置更改，再导入内容。");
@@ -141,7 +150,8 @@ export class BridgeDesktopApi {
       skills: new DesktopSkillService(state, configStore, globalThis.fetch),
       mcp,
       getActivityPermissions: (): ActivityPermissionStatus => ({ platform: process.platform, screenRecording: "unknown", accessibility: false, openSettingsCapable: true }),
-      nativeWindowEvent: options.browser ? browserEvent : undefined,
+      // 适配器只有一个受信任的界面进程，等价于原版的主窗口。
+      nativeWindowEvent: browserEvent,
       browser: options.browser ?? pending<RegisterContext["browser"]>("内置浏览器"),
       remoteClient: pending<RegisterContext["remoteClient"]>("远程连接窗口"),
       quickChatContext: pending<RegisterContext["quickChatContext"]>("Quick Chat"),
@@ -168,7 +178,7 @@ export class BridgeDesktopApi {
   async invoke(method: DesktopMethod, args: readonly unknown[]): Promise<unknown> {
     const handler = this.handlers.get(desktopIpc[method]);
     if (!handler) throw new Error(`桌面接口 ${method} 不可调用。`);
-    return await handler(browserMethods.has(method) ? browserEvent : bridgeEvent, ...args);
+    return await handler(browserEvent, ...args);
   }
 
   async close(): Promise<void> {
@@ -183,12 +193,8 @@ export class BridgeDesktopApi {
 // 处理函数用发送方区分外观预览的归属。适配器只有一个界面，固定一个身份即可。
 const bridgeEvent = { sender: { id: 1, once: () => undefined } } as unknown as Parameters<DesktopHandler>[0];
 
-// 仅浏览器管理调用能通过主窗口校验，其他桌面通道继续使用普通管道事件。
+// 主窗口校验只接受这个固定身份；适配器进程只有一个受信任的界面。
 const browserEvent = { ...bridgeEvent };
-const browserMethods = new Set<DesktopMethod>([
-  "browserEnvironments", "browserEnvironmentCreate", "browserEnvironmentUpdate", "browserEnvironmentDelete", "browserEnvironmentClear",
-  "browserRelayStatus", "browserRelayInstall", "browserRelayOpenChrome", "browserRelaySetup", "browserRelayDisconnect"
-]);
 
 function pending<Service>(name: string): Service {
   return new Proxy({}, { get: () => () => { throw new Error(`${name}尚未接入。`); } }) as Service;

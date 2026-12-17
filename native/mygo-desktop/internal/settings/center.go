@@ -34,9 +34,10 @@ type Hooks struct {
 	CapabilitiesChanged func(scope, projectID string)
 	QuickChatChanged    func(json.RawMessage)
 	PersonalMainChanged func(desk.SessionRef)
-	// OpenProject、OpenSession 在设置关闭后调用。
-	OpenProject func()
-	OpenSession func(desk.SessionRef)
+	// OpenProject、OpenSession、OpenWorkspace 在设置关闭后调用。
+	OpenProject   func()
+	OpenSession   func(desk.SessionRef)
+	OpenWorkspace func(desk.Workspace)
 }
 
 func (h *Hooks) workspace() (desk.Workspace, bool) {
@@ -109,6 +110,8 @@ type Center struct {
 	title  ui.Element
 	closed func(bool)
 	kept   map[string]any
+	// importsVersion、remoteVersion 在适配器推送后递增，对应页面据此重新读取。
+	importsVersion, remoteVersion *ui.Signal[int]
 }
 
 // question 是一次确认。no 在取消时执行，可以为空。
@@ -123,12 +126,17 @@ func New(shell desk.Shell, hooks Hooks) *Center {
 	c := &Center{
 		Shell: shell, hooks: hooks, open: ui.NewSignal(false), tab: ui.NewSignal(pages[0].tab), query: ui.NewSignal(""), chosen: ui.NewSignal(0),
 		toast: ui.NewSignal(toast{}), asking: ui.NewSignal[*question](nil), scroll: ui.NewScrollState(), kept: map[string]any{},
+		importsVersion: ui.NewSignal(0), remoteVersion: ui.NewSignal(0),
 	}
 	c.draft = newDraft(shell.Client, &c.hooks, shell.Fail)
 	shell.Client.On("applicationImportsChanged", func(change doc) {
+		c.importsVersion.Set(c.importsVersion.Peek() + 1)
 		if c.open.Peek() && yes(change, "settingsChanged") {
 			c.draft.reload()
 		}
+	})
+	shell.Client.On("remoteAccessChanged", func(doc) {
+		c.remoteVersion.Set(c.remoteVersion.Peek() + 1)
 	})
 	return c
 }
