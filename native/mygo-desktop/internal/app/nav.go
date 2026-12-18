@@ -26,6 +26,7 @@ func (s *Store) active() desk.SessionRef {
 // begin 开始一次导航，途中的旧导航作废。
 func (s *Store) begin(target desk.SessionRef) int {
 	s.nav++
+	s.referenceTarget.Set(sourceLocation{})
 	s.going = nil
 	s.pending.Set(target)
 	return s.nav
@@ -43,6 +44,7 @@ func (s *Store) finish(nav int) {
 func (s *Store) cancelNavigation() {
 	interrupted := s.going != nil
 	s.nav++
+	s.referenceTarget.Set(sourceLocation{})
 	s.finish(s.nav)
 	if interrupted && s.session.Peek() != "" {
 		s.reopen()

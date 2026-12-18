@@ -208,6 +208,12 @@ func sourceRow(rows []*Row, message string) *Row {
 	return nil
 }
 
+// 每次点击都产生新的定位。即使消息相同，上一次的定时器也不能清除这次高亮。
+type sourceLocation struct {
+	message string
+	nav     int
+}
+
 func (s *Store) openSource(project, session, message string) {
 	target := desk.SessionRef{ProjectID: project, SessionID: session}
 	s.OpenSession(target)
@@ -215,26 +221,27 @@ func (s *Store) openSource(project, session, message string) {
 		return
 	}
 	focus := func() {
-		s.referenceTarget.Set(message)
+		location := sourceLocation{message, s.nav}
+		s.referenceTarget.Set(location)
 		if sourceRow(s.rows.Peek(), message) != nil {
 			return
 		}
 		if !s.hasEarlier.Peek() {
-			s.referenceTarget.Set("")
+			s.referenceTarget.Set(sourceLocation{})
 			s.warn("未在当前会话找到原消息。")
 			return
 		}
-		in, nav := s.target(), s.nav
+		in := s.target()
 		in["target"] = message
 		s.call("session.earlier", in, nil, func(err error) {
-			if s.nav != nav || s.referenceTarget.Peek() != message {
+			if s.nav != location.nav || s.referenceTarget.Peek() != location {
 				return
 			}
 			if err != nil {
-				s.referenceTarget.Set("")
+				s.referenceTarget.Set(sourceLocation{})
 				s.fail(err)
 			} else if sourceRow(s.rows.Peek(), message) == nil {
-				s.referenceTarget.Set("")
+				s.referenceTarget.Set(sourceLocation{})
 				s.warn("未在当前会话找到原消息。")
 			}
 		})

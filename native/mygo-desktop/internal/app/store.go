@@ -66,7 +66,7 @@ type Store struct {
 	speechStop                               func()
 	speechGeneration                         uint64
 	referenceRequest                         int
-	referenceTarget                          *ui.Signal[string]
+	referenceTarget                          *ui.Signal[sourceLocation]
 	recipeNotices                            *ui.Signal[[]recipeNotice]
 	skillExtraction                          *ui.Signal[*skillExtractionState]
 	limitDismissed                           *ui.Signal[string]
@@ -169,7 +169,7 @@ func NewStore(backend desk.Backend, prefs *desk.Prefs, platform Platform, post f
 		phase: ui.NewSignal(bridge.Starting), phaseError: ui.NewSignal(""), notices: kit.NewNotices(),
 		project: ui.NewSignal(""), workspace: ui.NewSignalFunc(desk.Workspace{}, nil), session: ui.NewSignal(""), draftProject: ui.NewSignal(""),
 		heroStart: ui.NewSignal(false), pending: ui.NewSignal(desk.SessionRef{}), personalMain: ui.NewSignal(desk.SessionRef{}),
-		referenceTarget: ui.NewSignal(""), showTokens: ui.NewSignal(true), collapseThinking: ui.NewSignal(true), dollarMath: ui.NewSignal(true), clock: ui.NewSignal(0), focusInput: ui.NewSignal(0), toEnd: ui.NewSignal(0),
+		referenceTarget: ui.NewSignal(sourceLocation{}), showTokens: ui.NewSignal(true), collapseThinking: ui.NewSignal(true), dollarMath: ui.NewSignal(true), clock: ui.NewSignal(0), focusInput: ui.NewSignal(0), toEnd: ui.NewSignal(0),
 		state: ui.NewSignalFunc(SessionState{}, nil), rows: ui.NewSignalFunc[[]*Row](nil, slices.Equal),
 		historyBusy: ui.NewSignal(false), branching: map[desk.SessionRef]bool{}, earlierBusy: ui.NewSignal(false),
 		rowIndex: map[string]*Row{}, hasEarlier: ui.NewSignal(false), loading: ui.NewSignal(true),
@@ -523,7 +523,7 @@ func (s *Store) resetTimeline() {
 	s.expanded.Clear()
 	s.dialogs.sources.Set(reference{})
 	s.dialogs.date.Set(reference{})
-	s.referenceTarget.Set("")
+	s.referenceTarget.Set(sourceLocation{})
 	s.recipeNotices.Set(nil)
 	s.skillExtraction.Set(nil)
 }

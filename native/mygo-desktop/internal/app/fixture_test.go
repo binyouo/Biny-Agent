@@ -21,7 +21,7 @@ import (
 type chatFixture struct {
 	Name                                              string
 	DateDetail                                        json.RawMessage
-	Reference                                         *reference
+	Reference                                         *panels.Reference
 	Rows                                              []json.RawMessage
 	Detail                                            json.RawMessage
 	Width, Height, Font, SidebarWidth, FilePanelWidth float32
@@ -143,7 +143,7 @@ func TestChatFixture(t *testing.T) {
 		t.Fatal("missing user bubble")
 	}
 	boxes := map[string]any{"user": bubble, "answer": f.bounds(t, r, "回复正文")}
-	if f.Name == "thinking" || f.Name == "tools" {
+	if f.Name == "thinking" || f.Name == "tools" || f.Name == "mixed" {
 		boxes["activity"] = f.bounds(t, r, "思考与工具调用")
 		title := r.store.rows.Peek()[1].data.Peek().Title
 		boxes["title"] = title
@@ -159,8 +159,29 @@ func TestChatFixture(t *testing.T) {
 	}
 	if dir := os.Getenv("BINY_MYGO_SHOTS"); dir != "" {
 		r.shot("mygo")
+		if f.Name == "reply" {
+			label := "回复自「" + f.User + "」"
+			action, found := r.AccessByRole(ui.RoleButton, label)
+			if !found || action.Offscreen || action.Disabled || action.Bounds.W <= 0 || action.Bounds.X+action.Bounds.W > f.Width {
+				t.Fatal("缺少回复原文按钮")
+			}
+			button := action.Bounds
+			boxes["reply"] = map[string]float32{"X": button.X, "Y": button.Y, "H": button.H}
+			boxes["notice"] = f.bounds(t, r, "消息来源")
+			conclusion, ok := r.Find("后台核对完毕。")
+			if !ok {
+				t.Fatal("结论缺失")
+			}
+			boxes["conclusion"] = conclusion
+			r.click(label)
+			r.Advance(time.Second)
+			if r.store.referenceTarget.Peek().message != "m1" {
+				t.Fatal("未定位原问题")
+			}
+		}
 		if ref := f.Reference; ref != nil {
 			r.wantNo(ref.URI)
+			wantResolves := 1
 			r.backend.set("referenceResolve", *ref)
 			if f.Name == "date" {
 				r.backend.set("referenceDateDetail", f.DateDetail)
@@ -191,13 +212,25 @@ func TestChatFixture(t *testing.T) {
 				}
 				boxes["date"] = dialog.Bounds
 				r.shot("mygo-expanded")
+			} else if f.Name == "source" {
+				wantResolves++
+				r.Advance(time.Second)
+				if r.store.referenceTarget.Peek().message != ref.MessageID {
+					t.Fatal("未定位原文")
+				}
+				r.ClickAt(ui.Point{X: link.X + f.Font, Y: link.Y + link.H/2})
+				r.settle()
+				r.Advance(1600 * time.Millisecond)
+				if r.store.referenceTarget.Peek().message != ref.MessageID {
+					t.Fatal("重复定位未刷新高亮")
+				}
 			} else {
 				r.want(ref.Content)
 			}
 			if _, raw := r.Find(ref.Kind); raw {
 				t.Fatalf("引用类型未翻译 %q", ref.Kind)
 			}
-			if calls := r.backend.named("referenceResolve"); len(calls) != 1 || calls[0].Args[0] != ref.ProjectID || calls[0].Args[1] != ref.URI {
+			if calls := r.backend.named("referenceResolve"); len(calls) != wantResolves || calls[0].Args[0] != ref.ProjectID || calls[0].Args[1] != ref.URI {
 				t.Fatalf("引用解析错误 %v", calls)
 			}
 			r.shot("mygo-reference")
@@ -234,6 +267,13 @@ func TestChatFixture(t *testing.T) {
 			} else {
 				r.click("展开活动")
 				r.want("检查会话记录")
+				if f.Name == "mixed" {
+					r.want("复查执行结果")
+					r.want("echo attempt-2")
+					if items := r.store.rows.Peek()[1].data.Peek().Items; len(items) != 4 || items[0].Type != "reasoning" || items[1].ID != "call-1" || items[2].Type != "reasoning" || items[3].ID != "call-2" {
+						t.Fatal("缺少执行阶段")
+					}
+				}
 				r.click("执行 echo attempt-1")
 				r.want("命令输出")
 				if _, ok := r.Find("attempt-1"); !ok {
@@ -250,7 +290,7 @@ func TestChatFixture(t *testing.T) {
 			boxes["rail"] = rail
 			boxes["expandedAnswer"] = f.bounds(t, r, "回复正文")
 			name := "思考正文"
-			if f.Name == "tools" {
+			if f.Name == "tools" || f.Name == "mixed" {
 				name = "命令正文"
 			}
 			detail := f.bounds(t, r, name)

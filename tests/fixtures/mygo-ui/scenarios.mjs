@@ -1,7 +1,6 @@
 // Both renderers receive the same saved session, including the bridge's nested activity rows.
 export function scenarios(base) {
   const reasoningContent = "**检查会话记录**\n\n先核对请求编号，再查看执行结果。";
-  const tool = { tool: "Bash", toolCallId: "call-1" };
   const user = { type: "user_message", messageId: "m1", content: base.user, time: base.session.updatedAt };
   const answer = {
     type: "assistant_message",
@@ -26,7 +25,25 @@ ${base.assistant}`;
     conversations: [{ sessionId: base.session.id, messageId: user.messageId, time: "10:00", quote: base.user }],
     facts: [], scheduled: [], runs: [], coverage: {}, hasMore: {}
   };
+  const source = { ...reference, threadId: base.session.id, messageId: user.messageId,
+    uri: `biny://thread/${base.session.id}/message/${user.messageId}`, label: "原问题", content: user.content };
+  const longQuestion = "请检查恢复会话后是否重复发送了消息，先核对请求编号，再查看执行记录，最后说明如何确认只有一次请求，并保留具体的验证步骤。";
+  const commands = [1, 2].flatMap((n) => {
+    const id = { tool: "Bash", toolCallId: "call-" + n };
+    return [
+      { ...id, type: "tool_call", args: { command: "echo attempt-" + n },
+        reasoningContent: n === 1 ? reasoningContent : "**复查执行结果**\n\n核对第二次本地检查。", time: `2026-01-01T08:00:0${2*n-1}.000Z` },
+      { ...id, type: "tool_result", result: { stdout: "attempt-" + n, exitCode: 0 }, time: `2026-01-01T08:00:0${2*n}.000Z` }
+    ];
+  });
   return [
+    { ...base, name: "reply", events: [user, answer,
+      { ...answer, messageId: "n1", parentMessageId: answer.messageId, slotId: "n1", content: "后台核对完毕。",
+        metadata: { notice: { kind: "task", title: "核对记录", replyTo: { sessionId: base.session.id, messageId: user.messageId, text: user.content } } } }
+    ] },
+    { ...base, name: "mixed", activity: true, width: 960, height: 880, user: longQuestion,
+      events: [{ ...user, content: longQuestion }, ...commands, answer] },
+    { ...base, name: "source", reference: source, events: [user, { ...answer, content: `[原问题](${source.uri})` }] },
     { ...base, name: "math", assistant: math, events: [user, { ...answer, content: math }] },
     { ...base, name: "date", reference: date, dateDetail, events: [user, { ...answer, content: `查看 [今天](${date.uri}) 的对话。` }] },
     { ...base, name: "chat", assistant, reference, events: [user, { ...answer, content: assistant }] },
@@ -48,23 +65,7 @@ ${base.assistant}`;
       name: "tools",
       activity: true,
       width: 820,
-      events: [
-        user,
-        {
-          type: "tool_call",
-          ...tool,
-          args: { command: "echo attempt-1" },
-          reasoningContent,
-          time: "2026-01-01T08:00:01.000Z"
-        },
-        {
-          type: "tool_result",
-          ...tool,
-          result: { stdout: "attempt-1", exitCode: 0 },
-          time: "2026-01-01T08:00:02.000Z"
-        },
-        answer
-      ]
+      events: [user, ...commands.slice(0, 2), answer]
     }
   ];
 }

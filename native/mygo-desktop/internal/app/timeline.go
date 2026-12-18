@@ -35,27 +35,30 @@ func (s *Store) timelineView() {
 			view.list.Style(st.Width(st.Fill), st.Height(st.Fill), st.PaddingTop(titlebarHeight+8), st.PaddingBottom(32), st.PaddingRight(s.panels.RailInset))
 		})
 		c, sent := ui.Current(), s.toEnd.Peek()
-		ui.Watch(func() *Row {
-			id := s.referenceTarget.Get()
-			if id == "" {
-				return nil
+		type focusTarget struct {
+			sourceLocation
+			row *Row
+		}
+		ui.Watch(func() focusTarget {
+			location := s.referenceTarget.Get()
+			if location.message == "" {
+				return focusTarget{}
 			}
-			return sourceRow(s.rows.Get(), id)
-		}, func(row, _ *Row) {
-			if row == nil {
+			return focusTarget{location, sourceRow(s.rows.Get(), location.message)}
+		}, func(target, _ focusTarget) {
+			if target.row == nil {
 				return
 			}
-			id := s.referenceTarget.Peek()
 			c.After(0, func() {
-				if !view.list.Valid() || s.referenceTarget.Peek() != id {
+				if !view.list.Valid() || s.referenceTarget.Peek() != target.sourceLocation || s.nav != target.nav {
 					return
 				}
 				for i, current := range s.rows.Peek() {
-					if current == row {
+					if current == target.row {
 						view.list.ScrollTo(i, st.Center)
 						c.After(2400*time.Millisecond, func() {
-							if s.referenceTarget.Peek() == id {
-								s.referenceTarget.Set("")
+							if s.referenceTarget.Peek() == target.sourceLocation {
+								s.referenceTarget.Set(sourceLocation{})
 							}
 						})
 						return
@@ -94,12 +97,18 @@ func (v *timelineView) row(row *Row) {
 	if row.Kind == "assistant" {
 		frame = st.Of(rowFrame, st.PaddingTop(9))
 	}
+	if row.Kind == "reply" {
+		frame = st.Of(rowFrame, st.PaddingTop(0), st.PaddingBottom(5))
+	}
+	if row.Kind == "label" {
+		frame = st.Of(rowFrame, st.PaddingTop(7), st.PaddingBottom(16))
+	}
 	if row.Kind == "reactions" {
 		frame = st.Of(rowFrame, st.Padding(0, 16))
 	}
 	container := ui.Column().Style(frame)
 	if row.Kind == "user" || row.Kind == "assistant" {
-		container.Style(st.When(func() bool { id := v.s.referenceTarget.Get(); return id != "" && v.messageID(row) == id }, st.Background(kit.AccentSoft), st.Radius(8)))
+		container.Style(st.When(func() bool { id := v.s.referenceTarget.Get().message; return id != "" && v.messageID(row) == id }, st.Background(kit.AccentSoft), st.Radius(8)))
 	}
 	if row.Kind != "user" {
 		// 同一条回复的正文、思考和操作栏分别是虚拟列表里的独立行。
@@ -157,7 +166,18 @@ func (v *timelineView) row(row *Row) {
 			v.question(row)
 		case "versions":
 			ui.Row().Style(st.Align(st.Center), st.Gap(5)).Children(func() { v.versions(row) })
-		case "notice", "label", "reply", "compaction", "empty", "saved", "steering":
+		case "label":
+			ui.Row().Role(ui.RoleGroup).Label("消息来源").Style(st.Width(st.Fill)).Children(func() {
+				ui.Text(func() string {
+					if stamp := clockTime(row.data.Get().Time); stamp != "" {
+						return row.text.Get() + " · " + stamp
+					}
+					return row.text.Get()
+				}).Style(kit.Font(12), st.LineHeight(1.4), st.TextColor(kit.Secondary))
+			})
+		case "reply":
+			ui.Row().Style(st.Width(st.Fill)).Children(func() { v.replyTo(row) })
+		case "notice", "compaction", "empty", "saved", "steering":
 			v.notice(row)
 		case "outcome":
 			v.notice(row)
@@ -601,6 +621,20 @@ func diffLine(text string) st.Attr {
 		return st.TextColor(kit.Tertiary)
 	}
 	return st.TextColor(kit.Text)
+}
+
+func (v *timelineView) replyTo(row *Row) {
+	label := func() string { return "回复自「" + row.text.Get() + "」" }
+	ui.ButtonBase().Label(label).Tooltip(row.text.Get).Disabled(func() bool { return row.data.Get().ReplyTo == "" }).
+		Style(st.AlignSelf(st.Start), st.MaxWidth(st.Fill), st.Direction(st.Horizontal), st.Align(st.Center), st.Gap(4),
+			kit.Font(12), st.LineHeight(1.5), st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Secondary))).
+		OnClick(func() {
+			s := v.s
+			s.openSource(s.project.Peek(), s.session.Peek(), row.data.Peek().ReplyTo)
+		}).Children(func() {
+		kit.Icon("corner-down-right", 12)
+		ui.Text(label).Style(st.MinWidth(0), st.SingleLine(true))
+	})
 }
 
 func (v *timelineView) notice(row *Row) {

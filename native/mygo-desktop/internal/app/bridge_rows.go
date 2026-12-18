@@ -53,7 +53,7 @@ func (r *RowData) UnmarshalJSON(body []byte) error {
 			Summary     string
 			SavedTokens int
 		}
-		Reply *struct{ Text string }
+		Reply *struct{ MessageID, Text string }
 		Saved *struct {
 			Unknown  bool
 			Messages []struct {
@@ -138,7 +138,7 @@ func (r *RowData) UnmarshalJSON(body []byte) error {
 	}
 	if wire.Reply != nil {
 		r.Text = wire.Reply.Text
-		r.Title = "回复"
+		r.ReplyTo = wire.Reply.MessageID
 	}
 	if r.Kind == "empty" {
 		r.Text = "本轮没有文字回复"

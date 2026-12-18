@@ -108,7 +108,7 @@ async function compare(f, dir) {
   if (report.failures.length) process.exitCode = 1;
   return suffixes.map((suffix) => {
     const label =
-      { math: "行内公式与分式", date: "日期引用", chat: "消息引用", thinking: "深色思考", tools: "窄屏命令" }[f.name] +
+      { reply: "后台结论回复原文", mixed: "长提问与四阶段执行", source: "重复定位原文", math: "行内公式与分式", date: "日期引用", chat: "消息引用", thinking: "深色思考", tools: "窄屏命令" }[f.name] +
       { "": "", "-expanded": " · 展开", "-hover": " · 悬停" }[suffix];
     const percent = (100 * report.pixels[f.name + suffix]).toFixed(2);
     return `<section><h2>${label} · 像素差 ${percent}% · <a href="${f.name}/comparison.json">查看测量结果</a></h2>
@@ -159,7 +159,7 @@ try {
     const dir = path.join(output, f.name);
     const turns = buildSessionTimeline(f.events, []);
     const rows = buildTimelineRows(turns, new WeakMap(), { sessionId: f.session.id, readOnly: false });
-    const detailId = f.name === "tools" ? "call-1" : rows.find((row) => row.activity)?.activity.phases[0].id;
+    const detailId = ["tools", "mixed"].includes(f.name) ? "call-1" : rows.find((row) => row.activity)?.activity.phases[0].id;
     const data = path.join(dir, "fixture.json");
     if (f.activity && !detailId) throw Error(f.name + " 缺少活动项");
     writeFileSync(data, JSON.stringify({ ...f, rows, detail: detailId && timelineItemDetail(turns, detailId) }));

@@ -38,11 +38,11 @@ func TestReferenceNavigation(t *testing.T) {
 	r.answer("session.earlier", 0, nil, nil)
 	r.Advance(500 * time.Millisecond)
 	r.want("较早的回复")
-	if r.store.referenceTarget.Peek() != "old" {
+	if r.store.referenceTarget.Peek().message != "old" {
 		t.Fatal("没有定位原回复")
 	}
 	r.Advance(3 * time.Second)
-	if r.store.referenceTarget.Peek() != "" {
+	if r.store.referenceTarget.Peek().message != "" {
 		t.Fatal("高亮没有清除")
 	}
 	r.store.openSource("p1", "s2", "id-68")
@@ -102,7 +102,7 @@ func TestReferenceDateDetail(t *testing.T) {
 	}
 	open()
 	r.click("10:00")
-	if r.store.referenceTarget.Peek() != "m1" {
+	if r.store.referenceTarget.Peek().message != "m1" {
 		t.Fatal("没有跳到原文")
 	}
 }
@@ -112,14 +112,67 @@ func TestReferenceToSplitReplyAndMissingHistory(t *testing.T) {
 	r.open("s1", 1, RowData{Key: "reply", Kind: "assistant", Turn: "t", Text: "拆分回复", Done: true}, RowData{Key: "actions", Kind: "actions", Turn: "t", MessageID: "m2"})
 	r.store.openSource("p1", "s1", "m2")
 	r.settle()
-	if r.store.referenceTarget.Peek() != "m2" {
+	if r.store.referenceTarget.Peek().message != "m2" {
 		t.Fatal("操作栏编号未定位到正文")
 	}
 	r.store.hasEarlier.Set(true)
 	r.store.openSource("p1", "s1", "removed")
 	r.settle()
 	r.want("未在当前会话找到原消息")
-	if r.store.referenceTarget.Peek() != "" {
+	if r.store.referenceTarget.Peek().message != "" {
 		t.Fatal("已删除的来源不应保留高亮")
+	}
+}
+
+func TestRepeatedReferenceLocation(t *testing.T) {
+	r := started(t)
+	rows := []RowData{userRow("target", "原问题")}
+	for i := range 60 {
+		id := fmt.Sprintf("later-%d", i)
+		rows = append(rows, userRow(id, id))
+	}
+	r.open("s1", 1, rows...)
+	locate := func() {
+		r.store.openSource("p1", "s1", "target")
+		r.settle()
+		r.Advance(500 * time.Millisecond)
+		r.want("原问题")
+	}
+	locate()
+	r.store.toEnd.Set(r.store.toEnd.Peek() + 1)
+	r.settle()
+	r.Advance(500 * time.Millisecond)
+	r.want("later-59")
+	locate()
+	r.Advance(1200 * time.Millisecond)
+	if r.store.referenceTarget.Peek().message != "target" {
+		t.Fatal("上次定位提前清除了本次高亮")
+	}
+	r.Advance(2 * time.Second)
+	if r.store.referenceTarget.Peek().message != "" {
+		t.Fatal("高亮未按时清除")
+	}
+}
+
+func TestStaleMessageReferenceAfterReturn(t *testing.T) {
+	for _, op := range []string{"referenceForMessage", "referenceCaptureSelectionQuote"} {
+		t.Run(op, func(t *testing.T) {
+			r := started(t)
+			r.open("s1", 1, userRow("m1", "原问题"))
+			r.backend.set("referenceForMessage", reference{Kind: "message", Label: "原问题", URI: "biny://thread/s1/message/m1"})
+			r.backend.holdOp(op)
+			if op == "referenceForMessage" {
+				r.store.referenceMessage("m1")
+			} else {
+				r.store.quoteMessage("m1", "问题")
+			}
+			r.settle()
+			r.open("s2", 2, userRow("m2", "新对话"))
+			r.open("s1", 3, userRow("m1", "原问题"))
+			r.answer(op, 0, reference{Kind: "snippet", Label: "过期结果", URI: "biny://snippet/stale"}, nil)
+			if got := r.input(); got != "" {
+				t.Fatalf("过期引用污染新草稿 %q", got)
+			}
+		})
 	}
 }

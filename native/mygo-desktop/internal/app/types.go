@@ -199,6 +199,7 @@ type ChangedFile struct {
 type MessageVersion struct{ Index, Count int }
 
 type RowData struct {
+	ReplyTo                         string `json:"-"`
 	Phases                          []ActivityPhase
 	Images                          []ActivityImages
 	Widgets                         []string

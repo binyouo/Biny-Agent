@@ -16,12 +16,13 @@ func (s *Store) resolveMessageReference(messageID string, done func(reference)) 
 	if messageID == "" || project == "" || session == "" {
 		return
 	}
+	nav := s.nav
 	s.client.Invoke(func(value reference, err error) {
-		if err != nil {
-			s.fail(err)
+		if nav != s.nav || project != s.project.Peek() || session != s.session.Peek() {
 			return
 		}
-		if project != s.project.Peek() || session != s.session.Peek() {
+		if err != nil {
+			s.fail(err)
 			return
 		}
 		if value.ProjectID == "" {
@@ -130,12 +131,13 @@ func (s *Store) quoteMessage(messageID, quote string) {
 		if project == "" || session == "" {
 			return
 		}
+		nav := s.nav
 		s.client.Invoke(func(value reference, err error) {
-			if err != nil {
-				s.fail(err)
+			if nav != s.nav || project != s.project.Peek() || session != s.session.Peek() {
 				return
 			}
-			if project != s.project.Peek() || session != s.session.Peek() {
+			if err != nil {
+				s.fail(err)
 				return
 			}
 			if value.ProjectID == "" {

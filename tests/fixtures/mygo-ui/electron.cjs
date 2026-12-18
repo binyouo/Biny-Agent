@@ -31,6 +31,16 @@ async function measure(f, expanded) {
     if (link.textContent !== f.reference.label || link.getAttribute("href") !== f.reference.uri)
       throw Error("引用链接不匹配");
   }
+  if (expanded && (f.name === "source" || f.name === "reply")) {
+    const link = find(f.name === "source" ? ".markdown-deeplink" : ".biny-reply-to");
+    for (let i = 0; i < (f.name === "source" ? 2 : 1); i++) {
+      link.focus();
+      if (document.activeElement !== link) throw Error("引用不能获得焦点");
+      link.click();
+      await waitFor(() => document.activeElement.dataset.messageId === f.events[0].messageId);
+    }
+    return {};
+  }
   if (f.name === "math") {
     await waitFor(() => document.querySelectorAll(".markdown-body .katex").length === 2 && find(".katex-display .mfrac"));
   }
@@ -48,6 +58,15 @@ async function measure(f, expanded) {
       return { left, top, width: Math.ceil(Math.max(...parts.map(b => b.right))) - left + 2,
         height: Math.ceil(Math.max(...parts.map(b => b.bottom))) - top + 8 };
     });
+  }
+  if (f.name === "reply") {
+    await waitFor(() => find(".biny-reply-to") && document.body.innerText.includes("后台核对完毕。"));
+    const reply = find(".biny-reply-to");
+    if (reply.innerText !== "回复自「" + f.user + "」") throw Error(reply.innerText);
+    const { x, y, height } = reply.getBoundingClientRect();
+    result.reply = { X: x, Y: y, H: height };
+    box("notice", ".automated-turn-label");
+    box("conclusion", ".biny-reply-to ~ * .markdown-body");
   }
   box("user", ".user-bubble");
   box("answer", ".execution-assistant-step .markdown-body");
@@ -69,6 +88,11 @@ async function measure(f, expanded) {
       } else {
         find(".chat-activity-summary").click();
         await waitFor(() => find(".chat-tool-row"));
+        if (f.name === "mixed") {
+          const nodes = document.querySelectorAll(".chat-activity-phase");
+          if (nodes.length !== 4 || !nodes[2].innerText.includes("复查执行结果") || !nodes[3].innerText.includes("attempt-2"))
+            throw Error("四阶段执行顺序错误 " + find(".chat-activity-rail").innerText);
+        }
         find(".chat-tool-row").click();
         await waitFor(() => find(".chat-tool-row-detail [aria-label=命令输出]")?.innerText.trim() === "attempt-1");
       }
@@ -131,6 +155,7 @@ app
         })()`);
         await save("electron-hover");
       }
+      if (f.name === "source" || f.name === "reply") await capture(true);
       if (f.activity || f.dateDetail) {
         Object.assign(rects, await capture(true));
         await save("electron-expanded");
