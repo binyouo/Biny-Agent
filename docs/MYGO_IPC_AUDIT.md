@@ -2,7 +2,7 @@
 
 由 `node scripts/audit-mygo-parity.mjs` 生成。功能结论、验收范围和优先级见 [日常替代审计](MYGO_PARITY.md)。
 
-共 276 项，同名引用 199，未检出 51，专用协议 16，原生路径 10。
+共 276 项，同名引用 205，未检出 45，专用协议 16，原生路径 10。
 
 以 `src/desktop/protocol.ts` 中的 desktopIpc 为全集，含事件和窗口操作。按声明顺序逐项列出。证据路径相对于 `native/mygo-desktop/internal`，顶层 Go 文件除外。
 
@@ -35,7 +35,7 @@
 | `revealProject` | `desktop:project:reveal` | 同名引用 | app/sidebar_view.go |
 | `openProjectTerminal` | `desktop:project:terminal` | 同名引用 | app/sidebar_view.go |
 | `startDraft` | `desktop:session:draft` | 同名引用 | app/nav.go |
-| `readEarlierHistory` | `desktop:session:earlier` | 专用协议 | session.earlier · app/store.go |
+| `readEarlierHistory` | `desktop:session:earlier` | 专用协议 | session.earlier · app/links.go |
 | `readSessionTrace` | `desktop:session:trace` | 专用协议 | turn.trace · app/message_actions.go |
 | `toolOptimizationStats` | `desktop:tools:optimization-stats` | 同名引用 | settings/page_tokens.go |
 | `toolOptimizationDetail` | `desktop:tools:optimization-detail` | 同名引用 | settings/page_tokens.go |
@@ -159,18 +159,18 @@
 | `memoryOverview` | `desktop:memory:overview` | 未检出 | — |
 | `memoryStats` | `desktop:memory:stats` | 同名引用 | settings/memory_embedding.go |
 | `memoryEntries` | `desktop:memory:entries` | 同名引用 | settings/page_memory.go |
-| `referenceKinds` | `desktop:references:kinds` | 未检出 | — |
+| `referenceKinds` | `desktop:references:kinds` | 同名引用 | panels/references.go |
 | `referenceSearch` | `desktop:references:search` | 同名引用 | app/completion.go |
 | `referenceResolve` | `desktop:references:resolve` | 同名引用 | app/links.go |
 | `referenceBacklinks` | `desktop:references:backlinks` | 同名引用 | app/message_references.go |
-| `referenceCaptureSnippet` | `desktop:references:snippet` | 未检出 | — |
+| `referenceCaptureSnippet` | `desktop:references:snippet` | 同名引用 | panels/references.go |
 | `referenceCaptureQuote` | `desktop:references:quote` | 未检出 | — |
 | `referenceCaptureSelectionQuote` | `desktop:references:selection-quote` | 同名引用 | app/message_references.go |
 | `referenceForMessage` | `desktop:references:message` | 同名引用 | app/message_references.go |
-| `referenceDateDetail` | `desktop:references:date-detail` | 未检出 | — |
-| `referenceDateCalendar` | `desktop:references:date-calendar` | 未检出 | — |
-| `referenceIndexOriginal` | `desktop:references:index-original` | 未检出 | — |
-| `referenceCancelIndex` | `desktop:references:cancel-index` | 未检出 | — |
+| `referenceDateDetail` | `desktop:references:date-detail` | 同名引用 | app/reference_date.go |
+| `referenceDateCalendar` | `desktop:references:date-calendar` | 同名引用 | app/reference_date.go |
+| `referenceIndexOriginal` | `desktop:references:index-original` | 同名引用 | app/reference_date.go |
+| `referenceCancelIndex` | `desktop:references:cancel-index` | 同名引用 | app/reference_date.go |
 | `saveMemorySettings` | `desktop:memory:save-settings` | 未检出 | — |
 | `identityOverview` | `desktop:identity:overview` | 未检出 | — |
 | `saveIdentityDocument` | `desktop:identity:save-document` | 未检出 | — |

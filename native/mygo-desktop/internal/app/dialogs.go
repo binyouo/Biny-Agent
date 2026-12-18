@@ -18,19 +18,29 @@ type renameTarget struct {
 
 // dialogs 是主窗口里项目和会话的弹窗。
 type dialogs struct {
-	sources             *ui.Signal[reference]
+	sources, date       *ui.Signal[reference]
 	rename              *ui.Signal[renameTarget]
 	newProject, project *ui.Signal[bool]
 }
 
 func newDialogs() *dialogs {
-	return &dialogs{sources: ui.NewSignal(reference{}), rename: ui.NewSignal(renameTarget{}), newProject: ui.NewSignal(false), project: ui.NewSignal(false)}
+	return &dialogs{date: ui.NewSignal(reference{}), sources: ui.NewSignal(reference{}), rename: ui.NewSignal(renameTarget{}), newProject: ui.NewSignal(false), project: ui.NewSignal(false)}
 }
 
 func (d *dialogs) showNewProject()    { d.newProject.Set(true) }
 func (d *dialogs) showRemoteProject() { d.project.Set(true) }
 
 func (s *Store) dialogViews() {
+	dateOpen := ui.NewSignal(false)
+	ui.Watch(s.dialogs.date.Get, func(target, _ reference) { dateOpen.Set(target.URI != "") })
+	ui.Watch(dateOpen.Get, func(open, was bool) {
+		if !open && was {
+			s.dialogs.date.Set(reference{})
+		}
+	})
+	kit.Dialog(dateOpen, 600, "日期详情", nil, func() {
+		s.dateDialog(s.dialogs.date.Peek(), func() { dateOpen.Set(false) })
+	})
 	kit.DialogFor(s.dialogs.sources, 520, func(reference) string { return "引用来源" }, s.referenceSourcesDialog)
 	kit.DialogFor(s.dialogs.rename, 440, renameTitle, s.renameDialog)
 	creating, opening := ui.NewSignal(false), ui.NewSignal(false)

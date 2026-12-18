@@ -37,10 +37,12 @@ func (s *Store) openLink(target string) {
 var deepReferenceKinds = map[string]bool{
 	"date": true, "project": true, "file": true, "thread": true, "memory": true, "snippet": true,
 	"scratch": true, "skill": true, "agent": true, "mcp": true, "model": true, "provider": true, "tool": true,
-	"task": true, "cron": true, "plan": true,
+	"tool-call": true, "task": true, "cron": true, "plan": true,
 }
 
 func (s *Store) openBinyLink(target string) {
+	s.referenceRequest++
+	request, nav := s.referenceRequest, s.nav
 	parsed, err := url.Parse(target)
 	if err != nil || parsed.Scheme != "biny" || parsed.Host == "" {
 		s.warn("这个链接不能在 Beta 中打开：" + target)
@@ -88,6 +90,9 @@ func (s *Store) openBinyLink(target string) {
 		return
 	}
 	s.client.Invoke(func(ref panels.Reference, callErr error) {
+		if request != s.referenceRequest || nav != s.nav || project != s.project.Peek() {
+			return
+		}
 		if callErr != nil {
 			s.warn("引用已失效：" + target)
 			return
@@ -101,10 +106,7 @@ func (s *Store) openBinyLink(target string) {
 		if ref.Label == "" {
 			ref.Label = target
 		}
-		if s.project.Peek() != project {
-			return
-		}
-		s.panels.PreviewReference(ref)
+		s.openResolvedReference(ref)
 	}, "referenceResolve", project, target)
 }
 
@@ -153,4 +155,93 @@ func projectPath(target, root string) (string, bool) {
 func browserLink(target string) bool {
 	u, err := url.Parse(target)
 	return err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Hostname() != "" && u.User == nil
+}
+
+func (s *Store) openResolvedReference(ref panels.Reference) {
+	switch ref.Kind {
+	case "message", "snippet", "thread":
+		if ref.ThreadID != "" {
+			s.openSource(ref.ProjectID, ref.ThreadID, ref.MessageID)
+			return
+		}
+	case "date":
+		s.dialogs.date.Set(reference{ProjectID: ref.ProjectID, URI: ref.URI, Label: ref.Label, Kind: "date"})
+		return
+	case "file":
+		s.PreviewFile(ref.Label)
+		return
+	case "project":
+		s.SelectProject(ref.ProjectID)
+		return
+	case "skill", "mcp", "model", "provider", "memory":
+		s.OpenSettings(map[string]string{"skill": "技能", "mcp": "MCP 服务器", "model": "模型", "provider": "模型", "memory": "记忆"}[ref.Kind])
+		return
+	}
+	s.panels.PreviewReference(ref)
+}
+
+// 回复可能由多个正文块组成。较早的记录只在操作栏或版本行保存回复 ID。
+func sourceRow(rows []*Row, message string) *Row {
+	if message == "" {
+		return nil
+	}
+	var turn string
+	for _, row := range rows {
+		data := row.data.Get()
+		if data.MessageID != message {
+			continue
+		}
+		switch row.Kind {
+		case "assistant", "user":
+			return row
+		case "actions", "footer", "versions":
+			turn = data.Turn
+		}
+	}
+	if turn != "" {
+		for _, row := range rows {
+			if row.Kind == "assistant" && row.data.Get().Turn == turn {
+				return row
+			}
+		}
+	}
+	return nil
+}
+
+func (s *Store) openSource(project, session, message string) {
+	target := desk.SessionRef{ProjectID: project, SessionID: session}
+	s.OpenSession(target)
+	if message == "" {
+		return
+	}
+	focus := func() {
+		s.referenceTarget.Set(message)
+		if sourceRow(s.rows.Peek(), message) != nil {
+			return
+		}
+		if !s.hasEarlier.Peek() {
+			s.referenceTarget.Set("")
+			s.warn("未在当前会话找到原消息。")
+			return
+		}
+		in, nav := s.target(), s.nav
+		in["target"] = message
+		s.call("session.earlier", in, nil, func(err error) {
+			if s.nav != nav || s.referenceTarget.Peek() != message {
+				return
+			}
+			if err != nil {
+				s.referenceTarget.Set("")
+				s.fail(err)
+			} else if sourceRow(s.rows.Peek(), message) == nil {
+				s.referenceTarget.Set("")
+				s.warn("未在当前会话找到原消息。")
+			}
+		})
+	}
+	if s.going != nil {
+		s.going.afterOpen = focus
+	} else {
+		focus()
+	}
 }

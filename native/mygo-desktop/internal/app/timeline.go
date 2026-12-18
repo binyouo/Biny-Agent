@@ -35,6 +35,34 @@ func (s *Store) timelineView() {
 			view.list.Style(st.Width(st.Fill), st.Height(st.Fill), st.PaddingTop(titlebarHeight+8), st.PaddingBottom(32), st.PaddingRight(s.panels.RailInset))
 		})
 		c, sent := ui.Current(), s.toEnd.Peek()
+		ui.Watch(func() *Row {
+			id := s.referenceTarget.Get()
+			if id == "" {
+				return nil
+			}
+			return sourceRow(s.rows.Get(), id)
+		}, func(row, _ *Row) {
+			if row == nil {
+				return
+			}
+			id := s.referenceTarget.Peek()
+			c.After(0, func() {
+				if !view.list.Valid() || s.referenceTarget.Peek() != id {
+					return
+				}
+				for i, current := range s.rows.Peek() {
+					if current == row {
+						view.list.ScrollTo(i, st.Center)
+						c.After(2400*time.Millisecond, func() {
+							if s.referenceTarget.Peek() == id {
+								s.referenceTarget.Set("")
+							}
+						})
+						return
+					}
+				}
+			})
+		})
 		ui.Watch(s.toEnd.Get, func(now, _ int) {
 			if now != sent {
 				sent = now
@@ -70,6 +98,9 @@ func (v *timelineView) row(row *Row) {
 		frame = st.Of(rowFrame, st.Padding(0, 16))
 	}
 	container := ui.Column().Style(frame)
+	if row.Kind == "user" || row.Kind == "assistant" {
+		container.Style(st.When(func() bool { id := v.s.referenceTarget.Get(); return id != "" && v.messageID(row) == id }, st.Background(kit.AccentSoft), st.Radius(8)))
+	}
 	if row.Kind != "user" {
 		// 同一条回复的正文、思考和操作栏分别是虚拟列表里的独立行。
 		leave := func() {

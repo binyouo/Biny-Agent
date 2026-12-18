@@ -138,7 +138,7 @@ export class BridgeSessionView {
       const page = await read(cursor);
       pages.unshift(page.events);
       cursor = page.earlierCursor;
-      if (target === undefined || page.events.some((event) => event.type === "user_message" && event.messageId === target)) break;
+      if (target === undefined || page.events.some((event) => (event.type === "user_message" || event.type === "assistant_message" || event.type === "agent_message") && event.messageId === target)) break;
       if (!cursor) throw new Error("未在当前会话找到原消息。");
     }
     if (this.document?.earlierCursor !== base) return;

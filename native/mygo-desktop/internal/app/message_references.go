@@ -102,7 +102,10 @@ func (s *Store) referenceSourcesDialog(target reference, dismiss func()) {
 				}
 				ui.ButtonBase().Label(source.Label).Style(listRow).OnClick(func() {
 					dismiss()
-					s.panels.PreviewReference(source)
+					if source.ProjectID == "" {
+						source.ProjectID = target.ProjectID
+					}
+					s.openResolvedReference(source)
 				}).Children(func() {
 					kit.Icon(kit.ReferenceInfo(source.Kind).Icon, 14)
 					ui.Text(source.Label).Style(kit.Grow, st.SingleLine(true))

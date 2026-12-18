@@ -46,6 +46,15 @@ async function start(text: string): Promise<string> {
 const desktop = async (method: string, ...args: unknown[]): Promise<any> => await client.desktop(method, ...args);
 const row = (sessionId: string, kind: string): any => client.timeline(sessionId).findLast((item: any) => item.kind === kind);
 const idle = (sessionId: string): Promise<unknown> => client.until(() => client.sessions.get(sessionId)?.busy === false && row(sessionId, "user") && !row(sessionId, "status"), "回合结束");
+// 新会话会先发出空闲快照，随后才进入推理。按同一轮已持久化的回复确认完成。
+async function answeredTurn(sessionId: string, messageId?: string): Promise<string> {
+  return await client.until(() => {
+    const user = row(sessionId, "user");
+    const actions = row(sessionId, "actions");
+    if (!user || !actions || (messageId && user.user.messageId !== messageId) || actions.turn !== user.turn) return;
+    if (client.sessions.get(sessionId)?.busy === false && !row(sessionId, "status")) return actions.actions.messageId;
+  }, "目标消息的回复已落盘") as string;
+}
 const calls = (sessionId: string): any[] => client.timeline(sessionId).flatMap((item: any) => item.kind === "activity" ? item.activity.phases.flatMap((phase: any) => phase.tools ?? []) : []);
 const approval = (sessionId: string): any => calls(sessionId).flatMap((tool) => tool.permissions ?? []).find((permission) => !permission.resolved) ?? row(sessionId, "permission")?.permission;
 
@@ -149,10 +158,11 @@ test("Host 与 Memory Owner 由适配器启动，数据都在 Beta 目录，项�
 
 test("打开历史只读：不请求模型、不产生新回合", { timeout: 60_000 }, async () => {
   const sessionId = await start("只读历史");
-  await idle(sessionId);
+  const reply = await answeredTurn(sessionId);
   await client.close();
   const before = userTurns();
   await reconnect(sessionId);
+  assert.equal(await answeredTurn(sessionId), reply);
   await new Promise((resolve) => setTimeout(resolve, 600));
   assert.equal(userTurns(), before);
   assert.equal(client.timeline(sessionId).filter((item: any) => item.kind === "user").length, 1);
@@ -166,7 +176,7 @@ test("同一 messageId 重复发送只执行一次；回执丢失后按事实核
   const accepted = receipts.find((result) => result.status === "fulfilled") as PromiseFulfilledResult<{ sessionId: string }>;
   const { sessionId } = accepted.value;
   await client.call("session.open", { projectId, sessionId });
-  await idle(sessionId);
+  await answeredTurn(sessionId, messageId);
   assert.equal(userTurns(), before + 1);
   // 适配器在回执送达前被杀：界面拿不到结果，重连后只核对、不重发。
   const lostId = "0b8f3a52-5a3e-4f38-9d9e-000000000002";
@@ -180,7 +190,7 @@ test("同一 messageId 重复发送只执行一次；回执丢失后按事实核
   assert.equal((verified as { state: string }).state, "accepted");
   const missing = await client.call("send.verify", { projectId, sessionId, messageId: "0b8f3a52-5a3e-4f38-9d9e-00000000dead" });
   assert.notEqual((missing as { state: string }).state, "accepted");
-  await idle(sessionId);
+  await answeredTurn(sessionId, lostId);
   assert.equal(client.timeline(sessionId).filter((item: any) => item.user?.messageId === lostId && item.kind === "user").length, 1);
   assert.equal(userTurns(), before + 2);
 });
@@ -316,6 +326,19 @@ test("一轮里的思考、工具和改动按阶段分组，详情、着色和�
   const resolved = await desktop("referenceResolve", projectId, quote.uri);
   assert.equal(resolved.content, "检查命令以退出码 3 结束");
   assert.equal(resolved.messageId, actions.messageId);
+  const offset = source.content.indexOf("退出码 3");
+  assert.ok(offset >= 0);
+  const snippet = await desktop("referenceCaptureSnippet", projectId, source.uri, offset, offset + "退出码 3".length);
+  assert.equal(snippet.content, "退出码 3");
+  assert.equal((await desktop("referenceCaptureQuote", projectId, source.uri, snippet.content)).uri, snippet.uri);
+  assert.equal((await desktop("referenceResolve", projectId, snippet.uri)).messageId, actions.messageId);
+  assert.ok((await desktop("referenceKinds")).some(({ kind }: { kind: string }) => kind === "date"));
+  const [today] = await desktop("referenceSearch", projectId, "今天", "date", "Asia/Shanghai");
+  const date = await desktop("referenceDateDetail", projectId, today.uri);
+  assert.equal(date.range.timeZone, "Asia/Shanghai");
+  assert.ok(date.conversations.some((value: { sessionId: string; messageId: string }) =>
+    value.sessionId === sessionId && value.messageId === question.messageId), "日期引用漏掉当前项目的已落盘消息");
+  assert.equal(await desktop("referenceCancelIndex", "b2d62a61-e050-4214-9d8e-30054cbee025"), false);
   assert.deepEqual(await desktop("referenceBacklinks", projectId, source.uri), []);
   // 用同一份隔离数据在原生界面重新打开已经落盘的对话。
   if (packaged && process.env.BINY_MYGO_TEST_UI === "1") {

@@ -59,8 +59,10 @@ type Host struct {
 	// SwitchBranch 切换分支并刷新项目信息，done 在结束时调用。
 	SwitchBranch func(projectID, branch string, done func(error))
 	// Draft 把文字放进输入框并聚焦，AttachReference 在草稿末尾加一条引用。
-	Draft           func(text string)
-	AttachReference func(Reference)
+	Draft                 func(text string)
+	AttachReference       func(Reference)
+	OpenSource, Backlinks func(Reference)
+	SearchZone            func() string
 	// NewPage 在当前窗口建立网页视图，没有窗口时返回错误。
 	NewPage     PageFactory
 	AttachImage func([]byte)

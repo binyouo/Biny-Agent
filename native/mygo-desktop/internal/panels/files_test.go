@@ -153,3 +153,43 @@ func TestRunHTMLPreviewOpensBrowser(t *testing.T) {
 	}
 	r.clean()
 }
+
+func TestMessageSnippetRange(t *testing.T) {
+	const content = "🍵重复🍵重复"
+	if got := selectedRange(ui.SelectedText{Text: content, Start: 4, End: 6}); got != (snippetRange{6, 8, "重复"}) {
+		t.Fatal(got)
+	}
+	r := newRig(t, 1240, 820)
+	r.panels.SetWidth(510)
+	var attached Reference
+	r.panels.SearchZone = func() string { return "Asia/Shanghai" }
+	r.panels.AttachReference = func(ref Reference) { attached = ref }
+	ref := Reference{URI: "biny://thread/s1/message/m1", Kind: "message", Label: "之前的对话", Content: content, ProjectID: "p1"}
+	r.backend.results["referenceKinds"] = []map[string]string{{"kind": "message", "label": "会话消息"}}
+	r.backend.results["referenceSearch"] = []Reference{ref}
+	r.backend.results["referenceResolve"] = ref
+	r.backend.results["referenceCaptureSnippet"] = Reference{URI: "biny://snippet/q", Kind: "snippet", Content: content, Label: content}
+	r.open(References)
+	r.click("全部类型")
+	r.click("会话消息")
+	args := r.count("referenceSearch", 1).Args
+	if args[1] != "" || args[2] != "message" || args[3] != "Asia/Shanghai" {
+		t.Fatal(args)
+	}
+	r.click("之前的对话")
+	box, ok := r.Find(content)
+	if !ok {
+		t.Fatal("未找到原文")
+	}
+	r.PressButton(at(box.X+1, box.Y+box.H/2), 0, 1)
+	to := at(box.X+box.W-1, box.Y+box.H/2)
+	r.MoveTo(to)
+	r.ReleaseButton(to, 0)
+	r.settle()
+	r.click("引用所选文字")
+	args = r.count("referenceCaptureSnippet", 1).Args
+	if args[1] != ref.URI || args[2] != float64(0) || args[3] != float64(8) || attached.URI != "biny://snippet/q" {
+		t.Fatalf("%+v %+v", args, attached)
+	}
+	r.clean()
+}

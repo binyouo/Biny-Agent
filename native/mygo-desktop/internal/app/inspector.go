@@ -38,6 +38,11 @@ func (s *Store) newPanels() *panels.Panels {
 	p.SwitchBranch = func(projectID, branch string, done func(error)) {
 		s.branches.change("switchProjectBranch", projectID, branch, "已切换到分支", done)
 	}
+	p.SearchZone = localTimeZone
+	p.OpenSource = s.openResolvedReference
+	p.Backlinks = func(ref panels.Reference) {
+		s.dialogs.sources.Set(reference{URI: ref.URI, ProjectID: ref.ProjectID, Kind: ref.Kind, Label: ref.Label})
+	}
 	p.AttachReference = func(ref panels.Reference) {
 		s.currentComposer().AppendReference(reference{URI: ref.URI, ProjectID: ref.ProjectID, Kind: ref.Kind, Label: ref.Label, Content: ref.Content})
 	}
