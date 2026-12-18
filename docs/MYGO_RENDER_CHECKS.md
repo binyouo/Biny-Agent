@@ -4,6 +4,9 @@
 
 | 旧版用例 | 应观察的行为 | 原生检查 |
 | --- | --- | --- |
+| 行内及块级数学公式 | KaTeX 公式跟随主题和字号，流式未结束时保留原文 | 两端同一条消息，Electron 量取笔画范围，MyGo 使用打包的 KaTeX 渲染器。检查两端文字覆盖、整段高度、透明通道、无效 TeX 回退、请求合批和迟到结果 |
+| HTML、WidgetRenderer、Strudel、Tidal | HTML 只呈现原生文字。可视化只在工具结果完整成功时启用交互。音乐等待用户点击 | `markdown_embeds_test.go` 检查工具状态更新、两种围栏、原文和 HTML 过滤。`mygo-bridge-embeds.test.ts` 在 Electron 沙盒和 MyGo 隐藏窗口的 WebKit 中验证隔离来源、脚本交互和播放器初态。未播放音频 |
+| 引用和日期 | 点击后定位原文，保留原文的连续选区。日期展开前后均无隐式日历访问 | 两端点击同一链接后核对日期弹窗边界、分组和整屏像素。打包测试查询落盘消息。Go 测试覆盖旧页、过期回包、跨会话、高亮清除、索引取消和日历按钮。选区覆盖代理对及重复文字 |
 | markdown-image | 项目小图也能打开，失败可重试，链接中的图片不同时打开两个目标 | 检查项目 ID、解码后的路径、请求次数、预览打开与关闭。外部图片不自动请求 |
 | markdown-media | 本地 src 与 source 都经项目服务解析。拒绝不安全地址和错误类型，失败可重试。切换后旧请求不能开始播放 | 以假后端延迟媒体回包，检查 URL、MIME、过期和重试状态。必须显式播放 |
 | markdown-diagram、mermaid-rendering、mermaid-standard | 写入期间不把半截图当成功结果，标签不会执行脚本或读取外部资源。渲染失败保留可复制源码 | 检查流式围栏、静态 PNG 的尺寸及非空像素、错误和主题切换，单列未支持图种 |
@@ -12,7 +15,7 @@
 
 项目图片和音视频通过现有 readInlineImage、getWorkspaceMediaUrl 读取，不直接加载本地文件。预览、播放位置和缩放仅活在当前会话，不写入共享档案。Mermaid 只从 TS 返回静态图像，原生端保留源码。测试不访问真实项目、网络媒体、桌面窗口或用户剪贴板。
 
-验收位置：`native/mygo-desktop/internal/app/markdown_media_test.go`、`markdown_diagram_test.go`、`markdown_table_test.go`、`fixture_test.go`，采集自 `native/mygo-desktop/internal/app/harness_test.go`；图表渲染与表格序列化分别在 `tests/mygo-bridge-diagram.test.ts`、`tests/mygo-bridge-changes.test.ts`。`node scripts/compare-mygo-ui.mjs` 每次从当前源码渲染两端，核对消息列、思考栏、展开正文、后续回复位置、输入框及像素差异，逐个检查悬停后五个按钮的可见像素。引用链接在两端渲染，原生回放点击并验证预览和解析次数。设置 `BINY_MYGO_SHOTS` 可保留截图和 JSON 报告。
+验收位置：`native/mygo-desktop/internal/app/markdown_media_test.go`、`markdown_diagram_test.go`、`markdown_table_test.go`、`fixture_test.go`，采集自 `native/mygo-desktop/internal/app/harness_test.go`；图表渲染与表格序列化分别在 `tests/mygo-bridge-diagram.test.ts`、`tests/mygo-bridge-changes.test.ts`。先运行 `pnpm mygo:build` 生成隔离运行时，再运行 `node scripts/compare-mygo-ui.mjs` 现场渲染两端，核对消息列、思考栏、展开正文、后续回复位置、输入框及像素差异，逐个检查悬停后五个按钮的可见像素。引用链接在两端渲染，原生回放点击并验证预览和解析次数。设置 `BINY_MYGO_SHOTS` 可保留截图和 JSON 报告。
 
 ## 聊天页交互验收补充（2026-12-18）
 

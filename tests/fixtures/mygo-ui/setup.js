@@ -30,11 +30,12 @@ const bootstrap = {
   filePanelWidth: f.filePanelWidth,
   themePreference: f.theme,
   fontPreference: { family: f.family, size: f.font },
-  chatResponse: { markdown: true, streaming: true },
+  chatResponse: { markdown: true, streaming: true, singleDollarMath: true },
   quickChatSettings: { autoHideOnBlur: false, injectScreenContext: false, clickThrough: false }
 };
 const doc = { session, liveEvents: [], events: f.events };
 const answers = {
+  referenceDateDetail: f.dateDetail,
   commitSelection: null,
   recipeSuggestions: [],
   planProjection: null,

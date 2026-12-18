@@ -31,15 +31,37 @@ async function measure(f, expanded) {
     if (link.textContent !== f.reference.label || link.getAttribute("href") !== f.reference.uri)
       throw Error("引用链接不匹配");
   }
+  if (f.name === "math") {
+    await waitFor(() => document.querySelectorAll(".markdown-body .katex").length === 2 && find(".katex-display .mfrac"));
+  }
   const result = {};
   function box(key, selector) {
     const { x, y, width, height } = find(selector).getBoundingClientRect();
     result[key] = { X: x, Y: y, W: width, H: height };
   }
+  if (f.name === "math") {
+    result.formulas = Array.from(document.querySelectorAll(".markdown-body .katex"), (formula) => {
+      const parts = Array.from(formula.querySelectorAll(".katex-html > .base"), (part) => part.getBoundingClientRect());
+      if (!parts.length) throw Error("缺少公式正文");
+      const left = Math.floor(Math.min(...parts.map(b => b.left))) - 2;
+      const top = Math.floor(Math.min(...parts.map(b => b.top))) - 4;
+      return { left, top, width: Math.ceil(Math.max(...parts.map(b => b.right))) - left + 2,
+        height: Math.ceil(Math.max(...parts.map(b => b.bottom))) - top + 8 };
+    });
+  }
   box("user", ".user-bubble");
   box("answer", ".execution-assistant-step .markdown-body");
   for (const n of ["主导航", "任务输入", "发送消息", "设置", "添加附件"]) box(n, '[aria-label="' + n + '"]');
-  if (f.name !== "chat") {
+  if (f.name === "date" && expanded) {
+    find(".markdown-deeplink").click();
+    await waitFor(() => find(".date-reference-dialog")?.innerText.includes("读取本机日历"));
+    const dialog = find(".date-reference-dialog");
+    const labels = ["日期详情", "Asia/Shanghai", f.user, "工作事实", "索引会话 s1 的原文", "一次性任务", "运行记录", "本机日历"];
+    if (!labels.every(text => dialog.innerText.includes(text))) throw Error("日期详情缺失");
+    box("date", ".date-reference-dialog");
+    return { date: result.date };
+  }
+  if (f.activity) {
     if (expanded) {
       if (f.name === "thinking") {
         find(".chat-phase-avatar").click();
@@ -109,7 +131,7 @@ app
         })()`);
         await save("electron-hover");
       }
-      if (f.name !== "chat") {
+      if (f.activity || f.dateDetail) {
         Object.assign(rects, await capture(true));
         await save("electron-expanded");
       }

@@ -59,7 +59,7 @@ async function compare(f, dir) {
   const report = { deltas: {}, pixels: {}, failures: [] };
   if (expected.title !== actual.title) report.failures.push("活动标题不匹配");
   for (const [key, box] of Object.entries(expected)) {
-    if (key === "title") continue;
+    if (key === "title" || key === "formulas") continue;
     for (const [dimension, value] of Object.entries(box)) {
       const delta = actual[key]?.[dimension] - value;
       report.deltas[key + "." + dimension] = Math.round(delta * 10) / 10;
@@ -70,8 +70,22 @@ async function compare(f, dir) {
   }
   const right = (bubble) => bubble.X + bubble.W;
   if (Math.abs(right(expected.user) - right(actual.user)) > 3) report.failures.push("用户气泡右边缘");
+  if (f.name === "math") {
+    // 单个公式即使完全消失也达不到整屏的差异阈值。按 Electron 的真实字形范围检查两端笔画。
+    if (expected.formulas?.length !== 2) throw Error("应当同时出现行内和块级公式");
+    report.formulas = [];
+    for (const bounds of expected.formulas) {
+      const ink = async (name) => {
+        const pixels = await sharp(path.join(dir, name + ".png")).extract(bounds).greyscale().raw().toBuffer();
+        return pixels.reduce((sum, pixel) => sum + Math.max(0, 220 - pixel), 0);
+      };
+      const [electron, mygo] = await Promise.all([ink("electron"), ink("mygo")]);
+      report.formulas.push({ bounds, electron, mygo });
+      if (electron < 1000 || mygo < electron * 0.5 || mygo > electron * 1.6) report.failures.push("公式笔画缺失或溢出");
+    }
+  }
   const suffixes = [""];
-  if (f.name !== "chat") suffixes.push("-expanded");
+  if (f.activity || f.dateDetail) suffixes.push("-expanded");
   if (f.name === "thinking") {
     suffixes.push("-hover");
     report.hover = {};
@@ -94,7 +108,7 @@ async function compare(f, dir) {
   if (report.failures.length) process.exitCode = 1;
   return suffixes.map((suffix) => {
     const label =
-      { chat: "消息引用", thinking: "深色思考", tools: "窄屏命令" }[f.name] +
+      { math: "行内公式与分式", date: "日期引用", chat: "消息引用", thinking: "深色思考", tools: "窄屏命令" }[f.name] +
       { "": "", "-expanded": " · 展开", "-hover": " · 悬停" }[suffix];
     const percent = (100 * report.pixels[f.name + suffix]).toFixed(2);
     return `<section><h2>${label} · 像素差 ${percent}% · <a href="${f.name}/comparison.json">查看测量结果</a></h2>
@@ -147,7 +161,7 @@ try {
     const rows = buildTimelineRows(turns, new WeakMap(), { sessionId: f.session.id, readOnly: false });
     const detailId = f.name === "tools" ? "call-1" : rows.find((row) => row.activity)?.activity.phases[0].id;
     const data = path.join(dir, "fixture.json");
-    if (f.name !== "chat" && !detailId) throw Error(f.name + " 缺少活动项");
+    if (f.activity && !detailId) throw Error(f.name + " 缺少活动项");
     writeFileSync(data, JSON.stringify({ ...f, rows, detail: detailId && timelineItemDetail(turns, detailId) }));
     const pattern =
       f.name === "chat"
@@ -156,7 +170,7 @@ try {
     execFileSync("go", ["test", "./internal/app", "-run", pattern, "-count=1"], {
       cwd: path.join(root, "native/mygo-desktop"),
       stdio: "inherit",
-      env: { ...process.env, BINY_MYGO_FIXTURE: data, BINY_MYGO_SHOTS: dir }
+      env: { ...process.env, BINY_MYGO_TEST_RUNTIME: path.join(root, "out/mygo/runtime"), BINY_MYGO_FIXTURE: data, BINY_MYGO_SHOTS: dir }
     });
     sections.push(...(await compare(f, dir)));
   }

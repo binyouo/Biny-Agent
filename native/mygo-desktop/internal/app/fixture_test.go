@@ -1,10 +1,12 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"testing"
 	"time"
@@ -18,6 +20,7 @@ import (
 
 type chatFixture struct {
 	Name                                              string
+	DateDetail                                        json.RawMessage
 	Reference                                         *reference
 	Rows                                              []json.RawMessage
 	Detail                                            json.RawMessage
@@ -56,8 +59,12 @@ func (f chatFixture) mount(t *testing.T) *rig {
 	r.store.platform.Speak = func(string, func()) func() { return func() {} }
 	w := desk.Workspace{Project: f.Project, Sessions: []desk.Session{f.Session}, PermissionMode: "ask", PickerModels: []desk.Model{f.Model}, SelectedModel: &desk.ModelSelection{Alias: f.Model.Alias, Provider: f.Model.Provider, Label: f.Model.DisplayName, Thinking: "high"}}
 	r.backend.results["bootstrap"] = Bootstrap{Bootstrap: desk.Bootstrap{Appearance: desk.Appearance{Theme: f.Theme, Font: desk.FontPreference{Size: f.Font, Family: f.Family}}, Projects: []desk.Project{f.Project}, SidebarSessions: w.Sessions, ActiveProjectID: f.Project.ID, SelectedSessionID: f.Session.ID, Workspace: &w, SidebarWidth: f.SidebarWidth, FilePanelWidth: f.FilePanelWidth}}
+	if f.Name == "math" {
+		r.backend.holdOp("render.diagram")
+	}
 	r.store.OnPhase(bridge.Ready, nil)
 	r.settle()
+	r.until("聊天夹具加载", func() bool { return r.store.project.Peek() == f.Project.ID })
 	var rows any = f.Rows
 	if len(f.Rows) == 0 {
 		rows = []RowData{
@@ -71,7 +78,7 @@ func (f chatFixture) mount(t *testing.T) *rig {
 	r.settle()
 	r.Advance(time.Second)
 	if len(r.store.rows.Peek()) != max(3, len(f.Rows)) || kit.FontSize.Peek() != f.Font || r.store.theme.Peek() != f.Theme {
-		t.Fatal("fixture did not reach the requested view")
+		t.Fatalf("fixture did not reach the requested view: rows=%d font=%v theme=%s", len(r.store.rows.Peek()), kit.FontSize.Peek(), r.store.theme.Peek())
 	}
 	return r
 }
@@ -92,6 +99,45 @@ func (f chatFixture) bounds(t *testing.T, r *rig, label string) ui.Rect {
 func TestChatFixture(t *testing.T) {
 	f := loadFixture(t)
 	r := f.mount(t)
+	if f.Name == "math" {
+		r.until("公式排版请求", func() bool { return len(r.backend.named("render.diagram")) > 0 })
+		req := r.backend.named("render.diagram")[0].Params
+		if req["language"] != "math" || len(req["formulas"].([]any)) != 2 {
+			t.Fatalf("公式缺失 %+v", req)
+		}
+		body, err := json.Marshal(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		runtime := os.Getenv("BINY_MYGO_TEST_RUNTIME")
+		cmd := exec.Command(filepath.Join(runtime, "bin/node"), "--input-type=module", "-e", `
+			import {renderDiagram} from "./dist/desktop/bridge/diagram.js";
+			import {readFileSync} from "node:fs";
+			process.stdout.write(JSON.stringify(await renderDiagram(JSON.parse(readFileSync(0,"utf8")))));
+		`)
+		cmd.Dir = runtime
+		cmd.Stdin = bytes.NewReader(body)
+		cmd.Stderr = os.Stderr
+		raw, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var result mathResult
+		if err = json.Unmarshal(raw, &result); err != nil || len(result.Formulas) != 2 {
+			t.Fatalf("公式数据错误 %v", err)
+		}
+		for _, v := range result.Formulas {
+			if v == nil || v.Width < 10 || v.Height < 5 || dataImage(v.Image) == nil {
+				t.Fatal("无效公式图像")
+			}
+		}
+		r.answer("render.diagram", 0, result, nil)
+		r.Advance(time.Second)
+		r.settle()
+		if len(r.backend.named("render.diagram")) != 1 {
+			t.Fatal("重复请求排版")
+		}
+	}
 	bubble, ok := r.Find(f.User)
 	if !ok {
 		t.Fatal("missing user bubble")
@@ -116,13 +162,38 @@ func TestChatFixture(t *testing.T) {
 		if ref := f.Reference; ref != nil {
 			r.wantNo(ref.URI)
 			r.backend.set("referenceResolve", *ref)
+			if f.Name == "date" {
+				r.backend.set("referenceDateDetail", f.DateDetail)
+			}
 			link, ok := r.Find(ref.Label)
 			if !ok {
-				t.Fatalf("缺少引用链接 %q", ref.Label)
+				if f.Name != "date" {
+					t.Fatalf("缺少引用链接 %q", ref.Label)
+				}
+				r.want("查看 今天 的对话。")
+				link = boxes["answer"].(ui.Rect)
+				link.X += 2.25 * f.Font
 			}
 			r.ClickAt(ui.Point{X: link.X + f.Font, Y: link.Y + link.H/2})
 			r.settle()
-			r.want(ref.Content)
+			if f.Name == "date" {
+				r.Advance(time.Second)
+				r.settle()
+				for _, label := range []string{"日期详情", "Asia/Shanghai", "工作事实", "索引会话 s1 的原文", "一次性任务", "运行记录", "读取本机日历"} {
+					r.want(label)
+				}
+				if len(r.backend.named("referenceDateCalendar")) != 0 {
+					t.Fatal("日期弹窗不应自动读取日历")
+				}
+				dialog, ok := r.AccessByRole(ui.RoleDialog, "日期详情")
+				if !ok {
+					t.Fatal("没有日期弹窗")
+				}
+				boxes["date"] = dialog.Bounds
+				r.shot("mygo-expanded")
+			} else {
+				r.want(ref.Content)
+			}
 			if _, raw := r.Find(ref.Kind); raw {
 				t.Fatalf("引用类型未翻译 %q", ref.Kind)
 			}

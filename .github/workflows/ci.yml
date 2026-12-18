@@ -305,12 +305,12 @@ jobs:
       - name: Run MyGo static analysis
         working-directory: native/mygo-desktop
         run: go tool mygo vet .
+      - name: Build and verify MyGo Beta
+        run: pnpm mygo:build
       - name: Compare Electron and MyGo chat rendering
         env:
           BINY_MYGO_SHOTS: ${{ runner.temp }}/mygo-parity
         run: node scripts/compare-mygo-ui.mjs
-      - name: Build and verify MyGo Beta
-        run: pnpm mygo:build
       - name: Replay packaged bridge sessions in MyGo
         env:
           BINY_MYGO_TEST_RUNTIME: ${{ github.workspace }}/out/mygo/runtime
