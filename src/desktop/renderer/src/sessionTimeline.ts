@@ -375,6 +375,24 @@ function createHistoricalToolLookup(): (turn: TimelineTurn, id: string) => Timel
   };
 }
 
+function applyHistoricalToolResult(turn: TimelineTurn, event: Extract<SessionEvent, { type: "tool_result" }>): void {
+  // 同名调用可能交错返回。先匹配明确的编号，只有找不到对应调用时才兼容旧记录。
+  const tool = turn.tools.findLast((candidate) => candidate.id === event.toolCallId)
+    ?? turn.tools.findLast((candidate) => candidate.tool === event.tool && candidate.result === undefined);
+  if (!tool) return;
+  applyToolResult(tool, event.result);
+  tool.durationMs = elapsedMs(tool.timestamp, event.time);
+  tool.optimization = event.optimization;
+  tool.modelResult = event.modelResult;
+  tool.status = timelineToolStatus(event.result, event.executionStatus);
+  tool.error = resultError(event.result);
+  tool.executionStatus = event.executionStatus;
+  tool.recovered = event.recovered;
+  tool.operationId = event.operationId;
+  tool.evidence = event.evidence;
+  appendLoadedSkill(turn, tool);
+}
+
 function createHistoricalTimelineFold(initialEvents: SessionEvent[]): { append(events: SessionEvent[]): TimelineTurn[] } {
   const appendAssistant = createHistoricalAssistantAppender();
   const appendModelRequest = createHistoricalModelRequestAppender();
@@ -493,21 +511,7 @@ function createHistoricalTimelineFold(initialEvents: SessionEvent[]): { append(e
           continue;
         }
         if (event.type === "tool_result") {
-          const turn = ensureTurn(event.time);
-          const toolName = event.tool;
-          const tool = turn.tools.findLast((candidate) => candidate.id === event.toolCallId || (candidate.tool === toolName && candidate.result === undefined));
-          if (tool) {
-            applyToolResult(tool, event.result);
-            tool.optimization = event.optimization;
-            tool.modelResult = event.modelResult;
-            tool.status = timelineToolStatus(event.result, event.executionStatus);
-            tool.error = resultError(event.result);
-            tool.executionStatus = event.executionStatus;
-            tool.recovered = event.recovered;
-            tool.operationId = event.operationId;
-            tool.evidence = event.evidence;
-            appendLoadedSkill(turn, tool);
-          }
+          applyHistoricalToolResult(ensureTurn(event.time), event);
           continue;
         }
         if (event.type === "agent_message") continue;
@@ -715,21 +719,7 @@ function buildVersionedHistoricalTurns(events: SessionEvent[]): TimelineTurn[] {
       continue;
     }
     if (event.type === "tool_result") {
-      const turn = turnForEvent(event, event.time);
-      const toolName = event.tool;
-      const tool = turn.tools.findLast((candidate) => candidate.id === event.toolCallId || (candidate.tool === toolName && candidate.result === undefined));
-      if (tool) {
-        applyToolResult(tool, event.result);
-        tool.optimization = event.optimization;
-        tool.modelResult = event.modelResult;
-        tool.status = timelineToolStatus(event.result, event.executionStatus);
-        tool.error = resultError(event.result);
-        tool.executionStatus = event.executionStatus;
-        tool.recovered = event.recovered;
-        tool.operationId = event.operationId;
-        tool.evidence = event.evidence;
-        appendLoadedSkill(turn, tool);
-      }
+      applyHistoricalToolResult(turnForEvent(event, event.time), event);
       continue;
     }
     if (event.type === "tool_execution") {

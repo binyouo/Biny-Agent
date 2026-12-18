@@ -20,14 +20,17 @@ function history(toolEvents: ToolEvent[], versioned: boolean): SessionEvent[] {
   ];
 }
 
-function originalMatching(events: ToolEvent[]) {
+function expectedMatching(events: ToolEvent[]) {
   const tools: Array<{ id: string; tool: string; result?: unknown }> = [];
+  const calls = new Map<string, (typeof tools)[number]>();
   for (const event of events) {
     if (event.type === "tool_call") {
       tools.push({ id: event.toolCallId ?? `history-tool-${String(tools.length)}`, tool: event.tool });
+      const last = tools.at(-1)!;
+      calls.set(last.id, last);
     } else {
-      const tool = [...tools].reverse().find((candidate) => candidate.id === event.toolCallId
-        || (candidate.tool === event.tool && candidate.result === undefined));
+      const exact = event.toolCallId === undefined ? undefined : calls.get(event.toolCallId);
+      const tool = exact ?? [...tools].reverse().find((candidate) => candidate.tool === event.tool && candidate.result === undefined);
       if (tool) tool.result = event.result;
     }
   }
@@ -37,7 +40,7 @@ function originalMatching(events: ToolEvent[]) {
 const mixed: ToolEvent[] = [
   result("Read", "orphan", "ignored"),
   call("Read", "older"), call("Read", "newer"),
-  result("Read", "older", "newest pending fallback"), result("Read", "older", "older exact"),
+  result("Read", "older", "older exact before newer"), result("Read", "older", "older exact"),
   result("Grep", "newer", "completed exact ID overwritten"),
   call("Grep", "duplicate"), call("Read", "duplicate"),
   result("Grep", "duplicate", "last duplicate wins"),
@@ -52,11 +55,22 @@ const mixed: ToolEvent[] = [
 ];
 
 for (const versioned of [false, true]) {
+  test(`same-name calls keep their own result and elapsed time (${versioned ? "versioned" : "legacy"})`, () => {
+    const events = history([
+      { ...call("Read", "a"), time: "2026-01-01T00:00:00.000Z" },
+      { ...call("Read", "b"), time: "2026-01-01T00:00:00.100Z" },
+      { ...result("Read", "a", "first"), time: "2026-01-01T00:00:00.300Z" },
+      { ...result("Read", "b", "second"), time: "2026-01-01T00:00:00.600Z" }
+    ], versioned);
+    assert.deepEqual(buildSessionTimeline(events, [])[0]?.tools.map(t => [t.id, t.result, t.durationMs]),
+      [["a", "first", 300], ["b", "second", 500]]);
+  });
+
   test(`historical tool matching keeps duplicate, absent and out-of-order IDs (${versioned ? "versioned" : "legacy"})`, () => {
     const events = history(mixed, versioned);
     const original = structuredClone(events);
     const turns = buildSessionTimeline(events, []);
-    assert.deepEqual(turns[0]?.tools.map(({ id, tool, result }) => ({ id, tool, result })), originalMatching(mixed));
+    assert.deepEqual(turns[0]?.tools.map(({ id, tool, result }) => ({ id, tool, result })), expectedMatching(mixed));
     assert.deepEqual(createSessionTimelineProjector().update({ sessionId: "tools", events, liveEvents: [] }), turns);
     assert.deepEqual(events, original, "projection must not alter input events or tool results");
     for (const step of turns[0]!.steps) {
@@ -64,7 +78,7 @@ for (const versioned of [false, true]) {
     }
   });
 
-  test(`historical tool matching agrees with the prior rule for mixed histories (${versioned ? "versioned" : "legacy"})`, () => {
+  test(`historical tool matching prioritizes the call ID over the tool name for mixed histories (${versioned ? "versioned" : "legacy"})`, () => {
     let seed = 7021;
     const random = (limit: number): number => {
       seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
@@ -79,7 +93,7 @@ for (const versioned of [false, true]) {
       }
       const source = history(events, versioned);
       const turns = buildSessionTimeline(source, []);
-      assert.deepEqual(turns[0]?.tools.map(({ id, tool, result }) => ({ id, tool, result })), originalMatching(events));
+      assert.deepEqual(turns[0]?.tools.map(({ id, tool, result }) => ({ id, tool, result })), expectedMatching(events));
       assert.deepEqual(createSessionTimelineProjector().update({ sessionId: "random", events: source, liveEvents: [] }), turns);
     }
   });
