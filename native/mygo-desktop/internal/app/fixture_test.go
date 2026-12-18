@@ -20,6 +20,7 @@ import (
 
 type chatFixture struct {
 	Name                                              string
+	Activity                                          bool
 	DateDetail                                        json.RawMessage
 	Reference                                         *panels.Reference
 	Rows                                              []json.RawMessage
@@ -143,7 +144,7 @@ func TestChatFixture(t *testing.T) {
 		t.Fatal("missing user bubble")
 	}
 	boxes := map[string]any{"user": bubble, "answer": f.bounds(t, r, "回复正文")}
-	if f.Name == "thinking" || f.Name == "tools" || f.Name == "mixed" {
+	if f.Activity {
 		boxes["activity"] = f.bounds(t, r, "思考与工具调用")
 		title := r.store.rows.Peek()[1].data.Peek().Title
 		boxes["title"] = title
@@ -260,7 +261,24 @@ func TestChatFixture(t *testing.T) {
 		}
 		if len(f.Detail) > 0 {
 			r.backend.set("item.detail", f.Detail)
-			if f.Name == "thinking" {
+			if f.Name == "script" {
+				r.click("展开活动")
+				items := r.store.rows.Peek()[1].data.Peek().Items
+				if len(items) != 1 || items[0].ID != "script" {
+					t.Fatalf("子调用未收进脚本 %+v", items)
+				}
+				r.click(itemLabel(items[0]))
+				r.wantNo("内部调用 Read")
+				r.click("1 次工具调用")
+				r.want("300ms")
+				r.wantNo("package demo")
+				r.click("内部调用 Read")
+				for _, text := range []string{"demo.go", "package demo", "读取完成", "42", "ARGS", "RESULT"} {
+					r.want(text)
+				}
+				boxes["script"] = f.bounds(t, r, "脚本结果")
+				boxes["calls"] = f.bounds(t, r, "内部工具调用")
+			} else if f.Name == "thinking" {
 				r.click("已思考")
 				r.want("先核对请求编号")
 				r.wantNo("**检查会话记录**")
@@ -293,8 +311,9 @@ func TestChatFixture(t *testing.T) {
 			if f.Name == "tools" || f.Name == "mixed" {
 				name = "命令正文"
 			}
-			detail := f.bounds(t, r, name)
-			boxes["detail"] = detail
+			if f.Name != "script" {
+				boxes["detail"] = f.bounds(t, r, name)
+			}
 			r.shot("mygo-expanded")
 		}
 		data, err := json.Marshal(boxes)

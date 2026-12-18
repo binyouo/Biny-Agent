@@ -59,6 +59,23 @@ async function measure(f, expanded) {
         height: Math.ceil(Math.max(...parts.map(b => b.bottom))) - top + 8 };
     });
   }
+  if (f.name === "widget") {
+    const selector = '.chat-widget[data-executable="true"] iframe';
+    const draft = '.chat-widget-actions [title="继续检查请求记录"]';
+    const input = find('[aria-label="任务输入"]');
+    if (expanded) {
+      await waitFor(() => find('.chat-widget-actions [title="https://example.org/report"]')?.innerText === "打开链接");
+      if (input.value !== "继续检查请求记录 " || document.querySelectorAll(".user-bubble").length !== 1)
+        throw Error("草稿丢失或卡片自行发出了消息");
+      return {};
+    }
+    await waitFor(() => find(selector)?.offsetHeight === 128 && find(draft)?.innerText === "填入输入框");
+    if (input.value) throw Error("卡片未经确认修改了输入框");
+    box("frame", selector);
+    find(draft).click();
+    await waitFor(() => input.value === "继续检查请求记录 " && !find(draft));
+    return result;
+  }
   if (f.name === "reply") {
     await waitFor(() => find(".biny-reply-to") && document.body.innerText.includes("后台核对完毕。"));
     const reply = find(".biny-reply-to");
@@ -82,6 +99,25 @@ async function measure(f, expanded) {
   }
   if (f.activity) {
     if (expanded) {
+      if (f.name === "script") {
+        find(".chat-activity-summary").click();
+        await waitFor(() => find(".chat-tool-row"));
+        find(".chat-tool-row").click();
+        await waitFor(() => find(".script-calls-toggle"));
+        if (find(".script-child-calls")) throw Error("内部调用未折叠");
+        find(".script-calls-toggle").click();
+        await waitFor(() => find(".script-child-call > button"));
+        find(".script-child-call > button").click();
+        await waitFor(() => find(".script-child-detail")?.innerText.includes("package demo"));
+        for (const text of ["demo.go", "读取完成", "42", "300ms"]) {
+          if (!find(".script-result").innerText.includes(text)) throw Error("脚本详情缺少 " + text);
+        }
+        box("rail", ".chat-activity-rail");
+        box("script", ".script-result");
+        box("calls", ".script-child-calls");
+        box("expandedAnswer", ".execution-assistant-step .markdown-body");
+        return { rail: result.rail, script: result.script, calls: result.calls, expandedAnswer: result.expandedAnswer };
+      }
       if (f.name === "thinking") {
         find(".chat-phase-avatar").click();
         await waitFor(() => find(".chat-activity-thinking")?.innerText.includes("先核对请求编号"));
@@ -136,7 +172,14 @@ app
       const rects = await capture(false);
       const save = async (name) =>
         fs.writeFileSync(path.join(dir, name + ".png"), (await page.capturePage()).toPNG({ scaleFactor: 1 }));
-      await save("electron");
+      if (f.name === "widget") {
+        const { X, Y, W, H } = rects.frame;
+        const region = { x: Math.round(X), y: Math.round(Y), width: Math.round(W), height: Math.round(H) };
+        fs.writeFileSync(path.join(dir, "electron.png"), (await page.capturePage(region)).toPNG({ scaleFactor: 1 }));
+        await page.mainFrame.frames[0].executeJavaScript('document.querySelector("button").click()');
+        await capture(true);
+        await save("electron-window");
+      } else await save("electron");
       if (f.name === "thinking") {
         const { X, Y, W, H } = rects.activity;
         page.sendInputEvent({ type: "mouseMove", x: Math.round(X + W / 2), y: Math.round(Y + H / 2) });

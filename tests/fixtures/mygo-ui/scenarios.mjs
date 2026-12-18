@@ -1,4 +1,6 @@
 // Both renderers receive the same saved session, including the bridge's nested activity rows.
+import card from "./widget.json" with { type: "json" };
+
 export function scenarios(base) {
   const reasoningContent = "**检查会话记录**\n\n先核对请求编号，再查看执行结果。";
   const user = { type: "user_message", messageId: "m1", content: base.user, time: base.session.updatedAt };
@@ -36,7 +38,23 @@ ${base.assistant}`;
       { ...id, type: "tool_result", result: { stdout: "attempt-" + n, exitCode: 0 }, time: `2026-01-01T08:00:0${2*n}.000Z` }
     ];
   });
+  const script = { tool: "exec", toolCallId: "script" };
+  const child = { tool: "Read", toolCallId: "script:nested:1", parentToolCallId: "script" };
   return [
+    { ...base, name: "script", activity: true, height: 1024, events: [
+      user,
+      { type: "tool_call", ...script, args: { code: "return await check()" }, time: "2026-01-01T08:00:01.000Z" },
+      { type: "tool_call", ...child, args: { path: "demo.go" }, time: "2026-01-01T08:00:02.000Z" },
+      { type: "tool_result", ...child, result: "package demo", time: "2026-01-01T08:00:02.300Z" },
+      { type: "tool_result", ...script, result: { ok: true, childCalls: [], stdout: "读取完成", value: 42 }, time: "2026-01-01T08:00:03.000Z" },
+      answer
+    ] },
+    { ...base, name: "widget", events: [
+      user,
+      { type: "tool_call", tool: "WidgetRenderer", toolCallId: "widget", args: { title: card.title, html: card.html }, time: "2026-01-01T08:00:01.000Z" },
+      { type: "tool_result", tool: "WidgetRenderer", toolCallId: "widget", result: card, time: "2026-01-01T08:00:02.000Z" },
+      answer
+    ] },
     { ...base, name: "reply", events: [user, answer,
       { ...answer, messageId: "n1", parentMessageId: answer.messageId, slotId: "n1", content: "后台核对完毕。",
         metadata: { notice: { kind: "task", title: "核对记录", replyTo: { sessionId: base.session.id, messageId: user.messageId, text: user.content } } } }

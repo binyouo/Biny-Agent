@@ -171,7 +171,7 @@ test("external plugin and temporary-owner inputs retain ordinary source dependen
 
 test("MyGo parity covers native, renderer, bridge and comparison inputs", async t => {
   const root = fixture(t);
-  for (const file of ["native/mygo-desktop/internal/app/timeline.go", "tests/fixtures/mygo-ui/scenarios.mjs", "scripts/compare-mygo-ui.mjs", "scripts/check-mygo-tour.mjs",
+  for (const file of ["native/mygo-desktop/internal/app/timeline.go", "tests/fixtures/mygo-ui/scenarios.mjs", "tests/fixtures/mygo-ui/widget.json", "native/mygo-desktop/internal/app/script_details.go", "scripts/compare-mygo-ui.mjs", "scripts/check-mygo-tour.mjs",
     "src/desktop/bridge/itemDetail.ts", "src/desktop/renderer/src/styles/chat.css", "src/desktop/renderer/src/mygoDiagram.ts",
     "src/desktop/bridge/embeds.ts", "tests/fixtures/mygo-ui/embeds.cjs", "scripts/build-mygo-beta.mjs"]) {
     assert.equal((await createPlan(root, [file])).mygo, true, file);
@@ -615,6 +615,8 @@ test("workflow runs independent lanes in parallel and retains full-run and packa
   assert.equal(workflow.jobs.validate.if, "${{ always() }}");
   assert.ok(workflow.jobs.validate.needs.includes("static"));
   const parity = workflow.jobs.mygo.steps;
+  assert.ok(parity.some(step => step.run?.includes("tests/message-timeline-tool-results.test.ts")));
+  assert.ok(parity.some(step => step.run?.includes("go tool mygo vet .") && step.run.includes("go vet ./...")));
   assert.ok(parity.some(step => step.run === "node scripts/compare-mygo-ui.mjs"));
   const pack = parity.findIndex(step => step.run === "pnpm mygo:build");
   assert.ok(pack >= 0 && pack < parity.findIndex(step => step.run === "node scripts/compare-mygo-ui.mjs"));

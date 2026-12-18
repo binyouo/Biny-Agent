@@ -304,7 +304,11 @@ jobs:
         run: node scripts/audit-mygo-parity.mjs --check
       - name: Run MyGo static analysis
         working-directory: native/mygo-desktop
-        run: go tool mygo vet .
+        run: |
+          go tool mygo vet .
+          go vet ./...
+      - name: Check tool results and execution order in saved conversations
+        run: node --import tsx --test tests/message-timeline-tool-results.test.ts
       - name: Build and verify MyGo Beta
         run: pnpm mygo:build
       - name: Compare Electron and MyGo chat rendering
