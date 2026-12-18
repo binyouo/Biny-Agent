@@ -251,11 +251,15 @@ func (r *rig) wantNo(text string) {
 
 // shot 在设置了 BINY_MYGO_SHOTS 时保存当前画面，供人工检查布局。
 func (r *rig) shot(name string) {
+	r.t.Helper()
 	dir := os.Getenv("BINY_MYGO_SHOTS")
 	if dir == "" {
 		return
 	}
 	r.Advance(500 * time.Millisecond)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		r.t.Fatal(err)
+	}
 	file, err := os.Create(filepath.Join(dir, name+".png"))
 	if err != nil {
 		r.t.Fatal(err)

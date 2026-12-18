@@ -315,8 +315,10 @@ jobs:
         env:
           BINY_MYGO_TEST_RUNTIME: ${{ github.workspace }}/out/mygo/runtime
           BINY_MYGO_TEST_UI: "1"
-          BINY_MYGO_SHOTS: ${{ runner.temp }}/mygo-parity
-        run: node --import tsx --test --test-concurrency=1 tests/mygo-bridge-*.test.ts
+          BINY_MYGO_SHOTS: ${{ runner.temp }}/mygo-parity/tour
+        run: |
+          node --import tsx --test --test-concurrency=1 tests/mygo-bridge-*.test.ts
+          node scripts/check-mygo-tour.mjs
       - name: Run native UI and bridge tests with race detection
         working-directory: native/mygo-desktop
         env:

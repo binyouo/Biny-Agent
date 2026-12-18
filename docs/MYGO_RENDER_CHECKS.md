@@ -23,3 +23,5 @@
 - 消息引用：用户/助手菜单生成 `referenceForMessage` 引用并插入输入框，或打开引用详情；拖动选中文字后出现“引用所选文字”，生成 `referenceCaptureSelectionQuote` 片段。
 - 朗读回复：有 `Platform.Speak` 时显示朗读/停止按钮，切换或关闭时释放旧朗读。
 - 聊天通知：`recipeReady` 可提取或忽略并写回 `setRecipeState`；`skillExtraction` 随阶段更新并在关闭后消失；个人助手等待授权会话可点击跳转。
+
+打包回放还会在 `tour/` 下生成 11 张 1480 × 920 的原生截图。CI 在回放完成后运行 `scripts/check-mygo-tour.mjs`，检查文件完整性、尺寸、空白画面和未切换页面。页面内容由 `TestLiveTour` 的文字与交互断言检查。这些截图只覆盖 MyGo，不计入双端对拍数量。

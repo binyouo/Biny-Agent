@@ -171,7 +171,7 @@ test("external plugin and temporary-owner inputs retain ordinary source dependen
 
 test("MyGo parity covers native, renderer, bridge and comparison inputs", async t => {
   const root = fixture(t);
-  for (const file of ["native/mygo-desktop/internal/app/timeline.go", "tests/fixtures/mygo-ui/scenarios.mjs", "scripts/compare-mygo-ui.mjs",
+  for (const file of ["native/mygo-desktop/internal/app/timeline.go", "tests/fixtures/mygo-ui/scenarios.mjs", "scripts/compare-mygo-ui.mjs", "scripts/check-mygo-tour.mjs",
     "src/desktop/bridge/itemDetail.ts", "src/desktop/renderer/src/styles/chat.css", "src/desktop/renderer/src/mygoDiagram.ts",
     "src/desktop/bridge/embeds.ts", "tests/fixtures/mygo-ui/embeds.cjs", "scripts/build-mygo-beta.mjs"]) {
     assert.equal((await createPlan(root, [file])).mygo, true, file);
@@ -621,6 +621,8 @@ test("workflow runs independent lanes in parallel and retains full-run and packa
   const replay = parity.find(step => step.run?.includes("tests/mygo-bridge-*.test.ts"));
   assert.equal(replay.env.BINY_MYGO_TEST_UI, "1");
   assert.ok(replay.env.BINY_MYGO_TEST_RUNTIME);
+  assert.equal(replay.env.BINY_MYGO_SHOTS, "${{ runner.temp }}/mygo-parity/tour");
+  assert.ok(replay.run.indexOf("node scripts/check-mygo-tour.mjs") > replay.run.indexOf("tests/mygo-bridge-*.test.ts"));
   assert.equal(parity.find(step => step.run?.includes("go test -mod=readonly -race")).env.BINY_MYGO_TEST_PTY, "1");
   assert.equal(parity.find(step => step.with?.name === "mygo-parity").if, "always()");
   const windows = workflow.jobs.windows.steps;
