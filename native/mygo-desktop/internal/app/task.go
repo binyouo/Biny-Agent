@@ -197,7 +197,7 @@ func (s *Store) taskDetailView() {
 				if len(d.view.Rows) > 0 || d.view.Empty != "" {
 					ui.ScrollView().Style(st.Width(st.Fill), st.MaxHeight(520), st.Padding(0, 2), st.Gap(8)).Children(func() {
 						for _, row := range d.view.Rows {
-							s.taskRowView(row)
+							s.taskRowView(row, activityScope{d.taskRunID, d.attemptID})
 						}
 						if d.view.Empty != "" && len(d.view.Rows) == 0 {
 							ui.Text(d.view.Empty).Style(kit.Font(12), st.TextColor(kit.Tertiary))
@@ -221,7 +221,7 @@ func (s *Store) taskDetailView() {
 	})
 }
 
-func (s *Store) taskRowView(row RowData) {
+func (s *Store) taskRowView(row RowData, scope activityScope) {
 	switch row.Kind {
 	case "assistant":
 		if strings.TrimSpace(row.Text) == "" {
@@ -231,35 +231,8 @@ func (s *Store) taskRowView(row RowData) {
 			markdown.View(row.Text, s.markdownOptions(kit.FontSize.Peek()))
 		})
 	case "activity":
-		for _, item := range row.Items {
-			item := item
-			icon, color := "circle", kit.Tertiary
-			switch {
-			case item.Running:
-				icon, color = "loader", kit.Accent
-			case item.Error:
-				icon, color = "circle-alert", kit.Red
-			case item.Status == "completed" || item.Status == "success":
-				icon, color = "check", kit.Green
-			}
-			ui.Row().Style(st.Width(st.Fill), st.Align(st.Start), st.Gap(7), st.Padding(4, 6), st.Radius(8), st.Background(kit.Soft)).Children(func() {
-				if item.Running {
-					kit.Ring(11, 1.5, kit.Accent, kit.Border, 800*time.Millisecond)
-				} else {
-					kit.Icon(icon, 13).Style(st.TextColor(color))
-				}
-				ui.Column().Style(kit.Grow, st.Gap(2), st.MinWidth(0)).Children(func() {
-					label := strings.TrimSpace(item.Verb + " " + item.Object)
-					if label == "" {
-						label = item.Type
-					}
-					ui.Text(label).Style(kit.Font(12), st.LineHeight(1.45))
-					if item.Duration != "" {
-						ui.Text(item.Duration).Style(kit.Font(11), st.TextColor(kit.Tertiary))
-					}
-				})
-			})
-		}
+		v := timelineView{s: s, scope: scope, md: s.markdownOptions(kit.FontSize.Peek())}
+		v.activity(newRow(row))
 	case "task":
 		if row.Title != "" || row.Text != "" {
 			ui.Column().Style(st.Width(st.Fill), st.Padding(6, 8), st.Radius(8), st.Background(kit.Soft), st.Gap(2)).Children(func() {

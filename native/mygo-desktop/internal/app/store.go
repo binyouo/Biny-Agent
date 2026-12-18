@@ -30,11 +30,12 @@ type Platform struct {
 
 // Row 是时间线的一行。整行变化写 data，正文增量只写 text，互不牵连。
 type Row struct {
-	Key  string
-	Kind string
-	data *ui.Signal[RowData]
-	text *ui.Signal[string]
-	done *ui.Signal[bool]
+	selection *ui.Signal[activitySelection]
+	Key       string
+	Kind      string
+	data      *ui.Signal[RowData]
+	text      *ui.Signal[string]
+	done      *ui.Signal[bool]
 }
 
 func newRow(data RowData) *Row {
@@ -63,6 +64,7 @@ type Store struct {
 	post                                     func(func())
 	speakingKey                              *ui.Signal[string]
 	speechStop                               func()
+	speechGeneration                         uint64
 	recipeNotices                            *ui.Signal[[]recipeNotice]
 	skillExtraction                          *ui.Signal[*skillExtractionState]
 	limitDismissed                           *ui.Signal[string]
@@ -508,6 +510,7 @@ func (s *Store) useAppearance(appearance desk.Appearance) {
 }
 
 func (s *Store) resetTimeline() {
+	s.stopSpeech()
 	s.view, s.seq, s.resyncing = 0, 0, false
 	s.rowIndex, s.pendingRows = map[string]*Row{}, nil
 	s.rows.Set(nil)
@@ -515,6 +518,8 @@ func (s *Store) resetTimeline() {
 	s.hasEarlier.Set(false)
 	s.stopping.Set("")
 	s.details = map[string]*detail{}
+	s.expanded.Clear()
+	s.dialogs.sources.Set(reference{})
 	s.recipeNotices.Set(nil)
 	s.skillExtraction.Set(nil)
 }
@@ -637,32 +642,46 @@ func (s *Store) RetryRuntime() {
 	}, "retryRuntime", here.ProjectID, session)
 }
 
-// itemDetail 返回展开内容，内容有变化时重新读取。
-func (s *Store) itemDetail(item ActivityItem) *detail {
-	entry := s.details[item.ID]
+// 主会话与各次子代理运行可以使用相同的工具编号。
+type activityScope struct{ task, attempt string }
+
+func (scope activityScope) key(id string) string {
+	return scope.task + "\x00" + scope.attempt + "\x00" + id
+}
+
+func (scope activityScope) request(s *Store, id string) params {
+	in := s.target()
+	in["itemId"] = id
+	if scope.task != "" {
+		in["task"] = scope.task
+	}
+	return in
+}
+
+func (s *Store) itemDetail(scope activityScope, item ActivityItem) *detail {
+	entry := s.details[scope.key(item.ID)]
 	if entry == nil {
 		entry = &detail{value: ui.NewSignalFunc(ItemDetail{}, nil), state: ui.NewSignal("loading")}
-		s.details[item.ID] = entry
+		s.details[scope.key(item.ID)] = entry
 	}
 	entry.latest = item
 	if !entry.loading && (entry.revision != item.Revision || entry.state.Peek() != "ready") {
-		s.loadDetail(entry, item)
+		s.loadDetail(scope, entry, item)
 	}
 	return entry
 }
 
-func (s *Store) loadDetail(entry *detail, item ActivityItem) {
+func (s *Store) loadDetail(scope activityScope, entry *detail, item ActivityItem) {
 	entry.revision, entry.loading = item.Revision, true
-	in := s.target()
-	in["itemId"] = item.ID
+	in := scope.request(s, item.ID)
 	var value ItemDetail
 	s.call("item.detail", in, &value, func(err error) {
 		entry.loading = false
-		if s.details[item.ID] != entry {
+		if s.details[scope.key(item.ID)] != entry {
 			return
 		}
 		if entry.latest.Revision != item.Revision {
-			s.loadDetail(entry, entry.latest)
+			s.loadDetail(scope, entry, entry.latest)
 			return
 		}
 		if err != nil {

@@ -2,7 +2,7 @@
 
 由 `node scripts/audit-mygo-parity.mjs` 生成。功能结论、验收范围和优先级见 [日常替代审计](MYGO_PARITY.md)。
 
-共 276 项，同名引用 198，未检出 52，专用协议 16，原生路径 10。
+共 276 项，同名引用 199，未检出 51，专用协议 16，原生路径 10。
 
 以 `src/desktop/protocol.ts` 中的 desktopIpc 为全集，含事件和窗口操作。按声明顺序逐项列出。证据路径相对于 `native/mygo-desktop/internal`，顶层 Go 文件除外。
 
@@ -162,7 +162,7 @@
 | `referenceKinds` | `desktop:references:kinds` | 未检出 | — |
 | `referenceSearch` | `desktop:references:search` | 同名引用 | app/completion.go |
 | `referenceResolve` | `desktop:references:resolve` | 同名引用 | app/links.go |
-| `referenceBacklinks` | `desktop:references:backlinks` | 未检出 | — |
+| `referenceBacklinks` | `desktop:references:backlinks` | 同名引用 | app/message_references.go |
 | `referenceCaptureSnippet` | `desktop:references:snippet` | 未检出 | — |
 | `referenceCaptureQuote` | `desktop:references:quote` | 未检出 | — |
 | `referenceCaptureSelectionQuote` | `desktop:references:selection-quote` | 同名引用 | app/message_references.go |

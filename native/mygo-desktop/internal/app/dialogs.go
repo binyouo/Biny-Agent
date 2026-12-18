@@ -18,18 +18,20 @@ type renameTarget struct {
 
 // dialogs 是主窗口里项目和会话的弹窗。
 type dialogs struct {
+	sources             *ui.Signal[reference]
 	rename              *ui.Signal[renameTarget]
 	newProject, project *ui.Signal[bool]
 }
 
 func newDialogs() *dialogs {
-	return &dialogs{rename: ui.NewSignal(renameTarget{}), newProject: ui.NewSignal(false), project: ui.NewSignal(false)}
+	return &dialogs{sources: ui.NewSignal(reference{}), rename: ui.NewSignal(renameTarget{}), newProject: ui.NewSignal(false), project: ui.NewSignal(false)}
 }
 
 func (d *dialogs) showNewProject()    { d.newProject.Set(true) }
 func (d *dialogs) showRemoteProject() { d.project.Set(true) }
 
 func (s *Store) dialogViews() {
+	kit.DialogFor(s.dialogs.sources, 520, func(reference) string { return "引用来源" }, s.referenceSourcesDialog)
 	kit.DialogFor(s.dialogs.rename, 440, renameTitle, s.renameDialog)
 	creating, opening := ui.NewSignal(false), ui.NewSignal(false)
 	kit.Dialog(s.dialogs.newProject, 440, "新建项目", creating.Get, func() { s.newProjectDialog(creating) })

@@ -11,7 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sync"
+	"strings"
 	"time"
 
 	"github.com/egoist/mygo"
@@ -200,7 +200,8 @@ func (d *desktop) platform(shared bool) app.Platform {
 		RevealPath: func(path string) { _ = mygo.Shell.RevealItem(path) },
 		Speak: func(text string, done func()) func() {
 			ctx, cancel := context.WithCancel(context.Background())
-			cmd := exec.CommandContext(ctx, "say", text)
+			cmd := exec.CommandContext(ctx, "/usr/bin/say")
+			cmd.Stdin = strings.NewReader(text)
 			if err := cmd.Start(); err != nil {
 				cancel()
 				log.Printf("朗读失败：%v", err)
@@ -209,10 +210,10 @@ func (d *desktop) platform(shared bool) app.Platform {
 			}
 			go func() {
 				_ = cmd.Wait()
+				cancel()
 				done()
 			}()
-			var once sync.Once
-			return func() { once.Do(cancel) }
+			return cancel
 		},
 		Window: d.windowRequest,
 	}

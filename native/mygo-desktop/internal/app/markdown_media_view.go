@@ -151,9 +151,8 @@ func (s *Store) chatImage(img parser.Inline, root string) {
 				})
 				size := ui.Current().Size()
 				ui.Column().Style(st.Width(st.Fill), st.Height(func() float32 { return size.Get().Height * .72 }), st.Background(kit.Code), st.Align(st.Center), st.Justify(st.Center), st.Overflow(st.Scroll)).Children(func() {
-					w, h := ui.ImageSize(source.Get())
-					scale := float32(zoom.Get()) / 100
-					ui.Image(source.Get).Fit(ui.Contain).Style(st.Width(max(24, w*scale)), st.Height(max(16, h*scale)), st.Rotate(float32(rotation.Get())))
+					scale := func() float32 { return float32(zoom.Get()) / 100 }
+					ui.Image(source.Get).Fit(ui.Contain).Style(st.Width(func() float32 { return max(24, w*scale()) }), st.Height(func() float32 { return max(16, h*scale()) }), st.Rotate(func() float32 { return float32(rotation.Get()) }))
 				})
 			})
 		})

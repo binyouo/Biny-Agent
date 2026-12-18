@@ -46,6 +46,12 @@ func TestSubagentTaskDetail(t *testing.T) {
 	if len(calls) != 1 {
 		t.Fatalf("task.read 调用次数 %d", len(calls))
 	}
+	r.backend.set("item.detail", map[string]any{"id": "i1", "blocks": []map[string]any{{"kind": "file", "path": "README.md", "text": "只在子代理中可见"}}})
+	r.click("读取 README.md")
+	r.want("只在子代理中可见")
+	if got := r.backend.named("item.detail"); len(got) != 1 || got[0].Params["task"] != "tr1" || got[0].Params["itemId"] != "i1" {
+		t.Fatal(got)
+	}
 	params := calls[0].Params
 	if params["projectId"] != "p1" || params["sessionId"] != "s1" || params["taskRunId"] != "tr1" || params["name"] != "worker" {
 		t.Fatalf("task.read 参数 %v", params)

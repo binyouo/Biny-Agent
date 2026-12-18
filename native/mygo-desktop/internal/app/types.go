@@ -112,19 +112,31 @@ type Usage struct {
 	} `json:"categories"`
 }
 
+type ActivityPhase struct {
+	ID, Kind, Verb, Rest string
+	Live, Waiting        bool
+}
+
+type ActivityImages struct {
+	ID, Caption string
+	Count       int
+}
+
 type ActivityItem struct {
-	ID       string `json:"id"`
-	Type     string `json:"type"`
-	Verb     string `json:"verb"`
-	Object   string `json:"object"`
-	Status   string `json:"status"`
-	Running  bool   `json:"running"`
-	Error    bool   `json:"error"`
-	Nested   bool   `json:"nested"`
-	Plus     int    `json:"plus"`
-	Minus    int    `json:"minus"`
-	Duration string `json:"duration"`
-	Revision string `json:"revision"`
+	PhaseID, Icon string
+	Expandable    bool
+	ID            string `json:"id"`
+	Type          string `json:"type"`
+	Verb          string `json:"verb"`
+	Object        string `json:"object"`
+	Status        string `json:"status"`
+	Running       bool   `json:"running"`
+	Error         bool   `json:"error"`
+	Nested        bool   `json:"nested"`
+	Plus          int    `json:"plus"`
+	Minus         int    `json:"minus"`
+	Duration      string `json:"duration"`
+	Revision      string `json:"revision"`
 }
 
 type Permission struct {
@@ -187,6 +199,8 @@ type ChangedFile struct {
 type MessageVersion struct{ Index, Count int }
 
 type RowData struct {
+	Phases                          []ActivityPhase
+	Images                          []ActivityImages
 	RetryID                         string          `json:"-"`
 	Version                         *MessageVersion `json:"version,omitempty"`
 	Approvals                       []Permission    `json:"-"`
@@ -238,10 +252,11 @@ type TimelineFrame struct {
 }
 
 type DetailSection struct {
-	Title     string `json:"title"`
-	Kind      string `json:"kind"`
-	Text      string `json:"text"`
-	Truncated bool   `json:"truncated"`
+	Target, Status string
+	Title          string `json:"title"`
+	Kind           string `json:"kind"`
+	Text           string `json:"text"`
+	Truncated      bool   `json:"truncated"`
 }
 
 type ItemDetail struct {

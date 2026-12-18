@@ -94,8 +94,9 @@ func (s *Store) chatNotices() {
 func (s *Store) recipeBanner() {
 	ui.Show(func() bool { return len(s.recipeNotices.Get()) > 0 }, func() {
 		ui.Dynamic(func() {
+			notices := s.recipeNotices.Get()
 			ui.Column().Style(st.Width(st.Fill), st.Gap(8)).Children(func() {
-				for _, item := range s.recipeNotices.Get() {
+				for _, item := range notices {
 					item := item
 					ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(12), st.Padding(10, 12), st.Radius(12), st.BorderWidth(1), st.BorderColor(kit.Border), st.Background(kit.Raised)).Children(func() {
 						ui.Column().Style(kit.Grow, st.MinWidth(0), st.Gap(3)).Children(func() {

@@ -115,11 +115,11 @@ func TestActivityWidthScalesWithFont(t *testing.T) {
 		kit.FontSize.Set(size)
 		r.open("s1", 1, RowData{Key: "a", Kind: "activity", Turn: "u", Title: "已探索 2 个文件", Items: []ActivityItem{{ID: "r1", Type: "reasoning", Verb: "思考", Revision: "1"}}})
 		r.state("s1", func(*SessionState) {})
-		info, ok := r.AccessByRole(ui.RoleButton, "已探索 2 个文件")
+		info, ok := r.AccessByRole(ui.RoleGroup, "思考与工具调用")
 		if !ok {
 			t.Fatal("activity header missing")
 		}
-		want := min(float32(842), max(float32(300), 36*size))
+		want := min(float32(840), max(float32(300), 36*size))
 		if diff := info.Bounds.W - want; diff < -1 || diff > 1 {
 			t.Fatalf("font %.0f: activity width %.1f, want %.1f bounds=%+v", size, info.Bounds.W, want, info.Bounds)
 		}

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 )
 
 // refToken 是草稿里的一处引用，位置按字符计。画面上只显示 @名称，发送时还原成带地址的写法。
@@ -35,15 +37,6 @@ type reference struct {
 	ProjectID string `json:"projectId"`
 }
 
-type referenceKind struct{ kind, label, icon string }
-
-var referenceKinds = []referenceKind{
-	{"date", "日期", "calendar"}, {"project", "项目", "folder"}, {"file", "文件", "file"}, {"thread", "会话", "message"}, {"message", "消息", "message"},
-	{"memory", "记忆", "brain"}, {"snippet", "片段", "quote"}, {"scratch", "临时引用", "file-text"}, {"skill", "技能", "wand"}, {"agent", "子代理", "person"},
-	{"mcp", "MCP", "plug"}, {"model", "模型", "cpu"}, {"provider", "服务商", "server"}, {"tool", "工具", "wrench"}, {"tool-call", "工具调用", "wrench"},
-	{"task", "任务", "check"}, {"cron", "定时任务", "timer"}, {"plan", "计划", "list-tree"},
-}
-
 // referenceAliases 是 @ 后面可以写的种类名称，顺序决定建议的先后。
 var referenceAliases = []struct{ alias, kind string }{
 	{"日期", "date"}, {"date", "date"}, {"项目", "project"}, {"project", "project"}, {"文件", "file"}, {"file", "file"},
@@ -52,15 +45,6 @@ var referenceAliases = []struct{ alias, kind string }{
 	{"技能", "skill"}, {"skill", "skill"}, {"子代理", "agent"}, {"智能体", "agent"}, {"agent", "agent"}, {"mcp", "mcp"}, {"模型", "model"}, {"model", "model"}, {"服务商", "provider"}, {"provider", "provider"},
 	{"工具", "tool"}, {"tool", "tool"}, {"工具调用", "tool-call"}, {"tool-call", "tool-call"}, {"call", "tool-call"}, {"任务", "task"}, {"task", "task"}, {"定时任务", "cron"}, {"cron", "cron"},
 	{"计划", "plan"}, {"plan", "plan"},
-}
-
-func kindInfo(kind string) referenceKind {
-	for _, info := range referenceKinds {
-		if info.kind == kind {
-			return info
-		}
-	}
-	return referenceKind{kind, kind, "file"}
 }
 
 func kindOfAlias(alias string) string {
@@ -274,10 +258,7 @@ func kindOfURI(uri string) string {
 			return "tool-call"
 		}
 	}
-	if slices.ContainsFunc(referenceKinds, func(k referenceKind) bool { return k.kind == match[1] }) {
-		return match[1]
-	}
-	return ""
+	return kit.ReferenceInfo(match[1]).Kind
 }
 
 // normalize 把 @[名称](地址) 换成 @名称，并登记为引用。

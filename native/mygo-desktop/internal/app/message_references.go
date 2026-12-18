@@ -3,6 +3,10 @@ package app
 import (
 	"strings"
 
+	st "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/panels"
 )
 
@@ -35,11 +39,76 @@ func (s *Store) referenceMessage(messageID string) {
 	})
 }
 
-// showMessageReferences 在检查器里打开这条消息对应的引用详情。
+// 反向引用指向引用了当前消息的来源，不能用当前消息自身的预览替代。
 func (s *Store) showMessageReferences(messageID string) {
-	s.resolveMessageReference(messageID, func(value reference) {
-		s.panels.PreviewReference(panels.Reference{
-			ProjectID: value.ProjectID, URI: value.URI, Kind: value.Kind, Label: value.Label, Content: value.Content,
+	s.resolveMessageReference(messageID, s.dialogs.sources.Set)
+}
+
+func (s *Store) referenceSourcesDialog(target reference, dismiss func()) {
+	kit.Header("引用来源", dismiss)
+	loading, failure := ui.NewSignal(true), ui.NewSignal("")
+	var sources []panels.Reference
+	s.client.Invoke(func(links []struct{ SourceURI string }, err error) {
+		if s.dialogs.sources.Peek() != target {
+			return
+		}
+		if err != nil {
+			failure.Set(err.Error())
+			loading.Set(false)
+			return
+		}
+		seen := map[string]bool{}
+		for _, link := range links {
+			if link.SourceURI != "" && !seen[link.SourceURI] {
+				seen[link.SourceURI] = true
+				sources = append(sources, panels.Reference{URI: link.SourceURI})
+			}
+		}
+		pending := len(sources)
+		if pending == 0 {
+			loading.Set(false)
+			return
+		}
+		for i, source := range sources {
+			s.client.Invoke(func(ref panels.Reference, err error) {
+				if err == nil {
+					sources[i] = ref
+				}
+				pending--
+				if pending == 0 {
+					loading.Set(false)
+				}
+			}, "referenceResolve", target.ProjectID, source.URI)
+		}
+	}, "referenceBacklinks", target.ProjectID, target.URI)
+	ui.ScrollView().Style(st.MaxHeight(380), st.Padding(16), st.Gap(6)).Children(func() {
+		ui.Dynamic(func() {
+			if loading.Get() {
+				hintText("正在读取…")
+				return
+			}
+			if failure.Get() != "" {
+				ui.Text(failure.Get()).Role(ui.RoleAlert).Style(st.TextColor(kit.Red))
+				return
+			}
+			if len(sources) == 0 {
+				hintText("尚无引用来源。")
+				return
+			}
+			for _, source := range sources {
+				if source.Label == "" {
+					hintText("引用已失效")
+					continue
+				}
+				ui.ButtonBase().Label(source.Label).Style(listRow).OnClick(func() {
+					dismiss()
+					s.panels.PreviewReference(source)
+				}).Children(func() {
+					kit.Icon(kit.ReferenceInfo(source.Kind).Icon, 14)
+					ui.Text(source.Label).Style(kit.Grow, st.SingleLine(true))
+					hintText(kit.ReferenceInfo(source.Kind).Label)
+				})
+			}
 		})
 	})
 }

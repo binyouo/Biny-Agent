@@ -341,9 +341,9 @@ func (p *completion) referenceList() {
 	}
 	grouped := found.Query == "" || found.Kind != "" || !slices.ContainsFunc(items, func(r reference) bool { return r.Kind != "file" })
 	for index, item := range items {
-		info := kindInfo(item.Kind)
+		info := kit.ReferenceInfo(item.Kind)
 		if grouped && (index == 0 || items[index-1].Kind != item.Kind) {
-			heading := info.label
+			heading := info.Label
 			if item.Kind == "file" && found.Query != "" {
 				heading = "匹配的文件"
 			}
@@ -351,16 +351,16 @@ func (p *completion) referenceList() {
 		}
 		p.option(index, item.name(), func() {
 			detail := item.detail()
-			kit.Icon(info.icon, 16).Style(st.TextColor(kit.Secondary))
+			kit.Icon(info.Icon, 16).Style(st.TextColor(kit.Secondary))
 			ui.Text(item.name()).Tooltip(item.Label).Style(st.Grow(1), st.MinWidth(0), st.SingleLine(true), st.Font(kit.MonoFont), kit.Font(13), st.FixedLineHeight(22))
 			ui.Text(detail).Tooltip(detail).Style(st.MaxWidth(st.Percent(48)), st.SingleLine(true), st.TextColor(kit.Secondary), kit.Font(12))
 		})
 	}
 	for index, kind := range kinds {
-		info := kindInfo(kind)
-		p.option(len(items)+index, "仅查找"+info.label, func() {
-			kit.Icon(info.icon, 16).Style(st.TextColor(kit.Secondary))
-			ui.Text("仅查找" + info.label).Style(st.FixedLineHeight(22))
+		info := kit.ReferenceInfo(kind)
+		p.option(len(items)+index, "仅查找"+info.Label, func() {
+			kit.Icon(info.Icon, 16).Style(st.TextColor(kit.Secondary))
+			ui.Text("仅查找" + info.Label).Style(st.FixedLineHeight(22))
 		})
 	}
 }
@@ -390,5 +390,5 @@ func (r reference) detail() string {
 			return span.StartDate + " → " + span.EndDate + "（结束日不含） · " + span.TimeZone
 		}
 	}
-	return kindInfo(r.Kind).label
+	return kit.ReferenceInfo(r.Kind).Label
 }

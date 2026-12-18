@@ -91,7 +91,7 @@ func (r *references) view() {
 					toolButton("arrow-left", 24, 14, "返回引用列表", func() { r.selected.Set(nil) })
 				}
 				ui.Text(item.Label).Style(kit.Grow, st.SingleLine(true), st.TextColor(kit.Text))
-				ui.Text(item.Kind).Style(text11)
+				ui.Text(kit.ReferenceInfo(item.Kind).Label).Style(text11)
 				copyButton(24, 14, "复制引用链接", func() string { return item.URI })
 				if r.p.AttachReference != nil {
 					textButton("add", "加入对话", 26, func() { r.p.AttachReference(*item) })
@@ -119,7 +119,7 @@ func (r *references) view() {
 			for _, item := range found {
 				ui.ButtonBase().Label(item.Label).OnClick(func() { r.choose(item) }).Style(st.Width(st.Fill), st.Direction(st.Horizontal), st.Align(st.Center), st.Gap(8), st.Radius(8), st.Padding(10), hoverFill).Children(func() {
 					ui.Text(item.Label).Style(kit.Grow, st.SingleLine(true))
-					ui.Text(item.Kind).Style(st.TextColor(kit.Tertiary), text11)
+					ui.Text(kit.ReferenceInfo(item.Kind).Label).Style(st.TextColor(kit.Tertiary), text11)
 				})
 			}
 		}).Style(st.Padding(6))

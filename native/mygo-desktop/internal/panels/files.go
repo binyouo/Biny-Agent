@@ -394,7 +394,7 @@ func (f *files) imageDocument(file *preview) {
 					w, h := ui.ImageSize(src)
 					ui.Text(fmt.Sprintf("%d × %d", int(w), int(h))).Style(kit.Font(11), st.TextColor(kit.Tertiary), kit.Tabular)
 					toolButton("minus", 24, 14, "缩小图片", func() { zoom.Update(func(v int) int { return max(25, int(float32(v)/1.25)) }) }).Disabled(func() bool { return zoom.Get() <= 25 })
-					ui.Text(fmt.Sprintf("%d%%", zoom.Get())).Style(kit.Font(11), st.TextColor(kit.Secondary), kit.Tabular)
+					ui.Text(func() string { return fmt.Sprintf("%d%%", zoom.Get()) }).Style(kit.Font(11), st.TextColor(kit.Secondary), kit.Tabular)
 					toolButton("add", 24, 14, "放大图片", func() { zoom.Update(func(v int) int { return min(400, int(float32(v)*1.25)) }) }).Disabled(func() bool { return zoom.Get() >= 400 })
 					toolButton("undo", 24, 14, "向左旋转图片", func() { rotation.Update(func(v int) int { return v - 90 }) })
 					toolButton("redo", 24, 14, "向右旋转图片", func() { rotation.Update(func(v int) int { return v + 90 }) })
@@ -408,10 +408,10 @@ func (f *files) imageDocument(file *preview) {
 				progress("正在读取图片…")
 			default:
 				w, h := ui.ImageSize(src)
-				scale := float32(zoom.Get()) / 100
+				scale := func() float32 { return float32(zoom.Get()) / 100 }
 				ui.Box().Style(kit.Grow, st.MinHeight(0), st.Width(st.Fill), st.Overflow(st.Scroll), st.Background(kit.Code), st.Align(st.Center), st.Justify(st.Center)).Children(func() {
 					ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain).Style(
-						st.Width(max(24, w*scale)), st.Height(max(16, h*scale)), st.Rotate(float32(rotation.Get())),
+						st.Width(func() float32 { return max(24, w*scale()) }), st.Height(func() float32 { return max(16, h*scale()) }), st.Rotate(func() float32 { return float32(rotation.Get()) }),
 					)
 				})
 			}
@@ -488,11 +488,9 @@ func (f *files) mediaDocument(file *preview, kind string) {
 				return
 			}
 			ui.Box().Style(kit.Grow, st.MinHeight(0), st.Width(st.Fill), st.Padding(12), st.Gap(8)).Children(func() {
-				if p.Err() != nil {
+				ui.Show(func() bool { return p.Err() != nil }, func() {
 					errorBox("系统播放器无法解码这份媒体", "重试媒体预览", func() { attempt.Set(attempt.Peek() + 1) })
-				} else {
-					fileMediaControls(p, kind, path.Base(file.Path))
-				}
+				}, func() { fileMediaControls(p, kind, path.Base(file.Path)) })
 			})
 		})
 	})

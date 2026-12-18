@@ -163,7 +163,7 @@ func (d *decorations) draw(p *ui.Painter, r ui.Rect, breathing bool) {
 				}
 				box.W, _, _ = layout.Caret(token.Start + 1)
 				box.W -= box.X
-				kit.PaintIcon(p, kindInfo(token.Kind).icon, ui.Rect{X: x + box.X + (box.W-12)/2, Y: y + box.Y + (box.H-12)/2, W: 12, H: 12}, kit.Secondary)
+				kit.PaintIcon(p, kit.ReferenceInfo(token.Kind).Icon, ui.Rect{X: x + box.X + (box.W-12)/2, Y: y + box.Y + (box.H-12)/2, W: 12, H: 12}, kit.Secondary)
 			}
 		}
 		for _, token := range d.skills() {

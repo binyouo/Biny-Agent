@@ -11,6 +11,7 @@ import (
 
 // stopSpeech 结束当前朗读，不等待系统语音进程退出。
 func (s *Store) stopSpeech() {
+	s.speechGeneration++
 	if s.speechStop != nil {
 		stop := s.speechStop
 		s.speechStop = nil
@@ -33,15 +34,17 @@ func (s *Store) toggleSpeech(key, text string) {
 		return
 	}
 	s.speakingKey.Set(key)
+	generation := s.speechGeneration
 	finish := func() {
 		s.post(func() {
-			if s.speakingKey.Peek() == key && s.speechStop == nil {
+			if s.speechGeneration == generation {
+				s.speechStop = nil
 				s.speakingKey.Set("")
 			}
 		})
 	}
 	stop := s.platform.Speak(text, finish)
-	if s.speakingKey.Peek() != key {
+	if s.speechGeneration != generation || s.speakingKey.Peek() != key {
 		if stop != nil {
 			stop()
 		}

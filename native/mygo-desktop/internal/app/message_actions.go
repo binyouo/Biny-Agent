@@ -33,8 +33,12 @@ func (v *timelineView) reactionStrip(row *Row) {
 	})
 }
 
-func (v *timelineView) reactionMenu(row *Row) {
-	kit.DropMenu(kit.IconButton("smile", 24, 14, "添加回应", nil), ui.NewSignal(false), kit.MenuOption{Label: "表情回应", Width: 158}, func(m *kit.Menu) {
+func (v *timelineView) reactionMenu(row *Row, open *ui.Signal[bool]) {
+	size, icon := float32(28), float32(16)
+	if row.Kind == "user" {
+		size, icon = 24, 14
+	}
+	kit.DropMenu(kit.IconButton("smile", size, icon, "添加回应", nil), open, kit.MenuOption{Label: "表情回应", Width: 158}, func(m *kit.Menu) {
 		id := row.data.Peek().MessageID
 		for _, choice := range []string{"👍 同意", "❤️ 喜欢", "🎉 庆祝", "🤔 思考", "👀 关注", "😂 好笑", "🔥 厉害"} {
 			emoji, _, _ := strings.Cut(choice, " ")
@@ -79,12 +83,12 @@ func (v *timelineView) userMenu(row *Row) {
 	})
 }
 
-func (v *timelineView) replyMenu(row *Row) {
+func (v *timelineView) replyMenu(row *Row, open, reactionsOpen *ui.Signal[bool]) {
 	s := v.s
 	ui.Show(func() bool {
 		return row.data.Get().MessageID != ""
-	}, func() { v.reactionMenu(row) })
-	kit.DropMenu(kit.IconButton("more", 26, 15, "回复操作", nil), ui.NewSignal(false), kit.MenuOption{Label: "回复菜单", Width: 200}, func(m *kit.Menu) {
+	}, func() { v.reactionMenu(row, reactionsOpen) })
+	kit.DropMenu(kit.IconButton("more", 28, 16, "回复操作", nil), open, kit.MenuOption{Label: "回复菜单", Width: 200}, func(m *kit.Menu) {
 		data := row.data.Peek()
 		m.Item("copy", "复制为 Markdown", func() { v.copyTurnText(data.Turn, "markdown") })
 		m.Item("file-text", "复制为纯文本", func() { v.copyTurnText(data.Turn, "plain") })

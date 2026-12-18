@@ -12,17 +12,19 @@ func (r *RowData) UnmarshalJSON(body []byte) error {
 	var wire struct {
 		flat
 		User *struct {
-			Text, MessageID, Time, Label string
-			Inline                       bool
-			Attachments                  []Attachment
+			Text, MessageID, Time, Label, Retry string
+			Inline                              bool
+			Attachments                         []Attachment
 		}
 		Activity *struct {
 			Running   bool
 			ToolCount int
+			Images    []ActivityImages
 			Phases    []struct {
-				ID, Kind, Verb, Rest, Summary, Revision string
-				Live                                    bool
-				Tools                                   []struct {
+				ActivityPhase
+				Summary, Revision string
+				Expandable        bool
+				Tools             []struct {
 					ActivityItem
 					Tool        string
 					Permissions []Permission
@@ -67,19 +69,21 @@ func (r *RowData) UnmarshalJSON(body []byte) error {
 	if u := wire.User; u != nil {
 		r.Text, r.MessageID, r.Time, r.Attachments = u.Text, u.MessageID, u.Time, u.Attachments
 		r.Inline = u.Inline
+		r.RetryID = u.Retry
 		if u.Label != "" {
 			r.Delivery = "steer"
 		}
 	}
 	if a := wire.Activity; a != nil {
-		r.Live = a.Running
+		r.Live, r.Images = a.Running, a.Images
 		for _, phase := range a.Phases {
+			r.Phases = append(r.Phases, phase.ActivityPhase)
 			if phase.Kind == "thinking" {
-				r.Items = append(r.Items, ActivityItem{ID: phase.ID, Type: "reasoning", Verb: phase.Verb, Object: firstOf(phase.Summary, phase.Rest), Revision: phase.Revision, Running: phase.Live})
+				r.Items = append(r.Items, ActivityItem{ID: phase.ID, PhaseID: phase.ID, Expandable: phase.Expandable, Duration: phase.Rest, Type: "reasoning", Verb: phase.Verb, Object: phase.Summary, Revision: phase.Revision, Running: phase.Live})
 			}
 			for _, call := range phase.Tools {
 				item := call.ActivityItem
-				item.Type = call.Tool
+				item.Type, item.PhaseID = call.Tool, phase.ID
 				item.Running = item.Status == "running" || item.Status == "waiting"
 				item.Error = item.Status == "failed" || item.Status == "denied" || item.Status == "aborted"
 				r.Items = append(r.Items, item)
@@ -87,8 +91,20 @@ func (r *RowData) UnmarshalJSON(body []byte) error {
 			}
 			r.Title = strings.TrimSpace(phase.Verb + " " + phase.Rest)
 		}
-		if len(a.Phases) > 1 && a.ToolCount > 0 {
-			r.Title = fmt.Sprintf("调用了 %d 次工具", a.ToolCount)
+		if !a.Running && onlyThinking(r.Phases) {
+			r.Title = strings.TrimSpace("已思考 " + r.Phases[0].Rest)
+		} else if a.ToolCount > 0 {
+			r.Title = fmt.Sprintf("用了 %d 个工具", a.ToolCount)
+		}
+		if a.Running {
+			for _, phase := range a.Phases {
+				if phase.Live || phase.Waiting {
+					r.Title = strings.TrimSpace(phase.Verb + " " + phase.Rest)
+				}
+				if phase.Waiting {
+					break
+				}
+			}
 		}
 		r.Title = firstOf(r.Title, "执行过程")
 	}
@@ -162,13 +178,15 @@ func (d *ItemDetail) UnmarshalJSON(body []byte) error {
 	var wire struct {
 		flat
 		Blocks []struct {
-			Kind, Title, Text, Path, Error, Empty, Output, Query, Running, Saved string
-			Truncated                                                            bool
-			ExitCode                                                             *int
-			Fields                                                               []struct{ Name, Value string }
-			Code                                                                 json.RawMessage
-			Stdout, Value                                                        detailCode
-			Calls                                                                []struct {
+			Kind, Title, Text, Path, Error, Empty, Output, Query, Saved, Count, Provider, Status string
+			Failed                                                                               bool
+			Running                                                                              json.RawMessage
+			Truncated                                                                            bool
+			ExitCode                                                                             *int
+			Fields                                                                               []struct{ Name, Value string }
+			Code                                                                                 json.RawMessage
+			Stdout, Value                                                                        detailCode
+			Calls                                                                                []struct {
 				Tool, Status, Error string
 				Args, Result        detailCode
 			}
@@ -182,7 +200,7 @@ func (d *ItemDetail) UnmarshalJSON(body []byte) error {
 	for _, b := range wire.Blocks {
 		add := func(title, text string) {
 			if text != "" {
-				d.Sections = append(d.Sections, DetailSection{Title: title, Kind: b.Kind, Text: text, Truncated: b.Truncated})
+				d.Sections = append(d.Sections, DetailSection{Title: title, Kind: b.Kind, Text: text, Truncated: b.Truncated, Status: b.Status})
 			}
 		}
 		switch b.Kind {
@@ -204,7 +222,11 @@ func (d *ItemDetail) UnmarshalJSON(body []byte) error {
 			if err := json.Unmarshal(b.Code, &code); err != nil {
 				return err
 			}
-			add("结果", code.Text)
+			if b.Failed {
+				add("错误", code.Text)
+			} else {
+				add("结果", code.Text)
+			}
 		case "thinking":
 			add("思考过程", b.Text)
 		case "command":
@@ -221,11 +243,25 @@ func (d *ItemDetail) UnmarshalJSON(body []byte) error {
 			add("返回值", b.Value.Text)
 			add("说明", firstOf(b.Saved, b.Empty))
 		case "search":
-			add("搜索", b.Query)
-			add("进度", b.Running)
-			for _, result := range b.Results {
-				add(result.Title, strings.TrimSpace(result.URL+"\n"+result.Snippet))
+			add(firstOf(b.Provider, "搜索"), b.Query)
+			if len(b.Running) > 0 {
+				var progress string
+				if err := json.Unmarshal(b.Running, &progress); err != nil {
+					return err
+				}
+				add("进度", progress)
 			}
+			for _, result := range b.Results {
+				if browserLink(result.URL) {
+					d.Sections = append(d.Sections, DetailSection{Kind: "search", Title: firstOf(result.Title, result.URL), Target: result.URL, Text: result.Snippet})
+				} else {
+					add(result.Title, strings.TrimSpace(result.URL+"\n"+result.Snippet))
+				}
+			}
+		case "file":
+			d.Sections = append(d.Sections, DetailSection{Kind: "file", Target: b.Path, Title: strings.TrimSpace(firstOf(b.Path, "文件内容") + " " + b.Count), Text: b.Text})
+		case "executed":
+			add("实际执行命令", b.Text)
 		case "diff":
 			add("文件变更", b.Text)
 		case "error":
@@ -233,7 +269,9 @@ func (d *ItemDetail) UnmarshalJSON(body []byte) error {
 		default:
 			add(firstOf(b.Title, b.Path, "详情"), b.Text)
 		}
-		add("错误", b.Error)
+		if b.Error != "" {
+			d.Sections = append(d.Sections, DetailSection{Title: "错误", Kind: "error", Text: b.Error})
+		}
 	}
 	return nil
 }

@@ -16,13 +16,15 @@ import (
 )
 
 type timelineView struct {
-	s    *Store
-	list *ui.ListElement[*Row, string]
-	md   *markdown.Options
+	hovered *ui.Signal[*Row]
+	scope   activityScope
+	s       *Store
+	list    *ui.ListElement[*Row, string]
+	md      *markdown.Options
 }
 
 func (s *Store) timelineView() {
-	view := &timelineView{s: s}
+	view := &timelineView{s: s, hovered: ui.NewSignal[*Row](nil)}
 	ui.ZStack().Style(st.Grow(1), st.MinHeight(0), st.Width(st.Fill)).Children(func() {
 		// 字号变化时正文样式需要重建；切换会话时重建列表，让新会话从末尾开始显示。
 		ui.DynamicOn(func() string { return fmt.Sprintf("%s|%v|%t", s.session.Get(), kit.FontSize.Get(), s.dollarMath.Get()) }, func(string) {
@@ -57,10 +59,34 @@ func (s *Store) timelineView() {
 	})
 }
 
-var rowFrame = st.Of(st.Width(st.Fill), st.MaxWidth(contentWidth), st.Padding(5, 14))
+var rowFrame = st.Of(st.Width(st.Fill), st.MaxWidth(contentWidth+32), st.Padding(5, 16))
 
 func (v *timelineView) row(row *Row) {
-	ui.Column().Style(rowFrame).Children(func() {
+	frame := rowFrame
+	if row.Kind == "assistant" {
+		frame = st.Of(rowFrame, st.PaddingTop(9))
+	}
+	if row.Kind == "reactions" {
+		frame = st.Of(rowFrame, st.Padding(0, 16))
+	}
+	container := ui.Column().Style(frame)
+	if row.Kind != "user" {
+		// 同一条回复的正文、思考和操作栏分别是虚拟列表里的独立行。
+		leave := func() {
+			if v.hovered.Peek() == row {
+				v.hovered.Set(nil)
+			}
+		}
+		container.OnHover(func(inside bool) {
+			if inside {
+				v.hovered.Set(row)
+			} else {
+				leave()
+			}
+		})
+		ui.OnCleanup(leave)
+	}
+	container.Children(func() {
 		// 入口放在首行内部而不是单独一行：列表以顶部的行为锚点，补入历史后正在读的消息留在原处。
 		ui.Show(func() bool { rows := v.s.rows.Get(); return v.s.hasEarlier.Get() && len(rows) > 0 && rows[0] == row }, func() {
 			ui.Row().Style(st.Justify(st.Center), st.Padding(4, 0)).Children(func() { kit.Button("显示更早的消息", v.s.ShowEarlier).Disabled(v.s.earlierBusy.Get) })
@@ -162,7 +188,7 @@ func (v *timelineView) messageID(row *Row) string {
 	}
 	for _, other := range v.s.rows.Peek() {
 		data := other.data.Peek()
-		if data.Turn == turn && data.MessageID != "" && other.Kind != "user" {
+		if data.Turn == turn && data.MessageID != "" && (other.Kind == "actions" || other.Kind == "footer" || other.Kind == "versions" || other.Kind == "assistant") {
 			return data.MessageID
 		}
 	}
@@ -179,15 +205,13 @@ func (v *timelineView) selectableMessage(row *Row, end bool, content func()) ui.
 	}
 	return ui.Column().Style(st.Width(st.Fill), st.Gap(4)).Children(func() {
 		box = ui.Column().Style(st.Width(st.Fill)).Selectable().CopyData(markdown.CopyData).Children(content)
-		ui.Effect(func() {
+		ui.Watch(func() string {
 			text := ""
-			if parts := box.SelectedTexts(); len(parts) > 0 && !box.Selecting() {
+			if parts := box.SelectedTexts(); len(parts) > 0 && !box.Selecting() && v.messageID(row) != "" {
 				text = selectedQuoteText(parts)
 			}
-			if quote.Peek() != text {
-				quote.Set(text)
-			}
-		})
+			return text
+		}, func(text, _ string) { quote.Set(text) })
 		ui.Show(func() bool { return quote.Get() != "" }, func() {
 			ui.Row().Style(st.Width(st.Fill), justify, st.Align(st.Center), st.Gap(6)).Children(func() {
 				kit.FilledIconButton("quote", 24, 14, "引用所选文字", func() {
@@ -203,7 +227,7 @@ func (v *timelineView) selectableMessage(row *Row, end bool, content func()) ui.
 
 func (v *timelineView) user(row *Row) {
 	s := v.s
-	ui.Column().Style(st.Align(st.End), st.Gap(6), st.Padding(7, 0, 20, 0)).Children(func() {
+	ui.Column().Group().Style(st.Align(st.End), st.Gap(6), st.Padding(7, 0, 0, 0)).Children(func() {
 		ui.Dynamic(func() {
 			if files := row.data.Get().Attachments; len(files) > 0 {
 				ui.Row().Style(st.Wrap(true), st.Gap(6), st.Justify(st.End), st.MaxWidth(st.Percent(86))).Children(func() {
@@ -216,29 +240,38 @@ func (v *timelineView) user(row *Row) {
 		ui.Show(func() bool { return row.text.Get() != "" }, func() {
 			v.selectableMessage(row, true, func() {
 				ui.Row().Style(st.Width(st.Fill), st.Justify(st.End)).Children(func() {
-					bubble := ui.Text(row.text).Style(st.Background(kit.ChatUserBg), st.TextColor(kit.ChatUserText), st.Padding(12, 16), st.Radius(24, 4, 24, 24), st.MaxWidth(st.Percent(80)), st.LineHeight(1.5))
-					bubble.ContextMenu(func(m *ui.Menu) {
+					style := st.Of(st.Background(kit.ChatUserBg), st.TextColor(kit.ChatUserText), st.Padding(12, 16), st.Radius(24, 4, 24, 24), st.MaxWidth(st.Percent(80)), st.LineHeight(1.6))
+					menu := func(m *ui.Menu) {
 						m.Item("复制").OnClick(func() { ui.Current().WriteClipboard(row.text.Peek()) })
 						if data := row.data.Peek(); data.MessageID != "" {
 							m.Item("引用消息").OnClick(func() { s.referenceMessage(data.MessageID) })
 						}
 						m.EditItems()
-					})
+					}
+					ui.Show(func() bool { return strings.ContainsAny(row.text.Get(), "[*_`#>\n") }, func() {
+						opts := s.documentOptions(kit.FontSize.Peek())
+						opts.Theme.Text, opts.Theme.Link, opts.Theme.Code = kit.ChatUserText, kit.ChatUserText, kit.ChatUserText
+						ui.Column().Style(style).ContextMenu(menu).Children(func() { markdown.View(row.text, opts) })
+					}, func() { ui.Text(row.text).Style(style).ContextMenu(menu) })
 				})
 			})
 		})
 		ui.Show(func() bool {
 			data := row.data.Get()
-			return data.MessageID != "" && !data.Inline && !data.Pending && data.Delivery == "" &&
-				s.canRewrite()
+			return data.MessageID != "" && !data.Inline && !data.Pending && data.Delivery == ""
 		}, func() {
-			ui.Row().Style(st.Gap(2), st.TextColor(kit.Tertiary)).Children(func() {
+			ui.Row().Style(st.Gap(2), st.TextColor(kit.Tertiary), st.Opacity(0), st.GroupHover(st.Opacity(1)), st.GroupFocusWithin(st.Opacity(1))).Children(func() {
 				kit.FilledIconButton("copy", 24, 14, "复制消息", func() { ui.Current().WriteClipboard(row.text.Peek()) })
-				kit.FilledIconButton("edit", 24, 14, "编辑消息", func() {
-					data := row.data.Peek()
-					s.EditMessage(data.MessageID, row.text.Peek(), data.Attachments)
+				ui.Show(s.canRewrite, func() {
+					ui.Show(func() bool { return row.data.Get().RetryID != "" }, func() {
+						kit.FilledIconButton("refresh", 24, 14, "重新生成此消息的回复", func() { s.Retry(row.data.Peek().RetryID) })
+					})
+					kit.FilledIconButton("edit", 24, 14, "编辑消息", func() {
+						data := row.data.Peek()
+						s.EditMessage(data.MessageID, row.text.Peek(), data.Attachments)
+					})
 				})
-				v.reactionMenu(row)
+				v.reactionMenu(row, ui.NewSignal(false))
 				v.userMenu(row)
 			})
 		})
@@ -256,45 +289,13 @@ func (v *timelineView) user(row *Row) {
 	})
 }
 
-func (v *timelineView) activity(row *Row) {
-	s := v.s
-	open := func() bool {
-		auto := !s.collapseThinking.Get() && len(row.data.Get().Items) > 0 && row.data.Get().Items[0].Type == "reasoning"
-		return s.expanded.Has(row.Key) != auto
-	}
-	ui.Column().Style(st.Gap(2)).Children(func() {
-		ui.ButtonBase().Label(func() string { return row.data.Get().Title }).Expanded(open).
-			Style(st.Direction(st.Horizontal), st.Align(st.Center), st.Gap(9), st.Padding(4, 8, 4, 4), st.Margin(0, 0, 0, -4), st.Radius(10), st.Width(st.Fill), st.MaxWidth(activityMaxWidth), st.Hover(st.Background(kit.Soft))).
-			OnClick(func() { v.toggle(row.Key) }).Children(func() {
-			ui.Box().Style(st.Size(24), st.Radius(12), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center), st.BorderWidth(1), st.BorderColor(kit.Border), st.TextColor(kit.Secondary)).Children(func() {
-				ui.Show(func() bool { return row.data.Get().Live }, func() { ui.Spinner().Style(st.Size(12)) }, func() {
-					kit.IconOf(func() string { return activityIcon(row.data.Get().Items) }, 12)
-				})
-			})
-			ui.Text(func() string { return row.data.Get().Title }).Style(st.SingleLine(true), st.MinWidth(0), st.Grow(1), st.FontWeight(st.Medium))
-			chevron(open)
-		})
-		ui.Show(open, func() {
-			ui.Column().Style(st.MarginLeft(12), st.PaddingLeft(14), st.Gap(1), st.BorderWidth(0, 0, 0, 1), st.BorderColor(kit.Border)).Children(func() {
-				ui.For(func() []string {
-					var ids []string
-					for _, item := range row.data.Get().Items {
-						ids = append(ids, item.ID)
-					}
-					return ids
-				}, func(id string) string { return id }, func(id string) { v.activityItem(row, id) })
-			})
-		})
-	})
-}
-
 // activityMaxWidth 对应原版 .chat-activity 的 36em 宽度，随字号缩放并受对话内容宽度限制。
 func activityMaxWidth() float32 {
 	width := 36 * kit.FontSize.Get()
 	if width < 300 {
 		width = 300
 	}
-	return min(width, contentWidth-28)
+	return min(width, contentWidth)
 }
 
 // activityIcon 取这一组里最能代表动作的图标：改动优先，其次是工具，最后是思考。
@@ -329,25 +330,21 @@ func (v *timelineView) toggle(key string) {
 
 func (v *timelineView) activityItem(row *Row, id string) {
 	s := v.s
-	item := ui.NewMemo(func() ActivityItem {
-		for _, item := range row.data.Get().Items {
-			if item.ID == id {
-				return item
-			}
-		}
-		return ActivityItem{ID: id}
-	})
-	key := row.Key + "#" + id
-	open := func() bool {
-		return s.expanded.Has(key) != (!s.collapseThinking.Get() && item.Get().Type == "reasoning")
-	}
+	item := ui.NewMemo(func() ActivityItem { return activityByID(row, id) })
+	key := v.itemKey(row, id)
+	open := func() bool { return s.expanded.Has(key) }
 	ui.Column().Style(st.When(func() bool { return item.Get().Nested }, st.PaddingLeft(16))).Children(func() {
 		ui.ButtonBase().Label(func() string { return itemLabel(item.Get()) }).Expanded(open).
-			Style(st.Direction(st.Horizontal), st.Align(st.Center), st.Gap(8), st.Padding(5, 8), st.Radius(8), st.Width(st.Fill), st.MaxWidth(func() float32 { return activityMaxWidth() - 28 }), st.Hover(st.Background(kit.Soft))).
-			OnClick(func() { v.toggle(key) }).Children(func() {
-			kit.IconOf(func() string { return itemIcon(item.Get()) }, 14).Style(st.TextColor(kit.Secondary))
+			Style(st.Direction(st.Horizontal), st.Align(st.Center), st.Gap(8), st.MinHeight(36), st.Padding(8, 10), st.When(func() bool { return item.Get().Type == "reasoning" }, st.MinHeight(28), st.Padding(2, 0)), st.Radius(8), st.Width(st.Fill), st.MinWidth(0), st.Hover(st.Background(kit.Soft))).
+			Disabled(func() bool { it := item.Get(); return it.Type == "reasoning" && !it.Expandable }).OnClick(func() { v.toggle(key) }).Children(func() {
+			ui.Show(func() bool { return item.Get().Type != "reasoning" }, func() {
+				kit.IconOf(func() string { return itemIcon(item.Get()) }, 16).Style(st.TextColor(kit.Secondary))
+			})
 			ui.Text(func() string { return item.Get().Verb }).Style(st.NoWrap(true), st.NoShrink(true), st.FontWeight(st.Medium))
-			ui.Text(func() string { return item.Get().Object }).TruncateMiddle().Style(kit.Font(12), st.Font(kit.MonoFont), st.SingleLine(true), st.MinWidth(0), st.Grow(1), st.TextColor(kit.Tertiary))
+			ui.Show(func() bool { return item.Get().Type == "reasoning" && item.Get().Duration != "" }, func() {
+				ui.Text(func() string { return item.Get().Duration }).Style(kit.Font(12), st.NoShrink(true), st.TextColor(kit.Tertiary))
+			})
+			ui.Text(func() string { return item.Get().Object }).TruncateMiddle().Style(kit.Font(12), st.When(func() bool { return item.Get().Type != "reasoning" }, st.Font(kit.MonoFont)), st.SingleLine(true), st.MinWidth(0), st.Grow(1), st.TextColor(kit.Tertiary))
 			change := func(count func() int, sign string, color st.Color) {
 				ui.Show(func() bool { return count() > 0 }, func() {
 					ui.Text(func() string { return fmt.Sprintf("%s%d", sign, count()) }).Style(kit.Font(11), st.NoWrap(true), st.NoShrink(true), st.TextColor(color))
@@ -355,28 +352,38 @@ func (v *timelineView) activityItem(row *Row, id string) {
 			}
 			change(func() int { return item.Get().Plus }, "+", kit.Green)
 			change(func() int { return item.Get().Minus }, "−", kit.Red)
-			ui.Show(func() bool { return item.Get().Duration != "" && item.Get().Plus+item.Get().Minus == 0 }, func() {
+			ui.Show(func() bool { return item.Get().Type != "reasoning" && item.Get().Duration != "" }, func() {
 				ui.Text(func() string { return item.Get().Duration }).Style(kit.Font(11), st.NoWrap(true), st.NoShrink(true), st.TextColor(kit.Tertiary))
 			})
 			ui.Show(func() bool { return item.Get().Running }, func() { ui.Spinner().Style(st.Size(12), st.NoShrink(true)) }, func() {
 				ui.Show(func() bool { return item.Get().Type != "reasoning" }, func() {
 					kit.IconOf(func() string {
-						if item.Get().Error {
+						if !toolSucceeded(item.Get()) {
 							return "circle-alert"
 						}
 						return "circle-check"
-					}, 13).Style(st.TextColor(kit.Green), st.When(func() bool { return item.Get().Error }, st.TextColor(kit.Red)))
+					}, 13).Style(st.TextColor(kit.Green), st.When(func() bool { return !toolSucceeded(item.Get()) }, st.TextColor(kit.Red)))
 				})
 			})
-			chevron(open)
+			ui.Show(func() bool { return item.Get().Type != "reasoning" || item.Get().Expandable }, func() { activityChevron(open) })
 		})
 		ui.Show(open, func() { v.itemDetail(item) })
 	})
 }
 
+func toolSucceeded(item ActivityItem) bool {
+	return item.Status == "success" || item.Status == "completed"
+}
+
+var toolStatuses = map[string]string{"success": "成功", "failed": "失败", "denied": "已拒绝", "cancelled": "已取消", "aborted": "已中止", "skipped": "已跳过", "unknown": "结果未知", "waiting": "等待中", "running": "进行中"}
+
+func toolStatusLabel(status string) string { return firstOf(toolStatuses[status], status) }
+
 func itemLabel(item ActivityItem) string {
 	label := strings.TrimSpace(item.Verb + " " + item.Object)
-	if item.Error {
+	if item.Status != "" && !toolSucceeded(item) {
+		label += "，" + toolStatusLabel(item.Status)
+	} else if item.Error {
 		label += "，失败"
 	} else if item.Running {
 		label += "，进行中"
@@ -391,14 +398,14 @@ func itemIcon(item ActivityItem) string {
 	case item.Plus > 0 || item.Minus > 0:
 		return "file"
 	}
-	return "wrench"
+	return firstOf(item.Icon, "wrench")
 }
 
 func (v *timelineView) itemDetail(item *ui.Memo[ActivityItem]) {
 	s := v.s
-	entry := s.itemDetail(item.Peek())
-	ui.Watch(func() string { return item.Get().Revision }, func(string, string) { s.itemDetail(item.Peek()) })
-	ui.Column().Style(st.Gap(8), st.Padding(4, 6, 8, 25)).Children(func() {
+	entry := s.itemDetail(v.scope, item.Peek())
+	ui.Watch(func() string { return item.Get().Revision }, func(string, string) { s.itemDetail(v.scope, item.Peek()) })
+	ui.Column().Style(st.Gap(8), st.Padding(16), st.When(func() bool { return item.Get().Type == "reasoning" }, st.Padding(0))).Children(func() {
 		ui.Dynamic(func() {
 			switch state := entry.state.Get(); state {
 			case "loading":
@@ -416,29 +423,99 @@ func (v *timelineView) itemDetail(item *ui.Memo[ActivityItem]) {
 			if value.Error == "" && len(value.Sections) == 0 {
 				ui.Text("没有更多内容").Style(kit.Font(12), st.TextColor(kit.Tertiary))
 			}
-			for _, section := range value.Sections {
-				v.section(section)
+			for i, section := range value.Sections {
+				if section.Kind == "parameters" && (i == 0 || value.Sections[i-1].Kind != "parameters") {
+					ui.Text("参数").Style(kit.Font(11), st.FontWeight(st.Semibold), st.TextColor(kit.Secondary))
+				}
+				v.section(item.Peek().ID, section)
 			}
 		})
 	})
 }
 
-func (v *timelineView) section(section DetailSection) {
+func (v *timelineView) section(id string, section DetailSection) {
 	s := v.s
+	if section.Kind == "thinking" {
+		opts := s.markdownOptions(kit.FontSize.Peek())
+		opts.Theme.Text = kit.Tertiary
+		opts.Theme.LineHeight = 1.65
+		ui.Column().Role(ui.RoleGroup).Label("思考正文").Selectable().CopyData(markdown.CopyData).Style(st.Width(st.Fill)).Children(func() { markdown.View(section.Text, opts) })
+		return
+	}
 	if section.Kind == "markdown" {
 		markdown.View(section.Text, v.md)
 		return
 	}
-	ui.Column().Style(st.Gap(4)).Children(func() {
-		ui.Row().Style(st.Align(st.Center), st.Gap(6)).Children(func() {
+	if section.Kind == "search" && section.Target != "" {
+		ui.ButtonBase().Label(section.Title).Tooltip(section.Target).Style(listRow).OnClick(func() { s.openLink(section.Target) }).Children(func() {
+			kit.Icon("arrow-up-right", 14)
+			ui.Column().Style(kit.Grow, st.Gap(3)).Children(func() {
+				ui.Text(section.Title).Style(st.TextColor(kit.Accent), st.SingleLine(true))
+				if section.Text != "" {
+					ui.Text(section.Text).Style(kit.Font(12), st.MaxLines(3), st.TextColor(kit.Secondary))
+				}
+			})
+		})
+		return
+	}
+	if section.Kind == "note" {
+		ui.Text(section.Text).Selectable().Style(kit.Font(12), st.TextColor(kit.Secondary))
+		return
+	}
+	ui.Column().Group().Style(st.Gap(6), st.When(section.Kind == "command", st.MarginTop(12), st.Gap(8))).Children(func() {
+		ui.Row().Style(st.Align(st.Center), st.Gap(8)).Children(func() {
 			title := section.Title
 			if section.Truncated {
 				title += "（内容过长，仅显示一部分）"
 			}
-			ui.Text(title).Style(kit.Font(11), st.TextColor(kit.Tertiary), st.SingleLine(true), st.MinWidth(0), st.Grow(1))
-			kit.FilledIconButton("copy", 28, 16, "复制"+section.Title, func() { ui.Current().WriteClipboard(section.Text) }).Style(st.Size(22))
+			if path, ok := projectPath(section.Target, s.workspace.Peek().Project.Path); section.Kind == "file" && ok {
+				kit.FilledIconButton("file", 22, 14, "预览 "+path, func() { s.PreviewFile(path) })
+			}
+			if section.Kind == "command" && section.Status != "" {
+				ui.Text("结果").Style(kit.Font(11), st.FontWeight(st.Semibold), st.TextColor(kit.Secondary))
+				status := toolStatusLabel(section.Status)
+				tone, bg, icon := kit.Tertiary, kit.Soft, "activity"
+				switch section.Status {
+				case "success":
+					tone, bg, icon = kit.Green, kit.GreenBg, "circle-check"
+				case "failed", "denied", "aborted":
+					tone, bg, icon = kit.Red, kit.RedBg, "circle-alert"
+				}
+				ui.Row().Style(st.Align(st.Center), st.Gap(4), st.Padding(2, 8), st.Background(bg), st.Radius(12), st.TextColor(tone)).Children(func() {
+					kit.Icon(icon, 12)
+					ui.Text(status).Style(kit.Font(11))
+				})
+			}
+			ui.Text(title).Style(kit.Font(11), st.TextColor(kit.Tertiary), st.When(title == "错误", st.TextColor(kit.Red)), st.SingleLine(true), st.MinWidth(0), st.Grow(1))
+			if section.Text == "" {
+				return
+			}
+			showCopy := st.Of(st.Opacity(0), st.GroupHover(st.Opacity(1)), st.GroupFocusWithin(st.Opacity(1)))
+			if section.Kind == "command" && section.Truncated {
+				kit.FilledIconButton("copy", 22, 14, "复制完整命令输出", func() {
+					c := ui.Current()
+					var output struct{ Text string }
+					s.call("item.output", v.scope.request(s, id), &output, func(err error) {
+						if err != nil {
+							s.fail(err)
+							return
+						}
+						c.WriteClipboard(output.Text)
+					})
+				}).Style(showCopy)
+			} else {
+				kit.FilledIconButton("copy", 22, 14, "复制"+section.Title, func() { ui.Current().WriteClipboard(section.Text) }).Style(showCopy)
+			}
 		})
-		s.codeBlock(section.Text, section.Kind == "diff", "", 340)
+		if section.Text != "" {
+			block := s.codeBlock(section.Text, section.Kind == "diff", "", 340)
+			if (section.Kind == "parameters" || section.Kind == "command") && len(section.Text) <= 8192 {
+				block.Style(st.Padding(12, 14), st.Background(kit.Soft))
+			}
+			if section.Kind == "command" {
+				block.Role(ui.RoleGroup).Label("命令正文")
+			}
+		}
 	})
 }
 
@@ -547,7 +624,7 @@ func (v *timelineView) versions(row *Row) {
 
 func (v *timelineView) footer(row *Row) {
 	s := v.s
-	ui.Column().Style(st.Gap(8), st.PaddingBottom(14)).Children(func() {
+	ui.Column().Group().Style(st.Gap(8), st.PaddingBottom(14)).Children(func() {
 		ui.Dynamic(func() {
 			files := row.data.Get().Files
 			for i, file := range files {
@@ -562,9 +639,9 @@ func (v *timelineView) footer(row *Row) {
 		if row.Kind == "files" {
 			return
 		}
-		ui.Row().Style(st.Align(st.Center), st.Gap(6), st.MinHeight(28)).Children(func() {
+		ui.Row().Style(st.Align(st.Center), st.Gap(6), st.MinHeight(28), st.Wrap(true)).Children(func() {
 			copied := ui.NewSignal(false)
-			kit.Icon("activity", 12).Style(st.TextColor(kit.Tertiary))
+			kit.Icon("activity", 14).Style(st.TextColor(kit.Tertiary), st.Opacity(.6))
 			ui.Text(func() string {
 				if copied.Get() {
 					return "已复制"
@@ -575,24 +652,33 @@ func (v *timelineView) footer(row *Row) {
 					parts = append(parts, data.Duration)
 				}
 				return strings.Trim(strings.Join(parts, " · "), " ·")
-			}).Style(kit.Font(11), st.TextColor(kit.Tertiary), st.SingleLine(true), st.MinWidth(0)).Tooltip(func() string {
+			}).Style(kit.Font(11), st.FontFeatures("tnum"), st.TextColor(kit.Tertiary), st.SingleLine(true), st.MinWidth(0)).Tooltip(func() string {
 				data := row.data.Get()
 				if !s.showTokens.Get() {
 					return data.Model
 				}
 				return strings.Trim(data.Model+"\n"+data.Tokens, "\n")
 			})
-			kit.FilledIconButton("copy", 28, 16, "复制回复", func() {
-				c := ui.Current()
-				c.WriteClipboard(s.turnText(row.data.Peek().Turn))
-				copied.Set(true)
-				c.After(1500*time.Millisecond, func() { copied.Set(false) })
-			})
-			v.versions(row)
-			v.speakButton(row)
-			v.replyMenu(row)
-			ui.Show(func() bool { return row.data.Get().CanRetry && s.canRewrite() }, func() {
-				kit.FilledIconButton("refresh", 28, 16, "重新生成", func() { s.Retry(firstOf(row.data.Peek().RetryID, row.data.Peek().MessageID)) })
+			menuOpen, reactionsOpen := ui.NewSignal(false), ui.NewSignal(false)
+			visible := func() bool {
+				hovered := v.hovered.Get()
+				return menuOpen.Get() || reactionsOpen.Get() || s.speakingKey.Get() == row.Key ||
+					(hovered != nil && hovered.data.Get().Turn == row.data.Get().Turn)
+			}
+			ui.Row().Role(ui.RoleGroup).Label("回复工具栏").Style(st.Align(st.Center), st.Gap(4), st.Wrap(true), st.MinWidth(0),
+				st.Opacity(0), st.When(visible, st.Opacity(1)), st.GroupFocusWithin(st.Opacity(1)), hoverFade).Children(func() {
+				kit.FilledIconButton("copy", 28, 16, "复制回复", func() {
+					c := ui.Current()
+					c.WriteClipboard(s.turnText(row.data.Peek().Turn))
+					copied.Set(true)
+					c.After(1500*time.Millisecond, func() { copied.Set(false) })
+				})
+				v.versions(row)
+				v.speakButton(row)
+				v.replyMenu(row, menuOpen, reactionsOpen)
+				ui.Show(func() bool { return row.data.Get().CanRetry && s.canRewrite() }, func() {
+					kit.FilledIconButton("refresh", 28, 16, "重新生成", func() { s.Retry(firstOf(row.data.Peek().RetryID, row.data.Peek().MessageID)) })
+				})
 			})
 		})
 	})
@@ -630,8 +716,12 @@ func clockTime(value string) string {
 		return ""
 	}
 	at = at.Local()
-	if now := time.Now(); at.YearDay() != now.YearDay() || at.Year() != now.Year() {
-		return at.Format("1月2日 15:04")
+	now := time.Now()
+	if at.Year() != now.Year() {
+		return at.Format("2006/1/2 15:04")
+	}
+	if at.YearDay() != now.YearDay() {
+		return at.Format("1/2 15:04")
 	}
 	return at.Format("15:04")
 }
@@ -667,6 +757,6 @@ func (v *timelineView) assistant(row *Row) {
 					m.EditItems()
 				})
 			})
-		})
+		}).Role(ui.RoleGroup).Label("回复正文")
 	})
 }

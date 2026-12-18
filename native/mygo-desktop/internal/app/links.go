@@ -36,7 +36,7 @@ func (s *Store) openLink(target string) {
 
 var deepReferenceKinds = map[string]bool{
 	"date": true, "project": true, "file": true, "thread": true, "memory": true, "snippet": true,
-	"scratch": true, "skill": true, "mcp": true, "model": true, "provider": true, "tool": true,
+	"scratch": true, "skill": true, "agent": true, "mcp": true, "model": true, "provider": true, "tool": true,
 	"task": true, "cron": true, "plan": true,
 }
 

@@ -204,7 +204,7 @@ func (p *Panels) RailInset() float32 {
 	if p.project.Get().ID == "" || p.Open() {
 		return 0
 	}
-	return 50
+	return 48
 }
 
 // SetWidth 恢复保存的检查器宽度。
@@ -299,7 +299,16 @@ func (p *Panels) ToggleTerminal() { p.Toggle(Terminal) }
 // PreviewReference 在引用面板显示一条引用。
 func (p *Panels) PreviewReference(reference Reference) {
 	p.sync()
-	p.scope.Peek().references.choose(reference)
+	r := p.scope.Peek().references
+	// 已解析的消息链接和反向引用可以直接显示，同时使上一次搜索的异步回调失效。
+	if reference.Kind != "" || reference.Label != "" {
+		r.request++
+		r.failure.Set("")
+		r.loading.Set(false)
+		r.selected.Set(&reference)
+	} else {
+		r.choose(reference)
+	}
 	p.Show(References)
 }
 
