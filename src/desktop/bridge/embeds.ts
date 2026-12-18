@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { createWidgetDocument } from "../../widgets/document.js";
+import { createWidgetDocument, readWidgetMessage } from "../../widgets/document.js";
 import { widgetSchema, WIDGET_MAX_HTML_LENGTH } from "../../widgets/widget.js";
 import { createPatternPlayerDocument } from "../renderer/src/patternPlayer.js";
 import type { TimelineTool } from "../renderer/src/sessionTimeline.js";
@@ -9,7 +9,7 @@ import type { TimelineTool } from "../renderer/src/sessionTimeline.js";
 const packaged = import.meta.url.endsWith(".js");
 const resource = (file: string, source: string) => readFile(new URL(packaged ? "../../../embeds/" + file : "../../../" + source, import.meta.url), "utf8");
 
-// 外层仅传递初始化消息。子页面没有同源、导航、弹窗、下载或主机 API 权限。
+// 外层复用 Electron 的纯消息校验函数。标题只通知版本变化，不携带草稿或链接。子页面没有同源、导航、弹窗、下载或主机 API 权限。
 function frame(document: string, ready: string, message: object, music = false): string {
   const literal = (value: unknown) => JSON.stringify(value).replace(/</gu, "\\u003c");
   const script = music ? "'unsafe-inline' 'unsafe-eval' data: blob:" : "'unsafe-inline'";
@@ -17,6 +17,25 @@ function frame(document: string, ready: string, message: object, music = false):
 <style>body{margin:0}iframe{width:100%;height:100vh;border:0;display:block}</style>
 <iframe sandbox="allow-scripts" referrerpolicy="no-referrer"></iframe><script>
 const panel=document.querySelector("iframe"), message=${literal(message)};
+${music ? "" : `
+const read=${readWidgetMessage.toString()};
+const state=window.widgetState={revision:0,ready:false,height:0};
+let timer;
+addEventListener("message",event=>{
+  if(event.source!==panel.contentWindow)return;
+  const data=read(event.data,message.token);
+  if(!data)return;
+  if(data.type==="widget-ready")state.ready=true;
+  else if(data.type==="widget-resize"){
+    if(state.height===data.height)return;
+    state.height=data.height;
+  }else if(data.type==="widget-error")state.error=data.message;
+  else if(message.complete && state.ready)state.action={...data,id:state.revision+1};
+  else return;
+  state.revision++;
+  if(!timer)timer=setTimeout(()=>{timer=0;document.title="widget:"+state.revision},32);
+});
+`}
 function initialize(event) {
   if(event.source!==panel.contentWindow||event.data?.token!==message.token||(event.data.type||event.data.kind)!==${literal(ready)})return;
   removeEventListener("message",initialize);

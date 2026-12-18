@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { permissionScopeDescription } from "../../permission/permissionScope.js";
 import type { PermissionAction } from "../../permission/PermissionManager.js";
 import { permissionPresentation } from "../../permission/presentation.js";
@@ -116,7 +117,7 @@ export function buildActivity(steps: readonly ActivityStep[], running: boolean, 
       const text = phaseText(phase);
       return {
         ...base, summary: reasoningSummaryLine(text, live ? "live" : "settled"), expandable: !live && reasoningExpandable(text),
-        revision: `${String(text.length)}:${live ? "0" : "1"}`
+        revision: `${fingerprint(text)}:${live ? "0" : "1"}`
       };
     })
   };
@@ -144,8 +145,16 @@ export function toolDuration(tool: TimelineTool): string | undefined {
   return tool.durationMs < 1_000 ? `${String(tool.durationMs)}ms` : formatDuration(tool.durationMs);
 }
 
+function fingerprint(text: string): string {
+  return createHash("sha256").update(text).digest("hex").slice(0, 16);
+}
+
 function toolRevision(tool: TimelineTool): string {
-  return [tool.status, tool.updates.length, tool.command?.stdout.length ?? 0, tool.command?.stderr.length ?? 0, tool.result === undefined ? 0 : 1, tool.permission?.resolved === false ? 1 : 0].join(":");
+  // 流式卡片会原位替换同样长度的 HTML。脚本子调用也可能只更新结果或错误。
+  const content = tool.tool === "WidgetRenderer" || tool.tool === "run_script" || tool.tool === "exec" || tool.parentToolCallId || tool.id.includes(":nested:")
+    ? fingerprint(JSON.stringify([tool.id, tool.args, tool.result, tool.modelResult, tool.error, tool.durationMs, tool.optimization, tool.updates]))
+    : "";
+  return [tool.status, content, tool.updates.length, tool.command?.stdout.length ?? 0, tool.command?.stderr.length ?? 0, tool.result === undefined ? 0 : 1, tool.permission?.resolved === false ? 1 : 0].join(":");
 }
 
 const imageResults = new WeakMap<object, ReturnType<typeof toolResultImages>>();

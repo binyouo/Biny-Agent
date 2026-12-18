@@ -1,12 +1,13 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { TimelineTool } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { buildActivity } from "../src/desktop/bridge/activityRows.js";
 import { widgetContent, patternPreview, widgetPreview } from "../src/desktop/bridge/embeds.js";
 
 const html = '<button onclick="this.textContent=42">demo</button><script>document.querySelector("button").textContent="ready";parent.postMessage({type:"test-drawn",untrusted:typeof window.mygo==="undefined" && typeof window.biny==="undefined"},"*")</script>';
@@ -24,6 +25,20 @@ test("只有完整成功的 WidgetRenderer 结果允许交互", () => {
   }
 });
 
+test("等长修改也刷新卡片、内部调用和思考详情", () => {
+  const revision = (...tools: TimelineTool[]) => buildActivity(
+    tools.map(tool => ({ kind: "tool", id: tool.id, tool })), false, true
+  ).phases[0]?.tools?.[0]?.revision;
+  const changed = { ...tool, result: { ...result, html: html.replace("demo", "test") } };
+  assert.equal(revision(tool), revision(structuredClone(tool)));
+  assert.notEqual(revision(tool), revision(changed));
+  const script: TimelineTool = { id: "e", tool: "exec", updates: [], status: "running" };
+  const child: TimelineTool = { id: "e:nested:1", tool: "Read", result: "a", updates: [], status: "success" };
+  assert.notEqual(revision(script, child), revision(script, { ...child, result: "b" }));
+  const reasoning = (content: string) => buildActivity([{ kind: "reasoning", id: "r", completed: true, content }], false, true);
+  assert.notEqual(reasoning("第一步").phases[0]?.revision, reasoning("第二步").phases[0]?.revision);
+});
+
 test("真实沙盒隔离交互卡片、未完成预览及音乐播放器", { skip: process.platform !== "darwin", timeout: 180_000 }, async () => {
   const runtime = process.env.BINY_MYGO_TEST_RUNTIME;
   const engines: { widgetPreview: typeof widgetPreview; patternPreview: typeof patternPreview } = runtime
@@ -31,7 +46,9 @@ test("真实沙盒隔离交互卡片、未完成预览及音乐播放器", { ski
     : { widgetPreview, patternPreview };
   const root = mkdtempSync(path.join(tmpdir(), "mygo-embed-"));
   try {
+    const card = JSON.parse(readFileSync(new URL("./fixtures/mygo-ui/widget.json", import.meta.url), "utf8"));
     const examples = {
+      card: await engines.widgetPreview({ ...tool, result: card }, false),
       interactive: await engines.widgetPreview(tool, false),
       incomplete: await engines.widgetPreview({ ...tool, status: "failed" }, true),
       music: await engines.patternPreview('note("c3 e3 g3")', true)

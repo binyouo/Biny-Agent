@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -36,7 +37,7 @@ func TestNativeEmbeddedFrames(t *testing.T) {
 	if root == "" {
 		t.Skip("由 mygo-bridge-embeds.test.ts 提供离线文档")
 	}
-	for _, name := range []string{"interactive", "incomplete", "music"} {
+	for _, name := range []string{"interactive", "incomplete", "music", "card"} {
 		t.Run(name, func(t *testing.T) {
 			raw, err := os.ReadFile(filepath.Join(root, name+".html"))
 			if err != nil {
@@ -58,6 +59,7 @@ addEventListener("message",({data,source})=>{
 			web := make(chan *mygo.WebView, 1)
 			failed := make(chan error, 1)
 			var win *mygo.Window
+			snapshots := make(chan widgetAction, 8)
 			mygo.RunOnMain(func() {
 				s := &Store{post: func(fn func()) {
 					mygo.RunOnMain(func() {
@@ -75,11 +77,30 @@ addEventListener("message",({data,source})=>{
 					}
 					return v, e
 				}
-				win = mygo.NewWindow(mygo.WindowOptions{Title: "MyGo render test", Hidden: true, Width: 500, Height: 360, Content: ui.View(func() {
-					s.embeddedPage(document, 300)
+				win = mygo.NewWindow(mygo.WindowOptions{Title: "MyGo render test", Hidden: true, Width: 468, Height: 360, Content: ui.View(func() {
+					var host *widgetHost
+					if name == "card" {
+						host = newWidgetHost(true)
+						ui.Watch(func() widgetAction {
+							if host.height.Get() != 128 {
+								return widgetAction{}
+							}
+							return host.action.Get()
+						}, func(a, _ widgetAction) {
+							if a.ID > 0 {
+								snapshots <- a
+							}
+						})
+					}
+					ui.Column().Style(st.Width(st.Fill)).Children(func() { s.embeddedPage(document, 300, host) })
 				})})
+				if name == "card" {
+					win.SetIgnoreMouseEvents(true)
+					win.SetOpacity(0)
+					win.ShowInactive()
+				}
 			})
-			defer win.Destroy()
+
 			var view *mygo.WebView
 			select {
 			case view = <-web:
@@ -87,6 +108,34 @@ addEventListener("message",({data,source})=>{
 				t.Fatal(e)
 			case <-time.After(15 * time.Second):
 				t.Fatal("WebView 未创建")
+			}
+			defer win.Destroy()
+			if name == "card" {
+				select {
+				case a := <-snapshots:
+					if a.Type != "send-prompt" || a.Text != "继续检查请求记录" {
+						t.Fatal("卡片请求错误", a)
+					}
+				case <-time.After(8 * time.Second):
+					detail, _ := view.Page().Eval("JSON.stringify([window.innerWidth,window.innerHeight,document.title,window.widgetState,window.errors])")
+					t.Fatal("未接收卡片操作或高度", detail)
+				}
+				for deadline := time.Now().Add(4 * time.Second); time.Now().Before(deadline); {
+					h, _ := mygo.EvalAs[string](view.Page(), "String(window.innerHeight)")
+					if h == "128" {
+						data, err := view.CapturePage()
+						if err != nil {
+							t.Fatal(err)
+						}
+						if err = os.WriteFile(filepath.Join(root, "mygo.png"), data, 0600); err != nil {
+							t.Fatal(err)
+						}
+						return
+					}
+					time.Sleep(50 * time.Millisecond)
+				}
+				actual, _ := mygo.EvalAs[string](view.Page(), "JSON.stringify([window.innerWidth,window.innerHeight,document.title,window.widgetState])")
+				t.Fatal("原生页面高度未随内容变化", actual)
 			}
 			type state struct {
 				Prepared, Height int

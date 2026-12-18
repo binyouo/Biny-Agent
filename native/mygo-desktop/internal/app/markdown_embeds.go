@@ -27,16 +27,23 @@ type embeddedPreview struct {
 	Executable            bool
 }
 
-func (s *Store) embeddedPage(document string, height float32) {
+func (s *Store) embeddedPage(document string, height float32, host *widgetHost) {
 	if s.platform.NewPage == nil || document == "" {
 		hintText("此窗口无法显示交互预览。")
 		return
 	}
 	view := ui.NewSignal[*mygo.WebView](nil)
 	message := ui.NewSignal("")
+	if host != nil {
+		message = host.failure
+	}
 	alive := true
+	var stop func()
 	ui.OnCleanup(func() {
 		alive = false
+		if stop != nil {
+			stop()
+		}
 		if page := view.Peek(); page != nil {
 			page.Destroy()
 		}
@@ -64,15 +71,25 @@ func (s *Store) embeddedPage(document string, height float32) {
 					e.PreventDefault()
 				}
 			})
+			if host != nil {
+				stop = s.watchWidget(page, host)
+			}
 			page.LoadHTML(document, "")
 			view.Set(web)
 		})
 	}()
 	ui.Dynamic(func() {
 		if web := view.Get(); web != nil {
-			ui.WebView(web).Style(st.Width(st.Fill), st.Height(height))
+			ui.WebView(web).Style(st.Width(st.Fill), st.Height(func() float32 {
+				if host != nil {
+					return host.height.Get()
+				}
+				return height
+			}))
 		} else if msg := message.Get(); msg != "" {
-			hintText(msg)
+			if host == nil {
+				hintText(msg)
+			}
 		} else {
 			hintText("正在载入预览…")
 		}
@@ -82,36 +99,64 @@ func (s *Store) embeddedPage(document string, height float32) {
 func (v *timelineView) activityWidget(row *Row, id string) {
 	s := v.s
 	c := ui.Current()
+	attempt := ui.NewSignal(0)
+	retry := func() { attempt.Set(attempt.Peek() + 1) }
 	type revision struct {
-		version string
-		dark    bool
+		attempt         int
+		status, version string
+		dark, streaming bool
 	}
 	ui.DynamicOn(func() revision {
 		item := activityByID(row, id)
-		return revision{item.Revision + ":" + item.Status, c.Theme().Dark}
+		key := revision{attempt: attempt.Get(), status: item.Status, dark: c.Theme().Dark, streaming: item.Running}
+		if !item.Running {
+			key.version = item.Revision
+		}
+		return key
 	}, func(key revision) {
 		in := v.scope.request(s, id)
 		in["dark"] = key.dark
 		result := ui.NewSignal[*embeddedPreview](nil)
 		message := ui.NewSignal("")
-		alive := true
-		cancel := c.After(150*time.Millisecond, func() {
-			var value embeddedPreview
-			s.call("item.widget", in, &value, func(err error) {
-				if !alive {
-					return
-				}
-				if err != nil {
-					message.Set(err.Error())
-					return
-				}
-				result.Set(&value)
+		// 流式写入期间合并请求，始终保留上次已画出的预览。切换状态时销毁旧页面和回调。
+		alive, pending, dirty := true, false, false
+		var cancel func()
+		var schedule func()
+		schedule = func() {
+			if pending {
+				dirty = true
+				return
+			}
+			pending = true
+			cancel = c.After(150*time.Millisecond, func() {
+				dirty = false
+				var value embeddedPreview
+				s.call("item.widget", in, &value, func(err error) {
+					if !alive {
+						return
+					}
+					pending = false
+					if err != nil {
+						message.Set(err.Error())
+					} else {
+						message.Set("")
+						result.Set(&value)
+					}
+					if dirty {
+						schedule()
+					}
+				})
 			})
-		})
+		}
+		schedule()
+		if key.streaming {
+			ui.Watch(func() string { return activityByID(row, id).Revision }, func(_, _ string) { schedule() })
+		}
 		ui.OnCleanup(func() { alive = false; cancel() })
 		ui.Dynamic(func() {
 			if msg := message.Get(); msg != "" {
 				hintText(msg)
+				kit.Button("重试", retry)
 				return
 			}
 			value := result.Get()
@@ -125,10 +170,16 @@ func (v *timelineView) activityWidget(row *Row, id string) {
 					kit.Button("复制可视化源码", func() { c.WriteClipboard(value.HTML) })
 				})
 				if !value.Executable {
-					hintText("预览未完成，交互尚未启用")
+					if key.streaming {
+						hintText("生成中")
+					} else {
+						hintText("预览未完成，交互尚未启用")
+					}
 				}
 				if value.HTML != "" {
-					s.embeddedPage(value.Document, 300)
+					host := newWidgetHost(value.Executable)
+					s.embeddedPage(value.Document, 0, host)
+					s.widgetActions(host, retry)
 				}
 			})
 		})
@@ -173,7 +224,7 @@ func (s *Store) chatPattern(block *markdown.CodeBlockView) {
 					return
 				}
 				if document := ready.Get(); document != "" {
-					s.embeddedPage(document, 68)
+					s.embeddedPage(document, 68, nil)
 				} else {
 					hintText("正在载入音乐片段…")
 				}

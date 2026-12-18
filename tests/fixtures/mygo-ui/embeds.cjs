@@ -13,11 +13,32 @@ app.whenReady().then(async () => {
     if (cancel) external++;
     done({ cancel });
   });
-  for (const name of ["interactive", "incomplete", "music"]) {
+  for (const name of ["interactive", "incomplete", "music", "card"]) {
     const win = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, backgroundThrottling: false } });
     const page = win.webContents;
     await win.loadFile(path.join(root, name + ".html"));
     const frame = page.mainFrame.frames[0];
+    if (name === "card") {
+      const snapshot = (type) => page.executeJavaScript(`(async () => {
+        const stop = performance.now() + 5000;
+        while (window.widgetState.action?.type !== "${type}" || window.widgetState.height !== 128) {
+          if (performance.now() > stop) throw Error(JSON.stringify(window.widgetState));
+          await new Promise(requestAnimationFrame);
+        }
+        return window.widgetState;
+      })()`);
+      const before = await snapshot("send-prompt");
+      assert.equal(before.action.text, "继续检查请求记录");
+      await frame.executeJavaScript('document.querySelector("button").click()');
+      const after = await snapshot("open-link");
+      assert.equal(after.action.url, "https://example.org/report");
+      assert.ok(after.action.id > before.action.id);
+      await frame.executeJavaScript(`sendPrompt("a".repeat(8001));openLink("file:///tmp");openLink("https://user@example.org");`);
+      const current = await page.executeJavaScript("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(window.widgetState.action))))");
+      assert.deepEqual(current, after.action);
+      win.destroy();
+      continue;
+    }
     const state = await frame.executeJavaScript(`(async () => {
       const end = performance.now() + 8000;
       const button = () => document.querySelector("button:not([disabled])");

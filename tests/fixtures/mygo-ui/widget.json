@@ -1,0 +1,5 @@
+{
+  "kind": "widget",
+  "title": "请求检查结果",
+  "html": "<section style='height:120px;padding:16px;border-radius:10px;background:#eaf4f1;color:#193d35'><b>请求检查结果</b><div style='height:8px;margin:10px 0;background:#cee0db;border-radius:4px'><div style='width:75%;height:100%;background:#247a64;border-radius:4px'></div></div><button style='background:#247a64;color:white;border:none;border-radius:6px' onclick='openLink(&quot;https://example.org/report&quot;)'>查看报告</button></section><script>sendPrompt('继续检查请求记录');openLink('https://user@example.org/');parent.postMessage({type:'send-prompt',text:'错误令牌',token:'invalid'},'*')</script>"
+}
