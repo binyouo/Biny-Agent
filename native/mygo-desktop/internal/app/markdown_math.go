@@ -7,6 +7,7 @@ import (
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
+	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
 type formula struct {
@@ -96,6 +97,16 @@ func (s *Store) withMath(opts *markdown.Options, render func(*markdown.Options))
 			}
 			return markdown.InlineObject{Width: item.Width, Height: item.Height, Depth: item.Depth, Draw: func(p *ui.Painter, r ui.Rect) { p.Image(item.source, r, ui.Contain) }}, true
 		}
+		// 表格的工具栏会另建 Markdown 视图，单元格需要复用当前文档的公式缓存。
+		if opts.Block != nil {
+			options.Block = func(doc *parser.Document, i int) bool {
+				if doc.Block(i).Kind == parser.Table {
+					s.chatTable(doc, i, func() bool { return false }, options.InlineMath)
+					return true
+				}
+				return opts.Block(doc, i)
+			}
+		}
 		options.Math = func(tex string) {
 			item := lookup(formula{tex, opts.Theme.FontSize, true})
 			ui.Column().Label("公式 "+tex).Role(ui.RoleGroup).Style(st.Width(st.Fill), st.Align(st.Center), st.MarginBottom(opts.Theme.FontSize*0.7)).Children(func() {
@@ -103,7 +114,10 @@ func (s *Store) withMath(opts *markdown.Options, render func(*markdown.Options))
 					ui.Text(tex).PreserveSpaces().Selectable()
 					return
 				}
-				ui.Image(func() ui.ImageSource { return item.source }).Fit(ui.Contain).Style(st.Width(item.Width), st.MaxWidth(st.Fill), st.Height(item.Height+item.Depth))
+				// 限制滚动窗口而非图片本身。短公式由外层居中，宽公式从左端开始。
+				ui.Column().Style(st.Width(item.Width), st.MaxWidth(st.Fill), st.Overflow(st.ScrollX), st.Align(st.Start)).Children(func() {
+					ui.Image(func() ui.ImageSource { return item.source }).Fit(ui.Contain).Style(st.Width(item.Width), st.NoShrink(true), st.Height(item.Height+item.Depth))
+				})
 			})
 		}
 		ui.DynamicOn(revision.Get, func(int) { render(options) })

@@ -24,7 +24,7 @@ func (s *Store) chatBlock(doc *parser.Document, i int) bool {
 func (s *Store) chatBlockStream(doc *parser.Document, i int, streaming func() bool) bool {
 	b := doc.Block(i)
 	if b.Kind == parser.Table {
-		s.chatTable(doc, i, streaming)
+		s.chatTable(doc, i, streaming, nil)
 		return true
 	}
 	if b.Kind != parser.Paragraph && b.Kind != parser.HTMLBlock {

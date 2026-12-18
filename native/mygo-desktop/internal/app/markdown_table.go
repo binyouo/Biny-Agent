@@ -176,7 +176,7 @@ func serializeTable(s sheet, format string) string {
 	}
 }
 
-func (s *Store) chatTable(doc *parser.Document, i int, streaming func() bool) {
+func (s *Store) chatTable(doc *parser.Document, i int, streaming func() bool, math func(string, float32) (markdown.InlineObject, bool)) {
 	b := doc.Block(i)
 	data := tableSlices(doc, i)
 	raw := strings.TrimSpace(doc.Source()[b.Start:b.End])
@@ -229,8 +229,7 @@ func (s *Store) chatTable(doc *parser.Document, i int, streaming func() bool) {
 			})
 		})
 		opts := s.documentOptions(kit.FontSize.Peek())
-		opts.Block = nil
-		opts.Code = nil
+		opts.InlineMath = math
 		ui.Column().Style(st.Width(st.Fill), st.Overflow(st.ScrollX), st.Align(st.Start)).Children(func() {
 			markdown.View(raw, opts)
 		})
