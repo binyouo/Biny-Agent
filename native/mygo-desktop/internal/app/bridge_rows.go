@@ -20,6 +20,7 @@ func (r *RowData) UnmarshalJSON(body []byte) error {
 			Running   bool
 			ToolCount int
 			Images    []ActivityImages
+			Widgets   []string
 			Phases    []struct {
 				ActivityPhase
 				Summary, Revision string
@@ -75,7 +76,7 @@ func (r *RowData) UnmarshalJSON(body []byte) error {
 		}
 	}
 	if a := wire.Activity; a != nil {
-		r.Live, r.Images = a.Running, a.Images
+		r.Live, r.Images, r.Widgets = a.Running, a.Images, a.Widgets
 		for _, phase := range a.Phases {
 			r.Phases = append(r.Phases, phase.ActivityPhase)
 			if phase.Kind == "thinking" {

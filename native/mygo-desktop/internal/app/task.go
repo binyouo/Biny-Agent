@@ -228,7 +228,7 @@ func (s *Store) taskRowView(row RowData, scope activityScope) {
 			return
 		}
 		ui.Column().Style(st.Width(st.Fill), st.Padding(2, 0)).Children(func() {
-			markdown.View(row.Text, s.markdownOptions(kit.FontSize.Peek()))
+			s.withMath(s.markdownOptions(kit.FontSize.Peek()), func(o *markdown.Options) { markdown.View(row.Text, o) })
 		})
 	case "activity":
 		v := timelineView{s: s, scope: scope, md: s.markdownOptions(kit.FontSize.Peek())}

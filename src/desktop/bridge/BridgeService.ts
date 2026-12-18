@@ -30,7 +30,7 @@ import { BridgeDesktopApi } from "./desktopApi.js";
 import { BridgeDraftStore } from "./draftStore.js";
 import { highlightCode } from "./highlight.js";
 import type { BridgeEnvironment } from "./isolation.js";
-import { timelineItemDetail, timelineItemImages, timelineItemOutput } from "./itemDetail.js";
+import { findTool, timelineItemDetail, timelineItemImages, timelineItemOutput } from "./itemDetail.js";
 import type { BridgeOutbox } from "./outbox.js";
 import {
   bridgeOperations, bridgeProtocolVersion, type BridgeFailure, type BridgeInput, type BridgeOperation, type BridgeProviderInput
@@ -192,6 +192,11 @@ export class BridgeService {
       return {};
     },
     "item.detail": async ({ projectId, sessionId, itemId, task }) => present(timelineItemDetail(this.requireView(projectId, sessionId).turnsOf(task), itemId)),
+    "item.widget": async ({ projectId, sessionId, itemId, task, dark }) => {
+      const tool = present(findTool(this.requireView(projectId, sessionId).turnsOf(task), itemId));
+      return present(await (await import("./embeds.js")).widgetPreview(tool, dark));
+    },
+    "render.pattern": async ({ code, dark }) => (await import("./embeds.js")).patternPreview(code, dark),
     "item.images": async ({ projectId, sessionId, itemId, task }) => ({ images: present(timelineItemImages(this.requireView(projectId, sessionId).turnsOf(task), itemId)) }),
     "item.output": async ({ projectId, sessionId, itemId, task }) => ({ text: present(timelineItemOutput(this.requireView(projectId, sessionId).turnsOf(task), itemId)) }),
     "task.read": async ({ projectId, sessionId, taskRunId, attemptId, name, revision }) => {

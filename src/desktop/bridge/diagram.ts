@@ -6,7 +6,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import type { BridgeInput } from "./protocol.js";
 
 type Input = BridgeInput<"render.diagram">;
-type Result = { image: string; resourceErrors: number };
+type Formula = { width: number; height: number; depth: number };
+type Result = { image: string; resourceErrors: number } | { formulas: (Formula & { image: string } | null)[] };
 const entry = fileURLToPath(import.meta.url);
 const runtime = path.resolve(path.dirname(entry), "../../..");
 const renderer = path.join(runtime, "shared/out/renderer");
@@ -22,13 +23,36 @@ async function renderInWindow(input: Input): Promise<Result> {
   isolated.webRequest.onBeforeRequest(({ url }, done) => done({ cancel: !url.startsWith(allowed) && !url.startsWith("data:") }));
   const win = new BrowserWindow({
     show: false, focusable: false, width: 800, height: 600,
+    ...(input.language === "math" && { transparent: true, frame: false, width: 2048, height: 768 }),
     webPreferences: { session: isolated, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false }
   });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
   win.webContents.on("will-navigate", event => event.preventDefault());
   const render = async (): Promise<Result> => {
     await win.loadFile(path.join(renderer, "mygo-diagram.html"));
-    const result: Result = await win.webContents.executeJavaScript(`window.renderDiagram(${JSON.stringify(input)})`);
+    if (input.language === "math") {
+      // 同一批次共用隔离页面。返回逻辑尺寸和基线，单个 TeX 解析失败时只回退这一项。
+      const formulas = [];
+      let bytes = 0;
+      for (const formula of input.formulas) {
+        const layout: Formula | null = await win.webContents.executeJavaScript(
+          `window.layoutFormula(${JSON.stringify(formula)},${input.dark})`);
+        if (!layout) { formulas.push(null); continue; }
+        const { width, height, depth } = layout;
+        if (!(width > 0 && width <= 1024 && height > 0 && depth >= 0 && height + depth <= 384)) {
+          formulas.push(null);
+          continue;
+        }
+        const bitmap = await win.webContents.capturePage({ x: 0, y: 0, width: width * 2, height: (height + depth) * 2 });
+        if (bitmap.isEmpty()) { formulas.push(null); continue; }
+        const image = "data:image/png;base64," + bitmap.toPNG({ scaleFactor: 1 }).toString("base64");
+        bytes += image.length;
+        if (bytes > 12 * 1024 * 1024) throw new Error("公式图像过大。");
+        formulas.push({ ...layout, image });
+      }
+      return { formulas };
+    }
+    const result: Extract<Result, { image: string }> = await win.webContents.executeJavaScript(`window.renderDiagram(${JSON.stringify(input)})`);
     if (!result.image.startsWith("data:image/png;base64,") || result.image.length > 12 * 1024 * 1024) throw new Error("图表数据无效。");
     return result;
   };

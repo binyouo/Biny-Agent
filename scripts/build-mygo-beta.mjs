@@ -161,6 +161,13 @@ async function buildRuntime() {
       rollupOptions: { input: [path.join(renderer, "remote.html"), path.join(renderer, "mygo-diagram.html")] }
     }
   });
+  for (const [file, source] of Object.entries({
+    "morphdom.js": "node_modules/morphdom/dist/morphdom-umd.min.js",
+    "strudel.js": "node_modules/@strudel/web/dist/index.js",
+    "player.js": "src/desktop/renderer/src/pattern-player.js",
+    "theme.css": "src/desktop/renderer/src/styles/theme.css",
+    "pattern.css": "src/desktop/renderer/src/styles/markdown-pattern.css"
+  })) cpSync(path.join(root, source), path.join(runtime, "embeds", file));
   const packages = importedPackages(path.join(runtime, "dist"));
   const count = installClosure(packages);
   bundleNode();

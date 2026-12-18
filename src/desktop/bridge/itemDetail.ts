@@ -68,7 +68,7 @@ export function timelineItemOutput(turns: readonly TimelineTurn[], itemId: strin
   return command && commandOutputText(command, tool.updates);
 }
 
-function findTool(turns: readonly TimelineTurn[], itemId: string): TimelineTool | undefined {
+export function findTool(turns: readonly TimelineTurn[], itemId: string): TimelineTool | undefined {
   for (const turn of turns.toReversed()) {
     for (const entry of executionEntries(turn.steps)) {
       if (!Array.isArray(entry)) {

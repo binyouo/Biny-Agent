@@ -38,6 +38,8 @@ export const bridgeOperations = {
   "session.earlier": session.extend({ target: id.optional() }),
   // task 指明条目在哪个子代理的记录里，省略时是主时间线。
   "item.detail": session.extend({ itemId: id, task: id.optional() }),
+  "item.widget": session.extend({ itemId: id, task: id.optional(), dark: z.boolean() }),
+  "render.pattern": z.object({ code: z.string().min(1).max(64_000), dark: z.boolean() }),
   "item.images": session.extend({ itemId: id, task: id.optional() }),
   "item.output": session.extend({ itemId: id, task: id.optional() }),
   "task.read": session.extend({ taskRunId: id, attemptId: id.optional(), name: z.string().max(200), revision: z.string().max(100).optional() }),
@@ -46,7 +48,12 @@ export const bridgeOperations = {
   "turn.trace": session.extend({ turn: id }),
   "message.version": session.extend({ messageId: id, direction: z.enum(["prev", "next"]) }),
   "message.react": session.extend({ messageId: id, emoji: z.string().min(1).max(32), remove: z.boolean() }),
-  "render.diagram": z.object({ language: z.enum(["mermaid", "infographic"]), code: z.string().trim().min(1).max(64_000), dark: z.boolean() }),
+  "render.diagram": z.union([
+    z.object({ language: z.enum(["mermaid", "infographic"]), code: z.string().trim().min(1).max(64_000), dark: z.boolean() }),
+    z.object({ language: z.literal("math"), dark: z.boolean(), formulas: z.array(z.object({
+      tex: z.string().min(1).max(4096), size: z.number().min(6).max(96), display: z.boolean()
+    })).min(1).max(32) })
+  ]),
   "highlight": z.object({ code: z.string().max(1_000_000), language: z.string().max(60).optional(), path: z.string().max(4_000).optional() }),
   "send": project.extend({
     sessionId: id.optional(), text: prompt, attachments: z.array(attachment).max(20).default([]),

@@ -189,6 +189,7 @@ func (v *timelineView) activity(row *Row) {
 				})
 			})
 		})
+		ui.For(func() []string { return row.data.Get().Widgets }, func(id string) string { return id }, func(id string) { v.activityWidget(row, id) })
 		ui.For(func() []ActivityImages { return row.data.Get().Images }, func(group ActivityImages) ActivityImages { return group }, v.activityImages)
 	})
 }

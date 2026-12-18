@@ -38,3 +38,33 @@ async function render({ code, dark, language }: DiagramInput) {
 }
 
 Object.assign(window, { renderDiagram: render });
+
+// 倍率固定为 2，与窗口所在屏幕的像素密度无关。探针顶部就是当前行的基线。
+async function layoutFormula({ tex, size, display }: { tex: string; size: number; display: boolean }, dark: boolean) {
+  const { default: katex } = await import("katex");
+  await import("katex/dist/katex.min.css");
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  document.body.style.cssText = "margin:0;background:transparent;color:var(--text);overflow:hidden";
+  const box = document.createElement("span");
+  box.style.cssText = `display:inline-block;white-space:nowrap;padding:2px;font-size:${size * 2}px;line-height:normal;vertical-align:top`;
+  const content = document.createElement("span");
+  const probe = document.createElement("span");
+  probe.style.display = "inline-block";
+  try {
+    katex.render(tex, content, {
+      displayMode: display, output: "html", trust: false, strict: "error", maxExpand: 500, maxSize: 30
+    });
+  } catch { return null; }
+  const block = content.querySelector<HTMLElement>(".katex-display");
+  if (block) block.style.margin = "0";
+  box.append(content);
+  if (!display) box.append(probe);
+  document.body.replaceChildren(box);
+  box.getBoundingClientRect();
+  await document.fonts.ready;
+  await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
+  const rect = box.getBoundingClientRect();
+  const baseline = display ? Math.ceil(rect.height) - 2 : Math.round(probe.getBoundingClientRect().top);
+  return { width: Math.ceil(rect.width) / 2, height: baseline / 2, depth: (Math.ceil(rect.height) - baseline) / 2 };
+}
+Object.assign(window, { layoutFormula });

@@ -201,6 +201,7 @@ type MessageVersion struct{ Index, Count int }
 type RowData struct {
 	Phases                          []ActivityPhase
 	Images                          []ActivityImages
+	Widgets                         []string
 	RetryID                         string          `json:"-"`
 	Version                         *MessageVersion `json:"version,omitempty"`
 	Approvals                       []Permission    `json:"-"`

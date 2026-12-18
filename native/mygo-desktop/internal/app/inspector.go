@@ -65,7 +65,7 @@ func (s *Store) document(name, content string, render bool) {
 		}
 		options.OnLink = func(target string) { s.openLink(resolve(target)) }
 		options.LinkMenu = func(menu *ui.Menu, target string) { s.linkMenu(menu, resolve(target)) }
-		ui.ScrollView().Style(st.Grow(1), st.MinHeight(0), st.Padding(12, 18, 24, 18)).Children(func() { markdown.View(content, options) })
+		ui.ScrollView().Style(st.Grow(1), st.MinHeight(0), st.Padding(12, 18, 24, 18)).Children(func() { s.withMath(options, func(o *markdown.Options) { markdown.View(content, o) }) })
 	})
 }
 

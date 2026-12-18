@@ -27,7 +27,7 @@ func (s *Store) documentOptions(fontSize float32) *markdown.Options {
 			FontSize: fontSize, CodeFont: kit.MonoFont, LineHeight: 1.6, CodeLineHeight: 1.5, Text: kit.Text, Muted: kit.Tertiary,
 			Link: kit.Accent, Code: kit.Text, CodeBackground: kit.Soft, CodeBlockBackground: kit.Code, CodeBlockBorder: kit.BorderSubtle,
 		},
-		OnLink: s.openLink, LinkMenu: s.linkMenu, PreserveLineBreaks: true,
+		HTML: s.chatHTML, OnLink: s.openLink, LinkMenu: s.linkMenu, PreserveLineBreaks: true,
 		// 远程图片不自动加载，只显示说明文字；模型输出不能借此发起请求。
 		LoadImage: nil,
 	}
@@ -40,7 +40,8 @@ func (s *Store) markdownOptions(fontSize float32) *markdown.Options {
 	options := s.documentOptions(fontSize)
 	options.Block = s.chatBlock
 	options.Code = map[string]func(*markdown.CodeBlockView){
-		"mermaid":     s.chatDiagram,
+		"mermaid": s.chatDiagram,
+		"strudel": s.chatPattern, "tidal": s.chatPattern,
 		"infographic": s.chatDiagram,
 	}
 	return options

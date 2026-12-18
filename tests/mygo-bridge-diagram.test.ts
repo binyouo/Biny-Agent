@@ -25,6 +25,25 @@ test("MyGo 图表仅返回静态非空位图，换主题重新排版，出错后
       assert.ok((await image.stats()).channels.some(channel => channel.stdev > 8));
       return result.image;
     };
+    const formulas = [{ tex: "E=mc^2", display: false, size: 14 }, { tex: "\\frac{1}{2}", display: true, size: 16 },
+      { tex: "\\badCommand", display: false, size: 14 }];
+    const math = async (dark: boolean) => (await client.call("render.diagram", { language: "math", dark, formulas })).formulas;
+    const [inline, display, invalid] = await math(false);
+    assert.equal(invalid, null);
+    for (const formula of [inline, display]) {
+      const png = sharp(Buffer.from(formula.image.split(",")[1], "base64"));
+      const meta = await png.metadata();
+      assert.equal(meta.format, "png");
+      assert.equal(meta.width, 2 * formula.width);
+      assert.equal(meta.height, 2 * (formula.height + formula.depth));
+      const alpha = (await png.stats()).channels[3];
+      assert.ok(alpha && alpha.min === 0 && alpha.max > 100, "公式必须包含透明背景和可见笔画");
+      assert.ok(formula.depth > 0 && formula.height > 0);
+    }
+    assert.ok(display.height + display.depth > inline.height + inline.depth);
+    assert.notEqual((await math(true))[0].image, inline.image);
+    await assert.rejects(client.call("render.diagram", { language: "math", dark: false, formulas: Array(33).fill(formulas[0]) }),
+      { code: "invalid_request" });
     const flow = "flowchart LR\n A[输入] --> B[输出]";
     const light = await render(flow);
     assert.notEqual(await render(flow, true), light);

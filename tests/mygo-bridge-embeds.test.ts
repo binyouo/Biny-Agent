@@ -1,0 +1,55 @@
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test } from "node:test";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import type { TimelineTool } from "../src/desktop/renderer/src/sessionTimeline.js";
+import { widgetContent, patternPreview, widgetPreview } from "../src/desktop/bridge/embeds.js";
+
+const html = '<button onclick="this.textContent=42">demo</button><script>document.querySelector("button").textContent="ready";parent.postMessage({type:"test-drawn",untrusted:typeof window.mygo==="undefined" && typeof window.biny==="undefined"},"*")</script>';
+const result = { kind: "widget", title: "交互卡片", html };
+const tool: TimelineTool = { id: "w", tool: "WidgetRenderer", args: { title: "草稿", html }, updates: [], status: "success", result };
+
+test("只有完整成功的 WidgetRenderer 结果允许交互", () => {
+  assert.equal(widgetContent({ ...tool, tool: "Bash" }), undefined);
+  assert.equal(widgetContent(tool)?.executable, true);
+  for (const status of ["waiting", "running", "failed", "denied", "aborted"] as const) {
+    assert.equal(widgetContent({ ...tool, status })?.executable, false);
+  }
+  for (const partial of [{ truncated: true }, { html: "" }, { title: "" }, { kind: "other" }]) {
+    assert.equal(widgetContent({ ...tool, result: { ...result, ...partial } })?.executable, false);
+  }
+});
+
+test("真实沙盒隔离交互卡片、未完成预览及音乐播放器", { skip: process.platform !== "darwin", timeout: 180_000 }, async () => {
+  const runtime = process.env.BINY_MYGO_TEST_RUNTIME;
+  const engines: { widgetPreview: typeof widgetPreview; patternPreview: typeof patternPreview } = runtime
+    ? await import(pathToFileURL(path.resolve(runtime, "dist/desktop/bridge/embeds.js")).href)
+    : { widgetPreview, patternPreview };
+  const root = mkdtempSync(path.join(tmpdir(), "mygo-embed-"));
+  try {
+    const examples = {
+      interactive: await engines.widgetPreview(tool, false),
+      incomplete: await engines.widgetPreview({ ...tool, status: "failed" }, true),
+      music: await engines.patternPreview('note("c3 e3 g3")', true)
+    };
+    for (const [name, value] of Object.entries(examples)) {
+      assert.ok(value?.document.includes('sandbox="allow-scripts"'));
+      writeFileSync(path.join(root, name + ".html"), value.document);
+    }
+    execFileSync(createRequire(import.meta.url)("electron"), [
+      fileURLToPath(new URL("./fixtures/mygo-ui/embeds.cjs", import.meta.url)), root
+    ], { env: { HOME: root, PATH: process.env.PATH }, stdio: "inherit", timeout: 45_000 });
+    if (runtime && process.env.BINY_MYGO_TEST_UI === "1") {
+      execFileSync("go", ["test", "-mod=readonly", "-count=1", "-run", "^TestNativeEmbeddedFrames$", "./internal/app"], {
+        cwd: fileURLToPath(new URL("../native/mygo-desktop/", import.meta.url)),
+        env: { ...process.env, BINY_MYGO_EMBED_ROOT: root }, stdio: "inherit", timeout: 120_000
+      });
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true, maxRetries: 3 });
+  }
+});

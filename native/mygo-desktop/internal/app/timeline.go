@@ -279,10 +279,10 @@ func (v *timelineView) user(row *Row) {
 						}
 						m.EditItems()
 					}
-					ui.Show(func() bool { return strings.ContainsAny(row.text.Get(), "[*_`#>\n") }, func() {
+					ui.Show(func() bool { return strings.ContainsAny(row.text.Get(), "[*_`#>$\n") }, func() {
 						opts := s.documentOptions(kit.FontSize.Peek())
 						opts.Theme.Text, opts.Theme.Link, opts.Theme.Code = kit.ChatUserText, kit.ChatUserText, kit.ChatUserText
-						ui.Column().Style(style).ContextMenu(menu).Children(func() { markdown.View(row.text, opts) })
+						ui.Column().Style(style).ContextMenu(menu).Children(func() { v.s.withMath(opts, func(o *markdown.Options) { markdown.View(row.text, o) }) })
 					}, func() { ui.Text(row.text).Style(style).ContextMenu(menu) })
 				})
 			})
@@ -470,11 +470,11 @@ func (v *timelineView) section(id string, section DetailSection) {
 		opts := s.markdownOptions(kit.FontSize.Peek())
 		opts.Theme.Text = kit.Tertiary
 		opts.Theme.LineHeight = 1.65
-		ui.Column().Role(ui.RoleGroup).Label("思考正文").Selectable().CopyData(markdown.CopyData).Style(st.Width(st.Fill)).Children(func() { markdown.View(section.Text, opts) })
+		ui.Column().Role(ui.RoleGroup).Label("思考正文").Selectable().CopyData(markdown.CopyData).Style(st.Width(st.Fill)).Children(func() { s.withMath(opts, func(o *markdown.Options) { markdown.View(section.Text, o) }) })
 		return
 	}
 	if section.Kind == "markdown" {
-		markdown.View(section.Text, v.md)
+		s.withMath(v.md, func(o *markdown.Options) { markdown.View(section.Text, o) })
 		return
 	}
 	if section.Kind == "search" && section.Target != "" {
@@ -774,10 +774,20 @@ func (v *timelineView) assistant(row *Row) {
 		v.selectableMessage(row, false, func() {
 			ui.Show(func() bool { return v.s.renderMarkdown.Get() && !raw.Get() }, func() {
 				display := ui.NewMemo(func() string { return strings.ReplaceAll(row.text.Get(), "<--Christmas-->", "🎄") })
-				markdown.Stream(display, row.done, v.streamOptions(row)).ContextMenu(func(m *ui.Menu) {
-					m.Item("查看 Markdown 源码").OnClick(func() { raw.Set(true) })
-					m.Item("复制 Markdown").OnClick(func() { ui.Current().WriteClipboard(row.text.Peek()) })
-					m.EditItems()
+				ui.DynamicOn(row.done.Get, func(done bool) {
+					opts := v.streamOptions(row)
+					show := func(o *markdown.Options) {
+						markdown.Stream(display, row.done, o).ContextMenu(func(m *ui.Menu) {
+							m.Item("查看 Markdown 源码").OnClick(func() { raw.Set(true) })
+							m.Item("复制 Markdown").OnClick(func() { ui.Current().WriteClipboard(row.text.Peek()) })
+							m.EditItems()
+						})
+					}
+					if done {
+						v.s.withMath(opts, show)
+					} else {
+						show(opts)
+					}
 				})
 			}, func() {
 				ui.Text(row.text).PreserveSpaces().Style(st.Width(st.Fill), st.LineHeight(1.6)).ContextMenu(func(m *ui.Menu) {
