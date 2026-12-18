@@ -12,7 +12,7 @@
 
 项目图片和音视频通过现有 readInlineImage、getWorkspaceMediaUrl 读取，不直接加载本地文件。预览、播放位置和缩放仅活在当前会话，不写入共享档案。Mermaid 只从 TS 返回静态图像，原生端保留源码。测试不访问真实项目、网络媒体、桌面窗口或用户剪贴板。
 
-验收位置：`native/mygo-desktop/internal/app/markdown_media_test.go`、`markdown_diagram_test.go`、`markdown_table_test.go`、`fixture_test.go`，采集自 `native/mygo-desktop/internal/app/harness_test.go`；图表渲染与表格序列化分别在 `tests/mygo-bridge-diagram.test.ts`、`tests/mygo-bridge-changes.test.ts`。固定界面基线由 `node scripts/compare-mygo-ui.mjs` 对比。
+验收位置：`native/mygo-desktop/internal/app/markdown_media_test.go`、`markdown_diagram_test.go`、`markdown_table_test.go`、`fixture_test.go`，采集自 `native/mygo-desktop/internal/app/harness_test.go`；图表渲染与表格序列化分别在 `tests/mygo-bridge-diagram.test.ts`、`tests/mygo-bridge-changes.test.ts`。`node scripts/compare-mygo-ui.mjs` 每次从当前源码渲染两端，核对消息列、思考栏、展开正文、后续回复位置、输入框及像素差异，逐个检查悬停后五个按钮的可见像素。引用链接在两端渲染，原生回放点击并验证预览和解析次数。设置 `BINY_MYGO_SHOTS` 可保留截图和 JSON 报告。
 
 ## 聊天页交互验收补充（2026-12-18）
 

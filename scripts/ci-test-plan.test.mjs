@@ -169,6 +169,17 @@ test("external plugin and temporary-owner inputs retain ordinary source dependen
   assert.ok((await createPlan(root, ["src/utils/format.ts"])).standard.includes("plugins.test.ts"));
 });
 
+test("MyGo parity covers native, renderer, bridge and comparison inputs", async t => {
+  const root = fixture(t);
+  for (const file of ["native/mygo-desktop/internal/app/timeline.go", "tests/fixtures/mygo-ui/scenarios.mjs", "scripts/compare-mygo-ui.mjs",
+    "src/desktop/bridge/itemDetail.ts", "src/desktop/renderer/src/styles/chat.css"]) {
+    assert.equal((await createPlan(root, [file])).mygo, true, file);
+  }
+  assert.equal((await createPlan(root, ["src/utils/format.ts"])).mygo, true);
+  assert.equal((await createPlan(root, ["src/utils/other.ts"])).mygo, false);
+  assert.equal((await createPlan(root, ["docs/README.md"])).mygo, false);
+});
+
 test("renderer selection follows fixture dependencies and unknown consumers", async t => {
   const root = fixture(t, { "tests/fixtures/memory-disclosure/main.tsx": "import '../../../src/desktop/view.js';" });
   assert.equal((await createPlan(root, ["src/utils/format.ts"])).renderer, true);
@@ -255,7 +266,7 @@ test("documentation keeps the static gate but selects no runtime lanes", async t
   assert.equal(plan.full, false);
   assert.deepEqual(plan.standard, []);
   assert.deepEqual(plan.e2e, []);
-  for (const lane of ["build", "renderer", "windows", "windowsPackage"]) assert.equal(plan[lane], false);
+  for (const lane of ["build", "renderer", "mygo", "windows", "windowsPackage"]) assert.equal(plan[lane], false);
 });
 
 for (const file of ["pnpm-lock.yaml", "package.json", ".github/workflows/ci.yml", "scripts/run-tests.mjs",
@@ -381,7 +392,7 @@ test("PR comparison uses the current base without inheriting main validation deb
     assert.equal(plan.full, false);
     assert.deepEqual(plan.standard, ["view.test.ts"]);
     assert.deepEqual(plan.e2e, []);
-    for (const lane of ["build", "renderer", "windows", "windowsPackage"]) assert.equal(plan[lane], false);
+    for (const lane of ["build", "renderer", "mygo", "windows", "windowsPackage"]) assert.equal(plan[lane], false);
   }
   event.pull_request.head.sha = base;
   await assert.rejects(resolveComparison(root, "pull_request", event, env, async () => []), /merge result/u);
@@ -537,7 +548,7 @@ test("renames retain both old and new paths, forcing coverage of the removed dep
 
 test("Validate accepts only planned skips and rejects failed, cancelled, missing or skipped required lanes", async t => {
   const plan = await createPlan(fixture(t), ["docs/README.md"]);
-  const needs = Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "windows"].map(lane => [
+  const needs = Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "mygo", "windows"].map(lane => [
     lane, { result: ["plan", "static"].includes(lane) ? "success" : "skipped" }
   ]));
   assert.doesNotThrow(() => checkResults(plan, needs));
@@ -550,13 +561,13 @@ test("Validate accepts only planned skips and rejects failed, cancelled, missing
 
 test("Validate rejects static-gated skips and fail-fast cancellations in a full plan", async t => {
   const plan = await createPlan(fixture(t), [], { full: true });
-  const needs = Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "windows"].map(lane => [lane, { result: "success" }]));
+  const needs = Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "mygo", "windows"].map(lane => [lane, { result: "success" }]));
   assert.doesNotThrow(() => checkResults(plan, needs));
   const blocked = Object.fromEntries(Object.keys(needs).map(lane => [lane, {
     result: lane === "plan" ? "success" : lane === "static" ? "failure" : "skipped"
   }]));
   assert.throws(() => checkResults(plan, blocked), /static/u);
-  for (const lane of ["test", "e2e", "build", "renderer", "windows"]) {
+  for (const lane of ["test", "e2e", "build", "renderer", "mygo", "windows"]) {
     for (const result of ["failure", "cancelled", "skipped", undefined]) {
       assert.throws(() => checkResults(plan, { ...needs, [lane]: { result } }), new RegExp(lane, "u"));
     }
@@ -566,14 +577,14 @@ test("Validate rejects static-gated skips and fail-fast cancellations in a full 
 test("Validate command fails for a static-blocked run or cancelled test matrix", t => {
   const root = fixture(t);
   const planFile = path.join(root, "plan.json");
-  writeFileSync(planFile, JSON.stringify({ standard: ["view.test.ts"], e2e: ["process-e2e.test.ts"], build: true, renderer: true, windows: true }));
-  const needs = Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "windows"].map(lane => [lane, { result: "success" }]));
+  writeFileSync(planFile, JSON.stringify({ standard: ["view.test.ts"], e2e: ["process-e2e.test.ts"], build: true, renderer: true, mygo: true, windows: true }));
+  const needs = Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "mygo", "windows"].map(lane => [lane, { result: "success" }]));
   const validate = results => execFileSync(process.execPath, [fileURLToPath(new URL("./ci-test-plan.mjs", import.meta.url)),
     "--check-results", "--output", planFile], { env: { ...process.env, NEEDS_JSON: JSON.stringify(results) }, stdio: "pipe" });
   assert.match(validate(needs).toString(), /All selected validation lanes passed/u);
   for (const [lane, result] of [["static", "failure"], ["test", "cancelled"]]) {
     const results = { ...needs, [lane]: { result } };
-    if (lane === "static") for (const dependent of ["test", "e2e", "build", "renderer", "windows"]) results[dependent] = { result: "skipped" };
+    if (lane === "static") for (const dependent of ["test", "e2e", "build", "renderer", "mygo", "windows"]) results[dependent] = { result: "skipped" };
     assert.throws(() => validate(results), error => error.status === 1 && error.stderr.toString().includes(`${lane}: expected success, received ${result}`));
   }
 });
@@ -583,7 +594,7 @@ test("workflow runs independent lanes in parallel and retains full-run and packa
   const workflow = parse(readFileSync(new URL("../.github/workflows/ci.yml", import.meta.url), "utf8"));
   assert.ok("workflow_dispatch" in workflow.on);
   assert.ok(workflow.on.schedule.length);
-  const outputs = { test: "standard", e2e: "e2e", build: "build", renderer: "renderer", windows: "windows" };
+  const outputs = { test: "standard", e2e: "e2e", build: "build", renderer: "renderer", mygo: "mygo", windows: "windows" };
   for (const [lane, output] of Object.entries(outputs)) {
     assert.deepEqual(workflow.jobs[lane].needs, ["plan"]);
     assert.equal(workflow.jobs[lane].if, `needs.plan.outputs.${output} == 'true'`);
@@ -602,6 +613,14 @@ test("workflow runs independent lanes in parallel and retains full-run and packa
   assert.equal(workflow.jobs.test.strategy["fail-fast"], "${{ github.event_name == 'pull_request' }}");
   assert.equal(workflow.jobs.validate.if, "${{ always() }}");
   assert.ok(workflow.jobs.validate.needs.includes("static"));
+  const parity = workflow.jobs.mygo.steps;
+  assert.ok(parity.some(step => step.run === "node scripts/compare-mygo-ui.mjs"));
+  assert.ok(parity.some(step => step.run === "pnpm mygo:build"));
+  const replay = parity.find(step => step.run?.includes("tests/mygo-bridge-*.test.ts"));
+  assert.equal(replay.env.BINY_MYGO_TEST_UI, "1");
+  assert.ok(replay.env.BINY_MYGO_TEST_RUNTIME);
+  assert.equal(parity.find(step => step.run?.includes("go test -mod=readonly -race")).env.BINY_MYGO_TEST_PTY, "1");
+  assert.equal(parity.find(step => step.with?.name === "mygo-parity").if, "always()");
   const windows = workflow.jobs.windows.steps;
   assert.equal(windows.find(step => step.name === "Package Windows application").if, "needs.plan.outputs.windows_package == 'true'");
   assert.equal(windows.find(step => step.with?.name === "windows-x64").if, "needs.plan.outputs.windows_package == 'true'");
@@ -752,7 +771,7 @@ test("documentation probe skips only a verified documentation-only event", t => 
 
 test("documentation Validate accepts only explicit skipped lanes and a successful plan", async t => {
   const plan = { ...await createPlan(fixture(t), ["README.md"]), documentationOnly: true };
-  const needs = Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "windows"].map(lane => [lane, { result: lane === "plan" ? "success" : "skipped" }]));
+  const needs = Object.fromEntries(["plan", "static", "test", "e2e", "build", "renderer", "mygo", "windows"].map(lane => [lane, { result: lane === "plan" ? "success" : "skipped" }]));
   assert.doesNotThrow(() => checkResults(plan, needs));
   for (const lane of Object.keys(needs)) {
     for (const result of ["failure", "cancelled", undefined]) assert.throws(() => checkResults(plan, { ...needs, [lane]: { result } }));

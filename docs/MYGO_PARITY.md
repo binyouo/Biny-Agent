@@ -14,7 +14,7 @@
 
 ## 核对方法
 
-[完整协议清单](MYGO_IPC_AUDIT.md) 覆盖 `src/desktop/protocol.ts` 的全部 276 个桌面通道，其中同名引用 198、专用协议 16、原生路径 10、未检出 52。通道包含通知、配置和窗口操作，一个功能可能涉及多个通道。未检出也可能是内部复用，不以此推算完成率。额外检查了 `src/desktop/renderer/src/components`、`quickchat`、`remoteClient`、`threadBrief`、`src/desktop/bridge` 和 Go 生产代码，覆盖无独立 IPC 的渲染、输入和菜单。
+[完整协议清单](MYGO_IPC_AUDIT.md) 覆盖 `src/desktop/protocol.ts` 的全部 276 个桌面通道，其中同名引用 199、专用协议 16、原生路径 10、未检出 51。通道包含通知、配置和窗口操作，一个功能可能涉及多个通道。未检出也可能是内部复用，不以此推算完成率。额外检查了 `src/desktop/renderer/src/components`、`quickchat`、`remoteClient`、`threadBrief`、`src/desktop/bridge` 和 Go 生产代码，覆盖无独立 IPC 的渲染、输入和菜单。
 
 下表的“实测”指自动化跑通所列路径，可能使用模拟模型、假钥匙串或测试窗口。“界面”指 Go 组件测试或真实适配器驱动的无窗界面。“源码”仅确认存在入口。“部分”和“缺失”以影响使用的缺口为准。Go 文件线索相对于 `native/mygo-desktop/internal`。
 
@@ -32,11 +32,11 @@
 | 审批、追问与权限模式 | 实测 · 重连后批准只写一次，拒绝无写入，过期回答被拒绝。界面含单次、持续授权及确认 | 未穷举所有外部工具的风险确认与拒绝文案 |
 | 输入、附件与快捷指令 | 界面 · 粘贴、拖放、图片缩略图、草稿恢复、文件与技能补全、模型及能力选择、斜杠命令 | 超大附件、输入法组合和系统分享菜单未实测 |
 | Markdown、代码及复制 | 实测 · 基础 Markdown、原文切换、选择、链接、代码和差异、纯文本复制；项目图片与显式播放的音视频、Mermaid/信息图静态位图与预览面板、表格 CSV/TSV/Markdown 复制和保存/取消/失败分支、分块式文件链接卡片、`biny://` 本地引用/深链接与圣诞标记替换均有界面测试。表格复制同时提供 HTML 与文本。远程图片默认不加载 | **未完成**：公式未接 KaTeX（只显示 TeX 源）、Pattern 音乐块无播放器、安全 HTML 块/内联交互组件与 WidgetRenderer 未迁移、图片灯箱已补缩放、旋转、适应窗口与下载，缺拖动查看原图细节、媒体多 source/poster/波形未完整对齐、Mermaid 流式阶段不保留上次有效图且内嵌视图缺拖动。`app/markdown_table_test.go` 仍以嵌套 Markdown 渲染表格，流式更新会重建表格节点 |
-| 执行记录、反应和用量 | 部分 · `app/message_actions.go`、`timeline.go` 和 `bridge_rows.go`，工具分组、详情、文件变更、表情、令牌与执行轨迹 | 轨迹以文本展示，缺少原版完整可视化、富工具卡片与逐项成本分析 |
+| 执行记录、反应和用量 | 部分 · `app/message_actions.go`、`timeline.go` 和 `bridge_rows.go`，按阶段展示思考与工具调用，支持展开 Markdown 思考、参数、结果、命令退出码、截断日志的完整复制及图片。子代理各次尝试复用活动时间线 | 轨迹以文本展示，缺少原版完整可视化、富工具卡片与逐项成本分析 |
 | 子代理、目标、计划、待办 | 界面 · 任务行可打开子代理详情，读取 `task.read` 的执行记录、尝试列表和代理间消息；对话输入区上方显示目标、待办进度和计划节点，支持开始计划、批准验收、暂停/继续/清除目标 | 目标正文暂不支持直接编辑；尝试切换只读展示；完整任务树与 Worktree 控制仍缺 |
 | 后台进程和恢复 | 源码 · `app/background.go` 提供日志、就绪状态和停止，运行时可重试 | 需长任务及崩溃后接管实测 |
-| 文件树与变更检查 | 实测 · 文件树支持项目目录、筛选、隐藏文件、分栏拖动、文本/Markdown 预览；已补图片预览（缩放/旋转/适应窗口/重试）、音视频预览（延迟播放/重试/系统打开）、HTML 文件“运行页面”经 `htmlPreviewUrl` 新建浏览器标签；`panels/files_test.go` 覆盖这些路径。`app/changes_test.go` 验证变更汇总、写入/完成、改名删除、分段差异、过期修订和安全失败 | **未完成/薄弱**：二进制只读与 HTML 仍只有源码视图（不嵌入 iframe，符合安全取向）；项目预览启动/停止与预览入口可用性还不是 Electron 全部入口；文件树交互未含多选/拖放；引用面板缺反链、日期日历、原文索引和引用截图/摘录的完整入口 |
-| 引用和资料 | 部分 · `panels/references.go` 支持搜索、解析、复制链接和加入对话 | 缺反链、日期日历、引用捕获、原文索引与深链接的完整路径 |
+| 文件树与变更检查 | 实测 · 文件树支持项目目录、筛选、隐藏文件、分栏拖动、文本/Markdown 预览；已补图片预览（缩放/旋转/适应窗口/重试）、音视频预览（延迟播放/重试/系统打开）、HTML 文件“运行页面”经 `htmlPreviewUrl` 新建浏览器标签；`panels/files_test.go` 覆盖这些路径。`app/changes_test.go` 验证变更汇总、写入/完成、改名删除、分段差异、过期修订和安全失败 | **未完成/薄弱**：二进制只读与 HTML 仍只有源码视图（不嵌入 iframe，符合安全取向）；项目预览启动/停止与预览入口可用性还不是 Electron 全部入口；文件树交互未含多选/拖放；引用面板缺全局反链、日期日历、原文索引和引用截图/摘录的完整入口 |
+| 引用和资料 | 实测 · 消息菜单支持引用和查询反向引用，选区可生成摘录，已发送的链接能打开来源。打包测试覆盖隔离数据目录、重试、编辑、版本切换和跨会话引用 | 引用面板尚缺全局反链、日期日历、原文索引和完整深链接入口 |
 | 终端 | 实测 · 本机 PTY、输入输出、项目切换后恢复标签，见 `panels/terminal_live_test.go` | 原版终端标签不会迁入。多标签长期运行、应用重启后恢复需另测 |
 | 项目浏览器与 Agent 浏览器 | 实测/部分 · 本机标签页保留 WebView 地址编辑/回车/搜索/Escape/标签键盘切换；共享模式环境页经 `browserAction`、`browserInspect`、`browserCapture`、`browserScreenshot` 接入 TS 管理的标签，按浏览器环境新建、收回浮动窗口并拒绝迟到快照；工具栏在 800×600、300 点面板、明暗主题和 10/13/32 字号下检查控件矩形与不重叠（`panels/browser_environment_test.go`） | 真实环境分区登录态、元素选取与截图回流仍需在共享运行时实机验证；本地与共享标签的页面显示方式不同 |
 | 原生菜单、快捷键与系统集成 | 源码 · `main.go` 有新建、打开、聚焦、搜索、侧栏、设置、缩放、编辑和系统朗读菜单 | 全局快捷键、通知、深链接、窗口接力、原版语音交互及更新分发仍需核对 |
@@ -120,9 +120,9 @@ go test ./internal/app -run '^$' -bench BenchmarkTimelineAppend -benchmem -bench
 ## 聊天页补齐批（2026-12-18 续）
 
 - 消息操作：用户消息新增“更多消息操作”菜单（复制为 Markdown、复制为纯文本、复制整个会话、引用消息、查看引用来源）；助手回复菜单补充复制为 Markdown、复制为纯文本、引用消息、查看引用来源，并保留执行详情、用量、重试与版本切换。
-- 本地引用：从消息生成 `referenceForMessage` 引用插入输入框，或通过 `referenceForMessage` + `referenceResolve` 打开右侧引用详情。
+- 本地引用：从消息生成 `referenceForMessage` 引用插入输入框，“查看引用来源”调用 `referenceBacklinks` 查询引用该消息的条目，点击条目后打开已解析的正文。
 - 选中文字引用：消息列表按消息建立 `Selectable` 共享选择区与 `markdown.CopyData`；拖动选中文字后显示“引用所选文字”，经 `referenceCaptureSelectionQuote` 生成引用片段。
-- 朗读回复：回复动作新增“朗读回复/停止朗读”，通过原生 `say` 朗读；切换消息、停止或关闭应用会结束旧语音。
+- 朗读回复：回复动作新增“朗读回复/停止朗读”，通过原生 `say` 朗读；自然结束后恢复按钮，切换会话或关闭应用会停止旧语音。
 - 图片预览：聊天图片灯箱补充缩小、放大、适应窗口、左右旋转和下载图片（保存前解码 data URL）。
 - 聊天提示：桥接转发 `recipe.ready` 与 `skill_extraction.updated`，界面提供“提取/忽略此提示”和技能提取进度卡片（进行中、完成、失败、关闭）。
 - 待授权汇总：个人助手视图下汇总其他项目 `waiting_permission` 会话，点击直接跳到对应会话处理授权。
@@ -133,7 +133,7 @@ go test ./internal/app -run '^$' -bench BenchmarkTimelineAppend -benchmem -bench
 ## 适配修补批（2026-12-18 续）
 
 - 思考/执行活动宽度：由固定 484px 改为对应 Electron `.chat-activity` 的 36em，随字号缩放（10/13/32）并以对话内容宽度为上限；子项宽度同步跟随，修复“思考”区域与消息列不对齐。
-- 用户消息气泡：对齐消息时间线顶部间距、24px 圆角、1.5 行高和正常字重；右侧工具条让位改为 50px，气泡右缘与基线一致。
+- 消息列最大宽度为 880px，左右内边距各 16px，右侧工具栏预留 48px。用户气泡最大宽度为内容区的 80%，保留已发送的引用链接。
 - 导入历史：每条历史改为可展开/收起卡片，默认只显示来源、时间与已导入数量，展开后查看目标项目与逐项结果，和原版 `<details>` 行为一致。
 - 技能导入：补“导入已有 (n)”弹窗，支持逐项勾选、已选数量、取消与“导入已选”，并写回 `skillImportExisting`。
 - 回归测试：`TestActivityWidthScalesWithFont`、`TestImportsPage`、`TestSkillImportDialog` 与 UI 几何基线对比。
@@ -148,7 +148,7 @@ go test ./internal/app -run '^$' -bench BenchmarkTimelineAppend -benchmem -bench
 4. **Computer History**：只有设置与报告界面，屏幕采集、OCR、输入监听和快照/简报未接入。
 5. **浏览器与远程**：共享环境页主要依赖 Electron 浮窗，收回后无实时画面；本地 WebView 与共享标签的显示/交互仍不统一；Cookie 导入导出、真实扩展配对、远程客户端窗口与完整手机远程控制未完成验收。
 6. **Worktree 与 Git 高级操作**：Worktree 合并/移除、远端分支创建与冲突处理缺失；提交面板仅覆盖基础状态/提交/拉取/推送。
-7. **引用与搜索**：引用面板缺反链、日期日历、原文索引、深链接跳转完整路径与摘录入口；本地深层操作（任务树、会话分支截断）不完整。
+7. **引用与搜索**：引用面板缺全局反链、日期日历、原文索引、深链接跳转完整路径与摘录入口；本地深层操作（任务树、会话分支截断）不完整。
 
 ## 下一轮优先级
 
@@ -163,20 +163,24 @@ go test ./internal/app -run '^$' -bench BenchmarkTimelineAppend -benchmem -bench
 - 新增对应 Go 测试：`internal/panels/git_test.go`、`preview_test.go`，`internal/settings/page_imports_test.go`、`page_remote_test.go`、`page_activity_test.go`，`internal/app/plan_test.go`、`task_test.go`。
 - 聊天渲染：补齐项目图片与音视频（`markdown_media_*`）、Mermaid/信息图沙盒渲染与预览页签（`markdown_diagram.go`、`panels/rendering.go`、`bridge/diagram.ts`）、表格复制/导出与流式禁用（`markdown_table.go`）、会话变更摘要与分段读取（`app/changes.go`、`bridge/changes.ts`）。
 - 服务与工作区：远程配对二维码与远程客户端设置（`settings/remote_client.go`、`bridge/pairingCode.ts`）、共享模式浏览器环境页/检查/截图/附加/收回浮窗（`panels/browser_state.go`、`panels/browser.go`）。
-- 界面回归：`tests/fixtures/mygo-ui` 固定数据与 Electron 基线；`scripts/compare-mygo-ui.mjs` 对比几何和像素差，几何阈值内通过（像素差约 2.5% 仅供参考）。打包运行时已跑通 `mygo-bridge` 全部 7 个测试文件（含图表渲染、共享模式与端到端）。
+- macOS CI 用相同事件现场渲染 Electron 和 MyGo，检查普通对话、深色思考、窄屏工具调用，共六组折叠、悬停和展开截图。标题不一致、控件偏差超过 3px 或单张截图差异超过 5% 都会失败。中文字形测量存在差异，用户气泡左侧和宽度允许 12px，右侧仍为 3px。
+- CI 构建并验签 Beta，使用模拟模型和隔离钥匙串回放落盘会话，检查引用、版本切换、工具输出及检查器，运行终端和 Go 竞态测试。下载 `mygo-parity` 后打开 `index.html`，可以并排查看两端截图、测量结果和原生引用操作。
 - 继续补齐：文件面板图片/音视频预览、HTML「运行页面」、聊天文件链接卡片、`biny://` 本地引用与 compose/session/settings 深链接、圣诞标记替换、表格复制的同时写入 HTML 剪贴板，以及相应 Go 界面测试。
 
 复验命令（在仓库根目录运行，本机 `PATH` 的 `clang` 不可用时加 `CC=/usr/bin/clang`）：
 
 ```sh
 node scripts/audit-mygo-parity.mjs --check
-CC=/usr/bin/clang node scripts/compare-mygo-ui.mjs
+export CC=/usr/bin/clang BINY_MYGO_SHOTS="$PWD/out/mygo/parity"
+node scripts/compare-mygo-ui.mjs
+pnpm mygo:build
+export BINY_MYGO_TEST_RUNTIME="$PWD/out/mygo/runtime"
+BINY_MYGO_TEST_UI=1 node --import tsx --test --test-concurrency=1 tests/mygo-bridge-*.test.ts
+unset BINY_MYGO_SHOTS
 cd native/mygo-desktop
 CC=/usr/bin/clang go tool mygo vet .
-CC=/usr/bin/clang go test ./... -count=1
+BINY_MYGO_TEST_PTY=1 go test -mod=readonly -race -p 1 -count=1 ./...
 CC=/usr/bin/clang go test ./internal/app -run 'TestChatDiagram|TestChangeRevisionAndFilter|TestTable|TestStreamingTable|TestChatFixture|TestChatGeometry' -count=5
 CC=/usr/bin/clang go test ./internal/panels -run 'TestBrowser|TestRendering|TestPreview' -count=5
 CC=/usr/bin/clang go test ./internal/settings -run 'TestRemote|TestPairing' -count=5
-node scripts/run-tests.mjs mygo-bridge-changes
-node scripts/run-tests.mjs mygo-bridge-pairing
 ```

@@ -32,6 +32,7 @@ jobs:
       e2e: ${{ steps.plan.outputs.e2e }}
       build: ${{ steps.plan.outputs.build }}
       renderer: ${{ steps.plan.outputs.renderer }}
+      mygo: ${{ steps.plan.outputs.mygo }}
       windows: ${{ steps.plan.outputs.windows }}
       windows_package: ${{ steps.plan.outputs.windows_package }}
     steps:
@@ -276,6 +277,60 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  mygo:
+    needs: [plan]
+    if: needs.plan.outputs.mygo == 'true'
+    name: MyGo desktop parity
+    runs-on: macos-15
+    timeout-minutes: 35
+    env:
+      CC: /usr/bin/clang
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: native/mygo-desktop/go.mod
+          cache-dependency-path: native/mygo-desktop/go.sum
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.6.5
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies and Electron
+        run: pnpm install --frozen-lockfile && pnpm exec install-electron --no
+      - name: Check desktop protocol coverage
+        run: node scripts/audit-mygo-parity.mjs --check
+      - name: Run MyGo static analysis
+        working-directory: native/mygo-desktop
+        run: go tool mygo vet .
+      - name: Compare Electron and MyGo chat rendering
+        env:
+          BINY_MYGO_SHOTS: ${{ runner.temp }}/mygo-parity
+        run: node scripts/compare-mygo-ui.mjs
+      - name: Build and verify MyGo Beta
+        run: pnpm mygo:build
+      - name: Replay packaged bridge sessions in MyGo
+        env:
+          BINY_MYGO_TEST_RUNTIME: ${{ github.workspace }}/out/mygo/runtime
+          BINY_MYGO_TEST_UI: "1"
+          BINY_MYGO_SHOTS: ${{ runner.temp }}/mygo-parity
+        run: node --import tsx --test --test-concurrency=1 tests/mygo-bridge-*.test.ts
+      - name: Run native UI and bridge tests with race detection
+        working-directory: native/mygo-desktop
+        env:
+          BINY_MYGO_TEST_RUNTIME: ${{ github.workspace }}/out/mygo/runtime
+          BINY_MYGO_TEST_PTY: "1"
+        run: go test -mod=readonly -race -p 1 -count=1 ./...
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: mygo-parity
+          path: ${{ runner.temp }}/mygo-parity
+          if-no-files-found: warn
+          retention-days: 7
+
   windows:
     needs: [plan]
     if: needs.plan.outputs.windows == 'true'
@@ -333,7 +388,7 @@ jobs:
   validate:
     name: Validate
     if: ${{ always() }}
-    needs: [plan, static, test, e2e, build, renderer, windows]
+    needs: [plan, static, test, e2e, build, renderer, mygo, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

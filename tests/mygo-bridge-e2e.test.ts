@@ -307,6 +307,40 @@ test("一轮里的思考、工具和改动按阶段分组，详情、着色和�
   assert.equal(colored.language, "typescript");
   assert.equal(colored.runs.filter((_, index) => index % 2 === 0).reduce((sum, count) => sum + count, 0), Array.from(code).length);
   assert.ok(colored.styles.length > 2);
+  const source = await desktop("referenceForMessage", projectId, sessionId, actions.messageId);
+  const question = await desktop("referenceForMessage", projectId, sessionId, row(sessionId, "user").user.messageId);
+  assert.notEqual(question.uri, source.uri);
+  assert.equal((await desktop("referenceResolve", projectId, question.uri)).content, "[[tour]]");
+  const quote = await desktop("referenceCaptureSelectionQuote", projectId, source.uri, "检查命令以退出码 3 结束");
+  assert.equal(quote.kind, "snippet");
+  const resolved = await desktop("referenceResolve", projectId, quote.uri);
+  assert.equal(resolved.content, "检查命令以退出码 3 结束");
+  assert.equal(resolved.messageId, actions.messageId);
+  assert.deepEqual(await desktop("referenceBacklinks", projectId, source.uri), []);
+  // 用同一份隔离数据在原生界面重新打开已经落盘的对话。
+  if (packaged && process.env.BINY_MYGO_TEST_UI === "1") {
+    await client.close();
+    try {
+      execFileSync("go", ["test", "-mod=readonly", "-count=1", "-run", "^TestLiveTour$", "./internal/app"], {
+        cwd: fileURLToPath(new URL("../native/mygo-desktop/", import.meta.url)),
+        env: { ...process.env, BINY_MYGO_LIVE: sandbox.root, BINY_MYGO_RUNTIME: packaged, BINY_MYGO_TOUR: sessionId },
+        stdio: "inherit", timeout: 75_000
+      });
+    } finally {
+      await reconnect(sessionId);
+    }
+  }
+  const beforeLink = model.requests.length;
+  const linked = await start(`复查 @[上次回答](${source.uri})`);
+  await idle(linked);
+  assert.ok(model.requests.slice(beforeLink).some(({ input }: { input: unknown }) =>
+    JSON.stringify(input).includes("README 已更新，检查命令以退出码 3 结束")), "模型未收到引用正文");
+  // 模拟模型会在回复里原样复述链接，问题和回复各产生一条来源。
+  const linkedReply = await client.until(() => row(linked, "actions")?.actions.messageId, "带链接的回复已落盘");
+  const incoming = await desktop("referenceBacklinks", projectId, source.uri) as { sourceUri: string }[];
+  const sources = await Promise.all(incoming.map(link => desktop("referenceResolve", projectId, link.sourceUri)));
+  assert.deepEqual(sources.map(ref => ref.messageId).sort(), [row(linked, "user").user.messageId, linkedReply].sort());
+  assert.ok(sources.every(ref => ref.threadId === linked));
 });
 
 test("重新生成和编辑立即改写画面，完成后由真实回合取代；回应随会话状态更新", { timeout: 90_000 }, async () => {
@@ -314,6 +348,8 @@ test("重新生成和编辑立即改写画面，完成后由真实回合取代�
   await idle(sessionId);
   const answered = await client.until(() => { const actions = row(sessionId, "actions")?.actions; return actions?.messageId && actions; }, "回复已落盘") as any;
   assert.equal(answered.retry, answered.messageId);
+  const reply = await desktop("referenceForMessage", projectId, sessionId, answered.messageId);
+  const original = await desktop("referenceForMessage", projectId, sessionId, row(sessionId, "user").user.messageId);
   await client.call("message.react", { projectId, sessionId, messageId: answered.messageId, emoji: "👍", remove: false });
   await client.until(() => client.sessions.get(sessionId)?.reactions?.[answered.messageId]?.[0]?.emoji === "👍", "回应已记录");
   const seen = client.events.length;
@@ -325,10 +361,12 @@ test("重新生成和编辑立即改写画面，完成后由真实回合取代�
   assert.deepEqual(row(sessionId, "actions").actions.version, { index: 1, count: 2 });
   const latest = row(sessionId, "actions").actions.messageId;
   assert.ok(latest);
+  assert.equal((await desktop("referenceResolve", projectId, reply.uri)).messageId, latest);
   const turns = userTurns();
   await client.call("message.version", { projectId, sessionId, messageId: latest, direction: "prev" });
   await client.until(() => row(sessionId, "actions")?.actions.messageId === answered.messageId, "切回第一版");
   assert.deepEqual(row(sessionId, "actions").actions.version, { index: 0, count: 2 });
+  assert.equal((await desktop("referenceResolve", projectId, reply.uri)).messageId, answered.messageId);
   await client.call("message.version", { projectId, sessionId, messageId: answered.messageId, direction: "next" });
   await client.until(() => row(sessionId, "actions")?.actions.messageId === latest, "恢复新版");
   assert.equal(userTurns(), turns, "浏览历史版本不应调用模型");
@@ -345,6 +383,9 @@ test("重新生成和编辑立即改写画面，完成后由真实回合取代�
   const orders = client.events.slice(edited).filter((event: any) => event.type === "timeline" && event.order).map((event: any) => event.order);
   assert.ok(orders.every((order: string[]) => order.filter((key) => key.endsWith("/user")).length === 1), "改写期间不会同时出现新旧两条");
   assert.equal(row(sessionId, "user").user.text, "改过的问题");
+  assert.equal((await desktop("referenceResolve", projectId, original.uri)).content, "改过的问题");
+  const currentReply = await client.until(() => row(sessionId, "actions")?.actions.messageId, "编辑后的回复已落盘");
+  assert.equal((await desktop("referenceResolve", projectId, reply.uri)).messageId, currentReply);
   assert.equal(client.timeline(sessionId).filter((item: any) => item.kind === "user").length, 1);
 });
 

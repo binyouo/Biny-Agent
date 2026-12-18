@@ -17,6 +17,10 @@ import (
 )
 
 type chatFixture struct {
+	Name                                              string
+	Reference                                         *reference
+	Rows                                              []json.RawMessage
+	Detail                                            json.RawMessage
 	Width, Height, Font, SidebarWidth, FilePanelWidth float32
 	Theme, Family, User, Assistant                    string
 	Project                                           desk.Project
@@ -49,19 +53,24 @@ func (f chatFixture) mount(t *testing.T) *rig {
 	size, family := kit.FontSize.Peek(), kit.FontFamily.Peek()
 	t.Cleanup(func() { kit.FontSize.Set(size); kit.FontFamily.Set(family) })
 	r := newRig(t, f.Width, f.Height)
+	r.store.platform.Speak = func(string, func()) func() { return func() {} }
 	w := desk.Workspace{Project: f.Project, Sessions: []desk.Session{f.Session}, PermissionMode: "ask", PickerModels: []desk.Model{f.Model}, SelectedModel: &desk.ModelSelection{Alias: f.Model.Alias, Provider: f.Model.Provider, Label: f.Model.DisplayName, Thinking: "high"}}
 	r.backend.results["bootstrap"] = Bootstrap{Bootstrap: desk.Bootstrap{Appearance: desk.Appearance{Theme: f.Theme, Font: desk.FontPreference{Size: f.Font, Family: f.Family}}, Projects: []desk.Project{f.Project}, SidebarSessions: w.Sessions, ActiveProjectID: f.Project.ID, SelectedSessionID: f.Session.ID, Workspace: &w, SidebarWidth: f.SidebarWidth, FilePanelWidth: f.FilePanelWidth}}
 	r.store.OnPhase(bridge.Ready, nil)
 	r.settle()
-	r.event(params{"type": "timeline", "projectId": f.Project.ID, "sessionId": f.Session.ID, "view": 1, "seq": 1, "reset": true, "rows": []RowData{
-		{Key: "m1/user", Kind: "user", Turn: "m1", MessageID: "m1", Text: f.User},
-		{Key: "m1/t0", Kind: "assistant", Turn: "m1", MessageID: "m2", Text: f.Assistant, Done: true},
-		{Key: "m1/footer", Kind: "actions", Turn: "m1", MessageID: "m2", Time: f.Session.UpdatedAt},
-	}})
+	var rows any = f.Rows
+	if len(f.Rows) == 0 {
+		rows = []RowData{
+			{Key: "m1/user", Kind: "user", Turn: "m1", MessageID: "m1", Text: f.User},
+			{Key: "m1/t0", Kind: "assistant", Turn: "m1", MessageID: "m2", Text: f.Assistant, Done: true},
+			{Key: "m1/footer", Kind: "actions", Turn: "m1", MessageID: "m2", Time: f.Session.UpdatedAt},
+		}
+	}
+	r.event(params{"type": "timeline", "projectId": f.Project.ID, "sessionId": f.Session.ID, "view": 1, "seq": 1, "reset": true, "rows": rows})
 	r.event(params{"type": "session", "projectId": f.Project.ID, "sessionId": f.Session.ID, "view": 1, "title": f.Session.Title, "permissionMode": "ask"})
 	r.settle()
 	r.Advance(time.Second)
-	if len(r.store.rows.Peek()) != 3 || kit.FontSize.Peek() != f.Font || r.store.theme.Peek() != f.Theme {
+	if len(r.store.rows.Peek()) != max(3, len(f.Rows)) || kit.FontSize.Peek() != f.Font || r.store.theme.Peek() != f.Theme {
 		t.Fatal("fixture did not reach the requested view")
 	}
 	return r
@@ -70,6 +79,9 @@ func (f chatFixture) mount(t *testing.T) *rig {
 func (f chatFixture) bounds(t *testing.T, r *rig, label string) ui.Rect {
 	t.Helper()
 	a, ok := r.AccessNamed(label)
+	if group, found := r.AccessByRole(ui.RoleGroup, label); found {
+		a, ok = group, true
+	}
 	b := a.Bounds
 	if !ok || a.Offscreen || b.W < 1 || b.H < 1 || b.X < -0.5 || b.Y < -0.5 || b.X+b.W > f.Width+0.5 || b.Y+b.H > f.Height+0.5 {
 		t.Fatalf("%s invalid bounds %+v, present=%t, offscreen=%t", label, b, ok, a.Offscreen)
@@ -84,12 +96,96 @@ func TestChatFixture(t *testing.T) {
 	if !ok {
 		t.Fatal("missing user bubble")
 	}
-	boxes := map[string]ui.Rect{"user": bubble}
+	boxes := map[string]any{"user": bubble, "answer": f.bounds(t, r, "回复正文")}
+	if f.Name == "thinking" || f.Name == "tools" {
+		boxes["activity"] = f.bounds(t, r, "思考与工具调用")
+		title := r.store.rows.Peek()[1].data.Peek().Title
+		boxes["title"] = title
+		text, ok := r.Find(title)
+		if !ok {
+			t.Fatal("missing activity title")
+		}
+		boxes["titleStart"] = map[string]float32{"X": text.X}
+		r.wantNo("执行时间线")
+	}
 	for _, label := range []string{"主导航", "任务输入", "发送消息", "设置", "添加附件"} {
 		boxes[label] = f.bounds(t, r, label)
 	}
 	if dir := os.Getenv("BINY_MYGO_SHOTS"); dir != "" {
 		r.shot("mygo")
+		if ref := f.Reference; ref != nil {
+			r.wantNo(ref.URI)
+			r.backend.set("referenceResolve", *ref)
+			link, ok := r.Find(ref.Label)
+			if !ok {
+				t.Fatalf("缺少引用链接 %q", ref.Label)
+			}
+			r.ClickAt(ui.Point{X: link.X + f.Font, Y: link.Y + link.H/2})
+			r.settle()
+			r.want(ref.Content)
+			if _, raw := r.Find(ref.Kind); raw {
+				t.Fatalf("引用类型未翻译 %q", ref.Kind)
+			}
+			if calls := r.backend.named("referenceResolve"); len(calls) != 1 || calls[0].Args[0] != ref.ProjectID || calls[0].Args[1] != ref.URI {
+				t.Fatalf("引用解析错误 %v", calls)
+			}
+			r.shot("mygo-reference")
+		}
+		if f.Name == "thinking" {
+			activity := boxes["activity"].(ui.Rect)
+			r.MoveTo(ui.Point{X: activity.X + activity.W/2, Y: activity.Y + activity.H/2})
+			r.settle()
+			r.shot("mygo-hover")
+			buttons := f.bounds(t, r, "回复工具栏")
+			boxes["toolbar"] = buttons
+			left := buttons.X
+			for _, label := range []string{"复制回复", "朗读回复", "添加回应", "回复操作", "重新生成"} {
+				found := false
+				for _, node := range r.AccessAll() {
+					b := node.Bounds
+					if node.Name == label && !node.Offscreen && b.X == left && b.Y == buttons.Y && b.W == 28 && b.H == 28 {
+						found = true
+						break
+					}
+				}
+				if !found {
+					t.Fatalf("回复工具栏第 %.0f px 处缺少 %s", left, label)
+				}
+				left += 32
+			}
+		}
+		if len(f.Detail) > 0 {
+			r.backend.set("item.detail", f.Detail)
+			if f.Name == "thinking" {
+				r.click("已思考")
+				r.want("先核对请求编号")
+				r.wantNo("**检查会话记录**")
+			} else {
+				r.click("展开活动")
+				r.want("检查会话记录")
+				r.click("执行 echo attempt-1")
+				r.want("命令输出")
+				if _, ok := r.Find("attempt-1"); !ok {
+					t.Fatal("命令正文缺失", r.Texts())
+				}
+			}
+			if calls := r.backend.named("item.detail"); len(calls) != 1 {
+				t.Fatalf("详情请求次数 %d", len(calls))
+			}
+			outer, rail := f.bounds(t, r, "思考与工具调用"), f.bounds(t, r, "执行时间线")
+			if rail.X < outer.X || rail.X+rail.W > outer.X+outer.W+0.5 {
+				t.Fatal("执行时间线越界", outer, rail)
+			}
+			boxes["rail"] = rail
+			boxes["expandedAnswer"] = f.bounds(t, r, "回复正文")
+			name := "思考正文"
+			if f.Name == "tools" {
+				name = "命令正文"
+			}
+			detail := f.bounds(t, r, name)
+			boxes["detail"] = detail
+			r.shot("mygo-expanded")
+		}
 		data, err := json.Marshal(boxes)
 		if err != nil {
 			t.Fatal(err)
