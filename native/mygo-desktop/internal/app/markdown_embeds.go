@@ -96,6 +96,16 @@ func (s *Store) embeddedPage(document string, height float32, host *widgetHost) 
 	})
 }
 
+func widgetByID(row *Row, id string) ActivityItem {
+	for _, item := range row.data.Get().WidgetStates {
+		if item.ID == id {
+			item.Running = item.Status == "running" || item.Status == "waiting"
+			return item
+		}
+	}
+	return activityByID(row, id)
+}
+
 func (v *timelineView) activityWidget(row *Row, id string) {
 	s := v.s
 	c := ui.Current()
@@ -107,7 +117,7 @@ func (v *timelineView) activityWidget(row *Row, id string) {
 		dark, streaming bool
 	}
 	ui.DynamicOn(func() revision {
-		item := activityByID(row, id)
+		item := widgetByID(row, id)
 		key := revision{attempt: attempt.Get(), status: item.Status, dark: c.Theme().Dark, streaming: item.Running}
 		if !item.Running {
 			key.version = item.Revision
@@ -150,7 +160,7 @@ func (v *timelineView) activityWidget(row *Row, id string) {
 		}
 		schedule()
 		if key.streaming {
-			ui.Watch(func() string { return activityByID(row, id).Revision }, func(_, _ string) { schedule() })
+			ui.Watch(func() string { return widgetByID(row, id).Revision }, func(_, _ string) { schedule() })
 		}
 		ui.OnCleanup(func() { alive = false; cancel() })
 		ui.Dynamic(func() {

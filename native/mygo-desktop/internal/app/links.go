@@ -89,8 +89,24 @@ func (s *Store) openBinyLink(target string) {
 		s.warn("请先打开项目再查看引用。")
 		return
 	}
+	current := func() bool { return request == s.referenceRequest && nav == s.nav && project == s.project.Peek() }
+	var file *panels.Reservation
+	if parsed.Host == "file" {
+		file = s.panels.Reserve(project, s.session.Peek(), current)
+	}
 	s.client.Invoke(func(ref panels.Reference, callErr error) {
-		if request != s.referenceRequest || nav != s.nav || project != s.project.Peek() {
+		if file != nil {
+			if !file.Current() {
+				file.Cancel()
+				return
+			}
+			if callErr == nil && ref.Kind == "file" && ref.Label != "" {
+				file.Open(ref.Label)
+				return
+			}
+			file.Cancel()
+		}
+		if !current() {
 			return
 		}
 		if callErr != nil {

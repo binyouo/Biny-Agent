@@ -140,7 +140,9 @@ func (v *timelineView) row(row *Row) {
 		case "assistant":
 			v.assistant(row)
 		case "activity":
-			v.activity(row)
+			scoped := *v
+			scoped.scope.turn = row.data.Peek().Turn
+			scoped.activity(row)
 			ui.For(func() []Permission { return row.data.Get().Approvals }, func(p Permission) Permission { return p }, func(p Permission) {
 				if p.Resolved {
 					v.s.resolvedPermission(p)

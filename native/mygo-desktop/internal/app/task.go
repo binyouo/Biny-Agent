@@ -197,7 +197,7 @@ func (s *Store) taskDetailView() {
 				if len(d.view.Rows) > 0 || d.view.Empty != "" {
 					ui.ScrollView().Style(st.Width(st.Fill), st.MaxHeight(520), st.Padding(0, 2), st.Gap(8)).Children(func() {
 						for _, row := range d.view.Rows {
-							s.taskRowView(row, activityScope{d.taskRunID, d.attemptID})
+							s.taskRowView(row, activityScope{task: d.taskRunID, attempt: d.attemptID})
 						}
 						if d.view.Empty != "" && len(d.view.Rows) == 0 {
 							ui.Text(d.view.Empty).Style(kit.Font(12), st.TextColor(kit.Tertiary))

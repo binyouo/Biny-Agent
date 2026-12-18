@@ -10,6 +10,8 @@ export const bridgeProtocolVersion = 2;
 const id = z.string().min(1).max(512);
 const project = z.object({ projectId: id });
 const session = project.extend({ sessionId: id });
+// 历史记录中的调用编号可能只在当前回合内唯一。
+const item = session.extend({ itemId: id, turn: id.optional(), task: id.optional(), attemptId: id.optional() });
 const attachment = z.object({ name: z.string().max(240), path: z.string().max(2_000), mimeType: z.string().max(200), size: z.number().int().nonnegative() });
 const prompt = z.string().min(1).max(1_000_000);
 const draft = z.object({ text: z.string().max(1_000_000), attachments: z.array(attachment).max(20).default([]) });
@@ -37,11 +39,11 @@ export const bridgeOperations = {
   "session.resync": session,
   "session.earlier": session.extend({ target: id.optional() }),
   // task 指明条目在哪个子代理的记录里，省略时是主时间线。
-  "item.detail": session.extend({ itemId: id, task: id.optional() }),
-  "item.widget": session.extend({ itemId: id, task: id.optional(), dark: z.boolean() }),
+  "item.detail": item,
+  "item.widget": item.extend({ dark: z.boolean() }),
   "render.pattern": z.object({ code: z.string().min(1).max(64_000), dark: z.boolean() }),
-  "item.images": session.extend({ itemId: id, task: id.optional() }),
-  "item.output": session.extend({ itemId: id, task: id.optional() }),
+  "item.images": item,
+  "item.output": item,
   "task.read": session.extend({ taskRunId: id, attemptId: id.optional(), name: z.string().max(200), revision: z.string().max(100).optional() }),
   "turn.text": session.extend({ turn: id, side: z.enum(["user", "assistant"]), format: z.enum(["markdown", "plain"]) }),
   "change.read": session.extend({ path: z.string().min(1).max(4000), revision: id, offset: z.number().int().nonnegative() }),

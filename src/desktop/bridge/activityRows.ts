@@ -75,6 +75,8 @@ export interface BridgeActivity {
   /** 结果里带图片的调用，图片显示在活动块下方。 */
   images?: { id: string; count: number; caption?: string }[];
   widgets?: string[];
+  // 脚本内的卡片没有独立的时间线行，也需要跟随自己的状态和内容刷新。
+  widgetStates?: { id: string; status: TimelineToolStatus; revision: string }[];
 }
 
 type ActivityStep = TimelineToolStep | TimelineReasoningStep;
@@ -103,9 +105,10 @@ export function buildActivity(steps: readonly ActivityStep[], running: boolean, 
     const result = toolImages(tool);
     return result ? [{ id: tool.id, count: result.images.length, caption: result.caption }] : [];
   });
-  const widgets = tools.filter((tool) => tool.tool === "WidgetRenderer").map((tool) => tool.id);
+  const widgets = tools.filter((tool) => tool.tool === "WidgetRenderer");
   return {
-    running, toolCount: tools.length, images: images.length ? images : undefined, widgets: widgets.length ? widgets : undefined,
+    running, toolCount: tools.length, images: images.length ? images : undefined, widgets: widgets.length ? widgets.map(tool => tool.id) : undefined,
+    widgetStates: widgets.length ? widgets.map(tool => ({ id: tool.id, status: tool.status, revision: toolRevision(tool) })) : undefined,
     phases: phases.map((phase) => {
       const live = running && phase.items.some(({ step }) => step.kind === "reasoning" ? !step.completed : step.tool.status === "running" || step.tool.status === "waiting");
       const waiting = running && phase.items.some(({ step }) => step.kind === "tool" && waitsForPermission(step.tool));
@@ -150,11 +153,11 @@ function fingerprint(text: string): string {
 }
 
 function toolRevision(tool: TimelineTool): string {
-  // 流式卡片会原位替换同样长度的 HTML。脚本子调用也可能只更新结果或错误。
-  const content = tool.tool === "WidgetRenderer" || tool.tool === "run_script" || tool.tool === "exec" || tool.parentToolCallId || tool.id.includes(":nested:")
-    ? fingerprint(JSON.stringify([tool.id, tool.args, tool.result, tool.modelResult, tool.error, tool.durationMs, tool.optimization, tool.updates]))
-    : "";
-  return [tool.status, content, tool.updates.length, tool.command?.stdout.length ?? 0, tool.command?.stderr.length ?? 0, tool.result === undefined ? 0 : 1, tool.permission?.resolved === false ? 1 : 0].join(":");
+  // 重连、切换版本和补发结果时，状态、长度或更新条数不变也可能替换正文。
+  return fingerprint(JSON.stringify([
+    tool.id, tool.tool, tool.status, tool.args, tool.result, tool.modelResult, tool.error, tool.durationMs,
+    tool.optimization, tool.updates, tool.command, tool.fileChange, tool.display, tool.path, tool.permission?.resolved
+  ]));
 }
 
 const imageResults = new WeakMap<object, ReturnType<typeof toolResultImages>>();

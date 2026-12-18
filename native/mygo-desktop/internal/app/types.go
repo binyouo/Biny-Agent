@@ -203,6 +203,7 @@ type RowData struct {
 	Phases                          []ActivityPhase
 	Images                          []ActivityImages
 	Widgets                         []string
+	WidgetStates                    []ActivityItem
 	RetryID                         string          `json:"-"`
 	Version                         *MessageVersion `json:"version,omitempty"`
 	Approvals                       []Permission    `json:"-"`

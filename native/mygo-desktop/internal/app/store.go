@@ -647,10 +647,10 @@ func (s *Store) RetryRuntime() {
 }
 
 // 主会话与各次子代理运行可以使用相同的工具编号。
-type activityScope struct{ task, attempt string }
+type activityScope struct{ task, attempt, turn string }
 
 func (scope activityScope) key(id string) string {
-	return scope.task + "\x00" + scope.attempt + "\x00" + id
+	return scope.task + "\x00" + scope.attempt + "\x00" + scope.turn + "\x00" + id
 }
 
 func (scope activityScope) request(s *Store, id string) params {
@@ -658,6 +658,11 @@ func (scope activityScope) request(s *Store, id string) params {
 	in["itemId"] = id
 	if scope.task != "" {
 		in["task"] = scope.task
+		if scope.attempt != "" {
+			in["attemptId"] = scope.attempt
+		}
+	} else if scope.turn != "" {
+		in["turn"] = scope.turn
 	}
 	return in
 }

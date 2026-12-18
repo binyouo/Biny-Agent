@@ -171,7 +171,7 @@ test("external plugin and temporary-owner inputs retain ordinary source dependen
 
 test("MyGo parity covers native, renderer, bridge and comparison inputs", async t => {
   const root = fixture(t);
-  for (const file of ["native/mygo-desktop/internal/app/timeline.go", "tests/fixtures/mygo-ui/scenarios.mjs", "tests/fixtures/mygo-ui/widget.json", "native/mygo-desktop/internal/app/script_details.go", "scripts/compare-mygo-ui.mjs", "scripts/check-mygo-tour.mjs",
+  for (const file of ["native/mygo-desktop/internal/app/timeline.go", "tests/fixtures/mygo-ui/scenarios.mjs", "tests/fixtures/mygo-ui/widget.json", "tests/mygo-bridge-execution.test.ts", "native/mygo-desktop/internal/app/script_details.go", "scripts/compare-mygo-ui.mjs", "scripts/check-mygo-tour.mjs",
     "src/desktop/bridge/itemDetail.ts", "src/desktop/renderer/src/styles/chat.css", "src/desktop/renderer/src/mygoDiagram.ts",
     "src/desktop/bridge/embeds.ts", "tests/fixtures/mygo-ui/embeds.cjs", "scripts/build-mygo-beta.mjs"]) {
     assert.equal((await createPlan(root, [file])).mygo, true, file);

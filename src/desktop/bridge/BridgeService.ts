@@ -191,14 +191,14 @@ export class BridgeService {
       this.publishView(view);
       return {};
     },
-    "item.detail": async ({ projectId, sessionId, itemId, task }) => present(timelineItemDetail(this.requireView(projectId, sessionId).turnsOf(task), itemId)),
-    "item.widget": async ({ projectId, sessionId, itemId, task, dark }) => {
-      const tool = present(findTool(this.requireView(projectId, sessionId).turnsOf(task), itemId));
+    "item.detail": async ({ projectId, sessionId, itemId, turn, task, attemptId }) => present(timelineItemDetail(this.requireView(projectId, sessionId).turnsOf(task, turn, attemptId), itemId)),
+    "item.widget": async ({ projectId, sessionId, itemId, turn, task, attemptId, dark }) => {
+      const tool = present(findTool(this.requireView(projectId, sessionId).turnsOf(task, turn, attemptId), itemId));
       return present(await (await import("./embeds.js")).widgetPreview(tool, dark));
     },
     "render.pattern": async ({ code, dark }) => (await import("./embeds.js")).patternPreview(code, dark),
-    "item.images": async ({ projectId, sessionId, itemId, task }) => ({ images: present(timelineItemImages(this.requireView(projectId, sessionId).turnsOf(task), itemId)) }),
-    "item.output": async ({ projectId, sessionId, itemId, task }) => ({ text: present(timelineItemOutput(this.requireView(projectId, sessionId).turnsOf(task), itemId)) }),
+    "item.images": async ({ projectId, sessionId, itemId, turn, task, attemptId }) => ({ images: present(timelineItemImages(this.requireView(projectId, sessionId).turnsOf(task, turn, attemptId), itemId)) }),
+    "item.output": async ({ projectId, sessionId, itemId, turn, task, attemptId }) => ({ text: present(timelineItemOutput(this.requireView(projectId, sessionId).turnsOf(task, turn, attemptId), itemId)) }),
     "task.read": async ({ projectId, sessionId, taskRunId, attemptId, name, revision }) => {
       const { transcript, tool } = this.requireView(projectId, sessionId).task(taskRunId, attemptId,
         async (id, options) => await this.agents.taskInspection(projectId, sessionId, id, options));

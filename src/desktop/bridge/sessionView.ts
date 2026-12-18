@@ -152,8 +152,14 @@ export class BridgeSessionView {
   }
 
   /** 主时间线的回合，或某个子代理记录里的回合。 */
-  turnsOf(task?: string): readonly TimelineTurn[] {
-    return task === undefined ? this.turns() : this.tasks.get(task)?.turns ?? [];
+  turnsOf(task?: string, turn?: string, attemptId?: string): readonly TimelineTurn[] {
+    if (task !== undefined) {
+      const key = attemptId === undefined ? task : `${task}\0${attemptId}`;
+      return this.tasks.get(key)?.turns ?? [];
+    }
+    if (turn === undefined) return this.turns();
+    const match = this.turn(turn);
+    return match ? [match] : [];
   }
 
   turn(key: string): TimelineTurn | undefined {
