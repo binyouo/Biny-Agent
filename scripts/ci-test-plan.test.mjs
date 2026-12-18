@@ -621,6 +621,10 @@ test("workflow runs independent lanes in parallel and retains full-run and packa
   const pack = parity.findIndex(step => step.run === "pnpm mygo:build");
   assert.ok(pack >= 0 && pack < parity.findIndex(step => step.run === "node scripts/compare-mygo-ui.mjs"));
   const replay = parity.find(step => step.run?.includes("tests/mygo-bridge-*.test.ts"));
+  assert.equal(parity[pack].id, "mygo_build");
+  const afterBuild = "${{ !cancelled() && steps.mygo_build.outcome == 'success' }}";
+  assert.equal(replay.if, afterBuild);
+  assert.equal(parity.find(step => step.run?.includes("go test -mod=readonly -race")).if, afterBuild);
   assert.equal(replay.env.BINY_MYGO_TEST_UI, "1");
   assert.ok(replay.env.BINY_MYGO_TEST_RUNTIME);
   assert.equal(replay.env.BINY_MYGO_SHOTS, "${{ runner.temp }}/mygo-parity/tour");

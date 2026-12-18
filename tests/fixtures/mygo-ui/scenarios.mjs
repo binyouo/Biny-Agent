@@ -40,7 +40,35 @@ ${base.assistant}`;
   });
   const script = { tool: "exec", toolCallId: "script" };
   const child = { tool: "Read", toolCallId: "script:nested:1", parentToolCallId: "script" };
+  const task = { tool: "Task", toolCallId: "task-1" };
+  const agentChild = { ...child, toolCallId: "opaque-id" };
+  const inspection = {
+    taskRunId: "agent-task:s1:task-1", sessionId: "s1", name: "文档助手", title: "检查请求记录", description: "检查请求记录",
+    attemptId: "a1", attempts: [{attemptId: "a1", status: "completed"}], status: "completed",
+    createdAt: user.time, updatedAt: answer.time, cursor: 6, hasMore: false, messages: [],
+    activity: [
+      { kind: "model", model: {provider: "mock", id: "demo-1"} },
+      { kind: "tool_call", ...script, args: { code: "return await check()" } },
+      { kind: "tool_call", ...agentChild, args: {path:"demo.go"} },
+      { kind: "tool_result", ...agentChild, result: "package demo" },
+      { kind: "tool_result", ...script, result: {ok:true, childCalls:[], value:42, stdout:"读取完成"} },
+      { kind: "assistant", content: "已核对 **请求编号**。" }
+    ].map((step,i)=>({...step, id:"step-"+i, sequence:i+1, createdAt:new Date(Date.parse(user.time)+i*300).toISOString()}))
+  };
   return [
+    { ...base, name: "agentFailure", inspection: {
+      ...inspection, status: "failed", reason: "未能读取请求记录。", attempts: [{attemptId: "a1", status: "failed"}],
+      activity: [inspection.activity[0], { ...inspection.activity.at(-1), content: "缺少 **请求编号**。" }],
+      messages: [{ id: "m", createdAt: user.time, direction: "parent", delivered: true, content: "请检查 **本地记录**。" }]
+    }, events: [
+      user, { type: "tool_call", ...task, args: {name:inspection.name,description:inspection.description}, time: user.time },
+      { type: "tool_result", ...task, result: {taskRunId:inspection.taskRunId, status:"failed"}, time:"2026-01-01T08:00:03.000Z" },
+      { ...answer, content:"还需要检查原始记录。" }
+    ] },
+    { ...base, name: "agent", height: 1180, inspection, events: [
+      user, { type: "tool_call", ...task, args: {name:inspection.name,description:inspection.description}, time: user.time },
+      { type: "tool_result", ...task, result: {taskRunId:inspection.taskRunId, status:inspection.status}, time:"2026-01-01T08:00:03.000Z" }, answer
+    ] },
     { ...base, name: "script", activity: true, height: 1024, events: [
       user,
       { type: "tool_call", ...script, args: { code: "return await check()" }, time: "2026-01-01T08:00:01.000Z" },

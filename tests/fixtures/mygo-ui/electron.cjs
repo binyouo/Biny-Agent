@@ -86,7 +86,38 @@ async function measure(f, expanded) {
     box("conclusion", ".biny-reply-to ~ * .markdown-body");
   }
   box("user", ".user-bubble");
-  box("answer", ".execution-assistant-step .markdown-body");
+  const answer = f.inspection ? ".subagent-entry ~ .execution-assistant-step .markdown-body" : ".execution-assistant-step .markdown-body";
+  if (f.inspection) {
+    await waitFor(() => find(".subagent-card[open] .subagent-model")?.innerText === "demo-1" &&
+      find(".subagent-transcript strong")?.innerText === "请求编号" && find(answer));
+    const heading = find(".subagent-card-header");
+    for (const label of ["检查请求记录", "文档助手", f.name === "agentFailure" ? "失败" : "已完成"]) if (!heading.innerText.includes(label)) throw Error("子代理标题缺少 " + label);
+    if (expanded === "collapsed") {
+      heading.click();
+      await waitFor(() => find(".subagent-card:not([open])") && !find(".subagent-card-body") && find(answer));
+      box("collapsedCard", ".subagent-card");
+      box("collapsedAnswer", answer);
+      return { collapsedCard: result.collapsedCard, collapsedAnswer: result.collapsedAnswer };
+    }
+    if (f.name === "agentFailure") {
+      if (find(".subagent-card-outcome")?.innerText !== f.inspection.reason || find(".subagent-messages")?.open !== false)
+        throw Error("子代理失败详情或消息折叠状态不正确");
+      if (expanded) {
+        find(".subagent-messages summary").click();
+        await waitFor(() => find(".subagent-messages[open] strong")?.innerText === "本地记录");
+        box("expandedCard", ".subagent-card");
+        box("expandedAnswer", answer);
+        return result;
+      }
+    }
+    if (!expanded) {
+      box("card", ".subagent-card");
+      box("header", ".subagent-card-header");
+      box("scroll", ".subagent-card-scroll");
+      if (find(".chat-activity-rail")) throw Error("子代理的工具未折叠");
+    }
+  }
+  box("answer", answer);
   for (const n of ["主导航", "任务输入", "发送消息", "设置", "添加附件"]) box(n, '[aria-label="' + n + '"]');
   if (f.name === "date" && expanded) {
     find(".markdown-deeplink").click();
@@ -97,9 +128,9 @@ async function measure(f, expanded) {
     box("date", ".date-reference-dialog");
     return { date: result.date };
   }
-  if (f.activity) {
+  if (f.activity || (f.inspection && expanded)) {
     if (expanded) {
-      if (f.name === "script") {
+      if (f.name === "script" || f.inspection) {
         find(".chat-activity-summary").click();
         await waitFor(() => find(".chat-tool-row"));
         find(".chat-tool-row").click();
@@ -115,7 +146,7 @@ async function measure(f, expanded) {
         box("rail", ".chat-activity-rail");
         box("script", ".script-result");
         box("calls", ".script-child-calls");
-        box("expandedAnswer", ".execution-assistant-step .markdown-body");
+        box("expandedAnswer", answer);
         return { rail: result.rail, script: result.script, calls: result.calls, expandedAnswer: result.expandedAnswer };
       }
       if (f.name === "thinking") {
@@ -134,7 +165,7 @@ async function measure(f, expanded) {
       }
       box("rail", ".chat-activity-rail");
       box("detail", f.name === "thinking" ? ".chat-activity-thinking" : ".chat-tool-row-detail [aria-label=命令输出]");
-      box("expandedAnswer", ".execution-assistant-step .markdown-body");
+      box("expandedAnswer", answer);
       return { rail: result.rail, detail: result.detail, expandedAnswer: result.expandedAnswer };
     }
     box("activity", ".chat-activity");
@@ -168,7 +199,7 @@ app
         }
       });
       await win.loadFile(html, { search: f.name });
-      const capture = (expanded) => page.executeJavaScript(`(${measure.toString()})(${JSON.stringify(f)},${expanded})`);
+      const capture = (expanded) => page.executeJavaScript(`(${measure.toString()})(${JSON.stringify(f)},${JSON.stringify(expanded)})`);
       const rects = await capture(false);
       const save = async (name) =>
         fs.writeFileSync(path.join(dir, name + ".png"), (await page.capturePage()).toPNG({ scaleFactor: 1 }));
@@ -199,9 +230,13 @@ app
         await save("electron-hover");
       }
       if (f.name === "source" || f.name === "reply") await capture(true);
-      if (f.activity || f.dateDetail) {
+      if (f.activity || f.dateDetail || f.inspection) {
         Object.assign(rects, await capture(true));
         await save("electron-expanded");
+      }
+      if (f.inspection) {
+        Object.assign(rects, await capture("collapsed"));
+        await save("electron-collapsed");
       }
       win.destroy();
       if (failed) throw Error("基线渲染出现错误");

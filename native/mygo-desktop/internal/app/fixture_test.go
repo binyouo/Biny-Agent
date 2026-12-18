@@ -19,6 +19,7 @@ import (
 )
 
 type chatFixture struct {
+	Task                                              json.RawMessage
 	Name                                              string
 	Activity                                          bool
 	DateDetail                                        json.RawMessage
@@ -57,6 +58,9 @@ func (f chatFixture) mount(t *testing.T) *rig {
 	size, family := kit.FontSize.Peek(), kit.FontFamily.Peek()
 	t.Cleanup(func() { kit.FontSize.Set(size); kit.FontFamily.Set(family) })
 	r := newRig(t, f.Width, f.Height)
+	if len(f.Task) > 0 {
+		r.backend.set("task.read", params{"revision": "1", "view": f.Task})
+	}
 	r.store.platform.Speak = func(string, func()) func() { return func() {} }
 	w := desk.Workspace{Project: f.Project, Sessions: []desk.Session{f.Session}, PermissionMode: "ask", PickerModels: []desk.Model{f.Model}, SelectedModel: &desk.ModelSelection{Alias: f.Model.Alias, Provider: f.Model.Provider, Label: f.Model.DisplayName, Thinking: "high"}}
 	r.backend.set("bootstrap", Bootstrap{Bootstrap: desk.Bootstrap{Appearance: desk.Appearance{Theme: f.Theme, Font: desk.FontPreference{Size: f.Font, Family: f.Family}}, Projects: []desk.Project{f.Project}, SidebarSessions: w.Sessions, ActiveProjectID: f.Project.ID, SelectedSessionID: f.Session.ID, Workspace: &w, SidebarWidth: f.SidebarWidth, FilePanelWidth: f.FilePanelWidth}})
@@ -144,6 +148,22 @@ func TestChatFixture(t *testing.T) {
 		t.Fatal("missing user bubble")
 	}
 	boxes := map[string]any{"user": bubble, "answer": f.bounds(t, r, "回复正文")}
+	if f.Name == "agent" || f.Name == "agentFailure" {
+		r.until("子代理执行记录", func() bool { return r.has("demo-1") })
+		status := "已完成"
+		if f.Name == "agentFailure" {
+			status = "失败"
+			r.want("未能读取请求记录。")
+			r.wantNo("本地记录")
+		}
+		for _, label := range []string{"检查请求记录", "文档助手", status, "请求编号"} {
+			r.want(label)
+		}
+		r.wantNo("执行时间线")
+		boxes["card"] = f.bounds(t, r, "子代理执行记录")
+		boxes["header"] = f.bounds(t, r, "检查请求记录 · "+status)
+		boxes["scroll"] = f.bounds(t, r, "子代理执行正文")
+	}
 	if f.Activity {
 		boxes["activity"] = f.bounds(t, r, "思考与工具调用")
 		title := r.store.rows.Peek()[1].data.Peek().Title
@@ -160,6 +180,14 @@ func TestChatFixture(t *testing.T) {
 	}
 	if dir := os.Getenv("BINY_MYGO_SHOTS"); dir != "" {
 		r.shot("mygo")
+		if f.Name == "agentFailure" {
+			r.click("父子代理消息 · 1")
+			r.want("本地记录")
+			r.wantNo("**本地记录**")
+			boxes["expandedCard"] = f.bounds(t, r, "子代理执行记录")
+			boxes["expandedAnswer"] = f.bounds(t, r, "回复正文")
+			r.shot("mygo-expanded")
+		}
 		if f.Name == "reply" {
 			label := "回复自「" + f.User + "」"
 			action, found := r.AccessByRole(ui.RoleButton, label)
@@ -261,9 +289,16 @@ func TestChatFixture(t *testing.T) {
 		}
 		if len(f.Detail) > 0 {
 			r.backend.set("item.detail", f.Detail)
-			if f.Name == "script" {
+			if f.Name == "script" || f.Name == "agent" {
 				r.click("展开活动")
 				items := r.store.rows.Peek()[1].data.Peek().Items
+				if f.Name == "agent" {
+					var view TaskView
+					if err := json.Unmarshal(f.Task, &view); err != nil {
+						t.Fatal(err)
+					}
+					items = view.Rows[0].Items
+				}
 				if len(items) != 1 || items[0].ID != "script" {
 					t.Fatalf("子调用未收进脚本 %+v", items)
 				}
@@ -305,16 +340,38 @@ func TestChatFixture(t *testing.T) {
 			if rail.X < outer.X || rail.X+rail.W > outer.X+outer.W+0.5 {
 				t.Fatal("执行时间线越界", outer, rail)
 			}
+			if f.Name == "agent" {
+				calls := r.backend.named("item.detail")
+				if calls[0].Params["task"] != "agent-task:s1:task-1" {
+					t.Fatal("未定位子代理会话", calls[0].Params)
+				}
+			}
 			boxes["rail"] = rail
 			boxes["expandedAnswer"] = f.bounds(t, r, "回复正文")
 			name := "思考正文"
 			if f.Name == "tools" || f.Name == "mixed" {
 				name = "命令正文"
 			}
-			if f.Name != "script" {
+			if f.Name != "script" && f.Name != "agent" {
 				boxes["detail"] = f.bounds(t, r, name)
 			}
 			r.shot("mygo-expanded")
+		}
+		if f.Name == "agent" || f.Name == "agentFailure" {
+			status := "已完成"
+			if f.Name == "agentFailure" {
+				status = "失败"
+			}
+			r.click("检查请求记录 · " + status)
+			r.Advance(time.Second)
+			if _, found := r.AccessByRole(ui.RoleGroup, "子代理执行正文"); found {
+				t.Fatal("收起后执行正文仍在")
+			}
+			r.wantNo("未能读取请求记录。")
+			r.wantNo("package demo")
+			boxes["collapsedCard"] = f.bounds(t, r, "子代理执行记录")
+			boxes["collapsedAnswer"] = f.bounds(t, r, "回复正文")
+			r.shot("mygo-collapsed")
 		}
 		data, err := json.Marshal(boxes)
 		if err != nil {

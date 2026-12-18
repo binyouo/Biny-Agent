@@ -15,6 +15,7 @@ const fixtures = path.join(root, "tests/fixtures/mygo-ui");
 const read = (file) => JSON.parse(readFileSync(file, "utf8"));
 const { buildSessionTimeline } = await tsImport("../src/desktop/renderer/src/sessionTimeline.ts", import.meta.url);
 const { buildTimelineRows } = await tsImport("../src/desktop/bridge/timelineRows.ts", import.meta.url);
+const { BridgeTaskTranscript } = await tsImport("../src/desktop/bridge/taskView.ts", import.meta.url);
 const { timelineItemDetail, findTool } = await tsImport("../src/desktop/bridge/itemDetail.ts", import.meta.url);
 const cases = scenarios(read(path.join(fixtures, "chat.json")));
 const tmp = mkdtempSync(path.join(os.tmpdir(), "mygo-compare-"));
@@ -126,7 +127,8 @@ async function compare(f, dir) {
     }
   }
   const suffixes = [""];
-  if (f.activity || f.dateDetail) suffixes.push("-expanded");
+  if (f.activity || f.dateDetail || f.inspection) suffixes.push("-expanded");
+  if (f.inspection) suffixes.push("-collapsed");
   if (f.name === "thinking") {
     suffixes.push("-hover");
     report.hover = {};
@@ -149,8 +151,8 @@ async function compare(f, dir) {
   if (report.failures.length) process.exitCode = 1;
   return suffixes.map((suffix) => {
     const label =
-      { widget: "交互卡片内容 · Chromium 和 WebKit", script: "脚本和内部调用", reply: "后台结论回复原文", mixed: "长提问与四阶段执行", source: "重复定位原文", math: "行内公式与分式", date: "日期引用", chat: "消息引用", thinking: "深色思考", tools: "窄屏命令" }[f.name] +
-      { "": "", "-expanded": " · 展开", "-hover": " · 悬停" }[suffix];
+      { agentFailure: "子代理失败与父子代理消息", agent: "子代理与内部脚本", widget: "交互卡片内容 · Chromium 和 WebKit", script: "脚本和内部调用", reply: "后台结论回复原文", mixed: "长提问与四阶段执行", source: "重复定位原文", math: "行内公式与分式", date: "日期引用", chat: "消息引用", thinking: "深色思考", tools: "窄屏命令" }[f.name] +
+      { "": "", "-expanded": " · 展开", "-hover": " · 悬停", "-collapsed": " · 收起卡片" }[suffix];
     const percent = (100 * report.pixels[f.name + suffix]).toFixed(2);
     return `<section><h2>${label} · 像素差 ${percent}% · <a href="${f.name}/comparison.json">查看测量结果</a></h2>
       <div>${["electron", "mygo"]
@@ -165,10 +167,11 @@ async function compare(f, dir) {
 // 独立列出必须采集的状态，避免删掉夹具或漏跑展开步骤时空报成功。
 function checkReport() {
   const html = readFileSync(path.join(output, "index.html"), "utf8");
-  for (const name of ["chat", "date", "math", "mixed", "reply", "script", "source", "thinking", "tools", "widget"]) {
+  for (const name of ["agent", "agentFailure", "chat", "date", "math", "mixed", "reply", "script", "source", "thinking", "tools", "widget"]) {
     const { pixels } = read(path.join(output, name, "comparison.json"));
     const states = [name];
-    if (["date", "mixed", "script", "thinking", "tools"].includes(name)) states.push(name + "-expanded");
+    if (["agent", "agentFailure", "date", "mixed", "script", "thinking", "tools"].includes(name)) states.push(name + "-expanded");
+    if (name === "agent" || name === "agentFailure") states.push(name + "-collapsed");
     if (name === "thinking") states.push("thinking-hover");
     for (const state of states) {
       if (!Number.isFinite(pixels[state])) throw Error("缺少像素对拍 " + state);
@@ -228,7 +231,14 @@ try {
     const detailId = f.name === "script" ? "script" : ["tools", "mixed"].includes(f.name) ? "call-1" : rows.find((row) => row.activity)?.activity.phases[0].id;
     const data = path.join(dir, "fixture.json");
     if (f.activity && !detailId) throw Error(f.name + " 缺少活动项");
-    writeFileSync(data, JSON.stringify({ ...f, rows, detail: detailId && timelineItemDetail(turns, detailId) }));
+    let task, detail = detailId && timelineItemDetail(turns, detailId);
+    if (f.inspection) {
+      const transcript = new BridgeTaskTranscript(f.inspection.taskRunId, undefined, async () => f.inspection);
+      task = await transcript.read(findTool(turns, "task-1"), f.inspection.name, f.session.id);
+      detail = timelineItemDetail(transcript.turns, "script");
+      if ((!detail && f.name === "agent") || !task.rows.length) throw Error("缺少子代理执行详情");
+    }
+    writeFileSync(data, JSON.stringify({ ...f, rows, task, detail }));
     const pattern =
       f.name === "chat"
         ? "^Test(ChatFixture|MessageSelectionQuote|MessageReferenceAndCopyMenus)$"

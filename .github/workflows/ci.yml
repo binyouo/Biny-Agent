@@ -310,12 +310,14 @@ jobs:
       - name: Check tool results and execution order in saved conversations
         run: node --import tsx --test tests/message-timeline-tool-results.test.ts
       - name: Build and verify MyGo Beta
+        id: mygo_build
         run: pnpm mygo:build
       - name: Compare Electron and MyGo chat rendering
         env:
           BINY_MYGO_SHOTS: ${{ runner.temp }}/mygo-parity
         run: node scripts/compare-mygo-ui.mjs
       - name: Replay packaged bridge sessions in MyGo
+        if: ${{ !cancelled() && steps.mygo_build.outcome == 'success' }}
         env:
           BINY_MYGO_TEST_RUNTIME: ${{ github.workspace }}/out/mygo/runtime
           BINY_MYGO_TEST_UI: "1"
@@ -324,6 +326,7 @@ jobs:
           node --import tsx --test --test-concurrency=1 tests/mygo-bridge-*.test.ts
           node scripts/check-mygo-tour.mjs
       - name: Run native UI and bridge tests with race detection
+        if: ${{ !cancelled() && steps.mygo_build.outcome == 'success' }}
         working-directory: native/mygo-desktop
         env:
           BINY_MYGO_TEST_RUNTIME: ${{ github.workspace }}/out/mygo/runtime
