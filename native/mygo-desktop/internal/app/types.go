@@ -253,7 +253,16 @@ type TimelineFrame struct {
 	Order []string `json:"order"`
 }
 
+type detailDiff struct {
+	Files                []string
+	Additions, Deletions int
+	Marks                string
+}
+
 type DetailSection struct {
+	Diff           *detailDiff   `json:"diff,omitempty"`
+	Script         *scriptResult `json:"script,omitempty"`
+	Scalar         bool          `json:"scalar,omitempty"`
 	Target, Status string
 	Title          string `json:"title"`
 	Kind           string `json:"kind"`

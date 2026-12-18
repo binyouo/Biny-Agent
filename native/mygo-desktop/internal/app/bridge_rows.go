@@ -171,7 +171,17 @@ func (r *RowData) UnmarshalJSON(body []byte) error {
 	return nil
 }
 
-type detailCode struct{ Name, Text string }
+type detailCode struct{ Name, Text, Language string }
+type scriptCall struct {
+	ID, Tool, Status, Duration, Error string
+	Args, Result                      *detailCode
+}
+type scriptResult struct {
+	CallCount                   int
+	Calls                       []scriptCall
+	Saved, Empty, Status, Error string
+	Stdout, Value               *detailCode
+}
 
 // item.detail 的 code 在参数块中是一组字段，在结果块中是一个对象。
 func (d *ItemDetail) UnmarshalJSON(body []byte) error {
@@ -179,6 +189,7 @@ func (d *ItemDetail) UnmarshalJSON(body []byte) error {
 	var wire struct {
 		flat
 		Blocks []struct {
+			detailDiff
 			Kind, Title, Text, Path, Error, Empty, Output, Query, Saved, Count, Provider, Status string
 			Failed                                                                               bool
 			Running                                                                              json.RawMessage
@@ -186,12 +197,10 @@ func (d *ItemDetail) UnmarshalJSON(body []byte) error {
 			ExitCode                                                                             *int
 			Fields                                                                               []struct{ Name, Value string }
 			Code                                                                                 json.RawMessage
-			Stdout, Value                                                                        detailCode
-			Calls                                                                                []struct {
-				Tool, Status, Error string
-				Args, Result        detailCode
-			}
-			Results []struct{ Title, URL, Snippet string }
+			CallCount                                                                            int
+			Calls                                                                                []scriptCall
+			Stdout, Value                                                                        *detailCode
+			Results                                                                              []struct{ Title, URL, Snippet string }
 		}
 	}
 	if err := json.Unmarshal(body, &wire); err != nil {
@@ -207,13 +216,16 @@ func (d *ItemDetail) UnmarshalJSON(body []byte) error {
 		switch b.Kind {
 		case "parameters":
 			for _, field := range b.Fields {
-				add(field.Name, field.Value)
+				d.Sections = append(d.Sections, DetailSection{Kind: "parameters", Title: field.Name, Text: field.Value, Scalar: true})
 			}
 			var code []detailCode
 			if len(b.Code) > 0 {
 				if err := json.Unmarshal(b.Code, &code); err != nil {
 					return err
 				}
+			}
+			if len(b.Fields)+len(code) == 0 {
+				d.Sections = append(d.Sections, DetailSection{Kind: "parameters", Text: "无参数", Scalar: true})
 			}
 			for _, c := range code {
 				add(c.Name, c.Text)
@@ -237,12 +249,10 @@ func (d *ItemDetail) UnmarshalJSON(body []byte) error {
 			}
 			add(title, firstOf(b.Output, b.Empty))
 		case "script":
-			for _, call := range b.Calls {
-				add(call.Tool+" · "+call.Status, strings.TrimSpace(strings.Join([]string{call.Args.Text, call.Result.Text, call.Error}, "\n")))
-			}
-			add("标准输出", b.Stdout.Text)
-			add("返回值", b.Value.Text)
-			add("说明", firstOf(b.Saved, b.Empty))
+			d.Sections = append(d.Sections, DetailSection{Kind: b.Kind, Script: &scriptResult{
+				CallCount: b.CallCount, Calls: b.Calls, Saved: b.Saved, Empty: b.Empty, Status: b.Status, Error: b.Error, Stdout: b.Stdout, Value: b.Value,
+			}})
+			continue
 		case "search":
 			add(firstOf(b.Provider, "搜索"), b.Query)
 			if len(b.Running) > 0 {
@@ -264,7 +274,7 @@ func (d *ItemDetail) UnmarshalJSON(body []byte) error {
 		case "executed":
 			add("实际执行命令", b.Text)
 		case "diff":
-			add("文件变更", b.Text)
+			d.Sections = append(d.Sections, DetailSection{Kind: b.Kind, Title: "文件变更", Text: b.Text, Diff: &b.detailDiff})
 		case "error":
 			add("错误", b.Text)
 		default:

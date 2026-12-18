@@ -403,9 +403,6 @@ func (v *timelineView) activityItem(row *Row, id string) {
 			}
 			change(func() int { return item.Get().Plus }, "+", kit.Green)
 			change(func() int { return item.Get().Minus }, "−", kit.Red)
-			ui.Show(func() bool { return item.Get().Type != "reasoning" && item.Get().Duration != "" }, func() {
-				ui.Text(func() string { return item.Get().Duration }).Style(kit.Font(11), st.NoWrap(true), st.NoShrink(true), st.TextColor(kit.Tertiary))
-			})
 			ui.Show(func() bool { return item.Get().Running }, func() { ui.Spinner().Style(st.Size(12), st.NoShrink(true)) }, func() {
 				ui.Show(func() bool { return item.Get().Type != "reasoning" }, func() {
 					kit.IconOf(func() string {
@@ -415,6 +412,10 @@ func (v *timelineView) activityItem(row *Row, id string) {
 						return "circle-check"
 					}, 13).Style(st.TextColor(kit.Green), st.When(func() bool { return !toolSucceeded(item.Get()) }, st.TextColor(kit.Red)))
 				})
+			})
+			ui.Show(func() bool { return item.Get().Type != "reasoning" && item.Get().Duration != "" }, func() {
+				kit.Icon("timer", 12).Style(st.TextColor(kit.Tertiary))
+				ui.Text(func() string { return item.Get().Duration }).Style(kit.Font(11), st.NoWrap(true), st.NoShrink(true), st.TextColor(kit.Tertiary))
 			})
 			ui.Show(func() bool { return item.Get().Type != "reasoning" || item.Get().Expandable }, func() { activityChevron(open) })
 		})
@@ -486,6 +487,19 @@ func (v *timelineView) itemDetail(item *ui.Memo[ActivityItem]) {
 
 func (v *timelineView) section(id string, section DetailSection) {
 	s := v.s
+	if section.Script != nil {
+		v.scriptDetails(id, *section.Script)
+		return
+	}
+	if section.Scalar {
+		ui.Row().Style(st.Gap(16), st.Align(st.Start), kit.Font(12), st.MinWidth(0)).Children(func() {
+			if section.Title != "" {
+				ui.Text(section.Title).Style(st.MaxWidth(st.Percent(40)), st.TextColor(kit.Tertiary))
+			}
+			ui.Text(section.Text).PreserveSpaces().Selectable().Style(kit.Grow, st.Font(kit.MonoFont))
+		})
+		return
+	}
 	if section.Kind == "thinking" {
 		opts := s.markdownOptions(kit.FontSize.Peek())
 		opts.Theme.Text = kit.Tertiary
@@ -524,20 +538,16 @@ func (v *timelineView) section(id string, section DetailSection) {
 			}
 			if section.Kind == "command" && section.Status != "" {
 				ui.Text("结果").Style(kit.Font(11), st.FontWeight(st.Semibold), st.TextColor(kit.Secondary))
-				status := toolStatusLabel(section.Status)
-				tone, bg, icon := kit.Tertiary, kit.Soft, "activity"
-				switch section.Status {
-				case "success":
-					tone, bg, icon = kit.Green, kit.GreenBg, "circle-check"
-				case "failed", "denied", "aborted":
-					tone, bg, icon = kit.Red, kit.RedBg, "circle-alert"
-				}
-				ui.Row().Style(st.Align(st.Center), st.Gap(4), st.Padding(2, 8), st.Background(bg), st.Radius(12), st.TextColor(tone)).Children(func() {
-					kit.Icon(icon, 12)
-					ui.Text(status).Style(kit.Font(11))
-				})
+				executionStatus(section.Status, false)
 			}
 			ui.Text(title).Style(kit.Font(11), st.TextColor(kit.Tertiary), st.When(title == "错误", st.TextColor(kit.Red)), st.SingleLine(true), st.MinWidth(0), st.Grow(1))
+			if change := section.Diff; change != nil {
+				if len(change.Files) > 0 {
+					ui.Text(fmt.Sprintf("%d 个文件", len(change.Files))).Tooltip(strings.Join(change.Files, "\n")).Style(kit.Font(11), st.TextColor(kit.Secondary))
+				}
+				ui.Text(fmt.Sprintf("+%d", change.Additions)).Style(kit.Font(11), st.TextColor(kit.Green))
+				ui.Text(fmt.Sprintf("−%d", change.Deletions)).Style(kit.Font(11), st.TextColor(kit.Red))
+			}
 			if section.Text == "" {
 				return
 			}
@@ -559,6 +569,10 @@ func (v *timelineView) section(id string, section DetailSection) {
 			}
 		})
 		if section.Text != "" {
+			if section.Diff != nil {
+				diffBlock(section.Text, section.Diff.Marks, 340)
+				return
+			}
 			block := s.codeBlock(section.Text, section.Kind == "diff", "", 340)
 			if (section.Kind == "parameters" || section.Kind == "command") && len(section.Text) <= 8192 {
 				block.Style(st.Padding(12, 14), st.Background(kit.Soft))
@@ -572,26 +586,10 @@ func (v *timelineView) section(id string, section DetailSection) {
 
 // codeBlock 显示只读文本。只排版视口内的行，几十万字的输出也不会卡住界面。
 func (s *Store) codeBlock(text string, diff bool, filename string, maxHeight float32) ui.Element {
-	size := kit.FontSize.Peek() - 1
-	lineHeight := size * 1.55
-	lines := strings.Count(strings.TrimRight(text, "\n"), "\n") + 1
-	height := min(float32(lines)*lineHeight+16, maxHeight)
-	box := st.Of(st.Width(st.Fill), st.Radius(8), st.Background(kit.Code), st.BorderWidth(1), st.BorderColor(kit.BorderSubtle), st.Overflow(st.Clip))
 	if diff {
-		type line struct {
-			index int
-			text  string
-		}
-		var items []line
-		for i, text := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
-			items = append(items, line{i, text})
-		}
-		return ui.Column().Style(box, st.Height(height), st.Padding(8, 0)).Children(func() {
-			ui.List(items, func(l line) int { return l.index }, func(l line, r ui.ListRow) {
-				ui.Text(strings.ReplaceAll(l.text, "\t", "    ")).PreserveSpaces().Style(st.Font(kit.MonoFont), st.FontSize(size), st.Width(st.Fill), st.MinHeight(lineHeight), st.LineHeight(1.55), st.Padding(0, 12), diffLine(l.text))
-			}).EstimatedRowHeight(lineHeight).RowStyle(st.Of(st.Padding(0), st.Width(st.Fill), st.Align(st.Stretch))).Label("差异").Style(st.Grow(1))
-		})
+		return diffBlock(text, "", maxHeight)
 	}
+	size, lineHeight, height, box := codeDimensions(text, maxHeight)
 	if filename == "" && len(text) <= 8192 {
 		return ui.ScrollView().Style(box, st.MaxHeight(maxHeight), st.Padding(8, 12)).Children(func() {
 			ui.Text(text).Selectable().PreserveSpaces().Style(st.Width(st.Fill), st.Font(kit.MonoFont), st.FontSize(size), st.LineHeight(1.55), st.TextColor(kit.Text))
@@ -611,13 +609,55 @@ func (s *Store) codeBlock(text string, diff bool, filename string, maxHeight flo
 	})
 }
 
-func diffLine(text string) st.Attr {
+func codeDimensions(text string, maxHeight float32) (float32, float32, float32, st.Attr) {
+	size := kit.FontSize.Peek() - 1
+	lineHeight := size * 1.55
+	lines := strings.Count(strings.TrimRight(text, "\n"), "\n") + 1
+	height := min(float32(lines)*lineHeight+16, maxHeight)
+	box := st.Of(st.Width(st.Fill), st.Radius(8), st.Background(kit.Code), st.BorderWidth(1), st.BorderColor(kit.BorderSubtle), st.Overflow(st.Clip))
+	return size, lineHeight, height, box
+}
+
+func diffBlock(text, marks string, maxHeight float32) ui.Element {
+	size, lineHeight, height, box := codeDimensions(text, maxHeight)
+	type line struct {
+		index int
+		text  string
+	}
+	var items []line
+	for i, text := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
+		items = append(items, line{i, text})
+	}
+	return ui.Column().Style(box, st.Height(height), st.Padding(8, 0)).Children(func() {
+		ui.List(items, func(l line) int { return l.index }, func(l line, r ui.ListRow) {
+			ui.Text(strings.ReplaceAll(l.text, "\t", "    ")).PreserveSpaces().Style(st.Font(kit.MonoFont), st.FontSize(size), st.Width(st.Fill), st.MinHeight(lineHeight), st.LineHeight(1.55), st.Padding(0, 12), diffLine(l.text, marks, l.index))
+		}).EstimatedRowHeight(lineHeight).RowStyle(st.Of(st.Padding(0), st.Width(st.Fill), st.Align(st.Stretch))).Label("差异").Style(st.Grow(1))
+	})
+}
+
+// 补丁正文可能恰好以 +++ 或 --- 开头，优先采用共享解析器给出的行类型。
+func diffMark(text, marks string, index int) byte {
+	if index < len(marks) {
+		return marks[index]
+	}
 	switch {
 	case strings.HasPrefix(text, "+") && !strings.HasPrefix(text, "+++"):
-		return st.Of(st.Background(kit.GreenBg), st.TextColor(kit.Green))
+		return 'a'
 	case strings.HasPrefix(text, "-") && !strings.HasPrefix(text, "---"):
-		return st.Of(st.Background(kit.RedBg), st.TextColor(kit.Red))
+		return 'd'
 	case strings.HasPrefix(text, "@@"):
+		return 'h'
+	}
+	return 'c'
+}
+
+func diffLine(text, marks string, index int) st.Attr {
+	switch diffMark(text, marks, index) {
+	case 'a':
+		return st.Of(st.Background(kit.GreenBg), st.TextColor(kit.Green))
+	case 'd':
+		return st.Of(st.Background(kit.RedBg), st.TextColor(kit.Red))
+	case 'h', 'm':
 		return st.TextColor(kit.Tertiary)
 	}
 	return st.TextColor(kit.Text)
