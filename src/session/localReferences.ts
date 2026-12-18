@@ -118,21 +118,38 @@ function visibleMessages(events: SessionEvent[]): Array<{ slotId: string; messag
   const nodes = sessionMessageTree(events);
   const hasParentLinks = nodes.some((node) => node.parentId !== undefined);
   const active = hasParentLinks ? activeSessionMessageIds(events, nodes) : undefined;
+  // 普通回合的最终回复和提问共用版本槽。保留提问的原链接，回复的各版本
+  // 共用首个回复的编号。只有落盘的 replyTo 明确指向同槽提问时才拆开。
+  const questions = new Map(nodes.filter(node => node.message.role === "user").map(node => [node.id, node.slotId]));
+  const slots = new Set(nodes.map(node => node.slotId));
+  const answers = new Map<string, string>();
+  const answerVersions = new Map<string, string>();
+  for (const node of nodes) {
+    const event = events[node.eventIndex]!;
+    if (!node.slotId || event.type !== "agent_message" || !event.replyToMessageId
+      || event.message.role !== "assistant" || questions.get(event.replyToMessageId) !== node.slotId) continue;
+    const answer = answers.get(node.slotId) ?? node.id;
+    if (slots.has(answer)) continue;
+    answers.set(node.slotId, answer);
+    answerVersions.set(node.id, answer);
+  }
   const selected = new Map<string, string>();
   const roles = new Map<string, string>();
   const ambiguous = new Set<string>();
   for (const node of nodes) if (node.slotId) {
-    const role = roles.get(node.slotId);
-    if (role !== undefined && role !== node.message.role) ambiguous.add(node.slotId);
-    roles.set(node.slotId, node.message.role);
-    selected.set(node.slotId, node.id);
+    const slot = answerVersions.get(node.id) ?? node.slotId;
+    const role = roles.get(slot);
+    if (role !== undefined && role !== node.message.role) ambiguous.add(slot);
+    roles.set(slot, node.message.role);
+    if (!active || active.has(node.id)) selected.set(slot, node.id);
   }
-  for (const event of events) if (event.type === "message_version_selected") selected.set(event.slotId, event.messageId);
+  for (const event of events) if (event.type === "message_version_selected") selected.set(answerVersions.get(event.messageId) ?? event.slotId, event.messageId);
   return nodes.flatMap((node) => {
     // A slot reused across roles cannot safely resolve a historical message reference.
-    if (!node.slotId || ambiguous.has(node.slotId) || selected.get(node.slotId) !== node.id || (active && !active.has(node.id))) return [];
+    const slotId = answerVersions.get(node.id) ?? node.slotId;
+    if (!slotId || ambiguous.has(slotId) || selected.get(slotId) !== node.id || (active && !active.has(node.id))) return [];
     const content = textOf(events[node.eventIndex]!);
-    return content === undefined ? [] : [{ slotId: node.slotId, messageId: node.id, content }];
+    return content === undefined ? [] : [{ slotId, messageId: node.id, content }];
   });
 }
 
@@ -157,13 +174,16 @@ export class LocalReferenceService {
   private readonly root: string;
   private readonly projects: LocalReferenceProject[];
   private readonly loadConfig: (workspaceRoot: string) => Promise<AgentConfig>;
+  private readonly sessionRoot?: (projectId: string) => Promise<string> | string;
   private readonly runtimeEntries?: (projectId: string, kind?: LocalReferenceKind) => Promise<Array<Pick<LocalReferenceResult, "kind" | "label" | "content"> & { id: string }>>;
   constructor(options: { root?: string; projects: LocalReferenceProject[];
     loadConfig?: (workspaceRoot: string) => Promise<AgentConfig>;
+    sessionRoot?: (projectId: string) => Promise<string> | string;
     runtimeEntries?: (projectId: string, kind?: LocalReferenceKind) => Promise<Array<Pick<LocalReferenceResult, "kind" | "label" | "content"> & { id: string }>> }) {
     this.root = options.root ?? globalAgentDir();
     this.projects = options.projects;
     this.loadConfig = options.loadConfig ?? (async (workspaceRoot) => await createFileConfigStore(workspaceRoot).load());
+    this.sessionRoot = options.sessionRoot;
     this.runtimeEntries = options.runtimeEntries;
   }
 
@@ -176,7 +196,8 @@ export class LocalReferenceService {
   }
 
   private async *sessionFiles(project: LocalReferenceProject, threadId?: string): AsyncGenerator<{ id: string; file: string }> {
-    const directory = projectSessionsDir(project.path, { env: { ...process.env, BINY_AGENT_DIR: this.root } });
+    const workspace = this.sessionRoot ? await this.sessionRoot(project.id) : project.path;
+    const directory = projectSessionsDir(workspace, { env: { ...process.env, BINY_AGENT_DIR: this.root } });
     try {
       const stat = await lstat(directory);
       if (!stat.isDirectory() || stat.isSymbolicLink() || await realpath(directory) !== directory) {

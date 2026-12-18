@@ -833,7 +833,8 @@ export class AgentSession {
     bundle.loadedSkills = extensions.loadedSkills;
     if (!input.includes("@[") || !input.includes("(biny://")) return bundle;
     const projectId = localReferenceProjectId(this.options.workspaceRoot);
-    const service = new LocalReferenceService({ projects: [{ id: projectId, path: this.options.workspaceRoot, name: this.options.workspaceRoot }] });
+    const service = new LocalReferenceService({ sessionRoot: () => this.persistenceRoot(),
+      projects: [{ id: projectId, path: this.options.workspaceRoot, name: this.options.workspaceRoot }] });
     return appendLocalReferenceContext(bundle, await localReferenceContext(input, service, projectId));
   }
 

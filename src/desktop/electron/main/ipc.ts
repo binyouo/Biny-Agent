@@ -1113,6 +1113,7 @@ export function registerDesktopIpc(context: IpcContext): void {
   });
 
   const referenceService = (): LocalReferenceService => new LocalReferenceService({ projects: context.state.projects(),
+    sessionRoot: id => context.projects.dataRoot(context.projects.requireProject(id)),
     runtimeEntries: async (id, kind) => await context.agents.referenceEntries(id, kind) });
   handleRecoveryGated(desktopIpc.referenceKinds, async () => localReferenceKinds);
   handleRecoveryGated(desktopIpc.referenceSearch, async (_event, projectId: unknown, query: unknown, kind: unknown, timeZone: unknown, scope: unknown) => {
@@ -1159,7 +1160,7 @@ export function registerDesktopIpc(context: IpcContext): void {
     if (parsed.kind !== "date") throw new Error("Reference is not a date.");
     const runtime = await context.agents.runtimeProjection(id);
     const service = new DateReferenceDetailService(globalAgentDir());
-    try { return await service.query(parsed.range, [project], runtime); }
+    try { return await service.query(parsed.range, [{ id, path: await context.projects.dataRoot(project) }], runtime); }
     finally { service.close(); }
   });
   handleRecoveryGated(desktopIpc.referenceDateCalendar, async (_event, projectId: unknown, uri: unknown) => {
@@ -1182,7 +1183,7 @@ export function registerDesktopIpc(context: IpcContext): void {
       const config = await createFileConfigStore(project.path).load();
       const model = resolveToolModel(config);
       if (!model) throw new Error("No configured tool model is available for dated work facts.");
-      const file = await resolveSessionFile(project.path, threadId);
+      const file = await resolveSessionFile(await context.projects.dataRoot(project), threadId);
       const index = new TemporalMemoryIndex(globalAgentDir(), createTemporalModelExtractor(model));
       try { return { indexedMessages: (await index.indexSessionFile(threadId, file, controller.signal)).length }; }
       finally { index.close(); }
