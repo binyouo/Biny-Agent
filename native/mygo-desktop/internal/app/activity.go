@@ -48,9 +48,6 @@ func (v *timelineView) activity(row *Row) {
 		if choice := row.selection.Get(); choice.mode != "" {
 			return choice
 		}
-		if v.scope.task != "" {
-			return activitySelection{mode: "timeline"}
-		}
 		if !s.collapseThinking.Get() {
 			if onlyThinking(data.Phases) {
 				return activitySelection{mode: "timeline"}
@@ -110,7 +107,13 @@ func (v *timelineView) activity(row *Row) {
 			choose(activitySelection{mode: "closed"})
 		}
 	}
-	ui.Column().Role(ui.RoleGroup).Label("思考与工具调用").Style(st.Width(st.Fill), st.MaxWidth(activityMaxWidth), st.AlignSelf(st.Start)).Children(func() {
+	frame := st.Of(st.Width(st.Fill), st.AlignSelf(st.Start))
+	if v.scope.task == "" {
+		frame = st.Of(frame, st.MaxWidth(activityMaxWidth))
+	} else {
+		frame = st.Of(frame, st.Margin(2, 0))
+	}
+	ui.Column().Role(ui.RoleGroup).Label("思考与工具调用").Style(frame).Children(func() {
 		ui.Row().Style(st.Align(st.Center), st.MinHeight(32), st.Gap(10), st.Radius(8),
 			st.When(func() bool { return !row.data.Get().Live }, st.Margin(0, -8), st.Padding(0, 8), st.Hover(st.Background(kit.Soft)))).Children(func() {
 			ui.Row().Style(st.Align(st.Center), st.NoShrink(true)).Children(func() {

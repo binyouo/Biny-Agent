@@ -9,7 +9,7 @@ import { fileResourceLocation } from "../renderer/src/fileResourceLocation.js";
 import {
   listChangedFiles, type TimelineNotice, type TimelineReasoningStep, type TimelineStep, type TimelineToolStep, type TimelineTurn
 } from "../renderer/src/sessionTimeline.js";
-import { subagentColor, subagentDisplayName, subagentStatusLabel, subagentTaskRunId } from "../renderer/src/subagentPresentation.js";
+import { subagentColor, subagentDisplayName, subagentFailurePresentation, subagentStatusLabel, subagentTaskRunId } from "../renderer/src/subagentPresentation.js";
 import {
   buildActivity, describePermission, permissionView, questionView, type BridgeActivity, type BridgePermission, type BridgeQuestion
 } from "./activityRows.js";
@@ -38,6 +38,9 @@ export interface BridgeUserMessage {
 export interface BridgeTask {
   id: string;
   taskRunId?: string;
+  deferred?: boolean;
+  recorded?: string;
+  failure?: string;
   title: string;
   name?: string;
   color: string;
@@ -264,6 +267,8 @@ export function executionRows(writer: RowWriter, steps: readonly TimelineStep[],
       writer.push("step", `t${String(texts++)}`, {
         kind: "assistant", text: entry.content, done: !(running && last && !entry.completed && !entry.summary), messageId: options.messageId
       });
+    } else if (readOnly && options.keepOpen && entry.tool.tool === "Task") {
+      writer.push("step", `k:${entry.tool.id}`, { kind: "task", task: taskRow(entry, sessionId, true) });
     } else if (readOnly) {
       writer.push("step", `a${String(activities++)}`, { kind: "activity", activity: buildActivity([entry], false, false) });
     } else if (entry.tool.tool === "AskUserQuestion") {
@@ -281,7 +286,7 @@ export function subagentRows(base: string, steps: readonly TimelineStep[], runni
   return writer.rows;
 }
 
-function taskRow({ tool }: TimelineToolStep, sessionId: string): BridgeTask {
+function taskRow({ tool }: TimelineToolStep, sessionId: string, readOnly = false): BridgeTask {
   const taskRunId = subagentTaskRunId(tool, sessionId);
   const args = tool.args as { background?: unknown; description?: unknown } | undefined;
   const progress = tool.updates.findLast((update) => update.customKind === "subagent")?.customData as { status?: unknown } | undefined;
@@ -289,9 +294,16 @@ function taskRow({ tool }: TimelineToolStep, sessionId: string): BridgeTask {
   const status = waiting ? "needs_approval"
     : progress?.status ?? (args?.background === true && tool.status === "success" ? "delegated" : (tool.result as { status?: unknown } | undefined)?.status ?? tool.status);
   const name = subagentDisplayName(tool);
+  const result = tool.result as { output?: unknown; error?: unknown; taskRunId?: unknown } | undefined;
+  const deferred = (waiting || tool.status === "running" || tool.status === "waiting")
+    && typeof result?.taskRunId !== "string"
+    && !tool.updates.some(update => update.customKind === "subagent" && typeof (update.customData as { taskId?: unknown } | undefined)?.taskId === "string");
+  const failure = subagentFailurePresentation(tool.error ?? (typeof result?.error === "string" ? result.error : undefined));
+  const recorded = typeof tool.result === "string" ? tool.result : typeof result?.output === "string" ? result.output : failure.output;
   return {
     id: tool.id, taskRunId, ...taskTitle(name, args?.description), color: subagentColor(taskRunId ?? tool.id), status: typeof status === "string" ? status : "unknown",
-    statusLabel: status === "completed" ? "已完成" : subagentStatusLabel(status), permission: waiting ? permissionView(tool) : undefined
+    statusLabel: status === "completed" ? "已完成" : subagentStatusLabel(status), permission: waiting && !readOnly ? permissionView(tool) : undefined,
+    deferred: deferred || undefined, recorded: recorded?.slice(0, 16_000), failure: failure.reason
   };
 }
 

@@ -199,10 +199,10 @@ export class BridgeService {
     "render.pattern": async ({ code, dark }) => (await import("./embeds.js")).patternPreview(code, dark),
     "item.images": async ({ projectId, sessionId, itemId, turn, task, attemptId }) => ({ images: present(timelineItemImages(this.requireView(projectId, sessionId).turnsOf(task, turn, attemptId), itemId)) }),
     "item.output": async ({ projectId, sessionId, itemId, turn, task, attemptId }) => ({ text: present(timelineItemOutput(this.requireView(projectId, sessionId).turnsOf(task, turn, attemptId), itemId)) }),
-    "task.read": async ({ projectId, sessionId, taskRunId, attemptId, name, revision }) => {
+    "task.read": async ({ projectId, sessionId, taskRunId, attemptId, name, revision, summary }) => {
       const { transcript, tool } = this.requireView(projectId, sessionId).task(taskRunId, attemptId,
         async (id, options) => await this.agents.taskInspection(projectId, sessionId, id, options));
-      const view = await transcript.read(tool, name, sessionId);
+      const view = await transcript.read(tool, name, sessionId, summary);
       // 轮询大多没有变化，只回指纹，不重发整份记录。
       const current = createHash("sha1").update(JSON.stringify(view)).digest("hex");
       return current === revision ? { revision: current } : { revision: current, view };

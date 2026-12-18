@@ -44,7 +44,7 @@ export const bridgeOperations = {
   "render.pattern": z.object({ code: z.string().min(1).max(64_000), dark: z.boolean() }),
   "item.images": item,
   "item.output": item,
-  "task.read": session.extend({ taskRunId: id, attemptId: id.optional(), name: z.string().max(200), revision: z.string().max(100).optional() }),
+  "task.read": session.extend({ taskRunId: id, summary: z.boolean().optional(), attemptId: id.optional(), name: z.string().max(200), revision: z.string().max(100).optional() }),
   "turn.text": session.extend({ turn: id, side: z.enum(["user", "assistant"]), format: z.enum(["markdown", "plain"]) }),
   "change.read": session.extend({ path: z.string().min(1).max(4000), revision: id, offset: z.number().int().nonnegative() }),
   "turn.trace": session.extend({ turn: id }),

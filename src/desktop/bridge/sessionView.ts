@@ -7,6 +7,7 @@ import type { SessionEvent } from "../../session/recorder.js";
 import { markdownPlainText } from "../renderer/src/markdownPlainText.js";
 import { appendLiveTimelineEvents, checkpointPageStart, createSessionTimelineProjector, liveTimelineEvents, type TimelineTool, type TimelineTurn } from "../renderer/src/sessionTimeline.js";
 import type { DesktopSessionDocument } from "../protocol.js";
+import { subagentTaskRunId } from "../renderer/src/subagentPresentation.js";
 import { BridgeTaskTranscript } from "./taskView.js";
 import { attachmentViews, buildTimelineRows, timelineTurnKey, type BridgeAttachment, type BridgeRow, type BridgeTimelineContext } from "./timelineRows.js";
 
@@ -154,7 +155,7 @@ export class BridgeSessionView {
   /** 主时间线的回合，或某个子代理记录里的回合。 */
   turnsOf(task?: string, turn?: string, attemptId?: string): readonly TimelineTurn[] {
     if (task !== undefined) {
-      const key = attemptId === undefined ? task : `${task}\0${attemptId}`;
+      const key = `${task}\0${attemptId ?? ""}`;
       return this.tasks.get(key)?.turns ?? [];
     }
     if (turn === undefined) return this.turns();
@@ -188,9 +189,7 @@ export class BridgeSessionView {
     const key = `${taskRunId}\0${attemptId ?? ""}`;
     const transcript = this.tasks.get(key) ?? new BridgeTaskTranscript(taskRunId, attemptId, inspect);
     this.tasks.set(key, transcript);
-    // 详情按任务查找时用最近打开的那次执行。
-    this.tasks.set(taskRunId, transcript);
-    return { transcript, tool: this.turns().flatMap((turn) => turn.tools).findLast((tool) => tool.tool === "Task" && taskRunId.endsWith(tool.id)) };
+    return { transcript, tool: this.turns().flatMap((turn) => turn.tools).findLast((tool) => tool.tool === "Task" && subagentTaskRunId(tool, this.sessionId) === taskRunId) };
   }
 
   hasUserMessage(messageId: string): boolean {

@@ -6,11 +6,16 @@ import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { BridgeSessionView } from "../src/desktop/bridge/sessionView.js";
-import { buildTimelineRows } from "../src/desktop/bridge/timelineRows.js";
+import { buildTimelineRows, subagentRows } from "../src/desktop/bridge/timelineRows.js";
 import { timelineItemDetail, findTool } from "../src/desktop/bridge/itemDetail.js";
 import { widgetContent } from "../src/desktop/bridge/embeds.js";
 import type { DesktopSessionDocument } from "../src/desktop/protocol.js";
-import type { SessionEvent } from "../src/session/recorder.js";
+import { TaskCommunication } from "../src/runtime/TaskCommunication.js";
+import { RuntimeEventAuthority } from "../src/runtime/RuntimeAuthority.js";
+import { DurableTaskRunStore } from "../src/runtime/TaskRunStore.js";
+import { workerSessionId } from "../src/runtime/WorkerSession.js";
+import { ensureAgentDirs } from "../src/session/store.js";
+import { SessionRecorder, type SessionEvent } from "../src/session/recorder.js";
 
 function timeline(events: SessionEvent[]) {
   const view = new BridgeSessionView("p1", "s1", 1, false);
@@ -72,5 +77,96 @@ test("原生时间线重新同步命令结果并跟随脚本内的交互卡片",
     });
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("跟随当前执行与查看旧尝试的详情互不覆盖，失败信息不跨尝试显示", async () => {
+  const { view } = timeline([]);
+  const cursors: number[] = [];
+  const inspect = async (taskRunId: string, options: import("../src/runtime/TaskCommunication.js").TaskInspectionOptions) => {
+    cursors.push(options.afterSequence ?? 0);
+    const time = "2026-01-01T00:00:00Z";
+    const attemptId = options.attemptId ?? "new";
+    return {
+      taskRunId, sessionId: "s1", attemptId, title: "检查", status: "completed" as const,
+      attempts: [{ attemptId: "old", status: "failed" as const }, { attemptId: "new", status: "completed" as const }],
+      cursor: options.summary ? 0 : 2, createdAt: time, updatedAt: time, hasMore: false, messages: [], revision: 1, resumable: false, inputOpen: false,
+      activity: options.summary ? [] : [
+        { id: "a", kind: "tool_call" as const, tool: "Read", toolCallId: "same", args: { path: "demo" }, createdAt: time, sequence: 1 },
+        { id: "b", kind: "tool_result" as const, tool: "Read", toolCallId: "same", result: attemptId, createdAt: time, sequence: 2 }
+      ]
+    };
+  };
+  const recorded = { id: "t", tool: "Task", updates: [], status: "failed" as const, error: "第一次失败", result: { attemptId: "old" } };
+  const { transcript } = view.task("t", undefined, inspect);
+  const latest = await transcript.read(recorded, "助手", "s1");
+  const header = await transcript.read(recorded, "助手", "s1", true);
+  assert.deepEqual(header.rows, []);
+  assert.equal(findTool(view.turnsOf("t"), "same")?.result, "new");
+  await transcript.read(recorded, "助手", "s1");
+  assert.deepEqual(cursors, [0, 0, 2]);
+  const previous = await view.task("t", "old", inspect).transcript.read(recorded, "助手", "s1");
+  assert.equal(latest.failure, undefined);
+  assert.equal(previous.failure, "第一次失败");
+  assert.equal(previous.status, "failed");
+  assert.equal(findTool(view.turnsOf("t"), "same")?.result, "new");
+  assert.equal(findTool(view.turnsOf("t", undefined, "old"), "same")?.result, "old");
+  assert.deepEqual(view.turnsOf("t", undefined, "deleted"), []);
+});
+
+test("嵌套 Task 使用自己的执行身份，等待启动时不读取未获准的任务", () => {
+  const tool = { id: "inner", tool: "Task", args: { name: "复核助手" }, status: "running" as const, updates: [] };
+  const nested = (started: boolean) => subagentRows("outer", [{
+    kind: "tool", id: tool.id, tool: { ...tool, result: started ? { taskRunId: "worker:inner" } : undefined }
+  }], true, "s1")[0];
+  const waiting = nested(false);
+  assert.ok(waiting?.kind === "task" && waiting.task.deferred);
+  const ready = nested(true);
+  assert.ok(ready?.kind === "task");
+  assert.equal(ready.task.taskRunId, "worker:inner");
+  assert.equal(ready.task.deferred, undefined);
+  assert.equal(ready.task.permission, undefined);
+});
+
+test("子代理落盘的内部调用按显式父 ID 归入脚本，无需依赖 ID 前缀", async t => {
+  const root = mkdtempSync(path.join(tmpdir(), "mygo-child-script-"));
+  const previous = process.env.BINY_AGENT_DIR;
+  process.env.BINY_AGENT_DIR = path.join(root, "state");
+  t.after(() => {
+    if (previous === undefined) delete process.env.BINY_AGENT_DIR;
+    else process.env.BINY_AGENT_DIR = previous;
+    rmSync(root, { recursive: true, force: true });
+  });
+  const authority = await RuntimeEventAuthority.open(root);
+  const tasks = await DurableTaskRunStore.open(root, authority);
+  tasks.create({ taskRunId: "child", sessionId: "s1", task: { prompt: "检查记录", communication: true } });
+  const attempt = tasks.createAttempt("child");
+  tasks.transition("child", "queued");
+  tasks.transition("child", "running", { attemptId: attempt.attemptId });
+  await ensureAgentDirs(root);
+  const recorder = new SessionRecorder(root, workerSessionId(attempt.attemptId), undefined, authority);
+  const communication = new TaskCommunication(tasks, "s1");
+  try {
+    const parent = { tool: "exec", toolCallId: "job" };
+    const child = { tool: "Read", toolCallId: "opaque-id" };
+    await recorder.recordAndFlush({ type: "user_message", content: "检查记录" });
+    await recorder.recordAndFlush({ type: "tool_call", ...parent, args: { code: "return await check()" } });
+    await recorder.recordAndFlush({ type: "tool_call", ...child, parentToolCallId: "job", args: { path: "demo.go" } });
+    await recorder.recordAndFlush({ type: "tool_result", ...child, result: "package demo" });
+    await recorder.recordAndFlush({ type: "tool_result", ...parent, result: { ok: true, childCalls: [] } });
+    const { view } = timeline([]);
+    const { transcript } = view.task("child", undefined, (id, options) => communication.inspect(id, options));
+    const data = await transcript.read(undefined, "复核", "s1");
+    assert.equal(data.rows.length, 1);
+    const row = data.rows[0];
+    assert.ok(row?.kind === "activity");
+    assert.deepEqual(row.activity.phases.flatMap(phase => phase.tools?.map(tool => tool.id) ?? []), ["job"]);
+    const detail = timelineItemDetail(transcript.turns, "job");
+    assert.match(JSON.stringify(detail), /package demo/u);
+  } finally {
+    await recorder.close();
+    communication.close();
+    tasks.close();
+    authority.close();
   }
 });

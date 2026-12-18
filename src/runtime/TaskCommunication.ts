@@ -21,6 +21,7 @@ export interface WorkerActivity {
   model?: { provider: string; id: string };
   tool?: string;
   toolCallId?: string;
+  parentToolCallId?: string;
   content?: string;
   status?: string;
   args?: unknown;
@@ -333,7 +334,7 @@ function workerActivity(event: RuntimeEvent): WorkerActivity[] {
     return provider && id && (operation === undefined || operation === "subagent" || operation === "agent")
       ? [{ ...base, kind: "model", model: { provider: provider.slice(0, 256), id: id.slice(0, 256) } }] : [];
   }
-  if (event.eventType === "session.tool_call" && tool) return [{ ...base, kind: "tool_call", tool, toolCallId, args: boundedValue(value.args), content: text(value.assistantContent) }];
+  if (event.eventType === "session.tool_call" && tool) return [{ ...base, kind: "tool_call", tool, toolCallId, parentToolCallId: text(value.parentToolCallId), args: boundedValue(value.args), content: text(value.assistantContent) }];
   if (event.eventType === "session.tool_result" && tool) return [{ ...base, kind: "tool_result", tool, toolCallId, result: boundedValue(value.result), status: text(value.executionStatus), operationId: text(value.operationId) }];
   if (event.eventType === "session.tool_execution" && tool) return [{ ...base, kind: "tool_execution", tool, toolCallId, status: text(value.state), content: text(value.evidence),
     change: parseFileChange(boundedValue(value.change)), operationId: text(value.operationId) }];

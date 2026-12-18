@@ -1,7 +1,8 @@
 package app
 
 import (
-	"strings"
+	"fmt"
+	"slices"
 	"time"
 
 	st "github.com/egoist/mygo/style"
@@ -23,6 +24,7 @@ type TaskView struct {
 	Title       string `json:"title"`
 	Name        string `json:"name"`
 	Running     bool   `json:"running"`
+	Status      string
 	StatusLabel string `json:"statusLabel"`
 	Model       *struct {
 		Provider string `json:"provider"`
@@ -36,217 +38,311 @@ type TaskView struct {
 	Messages  []TaskMessage `json:"messages"`
 }
 
-type taskDetail struct {
-	project, session string
-	taskRunID, name  string
-	attemptID        string
-	revision         string
-	view             TaskView
-	loading          bool
-	err              string
+// 每张卡独立选择执行记录。空的 selected 表示跟随当前执行，不锁定首次读取的 attemptId。
+type taskCard struct {
+	s                 *Store
+	row               *Row
+	parents           []string
+	open              *ui.Signal[bool]
+	selected, failure *ui.Signal[string]
+	view              *ui.Signal[*TaskView]
+	rows              *ui.Signal[[]*Row]
+	reload            *ui.Signal[int]
 }
 
-func (s *Store) openTask(taskRunID, name string) {
-	if taskRunID == "" || s.session.Peek() == "" || s.project.Peek() == "" {
-		return
+func (s *Store) taskCard(row *Row, parents []string) {
+	type identity struct {
+		id       string
+		deferred bool
 	}
-	detail := &taskDetail{project: s.project.Peek(), session: s.session.Peek(), taskRunID: taskRunID, name: name, loading: true}
-	s.taskDetail.Set(detail)
-	s.taskOpen.Set(true)
-	s.loadTask(detail)
-}
-
-func (s *Store) closeTask() {
-	s.taskSeq++
-	s.taskOpen.Set(false)
-	s.taskDetail.Set(nil)
-}
-
-func (s *Store) loadTask(detail *taskDetail) {
-	if detail == nil {
-		return
-	}
-	s.taskSeq++
-	seq := s.taskSeq
-	in := params{"projectId": detail.project, "sessionId": detail.session, "taskRunId": detail.taskRunID, "name": detail.name}
-	if detail.attemptID != "" {
-		in["attemptId"] = detail.attemptID
-	}
-	if detail.revision != "" {
-		in["revision"] = detail.revision
-	}
-	var result struct {
-		Revision string    `json:"revision"`
-		View     *TaskView `json:"view"`
-	}
-	s.client.Op("task.read", in, &result, func(err error) {
-		if seq != s.taskSeq {
+	ui.DynamicOn(func() identity {
+		d := row.data.Get()
+		return identity{d.TaskRunID, d.TaskDeferred}
+	}, func(key identity) {
+		if key.id != "" && slices.Contains(parents, key.id) {
+			hintText("已在上层显示此子代理的执行记录。")
 			return
 		}
-		next := *detail
-		next.loading = false
-		if err != nil {
-			next.err = err.Error()
-			s.taskDetail.Set(&next)
-			return
+		card := &taskCard{s: s, row: row, parents: append(slices.Clone(parents), key.id), open: ui.NewSignal(!row.taskCollapsed), selected: ui.NewSignal(""), failure: ui.NewSignal(""), view: ui.NewSignal(&TaskView{}), rows: ui.NewSignalFunc([]*Row(nil), nil), reload: ui.NewSignal(0)}
+		if key.id != "" && !key.deferred {
+			card.observe(key.id)
 		}
-		next.err = ""
-		if result.Revision != "" {
-			next.revision = result.Revision
-		}
-		if result.View != nil {
-			next.view = *result.View
-			if result.View.AttemptID != "" {
-				next.attemptID = result.View.AttemptID
-			}
-		}
-		s.taskDetail.Set(&next)
-		if next.view.Running && s.taskOpen.Peek() {
-			time.AfterFunc(800*time.Millisecond, func() {
-				s.client.Post(func() {
-					current := s.taskDetail.Peek()
-					if current == nil || !s.taskOpen.Peek() || current.taskRunID != next.taskRunID || current.session != next.session {
-						return
-					}
-					s.loadTask(current)
-				})
-			})
-		}
+		ui.Column().Role(ui.RoleGroup).Label("子代理执行记录").Style(st.Width(st.Fill), st.MinWidth(0), st.Margin(12, 0), st.BorderWidth(1), st.BorderColor(kit.Border), st.Radius(12), st.Overflow(st.Clip), st.Background(kit.Surface)).Children(func() {
+			card.header()
+			ui.Show(card.open.Get, card.body)
+		})
 	})
 }
 
-func (s *Store) switchTaskAttempt(detail *taskDetail, attemptID string) {
-	if detail == nil || attemptID == "" || attemptID == detail.attemptID {
-		return
+func (t *taskCard) observe(id string) {
+	c := ui.Current()
+	target := t.s.here()
+	type selection struct {
+		attempt string
+		retry   int
+		summary bool
 	}
-	next := *detail
-	next.attemptID = attemptID
-	next.revision = ""
-	next.loading = true
-	next.err = ""
-	// 切换尝试时清空旧执行正文，避免把上一次的记录显示在新尝试下。
-	next.view = TaskView{Title: detail.view.Title, Name: detail.view.Name, Attempts: detail.view.Attempts}
-	s.taskDetail.Set(&next)
-	s.loadTask(&next)
-}
-
-func (s *Store) retryTask(detail *taskDetail) {
-	if detail == nil || detail.loading {
-		return
-	}
-	next := *detail
-	next.loading = true
-	next.err = ""
-	s.taskDetail.Set(&next)
-	s.loadTask(&next)
-}
-
-func (s *Store) taskDetailView() {
-	kit.Dialog(s.taskOpen, 680, "子代理详情", nil, func() {
-		ui.DynamicOn(s.taskDetail.Get, func(d *taskDetail) {
-			if d == nil {
+	ui.DynamicOn(func() selection { return selection{t.selected.Get(), t.reload.Get(), !t.open.Get()} }, func(sel selection) {
+		if v := t.view.Peek(); sel.summary && v.StatusLabel != "" && !v.Running {
+			return
+		}
+		alive := true
+		var cancel func()
+		ui.OnCleanup(func() {
+			alive = false
+			if cancel != nil {
+				cancel()
+			}
+		})
+		var revision string
+		var load func()
+		load = func() {
+			if !alive || t.s.here() != target {
 				return
 			}
-			title := firstOf(d.view.Title, d.name, "子代理")
-			kit.Header(title, s.closeTask)
-			ui.Column().Style(st.Padding(14, 16, 16, 16), st.Gap(10), st.Width(st.Fill)).Children(func() {
-				ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
-					if d.view.Running {
-						kit.Ring(11, 1.5, kit.Accent, kit.Border, 800*time.Millisecond)
+			d := t.row.data.Peek()
+			in := params{"projectId": target.ProjectID, "sessionId": target.SessionID, "taskRunId": id, "name": firstOf(d.TaskName, d.Title, "子代理")}
+			if sel.summary {
+				in["summary"] = true
+			}
+			if sel.attempt != "" {
+				in["attemptId"] = sel.attempt
+			}
+			if revision != "" {
+				in["revision"] = revision
+			}
+			var result struct {
+				Revision string
+				View     *TaskView
+			}
+			t.s.client.Op("task.read", in, &result, func(err error) {
+				if !alive || t.s.here() != target {
+					return
+				}
+				if err != nil {
+					t.failure.Set(err.Error())
+					return
+				}
+				t.failure.Set("")
+				revision = result.Revision
+				if result.View != nil {
+					if sel.summary && result.View.AttemptID == t.view.Peek().AttemptID {
+						result.View.Messages = t.view.Peek().Messages
+						t.view.Set(result.View)
 					} else {
-						kit.Icon("circle-check", 14).Style(st.TextColor(kit.Green))
+						t.apply(result.View)
 					}
-					ui.Text(firstOf(d.view.StatusLabel, "读取中…")).Style(kit.Font(12), st.FontWeight(st.Medium))
-					if d.view.Model != nil && d.view.Model.ID != "" {
-						ui.Text(d.view.Model.Provider+" · "+d.view.Model.ID).Style(kit.Font(11), st.TextColor(kit.Tertiary), kit.Grow, st.SingleLine(true))
-					} else {
-						ui.Box().Style(kit.Grow)
+				}
+				if t.view.Peek().Running {
+					delay := time.Second
+					if sel.summary {
+						delay = 2500 * time.Millisecond
 					}
-					ui.Show(func() bool { return d.view.Name != "" }, func() {
-						ui.Text(d.view.Name).Style(kit.Font(11), st.TextColor(kit.Tertiary))
-					})
-				})
-				if len(d.view.Attempts) > 1 {
-					ui.Row().Style(st.Wrap(true), st.Gap(6)).Children(func() {
-						for _, attempt := range d.view.Attempts {
-							attempt := attempt
-							active := attempt.ID == d.view.AttemptID || attempt.ID == d.attemptID
-							ui.ButtonBase().Label(attempt.Label).FocusRing(false).OnClick(func() { s.switchTaskAttempt(d, attempt.ID) }).Style(
-								st.Height(22), st.Padding(0, 8), st.Radius(6), st.BorderWidth(1), st.BorderColor(kit.Border), kit.Font(11),
-								st.When(active, st.TextColor(kit.Accent), st.Background(kit.Hover)), st.TextColor(kit.Secondary), st.Hover(st.Background(kit.Hover)),
-								kit.FocusRing, kit.Colors(kit.Quick),
-							).Children(func() { ui.Text(attempt.Label).Style(st.NoWrap(true)) })
-						}
-					})
+					cancel = c.After(delay, load)
 				}
-				if d.view.Failure != "" {
-					ui.Text(d.view.Failure).Role(ui.RoleAlert).Selectable().Style(kit.Font(12), st.TextColor(kit.Red), st.LineHeight(1.5))
-				}
-				if d.err != "" {
-					ui.Row().Role(ui.RoleAlert).Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
-						ui.Text(d.err).Selectable().Style(kit.Font(12), st.TextColor(kit.Red), kit.Grow, st.LineHeight(1.5))
-						kit.Button("重新读取", func() { s.retryTask(d) }).Disabled(d.loading)
-					})
-				}
-				ui.Show(func() bool { return d.loading && len(d.view.Rows) == 0 && d.err == "" }, func() {
-					ui.Row().Style(st.Align(st.Center), st.Gap(8), st.TextColor(kit.Secondary), kit.Font(12)).Children(func() {
-						ui.Spinner().Style(st.Size(13))
-						ui.Text("正在读取子代理执行记录…")
-					})
-				})
-				if len(d.view.Rows) > 0 || d.view.Empty != "" {
-					ui.ScrollView().Style(st.Width(st.Fill), st.MaxHeight(520), st.Padding(0, 2), st.Gap(8)).Children(func() {
-						for _, row := range d.view.Rows {
-							s.taskRowView(row, activityScope{task: d.taskRunID, attempt: d.attemptID})
-						}
-						if d.view.Empty != "" && len(d.view.Rows) == 0 {
-							ui.Text(d.view.Empty).Style(kit.Font(12), st.TextColor(kit.Tertiary))
-						}
-					})
-				}
-				if len(d.view.Messages) > 0 {
-					ui.Column().Style(st.Width(st.Fill), st.Gap(6)).Children(func() {
-						ui.Text("代理间消息").Style(kit.Font(12), st.FontWeight(st.Medium), st.TextColor(kit.Secondary))
-						for _, message := range d.view.Messages {
-							message := message
-							ui.Column().Style(st.Width(st.Fill), st.Padding(8, 10), st.Radius(8), st.Background(kit.Soft), st.Gap(2)).Children(func() {
-								ui.Text(message.Label).Style(kit.Font(11), st.TextColor(kit.Tertiary))
-								ui.Text(message.Text).Selectable().Style(kit.Font(12), st.LineHeight(1.5))
-							})
-						}
-					})
-				}
+			})
+		}
+		load()
+	})
+}
+
+// 仅更新同一尝试中发生变化的行，保留内部工具展开状态、WebView 和阅读位置。
+func (t *taskCard) apply(view *TaskView) {
+	kept := map[string]*Row{}
+	if t.view.Peek().AttemptID == view.AttemptID {
+		for _, r := range t.rows.Peek() {
+			kept[r.Key] = r
+		}
+	}
+	rows := make([]*Row, 0, len(view.Rows))
+	for _, data := range view.Rows {
+		r := kept[data.Key]
+		if r == nil || r.Kind != data.Kind {
+			r = newRow(data)
+		} else {
+			r.update(data)
+		}
+		rows = append(rows, r)
+	}
+	t.rows.Set(rows)
+	t.view.Set(view)
+}
+
+func (t *taskCard) choose(id string) {
+	if id == t.selected.Peek() {
+		return
+	}
+	current := t.view.Peek()
+	t.failure.Set("")
+	t.apply(&TaskView{Title: current.Title, Name: current.Name, Attempts: current.Attempts})
+	t.selected.Set(id)
+}
+
+func taskAccent(color string) st.Color {
+	switch color {
+	case "teal":
+		return kit.AgentTeal
+	case "green":
+		return kit.AgentGreen
+	case "purple":
+		return kit.AgentPurple
+	case "amber":
+		return kit.AgentAmber
+	case "rose":
+		return kit.AgentRose
+	}
+	return kit.Accent
+}
+
+func (t *taskCard) header() {
+	data := t.row.data.Get
+	title := func() string { return firstOf(t.view.Get().Title, data().Title, "子代理") }
+	name := func() string { return firstOf(t.view.Get().Name, data().TaskName) }
+	status := func() string { return firstOf(t.view.Get().StatusLabel, data().TaskLabel, "正在读取…") }
+	color := taskAccent(t.row.data.Peek().TaskColor)
+	ui.ButtonBase().Label(func() string { return title() + " · " + status() }).Expanded(t.open.Get).OnClick(func() {
+		t.row.taskCollapsed = t.open.Peek()
+		t.open.Set(!t.row.taskCollapsed)
+	}).Style(st.Width(st.Fill), st.Direction(st.Horizontal), st.Align(st.Center), st.Gap(8), st.MinHeight(46), st.Padding(10, 14), st.Background(kit.Soft), st.Hover(st.Background(kit.Hover)), st.When(t.open.Get, st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.BorderSubtle)), kit.FocusRing).Children(func() {
+		ui.Box().Style(st.Size(24), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center)).Children(func() { kit.Icon("person", 16).Style(st.TextColor(color)) })
+		ui.Text(title).Tooltip(title).Style(kit.Font(13), st.FontWeight(st.Medium), st.SingleLine(true), st.MinWidth(0), st.MaxWidth(st.Percent(55)))
+		activityChevron(t.open.Get)
+		ui.Show(func() bool { return name() != "" && name() != title() }, func() {
+			ui.Text(name).Tooltip(name).Style(kit.Font(11), st.TextColor(kit.Secondary), st.MinWidth(0), st.SingleLine(true))
+		})
+		ui.Show(func() bool {
+			if v := t.view.Get(); v.StatusLabel != "" {
+				return v.Running
+			}
+			switch data().TaskStatus {
+			case "created", "queued", "running", "verifying", "needs_approval", "blocked", "delegated", "waiting":
+				return true
+			}
+			return false
+		}, func() { ui.Box().Style(st.Size(5), st.Radius(3), st.Background(color)) })
+		ui.Text(status).Role(ui.RoleStatus).Style(kit.Font(11), st.TextColor(kit.Secondary), st.NoShrink(true))
+		ui.Box().Style(kit.Grow)
+		ui.Text(func() string {
+			v := t.view.Get()
+			if v.Model != nil && v.Model.ID != "" {
+				return v.Model.ID
+			}
+			if v.Running {
+				return "等待模型信息"
+			}
+			if v.StatusLabel == "" && t.failure.Get() == "" && data().TaskRunID != "" {
+				return "正在读取模型…"
+			}
+			return "模型未记录"
+		}).Tooltip(func() string {
+			if m := t.view.Get().Model; m != nil {
+				return m.Provider + " / " + m.ID
+			}
+			return ""
+		}).Style(st.SingleLine(true), st.MinWidth(0), kit.Font(11), st.TextColor(kit.Tertiary))
+	})
+}
+
+func (t *taskCard) body() {
+	c := ui.Current()
+	ui.Show(func() bool { return len(t.view.Get().Attempts) > 1 }, func() {
+		kit.Select("选择子代理执行记录", func() []kit.SelectOption {
+			options := []kit.SelectOption{{Value: "", Label: "当前执行"}}
+			for _, a := range t.view.Get().Attempts {
+				options = append(options, kit.SelectOption{Value: a.ID, Label: a.Label})
+			}
+			return options
+		}, t.selected.Get, t.choose).Style(st.Margin(8, 14, 0, 14), st.Width(178), st.MaxWidth(st.Percent(90)), st.Height(28), kit.Font(12))
+	})
+	ui.Show(func() bool { return t.failure.Get() != "" }, func() {
+		ui.Row().Role(ui.RoleAlert).Style(st.Align(st.Center), st.Padding(8, 14), st.Gap(8)).Children(func() {
+			ui.Text(t.failure.Get).Selectable().Style(kit.Grow, kit.Font(12), st.TextColor(kit.Red))
+			kit.Button("重新读取", func() { t.failure.Set(""); t.reload.Set(t.reload.Peek() + 1) })
+		})
+	})
+	reason := func() string {
+		if v := t.view.Get(); v.StatusLabel != "" {
+			return v.Failure
+		}
+		if t.selected.Get() != "" {
+			return ""
+		}
+		return t.row.data.Get().TaskFailure
+	}
+	ui.Show(func() bool { return reason() != "" }, func() {
+		ui.Text(reason).Selectable().Role(ui.RoleAlert).Style(kit.Font(12), st.LineHeight(1.5), st.Margin(10, 14, 0, 14), st.Padding(8, 10), st.Radius(8), st.Background(kit.Soft), st.TextColor(kit.Secondary))
+	})
+	type selection struct{ selected, actual string }
+	ui.DynamicOn(func() selection { return selection{t.selected.Get(), t.view.Get().AttemptID} }, func(key selection) {
+		scroll := ui.NewScrollState()
+		scope := activityScope{task: t.row.data.Peek().TaskRunID, attempt: key.selected, turn: key.actual}
+		ui.Column().Style(st.Width(st.Fill)).Children(func() {
+			ui.ScrollView().TrackScroll(scroll).FollowEnd().Role(ui.RoleGroup).Label("子代理执行正文").Style(st.Width(st.Fill), st.MinHeight(48), st.MaxHeight(func() float32 { return min(640, c.Size().Get().Height*0.6) }), st.Padding(14, 16)).Children(func() {
+				ui.Column().Style(st.Gap(8), st.Width(st.Fill)).Children(func() { ui.For(t.rows.Get, func(r *Row) *Row { return r }, func(r *Row) { t.renderRow(r, scope) }) })
+				ui.Show(func() bool { return len(t.rows.Get()) == 0 }, t.empty)
+				t.messages()
+			})
+			ui.Show(func() bool { return scroll.MaxY()-scroll.Y() >= 48 }, func() {
+				kit.Button("回到最新", func() { scroll.ScrollTo(0, scroll.MaxY()) }).Style(st.Position(st.Absolute), st.Right(16), st.Bottom(12), st.Radius(16))
 			})
 		})
 	})
 }
 
-func (s *Store) taskRowView(row RowData, scope activityScope) {
-	switch row.Kind {
-	case "assistant":
-		if strings.TrimSpace(row.Text) == "" {
+func (t *taskCard) markdown(text string) {
+	t.s.withMath(t.s.markdownOptions(kit.FontSize.Peek()), func(o *markdown.Options) { markdown.View(text, o) })
+}
+
+func (t *taskCard) empty() {
+	ui.Dynamic(func() {
+		d := t.row.data.Get()
+		if t.selected.Get() == "" && d.TaskRecorded != "" && t.view.Get().StatusLabel == "" {
+			t.markdown(d.TaskRecorded)
 			return
 		}
-		ui.Column().Style(st.Width(st.Fill), st.Padding(2, 0)).Children(func() {
-			s.withMath(s.markdownOptions(kit.FontSize.Peek()), func(o *markdown.Options) { markdown.View(row.Text, o) })
-		})
-	case "activity":
-		v := timelineView{s: s, scope: scope, md: s.markdownOptions(kit.FontSize.Peek())}
-		v.activity(newRow(row))
-	case "task":
-		if row.Title != "" || row.Text != "" {
-			ui.Column().Style(st.Width(st.Fill), st.Padding(6, 8), st.Radius(8), st.Background(kit.Soft), st.Gap(2)).Children(func() {
-				if row.Title != "" {
-					ui.Text(row.Title).Style(kit.Font(12), st.FontWeight(st.Medium))
-				}
-				if row.Text != "" {
-					ui.Text(row.Text).Style(kit.Font(11), st.TextColor(kit.Secondary))
-				}
+		switch {
+		case t.failure.Get() != "":
+			hintText("暂时无法读取执行记录。")
+		case d.TaskRunID == "":
+			hintText("此历史记录没有可关联的执行身份。")
+		case d.TaskDeferred:
+			hintText("等待子代理启动…")
+		case t.view.Get().Empty != "":
+			hintText(t.view.Get().Empty)
+		default:
+			hintText("正在读取子代理记录…")
+		}
+	})
+}
+
+func (t *taskCard) messages() {
+	open := ui.NewSignal(false)
+	ui.Show(func() bool { return len(t.view.Get().Messages) > 0 }, func() {
+		label := func() string { return fmt.Sprintf("父子代理消息 · %d", len(t.view.Get().Messages)) }
+		ui.Column().Style(st.MarginTop(16), st.PaddingTop(12), st.BorderWidth(1, 0, 0, 0), st.BorderColor(kit.BorderSubtle)).Children(func() {
+			ui.ButtonBase().Label(label).Expanded(open.Get).Style(st.Direction(st.Horizontal), st.Align(st.Center), st.Justify(st.Start), st.Gap(5), kit.Font(12), st.LineHeight(1.4), st.TextColor(kit.Secondary)).OnClick(func() { open.Set(!open.Peek()) }).Children(func() { activityChevron(open.Get); ui.Text(label) })
+			ui.Show(open.Get, func() {
+				ui.For(func() []TaskMessage { return t.view.Get().Messages }, func(m TaskMessage) TaskMessage { return m }, func(m TaskMessage) {
+					ui.Column().Style(st.Padding(8, 0, 8, 18), st.Gap(4)).Children(func() {
+						ui.Text(m.Label).Style(kit.Font(10), st.LineHeight(1.4), st.TextColor(kit.Secondary))
+						t.markdown(m.Text)
+					})
+				})
 			})
-		}
+		})
+	})
+}
+
+func (t *taskCard) renderRow(row *Row, scope activityScope) {
+	switch row.Kind {
+	case "assistant":
+		ui.Column().Style(st.Width(st.Fill), st.Margin(8, 0), st.Padding(4, 0)).Children(func() { ui.Dynamic(func() { t.markdown(row.text.Get()) }) })
+	case "activity":
+		v := timelineView{s: t.s, scope: scope, md: t.s.markdownOptions(kit.FontSize.Peek())}
+		v.activity(row)
+	case "task":
+		t.s.taskCard(row, t.parents)
 	default:
-		if strings.TrimSpace(row.Text) != "" {
-			ui.Text(row.Text).Selectable().Style(kit.Font(12), st.LineHeight(1.5), st.TextColor(kit.Secondary))
-		}
+		ui.Text(row.text.Get).Selectable().Style(kit.Font(12), st.TextColor(kit.Secondary))
 	}
 }

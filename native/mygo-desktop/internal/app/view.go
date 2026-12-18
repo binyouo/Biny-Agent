@@ -58,7 +58,6 @@ func (s *Store) View() {
 	s.dialogViews()
 	s.slashDialog()
 	s.settings.View()
-	s.taskDetailView()
 	s.goalDialogView()
 	s.search.view()
 	s.notices.View()

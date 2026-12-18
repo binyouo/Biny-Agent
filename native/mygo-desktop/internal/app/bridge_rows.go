@@ -47,8 +47,9 @@ func (r *RowData) UnmarshalJSON(body []byte) error {
 			CanContinue bool
 		}
 		Task *struct {
-			ID, TaskRunID, Title, Status, StatusLabel, Name string
-			Permission                                      *Permission
+			ID, TaskRunID, Title, Status, StatusLabel, Name, Color, Recorded, Failure string
+			Deferred                                                                  bool
+			Permission                                                                *Permission
 		}
 		Compaction *struct {
 			Summary     string
@@ -130,6 +131,7 @@ func (r *RowData) UnmarshalJSON(body []byte) error {
 	if t := wire.Task; t != nil {
 		r.Title, r.Text, r.Permission = t.Title, strings.TrimSpace(t.Name+" "+t.StatusLabel), t.Permission
 		r.TaskID, r.TaskRunID, r.TaskName, r.TaskStatus = t.ID, t.TaskRunID, t.Name, t.Status
+		r.TaskLabel, r.TaskColor, r.TaskRecorded, r.TaskFailure, r.TaskDeferred = t.StatusLabel, t.Color, t.Recorded, t.Failure, t.Deferred
 	}
 	if c := wire.Compaction; c != nil {
 		r.Title, r.Text = "上下文已压缩", c.Summary

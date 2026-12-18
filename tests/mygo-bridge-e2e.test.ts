@@ -259,7 +259,11 @@ test("超过 64 KiB 的正文完整到达；被截断的命令输出有标记", 
   const sessionId = await start("[[bash cat big.txt]]");
   await idle(sessionId);
   const [item] = calls(sessionId);
-  const detail: any = await client.call("item.detail", { projectId, sessionId, itemId: item.id });
+  const turn = row(sessionId, "activity").turn;
+  assert.ok(turn);
+  const request = { projectId, sessionId, itemId: item.id, turn };
+  await assert.rejects(client.call("item.detail", { ...request, turn: "missing-turn" }));
+  const detail: any = await client.call("item.detail", request);
   // 界面只拿到输出末尾并标明截断，不能把它当成全文。
   const command = detail.blocks.find((block: any) => block.kind === "command");
   assert.equal(command.truncated, true);
@@ -454,6 +458,10 @@ test("子代理卡片按修订读取，没有变化时不重发", { timeout: 90_
   assert.deepEqual([task.title, task.name], ["检查文档结构", "文档助手"]);
   await idle(sessionId);
   const query = { projectId, sessionId, taskRunId: row(sessionId, "task").task.taskRunId, name: "文档助手" };
+  const header = await client.call("task.read", { ...query, summary: true }) as any;
+  assert.equal(header.view.statusLabel, "已完成");
+  assert.deepEqual(header.view.rows, []);
+  assert.deepEqual(header.view.messages, []);
   const read = await client.call("task.read", query) as any;
   assert.equal(read.view.statusLabel, "已完成");
   assert.ok(read.view.rows.some((item: any) => item.kind === "assistant" && item.text));

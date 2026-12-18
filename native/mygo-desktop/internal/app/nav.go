@@ -90,7 +90,6 @@ func (s *Store) arrive(going *navigation) {
 		s.useWorkspace(*going.workspace)
 	}
 	s.resetTimeline()
-	s.closeTask()
 	s.session.Set(going.target.SessionID)
 	s.heroStart.Set(false)
 	s.draftProject.Set("")
@@ -168,7 +167,6 @@ func (s *Store) showDraft() {
 	}
 	s.resetTimeline()
 	s.clearPlan()
-	s.closeTask()
 	s.session.Set("")
 	s.draftProject.Set("")
 	s.loading.Set(false)

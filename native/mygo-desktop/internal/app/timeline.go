@@ -94,6 +94,9 @@ var rowFrame = st.Of(st.Width(st.Fill), st.MaxWidth(contentWidth+32), st.Padding
 
 func (v *timelineView) row(row *Row) {
 	frame := rowFrame
+	if row.Kind == "task" {
+		frame = st.Of(rowFrame, st.Padding(3, 16))
+	}
 	if row.Kind == "assistant" {
 		frame = st.Of(rowFrame, st.PaddingTop(9))
 	}
@@ -153,15 +156,7 @@ func (v *timelineView) row(row *Row) {
 		case "permission":
 			v.permission(row)
 		case "task":
-			v.notice(row)
-			ui.Show(func() bool { return row.data.Get().TaskRunID != "" }, func() {
-				ui.Row().Style(st.PaddingLeft(12), st.PaddingBottom(4)).Children(func() {
-					kit.Button("查看子代理", func() {
-						data := row.data.Peek()
-						v.s.openTask(data.TaskRunID, firstOf(data.TaskName, data.Title))
-					})
-				})
-			})
+			v.s.taskCard(row, nil)
 			v.permission(row)
 		case "question":
 			v.permission(row)

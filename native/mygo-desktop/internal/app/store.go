@@ -30,12 +30,13 @@ type Platform struct {
 
 // Row 是时间线的一行。整行变化写 data，正文增量只写 text，互不牵连。
 type Row struct {
-	selection *ui.Signal[activitySelection]
-	Key       string
-	Kind      string
-	data      *ui.Signal[RowData]
-	text      *ui.Signal[string]
-	done      *ui.Signal[bool]
+	selection     *ui.Signal[activitySelection]
+	taskCollapsed bool
+	Key           string
+	Kind          string
+	data          *ui.Signal[RowData]
+	text          *ui.Signal[string]
+	done          *ui.Signal[bool]
 }
 
 func newRow(data RowData) *Row {
@@ -149,9 +150,6 @@ type Store struct {
 	goalText                  *ui.Signal[string]
 	goalSaving                *ui.Signal[bool]
 	goalErr                   *ui.Signal[string]
-	taskOpen                  *ui.Signal[bool]
-	taskDetail                *ui.Signal[*taskDetail]
-	taskSeq                   int
 }
 
 type detail struct {
@@ -177,7 +175,7 @@ func NewStore(backend desk.Backend, prefs *desk.Prefs, platform Platform, post f
 		stopping: ui.NewSignal(""), composers: map[string]*Composer{}, theme: ui.NewSignal("system"),
 
 		renderMarkdown: ui.NewSignal(true), streaming: ui.NewSignal(true), pointer: ui.NewSignal(kit.PointerAt{}), dialogs: newDialogs(),
-		plan: ui.NewSignal[*PlanProjection](nil), planBusy: ui.NewSignal(false), taskOpen: ui.NewSignal(false), taskDetail: ui.NewSignal[*taskDetail](nil),
+		plan: ui.NewSignal[*PlanProjection](nil), planBusy: ui.NewSignal(false),
 		goalOpen: ui.NewSignal(false), goalEdit: ui.NewSignal[*goalEdit](nil), goalText: ui.NewSignal(""), goalSaving: ui.NewSignal(false), goalErr: ui.NewSignal(""),
 	}
 	s.shell = desk.Shell{Client: s.client, Prefs: prefs, Tell: s.tell, Fail: s.fail, OpenURL: platform.OpenURL, RevealPath: platform.RevealPath, ChooseFiles: platform.ChooseFiles}
@@ -536,7 +534,6 @@ func (s *Store) adoptSession(projectID, sessionID string) {
 	}
 	s.nav++
 	s.finish(s.nav)
-	s.closeTask()
 	s.session.Set(sessionID)
 	s.heroStart.Set(false)
 	s.draftProject.Set("")
