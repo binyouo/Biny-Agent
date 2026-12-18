@@ -15,7 +15,7 @@ func TestBrowserScreenshotOwnsTemporaryFiles(t *testing.T) {
 			t.Fatal(err)
 		}
 		r := chatting(t, func(s *SessionState) { s.ExternalAgent = blocked })
-		r.backend.results["attachment.add"] = Attachment{Name: "capture.png", Path: ".biny/capture.png", MimeType: "image/png"}
+		r.backend.set("attachment.add", Attachment{Name: "capture.png", Path: ".biny/capture.png", MimeType: "image/png"})
 		r.store.panels.AttachImage([]byte("fixture"))
 		r.settle()
 		calls := r.backend.named("attachment.add")

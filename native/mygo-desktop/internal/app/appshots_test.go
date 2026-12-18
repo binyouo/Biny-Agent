@@ -9,7 +9,7 @@ func TestAppshotDeliveryKeepsOriginalDraft(t *testing.T) {
 	r.ready(sessionOne, sessionTwo)
 	r.open("s1", 1, demoRows()...)
 	first := r.store.currentComposer()
-	r.backend.results["appshotsAttach"] = Attachment{Name: "Fixture.jpg", Path: "mock.jpg", MimeType: "image/jpeg"}
+	r.backend.set("appshotsAttach", Attachment{Name: "Fixture.jpg", Path: "mock.jpg", MimeType: "image/jpeg"})
 	emit := func(kind, id, target string) {
 		r.event(params{"type": "desktop", "method": "appshotsEvent", "payload": params{"id": id, "type": kind, "target": target}})
 		r.settle()

@@ -58,7 +58,7 @@ func (f chatFixture) mount(t *testing.T) *rig {
 	r := newRig(t, f.Width, f.Height)
 	r.store.platform.Speak = func(string, func()) func() { return func() {} }
 	w := desk.Workspace{Project: f.Project, Sessions: []desk.Session{f.Session}, PermissionMode: "ask", PickerModels: []desk.Model{f.Model}, SelectedModel: &desk.ModelSelection{Alias: f.Model.Alias, Provider: f.Model.Provider, Label: f.Model.DisplayName, Thinking: "high"}}
-	r.backend.results["bootstrap"] = Bootstrap{Bootstrap: desk.Bootstrap{Appearance: desk.Appearance{Theme: f.Theme, Font: desk.FontPreference{Size: f.Font, Family: f.Family}}, Projects: []desk.Project{f.Project}, SidebarSessions: w.Sessions, ActiveProjectID: f.Project.ID, SelectedSessionID: f.Session.ID, Workspace: &w, SidebarWidth: f.SidebarWidth, FilePanelWidth: f.FilePanelWidth}}
+	r.backend.set("bootstrap", Bootstrap{Bootstrap: desk.Bootstrap{Appearance: desk.Appearance{Theme: f.Theme, Font: desk.FontPreference{Size: f.Font, Family: f.Family}}, Projects: []desk.Project{f.Project}, SidebarSessions: w.Sessions, ActiveProjectID: f.Project.ID, SelectedSessionID: f.Session.ID, Workspace: &w, SidebarWidth: f.SidebarWidth, FilePanelWidth: f.FilePanelWidth}})
 	if f.Name == "math" {
 		r.backend.holdOp("render.diagram")
 	}
@@ -371,7 +371,7 @@ func TestQueueIMEAndFailedUpdate(t *testing.T) {
 		s.Busy, s.RunID = true, "run"
 		s.Queued = []QueuedMessage{{MessageID: "q", Text: "queued"}}
 	})
-	r.backend.results["mutateQueuedMessage"] = errors.New("offline")
+	r.backend.set("mutateQueuedMessage", errors.New("offline"))
 	r.click("queued")
 	r.Compose("ni", 2)
 	r.Key(0, ui.KeyEnter)

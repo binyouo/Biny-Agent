@@ -67,7 +67,7 @@ func TestChatDiagramGeometry(t *testing.T) {
 			r.ready(sessionOne)
 			kit.FontSize.Set(size)
 			r.SetDark(dark)
-			r.backend.results["render.diagram"]=params{"image":mediaTestImage}
+			r.backend.set("render.diagram", params{"image": mediaTestImage})
 			r.open("s1",1,RowData{Key:"a",Kind:"assistant",Turn:"t",Done:true,Text:diagramMarkdown})
 			r.state("s1",func(*SessionState){})
 			r.Advance(time.Second)
