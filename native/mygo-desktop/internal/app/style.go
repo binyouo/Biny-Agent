@@ -8,7 +8,7 @@ import (
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 )
 
-const contentWidth = 880
+const contentWidth = 1200
 
 func clamp(v, lo, hi float32) float32 { return min(max(v, lo), hi) }
 
