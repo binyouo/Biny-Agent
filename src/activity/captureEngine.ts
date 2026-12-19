@@ -5,7 +5,7 @@ export interface ActivityCaptureDependencies {
   now?(): number;
   native(maxWidth: number, quality: number): Promise<Buffer>;
   appshot?(maxWidth: number, quality: number): Promise<Buffer>;
-  desktop(maxWidth: number): Promise<Buffer>;
+  desktop?(maxWidth: number): Promise<Buffer>;
   frame(bytes: Buffer, quality: number): Promise<ActivityFrame>;
 }
 export class ActivityCaptureEngine {
@@ -48,9 +48,14 @@ export class ActivityCaptureEngine {
     }
     if (!this.nativeFailed) {
       try { bytes = await this.deps.native(width, quality); }
-      catch (error) { if (error instanceof CaptureBusyError) throw error; this.nativeFailed = true; }
+      catch (error) {
+        // 隔离模式只使用原生采集，临时失败后仍需按退避策略重试。
+        if (error instanceof CaptureBusyError || !this.deps.desktop) throw error;
+        this.nativeFailed = true;
+      }
     }
-    bytes ??= await this.deps.desktop(width);
+    if (!bytes && this.deps.desktop) bytes = await this.deps.desktop(width);
+    if (!bytes) throw new Error("截图图像为空");
     const frame = await this.deps.frame(bytes, quality);
     this.failures = 0; this.nextAllowedAt = 0;
     return frame;

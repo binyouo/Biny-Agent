@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -9,6 +10,11 @@ import (
 func TestComputerHistoryPage(t *testing.T) {
 	r := newRig(t, 1440, 920)
 	runtime := activityRuntime{State: "running", CollectorAvailable: true, Sessions: 3, StorageBytes: 1234567, CurrentApplication: "Xcode", CurrentSessionID: "s1"}
+	runtime.RecentSessions = []activitySessionSummary{{
+		StartedAt: "2026-12-17T08:00:00Z", EndedAt: "2026-12-17T08:06:00Z", SnapshotCount: 22, EventCount: 26,
+		AnalysisTitle: "核对交付日期", AnalysisDescription: "对照日历和项目周报核对日期。",
+	}}
+	fields(r.snapshot, "activity")["browserPollIntervalMs"] = 18000.0
 	r.backend.set("activitySnapshot", func([]any) any { return runtime })
 	r.backend.set("activityPermissions", activityPermissions{Platform: "darwin", ScreenRecording: "denied", Accessibility: false, OpenSettingsCapable: true})
 	r.backend.set("activityApplications", []activityApplication{{BundleID: "com.apple.keychainaccess", Name: "Keychain Access", Path: "/System/Applications/Utilities/Keychain Access.app"}, {BundleID: "com.example.secret", Name: "Secret App", Path: "/Applications/Secret.app"}})
@@ -26,6 +32,7 @@ func TestComputerHistoryPage(t *testing.T) {
 	})
 	r.backend.set("activityClear", func([]any) any {
 		runtime.Sessions = 0
+		runtime.RecentSessions = nil
 		runtime.StorageBytes = 0
 		return runtime
 	})
@@ -37,7 +44,27 @@ func TestComputerHistoryPage(t *testing.T) {
 	r.open("Computer History")
 	r.want("已暂停", "会话数", "3", "Xcode", "需授权")
 	r.click("启用 Computer History")
-	r.want("正在记录")
+	r.want("仅记录活动事件", "未授权屏幕录制", "已用 1.2 MB / 10.0 GB")
+	r.wantNo("采集组件未接入")
+	r.wantNo("仍需原版 Electron")
+	r.want("最近会话", "核对交付日期", "6 分钟 · 22 张快照 · 26 个事件", "对照日历和项目周报核对日期。")
+	for _, label := range []string{"采集参数", "截屏防抖", "心跳间隔", "空闲超时", "输入暂停", "画面轮询", "浏览器轮询", "JPEG 质量", "直方图变化阈值", "像素差异阈值", "像素容差", "OCR 语言", "每 N 张快照"} {
+		r.wantNo(label)
+	}
+	if r.bounds("最近会话").Y >= r.bounds("macOS 权限").Y {
+		t.Error("最近会话应紧随概览")
+	}
+	r.shot("history-overview")
+	runtime.RecentSessions[0].AnalysisDescription = "交付日期已确认。"
+	r.click("刷新最近会话")
+	r.want("交付日期已确认。")
+	snapshots := len(r.backend.named("activitySnapshot"))
+	r.c.Client.Emit("activityEvent", json.RawMessage(`{"state":"running","collectorAvailable":true,"sessions":4,"screenLocked":true}`))
+	r.settle()
+	r.want("运行中 · 已锁屏", "4")
+	if len(r.backend.named("activitySnapshot")) != snapshots {
+		t.Fatal("收到完整推送后不应再次读取历史")
+	}
 	if args := r.last("activityUpdateSettings"); !same(fields(args[0]), doc{"enabled": true}) {
 		t.Fatal(args)
 	}
@@ -46,6 +73,17 @@ func TestComputerHistoryPage(t *testing.T) {
 		t.Fatal(args)
 	}
 	if args := r.last("openSystemSettings"); len(args) != 1 || args[0] != "screen-recording" {
+		t.Fatal(args)
+	}
+	r.backend.set("activityPermissions", activityPermissions{Platform: "darwin", ScreenRecording: "granted", OpenSettingsCapable: true})
+	r.click("刷新权限状态")
+	r.want("已授权")
+	r.wantNo("未授权屏幕录制")
+	r.c.Client.Emit("activityEvent", json.RawMessage(`{"state":"running","collectorAvailable":true,"sessions":4,"screenRecordingGranted":true}`))
+	r.settle()
+	r.want("正在记录")
+	r.click("申请并打开设置")
+	if args := r.last("activityRequestPermission"); len(args) != 1 || args[0] != "accessibility" {
 		t.Fatal(args)
 	}
 	r.click("添加应用")
@@ -60,15 +98,11 @@ func TestComputerHistoryPage(t *testing.T) {
 	if args := r.last("activityUpdateSettings"); num(args[0], "maxStorageMb") != 20480 {
 		t.Fatal(args)
 	}
-	r.enter("画面轮询（毫秒）", "0")
-	r.press(ui.KeyEnter)
-	if args := r.last("activityUpdateSettings"); num(args[0], "visualPollMs") != 0 {
-		t.Fatal(args)
-	}
-	r.enter("OCR 语言", "en-US, zh-Hans")
-	r.press(ui.KeyEnter)
-	if args := r.last("activityUpdateSettings"); len(list(args[0], "ocrLanguages")) != 2 {
-		t.Fatal(args)
+	for _, interval := range []float64{0, 18000} {
+		r.click("定期读取浏览器网址")
+		if patch := fields(r.last("activityUpdateSettings")[0]); !same(patch, doc{"browserPollIntervalMs": interval}) {
+			t.Fatalf("网址开关应只修改轮询间隔并恢复原值：%v", patch)
+		}
 	}
 	r.click("生成今日报告")
 	r.want("今日报告", "完成 Computer History 设置页")
@@ -81,5 +115,36 @@ func TestComputerHistoryPage(t *testing.T) {
 	r.want("0")
 	r.wantNo("编辑 MyGo 设置页")
 	r.wantNo("完成 Computer History 设置页")
+	r.wantNo("核对交付日期")
 	r.shot("computer-history")
+}
+
+func TestComputerHistoryNarrow(t *testing.T) {
+	r := newRig(t, 680, 680)
+	r.backend.set("activitySnapshot", activityRuntime{State: "paused", CollectorAvailable: true, Sessions: 2235, StorageBytes: 991009178, CurrentApplication: "A very long application name that must not move the other columns"})
+	r.backend.set("activityPermissions", activityPermissions{Platform: "darwin", ScreenRecording: "granted", OpenSettingsCapable: true})
+	r.open("Computer History")
+	r.want("已暂停", "已授权", "需授权")
+	first, second := r.bounds("会话数"), r.bounds("截图存储")
+	third, fourth := r.bounds("当前会话"), r.bounds("前台应用")
+	if first.Y != second.Y || third.Y != fourth.Y || first.X != third.X || second.X != fourth.X || third.Y <= first.Y {
+		t.Fatalf("窄窗口的两行统计未对齐 %v %v %v %v", first, second, third, fourth)
+	}
+	r.shot("history-narrow")
+}
+
+func TestComputerHistoryBrowserReadingOff(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	activity := fields(r.snapshot, "activity")
+	activity["enabled"], activity["browserPollIntervalMs"] = true, 0.0
+	r.backend.set("activityUpdateSettings", doc{"activity": put(activity, 12_000.0, "browserPollIntervalMs"), "configRevision": "v2"})
+	r.open("Computer History")
+	r.want("定期读取浏览器网址")
+	if len(r.backend.named("activityUpdateSettings")) != 0 {
+		t.Fatal("打开页面不应恢复网址读取")
+	}
+	r.click("定期读取浏览器网址")
+	if patch := fields(r.last("activityUpdateSettings")[0]); !same(patch, doc{"browserPollIntervalMs": 12_000.0}) {
+		t.Fatalf("手动开启时应使用默认间隔：%v", patch)
+	}
 }

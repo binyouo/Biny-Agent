@@ -55,6 +55,13 @@ test("共享模式互斥、浏览器环境持久化和 MCP 服务管理", {
     const script = /src="(\.\/assets\/remote-[^"]+\.js)"/u.exec(remote)?.[1];
     assert.ok(script);
     assert.ok(readFileSync(path.join(runtime!, "shared/out/renderer", script)).length > 0);
+    const history = await active.desktop("activitySnapshot");
+    assert.equal(history.state, "paused");
+    assert.equal(history.collectorAvailable, true);
+    const permissions = await active.desktop("activityPermissions");
+    assert.ok(["granted", "denied"].includes(permissions.screenRecording));
+    assert.equal(typeof permissions.accessibility, "boolean");
+    assert.equal((await active.desktop("activitySnapshot")).state, "paused");
     assert.equal((await active.desktop("computerStatus")).preview, defaultConfig.computer.previewEnabled);
     assert.deepEqual((await active.desktop("appshotsState")).settings, defaultConfig.appshots);
     await assert.rejects(active.desktop("computerControl", "invalid"));

@@ -240,8 +240,8 @@ async function testPermissionRequestStartsStandaloneSidecar(): Promise<void> {
   const marker = path.join(root, "permission-requested");
   const inputMonitorPath = path.join(root, "fake-sidecar");
   await writeFile(inputMonitorPath, `#!/bin/sh
-if [ "$1" = "--request-permission" ] && [ "$2" = "screen-recording" ]; then
-  touch "${marker}"
+if [ "$1" = "--request-permission" ]; then
+  touch "${marker}-$2"
   exit 0
 fi
 exit 64
@@ -255,7 +255,9 @@ exit 64
   const service = new ActivityRecorderService({ agentDir: root, configStore, inputMonitorPath });
   try {
     await service.requestPermission("screen-recording");
-    await stat(marker);
+    await stat(`${marker}-screen-recording`);
+    await service.requestPermission("accessibility");
+    await stat(`${marker}-accessibility`);
   } finally {
     await service.stop();
     await rm(root, { recursive: true, force: true });

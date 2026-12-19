@@ -199,7 +199,7 @@
 | `threadBriefChanged` | `desktop:thread-brief:changed` | 未检出 | — |
 | `dailyMemoryNote` | `desktop:memory:daily-note` | 未检出 | — |
 | `activityClear` | `desktop:activity:clear` | 同名引用 | settings/page_activity.go |
-| `activityEvent` | `desktop:activity:event` | 同名引用 | settings/center.go |
+| `activityEvent` | `desktop:activity:event` | 同名引用 | settings/page_activity.go |
 | `searchMemory` | `desktop:memory:search` | 同名引用 | settings/page_memory.go |
 | `addMemoryEntry` | `desktop:memory:add` | 同名引用 | settings/page_memory.go |
 | `updateMemoryEntry` | `desktop:memory:update` | 同名引用 | settings/page_memory.go |

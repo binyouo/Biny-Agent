@@ -136,7 +136,7 @@ async function buildRuntime() {
   run(process.execPath, ["scripts/prepare-rtk.mjs"]);
   run(process.execPath, ["scripts/build-activity-sidecar.mjs"]);
   // NativeProcessDriver 在 dist/computer 下解析 ../../out/native，保留独立签名的辅助应用。
-  for (const name of ["computer-use.app", "activity-ocr"]) {
+  for (const name of ["computer-use.app", "activity-input-monitor", "activity-ocr"]) {
     cpSync(path.join(root, "out/native", name), path.join(runtime, "out/native", name), { recursive: true });
   }
   run("codesign", ["--verify", "--deep", "--strict", path.join(runtime, "out/native/computer-use.app")]);

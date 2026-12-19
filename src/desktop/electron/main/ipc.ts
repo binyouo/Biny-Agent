@@ -87,7 +87,7 @@ interface IpcContext {
   agents: DesktopAgentManager;
   settings: DesktopSettingsTransaction;
   activity: ActivityRecorderService;
-  getActivityPermissions(): ActivityPermissionStatus;
+  getActivityPermissions(): ActivityPermissionStatus | Promise<ActivityPermissionStatus>;
   terminals: DesktopTerminalManager;
   preview: DesktopPreviewService;
   staticPreview: StaticPreviewServer;
@@ -1246,7 +1246,7 @@ export function registerDesktopIpc(context: IpcContext): void {
 
   handle(desktopIpc.activityRequestPermission, async (_event, pane: unknown) => {
     const selected = systemSettingsPaneSchema.parse(pane) as DesktopSystemSettingsPane;
-    if (selected === "accessibility" && process.platform === "darwin") {
+    if (selected === "accessibility" && process.platform === "darwin" && systemPreferences) {
       systemPreferences.isTrustedAccessibilityClient(true);
       return;
     }

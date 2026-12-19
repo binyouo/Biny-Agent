@@ -236,7 +236,7 @@ export class ActivityRecorderService {
     this.agentDir = options.agentDir ?? globalAgentDir();
     this.inputMonitorPath = options.inputMonitorPath;
     this.recompressSnapshot = options.recompressSnapshot;
-    if (options.encodeFrame && options.captureDesktopScreen) {
+    if (options.encodeFrame && (options.captureDesktopScreen || options.inputMonitorPath)) {
       const client = options.inputMonitorPath
         ? new ActivityNativeClient(path.dirname(options.inputMonitorPath), path.join(this.agentDir, ".activity-capture"))
         : undefined;
@@ -592,7 +592,6 @@ export class ActivityRecorderService {
   }
 
   async requestPermission(permission: DesktopSystemSettingsPane): Promise<void> {
-    if (permission === "accessibility") return;
     const inputMonitorPath = this.inputMonitorPath;
     if (inputMonitorPath === undefined) return;
     await this.enqueue(async () => {
@@ -600,7 +599,7 @@ export class ActivityRecorderService {
         this.send({ type: "request_permission", permission });
         return;
       }
-      await requestStandaloneScreenRecordingPermission(inputMonitorPath);
+      await requestStandalonePermission(inputMonitorPath, permission);
     });
   }
 
@@ -1484,10 +1483,11 @@ async function checkMacScreenRecordingPermission(): Promise<boolean> {
   } catch { return false; }
 }
 
-async function requestStandaloneScreenRecordingPermission(inputMonitorPath: string): Promise<void> {
+async function requestStandalonePermission(inputMonitorPath: string, permission: DesktopSystemSettingsPane): Promise<void> {
+  const name = permission === "accessibility" ? "辅助功能" : "屏幕录制";
   await access(inputMonitorPath);
   await new Promise<void>((resolve, reject) => {
-    const child = spawn(inputMonitorPath, ["--request-permission", "screen-recording"], {
+    const child = spawn(inputMonitorPath, ["--request-permission", permission], {
       stdio: ["ignore", "ignore", "pipe"]
     });
     let settled = false;
@@ -1501,7 +1501,7 @@ async function requestStandaloneScreenRecordingPermission(inputMonitorPath: stri
     };
     const timeout = setTimeout(() => {
       child.kill();
-      finish(new Error("申请屏幕录制权限超时，请在 macOS 系统设置中手动授权。"));
+      finish(new Error(`申请${name}权限超时，请在 macOS 系统设置中手动授权。`));
     }, 30_000);
     child.stderr?.on("data", (chunk: Buffer) => {
       stderr = `${stderr}${chunk.toString("utf8")}`.slice(-500);
@@ -1513,7 +1513,7 @@ async function requestStandaloneScreenRecordingPermission(inputMonitorPath: stri
         return;
       }
       const detail = stderr.trim() || `code=${code ?? "-"}, signal=${signal ?? "-"}`;
-      finish(new Error(`申请屏幕录制权限失败（${detail}）。`));
+      finish(new Error(`申请${name}权限失败（${detail}）。`));
     });
   });
 }

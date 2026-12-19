@@ -110,8 +110,8 @@ type Center struct {
 	title  ui.Element
 	closed func(bool)
 	kept   map[string]any
-	// importsVersion、remoteVersion、activityVersion 在适配器推送后递增，对应页面据此重新读取。
-	importsVersion, remoteVersion, activityVersion *ui.Signal[int]
+	// importsVersion、remoteVersion 在适配器推送后递增，对应页面据此重新读取。
+	importsVersion, remoteVersion *ui.Signal[int]
 }
 
 // question 是一次确认。no 在取消时执行，可以为空。
@@ -126,7 +126,7 @@ func New(shell desk.Shell, hooks Hooks) *Center {
 	c := &Center{
 		Shell: shell, hooks: hooks, open: ui.NewSignal(false), tab: ui.NewSignal(pages[0].tab), query: ui.NewSignal(""), chosen: ui.NewSignal(0),
 		toast: ui.NewSignal(toast{}), asking: ui.NewSignal[*question](nil), scroll: ui.NewScrollState(), kept: map[string]any{},
-		importsVersion: ui.NewSignal(0), remoteVersion: ui.NewSignal(0), activityVersion: ui.NewSignal(0),
+		importsVersion: ui.NewSignal(0), remoteVersion: ui.NewSignal(0),
 	}
 	c.draft = newDraft(shell.Client, &c.hooks, shell.Fail)
 	shell.Client.On("applicationImportsChanged", func(change doc) {
@@ -137,9 +137,6 @@ func New(shell desk.Shell, hooks Hooks) *Center {
 	})
 	shell.Client.On("remoteAccessChanged", func(doc) {
 		c.remoteVersion.Set(c.remoteVersion.Peek() + 1)
-	})
-	shell.Client.On("activityEvent", func(doc) {
-		c.activityVersion.Set(c.activityVersion.Peek() + 1)
 	})
 	return c
 }

@@ -71,8 +71,6 @@ func (d *desktop) windowRequest(action string, body json.RawMessage, done func(r
 		done(failure, nil)
 	case "shell.reveal":
 		done(nil, mygo.Shell.RevealItem(target.Path))
-	case "accessibility.prompt":
-		done(nil, mygo.Shell.OpenExternal("x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"))
 	case "theme":
 		mygo.Theme.SetSource(mygo.ThemeSource(target.Theme))
 		done(nil, nil)

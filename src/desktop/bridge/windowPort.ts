@@ -3,7 +3,7 @@ import type { MessageBoxReturnValue, OpenDialogReturnValue, SaveDialogReturnValu
 import type { DesktopShell } from "../electron/main/desktopShell.js";
 
 /** 需要窗口参与的动作。适配器只发出请求，由原生界面执行并回复。 */
-type WindowRequest = "dialog.open" | "dialog.save" | "dialog.message" | "shell.external" | "shell.path" | "shell.reveal" | "accessibility.prompt" | "window.show" | "window.hide" | "theme";
+type WindowRequest = "dialog.open" | "dialog.save" | "dialog.message" | "shell.external" | "shell.path" | "shell.reveal" | "window.show" | "window.hide" | "theme";
 
 interface Waiter {
   resolve(value: unknown): void;
@@ -64,9 +64,6 @@ export function createBridgeShell(port: BridgeWindowPort, handlers: Map<string, 
       get themeSource() { return themeSource; },
       set themeSource(value) { themeSource = value; void port.request("theme", { theme: value }).catch(() => undefined); },
       get shouldUseDarkColors() { return themeSource === "dark" || (themeSource === "system" && systemDark()); }
-    },
-    systemPreferences: {
-      isTrustedAccessibilityClient: (prompt) => { if (prompt) void port.request("accessibility.prompt", {}).catch(() => undefined); return false; }
     }
   };
 }

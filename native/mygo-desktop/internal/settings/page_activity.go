@@ -109,7 +109,8 @@ func (c *Center) activityPage() {
 		a.runtime.load()
 		done()
 	})
-	ui.Watch(c.activityVersion.Get, func(_, _ int) { a.runtime.load() })
+	// 推送已包含完整快照，直接替换并使较早发出的轮询失效。
+	ui.OnCleanup(c.Client.On("activityEvent", a.runtime.use))
 	a.view()
 }
 
@@ -160,11 +161,14 @@ func activityStateLabel(activity doc, runtime activityRuntime) (string, string) 
 		if runtime.ScreenLocked {
 			return "运行中 · 已锁屏", "ok"
 		}
+		if !runtime.ScreenRecordingGranted {
+			return "仅记录活动事件", "warn"
+		}
 		return "正在记录", "ok"
 	case "permission_required":
 		return "需要系统权限", "warn"
 	case "unavailable":
-		return "采集组件未接入", "warn"
+		return "采集不可用", "warn"
 	case "error":
 		return "采集出错", "error"
 	case "paused", "stopped":
@@ -177,12 +181,11 @@ func activityStateLabel(activity doc, runtime activityRuntime) (string, string) 
 func (a *activityPage) view() {
 	ui.Column().Style(st.Width(st.Fill), st.Gap(kit.Scaled(24))).Children(func() {
 		a.overview()
+		a.recentSessions()
 		a.permissionsSection()
 		a.sensitiveApps()
 		a.storage()
-		a.ocrSection()
-		a.captureSection()
-		a.recentSessions()
+		a.recordingScope()
 		a.searchSection()
 	})
 }
@@ -192,48 +195,43 @@ func (a *activityPage) overview() {
 		activity := a.draft.activity()
 		runtime := a.runtime.get()
 		label, tone := activityStateLabel(activity, runtime)
-		sectionWith("Computer History", func() { pill(label, tone) }, func() {
+		ready := a.runtime.ready.Get()
+		enabled := yes(activity, "enabled")
+		ui.Column().Style(st.Width(st.Fill), st.Gap(px(8))).Children(func() {
 			rows(func() {
-				switchRow("启用 Computer History", "开启后定期截屏，使用本地 OCR 生成时间线。原始截图只保存在本机。", func() bool { return yes(a.draft.activity(), "enabled") }, func(on bool) {
-					a.update(doc{"enabled": on}, nil)
-				}, func() bool { return a.work.busy() })
+				line(func() {
+					ui.Column().Style(kit.Grow, st.Gap(px(3))).Children(func() {
+						ui.Row().Style(st.Align(st.Center), st.Gap(px(8)), st.Wrap(true)).Children(func() {
+							ui.Text("启用 Computer History").Style(heading)
+							if label != "" {
+								pill(label, tone)
+							}
+						})
+						note("开启后定期截屏，使用本地 OCR 生成时间线。原始截图只保存在本机。")
+					})
+					toggle("启用 Computer History", fixed(enabled), func(on bool) {
+						a.update(doc{"enabled": on}, nil)
+					}, a.work.busy)
+				})
+				if ready {
+					activityStats(runtime)
+				}
 			})
-			ui.Show(func() bool { return runtime.Error != "" }, func() {
+			failure(a.runtime.err.Get, a.runtime.load)
+			if runtime.Error != "" {
 				ui.Text(runtime.Error).Role(ui.RoleAlert).Style(caption, st.TextColor(kit.Red), st.Padding(4, 2))
-			})
-			ui.Show(func() bool { return !runtime.CollectorAvailable && yes(activity, "enabled") }, func() {
-				note("当前 MyGo 适配器尚未接入屏幕采集与输入监听，只保存采集设置；截屏和 OCR 仍需原版 Electron。")
-			})
-			form(func() {
-				ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(24), st.Wrap(true)).Children(func() {
-					stat := func(label string, value func() string) {
-						ui.Column().Style(st.Gap(2), st.MinWidth(110)).Children(func() {
-							ui.Text(label).Style(faint)
-							ui.Text(value).Style(kit.Font(15), st.FontWeight(st.Semibold))
+			}
+			ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(px(16)), st.Padding(4, 20)).Children(func() {
+				ui.Column().Style(kit.Grow, st.Gap(px(6))).Children(func() {
+					limit := int64(num(activity, "maxStorageMb")) * 1024 * 1024
+					if ready && limit > 0 {
+						used := math.Min(100, 100*float64(runtime.StorageBytes)/float64(limit))
+						note(fmt.Sprintf("已用 %s / %s（%.0f%%） · 超过上限时自动清理旧截图", formatActivityBytes(runtime.StorageBytes), formatActivityBytes(limit), used))
+						ui.Box().Style(st.Width(st.Fill), st.Height(4), st.Radius(999), st.Background(kit.BorderSubtle)).Children(func() {
+							ui.Box().Style(st.Width(st.Percent(float32(used))), st.Height(st.Fill), st.Radius(999), st.Background(kit.Accent))
 						})
 					}
-					stat("会话数", func() string { return fmt.Sprintf("%d", runtime.Sessions) })
-					stat("截图存储", func() string { return formatActivityBytes(runtime.StorageBytes) })
-					stat("当前会话", func() string {
-						switch {
-						case runtime.ScreenLocked:
-							return "已锁屏"
-						case runtime.CurrentSessionID != "":
-							return "活跃"
-						default:
-							return "空闲"
-						}
-					})
-					stat("前台应用", func() string {
-						if runtime.CurrentApplication != "" {
-							return runtime.CurrentApplication
-						}
-						return "—"
-					})
 				})
-			})
-			ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(8)).Children(func() {
-				note("超过存储上限时会自动清理旧截图。")
 				button("清除全部数据", danger, func() {
 					a.ask(question{title: "清除全部 Computer History 数据？", text: "会删除本机采集的会话、截图、OCR 与事件记录，此操作无法撤销。", action: "清除", yes: func() {
 						a.clear.run("clear", func(next activityRuntime) {
@@ -255,47 +253,75 @@ func (a *activityPage) overview() {
 	})
 }
 
+func activityStats(runtime activityRuntime) {
+	session, app := "空闲", runtime.CurrentApplication
+	if runtime.ScreenLocked {
+		session = "已锁屏"
+	} else if runtime.CurrentSessionID != "" {
+		session = "活跃"
+	}
+	if app == "" {
+		app = "—"
+	}
+	stat := func(label, value string) {
+		ui.Column().Style(kit.Grow, st.Gap(px(3))).Children(func() {
+			ui.Text(label).Style(faint)
+			kit.Ellipsis(value).Style(st.Width(st.Fill), kit.Font(15), st.FontWeight(st.Semibold))
+		})
+	}
+	// 窄窗口或大字号时按两列换行，同一行各列等宽。
+	pair := func(content func()) {
+		ui.Row().Style(kit.Grow, st.Basis(px(200)), st.Gap(px(10))).Children(content)
+	}
+	line(func() {
+		pair(func() {
+			stat("会话数", fmt.Sprint(runtime.Sessions))
+			stat("截图存储", formatActivityBytes(runtime.StorageBytes))
+		})
+		pair(func() {
+			stat("当前会话", session)
+			stat("前台应用", app)
+		})
+	}).Style(st.Gap(px(10)), st.Wrap(true))
+}
+
 func (a *activityPage) permissionsSection() {
 	ui.Dynamic(func() {
 		permissions := a.permissions.get()
-		ready := a.permissions.ready.Get()
+		ready := a.permissions.ready.Get() && a.permissions.err.Get() == ""
 		sectionWith("macOS 权限", func() {
 			iconButton("refresh", "刷新权限状态", quiet, func() { a.permissions.load() }).Disabled(a.permissions.loading.Get)
 		}, func() {
 			ui.Show(func() bool { return !ready && a.permissions.err.Get() == "" }, func() { note("正在检查系统权限…") })
 			failure(a.permissions.err.Get, a.permissions.load)
-			ui.Show(func() bool { return ready }, func() {
-				rows(func() {
-					row("屏幕录制", "用于截屏和识别画面中的文字。", func() {
-						status := "需授权"
-						tone := "warn"
-						if permissions.ScreenRecording == "granted" {
-							status, tone = "已授权", "ok"
-						} else if permissions.ScreenRecording == "unknown" {
-							status, tone = "状态未知", ""
-						}
-						ui.Row().Style(st.Align(st.Center), st.Gap(8)).Children(func() {
-							pill(status, tone)
-							ui.Show(func() bool { return permissions.ScreenRecording != "granted" }, func() {
-								button("申请并打开设置", secondary, func() { a.requestPermission("screen-recording") }).Disabled(a.work.busy)
-							})
+			if !ready || !permissions.OpenSettingsCapable {
+				return
+			}
+			permission := func(title, detail, pane string, granted bool) {
+				line(func() {
+					ui.Column().Style(kit.Grow, st.Gap(px(3))).Children(func() {
+						ui.Row().Style(st.Align(st.Center), st.Gap(px(8)), st.Wrap(true)).Children(func() {
+							ui.Text(title).Style(heading)
+							if granted {
+								pill("已授权", "ok")
+							} else {
+								pill("需授权", "warn")
+							}
 						})
+						note(detail)
 					})
-					row("辅助功能", "用于统计按键和点击。", func() {
-						status := "需授权"
-						tone := "warn"
-						if permissions.Accessibility {
-							status, tone = "已授权", "ok"
-						}
-						ui.Row().Style(st.Align(st.Center), st.Gap(8)).Children(func() {
-							pill(status, tone)
-							ui.Show(func() bool { return !permissions.Accessibility }, func() {
-								button("申请并打开设置", secondary, func() { a.requestPermission("accessibility") }).Disabled(a.work.busy)
-							})
-						})
-					})
+					if !granted {
+						button("申请并打开设置", secondary, func() { a.requestPermission(pane) }).Disabled(a.work.busy)
+					}
 				})
+			}
+			rows(func() {
+				permission("屏幕录制", "用于截屏和识别画面中的文字。", "screen-recording", permissions.ScreenRecording == "granted")
+				permission("辅助功能", "用于统计按键和点击。", "accessibility", permissions.Accessibility)
 			})
+			ui.Show(func() bool {
+				return yes(a.draft.activity(), "enabled") && a.runtime.get().CollectorAvailable && permissions.ScreenRecording != "granted"
+			}, func() { note("未授权屏幕录制，截图与 OCR 暂不可用。") })
 		})
 	})
 }
@@ -487,69 +513,28 @@ func (a *activityPage) storage() {
 	})
 }
 
-func (a *activityPage) ocrSection() {
+func (a *activityPage) recordingScope() {
 	disabled := func() bool { return a.work.busy() || !yes(a.draft.activity(), "enabled") }
-	languages := ui.NewSignal("")
-	ui.Watch(func() string {
-		return strings.Join(activityStringList(a.draft.activity(), "ocrLanguages"), ", ")
-	}, func(next, _ string) { languages.Set(next) })
-	commitLanguages := func() {
-		var parsed []string
-		for _, part := range strings.Split(languages.Peek(), ",") {
-			value := strings.TrimSpace(part)
-			if len(value) >= 2 && len(value) <= 32 {
-				parsed = append(parsed, value)
-			}
-		}
-		if len(parsed) == 0 {
-			languages.Set(strings.Join(activityStringList(a.draft.activity(), "ocrLanguages"), ", "))
-			return
-		}
-		if slices.Equal(parsed, activityStringList(a.draft.activity(), "ocrLanguages")) {
-			return
-		}
-		a.update(doc{"ocrLanguages": parsed}, nil)
-	}
-	section("OCR 与输入", func() {
+	interval := func() float64 { return num(a.draft.activity(), "browserPollIntervalMs") }
+	// 关闭时原字段写入 0。当前项目内记住自定义间隔，首次开启沿用 activity 默认值。
+	previous := keep(a.Center, "activityBrowserInterval", func() *float64 { return new(12_000.0) })
+	section("记录范围", func() {
 		rows(func() {
-			switchRow("本地截图文字识别（OCR）", "", func() bool { return yes(a.draft.activity(), "ocrEnabled") }, func(on bool) {
+			switchRow("本地截图文字识别（OCR）", "在本机识别截图里的文字。", func() bool { return yes(a.draft.activity(), "ocrEnabled") }, func(on bool) {
 				a.update(doc{"ocrEnabled": on}, nil)
-			}, func() bool { return a.work.busy() || !yes(a.draft.activity(), "enabled") })
+			}, disabled)
 			switchRow("全局键盘与鼠标监听", "记录点击和键盘活动类型，不记录键值。", func() bool { return yes(a.draft.activity(), "inputMonitoringEnabled") }, func(on bool) {
 				a.update(doc{"inputMonitoringEnabled": on}, nil)
-			}, func() bool { return a.work.busy() || !yes(a.draft.activity(), "enabled") })
-			row("OCR 语言", "Vision 代码，逗号分隔，例如 en-US, zh-Hans。", func() {
-				field := input("OCR 语言", "en-US, zh-Hans", languages)
-				field.OnSubmit(commitLanguages).OnFocus(func(in bool) {
-					if !in {
-						commitLanguages()
-					}
-				}).Disabled(func() bool { return a.work.busy() || !yes(a.draft.activity(), "enabled") })
-				field.Style(st.Width(260))
-			})
-			row("每 N 张快照 OCR 一次", "", func() {
-				a.numberField("每 N 张快照 OCR 一次", "ocrEveryNFrames", 1, 20, 1, disabled)
-			})
-		})
-	})
-}
-
-func (a *activityPage) captureSection() {
-	disabled := func() bool { return a.work.busy() || !yes(a.draft.activity(), "enabled") }
-	section("采集参数", func() {
-		rows(func() {
-			row("截屏防抖（毫秒）", "范围：3000–30000", func() { a.numberField("截屏防抖（毫秒）", "captureDebounceMs", 3000, 30000, 100, disabled) })
-			row("心跳间隔（毫秒）", "画面不变时仍按此间隔保留时间锚点", func() { a.numberField("心跳间隔（毫秒）", "heartbeatMs", 60000, 300000, 1000, disabled) })
-			row("空闲超时（毫秒）", "无事件达到该时长后关闭当前会话", func() { a.numberField("空闲超时（毫秒）", "idleTimeoutMs", 10000, 600000, 5000, disabled) })
-			row("输入暂停（毫秒）", "无输入 N 毫秒后检查是否需要截图", func() { a.numberField("输入暂停（毫秒）", "inputPauseMs", 800, 5000, 100, disabled) })
-			row("画面轮询（毫秒）", "定期检查画面并触发截图；0 表示关闭。", func() { a.numberField("画面轮询（毫秒）", "visualPollMs", 0, 30000, 500, disabled) })
-			row("浏览器轮询（毫秒）", "0 表示关闭。", func() {
-				a.numberField("浏览器轮询（毫秒）", "browserPollIntervalMs", 0, 30000, 1000, disabled)
-			})
-			row("JPEG 质量", "30–95，越低文件越小", func() { a.numberField("JPEG 质量", "jpegQuality", 30, 95, 5, disabled) })
-			row("直方图变化阈值", "", func() { a.numberField("直方图变化阈值", "histogramChangeThreshold", 0, 1, 0.01, disabled) })
-			row("像素差异阈值", "", func() { a.numberField("像素差异阈值", "pixelDiffThreshold", 0, 1, 0.01, disabled) })
-			row("像素容差", "", func() { a.numberField("像素容差", "pixelTolerance", 0, 255, 1, disabled) })
+			}, disabled)
+			switchRow("定期读取浏览器网址", "关闭后停止定期读取网址，截图中仍可能包含网页内容。", func() bool { return interval() > 0 }, func(on bool) {
+				next := 0.0
+				if on {
+					next = *previous
+				} else {
+					*previous = interval()
+				}
+				a.update(doc{"browserPollIntervalMs": next}, nil)
+			}, disabled)
 		})
 	})
 }

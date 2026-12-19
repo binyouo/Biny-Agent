@@ -1,6 +1,6 @@
 import path from "node:path";
 import { createActivityMemoryPipeline } from "../../activity/memoryPipeline.js";
-import type { ActivityPermissionStatus } from "../../activity/httpServer.js";
+import { getActivityPermissions, inputMonitorPath, isolatedCapture } from "./activity.js";
 import { globalAgentDir } from "../../config/paths.js";
 import type { FileConfigStore } from "../../config/store.js";
 import type { ApplicationImportSnapshot } from "../../imports/types.js";
@@ -123,10 +123,14 @@ export class BridgeDesktopApi {
       indexEntry: async (entry) => await agents.indexActivityMemoryEntry(entry),
       findSimilarEntries: async (query, search) => await agents.findMemorySimilarEntries(query, search)
     });
+    const capture = options.shared ? await import("../electron/main/activityCapture.js") : undefined;
     const activity = new ActivityRecorderService({
-      configStore,
-      inputMonitorPath: undefined,
-      captureDesktopScreen: () => { throw new Error("屏幕采集尚未接入。"); },
+      configStore, inputMonitorPath,
+      ...capture ? {
+        captureDesktopScreen: capture.captureActivityDesktopScreen,
+        encodeFrame: capture.encodeActivityFrame,
+        recompressSnapshot: capture.recompressActivitySnapshot
+      } : isolatedCapture,
       writeMemories: memoryPipeline.writeMemories,
       getEmbeddingRuntime,
       emit: (snapshot) => emit("activityEvent", snapshot)
@@ -167,7 +171,7 @@ export class BridgeDesktopApi {
       preview: new DesktopPreviewService(projects, terminals, staticPreview),
       skills: new DesktopSkillService(state, configStore, globalThis.fetch),
       mcp,
-      getActivityPermissions: (): ActivityPermissionStatus => ({ platform: process.platform, screenRecording: "unknown", accessibility: false, openSettingsCapable: true }),
+      getActivityPermissions,
       // 适配器只有一个受信任的界面进程，等价于原版的主窗口。
       nativeWindowEvent: browserEvent,
       browser: options.browser ?? pending<RegisterContext["browser"]>("内置浏览器"),
@@ -205,7 +209,7 @@ export class BridgeDesktopApi {
         appshot: event => emit("appshotsEvent", event),
         navigate: target => emit("computerNavigate", target),
         show: async visible => { await options.port.request(visible ? "window.show" : "window.hide", {}); }
-      }, options.browser, projects, configStore, () => settings.assertRuntimeReady());
+      }, options.browser, projects, configStore, () => settings.assertRuntimeReady(), activity);
       api.releaseComputer = services.release;
       api.disposers.push(async () => agents.detachBrowserAutomation(), services.close, async () => options.browser?.dispose());
     }

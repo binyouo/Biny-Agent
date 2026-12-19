@@ -9,5 +9,5 @@ export interface DesktopShell {
   dialog: Pick<Dialog, "showOpenDialog" | "showSaveDialog" | "showMessageBox">;
   shell: Pick<Shell, "openExternal" | "openPath" | "showItemInFolder">;
   nativeTheme: Pick<NativeTheme, "themeSource" | "shouldUseDarkColors">;
-  systemPreferences: Pick<SystemPreferences, "isTrustedAccessibilityClient">;
+  systemPreferences?: Pick<SystemPreferences, "isTrustedAccessibilityClient">;
 }
