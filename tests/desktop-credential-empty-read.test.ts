@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { DesktopSafeStorageCredentialStore, type SafeStorageCipher } from "../src/desktop/electron/main/DesktopSafeStorageCredentialStore.js";
+import { configureSafeStorageForHome, DesktopSafeStorageCredentialStore, type SafeStorageCipher } from "../src/desktop/electron/main/DesktopSafeStorageCredentialStore.js";
 
 const account = "provider:synthetic:apiKey";
 const encoded = (value: string): string => Buffer.from(JSON.stringify({ [account]: value }).split("").reverse().join("")).toString("base64");
@@ -140,4 +140,19 @@ test("first credential write still requires availability and encryption, and ref
   assert.deepEqual(calls, ["available", "encrypt"]);
   assert.equal((await fs.readFile(file, "utf8")).includes("synthetic-value"), false);
   assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
+});
+
+test("isolated HOME without a login Keychain falls back to Chromium's mock Keychain", async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "biny-mock-keychain-"));
+  t.after(async () => { await fs.rm(root, { recursive: true, force: true }); });
+  const switches: string[] = [];
+  const app = { commandLine: { appendSwitch: (name: string) => { switches.push(name); } } };
+  assert.equal(configureSafeStorageForHome(app, "darwin", root), true);
+  assert.deepEqual(switches, ["use-mock-keychain"]);
+  switches.length = 0;
+  await fs.mkdir(path.join(root, "Library", "Keychains"), { recursive: true });
+  await fs.writeFile(path.join(root, "Library", "Keychains", "login.keychain-db"), "");
+  assert.equal(configureSafeStorageForHome(app, "darwin", root), false);
+  assert.equal(configureSafeStorageForHome(app, "linux", path.join(root, "missing")), false);
+  assert.deepEqual(switches, []);
 });

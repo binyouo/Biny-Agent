@@ -125,3 +125,16 @@ func TestActivityWidthScalesWithFont(t *testing.T) {
 		}
 	}
 }
+
+func TestChatColumnWidth(t *testing.T) {
+	for _, tc := range []struct{ window, want float32 }{{1800, 1200}, {1180, 840}} {
+		r := newRig(t, tc.window, 760)
+		r.ready(sessionOne)
+		r.open("s1", 1, RowData{Key: "label", Kind: "label", Text: "消息", Turn: "m"})
+		r.state("s1", func(*SessionState) {})
+		info, ok := r.AccessByRole(ui.RoleGroup, "消息来源")
+		if !ok || info.Bounds.W != tc.want {
+			t.Fatalf("window %.0f: column %.1f, want %.1f", tc.window, info.Bounds.W, tc.want)
+		}
+	}
+}

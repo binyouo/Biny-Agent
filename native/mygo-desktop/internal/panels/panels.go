@@ -57,7 +57,8 @@ type Host struct {
 	SidebarWidth    func() float32
 	SidebarResizing func() bool
 	// SwitchBranch 切换分支并刷新项目信息，done 在结束时调用。
-	SwitchBranch func(projectID, branch string, done func(error))
+	SwitchBranch     func(projectID, branch string, done func(error))
+	GitStatusChanged func(projectID, branch string, dirty bool)
 	// Draft 把文字放进输入框并聚焦，AttachReference 在草稿末尾加一条引用。
 	Draft                 func(text string)
 	AttachReference       func(Reference)

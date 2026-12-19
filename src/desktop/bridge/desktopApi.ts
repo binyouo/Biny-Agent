@@ -3,6 +3,7 @@ import { createActivityMemoryPipeline } from "../../activity/memoryPipeline.js";
 import type { ActivityPermissionStatus } from "../../activity/httpServer.js";
 import { globalAgentDir } from "../../config/paths.js";
 import type { FileConfigStore } from "../../config/store.js";
+import type { ApplicationImportSnapshot } from "../../imports/types.js";
 import { ApplicationImportService } from "../../imports/service.js";
 import { LocalEmbeddingManager } from "../../llm/embedding/LocalEmbeddingRuntime.js";
 import { RemoteAccess } from "../../remote/access.js";
@@ -48,6 +49,7 @@ interface BridgeDesktopOptions {
   agents: DesktopAgentManager;
   settings: DesktopSettingsTransaction;
   port: BridgeWindowPort;
+  importProjects(): Promise<Map<string, string>>;
   systemDark(): boolean;
   /** 推送与 Electron 版同名的桌面事件。 */
   emit(method: DesktopMethod | NativeNotification, payload: unknown): void;
@@ -61,7 +63,12 @@ export class BridgeDesktopApi {
   releaseComputer?: (sessionId: string) => void;
   private readonly disposers: Array<() => Promise<void> | void> = [];
 
-  private constructor(private readonly handlers: ReadonlyMap<string, DesktopHandler>, readonly personal: DesktopPersonalService) {}
+  private constructor(
+    private readonly handlers: ReadonlyMap<string, DesktopHandler>,
+    readonly personal: DesktopPersonalService,
+    readonly imports: DesktopApplicationImports,
+    private readonly importProjects: BridgeDesktopOptions["importProjects"]
+  ) {}
 
   static async create(options: BridgeDesktopOptions): Promise<BridgeDesktopApi> {
     const { configStore, state, projects, agents, settings, desktopRoot, emit } = options;
@@ -174,7 +181,18 @@ export class BridgeDesktopApi {
       updateSettingsDraftState: (draft) => { draftOpen = draft.dirty; },
       resolveSettingsCloseRequest: () => true
     });
-    const api = new BridgeDesktopApi(handlers, personal);
+    imports.start(async (effects) => {
+      const ids = effects.sessions.length ? await options.importProjects() : new Map<string, string>();
+      emit("applicationImportsChanged", {
+        projects: effects.sessions.flatMap(({ workspaceRoot, sessionIds }) => {
+          const projectId = ids.get(workspaceRoot);
+          return projectId ? [{ projectId, sessionIds }] : [];
+        }),
+        settingsChanged: effects.settingsImported,
+        mcpChanged: effects.mcpImported
+      });
+    });
+    const api = new BridgeDesktopApi(handlers, personal, imports, options.importProjects);
     if (options.browser) {
       const browser = options.browser;
       handlers.set(desktopIpc.browserScreenshot, async (_event, projectId, tabId) => {
@@ -203,7 +221,16 @@ export class BridgeDesktopApi {
     const handler = this.handlers.get(desktopIpc[method]);
     if (!handler && /^desktop:(computer|appshots):/u.test(desktopIpc[method])) throw new Error("桌面控制和应用截图需要共享模式，请使用 pnpm mygo:shared 启动。");
     if (!handler) throw new Error(`桌面接口 ${method} 不可调用。`);
-    return await handler(browserEvent, ...args);
+    const result = await handler(browserEvent, ...args);
+    if (method === "applicationImports" || method === "configureApplicationImportSync" || method === "setApplicationImportSync" || method === "syncApplicationImports") {
+      const snapshot = result as ApplicationImportSnapshot;
+      if (snapshot.sync.selections?.length) {
+        const ids = await this.importProjects();
+        const selections = snapshot.sync.selections.map((entry) => ({ ...entry, projectId: ids.get(entry.workspaceRoot) }));
+        return { ...snapshot, sync: { ...snapshot.sync, selections } };
+      }
+    }
+    return result;
   }
 
   async close(): Promise<void> {

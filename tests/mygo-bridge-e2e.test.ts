@@ -468,6 +468,37 @@ test("子代理卡片按修订读取，没有变化时不重发", { timeout: 90_
   assert.deepEqual(await client.call("task.read", { ...query, revision: read.revision }), { revision: read.revision });
 });
 
+test("远程访问清除令牌和恢复默认中继使用显式 null", { timeout: 10_000 }, async () => {
+  assert.equal((await desktop("remoteAccessStatus")).state, "disabled");
+  assert.equal((await desktop("remoteAccessSetRelay", "https://relay.example.com")).officialRelay, false);
+  assert.equal((await desktop("remoteAccessSetToken", "temporary")).hasToken, true);
+  assert.equal((await desktop("remoteAccessSetToken", { $null: true })).hasToken, false);
+  assert.equal((await desktop("remoteAccessSetRelay", { $null: true })).officialRelay, true);
+});
+
+test("隔离档案导入 ChatGPT 后通知对应项目，并可移除同步选择", { timeout: 30_000 }, async () => {
+  const file = path.join(sandbox.root, "conversations.json");
+  writeFileSync(file, JSON.stringify([{ id: "one", title: "导入测试", current_node: "a", mapping: {
+    u: { parent: null, message: { id: "u", author: { role: "user" }, create_time: 1791337600, content: { content_type: "text", parts: ["问题"] } } },
+    a: { parent: "u", message: { id: "a", author: { role: "assistant" }, create_time: 1791337601, content: { content_type: "text", parts: ["回答"] } } }
+  } }]));
+  const seen = client.events.length;
+  const preview = desktop("previewApplicationImport", "chatgpt");
+  const request: any = await client.until(() => client.events.slice(seen).find((event: any) => event.action === "dialog.open"), "选择导出文件");
+  await client.call("window.reply", { id: request.id, result: { canceled: false, filePaths: [file] } });
+  const { id: previewId, items } = await preview;
+  const history = await desktop("runApplicationImport", { projectId, previewId, itemIds: [items[0].id] });
+  assert.equal(history.results[0].status, "imported");
+  const snapshot = await desktop("applicationImports");
+  assert.equal(snapshot.sync.selections[0].projectId, projectId);
+  const changed: any = await client.until(() => client.events.slice(seen).find((event: any) => event.method === "applicationImportsChanged"), "通知导入结果");
+  assert.deepEqual(changed.payload.projects, [{ projectId, sessionIds: [history.results[0].sessionId] }]);
+  assert.equal((await desktop("setApplicationImportSync", true)).sync.enabled, true);
+  const cleared = await desktop("configureApplicationImportSync", { projectId, previewId, itemIds: [] });
+  assert.equal(cleared.sync.hasSelection, false);
+  assert.equal(cleared.sync.enabled, false);
+});
+
 test("坏帧使适配器退出而不是错位继续；界面关闭管道后不残留", { timeout: 60_000 }, async () => {
   const broken = launch();
   await broken.call("hello", { protocol: 2 });

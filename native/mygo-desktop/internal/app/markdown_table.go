@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	st "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
@@ -15,6 +16,7 @@ import (
 )
 
 type sheet struct {
+	aligns  []parser.Align
 	headers []string
 	rows    [][]string
 }
@@ -23,7 +25,7 @@ var brTag = regexp.MustCompile(`(?i)^<\s*br\s*/?\s*>$`)
 
 func tableSlices(doc *parser.Document, i int) sheet {
 	b := doc.Block(i)
-	var out sheet
+	out := sheet{aligns: b.Align}
 	for r := i + 1; r < b.Next; {
 		rb := doc.Block(r)
 		if rb.Kind == parser.TableRow {
@@ -176,6 +178,55 @@ func serializeTable(s sheet, format string) string {
 	}
 }
 
+func htmlEscape(text string) string {
+	replacer := strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;", `"`, "&quot;", "\n", "<br>")
+	return replacer.Replace(text)
+}
+
+func tableHTML(data sheet) string {
+	align := func(i int) string {
+		if i >= len(data.aligns) {
+			return ""
+		}
+		switch data.aligns[i] {
+		case parser.AlignCenter:
+			return ` style="text-align: center"`
+		case parser.AlignRight:
+			return ` style="text-align: right"`
+		}
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("<table>")
+	if len(data.headers) > 0 {
+		b.WriteString("<thead><tr>")
+		for i, cell := range data.headers {
+			b.WriteString("<th" + align(i) + ">" + htmlEscape(cell) + "</th>")
+		}
+		b.WriteString("</tr></thead>")
+	}
+	if len(data.rows) > 0 {
+		b.WriteString("<tbody>")
+		for _, row := range data.rows {
+			b.WriteString("<tr>")
+			for i, cell := range row {
+				b.WriteString("<td" + align(i) + ">" + htmlEscape(cell) + "</td>")
+			}
+			b.WriteString("</tr>")
+		}
+		b.WriteString("</tbody>")
+	}
+	b.WriteString("</table>")
+	return b.String()
+}
+
+func writeTableClipboard(text string, data sheet) {
+	ui.Current().Clipboard().SetData(transfer.New(transfer.NewItem(
+		transfer.Bytes(transfer.HTML, []byte(tableHTML(data))),
+		transfer.Bytes(transfer.Text, []byte(text)),
+	)))
+}
+
 func (s *Store) chatTable(doc *parser.Document, i int, streaming func() bool, math func(string, float32) (markdown.InlineObject, bool)) {
 	b := doc.Block(i)
 	data := tableSlices(doc, i)
@@ -196,13 +247,13 @@ func (s *Store) chatTable(doc *parser.Document, i int, streaming func() bool, ma
 						if streaming() {
 							return
 						}
-						ui.Current().WriteClipboard(copyText("csv"))
+						writeTableClipboard(copyText("csv"), data)
 					})
 					m.Item("copy", "TSV", func() {
 						if streaming() {
 							return
 						}
-						ui.Current().WriteClipboard(copyText("tsv"))
+						writeTableClipboard(copyText("tsv"), data)
 					})
 					m.Item("file-text", "Markdown", func() {
 						if streaming() {

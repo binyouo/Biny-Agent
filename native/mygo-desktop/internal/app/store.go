@@ -145,6 +145,7 @@ type Store struct {
 	plan                      *ui.Signal[*PlanProjection]
 	planBusy                  *ui.Signal[bool]
 	planTimer                 *time.Timer
+	planSeq                   int
 	goalOpen                  *ui.Signal[bool]
 	goalEdit                  *ui.Signal[*goalEdit]
 	goalText                  *ui.Signal[string]
@@ -196,14 +197,29 @@ func NewStore(backend desk.Backend, prefs *desk.Prefs, platform Platform, post f
 	s.client.On("appearanceChanged", s.useAppearance)
 	s.listenNativeServices()
 	s.listenChatNotices()
+	s.client.On("applicationImportsChanged", func(change struct {
+		Projects []struct {
+			ProjectID  string
+			SessionIDs []string
+		}
+		SettingsChanged, MCPChanged bool
+	}) {
+		for _, project := range change.Projects {
+			s.catalog.Refresh(project.ProjectID, "", project.SessionIDs...)
+		}
+		if change.SettingsChanged && s.project.Peek() != "" {
+			s.RefreshProject(s.project.Peek())
+		}
+		if change.MCPChanged {
+			s.loadTools()
+		}
+	})
 	return s
 }
 
 // Close 放弃等待中的调用。之后到达的结果不再写入界面状态。
 func (s *Store) Close() {
-	if s.planTimer != nil {
-		s.planTimer.Stop()
-	}
+	s.cancelPlanTimer()
 	s.stopSpeech()
 	s.panels.Dispose()
 	s.client.Close()
@@ -278,6 +294,9 @@ func (s *Store) OnEvent(body json.RawMessage) {
 			return
 		}
 		s.applyTimeline(frame)
+		if frame.Reset && s.isCurrent(frame.ProjectID, frame.SessionID) {
+			s.schedulePlan()
+		}
 	case "session":
 		var state SessionState
 		if json.Unmarshal(body, &state) != nil {
@@ -295,6 +314,10 @@ func (s *Store) OnEvent(body json.RawMessage) {
 				s.loadTools()
 			}
 			s.state.Set(state)
+		}
+	case "plan":
+		if s.isCurrent(head.ProjectID, head.SessionID) {
+			s.schedulePlan()
 		}
 	case "sidebar":
 		s.catalog.Refresh(head.ProjectID, "")
@@ -368,7 +391,6 @@ func (s *Store) applyTimeline(frame TimelineFrame) {
 		}
 	}
 	s.hasEarlier.Set(frame.Hidden > 0 || frame.Stored || frame.HasEarlier)
-	s.schedulePlan()
 }
 
 // putRow 更新或新建一行，返回是否新建。
@@ -490,7 +512,6 @@ func (s *Store) reconnect(boot desk.Bootstrap) {
 	if here.SessionID != "" {
 		s.nav++
 		s.finish(s.nav)
-		s.schedulePlan()
 		s.reopen()
 	}
 	for _, composer := range s.composers {
@@ -511,6 +532,7 @@ func (s *Store) useAppearance(appearance desk.Appearance) {
 
 func (s *Store) resetTimeline() {
 	s.stopSpeech()
+	s.clearPlan()
 	s.view, s.seq, s.resyncing = 0, 0, false
 	s.rowIndex, s.pendingRows = map[string]*Row{}, nil
 	s.rows.Set(nil)
@@ -534,10 +556,10 @@ func (s *Store) adoptSession(projectID, sessionID string) {
 	}
 	s.nav++
 	s.finish(s.nav)
+	s.clearPlan()
 	s.session.Set(sessionID)
 	s.heroStart.Set(false)
 	s.draftProject.Set("")
-	s.schedulePlan()
 	s.reopen()
 	s.catalog.Refresh(projectID, "", sessionID)
 }

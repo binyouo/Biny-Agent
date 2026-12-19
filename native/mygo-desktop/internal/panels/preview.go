@@ -42,12 +42,13 @@ type projectPreview struct {
 	starting      *ui.Signal[bool]
 	busy          *ui.Signal[bool]
 	failure       *ui.Signal[string]
+	statusError   *ui.Signal[string]
 	notice        *ui.Signal[string]
 	choosing      *ui.Signal[bool]
 	selectedEntry *ui.Signal[string]
 	checked       bool
 	opened        map[string]bool
-	polling       bool
+	pollTimer     *time.Timer
 	seq           int
 }
 
@@ -57,7 +58,7 @@ func (b *browser) preview(project string) *projectPreview {
 			p: b.p, project: project,
 			available: ui.NewSignal[*previewAvailability](nil), checking: ui.NewSignal(false),
 			serverID: ui.NewSignal(""), staticURL: ui.NewSignal(""), starting: ui.NewSignal(false), busy: ui.NewSignal(false),
-			failure: ui.NewSignal(""), notice: ui.NewSignal(""), choosing: ui.NewSignal(false), selectedEntry: ui.NewSignal(""), opened: map[string]bool{},
+			failure: ui.NewSignal(""), statusError: ui.NewSignal(""), notice: ui.NewSignal(""), choosing: ui.NewSignal(false), selectedEntry: ui.NewSignal(""), opened: map[string]bool{},
 		}
 	}
 	return b.previews[project]
@@ -72,11 +73,7 @@ func (v *projectPreview) enter() {
 	if !v.checked {
 		v.refreshAvailability()
 	}
-	v.refreshStatus(func() {
-		if v.serverID.Peek() != "" {
-			v.poll()
-		}
-	})
+	v.refreshStatus()
 }
 
 func (v *projectPreview) refreshAvailability() {
@@ -85,14 +82,10 @@ func (v *projectPreview) refreshAvailability() {
 	}
 	v.checked = true
 	v.checking.Set(true)
-	v.seq++
-	seq := v.seq
 	v.p.shell.Client.Invoke(func(result previewAvailability, err error) {
-		if seq != v.seq || v.p.scope.Peek().project != v.project {
-			return
-		}
 		v.checking.Set(false)
 		if err != nil {
+			v.checked = false
 			v.failure.Set(err.Error())
 			return
 		}
@@ -111,22 +104,43 @@ func (v *projectPreview) refreshAvailability() {
 	}, "projectPreviewAvailability", v.project)
 }
 
-func (v *projectPreview) refreshStatus(done func()) {
-	seq := v.seq
+func (v *projectPreview) visible() bool {
+	return v.p.scope.Peek().project == v.project && v.p.open.Peek() && v.p.view.Peek() == Browser
+}
+
+// 每次状态查询、启动和停止都取代上一次轮询。入口检查独立完成。
+func (v *projectPreview) nextRequest() int {
+	if v.pollTimer != nil {
+		v.pollTimer.Stop()
+		v.pollTimer = nil
+	}
+	v.seq++
+	return v.seq
+}
+
+func (v *projectPreview) refreshStatus() {
+	if v.busy.Peek() || !v.visible() {
+		return
+	}
+	seq := v.nextRequest()
 	v.p.shell.Client.Invoke(func(status previewStatus, err error) {
-		if seq != v.seq || v.p.scope.Peek().project != v.project {
+		if seq != v.seq || !v.visible() {
 			return
 		}
 		if err != nil {
-			v.failure.Set(err.Error())
-			if done != nil {
-				done()
-			}
-			return
+			v.statusError.Set(err.Error())
+		} else {
+			v.statusError.Set("")
+			v.applyStatus(status)
 		}
-		v.applyStatus(status)
-		if done != nil {
-			done()
+		if v.serverID.Peek() != "" {
+			v.pollTimer = time.AfterFunc(600*time.Millisecond, func() {
+				v.p.shell.Client.Post(func() {
+					if seq == v.seq {
+						v.refreshStatus()
+					}
+				})
+			})
 		}
 	}, "projectPreviewStatus", v.project)
 }
@@ -140,6 +154,7 @@ func (v *projectPreview) applyStatus(status previewStatus) {
 		v.staticURL.Set("")
 		v.starting.Set(true)
 	case "script":
+		v.notice.Set("预览服务已启动。")
 		v.serverID.Set(status.TerminalID)
 		v.staticURL.Set("")
 		v.starting.Set(false)
@@ -161,6 +176,8 @@ func (v *projectPreview) applyStatus(status previewStatus) {
 		v.notice.Set("")
 		v.opened = map[string]bool{}
 	case "stopped":
+		v.opened = map[string]bool{}
+		v.notice.Set("")
 		v.serverID.Set("")
 		v.staticURL.Set("")
 		v.starting.Set(false)
@@ -171,7 +188,7 @@ func (v *projectPreview) applyStatus(status previewStatus) {
 
 // openURL 在项目浏览器里打开预览地址；已有同一地址的标签时直接切换过去。
 func (v *projectPreview) openURL(target string) {
-	if target == "" || v.opened[target] {
+	if !v.visible() || target == "" || v.opened[target] {
 		return
 	}
 	v.opened[target] = true
@@ -191,7 +208,7 @@ func (v *projectPreview) toggle(entry string) {
 		return
 	}
 	availability := v.available.Peek()
-	if !v.running() && !v.starting.Peek() && availability != nil && !availability.Available {
+	if !v.running() && !v.starting.Peek() && (v.checking.Peek() || availability == nil || !availability.Available) {
 		return
 	}
 	chosen := entry
@@ -219,16 +236,16 @@ func (v *projectPreview) toggle(entry string) {
 
 func (v *projectPreview) start(entry string) {
 	v.busy.Set(true)
+	v.statusError.Set("")
 	v.failure.Set("")
 	v.notice.Set("")
-	v.seq++
-	seq := v.seq
+	seq := v.nextRequest()
 	var argument any
 	if entry != "" {
 		argument = entry
 	}
 	v.p.shell.Client.Invoke(func(result previewStart, err error) {
-		if seq != v.seq || v.p.scope.Peek().project != v.project {
+		if seq != v.seq {
 			return
 		}
 		v.busy.Set(false)
@@ -248,11 +265,7 @@ func (v *projectPreview) start(entry string) {
 			v.serverID.Set(result.TerminalID)
 			v.starting.Set(true)
 			v.notice.Set("正在启动 " + result.Command + "…")
-			v.refreshStatus(func() {
-				if v.serverID.Peek() != "" {
-					v.poll()
-				}
-			})
+			v.refreshStatus()
 		}
 	}, "startProjectPreview", v.project, argument)
 }
@@ -262,12 +275,12 @@ func (v *projectPreview) stop() {
 		return
 	}
 	v.busy.Set(true)
+	v.statusError.Set("")
 	v.failure.Set("")
 	v.notice.Set("")
-	v.seq++
-	seq := v.seq
+	seq := v.nextRequest()
 	v.p.shell.Client.Invoke(func(_ struct{}, err error) {
-		if seq != v.seq || v.p.scope.Peek().project != v.project {
+		if seq != v.seq {
 			return
 		}
 		v.busy.Set(false)
@@ -275,42 +288,12 @@ func (v *projectPreview) stop() {
 			v.failure.Set(err.Error())
 			return
 		}
-		v.polling = false
 		v.serverID.Set("")
 		v.staticURL.Set("")
 		v.starting.Set(false)
 		v.opened = map[string]bool{}
 		v.notice.Set("预览服务已停止。")
 	}, "stopProjectPreview", v.project)
-}
-
-func (v *projectPreview) poll() {
-	if v.polling {
-		return
-	}
-	v.polling = true
-	v.nextPoll()
-}
-
-func (v *projectPreview) nextPoll() {
-	if !v.polling {
-		return
-	}
-	time.AfterFunc(600*time.Millisecond, func() {
-		v.p.shell.Client.Post(func() {
-			if !v.polling || v.p.scope.Peek().project != v.project || !v.p.isActive(Browser) {
-				v.polling = false
-				return
-			}
-			v.refreshStatus(func() {
-				if v.polling && v.serverID.Peek() != "" {
-					v.nextPoll()
-				} else {
-					v.polling = false
-				}
-			})
-		})
-	})
 }
 
 func containsString(items []string, target string) bool {
@@ -328,9 +311,12 @@ func (v *projectPreview) toolbar() {
 	running := v.serverID.Get() != "" || v.staticURL.Get() != ""
 	busy := v.busy.Get()
 	failure := v.failure.Get()
+	if failure == "" {
+		failure = v.statusError.Get()
+	}
 	notice := v.notice.Get()
 	choosing := v.choosing.Get()
-	unavailable := !running && !starting && a != nil && !a.Available
+	unavailable := !running && !starting && (v.checking.Get() || a == nil || !a.Available)
 	label := "运行预览"
 	if starting {
 		label = "停止启动"
@@ -359,7 +345,7 @@ func (v *projectPreview) toolbar() {
 			v.available.Set(nil)
 			v.failure.Set("")
 			v.refreshAvailability()
-			v.refreshStatus(nil)
+			v.refreshStatus()
 		}).Disabled(func() bool { return v.checking.Get() || busy })
 		ui.Show(func() bool { return v.serverID.Get() != "" }, func() {
 			toolButton("terminal", 24, 14, "查看开发服务器终端", func() {
@@ -377,7 +363,13 @@ func (v *projectPreview) toolbar() {
 		ui.Row().Role(ui.RoleAlert).Style(st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Gap(8), st.Padding(6, 10), st.TextColor(kit.Red), text12).Children(func() {
 			kit.Icon("warning", 14)
 			ui.Text(failure).Selectable().Style(kit.Grow, st.LineHeight(1.5))
-			textButton("refresh", "重试", 24, func() { v.toggle("") }).Disabled(func() bool { return v.busy.Get() })
+			textButton("refresh", "重新检查", 24, func() {
+				v.failure.Set("")
+				if a == nil || !a.Available {
+					v.refreshAvailability()
+				}
+				v.refreshStatus()
+			}).Disabled(func() bool { return v.busy.Get() || v.checking.Get() })
 		})
 	})
 	ui.Show(func() bool { return a != nil && !a.Available && failure == "" && notice == "" && !running && !starting }, func() {

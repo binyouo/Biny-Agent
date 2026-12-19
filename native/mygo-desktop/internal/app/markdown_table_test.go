@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
@@ -72,6 +73,10 @@ func TestTableActionsAndSave(t *testing.T) {
 	r.click("CSV")
 	if got := r.Clipboard(); got != "名称,状态\n\"a,\"\"b\"\"\",完成\n追加,2" {
 		t.Fatalf("csv clipboard: %q", got)
+	}
+	html, err := r.ClipboardData().Read(transfer.HTML)
+	if err != nil || string(html) != `<table><thead><tr><th>名称</th><th>状态</th></tr></thead><tbody><tr><td>a,&quot;b&quot;</td><td>完成</td></tr><tr><td>追加</td><td>2</td></tr></tbody></table>` {
+		t.Fatalf("html clipboard: %q %v", html, err)
 	}
 	r.click("复制表格")
 	r.click("Markdown")

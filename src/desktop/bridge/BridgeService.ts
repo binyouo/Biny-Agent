@@ -17,7 +17,7 @@ import { DesktopAgentManager } from "../electron/main/DesktopAgentManager.js";
 import { DesktopProjectService } from "../electron/main/DesktopProjectService.js";
 import { DesktopSettingsTransaction } from "../electron/main/DesktopSettingsTransaction.js";
 import { DesktopStateStore } from "../electron/main/DesktopStateStore.js";
-import { hasContextStatus } from "../renderer/src/app/desktopState.js";
+import { hasContextStatus, shouldRefreshPlan } from "../renderer/src/app/desktopState.js";
 import { formatContextUsage, resolveSessionContextUsage } from "../renderer/src/usagePresentation.js";
 import type { SessionContextUsage } from "../../session/metadata.js";
 import type { SessionEvent } from "../../session/recorder.js";
@@ -124,10 +124,15 @@ export class BridgeService {
     const desktop = await BridgeDesktopApi.create({
       shared: environment.shared === true,
       desktopRoot: environment.desktopRoot, userDataRoot, browser, version: (createRequire(import.meta.url)("../../../package.json") as { version: string }).version, configStore, state, projects, agents, settings, port: window,
+      // 导入服务保存的是实际数据目录。隔离档案的数据目录与用户打开的项目路径不同。
+      importProjects: async () => new Map(await Promise.all(state.projects().map(async (project) => {
+        const root = storage instanceof BridgeUserDataStore ? storage.projectRoot(project) : project.path;
+        return [await fs.realpath(root).catch(() => root), project.id] as const;
+      }))),
       systemDark: () => appearance.dark,
       emit: (method, payload) => {
-        // 终端输出、截图和导航事件必须逐条送达；其余只是“有变化”或最新快照，积压时合并。
-        if (method === "terminalEvent" || method === "appshotsEvent" || method === "computerNavigate") outbox.send({ type: "desktop", method, payload });
+        // 终端输出、截图、导航事件和导入增量必须逐条送达；其余只是“有变化”或最新快照，积压时合并。
+        if (method === "terminalEvent" || method === "appshotsEvent" || method === "computerNavigate" || method === "applicationImportsChanged") outbox.send({ type: "desktop", method, payload });
         else outbox.publish(`desktop:${method}`, () => ({ type: "desktop", method, payload }));
       }
     });
@@ -140,7 +145,15 @@ export class BridgeService {
     const name = operation as BridgeOperation;
     const parsed = bridgeOperations[name].safeParse(params ?? undefined);
     if (!parsed.success) throw new BridgeOperationError("invalid_request", parsed.error.issues[0]?.message ?? "请求参数无效。");
-    return await (this.handlers[name] as (input: unknown) => Promise<unknown>)(parsed.data);
+    const invoke = () => (this.handlers[name] as (input: unknown) => Promise<unknown>)(parsed.data);
+    // 这些原生操作绕过桌面 IPC，仍需和导入互斥，避免任务启动或保存配置时发生自动同步。
+    switch (name) {
+      case "send": case "run.retry": case "run.edit": case "run.resume": case "message.version":
+      case "provider.save": case "provider.remove":
+        return await this.desktop.imports.withRuntimeAdmission(invoke);
+      default:
+        return await invoke();
+    }
   }
 
   async close(): Promise<void> {
@@ -338,6 +351,9 @@ export class BridgeService {
     const view = this.views.get(key);
     if (view) {
       if (event) view.receive(event);
+      if (shouldRefreshPlan(event)) {
+        this.outbox.publish(`plan:${key}`, () => ({ type: "plan", projectId, sessionId }));
+      }
       if (event && hasContextStatus(event)) this.budgets.set(key, event.context.budget);
       this.publishView(view);
     }
@@ -411,6 +427,7 @@ export class BridgeService {
     this.budgets.delete(key);
     this.outbox.discard(`timeline:${key}`);
     this.outbox.discard(`session:${key}`);
+    this.outbox.discard(`plan:${key}`);
   }
 
   private requireView(projectId: string, sessionId: string): BridgeSessionView {

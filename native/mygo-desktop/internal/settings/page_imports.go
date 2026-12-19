@@ -32,8 +32,8 @@ type applicationImportHistory struct {
 }
 
 type applicationImportSelection struct {
-	Source, Label, WorkspaceRoot string
-	ItemIDs                      []string
+	Source, Label, WorkspaceRoot, ProjectID string
+	ItemIDs                                 []string
 }
 
 type applicationImportSync struct {
@@ -89,7 +89,15 @@ func (c *Center) importsPage() {
 		}
 		return ""
 	}
-	chooseSource := func(source string, sync bool, workspace string, savedIDs []string) {
+	selectionProject := func(selection applicationImportSelection) string {
+		for _, project := range c.hooks.projects() {
+			if !project.Missing && (project.ID == selection.ProjectID || selection.ProjectID == "" && project.Path == selection.WorkspaceRoot) {
+				return project.ID
+			}
+		}
+		return ""
+	}
+	chooseSource := func(source string, sync bool, projectID string, savedIDs []string) {
 		if !work.start("preview") {
 			return
 		}
@@ -99,28 +107,19 @@ func (c *Center) importsPage() {
 				return
 			}
 			selectionOnly.Set(sync)
-			if workspace != "" {
-				target.Set(defaultTarget(workspace))
+			if projectID != "" {
+				target.Set(projectID)
 			} else if current := c.hooks.project(); current != "" {
 				target.Set(defaultTarget(current))
 			} else {
 				target.Set(defaultTarget(""))
 			}
 			targetID := target.Peek()
-			workspaceRoot := workspace
-			if workspaceRoot == "" {
-				for _, project := range c.hooks.projects() {
-					if project.ID == targetID {
-						workspaceRoot = project.Path
-						break
-					}
-				}
-			}
 			chosen := savedIDs
 			hasSaved := savedIDs != nil
-			if !hasSaved && workspaceRoot != "" {
+			if !hasSaved && targetID != "" {
 				for _, selection := range snapshot.get().Sync.Selections {
-					if selection.Source != source || selection.WorkspaceRoot != workspaceRoot {
+					if selection.Source != source || selectionProject(selection) != targetID {
 						continue
 					}
 					found := false
@@ -152,7 +151,7 @@ func (c *Center) importsPage() {
 		if preview == nil || target.Peek() == "" || work.busy() || (!selectionOnly.Peek() && selected.PeekLen() == 0) {
 			return
 		}
-		ids := selected.PeekKeys()
+		ids := append([]string{}, selected.PeekKeys()...)
 		input := doc{"previewId": preview.ID, "itemIds": ids, "projectId": target.Peek()}
 		if selectionOnly.Peek() {
 			if !work.start("import") {
@@ -327,21 +326,16 @@ func (c *Center) importsPage() {
 					}
 					for _, selection := range selections {
 						selection := selection
+						projectID := selectionProject(selection)
 						rows(func() {
 							row(selection.Label, selection.WorkspaceRoot+" · "+fmt.Sprintf("%d 项", len(selection.ItemIDs)), func() {
+								if projectID == "" {
+									ui.Text("目标项目不可用").Style(caption)
+									return
+								}
 								button("调整", secondary, func() {
 									customize.Set(false)
-									workspace := selection.WorkspaceRoot
-									projectID := ""
-									for _, project := range c.hooks.projects() {
-										if project.Path == workspace {
-											projectID = project.ID
-										}
-									}
-									if projectID == "" {
-										return
-									}
-									chooseSource(selection.Source, true, workspace, selection.ItemIDs)
+									chooseSource(selection.Source, true, projectID, selection.ItemIDs)
 								})
 							})
 						})
@@ -371,7 +365,11 @@ func (c *Center) importsPage() {
 					ui.Text("导入到项目").Style(heading)
 					choose("导入到项目", projects, target.Get, target.Set, func() bool { return work.busy() || selectionOnly.Get() }).Style(st.Width(st.Fill))
 				})
-				note("同名配置会跳过，MCP 导入后默认关闭。")
+				if selectionOnly.Peek() {
+					note("取消全部勾选并保存，即可移除此同步选择。")
+				} else {
+					note("同名配置会跳过，MCP 导入后默认关闭。")
+				}
 				for _, warning := range preview.Warnings {
 					ui.Text(warning).Style(caption, st.TextColor(kit.Amber))
 				}

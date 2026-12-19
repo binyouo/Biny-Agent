@@ -3,6 +3,8 @@ package panels
 import (
 	"errors"
 	"testing"
+
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
 )
 
 func TestGitCommitFlow(t *testing.T) {
@@ -76,4 +78,34 @@ func TestGitInitializeRepository(t *testing.T) {
 	r.want("当前分支 main", "README.md")
 	r.count("initializeProjectGit", 1)
 	r.clean()
+}
+
+func TestGitRefreshDropsConflictedSelection(t *testing.T) {
+	r := newRig(t, 1440, 900)
+	c := r.panels.scope.Peek().commit
+	c.adopt(gitStatus{Files: []gitFile{{Path: "a", Status: " M"}, {Path: "b", Status: "??"}}})
+	c.toggleAll()
+	c.adopt(gitStatus{Files: []gitFile{{Path: "a", Status: "UU"}, {Path: "b", Status: "??"}}})
+	if c.selected.PeekLen() != 1 || c.selected.PeekHas("a") {
+		t.Fatal("冲突文件仍在提交列表中")
+	}
+}
+
+func TestGitLateCommitDoesNotAffectOtherProject(t *testing.T) {
+	r := newRig(t, 1440, 900)
+	r.backend.results["projectGitStatus"] = gitStatus{Files: []gitFile{{Path: "a", Status: " M"}}}
+	r.backend.hold["commitProjectFiles"] = true
+	r.open(Commit)
+	c := r.panels.scope.Peek().commit
+	c.toggleAll()
+	c.message.Set("save")
+	c.run("commit", "")
+	r.settle()
+	r.project.Set(desk.Project{ID: "p2", Name: "other"})
+	r.settle()
+	r.count("commitProjectFiles", 1).reply <- response{value: gitStatus{Files: []gitFile{{Path: "other", Status: "??"}}}}
+	r.settle()
+	if r.panels.gitCount.Peek() != 0 {
+		t.Fatal("迟到的提交结果覆盖了另一项目的变更数")
+	}
 }

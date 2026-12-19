@@ -79,5 +79,7 @@ func TestComputerHistoryPage(t *testing.T) {
 	r.clickIn("清除全部 Computer History 数据？", "清除")
 	r.last("activityClear")
 	r.want("0")
+	r.wantNo("编辑 MyGo 设置页")
+	r.wantNo("完成 Computer History 设置页")
 	r.shot("computer-history")
 }

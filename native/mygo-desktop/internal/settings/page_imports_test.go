@@ -13,7 +13,7 @@ func TestImportsPage(t *testing.T) {
 			{Source: "codex", Label: "Codex", Detected: false},
 		},
 		History: []applicationImportHistory{{ID: "h1", Source: "claude", Label: "Claude Code", Time: "2026-12-17T08:00:00Z", WorkspaceRoot: "/work/示例 项目", Results: []applicationImportResult{{ID: "r1", Category: "sessions", Label: "会话 A", Status: "imported"}}}},
-		Sync:    applicationImportSync{Enabled: false, HasSelection: true, Selections: []applicationImportSelection{{Source: "claude", Label: "Claude Code", WorkspaceRoot: "/work/示例 项目", ItemIDs: []string{"s1"}}}},
+		Sync:    applicationImportSync{Enabled: false, HasSelection: true, Selections: []applicationImportSelection{{Source: "claude", Label: "Claude Code", WorkspaceRoot: "/data/projects/p1", ProjectID: "p1", ItemIDs: []string{"s1"}}}},
 	}
 	r.backend.set("applicationImports", snapshot)
 	preview := applicationImportPreview{ID: "pv1", Source: "claude", Label: "Claude Code", Items: []applicationImportItem{
@@ -70,7 +70,7 @@ func TestImportsPage(t *testing.T) {
 	r.want("0 项已选")
 	r.click("保存同步选择")
 	args = r.last("configureApplicationImportSync")[0].(map[string]any)
-	if args["previewId"] != "pv1" {
+	if ids, ok := args["itemIds"].([]any); !ok || len(ids) != 0 || args["previewId"] != "pv1" {
 		t.Fatal(args)
 	}
 	r.shot("imports")

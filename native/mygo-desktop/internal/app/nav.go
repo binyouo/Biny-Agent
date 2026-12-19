@@ -91,13 +91,20 @@ func (s *Store) arrive(going *navigation) {
 	}
 	s.resetTimeline()
 	s.session.Set(going.target.SessionID)
+	// openSession 已排队写入已读状态。等首帧到达再更新侧栏，避免失败或取消时误清。
+	if session, ok := s.catalog.session(going.target); ok && session.Unread {
+		s.catalog.update(going.target, func(item desk.Session) desk.Session {
+			item.Unread = false
+			return item
+		})
+	}
 	s.heroStart.Set(false)
 	s.draftProject.Set("")
-	s.schedulePlan()
 	s.finish(s.nav)
 	if going.state != nil {
 		s.state.Set(*going.state)
 	}
+	s.schedulePlan()
 	for _, frame := range going.frames {
 		s.applyTimeline(frame)
 	}
@@ -166,7 +173,6 @@ func (s *Store) showDraft() {
 		s.client.Op("session.close", s.here(), nil, nil)
 	}
 	s.resetTimeline()
-	s.clearPlan()
 	s.session.Set("")
 	s.draftProject.Set("")
 	s.loading.Set(false)

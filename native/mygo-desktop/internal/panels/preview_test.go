@@ -1,6 +1,10 @@
 package panels
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
+)
 
 func TestPreviewStaticAndStop(t *testing.T) {
 	r := newRig(t, 1440, 900)
@@ -46,7 +50,7 @@ func TestPreviewScriptAndHtmlEntry(t *testing.T) {
 	r.open(Browser)
 	r.want("运行预览")
 	r.click("运行预览")
-	r.want("停止预览", "正在启动 npm run dev…")
+	r.want("停止预览", "预览服务已启动。")
 	v := r.panels.browser.preview("p1")
 	if v.serverID.Peek() != "t1" || !v.opened["http://localhost:5173/"] {
 		t.Fatalf("脚本预览状态不正确：%q %v", v.serverID.Peek(), v.opened)
@@ -74,4 +78,53 @@ func TestPreviewScriptAndHtmlEntry(t *testing.T) {
 	}
 	other.wantNo("选择要预览的 HTML 页面")
 	other.clean()
+}
+
+func TestPreviewSwitchProjectsDuringRequests(t *testing.T) {
+	r := newRig(t, 1440, 900)
+	home := r.project.Peek()
+	away := desk.Project{ID: "p2", Name: "other"}
+	r.backend.hold["projectPreviewAvailability"] = true
+	r.backend.hold["startProjectPreview"] = true
+	r.backend.results["projectPreviewStatus"] = previewStatus{Kind: "stopped"}
+	r.open(Browser)
+	v := r.panels.browser.preview("p1")
+	r.project.Set(away)
+	r.settle()
+	r.count("projectPreviewAvailability", 1).reply <- response{value: previewAvailability{Available: true, Command: "npm run dev"}}
+	r.settle()
+	r.project.Set(home)
+	r.settle()
+	r.open(Browser)
+	if v.checking.Peek() || v.available.Peek() == nil {
+		t.Fatal("切回项目后预览入口仍在检查")
+	}
+	r.click("运行预览")
+	r.project.Set(away)
+	r.settle()
+	r.count("startProjectPreview", 1).reply <- response{value: previewStart{Kind: "static", URL: "http://localhost:4000/"}}
+	r.settle()
+	if v.busy.Peek() || len(v.opened) != 0 {
+		t.Fatal("后台项目应结束等待，且不能抢占浏览器")
+	}
+	r.project.Set(home)
+	r.settle()
+	r.open(Browser)
+	r.click("运行预览")
+	r.count("startProjectPreview", 2)
+}
+
+func TestPreviewWaitsForEntryCheck(t *testing.T) {
+	r := newRig(t, 1440, 900)
+	r.backend.hold["projectPreviewAvailability"] = true
+	r.backend.results["projectPreviewStatus"] = previewStatus{Kind: "stopped"}
+	r.open(Browser)
+	v := r.panels.browser.preview("p1")
+	v.toggle("")
+	r.settle()
+	r.count("startProjectPreview", 0)
+	r.count("projectPreviewAvailability", 1).reply <- response{value: previewAvailability{Available: true, Kind: "static", Entries: []string{"a.html", "b.html"}}}
+	r.settle()
+	r.click("运行预览")
+	r.want("选择要预览的 HTML 页面")
 }

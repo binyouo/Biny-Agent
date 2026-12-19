@@ -163,6 +163,9 @@ func (c *catalog) merge(projectID string, sessions []desk.Session, only bool) {
 		}
 		added[session.ID] = true
 		session.ProjectID = projectID
+		if c.s.isCurrent(projectID, session.ID) {
+			session.Unread = false
+		}
 		if session.HasChildren == nil {
 			session.HasChildren = known[session.ID].HasChildren
 		}

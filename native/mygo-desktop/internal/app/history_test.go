@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/panels"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -118,5 +119,64 @@ func BenchmarkTimelineAppend(b *testing.B) {
 				s.rowIndex["0"].text.Set("text")
 			}
 		})
+	}
+}
+
+func TestOpenedSessionClearsOnlyItsUnreadIndicator(t *testing.T) {
+	r := newRig(t, 1180, 760)
+	a, b := sessionOne, sessionTwo
+	a.Unread, b.Unread = true, true
+	r.ready(a, b)
+	ref := desk.SessionRef{ProjectID: "p1", SessionID: "s1"}
+	r.store.OpenSession(ref)
+	r.settle()
+	if session, _ := r.store.catalog.session(ref); !session.Unread {
+		t.Fatal("打开完成前不能清除未读")
+	}
+	r.timeline("s1", 1, 1, params{"reset": true, "rows": []RowData{userRow("m1", "test")}})
+	if session, _ := r.store.catalog.session(ref); session.Unread {
+		t.Fatal("已打开的会话仍标记未读")
+	}
+	if other, _ := r.store.catalog.session(desk.SessionRef{ProjectID: "p1", SessionID: "s2"}); !other.Unread {
+		t.Fatal("清除了另一会话的未读")
+	}
+	if len(r.backend.named("markSessionRead")) != 0 {
+		t.Fatal("openSession 已负责持久化，不应重复写入")
+	}
+}
+
+func TestGitPanelUpdatesProjectBranchAndDirtyFlag(t *testing.T) {
+	r := started(t)
+	r.backend.set("projectGitStatus", params{"branch": "feature", "files": []params{{"path": "README.md", "status": " M"}}})
+	r.store.panels.Show(panels.Commit)
+	r.settle()
+	project := r.store.workspace.Peek().Project
+	summary, _ := r.store.catalog.project("p1")
+	if project.Branch != "feature" || !project.Dirty || summary != project {
+		t.Fatalf("标题栏与 Git 面板不同步：%+v %+v", project, summary)
+	}
+
+	project.Branch = "next"
+	r.backend.set("switchProjectBranch", desk.Workspace{Project: project})
+	r.backend.set("projectGitStatus", params{"branch": "next"})
+	r.store.branches.change("switchProjectBranch", "p1", "next", "已切换到分支", func(err error) {
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+	r.settle()
+	if len(r.backend.named("projectGitStatus")) != 2 || r.store.workspace.Peek().Project.Dirty {
+		t.Fatal("从标题栏切换分支后，提交面板没有重新读取变更")
+	}
+}
+
+func TestImportNotificationRefreshesSessionCatalog(t *testing.T) {
+	r := started(t)
+	r.event(params{"type": "desktop", "method": "applicationImportsChanged", "payload": params{
+		"projects": []params{{"projectId": "p1", "sessionIds": []string{"imported"}}},
+	}})
+	entry := r.store.catalog.refresh["p1"]
+	if entry == nil || !entry.extra["imported"] {
+		t.Fatal("未刷新导入会话")
 	}
 }

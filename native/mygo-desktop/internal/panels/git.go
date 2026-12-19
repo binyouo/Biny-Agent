@@ -28,19 +28,20 @@ type gitBranch struct {
 }
 
 type commit struct {
-	p        *Panels
-	project  string
-	status   *ui.Signal[*gitStatus]
-	branches *ui.Signal[[]gitBranch]
-	selected *ui.Set[string]
-	message  *ui.Signal[string]
-	loading  *ui.Signal[bool]
-	busy     *ui.Signal[bool]
-	failure  *ui.Signal[string]
-	notice   *ui.Signal[string]
-	notRepo  *ui.Signal[bool]
-	menu     *ui.Signal[bool]
-	seq      int
+	p               *Panels
+	project         string
+	status          *ui.Signal[*gitStatus]
+	branches        *ui.Signal[[]gitBranch]
+	selected        *ui.Set[string]
+	selectablePaths []string
+	message         *ui.Signal[string]
+	loading         *ui.Signal[bool]
+	busy            *ui.Signal[bool]
+	failure         *ui.Signal[string]
+	notice          *ui.Signal[string]
+	notRepo         *ui.Signal[bool]
+	menu            *ui.Signal[bool]
+	seq             int
 }
 
 func newCommit(p *Panels, project string) *commit {
@@ -54,6 +55,15 @@ func newCommit(p *Panels, project string) *commit {
 }
 
 func (c *commit) current() bool { return c.p.scope.Peek().commit == c }
+
+// BranchChanged 让已打开过的提交面板丢弃切换分支前的查询结果。
+// 面板自己发起的切换由完成回调刷新。
+func (p *Panels) BranchChanged(project string) {
+	c := p.scope.Peek().commit
+	if c.project == project && !c.busy.Peek() && (c.loading.Peek() || c.status.Peek() != nil || c.notRepo.Peek()) {
+		c.load()
+	}
+}
 
 func (c *commit) load() {
 	c.seq++
@@ -71,7 +81,8 @@ func (c *commit) load() {
 				c.branches.Set(nil)
 				c.notRepo.Set(true)
 				c.selected.Clear()
-				c.p.gitCount.Set(0)
+				c.selectablePaths = nil
+				c.publishStatus("", 0)
 				return
 			}
 			c.failure.Set(err.Error())
@@ -93,13 +104,27 @@ func (c *commit) loadBranches(seq int) {
 	}, "listProjectBranches", c.project)
 }
 
+func (c *commit) publishStatus(branch string, count int) {
+	c.p.gitCount.Set(count)
+	if c.p.GitStatusChanged != nil {
+		c.p.GitStatusChanged(c.project, branch, count > 0)
+	}
+}
+
 func (c *commit) adopt(status gitStatus) {
+	if previous := c.status.Peek(); previous != nil && previous.Branch != status.Branch {
+		c.selected.Clear()
+	}
 	c.status.Set(&status)
 	c.notRepo.Set(false)
-	c.p.gitCount.Set(len(status.Files))
+	c.publishStatus(status.Branch, len(status.Files))
+	c.selectablePaths = nil
 	kept := map[string]bool{}
 	for _, file := range status.Files {
-		kept[file.Path] = true
+		if gitSelectable(file) {
+			c.selectablePaths = append(c.selectablePaths, file.Path)
+			kept[file.Path] = true
+		}
 	}
 	for _, path := range c.selected.PeekKeys() {
 		if !kept[path] {
@@ -109,7 +134,7 @@ func (c *commit) adopt(status gitStatus) {
 }
 
 func (c *commit) initialize() {
-	if c.busy.Peek() {
+	if c.busy.Peek() || c.loading.Peek() {
 		return
 	}
 	c.busy.Set(true)
@@ -135,31 +160,9 @@ func gitSelectable(file gitFile) bool {
 	return !strings.Contains(file.Status, "U") && !strings.Contains(file.Status, "AA") && !strings.Contains(file.Status, "DD")
 }
 
-func (c *commit) selectable() []gitFile {
-	status := c.status.Peek()
-	if status == nil {
-		return nil
-	}
-	var files []gitFile
-	for _, file := range status.Files {
-		if gitSelectable(file) {
-			files = append(files, file)
-		}
-	}
-	return files
-}
-
 func (c *commit) allSelected() bool {
-	files := c.selectable()
-	if len(files) == 0 {
-		return false
-	}
-	for _, file := range files {
-		if !c.selected.PeekHas(file.Path) {
-			return false
-		}
-	}
-	return true
+	count := c.selected.Len()
+	return count > 0 && count == len(c.selectablePaths)
 }
 
 func (c *commit) toggleAll() {
@@ -167,15 +170,11 @@ func (c *commit) toggleAll() {
 		c.selected.Clear()
 		return
 	}
-	paths := make([]string, 0, len(c.selectable()))
-	for _, file := range c.selectable() {
-		paths = append(paths, file.Path)
-	}
-	c.selected.Replace(paths...)
+	c.selected.Replace(c.selectablePaths...)
 }
 
 func (c *commit) refresh() {
-	if c.busy.Peek() {
+	if c.busy.Peek() || c.loading.Peek() {
 		return
 	}
 	c.load()
@@ -183,11 +182,11 @@ func (c *commit) refresh() {
 
 // run 执行提交、拉取、推送或切换分支，成功后用返回的状态刷新面板。
 func (c *commit) run(action, branch string) {
-	if c.busy.Peek() {
+	if c.busy.Peek() || c.loading.Peek() {
 		return
 	}
 	status := c.status.Peek()
-	if action != "branch" && status == nil {
+	if status == nil || !c.current() {
 		return
 	}
 	if action == "branch" {
@@ -199,6 +198,9 @@ func (c *commit) run(action, branch string) {
 		c.failure.Set("")
 		c.notice.Set("")
 		done := func(err error) {
+			if !c.current() {
+				return
+			}
 			c.busy.Set(false)
 			if err != nil {
 				c.failure.Set(err.Error())
@@ -226,6 +228,9 @@ func (c *commit) run(action, branch string) {
 	c.failure.Set("")
 	c.notice.Set("")
 	adopt := func(next gitStatus, err error) {
+		if !c.current() {
+			return
+		}
 		c.busy.Set(false)
 		if err != nil {
 			c.failure.Set(err.Error())
@@ -292,9 +297,9 @@ func (c *commit) toolbar() {
 		}
 		return "读取分支…"
 	}
-	busy := func() bool { return c.busy.Get() || c.status.Get() == nil }
+	busy := func() bool { return c.busy.Get() || c.loading.Get() || c.status.Get() == nil }
 	toolbar(func() {
-		trigger := ui.ButtonBase().Label(func() string { return "当前分支 " + branch() }).Tooltip("选择 Git 分支").FocusRing(false).OnClick(func() {
+		trigger := ui.ButtonBase().Label(func() string { return "当前分支 " + branch() }).Tooltip("选择 Git 分支").Disabled(busy).FocusRing(false).OnClick(func() {
 			c.menu.Set(!c.menu.Peek())
 		}).Style(
 			st.Direction(st.Horizontal), st.Height(24), st.MaxWidth(190), st.NoShrink(true), st.Align(st.Center), st.Gap(5), st.Padding(0, 7), st.Radius(8),
@@ -356,7 +361,7 @@ func (c *commit) form() {
 				st.FontWeight(st.Medium), st.Background(kit.Accent), st.TextColor(kit.OnAccent), st.Hover(st.Background(kit.AccentHover)),
 				st.Disabled(st.Opacity(0.4)), kit.FocusRing, kit.Colors(kit.Quick),
 			).Disabled(func() bool {
-				return c.busy.Get() || strings.TrimSpace(c.message.Get()) == "" || c.selected.Len() == 0
+				return c.busy.Get() || c.loading.Get() || strings.TrimSpace(c.message.Get()) == "" || c.selected.Len() == 0
 			}).Children(func() {
 				ui.Show(c.busy, func() { miniSpinner() })
 				ui.Text(func() string {
@@ -374,7 +379,7 @@ func (c *commit) list(status *gitStatus) {
 	ui.Row().Style(st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(8), st.Padding(8, 12, 4, 12), text12, st.TextColor(kit.Secondary)).Children(func() {
 		ui.Text(fmt.Sprintf("变更（%d）", len(status.Files)))
 		ui.Row().Style(st.Align(st.Center), st.Gap(6)).Children(func() {
-			kit.CheckBox(c.allSelected, "选择所有变更", c.toggleAll)
+			kit.CheckBox(c.allSelected, "选择所有变更", c.toggleAll).Disabled(func() bool { return c.busy.Get() || c.loading.Get() || len(c.selectablePaths) == 0 })
 			ui.Text("全选").Style(text12)
 		})
 	})
@@ -388,7 +393,7 @@ func (c *commit) list(status *gitStatus) {
 			selectable := gitSelectable(file)
 			ui.Row().Style(st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Gap(8), st.Padding(5, 12), text12).Children(func() {
 				ui.Show(func() bool { return selectable }, func() {
-					kit.CheckBox(func() bool { return c.selected.Has(file.Path) }, "选择 "+file.Path, func() { c.selected.Toggle(file.Path) })
+					kit.CheckBox(func() bool { return c.selected.Has(file.Path) }, "选择 "+file.Path, func() { c.selected.Toggle(file.Path) }).Disabled(func() bool { return c.busy.Get() || c.loading.Get() })
 				}, func() {
 					ui.Box().Style(st.Size(14), st.NoShrink(true))
 				})

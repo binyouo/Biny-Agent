@@ -31,7 +31,7 @@ func TestRemoteAccessPage(t *testing.T) {
 		return status
 	})
 	r.backend.set("remoteAccessSetRelay", func(args []any) any {
-		if args[0] == nil {
+		if _, ok := args[0].(string); !ok {
 			status.OfficialRelay = true
 			status.Relay = "https://relay.biny.online"
 		} else {
@@ -41,7 +41,7 @@ func TestRemoteAccessPage(t *testing.T) {
 		return status
 	})
 	r.backend.set("remoteAccessSetToken", func(args []any) any {
-		status.HasToken = args[0] != nil
+		status.HasToken = !yes(args[0], "$null")
 		return status
 	})
 	r.backend.set("remoteAccessRegenerate", func([]any) any {
@@ -119,6 +119,16 @@ func TestRemoteAccessPage(t *testing.T) {
 	r.click("保存")
 	if args := r.last("remoteAccessSetToken"); len(args) != 1 || args[0] != "secret" {
 		t.Fatal(args)
+	}
+	r.click("清除")
+	r.clickIn("清除中继令牌？", "清除")
+	if args := r.last("remoteAccessSetToken"); !yes(args[0], "$null") {
+		t.Fatal("清除令牌需要显式 null", args)
+	}
+	r.click("Biny 中继")
+	r.clickIn("切回 Biny 中继？", "切换")
+	if args := r.last("remoteAccessSetRelay"); !yes(args[0], "$null") {
+		t.Fatal("恢复默认中继需要显式 null", args)
 	}
 	r.click("测试连接")
 	r.want("已连接")

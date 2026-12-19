@@ -35,6 +35,15 @@ func (s *Store) newPanels() *panels.Panels {
 	p.ChangeCount = func() int { return len(s.changedFiles()) }
 	p.ChangesView = s.changedFilesView
 	p.ToolsView = s.toolsView
+	p.GitStatusChanged = func(projectID, branch string, dirty bool) {
+		workspace := s.workspace.Peek()
+		if workspace.Project.ID != projectID || (workspace.Project.Branch == branch && workspace.Project.Dirty == dirty) {
+			return
+		}
+		workspace.Project.Branch, workspace.Project.Dirty = branch, dirty
+		s.workspace.Set(workspace)
+		s.catalog.putProject(workspace.Project)
+	}
 	p.SwitchBranch = func(projectID, branch string, done func(error)) {
 		s.branches.change("switchProjectBranch", projectID, branch, "已切换到分支", done)
 	}

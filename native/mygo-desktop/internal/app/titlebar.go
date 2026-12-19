@@ -56,6 +56,7 @@ func (b *branches) change(method, project, branch, message string, done func(err
 	b.s.client.Invoke(func(workspace desk.Workspace, err error) {
 		if err == nil {
 			b.s.mergeWorkspace(workspace)
+			b.s.panels.BranchChanged(project)
 			b.load(project)
 			b.s.tell(message + " " + branch)
 		}

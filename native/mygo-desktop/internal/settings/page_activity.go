@@ -236,9 +236,14 @@ func (a *activityPage) overview() {
 				note("超过存储上限时会自动清理旧截图。")
 				button("清除全部数据", danger, func() {
 					a.ask(question{title: "清除全部 Computer History 数据？", text: "会删除本机采集的会话、截图、OCR 与事件记录，此操作无法撤销。", action: "清除", yes: func() {
-						a.clear.run("clear", func(next activityRuntime) { a.runtime.use(next) }, "activityClear")
+						a.clear.run("clear", func(next activityRuntime) {
+							a.runtime.use(next)
+							a.results.Set(nil)
+							a.query.Set("")
+							a.report.Set("")
+						}, "activityClear")
 					}})
-				}).Disabled(func() bool { return a.clear.busy() || runtime.Sessions == 0 })
+				}).Disabled(func() bool { return a.clear.busy() || a.work.busy() || runtime.Sessions == 0 })
 			})
 			alert(func() string {
 				if message := a.work.err.Get(); message != "" {
@@ -267,7 +272,7 @@ func (a *activityPage) permissionsSection() {
 						if permissions.ScreenRecording == "granted" {
 							status, tone = "已授权", "ok"
 						} else if permissions.ScreenRecording == "unknown" {
-							status, tone = "检查中", ""
+							status, tone = "状态未知", ""
 						}
 						ui.Row().Style(st.Align(st.Center), st.Gap(8)).Children(func() {
 							pill(status, tone)
@@ -633,7 +638,7 @@ func formatActivityDuration(start, end string) string {
 func (a *activityPage) searchSection() {
 	search := func() {
 		query := strings.TrimSpace(a.query.Peek())
-		if query == "" || !a.work.start("search") {
+		if query == "" || a.clear.busy() || !a.work.start("search") {
 			return
 		}
 		a.Client.Invoke(func(results []activitySearchResult, err error) {
@@ -644,7 +649,7 @@ func (a *activityPage) searchSection() {
 		}, "activitySearch", query, 50)
 	}
 	loadReport := func() {
-		if !a.work.start("report") {
+		if a.clear.busy() || !a.work.start("report") {
 			return
 		}
 		a.Client.Invoke(func(result activityReport, err error) {
@@ -664,8 +669,8 @@ func (a *activityPage) searchSection() {
 	section("历史搜索与报告", func() {
 		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
 			searchBox("搜索 Computer History", "搜索活动、窗口标题或 OCR 文本", a.query).Style(kit.Grow)
-			button("搜索", secondary, search).Disabled(func() bool { return a.work.busy() || strings.TrimSpace(a.query.Get()) == "" })
-			button("生成今日报告", secondary, loadReport).Disabled(a.work.busy)
+			button("搜索", secondary, search).Disabled(func() bool { return a.work.busy() || a.clear.busy() || strings.TrimSpace(a.query.Get()) == "" })
+			button("生成今日报告", secondary, loadReport).Disabled(func() bool { return a.work.busy() || a.clear.busy() })
 		})
 		alert(func() string { return a.work.err.Get() })
 		ui.Dynamic(func() {

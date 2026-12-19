@@ -18,7 +18,7 @@ func TestPlanGoalTodoBars(t *testing.T) {
 				{NodeID: "n1", Key: "a", Title: "补齐 Git 面板", Status: "running", Block: &PlanBlock{TaskKey: "a", Title: "补齐 Git 面板"}},
 				{NodeID: "n2", Key: "b", Title: "验证", Status: "pending", Block: &PlanBlock{TaskKey: "b", Title: "验证"}},
 			},
-			PendingApprovals: []PlanApproval{{NodeID: "n2", Key: "b", ApprovalID: "ap1", TaskRunID: "t1", Reason: "需要运行测试", Command: "go test ./..."}},
+			PendingApprovals: []PlanApproval{{NodeID: "n2", Key: "b", ApprovalID: "ap1", TaskRunID: "t1", Reason: "需要运行测试", Cwd: "/work/server", Command: "go test ./..."}},
 		}},
 		Todos: []TodoItem{{Content: "接通 Git 提交", Status: "completed"}, {Content: "实现项目预览", Status: "in_progress"}},
 		Goal:  &SessionGoal{GoalID: "goal1", Revision: 2, SessionID: "s1", Objective: "让 MyGo 替代 Electron", Status: "active", TokenBudget: intPtr(5000), TokensUsed: 1200, UsageKnown: true},
@@ -37,6 +37,7 @@ func TestPlanGoalTodoBars(t *testing.T) {
 	r.want("(0/2)")
 	r.want("补齐 Git 面板")
 	r.want("等待验收授权 · b")
+	r.want("工作目录：/work/server")
 
 	r.click("暂停目标")
 	lastMutation := func() (string, map[string]any) {
@@ -51,11 +52,7 @@ func TestPlanGoalTodoBars(t *testing.T) {
 	if op, payload := lastMutation(); op != "session.goal.pause" || payload["sessionId"] != "s1" {
 		t.Fatalf("暂停目标 %s %v", op, payload)
 	}
-	if expected, _ := lastMutation(); true {
-		_ = expected
-	}
-	calls := r.backend.named("runtimeMutation")
-	payload := calls[len(calls)-1].Args[2].(map[string]any)
+	_, payload := lastMutation()
 	expected := payload["expected"].(map[string]any)
 	if expected["goalId"] != "goal1" || expected["revision"] != float64(2) {
 		t.Fatalf("目标版本 %v", expected)
@@ -158,4 +155,50 @@ func TestGoalFullDetails(t *testing.T) {
 	r.want("目标正文")
 	r.want("证据")
 	r.want("这是证据摘要")
+}
+
+func TestPlanIgnoresOutdatedReadAndDuplicateActions(t *testing.T) {
+	r := started(t)
+	r.backend.holdOp("planProjection")
+	r.backend.holdOp("runtimeMutation")
+	r.open("s1", 1)
+	r.store.loadPlan()
+	r.settle()
+	r.store.loadPlan()
+	r.settle()
+	current := PlanProjection{SessionID: "s1", Plans: []Plan{{GraphID: "g", Objective: "新计划", Revision: json.RawMessage("1"), Status: "draft", Nodes: []PlanNode{{Key: "step"}}}}}
+	r.answer("planProjection", 1, current, nil)
+	r.answer("planProjection", 0, PlanProjection{SessionID: "s1"}, nil)
+	r.want("新计划")
+	r.state("s1", func(state *SessionState) { state.Busy = true })
+	_ = r.Click("确认并开始")
+	r.settle()
+	if len(r.backend.named("runtimeMutation")) != 0 {
+		t.Fatal("回合进行中不应启动计划")
+	}
+	r.state("s1", func(*SessionState) {})
+	r.click("确认并开始")
+	_ = r.Click("确认并开始")
+	r.settle()
+	if len(r.backend.named("runtimeMutation")) != 1 {
+		t.Fatal("重复启动计划")
+	}
+}
+
+func TestPlanRefreshCoalescesCurrentSessionEvents(t *testing.T) {
+	r := started(t)
+	r.open("s1", 1, RowData{Kind: "assistant", Key: "reply", Text: "text"})
+	r.store.cancelPlanTimer()
+	r.timeline("s1", 1, 2, params{"append": []params{{"key": "reply", "text": "..."}}})
+	r.event(params{"type": "plan", "projectId": "p1", "sessionId": "s2"})
+	if r.store.planTimer != nil {
+		t.Fatal("文本增量和其他会话不应触发计划查询")
+	}
+	event := params{"type": "plan", "projectId": "p1", "sessionId": "s1"}
+	r.event(event)
+	timer := r.store.planTimer
+	r.event(event)
+	if timer == nil || timer != r.store.planTimer {
+		t.Fatal("同一会话的连续计划事件应合并查询")
+	}
 }

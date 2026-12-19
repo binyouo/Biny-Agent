@@ -58,7 +58,7 @@
 | `exportSession` | `desktop:session:export` | 同名引用 | app/sidebar_view.go |
 | `importSession` | `desktop:session:import` | 同名引用 | app/sessions.go |
 | `applicationImports` | `desktop:imports:snapshot` | 同名引用 | settings/page_imports.go |
-| `applicationImportsChanged` | `desktop:imports:changed` | 同名引用 | settings/center.go |
+| `applicationImportsChanged` | `desktop:imports:changed` | 同名引用 | app/store.go |
 | `previewApplicationImport` | `desktop:imports:preview` | 同名引用 | settings/page_imports.go |
 | `runApplicationImport` | `desktop:imports:run` | 同名引用 | settings/page_imports.go |
 | `setApplicationImportSync` | `desktop:imports:sync:set` | 同名引用 | settings/page_imports.go |

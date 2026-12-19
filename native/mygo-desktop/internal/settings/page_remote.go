@@ -208,7 +208,7 @@ func (r *remotePage) chooseRelay(mode string) {
 		r.work.run("relay", func(status remoteAccessStatus) {
 			r.relayDraft.Set("")
 			r.adopt(status)
-		}, "remoteAccessSetRelay", nil)
+		}, "remoteAccessSetRelay", desk.Null)
 	}
 	if status.State != "disabled" {
 		r.ask(question{title: "切回 Biny 中继？", text: "会生成新的配对码，已配对设备需要重新扫码。", action: "切换", yes: useOfficial})
@@ -246,7 +246,7 @@ func (r *remotePage) clearToken() {
 		r.work.run("token", func(status remoteAccessStatus) {
 			r.token.Set("")
 			r.adopt(status)
-		}, "remoteAccessSetToken", nil)
+		}, "remoteAccessSetToken", desk.Null)
 	}})
 }
 
@@ -478,6 +478,8 @@ func (r *remotePage) connection(status remoteAccessStatus, busy bool) {
 					return "中继拒绝了这个令牌，请换一个有效的令牌。"
 				case status.TokenRejected:
 					return "这个中继需要令牌，请先粘贴令牌。"
+				case status.HasToken && !status.Persistent:
+					return "令牌仅在本次运行期间有效。"
 				case status.HasToken:
 					return "已保存，只加密存放在这台电脑上。"
 				default:

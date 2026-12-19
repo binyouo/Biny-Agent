@@ -85,14 +85,25 @@ type SessionGoal struct {
 }
 
 func (s *Store) clearPlan() {
+	s.planSeq++
+	s.planBusy = ui.NewSignal(false)
+	s.goalSaving.Set(false)
+	s.closeGoalEdit()
+	s.plan.Set(nil)
+	s.cancelPlanTimer()
+}
+
+func (s *Store) cancelPlanTimer() {
 	if s.planTimer != nil {
 		s.planTimer.Stop()
 		s.planTimer = nil
 	}
-	s.plan.Set(nil)
 }
 
 func (s *Store) loadPlan() {
+	s.cancelPlanTimer()
+	s.planSeq++
+	seq := s.planSeq
 	project, session := s.project.Peek(), s.session.Peek()
 	if project == "" || session == "" {
 		s.plan.Set(nil)
@@ -102,23 +113,26 @@ func (s *Store) loadPlan() {
 		if err != nil {
 			return
 		}
-		if project == s.project.Peek() && session == s.session.Peek() {
+		if seq == s.planSeq && projection.SessionID == session && s.isCurrent(project, session) {
 			s.plan.Set(&projection)
 		}
 	}, "planProjection", project, session)
 }
 
-// schedulePlan 在时间线变化后延迟重读计划与待办，避免流式输出时频繁查询。
+// 合并一次突发的计划变更，持续输出时也能看到最新进度。
 func (s *Store) schedulePlan() {
-	if s.session.Peek() == "" {
+	if s.session.Peek() == "" || s.planTimer != nil {
 		return
 	}
-	if s.planTimer != nil {
-		s.planTimer.Stop()
-	}
-	s.planTimer = time.AfterFunc(200*time.Millisecond, func() {
-		s.client.Post(func() { s.loadPlan() })
+	var timer *time.Timer
+	timer = time.AfterFunc(200*time.Millisecond, func() {
+		s.client.Post(func() {
+			if timer == s.planTimer {
+				s.loadPlan()
+			}
+		})
 	})
+	s.planTimer = timer
 }
 
 func (s *Store) runtimeMutation(operation string, payload params, done func()) {
@@ -134,7 +148,8 @@ func (s *Store) runtimeMutation(operation string, payload params, done func()) {
 // mutateRuntime 执行运行时变更；调用方自己处理错误，同一时间只允许一个变更。
 func (s *Store) mutateRuntime(operation string, payload params, done func(error)) {
 	project, session := s.project.Peek(), s.session.Peek()
-	if project == "" || s.planBusy.Peek() {
+	pending := s.planBusy
+	if project == "" || session == "" || pending.Peek() || (operation == "plan.start" && s.state.Peek().Busy) {
 		if done != nil {
 			done(errMutationBusy)
 		}
@@ -144,9 +159,12 @@ func (s *Store) mutateRuntime(operation string, payload params, done func(error)
 		payload = params{}
 	}
 	payload["sessionId"] = session
-	s.planBusy.Set(true)
+	pending.Set(true)
 	s.client.Invoke(func(_ json.RawMessage, err error) {
-		s.planBusy.Set(false)
+		if pending != s.planBusy {
+			return
+		}
+		pending.Set(false)
 		if done != nil {
 			done(err)
 		}
@@ -163,16 +181,25 @@ func (s *Store) planBars() {
 		if projection == nil || projection.SessionID != session || session == "" {
 			return
 		}
+		plan := activePlan(projection.Plans)
+		goal := projection.Goal
+		showGoal := goal != nil && goal.SessionID == session && goal.Status != "completed"
+		if !showGoal && len(projection.Todos) == 0 && plan == nil {
+			return
+		}
 		busy := s.planBusy.Get()
-		if goal := projection.Goal; goal != nil && goal.SessionID == session && goal.Status != "completed" {
-			s.goalBar(goal, busy)
-		}
-		if len(projection.Todos) > 0 {
-			s.todoBar(projection.Todos)
-		}
-		if plan := activePlan(projection.Plans); plan != nil {
-			s.planBar(*plan, busy)
-		}
+		size := ui.Current().Size()
+		ui.ScrollView().Label("会话进度").Style(st.Width(st.Fill), st.MaxHeight(func() float32 { return size.Get().Height * 0.4 }), st.Gap(8)).Children(func() {
+			if showGoal {
+				s.goalBar(goal, busy)
+			}
+			if len(projection.Todos) > 0 {
+				s.todoBar(projection.Todos)
+			}
+			if plan != nil {
+				s.planBar(*plan, busy)
+			}
+		})
 	})
 }
 
@@ -275,7 +302,6 @@ func iconButton(icon, label string, disabled bool, run func()) ui.Element {
 }
 
 func (s *Store) todoBar(todos []TodoItem) {
-	busy := s.state.Get().Busy
 	completed := 0
 	var current string
 	for _, todo := range todos {
@@ -307,11 +333,13 @@ func (s *Store) todoBar(todos []TodoItem) {
 					case "completed":
 						kit.Icon("check", 12).Style(st.TextColor(kit.Green))
 					case "in_progress":
-						if busy {
-							kit.Ring(10, 1.5, kit.Accent, kit.Border, 800*time.Millisecond)
-						} else {
-							kit.Icon("circle", 12).Style(st.TextColor(kit.Accent))
-						}
+						ui.Dynamic(func() {
+							if s.state.Get().Busy {
+								kit.Ring(10, 1.5, kit.Accent, kit.Border, 800*time.Millisecond)
+							} else {
+								kit.Icon("circle", 12).Style(st.TextColor(kit.Accent))
+							}
+						})
 					default:
 						kit.Icon("circle", 12).Style(st.TextColor(kit.Tertiary))
 					}
@@ -521,7 +549,7 @@ func (s *Store) planBar(plan Plan, busy bool) {
 			ui.Text(title).Style(kit.Font(12), st.FontWeight(st.Medium), kit.Grow, st.SingleLine(true)).Tooltip(title)
 			ui.Text(fmt.Sprintf("(%d/%d)", view.done, view.total)).Style(kit.Font(11), st.TextColor(kit.Tertiary), kit.Tabular)
 			if plan.Status == "draft" {
-				ui.ButtonBase().Label("确认并开始").FocusRing(false).Disabled(busy).OnClick(func() {
+				ui.ButtonBase().Label("确认并开始").FocusRing(false).Disabled(func() bool { return busy || s.state.Get().Busy }).OnClick(func() {
 					s.runtimeMutation("plan.start", params{"graphId": plan.GraphID, "revision": plan.Revision}, nil)
 				}).Style(
 					st.Height(24), st.Padding(0, 10), st.Radius(6), st.Background(kit.Accent), st.TextColor(kit.OnAccent), kit.Font(12), st.FontWeight(st.Medium),
@@ -612,10 +640,10 @@ func (s *Store) planBar(plan Plan, busy bool) {
 					ui.Text(approval.Reason).Style(kit.Font(11), st.TextColor(kit.Secondary))
 				}
 				if approval.Command != "" {
-					ui.Text(approval.Command).Selectable().Style(kit.Font(11), st.Font(kit.MonoFont), st.TextColor(kit.Tertiary), st.SingleLine(true))
+					ui.Text(approval.Command).Selectable().Style(kit.Font(11), st.Font(kit.MonoFont), st.TextColor(kit.Tertiary), st.Width(st.Fill))
 				}
 				if approval.Cwd != "" {
-					ui.Text("cwd: "+approval.Cwd).Style(kit.Font(10), st.TextColor(kit.Tertiary), st.SingleLine(true))
+					ui.Text("工作目录："+approval.Cwd).Selectable().Style(kit.Font(11), st.TextColor(kit.Secondary), st.Width(st.Fill))
 				}
 				cli := fmt.Sprintf("biny task approve %s --approval-id %s", approval.TaskRunID, approval.ApprovalID)
 				ui.Row().Style(st.Align(st.Center), st.Gap(6)).Children(func() {
