@@ -45,6 +45,8 @@ export interface AgentUserMessage {
 
 export interface AgentAssistantMessage {
   role: "assistant";
+  /** 贴进来的结论出自哪里，例如「修复输入框」；模型自己写的回复没有。 */
+  postedFrom?: string;
   content: Array<AgentTextContent | AgentReasoningContent | AgentToolCallContent>;
   stopReason?: AgentStopReason;
   usage?: AgentUsage;

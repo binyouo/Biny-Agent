@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components -- Inspector 请求状态与私有视图必须共享同一生命周期。 */
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { DesktopWorkspaceDirectory, DesktopWorkspaceFilePreview } from "../../../../protocol.js";
 import {
   clampFilePanelWidth,
@@ -16,7 +16,7 @@ import { WorkspaceCommitPanel } from "./WorkspaceCommitPanel.js";
 import { WorkspaceReferencesPanel } from "./WorkspaceReferencesPanel.js";
 import { WorkspaceRailButton } from "./WorkspaceRailButton.js";
 import { Icon, type IconName } from "../Icon.js";
-import { TerminalView } from "../TerminalView.js";
+const TerminalView = lazy(() => import("../TerminalView.js").then(module => ({ default: module.TerminalView })));
 import { FilePreviewPanel, type FileDirectoryState, type FilePreviewState } from "./FilePreviewPanel.js";
 import { SessionChangesPanel } from "./SessionChangesPanel.js";
 import { WorkspaceToolsPanel } from "./WorkspaceToolsPanel.js";
@@ -172,8 +172,12 @@ export function useWorkspaceInspector({
   const [gitChangeCount, setGitChangeCount] = useState<number>();
   const [reference, setReference] = useState<Pick<LocalReferenceResult, "projectId" | "uri">>();
   const [preview, setPreview] = useState<FilePreviewState>();
-  const [directoryStates, setDirectoryStates] = useState<Map<string, FileDirectoryState>>(new Map());
+  const [directoryStates, setDirectoryStates] = useState<Map<string, FileDirectoryState>>(() => new Map());
   const [expandedDirectories, setExpandedDirectories] = useState<Set<string>>(() => new Set());
+  const changesRef = useRef(changes);
+  changesRef.current = changes;
+  const directoryStatesRef = useRef(directoryStates);
+  directoryStatesRef.current = directoryStates;
   const effectiveOpen = inspectorOpen && Boolean(projectId);
   // 展开时先让宽度过渡起步，50ms 后再激活终端、Git 和浏览器面板，避免它们的首次读取挤进动画首帧；收起时立即停用。
   const [contentReady, setContentReady] = useState(effectiveOpen);
@@ -261,8 +265,8 @@ export function useWorkspaceInspector({
     setInspectorView(view);
     setVisitedViews((current) => new Set(current).add(view));
     setInspectorOpen(true);
-    if (view === "files" && !directoryStates.has(".")) loadDirectory(".");
-  }, [cancelFileReference, directoryStates, loadDirectory, projectId]);
+    if (view === "files" && !directoryStatesRef.current.has(".")) loadDirectory(".");
+  }, [cancelFileReference, loadDirectory, projectId]);
 
   const openFiles = useCallback((): void => {
     openInspector("files");
@@ -311,7 +315,7 @@ export function useWorkspaceInspector({
     setVisitedViews((current) => new Set(current).add("files"));
     setInspectorOpen(true);
     const previous = previewSelectionRef.current;
-    const change = changes.find(entry => entry.path === path);
+    const change = changesRef.current.find(entry => entry.path === path);
     const sameChange = previous?.change?.changeCount === change?.changeCount && previous?.change?.diff === change?.diff && previous?.change?.status === change?.status;
     if (previous?.source === source && previous.projectId === projectId && previous.path === path && previous.current() && !previous.failed && sameChange && (previous.pending || !refresh)) { previous.current = isCurrent; return; }
     if (refresh && projectId) invalidateInlineImage(projectId, path);
@@ -334,8 +338,8 @@ export function useWorkspaceInspector({
         setPreview(undefined);
       }
     });
-    if (!directoryStates.has(".")) loadDirectory(".");
-  }, [cancelFileReference, changes, directoryStates, loadDirectory, onReadFile, projectId, source]);
+    if (!directoryStatesRef.current.has(".")) loadDirectory(".");
+  }, [cancelFileReference, loadDirectory, onReadFile, projectId, source]);
 
   const reserveFilePreview = useCallback((target: { projectId: string; source: string }, isCurrent: () => boolean): FilePreviewReservation => {
     const pending: PendingFileReference = {
@@ -472,7 +476,7 @@ export function useWorkspaceInspector({
   }, [activePreview, visibleExpandedDirectories, loadDirectory, previewFile]);
   const collapseDirectories = useCallback((): void => setExpandedDirectories(new Set()), []);
   const toolContent = (view: InspectorView): React.JSX.Element | null => !projectId ? null : view === "rendering" ? activeRendering ? <RenderingPreviewPanel previews={activeRendering.previews} activeId={activeRendering.activeId} expanded={renderingExpanded} active={effectiveOpen && renderingView} onSelect={activeId => setRendering(previous => previous ? { ...previous, activeId } : previous)} onClosePreview={closeRendering} onToggleExpanded={() => setRenderingExpanded(value => !value)} onClose={() => { setRenderingExpanded(false); closeInspector(); }} /> : null
-    : view === "terminal" ? <TerminalView projectId={projectId} active={contentActive && inspectorView === "terminal"} />
+    : view === "terminal" ? <Suspense fallback={null}><TerminalView projectId={projectId} active={contentActive && inspectorView === "terminal"} /></Suspense>
     : view === "files" ? <FilePreviewPanel width={Math.max(0, panelWidth - 1)} directoryStates={directoryStates} expandedDirectories={expandedDirectories} onOpenFile={onOpenFile} onPreviewFile={previewFile} onRunHtml={runHtml} onShowFiles={showFileBrowser} onToggleDirectory={toggleDirectory} preview={activePreview} projectId={projectId} onRefresh={refreshFiles} onCollapse={collapseDirectories} />
       : view === "changes" ? <SessionChangesPanel changes={changes} onPreviewFile={previewFile} />
         : view === "commit" ? <WorkspaceCommitPanel projectId={projectId} active={contentActive && inspectorView === "commit"} onCount={setGitChangeCount} onSwitchBranch={onSwitchBranch} onPreviewFile={previewFile} />

@@ -40,7 +40,7 @@ struct WelcomeView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 VStack(alignment: .leading, spacing: 12) {
-                    BinyAvatar(size: 72)
+                    BinyAvatar(size: 72, full: true)
                     Text("在手机上继续电脑里的工作")
                         .font(.title.weight(.bold))
                         .foregroundStyle(Palette.text)
@@ -65,7 +65,7 @@ struct WelcomeView: View {
                     .disabled(app.phase == .connecting)
                     Button("没有二维码？粘贴配对链接") { sheet = .paste }
                         .font(.subheadline)
-                        .foregroundStyle(Palette.blue)
+                        .foregroundStyle(Palette.accent)
                         .disabled(app.phase == .connecting)
                 }
                 if app.phase == .connecting {
@@ -107,7 +107,7 @@ struct PasteLinkSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            GroupedForm {
                 Section {
                     TextField("biny://connect?…", text: $link, axis: .vertical)
                         .textInputAutocapitalization(.never)

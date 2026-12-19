@@ -27,6 +27,10 @@ targets:
       # 协议引擎脚本由 npm run build:engine 生成，作为资源打包，运行时内联进后台 WebView。
       - path: BinyMobile/Resources
         buildPhase: resources
+      # Biny 人物的分层，与桌面端共用一份；整个目录原样打包成 mascot/。
+      - path: ../../src/desktop/renderer/src/assets/mascot
+        type: folder
+        buildPhase: resources
     dependencies:
       - package: MarkdownUI
       - package: WebRTC
@@ -42,6 +46,7 @@ targets:
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         NSCameraUsageDescription: Biny 使用相机扫描主机 Biny「设置 → 远程访问」中的配对二维码，以及拍照作为附件发给电脑。
+        NSPhotoLibraryAddUsageDescription: 把对话里的图片原图保存到相册。
         NSMicrophoneUsageDescription: 按住说话时，Biny 用麦克风录下你的语音并转成文字发送给电脑。
         NSSpeechRecognitionUsageDescription: Biny 把按住说话录下的语音识别成文字，再发送给电脑上的 Biny。
         NSLocalNetworkUsageDescription: 手机和电脑在同一网络时，Biny 直接连到电脑，不经中继转发，速度更快。
@@ -70,6 +75,8 @@ targets:
     platform: iOS
     sources:
       - path: BinyMobileTests
+      - path: ../../tests/fixtures/mascot-pose.json
+        buildPhase: resources
     dependencies:
       - target: BinyMobile
     settings:

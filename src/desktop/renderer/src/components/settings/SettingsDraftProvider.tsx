@@ -38,12 +38,27 @@ function bucket<T>(store: { owner: object | undefined; map: Map<string, T> }, ow
   return store.map;
 }
 
+const MAX_PERSISTED_SNAPSHOTS = 8;
+
 function readPersistedSnapshot(owner: object, key: string): DesktopSettingsSnapshot | undefined {
-  return persistedSnapshots.owner === owner ? persistedSnapshots.map.get(key) : undefined;
+  if (persistedSnapshots.owner !== owner) return undefined;
+  const hit = persistedSnapshots.map.get(key);
+  if (hit !== undefined) {
+    persistedSnapshots.map.delete(key);
+    persistedSnapshots.map.set(key, hit);
+  }
+  return hit;
 }
 
 function writePersistedSnapshot(owner: object, key: string, next: DesktopSettingsSnapshot): void {
-  bucket(persistedSnapshots, owner).set(key, next);
+  const store = bucket(persistedSnapshots, owner);
+  store.delete(key);
+  store.set(key, next);
+  while (store.size > MAX_PERSISTED_SNAPSHOTS) {
+    const oldest = store.keys().next().value;
+    if (oldest === undefined) break;
+    store.delete(oldest);
+  }
 }
 
 export function warmSettingsSnapshot(projectId: string | undefined, sessionId: string | undefined): void {

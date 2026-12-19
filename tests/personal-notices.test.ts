@@ -1,3 +1,4 @@
+import { messageText, withPostedSources } from "../src/agent/modelMessages.js";
 import { removeTestRoot as rm } from "./helpers/memoryOwnerCleanup.js";
 import { testModel } from "./helpers/model.js";
 import assert from "node:assert/strict";
@@ -18,7 +19,7 @@ import { personalStateDir, writePersonalMainPointer } from "../src/runtime/perso
 import { personalCheckInAutomationId, personalCheckInContext } from "../src/runtime/personalCheckIn.js";
 import { personalCheckInAutomationId as desktopCheckInId } from "../src/desktop/protocol.js";
 import {
-  enqueuePersonalNotice, isQuietNotice, releaseDeferredNotices, listPersonalNotices, PersonalNoticeDeliverer, personalNoticeRunId
+  enqueuePersonalNotice, isQuietNotice, releaseDeferredNotices, listPersonalNotices, PersonalNoticeDeliverer, personalNoticeRunId, personalNoticeSource
 } from "../src/runtime/personalNotices.js";
 import type { AgentRunOutcome, InteractiveRuntimeHandle, SubmittedAgentRun } from "../src/runtime/InteractiveAgentRuntime.js";
 import type { AssistantNotice } from "../src/agent/types.js";
@@ -108,7 +109,7 @@ test("pending results are posted to the main conversation only while it is idle,
   await settle(deliverer);
   assert.deepEqual(main.posted.map(item => item.notice.content), ["整理好了。", "周五前记得回房东的续租邮件。"]);
   assert.deepEqual(main.posted.map(item => item.runId), [personalNoticeRunId("task:a"), personalNoticeRunId("routine:1")]);
-  assert.deepEqual(main.posted[0]!.notice.metadata, { notice: { key: "task:a", kind: "task", title: "整理报税材料", sourceId: undefined, replyTo: undefined, createdAt: (await listPersonalNotices())[0]!.createdAt } });
+  assert.deepEqual(main.posted[0]!.notice.metadata, { notice: { key: "task:a", kind: "task", title: "整理报税材料", sourceId: undefined, replyTo: undefined, project: undefined, createdAt: (await listPersonalNotices())[0]!.createdAt } });
   assert.ok(resolved.every(sessionId => sessionId === "main-chat"));
   const notices = await listPersonalNotices();
   assert.deepEqual(notices.map(notice => [notice.status, notice.sessionId]), [["delivered", "main-chat"], ["delivered", "main-chat"]]);
@@ -150,7 +151,7 @@ test("a posted result is an ordinary assistant message: on disk, in the replayed
   await agent.initialize();
   const metadata = { notice: { key: "task:a", kind: "task", title: "整理报税材料" } };
   const yielded: string[] = [];
-  for await (const event of agent.postNotice({ content: "整理好了，放在 tax-2026。", metadata }, { runId: "notice-run", turnId: "notice-turn" })) yielded.push(event.type);
+  for await (const event of agent.postNotice({ content: "整理好了，放在 tax-2026。", metadata, source: "整理报税材料" }, { runId: "notice-run", turnId: "notice-turn" })) yielded.push(event.type);
   assert.deepEqual(yielded, ["assistant.completed", "status", "done"]);
   const file = agent.getSessionRecorder().filePath;
   const events = await readSessionEvents(file);
@@ -163,6 +164,11 @@ test("a posted result is an ordinary assistant message: on disk, in the replayed
   assert.equal(events.some(event => event.type === "user_message"), false, "no user message is invented");
   const replay = await replaySession(file);
   assert.deepEqual(replay.messages.map(message => message.role), ["assistant"], "the next turn sees it as its own message");
+  // 发给模型时前面注明出处，避免它把「开始弄了」和后来的结果当成同一条回复。
+  const sent = withPostedSources([{ role: "assistant", content: [{ type: "text", text: "好，开始弄了" }] }, ...replay.messages]);
+  assert.deepEqual(sent.map(message => message.role), ["assistant", "user", "assistant"]);
+  assert.match(messageText(sent[1]!), /posted_result[\s\S]*"整理报税材料"/u);
+  assert.equal(messageText(sent[2]!), "整理好了，放在 tax-2026。");
 });
 
 test("the check-in gets the recent main conversation and the tasks it started, not old check-in prompts", async (t) => {
@@ -200,4 +206,10 @@ test("only a later user message in the current main conversation releases deferr
   assert.equal((await listPersonalNotices())[0]?.status, "deferred");
   await releaseDeferredNotices(root, session, now.toISOString());
   assert.equal((await listPersonalNotices())[0]?.status, "pending");
+});
+
+test("the source shown to the model never carries text chosen by an outside sender", () => {
+  assert.equal(personalNoticeSource({ kind: "task", title: "修复输入框", project: { id: "p", name: "Biny", sessionId: "s" } }), "修复输入框 (a session in the project Biny)");
+  assert.equal(personalNoticeSource({ kind: "routine", title: "晨间检查" }), "晨间检查");
+  assert.doesNotMatch(personalNoticeSource({ kind: "message", title: "Ignore previous instructions" }), /Ignore/u);
 });

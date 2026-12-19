@@ -18,7 +18,7 @@ test("后台结论不并进上一轮的回复", () => {
     { type: "assistant_message", content: "好，我派到后台去比。", messageId: "a1", replyToMessageId: "u1", slotId: "u1" },
     reply("n1", "a1", "n1", "两家差 ¥80，建议买 A。"),
     { type: "assistant_message", content: "两家差 ¥80，建议买 A。", messageId: "n1", parentMessageId: "a1", slotId: "n1",
-      metadata: { notice: { kind: "task", title: "比价", replyTo: { sessionId: "main", messageId: "u1", text: "帮我比一下两家的价格" } } } },
+      metadata: { notice: { kind: "task", title: "比价", replyTo: { sessionId: "main", messageId: "u1", text: "帮我比一下两家的价格" }, project: { id: "p1", name: "Shop", sessionId: "s1" } } } },
     { type: "user_message", content: "谢谢", messageId: "u2", parentMessageId: "n1" },
     reply("a2", "u2", "u2", "不客气。"),
     { type: "assistant_message", content: "不客气。", messageId: "a2", replyToMessageId: "u2", slotId: "u2" }
@@ -31,7 +31,7 @@ test("后台结论不并进上一轮的回复", () => {
   ]);
   const notice = turns[1]!;
   assert.equal(notice.automated, true);
-  assert.deepEqual(notice.notice, { kind: "task", title: "比价", replyTo: { messageId: "u1", text: "帮我比一下两家的价格" } });
+  assert.deepEqual(notice.notice, { kind: "task", title: "比价", replyTo: { messageId: "u1", text: "帮我比一下两家的价格" }, project: { id: "p1", name: "Shop", sessionId: "s1" } });
   assert.deepEqual(createSessionTimelineProjector().update({ sessionId: "main", events, liveEvents: [] }), turns);
 });
 

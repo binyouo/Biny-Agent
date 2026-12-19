@@ -101,7 +101,8 @@ export interface RemoteRtcStream {
   close(): Promise<void>;
 }
 
-export interface RemoteRtcRequest { target: RemoteScreenTarget; quality: RemoteScreenQuality; view?: RemoteScreenView; audio: boolean }
+export interface ScreenOwner { projectId: string; sessionId: string }
+export interface RemoteRtcRequest { owner?: ScreenOwner; target: RemoteScreenTarget; quality: RemoteScreenQuality; view?: RemoteScreenView; audio: boolean }
 
 export interface RemoteRtcHost {
   /** input 收到手机经实时连接的数据通道发来的操作（未校验），与加密通道上的 screen.input 走同一套检查。 */
@@ -111,7 +112,7 @@ export interface RemoteRtcHost {
 export interface RemoteScreenHost {
   /** 实时画面；未提供时只发送逐帧截图。 */
   rtc?: RemoteRtcHost;
-  agentWindow(): { label: string } | undefined;
+  agentWindow(): { label: string; sessionId?: string; projectId?: string } | undefined;
   capture(target: RemoteScreenTarget, quality: RemoteScreenQuality): Promise<RemoteScreenFrame | "capture_busy" | undefined>;
   requestControl(deviceName: string, timeoutMs: number): Promise<{ allowed: boolean; always: boolean; timedOut?: boolean }>;
   indicator(key: string, text: string | undefined): Promise<{ stopEpoch: number }>;
@@ -213,7 +214,7 @@ export function createRemoteScreenSession(host: RemoteScreenHost, device: Remote
   const setTimer = options.setTimer ?? ((callback, ms) => { const timer = setTimeout(callback, ms); return () => clearTimeout(timer); });
   const now = options.now ?? Date.now;
   type Pending = { event: RemoteScreenInput; waiters: Array<{ resolve(): void; reject(error: unknown): void }> };
-  let active: { id: number; indicatorKey: string; target: RemoteScreenTarget; quality: RemoteScreenQuality; view?: RemoteScreenView; stopEpoch: number; seq: number; inFlight: Map<number, number>; window: ScreenSendWindow; lastHash?: string; lastAck: number; cancel?: () => void; capturing: boolean;
+  let active: { owner?: ScreenOwner; id: number; indicatorKey: string; target: RemoteScreenTarget; quality: RemoteScreenQuality; view?: RemoteScreenView; stopEpoch: number; seq: number; inFlight: Map<number, number>; window: ScreenSendWindow; lastHash?: string; lastAck: number; cancel?: () => void; capturing: boolean;
     /** 手机要求的实时画面；undefined 表示只看逐帧画面。 */
     live?: { audio: boolean };
     /** 实时画面连通后不再发截图帧；断开或失败时退回截图帧。 */
@@ -245,6 +246,11 @@ export function createRemoteScreenSession(host: RemoteScreenHost, device: Remote
     current.cancel = setTimer(() => { void tick(id); }, tickMs);
   }
 
+  function ownsWindow(owner?: ScreenOwner) {
+    const window = host.agentWindow();
+    return window && (!owner || (window.sessionId === owner.sessionId && window.projectId === owner.projectId));
+  }
+
   async function tick(id: number): Promise<void> {
     const current = active;
     if (!current || current.id !== id || current.capturing) return;
@@ -254,12 +260,13 @@ export function createRemoteScreenSession(host: RemoteScreenHost, device: Remote
       if (active !== current) return;
       if (status.stopEpoch > current.stopEpoch) { await end("stopped_on_computer"); return; }
       if (now() - current.lastAck > ackTimeoutMs) { await end("phone_inactive"); return; }
-      if (current.target === "agent" && !host.agentWindow()) { await end("agent_window_gone"); return; }
+      if (current.target === "agent" && !ownsWindow(current.owner)) { await end("agent_window_gone"); return; }
       // 实时画面连通时手机不再逐帧确认，连接本身就说明手机还在看。
       if (current.rtc?.connected) { current.lastAck = now(); return; }
       if (!current.window.hasRoom()) return;
       const frame = await host.capture(current.target, current.quality);
       if (active !== current) return;
+      if (current.owner && !ownsWindow(current.owner)) { await end("agent_window_gone"); return; }
       if (frame === "capture_busy") return;
       if (!frame) { await end(current.target === "agent" ? "agent_window_gone" : "capture_failed"); return; }
       const hash = createHash("sha1").update(frame.image.dataBase64).digest("hex");
@@ -294,7 +301,7 @@ export function createRemoteScreenSession(host: RemoteScreenHost, device: Remote
       void state.opening?.then(stream => stream.close()).catch(() => undefined);
       emit({ t: "rtc", kind: "state", state: "closed", error });
     };
-    const request = { target: current.target, quality: current.quality, view: current.view, audio: current.live.audio };
+    const request = { ...(current.owner && { owner: current.owner }), target: current.target, quality: current.quality, view: current.view, audio: current.live.audio };
     const opening = host.rtc.open(request, signal => {
       if (active !== current || current.rtc !== state) return;
       if (signal.kind === "state") {
@@ -378,7 +385,7 @@ export function createRemoteScreenSession(host: RemoteScreenHost, device: Remote
   return {
     get target(): RemoteScreenTarget | undefined { return active?.target; },
 
-    async start(target: RemoteScreenTarget, quality: RemoteScreenQuality = "hd", rtc?: { audio: boolean }, view?: RemoteScreenView): Promise<{ target: RemoteScreenTarget; label: string; rtc?: true }> {
+    async start(target: RemoteScreenTarget, quality: RemoteScreenQuality = "hd", rtc?: { audio: boolean }, view?: RemoteScreenView, owner?: ScreenOwner): Promise<{ target: RemoteScreenTarget; label: string; rtc?: true }> {
       if (starting) throw new Error("A screen request is already pending.");
       const mine = ++generation;
       const checkCurrent = (): void => {
@@ -390,6 +397,7 @@ export function createRemoteScreenSession(host: RemoteScreenHost, device: Remote
         let label: string;
         if (target === "agent") {
           const window = host.agentWindow();
+          if (owner && !ownsWindow(owner)) throw new Error("当前对话没有正在操作的窗口。");
           if (!window) throw new Error("Biny 现在没有在操作电脑上的窗口。");
           label = window.label;
         } else {
@@ -407,7 +415,7 @@ export function createRemoteScreenSession(host: RemoteScreenHost, device: Remote
           try {
             const status = await host.indicator(indicatorKey, text);
             checkCurrent();
-            active = { id: mine, indicatorKey, target, quality, view, live: rtc && host.rtc ? { audio: rtc.audio } : undefined, stopEpoch: status.stopEpoch, seq: 0,
+            active = { owner, id: mine, indicatorKey, target, quality, view, live: rtc && host.rtc ? { audio: rtc.audio } : undefined, stopEpoch: status.stopEpoch, seq: 0,
               inFlight: new Map(), window: new ScreenSendWindow(now), lastAck: now(), capturing: false, queue: [], draining: false };
           } catch (error) {
             await host.indicator(indicatorKey, undefined);

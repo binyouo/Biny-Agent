@@ -215,6 +215,7 @@ export function createElectronRemoteRtcHost(options: { agentWindow(): AgentWindo
       capture.setDisplayMediaRequestHandler((_request, callback) => {
         void (async () => {
           const agent = request.target === "agent" ? options.agentWindow() : undefined;
+          if (request.owner && (agent?.sessionId !== request.owner.sessionId || agent.projectId !== request.owner.projectId)) { callback({}); return; }
           const sources = await desktopCapturer.getSources({ types: [request.target === "agent" ? "window" : "screen"], thumbnailSize: { width: 0, height: 0 } });
           // macOS 的窗口源 ID 形如 window:<CGWindowID>:0；整个桌面取主显示器。
           const source = request.target === "agent"

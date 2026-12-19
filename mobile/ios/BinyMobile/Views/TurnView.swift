@@ -12,6 +12,8 @@ struct TurnView: View {
 
     /// 表情回应只在个人助手主对话里开。
     private var reactionsOn: Bool { app.hostPersonalPages && model.sessionId == app.personalSessionId }
+    /// 主对话是聊天，不是干活的记录：回复放进气泡并带朗读，不标用时。
+    private var isMain: Bool { model.sessionId == app.personalSessionId }
 
     private enum Segment: Identifiable {
         case user(id: String, text: String, steering: Bool)
@@ -44,7 +46,7 @@ struct TurnView: View {
                 result.append(.assistant(id: id, text: content))
             case .tool(let id, let tool):
                 if tool.tool == "AskUserQuestion" { flush(); result.append(.question(id: id, tool: tool)) } else { group.append(step) }
-            case .user(let id, let content, let delivery):
+            case .user(let id, let content, let delivery, _):
                 flush()
                 result.append(.user(id: id, text: content, steering: delivery == "steer"))
             }
@@ -77,55 +79,85 @@ struct TurnView: View {
                     .font(.caption)
                     .foregroundStyle(Palette.secondary)
             } else if !turn.user.isEmpty || !(turn.userAttachments ?? []).isEmpty {
-                UserBubble(text: turn.user, steering: false, model: model, attachments: turn.userAttachments ?? [])
+                UserBubble(text: turn.user, model: model, attachments: turn.userAttachments ?? [])
                 if reactionsOn { ReactionRow(messageId: turn.userMessageId, reactions: turn.userReactions ?? [], fromUser: true, model: model).padding(.top, -10) }
             }
             ForEach(segments) { segment in
                 Group {
                     switch segment {
-                    case .user(_, let text, let steering): UserBubble(text: text, steering: steering, model: model)
+                    case .user(_, let text, let steering): UserBubble(text: text, label: steering ? "↳ 补充本轮" : nil, model: model)
                     case .reasoning(_, let text, let live): ThoughtRow(text: text, live: live)
-                    case .assistant(_, let text): AssistantMarkdown(text: text).messageActions(text, fromUser: false, model: model)
+                    case .assistant(_, let text):
+                        if isMain {
+                            AssistantBubble(text: text, finished: !turn.isRunning, model: model)
+                        } else {
+                            AssistantMarkdown(text: text).messageActions(text, fromUser: false, model: model)
+                        }
                     case .tools(_, let steps): ToolStackView(steps: steps, turnRunning: turn.isRunning, model: model)
                     case .question(_, let tool): UserInputCardView(tool: tool, model: model)
                     }
                 }
                 .transition(.messageAppear)
             }
+            // 已经送到、还没被读到的插话；读到后会出现在回复中间的对应位置。
+            if turn.isRunning {
+                ForEach(turn.pendingSteering ?? []) { UserBubble(text: $0.content, label: "↳ 已插进这一轮，等 Biny 读到", model: model) }
+            }
             if reactionsOn && !turn.isRunning && !turn.assistant.isEmpty {
                 ReactionRow(messageId: turn.assistantMessageId, reactions: turn.assistantReactions ?? [], fromUser: false, model: model).padding(.top, -8)
             }
-            TurnFooter(turn: turn)
+            TurnFooter(turn: turn, showsTime: !isMain)
         }
         // 只在回合进行中给新出现的思考、工具、回复加过渡；打开历史对话时直接呈现。
-        .animation(turn.isRunning ? .easeOut(duration: 0.3) : nil, value: segments.map(\.id))
+        .animation(turn.isRunning ? .easeOut(duration: 0.3) : nil, value: segments.map(\.id) + (turn.pendingSteering ?? []).map(\.id))
     }
 }
 
 struct UserBubble: View {
     let text: String
-    let steering: Bool
+    var label: String?
     let model: SessionModel
     var attachments: [AttachmentRef] = []
+    @State private var viewing: ImageViewerRequest?
 
     var body: some View {
         VStack(alignment: .trailing, spacing: 4) {
-            if steering { Text("↳ 补充本轮").font(.caption2).foregroundStyle(Palette.secondary) }
-            ForEach(attachments, id: \.path) { AttachmentChip(attachment: $0, model: model) }
+            if let label { Text(label).font(.caption2).foregroundStyle(Palette.secondary) }
+            ForEach(attachments, id: \.path) { item in
+                AttachmentChip(attachment: item, model: model) { open(item) }
+            }
             if !text.isEmpty { bubble }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.leading, 49)
+        .imageViewer($viewing)
+    }
+
+    /// 打开这条消息里的图片，从点的那张开始看。缓存可能已经腾掉其中几张，缺的先补齐。
+    private func open(_ attachment: AttachmentRef) {
+        Task {
+            var loaded: [(item: AttachmentRef, image: UIImage)] = []
+            for item in attachments { if let image = await model.thumbnail(for: item) { loaded.append((item, image)) } }
+            guard let start = loaded.firstIndex(where: { $0.item.path == attachment.path }) else { return }
+            viewing = ImageViewerRequest(images: loaded.map(\.image), attachments: loaded.map(\.item), start: start, model: model)
+        }
     }
 
     private var bubble: some View {
-            Text(text)
-                .font(.body)
-                .foregroundStyle(Palette.text)
+            let parts = MessageQuote.split(text)
+            return VStack(alignment: .leading, spacing: 8) {
+                if let quote = parts.quote {
+                    HStack(spacing: 8) {
+                        Capsule().fill(Palette.accent).frame(width: 3)
+                        Text(quote).font(.footnote).foregroundStyle(Palette.secondary).lineLimit(3)
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                if !parts.body.isEmpty { Text(parts.body).font(.body).foregroundStyle(Palette.text) }
+            }
                 .padding(.horizontal, 15)
                 .padding(.vertical, 11)
-                .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Palette.bubble)
-                    .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Palette.userBubble)))
+                .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Palette.bubble))
                 .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Palette.controlBorder, lineWidth: 0.75))
                 // 只把气泡本身抬起来，不带上左侧留白。
                 .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 24, style: .continuous))
@@ -137,6 +169,7 @@ struct UserBubble: View {
 struct AttachmentChip: View {
     let attachment: AttachmentRef
     let model: SessionModel
+    let onOpen: () -> Void
     @State private var loaded: UIImage?
 
     var body: some View {
@@ -149,12 +182,16 @@ struct AttachmentChip: View {
 
     @ViewBuilder private var content: some View {
         if let image = loaded ?? model.cachedThumbnail(for: attachment) {
-            Image(uiImage: image)
-                .resizable()
-                .scaledToFill()
-                .frame(width: 132, height: 132)
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .accessibilityLabel("图片 \(attachment.name)")
+            Button(action: onOpen) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: 132, height: 132)
+                    .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            }
+            .buttonStyle(PressButtonStyle())
+            .accessibilityLabel("图片 \(attachment.name)")
+            .accessibilityHint("全屏查看")
         } else {
             HStack(spacing: 8) {
                 Image(systemName: attachment.isImage ? "photo" : "doc").font(.subheadline).foregroundStyle(Palette.secondary)
@@ -180,7 +217,7 @@ struct ThoughtRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button { withAnimation(.snappy) { expanded.toggle() } } label: {
+            Button { withAnimation(.liquid) { expanded.toggle() } } label: {
                 HStack(spacing: 10) {
                     Image(systemName: "brain").font(.footnote).foregroundStyle(Palette.secondary)
                         .frame(width: 24, height: 24).background(Circle().fill(Palette.controlActive))
@@ -211,16 +248,19 @@ struct ToolStackView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Button { withAnimation(.snappy) { expanded = !isExpanded } } label: {
+            Button { withAnimation(.liquid) { expanded = !isExpanded } } label: {
                 HStack(spacing: 10) {
                     iconStack
-                    Text("使用了 \(tools.count) 个工具").font(.body.weight(.medium)).foregroundStyle(Palette.text)
+                    Text(ToolSummary.text(tools)).font(.subheadline).foregroundStyle(Palette.secondary).multilineTextAlignment(.leading)
                     Image(systemName: isExpanded ? "chevron.up" : "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(Palette.tertiary)
                 }
+                .frame(minHeight: 44)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("使用了 \(tools.count) 个工具，\(isExpanded ? "点按收起" : "点按展开")")
+            .buttonStyle(PressButtonStyle())
+            // 可点范围比文字高，上下各收回一点，和前后内容的间距不变。
+            .padding(.vertical, -8)
+            .accessibilityLabel("\(ToolSummary.text(tools))，\(isExpanded ? "点按收起" : "点按展开")")
 
             if isExpanded {
                 HStack(alignment: .top, spacing: 16) {
@@ -285,14 +325,14 @@ struct TraceToolRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Button { withAnimation(.snappy) { expanded.toggle() } } label: {
+            Button { withAnimation(.liquid) { expanded.toggle() } } label: {
                 HStack(spacing: 8) {
                     if failed {
-                        Image(systemName: "xmark.circle").font(.subheadline).foregroundStyle(Palette.toolError)
+                        Image(systemName: "xmark.circle").font(.subheadline).foregroundStyle(Palette.red)
                     } else if tool.isActive {
                         ProgressView().controlSize(.mini)
                     }
-                    Text(tool.displayName).font(.body).foregroundStyle(failed ? Palette.toolError : Palette.text).lineLimit(1).layoutPriority(1)
+                    Text(tool.displayName).font(.body).foregroundStyle(failed ? Palette.red : Palette.text).lineLimit(1).layoutPriority(1)
                     if let summary { Text(summary).font(.body).foregroundStyle(Palette.secondary).lineLimit(1) }
                 }
                 .contentShape(Rectangle())
@@ -303,19 +343,91 @@ struct TraceToolRow: View {
     }
 }
 
+private extension Theme {
+    /// 回复正文的排版：链接和正文同色、靠下划线区分，代码块带底色和细描边。
+    @MainActor static let message = Theme.basic
+        .link {
+            ForegroundColor(Palette.text)
+            UnderlineStyle(.single)
+        }
+        .code {
+            FontFamilyVariant(.monospaced)
+            FontSize(.em(0.94))
+            BackgroundColor(Palette.control)
+        }
+        .codeBlock { configuration in
+            let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+            ScrollView(.horizontal, showsIndicators: false) {
+                configuration.label
+                    .relativeLineSpacing(.em(0.15))
+                    .markdownTextStyle {
+                        FontFamilyVariant(.monospaced)
+                        FontSize(.em(0.88))
+                        BackgroundColor(nil)
+                    }
+                    .padding(12)
+            }
+            .background(shape.fill(Palette.code))
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(Palette.traceLine, lineWidth: 1))
+            .markdownMargin(top: .zero, bottom: .em(1))
+        }
+}
+
 struct AssistantMarkdown: View {
     let text: String
 
     var body: some View {
         Markdown(text)
-            .markdownTheme(.basic)
+            .markdownTheme(.message)
             .foregroundStyle(Palette.text)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
+/// 主对话里的回复：浅色气泡，说完后右下角可以朗读。
+struct AssistantBubble: View {
+    let text: String
+    let finished: Bool
+    let model: SessionModel
+
+    private var speaker: MessageSpeaker { .shared }
+    private var speaking: Bool { speaker.speaking && speaker.text == VoiceSettings.plain(text) }
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+        VStack(alignment: .trailing, spacing: 0) {
+            Markdown(text).markdownTheme(.message).foregroundStyle(Palette.text)
+                .padding(.top, 12)
+                .padding(.bottom, finished ? 0 : 12)
+            if finished {
+                Button {
+                    if speaking { speaker.stop() } else { speaker.speak(VoiceSettings.plain(text)) }
+                } label: {
+                    Image(systemName: speaking ? "stop.circle" : "speaker.wave.2").font(.footnote).foregroundStyle(speaking ? Palette.accent : Palette.secondary)
+                        .contentTransition(.symbolEffect(.replace))
+                        .padding(.bottom, 8)
+                        .tapTarget(alignment: .bottomTrailing)
+                }
+                .buttonStyle(PressButtonStyle())
+                // 可点范围往上盖住文字末尾的留白，气泡不因此变高。
+                .padding(.top, -16)
+                .accessibilityLabel(speaking ? "停止朗读" : "朗读")
+            }
+        }
+        .padding(.horizontal, 15)
+        .background(shape.fill(Palette.raised))
+        .overlay(shape.strokeBorder(Palette.controlBorder, lineWidth: 0.75))
+        .contentShape(.contextMenuPreview, shape)
+        .messageActions(text, fromUser: false, model: model)
+        .padding(.trailing, 40)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 struct TurnFooter: View {
     let turn: TimelineTurn
+    var showsTime = false
 
     var body: some View {
         switch turn.status {
@@ -324,13 +436,16 @@ struct TurnFooter: View {
         case "waiting_permission":
             Label("等待你的授权", systemImage: "hand.raised.fill").font(.caption).foregroundStyle(Palette.amber)
         case "failed":
-            Label(turn.error ?? "生成失败", systemImage: "xmark.octagon.fill").font(.caption).foregroundStyle(Palette.toolError)
+            Label(turn.error ?? "生成失败", systemImage: "xmark.octagon.fill").font(.caption).foregroundStyle(Palette.red)
         case "cancelled", "aborted":
             Label("已停止", systemImage: "stop.circle").font(.caption).foregroundStyle(Palette.secondary)
         case "incomplete", "blocked":
             Label(turn.error ?? "未完成", systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(Palette.amber)
         default:
-            EmptyView()
+            if showsTime, let timestamp = turn.timestamp {
+                Text([RelativeTime.clock(timestamp), turn.durationMs.map { "用时 \(formatDuration($0))" }].compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption).foregroundStyle(Palette.secondary)
+            }
         }
     }
 }
@@ -382,14 +497,14 @@ private struct MessageActions: ViewModifier {
             }
         }
         .sheet(isPresented: $selecting) { SelectTextSheet(text: text) }
-        .modifier(TranslationPresenter(isPresented: $translating, text: plain))
+        .modifier(TranslationPresenter(isPresented: $translating, text: translating ? plain : ""))
     }
 
     @ViewBuilder private var items: some View {
         Section {
-            Button("引用", systemImage: "text.quote") { model.requestDraft(text, quoting: true) }
+            Button("回复", systemImage: "arrowshape.turn.up.left") { model.requestDraft(text, .quote(fromUser: fromUser)) }
             if fromUser {
-                Button("编辑后重发", systemImage: "pencil") { model.requestDraft(text, quoting: false) }
+                Button("编辑后重发", systemImage: "pencil") { model.requestDraft(text, .edit) }
                 Button("再发一次", systemImage: "arrow.clockwise") { Task { _ = await model.send(text) } }
                     .disabled(model.busy || app.phase != .connected)
             }
@@ -470,6 +585,8 @@ private struct SelectableText: UIViewRepresentable {
 final class MessageSpeaker: NSObject, AVSpeechSynthesizerDelegate {
     static let shared = MessageSpeaker()
     private(set) var speaking = false
+    /// 正在朗读的文字，用来标出是哪一条。
+    private(set) var text: String?
     private let synthesizer = AVSpeechSynthesizer()
 
     private override init() {
@@ -482,6 +599,7 @@ final class MessageSpeaker: NSObject, AVSpeechSynthesizerDelegate {
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: .duckOthers)
         try? AVAudioSession.sharedInstance().setActive(true)
         speaking = true
+        self.text = text
         synthesizer.speak(AVSpeechUtterance(string: text))
     }
 

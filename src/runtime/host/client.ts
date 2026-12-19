@@ -87,6 +87,8 @@ import type {
 } from "./types.js";
 import type { WorktreeMergeResult, WorktreeRecord, WorktreeStatusView } from "./worktree.js";
 import { operationLane } from "./operations.js";
+import type { PersonalInboundMessage, PersonalInboundOutcome } from "../personalInbound.js";
+import type { ProjectTaskMessage, ProjectTaskStart } from "../projectTaskService.js";
 import { RuntimeHostFrameDecoder } from "./framing.js";
 import { BoundedHostSocketWriter } from "./socket-writer.js";
 
@@ -675,6 +677,11 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     return await this.request("personal.run.start", { title, task, sessionId });
   }
 
+  /** 把外面来的一条消息交给主对话所在的 Host 分诊。 */
+  async personalInbound(message: PersonalInboundMessage): Promise<HostOperationResult<PersonalInboundOutcome>> {
+    return await this.request("personal.inbound", { message });
+  }
+
   /** 给一条消息加或删表情；by 为 assistant 时是 Biny 自己加的（只能删自己加的）。 */
   async messageReact(sessionId: string, messageId: string | undefined, emoji: string, options: { by?: "user" | "assistant"; remove?: boolean } = {}): Promise<HostOperationResult<unknown>> {
     return await this.request("message.react", { sessionId, messageId, emoji, by: options.by, remove: options.remove });
@@ -690,6 +697,24 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
 
   async personalRunStop(runId: string): Promise<HostOperationResult<unknown>> {
     return await this.request("personal.run.stop", { runId });
+  }
+
+  /** 主对话的跨项目调度；sessionId 和 scope 是发出请求的会话和它这一轮的命令凭证。 */
+  async personalProject(action: "sessions" | "start" | "send" | "stop" | "status", input: Record<string, unknown> = {}, sessionId?: string, scope?: string): Promise<HostOperationResult<unknown>> {
+    return await this.request(`personal.project.${action}`, { input, sessionId, scope });
+  }
+
+  /** 下面三个由主对话所在的 Host 发给项目自己的 Host。 */
+  async projectTaskCreate(input: ProjectTaskStart): Promise<HostOperationResult<unknown>> {
+    return await this.request("project.task.create", { input });
+  }
+
+  async projectTaskMessage(input: ProjectTaskMessage): Promise<HostOperationResult<unknown>> {
+    return await this.request("project.task.message", { input });
+  }
+
+  async projectTaskCancel(targetSessionId: string, parentSessionId: string): Promise<HostOperationResult<unknown>> {
+    return await this.request("project.task.cancel", { targetSessionId, parentSessionId });
   }
 
   async sessionCommand(command: string, input: unknown, sessionId: string, scope?: string, revision?: number): Promise<unknown> {
@@ -1060,8 +1085,8 @@ export class RuntimeHostClient implements InteractiveRuntimeHandle {
     throw new Error("Remote background operations must use executeCommand().");
   }
 
-  async compactConversation(hint?: string): Promise<string> {
-    return await this.request<string>("compact", { hint, sessionId: this.focusedSessionId, writeIntent: true, expectedRevision: this.currentRevision() });
+  async compactConversation(hint?: string, sessionId = this.focusedSessionId): Promise<string> {
+    return await this.request<string>("compact", { hint, sessionId, writeIntent: true, expectedRevision: this.currentRevision(sessionId) });
   }
 
   getSnapshot(sessionId = this.focusedSessionId): InteractiveRuntimeSnapshot {

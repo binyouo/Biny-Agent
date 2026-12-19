@@ -9,6 +9,7 @@ import type {
   DesktopQuickChatSettings
 } from "../../../protocol.js";
 import { AppearanceProvider } from "../AppearanceProvider.js";
+import { createDesktopEventBatcher } from "../app/desktopEventBatcher.js";
 import { useDesktopAppearance } from "../useDesktopAppearance.js";
 import { Icon } from "../components/Icon.js";
 import { MarkdownContent } from "../components/MarkdownContent.js";
@@ -262,25 +263,29 @@ export function QuickChatApp(): React.JSX.Element {
   useEffect(() => window.biny.onQuickChatClickThroughChanged(setClickThrough), []);
 
   useEffect(() => {
-    const unsubscribe = window.biny.onAgentEvent((envelope) => {
-      const event = envelope.event;
+    const batcher = createDesktopEventBatcher((batch) => {
       const projectId = projectIdRef.current;
-      if (!event || !projectId || envelope.projectId !== projectId) return;
+      if (!projectId) return;
+      for (const envelope of batch) {
+        const event = envelope.event;
+        if (!event || envelope.projectId !== projectId) continue;
 
-      const sessionId = sessionIdRef.current;
-      if (!sessionId) {
-        const pending = pendingSendRef.current;
-        if (!pending || event.type !== "run.started" || event.input !== pending.input) return;
-        sessionIdRef.current = event.sessionId;
-        activeRunIdRef.current = event.runId;
-        setActiveRunId(event.runId);
+        const sessionId = sessionIdRef.current;
+        if (!sessionId) {
+          const pending = pendingSendRef.current;
+          if (!pending || event.type !== "run.started" || event.input !== pending.input) continue;
+          sessionIdRef.current = event.sessionId;
+          activeRunIdRef.current = event.runId;
+          setActiveRunId(event.runId);
+        }
+        if (event.sessionId !== sessionIdRef.current) continue;
+        if (activeRunIdRef.current && event.runId !== activeRunIdRef.current) continue;
+        if (isTerminalRunEvent(event)) pendingSendRef.current = undefined;
+        handleQuickChatEvent(event, dispatch, setBusy, activeRunIdRef, setActiveRunId);
       }
-      if (event.sessionId !== sessionIdRef.current) return;
-      if (activeRunIdRef.current && event.runId !== activeRunIdRef.current) return;
-      if (isTerminalRunEvent(event)) pendingSendRef.current = undefined;
-      handleQuickChatEvent(event, dispatch, setBusy, activeRunIdRef, setActiveRunId);
     });
-    return unsubscribe;
+    const unsubscribe = window.biny.onAgentEvent(batcher.push);
+    return () => { unsubscribe(); batcher.dispose(); };
   }, []);
 
   useEffect(() => {
@@ -291,9 +296,19 @@ export function QuickChatApp(): React.JSX.Element {
   }, [input]);
 
   useEffect(() => {
-    const node = scrollRef.current;
-    if (node && scrollPinnedRef.current) node.scrollTop = node.scrollHeight;
+    if (!scrollPinnedRef.current) return;
+    const frame = window.requestAnimationFrame(() => {
+      const node = scrollRef.current;
+      if (node && scrollPinnedRef.current) node.scrollTop = node.scrollHeight;
+    });
+    return () => window.cancelAnimationFrame(frame);
   }, [state.messages]);
+
+  const handleOpenExternal = useCallback((url: string) => { void window.biny.openExternal(url); }, []);
+  const handlePreviewFile = useCallback((path: string) => {
+    const currentProjectId = projectIdRef.current;
+    if (currentProjectId) void window.biny.openWorkspaceFile(currentProjectId, path);
+  }, []);
 
   useEffect(() => {
     const onWindowKeyDown = (event: KeyboardEvent): void => {
@@ -640,8 +655,9 @@ export function QuickChatApp(): React.JSX.Element {
                   {message.content ? (
                     <MarkdownContent
                       content={message.content}
-                      onOpenExternal={(url) => { void window.biny.openExternal(url); }}
-                      onPreviewFile={(path) => { if (projectId) void window.biny.openWorkspaceFile(projectId, path); }}
+                      streaming={message.streaming}
+                      onOpenExternal={handleOpenExternal}
+                      onPreviewFile={handlePreviewFile}
                       projectId={projectId ?? ""}
                     />
                   ) : message.streaming ? (

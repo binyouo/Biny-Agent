@@ -9,6 +9,7 @@ import type { PersonalPreference } from "../../../../../runtime/personalPreferen
 import { Icon } from "../Icon.js";
 import { personalAgo, personalCost } from "../personal/personalText.js";
 import { usePersonalOverview } from "../personal/usePersonalOverview.js";
+import { SettingsMacNotifications } from "./SettingsMacNotifications.js";
 import { SettingsSegmentedControl } from "./SettingsSegmentedControl.js";
 import { SettingsSwitch } from "./SettingsSwitch.js";
 
@@ -207,6 +208,7 @@ export function SettingsPersonal({ personalProjectId, onOpenSession, onMainChang
           </div>
         </div>
       </section>
+      <SettingsMacNotifications />
       <section className="settings-preference-section" id="personal-preferences">
         <h3>主动偏好</h3>
         <div className="settings-row-group">
@@ -264,7 +266,7 @@ export function SettingsPersonal({ personalProjectId, onOpenSession, onMainChang
                   <div className="settings-automation-copy">
                     <strong title={run.title}>{run.title}</strong>
                     <small className={run.status === "failed" ? "is-error" : undefined}>
-                      {[personalRunStatusText(run.status), personalAgo(run, now), personalCost(run.costUsd)].filter(Boolean).join(" · ")}
+                      {[personalRunStatusText(run), personalAgo(run, now), personalCost(run.costUsd)].filter(Boolean).join(" · ")}
                     </small>
                   </div>
                   <div className="settings-automation-actions">

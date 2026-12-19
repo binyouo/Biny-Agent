@@ -81,6 +81,7 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
     }
     source.diagnostic = sources.get(id)?.diagnostic;
     sources.set(id, source);
+    syncSourceTimer();
   }
   const returnToChat = (sessionId?: string, projectId?: string, revealBrowser?: boolean): void => { const window = getWindow(); if (!window || window.isDestroyed()) return; if (window.isMinimized()) window.restore(); window.show(); window.focus(); window.webContents.send(computerIpc.navigate, { sessionId, projectId, revealBrowser }); };
   const preview = new ComputerPreviewWindow(control => { void controlComputer(control).catch(() => undefined); }, () => controller.dismissPreview(), getWindow);
@@ -101,7 +102,7 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
     await approvals.authorize({ bundleId: app.bundleId, appName: app.name });
     signal.throwIfAborted();
     computerApp = { pid: target.pid, name: app.name };
-    agentWindow = { pid: target.pid, windowId: target.windowId, label: app.name, at: Date.now() };
+    agentWindow = { sessionId: _session, projectId: sessionProjects.get(_session)?.projectId, pid: target.pid, windowId: target.windowId, label: app.name, at: Date.now() };
     return app.bundleId;
   }, authorizeLaunch: async (bundleId, signal) => {
     await approvalWrites; signal.throwIfAborted();
@@ -118,7 +119,7 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
   externalMirrors: true,
   onMirrorChange: (windowId, requestId, closedByRequest) => {
     const id = `mirror:${windowId}`;
-    if (!requestId) { sources.delete(id); if (!closedByRequest || !controller.status().preview || !preview.isRetiring(id)) preview.remove(id); return; }
+    if (!requestId) { sources.delete(id); syncSourceTimer(); if (!closedByRequest || !controller.status().preview || !preview.isRetiring(id)) preview.remove(id); return; }
     const sessionId = controller.status().owner;
     setSource(id, { label: `窗口 ${windowId}`, sessionId, projectId: sessionId ? sessionProjects.get(sessionId)?.projectId : undefined, lastUsed: Date.now(), capture: async () => {
       const reply = await driver.daemonCommand("pip_frame", { window_id: Number(windowId), request_id: requestId });
@@ -174,12 +175,18 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
     preview.present({ id, label: source.label, frame: source.frame, status: { ...controller.status(), diagnostic: source.diagnostic }, onReturn: () => returnToChat(source.sessionId, source.projectId, id.startsWith("browser:") ? true : undefined), onClose: () => {
       if (!id.startsWith("mirror:")) dismissSource(id, source.sessionId);
       sources.delete(id);
+      syncSourceTimer();
       if (id.startsWith("mirror:") && source.sessionId) void controller.mirror(source.sessionId, { operation: "close", windowId: id.slice(7) }).catch(() => { computerError = "computer_mirror_cleanup_failed"; });
     } });
   }
   const pendingSources = new Map<string, ReturnType<typeof setTimeout>>();
-  const sourceTimer = setInterval(() => {
-    if (closed || !controller.status().preview || sources.size === 0) return;
+  let sourceTimer: ReturnType<typeof setInterval> | undefined;
+  const tickSources = (): void => {
+    if (closed || sources.size === 0) {
+      if (sourceTimer) { clearInterval(sourceTimer); sourceTimer = undefined; }
+      return;
+    }
+    if (!controller.status().preview) return;
     for (const [id, source] of [...sources]) {
       if (closed || !controller.status().preview) break;
       if (sources.get(id) !== source) continue;
@@ -202,7 +209,18 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
         finally { clearTimeout(timeout); if (pendingSources.get(id) === timeout) pendingSources.delete(id); }
       })();
     }
-  }, 1000 / 3); sourceTimer.unref();
+    if (sources.size === 0 && sourceTimer) { clearInterval(sourceTimer); sourceTimer = undefined; }
+  };
+  const syncSourceTimer = (): void => {
+    if (closed || sources.size === 0) {
+      if (sourceTimer) { clearInterval(sourceTimer); sourceTimer = undefined; }
+      return;
+    }
+    if (!sourceTimer) {
+      sourceTimer = setInterval(tickSources, 1000 / 3);
+      sourceTimer.unref();
+    }
+  };
 
   let controlEpoch = 0;
   let setupTest: Promise<ComputerDiagnostics> | undefined;
@@ -416,7 +434,7 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
   });
   const screenWindow = (): AgentWindow | undefined => {
     if (closed || !agentWindow || controller.status().state === "disabled" || Date.now() - agentWindow.at > 600_000) return undefined;
-    return agentWindow;
+    return controller.status().owner === agentWindow.sessionId ? agentWindow : undefined;
   };
   // 手机在看或控制时显示器不休眠，否则画面会变黑、操作也落不到屏幕上。
   let awake: number | undefined;
@@ -426,7 +444,7 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
   };
   const remoteScreen = createDesktopRemoteScreenHost(driver, screenWindow, keepAwake);
   return { controller, remoteScreen, screenWindow, close: async () => {
-    closed = true; keepAwake(false); nativeSourceEpoch++; clearInterval(sourceTimer); for (const timer of pendingSources.values()) clearTimeout(timer); pendingSources.clear(); browser.attachPreviewActivity(undefined); sources.clear(); dismissed.clear(); sessionProjects.clear();
+    closed = true; keepAwake(false); nativeSourceEpoch++; if (sourceTimer) { clearInterval(sourceTimer); sourceTimer = undefined; } for (const timer of pendingSources.values()) clearTimeout(timer); pendingSources.clear(); browser.attachPreviewActivity(undefined); sources.clear(); dismissed.clear(); sessionProjects.clear();
     const cleanup: Promise<unknown>[] = [controller.disable()];
     try { preview.close(); } catch (error) { cleanup.push(Promise.reject(error)); }
     for (const overlay of guideOverlays) { try { overlay.close(); } catch {} }

@@ -22,7 +22,9 @@ import { AgentMemoryClient } from "../../../runtime/memory/client.js";
 import { resolveToolModelAlias } from "../../../llm/toolModel.js";
 import { IdentityStorage } from "../../../agent/context/identityStorage.js";
 import { randomUUID } from "node:crypto";
+import { promises as fs } from "node:fs";
 import path from "node:path";
+import type { SessionEvent } from "../../../session/recorder.js";
 import type { ModelCatalogEntry } from "../../../ai/types.js";
 import { modelCapabilities } from "../../../ai/capabilities.js";
 import { providerDefinition } from "../../../ai/provider.js";
@@ -64,6 +66,7 @@ import {
   type RuntimeHostServer
 } from "../../../runtime/RuntimeHost.js";
 import { createRuntimeHostFactory } from "../../../runtime/host/runtimeFactory.js";
+import type { PersonalInboundMessage, PersonalInboundOutcome } from "../../../runtime/personalInbound.js";
 import { isSessionWriterConflictError } from "../../../runtime/SessionLease.js";
 import { RuntimeHostProtocolMismatchError, RuntimeHostStartupError, RuntimeHostUnavailableError } from "../../../runtime/host/errors.js";
 import { runtimeHostSpawnCircuitFor } from "../../../runtime/host/reconnect.js";
@@ -245,6 +248,7 @@ export class DesktopAgentManager {
   private readonly draftSessionIds = new Map<string, string>();
   private readonly inspectorSessions = new Map<string, Promise<string>>();
   private readonly idempotentPromptRequests = new Map<string, Promise<DesktopRunReceipt>>();
+  private readonly recentSessionEvents = new Map<string, { filePath: string; mtimeMs: number; size: number; events: SessionEvent[] }>();
   private idleRuntimeRebuildTail: Promise<void> = Promise.resolve();
   private readonly pendingSessionReads = new Map<string, {
     initialRevision: string | undefined;
@@ -294,7 +298,7 @@ export class DesktopAgentManager {
       ? path.dirname(this.configStore.configPath()) : undefined);
   }
 
-  async prepareWorkspace(projectId: string): Promise<DesktopWorkspaceSnapshot> {
+  activateWorkspaceRuntime(projectId: string): DesktopRuntimeError | undefined {
     const previousProjectId = this.activeProjectId;
     const previous = previousProjectId === projectId ? undefined : this.residentRuntime(previousProjectId ?? "");
     this.activeProjectId = projectId;
@@ -310,6 +314,11 @@ export class DesktopAgentManager {
     } catch (error) {
       this.recordRuntimeFailure(projectId, error);
     }
+    return this.runtimeErrors.get(projectId);
+  }
+
+  async prepareWorkspace(projectId: string): Promise<DesktopWorkspaceSnapshot> {
+    this.activateWorkspaceRuntime(projectId);
     return await this.workspaceSnapshot(projectId, false);
   }
 
@@ -624,7 +633,9 @@ export class DesktopAgentManager {
         }
       }
       const sessionId = event?.sessionId ?? update.snapshot.info.sessionId;
-      const isPrimary = runtime.runtimeSnapshots().find((entry) => entry.sessionId === sessionId)?.primary === true;
+      const isPrimary = typeof runtime.getSnapshot === "function"
+        ? runtime.getSnapshot().info.sessionId === sessionId
+        : runtime.runtimeSnapshots().find((entry) => entry.sessionId === sessionId)?.primary === true;
       this.emit(projectId, update, { sessionId, primary: isPrimary });
     });
     return () => { subscribed = false; observed.clear(); unsubscribe(); };
@@ -695,8 +706,26 @@ export class DesktopAgentManager {
     const runtimeSnapshot = this.runtimeSnapshots(projectId).find((snapshot) => snapshot.info.sessionId === sessionId);
     const runtimeError = this.runtimeErrors.get(projectId);
     const writerConflict = this.writerConflicts.get(`${projectId}\0${sessionId}`);
+    if (document.earlierCursor === undefined) {
+      const persistenceRoot = await this.projects.dataRoot(project);
+      const filePath = await resolveSessionFile(persistenceRoot, sessionId).catch(() => undefined);
+      const stat = filePath ? await fs.stat(filePath).catch(() => undefined) : undefined;
+      if (filePath && stat) {
+        const cacheKey = `${projectId}\0${sessionId}`;
+        this.recentSessionEvents.delete(cacheKey);
+        this.recentSessionEvents.set(cacheKey, { filePath, mtimeMs: stat.mtimeMs, size: stat.size, events: document.events });
+        while (this.recentSessionEvents.size > 4) {
+          const oldest = this.recentSessionEvents.keys().next().value;
+          if (oldest === undefined) break;
+          this.recentSessionEvents.delete(oldest);
+        }
+      }
+    }
     if (this.isRuntimeLifetimeCurrent(projectId, lifetime)) {
-      this.scheduleSessionRead(project, sessionId, document.session.metadataRevision);
+      const key = sessionReadKey(projectId, sessionId);
+      if (document.session.unread === true || document.session.metadataRevision === undefined || this.sessionMetadataTails.has(key)) {
+        this.scheduleSessionRead(project, sessionId, document.session.metadataRevision);
+      }
       if (this.residentRuntime(projectId) === undefined && !this.runtimeInitializations.has(projectId)) {
         this.prewarmRuntime(projectId, lifetime);
       }
@@ -717,7 +746,14 @@ export class DesktopAgentManager {
     const project = this.projects.requireProject(projectId);
     const persistenceRoot = await this.projects.dataRoot(project);
     const filePath = await resolveSessionFile(persistenceRoot, sessionId);
-    const events = await readSessionEvents(filePath);
+    const cacheKey = `${projectId}\0${sessionId}`;
+    const cached = this.recentSessionEvents.get(cacheKey);
+    let events: SessionEvent[] | undefined;
+    if (cached && cached.filePath === filePath) {
+      const stat = await fs.stat(filePath).catch(() => undefined);
+      if (stat && stat.mtimeMs === cached.mtimeMs && stat.size === cached.size) events = cached.events;
+    }
+    events ??= await readSessionEvents(filePath);
     const states = await new RecipeStateStore(persistenceRoot).read(sessionId);
     return openRecipeSuggestions(events, sessionId, states).map((recipe) => ({
       id: recipe.id,
@@ -1046,6 +1082,14 @@ export class DesktopAgentManager {
     if (existing) return existing;
     const pending = Promise.resolve().then(execute);
     this.idempotentPromptRequests.set(cacheKey, pending);
+    void pending.catch(() => {
+      if (this.idempotentPromptRequests.get(cacheKey) === pending) this.idempotentPromptRequests.delete(cacheKey);
+    });
+    while (this.idempotentPromptRequests.size > 200) {
+      const oldest = this.idempotentPromptRequests.keys().next().value;
+      if (oldest === undefined) break;
+      this.idempotentPromptRequests.delete(oldest);
+    }
     return pending;
   }
 
@@ -2448,6 +2492,16 @@ export class DesktopAgentManager {
     return await unwrapHostOperationResult(runtime.personalRunStop(runId));
   }
 
+  async projectTaskStop(projectId: string, sessionId: string, parentSessionId: string): Promise<unknown> {
+    const { runtime } = await this.ensureRuntime(projectId);
+    return await unwrapHostOperationResult(runtime.projectTaskCancel(sessionId, parentSessionId));
+  }
+
+  async personalInbound(projectId: string, message: PersonalInboundMessage): Promise<PersonalInboundOutcome> {
+    const { runtime } = await this.ensureRuntime(projectId);
+    return await unwrapHostOperationResult(runtime.personalInbound(message)) as PersonalInboundOutcome;
+  }
+
   /** 你给一条消息加或删表情；规则见 session/reactions.ts。 */
   async messageReact(projectId: string, sessionId: string, messageId: string, emoji: string, remove: boolean): Promise<MessageReaction[]> {
     const { runtime } = await this.ensureRuntime(projectId);
@@ -2606,6 +2660,10 @@ export class DesktopAgentManager {
   /** 运行时已经驻留的项目；远程手机接入它们来跟踪运行状态，不会因此启动新的 Host。 */
   residentProjectIds(): string[] {
     return [...this.runtimes.keys()];
+  }
+
+  isSessionRunning(projectId: string, sessionId: string): boolean {
+    return this.runtimeSnapshots(projectId).some(snapshot => snapshot.info.sessionId === sessionId && activeRun(snapshot) !== undefined);
   }
 
   hasRunningTasks(): boolean {

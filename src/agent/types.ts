@@ -83,6 +83,8 @@ export interface AgentTurnOutcome {
 /** 后台已经写好的结论，原样作为一条助手消息贴进会话；metadata 记录来源，供时间线和送达记录使用。 */
 export interface AssistantNotice {
   content: string;
+  /** 结论出自哪里，只给模型看。 */
+  source?: string;
   metadata: Record<string, unknown>;
 }
 

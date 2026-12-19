@@ -4,6 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { DesktopPersonalOverview } from "../src/desktop/electron/main/DesktopPersonalOverview.js";
+import { DesktopProjectTasks } from "../src/desktop/electron/main/DesktopProjectTasks.js";
+import { readProjectRegistry } from "../src/runtime/projectRegistry.js";
+import { projectTaskId, writeProjectTask } from "../src/runtime/projectTasks.js";
 import { markBackgroundSession } from "../src/runtime/personalRuns.js";
 import { DesktopPersonalService, type PersonalAutomations } from "../src/desktop/electron/main/DesktopPersonalService.js";
 import type { AutomationStore } from "../src/runtime/AutomationScheduler.js";
@@ -56,6 +59,11 @@ async function fixture(automations?: PersonalAutomations, timeZone = (): string 
     }
   }, path.join(root, "personal"), statePath, automations, () => timeZone());
   return { root, dataRoot, workRoot, registered, projectName: () => projectName, service, statePath, cleanup: () => rm(root, { recursive: true, force: true }) };
+}
+
+async function waitFor(ready: () => Promise<boolean>): Promise<void> {
+  for (let index = 0; index < 200 && !await ready(); index += 1) await new Promise(resolve => setTimeout(resolve, 5));
+  assert.ok(await ready());
 }
 
 /** 在工作项目里建一条普通会话，代表用户想设为主对话的那条。 */
@@ -331,6 +339,19 @@ test("background rules default to asking before sending or spending, and changes
   } finally { await cleanup(); }
 });
 
+test("Mac 通知默认关闭；修改后保存，不影响其他设置", async () => {
+  const { service, cleanup } = await fixture();
+  try {
+    assert.deepEqual(await service.macNotifications(), { enabled: false, autoStart: false, mutedApps: [] });
+    assert.equal(await service.hasMain(), false, "查看设置不创建主对话");
+    await service.updateSettings({ reportResults: false });
+    await service.updateMacNotifications({ enabled: true, mutedApps: ["com.apple.mail"] });
+    await service.updateMacNotifications({ autoStart: true });
+    assert.deepEqual(await service.macNotifications(), { enabled: true, autoStart: true, mutedApps: ["com.apple.mail"] });
+    assert.equal((await service.settings()).reportResults, false);
+  } finally { await cleanup(); }
+});
+
 test("entering the main conversation restores a Host copy that was removed or edited", async () => {
   const { dataRoot, service, cleanup } = await fixture();
   try {
@@ -353,13 +374,13 @@ test("切换项目后只保留原项目后台会话的授权，仍需逐项确�
     const resolved: string[] = [];
     const overview = new DesktopPersonalOverview({
       workspaces: () => service.workspaces(), pastWorkspaces: () => service.pastWorkspaces(),
-      checkInProject: () => service.checkInProject(), project: id => ({ id, name: id }),
+      checkInProject: () => service.checkInProject(), projects: () => [], project: id => ({ id, name: id }),
       automations: async () => ({ automations: [], fires: [] }),
       pendingPermissions: id => id === "work-project" ? ["old", "routine", "critical"].map(requestId => ({
         sessionId: requestId === "old" ? "old" : "routine", requestId, runId: "r1", toolCallId: requestId,
         request: { toolCallId: requestId, tool: "Bash", title: requestId, details: "", requireFullYes: requestId === "critical", actionType: "command", riskLevel: "high" }
       })) : [],
-      mutate: async () => assert.fail(), stopRun: async () => assert.fail(), setCheckIn: async () => assert.fail(),
+      mutate: async () => assert.fail(), stopRun: async () => assert.fail(), stopProjectTask: async () => assert.fail(), setCheckIn: async () => assert.fail(),
       resolvePermission: async (_, id, result) => { resolved.push(id); assert.equal(result.action, "allow_once"); }
     });
     assert.deepEqual((await overview.overview()).approvals.map(item => item.requestId), ["routine", "critical"]);
@@ -368,6 +389,75 @@ test("切换项目后只保留原项目后台会话的授权，仍需逐项确�
     await assert.rejects(approve("critical"), /原会话/u);
     await approve("routine");
     assert.deepEqual(resolved, ["routine"]);
+  } finally { await cleanup(); }
+});
+
+test("交给项目的任务可以在今日批准和停下，那个项目里用户自己的会话不受影响", async () => {
+  const { root, service, cleanup } = await fixture();
+  try {
+    const projectPath = path.join(root, "alpha");
+    await mkdir(projectPath);
+    await ensureAgentDirs(projectPath);
+    const taskId = projectTaskId(projectPath, "task-session");
+    const record = (status: "waiting" | "completed") => writeProjectTask({
+      taskId, title: "修复输入框", status, projectId: "registry-id", projectName: "Alpha", persistenceRoot: projectPath, sessionId: "task-session", parentSessionId: "main",
+      hostEpoch: "e1", turn: 1, createdAt: new Date().toISOString(), startedAt: new Date().toISOString(), updatedAt: new Date().toISOString(), messageIds: ["m1"], requests: []
+    });
+    await record("waiting");
+    const resolved: string[] = [];
+    const stopped: string[] = [];
+    const overview = new DesktopPersonalOverview({
+      workspaces: () => service.workspaces(), pastWorkspaces: () => service.pastWorkspaces(),
+      checkInProject: () => service.checkInProject(), projects: () => [{ id: "alpha", path: projectPath }], project: id => ({ id, name: id }),
+      automations: async () => ({ automations: [], fires: [] }),
+      pendingPermissions: id => id === "alpha" ? ["task-session", "user-session"].map(sessionId => ({
+        sessionId, requestId: `${sessionId}-request`, runId: "r1", toolCallId: "t1",
+        request: { toolCallId: "t1", tool: "Bash", title: "运行命令", details: "", actionType: "command", riskLevel: "medium" }
+      })) : [],
+      mutate: async () => assert.fail(), stopRun: async () => assert.fail(), setCheckIn: async () => assert.fail(),
+      stopProjectTask: async (projectId, sessionId) => { stopped.push(`${projectId}/${sessionId}`); },
+      resolvePermission: async (projectId, id) => { resolved.push(`${projectId}/${id}`); }
+    });
+    const current = await overview.overview();
+    assert.deepEqual(current.runs.map(run => [run.id, run.projectId, run.status]), [[taskId, "alpha", "waiting"]]);
+    assert.deepEqual(current.approvals.map(item => [item.requestId, item.source]), [["task-session-request", "Alpha · 修复输入框"]]);
+    const approve = (requestId: string) => overview.act({ kind: "approval", approved: true, projectId: "alpha", requestId });
+    await assert.rejects(approve("user-session-request"), /失效/u);
+    await approve("task-session-request");
+    await overview.act({ kind: "stop-run", runId: taskId });
+    assert.deepEqual([resolved, stopped], [["alpha/task-session-request"], ["alpha/task-session"]]);
+    // 任务做完后，用户接着在那条会话里做的事不再经过这里。
+    await record("completed");
+    assert.deepEqual((await overview.overview()).approvals, []);
+    await assert.rejects(approve("task-session-request"), /失效/u);
+  } finally { await cleanup(); }
+});
+
+test("项目清单跟着项目列表更新，有任务在做时才连那个项目和主对话", async () => {
+  const { root, cleanup } = await fixture();
+  try {
+    const projects = [{ id: "a", name: "Alpha", path: path.join(root, "alpha") }, { id: "gone", name: "Gone", path: path.join(root, "gone"), missing: true }];
+    const connected: string[] = [];
+    const tasks = new DesktopProjectTasks({
+      projects: () => projects, attachmentRoot: id => path.join(root, "attachments", id), mainProject: async () => "main",
+      connect: async id => { connected.push(id); if (id === "a" && connected.length < 3) throw new Error("busy"); }
+    });
+    tasks.publish();
+    await waitFor(async () => (await readProjectRegistry()).length === 1);
+    assert.deepEqual(await readProjectRegistry(), [{ id: "a", name: "Alpha", path: projects[0]!.path, attachmentRoot: path.join(root, "attachments", "a") }]);
+    projects.push({ id: "b", name: "Beta", path: path.join(root, "beta") });
+    tasks.publish();
+    await waitFor(async () => (await readProjectRegistry()).length === 2);
+    await tasks.connectActive(0);
+    assert.deepEqual(connected, [], "nothing is running");
+    const now = new Date().toISOString();
+    await writeProjectTask({ taskId: projectTaskId(projects[0]!.path, "s"), title: "t", status: "running", projectId: "a", projectName: "Alpha", persistenceRoot: projects[0]!.path, sessionId: "s",
+      parentSessionId: "main", hostEpoch: "e", turn: 1, createdAt: now, startedAt: now, updatedAt: now, messageIds: [], requests: [] });
+    await tasks.connectActive(0);
+    await tasks.connectActive(1_000);
+    assert.deepEqual(connected, ["a", "main", "main"], "a failed connection is not retried at once");
+    await tasks.connectActive(30_000);
+    assert.deepEqual(connected.slice(3).sort(), ["a", "main"]);
   } finally { await cleanup(); }
 });
 

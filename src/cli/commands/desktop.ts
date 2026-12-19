@@ -1,6 +1,6 @@
 import os from "node:os";
 import path from "node:path";
-import type { Command } from "commander";
+import { Option, type Command } from "commander";
 
 export async function requestDesktopCommand(action: string, input: Record<string, unknown> = {}): Promise<unknown> {
   const [{ computerDesktopConnection }, { requestBrowser }] = await Promise.all([
@@ -26,9 +26,16 @@ export function registerDesktopCommands(program: Command, session: Command, work
       const result = await requestDesktopCommand("capture", { outputPath, options: { scope: options.scope, privacy: options.privacy, rect: values ? { x: values[0], y: values[1], width: values[2], height: values[3] } : undefined } }) as { path: string; width: number; height: number };
       console.log(options.json ? JSON.stringify(result) : result.path);
     })());
-  const project = program.command("project").description("Manage projects registered in Desktop");
+  const project = program.command("project").description("Manage projects registered in Desktop, and hand work to their sessions from the main conversation");
   project.command("list").option("--json", "print JSON").action((options: { json?: boolean }) => wrap(async () => {
-    console.log(JSON.stringify(await requestDesktopCommand("project.list"), null, options.json ? undefined : 2));
+    // Desktop 没开时读它上次写下的清单，项目会话不依赖 Desktop。
+    const projects = await requestDesktopCommand("project.list").catch(async (error: unknown) => {
+      const { readProjectRegistry } = await import("../../runtime/projectRegistry.js");
+      const known = await readProjectRegistry();
+      if (!known.length) throw error;
+      return { projects: known };
+    });
+    console.log(JSON.stringify(projects, null, options.json ? undefined : 2));
   })());
   project.command("show").argument("<id>").option("--json", "print JSON").action((projectId: string, options: { json?: boolean }) => wrap(async () => {
     console.log(JSON.stringify(await requestDesktopCommand("project.show", { projectId }), null, options.json ? undefined : 2));
@@ -47,6 +54,7 @@ export function registerDesktopCommands(program: Command, session: Command, work
     .option("--json", "print JSON").action((projectId: string, options: { json?: boolean }) => wrap(async () => {
       console.log(JSON.stringify(await requestDesktopCommand("project.remove", { projectId }), null, options.json ? undefined : 2));
     })());
+  registerProjectTaskCommands(project, workspaceRoot, wrap);
 
   session.command("rename").argument("<id>").argument("<title>").option("--project <id>", "registered project; defaults to the current directory")
     .option("--revision <revision>", "observed session metadata revision").option("--json", "print JSON")
@@ -95,4 +103,28 @@ export function registerDesktopCommands(program: Command, session: Command, work
     .action((terminalId: string, text: string, options: { project?: string; json?: boolean }) => wrap(async () => {
       console.log(JSON.stringify(await requestDesktopCommand("terminal.write", { workspaceRoot, projectId: options.project, terminalId, text }), null, options.json ? undefined : 2));
     })());
+}
+
+/** 主对话把项目里的事交给那个项目的会话；由主对话所在的 Runtime Host 处理，不需要 Desktop。 */
+function registerProjectTaskCommands(project: Command, workspaceRoot: string, wrap: (action: () => Promise<void>) => () => Promise<void>): void {
+  const run = (action: "sessions" | "start" | "send" | "stop" | "status", input: Record<string, unknown>, options: { json?: boolean }): Promise<void> => wrap(async () => {
+    const { projectTaskCommand } = await import("./runtimeManagement.js");
+    await projectTaskCommand(workspaceRoot, action, input, options);
+  })();
+  project.command("sessions").description("Recent sessions of a project: what each was about and whether it is running").argument("<project>", "project name, id or path")
+    .option("--query <words>", "put sessions mentioning these words first").option("--limit <count>", "how many sessions", Number).option("--json", "print JSON")
+    .action(async (name: string, options: { query?: string; limit?: number; json?: boolean }) => await run("sessions", { project: name, query: options.query, limit: options.limit }, options));
+  project.command("start").description("From the personal assistant's main conversation: open a session in a project and start a task there").argument("<project>", "project name, id or path").argument("<title>", "short title in the user's language")
+    .requiredOption("--task <text>", "what to do, the specifics and what done looks like")
+    .addOption(new Option("--worktree", "work in an isolated checkout").conflicts("shared")).option("--shared", "start even though other work is using the project's folder").option("--json", "print JSON")
+    .action(async (name: string, title: string, options: { task: string; worktree?: boolean; shared?: boolean; json?: boolean }) =>
+      await run("start", { project: name, title, task: options.task, workspace: options.worktree ? "worktree" : options.shared ? "shared" : undefined }, options));
+  project.command("send").description("From the main conversation: continue a project session, finished or running, with its context").argument("<sessionId>", "session id").argument("<message...>", "what to pass on")
+    .option("--queue", "wait for the current turn instead of joining it").option("--shared", "go ahead even though other work is using the project's folder").option("--json", "print JSON")
+    .action(async (sessionId: string, message: string[], options: { queue?: boolean; shared?: boolean; json?: boolean }) =>
+      await run("send", { sessionId, message: message.join(" "), queue: options.queue, workspace: options.shared ? "shared" : undefined }, options));
+  project.command("status").description("How handed-over tasks are going; with a session id, its full result").argument("[sessionId]", "session id").option("--json", "print JSON")
+    .action(async (sessionId: string | undefined, options: { json?: boolean }) => await run("status", { sessionId }, options));
+  project.command("stop").description("From the main conversation: stop what a project session is doing").argument("<sessionId>", "session id").option("--json", "print JSON")
+    .action(async (sessionId: string, options: { json?: boolean }) => await run("stop", { sessionId }, options));
 }

@@ -3,7 +3,7 @@ import path from "node:path";
 import { listSessionCatalog, querySessionCatalogItems, type SessionCatalogQuery } from "./catalog.js";
 import { readBoundSessionBytes, readSessionEvents } from "./events.js";
 import { replaySessionEvents } from "./replay.js";
-import { listAllSessionFiles, resolveSessionFile } from "./store.js";
+import { listAllSessionFiles, listSessionFileSnapshots, resolveSessionFile, sessionIdFromFile } from "./store.js";
 import { openGlobalUsageProjection, usageFingerprintKey, type UsageProjection } from "./usageProjection.js";
 import { scanUsageContributions, type UsageContribution } from "./usageScan.js";
 import { maxSessionFileBytes } from "./limits.js";
@@ -36,17 +36,85 @@ export async function readSessionMessages(workspaceRoot: string, session: string
   return redactSensitiveValue(page) as typeof page;
 }
 
+const unicodeEscapeBytes = Buffer.from("\\u", "ascii");
+const dottedCapitalIUtf8 = Buffer.from([0xc4, 0xb0]); // İ -> i + combining dot
+const kelvinSignUtf8 = Buffer.from([0xe2, 0x84, 0xaa]); // K -> k
+
+/** 仅当查询词不含 JSON 转义边界字符时，才能直接基于原始 JSONL 字节做零漏报预筛。 */
+function isRawPreFilterSafeNeedle(needle: string): boolean {
+  for (let i = 0; i < needle.length; i++) {
+    const code = needle.charCodeAt(i);
+    if (code < 0x20 || code === 0x22 || code === 0x2f || code === 0x5c) return false;
+  }
+  return true;
+}
+
+function isPureAscii(value: string): boolean {
+  for (let i = 0; i < value.length; i++) {
+    if (value.charCodeAt(i) >= 0x80) return false;
+  }
+  return true;
+}
+
+function bufferContainsAsciiCaseInsensitive(haystack: Buffer, lowerNeedle: Buffer): boolean {
+  const needleLen = lowerNeedle.length;
+  const limit = haystack.length - needleLen;
+  if (needleLen === 0) return true;
+  if (limit < 0) return false;
+  const firstLower = lowerNeedle[0]!;
+  const firstUpper = firstLower >= 0x61 && firstLower <= 0x7a ? firstLower - 0x20 : firstLower;
+  for (let i = 0; i <= limit; i++) {
+    const b = haystack[i]!;
+    if (b !== firstLower && b !== firstUpper) continue;
+    let matched = true;
+    for (let j = 1; j < needleLen; j++) {
+      let c = haystack[i + j]!;
+      if (c >= 0x41 && c <= 0x5a) c += 0x20;
+      if (c !== lowerNeedle[j]) { matched = false; break; }
+    }
+    if (matched) return true;
+  }
+  return false;
+}
+
+function rawSessionBytesMayContainNeedle(bytes: Buffer, needle: string, asciiNeedleBytes?: Buffer): boolean {
+  if (bytes.indexOf(unicodeEscapeBytes) !== -1) return true;
+  if (asciiNeedleBytes) {
+    if (bufferContainsAsciiCaseInsensitive(bytes, asciiNeedleBytes)) return true;
+    // 罕见非 ASCII 大写字符折叠到 ASCII i/k 时保守放行到完整回放。
+    if (needle.includes("i") && bytes.indexOf(dottedCapitalIUtf8) !== -1) return true;
+    if (needle.includes("k") && bytes.indexOf(kelvinSignUtf8) !== -1) return true;
+    return false;
+  }
+  return bytes.toString("utf8").toLocaleLowerCase().includes(needle);
+}
+
 export async function searchSessions(workspaceRoot: string, query: string, options: SessionCatalogQuery = {}) {
   const needle = query.trim().toLocaleLowerCase();
   if (!needle) throw new Error("Session search requires a query.");
-  const matches = [];
-  for (const item of await listSessionCatalog(workspaceRoot)) {
+  const [catalog, snapshots] = await Promise.all([
+    listSessionCatalog(workspaceRoot),
+    listSessionFileSnapshots(workspaceRoot)
+  ]);
+  const pathById = new Map<string, string>();
+  for (const snapshot of snapshots) pathById.set(sessionIdFromFile(snapshot.fileName), snapshot.filePath);
+  const canPreFilter = isRawPreFilterSafeNeedle(needle);
+  const asciiNeedleBytes = canPreFilter && isPureAscii(needle) ? Buffer.from(needle, "ascii") : undefined;
+  const results = await mapConcurrent(catalog, globalUsageScanConcurrency, async (item) => {
     const metadata = [item.id, item.title ?? "", ...(item.labels ?? [])].join("\n").toLocaleLowerCase();
-    if (metadata.includes(needle)) { matches.push(item); continue; }
-    const events = await readSessionEvents(await resolveSessionFile(workspaceRoot, item.id));
+    if (metadata.includes(needle)) return item;
+    const filePath = pathById.get(item.id) ?? await resolveSessionFile(workspaceRoot, item.id);
+    if (canPreFilter) {
+      const { bytes } = await readBoundSessionBytes(filePath);
+      if (!rawSessionBytesMayContainNeedle(bytes, needle, asciiNeedleBytes)) return undefined;
+    }
+    const events = await readSessionEvents(filePath);
     const replay = replaySessionEvents(events, { includeCompactedMessages: true });
-    if (replay.messages.some(message => (message.role === "user" || message.role === "assistant") && messageText(message).toLocaleLowerCase().includes(needle))) matches.push(item);
-  }
+    return replay.messages.some(message => (message.role === "user" || message.role === "assistant") && messageText(message).toLocaleLowerCase().includes(needle))
+      ? item
+      : undefined;
+  });
+  const matches = results.filter((item): item is NonNullable<typeof item> => item !== undefined);
   return redactSensitiveValue({ workspace: workspaceRoot, query, ...querySessionCatalogItems(matches, options) });
 }
 

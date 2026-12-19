@@ -16,7 +16,7 @@ export interface ContextUsage {
 
 export function resolveSessionContextUsage({ sessionId, document, runtimeInfo, models, liveBudget }: {
   sessionId: string | undefined;
-  document?: DesktopSessionDocument;
+  document?: Pick<DesktopSessionDocument, "events"> & { session: Pick<DesktopSessionDocument["session"], "id"> };
   runtimeInfo?: Pick<InteractiveRuntimeSnapshot["info"], "sessionId" | "modelAlias" | "contextWindow" | "contextWindowIsFallback">;
   models: readonly Pick<ModelChoice, "alias" | "provider" | "providerType" | "model" | "contextWindow" | "contextWindowIsFallback">[];
   liveBudget?: SessionContextUsage;
@@ -81,6 +81,9 @@ export function resolveContextCapacity(
   return current.find((value) => value?.contextWindowIsFallback !== true) ?? current[0] ?? historical;
 }
 
+const compactNumberFormatter = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+const zhIntegerFormatter = new Intl.NumberFormat("zh-CN");
+
 export function formatContextUsage(usage?: ContextUsage) {
   if (!usage || !Number.isFinite(usage.contextWindow) || usage.contextWindow <= 0 || !Number.isFinite(usage.usedTokens)) return undefined;
   const usedTokens = Math.max(0, usage.usedTokens);
@@ -104,14 +107,13 @@ export function formatContextUsage(usage?: ContextUsage) {
     .sort((left, right) => right.remainder - left.remainder);
   const missing = estimatedTotal ? usedTenths - tenths.reduce((total, value) => total + value, 0) : 0;
   for (const { index } of remainders.slice(0, missing)) tenths[index] = (tenths[index] ?? 0) + 1;
-  const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
   return {
     percent,
     fillPercent: capacityKnown ? fillPercent : undefined,
-    used: usedTokens.toLocaleString("zh-CN"),
-    max: usage.contextWindow.toLocaleString("zh-CN"),
-    compactUsed: compact.format(usedTokens),
-    compactMax: compact.format(usage.contextWindow),
+    used: zhIntegerFormatter.format(usedTokens),
+    max: zhIntegerFormatter.format(usage.contextWindow),
+    compactUsed: compactNumberFormatter.format(usedTokens),
+    compactMax: compactNumberFormatter.format(usage.contextWindow),
     contextWindowIsFallback: usage.contextWindowIsFallback,
     estimated: usage.source !== "provider",
     categories: estimatedTotal && usedTokens ? categories.map(([id, label], index) => ({

@@ -3,6 +3,7 @@
 # 忽略所有以点开头的本地文件和目录
 .*
 node_modules/
+/mobile/ios/BinyMobile/Resources/terminal.html
 dist/
 /out/
 /release/

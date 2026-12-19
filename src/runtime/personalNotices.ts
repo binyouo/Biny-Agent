@@ -12,13 +12,14 @@ import { z } from "zod";
 import { isHeartbeatQuietOutput } from "../agent/context/quietReply.js";
 import { publicAssistantMessage } from "../session/publicMessage.js";
 import { redactSecrets } from "../utils/secrets.js";
+import { mapConcurrent } from "../utils/concurrency.js";
 import { personalStateDir, readPersonalMainPointer } from "./personalMain.js";
 import { runtimeIsBusy } from "./agentEvents.js";
 import type { InteractiveRuntimeHandle } from "./InteractiveAgentRuntime.js";
 
 /**
- * task：从主对话派出去的后台任务；routine：例行任务（含例行检查）；heartbeat：工作区心跳；
- * message：别人发来的外部消息（如 Telegram 私信）经分诊后值得告诉你的，标题写来源和发信人。
+ * task：从主对话派出去的后台任务和交给项目的任务；routine：例行任务（含例行检查）；heartbeat：工作区心跳；
+ * message：别人发来的外部消息（如 Telegram 私信、Mac 上其他应用的通知）经分诊后值得告诉你的，标题写来源。
  */
 export type PersonalNoticeKind = "task" | "routine" | "heartbeat" | "message";
 
@@ -40,6 +41,10 @@ export interface PersonalNotice {
   runId?: string;
   /** 这条结论回应的是主对话里哪句话；贴出后消息上显示「回复自」，点了跳到那句。 */
   replyTo?: PersonalReplyTo;
+  /** 照常贴进主对话，但手机不为它弹通知。 */
+  silent?: boolean;
+  /** 结论出自哪个项目的哪条会话；贴出后点来源能打开它。 */
+  project?: { id: string; name: string; sessionId: string };
 }
 
 export interface PersonalReplyTo {
@@ -49,7 +54,7 @@ export interface PersonalReplyTo {
   text: string;
 }
 
-export type PersonalNoticeInput = Pick<PersonalNotice, "key" | "kind" | "title" | "content" | "sourceId" | "replyTo">;
+export type PersonalNoticeInput = Pick<PersonalNotice, "key" | "kind" | "title" | "content" | "sourceId" | "replyTo" | "silent" | "project">;
 
 const noticeSchema = z.object({
   key: z.string().min(1).max(400),
@@ -63,7 +68,9 @@ const noticeSchema = z.object({
   deliveredAt: z.string().optional(),
   sessionId: z.string().optional(),
   runId: z.string().optional(),
-  replyTo: z.object({ sessionId: z.string().min(1).max(200), messageId: z.string().min(1).max(200), text: z.string().max(400) }).strict().optional()
+  replyTo: z.object({ sessionId: z.string().min(1).max(200), messageId: z.string().min(1).max(200), text: z.string().max(400) }).strict().optional(),
+  silent: z.boolean().optional(),
+  project: z.object({ id: z.string().min(1).max(200), name: z.string().max(400), sessionId: z.string().min(1).max(200) }).strict().optional()
 }).strict();
 /** 已贴出或跳过的记录只留最近这些，供「今日」和排查使用；待投递的不受上限影响。 */
 const settledLimit = 200;
@@ -98,18 +105,62 @@ async function readNotice(file: string): Promise<PersonalNotice | undefined> {
   return parsed.data;
 }
 
+let cachedNoticeDir: {
+  dir: string;
+  mtimeMs: number;
+  ctimeMs: number;
+  entries: Map<string, { mtimeMs: number; size: number; notice: PersonalNotice | undefined }>;
+  result: PersonalNotice[];
+} | undefined;
+
 /** 按入队时间排序的全部记录。 */
 export async function listPersonalNotices(): Promise<PersonalNotice[]> {
-  let names: string[];
+  const dir = noticeDir();
+  let dirStat;
   try {
-    names = await fs.readdir(noticeDir());
+    dirStat = await fs.stat(dir);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      cachedNoticeDir = undefined;
+      return [];
+    }
     throw error;
   }
-  const notices = await Promise.all(names.filter(name => name.endsWith(".json")).map(async name => await readNotice(path.join(noticeDir(), name))));
-  return notices.filter((notice): notice is PersonalNotice => notice !== undefined)
+  if (cachedNoticeDir && cachedNoticeDir.dir === dir && cachedNoticeDir.mtimeMs === dirStat.mtimeMs && cachedNoticeDir.ctimeMs === dirStat.ctimeMs) {
+    return [...cachedNoticeDir.result];
+  }
+  let names: string[];
+  try {
+    names = await fs.readdir(dir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      cachedNoticeDir = undefined;
+      return [];
+    }
+    throw error;
+  }
+  const previousEntries = cachedNoticeDir?.dir === dir ? cachedNoticeDir.entries : new Map();
+  const nextEntries = new Map<string, { mtimeMs: number; size: number; notice: PersonalNotice | undefined }>();
+  const notices = await mapConcurrent(names.filter(name => name.endsWith(".json")), 16, async (name) => {
+    const filePath = path.join(dir, name);
+    try {
+      const stat = await fs.stat(filePath);
+      const hit = previousEntries.get(name);
+      if (hit && hit.mtimeMs === stat.mtimeMs && hit.size === stat.size) {
+        nextEntries.set(name, hit);
+        return hit.notice;
+      }
+      const notice = await readNotice(filePath);
+      nextEntries.set(name, { mtimeMs: stat.mtimeMs, size: stat.size, notice });
+      return notice;
+    } catch {
+      return undefined;
+    }
+  });
+  const result = notices.filter((notice): notice is PersonalNotice => notice !== undefined)
     .sort((left, right) => left.order.localeCompare(right.order) || left.key.localeCompare(right.key));
+  cachedNoticeDir = { dir, mtimeMs: dirStat.mtimeMs, ctimeMs: dirStat.ctimeMs, entries: nextEntries, result };
+  return [...result];
 }
 
 /** 写临时文件后硬链接到目标：目标已存在时失败（另一个进程先入了队），读者也不会看到写了一半的文件。 */
@@ -120,6 +171,7 @@ async function createNoticeFile(notice: PersonalNotice): Promise<boolean> {
   try {
     await fs.writeFile(temporary, `${JSON.stringify(notice)}\n`, { mode: 0o600, flag: "wx" });
     await fs.link(temporary, target);
+    cachedNoticeDir = undefined;
     return true;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
@@ -135,6 +187,7 @@ async function replaceNoticeFile(notice: PersonalNotice): Promise<void> {
   try {
     await fs.writeFile(temporary, `${JSON.stringify(notice)}\n`, { mode: 0o600, flag: "wx" });
     await fs.rename(temporary, target);
+    cachedNoticeDir = undefined;
   } finally {
     await fs.rm(temporary, { force: true });
   }
@@ -143,7 +196,10 @@ async function replaceNoticeFile(notice: PersonalNotice): Promise<void> {
 /** 只留最近的已结束记录；由投递方在每次贴出后调用。 */
 async function pruneSettled(): Promise<void> {
   const settled = (await listPersonalNotices()).filter(notice => notice.status === "delivered" || notice.status === "skipped");
-  for (const notice of settled.slice(0, Math.max(0, settled.length - settledLimit))) await fs.rm(noticeFile(notice.key), { force: true });
+  const removable = settled.slice(0, Math.max(0, settled.length - settledLimit));
+  if (!removable.length) return;
+  for (const notice of removable) await fs.rm(noticeFile(notice.key), { force: true });
+  cachedNoticeDir = undefined;
 }
 
 /**
@@ -154,7 +210,7 @@ export async function enqueuePersonalNotice(input: PersonalNoticeInput, now = ne
   const content = redactSecrets(publicAssistantMessage(input.content)).trim();
   const quiet = isQuietNotice(content);
   const created = await createNoticeFile({
-    key: input.key, kind: input.kind, title: redactSecrets(input.title).slice(0, 200), sourceId: input.sourceId, replyTo: input.replyTo,
+    key: input.key, kind: input.kind, title: redactSecrets(input.title).slice(0, 200), sourceId: input.sourceId, replyTo: input.replyTo, silent: input.silent, project: input.project,
     content: content.length > contentLimit ? `${content.slice(0, contentLimit)}…` : content,
     createdAt: now.toISOString(), order: `${now.getTime().toString().padStart(15, "0")}.${(sequence += 1).toString().padStart(9, "0")}`,
     status: quiet ? "skipped" : defer ? "deferred" : "pending"
@@ -180,14 +236,20 @@ async function markDelivered(key: string, sessionId: string, runId: string): Pro
   await pruneSettled();
 }
 
-/** 贴进会话的回合 ID：同一条结论在任何进程里都得到同一个 ID。 */
-export function personalNoticeRunId(key: string): string {
-  return `notice-${createHash("sha256").update(key).digest("hex").slice(0, 40)}`;
+/** 贴进会话的回合 ID：同一条结论在任何进程里都得到同一个 ID。静默的带 silent 前缀，手机据此不弹通知。 */
+export function personalNoticeRunId(key: string, silent = false): string {
+  return `notice-${silent ? "silent-" : ""}${createHash("sha256").update(key).digest("hex").slice(0, 40)}`;
 }
 
 /** 贴出时写进助手消息的来源元数据；时间线和手机端据此显示「来自后台 · …」。 */
 export function personalNoticeMetadata(notice: PersonalNotice): Record<string, unknown> {
-  return { notice: { key: notice.key, kind: notice.kind, title: notice.title, sourceId: notice.sourceId, createdAt: notice.createdAt, replyTo: notice.replyTo } };
+  return { notice: { key: notice.key, kind: notice.kind, title: notice.title, sourceId: notice.sourceId, createdAt: notice.createdAt, replyTo: notice.replyTo, project: notice.project } };
+}
+
+/** 贴进来的结论在模型上下文里标的出处。外部消息的标题由发信人决定，不放进以 Biny 名义写的说明。 */
+export function personalNoticeSource(notice: Pick<PersonalNotice, "kind" | "title" | "project">): string {
+  if (notice.kind === "message") return "a message from outside, after triage";
+  return notice.project ? `${notice.title} (a session in the project ${notice.project.name})` : notice.title;
 }
 
 export interface PersonalNoticeDelivererOptions {
@@ -252,11 +314,14 @@ export class PersonalNoticeDeliverer {
       if (!notice) return;
       const runtime = await this.options.resolveRuntime(sessionId);
       if (!runtime.submitNoticeTurn || !accepts(runtime)) return;
-      const runId = personalNoticeRunId(notice.key);
+      const runId = personalNoticeRunId(notice.key, notice.silent);
       // 准入只包住提交：回合本身很短，但不能让 Host 的会话调度一直等它结束。
       const submitted = await this.options.admit(sessionId, async () => {
         if (await readPersonalMainPointer(root) !== sessionId || this.stopped || !accepts(runtime)) return undefined;
-        const run = runtime.submitNoticeTurn!({ content: notice.content, metadata: personalNoticeMetadata(notice) },
+        const run = runtime.submitNoticeTurn!({
+          content: notice.content, metadata: personalNoticeMetadata(notice),
+          source: personalNoticeSource(notice)
+        },
           { runId, continuationSource: `notice:${notice.kind}` });
         this.options.onActivity?.();
         return run;

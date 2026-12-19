@@ -21,7 +21,7 @@ struct ToolCardView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Button {
-                withAnimation(.snappy) { expanded = !isExpanded }
+                withAnimation(.liquid) { expanded = !isExpanded }
             } label: {
                 HStack(spacing: 8) {
                     ToolStatusIcon(status: tool.status)
@@ -59,7 +59,7 @@ struct ToolStatusIcon: View {
     var body: some View {
         switch status {
         case "running": ProgressView().controlSize(.mini).frame(width: 16)
-        case "waiting": Image(systemName: "hand.raised.fill").foregroundStyle(Palette.amber).frame(width: 16)
+        case "waiting": Image(systemName: "hand.raised.fill").foregroundStyle(Palette.orange).frame(width: 16)
         case "success": Image(systemName: "checkmark.circle.fill").foregroundStyle(Palette.green).frame(width: 16)
         case "failed": Image(systemName: "xmark.circle.fill").foregroundStyle(Palette.red).frame(width: 16)
         case "denied": Image(systemName: "nosign").foregroundStyle(Palette.red).frame(width: 16)
@@ -120,7 +120,7 @@ struct CommandOutputView: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.raised, in: RoundedRectangle(cornerRadius: 8))
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 8))
     }
 }
 
@@ -138,7 +138,7 @@ struct DiffView: View {
                 ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                     Text(line.isEmpty ? " " : line)
                         .font(.caption2.monospaced())
-                        .foregroundStyle(line.hasPrefix("+") && !line.hasPrefix("+++") ? Palette.green : line.hasPrefix("-") && !line.hasPrefix("---") ? Palette.red : line.hasPrefix("@@") ? Palette.blue : Palette.text)
+                        .foregroundStyle(line.hasPrefix("+") && !line.hasPrefix("+++") ? Palette.moss : line.hasPrefix("-") && !line.hasPrefix("---") ? Palette.red : line.hasPrefix("@@") ? Palette.accent : Palette.text)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(line.hasPrefix("+") && !line.hasPrefix("+++") ? Palette.green.opacity(0.1) : line.hasPrefix("-") && !line.hasPrefix("---") ? Palette.red.opacity(0.1) : Color.clear)
                 }
@@ -148,7 +148,7 @@ struct DiffView: View {
         }
         .frame(maxHeight: 320)
         .padding(8)
-        .background(Palette.raised, in: RoundedRectangle(cornerRadius: 8))
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 8))
     }
 }
 
@@ -169,7 +169,7 @@ struct CodeBlock: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Palette.raised, in: RoundedRectangle(cornerRadius: 8))
+        .background(Palette.card, in: RoundedRectangle(cornerRadius: 8))
     }
 }
 

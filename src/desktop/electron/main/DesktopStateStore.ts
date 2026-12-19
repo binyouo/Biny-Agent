@@ -61,6 +61,9 @@ export class DesktopStateStore {
 
   constructor(private readonly filePath: string) {}
 
+  /** 状态有改动、已经在内存里生效时调用，例如项目增删和改名。 */
+  onChange: (() => void) | undefined;
+
   async load(): Promise<void> {
     let content: string;
     try {
@@ -347,6 +350,7 @@ export class DesktopStateStore {
     // 内存先于磁盘更新。相同值仍要等前一次普通写入成功，失败后重试当前状态。
     if (!changed) return this.lastOrdinarySave.catch(() => this.save());
     const snapshot = structuredClone(this.state);
+    this.onChange?.();
     this.lastOrdinarySave = this.enqueueWrite(async () => {
       const { revision, ...preferences } = this.settingsPreferences();
       await this.writeSnapshot({ ...snapshot, ...preferences, preferenceRevision: revision, quickChat: this.quickChatSettings() });

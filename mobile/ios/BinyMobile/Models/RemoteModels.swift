@@ -15,7 +15,64 @@ struct RemoteSession: Codable, Identifiable, Hashable {
     let projectName: String
     let updatedAt: String
     let pinned: Bool
+    /// 电脑记录的已读状态；旧版电脑和从没标记过的对话没有。
+    var unread: Bool? = nil
 }
+
+/// 全局搜索命中的一条消息；很早的记录没有消息 ID，只能打开那条对话再找。
+struct MessageMatch: Codable, Hashable {
+    let session: RemoteSession
+    let messageId: String?
+    let role: String
+    let excerpt: String
+    let time: String?
+}
+
+struct SearchResults: Codable {
+    let sessions: [RemoteSession]
+    let messages: [MessageMatch]
+}
+
+/// 这条对话改过的一个文件；路径相对项目目录，项目外面的文件是绝对路径。
+struct FileChange: Codable, Hashable, Identifiable {
+    let path: String
+    let from: String?
+    let operation: String
+    let added: Int
+    let removed: Int
+    let writing: Bool
+    var id: String { path }
+}
+
+struct FileChanges: Codable {
+    let items: [FileChange]
+    let total: Int
+}
+
+struct FileDiff: Codable { let diff: String }
+
+struct RemoteFileEntry: Codable, Hashable, Identifiable {
+    let name: String
+    let path: String
+    let directory: Bool
+    let size: Int?
+    var id: String { path }
+}
+
+struct RemoteDirectory: Codable {
+    let entries: [RemoteFileEntry]
+    let truncated: Bool
+}
+
+/// 没有 content 时 reason 说明原因：binary 不是文本，large 太大。
+struct RemoteFile: Codable {
+    let path: String
+    let size: Int
+    let content: String?
+    let reason: String?
+}
+
+struct CompactReply: Codable { let done: Bool }
 
 struct SessionPage: Codable {
     let items: [RemoteSession]
@@ -35,7 +92,44 @@ struct ModelChoice: Codable, Identifiable, Hashable {
 
 struct ModelList: Codable { let items: [ModelChoice] }
 
+/// 当前对话的思考强度和上下文用量。
+struct SessionContext: Codable, Equatable {
+    struct Usage: Codable, Equatable {
+        let used: Int
+        /// 模型的上下文上限；电脑不确定时没有，只显示用了多少。
+        let window: Int?
+        let estimated: Bool
+        var fraction: Double? { window.map { $0 > 0 ? min(1, Double(used) / Double($0)) : 0 } }
+    }
+    let thinking: String
+    /// 这个模型能选的档位；为空时不能调。
+    let levels: [String]
+    let usage: Usage?
+}
+
+/// 电脑上的一条长期记忆。
+struct MemoryItem: Codable, Identifiable, Hashable {
+    let id: String
+    let content: String
+    let manual: Bool
+    let temporary: Bool
+    let archived: Bool?
+    let updatedAt: String
+    /// 正文有内容被遮住，手机上不能改。
+    let redacted: Bool?
+    let session: RemoteSession?
+    let messageId: String?
+}
+
+struct MemoryPage: Codable {
+    let items: [MemoryItem]
+    /// 搜索结果没有总数。
+    let total: Int?
+}
+
 struct RunningTask: Codable, Identifiable, Hashable {
+    struct Permission: Codable, Hashable { let requestId: String; let title: String; let fullYes: Bool }
+    struct Question: Codable, Hashable { let toolCallId: String; let id: String; let text: String }
     let projectId: String
     let projectName: String
     let sessionId: String
@@ -45,6 +139,9 @@ struct RunningTask: Codable, Identifiable, Hashable {
     /// 旧版主机不报告提问。
     let waitingInput: Bool?
     var background: Bool? = nil
+    /// 等你授权的请求，或等你回答的单个问题；通知据此带上允许、拒绝或回答。
+    var permission: Permission? = nil
+    var question: Question? = nil
     var id: String { sessionId }
     var waiting: Bool { waitingPermission || waitingInput == true }
     var status: String { waitingPermission ? "等你授权" : waitingInput == true ? "等你回答" : "运行中" }
@@ -66,7 +163,10 @@ struct QueuedMessage: Codable, Identifiable, Hashable {
 
 struct RemoteView: Codable {
     struct ActiveRun: Codable { let runId: String }
-    struct PendingPermission: Codable { let requestId: String }
+    struct PendingPermission: Codable {
+        let requestId: String
+        let request: PermissionRequest?
+    }
     struct State: Codable {
         let kind: String
         let activeRun: ActiveRun?
@@ -137,26 +237,60 @@ struct TimelineTurn: Codable, Identifiable, Equatable {
     let assistantMessageId: String?
     /// 后台贴回主对话的结论：来源和它回应的那句话。
     let notice: TimelineNotice?
+    /// 已经交给电脑、等 Biny 走到下一步时读到的插话。
+    var pendingSteering: [QueuedMessage]?
     /// 你那条消息和这条回复上的表情；主机推送变化时就地更新。
     var userReactions: [MessageReaction]?
     var assistantReactions: [MessageReaction]?
 
     var isRunning: Bool { status == "running" || status == "waiting_permission" }
+    /// 这一轮里你说过的每句话的 ID，含插进来的。
+    var sentIds: [String] {
+        [userMessageId].compactMap { $0 } + steps.compactMap(\.sentId) + (pendingSteering ?? []).map(\.messageId)
+    }
+    /// 电脑给的定位（消息 ID 或轮次 ID）是否指向这一轮。
+    func matches(_ anchor: String) -> Bool { id == anchor || assistantMessageId == anchor || sentIds.contains(anchor) }
+}
+
+/// 发送的实际结果：run 开始新的一轮，steer 插进了正在进行的一轮，queue 排在它之后。旧版电脑不说明。
+struct SendReceipt: Codable { let delivery: String? }
+
+/// 在对话里查找的一处结果，从新到旧。
+struct TimelineHit: Codable, Equatable {
+    let turn: String
+    let step: String?
+    let role: String
+    let excerpt: String
+    let time: String?
+}
+
+struct TimelineHits: Codable {
+    let hits: [TimelineHit]
+    let total: Int
+}
+
+/// 图片原图的一块，data 为 base64。
+struct ImageChunk: Codable {
+    let mimeType: String
+    let size: Int
+    let data: String
 }
 
 enum TimelineStep: Codable, Identifiable, Equatable {
     case reasoning(id: String, content: String, completed: Bool?)
     case assistant(id: String, content: String, summary: Bool?)
     case tool(id: String, tool: TimelineTool)
-    case user(id: String, content: String, delivery: String)
+    case user(id: String, content: String, delivery: String, messageId: String?)
+
+    var sentId: String? { if case .user(_, _, _, let messageId) = self { return messageId } else { return nil } }
 
     var id: String {
         switch self {
-        case .reasoning(let id, _, _), .assistant(let id, _, _), .tool(let id, _), .user(let id, _, _): return id
+        case .reasoning(let id, _, _), .assistant(let id, _, _), .tool(let id, _), .user(let id, _, _, _): return id
         }
     }
 
-    private enum Keys: String, CodingKey { case kind, id, content, completed, summary, tool, delivery }
+    private enum Keys: String, CodingKey { case kind, id, content, completed, summary, tool, delivery, messageId }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: Keys.self)
@@ -165,7 +299,8 @@ enum TimelineStep: Codable, Identifiable, Equatable {
         case "reasoning": self = .reasoning(id: id, content: try container.decode(String.self, forKey: .content), completed: try container.decodeIfPresent(Bool.self, forKey: .completed))
         case "assistant": self = .assistant(id: id, content: try container.decode(String.self, forKey: .content), summary: try container.decodeIfPresent(Bool.self, forKey: .summary))
         case "tool": self = .tool(id: id, tool: try container.decode(TimelineTool.self, forKey: .tool))
-        default: self = .user(id: id, content: try container.decodeIfPresent(String.self, forKey: .content) ?? "", delivery: try container.decodeIfPresent(String.self, forKey: .delivery) ?? "queue")
+        default: self = .user(id: id, content: try container.decodeIfPresent(String.self, forKey: .content) ?? "", delivery: try container.decodeIfPresent(String.self, forKey: .delivery) ?? "queue",
+                             messageId: try container.decodeIfPresent(String.self, forKey: .messageId))
         }
     }
 
@@ -179,7 +314,8 @@ enum TimelineStep: Codable, Identifiable, Equatable {
             try container.encode("assistant", forKey: .kind); try container.encode(content, forKey: .content); try container.encodeIfPresent(summary, forKey: .summary)
         case .tool(_, let tool):
             try container.encode("tool", forKey: .kind); try container.encode(tool, forKey: .tool)
-        case .user(_, let content, let delivery):
+        case .user(_, let content, let delivery, let messageId):
+            try container.encodeIfPresent(messageId, forKey: .messageId)
             try container.encode("user", forKey: .kind); try container.encode(content, forKey: .content); try container.encode(delivery, forKey: .delivery)
         }
     }

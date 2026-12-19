@@ -173,7 +173,7 @@ export function WorkspaceBrowserPanel({ projectId, active, expanded, onToggleExp
       } catch (reason) { if (isCurrent()) setError(String(reason)); }
     };
     void refreshStatus();
-    const statusTimer = window.setInterval(() => { void refreshStatus(); }, 500);
+    const statusTimer = window.setInterval(() => { if (!document.hidden) void refreshStatus(); }, 500);
     const unsubscribe = window.biny.onTerminalEvent((event) => {
       if (event.type === "exit") {
         exitedServers.current.add(event.terminalId);

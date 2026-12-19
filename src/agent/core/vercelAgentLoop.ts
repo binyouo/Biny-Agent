@@ -37,7 +37,6 @@ import {
   recordDirectModelRequest,
   recordDirectModelFailure,
   toVercelReasoning,
-  toModelMessages,
   type DirectCallDiagnostics
 } from "./vercelModelAdapter.js";
 import { createVercelTools } from "./vercelAgentTools.js";
@@ -301,19 +300,28 @@ function streamModelStep(state: VercelLoopState) {
           let terminal = false;
           const toolCallIds = new Set<string>();
           let idleTimer: ReturnType<typeof setTimeout> | undefined;
+          let lastActivityAt = Date.now();
           const stopIdleTimer = (): void => { clearTimeout(idleTimer); idleTimer = undefined; };
-          const restartIdleTimer = (controller: TransformStreamDefaultController<unknown>): void => {
+          const armIdleTimer = (controller: TransformStreamDefaultController<unknown>, delayMs: number): void => {
             stopIdleTimer();
             idleTimer = setTimeout(() => {
               idleTimer = undefined;
+              const elapsed = Date.now() - lastActivityAt;
+              if (elapsed < DEFAULT_STREAM_IDLE_TIMEOUT_MS) {
+                armIdleTimer(controller, DEFAULT_STREAM_IDLE_TIMEOUT_MS - elapsed);
+                return;
+              }
               controller.error(new Error(`Model stream was idle for ${String(DEFAULT_STREAM_IDLE_TIMEOUT_MS / 1000)}s; the request timed out.`));
-            }, DEFAULT_STREAM_IDLE_TIMEOUT_MS);
+            }, delayMs);
           };
           type StreamPart = typeof result.stream extends ReadableStream<infer Part> ? Part : never;
           const guard: Transformer<StreamPart, StreamPart> & { cancel(): void } = {
-            start(controller) { restartIdleTimer(controller); },
+            start(controller) {
+              lastActivityAt = Date.now();
+              armIdleTimer(controller, DEFAULT_STREAM_IDLE_TIMEOUT_MS);
+            },
             transform(part, controller) {
-              if (!terminal) restartIdleTimer(controller);
+              if (!terminal) lastActivityAt = Date.now();
               if (part.type === "tool-call") {
                 if (toolCallIds.has(part.toolCallId)) {
                   stopIdleTimer();
@@ -355,13 +363,10 @@ function streamModelStep(state: VercelLoopState) {
     }
   });
   return streamText({
-    messages: applyCacheMarkers(
-      toModelMessages(state.context.messages, state.context.tools.some((tool) => tool.providerTool === "openai-apply-patch")),
-      state.modelOptions?.cacheMarkers
-    ),
+    // ai SDK 同步校验 messages 非空，随后 prepareStep 在首步执行前立即替换为完整的 modelMessages(state)。
+    messages: [{ role: "user", content: "" }],
     abortSignal: state.signal,
     model,
-    instructions: markInstructions(state.context.systemPrompt, state.modelOptions?.cacheMarkers),
     tools,
     repairToolCall: toolCallRepair,
     maxRetries: state.maxRetries ?? 0,

@@ -8,6 +8,7 @@ export class DesktopApplicationImports {
   private pendingAdmissions = 0;
   private readonly requests = new Set<Promise<unknown>>();
   private timer?: ReturnType<typeof setInterval>;
+  private syncEnabled?: boolean;
   private syncError?: string;
   private refreshError?: string;
   private closed = false;
@@ -25,6 +26,7 @@ export class DesktopApplicationImports {
   }
   async snapshot() {
     const snapshot = await this.track(() => this.service.snapshot());
+    this.syncEnabled = snapshot.sync.enabled;
     return this.withErrors(snapshot);
   }
   async preview(source: ApplicationImportSource, filePath?: string) { return await this.track(() => this.service.preview(source, filePath)); }
@@ -43,8 +45,16 @@ export class DesktopApplicationImports {
       return result;
     });
   }
-  async configureSyncSelection(input: Parameters<ImportService["configureSyncSelection"]>[0]) { return await this.track(() => this.service.configureSyncSelection(input)); }
-  async setSyncEnabled(enabled: boolean) { return await this.track(() => this.service.setSyncEnabled(enabled)); }
+  async configureSyncSelection(input: Parameters<ImportService["configureSyncSelection"]>[0]) {
+    const result = await this.track(() => this.service.configureSyncSelection(input));
+    this.syncEnabled = result.sync.enabled;
+    return result;
+  }
+  async setSyncEnabled(enabled: boolean) {
+    const result = await this.track(() => this.service.setSyncEnabled(enabled));
+    this.syncEnabled = result.sync.enabled;
+    return result;
+  }
   async sync() {
     const result = await this.mutate(async () => {
       const { snapshot, effects } = await this.service.syncWithEffects();
@@ -59,7 +69,7 @@ export class DesktopApplicationImports {
     if (this.timer || this.closed) return;
     this.onChanged = onChanged;
     this.timer = setInterval(() => {
-      if (this.operation || this.pendingAdmissions > 0) return;
+      if (this.syncEnabled === false || this.operation || this.pendingAdmissions > 0) return;
       void this.snapshot().then(async snapshot => {
         if (!snapshot.sync.enabled || this.closed || this.operation || this.pendingAdmissions > 0) return;
         await this.sync();

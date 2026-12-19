@@ -11,7 +11,7 @@ import { writePersonalMainPointer } from "../../../runtime/personalMain.js";
 import {
   defaultPersonalRunSettings, personalEmojiSchema, personalPermissionsSchema, personalQuietHoursSchema, storedReceiptEmojiSchema, writePersonalRunSettings, type PersonalRunSettings
 } from "../../../runtime/personalPolicy.js";
-import type { DesktopPersonalPastMain, DesktopPersonalSettings, DesktopPersonalSettingsPatch } from "../../protocol.js";
+import type { DesktopMacNotificationSettings, DesktopPersonalPastMain, DesktopPersonalSettings, DesktopPersonalSettingsPatch } from "../../protocol.js";
 
 /** 个人助手的名字：工作区名、主对话标题和手机主页显示的都是它。 */
 export const personalAssistantTitle = "Biny";
@@ -59,7 +59,11 @@ const stateSchema = z.object({
   reportResults: z.boolean().optional(),
   permissions: personalPermissionsSchema.partial().optional(),
   quietHours: personalQuietHoursSchema.nullable().optional(),
-  receiptEmoji: personalEmojiSchema.nullable().optional()
+  receiptEmoji: personalEmojiSchema.nullable().optional(),
+  /** Mac 通知转给主对话；缺省关闭。 */
+  macNotifications: z.object({
+    enabled: z.boolean(), autoStart: z.boolean(), mutedApps: z.array(z.string().min(1).max(200)).max(200)
+  }).strict().optional()
 }).strict();
 
 const storedStateSchema = stateSchema.extend({ receiptEmoji: storedReceiptEmojiSchema });
@@ -119,6 +123,9 @@ export class DesktopPersonalService {
   }
 
   private pending: Promise<PersonalMain> | undefined;
+  private cachedWorkspace: { id: string; dataRoot: string } | undefined;
+  private workspacePending: Promise<{ id: string; dataRoot: string }> | undefined;
+  private cachedState: { mtimeMs: number; size: number; value: PersonalState } | undefined;
   /** 开关与同步串行执行，避免并发的创建、更新与暂停交错。 */
   private checkInQueue: Promise<unknown> = Promise.resolve();
 
@@ -158,6 +165,19 @@ export class DesktopPersonalService {
   async settings(): Promise<DesktopPersonalSettings> {
     const state = await this.read();
     return { checkIn: state?.checkIn === true, ...runSettings(state) };
+  }
+
+  /** Mac 通知的开关；只读状态文件，不为查看创建主对话。 */
+  async macNotifications(): Promise<DesktopMacNotificationSettings> {
+    return (await this.read())?.macNotifications ?? { enabled: false, autoStart: false, mutedApps: [] };
+  }
+
+  updateMacNotifications(patch: Partial<DesktopMacNotificationSettings>): Promise<void> {
+    return this.serialize(async () => {
+      const main = await this.main();
+      const state = await this.read();
+      await this.write({ ...state, version: 1, mainSessionId: state?.mainSessionId ?? main.sessionId, macNotifications: { ...await this.macNotifications(), ...patch } });
+    });
   }
 
   /** 打开或关闭主动问候，并让个人助手 Host 里的定时任务与开关一致。 */
@@ -308,11 +328,24 @@ export class DesktopPersonalService {
     return this.pending;
   }
 
-  private async workspace(): Promise<{ id: string; dataRoot: string }> {
-    await fs.mkdir(this.workspacePath, { recursive: true });
-    const project = await this.projects.createProject(this.workspacePath, undefined, personalAssistantTitle);
-    if (project.name === legacyTitle) await this.projects.renameProject(project.id, personalAssistantTitle);
-    return { id: project.id, dataRoot: await this.projects.dataRoot(project) };
+  private workspace(): Promise<{ id: string; dataRoot: string }> {
+    if (this.cachedWorkspace) {
+      try {
+        const existing = this.projects.requireProject(this.cachedWorkspace.id);
+        if (existing.name !== legacyTitle) return Promise.resolve(this.cachedWorkspace);
+      } catch {
+        this.cachedWorkspace = undefined;
+      }
+    }
+    this.workspacePending ??= (async () => {
+      await fs.mkdir(this.workspacePath, { recursive: true });
+      const project = await this.projects.createProject(this.workspacePath, undefined, personalAssistantTitle);
+      if (project.name === legacyTitle) await this.projects.renameProject(project.id, personalAssistantTitle);
+      const resolved = { id: project.id, dataRoot: await this.projects.dataRoot(project) };
+      this.cachedWorkspace = resolved;
+      return resolved;
+    })().finally(() => { this.workspacePending = undefined; });
+    return this.workspacePending;
   }
 
   private async ensure(): Promise<PersonalMain> {
@@ -370,24 +403,43 @@ export class DesktopPersonalService {
   }
 
   private async read(): Promise<PersonalState | undefined> {
+    let stat: { mtimeMs: number; size: number };
+    try {
+      stat = await fs.stat(this.statePath);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        this.cachedState = undefined;
+        return undefined;
+      }
+      throw error;
+    }
+    if (this.cachedState && this.cachedState.mtimeMs === stat.mtimeMs && this.cachedState.size === stat.size) {
+      return this.cachedState.value;
+    }
     let raw: string;
     try {
       raw = await fs.readFile(this.statePath, "utf8");
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+        this.cachedState = undefined;
+        return undefined;
+      }
       throw error;
     }
     let value: unknown;
     try { value = JSON.parse(raw); } catch { value = undefined; }
     const parsed = storedStateSchema.safeParse(value);
     if (!parsed.success) throw new Error(`个人助手状态文件无法识别：${this.statePath}`);
+    this.cachedState = { mtimeMs: stat.mtimeMs, size: stat.size, value: parsed.data };
     return parsed.data;
   }
 
   private async write(state: PersonalState): Promise<void> {
+    const validated = stateSchema.parse(state);
     await fs.mkdir(path.dirname(this.statePath), { recursive: true });
     const temporary = `${this.statePath}.${process.pid}.tmp`;
-    await fs.writeFile(temporary, `${JSON.stringify(stateSchema.parse(state))}\n`, { mode: 0o600 });
+    await fs.writeFile(temporary, `${JSON.stringify(validated)}\n`, { mode: 0o600 });
     await fs.rename(temporary, this.statePath);
+    this.cachedState = undefined;
   }
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { captureRegion, type CaptureRect, type CaptureScope, type CapturePrivacyRegion } from "../../../../windowCapture.js";
 import { Icon, type IconName } from "../Icon.js";
 import { SettingsSwitch } from "../settings/SettingsSwitch.js";
@@ -13,7 +13,7 @@ function CaptureTool({ label, icon, onClick, disabled, pressed }: { label: strin
   return <button type="button" className="capture-icon-button" aria-label={label} title={label} aria-pressed={pressed} disabled={disabled} onClick={onClick}><Icon name={icon} size={16} /></button>;
 }
 
-export function WindowCapture() {
+export const WindowCapture = memo(function WindowCapture() {
   const dialog = useRef<HTMLDialogElement>(null);
   const preview = useRef<HTMLCanvasElement>(null);
   const frame = useRef<HTMLDivElement>(null);
@@ -222,4 +222,4 @@ export function WindowCapture() {
     </div>
     <footer><button type="button" className="capture-retake" disabled={busy} onClick={() => void take(scope)}><Icon name="refresh" size={16} />重拍</button><span role={failed ? "alert" : "status"}>{backgroundBusy ? "正在读取背景…" : notice}</span><button type="button" disabled={busy || backgroundBusy || !image} onClick={() => void exportImage("save")}><Icon name="download" size={16} />保存…</button><button type="button" className="capture-primary" disabled={busy || backgroundBusy || !image} onClick={() => void exportImage("copy")}><Icon name="copy" size={16} />复制</button></footer>
   </dialog>;
-}
+});

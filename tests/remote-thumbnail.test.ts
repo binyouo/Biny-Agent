@@ -132,3 +132,33 @@ test("the desktop renderer scales PNG, GIF, WebP and rotated JPEG attachments to
     assert.deepEqual({ width: metadata.width, height: metadata.height }, expected, `${name} reports the real output size`);
   }
 });
+
+test("the original image is read in chunks from the open session's store only", async t => {
+  const { root, other, call, identified } = await openPeer(t);
+  assert.ok((identified as { features?: string[] }).features?.includes("fullImages"));
+  const photo = Buffer.concat([jpeg, Buffer.alloc(900 * 1024, 7)]);
+  const stored = await saveAttachment(root, "photo.jpg", "image/jpeg", photo);
+  const read = (path: string, offset: number) => call({ method: "attachment.read", sessionId: "s1", path, offset }) as Promise<{ mimeType: string; size: number; data: string }>;
+  const parts: Buffer[] = [];
+  let offset = 0;
+  do {
+    const chunk = await read(stored.path, offset);
+    assert.equal(chunk.mimeType, "image/jpeg");
+    assert.equal(chunk.size, photo.length);
+    assert.ok(Buffer.byteLength(JSON.stringify(chunk)) < remoteMaxMessageBytes);
+    parts.push(Buffer.from(chunk.data, "base64"));
+    offset += parts.at(-1)!.length;
+  } while (offset < photo.length);
+  assert.ok(Buffer.concat(parts).equals(photo));
+  assert.equal(parts.length, 3);
+  await assert.rejects(read(stored.path, photo.length), /past the end/u);
+  const pdf = await saveAttachment(root, "report.pdf", "application/pdf", Buffer.from("%PDF-1.7"));
+  await assert.rejects(read(pdf.path, 0), /not a PNG, JPEG, GIF or WebP image/u);
+  const elsewhere = await saveAttachment(other, "secret.jpg", "image/jpeg", jpeg);
+  await assert.rejects(read(elsewhere.path, 0), /no longer exists/u);
+  const outside = path.join(root, "outside.jpg");
+  await writeFile(outside, jpeg);
+  await symlink(outside, path.join(attachmentRoot(root), "link.jpg"));
+  await assert.rejects(read("@attachments/link.jpg", 0));
+  assert.equal(remoteRequestSchema.safeParse({ id: crypto.randomUUID(), method: "attachment.read", sessionId: "s1", path: "@attachments/../../outside.jpg", offset: 0 }).success, false);
+});

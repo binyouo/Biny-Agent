@@ -4,16 +4,44 @@ import type { DesktopTerminalEvent } from "../../protocol.js";
 import { defaultShell, interactiveShellInvocation, type ShellPlan } from "../../../tools/shell/shell.js";
 
 const maxReplayBytes = 256 * 1024;
+const ptyBatchMs = 16;
+const ptyFlushChars = 32 * 1024;
 
 interface TerminalSession {
   id: string;
   projectId: string;
   slotId: string;
   pty: IPty;
-  replay: string;
+  replayChunks: string[];
+  replayLength: number;
+  pendingData: string;
+  flushTimer?: ReturnType<typeof setTimeout>;
   sequence: number;
   stopping?: boolean;
   shell: ShellPlan;
+}
+
+function appendReplay(session: TerminalSession, data: string): void {
+  if (!data) return;
+  session.replayChunks.push(data);
+  session.replayLength += data.length;
+  while (session.replayLength > maxReplayBytes && session.replayChunks.length > 1) {
+    const dropped = session.replayChunks.shift()!;
+    session.replayLength -= dropped.length;
+  }
+  if (session.replayLength > maxReplayBytes && session.replayChunks.length === 1) {
+    session.replayChunks[0] = session.replayChunks[0]!.slice(-maxReplayBytes);
+    session.replayLength = session.replayChunks[0]!.length;
+  }
+}
+
+function readReplay(session: TerminalSession): string {
+  if (session.replayChunks.length === 0) return "";
+  if (session.replayChunks.length === 1) return session.replayChunks[0]!;
+  const joined = session.replayChunks.join("").slice(-maxReplayBytes);
+  session.replayChunks = [joined];
+  session.replayLength = joined.length;
+  return joined;
 }
 
 type PreviewStatus = { kind: "starting"; terminalId: string } | { kind: "running"; terminalId: string; url: string } | { kind: "failed"; error: string } | { kind: "stopped" };
@@ -102,8 +130,9 @@ export class DesktopTerminalManager {
     const existing = existingId ? this.sessions.get(existingId) : undefined;
     if (expectedTerminalId !== undefined && existing?.id !== expectedTerminalId) throw new Error("终端进程已退出。");
     if (existing) {
+      this.flushPendingOutput(existing);
       existing.pty.resize(sanitizeSize(cols, 80), sanitizeSize(rows, 24));
-      return { terminalId: existing.id, replay: existing.replay, sequence: existing.sequence };
+      return { terminalId: existing.id, replay: readReplay(existing), sequence: existing.sequence };
     }
     const pending = this.pendingByProject.get(key);
     if (pending) return await pending;
@@ -136,15 +165,15 @@ export class DesktopTerminalManager {
     });
     if (generation !== this.generation) { pty.kill(); throw new Error("终端创建已取消：窗口正在关闭。"); }
     const key = JSON.stringify([projectId, slotId]);
-    const session: TerminalSession = { id: randomUUID(), projectId, slotId, pty, replay: "", sequence: 0, shell };
+    const session: TerminalSession = { id: randomUUID(), projectId, slotId, pty, replayChunks: [], replayLength: 0, pendingData: "", sequence: 0, shell };
     this.sessions.set(session.id, session);
     this.byProject.set(key, session.id);
     pty.onData((data) => {
-      session.replay = (session.replay + data).slice(-maxReplayBytes);
+      appendReplay(session, data);
       if (slotId === "preview") {
         const launch = this.previews.get(projectId);
         if (launch?.terminalId === session.id && launch.status === "starting") {
-          const clean = session.replay.slice(-8_000).replace(/\x1b\[[0-?]*[ -/]*[@-~]/gu, "");
+          const clean = readReplay(session).slice(-8_000).replace(/\x1b\[[0-?]*[ -/]*[@-~]/gu, "");
           const matches = clean.matchAll(/https?:\/\/(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d{2,5})?(?:\/[^\s]*)?/giu);
           const match = [...matches].at(-1);
           if (match) {
@@ -156,16 +185,23 @@ export class DesktopTerminalManager {
           }
         }
       }
-      this.emit({ terminalId: session.id, type: "data", data, sequence: ++session.sequence });
+      session.pendingData += data;
+      if (session.pendingData.length >= ptyFlushChars) {
+        this.flushPendingOutput(session);
+      } else if (!session.flushTimer) {
+        session.flushTimer = setTimeout(() => this.flushPendingOutput(session), ptyBatchMs);
+        session.flushTimer.unref?.();
+      }
     });
     pty.onExit(({ exitCode }) => {
+      this.flushPendingOutput(session);
       const launchAtExit = slotId === "preview" ? this.previews.get(projectId) : undefined;
       if (slotId === "preview") {
         const launch = this.previews.get(projectId);
         if (launch?.terminalId === session.id) { if (launch.timer) clearTimeout(launch.timer); this.previews.delete(projectId); }
       }
       if (slotId === "preview" && !session.stopping && (exitCode !== 0 || launchAtExit?.status === "starting")) {
-        const output = session.replay.replace(/\x1b\[[0-?]*[ -/]*[@-~]/gu, "").trim().slice(-2_000);
+        const output = readReplay(session).replace(/\x1b\[[0-?]*[ -/]*[@-~]/gu, "").trim().slice(-2_000);
         this.previewFailures.set(projectId, output || `开发服务器在就绪前退出，代码 ${exitCode}。`);
       }
       this.sessions.delete(session.id);
@@ -175,6 +211,17 @@ export class DesktopTerminalManager {
     return { terminalId: session.id, replay: "", sequence: 0 };
   }
 
+  private flushPendingOutput(session: TerminalSession): void {
+    if (session.flushTimer) {
+      clearTimeout(session.flushTimer);
+      session.flushTimer = undefined;
+    }
+    if (!session.pendingData) return;
+    const data = session.pendingData;
+    session.pendingData = "";
+    this.emit({ terminalId: session.id, type: "data", data, sequence: ++session.sequence });
+  }
+
   write(terminalId: string, data: string): void {
     this.sessions.get(terminalId)?.pty.write(data);
   }
@@ -182,7 +229,8 @@ export class DesktopTerminalManager {
   read(terminalId: string): DesktopTerminalCreation {
     const session = this.sessions.get(terminalId);
     if (!session) throw new Error("Terminal is no longer running.");
-    return { terminalId, replay: session.replay, sequence: session.sequence };
+    this.flushPendingOutput(session);
+    return { terminalId, replay: readReplay(session), sequence: session.sequence };
   }
 
   resize(terminalId: string, cols: number, rows: number): void {
@@ -193,6 +241,8 @@ export class DesktopTerminalManager {
     const session = this.sessions.get(terminalId);
     if (!session) return;
     session.stopping = true;
+    if (session.flushTimer) { clearTimeout(session.flushTimer); session.flushTimer = undefined; }
+    session.pendingData = "";
     if (session.slotId === "preview") {
       this.previewFailures.delete(session.projectId);
       const launch = this.previews.get(session.projectId);
@@ -206,7 +256,12 @@ export class DesktopTerminalManager {
 
   disposeAll(): void {
     this.generation++;
-    for (const session of this.sessions.values()) { session.stopping = true; session.pty.kill(); }
+    for (const session of this.sessions.values()) {
+      session.stopping = true;
+      if (session.flushTimer) { clearTimeout(session.flushTimer); session.flushTimer = undefined; }
+      session.pendingData = "";
+      session.pty.kill();
+    }
     this.sessions.clear();
     this.byProject.clear();
     this.previewFailures.clear();

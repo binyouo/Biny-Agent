@@ -1,7 +1,6 @@
 import { useChatResponseSettings } from "../chatResponseSettings.js";
 import React, { createContext, isValidElement, lazy, memo, Suspense, useContext, useEffect, useMemo, useState } from "react";
 import Markdown, { defaultUrlTransform, type Components, type ExtraProps } from "react-markdown";
-import rehypeKatex from "rehype-katex";
 import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import remarkBreaks from "remark-breaks";
@@ -18,20 +17,46 @@ import { MarkdownTable } from "./MarkdownTable.js";
 import { MarkdownImage } from "./MarkdownImage.js";
 import { Icon } from "./Icon.js";
 import { MarkdownWebLink } from "./MarkdownWebLink.js";
-import { InfographicBlock } from "./InfographicBlock.js";
-import { PatternBlock } from "./PatternBlock.js";
 import { MarkdownMedia } from "./MarkdownMedia.js";
 import { createMarkdownBlockParser } from "../markdownBlocks.js";
 import type { PluggableList } from "unified";
 
-const rehypePlugins: PluggableList = [rehypeRaw, [rehypeSanitize, {
+const InfographicBlock = lazy(() => import("./InfographicBlock.js").then(module => ({ default: module.InfographicBlock })));
+const PatternBlock = lazy(() => import("./PatternBlock.js").then(module => ({ default: module.PatternBlock })));
+
+const baseRehypePlugins: PluggableList = [rehypeRaw, [rehypeSanitize, {
   ...defaultSchema,
   tagNames: [...defaultSchema.tagNames ?? [], "mark", "video", "audio", "source"],
   attributes: { ...defaultSchema.attributes,
     code: [...defaultSchema.attributes?.code ?? [], ["className", /^language-./, "math-inline", "math-display"]],
     video: ["src", "controls", "poster", "width", "height", "preload", "loop", "muted"], audio: ["src", "controls", "preload", "loop", "muted"], source: ["src", "type"] },
   protocols: { ...defaultSchema.protocols, href: [...defaultSchema.protocols?.href ?? [], "biny", "file"], src: [...defaultSchema.protocols?.src ?? [], "file", "data"] }
-}], [rehypeKatex, { throwOnError: false, errorColor: "var(--biny-text-secondary)", trust: false }]];
+}]];
+
+let loadedKatexRehypePlugins: PluggableList | undefined;
+let katexLoadPromise: Promise<PluggableList> | undefined;
+
+function loadKatexRehypePlugins(): Promise<PluggableList> {
+  if (loadedKatexRehypePlugins) return Promise.resolve(loadedKatexRehypePlugins);
+  if (!katexLoadPromise) {
+    katexLoadPromise = Promise.all([
+      import("rehype-katex"),
+      // 按需加载 KaTeX 样式；Node 单测环境无 CSS loader 时安全忽略。
+      import("katex/dist/katex.min.css").catch(() => undefined)
+    ]).then(([katexModule]) => {
+      loadedKatexRehypePlugins = [
+        ...baseRehypePlugins,
+        [katexModule.default, { throwOnError: false, errorColor: "var(--biny-text-secondary)", trust: false }]
+      ];
+      return loadedKatexRehypePlugins;
+    });
+  }
+  return katexLoadPromise;
+}
+
+function mayContainMath(text: string, singleDollarMath: boolean): boolean {
+  return singleDollarMath ? text.includes("$") : text.includes("$$");
+}
 const StreamingContext = createContext(false);
 const WordRevealContext = createContext(false);
 const christmasMarker = "<--Christmas-->";
@@ -45,13 +70,15 @@ const transformUrl: NonNullable<React.ComponentProps<typeof Markdown>["urlTransf
   return defaultUrlTransform(url);
 };
 
-const MarkdownBlock = memo(function MarkdownBlock({ content, components, remarkPlugins }: {
+const MarkdownBlock = memo(function MarkdownBlock({ content, components, remarkPlugins, rehypePlugins, streaming }: {
   content: string;
   components: Components;
   remarkPlugins: PluggableList;
+  rehypePlugins: PluggableList;
+  streaming: boolean;
 }): React.JSX.Element {
-  return <Markdown urlTransform={transformUrl} components={components} remarkPlugins={remarkPlugins}
-    rehypePlugins={rehypePlugins}>{content}</Markdown>;
+  return <StreamingContext.Provider value={streaming}><Markdown urlTransform={transformUrl} components={components} remarkPlugins={remarkPlugins}
+    rehypePlugins={rehypePlugins}>{content}</Markdown></StreamingContext.Provider>;
 });
 
 function MarkdownParagraph({ node: _node, children, ...props }: React.ComponentProps<"p"> & ExtraProps): React.JSX.Element {
@@ -86,6 +113,15 @@ export const MarkdownContent = memo(function MarkdownContent({
   useEffect(() => { if (streaming) setWasStreaming(true); }, [streaming]);
   const partitioned = streaming || wasStreaming;
   const displayContent = markdown ? content.replaceAll(christmasMarker, "🎄") : content;
+  const needsMath = markdown && mayContainMath(displayContent, singleDollarMath);
+  const [katexPlugins, setKatexPlugins] = useState<PluggableList | undefined>(() => loadedKatexRehypePlugins);
+  useEffect(() => {
+    if (!needsMath || katexPlugins) return;
+    let active = true;
+    void loadKatexRehypePlugins().then((plugins) => { if (active) setKatexPlugins(plugins); });
+    return () => { active = false; };
+  }, [needsMath, katexPlugins]);
+  const activeRehypePlugins = needsMath && katexPlugins ? katexPlugins : baseRehypePlugins;
   const blocks = useMemo(() => {
     if (!markdown) return [];
     if (!partitioned) return [displayContent];
@@ -148,8 +184,8 @@ export const MarkdownContent = memo(function MarkdownContent({
       const isStreaming = useContext(StreamingContext);
       const block = fencedCode(children);
       if (block.language?.toLowerCase() === "mermaid") return <Suspense fallback={<MarkdownCodeBlock code={block.code} language="mermaid" />}><MermaidBlock code={block.code} isStreaming={isStreaming} /></Suspense>;
-      if (block.language?.toLowerCase() === "infographic") return <InfographicBlock code={block.code} isStreaming={isStreaming} />;
-      if (["strudel", "tidal"].includes(block.language?.toLowerCase() ?? "")) return <PatternBlock code={block.code} isStreaming={isStreaming} />;
+      if (block.language?.toLowerCase() === "infographic") return <Suspense fallback={<MarkdownCodeBlock code={block.code} language="infographic" />}><InfographicBlock code={block.code} isStreaming={isStreaming} /></Suspense>;
+      if (["strudel", "tidal"].includes(block.language?.toLowerCase() ?? "")) return <Suspense fallback={<MarkdownCodeBlock code={block.code} language={block.language} />}><PatternBlock code={block.code} isStreaming={isStreaming} /></Suspense>;
       return <MarkdownCodeBlock code={block.code} language={block.language} isStreaming={isStreaming} />;
     },
     table: function Table({ children }) {
@@ -158,10 +194,11 @@ export const MarkdownContent = memo(function MarkdownContent({
     }
   }), [onOpenExternal, onPreviewFile, projectId, openLinksInBrowser]);
   if (!markdown) return <div className={`markdown-body is-plain-text${variant ? ` ${variant}` : ""}`}>{content}</div>;
+  const lastBlockIndex = blocks.length - 1;
   return (
-    <StreamingContext.Provider value={streaming}><WordRevealContext.Provider value={partitioned}><div className={variant ? `markdown-body ${variant}` : "markdown-body"} data-streaming={streaming || undefined}>
-      {blocks.map((block, index) => <MarkdownBlock key={index} content={block} components={components} remarkPlugins={remarkPlugins} />)}
-    </div></WordRevealContext.Provider></StreamingContext.Provider>
+    <WordRevealContext.Provider value={partitioned}><div className={variant ? `markdown-body ${variant}` : "markdown-body"} data-streaming={streaming || undefined}>
+      {blocks.map((block, index) => <MarkdownBlock key={index} content={block} components={components} remarkPlugins={remarkPlugins} rehypePlugins={activeRehypePlugins} streaming={streaming && index === lastBlockIndex} />)}
+    </div></WordRevealContext.Provider>
   );
 });
 

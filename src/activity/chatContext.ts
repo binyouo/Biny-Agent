@@ -61,23 +61,28 @@ async function relevantActivityForChat(
   signal.throwIfAborted();
   if (runtime?.descriptor.source !== "local" || runtime.descriptor.ref.kind !== "local"
     || runtime.descriptor.ref.model !== "multilingual-e5-small") return undefined;
-  const rows = store.listOcrEmbeddingRows(runtime.fingerprint, 5_000);
+  const since = now.getTime() - relevantLookbackMs;
+  const rows = store.listOcrEmbeddingRows(runtime.fingerprint, 5_000, since);
   if (!rows.length) return undefined;
   const embedded = await runtime.embed({ texts: [input], inputType: "query", signal });
   signal.throwIfAborted();
   const query = embedded.embeddings[0];
   if (!query || embedded.fingerprint !== runtime.fingerprint) return undefined;
 
-  const since = now.getTime() - relevantLookbackMs;
   const best = new Map<string, number>();
-  const hits = rows
-    .map((row) => ({ row, score: cosineSimilarity(query, row.embedding) }))
-    .filter(({ score }) => Number.isFinite(score))
-    .sort((left, right) => right.score - left.score)
-    .slice(0, 20);
-  for (const { row, score } of hits) {
+  const topHits: Array<{ row: (typeof rows)[number]; score: number }> = [];
+  for (const row of rows) {
     if (!Number.isFinite(row.createdAt) || row.createdAt < since) continue;
-    if (score < relevantThreshold) continue;
+    const score = cosineSimilarity(query, row.embedding);
+    if (!Number.isFinite(score) || score < relevantThreshold) continue;
+    if (topHits.length < 20 || score > topHits[topHits.length - 1]!.score) {
+      let insertAt = topHits.length;
+      while (insertAt > 0 && topHits[insertAt - 1]!.score < score) insertAt -= 1;
+      topHits.splice(insertAt, 0, { row, score });
+      if (topHits.length > 20) topHits.pop();
+    }
+  }
+  for (const { row, score } of topHits) {
     const previous = best.get(row.sessionId);
     if (previous === undefined || score > previous) best.set(row.sessionId, score);
   }

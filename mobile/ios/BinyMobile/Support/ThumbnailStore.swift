@@ -42,7 +42,9 @@ final class ThumbnailStore {
         if let hit = cached(key) { return hit }
         guard !Task.isCancelled, !failed.contains(key) else { return nil }
         do {
-            guard let image = UIImage(data: try await fetch()) else { failed.insert(key); return nil }
+            let bytes = try await fetch()
+            let image = await Task.detached(priority: .userInitiated) { UIImage(data: bytes) }.value
+            guard let image else { failed.insert(key); return nil }
             insert(image, for: key)
             return image
         } catch is ThumbnailUnavailable {

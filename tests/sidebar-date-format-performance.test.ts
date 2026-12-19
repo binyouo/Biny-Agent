@@ -9,6 +9,7 @@ import type { DesktopSessionSummary } from "../src/desktop/protocol.js";
 
 test("sidebar reuses a date formatter per list render while preserving timestamps and updates", async () => {
   const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: "https://localhost" });
+  Object.assign(dom.window, { biny: { personalPresence: async () => ({ vital: "awake", act: "idle", mood: "calm" }), onPersonalPresence: () => () => {} } });
   const saved = new Map<string, PropertyDescriptor | undefined>();
   class ResizeObserver { observe() {} unobserve() {} disconnect() {} }
   for (const [key, value] of Object.entries({ window: dom.window, document: dom.window.document,

@@ -65,6 +65,14 @@ enum LocalState {
         saveOutbox(all, computerId)
     }
 
+    // MARK: - 快捷指令
+
+    /// 从快捷指令收到、还没发出的话；App 被关掉后下次打开接着发。
+    static var shortcuts: [String] {
+        get { defaults.stringArray(forKey: "shortcut.pending") ?? [] }
+        set { if newValue.isEmpty { defaults.removeObject(forKey: "shortcut.pending") } else { defaults.set(newValue, forKey: "shortcut.pending") } }
+    }
+
     // MARK: - 已读
 
     /// 这条对话最后一次被看过的时间；会话列表据此标出有新回复的对话。

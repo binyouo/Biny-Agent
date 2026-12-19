@@ -145,6 +145,8 @@ biny project remove <project-id> --json
 - `add`：将本地既有目录登记为 Desktop 项目。
 - `create`：新建物理目录并完成登记。
 - `remove`：仅从 Desktop 侧栏移除登记，保留全部项目文件与历史记录。
+- `list`：Desktop 没开时列出它上次写下的项目清单，只有 ID、名称和路径。
+- `sessions`、`start`、`send`、`status`、`stop`：个人助手主对话把工作交给项目会话，见 [交给项目的任务](AUTOMATION.md#交给项目的任务)。
 
 ### 本地预览与嵌入终端
 
@@ -262,7 +264,7 @@ biny iab profile history <profile-id> --query github --limit 50 --json
 | **人格与情绪作息** | `soul`、`emotion`、`fatigue`、`sleep`、`wake`、`rest`、`selfie`、`travel` | 终端运行 `biny <模块> --help`。 |
 | **对象双链与引用** | `ref` | [扩展](EXTENSIONS.md)。 |
 | **任务目标与自动化** | `todo`、`task`、`goal`、`plan`、`graph`、`automation` | [目标与自动化](AUTOMATION.md)。 |
-| **个人助手** | `background`、`react`、`personal prefs` | [后台运行](AUTOMATION.md#后台运行)、[今日与例行任务](AUTOMATION.md#今日与例行任务)。 |
+| **个人助手** | `background`、`project`、`react`、`personal prefs` | [后台运行](AUTOMATION.md#后台运行)、[交给项目的任务](AUTOMATION.md#交给项目的任务)、[今日与例行任务](AUTOMATION.md#今日与例行任务)。 |
 | **交互提问** | `input` | [扩展](EXTENSIONS.md)。 |
 | **Skills 与外部导入** | `skill`、`imports` | [Skills](EXTENSIONS.md#skills) 与 [从其他应用导入](IMPORTS.md)。 |
 | **桌面控制** | `computer`、`cu` | [Computer Use](COMPUTER_USE.md)。 |

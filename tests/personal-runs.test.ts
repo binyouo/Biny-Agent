@@ -122,6 +122,18 @@ test("a background run gets its own hidden conversation and its final reply is p
   assert.equal(notices.length, 1, "the main conversation's Host is asked to post it");
 });
 
+test("由外部消息引出的运行带外部标记，不挂「回复自」", async (t) => {
+  const root = await temporaryRoot(t);
+  const { runs } = service(root, [new FakeSession("bg-external")]);
+  runs.start();
+  t.after(() => runs.stop());
+  const started = await runs.dispatch({ title: "查周五安排", task: "看看周五晚上有没有安排", parentSessionId: "main-chat", external: true });
+  assert.deepEqual((await readSessionCatalogRecord(root, "bg-external"))?.background, { kind: "run", sourceId: started.runId, external: true });
+  assert.equal(started.replyTo, undefined);
+  await runs.stopRun(started.runId);
+  await settled(runs);
+});
+
 test("a correction during the run is steered in; one that lands as the run ends runs next, and that result is the one posted", async (t) => {
   const root = await temporaryRoot(t);
   const session = new FakeSession("bg-session-2");

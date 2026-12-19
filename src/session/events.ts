@@ -10,8 +10,7 @@ import {
   maxSessionEventLineBytes,
   maxSessionEvents,
   maxSessionFileBytes,
-  readEarlierSessionLines,
-  readSessionEventLines
+  readEarlierSessionLines
 } from "./limits.js";
 import { cachedSessionEvents, lookupSessionEvents, previousSessionParse, sameSessionFingerprint, sessionFileFingerprint, type SessionFileFingerprint } from "./parseCache.js";
 import { isHeartbeatSessionId, listSessionFileSnapshots, readSessionFileOrCached, sessionIdFromFile } from "./store.js";
@@ -433,12 +432,13 @@ export async function readSessionHistoryPage(workspaceRoot: string, session: str
     // 冷启动还没有侧栏摘要时，也不能把本页第一句话误当成会话标题。
     let first: SessionEvent | undefined;
     if (earlierCursor && !before) {
-      for await (const event of validatedHistoryEvents(handle, stat.size)) {
+      await forEachHistoryEvent(handle, stat.size, (event) => {
         if (event.type === "user_message" && !event.auditOnly) {
           first = event;
-          break;
+          return false;
         }
-      }
+        return undefined;
+      });
     }
     return { events: events.reverse(), earlierCursor, first };
   });
@@ -459,21 +459,99 @@ export async function readSessionHistoryPage(workspaceRoot: string, session: str
   return { events, earlierCursor, summary, sizeBytes: stat.size };
 }
 
-async function readCompleteSessionEvents(handle: FileHandle, size: number): Promise<SessionEvent[]> {
-  const events: SessionEvent[] = [];
-  for await (const event of validatedHistoryEvents(handle, size)) {
-    if (events.length >= maxSessionEvents) throw new Error(`Session cannot contain more than ${String(maxSessionEvents)} events.`);
-    events.push(event);
+const historyReadChunkBytes = 256 * 1024;
+
+function parseValidatedHistoryLine(line: string, lineNumber: number, terminated: boolean): SessionEvent | undefined {
+  if (!line) return undefined;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(line);
+  } catch (error) {
+    if (!terminated) return undefined;
+    throw new Error(`Invalid JSONL event at line ${String(lineNumber)}: ${error instanceof Error ? error.message : String(error)}`);
   }
-  return events;
+  const event = validateSessionEvent(parsed, lineNumber);
+  if (!validateRuntimeEventRecord(event.runtime)) {
+    throw new Error(`Invalid runtime event metadata at line ${String(lineNumber)}.`);
+  }
+  return event;
 }
 
-async function* validatedHistoryEvents(handle: FileHandle, size: number): AsyncGenerator<SessionEvent> {
-  let lineNumber = 0;
-  for await (const line of readSessionEventLines(handle, size)) {
-    lineNumber++;
-    for (const event of parseSessionEventsWithPrefix(line, {}, [], lineNumber - 1).events) yield event;
+/** 直接按块扫描并解析已落盘 JSONL，避免逐行 async generator 微任务与二次切片开销。返回 false 可提前终止。 */
+async function forEachHistoryEvent(
+  handle: FileHandle,
+  size: number,
+  onEvent: (event: SessionEvent) => boolean | void
+): Promise<void> {
+  if (!Number.isSafeInteger(size) || size < 0) throw new Error("Session has an unreadable size.");
+  let offset = 0;
+  let parts: Buffer[] = [];
+  let lineBytes = 0;
+  let lineNumber = 1;
+  while (offset < size) {
+    const buffer = Buffer.allocUnsafe(Math.min(historyReadChunkBytes, size - offset));
+    const { bytesRead } = await handle.read(buffer, 0, buffer.length, offset);
+    if (bytesRead === 0) throw new Error("Session changed while reading history.");
+    offset += bytesRead;
+    let start = 0;
+    if (parts.length) {
+      const firstNewline = buffer.indexOf(0x0a, 0);
+      if (firstNewline < 0 || firstNewline >= bytesRead) {
+        lineBytes += bytesRead;
+        if (lineBytes > maxSessionEventLineBytes) {
+          throw new Error(`Session event line ${String(lineNumber)} exceeds the maximum size of ${String(maxSessionEventLineBytes)} bytes.`);
+        }
+        parts.push(buffer.subarray(0, bytesRead));
+        continue;
+      }
+      lineBytes += firstNewline;
+      if (lineBytes > maxSessionEventLineBytes) {
+        throw new Error(`Session event line ${String(lineNumber)} exceeds the maximum size of ${String(maxSessionEventLineBytes)} bytes.`);
+      }
+      parts.push(buffer.subarray(0, firstNewline));
+      const line = Buffer.concat(parts, lineBytes).toString("utf8");
+      parts = [];
+      lineBytes = 0;
+      const event = parseValidatedHistoryLine(line, lineNumber, true);
+      lineNumber++;
+      start = firstNewline + 1;
+      if (event !== undefined && onEvent(event) === false) return;
+    }
+    // 块内完整行一次性解码为 UTF-8 字符串，避免数千次跨 C++/JS 边界的逐行 buffer.toString 调用。
+    const lastNewline = start < bytesRead ? buffer.lastIndexOf(0x0a, bytesRead - 1) : -1;
+    if (lastNewline >= start) {
+      const text = buffer.toString("utf8", start, lastNewline);
+      let pos = 0;
+      while (pos <= text.length) {
+        const nl = text.indexOf("\n", pos);
+        const line = nl === -1 ? text.slice(pos) : text.slice(pos, nl);
+        const event = parseValidatedHistoryLine(line, lineNumber, true);
+        lineNumber++;
+        if (event !== undefined && onEvent(event) === false) return;
+        if (nl === -1) break;
+        pos = nl + 1;
+      }
+      start = lastNewline + 1;
+    }
+    if (start < bytesRead) {
+      lineBytes = bytesRead - start;
+      parts.push(buffer.subarray(start, bytesRead));
+    }
   }
+  if (lineBytes) {
+    const line = Buffer.concat(parts, lineBytes).toString("utf8");
+    const event = parseValidatedHistoryLine(line, lineNumber, false);
+    if (event !== undefined) onEvent(event);
+  }
+}
+
+async function readCompleteSessionEvents(handle: FileHandle, size: number): Promise<SessionEvent[]> {
+  const events: SessionEvent[] = [];
+  await forEachHistoryEvent(handle, size, (event) => {
+    if (events.length >= maxSessionEvents) throw new Error(`Session cannot contain more than ${String(maxSessionEvents)} events.`);
+    events.push(event);
+  });
+  return events;
 }
 
 export async function readSessionSummary(
@@ -504,7 +582,7 @@ async function readSessionSummarySnapshot(
     let firstTime: string | undefined;
     let lastTime: string | undefined;
     let eventCount = 0;
-    for await (const event of validatedHistoryEvents(handle, stat.size)) {
+    await forEachHistoryEvent(handle, stat.size, (event) => {
       eventCount++;
       firstTime ??= event.time;
       lastTime = event.time ?? lastTime;
@@ -512,7 +590,7 @@ async function readSessionSummarySnapshot(
         && !(event.auditOnly && (event.metadata?.queuedDelivery === "steer" || event.metadata?.queuedDelivery === "queue"))) firstUser = event;
       if (event.type === "assistant_message" && event.content) lastAssistant = event;
       if (event.type === "turn_status") lastTurnStatus = event;
-    }
+    });
     const summaryEvents = [firstUser, lastAssistant, lastTurnStatus].filter((event): event is SessionEvent => event !== undefined);
     const summary = summarizeSessionEvents(path.basename(filePath), summaryEvents, stat);
     return { summary: summary ? { ...summary, eventCount, createdAt: firstTime ?? stat.birthtime.toISOString(), updatedAt: lastTime ?? stat.mtime.toISOString() } : undefined };
@@ -594,11 +672,10 @@ function parseSessionEventsWithPrefix(
   precedingLines: number
 ): ParsedSessionEvents {
   const overflow = options.overflow ?? "reject";
-  const totalBytes = Buffer.byteLength(raw, "utf8");
-  if (totalBytes > maxSessionFileBytes && overflow === "reject") {
+  if (overflow === "reject" && raw.length * 3 > maxSessionFileBytes && Buffer.byteLength(raw, "utf8") > maxSessionFileBytes) {
     throw new Error(`Session exceeds the maximum size of ${String(maxSessionFileBytes)} bytes.`);
   }
-  const events: SessionEvent[] = [...prefix];
+  const events: SessionEvent[] = prefix.length ? [...prefix] : [];
   let truncated = false;
   let head = 0;
   let lineNumber = precedingLines;
@@ -609,8 +686,7 @@ function parseSessionEventsWithPrefix(
     const lineEnd = terminated ? newlineIndex : raw.length;
     const line = raw.slice(lineStart, lineEnd);
     lineNumber += 1;
-    const lineBytes = Buffer.byteLength(line, "utf8");
-    if (lineBytes > maxSessionEventLineBytes) {
+    if (line.length * 3 > maxSessionEventLineBytes && Buffer.byteLength(line, "utf8") > maxSessionEventLineBytes) {
       throw new Error(`Session event line ${String(lineNumber)} exceeds the maximum size of ${String(maxSessionEventLineBytes)} bytes.`);
     }
     if (!line) {
@@ -711,11 +787,27 @@ function noFollowFlag(): number {
 }
 
 const validExecutionStatuses = new Set(["cancelled", "succeeded", "failed", "unknown"]);
+const validToolExecutionStates = new Set([
+  "not_started", "running", "admitted", "side_effect_committed", "cancel_requested", "cancelled", "succeeded", "failed", "unknown"
+]);
+const validRetrySafeties = new Set(["safe", "idempotent", "unsafe", "unknown"]);
 const validOutcomeUnknownReasons = new Set([
   "host_restarted", "host_shutdown", "timeout", "interrupted", "replaced", "cancelled", "paused",
   "result_persistence_failed", "unsettled_previous_invocation", "operation_identity_ambiguous", "transport_error"
 ]);
 const validTurnStatuses = new Set(["completed", "incomplete", "blocked", "cancelled", "failed", "aborted"]);
+const validStopReasons = new Set(["stop", "tool-calls", "length", "error", "aborted", "other"]);
+const validRequestOperations = new Set(["agent", "plan", "compaction", "memory", "subagent", "vision"]);
+const validPromptEpochReasons = new Set(["initial", "compaction", "rewind", "fork", "provider_changed", "model_changed", "tool_schema_changed"]);
+const validErrorCodes = new Set(["aborted", "timeout", "context_overflow", "http_error", "network_error", "protocol_error", "provider_error", "unknown"]);
+const validContextComponentDispositions = new Set(["included", "trimmed", "omitted"]);
+const contextUsageNumericFields = [
+  "contextWindow", "effectiveContextWindow", "effectiveContextWindowPercent", "contextReserveTokens",
+  "autoCompactTokenLimit", "maxOutputTokens", "requestedTokens", "estimatedTokens", "providerInputTokens",
+  "reserveTokens", "outputReserveTokens", "reasoningReserveTokens", "toolSchemaReserveTokens",
+  "systemPromptReserveTokens", "protocolSafetyMarginTokens"
+] as const;
+const sha256HexPattern = /^[a-f0-9]{64}$/u;
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -733,6 +825,30 @@ function isOptionalFiniteNumber(value: unknown): boolean {
   return value === undefined || (typeof value === "number" && Number.isFinite(value));
 }
 
+function isNonNegativeFinite(value: unknown): boolean {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
+function isOptionalNonNegativeFinite(value: unknown): boolean {
+  return value === undefined || isNonNegativeFinite(value);
+}
+
+function isNonNegativeInt(value: unknown): boolean {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
+function isNonNegativeSafeCount(value: unknown): boolean {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+function isOptionalNonNegativeInt(value: unknown): boolean {
+  return value === undefined || isNonNegativeInt(value);
+}
+
+function isOptionalInt(value: unknown): boolean {
+  return value === undefined || (typeof value === "number" && Number.isInteger(value));
+}
+
 function isOptionalRecord(value: unknown): boolean {
   return value === undefined || isPlainRecord(value);
 }
@@ -741,20 +857,352 @@ function isOptionalStringArray(value: unknown): boolean {
   return value === undefined || (Array.isArray(value) && value.every((item) => typeof item === "string"));
 }
 
+function isOptionalRecordArray(value: unknown): boolean {
+  return value === undefined || (Array.isArray(value) && value.every(isPlainRecord));
+}
+
+function isValidTimestamp(value: unknown): boolean {
+  return typeof value === "string" && Number.isFinite(Date.parse(value));
+}
+
+function isOptionalTimestamp(value: unknown): boolean {
+  return value === undefined || isValidTimestamp(value);
+}
+
+function hasOnlyKeys(record: Record<string, unknown>, allowed: ReadonlySet<string>): boolean {
+  for (const key in record) {
+    if (!allowed.has(key)) return false;
+  }
+  return true;
+}
+
+const reasoningBlockKeys = new Set(["text", "providerOptions"]);
+const attachmentKeys = new Set(["name", "mimeType", "path", "size"]);
+const toolOptimizationKeys = new Set(["id", "kind", "estimator", "beforeTokens", "afterTokens", "savedTokens", "toolCalls", "command", "originalCommand", "durationMs"]);
+const breakdownKeys = new Set(["messages", "mcpTools", "systemTools", "skills", "systemPrompt", "other"]);
+const componentKeys = new Set(["id", "requestedTokens", "usedTokens", "disposition"]);
+const usageAnchorKeys = new Set(["fixedFingerprint", "messageFingerprints", "inputTokens", "measuredAt"]);
+
+function isOptionalReasoningBlocks(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!Array.isArray(value)) return false;
+  for (let i = 0; i < value.length; i++) {
+    const item = value[i];
+    if (!isPlainRecord(item) || typeof item.text !== "string" || !isOptionalRecord(item.providerOptions) || !hasOnlyKeys(item, reasoningBlockKeys)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function isOptionalAttachments(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!Array.isArray(value)) return false;
+  for (let i = 0; i < value.length; i++) {
+    const item = value[i];
+    if (
+      !isPlainRecord(item)
+      || typeof item.name !== "string"
+      || typeof item.mimeType !== "string"
+      || typeof item.path !== "string"
+      || !isOptionalNonNegativeInt(item.size)
+      || !hasOnlyKeys(item, attachmentKeys)
+    ) return false;
+  }
+  return true;
+}
+
+function isOptionalToolOptimization(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!isPlainRecord(value) || !hasOnlyKeys(value, toolOptimizationKeys)) return false;
+  return (
+    typeof value.id === "string" && value.id.length >= 1
+    && (value.kind === "ptc" || value.kind === "rtk")
+    && (value.estimator === "utf8/3" || value.estimator === "rtk")
+    && isNonNegativeInt(value.beforeTokens)
+    && isNonNegativeInt(value.afterTokens)
+    && typeof value.savedTokens === "number" && Number.isInteger(value.savedTokens)
+    && value.savedTokens === (value.beforeTokens as number) - (value.afterTokens as number)
+    && isNonNegativeInt(value.toolCalls)
+    && isOptionalString(value.command)
+    && isOptionalString(value.originalCommand)
+    && isOptionalNonNegativeInt(value.durationMs)
+  );
+}
+
+function isValidContextUsage(value: unknown): boolean {
+  if (!isPlainRecord(value)) return false;
+  if (
+    !isNonNegativeFinite(value.maxTokens)
+    || !isNonNegativeFinite(value.usedTokens)
+    || !Array.isArray(value.omitted) || !value.omitted.every((item) => typeof item === "string")
+    || typeof value.autoCompacted !== "boolean"
+    || (value.source !== undefined && value.source !== "estimated" && value.source !== "provider")
+    || !isOptionalTimestamp(value.measuredAt)
+    || !isOptionalString(value.modelAlias)
+    || !isOptionalBoolean(value.contextWindowIsFallback)
+    || (value.cacheHitRate !== undefined && (typeof value.cacheHitRate !== "number" || !Number.isFinite(value.cacheHitRate) || value.cacheHitRate < 0 || value.cacheHitRate > 1))
+  ) return false;
+  if (value.breakdown !== undefined) {
+    const breakdown = value.breakdown;
+    if (
+      !isPlainRecord(breakdown)
+      || !hasOnlyKeys(breakdown, breakdownKeys)
+      || !isNonNegativeFinite(breakdown.messages)
+      || !isNonNegativeFinite(breakdown.mcpTools)
+      || !isNonNegativeFinite(breakdown.systemTools)
+      || !isNonNegativeFinite(breakdown.skills)
+      || !isNonNegativeFinite(breakdown.systemPrompt)
+      || !isNonNegativeFinite(breakdown.other)
+    ) return false;
+  }
+  if (value.components !== undefined) {
+    if (!Array.isArray(value.components)) return false;
+    for (let i = 0; i < value.components.length; i++) {
+      const comp = value.components[i];
+      if (
+        !isPlainRecord(comp)
+        || !hasOnlyKeys(comp, componentKeys)
+        || typeof comp.id !== "string"
+        || !isNonNegativeFinite(comp.requestedTokens)
+        || !isNonNegativeFinite(comp.usedTokens)
+        || typeof comp.disposition !== "string" || !validContextComponentDispositions.has(comp.disposition)
+      ) return false;
+    }
+  }
+  for (let i = 0; i < contextUsageNumericFields.length; i++) {
+    if (!isOptionalNonNegativeFinite(value[contextUsageNumericFields[i]!])) return false;
+  }
+  return true;
+}
+
+function isOptionalContextState(value: unknown): boolean {
+  if (value === undefined) return true;
+  if (!isPlainRecord(value)) return false;
+  // 罕见的 checkpoint / compactionFailure 走完整 Zod 校验，保持复杂嵌套契约唯一权威。
+  if (value.checkpoint !== undefined || value.compactionFailure !== undefined) return false;
+  if (
+    !isValidContextUsage(value.budget)
+    || !isNonNegativeSafeCount(value.compactedMessages)
+    || !isOptionalString(value.summary)
+    || !isOptionalTimestamp(value.lastCompactedAt)
+    || (value.promptEpoch !== undefined && !isNonNegativeSafeCount(value.promptEpoch))
+    || (value.promptEpochReason !== undefined && (typeof value.promptEpochReason !== "string" || !validPromptEpochReasons.has(value.promptEpochReason)))
+    || !isOptionalTimestamp(value.promptEpochCreatedAt)
+    || !isOptionalString(value.promptProvider)
+    || !isOptionalString(value.promptModel)
+    || !isOptionalString(value.toolSchemaHash)
+  ) return false;
+  if (value.usageAnchor !== undefined) {
+    const anchor = value.usageAnchor;
+    if (
+      !isPlainRecord(anchor)
+      || !hasOnlyKeys(anchor, usageAnchorKeys)
+      || typeof anchor.fixedFingerprint !== "string" || !sha256HexPattern.test(anchor.fixedFingerprint)
+      || !Array.isArray(anchor.messageFingerprints) || !anchor.messageFingerprints.every((fp) => typeof fp === "string" && sha256HexPattern.test(fp))
+      || !isNonNegativeFinite(anchor.inputTokens)
+      || !isValidTimestamp(anchor.measuredAt)
+    ) return false;
+  }
+  if (value.personalization !== undefined) {
+    const p = value.personalization;
+    if (
+      !isPlainRecord(p)
+      || !isOptionalString(p.personality)
+      || (p.configVersion !== undefined && !isNonNegativeSafeCount(p.configVersion))
+      || !isOptionalString(p.instructionsHash)
+    ) return false;
+  }
+  return true;
+}
+
+function isValidPersistedAgentMessage(value: unknown): boolean {
+  if (!isPlainRecord(value)) return false;
+  if (value.role === "assistant") {
+    if (
+      !Array.isArray(value.content)
+      || (value.stopReason !== undefined && (typeof value.stopReason !== "string" || !validStopReasons.has(value.stopReason)))
+      || !isOptionalRecord(value.usage)
+      || !isOptionalString(value.errorMessage)
+      || !isOptionalFiniteNumber(value.timestamp)
+    ) return false;
+    for (let i = 0; i < value.content.length; i++) {
+      const part = value.content[i];
+      if (!isPlainRecord(part)) return false;
+      if (part.type === "text") {
+        if (typeof part.text !== "string") return false;
+      } else if (part.type === "reasoning") {
+        if (typeof part.text !== "string" || !isOptionalRecord(part.providerMetadata)) return false;
+      } else if (part.type === "toolCall") {
+        if (
+          typeof part.id !== "string"
+          || typeof part.name !== "string"
+          || !isPlainRecord(part.arguments)
+          || !isOptionalBoolean(part.invalid)
+          || (part.viaToolCall !== undefined && part.viaToolCall !== true)
+          || !isOptionalString(part.geminiArgumentsJson)
+          || !isOptionalRecord(part.providerMetadata)
+        ) return false;
+      } else {
+        return false;
+      }
+    }
+    return true;
+  }
+  if (value.role === "toolResult") {
+    if (
+      typeof value.toolCallId !== "string"
+      || typeof value.toolName !== "string"
+      || !Array.isArray(value.content)
+      || !isOptionalBoolean(value.isError)
+      || !isOptionalFiniteNumber(value.timestamp)
+    ) return false;
+    for (let i = 0; i < value.content.length; i++) {
+      const part = value.content[i];
+      if (!isPlainRecord(part)) return false;
+      if (part.type === "text") {
+        if (typeof part.text !== "string") return false;
+      } else if (part.type === "image") {
+        if (typeof part.data !== "string" || typeof part.mimeType !== "string") return false;
+      } else {
+        return false;
+      }
+    }
+    return true;
+  }
+  return false;
+}
+
+function isValidModelRequestMetrics(value: unknown): boolean {
+  if (!isPlainRecord(value)) return false;
+  if (
+    typeof value.requestId !== "string"
+    || typeof value.provider !== "string"
+    || typeof value.modelId !== "string"
+    || typeof value.startedAt !== "string"
+    || !isNonNegativeFinite(value.durationMs)
+    || !isOptionalNonNegativeFinite(value.timeToFirstEventMs)
+    || !isOptionalNonNegativeFinite(value.timeToFirstOutputMs)
+    || !Array.isArray(value.attempts)
+    || !isOptionalInt(value.status)
+    || (value.finishReason !== undefined && (typeof value.finishReason !== "string" || !validStopReasons.has(value.finishReason)))
+    || !isOptionalRecord(value.usage)
+    || !isOptionalString(value.error)
+    || (value.errorCode !== undefined && (typeof value.errorCode !== "string" || !validErrorCodes.has(value.errorCode)))
+    || (value.errorPhase !== undefined && value.errorPhase !== "request" && value.errorPhase !== "stream")
+    || !isNonNegativeInt(value.eventCount)
+    || !isOptionalNonNegativeFinite(value.promptShapeDurationMs)
+    || (value.promptShapeStatus !== undefined && value.promptShapeStatus !== "full" && value.promptShapeStatus !== "skipped_due_to_budget")
+    || !isOptionalBoolean(value.promptShapeBudgetExceeded)
+  ) return false;
+  for (let i = 0; i < value.attempts.length; i++) {
+    const attempt = value.attempts[i];
+    if (
+      !isPlainRecord(attempt)
+      || typeof attempt.attempt !== "number" || !Number.isInteger(attempt.attempt) || attempt.attempt <= 0
+      || !isNonNegativeFinite(attempt.durationMs)
+      || !isOptionalInt(attempt.status)
+      || !isOptionalString(attempt.error)
+      || typeof attempt.willRetry !== "boolean"
+      || !isOptionalNonNegativeFinite(attempt.retryDelayMs)
+    ) return false;
+  }
+  if (value.requestContext !== undefined) {
+    const ctx = value.requestContext;
+    if (
+      !isPlainRecord(ctx)
+      || !isOptionalString(ctx.sessionId)
+      || !isOptionalString(ctx.runId)
+      || !isOptionalString(ctx.turnId)
+      || !isOptionalNonNegativeInt(ctx.step)
+      || (ctx.operation !== undefined && (typeof ctx.operation !== "string" || !validRequestOperations.has(ctx.operation)))
+      || !isOptionalNonNegativeInt(ctx.promptEpoch)
+      || (ctx.promptEpochReason !== undefined && (typeof ctx.promptEpochReason !== "string" || !validPromptEpochReasons.has(ctx.promptEpochReason)))
+      || !isOptionalString(ctx.promptEpochCreatedAt)
+      || !isOptionalStringArray(ctx.relatedToolCallIds)
+    ) return false;
+  }
+  return true;
+}
+
 /**
- * 常见合法事件的快速路径校验：只放行与 sessionEventSchema 完全等价的无嵌套子结构事件，
- * 遇到嵌套字段（attachments、contextState、optimization、importSource 等）或任何非法字段时
+ * 常见合法事件的快速路径校验：只放行与 sessionEventSchema 完全等价的事件，
+ * 遇到罕见复杂结构（context_checkpoint、committedFileChange、importSource 等）或任何非法字段时
  * 一律回退 Zod，保留完整契约与精确报错信息。
  */
 function fastValidateSessionEvent(value: unknown): SessionEvent | undefined {
   if (!isPlainRecord(value) || value.importSource !== undefined) return undefined;
   const type = value.type;
+  if (type === "agent_message") {
+    if (
+      isValidPersistedAgentMessage(value.message)
+      && isOptionalRecord(value.metadata)
+      && isOptionalString(value.messageId)
+      && isOptionalString(value.parentMessageId)
+      && isOptionalString(value.slotId)
+      && isOptionalString(value.replyToMessageId)
+      && isOptionalString(value.retryOfMessageId)
+      && isOptionalString(value.time)
+    ) return value as unknown as SessionEvent;
+    return undefined;
+  }
+  if (type === "tool_execution") {
+    if (
+      typeof value.tool === "string"
+      && typeof value.toolCallId === "string"
+      && typeof value.sequence === "number" && Number.isFinite(value.sequence)
+      && typeof value.operationId === "string"
+      && typeof value.state === "string" && validToolExecutionStates.has(value.state)
+      && value.change === undefined
+      && isOptionalBoolean(value.fileChangeIsResult)
+      && isOptionalString(value.evidence)
+      && (value.outcomeUnknownReason === undefined || (typeof value.outcomeUnknownReason === "string" && validOutcomeUnknownReasons.has(value.outcomeUnknownReason)))
+      && (value.retrySafety === undefined || (typeof value.retrySafety === "string" && validRetrySafeties.has(value.retrySafety)))
+      && isOptionalString(value.time)
+    ) return value as unknown as SessionEvent;
+    return undefined;
+  }
+  if (type === "tool_result") {
+    if (
+      typeof value.tool === "string"
+      && isOptionalToolOptimization(value.optimization)
+      && isOptionalRecordArray(value.relatedUsage)
+      && isOptionalString(value.toolCallId)
+      && isOptionalFiniteNumber(value.sequence)
+      && (value.executionStatus === undefined || (typeof value.executionStatus === "string" && validExecutionStatuses.has(value.executionStatus)))
+      && (value.outcomeUnknownReason === undefined || (typeof value.outcomeUnknownReason === "string" && validOutcomeUnknownReasons.has(value.outcomeUnknownReason)))
+      && isOptionalBoolean(value.recovered)
+      && isOptionalString(value.operationId)
+      && isOptionalString(value.evidence)
+      && isOptionalBoolean(value.auditOnly)
+      && isOptionalString(value.time)
+    ) return value as unknown as SessionEvent;
+    return undefined;
+  }
+  if (type === "tool_call") {
+    if (
+      typeof value.tool === "string"
+      && isOptionalReasoningBlocks(value.reasoningBlocks)
+      && isOptionalString(value.parentToolCallId)
+      && isOptionalString(value.toolCallId)
+      && isOptionalFiniteNumber(value.sequence)
+      && isOptionalString(value.assistantContent)
+      && isOptionalString(value.reasoningContent)
+      && isOptionalBoolean(value.auditOnly)
+      && isOptionalString(value.time)
+    ) return value as unknown as SessionEvent;
+    return undefined;
+  }
+  if (type === "model_request") {
+    if (isValidModelRequestMetrics(value.metrics) && isOptionalString(value.time)) return value as unknown as SessionEvent;
+    return undefined;
+  }
   if (type === "user_message") {
     if (
       typeof value.content === "string"
-      && value.attachments === undefined
-      && value.contextState === undefined
-      && value.preparationUsage === undefined
+      && isOptionalAttachments(value.attachments)
+      && isOptionalContextState(value.contextState)
+      && isOptionalRecordArray(value.preparationUsage)
       && isOptionalRecord(value.metadata)
       && isOptionalStringArray(value.skills)
       && isOptionalString(value.messageId)
@@ -768,9 +1216,9 @@ function fastValidateSessionEvent(value: unknown): SessionEvent | undefined {
   if (type === "assistant_message") {
     if (
       typeof value.content === "string"
-      && value.reasoningBlocks === undefined
-      && value.relatedUsage === undefined
-      && value.contextState === undefined
+      && isOptionalReasoningBlocks(value.reasoningBlocks)
+      && isOptionalRecordArray(value.relatedUsage)
+      && isOptionalContextState(value.contextState)
       && isOptionalRecord(value.metadata)
       && isOptionalString(value.reasoningContent)
       && isOptionalRecord(value.usage)
@@ -779,37 +1227,6 @@ function fastValidateSessionEvent(value: unknown): SessionEvent | undefined {
       && isOptionalString(value.slotId)
       && isOptionalString(value.replyToMessageId)
       && isOptionalString(value.retryOfMessageId)
-      && isOptionalBoolean(value.auditOnly)
-      && isOptionalString(value.time)
-    ) return value as unknown as SessionEvent;
-    return undefined;
-  }
-  if (type === "tool_call") {
-    if (
-      typeof value.tool === "string"
-      && value.reasoningBlocks === undefined
-      && isOptionalString(value.parentToolCallId)
-      && isOptionalString(value.toolCallId)
-      && isOptionalFiniteNumber(value.sequence)
-      && isOptionalString(value.assistantContent)
-      && isOptionalString(value.reasoningContent)
-      && isOptionalBoolean(value.auditOnly)
-      && isOptionalString(value.time)
-    ) return value as unknown as SessionEvent;
-    return undefined;
-  }
-  if (type === "tool_result") {
-    if (
-      typeof value.tool === "string"
-      && value.optimization === undefined
-      && value.relatedUsage === undefined
-      && isOptionalString(value.toolCallId)
-      && isOptionalFiniteNumber(value.sequence)
-      && (value.executionStatus === undefined || (typeof value.executionStatus === "string" && validExecutionStatuses.has(value.executionStatus)))
-      && (value.outcomeUnknownReason === undefined || (typeof value.outcomeUnknownReason === "string" && validOutcomeUnknownReasons.has(value.outcomeUnknownReason)))
-      && isOptionalBoolean(value.recovered)
-      && isOptionalString(value.operationId)
-      && isOptionalString(value.evidence)
       && isOptionalBoolean(value.auditOnly)
       && isOptionalString(value.time)
     ) return value as unknown as SessionEvent;
@@ -828,6 +1245,30 @@ function fastValidateSessionEvent(value: unknown): SessionEvent | undefined {
       && isOptionalStringArray(value.affectedTodoIds)
       && isOptionalString(value.time)
     ) return value as unknown as SessionEvent;
+    return undefined;
+  }
+  if (type === "message_metadata") {
+    if (typeof value.messageId === "string" && value.messageId.length >= 1 && isPlainRecord(value.metadata) && isOptionalString(value.time)) {
+      return value as unknown as SessionEvent;
+    }
+    return undefined;
+  }
+  if (type === "message_version_selected") {
+    if (typeof value.messageId === "string" && typeof value.slotId === "string" && isOptionalString(value.time)) {
+      return value as unknown as SessionEvent;
+    }
+    return undefined;
+  }
+  if (type === "turn_interrupted") {
+    if ((value.reason === "interrupted" || value.reason === "paused") && typeof value.content === "string" && isOptionalString(value.time)) {
+      return value as unknown as SessionEvent;
+    }
+    return undefined;
+  }
+  if (type === "error") {
+    if (typeof value.message === "string" && isOptionalRecordArray(value.relatedUsage) && isOptionalString(value.time)) {
+      return value as unknown as SessionEvent;
+    }
     return undefined;
   }
   return undefined;

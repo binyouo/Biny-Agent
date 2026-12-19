@@ -65,6 +65,43 @@ enum AttachmentLoader {
         return converted
     }
 
+    /// 剪贴板里能作为附件粘贴的内容。只看类型不读内容，不会触发系统的粘贴确认。
+    enum Pasteable {
+        case image, file
+        var title: String { self == .image ? "粘贴图片" : "粘贴文件" }
+    }
+
+    static var pasteable: Pasteable? {
+        if UIPasteboard.general.hasImages { return .image }
+        return pastedFileType(in: UIPasteboard.general.types) == nil ? nil : .file
+    }
+
+    /// 复制的文件会带上它的内容类型；纯文字和链接不算文件。
+    static func pastedFileType(in types: [String]) -> UTType? {
+        types.compactMap { UTType($0) }.first { $0.conforms(to: .data) && !$0.conforms(to: .text) && !$0.conforms(to: .url) && !$0.conforms(to: .rtfd) && $0.preferredFilenameExtension != nil }
+    }
+
+    static func paste() async throws -> PickedAttachment {
+        let board = UIPasteboard.general
+        if board.hasImages {
+            guard let image = board.image, let picked = photo(image, name: photoName()) else { throw LoadError("无法读取剪贴板里的图片。") }
+            return picked
+        }
+        guard let type = pastedFileType(in: board.types), let provider = board.itemProviders.first else { throw LoadError("剪贴板里没有可以粘贴的文件。") }
+        let name = provider.suggestedName ?? "粘贴的文件"
+        return try await withCheckedThrowingContinuation { continuation in
+            _ = provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, _ in
+                // 临时文件在回调返回后就会删除，所以在这里读完。
+                continuation.resume(with: Result {
+                    guard let url else { throw LoadError("无法读取剪贴板里的文件。") }
+                    let picked = try file(url)
+                    let fileName = (name as NSString).pathExtension.isEmpty ? "\(name).\(url.pathExtension)" : name
+                    return PickedAttachment(name: fileName, mimeType: picked.mimeType, data: picked.data, thumbnail: picked.thumbnail)
+                })
+            }
+        }
+    }
+
     struct LoadError: LocalizedError {
         let message: String
         init(_ message: String) { self.message = message }
@@ -143,9 +180,10 @@ struct AttachmentTray: View {
                             Button { session.removeAttachment(item.id) } label: {
                                 Image(systemName: "xmark").font(.caption2.weight(.bold)).foregroundStyle(Palette.text)
                                     .frame(width: 20, height: 20).background(Circle().fill(Palette.controlActive))
+                                    .padding(4)
+                                    .tapTarget(alignment: .topTrailing)
                             }
                             .buttonStyle(.plain)
-                            .padding(4)
                             .accessibilityLabel("移除 \(item.name)")
                         }
                 }

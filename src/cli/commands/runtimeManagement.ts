@@ -4,7 +4,9 @@ import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
-import { connectOrSpawnRuntimeHost, connectRuntimeHost, runtimeHostPaths, type RuntimeHostClient } from "../../runtime/RuntimeHost.js";
+import { connectOrSpawnRuntimeHost, connectRuntimeHost } from "../../runtime/host/connection.js";
+import { runtimeHostPaths } from "../../runtime/host/lifecycle.js";
+import type { RuntimeHostClient } from "../../runtime/host/client.js";
 import { runRuntimeHostProcess } from "../../runtime/hostProcess.js";
 import { agentDir, ensureAgentDirs } from "../../session/store.js";
 import type { AutomationCreateInput } from "../../runtime/AutomationScheduler.js";
@@ -168,6 +170,14 @@ export async function backgroundMessageCommand(workspaceRoot: string, runId: str
 
 export async function backgroundStopCommand(workspaceRoot: string, runId: string, options: JsonOption = {}): Promise<void> {
   await hostAction(workspaceRoot, options, async (client) => await client.personalRunStop(runId));
+}
+
+/** 读取类动作在哪里都能用；交代和停止要带上主对话这一轮的会话与命令凭证，由 Host 核实。 */
+export async function projectTaskCommand(workspaceRoot: string, action: "sessions" | "start" | "send" | "stop" | "status", input: Record<string, unknown>, options: JsonOption = {}): Promise<void> {
+  const changes = action === "start" || action === "send" || action === "stop";
+  const sessionId = changes ? process.env.BINY_AGENT_SESSION_ID : undefined;
+  if (changes && !sessionId) throw new Error("Only the user's main conversation can hand work to their projects.");
+  await hostAction(workspaceRoot, options, async (client) => await client.personalProject(action, input, sessionId, changes ? process.env.BINY_AGENT_CONTEXT : undefined));
 }
 
 export async function taskListCommand(workspaceRoot: string, options: JsonOption & { status?: string; limit?: number; cursor?: number; newestFirst?: boolean } = {}): Promise<void> {

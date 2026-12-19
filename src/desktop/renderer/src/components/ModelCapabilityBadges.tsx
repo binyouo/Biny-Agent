@@ -79,7 +79,7 @@ function installCapabilityTooltip(document: Document): void {
     hide();
   }, true);
   document.addEventListener("pointerdown", hide, true);
-  document.addEventListener("scroll", hide, true);
+  document.addEventListener("scroll", hide, { capture: true, passive: true });
 }
 
 function show(document: Document, state: TipState, target: Element): void {

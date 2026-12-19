@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { projectMessageSentAt } from "../src/agent/modelMessages.js";
+import { projectMessageSentAt, withPostedSources } from "../src/agent/modelMessages.js";
 import { readFileSync } from "node:fs";
 import { stripTypeScriptTypes } from "node:module";
 import { test } from "node:test";
@@ -169,7 +169,7 @@ function fixture(scenario: Scenario, operation = "agent turn", firstFinish = "le
     cloneCheckpointState: (value: unknown) => value,
     cloneDraftClaimEvidence: (value: unknown) => value,
     compactionPromptVersion: 4,
-    projectMessageSentAt,
+    projectMessageSentAt, withPostedSources,
     supportsNativeToolSearch: () => false,
     declaredTools: (tools: unknown[]) => tools,
     appendCurrentContext: async () => undefined,

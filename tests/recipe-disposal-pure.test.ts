@@ -81,7 +81,7 @@ function fixture(options: { gate?: "readEvents" | "writeFile"; state?: string; q
   const entered = deferred(), release = deferred(), activity = deferred();
   const log: string[] = [], notices: Notice[] = [], files = new Map<string, string>();
   let blocked = false, nextId = 0;
-  if (options.state) files.set("/synthetic/recipe-state/old-session/mcp-pipeline.json", JSON.stringify({ version: 1, state: options.state }));
+  if (options.state) files.set("/synthetic-agent/recipe-state/old-session/mcp-pipeline.json", JSON.stringify({ version: 1, state: options.state }));
   async function stage(name: string): Promise<void> {
     log.push(name);
     if (name === options.gate && !blocked) { blocked = true; entered.resolve(); await release.promise; }
@@ -133,7 +133,7 @@ function fixture(options: { gate?: "readEvents" | "writeFile"; state?: string; q
   const harness = runInNewContext(`${selectedJs}\n${setup}`, {
     Promise, AbortController, Set, Map, Date, Math, JSON, Error, AggregateError, path, fs, log, notices, stage,
     events: options.qualifying === false ? [{ type: "user_message", content: "hello" }] : qualifyingEvents,
-    randomUUID: () => `inert-${++nextId}`, redactSecrets: (text: string) => text,
+    randomUUID: () => `inert-${++nextId}`, workspaceAgentDir: () => "/synthetic-agent", redactSecrets: (text: string) => text,
     activityPending: options.activityPending ?? false, activity: activity.promise, callbackThrows: options.callbackThrows ?? false
   }, { timeout: 1000, contextCodeGeneration: { strings: false, wasm: false } }) as Harness;
   return { ...harness, log, notices, files, entered, release, activity };
@@ -144,7 +144,7 @@ function assertNoticeBeforeClose(f: ReturnType<typeof fixture>): void {
   assert.equal(f.notices[0]?.sessionId, "old-session"); assert.equal(f.notices[0]?.runId, "old-run");
   assert.match(f.notices[0]!.recipe.extractPrompt, /old-session/u);
   assert.match(f.notices[0]!.recipe.extractPrompt, /output.md/u);
-  assert.ok(f.files.has("/synthetic/recipe-state/old-session/mcp-pipeline.json"));
+  assert.ok(f.files.has("/synthetic-agent/recipe-state/old-session/mcp-pipeline.json"));
   assert.equal([...f.files.keys()].some(file => file.includes("new-session") || file.includes("other-session")), false);
 }
 

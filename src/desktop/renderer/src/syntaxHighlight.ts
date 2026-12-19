@@ -1,5 +1,10 @@
-import { bundledLanguages } from "shiki/langs";
 import type { BundledLanguage, HighlighterCore, ThemeRegistration } from "shiki";
+
+let bundledLanguagesPromise: Promise<typeof import("shiki/langs")["bundledLanguages"]> | undefined;
+function getBundledLanguages() {
+  bundledLanguagesPromise ??= import("shiki/langs").then(module => module.bundledLanguages);
+  return bundledLanguagesPromise;
+}
 
 const LIGHT_THEME = "one-light";
 const DARK_THEME = "one-dark-pro";
@@ -88,7 +93,11 @@ export function highlightFencedCode(content: string, fence?: string): Promise<Hi
 }
 
 async function highlight(content: string, language?: string): Promise<HighlightedCode> {
-  if (!language || content.length > highlightLimit || !(language in bundledLanguages)) {
+  if (!language || content.length > highlightLimit) {
+    return { html: escapeHtml(content), language };
+  }
+  const bundledLanguages = await getBundledLanguages();
+  if (!(language in bundledLanguages)) {
     return { html: escapeHtml(content), language };
   }
   const key = `${language}\0${content}`;
@@ -142,7 +151,7 @@ function stripPreWrapper(html: string): string {
 export function languageForFence(fence?: string): string | undefined {
   const name = fence?.trim().toLocaleLowerCase();
   if (!name) return undefined;
-  return languageByFence[name] ?? languageByExtension[name] ?? (name in bundledLanguages ? name : undefined);
+  return languageByFence[name] ?? languageByExtension[name] ?? (/^[a-z0-9_+#.-]+$/u.test(name) ? name : undefined);
 }
 
 export function languageForPath(filePath: string): string | undefined {

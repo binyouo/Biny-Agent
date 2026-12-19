@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { workspaceAgentDir } from "../config/paths.js";
 import type { SessionEvent } from "./recorder.js";
 import { redactSecrets } from "../utils/secrets.js";
 
@@ -42,7 +43,7 @@ export class RecipeStateStore {
   private readonly root: string;
 
   constructor(persistenceRoot: string) {
-    this.root = path.join(path.resolve(persistenceRoot), "recipe-state");
+    this.root = path.join(workspaceAgentDir(persistenceRoot), "recipe-state");
   }
 
   async read(sessionId: string): Promise<RecipeStateMap> {

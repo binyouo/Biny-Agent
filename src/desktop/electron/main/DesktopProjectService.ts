@@ -93,6 +93,7 @@ const imageMediaTypes: Record<string, string> = {
 
 export class DesktopProjectService {
   private readonly gitMutations = new Set<string>();
+  private readonly fileIndexCache = new Map<string, { expiresAt: number; value?: Awaited<ReturnType<typeof readDesktopWorkspaceFileIndex>>; inFlight?: Promise<Awaited<ReturnType<typeof readDesktopWorkspaceFileIndex>>> }>();
   constructor(
     private readonly state: DesktopStateStore,
     private readonly storage: DesktopUserDataStore,
@@ -836,8 +837,27 @@ export class DesktopProjectService {
 
   async workspaceFileIndex(project: DesktopProject): Promise<Awaited<ReturnType<typeof readDesktopWorkspaceFileIndex>>> {
     if (project.missing || !await directoryExists(project.path)) return { files: [], incomplete: true };
-    const config = await this.configStore.load(project.path);
-    return await readDesktopWorkspaceFileIndex(project.path, config.workspace.ignore);
+    const key = path.resolve(project.path);
+    const now = Date.now();
+    const cached = this.fileIndexCache.get(key);
+    if (cached?.value && now < cached.expiresAt) return cached.value;
+    if (cached?.inFlight) return await cached.inFlight;
+    const inFlight = (async () => {
+      const config = await this.configStore.load(project.path);
+      const value = await readDesktopWorkspaceFileIndex(project.path, config.workspace.ignore);
+      this.fileIndexCache.set(key, { value, expiresAt: Date.now() + 5_000 });
+      while (this.fileIndexCache.size > 16) {
+        const oldest = this.fileIndexCache.keys().next().value;
+        if (oldest === undefined) break;
+        this.fileIndexCache.delete(oldest);
+      }
+      return value;
+    })().catch((error) => {
+      if (this.fileIndexCache.get(key)?.inFlight === inFlight) this.fileIndexCache.delete(key);
+      throw error;
+    });
+    this.fileIndexCache.set(key, { expiresAt: 0, inFlight });
+    return await inFlight;
   }
 
   async readWorkspaceFile(project: DesktopProject, relativePath: string): Promise<DesktopWorkspaceFilePreview> {

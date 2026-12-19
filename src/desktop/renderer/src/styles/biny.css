@@ -1225,30 +1225,31 @@
   transform-origin: 50% 38%;
 }
 
-/* 展开的侧栏顶部是个人助手头像：居中圆盘，外圈一道细环，环与头像之间露出侧栏底色。 */
+/* 展开的侧栏顶部是个人助手，只有一个头像：位于主对话时亮起外环并略微放大。用缩放而不改尺寸，下面的列表不跟着移动。 */
 .biny-sidebar-mascot {
+  --biny-mascot-size: 72px;
   display: block;
-  width: 56px;
-  height: 56px;
-  margin: 2px auto 14px;
-  padding: 3px;
-  border: 0;
+  width: fit-content;
+  margin: 4px auto 10px;
+  padding: 2.5px;
+  border: 1.5px solid transparent;
   border-radius: 50%;
   background: transparent;
-  box-shadow: inset 0 0 0 1px var(--biny-sidebar-border);
   cursor: pointer;
   pointer-events: auto;
+  transform: scale(0.94);
+  transition: transform 260ms var(--biny-sidebar-hover-ease), border-color 200ms var(--biny-sidebar-hover-ease);
   -webkit-app-region: no-drag;
   app-region: no-drag;
-  transition: box-shadow var(--biny-sidebar-hover-duration) var(--biny-sidebar-hover-ease);
 }
 
 .biny-sidebar-mascot:hover {
-  box-shadow: inset 0 0 0 1px var(--biny-border);
+  border-color: var(--biny-border);
 }
 
 .biny-sidebar-mascot.is-active {
-  box-shadow: inset 0 0 0 1.5px var(--biny-text-secondary);
+  border-color: color-mix(in srgb, var(--biny-text) 85%, transparent);
+  transform: none;
 }
 
 .biny-sidebar-mascot:focus-visible {
@@ -1256,54 +1257,51 @@
   outline-offset: 2px;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .biny-sidebar-mascot { transition: none; }
+}
+
+/* 画布比圆底上、左、右各宽一点，留给越过圆边的符号。 */
 .biny-mascot {
   position: relative;
   display: block;
-  width: 100%;
-  height: 100%;
+  width: var(--biny-mascot-size);
+  height: var(--biny-mascot-size);
+}
+
+.biny-mascot-disc {
+  position: absolute;
+  inset: 0;
   overflow: hidden;
   border-radius: 50%;
+  background: var(--biny-surface-selected);
 }
 
-/* 立绘透明，圆盘里只画角色：放大到整颗头刚好落在圆内（原稿约 y=560 处居中），肩膀由圆裁掉；
-   头部随注视方向轻微平移，虹膜在眼眶里再多走一点。 */
-.biny-mascot-art {
+/* 静态立绘按画布里人物的大小和位置放，第一帧画好时不跳。 */
+.biny-mascot-disc img {
   position: absolute;
-  inset: 0;
-  transform: translate(calc(var(--gaze-x, 0) * 1.5px), calc(var(--gaze-y, 0) * 1px)) scale(1.25);
-  transform-origin: 50% 23%;
-}
-
-.biny-mascot img {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  top: calc(var(--biny-mascot-size) * 0.1444);
+  left: calc(var(--biny-mascot-size) * 0.0356);
+  width: calc(var(--biny-mascot-size) * 0.9289);
   user-select: none;
   -webkit-user-drag: none;
 }
 
-/* 眼白的 alpha 就是眼睛开口，整只眼按它裁切，虹膜移出开口的部分被眼眶挡住。 */
-.biny-mascot-eye {
+.biny-mascot[data-live] .biny-mascot-disc img {
+  visibility: hidden;
+}
+
+.biny-mascot-stage {
   position: absolute;
-  mask-size: 100% 100%;
-  mask-repeat: no-repeat;
+  top: calc(var(--biny-mascot-size) * -0.0444);
+  left: calc(var(--biny-mascot-size) * -0.0444);
+  width: calc(var(--biny-mascot-size) * 1.0889);
+  aspect-ratio: 1470 / 1410;
+  visibility: hidden;
 }
 
-.biny-mascot-iris {
-  transform: translate(calc(var(--gaze-x, 0) * var(--iris-x)), calc(var(--gaze-y, 0) * var(--iris-y)));
-}
-
-/* 眨眼：皮肤色眼睑从开口上沿往下盖，合眼快、睁眼慢；上睫毛留在底图里，合眼时就是一道弯线。 */
-.biny-mascot-lid {
-  transform: scaleY(0);
-  transform-origin: 50% 20%;
-  transition: transform 150ms cubic-bezier(0.3, 0, 0.2, 1);
-}
-
-.biny-mascot[data-blink] .biny-mascot-lid {
-  transform: scaleY(1);
-  transition-duration: 70ms;
+.biny-mascot[data-live] .biny-mascot-stage {
+  visibility: visible;
 }
 
 .biny-sidebar-settings-item {
@@ -1816,6 +1814,8 @@
   align-items: center;
   gap: 0;
   border-radius: 8px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 32px;
   transition: background var(--biny-sidebar-row-duration) var(--biny-sidebar-hover-ease), color var(--biny-sidebar-hover-duration) var(--biny-sidebar-hover-ease);
 }
 
@@ -3841,7 +3841,8 @@
   align-items: center;
   gap: 14px;
   padding-top: 10px;
-  padding-right: var(--biny-chat-toolbar-inline-padding);
+  /* 侧栏收起时左侧要让开窗口按钮，右侧留同样的宽度，标题才落在内容区正中。 */
+  padding-right: calc(var(--biny-chat-toolbar-inline-padding) + max(0px, max(var(--biny-sidebar-chrome-width), var(--biny-sidebar-animated-visual-width)) - var(--biny-sidebar-animated-flow-width)));
   padding-bottom: 0;
   padding-left: calc(var(--biny-chat-toolbar-inline-padding) + max(0px, max(var(--biny-sidebar-chrome-width), var(--biny-sidebar-animated-visual-width)) - var(--biny-sidebar-animated-flow-width)));
   background: transparent;
@@ -4478,7 +4479,7 @@
 
 .biny-chat-composer {
   position: relative;
-  width: calc(100% - 24px);
+  width: min(var(--desktop-content-max), var(--biny-chat-content-width));
   max-width: 100%;
   margin: 0 auto;
   padding: 0 0 12px;
@@ -4672,11 +4673,6 @@
   width: 100%;
   container-name: biny-runtime-recovery;
   container-type: inline-size;
-}
-
-.biny-chat-composer.has-runtime-recovery {
-  width: var(--biny-chat-content-width);
-  max-width: calc(100% - 24px);
 }
 
 .biny-runtime-recovery {

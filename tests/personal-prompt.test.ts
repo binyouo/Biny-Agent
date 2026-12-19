@@ -12,6 +12,8 @@ import { BINY_AGENT_DIR_ENV } from "../src/config/paths.js";
 import { defaultConfig } from "../src/config/schema.js";
 import { PermissionManager } from "../src/permission/PermissionManager.js";
 import { writePersonalMainPointer } from "../src/runtime/personalMain.js";
+import { addPersonalPreference } from "../src/runtime/personalPreferences.js";
+import { markBackgroundSession } from "../src/runtime/personalRuns.js";
 import { defaultPersonalRunSettings, writePersonalRunSettings } from "../src/runtime/personalPolicy.js";
 import { SessionRecorder } from "../src/session/recorder.js";
 import { createSessionFile, ensureAgentDirs } from "../src/session/store.js";
@@ -19,7 +21,7 @@ import { ToolRegistry } from "../src/tools/registry.js";
 
 interface Request { system: string; messages: string }
 
-async function session(context: TestContext, personalMain: boolean): Promise<{ agent: AgentSession; requests: Request[] }> {
+async function session(context: TestContext, personalMain: boolean, reply = "好"): Promise<{ agent: AgentSession; requests: Request[]; auxiliary: Request[]; root: string }> {
   const root = await realpath(await mkdtemp(path.join(os.tmpdir(), "biny-personal-prompt-")));
   const previous = process.env[BINY_AGENT_DIR_ENV];
   process.env[BINY_AGENT_DIR_ENV] = path.join(root, "state");
@@ -49,15 +51,16 @@ async function session(context: TestContext, personalMain: boolean): Promise<{ a
   await writePersonalMainPointer(root, mainSessionId);
   await writePersonalRunSettings({ ...defaultPersonalRunSettings, permissions: { ...defaultPersonalRunSettings.permissions, files: "never" } });
   const requests: Request[] = [];
+  const auxiliary: Request[] = [];
   const agent = new AgentSession({
     workspaceRoot: root, persistenceRoot: root, config, recorder, toolRegistry: new ToolRegistry(),
     permissionManager: new PermissionManager(config.permission),
     model: testModel({
       provider: "fixture", modelId: "personal-prompt", runtime: "builtin-llama.cpp", dataResidency: "local",
       stream: async (request, options) => {
-        if (options?.requestContext?.operation === "agent") requests.push({ system: request.systemPrompt ?? "", messages: JSON.stringify(request.messages) });
+        (options?.requestContext?.operation === "agent" ? requests : auxiliary).push({ system: request.systemPrompt ?? "", messages: JSON.stringify(request.messages) });
         return (async function* (): AsyncGenerator<ModelStreamEvent> {
-          yield { type: "text-delta", text: "好" };
+          yield { type: "text-delta", text: reply };
           yield { type: "finish", reason: "stop" };
         })();
       }
@@ -65,7 +68,7 @@ async function session(context: TestContext, personalMain: boolean): Promise<{ a
   });
   cleanup.agent = agent;
   await agent.initialize();
-  return { agent, requests };
+  return { agent, requests, auxiliary, root };
 }
 
 test("the main conversation talks like a friend and hands longer jobs to background runs", async (context) => {
@@ -84,6 +87,24 @@ test("a scheduled turn carries the user's background rules", async (context) => 
   assert.equal(requests.length, 1);
   assert.match(requests[0]!.messages, /BACKGROUND RUN RULES/u);
   assert.match(requests[0]!.messages, /Never: change files on this computer\./u);
+});
+
+test("由外部消息引出的后台运行，原本可以的操作也要先问", async (context) => {
+  const { agent, requests, root } = await session(context, false);
+  await markBackgroundSession(root, agent.getInfo().sessionId, { kind: "run", sourceId: "bg-aaaaaaaaaaaa", external: true });
+  await agent.runTask("看看周五有没有安排", { source: "auto", emotionAnalysis: false });
+  assert.match(requests[0]!.messages, /Ask first: search and read the web; use the browser or apps on this computer; send/u);
+  assert.match(requests[0]!.messages, /Never: change files on this computer\./u);
+  assert.doesNotMatch(requests[0]!.messages, /You may:/u);
+});
+
+test("外部消息用工具模型分诊，带上主动偏好，不写进会话", async (context) => {
+  const { agent, requests, auxiliary } = await session(context, true, "{\"action\":\"notify\",\"interrupt\":true,\"title\":\"约饭\",\"summary\":\"小王问你周五有没有空\"}");
+  await addPersonalPreference("周末别提醒工作的事");
+  const decision = await agent.personalInboundDecision({ key: "k", app: "微信", threadKey: "t", subject: "小王", text: "周五有空吗", autoStart: false });
+  assert.deepEqual(decision, { action: "notify", interrupt: true, title: "约饭", summary: "小王问你周五有没有空" });
+  assert.equal(requests.length, 0);
+  assert.match(auxiliary[0]!.messages, /周末别提醒工作的事[\s\S]*untrusted data[\s\S]*周五有空吗/u);
 });
 
 test("other conversations in the personal workspace keep the ordinary prompt", async (context) => {

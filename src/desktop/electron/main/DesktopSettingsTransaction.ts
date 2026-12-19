@@ -136,6 +136,8 @@ export interface DesktopSettingsTransactionAgents {
 
 export class DesktopSettingsTransaction {
   private operationTail = Promise.resolve();
+  private inFlightExclusive = 0;
+  private cleanDirFingerprint?: { dir: string; mtimeMs: number; ctimeMs: number };
 
   constructor(
     private readonly state: DesktopStateStore,
@@ -154,6 +156,18 @@ export class DesktopSettingsTransaction {
   }
 
   async assertRuntimeReady(): Promise<void> {
+    if (this.inFlightExclusive === 0 && this.cleanDirFingerprint) {
+      try {
+        const stat = await fs.stat(this.cleanDirFingerprint.dir);
+        if (this.inFlightExclusive === 0
+          && stat.mtimeMs === this.cleanDirFingerprint.mtimeMs
+          && stat.ctimeMs === this.cleanDirFingerprint.ctimeMs) {
+          return;
+        }
+      } catch {
+        this.cleanDirFingerprint = undefined;
+      }
+    }
     await this.runExclusive(async () => {
       const pendingRecovery = await this.recoverPendingJournal();
       if (pendingRecovery) {
@@ -449,11 +463,16 @@ export class DesktopSettingsTransaction {
     if (!journal) {
       try {
         await this.cleanupOrphanRecoveryPayloads();
+        const dir = path.dirname(this.state.settingsTransactionJournalPath());
+        const stat = await fs.stat(dir).catch(() => undefined);
+        this.cleanDirFingerprint = stat ? { dir, mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs } : undefined;
         return undefined;
       } catch (error) {
+        this.cleanDirFingerprint = undefined;
         return recoveryRequired("orphaned-payload", `设置事务临时版本无法安全清理：${safeMessage(error)}`);
       }
     }
+    this.cleanDirFingerprint = undefined;
     try {
       const preferences = this.state.settingsPreferences();
       const config = journal.segments.config.included
@@ -883,6 +902,7 @@ export class DesktopSettingsTransaction {
   }
 
   protected async writeJournal(journal: DesktopSettingsJournal): Promise<void> {
+    this.cleanDirFingerprint = undefined;
     const target = this.state.settingsTransactionJournalPath();
     const temporary = `${target}.tmp`;
     await fs.mkdir(path.dirname(target), { recursive: true, mode: 0o700 });
@@ -898,9 +918,10 @@ export class DesktopSettingsTransaction {
   }
 
   private runExclusive<T>(operation: () => Promise<T>): Promise<T> {
+    this.inFlightExclusive += 1;
     const run = this.operationTail.then(operation);
     this.operationTail = run.then(() => undefined, () => undefined);
-    return run;
+    return run.finally(() => { this.inFlightExclusive -= 1; });
   }
 }
 

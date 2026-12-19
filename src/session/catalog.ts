@@ -43,6 +43,8 @@ export interface SessionBackground {
   sourceId?: string;
   /** 例行任务这一次触发的 ID；「例行任务」页据此找到每次运行的会话和费用。 */
   fireId?: string;
+  /** 由外部消息引出的后台运行：五类操作都先问用户。 */
+  external?: boolean;
 }
 
 export interface SessionCatalogRecord {
@@ -295,6 +297,10 @@ export async function listSessionCatalog(workspaceRoot: string, persistSummaries
   finally { projection?.close(); }
   if (!summaries.length) return [];
   const directory = await readCatalogDirectory(workspaceRoot);
+  // 批量读取目录一次，避免为没有独立 catalog 记录的大多数会话逐个 lstat + realpath。
+  const existingCatalogFiles = directory === undefined
+    ? undefined
+    : await fs.readdir(directory).then(entries => new Set(entries)).catch(() => undefined);
   const items = new Array<SessionCatalogItem>(summaries.length);
   let nextIndex = 0;
   await Promise.all(Array.from({ length: Math.min(8, summaries.length) }, async () => {
@@ -302,9 +308,9 @@ export async function listSessionCatalog(workspaceRoot: string, persistSummaries
       const index = nextIndex++;
       const summary = summaries[index]!;
       const id = summary.fileName.replace(/\.jsonl$/u, "");
-      const record = directory === undefined
+      const record = directory === undefined || (existingCatalogFiles !== undefined && !existingCatalogFiles.has(`${id}.json`))
         ? undefined
-        : await readCatalogFile(catalogFilePath(directory, id), true).catch(() => undefined);
+        : await readCatalogFile(catalogFilePath(directory, id), true, true).catch(() => undefined);
       items[index] = toCatalogItem(summary, record);
     }
   }));
@@ -752,9 +758,9 @@ function sameFileIdentity(left: FileIdentity, right: FileIdentity): boolean {
 
 const catalogReadCache = new Map<string, { fingerprint: SessionFileFingerprint; record: SessionCatalogRecord }>();
 
-async function readCatalogFile(filePath: string, useCache = false): Promise<SessionCatalogRecord | undefined> {
+async function readCatalogFile(filePath: string, useCache = false, verifiedDirectory = false): Promise<SessionCatalogRecord | undefined> {
   try {
-    const fingerprint = sessionFileFingerprint(await assertCatalogFile(filePath));
+    const fingerprint = sessionFileFingerprint(await assertCatalogFile(filePath, verifiedDirectory));
     const cached = useCache ? catalogReadCache.get(filePath) : undefined;
     if (cached && sameSessionFingerprint(fingerprint, cached.fingerprint)) return cached.record;
     const parsed: unknown = JSON.parse(await fs.readFile(filePath, "utf8"));
@@ -762,7 +768,7 @@ async function readCatalogFile(filePath: string, useCache = false): Promise<Sess
       throw new Error(`Invalid session catalog record: ${path.basename(filePath)}`);
     }
     const { planning: _removedPlanning, ...record } = parsed as SessionCatalogRecord & { planning?: unknown };
-    if (useCache && sameSessionFingerprint(fingerprint, sessionFileFingerprint(await assertCatalogFile(filePath)))) {
+    if (useCache && sameSessionFingerprint(fingerprint, sessionFileFingerprint(await assertCatalogFile(filePath, verifiedDirectory)))) {
       catalogReadCache.delete(filePath);
       catalogReadCache.set(filePath, { fingerprint, record });
       if (catalogReadCache.size > 4096) catalogReadCache.delete(catalogReadCache.keys().next().value!);
@@ -774,12 +780,12 @@ async function readCatalogFile(filePath: string, useCache = false): Promise<Sess
   }
 }
 
-async function assertCatalogFile(filePath: string): Promise<Stats> {
+async function assertCatalogFile(filePath: string, verifiedDirectory = false): Promise<Stats> {
   const stat = await fs.lstat(filePath);
   if (stat.isSymbolicLink() || !stat.isFile() || stat.nlink !== 1) {
     throw new Error(`Session catalog record must be a single-link regular file: ${path.basename(filePath)}`);
   }
-  if (await fs.realpath(path.dirname(filePath)) !== path.dirname(filePath)) {
+  if (!verifiedDirectory && await fs.realpath(path.dirname(filePath)) !== path.dirname(filePath)) {
     throw new Error("Session catalog directory changed during access.");
   }
   return stat;
@@ -840,7 +846,8 @@ function isSessionBackground(value: unknown): value is SessionBackground {
   return isRecord(value) && (value.kind === "check-in" || value.kind === "routine" || value.kind === "run" || value.kind === "triage")
     && (value.sourceId === undefined || (typeof value.sourceId === "string" && value.sourceId.length <= 200))
     && (value.fireId === undefined || (typeof value.fireId === "string" && value.fireId.length <= 200))
-    && Object.keys(value).every(key => key === "kind" || key === "sourceId" || key === "fireId");
+    && (value.external === undefined || typeof value.external === "boolean")
+    && Object.keys(value).every(key => key === "kind" || key === "sourceId" || key === "fireId" || key === "external");
 }
 
 function assertBranchPoint(value: SessionBranchPoint): void {

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
+import { BINY_AGENT_DIR_ENV } from "../src/config/paths.js";
 import { freshRecipeSuggestions, openRecipeSuggestions, RecipeStateStore } from "../src/session/recipes.js";
 import type { SessionEvent } from "../src/session/recorder.js";
 
@@ -26,16 +27,22 @@ async function main(): Promise<void> {
   assert.ok(suggestions[0]?.slots.every((slot) => slot.filled));
 
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-recipes-"));
+  const previous = process.env[BINY_AGENT_DIR_ENV];
+  process.env[BINY_AGENT_DIR_ENV] = path.join(root, "global");
   try {
-    const store = new RecipeStateStore(root);
+    const project = path.join(root, "project");
+    await mkdir(project);
+    const store = new RecipeStateStore(project);
     await store.set(sessionId, "repeatable-doc-task", "dismissed");
     await store.set(sessionId, "mcp-pipeline", "extracted");
     const states = await store.read(sessionId);
     assert.deepEqual(states, { "repeatable-doc-task": "dismissed", "mcp-pipeline": "extracted" });
+    assert.deepEqual(await readdir(project), [], "nothing is written into the user's project folder");
     assert.deepEqual(openRecipeSuggestions(events, sessionId, states).map((recipe) => recipe.id), ["thread-to-workflow"]);
     await store.clear(sessionId);
     assert.deepEqual(await store.read(sessionId), {});
   } finally {
+    if (previous === undefined) delete process.env[BINY_AGENT_DIR_ENV]; else process.env[BINY_AGENT_DIR_ENV] = previous;
     await rm(root, { recursive: true, force: true });
   }
 }

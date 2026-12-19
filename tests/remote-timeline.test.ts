@@ -4,7 +4,7 @@ import { remoteRequestSchema } from "../src/remote/api.js";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
-import { compactTimelineValue, createRemoteSessionTimeline, fitTimelineTurns } from "../src/remote/timeline.js";
+import { compactTimelineValue, createRemoteSessionTimeline, findInTimeline, fitTimelineTurns } from "../src/remote/timeline.js";
 import { writePersonalMainPointer } from "../src/runtime/personalMain.js";
 import { SessionRecorder } from "../src/session/recorder.js";
 import { ensureAgentDirs } from "../src/session/store.js";
@@ -162,4 +162,23 @@ test("personal timeline cursor survives multiple reads across disk pages", async
     cursor = page.turns[0]?.id;
   }
   assert.deepEqual(messages, Array.from({ length: 123 }, (_, index) => `question ${index}`));
+});
+
+test("find looks through what the conversation shows, newest first, and never confirms a hidden secret", () => {
+  const secret = `sk-ant-${"a1B2c3D4".repeat(6)}`;
+  const turns: TimelineTurn[] = [
+    { ...turn("t1", "Deploy finished", "u1"), user: "please DEPLOY it" },
+    { ...turn("t2", "ignored when steps exist", "u2"), user: "next", steps: [
+      { kind: "assistant", id: "s1", content: `${"x".repeat(60)} the deploy log` },
+      { kind: "user", id: "s2", messageId: "m2", content: "stop the deploy", delivery: "steer" }
+    ] },
+    { ...turn("t3", `key ${secret}`, "u3"), automated: true, user: "internal deploy prompt" }
+  ];
+  const found = findInTimeline(turns, "deploy");
+  assert.deepEqual(found.hits.map(({ turn: id, step, role }) => [id, step, role]),
+    [["u2", "s2", "user"], ["u2", "s1", "assistant"], ["u1", undefined, "assistant"], ["u1", undefined, "user"]]);
+  assert.equal(found.total, 4);
+  assert.match(found.hits[1]!.excerpt, /^…x+ the deploy log$/u, "long text is cut around the match");
+  assert.deepEqual(findInTimeline(turns, secret.slice(4, 30)), { hits: [], total: 0 });
+  assert.equal(findInTimeline(Array.from({ length: 250 }, (_, index) => turn(`h${index}`, "same")), "same").hits.length, 200);
 });

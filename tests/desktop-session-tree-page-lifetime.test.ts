@@ -73,7 +73,7 @@ async function appModule() {
     }
   }
   const actual = new Set(["react", "./app/desktopState.js", "./app/desktopApi.js", "./app/sessionTreePageLifetime.js", "./app/useSessionRootPages.js", "./app/useDesktopEventBridge.js", "../../../runtime/agentEvents.js",
-    "./components/chat/messageReactionsContext.js", "./components/composer/composerDraft.js", "./chatModel.js", "./skillActivity.js", "./threadBrief/context.js"]);
+    "./components/chat/messageReactionsContext.js", "./components/personal/projectTaskCardsContext.js", "./components/composer/composerDraft.js", "./chatModel.js", "./skillActivity.js", "./threadBrief/context.js"]);
   const implementations: Record<string, string> = {
     ChatResponseContext: "createContext(undefined)", RenderingPreviewContext: "createContext(undefined)", SubagentNavigationContext: "createContext(undefined)",
     AppearanceProvider: "({children}) => children",
@@ -140,6 +140,7 @@ async function fixture(context: TestContext, realSidebar = false, deferBootstrap
     for (const listener of subscribers) listener(envelope);
   };
   Object.assign(dom.window, { requestAnimationFrame: (callback: FrameRequestCallback) => setTimeout(() => callback(0), 16), cancelAnimationFrame: clearTimeout, __realSidebar: realSidebar, biny: {
+    personalPresence: async () => ({ vital: "awake", act: "idle", mood: "calm" }), onPersonalPresence: () => () => {},
     bootstrap: async () => deferBootstrap ? await initialBootstrap.promise : bootstrap(),
     refreshProject() { const value = deferred<DesktopWorkspaceSnapshot>(); snapshots.push(value); return value.promise; },
     listSessionTreePage(projectId: string, options: DesktopSessionTreePageOptions & { parentSessionId: string }) {

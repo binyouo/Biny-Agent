@@ -19,7 +19,7 @@ async function check(name, entryPoints, violation) {
   await build({
     absWorkingDir: root, entryPoints, bundle: true, write: false,
     outdir: ".project-boundary-check", platform: "node", format: "esm", packages: "external",
-    loader: { ".css": "empty", ".svg": "empty", ".png": "empty", ".jpg": "empty", ".woff2": "empty" },
+    loader: { ".css": "empty", ".svg": "empty", ".png": "empty", ".jpg": "empty", ".webp": "empty", ".woff2": "empty" },
     logLevel: "silent",
     plugins: [{
       name: "project-boundaries",

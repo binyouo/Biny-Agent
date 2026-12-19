@@ -1,0 +1,26 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<style>/* xterm.css */
+html,body{margin:0;background:#101014;overflow:hidden}#terminal{position:absolute;inset:8px}
+</style>
+<div id="terminal"></div>
+<script>/* xterm.js */</script>
+<script>/* addon-fit.js */</script>
+<script>
+const term = new Terminal({fontFamily:"Menlo,monospace",fontSize:13,scrollback:4000,theme:{background:"#101014",foreground:"#e3e3eb"}})
+const fit = new FitAddon.FitAddon()
+const send = value => window.webkit.messageHandlers.terminal.postMessage(value)
+term.loadAddon(fit)
+term.open(document.querySelector("#terminal"))
+term.onResize(({cols,rows})=>send({cols,rows}))
+new ResizeObserver(()=>fit.fit()).observe(document.querySelector("#terminal"))
+let restoring=false
+term.onData(data=>{if(!restoring)send({data})})
+window.receive=(reset,b64)=>{
+ if(reset){term.reset();restoring=true}
+ term.write(Uint8Array.from(atob(b64),c=>c.charCodeAt(0)),()=>{if(reset)restoring=false})
+}
+send({ready:true})
+</script>

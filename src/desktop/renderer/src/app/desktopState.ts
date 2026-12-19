@@ -17,8 +17,56 @@ export function applyUpdatesToWorkspace(
   updates: DesktopAgentEventEnvelope[]
 ): DesktopWorkspaceSnapshot {
   const projectUpdates = updates.filter((update) => update.projectId === workspace.project.id);
+  if (!projectUpdates.length) return workspace;
   const sessions = applyUpdatesToProjectSessions(workspace.project.id, workspace.sessions, projectUpdates);
-  const runtime = projectUpdates.filter((update) => update.primary !== false).at(-1)?.snapshot ?? workspace.runtime;
+  const sameRunState = (
+    left: DesktopWorkspaceSnapshot["runtime"] | undefined,
+    right: DesktopWorkspaceSnapshot["runtime"] | undefined
+  ): boolean => {
+    if (left === right) return true;
+    if (!left || !right) return false;
+    if (left.permissionMode !== right.permissionMode) return false;
+    if (left.state.kind !== right.state.kind) return false;
+    if (left.state.kind === "runs" && right.state.kind === "runs") {
+      if (left.state.activeRun?.runId !== right.state.activeRun?.runId
+        || left.state.activeRun?.sessionId !== right.state.activeRun?.sessionId
+        || left.state.activeRun?.status !== right.state.activeRun?.status
+        || left.state.pendingPermission?.requestId !== right.state.pendingPermission?.requestId
+        || left.state.pendingPermission?.sessionId !== right.state.pendingPermission?.sessionId) return false;
+    } else if (left.state.kind === "maintenance" && right.state.kind === "maintenance") {
+      if (left.state.operation !== right.state.operation) return false;
+    }
+    if (left.info.sessionId !== right.info.sessionId
+      || left.info.provider !== right.info.provider
+      || left.info.modelAlias !== right.info.modelAlias
+      || left.info.modelLabel !== right.info.modelLabel
+      || left.info.thinking !== right.info.thinking
+      || left.info.reasoningLabel !== right.info.reasoningLabel) return false;
+    if ((left.queuedMessages?.length ?? 0) !== (right.queuedMessages?.length ?? 0)) return false;
+    if (left.queuedMessages && right.queuedMessages) {
+      for (let i = 0; i < left.queuedMessages.length; i++) {
+        if (left.queuedMessages[i]?.messageId !== right.queuedMessages[i]?.messageId
+          || left.queuedMessages[i]?.content !== right.queuedMessages[i]?.content) return false;
+      }
+    }
+    if (left.resourceReadiness?.revision !== right.resourceReadiness?.revision
+      || left.resourceReadiness?.state !== right.resourceReadiness?.state) return false;
+    if (left.sessionGoal?.objective !== right.sessionGoal?.objective
+      || left.sessionGoal?.status !== right.sessionGoal?.status) return false;
+    if ((left.backgroundProcesses?.length ?? 0) !== (right.backgroundProcesses?.length ?? 0)) return false;
+    if (left.backgroundProcesses && right.backgroundProcesses) {
+      for (let i = 0; i < left.backgroundProcesses.length; i++) {
+        if (left.backgroundProcesses[i]?.processId !== right.backgroundProcesses[i]?.processId
+          || left.backgroundProcesses[i]?.state !== right.backgroundProcesses[i]?.state) return false;
+      }
+    }
+    return true;
+  };
+  const isPureStreamDelta = (event: AgentHostEvent | undefined): boolean =>
+    event !== undefined && (event.type === "assistant.delta" || event.type === "reasoning.delta"
+      || event.type === "tool.input" || event.type === "tool.progress");
+
+  let runtime = workspace.runtime;
   let sessionRuntimes = workspace.sessionRuntimes;
   let copiedSessionRuntimes = false;
   const writableSessionRuntimes = (): NonNullable<DesktopWorkspaceSnapshot["sessionRuntimes"]> => {
@@ -32,6 +80,10 @@ export function applyUpdatesToWorkspace(
   for (const update of projectUpdates) {
     const snapshot = update.snapshot;
     if (!snapshot) continue;
+    const pureDelta = isPureStreamDelta(update.event);
+    if (update.primary !== false) {
+      if (!pureDelta || !sameRunState(runtime, snapshot)) runtime = snapshot;
+    }
     if (
       update.primary !== false
       && snapshot.state.kind === "idle"
@@ -42,10 +94,20 @@ export function applyUpdatesToWorkspace(
       delete writableSessionRuntimes()[previousPrimarySnapshot.info.sessionId];
     }
     const sessionId = update.sessionId ?? snapshot.info.sessionId;
-    if (sessionId) Object.defineProperty(writableSessionRuntimes(), sessionId, {
-      value: snapshot, enumerable: true, writable: true, configurable: true
-    });
-    if (update.primary !== false) previousPrimarySnapshot = snapshot;
+    if (sessionId) {
+      const existing = sessionRuntimes && Object.hasOwn(sessionRuntimes, sessionId) ? sessionRuntimes[sessionId] : undefined;
+      if (!pureDelta || !sameRunState(existing, snapshot)) {
+        Object.defineProperty(writableSessionRuntimes(), sessionId, {
+          value: snapshot, enumerable: true, writable: true, configurable: true
+        });
+      }
+    }
+    if (update.primary !== false && (!pureDelta || !sameRunState(previousPrimarySnapshot, snapshot))) {
+      previousPrimarySnapshot = snapshot;
+    }
+  }
+  if (sessions === workspace.sessions && runtime === workspace.runtime && !copiedSessionRuntimes) {
+    return workspace;
   }
   return {
     ...workspace,

@@ -108,7 +108,7 @@ function findSessionPathsByNameSync(directory: string, fileName: string): string
   }
   const matches = entries.filter((entry) => entry.name === fileName).map((entry) => path.join(directory, entry.name));
   for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
+    if (!entry.isDirectory() || entry.name.startsWith(".")) continue;
     matches.push(...findSessionPathsByNameSync(path.join(directory, entry.name), fileName));
   }
   return matches;
@@ -286,36 +286,23 @@ async function resolveSessionFileAt(location: SessionStorageLocation, session: s
 }
 
 async function latestSessionFile(location: SessionStorageLocation): Promise<string> {
-  const sessions = (await listSessionFileEntries(location))
-    .filter(session => !isHeartbeatSessionId(sessionIdFromFile(session.fileName)));
+  const sessions = (await listSessionFileEntries(location, true))
+    .filter(session => !isHeartbeatSessionId(sessionIdFromFile(session.fileName)) && session.stat.size > 0);
   if (!sessions.length) throw new Error("No sessions found for the current project.");
-  const stats: Array<{ fileName: string; filePath: string; mtimeMs: number } | undefined> = new Array(sessions.length);
-  let nextIndex = 0;
-  const workers = Array.from({ length: Math.min(sessionMetadataConcurrency, sessions.length) }, async () => {
-    while (nextIndex < sessions.length) {
-      const index = nextIndex;
-      nextIndex += 1;
-      const session = sessions[index];
-      if (!session) continue;
-      const filePath = session.filePath;
+  sessions.sort((a, b) => b.stat.mtimeMs - a.stat.mtimeMs || b.fileName.localeCompare(a.fileName));
+  for (const session of sessions) {
+    try {
+      const handle = await openSessionHandle(location, session.filePath);
+      let stat: Stats;
       try {
-        const handle = await openSessionHandle(location, filePath);
-        let stat: Stats;
-        try {
-          stat = await assertSessionBinding(location, filePath, handle);
-        } finally {
-          await handle.close();
-        }
-        stats[index] = stat.size > 0 ? { fileName: session.fileName, filePath, mtimeMs: stat.mtimeMs } : undefined;
-      } catch {}
-    }
-  });
-  await Promise.all(workers);
-  const nonEmpty = stats.filter((entry): entry is NonNullable<typeof entry> => entry !== undefined);
-  nonEmpty.sort((a, b) => a.mtimeMs - b.mtimeMs || a.fileName.localeCompare(b.fileName));
-  const latest = nonEmpty.at(-1);
-  if (!latest) throw new Error("No sessions found for the current project.");
-  return latest.filePath;
+        stat = await assertSessionBinding(location, session.filePath, handle);
+      } finally {
+        await handle.close();
+      }
+      if (stat.size > 0) return session.filePath;
+    } catch {}
+  }
+  throw new Error("No sessions found for the current project.");
 }
 
 function isLatestAlias(session: string): boolean {
@@ -457,7 +444,7 @@ function ensureSessionDirectorySync(sessionsPath: string, directory: string): vo
   }
 }
 
-async function listSessionFileEntries(location: SessionStorageLocation, validateFlatDirectoryOnce = false): Promise<SessionFileEntry[]> {
+async function listSessionFileEntries(location: SessionStorageLocation, validateFlatDirectoryOnce = true): Promise<SessionFileEntry[]> {
   await assertSessionStorage(location);
   const entries = await fs.readdir(location.sessions.path, { withFileTypes: true });
   const filesByEntry: SessionFileEntry[][] = Array.from({ length: entries.length }, () => []);
@@ -511,9 +498,9 @@ async function listJsonlFiles(directory: string, signal?: AbortSignal): Promise<
         throw error;
       }
       signal?.throwIfAborted();
-      // Dirent 的名字是单个路径分量；只接受真实目录和普通文件，跳过符号链接。
+      // Dirent 的名字是单个路径分量；只接受真实目录和普通文件，跳过符号链接及内部点目录（.catalog/.locks）。
       for (const entry of entries) {
-        if (entry.isDirectory()) children.push(parent + path.sep + entry.name);
+        if (entry.isDirectory() && !entry.name.startsWith(".")) children.push(parent + path.sep + entry.name);
         else if (entry.isFile() && entry.name.endsWith(".jsonl")) files.push(parent + path.sep + entry.name);
       }
     });

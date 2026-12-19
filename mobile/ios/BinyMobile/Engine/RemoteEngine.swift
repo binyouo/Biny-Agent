@@ -6,8 +6,9 @@ enum EngineEvent {
     /// attachmentThumbnails：电脑能为历史附件图片生成缩略图；旧版电脑收到未知请求会断开通道，不支持时不能请求。
     /// screenRtc：电脑能用 WebRTC 发送实时画面与声音。direct：这条连接直连电脑，没有经过中继。
     /// 引擎从中继换到直连时会再发一次 connected，与重连一样需要重新打开会话。
-    /// personalPages：电脑提供个人助手的「今日」「例行任务」；旧版电脑收到这些请求会断开通道。
-    case connected(hostName: String?, relayHost: String, link: String, attachmentThumbnails: Bool, screenRtc: Bool, personalPages: Bool, direct: Bool)
+    /// personalPages：电脑提供个人助手的「今日」「例行任务」；personalPresence：电脑提供头像状态。旧版电脑收到这些请求会断开通道。
+    /// features：电脑声明的其它能力，见 HostFeature。
+    case connected(hostName: String?, relayHost: String, link: String, features: Set<String>, attachmentThumbnails: Bool, screenRtc: Bool, personalPages: Bool, personalPresence: Bool, direct: Bool)
     /// 电脑报来的局域网直连地址；按电脑保存，下次连接时交回引擎。nil 表示电脑没有开放直连。
     case lan(JSONValue?)
     case closed(reason: String?)
@@ -19,6 +20,7 @@ enum EngineEvent {
     case screen(JSONValue)
     /// 主机推送的整份运行中列表。
     case personalChanged
+    case personalPresence(PersonalPresence)
     case personalNotice(projectId: String, sessionId: String, runId: String)
     case running([RunningTask])
 }
@@ -102,8 +104,9 @@ final class RemoteEngine: NSObject {
                                                           outcomeUnknown: value["unknown"]?.bool == true, pairingReplaced: value["replaced"]?.bool == true)) }
         case "connected":
             onEvent?(.connected(hostName: value["hostName"]?.string, relayHost: value["relayHost"]?.string ?? "", link: value["link"]?.string ?? "",
+                                features: Set((try? value["features"]?.decode([String].self)) ?? []),
                                 attachmentThumbnails: value["attachmentThumbnails"]?.bool == true, screenRtc: value["screenRtc"]?.bool == true,
-                                personalPages: value["personalPages"]?.bool == true, direct: value["route"]?.string == "direct"))
+                                personalPages: value["personalPages"]?.bool == true, personalPresence: value["personalPresence"]?.bool == true, direct: value["route"]?.string == "direct"))
         case "lan":
             let candidates = value["candidates"]
             onEvent?(.lan(candidates == .null ? nil : candidates))
@@ -118,6 +121,8 @@ final class RemoteEngine: NSObject {
                 onEvent?(.personalNotice(projectId: project, sessionId: session, runId: run))
             }
         case "personal.changed": onEvent?(.personalChanged)
+        case "personal.presence":
+            if let presence = try? value["presence"]?.decode(PersonalPresence.self) { onEvent?(.personalPresence(presence)) }
         case "reactions":
             if let sessionId = value["sessionId"]?.string, let messageId = value["messageId"]?.string,
                let reactions = try? value["reactions"]?.decode([MessageReaction].self) {

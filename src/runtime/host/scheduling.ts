@@ -15,6 +15,9 @@ import { enqueuePersonalNotice, PersonalNoticeDeliverer } from "../personalNotic
 import { personalCheckInAutomationId, personalCheckInContext, personalRoutineContext } from "../personalCheckIn.js";
 import { PersonalDiary } from "../personalDiary.js";
 import { PersonalFollowUps } from "../personalFollowUp.js";
+import { PersonalInbound } from "../personalInbound.js";
+import { PersonalProjects, type PersonalProjectsOptions } from "../personalProjects.js";
+import { ProjectTaskService, type ProjectTaskServiceOptions } from "../projectTaskService.js";
 import { markBackgroundSession, personalApprovalTimeoutMs, PersonalRunService, recordPersonalRoutineRun } from "../personalRuns.js";
 import { redactSecrets } from "../../utils/secrets.js";
 import type { InteractiveRuntimeHandle } from "../InteractiveAgentRuntime.js";
@@ -28,6 +31,12 @@ export interface RuntimeHostBusinessComposition {
   runAutomation(automationId: string): Promise<unknown>;
   /** 个人助手主对话派出的后台运行。 */
   readonly personalRuns: PersonalRunService;
+  /** 从外面转来的消息，分诊后贴进主对话或派去处理。 */
+  readonly personalInbound: PersonalInbound;
+  /** 主对话在这个项目里做的任务。 */
+  readonly projectTasks: ProjectTaskService;
+  /** 主对话在这个 Host 时的跨项目调度。 */
+  readonly personalProjects: PersonalProjects;
   recoverGraphs(): void;
   scheduleGraphs(): void;
   scheduleGoals(): void;
@@ -46,7 +55,9 @@ export interface RuntimeHostBusinessCompositionOptions {
   onGraphChange?(): void;
   admitGoal<T>(sessionId: string, execute: () => Promise<T>): Promise<T>;
   /** 当前驻留的会话；后台任务结论只唤醒仍在 Host 中的父会话。 */
-  listResidentSessions(): ReadonlyArray<{ runtime: InteractiveRuntimeHandle; commands: CommandRuntime }>;
+  listResidentSessions(): ReadonlyArray<{ sessionId: string; runtime: InteractiveRuntimeHandle; commands: CommandRuntime }>;
+  /** 跨项目调度要用的 Host 身份和到其它项目 Host 的连接。 */
+  projects: Pick<ProjectTaskServiceOptions, "hostEpoch" | "sharedRoot"> & Pick<PersonalProjectsOptions, "connect" | "hostAlive" | "authorize" | "localStates">;
 }
 
 export function createRuntimeHostBusinessComposition(
@@ -84,6 +95,32 @@ export function createRuntimeHostBusinessComposition(
     canStart: () => !stopped && (options.canStartAutomationRun?.() ?? true),
     onNotice: () => notices.requestTick(),
     onActivity: options.onActivity
+  });
+  const personalInbound = new PersonalInbound({
+    persistenceRoot: () => options.getCommands().persistenceRoot,
+    judge: async (sessionId, message) => await (await options.resolveSessionCommands(sessionId)).agent.personalInboundDecision(message),
+    runs: personalRuns,
+    onNotice: () => notices.requestTick()
+  });
+  const projectTasks = new ProjectTaskService({
+    persistenceRoot: () => options.getCommands().persistenceRoot,
+    sharedRoot: options.projects.sharedRoot,
+    hostEpoch: options.projects.hostEpoch,
+    session: async (sessionId) => ({ runtime: await options.resolveSessionRuntime(sessionId), commands: await options.resolveSessionCommands(sessionId) }),
+    residentSessions: options.listResidentSessions,
+    admit: options.admitGoal,
+    canStart: () => !stopped && (options.canStartAutomationRun?.() ?? true),
+    onNotice: () => notices.requestTick(),
+    onActivity: options.onActivity
+  });
+  const personalProjects = new PersonalProjects({
+    persistenceRoot: () => options.getCommands().persistenceRoot,
+    local: projectTasks,
+    localStates: options.projects.localStates,
+    connect: options.projects.connect,
+    hostAlive: options.projects.hostAlive,
+    authorize: options.projects.authorize,
+    onNotice: () => notices.requestTick()
   });
   const automationScheduler = new AutomationScheduler({
     onActivity: options.onActivity,
@@ -159,8 +196,12 @@ export function createRuntimeHostBusinessComposition(
 
   return {
     hasActiveWork: () => Boolean(automationScheduler.hasActiveWork()) || Boolean(graphSupervisor.hasActiveWork()) || Boolean(goalRunner.hasActiveWork())
-      || taskReports.hasActiveWork() || notices.hasActiveWork() || personalRuns.hasActiveWork() || followUps.hasActiveWork() || diary.hasActiveWork(),
+      || taskReports.hasActiveWork() || notices.hasActiveWork() || personalRuns.hasActiveWork() || personalInbound.hasActiveWork()
+      || projectTasks.hasActiveWork() || personalProjects.hasActiveWork() || followUps.hasActiveWork() || diary.hasActiveWork(),
     personalRuns,
+    personalInbound,
+    projectTasks,
+    personalProjects,
     start(): void {
       if (stopped) return;
       automationScheduler.start();
@@ -169,6 +210,8 @@ export function createRuntimeHostBusinessComposition(
       taskReports.start();
       notices.start();
       personalRuns.start();
+      projectTasks.start();
+      personalProjects.start();
       diary.start();
     },
     stop(): void {
@@ -180,6 +223,8 @@ export function createRuntimeHostBusinessComposition(
       taskReports.stop();
       notices.stop();
       personalRuns.stop();
+      projectTasks.stop();
+      personalProjects.stop();
       diary.stop();
       unsubscribeGraphs();
     },

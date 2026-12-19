@@ -14,6 +14,8 @@ async function harness() {
   const React = await import("react");
   Object.assign(dom.window, { matchMedia: () => ({ matches: true, addEventListener() {}, removeEventListener() {} }),
     biny: { updateSettingsDraftState: async () => {}, personalSettings: async () => ({ checkIn: false, reportResults: true, permissions: { web: "allow", browser: "allow", files: "allow", send: "ask", spend: "ask" } }), previewAppearance: async () => {}, activitySettings: async () => { throw new Error("offline"); },
+      personalMacNotifications: async () => ({ enabled: false, autoStart: false, mutedApps: [], state: "off", apps: [] }),
+      personalPresence: async () => ({ vital: "awake", act: "idle", mood: "calm" }), onPersonalPresence: () => () => {},
       personalPastMains: async () => [], personalPreferences: async () => [],
       quickChatSettings: async () => ({ autoHideOnBlur: true, injectScreenContext: false, clickThrough: false }),
       applicationImports: async () => ({ sources: [], history: [], sync: { enabled: false, hasSelection: false } }),

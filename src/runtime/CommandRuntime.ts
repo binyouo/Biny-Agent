@@ -155,6 +155,8 @@ export interface CommandRuntime {
   cancelTaskRun(taskRunId: string, reason?: string): TaskRunWithAttempts;
   startPlanDraft(graphId: string, revision: number, signal?: AbortSignal): Promise<unknown>;
   sessionCommand(command: string, input: unknown, scope?: string, revision?: number, signal?: AbortSignal, onEvent?: (event: AgentSessionEvent) => void): Promise<unknown>;
+  /** 核对前台命令带来的凭证，返回发出它的那一轮的 runId；过期或属于别的回合时抛错。 */
+  foregroundRunId(scope: string): string;
   executeTaskCheck(input: {
     command: string;
     checkId: string;
@@ -285,16 +287,13 @@ async function initializeCommandRuntime(
   await ensureAttachmentRoot(persistenceRoot);
   const runtimeAuthority = await RuntimeEventAuthority.open(persistenceRoot);
   cleanup.authority = () => runtimeAuthority.close();
-  const taskRuns = await DurableTaskRunStore.open(persistenceRoot, runtimeAuthority);
-  cleanup.taskRuns = () => taskRuns.close();
-  const automationStore = await AutomationStore.open(persistenceRoot, runtimeAuthority);
-  cleanup.automation = () => automationStore.close();
-  const graphs = await GoalGraphStore.open(persistenceRoot, runtimeAuthority);
-  cleanup.graphs = () => graphs.close();
-  const sessionGoals = await SessionGoalStore.open(persistenceRoot, runtimeAuthority);
-  cleanup.sessionGoals = () => sessionGoals.close();
-  const capabilities = await CapabilityStore.open(persistenceRoot, runtimeAuthority);
-  cleanup.capabilities = () => capabilities.close();
+  const [taskRuns, automationStore, graphs, sessionGoals, capabilities] = await Promise.all([
+    DurableTaskRunStore.open(persistenceRoot, runtimeAuthority).then((store) => { cleanup.taskRuns = () => store.close(); return store; }),
+    AutomationStore.open(persistenceRoot, runtimeAuthority).then((store) => { cleanup.automation = () => store.close(); return store; }),
+    GoalGraphStore.open(persistenceRoot, runtimeAuthority).then((store) => { cleanup.graphs = () => store.close(); return store; }),
+    SessionGoalStore.open(persistenceRoot, runtimeAuthority).then((store) => { cleanup.sessionGoals = () => store.close(); return store; }),
+    CapabilityStore.open(persistenceRoot, runtimeAuthority).then((store) => { cleanup.capabilities = () => store.close(); return store; })
+  ]);
   const recorder = new SessionRecorder(persistenceRoot, options.sessionId, undefined, runtimeAuthority.asSink());
   cleanup.recorder = () => recorder.close();
   const taskCommunication = new TaskCommunication(taskRuns, recorder.sessionId);
@@ -1544,6 +1543,14 @@ async function initializeCommandRuntime(
     },
     runTaskWithVerification,
     cancelTaskRun,
+    foregroundRunId(scope) {
+      const runId = agent.getSessionRecorder().runtimeContextSnapshot()?.runId;
+      const lease = commandScopes.get(scope);
+      if (runId === undefined || !lease || lease.context.sessionId !== agent.getSessionRecorder().sessionId || lease.context.runId !== runId) {
+        throw new Error("Session command context expired or belongs to another run.");
+      }
+      return runId;
+    },
     async sessionCommand(command, input, scope, revision, signal, onEvent) {
       const directToolCall = command === "ToolCall";
       const currentRecorder = agent.getSessionRecorder();

@@ -11,7 +11,7 @@ test("the iOS protocol engine connects, relays requests and pushes, and reports 
   let emit: (value: unknown) => void = () => undefined;
   const relay = await relayWithHost(t, hostCode, async (request, notify) => {
     emit = notify;
-    if (request.method === "identify") return { host: { name: "Studio Mac" }, attachmentThumbnails: true };
+    if (request.method === "identify") return { host: { name: "Studio Mac" }, features: ["steer"], attachmentThumbnails: true };
     if (request.method === "projects") return { items: [{ id: "p1", name: "Demo", path: "/work/demo" }] };
     throw new Error("Unknown project.");
   });
@@ -29,8 +29,8 @@ test("the iOS protocol engine connects, relays requests and pushes, and reports 
   engine.handle({ id: "c1", type: "connect", link, device });
   await until(() => reply("c1") !== undefined, "connect reply");
   assert.deepEqual(reply("c1"), { type: "reply", id: "c1", ok: true });
-  assert.deepEqual(events.find(event => event.type === "connected"), { type: "connected", hostName: "Studio Mac", relayHost: new URL(relay.relayUrl).host, link: remotePairingUrl(relay.relayUrl, hostCode), attachmentThumbnails: true },
-    "the canonical link and the host's thumbnail support are handed to the app");
+  assert.deepEqual(events.find(event => event.type === "connected"), { type: "connected", hostName: "Studio Mac", relayHost: new URL(relay.relayUrl).host, link: remotePairingUrl(relay.relayUrl, hostCode), features: ["steer"], attachmentThumbnails: true },
+    "the canonical link and what the host supports are handed to the app");
 
   engine.handle({ id: "r1", type: "request", request: { method: "projects" } });
   engine.handle({ id: "r2", type: "request", request: { method: "sessions", projectId: "missing" } });
@@ -38,6 +38,10 @@ test("the iOS protocol engine connects, relays requests and pushes, and reports 
   assert.deepEqual(reply("r1"), { type: "reply", id: "r1", ok: true, result: { items: [{ id: "p1", name: "Demo", path: "/work/demo" }] } });
   assert.deepEqual(reply("r2"), { type: "reply", id: "r2", ok: false, error: "Unknown project." });
 
+  const presence = { vital: "awake", act: "work", mood: "content" };
+  emit({ t: "personal.presence", presence });
+  await until(() => events.some(event => event.type === "personal.presence"), "presence push");
+  assert.deepEqual(events.find(event => event.type === "personal.presence"), { type: "personal.presence", presence });
   emit({ t: "personal.changed" });
   const notice = { projectId: "p1", sessionId: "main", runId: "notice-1" };
   emit({ t: "personal.notice", ...notice });
@@ -82,7 +86,7 @@ test("a connect replaced by a newer one is always answered and marked, and probe
     onTurn: () => () => undefined,
     onReactions: () => () => undefined,
     onScreen: () => () => undefined,
-    onPersonalChanged: () => () => undefined, onRunning: () => () => undefined
+    onPersonalChanged: () => () => undefined, onPersonalPresence: () => () => undefined, onRunning: () => () => undefined
   });
 
   engine.handle({ id: "p0", type: "probe" });
@@ -127,7 +131,7 @@ test("requests can carry their own id and a request left without a reply is repo
     onTurn: () => () => undefined,
     onReactions: () => () => undefined,
     onScreen: () => () => undefined,
-    onPersonalChanged: () => () => undefined, onRunning: () => () => undefined
+    onPersonalChanged: () => () => undefined, onPersonalPresence: () => () => undefined, onRunning: () => () => undefined
   };
   const engine = createRemoteEngine(event => events.push(JSON.parse(JSON.stringify(event)) as EngineEvent), async () => connection);
   const reply = (id: string) => events.find(event => event.type === "reply" && event.id === id);
@@ -162,7 +166,7 @@ test("over the relay the engine fetches the computer's LAN addresses and moves t
   const fake = (route: "relay" | "direct", extra: Partial<RemoteHostConnection> = {}): RemoteHostConnection => ({
     closed: new Promise(() => undefined), close: () => { if (route === "relay") relayClosed++; }, probe: async () => true, route, idle: () => route === "direct" || relayIdle,
     request: async <T>(input: { method: string }) => (input.method === "lan" ? { port: 23019, hosts: ["studio.local", "192.168.1.20"] } : {}) as T,
-    onUpdate: () => () => undefined, onTurn: () => () => undefined, onReactions: () => () => undefined, onScreen: () => () => undefined, onPersonalChanged: () => () => undefined, onRunning: () => () => undefined, lan: true, ...extra
+    onUpdate: () => () => undefined, onTurn: () => () => undefined, onReactions: () => () => undefined, onScreen: () => () => undefined, onPersonalChanged: () => () => undefined, onPersonalPresence: () => () => undefined, onRunning: () => () => undefined, lan: true, ...extra
   });
   const engine = createRemoteEngine(event => events.push(JSON.parse(JSON.stringify(event)) as EngineEvent), async (_pairing, options) => {
     dials.push(options?.direct?.host);
@@ -192,7 +196,7 @@ test("direct dialing waits for a network that may share the computer's LAN and s
   const lan = { port: 23019, hosts: ["192.168.1.20"] };
   const relay: RemoteHostConnection = {
     closed: new Promise(() => undefined), close: () => undefined, probe: async () => true, route: "relay", idle: () => true, request: async <T>() => ({}) as T,
-    onUpdate: () => () => undefined, onTurn: () => () => undefined, onReactions: () => () => undefined, onScreen: () => () => undefined, onPersonalChanged: () => () => undefined, onRunning: () => () => undefined
+    onUpdate: () => () => undefined, onTurn: () => () => undefined, onReactions: () => () => undefined, onScreen: () => () => undefined, onPersonalChanged: () => () => undefined, onPersonalPresence: () => () => undefined, onRunning: () => () => undefined
   };
   const events: EngineEvent[] = [];
   const engine = createRemoteEngine(event => events.push(event), async (_pairing, options) => {

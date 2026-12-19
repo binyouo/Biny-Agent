@@ -5,7 +5,7 @@ import type { ChatResponseSettings } from "../../../config/schema.js";
 import { useThreadBrief } from "./threadBrief/context.js";
 import { hasSubmittedUserMessage } from "./chatModel.js";
 import { skillActivities } from "./skillActivity.js";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import type { AgentCapabilitySelection, SessionToolSelection } from "../../../agent/capabilitySelection.js";
 import type { ContextBudgetStatus } from "../../../agent/context/types.js";
 import type { PermissionResult } from "../../../permission/PermissionManager.js";
@@ -66,29 +66,32 @@ import { useDesktopSettingsActions } from "./app/useDesktopSettingsActions.js";
 import { useSidebarLayout } from "./app/useSidebarLayout.js";
 import { Composer, type ComposerHandle, type ComposerMemoryState } from "./components/Composer.js";
 import { WorkspaceContextBar } from "./components/project/WorkspaceContextBar.js";
-import { NewProjectDialog } from "./components/project/NewProjectDialog.js";
-import { RemoteProjectDialog } from "./components/project/RemoteProjectDialog.js";
+const NewProjectDialog = lazy(() => import("./components/project/NewProjectDialog.js").then(module => ({ default: module.NewProjectDialog })));
+const RemoteProjectDialog = lazy(() => import("./components/project/RemoteProjectDialog.js").then(module => ({ default: module.RemoteProjectDialog })));
 import { resolveSessionContextUsage, type ContextUsage } from "./usagePresentation.js";
 import { DesktopShell } from "./components/DesktopShell.js";
+import { notePersonalTyping } from "./components/personal/personalTyping.js";
 import { Sidebar } from "./components/Sidebar.js";
 import { Workspace, type PendingPrompt } from "./components/Workspace.js";
 import { pendingApprovalItems } from "./components/workspace/PendingApprovalsBanner.js";
 import { DesktopToast } from "./components/overlays/DesktopToast.js";
-import { RenameOverlay } from "./components/overlays/RenameOverlay.js";
-import { SearchOverlay } from "./components/overlays/SearchOverlay.js";
 import { SlashResultOverlay } from "./components/overlays/SlashResultOverlay.js";
-import { MessageReferencesDialog } from "./components/overlays/MessageReferencesDialog.js";
-import { DateReferenceDetailDialog } from "./components/overlays/DateReferenceDetailDialog.js";
-import { SettingsOverlay, type SettingsTab } from "./components/settings/SettingsOverlay.js";
+import type { SettingsTab } from "./components/settings/SettingsOverlay.js";
+const RenameOverlay = lazy(() => import("./components/overlays/RenameOverlay.js").then(module => ({ default: module.RenameOverlay })));
+const SearchOverlay = lazy(() => import("./components/overlays/SearchOverlay.js").then(module => ({ default: module.SearchOverlay })));
+const MessageReferencesDialog = lazy(() => import("./components/overlays/MessageReferencesDialog.js").then(module => ({ default: module.MessageReferencesDialog })));
+const DateReferenceDetailDialog = lazy(() => import("./components/overlays/DateReferenceDetailDialog.js").then(module => ({ default: module.DateReferenceDetailDialog })));
+const SettingsOverlay = lazy(() => import("./components/settings/SettingsOverlay.js").then(module => ({ default: module.SettingsOverlay })));
 import { warmSettingsSnapshot } from "./components/settings/SettingsDraftProvider.js";
 import { settingsPageNeedsSnapshot } from "./components/settings/settingsData.js";
 import { useWorkspaceInspector } from "./components/workspace/useWorkspaceInspector.js";
 import { RenderingPreviewContext } from "./components/RenderingPreviewContext.js";
 import { sessionGoalSlashFeedback } from "./components/workspace/sessionGoalControl.js";
 import { parseBinyDeepLink, setDeepLinkHandler } from "./deepLinks.js";
-import { QuickChatApp } from "./quickchat/QuickChatApp.js";
+const QuickChatApp = lazy(() => import("./quickchat/QuickChatApp.js").then(module => ({ default: module.QuickChatApp })));
 import { desktopWorktreeView } from "./worktreePresentation.js";
 import { PersonalRoutinesPage, PersonalRunningButton, PersonalTodayPage, PersonalViewSwitch, type PersonalView } from "./components/personal/PersonalPages.js";
+import { ProjectTaskCardsContext, type ProjectTaskCardsValue } from "./components/personal/projectTaskCardsContext.js";
 import { usePersonalOverview } from "./components/personal/usePersonalOverview.js";
 import { ReactionsContext, useMessageReactions } from "./components/chat/messageReactionsContext.js";
 import { personalDayContent } from "./components/personal/personalText.js";
@@ -111,8 +114,12 @@ interface DesktopNavigationTarget {
   sessionId?: string;
 }
 
+const EMPTY_MODELS: DesktopWorkspaceSnapshot["models"] = [];
+const EMPTY_QUEUED_MESSAGES: NonNullable<NonNullable<DesktopWorkspaceSnapshot["runtime"]>["queuedMessages"]> = [];
+const DEFAULT_CAPABILITY_DEFAULTS: DesktopWorkspaceSnapshot["capabilityDefaults"] = { tools: "auto", skills: "auto" };
+
 export function App({ settingsEnabled = true }: { settingsEnabled?: boolean }): React.JSX.Element {
-  if (window.location.hash === "#/quick-chat") return <QuickChatApp />;
+  if (window.location.hash === "#/quick-chat") return <Suspense fallback={null}><QuickChatApp /></Suspense>;
   return <DesktopApp settingsEnabled={settingsEnabled} />;
 }
 
@@ -1776,6 +1783,9 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     setPersonalView("chat");
     void navigateToSession(projectId, sessionId);
   }, [navigateToSession]);
+  const projectTaskCards = useMemo<ProjectTaskCardsValue | undefined>(() => viewingPersonalMain
+    ? { tasks: personalOverview.overview?.runs.filter(run => run.project !== undefined) ?? [], onOpenSession: openPersonalSession }
+    : undefined, [openPersonalSession, personalOverview.overview, viewingPersonalMain]);
   const personalSwitch = viewingPersonalMain
     ? <PersonalViewSwitch attention={personalAttention} onView={setPersonalView} view={personalView} />
     : undefined;
@@ -1981,20 +1991,25 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     if (!activeProjectId || !selectedSessionId) throw new Error("当前会话不可用。");
     return await window.biny.stopBackgroundProcess(activeProjectId, selectedSessionId, processId);
   }, [activeProjectId, selectedSessionId]);
-  const externalAgent = workspace?.selectedModel?.provider === "acp" || selectedRuntimeSnapshot?.info.provider === "acp"
-    || Boolean(document?.events.some((event) => event.type === "message_metadata" && typeof event.metadata.acpProvider === "string"));
+  const documentEvents = document?.events;
+  const documentSessionId = document?.session.id;
+  const hasAcpEvent = useMemo(
+    () => Boolean(documentEvents?.some((event) => event.type === "message_metadata" && typeof event.metadata.acpProvider === "string")),
+    [documentEvents]
+  );
+  const externalAgent = workspace?.selectedModel?.provider === "acp" || selectedRuntimeSnapshot?.info.provider === "acp" || hasAcpEvent;
   // 本地会话可手动回应，只有主对话会由 Host 自动加回执。
   const messageReactions = useMessageReactions(Boolean(activeProjectId && selectedSessionId && !externalAgent
     && !writerConflict && !document?.runtimeError && !workspace?.runtimeError), activeProjectId, selectedSessionId,
-    document?.session.id === selectedSessionId && document?.session.projectId === activeProjectId ? document?.events : undefined, reportRuntimeError);
+    documentSessionId === selectedSessionId && document?.session.projectId === activeProjectId ? documentEvents : undefined, reportRuntimeError);
   // 展示最近请求的完整输入 / 模型完整窗口；压缩预算继续由后端独立控制。
   const contextUsage = useMemo<ContextUsage | undefined>(() => resolveSessionContextUsage({
     sessionId: selectedSessionId,
-    document,
+    document: documentSessionId !== undefined && documentEvents !== undefined ? { session: { id: documentSessionId }, events: documentEvents } : undefined,
     runtimeInfo: selectedRuntimeSnapshot?.info,
-    models: workspace?.models ?? [],
+    models: workspace?.models ?? EMPTY_MODELS,
     liveBudget: contextBudget
-  }), [contextBudget, document, selectedSessionId, selectedRuntimeSnapshot?.info, workspace?.models]);
+  }), [contextBudget, documentEvents, documentSessionId, selectedSessionId, selectedRuntimeSnapshot?.info, workspace?.models]);
   const appshotNavigation = useRef(openNavigationTarget);
   useEffect(() => { appshotNavigation.current = openNavigationTarget; }, [openNavigationTarget]);
   useEffect(() => {
@@ -2033,10 +2048,18 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     })();
   }, [composerDrafts]);
 
+  const workspaceRef = useRef(workspace);
+  workspaceRef.current = workspace;
+  const sidebarSessionsRef = useRef(sidebarSessions);
+  sidebarSessionsRef.current = sidebarSessions;
+  const inspectorRef = useRef(inspector);
+  inspectorRef.current = inspector;
+
   useEffect(() => window.binyComputer?.onNavigate?.(target => {
-    const projectId = target.projectId ?? sidebarSessions.find(session => session.id === target.sessionId)?.projectId
-      ?? (target.sessionId && workspace?.sessions.some(session => session.id === target.sessionId) ? workspace.project.id : undefined)
-      ?? (!target.sessionId && target.revealBrowser ? workspace?.project.id : undefined);
+    const currentWorkspace = workspaceRef.current;
+    const projectId = target.projectId ?? sidebarSessionsRef.current.find(session => session.id === target.sessionId)?.projectId
+      ?? (target.sessionId && currentWorkspace?.sessions.some(session => session.id === target.sessionId) ? currentWorkspace.project.id : undefined)
+      ?? (!target.sessionId && target.revealBrowser ? currentWorkspace?.project.id : undefined);
     if (projectId && target.sessionId) {
       const sessionId = target.sessionId;
       const navigation = navigateToSession(projectId, sessionId), request = loadRequestRef.current;
@@ -2048,7 +2071,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       void navigation.then(() => { if (request === loadRequestRef.current && projectRef.current === projectId) setPendingPreviewBrowser({ projectId, request }); });
     } else if (projectId) void openNavigationTarget({ projectId }).catch(failure => setWarning(errorMessage(failure)));
     else if (target.sessionId) setWarning("关联聊天未在当前列表中，请从侧栏打开。");
-  }), [navigateToSession, openNavigationTarget, selectProject, sidebarSessions, workspace]);
+  }), [navigateToSession, openNavigationTarget, selectProject]);
 
   const clearToast = useCallback(() => setToast(undefined), []);
   const sessionSummary = workspace?.sessions.find((session) => session.id === selectedSessionId) ?? document?.session;
@@ -2062,7 +2085,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   const selectedThinking = selectedActiveRun?.status === "thinking";
   const runtimeCompacting = selectedRuntimeSnapshot?.state.kind === "maintenance" && selectedRuntimeSnapshot.state.operation === "compact";
   const compacting = compactionCommand.state?.status === "pending" || runtimeCompacting;
-  const queuedMessages = selectedRuntimeSnapshot?.queuedMessages ?? [];
+  const queuedMessages = selectedRuntimeSnapshot?.queuedMessages ?? EMPTY_QUEUED_MESSAGES;
   const runtimeBusy = Boolean(
     (workspace?.runtime && workspace.runtime.state.kind !== "idle")
     || Object.values(workspace?.sessionRuntimes ?? {}).some((snapshot) => snapshot.state.kind !== "idle")
@@ -2196,14 +2219,16 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
   }, []);
   const openDeepLink = useCallback(async (url: string, requestedProjectId?: string): Promise<void> => {
     const referenceRequest = ++referenceOpenRequestRef.current;
+    const currentWorkspace = workspaceRef.current;
+    const currentInspector = inspectorRef.current;
     if (/^biny:\/\/(?:date|project|file|thread|memory|snippet|scratch|skill|agent|mcp|model|provider|tool|tool-call|task|cron|plan)\//u.test(url)) {
-      const projectId = requestedProjectId ?? workspace?.project.id;
+      const projectId = requestedProjectId ?? currentWorkspace?.project.id;
       if (!projectId) return;
       if (url.startsWith("biny://file/")) {
         const switching = projectId !== projectRef.current;
         const selection = switching || requestedProjectId ? selectProject(projectId) : undefined;
         const navigationRequest = loadRequestRef.current;
-        const request = inspector.reserveFilePreview({ projectId, source: `${projectId}:${switching ? "draft" : selectedRef.current ?? "draft"}` },
+        const request = currentInspector.reserveFilePreview({ projectId, source: `${projectId}:${switching ? "draft" : selectedRef.current ?? "draft"}` },
           () => loadRequestRef.current === navigationRequest);
         try {
           await selection;
@@ -2231,14 +2256,14 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
           setTemporalSourceTarget({ sessionId: reference.threadId, messageId: reference.messageId });
           await navigateToSession(projectId, reference.threadId);
         } else if (reference.kind === "thread" && reference.threadId) await navigateToSession(projectId, reference.threadId);
-        else if (reference.kind === "file") inspector.previewFile(reference.label);
+        else if (reference.kind === "file") inspectorRef.current.previewFile(reference.label);
         else if (reference.kind === "project") await selectProject(projectId);
         else if (reference.kind === "memory") openSettings("记忆");
         else if (reference.kind === "date") setDateReferenceUri(url);
         else if (reference.kind === "skill") openSettings("技能");
         else if (reference.kind === "mcp") openSettings("MCP 服务器");
         else if (reference.kind === "model" || reference.kind === "provider") openSettings("模型");
-        else inspector.previewReference(reference);
+        else inspectorRef.current.previewReference(reference);
       } catch (error) { if (isCurrent()) setWarning(errorMessage(error)); }
       return;
     }
@@ -2252,11 +2277,11 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       openSettings();
       return;
     }
-    const projectId = workspace?.project.id !== undefined && workspace.sessions.some((session) => session.id === link.sessionId)
-      ? workspace.project.id
-      : sidebarSessions.find((session) => session.id === link.sessionId)?.projectId;
+    const projectId = currentWorkspace?.project.id !== undefined && currentWorkspace.sessions.some((session) => session.id === link.sessionId)
+      ? currentWorkspace.project.id
+      : sidebarSessionsRef.current.find((session) => session.id === link.sessionId)?.projectId;
     if (projectId !== undefined) await openSession(projectId, link.sessionId);
-  }, [inspector, navigateToSession, openSession, openSettings, prefillComposer, selectProject, sidebarSessions, workspace]);
+  }, [navigateToSession, openSession, openSettings, prefillComposer, selectProject]);
   useEffect(() => {
     setDeepLinkHandler((url) => void openDeepLink(url));
     return () => setDeepLinkHandler(undefined);
@@ -2313,17 +2338,46 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       worktree={worktreeView}
     />
   ) : undefined;
+  const openPersonalClick = useCallback(() => { void openPersonal(); }, [openPersonal]);
+  const openRoutinesView = useCallback(() => setPersonalView("routines"), []);
+  const openMcpSettings = useCallback(() => openSettings("MCP 服务器"), [openSettings]);
+  const openModelSettings = useCallback(() => openSettings("模型"), [openSettings]);
+  const handleChangeFastMode = useCallback((fastMode: boolean) => { void changeFastMode(fastMode); }, [changeFastMode]);
+  const composerProjectId = composerProject?.id;
+  const handlePreparePrompt = useCallback(async () => {
+    if (composerProjectId && !externalAgent) await window.biny.preparePrompt(composerProjectId);
+  }, [composerProjectId, externalAgent]);
+  const handleStopRun = useCallback(async () => {
+    const projectId = projectRef.current;
+    if (!projectId || !selectedRunId) throw new Error("当前运行已结束或状态尚未同步，未发送取消请求。");
+    await window.biny.cancelRun(projectId, selectedRunId);
+  }, [selectedRunId]);
+  const handleSwitchModel = useCallback(async (alias: string, thinking: Parameters<typeof switchModel>[1]) => {
+    const sessionId = selectedRef.current;
+    await switchModel(alias, thinking);
+    if (selectedRef.current === sessionId) clearGenerationError();
+  }, [clearGenerationError, switchModel]);
+  const workspaceProjectId = workspace?.project.id;
+  const isSubmissionCurrent = useCallback(
+    () => projectRef.current === workspaceProjectId && selectedRef.current === selectedSessionId,
+    [selectedSessionId, workspaceProjectId]
+  );
+  const personalFooterAccessory = useMemo(
+    () => viewingPersonalMain
+      ? <PersonalRunningButton onOpenRoutines={openRoutinesView} onOpenSession={openPersonalSession} state={personalOverview} />
+      : undefined,
+    [openPersonalSession, openRoutinesView, personalOverview, viewingPersonalMain]
+  );
   const composer = (
     <>
     <Composer
-      footerAccessory={viewingPersonalMain
-        ? <PersonalRunningButton onOpenRoutines={() => setPersonalView("routines")} onOpenSession={openPersonalSession} state={personalOverview} />
-        : undefined}
+      footerAccessory={personalFooterAccessory}
+      onTyping={viewingPersonalMain ? notePersonalTyping : undefined}
       key={composerKey}
       draftKey={composerKey}
       draftProjectId={composerProject?.id}
       sessionId={selectedSessionId}
-      isSubmissionCurrent={() => projectRef.current === workspace?.project.id && selectedRef.current === selectedSessionId}
+      isSubmissionCurrent={isSubmissionCurrent}
       drafts={composerDrafts}
       onInspectReference={inspector.previewReference}
       ref={composerRef}
@@ -2335,21 +2389,21 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       contextUsage={contextUsage}
       focusToken={focusToken}
       prefillInput={composerDraft}
-      capabilityDefaults={workspace?.capabilityDefaults ?? { tools: "auto", skills: "auto" }}
+      capabilityDefaults={workspace?.capabilityDefaults ?? DEFAULT_CAPABILITY_DEFAULTS}
       skills={composerSkills}
       toolCatalog={composerTools}
-      onOpenMcpSettings={() => openSettings("MCP 服务器")}
-      onOpenModelSettings={() => openSettings("模型")}
+      onOpenMcpSettings={openMcpSettings}
+      onOpenModelSettings={openModelSettings}
       onRefreshCatalog={refreshComposerCatalog}
       modelSetupRequired={Boolean(workspace?.requiresModelConfiguration)}
-      models={workspace?.pickerModels ?? workspace?.models ?? []}
+      models={workspace?.pickerModels ?? workspace?.models ?? EMPTY_MODELS}
       connections={workspace?.connections}
       fastMode={composerFastMode}
-      onChangeFastMode={(fastMode) => { void changeFastMode(fastMode); }}
+      onChangeFastMode={handleChangeFastMode}
       toolSelection={composerToolSelection}
       onChangeToolSelection={changeToolSelection}
       onSaveAttachment={saveAttachment}
-      onPrepare={async () => { if (composerProject && !externalAgent) await window.biny.preparePrompt(composerProject.id); }}
+      onPrepare={handlePreparePrompt}
       onSend={sendPromptWithTransition}
       recovery={!loading && document?.session.id === selectedSessionId ? document?.recovery : undefined}
       onResume={continueInterrupted}
@@ -2359,17 +2413,9 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       onSubmitEdit={submitEditedMessage}
       onCancelEdit={cancelEditMessage}
       onSlashCommand={runSlashCommand}
-      onStop={async () => {
-        const projectId = projectRef.current;
-        if (!projectId || !selectedRunId) throw new Error("当前运行已结束或状态尚未同步，未发送取消请求。");
-        await window.biny.cancelRun(projectId, selectedRunId);
-      }}
+      onStop={handleStopRun}
       onToggleMemory={toggleChatMemory}
-      onSwitchModel={async (alias, thinking) => {
-        const sessionId = selectedRef.current;
-        await switchModel(alias, thinking);
-        if (selectedRef.current === sessionId) clearGenerationError();
-      }}
+      onSwitchModel={handleSwitchModel}
       onWarning={setWarning}
       project={workspace?.project}
       running={selectedRunning}
@@ -2395,7 +2441,8 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       overlays={(
         <>
           <WindowCapture />
-          <SearchOverlay
+          <Suspense fallback={null}>
+          {searchOpen ? <SearchOverlay
             onClose={closeSearch}
             onProject={(projectId) => void selectProject(projectId)}
             onSession={(projectId, sessionId) => void navigateToSession(projectId, sessionId)}
@@ -2404,10 +2451,10 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
             projects={projects}
             selectedProjectId={workspace?.project.id}
             sessions={sidebarSessions}
-          />
-          <NewProjectDialog open={newProjectOpen} onClose={() => setNewProjectOpen(false)} onCreate={submitNewProject} />
-          <RemoteProjectDialog open={remoteProjectOpen} onClose={() => setRemoteProjectOpen(false)} onOpen={openRemoteProject} />
-          <SettingsOverlay
+          /> : null}
+          {newProjectOpen ? <NewProjectDialog open={newProjectOpen} onClose={() => setNewProjectOpen(false)} onCreate={submitNewProject} /> : null}
+          {remoteProjectOpen ? <RemoteProjectDialog open={remoteProjectOpen} onClose={() => setRemoteProjectOpen(false)} onOpen={openRemoteProject} /> : null}
+          {settingsOpen || settingsCloseRequest !== undefined ? <SettingsOverlay
             quickChatSettings={quickChatSettings}
             onQuickChatSettingsChanged={setQuickChatSettings}
             closeRequest={settingsCloseRequest}
@@ -2464,7 +2511,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
             fontPreference={fontPreference}
             version={version}
             workspace={workspace}
-          />
+          /> : null}
           {messageReferencesTarget && workspace?.project.id ? <MessageReferencesDialog projectId={messageReferencesTarget.projectId}
             uri={messageReferencesTarget.uri} onClose={() => { messageReferencesRequestRef.current += 1; setMessageReferencesTarget(undefined); }}
             onOpen={(uri) => void openDeepLink(uri, messageReferencesTarget.projectId)} /> : null}
@@ -2475,7 +2522,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
               setTemporalSourceTarget({ sessionId, messageId });
               void navigateToSession(projectId, sessionId);
             }} /> : null}
-          <RenameOverlay
+          {renameTarget ? <RenameOverlay
             initialValue={renameTarget?.title ?? ""}
             onClose={() => setRenameTarget(undefined)}
             onSave={async (title) => {
@@ -2502,7 +2549,8 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
             }}
             open={Boolean(renameTarget)}
             title={renameTarget?.kind === "project" ? "重命名项目" : "重命名会话"}
-          />
+          /> : null}
+          </Suspense>
           <SlashResultOverlay onClose={() => setSlashResult(undefined)} result={slashResult} />
           <DesktopToast
             message={warning ?? toast}
@@ -2537,7 +2585,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
           onDeleteSessions={deleteSidebarSessions}
           onSettings={settingsEnabled ? openSettings : undefined}
           onToggleSidebar={toggleSidebar}
-          onOpenPersonal={() => { void openPersonal(); }}
+          onOpenPersonal={openPersonalClick}
           personalActive={(personalProjectId !== undefined && (pendingNavigation?.projectId ?? workspace?.project.id) === personalProjectId)
             || isPersonalMain(pendingNavigation?.projectId ?? workspace?.project.id, pendingNavigation ? pendingNavigation.sessionId : selectedSessionId)}
           personalMain={personalMain}
@@ -2555,6 +2603,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       )}
       theme={themePreference}
     >
+      <ProjectTaskCardsContext value={projectTaskCards}>
       <Workspace
         personalSwitch={personalSwitch}
         personalPage={personalPage}
@@ -2621,6 +2670,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       >
         {composer}
       </Workspace>
+      </ProjectTaskCardsContext>
       {appearanceError ? <div className="biny-appearance-error" role="alert">{appearanceError}<button type="button" onClick={() => setAppearanceError(undefined)}>关闭</button></div> : null}
     </DesktopShell></ReactionsContext></RenderingPreviewContext></ChatResponseContext></AppearanceProvider>
   );

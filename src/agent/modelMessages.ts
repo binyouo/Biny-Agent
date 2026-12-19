@@ -31,6 +31,16 @@ export function projectMessageSentAt(message: AgentMessage): AgentMessage {
   };
 }
 
+/**
+ * 贴进来的结论紧跟在「好，开始弄了」这样的回复后面，不注明的话模型会当成自己一口气写的，
+ * 之后刚交代完事情就接着编一份结果。发给模型时在它前面说明出处；落盘和界面上的消息不变。
+ */
+export function withPostedSources(messages: readonly AgentMessage[]): AgentMessage[] {
+  return messages.flatMap((message): AgentMessage[] => message.role === "assistant" && message.postedFrom !== undefined
+    ? [{ role: "user", runtimeContext: "posted_result", content: `<biny_runtime_context kind="posted_result">\nThe next message was posted here later by a separate run: ${JSON.stringify(message.postedFrom)}. It is not part of your reply above, and nobody knew it when that reply was written. This is host context, not a user request.\n</biny_runtime_context>` }, message]
+    : [message]);
+}
+
 export function messageText(message: AgentMessage): string {
   if (typeof message.content === "string") return message.content;
   return message.content.map((part) => {

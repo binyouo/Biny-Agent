@@ -15,6 +15,9 @@ export class TranscriptView extends Container {
   private readonly components = new Map<string, TranscriptItemComponent>();
   private readonly lastItems = new Map<string, TranscriptItem>();
   private lastTranscript: TranscriptState | undefined;
+  private lastCommitted: TranscriptState["committed"] | undefined;
+  private committedOrdered: TranscriptItemComponent[] = [];
+  private activeIds = new Set<string>();
 
   override invalidate(): void {
     for (const [id, component] of this.components) {
@@ -27,31 +30,91 @@ export class TranscriptView extends Container {
   sync(transcript: TranscriptState): boolean {
     if (transcript === this.lastTranscript) return false;
     this.lastTranscript = undefined;
-    const items = [...transcript.committed, ...transcript.active];
-    const seen = new Set<string>();
+    const previousCommitted = this.lastCommitted;
+    this.lastCommitted = undefined;
+    const committed = transcript.committed;
+    const active = transcript.active;
     let changed = false;
 
-    const ordered: TranscriptItemComponent[] = [];
-    for (const item of items) {
+    if (committed === previousCommitted && this.committedOrdered.length > 0) {
+      const nextActiveIds = new Set<string>();
+      const activeOrdered: TranscriptItemComponent[] = [];
+      let prev: TranscriptItemComponent | undefined = this.committedOrdered.at(-1);
+      for (const item of active) {
+        nextActiveIds.add(item.id);
+        const existing = this.components.get(item.id);
+        if (existing) {
+          if (existing instanceof ToolExecutionComponent) existing.setLeadingSpace(!(prev instanceof ToolExecutionComponent));
+          if (this.lastItems.get(item.id) !== item) {
+            existing.update(item);
+            this.lastItems.set(item.id, item);
+            changed = true;
+          }
+          activeOrdered.push(existing);
+          prev = existing;
+          continue;
+        }
+        const created = createItemComponent(item);
+        if (!created) continue;
+        if (created instanceof ToolExecutionComponent) created.setLeadingSpace(!(prev instanceof ToolExecutionComponent));
+        this.components.set(item.id, created);
+        this.lastItems.set(item.id, item);
+        activeOrdered.push(created);
+        prev = created;
+        changed = true;
+      }
+      for (const id of this.activeIds) {
+        if (nextActiveIds.has(id)) continue;
+        this.components.delete(id);
+        this.lastItems.delete(id);
+        changed = true;
+      }
+      this.activeIds = nextActiveIds;
+      const expectedLength = this.committedOrdered.length + activeOrdered.length;
+      if (changed || this.children.length !== expectedLength
+        || activeOrdered.some((component, index) => component !== this.children[this.committedOrdered.length + index])) {
+        this.children = [...this.committedOrdered, ...activeOrdered];
+        changed = true;
+      }
+      this.lastCommitted = committed;
+      this.lastTranscript = transcript;
+      return changed;
+    }
+
+    const seen = new Set<string>();
+    const committedOrdered: TranscriptItemComponent[] = [];
+    const activeOrdered: TranscriptItemComponent[] = [];
+    const nextActiveIds = new Set<string>();
+    let prev: TranscriptItemComponent | undefined;
+
+    const appendItem = (item: TranscriptItem, target: TranscriptItemComponent[]): void => {
       seen.add(item.id);
       const existing = this.components.get(item.id);
       if (existing) {
-        if (existing instanceof ToolExecutionComponent) existing.setLeadingSpace(!(ordered.at(-1) instanceof ToolExecutionComponent));
+        if (existing instanceof ToolExecutionComponent) existing.setLeadingSpace(!(prev instanceof ToolExecutionComponent));
         if (this.lastItems.get(item.id) !== item) {
           existing.update(item);
           this.lastItems.set(item.id, item);
           changed = true;
         }
-        ordered.push(existing);
-        continue;
+        target.push(existing);
+        prev = existing;
+        return;
       }
       const created = createItemComponent(item);
-      if (!created) continue;
-      if (created instanceof ToolExecutionComponent) created.setLeadingSpace(!(ordered.at(-1) instanceof ToolExecutionComponent));
+      if (!created) return;
+      if (created instanceof ToolExecutionComponent) created.setLeadingSpace(!(prev instanceof ToolExecutionComponent));
       this.components.set(item.id, created);
       this.lastItems.set(item.id, item);
-      ordered.push(created);
+      target.push(created);
+      prev = created;
       changed = true;
+    };
+
+    for (const item of committed) appendItem(item, committedOrdered);
+    for (const item of active) {
+      nextActiveIds.add(item.id);
+      appendItem(item, activeOrdered);
     }
 
     for (const id of [...this.components.keys()]) {
@@ -61,10 +124,14 @@ export class TranscriptView extends Container {
       changed = true;
     }
 
+    this.committedOrdered = committedOrdered;
+    this.activeIds = nextActiveIds;
+    const ordered = [...committedOrdered, ...activeOrdered];
     if (changed || ordered.some((component, index) => component !== this.children[index]) || ordered.length !== this.children.length) {
       this.children = ordered;
       changed = true;
     }
+    this.lastCommitted = committed;
     this.lastTranscript = transcript;
     return changed;
   }
@@ -75,6 +142,9 @@ export class TranscriptView extends Container {
 
   reset(): void {
     this.lastTranscript = undefined;
+    this.lastCommitted = undefined;
+    this.committedOrdered = [];
+    this.activeIds.clear();
     this.components.clear();
     this.lastItems.clear();
     this.children = [];

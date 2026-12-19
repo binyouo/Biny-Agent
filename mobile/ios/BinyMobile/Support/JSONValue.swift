@@ -1,3 +1,4 @@
+import CoreFoundation
 import Foundation
 
 enum JSONValue: Codable, Hashable {
@@ -74,12 +75,41 @@ enum JSONValue: Codable, Hashable {
         return String(decoding: data, as: UTF8.self)
     }
 
+    /// 直接把 Foundation 对象图转为 JSONValue，省去 JSONSerialization + JSONDecoder 往返和异常开销。
     static func from(foundation value: Any) throws -> JSONValue {
-        let data = try JSONSerialization.data(withJSONObject: ["value": value], options: [.fragmentsAllowed])
-        return try JSONDecoder().decode([String: JSONValue].self, from: data)["value"] ?? .null
+        switch value {
+        case is NSNull:
+            return .null
+        case let string as String:
+            return .string(string)
+        case let number as NSNumber:
+            if CFGetTypeID(number) == CFBooleanGetTypeID() {
+                return .bool(number.boolValue)
+            }
+            return .number(number.doubleValue)
+        case let array as [Any]:
+            return .array(try array.map { try from(foundation: $0) })
+        case let dictionary as [String: Any]:
+            var object: [String: JSONValue] = [:]
+            object.reserveCapacity(dictionary.count)
+            for (key, item) in dictionary {
+                object[key] = try from(foundation: item)
+            }
+            return .object(object)
+        default:
+            let data = try JSONSerialization.data(withJSONObject: ["value": value], options: [.fragmentsAllowed])
+            return try JSONDecoder().decode([String: JSONValue].self, from: data)["value"] ?? .null
+        }
     }
 
     func decode<T: Decodable>(_ type: T.Type) throws -> T {
-        try JSONDecoder().decode(T.self, from: JSONEncoder().encode(self))
+        let data: Data
+        switch self {
+        case .object, .array:
+            data = try JSONSerialization.data(withJSONObject: foundationValue)
+        default:
+            data = try JSONEncoder().encode(self)
+        }
+        return try JSONDecoder().decode(T.self, from: data)
     }
 }

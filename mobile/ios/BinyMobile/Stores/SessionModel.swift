@@ -30,9 +30,21 @@ struct PendingAttachment: Identifiable, Equatable {
 
 /// 写操作没收到回复时不让用户自己去确认：发送按消息 ID 核对，其余操作重新读取状态，已生效就不再提示。
 struct DraftRequest: Equatable {
+    enum Kind: Equatable {
+        /// 回复一条消息；fromUser 表示引用的是自己说的话。
+        case quote(fromUser: Bool)
+        /// 修改一条已发出的消息，作为新消息重发。
+        case edit
+        /// 直接替换输入框内容。
+        case fill
+        /// 接在正在写的内容后面。
+        case append
+        /// 修改一条还在排队的消息，改完替换原来那条。
+        case queued(messageId: String)
+    }
     let id = UUID()
     let text: String
-    let quoting: Bool
+    let kind: Kind
 }
 
 @MainActor
@@ -49,11 +61,19 @@ final class SessionModel {
     private(set) var view: RemoteView?
     private(set) var busy = false
     var error: String?
+    /// 思考强度和上下文用量；电脑不支持或还没读到时为 nil。
+    private(set) var context: SessionContext?
+    /// 在手机上改过的名字；路由里的标题是打开时的。
+    private(set) var renamed: String?
     /// 每次在电脑上重新选中本会话后递增；附件缩略图据此在重连后重新读取。
     private(set) var openGeneration = 0
     /// 每次发出消息递增（含结果未知的）；时间线据此回到底部。
     private(set) var sentCount = 0
+    /// 最近发出的那条消息的 ID；时间线据此把这一轮停在顶部。
+    private(set) var lastSentId: String?
     private(set) var unconfirmed: [UnconfirmedSend] = []
+    /// 发送结果和预期不同时的一句说明；输入框短暂显示。
+    private(set) var note: String?
     /// 长按消息「引用」或「编辑后重发」时交给输入框的草稿；输入框按 ID 取用一次。
     private(set) var draftRequest: DraftRequest?
     @ObservationIgnored private weak var app: AppModel?
@@ -89,10 +109,12 @@ final class SessionModel {
 
     var runningRunId: String? { view?.runningRunId }
 
-    /// 引用时把原文逐行加上「> 」接在草稿后面，编辑时用原文替换草稿。
-    func requestDraft(_ text: String, quoting: Bool) {
-        draftRequest = DraftRequest(text: text, quoting: quoting)
+    func requestDraft(_ text: String, _ kind: DraftRequest.Kind) {
+        draftRequest = DraftRequest(text: text, kind: kind)
     }
+
+    /// 这台电脑能把消息插进正在进行的一轮，也能改排队的消息。
+    var canSteer: Bool { app?.supports(.steer) == true }
 
     func load() async {
         guard let app else { return }
@@ -104,6 +126,7 @@ final class SessionModel {
             error = nil
             confirmSends()
             pumpUploads()
+            await loadContext()
         } catch { self.error = error.localizedDescription }
     }
 
@@ -128,6 +151,7 @@ final class SessionModel {
     private func markSeen() {
         guard turns != nil else { return }
         LocalState.markRead(computerId: computerId, sessionId: sessionId)
+        if app?.currentId == computerId { app?.syncRead(projectId: projectId, sessionId: sessionId) }
         if let last = turns?.last(where: { !$0.assistant.isEmpty && !$0.isRunning }) { LocalState.setSeenReply(last.id, computerId: computerId, sessionId: sessionId) }
     }
 
@@ -151,12 +175,12 @@ final class SessionModel {
     }
 
     /// 读取已加载的最早一轮之前的一页，插到时间线前面。
-    func loadEarlier() async {
+    func loadEarlier(_ count: Int = 20) async {
         guard let app, hasEarlier, !loadingEarlier, let oldest = turns?.first else { return }
         loadingEarlier = true
         defer { loadingEarlier = false }
         do {
-            let page = try await app.request(["method": "timeline", "sessionId": sessionId, "turns": 20, "before": oldest.userMessageId ?? oldest.id], as: TimelinePage.self)
+            let page = try await app.request(["method": "timeline", "sessionId": sessionId, "turns": count, "before": oldest.userMessageId ?? oldest.id], as: TimelinePage.self)
             // 等待期间时间线被整体替换过，这一页已经接不上了。
             guard let current = turns, current.first?.id == oldest.id else { return }
             turns = TimelineMerge.earlier(page.turns, before: current)
@@ -174,7 +198,11 @@ final class SessionModel {
         guard next.sessionId == sessionId else { return }
         let finishedRun = view?.runningRunId
         view = next
-        if let requestId = next.state.pendingPermission?.requestId { app?.sessionNeedsYou(self, key: "permission:\(requestId)", body: "等你授权") }
+        if let pending = next.state.pendingPermission {
+            app?.sessionNeedsYou(self, key: "permission:\(pending.requestId)", body: ["等你授权", pending.request?.title].compactMap { $0 }.joined(separator: " · "),
+                                 prompt: pending.request.map { .permission(requestId: pending.requestId, fullYes: $0.requireFullYes) })
+        }
+        if event == "context.updated" || event == "compact.completed" { Task { await loadContext() } }
         // 回合结束后以落盘结果为准重读一次，合并实时投影与历史的身份差异；读完再提醒，通知里带上最终回复。
         guard let event, Self.terminalEvents.contains(event) else { return }
         guard refreshTask == nil else {
@@ -186,6 +214,7 @@ final class SessionModel {
             try? await self?.refresh()
             guard let self else { return }
             self.refreshTask = nil
+            Task { await self.loadContext() }
             if let finishedRun { self.app?.turnFinished(in: self, runId: finishedRun) }
         }
     }
@@ -194,7 +223,13 @@ final class SessionModel {
         guard sessionId == self.sessionId else { return }
         turns = TimelineMerge.upsert(turn, into: turns ?? [])
         func questions(_ tools: [TimelineTool]) -> [TimelineTool] { tools.flatMap { ($0.tool == "AskUserQuestion" && $0.isActive ? [$0] : []) + questions($0.children ?? []) } }
-        for tool in questions(turn.tools) { app?.sessionNeedsYou(self, key: "question:\(tool.id)", body: "等你回答") }
+        for tool in questions(turn.tools) {
+            let asked = (try? tool.args?["questions"]?.decode([UserInputQuestion].self)) ?? []
+            // 通知上只能写一句话，几个问题一起问时点开回答。
+            let only = asked.count == 1 ? asked[0] : nil
+            app?.sessionNeedsYou(self, key: "question:\(tool.id)", body: ["等你回答", only?.question].compactMap { $0 }.joined(separator: " · "),
+                                 prompt: only.flatMap { question in tool.runId.map { .question(runId: $0, toolCallId: tool.id, questionId: question.id) } })
+        }
     }
 
     /// 主机推来的表情变化：找到这条消息所在的轮次就地更新。
@@ -219,10 +254,10 @@ final class SessionModel {
         }
     }
 
-    /// 空闲时直接发送；运行中由主机排在当前回合之后，回合结束后依次发送。
+    /// 空闲时直接发送；运行中默认插进正在进行的一轮，`queue` 时排在它之后、回合结束后依次发送（旧版电脑只能排队）。
     /// 没收到回复时草稿照样清掉，这条消息进入待核对列表，由下方核对流程确认送达或给出重发。
     /// 输入框发送时带上已上传完的附件（`includeAttachments`）；长按「再发一次」只重发文字。
-    func send(_ text: String, includeAttachments: Bool = false) async -> Bool {
+    func send(_ text: String, includeAttachments: Bool = false, queue: Bool = false) async -> Bool {
         let item = OutboxItem(id: UUID().uuidString.lowercased(), text: text, attachments: includeAttachments ? readyAttachments : [], at: .now, attempts: 0)
         let sent = {
             self.attachments.removeAll { pending in if case .ready(let ref) = pending.state { return item.attachments.contains(ref) } else { return false } }
@@ -230,15 +265,17 @@ final class SessionModel {
         }
         // 先记进待发队列再发：发送途中 App 被关掉，下次打开仍能核对这一条。
         LocalState.upsertOutbox(item, computerId: computerId, sessionId: sessionId)
-        switch await deliver(item.text, attachments: item.attachments, id: item.id) {
+        switch await deliver(item.text, attachments: item.attachments, id: item.id, steering: queue ? nil : runningRunId) {
         case .sent:
             forgetSend(item.id)
             sent()
+            lastSentId = item.id
             sentCount += 1
             return true
         case .unknown:
             sent()
             unconfirmed.append(UnconfirmedSend(item: item, state: .checking))
+            lastSentId = item.id
             sentCount += 1
             await checkSends()
             return true
@@ -256,6 +293,7 @@ final class SessionModel {
         switch await deliver(item.text, attachments: item.attachments, id: item.id) {
         case .sent:
             forgetSend(item.id)
+            lastSentId = item.id
             sentCount += 1
         case .unknown:
             await checkSends()
@@ -278,7 +316,7 @@ final class SessionModel {
     /// 把没发出去的消息放回输入框修改；原记录移除，改完作为新消息发送。
     func edit(_ item: UnconfirmedSend) {
         forgetSend(item.id)
-        requestDraft(item.text, quoting: false)
+        requestDraft(item.text, .fill)
     }
 
     private func forgetSend(_ id: String) {
@@ -288,15 +326,20 @@ final class SessionModel {
 
     private enum Delivery { case sent, unknown, failed }
 
-    private func deliver(_ text: String, attachments: [AttachmentRef], id: String) async -> Delivery {
+    /// steering 是要插进去的那一轮；重发时不带，排在后面最稳妥。
+    private func deliver(_ text: String, attachments: [AttachmentRef], id: String, steering runId: String? = nil) async -> Delivery {
         guard let app else { return .failed }
         busy = true
         error = nil
         defer { busy = false }
         var body: [String: Any] = ["method": "send", "sessionId": sessionId, "text": text]
         if !attachments.isEmpty { body["attachments"] = attachments.map(\.body) }
+        let steering = canSteer ? runId : nil
+        if let steering { body.merge(["delivery": "steer", "runId": steering]) { $1 } }
+        note = nil
         do {
-            try await app.perform(body, id: id)
+            let receipt = try await app.request(body, as: SendReceipt.self, id: id)
+            if steering != nil, receipt.delivery == "queue" { note = "没赶上这一轮，已排在它之后" }
             return .sent
         } catch let failure as EngineError where failure.outcomeUnknown {
             return .unknown
@@ -319,7 +362,7 @@ final class SessionModel {
     /// 没送达的先用同一 ID 自动重发，次数用完才标成「没有发出去」。
     private func confirmSends() {
         guard !unconfirmed.isEmpty else { return }
-        let delivered = Set((turns ?? []).compactMap(\.userMessageId)).union((view?.queued ?? []).map(\.messageId))
+        let delivered = Set((turns ?? []).flatMap(\.sentIds)).union((view?.queued ?? []).map(\.messageId))
         for item in unconfirmed where delivered.contains(item.id) { forgetSend(item.id) }
         var retry: [UnconfirmedSend] = []
         for index in unconfirmed.indices {
@@ -335,11 +378,102 @@ final class SessionModel {
         Task { for item in retry { await resend(item) } }
     }
 
+    // MARK: - 排队的消息
+
+    private func isQueued(_ id: String) -> Bool { view?.queued?.contains { $0.messageId == id } == true }
+
+    /// 立即发送：插进正在进行的一轮；已经停下时直接开始。
+    func sendQueuedNow(_ item: QueuedMessage) async {
+        await updateQueued(item.messageId, ["action": "send"]) { !self.isQueued(item.messageId) }
+    }
+
+    func removeQueued(_ item: QueuedMessage) async {
+        await updateQueued(item.messageId, ["action": "remove"]) { !self.isQueued(item.messageId) }
+    }
+
+    enum QueuedEdit { case saved, failed, started }
+
+    /// 改一条排队的消息；改的时候它已经开始处理就返回 started，由输入框改为作为新消息发送。
+    func editQueued(_ id: String, _ text: String) async -> QueuedEdit {
+        if await updateQueued(id, ["action": "edit", "text": text], applied: { self.view?.queued?.first { $0.messageId == id }?.content == text }) { return .saved }
+        return isQueued(id) || app?.phase != .connected ? .failed : .started
+    }
+
+    @discardableResult
+    private func updateQueued(_ id: String, _ change: [String: Any], applied: @escaping () -> Bool) async -> Bool {
+        let body = change.merging(["method": "queue.update", "sessionId": sessionId, "messageId": id]) { $1 }
+        return await act("没能修改排队的消息。", applied: applied) { app in try await app.perform(body) }
+    }
+
+    // MARK: - 查找
+
+    /// 在整条对话里查找，从新到旧；电脑上的完整记录都会查到，不限于手机已经读到的部分。
+    func find(_ query: String) async throws -> TimelineHits {
+        guard let app else { return TimelineHits(hits: [], total: 0) }
+        return try await app.request(["method": "search", "sessionId": sessionId, "query": query], as: TimelineHits.self)
+    }
+
+    // MARK: - 这条对话
+
+    func rename(to title: String) async -> Bool {
+        let done = await act("改名失败。") { app in try await app.rename(projectId: self.projectId, sessionId: self.sessionId, to: title) }
+        if done { renamed = title }
+        return done
+    }
+
+    /// 电脑正在整理这条对话（压缩上下文），这期间不能发消息。
+    var tidying: Bool { view?.state.kind == "maintenance" }
+
+    /// 压缩上下文。摘要写得久时先返回 false，完成由会话状态的变化体现；失败时抛出电脑给的原因。
+    func compact() async throws -> Bool {
+        guard let app else { throw CancellationError() }
+        return try await app.request(["method": "compact", "sessionId": sessionId], as: CompactReply.self).done
+    }
+
+    // MARK: - 文件与改动
+
+    // 内容只留在打开它的页面里，不缓存也不写到手机上；关掉面板就没有了。
+    private func files<T: Decodable>(_ method: String, _ path: String? = nil, as type: T.Type) async throws -> T {
+        guard let app else { throw CancellationError() }
+        var body: [String: Any] = ["method": method, "sessionId": sessionId]
+        if let path { body["path"] = path }
+        return try await app.request(body, as: type)
+    }
+
+    func changes() async throws -> FileChanges { try await files("changes", as: FileChanges.self) }
+    func diff(of path: String) async throws -> String { try await files("changes.diff", path, as: FileDiff.self).diff }
+    func directory(_ path: String, showHidden: Bool) async throws -> RemoteDirectory {
+        guard let app, app.supports(.fileDetails) else { return try await files("files.list", path, as: RemoteDirectory.self) }
+        return try await app.request(["method": "files.list", "sessionId": sessionId, "path": path, "showHidden": showHidden], as: RemoteDirectory.self)
+    }
+    func file(_ path: String) async throws -> RemoteFile { try await files("files.read", path, as: RemoteFile.self) }
+
+    var canRevealFiles: Bool { app?.supports(.revealFile) == true }
+    func revealFile(_ path: String) async throws {
+        try await app?.perform(["method": "files.reveal", "sessionId": sessionId, "path": path])
+    }
+
+    /// 读取失败时保留上一次的结果：它只是附带信息，不打断对话。
+    private func loadContext() async {
+        guard let app, app.supports(.thinking), let next = try? await app.request(["method": "context", "sessionId": sessionId], as: SessionContext.self) else { return }
+        context = next
+    }
+
+    /// 只影响这条对话，从下一次回复开始生效。
+    func setThinking(_ level: String) async {
+        guard let alias = view?.modelAlias, level != context?.thinking else { return }
+        _ = await act("没能调整思考强度。") { app in
+            _ = try await app.request(["method": "model", "sessionId": self.sessionId, "alias": alias, "thinking": level], as: ModelSwitch.self)
+        }
+        await loadContext()
+    }
+
     func switchModel(to choice: ModelChoice) async {
         let switched = await act("切换模型失败。", applied: { self.view?.modelAlias == choice.alias }) { app in
             _ = try await app.request(["method": "model", "sessionId": self.sessionId, "alias": choice.alias], as: ModelSwitch.self)
         }
         if let app, switched { view = try? await app.request(["method": "open", "projectId": projectId, "sessionId": sessionId], as: RemoteView.self) }
+        if switched { await loadContext() }
     }
 
     // MARK: - 附件
@@ -392,6 +526,22 @@ final class SessionModel {
                 // 电脑明确拒绝（不是图片、文件已删除、无法解码）；断线、重连中尚未重新选中会话时下次再试。
                 throw ThumbnailUnavailable()
             }
+        }
+    }
+
+    var canOpenOriginals: Bool { app?.supports(.fullImages) == true }
+
+    /// 分块读取图片原图；progress 是已读到的比例。只留在内存里，不写到手机上。
+    func original(for attachment: AttachmentRef, progress: (Double) -> Void) async throws -> Data {
+        guard let app else { throw CancellationError() }
+        var data = Data()
+        while true {
+            try Task.checkCancellation()
+            let chunk = try await app.request(["method": "attachment.read", "sessionId": sessionId, "path": attachment.path, "offset": data.count], as: ImageChunk.self)
+            guard let bytes = Data(base64Encoded: chunk.data), !bytes.isEmpty else { throw EngineError(message: "没能读取原图。") }
+            data.append(bytes)
+            if data.count >= chunk.size { return data }
+            progress(Double(data.count) / Double(chunk.size))
         }
     }
 

@@ -120,6 +120,7 @@ import {
 import { recentEmotionMessagesFromEvents } from "./context/emotionMessages.js";
 import { isActivityMemory } from "../activity/modelContext.js";
 import { activityContextForTurn, type ActivityChatContext } from "../activity/chatContext.js";
+import { isBareGreeting } from "../activity/greeting.js";
 import { ActivityStore } from "../activity/store.js";
 import { FatigueService } from "./context/fatigue.js";
 import { runMemoryCommand } from "./context/memoryCommands.js";
@@ -160,9 +161,14 @@ import type { SessionGoalExpectation, SessionGoalStore } from "../runtime/Sessio
 import { recordSessionGoalRequestUsage } from "../runtime/sessionGoalUsage.js";
 import { personalStateDir, readPersonalMainPointer } from "../runtime/personalMain.js";
 import {
-  parsePersonalPromise, personalBusyRules, personalMainPrompt, personalPromiseJudgePrompt, personalToolGate, personalUnattendedRules, readPersonalRunSettings, type PersonalGrants
+  externalRunSettings, parsePersonalPromise, personalBusyRules, personalDispatchPrompt, personalPromiseJudgePrompt, personalRolePrompt, personalToolGate, personalUnattendedRules, readPersonalRunSettings, type PersonalGrants
 } from "../runtime/personalPolicy.js";
+import {
+  parsePersonalInboundDecision, personalInboundJudgeInput, personalInboundJudgePrompt, type PersonalInboundDecision, type PersonalInboundMessage
+} from "../runtime/personalInbound.js";
+import { listPersonalPreferences, personalPreferencesPrompt } from "../runtime/personalPreferences.js";
 import { listPersonalRuns } from "../runtime/personalRuns.js";
+import { listProjectTasks } from "../runtime/projectTasks.js";
 import { freshRecipeSuggestions, RecipeStateStore } from "../session/recipes.js";
 import { resolveRunBudget, type RunBudget } from "./runBudget.js";
 import { undeliveredMessageNotices } from "../session/queuedMessages.js";
@@ -254,6 +260,8 @@ export interface AgentRunOptions {
   source?: "heartbeat" | "auto";
   /** 已派出的个人助手运行归属不随主对话切换而改变。 */
   personalRun?: boolean;
+  /** 由外部消息引出的后台运行，五类操作都先问用户。 */
+  externalRun?: boolean;
   confirmPermission?: (request: AgentPermissionRequest) => Promise<AgentPermissionResult>;
   maxSteps?: number;
   continueFrom?: AgentMessage[];
@@ -626,10 +634,12 @@ export class AgentSession {
   }
 
   async initialize(): Promise<void> {
-    await this.contextMemory.initialize();
-    await this.identityStorage.initialize();
-    await this.soulStorage.initialize();
-    await this.fatigueService.initialize();
+    await Promise.all([
+      this.contextMemory.initialize(),
+      this.identityStorage.initialize(),
+      this.soulStorage.initialize(),
+      this.fatigueService.initialize()
+    ]);
   }
 
   private async extensionPrompt(capabilitySelection?: AgentCapabilitySelection, runId?: string): Promise<{ prompt?: string; loadedSkills: string[] }> {
@@ -661,9 +671,10 @@ export class AgentSession {
     this.recorder.record({ type: "message_metadata", messageId, metadata: { loadedSkills: [...skills] } });
   }
 
-  private async dailyNotesPrompt(now = new Date()): Promise<string | undefined> {
+  private async dailyNotesPrompt(input: string, now: Date): Promise<string | undefined> {
     try {
-      return await readFileMemoryPrompt(now, { allowActivity: this.activeConfig.activity.enabled });
+      // 活动日记逐条记着分支、文件和命令；纯问候只用 recentActivityForGreeting 给的大致情况。
+      return await readFileMemoryPrompt(now, { allowActivity: this.activeConfig.activity.enabled && !isBareGreeting(input) });
     } catch {
       return undefined;
     }
@@ -744,10 +755,10 @@ export class AgentSession {
     }
   }
 
-  /** 只有个人助手主对话带角色说明；主对话指针只存在于个人助手工作区。读取失败按普通会话处理。 */
-  private async personalAssistantPrompt(): Promise<string | undefined> {
+  /** 只有个人助手主对话带角色和任务调度两层；别的会话（包括主对话交给项目的会话）没有。读取失败按普通会话处理。 */
+  private async personalAssistantPrompt(): Promise<{ role: string; dispatch: string } | undefined> {
     const main = await readPersonalMainPointer(this.persistenceRoot()).catch(() => undefined);
-    return main === this.recorder.sessionId ? personalMainPrompt() : undefined;
+    return main === this.recorder.sessionId ? { role: personalRolePrompt(), dispatch: personalDispatchPrompt() } : undefined;
   }
 
   /**
@@ -768,12 +779,42 @@ export class AgentSession {
     }
   }
 
-  /** 主对话里还在跑的后台运行；不是主对话或没有在跑的时返回 undefined。 */
+  /**
+   * 一条外部消息该怎么处理。用工具模型判断，不带工具、不写进会话；带上身份资料、主动偏好和相关记忆，才知道谁和什么事对用户重要。
+   * 没有工具模型时返回 no_model，判断失败时返回 undefined。
+   */
+  async personalInboundDecision(message: PersonalInboundMessage, signal?: AbortSignal): Promise<PersonalInboundDecision | "no_model" | undefined> {
+    const model = this.toolModel();
+    if (!model) return "no_model";
+    try {
+      const { identity } = this.activeConfig.context;
+      const [profile, preferences, memories] = await Promise.all([
+        identity.enabled ? this.identityStorage.promptText(identity.userEnabled).catch(() => undefined) : undefined,
+        listPersonalPreferences().catch(() => []),
+        this.activePersonalization.useMemories
+          ? this.memoryRetriever.retrieve(`${message.app} ${message.subject}\n${message.text.slice(0, 500)}`, [], {
+            limit: 5, maxChars: 2_000, rewriteQuery: false, automatic: true, signal,
+            allowEntry: (entry) => entry.userId === undefined && (this.activeConfig.activity.enabled || !isActivityMemory(entry))
+          }).catch(() => undefined)
+          : undefined
+      ]);
+      const recalled = memories?.matches.map((match) => match.excerpt).join("\n");
+      const result = await generateNativeText(model, [{ role: "user", content: [{ type: "text", text: personalInboundJudgeInput(message, [
+        profile ?? "", personalPreferencesPrompt(preferences), recalled ? `Related memories:\n${recalled}` : ""
+      ]) }] }], { systemPrompt: personalInboundJudgePrompt(message.autoStart), signal, timeoutMs: 30_000, maxOutputTokens: 300, reasoning: "off" });
+      return parsePersonalInboundDecision(result.text, message.autoStart);
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** 主对话里还在跑的后台运行和交给项目的任务；不是主对话或没有在跑的时返回 undefined。 */
   private async personalBusyTurnRules(): Promise<string | undefined> {
     try {
       const main = await readPersonalMainPointer(this.persistenceRoot());
       if (main !== this.recorder.sessionId) return undefined;
-      return personalBusyRules((await listPersonalRuns()).filter(run => run.parentSessionId === main));
+      const [runs, projectTasks] = await Promise.all([listPersonalRuns(), listProjectTasks()]);
+      return personalBusyRules(runs.filter(run => run.parentSessionId === main), projectTasks.filter(task => task.parentSessionId === main));
     } catch {
       return undefined;
     }
@@ -797,7 +838,7 @@ export class AgentSession {
       this.parentThreadPrompt(),
       this.personalAssistantPrompt(),
       this.currentEmotionPrompt(promptNow),
-      this.dailyNotesPrompt(promptNow),
+      this.dailyNotesPrompt(input, promptNow),
       this.activityContextPrompt(input, promptNow, signal)
     ]);
     const [selectionResult, contextResult] = await Promise.allSettled([capabilitySelection, contextPromise]);
@@ -1973,7 +2014,7 @@ export class AgentSession {
     await this.recorder.flush();
     if (runOptions.source === "auto") {
       const background = (await readSessionCatalogRecord(this.persistenceRoot(), this.recorder.sessionId))?.background;
-      if (background && background.kind !== "triage") runOptions = { ...runOptions, personalRun: true };
+      if (background && background.kind !== "triage") runOptions = { ...runOptions, personalRun: true, externalRun: background.external };
     }
     const executionEvents = await readSessionEvents(this.recorder.filePath);
     const acpProviders = executionEvents.flatMap((event) => (event.type === "message_metadata" || event.type === "user_message")
@@ -2320,7 +2361,7 @@ export class AgentSession {
           // 心跳与自动回合都是用户不在场时运行，同样受个人助手的后台规则约束。
           if (runOptions.source !== undefined) {
             const personal = await readPersonalRunSettings(this.persistenceRoot(), runOptions.personalRun).catch(() => undefined);
-            if (personal) prompt = appendHostTurnRules(prompt, personalUnattendedRules(personal));
+            if (personal) prompt = appendHostTurnRules(prompt, personalUnattendedRules(runOptions.externalRun ? externalRunSettings(personal) : personal));
           } else if (!runOptions.emptyTurn) {
             // 主对话有后台运行在跑时，新消息先分流：闲聊直接回，新工作另派，同一件事转给那次运行。
             const busy = await this.personalBusyTurnRules();
@@ -2489,7 +2530,7 @@ export class AgentSession {
     const release = this.beginOperation("notice");
     this.recorder.setRuntimeContext({ runId: options.runId ?? randomUUID(), turnId: options.turnId ?? randomUUID() });
     try {
-      const message: AgentAssistantMessage = { role: "assistant", content: [{ type: "text", text: notice.content }], stopReason: "stop" };
+      const message: AgentAssistantMessage = { role: "assistant", content: [{ type: "text", text: notice.content }], stopReason: "stop", postedFrom: notice.source };
       const reference = this.recordCanonicalMessage({ type: "agent_message", message, metadata: notice.metadata });
       this.contextMessageReferences.push(reference);
       this.contextMemory.replaceHistory([...this.contextMemory.getHistory(), message]);
@@ -2837,8 +2878,13 @@ export class AgentSession {
       if (reference) referenceByMessage.set(message, reference);
     }
     const savedEmotionSnapshots = new Map<string, string>();
+    // 同一步骤内（步骤启动、transformContext、以及触发阈值压缩后的二次投影）复用同一份情绪快照，避免重复扫盘。
+    let stepEmotionPrompt: { loaded: boolean; value: string | undefined } = { loaded: false, value: undefined };
     const refreshEmotion = async (currentMessages: AgentMessage[]): Promise<void> => {
-      const prompt = await this.currentEmotionPrompt();
+      if (!stepEmotionPrompt.loaded) {
+        stepEmotionPrompt = { loaded: true, value: await this.currentEmotionPrompt() };
+      }
+      const prompt = stepEmotionPrompt.value;
       refreshRuntimeTurnContext(currentMessages, prompt);
       const message = [...currentMessages].reverse().find(item => item.role === "user" && !isRuntimeContext(item));
       const messageId = message && referenceByMessage.get(message)?.id;
@@ -2847,6 +2893,17 @@ export class AgentSession {
       if (!messageId || !snapshot || savedEmotionSnapshots.get(messageId) === snapshot) return;
       this.recorder.record({ type: "message_metadata", messageId, metadata: { emotionSnapshot: snapshot } });
       savedEmotionSnapshots.set(messageId, snapshot);
+    };
+    let cachedStepSkillPrompt: { skills?: AgentCapabilitySelection["skills"]; runId?: string; value?: string } | undefined;
+    const resolveStepSkillPrompt = async (): Promise<string | undefined> => {
+      const skills = runOptions.capabilitySelection?.skills;
+      const runId = runOptions.runId;
+      if (cachedStepSkillPrompt && cachedStepSkillPrompt.skills === skills && cachedStepSkillPrompt.runId === runId) {
+        return cachedStepSkillPrompt.value;
+      }
+      const value = (await this.skillPrompt(skills, runId))?.trim();
+      cachedStepSkillPrompt = { skills, runId, value };
+      return value;
     };
     let loopContext: AgentContext;
     try {
@@ -3142,6 +3199,7 @@ export class AgentSession {
           return editingTools(activeModelSettings).filter(tool => added.has(tool.name));
         },
         prepareNextTurn: async ({ context, toolResults }) => {
+          stepEmotionPrompt = { loaded: false, value: undefined };
           coordinator.assertCanContinue();
           const discovered = toolResults
             .filter((result) => result.toolName === toolSearchToolName && !result.isError)
@@ -3193,10 +3251,12 @@ export class AgentSession {
         onRequestContext: async (context) => {
           discoveryHistory = context.messages;
           this.contextMemory.recordToolSchema(context.tools);
+          const toolSources = new Map<string, ReturnType<typeof this.options.toolRegistry.listEntries>[number]["source"]>();
+          for (const entry of this.options.toolRegistry.listEntries()) toolSources.set(entry.tool.name, entry.source);
           this.contextMemory.recordRequest({
             ...context,
-            toolSources: new Map(this.options.toolRegistry.listEntries().map(({ tool, source }) => [tool.name, source])),
-            skillPrompt: (await this.skillPrompt(runOptions.capabilitySelection?.skills, runOptions.runId))?.trim()
+            toolSources,
+            skillPrompt: await resolveStepSkillPrompt()
           });
           emitUpdate({ type: "context.updated", context: await this.contextStatus() });
         },
@@ -4656,7 +4716,9 @@ export class AgentSession {
       runId: runOptions.runId,
       turnId: runOptions.turnId,
       toolGate: runOptions.source !== undefined
-        ? async (toolName, capability, args) => await personalToolGate(this.persistenceRoot(), toolName, capability, args, this.personalGrants, runOptions.personalRun)
+        ? async (toolName, capability, args) => await personalToolGate(this.persistenceRoot(), toolName, capability, args,
+          // 外部内容引出的运行每一步都问：批准一条无害命令，不能让后面的同类操作跟着放行。
+          runOptions.externalRun ? undefined : this.personalGrants, runOptions.personalRun, runOptions.externalRun)
         : undefined
     };
   }

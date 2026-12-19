@@ -3,6 +3,7 @@ import { createDesktopReadRequest } from "../../readRequests.js";
 import type { ActivityRuntimeSnapshot } from "../../../activity/types.js";
 import type { DesktopAgentEventEnvelope, DesktopApi, DesktopApplicationImportsChanged, DesktopBrowserSnapshot, DesktopMenuAction, DesktopQuickChatScreenContext, DesktopSessionHandoff, DesktopSettingsCloseRequest, DesktopTerminalEvent } from "../../protocol.js";
 import { desktopIpc } from "../../protocol.js";
+import type { PersonalPresence } from "../../../runtime/personalPresence.js";
 import "./computerUse.js";
 import "./appshots.js";
 import "./windowCapture.js";
@@ -145,7 +146,15 @@ const api: DesktopApi = {
   personalSetMain: async (projectId, sessionId) => await ipcRenderer.invoke(desktopIpc.personalSetMain, projectId, sessionId),
   personalNewMain: async () => await ipcRenderer.invoke(desktopIpc.personalNewMain),
   personalPastMains: async () => await ipcRenderer.invoke(desktopIpc.personalPastMains),
-  personalOverview: async () => await ipcRenderer.invoke(desktopIpc.personalOverview),
+  personalMacNotifications: async (patch) => await ipcRenderer.invoke(desktopIpc.personalMacNotifications, patch),
+  personalOverview: async () => await readRequest(desktopIpc.personalOverview),
+  personalPresence: async () => await ipcRenderer.invoke(desktopIpc.personalPresence),
+  personalPresenceSeen: async () => { await ipcRenderer.invoke(desktopIpc.personalPresenceSeen); },
+  onPersonalPresence(listener) {
+    const handler = (_event: Electron.IpcRendererEvent, presence: PersonalPresence): void => listener(presence);
+    ipcRenderer.on(desktopIpc.personalPresenceChanged, handler);
+    return () => ipcRenderer.removeListener(desktopIpc.personalPresenceChanged, handler);
+  },
   personalAction: async (action) => { await ipcRenderer.invoke(desktopIpc.personalAction, action); },
   personalPreferences: async () => await ipcRenderer.invoke(desktopIpc.personalPreferences),
   personalAddPreference: async text => await ipcRenderer.invoke(desktopIpc.personalAddPreference, text),
@@ -283,7 +292,7 @@ const api: DesktopApi = {
   saveAttachment: async (projectId, name, mimeType, bytes) => await ipcRenderer.invoke(desktopIpc.saveAttachment, projectId, name, mimeType, bytes),
   resolveDroppedFile: (file) => webUtils.getPathForFile(file),
   listWorkspaceDirectory: async (projectId, relativePath) => await ipcRenderer.invoke(desktopIpc.listWorkspaceDirectory, projectId, relativePath),
-  workspaceFileIndex: async (projectId) => await ipcRenderer.invoke(desktopIpc.workspaceFileIndex, projectId),
+  workspaceFileIndex: async (projectId) => await readRequest(desktopIpc.workspaceFileIndex, projectId),
   readWorkspaceFile: async (projectId, relativePath) => await ipcRenderer.invoke(desktopIpc.readWorkspaceFile, projectId, relativePath),
   htmlPreviewUrl: async (projectId, relativePath) => await ipcRenderer.invoke(desktopIpc.htmlPreviewUrl, projectId, relativePath),
   getWorkspaceMediaUrl: async (projectId, relativePath) => await ipcRenderer.invoke(desktopIpc.getWorkspaceMediaUrl, projectId, relativePath),
@@ -307,7 +316,7 @@ const api: DesktopApi = {
   setPluginSettings: async (projectId, pluginId, settings, scope) => await ipcRenderer.invoke(desktopIpc.pluginSetSettings, projectId, pluginId, settings, scope),
   uninstallPlugin: async (projectId, pluginId, scope) => await ipcRenderer.invoke(desktopIpc.pluginUninstall, projectId, pluginId, scope),
   openPluginDirectory: async (projectId, scope) => await ipcRenderer.invoke(desktopIpc.pluginOpenDirectory, projectId, scope),
-  mcpSnapshot: async (projectId) => await ipcRenderer.invoke(desktopIpc.mcpSnapshot, projectId),
+  mcpSnapshot: async (projectId) => await readRequest(desktopIpc.mcpSnapshot, projectId),
   mcpCatalog: async () => await ipcRenderer.invoke(desktopIpc.mcpCatalog),
   mcpRefreshCatalog: async () => await ipcRenderer.invoke(desktopIpc.mcpRefreshCatalog),
   mcpUpsertServer: async (projectId, originalName, draft, expectedConfigRevision) => await ipcRenderer.invoke(

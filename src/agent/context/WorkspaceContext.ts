@@ -42,6 +42,8 @@ export class WorkspaceContext {
   private instructionFileCache = new Map<string, { fingerprint: string; content: string }>();
   private repoMapRefreshedAt: string | undefined;
   private repoMapDirty = true;
+  private repoMapFullScanRequired = true;
+  private readonly dirtyRepoPaths = new Set<string>();
   private initialized = false;
 
   constructor(
@@ -94,12 +96,18 @@ export class WorkspaceContext {
     const paths = collectPaths(args, result);
     for (const filePath of paths) addUnique(this.activePaths, filePath, 24);
     addUnique(this.recentSummaries, summarizeToolResult(tool, paths, result), 12);
-    if (
-      tool === "Bash"
-      || (["Write", "Edit", "apply_patch"].includes(tool) && !isFailure(result))
-    ) {
+    if (tool === "Bash") {
       this.snapshotDirty = true;
       this.repoMapDirty = true;
+      this.repoMapFullScanRequired = true;
+    } else if (["Write", "Edit", "apply_patch"].includes(tool) && !isFailure(result)) {
+      this.snapshotDirty = true;
+      this.repoMapDirty = true;
+      if (paths.length === 0 || this.repoEntries.length === 0) {
+        this.repoMapFullScanRequired = true;
+      } else {
+        for (const filePath of paths) this.dirtyRepoPaths.add(filePath);
+      }
     }
   }
 
@@ -114,6 +122,7 @@ export class WorkspaceContext {
   invalidateSnapshot(): void {
     this.snapshotDirty = true;
     this.repoMapDirty = true;
+    this.repoMapFullScanRequired = true;
   }
 
   status(): WorkspaceContextStatus {
@@ -148,6 +157,45 @@ export class WorkspaceContext {
   private async refreshRepoMap(signal?: AbortSignal): Promise<void> {
     signal?.throwIfAborted();
     if (!this.repoMapDirty) return;
+    if (!this.repoMapFullScanRequired && this.repoEntries.length > 0 && this.dirtyRepoPaths.size > 0 && this.dirtyRepoPaths.size <= 16) {
+      const targets = [...this.dirtyRepoPaths];
+      const byPath = new Map(this.repoEntries.map((entry) => [entry.path, entry]));
+      let needsFullScan = false;
+      for (const rawPath of targets) {
+        signal?.throwIfAborted();
+        let relativePath: string;
+        try {
+          const resolved = resolveWorkspacePath(this.workspaceRoot, rawPath, this.ignore);
+          relativePath = toWorkspaceRelative(this.canonicalWorkspaceRoot, resolved);
+          const stat = await fs.stat(resolved, { bigint: true });
+          const fingerprint = [stat.dev, stat.ino, stat.mode, stat.size, stat.mtimeNs, stat.ctimeNs].join(":");
+          const cached = this.repoEntryCache.get(relativePath);
+          const entry = cached?.fingerprint === fingerprint
+            ? cached.entry
+            : await buildRepoMapEntry(this.workspaceRoot, this.ignore, relativePath, signal);
+          if (entry) {
+            this.repoEntryCache.set(relativePath, { fingerprint, entry });
+            byPath.set(relativePath, entry);
+          } else if (byPath.has(relativePath)) {
+            byPath.set(relativePath, { path: relativePath, role: classifyRepoRole(relativePath), symbols: [], imports: [], exports: [] });
+          } else if (byPath.size >= maxRepoFiles) {
+            needsFullScan = true;
+            break;
+          }
+        } catch {
+          needsFullScan = true;
+          break;
+        }
+      }
+      if (!needsFullScan) {
+        signal?.throwIfAborted();
+        this.repoEntries = [...byPath.values()].sort((left, right) => left.path.localeCompare(right.path));
+        this.dirtyRepoPaths.clear();
+        this.repoMapRefreshedAt = new Date().toISOString();
+        this.repoMapDirty = false;
+        return;
+      }
+    }
     const files = (await scanWorkspaceFiles(this.workspaceRoot, this.ignore, maxRepoFiles, signal)).sort((left, right) => left.localeCompare(right));
     const nextCache = new Map<string, { fingerprint: string; entry: RepoMapEntry }>();
     const entries = await mapWithConcurrency(files, repoMapConcurrency, async (filePath) => {
@@ -170,6 +218,8 @@ export class WorkspaceContext {
     signal?.throwIfAborted();
     this.repoEntries = entries;
     this.repoEntryCache = nextCache;
+    this.dirtyRepoPaths.clear();
+    this.repoMapFullScanRequired = false;
     this.repoMapRefreshedAt = new Date().toISOString();
     this.repoMapDirty = false;
   }

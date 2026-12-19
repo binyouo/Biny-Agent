@@ -163,6 +163,8 @@ export class BinyTui {
   private exiting = false;
   private exitSummary: TuiExitSummary | undefined;
   private unsubscribe: (() => void) | undefined;
+  private pendingDeltaEvent: Extract<AgentHostEvent, { type: "assistant.delta" }> | undefined;
+  private deltaFlushTimer: ReturnType<typeof setTimeout> | undefined;
   private readonly mcpStatusTracker = new McpStatusTracker();
   private mcpStatusRuntime: RuntimeHostClient | undefined;
   private mcpStatusRevision: number | undefined;
@@ -347,10 +349,18 @@ export class BinyTui {
         }
       }
       if (update.event) {
-        this.dispatch(update.event);
-        if (update.event.type === "context.updated") this.applyLiveContextUsage(update.event);
+        if (update.event.type === "assistant.delta") {
+          this.enqueueAssistantDelta(update.event);
+        } else {
+          this.flushPendingDelta();
+          this.dispatch(update.event);
+          if (update.event.type === "context.updated") this.applyLiveContextUsage(update.event);
+        }
       }
-      else if (update.snapshot.state.kind === "maintenance") this.dispatch({ type: "maintenance.started" });
+      else if (update.snapshot.state.kind === "maintenance") {
+        this.flushPendingDelta();
+        this.dispatch({ type: "maintenance.started" });
+      }
       else {
         this.syncPermissionDialog();
         this.refreshChrome();
@@ -458,15 +468,44 @@ export class BinyTui {
     this.editor.setAutocompleteProvider(provider);
   }
 
+  private enqueueAssistantDelta(event: Extract<AgentHostEvent, { type: "assistant.delta" }>): void {
+    const previous = this.pendingDeltaEvent;
+    if (previous && previous.sessionId === event.sessionId && previous.runId === event.runId) {
+      this.pendingDeltaEvent = { ...previous, content: previous.content + event.content };
+    } else {
+      if (previous) this.flushPendingDelta();
+      this.pendingDeltaEvent = event;
+    }
+    if (!this.deltaFlushTimer) {
+      // 合并高频流式文本片段，避免每个 token 全量重排 Markdown 和重复请求渲染。
+      this.deltaFlushTimer = setTimeout(() => {
+        this.deltaFlushTimer = undefined;
+        this.flushPendingDelta();
+      }, 33);
+    }
+  }
+
+  private flushPendingDelta(): void {
+    if (this.deltaFlushTimer) {
+      clearTimeout(this.deltaFlushTimer);
+      this.deltaFlushTimer = undefined;
+    }
+    const event = this.pendingDeltaEvent;
+    if (!event) return;
+    this.pendingDeltaEvent = undefined;
+    this.dispatch(event);
+  }
+
   private dispatch(event: Parameters<typeof tuiReducer>[1]): void {
     if (event.type === "skill_extraction.updated" && event.stage === "done" && event.skillName) {
       this.notify(`${event.updated ? "已更新技能" : "已提取新技能"} ${event.skillName}，下一回合可用。`);
     }
     const nextState = tuiReducer(this.state, event);
-    if (nextState === this.state && event.type === "reasoning.delta") return;
+    if (nextState === this.state && (event.type === "reasoning.delta" || event.type === "tool.input" || event.type === "context.updated" || event.type === "preparation.updated")) return;
+    const transcriptChanged = nextState.transcript !== this.state.transcript;
     this.state = nextState;
     this.syncPermissionDialog();
-    this.chatContainer.sync(this.state.transcript);
+    if (transcriptChanged) this.chatContainer.sync(this.state.transcript);
     this.refreshChrome();
   }
 
@@ -477,7 +516,7 @@ export class BinyTui {
   private refreshChrome(): void {
     if (this.exiting) return;
     const status = runtimeStatus(this.runtimeSnapshot);
-    this.status.setState(status, this.state.turnStartedAt, this.state.lastWorkedMs);
+    this.status.setState(status, this.state.turnStartedAt, this.state.lastWorkedMs, false);
     this.status.setQueuedCount(this.runtimeSnapshot?.queuedMessages?.length ?? 0);
     this.status.setGoal(this.runtimeSnapshot?.sessionGoal);
     this.footer.setData(this.footerData());
@@ -1714,6 +1753,8 @@ export class BinyTui {
   async exit(): Promise<void> {
     if (this.exiting) return;
     this.exiting = true;
+    if (this.deltaFlushTimer) { clearTimeout(this.deltaFlushTimer); this.deltaFlushTimer = undefined; }
+    this.pendingDeltaEvent = undefined;
     this.status.dispose();
     try {
       const runtime = this.runtime;

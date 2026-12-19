@@ -77,16 +77,18 @@ export class DesktopThreadBriefService {
       case "overview": break;
       case "configure": this.engine.setConfig(request.config); break;
       case "history": {
-        history = [];
-        for (const project of this.options.state.projects()) {
-          if (project.missing) continue;
+        const activeProjects = this.options.state.projects().filter((project) => !project.missing);
+        const perProject = await Promise.all(activeProjects.map(async (project) => {
           const root = await this.options.projects.dataRoot(project);
           const entries = await listSessionCatalog(root);
-          for (const entry of entries) {
-            history.push({ sessionId: entry.id, projectId: project.id,
-              title: entry.title ?? entry.summary.firstUserMessage.slice(0, 120), createdAt: entry.summary.createdAt });
-          }
-        }
+          return entries.map((entry) => ({
+            sessionId: entry.id,
+            projectId: project.id,
+            title: entry.title ?? entry.summary.firstUserMessage.slice(0, 120),
+            createdAt: entry.summary.createdAt
+          }));
+        }));
+        history = perProject.flat();
         history.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         history = history.slice(0, 500);
         break;
@@ -148,10 +150,25 @@ export class DesktopThreadBriefService {
     }
     if (request.action !== "overview" && request.action !== "history") this.options.onChange?.();
     const snapshot = store.snapshot();
+    // 单次快照内同一 (projectId, sessionId) 常在 briefs / suggestions / projects 中重复出现，按请求内记忆去重。
+    const threadVisibility = new Map<string, Promise<boolean>>();
+    const checkThreadVisible = (thread: BriefThreadReference): Promise<boolean> => {
+      const key = `${thread.projectId}\0${thread.sessionId}`;
+      let pending = threadVisibility.get(key);
+      if (!pending) {
+        pending = this.isVisibleThread(thread);
+        threadVisibility.set(key, pending);
+      }
+      return pending;
+    };
+    const checkSuggestionVisible = async (suggestion: { threads: readonly BriefThreadReference[] }): Promise<boolean> => {
+      for (const thread of suggestion.threads) if (!await checkThreadVisible(thread)) return false;
+      return true;
+    };
     const [briefs, suggestions, projects] = await Promise.all([
-      Promise.all(snapshot.briefs.map(async (brief) => await this.isVisibleThread(brief) ? brief : undefined)),
-      Promise.all(snapshot.suggestions.map(async (suggestion) => await this.isVisibleSuggestion(suggestion) ? suggestion : undefined)),
-      Promise.all(snapshot.projects.map(async (project) => await this.isVisibleSuggestion(project) ? project : undefined))
+      Promise.all(snapshot.briefs.map(async (brief) => await checkThreadVisible(brief) ? brief : undefined)),
+      Promise.all(snapshot.suggestions.map(async (suggestion) => await checkSuggestionVisible(suggestion) ? suggestion : undefined)),
+      Promise.all(snapshot.projects.map(async (project) => await checkSuggestionVisible(project) ? project : undefined))
     ]);
     return { ...snapshot, briefs: briefs.filter((brief) => brief !== undefined), projects: projects.filter((project) => project !== undefined),
       lastError: snapshot.lastError && await this.isVisibleSessionId(snapshot.lastError.sessionId) ? snapshot.lastError : undefined,

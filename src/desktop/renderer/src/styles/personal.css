@@ -162,6 +162,18 @@ button.biny-personal-row:hover:not(:disabled) { background: var(--surface-hover)
 .biny-personal-popover-more { display: block; width: 100%; padding: 10px 14px; border: 0; border-top: 1px solid var(--border-subtle); background: transparent; color: var(--text-secondary); font: inherit; font-size: calc(12px * var(--font-scale, 1)); text-align: left; cursor: pointer; }
 .biny-personal-popover-more:hover { background: var(--surface-hover); color: var(--text); }
 
+/* 主对话交给项目的任务：一行会话卡片 */
+.biny-project-tasks { display: flex; flex-direction: column; gap: 6px; margin: 8px 0 0; }
+.biny-project-task { display: flex; width: 100%; max-width: 440px; align-items: center; gap: 8px; padding: 8px 12px; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--surface-raised); color: var(--text); font: inherit; font-size: calc(13px * var(--font-scale, 1)); text-align: left; cursor: pointer; }
+.biny-project-task:hover:not(:disabled) { background: var(--surface-hover); }
+.biny-project-task:disabled { cursor: default; }
+.biny-project-task > svg { flex: none; color: var(--text-tertiary); }
+.biny-project-task > svg:last-child { transform: rotate(-90deg); }
+.biny-project-task b { min-width: 0; flex: 1; overflow: hidden; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+.biny-project-task-name { max-width: 35%; flex: none; overflow: hidden; color: var(--text-secondary); text-overflow: ellipsis; white-space: nowrap; }
+.biny-project-notice { padding: 0; border: 0; background: transparent; font-family: inherit; cursor: pointer; }
+.biny-project-notice:hover { color: var(--text); }
+
 /* 后台结论回应的是哪句话 */
 .biny-reply-to { display: inline-flex; max-width: 100%; align-items: center; gap: 4px; margin: 0 0 4px; padding: 0; border: 0; background: transparent; color: var(--text-tertiary); font: inherit; font-size: calc(12px * var(--font-scale, 1)); cursor: pointer; }
 .biny-reply-to:hover { color: var(--text-secondary); }

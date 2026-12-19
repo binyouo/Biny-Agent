@@ -25,13 +25,16 @@ import { isTaskRunTerminal } from "../TaskRunStore.js";
 import { readTaskDefinition } from "../taskVerification.js";
 import { isNotFound } from "./lifecycle.js";
 import { executeRuntimeHostMemoryOperation } from "./memory-operations.js";
+import { personalInboundMessageSchema } from "../personalInbound.js";
+import { connectProjectHost, projectSessionState, projectTaskHostAlive } from "./projectHosts.js";
+import { executePersonalProjectOperation, executeProjectTaskOperation } from "./project-operations.js";
 import { OperationCompletion, OperationDispatcher, commandWritesSession, operationLane } from "./operations.js";
 import { type HostRequestFrame } from "./protocol.js";
 import { SessionRuntimeRegistry, type ManagedSessionRuntime } from "./registry.js";
 import { RuntimeHostResourceRegistry } from "./resources.js";
 import { createRuntimeHostBusinessComposition, type RuntimeHostBusinessComposition } from "./scheduling.js";
 import { redactSecrets } from "../../utils/secrets.js";
-import { isPersonalWorkspace } from "../personalMain.js";
+import { isPersonalWorkspace, readPersonalMainPointer } from "../personalMain.js";
 import { recordPersonalRoutineSource } from "../personalRoutines.js";
 import { listPersonalRuns } from "../personalRuns.js";
 import type { HostRegistration, RuntimeHostFactory, RuntimeHostFactoryOptions } from "./types.js";
@@ -249,6 +252,14 @@ export class RuntimeHostExecution {
           return (await this.registry.ensure(sessionId, await this.factoryOptionsForSession(sessionId))).commands;
         },
       listResidentSessions: () => this.registry.list(),
+      projects: {
+        hostEpoch: registration.hostEpoch,
+        sharedRoot: () => this.worktrees.repoRoot,
+        localStates: () => new Map(this.registry.list().map(entry => [entry.sessionId, projectSessionState(entry.runtime.getSnapshot())])),
+        connect: async (project, spawn) => await connectProjectHost(project, spawn, registration),
+        hostAlive: projectTaskHostAlive,
+        authorize: async (sessionId, scope) => await this.authorizeMainConversation(sessionId, scope)
+      },
       sessionExists: async (sessionId) => this.registry.get(sessionId) !== undefined
         || (await listSessionFiles(this.host.registration.persistenceRoot)).includes(`${sessionId}.jsonl`),
       canStartAutomationRun: () => !this.host.admission.isDraining(),
@@ -955,6 +966,11 @@ export class RuntimeHostExecution {
           task: requiredString(payload.task, "task"),
           parentSessionId: requiredString(payload.sessionId, "sessionId")
         }), runtime);
+      case "personal.inbound": {
+        const message = personalInboundMessageSchema.parse(payload.message);
+        // 分诊要等模型，不占住准入通道。
+        return await this.host.executeAdmission(async () => new OperationCompletion(this.businessComposition.personalInbound.receive(message)), runtime);
+      }
       case "personal.run.list":
         return await listPersonalRuns();
       case "personal.run.message":
@@ -962,6 +978,16 @@ export class RuntimeHostExecution {
           requiredString(payload.runId, "runId"), requiredString(payload.message, "message")), runtime);
       case "personal.run.stop":
         return await this.host.executeControl(async () => await this.businessComposition.personalRuns.stopRun(requiredString(payload.runId, "runId")), runtime);
+      case "personal.project.sessions":
+      case "personal.project.start":
+      case "personal.project.send":
+      case "personal.project.stop":
+      case "personal.project.status":
+        return await this.host.executeControl(async () => await executePersonalProjectOperation(this.businessComposition.personalProjects, frame.operation, payload), runtime);
+      case "project.task.create":
+      case "project.task.message":
+      case "project.task.cancel":
+        return await this.host.executeControl(async () => await executeProjectTaskOperation(this.businessComposition.projectTasks, frame.operation, payload), runtime);
       case "graph.pause":
         return await this.host.executeControl(async () => commands.graphs.pauseGraph(requiredString(payload.graphId, "graphId")), runtime);
       case "graph.resume":
@@ -1439,6 +1465,20 @@ export class RuntimeHostExecution {
       return resident;
     }
     return await this.registry.ensure(sessionId, await this.factoryOptionsForSession(sessionId));
+  }
+
+  /**
+   * 跨项目的请求只接受主对话里用户引出的那一轮：命令凭证要对得上正在进行的回合，
+   * 用户不在场的回合（例行检查、外部消息引出的处理）不能借主对话去别的项目做事；兑现上一条回复里答应的事除外。
+   */
+  private async authorizeMainConversation(sessionId: string, scope: string | undefined): Promise<string> {
+    const refuse = (): never => { throw new Error("Only the user's main conversation can hand work to their projects, in a turn the user started and from a foreground command."); };
+    const entry = this.registry.get(sessionId);
+    if (!entry || scope === undefined || await readPersonalMainPointer(this.host.registration.persistenceRoot) !== sessionId) return refuse();
+    const runId = entry.commands.foregroundRunId(scope);
+    const source = entry.commands.runtimeAuthority.getRun(runId)?.continuationSource;
+    if (source !== undefined && source !== "message_queue" && !source.startsWith("personal-followup:")) return refuse();
+    return runId;
   }
 
   private async assertTaskWorktreeIdle(sessionId: string) {

@@ -39,15 +39,15 @@ const renderSidebar = (baseMode: "expanded" | "rail", personalActive: boolean): 
 };
 
 const expanded = renderSidebar("expanded", true);
-assert.match(expanded, /<button aria-current="page" aria-label="Biny" class="biny-sidebar-mascot is-active"/u, "展开的侧栏顶部是 Biny 头像圆盘，位于主对话时标为当前页");
-assert.equal(expanded.match(/class="biny-mascot-eye"/gu)?.length, 2, "头像叠两只可动的眼睛");
+assert.match(expanded, /<button aria-current="page" aria-label="Biny" class="biny-sidebar-mascot is-active"/u, "展开的侧栏顶部是 Biny 人物，位于主对话时标为当前页");
+assert.doesNotMatch(expanded, />Biny</u, "展开时只有头像，不再有名字行");
 const images = [...expanded.matchAll(/src="([^"]+)"/gu)].map(([, src]) => src!).filter((src) => src.startsWith("file:"));
-assert.equal(images.length, 7, "透明立绘加每只眼的眼白、虹膜、眼睑");
-for (const src of images) assert.ok(existsSync(fileURLToPath(src)), `头像图层缺文件：${src}`);
+assert.equal(images.length, 1, "画布画好前先显示静态立绘");
+assert.ok(existsSync(fileURLToPath(images[0]!)), `缺立绘文件：${images[0]!}`);
 assert.doesNotMatch(expanded, /biny-sidebar-personal[ "]/u, "展开时不再显示小头像行");
-assert.match(renderSidebar("expanded", false), /aria-label="Biny" class="biny-sidebar-mascot"/u, "不在主对话时圆盘不标当前页");
+assert.match(renderSidebar("expanded", false), /aria-label="Biny" class="biny-sidebar-mascot"/u, "不在主对话时不标当前页");
 
 const rail = renderSidebar("rail", false);
 assert.match(rail, /aria-label="Biny" class="biny-sidebar-settings-item biny-sidebar-personal"/u, "图标栏里只留小头像入口");
-assert.doesNotMatch(rail, /biny-mascot/u, "图标栏放不下眼睛动画的圆盘");
+assert.doesNotMatch(rail, /biny-mascot/u, "图标栏放不下人物");
 console.log("personal mascot tests passed");

@@ -77,12 +77,16 @@ import { createTemporalModelExtractor } from "../../../session/temporalModelExtr
 import { TemporalMemoryIndex } from "../../../session/temporalMemory.js";
 import { resolveSessionFile } from "../../../session/store.js";
 import type { DesktopPersonalService } from "./DesktopPersonalService.js";
+import type { DesktopMacNotifications } from "./DesktopMacNotifications.js";
 import type { DesktopPersonalOverview } from "./DesktopPersonalOverview.js";
+import type { DesktopPersonalPresence } from "./DesktopPersonalPresence.js";
 
 interface IpcContext {
   remoteAccess: RemoteAccess;
   personal: DesktopPersonalService;
   personalOverview: DesktopPersonalOverview;
+  personalPresence: DesktopPersonalPresence;
+  macNotifications: DesktopMacNotifications;
   remoteClient: DesktopRemoteClientService;
   remoteHosts: RemoteHostService;
   applicationImports: DesktopApplicationImports;
@@ -119,6 +123,9 @@ const personalSettingsPatchSchema = z.object({
   reportResults: z.boolean().optional(), permissions: personalPermissionsSchema.partial().optional(),
   quietHours: personalQuietHoursSchema.nullable().optional(), receiptEmoji: personalEmojiSchema.nullable().optional()
 }).strict();
+const macNotificationSettingsPatchSchema = z.object({
+  enabled: z.boolean().optional(), autoStart: z.boolean().optional(), mutedApps: z.array(z.string().min(1).max(200)).max(200).optional()
+}).strict().optional();
 const identityContentSchema = z.string().max(64 * 1024);
 const pluginScopeSchema = z.enum(["project", "global"]).optional();
 const identityReasonSchema = z.string().max(1_000).optional();
@@ -326,13 +333,14 @@ export function registerDesktopIpc(context: IpcContext): void {
   });
 
   handle(desktopIpc.commitSelection, async (_event, projectId: unknown, sessionId: unknown, activeView: unknown) => {
+    const parsedProjectId = idSchema.parse(projectId);
     await context.state.commitSelection(
-      idSchema.parse(projectId),
+      parsedProjectId,
       sessionId === undefined ? undefined : idSchema.parse(sessionId),
       activeViewSchema.parse(activeView)
     );
-    const workspace = await context.agents.prepareWorkspace(idSchema.parse(projectId));
-    if (workspace.runtimeError) throw new Error(workspace.runtimeError.message);
+    const runtimeError = context.agents.activateWorkspaceRuntime(parsedProjectId);
+    if (runtimeError) throw new Error(runtimeError.message);
   });
 
   handle(desktopIpc.setActiveView, async (_event, activeView: unknown) => {
@@ -859,9 +867,23 @@ export function registerDesktopIpc(context: IpcContext): void {
     assertBrowserSender(event);
     return await context.personal.pastMains();
   });
+  handleRecoveryGated(desktopIpc.personalMacNotifications, async (event, patch: unknown) => {
+    assertBrowserSender(event);
+    const parsed = macNotificationSettingsPatchSchema.parse(patch);
+    if (parsed) await context.personal.updateMacNotifications(parsed);
+    return await context.macNotifications.check();
+  });
   handle(desktopIpc.personalOverview, async (event) => {
     assertBrowserSender(event);
     return await context.personalOverview.overview();
+  });
+  handle(desktopIpc.personalPresence, async (event) => {
+    assertBrowserSender(event);
+    return await context.personalPresence.current();
+  });
+  handle(desktopIpc.personalPresenceSeen, (event) => {
+    assertBrowserSender(event);
+    context.personalPresence.acknowledge();
   });
   handleRecoveryGated(desktopIpc.personalAction, async (event, action: unknown) => {
     assertBrowserSender(event);
@@ -1629,11 +1651,12 @@ export function registerDesktopIpc(context: IpcContext): void {
   });
 
   handle(desktopIpc.openSystemSettings, async (_event, pane: unknown) => {
-    const selected = systemSettingsPaneSchema.parse(pane) as DesktopSystemSettingsPane;
+    const selected = z.enum([...systemSettingsPaneSchema.options, "full-disk-access"]).parse(pane);
     if (process.platform !== "darwin") return;
-    const urls: Record<DesktopSystemSettingsPane, string> = {
+    const urls: Record<typeof selected, string> = {
       "screen-recording": "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture",
-      accessibility: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility"
+      accessibility: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility",
+      "full-disk-access": "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles"
     };
     await shell.openExternal(urls[selected]);
   });

@@ -5,6 +5,7 @@ import type { ToolOptimizationOverview } from "../session/toolOptimizationOvervi
 import type { TaskInspection, TaskInspectionOptions } from "../runtime/TaskCommunication.js";
 import type { PersonalAction, PersonalPermissions, PersonalQuietHours, PersonalRunSettings } from "../runtime/personalPolicy.js";
 import type { PersonalOverview } from "../runtime/personalOverview.js";
+import type { PersonalPresence } from "../runtime/personalPresence.js";
 import type { PersonalPreference } from "../runtime/personalPreferences.js";
 import type { MessageReaction } from "../session/reactions.js";
 import type { ApplicationImportSource, ApplicationImportSnapshot, ApplicationImportPreview, ApplicationImportHistory } from "../imports/types.js";
@@ -178,7 +179,11 @@ export const desktopIpc = {
   personalSetMain: "desktop:personal:set-main",
   personalNewMain: "desktop:personal:new-main",
   personalPastMains: "desktop:personal:past-mains",
+  personalMacNotifications: "desktop:personal:mac-notifications",
   personalOverview: "desktop:personal:overview",
+  personalPresence: "desktop:personal:presence",
+  personalPresenceSeen: "desktop:personal:presence-seen",
+  personalPresenceChanged: "desktop:personal:presence-changed",
   personalAction: "desktop:personal:action",
   personalPreferences: "desktop:personal:preferences",
   personalAddPreference: "desktop:personal:add-preference",
@@ -1162,6 +1167,9 @@ export type DesktopChatParamsSettings = ChatParamsConfig;
 
 export interface DesktopMemoryEntry {
   id: string;
+  /** 从哪条对话、哪条消息记下的；手动添加的没有。 */
+  threadId?: string;
+  messageId?: string;
   originalId?: string;
   revision: number;
   content: string;
@@ -1550,6 +1558,23 @@ export interface DesktopPersonalSettings extends PersonalRunSettings {
   checkIn: boolean;
 }
 
+export interface DesktopMacNotificationSettings {
+  enabled: boolean;
+  /** 允许分诊后直接派后台运行处理。 */
+  autoStart: boolean;
+  /** 不转给主对话的应用，小写 bundle id。 */
+  mutedApps: string[];
+}
+
+/** needs_access：没有「完全磁盘访问权限」；no_model：读得到通知，但没有可用的工具模型来判断。 */
+export type DesktopMacNotificationState = "off" | "ok" | "needs_access" | "no_model" | "error" | "unsupported";
+
+export interface DesktopMacNotificationStatus extends DesktopMacNotificationSettings {
+  state: DesktopMacNotificationState;
+  /** 通知库里出现过的应用，通知多的在前。 */
+  apps: Array<{ bundleId: string; name: string }>;
+}
+
 /** 换下来的主对话；projectName 只在不属于「个人」工作区时给出。 */
 export interface DesktopPersonalPastMain {
   projectId: string;
@@ -1769,8 +1794,15 @@ export interface DesktopApi {
   /** 在「个人」工作区新建一条主对话。 */
   personalNewMain(): Promise<{ projectId: string; sessionId: string }>;
   personalPastMains(): Promise<DesktopPersonalPastMain[]>;
+  /** Mac 通知转给主对话的设置与状态；带 patch 时先修改。每次调用都会立即看一次通知库。 */
+  personalMacNotifications(patch?: Partial<DesktopMacNotificationSettings>): Promise<DesktopMacNotificationStatus>;
   /** 「今日」「例行任务」和运行中的任务；还没用过个人助手时各项为空。 */
   personalOverview(): Promise<PersonalOverview>;
+  /** 头像的作息、活动和情绪；变化由 onPersonalPresence 推送。 */
+  personalPresence(): Promise<PersonalPresence>;
+  /** 看过没做成的结果，头像收起「没做成」。 */
+  personalPresenceSeen(): Promise<void>;
+  onPersonalPresence(listener: (presence: PersonalPresence) => void): () => void;
   personalAction(action: DesktopPersonalAction): Promise<void>;
   /** 主动偏好：「以后别提醒我…」这类话记下的条目。 */
   personalPreferences(): Promise<PersonalPreference[]>;
@@ -1995,7 +2027,7 @@ export interface DesktopApi {
   readInlineImage(projectId: string, relativePath: string, thumbnail?: boolean): Promise<string | undefined>;
   openWorkspaceFile(projectId: string, relativePath: string): Promise<void>;
   openExternal(url: string): Promise<void>;
-  openSystemSettings(pane: DesktopSystemSettingsPane): Promise<void>;
+  openSystemSettings(pane: DesktopSystemSettingsPane | "full-disk-access"): Promise<void>;
   setSidebarWidth(width: number): Promise<void>;
   setFilePanelWidth(width: number): Promise<void>;
   setThemePreference(theme: DesktopThemePreference): Promise<DesktopThemePreference>;

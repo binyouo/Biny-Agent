@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { test } from "node:test";
 import { WebSocketServer, type WebSocket } from "ws";
 import type { RuntimeHostClient } from "../src/runtime/host/client.js";
+import { remoteFeatures } from "../src/remote/api.js";
 import { RemoteAccess, type RemoteAccessSaved } from "../src/remote/access.js";
 import { RemotePairingReplacedError, routingToken, type RemoteCipher } from "../src/remote/crypto.js";
 import { openFromRelay, phoneHandshake, sealForRelay } from "./helpers/remotePhone.js";
@@ -262,7 +263,7 @@ test("identified devices are listed with presence, and removing one rotates the 
   const code = () => new URL(access.status().pairingUrl!).searchParams.get("k")!;
   const phoneId = randomUUID(), laptopId = randomUUID();
   const iphone = await phone(relay, "iphone", code());
-  assert.deepEqual((await iphone.request("identify", { device: { id: phoneId, name: "Taylor's iPhone", app: "Biny iOS 1.0" } })).result, { host: { name: "Studio Mac" }, immediateProbe: true });
+  assert.deepEqual((await iphone.request("identify", { device: { id: phoneId, name: "Taylor's iPhone", app: "Biny iOS 1.0" } })).result, { host: { name: "Studio Mac" }, features: [...remoteFeatures], immediateProbe: true });
   assert.match((await iphone.request("identify", { device: { id: phoneId, name: "again" } })).error!, /already identified/u);
   assert.deepEqual(access.status().devices, [{ id: phoneId, name: "Taylor's iPhone", app: "Biny iOS 1.0", lastSeen: "2026-11-26T08:00:00.000Z", remoteControl: undefined, online: true }]);
   assert.deepEqual(saves.at(-1)?.devices.map(device => device.id), [phoneId]);
@@ -281,7 +282,7 @@ test("identified devices are listed with presence, and removing one rotates the 
   assert.equal(access.status().hostName, "Desk");
   assert.equal(access.status().customHostName, "Desk");
   const laptop = await phone(relay, "laptop", code());
-  assert.deepEqual((await laptop.request("identify", { device: { id: laptopId, name: "Work laptop" } })).result, { host: { name: "Desk" }, immediateProbe: true });
+  assert.deepEqual((await laptop.request("identify", { device: { id: laptopId, name: "Work laptop" } })).result, { host: { name: "Desk" }, features: [...remoteFeatures], immediateProbe: true });
   access.setHostName("");
   assert.equal(access.status().hostName, "Studio Mac");
   assert.equal(access.status().customHostName, undefined);

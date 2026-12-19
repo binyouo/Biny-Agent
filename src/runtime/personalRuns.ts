@@ -18,6 +18,7 @@ import path from "node:path";
 import { z } from "zod";
 import { readSessionCatalogRecord, updateSessionCatalogMetadata, writeSessionCatalogRecord, type SessionBackground } from "../session/catalog.js";
 import { redactSecrets } from "../utils/secrets.js";
+import { mapConcurrent } from "../utils/concurrency.js";
 import { pendingPermission, runtimeIsBusy, type AgentRuntimeUpdate } from "./agentEvents.js";
 import type { InteractiveRuntimeHandle } from "./InteractiveAgentRuntime.js";
 import { readPersonalRunSettings } from "./personalPolicy.js";
@@ -73,30 +74,73 @@ export async function recordPersonalRoutineRun(run: PersonalRoutineRun): Promise
   } finally {
     await fs.rm(temporary, { force: true });
   }
-  const runs = await listPersonalRoutineRuns();
-  for (const old of runs.slice(routineRunLimit)) {
-    await fs.rm(path.join(routineRunDir(), `${createHash("sha256").update(old.fireId).digest("hex").slice(0, 40)}.json`), { force: true });
+  cachedRoutineRunDir = undefined;
+  const names = await fs.readdir(routineRunDir()).catch(() => []);
+  if (names.length > routineRunLimit) {
+    const runs = await listPersonalRoutineRuns();
+    for (const old of runs.slice(routineRunLimit)) {
+      await fs.rm(path.join(routineRunDir(), `${createHash("sha256").update(old.fireId).digest("hex").slice(0, 40)}.json`), { force: true });
+    }
+    cachedRoutineRunDir = undefined;
   }
 }
 
+let cachedRoutineRunDir: {
+  dir: string;
+  mtimeMs: number;
+  ctimeMs: number;
+  entries: Map<string, { mtimeMs: number; size: number; run: PersonalRoutineRun | undefined }>;
+  result: PersonalRoutineRun[];
+} | undefined;
+
 /** 全部例行运行记录，最新的在前。 */
 export async function listPersonalRoutineRuns(): Promise<PersonalRoutineRun[]> {
-  let names: string[];
+  const dir = routineRunDir();
+  let dirStat;
   try {
-    names = await fs.readdir(routineRunDir());
+    dirStat = await fs.stat(dir);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      cachedRoutineRunDir = undefined;
+      return [];
+    }
     throw error;
   }
-  const runs = await Promise.all(names.filter(name => name.endsWith(".json")).map(async (name) => {
+  if (cachedRoutineRunDir && cachedRoutineRunDir.dir === dir && cachedRoutineRunDir.mtimeMs === dirStat.mtimeMs && cachedRoutineRunDir.ctimeMs === dirStat.ctimeMs) {
+    return [...cachedRoutineRunDir.result];
+  }
+  let names: string[];
+  try {
+    names = await fs.readdir(dir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      cachedRoutineRunDir = undefined;
+      return [];
+    }
+    throw error;
+  }
+  const previousEntries = cachedRoutineRunDir?.dir === dir ? cachedRoutineRunDir.entries : new Map();
+  const nextEntries = new Map<string, { mtimeMs: number; size: number; run: PersonalRoutineRun | undefined }>();
+  const runs = await mapConcurrent(names.filter(name => name.endsWith(".json")), 16, async (name) => {
+    const filePath = path.join(dir, name);
     try {
-      const parsed = routineRunSchema.safeParse(JSON.parse(await fs.readFile(path.join(routineRunDir(), name), "utf8")));
-      return parsed.success ? parsed.data : undefined;
+      const stat = await fs.stat(filePath);
+      const hit = previousEntries.get(name);
+      if (hit && hit.mtimeMs === stat.mtimeMs && hit.size === stat.size) {
+        nextEntries.set(name, hit);
+        return hit.run;
+      }
+      const parsed = routineRunSchema.safeParse(JSON.parse(await fs.readFile(filePath, "utf8")));
+      const run = parsed.success ? parsed.data : undefined;
+      nextEntries.set(name, { mtimeMs: stat.mtimeMs, size: stat.size, run });
+      return run;
     } catch {
       return undefined;
     }
-  }));
-  return runs.filter((run): run is PersonalRoutineRun => run !== undefined).sort((left, right) => right.startedAt.localeCompare(left.startedAt));
+  });
+  const result = runs.filter((run): run is PersonalRoutineRun => run !== undefined).sort((left, right) => right.startedAt.localeCompare(left.startedAt));
+  cachedRoutineRunDir = { dir, mtimeMs: dirStat.mtimeMs, ctimeMs: dirStat.ctimeMs, entries: nextEntries, result };
+  return [...result];
 }
 
 export type PersonalRunStatus = "running" | "waiting" | "completed" | "failed" | "cancelled";
@@ -172,19 +216,65 @@ async function writeRun(run: PersonalRun): Promise<void> {
   } finally {
     await fs.rm(temporary, { force: true });
   }
+  cachedRunDir = undefined;
 }
+
+let cachedRunDir: {
+  dir: string;
+  mtimeMs: number;
+  ctimeMs: number;
+  entries: Map<string, { mtimeMs: number; size: number; run: PersonalRun | undefined }>;
+  result: PersonalRun[];
+} | undefined;
 
 /** 全部后台运行，最新的在前。 */
 export async function listPersonalRuns(): Promise<PersonalRun[]> {
-  let names: string[];
+  const dir = runDir();
+  let dirStat;
   try {
-    names = await fs.readdir(runDir());
+    dirStat = await fs.stat(dir);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === "ENOENT") return [];
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      cachedRunDir = undefined;
+      return [];
+    }
     throw error;
   }
-  const runs = await Promise.all(names.filter(name => runIdPattern.test(name.replace(/\.json$/u, ""))).map(async name => await readRun(path.join(runDir(), name))));
-  return runs.filter((run): run is PersonalRun => run !== undefined).sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+  if (cachedRunDir && cachedRunDir.dir === dir && cachedRunDir.mtimeMs === dirStat.mtimeMs && cachedRunDir.ctimeMs === dirStat.ctimeMs) {
+    return [...cachedRunDir.result];
+  }
+  let names: string[];
+  try {
+    names = await fs.readdir(dir);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      cachedRunDir = undefined;
+      return [];
+    }
+    throw error;
+  }
+  const previousEntries = cachedRunDir?.dir === dir ? cachedRunDir.entries : new Map();
+  const nextEntries = new Map<string, { mtimeMs: number; size: number; run: PersonalRun | undefined }>();
+  const validNames = names.filter(name => runIdPattern.test(name.replace(/\.json$/u, "")));
+  const runs = await mapConcurrent(validNames, 16, async (name) => {
+    const filePath = path.join(dir, name);
+    try {
+      const stat = await fs.stat(filePath);
+      const hit = previousEntries.get(name);
+      if (hit && hit.mtimeMs === stat.mtimeMs && hit.size === stat.size) {
+        nextEntries.set(name, hit);
+        return hit.run;
+      }
+      const run = await readRun(filePath);
+      nextEntries.set(name, { mtimeMs: stat.mtimeMs, size: stat.size, run });
+      return run;
+    } catch {
+      return undefined;
+    }
+  });
+  const result = runs.filter((run): run is PersonalRun => run !== undefined).sort((left, right) => right.createdAt.localeCompare(left.createdAt));
+  cachedRunDir = { dir, mtimeMs: dirStat.mtimeMs, ctimeMs: dirStat.ctimeMs, entries: nextEntries, result };
+  return [...result];
 }
 
 async function pruneSettled(): Promise<void> {
@@ -273,7 +363,11 @@ export class PersonalRunService {
   }
 
   /** 派出一次后台运行：新建隐藏会话，按用户不在场开始做。 */
-  async dispatch(input: { title: string; task: string; parentSessionId: string }): Promise<PersonalRun> {
+  async dispatch(input: {
+    title: string; task: string; parentSessionId: string;
+    /** 由外部消息引出，不是用户交代的：五类操作都先问，结论也不挂「回复自」。 */
+    external?: boolean;
+  }): Promise<PersonalRun> {
     if (this.stopped || !this.options.canStart()) throw new Error("Runtime Host is not accepting background runs.");
     await this.recovered;
     const title = redactSecrets(input.title).replace(/\s+/gu, " ").trim().slice(0, 120);
@@ -284,7 +378,7 @@ export class PersonalRunService {
     const root = this.options.persistenceRoot();
     // 只有个人助手的工作区（个人项目和主对话所在项目）按五类档位执行；别处派出的运行没有这层约束，直接拒绝。
     if (!await isPersonalWorkspace(root)) throw new Error("Background runs belong to the personal assistant; dispatch them from its main conversation.");
-    const asked = await latestPersonalUserMessage(root, input.parentSessionId);
+    const asked = input.external ? undefined : await latestPersonalUserMessage(root, input.parentSessionId);
     const runtime = await this.options.createRuntime();
     const sessionId = runtime.getSnapshot().info.sessionId;
     const now = this.timestamp();
@@ -293,7 +387,7 @@ export class PersonalRunService {
       parentSessionId: input.parentSessionId, createdAt: now, updatedAt: now,
       replyTo: asked?.messageId ? { messageId: asked.messageId, text: asked.text } : undefined
     };
-    await markBackgroundSession(root, sessionId, { kind: "run", sourceId: record.runId });
+    await markBackgroundSession(root, sessionId, { kind: "run", sourceId: record.runId, external: input.external });
     await writeRun(record);
     const entry: ActiveRun = { record, runtime, followups: [], saving: Promise.resolve(), poke: () => undefined };
     const result = this.follow(entry);

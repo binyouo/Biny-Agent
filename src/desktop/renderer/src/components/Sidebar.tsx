@@ -120,7 +120,7 @@ export const Sidebar = memo(function Sidebar({
   personalMain
 }: SidebarProps): React.JSX.Element {
   const [selection, setSelection] = useState<Set<string>>();
-  const [deletions, setDeletions] = useState(new Map<string, SessionDeletion>());
+  const [deletions, setDeletions] = useState(() => new Map<string, SessionDeletion>());
   const [deletionError, setDeletionError] = useState<string>();
   const mounted = useRef(true);
   const deletionFlights = useRef(new Set<string>());
@@ -568,9 +568,7 @@ export const Sidebar = memo(function Sidebar({
               <AppIcon className="biny-sidebar-personal-avatar" size={18} />
             </button>
           ) : (
-            <button aria-current={personalActive ? "page" : undefined} aria-label="Biny" className={`biny-sidebar-mascot${personalActive ? " is-active" : ""}`} onClick={onOpenPersonal} title="Biny" type="button">
-              <PersonalMascot />
-            </button>
+            <PersonalMascot active={personalActive} visible={contentVisible} onOpen={onOpenPersonal} />
           )}
           {showPinnedSection ? (
             <SidebarSection expanded={expandedSections.pinned} label="置顶" onToggle={() => toggleSection("pinned")}>
@@ -765,18 +763,23 @@ function SidebarResizer({ width, onResizeStart, onWidthChange, onResizeEnd }: { 
     const pointerId = event.pointerId;
     target.setPointerCapture(pointerId);
     onResizeStart();
+    const root = target.closest<HTMLElement>(".biny-root");
     const startX = event.clientX;
     const startWidth = width;
     let currentWidth = startWidth;
+    let frame = 0;
     let active = true;
     const move = (moveEvent: PointerEvent): void => {
       if (!active || moveEvent.pointerId !== pointerId) return;
       currentWidth = clampSidebarWidth(startWidth + moveEvent.clientX - startX);
-      onWidthChange(currentWidth);
+      root?.style.setProperty("--biny-sidebar-content-width", `${currentWidth}px`);
+      root?.style.setProperty("--biny-sidebar-visual-width", `${currentWidth}px`);
+      frame ||= window.requestAnimationFrame(() => { frame = 0; onWidthChange(currentWidth); });
     };
     const stop = (endEvent?: PointerEvent): void => {
       if (!active || (endEvent && endEvent.pointerId !== pointerId)) return;
       active = false;
+      if (frame) { window.cancelAnimationFrame(frame); frame = 0; onWidthChange(currentWidth); }
       window.removeEventListener("pointermove", move);
       window.removeEventListener("pointerup", stop);
       window.removeEventListener("pointercancel", stop);
@@ -955,7 +958,7 @@ function SessionList({ actions, flat = false, rootLimit, projectId, sessions, se
 }
 
 // 会话行。悬停只提亮文字，不绘制行背景。
-function SessionTreeRow({
+const SessionTreeRow = memo(function SessionTreeRow({
   formatUpdatedAt,
   actions,
   expandable,
@@ -1029,7 +1032,7 @@ function SessionTreeRow({
       {!actions.selection && !running ? <SessionDeleteButton title={title} onDelete={() => actions.delete(session)} /> : null}
     </div>
   );
-}
+});
 
 const ProjectRow = memo(function ProjectRow({
   project,

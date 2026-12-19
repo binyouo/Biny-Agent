@@ -4,6 +4,7 @@ struct RootView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
     @Namespace private var chatZoom
+    @AppStorage(Appearance.key) private var appearance = Appearance.system
 
     var body: some View {
         @Bindable var app = app
@@ -21,7 +22,7 @@ struct RootView: View {
                         .navigationDestination(for: Route.self) { route in
                             switch route {
                             case .sessions: SessionsView(chatZoom: chatZoom)
-                            case .chat(let chat): ChatView(route: chat, app: app).chatZoomDestination(chat, in: chatZoom)
+                            case .chat(let chat): ChatView(route: chat, app: app).id(chat.sessionId).chatZoomDestination(chat, in: chatZoom)
                             }
                         }
                 }
@@ -29,8 +30,9 @@ struct RootView: View {
                 WelcomeView()
             }
         }
-        .preferredColorScheme(.dark)
-        .tint(Palette.blue)
+        .onAppear { appearance.apply() }
+        .onChange(of: appearance) { _, next in next.apply() }
+        .tint(Palette.accent)
         .task { await app.start() }
         .onOpenURL { url in
             guard url.absoluteString.hasPrefix("biny://connect") else { return }
@@ -81,7 +83,7 @@ struct ConnectionPill: View {
                     if spinning {
                         ProgressView().controlSize(.small).tint(Palette.secondary)
                     } else {
-                        Image(systemName: "wifi.slash").font(.footnote.weight(.semibold)).foregroundStyle(Palette.amber)
+                        Image(systemName: "wifi.slash").font(.footnote.weight(.semibold)).foregroundStyle(Palette.orange)
                     }
                     Text(title).fontWeight(.medium).foregroundStyle(Palette.text)
                     Text("·").foregroundStyle(Palette.tertiary)

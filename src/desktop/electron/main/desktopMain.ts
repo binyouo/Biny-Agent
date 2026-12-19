@@ -1,3 +1,4 @@
+import { mobileWorkspace } from "./mobileWorkspace.js";
 import { createWindowCaptureService } from "./windowCapture.js";
 import { RemoteAccess } from "../../../remote/access.js";
 import { promises as fs } from "node:fs";
@@ -50,7 +51,10 @@ import { QuickChatContextService } from "./QuickChatContextService.js";
 import { DesktopRemoteClientService } from "./DesktopRemoteClientService.js";
 import { DesktopRemoteStore } from "./DesktopRemoteStore.js";
 import { DesktopPersonalService, personalAssistantTitle } from "./DesktopPersonalService.js";
+import { DesktopMacNotifications } from "./DesktopMacNotifications.js";
 import { DesktopPersonalOverview } from "./DesktopPersonalOverview.js";
+import { DesktopPersonalPresence } from "./DesktopPersonalPresence.js";
+import { DesktopProjectTasks } from "./DesktopProjectTasks.js";
 import { isPersonalQuietTime } from "../../../runtime/personalPolicy.js";
 import { renderRemoteThumbnail } from "./remoteThumbnails.js";
 import { electronSafeStorageCipher } from "./DesktopSafeStorageCredentialStore.js";
@@ -132,7 +136,18 @@ async function startDesktopApplication(): Promise<void> {
       return false;
     }
   };
+  const macNotifications = new DesktopMacNotifications({
+    settings: async () => await personal.macNotifications(),
+    send: async (message) => await agents.personalInbound((await personal.main()).projectId, message)
+  });
+  const projectTasks = new DesktopProjectTasks({
+    projects: () => state.projects(),
+    attachmentRoot: projectId => projects.attachmentsRoot(projects.requireProject(projectId)),
+    mainProject: async () => (await personal.current())?.projectId,
+    connect: async projectId => await agents.connectRuntime(projectId)
+  });
   const personalOverview = new DesktopPersonalOverview({
+    projects: () => state.projects(),
     workspaces: async () => await personal.workspaces(),
     pastWorkspaces: () => personal.pastWorkspaces(),
     checkInProject: () => personal.checkInProject(),
@@ -141,8 +156,14 @@ async function startDesktopApplication(): Promise<void> {
     pendingPermissions: projectId => agents.pendingPermissions(projectId),
     mutate: async (projectId, operation, payload) => await agents.runtimeMutation(projectId, operation, payload),
     stopRun: async (projectId, runId) => await agents.personalRunStop(projectId, runId),
+    stopProjectTask: async (projectId, sessionId) => await agents.projectTaskStop(projectId, sessionId, (await personal.main()).sessionId),
     resolvePermission: async (projectId, requestId, result) => { await agents.resolvePermission(projectId, requestId, result); },
     setCheckIn: async (enabled, remove) => await personal.setCheckIn(enabled, remove)
+  });
+  const personalPresence = new DesktopPersonalPresence({
+    main: async () => await personal.current(),
+    overview: async () => await personalOverview.overview(),
+    running: (projectId, sessionId) => agents.isSessionRunning(projectId, sessionId)
   });
   const skills = new DesktopSkillService(state, configStore, net.fetch.bind(net) as unknown as typeof globalThis.fetch);
   let mainWindow: BrowserWindow | undefined;
@@ -226,6 +247,7 @@ async function startDesktopApplication(): Promise<void> {
   });
   const agents = new DesktopAgentManager(state, projects, configStore, (projectId, update, meta) => {
     broadcastToWindows(desktopIpc.event, { projectId, ...update, ...meta });
+    personalPresence.observe(projectId, update.event);
     const event = update.event;
     if (event?.type === "run.completed" && event.sessionId) computerUse?.controller.release(event.sessionId);
     if (event?.type === "run.completed" && event.sessionId) {
@@ -307,12 +329,26 @@ async function startDesktopApplication(): Promise<void> {
   const remoteStore = new DesktopRemoteStore(desktopRoot, electronSafeStorageCipher);
   await remoteStore.load();
   if (remoteStore.loadError) console.warn(`[RemoteAccess] ${remoteStore.loadError}`);
+  // 记忆库是全局的，读写要经过某个项目的运行时；个人助手的项目始终都在。
+  const memoryProject = async (): Promise<string> => {
+    await settings.assertRuntimeReady();
+    return (await personal.main()).projectId;
+  };
   const remoteAccess = new RemoteAccess({
     list: async () => (await projects.remoteWorkspaces()).filter(workspace => workspace.path !== personal.workspacePath),
     personal: async () => ({ ...await personal.main(), title: personalAssistantTitle }),
     listHidden: async () => (await projects.remoteWorkspaces()).filter(workspace => workspace.path === personal.workspacePath),
     attach: projectId => agents.attachRemoteClient(projectId),
     resident: () => agents.residentProjectIds(),
+    workspace: (project, sessionId, device) => mobileWorkspace(project.id, project.path, sessionId, browser, terminals, async kind => {
+      const terminal = kind === "terminal";
+      const result = await dialog.showMessageBox({
+        type: "warning", buttons: ["拒绝", "允许本次连接"], defaultId: 0, cancelId: 0,
+        message: `允许「${device.name}」访问「${project.name}」的${terminal ? "终端" : "内置浏览器"}？`,
+        detail: (terminal ? "手机可以查看终端输出、运行命令和结束进程。命令具有当前用户的系统权限。" : "手机可以查看和控制项目中的网页，包括已登录的页面。") + "\n切换对话或断开连接后需要重新允许。"
+      });
+      return result.response === 1;
+    }),
     screen: process.platform === "darwin"
       ? { ...computerUse.remoteScreen, rtc: createElectronRemoteRtcHost({ agentWindow: computerUse.screenWindow, iceServers: (): Promise<RemoteIceServer[]> => remoteAccess.iceServers() }) }
       : undefined,
@@ -321,11 +357,46 @@ async function startDesktopApplication(): Promise<void> {
       const result = await agents.deleteSessions([{ projectId, sessionId }]);
       if (result.failures.length > 0) throw new Error(result.failures[0]!.error);
     },
+    updateSession: async (projectId, sessionId, { title, archived, read }) => {
+      if (title !== undefined) await agents.renameSession(projectId, sessionId, title);
+      else if (archived !== undefined) await agents.archiveSession(projectId, sessionId, archived);
+      else if (read) await agents.markSessionRead(projectId, sessionId);
+    },
+    revealFile: file => { shell.showItemInFolder(file); },
+    memory: {
+      clear: async () => {
+        const projectId = await memoryProject();
+        await applicationImports.withRuntimeAdmission(async () => { await agents.clearMemory(projectId); });
+      },
+      entries: async (archived, offset, limit) => {
+        const projectId = await memoryProject();
+        return await applicationImports.withRuntimeAdmission(async () => archived
+          ? await agents.archivedMemoryEntries(projectId, offset, limit) : await agents.memoryEntries(projectId, offset, limit));
+      },
+      similar: async query => {
+        const projectId = await memoryProject();
+        return (await applicationImports.withRuntimeAdmission(async () => await agents.searchMemory(projectId, query))).map(match => match.id);
+      },
+      change: async change => {
+        const projectId = await memoryProject();
+        await applicationImports.withRuntimeAdmission(async () => {
+          if (change.action === "add") await agents.addMemoryEntry(projectId, { content: change.content });
+          else if (change.action === "update") await agents.updateMemoryEntry(projectId, change.id, { content: change.content });
+          else if (change.action === "delete") await agents.deleteMemoryEntry(projectId, change.id);
+          else await agents.archiveMemoryEntry(projectId, change.id, change.action === "archive");
+        });
+      }
+    },
     // 手机端历史图片附件的缩略图。
     thumbnail: renderRemoteThumbnail,
     // 手机主页的「今日」「例行任务」与桌面同一份汇总和操作。
     personalPages: {
       subscribe: listener => personal.subscribe(listener),
+      presence: {
+        read: async () => await personalPresence.current(),
+        subscribe: listener => personalPresence.subscribe(listener),
+        acknowledge: () => { personalPresence.acknowledge(); }
+      },
       overview: async () => await personalOverview.overview(),
       act: async action => await personalOverview.act(action),
       preferences: async ({ add, remove }) => add !== undefined ? await personalOverview.addPreference(add)
@@ -486,6 +557,8 @@ async function startDesktopApplication(): Promise<void> {
     remoteAccess,
     personal,
     personalOverview,
+    personalPresence,
+    macNotifications,
     remoteClient,
     remoteHosts,
     preview,
@@ -512,6 +585,7 @@ async function startDesktopApplication(): Promise<void> {
     updateSettingsDraftState: (draftState) => { importDraftOpen = draftState.dirty; settingsClose.updateState(draftState); },
     resolveSettingsCloseRequest: (requestId, response) => settingsClose.resolve(requestId, response)
   });
+  personalPresence.subscribe(presence => sendToDesktopWindow(mainWindow, desktopIpc.personalPresenceChanged, presence));
   installApplicationMenu(() => mainWindow);
   createWindow();
   openRemoteClient = link => { if (!quitCommitted) remoteClient.openLink(link); };
@@ -521,6 +595,11 @@ async function startDesktopApplication(): Promise<void> {
   remoteAccess.resume();
   // 主动问候打开时连上个人助手 Host，定时任务随之常驻；失败只影响问候，不挡启动。
   void personal.syncCheckIn().catch((error: unknown) => console.warn("[biny] 主动问候同步失败：", redactSecrets(error instanceof Error ? error.message : String(error))));
+  // 清单跟着项目列表更新；上次没做完的项目任务还在跑时重新连上。
+  state.onChange = () => projectTasks.publish();
+  projectTasks.start();
+  // Mac 通知打开时开始监听；关闭时不读通知库。
+  void macNotifications.check().catch((error: unknown) => console.warn("[biny] Mac 通知监听没有启动：", redactSecrets(error instanceof Error ? error.message : String(error))));
   // 心跳打开时连上个人助手 Host（连接期间心跳让它常驻），心跳结论才能进主对话；没用过个人助手时不替用户创建。
   void (async () => {
     if (!(await configStore.load()).heartbeat.enabled || !await personal.hasMain()) return;
@@ -635,6 +714,8 @@ async function startDesktopApplication(): Promise<void> {
         activityTray = undefined;
         quickChatWindow?.destroy();
         const cleanupResult = await waitForDesktopQuitCleanup(async () => {
+          macNotifications.close();
+          personalPresence.close();
           await remoteAccess.shutdown();
           remoteHosts.dispose();
           await applicationImports.close();
@@ -643,6 +724,7 @@ async function startDesktopApplication(): Promise<void> {
           windowCapture.close();
           await appshots.close();
           await computerUse?.close();
+          projectTasks.stop();
           terminals.disposeAll();
           await staticPreview.disposeAll();
           await activityApi.close().catch(() => undefined);

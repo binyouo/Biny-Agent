@@ -206,20 +206,29 @@ function grepTool(context: ToolContext, target: RemoteWorkspaceTarget, backend: 
           // 文件名可含换行和冒号，以 NUL 定界。rg 列号按字节计，本地工具约定按 UTF-16 计。
           const pattern = ripgrep ? /(?:\.\/)?([^\0]+)\0(\d+):(\d+):([^\n]*)\n?/uy : /(?:\.\/)?([^\0]+)\0(\d+):([^\n]*)\n?/uy;
           pattern.lastIndex = result.stdout.indexOf("\n") + 1;
-          const matches = [];
+          const rawMatches: Array<{ path: string; line: number; byteCol?: number; text: string }> = [];
+          const scannedPaths = new Set<string>();
           while (pattern.lastIndex < result.stdout.length) {
             const match = pattern.exec(result.stdout);
             if (!match) throw new Error("Remote search returned an invalid result.");
-            const text = match[ripgrep ? 4 : 3]!.replace(/\r$/u, "");
-            const lineNumber = Number(match[2]);
-            const column = ripgrep ? Buffer.from(text).subarray(0, Number(match[3]) - 1).toString("utf8").length + 1
-              : literal && !ignoreCase ? Math.max(0, text.indexOf(args.query)) + 1 : 1;
-            matches.push({ path: `${prefix}${match[1]!}`, line: lineNumber, column, anchor: hashlineAnchor(text, lineNumber), text, before: [], after: [] });
+            const relativePath = `${prefix}${match[1]!}`;
+            scannedPaths.add(relativePath);
+            rawMatches.push({
+              path: relativePath,
+              line: Number(match[2]),
+              byteCol: ripgrep ? Number(match[3]) : undefined,
+              text: match[ripgrep ? 4 : 3]!.replace(/\r$/u, "")
+            });
           }
-          if (!ripgrep) matches.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line);
-          const page = matches.slice(offset, offset + limit);
-          const hasMore = matches.length > offset + limit;
-          return { matches: page, offset, limit, hasMore, nextOffset: hasMore ? offset + page.length : undefined, scannedFiles: new Set(matches.map(item => item.path)).size };
+          if (!ripgrep) rawMatches.sort((a, b) => a.path < b.path ? -1 : a.path > b.path ? 1 : a.line - b.line);
+          const page = rawMatches.slice(offset, offset + limit).map((item) => {
+            const column = item.byteCol !== undefined
+              ? Buffer.from(item.text).subarray(0, item.byteCol - 1).toString("utf8").length + 1
+              : literal && !ignoreCase ? Math.max(0, item.text.indexOf(args.query)) + 1 : 1;
+            return { path: item.path, line: item.line, column, anchor: hashlineAnchor(item.text, item.line), text: item.text, before: [], after: [] };
+          });
+          const hasMore = rawMatches.length > offset + limit;
+          return { matches: page, offset, limit, hasMore, nextOffset: hasMore ? offset + page.length : undefined, scannedFiles: scannedPaths.size };
         }
       };
     }

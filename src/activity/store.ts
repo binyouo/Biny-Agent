@@ -1247,16 +1247,26 @@ export class ActivityStore {
     return result.changes > 0;
   }
 
-  listOcrEmbeddingRows(fingerprint: string, limit = 2_000): ActivityOcrEmbeddingRow[] {
-    const rows = this.requireDatabase().prepare(`
-      SELECT f.id, f.snapshot_id, f.session_id, f.occurred_at, f.created_at, f.text, f.application, f.window_title,
-        s.started_at AS session_started_at, f.embedding
-      FROM activity_ocr_frames f
-      JOIN activity_sessions s ON s.id = f.session_id
-      WHERE f.model_fingerprint = ? AND f.embedding IS NOT NULL
-      ORDER BY f.created_at DESC, f.rowid DESC
-      LIMIT ?
-    `).all(fingerprint, limit) as Array<Record<string, unknown>>;
+  listOcrEmbeddingRows(fingerprint: string, limit = 2_000, sinceMs?: number): ActivityOcrEmbeddingRow[] {
+    const rows = (sinceMs !== undefined
+      ? this.requireDatabase().prepare(`
+          SELECT f.id, f.snapshot_id, f.session_id, f.occurred_at, f.created_at, f.text, f.application, f.window_title,
+            s.started_at AS session_started_at, f.embedding
+          FROM activity_ocr_frames f
+          JOIN activity_sessions s ON s.id = f.session_id
+          WHERE f.model_fingerprint = ? AND f.embedding IS NOT NULL AND f.created_at >= ?
+          ORDER BY f.created_at DESC, f.rowid DESC
+          LIMIT ?
+        `).all(fingerprint, sinceMs, limit)
+      : this.requireDatabase().prepare(`
+          SELECT f.id, f.snapshot_id, f.session_id, f.occurred_at, f.created_at, f.text, f.application, f.window_title,
+            s.started_at AS session_started_at, f.embedding
+          FROM activity_ocr_frames f
+          JOIN activity_sessions s ON s.id = f.session_id
+          WHERE f.model_fingerprint = ? AND f.embedding IS NOT NULL
+          ORDER BY f.created_at DESC, f.rowid DESC
+          LIMIT ?
+        `).all(fingerprint, limit)) as Array<Record<string, unknown>>;
     return rows.map((row) => {
       const blob = row.embedding as Uint8Array | undefined;
       return {

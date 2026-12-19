@@ -22,7 +22,7 @@ struct RunningSheet: View {
                 if let items = visibleItems, !items.isEmpty || !personalActive.isEmpty {
                     List {
                         if !personalActive.isEmpty {
-                            Section("后台运行") { ForEach(personalActive) { PersonalRunRow(run: $0) } }
+                            Section("后台运行") { ForEach(personalActive) { PersonalRunRow(run: $0) } }.listRowBackground(Palette.background)
                         }
                         if !items.isEmpty {
                             Section(personalActive.isEmpty ? "" : "对话") {
@@ -34,14 +34,17 @@ struct RunningSheet: View {
                                         SessionRow(title: item.title, subtitle: "\(item.projectName) · \(item.status)")
                                     }
                                     .foregroundStyle(Palette.text)
+                                    .listRowBackground(Palette.background)
                                 }
                             }
                         }
                         if !personalRecent.isEmpty {
-                            Section("最近") { ForEach(personalRecent) { PersonalRunRow(run: $0) } }
+                            Section("最近") { ForEach(personalRecent) { PersonalRunRow(run: $0) } }.listRowBackground(Palette.background)
                         }
                     }
                     .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                    .background(Palette.background.ignoresSafeArea())
                 } else if let error {
                     ContentUnavailableView { Label("无法读取", systemImage: "exclamationmark.triangle") } description: { Text(error) }
                 } else if items == nil {
@@ -51,11 +54,14 @@ struct RunningSheet: View {
                         ContentUnavailableView("没有在运行的任务", systemImage: "checkmark.circle",
                                                description: Text("例行任务和你交给 Biny 的工作，运行时会显示在这里。"))
                             .listRowSeparator(.hidden)
+                            .listRowBackground(Palette.background)
                         if !personalRecent.isEmpty {
-                            Section("最近") { ForEach(personalRecent) { PersonalRunRow(run: $0) } }
+                            Section("最近") { ForEach(personalRecent) { PersonalRunRow(run: $0) } }.listRowBackground(Palette.background)
                         }
                     }
                     .listStyle(.plain)
+                    .scrollContentBackground(.hidden)
+                    .background(Palette.background.ignoresSafeArea())
                 }
             }
             .navigationTitle("运行中的任务")
@@ -100,7 +106,7 @@ struct ModelSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            GroupedForm {
                 ForEach(groups) { group in
                     Section(group.provider) {
                         ForEach(group.items) { choice in
@@ -161,10 +167,11 @@ struct SettingsSheet: View {
     @State private var addSheet: ConnectSheet?
     @State private var choosingAdd = false
     @State private var forgetting = false
+    @AppStorage(Appearance.key) private var appearance = Appearance.system
 
     var body: some View {
         NavigationStack {
-            Form {
+            GroupedForm {
                 Section("你的设备") {
                     ForEach(app.computers) { computer in
                         Button { Task { await app.switchTo(computer) } } label: {
@@ -173,7 +180,7 @@ struct SettingsSheet: View {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(computer.name).foregroundStyle(Palette.text).lineLimit(1)
                                     Text(status(of: computer)).font(.subheadline)
-                                        .foregroundStyle(computer.id == app.currentId && app.phase == .connected ? Palette.blue : Palette.secondary)
+                                        .foregroundStyle(computer.id == app.currentId && app.phase == .connected ? Palette.accent : Palette.secondary)
                                 }
                                 Spacer()
                                 if computer.id == app.currentId { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(.tint) }
@@ -189,19 +196,38 @@ struct SettingsSheet: View {
                         LabeledContent("线路", value: app.phase == .connected ? (app.direct ? "同一网络直连" : "经中继") : "未连接")
                         LabeledContent("中继", value: current.relayHost)
                         LabeledContent("加密", value: "端到端")
+                        if let last = app.lastDisconnect {
+                            VStack(alignment: .leading, spacing: 4) {
+                                LabeledContent("最近断开", value: RelativeTime.text(last.at))
+                                Text(last.reason).font(.footnote).foregroundStyle(Palette.secondary)
+                            }
+                        }
                         LabeledContent("配对时间", value: current.pairedAt.formatted(.dateTime.year().month().day().hour().minute()))
                     }
                     Section {
                         @Bindable var app = app
-                        Toggle("同网时直连电脑", isOn: $app.preferDirect)
+                        Picker("连接方式", selection: $app.preferDirect) {
+                            Text("自动").tag(true)
+                            Text("仅中继").tag(false)
+                        }
                     } footer: {
-                        Text("手机和电脑在同一网络（或同一 Tailscale 网络）时不经中继，直接连到电脑；关掉后始终经中继。两种线路都端到端加密。")
+                        Text("自动：手机和电脑在同一网络（或同一 Tailscale 网络）时直接连到电脑，其余时候经中继。两种线路都端到端加密。")
                     }
                     Section {
                         Button("忘记此设备", role: .destructive) { forgetting = true }
                     } footer: {
                         Text("忘记后需要重新扫码配对；电脑上已经提交的任务不会停止。")
                     }
+                }
+                if app.supports(.memory) {
+                    Section {
+                        NavigationLink("记忆") { MemoryView { dismiss() } }
+                    } footer: {
+                        Text("Biny 长期记住的事，存在电脑上。")
+                    }
+                }
+                Section {
+                    Picker("外观", selection: $appearance) { ForEach(Appearance.allCases) { Text($0.title).tag($0) } }
                 }
                 if app.hostPersonalPages { PersonalSettingsSection() }
                 VoiceSettingsSection()
@@ -243,6 +269,7 @@ private struct PersonalSettingsSection: View {
         Section {
             Toggle("安静时段", isOn: Binding(get: { app.personalNotices?.quietHours != nil },
                                           set: { on in update(quietHours: .some(on ? PersonalQuietHours(start: "22:00", end: "08:00") : nil)) }))
+                .tint(Palette.green)
             if let quiet = app.personalNotices?.quietHours {
                 DatePicker("从", selection: clock(quiet.start) { update(quietHours: .some(PersonalQuietHours(start: $0, end: quiet.end))) }, displayedComponents: .hourAndMinute)
                 DatePicker("到", selection: clock(quiet.end) { update(quietHours: .some(PersonalQuietHours(start: quiet.start, end: $0))) }, displayedComponents: .hourAndMinute)
@@ -320,8 +347,8 @@ private struct VoiceSettingsSection: View {
                 ForEach(DictationEngine.allCases) { Text($0.title).tag($0.rawValue) }
             }
             if engine == DictationEngine.offline.rawValue { modelRow }
-            Toggle("附带原声", isOn: $keepAudio)
-            Toggle("朗读回复", isOn: $readReplies)
+            Toggle("附带原声", isOn: $keepAudio).tint(Palette.green)
+            Toggle("朗读回复", isOn: $readReplies).tint(Palette.green)
         } header: {
             Text("语音")
         } footer: {

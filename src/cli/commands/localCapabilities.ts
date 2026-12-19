@@ -1,7 +1,8 @@
 import { executeSessionCommand } from "./sessionManagement.js";
 import { readConversationDay, searchConversationHistory } from "../../session/searchHistory.js";
 import { hasReflectionDate, readReflectionDiary } from "../../agent/context/reflectionDates.js";
-import { connectOrSpawnRuntimeHost, connectRuntimeHost, type RuntimeHostClient } from "../../runtime/RuntimeHost.js";
+import { connectOrSpawnRuntimeHost, connectRuntimeHost } from "../../runtime/host/connection.js";
+import type { RuntimeHostClient } from "../../runtime/host/client.js";
 import { archiveConversationMarkdown } from "../../session/markdownArchive.js";
 import { SessionSearchIndex } from "../../session/searchIndex.js";
 import { TemporalMemoryIndex, type TemporalQuery } from "../../session/temporalMemory.js";

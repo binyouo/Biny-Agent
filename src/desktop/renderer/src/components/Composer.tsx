@@ -46,6 +46,8 @@ interface ComposerProps {
   externalAgent?: boolean;
   /** 个人助手主对话里输入框左下角的「N 个在运行」。 */
   footerAccessory?: React.ReactNode;
+  /** 用户改动了输入内容。 */
+  onTyping?(): void;
   ref?: React.Ref<ComposerHandle>;
   project?: DesktopProject;
   draftProjectId?: string;
@@ -119,6 +121,7 @@ function defaultSelection(mode: DesktopCapabilityDefaults["tools"]): CapabilityS
 export const Composer = memo(function Composer({
   ref,
   footerAccessory,
+  onTyping,
   project,
   draftProjectId = project?.id,
   drafts,
@@ -205,6 +208,7 @@ export const Composer = memo(function Composer({
     }
   }, [draftState, editing]);
   const changeDraft = (value: string, inputType?: string): void => {
+    onTyping?.();
     const previous = currentDraft();
     if (inputType === "historyUndo" || inputType === "historyRedo") {
       const history = editing ? editHistory.current : draftState.getSnapshot().history;
@@ -612,7 +616,7 @@ export const Composer = memo(function Composer({
     const nextThinking = thinkingSelectionForModel(currentThinking ?? runtimeThinking, nextModel) ?? "off";
     startModelSwitch(alias, nextThinking);
   };
-  const usage = formatContextUsage(contextUsage);
+  const usage = useMemo(() => formatContextUsage(contextUsage), [contextUsage]);
   const contextUsageTooltip = useTooltip({
     alignment: "end",
     delay: 150,
@@ -652,8 +656,11 @@ export const Composer = memo(function Composer({
     : resumeAction && recovery?.canContinue
       ? "任务已暂停 · 按 Enter 继续，或输入新指令…"
       : running ? "输入下一条消息…" : "输入消息…";
-  const capabilityCount = toolSelectionCount(resolvedToolSelection.tools, resolvedToolSelection.mcpServers, menuToolNames(toolCatalog, resolvedToolSelection.mcpServers))
-    + skillSelectionCount(skillSelection, [...skills].sort(compareCapabilitySkills).map((skill) => skill.ref));
+  const capabilityCount = useMemo(
+    () => toolSelectionCount(resolvedToolSelection.tools, resolvedToolSelection.mcpServers, menuToolNames(toolCatalog, resolvedToolSelection.mcpServers))
+      + skillSelectionCount(skillSelection, [...skills].sort(compareCapabilitySkills).map((skill) => skill.ref)),
+    [resolvedToolSelection.mcpServers, resolvedToolSelection.tools, skillSelection, skills, toolCatalog]
+  );
   const modelSwitchPending = Boolean(optimisticModel);
   const modelSwitchDisabled = !project || sessionWriterConflict || busy;
   const modelSwitchDisabledReason = !project

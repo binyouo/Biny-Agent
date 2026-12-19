@@ -122,8 +122,10 @@ export function operationLane(operation: string, payload: Record<string, unknown
     || operation === "session.goal.clear"
   ) return "run";
   if (operation === "task.continue" || operation === "task.start" || operation === "task.run" || operation === "task.retry" || operation === "task.approve") return "admission";
-  if (operation === "personal.run.start") return "admission";
+  if (operation === "personal.run.start" || operation === "personal.inbound") return "admission";
   if (operation === "personal.run.list") return "query";
+  // 这些请求要连别的项目的 Host、等会话建好，各自在自己的模块里排队，不占准入和控制通道。
+  if (operation.startsWith("personal.project.") || operation.startsWith("project.task.")) return "query";
   if (operation === "personal.run.message" || operation === "personal.run.stop" || operation === "message.react") return "control";
   if (operation === "diary.refresh" || operation === "reflection.run" || operation === "heartbeat.run") return "admission";
   if (

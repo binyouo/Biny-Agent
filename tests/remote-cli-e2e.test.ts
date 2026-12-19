@@ -213,7 +213,18 @@ test("native pairing uses the built CLI, shared Host, permission and persisted s
   const permission = (phone.view()!.state as Extract<RemoteView["state"], { kind: "runs" }>).pendingPermission!;
   await assert.rejects(readFile(path.join(root, "phone-result.txt")), { code: "ENOENT" });
   assert.ok(JSON.stringify(permission.request).includes("phone-result.txt"));
+  // 等授权时插一句话；指明的那一轮不对时改为排队，再改写、移除它。
+  const active = (phone.view()!.state as Extract<RemoteView["state"], { kind: "runs" }>).activeRun.runId;
+  assert.equal((await phone.request<{ delivery?: string }>("send", { sessionId: createdSession, text: "steered from phone", delivery: "steer", runId: active })).delivery, "steer");
+  const late = await phone.request<{ delivery?: string; messageId: string }>("send", { sessionId: createdSession, text: "queued from phone", delivery: "steer", runId: "another-run" });
+  assert.equal(late.delivery, "queue");
+  await phone.request("queue.update", { sessionId: createdSession, messageId: late.messageId, action: "edit", text: "changed from phone" });
+  await until(() => phone.view()?.queued?.[0]?.content === "changed from phone");
+  await phone.request("queue.update", { sessionId: createdSession, messageId: late.messageId, action: "remove" });
+  await until(() => !phone.view()?.queued?.length);
+  await assert.rejects(phone.request("queue.update", { sessionId: createdSession, messageId: late.messageId, action: "remove" }), /已经开始处理/u);
   assert.equal((await phone.request<{ accepted: boolean }>("permission", { sessionId: createdSession, requestId: permission.requestId, approved: true })).accepted, true);
+  await assert.rejects(phone.request("permission", { sessionId: createdSession, requestId: permission.requestId, approved: true }), /已经处理过了/u);
   await until(async () => await readFile(path.join(root, "phone-result.txt"), "utf8").catch(() => "") === "written from phone\n");
   await until(() => phone.view()?.state.kind === "idle");
   const reply = await phone.request<{ messages: Array<{ content: string }> }>("history", { sessionId: createdSession });
@@ -221,6 +232,36 @@ test("native pairing uses the built CLI, shared Host, permission and persisted s
   const events = await readSessionEvents(transcript);
   assert.equal(events.filter(event => event.type === "user_message" && event.content.includes("private phone request")).length, 1);
   assert.ok(events.some(event => event.type === "tool_result"));
+  assert.equal(events.filter(event => event.type === "user_message" && !event.auditOnly && event.content === "steered from phone").length, 1);
+  assert.ok(!events.some(event => event.type === "user_message" && !event.auditOnly && event.content.includes("changed from phone")));
+  const found = await phone.request<{ total: number; hits: Array<{ role: string }> }>("search", { sessionId: createdSession, query: "STEERED from" });
+  assert.equal(found.total, 1);
+  assert.equal(found.hits[0]?.role, "user");
+  // 这条对话改过的文件、它的 diff 和文件内容；项目外面的文件读不到。
+  const changes = await phone.request<{ total: number; items: Array<{ path: string; operation: string; added: number }> }>("changes", { sessionId: createdSession });
+  assert.deepEqual(changes.items.map(item => [item.path, item.operation, item.added]), [["phone-result.txt", "create", 1]]);
+  assert.match((await phone.request<{ diff: string }>("changes.diff", { sessionId: createdSession, path: "phone-result.txt" })).diff, /^\+written from phone$/mu);
+  await assert.rejects(phone.request("changes.diff", { sessionId: createdSession, path: "other.txt" }), /没有这个文件的改动/u);
+  assert.ok((await phone.request<{ entries: Array<{ name: string }> }>("files.list", { sessionId: createdSession, path: "." })).entries.some(entry => entry.name === "phone-result.txt"));
+  assert.equal((await phone.request<{ content?: string }>("files.read", { sessionId: createdSession, path: "phone-result.txt" })).content, "written from phone\n");
+  await assert.rejects(phone.request("files.read", { sessionId: createdSession, path: "../outside" }), /不在项目目录/u);
+  // 改名后按标题能搜到；消息内容命中时给出消息 ID；归档后两样都不再出现，恢复后回来。
+  type Found = { sessions: Array<{ id: string; title: string }>; messages: Array<{ session: { id: string }; messageId?: string; role: string; excerpt: string }> };
+  await phone.request("session.update", { projectId, sessionId: createdSession, title: "Harbour plan" });
+  assert.deepEqual((await phone.request<Found>("search", { query: "harbour" })).sessions.map(item => [item.id, item.title]), [[createdSession, "Harbour plan"]]);
+  const steered = (await phone.request<Found>("search", { query: "steered phone" })).messages.find(item => item.session.id === createdSession);
+  assert.equal(steered?.role, "user");
+  assert.equal(steered?.messageId, events.find(event => event.type === "user_message" && event.content === "steered from phone")?.messageId);
+  await phone.request("session.update", { projectId, sessionId: createdSession, archived: true });
+  assert.deepEqual(await phone.request<Found>("search", { query: "harbour" }), { sessions: [], messages: [] });
+  assert.ok((await phone.request<{ items: Array<{ id: string }> }>("recent", { archived: true })).items.some(item => item.id === createdSession));
+  await phone.request("session.update", { projectId, sessionId: createdSession, archived: false });
+  assert.ok((await phone.request<{ items: Array<{ id: string }> }>("recent")).items.some(item => item.id === createdSession));
+  const context = await phone.request<{ thinking: string; levels: string[]; usage?: { used: number; window?: number } }>("context", { sessionId: createdSession });
+  assert.ok(Array.isArray(context.levels) && typeof context.thinking === "string");
+  assert.ok((context.usage?.used ?? 0) > 0, "a conversation with finished turns reports how much context it uses");
+  await phone.request("compact", { sessionId: createdSession }).then(result => { assert.equal(typeof (result as { done: boolean }).done, "boolean"); }, error => { assert.ok(error instanceof Error && error.message, "a refused compaction says why"); });
+  await until(() => phone.view()?.state.kind === "idle");
   assert.ok(events.some(event => event.type === "assistant_message" || event.type === "agent_message"));
   assert.ok(!wire.join("\n").includes("private phone request"));
   assert.ok(!wire.join("\n").includes("written from phone"));

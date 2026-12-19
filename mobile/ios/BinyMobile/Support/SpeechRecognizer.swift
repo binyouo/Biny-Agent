@@ -16,6 +16,9 @@ struct Dictation {
 final class SpeechRecognizer {
     private(set) var transcript = ""
     private(set) var isRecording = false
+    /// 最近一段录音的音量（0…1），按时间先后排列，供波形显示。
+    private(set) var levels: [Float] = []
+    static let levelCount = 40
     var error: String?
     @ObservationIgnored private let engine = AVAudioEngine()
     @ObservationIgnored private var request: SFSpeechAudioBufferRecognitionRequest?
@@ -56,6 +59,7 @@ final class SpeechRecognizer {
         }
         stop()
         transcript = ""
+        levels = []
         samples = []
         segmentStart = 0
         committed = ""
@@ -81,6 +85,8 @@ final class SpeechRecognizer {
             input.removeTap(onBus: 0)
             input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self] buffer, _ in
                 request?.append(buffer)
+                let level = Self.level(of: buffer)
+                Task { @MainActor in self?.receive(level: level) }
                 guard let resampler, let converted = resampler.convert(buffer) else { return }
                 writer?.write(converted)
                 guard offline, let channel = converted.floatChannelData?[0] else { return }
@@ -136,6 +142,19 @@ final class SpeechRecognizer {
         note = nil
         stop()
         transcript = ""
+    }
+
+    private func receive(level: Float) {
+        guard isRecording else { return }
+        levels = Array((levels + [level]).suffix(Self.levelCount))
+    }
+
+    /// 均方根换算成分贝后映射到 0…1：-50 dB 以下算安静，-10 dB 以上算最响。
+    nonisolated static func level(of buffer: AVAudioPCMBuffer) -> Float {
+        guard let channel = buffer.floatChannelData?[0], buffer.frameLength > 0 else { return 0 }
+        let samples = UnsafeBufferPointer(start: channel, count: Int(buffer.frameLength))
+        let rms = (samples.reduce(Float(0)) { $0 + $1 * $1 } / Float(samples.count)).squareRoot()
+        return min(max((20 * log10(max(rms, 1e-6)) + 50) / 40, 0), 1)
     }
 
     private func receive(_ chunk: [Float]) {

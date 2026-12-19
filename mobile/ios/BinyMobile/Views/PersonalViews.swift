@@ -119,7 +119,7 @@ private struct PersonalApprovalCard: View {
                     Text("这一项要在电脑上确认。").font(.footnote).foregroundStyle(Palette.secondary)
                 } else {
                     Button("拒绝") { act(approval, approved: false) }.buttonStyle(.bordered)
-                    Button("批准") { act(approval, approved: true) }.buttonStyle(.borderedProminent)
+                    Button { act(approval, approved: true) } label: { Text("批准").foregroundStyle(Palette.onAccent) }.buttonStyle(.borderedProminent)
                 }
             }
             .disabled(acting != nil)
@@ -198,6 +198,7 @@ struct PersonalRoutinesView: View {
                             if routine.status == "active" || routine.status == "paused" {
                                 Toggle("", isOn: Binding(get: { routine.status == "active" }, set: { on in toggle(routine, on: on) }))
                                     .labelsHidden()
+                                    .tint(Palette.green)
                                     .accessibilityLabel(routine.status == "active" ? "暂停「\(routine.name)」" : "恢复「\(routine.name)」")
                             }
                         }
@@ -211,14 +212,16 @@ struct PersonalRoutinesView: View {
                             .font(.footnote).disabled(overview.sessions?.isEmpty != false)
                             .sheet(isPresented: $showSessions) {
                                 NavigationStack {
-                                    List(overview.sessions ?? []) { item in
-                                        Button {
-                                            showSessions = false
-                                            app.open(ChatRoute(projectId: item.projectId, projectName: "Biny", sessionId: item.sessionId, title: item.title))
-                                        } label: {
-                                            VStack(alignment: .leading) {
-                                                Text(item.title)
-                                                Text(RelativeTime.clock(item.startedAt)).font(.footnote).foregroundStyle(Palette.secondary)
+                                    GroupedForm {
+                                        ForEach(overview.sessions ?? []) { item in
+                                            Button {
+                                                showSessions = false
+                                                app.open(ChatRoute(projectId: item.projectId, projectName: "Biny", sessionId: item.sessionId, title: item.title))
+                                            } label: {
+                                                VStack(alignment: .leading) {
+                                                    Text(item.title)
+                                                    Text(RelativeTime.clock(item.startedAt)).font(.footnote).foregroundStyle(Palette.secondary)
+                                                }
                                             }
                                         }
                                     }
@@ -383,10 +386,10 @@ struct PersonalRunRow: View {
 
     private var tint: Color {
         switch run.status {
-        case "running": return Palette.blue
+        case "running": return Palette.accent
         case "waiting": return Palette.amber
         case "failed": return Palette.red
-        case "completed": return Palette.green
+        case "completed": return Palette.moss
         default: return Palette.secondary
         }
     }
@@ -449,7 +452,7 @@ private struct PersonalRow: View {
         HStack(alignment: .top, spacing: 12) {
             Image(systemName: icon).font(.subheadline).foregroundStyle(tint)
                 .frame(width: 30, height: 30)
-                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Palette.card))
+                .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Palette.control))
             VStack(alignment: .leading, spacing: 2) {
                 HStack(alignment: .firstTextBaseline) {
                     Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.text).lineLimit(1)

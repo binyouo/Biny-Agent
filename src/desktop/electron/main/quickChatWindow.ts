@@ -137,10 +137,22 @@ export function createQuickChatWindow(
     if (requestedVisible) present();
   });
 
+  let saveBoundsTimer: ReturnType<typeof setTimeout> | undefined;
+  let pendingBounds: { width: number; height: number } | undefined;
+  const flushBounds = (): void => {
+    if (saveBoundsTimer !== undefined) { clearTimeout(saveBoundsTimer); saveBoundsTimer = undefined; }
+    if (!pendingBounds) return;
+    const bounds = pendingBounds;
+    pendingBounds = undefined;
+    options.saveBounds(bounds);
+  };
+
   window.on("resize", () => {
     if (destroyed || window.isDestroyed()) return;
     const [width = DEFAULT_WIDTH, height = DEFAULT_HEIGHT] = window.getSize();
-    options.saveBounds({ width, height });
+    pendingBounds = { width, height };
+    if (saveBoundsTimer !== undefined) clearTimeout(saveBoundsTimer);
+    saveBoundsTimer = setTimeout(flushBounds, 200);
   });
 
   window.on("blur", () => {
@@ -149,6 +161,7 @@ export function createQuickChatWindow(
   });
 
   window.on("closed", () => {
+    flushBounds();
     destroyed = true;
     requestedVisible = false;
     options.onClosed?.();

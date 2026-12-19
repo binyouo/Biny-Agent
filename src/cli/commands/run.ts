@@ -3,7 +3,7 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { saveAttachment, type AgentAttachment } from "../../attachments/store.js";
 import { createFileConfigStore } from "../../config/store.js";
-import { connectOrSpawnRuntimeHost } from "../../runtime/RuntimeHost.js";
+import { connectOrSpawnRuntimeHost } from "../../runtime/host/connection.js";
 import { confirmPermissionRequest } from "../../permission/confirm.js";
 import { resolveWorkspacePath } from "../../workspace/resolvePath.js";
 import { withCliAbortSignal } from "../sigint.js";

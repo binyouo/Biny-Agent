@@ -30,6 +30,12 @@ final class NotificationGateTests: XCTestCase {
         XCTAssertTrue(gate.admit("done:r3", sessionId: "s1", foreground: false, viewingSessionId: "s1"), "in the background the open conversation still notifies")
     }
 
+    func testSilentMessagesAreNotNotified() {
+        var gate = NotificationGate()
+        XCTAssertFalse(gate.admit("done:notice-silent-ab", sessionId: "s1", foreground: false, viewingSessionId: nil))
+        XCTAssertTrue(gate.admit("done:notice-ab", sessionId: "s1", foreground: false, viewingSessionId: nil))
+    }
+
     func testOnlyTheMostRecentEventsAreRemembered() {
         var gate = NotificationGate(capacity: 2)
         for key in ["a", "b", "c"] { XCTAssertTrue(gate.admit(key, sessionId: "s", foreground: false, viewingSessionId: nil)) }
@@ -56,5 +62,36 @@ final class NotificationGateTests: XCTestCase {
 
     func testTheSelectedConversationIsLeftToItsLiveEvents() {
         XCTAssertEqual(NotificationGate.runningChanges(from: [task("s1", run: "r1")], to: [task("s1", run: "r2", permission: true)], activeSessionId: "s1"), [])
+    }
+
+    func testAnotherRequestInTheSameRunIsANewReminder() {
+        var first = task("s2", run: "r1", permission: true)
+        first.permission = .init(requestId: "q1", title: "Write a.txt", fullYes: false)
+        var second = first
+        second.permission = .init(requestId: "q2", title: "Delete a.txt", fullYes: true)
+        XCTAssertTrue(NotificationGate.runningChanges(from: [first], to: [first], activeSessionId: nil).isEmpty)
+        XCTAssertEqual(NotificationGate.runningChanges(from: [first], to: [second], activeSessionId: nil), [.waiting(second)])
+    }
+
+    func testNotificationActionsOnlyAllowOnceAndNeverSkipTheTypedYes() throws {
+        let plain = NotificationPrompt.permission(requestId: "q1", fullYes: false)
+        let allow = try XCTUnwrap(plain.request(.allow, text: nil, projectId: "p", sessionId: "s"))
+        XCTAssertEqual(allow["action"] as? String, "allow_once")
+        XCTAssertEqual(allow["approved"] as? Bool, true)
+        XCTAssertNil(allow["scope"])
+        let typed = NotificationPrompt.permission(requestId: "q1", fullYes: true)
+        XCTAssertEqual(NotificationPrompt.actions(category: typed.category), [.deny])
+        XCTAssertNil(typed.request(.allow, text: nil, projectId: "p", sessionId: "s"))
+        XCTAssertEqual(typed.request(.deny, text: nil, projectId: "p", sessionId: "s")?["approved"] as? Bool, false)
+    }
+
+    func testNotificationAnswersAndRepliesNeedText() throws {
+        let question = NotificationPrompt.question(runId: "r1", toolCallId: "c1", questionId: "q")
+        XCTAssertNil(question.request(.answer, text: "  ", projectId: "p", sessionId: "s"))
+        let answer = try XCTUnwrap(question.request(.answer, text: " 好 ", projectId: "p", sessionId: "s")?["response"] as? [String: Any])
+        XCTAssertEqual((answer["answers"] as? [[String: Any]])?.first?["text"] as? String, "好")
+        XCTAssertEqual(NotificationPrompt.reply.request(.reply, text: "继续", projectId: "p", sessionId: "s")?["method"] as? String, "send")
+        XCTAssertNil(NotificationPrompt.reply.request(.allow, text: "继续", projectId: "p", sessionId: "s"))
+        XCTAssertEqual(try JSONDecoder().decode(NotificationPrompt.self, from: JSONEncoder().encode(question)), question)
     }
 }

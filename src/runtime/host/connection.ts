@@ -1,4 +1,5 @@
 import type { ChildProcess } from "node:child_process";
+import { promises as fs } from "node:fs";
 import path from "node:path";
 import { RuntimeHostClient } from "./client.js";
 import { RuntimeHostProtocolMismatchError, RuntimeHostUnavailableError } from "./errors.js";
@@ -16,7 +17,7 @@ import {
 } from "./lifecycle.js";
 import { runtimeHostProtocolVersion as protocolVersion } from "./protocol.js";
 import type { ConnectedRuntimeHost, HostClientOptions, RuntimeHostSpawnOptions, SpawnedRuntimeHost, SpawnRuntimeHostOptions } from "./types.js";
-import { ensureAgentDirs, sessionIdFromFile } from "../../session/store.js";
+import { agentDir, ensureAgentDirs, sessionIdFromFile } from "../../session/store.js";
 import { listSessionSummaries } from "../../session/events.js";
 import { TurnStore } from "../../session/turnStore.js";
 
@@ -117,9 +118,21 @@ export async function spawnRuntimeHost(
 
 export async function findLatestInterruptedSession(persistenceRoot: string): Promise<string | undefined> {
   await ensureAgentDirs(persistenceRoot);
+  // 先看 turns/ 目录：绝大多数启动没有任何中断检查点，避免扫描全部会话摘要。
+  const turnsDir = path.join(agentDir(persistenceRoot), "turns");
+  let turnFiles: string[];
+  try {
+    turnFiles = (await fs.readdir(turnsDir)).filter((name) => name.endsWith(".json"));
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw error;
+  }
+  if (!turnFiles.length) return undefined;
+  const candidateIds = new Set(turnFiles.map((name) => name.slice(0, -5)));
   const summaries = await listSessionSummaries(persistenceRoot);
   for (const summary of summaries) {
     const sessionId = sessionIdFromFile(summary.fileName);
+    if (!candidateIds.has(sessionId)) continue;
     if (await new TurnStore(persistenceRoot, sessionId).load()) return sessionId;
   }
   return undefined;

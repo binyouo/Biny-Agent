@@ -1,4 +1,4 @@
-import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type { DesktopSkillCatalogEntry } from "../../../../protocol.js";
 import type { LocalReferenceKind, LocalReferenceResult } from "../../../../../session/localReferences.js";
@@ -127,6 +127,10 @@ export function PromptInput({ value, onChange, onReferenceChange, onInspectRefer
     };
   }, [inputRef]);
 
+  const updateSelection = useCallback((start: number, end: number): void => {
+    setSelection((current) => current.start === start && current.end === end ? current : { start, end });
+  }, []);
+
   const choose = (index: number): void => {
     const item = options[index];
     if (!completion || !item) return;
@@ -213,13 +217,13 @@ export function PromptInput({ value, onChange, onReferenceChange, onInspectRefer
       onCompositionEnd={() => { composing.current = false; setCompositionRevision((value) => value + 1); }}
       onChange={(event) => {
         onChange(event.currentTarget.value, (event.nativeEvent as InputEvent).inputType);
-        setSelection({ start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd });
+        updateSelection(event.currentTarget.selectionStart, event.currentTarget.selectionEnd);
         setActiveIndex(0);
         setReferenceIndex(0);
         setDismissed(undefined);
         setReferenceDismissed(undefined);
       }}
-      onSelect={(event) => setSelection({ start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd })}
+      onSelect={(event) => updateSelection(event.currentTarget.selectionStart, event.currentTarget.selectionEnd)}
       onPaste={(event) => {
         const files = [...event.clipboardData.files];
         if (files.length) { event.preventDefault(); onFiles(files); return; }

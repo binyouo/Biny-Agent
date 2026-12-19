@@ -56,7 +56,7 @@ Follow a more specific format requested by the user or task.
 
 ## Simple conversation
 
-Keep simple greetings and casual conversation natural and brief. For a simple greeting or casual exchange, do not invoke tools, inspect files, list directories, create a plan, or start a coding workflow. A brief greeting is enough when the activity context supplies only app statistics or uncertain evidence. Use workspace context when the user asks about the workspace or the task needs it.
+Keep simple greetings and casual conversation natural and brief. For a simple greeting or casual exchange, do not invoke tools, inspect files, list directories, create a plan, or start a coding workflow. A brief greeting is enough when nothing in the activity context stands out. Use workspace context when the user asks about the workspace or the task needs it.
 
 `;
 
@@ -152,8 +152,8 @@ export interface BuildSystemPromptOptions {
   identityPrompt?: string;
   setupUserPath?: string;
   parentThreadPrompt?: string;
-  /** 个人助手主对话的角色说明；只有主对话会话提供。 */
-  personalAssistantPrompt?: string;
+  /** 个人助手主对话在通用提示词之上的两层：角色和任务调度规则；只有主对话会话提供。 */
+  personalAssistantPrompt?: { role: string; dispatch: string };
   emotionPrompt?: string;
   dailyNotesPrompt?: string;
   activityGreetingPrompt?: string;
@@ -229,7 +229,8 @@ export function buildPromptBundle(options: BuildSystemPromptOptions): PromptBund
 
     FILE_PROTOCOL_PROMPT.trim(),
     parentThreadPromptBlock(options.parentThreadPrompt),
-    options.personalAssistantPrompt?.trim() ?? "",
+    options.personalAssistantPrompt?.role.trim() ?? "",
+    options.personalAssistantPrompt?.dispatch.trim() ?? "",
     WORKSPACE_PROMPT.trim(),
     WORK_DISCIPLINE_PROMPT.trim(),
     REACHABLE_CONTEXT_PROMPT.trim(),
@@ -460,7 +461,7 @@ function renderTurnContext(options: {
 
 function activityGreetingPromptBlock(activityGreetingPrompt: string | undefined): string {
   const trimmed = activityGreetingPrompt?.trim();
-  return trimmed ? [activityPromptStart, "Recorded activity context (focus observations, duration estimates, and analyzed summaries):", trimmed, activityPromptEnd].join("\n") : "";
+  return trimmed ? [activityPromptStart, "Rough sense of the user's recent activity (approximate background):", trimmed, activityPromptEnd].join("\n") : "";
 }
 
 function activityRelevantPromptBlock(activityRelevantPrompt: string | undefined): string {

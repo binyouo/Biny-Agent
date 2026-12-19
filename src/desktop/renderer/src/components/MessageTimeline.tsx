@@ -30,6 +30,7 @@ import { MessageClock } from "./chat/MessageClock.js";
 import { MessageContextMenu } from "./chat/MessageContextMenu.js";
 import { ExecutionTraceDialog } from "./chat/ExecutionTraceDialog.js";
 import { ChangesSummary } from "./chat/ChangesSummary.js";
+import { ProjectNoticeSource, ProjectTaskCards } from "./personal/ProjectTaskCards.js";
 import { RunStatus } from "./chat/RunStatus.js";
 import { SubagentActivity } from "./chat/SubagentActivity.js";
 import { UserInputCard } from "./chat/UserInputCard.js";
@@ -222,22 +223,28 @@ export const MessageTimeline = memo(function MessageTimeline({ sessionId, readOn
         quoteSelectionOwnerRef.current = undefined;
       }
     };
+    let scrollFrame: number | undefined;
     const updateQuoteSelectionOnScroll = (): void => {
       if (!quoteSelectionOwnerRef.current) {
         const selection = window.getSelection();
         if (!selection || selection.isCollapsed) return;
       }
-      updateQuoteSelection();
+      if (scrollFrame !== undefined) return;
+      scrollFrame = window.requestAnimationFrame(() => {
+        scrollFrame = undefined;
+        updateQuoteSelection();
+      });
     };
     const escape = (event: KeyboardEvent): void => { if (event.key === "Escape") dismissQuoteSelection(); };
     document.addEventListener("selectionchange", scheduleSelectionUpdate);
     document.addEventListener("pointerdown", closeOutside);
     document.addEventListener("keydown", escape);
-    window.addEventListener("scroll", updateQuoteSelectionOnScroll, true);
-    window.addEventListener("resize", updateQuoteSelectionOnScroll);
+    window.addEventListener("scroll", updateQuoteSelectionOnScroll, { capture: true, passive: true });
+    window.addEventListener("resize", updateQuoteSelectionOnScroll, { passive: true });
     return () => {
       document.removeEventListener("selectionchange", scheduleSelectionUpdate);
       if (selectionTimer !== undefined) window.clearTimeout(selectionTimer);
+      if (scrollFrame !== undefined) window.cancelAnimationFrame(scrollFrame);
       document.removeEventListener("pointerdown", closeOutside);
       document.removeEventListener("keydown", escape);
       window.removeEventListener("scroll", updateQuoteSelectionOnScroll, true);
@@ -348,8 +355,11 @@ export const MessageTimeline = memo(function MessageTimeline({ sessionId, readOn
     }]
     : displayedTurns, [displayedTurns, hasRealPendingMessage, pendingUserMessage]);
   const busy = compacting || thinking || Boolean(rewrite) || visibleTurns.some((turn) => turnIsRunning(turn, runtimeActiveRunId));
-  const resumeAction = !busy && !readOnly && !externalAgent && onResume && recovery?.canContinue && !recovery.paused
-    ? { message: recovery.message, onResume } : undefined;
+  const resumeAction = useMemo(
+    () => !busy && !readOnly && !externalAgent && onResume && recovery?.canContinue && !recovery.paused
+      ? { message: recovery.message, onResume } : undefined,
+    [busy, externalAgent, onResume, readOnly, recovery?.canContinue, recovery?.message, recovery?.paused]
+  );
   const lastTurnId = visibleTurns.at(-1)?.id;
   const christmasThread = christmasSeasonActive() && visibleTurns.some((turn) => turn.assistant.includes("<--Christmas-->"));
   // 换会话时回到首屏的分页。
@@ -370,15 +380,21 @@ export const MessageTimeline = memo(function MessageTimeline({ sessionId, readOn
       setLoadingEarlier(false);
     }
   }, [earlierCount, loadingEarlier, onLoadEarlier, sessionId]);
+  const visibleTurnsRef = useRef(visibleTurns);
+  visibleTurnsRef.current = visibleTurns;
+  const pageStartRef = useRef(pageStart);
+  pageStartRef.current = pageStart;
+  const earlierCountRef = useRef(earlierCount);
+  earlierCountRef.current = earlierCount;
   const reveal = useCallback((messageId: string): void => {
-    const index = visibleTurns.findIndex((turn) => turn.userMessageId === messageId || turn.assistantMessageId === messageId);
+    const index = visibleTurnsRef.current.findIndex((turn) => turn.userMessageId === messageId || turn.assistantMessageId === messageId);
     if (index < 0 && onLoadEarlier) {
       void loadEarlier(messageId);
       return;
     }
-    if (index >= 0 && index < pageStart) setEarlier({ sessionId, count: earlierCount + pageStart - index });
+    if (index >= 0 && index < pageStartRef.current) setEarlier({ sessionId, count: earlierCountRef.current + pageStartRef.current - index });
     setRevealing(messageId);
-  }, [earlierCount, loadEarlier, onLoadEarlier, pageStart, sessionId, visibleTurns]);
+  }, [loadEarlier, onLoadEarlier, sessionId]);
   useEffect(() => {
     if (!revealing) return;
     const target = document.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(revealing)}"]`);
@@ -574,6 +590,7 @@ const Turn = memo(function Turn({
     return onSwitchVersion(turn.assistantMessageId, direction);
   }, [onSwitchVersion, readOnly, turn.assistantMessageId]);
   const canRetry = Boolean(onRetry) && !externalAgent && !readOnly && !running && !busy && Boolean(turn.user && (turn.assistantMessageId ?? turn.userMessageId));
+  const dispatchMessageIds = useMemo(() => [turn.userMessageId, ...turn.steps.flatMap((step) => step.kind === "user" ? [step.messageId] : [])], [turn]);
   const executionSteps = turn.steps.filter((step) => {
     if (step.kind === "reasoning") return step.notice || step.content.trim();
     if (step.kind === "assistant") return step.content.trim();
@@ -592,7 +609,9 @@ const Turn = memo(function Turn({
   return (
     <section className={`timeline-turn is-${turn.status}`}>
       {/* 定时触发的提示词不是用户说的话，只留一行标记，悬停可看原文。 */}
-      {turn.notice ? (
+      {turn.notice?.project ? (
+        <ProjectNoticeSource project={turn.notice.project} title={turn.notice.title} time={turn.timestamp ? formatMessageClock(Date.parse(turn.timestamp)) : undefined} />
+      ) : turn.notice ? (
         <div className="automated-turn-label">{noticeLabel(turn.notice)}{turn.timestamp ? ` · ${formatMessageClock(Date.parse(turn.timestamp))}` : ""}</div>
       ) : turn.automated ? (
         <div className="automated-turn-label" title={turn.user}>定时触发{turn.timestamp ? ` · ${formatMessageClock(Date.parse(turn.timestamp))}` : ""}</div>
@@ -667,6 +686,7 @@ const Turn = memo(function Turn({
         </div>
       </article>
       ) : null}
+      <ProjectTaskCards messageIds={dispatchMessageIds} />
       {outcomeNotice ? <TurnOutcomeNotice message={outcomeNotice} onContinue={continueAction} onRetry={retryAction} /> : null}
       {turn.savedMessages?.length ? <SavedMessageRecovery messages={turn.savedMessages} /> : null}
       {running && turn.pendingSteering?.length ? <section aria-label="待补充本轮" aria-live="polite">{turn.pendingSteering.map(message => <div key={message.messageId} className="user-message"><small className="steering-message-label">待补充本轮</small><div className="user-bubble">{message.content}</div></div>)}</section> : null}

@@ -4,6 +4,7 @@
  * 断线后由界面重新连接并读取会话确认结果。
  */
 import type { MessageReaction } from "../session/reactions.js";
+import type { PersonalPresence } from "../runtime/personalPresence.js";
 import type { RemotePairing } from "./address.js";
 import type { RemoteDeviceInfo, RemoteRequest, RemoteRunningItem, RemoteView } from "./api.js";
 import { initiateRemoteHandshake, RemoteHandshakeError, RemotePairingReplacedError, routingToken, type RemoteCipher, type RemoteFrame } from "./crypto.js";
@@ -29,6 +30,8 @@ export { RemotePairingReplacedError };
 
 export interface RemoteHostConnection {
   readonly hostName?: string;
+  /** 主机声明的能力，取值见 api.ts 的 remoteFeatures；没有声明的不能请求。 */
+  readonly features?: readonly string[];
   /** 主机能为历史附件图片生成缩略图（attachment.thumbnail）；旧版主机收到未知请求会关闭通道，不支持时不能发送。 */
   readonly attachmentThumbnails?: boolean;
   /** 主机开放了局域网直连，可以用 lan 请求读取候选地址。 */
@@ -37,6 +40,8 @@ export interface RemoteHostConnection {
   readonly screenRtc?: boolean;
   /** 主机提供个人助手的「今日」「例行任务」（personal.overview 等请求）。 */
   readonly personalPages?: boolean;
+  /** 主机提供头像状态（personal.presence），请求一次后会推送变化。 */
+  readonly personalPresence?: boolean;
   /** 这条连接是经中继还是直连到电脑。 */
   readonly route: "relay" | "direct";
   /** 没有等待回复的请求；换线路前据此确认不会打断进行中的操作。 */
@@ -46,6 +51,7 @@ export interface RemoteHostConnection {
   onUpdate(listener: (update: RemoteUpdate) => void): () => void;
   onTurn(listener: (update: RemoteTurnUpdate) => void): () => void;
   onPersonalChanged(listener: (notice?: RemotePersonalNotice) => void): () => void;
+  onPersonalPresence(listener: (presence: PersonalPresence) => void): () => void;
   onReactions(listener: (update: RemoteReactionsUpdate) => void): () => void;
   onScreen(listener: (push: RemoteScreenPush) => void): () => void;
   onRunning(listener: (push: RemoteRunningPush) => void): () => void;
@@ -98,6 +104,7 @@ export async function connectRemoteHost(pairing: RemotePairing, options: Connect
   const listeners = new Set<(update: RemoteUpdate) => void>();
   const turnListeners = new Set<(update: RemoteTurnUpdate) => void>();
   const personalListeners = new Set<(notice?: RemotePersonalNotice) => void>();
+  const presenceListeners = new Set<(presence: PersonalPresence) => void>();
   const reactionListeners = new Set<(update: RemoteReactionsUpdate) => void>();
   const screenListeners = new Set<(push: RemoteScreenPush) => void>();
   const runningListeners = new Set<(push: RemoteRunningPush) => void>();
@@ -117,6 +124,7 @@ export async function connectRemoteHost(pairing: RemotePairing, options: Connect
     screenListeners.clear();
     runningListeners.clear();
     personalListeners.clear();
+    presenceListeners.clear();
     reactionListeners.clear();
     if (socket.readyState === Socket.CONNECTING || socket.readyState === Socket.OPEN) socket.close();
     finish(reason);
@@ -137,7 +145,7 @@ export async function connectRemoteHost(pairing: RemotePairing, options: Connect
     // 解密依赖收包计数器，必须按到达顺序串行处理。
     incoming = incoming.then(async () => {
       if (ended || !cipher) return;
-      const value = await cipher.open(packet) as { t?: string; id?: string; result?: unknown; error?: string; view?: RemoteView; event?: string; projectId?: string; sessionId?: string; runId?: string; turn?: TimelineTurn; seq?: unknown; reason?: unknown; message?: unknown; messageId?: unknown; reactions?: unknown; items?: unknown; b?: unknown; image?: unknown };
+      const value = await cipher.open(packet) as { t?: string; id?: string; result?: unknown; error?: string; view?: RemoteView; event?: string; projectId?: string; sessionId?: string; runId?: string; turn?: TimelineTurn; seq?: unknown; reason?: unknown; message?: unknown; messageId?: unknown; reactions?: unknown; items?: unknown; b?: unknown; image?: unknown; presence?: unknown };
       if (value.t === "response" && typeof value.id === "string") {
         const entry = pending.get(value.id);
         if (!entry) return;
@@ -154,6 +162,8 @@ export async function connectRemoteHost(pairing: RemotePairing, options: Connect
         for (const listener of personalListeners) listener({ projectId: value.projectId, sessionId: value.sessionId, runId: value.runId });
       } else if (value.t === "personal.changed") {
         for (const listener of personalListeners) listener();
+      } else if (value.t === "personal.presence" && value.presence && typeof value.presence === "object") {
+        for (const listener of presenceListeners) listener(value.presence as PersonalPresence);
       } else if (value.t === "reactions" && typeof value.sessionId === "string" && typeof value.messageId === "string" && Array.isArray(value.reactions)) {
         for (const listener of reactionListeners) listener({ sessionId: value.sessionId, messageId: value.messageId, reactions: value.reactions as MessageReaction[] });
       } else if (value.t === "screen" && typeof value.seq === "number") {
@@ -266,6 +276,10 @@ export async function connectRemoteHost(pairing: RemotePairing, options: Connect
       turnListeners.add(listener);
       return () => { turnListeners.delete(listener); };
     },
+    onPersonalPresence(listener) {
+      presenceListeners.add(listener);
+      return () => { presenceListeners.delete(listener); };
+    },
     onPersonalChanged(listener) {
       personalListeners.add(listener);
       return () => { personalListeners.delete(listener); };
@@ -311,10 +325,11 @@ export async function connectRemoteHost(pairing: RemotePairing, options: Connect
   };
   if (!options.device) return connection;
   try {
-    const identified = await connection.request<{ host?: { name?: string }; immediateProbe?: boolean; attachmentThumbnails?: boolean; lan?: boolean; screenRtc?: boolean; personalPages?: boolean }>({ method: "identify", device: options.device });
+    const identified = await connection.request<{ host?: { name?: string }; features?: string[]; immediateProbe?: boolean; attachmentThumbnails?: boolean; lan?: boolean; screenRtc?: boolean; personalPages?: boolean; personalPresence?: boolean }>({ method: "identify", device: options.device });
     immediateProbe = identified.immediateProbe === true;
-    return { ...connection, hostName: identified.host?.name, attachmentThumbnails: identified.attachmentThumbnails === true,
-      lan: identified.lan === true, screenRtc: identified.screenRtc === true, personalPages: identified.personalPages === true };
+    return { ...connection, hostName: identified.host?.name, features: identified.features, attachmentThumbnails: identified.attachmentThumbnails === true,
+      lan: identified.lan === true, screenRtc: identified.screenRtc === true, personalPages: identified.personalPages === true,
+      personalPresence: identified.personalPresence === true };
   } catch (error) {
     end(error instanceof Error ? error.message : "主机拒绝了此设备。");
     throw error;

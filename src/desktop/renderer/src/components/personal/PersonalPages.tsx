@@ -242,9 +242,9 @@ function RunRow({ run, now, state, onOpenSession }: { run: PersonalOverviewRun; 
   return (
     <div className={`biny-personal-run${run.quiet ? " is-quiet" : ""}`} aria-busy={state.acting === key}>
       <button className="biny-personal-run-open" disabled={!open} onClick={open} type="button">
-        <div className="biny-personal-row-head"><b>{run.title}</b><span className={`biny-personal-status is-${run.status}`}>{personalRunStatusText(run.status)}</span></div>
+        <div className="biny-personal-row-head"><b>{run.title}</b><span className={`biny-personal-status is-${run.status}`}>{personalRunStatusText(run)}</span></div>
         {run.summary ? <p>{run.summary}</p> : null}
-        <small>{run.kind === "dispatch" ? "派发" : "例行任务"} · {personalAgo(run, now)}</small>
+        <small>{run.project?.name ?? (run.kind === "dispatch" ? "派发" : "例行任务")} · {personalAgo(run, now)}</small>
       </button>
       {run.kind === "dispatch" && (run.status === "running" || run.status === "waiting") ? (
         <button className="settings-action settings-secondary-button" disabled={state.acting !== undefined} onClick={() => void state.act(key, { kind: "stop-run", runId: run.id })} type="button">停止</button>
@@ -297,7 +297,7 @@ function RoutineDetail({ routine, state, now, mainSessionId, onBack, onOpenSessi
           <button className={`biny-personal-detail-run${run.quiet ? " is-quiet" : ""}`} disabled={!run.projectId || !run.sessionId} key={run.id}
             onClick={() => { if (run.projectId && run.sessionId) onOpenSession(run.projectId, run.sessionId); }} type="button">
             <time>{personalWhen(run.startedAt, now)}</time>
-            <span>{run.status === "completed" ? `${run.summary ?? "完成"}${run.told ? " · 告诉了你" : ""}` : `${personalRunStatusText(run.status)}${run.summary ? ` · ${run.summary}` : ""}`}</span>
+            <span>{run.status === "completed" ? `${run.summary ?? "完成"}${run.told ? " · 告诉了你" : ""}` : `${personalRunStatusText(run)}${run.summary ? ` · ${run.summary}` : ""}`}</span>
             {personalCost(run.costUsd) ? <span className="biny-personal-cost">{personalCost(run.costUsd)}</span> : null}
           </button>
         ))}
@@ -348,8 +348,8 @@ function PopoverRun({ run, now, onOpen }: { run: PersonalOverviewRun; now: Date;
   return (
     <button className="biny-personal-popover-run" disabled={!run.projectId || !run.sessionId} onClick={onOpen} type="button">
       <div className="biny-personal-row-copy">
-        <div className="biny-personal-row-head"><b>{run.title}</b><span className={`biny-personal-status is-${run.status}`}>{personalRunStatusText(run.status)}</span></div>
-        <p>{personalKindText(run.kind)} · {personalAgo(run, now)}{run.summary ? ` — ${run.summary}` : ""}</p>
+        <div className="biny-personal-row-head"><b>{run.title}</b><span className={`biny-personal-status is-${run.status}`}>{personalRunStatusText(run)}</span></div>
+        <p>{run.project?.name ?? personalKindText(run.kind)} · {personalAgo(run, now)}{run.summary ? ` — ${run.summary}` : ""}</p>
       </div>
       <Icon name="chevron" size={14} />
     </button>

@@ -72,8 +72,14 @@ final class ScreenModel {
     /// 没有数据通道时光标移动经加密通道发送，约每 50 毫秒最多一次，只发最新位置。
     @ObservationIgnored private var pendingMove: [String: Any]?
     @ObservationIgnored private var moveFlush: Task<Void, Never>?
+    @ObservationIgnored private var latestFrameSeq: Double = -1
 
-    init(target: Target, app: AppModel) {
+    private let sessionId: String?
+    private let projectId: String?
+
+    init(target: Target, app: AppModel, session: SessionModel? = nil) {
+        sessionId = session?.sessionId
+        projectId = session?.projectId
         self.target = target
         self.app = app
         receiver.onTrack = { [weak self] track in self?.liveTrack = track }
@@ -146,6 +152,10 @@ final class ScreenModel {
         do {
             struct Started: Decodable { let label: String }
             var body: [String: Any] = ["method": "screen.start", "target": target.rawValue, "quality": quality.rawValue]
+            if target == .agent, app.supports(.sessionScreen), let sessionId, let projectId {
+                body["sessionId"] = sessionId
+                body["projectId"] = projectId
+            }
             if let view { body["view"] = ["w": view.w, "h": view.h] }
             // 电脑支持时先发截图帧，同时在后台建立实时画面，连通后自动换过去。
             if app.hostScreenRtc { body["rtc"] = ["audio": liveAudio] }
@@ -174,6 +184,7 @@ final class ScreenModel {
         if app?.activeScreen === self { app?.activeScreen = nil }
         endLive()
         let active = phase == .streaming || phase == .starting || phase == .waitingConsent
+        image = nil
         if let reason { phase = .ended(reason) } else { phase = .idle }
         if active { try? await app?.perform(["method": "screen.stop"]) }
     }
@@ -187,24 +198,36 @@ final class ScreenModel {
     func connectionClosed() {
         request += 1
         endLive()
+        image = nil
         if phase == .streaming || phase == .starting || phase == .waitingConsent { phase = .ended("与电脑的连接断开了。") }
     }
 
     func receive(_ push: JSONValue) {
         switch push["t"]?.string {
         case "screen":
-            guard let seq = push["seq"]?.number, let base64 = push["image"]?["dataBase64"]?.string, let data = Data(base64Encoded: base64), let decoded = UIImage(data: data) else { return }
-            image = decoded
-            label = push["label"]?.string ?? label
-            bytes += data.count
-            let now = Date()
-            frameTimes = (frameTimes + [now]).filter { now.timeIntervalSince($0) < 5 }
-            framesPerSecond = Double(frameTimes.count) / 5
-            if phase != .streaming { phase = .streaming }
-            Task { try? await app?.perform(["method": "screen.ack", "seq": Int(seq)]) }
+            guard let seq = push["seq"]?.number, let base64 = push["image"]?["dataBase64"]?.string else { return }
+            let nextLabel = push["label"]?.string
+            let currentRequest = request
+            latestFrameSeq = seq
+            Task { [weak self] in
+                let decoded = await Task.detached(priority: .userInitiated) { () -> (UIImage, Int)? in
+                    guard let data = Data(base64Encoded: base64), let image = UIImage(data: data) else { return nil }
+                    return (image, data.count)
+                }.value
+                guard let self, self.request == currentRequest, seq >= self.latestFrameSeq, let (decodedImage, byteCount) = decoded else { return }
+                self.image = decodedImage
+                self.label = nextLabel ?? self.label
+                self.bytes += byteCount
+                let now = Date()
+                self.frameTimes = (self.frameTimes + [now]).filter { now.timeIntervalSince($0) < 5 }
+                self.framesPerSecond = Double(self.frameTimes.count) / 5
+                if self.phase != .streaming { self.phase = .streaming }
+                try? await self.app?.perform(["method": "screen.ack", "seq": Int(seq)])
+            }
         case "screen.end":
             request += 1
             endLive()
+            image = nil
             phase = .ended(Self.endText(push["reason"]?.string))
         case "screen.notice":
             notice = push["message"]?.string

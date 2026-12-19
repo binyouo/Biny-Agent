@@ -11,7 +11,7 @@ import type {
 } from "@ai-sdk/provider";
 import { boundComputerFrames } from "../../computer/modelFrames.js";
 import { stableSystemPromptForCache } from "../prompts.js";
-import { projectMessageSentAt } from "../modelMessages.js";
+import { projectMessageSentAt, withPostedSources } from "../modelMessages.js";
 import { classifyModelRequestError } from "../../llm/modelErrors.js";
 import {
   computePromptShapeDiagnostic,
@@ -38,7 +38,7 @@ export interface DirectCallDiagnostics {
 }
 
 export async function modelMessages(state: VercelLoopState): Promise<ModelMessage[]> {
-  const messages = (state.config.transformContext
+  const messages = withPostedSources(state.config.transformContext
     ? await state.config.transformContext(state.context.messages, state.signal)
     : state.context.messages).map(projectMessageSentAt);
   const nativeSearch = supportsNativeToolSearch(state.model) && !!state.config.resolveToolSearchTools;

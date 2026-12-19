@@ -7,7 +7,7 @@ export interface RemoteScreenDriver {
   daemonCommand(cmd: string, args?: Record<string, unknown>, signal?: AbortSignal): Promise<DriverReply>;
 }
 
-export interface AgentWindow { pid: number; windowId?: string; label: string }
+export interface AgentWindow { sessionId?: string; projectId?: string; pid: number; windowId?: string; label: string }
 
 // 逐帧画面（实时画面没连通时）的尺寸与 JPEG 质量；原画档给 1920 宽、0.8 质量，其余 1280 宽、0.55。
 const qualities: Record<RemoteScreenQuality, { maxWidth: number; quality: number }> = {
@@ -35,7 +35,7 @@ export function createDesktopRemoteScreenHost(driver: RemoteScreenDriver, agentW
   return {
     agentWindow: () => {
       const window = agentWindow();
-      return window ? { label: window.label } : undefined;
+      return window ? { label: window.label, sessionId: window.sessionId, projectId: window.projectId } : undefined;
     },
     async capture(target, quality) {
       const window = target === "agent" ? agentWindow() : undefined;

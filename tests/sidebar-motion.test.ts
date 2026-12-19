@@ -32,6 +32,7 @@ test("收起和展开过程中标题与按钮共用带最小安全宽度的边�
   withStyles('data-sidebar-mode="collapsed"', (get) => {
     const boundary = "max(var(--biny-sidebar-chrome-width), var(--biny-sidebar-animated-visual-width))";
     assert.match(get(".biny-chat-toolbar").paddingLeft, /--biny-sidebar-animated-flow-width/);
+    assert.equal(get(".biny-chat-toolbar").paddingRight, get(".biny-chat-toolbar").paddingLeft, "两侧留白相同，标题居中");
     assert.equal(get(".biny-sidebar-topbar-floating").width, boundary);
     assert.equal(get(".biny-sidebar-topbar-hit-layer").width, "100%");
   });
@@ -100,9 +101,9 @@ test("减少动态效果保留即时布局", () => {
 });
 
 for (const mode of ["collapsed", "expanded", "peek"]) {
-  test(`只有消息正文限制阅读宽度，输入框仍随可用空间伸缩：${mode}`, () => {
+  test(`输入框与消息正文按同一内容宽度对齐：${mode}`, () => {
     withStyles(`data-sidebar-mode="${mode}"`, (get) => {
-      assert.equal(get(".biny-chat-composer").width, "calc(100% - 24px)");
+      assert.equal(get(".biny-chat-composer").width.replaceAll(", ", ","), "min(var(--desktop-content-max),var(--biny-chat-content-width))");
       assert.equal(get(".biny-workspace-main").getPropertyValue("--biny-chat-content-width"), "calc(100% - 32px)");
       assert.equal(get(".message-timeline").width.replaceAll(", ", ","), "min(var(--desktop-content-max),var(--biny-chat-content-width))");
     });

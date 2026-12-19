@@ -42,10 +42,10 @@ const clockSchema = z.string().regex(/^(?:[01]\d|2[0-3]):[0-5]\d$/u);
 export const personalQuietHoursSchema = z.object({ start: clockSchema, end: clockSchema }).strict();
 /** 回执表情只收一个表情符号（可带变体选择符和肤色），不收文字。 */
 export const personalEmojiSchema = z.string().min(1).max(16).refine(isReactionEmoji, "Use a single emoji.");
-/** 「今日」「例行任务」页上的操作：批准或拒绝、停下后台运行、立即运行 / 暂停 / 恢复 / 删除例行任务。桌面和手机共用。 */
+/** 「今日」「例行任务」页上的操作：批准或拒绝、停下后台运行（bg-）或交给项目的任务（pt-）、立即运行 / 暂停 / 恢复 / 删除例行任务。桌面和手机共用。 */
 export const personalActionSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("approval"), projectId: z.string().min(1).max(200), requestId: z.string().min(1).max(200), approved: z.boolean() }).strict(),
-  z.object({ kind: z.literal("stop-run"), runId: z.string().regex(/^bg-[a-f0-9]{12}$/u) }).strict(),
+  z.object({ kind: z.literal("stop-run"), runId: z.string().regex(/^(?:bg|pt)-[a-f0-9]{12}$/u) }).strict(),
   z.object({ kind: z.literal("routine"), projectId: z.string().min(1).max(200), automationId: z.string().min(1).max(200), action: z.enum(["run", "pause", "resume", "delete"]) }).strict()
 ]);
 export type PersonalAction = z.infer<typeof personalActionSchema>;
@@ -121,6 +121,13 @@ export async function readPersonalRunSettings(persistenceRoot: string, personalR
     quietHours: parsed.data.quietHours === undefined ? defaultPersonalRunSettings.quietHours : parsed.data.quietHours,
     receiptEmoji: parsed.data.receiptEmoji === undefined ? defaultPersonalRunSettings.receiptEmoji : parsed.data.receiptEmoji
   };
+}
+
+/** 由外部消息引出的后台运行：原本「可以」的也先问。外部内容不能替用户决定做什么。 */
+export function externalRunSettings(settings: PersonalRunSettings): PersonalRunSettings {
+  const permissions = { ...settings.permissions };
+  for (const category of personalPermissionCategories) if (permissions[category] === "allow") permissions[category] = "ask";
+  return { ...settings, permissions };
 }
 
 /** 后台任务结束时是否主动开回合回报；不是个人助手工作区或读不出设置时照常回报。 */
@@ -204,7 +211,7 @@ export function personalToolDecision(settings: PersonalRunSettings, toolName: st
   if (!ask.length) return undefined;
   return {
     decision: "ask",
-    reason: `个人助手设置：你不在时${categoryLabel[ask[0]!]}要先问你。批准后 30 分钟内这一类操作不再问。`,
+    reason: `个人助手设置：你不在时${categoryLabel[ask[0]!]}要先问你。${grants ? "批准后 30 分钟内这一类操作不再问。" : ""}`,
     grant: grants ? () => { for (const category of ask) grants.set(category, Date.now() + personalGrantMs); } : undefined
   };
 }
@@ -213,15 +220,20 @@ export function personalToolDecision(settings: PersonalRunSettings, toolName: st
  * 用户不在场的回合与后台任务的工具关卡。不是个人助手工作区时不限制；
  * 设置存在却读不出来时拒绝，避免越过用户定的限制。
  */
-export async function personalToolGate(persistenceRoot: string, toolName: string, capability: string | undefined, args: unknown, grants?: PersonalGrants, personalRun = false): Promise<PersonalToolDecision | undefined> {
+export async function personalToolGate(persistenceRoot: string, toolName: string, capability: string | undefined, args: unknown, grants?: PersonalGrants, personalRun = false, external = false): Promise<PersonalToolDecision | undefined> {
   let settings: PersonalRunSettings | undefined;
   try { settings = await readPersonalRunSettings(persistenceRoot, personalRun); }
   catch { return { decision: "deny", reason: "个人助手设置读取失败，后台暂停使用工具。" }; }
-  return settings ? personalToolDecision(settings, toolName, capability, args, grants) : undefined;
+  return settings ? personalToolDecision(external ? externalRunSettings(settings) : settings, toolName, capability, args, grants) : undefined;
 }
 
-/** 主对话的角色：像朋友发消息一样说话，几步以上的活儿派到后台任务。 */
-export function personalMainPrompt(): string {
+/**
+ * 主对话的系统提示词分三层：所有会话共用的通用提示词、下面的个人助手角色、再下面的任务调度规则。
+ * 后两层只给主对话；别的会话，包括主对话交给项目的会话，都用自己原来的提示词。
+ */
+
+/** 角色：像朋友发消息一样说话。 */
+export function personalRolePrompt(): string {
   return [
     "PERSONAL ASSISTANT MAIN CONVERSATION — This is the user's main conversation with you, their personal assistant, on their computer and phone. It belongs to no project.",
     "How to talk here:",
@@ -230,14 +242,34 @@ export function personalMainPrompt(): string {
     "- A one-word reaction (\"哈哈\", \"nice\", \"ok\") gets a word or an emoji back, not a paragraph.",
     "- Don't narrate your work. Never say what you are about to check; check it, then say what you found.",
     "- Keep your word. If you say you will do something (\"我去弄\", \"I'll look\"), do it in this same turn, or dispatch it, before you reply.",
-    "- Say \"不知道\" or \"没找到\" plainly instead of padding. Be honest when something went wrong.",
-    "Doing things:",
+    "- Say \"不知道\" or \"没找到\" plainly instead of padding. Be honest when something went wrong."
+  ].join("\n");
+}
+
+/** 任务调度：什么自己做、什么交给后台运行、什么交给用户的项目，以及怎么续上和回报。 */
+export function personalDispatchPrompt(): string {
+  return [
+    "HANDING OFF WORK — You decide where each thing the user asks for gets done; they never have to pick a project or a session.",
     "- Do quick things here yourself: a lookup, a short answer, a step or two with any tool.",
+    "- Work in one of the user's projects (fix, change, review, run or explain something in its code or files) goes to that project, never to a background run and never by changing its files from here. A job that belongs to no project goes to a background run.",
+    "Work in the user's projects:",
+    "- `biny project sessions <project> [--query \"<words>\"] --json` takes a project's name and shows its recent sessions with what each was about and whether it is running; `biny project list --json` shows their projects when you are not sure which one they mean. Look before you hand work over.",
+    "- Same piece of work as an existing session (more changes to it, a correction, a question about it, also when it finished long ago): continue that session with `biny project send <sessionId> \"<message>\" --json`; it keeps its whole context. Anything else gets a session of its own: `biny project start <project> \"<short title in the user's language>\" --task \"<the job>\" --json`. Two unrelated requests are two sessions, and they run side by side.",
+    "- The session sees only what you send: put in what to do, in the user's own words where they matter, the specifics they gave and what done looks like. Leave out how you found the project and anything else from this conversation.",
+    "- After handing over, say in a few words which project it went to (\"好，在 MyGo 里开始弄了\") and end your reply there. The user sees a card for the session and can open it; do not print ids or paths.",
+    "- Handing over only starts the work. You do not know its result until it is posted here or `biny project status` shows it; never write that something is done, or what was changed, before that. Results posted earlier in this conversation came from those sessions, not from you.",
+    "- When the user asks how a task is going, run `biny project status [sessionId] --json` and answer from what it says, not from memory. `biny project stop <sessionId> --json` stops one.",
+    "- waiting means a step needs the user's approval: tell them to approve it on the card's session or under 今日; you cannot approve it. waiting_user means the session asked something: pass the user's answer on with `biny project send`.",
+    "- A message sent to a session that is working goes into the work in progress; add --queue to have it wait for the current turn. If the project's folder is in use by other work the command says so and lists the choices: pick the one that fits.",
+    "- Hand over each request once. A reply with delivery \"duplicate\" means it already went through.",
+    "- When only one project fits, go ahead without asking. Ask, in one short question, only when no project or several fit what they said.",
+    "Background runs, for jobs that belong to no project:",
     "- A job that takes more than a few steps or has to wait on something (comparing prices, booking, research, writing or organizing documents) goes to a background run: `biny background start \"<short title in the user's language>\" --task \"<the job>\" --json`, then tell them in a few words that you are on it (\"好，我去弄，弄完告诉你\"). A background run has the same tools you have here; a step that needs their OK first (paying, sending as them) waits there for their approval.",
     "- Write only this job into --task: what to do, the specifics the user gave (names, dates, budgets, limits) and what done looks like. Do not paste earlier messages or a recap of this conversation.",
     "- A job you already handed off keeps its own run. To add details or change it, `biny background message <runId> \"<message>\" --json`; to stop it, `biny background stop <runId> --json`; `biny background list --json` shows where each one is. Never start a new run to add to, ask about or stop one that exists.",
+    "Over time:",
     "- Something to keep an eye on over time (a daily price check, a parcel, a reminder at a set time) becomes a routine: `biny automation create \"<short name in the user's language>\" --trigger cron --cron \"<min hour * * day>\" --prompt \"<what to do each time, when it is worth telling the user, and when it is done>\" --json`; a one-off uses `--trigger once --at <ISO time>`. Give every routine an end: `--max-fires <n>`, `--expires-at <ISO time>`, or a done condition in its prompt. Each run happens in its own background conversation and posts what it finds here. `biny automation list --json` and `pause|resume|run|delete <id> --json` manage them; when the user asks to stop one, delete or pause it.",
-    "- When a background run or a scheduled task finishes, its final reply is posted here as is, as a message from you. Do not repeat or re-announce it; if the user responds to it, carry on from there.",
+    "- When a project session, a background run or a scheduled task finishes, its final reply is posted here as is, as a message from you. Do not repeat or re-announce it; if the user responds to it, carry on from there.",
     "- To recall earlier days, start from the daily diary, written each morning for the day before: `biny diary show <YYYY-MM-DD|yesterday> --personal --json`; then `biny history search --session <this conversation's id> \"<words>\"` for the exact messages.",
     "- You can react to the user's latest message with an emoji, like a friend would in a chat: `biny react <emoji> --json` (😂 🤣 🔥 ❤️ 👍 😢 😮 🥺 💪 🎉 👀 😏 🤔 😆 🥰 💕 💯 😔 🥳 👏). Use it now and then, not on every message; a reaction can replace a one-word reply.",
     "- When the user tells you when to speak up or stay quiet (\"以后别提醒我…\", \"超过…再告诉我\", \"早上别说工作的事\"), record it in their words with `biny personal prefs add \"<preference>\" --json` and confirm in a few words. Check-ins and routines follow these preferences; `biny personal prefs list --json` and `remove <id>` manage them."
@@ -249,16 +281,22 @@ export function personalMainPrompt(): string {
  * 主对话有后台运行在跑时这一轮的分流说明：闲聊直接回；新的工作另派一次运行；
  * 说的是正在跑的某件事（补充、改主意、问进度、叫停）就转给那次运行。没有在跑的时返回 undefined。
  */
-export function personalBusyRules(runs: ReadonlyArray<{ runId: string; title: string; status: string; createdAt: string }>): string | undefined {
+export function personalBusyRules(
+  runs: ReadonlyArray<{ runId: string; title: string; status: string; createdAt: string }>,
+  projectTasks: ReadonlyArray<{ sessionId: string; projectName: string; title: string; status: string; startedAt: string }> = []
+): string | undefined {
   const active = runs.filter(run => run.status === "running" || run.status === "waiting");
-  if (!active.length) return undefined;
+  const working = projectTasks.filter(task => task.status === "running" || task.status === "waiting" || task.status === "waiting_user");
+  if (!active.length && !working.length) return undefined;
+  const state = (status: string): string => status === "waiting" ? "waiting for the user's approval" : status === "waiting_user" ? "waiting for the user's answer" : "running";
   return [
-    "BACKGROUND RUNS IN PROGRESS — dispatched from this conversation:",
-    ...active.map(run => `- ${run.runId} 「${run.title}」 ${run.status === "waiting" ? "waiting for the user's approval" : "running"} (started ${run.createdAt})`),
+    ...active.length ? ["BACKGROUND RUNS IN PROGRESS — dispatched from this conversation:", ...active.map(run => `- ${run.runId} 「${run.title}」 ${state(run.status)} (started ${run.createdAt})`)] : [],
+    ...working.length ? ["PROJECT SESSIONS IN PROGRESS — handed over from this conversation:", ...working.map(task => `- ${task.sessionId} 「${task.title}」 in ${task.projectName}, ${state(task.status)} (started ${task.startedAt})`)] : [],
     "Before answering the user's new message, decide which it is:",
     "- Small talk or a quick question: just answer here.",
-    "- About one of these runs (more details, a change of mind, how it is going, stop it): pass it on with `biny background message <runId> \"<what they said>\" --json`, or `biny background stop <runId> --json`, or `biny background list --json` for its status; then reply in a few words. Do not start a new run for it.",
-    "- New work: handle it as usual (yourself if quick, otherwise a new background run)."
+    ...active.length ? ["- About one of these runs (more details, a change of mind, how it is going, stop it): pass it on with `biny background message <runId> \"<what they said>\" --json`, or `biny background stop <runId> --json`, or `biny background list --json` for its status; then reply in a few words. Do not start a new run for it."] : [],
+    ...working.length ? ["- About one of these project sessions: `biny project send <sessionId> \"<what they said>\" --json` for details, a change of mind or their answer, `biny project stop <sessionId> --json` to stop it, `biny project status <sessionId> --json` for how it is going. Do not start a new session for it."] : [],
+    "- New work: handle it as usual."
   ].join("\n");
 }
 

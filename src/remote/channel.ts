@@ -28,6 +28,10 @@ export interface RemoteChannel {
 }
 
 const handshakeTimeoutMs = 10_000;
+const concurrentMethods = new Set([
+  "projects", "cancel", "permission", "answer", "screen.ack", "screen.input", "screen.stop",
+  "attachment.thumbnail", "running", "personal.overview", "personal.presence"
+]);
 const maxQueuedFrames = 16;
 const maxOutputBytes = 2 * 1024 * 1024;
 
@@ -119,8 +123,8 @@ export function openRemoteChannel(options: RemoteChannelOptions, transport: Remo
         encryptedSend({ t: "response", id: request.id, error: redactSecrets(error instanceof Error ? error.message : "Remote request failed.") });
       }
     };
-    // 客户端用 projects 探测通道：它只读且与会话选择无关，立即处理，不排在冷启动项目之类的慢请求之后。
-    if (request.method === "projects") return { handled: respond().catch(close) };
+    // 探测、紧急控制（停止/授权/回答/投屏）及独立只读请求不排在慢请求之后，避免队头阻塞与触发排队上限断连。
+    if (concurrentMethods.has(request.method)) return { handled: respond().catch(close) };
     handling = handling.then(respond).catch(close);
     return { handled: handling };
   };

@@ -1,5 +1,6 @@
 import { promises as fs } from "node:fs";
-import { randomBytes, randomUUID } from "node:crypto";
+import type { BrowserCommand } from "../../../remote/workspace.js";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import net from "node:net";
 import { z } from "zod";
@@ -200,6 +201,7 @@ export class DesktopBrowserService {
       for (const [projectId, group] of this.embeddedProjects) {
         for (const [tabId, tab] of group.tabs) {
           if (tab.state.environmentId !== id) continue;
+          this.unmountMobileSurface(tab);
           tab.popup?.close();
           group.tabs.delete(tabId);
           if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close();
@@ -295,6 +297,7 @@ export class DesktopBrowserService {
     if (this.desktopWindow === host) return;
     this.desktopWindow = host;
     host.once("closed", () => {
+      for (const tab of this.mobileSurfaces.keys()) this.unmountMobileSurface(tab);
       for (const group of this.embeddedProjects.values()) for (const tab of group.tabs.values()) {
         tab.popup?.close();
         if (!tab.view.webContents.isDestroyed()) tab.view.webContents.close();
@@ -303,6 +306,130 @@ export class DesktopBrowserService {
       if (this.desktopWindow === host) this.desktopWindow = undefined;
     });
   }
+
+  // 隐藏的标签没有显示表面。用不显示的窗口承载原视图，不切换桌面正在看的标签。
+  private readonly mobileSurfaces = new Map<EmbeddedTab, { host: BrowserWindow; timer?: NodeJS.Timeout }>();
+
+  private mountMobileSurface(tab: EmbeddedTab): void {
+    const desktop = this.desktopWindow;
+    if (!desktop || desktop.isDestroyed() || tab.popup || this.shownBrowser?.tabId === tab.state.id) return;
+    let surface = this.mobileSurfaces.get(tab);
+    if (!surface) {
+      const { width, height } = tab.view.getBounds();
+      const host = new BrowserWindow({ width, height, useContentSize: true, show: false, focusable: false, skipTaskbar: true });
+      desktop.contentView.removeChildView(tab.view);
+      host.contentView.addChildView(tab.view);
+      tab.view.setBounds({ x: 0, y: 0, width, height });
+      tab.view.setVisible(true);
+      tab.view.webContents.setBackgroundThrottling(false);
+      surface = { host };
+      this.mobileSurfaces.set(tab, surface);
+    }
+    clearTimeout(surface.timer);
+    surface.timer = setTimeout(() => this.unmountMobileSurface(tab), 2000);
+  }
+
+  private unmountMobileSurface(tab: EmbeddedTab): void {
+    const surface = this.mobileSurfaces.get(tab);
+    if (!surface) return;
+    this.mobileSurfaces.delete(tab);
+    clearTimeout(surface.timer);
+    if (!surface.host.isDestroyed()) {
+      surface.host.contentView.removeChildView(tab.view);
+      surface.host.destroy();
+    }
+    if (!tab.view.webContents.isDestroyed()) {
+      tab.view.setVisible(false);
+      tab.view.webContents.setBackgroundThrottling(true);
+      if (this.desktopWindow && !this.desktopWindow.isDestroyed()) this.desktopWindow.contentView.addChildView(tab.view);
+    }
+  }
+
+  private readonly mobileOwners = new Map<string, { owner: string; until: number }>();
+
+  releaseMobileBrowser(projectId: string, owner: string): void {
+    if (this.mobileOwners.get(projectId)?.owner === owner) this.mobileOwners.delete(projectId);
+  }
+
+  private mobileOwner(projectId: string) {
+    const lease = this.mobileOwners.get(projectId);
+    if (lease && lease.until <= Date.now()) this.mobileOwners.delete(projectId);
+    return this.mobileOwners.get(projectId);
+  }
+
+  async mobileBrowser(projectId: string, sessionId: string, owner: string, command: BrowserCommand, closed: () => boolean) {
+    if (command.type === "take") {
+      // 等当前浏览器动作结束后才交接，断网后无人续约会自动释放。
+      return await this.enqueueAutomation(async () => {
+        if (closed()) throw new Error("手机连接已关闭。");
+        const lease = this.mobileOwner(projectId);
+        if (lease && lease.owner !== owner) throw new Error("另一台设备正在操作浏览器。");
+        this.mobileOwners.set(projectId, { owner, until: Date.now() + 12_000 });
+        return {};
+      });
+    }
+    const lease = this.mobileOwner(projectId);
+    const controlling = lease?.owner === owner;
+    if (controlling) lease.until = Date.now() + 12_000;
+    const group = this.embeddedProjects.get(projectId);
+    if (command.type === "view") {
+      const tabs = [...group?.tabs.values() ?? []];
+      const current = (command.tabId && group?.tabs.get(command.tabId)) || tabs.find(tab => tab.agentSessionId === sessionId) || group?.tabs.get(group.activeId ?? "");
+      const snapshot = { controlling, current: current?.state.id, tabs: tabs.map(({ state }) => ({
+        id: state.id, title: state.title.slice(0, 256), url: state.url.slice(0, 8192),
+        loading: state.loading, error: state.error?.slice(0, 256), canGoBack: state.canGoBack, canGoForward: state.canGoForward
+      })) };
+      if (!current?.state.url || current.state.error) return snapshot;
+      const firstFrame = !this.mobileSurfaces.has(current);
+      this.mountMobileSurface(current);
+      if (firstFrame && this.mobileSurfaces.has(current)) return snapshot;
+      const contents = current.view.webContents;
+      const image = await contents.capturePage(undefined, { stayHidden: true }).catch(error => {
+        // 刚挂载或桌面刚切换标签时，等下一次轮询读取第一帧。
+        if (error instanceof Error && (error.message.includes("display surface not available") || error.message === "UnknownVizError")) return undefined;
+        throw error;
+      });
+      if (!image || image.isEmpty()) return snapshot;
+      const width = Math.min(1120, image.getSize().width);
+      let bytes = image.resize({ width }).toJPEG(65);
+      if (bytes.length > 480_000) bytes = image.resize({ width: Math.min(width, 640) }).toJPEG(45);
+      if (bytes.length > 480_000) throw new Error("网页画面过大。");
+      const hash = createHash("sha256").update(bytes).digest("hex");
+      return { ...snapshot, hash, image: hash === command.hash ? undefined : bytes.toString("base64") };
+    }
+    if (!controlling) throw new Error("请先接管浏览器。");
+    if (command.type === "new") {
+      const snapshot = await this.applyBrowserAction(projectId, command);
+      return { current: snapshot.activeId };
+    }
+    if (!("tabId" in command)) throw new Error("缺少浏览器标签。");
+    const tab = group?.tabs.get(command.tabId);
+    if (!tab || tab.view.webContents.isDestroyed()) throw new Error("标签已关闭。");
+    const contents = tab.view.webContents;
+    if (command.type === "click" || command.type === "scroll") {
+      const { width, height } = tab.view.getBounds();
+      const zoom = contents.getZoomFactor();
+      const point = { x: command.x * (width - 1) / zoom, y: command.y * (height - 1) / zoom };
+      if (command.type === "scroll") {
+        await this.sendDebuggerCommand("Input.dispatchMouseEvent", { type: "mouseWheel", ...point, deltaX: -command.dx, deltaY: -command.dy }, undefined, contents);
+      } else for (let clickCount = 1; clickCount <= (command.clicks ?? 1); clickCount++) {
+        await this.sendDebuggerCommand("Input.dispatchMouseEvent", { type: "mousePressed", ...point, button: "left", clickCount }, undefined, contents);
+        await this.sendDebuggerCommand("Input.dispatchMouseEvent", { type: "mouseReleased", ...point, button: "left", clickCount }, undefined, contents);
+      }
+    } else if (command.type === "text") {
+      await this.sendDebuggerCommand("Input.insertText", { text: command.text }, undefined, contents);
+    } else if (command.type === "key") {
+      const { text, ...identity } = describeBrowserKey(command.key);
+      await this.sendDebuggerCommand("Input.dispatchKeyEvent", { type: "keyDown", ...identity, text }, undefined, contents);
+      await this.sendDebuggerCommand("Input.dispatchKeyEvent", { type: "keyUp", ...identity }, undefined, contents);
+    } else {
+      const original = tab.agentSessionId;
+      this.browserAction(projectId, command);
+      if (command.type === "navigate") tab.agentSessionId = original;
+    }
+    return {};
+  }
+
 
   browserSnapshot(projectId: string): DesktopBrowserSnapshot {
     const group = this.embeddedProjects.get(projectId);
@@ -393,6 +520,7 @@ export class DesktopBrowserService {
       const tab = group.tabs.get(action.tabId);
       if (!tab) throw new Error("浏览器标签不存在或不属于此项目。");
       const contents = tab.view.webContents;
+      if (action.type === "close" || action.type === "float") this.unmountMobileSurface(tab);
       if (action.type === "close") {
         tab.popup?.close();
         group.tabs.delete(action.tabId); host.contentView.removeChildView(tab.view); contents.close();
@@ -510,6 +638,7 @@ export class DesktopBrowserService {
       return;
     }
     if (this.shownBrowser?.tabId !== tabId) this.hideEmbeddedBrowser();
+    this.unmountMobileSurface(tab);
     tab.view.setBounds({ x, y, width, height }); tab.view.setVisible(true);
     this.shownBrowser = { projectId, tabId };
   }
@@ -741,6 +870,7 @@ export class DesktopBrowserService {
   }
 
   async dispose(): Promise<void> {
+    for (const tab of this.mobileSurfaces.keys()) this.unmountMobileSurface(tab);
     for (const watcher of this.dialogWatchers.values()) watcher.close();
     await this.relayStarting?.catch(() => undefined);
     await this.relay?.close();
@@ -807,6 +937,7 @@ export class DesktopBrowserService {
             : method === "dialog_auto" ? await this.controlDialogAutoReply(args, controller.signal)
           : method.startsWith("computer_") && this.computerUse ? await this.computerUse(method, args, controller.signal) : await this.enqueueAutomation(() => {
           controller.signal.throwIfAborted();
+          if (typeof args.projectId === "string" && this.mobileOwner(args.projectId)) throw new Error("手机正在接管项目浏览器，请等待交还后再操作。");
           return method === "web_read" ? this.readWebPage(args, controller.signal) : this.executeAutomation(method, args, controller.signal, contents => { previewTarget.contents = contents; });
         });
         if (["navigate", "click", "fill", "press", "upload"].includes(method) && this.previewActivity && previewTarget.contents) {

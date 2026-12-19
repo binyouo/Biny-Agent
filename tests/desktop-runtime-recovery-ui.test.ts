@@ -84,7 +84,6 @@ test("恢复提示使用薄描边圆角、透明操作和按容器宽度切换�
   assert.match(css, /\.biny-runtime-recovery-container \{[^}]*container-type:\s*inline-size/u);
   assert.match(css, /@container biny-runtime-recovery \(max-width: 400px\)/u);
   assert.match(css, /@container biny-runtime-recovery \(max-width: 400px\)[\s\S]*border-inline-start:\s*0[\s\S]*border-top:\s*1px solid var\(--biny-border\)/u);
-  assert.match(css, /\.biny-chat-composer\.has-runtime-recovery \{[^}]*width:\s*var\(--biny-chat-content-width\)/u);
 });
 
 test("写入冲突时正文只读，保留复制而隐藏编辑、重新生成和版本写入", () => {

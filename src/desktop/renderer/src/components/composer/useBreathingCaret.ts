@@ -41,17 +41,31 @@ export function useBreathingCaret(
       previous = undefined;
       clearTrails();
     };
+    let stylesSynced = false;
+    let cachedFontSize = 14;
+    let cachedClientWidth = -1;
+    const mirroredProperties = ["font-family", "font-size", "font-weight", "font-style", "font-variant", "font-stretch", "font-feature-settings", "font-kerning", "line-height", "letter-spacing", "word-spacing", "text-indent", "text-transform", "text-align", "tab-size", "direction", "word-break", "padding"] as const;
+    const syncMirrorStyle = (): void => {
+      const style = getComputedStyle(input);
+      for (const property of mirroredProperties) {
+        mirror.style.setProperty(property, style.getPropertyValue(property));
+      }
+      cachedFontSize = parseFloat(style.fontSize) || 14;
+      stylesSynced = true;
+    };
+    const invalidateStyle = (): void => { stylesSynced = false; cachedClientWidth = -1; };
     const update = (): void => {
       frame = undefined;
       const offset = promptCaretOffset(input.selectionStart, input.selectionEnd, composing || compositionPending);
       if (document.activeElement !== input || !document.hasFocus() || input.disabled
         || offset === undefined || reducedMotion.matches || forcedColors.matches) return hide();
       if (!composing && input.selectionStart === input.selectionEnd) compositionPending = false;
-      const style = getComputedStyle(input);
-      for (const property of ["font-family", "font-size", "font-weight", "font-style", "font-variant", "font-stretch", "font-feature-settings", "font-kerning", "line-height", "letter-spacing", "word-spacing", "text-indent", "text-transform", "text-align", "tab-size", "direction", "word-break", "padding"]) {
-        mirror.style.setProperty(property, style.getPropertyValue(property));
+      if (!stylesSynced) syncMirrorStyle();
+      const clientWidth = input.clientWidth;
+      if (clientWidth !== cachedClientWidth) {
+        cachedClientWidth = clientWidth;
+        mirror.style.width = `${String(clientWidth)}px`;
       }
-      mirror.style.width = `${String(input.clientWidth)}px`;
       mirror.textContent = `${input.value}\u200b`;
       const text = mirror.firstChild;
       if (!text) return hide();
@@ -67,9 +81,9 @@ export function useBreathingCaret(
       }
       const bounds = input.getBoundingClientRect();
       const next = promptCaretPosition(
-        { left: bounds.left, top: bounds.top, width: input.clientWidth, height: input.clientHeight },
+        { left: bounds.left, top: bounds.top, width: clientWidth, height: input.clientHeight },
         host.getBoundingClientRect(), mirror.getBoundingClientRect(),
-        { left: measured.left, top: measured.top, height: parseFloat(style.fontSize) * 1.2 },
+        { left: measured.left, top: measured.top, height: cachedFontSize * 1.2 },
         { left: input.scrollLeft, top: input.scrollTop }
       );
       if (!next) return hide();
@@ -110,8 +124,9 @@ export function useBreathingCaret(
     const compositionEnd = (): void => { composing = false; compositionPending = true; schedule(); };
     const blur = (): void => { composing = false; compositionPending = false; hide(); };
     const pointerDown = (): void => { compositionPending = false; };
+    const scheduleWithStyleRefresh = (): void => { invalidateStyle(); schedule(); };
     refresh.current = schedule;
-    const observer = new ResizeObserver(schedule);
+    const observer = new ResizeObserver(scheduleWithStyleRefresh);
     observer.observe(input);
     const events = ["input", "select", "keyup", "pointerup", "focus"] as const;
     for (const event of events) input.addEventListener(event, schedule);
@@ -122,7 +137,7 @@ export function useBreathingCaret(
     input.addEventListener("compositionupdate", schedule);
     input.addEventListener("compositionend", compositionEnd);
     document.addEventListener("selectionchange", schedule);
-    document.fonts.addEventListener("loadingdone", schedule);
+    document.fonts.addEventListener("loadingdone", scheduleWithStyleRefresh);
     window.addEventListener("blur", blur);
     window.addEventListener("focus", schedule);
     reducedMotion.addEventListener("change", schedule);
@@ -141,7 +156,7 @@ export function useBreathingCaret(
       input.removeEventListener("compositionupdate", schedule);
       input.removeEventListener("compositionend", compositionEnd);
       document.removeEventListener("selectionchange", schedule);
-      document.fonts.removeEventListener("loadingdone", schedule);
+      document.fonts.removeEventListener("loadingdone", scheduleWithStyleRefresh);
       window.removeEventListener("blur", blur);
       window.removeEventListener("focus", schedule);
       reducedMotion.removeEventListener("change", schedule);

@@ -12,7 +12,7 @@ export type PersonalOverviewRunStatus = "running" | "waiting" | "completed" | "f
 
 /** 一次后台运行或例行任务的一次运行。 */
 export interface PersonalOverviewRun {
-  /** 后台运行的 runId（bg-…）或例行任务这次触发的 fireId。 */
+  /** 后台运行的 runId（bg-…）、交给项目的任务 ID（pt-…）或例行任务这次触发的 fireId。 */
   id: string;
   kind: PersonalOverviewRunKind;
   title: string;
@@ -29,6 +29,10 @@ export interface PersonalOverviewRun {
   sessionId?: string;
   costUsd?: number;
   routineId?: string;
+  /** waiting 时在等你回答它的问题，而不是等授权。 */
+  asking?: true;
+  /** 交给项目的任务：所在项目，以及主对话里交代过它的各条消息，会话卡片挂在这些消息的回复下面。 */
+  project?: { name: string; messageIds: string[] };
 }
 
 export interface PersonalOverviewApproval {
@@ -98,6 +102,11 @@ export interface PersonalOverviewInput {
     runId: string; title: string; status: PersonalOverviewRunStatus; projectId?: string; sessionId: string;
     createdAt: string; endedAt?: string; reason?: string; costUsd?: number;
   }>;
+  /** 交给各个项目的任务；项目已经移除时没有 projectId。 */
+  projectTasks?: ReadonlyArray<{
+    taskId: string; title: string; status: PersonalOverviewRunStatus | "waiting_user"; projectId?: string; projectName: string; sessionId: string; turn: number;
+    startedAt: string; endedAt?: string; question?: string; reason?: string; result?: string; costUsd?: number; messageIds: readonly string[];
+  }>;
   /** 例行任务每次运行结束时记下的会话和费用。 */
   routineRuns: ReadonlyArray<{ projectId?: string; fireId: string; automationId: string; sessionId: string; startedAt: string; endedAt: string; costUsd?: number; reason?: string }>;
   notices: ReadonlyArray<PersonalOverviewResult & { sourceId?: string }>;
@@ -129,6 +138,15 @@ export function buildPersonalOverview(input: PersonalOverviewInput): PersonalOve
       startedAt: run.createdAt, endedAt: run.endedAt, projectId: run.projectId, sessionId: run.sessionId, costUsd: run.costUsd
     };
   });
+  const handedOver = (input.projectTasks ?? []).map((task): PersonalOverviewRun => {
+    const notice = notices.get(`project:${task.taskId}:${String(task.turn)}`);
+    return {
+      id: task.taskId, kind: "dispatch", title: task.title, status: task.status === "waiting_user" ? "waiting" : task.status, asking: task.status === "waiting_user" || undefined,
+      summary: task.status === "completed" ? excerpt(task.result) : task.status === "waiting" ? "等你确认" : task.status === "waiting_user" ? excerpt(task.question) : excerpt(task.reason),
+      told: notice?.status === "delivered" || undefined, startedAt: task.startedAt, endedAt: task.endedAt,
+      projectId: task.projectId, sessionId: task.sessionId, costUsd: task.costUsd, project: { name: task.projectName, messageIds: [...task.messageIds] }
+    };
+  });
   const routines = input.automations.map((automation): PersonalOverviewRoutine => {
     const runs = automation.runs.flatMap((fire): PersonalOverviewRun[] => {
       const status = fireStatus(fire.status);
@@ -152,11 +170,12 @@ export function buildPersonalOverview(input: PersonalOverviewInput): PersonalOve
       runs: runs.slice(0, routineRunLimit)
     };
   }).sort((left, right) => Number(right.checkIn) - Number(left.checkIn) || statusRank(left.status) - statusRank(right.status) || left.name.localeCompare(right.name));
-  const runs = [...dispatched, ...routines.flatMap(routine => routine.runs)]
+  const runs = [...dispatched, ...handedOver, ...routines.flatMap(routine => routine.runs)]
     .sort((left, right) => Number(active(right)) - Number(active(left)) || Date.parse(right.startedAt) - Date.parse(left.startedAt))
     .slice(0, runLimit);
   const titles = new Map<string, string>();
   for (const run of input.backgroundRuns) titles.set(run.sessionId, run.title);
+  for (const task of input.projectTasks ?? []) titles.set(task.sessionId, `${task.projectName} · ${task.title}`);
   const names = new Map(input.automations.map(automation => [automation.automationId, automation.name]));
   for (const run of input.routineRuns) {
     const name = names.get(run.automationId);
@@ -171,6 +190,7 @@ export function buildPersonalOverview(input: PersonalOverviewInput): PersonalOve
   const today = localDay(input.now);
   const todaysCosts = [
     ...input.backgroundRuns.map(run => ({ at: run.createdAt, costUsd: run.costUsd })),
+    ...(input.projectTasks ?? []).map(task => ({ at: task.startedAt, costUsd: task.costUsd })),
     ...input.routineRuns.map(run => ({ at: run.startedAt, costUsd: run.costUsd }))
   ].filter(item => item.costUsd !== undefined && localDay(new Date(item.at)) === today);
   return {
@@ -237,8 +257,8 @@ export function personalEndText(automation: { maxFires?: number; expiresAt?: str
 }
 
 /** 状态字：运行中 / 等你确认 / 完成 / 失败 / 已停止。 */
-export function personalRunStatusText(status: PersonalOverviewRunStatus): string {
-  return { running: "运行中", waiting: "等你确认", completed: "完成", failed: "失败", cancelled: "已停止" }[status];
+export function personalRunStatusText({ status, asking }: Pick<PersonalOverviewRun, "status" | "asking">): string {
+  return { running: "运行中", waiting: asking ? "等你回答" : "等你确认", completed: "完成", failed: "失败", cancelled: "已停止" }[status];
 }
 
 function fireStatus(status: string): PersonalOverviewRunStatus | undefined {

@@ -46,7 +46,8 @@ export function registerRemoteCommands(program: Command, workspaceRoot: string, 
             },
             // 这条命令在启动时已经拉起了工作区的 Host。
             resident: () => ["workspace"],
-            pinSession: async (_projectId, sessionId, pinned) => { await updateSessionCatalogMetadata(workspaceRoot, sessionId, { pinned }); }
+            pinSession: async (_projectId, sessionId, pinned) => { await updateSessionCatalogMetadata(workspaceRoot, sessionId, { pinned }); },
+            updateSession: async (_projectId, sessionId, { title, archived, read }) => { await updateSessionCatalogMetadata(workspaceRoot, sessionId, { title, archived, unread: read ? false : undefined }); }
           }, emit),
           onStatus(status) {
             if (status === "connected" && !announced) {

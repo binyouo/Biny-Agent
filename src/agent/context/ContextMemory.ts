@@ -571,10 +571,17 @@ export class ContextMemory {
     };
   }
 
+  private lastToolSchemaRef?: readonly AgentTool[];
+
   recordToolSchema(tools: readonly AgentTool[]): void {
+    const prev = this.lastToolSchemaRef;
+    if (prev && prev.length === tools.length && (prev === tools || prev.every((tool, index) => tool === tools[index]))) {
+      return;
+    }
     const next = canonicalToolSchemaHash(tools);
     if (this.toolSchemaHash !== undefined && this.toolSchemaHash !== next) this.advancePromptEpoch("tool_schema_changed");
     this.toolSchemaHash = next;
+    this.lastToolSchemaRef = tools;
   }
 
   formatCompaction(result: CompactionResult): string {

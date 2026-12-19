@@ -32,22 +32,47 @@ export function footerUsageFromBudget(budget: ContextBudgetStatus): Pick<FooterD
   };
 }
 
+const defaultHomeDirectory = os.homedir();
+
+function sameFooterData(left: FooterData, right: FooterData): boolean {
+  return left.cwd === right.cwd
+    && left.sessionId === right.sessionId
+    && left.viewingSessionId === right.viewingSessionId
+    && left.gitBranch === right.gitBranch
+    && left.modelLabel === right.modelLabel
+    && left.thinkingLabel === right.thinkingLabel
+    && left.permissionMode === right.permissionMode
+    && left.contextUsedTokens === right.contextUsedTokens
+    && left.contextMaxTokens === right.contextMaxTokens
+    && left.contextSource === right.contextSource
+    && left.cacheHitRate === right.cacheHitRate
+    && left.sessionCacheHitRate === right.sessionCacheHitRate
+    && left.status === right.status;
+}
+
 export class FooterComponent implements Component {
   private data: FooterData;
+  private cachedWidth: number | undefined;
+  private cachedLines: string[] | undefined;
 
   constructor(data: FooterData) {
     this.data = data;
   }
 
   setData(data: FooterData): void {
+    if (sameFooterData(this.data, data)) return;
     this.data = data;
+    this.cachedLines = undefined;
   }
 
-  invalidate(): void {}
+  invalidate(): void {
+    this.cachedLines = undefined;
+  }
 
   render(width: number): string[] {
+    if (this.cachedLines && this.cachedWidth === width) return this.cachedLines;
     const layout = footerLayout(this.data, width);
-    return [
+    const lines = [
       theme.fg("dim", layout.workspace),
       contextColorize(layout.contextPercent, layout.context)
         + theme.fg("dim", layout.meta.replace(this.data.permissionMode,
@@ -55,6 +80,9 @@ export class FooterComponent implements Component {
             ? theme.fg("warning", theme.bold(this.data.permissionMode)) : this.data.permissionMode))
         + theme.fg("dim", `${layout.gap}${layout.model}`)
     ];
+    this.cachedWidth = width;
+    this.cachedLines = lines;
+    return lines;
   }
 }
 
@@ -149,7 +177,7 @@ export function shortSessionId(sessionId: string): string {
   return trimmed.length <= 10 ? trimmed : trimmed.slice(0, 8);
 }
 
-export function formatDisplayPath(cwd: string, homeDirectory = os.homedir()): string {
+export function formatDisplayPath(cwd: string, homeDirectory = defaultHomeDirectory): string {
   if (cwd === homeDirectory) return "~";
   if (!cwd.startsWith(`${homeDirectory}${path.sep}`)) return cwd;
   return `~${path.sep}${path.relative(homeDirectory, cwd)}`;
@@ -183,7 +211,7 @@ export class StatusIndicatorComponent implements Component {
     this.ui = ui;
   }
 
-  setState(status: TuiStatus, startedAtMs?: number, finishedDurationMs?: number): void {
+  setState(status: TuiStatus, startedAtMs?: number, finishedDurationMs?: number, requestRender = true): void {
     this.status = status;
     const active = status !== "idle";
     if (active) {
@@ -196,7 +224,7 @@ export class StatusIndicatorComponent implements Component {
       if (this.mcpStartup?.loading) this.startTicker();
       else this.stopTicker();
     }
-    this.ui.requestRender();
+    if (requestRender) this.ui.requestRender();
   }
 
   setQueuedCount(count: number): void {

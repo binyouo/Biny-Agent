@@ -9,18 +9,23 @@ import { normalizeToolParameters, openAiCompatibleToolParameters, validateJsonSc
 import { stableAgentTools } from "../../llm/promptCache.js";
 import type { AgentTool } from "./types.js";
 
-const toolSchemaWrapperCache = new WeakMap<AgentTool, {
-  parameters: unknown;
-  name: string;
+type CachedToolSchemaEntry = {
   standard?: { parameters: JsonObjectSchema; inputSchema: ReturnType<typeof jsonSchema> };
   openAiCompatible?: { parameters: JsonObjectSchema; inputSchema: ReturnType<typeof jsonSchema> };
-}>();
+};
+const toolSchemaWrapperCache = new WeakMap<object, Map<string, CachedToolSchemaEntry>>();
 
 function cachedToolInputSchema(agentTool: AgentTool, openAiCompatible: boolean): { parameters: JsonObjectSchema; inputSchema: ReturnType<typeof jsonSchema> } {
-  let entry = toolSchemaWrapperCache.get(agentTool);
-  if (!entry || entry.parameters !== agentTool.parameters || entry.name !== agentTool.name) {
-    entry = { parameters: agentTool.parameters, name: agentTool.name };
-    toolSchemaWrapperCache.set(agentTool, entry);
+  const paramKey = typeof agentTool.parameters === "object" && agentTool.parameters !== null ? agentTool.parameters : agentTool;
+  let byName = toolSchemaWrapperCache.get(paramKey);
+  if (!byName) {
+    byName = new Map();
+    toolSchemaWrapperCache.set(paramKey, byName);
+  }
+  let entry = byName.get(agentTool.name);
+  if (!entry) {
+    entry = {};
+    byName.set(agentTool.name, entry);
   }
   const slot = openAiCompatible ? "openAiCompatible" : "standard";
   const existing = entry[slot];

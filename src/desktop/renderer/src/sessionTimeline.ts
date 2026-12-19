@@ -125,6 +125,8 @@ export interface TimelineNotice {
   kind: "task" | "routine" | "heartbeat" | "message";
   title: string;
   replyTo?: { messageId: string; text: string };
+  /** 结果出自哪个项目的哪条会话。 */
+  project?: { id: string; name: string; sessionId: string };
 }
 
 export interface TimelineTurn {
@@ -1375,11 +1377,14 @@ function latestAssistantContent(turn: TimelineTurn): string | undefined {
 function timelineNotice(metadata: Record<string, unknown> | undefined): TimelineNotice | undefined {
   const notice = metadata?.notice;
   if (typeof notice !== "object" || notice === null) return undefined;
-  const { kind, title, replyTo } = notice as { kind?: unknown; title?: unknown; replyTo?: unknown };
+  const { kind, title, replyTo, project } = notice as { kind?: unknown; title?: unknown; replyTo?: unknown; project?: unknown };
   if (kind !== "task" && kind !== "routine" && kind !== "heartbeat" && kind !== "message") return undefined;
   const reply = typeof replyTo === "object" && replyTo !== null ? replyTo as { messageId?: unknown; text?: unknown } : undefined;
+  const source = typeof project === "object" && project !== null ? project as { id?: unknown; name?: unknown; sessionId?: unknown } : undefined;
   return {
     kind,
+    project: typeof source?.id === "string" && typeof source.name === "string" && typeof source.sessionId === "string"
+      ? { id: source.id, name: source.name, sessionId: source.sessionId } : undefined,
     title: typeof title === "string" ? title : "",
     replyTo: typeof reply?.messageId === "string" && typeof reply.text === "string" ? { messageId: reply.messageId, text: reply.text } : undefined
   };

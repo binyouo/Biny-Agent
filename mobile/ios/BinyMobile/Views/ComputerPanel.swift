@@ -1,8 +1,34 @@
 import SwiftUI
 import UIKit
 
-/// 点按模式下点哪点哪、滑动滚动；鼠标模式下手机当触控板。手势见 ScreenSurface。
+/// 电脑画面的独立面板；「屏幕」一格里用的是同一份内容。
 struct ComputerPanel: View {
+    let target: ScreenModel.Target
+    let session: SessionModel?
+    let app: AppModel
+    @State private var requested = false
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if session == nil && !requested {
+                    ContentUnavailableView { Label("电脑屏幕", systemImage: "desktopcomputer") }
+                    description: { Text("这里可以控制整个桌面。查看 Biny 的操作窗口，请从对应对话进入。") }
+                    actions: { Button("请求控制整个桌面") { requested = true } }
+                } else {
+                    ComputerView(target: session == nil ? .desktop : target, session: session, app: app)
+                }
+            }
+                .navigationTitle("电脑")
+                .navigationBarTitleDisplayMode(.inline)
+                .toolbar { ToolbarItem(placement: .confirmationAction) { SheetDoneButton() } }
+        }
+        .presentationDetents([.large])
+    }
+}
+
+/// 点按模式下点哪点哪、滑动滚动；鼠标模式下手机当触控板。手势见 ScreenSurface。
+struct ComputerView: View {
     enum InputMode { case tap, mouse }
 
     @Environment(\.scenePhase) private var scenePhase
@@ -17,52 +43,52 @@ struct ComputerPanel: View {
     @State private var draft = ""
     @FocusState private var focused: Bool
     @State private var notice: String?
+    @State private var confirmingStop = false
     @State private var fullscreen = false
     @State private var fullscreenKeys = false
 
     init(target: ScreenModel.Target, session: SessionModel?, app: AppModel) {
         self.session = session
-        _screen = State(initialValue: ScreenModel(target: target, app: app))
+        _screen = State(initialValue: ScreenModel(target: target, app: app, session: session))
     }
 
     private var mode: InputMode { mouseMode ? .mouse : .tap }
 
     var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                sourceBar.padding(.top, 4)
-                statusChip.padding(.horizontal, 16).padding(.top, 8)
-                screenArea.padding(.top, 12)
-                if let notice {
-                    Text(notice).font(.footnote).foregroundStyle(Palette.red).padding(.horizontal, 16).padding(.top, 6)
+        VStack(spacing: 0) {
+            sourceBar.padding(.top, 4)
+            statusChip.padding(.horizontal, 16).padding(.top, 8)
+            screenArea.padding(.top, 12)
+            if let notice {
+                Text(notice).font(.footnote).foregroundStyle(Palette.red).padding(.horizontal, 16).padding(.top, 6)
+            }
+            meta.padding(.horizontal, 16).padding(.vertical, 8)
+            if screen.controlling, !hintSeen { hint.padding(.horizontal, 16).padding(.bottom, 8) }
+            if screen.controlling {
+                keyboardBar
+            } else if screen.target == .agent, screen.phase == .streaming, app.supports(.sessionScreen), let session, session.runningRunId != nil {
+                Button { confirmingStop = true } label: {
+                    Label("停止任务", systemImage: "stop.fill")
+                        .font(.headline)
+                        .foregroundStyle(Palette.red)
+                        .frame(maxWidth: .infinity, minHeight: 50)
+                        .background(Capsule().fill(Palette.control))
                 }
-                meta.padding(.horizontal, 16).padding(.vertical, 8)
-                if screen.controlling, !hintSeen { hint.padding(.horizontal, 16).padding(.bottom, 8) }
-                if screen.controlling {
-                    keyboardBar
-                } else if screen.target == .agent, let session, session.runningRunId != nil {
-                    Button { Task { await session.cancel() } } label: {
-                        Label("停止任务", systemImage: "stop.fill")
-                            .font(.headline)
-                            .foregroundStyle(Palette.red)
-                            .frame(maxWidth: .infinity, minHeight: 50)
-                            .background(Capsule().fill(Palette.control))
+                .buttonStyle(.plain)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 12)
+                .confirmationDialog("停止当前对话的任务？", isPresented: $confirmingStop, titleVisibility: .visible, presenting: session.runningRunId) { id in
+                    Button("停止任务", role: .destructive) {
+                        Task { if id == session.runningRunId { await session.cancel() } }
                     }
-                    .buttonStyle(.plain)
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 12)
                 }
             }
-            .navigationTitle("电脑")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { SheetDoneButton() } }
         }
-        .presentationDetents([.large])
         // 控制时在画面上滑动是操作电脑，不让它变成下拉关闭面板。
         .interactiveDismissDisabled(screen.controlling)
         .fullScreenCover(isPresented: $fullscreen, onDismiss: { rotate(toLandscape: false) }) { fullscreenView }
-        .task { await screen.start() }
-        .onDisappear { Task { await screen.stop() } }
+        .task { if screen.phase == .idle { await screen.start() } }
+        .onDisappear { if !fullscreen { Task { await screen.stop() } } }
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { Task { await screen.stop(reason: ScreenModel.pausedReason) } }
             if phase == .active, app.phase == .connected { Task { await screen.resume() } }
@@ -79,8 +105,10 @@ struct ComputerPanel: View {
     private var sourceBar: some View {
         HStack(spacing: 10) {
             Menu {
-                Button { Task { await screen.switchTarget(.agent) } } label: {
-                    Label("Biny 正在用的窗口", systemImage: screen.target == .agent ? "checkmark" : "macwindow")
+                if session != nil {
+                    Button { Task { await screen.switchTarget(.agent) } } label: {
+                        Label("Biny 正在用的窗口", systemImage: screen.target == .agent ? "checkmark" : "macwindow")
+                    }
                 }
                 Button { Task { await screen.switchTarget(.desktop) } } label: {
                     Label("整个桌面（需要在电脑上允许）", systemImage: screen.target == .desktop ? "checkmark" : "display")
@@ -127,9 +155,9 @@ struct ComputerPanel: View {
     @ViewBuilder private var statusChip: some View {
         let (text, detail, tint): (String, String, Color) = {
             switch screen.phase {
-            case .idle, .starting: return ("正在连接画面…", "", Palette.blue)
-            case .waitingConsent: return ("等待电脑上允许…", "", Palette.blue)
-            case .streaming: return screen.target == .agent ? ("Biny 正在操作 · \(screen.label)", "只看", Palette.purple) : ("你在控制 · 整个桌面", "", Palette.amber)
+            case .idle, .starting: return ("正在连接画面…", "", Palette.accent)
+            case .waitingConsent: return ("等待电脑上允许…", "", Palette.accent)
+            case .streaming: return screen.target == .agent ? ("Biny 正在操作 · \(screen.label)", "只看", Palette.indigo) : ("你在控制 · 整个桌面", "", Palette.amber)
             case .ended(let reason): return (reason, "", Palette.secondary)
             case .failed(let reason): return (reason, "", Palette.red)
             }
@@ -139,6 +167,10 @@ struct ComputerPanel: View {
             Text(text).font(.subheadline).foregroundStyle(tint).lineLimit(2)
             Spacer(minLength: 4)
             if !detail.isEmpty { Text(detail).font(.footnote).foregroundStyle(Palette.tertiary) }
+            if screen.controlling || screen.phase == .waitingConsent {
+                Button(screen.controlling ? "结束控制" : "取消") { Task { await screen.stop(reason: "已结束控制") } }
+                    .font(.footnote.weight(.semibold))
+            }
             if case .ended = screen.phase { restartButton }
             if case .failed = screen.phase { restartButton }
         }
@@ -178,6 +210,8 @@ struct ComputerPanel: View {
                         .padding(.horizontal, 28)
                     } else if screen.phase == .starting {
                         ProgressView()
+                    } else if screen.target == .agent {
+                        Button("请求控制整个桌面") { Task { await screen.switchTarget(.desktop) } }
                     }
                 }
             Spacer(minLength: 8)
@@ -208,7 +242,7 @@ struct ComputerPanel: View {
         .overlay(alignment: .top) {
             if let notice {
                 Text(notice).font(.footnote).foregroundStyle(.white).padding(.horizontal, 12).padding(.vertical, 6)
-                    .background(Capsule().fill(Palette.red.opacity(0.85))).padding(.top, 12)
+                    .background(Capsule().fill(Palette.destructive.opacity(0.85))).padding(.top, 12)
             }
         }
         .statusBarHidden()
@@ -300,7 +334,7 @@ struct ComputerPanel: View {
                         .background(Capsule().fill(Palette.controlActive))
                         .onSubmit(submitText)
                         .submitLabel(.send)
-                    Button("发送", action: submitText).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.blue).buttonStyle(.plain)
+                    Button("发送", action: submitText).font(.subheadline.weight(.semibold)).foregroundStyle(Palette.accent).buttonStyle(.plain)
                 }
             }
             HStack(spacing: 5) {
@@ -309,7 +343,7 @@ struct ComputerPanel: View {
                 } label: {
                     Label("粘贴", systemImage: "doc.on.clipboard").labelStyle(.titleAndIcon)
                 }
-                .buttonStyle(KeyStyle(tint: Palette.blue, fill: Palette.blue.opacity(0.18)))
+                .buttonStyle(KeyStyle(tint: Palette.accent, fill: Palette.accent.opacity(0.18)))
                 ForEach(ModifierKey.all) { modifier in
                     Button {
                         if held.contains(modifier.id) { held.remove(modifier.id) } else { held.insert(modifier.id) }
@@ -373,10 +407,10 @@ private struct KeyStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.body)
-            .foregroundStyle(held ? Palette.background : tint)
+            .foregroundStyle(held ? Palette.onAccent : tint)
             .padding(.horizontal, 8)
             .frame(minWidth: 36, minHeight: 29)
-            .background(RoundedRectangle(cornerRadius: 10).fill(held ? Palette.blue : fill))
+            .background(RoundedRectangle(cornerRadius: 10).fill(held ? Palette.accent : fill))
             .opacity(configuration.isPressed ? 0.7 : 1)
     }
 }

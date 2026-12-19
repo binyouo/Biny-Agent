@@ -158,6 +158,7 @@ export function SearchOverlay({
     if (!open) {
       setQuery("");
       queryRef.current = "";
+      itemById.current.clear();
       return;
     }
 
@@ -166,7 +167,7 @@ export function SearchOverlay({
     setRecentQueries(storedQueries);
   }, [open]);
 
-  const projectById = useMemo(() => new Map(projects.map(project => [project.id, project])), [projects]);
+  const projectById = useMemo(() => open ? new Map(projects.map(project => [project.id, project])) : new Map<string, DesktopProject>(), [open, projects]);
   const sessionItem = useCallback((session: DesktopSessionSearchMatch): DesktopSearchItem => {
     const project = projectById.get(session.projectId);
     return {
@@ -182,8 +183,8 @@ export function SearchOverlay({
       }
     };
   }, [projectById]);
-  const loadedSessionKeys = useMemo(() => new Set(sessions.map(session => `session:${session.projectId}:${session.id}`)), [sessions]);
-  const staticItems = useMemo<DesktopSearchItem[]>(() => [
+  const loadedSessionKeys = useMemo(() => open ? new Set(sessions.map(session => `session:${session.projectId}:${session.id}`)) : new Set<string>(), [open, sessions]);
+  const staticItems = useMemo<DesktopSearchItem[]>(() => !open ? [] : [
     ...projects.map(project => ({
       id: `project:${project.id}`,
       label: project.name,
@@ -197,8 +198,8 @@ export function SearchOverlay({
       }
     })),
     ...sessions.map(sessionItem)
-  ], [projects, sessions, sessionItem]);
-  const staticItemsKey = useMemo(() => JSON.stringify(staticItems), [staticItems]);
+  ], [open, projects, sessions, sessionItem]);
+  const staticItemsKey = useMemo(() => open ? JSON.stringify(staticItems) : "", [open, staticItems]);
   const searchSource = useMemo<SearchSource<DesktopSearchItem>>(() => {
     const staticSource = createStaticSource(staticItems, {
       keywords: item => item.auxiliaryData?.keywords ?? []

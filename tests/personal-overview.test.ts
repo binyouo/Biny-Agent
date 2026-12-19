@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { rm } from "node:fs/promises";
 import { test } from "node:test";
 import { personalStateDir } from "../src/runtime/personalMain.js";
-import { buildPersonalOverview, personalEndText, personalScheduleText, type PersonalOverviewInput } from "../src/runtime/personalOverview.js";
+import { buildPersonalOverview, personalEndText, personalRunStatusText, personalScheduleText, type PersonalOverviewInput } from "../src/runtime/personalOverview.js";
 import {
   isPersonalQuietTime, parsePersonalPromise, personalActionSchema, personalBusyRules, personalEmojiSchema, personalFollowUpInput
 } from "../src/runtime/personalPolicy.js";
@@ -62,6 +62,26 @@ test("后台运行和例行运行合在一起，进行中的在前，摘要取�
   assert.equal(overview.backgroundSessions, 4);
   // 授权请求标出来自哪次后台运行。
   assert.equal(overview.approvals[0]?.source, "订餐厅");
+});
+
+test("交给项目的任务带项目名和交代它的消息，分得清等授权和等回答", () => {
+  const task = { projectId: "p1", projectName: "Biny", sessionId: "s1", turn: 1, startedAt: at(11, 9), messageIds: ["m1"] };
+  const overview = buildPersonalOverview(input({
+    projectTasks: [
+      { ...task, taskId: "pt-000000000001", title: "修复输入框", status: "waiting", costUsd: 0.2 },
+      { ...task, taskId: "pt-000000000002", title: "改文案", status: "waiting_user", sessionId: "s2", question: "中文还是英文？" },
+      { ...task, taskId: "pt-000000000003", title: "加测试", status: "completed", sessionId: "s3", projectId: undefined, endedAt: at(11, 10), result: "加好了", costUsd: 0.1, turn: 2 }
+    ],
+    notices: [{ key: "project:pt-000000000003:2", kind: "task", title: "加测试", content: "加好了", createdAt: at(11, 10), status: "delivered" }],
+    approvals: [{ projectId: "p1", sessionId: "s1", requestId: "p1", title: "运行命令" }]
+  }));
+  const runs = new Map(overview.runs.map(run => [run.title, run]));
+  assert.deepEqual(["修复输入框", "改文案", "加测试"].map(title => personalRunStatusText(runs.get(title)!)), ["等你确认", "等你回答", "完成"]);
+  assert.deepEqual([runs.get("改文案")?.summary, runs.get("加测试")?.summary, runs.get("加测试")?.told, runs.get("加测试")?.projectId], ["中文还是英文？", "加好了", true, undefined]);
+  assert.deepEqual(runs.get("修复输入框")?.project, { name: "Biny", messageIds: ["m1"] });
+  assert.equal(overview.approvals[0]?.source, "Biny · 修复输入框");
+  assert.ok(Math.abs((overview.costToday ?? 0) - 0.3) < 1e-9);
+  assert.equal(personalActionSchema.safeParse({ kind: "stop-run", runId: "pt-000000000001" }).success, true);
 });
 
 test("没有任何用量时今天的费用为空，主动问候排在例行任务最前", () => {

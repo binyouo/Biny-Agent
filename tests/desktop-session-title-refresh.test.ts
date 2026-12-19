@@ -47,7 +47,7 @@ async function appModule() {
   const actual = new Set(["react", "./app/desktopState.js", "./app/desktopApi.js", "./app/sessionTreePageLifetime.js", "./app/useSessionRootPages.js",
     "./app/useDesktopEventBridge.js", "../../../runtime/agentEvents.js",
     "./components/overlays/RenameOverlay.js", "../../../personalization/index.js",
-    "./components/chat/messageReactionsContext.js", "./components/composer/composerDraft.js", "./chatModel.js", "./skillActivity.js", "./threadBrief/context.js"]);
+    "./components/chat/messageReactionsContext.js", "./components/personal/projectTaskCardsContext.js", "./components/composer/composerDraft.js", "./chatModel.js", "./skillActivity.js", "./threadBrief/context.js"]);
   const implementations: Record<string, string> = {
     ChatResponseContext: "createContext(undefined)", RenderingPreviewContext: "createContext(undefined)",
     AppearanceProvider: "({children}) => children",
@@ -249,6 +249,7 @@ async function fixture(context: TestContext) {
   const noop = () => {};
   const projectFor = (id: string): DesktopProject => projects.requireProject(id);
   Object.assign(dom.window, { biny: {
+    personalPresence: async () => ({ vital: "awake", act: "idle", mood: "calm" }), onPersonalPresence: () => () => {},
     bootstrap: async () => bootstrap,
     refreshProject(projectId: string) {
       const result = manager.workspaceSnapshot(projectId, true);

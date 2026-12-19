@@ -71,7 +71,7 @@ test("code scrolling only measures copy controls for sticky candidates and retai
     top = -880; await tick(); assert.equal(sticky(), null, "bottom past viewport removes the portal");
     top = -20; height = 200; await tick(); assert.equal(sticky(), null, "short blocks never float");
     scroll.dispatchEvent(new dom.window.Event("scroll"));
-    assert.equal(frames.size, 100);
+    assert.equal(frames.size, 1, "100 blocks share a single scroll animation frame");
     await React.act(() => root.unmount());
     assert.equal(frames.size, 0);
     scroll.dispatchEvent(new dom.window.Event("scroll"));
