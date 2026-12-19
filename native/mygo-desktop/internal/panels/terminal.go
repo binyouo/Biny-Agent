@@ -186,7 +186,7 @@ func (g *terminals) connect(previous *shellTab, slot string, restart bool) {
 		tab.TerminalID = handle.TerminalID
 		ctx, cancel := context.WithCancel(context.Background())
 		conn := &terminalConn{ctx: ctx, cancel: cancel, client: client, id: tab.TerminalID, fail: failed}
-		term, err := terminal.New(terminal.Options{Conn: conn, NoClipboardWrite: true, NoExitMessage: true, OnTitle: func(title string) {
+		term, err := terminal.New(terminal.Options{Conn: conn, Font: terminal.Font{Family: kit.MonoFont, Size: 13.5}, NoClipboardWrite: true, NoExitMessage: true, OnTitle: func(title string) {
 			if slot != "preview" && strings.TrimSpace(title) != "" {
 				client.Post(func() { tab.title.Set(title) })
 			}
@@ -293,7 +293,10 @@ func (p *Panels) terminalView(project string) {
 		ui.Dynamic(func() {
 			t := g.current.Get()
 			if g.busy.Get() {
-				ui.Spinner().Style(st.Size(14))
+				ui.Row().Style(rest, st.Align(st.Center), st.Justify(st.Center), st.Gap(8), st.TextColor(kit.Tertiary)).Children(func() {
+					kit.Orb(kit.OrbConnecting, 18)
+					kit.Shimmer(func() string { return "正在连接终端…" }, text12)
+				})
 				return
 			}
 			if g.err.Get() != "" {

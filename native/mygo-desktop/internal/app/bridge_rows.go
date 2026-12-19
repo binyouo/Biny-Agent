@@ -40,6 +40,8 @@ func (r *RowData) UnmarshalJSON(body []byte) error {
 		}
 		Status *struct {
 			Label      string
+			Orb        string
+			Following  bool
 			Suppressed bool
 		}
 		Outcome *struct {
@@ -123,7 +125,7 @@ func (r *RowData) UnmarshalJSON(body []byte) error {
 		r.Tokens = strings.Join(lines, "\n")
 	}
 	if s := wire.Status; s != nil {
-		r.Text, r.Suppressed = s.Label, s.Suppressed
+		r.Text, r.Orb, r.Following, r.Suppressed = s.Label, s.Orb, s.Following, s.Suppressed
 	}
 	if o := wire.Outcome; o != nil {
 		r.Text, r.Tone, r.MessageID, r.CanRetry, r.CanContinue = o.Text, "warning", o.Retry, o.Retry != "", o.CanContinue
@@ -193,17 +195,17 @@ func (d *ItemDetail) UnmarshalJSON(body []byte) error {
 		flat
 		Blocks []struct {
 			detailDiff
-			Kind, Title, Text, Path, Error, Empty, Output, Query, Saved, Count, Provider, Status string
-			Failed                                                                               bool
-			Running                                                                              json.RawMessage
-			Truncated                                                                            bool
-			ExitCode                                                                             *int
-			Fields                                                                               []struct{ Name, Value string }
-			Code                                                                                 json.RawMessage
-			CallCount                                                                            int
-			Calls                                                                                []scriptCall
-			Stdout, Value                                                                        *detailCode
-			Results                                                                              []struct{ Title, URL, Snippet string }
+			Kind, Title, Text, Path, Language, Error, Empty, Output, Query, Saved, Count, Provider, Status string
+			Failed                                                                                         bool
+			Running                                                                                        json.RawMessage
+			Truncated                                                                                      bool
+			ExitCode                                                                                       *int
+			Fields                                                                                         []struct{ Name, Value string }
+			Code                                                                                           json.RawMessage
+			CallCount                                                                                      int
+			Calls                                                                                          []scriptCall
+			Stdout, Value                                                                                  *detailCode
+			Results                                                                                        []struct{ Title, URL, Snippet string }
 		}
 	}
 	if err := json.Unmarshal(body, &wire); err != nil {
@@ -214,6 +216,11 @@ func (d *ItemDetail) UnmarshalJSON(body []byte) error {
 		add := func(title, text string) {
 			if text != "" {
 				d.Sections = append(d.Sections, DetailSection{Title: title, Kind: b.Kind, Text: text, Truncated: b.Truncated, Status: b.Status})
+			}
+		}
+		addCode := func(title, text, language string) {
+			if text != "" {
+				d.Sections = append(d.Sections, DetailSection{Title: title, Kind: b.Kind, Text: text, Language: language, Truncated: b.Truncated, Status: b.Status})
 			}
 		}
 		switch b.Kind {
@@ -231,7 +238,7 @@ func (d *ItemDetail) UnmarshalJSON(body []byte) error {
 				d.Sections = append(d.Sections, DetailSection{Kind: "parameters", Text: "无参数", Scalar: true})
 			}
 			for _, c := range code {
-				add(c.Name, c.Text)
+				addCode(c.Name, c.Text, c.Language)
 			}
 		case "result":
 			var code detailCode
@@ -239,9 +246,9 @@ func (d *ItemDetail) UnmarshalJSON(body []byte) error {
 				return err
 			}
 			if b.Failed {
-				add("错误", code.Text)
+				addCode("错误", code.Text, code.Language)
 			} else {
-				add("结果", code.Text)
+				addCode("结果", code.Text, code.Language)
 			}
 		case "thinking":
 			add("思考过程", b.Text)
@@ -273,9 +280,9 @@ func (d *ItemDetail) UnmarshalJSON(body []byte) error {
 				}
 			}
 		case "file":
-			d.Sections = append(d.Sections, DetailSection{Kind: "file", Target: b.Path, Title: strings.TrimSpace(firstOf(b.Path, "文件内容") + " " + b.Count), Text: b.Text})
+			d.Sections = append(d.Sections, DetailSection{Kind: "file", Target: b.Path, Language: b.Language, Title: strings.TrimSpace(firstOf(b.Path, "文件内容") + " " + b.Count), Text: b.Text})
 		case "executed":
-			add("实际执行命令", b.Text)
+			addCode("实际执行命令", b.Text, "bash")
 		case "diff":
 			d.Sections = append(d.Sections, DetailSection{Kind: b.Kind, Title: "文件变更", Text: b.Text, Diff: &b.detailDiff})
 		case "error":

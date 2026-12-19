@@ -5,6 +5,8 @@ import (
 
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 )
 
 type remoteClientStatus struct {
@@ -121,7 +123,7 @@ func (r *remotePage) pairingImage(link string) {
 			} else if r.qrError.Get() != "" {
 				button("重新生成二维码", secondary, func() { r.loadPairing(link) })
 			} else {
-				ui.Spinner().Style(st.Size(18))
+				kit.Orb(kit.OrbConnecting, 20)
 			}
 		})
 	})

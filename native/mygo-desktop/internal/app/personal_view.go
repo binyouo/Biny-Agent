@@ -11,7 +11,7 @@ import (
 
 var personalMuted = st.Of(kit.Font(12), st.TextColor(kit.Tertiary))
 var personalTitle = st.Of(kit.Font(13), st.FontWeight(st.Semibold), st.TextColor(kit.Text))
-var personalClick = st.Of(st.Radius(10), st.Hover(st.Background(kit.Hover)), kit.FocusRing)
+var personalClick = st.Of(st.Radius(10), st.Hover(st.Background(kit.Hover)), st.Pressed(st.Scale(0.99)), kit.FocusRing, kit.Interactive(kit.Quick))
 var personalLine = st.Of(st.Width(st.Fill), st.Align(st.Center), st.Gap(10), st.NoShrink(true))
 
 func personalTabs(name string, labels []string, value *ui.Signal[string], badge func() bool) {
@@ -19,13 +19,16 @@ func personalTabs(name string, labels []string, value *ui.Signal[string], badge 
 	if name == "日期" {
 		height, pad, font = 24, 12, 12
 	}
-	ui.Row().Role(ui.RoleTabList).Label(name).FocusGroup(ui.Horizontal).Style(st.AlignSelf(st.Center), st.MaxWidth(st.Fill), st.Background(kit.SegmentTrack), st.Padding(2), st.Radius(999)).Children(func() {
+	thumb := new(int)
+	ui.Row().Role(ui.RoleTabList).Label(name).FocusGroup(ui.Horizontal).Style(st.AlignSelf(st.Center), st.MaxWidth(st.Fill), st.Background(kit.SegmentTrack), st.Padding(2), st.Radius(999), st.BorderWidth(1), st.BorderColor(kit.Fade(kit.BorderSubtle, 0.7))).Children(func() {
 		for _, label := range labels {
+			label := label
 			selected := func() bool { return value.Get() == label }
 			ui.ButtonBase().Role(ui.RoleTab).AccessSelected(selected).Label(label).OnClick(func() { value.Set(label) }).FocusRing(false).Style(
 				st.Direction(st.Horizontal), st.Align(st.Center), st.Justify(st.Center), st.Gap(5), st.MinWidth(0), st.Padding(0, pad), st.Height(func() float32 { return min(38, height*kit.Scale()) }), st.Radius(999), kit.Font(font), st.TextColor(kit.Secondary),
-				st.Hover(st.TextColor(kit.Text)), st.When(selected, st.TextColor(kit.Text), st.FontWeight(st.Medium), st.Background(kit.SegmentThumb), st.Shadow(st.BoxShadow{Y: 1, Blur: 2, Color: kit.ShadowSoft})), kit.FocusRing, kit.Colors(kit.Quick),
+				st.Hover(st.TextColor(kit.Text)), st.Pressed(st.Scale(0.97)), st.When(selected, st.TextColor(kit.Text), st.FontWeight(st.Medium)), kit.FocusRing, kit.Interactive(kit.Quick),
 			).Children(func() {
+				ui.Show(selected, func() { kit.SlidingThumb(thumb, 999) })
 				kit.Ellipsis(label)
 				if label == "今日" {
 					ui.Show(badge, func() { personalDot("有事等你处理") })
@@ -52,7 +55,7 @@ func (p *personalUI) page() {
 			return
 		}
 		ui.ScrollView().Role(ui.RoleTabPanel).Label(tab).Style(st.Position(st.Absolute), st.Top(titlebarHeight), st.Left(0), st.Right(0), st.Bottom(0), st.Padding(14, 32, 32, 32), st.PaddingRight(func() float32 { return 32 + p.s.panels.RailInset() }), st.Align(st.Center)).Children(func() {
-			ui.Column().Style(st.Width(st.Fill), st.MaxWidth(680), st.NoShrink(true), st.Gap(8)).Children(func() {
+			ui.Column().Style(st.Width(st.Fill), st.MaxWidth(680), st.NoShrink(true), st.Gap(8), kit.FadeRise(kit.Base, 6)).Children(func() {
 				ui.Show(func() bool { return p.failure.Get() != "" }, func() {
 					ui.Row().Style(personalLine).Children(func() {
 						ui.Text(p.failure).Role(ui.RoleAlert).Selectable().Style(kit.Grow, kit.Font(12), st.TextColor(kit.Red))
@@ -218,15 +221,10 @@ func (p *personalUI) today() {
 		if len(skipped) > 0 {
 			label := fmt.Sprintf("还有 %d 条没有新内容", len(skipped))
 			ui.ButtonBase().Label(label).Expanded(quiet).OnClick(func() { quiet.Set(!quiet.Peek()) }).Style(personalClick, st.AlignSelf(st.Start), st.Direction(st.Horizontal), st.Align(st.Center), st.Padding(6, 10), st.Gap(6), personalMuted).Children(func() {
-				kit.IconOf(func() string {
-					if quiet.Get() {
-						return "chevron-up"
-					}
-					return "chevron"
-				}, 14)
+				kit.Chevron180(quiet.Get, 14)
 				ui.Text(label)
 			})
-			ui.Show(quiet, func() {
+			kit.Reveal(quiet.Get, func() {
 				for _, r := range skipped {
 					personalResultRow("check", r.Title, personalClock(r.CreatedAt), "没有新内容", nil)
 				}

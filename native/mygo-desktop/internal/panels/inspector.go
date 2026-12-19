@@ -148,8 +148,8 @@ func (p *Panels) column() {
 func (p *Panels) page(info viewInfo) {
 	hidden := func() bool { return p.view.Get() != info.id }
 	ui.Column().Role(ui.RoleTabPanel).Label(info.label).IgnoreInput(hidden).AccessHidden(hidden).Style(
-		st.Position(st.Absolute), st.Insets(0), st.Overflow(st.Clip), st.When(hidden, st.Opacity(0), st.X(6)), st.Enter(st.Opacity(0), st.X(6)),
-		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: kit.Base, Ease: ui.CubicBezier(0.25, 0.1, 0.25, 1)}, Opacity: true, Pose: true}),
+		st.Position(st.Absolute), st.Insets(0), st.Overflow(st.Clip), st.When(hidden, st.Opacity(0), st.X(8)), st.Enter(st.Opacity(0), st.X(8)),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: kit.Base, Ease: kit.EaseEmphasized}, Opacity: true, Pose: true}),
 	).Children(func() {
 		switch info.id {
 		case Terminal:
@@ -241,9 +241,10 @@ func (p *Panels) header() {
 			}
 			return true
 		}
+		thumb := new(int)
 		ui.Row().Role(ui.RoleTabList).Label("工具切换").OnKey(move).Style(kit.Grow, st.Align(st.Center), st.Gap(2), st.Overflow(st.Clip), st.Height(28)).Children(func() {
 			ui.For(p.views, func(info viewInfo) View { return info.id }, func(info viewInfo) {
-				tabs[info.id] = p.tab(info, compact)
+				tabs[info.id] = p.tab(info, compact, thumb)
 			})
 		})
 		pin := toolButton("pin", 28, 14, "切换会话时保持工具栏展开", func() { p.pinned.Set(!p.pinned.Peek()) }).Tooltip("切换会话时保持展开")
@@ -252,7 +253,7 @@ func (p *Panels) header() {
 	})
 }
 
-func (p *Panels) tab(info viewInfo, compact *ui.Signal[bool]) ui.Element {
+func (p *Panels) tab(info viewInfo, compact *ui.Signal[bool], thumb any) ui.Element {
 	active := func() bool { return p.view.Get() == info.id }
 	count := func() int {
 		switch info.id {
@@ -271,9 +272,16 @@ func (p *Panels) tab(info viewInfo, compact *ui.Signal[bool]) ui.Element {
 	}
 	return ui.ButtonBase().Role(ui.RoleTab).Label(label).Tooltip(label).AccessSelected(active).FocusRing(false).OnClick(func() { p.Show(info.id) }).Style(
 		st.Direction(st.Horizontal), st.NoShrink(true), st.Height(28), st.Padding(4, 8), st.Radius(8), st.Gap(6), st.Align(st.Center), st.Justify(st.Center), st.TextColor(kit.Secondary),
-		st.When(compact, st.Width(28), st.Padding(0), st.Radius(14)), st.Hover(st.Background(kit.Hover), st.TextColor(kit.Text)), st.When(active, st.Background(kit.Selected), st.TextColor(kit.Accent)),
-		kit.FocusRing, kit.Colors(kit.Quick),
+		st.When(compact, st.Width(28), st.Padding(0), st.Radius(14)), st.Hover(st.Background(kit.Fade(kit.Hover, 0.7)), st.TextColor(kit.Text)), st.Pressed(st.Scale(0.96)), st.When(active, st.TextColor(kit.Accent)),
+		kit.FocusRing, kit.Interactive(kit.Quick),
 	).Children(func() {
+		ui.Show(active, func() {
+			ui.Box().IgnoreInput(true).Style(
+				st.Position(st.Absolute), st.Insets(0), st.ZIndex(-1), st.Radius(8), st.When(compact, st.Radius(14)),
+				st.Background(kit.Selected),
+				ui.Animate(&ui.Transition{Animation: kit.SpringModerate, Match: thumb}),
+			)
+		})
 		ui.Show(compact, func() {
 			kit.Icon(info.icon, 16)
 			ui.Show(func() bool { return count() > 0 }, func() {

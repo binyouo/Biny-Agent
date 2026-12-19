@@ -9,6 +9,21 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+const messageReactionLimit = 12
+
+type reactionChoice struct {
+	emoji   string
+	meaning string
+}
+
+// 与 src/session/reactions.ts 的 reactionLibrary 保持一致。
+var reactionLibrary = []reactionChoice{
+	{"😂", "好笑"}, {"🤣", "笑翻"}, {"🔥", "厉害"}, {"❤️", "暖心"}, {"👍", "同意、支持"},
+	{"😢", "难过、同情"}, {"😮", "意外"}, {"🥺", "可爱、感动"}, {"💪", "鼓励"}, {"🎉", "庆祝"},
+	{"👀", "好奇"}, {"😏", "调侃"}, {"🤔", "值得想想"}, {"😆", ""}, {"🥰", ""},
+	{"💕", ""}, {"💯", ""}, {"😔", ""}, {"🥳", ""}, {"👏", ""},
+}
+
 func (v *timelineView) react(id, emoji string, remove bool) {
 	if id == "" {
 		return
@@ -18,39 +33,112 @@ func (v *timelineView) react(id, emoji string, remove bool) {
 	v.s.run("message.react", in)
 }
 
+// reactionStrip 在消息下方显示已有表情回应；用户侧右对齐紧贴气泡，助手侧左对齐。
 func (v *timelineView) reactionStrip(row *Row) {
+	isUser := row.Kind == "user"
+	justify := st.Justify(st.Start)
+	margin := st.Padding(2, 0, 4, 0)
+	if isUser {
+		justify = st.Justify(st.End)
+		margin = st.MarginTop(2)
+	}
 	ui.Dynamic(func() {
 		id := row.data.Get().MessageID
 		reactions := v.s.state.Get().Reactions[id]
 		if len(reactions) == 0 {
 			return
 		}
-		ui.Row().Style(st.Wrap(true), st.Gap(5)).Children(func() {
+		ui.Row().Role(ui.RoleGroup).Label("消息回应").Style(st.Width(st.Fill), st.Wrap(true), st.Align(st.Center), justify, st.Gap(5), margin).Children(func() {
 			for _, reaction := range reactions {
-				kit.Button(reaction.Emoji, func() { v.react(id, reaction.Emoji, true) }).Label("移除回应 " + reaction.Emoji).Tooltip("移除回应")
+				mine := reaction.By == "user"
+				tip := "Biny 加的，点击移除"
+				if mine {
+					tip = "你加的，点击移除"
+				}
+				bg, border := kit.Soft, kit.Border
+				if mine {
+					bg = kit.Fade(kit.Text, 0.09)
+					border = kit.Fade(kit.Text, 0.24)
+				}
+				ui.ButtonBase().Label("移除回应 "+reaction.Emoji).Tooltip(tip).FocusRing(false).OnClick(func() {
+					v.react(id, reaction.Emoji, true)
+				}).Style(
+					st.MinWidth(32), st.Height(24), st.Padding(0, 8), st.Radius(999),
+					st.Align(st.Center), st.Justify(st.Center),
+					st.BorderWidth(1), st.BorderColor(border), st.Background(bg),
+					kit.Font(13), st.LineHeight(1),
+					st.Hover(st.BorderColor(kit.Secondary), st.Background(kit.Hover)),
+					st.Pressed(st.Scale(0.95)), kit.FocusRing, kit.Interactive(kit.Quick), kit.PopIn(kit.Base),
+				).Children(func() {
+					ui.Text(reaction.Emoji).Style(st.NoWrap(true))
+				})
 			}
 		})
 	})
 }
 
+// reactionMenu 打开 20 表情网格选择弹窗，对应 MessageReactions.tsx 的 Picker。
 func (v *timelineView) reactionMenu(row *Row, open *ui.Signal[bool]) {
-	size, icon := float32(28), float32(16)
+	size, icon := float32(28), float32(15)
+	align := st.Start
 	if row.Kind == "user" {
-		size, icon = 24, 14
+		size, icon = 26, 14
+		align = st.End
 	}
-	kit.DropMenu(kit.IconButton("smile", size, icon, "添加回应", nil), open, kit.MenuOption{Label: "表情回应", Width: 158}, func(m *kit.Menu) {
-		id := row.data.Peek().MessageID
-		for _, choice := range []string{"👍 同意", "❤️ 喜欢", "🎉 庆祝", "🤔 思考", "👀 关注", "😂 好笑", "🔥 厉害"} {
-			emoji, _, _ := strings.Cut(choice, " ")
-			found := false
-			for _, r := range v.s.state.Peek().Reactions[id] {
-				if r.Emoji == emoji {
-					found = true
-					break
+	anchor := kit.FilledIconButton("smile", size, icon, "添加回应", func() { open.Set(!open.Peek()) }).
+		Style(st.Radius(8), st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Text), st.Background(kit.Hover)), st.When(open, st.Background(kit.Hover), st.TextColor(kit.Text)))
+	place := ui.Placement{Side: ui.SideBottom, Align: align, Offset: 6, EdgeMargin: 8}
+	kit.Popover(anchor, open, "表情回应", 268, place, func(panel ui.Element) {
+		panel.Style(st.Padding(6), st.Radius(14))
+		ui.Dynamic(func() {
+			id := row.data.Get().MessageID
+			current := v.s.state.Get().Reactions[id]
+			full := len(current) >= messageReactionLimit
+			has := func(emoji string) bool {
+				for _, r := range current {
+					if r.Emoji == emoji {
+						return true
+					}
 				}
+				return false
 			}
-			m.Choice(choice, found, func() { v.react(id, emoji, found) })
-		}
+			ui.Column().Style(st.Width(st.Fill), st.Gap(4)).Children(func() {
+				const cols = 5
+				for i := 0; i < len(reactionLibrary); i += cols {
+					end := min(i+cols, len(reactionLibrary))
+					ui.Row().Style(st.Width(st.Fill), st.Gap(2), st.Justify(st.SpaceBetween)).Children(func() {
+						for _, choice := range reactionLibrary[i:end] {
+							selected := has(choice.emoji)
+							disabled := full && !selected
+							verb := "添加"
+							if selected {
+								verb = "移除"
+							}
+							label := verb + " " + choice.emoji
+							if choice.meaning != "" {
+								label += " " + choice.meaning
+							}
+							ui.ButtonBase().Label(label).Tooltip(label).Checked(selected).Disabled(disabled).FocusRing(false).OnClick(func() {
+								v.react(id, choice.emoji, selected)
+								open.Set(false)
+							}).Style(
+								st.Grow(1), st.Basis(0), st.Height(32), st.Radius(8),
+								st.Align(st.Center), st.Justify(st.Center),
+								st.BorderWidth(1), st.BorderColor(st.RGBA(0, 0, 0, 0)),
+								st.When(selected, st.Background(kit.Fade(kit.Text, 0.10)), st.BorderColor(kit.Fade(kit.Text, 0.24))),
+								st.Hover(st.Background(kit.Hover)), st.Pressed(st.Scale(0.92)),
+								st.Disabled(st.Opacity(0.38)), kit.FocusRing, kit.Interactive(kit.Quick),
+							).Children(func() {
+								ui.Text(choice.emoji).Style(kit.Font(16), st.LineHeight(1))
+							})
+						}
+					})
+				}
+				if full {
+					ui.Text(fmt.Sprintf("最多添加 %d 个表情，点击已有表情可移除", messageReactionLimit)).Style(kit.Font(11), st.TextColor(kit.Tertiary), st.Padding(2, 4))
+				}
+			})
+		})
 	})
 }
 
@@ -68,9 +156,11 @@ func (v *timelineView) copyTurnText(turn, format string) {
 	})
 }
 
-func (v *timelineView) userMenu(row *Row) {
+func (v *timelineView) userMenu(row *Row, open *ui.Signal[bool]) {
 	s := v.s
-	kit.DropMenu(kit.IconButton("more", 24, 14, "更多消息操作", nil), ui.NewSignal(false), kit.MenuOption{Label: "消息操作", Width: 200}, func(m *kit.Menu) {
+	anchor := kit.FilledIconButton("more", 26, 14, "更多消息操作", nil).
+		Style(st.Radius(8), st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Text), st.Background(kit.Hover)), st.When(open, st.Background(kit.Hover), st.TextColor(kit.Text)))
+	kit.DropMenu(anchor, open, kit.MenuOption{Label: "消息操作", Width: 204, Place: ui.Placement{Side: ui.SideBottom, Align: st.End, Offset: 6, EdgeMargin: 8}}, func(m *kit.Menu) {
 		data := row.data.Peek()
 		text := row.text.Peek()
 		m.Item("copy", "复制为 Markdown", func() { ui.Current().WriteClipboard(text) })
@@ -83,12 +173,11 @@ func (v *timelineView) userMenu(row *Row) {
 	})
 }
 
-func (v *timelineView) replyMenu(row *Row, open, reactionsOpen *ui.Signal[bool]) {
+func (v *timelineView) replyMenu(row *Row, open *ui.Signal[bool]) {
 	s := v.s
-	ui.Show(func() bool {
-		return row.data.Get().MessageID != ""
-	}, func() { v.reactionMenu(row, reactionsOpen) })
-	kit.DropMenu(kit.IconButton("more", 28, 16, "回复操作", nil), open, kit.MenuOption{Label: "回复菜单", Width: 200}, func(m *kit.Menu) {
+	anchor := kit.FilledIconButton("more", 28, 15, "回复操作", nil).
+		Style(st.Radius(8), st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Text), st.Background(kit.Hover)), st.When(open, st.Background(kit.Hover), st.TextColor(kit.Text)))
+	kit.DropMenu(anchor, open, kit.MenuOption{Label: "回复菜单", Width: 204}, func(m *kit.Menu) {
 		data := row.data.Peek()
 		m.Item("copy", "复制为 Markdown", func() { v.copyTurnText(data.Turn, "markdown") })
 		m.Item("file-text", "复制为纯文本", func() { v.copyTurnText(data.Turn, "plain") })

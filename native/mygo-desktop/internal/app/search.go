@@ -285,7 +285,7 @@ func (f *search) palette() {
 		})
 		results := ui.NewMemoFunc(f.results, slices.Equal)
 		ui.Show(func() bool { return len(results.Get()) == 0 }, func() {
-			ui.Text(f.emptyText).Style(st.Padding(24, 16), st.TextAlign(st.Center), st.TextColor(kit.Secondary), kit.Font(11.375))
+			ui.Text(f.emptyText).Style(st.Padding(24, 16), st.TextAlign(st.Center), st.TextColor(kit.Secondary), kit.Font(kit.SizeSmall))
 		}, func() {
 			ui.ScrollView().Role(ui.RoleListBox).Label("搜索结果").Style(st.Width(st.Fill), st.MinHeight(0), st.Padding(4), st.Shrink(1)).Children(func() {
 				ui.Dynamic(func() {
@@ -293,7 +293,7 @@ func (f *search) palette() {
 					for i, item := range results.Get() {
 						if item.Group != group {
 							group = item.Group
-							ui.Text(group).Style(st.Padding(4, 12), st.Margin(4, 0, 2, 0), kit.Font(9.75), st.TextColor(kit.Secondary))
+							ui.Text(group).Style(st.Padding(4, 12), st.Margin(4, 0, 2, 0), kit.Font(kit.SizeCaption), st.FontWeight(st.Medium), st.TextColor(kit.Tertiary))
 						}
 						f.row(i, item)
 					}
@@ -324,7 +324,7 @@ func (f *search) row(index int, item searchItem) {
 		action = "在侧边打开"
 	}
 	row := ui.ButtonBase().Role(ui.RoleOption).Label(item.Label+"，"+item.Detail).AccessSelected(current).FocusRing(false).OnPointerMove(func(_, _ float32) { f.at.Set(index) }).OnClick(func() { f.choose(item) }).Style(
-		st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Start), st.Gap(8), st.Padding(8, 12), st.Margin(0, 0, 2, 0), st.Radius(5), kit.Font(11.375), st.When(current, st.Background(kit.Hover)))
+		st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Start), st.Gap(8), st.Padding(8, 12), st.Margin(0, 0, 2, 0), st.Radius(5), kit.Font(kit.SizeBody), st.When(current, st.Background(kit.Hover)))
 	row.Children(func() {
 		kit.Icon(firstOf(icon, "edit"), 14)
 		ui.Column().Style(kit.Grow).Children(func() {
@@ -356,7 +356,7 @@ func (f *search) footer(focus func()) {
 		})
 	}
 	long := func() bool { return len([]rune(strings.TrimSpace(f.query.Get()))) >= 2 }
-	ui.Row().Style(st.Align(st.Center), st.Gap(16), st.Padding(8, 16), st.NoShrink(true), st.BorderWidth(1, 0, 0, 0), st.BorderColor(kit.Border), kit.Font(9.75)).Children(func() {
+	ui.Row().Style(st.Align(st.Center), st.Gap(16), st.Padding(8, 16), st.NoShrink(true), st.BorderWidth(1, 0, 0, 0), st.BorderColor(kit.Border), kit.Font(kit.SizeCaption)).Children(func() {
 		ui.Dynamic(func() {
 			state := f.fileState.Get()
 			incomplete := long() && (state == "failed" || state == "partial")

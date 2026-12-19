@@ -1,7 +1,6 @@
 package settings
 
 import (
-	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -36,7 +35,6 @@ func (c *Center) chatPage() {
 			}, d.locked)
 		})
 	})
-	c.chatParams()
 	section("回复显示", func() {
 		rows(func() {
 			response := func(key string) bool {
@@ -58,60 +56,6 @@ func (c *Center) chatPage() {
 		rows(func() {
 			switchRow("Hashline 编辑模式（实验）", "通过行标签定位修改，下一回合生效。", func() bool { return yes(d.get("chatParams", "hashlineEdit")) }, func(on bool) { d.set(on, "chatParams", "hashlineEdit") }, d.locked)
 		})
-	})
-}
-
-func (c *Center) chatParams() {
-	d := c.draft
-	temperature := func() (float64, bool) { value, ok := d.get("chatParams", "temperature").(float64); return value, ok }
-	limited := func() bool { return d.get("chatParams", "maxOutputTokens") != nil }
-	section("聊天参数", func() {
-		form(func() {
-			ui.Column().Style(st.Width(st.Fill), st.Gap(8)).Children(func() {
-				gauge("温度", func() string {
-					if value, ok := temperature(); ok {
-						return fmt.Sprintf("%.1f", value)
-					}
-					return "模型默认"
-				})
-				slider("温度", func() float64 {
-					if value, ok := temperature(); ok {
-						return math.Round(value * 100)
-					}
-					return 70
-				}, func(value float64) { d.set(value/100, "chatParams", "temperature") }, 0, 200, 1, d.locked)
-				ui.Row().Style(st.Width(st.Fill), st.Justify(st.SpaceBetween)).Children(func() {
-					for _, mark := range []string{"精确 0.0", "平衡 1.0", "创造 2.0"} {
-						ui.Text(mark).Style(kit.Font(11), st.LineHeight(1.2), st.TextColor(kit.Secondary))
-					}
-				})
-			})
-			ui.Show(func() bool { _, ok := temperature(); return ok }, func() {
-				textButton("恢复模型默认", func() { d.clear("chatParams", "temperature") }).Disabled(d.locked).Style(st.MarginTop(8))
-			})
-			optionalNumber(optionalField{
-				label: "最大令牌数", hint: "包含正文、工具参数，部分模型也计入思考。填写后对所有模型生效。", unit: "tokens", low: 256, high: 131_072, disabled: d.locked,
-				value: func() any { return d.get("chatParams", "maxOutputTokens") },
-				set: func(value any) {
-					if value == nil {
-						d.clear("chatParams", "maxOutputTokens")
-					} else {
-						d.set(value, "chatParams", "maxOutputTokens")
-					}
-				},
-			}).Style(st.MarginTop(20))
-			ui.Row().Style(st.Align(st.Center), st.Gap(6), st.MarginTop(8)).Children(func() {
-				ui.Text(func() string {
-					if limited() {
-						return "当前使用全局输出额度。"
-					}
-					return "自动跟随当前模型；实际输出仍受服务商限制。"
-				}).Style(caption)
-				ui.Show(limited, func() {
-					textButton("恢复自动", func() { d.clear("chatParams", "maxOutputTokens") }).Label("恢复自动输出额度").Disabled(d.locked)
-				})
-			})
-		}).Style(pad(16, 20), st.Gap(0))
 	})
 }
 
@@ -185,11 +129,11 @@ func textButton(label string, run func()) ui.Element {
 
 // optionalField 描述一个可以留空的整数，留空表示自动。
 type optionalField struct {
-	label, hint, unit string
-	low, high, width  float32
-	disabled          func() bool
-	value             func() any
-	set               func(any)
+	label, unit      string
+	low, high, width float32
+	disabled         func() bool
+	value            func() any
+	set              func(any)
 }
 
 // optionalNumber 在失去焦点或按回车时写出，超出范围的值收进范围内，不是数字时恢复原值。
@@ -221,14 +165,7 @@ func optionalNumber(f optionalField) ui.Element {
 		}
 	}
 	return ui.Column().Style(st.Width(st.Fill), st.Gap(8)).Children(func() {
-		ui.Column().Style(st.Width(st.Fill), st.Gap(4)).Children(func() {
-			if f.hint == "" {
-				ui.Text(f.label).Style(fieldTitle)
-			} else {
-				ui.Text(f.label).Style(kit.Font(13), st.FontWeight(st.Medium))
-				ui.Text(f.hint).Style(caption)
-			}
-		})
+		ui.Text(f.label).Style(fieldTitle)
 		box := unitInput(f.label, "自动", f.unit, text, f.disabled, commit)
 		if f.width > 0 {
 			box.Style(st.Width(px(f.width)))

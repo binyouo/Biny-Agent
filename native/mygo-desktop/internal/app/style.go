@@ -8,7 +8,7 @@ import (
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 )
 
-const contentWidth = 1200
+const contentWidth = 860
 
 func clamp(v, lo, hi float32) float32 { return min(max(v, lo), hi) }
 
@@ -17,6 +17,20 @@ var listRow = st.Of(
 	st.Hover(st.Background(kit.Hover)),
 )
 
+func markdownHeadings() [6]markdown.HeadingStyle {
+	sizes := [6]float32{1.45, 1.25, 1.12, 1.02, 0.95, 0.9}
+	weights := [6]st.Weight{st.Bold, 650, st.Semibold, st.Semibold, st.Semibold, st.Semibold}
+	var headings [6]markdown.HeadingStyle
+	for i := range headings {
+		headings[i] = markdown.HeadingStyle{
+			Size: sizes[i], Weight: weights[i], Color: kit.Text,
+			Top: 1.3, Bottom: 0.45,
+		}
+	}
+	headings[5].Color = kit.Secondary
+	return headings
+}
+
 func (s *Store) documentOptions(fontSize float32) *markdown.Options {
 	extensions := parser.Default
 	if s.dollarMath.Peek() {
@@ -24,8 +38,36 @@ func (s *Store) documentOptions(fontSize float32) *markdown.Options {
 	}
 	return &markdown.Options{Extensions: extensions, ShareSelection: true,
 		Theme: &markdown.Theme{
-			FontSize: fontSize, CodeFont: kit.MonoFont, LineHeight: 1.6, CodeLineHeight: 1.5, Text: kit.Text, Muted: kit.Tertiary,
-			Link: kit.Accent, Code: kit.Text, CodeBackground: kit.Soft, CodeBlockBackground: kit.Code, CodeBlockBorder: kit.BorderSubtle,
+			FontSize:            fontSize,
+			Font:                kit.UIStack(kit.FontFamily.Peek()),
+			CodeFont:            kit.MonoFont,
+			LineHeight:          1.62,
+			CodeLineHeight:      1.5,
+			Text:                kit.Text,
+			Muted:               kit.Tertiary,
+			Link:                kit.Accent,
+			Strong:              kit.Text,
+			StrongWeight:        st.Bold,
+			LinkWeight:          st.Medium,
+			Code:                kit.Text,
+			CodeBackground:      kit.InlineCodeBg,
+			CodeSize:            0.88,
+			InlineCodeSize:      0.90,
+			InlineCodeMargin:    0.16,
+			BlockSpacing:        0.88,
+			ItemSpacing:         0.30,
+			Headings:            markdownHeadings(),
+			ListIndent:          1.6,
+			QuoteBar:            kit.BorderStrong,
+			QuoteText:           kit.Secondary,
+			QuoteBarWidth:       3,
+			CodeBlockBackground: kit.Code,
+			CodeBlockBorder:     kit.BorderSubtle,
+			CodeBlockRadius:     10,
+			CodeBlockPadding:    0.85,
+			TableBorder:         kit.BorderSubtle,
+			TableHeader:         kit.Soft,
+			TableCellPadding:    [2]float32{0.6, 0.4},
 		},
 		HTML: s.chatHTML, OnLink: s.openLink, LinkMenu: s.linkMenu, PreserveLineBreaks: true,
 		// 远程图片不自动加载，只显示说明文字；模型输出不能借此发起请求。

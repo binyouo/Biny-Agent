@@ -32,7 +32,7 @@ var FocusRing = st.FocusVisible(st.Shadow(st.BoxShadow{Spread: 1, Color: Accent}
 func IconButton(name string, size, icon float32, label string, run func()) ui.Element {
 	return ui.ButtonBase().Label(label).Tooltip(label).FocusRing(false).OnClick(run).Style(
 		st.Size(size), st.NoShrink(true), st.Radius(size/2), st.Align(st.Center), st.Justify(st.Center), st.TextColor(Secondary),
-		st.Hover(st.TextColor(Text)), st.Disabled(st.Opacity(0.4)), FocusRing, Colors(120*time.Millisecond),
+		st.Hover(st.TextColor(Text)), st.Pressed(st.Scale(0.94)), st.Disabled(st.Opacity(0.4)), FocusRing, Interactive(120*time.Millisecond),
 	).Children(func() { Icon(name, icon) })
 }
 
@@ -43,7 +43,7 @@ func FilledIconButton(name string, size, icon float32, label string, run func())
 
 var dialogButton = st.Of(
 	st.Direction(st.Horizontal), st.Align(st.Center), st.Justify(st.Center), st.Gap(8), st.Padding(7, 11), st.Radius(8), st.BorderWidth(1), st.NoShrink(true),
-	st.BorderColor(Border), st.Background(Surface), st.TextColor(Text), st.Hover(st.Background(Hover)), st.Disabled(st.Opacity(0.5)), FocusRing, Colors(Quick),
+	st.BorderColor(Border), st.Background(Surface), st.TextColor(Text), st.Hover(st.Background(Hover)), st.Pressed(st.Scale(0.97)), st.Disabled(st.Opacity(0.5)), FocusRing, Interactive(Quick),
 )
 
 // Button 是弹窗和页面里的普通按钮。

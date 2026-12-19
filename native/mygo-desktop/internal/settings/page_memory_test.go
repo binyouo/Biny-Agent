@@ -33,10 +33,25 @@ func memoryRig(t *testing.T, total int) *rig {
 func TestMemoryPage(t *testing.T) {
 	r := memoryRig(t, 45)
 	r.open("记忆")
-	r.want("记忆 00：偏好简洁的中文回复。", "第 1–20 条，共 45 条", "1 / 3", "45", "上次：completed（scheduled）", "下载模型")
+	r.want("记忆 00：偏好简洁的中文回复。", "管理全部", "记忆睡眠", "归档记忆", "上次：completed（scheduled）", "下载模型")
+	r.wantNo("记忆 02：")
+	r.wantNo("恢复自动引用")
+	r.wantNo("自动检索记忆")
+	r.wantNo("查询重写")
+	r.wantNo("最大检索记忆数")
+	r.wantNo("相似度阈值")
 	r.shot("memory-default")
+	r.click("管理全部")
+	r.want("第 1–20 条，共 45 条", "1 / 3", "记忆 02：")
 	r.click("下一页")
 	r.want("记忆 20：偏好简洁的中文回复。", "第 21–40 条，共 45 条")
+	r.click("返回记忆概览")
+	r.want("记忆 00：偏好简洁的中文回复。", "管理全部")
+	r.wantNo("记忆 20：")
+	r.click("编辑记忆")
+	r.want("保存记忆")
+	r.click("取消")
+	r.click("下一页")
 	// 翻页失败时停在当前页，可以重试。
 	r.backend.set("memoryEntries", errors.New("读取失败"))
 	r.click("下一页")
@@ -52,32 +67,40 @@ func TestMemoryPage(t *testing.T) {
 
 func TestMemoryPolicy(t *testing.T) {
 	r := memoryRig(t, 0)
+	hidden := doc{"maxRecalled": 7.0, "similarityThreshold": 0.63, "queryRewrite": false, "useMemories": false, "similarityMergeThreshold": 0.93, "llmMergeLow": 0.72, "llmBatchSize": 8.0, "useLlm": false}
+	for k, v := range hidden {
+		fields(r.snapshot, "memory")[k] = v
+	}
 	r.open("记忆")
-	r.want("暂无记忆。可手动添加，也可从对话自动提取。")
-	r.slide("最大检索记忆数", 2)
-	r.want("最大检索记忆数 : 3")
-	r.slide("相似度阈值", 10)
-	r.click("查询重写")
+	r.want("暂无记忆", "恢复自动引用")
+	for _, label := range []string{"自动检索记忆", "查询重写", "最大检索记忆数", "相似度阈值", "相似度合并阈值", "LLM 合并下界", "LLM 单次批量大小"} {
+		r.wantNo(label)
+	}
 	r.click("自动总结对话")
 	r.enter("触发时间", "25:00")
 	r.enter("临时记忆 TTL（天）", "60")
 	r.want("03:00")
 	r.enter("触发时间", "4:30")
-	r.slide("LLM 合并下界", 5)
 	r.shot("memory-sleep")
 	input := fields(r.saved(), "memory")
-	for key, want := range map[string]any{"maxRecalled": 3.0, "similarityThreshold": 0.1, "queryRewrite": false, "generateMemories": false, "sleepTime": "04:30", "temporaryTtl": 60.0, "llmMergeLow": 0.75, "useLlm": true} {
+	for key, want := range merge(hidden, doc{"generateMemories": false, "sleepTime": "04:30", "temporaryTtl": 60.0}) {
 		if input[key] != want {
 			t.Errorf("%s = %v，应为 %v", key, input[key], want)
 		}
 	}
+	r.click("恢复自动引用")
+	if !yes(r.saved(), "memory", "useMemories") {
+		t.Error("没有恢复已关闭的自动引用")
+	}
 	r.click("启用记忆")
 	r.wantNo("自动总结对话")
+	r.want("管理全部", "归档记忆", "导出记忆快照")
 }
 
 func TestMemoryEntries(t *testing.T) {
 	r := memoryRig(t, 1)
 	r.open("记忆")
+	r.click("管理全部")
 	r.enter("输入您希望 AI 记住的内容...", "  常用 pnpm ")
 	r.click("添加记忆")
 	if args := r.last("addMemoryEntry"); !same(args[1], any(doc{"content": "常用 pnpm", "importance": 0.5})) && str(args[1], "content") != "常用 pnpm" {
@@ -176,6 +199,9 @@ func TestMemorySleep(t *testing.T) {
 	r.click("近期运行")
 	r.want("近期运行（1）", "归档 3 条 · 1 条合成失败")
 	r.shot("memory-archive")
+	r.click("启用每日记忆整理")
+	r.want("归档记忆（1）", "恢复", "近期运行（1）")
+	r.wantNo("下次：")
 }
 
 func TestMemoryExport(t *testing.T) {

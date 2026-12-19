@@ -81,6 +81,10 @@ func TestMessageSelectionQuote(t *testing.T) {
 	if !ok {
 		t.Fatal("missing selectable text")
 	}
+	actionsBefore, ok := r.AccessNamed("回复操作")
+	if !ok {
+		t.Fatal("missing assistant actions row")
+	}
 	from := ui.Point{X: box.X + 1, Y: box.Y + box.H/2}
 	to := ui.Point{X: box.X + box.W - 1, Y: box.Y + box.H/2}
 	r.PressButton(from, 0, 1)
@@ -88,8 +92,15 @@ func TestMessageSelectionQuote(t *testing.T) {
 	r.ReleaseButton(to, 0)
 	r.settle()
 	r.want("引用所选文字")
+	// 选区操作栏悬浮显示，不得撑开下方消息行导致抖动。
+	actionsDuring, _ := r.AccessNamed("回复操作")
+	if actionsDuring.Bounds.Y != actionsBefore.Bounds.Y {
+		t.Fatalf("selection bar shifted layout: before=%.1f during=%.1f", actionsBefore.Bounds.Y, actionsDuring.Bounds.Y)
+	}
 	r.shot("mygo-selection")
 	r.click("引用所选文字")
+	r.Advance(200 * time.Millisecond)
+	r.wantNo("引用所选文字")
 	calls := r.backend.named("referenceCaptureSelectionQuote")
 	if len(calls) != 1 || calls[0].Args[0] != "p1" || calls[0].Args[1] != "biny://thread/s1/message/a1" || calls[0].Args[2] == "" {
 		t.Fatalf("quote request: %#v", calls)
@@ -97,6 +108,16 @@ func TestMessageSelectionQuote(t *testing.T) {
 	if got := r.input(); got == "" || !contains(got, "@选中的文字") {
 		t.Fatalf("quote reference not inserted: %q", got)
 	}
+
+	// 再次框选后焦点移到输入框时，浮条必须自动消失（避免幽灵引用栏）。
+	r.PressButton(from, 0, 1)
+	r.MoveTo(to)
+	r.ReleaseButton(to, 0)
+	r.settle()
+	r.want("引用所选文字")
+	r.store.FocusInput()
+	r.Advance(200 * time.Millisecond)
+	r.wantNo("引用所选文字")
 
 	r.store.quoteMessage("a1", "直接引用")
 	r.settle()
@@ -203,5 +224,114 @@ func TestResolvedEmptyReferenceDoesNotStartAnotherLookup(t *testing.T) {
 	r.wantNo("message")
 	if calls := r.backend.named("referenceResolve"); len(calls) != 1 {
 		t.Fatal(calls)
+	}
+}
+
+func TestUserReactionsAlignRightAndActionOrderMatchesSpec(t *testing.T) {
+	r := started(t)
+	r.store.platform.Speak = func(string, func()) func() { return func() {} }
+	r.open("s1", 1)
+	r.timeline("s1", 1, 2, params{"reset": true, "rows": []params{
+		{"key": "u/user", "turn": "u", "kind": "user", "user": params{"text": "帮我优化界面", "messageId": "u1", "retry": "a1", "time": "2026-12-20T02:50:00Z"}},
+		{"key": "u/text", "turn": "u", "kind": "assistant", "text": "好的，马上处理。", "done": true, "messageId": "a1"},
+		{"key": "u/reactions", "turn": "u", "kind": "reactions", "messageId": "a1"},
+		{"key": "u/actions", "turn": "u", "kind": "actions", "actions": params{"messageId": "a1", "retry": "a1", "hasContent": true, "duration": "Worked for 2s"}},
+	}})
+	r.state("s1", func(s *SessionState) {
+		s.Reactions = map[string][]Reaction{
+			"u1": {{Emoji: "👀", By: "assistant"}},
+			"a1": {{Emoji: "👍", By: "user"}},
+		}
+	})
+	r.settle()
+
+	userText, ok := r.Find("帮我优化界面")
+	if !ok {
+		t.Fatal("missing user bubble")
+	}
+	userReact, ok := r.AccessNamed("移除回应 👀")
+	if !ok {
+		t.Fatal("missing user reaction button")
+	}
+	assistantReact, ok := r.AccessNamed("移除回应 👍")
+	if !ok {
+		t.Fatal("missing assistant reaction button")
+	}
+	// 用户气泡的表情回应必须右对齐到气泡下方，而不能掉到对话区最左侧。
+	if userReact.Bounds.X <= assistantReact.Bounds.X+200 {
+		t.Fatalf("user reaction not right-aligned: user=%+v assistant=%+v bubble=%+v", userReact.Bounds, assistantReact.Bounds, userText)
+	}
+	if userReact.Bounds.Y < userText.Y {
+		t.Fatalf("user reaction should appear below bubble: react=%+v bubble=%+v", userReact.Bounds, userText)
+	}
+
+	// 验证助手操作栏顺序：添加回应 → 复制回复 → 朗读回复 → 重新生成 → 回复操作。
+	wantOrder := []string{"添加回应", "复制回复", "朗读回复", "重新生成", "回复操作"}
+	var prevX float32 = -1
+	var assistantReactTrigger ui.Rect
+	for _, label := range wantOrder {
+		var box ui.Rect
+		found := false
+		for _, node := range r.AccessAll() {
+			if node.Name == label && node.Bounds.Y > assistantReact.Bounds.Y {
+				box, found = node.Bounds, true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("missing assistant action %q", label)
+		}
+		if label == "添加回应" {
+			assistantReactTrigger = box
+		}
+		if box.X <= prevX {
+			t.Fatalf("assistant action %q out of order: x=%.1f <= prev=%.1f", label, box.X, prevX)
+		}
+		prevX = box.X
+	}
+
+	// 打开表情网格选择器并添加一个表情，验证触发 message.react。
+	r.ClickAt(ui.Point{X: assistantReactTrigger.X + assistantReactTrigger.W/2, Y: assistantReactTrigger.Y + assistantReactTrigger.H/2})
+	r.Advance(300 * time.Millisecond)
+	r.want("表情回应")
+	r.click("添加 🔥 厉害")
+	if calls := r.backend.named("message.react"); len(calls) != 1 || calls[0].Params["emoji"] != "🔥" || calls[0].Params["messageId"] != "a1" {
+		t.Fatalf("reaction picker call mismatch: %#v", calls)
+	}
+
+	// 验证用户操作栏顺序：添加回应 → 复制消息 → 重新生成此消息的回复 → 编辑消息 → 更多消息操作。
+	userOrder := []string{"添加回应", "复制消息", "重新生成此消息的回复", "编辑消息", "更多消息操作"}
+	prevX = -1
+	for _, label := range userOrder {
+		var box ui.Rect
+		found := false
+		for _, node := range r.AccessAll() {
+			if node.Name == label && node.Bounds.Y < assistantReact.Bounds.Y {
+				box, found = node.Bounds, true
+				break
+			}
+		}
+		if !found {
+			t.Fatalf("missing user action %q", label)
+		}
+		if box.X <= prevX {
+			t.Fatalf("user action %q out of order: x=%.1f <= prev=%.1f", label, box.X, prevX)
+		}
+		prevX = box.X
+	}
+}
+
+func TestRunStatusPreservesOrbAndFollowing(t *testing.T) {
+	r := started(t)
+	r.open("s1", 1)
+	r.timeline("s1", 1, 2, params{"reset": true, "rows": []params{{
+		"key": "m/status", "turn": "m", "kind": "status",
+		"status": params{"label": "正在检索记忆", "orb": "searching", "following": true, "suppressed": false},
+	}}})
+	r.settle()
+	r.want("正在检索记忆")
+	rows := r.store.rows.Peek()
+	if len(rows) != 1 || rows[0].data.Peek().Orb != "searching" || !rows[0].data.Peek().Following {
+		t.Fatalf("status orb/following not preserved: %+v", rows[0].data.Peek())
 	}
 }

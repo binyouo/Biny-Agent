@@ -41,7 +41,7 @@ func TestNavigation(t *testing.T) {
 	}
 	for _, p := range pages {
 		box := r.bounds(p.name())
-		if !near(box.H, 32) && p.tab != "通用" {
+		if !near(box.H, 34) && p.tab != "通用" {
 			t.Errorf("%s 的高度是 %v", p.name(), box.H)
 		}
 	}

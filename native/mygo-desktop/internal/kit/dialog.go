@@ -42,7 +42,7 @@ func DialogFor[T comparable](item *ui.Signal[T], width float32, label func(T) st
 // Header 是弹窗标题栏，右侧带关闭按钮。
 func Header(title string, dismiss func()) {
 	ui.Row().Style(st.Align(st.Center), st.Gap(12), st.Padding(12, 12, 12, 16), st.BorderWidth(0, 0, 1, 0), st.BorderColor(Border), st.NoShrink(true)).Children(func() {
-		ui.Text(title).Role(ui.RoleHeading).Style(Grow, Font(16.25), st.FontWeight(st.Semibold))
+		ui.Text(title).Role(ui.RoleHeading).Style(Grow, Font(SizeTitle), st.FontWeight(st.Semibold))
 		FilledIconButton("close", 28, 16, "关闭", dismiss)
 	})
 }

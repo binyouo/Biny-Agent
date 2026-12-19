@@ -20,7 +20,7 @@ func ErrorText(message ui.Reader[string]) {
 
 // KeyCap 是按键说明里的一个键。
 func KeyCap(name string) ui.Element {
-	return ui.Text(name).Style(st.MinWidth(20), st.Height(20), st.Padding(0, 5), st.Radius(5), st.TextAlign(st.Center), st.LineHeight(2), st.Background(Soft), st.BorderWidth(0, 0, 1, 0), st.BorderColor(BorderStrong), st.NoShrink(true), Font(9.75))
+	return ui.Text(name).Style(st.MinWidth(20), st.Height(20), st.Padding(0, 5), st.Radius(5), st.TextAlign(st.Center), st.LineHeight(2), st.Background(Soft), st.BorderWidth(0, 0, 1, 0), st.BorderColor(BorderStrong), st.NoShrink(true), Font(SizeMicro))
 }
 
 // Disclosure 是展开内容前的三角箭头。

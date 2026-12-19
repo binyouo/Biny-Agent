@@ -12,11 +12,11 @@ import (
 )
 
 var (
-	rowName   = st.Of(kit.Font(11.375), st.FontWeight(st.Semibold))
-	tiny      = st.Of(kit.Font(9.625), st.LineHeight(1.45), st.TextColor(kit.Tertiary))
-	hint      = st.Of(kit.Font(11), st.LineHeight(1.5), st.TextColor(kit.Tertiary))
-	warnHint  = st.Of(st.Align(st.Center), st.Gap(5), st.TextColor(kit.Amber), kit.Font(9.625))
-	fieldFont = kit.Font(12.25)
+	rowName   = st.Of(kit.Font(kit.SizeSmall), st.FontWeight(st.Semibold))
+	tiny      = st.Of(kit.Font(kit.SizeCaption), st.LineHeight(1.45), st.TextColor(kit.Tertiary))
+	hint      = st.Of(kit.Font(kit.SizeCaption), st.LineHeight(1.5), st.TextColor(kit.Tertiary))
+	warnHint  = st.Of(st.Align(st.Center), st.Gap(5), st.TextColor(kit.Amber), kit.Font(kit.SizeCaption))
+	fieldFont = kit.Font(kit.SizeBody)
 	panelCard = st.Of(st.Width(st.Fill), st.NoShrink(true), st.Padding(16), st.Radius(12), st.BorderWidth(1), st.BorderColor(kit.Border))
 )
 
@@ -135,7 +135,7 @@ func (p *providers) list() {
 					ui.Text(s.label).Style(kit.Grow, rowName, st.SingleLine(true))
 					if s.badge != "" {
 						ui.Row().Style(st.NoShrink(true), st.Padding(2, 6), st.Radius(8), st.Background(kit.Hover)).Children(func() {
-							ui.Text(s.badge).Style(kit.Font(8.75), st.LineHeight(1.667), st.TextColor(kit.Tertiary))
+							ui.Text(s.badge).Style(kit.Font(kit.SizeMicro), st.LineHeight(1.5), st.TextColor(kit.Tertiary))
 						})
 					}
 					dot := map[string]st.Color{"ok": kit.Green, "warn": kit.Amber, "error": kit.Red, "": kit.Fade(kit.Tertiary, 0.38)}[s.dot]
@@ -167,7 +167,7 @@ func (p *providers) head(status func() (label, tone string), narrow func() bool,
 					ui.Text(t.name).Style(st.SingleLine(true), st.MinWidth(0), kit.Font(16), st.FontWeight(st.Semibold))
 					if t.badge != "" {
 						ui.Row().Style(st.NoShrink(true), st.Height(17), st.Align(st.Center), st.Padding(0, 7), st.Radius(999), st.BorderWidth(1), st.BorderColor(kit.Border)).Children(func() {
-							ui.Text(t.badge).Style(kit.Font(8.75), st.FontWeight(st.Semibold), st.TextColor(kit.Tertiary))
+							ui.Text(t.badge).Style(kit.Font(kit.SizeMicro), st.FontWeight(st.Semibold), st.TextColor(kit.Tertiary))
 						})
 					}
 					if t.label != "" {
@@ -276,11 +276,11 @@ func (p *providers) testButton() {
 						st.Width(st.Fill), st.NoShrink(true), st.Align(st.Start), st.Gap(1), st.Padding(7, 8), st.Radius(8), st.Hover(st.Background(kit.Hover)), st.Focused(st.Background(kit.Hover)),
 					).Children(func() {
 						ui.Text(name).Style(st.SingleLine(true), st.MaxWidth(st.Percent(100)), kit.Font(10.5))
-						ui.Text(id).Style(st.SingleLine(true), st.MaxWidth(st.Percent(100)), kit.Font(9.625), st.TextColor(kit.Tertiary))
+						ui.Text(id).Style(st.SingleLine(true), st.MaxWidth(st.Percent(100)), kit.Font(kit.SizeCaption), st.TextColor(kit.Tertiary))
 					}))
 				}
 				if shown == 0 {
-					kit.PickEmpty("未找到模型").Style(kit.Font(9.625))
+					kit.PickEmpty("未找到模型").Style(kit.Font(kit.SizeCaption))
 				}
 			})
 		})
@@ -315,7 +315,7 @@ func (p *providers) enablePanel() {
 		if e.item.RequiresAPIKey {
 			about = "正式使用前需要在下方粘贴 API Key。"
 		}
-		ui.Text("启用 "+e.item.Label).Style(kit.Font(12.25), st.FontWeight(st.Semibold))
+		ui.Text("启用 "+e.item.Label).Style(kit.Font(kit.SizeBody), st.FontWeight(st.Semibold))
 		ui.Text(about).Style(kit.Font(10.5), st.LineHeight(1.5), st.TextColor(kit.Tertiary))
 		button("启用服务商", primary, func() { p.enable(e) }).Busy(p.saving).Disabled(p.saving).Style(st.MarginTop(2))
 		if e.item.APIKeyURL != "" {
@@ -428,7 +428,7 @@ func (p *providers) connectedPanel(narrow func() bool) {
 		}
 		if e.item.Mode == "api" {
 			ui.Column().Style(st.Width(st.Fill), st.NoShrink(true), st.Gap(8)).Children(func() {
-				ui.Text("API 端点").Role(ui.RoleHeading).Style(kit.Font(11.375), st.FontWeight(st.Medium), st.LineHeight(1.43))
+				ui.Text("API 端点").Role(ui.RoleHeading).Style(kit.Font(kit.SizeSmall), st.FontWeight(st.Medium), st.LineHeight(1.43))
 				ui.Column().Style(st.Width(st.Fill), st.NoShrink(true), st.Gap(16)).Children(func() {
 					labeled("服务地址", nil, func() { p.addressField(edit, custom) })
 					labeled("API 格式", nil, func() { p.formatField(e, custom) })
@@ -480,7 +480,7 @@ func (p *providers) connectedPanel(narrow func() bool) {
 	ui.Show(func() bool { return !custom() }, func() {
 		ui.Row().Style(panelCard, st.BorderColor(kit.Mix(kit.Red, kit.Border, 0.26)), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(12)).Children(func() {
 			ui.Column().Style(kit.Grow, st.Gap(2)).Children(func() {
-				ui.Text("删除连接").Style(kit.Font(11.375), st.FontWeight(st.Bold))
+				ui.Text("删除连接").Style(kit.Font(kit.SizeSmall), st.FontWeight(st.Bold))
 				ui.Text("删除此连接的全部模型与本地凭据引用，无法撤销。").Style(tiny)
 			})
 			button("删除", danger, p.remove).Label("删除连接").Disabled(p.saving)
@@ -541,7 +541,7 @@ func (p *providers) formatField(e providerEntry, custom func() bool) {
 				pending.Set("")
 			}
 		})
-	}, nil).Style(st.Width(st.Fill), kit.Font(11.375))
+	}, nil).Style(st.Width(st.Fill), kit.Font(kit.SizeSmall))
 	ui.Text("模型默认跟随连接，单个模型可在模型选项中覆盖。").Style(hint)
 }
 

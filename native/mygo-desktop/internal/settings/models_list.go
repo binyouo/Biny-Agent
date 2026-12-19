@@ -68,7 +68,7 @@ func (p *providers) modelsSection() {
 		})
 		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(10)).Children(func() {
 			ui.Row().Style(kit.Grow, st.Align(st.Baseline), st.Gap(8)).Children(func() {
-				ui.Text("模型").Role(ui.RoleHeading).Style(kit.Font(12.25), st.FontWeight(st.Medium), st.NoShrink(true))
+				ui.Text("模型").Role(ui.RoleHeading).Style(kit.Font(kit.SizeBody), st.FontWeight(st.Medium), st.NoShrink(true))
 				ui.Text(func() string {
 					shown := models()
 					if searching() {
@@ -114,7 +114,7 @@ func (p *providers) modelsSection() {
 							return none
 						}
 					}
-					ui.Text(say("尚未选择模型", "没有匹配的模型")).Style(kit.Font(11.375), st.FontWeight(st.Semibold), st.TextColor(kit.Secondary))
+					ui.Text(say("尚未选择模型", "没有匹配的模型")).Style(kit.Font(kit.SizeSmall), st.FontWeight(st.Semibold), st.TextColor(kit.Secondary))
 					ui.Text(say("获取模型列表，或填写模型 ID 手动添加。", "试试其他名称或模型 ID。")).Style(tiny)
 				})
 			})
@@ -128,16 +128,16 @@ func (p *providers) modelRow(id string, model func() doc, choice func() any, ena
 	ui.Row().Role(ui.RoleListItem).Label(name).Style(st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Gap(12), st.Padding(7, 12), st.BorderColor(kit.Border), st.BorderWidth(1, 0, 0, 0), st.When(leading, st.BorderWidth(0)), st.Hover(st.Background(kit.Hover))).Children(func() {
 		ui.Column().Style(kit.Grow, st.Gap(3)).Children(func() {
 			ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(6)).Children(func() {
-				ui.Text(name).Style(st.SingleLine(true), st.MinWidth(0), st.Font(kit.MonoFont), kit.Font(11.375), st.LineHeight(1.4), st.TextColor(kit.Secondary), st.When(enabled, st.TextColor(kit.Text)))
+				ui.Text(name).Style(st.SingleLine(true), st.MinWidth(0), st.Font(kit.MonoFont), kit.Font(kit.SizeSmall), st.LineHeight(1.4), st.TextColor(kit.Secondary), st.When(enabled, st.TextColor(kit.Text)))
 				ui.Show(func() bool { return yes(model(), "isManual") }, func() {
 					ui.Row().Style(st.NoShrink(true), st.Height(14), st.Align(st.Center), st.Padding(0, 4), st.Radius(4), st.BorderWidth(1), st.BorderColor(kit.Border)).Children(func() {
-						ui.Text("手动").Style(kit.Font(8.75), st.LineHeight(1), st.TextColor(kit.Tertiary))
+						ui.Text("手动").Style(kit.Font(kit.SizeMicro), st.LineHeight(1), st.TextColor(kit.Tertiary))
 					})
 				})
 			})
 			ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(6)).Children(func() {
 				ui.DynamicOn(func() parts.Capabilities { return traitsOf(model()) }, func(traits parts.Capabilities) { parts.CapabilityBadges(traits, 18, 11) })
-				ui.Text(id).Tooltip(id).Style(kit.Grow, st.SingleLine(true), st.TextAlign(st.End), st.Font(kit.MonoFont), kit.Font(8.75), st.TextColor(kit.Fade(kit.Tertiary, 0.7)))
+				ui.Text(id).Tooltip(id).Style(kit.Grow, st.SingleLine(true), st.TextAlign(st.End), st.Font(kit.MonoFont), kit.Font(kit.SizeMicro), st.TextColor(kit.Fade(kit.Tertiary, 0.7)))
 			})
 		})
 		configured := func() bool { return choice() != nil }

@@ -185,14 +185,14 @@ func (p ModelPicker) group(list *kit.PickList, group modelGroup, note string, di
 			}
 		}).Style(
 			st.Position(st.Sticky), st.Top(0), st.Direction(st.Horizontal), st.Justify(st.Start), st.Width(st.Fill), st.MinHeight(kit.Scaled(28)), st.Align(st.Center), st.Gap(8), st.Padding(4, 8), st.Radius(8),
-			st.Background(kit.Raised), st.TextColor(kit.Tertiary), kit.Font(12), st.FontWeight(st.Medium), st.Hover(st.TextColor(kit.Secondary)), kit.FocusRing,
+			st.Background(kit.Raised), st.TextColor(kit.Tertiary), kit.Font(12), st.FontWeight(st.Medium), st.Hover(st.TextColor(kit.Secondary)), kit.FocusRing, kit.Colors(kit.Quick),
 		).Children(func() {
 			ui.Row().Style(kit.Grow, st.Align(st.Center), st.Gap(6), st.TextColor(kit.Tertiary)).Children(func() {
 				kit.ProviderIcon(group.icon, group.tone, 12).Style(st.Opacity(0.85))
 				ui.Text(group.label).Style(st.SingleLine(true), st.MinWidth(0))
 			})
 			ui.Text(note).Style(st.SingleLine(true), st.MinWidth(0), kit.Font(11), st.FontWeight(st.Regular))
-			ui.Box().Style(st.Size(12), st.NoShrink(true), st.When(!open, st.Rotate(-90))).Children(func() { kit.Icon("chevron", 12) })
+			kit.Chevron90(func() bool { return open }, 12)
 		})
 		if !open {
 			return
@@ -218,7 +218,7 @@ func (p ModelPicker) option(list *kit.PickList, name string, selected bool, run,
 	}
 	row := ui.ButtonBase().Role(ui.RoleMenuItemRadio).Label(name).Checked(selected).FocusRing(false).OnClick(run).Style(
 		st.Direction(st.Horizontal), st.Justify(st.Start), st.Align(st.Start), st.Width(st.Fill), st.NoShrink(true), st.MinHeight(kit.Scaled(32)), st.Gap(6), st.Padding(6, 8), st.Radius(8), kit.Font(13), st.TextColor(kit.Text),
-		st.Hover(st.Background(kit.Hover)), st.Focused(st.Background(kit.Hover)), kit.FocusRing,
+		st.Hover(st.Background(kit.Hover)), st.Focused(st.Background(kit.Hover)), st.Pressed(st.Scale(0.99)), kit.FocusRing, kit.Interactive(kit.Quick),
 	).Children(func() {
 		ui.Row().Style(st.Width(16), st.Height(kit.Scaled(20)), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center)).Children(func() {
 			if selected {

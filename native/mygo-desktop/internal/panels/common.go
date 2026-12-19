@@ -37,7 +37,7 @@ func toolbar(content func()) ui.Element {
 func toolButton[V ui.StringValue](icon string, size, glyph float32, label V, run func()) ui.Element {
 	return ui.ButtonBase().Label(label).Tooltip(label).FocusRing(false).OnClick(run).Style(
 		st.Size(size), st.NoShrink(true), st.Radius(size/2), st.Align(st.Center), st.Justify(st.Center), st.TextColor(kit.Secondary),
-		st.Hover(st.TextColor(kit.Text), st.Background(kit.Hover)), st.Disabled(st.Opacity(0.4)), kit.FocusRing, kit.Colors(kit.Quick),
+		st.Hover(st.TextColor(kit.Text), st.Background(kit.Hover)), st.Pressed(st.Scale(0.93)), st.Disabled(st.Opacity(0.4)), kit.FocusRing, kit.Interactive(kit.Quick),
 	).Children(func() { kit.Icon(icon, glyph) })
 }
 
@@ -50,7 +50,7 @@ func pressed(button ui.Element, on func() bool) ui.Element {
 func textButton(icon, label string, height float32, run func()) ui.Element {
 	return ui.ButtonBase().Label(label).FocusRing(false).OnClick(run).Style(
 		st.Direction(st.Horizontal), st.NoShrink(true), st.MinHeight(height), st.MinWidth(height), st.Padding(4, 8), st.Radius(8), st.Gap(6), st.Align(st.Center), st.Justify(st.Center), text12,
-		st.TextColor(kit.Secondary), st.Hover(st.TextColor(kit.Text), st.Background(kit.Hover)), st.Disabled(st.Opacity(0.4)), kit.FocusRing, kit.Colors(kit.Quick),
+		st.TextColor(kit.Secondary), st.Hover(st.TextColor(kit.Text), st.Background(kit.Hover)), st.Pressed(st.Scale(0.97)), st.Disabled(st.Opacity(0.4)), kit.FocusRing, kit.Interactive(kit.Quick),
 	).Children(func() {
 		if icon != "" {
 			kit.Icon(icon, 14)
@@ -63,7 +63,7 @@ func textButton(icon, label string, height float32, run func()) ui.Element {
 func boxButton(icon, label string, size float32, padding st.Edges, run func()) ui.Element {
 	return ui.ButtonBase().Label(label).FocusRing(false).OnClick(run).Style(
 		st.Direction(st.Horizontal), st.NoShrink(true), st.Padding(padding), st.Radius(8), st.Gap(6), st.Align(st.Center), st.Justify(st.Center), st.BorderWidth(1), st.BorderColor(kit.Border),
-		st.Background(kit.Raised), st.TextColor(kit.Text), st.FontSize(size), st.Hover(st.Background(kit.Hover)), st.Disabled(st.Opacity(0.5)), kit.FocusRing, kit.Colors(kit.Quick),
+		st.Background(kit.Raised), st.TextColor(kit.Text), st.FontSize(size), st.Hover(st.Background(kit.Hover)), st.Pressed(st.Scale(0.97)), st.Disabled(st.Opacity(0.5)), kit.FocusRing, kit.Interactive(kit.Quick),
 	).Children(func() {
 		if icon != "" {
 			kit.Icon(icon, size+1)
@@ -81,7 +81,7 @@ func plainButton(label string, run func()) ui.Element {
 func emptyState(icon, title, hint string, actions func()) ui.Element {
 	return ui.Column().Style(rest, st.MinHeight(180), st.Align(st.Center), st.Justify(st.Center), st.Gap(8), st.Padding(24), st.TextColor(kit.Secondary), text13).Children(func() {
 		kit.Icon(icon, 28)
-		ui.Text(title).Style(st.Margin(4, 0), st.TextColor(kit.Text), st.FontSize(11.375), st.TextAlign(st.Center))
+		ui.Text(title).Style(st.Margin(4, 0), st.TextColor(kit.Text), text14, st.FontWeight(st.Medium), st.TextAlign(st.Center))
 		if hint != "" {
 			ui.Text(hint).Style(text12, st.LineHeight(1.7), st.TextAlign(st.Center))
 		}
@@ -104,7 +104,7 @@ func errorBox[V ui.StringValue](message V, retry string, run func()) ui.Element 
 // progress 是读取中的一行说明。
 func progress[V ui.StringValue](message V) ui.Element {
 	return ui.Row().Role(ui.RoleStatus).Style(st.NoShrink(true), st.Align(st.Center), st.Gap(8), st.Padding(12, 0), st.TextColor(kit.Secondary), text12).Children(func() {
-		miniSpinner()
+		kit.Orb(kit.OrbConnecting, 15)
 		ui.Text(message).Style(st.MinWidth(0))
 	})
 }

@@ -14,14 +14,35 @@ import (
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 )
 
-// composerArea 是输入区。没有消息时居中收窄，开始对话后贴底铺满。
+// composerArea 是输入区。没有消息时居中收窄，开始对话后与对话正文的列宽和右侧留白精确对齐。
 func (s *Store) composerArea(hero func() bool) {
-	ui.Column().Style(st.Align(st.Center), st.NoShrink(true), st.Width(st.Fill), st.Padding(0, 12, 12, 12), st.When(hero, st.Padding(0, 32, 24, 32))).Children(func() {
+	ui.Column().Style(
+		st.Align(st.Center), st.NoShrink(true), st.Width(st.Fill),
+		st.PaddingTop(0),
+		st.PaddingLeft(func() float32 {
+			if hero() {
+				return 32
+			}
+			return 16
+		}),
+		st.PaddingRight(func() float32 {
+			if hero() {
+				return 32
+			}
+			return 16 + s.panels.RailInset()
+		}),
+		st.PaddingBottom(func() float32 {
+			if hero() {
+				return 24
+			}
+			return 12
+		}),
+	).Children(func() {
 		ui.Column().Style(st.Width(st.Fill), st.Gap(8), st.MaxWidth(func() float32 {
 			if hero() {
 				return 546 * kit.Scale()
 			}
-			return 1e5
+			return contentWidth
 		})).Children(func() {
 			s.chatNotices()
 			s.pendingApprovalsBanner()
@@ -79,7 +100,11 @@ func (s *Store) statusBanner() {
 }
 
 func (s *Store) banner(color st.Color, svg string, title, text string, actions ...bannerButton) {
-	ui.Row().Role(ui.RoleStatus).Label(title).Style(st.Align(st.Center), st.Gap(10), st.Wrap(true), st.Padding(8, 12), st.Radius(10), st.Background(kit.Soft), st.Width(st.Fill)).Children(func() {
+	ui.Row().Role(ui.RoleStatus).Label(title).Style(
+		st.Align(st.Center), st.Gap(10), st.Wrap(true), st.Padding(9, 12), st.Radius(11),
+		st.BorderWidth(1), st.BorderColor(kit.BorderSubtle), st.Background(kit.Soft), st.Width(st.Fill),
+		kit.FadeRise(kit.Base, 4),
+	).Children(func() {
 		kit.Icon(svg, 16).Style(st.TextColor(color))
 		ui.Column().Style(st.Grow(1), st.MinWidth(0), st.Gap(1)).Children(func() {
 			ui.Text(title).Style(st.FontWeight(st.Medium))
@@ -160,7 +185,7 @@ func dropHint() {
 }
 
 var noticeBar = st.Of(
-	st.Width(st.Fill), st.Align(st.Center), st.Gap(8), st.MarginBottom(8), st.Padding(7, 12), st.BorderWidth(1), st.BorderColor(kit.Border), st.Radius(12), st.Background(kit.Soft), st.TextColor(kit.Secondary), kit.Font(12),
+	st.Width(st.Fill), st.Align(st.Center), st.Gap(8), st.MarginBottom(8), st.Padding(7, 12), st.BorderWidth(1), st.BorderColor(kit.Border), st.Radius(12), st.Background(kit.Soft), st.TextColor(kit.Secondary), kit.Font(12), kit.FadeRise(kit.Base, 4),
 )
 
 func (v *composerView) editBanner() {
@@ -230,7 +255,11 @@ func (v *composerView) unsureBar() {
 func (v *composerView) form() {
 	chatting := func() bool { return !v.s.hero() }
 	ui.Column().Style(
-		st.Width(st.Fill), st.MinHeight(104), st.When(chatting, st.MinHeight(128)), st.BorderWidth(1), st.BorderColor(kit.Border), st.Radius(14), st.Background(kit.Raised), st.TextColor(kit.Text),
+		st.Width(st.Fill), st.MinHeight(104), st.When(chatting, st.MinHeight(128)),
+		st.BorderWidth(1), st.BorderColor(kit.Border), st.Radius(16), st.Background(kit.Raised), st.TextColor(kit.Text),
+		st.Shadow(st.BoxShadow{Y: 2, Blur: 12, Color: kit.ShadowSoft}),
+		st.FocusWithin(st.BorderColor(kit.BorderStrong), st.Shadow(st.BoxShadow{Y: 4, Blur: 18, Color: kit.Shadow})),
+		kit.Interactive(kit.Quick),
 	).Children(func() {
 		ui.Show(func() bool { return v.attachments() > 0 }, v.attachmentList)
 		ui.DynamicOn(v.field, v.editor)
@@ -260,7 +289,9 @@ func (v *composerView) editor(f *field) {
 		})
 		input.Label("任务输入").AccessDisabled(c.locked).FocusRing(false)
 		input.Style(
-			st.Width(st.Fill), st.Padding(0), st.MinHeight(64), st.MaxHeight(176), kit.Font(13), st.TextColor(kit.Text), st.PlaceholderColor(kit.Tertiary), st.When(c.locked, st.Opacity(0.68)),
+			st.Width(st.Fill), st.Padding(0), st.MinHeight(64), st.MaxHeight(176),
+			kit.Font(composerFontSize), st.FixedLineHeight(kit.Scaled(composerLineHeight)),
+			st.TextColor(kit.Text), st.PlaceholderColor(kit.Tertiary), st.When(c.locked, st.Opacity(0.68)),
 		)
 		newDecorations(v, f, input).attach()
 		v.complete.attach(box, input)
@@ -400,10 +431,10 @@ type action struct {
 
 var actionStyle = st.Of(
 	st.Direction(st.Horizontal), st.Align(st.Center), st.Justify(st.Center), st.Radius(8), st.TextColor(kit.Secondary), st.MinWidth(0),
-	st.Hover(st.Background(kit.Hover), st.TextColor(kit.Text)), st.Disabled(st.Opacity(0.52)), kit.FocusRing, kit.Colors(160*time.Millisecond),
+	st.Hover(st.Background(kit.Hover), st.TextColor(kit.Text)), st.Pressed(st.Scale(0.96)), st.Disabled(st.Opacity(0.52)), kit.FocusRing, kit.Interactive(160*time.Millisecond),
 )
 
-var pill = st.Of(st.Height(32), st.Gap(5), st.Padding(0, 8), st.MaxWidth(260), kit.Font(13))
+var pill = st.Of(st.Height(30), st.Gap(5), st.Padding(0, 8), st.MaxWidth(260), kit.Font(kit.SizeSmall))
 
 func (a action) button(content func()) ui.Element {
 	button := ui.ButtonBase().Label(a.label).FocusRing(false).OnClick(a.run).Style(actionStyle).Children(content)
@@ -417,7 +448,7 @@ func (a action) button(content func()) ui.Element {
 }
 
 func (v *composerView) toolbar() {
-	ui.Row().Style(st.Width(st.Fill), st.MinHeight(44), st.NoShrink(true), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(8), st.Padding(0, 8, 8, 8)).Children(func() {
+	ui.Row().Style(st.Width(st.Fill), st.MinHeight(42), st.NoShrink(true), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(6), st.Padding(0, 8, 8, 8)).Children(func() {
 		ui.Row().Style(kit.Grow, st.Align(st.Center), st.Gap(8), st.Overflow(st.Clip)).Children(func() {
 			v.addButton()
 			ui.Show(func() bool { model, _, ok := v.s.currentModel(); return !ok || model.UsesTools() }, v.toolsButton)
@@ -489,7 +520,7 @@ func (v *composerView) stopButton() {
 	})
 }
 
-var sendStyle = st.Of(st.Size(30), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center), st.Radius(15), kit.FocusRing, kit.Colors(kit.Quick))
+var sendStyle = st.Of(st.Size(30), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center), st.Radius(15), st.Pressed(st.Scale(0.93)), kit.FocusRing, kit.Interactive(kit.Quick), kit.PopIn(kit.Quick))
 
 func (v *composerView) sendButton() {
 	blocked := func() bool { return v.blocked() != "" }

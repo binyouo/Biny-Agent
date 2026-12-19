@@ -71,7 +71,7 @@ func (p *providers) createDialog() {
 							options = append(options, option{item.ID, item.Label})
 						}
 						return options
-					}, format.Get, format.Set, busy.Get).Style(st.Width(st.Fill), kit.Font(11.375))
+					}, format.Get, format.Set, busy.Get).Style(st.Width(st.Fill), kit.Font(kit.SizeSmall))
 					ui.Text(func() string { return apiFormat(format.Get()).Description }).Style(hint)
 				})
 			})
@@ -237,7 +237,7 @@ func (p *providers) optionsDialog(alias string) {
 			group := func(title func() string, about string, content func()) {
 				ui.Column().Role(ui.RoleGroup).Label(title).Style(st.Width(st.Fill), st.NoShrink(true), st.Gap(8)).Children(func() {
 					ui.Column().Style(st.Width(st.Fill), st.Gap(2)).Children(func() {
-						ui.Text(title).Role(ui.RoleHeading).Style(kit.Font(11.375), st.FontWeight(st.Medium))
+						ui.Text(title).Role(ui.RoleHeading).Style(kit.Font(kit.SizeSmall), st.FontWeight(st.Medium))
 						ui.Text(about).Style(tiny)
 					})
 					content()
@@ -254,7 +254,7 @@ func (p *providers) optionsDialog(alias string) {
 							ui.Row().Style(kit.Grow, st.Align(st.Center), st.Gap(10)).Children(func() {
 								kit.Icon(icon, 14).Style(st.TextColor(kit.Tertiary))
 								ui.Column().Style(kit.Grow, st.Gap(2)).Children(func() {
-									ui.Text(label).Style(kit.Font(11.375), st.FontWeight(st.Medium))
+									ui.Text(label).Style(kit.Font(kit.SizeSmall), st.FontWeight(st.Medium))
 									ui.Text(about).Style(tiny, st.SingleLine(true))
 								})
 							})
@@ -284,7 +284,7 @@ func (p *providers) optionsDialog(alias string) {
 						placeholder = "自动：" + parts.Grouped(current)
 					}
 					ui.Column().Style(st.MinWidth(0), st.Gap(5)).Children(func() {
-						ui.Text(label).Style(kit.Font(9.625), st.TextColor(kit.Secondary))
+						ui.Text(label).Style(kit.Font(kit.SizeCaption), st.TextColor(kit.Secondary))
 						entry(label, placeholder, value)
 					})
 				}

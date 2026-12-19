@@ -61,7 +61,7 @@ func (l *PickList) key(e ui.KeyEvent) bool {
 // Search 是面板顶部的搜索框，submit 在按下回车时执行。
 func (l *PickList) Search(query *ui.Signal[string], label string, submit func()) ui.Element {
 	var input *ui.TextInputElement
-	ui.Row().Style(st.Height(32), st.NoShrink(true), st.Align(st.Center), st.Gap(7), st.Margin(0, 0, 6, 0), st.Padding(0, 10), st.Radius(8), st.TextColor(Tertiary), st.Background(fade(Text, 0.05, 0.05)), st.FocusWithin(st.TextColor(Secondary))).Children(func() {
+	ui.Row().Style(st.Height(32), st.NoShrink(true), st.Align(st.Center), st.Gap(7), st.Margin(0, 0, 6, 0), st.Padding(0, 10), st.Radius(8), st.TextColor(Tertiary), st.Background(Fade(Text, 0.05)), st.FocusWithin(st.TextColor(Secondary))).Children(func() {
 		Icon("search", 14)
 		input = l.Input(query, label, label, submit)
 	})

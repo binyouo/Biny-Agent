@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"time"
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 	st "github.com/egoist/mygo/style"
@@ -22,7 +23,7 @@ func executionStatus(status string, compact bool) {
 	ui.Row().Role(ui.RoleStatus).Label(label).Tooltip(label).Style(st.Align(st.Center), st.Gap(4), st.TextColor(tone), st.NoShrink(true),
 		st.When(!compact, st.Padding(2, 8), st.Background(bg), st.Radius(12))).Children(func() {
 		if status == "running" {
-			ui.Spinner().Style(st.Size(12))
+			kit.Ring(12, 1.5, kit.Accent, kit.Border, 750*time.Millisecond)
 		} else {
 			kit.Icon(icon, 12)
 		}
@@ -51,8 +52,8 @@ func (v *timelineView) scriptDetails(id string, result scriptResult) {
 				ui.Text(result.Saved).Tooltip("工具结果估算，不代表账单节省").Style(kit.Font(12), st.TextColor(kit.Tertiary))
 			}
 		})
-		ui.Show(func() bool { return count > 0 && open() }, func() {
-			ui.Column().Role(ui.RoleGroup).Label("内部工具调用").Style(st.BorderWidth(1), st.BorderColor(kit.Border), st.Radius(8), st.Overflow(st.Clip)).Children(func() {
+		kit.Reveal(func() bool { return count > 0 && open() }, func() {
+			ui.Column().Role(ui.RoleGroup).Label("内部工具调用").Style(st.BorderWidth(1), st.BorderColor(kit.BorderSubtle), st.Radius(8), st.Overflow(st.Clip), st.Background(kit.Raised)).Children(func() {
 				if len(result.Calls) == 0 {
 					hintText("当前记录未保存内部调用详情")
 				}
@@ -62,16 +63,16 @@ func (v *timelineView) scriptDetails(id string, result scriptResult) {
 			})
 		})
 		if result.Stdout != nil {
-			v.scriptCode(result.Stdout.Text, "工具结果", "复制输出", false)
+			v.scriptCode(result.Stdout.Text, result.Stdout.Language, "工具结果", "复制输出", false)
 		}
 		if result.Value != nil {
 			if result.Stdout != nil {
 				ui.Text("返回值").Style(kit.Font(11), st.FontWeight(st.Semibold), st.LineHeight(1.5), st.TextColor(kit.Secondary))
 			}
-			v.scriptCode(result.Value.Text, "工具结果", "复制返回值", false)
+			v.scriptCode(result.Value.Text, result.Value.Language, "工具结果", "复制返回值", false)
 		}
 		if result.Error != "" {
-			v.scriptCode(result.Error, "脚本错误", "复制错误", false)
+			v.scriptCode(result.Error, "", "脚本错误", "复制错误", false)
 		}
 		if result.Empty != "" {
 			hintText(result.Empty)
@@ -91,11 +92,11 @@ func (v *timelineView) scriptChild(parent string, call scriptCall, index int) {
 		}
 		return false
 	}).Children(func() {
-		button = ui.ButtonBase().Label("内部调用 "+call.Tool).Expanded(open).Style(st.Width(st.Fill), st.Align(st.Center), st.Direction(st.Horizontal), st.Gap(8), st.Padding(6, 12), st.Hover(st.Background(kit.Hover)), kit.Font(11), st.Font(kit.MonoFont), st.LineHeight(1.5)).OnClick(func() { v.toggle(key) }).Children(func() {
+		button = ui.ButtonBase().Label("内部调用 "+call.Tool).Expanded(open).FocusRing(false).Style(st.Width(st.Fill), st.Align(st.Center), st.Direction(st.Horizontal), st.Gap(8), st.Padding(6, 12), st.Hover(st.Background(kit.Hover)), kit.Font(11), st.Font(kit.MonoFont), st.LineHeight(1.5), kit.FocusRing, kit.Colors(kit.Quick)).OnClick(func() { v.toggle(key) }).Children(func() {
 			executionStatus(call.Status, true)
 			ui.Text(call.Tool).Tooltip(call.Tool).Style(st.MinWidth(0), st.MaxWidth(st.Percent(45)), st.SingleLine(true))
 			if call.Duration != "" {
-				ui.Text(call.Duration).Style(st.TextColor(kit.Tertiary), st.NoShrink(true))
+				ui.Text(call.Duration).Style(st.TextColor(kit.Tertiary), kit.Tabular, st.NoShrink(true))
 			}
 			ui.Text(func() string {
 				if open() {
@@ -105,13 +106,13 @@ func (v *timelineView) scriptChild(parent string, call scriptCall, index int) {
 			}).Style(kit.Grow, st.SingleLine(true), st.TextColor(kit.Red))
 			chevron(open)
 		})
-		ui.Show(open, func() {
+		kit.Reveal(open, func() {
 			ui.Column().Style(st.Gap(6), st.Padding(0, 12, 8, 12)).Children(func() {
 				if call.Args != nil {
-					v.scriptCode(call.Args.Text, "调用参数", "复制调用参数", true)
+					v.scriptCode(call.Args.Text, call.Args.Language, "调用参数", "复制调用参数", true)
 				}
 				if call.Result != nil {
-					v.scriptCode(call.Result.Text, "调用结果", "复制调用结果", true)
+					v.scriptCode(call.Result.Text, call.Result.Language, "调用结果", "复制调用结果", true)
 				}
 				if call.Error != "" {
 					ui.Text(call.Error).Selectable().Role(ui.RoleAlert).Style(st.TextColor(kit.Red), kit.Font(12))
@@ -121,22 +122,16 @@ func (v *timelineView) scriptChild(parent string, call scriptCall, index int) {
 	})
 }
 
-func (v *timelineView) scriptCode(value, label, copyLabel string, child bool) {
-	pad, limit := float32(12), float32(340)
+func (v *timelineView) scriptCode(value, language, label, copyLabel string, child bool) {
+	limit := float32(340)
 	if child {
-		pad, limit = 8, 192
+		limit = 192
 		title := "ARGS"
 		if label == "调用结果" {
 			title = "RESULT"
 		}
 		ui.Text(title).Style(kit.Font(10), st.FontWeight(st.Medium), st.LineHeight(1.5), st.TextColor(kit.Tertiary))
 	}
-	ui.Column().Group().Style(st.MinWidth(0)).Children(func() {
-		block := v.s.codeBlock(value, false, "", limit)
-		block.Role(ui.RoleGroup).Label(label).Style(st.When(label == "脚本错误", st.BorderColor(kit.Red)))
-		if len(value) <= 8192 {
-			block.Style(st.Padding(pad, 36, pad, pad+2), st.Background(kit.Soft))
-		}
-		kit.FilledIconButton("copy", 22, 14, copyLabel, func() { ui.Current().WriteClipboard(value) }).Style(st.Position(st.Absolute), st.Top(6), st.Right(6), st.Opacity(0), st.GroupHover(st.Opacity(1)), st.GroupFocusWithin(st.Opacity(1)))
-	})
+	failed := label == "脚本错误"
+	v.s.toolCodeBlock(toolCodeOpts{Text: value, Language: language, GroupLabel: label, CopyLabel: copyLabel, MaxHeight: limit, IsError: failed, Wrap: failed})
 }

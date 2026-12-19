@@ -20,8 +20,8 @@ import (
 func (s *Store) View() {
 	c := ui.Current()
 	ui.Effect(func() {
-		size := kit.FontSize.Get()
-		light, dark := kit.Theme(false, size), kit.Theme(true, size)
+		size, family := kit.FontSize.Get(), kit.FontFamily.Get()
+		light, dark := kit.Theme(false, size, family), kit.Theme(true, size, family)
 		c.SetThemes(light, dark)
 		switch s.theme.Get() {
 		case "light":
@@ -31,6 +31,28 @@ func (s *Store) View() {
 		default:
 			c.SetTheme(nil)
 		}
+		// 统一悬停提示外观与进退场动效，对齐桌面端提示样式。
+		// SetTooltipStyle 要求所有属性均为常量，因此字号与字体在这里按当前偏好算成常量值。
+		tip := []st.Attr{
+			st.MaxWidth(260), st.Padding(5, 9), st.Radius(8),
+			st.BorderWidth(1), st.BorderColor(kit.BorderStrong),
+			st.Background(kit.Raised), st.TextColor(kit.Text),
+			st.FontSize(kit.SizeSmall * size / kit.DefaultFontSize), st.LineHeight(1.45),
+			st.Shadow(st.BoxShadow{Y: 8, Blur: 24, Color: kit.ShadowHeavy}),
+			ui.Animate(&ui.Transition{
+				Animation:    ui.Animation{Duration: kit.Quick, Ease: kit.EaseEmphasized},
+				Opacity:      true,
+				Pose:         true,
+				ExitDuration: 90 * time.Millisecond,
+				Flip:         true,
+			}),
+			st.Enter(st.Opacity(0), st.Y(4), st.Scale(0.97)),
+			st.Exit(st.Opacity(0), st.Y(2), st.Scale(0.98)),
+		}
+		if stack := kit.UIStack(family); stack != "" {
+			tip = append(tip, st.Font(stack))
+		}
+		c.SetTooltipStyle(st.Of(tip...))
 	})
 	s.mountPersonal()
 	s.shortcuts()

@@ -299,16 +299,21 @@ func (v *composerView) usage() {
 		}
 		return "上下文已使用 " + percent(u.Percent)
 	}
-	row := ui.Row().Role(ui.RoleStatus).Label(label).Focusable().FocusRing(false).Style(
+	hovered, focused := ui.NewSignal(false), ui.NewSignal(false)
+	row := ui.Row().Role(ui.RoleStatus).Label(label).Focusable().FocusRing(false).
+		OnHover(hovered.Set).OnFocus(focused.Set).Style(
 		st.Height(30), st.Align(st.Center), st.Gap(4), st.Padding(0, 6), st.Radius(8), st.TextColor(kit.Tertiary), kit.Font(11), kit.Tabular, st.Hover(st.TextColor(kit.Secondary)), st.FocusVisible(st.TextColor(kit.Secondary)), kit.FocusRing,
 	).Children(func() {
 		ui.Show(func() bool { return !usage().CapacityUnknown }, func() {
 			ring := ui.Box().Style(st.Size(17), st.NoShrink(true))
-			hovered := func() st.Color {
+			ringColor := func() st.Color {
+				if hovered.Peek() || focused.Peek() {
+					return kit.Secondary
+				}
 				return kit.Tertiary
 			}
-			ring.Draw(func(p *ui.Painter, r ui.Rect) { drawRing(p, r, usage().FillPercent, hovered()) })
-			ui.Effect(func() { usage(); ring.Repaint() })
+			ring.Draw(func(p *ui.Painter, r ui.Rect) { drawRing(p, r, usage().FillPercent, ringColor()) })
+			ui.Effect(func() { usage(); hovered.Get(); focused.Get(); ring.Repaint() })
 		})
 		ui.Text(func() string {
 			u := usage()
@@ -319,9 +324,30 @@ func (v *composerView) usage() {
 		}).Style(st.NoWrap(true))
 	})
 	ui.TooltipBase(row, label, func(tip ui.Element) {
-		tip.Style(st.MaxWidth(380), st.Padding(14), st.BorderWidth(1), st.BorderColor(kit.BorderStrong), st.Radius(12), st.TextColor(kit.Secondary), st.Background(kit.Raised), st.Shadow(st.BoxShadow{Y: 8, Blur: 24, Color: kit.Shadow}))
+		tip.Style(
+			st.MaxWidth(380), st.Padding(14), st.BorderWidth(1), st.BorderColor(kit.BorderStrong), st.Radius(12),
+			st.TextColor(kit.Secondary), st.Background(kit.Raised), st.Shadow(st.BoxShadow{Y: 8, Blur: 24, Color: kit.ShadowHeavy}),
+			ui.Animate(&ui.Transition{
+				Animation:    ui.Animation{Duration: kit.Quick, Ease: kit.EaseEmphasized},
+				Opacity:      true,
+				Pose:         true,
+				ExitDuration: 90 * time.Millisecond,
+				Flip:         true,
+			}),
+			st.Enter(st.Opacity(0), st.Y(4), st.Scale(0.97)),
+			st.Exit(st.Opacity(0), st.Y(2), st.Scale(0.98)),
+		)
 		ui.Dynamic(func() { usageDetail(usage(), approx(usage())) })
 	})
+}
+
+var usageCategoryColors = map[string]st.Color{
+	"messages":     kit.Mix(kit.Accent, kit.Raised, 1),
+	"mcpTools":     kit.Mix(kit.Accent, kit.Raised, 0.82),
+	"systemTools":  kit.Mix(kit.Accent, kit.Raised, 0.67),
+	"skills":       kit.Mix(kit.Accent, kit.Raised, 0.54),
+	"systemPrompt": kit.Mix(kit.Accent, kit.Raised, 0.43),
+	"other":        kit.Mix(kit.Accent, kit.Raised, 0.33),
 }
 
 func drawRing(p *ui.Painter, r ui.Rect, fill float32, color st.Color) {
@@ -337,8 +363,10 @@ func drawRing(p *ui.Painter, r ui.Rect, fill float32, color st.Color) {
 func usageDetail(u Usage, used string) {
 	strong := st.Of(st.TextColor(kit.Text), st.FontWeight(st.Medium), st.NoWrap(true))
 	bar := func(id string) st.Color {
-		share := map[string]float32{"messages": 1, "mcpTools": 0.82, "systemTools": 0.67, "skills": 0.54, "systemPrompt": 0.43, "other": 0.33}[id]
-		return kit.Mix(kit.Accent, kit.Raised, share)
+		if color, ok := usageCategoryColors[id]; ok {
+			return color
+		}
+		return kit.Raised
 	}
 	row := func(content func(), value string) ui.Element {
 		return ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(12)).Children(func() {
@@ -347,7 +375,7 @@ func usageDetail(u Usage, used string) {
 		})
 	}
 	ui.Column().Style(st.Width(320), st.Gap(12), kit.Font(11), st.LineHeight(1.45), kit.Tabular).Children(func() {
-		ui.Row().Style(st.Align(st.Baseline), st.Justify(st.SpaceBetween), st.Gap(12)).Children(func() {
+		ui.Row().Style(st.Width(st.Fill), st.Align(st.Baseline), st.Justify(st.SpaceBetween), st.Gap(12)).Children(func() {
 			title, value := "上下文容量", used+" / "+u.CompactMax+" ("+percent(u.Percent)+")"
 			if u.CapacityUnknown {
 				title, value = "上下文容量未知", used+" tokens"

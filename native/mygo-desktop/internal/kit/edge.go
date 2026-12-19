@@ -40,6 +40,6 @@ func (f EdgeFade) PaintMaterial(p *ui.Painter, box ui.Rect, _ [4]float32) {
 	if f.Bottom {
 		flip = 1
 	}
-	values := edgeShader.NewValues().Color(edgeTint, fade(Surface, 0.8, 0.8)).Float(edgeSolid, f.Solid).Float(edgeSpan, box.H).Float(edgeFlip, flip)
+	values := edgeShader.NewValues().Color(edgeTint, Fade(Surface, 0.8)).Float(edgeSolid, f.Solid).Float(edgeSpan, box.H).Float(edgeFlip, flip)
 	edgeShader.Draw(p, box, shader.Options{Values: values, BackdropBlur: 4})
 }

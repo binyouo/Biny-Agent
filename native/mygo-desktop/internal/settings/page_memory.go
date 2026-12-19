@@ -3,7 +3,6 @@ package settings
 import (
 	"encoding/json"
 	"fmt"
-	"math"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -129,32 +128,73 @@ func (c *Center) memoryPage() {
 
 	flag := func(key string) func() bool { return func() bool { return yes(d.get("memory", key)) } }
 	change := func(key string) func(bool) { return func(on bool) { d.set(on, "memory", key) } }
+	enabled := flag("enabled")
 	rows(func() {
-		switchRow("启用记忆", "保存重要信息，供后续对话使用。", flag("enabled"), change("enabled"), d.locked)
+		switchRow("启用记忆", func() string {
+			if !enabled() {
+				return "已暂停使用记忆，已有内容不会被删除。"
+			}
+			if d.get("memory", "useMemories") == false {
+				return "已关闭对话中的自动引用。"
+			}
+			return "对话时自动参考相关记忆。"
+		}, enabled, change("enabled"), d.locked)
+		ui.Show(enabled, func() {
+			ui.Show(func() bool { return d.get("memory", "useMemories") == false }, func() {
+				line(func() {
+					textButton("恢复自动引用", func() { d.set(true, "memory", "useMemories") }).Disabled(d.locked)
+				})
+			})
+			switchRow("自动总结对话", "把对话中的重要信息保存为记忆。", flag("generateMemories"), change("generateMemories"), d.locked)
+		})
 	})
-	ui.Show(flag("enabled"), func() {
-		ui.Column().Style(st.Width(st.Fill), st.Gap(px(24))).Children(func() {
-			ui.Column().Style(card, pad(20, 20), st.Gap(12)).Children(func() {
-				plainSwitch("自动检索记忆", "对话开始时召回相关记忆。", flag("useMemories"), change("useMemories"), d.locked)
-				ui.Show(flag("useMemories"), func() {
-					ui.Column().Style(st.Width(st.Fill), st.PaddingLeft(18), st.Gap(px(24))).Children(func() {
-						ui.Box().Style(st.Position(st.Absolute), st.Left(2), st.Top(0), st.Bottom(0), st.Width(2), st.Background(kit.BorderSubtle)).IgnoreInput(true)
-						plainSwitch("查询重写", "用工具模型提炼搜索词。", flag("queryRewrite"), change("queryRewrite"), d.locked)
-						m.scale("最大检索记忆数", "", "maxRecalled", 1, 20, 1, "", "")
-						m.scale("相似度阈值", "", "similarityThreshold", 0, 100, 100, "宽松 (0%)", "严格 (100%)")
+	m.savedEntries()
+	m.sleep()
+	ui.Show(enabled, func() {
+		m.toolModel()
+		m.embeddingModel()
+		m.counts()
+	})
+}
+
+func (m *memories) savedEntries() {
+	manage := ui.NewSignal(false)
+	ui.Show(manage.Get, func() {
+		textButton("返回记忆概览", func() {
+			manage.Set(false)
+			if m.wanted != 0 || m.entries.get().Offset != 0 {
+				m.wanted = 0
+				m.entries.load()
+			}
+		})
+		m.search()
+		m.entryList()
+		m.add()
+	}, func() {
+		sectionWith("已保存的记忆", func() {
+			textButton("管理全部", func() { manage.Set(true) })
+		}, func() {
+			rows(func() {
+				retryLine(m.entries.err.Get, m.entries.load)
+				ui.Show(func() bool { return !m.entries.ready.Get() && m.entries.loading.Get() }, func() {
+					line(func() { ui.Text("加载中…").Role(ui.RoleStatus).Style(faint) })
+				})
+				ui.Show(func() bool { return m.entries.ready.Get() && m.entries.get().Total == 0 }, func() {
+					line(func() { ui.Text("暂无记忆，可在「管理全部」中添加。").Style(faint) })
+				})
+				ui.For(func() []memoryEntry {
+					entries := m.entries.get().Entries
+					return entries[:min(2, len(entries))]
+				}, func(e memoryEntry) string { return e.ID }, func(e memoryEntry) {
+					line(func() {
+						ui.Text(e.Content).Selectable().Style(kit.Grow, st.SingleLine(true))
+						kit.FilledIconButton("edit", 28, 14, "编辑记忆", func() {
+							m.editor.Set(editingOf(e))
+							manage.Set(true)
+						}).Disabled(m.busy)
 					})
 				})
 			})
-			rows(func() {
-				switchRow("自动总结对话", "将对话中的重要信息保存为记忆。", flag("generateMemories"), change("generateMemories"), d.locked)
-			})
-			m.search()
-			m.entryList()
-			m.add()
-			m.toolModel()
-			m.embeddingModel()
-			m.counts()
-			m.sleep()
 		})
 	})
 }
@@ -219,31 +259,6 @@ func (m *memories) act(name string, done func(doc) string, method string, args .
 			m.notify("记忆", message, strings.HasPrefix(message, "记忆整理失败"))
 		}
 	}, method, append([]any{m.draft.project}, args...)...)
-}
-
-// scale 是记忆设置里的滑杆，保存的值是显示值除以 unit。
-func (m *memories) scale(label, about, key string, low, high, unit float64, lowLabel, highLabel string) {
-	d := m.draft
-	value := func() float64 { return math.Round(num(d.get("memory", key)) * unit) }
-	ui.Column().Style(st.Width(st.Fill), st.Gap(7)).Children(func() {
-		ui.Text(func() string {
-			text := label + " : " + formatNumber(value())
-			if unit == 100 {
-				text += "%"
-			}
-			return text
-		}).Style(kit.Font(14), st.LineHeight(1.4), st.FontWeight(st.Medium))
-		slider(label, value, func(next float64) { d.set(next/unit, "memory", key) }, low, high, 1, d.locked)
-		if lowLabel != "" {
-			ui.Row().Style(st.Width(st.Fill), st.Justify(st.SpaceBetween)).Children(func() {
-				ui.Text(lowLabel).Style(faint)
-				ui.Text(highLabel).Style(faint)
-			})
-		}
-		if about != "" {
-			ui.Text(about).Style(faint, st.LineHeight(1.45))
-		}
-	})
 }
 
 // field 是名称、说明在左，输入框在右的一行。

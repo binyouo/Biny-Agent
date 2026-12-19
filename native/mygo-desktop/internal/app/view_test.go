@@ -37,7 +37,7 @@ func demoSessions() []desk.Session {
 }
 
 func TestConversationRendersAndLinksStaySafe(t *testing.T) {
-	r := newRig(t, 1180, 760)
+	r := newRig(t, 1180, 920)
 	r.ready(demoSessions()...)
 	r.shot("empty-light")
 	r.open("s1", 1, demoRows()...)
@@ -119,7 +119,7 @@ func TestActivityWidthScalesWithFont(t *testing.T) {
 		if !ok {
 			t.Fatal("activity header missing")
 		}
-		want := min(float32(840), max(float32(300), 36*size))
+		want := min(float32(840), max(float32(420), 56*size))
 		if diff := info.Bounds.W - want; diff < -1 || diff > 1 {
 			t.Fatalf("font %.0f: activity width %.1f, want %.1f bounds=%+v", size, info.Bounds.W, want, info.Bounds)
 		}
@@ -127,7 +127,7 @@ func TestActivityWidthScalesWithFont(t *testing.T) {
 }
 
 func TestChatColumnWidth(t *testing.T) {
-	for _, tc := range []struct{ window, want float32 }{{1800, 1200}, {1180, 840}} {
+	for _, tc := range []struct{ window, want float32 }{{1800, contentWidth}, {1000, 660}} {
 		r := newRig(t, tc.window, 760)
 		r.ready(sessionOne)
 		r.open("s1", 1, RowData{Key: "label", Kind: "label", Text: "消息", Turn: "m"})
@@ -135,6 +135,21 @@ func TestChatColumnWidth(t *testing.T) {
 		info, ok := r.AccessByRole(ui.RoleGroup, "消息来源")
 		if !ok || info.Bounds.W != tc.want {
 			t.Fatalf("window %.0f: column %.1f, want %.1f", tc.window, info.Bounds.W, tc.want)
+		}
+		// 输入框外框（内边距 14 + 边框 1）应与对话列左右精确对齐。
+		input, ok := r.AccessNamed("任务输入")
+		if !ok {
+			t.Fatalf("window %.0f: missing composer input", tc.window)
+		}
+		compLeft := input.Bounds.X - 15
+		compRight := input.Bounds.X + input.Bounds.W + 15
+		chatLeft := info.Bounds.X
+		chatRight := info.Bounds.X + info.Bounds.W
+		if diff := compLeft - chatLeft; diff < -1 || diff > 1 {
+			t.Fatalf("window %.0f: composer left %.1f != chat left %.1f", tc.window, compLeft, chatLeft)
+		}
+		if diff := compRight - chatRight; diff < -1 || diff > 1 {
+			t.Fatalf("window %.0f: composer right %.1f != chat right %.1f", tc.window, compRight, chatRight)
 		}
 	}
 }

@@ -67,9 +67,13 @@ func (s *Store) taskCard(row *Row, parents []string) {
 		if key.id != "" && !key.deferred {
 			card.observe(key.id)
 		}
-		ui.Column().Role(ui.RoleGroup).Label("子代理执行记录").Style(st.Width(st.Fill), st.MinWidth(0), st.Margin(12, 0), st.BorderWidth(1), st.BorderColor(kit.Border), st.Radius(12), st.Overflow(st.Clip), st.Background(kit.Surface)).Children(func() {
+		ui.Column().Role(ui.RoleGroup).Label("子代理执行记录").Style(
+			st.Width(st.Fill), st.MinWidth(0), st.Margin(10, 0), st.BorderWidth(1), st.BorderColor(kit.Border), st.Radius(12),
+			st.Overflow(st.Clip), st.Background(kit.Raised), st.Shadow(st.BoxShadow{Y: 2, Blur: 10, Color: kit.ShadowSoft}),
+			kit.FadeRise(kit.Base, 4),
+		).Children(func() {
 			card.header()
-			ui.Show(card.open.Get, card.body)
+			kit.Reveal(card.open.Get, card.body)
 		})
 	})
 }
@@ -203,8 +207,8 @@ func (t *taskCard) header() {
 	ui.ButtonBase().Label(func() string { return title() + " · " + status() }).Expanded(t.open.Get).OnClick(func() {
 		t.row.taskCollapsed = t.open.Peek()
 		t.open.Set(!t.row.taskCollapsed)
-	}).Style(st.Width(st.Fill), st.Direction(st.Horizontal), st.Align(st.Center), st.Gap(8), st.MinHeight(46), st.Padding(10, 14), st.Background(kit.Soft), st.Hover(st.Background(kit.Hover)), st.When(t.open.Get, st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.BorderSubtle)), kit.FocusRing).Children(func() {
-		ui.Box().Style(st.Size(24), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center)).Children(func() { kit.Icon("person", 16).Style(st.TextColor(color)) })
+	}).Style(st.Width(st.Fill), st.Direction(st.Horizontal), st.Align(st.Center), st.Gap(8), st.MinHeight(44), st.Padding(9, 14), st.Background(kit.Fade(kit.Soft, 0.72)), st.Hover(st.Background(kit.Hover)), st.When(t.open.Get, st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.BorderSubtle)), kit.FocusRing, kit.Colors(kit.Quick)).Children(func() {
+		ui.Box().Style(st.Size(26), st.Radius(8), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center), st.Background(kit.Fade(color, 0.14))).Children(func() { kit.Icon("person", 15).Style(st.TextColor(color)) })
 		ui.Text(title).Tooltip(title).Style(kit.Font(13), st.FontWeight(st.Medium), st.SingleLine(true), st.MinWidth(0), st.MaxWidth(st.Percent(55)))
 		activityChevron(t.open.Get)
 		ui.Show(func() bool { return name() != "" && name() != title() }, func() {
@@ -321,7 +325,7 @@ func (t *taskCard) messages() {
 		label := func() string { return fmt.Sprintf("父子代理消息 · %d", len(t.view.Get().Messages)) }
 		ui.Column().Style(st.MarginTop(16), st.PaddingTop(12), st.BorderWidth(1, 0, 0, 0), st.BorderColor(kit.BorderSubtle)).Children(func() {
 			ui.ButtonBase().Label(label).Expanded(open.Get).Style(st.Direction(st.Horizontal), st.Align(st.Center), st.Justify(st.Start), st.Gap(5), kit.Font(12), st.LineHeight(1.4), st.TextColor(kit.Secondary)).OnClick(func() { open.Set(!open.Peek()) }).Children(func() { activityChevron(open.Get); ui.Text(label) })
-			ui.Show(open.Get, func() {
+			kit.Reveal(open.Get, func() {
 				ui.For(func() []TaskMessage { return t.view.Get().Messages }, func(m TaskMessage) TaskMessage { return m }, func(m TaskMessage) {
 					ui.Column().Style(st.Padding(8, 0, 8, 18), st.Gap(4)).Children(func() {
 						ui.Text(m.Label).Style(kit.Font(10), st.LineHeight(1.4), st.TextColor(kit.Secondary))

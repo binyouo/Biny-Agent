@@ -22,6 +22,7 @@ import (
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/bridge"
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/host"
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/mainqueue"
 )
 
@@ -54,6 +55,7 @@ func main() {
 		return
 	}
 	mygo.App.SetLanguages("zh-Hans")
+	kit.RegisterFonts()
 	d := &desktop{}
 	d.queue = mainqueue.New(d.dispatch)
 	logFile := openLog(layout.LogFile)

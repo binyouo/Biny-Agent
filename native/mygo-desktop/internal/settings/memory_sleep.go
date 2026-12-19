@@ -15,14 +15,15 @@ var sleepStages = map[string]string{"exact": "精确去重", "expired": "清理�
 
 func (m *memories) sleep() {
 	d := m.draft
-	on := func() bool { return yes(d.get("memory", "sleepEnabled")) }
+	enabled := func() bool { return yes(d.get("memory", "enabled")) }
+	on := func() bool { return enabled() && yes(d.get("memory", "sleepEnabled")) }
 	last := func() doc { return fields(m.status.Get(), "lastRun") }
 	ui.Column().Role(ui.RoleGroup).Label("记忆睡眠").Style(st.Width(st.Fill), st.Gap(px(8))).Children(func() {
 		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(16), st.Padding(0, 2)).Children(func() {
 			ui.Text("记忆睡眠").Role(ui.RoleHeading).Style(heading)
 			ui.Text(func() string {
 				status := m.status.Get()
-				if status == nil {
+				if status == nil || !on() {
 					return ""
 				}
 				text, at := "", str(d.get("memory", "sleepTime"))
@@ -37,40 +38,26 @@ func (m *memories) sleep() {
 			}).Style(faint)
 		})
 		form(func() {
-			ui.Column().Style(st.Width(st.Fill), pad(12, 0)).Children(func() {
-				plainSwitch("启用每日记忆整理", "定时合并重复项、归档过期记忆；错过时间会在下次启动时补跑，归档内容可恢复。", on, func(value bool) { d.set(value, "memory", "sleepEnabled") }, d.locked)
+			ui.Show(enabled, func() {
+				plainSwitch("启用每日记忆整理", "合并重复内容，把长期未使用的临时记忆移入归档。", on, func(value bool) { d.set(value, "memory", "sleepEnabled") }, d.locked)
 			})
 			ui.Show(on, func() {
-				ui.Column().Style(st.Width(st.Fill), st.Gap(px(24))).Children(func() {
-					m.sleepState(last)
-					fieldRow("触发时间", "每天按本地时间执行。", func() {
-						timeField("触发时间", func() string { return str(d.get("memory", "sleepTime")) }, func(value string) { d.set(value, "memory", "sleepTime") }, func() bool { return m.paused() || d.locked() })
-					})
-					subheading := st.Of(kit.Font(14), st.LineHeight(1.43), st.FontWeight(st.Medium))
-					ui.Column().Style(st.Width(st.Fill), st.Gap(16)).Children(func() {
-						ui.Text("保留策略").Role(ui.RoleHeading).Style(subheading)
-						m.count("临时记忆 TTL（天）", "超过该天数仍未被访问的临时记忆会被归档。", "temporaryTtl", 1, 3650)
-						m.count("归档保留（天）", "到期永久删除，无法恢复。", "archiveRetentionDays", 1, 3650)
-					})
-					ui.Column().Style(st.Width(st.Fill), st.Gap(12)).Children(func() {
-						ui.Text("相似度与 LLM 合并参数").Role(ui.RoleHeading).Style(subheading)
-						m.scale("相似度合并阈值", "高于此值直接合并，不调用模型。", "similarityMergeThreshold", 80, 100, 100, "", "")
-						merging := func() bool { return yes(d.get("memory", "useLlm")) }
-						ui.Column().Style(st.Width(st.Fill), pad(12, 0)).Children(func() {
-							plainSwitch("使用 LLM 合并模糊相似的条目", "", merging, func(value bool) { d.set(value, "memory", "useLlm") }, d.locked)
-						})
-						ui.Show(merging, func() {
-							ui.Column().Style(st.Width(st.Fill), st.Gap(12)).Children(func() {
-								m.scale("LLM 合并下界", "此值与上方阈值之间，由记忆工具模型判断是否合并。", "llmMergeLow", 70, 95, 100, "", "")
-								m.count("LLM 单次批量大小", "每批交给模型的记忆条数上限。", "llmBatchSize", 1, 100)
-							})
-						})
-					})
-					button("导出记忆快照", secondary, m.export).Disabled(m.busy).Busy(func() bool { return m.work.doing("export") }).Style(st.AlignSelf(st.Start))
-					m.archived()
-					m.history()
+				fieldRow("触发时间", "每天按本地时间执行。", func() {
+					timeField("触发时间", func() string { return str(d.get("memory", "sleepTime")) }, func(value string) { d.set(value, "memory", "sleepTime") }, func() bool { return m.paused() || d.locked() })
 				})
 			})
+			m.archived()
+			m.history()
+			ui.Show(on, func() {
+				m.sleepState(last)
+				ui.Column().Style(st.Width(st.Fill), st.Gap(16)).Children(func() {
+					ui.Text("保留策略").Role(ui.RoleHeading).Style(kit.Font(14), st.LineHeight(1.43), st.FontWeight(st.Medium))
+					m.count("临时记忆 TTL（天）", "超过该天数仍未被访问的临时记忆会被归档。", "temporaryTtl", 1, 3650)
+					m.count("归档保留（天）", "到期永久删除，无法恢复。", "archiveRetentionDays", 1, 3650)
+					plainSwitch("允许模型合并相似记忆", "由记忆工具模型判断是否合并。", func() bool { return yes(d.get("memory", "useLlm")) }, func(value bool) { d.set(value, "memory", "useLlm") }, d.locked)
+				})
+			})
+			button("导出记忆快照", secondary, m.export).Disabled(m.busy).Busy(func() bool { return m.work.doing("export") }).Style(st.AlignSelf(st.Start))
 		})
 	})
 }

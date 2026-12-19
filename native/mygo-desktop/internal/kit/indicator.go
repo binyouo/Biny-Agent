@@ -28,6 +28,3 @@ func WorkingIndicator(waiting bool) ui.Element {
 	return ui.Text(func() string { return spinnerFrames[frame.Get()] }).Label(label).
 		Style(Font(12), st.Font(MonoFont), st.LineHeight(1), st.NoShrink(true), st.TextColor(color))
 }
-
-// MonoFont 是代码和终端的等宽字体。
-const MonoFont = "Menlo"

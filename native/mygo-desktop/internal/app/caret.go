@@ -11,9 +11,11 @@ import (
 )
 
 const (
-	caretMove  = 120 * time.Millisecond
-	caretTrail = 180 * time.Millisecond
-	caretBlink = 1200 * time.Millisecond
+	caretMove          = 120 * time.Millisecond
+	caretTrail         = 180 * time.Millisecond
+	caretBlink         = 1200 * time.Millisecond
+	composerFontSize   = kit.SizeComposer
+	composerLineHeight = float32(24)
 )
 
 var (
@@ -81,6 +83,8 @@ func (d *decorations) attach() {
 		d.lines.Get()
 		d.s.tools.Get()
 		d.hover.Get()
+		kit.FontSize.Get()
+		kit.FontFamily.Get()
 		breathing()
 		d.input.Repaint()
 	})
@@ -97,7 +101,8 @@ func (d *decorations) layout() *ui.TextLayout {
 	if width <= 0 {
 		return nil
 	}
-	return ui.ShapeText(d.f.text.Peek(), st.Of(kit.Drawn(16), st.FixedLineHeight(22)), width)
+	scale := kit.FontSize.Peek() / kit.DefaultFontSize
+	return ui.ShapeText(d.f.text.Peek(), st.Of(kit.Drawn(composerFontSize), st.FixedLineHeight(composerLineHeight*scale)), width)
 }
 
 // pointer 单击引用时查看它的内容。
@@ -184,7 +189,7 @@ func (d *decorations) draw(p *ui.Painter, r ui.Rect, breathing bool) {
 			return
 		}
 		cx, cy, height := layout.Caret(start)
-		caret := 13 * 1.2 * scale
+		caret := composerFontSize * 1.2 * scale
 		d.caret(p, x+cx, y+cy+(height-caret)/2, caret)
 	})
 }

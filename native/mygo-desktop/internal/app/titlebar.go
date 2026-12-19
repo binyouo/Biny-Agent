@@ -112,7 +112,7 @@ func (s *Store) titleBar() {
 			}
 			ui.Column().Style(st.MinWidth(0), st.MaxWidth(560), st.Align(st.Center), st.Gap(1)).Children(func() {
 				ui.Show(func() bool { return layout.collapsed.Get() && s.title() != "" }, func() {
-					ui.Text(s.title).Style(st.SingleLine(true), st.MaxWidth(st.Fill), kit.Font(13), st.FontWeight(st.Medium), st.LineHeight(1.38)).TooltipTruncated()
+					ui.Text(s.title).Style(st.SingleLine(true), st.MaxWidth(st.Fill), kit.Font(kit.SizeBody), st.FontWeight(st.Medium), st.LineHeight(1.38)).TooltipTruncated()
 				})
 				s.contextBar()
 			})
@@ -122,8 +122,8 @@ func (s *Store) titleBar() {
 }
 
 var contextTrigger = st.Of(
-	st.Direction(st.Horizontal), st.Height(20), st.MaxWidth(200), st.Align(st.Center), st.Gap(4), st.Padding(0, 5), st.Radius(8), kit.Font(12), st.TextColor(kit.Secondary),
-	st.Hover(st.TextColor(kit.Text), st.Background(kit.Hover)), kit.Colors(kit.Quick), kit.FocusRing,
+	st.Direction(st.Horizontal), st.Height(24), st.MaxWidth(220), st.Align(st.Center), st.Gap(4), st.Padding(0, 6), st.Radius(7), kit.Font(kit.SizeSmall), st.TextColor(kit.Secondary),
+	st.Hover(st.TextColor(kit.Text), st.Background(kit.Hover)), st.Pressed(st.Scale(0.97)), kit.Interactive(kit.Quick), kit.FocusRing,
 )
 
 func (s *Store) contextBar() {
@@ -313,9 +313,9 @@ func (s *Store) branchPicker(project desk.Project, dismiss func()) {
 // connectionStatus 只在后台没有就绪时出现。
 func (s *Store) connectionStatus() {
 	ui.Show(func() bool { return s.phase.Get() == bridge.Restarting }, func() {
-		ui.Row().Role(ui.RoleStatus).Style(st.Position(st.Absolute), st.Top(10), st.Right(60), st.Height(titlebarHeight-10), st.Align(st.Center), st.Gap(6), st.TextColor(kit.Tertiary)).Children(func() {
-			ui.Spinner().Style(st.Size(12))
-			ui.Text("连接中断，正在重新连接…").Style(kit.Font(12), st.NoWrap(true))
+		ui.Row().Role(ui.RoleStatus).Style(st.Position(st.Absolute), st.Top(10), st.Right(60), st.Height(titlebarHeight-10), st.Align(st.Center), st.Gap(6), st.TextColor(kit.Tertiary), kit.FadeRise(kit.Base, -4)).Children(func() {
+			kit.Orb(kit.OrbConnecting, 14)
+			kit.Shimmer(func() string { return "连接中断，正在重新连接…" }, kit.Font(12), st.NoWrap(true))
 		})
 	})
 }

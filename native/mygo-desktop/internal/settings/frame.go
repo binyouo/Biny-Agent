@@ -19,7 +19,7 @@ var (
 	easeOut      = ui.CubicBezier(0.16, 1, 0.3, 1)
 	none         = st.RGBA(0, 0, 0, 0)
 	focusOutline = st.FocusVisible(st.Shadow(st.BoxShadow{Spread: 1, Color: kit.Accent}))
-	body         = st.Of(kit.Font(13), st.LineHeight(1.4), st.TextColor(kit.Text))
+	body         = st.Of(kit.Font(kit.SizeSettings), st.LineHeight(1.45), st.TextColor(kit.Text))
 )
 
 // View 绘制设置中心和它的弹窗，关闭时不占任何空间。
@@ -33,7 +33,9 @@ func (c *Center) View() {
 			window := func() float32 { return size.Get().Width }
 			ui.Row().Role(ui.RoleDialog).Label("Biny 设置").Style(body,
 				st.Width(func() float32 { return dialogWidth(window()) }), st.Height(func() float32 { return min(740, size.Get().Height-48) }), st.Overflow(st.Clip),
-				st.Radius(26), st.BorderWidth(1), st.BorderColor(kit.BorderStrong), st.Background(kit.Bg), st.Shadow(st.BoxShadow{Y: 8, Blur: 24, Color: kit.Shadow}),
+				st.Radius(26), st.BorderWidth(1), st.BorderColor(kit.BorderStrong), st.Background(kit.Bg), st.Shadow(st.BoxShadow{Y: 12, Blur: 36, Color: kit.ShadowHeavy}),
+				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 220 * time.Millisecond, Ease: easeOut}, Opacity: true, Pose: true}),
+				st.Enter(st.Opacity(0), st.Scale(0.97), st.Y(6)),
 			).Children(func() {
 				c.nav(func() float32 { return navWidth(window()) })
 				ui.Column().Role(ui.RoleMain).Style(kit.Grow, st.Height(st.Fill)).Children(func() {
@@ -85,7 +87,7 @@ func (c *Center) titlebar(narrow func() bool) {
 		c.title = ui.Row().Focusable().FocusRing(false).TabStop(false).Role(ui.RoleHeading).Label(func() string { return current().name() }).Style(kit.Grow, st.Align(st.Center), st.Gap(kit.Scaled(10)))
 		c.title.Children(func() {
 			kit.IconOf(func() string { return current().icon }, 20).Style(st.TextColor(kit.Secondary))
-			ui.Text(func() string { return current().name() }).Style(st.SingleLine(true), st.MinWidth(0), kit.Font(20), st.FontWeight(st.Semibold), st.LetterSpacing(-0.2), st.LineHeight(1.3)).AccessHidden(true)
+			ui.Text(func() string { return current().name() }).Style(st.SingleLine(true), st.MinWidth(0), kit.Font(kit.SizeHeading), st.FontWeight(st.Semibold), st.LetterSpacing(-0.2), st.LineHeight(1.3)).AccessHidden(true)
 		})
 		kit.FilledIconButton("close", 28, 16, "关闭设置 · Esc", c.requestClose).Label("关闭设置").Style(st.Size(kit.Scaled(28)), st.MarginRight(-4), st.Radius(999))
 	})
@@ -108,7 +110,7 @@ func (c *Center) content(p page, narrow func() bool) {
 			ui.Show(orphan, c.openProject, func() {
 				ui.Show(func() bool { return p.tab != "通用" && unavailable() }, func() {}, func() {
 					ui.Column().Style(st.Width(st.Fill), st.MaxWidth(960), st.AlignSelf(st.Center), st.Gap(kit.Scaled(24)), st.When(p.wide, st.Grow(1), st.Basis(0), st.MinHeight(0)),
-						ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: steady, Ease: easeOut}, Opacity: true, Pose: true}), st.Enter(st.Opacity(0), st.Y(4)),
+						ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: kit.Quick, Ease: easeOut}, Opacity: true}), st.Enter(st.Opacity(0.65)),
 					).Children(func() { p.view(c) })
 				})
 			})
@@ -134,7 +136,10 @@ func (c *Center) loadState() {
 			})
 			button("重新加载", secondary, d.retry).Label("重新加载设置")
 		}, func() {
-			ui.Text("正在加载设置…").Role(ui.RoleStatus).Style(st.TextColor(kit.Secondary), st.LineHeight(1.5))
+			ui.Row().Role(ui.RoleStatus).Style(st.Align(st.Center), st.Gap(10), st.TextColor(kit.Secondary)).Children(func() {
+				kit.Orb(kit.OrbConnecting, 18)
+				kit.Shimmer(func() string { return "正在加载设置…" }, kit.Font(13), st.LineHeight(1.5))
+			})
 		})
 	})
 }

@@ -22,9 +22,9 @@ var (
 	actionHover  = kit.Fade(kit.Text, 0.12)
 	actionActive = kit.Fade(kit.Text, 0.16)
 
-	caption = st.Of(kit.Font(12), st.LineHeight(1.5), st.TextColor(kit.Secondary))
-	heading = st.Of(kit.Font(12), st.LineHeight(1.5), st.FontWeight(st.Semibold), st.TextColor(kit.Secondary))
-	faint   = st.Of(kit.Font(12), st.TextColor(kit.Tertiary))
+	caption = st.Of(kit.Font(kit.SizeLabel), st.LineHeight(1.48), st.TextColor(kit.Tertiary))
+	heading = st.Of(kit.Font(kit.SizeSettings), st.LineHeight(1.45), st.FontWeight(st.Semibold), st.TextColor(kit.Text))
+	faint   = st.Of(kit.Font(kit.SizeLabel), st.TextColor(kit.Tertiary))
 )
 
 func blend(part float32) st.Color {
@@ -70,7 +70,7 @@ func sectionWith(title string, control, content func()) ui.Element {
 	})
 }
 
-var card = st.Of(st.Width(st.Fill), st.Radius(12), st.Background(kit.Raised))
+var card = st.Of(st.Width(st.Fill), st.Radius(12), st.Background(kit.Raised), st.BorderWidth(1), st.BorderColor(kit.BorderSubtle))
 
 // rows 是用细线分隔的一组设置行。
 func rows(content func()) ui.Element {
@@ -97,8 +97,8 @@ func line(content func()) ui.Element {
 
 // labels 是设置行左侧的名称和说明，说明为空时不占位置。
 func labels[L, D ui.StringValue](label L, detail D) {
-	ui.Column().Style(kit.Grow, st.Gap(4)).Children(func() {
-		ui.Text(label).Style(kit.Font(13))
+	ui.Column().Style(kit.Grow, st.Gap(3)).Children(func() {
+		ui.Text(label).Style(kit.Font(kit.SizeSettings), st.FontWeight(st.Medium), st.TextColor(kit.Text))
 		note(detail)
 	})
 }
@@ -184,8 +184,8 @@ func segmented(label string, options []option, value func() string, set func(str
 }
 
 func segmentThumb(match any) {
-	ui.Box().Style(cover, st.Radius(999), st.Background(kit.SegmentThumb), st.Shadow(st.BoxShadow{Y: 1, Blur: 2, Color: kit.Shadow}, st.BoxShadow{Spread: 0.5, Color: kit.Fade(kit.Text, 0.10)}),
-		ui.Animate(&ui.Transition{Animation: navMove, Match: match})).IgnoreInput(true)
+	ui.Box().Style(st.Position(st.Absolute), st.Insets(0), st.ZIndex(-1), st.Radius(999), st.Background(kit.SegmentThumb), st.Shadow(st.BoxShadow{Y: 1, Blur: 2, Color: kit.Shadow}, st.BoxShadow{Spread: 0.5, Color: kit.Fade(kit.Text, 0.10)}),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Spring: ui.SpringOptions{Duration: 160 * time.Millisecond}}, Match: match})).IgnoreInput(true)
 }
 
 // choices 是工具条里的单选按钮组，外观与 segmented 一致。
@@ -278,9 +278,10 @@ var optionRow = st.Of(
 )
 
 var popupPanel = st.Of(
-	st.Padding(4), st.Gap(2), st.Radius(8), st.BorderWidth(1), st.BorderColor(kit.Border), st.Background(kit.Raised), body, st.Overflow(st.Scroll),
+	st.Padding(4), st.Gap(2), st.Radius(10), st.BorderWidth(1), st.BorderColor(kit.Border), st.Background(kit.Raised), body, st.Overflow(st.Scroll),
 	st.Shadow(st.BoxShadow{Y: 12, Blur: 36, Color: kit.ShadowHeavy}),
-	ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 250 * time.Millisecond, Ease: kit.EaseEmphasized}, Opacity: true, ExitDuration: fast}), st.Enter(st.Opacity(0)), st.Exit(st.Opacity(0)),
+	ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 200 * time.Millisecond, Ease: kit.EaseEmphasized}, Opacity: true, Pose: true, ExitDuration: fast, Flip: true}),
+	st.Enter(st.Opacity(0), st.Y(4), st.Scale(0.98)), st.Exit(st.Opacity(0), st.Y(4), st.Scale(0.98)),
 )
 
 // choose 是单选下拉框。选项和当前值都跟随变化更新，disabled 可以为空。

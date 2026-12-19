@@ -279,7 +279,7 @@ func (s *Store) chatTable(doc *parser.Document, i int, streaming func() bool, ma
 				})
 			})
 		})
-		opts := s.documentOptions(kit.FontSize.Peek())
+		opts := s.documentOptions(kit.ProseSize(kit.FontSize.Peek()))
 		opts.InlineMath = math
 		ui.Column().Style(st.Width(st.Fill), st.Overflow(st.ScrollX), st.Align(st.Start)).Children(func() {
 			markdown.View(raw, opts)

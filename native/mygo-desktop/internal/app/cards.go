@@ -3,6 +3,7 @@ package app
 import (
 	"slices"
 	"strings"
+	"time"
 
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -61,7 +62,8 @@ func (s *Store) Resolve(permission Permission, decision string) {
 }
 
 var cardStyle = st.Of(
-	st.Gap(10), st.Padding(12, 14), st.Radius(10), st.BorderWidth(1), st.BorderColor(kit.Border), st.Background(kit.Raised), st.Width(st.Fill),
+	st.Gap(10), st.Padding(12, 14), st.Radius(12), st.BorderWidth(1), st.BorderColor(kit.Border), st.Background(kit.Raised), st.Width(st.Fill),
+	st.Shadow(st.BoxShadow{Y: 2, Blur: 10, Color: kit.ShadowSoft}), kit.FadeRise(kit.Base, 4),
 )
 
 func (v *timelineView) permission(row *Row) {
@@ -130,9 +132,9 @@ func (s *Store) pendingPermission(permission Permission) {
 			ui.Text("高风险操作，请核对以下内容。").Style(kit.Font(12), st.TextColor(kit.Red))
 		}
 		if permission.Preview != "" {
-			s.codeBlock(permission.Preview, false, "", 250)
+			s.toolCodeBlock(toolCodeOpts{GroupLabel: "预览", CopyLabel: "复制预览", Text: permission.Preview, Target: permission.Path, MaxHeight: 250})
 		} else if permission.Command != "" {
-			s.codeBlock(permission.Command, false, "", 180)
+			s.toolCodeBlock(toolCodeOpts{GroupLabel: "命令", CopyLabel: "复制命令", Text: permission.Command, Language: "bash", MaxHeight: 180})
 		} else if permission.Path != "" {
 			ui.Text(permission.Path).Selectable().Style(kit.Font(12), st.Font(kit.MonoFont), st.TextColor(kit.Secondary))
 		} else if permission.Details != "" {
@@ -163,7 +165,7 @@ func (s *Store) pendingPermission(permission Permission) {
 		})
 		ui.Row().Style(st.Wrap(true), st.Gap(8), st.Justify(st.End), st.Align(st.Center)).Children(func() {
 			ui.Show(form.submitting, func() {
-				ui.Spinner().Style(st.Size(13))
+				kit.Ring(13, 1.5, kit.Accent, kit.Border, 750*time.Millisecond)
 				ui.Text("正在提交…").Style(kit.Font(12), st.TextColor(kit.Tertiary))
 			})
 			ui.Show(form.reasoning, func() {
@@ -341,7 +343,7 @@ func (s *Store) pendingQuestion(question Question) {
 			ui.Text(form.err).Role(ui.RoleAlert).Style(kit.Font(12), st.TextColor(kit.Red))
 		})
 		ui.Row().Style(st.Justify(st.End), st.Align(st.Center), st.Gap(8)).Children(func() {
-			ui.Show(form.submitting, func() { ui.Spinner().Style(st.Size(13)) })
+			ui.Show(form.submitting, func() { kit.Ring(13, 1.5, kit.Accent, kit.Border, 750*time.Millisecond) })
 			kit.Button("跳过", func() { s.Answer(question, true) }).Disabled(form.submitting)
 			kit.PrimaryButton("提交回答", func() { s.Answer(question, false) }).Disabled(func() bool { return form.submitting.Get() || !form.complete(question) })
 		})
@@ -355,8 +357,9 @@ func (s *Store) questionOption(form *questionForm, item QuestionItem, option Que
 		role = ui.RoleCheckBox
 	}
 	ui.ButtonBase().Role(role).Checked(chosen).Label(option.Label).Disabled(form.submitting).
-		Style(st.Direction(st.Horizontal), st.Align(st.Start), st.Gap(8), st.Padding(7, 10), st.Radius(8), st.BorderWidth(1), st.BorderColor(kit.Border), st.Width(st.Fill),
-			st.Hover(st.Background(kit.Soft)), st.When(chosen, st.BorderColor(kit.Accent), st.Background(kit.Soft))).
+		Style(st.Direction(st.Horizontal), st.Align(st.Start), st.Gap(8), st.Padding(8, 10), st.Radius(9), st.BorderWidth(1), st.BorderColor(kit.BorderSubtle), st.Width(st.Fill),
+			st.Hover(st.Background(kit.Soft), st.BorderColor(kit.Border)), st.When(chosen, st.BorderColor(kit.Accent), st.Background(kit.AccentSoft)),
+			st.Pressed(st.Scale(0.99)), kit.FocusRing, kit.Interactive(kit.Quick)).
 		OnClick(func() { form.choose(item, option.Label) }).Children(func() {
 		ui.Box().Style(st.Size(14), st.NoShrink(true), st.MarginTop(2), st.Align(st.Center), st.Justify(st.Center), st.TextColor(kit.Accent)).Children(func() {
 			ui.Show(chosen, func() { kit.Icon("check", 14) }, func() {

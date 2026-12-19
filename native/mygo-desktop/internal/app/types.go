@@ -208,6 +208,8 @@ type RowData struct {
 	Version                         *MessageVersion `json:"version,omitempty"`
 	Approvals                       []Permission    `json:"-"`
 	Suppressed, CanContinue, Inline bool
+	Orb                             string         `json:"-"`
+	Following                       bool           `json:"-"`
 	Key                             string         `json:"key"`
 	Kind                            string         `json:"kind"`
 	Turn                            string         `json:"turn"`
@@ -267,6 +269,7 @@ type DetailSection struct {
 	Script         *scriptResult `json:"script,omitempty"`
 	Scalar         bool          `json:"scalar,omitempty"`
 	Target, Status string
+	Language       string `json:"language,omitempty"`
 	Title          string `json:"title"`
 	Kind           string `json:"kind"`
 	Text           string `json:"text"`

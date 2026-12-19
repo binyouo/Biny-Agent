@@ -62,18 +62,28 @@ func errorBar(title, text, model string, dismiss func()) {
 // compactionBar 是上下文压缩的结果，失败时可以重试。
 func (c *Composer) compactionBar() {
 	state := c.s.compactions.of(c.projectID, c.sessionID)
-	if state.Status == "" || state.Status == "pending" {
+	if state.Status == "" {
 		return
 	}
+	pending := state.Status == "pending"
 	tone, role := kit.Secondary, ui.RoleStatus
 	if state.Status == "failed" {
 		tone, role = kit.Red, ui.RoleAlert
 	}
-	ui.Row().Role(role).Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8), st.MinHeight(32), st.Padding(8, 12), st.TextColor(tone), kit.Font(13), st.FixedLineHeight(20)).Children(func() {
+	ui.Row().Role(role).Style(
+		st.Width(st.Fill), st.Align(st.Center), st.Gap(8), st.MinHeight(32), st.Padding(7, 12), st.Radius(10),
+		st.BorderWidth(1), st.BorderColor(kit.BorderSubtle), st.Background(kit.Soft),
+		st.TextColor(tone), kit.Font(12), st.FixedLineHeight(18), kit.FadeRise(kit.Base, 4),
+	).Children(func() {
+		if pending {
+			kit.Orb(kit.OrbWeaving, 16)
+			kit.Shimmer(func() string { return firstOf(state.Message, "正在压缩上下文") }, kit.Grow, kit.Font(12))
+			return
+		}
 		kit.Icon("fold", 14)
 		ui.Text(state.Message).Style(kit.Grow)
 		if state.Retryable {
-			ui.ButtonBase().Label("重试压缩").FocusRing(false).OnClick(func() { c.s.compactions.retry(c.projectID, c.sessionID) }).Style(st.Height(24), st.NoShrink(true), st.Padding(0, 8), st.Align(st.Center), st.BorderWidth(1), st.BorderColor(kit.Border), st.Radius(8), st.TextColor(tone), st.Hover(st.Background(kit.Hover)), kit.FocusRing).Children(func() { ui.Text("重试").Style(st.NoWrap(true)) })
+			ui.ButtonBase().Label("重试压缩").FocusRing(false).OnClick(func() { c.s.compactions.retry(c.projectID, c.sessionID) }).Style(st.Height(24), st.NoShrink(true), st.Padding(0, 8), st.Align(st.Center), st.BorderWidth(1), st.BorderColor(kit.Border), st.Radius(8), st.TextColor(tone), st.Hover(st.Background(kit.Hover)), kit.FocusRing, kit.PressScale).Children(func() { ui.Text("重试").Style(st.NoWrap(true)) })
 		}
 		ui.ButtonBase().Label("关闭压缩提示").FocusRing(false).OnClick(func() { c.s.compactions.dismiss(c.projectID, c.sessionID) }).Style(roundIcon(24), st.TextColor(tone)).Children(func() { kit.Icon("close", 12) })
 	})
@@ -86,7 +96,7 @@ func (s *Store) slashDialog() {
 		ui.Column().Style(st.Width(st.Fill), st.MaxHeight(func() float32 { return min(720, size.Get().Height-64) })).Children(func() {
 			ui.Row().Style(st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Gap(12), st.Padding(12, 12, 12, 16), st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.Border)).Children(func() {
 				ui.Column().Style(kit.Grow, st.Gap(2)).Children(func() {
-					ui.Text(r.Title).Role(ui.RoleHeading).Style(kit.Font(16.25), st.FontWeight(st.Semibold))
+					ui.Text(r.Title).Role(ui.RoleHeading).Style(kit.Font(kit.SizeTitle), st.FontWeight(st.Semibold))
 					ui.Text(r.Command).Style(st.SingleLine(true), st.TextColor(kit.Secondary), kit.Font(13))
 				})
 				kit.FilledIconButton("close", 28, 16, "关闭", dismiss)

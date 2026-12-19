@@ -80,7 +80,7 @@ func (n *Notices) View() {
 				}
 				ui.Row().Role(role).Label(notice.Text).Style(
 					st.Position(st.Absolute), st.Right(20), st.Bottom(88), st.Width(400), st.MaxWidth(st.Percent(94)), st.Align(st.Start), st.Gap(12), st.Padding(16), st.Radius(10),
-					st.Background(background), st.TextColor(noticeText), st.Shadow(st.BoxShadow{Y: 8, Blur: 24, Color: ShadowHeavy}), Font(11.375), st.LineHeight(1.43),
+					st.Background(background), st.TextColor(noticeText), st.Shadow(st.BoxShadow{Y: 8, Blur: 24, Color: ShadowHeavy}), Font(SizeSmall), st.LineHeight(1.45),
 					ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 125 * time.Millisecond, Ease: ui.CubicBezier(0.24, 1, 0.4, 1)}, Opacity: true, Pose: true}),
 					st.Enter(st.Opacity(0), st.Y(8)), st.Exit(st.Opacity(0), st.Y(-8)),
 				).Children(func() {

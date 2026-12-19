@@ -59,9 +59,10 @@ func (p *Panels) railView() {
 	rail := ui.Column().Role(ui.RoleToolbar).Label("工作区工具").Orientation(ui.Vertical).OnHover(r.point).IgnoreInput(hidden).AccessHidden(hidden)
 	rail.Style(
 		st.Position(st.Absolute), st.Top(56), st.Right(12), st.ZIndex(2), st.Width(38), st.MaxHeight(func() float32 { return max(120, ui.Current().Size().Get().Height-68) }), st.Overflow(st.Scroll),
-		st.Align(st.Center), st.Gap(2), st.Padding(6, 4), st.Radius(12), st.BorderWidth(1), st.BorderColor(kit.Fade(kit.Border, 0.6)), st.Background(kit.Soft),
+		st.Align(st.Center), st.Gap(2), st.Padding(6, 4), st.Radius(13), st.BorderWidth(1), st.BorderColor(kit.Fade(kit.Border, 0.72)), st.Background(kit.Raised),
+		st.Shadow(st.BoxShadow{Y: 4, Blur: 16, Color: kit.ShadowSoft}),
 		st.When(hidden, st.Opacity(0), st.X(50)),
-		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 300 * time.Millisecond, Ease: kit.EaseEmphasized}, Pose: true, Opacity: true}), st.Enter(st.Opacity(0), st.X(88)),
+		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 280 * time.Millisecond, Ease: kit.EaseEmphasized}, Pose: true, Opacity: true}), st.Enter(st.Opacity(0), st.X(88)),
 	).Scrollbars(false).Children(func() {
 		ui.For(p.views, func(info viewInfo) View { return info.id }, func(info viewInfo) {
 			button := toolButton(info.icon, 28, 16, info.label, func() { p.Toggle(info.id) }).TooltipPlacement(ui.Placement{Side: ui.SideLeft, Offset: 8})

@@ -98,7 +98,7 @@ func (s *Store) recipeBanner() {
 			ui.Column().Style(st.Width(st.Fill), st.Gap(8)).Children(func() {
 				for _, item := range notices {
 					item := item
-					ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(12), st.Padding(10, 12), st.Radius(12), st.BorderWidth(1), st.BorderColor(kit.Border), st.Background(kit.Raised)).Children(func() {
+					ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(12), st.Padding(10, 12), st.Radius(12), st.BorderWidth(1), st.BorderColor(kit.Border), st.Background(kit.Raised), kit.FadeRise(kit.Base, 4)).Children(func() {
 						ui.Column().Style(kit.Grow, st.MinWidth(0), st.Gap(3)).Children(func() {
 							ui.Text("「"+item.Title+"」— 这些材料现在可以提取成一个可重复任务").Style(kit.Font(12), st.FontWeight(st.Semibold), st.SingleLine(true))
 							if item.Description != "" {
@@ -150,9 +150,9 @@ func (s *Store) skillExtractionCard() {
 				return
 			}
 			running := state.Stage != "done" && state.Stage != "failed"
-			ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(10), st.Padding(10, 12), st.Radius(12), st.BorderWidth(1), st.BorderColor(kit.Border), st.Background(kit.Raised)).Children(func() {
+			ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(10), st.Padding(10, 12), st.Radius(12), st.BorderWidth(1), st.BorderColor(kit.Border), st.Background(kit.Raised), kit.FadeRise(kit.Base, 4)).Children(func() {
 				if running {
-					ui.Spinner().Style(st.Size(14), st.NoShrink(true))
+					kit.Orb(kit.OrbShaping, 16)
 				} else {
 					icon := "wand"
 					if state.Stage == "failed" {

@@ -82,7 +82,7 @@ func (s *Store) chatHTML(raw string) {
 				style = st.Of(style, st.Background(kit.AccentSoft))
 			case atom.Pre, atom.Code, atom.Kbd:
 				pre = pre || node.DataAtom == atom.Pre
-				style = st.Of(style, st.Font(kit.MonoFont), st.Background(kit.Soft))
+				style = st.Of(style, st.Font(kit.MonoFont), st.Background(kit.InlineCodeBg))
 			case atom.H1, atom.H2, atom.H3, atom.H4, atom.H5, atom.H6:
 				style = st.Of(style, st.FontWeight(st.Bold))
 			}

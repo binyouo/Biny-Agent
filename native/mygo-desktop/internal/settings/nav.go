@@ -3,7 +3,6 @@ package settings
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -119,45 +118,36 @@ func (c *Center) results() {
 					c.chosen.Set(ui.Untrack(at))
 				}
 			}).Style(st.Width(st.Fill), st.Padding(10, 12), st.Radius(8), st.Justify(st.Start), st.When(active, st.Background(kit.Hover)), st.Hover(st.Background(kit.Hover)), focusOutline).Children(func() {
-				ui.Text(p.name()).Style(kit.Font(13), st.FontWeight(st.Medium))
+				ui.Text(p.name()).Style(kit.Font(kit.SizeSettings), st.FontWeight(st.Medium))
 			})
 		})
 		ui.Show(func() bool { return len(c.found()) == 0 }, func() { ui.Text("试试“字体”“模型”或“流式”。").Style(hint) })
 	})
 }
 
-var (
-	navMove  = ui.Animation{Spring: ui.SpringOptions{Duration: 160 * time.Millisecond}}
-	navHover = ui.Animation{Spring: ui.SpringOptions{Duration: 80 * time.Millisecond}}
-)
-
 func (c *Center) tabs() {
-	hovered := ui.NewSignal("")
-	list := ui.ScrollView().Role(ui.RoleNavigation).Label("设置分类").Style(kit.Grow, st.Padding(2, 10, 14, 10), st.Gap(2)).OnHover(func(in bool) {
-		if !in {
-			hovered.Set("")
-		}
-	})
-	list.Children(func() {
+	ui.ScrollView().Role(ui.RoleNavigation).Label("设置分类").Style(kit.Grow, st.Padding(2, 14, 14, 10), st.Gap(2)).Children(func() {
 		for _, p := range pages {
 			selected := func() bool { return c.tab.Get() == p.tab }
-			ui.ButtonBase().Label(p.name()).AccessSelected(selected).FocusRing(false).OnClick(func() { c.choose(p.tab) }).OnHover(func(in bool) {
-				if in {
-					hovered.Set(p.tab)
-				}
-			}).Style(
-				st.Width(st.Fill), st.MinHeight(kit.Scaled(32)), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Start), st.Gap(9), st.Padding(6, 10), st.Radius(8),
-				st.TextColor(kit.Secondary), st.Hover(st.TextColor(kit.Text)), st.Pressed(st.Background(kit.Fade(kit.Text, 0.06))), st.When(selected, st.TextColor(kit.Text), st.FontWeight(st.Medium), st.Background(kit.Raised), st.Shadow(st.BoxShadow{Spread: 1, Color: kit.BorderSubtle}, st.BoxShadow{Y: 1, Blur: 2, Color: kit.Shadow})), focusOutline, kit.Colors(fast),
+			// 底色在行内过渡，跨行移动的背景会盖住途经的图标和文字。
+			row := ui.ButtonBase().Group().Label(p.name()).AccessSelected(selected).FocusRing(false).OnClick(func() { c.choose(p.tab) }).Style(
+				st.Width(st.Fill), st.MinHeight(kit.Scaled(34)), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Start), st.Gap(9), st.Padding(6, 10), st.Radius(8),
+				st.TextColor(kit.Secondary), st.Hover(st.Background(kit.Fade(kit.Text, 0.05)), st.TextColor(kit.Text)),
+				st.When(selected, st.Background(actionHover), st.Hover(st.Background(actionHover)), st.TextColor(kit.Text), st.FontWeight(st.Medium)),
+				st.Pressed(st.Background(actionActive)), focusOutline, kit.Colors(instant),
 			).Children(func() {
-				ui.Show(func() bool { return hovered.Get() == p.tab && !selected() }, func() {
-					ui.Box().Style(cover, st.Radius(8), st.Background(kit.Fade(kit.Text, 0.05)), ui.Animate(&ui.Transition{Animation: navHover, Match: "settings-nav-hover"})).IgnoreInput(true)
-				})
-				ui.Row().Style(st.Size(20), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center), st.Opacity(0.72), st.When(selected, st.Opacity(1))).Children(func() { kit.Icon(p.icon, 18) })
-				ui.Text(p.name()).Style(kit.Grow, st.SingleLine(true), kit.Font(13))
+				ui.Row().Style(
+					st.Size(20), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center),
+					st.Opacity(0.72), st.GroupHover(st.Opacity(1)), st.When(selected, st.Opacity(1)),
+					st.GroupPressed(st.Scale(0.92)), kit.Interactive(instant),
+				).Children(func() { kit.Icon(p.icon, 18) })
+				ui.Text(p.name()).Style(kit.Grow, st.SingleLine(true), kit.Font(kit.SizeSettings))
+			})
+			ui.Watch(selected, func(active, _ bool) {
+				if active {
+					row.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true})
+				}
 			})
 		}
 	})
 }
-
-// cover 铺满父元素并放在内容下面。
-var cover = st.Of(st.Position(st.Absolute), st.Insets(0), st.ZIndex(-1))

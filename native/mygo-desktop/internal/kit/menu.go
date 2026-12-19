@@ -30,7 +30,7 @@ var menuPanel = st.Of(
 
 var menuItem = st.Of(
 	st.Direction(st.Horizontal), st.Align(st.Center), st.Justify(st.Start), st.Gap(8), st.Width(st.Fill), st.Radius(8), Font(13),
-	st.Focused(st.Background(Hover)), st.Disabled(st.Opacity(0.45)),
+	st.Hover(st.Background(Hover)), st.Focused(st.Background(Hover)), st.Disabled(st.Opacity(0.45)), Colors(Quick),
 )
 
 // DropMenu 把菜单接到按钮上，单击按钮打开或关闭。

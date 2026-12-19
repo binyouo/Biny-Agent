@@ -34,7 +34,7 @@ func (p *providers) loginPanel(narrow func() bool) {
 	ui.Column().Style(panelCard, st.Gap(10), st.When(signed, st.BorderColor(kit.Mix(kit.Green, kit.Border, 0.35)))).Children(func() {
 		ui.Row().Style(st.Width(st.Fill), st.Align(st.Start), st.Justify(st.SpaceBetween), st.Gap(12)).Children(func() {
 			ui.Column().Style(kit.Grow, st.Gap(4)).Children(func() {
-				ui.Text(name).Style(kit.Font(12.25), st.FontWeight(st.Semibold))
+				ui.Text(name).Style(kit.Font(kit.SizeBody), st.FontWeight(st.Semibold))
 				ui.Text("通过官方 OAuth 登录使用订阅配额。").Style(tiny)
 			})
 			ui.DynamicOn(func() string {
@@ -54,9 +54,9 @@ func (p *providers) loginPanel(narrow func() bool) {
 				case "已登录":
 					pill(state, "ok")
 				case "未登录":
-					ui.Text(state).Role(ui.RoleStatus).Style(st.NoShrink(true), st.Padding(4, 8), st.Radius(8), st.Background(kit.Surface), kit.Font(9.625), st.TextColor(kit.Tertiary))
+					ui.Text(state).Role(ui.RoleStatus).Style(st.NoShrink(true), st.Padding(4, 8), st.Radius(8), st.Background(kit.Surface), kit.Font(kit.SizeCaption), st.TextColor(kit.Tertiary))
 				default:
-					ui.Text(state).Role(ui.RoleStatus).Style(st.NoShrink(true), st.Padding(4, 8), st.Radius(8), st.Background(kit.AmberBg), kit.Font(9.625), st.TextColor(kit.Amber))
+					ui.Text(state).Role(ui.RoleStatus).Style(st.NoShrink(true), st.Padding(4, 8), st.Radius(8), st.Background(kit.AmberBg), kit.Font(kit.SizeCaption), st.TextColor(kit.Amber))
 				}
 			})
 		})
@@ -103,7 +103,7 @@ func (p *providers) loginPanel(narrow func() bool) {
 				ui.Text(func() string {
 					return "提示：你的 state 以 " + str(login.request.Get(), "stateHint") + " 开头。"
 				}).Style(tiny)
-				textArea("授权码", "粘贴授权码（格式：xxx#yyy）", login.code).AutoFocus().Style(st.MinHeight(64), kit.Font(11.375))
+				textArea("授权码", "粘贴授权码（格式：xxx#yyy）", login.code).AutoFocus().Style(st.MinHeight(64), kit.Font(kit.SizeSmall))
 				actions(func() {
 					button("提交授权码", primary, func() { login.submit(p.peek()) }).Disabled(func() bool { return blank(login.code.Get()) || login.stage.Get() == "submitted" })
 					button("重新开始登录", secondary, func() { login.again(p.peek()) })
@@ -268,16 +268,16 @@ func (p *providers) acpPanel() {
 		}, "testModelConfiguration", p.c.draft.project, input)
 	}
 	ui.Text(e.item.Label).Role(ui.RoleHeading).Style(kit.Font(16), st.FontWeight(st.Semibold))
-	about := st.Of(kit.Font(11.375), st.LineHeight(1.5), st.TextColor(kit.Secondary))
+	about := st.Of(kit.Font(kit.SizeSmall), st.LineHeight(1.5), st.TextColor(kit.Secondary))
 	group := func(title string, content func()) {
 		ui.Column().Role(ui.RoleGroup).Label(title).Style(st.Width(st.Fill), st.NoShrink(true), st.Gap(8)).Children(func() {
-			ui.Text(title).Role(ui.RoleHeading).Style(kit.Font(11.375), st.FontWeight(st.Medium))
+			ui.Text(title).Role(ui.RoleHeading).Style(kit.Font(kit.SizeSmall), st.FontWeight(st.Medium))
 			ui.Column().Style(st.Width(st.Fill), st.NoShrink(true), st.Gap(16)).Children(content)
 		})
 	}
 	item := func(label string, control func()) {
 		ui.Column().Style(st.Width(st.Fill), st.NoShrink(true), st.Gap(7)).Children(func() {
-			ui.Text(label).Style(kit.Font(11.375), st.TextColor(kit.Secondary))
+			ui.Text(label).Style(kit.Font(kit.SizeSmall), st.TextColor(kit.Secondary))
 			control()
 		})
 	}
@@ -305,7 +305,7 @@ func (p *providers) acpPanel() {
 		group("启动配置", func() {
 			field := func(label, placeholder string, text *ui.Signal[string]) ui.Element {
 				var box ui.Element
-				item(label, func() { box = input(label, placeholder, text).Disabled(busy).Style(kit.Font(11.375)) })
+				item(label, func() { box = input(label, placeholder, text).Disabled(busy).Style(kit.Font(kit.SizeSmall)) })
 				return box
 			}
 			name := field("连接名称", "", form.alias)
@@ -317,7 +317,7 @@ func (p *providers) acpPanel() {
 			field("环境变量引用（变量名 → 本机变量名）", `{"API_KEY":"MY_AGENT_KEY"}`, form.env)
 			field("认证方式 ID（可选）", "", form.auth)
 			item("MCP 服务名（每行一个，完全访问模式下授权整个服务）", func() {
-				textArea("MCP 服务名（每行一个，完全访问模式下授权整个服务）", "", form.mcp).Disabled(busy).Style(st.MinHeight(px(70)), kit.Font(11.375))
+				textArea("MCP 服务名（每行一个，完全访问模式下授权整个服务）", "", form.mcp).Disabled(busy).Style(st.MinHeight(px(70)), kit.Font(kit.SizeSmall))
 			})
 		})
 		ui.Show(func() bool { return found.Get() != nil || form.model.Get() != "default" || form.mode.Get() != "" }, func() {
@@ -336,10 +336,10 @@ func (p *providers) acpPanel() {
 				}
 			}
 			item("模型", func() {
-				choose("模型", offered("models", form.model, option{"default", "Agent 默认模型"}), form.model.Get, form.model.Set, busy.Get).Style(st.Width(st.Fill), kit.Font(11.375))
+				choose("模型", offered("models", form.model, option{"default", "Agent 默认模型"}), form.model.Get, form.model.Set, busy.Get).Style(st.Width(st.Fill), kit.Font(kit.SizeSmall))
 			})
 			item("运行模式", func() {
-				choose("运行模式", offered("modes", form.mode, option{"", "Agent 默认模式"}), form.mode.Get, form.mode.Set, busy.Get).Style(st.Width(st.Fill), kit.Font(11.375))
+				choose("运行模式", offered("modes", form.mode, option{"", "Agent 默认模式"}), form.mode.Get, form.mode.Set, busy.Get).Style(st.Width(st.Fill), kit.Font(kit.SizeSmall))
 			})
 		})
 		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(16)).Children(func() {

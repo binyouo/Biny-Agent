@@ -2,14 +2,10 @@
 package kit
 
 import (
+	"time"
+
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-)
-
-const (
-	DefaultFontSize = 13
-	MinFontSize     = 10
-	MaxFontSize     = 32
 )
 
 func pair(light, dark string) st.Color { return st.LightDark(st.Hex(light), st.Hex(dark)) }
@@ -41,7 +37,8 @@ func Mix(color, other st.Color, share float32) st.Color {
 }
 
 // Fade 让颜色变淡，对应 color-mix(…, transparent)。
-func Fade(color st.Color, alpha float32) st.Color { return fade(color, alpha, alpha) }
+// 直接使用 Color.Alpha 保留原主题令牌，不占用新的 LightDark 全局槽位。
+func Fade(color st.Color, alpha float32) st.Color { return color.Alpha(alpha) }
 
 // 颜色名称和取值对应 theme.css。
 var (
@@ -87,11 +84,12 @@ var (
 	SyntaxNumber    = pair("#b45309", "#f2b544")
 	SyntaxType      = pair("#0e7490", "#67e8f9")
 	SyntaxOperator  = pair("#a21caf", "#f0abfc")
-	Code            = pair("#f0f0f0", "#1f1f1f")
+	Code            = pair("#f4f4f5", "#171719")
+	InlineCodeBg    = st.LightDark(st.RGBA(0, 0, 0, 0.06), st.RGBA(255, 255, 255, 0.095))
 	UserBubble      = pair("#ededed", "#2b2b2b")
 	ChatUserBg      = pair("#7299a0", "#2f3643")
 	ChatUserText    = pair("#f8fafc", "#f6f8fb")
-	TextSelection   = pair("#cfe3f6", "#294968")
+	TextSelection   = st.LightDark(st.RGBA(15, 95, 168, 0.22), st.RGBA(116, 182, 251, 0.28))
 	Shadow          = black(0.06, 0.24)
 	ShadowSoft      = black(0.08, 0.20)
 	ShadowHeavy     = black(0.16, 0.42)
@@ -108,31 +106,9 @@ var (
 	ResizerDragging = fade(BorderStrong, 0.70, 0.70)
 )
 
-// FontSize 是用户选择的正文字号，所有文字和随字号变化的尺寸都由它换算。
-var FontSize = ui.NewSignal[float32](DefaultFontSize)
-
-// FontFamily 是用户选择的界面字体，空值为系统字体。
-var FontFamily = ui.NewSignal("")
-
-func Scale() float32 { return FontSize.Get() / DefaultFontSize }
-
-// Font 是按默认字号设计的文字尺寸，对应 calc(Npx * var(--font-scale))。
-func Font(size float32) st.Attr {
-	return st.FontSize(func() float32 { return size * Scale() })
-}
-
-// Scaled 返回随字号缩放的长度。
-func Scaled(size float32) func() float32 { return func() float32 { return size * Scale() } }
-
-func ClampFont(size float32) float32 {
-	if size == 0 {
-		return DefaultFontSize
-	}
-	return min(max(size, MinFontSize), MaxFontSize)
-}
-
-// Theme 让系统控件沿用同一套颜色。
-func Theme(dark bool, fontSize float32) *ui.Theme {
+// Theme 让系统控件沿用同一套颜色和字体。
+func Theme(dark bool, fontSize float32, fontFamily string) *ui.Theme {
+	RegisterFonts()
 	theme := ui.LightTheme()
 	if dark {
 		theme = ui.DarkTheme()
@@ -151,7 +127,10 @@ func Theme(dark bool, fontSize float32) *ui.Theme {
 	theme.Border, theme.BorderStrong, theme.Text, theme.TextMuted = pick(Border), pick(BorderStrong), pick(Text), pick(Tertiary)
 	theme.Accent, theme.AccentHover, theme.AccentPressed, theme.AccentText = pick(Accent), pick(AccentHover), pick(AccentHover), pick(OnAccent)
 	theme.Danger, theme.Warning, theme.Success, theme.Selection = pick(Red), pick(Amber), pick(Green), pick(TextSelection)
-	theme.Focus, theme.Radius, theme.FontSize = theme.Accent, 8, fontSize
+	theme.Inverse, theme.InverseText = pick(Raised), pick(Text)
+	theme.Focus, theme.Radius, theme.FontSize, theme.Font = theme.Accent, 8, BodySize(fontSize), UIStack(fontFamily)
+	theme.TooltipDelay = 150 * time.Millisecond
+	theme.TooltipWarm = 150 * time.Millisecond
 	return theme
 }
 
@@ -165,15 +144,3 @@ var (
 	StopHover    = Fade(Red, 0.28)
 	PillHover    = Fade(Mix(Hover, Text, 0.7/0.78), 0.78)
 )
-
-// Drawn 是自行排版文字用的字体，取当前字号和字体，不随之后的修改更新。
-func Drawn(size float32) st.Attr {
-	attrs := []st.Attr{st.FontSize(size * Scale())}
-	if family := FontFamily.Peek(); family != "" {
-		attrs = append(attrs, st.Font(family))
-	}
-	return st.Of(attrs...)
-}
-
-// Tabular 让数字等宽，变化时不跳动。
-var Tabular = st.FontFeatures("tnum")
