@@ -312,6 +312,7 @@ export class BridgeService {
     "draft.save": async ({ key, draft }) => { this.drafts.set(key, draft); return {}; },
     "provider.list": async ({ projectId }) => {
       const workspace = await this.agents.workspaceSnapshot(projectId, false);
+      this.rememberModels(workspace);
       return {
         presets: providerPresets,
         providers: workspace.connections.map(({ providerAlias, providerType, displayName, baseUrl, hasCredential, requiresApiKey, credentialSource }) => ({
@@ -473,8 +474,15 @@ export class BridgeService {
   }
 
   private rememberModels(value: unknown): void {
-    const workspace = value as Partial<DesktopWorkspaceSnapshot> | undefined;
-    if (workspace?.project?.id && workspace.models) this.models.set(workspace.project.id, workspace.models);
+    const resolved = extractProjectModels(value);
+    if (!resolved) return;
+    this.models.set(resolved.projectId, resolved.models);
+    // selectProject/设置保存常与 session.open 并发或滞后完成，拿到模型目录后重算当前会话的上下文容量。
+    for (const [key, view] of this.views) {
+      if (view.projectId === resolved.projectId && view.loaded) {
+        this.outbox.publish(`session:${key}`, () => this.views.get(key) === view && view.loaded ? this.sessionState(view, key) : undefined);
+      }
+    }
   }
 
   private runState(key: string): BridgeRunState | undefined {
@@ -584,7 +592,9 @@ export class BridgeService {
     }
     // 缺模型时 Host 会启动失败并记住错误，配置就绪后重试一次，避免界面继续显示旧错误。
     const workspace = await this.agents.workspaceSnapshot(projectId, false);
-    return workspace.runtimeError ? (await this.agents.retryRuntime(projectId)).workspace : workspace;
+    const next = workspace.runtimeError ? (await this.agents.retryRuntime(projectId)).workspace : workspace;
+    this.rememberModels(next);
+    return next;
   }
 
   report(error: unknown): void {
@@ -595,6 +605,22 @@ export class BridgeService {
 function present<Value>(value: Value | undefined): Value {
   if (value === undefined) throw new BridgeOperationError("failed", "这条记录已不在当前会话中。");
   return value;
+}
+
+export function extractProjectModels(value: unknown): { projectId: string; models: DesktopWorkspaceSnapshot["models"] } | undefined {
+  const candidate = value as {
+    project?: { id?: string };
+    models?: DesktopWorkspaceSnapshot["models"] | { configured?: DesktopWorkspaceSnapshot["models"] };
+    workspace?: Partial<DesktopWorkspaceSnapshot>;
+    snapshot?: { projectId?: string; models?: { configured?: DesktopWorkspaceSnapshot["models"] } };
+  } | undefined;
+  if (!candidate || typeof candidate !== "object") return undefined;
+  if (candidate.workspace) return extractProjectModels(candidate.workspace);
+  const projectId = candidate.project?.id ?? candidate.snapshot?.projectId;
+  const models = Array.isArray(candidate.models)
+    ? candidate.models
+    : candidate.snapshot?.models?.configured;
+  return projectId && models ? { projectId, models } : undefined;
 }
 
 export function bridgeFailure(error: unknown): BridgeFailure {

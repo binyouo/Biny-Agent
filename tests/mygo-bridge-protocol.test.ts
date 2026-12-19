@@ -5,6 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { keychainService } from "../src/config/credentials.js";
 import { BridgeFrameDecoder, BridgeFrameError, bridgeMaxFrameBytes, encodeBridgeFrame } from "../src/desktop/bridge/framing.js";
+import { extractProjectModels } from "../src/desktop/bridge/BridgeService.js";
 import { requireIsolatedEnvironment } from "../src/desktop/bridge/isolation.js";
 import { BridgeOutbox } from "../src/desktop/bridge/outbox.js";
 import { runtimeHostMaxFrameBytes } from "../src/runtime/host/protocol.js";
@@ -87,4 +88,13 @@ test("缺少隔离条件或混入正式版文件时拒绝启动", () => {
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+test("extractProjectModels 从工作区快照、包装结果与设置保存回执提取项目模型目录", () => {
+  const models = [{ alias: "openai/gpt-5", contextWindow: 200_000, contextWindowIsFallback: false }];
+  assert.deepEqual(extractProjectModels({ project: { id: "p1" }, models }), { projectId: "p1", models });
+  assert.deepEqual(extractProjectModels({ workspace: { project: { id: "p2" }, models } }), { projectId: "p2", models });
+  assert.deepEqual(extractProjectModels({ status: "committed", snapshot: { projectId: "p3", models: { configured: models } } }), { projectId: "p3", models });
+  assert.equal(extractProjectModels(null), undefined);
+  assert.equal(extractProjectModels({ project: { id: "p4" } }), undefined);
 });
