@@ -105,11 +105,17 @@ func (s *Store) titleBar() {
 		return inline() + max(0, max(sidebarChromeWidth, layout.visual.Get())-layout.flow.Get())
 	}
 	ui.Row().DragWindow().Style(st.Position(st.Absolute), st.Top(0), st.Left(0), st.Right(0), st.Height(titlebarHeight), st.Align(st.Center), st.Justify(st.Center), st.PaddingTop(10), st.PaddingLeft(lead), st.PaddingRight(inline)).Children(func() {
-		ui.Column().Style(st.MinWidth(0), st.MaxWidth(560), st.Align(st.Center), st.Gap(1)).Children(func() {
-			ui.Show(func() bool { return layout.collapsed.Get() && s.title() != "" }, func() {
-				ui.Text(s.title).Style(st.SingleLine(true), st.MaxWidth(st.Fill), kit.Font(13), st.FontWeight(st.Medium), st.LineHeight(1.38)).TooltipTruncated()
+		ui.DynamicOn(s.personal.Get, func(p *personalUI) {
+			if p != nil {
+				p.tabs()
+				return
+			}
+			ui.Column().Style(st.MinWidth(0), st.MaxWidth(560), st.Align(st.Center), st.Gap(1)).Children(func() {
+				ui.Show(func() bool { return layout.collapsed.Get() && s.title() != "" }, func() {
+					ui.Text(s.title).Style(st.SingleLine(true), st.MaxWidth(st.Fill), kit.Font(13), st.FontWeight(st.Medium), st.LineHeight(1.38)).TooltipTruncated()
+				})
+				s.contextBar()
 			})
-			s.contextBar()
 		})
 		s.connectionStatus()
 	})

@@ -32,6 +32,7 @@ func (s *Store) View() {
 			c.SetTheme(nil)
 		}
 	})
+	s.mountPersonal()
 	s.shortcuts()
 	layout := &s.side.layout
 	layout.mount()
@@ -107,7 +108,8 @@ func (s *Store) title() string {
 func (s *Store) mainColumn() {
 	ui.ZStack().Role(ui.RoleMain).Style(st.Grow(1), st.Basis(0), st.MinWidth(0), st.Height(st.Fill), st.Background(kit.Surface)).Children(func() {
 		ui.Show(func() bool { return s.phase.Get() == bridge.Failed }, s.failedView, func() {
-			ui.Column().Style(fill(), st.Align(st.Center), st.When(s.hero, st.Justify(st.Center), st.PaddingTop(titlebarHeight))).Children(func() {
+			ui.Show(s.personalPageOpen, func() { s.personal.Peek().page() })
+			ui.Column().Hidden(s.personalPageOpen).Style(fill(), st.Align(st.Center), st.When(s.hero, st.Justify(st.Center), st.PaddingTop(titlebarHeight))).Children(func() {
 				s.sessionLimitBanner()
 				ui.Show(s.hero, s.heroView, func() { ui.Show(s.emptyChat, s.emptyView, s.timelineView) })
 				s.composerArea(s.hero)
@@ -203,7 +205,12 @@ func (s *Store) HasRunningTasks() bool {
 	return s.state.Peek().Busy || slices.ContainsFunc(s.catalog.sessions.Peek(), desk.Session.Running)
 }
 
-func (s *Store) FocusInput()      { s.focusInput.Set(s.focusInput.Peek() + 1) }
+func (s *Store) FocusInput() {
+	if p := s.personal.Peek(); p != nil {
+		p.chat()
+	}
+	s.focusComposer()
+}
 func (s *Store) ToggleSidebar()   { s.side.layout.toggle() }
 func (s *Store) ToggleInspector() { s.panels.ToggleInspector() }
 
@@ -232,9 +239,16 @@ func (s *Store) sessionLimitBanner() {
 				kit.Icon("warning", 14).Style(st.TextColor(kit.Amber), st.NoShrink(true))
 				ui.Column().Style(kit.Grow, st.MinWidth(0), st.Gap(2)).Children(func() {
 					ui.Text(fmt.Sprintf("这个会话已写入 %.1f MB / %d MB（%d 个事件）。", float64(limits.SizeBytes)/1048576, limits.MaxSizeBytes/1048576, limits.EventCount)).Style(kit.Font(12), st.TextColor(kit.Amber), st.FontWeight(st.Medium))
-					ui.Text("接近上限后可能无法继续，越大打开和回放越慢，建议分叉出新会话继续。").Style(kit.Font(11), st.TextColor(kit.Secondary))
+					ui.Text(func() string {
+						if s.viewingMain() {
+							return "接近上限后可能无法继续，请在个人助手设置中新建主对话。"
+						}
+						return "接近上限后可能无法继续，越大打开和回放越慢，建议分叉出新会话继续。"
+					}).Style(kit.Font(11), st.TextColor(kit.Secondary))
 				})
-				kit.Button("分叉新会话", func() { s.BranchSession(s.here()) }).Disabled(func() bool { return s.state.Peek().Busy })
+				ui.Show(func() bool { return !s.viewingMain() }, func() {
+					kit.Button("分叉新会话", func() { s.BranchSession(s.here()) }).Disabled(func() bool { return s.state.Get().Busy })
+				})
 				kit.FilledIconButton("close", 24, 14, "忽略会话大小提示", func() { s.limitDismissed.Set(state.SessionID) })
 			})
 		})

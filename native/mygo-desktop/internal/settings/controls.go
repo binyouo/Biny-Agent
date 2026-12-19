@@ -484,3 +484,8 @@ func (c *Center) link(label, url string) ui.Element {
 		kit.Icon("external", 12)
 	})
 }
+
+// Toggle 供个人助手页面共用设置里的开关样式和无障碍状态。
+func Toggle(label string, on bool, run func(), busy func() bool) ui.Element {
+	return toggle(label, func() bool { return on }, func(bool) { run() }, busy)
+}

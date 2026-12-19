@@ -105,8 +105,8 @@
 | `personalSetMain` | `desktop:personal:set-main` | 同名引用 | app/sessions.go |
 | `personalNewMain` | `desktop:personal:new-main` | 同名引用 | settings/page_personal.go |
 | `personalPastMains` | `desktop:personal:past-mains` | 同名引用 | settings/page_personal.go |
-| `personalOverview` | `desktop:personal:overview` | 同名引用 | settings/page_personal.go |
-| `personalAction` | `desktop:personal:action` | 同名引用 | settings/page_personal.go |
+| `personalOverview` | `desktop:personal:overview` | 同名引用 | app/personal.go |
+| `personalAction` | `desktop:personal:action` | 同名引用 | app/personal.go |
 | `personalPreferences` | `desktop:personal:preferences` | 同名引用 | settings/page_personal.go |
 | `personalAddPreference` | `desktop:personal:add-preference` | 同名引用 | settings/page_personal.go |
 | `personalRemovePreference` | `desktop:personal:remove-preference` | 同名引用 | settings/page_personal.go |

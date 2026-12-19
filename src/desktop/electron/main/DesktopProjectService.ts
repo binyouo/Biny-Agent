@@ -617,9 +617,14 @@ export class DesktopProjectService {
       if (isNotFound(error)) return undefined;
       throw error;
     });
-    const summary = stored?.summary;
-    if (!summary) throw new Error(`Session not found: ${sessionId}`);
+    if (!stored) throw new Error(`Session not found: ${sessionId}`);
     const catalogRecord = await readSessionCatalogRecord(dataRoot, sessionId);
+    // 主对话先建目录记录和空文件。第一条用户消息到达前还没有事件摘要。
+    const summary = stored.summary ?? (paged && stored.sizeBytes === 0 && catalogRecord ? {
+      fileName: `${sessionId}.jsonl`, firstUserMessage: "", lastAssistantMessage: "", eventCount: 0,
+      createdAt: catalogRecord.createdAt, updatedAt: catalogRecord.updatedAt
+    } : undefined);
+    if (!summary) throw new Error(`Session not found: ${sessionId}`);
     const item: SessionCatalogItem = {
       id: sessionId,
       fileName: summary.fileName,

@@ -14,8 +14,7 @@ type pendingApproval struct {
 }
 
 func (s *Store) isPersonalViewing() bool {
-	here := s.here()
-	if main := s.personalMain.Get(); main.SessionID != "" && main == here {
+	if s.viewingMain() {
 		return true
 	}
 	workspace := s.workspace.Get()
@@ -26,7 +25,7 @@ func (s *Store) pendingApprovalItems() []pendingApproval {
 	if !s.isPersonalViewing() {
 		return nil
 	}
-	here := s.here()
+	here := desk.SessionRef{ProjectID: s.project.Get(), SessionID: s.session.Get()}
 	var items []pendingApproval
 	for _, session := range s.catalog.sessions.Get() {
 		if session.Status != "waiting_permission" || (session.ProjectID == here.ProjectID && session.ID == here.SessionID) {

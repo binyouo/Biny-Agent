@@ -74,7 +74,7 @@ func (s *Store) OpenSession(target desk.SessionRef) {
 			s.arrive(going)
 		}, "selectProject", target.ProjectID)
 	}
-	s.client.Op("session.open", target, nil, func(err error) {
+	s.client.Op("session.open", s.sessionOpenParams(target), nil, func(err error) {
 		if err != nil && nav == s.nav {
 			s.navigationFailed(nav, err)
 		}
@@ -125,7 +125,7 @@ func (s *Store) navigationFailed(nav int, err error) {
 func (s *Store) reopen() {
 	nav := s.nav
 	s.loading.Set(len(s.rows.Peek()) == 0)
-	s.client.Op("session.open", s.here(), nil, func(err error) {
+	s.client.Op("session.open", s.sessionOpenParams(s.here()), nil, func(err error) {
 		if nav != s.nav {
 			return
 		}

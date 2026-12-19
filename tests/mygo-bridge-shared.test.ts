@@ -131,6 +131,19 @@ test("共享模式互斥、浏览器环境持久化和 MCP 服务管理", {
     assert.equal(model.requests.length, requests);
     assert.deepEqual(readFileSync(config), settled);
     assert.equal(readFileSync(registration, "utf8"), obsolete);
+
+    // 使用临时档案打开个人助手和分页历史，汇总只读，不发送提示词。
+    const main = await active.desktop("personalMain");
+    assert.ok(main.projectId && main.sessionId);
+    assert.deepEqual((await active.call("bootstrap")).personalMain, main);
+    const opened = await active.call("session.open", { ...main, paged: true });
+    assert.equal(opened.title, "Biny");
+    assert.deepEqual(active.timeline(main.sessionId), []);
+    const overview = await active.desktop("personalOverview");
+    for (const key of ["approvals", "runs", "routines", "results", "sessions"]) {
+      assert.ok(Array.isArray(overview[key]), key);
+    }
+    assert.equal(model.requests.length, requests);
   } finally {
     await active.close();
     await model.close();

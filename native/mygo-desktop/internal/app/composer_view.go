@@ -424,6 +424,11 @@ func (v *composerView) toolbar() {
 			ui.Show(func() bool { _, level, _ := v.s.currentModel(); return level != "" }, v.thinkingButton)
 			v.modelButton()
 			ui.Show(func() bool { model, _, _ := v.s.currentModel(); return model.Fast() }, v.fastButton)
+			ui.DynamicOn(v.s.personal.Get, func(p *personalUI) {
+				if p != nil {
+					p.runningButton()
+				}
+			})
 		})
 		ui.Row().Style(st.NoShrink(true), st.Align(st.Center), st.Justify(st.End), st.Gap(8)).Children(func() {
 			v.memoryButton()
