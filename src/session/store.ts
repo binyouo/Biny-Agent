@@ -11,7 +11,9 @@ const sessionMetadataConcurrency = 8;
 const sessionDirectoryScanConcurrency = 8;
 
 export function isHeartbeatSessionId(sessionId: string): boolean {
-  return /^heartbeat-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(sessionId);
+  // 早期版本用固定 id `heartbeat` 存心跳，保留隐藏；带后缀的普通会话（如 heartbeat-discussion）仍可见。
+  return sessionId === "heartbeat"
+    || /^heartbeat-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/iu.test(sessionId);
 }
 
 const managedStateDirectories = ["attachments", "logs", "runs", "processes", "tool-results", "todos", "turns", "evals"] as const;
