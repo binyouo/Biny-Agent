@@ -39,8 +39,8 @@ type request struct {
 
 // Conn 是一条到适配器的连接。断开后等待中的调用全部得到 ErrDisconnected。
 type Conn struct {
-	writeMu sync.Mutex
-	w       io.WriteCloser
+	frames chan []byte
+	w      io.WriteCloser
 
 	mu      sync.Mutex
 	next    uint64
@@ -51,7 +51,8 @@ type Conn struct {
 
 // NewConn 开始读取 r，推送事件按到达顺序交给 onEvent；它阻塞时读取随之停下，压力传回适配器。
 func NewConn(r io.Reader, w io.WriteCloser, onEvent func(json.RawMessage)) *Conn {
-	c := &Conn{w: w, pending: map[uint64]chan reply{}, done: make(chan struct{})}
+	c := &Conn{w: w, frames: make(chan []byte), pending: map[uint64]chan reply{}, done: make(chan struct{})}
+	go c.write()
 	go c.read(bufio.NewReaderSize(r, 64<<10), onEvent)
 	return c
 }
@@ -111,11 +112,22 @@ func (c *Conn) fail() {
 	_ = c.w.Close()
 }
 
-// Close 关闭写端，适配器读到结尾后自行收尾退出。
-func (c *Conn) Close() {
-	c.writeMu.Lock()
-	defer c.writeMu.Unlock()
-	_ = c.w.Close()
+// Close 直接关闭管道，唤醒正在写入的协程和等待回执的调用方。
+func (c *Conn) Close() { c.fail() }
+
+// 单个写入方保证帧不会交错。管道写满时，调用方仍能取消等待。
+func (c *Conn) write() {
+	for {
+		select {
+		case <-c.done:
+			return
+		case frame := <-c.frames:
+			if _, err := c.w.Write(frame); err != nil {
+				c.fail()
+				return
+			}
+		}
+	}
 }
 
 // Call 发送请求并等待结果。ctx 取消只放弃等待，不撤回已发出的请求。
@@ -131,19 +143,24 @@ func (c *Conn) Call(ctx context.Context, op string, params, out any) error {
 	c.pending[id] = ch
 	c.mu.Unlock()
 
-	c.writeMu.Lock()
-	err := WriteFrame(c.w, request{ID: id, Op: op, Params: params})
-	c.writeMu.Unlock()
-	if err != nil {
+	defer func() {
 		c.mu.Lock()
 		delete(c.pending, id)
 		c.mu.Unlock()
-		select {
-		case <-c.done:
-			return ErrDisconnected
-		default:
-			return err
-		}
+	}()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	frame, err := encodeFrame(request{ID: id, Op: op, Params: params})
+	if err != nil {
+		return err
+	}
+	select {
+	case c.frames <- frame:
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-c.done:
+		return ErrDisconnected
 	}
 	select {
 	case r := <-ch:
@@ -152,9 +169,6 @@ func (c *Conn) Call(ctx context.Context, op string, params, out any) error {
 		}
 		return json.Unmarshal(r.result, out)
 	case <-ctx.Done():
-		c.mu.Lock()
-		delete(c.pending, id)
-		c.mu.Unlock()
 		return ctx.Err()
 	}
 }

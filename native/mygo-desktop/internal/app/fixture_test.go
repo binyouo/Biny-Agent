@@ -166,8 +166,17 @@ func TestChatFixture(t *testing.T) {
 	}
 	if f.Activity {
 		boxes["activity"] = f.bounds(t, r, "思考与工具调用")
-		title := r.store.rows.Peek()[1].data.Peek().Title
+		row := r.store.rows.Peek()[1].data.Peek()
+		title := row.Title
 		boxes["title"] = title
+		if detail := row.Header.Detail; detail != "" {
+			if row.Header.Live || row.Header.Waiting || isThinkingOnly(row) {
+				r.want(detail)
+				boxes["title"] = title + " " + detail
+			} else {
+				r.wantNo(detail)
+			}
+		}
 		text, ok := r.Find(title)
 		if !ok {
 			t.Fatal("missing activity title")
@@ -314,7 +323,7 @@ func TestChatFixture(t *testing.T) {
 				boxes["script"] = f.bounds(t, r, "脚本结果")
 				boxes["calls"] = f.bounds(t, r, "内部工具调用")
 			} else if f.Name == "thinking" {
-				r.click("已思考")
+				r.click("展开活动")
 				r.want("先核对请求编号")
 				r.wantNo("**检查会话记录**")
 			} else {
@@ -327,13 +336,17 @@ func TestChatFixture(t *testing.T) {
 						t.Fatal("缺少执行阶段")
 					}
 				}
-				r.click("执行 echo attempt-1")
+				r.click("运行 echo attempt-1")
 				r.want("命令输出")
 				if _, ok := r.Find("attempt-1"); !ok {
 					t.Fatal("命令正文缺失", r.Texts())
 				}
 			}
-			if calls := r.backend.named("item.detail"); len(calls) != 1 {
+			wantCalls := 1
+			if f.Name == "thinking" {
+				wantCalls = 0
+			}
+			if calls := r.backend.named("item.detail"); len(calls) != wantCalls {
 				t.Fatalf("详情请求次数 %d", len(calls))
 			}
 			outer, rail := f.bounds(t, r, "思考与工具调用"), f.bounds(t, r, "执行时间线")

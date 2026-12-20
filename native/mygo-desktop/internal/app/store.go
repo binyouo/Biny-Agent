@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"maps"
+	"reflect"
 	"slices"
 	"time"
 
@@ -31,6 +32,8 @@ type Platform struct {
 // Row 是时间线的一行。整行变化写 data，正文增量只写 text，互不牵连。
 type Row struct {
 	selection     *ui.Signal[activitySelection]
+	bulkOpen      *ui.Signal[*bool]
+	activityTitle *ui.Signal[string]
 	taskCollapsed bool
 	Key           string
 	Kind          string
@@ -40,7 +43,7 @@ type Row struct {
 }
 
 func newRow(data RowData) *Row {
-	return &Row{Key: data.Key, Kind: data.Kind, data: ui.NewSignalFunc(data, nil), text: ui.NewSignal(data.Text), done: ui.NewSignal(data.Done)}
+	return &Row{activityTitle: ui.NewSignal(""), bulkOpen: ui.NewSignal[*bool](nil), Key: data.Key, Kind: data.Kind, data: ui.NewSignalFunc(data, nil), text: ui.NewSignal(data.Text), done: ui.NewSignal(data.Done)}
 }
 
 func (r *Row) update(data RowData) {
@@ -54,6 +57,8 @@ type params map[string]any
 // Store 是界面的全部状态，只在界面线程读写。窗口关闭后它继续存在，重开窗口直接沿用。
 type Store struct {
 	browserLinks                             bool
+	toolDetailExpansion                      *ui.Signal[string]
+	showEditDiffPreview                      *ui.Signal[bool]
 	showTokens, collapseThinking, dollarMath *ui.Signal[bool]
 	historyBusy                              *ui.Signal[bool]
 	branching                                map[desk.SessionRef]bool
@@ -169,7 +174,7 @@ func NewStore(backend desk.Backend, prefs *desk.Prefs, platform Platform, post f
 		phase: ui.NewSignal(bridge.Starting), phaseError: ui.NewSignal(""), notices: kit.NewNotices(),
 		project: ui.NewSignal(""), workspace: ui.NewSignalFunc(desk.Workspace{}, nil), session: ui.NewSignal(""), draftProject: ui.NewSignal(""),
 		heroStart: ui.NewSignal(false), pending: ui.NewSignal(desk.SessionRef{}), personalMain: ui.NewSignal(desk.SessionRef{}), personal: ui.NewSignal[*personalUI](nil),
-		referenceTarget: ui.NewSignal(sourceLocation{}), showTokens: ui.NewSignal(true), collapseThinking: ui.NewSignal(true), dollarMath: ui.NewSignal(true), clock: ui.NewSignal(0), focusInput: ui.NewSignal(0), toEnd: ui.NewSignal(0),
+		referenceTarget: ui.NewSignal(sourceLocation{}), showTokens: ui.NewSignal(true), toolDetailExpansion: ui.NewSignal("auto"), showEditDiffPreview: ui.NewSignal(true), collapseThinking: ui.NewSignal(true), dollarMath: ui.NewSignal(true), clock: ui.NewSignal(0), focusInput: ui.NewSignal(0), toEnd: ui.NewSignal(0),
 		state: ui.NewSignalFunc(SessionState{}, nil), rows: ui.NewSignalFunc[[]*Row](nil, slices.Equal),
 		historyBusy: ui.NewSignal(false), branching: map[desk.SessionRef]bool{}, earlierBusy: ui.NewSignal(false),
 		rowIndex: map[string]*Row{}, hasEarlier: ui.NewSignal(false), loading: ui.NewSignal(true),
@@ -695,7 +700,7 @@ func (scope activityScope) request(s *Store, id string) params {
 func (s *Store) itemDetail(scope activityScope, item ActivityItem) *detail {
 	entry := s.details[scope.key(item.ID)]
 	if entry == nil {
-		entry = &detail{value: ui.NewSignalFunc(ItemDetail{}, nil), state: ui.NewSignal("loading")}
+		entry = &detail{value: ui.NewSignalFunc(ItemDetail{}, func(a, b ItemDetail) bool { return reflect.DeepEqual(a, b) }), state: ui.NewSignal("loading")}
 		s.details[scope.key(item.ID)] = entry
 	}
 	entry.latest = item

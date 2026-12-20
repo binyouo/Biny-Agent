@@ -63,14 +63,14 @@ func main() {
 	if layoutErr == nil {
 		d.supervisor = bridge.NewSupervisor(bridge.Command{Node: layout.Node, Entry: layout.Entry, Env: layout.Environment(os.Environ()), Log: logFile},
 			func(phase bridge.Phase, err error) {
-				d.queue.Post(func() {
+				d.queue.PostEvent(func() {
 					if d.captureHidden && (phase == bridge.Restarting || phase == bridge.Failed) {
 						d.show()
 					}
 					d.store.OnPhase(phase, err)
 				})
 			},
-			func(event json.RawMessage) { d.queue.Post(func() { d.store.OnEvent(event) }) })
+			func(event json.RawMessage) { d.queue.PostEvent(func() { d.store.OnEvent(event) }) })
 		backend = d.supervisor
 	}
 	d.store = app.NewStore(backend, desk.OpenPrefs(filepath.Join(layout.DataDir, "ui", "preferences.json")), d.platform(layout.Shared), func(fn func()) { d.queue.Post(fn) })
@@ -225,7 +225,12 @@ func (d *desktop) menu() *mygo.Menu {
 	item := func(label, accelerator string, run func()) *mygo.MenuItem {
 		return &mygo.MenuItem{Label: label, Accelerator: accelerator, Click: func(*mygo.MenuItem, *mygo.Window) {
 			d.show()
-			d.window.Update(run)
+			d.window.Update(func() {
+				if d.store.ModalOpen() {
+					return
+				}
+				run()
+			})
 		}}
 	}
 	role := func(role mygo.MenuRole, label string) *mygo.MenuItem { return &mygo.MenuItem{Role: role, Label: label} }

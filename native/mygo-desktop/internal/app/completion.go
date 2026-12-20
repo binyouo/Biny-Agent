@@ -59,8 +59,13 @@ func (p *completion) slash() (from, to int, query string, ok bool) {
 func slashKey(from, to int, query string) string { return fmt.Sprintf("/%d:%d:%s", from, to, query) }
 
 func (p *completion) slashOptions() []slashItem {
-	if _, _, query, ok := p.slash(); ok {
-		return filterSlash(slashItems(p.s.tools.Get().Skills), query)
+	if from, _, query, ok := p.slash(); ok {
+		items := slashItems(p.s.tools.Get().Skills)
+		if from != 0 {
+			// 句中斜杠仅支持技能调用，不列出仅句首生效的斜杠命令。
+			items = slices.DeleteFunc(items, func(item slashItem) bool { return !item.Skill })
+		}
+		return filterSlash(items, query)
 	}
 	return nil
 }

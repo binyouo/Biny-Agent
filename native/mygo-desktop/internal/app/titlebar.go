@@ -100,11 +100,14 @@ func (s *Store) titleBar() {
 		}
 		return 18
 	}
-	// 侧栏收起后，左侧要给红绿灯和三个常驻按钮留出位置。
+	// 侧栏收起后，左侧要给红绿灯和三个常驻按钮留出位置；右侧与对话列同样让出浮动工具条宽度，保持视觉居中对齐。
 	lead := func() float32 {
 		return inline() + max(0, max(sidebarChromeWidth, layout.visual.Get())-layout.flow.Get())
 	}
-	ui.Row().DragWindow().Style(st.Position(st.Absolute), st.Top(0), st.Left(0), st.Right(0), st.Height(titlebarHeight), st.Align(st.Center), st.Justify(st.Center), st.PaddingTop(10), st.PaddingLeft(lead), st.PaddingRight(inline)).Children(func() {
+	trail := func() float32 {
+		return inline() + s.panels.RailInset()
+	}
+	ui.Row().DragWindow().Style(st.Position(st.Absolute), st.Top(0), st.Left(0), st.Right(0), st.Height(titlebarHeight), st.Align(st.Center), st.Justify(st.Center), st.PaddingTop(10), st.PaddingLeft(lead), st.PaddingRight(trail)).Children(func() {
 		ui.DynamicOn(s.personal.Get, func(p *personalUI) {
 			if p != nil {
 				p.tabs()
@@ -112,7 +115,7 @@ func (s *Store) titleBar() {
 			}
 			ui.Column().Style(st.MinWidth(0), st.MaxWidth(560), st.Align(st.Center), st.Gap(1)).Children(func() {
 				ui.Show(func() bool { return layout.collapsed.Get() && s.title() != "" }, func() {
-					ui.Text(s.title).Style(st.SingleLine(true), st.MaxWidth(st.Fill), kit.Font(kit.SizeBody), st.FontWeight(st.Medium), st.LineHeight(1.38)).TooltipTruncated()
+					ui.Text(s.title).Style(st.SingleLine(true), st.MaxWidth(st.Fill), kit.Font(kit.SizeBody), st.FontWeight(st.Medium), st.LineHeight(1.38))
 				})
 				s.contextBar()
 			})

@@ -38,15 +38,17 @@ func TestScriptDetails(t *testing.T) {
 			{"id": "b", "tool": "Bash", "status": "success", "result": params{"text": "package main"}},
 		}}
 	r.executionDetail(2, params{"kind": "parameters", "fields": []params{{"name": "limit", "value": "100"}}}, block)
-	for _, text := range []string{"limit", "100", "失败", "~50 tokens saved", "日志内容", "返回值", "42", "脚本异常"} {
+	for _, text := range []string{"limit", "100", "~50 tokens saved", "日志内容", "返回值", "42", "脚本异常"} {
 		r.want(text)
 	}
+	r.wantNo("失败")
 	r.wantNo("内部调用 Read")
 	r.click("2 次工具调用")
-	r.want("文件不存在")
-	r.want("300ms")
+	r.wantNo("文件不存在")
 	r.wantNo("demo.go")
+	r.want("300ms")
 	r.click("内部调用 Read")
+	r.want("文件不存在")
 	r.want("demo.go")
 	r.wantNo("package main")
 	r.click("内部调用 Bash")

@@ -147,7 +147,9 @@ func (c *Center) personalPage() {
 					for _, side := range []struct{ key, word, label string }{{"start", "从", "安静时段开始"}, {"end", "到", "安静时段结束"}} {
 						ui.Text(side.word).Style(kit.Grow)
 						timeField(side.label, func() string { return str(quiet(), side.key) }, func(value string) {
-							update(put(settings.value.Peek()["quietHours"].(doc), value, side.key), "quietHours")
+							if current := fields(settings.value.Peek(), "quietHours"); current != nil {
+								update(put(current, value, side.key), "quietHours")
+							}
 						}, disabled)
 					}
 				})

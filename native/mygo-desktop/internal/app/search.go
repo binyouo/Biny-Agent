@@ -34,11 +34,11 @@ type workspaceFile struct {
 // search 是「快速打开」：项目、任务和当前项目的文件。已加载的内容立即匹配，历史会话和文件随后补上。
 type search struct {
 	s     *Store
-	open  *ui.Signal[bool]
-	query *ui.Signal[string]
-	items *ui.Signal[[]searchItem]
-	at    *ui.Signal[int]
-	seq   int
+	open       *ui.Signal[bool]
+	query      *ui.Signal[string]
+	items      *ui.Signal[[]searchItem]
+	selectedID *ui.Signal[string]
+	seq        int
 
 	older, files *ui.Signal[[]searchItem]
 	// historyPartial、fileState 说明结果为什么可能不完整。
@@ -52,7 +52,7 @@ type search struct {
 
 func newSearch(s *Store) *search {
 	list := func() *ui.Signal[[]searchItem] { return ui.NewSignalFunc[[]searchItem](nil, slices.Equal) }
-	return &search{s: s, open: ui.NewSignal(false), query: ui.NewSignal(""), items: list(), at: ui.NewSignal(0), older: list(), files: list(), historyPartial: ui.NewSignal(false), fileState: ui.NewSignal("")}
+	return &search{s: s, open: ui.NewSignal(false), query: ui.NewSignal(""), items: list(), selectedID: ui.NewSignal(""), older: list(), files: list(), historyPartial: ui.NewSignal(false), fileState: ui.NewSignal("")}
 }
 
 func (s *Store) OpenSearch() {
@@ -84,7 +84,7 @@ func (f *search) sessionItem(session desk.Session) searchItem {
 		name = project.Name
 	}
 	return searchItem{
-		ID: "session:" + session.ProjectID + ":" + session.ID, Label: session.Title, Detail: name + " · " + firstOf(session.FirstUserMessage, "空会话"), Group: "任务", Kind: "session",
+		ID: "session:" + session.ProjectID + ":" + session.ID, Label: sessionTitle(session), Detail: name + " · " + firstOf(session.FirstUserMessage, "空会话"), Group: "任务", Kind: "session",
 		Project: session.ProjectID, Target: session.ID, keywords: project.Name + "\n" + project.Path + "\n" + session.FirstUserMessage,
 	}
 }
@@ -103,7 +103,7 @@ func (f *search) loaded() []searchItem {
 func (f *search) run(query string) {
 	f.seq++
 	seq, query := f.seq, strings.TrimSpace(query)
-	f.at.Set(0)
+	f.selectedID.Set("")
 	f.older.Set(nil)
 	f.files.Set(nil)
 	f.historyPartial.Set(false)
@@ -251,6 +251,20 @@ func (f *search) view() {
 	kit.Dialog(f.open, 680, "快速打开", nil, f.palette)
 }
 
+func (f *search) selectedIndex(results []searchItem) int {
+	if len(results) == 0 {
+		return -1
+	}
+	if id := f.selectedID.Get(); id != "" {
+		for i, item := range results {
+			if item.ID == id {
+				return i
+			}
+		}
+	}
+	return 0
+}
+
 func (f *search) palette() {
 	c := ui.Current()
 	ui.Watch(f.query.Get, func(query, before string) {
@@ -263,13 +277,14 @@ func (f *search) palette() {
 		if len(results) == 0 {
 			return false
 		}
+		at := ui.Untrack(func() int { return f.selectedIndex(results) })
 		switch k.Key {
 		case ui.KeyDown:
-			f.at.Set((f.at.Peek() + 1) % len(results))
+			f.selectedID.Set(results[(at+1)%len(results)].ID)
 		case ui.KeyUp:
-			f.at.Set((f.at.Peek() - 1 + len(results)) % len(results))
+			f.selectedID.Set(results[(at-1+len(results))%len(results)].ID)
 		case ui.KeyEnter:
-			f.choose(results[min(f.at.Peek(), len(results)-1)])
+			f.choose(results[at])
 		default:
 			return false
 		}
@@ -295,7 +310,7 @@ func (f *search) palette() {
 							group = item.Group
 							ui.Text(group).Style(st.Padding(4, 12), st.Margin(4, 0, 2, 0), kit.Font(kit.SizeCaption), st.FontWeight(st.Medium), st.TextColor(kit.Tertiary))
 						}
-						f.row(i, item)
+						f.row(results, i, item)
 					}
 				})
 			})
@@ -317,13 +332,17 @@ func (f *search) emptyText() string {
 	return "没有匹配结果"
 }
 
-func (f *search) row(index int, item searchItem) {
-	current := func() bool { return f.at.Get() == index }
-	icon, action := map[string]string{"recent": "search", "project": "folder", "file": "file-text"}[item.Kind], "打开"
+func (f *search) row(results *ui.Memo[[]searchItem], index int, item searchItem) {
+	current := func() bool {
+		items := results.Get()
+		at := f.selectedIndex(items)
+		return at >= 0 && at < len(items) && items[at].ID == item.ID
+	}
+	icon, action := map[string]string{"recent": "search", "project": "folder", "session": "message", "file": "file-text"}[item.Kind], "打开"
 	if item.Kind == "file" {
 		action = "在侧边打开"
 	}
-	row := ui.ButtonBase().Role(ui.RoleOption).Label(item.Label+"，"+item.Detail).AccessSelected(current).FocusRing(false).OnPointerMove(func(_, _ float32) { f.at.Set(index) }).OnClick(func() { f.choose(item) }).Style(
+	row := ui.ButtonBase().Role(ui.RoleOption).Label(item.Label+"，"+item.Detail).AccessSelected(current).FocusRing(false).OnPointerMove(func(_, _ float32) { f.selectedID.Set(item.ID) }).OnClick(func() { f.choose(item) }).Style(
 		st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Start), st.Gap(8), st.Padding(8, 12), st.Margin(0, 0, 2, 0), st.Radius(5), kit.Font(kit.SizeBody), st.When(current, st.Background(kit.Hover)))
 	row.Children(func() {
 		kit.Icon(firstOf(icon, "edit"), 14)
@@ -338,7 +357,7 @@ func (f *search) row(index int, item searchItem) {
 		ui.Text(action).Style(st.NoShrink(true), st.TextColor(kit.Secondary), kit.Font(11))
 	})
 	ui.Watch(current, func(on, _ bool) {
-		if on && index > 0 {
+		if on {
 			row.ScrollIntoView(ui.ScrollIntoViewOptions{})
 		}
 	})
@@ -369,7 +388,7 @@ func (f *search) footer(focus func()) {
 				notice("文件扫描不完整", false)
 			}
 			if !f.historyPartial.Get() && !incomplete {
-				for _, hint := range [][]string{{"Navigate", "↑", "↓"}, {"Select", "↵"}, {"Close", "Esc"}} {
+				for _, hint := range [][]string{{"切换", "↑", "↓"}, {"打开", "↵"}, {"关闭", "Esc"}} {
 					ui.Row().Style(st.Align(st.Center), st.Gap(4)).Children(func() {
 						for _, name := range hint[1:] {
 							kit.KeyCap(name)

@@ -88,6 +88,7 @@ func TestWebSearchBrowserAndCookies(t *testing.T) {
 	r.last("importCookies")
 	r.want("已从剪贴板导入小红书 Cookie")
 	r.click("清除 Cookie")
+	r.clickIn("清除小红书 Cookie？", "清除")
 	r.last("clearCookies")
 	r.want("已清除小红书 Cookie")
 	r.enter("网站地址", "https://example.com/login")

@@ -117,10 +117,15 @@ func newFiles(p *Panels, s *scope) *files {
 }
 func (f *files) load() { f.readDir(".", false) }
 func (f *files) readDir(name string, refresh bool) {
-	if f.dirs[name] != nil && !refresh {
+	prev := f.dirs[name]
+	if prev != nil && !refresh {
 		return
 	}
 	d := &directory{loading: true}
+	if prev != nil {
+		// 刷新时保留旧条目，避免整棵文件树塌成“正在读取目录…”。
+		d.Entries = prev.Entries
+	}
 	f.dirs[name] = d
 	f.revision.Set(f.revision.Peek() + 1)
 	f.p.shell.Client.Invoke(func(result directory, err error) {
@@ -356,13 +361,11 @@ func (f *files) runHtml(name string) {
 			f.p.shell.Fail(fmt.Errorf("没有可运行的 HTML 预览地址"))
 			return
 		}
-		f.p.shell.Client.Post(func() {
-			if f.p.scope.Peek().project != f.project {
-				return
-			}
-			f.p.browser.action(f.project, map[string]any{"type": "new", "url": result.URL})
-			f.p.Show(Browser)
-		})
+		if f.p.scope.Peek().project != f.project {
+			return
+		}
+		f.p.browser.action(f.project, map[string]any{"type": "new", "url": result.URL})
+		f.p.Show(Browser)
 	}, "htmlPreviewUrl", f.project, name)
 }
 
@@ -383,6 +386,7 @@ func (f *files) imageDocument(file *preview) {
 				failure.Set("图片无法内联预览，请使用系统应用打开。")
 			}
 		}, "readInlineImage", f.project, file.Path, false)
+		fit := ui.NewSignal(true)
 		zoom := ui.NewSignal(100)
 		rotation := ui.NewSignal(0)
 		ui.Dynamic(func() {
@@ -393,12 +397,12 @@ func (f *files) imageDocument(file *preview) {
 				if src != nil {
 					w, h := ui.ImageSize(src)
 					ui.Text(fmt.Sprintf("%d × %d", int(w), int(h))).Style(kit.Font(11), st.TextColor(kit.Tertiary), kit.Tabular)
-					toolButton("minus", 24, 14, "缩小图片", func() { zoom.Update(func(v int) int { return max(25, int(float32(v)/1.25)) }) }).Disabled(func() bool { return zoom.Get() <= 25 })
+					toolButton("minus", 24, 14, "缩小图片", func() { fit.Set(false); zoom.Update(func(v int) int { return max(25, int(float32(v)/1.25)) }) }).Disabled(func() bool { return !fit.Get() && zoom.Get() <= 25 })
 					ui.Text(func() string { return fmt.Sprintf("%d%%", zoom.Get()) }).Style(kit.Font(11), st.TextColor(kit.Secondary), kit.Tabular)
-					toolButton("add", 24, 14, "放大图片", func() { zoom.Update(func(v int) int { return min(400, int(float32(v)*1.25)) }) }).Disabled(func() bool { return zoom.Get() >= 400 })
+					toolButton("add", 24, 14, "放大图片", func() { fit.Set(false); zoom.Update(func(v int) int { return min(400, int(float32(v)*1.25)) }) }).Disabled(func() bool { return !fit.Get() && zoom.Get() >= 400 })
 					toolButton("undo", 24, 14, "向左旋转图片", func() { rotation.Update(func(v int) int { return v - 90 }) })
 					toolButton("redo", 24, 14, "向右旋转图片", func() { rotation.Update(func(v int) int { return v + 90 }) })
-					toolButton("expand", 24, 14, "适应窗口", func() { zoom.Set(100); rotation.Set(0) })
+					toolButton("expand", 24, 14, "适应窗口", func() { fit.Set(true); zoom.Set(100); rotation.Set(0) })
 				}
 			})
 			switch {
@@ -409,10 +413,33 @@ func (f *files) imageDocument(file *preview) {
 			default:
 				w, h := ui.ImageSize(src)
 				scale := func() float32 { return float32(zoom.Get()) / 100 }
+				swapped := func() bool {
+					deg := rotation.Get() % 180
+					return deg == 90 || deg == -90
+				}
 				ui.Box().Style(kit.Grow, st.MinHeight(0), st.Width(st.Fill), st.Overflow(st.Scroll), st.Background(kit.Code), st.Align(st.Center), st.Justify(st.Center)).Children(func() {
-					ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain).Style(
-						st.Width(func() float32 { return max(24, w*scale()) }), st.Height(func() float32 { return max(16, h*scale()) }), st.Rotate(func() float32 { return float32(rotation.Get()) }),
-					)
+					ui.Show(fit.Get, func() {
+						ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain).Style(
+							st.MaxWidth(st.Percent(100)), st.MaxHeight(st.Percent(100)), st.Width(st.Fill), st.Height(st.Fill),
+							st.Rotate(func() float32 { return float32(rotation.Get()) }),
+						)
+					}, func() {
+						ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain).Style(
+							st.Width(func() float32 {
+								if swapped() {
+									return max(24, h*scale())
+								}
+								return max(24, w*scale())
+							}),
+							st.Height(func() float32 {
+								if swapped() {
+									return max(16, w*scale())
+								}
+								return max(16, h*scale())
+							}),
+							st.Rotate(func() float32 { return float32(rotation.Get()) }),
+						)
+					})
 				})
 			}
 		})

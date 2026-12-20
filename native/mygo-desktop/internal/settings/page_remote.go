@@ -356,31 +356,23 @@ func (r *remotePage) view() {
 }
 
 func (r *remotePage) body() {
-	ui.Dynamic(func() {
-		status := r.status.get()
-		ready := r.status.ready.Get()
-		busy := r.work.busy()
-		problem := func() string {
-			if message := r.work.err.Get(); message != "" {
-				return message
-			}
-			return r.status.err.Get()
+	problem := func() string {
+		if message := r.work.err.Get(); message != "" {
+			return message
 		}
-		failure(problem, func() { r.work.err.Set(""); r.refresh() })
-		if !ready && r.status.err.Get() == "" {
-			note("正在读取连接状态…")
-		}
-		if r.notice.Get() != "" {
-			ui.Text(r.notice).Role(ui.RoleStatus).Style(caption, st.TextColor(kit.Green))
-		}
-		if !ready {
-			return
-		}
-		r.connection(status, busy)
-		if status.State != "disabled" {
-			r.pairing(status, busy)
-		}
-		r.hostsSection(busy)
+		return r.status.err.Get()
+	}
+	failure(problem, func() { r.work.err.Set(""); r.refresh() })
+	ui.Show(func() bool { return !r.status.ready.Get() && r.status.err.Get() == "" }, func() {
+		note("正在读取连接状态…")
+	})
+	ui.Show(func() bool { return r.notice.Get() != "" }, func() {
+		ui.Text(r.notice.Get).Role(ui.RoleStatus).Style(caption, st.TextColor(kit.Green))
+	})
+	ui.Show(r.status.ready.Get, func() {
+		r.connection()
+		ui.Show(func() bool { return r.status.get().State != "disabled" }, r.pairing)
+		r.hostsSection()
 	})
 }
 
@@ -423,27 +415,32 @@ func urlParse(value string) (string, error) {
 	return "", fmt.Errorf("not a url")
 }
 
-func (r *remotePage) connection(status remoteAccessStatus, busy bool) {
-	enabled := status.State != "disabled"
-	relayMode := "official"
-	if r.customRelay.Get() || !status.OfficialRelay {
-		relayMode = "custom"
+func (r *remotePage) connection() {
+	enabled := func() bool { return r.status.get().State != "disabled" }
+	busy := func() bool { return r.work.busy() }
+	disabled := func() bool { return r.work.busy() || !r.status.ready.Get() }
+	relayMode := func() string {
+		if r.customRelay.Get() || !r.status.get().OfficialRelay {
+			return "custom"
+		}
+		return "official"
 	}
 	section("连接", func() {
 		rows(func() {
-			switchRow("允许手机连接", remoteStateText(status), func() bool { return enabled }, r.toggle, func() bool { return busy || !r.status.ready.Get() })
+			switchRow("允许手机连接", func() string { return remoteStateText(r.status.get()) }, enabled, r.toggle, disabled)
 			row("设备名称", "手机上显示的这台电脑的名称。", func() {
-				field := ui.TextInputBase(r.hostName).Placeholder(status.HostName)
+				field := ui.TextInputBase(r.hostName).Placeholder(func() string { return r.status.get().HostName })
 				field.Label("设备名称").FocusRing(false).Style(fieldBase, st.Width(200))
 				field.OnChange(func() { r.hostNameDirty.Set(true) }).OnSubmit(r.commitHostName)
 				field.OnFocus(func(in bool) {
 					if !in {
 						r.commitHostName()
 					}
-				}).Disabled(func() bool { return busy || !r.status.ready.Get() })
+				}).Disabled(disabled)
 			})
 			row("中继", func() string {
-				if relayMode == "official" {
+				status := r.status.get()
+				if relayMode() == "official" {
 					return "内置的 Biny 中继（" + relayHost(status.Relay) + "），无需部署。"
 				}
 				if !status.OfficialRelay {
@@ -451,11 +448,11 @@ func (r *remotePage) connection(status remoteAccessStatus, busy bool) {
 				}
 				return "填写自建中继的 HTTPS 地址后生效。"
 			}, func() {
-				segmented("中继", []option{{"official", "Biny 中继"}, {"custom", "自建中继"}}, func() string { return relayMode }, r.chooseRelay, func() bool { return busy || !r.status.ready.Get() })
+				segmented("中继", []option{{"official", "Biny 中继"}, {"custom", "自建中继"}}, relayMode, r.chooseRelay, disabled)
 			})
-			ui.Show(func() bool { return relayMode == "custom" }, func() {
+			ui.Show(func() bool { return relayMode() == "custom" }, func() {
 				row("中继地址", func() string {
-					if enabled {
+					if enabled() {
 						return "更换中继会生成新的配对码，手机需要重新扫码。"
 					}
 					return "填写自己部署的中继 HTTPS 地址。"
@@ -465,7 +462,7 @@ func (r *remotePage) connection(status remoteAccessStatus, busy bool) {
 						field.Label("中继地址").FocusRing(false).Style(fieldBase, st.Width(220))
 						field.OnChange(func() { r.relayDirty.Set(true) }).Disabled(busy)
 						ui.Show(func() bool {
-							return strings.TrimSpace(r.relayDraft.Get()) != "" && strings.TrimSpace(r.relayDraft.Get()) != status.Relay
+							return strings.TrimSpace(r.relayDraft.Get()) != "" && strings.TrimSpace(r.relayDraft.Get()) != r.status.get().Relay
 						}, func() {
 							button("使用", secondary, r.useRelay).Disabled(busy)
 						})
@@ -473,6 +470,7 @@ func (r *remotePage) connection(status remoteAccessStatus, busy bool) {
 				})
 			})
 			row("中继令牌", func() string {
+				status := r.status.get()
 				switch {
 				case status.TokenRejected && status.HasToken:
 					return "中继拒绝了这个令牌，请换一个有效的令牌。"
@@ -488,17 +486,17 @@ func (r *remotePage) connection(status remoteAccessStatus, busy bool) {
 			}, func() {
 				ui.Row().Style(st.Align(st.Center), st.Gap(8)).Children(func() {
 					field := ui.TextInputBase(r.token).Placeholder(func() string {
-						if status.HasToken {
+						if r.status.get().HasToken {
 							return "已保存，输入新令牌可替换"
 						}
 						return "粘贴中继令牌"
 					})
-					field.Label("中继令牌").FocusRing(false).Style(fieldBase, st.Width(200))
+					field.Password(true).Label("中继令牌").FocusRing(false).Style(fieldBase, st.Width(200))
 					field.OnSubmit(r.saveToken).Disabled(busy)
 					ui.Show(func() bool { return strings.TrimSpace(r.token.Get()) != "" }, func() {
 						button("保存", secondary, r.saveToken).Disabled(busy)
 					}, func() {
-						ui.Show(func() bool { return status.HasToken }, func() {
+						ui.Show(func() bool { return r.status.get().HasToken }, func() {
 							button("清除", quiet, r.clearToken).Disabled(busy)
 						})
 					})
@@ -510,21 +508,33 @@ func (r *remotePage) connection(status remoteAccessStatus, busy bool) {
 		kit.Icon("shield", 14)
 		ui.Text("端到端加密始终开启：只有手机和这台电脑能解密内容，中继只转发密文。")
 	})
-	if !status.Persistent {
+	ui.Show(func() bool { return !r.status.get().Persistent }, func() {
 		note("系统加密存储不可用：设置不会跨重启保存，重启后需要重新开启并配对。")
-	}
-	if status.Error != "" && !status.TokenRejected {
-		ui.Text(status.Error).Role(ui.RoleAlert).Style(caption, st.TextColor(kit.Red))
-	}
+	})
+	ui.Show(func() bool {
+		status := r.status.get()
+		return status.Error != "" && !status.TokenRejected
+	}, func() {
+		ui.Text(func() string { return r.status.get().Error }).Role(ui.RoleAlert).Style(caption, st.TextColor(kit.Red))
+	})
 }
 
-func (r *remotePage) pairing(status remoteAccessStatus, busy bool) {
+func (r *remotePage) pairing() {
+	busy := func() bool { return r.work.busy() }
 	sectionAbout("配对手机", "用手机相机扫码即可打开 Biny 并通过加密通道连接。二维码包含密钥，只展示给自己的手机。", func() {
-		if len(status.Devices) > 0 {
+		ui.Show(func() bool { return len(r.status.get().Devices) > 0 }, func() {
 			rows(func() {
-				for _, device := range status.Devices {
-					device := device
-					row(device.Name, func() string {
+				ui.For(func() []remoteDevice { return r.status.get().Devices }, func(d remoteDevice) string { return d.ID }, func(initial remoteDevice) {
+					deviceOf := func() remoteDevice {
+						for _, d := range r.status.get().Devices {
+							if d.ID == initial.ID {
+								return d
+							}
+						}
+						return initial
+					}
+					row(func() string { return deviceOf().Name }, func() string {
+						device := deviceOf()
 						parts := []string{}
 						if device.App != "" {
 							parts = append(parts, device.App)
@@ -537,61 +547,64 @@ func (r *remotePage) pairing(status remoteAccessStatus, busy bool) {
 						return strings.Join(parts, " · ")
 					}, func() {
 						ui.Row().Style(st.Align(st.Center), st.Gap(8)).Children(func() {
-							choose("远程控制 "+device.Name, fixed([]option{{"ask", "每次询问"}, {"always", "始终允许"}}), func() string {
-								if device.RemoteControl == "always" {
+							choose("远程控制 "+initial.Name, fixed([]option{{"ask", "每次询问"}, {"always", "始终允许"}}), func() string {
+								if deviceOf().RemoteControl == "always" {
 									return "always"
 								}
 								return "ask"
-							}, func(value string) { r.setRemoteControl(device, value) }, func() bool { return busy })
-							button("移除 "+device.Name, quiet, func() { r.removeDevice(device) }).Disabled(busy)
+							}, func(value string) { r.setRemoteControl(ui.Untrack(deviceOf), value) }, busy)
+							button(func() string { return "移除 " + deviceOf().Name }, quiet, func() { r.removeDevice(ui.Untrack(deviceOf)) }).Disabled(busy)
 						})
 					})
-				}
-			})
-		}
-		if link := status.activePairing(); link != "" {
-			ui.Column().Style(card, pad(12, 20), st.Gap(10)).Children(func() {
-				ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
-					ui.Text("配对链接").Style(heading)
-					ui.Text("此链接拥有这台 Biny 的完全控制权，仅与自己的设备分享。").Style(caption, kit.Grow)
 				})
-				ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
-					text := func() string {
-						if r.secretVisible.Get() {
-							return status.PairingURL
-						}
-						return strings.Repeat("•", 36)
-					}
-					ui.Text(text).Selectable().Style(fontMono, kit.Grow, st.SingleLine(true))
-					button(func() string {
-						if r.secretVisible.Get() {
-							return "隐藏"
-						}
-						return "显示"
-					}, secondary, func() { r.secretVisible.Set(!r.secretVisible.Peek()) })
-					button(func() string {
-						if r.copied.Get() {
-							return "已复制"
-						}
-						return "复制"
-					}, secondary, func() {
-						ui.Current().WriteClipboard(status.PairingURL)
-						r.copied.Set(true)
-						ui.Current().After(2*time.Second, func() { r.copied.Set(false) })
+			})
+		})
+		ui.DynamicOn(func() string { return r.status.get().activePairing() }, func(link string) {
+			if link != "" {
+				ui.Column().Style(card, pad(12, 20), st.Gap(10)).Children(func() {
+					ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
+						ui.Text("配对链接").Style(heading)
+						ui.Text("此链接拥有这台 Biny 的完全控制权，仅与自己的设备分享。").Style(caption, kit.Grow)
 					})
-					button("重新生成", quiet, r.regenerate).Disabled(busy)
+					ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
+						text := func() string {
+							if r.secretVisible.Get() {
+								return r.status.get().PairingURL
+							}
+							return strings.Repeat("•", 36)
+						}
+						ui.Text(text).Selectable().Style(fontMono, kit.Grow, st.SingleLine(true))
+						button(func() string {
+							if r.secretVisible.Get() {
+								return "隐藏"
+							}
+							return "显示"
+						}, secondary, func() { r.secretVisible.Set(!r.secretVisible.Peek()) })
+						button(func() string {
+							if r.copied.Get() {
+								return "已复制"
+							}
+							return "复制"
+						}, secondary, func() {
+							ui.Current().WriteClipboard(r.status.value.Peek().PairingURL)
+							r.copied.Set(true)
+							ui.Current().After(2*time.Second, func() { r.copied.Set(false) })
+						})
+						button("重新生成", quiet, r.regenerate).Disabled(busy)
+					})
+					r.pairingImage(link)
 				})
-				r.pairingImage(link)
-			})
-		} else {
+				return
+			}
 			ui.Column().Style(card, pad(16, 20), st.Align(st.Center), st.Gap(6)).Children(func() {
-				if status.State == "error" {
-					ui.Text("中继未连接，暂时无法生成配对链接").Style(caption)
-				} else {
-					ui.Text("正在连接中继…").Style(caption)
-				}
+				ui.Text(func() string {
+					if r.status.get().State == "error" {
+						return "中继未连接，暂时无法生成配对链接"
+					}
+					return "正在连接中继…"
+				}).Style(caption)
 			})
-		}
+		})
 	})
 }
 
@@ -621,44 +634,54 @@ func remoteLastSeen(value string) string {
 	}
 }
 
-func (r *remotePage) hostsSection(busy bool) {
-	snapshot := r.hosts.get()
+func (r *remotePage) hostsSection() {
+	busy := func() bool { return r.work.busy() }
 	sectionAbout("连接其他电脑", "通过 SSH 把另一台电脑上的项目加入本机；会话与设置留在本机。", func() {
 		ui.Show(func() bool { return !r.hosts.ready.Get() && r.hosts.err.Get() == "" }, func() { note("正在读取远程主机…") })
 		failure(r.hosts.err.Get, r.hosts.load)
-		ui.Show(func() bool { return len(snapshot.Hosts) > 0 }, func() {
+		ui.Show(func() bool { return len(r.hosts.get().Hosts) > 0 }, func() {
 			rows(func() {
-				for _, host := range snapshot.Hosts {
-					host := host
-					detail := host.SSHTarget
-					if host.Port > 0 {
-						detail += fmt.Sprintf(":%d", host.Port)
-					}
-					switch host.Status.State {
-					case "connected":
-						detail += " · 已连接"
-					case "error":
-						detail += " · 连接失败"
-						if host.Status.Error != "" {
-							detail += "：" + host.Status.Error
+				ui.For(func() []remoteHost { return r.hosts.get().Hosts }, func(h remoteHost) string { return h.ID }, func(initial remoteHost) {
+					hostOf := func() remoteHost {
+						for _, h := range r.hosts.get().Hosts {
+							if h.ID == initial.ID {
+								return h
+							}
 						}
-					default:
-						detail += " · 尚未测试"
+						return initial
 					}
-					if host.ProjectCount > 0 {
-						detail += fmt.Sprintf(" · %d 个项目", host.ProjectCount)
-					}
-					row(host.Name, detail, func() {
-						button("测试连接", secondary, func() { r.hostAction("host", "remoteHostTest", host) }).Disabled(busy)
-						button("浏览目录", secondary, func() { r.openBrowse(host) }).Disabled(busy)
-						button("移除", quiet, func() { r.removeHost(host) }).Disabled(busy || host.ProjectCount > 0).Tooltip(func() string {
-							if host.ProjectCount > 0 {
+					row(func() string { return hostOf().Name }, func() string {
+						host := hostOf()
+						detail := host.SSHTarget
+						if host.Port > 0 {
+							detail += fmt.Sprintf(":%d", host.Port)
+						}
+						switch host.Status.State {
+						case "connected":
+							detail += " · 已连接"
+						case "error":
+							detail += " · 连接失败"
+							if host.Status.Error != "" {
+								detail += "：" + host.Status.Error
+							}
+						default:
+							detail += " · 尚未测试"
+						}
+						if host.ProjectCount > 0 {
+							detail += fmt.Sprintf(" · %d 个项目", host.ProjectCount)
+						}
+						return detail
+					}, func() {
+						button("测试连接", secondary, func() { r.hostAction("host", "remoteHostTest", ui.Untrack(hostOf)) }).Disabled(busy)
+						button("浏览目录", secondary, func() { r.openBrowse(ui.Untrack(hostOf)) }).Disabled(busy)
+						button("移除", quiet, func() { r.removeHost(ui.Untrack(hostOf)) }).Disabled(func() bool { return busy() || hostOf().ProjectCount > 0 }).Tooltip(func() string {
+							if hostOf().ProjectCount > 0 {
 								return "先移除使用这台主机的项目"
 							}
 							return "移除"
 						})
 					})
-				}
+				})
 			})
 		})
 		form(func() {
@@ -672,13 +695,12 @@ func (r *remotePage) hostsSection(busy bool) {
 					ui.Text("显示名称（可选）").Style(faint)
 					input("显示名称", "例如 开发机", r.newName)
 				})
-				button("添加主机", primary, r.addHost).Disabled(func() bool { return busy || strings.TrimSpace(r.newTarget.Get()) == "" })
+				button("添加主机", primary, r.addHost).Disabled(func() bool { return busy() || strings.TrimSpace(r.newTarget.Get()) == "" })
 			})
 		})
-		ui.Show(func() bool { return len(snapshot.SSHConfig) > 0 }, func() {
+		ui.Show(func() bool { return len(r.hosts.get().SSHConfig) > 0 }, func() {
 			rows(func() {
-				for _, candidate := range snapshot.SSHConfig {
-					candidate := candidate
+				ui.For(func() []remoteHostCandidate { return r.hosts.get().SSHConfig }, func(c remoteHostCandidate) string { return c.Alias }, func(candidate remoteHostCandidate) {
 					detail := candidate.Hostname
 					if candidate.User != "" {
 						detail = candidate.User + "@" + detail
@@ -694,7 +716,7 @@ func (r *remotePage) hostsSection(busy bool) {
 							}, "remoteHostCreate", doc{"sshTarget": candidate.Alias})
 						}).Disabled(busy)
 					})
-				}
+				})
 			})
 		})
 	})

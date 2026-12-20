@@ -98,9 +98,11 @@ func (c *Center) tokensPage() {
 		return s
 	})
 	detail := ui.NewSignal[*savingRecord](nil)
+	forced := false
 	ui.Current().After(0, func() { s.refresh(false) })
 	ui.Watch(func() int { s.get(); return s.seq }, func(int, int) {
-		if s.value.Peek().Stale && !s.loading.Peek() {
+		if s.value.Peek().Stale && !s.loading.Peek() && !forced {
+			forced = true
 			s.refresh(true)
 		}
 	})

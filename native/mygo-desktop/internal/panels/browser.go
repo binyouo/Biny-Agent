@@ -16,8 +16,10 @@ import (
 type PageFactory func(mygo.WebViewOptions) (*mygo.WebView, error)
 
 type managedPage struct {
-	page  *ui.Signal[environmentPage]
-	image *ui.Signal[ui.ImageSource]
+	page        *ui.Signal[environmentPage]
+	image       *ui.Signal[ui.ImageSource]
+	autoFloated bool
+	userDocked  bool
 }
 
 type browser struct {
@@ -31,11 +33,12 @@ type browser struct {
 }
 
 type browserTabs struct {
-	tabs     *ui.Signal[[]*webTab]
-	current  *ui.Signal[*webTab]
-	project  string
-	revision int64
-	err      *ui.Signal[string]
+	tabs         *ui.Signal[[]*webTab]
+	current      *ui.Signal[*webTab]
+	project      string
+	revision     int64
+	lastActiveID string
+	err          *ui.Signal[string]
 }
 
 type webTab struct {
@@ -186,6 +189,7 @@ func (b *browser) apply(g *browserTabs, next browserSnapshot) {
 		}
 	}
 	var active, autoFloat *webTab
+	activeIsNew := false
 	for _, page := range next.Tabs {
 		var tab *webTab
 		var previous environmentPage
@@ -215,7 +219,8 @@ func (b *browser) apply(g *browserTabs, next browserSnapshot) {
 		managed = append(managed, tab)
 		if page.ID == next.ActiveID {
 			active = tab
-			if page.URL != "" && !page.Floating && page.Error == "" && (!found || previous.URL != page.URL) {
+			activeIsNew = !found
+			if page.URL != "" && !page.Floating && page.Error == "" && !tab.managed.autoFloated && !tab.managed.userDocked {
 				autoFloat = tab
 			}
 		}
@@ -223,8 +228,13 @@ func (b *browser) apply(g *browserTabs, next browserSnapshot) {
 	all := append(slices.Clone(locals), managed...)
 	g.tabs.Set(all)
 	current := g.current.Peek()
+	activeChanged := next.ActiveID != "" && next.ActiveID != g.lastActiveID
+	g.lastActiveID = next.ActiveID
 	if active != nil {
-		if current != active {
+		// 仅当尚无当前标签、当前受管标签已关闭、或后台 ActiveID 实际变化且不打断用户正在浏览的自建标签时才切换。
+		currentGone := current != nil && current.managed != nil && !slices.Contains(managed, current)
+		shouldSwitch := current == nil || currentGone || (activeChanged && (current.managed != nil || activeIsNew))
+		if shouldSwitch && current != active {
 			g.current.Set(active)
 		}
 	} else if current == nil || (current.managed != nil && !slices.Contains(managed, current)) {
@@ -235,6 +245,7 @@ func (b *browser) apply(g *browserTabs, next browserSnapshot) {
 		}
 	}
 	if autoFloat != nil && b.p.Showing(Browser) && b.p.scope.Peek().project == g.project {
+		autoFloat.managed.autoFloated = true
 		page := autoFloat.managed.page.Peek()
 		b.action(g.project, map[string]any{"type": "float", "tabId": page.ID})
 	}
@@ -506,12 +517,12 @@ func (p *Panels) managedBrowserView(g *browserTabs, t *webTab) {
 				if page.CanGoBack {
 					b.action(project, map[string]any{"type": "back", "tabId": page.ID})
 				}
-			})
+			}).Disabled(!page.CanGoBack)
 			toolButton("arrow-right", 24, 14, "前进", func() {
 				if page.CanGoForward {
 					b.action(project, map[string]any{"type": "forward", "tabId": page.ID})
 				}
-			})
+			}).Disabled(!page.CanGoForward)
 			visit := func() { p.navigate(g, t, t.address.Peek()) }
 			input := ui.TextInput(t.address).Placeholder("输入网址或搜索").OnSubmit(visit).Label("浏览器地址").Style(kit.Grow, text12)
 			input.OnChange(func() { t.edited = true }).OnKey(func(e ui.KeyEvent) bool {
@@ -525,7 +536,8 @@ func (p *Panels) managedBrowserView(g *browserTabs, t *webTab) {
 			toolButton("arrow-up-right", 24, 14, "访问", visit)
 		})
 		toolbar(func() {
-			toolButton("inspect", 24, 14, "检查元素", func() { b.inspect(project, page.ID, !page.Inspecting) })
+			toolButton("inspect", 24, 14, "检查元素", func() { b.inspect(project, page.ID, !page.Inspecting) }).
+				Style(st.When(page.Inspecting, st.Background(kit.Fade(kit.Accent, 0.16)), st.TextColor(kit.Accent)))
 			toolButton("camera", 24, 14, "截图添加到草稿", func() {
 				b.screenshot(project, t, p.scope.Peek(), p.AttachImage)
 			})
@@ -542,6 +554,11 @@ func (p *Panels) managedBrowserView(g *browserTabs, t *webTab) {
 				floatLabel = "收回浮动窗口"
 			}
 			toolButton("pip", 24, 14, floatLabel, func() {
+				if page.Floating {
+					t.managed.userDocked = true
+				} else {
+					t.managed.userDocked = false
+				}
 				b.action(project, map[string]any{"type": "float", "tabId": page.ID})
 			})
 		})

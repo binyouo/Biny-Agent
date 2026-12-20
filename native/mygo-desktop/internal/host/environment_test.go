@@ -109,4 +109,8 @@ func TestSharedProfileAndIsolation(t *testing.T) {
 	if !resolve().Shared {
 		t.Fatal("显式共享未生效")
 	}
+	vars["BINY_MYGO_MODE"] = "share"
+	if _, err := Resolve(func(k string) string { return vars[k] }, "/app", home); err == nil || !strings.Contains(err.Error(), "无效的 BINY_MYGO_MODE") {
+		t.Fatalf("未知模式值应报错，得到 %v", err)
+	}
 }

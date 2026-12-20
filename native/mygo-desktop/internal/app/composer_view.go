@@ -400,11 +400,11 @@ func (c *Composer) paste(text string) bool {
 		return true
 	}
 	image, _ := data.Read(transfer.PNG)
-	if text != "" || len(image) == 0 {
-		return false
+	if len(image) > 0 {
+		c.addPNG(image, "image.png")
+		return true
 	}
-	c.addPNG(image, "image.png")
-	return true
+	return false
 }
 
 // 截图和粘贴都由同一条上传路径消费，每次只拥有自己的临时目录。

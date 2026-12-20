@@ -69,14 +69,14 @@ func (s *Store) heroView() {
 		})
 		ui.Show(func() bool { return s.project.Get() != "" && len(s.suggest.list.Get()) > 0 }, func() {
 			ui.Row().Role(ui.RoleGroup).Label("根据近期活动建议的新对话").Style(st.Wrap(true), st.Align(st.Center), st.Justify(st.Center), st.Gap(6), st.Width(st.Fill), st.PaddingTop(24)).Children(func() {
-				for i, text := range s.suggest.list.Peek() {
-					pop := ui.Animation{Duration: 420 * time.Millisecond, Ease: ui.CubicBezier(0.34, 1.56, 0.64, 1), Delay: time.Duration(220+i*70) * time.Millisecond}
+				ui.For(s.suggest.list.Get, func(text string) string { return text }, func(text string) {
+					pop := ui.Animation{Duration: 420 * time.Millisecond, Ease: ui.CubicBezier(0.34, 1.56, 0.64, 1)}
 					ui.ButtonBase().Label(text).Tooltip(text).OnClick(func() { s.sendText(text) }).Style(
 						st.Padding(4, 12), st.Radius(999), st.BorderWidth(1), st.BorderColor(kit.Fade(kit.Border, 0.4)), st.Background(kit.Fade(kit.Soft, 0.4)), st.TextColor(kit.Fade(kit.Text, 0.8)), kit.Font(12), st.FontWeight(st.Medium),
 						st.Hover(st.BorderColor(kit.Fade(kit.Border, 0.7)), st.Background(kit.Soft), st.TextColor(kit.Text)),
 						ui.Animate(&ui.Transition{Animation: pop, Opacity: true, Pose: true}), st.Enter(st.Opacity(0), st.Y(6), st.Scale(0.85)),
 					).Children(func() { ui.Text(text).Style(st.TextAlign(st.Center)) })
-				}
+				})
 			})
 		})
 	})

@@ -215,6 +215,19 @@ func (p *providers) optionsDialog(alias string) {
 			return
 		}
 		next := form.Peek()
+		for _, field := range []struct{ label, raw string }{
+			{"上下文窗口", next.context}, {"最大输入令牌数", next.input}, {"最大输出令牌数", next.output},
+		} {
+			trimmed := strings.TrimSpace(field.raw)
+			if trimmed == "" {
+				continue
+			}
+			v, err := strconv.Atoi(trimmed)
+			if err != nil || v <= 0 {
+				failed.Set(field.label + "需要填写正整数")
+				return
+			}
+		}
 		headers, err := parseHeaders(next.headers)
 		if err != nil {
 			failed.Set(err.Error())

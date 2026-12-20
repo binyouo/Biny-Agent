@@ -360,8 +360,8 @@ func (p *Panels) resizer() {
 			}
 			_, hi := bounds()
 			next := clamp(startWidth + from - e.Window.X)
-			// 拖过最大宽度的五分之四就补齐到最大；从最大宽度往回拖时不吸附，否则离不开最大值。
-			snap := startWidth < hi-10 && next >= hi*0.8
+			// 接近最大宽度 24px 内吸附到最大；从最大宽度往回拖时不吸附，否则离不开最大值。
+			snap := startWidth < hi-10 && next >= hi-24
 			if snap {
 				next = hi
 			}

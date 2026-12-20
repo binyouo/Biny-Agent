@@ -44,6 +44,8 @@ type toolCodeOpts struct {
 	Dashed, IsError, Wrap bool
 	// Bare 去掉自身的边框和底色，用于嵌进外层输出框。
 	Bare bool
+	// ExpandKey 非空时将展开状态持久化在 Store.expanded 中，流式更新不回弹。
+	ExpandKey string
 	// OnCopy 替换默认的复制整段文本，如输出被截断时复制完整输出。
 	OnCopy func()
 }
@@ -166,12 +168,22 @@ func (s *Store) commandOutputBlock(o toolCodeOpts) {
 	}
 	hidden := len(lines) - outputPreviewLines
 	preview := strings.Join(lines[:outputPreviewLines], "\n")
-	expanded := ui.NewSignal(false)
+	var expanded func() bool
+	var toggleExpanded func()
+	if o.ExpandKey != "" {
+		key := o.ExpandKey
+		expanded = func() bool { return s.expanded.Has(key) }
+		toggleExpanded = func() { s.expanded.Toggle(key) }
+	} else {
+		local := ui.NewSignal(false)
+		expanded = local.Get
+		toggleExpanded = func() { local.Set(!local.Peek()) }
+	}
 	ui.Column().Role(ui.RoleGroup).Label(firstOf(o.GroupLabel, "命令输出")).Style(
 		st.Width(st.Fill), st.MinWidth(0), st.Overflow(st.Clip),
 		st.Radius(8), st.BorderWidth(1), st.BorderColor(kit.Border), st.Background(kit.Fade(kit.Soft, 0.4)),
 	).Children(func() {
-		ui.DynamicOn(expanded.Get, func(open bool) {
+		ui.DynamicOn(expanded, func(open bool) {
 			part := o
 			part.Bare, part.GroupLabel = true, ""
 			if open {
@@ -186,12 +198,12 @@ func (s *Store) commandOutputBlock(o toolCodeOpts) {
 			s.toolCodeBlock(part)
 		})
 		label := func() string {
-			if expanded.Get() {
+			if expanded() {
 				return "收起输出"
 			}
 			return fmt.Sprintf("显示其余 %d 行…", hidden)
 		}
-		ui.ButtonBase().Label(label).Expanded(expanded).FocusRing(false).OnClick(func() { expanded.Set(!expanded.Peek()) }).Style(
+		ui.ButtonBase().Label(label).Expanded(expanded).FocusRing(false).OnClick(toggleExpanded).Style(
 			st.Width(st.Fill), st.Direction(st.Horizontal), st.Align(st.Center), st.Padding(6, 14),
 			st.BorderWidth(1, 0, 0, 0), st.BorderColor(kit.Fade(kit.Border, 0.6)),
 			st.TextColor(kit.Accent), st.Hover(st.TextColor(kit.AccentHover), st.Background(kit.Fade(kit.Hover, 0.5))),

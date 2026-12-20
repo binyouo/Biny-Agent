@@ -89,7 +89,12 @@ func (f *field) edited() {
 	}
 	next := normalize(value, carry(f.last, value))
 	if next.Value != value {
-		f.apply(next, len([]rune(next.Value)))
+		caret := len([]rune(next.Value))
+		if f.input != nil && f.input.Valid() {
+			start, _ := f.input.TextSelection()
+			caret = max(0, min(len([]rune(next.Value)), start+(len([]rune(next.Value))-len([]rune(value)))))
+		}
+		f.apply(next, caret)
 		return
 	}
 	f.record(next)
@@ -132,8 +137,9 @@ type Composer struct {
 	uploads   *ui.Signal[[]upload]
 	rejected  *ui.Signal[[]outgoing]
 	unsure    *ui.Signal[[]outgoing]
-	edit      *ui.Signal[*editTarget]
-	skills    *ui.Signal[capability]
+	edit *ui.Signal[*editTarget]
+	// skills 为 nil 时跟随工作区的默认技能设置；非 nil 表示本轮由用户显式覆盖。
+	skills *ui.Signal[*capability]
 	// working 表示发送、命令或附件正在处理；waiting 表示消息已交出、正在等回执，此时仍可输入。
 	working *ui.Signal[bool]
 	waiting *ui.Signal[bool]
@@ -168,7 +174,12 @@ func (s *Store) composer(key string) *Composer {
 		rejected: ui.NewSignalFunc[[]outgoing](nil, nil), unsure: ui.NewSignalFunc[[]outgoing](nil, nil), edit: ui.NewSignal[*editTarget](nil),
 		working: ui.NewSignal(false), waiting: ui.NewSignal(false), memoryBusy: ui.NewSignal(false),
 		memory: ui.NewSignal[*desk.Personalization](nil), tools: ui.NewSignal[*toolSelection](nil), fast: ui.NewSignal[*bool](nil),
-		skills: ui.NewSignalFunc(defaultCapability(ui.Untrack(s.workspace.Get).CapabilityDefaults.Skills), capability.equal),
+		skills: ui.NewSignalFunc[*capability](nil, func(a, b *capability) bool {
+			if a == nil || b == nil {
+				return a == b
+			}
+			return a.equal(*b)
+		}),
 	}
 	c.touch, c.flushDraft = s.debounce(400*time.Millisecond, c.save)
 	c.draft = newField(c.touch)
@@ -214,28 +225,67 @@ func (c *Composer) restore(draft Draft) {
 	}
 }
 
-func (c *Composer) save() { c.s.call("draft.save", c.saved(), nil, nil) }
+func (c *Composer) skillSelection() capability {
+	if chosen := c.skills.Get(); chosen != nil {
+		return *chosen
+	}
+	return defaultCapability(c.s.workspace.Get().CapabilityDefaults.Skills)
+}
+
+func (c *Composer) setSkills(next capability) {
+	copyVal := next
+	c.skills.Set(&copyVal)
+}
+
+func (c *Composer) save() {
+	c.s.call("draft.save", c.saved(), nil, func(err error) {
+		var failure *bridge.Error
+		if errors.As(err, &failure) {
+			c.s.warn("草稿保存失败：" + failure.Message)
+		}
+	})
+}
 
 func (c *Composer) saved() params {
 	in := params{"key": c.key}
-	text, files := c.draft.draft().materialize(), c.files.Peek()
-	// 没有送出的消息也是用户写过的内容，退出时并入草稿。
+	// 合并顺序：未送出的消息在前（按发送顺序），状态待确认的消息带前缀，当前草稿在末尾。
+	// 附件优先保留当前草稿，避免超过上限时先丢掉用户刚刚添加的附件。
+	var parts []string
+	var extraFiles []Attachment
 	for _, item := range c.rejected.Peek() {
-		text = strings.TrimSpace(item.Draft.materialize() + "\n\n" + text)
-		files = append(slices.Clone(item.Attachments), files...)
+		if body := strings.TrimSpace(item.Draft.materialize()); body != "" {
+			parts = append(parts, body)
+		}
+		extraFiles = append(extraFiles, item.Attachments...)
 	}
+	for _, item := range c.unsure.Peek() {
+		if body := strings.TrimSpace(item.Draft.materialize()); body != "" {
+			parts = append(parts, "可能已发送：\n"+body)
+		}
+		extraFiles = append(extraFiles, item.Attachments...)
+	}
+	if current := strings.TrimSpace(c.draft.draft().materialize()); current != "" {
+		parts = append(parts, current)
+	}
+	text := strings.Join(parts, "\n\n")
+	files := append(slices.Clone(c.files.Peek()), extraFiles...)
 	if text != "" || len(files) > 0 {
 		in["draft"] = Draft{Text: text, Attachments: append([]Attachment{}, files[:min(len(files), maxAttachments)]...)}
 	}
 	return in
 }
 
-// SaveDrafts 在退出前同步写出全部草稿，最多等待 timeout。
+// SaveDrafts 在退出前同步写出全部草稿，最多等待 timeout。单条因校验失败时继续保存其余草稿。
 func (s *Store) SaveDrafts(timeout time.Duration) {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	for _, c := range s.composers {
-		if s.client.Call(ctx, "draft.save", c.saved(), nil) != nil {
+		err := s.client.Call(ctx, "draft.save", c.saved(), nil)
+		if err != nil {
+			var failure *bridge.Error
+			if errors.As(err, &failure) {
+				continue
+			}
 			return
 		}
 	}
@@ -267,8 +317,9 @@ func (c *Composer) uploading() bool {
 	return slices.ContainsFunc(c.uploads.Get(), func(u upload) bool { return u.Error == "" })
 }
 
+// busy 不包含附件上传中，允许在上传附件的同时继续打字和拖入更多文件。
 func (c *Composer) busy() bool {
-	return c.s.historyBusy.Get() || c.compacting() || c.working.Get() || c.edit.Get() == nil && c.uploading()
+	return c.s.historyBusy.Get() || c.compacting() || c.working.Get()
 }
 
 // locked 表示输入框不可编辑。等待回执时可以先写下一条。
@@ -324,8 +375,10 @@ func (c *Composer) blocked() string {
 		return "会话已在另一个应用中打开，请先在那里关闭后重试。"
 	case c.compacting():
 		return "正在压缩上下文，请稍候。"
+	case c.waiting.Get():
+		return "上一条消息正在送达，请稍候。"
 	case c.busy():
-		return "当前附件或命令正在处理，请稍候。"
+		return "当前命令或操作正在处理，请稍候。"
 	case !c.editing() && len(c.uploads.Get()) > 0:
 		return "请等待附件处理完成，或移除失败附件。"
 	case resuming && !state.Recovery.CanContinue:
@@ -395,8 +448,11 @@ func (c *Composer) submit(delivery string, suggestion *string) {
 		return s.phase.Get() == bridge.Ready && c.projectID != "" && (item.Text != "" || resume) && !c.busy() && state.Conflict == "" && !c.needsModel(item.Text) && !c.memoryBusy.Get() && len(c.uploads.Get()) == 0
 	})
 	if !ready {
-		if s.phase.Peek() != bridge.Ready {
+		switch {
+		case s.phase.Peek() != bridge.Ready:
 			s.warn("后台尚未就绪，内容已保留。")
+		case c.waiting.Peek():
+			s.warn("上一条消息正在送达，请稍候再发。")
 		}
 		return
 	}
@@ -443,7 +499,7 @@ func (c *Composer) deliver(item outgoing, delivery string, consume bool, done fu
 	s := c.s
 	in := params{
 		"projectId": c.projectID, "text": item.Text, "messageId": item.MessageID, "attachments": append([]Attachment{}, item.Attachments...),
-		"capabilities": params{"tools": ui.Untrack(c.toolSelection).Tools, "skills": c.skills.Peek()}, "fastMode": ui.Untrack(c.fastMode),
+		"capabilities": params{"tools": ui.Untrack(c.toolSelection).Tools, "skills": ui.Untrack(c.skillSelection)}, "fastMode": ui.Untrack(c.fastMode),
 	}
 	memory, tools := c.memory.Peek(), c.tools.Peek()
 	if c.sessionID != "" {
@@ -474,7 +530,7 @@ func (c *Composer) deliver(item outgoing, delivery string, consume bool, done fu
 		c.waiting.Set(false)
 		if err == nil {
 			// 技能手选只作用于这一轮回复，工具选择随会话保存。
-			c.skills.Set(defaultCapability(s.workspace.Peek().CapabilityDefaults.Skills))
+			c.skills.Set(nil)
 			c.accepted(receipt.SessionID, nav, memory, tools)
 			done(nil)
 			return
@@ -690,9 +746,17 @@ func spaced(text string) string {
 	return text
 }
 
-// Prefill 换上一段现成的草稿。
+// Prefill 在空草稿时填入一段文字；草稿非空时保留原内容并追加，均支持撤销。
 func (c *Composer) Prefill(text string) {
-	c.draft.reset(normalize(text, nil))
+	current := c.draft.draft()
+	if trimmed(current.Value) == "" {
+		next := normalize(text, nil)
+		c.draft.apply(next, len([]rune(next.Value)))
+		c.s.focusComposer()
+		return
+	}
+	next := normalize(strings.TrimRight(current.Value, "\n")+"\n\n"+text, current.Tokens)
+	c.draft.apply(next, len([]rune(next.Value)))
 	c.s.focusComposer()
 }
 
@@ -709,10 +773,11 @@ func (s *Store) refocus() {
 func (c *Composer) AddFiles(paths []string, temporary bool) {
 	s := c.s
 	discard := func(path string) { upload{Path: path, temporary: temporary}.discard() }
-	if ui.Untrack(c.state).ExternalAgent {
-		s.warn("ACP 暂不发送附件，请提供项目内文件路径。")
+	if len(paths) == 0 {
+		return
 	}
-	if len(paths) == 0 || ui.Untrack(c.addBlocked) != "" {
+	if reason := ui.Untrack(c.addBlocked); reason != "" {
+		s.warn(reason)
 		for _, path := range paths {
 			discard(path)
 		}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/bridge"
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/panels"
 	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 )
@@ -282,6 +283,25 @@ func TestNewSessionFollowsReceiptOnlyWhileStillVisible(t *testing.T) {
 	r.answer("send", 1, Receipt{SessionID: "s10"}, nil)
 	if r.store.session.Peek() != "s1" {
 		t.Fatal("回执把用户从正在看的会话拉走了")
+	}
+}
+
+func TestInspectorShortcutRestoresLastPanel(t *testing.T) {
+	r := started(t)
+	r.open("s1", 1)
+	p := r.store.panels
+	p.OpenFiles()
+	r.KeyPress(ui.Cmd|ui.Alt, ui.KeyB)
+	if p.Open() {
+		t.Fatal("检查器未收起")
+	}
+	r.KeyPress(ui.Cmd|ui.Alt, ui.KeyB)
+	if !p.Showing(panels.Files) {
+		t.Fatal("检查器未恢复文件面板")
+	}
+	r.KeyPress(ui.Cmd, ui.KeyT)
+	if !p.Showing(panels.Browser) {
+		t.Fatal("浏览器快捷键失效")
 	}
 }
 

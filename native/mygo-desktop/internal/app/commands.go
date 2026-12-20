@@ -84,16 +84,21 @@ func (c *Composer) runCommand(command string, consume bool, done func(error)) {
 	}
 	nav := s.nav
 	s.client.Invoke(func(result slashResult, err error) {
-		if nav != s.nav || !c.isTarget() {
-			done(nil)
-			return
-		}
 		if err != nil {
 			finish(err)
 			return
 		}
 		if result.Metadata != nil {
 			s.catalog.update(c.ref(), result.Metadata.Receipt.Merge)
+		}
+		if nav != s.nav || !c.isTarget() {
+			if notice := result.goalNotice(); notice != "" {
+				s.tell(notice)
+			} else if result.Title != "" {
+				s.tell(result.Title + "已完成")
+			}
+			done(nil)
+			return
 		}
 		if result.Goal != nil {
 			if c.sessionID == "" && result.SessionID != "" {

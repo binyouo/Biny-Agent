@@ -3,9 +3,12 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/bridge"
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -228,5 +231,70 @@ func TestEditUsesBridgeAndRestoresDraft(t *testing.T) {
 	}
 	if r.input() != "原草稿" {
 		t.Fatalf("提交后草稿丢失 %q", r.input())
+	}
+}
+
+func TestRestoredDraftUsesWorkspaceNoneSkillDefault(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.SetSystemMenus(false)
+	proj := desk.Project{ID: "p1", Name: "示例项目", Path: "/tmp/p1"}
+	ws := &desk.Workspace{Project: proj, Sessions: []desk.Session{sessionOne}}
+	ws.CapabilityDefaults.Tools = "auto"
+	ws.CapabilityDefaults.Skills = "none"
+	r.backend.set("composer.catalog", demoCatalog)
+	r.backend.set("bootstrap", Bootstrap{
+		Bootstrap: desk.Bootstrap{
+			Projects:          []desk.Project{proj},
+			Workspace:         ws,
+			SelectedSessionID: "s1",
+		},
+		Drafts: map[string]Draft{
+			draftKey("p1", "s1"): {Text: "已恢复草稿"},
+		},
+	})
+	r.store.OnPhase(bridge.Ready, nil)
+	r.settle()
+	c := r.store.composer(draftKey("p1", "s1"))
+	got := ui.Untrack(c.skillSelection)
+	if got.Mode != "" || len(got.Names) != 0 {
+		t.Fatalf("恢复草稿应遵循默认不用技能，得到 %+v", got)
+	}
+}
+
+func TestSavedDraftMergesUnsureOrderAndPrefillPreserves(t *testing.T) {
+	r := chatting(t, func(*SessionState) {})
+	c := r.store.currentComposer()
+	c.draft.reset(draftText{Value: "当前草稿"})
+	c.files.Set([]Attachment{{Name: "cur.png", Path: "/tmp/cur.png"}})
+	c.rejected.Set([]outgoing{
+		{Draft: draftText{Value: "第一条失败"}, Attachments: []Attachment{{Name: "r1.png", Path: "/tmp/r1.png"}}},
+		{Draft: draftText{Value: "第二条失败"}},
+	})
+	c.unsure.Set([]outgoing{
+		{Draft: draftText{Value: "不确定消息"}, Attachments: []Attachment{{Name: "u1.png", Path: "/tmp/u1.png"}}},
+	})
+	saved := c.saved()["draft"].(Draft)
+	wantOrder := "第一条失败\n\n第二条失败\n\n可能已发送：\n不确定消息\n\n当前草稿"
+	if saved.Text != wantOrder {
+		t.Fatalf("合并草稿顺序或内容不对：\ngot:  %q\nwant: %q", saved.Text, wantOrder)
+	}
+	if len(saved.Attachments) != 3 || saved.Attachments[0].Name != "cur.png" {
+		t.Fatalf("当前草稿附件应排在最前：%#v", saved.Attachments)
+	}
+	c.Prefill("追加提示")
+	if got := c.draft.text.Peek(); !strings.Contains(got, "当前草稿") || !strings.Contains(got, "追加提示") {
+		t.Fatalf("Prefill 不应覆盖正在写的草稿：%q", got)
+	}
+}
+
+func TestUploadingAttachmentDoesNotLockTyping(t *testing.T) {
+	r := chatting(t, func(*SessionState) {})
+	c := r.store.currentComposer()
+	c.uploads.Set([]upload{{ID: "u1", Name: "big.png", Path: "/tmp/big.png"}})
+	if ui.Untrack(c.locked) {
+		t.Fatal("附件上传期间不应锁定输入框")
+	}
+	if reason := ui.Untrack(c.addBlocked); reason != "" {
+		t.Fatalf("附件上传期间不应禁止继续添加文件：%q", reason)
 	}
 }

@@ -140,8 +140,9 @@ func (s *Supervisor) run() {
 func (s *Supervisor) session() error {
 	cmd := exec.Command(s.command.Node, s.command.Entry)
 	cmd.Env = s.command.Env
-	// 独立进程组：终端里的 Ctrl-C 不会绕过收尾直接打断它。
+	// 独立进程组：终端里的 Ctrl-C 不会绕过收尾直接打断它；退出后如有孙进程继承了 stderr，WaitDelay 防止 Wait 无限阻塞。
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.WaitDelay = 3 * time.Second
 	tail := &tailBuffer{next: s.command.Log}
 	cmd.Stderr = tail
 	stdin, err := cmd.StdinPipe()
@@ -174,6 +175,12 @@ func (s *Supervisor) session() error {
 		if errors.As(exit, &status) && status.ExitCode() == 73 {
 			return &Error{Code: "profile_busy", Message: "Biny 正在使用原有数据。请完全退出另一版本后重试。"}
 		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			if message := tail.String(); message != "" {
+				return fmt.Errorf("后台启动超时：%s", message)
+			}
+			return errors.New("后台启动超时，请检查日志后重试。")
+		}
 		if message := tail.String(); message != "" && errors.Is(err, ErrDisconnected) {
 			return errors.New(message)
 		}
@@ -184,15 +191,21 @@ func (s *Supervisor) session() error {
 	s.mu.Unlock()
 	s.onPhase(Ready, nil)
 
+	var hasExit bool
 	select {
 	case <-conn.Done():
+	case err = <-exited:
+		hasExit = true
+		conn.Close()
 	case <-s.ctx.Done():
 		conn.Close()
 	}
 	s.mu.Lock()
 	s.conn, s.pid = nil, 0
 	s.mu.Unlock()
-	err = waitOrKill(cmd, exited, stopTimeout)
+	if !hasExit {
+		err = waitOrKill(cmd, exited, stopTimeout)
+	}
 	if message := tail.String(); err != nil && message != "" {
 		return errors.New(message)
 	}
@@ -204,7 +217,14 @@ func waitOrKill(cmd *exec.Cmd, exited <-chan error, timeout time.Duration) error
 	case err := <-exited:
 		return err
 	case <-time.After(timeout):
-		_ = cmd.Process.Kill()
+		// 启动时设了 Setpgid，杀整组以清理继承了管道的孙进程。
+		if cmd.Process != nil && cmd.Process.Pid > 0 {
+			if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil {
+				_ = cmd.Process.Kill()
+			}
+		} else if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+		}
 		return <-exited
 	}
 }
@@ -233,5 +253,21 @@ func (t *tailBuffer) String() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	lines := strings.Split(strings.TrimSpace(strings.ToValidUTF8(string(t.last), "")), "\n")
-	return strings.TrimSpace(lines[len(lines)-1])
+	// 优先取明确的 [fatal] 原因，否则跳过空行、Node 版本尾行与堆栈帧。
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := strings.TrimSpace(lines[i])
+		if msg, ok := strings.CutPrefix(line, "[fatal]"); ok {
+			if msg = strings.TrimSpace(msg); msg != "" {
+				return msg
+			}
+		}
+	}
+	for i := len(lines) - 1; i >= 0; i-- {
+		line := strings.TrimSpace(lines[i])
+		if line == "" || strings.HasPrefix(line, "Node.js v") || strings.HasPrefix(line, "at ") {
+			continue
+		}
+		return line
+	}
+	return ""
 }

@@ -7,6 +7,22 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+func TestStorageLimitAllowsOtherSettingsToSave(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	fields(r.snapshot, "activity")["maxStorageMb"] = 100.0
+	r.open("通用")
+	r.click("深色")
+	r.click("保存")
+	if str(r.last("saveSettings")[1], "themePreference") != "dark" {
+		t.Fatal("100 MB 存储上限阻止了主题保存")
+	}
+	for value, want := range map[float64]bool{99: false, 100: true, 100.5: false, 255: true, 256: true, 200000: true, 200001: false} {
+		if valid(put(r.c.draft.edits.Peek(), value, "activity", "maxStorageMb")) != want {
+			t.Errorf("存储上限 %v MB 校验结果不符", value)
+		}
+	}
+}
+
 func TestComputerHistoryPage(t *testing.T) {
 	r := newRig(t, 1440, 920)
 	runtime := activityRuntime{State: "running", CollectorAvailable: true, Sessions: 3, StorageBytes: 1234567, CurrentApplication: "Xcode", CurrentSessionID: "s1"}

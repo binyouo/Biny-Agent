@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -237,17 +238,28 @@ func (c *commit) run(action, branch string) {
 			return
 		}
 		c.adopt(next)
+		var msg string
 		switch action {
 		case "commit":
 			c.selected.Clear()
 			if strings.TrimSpace(c.message.Peek()) == message {
 				c.message.Set("")
 			}
-			c.notice.Set("所选文件已提交")
+			msg = "所选文件已提交"
 		case "pull":
-			c.notice.Set("已完成快进拉取")
+			msg = "已完成快进拉取"
 		case "push":
-			c.notice.Set("已推送")
+			msg = "已推送"
+		}
+		if msg != "" {
+			c.notice.Set(msg)
+			time.AfterFunc(4*time.Second, func() {
+				c.p.shell.Client.Post(func() {
+					if c.notice.Peek() == msg {
+						c.notice.Set("")
+					}
+				})
+			})
 		}
 	}
 	switch action {

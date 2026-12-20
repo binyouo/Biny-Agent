@@ -17,18 +17,26 @@ var ErrFrameSize = errors.New("适配器发来的数据帧长度无效")
 
 // WriteFrame 写出一帧。
 func WriteFrame(w io.Writer, message any) error {
-	body, err := json.Marshal(message)
+	frame, err := encodeFrame(message)
 	if err != nil {
 		return err
 	}
+	_, err = w.Write(frame)
+	return err
+}
+
+func encodeFrame(message any) ([]byte, error) {
+	body, err := json.Marshal(message)
+	if err != nil {
+		return nil, err
+	}
 	if len(body) > MaxFrameBytes {
-		return fmt.Errorf("请求过大：%d 字节", len(body))
+		return nil, fmt.Errorf("请求过大：%d 字节", len(body))
 	}
 	frame := make([]byte, 4+len(body))
 	binary.BigEndian.PutUint32(frame, uint32(len(body)))
 	copy(frame[4:], body)
-	_, err = w.Write(frame)
-	return err
+	return frame, nil
 }
 
 // ReadFrame 读取完整一帧，按长度读取，不受按行读取的缓冲上限影响。

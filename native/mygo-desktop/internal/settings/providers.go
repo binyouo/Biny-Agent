@@ -806,16 +806,19 @@ func (e *connectionEditor) writeKey(value string, done func(bool)) {
 func (e *connectionEditor) typedURL() {
 	e.p.resetTest()
 	e.url.typed(true)
+	if !validURL(e.url.text.Peek()) {
+		e.url.cancel()
+	}
 }
 
 func (e *connectionEditor) writeURL(value string, done func(bool)) {
 	entry := "provider:" + e.alias
-	switch value {
-	case "":
+	switch {
+	case value == "" || !validURL(value):
 		e.p.notify(entry, "请填写完整的服务地址。")
 		done(false)
 		return
-	case e.p.peek().baseURL():
+	case value == e.p.peek().baseURL():
 		done(true)
 		return
 	}

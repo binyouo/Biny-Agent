@@ -60,7 +60,8 @@ func (s *Store) OpenSession(target desk.SessionRef) {
 	nav := s.begin(target)
 	going := &navigation{target: target, needWorkspace: target.ProjectID != s.project.Peek()}
 	s.going = going
-	s.loading.Set(true)
+	// 旧会话仍在画面上时只高亮侧栏目标，不闪出恢复中的提示；内容到齐后一次换上新会话。
+	s.loading.Set(len(s.rows.Peek()) == 0)
 	if going.needWorkspace {
 		s.client.Invoke(func(workspace desk.Workspace, err error) {
 			if nav != s.nav {

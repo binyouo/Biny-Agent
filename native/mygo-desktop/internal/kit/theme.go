@@ -97,7 +97,7 @@ var (
 	Overlay         = black(0.20, 0.42)
 	DialogOverlay   = st.RGBA(0, 0, 0, 0.30)
 	SidebarBorder   = fade(pair("#dedede", "#ededed"), 0.45, 0.08)
-	FieldFocusRing  = fade(pair("#bdbdbd", "#74b6fb"), 0.40, 0.10)
+	FieldFocusRing  = fade(pair("#bdbdbd", "#74b6fb"), 0.40, 0.45)
 	DeleteMuted     = fade(pair("#64748b", "#8b92a4"), 0.40, 0.40)
 	DeleteHover     = fade(pair("#c45c5c", "#b56b6f"), 0.75, 0.75)
 	DeleteConfirm   = pair("#c45c5c", "#b56b6f")

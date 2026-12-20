@@ -96,8 +96,9 @@ func read[T any](fn func() T) T {
 // Center 是设置中心。状态在关闭后保留，再次打开回到上次的页面。
 type Center struct {
 	desk.Shell
-	hooks Hooks
-	draft *draft
+	hooks     Hooks
+	draft     *draft
+	mcpEditor *ui.Signal[*mcpEditor]
 
 	open *ui.Signal[bool]
 	tab  *ui.Signal[string]
@@ -124,7 +125,7 @@ type question struct {
 // New 创建设置中心。View 需要在窗口视图里调用一次。
 func New(shell desk.Shell, hooks Hooks) *Center {
 	c := &Center{
-		Shell: shell, hooks: hooks, open: ui.NewSignal(false), tab: ui.NewSignal(pages[0].tab), query: ui.NewSignal(""), chosen: ui.NewSignal(0),
+		Shell: shell, hooks: hooks, mcpEditor: ui.NewSignal[*mcpEditor](nil), open: ui.NewSignal(false), tab: ui.NewSignal(pages[0].tab), query: ui.NewSignal(""), chosen: ui.NewSignal(0),
 		toast: ui.NewSignal(toast{}), asking: ui.NewSignal[*question](nil), scroll: ui.NewScrollState(), kept: map[string]any{},
 		importsVersion: ui.NewSignal(0), remoteVersion: ui.NewSignal(0),
 	}
@@ -173,6 +174,7 @@ func (c *Center) enter() {
 	}
 	if project != c.draft.project {
 		clear(c.kept)
+		c.mcpEditor.Set(nil)
 	}
 	c.draft.use(project, session)
 	page := pageOf(c.tab.Peek())
@@ -231,10 +233,11 @@ func (c *Center) requestClose() {
 // guard 等正在进行的保存结束后再询问，结果可能已经不需要确认。
 func (c *Center) guard() {
 	state := c.draft.state.Peek()
+	editor := c.mcpEditor.Peek()
 	switch {
-	case state == saving:
+	case state == saving || editor != nil && editor.work.name.Peek() == "save":
 		after(c.Client, 50*time.Millisecond, c.guard)
-	case ui.Untrack(c.draft.dirtyCount) == 0 && state != recoveryRequired:
+	case editor == nil && ui.Untrack(c.draft.dirtyCount) == 0 && state != recoveryRequired:
 		c.discardAndClose()
 	default:
 		c.ask(question{title: "有未保存的更改，确定要关闭吗？", text: "未保存的更改将丢失。", action: "关闭", yes: c.discardAndClose, no: func() { c.answer(false) }})
@@ -263,6 +266,7 @@ func (c *Center) notify(tab, message string, warn bool) {
 
 // leave 先关闭设置中心，再去做别的事。
 func (c *Center) leave(next func()) {
+	c.mcpEditor.Set(nil)
 	c.draft.discard()
 	c.open.Set(false)
 	c.enter()
@@ -282,9 +286,9 @@ func keep[T any](c *Center, name string, create func() T) T {
 // page 是导航里的一页。
 type page struct {
 	tab, label, icon, about, keywords string
-	// snapshot 表示页面读取设置快照，project 表示需要先打开项目，wide 表示页面自己滚动。
-	snapshot, project, wide bool
-	view                    func(*Center)
+	// snapshot 表示页面读取设置快照，project 表示需要先打开项目，wide 表示页面自己滚动，instant 表示此页更改立即生效。
+	snapshot, project, wide, instant bool
+	view                             func(*Center)
 }
 
 func (p page) name() string {

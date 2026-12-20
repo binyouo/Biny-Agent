@@ -467,6 +467,54 @@ func searchBox(label, placeholder string, query *ui.Signal[string]) ui.Element {
 	})
 }
 
+// toolbarSearch 是扩展设置页工具栏里的 32px 搜索框，与按钮和分段控件对齐。
+func toolbarSearch(label, placeholder string, query *ui.Signal[string]) ui.Element {
+	return ui.Row().Style(
+		st.Height(func() float32 { return max(32, 32*kit.Scale()) }), st.MinWidth(140), st.Align(st.Center), st.Gap(6), st.Padding(0, 10), st.Radius(8), st.TextColor(kit.Tertiary),
+		st.Background(kit.Fade(kit.Soft, 0.7)), st.Hover(st.Background(kit.Fade(kit.Soft, 0.85))), st.FocusWithin(st.Shadow(st.BoxShadow{Inset: true, Spread: 2, Color: kit.FieldFocusRing})), colors(fast),
+	).Children(func() {
+		kit.Icon("search", 13)
+		ui.TextInputBase(query).Placeholder(placeholder).Label(label).FocusRing(false).Style(kit.Grow, kit.Font(12), st.TextColor(kit.Text), st.PlaceholderColor(kit.Tertiary)).OnKey(func(e ui.KeyEvent) bool {
+			if e.Key != ui.KeyEscape || query.Peek() == "" {
+				return false
+			}
+			query.Set("")
+			return true
+		})
+	})
+}
+
+// pathBadge 是技能卡片右下角的等宽路径标签。
+func pathBadge(path string) {
+	if path == "" {
+		return
+	}
+	ui.Row().Style(st.MaxWidth(st.Percent(60)), st.Padding(3, 8), st.Radius(6), st.Background(kit.Selected)).Children(func() {
+		ui.Text(path).Tooltip(path).Style(kit.Font(11), st.Font(kit.MonoFont), st.SingleLine(true), st.TextColor(kit.Secondary))
+	})
+}
+
+// codeBar 是卡片内展示命令或路径的等宽条。
+func codeBar(text string) {
+	if text == "" {
+		return
+	}
+	ui.Row().Style(st.Width(st.Fill), st.Padding(7, 11), st.Radius(8), st.Background(kit.Code)).Children(func() {
+		ui.Text(text).Selectable().Style(kit.Grow, kit.Font(11.5), st.Font(kit.MonoFont), st.LineHeight(1.45), st.SingleLine(true), st.TextColor(kit.Secondary))
+	})
+}
+
+// errorLine 是带警告图标的红色错误行。
+func errorLine(text string) {
+	if text == "" {
+		return
+	}
+	ui.Row().Role(ui.RoleAlert).Style(st.Width(st.Fill), st.Align(st.Start), st.Gap(6), st.TextColor(kit.Red)).Children(func() {
+		ui.Box().Style(st.NoShrink(true), st.MarginTop(2)).Children(func() { kit.Icon("warning", 13) })
+		ui.Text(text).Selectable().Style(kit.Grow, kit.Font(12), st.LineHeight(1.45), st.TextColor(kit.Red))
+	})
+}
+
 var pillTones = map[string][2]st.Color{"ok": {kit.Green, kit.GreenBg}, "warn": {kit.Amber, kit.AmberBg}, "error": {kit.Red, kit.RedBg}, "accent": {kit.Accent, kit.Fade(kit.Accent, 0.14)}, "": {kit.Secondary, kit.Soft}}
 
 // pill 是标题旁的状态标签，tone 为 ok、warn、error、accent 或空。

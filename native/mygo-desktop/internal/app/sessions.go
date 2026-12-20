@@ -76,7 +76,9 @@ func (s *Store) sessionsDeleted(sessions []desk.Session, result desk.DeleteResul
 	s.catalog.drop(result.Deleted)
 	seen := map[string]bool{}
 	for _, ref := range result.Deleted {
-		delete(s.composers, draftKey(ref.ProjectID, ref.SessionID))
+		key := draftKey(ref.ProjectID, ref.SessionID)
+		delete(s.composers, key)
+		s.call("draft.save", params{"key": key}, nil, nil)
 		if !seen[ref.ProjectID] {
 			seen[ref.ProjectID] = true
 			s.catalog.Refresh(ref.ProjectID, "")
@@ -225,7 +227,7 @@ func (s *Store) BranchSession(ref desk.SessionRef) {
 		id := workspace.SelectedSessionID
 		s.catalog.Refresh(ref.ProjectID, "", id)
 		if id == "" || id == ref.SessionID {
-			s.warn("分支已创建，请在侧栏查看。")
+			s.tell("分支已创建，请在侧栏查看。")
 			return
 		}
 		if nav == s.nav {

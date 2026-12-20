@@ -34,13 +34,17 @@ func (s *Store) approvalForm(requestID string) *approvalForm {
 	return form
 }
 
+func confirmedYes(raw string) bool {
+	return strings.EqualFold(strings.Join(strings.Fields(raw), " "), "yes")
+}
+
 // Resolve 提交审批决定。重复点击只提交一次，失败后可以重试。
 func (s *Store) Resolve(permission Permission, decision string) {
 	form := s.approvalForm(permission.RequestID)
 	if form.submitting.Peek() {
 		return
 	}
-	if permission.RequireFullYes && decision != "deny" && strings.TrimSpace(form.confirm.Peek()) != "yes" {
+	if permission.RequireFullYes && decision != "deny" && !confirmedYes(form.confirm.Peek()) {
 		form.err.Set("请先输入 yes 确认。")
 		return
 	}
@@ -149,7 +153,12 @@ func (s *Store) pendingPermission(permission Permission) {
 		if permission.RequireFullYes {
 			ui.Row().Style(st.Align(st.Center), st.Gap(8)).Children(func() {
 				ui.Text("输入 yes 确认此操作").Style(kit.Font(12))
-				ui.TextInput(form.confirm).Label("输入 yes 确认此操作").Style(st.Width(90))
+				confirm := ui.TextInput(form.confirm).OnSubmit(func() {
+					if confirmedYes(form.confirm.Peek()) {
+						s.Resolve(permission, "once")
+					}
+				})
+				confirm.Label("输入 yes 确认此操作").Style(st.Width(90))
 			})
 		}
 		if permission.CanRemember && permission.RememberScope != "" {
@@ -158,11 +167,27 @@ func (s *Store) pendingPermission(permission Permission) {
 			ui.Text("此操作按设置需要逐次确认。").Style(kit.Font(11), st.TextColor(kit.Tertiary))
 		}
 		ui.Show(form.reasoning, func() {
-			ui.TextArea(form.reason).Lines(2, 5).MaxLength(500).Placeholder("告诉 Biny 为什么拒绝，或应该怎么做").Label("拒绝理由").Style(st.Width(st.Fill), st.MinHeight(0)).AutoFocus()
+			area := ui.TextArea(form.reason).Lines(2, 5).MaxLength(500).Placeholder("告诉 Biny 为什么拒绝，或应该怎么做")
+			area.Label("拒绝理由").Style(st.Width(st.Fill), st.MinHeight(0)).AutoFocus().OnKey(func(e ui.KeyEvent) bool {
+				switch {
+				case e.Key == ui.KeyEscape:
+					form.reasoning.Set(false)
+					return true
+				case e.Key == ui.KeyEnter && e.Mods == 0 && !area.Composing():
+					if strings.TrimSpace(form.reason.Peek()) != "" {
+						s.Resolve(permission, "deny")
+					}
+					return true
+				}
+				return false
+			})
 		})
 		ui.Show(func() bool { return form.err.Get() != "" }, func() {
 			ui.Text(form.err).Role(ui.RoleAlert).Style(kit.Font(12), st.TextColor(kit.Red))
 		})
+		allowDisabled := func() bool {
+			return form.submitting.Get() || permission.RequireFullYes && !confirmedYes(form.confirm.Get())
+		}
 		ui.Row().Style(st.Wrap(true), st.Gap(8), st.Justify(st.End), st.Align(st.Center)).Children(func() {
 			ui.Show(form.submitting, func() {
 				kit.Ring(13, 1.5, kit.Accent, kit.Border, 750*time.Millisecond)
@@ -176,9 +201,9 @@ func (s *Store) pendingPermission(permission Permission) {
 				kit.Button("拒绝", func() { s.Resolve(permission, "deny") }).Disabled(form.submitting)
 				kit.Button("拒绝并说明理由", func() { form.reasoning.Set(true) }).Disabled(form.submitting)
 				if permission.CanRemember {
-					kit.Button("本会话允许", func() { s.Resolve(permission, "always") }).Tooltip(permission.RememberScope).Disabled(form.submitting)
+					kit.Button("本会话允许", func() { s.Resolve(permission, "always") }).Tooltip(permission.RememberScope).Disabled(allowDisabled)
 				}
-				kit.PrimaryButton("允许一次", func() { s.Resolve(permission, "once") }).Disabled(form.submitting)
+				kit.PrimaryButton("允许一次", func() { s.Resolve(permission, "once") }).Disabled(allowDisabled)
 			})
 		})
 	})

@@ -191,82 +191,81 @@ func (a *activityPage) view() {
 }
 
 func (a *activityPage) overview() {
-	ui.Dynamic(func() {
-		activity := a.draft.activity()
-		runtime := a.runtime.get()
-		label, tone := activityStateLabel(activity, runtime)
-		ready := a.runtime.ready.Get()
-		enabled := yes(activity, "enabled")
-		ui.Column().Style(st.Width(st.Fill), st.Gap(px(8))).Children(func() {
-			rows(func() {
-				line(func() {
-					ui.Column().Style(kit.Grow, st.Gap(px(3))).Children(func() {
-						ui.Row().Style(st.Align(st.Center), st.Gap(px(8)), st.Wrap(true)).Children(func() {
-							ui.Text("启用 Computer History").Style(heading)
-							if label != "" {
-								pill(label, tone)
+	enabled := func() bool { return yes(a.draft.activity(), "enabled") }
+	statePill := func() [2]string {
+		label, tone := activityStateLabel(a.draft.activity(), a.runtime.get())
+		return [2]string{label, tone}
+	}
+	ui.Column().Style(st.Width(st.Fill), st.Gap(px(8))).Children(func() {
+		rows(func() {
+			line(func() {
+				ui.Column().Style(kit.Grow, st.Gap(px(3))).Children(func() {
+					ui.Row().Style(st.Align(st.Center), st.Gap(px(8)), st.Wrap(true)).Children(func() {
+						ui.Text("启用 Computer History").Style(heading)
+						ui.DynamicOn(statePill, func(p [2]string) {
+							if p[0] != "" {
+								pill(p[0], p[1])
 							}
 						})
-						note("开启后定期截屏，使用本地 OCR 生成时间线。原始截图只保存在本机。")
 					})
-					toggle("启用 Computer History", fixed(enabled), func(on bool) {
-						a.update(doc{"enabled": on}, nil)
-					}, a.work.busy)
+					note("开启后定期截屏，使用本地 OCR 生成时间线。原始截图只保存在本机。")
 				})
-				if ready {
-					activityStats(runtime)
-				}
+				toggle("启用 Computer History", enabled, func(on bool) {
+					a.update(doc{"enabled": on}, nil)
+				}, a.work.busy)
 			})
-			failure(a.runtime.err.Get, a.runtime.load)
-			if runtime.Error != "" {
-				ui.Text(runtime.Error).Role(ui.RoleAlert).Style(caption, st.TextColor(kit.Red), st.Padding(4, 2))
-			}
-			ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(px(16)), st.Padding(4, 20)).Children(func() {
-				ui.Column().Style(kit.Grow, st.Gap(px(6))).Children(func() {
-					limit := int64(num(activity, "maxStorageMb")) * 1024 * 1024
-					if ready && limit > 0 {
-						used := math.Min(100, 100*float64(runtime.StorageBytes)/float64(limit))
-						note(fmt.Sprintf("已用 %s / %s（%.0f%%） · 超过上限时自动清理旧截图", formatActivityBytes(runtime.StorageBytes), formatActivityBytes(limit), used))
-						ui.Box().Style(st.Width(st.Fill), st.Height(4), st.Radius(999), st.Background(kit.BorderSubtle)).Children(func() {
-							ui.Box().Style(st.Width(st.Percent(float32(used))), st.Height(st.Fill), st.Radius(999), st.Background(kit.Accent))
-						})
+			ui.Show(a.runtime.ready.Get, func() {
+				activityStats(a.runtime.get)
+			})
+		})
+		failure(a.runtime.err.Get, a.runtime.load)
+		ui.Show(func() bool { return a.runtime.get().Error != "" }, func() {
+			ui.Text(func() string { return a.runtime.get().Error }).Role(ui.RoleAlert).Style(caption, st.TextColor(kit.Red), st.Padding(4, 2))
+		})
+		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(px(16)), st.Padding(4, 20)).Children(func() {
+			ui.Column().Style(kit.Grow, st.Gap(px(6))).Children(func() {
+				limit := func() int64 { return int64(num(a.draft.activity(), "maxStorageMb")) * 1024 * 1024 }
+				ui.Show(func() bool { return a.runtime.ready.Get() && limit() > 0 }, func() {
+					used := func() float64 {
+						l := limit()
+						if l <= 0 {
+							return 0
+						}
+						return math.Min(100, 100*float64(a.runtime.get().StorageBytes)/float64(l))
 					}
+					note(func() string {
+						return fmt.Sprintf("已用 %s / %s（%.0f%%） · 超过上限时自动清理旧截图", formatActivityBytes(a.runtime.get().StorageBytes), formatActivityBytes(limit()), used())
+					})
+					ui.Box().Style(st.Width(st.Fill), st.Height(4), st.Radius(999), st.Background(kit.BorderSubtle)).Children(func() {
+						ui.Box().Style(st.Width(func() st.Length { return st.Percent(float32(used())) }), st.Height(st.Fill), st.Radius(999), st.Background(kit.Accent))
+					})
 				})
-				button("清除全部数据", danger, func() {
-					a.ask(question{title: "清除全部 Computer History 数据？", text: "会删除本机采集的会话、截图、OCR 与事件记录，此操作无法撤销。", action: "清除", yes: func() {
-						a.clear.run("clear", func(next activityRuntime) {
-							a.runtime.use(next)
-							a.results.Set(nil)
-							a.query.Set("")
-							a.report.Set("")
-						}, "activityClear")
-					}})
-				}).Disabled(func() bool { return a.clear.busy() || a.work.busy() || runtime.Sessions == 0 })
 			})
-			alert(func() string {
-				if message := a.work.err.Get(); message != "" {
-					return message
-				}
-				return a.clear.err.Get()
-			})
+			button("清除全部数据", danger, func() {
+				a.ask(question{title: "清除全部 Computer History 数据？", text: "会删除本机采集的会话、截图、OCR 与事件记录，此操作无法撤销。", action: "清除", yes: func() {
+					a.clear.run("clear", func(next activityRuntime) {
+						a.runtime.use(next)
+						a.results.Set(nil)
+						a.query.Set("")
+						a.report.Set("")
+					}, "activityClear")
+				}})
+			}).Disabled(func() bool { return a.clear.busy() || a.work.busy() || a.runtime.get().Sessions == 0 })
+		})
+		alert(func() string {
+			if message := a.work.err.Get(); message != "" {
+				return message
+			}
+			return a.clear.err.Get()
 		})
 	})
 }
 
-func activityStats(runtime activityRuntime) {
-	session, app := "空闲", runtime.CurrentApplication
-	if runtime.ScreenLocked {
-		session = "已锁屏"
-	} else if runtime.CurrentSessionID != "" {
-		session = "活跃"
-	}
-	if app == "" {
-		app = "—"
-	}
-	stat := func(label, value string) {
+func activityStats(get func() activityRuntime) {
+	stat := func(label string, value func() string) {
 		ui.Column().Style(kit.Grow, st.Gap(px(3))).Children(func() {
 			ui.Text(label).Style(faint)
-			kit.Ellipsis(value).Style(st.Width(st.Fill), kit.Font(15), st.FontWeight(st.Semibold))
+			ui.Text(value).Style(st.Width(st.Fill), st.SingleLine(true), kit.Font(15), st.FontWeight(st.Semibold))
 		})
 	}
 	// 窄窗口或大字号时按两列换行，同一行各列等宽。
@@ -275,52 +274,64 @@ func activityStats(runtime activityRuntime) {
 	}
 	line(func() {
 		pair(func() {
-			stat("会话数", fmt.Sprint(runtime.Sessions))
-			stat("截图存储", formatActivityBytes(runtime.StorageBytes))
+			stat("会话数", func() string { return fmt.Sprint(get().Sessions) })
+			stat("截图存储", func() string { return formatActivityBytes(get().StorageBytes) })
 		})
 		pair(func() {
-			stat("当前会话", session)
-			stat("前台应用", app)
+			stat("当前会话", func() string {
+				runtime := get()
+				if runtime.ScreenLocked {
+					return "已锁屏"
+				}
+				if runtime.CurrentSessionID != "" {
+					return "活跃"
+				}
+				return "空闲"
+			})
+			stat("前台应用", func() string {
+				if app := get().CurrentApplication; app != "" {
+					return app
+				}
+				return "—"
+			})
 		})
 	}).Style(st.Gap(px(10)), st.Wrap(true))
 }
 
 func (a *activityPage) permissionsSection() {
-	ui.Dynamic(func() {
-		permissions := a.permissions.get()
-		ready := a.permissions.ready.Get() && a.permissions.err.Get() == ""
-		sectionWith("macOS 权限", func() {
-			iconButton("refresh", "刷新权限状态", quiet, func() { a.permissions.load() }).Disabled(a.permissions.loading.Get)
-		}, func() {
-			ui.Show(func() bool { return !ready && a.permissions.err.Get() == "" }, func() { note("正在检查系统权限…") })
-			failure(a.permissions.err.Get, a.permissions.load)
-			if !ready || !permissions.OpenSettingsCapable {
-				return
-			}
-			permission := func(title, detail, pane string, granted bool) {
+	ready := func() bool { return a.permissions.ready.Get() && a.permissions.err.Get() == "" }
+	sectionWith("macOS 权限", func() {
+		iconButton("refresh", "刷新权限状态", quiet, func() { a.permissions.load() }).Disabled(a.permissions.loading.Get)
+	}, func() {
+		ui.Show(func() bool { return !ready() && a.permissions.err.Get() == "" }, func() { note("正在检查系统权限…") })
+		failure(a.permissions.err.Get, a.permissions.load)
+		ui.Show(func() bool { return ready() && a.permissions.get().OpenSettingsCapable }, func() {
+			permission := func(title, detail, pane string, granted func() bool) {
 				line(func() {
 					ui.Column().Style(kit.Grow, st.Gap(px(3))).Children(func() {
 						ui.Row().Style(st.Align(st.Center), st.Gap(px(8)), st.Wrap(true)).Children(func() {
 							ui.Text(title).Style(heading)
-							if granted {
-								pill("已授权", "ok")
-							} else {
-								pill("需授权", "warn")
-							}
+							ui.DynamicOn(granted, func(ok bool) {
+								if ok {
+									pill("已授权", "ok")
+								} else {
+									pill("需授权", "warn")
+								}
+							})
 						})
 						note(detail)
 					})
-					if !granted {
+					ui.Show(func() bool { return !granted() }, func() {
 						button("申请并打开设置", secondary, func() { a.requestPermission(pane) }).Disabled(a.work.busy)
-					}
+					})
 				})
 			}
 			rows(func() {
-				permission("屏幕录制", "用于截屏和识别画面中的文字。", "screen-recording", permissions.ScreenRecording == "granted")
-				permission("辅助功能", "用于统计按键和点击。", "accessibility", permissions.Accessibility)
+				permission("屏幕录制", "用于截屏和识别画面中的文字。", "screen-recording", func() bool { return a.permissions.get().ScreenRecording == "granted" })
+				permission("辅助功能", "用于统计按键和点击。", "accessibility", func() bool { return a.permissions.get().Accessibility })
 			})
 			ui.Show(func() bool {
-				return yes(a.draft.activity(), "enabled") && a.runtime.get().CollectorAvailable && permissions.ScreenRecording != "granted"
+				return yes(a.draft.activity(), "enabled") && a.runtime.get().CollectorAvailable && a.permissions.get().ScreenRecording != "granted"
 			}, func() { note("未授权屏幕录制，截图与 OCR 暂不可用。") })
 		})
 	})
@@ -463,6 +474,11 @@ func (a *activityPage) appPicker() {
 	})
 }
 
+const (
+	minStorageMB = 100
+	maxStorageMB = 200_000
+)
+
 func (a *activityPage) numberField(label, key string, low, high, step float64, disabled func() bool) *ui.TextInputElement {
 	pending := ui.NewSignal(0.0)
 	dirty := ui.NewSignal(false)
@@ -504,7 +520,7 @@ func (a *activityPage) storage() {
 	section("存储配额", func() {
 		rows(func() {
 			row("最大存储（MB）", "只限制截图 JPEG；10240 = 10 GB。事件和脱敏摘要不受容量上限影响。", func() {
-				a.numberField("最大存储（MB）", "maxStorageMb", 100, 200000, 100, disabled)
+				a.numberField("最大存储（MB）", "maxStorageMb", minStorageMB, maxStorageMB, 100, disabled)
 			})
 			row("输出目录", "全局目录，不写入当前项目。", func() {
 				ui.Text(func() string { return str(a.draft.activity(), "outputDirectory") }).Selectable().Style(fieldBase, st.Width(260), st.SingleLine(true), st.TextColor(kit.Secondary))

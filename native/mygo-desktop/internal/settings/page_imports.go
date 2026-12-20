@@ -208,20 +208,23 @@ func (c *Center) importsPage() {
 					}
 					return "预览导入"
 				}
+				importBlocked := func() bool { return c.draft.busy() || c.draft.dirtyCount() > 0 }
 				row(source.label, source.description, func() {
 					button(label, secondary, func() { chooseSource(source.source, false, "", nil) }).Disabled(func() bool {
-						return work.busy() || unavailable()
+						return work.busy() || unavailable() || importBlocked()
 					})
 				})
 			}
 		})
+		ui.Show(func() bool { return c.draft.busy() || c.draft.dirtyCount() > 0 }, func() {
+			note("任务运行中或有未保存的设置更改，暂不能执行导入。")
+		})
 	})
-	failure(func() string {
-		if message := work.err.Get(); message != "" {
-			return message
-		}
-		return snapshot.err.Get()
-	}, snapshot.load)
+	failure(snapshot.err.Get, func() {
+		work.err.Set("")
+		snapshot.load()
+	})
+	alert(work.err.Get)
 	section("自动同步", func() {
 		sync := func() applicationImportSync { return snapshot.get().Sync }
 		rows(func() {
@@ -254,7 +257,7 @@ func (c *Center) importsPage() {
 			})
 		})
 		ui.Show(func() bool { return sync().LastError != "" }, func() {
-			ui.Text(sync().LastError).Role(ui.RoleAlert).Style(kit.Font(12), st.TextColor(kit.Red), st.LineHeight(1.5))
+			ui.Text(func() string { return sync().LastError }).Role(ui.RoleAlert).Style(kit.Font(12), st.TextColor(kit.Red), st.LineHeight(1.5))
 		})
 	})
 	section("导入历史", func() {

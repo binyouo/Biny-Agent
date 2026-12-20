@@ -884,13 +884,32 @@ func inLimits(content doc, limits []limit) bool {
 }
 
 func valid(edits doc) bool {
+	return invalidPage(edits) == ""
+}
+
+// invalidPage 返回第一个存在无效设置的页面名称，全部合法时返回空串。
+func invalidPage(edits doc) string {
 	agent := fields(edits, "subagent")
 	if yes(agent, "enabled") && blank(str(agent, "model")) && (str(agent, "runtime") == "codex" || str(agent, "runtime") == "acp" && blank(str(agent, "providerAlias"))) {
-		return false
+		return "通用"
+	}
+	if !inLimits(fields(edits, "compaction"), compactionLimits) || !inLimits(fields(edits, "chatParams"), chatLimits) {
+		return "聊天偏好"
 	}
 	activity := fields(edits, "activity")
-	return inLimits(fields(edits, "compaction"), compactionLimits) && inLimits(fields(edits, "chatParams"), chatLimits) && inLimits(activity, activityLimits) &&
-		len(list(activity, "ocrLanguages")) > 0 && num(activity, "maxStorageMb") >= 256 && !blank(str(activity, "outputDirectory"))
+	storage := num(activity, "maxStorageMb")
+	if !inLimits(activity, activityLimits) || len(list(activity, "ocrLanguages")) == 0 || !whole(storage) || !within(storage, minStorageMB, maxStorageMB) || blank(str(activity, "outputDirectory")) {
+		return "Computer History"
+	}
+	return ""
+}
+
+func (d *draft) invalidPage() string {
+	edits := d.edits.Get()
+	if edits == nil {
+		return ""
+	}
+	return invalidPage(edits)
 }
 
 func saveInput(snapshot, edits doc) doc {

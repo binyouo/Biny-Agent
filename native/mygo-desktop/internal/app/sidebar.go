@@ -294,9 +294,6 @@ func (d *sidebar) deleteSessions(sessions []desk.Session, confirm bool) {
 			d.markDeletion(refs, deleteExiting)
 			d.layout.after(160*time.Millisecond, finish)
 		}
-		if slices.Contains(refs, s.here()) {
-			s.leaveSession()
-		}
 		s.client.Invoke(func(result desk.DeleteResult, err error) {
 			answered = func() { done(result, err) }
 			if gone {

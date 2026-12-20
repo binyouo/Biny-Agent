@@ -125,8 +125,24 @@ func (m *Menu) Heading(text string) {
 	ui.Text(text).Style(st.Padding(4, 8, 3, 8), st.TextColor(Secondary), Font(11))
 }
 
+// Separator 在两组菜单项之间画分隔线。
 func (m *Menu) Separator() {
 	m.parts.Separator().Style(st.Height(1), st.Margin(5, 4), st.Background(Border))
+}
+
+// Submenu 添加带侧向子面板的菜单项；悬停、点击或按右方向键展开，左方向键或 Esc 收起。
+func (m *Menu) Submenu(label string, width float32, trigger func(item ui.Element), build func(panel ui.Element)) ui.Element {
+	sub := m.parts.Submenu()
+	sub.Trigger.FocusRing(false).Style(menuItem, st.Padding(6, 10), st.MinHeight(32))
+	trigger(sub.Trigger)
+	if width == 0 {
+		width = 248
+	}
+	sub.Popup(func(panel ui.Element) {
+		panel.Label(label).Style(menuPanel, st.Width(Scaled(width)), st.MaxHeight(480))
+		build(panel)
+	}, ui.Placement{Side: ui.SideRight, Offset: 6, EdgeMargin: 8})
+	return sub.Trigger
 }
 
 // Close 立即关闭菜单。

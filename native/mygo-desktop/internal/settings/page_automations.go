@@ -342,10 +342,10 @@ func (a *automations) editDialog(item automation) {
 							text("时刻", "09:00", 104, func(d *automationDraft) *string { return &d.clock })
 						case "interval":
 							text("间隔", "", 80, func(d *automationDraft) *string { return &d.every })
-							units := []option{{"milliseconds", "毫秒"}, {"seconds", "秒"}, {"minutes", "分钟"}, {"hours", "小时"}, {"days", "天"}}
+							units := []option{{"minutes", "分钟"}, {"hours", "小时"}, {"days", "天"}}
 							choose("间隔单位", fixed(units), func() string { return draft.Get().unit }, func(value string) { set(func(d *automationDraft) { d.unit = value }) }, nil).Style(st.Width(px(96)))
 						case "once":
-							text("日期和时间", "2026-12-04 09:00", 0, func(d *automationDraft) *string { return &d.at })
+							text("日期和时间", time.Now().Add(24*time.Hour).Format("2006-01-02")+" 09:00", 0, func(d *automationDraft) *string { return &d.at })
 						case "cron":
 							text("Cron 表达式", "分 时 日 月 周", 0, func(d *automationDraft) *string { return &d.cron })
 						}

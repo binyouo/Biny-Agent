@@ -116,6 +116,9 @@ func TestRemoteAccessPage(t *testing.T) {
 		t.Fatal(args)
 	}
 	r.enter("中继令牌", "secret")
+	if field, ok := r.control("中继令牌", fieldRoles...); !ok || !field.Password || field.Value == "secret" {
+		t.Fatal("中继令牌应使用密码输入框并隐藏原文")
+	}
 	r.click("保存")
 	if args := r.last("remoteAccessSetToken"); len(args) != 1 || args[0] != "secret" {
 		t.Fatal(args)

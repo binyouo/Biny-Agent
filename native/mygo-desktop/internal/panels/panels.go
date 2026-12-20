@@ -447,7 +447,6 @@ func (p *Panels) shortcuts() {
 		})
 	}
 	bind(ui.Ctrl, ui.KeyBackquote, p.ToggleTerminal)
-	bind(ui.Cmd|ui.Alt, ui.KeyB, func() { p.Toggle(Browser) })
 	bind(ui.Cmd, ui.KeyT, func() { p.Toggle(Browser) })
 	bind(ui.Cmd|ui.Shift, ui.KeyD, func() { p.Toggle(Changes) })
 	bind(ui.Cmd|ui.Shift, ui.KeyG, func() { p.Toggle(Commit) })

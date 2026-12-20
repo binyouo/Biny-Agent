@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 	"testing/iotest"
+	"testing/synctest"
 	"time"
 )
 
@@ -150,4 +151,73 @@ func TestSupervisorGivesUpAfterBoundedRestarts(t *testing.T) {
 	}
 	s.Stop()
 	s.Stop()
+}
+
+// 只取帧头，让写入方确定卡在正文上。
+func TestCloseInterruptsBlockedWrite(t *testing.T) {
+	in, out := io.Pipe()
+	defer in.Close()
+	reader, server := io.Pipe()
+	defer server.Close()
+	conn := NewConn(reader, out, func(json.RawMessage) {})
+	result := make(chan error, 1)
+	go func() { result <- conn.Call(context.Background(), "send", nil, nil) }()
+	if _, err := io.ReadFull(in, make([]byte, 4)); err != nil {
+		t.Fatal(err)
+	}
+	closed := make(chan struct{})
+	go func() { conn.Close(); close(closed) }()
+	select {
+	case <-closed:
+	case <-time.After(time.Second):
+		t.Fatal("关闭连接在等待写入完成")
+	}
+	select {
+	case err := <-result:
+		if !errors.Is(err, ErrDisconnected) {
+			t.Fatal(err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("写入中的请求未返回")
+	}
+}
+
+func TestCancelDuringWriteAndWaitingToWrite(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		in, out := io.Pipe()
+		defer in.Close()
+		reader, server := io.Pipe()
+		defer server.Close()
+		conn := NewConn(reader, out, func(json.RawMessage) {})
+		defer conn.Close()
+		for i := range 2 {
+			ctx, cancel := context.WithCancel(context.Background())
+			result := make(chan error, 1)
+			go func() { result <- conn.Call(ctx, "draft.save", nil, nil) }()
+			// 第一个请求卡在管道，第二个请求等写入方接收。
+			synctest.Wait()
+			cancel()
+			select {
+			case err := <-result:
+				if !errors.Is(err, context.Canceled) {
+					t.Fatal(err)
+				}
+			case <-time.After(time.Second):
+				t.Fatalf("请求 %d 取消后仍在等待写入", i)
+			}
+		}
+	})
+}
+
+func TestTailBufferSkipsNodeVersionAndStackFrames(t *testing.T) {
+	var b tailBuffer
+	_, _ = b.Write([]byte("Error: EACCES permission denied\n    at Object.openSync (node:fs:581:18)\nNode.js v22.14.0\n"))
+	if got := b.String(); got != "Error: EACCES permission denied" {
+		t.Fatalf("应跳过堆栈和 Node 版本行，得到 %q", got)
+	}
+	var f tailBuffer
+	_, _ = f.Write([]byte("[fatal] 缺少必需凭据\n    at main.js:12\nNode.js v22.14.0\n"))
+	if got := f.String(); got != "缺少必需凭据" {
+		t.Fatalf("应优先取 [fatal] 原因，得到 %q", got)
+	}
 }

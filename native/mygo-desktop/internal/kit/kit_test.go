@@ -65,3 +65,36 @@ func TestMascotFollowsPointer(t *testing.T) {
 	}
 	shot(t, tester, "mascot-right")
 }
+
+func TestWorkingIndicatorStopsAfterUnmount(t *testing.T) {
+	show := ui.NewSignal(true)
+	tester := ui.NewTester(func() {
+		ui.Box().Style(st.Size(60, 40)).Children(func() {
+			ui.Show(show.Get, func() { WorkingIndicator(false) })
+		})
+	}, 60, 40)
+	defer tester.Close()
+	tester.Advance(160 * time.Millisecond)
+	show.Set(false)
+	tester.Frame()
+	before := bytes.Clone(tester.Image().Pix)
+	tester.Advance(2 * time.Second)
+	if !bytes.Equal(before, tester.Image().Pix) {
+		t.Fatal("WorkingIndicator 卸载后仍在重绘")
+	}
+}
+
+func TestNoticesQueueInsteadOfDropping(t *testing.T) {
+	n := NewNotices()
+	n.Error("出错了")
+	n.Info("保存成功")
+	first := n.Current()
+	if !first.Error || first.Text != "出错了" {
+		t.Fatalf("应先显示错误提示：%+v", first)
+	}
+	n.dismiss(first.seq)
+	second := n.Current()
+	if second.Error || second.Text != "保存成功" {
+		t.Fatalf("关闭错误后应展示排队中的提示：%+v", second)
+	}
+}

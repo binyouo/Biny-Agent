@@ -579,7 +579,15 @@ func timeField(label string, value func() string, set func(string), disabled fun
 			set(next)
 		}
 	}
-	return input(label, "HH:MM", text).OnSubmit(commit).OnFocus(func(in bool) {
+	return input(label, "HH:MM", text).OnChange(func() {
+		next := strings.TrimSpace(text.Peek())
+		if len(next) == 4 && next[1] == ':' {
+			next = "0" + next
+		}
+		if clockTime.MatchString(next) && next != ui.Untrack(value) {
+			set(next)
+		}
+	}).OnSubmit(commit).OnFocus(func(in bool) {
 		if !in {
 			commit()
 		}

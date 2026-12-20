@@ -28,7 +28,12 @@ type embeddedPreview struct {
 }
 
 func (s *Store) embeddedPage(document string, height float32, host *widgetHost) {
-	if s.platform.NewPage == nil || document == "" {
+	s.embeddedPageStream(func() string { return document }, height, host)
+}
+
+func (s *Store) embeddedPageStream(document func() string, height float32, host *widgetHost) {
+	initial := ui.Untrack(document)
+	if s.platform.NewPage == nil || initial == "" {
 		hintText("此窗口无法显示交互预览。")
 		return
 	}
@@ -38,6 +43,7 @@ func (s *Store) embeddedPage(document string, height float32, host *widgetHost) 
 		message = host.failure
 	}
 	alive := true
+	lastLoaded := initial
 	var stop func()
 	ui.OnCleanup(func() {
 		alive = false
@@ -46,6 +52,20 @@ func (s *Store) embeddedPage(document string, height float32, host *widgetHost) 
 		}
 		if page := view.Peek(); page != nil {
 			page.Destroy()
+		}
+	})
+	ui.Watch(document, func(next, _ string) {
+		if !alive || next == "" || next == lastLoaded {
+			return
+		}
+		lastLoaded = next
+		if web := view.Peek(); web != nil {
+			if host != nil {
+				// 新文档的 widgetState.Revision 重新从 1 计数，重置计数以接收新高度，但保留当前高度不闪回 50。
+				host.latest = 0
+				host.failure.Set("")
+			}
+			web.Page().LoadHTML(next, "")
 		}
 	})
 	go func() {
@@ -74,7 +94,7 @@ func (s *Store) embeddedPage(document string, height float32, host *widgetHost) 
 			if host != nil {
 				stop = s.watchWidget(page, host)
 			}
-			page.LoadHTML(document, "")
+			page.LoadHTML(lastLoaded, "")
 			view.Set(web)
 		})
 	}()
@@ -128,7 +148,8 @@ func (v *timelineView) activityWidget(row *Row, id string) {
 		in["dark"] = key.dark
 		result := ui.NewSignal[*embeddedPreview](nil)
 		message := ui.NewSignal("")
-		// 流式写入期间合并请求，始终保留上次已画出的预览。切换状态时销毁旧页面和回调。
+		host := newWidgetHost(false)
+		// 流式写入期间合并请求，始终保留上次已画出的预览与 WebView 实例。切换状态时销毁旧页面和回调。
 		alive, pending, dirty := true, false, false
 		var cancel func()
 		var schedule func()
@@ -150,6 +171,7 @@ func (v *timelineView) activityWidget(row *Row, id string) {
 						message.Set(err.Error())
 					} else {
 						message.Set("")
+						host.executable = value.Executable
 						result.Set(&value)
 					}
 					if dirty {
@@ -163,34 +185,50 @@ func (v *timelineView) activityWidget(row *Row, id string) {
 			ui.Watch(func() string { return widgetByID(row, id).Revision }, func(_, _ string) { schedule() })
 		}
 		ui.OnCleanup(func() { alive = false; cancel() })
-		ui.Dynamic(func() {
-			if msg := message.Get(); msg != "" {
-				hintText(msg)
-				kit.Button("重试", retry)
-				return
-			}
-			value := result.Get()
-			if value == nil {
+		ui.Show(func() bool { return message.Get() != "" }, func() {
+			ui.Text(message.Get).Style(kit.Font(12), st.TextColor(kit.Tertiary))
+			kit.Button("重试", retry)
+		}, func() {
+			ui.Show(func() bool { return result.Get() == nil }, func() {
 				hintText("正在生成可视化…")
-				return
-			}
-			ui.Column().Role(ui.RoleGroup).Label("可视化").Style(st.Width(st.Fill), st.Gap(6)).Children(func() {
-				ui.Row().Style(st.Align(st.Center), st.Gap(6)).Children(func() {
-					ui.Text(firstOf(value.Title, "可视化")).Style(kit.Grow, st.SingleLine(true), st.FontWeight(st.Medium))
-					kit.Button("复制可视化源码", func() { c.WriteClipboard(value.HTML) })
+			}, func() {
+				ui.Column().Role(ui.RoleGroup).Label("可视化").Style(st.Width(st.Fill), st.Gap(6)).Children(func() {
+					ui.Row().Style(st.Align(st.Center), st.Gap(6)).Children(func() {
+						ui.Text(func() string {
+							if v := result.Get(); v != nil {
+								return firstOf(v.Title, "可视化")
+							}
+							return "可视化"
+						}).Style(kit.Grow, st.SingleLine(true), st.FontWeight(st.Medium))
+						kit.Button("复制可视化源码", func() {
+							if v := result.Peek(); v != nil {
+								c.WriteClipboard(v.HTML)
+							}
+						})
+					})
+					ui.Show(func() bool {
+						v := result.Get()
+						return v != nil && !v.Executable
+					}, func() {
+						if key.streaming {
+							hintText("生成中")
+						} else {
+							hintText("预览未完成，交互尚未启用")
+						}
+					})
+					ui.Show(func() bool {
+						v := result.Get()
+						return v != nil && v.HTML != ""
+					}, func() {
+						s.embeddedPageStream(func() string {
+							if v := result.Get(); v != nil {
+								return v.Document
+							}
+							return ""
+						}, 0, host)
+						s.widgetActions(host, retry)
+					})
 				})
-				if !value.Executable {
-					if key.streaming {
-						hintText("生成中")
-					} else {
-						hintText("预览未完成，交互尚未启用")
-					}
-				}
-				if value.HTML != "" {
-					host := newWidgetHost(value.Executable)
-					s.embeddedPage(value.Document, 0, host)
-					s.widgetActions(host, retry)
-				}
 			})
 		})
 	})

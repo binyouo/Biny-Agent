@@ -100,7 +100,9 @@ func (m *memories) sleepState(last func() doc) {
 	ui.Show(func() bool { return last() != nil }, func() {
 		small := st.Of(kit.Font(11), st.LineHeight(1.5), st.TextColor(kit.Tertiary))
 		ui.Column().Style(st.Width(st.Fill), st.Padding(12), st.Gap(4), st.Radius(8), st.BorderWidth(1), st.BorderColor(kit.Border), st.Background(kit.Soft)).Children(func() {
-			ui.Text(func() string { return "上次：" + str(last(), "status") + "（" + str(last(), "trigger") + "）" }).Style(kit.Font(12), st.FontWeight(st.Bold))
+			ui.Text(func() string {
+				return "上次：" + sleepStatusLabel(str(last(), "status")) + "（" + sleepTriggerLabel(str(last(), "trigger")) + "）"
+			}).Style(kit.Font(12), st.FontWeight(st.Bold))
 			ui.Text(func() string { return moment(str(last(), "startedAt")) }).Style(small)
 			ui.Text(func() string {
 				r := last()
@@ -238,12 +240,46 @@ func (m *memories) archived() {
 	})
 }
 
+func sleepStatusLabel(status string) string {
+	switch status {
+	case "completed":
+		return "已完成"
+	case "failed":
+		return "失败"
+	case "running":
+		return "运行中"
+	case "skipped":
+		return "已跳过"
+	default:
+		return status
+	}
+}
+
+func sleepTriggerLabel(trigger string) string {
+	switch trigger {
+	case "scheduled":
+		return "定时"
+	case "manual":
+		return "手动"
+	default:
+		return trigger
+	}
+}
+
 // archiveNote 说明归档原因和时间。合并进其他记忆的条目指向最终保留的那一条。
 func (m *memories) archiveNote(e memoryEntry) string {
 	reason := e.ArchivedReason
 	switch reason {
 	case "updated":
 		reason = "更新前版本"
+	case "exact":
+		reason = "精确重复"
+	case "expired":
+		reason = "过期"
+	case "similarity":
+		reason = "相似合并"
+	case "llm":
+		reason = "LLM 合并"
 	case "":
 		reason = "手动"
 	}
@@ -294,7 +330,7 @@ func (m *memories) history() {
 			retryLine(m.runs.err.Get, m.runs.load)
 			ui.Show(func() bool { return m.runs.loading.Get() && !m.runs.ready.Get() }, func() { ui.Text("正在读取运行历史…").Role(ui.RoleStatus).Style(faint) })
 			ui.For(m.runs.get, func(run doc) string { return str(run, "id") }, func(run doc) {
-				text := fmt.Sprintf("%s · %s · %s · 归档 %.0f 条", moment(str(run, "startedAt")), str(run, "status"), str(run, "trigger"), num(run, "archived"))
+				text := fmt.Sprintf("%s · %s · %s · 归档 %.0f 条", moment(str(run, "startedAt")), sleepStatusLabel(str(run, "status")), sleepTriggerLabel(str(run, "trigger")), num(run, "archived"))
 				if failed := num(run, "synthesisFailed"); failed > 0 {
 					text += fmt.Sprintf(" · %.0f 条合成失败", failed)
 				}

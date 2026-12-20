@@ -9,41 +9,55 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func executionStatus(status string, compact bool) {
+func executionStatus(status string) {
 	tone, bg, icon := kit.Tertiary, kit.Soft, "activity"
 	switch status {
 	case "success":
 		tone, bg, icon = kit.Green, kit.GreenBg, "circle-check"
-	case "failed", "denied", "aborted":
+	case "failed":
+		return
+	case "denied", "aborted":
 		tone, bg, icon = kit.Red, kit.RedBg, "circle-alert"
 	case "waiting", "running":
 		tone = kit.Amber
 	}
 	label := toolStatusLabel(status)
 	ui.Row().Role(ui.RoleStatus).Label(label).Tooltip(label).Style(st.Align(st.Center), st.Gap(4), st.TextColor(tone), st.NoShrink(true),
-		st.When(!compact, st.Padding(2, 8), st.Background(bg), st.Radius(12))).Children(func() {
+		st.Padding(2, 8), st.Background(bg), st.Radius(12)).Children(func() {
 		if status == "running" {
 			kit.Ring(12, 1.5, kit.Accent, kit.Border, 750*time.Millisecond)
 		} else {
 			kit.Icon(icon, 12)
 		}
-		if !compact {
-			ui.Text(label).Style(kit.Font(11), st.LineHeight(1.4))
-		}
+		ui.Text(label).Style(kit.Font(11), st.LineHeight(1.4))
 	})
 }
 
 func (v *timelineView) scriptDetails(id string, result scriptResult) {
 	key := v.scope.key("calls\x00" + id)
 	count := max(result.CallCount, len(result.Calls))
-	open := func() bool { return v.s.expanded.Has(key) }
+	open := func() bool {
+		if v.s.expanded.Has(key + "#closed") {
+			return false
+		}
+		return result.Status == "running" || v.s.expanded.Has(key)
+	}
 	ui.Column().Role(ui.RoleGroup).Label("脚本结果").Style(st.MarginTop(14), st.Gap(8), st.MinWidth(0)).Children(func() {
 		ui.Row().Style(st.Align(st.Center), st.Gap(8), st.Wrap(true)).Children(func() {
 			ui.Text("结果").Style(kit.Font(11), st.FontWeight(st.Semibold), st.TextColor(kit.Secondary))
-			executionStatus(result.Status, false)
+			executionStatus(result.Status)
 			if count > 0 {
 				label := fmt.Sprintf("%d 次工具调用", count)
-				ui.ButtonBase().Label(label).Expanded(open).Style(st.Direction(st.Horizontal), st.Align(st.Center), st.Gap(4), kit.Font(12), st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Text))).OnClick(func() { v.toggle(key) }).Children(func() {
+				ui.ButtonBase().Label(label).Expanded(open).Style(st.Direction(st.Horizontal), st.Align(st.Center), st.Gap(4), kit.Font(12), st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Text))).OnClick(func() {
+					close := open()
+					v.s.expanded.Delete(key)
+					v.s.expanded.Delete(key + "#closed")
+					if close {
+						v.s.expanded.Add(key + "#closed")
+					} else {
+						v.s.expanded.Add(key)
+					}
+				}).Children(func() {
 					chevron(open)
 					ui.Text(label)
 				})
@@ -93,17 +107,12 @@ func (v *timelineView) scriptChild(parent string, call scriptCall, index int) {
 		return false
 	}).Children(func() {
 		button = ui.ButtonBase().Label("内部调用 "+call.Tool).Expanded(open).FocusRing(false).Style(st.Width(st.Fill), st.Align(st.Center), st.Direction(st.Horizontal), st.Gap(8), st.Padding(6, 12), st.Hover(st.Background(kit.Hover)), kit.Font(11), st.Font(kit.MonoFont), st.LineHeight(1.5), kit.FocusRing, kit.Colors(kit.Quick)).OnClick(func() { v.toggle(key) }).Children(func() {
-			executionStatus(call.Status, true)
+			kit.Icon(firstOf(call.Icon, "wrench"), 13).Style(st.TextColor(kit.Tertiary))
 			ui.Text(call.Tool).Tooltip(call.Tool).Style(st.MinWidth(0), st.MaxWidth(st.Percent(45)), st.SingleLine(true))
 			if call.Duration != "" {
 				ui.Text(call.Duration).Style(st.TextColor(kit.Tertiary), kit.Tabular, st.NoShrink(true))
 			}
-			ui.Text(func() string {
-				if open() {
-					return ""
-				}
-				return call.Error
-			}).Style(kit.Grow, st.SingleLine(true), st.TextColor(kit.Red))
+			ui.Spacer()
 			chevron(open)
 		})
 		kit.Reveal(open, func() {

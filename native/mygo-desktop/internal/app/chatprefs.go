@@ -32,14 +32,14 @@ func (s *Store) SelectModel(alias, thinking string) {
 	request := s.model.request
 	s.model.pending.Set(&desk.ModelSelection{Alias: alias, Thinking: thinking})
 	s.client.Invoke(func(selected desk.ModelSelection, err error) {
+		if request != s.model.request {
+			return
+		}
 		if err == nil && project == s.project.Peek() {
 			workspace := s.workspace.Peek()
 			workspace.SelectedModel = &selected
 			s.workspace.Set(workspace)
 			s.generationError.Set("")
-		}
-		if request != s.model.request {
-			return
 		}
 		s.model.pending.Set(nil)
 		if err != nil {

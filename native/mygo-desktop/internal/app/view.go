@@ -92,10 +92,19 @@ func (s *Store) View() {
 	c.After(time.Minute, tick)
 }
 
+// ModalOpen 报告当前是否有设置、快速搜索或弹窗遮罩打开。系统菜单快捷键据此避让弹窗。
+func (s *Store) ModalOpen() bool {
+	if ui.Untrack(s.settings.IsOpen) || s.search.open.Peek() || s.slashResult.Peek() != nil || s.goalEdit.Peek() != nil {
+		return true
+	}
+	d := s.dialogs
+	return d.date.Peek().URI != "" || d.sources.Peek().URI != "" || d.rename.Peek().Kind != "" || d.newProject.Peek() || d.project.Peek()
+}
+
 func (s *Store) shortcuts() {
 	bind := func(mods ui.Modifiers, key ui.Key, run func()) {
 		ui.Shortcut(mods, key, func() {
-			if !ui.Current().ShortcutRepeated() {
+			if !ui.Current().ShortcutRepeated() && !s.ModalOpen() {
 				run()
 			}
 		})
@@ -120,7 +129,7 @@ func (s *Store) title() string {
 	}
 	for _, session := range s.catalog.sessions.Get() {
 		if session.Ref() == here {
-			return session.Title
+			return sessionTitle(session)
 		}
 	}
 	return s.state.Get().Title

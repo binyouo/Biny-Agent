@@ -4,6 +4,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -39,7 +40,7 @@ func TestCloseWhilePosting(t *testing.T) {
 		var wg sync.WaitGroup
 		for range 8 {
 			wg.Go(func() {
-				for q.Post(func() {
+				for q.PostEvent(func() {
 					if closed.Load() {
 						late.Add(1)
 					}
@@ -65,19 +66,57 @@ func TestCloseWhilePosting(t *testing.T) {
 
 // 界面线程退出后 dispatch 不再执行任务，投递方必须能够脱身。
 func TestCloseReleasesBlockedPosters(t *testing.T) {
-	q := New(func(func()) {})
-	released := make(chan struct{})
-	go func() {
-		for q.Post(func() {}) {
+	synctest.Test(t, func(t *testing.T) {
+		q := New(func(func()) {})
+		q.Post(func() {})
+		synctest.Wait()
+		for range capacity {
+			q.PostEvent(func() {})
 		}
-		close(released)
-	}()
-	time.Sleep(20 * time.Millisecond)
-	q.Close()
-	select {
-	case <-released:
-	case <-time.After(time.Second):
-		t.Fatal("投递方没有释放")
+		result := make(chan bool, 1)
+		go func() { result <- q.PostEvent(func() {}) }()
+		synctest.Wait()
+		if len(result) != 0 {
+			t.Fatal("事件流没有在满队列上等待")
+		}
+		q.Close()
+		if <-result {
+			t.Fatal("关闭后仍然接收了等待中的事件")
+		}
+		<-q.Done()
+	})
+}
+
+func TestPostFromFullBatchKeepsOrder(t *testing.T) {
+	dispatch := make(chan func(), 1)
+	q := New(func(run func()) { dispatch <- run })
+	defer q.Close()
+	var got []int
+	q.Post(func() {
+		q.Post(func() { got = append(got, capacity) })
+	})
+	first := <-dispatch
+	for i := range capacity {
+		q.PostEvent(func() { got = append(got, i) })
 	}
-	<-q.Done()
+	returned := make(chan struct{})
+	go func() { first(); close(returned) }()
+	select {
+	case <-returned:
+	case <-time.After(time.Second):
+		t.Fatal("满队列中的界面回调卡在 Post")
+	}
+	for len(got) < capacity+1 {
+		select {
+		case run := <-dispatch:
+			run()
+		case <-time.After(time.Second):
+			t.Fatal("界面回调丢失")
+		}
+	}
+	for i, v := range got {
+		if i != v {
+			t.Fatalf("第 %d 项是 %d", i, v)
+		}
+	}
 }

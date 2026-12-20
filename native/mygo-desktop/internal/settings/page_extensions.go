@@ -12,8 +12,11 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-func extensionList(body func()) {
-	ui.ScrollView().Style(kit.Grow, st.Width(st.Fill), st.Padding(0, 4, 24, 0), st.Gap(14)).Children(body)
+func extensionList(body func()) ui.Element {
+	return ui.ScrollView().Style(
+		kit.Grow, st.MinHeight(0), st.Width(st.Fill), st.MarginTop(px(-12)), st.Padding(16, 4, 24, 0), st.Gap(px(20)),
+		st.BorderWidth(1, 0, 0, 0), st.BorderColor(kit.BorderSubtle),
+	).Children(body)
 }
 
 func extensionToolbar(body func()) {
@@ -33,6 +36,63 @@ func skillEnabled(skills doc, ref string) bool {
 	return true
 }
 
+func skillGroupOf(s skillEntry) string {
+	switch strings.ToLower(strings.TrimSpace(s.Scope)) {
+	case "builtin":
+		return "builtin"
+	case "global", "user":
+		return "global"
+	case "project", "workspace":
+		return "project"
+	}
+	switch {
+	case strings.HasPrefix(s.Ref, "builtin:"):
+		return "builtin"
+	case strings.HasPrefix(s.Ref, "global:"), strings.HasPrefix(s.Ref, "user:"):
+		return "global"
+	default:
+		return "project"
+	}
+}
+
+func stripFrontmatter(content string) string {
+	normalized := strings.ReplaceAll(content, "\r\n", "\n")
+	if !strings.HasPrefix(normalized, "---\n") {
+		return content
+	}
+	rest := normalized[4:]
+	end := strings.Index(rest, "\n---\n")
+	if end >= 0 {
+		return strings.TrimLeft(rest[end+5:], "\n")
+	}
+	if strings.HasSuffix(rest, "\n---") {
+		return ""
+	}
+	return content
+}
+
+func formatSkillVersion(v doc) string {
+	rev := str(v, "revision")
+	if len(rev) > 12 {
+		rev = rev[:12]
+	}
+	repo := strings.TrimSpace(str(v, "repository"))
+	if repo == "" {
+		owner, name := strings.TrimSpace(str(v, "owner")), strings.TrimSpace(str(v, "repo"))
+		if owner != "" && name != "" {
+			repo = owner + "/" + name
+		}
+	}
+	switch {
+	case repo != "" && rev != "":
+		return repo + " · " + rev
+	case rev != "":
+		return "版本 " + rev
+	default:
+		return repo
+	}
+}
+
 type skillEntry struct {
 	ID, Ref, Name, Description, AbsolutePath, Scope, Source, ParseError, ShadowedBy string
 	Files                                                                           []struct{ Path, Name string }
@@ -48,12 +108,17 @@ func (c *Center) skillsPage() {
 	project := d.project
 	catalog := fetch[skillCatalog](c, "skillCatalog", project)
 	query, selected, tab := ui.NewSignal(""), ui.NewSignal(""), ui.NewSignal("skills")
+	scroll := ui.NewScrollState()
+	ui.Watch(func() string { return tab.Get() + ":" + query.Get() }, func(_, _ string) {
+		scroll.ScrollTo(0, 0)
+	})
 	work := c.task()
 	importOpen, importPicked := ui.NewSignal(false), ui.NewSet[string]()
 	changed := func(any) { catalog.load(); c.hooks.capabilities("skills", project) }
+
 	extensionToolbar(func() {
 		segmented("技能来源", []option{{"skills", "已安装"}, {"import", "可导入"}}, tab.Get, func(v string) { tab.Set(v); selected.Set("") }, never)
-		searchBox("搜索技能", "名称、说明或路径", query).Style(kit.Grow)
+		toolbarSearch("搜索技能", "名称、说明或路径", query).Style(kit.Grow)
 		ui.Show(func() bool { return catalog.ready.Get() && len(catalog.get().UnmanagedSkills) > 0 }, func() {
 			button(func() string { return fmt.Sprintf("导入已有 (%d)", len(catalog.get().UnmanagedSkills)) }, secondary, func() {
 				importPicked.Clear()
@@ -65,8 +130,34 @@ func (c *Center) skillsPage() {
 	})
 	failure(catalog.err.Get, catalog.load)
 	alert(work.err.Get)
+
+	filteredSkills := func(group string) []skillEntry {
+		var out []skillEntry
+		q := query.Get()
+		for _, s := range catalog.get().Skills {
+			if skillGroupOf(s) != group {
+				continue
+			}
+			if !matchesQuery(q, s.Name, s.Description, s.AbsolutePath) {
+				continue
+			}
+			out = append(out, s)
+		}
+		return out
+	}
+	filteredUnmanaged := func() []struct{ ID, Name, Description, Path string } {
+		var out []struct{ ID, Name, Description, Path string }
+		q := query.Get()
+		for _, item := range catalog.get().UnmanagedSkills {
+			if matchesQuery(q, item.Name, item.Description, item.Path) {
+				out = append(out, item)
+			}
+		}
+		return out
+	}
+
 	extensionList(func() {
-		ui.Show(func() bool { return tab.Get() == "skills" && query.Get() == "" }, func() {
+		ui.Show(func() bool { return tab.Get() == "skills" && strings.TrimSpace(query.Get()) == "" }, func() {
 			enabled := func() bool { return yes(d.get("chatParams", "skillExtraction", "enabled")) }
 			rows(func() {
 				switchRow("自动技能提取", "从包含多次工具调用的对话中提取可复用的技能。", enabled, func(on bool) { d.set(on, "chatParams", "skillExtraction", "enabled") }, d.locked)
@@ -79,123 +170,62 @@ func (c *Center) skillsPage() {
 				})
 			})
 		})
-		ui.Dynamic(func() {
-			data := catalog.get()
-			if !catalog.ready.Get() {
+
+		ui.Show(func() bool { return !catalog.ready.Get() }, func() {
+			ui.Show(func() bool { return catalog.err.Get() == "" }, func() {
 				note("正在扫描技能…")
-				return
-			}
-			for _, w := range data.Warnings {
+			})
+		}, func() {
+			ui.For(func() []string { return catalog.get().Warnings }, func(w string) string { return w }, func(w string) {
 				note(w)
-			}
-			count := 0
-			if tab.Get() == "import" {
-				for _, item := range data.UnmanagedSkills {
-					if !matchesQuery(query.Get(), item.Name, item.Description, item.Path) {
-						continue
-					}
-					count++
-					rows(func() {
-						row(item.Name, item.Path, func() {
-							button("导入", secondary, func() { work.run("import", changed, "skillImportExisting", []string{item.ID}) }).Disabled(work.busy)
+			})
+			ui.Show(func() bool { return tab.Get() == "import" }, func() {
+				ui.Column().Style(st.Width(st.Fill), st.Gap(10)).Children(func() {
+					ui.For(filteredUnmanaged, func(item struct{ ID, Name, Description, Path string }) string { return item.ID }, func(item struct{ ID, Name, Description, Path string }) {
+						rows(func() {
+							row(item.Name, item.Path, func() {
+								button("导入", secondary, func() { work.run("import", changed, "skillImportExisting", []string{item.ID}) }).Disabled(work.busy)
+							})
 						})
 					})
+				})
+				ui.Show(func() bool { return len(filteredUnmanaged()) == 0 }, func() {
+					skillEmptyState()
+				})
+			}, func() {
+				groups := []struct {
+					key, label, icon string
+				}{
+					{"builtin", "内置技能", "cube"},
+					{"global", "全局技能", "globe"},
+					{"project", "项目技能", "folder"},
 				}
-			} else {
-				for _, s := range data.Skills {
-					if !matchesQuery(query.Get(), s.Name, s.Description, s.AbsolutePath) {
-						continue
-					}
-					count++
-					enabled := func() bool { return skillEnabled(fields(d.get("skills")), s.Ref) }
-					rows(func() {
-						row(s.Name, s.Description, func() {
-							button(func() string {
-								if selected.Get() == s.ID {
-									return "收起"
-								}
-								return "详情"
-							}, quiet, func() {
-								if selected.Peek() == s.ID {
-									selected.Set("")
-								} else {
-									selected.Set(s.ID)
-								}
+				for _, g := range groups {
+					g := g
+					items := func() []skillEntry { return filteredSkills(g.key) }
+					ui.Show(func() bool { return len(items()) > 0 }, func() {
+						ui.Column().Style(st.Width(st.Fill), st.Gap(10)).Children(func() {
+							ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(6), st.Padding(0, 2)).Children(func() {
+								kit.Icon(g.icon, 16).Style(st.TextColor(kit.Secondary))
+								ui.Text(g.label).Role(ui.RoleHeading).Style(kit.Font(13), st.FontWeight(st.Semibold), st.TextColor(kit.Secondary))
+								ui.Row().Style(st.NoShrink(true), st.Height(18), st.Align(st.Center), st.Padding(0, 7), st.Radius(999), st.Background(kit.Soft)).Children(func() {
+									ui.Text(func() string { return strconv.Itoa(len(items())) }).Style(kit.Font(10), st.FontWeight(st.Semibold), st.TextColor(kit.Secondary))
+								})
 							})
-							toggle("启用 "+s.Name, enabled, func(on bool) { d.set(on, "skills", "projectOverrides", s.Ref) }, d.locked)
-						})
-						ui.Show(func() bool { return selected.Get() == s.ID }, func() {
-							ui.Column().Style(st.Padding(4, 20, 16, 20), st.Gap(10), st.Width(st.Fill)).Children(func() {
-								note(s.AbsolutePath)
-								note(s.ParseError)
-								extensionToolbar(func() {
-									note(func() string {
-										if d.get("skills", "projectOverrides", s.Ref) != nil {
-											return "当前项目单独设置"
-										}
-										return "继承全局默认值"
-									})
-									button("恢复继承", quiet, func() { d.clear("skills", "projectOverrides", s.Ref) }).Disabled(func() bool { return d.locked() || d.get("skills", "projectOverrides", s.Ref) == nil })
-									button("设为全局默认", secondary, func() {
-										d.set(ui.Untrack(enabled), "skills", "globalDefaults", s.Ref)
-										d.clear("skills", "projectOverrides", s.Ref)
-									}).Disabled(d.locked)
-									button("打开目录", quiet, func() { c.Client.Run(c.Fail, "skillOpenDirectory", s.ID, project) })
-								})
-								version := fetch[doc](c, "skillVersion", s.ID, project)
-								failure(version.err.Get, version.load)
-								ui.Dynamic(func() {
-									v := version.get()
-									id := str(v, "id")
-									if id == "" {
-										return
-									}
-									extensionToolbar(func() {
-										note("版本 " + str(v, "revision"))
-										for _, op := range []struct{ label, method string }{{"检查并更新", "skillVersionUpdate"}, {"回滚上一版本", "skillVersionRollback"}} {
-											if op.method == "skillVersionRollback" && at(v, "previous") == nil {
-												continue
-											}
-											button(op.label, secondary, func() { work.run(op.method, changed, op.method, s.ID, id, project) }).Disabled(work.busy)
-										}
-									})
-								})
-								if len(s.Files) > 0 {
-									file := ui.NewSignal(s.Files[0].Path)
-									var options []option
-									for _, f := range s.Files {
-										options = append(options, option{f.Path, f.Path})
-										if f.Path == "SKILL.md" {
-											file = ui.NewSignal(f.Path)
-										}
-									}
-									choose("技能文件", fixed(options), file.Get, file.Set, never)
-									ui.DynamicOn(file.Get, func(name string) {
-										preview := fetch[doc](c, "skillFileRead", s.ID, name, project)
-										failure(preview.err.Get, preview.load)
-										ui.Dynamic(func() {
-											v := preview.get()
-											if yes(v, "binary") {
-												note("二进制文件")
-												return
-											}
-											ui.Text(str(v, "content")).Selectable().PreserveSpaces().Style(st.Width(st.Fill), kit.Font(12), st.LineHeight(1.55))
-											if yes(v, "truncated") {
-												note("仅显示文件的前半部分")
-											}
-										})
-									})
-								}
+							ui.For(items, func(s skillEntry) string { return s.ID }, func(s skillEntry) {
+								c.skillCard(s, project, selected, work, changed)
 							})
 						})
 					})
 				}
-			}
-			if count == 0 {
-				note("没有匹配的技能")
-			}
+				ui.Show(func() bool {
+					return len(filteredSkills("builtin")) == 0 && len(filteredSkills("global")) == 0 && len(filteredSkills("project")) == 0
+				}, func() {
+					skillEmptyState()
+				})
+			})
 		})
-	})
+	}).TrackScroll(scroll)
 
 	ui.DynamicOn(importOpen.Get, func(open bool) {
 		if !open {
@@ -247,6 +277,167 @@ func (c *Center) skillsPage() {
 	})
 }
 
+func skillEmptyState() {
+	stateBox(func() {
+		ui.Row().Style(st.Align(st.Center), st.Gap(8), st.TextColor(kit.Secondary)).Children(func() {
+			kit.Icon("wand", 18)
+			ui.Text("没有匹配的技能").Style(stateTitle)
+		})
+		note("换一个搜索词或刷新技能目录试试")
+	})
+}
+
+func (c *Center) skillCard(s skillEntry, project string, selected *ui.Signal[string], work *task, changed func(any)) {
+	d := c.draft
+	enabled := func() bool { return skillEnabled(fields(d.get("skills")), s.Ref) }
+	expanded := func() bool { return selected.Get() == s.ID }
+	desc := strings.TrimSpace(s.Description)
+	if desc == "" {
+		desc = "暂无描述"
+	}
+	ui.Column().Style(card, st.Overflow(st.Clip)).Children(func() {
+		ui.Column().Style(st.Width(st.Fill), st.Padding(14, 20), st.Gap(10)).Children(func() {
+			ui.Row().Style(st.Width(st.Fill), st.Align(st.Start), st.Justify(st.SpaceBetween), st.Gap(16)).Children(func() {
+				ui.Column().Style(kit.Grow, st.MinWidth(0), st.Gap(4), st.When(func() bool { return !enabled() }, st.Opacity(0.6))).Children(func() {
+					ui.Text(s.Name).Style(kit.Font(kit.SizeSettings), st.FontWeight(st.Medium), st.SingleLine(true), st.TextColor(kit.Text))
+					ui.Text(desc).Style(kit.Font(kit.SizeLabel), st.LineHeight(1.5), st.TextColor(kit.Secondary), st.MaxLines(2))
+				})
+				ui.Box().Style(st.NoShrink(true), st.MarginTop(px(1))).Children(func() {
+					toggle("启用 "+s.Name, enabled, func(on bool) { d.set(on, "skills", "projectOverrides", s.Ref) }, d.locked)
+				})
+			})
+			if s.ParseError != "" {
+				errorLine(s.ParseError)
+			}
+			if s.ShadowedBy != "" {
+				note("已被覆盖：" + s.ShadowedBy)
+			}
+			ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(12)).Children(func() {
+				ui.ButtonBase().Label(func() string {
+					if expanded() {
+						return "收起内容"
+					}
+					return "查看内容"
+				}).Expanded(expanded).FocusRing(false).OnClick(func() {
+					if selected.Peek() == s.ID {
+						selected.Set("")
+					} else {
+						selected.Set(s.ID)
+					}
+				}).Style(
+					st.Direction(st.Horizontal), st.NoShrink(true), st.Align(st.Center), st.Gap(4), st.Padding(2, 4), st.Radius(6),
+					st.TextColor(kit.Secondary), st.Hover(st.TextColor(kit.Text), st.Background(actionBg)), focusOutline, colors(fast),
+				).Children(func() {
+					kit.Icon("chevron", 12).Style(st.When(expanded, st.Rotate(180)))
+					ui.Text(func() string {
+						if expanded() {
+							return "收起内容"
+						}
+						return "查看内容"
+					}).Style(kit.Font(12), st.NoWrap(true))
+				})
+				pathBadge(s.AbsolutePath)
+			})
+		})
+
+		ui.Show(expanded, func() {
+			ui.Column().Style(st.Width(st.Fill), st.Padding(12, 20, 16, 20), st.Gap(10), st.BorderWidth(1, 0, 0, 0), st.BorderColor(kit.BorderSubtle)).Children(func() {
+				ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8), st.Wrap(true)).Children(func() {
+					note(func() string {
+						if d.get("skills", "projectOverrides", s.Ref) != nil {
+							return "当前项目单独设置"
+						}
+						return "继承全局默认值"
+					})
+					ui.Box().Style(kit.Grow)
+					button("恢复继承", quiet, func() { d.clear("skills", "projectOverrides", s.Ref) }).Disabled(func() bool { return d.locked() || d.get("skills", "projectOverrides", s.Ref) == nil })
+					button("设为全局默认", secondary, func() {
+						d.set(ui.Untrack(enabled), "skills", "globalDefaults", s.Ref)
+						d.clear("skills", "projectOverrides", s.Ref)
+					}).Disabled(d.locked)
+					iconButton("folder-open", "打开目录", quiet, func() { c.Client.Run(c.Fail, "skillOpenDirectory", s.ID, project) })
+				})
+				version := fetch[doc](c, "skillVersion", s.ID, project)
+				failure(version.err.Get, version.load)
+				ui.Dynamic(func() {
+					v := version.get()
+					id := str(v, "id")
+					if id == "" {
+						return
+					}
+					prevRev := str(v, "revision")
+					extensionToolbar(func() {
+						note(formatSkillVersion(v))
+						ui.Box().Style(kit.Grow)
+						button("检查并更新", secondary, func() {
+							work.run("skillVersionUpdate", func(res doc) {
+								changed(res)
+								version.load()
+								nextRev := str(res, "revision")
+								if nextRev == "" || nextRev == prevRev {
+									c.notify("技能", "已是最新版本", false)
+								} else {
+									c.notify("技能", "技能已更新", false)
+								}
+							}, "skillVersionUpdate", s.ID, id, project)
+						}).Disabled(work.busy)
+						if at(v, "previous") != nil {
+							button("回滚上一版本", secondary, func() {
+								work.run("skillVersionRollback", func(res doc) {
+									changed(res)
+									version.load()
+									c.notify("技能", "已回滚到上一版本", false)
+								}, "skillVersionRollback", s.ID, id, project)
+							}).Disabled(work.busy)
+						}
+					})
+				})
+				if len(s.Files) > 0 {
+					defaultPath := s.Files[0].Path
+					var options []option
+					for _, f := range s.Files {
+						options = append(options, option{f.Path, f.Path})
+						if strings.EqualFold(f.Path, "SKILL.md") {
+							defaultPath = f.Path
+						}
+					}
+					file := ui.NewSignal(defaultPath)
+					if len(options) > 1 {
+						choose("技能文件", fixed(options), file.Get, file.Set, never).Style(st.AlignSelf(st.Start))
+					}
+					ui.DynamicOn(file.Get, func(name string) {
+						preview := fetch[doc](c, "skillFileRead", s.ID, name, project)
+						failure(preview.err.Get, preview.load)
+						ui.Dynamic(func() {
+							if !preview.ready.Get() {
+								if preview.err.Get() == "" {
+									note("正在读取文件…")
+								}
+								return
+							}
+							v := preview.get()
+							if yes(v, "binary") {
+								note("二进制文件")
+								return
+							}
+							body := str(v, "content")
+							if strings.HasSuffix(strings.ToLower(name), ".md") {
+								body = stripFrontmatter(body)
+							}
+							ui.ScrollView().Style(st.Width(st.Fill), st.MaxHeight(300), st.Padding(12, 14), st.Radius(10), st.Background(kit.Code)).Children(func() {
+								ui.Text(body).Selectable().PreserveSpaces().Style(st.Width(st.Fill), kit.Font(11.5), st.Font(kit.MonoFont), st.LineHeight(1.6), st.TextColor(kit.Text))
+							})
+							if yes(v, "truncated") {
+								note("仅显示文件的前半部分")
+							}
+						})
+					})
+				}
+			})
+		})
+	})
+}
+
 type pluginEntry struct {
 	ID, PluginID, Name, Description, Scope, Version, Status, Error, Path, Repository, Homepage string
 	Enabled, Managed                                                                           bool
@@ -262,7 +453,7 @@ func (c *Center) pluginsPage() {
 	project := ui.Untrack(c.hooks.project)
 	catalog := fetch[pluginList](c, "pluginCatalog", project)
 	market := newRemote[pluginList](c, "pluginRegistry", func() []any { return []any{project} })
-	tab, query, scope, selected := ui.NewSignal("installed"), ui.NewSignal(""), ui.NewSignal("project"), ui.NewSignal("")
+	tab, query, scope, selected := ui.NewSignal("installed"), ui.NewSignal(""), ui.NewSignal("global"), ui.NewSignal("")
 	work := c.task()
 	changed := func(_ any, scope string) {
 		catalog.load()
@@ -279,21 +470,25 @@ func (c *Center) pluginsPage() {
 				market.load()
 			}
 		}, never)
-		searchBox("搜索插件", "名称或描述", query).Style(kit.Grow)
+		toolbarSearch("搜索插件", "名称或描述", query).Style(kit.Grow)
 		button("刷新", secondary, func() {
 			if tab.Peek() == "installed" {
 				catalog.load()
 			} else {
 				work.run("refresh", market.use, "pluginRegistryRefresh", project)
 			}
-		}).Disabled(work.busy)
+		}).Disabled(func() bool { return work.busy() || tab.Get() == "installed" && catalog.loading.Get() })
 	})
-	extensionToolbar(func() {
-		segmented("插件目录", []option{{"project", "当前项目"}, {"global", "全局"}}, scope.Get, scope.Set, never)
-		button("打开插件目录", quiet, func() { c.Client.Run(c.Fail, "pluginOpenDirectory", project, scope.Peek()) })
-		ui.Show(func() bool { return tab.Get() == "market" }, func() { note("选择安装范围后再安装插件。") })
+	ui.Show(func() bool { return tab.Get() == "market" }, func() {
+		extensionToolbar(func() {
+			note("安装位置")
+			segmented("安装位置", []option{{"global", "全局"}, {"project", "当前项目"}}, scope.Get, scope.Set, never)
+			button("打开插件目录", quiet, func() { c.Client.Run(c.Fail, "pluginOpenDirectory", project, scope.Peek()) })
+		})
+		note("插件代码将在本地直接执行（无沙箱隔离），请仅安装来源可信的插件。")
 	})
 	alert(work.err.Get)
+
 	extensionList(func() {
 		ui.Dynamic(func() {
 			installed := tab.Get() == "installed"
@@ -303,82 +498,152 @@ func (c *Center) pluginsPage() {
 			}
 			failure(source.err.Get, source.load)
 			if !source.ready.Get() {
-				note("正在读取插件…")
+				if source.err.Get() == "" {
+					note("正在读取插件…")
+				}
 				return
 			}
 			data := source.get()
-			note(data.LoadingError)
+			if data.LoadingError != "" {
+				errorLine(data.LoadingError)
+			}
 			for _, w := range data.Warnings {
 				note(w)
 			}
-			count := 0
-			for _, item := range data.Plugins {
-				if !matchesQuery(query.Get(), item.Name, item.Description, item.ID) {
-					continue
+			installedByID := map[string]pluginEntry{}
+			if !installed {
+				for _, p := range catalog.get().Plugins {
+					if p.PluginID != "" {
+						installedByID[p.PluginID] = p
+					}
+					if p.ID != "" {
+						installedByID[p.ID] = p
+					}
 				}
-				count++
-				form(func() {
-					extensionToolbar(func() {
-						labels(item.Name+"  "+item.Version, item.Description)
-						if installed {
-							if item.Scope == "global" {
-								pill("全局", "")
-							} else {
-								pill("项目", "")
-							}
-							if item.Managed && item.PluginID != "" {
-								toggle("启用 "+item.Name, fixed(item.Enabled), func(on bool) {
-									work.run("enabled", func(v any) { changed(v, item.Scope) }, "pluginSetEnabled", project, item.PluginID, on, item.Scope)
-								}, work.busy)
-							}
-						} else {
-							button("安装", primary, func() {
-								target := scope.Peek()
-								c.ask(question{title: "安装 " + item.Name + "？", text: "插件可以执行本地代码。请确认来源可信。\n" + item.Repository + "\n" + item.Path, action: "安装", plain: true, yes: func() {
-									work.run("install", func(v any) { changed(v, target); tab.Set("installed") }, "pluginInstall", project, item.ID, target)
-								}})
-							}).Disabled(work.busy)
-						}
-					})
-					if !installed {
-						note(item.Repository)
-						return
+			}
+			count := 0
+			ui.Column().Style(st.Width(st.Fill), st.Gap(12)).Children(func() {
+				for _, item := range data.Plugins {
+					item := item
+					if !matchesQuery(query.Get(), item.Name, item.Description, item.ID) {
+						continue
 					}
-					note(item.Error)
-					note(item.Path)
-					if !item.Managed || item.PluginID == "" {
-						note("由配置文件管理")
-						return
-					}
-					key := item.Scope + ":" + item.PluginID
-					extensionToolbar(func() {
-						if len(fields(item.Configuration, "properties")) > 0 {
-							button("插件设置", secondary, func() {
-								if selected.Peek() == key {
-									selected.Set("")
-								} else {
-									selected.Set(key)
+					count++
+					form(func() {
+						ui.Row().Style(st.Width(st.Fill), st.Align(st.Start), st.Justify(st.SpaceBetween), st.Gap(12)).Children(func() {
+							ui.Column().Style(kit.Grow, st.MinWidth(0), st.Gap(4)).Children(func() {
+								ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(6), st.Wrap(true)).Children(func() {
+									ui.Text(item.Name).Style(kit.Font(kit.SizeSettings), st.FontWeight(st.Semibold), st.TextColor(kit.Text))
+									if item.Version != "" {
+										v := item.Version
+										if !strings.HasPrefix(v, "v") {
+											v = "v" + v
+										}
+										pill(v, "")
+									}
+									if installed {
+										if item.Scope == "global" {
+											pill("全局", "")
+										} else {
+											pill("项目", "")
+										}
+										switch item.Status {
+										case "failed":
+											pill("加载失败", "error")
+										case "missing":
+											pill("路径不可用", "error")
+										}
+										if !item.Managed || item.PluginID == "" {
+											pill("配置文件管理", "")
+										}
+									} else if _, ok := installedByID[item.ID]; ok {
+										pill("已安装", "ok")
+									}
+								})
+								if item.Description != "" {
+									ui.Text(item.Description).Style(caption, st.MaxLines(2))
 								}
 							})
+							if installed {
+								if item.Managed && item.PluginID != "" {
+									ui.Box().Style(st.NoShrink(true), st.MarginTop(px(1))).Children(func() {
+										toggle("启用 "+item.Name, fixed(item.Enabled), func(on bool) {
+											work.run("enabled", func(v any) { changed(v, item.Scope) }, "pluginSetEnabled", project, item.PluginID, on, item.Scope)
+										}, work.busy)
+									})
+								}
+							} else {
+								existing, exists := installedByID[item.ID]
+								btnLabel := "安装"
+								btnKind := primary
+								if exists {
+									if item.Version != "" && existing.Version != "" && item.Version != existing.Version {
+										btnLabel = "更新到 v" + strings.TrimPrefix(item.Version, "v")
+									} else {
+										btnLabel = "重新安装"
+										btnKind = secondary
+									}
+								}
+								button(btnLabel, btnKind, func() {
+									target := scope.Peek()
+									c.ask(question{title: btnLabel + " " + item.Name + "？", text: "插件可以执行本地代码（无沙箱隔离）。请确认来源可信。\n" + item.Repository + "\n" + item.Path, action: btnLabel, plain: true, yes: func() {
+										work.run("install", func(v any) { changed(v, target); tab.Set("installed") }, "pluginInstall", project, item.ID, target)
+									}})
+								}).Disabled(work.busy)
+							}
+						})
+						if !installed {
+							codeBar(item.Repository)
+							return
 						}
-						button("检查并更新", quiet, func() {
-							work.run("update", func(v any) { changed(v, item.Scope) }, "pluginInstall", project, item.PluginID, item.Scope)
-						}).Disabled(work.busy)
-						button("卸载", quietDanger, func() {
-							c.ask(question{title: "卸载 " + item.Name + "？", text: item.Path, action: "卸载", yes: func() {
-								work.run("remove", func(v any) { changed(v, item.Scope) }, "pluginUninstall", project, item.PluginID, item.Scope)
-							}})
-						}).Disabled(work.busy)
-					})
-					ui.Show(func() bool { return selected.Get() == key }, func() {
-						pluginSettings(item, work, func(values doc) {
-							work.run("settings", func(v any) { changed(v, item.Scope) }, "pluginSetSettings", project, item.PluginID, values, item.Scope)
+						if item.Error != "" {
+							errorLine(item.Error)
+						}
+						codeBar(item.Path)
+						if !item.Managed || item.PluginID == "" {
+							note("由配置文件管理")
+							return
+						}
+						key := item.Scope + ":" + item.PluginID
+						ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(8)).Children(func() {
+							ui.Row().Style(st.Align(st.Center), st.Gap(8), st.Wrap(true)).Children(func() {
+								if len(fields(item.Configuration, "properties")) > 0 {
+									button("插件设置", quiet, func() {
+										if selected.Peek() == key {
+											selected.Set("")
+										} else {
+											selected.Set(key)
+										}
+									})
+								}
+								button("检查并更新", quiet, func() {
+									work.run("update", func(v any) { changed(v, item.Scope) }, "pluginInstall", project, item.PluginID, item.Scope)
+								}).Disabled(work.busy)
+							})
+							button("卸载", quietDanger, func() {
+								c.ask(question{title: "卸载 " + item.Name + "？", text: item.Path, action: "卸载", yes: func() {
+									work.run("remove", func(v any) { changed(v, item.Scope) }, "pluginUninstall", project, item.PluginID, item.Scope)
+								}})
+							}).Disabled(work.busy)
+						})
+						ui.Show(func() bool { return selected.Get() == key }, func() {
+							ui.Column().Style(st.Width(st.Fill), st.PaddingTop(10), st.Gap(12), st.BorderWidth(1, 0, 0, 0), st.BorderColor(kit.BorderSubtle)).Children(func() {
+								pluginSettings(item, work, func(values doc) {
+									work.run("settings", func(v any) { changed(v, item.Scope) }, "pluginSetSettings", project, item.PluginID, values, item.Scope)
+								})
+							})
 						})
 					})
-				})
-			}
+				}
+			})
 			if count == 0 {
-				note("没有匹配的插件")
+				stateBox(func() {
+					ui.Row().Style(st.Align(st.Center), st.Gap(8), st.TextColor(kit.Secondary)).Children(func() {
+						kit.Icon("puzzle", 18)
+						ui.Text("没有匹配的插件").Style(stateTitle)
+					})
+					note("换一个搜索词或刷新插件列表试试")
+				})
 			}
 		})
 	})
@@ -405,43 +670,52 @@ func pluginSettings(item pluginEntry, work *task, save func(doc)) {
 		case "boolean":
 			on, _ := value.(bool)
 			signal := ui.NewSignal(on)
-			switchRow(title, str(spec, "description"), signal.Get, func(v bool) { signal.Set(v); values[key] = v }, work.busy)
+			ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(16)).Children(func() {
+				labels(title, str(spec, "description"))
+				toggle(title, signal.Get, func(v bool) { signal.Set(v); values[key] = v }, work.busy)
+			})
 		case "string":
 			current, _ := value.(string)
 			signal := ui.NewSignal(current)
-			note(title)
-			if list := texts(spec, "enum"); len(list) > 0 {
-				options := []option{}
-				for _, v := range list {
-					options = append(options, option{v, v})
+			ui.Column().Style(st.Width(st.Fill), st.Gap(6)).Children(func() {
+				note(title)
+				if list := texts(spec, "enum"); len(list) > 0 {
+					options := []option{}
+					for _, v := range list {
+						options = append(options, option{v, v})
+					}
+					choose(title, fixed(options), signal.Get, func(v string) { signal.Set(v); values[key] = v }, work.busy)
+				} else {
+					input(title, str(spec, "description"), signal).OnChange(func() { values[key] = signal.Peek() })
 				}
-				choose(title, fixed(options), signal.Get, func(v string) { signal.Set(v); values[key] = v }, work.busy)
-			} else {
-				input(title, str(spec, "description"), signal).OnChange(func() { values[key] = signal.Peek() })
-			}
+			})
 		case "number":
 			text := ""
 			if value != nil {
 				text = fmt.Sprint(value)
 			}
 			number := ui.NewSignal(text)
-			note(title)
-			input(title, str(spec, "description"), number).OnChange(func() { numbers[key] = number })
+			ui.Column().Style(st.Width(st.Fill), st.Gap(6)).Children(func() {
+				note(title)
+				input(title, str(spec, "description"), number).OnChange(func() { numbers[key] = number })
+			})
 		}
 	}
-	button("保存插件设置", primary, func() {
-		for key, signal := range numbers {
-			if blank(signal.Peek()) {
-				delete(values, key)
-				continue
+	ui.Row().Style(st.Width(st.Fill), st.Justify(st.End)).Children(func() {
+		button("保存插件设置", primary, func() {
+			for key, signal := range numbers {
+				if blank(signal.Peek()) {
+					delete(values, key)
+					continue
+				}
+				v, err := strconv.ParseFloat(signal.Peek(), 64)
+				if err != nil {
+					work.err.Set("请输入有效数字")
+					return
+				}
+				values[key] = v
 			}
-			v, err := strconv.ParseFloat(signal.Peek(), 64)
-			if err != nil {
-				work.err.Set("请输入有效数字")
-				return
-			}
-			values[key] = v
-		}
-		save(maps.Clone(values))
-	}).Disabled(work.busy)
+			save(maps.Clone(values))
+		}).Disabled(work.busy)
+	})
 }

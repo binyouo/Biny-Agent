@@ -14,6 +14,7 @@ const (
 	caretMove          = 120 * time.Millisecond
 	caretTrail         = 180 * time.Millisecond
 	caretBlink         = 1200 * time.Millisecond
+	caretIdleStop      = 10 * time.Second
 	composerFontSize   = kit.SizeComposer
 	composerLineHeight = float32(24)
 )
@@ -30,6 +31,13 @@ type trail struct {
 	x, width float32
 	right    bool
 	start    time.Time
+}
+
+type layoutKey struct {
+	text       string
+	width      float32
+	fontSize   float32
+	fontFamily string
 }
 
 // decorations 画出输入框里的引用、技能标签和呼吸光标。
@@ -51,6 +59,7 @@ type decorations struct {
 	blinked    time.Time
 	trails     []trail
 	lastTrail  time.Time
+	lastKey    layoutKey
 	lastLayout *ui.TextLayout
 }
 
@@ -72,7 +81,12 @@ func (d *decorations) attach() {
 			ranges = append(ranges, ui.TextRange{Start: token.Start, End: token.Start + 1, Color: st.Transparent})
 		}
 		for _, token := range d.skills() {
-			ranges = append(ranges, ui.TextRange{Start: token.Start, End: token.End, Color: st.Transparent})
+			ranges = append(ranges, ui.TextRange{
+				Start: token.Start, End: token.End,
+				Color: kit.Accent, Weight: st.Medium,
+				Background: chipFill, BorderWidth: 1, BorderColor: chipBorder,
+				Radius: 4, PaddingX: 4,
+			})
 		}
 		return ranges
 	}).Style(st.When(breathing, st.CaretColor(st.Transparent)))
@@ -101,8 +115,15 @@ func (d *decorations) layout() *ui.TextLayout {
 	if width <= 0 {
 		return nil
 	}
-	scale := kit.FontSize.Peek() / kit.DefaultFontSize
-	return ui.ShapeText(d.f.text.Peek(), st.Of(kit.Drawn(composerFontSize), st.FixedLineHeight(composerLineHeight*scale)), width)
+	fontSize := kit.FontSize.Peek()
+	key := layoutKey{text: d.f.text.Peek(), width: width, fontSize: fontSize, fontFamily: kit.FontFamily.Peek()}
+	if d.lastLayout != nil && key == d.lastKey {
+		return d.lastLayout
+	}
+	scale := fontSize / kit.DefaultFontSize
+	d.lastKey = key
+	d.lastLayout = ui.ShapeText(key.text, st.Of(kit.Drawn(composerFontSize), st.FixedLineHeight(composerLineHeight*scale)), width)
+	return d.lastLayout
 }
 
 // pointer 单击引用时查看它的内容。
@@ -146,6 +167,11 @@ func (d *decorations) draw(p *ui.Painter, r ui.Rect, breathing bool) {
 		d.shown = false
 		return
 	}
+	tokens := d.f.draft().live()
+	if len(tokens) == 0 && (!breathing || start != end) {
+		d.shown, d.trails = false, nil
+		return
+	}
 	layout := d.layout()
 	if layout == nil {
 		return
@@ -154,7 +180,7 @@ func (d *decorations) draw(p *ui.Painter, r ui.Rect, breathing bool) {
 	x, y := r.X+lines.Origin.X, r.Y+lines.Origin.Y-lines.ScrollY
 	p.Clip(r, 0, func() {
 		scale := kit.Scale()
-		for i, token := range d.f.draft().live() {
+		for i, token := range tokens {
 			border := tokenBorder
 			if i == d.hover.Peek() {
 				border = kit.Accent
@@ -169,19 +195,6 @@ func (d *decorations) draw(p *ui.Painter, r ui.Rect, breathing bool) {
 				box.W, _, _ = layout.Caret(token.Start + 1)
 				box.W -= box.X
 				kit.PaintIcon(p, kit.ReferenceInfo(token.Kind).Icon, ui.Rect{X: x + box.X + (box.W-12)/2, Y: y + box.Y + (box.H-12)/2, W: 12, H: 12}, kit.Secondary)
-			}
-		}
-		for _, token := range d.skills() {
-			for i, box := range layout.Selection(token.Start, token.End) {
-				area := ui.Rect{X: x + box.X, Y: y + box.Y + 1, W: box.W, H: box.H - 2}
-				p.Fill(area, chipFill, 4)
-				p.Border(area, chipBorder, 1, 4)
-				if i > 0 {
-					continue
-				}
-				kit.PaintIcon(p, "wand", ui.Rect{X: area.X + 6, Y: area.Y + (area.H-12)/2, W: 12, H: 12}, kit.Accent)
-				label := p.ShapeText(token.Name, st.Of(kit.Drawn(11), st.LineHeight(1), st.SingleLine(true)), max(area.W-28, 1))
-				p.Text(label, area.X+22, area.Y+(area.H-label.Height)/2, kit.Accent)
 			}
 		}
 		if !breathing || start != end {
@@ -218,6 +231,7 @@ func (d *decorations) caret(p *ui.Painter, x, y, height float32) {
 			}
 		}
 		d.x, d.y = x, y
+		d.blinked = now
 	}
 	d.shown = true
 	kept := d.trails[:0]
@@ -237,16 +251,20 @@ func (d *decorations) caret(p *ui.Painter, x, y, height float32) {
 		p.FillGradient(ui.Rect{X: left, Y: y, W: width, H: height}, ui.LinearGradient{From: kit.Fade(kit.Text, 0), To: kit.Fade(kit.Text, 0.6*(1-eased)), Angle: angle}, 1)
 	}
 	d.trails = kept
-	// 不透明度在 1 和 0.3 之间来回，每段都按 ease-in-out 变化。
-	phase := float32(now.Sub(d.blinked)%caretBlink) / float32(caretBlink)
-	alpha := 1 - 0.7*ui.EaseInOut(1-float32(math.Abs(float64(2*phase-1))))
+	idle := now.Sub(d.blinked) >= caretIdleStop && len(d.trails) == 0 && now.Sub(d.moved) >= caretMove
+	alpha := float32(1)
+	if !idle {
+		// 不透明度在 1 和 0.3 之间来回，每段都按 ease-in-out 变化。
+		phase := float32(now.Sub(d.blinked)%caretBlink) / float32(caretBlink)
+		alpha = 1 - 0.7*ui.EaseInOut(1-float32(math.Abs(float64(2*phase-1))))
+	}
 	box := ui.Rect{X: d.current(now), Y: y, W: 2.5, H: height}
 	p.Shadow(box, 1, 0, 0, 4, 0, kit.Fade(kit.Text, 0.25*alpha))
 	p.Fill(box, kit.Fade(kit.Text, alpha), 1)
 	if len(d.trails) > 0 || now.Sub(d.moved) < caretMove {
 		p.AnimationFrame()
-	} else {
-		p.AnimationFrameRate(30)
+	} else if !idle {
+		p.AnimationFrameRate(10)
 	}
 }
 

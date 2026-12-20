@@ -27,7 +27,7 @@ func (v *composerView) toolsButton() {
 	degraded := func() bool { return v.state().Resources == "degraded" }
 	count := func() int {
 		tools, catalog := v.toolSelection(), v.s.tools.Get()
-		return tools.count(catalog.toolNames(tools.MCPServers)) + v.skills.Get().count(catalog.skillRefs())
+		return tools.count(catalog.toolNames(tools.MCPServers)) + v.skillSelection().count(catalog.skillRefs())
 	}
 	v.tools.closeWhen(v.toolsBlocked)
 	button := action{
@@ -66,11 +66,14 @@ type capabilityMenu struct {
 	servers   *ui.Signal[[]mcpServer]
 	loaded    *ui.Signal[bool]
 	loading   *ui.Signal[bool]
+	loadErr   *ui.Signal[string]
 }
 
 func (v *composerView) capabilityMenu() {
-	m := &capabilityMenu{composerView: v, query: ui.NewSignal(""), skillsTab: ui.NewSignal(false), servers: ui.NewSignalFunc[[]mcpServer](nil, nil), loaded: ui.NewSignal(false), loading: ui.NewSignal(false)}
-	m.readServers()
+	m := &capabilityMenu{
+		composerView: v, query: ui.NewSignal(""), skillsTab: ui.NewSignal(false),
+		servers: ui.NewSignalFunc[[]mcpServer](nil, nil), loaded: ui.NewSignal(false), loading: ui.NewSignal(false), loadErr: ui.NewSignal(""),
+	}
 	m.head()
 	m.list()
 	ui.Show(func() bool { return !m.skillsTab.Get() }, m.mcp)
@@ -82,15 +85,17 @@ func (m *capabilityMenu) readServers() {
 		return
 	}
 	m.loading.Set(true)
+	m.loadErr.Set("")
 	m.s.client.Invoke(func(snapshot struct {
 		Servers []mcpServer `json:"servers"`
 	}, err error) {
 		m.loading.Set(false)
-		m.loaded.Set(true)
 		if err != nil {
+			m.loadErr.Set(err.Error())
 			m.s.fail(err)
 			return
 		}
+		m.loaded.Set(true)
 		var enabled []mcpServer
 		for _, server := range snapshot.Servers {
 			if server.Enabled {
@@ -111,14 +116,14 @@ func (m *capabilityMenu) all() []string {
 
 func (m *capabilityMenu) value() capability {
 	if m.skillsTab.Get() {
-		return m.skills.Get()
+		return m.skillSelection()
 	}
 	return m.toolSelection().Tools
 }
 
 func (m *capabilityMenu) change(next capability) {
 	if m.skillsTab.Peek() {
-		m.skills.Set(next)
+		m.setSkills(next)
 		return
 	}
 	tools := ui.Untrack(m.toolSelection)
@@ -340,7 +345,13 @@ func (m *capabilityMenu) mcp() {
 	}
 	ui.Column().Style(st.Width(st.Fill), st.NoShrink(true), st.BorderWidth(1, 0, 0, 0), st.BorderColor(kit.Border), section(2)).Children(func() {
 		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(4), st.Padding(6, 10, 6, 6)).Children(func() {
-			ui.ButtonBase().Label("MCP 服务器").Expanded(open).FocusRing(false).OnClick(func() { open.Set(!open.Peek()) }).Style(
+			ui.ButtonBase().Label("MCP 服务器").Expanded(open).FocusRing(false).OnClick(func() {
+				next := !open.Peek()
+				open.Set(next)
+				if next && !m.loaded.Peek() {
+					m.readServers()
+				}
+			}).Style(
 				st.Direction(st.Horizontal), kit.Grow, st.Align(st.Center), st.Justify(st.Start), st.Gap(8), st.Padding(4, 6), st.Radius(6), kit.Font(14), st.FontWeight(st.Semibold), kit.FocusRing,
 			).Children(func() {
 				kit.Turn(open, 14, 250*time.Millisecond).Style(st.TextColor(kit.Tertiary))
@@ -359,6 +370,11 @@ func (m *capabilityMenu) mcp() {
 				ui.Dynamic(func() {
 					servers := m.servers.Get()
 					switch {
+					case !m.loaded.Get() && m.loadErr.Get() != "":
+						ui.Column().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(6), st.Padding(6, 0, 2, 0), st.TextColor(kit.Red), kit.Font(12)).Children(func() {
+							ui.Text("读取失败：" + m.loadErr.Get()).Style(st.MaxLines(2))
+							roundPill("重试", m.readServers, solidPill)
+						})
 					case !m.loaded.Get():
 						ui.Row().Role(ui.RoleStatus).Style(st.Width(st.Fill), st.Justify(st.Center), st.Margin(8, 0)).Children(func() { kit.Ring(12, 1.5, kit.Secondary, kit.Border, 700*time.Millisecond) })
 					case len(servers) == 0:
@@ -440,7 +456,7 @@ func (m *capabilityMenu) footer() {
 				return value.count(m.s.tools.Get().toolNames(value.MCPServers))
 			}
 			m.tab("工具", false, tools)
-			m.tab("技能", true, func() int { return m.skills.Get().count(m.s.tools.Get().skillRefs()) })
+			m.tab("技能", true, func() int { return m.skillSelection().count(m.s.tools.Get().skillRefs()) })
 			ui.Spacer()
 			ui.Show(func() bool { return !m.skillsTab.Get() }, func() {
 				ui.ButtonBase().Label("切换布局").Tooltip("切换布局").FocusRing(false).OnClick(func() {

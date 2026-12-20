@@ -175,6 +175,8 @@ func (c *Center) status() string {
 		return "设置尚未加载"
 	case unavailable && d.loadError.Get() != "":
 		return "部分设置读取失败"
+	case p.instant && d.dirtyCount() == 0 && !d.isInvalid() && d.state.Get() != recoveryRequired:
+		return "此页更改立即生效"
 	case d.edits.Get() == nil && d.early.Get() == nil:
 		return ""
 	}
@@ -184,9 +186,14 @@ func (c *Center) status() string {
 	case d.manual.Get():
 		return "保存中…"
 	case d.isInvalid():
+		if where := d.invalidPage(); where != "" {
+			return "请检查填写的数值范围（" + where + "）"
+		}
 		return "请检查填写的数值范围"
 	case d.dirtyCount() > 0:
 		return "有未保存更改"
+	case p.instant:
+		return "此页更改立即生效"
 	}
 	return "无待保存更改"
 }
@@ -215,8 +222,14 @@ func (c *Center) footer(narrow func() bool) {
 		})
 		ui.Row().Style(st.NoShrink(true), st.Gap(7)).Children(func() {
 			button("关闭", secondary, c.requestClose).Disabled(d.manual.Get).Style(st.MinWidth(76))
-			button("保存", primary, d.saveAll).Disabled(func() bool { return !d.canSave() || d.manual.Get() }).Busy(d.manual.Get).Style(
-				st.MinWidth(76), st.Disabled(st.Opacity(1), st.TextColor(kit.Tertiary), st.Background(kit.Soft)))
+			showSave := func() bool {
+				p := pageOf(c.tab.Get())
+				return !p.instant || d.dirtyCount() > 0 || d.isInvalid() || d.state.Get() == recoveryRequired
+			}
+			ui.Show(showSave, func() {
+				button("保存", primary, d.saveAll).Disabled(func() bool { return !d.canSave() || d.manual.Get() }).Busy(d.manual.Get).Style(
+					st.MinWidth(76), st.Disabled(st.Opacity(1), st.TextColor(kit.Tertiary), st.Background(kit.Soft)))
+			})
 		})
 	})
 }

@@ -45,7 +45,7 @@ func TestConversationRendersAndLinksStaySafe(t *testing.T) {
 	r.want("已探索 2 个文件")
 	r.want("帮我检查 bridge")
 	r.shot("chat-light")
-	r.click("已探索 2 个文件")
+	r.click("展开活动")
 	r.backend.set("item.detail", ItemDetail{ID: "t2", Sections: []DetailSection{{Title: "src/desktop/bridge/server.ts", Kind: "diff", Text: "@@ -1,3 +1,3 @@\n import x\n-const a = 1;\n+const a = 2;\n 中文注释"}}})
 	r.click("编辑 src/desktop/bridge/server.ts")
 	r.want("+const a = 2;")
@@ -107,19 +107,26 @@ func TestSidebarCollapsePeekAndPin(t *testing.T) {
 	}
 }
 
-func TestActivityWidthScalesWithFont(t *testing.T) {
+func TestActivityFollowsChatColumnAtEveryFontSize(t *testing.T) {
 	for _, size := range []float32{10, 13, 32} {
 		r := newRig(t, 1180, 760)
 		t.Cleanup(func() { kit.FontSize.Set(13) })
 		r.ready(sessionOne)
 		kit.FontSize.Set(size)
-		r.open("s1", 1, RowData{Key: "a", Kind: "activity", Turn: "u", Title: "已探索 2 个文件", Items: []ActivityItem{{ID: "r1", Type: "reasoning", Verb: "思考", Revision: "1"}}})
+		r.open("s1", 1,
+			RowData{Key: "label", Kind: "label", Text: "消息", Turn: "u"},
+			RowData{Key: "a", Kind: "activity", Turn: "u", Title: "已探索 2 个文件", Items: []ActivityItem{{ID: "r1", Type: "reasoning", Verb: "思考", Revision: "1"}}},
+		)
 		r.state("s1", func(*SessionState) {})
 		info, ok := r.AccessByRole(ui.RoleGroup, "思考与工具调用")
 		if !ok {
 			t.Fatal("activity header missing")
 		}
-		want := min(float32(840), max(float32(420), 56*size))
+		column, ok := r.AccessByRole(ui.RoleGroup, "消息来源")
+		if !ok || column.Bounds.W <= 0 || column.Bounds.X != info.Bounds.X {
+			t.Fatalf("font %.0f: column=%v activity=%v", size, column.Bounds, info.Bounds)
+		}
+		want := column.Bounds.W
 		if diff := info.Bounds.W - want; diff < -1 || diff > 1 {
 			t.Fatalf("font %.0f: activity width %.1f, want %.1f bounds=%+v", size, info.Bounds.W, want, info.Bounds)
 		}

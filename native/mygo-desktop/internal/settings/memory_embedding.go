@@ -177,15 +177,26 @@ func (m *memories) embeddingModel() {
 	canRebuild := func() bool {
 		return !changed() && d.dirtyCount() == 0 && installed() && !m.index.busy() && !d.hooks.running()
 	}
-	// run 执行下载或重建，进行中可以取消。
+	// run 执行下载或重建，进行中可以取消。gen 防止取消后的旧回执再弹出错误提示。
+	gen := 0
 	run := func(name, done, problem, method string, args ...any) {
 		if !m.index.start(name) {
 			return
 		}
+		gen++
+		mine := gen
 		m.Client.Invoke(func(status doc, err error) {
+			if mine != gen {
+				return
+			}
 			m.index.finish(nil)
 			if err != nil {
-				failed.Set(problem)
+				detail := cleaned(err.Error())
+				if detail != "" {
+					failed.Set(problem + "：" + detail)
+				} else {
+					failed.Set(problem)
+				}
 				return
 			}
 			failed.Set("")
@@ -194,12 +205,19 @@ func (m *memories) embeddingModel() {
 		}, method, append([]any{project}, args...)...)
 	}
 	stop := func(idle, problem, method string, args ...any) {
+		gen++
 		m.Client.Invoke(func(result doc, err error) {
 			m.index.finish(nil)
 			if err != nil {
-				failed.Set(problem)
+				detail := cleaned(err.Error())
+				if detail != "" {
+					failed.Set(problem + "：" + detail)
+				} else {
+					failed.Set(problem)
+				}
 				return
 			}
+			failed.Set("")
 			m.embedding.use(fields(result, "status"))
 			if yes(result, "cancelled") {
 				idle = "已取消"

@@ -77,12 +77,16 @@ func (s *Store) applyResponse(raw json.RawMessage) {
 		ShowTokenUsage, CollapseThinking, SingleDollarMath *bool
 		OpenLinksInBrowser                                 bool
 		Markdown                                           *bool
+		ToolDetailExpansion                                string
+		ShowEditDiffPreview                                *bool
 		Streaming                                          *bool
 	}
 	if len(raw) > 0 && json.Unmarshal(raw, &response) != nil {
 		return
 	}
 	s.browserLinks = response.OpenLinksInBrowser
+	s.toolDetailExpansion.Set(firstOf(response.ToolDetailExpansion, "auto"))
+	s.showEditDiffPreview.Set(response.ShowEditDiffPreview == nil || *response.ShowEditDiffPreview)
 	s.showTokens.Set(response.ShowTokenUsage == nil || *response.ShowTokenUsage)
 	s.collapseThinking.Set(response.CollapseThinking == nil || *response.CollapseThinking)
 	s.dollarMath.Set(response.SingleDollarMath == nil || *response.SingleDollarMath)

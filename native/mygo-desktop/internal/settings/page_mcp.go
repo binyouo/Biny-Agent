@@ -7,15 +7,19 @@ import (
 	"strings"
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 type mcpEditor struct {
+	work               *task
+	notice             *ui.Signal[string]
 	original, revision string
 	persisted          map[string][]string
 	field              map[string]*ui.Signal[string]
 	oauth              *ui.Signal[bool]
 	env, headers       *ui.Signal[[]*mcpSecret]
+	edited             *ui.Signal[bool]
 }
 type mcpSecret struct {
 	key, value      *ui.Signal[string]
@@ -29,8 +33,18 @@ func mcpFields(names []string) *ui.Signal[[]*mcpSecret] {
 	}
 	return ui.NewSignalFunc(items, nil)
 }
+
 func newMCPEditor(server doc, original, revision string) *mcpEditor {
-	m := &mcpEditor{persisted: map[string][]string{"env": texts(server, "environmentKeys"), "headers": texts(server, "headerNames")}, original: original, revision: revision, field: map[string]*ui.Signal[string]{}, oauth: ui.NewSignal(fields(server, "oauth") != nil), env: mcpFields(texts(server, "environmentKeys")), headers: mcpFields(texts(server, "headerNames"))}
+	m := &mcpEditor{
+		persisted: map[string][]string{"env": texts(server, "environmentKeys"), "headers": texts(server, "headerNames")},
+		original:  original,
+		revision:  revision,
+		field:     map[string]*ui.Signal[string]{},
+		oauth:     ui.NewSignal(fields(server, "oauth") != nil),
+		env:       mcpFields(texts(server, "environmentKeys")),
+		headers:   mcpFields(texts(server, "headerNames")),
+		edited:    ui.NewSignal(false),
+	}
 	for _, key := range []string{"name", "description", "transport", "remoteProtocol", "command", "cwd", "url", "stderr", "startupTimeoutMs", "timeoutMs"} {
 		value := ""
 		if v := server[key]; v != nil {
@@ -63,6 +77,9 @@ func newMCPEditor(server doc, original, revision string) *mcpEditor {
 	}
 	return m
 }
+
+func (m *mcpEditor) markEdited() { m.edited.Set(true) }
+
 func (m *mcpEditor) payload() (doc, error) {
 	get := func(key string) string { return strings.TrimSpace(m.field[key].Peek()) }
 	if get("name") == "" {
@@ -150,23 +167,29 @@ func (m *mcpEditor) payload() (doc, error) {
 }
 
 func (c *Center) mcpPage() {
-	project := ui.Untrack(c.hooks.project)
-	snapshot := fetch[doc](c, "mcpSnapshot", project)
+	ui.DynamicOn(c.hooks.project, c.mcpProject)
+}
+
+func (c *Center) mcpProject(project string) {
+	snapshot := keep(c, "mcpSnapshot", func() *remote[doc] {
+		return newRemote[doc](c, "mcpSnapshot", func() []any { return []any{project} })
+	})
+	ui.Current().After(0, snapshot.load)
 	work := c.task()
-	editor := ui.NewSignal[*mcpEditor](nil)
-	tab, query, detail, notice := ui.NewSignal("installed"), ui.NewSignal(""), ui.NewSignal(""), ui.NewSignal("")
+	editor := c.mcpEditor
+	tab, query, detailServer, notice := ui.NewSignal("installed"), ui.NewSignal(""), ui.NewSignal(""), ui.NewSignal("")
 	catalog := newRemote[doc](c, "mcpCatalog", nil)
 	changed := func(next doc) {
 		snapshot.use(next)
-		editor.Set(nil)
 		tab.Set("installed")
 		notice.Set(str(next, "saved", "message"))
 		c.hooks.capabilities("tools", project)
 	}
-	login := ui.NewSignal("")
+	login, loginServer := ui.NewSignal(""), ui.NewSignal("")
 	cancel := func() {
 		if id := login.Peek(); id != "" {
 			login.Set("")
+			loginServer.Set("")
 			c.Client.Run(c.Fail, "mcpLoginCancel", id)
 		}
 	}
@@ -180,6 +203,7 @@ func (c *Center) mcpPage() {
 				return
 			}
 			login.Set(id)
+			loginServer.Set(name)
 			c.Client.Invoke(func(_ any, err error) {
 				if login.Peek() != id {
 					return
@@ -212,82 +236,108 @@ func (c *Center) mcpPage() {
 	open := func(server doc, original string) {
 		notice.Set("")
 		work.err.Set("")
-		editor.Set(newMCPEditor(server, original, str(snapshot.value.Peek(), "configRevision")))
+		m := newMCPEditor(server, original, str(snapshot.value.Peek(), "configRevision"))
+		m.work, m.notice = c.task(), ui.NewSignal("")
+		editor.Set(m)
 	}
+
+	extensionToolbar(func() {
+		segmented("MCP 来源", []option{{"installed", "已配置"}, {"market", "服务目录"}}, tab.Get, func(v string) {
+			tab.Set(v)
+			if v == "market" && !catalog.ready.Peek() {
+				catalog.load()
+			}
+		}, never)
+		toolbarSearch("搜索 MCP", "名称或工具", query).Style(kit.Grow)
+		iconButton("refresh", "刷新 MCP", secondary, func() {
+			if tab.Peek() == "market" {
+				work.run("market", catalog.use, "mcpRefreshCatalog")
+			} else {
+				snapshot.load()
+			}
+		}).Disabled(func() bool {
+			return work.busy() || tab.Get() == "installed" && snapshot.loading.Get() || tab.Get() == "market" && catalog.loading.Get()
+		})
+		button("添加服务器", primary, func() { open(nil, "") }).Disabled(blocked)
+	})
 	failure(snapshot.err.Get, snapshot.load)
 	alert(work.err.Get)
 	note(notice.Get)
-	ui.Show(func() bool { return login.Get() != "" }, func() { button("取消登录", secondary, func() { cancel(); work.finish(nil) }) })
-	ui.DynamicOn(editor.Get, func(m *mcpEditor) {
-		if m != nil {
-			extensionList(func() {
-				m.form(work, func(test bool) {
-					body, err := m.payload()
-					if err != nil {
-						work.err.Set(err.Error())
-						return
-					}
-					notice.Set("")
-					if test {
-						work.run("test", func(result doc) {
-							if yes(result, "success") {
-								notice.Set(fmt.Sprintf("连接成功 · %d 个工具", len(list(result, "toolNames"))))
-							} else {
-								work.err.Set("连接失败 " + str(result, "error") + " " + str(result, "message"))
-							}
-						}, "mcpTestServer", project, body)
-					} else {
-						work.run("save", changed, "mcpUpsertServer", project, optional(m.original), body, m.revision)
-					}
-				}, func() { editor.Set(nil); work.err.Set(""); notice.Set("") })
-			})
-			return
-		}
-		extensionToolbar(func() {
-			segmented("MCP 来源", []option{{"installed", "已配置"}, {"market", "服务目录"}}, tab.Get, func(v string) {
-				tab.Set(v)
-				if v == "market" && !catalog.ready.Peek() {
-					catalog.load()
-				}
-			}, never)
-			searchBox("搜索 MCP", "名称或工具", query).Style(kit.Grow)
-			iconButton("refresh", "刷新 MCP", secondary, func() {
-				if tab.Peek() == "market" {
-					work.run("market", catalog.use, "mcpRefreshCatalog")
-				} else {
-					snapshot.load()
-				}
-			}).Disabled(work.busy)
-			button("添加服务器", primary, func() { open(nil, "") }).Disabled(blocked)
-		})
-		extensionList(func() {
-			ui.Dynamic(func() {
-				data := snapshot.get()
-				revision := str(data, "configRevision")
-				if tab.Get() == "market" {
-					failure(catalog.err.Get, catalog.load)
-					note(str(catalog.get(), "error"))
-					for _, entry := range list(catalog.get(), "entries") {
-						if !matchesQuery(query.Get(), str(entry, "name"), str(entry, "description")) {
-							continue
-						}
-						form(func() {
-							ui.Text(str(entry, "name"))
-							note(str(entry, "description"))
-							for _, method := range list(entry, "installations") {
-								button("配置 "+str(method, "name"), secondary, func() {
-									item := put(fields(method), str(entry, "name"), "name")
-									open(put(item, str(entry, "description"), "description"), "")
-								}).Disabled(blocked)
-							}
-						})
-					}
-					if len(list(catalog.get(), "entries")) == 0 {
-						note("暂无服务，点击刷新 MCP 获取目录。")
+
+	extensionList(func() {
+		ui.Dynamic(func() {
+			data := snapshot.get()
+			revision := str(data, "configRevision")
+			if tab.Get() == "market" {
+				failure(catalog.err.Get, catalog.load)
+				if !catalog.ready.Get() {
+					if catalog.err.Get() == "" {
+						note("正在加载服务目录…")
 					}
 					return
 				}
-				count := 0
+				if errMsg := str(catalog.get(), "error"); errMsg != "" {
+					errorLine(errMsg)
+				}
+				entries := list(catalog.get(), "entries")
+				if len(entries) == 0 {
+					stateBox(func() {
+						ui.Text("暂无服务目录").Style(stateTitle)
+						note("点击刷新 MCP 获取可用服务。")
+					})
+					return
+				}
+				matched := 0
+				ui.Column().Style(st.Width(st.Fill), st.Gap(12)).Children(func() {
+					for _, entry := range entries {
+						entry := entry
+						if !matchesQuery(query.Get(), str(entry, "name"), str(entry, "description"), str(entry, "author"), str(entry, "category")) {
+							continue
+						}
+						matched++
+						form(func() {
+							ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(6), st.Wrap(true)).Children(func() {
+								ui.Text(str(entry, "name")).Style(kit.Font(kit.SizeSettings), st.FontWeight(st.Semibold), st.TextColor(kit.Text))
+								if cat := str(entry, "category"); cat != "" {
+									pill(cat, "")
+								}
+								if author := str(entry, "author"); author != "" {
+									pill(author, "")
+								}
+								if yes(entry, "verified") {
+									pill("已验证", "ok")
+								}
+							})
+							note(str(entry, "description"))
+							extensionToolbar(func() {
+								for _, method := range list(entry, "installations") {
+									method := method
+									button("配置 "+str(method, "name"), secondary, func() {
+										item := put(fields(method), str(entry, "name"), "name")
+										open(put(item, str(entry, "description"), "description"), "")
+									}).Disabled(blocked)
+								}
+							})
+						})
+					}
+				})
+				if matched == 0 {
+					stateBox(func() {
+						ui.Text("没有匹配的服务").Style(stateTitle)
+						note("换一个搜索词试试。")
+					})
+				}
+				return
+			}
+
+			if !snapshot.ready.Get() {
+				if snapshot.err.Get() == "" {
+					note("正在读取 MCP 服务器…")
+				}
+				return
+			}
+			count := 0
+			ui.Column().Style(st.Width(st.Fill), st.Gap(12)).Children(func() {
 				for _, raw := range list(data, "servers") {
 					server := fields(raw)
 					name := str(server, "name")
@@ -295,123 +345,390 @@ func (c *Center) mcpPage() {
 						continue
 					}
 					count++
+					state := str(server, "state")
+					enabled := yes(server, "enabled")
+					builtin := yes(server, "builtin")
+					authRequired := yes(server, "authRequired")
+					hasOAuth := has(server, "oauth")
 					form(func() {
-						extensionToolbar(func() {
-							labels(name, str(server, "description"))
-							state := str(server, "state")
-							status := map[string]string{"connected": "已连接", "connecting": "连接中", "not-started": "未启动", "disabled": "已停用", "disconnected": "已断开"}[state]
-							pill(status, "")
-							if !yes(server, "builtin") {
-								toggle("启用 "+name, fixed(yes(server, "enabled")), func(on bool) { work.run("enable", changed, "mcpSetEnabled", project, name, on, revision) }, blocked)
-							}
-						})
-						note(str(server, "lastError"))
-						extensionToolbar(func() {
-							button(fmt.Sprintf("详情 · %d 个工具", len(list(server, "toolNames"))), secondary, func() {
-								if detail.Peek() == name {
-									detail.Set("")
-								} else {
-									detail.Set(name)
+						ui.Row().Style(st.Width(st.Fill), st.Align(st.Start), st.Justify(st.SpaceBetween), st.Gap(12)).Children(func() {
+							ui.Column().Style(kit.Grow, st.MinWidth(0), st.Gap(4)).Children(func() {
+								ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(6), st.Wrap(true)).Children(func() {
+									ui.Text(name).Style(kit.Font(kit.SizeSettings), st.FontWeight(st.Semibold), st.TextColor(kit.Text))
+									pill(mcpStatus(server))
+									if tr := mcpTransportLabel(server); tr != "" {
+										pill(tr, "")
+									}
+								})
+								if desc := str(server, "description"); desc != "" {
+									ui.Text(desc).Style(caption, st.MaxLines(2))
 								}
 							})
-							if yes(server, "enabled") {
-								button("重新连接", quiet, func() {
-									work.run("connect", func(any) { snapshot.load(); c.hooks.capabilities("tools", project) }, "mcpReconnect", project, name)
-								}).Disabled(blocked)
-							}
-							if has(server, "oauth") || yes(server, "authRequired") {
-								button("登录授权", secondary, func() { startLogin(name) }).Disabled(blocked)
-								button("退出授权", quiet, func() { work.run("logout", changed, "mcpLogout", project, name) }).Disabled(blocked)
-							}
-							if !yes(server, "builtin") && str(server, "transport") != "in-process" {
-								button("编辑", quiet, func() { open(server, name) }).Disabled(blocked)
-								button("删除", quietDanger, func() {
-									c.ask(question{title: "删除 " + name + "？", text: "将移除服务器配置和已保存的连接参数。", action: "删除", yes: func() { work.run("delete", changed, "mcpDeleteServer", project, name, revision) }})
-								}).Disabled(blocked)
+							if !builtin {
+								ui.Box().Style(st.NoShrink(true), st.MarginTop(px(1))).Children(func() {
+									toggle("启用 "+name, fixed(enabled), func(on bool) { work.run("enable", changed, "mcpSetEnabled", project, name, on, revision) }, blocked)
+								})
 							}
 						})
-						ui.Show(func() bool { return detail.Get() == name }, func() {
-							note(str(server, "commandOrUrl"))
-							note(strings.Join(texts(server, "toolNames"), " · "))
-							note(strings.Join(texts(server, "promptNames"), " · "))
-							if yes(server, "hasResources") {
-								extra := fetch[doc](c, "mcpDetails", project, name)
-								failure(extra.err.Get, extra.load)
-								ui.Dynamic(func() {
-									for _, r := range list(extra.get(), "resources") {
-										note(str(r, "name") + "  " + str(r, "uri"))
+						if cmdLine := mcpCommandText(server); cmdLine != "" {
+							codeBar(cmdLine)
+						}
+						if lastErr := str(server, "lastError"); lastErr != "" {
+							errorLine(lastErr)
+						}
+						ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(8)).Children(func() {
+							ui.Row().Style(st.Align(st.Center), st.Gap(8), st.Wrap(true)).Children(func() {
+								button(fmt.Sprintf("%d 个工具", len(list(server, "toolNames"))), quiet, func() {
+									detailServer.Set(name)
+								})
+								if enabled && !builtin && state != "connected" && state != "connecting" {
+									button("连接", quiet, func() {
+										work.run("connect", func(any) { snapshot.load(); c.hooks.capabilities("tools", project) }, "mcpReconnect", project, name)
+									}).Disabled(blocked)
+								}
+								if enabled && (hasOAuth || authRequired) {
+									if loginServer.Get() == name {
+										button("取消登录", secondary, func() { cancel(); work.finish(nil) })
+									} else {
+										button("登录授权", quiet, func() { startLogin(name) }).Disabled(blocked)
+										if hasOAuth {
+											button("清除登录", quiet, func() { work.run("logout", changed, "mcpLogout", project, name) }).Disabled(blocked)
+										}
 									}
+								}
+							})
+							if !builtin && str(server, "transport") != "in-process" {
+								ui.Row().Style(st.Align(st.Center), st.Gap(4)).Children(func() {
+									button("编辑", quiet, func() { open(server, name) }).Disabled(blocked)
+									button("删除", quietDanger, func() {
+										c.ask(question{title: "删除 " + name + "？", text: "将移除服务器配置和已保存的连接参数。", action: "删除", yes: func() { work.run("delete", changed, "mcpDeleteServer", project, name, revision) }})
+									}).Disabled(blocked)
 								})
 							}
 						})
 					})
 				}
-				if count == 0 {
-					note("没有匹配的服务器")
+			})
+			if count == 0 {
+				stateBox(func() {
+					ui.Row().Style(st.Align(st.Center), st.Gap(8), st.TextColor(kit.Secondary)).Children(func() {
+						kit.Icon("server", 18)
+						ui.Text("没有匹配的服务器").Style(stateTitle)
+					})
+					note("点击右上角「添加服务器」或切换服务目录配置新的 MCP 服务。")
+				})
+			}
+		})
+	})
+
+	// MCP 服务器详情二级弹窗（工具 / 提示 / 资源）
+	ui.DynamicOn(detailServer.Get, func(name string) {
+		if name == "" {
+			return
+		}
+		var server doc
+		for _, raw := range list(snapshot.value.Peek(), "servers") {
+			if s := fields(raw); str(s, "name") == name {
+				server = s
+				break
+			}
+		}
+		if server == nil {
+			return
+		}
+		closeDetail := func() { detailServer.Set("") }
+		c.layer(detail{label: name + " 详情", width: 560, close: closeDetail}, func() {
+			detailHeader(name, str(server, "description"), closeDetail)
+			detailBody(func() {
+				if cmdLine := mcpCommandText(server); cmdLine != "" {
+					codeBar(cmdLine)
 				}
+				tools := texts(server, "toolNames")
+				section(fmt.Sprintf("工具 (%d)", len(tools)), func() {
+					if len(tools) == 0 {
+						note("暂无可用工具")
+						return
+					}
+					ui.Row().Style(st.Width(st.Fill), st.Gap(6), st.Wrap(true)).Children(func() {
+						for _, tool := range tools {
+							pill(tool, "")
+						}
+					})
+				})
+				prompts := texts(server, "promptNames")
+				section(fmt.Sprintf("提示 (%d)", len(prompts)), func() {
+					if len(prompts) == 0 {
+						note("暂无可用提示")
+						return
+					}
+					ui.Row().Style(st.Width(st.Fill), st.Gap(6), st.Wrap(true)).Children(func() {
+						for _, p := range prompts {
+							pill(p, "")
+						}
+					})
+				})
+				if yes(server, "hasResources") {
+					extra := fetch[doc](c, "mcpDetails", project, name)
+					failure(extra.err.Get, extra.load)
+					ui.Dynamic(func() {
+						resources := list(extra.get(), "resources")
+						section(fmt.Sprintf("资源 (%d)", len(resources)), func() {
+							if len(resources) == 0 {
+								if extra.ready.Get() {
+									note("暂无可用资源")
+								} else if extra.err.Get() == "" {
+									note("正在读取资源…")
+								}
+								return
+							}
+							ui.Column().Style(st.Width(st.Fill), st.Gap(6)).Children(func() {
+								for _, r := range resources {
+									ui.Text(str(r, "name") + "  " + str(r, "uri")).Selectable().Style(caption)
+								}
+							})
+						})
+					})
+				}
+			})
+			detailFooter(func() {
+				button("关闭", secondary, closeDetail)
+			})
+		})
+	})
+
+	// MCP 编辑器作为独立二级弹窗，避免与设置中心底栏「保存」冲突。
+	ui.DynamicOn(editor.Get, func(m *mcpEditor) {
+		if m == nil {
+			return
+		}
+		title := "添加服务器"
+		if m.original != "" {
+			title = "编辑 " + m.original
+		}
+		closeEditor := func() {
+			if m.work.busy() {
+				return
+			}
+			if m.edited.Peek() {
+				c.ask(question{
+					title:  "放弃未保存的服务器配置？",
+					text:   "当前表单中填写的内容将会丢失。",
+					action: "放弃",
+					yes: func() {
+						if editor.Peek() == m {
+							editor.Set(nil)
+						}
+					},
+				})
+				return
+			}
+			if editor.Peek() == m {
+				editor.Set(nil)
+			}
+		}
+		submit := func(test bool) {
+			body, err := m.payload()
+			m.notice.Set("")
+			if err != nil {
+				m.work.err.Set(err.Error())
+				return
+			}
+			if test {
+				m.work.run("test", func(result doc) {
+					if yes(result, "success") {
+						m.notice.Set(fmt.Sprintf("连接成功 · %d 个工具", len(list(result, "toolNames"))))
+					} else {
+						m.work.err.Set(strings.TrimSpace("连接失败 " + str(result, "error") + " " + str(result, "message")))
+					}
+				}, "mcpTestServer", project, body)
+			} else {
+				m.work.run("save", func(next doc) {
+					changed(next)
+					if editor.Peek() == m {
+						editor.Set(nil)
+					}
+				}, "mcpUpsertServer", project, optional(m.original), body, m.revision)
+			}
+		}
+		c.layer(detail{label: title, width: 640, busy: m.work.busy, edited: m.edited.Get, close: closeEditor}, func() {
+			detailHeader(title, "配置本地命令行或远程 MCP 服务器连接参数", closeEditor)
+			detailBody(m.form).Disabled(func() bool { return m.work.doing("save") })
+			ui.Show(func() bool { return m.work.err.Get() != "" || m.notice.Get() != "" }, func() {
+				ui.Column().Style(st.Width(st.Fill), st.NoShrink(true), st.Padding(10, 20), st.Gap(6), st.BorderWidth(1, 0, 0, 0), st.BorderColor(kit.BorderSubtle)).Children(func() {
+					ui.Show(func() bool { return m.work.err.Get() != "" }, func() {
+						ui.Row().Role(ui.RoleAlert).Style(st.Width(st.Fill), st.Align(st.Start), st.Gap(6), st.TextColor(kit.Red)).Children(func() {
+							ui.Box().Style(st.NoShrink(true), st.MarginTop(2)).Children(func() { kit.Icon("warning", 13) })
+							ui.Text(m.work.err.Get).Selectable().Style(kit.Grow, kit.Font(12), st.LineHeight(1.45), st.TextColor(kit.Red))
+						})
+					})
+					ui.Show(func() bool { return m.notice.Get() != "" }, func() {
+						ui.Text(m.notice.Get).Role(ui.RoleStatus).Style(kit.Font(12), st.LineHeight(1.45), st.TextColor(kit.Green))
+					})
+				})
+			})
+			detailFooter(func() {
+				button("取消", quiet, closeEditor).Disabled(m.work.busy)
+				button("测试连接", secondary, func() { submit(true) }).Disabled(m.work.busy)
+				button("保存服务器", primary, func() { submit(false) }).Disabled(m.work.busy).Busy(func() bool { return m.work.doing("save") })
 			})
 		})
 	})
 }
 
-func (m *mcpEditor) form(work *task, submit func(bool), cancel func()) {
-	f := m.field
-	field := func(key, label, hint string) { note(label); input(label, hint, f[key]) }
-	form(func() {
-		field("name", "服务器名称", "例如 docs")
-		field("description", "说明", "选填")
-		segmented("连接方式", []option{{"stdio", "本地命令"}, {"remote", "远程服务"}}, f["transport"].Get, f["transport"].Set, work.busy)
+func mcpStatus(server doc) (string, string) {
+	state := str(server, "state")
+	enabled := yes(server, "enabled")
+	if !enabled || state == "disabled" {
+		return "已停用", ""
+	}
+	if yes(server, "authRequired") {
+		return "需要登录", "warn"
+	}
+	switch state {
+	case "connected":
+		return "已连接", "ok"
+	case "connecting":
+		return "连接中", "accent"
+	case "failed", "error", "disconnected":
+		return "连接失败", "error"
+	case "not-started":
+		return "待连接", ""
+	default:
+		return "未连接", "warn"
+	}
+}
+
+func mcpTransportLabel(server doc) string {
+	transport := str(server, "transport")
+	if yes(server, "builtin") || transport == "in-process" {
+		return "内置"
+	}
+	switch transport {
+	case "stdio":
+		return "Stdio"
+	case "remote":
+		if strings.EqualFold(str(server, "remoteProtocol"), "sse") {
+			return "SSE"
+		}
+		return "HTTP"
+	default:
+		return ""
+	}
+}
+
+func mcpCommandText(server doc) string {
+	target := strings.TrimSpace(str(server, "commandOrUrl"))
+	if target == "" {
+		return ""
+	}
+	if str(server, "transport") == "stdio" {
+		if args := texts(server, "args"); len(args) > 0 {
+			return target + " " + strings.Join(args, " ")
+		}
+	}
+	return target
+}
+
+func (m *mcpEditor) form() {
+	f, work := m.field, m.work
+	fieldGroup := func(label string, body func()) {
+		ui.Column().Style(st.Width(st.Fill), st.Gap(6)).Children(func() {
+			ui.Text(label).Style(kit.Font(12), st.FontWeight(st.Medium), st.TextColor(kit.Secondary))
+			body()
+		})
+	}
+	textInput := func(key, label, hint string) {
+		fieldGroup(label, func() {
+			input(label, hint, f[key]).OnChange(m.markEdited)
+		})
+	}
+	ui.Column().Style(st.Width(st.Fill), st.Gap(14)).Children(func() {
+		textInput("name", "服务器名称", "例如 docs")
+		textInput("description", "说明", "选填")
+		fieldGroup("连接方式", func() {
+			segmented("连接方式", []option{{"stdio", "本地命令"}, {"remote", "远程服务"}}, f["transport"].Get, func(v string) {
+				f["transport"].Set(v)
+				m.markEdited()
+			}, work.busy).Style(st.AlignSelf(st.Start))
+		})
 		ui.Show(func() bool { return f["transport"].Get() == "stdio" }, func() {
-			field("command", "命令", "可执行文件路径或命令名")
-			note("参数")
-			textArea("参数", "每行一个参数，含空格的路径写在同一行", f["args"])
-			field("cwd", "工作目录", "默认使用项目目录")
-			segmented("标准错误", []option{{"ignore", "忽略"}, {"inherit", "继承"}, {"pipe", "捕获"}}, f["stderr"].Get, f["stderr"].Set, work.busy)
+			ui.Column().Style(st.Width(st.Fill), st.Gap(14)).Children(func() {
+				textInput("command", "命令", "可执行文件路径或命令名")
+				fieldGroup("参数", func() {
+					textArea("参数", "每行一个参数，含空格的路径写在同一行", f["args"]).OnChange(m.markEdited)
+				})
+				textInput("cwd", "工作目录", "默认使用项目目录")
+				fieldGroup("标准错误", func() {
+					segmented("标准错误", []option{{"ignore", "忽略"}, {"inherit", "继承"}, {"pipe", "捕获"}}, f["stderr"].Get, func(v string) {
+						f["stderr"].Set(v)
+						m.markEdited()
+					}, work.busy).Style(st.AlignSelf(st.Start))
+				})
+			})
 		}, func() {
-			field("url", "服务器地址", "https://example.com/mcp")
-			segmented("传输协议", []option{{"streamable-http", "Streamable HTTP"}, {"sse", "SSE"}}, f["remoteProtocol"].Get, f["remoteProtocol"].Set, work.busy)
-			switchRow("使用 OAuth 登录", "保存后在服务器列表中授权", m.oauth.Get, m.oauth.Set, work.busy)
-			ui.Show(m.oauth, func() {
-				field("clientId", "Client ID", "可留空")
-				field("scopes", "Scopes", "多个权限用空格分隔")
-				field("redirectPort", "回调端口", "默认自动分配")
+			ui.Column().Style(st.Width(st.Fill), st.Gap(14)).Children(func() {
+				textInput("url", "服务器地址", "https://example.com/mcp")
+				fieldGroup("传输协议", func() {
+					segmented("传输协议", []option{{"streamable-http", "Streamable HTTP"}, {"sse", "SSE"}}, f["remoteProtocol"].Get, func(v string) {
+						f["remoteProtocol"].Set(v)
+						m.markEdited()
+					}, work.busy).Style(st.AlignSelf(st.Start))
+				})
+				ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(16)).Children(func() {
+					labels("使用 OAuth 登录", "保存后在服务器列表中授权")
+					toggle("使用 OAuth 登录", m.oauth.Get, func(on bool) {
+						m.oauth.Set(on)
+						m.markEdited()
+					}, work.busy)
+				})
+				ui.Show(m.oauth, func() {
+					ui.Column().Style(st.Width(st.Fill), st.Gap(14)).Children(func() {
+						textInput("clientId", "Client ID", "可留空")
+						textInput("scopes", "Scopes", "多个权限用空格分隔")
+						textInput("redirectPort", "回调端口", "默认自动分配")
+					})
+				})
 			})
 		})
 		for _, group := range []struct {
 			label string
 			items *ui.Signal[[]*mcpSecret]
 		}{{"环境变量", m.env}, {"请求头", m.headers}} {
-			button("添加"+group.label, secondary, func() {
-				group.items.Set(append(group.items.Peek(), &mcpSecret{ui.NewSignal(""), ui.NewSignal(""), false, false}))
-			})
-			ui.Dynamic(func() {
-				for _, s := range group.items.Get() {
-					extensionToolbar(func() {
-						input(group.label+"名称", "名称", s.key).Style(kit.Grow).Disabled(s.saved)
-						hint := "值"
-						if s.saved {
-							hint = "留空保留原值"
-						}
-						if s.required {
-							hint = "必填"
-						}
-						input(group.label+"值", hint, s.value).Password(true).Style(kit.Grow)
-						if !s.required {
-							button("移除", quietDanger, func() {
-								group.items.Set(slices.DeleteFunc(slices.Clone(group.items.Peek()), func(item *mcpSecret) bool { return item == s }))
-							})
-						}
+			group := group
+			ui.Column().Style(st.Width(st.Fill), st.Gap(8)).Children(func() {
+				ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(8)).Children(func() {
+					ui.Text(group.label).Style(kit.Font(12), st.FontWeight(st.Medium), st.TextColor(kit.Secondary))
+					button("添加"+group.label, quiet, func() {
+						group.items.Set(append(group.items.Peek(), &mcpSecret{ui.NewSignal(""), ui.NewSignal(""), false, false}))
+						m.markEdited()
 					})
-				}
+				})
+				ui.Dynamic(func() {
+					for _, s := range group.items.Get() {
+						s := s
+						extensionToolbar(func() {
+							input(group.label+"名称", "名称", s.key).OnChange(m.markEdited).Style(kit.Grow).Disabled(s.saved)
+							hint := "值"
+							if s.saved {
+								hint = "留空保留原值"
+							}
+							if s.required {
+								hint = "必填"
+							}
+							input(group.label+"值", hint, s.value).OnChange(m.markEdited).Password(true).Style(kit.Grow)
+							if !s.required {
+								button("移除", quietDanger, func() {
+									group.items.Set(slices.DeleteFunc(slices.Clone(group.items.Peek()), func(item *mcpSecret) bool { return item == s }))
+									m.markEdited()
+								})
+							}
+						})
+					}
+				})
 			})
 		}
-		field("startupTimeoutMs", "启动超时（毫秒）", "30000")
-		field("timeoutMs", "请求超时（毫秒）", "默认")
-		extensionToolbar(func() {
-			button("取消", quiet, cancel).Disabled(work.busy)
-			button("测试连接", secondary, func() { submit(true) }).Disabled(work.busy)
-			button("保存服务器", primary, func() { submit(false) }).Disabled(work.busy)
-		})
+		textInput("startupTimeoutMs", "启动超时（毫秒）", "30000")
+		textInput("timeoutMs", "请求超时（毫秒）", "默认")
 	})
 }
 

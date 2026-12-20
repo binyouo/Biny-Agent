@@ -76,17 +76,38 @@ func Mascot(pointer ui.Reader[PointerAt]) ui.Element {
 		}
 	})
 
+	stopped := false
+	var cancelBlink, cancelOpen func()
 	var blink func()
 	blink = func() {
-		c.After(time.Duration(2600+rand.IntN(3800))*time.Millisecond, func() {
+		if stopped {
+			return
+		}
+		cancelBlink = c.After(time.Duration(2600+rand.IntN(3800))*time.Millisecond, func() {
+			if stopped {
+				return
+			}
 			if !still() {
 				closed.Set(true)
-				c.After(110*time.Millisecond, func() { closed.Set(false) })
+				cancelOpen = c.After(110*time.Millisecond, func() {
+					if !stopped {
+						closed.Set(false)
+					}
+				})
 			}
 			blink()
 		})
 	}
 	blink()
+	ui.OnCleanup(func() {
+		stopped = true
+		if cancelBlink != nil {
+			cancelBlink()
+		}
+		if cancelOpen != nil {
+			cancelOpen()
+		}
+	})
 	ui.Watch(closed.Get, func(shut, _ bool) {
 		if shut {
 			lid.Animate(1, ui.Animation{Duration: 70 * time.Millisecond, Ease: ui.CubicBezier(0.3, 0, 0.2, 1)})

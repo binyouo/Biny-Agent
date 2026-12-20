@@ -84,16 +84,90 @@ func TestSessionImportCancelledOrOutdated(t *testing.T) {
 
 func TestReplyPreferencesAndActions(t *testing.T) {
 	r := started(t)
-	r.open("s1", 1, RowData{Kind: "assistant", Turn: "u", Key: "u/text", Text: "**Hello**", Done: true}, RowData{Kind: "actions", Turn: "u", Key: "u/actions", MessageID: "a", Tokens: "输入 12"})
+	r.open("s1", 1)
+	r.timeline("s1", 1, 2, params{"rows": []any{
+		params{"kind": "assistant", "turn": "u", "key": "u/text", "text": "**Hello**", "done": true},
+		params{"kind": "actions", "turn": "u", "key": "u/actions", "actions": params{
+			"messageId": "a",
+			"usage":     []any{params{"label": "输入", "value": "12"}},
+			"finish":    params{"reason": "stop", "tone": "ok"},
+		}},
+	}})
 	r.store.applyResponse(json.RawMessage(`{"showTokenUsage":false,"markdown":false,"singleDollarMath":false,"openLinksInBrowser":true}`))
 	r.settle()
 	r.want("**Hello**")
 	r.click("回复操作")
-	r.wantNo("令牌用量")
+	r.want("上下文")
+	r.want("0 个工具")
+	r.wantNo("用量")
+	r.want("结束原因")
+	r.want("stop")
 	r.click("执行详情")
 	if calls := r.backend.named("turn.trace"); len(calls) != 1 || calls[0].Params["turn"] != "u" {
 		t.Fatal(calls)
 	}
+}
+
+func TestReplyMenuContextUsageAndFinishReason(t *testing.T) {
+	r := started(t)
+	r.open("s1", 1)
+	r.timeline("s1", 1, 2, params{"rows": []any{
+		params{"kind": "assistant", "turn": "u", "key": "u/text", "text": "Reply", "done": true},
+		params{"kind": "actions", "turn": "u", "key": "u/actions", "actions": params{
+			"messageId": "a1",
+			"tools":     []string{"Bash", "Edit"},
+			"skills":    []string{"review"},
+			"memory":    "已跳过",
+			"usage":     []any{params{"label": "输入", "value": "1,234"}, params{"label": "输出", "value": "56"}},
+			"finish":    params{"reason": "stop", "tone": "ok"},
+		}},
+	}})
+	r.settle()
+	r.click("回复操作")
+	r.want("上下文")
+	r.want("2 个工具 · 1 个技能")
+	r.want("用量")
+	r.want("结束原因")
+	r.want("stop")
+
+	r.click("上下文")
+	r.want("Bash")
+	r.want("Edit")
+	r.want("1 个技能")
+	r.want("review")
+	r.want("记忆召回")
+	r.want("已跳过")
+	r.KeyPress(0, ui.KeyEscape)
+	r.settle()
+	r.wantNo("记忆召回")
+
+	r.click("用量")
+	r.want("1,234")
+	r.want("56")
+	r.KeyPress(0, ui.KeyEscape)
+	r.settle()
+	r.wantNo("1,234")
+
+	// 结束原因为纯展示行，点击后不应关闭菜单或触发额外请求。
+	r.click("结束原因 stop")
+	r.want("复制为 Markdown")
+
+	// 空轮次仍保留上下文入口并展示“未调用工具”，隐藏用量和结束原因。
+	r.KeyPress(0, ui.KeyEscape)
+	r.settle()
+	r.open("s2", 2)
+	r.timeline("s2", 2, 2, params{"rows": []any{
+		params{"kind": "assistant", "turn": "u2", "key": "u2/text", "text": "Empty", "done": true},
+		params{"kind": "actions", "turn": "u2", "key": "u2/actions", "actions": params{"messageId": "a2"}},
+	}})
+	r.settle()
+	r.click("回复操作")
+	r.want("上下文")
+	r.want("0 个工具")
+	r.wantNo("用量")
+	r.wantNo("结束原因")
+	r.click("上下文")
+	r.want("未调用工具")
 }
 
 func BenchmarkTimelineAppend(b *testing.B) {

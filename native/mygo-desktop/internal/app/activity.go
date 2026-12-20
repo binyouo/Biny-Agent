@@ -11,266 +11,152 @@ import (
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
-// Empty selection follows the preference. A phase selection exposes that
-// phase alone, while the timeline lists all phases in execution order.
 type activitySelection struct {
-	mode, phase string
+	open, chosen, running, collapseThinking bool
+	bulk                                    *bool
 }
 
 func activityChevron(open func() bool) {
 	kit.Chevron180(open, 14).Style(st.TextColor(kit.Tertiary))
 }
 
-func onlyThinking(phases []ActivityPhase) bool {
-	for _, phase := range phases {
-		if phase.Kind != "thinking" {
+func isThinkingOnly(d RowData) bool {
+	if len(d.Items) == 0 {
+		return d.Header.Thinking > 0
+	}
+	for _, item := range d.Items {
+		if item.Type != "reasoning" {
 			return false
 		}
 	}
-	return len(phases) > 0
-}
-
-func phaseIcon(kind string) string {
-	return firstOf(map[string]string{
-		"thinking":  "brain",
-		"making":    "edit",
-		"exploring": "search",
-		"running":   "terminal",
-	}[kind], "wrench")
+	return true
 }
 
 func (v *timelineView) activity(row *Row) {
-	s := v.s
 	if row.selection == nil {
 		row.selection = ui.NewSignal(activitySelection{})
 	}
-	choose := func(next activitySelection) {
+	state := func() activitySelection {
+		d := row.data.Get()
+		return activitySelection{running: d.Live, bulk: row.bulkOpen.Get(), collapseThinking: v.s.collapseThinking.Get()}
+	}
+	open := func() bool {
+		d := row.data.Get()
+		if d.Header.Waiting {
+			return true
+		}
+		choice, current := row.selection.Get(), state()
+		if choice.chosen && choice.running == current.running && choice.bulk == current.bulk && choice.collapseThinking == current.collapseThinking {
+			return choice.open
+		}
+		if current.bulk != nil {
+			return *current.bulk
+		}
+		return d.Live || (!current.collapseThinking && d.Header.Thinking > 0)
+	}
+	toggle := func() {
 		if v.list != nil {
 			v.list.HoldPlace()
 		}
-		row.selection.Set(next)
+		choice := state()
+		choice.open, choice.chosen = !open(), true
+		row.selection.Set(choice)
 	}
-	mode := ui.NewMemo(func() activitySelection {
-		data := row.data.Get()
-		if data.Live {
-			return activitySelection{mode: "timeline"}
-		}
-		if choice := row.selection.Get(); choice.mode != "" {
-			return choice
-		}
-		if !s.collapseThinking.Get() {
-			if onlyThinking(data.Phases) {
-				return activitySelection{mode: "timeline"}
-			}
-			for i := len(data.Phases) - 1; i >= 0; i-- {
-				if p := data.Phases[i]; p.Kind == "thinking" {
-					return activitySelection{"phase", p.ID}
-				}
-			}
-		}
-		return activitySelection{mode: "closed"}
-	})
-	collapsed := s.collapseThinking.Peek()
-	ui.Watch(s.collapseThinking.Get, func(next, prev bool) {
-		if next != collapsed {
-			collapsed = next
-			row.selection.Set(activitySelection{})
-		}
-	})
-	ui.Watch(func() bool { return row.data.Get().Live }, func(live, was bool) {
-		if !live && was {
-			next := activitySelection{}
-			for _, item := range row.data.Peek().Items {
-				if item.Type != "reasoning" && s.expanded.PeekHas(v.itemKey(row, item.ID)) {
-					next.mode = "timeline"
-					break
-				}
-			}
-			row.selection.Set(next)
-		}
-	})
-	open := func() bool { return mode.Get().mode != "closed" }
-	live := func() bool { return row.data.Get().Live }
-	title := func() string {
+	hovered := ui.NewSignal(false)
+	project, session := v.s.project.Peek(), v.s.session.Peek()
+	ui.Effect(func() {
 		d := row.data.Get()
-		if choice := mode.Get(); choice.mode == "phase" && !onlyThinking(d.Phases) {
-			for _, p := range d.Phases {
-				if p.ID == choice.phase {
-					return strings.TrimSpace(p.Verb + " " + p.Rest)
-				}
-			}
-		}
-		return d.Title
-	}
-	duration := func() string {
-		if rest, ok := strings.CutPrefix(title(), "已思考 "); ok {
-			return " " + rest
-		}
-		return ""
-	}
-	toggle := func() {
-		if row.data.Peek().Live {
+		anchor := d.Header.SummaryAnchor
+		if !d.Header.SummaryReady || d.Live || anchor == "" || row.activityTitle.Peek() != "" || v.scope.task != "" || session == "" {
 			return
 		}
-		if mode.Peek().mode == "closed" {
-			choose(activitySelection{mode: "timeline"})
-		} else {
-			choose(activitySelection{mode: "closed"})
-		}
-	}
-	frame := st.Of(st.Width(st.Fill), st.AlignSelf(st.Start), st.Margin(3, 0))
-	if v.scope.task == "" {
-		frame = st.Of(frame, st.MaxWidth(activityMaxWidth))
-	}
-	ui.Column().Role(ui.RoleGroup).Label("思考与工具调用").Style(frame, st.Gap(6)).Children(func() {
-		// 统一原生卡片外壳：收起时为轻盈胶囊条，展开或运行中升级为清晰的层级卡片。
-		ui.Column().Style(
-			st.Width(st.Fill), st.MinWidth(0), st.Radius(12), st.Overflow(st.Clip),
-			st.BorderWidth(1), st.BorderColor(kit.Fade(kit.BorderSubtle, 0.9)),
-			st.Background(kit.Fade(kit.Raised, 0.72)),
-			st.When(open, st.Background(kit.Raised), st.BorderColor(kit.Border), st.Shadow(st.BoxShadow{Y: 2, Blur: 10, Color: kit.ShadowSoft})),
-			st.When(live, st.Background(kit.Raised), st.BorderColor(kit.Fade(kit.Accent, 0.45))),
-			kit.Interactive(kit.Base),
-		).Children(func() {
-			// 顶部阶段摘要条
-			ui.Row().Style(
-				st.Width(st.Fill), st.Align(st.Center), st.MinHeight(38), st.Padding(5, 10), st.Gap(10),
-				st.When(func() bool { return !live() }, st.Hover(st.Background(kit.Fade(kit.Soft, 0.65)))),
-				kit.Colors(kit.Quick),
-			).Children(func() {
-				// 阶段胶囊群
-				ui.Row().Style(st.Align(st.Center), st.NoShrink(true)).Children(func() {
-					ui.Dynamic(func() {
-						d := row.data.Get()
-						if len(d.Phases) == 0 {
-							ui.Box().Style(st.Size(22), st.Radius(11), st.Align(st.Center), st.Justify(st.Center), st.Background(kit.Soft), st.TextColor(kit.Secondary)).Children(func() {
-								kit.Icon(activityIcon(d.Items), 12)
-							})
-							return
-						}
-						hidden := max(0, len(d.Phases)-8)
-						if hidden > 0 {
-							ui.ButtonBase().Label(fmt.Sprintf("%d 个更早阶段", hidden)).Tooltip(fmt.Sprintf("%d 个更早阶段（含思考与工具），点击查看时间线", hidden)).
-								Disabled(d.Live).FocusRing(false).OnClick(func() { choose(activitySelection{mode: "timeline"}) }).Style(
-								st.Height(22), st.Padding(0, 7), st.MarginRight(5), st.Radius(11), st.NoShrink(true),
-								st.Align(st.Center), st.Justify(st.Center),
-								st.BorderWidth(1), st.BorderColor(kit.Border), st.Background(kit.Soft),
-								st.TextColor(kit.Secondary), kit.Font(10.5), st.FontWeight(st.Semibold), kit.Tabular, st.LineHeight(1),
-								st.Hover(st.BorderColor(kit.BorderStrong), st.Background(kit.Hover), st.TextColor(kit.Text)),
-								st.Pressed(st.Scale(0.95)), kit.FocusRing, kit.Interactive(kit.Quick),
-							).Children(func() {
-								ui.Text(fmt.Sprintf("+%d", hidden)).Style(st.NoWrap(true))
-							})
-						}
-						for i, p := range d.Phases[hidden:] {
-							p := p
-							icon := phaseIcon(p.Kind)
-							selected := func() bool { return mode.Get().phase == p.ID && mode.Get().mode == "phase" }
-							isLive := p.Live && d.Live
-							ui.ButtonBase().Label(p.Verb).Tooltip(strings.TrimSpace(p.Verb+" "+p.Rest)).Disabled(d.Live).Expanded(selected).FocusRing(false).Style(
-								st.Size(22), st.Radius(11), st.NoShrink(true), st.MarginLeft(-6*float32(min(i, 1))),
-								st.Align(st.Center), st.Justify(st.Center),
-								st.BorderWidth(1), st.BorderColor(kit.Border),
-								st.TextColor(kit.Secondary), st.Background(kit.Surface),
-								st.Shadow(st.BoxShadow{Spread: 1.5, Color: kit.Raised}),
-								st.When(isLive, st.BorderColor(kit.Accent), st.Background(kit.AccentSoft), st.TextColor(kit.Accent)),
-								st.When(selected, st.BorderColor(kit.Accent), st.Background(kit.AccentSoft), st.TextColor(kit.Accent)),
-								st.Hover(st.BorderColor(kit.BorderStrong), st.Background(kit.Hover), st.TextColor(kit.Text)),
-								st.Pressed(st.Scale(0.92)), kit.FocusRing, kit.Interactive(kit.Quick),
-							).OnClick(func() {
-								if mode.Peek().mode == "phase" && mode.Peek().phase == p.ID {
-									choose(activitySelection{mode: "closed"})
-								} else {
-									choose(activitySelection{"phase", p.ID})
-								}
-							}).Children(func() {
-								if isLive {
-									kit.Ring(12, 1.5, kit.Accent, kit.Fade(kit.Accent, 0.25), 750*time.Millisecond)
-								} else {
-									kit.Icon(icon, 11)
-								}
-							})
-						}
-					})
-				})
-				// 标题与状态文字
-				ui.ButtonBase().Label(title).Expanded(open).Disabled(live).FocusRing(false).Style(
-					st.Grow(1), st.Basis(0), st.MinWidth(0), st.MinHeight(28), st.Justify(st.Start), st.Align(st.Center), st.Radius(6), kit.FocusRing,
-				).OnClick(toggle).Children(func() {
-					ui.Show(live, func() {
-						kit.Shimmer(title, kit.Font(13), st.FontWeight(st.Medium), st.SingleLine(true), st.MinWidth(0))
-					}, func() {
-						ui.RichText(func() {
-							ui.Text(func() string { return strings.TrimSuffix(title(), duration()) }).Style(kit.Font(13), st.FontWeight(st.Medium), st.TextColor(kit.Text))
-							ui.Text(duration).Style(kit.Font(12), kit.Tabular, st.TextColor(kit.Tertiary))
-						}).Style(st.SingleLine(true), st.MinWidth(0))
-					})
-				})
-				// 右侧视图切换与平滑旋转箭头
-				ui.Show(func() bool { return !live() }, func() {
-					ui.Row().Style(st.Align(st.Center), st.Gap(2), st.NoShrink(true)).Children(func() {
-						ui.Show(func() bool { phases := row.data.Get().Phases; return len(phases) > 1 && !onlyThinking(phases) }, func() {
-							timelineActive := func() bool { return mode.Get().mode == "timeline" }
-							kit.FilledIconButton("list-tree", 26, 14, "时间线视图", func() {
-								phases := row.data.Peek().Phases
-								if mode.Peek().mode == "timeline" && len(phases) > 0 {
-									choose(activitySelection{"phase", phases[len(phases)-1].ID})
-								} else {
-									choose(activitySelection{mode: "timeline"})
-								}
-							}).Expanded(timelineActive).Style(
-								st.Radius(7), st.TextColor(kit.Tertiary),
-								st.When(timelineActive, st.Background(kit.AccentSoft), st.TextColor(kit.Accent)),
-							)
-						})
-						ui.ButtonBase().Label(func() string {
-							if open() {
-								return "收起活动"
-							}
-							return "展开活动"
-						}).Expanded(open).FocusRing(false).Style(
-							st.Size(26), st.Radius(7), st.Align(st.Center), st.Justify(st.Center),
-							st.Hover(st.Background(kit.Hover)), st.Pressed(st.Scale(0.92)), kit.FocusRing, kit.Interactive(kit.Quick),
-						).OnClick(toggle).Children(func() { activityChevron(open) })
-					})
-				})
-			})
-			// 展开的执行时间线 / 单阶段详情（按需挂载 + 平滑过渡）
-			kit.Reveal(open, func() {
-				ids := func() []string {
-					var list []string
-					selection := mode.Get()
-					for _, item := range row.data.Get().Items {
-						if selection.mode == "timeline" || item.PhaseID == selection.phase {
-							list = append(list, item.ID)
-						}
-					}
-					return list
-				}
-				renderItems := func() {
-					ui.For(ids, func(id string) string { return id }, func(id string) {
-						ui.Show(func() bool {
-							return mode.Get().mode == "phase" && mode.Get().phase == id && activityByID(row, id).Type == "reasoning"
-						}, func() {
-							v.itemDetail(ui.NewMemo(func() ActivityItem { return activityByID(row, id) }))
-						}, func() { v.activityItem(row, id) })
-					})
-				}
-				// 长列表（如 +35 / +182 工具调用）提供独立限高滚动视口，避免一次展开占满多屏。
-				many := func() bool { return !live() && len(ids()) > 12 }
-				ui.Show(many, func() {
-					ui.ScrollView().Role(ui.RoleGroup).Label("执行时间线").Style(
-						st.Width(st.Fill), st.MaxHeight(460), st.Padding(8, 10, 10, 10), st.Gap(4),
-						st.BorderWidth(1, 0, 0, 0), st.BorderColor(kit.BorderSubtle), st.MinWidth(0),
-					).Children(renderItems)
-				}, func() {
-					ui.Column().Role(ui.RoleGroup).Label("执行时间线").Style(
-						st.Width(st.Fill), st.Padding(8, 10, 10, 10), st.Gap(4),
-						st.BorderWidth(1, 0, 0, 0), st.BorderColor(kit.BorderSubtle), st.MinWidth(0),
-					).Children(renderItems)
-				})
-			})
+		var titles map[string]string
+		v.s.call("activity.summary", params{"projectId": project, "sessionId": session, "anchor": anchor}, &titles, func(err error) {
+			if err == nil && row.data.Peek().Header.SummaryAnchor == anchor {
+				row.activityTitle.Set(titles[anchor])
+			}
 		})
+	})
+	live := func() bool { return row.data.Get().Header.Live }
+	ui.Column().Role(ui.RoleGroup).Label("思考与工具调用").Style(st.Width(st.Fill), st.MinWidth(0), st.Margin(2, 0)).Children(func() {
+		// 先赋值再挂 Children，确保子闭包读取 FocusVisible 时已指向按钮本身，
+		// 避免使用 GroupFocusWithin 导致鼠标点击收起后箭头和标题一直停留在高亮态。
+		headerBtn := ui.ButtonBase()
+		focusVisible := func() bool { return headerBtn.FocusVisible() }
+		titleActive := func() bool { return open() || hovered.Get() || focusVisible() }
+		showDetail := func() bool {
+			d := row.data.Get()
+			if d.Header.Detail == "" || row.activityTitle.Get() != "" {
+				return false
+			}
+			return d.Header.Live || d.Header.Waiting || isThinkingOnly(d) || hovered.Get() || focusVisible()
+		}
+		showChevron := func() bool {
+			return !row.data.Get().Header.Waiting && (open() || hovered.Get() || focusVisible())
+		}
+		headerBtn.Group().Label(func() string {
+			if open() {
+				return "收起活动"
+			}
+			return "展开活动"
+		}).Expanded(open).Disabled(func() bool { return row.data.Get().Header.Waiting }).FocusRing(false).OnHover(hovered.Set).OnClick(toggle).Style(
+			st.Direction(st.Horizontal), st.Align(st.Center), st.Justify(st.Start), st.Width(st.Fill), st.MinWidth(0), st.MinHeight(30), st.MarginLeft(-8), st.Padding(4, 8), st.Gap(7), st.Radius(7),
+			st.Hover(st.Background(kit.Fade(kit.Soft, 0.5))), st.FocusVisible(st.Background(kit.Fade(kit.Soft, 0.5))), kit.FocusRing, kit.Colors(kit.Quick),
+		).Children(func() {
+			ui.Show(live, func() { kit.Ring(14, 1.5, kit.Accent, kit.Fade(kit.Accent, 0.15), 800*time.Millisecond) }, func() {
+				kit.IconOf(func() string {
+					if isThinkingOnly(row.data.Get()) {
+						return "brain"
+					}
+					return "wrench"
+				}, 14).Style(st.TextColor(kit.Tertiary), st.NoShrink(true))
+			})
+			ui.Text(func() string { return firstOf(row.activityTitle.Get(), row.data.Get().Title) }).Style(
+				kit.Font(13), st.FontWeight(st.Semibold), st.MinWidth(0), st.SingleLine(true),
+				st.TextColor(kit.Tertiary), st.When(titleActive, st.TextColor(kit.Text)), kit.Colors(kit.Quick),
+			)
+			now := ui.NewSignal(int64(0))
+			ui.Show(func() bool { return row.data.Get().Header.StartedAt > 0 }, func() {
+				c := ui.Current()
+				var tick func()
+				var cancel func()
+				tick = func() { now.Set(time.Now().UnixMilli()); cancel = c.After(500*time.Millisecond, tick) }
+				tick()
+				ui.OnCleanup(func() { cancel() })
+			})
+			ui.Show(showDetail, func() {
+				ui.Text(func() string {
+					header := row.data.Get().Header
+					if header.StartedAt > 0 {
+						seconds := float64(max(0, now.Get()-header.StartedAt)) / 1000
+						return header.Detail + " · " + strings.TrimSuffix(fmt.Sprintf("%.1f", seconds), ".0") + " 秒"
+					}
+					return header.Detail
+				}).Style(kit.Font(13), kit.Tabular, st.TextColor(kit.Tertiary), st.MinWidth(0), st.MarginLeft(-3), st.SingleLine(true))
+			})
+			kit.Chevron180(open, 12).Style(st.TextColor(kit.Tertiary), st.Opacity(0), st.When(showChevron, st.Opacity(1)))
+		})
+		kit.Reveal(open, func() {
+			ui.Column().Role(ui.RoleGroup).Label("执行时间线").Style(
+				st.Width(st.Fill), st.MinWidth(0), st.PaddingLeft(15), st.Gap(6),
+				st.BorderWidth(0, 0, 0, 1), st.BorderColor(kit.Border), st.When(live, st.BorderColor(kit.Fade(kit.Accent, 0.42))),
+			).Children(func() {
+				idsForView := func() []string {
+					items := row.data.Get().Items
+					ids := make([]string, len(items))
+					for i, item := range items {
+						ids[i] = item.ID
+					}
+					return ids
+				}
+				ui.Show(func() bool { return len(idsForView()) > 30 }, func() {
+					ui.List(idsForView, func(id string) string { return id }, func(id string, _ ui.ListRow) { v.activityItem(row, id) }).
+						EstimatedRowHeight(38).Style(st.Width(st.Fill), st.Height(440)).Label("工具与思考步骤")
+				}, func() {
+					ui.For(idsForView, func(id string) string { return id }, func(id string) { v.activityItem(row, id) })
+				})
+			})
+		}).Style(st.When(open, st.Padding(4, 0, 2, 11)))
 		ui.For(func() []string { return row.data.Get().Widgets }, func(id string) string { return id }, func(id string) { v.activityWidget(row, id) })
 		ui.For(func() []ActivityImages { return row.data.Get().Images }, func(group ActivityImages) ActivityImages { return group }, v.activityImages)
 	})

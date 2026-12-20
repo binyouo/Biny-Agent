@@ -1,9 +1,11 @@
 package kit
 
 import (
+	"bytes"
 	"testing"
 	"time"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -62,5 +64,36 @@ func TestRevealLazyMount(t *testing.T) {
 	tester.Advance(300 * time.Millisecond)
 	if _, ok := tester.Find("已展开内容"); ok {
 		t.Fatal("expected revealed content to hide after closing")
+	}
+}
+
+func TestThinkingOrbAnimatesWithFrameClock(t *testing.T) {
+	tester := ui.NewTester(func() {
+		ui.Box().Style(st.Size(60, 60)).Children(func() { ThinkingOrb(func() string { return OrbConnecting }, 20, nil) })
+	}, 60, 60)
+	defer tester.Close()
+	tester.Frame()
+	start := tester.Image()
+	moved := false
+	for range 20 {
+		tester.Frame()
+		if !bytes.Equal(start.Pix, tester.Image().Pix) {
+			moved = true
+			break
+		}
+	}
+	if !moved {
+		t.Fatal("思考球应随帧时钟推进")
+	}
+
+	paused := ui.NewTester(func() {
+		ui.Box().Style(st.Size(60, 60)).Children(func() { ThinkingOrb(func() string { return OrbConnecting }, 20, func() bool { return true }) })
+	}, 60, 60)
+	defer paused.Close()
+	paused.Frame()
+	still := bytes.Clone(paused.Image().Pix)
+	paused.Advance(300 * time.Millisecond)
+	if !bytes.Equal(still, paused.Image().Pix) {
+		t.Fatal("暂停时思考球不应继续重绘")
 	}
 }

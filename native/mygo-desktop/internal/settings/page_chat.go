@@ -37,12 +37,18 @@ func (c *Center) chatPage() {
 	})
 	section("回复显示", func() {
 		rows(func() {
+			segmented("执行时展开工具详情", []option{{"auto", "自动"}, {"always", "全部展开"}, {"never", "全部收起"}}, func() string {
+				if mode := str(d.get("chatParams", "response", "toolDetailExpansion")); mode != "" {
+					return mode
+				}
+				return "auto"
+			}, func(mode string) { d.set(mode, "chatParams", "response", "toolDetailExpansion") }, d.locked)
 			response := func(key string) bool {
 				value := d.get("chatParams", "response", key)
 				return value == true || value == nil && key != "openLinksInBrowser"
 			}
 			for _, item := range []struct{ key, label, detail string }{
-				{"streaming", "启用流式响应", ""}, {"showTokenUsage", "显示令牌使用情况", "在回复菜单中查看。"}, {"markdown", "启用 Markdown 渲染", ""},
+				{"showEditDiffPreview", "显示编辑差异预览", ""}, {"streaming", "启用流式响应", ""}, {"showTokenUsage", "显示令牌使用情况", "在回复菜单中查看。"}, {"markdown", "启用 Markdown 渲染", ""},
 				{"singleDollarMath", "渲染单美元符号数学公式", "识别 $…$ 公式，可能将金额误判为公式。"}, {"collapseThinking", "默认折叠思考过程", ""}, {"openLinksInBrowser", "在内置浏览器打开链接", "右键点击链接可选择系统浏览器。"},
 			} {
 				switchRow(item.label, item.detail, func() bool { return response(item.key) }, func(on bool) { d.set(on, "chatParams", "response", item.key) }, func() bool {
@@ -164,22 +170,41 @@ func optionalNumber(f optionalField) ui.Element {
 			f.set(next)
 		}
 	}
+	live := func() {
+		typed, saved := strings.TrimSpace(text.Peek()), ui.Untrack(shown)
+		if typed == "" {
+			if saved != "" {
+				f.set(nil)
+			}
+			return
+		}
+		value, err := strconv.ParseFloat(typed, 64)
+		if err != nil || math.IsNaN(value) || math.IsInf(value, 0) {
+			return
+		}
+		if whole(value) && value >= float64(f.low) && value <= float64(f.high) && formatNumber(value) != saved {
+			f.set(value)
+		}
+	}
 	return ui.Column().Style(st.Width(st.Fill), st.Gap(8)).Children(func() {
 		ui.Text(f.label).Style(fieldTitle)
-		box := unitInput(f.label, "自动", f.unit, text, f.disabled, commit)
+		box := unitInput(f.label, "自动", f.unit, text, f.disabled, live, commit)
 		if f.width > 0 {
 			box.Style(st.Width(px(f.width)))
 		}
 	})
 }
 
-// unitInput 是右侧带单位的输入框，commit 在回车或失去焦点时调用。
-func unitInput(label, placeholder, unit string, text *ui.Signal[string], disabled func() bool, commit func()) ui.Element {
+// unitInput 是右侧带单位的输入框，change 在输入合法值时即时同步，commit 在回车或失去焦点时规整。
+func unitInput(label, placeholder, unit string, text *ui.Signal[string], disabled func() bool, change, commit func()) ui.Element {
 	if disabled == nil {
 		disabled = never
 	}
 	return ui.Row().Style(fieldBase, st.Padding(0), st.Width(st.Fill), st.MinHeight(px(34)), st.Align(st.Center), st.FocusWithin(fieldRing), st.When(disabled, st.Opacity(0.5))).Children(func() {
 		field := ui.TextInputBase(text).Placeholder(placeholder).OnSubmit(commit)
+		if change != nil {
+			field.OnChange(change)
+		}
 		field.OnFocus(func(in bool) {
 			if !in {
 				commit()

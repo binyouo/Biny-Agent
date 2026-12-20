@@ -16,8 +16,12 @@ type Notice struct {
 	seq   int
 }
 
-// Notices 保存当前提示，同一时间只显示一条，错误优先于普通提示。
-type Notices struct{ current *ui.Signal[Notice] }
+// Notices 保存当前提示及待展示队列；错误优先展示，后续提示依次排队不丢弃。
+type Notices struct {
+	current *ui.Signal[Notice]
+	queue   []Notice
+	seq     int
+}
 
 func NewNotices() *Notices { return &Notices{current: ui.NewSignal(Notice{})} }
 
@@ -26,15 +30,29 @@ func (n *Notices) Error(text string) { n.show(text, true) }
 func (n *Notices) Current() Notice   { return n.current.Get() }
 
 func (n *Notices) show(text string, failed bool) {
-	previous := n.current.Peek()
-	if !failed && previous.Error {
+	body := compactNotice(text)
+	if body == "" {
 		return
 	}
-	n.current.Set(Notice{Text: compactNotice(text), Error: failed, seq: previous.seq + 1})
+	previous := n.current.Peek()
+	if previous.Text != "" && !failed && previous.Error {
+		n.queue = append(n.queue, Notice{Text: body, Error: failed})
+		return
+	}
+	n.seq++
+	n.current.Set(Notice{Text: body, Error: failed, seq: n.seq})
 }
 
 func (n *Notices) dismiss(seq int) {
 	if current := n.current.Peek(); current.seq == seq {
+		if len(n.queue) > 0 {
+			next := n.queue[0]
+			n.queue = n.queue[1:]
+			n.seq++
+			next.seq = n.seq
+			n.current.Set(next)
+			return
+		}
 		n.current.Set(Notice{seq: seq})
 	}
 }
@@ -55,18 +73,40 @@ var (
 	noticeError      = pair("#aa071e", "#e3193b")
 )
 
-// View 把提示放在右下角，避开输入区。
+// View 把提示放在右下角，避开输入区。悬停时暂停自动消失，错误提示支持复制。
 func (n *Notices) View() {
 	c := ui.Current()
-	ui.Watch(n.current.Get, func(notice, _ Notice) {
-		if notice.Text == "" {
+	hovered := ui.NewSignal(false)
+	var cancel func()
+	schedule := func(notice Notice) {
+		if cancel != nil {
+			cancel()
+			cancel = nil
+		}
+		if notice.Text == "" || hovered.Peek() {
 			return
 		}
 		hide := 2 * time.Second
 		if notice.Error {
 			hide = 6 * time.Second
 		}
-		c.After(hide, func() { n.dismiss(notice.seq) })
+		cancel = c.After(hide, func() { n.dismiss(notice.seq) })
+	}
+	ui.Watch(n.current.Get, func(notice, _ Notice) { schedule(notice) })
+	ui.Watch(hovered.Get, func(in, _ bool) {
+		if in {
+			if cancel != nil {
+				cancel()
+				cancel = nil
+			}
+			return
+		}
+		schedule(n.current.Peek())
+	})
+	ui.OnCleanup(func() {
+		if cancel != nil {
+			cancel()
+		}
 	})
 	ui.Show(func() bool { return n.current.Get().Text != "" }, func() {
 		ui.Overlay(func() {
@@ -78,17 +118,22 @@ func (n *Notices) View() {
 				if notice.Error {
 					background, role = noticeError, ui.RoleAlert
 				}
-				ui.Row().Role(role).Label(notice.Text).Style(
-					st.Position(st.Absolute), st.Right(20), st.Bottom(88), st.Width(400), st.MaxWidth(st.Percent(94)), st.Align(st.Start), st.Gap(12), st.Padding(16), st.Radius(10),
-					st.Background(background), st.TextColor(noticeText), st.Shadow(st.BoxShadow{Y: 8, Blur: 24, Color: ShadowHeavy}), Font(SizeSmall), st.LineHeight(1.45),
-					ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 125 * time.Millisecond, Ease: ui.CubicBezier(0.24, 1, 0.4, 1)}, Opacity: true, Pose: true}),
-					st.Enter(st.Opacity(0), st.Y(8)), st.Exit(st.Opacity(0), st.Y(-8)),
-				).Children(func() {
-					if notice.Error {
-						Icon("warning", 14).Style(st.MarginTop(1))
-					}
-					ui.Text(notice.Text).Style(Grow, st.MaxLines(2)).TooltipTruncated()
-					IconButton("close", 20, 13, "关闭提示", func() { n.dismiss(notice.seq) }).Style(st.TextColor(noticeText), st.Hover(st.TextColor(noticeText)), st.Margin(-2, -4, -2, 0))
+				ui.Row().Style(st.Position(st.Absolute), st.Top(12), st.Left(0), st.Right(0), st.Justify(st.Center)).PassThrough(true).Children(func() {
+					ui.Row().Role(role).Label(notice.Text).OnHover(hovered.Set).Style(
+						st.MaxWidth(400), st.Align(st.Start), st.Gap(10), st.Padding(10, 14), st.Radius(10),
+						st.Background(background), st.TextColor(noticeText), st.Shadow(st.BoxShadow{Y: 8, Blur: 24, Color: ShadowHeavy}), Font(SizeSmall), st.LineHeight(1.45),
+						ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 125 * time.Millisecond, Ease: ui.CubicBezier(0.24, 1, 0.4, 1)}, Opacity: true, Pose: true}),
+						st.Enter(st.Opacity(0), st.Y(-8)), st.Exit(st.Opacity(0), st.Y(-8)),
+					).Children(func() {
+						if notice.Error {
+							Icon("warning", 14).Style(st.MarginTop(1))
+						}
+						ui.Text(notice.Text).Selectable().Style(Grow, st.MaxLines(4)).TooltipTruncated()
+						if notice.Error {
+							IconButton("copy", 20, 13, "复制错误信息", func() { c.WriteClipboard(notice.Text) }).Style(st.TextColor(noticeText), st.Hover(st.TextColor(noticeText)), st.Margin(-2, 0))
+						}
+						IconButton("close", 20, 13, "关闭提示", func() { n.dismiss(notice.seq) }).Style(st.TextColor(noticeText), st.Hover(st.TextColor(noticeText)), st.Margin(-2, -4, -2, 0))
+					})
 				})
 			})
 		})

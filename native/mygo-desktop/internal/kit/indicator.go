@@ -13,14 +13,25 @@ var spinnerFrames = []string{"⣾", "⣽", "⣻", "⢿", "⡿", "⣟", "⣯", "�
 func WorkingIndicator(waiting bool) ui.Element {
 	c := ui.Current()
 	frame := ui.NewSignal(0)
+	stopped := false
+	var cancel func()
 	var step func()
 	step = func() {
+		if stopped {
+			return
+		}
 		frame.Set((frame.Peek() + 1) % len(spinnerFrames))
-		c.After(80*time.Millisecond, step)
+		cancel = c.After(80*time.Millisecond, step)
 	}
 	if !ui.Untrack(func() bool { return c.Preferences().ReduceMotion }) {
-		c.After(80*time.Millisecond, step)
+		cancel = c.After(80*time.Millisecond, step)
 	}
+	ui.OnCleanup(func() {
+		stopped = true
+		if cancel != nil {
+			cancel()
+		}
+	})
 	label, color := "运行中", Tertiary
 	if waiting {
 		label, color = "等待确认", Amber

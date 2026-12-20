@@ -151,16 +151,20 @@ func (q *queueView) row(message QueuedMessage) {
 		} else {
 			q.drag.Set("")
 		}
-	}).OnDrop(func(queuedRef, ui.Point) {}).OnDragMove(func(from queuedRef, at ui.Point) {
+	}).OnDrop(func(from queuedRef, at ui.Point) {
 		if from.id == id {
 			return
 		}
 		box := row.Bounds()
 		after := at.Y > box.Y+box.H/2
-		if key := fmt.Sprint(from.id, id, after); key != q.moved {
-			q.moved = key
-			q.mutateQueue("move", params{"messageId": from.id, "targetMessageId": id, "placeAfter": after}, nil)
+		q.mutateQueue("move", params{"messageId": from.id, "targetMessageId": id, "placeAfter": after}, nil)
+	}).OnDragMove(func(from queuedRef, at ui.Point) {
+		if from.id == id {
+			return
 		}
+		box := row.Bounds()
+		after := at.Y > box.Y+box.H/2
+		q.moved = fmt.Sprint(from.id, id, after)
 	})
 	row.DrawOver(func(p *ui.Painter, r ui.Rect) {
 		if q.drag.Peek() == id {
@@ -219,7 +223,7 @@ func (q *queueView) editor() {
 		return true
 	})
 	area.Label("编辑待发送消息").FocusRing(false).AutoFocus().OnFocus(func(in bool) {
-		if !in {
+		if !in && !area.Composing() {
 			q.commit(false)
 		}
 	}).Style(queueField)

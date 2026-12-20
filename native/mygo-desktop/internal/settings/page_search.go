@@ -85,25 +85,32 @@ func (c *Center) webSearchPage() {
 						work.run("import", func(_ json.RawMessage) { notice.Set("已从剪贴板导入小红书 Cookie") }, "importCookies")
 					}).Disabled(disabled)
 					button("清除 Cookie", secondary, func() {
-						work.run("clear", func(_ json.RawMessage) { notice.Set("已清除小红书 Cookie") }, "clearCookies")
+						c.ask(question{
+							title:  "清除小红书 Cookie？",
+							text:   "清除后需要重新登录小红书才能使用账户搜索结果。",
+							action: "清除",
+							yes: func() {
+								work.run("clear", func(_ json.RawMessage) { notice.Set("已清除小红书 Cookie") }, "clearCookies")
+							},
+						})
 					}).Disabled(disabled)
 				})
 			})
 		})
 	})
-	url := ui.NewSignal("https://")
+	url := ui.NewSignal("")
 	openURL := func() {
 		target := strings.TrimSpace(url.Peek())
-		if target == "" || disabled() {
+		if !validURL(target) || disabled() {
 			return
 		}
 		openBrowser(target, "webfetch", "")
 	}
 	sectionAbout("网站登录", "登录后，网页抓取可使用该网站的登录状态。", func() {
 		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
-			field := input("网站地址", "https://", url)
+			field := input("网站地址", "https://example.com", url)
 			field.OnSubmit(openURL).Style(kit.Grow)
-			button("打开浏览器", secondary, openURL).Disabled(func() bool { return disabled() || strings.TrimSpace(url.Get()) == "" })
+			button("打开浏览器", secondary, openURL).Disabled(func() bool { return disabled() || !validURL(url.Get()) })
 		})
 	})
 	alert(func() string { return work.err.Get() })

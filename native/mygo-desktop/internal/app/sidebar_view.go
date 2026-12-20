@@ -242,7 +242,7 @@ func (d *sidebar) projectRow(project *ui.Memo[desk.Project], section string, ope
 		d.dragging.Set("")
 		d.drop.Set(dropMark{})
 	}).Children(func() {
-		ui.ButtonBase().Label(func() string { return project.Get().Name }).Tooltip(func() string { return project.Get().Path }).Expanded(open).FocusRing(false).
+		ui.ButtonBase().Label(func() string { return project.Get().Name }).Expanded(open).FocusRing(false).
 			OnClick(func() { d.openProjects.Toggle(id) }).Style(
 			kit.Grow, st.Height(32), st.Justify(st.Start), st.Align(st.Center), st.Gap(6), st.Padding(0, 8), st.Radius(8), st.Overflow(st.Clip), kit.Font(kit.SizeSidebar), st.TextColor(kit.Secondary), st.FontWeight(st.Medium),
 			st.GroupHover(st.PaddingRight(58)), st.GroupFocusWithin(st.PaddingRight(58)), st.When(menu, st.PaddingRight(58)), lit, kit.FocusRing,
@@ -418,7 +418,7 @@ func (d *sidebar) sessionRow(ref desk.SessionRef, session *ui.Memo[desk.Session]
 			}
 			s.OpenSession(ref)
 		}).Style(kit.Grow, st.MinHeight(31), st.Padding(4, 8), st.Gap(8), st.Align(st.Center), st.Justify(st.Start), st.Radius(8), st.Overflow(st.Clip), st.TextColor(kit.Secondary), kit.FocusRing,
-			st.When(func() bool { return !d.selecting.Get() && !current() }, st.GroupHover(st.Background(kit.Fade(kit.Hover, 0.45)))),
+			st.When(func() bool { return !d.selecting.Get() && !current() }, st.GroupHover(st.Background(kit.Fade(kit.Text, 0.05)))),
 			st.When(selected, st.Background(kit.Selected)), hoverFade,
 			st.When(func() bool { return session.Get().Archived }, st.Opacity(0.72))).Children(func() {
 			ui.DynamicOn(func() string {
@@ -437,9 +437,7 @@ func (d *sidebar) sessionRow(ref desk.SessionRef, session *ui.Memo[desk.Session]
 					ui.Box().Label("未读").Style(st.Size(6), st.Radius(3), st.NoShrink(true), st.Background(kit.Accent))
 				}
 			})
-			// 提示从标题末端定位，给右侧的删除按钮留出空间。
-			kit.Ellipsis(title).TooltipPlacement(ui.Placement{Side: ui.SideRight, Align: st.Center, Offset: 44}).Style(
-				kit.Grow, kit.Font(kit.SizeSidebar), st.GroupHover(st.TextColor(kit.Text)), st.GroupFocusWithin(st.TextColor(kit.Text)),
+			ui.Text(title).Style(st.SingleLine(true), st.MinWidth(0), kit.Grow, kit.Font(kit.SizeSidebar),
 				st.When(selected, st.TextColor(kit.Text), st.FontWeight(st.Medium)), hoverFade)
 			ui.DynamicOn(func() string {
 				if running() {
@@ -457,7 +455,36 @@ func (d *sidebar) sessionRow(ref desk.SessionRef, session *ui.Memo[desk.Session]
 			})
 		})
 		kit.ContextMenu(item, ui.NewSignal(false), kit.MenuOption{Label: "会话操作菜单", Width: 208, Session: true}, func(m *kit.Menu) { d.sessionMenu(m, session.Peek()) })
-		ui.Show(deletable, func() { d.deleteButton(title, func() { d.deleteSessions([]desk.Session{session.Peek()}, false) }) })
+		ui.Show(deletable, func() { d.sessionActions(session, title) })
+	})
+}
+
+// actionButton 是会话行右侧的图标按钮，悬停或键盘聚焦时随行出现，悬停只提亮底色和图标。
+var actionButton = st.Of(
+	st.Direction(st.Horizontal), st.Align(st.Center), st.Justify(st.Center), st.Gap(3), st.MinWidth(21), st.Height(21), st.Padding(0, 6), st.Radius(8), kit.Font(11), st.FontWeight(st.Medium), st.LineHeight(1),
+	st.TextColor(kit.DeleteMuted), st.Opacity(0), st.GroupHover(st.Opacity(1)), st.GroupFocusWithin(st.Opacity(1)),
+	kit.FocusRing, kit.Colors(200*time.Millisecond),
+)
+
+// sessionActions 把归档和删除按钮放在行右侧，悬停时替换掉时间。
+func (d *sidebar) sessionActions(session *ui.Memo[desk.Session], title func() string) {
+	s := d.s
+	ui.Row().PassThrough(true).Style(st.Position(st.Absolute), st.Top(0), st.Bottom(0), st.Right(6), st.Align(st.Center), st.Gap(2)).Children(func() {
+		archived := func() bool { return session.Get().Archived }
+		ui.ButtonBase().FocusRing(false).Label(func() string {
+			if archived() {
+				return "取消归档 " + title()
+			}
+			return "归档 " + title()
+		}).Tooltip(func() string {
+			if archived() {
+				return "取消归档"
+			}
+			return "归档会话"
+		}).OnClick(func() { s.ArchiveSession(session.Peek(), !archived()) }).Style(
+			actionButton, st.Hover(st.Background(kit.Fade(kit.Text, 0.1)), st.TextColor(kit.Text)),
+		).Children(func() { kit.Icon("archive", 14) })
+		d.deleteButton(title, func() { d.deleteSessions([]desk.Session{session.Peek()}, false) })
 	})
 }
 
@@ -467,41 +494,37 @@ func (d *sidebar) deleteButton(title func() string, run func()) {
 	var expire func()
 	clicks := 1
 	cancel := func() { stop(&expire); confirming.Set(false) }
-	ui.Row().PassThrough(true).Style(st.Position(st.Absolute), st.Top(0), st.Bottom(0), st.Right(6), st.Align(st.Center)).Children(func() {
-		ui.ButtonBase().FocusRing(false).Label(func() string {
-			if confirming.Get() {
-				return "确认删除 " + title()
-			}
-			return "删除 " + title()
-		}).Tooltip(func() string {
-			if confirming.Get() {
-				return "再次点击确认删除，此操作无法撤销"
-			}
-			return "删除会话"
-		}).OnPointer(func(e ui.PointerEvent) { clicks = e.Clicks }).OnFocusLeave(cancel).OnKey(func(e ui.KeyEvent) bool {
-			if e.Key == ui.KeyEscape && confirming.Peek() {
-				cancel()
-				return true
-			}
-			return false
-		}).OnClick(func() {
-			if !confirming.Peek() {
-				confirming.Set(true)
-				stop(&expire)
-				expire = c.After(3500*time.Millisecond, cancel)
-			} else if clicks < 2 {
-				cancel()
-				run()
-			}
-		}).Style(
-			st.Direction(st.Horizontal), st.Align(st.Center), st.Justify(st.Center), st.Gap(3), st.MinWidth(21), st.Height(21), st.Padding(0, 6), st.Radius(8), kit.Font(11), st.FontWeight(st.Medium), st.LineHeight(1),
-			st.TextColor(kit.DeleteMuted), st.Opacity(0), st.GroupHover(st.Opacity(1)), st.GroupFocusWithin(st.Opacity(1)), st.Hover(st.TextColor(kit.DeleteHover)),
-			st.When(confirming, st.Opacity(1), st.Background(kit.DeleteConfirm), st.TextColor(st.Hex("#ffffff")), st.Hover(st.TextColor(st.Hex("#ffffff"))), st.Shadow(st.BoxShadow{Y: 1, Blur: 2, Color: kit.Shadow})),
-			kit.FocusRing, kit.Colors(200*time.Millisecond),
-		).Children(func() {
-			kit.Icon("trash", 14)
-			ui.Show(confirming, func() { ui.Text("删除").Style(st.NoWrap(true)) })
-		})
+	ui.ButtonBase().FocusRing(false).Label(func() string {
+		if confirming.Get() {
+			return "确认删除 " + title()
+		}
+		return "删除 " + title()
+	}).Tooltip(func() string {
+		if confirming.Get() {
+			return "再次点击确认删除，此操作无法撤销"
+		}
+		return "删除会话"
+	}).OnPointer(func(e ui.PointerEvent) { clicks = e.Clicks }).OnFocusLeave(cancel).OnKey(func(e ui.KeyEvent) bool {
+		if e.Key == ui.KeyEscape && confirming.Peek() {
+			cancel()
+			return true
+		}
+		return false
+	}).OnClick(func() {
+		if !confirming.Peek() {
+			confirming.Set(true)
+			stop(&expire)
+			expire = c.After(3500*time.Millisecond, cancel)
+		} else if clicks < 2 {
+			cancel()
+			run()
+		}
+	}).Style(
+		actionButton, st.Hover(st.Background(kit.Fade(kit.Text, 0.1)), st.TextColor(kit.DeleteHover)),
+		st.When(confirming, st.Opacity(1), st.Background(kit.DeleteConfirm), st.TextColor(st.Hex("#ffffff")), st.Hover(st.Background(kit.DeleteConfirm), st.TextColor(st.Hex("#ffffff"))), st.Shadow(st.BoxShadow{Y: 1, Blur: 2, Color: kit.Shadow})),
+	).Children(func() {
+		kit.Icon("circle-close", 14)
+		ui.Show(confirming, func() { ui.Text("删除").Style(st.NoWrap(true)) })
 	})
 }
 

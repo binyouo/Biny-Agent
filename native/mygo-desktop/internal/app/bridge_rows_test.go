@@ -2,9 +2,10 @@ package app
 
 import (
 	"encoding/json"
-	"github.com/egoist/mygo/ui"
 	"testing"
 	"time"
+
+	"github.com/egoist/mygo/ui"
 )
 
 func TestNestedBridgeRows(t *testing.T) {
@@ -64,5 +65,28 @@ func TestMainSettingsAndFiles(t *testing.T) {
 	r.click("收起工作区工具")
 	if r.input() != "保留草稿" {
 		t.Fatal("打开面板丢失输入框内容")
+	}
+}
+
+func TestBridgeActionsDecodesTurnContext(t *testing.T) {
+	var row RowData
+	raw := `{"kind":"actions","key":"m/actions","turn":"m","actions":{"messageId":"a1","model":"gpt-5","duration":"12s","tools":["Bash","Edit"],"skills":["review"],"finish":{"reason":"stop","tone":"ok"},"memory":"已跳过","usage":[{"label":"输入","value":"1,234"},{"label":"输出","value":"56"}]}}`
+	if err := json.Unmarshal([]byte(raw), &row); err != nil {
+		t.Fatal(err)
+	}
+	if row.Model != "gpt-5" || len(row.TurnTools) != 2 || len(row.TurnSkills) != 1 || row.TurnFinish == nil || row.TurnFinish.Reason != "stop" || row.TurnFinish.Tone != "ok" || row.TurnMemory != "已跳过" {
+		t.Fatalf("本轮上下文解码不完整：%+v", row)
+	}
+	if len(row.TurnUsage) != 2 || row.TurnUsage[0] != (TurnUsageItem{Label: "输入", Value: "1,234"}) || row.Tokens != "输入 1,234\n输出 56" {
+		t.Fatalf("用量解码不完整：%+v / %q", row.TurnUsage, row.Tokens)
+	}
+	if got := turnContextCount(row); got != "2 个工具 · 1 个技能" {
+		t.Fatalf("上下文计数不正确：%q", got)
+	}
+	if got := turnContextCount(RowData{TurnTools: []string{"Bash"}}); got != "1 个工具" {
+		t.Fatalf("仅工具计数不正确：%q", got)
+	}
+	if got := turnContextCount(RowData{}); got != "0 个工具" {
+		t.Fatalf("空上下文计数不正确：%q", got)
 	}
 }

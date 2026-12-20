@@ -447,13 +447,17 @@ func (c *Center) codingAgent() {
 				ui.Text("默认 Coding Agent").Style(kit.Font(13), st.FontWeight(st.Medium))
 				choose("默认 Coding Agent", func() []option {
 					options := append([]option{}, agentChoices...)
+					currentChoice := selected()
 					for _, connection := range external() {
 						alias, label := str(connection, "providerAlias"), str(connection, "displayName")
 						if label == "" {
 							label = desk.ProviderOf(alias, "acp", "").Label
 						}
+						value := "acp:" + alias
 						if at(connection, "enabled") != false {
-							options = append(options, option{"acp:" + alias, label})
+							options = append(options, option{value, label})
+						} else if currentChoice == value {
+							options = append(options, option{value, label + "（已停用）"})
 						}
 					}
 					return options

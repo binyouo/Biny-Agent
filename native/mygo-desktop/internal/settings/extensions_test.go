@@ -1,6 +1,14 @@
 package settings
 
-import "testing"
+import (
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
+	"github.com/egoist/mygo/ui"
+)
 
 func TestSkillOverride(t *testing.T) {
 	r := newRig(t, 1440, 900)
@@ -11,7 +19,7 @@ func TestSkillOverride(t *testing.T) {
 	if v := r.c.draft.get("skills", "projectOverrides", "builtin:demo"); v != false {
 		t.Fatalf("override %v", v)
 	}
-	r.click("详情")
+	r.click("查看内容")
 	r.click("恢复继承")
 	if v := r.c.draft.get("skills", "projectOverrides", "builtin:demo"); v != nil {
 		t.Fatalf("override %v", v)
@@ -147,4 +155,120 @@ func TestSkillImportDialog(t *testing.T) {
 	if ids, ok := r.last("skillImportExisting")[0].([]any); !ok || len(ids) != 1 || ids[0] != "u1" {
 		t.Fatalf("import ids: %#v", r.last("skillImportExisting"))
 	}
+}
+
+func TestSkillLongDescriptionLayout(t *testing.T) {
+	r := newRig(t, 800, 600)
+	var skills []doc
+	for i := range 12 {
+		name := fmt.Sprintf("skill-%d", i)
+		skills = append(skills, doc{"id": name, "name": name, "ref": "builtin:" + name, "description": strings.Repeat("这是一段较长的说明文字。", 42) + "…"})
+	}
+	r.backend.set("skillCatalog", doc{"skills": skills})
+	r.open("技能")
+	r.want("skill-0")
+	r.shot("skills-long")
+	title, toggle := r.bounds("skill-0"), r.bounds("启用 skill-0")
+	if !near(title.Y, toggle.Y) || r.bounds("skill-1").Y-title.Y > 150 {
+		t.Fatalf("技能摘要过高或开关未对齐：%+v %+v (dy=%v)", title, toggle, r.bounds("skill-1").Y-title.Y)
+	}
+	r.click("查看内容")
+	if r.bounds("skill-1").Y-title.Y < 160 || !near(r.bounds("启用 skill-0").Y, title.Y) {
+		t.Fatal("展开后应显示详情区，开关仍与标题对齐")
+	}
+	r.click("收起内容")
+	r.Scroll(ui.Point{X: 500, Y: 410}, 0, 390)
+	r.Advance(300 * time.Millisecond)
+	r.enter("搜索技能", "skill-")
+	r.Advance(300 * time.Millisecond)
+	if top := r.bounds("skill-0").Y; top < r.bounds("搜索技能").Y+30 || top >= title.Y {
+		t.Fatalf("筛选后首项未从列表顶部完整显示：%v", top)
+	}
+}
+
+func TestMCPEditAcrossPages(t *testing.T) {
+	r := newRig(t, 960, 720)
+	var servers []doc
+	for _, state := range []string{"connected", "connecting", "disconnected", "not-started", "disabled"} {
+		servers = append(servers, doc{"name": "mock-" + state, "state": state, "enabled": state != "disabled", "transport": "stdio", "commandOrUrl": "node"})
+	}
+	servers = append(servers, doc{"name": "mock-auth", "state": "disconnected", "enabled": true, "authRequired": true, "transport": "remote", "commandOrUrl": "https://example.com/mcp"})
+	r.backend.set("mcpSnapshot", doc{"configRevision": "v2", "servers": servers})
+	r.backend.holdOp("mcpUpsertServer")
+	r.open("MCP 服务器")
+	r.want("已连接", "连接中", "连接失败", "待连接", "已停用", "需要登录", "此页更改立即生效")
+	if _, ok := r.AccessByRole(ui.RoleButton, "保存"); ok {
+		t.Fatal("即时生效页不应显示全局保存")
+	}
+	r.shot("mcp-status")
+	r.click("添加服务器")
+	r.enter("服务器名称", "sample")
+	r.enter("命令", "node")
+	r.shot("mcp-edit")
+	r.click("保存服务器")
+	args := r.last("mcpUpsertServer")
+	if args[0] != "p1" || str(args[2], "name") != "sample" || str(args[2], "command") != "node" || args[3] != "v2" {
+		t.Fatalf("提交内容错误：%v", args)
+	}
+	r.reply("mcpUpsertServer", doc{"configRevision": "v3", "servers": []doc{{"name": "sample", "state": "connected", "enabled": true}}}, nil)
+	r.want("sample", "添加服务器", "此页更改立即生效")
+	r.wantNo("保存服务器")
+	if len(r.backend.named("saveSettings")) != 0 {
+		t.Fatal("保存服务器不应提交其他设置")
+	}
+}
+
+func TestMCPDraftDiscard(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.backend.set("mcpSnapshot", doc{"configRevision": "v2"})
+	r.open("MCP 服务器")
+	r.click("添加服务器")
+	r.enter("服务器名称", "draft-server")
+	r.click("取消")
+	r.clickIn("放弃未保存的服务器配置？", "取消")
+	r.want("draft-server")
+	r.click("取消")
+	r.clickIn("放弃未保存的服务器配置？", "放弃")
+	r.wantNo("draft-server")
+	r.want("添加服务器")
+}
+
+func TestMCPProjectSwitchIsolatesDraft(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	workspace := r.c.hooks.Workspace
+	r.c.hooks.Workspace = func() (desk.Workspace, bool) {
+		w, first := workspace()
+		if !first {
+			w.Project.ID = "p2"
+		}
+		return w, true
+	}
+	r.backend.set("mcpSnapshot", func(args []any) any {
+		return doc{"configRevision": args[0], "servers": []doc{{"name": "mock-" + args[0].(string), "state": "connected"}}}
+	})
+	r.open("MCP 服务器")
+	r.click("添加服务器")
+	r.enter("服务器名称", "project-one-draft")
+	r.project.Set(false)
+	r.settle()
+	r.want("mock-p2", "添加服务器")
+	r.wantNo("project-one-draft")
+	r.wantNo("mock-p1")
+}
+
+func TestImportsLastErrorUpdatesReactively(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	snap := applicationImportSnapshot{
+		Sync: applicationImportSync{HasSelection: true, Enabled: true},
+	}
+	r.backend.set("applicationImports", func([]any) any { return snap })
+	r.backend.set("syncApplicationImports", func([]any) any {
+		snap.Sync.LastError = "同步失败：权限不足"
+		return snap
+	})
+	r.open("导入")
+	r.want("此页更改立即生效")
+	r.wantNo("同步失败：权限不足")
+	r.click("立即检查")
+	r.want("同步失败：权限不足")
 }

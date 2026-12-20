@@ -110,7 +110,7 @@ func TestAutomationInput(t *testing.T) {
 		want  string
 	}{
 		"空内容":   {with(func(d *automationDraft) { d.prompt = " " }), "请填写要做什么"},
-		"间隔太短":  {with(func(d *automationDraft) { d.when, d.unit, d.every = "interval", "milliseconds", "50" }), "间隔至少为 100 毫秒"},
+		"间隔太短":  {with(func(d *automationDraft) { d.when, d.unit, d.every = "interval", "seconds", "30" }), "间隔至少为 1 分钟"},
 		"间隔非整数": {with(func(d *automationDraft) { d.when, d.every = "interval", "1.5" }), "请输入整数"},
 		"间隔太长":  {with(func(d *automationDraft) { d.when, d.unit, d.every = "interval", "days", "999999999" }), "间隔太长"},
 		"已过时间":  {with(func(d *automationDraft) { d.when, d.at = "once", "2026-12-16 09:00" }), "这个时间已经过了"},

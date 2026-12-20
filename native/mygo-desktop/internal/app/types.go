@@ -112,9 +112,13 @@ type Usage struct {
 	} `json:"categories"`
 }
 
-type ActivityPhase struct {
-	ID, Kind, Verb, Rest string
-	Live, Waiting        bool
+type ActivityHeader struct {
+	SummaryAnchor string
+	SummaryReady  bool
+	Title, Detail string
+	Live, Waiting bool
+	Thinking      int
+	StartedAt     int64
 }
 
 type ActivityImages struct {
@@ -123,20 +127,19 @@ type ActivityImages struct {
 }
 
 type ActivityItem struct {
-	PhaseID, Icon string
-	Expandable    bool
-	ID            string `json:"id"`
-	Type          string `json:"type"`
-	Verb          string `json:"verb"`
-	Object        string `json:"object"`
-	Status        string `json:"status"`
-	Running       bool   `json:"running"`
-	Error         bool   `json:"error"`
-	Nested        bool   `json:"nested"`
-	Plus          int    `json:"plus"`
-	Minus         int    `json:"minus"`
-	Duration      string `json:"duration"`
-	Revision      string `json:"revision"`
+	Truncated bool
+	Icon      string `json:"icon"`
+	ID                  string `json:"id"`
+	Type                string `json:"type"`
+	Verb                string `json:"verb"`
+	Object              string `json:"object"`
+	Status              string `json:"status"`
+	Running             bool   `json:"running"`
+	Nested              bool   `json:"nested"`
+	Plus                int    `json:"plus"`
+	Minus               int    `json:"minus"`
+	Duration            string `json:"duration"`
+	Revision            string `json:"revision"`
 }
 
 type Permission struct {
@@ -198,14 +201,29 @@ type ChangedFile struct {
 
 type MessageVersion struct{ Index, Count int }
 
+type TurnFinish struct {
+	Reason string `json:"reason"`
+	Tone   string `json:"tone"`
+}
+
+type TurnUsageItem struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
 type RowData struct {
 	ReplyTo                         string `json:"-"`
-	Phases                          []ActivityPhase
+	Header                          ActivityHeader
 	Images                          []ActivityImages
 	Widgets                         []string
 	WidgetStates                    []ActivityItem
 	RetryID                         string          `json:"-"`
 	Version                         *MessageVersion `json:"version,omitempty"`
+	TurnTools                       []string        `json:"-"`
+	TurnSkills                      []string        `json:"-"`
+	TurnFinish                      *TurnFinish     `json:"-"`
+	TurnMemory                      string          `json:"-"`
+	TurnUsage                       []TurnUsageItem `json:"-"`
 	Approvals                       []Permission    `json:"-"`
 	Suppressed, CanContinue, Inline bool
 	Orb                             string         `json:"-"`
@@ -265,15 +283,15 @@ type detailDiff struct {
 }
 
 type DetailSection struct {
-	Diff           *detailDiff   `json:"diff,omitempty"`
-	Script         *scriptResult `json:"script,omitempty"`
-	Scalar         bool          `json:"scalar,omitempty"`
-	Target, Status string
-	Language       string `json:"language,omitempty"`
-	Title          string `json:"title"`
-	Kind           string `json:"kind"`
-	Text           string `json:"text"`
-	Truncated      bool   `json:"truncated"`
+	Diff                    *detailDiff   `json:"diff,omitempty"`
+	Script                  *scriptResult `json:"script,omitempty"`
+	Scalar                  bool          `json:"scalar,omitempty"`
+	Target, Status, Command string
+	Language                string `json:"language,omitempty"`
+	Title                   string `json:"title"`
+	Kind                    string `json:"kind"`
+	Text                    string `json:"text"`
+	Truncated               bool   `json:"truncated"`
 }
 
 type ItemDetail struct {

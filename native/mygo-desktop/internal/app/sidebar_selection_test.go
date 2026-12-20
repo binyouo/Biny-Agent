@@ -33,11 +33,15 @@ func TestSidebarSessionHighlight(t *testing.T) {
 		if active == idle {
 			t.Fatalf("深色模式 %v，选中和普通会话底色相同 %v", dark, active)
 		}
+		// 悬停只加一层浅底色，不提亮标题，移开时不会出现明显的明暗跳动。
 		r.MoveTo(row("会话二").Center())
 		r.Advance(time.Second)
 		hover := background("会话二")
 		if hover == idle || hover == active || background("会话一") != active {
-			t.Fatalf("悬停时应区分普通、悬停和选中三种底色，得到 %v %v %v", idle, hover, background("会话一"))
+			t.Fatalf("悬停应只显示浅底色：普通 %v，悬停 %v，选中 %v", idle, hover, background("会话一"))
+		}
+		if _, ok := r.AccessNamed("归档 会话二"); !ok {
+			t.Fatal("会话行应提供归档按钮")
 		}
 		r.click("会话二")
 		r.Advance(time.Second)

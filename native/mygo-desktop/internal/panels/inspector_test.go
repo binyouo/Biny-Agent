@@ -68,8 +68,8 @@ func TestInspectorResize(t *testing.T) {
 	if got := r.count("setFilePanelWidth", 1).Args[0]; got != 560.0 {
 		t.Fatalf("保存的宽度：%v", got)
 	}
-	// 可用宽度是 1480-260-360=860，超过八成时补齐。
-	r.Drag(at(1480-560+1, 500), at(1480-700+1, 500))
+	// 可用宽度是 1480-260-360=860，接近最大宽度 24px 内吸附补齐。
+	r.Drag(at(1480-560+1, 500), at(1480-840+1, 500))
 	r.run(400 * time.Millisecond)
 	if box := r.column().Bounds; !near(box.W, 860) {
 		t.Fatalf("应补齐到最大宽度：%v", box.W)

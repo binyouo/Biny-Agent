@@ -37,7 +37,10 @@ func Resolve(getenv func(string) string, executable, home string) (Layout, error
 		Node: filepath.Clean(node), Entry: filepath.Join(runtime, "dist", "desktop", "bridge", "main.js"),
 	}
 	// 显式测试目录始终默认隔离。正式包在已有桌面档案时复用原来的主进程锁。
-	mode := getenv("BINY_MYGO_MODE")
+	mode := strings.TrimSpace(getenv("BINY_MYGO_MODE"))
+	if mode != "" && mode != "isolated" && mode != "shared" {
+		return layout, fmt.Errorf("无效的 BINY_MYGO_MODE：%q（仅支持 isolated 或 shared）", mode)
+	}
 	_, profileErr := os.Stat(filepath.Join(home, "Library", "Application Support", "Biny", "workspaces", "default", "desktop-state.json"))
 	if mode == "shared" || mode == "" && getenv("BINY_MYGO_DATA_DIR") == "" && profileErr == nil {
 		layout.Shared = true
@@ -61,21 +64,26 @@ func Resolve(getenv func(string) string, executable, home string) (Layout, error
 	return layout, nil
 }
 
-// Environment 生成子进程环境。丢弃所有 BINY_*、Electron 和 Node 注入项，根据当前模式写入共享标记或隔离设置。
+// Environment 生成子进程环境。丢弃所有 BINY_*、Electron 和 Node 注入项（保留证书相关变量），根据当前模式写入共享标记或隔离设置。
 func (l Layout) Environment(current []string) []string {
 	env := slices.DeleteFunc(slices.Clone(current), func(entry string) bool {
 		name, _, _ := strings.Cut(entry, "=")
+		if name == "NODE_EXTRA_CA_CERTS" || name == "NODE_TLS_REJECT_UNAUTHORIZED" {
+			return false
+		}
 		return strings.HasPrefix(name, "BINY_") || strings.HasPrefix(name, "ELECTRON_") || strings.HasPrefix(name, "NODE_") || strings.HasPrefix(name, "npm_") ||
 			strings.HasPrefix(name, "MYGO_") || name == "PATH"
 	})
-	path := ""
+	path, home := "", ""
 	for _, entry := range current {
 		if value, ok := strings.CutPrefix(entry, "PATH="); ok {
 			path = value
+		} else if value, ok := strings.CutPrefix(entry, "HOME="); ok {
+			home = value
 		}
 	}
 	if l.Shared {
-		return append(env, "PATH="+searchPath(path), "BINY_MYGO_SHARED=1")
+		return append(env, "PATH="+searchPath(path, home), "BINY_MYGO_SHARED=1")
 	}
 	service := KeychainService
 	for _, entry := range current {
@@ -84,13 +92,22 @@ func (l Layout) Environment(current []string) []string {
 			service = value
 		}
 	}
-	return append(env, "PATH="+searchPath(path), "BINY_AGENT_DIR="+l.AgentDir, "BINY_KEYCHAIN_SERVICE="+service)
+	return append(env, "PATH="+searchPath(path, home), "BINY_AGENT_DIR="+l.AgentDir, "BINY_KEYCHAIN_SERVICE="+service)
 }
 
 // searchPath 补上 Finder 启动时缺少的常用工具目录，终端里已有的顺序保持不变。
-func searchPath(path string) string {
+func searchPath(path, home string) string {
 	parts := strings.Split(path, ":")
-	for _, dir := range []string{"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"} {
+	extras := []string{"/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"}
+	if home != "" {
+		extras = append(extras,
+			filepath.Join(home, ".local", "bin"),
+			filepath.Join(home, ".cargo", "bin"),
+			filepath.Join(home, ".volta", "bin"),
+			filepath.Join(home, ".mise", "shims"),
+		)
+	}
+	for _, dir := range extras {
 		if !slices.Contains(parts, dir) {
 			parts = append(parts, dir)
 		}

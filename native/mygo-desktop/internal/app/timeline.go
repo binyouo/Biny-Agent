@@ -87,9 +87,11 @@ func (s *Store) timelineView() {
 		})
 		view.selectionQuoteBar()
 		ui.Show(s.loading, func() {
-			ui.Row().Style(st.Align(st.Center), st.Justify(st.Center), st.Gap(10), st.TextColor(kit.Tertiary), kit.FadeRise(kit.Base, 4)).Role(ui.RoleStatus).Children(func() {
+			// 与 Electron 的加载态一致：静态文字配 connecting 球，不做扫光，也不做退场过渡；
+			// 内容到齐后加载提示直接消失，避免和正文叠在一起淡出。
+			ui.Row().Style(st.Align(st.Center), st.Justify(st.Center), st.Gap(8), st.TextColor(kit.Secondary)).Role(ui.RoleStatus).Children(func() {
 				kit.Orb(kit.OrbConnecting, 20)
-				kit.Shimmer(func() string { return "正在恢复会话…" }, kit.Font(13))
+				ui.Text("正在恢复会话…").Style(kit.Font(13))
 			})
 		})
 		ui.Box().IgnoreInput(true).Style(st.Position(st.Absolute), st.Top(0), st.Left(0), st.Right(0), st.Height(titlebarHeight+10)).Material(kit.EdgeFade{Solid: titlebarHeight - 6})
@@ -135,7 +137,12 @@ func (v *timelineView) row(row *Row) {
 	if row.Kind == "reactions" {
 		frame = st.Of(rowFrame, st.Padding(0, 16))
 	}
-	container := ui.Column().Style(frame)
+	container := ui.Column().Style(frame).OnScroll(func(ui.ScrollEvent) bool {
+		if q := v.activeQuote.Peek(); q != nil {
+			q.dismiss()
+		}
+		return false
+	})
 	if row.Kind == "user" || row.Kind == "assistant" {
 		container.Style(st.When(func() bool { id := v.s.referenceTarget.Get().message; return id != "" && v.messageID(row) == id }, st.Background(kit.AccentSoft), st.Radius(8)))
 	}
@@ -461,6 +468,36 @@ func (v *timelineView) user(row *Row) {
 		ui.Show(func() bool { return !row.data.Get().Pending }, func() {
 			v.reactionStrip(row)
 		})
+		members := func(rows []*Row, turn string) []*Row {
+			var activities []*Row
+			for _, other := range rows {
+				if (other.Kind == "activity" || other.Kind == "task") && other.data.Peek().Turn == turn {
+					activities = append(activities, other)
+				}
+			}
+			return activities
+		}
+		ui.Show(func() bool {
+			d := row.data.Get()
+			return d.Turn != "" && !d.Inline && len(members(s.rows.Get(), d.Turn)) != 0
+		}, func() {
+			label := func() string {
+				if open := row.bulkOpen.Get(); open != nil && *open {
+					return "收起全部"
+				}
+				return "展开全部"
+			}
+			ui.ButtonBase().Label(label).OnClick(func() {
+				open := label() == "展开全部"
+				if v.list != nil {
+					v.list.HoldPlace()
+				}
+				row.bulkOpen.Set(&open)
+				for _, other := range members(s.rows.Peek(), row.data.Peek().Turn) {
+					other.bulkOpen.Set(&open)
+				}
+			}).Style(kit.Font(12), st.Padding(3, 6), st.TextColor(kit.Tertiary), st.Hover(st.Background(kit.Hover)), kit.FocusRing).Children(func() { ui.Text(label) })
+		})
 		ui.Show(func() bool {
 			data := row.data.Get()
 			return data.MessageID != "" && !data.Inline && !data.Pending && data.Delivery == ""
@@ -546,29 +583,6 @@ func (v *timelineView) runStatus(row *Row) {
 	})
 }
 
-// activityMaxWidth 按字号放大活动卡片宽度（56em，默认 13px 下约 728px），减少路径与摘要截断并受对话列宽限制。
-func activityMaxWidth() float32 {
-	width := 56 * kit.FontSize.Get()
-	if width < 420 {
-		width = 420
-	}
-	return min(width, contentWidth)
-}
-
-// activityIcon 取这一组里最能代表动作的图标：改动优先，其次是工具，最后是思考。
-func activityIcon(items []ActivityItem) string {
-	found := "brain"
-	for _, item := range items {
-		if item.Plus > 0 || item.Minus > 0 {
-			return "edit"
-		}
-		if item.Type != "reasoning" {
-			found = "wrench"
-		}
-	}
-	return found
-}
-
 func chevron(open func() bool) {
 	kit.Chevron90(open, 13).Style(st.TextColor(kit.Tertiary))
 }
@@ -586,100 +600,108 @@ func (v *timelineView) toggle(key string) {
 }
 
 func (v *timelineView) activityItem(row *Row, id string) {
-	s := v.s
 	item := ui.NewMemo(func() ActivityItem { return activityByID(row, id) })
+	if item.Peek().Type == "reasoning" {
+		showLabel := func() bool {
+			d := row.data.Get()
+			if isThinkingOnly(d) {
+				return false
+			}
+			// 组头已在展示“思考中”，不再在末尾实时思考段重复标题。
+			if d.Live && item.Get().Running && len(d.Items) > 0 && d.Items[len(d.Items)-1].ID == id {
+				return false
+			}
+			return true
+		}
+		v.thinking(item, showLabel)
+		return
+	}
 	key := v.itemKey(row, id)
-	open := func() bool { return s.expanded.Has(key) }
-	isReasoning := func() bool { return item.Get().Type == "reasoning" }
-	isTool := func() bool { return item.Get().Type != "reasoning" }
-	ui.Column().Group().Style(
-		st.Width(st.Fill), st.MinWidth(0), st.Radius(9), st.Overflow(st.Clip),
-		st.When(func() bool { return item.Get().Nested }, st.PaddingLeft(16)),
-		st.When(func() bool { return isTool() && open() }, st.BorderWidth(1), st.BorderColor(kit.BorderSubtle), st.Background(kit.Surface)),
-		kit.Colors(kit.Quick),
-	).Children(func() {
-		ui.ButtonBase().Label(func() string { return itemLabel(item.Get()) }).Expanded(open).FocusRing(false).
-			Style(
-				st.Direction(st.Horizontal), st.Align(st.Center), st.Gap(8), st.Width(st.Fill), st.MinWidth(0), st.Radius(8),
-				st.MinHeight(34), st.Padding(5, 8),
-				st.When(isReasoning, st.MinHeight(28), st.Padding(4, 8), st.Gap(6)),
-				st.Hover(st.Background(kit.Soft)), kit.FocusRing, kit.Colors(kit.Quick),
-			).
-			Disabled(func() bool { it := item.Get(); return it.Type == "reasoning" && !it.Expandable }).OnClick(func() { v.toggle(key) }).Children(func() {
-			// 思考行用克制的轻量图标，工具行用带底色的紧凑图标徽章以清晰分层。
-			ui.Show(isReasoning, func() {
-				kit.Icon("brain", 13).Style(st.TextColor(kit.Tertiary), st.Opacity(0.78), st.NoShrink(true))
-			}, func() {
-				failed := func() bool { it := item.Get(); return !it.Running && !toolSucceeded(it) }
-				running := func() bool { return item.Get().Running }
-				ui.Box().Style(
-					st.Size(22), st.Radius(6), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center),
-					st.Background(kit.Soft), st.TextColor(kit.Secondary),
-					st.When(running, st.Background(kit.AccentSoft), st.TextColor(kit.Accent)),
-					st.When(failed, st.Background(kit.RedBg), st.TextColor(kit.Red)),
-					kit.Colors(kit.Quick),
-				).Children(func() {
-					kit.IconOf(func() string { return itemIcon(item.Get()) }, 13)
-				})
-			})
-			ui.Show(func() bool { return isReasoning() && item.Get().Running }, func() {
-				kit.Shimmer(func() string { return item.Get().Verb }, kit.Font(kit.SizeSmall), st.NoWrap(true), st.NoShrink(true), st.FontWeight(st.Medium))
-			}, func() {
-				ui.Text(func() string { return item.Get().Verb }).Style(
-					kit.Font(kit.SizeSmall), st.NoWrap(true), st.NoShrink(true), st.FontWeight(st.Medium),
-					st.When(isReasoning, st.TextColor(kit.Secondary)),
-				)
-			})
-			ui.Show(func() bool { return isReasoning() && item.Get().Duration != "" }, func() {
-				ui.Text(func() string { return item.Get().Duration }).Style(
-					kit.Font(11), kit.Tabular, st.NoShrink(true), st.TextColor(kit.Tertiary),
-					st.Padding(1, 6), st.Radius(999), st.Background(kit.Fade(kit.Soft, 0.85)),
-				)
-			})
-			ui.Text(func() string { return item.Get().Object }).TruncateMiddle().Tooltip(func() string { return item.Get().Object }).Style(
-				kit.Font(kit.SizeSmall), st.When(isTool, st.Font(kit.MonoFont)), st.SingleLine(true), st.MinWidth(0), st.Grow(1), st.TextColor(kit.Tertiary),
-			)
-			change := func(count func() int, sign string, color, bg st.Color) {
+	open := func() bool {
+		if v.s.expanded.Has(key + "#closed") {
+			return false
+		}
+		if v.s.expanded.Has(key) {
+			return true
+		}
+		mode, name := v.s.toolDetailExpansion.Get(), item.Get().Type
+		return row.data.Get().Live && (mode == "always" || mode == "auto" && (name == "Bash" || name == "Edit" || name == "Write" || name == "apply_patch"))
+	}
+	toggle := func() {
+		wasOpen := open()
+		if v.list != nil {
+			v.list.HoldPlace()
+		}
+		v.s.expanded.Delete(key)
+		v.s.expanded.Delete(key + "#closed")
+		if wasOpen {
+			v.s.expanded.Add(key + "#closed")
+		} else {
+			v.s.expanded.Add(key)
+		}
+	}
+	running := func() bool { return item.Get().Running }
+	ui.Column().Style(st.Width(st.Fill), st.MinWidth(0)).Children(func() {
+		ui.ButtonBase().Label(func() string { return itemLabel(item.Get()) }).Expanded(open).FocusRing(false).OnClick(toggle).Style(
+			st.Direction(st.Horizontal), st.Align(st.Center), st.Gap(7), st.Width(st.Fill), st.MinWidth(0), st.MinHeight(32), st.Padding(5, 0), st.Radius(5),
+			st.Hover(st.Background(kit.Soft)), kit.FocusRing, kit.Colors(kit.Quick), kit.Font(13),
+		).Children(func() {
+			kit.IconOf(func() string { return firstOf(item.Get().Icon, "wrench") }, 14).Style(st.TextColor(kit.Tertiary))
+			ui.Text(func() string { return item.Get().Verb }).Style(st.NoWrap(true), st.NoShrink(true), st.FontWeight(st.Semibold), st.When(running, st.TextColor(kit.Accent)))
+			ui.Text(func() string { return item.Get().Object }).TruncateMiddle().Tooltip(func() string { return item.Get().Object }).Style(st.TextColor(kit.Secondary), st.SingleLine(true), st.MinWidth(0), st.Grow(1))
+			change := func(count func() int, sign string, color st.Color) {
 				ui.Show(func() bool { return count() > 0 }, func() {
-					ui.Text(func() string { return fmt.Sprintf("%s%d", sign, count()) }).Style(
-						kit.Font(10.5), st.Font(kit.MonoFont), kit.Tabular, st.NoWrap(true), st.NoShrink(true),
-						st.Padding(1, 5), st.Radius(5), st.Background(bg), st.TextColor(color),
-					)
+					ui.Text(func() string { return fmt.Sprintf("%s%d", sign, count()) }).Style(kit.Font(12), kit.Tabular, st.NoShrink(true), st.NoWrap(true), st.TextColor(color))
 				})
 			}
-			change(func() int { return item.Get().Plus }, "+", kit.Green, kit.GreenBg)
-			change(func() int { return item.Get().Minus }, "−", kit.Red, kit.RedBg)
-			ui.Show(func() bool { return item.Get().Running }, func() {
-				kit.Ring(12, 1.5, kit.Accent, kit.Border, 750*time.Millisecond)
-			}, func() {
-				ui.Show(isTool, func() {
-					kit.IconOf(func() string {
-						if !toolSucceeded(item.Get()) {
-							return "circle-alert"
-						}
-						return "circle-check"
-					}, 13).Style(st.TextColor(kit.Green), st.When(func() bool { return !toolSucceeded(item.Get()) }, st.TextColor(kit.Red)))
-				})
+			change(func() int { return item.Get().Plus }, "+", kit.Green)
+			change(func() int { return item.Get().Minus }, "−", kit.Red)
+			ui.Show(func() bool { return showToolStatus(item.Get()) }, func() {
+				ui.Text(func() string { return toolStatusLabel(item.Get().Status) }).Style(kit.Font(12), st.NoShrink(true), st.NoWrap(true), st.TextColor(kit.Secondary), st.When(running, st.TextColor(kit.Accent)))
 			})
-			ui.Show(func() bool { return isTool() && item.Get().Duration != "" }, func() {
-				ui.Row().Style(st.Align(st.Center), st.Gap(3), st.NoShrink(true), st.TextColor(kit.Tertiary)).Children(func() {
-					kit.Icon("timer", 11)
-					ui.Text(func() string { return item.Get().Duration }).Style(kit.Font(11), kit.Tabular, st.NoWrap(true))
-				})
+			ui.Show(func() bool { return !running() && item.Get().Duration != "" }, func() {
+				ui.Text(func() string { return item.Get().Duration }).Style(kit.Font(12), kit.Tabular, st.NoShrink(true), st.NoWrap(true), st.TextColor(kit.Tertiary))
 			})
-			ui.Show(func() bool { return isTool() || item.Get().Expandable }, func() {
-				kit.Chevron180(open, 13).Style(
-					st.TextColor(kit.Tertiary),
-					st.When(func() bool { return isReasoning() && !open() }, st.Opacity(0), st.GroupHover(st.Opacity(1))),
-				)
-			})
+			activityChevron(open)
 		})
 		kit.Reveal(open, func() { v.itemDetail(item) })
 	})
 }
 
-func toolSucceeded(item ActivityItem) bool {
-	return item.Status == "success" || item.Status == "completed"
+func (v *timelineView) thinking(item *ui.Memo[ActivityItem], showLabel func() bool) {
+	ui.Column().Style(st.Width(st.Fill), st.MinWidth(0), st.Gap(4)).Children(func() {
+		ui.Show(showLabel, func() {
+			ui.Row().Style(st.Align(st.Center), st.Gap(5), st.MinHeight(20)).Children(func() {
+				ui.Text("已思考").Style(kit.Font(13), st.FontWeight(st.Medium), st.TextColor(kit.Fade(kit.Text, 0.85)))
+				ui.Show(func() bool { return item.Get().Duration != "" }, func() {
+					ui.Text(func() string { return item.Get().Duration }).Style(kit.Font(13), kit.Tabular, st.TextColor(kit.Tertiary))
+				})
+			})
+		})
+		ui.Show(func() bool { return item.Get().Truncated }, func() { v.itemDetail(item) }, func() {
+			ui.Dynamic(func() { v.thinkingMarkdown(item.Get().Object) })
+		})
+	})
+}
+
+func (v *timelineView) thinkingMarkdown(content string) {
+	s := v.s
+	opts := s.markdownOptions(kit.FontSize.Get())
+	opts.Theme.Text, opts.Theme.Strong = kit.Tertiary, kit.Secondary
+	opts.Theme.LineHeight, opts.Theme.BlockSpacing = 1.55, 0.35
+	for i := range opts.Theme.Headings {
+		opts.Theme.Headings[i].Size = 1
+		opts.Theme.Headings[i].Color = kit.Secondary
+		opts.Theme.Headings[i].Top = 0.7
+		opts.Theme.Headings[i].Bottom = 0.25
+	}
+	ui.Column().Role(ui.RoleGroup).Label("思考正文").Selectable().CopyData(markdown.CopyData).Style(st.Width(st.Fill)).Children(func() {
+		s.withMath(opts, func(o *markdown.Options) { markdown.View(content, o) })
+	})
+}
+
+func showToolStatus(item ActivityItem) bool {
+	return !item.Running && item.Status != "" && item.Status != "success" && item.Status != "completed" && item.Status != "failed"
 }
 
 var toolStatuses = map[string]string{"success": "成功", "failed": "失败", "denied": "已拒绝", "cancelled": "已取消", "aborted": "已中止", "skipped": "已跳过", "unknown": "结果未知", "waiting": "等待中", "running": "进行中"}
@@ -688,24 +710,12 @@ func toolStatusLabel(status string) string { return firstOf(toolStatuses[status]
 
 func itemLabel(item ActivityItem) string {
 	label := strings.TrimSpace(item.Verb + " " + item.Object)
-	if item.Status != "" && !toolSucceeded(item) {
+	if showToolStatus(item) {
 		label += "，" + toolStatusLabel(item.Status)
-	} else if item.Error {
-		label += "，失败"
 	} else if item.Running {
 		label += "，进行中"
 	}
 	return label
-}
-
-func itemIcon(item ActivityItem) string {
-	switch {
-	case item.Type == "reasoning":
-		return "brain"
-	case item.Plus > 0 || item.Minus > 0:
-		return "file"
-	}
-	return firstOf(item.Icon, "wrench")
 }
 
 func (v *timelineView) itemDetail(item *ui.Memo[ActivityItem]) {
@@ -713,13 +723,16 @@ func (v *timelineView) itemDetail(item *ui.Memo[ActivityItem]) {
 	entry := s.itemDetail(v.scope, item.Peek())
 	ui.Watch(func() string { return item.Get().Revision }, func(string, string) { s.itemDetail(v.scope, item.Peek()) })
 	ui.Column().Style(
-		st.Width(st.Fill), st.Gap(8), st.Padding(10, 12, 12, 12),
-		st.BorderWidth(1, 0, 0, 0), st.BorderColor(kit.BorderSubtle),
-		st.When(func() bool { return item.Get().Type == "reasoning" }, st.BorderWidth(0), st.Padding(4, 4, 6, 8)),
+		st.Width(st.Fill), st.Gap(8), st.Padding(16),
+		st.When(func() bool { return item.Get().Type == "reasoning" }, st.Padding(0)),
 	).Children(func() {
 		ui.Dynamic(func() {
 			switch state := entry.state.Get(); state {
 			case "loading":
+				if item.Get().Type == "reasoning" && item.Get().Object != "" {
+					v.thinkingMarkdown(item.Get().Object)
+					return
+				}
 				ui.Row().Style(st.Align(st.Center), st.Gap(6), st.TextColor(kit.Tertiary)).Children(func() {
 					kit.Ring(12, 1.5, kit.Accent, kit.Border, 800*time.Millisecond)
 					ui.Text("正在读取…").Style(kit.Font(12))
@@ -727,7 +740,13 @@ func (v *timelineView) itemDetail(item *ui.Memo[ActivityItem]) {
 				return
 			case "ready":
 			default:
-				ui.Text(state).Style(kit.Font(12), st.TextColor(kit.Red))
+				ui.Row().Style(st.Align(st.Center), st.Gap(8)).Children(func() {
+					ui.Text(state).Style(kit.Font(12), st.TextColor(kit.Red))
+					kit.Button("重试", func() {
+						entry.state.Set("loading")
+						v.s.loadDetail(v.scope, entry, item.Peek())
+					})
+				})
 				return
 			}
 			value := entry.value.Get()
@@ -763,13 +782,7 @@ func (v *timelineView) section(id string, section DetailSection) {
 		return
 	}
 	if section.Kind == "thinking" {
-		opts := s.markdownOptions(kit.FontSize.Peek())
-		opts.Theme.Text = kit.Tertiary
-		opts.Theme.LineHeight = 1.65
-		ui.Column().Role(ui.RoleGroup).Label("思考正文").Selectable().CopyData(markdown.CopyData).Style(
-			st.Width(st.Fill), st.Padding(10, 14), st.Radius(8),
-			st.Background(kit.Fade(kit.Soft, 0.55)),
-		).Children(func() { s.withMath(opts, func(o *markdown.Options) { markdown.View(section.Text, o) }) })
+		v.thinkingMarkdown(section.Text)
 		return
 	}
 	if section.Kind == "markdown" {
@@ -821,7 +834,7 @@ func (v *timelineView) section(id string, section DetailSection) {
 		})
 		if section.Text != "" {
 			if section.Diff != nil {
-				diffBlock(section.Text, section.Diff.Marks, 340)
+				ui.Show(s.showEditDiffPreview.Get, func() { diffBlock(section.Text, section.Diff.Marks, 340) })
 				return
 			}
 			s.codeBlock(section.Text, section.Kind == "diff", "", 340)
@@ -842,7 +855,7 @@ func (v *timelineView) codeSection(id string, section DetailSection) {
 			}
 			if command && section.Status != "" {
 				ui.Text("结果").Style(kit.Font(11), st.FontWeight(st.Semibold), st.TextColor(kit.Secondary))
-				executionStatus(section.Status, false)
+				executionStatus(section.Status)
 			}
 			title := section.Title
 			if section.Truncated {
@@ -865,6 +878,7 @@ func (v *timelineView) codeSection(id string, section DetailSection) {
 			return
 		}
 		opts.GroupLabel = "命令正文"
+		opts.ExpandKey = v.scope.key(id) + "#out"
 		if section.Truncated {
 			opts.CopyLabel = "复制完整命令输出"
 			opts.OnCopy = func() {
@@ -879,7 +893,16 @@ func (v *timelineView) codeSection(id string, section DetailSection) {
 				})
 			}
 		}
-		s.commandOutputBlock(opts)
+		if section.Command == "" {
+			s.commandOutputBlock(opts)
+			return
+		}
+		ui.Column().Style(st.Width(st.Fill), st.MinWidth(0), st.Background(kit.Fade(kit.Soft, 0.4)), st.BorderWidth(1), st.BorderColor(kit.Border), st.Radius(8), st.Overflow(st.Clip)).Children(func() {
+			s.toolCodeBlock(toolCodeOpts{Text: section.Command, Language: "bash", GroupLabel: "命令", CopyLabel: "复制命令", Wrap: true, Bare: true})
+			ui.Box().Style(st.Height(1), st.Width(st.Fill), st.Background(kit.Border))
+			opts.Bare = true
+			s.commandOutputBlock(opts)
+		})
 	})
 }
 

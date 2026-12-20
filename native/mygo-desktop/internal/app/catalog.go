@@ -28,9 +28,10 @@ type catalog struct {
 	sessions *ui.Signal[[]desk.Session]
 	roots    map[string]*ui.Signal[page]
 	children map[desk.SessionRef]*ui.Signal[page]
-	// epoch 在项目目录整体替换时递增，途中的分页结果据此作废。
-	epoch   map[string]int
-	refresh map[string]*catalogRefresh
+	// epoch 在项目目录整体替换时递增，childEpoch 仅在会话树重置时递增，避免常规刷新打断子会话展开。
+	epoch      map[string]int
+	childEpoch map[desk.SessionRef]int
+	refresh    map[string]*catalogRefresh
 }
 
 type catalogRefresh struct {
@@ -44,7 +45,8 @@ type catalogRefresh struct {
 func newCatalog(s *Store) *catalog {
 	return &catalog{
 		s: s, projects: ui.NewSignalFunc[[]desk.Project](nil, slices.Equal), sessions: ui.NewSignalFunc[[]desk.Session](nil, nil),
-		roots: map[string]*ui.Signal[page]{}, children: map[desk.SessionRef]*ui.Signal[page]{}, epoch: map[string]int{}, refresh: map[string]*catalogRefresh{},
+		roots: map[string]*ui.Signal[page]{}, children: map[desk.SessionRef]*ui.Signal[page]{},
+		epoch: map[string]int{}, childEpoch: map[desk.SessionRef]int{}, refresh: map[string]*catalogRefresh{},
 	}
 }
 
@@ -94,6 +96,12 @@ func (c *catalog) removeProject(id string) {
 	c.replace(id, nil)
 	delete(c.roots, id)
 	delete(c.refresh, id)
+	for parent := range c.children {
+		if parent.ProjectID == id {
+			c.childEpoch[parent]++
+			delete(c.children, parent)
+		}
+	}
 }
 
 func (c *catalog) start(boot desk.Bootstrap) {
@@ -102,7 +110,8 @@ func (c *catalog) start(boot desk.Bootstrap) {
 		c.epoch[id]++
 		c.roots[id].Set(page{})
 	}
-	for _, state := range c.children {
+	for parent, state := range c.children {
+		c.childEpoch[parent]++
 		state.Set(page{})
 	}
 	c.sessions.Set(sortedSessions(boot.SidebarSessions))
@@ -296,13 +305,30 @@ func (c *catalog) load(projectID string, state *ui.Signal[page], options desk.Pa
 	}
 	visited[options.Cursor] = true
 	state.Set(page{Initialized: before.Initialized, Cursor: before.Cursor, Revision: before.Revision, Loading: true})
+	isChild := options.ParentSessionID != ""
+	parent := desk.SessionRef{ProjectID: projectID, SessionID: options.ParentSessionID}
 	epoch := c.epoch[projectID]
+	if isChild {
+		epoch = c.childEpoch[parent]
+	}
 	c.s.client.Invoke(func(result desk.SessionPage, err error) {
+		stale := (!isChild && epoch != c.epoch[projectID]) || (isChild && epoch != c.childEpoch[parent])
 		switch {
-		case epoch != c.epoch[projectID]:
-			// 目录已经整体更新，这一页不再有意义。
-			if state.Peek().Loading {
-				state.Set(page{Initialized: before.Initialized, Cursor: before.Cursor, Revision: before.Revision})
+		case stale:
+			if isChild {
+				if state.Peek().Loading {
+					state.Set(page{Initialized: before.Initialized, Cursor: before.Cursor, Revision: before.Revision})
+				}
+				return
+			}
+			// 根列表在翻页途中被常规刷新更新：如果有新的游标就接着重发，不再让用户的「加载更早会话」白点。
+			latest := state.Peek()
+			if latest.Initialized && latest.Cursor != "" && !visited[latest.Cursor] {
+				c.load(projectID, state, options, visited)
+				return
+			}
+			if latest.Loading {
+				state.Set(page{Initialized: latest.Initialized, Cursor: latest.Cursor, Revision: latest.Revision})
 			}
 		case err != nil:
 			fail()
@@ -313,7 +339,7 @@ func (c *catalog) load(projectID string, state *ui.Signal[page], options desk.Pa
 			fresh := slices.ContainsFunc(result.Sessions, func(s desk.Session) bool { return !slices.Contains(known, s.ID) })
 			c.merge(projectID, result.Sessions, false)
 			state.Set(page{Initialized: true, Cursor: result.NextCursor, Revision: result.Revision})
-			if !fresh && result.NextCursor != "" && options.ParentSessionID == "" {
+			if !fresh && result.NextCursor != "" && !isChild {
 				c.load(projectID, state, options, visited)
 			}
 		}
@@ -326,6 +352,7 @@ func (c *catalog) restart(projectID string) {
 	root.Set(page{Loading: true})
 	for parent, state := range c.children {
 		if parent.ProjectID == projectID {
+			c.childEpoch[parent]++
 			state.Set(page{})
 		}
 	}

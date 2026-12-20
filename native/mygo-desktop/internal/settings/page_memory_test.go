@@ -33,7 +33,7 @@ func memoryRig(t *testing.T, total int) *rig {
 func TestMemoryPage(t *testing.T) {
 	r := memoryRig(t, 45)
 	r.open("记忆")
-	r.want("记忆 00：偏好简洁的中文回复。", "管理全部", "记忆睡眠", "归档记忆", "上次：completed（scheduled）", "下载模型")
+	r.want("记忆 00：偏好简洁的中文回复。", "管理全部", "记忆睡眠", "归档记忆", "上次：已完成（定时）", "下载模型")
 	r.wantNo("记忆 02：")
 	r.wantNo("恢复自动引用")
 	r.wantNo("自动检索记忆")

@@ -200,3 +200,28 @@ func TestBrowserToolbarMatrix(t *testing.T) {
 		r.clean()
 	}
 }
+
+func TestBrowserDoesNotHijackLocalTabOrRefloatAfterDock(t *testing.T) {
+	r := newRig(t, 960, 640)
+	defer r.clean()
+	r.open(Browser)
+	g := r.panels.browser.group("p1")
+	local := g.add(false)
+	r.settle()
+	// 后台首次推入受管标签（新建且成为 ActiveID），然后用户切回自己的本地标签。
+	state := browserSnapshot{ProjectID: "p1", Revision: 1, ActiveID: "m1", Tabs: []environmentPage{{ID: "m1", URL: "https://example.org", Title: "Agent"}}}
+	r.emitBrowser(state)
+	r.count("browserAction", 1) // 首次自动浮动一次
+	g.current.Set(local)
+	r.settle()
+	// 后端再次推送同一 ActiveID 的状态更新，不应把用户从本地标签拽走，也不应再次自动浮动。
+	state.Revision = 2
+	state.Tabs[0].URL = "https://example.org/next"
+	r.emitBrowser(state)
+	if g.current.Peek() != local {
+		t.Fatal("常规后台推送不应强行切换用户正在浏览的本地标签")
+	}
+	if len(r.backend.named("browserAction")) != 1 {
+		t.Fatalf("同一标签不应重复自动浮动，实际调用次数：%d", len(r.backend.named("browserAction")))
+	}
+}

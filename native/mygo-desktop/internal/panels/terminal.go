@@ -186,11 +186,20 @@ func (g *terminals) connect(previous *shellTab, slot string, restart bool) {
 		tab.TerminalID = handle.TerminalID
 		ctx, cancel := context.WithCancel(context.Background())
 		conn := &terminalConn{ctx: ctx, cancel: cancel, client: client, id: tab.TerminalID, fail: failed}
-		term, err := terminal.New(terminal.Options{Conn: conn, Font: terminal.Font{Family: kit.MonoFont, Size: 13.5}, NoClipboardWrite: true, NoExitMessage: true, OnTitle: func(title string) {
-			if slot != "preview" && strings.TrimSpace(title) != "" {
-				client.Post(func() { tab.title.Set(title) })
-			}
-		}})
+		term, err := terminal.New(terminal.Options{Conn: conn, Font: terminal.Font{Family: kit.MonoFont, Size: 13.5}, NoClipboardWrite: true, NoExitMessage: true,
+			OnKey: func(mods ui.Modifiers, key ui.Key) bool {
+				if mods == ui.Ctrl && key == ui.KeyBackquote {
+					g.p.ToggleTerminal()
+					return true
+				}
+				return false
+			},
+			OnTitle: func(title string) {
+				if slot != "preview" && strings.TrimSpace(title) != "" {
+					client.Post(func() { tab.title.Set(title) })
+				}
+			},
+		})
 		if err != nil {
 			cancel()
 			failed(err)
@@ -292,7 +301,7 @@ func (p *Panels) terminalView(project string) {
 		ui.Show(func() bool { return g.err.Get() != "" }, func() { errorBox(g.err, "重试连接", p.ensureTerminal) })
 		ui.Dynamic(func() {
 			t := g.current.Get()
-			if g.busy.Get() {
+			if g.busy.Get() && (t == nil || t.term == nil) {
 				ui.Row().Style(rest, st.Align(st.Center), st.Justify(st.Center), st.Gap(8), st.TextColor(kit.Tertiary)).Children(func() {
 					kit.Orb(kit.OrbConnecting, 18)
 					kit.Shimmer(func() string { return "正在连接终端…" }, text12)

@@ -39,7 +39,7 @@ func Orb(state string, size float32) ui.Element {
 
 // ThinkingOrb 绘制原生 GPU 3D 粒子思考球，支持 6 种运行态、深浅色自适应与减弱动态模式。
 func ThinkingOrb(state func() string, size float32, paused func() bool) ui.Element {
-	origin := time.Now()
+	var origin time.Time
 	var dots []orbDot
 	var lines []orbLine
 
@@ -58,10 +58,12 @@ func ThinkingOrb(state func() string, size float32, paused func() bool) ui.Eleme
 		if reduce || isPaused {
 			t = 0.6
 		} else {
-			elapsed := p.Now().Sub(origin).Seconds()
-			if elapsed < 0 {
-				elapsed = 0
+			// 动画相位跟随画面时钟推进，不在元素创建时取墙钟时间。
+			now := p.Now()
+			if origin.IsZero() {
+				origin = now
 			}
+			elapsed := max(now.Sub(origin).Seconds(), 0)
 			t = elapsed * orbSpeed(mode, float64(min(r.W, r.H)))
 			p.AnimationFrame()
 		}
@@ -135,7 +137,7 @@ func orbSpeed(mode string, dim float64) float64 {
 	case OrbSolving:
 		return lerp64(1.95, 1.82, k)
 	case OrbConnecting:
-		return lerp64(4.8, 3.315, k)
+		return lerp64(6.63, 3.315, k)
 	case OrbWeaving:
 		return lerp64(2.75, 1.625, k)
 	case OrbShaping:
@@ -397,14 +399,14 @@ func buildOrbRubik(out []orbDot, dim, t float64) []orbDot {
 // buildOrbWeb 对应 connecting：球面网络节点、连线与脉冲信号。
 func buildOrbWeb(lines []orbLine, dots []orbDot, dim, t float64) ([]orbLine, []orbDot) {
 	k := orbProfileT(dim)
-	countMul := lerp64(0.28, 1.0, k)
-	sizeMul := lerp64(1.45, 0.95, k)
+	countMul := lerp64(0.25, 1.35, k)
+	sizeMul := lerp64(1.52, 0.95, k)
 	cx, cy, radius := dim/2, dim/2, dim/2*0.80
 	cam := newOrbCamera(t*0.12, 0.32, cx, cy, radius)
 	sc := orbScale(dim)
 
-	nodeN := max(8, int(math.Round(30*countMul)))
-	const thr = 0.78
+	nodeN := max(1, int(math.Round(30*countMul)))
+	const thr = 0.72
 	type vec3 struct{ x, y, z float64 }
 	nodes := make([]vec3, nodeN)
 	proj := make([]vec3, nodeN)
@@ -419,7 +421,7 @@ func buildOrbWeb(lines []orbLine, dots []orbDot, dim, t float64) ([]orbLine, []o
 		proj[i] = vec3{px, py, pz}
 	}
 
-	lineW := float32(max(0.6, 0.85*sc))
+	lineW := float32(max(0.6, 0.8*sc))
 	for i := range nodeN {
 		for j := i + 1; j < nodeN; j++ {
 			dx, dy, dz := nodes[i].x-nodes[j].x, nodes[i].y-nodes[j].y, nodes[i].z-nodes[j].z
@@ -449,7 +451,7 @@ func buildOrbWeb(lines []orbLine, dots []orbDot, dim, t float64) ([]orbLine, []o
 		})
 	}
 
-	signals := max(2, int(math.Round(5*countMul)))
+	signals := max(1, int(math.Round(5*countMul)))
 	for i := range signals {
 		step := math.Floor(t*0.55 + float64(i)*7.31)
 		from := int(math.Floor(orbHash(step, float64(i)*3.1+1.7) * float64(nodeN)))
@@ -466,7 +468,7 @@ func buildOrbWeb(lines []orbLine, dots []orbDot, dim, t float64) ([]orbLine, []o
 		depth := (pz + 1) / 2
 		dots = append(dots, orbDot{
 			x: float32(px), y: float32(py), z: float32(pz),
-			r:     float32((2.0 + 1.8*depth) * sizeMul * sc),
+			r:     float32((2.1 + 1.8*depth) * sizeMul * sc),
 			white: 0.05,
 			a:     float32(0.5 + 0.5*depth),
 		})
