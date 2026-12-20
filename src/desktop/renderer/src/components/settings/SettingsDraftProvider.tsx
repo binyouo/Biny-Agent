@@ -785,7 +785,7 @@ function validDraft(draft: DesktopSettingsDraft): boolean {
     || activity.browserPollIntervalMs < 0 || activity.browserPollIntervalMs > 30_000
     || activity.jpegQuality < 0 || activity.jpegQuality > 100
     || activity.ocrEveryNFrames < 0 || activity.ocrEveryNFrames > 20
-    || activity.ocrLanguages.length === 0 || activity.maxStorageMb < 256
+    || activity.ocrLanguages.length === 0 || !Number.isInteger(activity.maxStorageMb) || activity.maxStorageMb < 100 || activity.maxStorageMb > 200_000
     || activity.outputDirectory.trim() === "") return false;
   return true;
 }

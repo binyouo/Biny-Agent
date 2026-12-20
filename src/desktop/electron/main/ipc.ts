@@ -1499,6 +1499,9 @@ export function registerDesktopIpc(context: IpcContext): void {
   ));
 
   handle(desktopIpc.skillSettings, async (_event, projectId: unknown) => await context.skills.settings(idSchema.parse(projectId)));
+  handle(desktopIpc.activitySummary, async (_event, projectId: unknown, sessionId: unknown, anchor: unknown) => await context.agents.activitySummary(
+    idSchema.parse(projectId), idSchema.parse(sessionId), z.string().min(1).max(512).parse(anchor)
+  ));
   handle(desktopIpc.recipeSuggestions, async (_event, projectId: unknown, sessionId: unknown) => await context.agents.recipeSuggestions(
     idSchema.parse(projectId),
     idSchema.parse(sessionId)

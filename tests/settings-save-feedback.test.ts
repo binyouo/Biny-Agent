@@ -18,7 +18,7 @@ function snapshot(): DesktopSettingsSnapshot {
     skills: { projectId: "project", projectKey: "project", globalDefaults: {}, projectOverrides: {}, activations: [] }
   };
 }
-async function fixture(withProject = true) {
+async function fixture(withProject = true, maxStorageMb = defaultConfig.activity.maxStorageMb) {
   const hooks = registerHooks({ load(url, context, next) {
     if (/\.(svg|png|css)$/u.test(url)) return { format: "module", source: 'export default "asset";', shortCircuit: true };
     return next(url, context);
@@ -27,6 +27,7 @@ async function fixture(withProject = true) {
   const dom = new JSDOM('<!doctype html><div id="root"></div>', { url: "https://settings.test", pretendToBeVisual: true });
   const React = await import("react");
   const base = snapshot();
+  base.activity.maxStorageMb = maxStorageMb;
   const writes: Array<ReturnType<typeof Promise.withResolvers<DesktopSettingsSaveResult>>> = [];
   const preferences: Array<ReturnType<typeof Promise.withResolvers<"light">>> = [];
   const notifications: string[] = [];
@@ -80,6 +81,15 @@ async function fixture(withProject = true) {
     }
   };
 }
+
+test("100 MB 存储上限不阻止其他设置保存", async () => {
+  const h = await fixture(true, 100);
+  try {
+    await h.React.act(() => h.current().setChatParams({ ...h.base.chatParams, temperature: 0.2 }));
+    assert.equal(h.current().saveState, "dirty");
+    assert.equal(h.current().invalid, false);
+  } finally { await h.close(); }
+});
 
 for (const outcome of ["committed", "rolled_back", "throw"] as const) test(`即时模型 ${outcome} 保留独立的手动保存错误`, async () => {
   const h = await fixture();

@@ -170,3 +170,34 @@ test("子代理落盘的内部调用按显式父 ID 归入脚本，无需依赖 
     authority.close();
   }
 });
+
+test("子代理按正文隔开组，只有当前组展开，长思考原文按需读取", () => {
+  const content = "第一行\n" + "接下来继续核对。".repeat(300) + "末尾";
+  const { turns } = timeline([
+    user(1), { type: "tool_call", tool: "Read", toolCallId: "read", reasoningContent: content, args: { path: "test.ts" } },
+    { type: "tool_result", tool: "Read", toolCallId: "read", result: "ok" }, reply(1)
+  ]);
+  const steps = turns[0]!.steps;
+  const rows = subagentRows("task", [...steps,
+    { kind: "tool", id: "check", tool: { id: "check", tool: "Bash", status: "running", args: { command: "test" }, updates: [] } }
+  ], true, "s1");
+  const groups = rows.flatMap(row => row.kind === "activity" ? [row.activity] : []);
+  assert.deepEqual(groups.map(group => [group.running, group.header.title]), [[false, "用了 1 个工具"], [true, "执行中"]]);
+  const phase = groups[0]!.phases[0]!;
+  assert.ok(phase.preview?.startsWith("第一行\n接下来"));
+  assert.ok(phase.truncated);
+  assert.equal(phase.preview?.includes("末尾"), false);
+  assert.deepEqual(timelineItemDetail(turns, phase.id)?.blocks, [{ kind: "thinking", text: content }]);
+});
+
+test("工具图标区分操作类型，失败不改变组摘要或真实状态", () => {
+  const names = ["Bash", "Read", "Grep", "Edit", "Skill", "WebFetch", "unknown"];
+  const rows = subagentRows("task", names.map((tool, i) => ({
+    kind: "tool", id: String(i), tool: { id: String(i), tool, status: "failed", updates: [] }
+  })), false, "s1");
+  const group = rows.find(row => row.kind === "activity")!.activity;
+  assert.doesNotMatch(group.header.detail, /失败/);
+  const calls = group.phases.flatMap(phase => phase.tools ?? []);
+  assert.deepEqual(calls.map(call => call.icon), ["terminal", "file-text", "text-search", "file-pen", "wand", "globe", "wrench"]);
+  assert.ok(calls.every(call => call.status === "failed"));
+});

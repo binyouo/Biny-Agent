@@ -204,6 +204,10 @@ export class BridgeService {
       this.publishView(view);
       return {};
     },
+    "activity.summary": async ({ projectId, sessionId, anchor }) => {
+      this.requireView(projectId, sessionId);
+      return await this.agents.activitySummary(projectId, sessionId, anchor);
+    },
     "item.detail": async ({ projectId, sessionId, itemId, turn, task, attemptId }) => present(timelineItemDetail(this.requireView(projectId, sessionId).turnsOf(task, turn, attemptId), itemId)),
     "item.widget": async ({ projectId, sessionId, itemId, turn, task, attemptId, dark }) => {
       const tool = present(findTool(this.requireView(projectId, sessionId).turnsOf(task, turn, attemptId), itemId));
@@ -630,12 +634,19 @@ export function bridgeFailure(error: unknown): BridgeFailure {
   return { code: "failed", message };
 }
 
-/** JSON 没有 undefined，界面用 null 表示省略的参数；确实需要 null 和字节时用带 $ 的标记。 */
+/** JSON 没有 undefined，界面用 null 表示省略的参数；确实需要 null 和字节时用带 $ 的标记。递归处理嵌套对象以兼容 Go 的 nil 切片。 */
 function desktopArgument(value: unknown): unknown {
   if (value === null) return undefined;
   if (typeof value !== "object") return value;
+  if (Array.isArray(value)) return value.map((item) => (item === null ? null : desktopArgument(item)));
   if ("$null" in value) return null;
-  return "$bytes" in value ? new Uint8Array(Buffer.from(String(value.$bytes), "base64")) : value;
+  if ("$bytes" in value) return new Uint8Array(Buffer.from(String(value.$bytes), "base64"));
+  const out: Record<string, unknown> = {};
+  for (const [key, item] of Object.entries(value as Record<string, unknown>)) {
+    const converted = desktopArgument(item);
+    if (converted !== undefined) out[key] = converted;
+  }
+  return out;
 }
 
 function viewKey(projectId: string, sessionId: string): string {

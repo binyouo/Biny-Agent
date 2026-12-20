@@ -16,6 +16,8 @@ import { ToolParameters } from "./chat/ToolParameters.js";
 import { ToolExecutionStatus } from "./chat/ToolExecutionStatus.js";
 import { toolResultImages } from "../toolImagePresentation.js";
 import { commandOutputPreview, commandOutputText } from "../commandOutput.js";
+import { useHighlightedCode } from "../useHighlightedCode.js";
+import { useChatResponseSettings } from "../chatResponseSettings.js";
 import { classifyDiffLines } from "../../../../utils/diffLines.js";
 
 interface ToolActivityDetailProps {
@@ -249,17 +251,20 @@ function CommandLog({ tool, command, error, status }: { tool: TimelineTool; comm
   const nonzeroExit = command.exitCode !== undefined && command.exitCode !== 0;
   const resultStatus = status === "success" && nonzeroExit ? "failed" : status;
   const running = status === "running";
+  const { command: _input, description: _description, ...args } = tool.args && typeof tool.args === "object"
+    ? tool.args as Record<string, unknown> : {};
+  if (command.cwd && args.cwd === undefined) args.cwd = command.cwd;
   useEffect(() => {
     const element = scrollRef.current;
     if (running && element && followOutput.current) element.scrollTop = element.scrollHeight;
   }, [output, running]);
 
   return (
+    <>
     <div className="chat-command">
-      <ToolParameters args={tool.args ?? { command: command.command }} toolName={tool.tool} />
+      <ToolCodeBlock text={command.command} language="bash" label="命令" copyLabel="复制命令" />
       <section className="command-result" aria-label="命令结果">
         <div className="command-result-summary">
-          <h4 className="tool-section-label">结果</h4>
           <ToolExecutionStatus status={resultStatus} />
           {nonzeroExit ? <span className="command-exit-code">退出码 {command.exitCode}</span> : null}
         </div>
@@ -275,6 +280,8 @@ function CommandLog({ tool, command, error, status }: { tool: TimelineTool; comm
         {!output && !error ? <p className="script-output-empty">{resultStatus === "success" ? "已完成，无输出" : running ? "等待输出…" : "暂无输出"}</p> : null}
       </section>
     </div>
+    {Object.keys(args).length ? <details><summary>命令参数</summary><ToolParameters args={args} toolName={tool.tool} /></details> : null}
+    </>
   );
 }
 
@@ -332,8 +339,12 @@ interface DiffInfo {
 
 function DiffView({ diff, info, onPreviewFile }: { diff: string; info: DiffInfo; onPreviewFile(path: string): void }): React.JSX.Element {
   const [showAll, setShowAll] = useState(false);
-  const lines = diffLines(diff);
+  const { showEditDiffPreview } = useChatResponseSettings();
+  const lines = useMemo(() => showEditDiffPreview ? diffLines(diff) : [], [diff, showEditDiffPreview]);
   const visibleLines = showAll ? lines : lines.slice(0, 500);
+  const filename = info.files.length === 1 ? info.files[0]?.path : undefined;
+  const highlightSource = filename ? visibleLines.map(line => line.kind === "hunk" || line.kind === "meta" ? "" : line.text.slice(1)).join("\n") : "";
+  const highlight = useHighlightedCode(highlightSource, undefined, filename).html.split("\n");
   return (
     <section className="tool-output-surface diff-surface">
       <header className="tool-output-header diff-header">
@@ -348,7 +359,7 @@ function DiffView({ diff, info, onPreviewFile }: { diff: string; info: DiffInfo;
         <span className="diff-stats"><span className="diff-add">+{info.additions}</span><span className="diff-delete">-{info.deletions}</span></span>
         <CopyButton label="复制 Diff" value={diff} />
       </header>
-      <pre aria-label="文件变更" tabIndex={0} className="diff-code"><code>{visibleLines.map((line, index) => <DiffLine key={`${String(index)}-${line.text.slice(0, 20)}`} line={line} />)}</code></pre>
+      {showEditDiffPreview ? <pre aria-label="文件变更" tabIndex={0} className="diff-code"><code>{visibleLines.map((line, index) => <DiffLine key={`${String(index)}-${line.text.slice(0, 20)}`} line={line} highlighted={filename ? highlight[index] : undefined} />)}</code></pre> : null}
       {lines.length > 500 ? <button aria-expanded={showAll} className="expand-output" onClick={() => setShowAll(current => !current)} type="button">{showAll ? "收起变更" : `展开全部 ${String(lines.length)} 行`}</button> : null}
     </section>
   );
@@ -359,8 +370,10 @@ interface DiffLineData {
   kind: "add" | "del" | "hunk" | "meta" | "ctx";
 }
 
-function DiffLine({ line }: { line: DiffLineData }): React.JSX.Element {
-  return <span className="diff-line" data-line={line.kind}>{line.text}{"\n"}</span>;
+function DiffLine({ line, highlighted }: { line: DiffLineData; highlighted?: string }): React.JSX.Element {
+  const code = line.kind === "add" || line.kind === "del" || line.kind === "ctx";
+  return <span className="diff-line" data-line={line.kind}>{code && highlighted && /^[ +-]/u.test(line.text)
+    ? <>{line.text[0]}<span className="shiki" dangerouslySetInnerHTML={{ __html: highlighted }} /></> : line.text}{"\n"}</span>;
 }
 
 function ToolPayload({ tool, onPreviewFile }: { tool: TimelineTool; onPreviewFile(path: string): void }): React.JSX.Element {

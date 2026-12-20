@@ -46,8 +46,6 @@ test("圆形反馈覆盖工具栏、设置和资源预览的图标入口，文�
     <div class="biny-chat-scroll">
       <button data-round class="copy-button"><svg></svg></button>
       <button data-text class="copy-button"><svg></svg><span class="copy-button-text">复制代码</span></button>
-      <button data-round class="chat-activity-chevron"><svg></svg></button>
-      <button data-round class="chat-activity-mode is-active"><svg></svg></button>
       <div class="markdown-infographic-actions"><button data-round><svg></svg></button></div>
       <div class="markdown-diagram-actions"><button data-round><svg></svg></button></div>
       <details class="markdown-action-menu"><summary data-round><svg></svg></summary><div><button data-text>下载 SVG</button></div></details>

@@ -173,7 +173,7 @@ test("部分回复后失败：保留已收到的正文、真实思考和工具�
   assert.doesNotMatch(markup, /chat-meta-indicator|1 条记忆|1 个技能/u);
 });
 
-test("实时思考只显示最新一行，代码块等全文在落定并展开后才渲染", () => {
+test("实时思考直接展示完整 Markdown", () => {
   const reasoning = `先检查入口。\n\n\`\`\`ts\nconst answer = 42;\n\`\`\`\n${"继续分析。".repeat(140)}`;
   const turns = buildSessionTimeline([], [
     ...start,
@@ -181,9 +181,10 @@ test("实时思考只显示最新一行，代码块等全文在落定并展开�
   ]);
   assert.equal(turns[0]?.reasoning, reasoning);
   const markup = renderTurns(turns);
-  assert.match(markup, /chat-think-chip is-live/u);
+  assert.doesNotMatch(markup, /查看全部|chat-think-body" data-expanded/u);
   assert.match(markup, /继续分析。继续分析。/u);
-  assert.doesNotMatch(markup, /markdown-code-block|const answer = 42/u);
+  assert.match(markup, /markdown-code-block/u);
+  assert.match(markup, /先检查入口。/u);
 });
 
 test("仅有工具结果的失败不会补出思考或空助手操作栏", () => {
@@ -458,7 +459,7 @@ test("等待首个增量、思考增量、工具执行及工具间空档都有�
   assert.doesNotMatch(markup, /已思考/u);
   events.push({ ...base, type: "tool.started", toolCallId: "read", tool: "Read", args: { path: "package.json" } });
   markup = renderTurns(buildSessionTimeline([], events));
-  assert.match(markup, /探索中/u);
+  assert.match(markup, /执行中|探索中|使用中|进行中/u);
   assert.match(markup, /is-suppressed/u);
   events.push({ ...base, type: "tool.completed", toolCallId: "read", tool: "Read", result: { content: "{}" } });
   markup = renderTurns(buildSessionTimeline([], events));

@@ -7,6 +7,14 @@ const hostArgument = process.argv.indexOf("--biny-runtime-host");
 // 标准输出只走协议帧。任何库的日志都改到标准错误，避免混进帧流。
 globalThis.console = new Console(process.stderr, process.stderr);
 
+const fatal = (error: unknown): never => {
+  const message = error instanceof Error ? error.message : String(error);
+  process.stderr.write(`[fatal] ${message}\n`);
+  process.exit(1);
+};
+process.on("uncaughtException", fatal);
+process.on("unhandledRejection", fatal);
+
 try {
   const environment = requireIsolatedEnvironment();
   if (hostArgument >= 0) {
@@ -22,6 +30,5 @@ try {
     });
   }
 } catch (error) {
-  process.stderr.write(`${error instanceof Error ? error.message : String(error)}\n`);
-  process.exitCode = 1;
+  fatal(error);
 }

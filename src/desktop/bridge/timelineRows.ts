@@ -5,9 +5,11 @@ import { summarizeToolOptimizations } from "../../session/toolOptimization.js";
 import {
   buildUsageDetailRows, finishReasonTone, formatDuration, generationErrorSummary, parseCompactionNotice, turnMetrics, type FinishReasonTone
 } from "../renderer/src/chatModel.js";
+import { executionEntries, singleThinkingSeconds } from "../renderer/src/activityGroup.js";
 import { fileResourceLocation } from "../renderer/src/fileResourceLocation.js";
+import { skillActivities } from "../renderer/src/skillActivity.js";
 import {
-  listChangedFiles, type TimelineNotice, type TimelineReasoningStep, type TimelineStep, type TimelineToolStep, type TimelineTurn
+  listChangedFiles, type TimelineNotice, type TimelineStep, type TimelineToolStep, type TimelineTurn
 } from "../renderer/src/sessionTimeline.js";
 import { subagentColor, subagentDisplayName, subagentFailurePresentation, subagentStatusLabel, subagentTaskRunId } from "../renderer/src/subagentPresentation.js";
 import {
@@ -155,24 +157,6 @@ export function visibleSteps(turn: TimelineTurn): TimelineStep[] {
   return turn.steps.filter((step) => step.kind === "reasoning" ? step.notice ?? step.content.trim() : step.kind === "assistant" ? step.content.trim() : true);
 }
 
-type ActivityStep = TimelineToolStep | TimelineReasoningStep;
-
-/** 连续的思考与工具合成一块，其余步骤各自一项。 */
-export function executionEntries(steps: readonly TimelineStep[]): (TimelineStep | ActivityStep[])[] {
-  const entries: (TimelineStep | ActivityStep[])[] = [];
-  for (const step of steps) {
-    if (!isActivityStep(step)) { entries.push(step); continue; }
-    const last = entries.at(-1);
-    if (Array.isArray(last)) last.push(step);
-    else entries.push([step]);
-  }
-  return entries;
-}
-
-function isActivityStep(step: TimelineStep): step is ActivityStep {
-  return step.kind === "tool" ? step.tool.tool !== "Task" && step.tool.tool !== "AskUserQuestion" : step.kind === "reasoning" && step.notice !== "compaction";
-}
-
 function turnRows(turn: TimelineTurn, context: BridgeTimelineContext, active: BridgeRunState | undefined, resume: string | undefined): BridgeRow[] {
   const writer = new RowWriter(timelineTurnKey(turn), "turn");
   if (turn.recoveryOnly) {
@@ -197,7 +181,7 @@ function turnRows(turn: TimelineTurn, context: BridgeTimelineContext, active: Br
   if (turn.notice?.replyTo) writer.push("part", "reply", { kind: "reply", reply: turn.notice.replyTo });
   executionRows(writer, steps, {
     running, readOnly: context.readOnly, sessionId: context.sessionId, messageId: turn.assistantMessageId, activeRunId: active?.runId,
-    thinkingSeconds: turn.reasoningDurationMs === undefined ? undefined : Math.max(1, Math.round(turn.reasoningDurationMs / 1_000))
+    summaryReady: turn.status === "completed", thinkingSeconds: singleThinkingSeconds(steps, turn.reasoningDurationMs)
   });
   if (!running && turn.status === "completed" && !hasText && !steps.some((step) => step.kind === "reasoning" && step.notice === "compaction")) writer.push("part", "empty", { kind: "empty" });
   if (!steps.some((step) => step.kind === "assistant") && turn.assistant) {
@@ -239,11 +223,12 @@ interface ExecutionOptions {
   running: boolean;
   readOnly: boolean;
   sessionId: string;
-  /** 子代理记录里每一块都保持展开。 */
-  keepOpen?: boolean;
+  /** 子代理记录中的嵌套任务仍可查看。 */
+  taskTranscript?: boolean;
   messageId?: string;
   activeRunId?: string;
   thinkingSeconds?: number;
+  summaryReady?: boolean;
 }
 
 export function executionRows(writer: RowWriter, steps: readonly TimelineStep[], options: ExecutionOptions): void {
@@ -255,7 +240,7 @@ export function executionRows(writer: RowWriter, steps: readonly TimelineStep[],
   for (const [index, entry] of entries.entries()) {
     const last = index === entries.length - 1;
     if (Array.isArray(entry)) {
-      writer.push("step", `a${String(activities++)}`, { kind: "activity", activity: buildActivity(entry, running && (options.keepOpen === true || last), !readOnly, options.thinkingSeconds) });
+      writer.push("step", `a${String(activities++)}`, { kind: "activity", activity: { ...buildActivity(entry, running && last, !readOnly, options.thinkingSeconds), summaryReady: options.summaryReady } });
     } else if (entry.kind === "reasoning") {
       const { count, savedTokens } = entry.compaction ?? parseCompactionNotice(entry.status);
       writer.push("step", entry.id, { kind: "compaction", compaction: { count, savedTokens, summary: entry.content.trim() || undefined } });
@@ -267,7 +252,7 @@ export function executionRows(writer: RowWriter, steps: readonly TimelineStep[],
       writer.push("step", `t${String(texts++)}`, {
         kind: "assistant", text: entry.content, done: !(running && last && !entry.completed && !entry.summary), messageId: options.messageId
       });
-    } else if (readOnly && options.keepOpen && entry.tool.tool === "Task") {
+    } else if (readOnly && options.taskTranscript && entry.tool.tool === "Task") {
       writer.push("step", `k:${entry.tool.id}`, { kind: "task", task: taskRow(entry, sessionId, true) });
     } else if (readOnly) {
       writer.push("step", `a${String(activities++)}`, { kind: "activity", activity: buildActivity([entry], false, false) });
@@ -282,7 +267,7 @@ export function executionRows(writer: RowWriter, steps: readonly TimelineStep[],
 /** 子代理记录与主对话用同一套行，只是没有授权和操作入口。 */
 export function subagentRows(base: string, steps: readonly TimelineStep[], running: boolean, sessionId: string): BridgeRow[] {
   const writer = new RowWriter(base, "step");
-  executionRows(writer, steps, { running, readOnly: true, sessionId, keepOpen: true });
+  executionRows(writer, steps, { running, readOnly: true, sessionId, taskTranscript: true });
   return writer.rows;
 }
 
@@ -364,7 +349,7 @@ function turnActions(turn: TimelineTurn, hasContent: boolean, version: BridgeTur
     duration: turn.durationMs !== undefined ? `Worked for ${formatDuration(turn.durationMs)}` : metrics.llmMs === undefined ? undefined : `LLM ${formatDuration(metrics.llmMs)}`,
     finish: turn.finishReason ? { reason: turn.finishReason, tone: finishReasonTone(turn.finishReason) } : undefined,
     tools: [...new Set(turn.tools.map((tool) => tool.tool))].filter((name) => name.trim() && name !== "Skill" && name !== "skill_call"),
-    skills: [...turn.skills, ...Array.isArray(selected) ? selected : []],
+    skills: skillActivities(turn.skills, selected, turn.tools).map((skill) => skill.name),
     memory: turn.memoryRecallDegraded && (memoryRecallDetails[turn.memoryRecallDegraded] ?? `未执行：${turn.memoryRecallDegraded}`)
   };
 }

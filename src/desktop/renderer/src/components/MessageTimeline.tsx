@@ -23,7 +23,8 @@ import { CopyButton } from "./CopyButton.js";
 import { Icon } from "./Icon.js";
 import { MarkdownContent } from "./MarkdownContent.js";
 import { useTypewriter } from "./useTypewriter.js";
-import { ActivitySegment, type ActivitySegmentStep } from "./chat/ActivitySegment.js";
+import { executionEntries, singleThinkingSeconds } from "../activityGroup.js";
+import { ActivitySegment } from "./chat/ActivitySegment.js";
 import { CompactionDivider } from "./chat/CompactionDivider.js";
 import { CompactionStatus } from "./chat/CompactionStatus.js";
 import { MessageClock } from "./chat/MessageClock.js";
@@ -588,6 +589,7 @@ const Turn = memo(function Turn({
   const outcomeNotice = running ? undefined : turnOutcomeNotice(turn) ?? resumeAction?.message;
   const continueAction = !running && resumeAction && !(turn.status === "failed" && !turn.tools.length && !turn.assistant.trim())
     ? resumeAction.onResume : undefined;
+  const [activityOverride, setActivityOverride] = useState<{ open: boolean }>();
   const retryAction = turn.status === "failed" && canRetry ? retry : undefined;
   return (
     <section className={`timeline-turn is-${turn.status}`}>
@@ -616,6 +618,12 @@ const Turn = memo(function Turn({
           time={turn.timestamp}
         />
       ) : null}
+      {executionSteps.some(step => step.kind === "tool" || step.kind === "reasoning" && step.notice !== "compaction") ? (
+        <div className="chat-turn-activity-controls" data-activity-anchor=""><button type="button" data-activity-toggle=""
+          onClick={() => setActivityOverride({ open: !(activityOverride?.open ?? running) })}>
+          {(activityOverride?.open ?? running) ? "收起全部" : "展开全部"}
+        </button></div>
+      ) : null}
       {running || executionSteps.length > 0 || turn.assistant.trim() || completedChangedFiles.length > 0 || emptyCompletedTurn ? (
       <article className="chat-message desktop-assistant-message" data-message-id={turn.assistantMessageId} data-sender="assistant" tabIndex={-1}>
         <div className="agent-response">
@@ -630,7 +638,9 @@ const Turn = memo(function Turn({
             projectId={projectId}
             running={running}
             steps={executionSteps}
-            thinkingSeconds={turn.reasoningDurationMs !== undefined ? Math.max(1, Math.round(turn.reasoningDurationMs / 1000)) : undefined}
+            bulk={activityOverride}
+            summaryReady={turn.status === "completed"}
+            thinkingSeconds={singleThinkingSeconds(executionSteps, turn.reasoningDurationMs)}
           />
         ) : null}
         {emptyCompletedTurn ? <div className="execution-empty-response" role="status">本轮已结束，但没有生成回复正文。</div> : null}
@@ -718,7 +728,7 @@ const TypewriterMarkdown = memo(function TypewriterMarkdown({ active, content, o
   );
 });
 
-export function ExecutionTimeline({ readOnly, keepActivitiesOpen = false,
+export function ExecutionTimeline({ readOnly,
   sessionId,
   onPreviewFile,
   onOpenExternal,
@@ -726,7 +736,9 @@ export function ExecutionTimeline({ readOnly, keepActivitiesOpen = false,
   projectId,
   running,
   steps,
-  thinkingSeconds
+  thinkingSeconds,
+  bulk,
+  summaryReady = false
 }: {
   sessionId?: string;
   onPreviewFile(path: string): void;
@@ -734,12 +746,13 @@ export function ExecutionTimeline({ readOnly, keepActivitiesOpen = false,
   onResolvePermission(requestId: string, result: PermissionResult): Promise<void>;
   projectId: string;
   readOnly: boolean;
-  keepActivitiesOpen?: boolean;
   running: boolean;
   steps: TimelineStep[];
   thinkingSeconds?: number;
+  bulk?: { open: boolean };
+  summaryReady?: boolean;
 }): React.JSX.Element {
-  const entries = groupExecutionSteps(steps);
+  const entries = executionEntries(steps);
   return (
     <div className="execution-timeline">
       {entries.map((entry, index) => {
@@ -751,33 +764,22 @@ export function ExecutionTimeline({ readOnly, keepActivitiesOpen = false,
               onPreviewFile={onPreviewFile}
               onResolvePermission={readOnly ? undefined : onResolvePermission}
               projectId={projectId}
-              running={running && (keepActivitiesOpen || index === entries.length - 1)}
+              running={running && index === entries.length - 1}
               steps={entry}
+              sessionId={sessionId}
+              summaryReady={summaryReady}
+              bulk={bulk}
               thinkingSeconds={thinkingSeconds}
             />
           );
         }
         const step = entry;
         if (step.kind === "tool" && step.tool.tool === "Task" && !readOnly) {
-          return <SubagentActivity key={step.id} tool={step.tool} projectId={projectId} sessionId={sessionId} onPreviewFile={onPreviewFile} onOpenExternal={onOpenExternal} onResolvePermission={onResolvePermission} />;
+          return <SubagentActivity bulk={bulk} key={step.id} tool={step.tool} projectId={projectId} sessionId={sessionId} onPreviewFile={onPreviewFile} onOpenExternal={onOpenExternal} onResolvePermission={onResolvePermission} />;
         }
         if (step.kind === "reasoning") {
-          if (step.notice === "compaction") {
-            const notice = step.compaction ?? parseCompactionNotice(step.status);
-            return <CompactionDivider count={notice.count} key={step.id} savedTokens={notice.savedTokens} summary={step.content || undefined} projectId={projectId} onPreviewFile={onPreviewFile} onOpenExternal={onOpenExternal} />;
-          }
-          return (
-            <ActivitySegment
-              key={step.id}
-              onOpenExternal={onOpenExternal}
-              onPreviewFile={onPreviewFile}
-              onResolvePermission={readOnly ? undefined : onResolvePermission}
-              projectId={projectId}
-              running={running && (keepActivitiesOpen || index === entries.length - 1)}
-              steps={[step]}
-              thinkingSeconds={thinkingSeconds}
-            />
-          );
+          const notice = step.compaction ?? parseCompactionNotice(step.status);
+          return <CompactionDivider count={notice.count} key={step.id} savedTokens={notice.savedTokens} summary={step.content || undefined} projectId={projectId} onPreviewFile={onPreviewFile} onOpenExternal={onOpenExternal} />;
         }
         if (step.kind === "user") {
           return (
@@ -798,25 +800,6 @@ export function ExecutionTimeline({ readOnly, keepActivitiesOpen = false,
       })}
     </div>
   );
-}
-
-function groupExecutionSteps(steps: TimelineStep[]): Array<TimelineStep | ActivitySegmentStep[]> {
-  const grouped: Array<TimelineStep | ActivitySegmentStep[]> = [];
-  for (const step of steps) {
-    if (!isGroupableStep(step)) {
-      grouped.push(step);
-      continue;
-    }
-    const last = grouped.at(-1);
-    if (Array.isArray(last)) last.push(step);
-    else grouped.push([step]);
-  }
-  return grouped;
-}
-
-function isGroupableStep(step: TimelineStep): step is ActivitySegmentStep {
-  if (step.kind === "tool") return step.tool.tool !== "Task" && step.tool.tool !== "AskUserQuestion";
-  return step.kind === "reasoning" && step.notice !== "compaction";
 }
 
 function UserMessage({

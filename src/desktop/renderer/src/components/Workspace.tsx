@@ -200,7 +200,7 @@ export function Workspace({
               会话名只在侧栏非展开态补出，展开时由侧栏选中行承担。 */}
             {personalSwitch ?? (sessionTitle || workspaceContext ? (
               <div className="biny-chat-meta">
-                {sessionTitle ? <div className="biny-chat-title" title={sessionTitle}>{sessionTitle}</div> : null}
+                {sessionTitle ? <div className="biny-chat-title">{sessionTitle}</div> : null}
                 {workspaceContext}
               </div>
             ) : null)}

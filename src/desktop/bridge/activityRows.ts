@@ -5,11 +5,12 @@ import { permissionPresentation } from "../../permission/presentation.js";
 import type { AgentPermissionEventRequest } from "../../runtime/agentEvents.js";
 import { userInputQuestionsSchema, userInputResponseSchema, type UserInputQuestions, type UserInputResponse } from "../../runtime/userInput.js";
 import {
-  activityToolRow, buildActivityPhases, formatDuration, phaseLabel, phaseThinkingSeconds, type ActivityPhase, type ActivityPhaseItem, type ActivityPhaseKind
+  activityToolRow, formatDuration, phaseLabel, phaseThinkingSeconds, toolActivityVerb, type ActivityPhaseKind
 } from "../renderer/src/chatModel.js";
-import { reasoningDetailText, reasoningExpandable, reasoningSummaryLine } from "../renderer/src/reasoningPresentation.js";
-import type { TimelineReasoningStep, TimelineTool, TimelineToolStatus, TimelineToolStep } from "../renderer/src/sessionTimeline.js";
-import { toolCallTree } from "../renderer/src/toolCallTree.js";
+import { reasoningExpandable, reasoningSummaryLine } from "../renderer/src/reasoningPresentation.js";
+import type { TimelineTool, TimelineToolStatus } from "../renderer/src/sessionTimeline.js";
+import { toolIcon } from "../renderer/src/toolIcon.js";
+import { activityPhases, groupSummary, phaseText, waitsForPermission, type ActivityStep } from "../renderer/src/activityGroup.js";
 import { toolResultImages } from "../renderer/src/toolImagePresentation.js";
 
 export interface BridgePermission {
@@ -40,10 +41,9 @@ export interface BridgeQuestion {
 export interface BridgeToolCall {
   id: string;
   tool: string;
-  icon: "terminal" | "file" | "wrench";
+  icon: ReturnType<typeof toolIcon>;
   verb: string;
   object: string;
-  /** 脚本行的 object 是说明文字，悬停显示原动作名。 */
   plus?: number;
   minus?: number;
   status: TimelineToolStatus;
@@ -63,6 +63,8 @@ export interface BridgePhase {
   rest: string;
   waiting?: true;
   summary?: string;
+  preview?: string;
+  truncated?: boolean;
   expandable?: boolean;
   revision?: string;
   tools?: BridgeToolCall[];
@@ -71,6 +73,9 @@ export interface BridgePhase {
 export interface BridgeActivity {
   running: boolean;
   toolCount: number;
+  summaryAnchor?: string;
+  summaryReady?: boolean;
+  header: ReturnType<typeof groupSummary>;
   phases: BridgePhase[];
   /** 结果里带图片的调用，图片显示在活动块下方。 */
   images?: { id: string; count: number; caption?: string }[];
@@ -79,65 +84,49 @@ export interface BridgeActivity {
   widgetStates?: { id: string; status: TimelineToolStatus; revision: string }[];
 }
 
-type ActivityStep = TimelineToolStep | TimelineReasoningStep;
-
 const permissionPreviewCharacters = 24_000;
-
-/** 内部调用收进所属脚本，再按相邻同类步骤分成阶段。 */
-export function activityPhases(steps: readonly ActivityStep[]): ActivityPhase[] {
-  const calls = new Map(toolCallTree(steps.flatMap((step) => step.kind === "tool" ? [step.tool] : [])).map((tool) => [tool.id, tool]));
-  return buildActivityPhases(steps.flatMap<ActivityPhaseItem>((step, index) => {
-    if (step.kind !== "tool") return [{ step, index }];
-    const tool = calls.get(step.tool.id);
-    return tool ? [{ step: { ...step, tool }, index }] : [];
-  }));
-}
-
-export function phaseText(phase: ActivityPhase): string {
-  return phase.items.flatMap(({ step }) => step.kind === "reasoning" ? [reasoningDetailText(step)] : []).filter(Boolean).join("\n\n");
-}
 
 export function buildActivity(steps: readonly ActivityStep[], running: boolean, interactive: boolean, thinkingSeconds?: number): BridgeActivity {
   const phases = activityPhases(steps);
-  const thinkingPhases = phases.filter((phase) => phase.kind === "thinking").length;
+  const header = groupSummary(phases, running, thinkingSeconds);
   const tools = steps.flatMap((step) => step.kind === "tool" ? [step.tool] : []);
   const images = tools.flatMap((tool) => {
     const result = toolImages(tool);
     return result ? [{ id: tool.id, count: result.images.length, caption: result.caption }] : [];
   });
   const widgets = tools.filter((tool) => tool.tool === "WidgetRenderer");
+  const rootCalls = phases.flatMap(phase => phase.items.flatMap(({ step }) => step.kind === "tool" ? [step.tool] : []));
   return {
-    running, toolCount: tools.length, images: images.length ? images : undefined, widgets: widgets.length ? widgets.map(tool => tool.id) : undefined,
+    summaryAnchor: rootCalls.length > 1 ? rootCalls[0]?.id : undefined,
+    running, header, toolCount: tools.length, images: images.length ? images : undefined, widgets: widgets.length ? widgets.map(tool => tool.id) : undefined,
     widgetStates: widgets.length ? widgets.map(tool => ({ id: tool.id, status: tool.status, revision: toolRevision(tool) })) : undefined,
     phases: phases.map((phase) => {
       const live = running && phase.items.some(({ step }) => step.kind === "reasoning" ? !step.completed : step.tool.status === "running" || step.tool.status === "waiting");
       const waiting = running && phase.items.some(({ step }) => step.kind === "tool" && waitsForPermission(step.tool));
-      const seconds = phaseThinkingSeconds(phase) ?? (thinkingPhases === 1 ? thinkingSeconds : undefined);
-      const base = { id: phase.items[0]!.step.id, kind: phase.kind, live, ...(waiting ? { verb: "等待确认", rest: "", waiting: true as const } : phaseLabel(phase, live, seconds)) };
+      const seconds = phaseThinkingSeconds(phase) ?? (header.thinking === 1 ? thinkingSeconds : undefined);
+      const base = { id: phase.items[0]!.step.id, kind: phase.kind, live, ...(waiting ? { verb: "等待你批准", rest: "", waiting: true as const } : phaseLabel(phase, live, seconds)) };
       if (phase.kind !== "thinking") {
         return { ...base, tools: phase.items.flatMap(({ step }) => step.kind === "tool" ? [toolCall(step.tool, interactive)] : []) };
       }
       const text = phaseText(phase);
       return {
-        ...base, summary: reasoningSummaryLine(text, live ? "live" : "settled"), expandable: !live && reasoningExpandable(text),
+        ...base,
+        // 限制时间线快照大小，组展开时自动读取长思考全文。
+        preview: text.slice(0, 1024), truncated: text.length > 1024,
+        summary: reasoningSummaryLine(text.slice(0, 1024), live ? "live" : "settled"), expandable: !live && reasoningExpandable(text),
         revision: `${fingerprint(text)}:${live ? "0" : "1"}`
       };
     })
   };
 }
 
-export function waitsForPermission(tool: TimelineTool): boolean {
-  return [tool, ...(tool.children ?? [])].some(({ permission }) => permission !== undefined && !permission.resolved);
-}
-
 function toolCall(tool: TimelineTool, interactive: boolean): BridgeToolCall {
   const row = activityToolRow(tool);
-  const script = tool.tool === "run_script" || tool.tool === "exec";
   const permissions = interactive ? [tool, ...(tool.children ?? [])].flatMap((call) => call.permission ? [permissionView(call)] : []) : [];
   return {
     id: tool.id, tool: tool.tool,
-    icon: script || tool.tool === "Bash" ? "terminal" : ["Read", "Write", "Edit", "apply_patch"].includes(tool.tool) ? "file" : "wrench",
-    verb: script ? "执行" : row.verb, object: script ? row.verb : row.object,
+    icon: toolIcon(tool.tool),
+    verb: toolActivityVerb(tool, row.verb), object: row.object,
     plus: row.plus || undefined, minus: row.minus || undefined, status: tool.status, duration: toolDuration(tool),
     revision: [tool, ...(tool.children ?? [])].map(toolRevision).join("|"), permissions: permissions.length ? permissions : undefined
   };

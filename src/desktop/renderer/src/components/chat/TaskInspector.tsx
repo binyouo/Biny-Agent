@@ -7,12 +7,13 @@ import { ExecutionTimeline } from "../MessageTimeline.js";
 import { MarkdownContent } from "../MarkdownContent.js";
 import { Icon } from "../Icon.js";
 import { NativeSelect } from "../NativeSelect.js";
+import { useChatResponseSettings } from "../../chatResponseSettings.js";
 
 interface Selection { projectId: string; sessionId?: string; taskRunId?: string; name: string; tool?: TimelineTool }
 const activeStatuses = new Set(["created", "queued", "running", "verifying", "needs_approval", "blocked", "delegated", "waiting"]);
 
-export function TaskInspector({ selection, initialStatus = "running", onPreviewFile, onOpenExternal }: {
-  selection: Selection; initialStatus?: unknown;
+export function TaskInspector({ selection, initialStatus = "running", bulk, onPreviewFile, onOpenExternal }: {
+  selection: Selection; initialStatus?: unknown; bulk?: { open: boolean };
   onPreviewFile(path: string): void; onOpenExternal(url: string): void;
 }): React.JSX.Element {
   const { projectId, sessionId, taskRunId, name, tool } = selection;
@@ -20,7 +21,9 @@ export function TaskInspector({ selection, initialStatus = "running", onPreviewF
     || tool.updates.some(update => update.customKind === "subagent" && typeof (update.customData as { taskId?: unknown } | undefined)?.taskId === "string")
     || typeof (tool.result as { taskRunId?: unknown } | undefined)?.taskRunId === "string";
   const identity = `${projectId}:${sessionId}:${taskRunId}`;
-  const [open, setOpen] = useState(true);
+  const { toolDetailExpansion } = useChatResponseSettings();
+  const [open, setOpen] = useState(toolDetailExpansion !== "never");
+  useEffect(() => { if (bulk) setOpen(bulk.open); }, [bulk]);
   const [attemptId, setAttemptId] = useState<string>();
   const [retry, setRetry] = useState(0);
   const [state, setState] = useState<{ identity: string; inspection: TaskInspection; activity: WorkerActivity[] }>();
@@ -150,7 +153,7 @@ export const TaskInspectionView = memo(function TaskInspectionView({ inspection,
   const turns = useMemo(() => projector.update(inspection, activity, recordedOutput), [projector, inspection, activity, recordedOutput]);
   const steps = useMemo(() => turns.flatMap(turn => turn.steps).filter(step => step.kind !== "user"), [turns]);
   return <div className="subagent-transcript">
-    {steps.length ? <ExecutionTimeline readOnly projectId={projectId} running={activeStatuses.has(inspection.attempts.find(attempt => attempt.attemptId === inspection.attemptId)?.status ?? inspection.status)} keepActivitiesOpen steps={steps}
+    {steps.length ? <ExecutionTimeline readOnly projectId={projectId} running={activeStatuses.has(inspection.attempts.find(attempt => attempt.attemptId === inspection.attemptId)?.status ?? inspection.status)} steps={steps}
       onPreviewFile={onPreviewFile} onOpenExternal={onOpenExternal} onResolvePermission={async () => {}} />
       : <p className="subagent-card-empty">{activeStatuses.has(inspection.status) ? "等待子代理输出…" : "没有执行正文。"}</p>}
     {inspection.messages.length ? <details className="subagent-messages"><summary>父子代理消息 · {inspection.messages.length}</summary><ol>{inspection.messages.map(message => <li key={message.id}>

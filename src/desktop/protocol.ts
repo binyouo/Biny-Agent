@@ -331,6 +331,7 @@ export const desktopIpc = {
   terminalEvent: "desktop:terminal:event",
   event: "desktop:agent:event",
   menuAction: "desktop:menu:action",
+  activitySummary: "desktop:activity:summary",
   recipeSuggestions: "desktop:recipe:suggestions",
   recipeState: "desktop:recipe:state",
   skillCatalog: "desktop:skill:catalog",
@@ -2022,6 +2023,7 @@ export interface DesktopApi {
   writeTerminal(terminalId: string, data: string): void;
   resizeTerminal(terminalId: string, cols: number, rows: number): void;
   disposeTerminal(terminalId: string): Promise<void>;
+  activitySummary(projectId: string, sessionId: string, anchor: string): Promise<Record<string, string>>;
   recipeSuggestions(projectId: string, sessionId: string): Promise<DesktopRecipeSuggestion[]>;
   setRecipeState(projectId: string, sessionId: string, recipeId: DesktopRecipeId, state: DesktopRecipeState): Promise<void>;
   skillCatalog(projectId?: string): Promise<DesktopSkillCatalogSnapshot>;

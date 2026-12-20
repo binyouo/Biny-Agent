@@ -150,7 +150,7 @@ async function measure(f, expanded) {
         return { rail: result.rail, script: result.script, calls: result.calls, expandedAnswer: result.expandedAnswer };
       }
       if (f.name === "thinking") {
-        find(".chat-phase-avatar").click();
+        find(".chat-activity-summary").click();
         await waitFor(() => find(".chat-activity-thinking")?.innerText.includes("先核对请求编号"));
       } else {
         find(".chat-activity-summary").click();
@@ -164,13 +164,13 @@ async function measure(f, expanded) {
         await waitFor(() => find(".chat-tool-row-detail [aria-label=命令输出]")?.innerText.trim() === "attempt-1");
       }
       box("rail", ".chat-activity-rail");
-      box("detail", f.name === "thinking" ? ".chat-activity-thinking" : ".chat-tool-row-detail [aria-label=命令输出]");
+      box("detail", f.name === "thinking" ? ".chat-think-body" : ".chat-tool-row-detail [aria-label=命令输出]");
       box("expandedAnswer", answer);
       return { rail: result.rail, detail: result.detail, expandedAnswer: result.expandedAnswer };
     }
     box("activity", ".chat-activity");
     result.titleStart = { X: find(".chat-activity-verb").getBoundingClientRect().x };
-    result.title = find(".chat-activity-summary").innerText.trim().replace(/\s+/gu, " ");
+    result.title = [find(".chat-activity-verb").innerText, find(".chat-activity-rest").innerText].join(" ").trim();
     if (find(".chat-activity-rail")) throw Error("初始活动未折叠");
   }
   return result;

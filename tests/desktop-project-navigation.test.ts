@@ -322,7 +322,7 @@ test("a newer chat navigation cancels a pending browser preview return", async t
   await h.emit("onSessionHandoff", { projectId: "a", sessionId: "session-a" });
   const read = h.holdRead();
   await h.emitComputer({ projectId: "b", sessionId: "session-b", revealBrowser: true });
-  await h.click('button.biny-sidebar-session-item[title="Conversation a"]');
+  await h.click('button.biny-sidebar-session-item[data-session-title="Conversation a"]');
   await read.resolve("b");
   assert.equal(h.projectName(), "Project a");
   assert.match(h.body(), /Discuss a/u);

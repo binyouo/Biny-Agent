@@ -3,8 +3,10 @@ import { commandOutputPreview, commandOutputText } from "../renderer/src/command
 import type { TimelineCommand, TimelineTool, TimelineToolStatus, TimelineTurn } from "../renderer/src/sessionTimeline.js";
 import { languageForPath, textLanguage } from "../renderer/src/syntaxHighlight.js";
 import { projectWebSearchView, type WebSearchResultView } from "../renderer/src/webSearchPresentation.js";
-import { activityPhases, phaseText, toolDuration, toolImages } from "./activityRows.js";
-import { executionEntries, visibleSteps } from "./timelineRows.js";
+import { activityPhases, executionEntries, phaseText } from "../renderer/src/activityGroup.js";
+import { toolIcon } from "../renderer/src/toolIcon.js";
+import { toolDuration, toolImages } from "./activityRows.js";
+import { visibleSteps } from "./timelineRows.js";
 
 export interface BridgeCode {
   text: string;
@@ -14,6 +16,7 @@ export interface BridgeCode {
 export interface BridgeChildCall {
   id: string;
   tool: string;
+  icon: ReturnType<typeof toolIcon>;
   status: TimelineToolStatus;
   duration?: string;
   args?: BridgeCode;
@@ -27,9 +30,10 @@ export type BridgeDetailBlock =
   | { kind: "note"; text: string }
   | { kind: "parameters"; fields: { name: string; value: string }[]; code: ({ name: string } & BridgeCode)[] }
   | { kind: "script"; status: TimelineToolStatus; callCount: number; calls: BridgeChildCall[]; saved?: string; stdout?: BridgeCode; value?: BridgeCode; error?: string; empty?: string }
-  | { kind: "command"; status: TimelineToolStatus; running: boolean; exitCode?: number; output?: string; truncated?: boolean; error?: string; empty?: string }
+  | { kind: "command"; command: string; status: TimelineToolStatus; running: boolean; exitCode?: number; output?: string; truncated?: boolean; error?: string; empty?: string }
   | { kind: "executed"; text: string }
   | { kind: "plain"; title?: string; text: string }
+  | { kind: "markdown"; title?: string; text: string }
   | { kind: "diff"; files: string[]; additions: number; deletions: number; text: string; marks: string }
   | { kind: "search"; query: string; provider?: string; running?: string; done: boolean; results: WebSearchResultView[] }
   | { kind: "file"; count?: string; text?: string; path?: string; language?: string }
@@ -50,7 +54,7 @@ export function timelineItemDetail(turns: readonly TimelineTurn[], itemId: strin
   for (const turn of turns.toReversed()) {
     for (const entry of executionEntries(visibleSteps(turn))) {
       const phase = Array.isArray(entry) ? activityPhases(entry).find((candidate) => candidate.items[0]?.step.id === itemId) : undefined;
-      if (phase) return { id: itemId, blocks: [{ kind: "thinking", text: clip(phaseText(phase)) }] };
+      if (phase) return { id: itemId, blocks: [{ kind: "thinking", text: phaseText(phase) }] };
     }
   }
   return undefined;
@@ -97,9 +101,14 @@ function toolBlocks(tool: TimelineTool): BridgeDetailBlock[] {
   if (optimization && !script) {
     note(`${optimization.kind === "ptc" ? "脚本筛选与聚合" : "RTK 命令输出压缩"} · ≈${optimization.beforeTokens.toLocaleString()} → ≈${optimization.afterTokens.toLocaleString()} tokens。工具结果估算，不代表账单节省。`);
   }
-  blocks.push(...parameters(command && !script ? tool.args ?? { command: command.command } : tool.args, tool.tool));
+  if (!command || script) blocks.push(...parameters(tool.args, tool.tool));
   if (script) blocks.push(scriptBlock(tool));
-  else if (command) blocks.push(commandBlock(tool, command, error));
+  else if (command) {
+    blocks.push(commandBlock(tool, command, error));
+    const { command: _input, description: _description, ...args } = record(tool.args) ?? {};
+    if (command.cwd && args.cwd === undefined) args.cwd = command.cwd;
+    if (Object.keys(args).length) blocks.push(...parameters(args, tool.tool));
+  }
   if (command) {
     if (typeof result?.executedCommand === "string") blocks.push({ kind: "executed", text: result.executedCommand });
     if (typeof result?.optimizationWarning === "string") note(result.optimizationWarning);
@@ -121,10 +130,15 @@ function toolBlocks(tool: TimelineTool): BridgeDetailBlock[] {
       running: running ? tool.updates.findLast((update) => update.text)?.text ?? "正在搜索网页…" : undefined
     });
   }
-  if ((tool.tool === "Skill" || tool.tool === "skill_call") && tool.display?.kind === "generic" && typeof tool.display.detail === "string") {
-    blocks.push({ kind: "plain", title: "技能介绍", text: tool.display.detail });
+  const isSkill = tool.tool === "Skill" || tool.tool === "skill_call";
+  if (isSkill && tool.display?.kind === "generic" && typeof tool.display.detail === "string") {
+    blocks.push({ kind: "markdown", title: "技能介绍", text: tool.display.detail });
   }
-  if (!script && !command && !search && !fileChange) {
+  const skillInstructions = isSkill && typeof result?.instructions === "string" && result.instructions.trim() ? result.instructions : undefined;
+  if (skillInstructions) {
+    blocks.push({ kind: "markdown", title: "技能说明", text: clip(skillInstructions) });
+  }
+  if (!script && !command && !search && !fileChange && !skillInstructions) {
     const payload = payloadBlock(tool);
     if (payload) blocks.push(payload);
   }
@@ -186,7 +200,7 @@ function scriptBlock(tool: TimelineTool): BridgeDetailBlock {
 
 function childCall(tool: TimelineTool): BridgeChildCall {
   return {
-    id: tool.id, tool: tool.tool, status: tool.status, duration: toolDuration(tool), error: tool.error,
+    id: tool.id, tool: tool.tool, icon: toolIcon(tool.tool), status: tool.status, duration: toolDuration(tool), error: tool.error,
     args: tool.args === undefined ? undefined : codeOf(tool.args, compactJson), result: tool.result === undefined ? undefined : codeOf(tool.result, compactJson)
   };
 }
@@ -206,7 +220,7 @@ function commandBlock(tool: TimelineTool, command: TimelineCommand, error: strin
   const exitCode = command.exitCode === 0 ? undefined : command.exitCode;
   const status = waiting ? "waiting" : tool.status === "success" && exitCode !== undefined ? "failed" : tool.status;
   return {
-    kind: "command", status, running: status === "running", exitCode, output: text || undefined, truncated: truncated || undefined, error,
+    kind: "command", command: command.command, status, running: status === "running", exitCode, output: text || undefined, truncated: truncated || undefined, error,
     empty: text || error ? undefined : status === "success" ? "已完成，无输出" : status === "running" ? "等待输出…" : "暂无输出"
   };
 }

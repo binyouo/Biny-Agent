@@ -18,12 +18,14 @@ interface BridgeOptions {
 /** 运行到界面关闭输入流或请求退出。界面崩溃时管道随之关闭，适配器不会残留。 */
 export async function runBridge({ environment, hostEntry, input, output }: BridgeOptions): Promise<void> {
   let stop!: () => void;
+  let exitCode = 0;
+  const failStop = (): void => { exitCode = 1; stop(); };
   const stopped = new Promise<void>((resolve) => { stop = resolve; });
   const outbox = new BridgeOutbox({
     write: (frame) => output.write(frame),
     onDrain: (listener) => { output.on("drain", listener); }
   }, { onError: (error) => { console.error("[bridge]", bridgeFailure(error).message); } });
-  output.on("error", stop);
+  output.on("error", failStop);
   const service = await BridgeService.create(environment, outbox, hostEntry, stop);
   const decoder = new BridgeFrameDecoder();
   let inFlight = 0;
@@ -57,20 +59,20 @@ export async function runBridge({ environment, hostEntry, input, output }: Bridg
     } catch (error) {
       // 分帧一旦错位就无法恢复边界，结束进程让界面重启适配器。
       console.error("[bridge]", bridgeFailure(error).message);
-      stop();
+      failStop();
     }
   });
   input.on("end", stop);
-  input.on("error", stop);
+  input.on("error", failStop);
   for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) process.once(signal, stop);
 
   await stopped;
   input.pause();
-  const timeout = setTimeout(() => process.exit(0), shutdownTimeoutMs);
+  const timeout = setTimeout(() => process.exit(exitCode), shutdownTimeoutMs);
   await service.close().catch((error: unknown) => { console.error("[bridge]", bridgeFailure(error).message); });
   outbox.close();
   await new Promise<void>((resolve) => { output.end(() => resolve()); output.once("error", () => resolve()); });
   clearTimeout(timeout);
-  process.exit(0);
+  process.exit(exitCode);
 }
 

@@ -13,6 +13,7 @@ import type { CapabilitySelectionValue, SessionToolSelection } from "../../../..
 import type { DesktopMcpServerSummary, DesktopSkillCatalogEntry, DesktopToolCatalogEntry } from "../../../../protocol.js";
 import { toolDisplayName, toolPresentation } from "../../../../../tools/presentation.js";
 import { useClosingPresence } from "../../useClosingPresence.js";
+import { toolIcon } from "../../toolIcon.js";
 import { Icon, type IconName } from "../Icon.js";
 import { ComposerPopover } from "./ComposerPopover.js";
 import { applyCapabilityNames, groupSelectionState, isCapabilitySelected, setMcpServersEnabled, toggleCapabilityName } from "./capabilitySelectionLogic.js";
@@ -305,26 +306,6 @@ function HintButton({ ariaChecked, children, className, hint, label, onClick, ro
       {tooltip.renderTooltip(hint)}
     </>
   );
-}
-
-function toolIcon(name: string, fallback: IconName): IconName {
-  switch (name) {
-    case "WebSearch": return "search";
-    case "WebFetch": return "globe";
-    case "Glob": return "folder-open";
-    case "Grep": return "text-search";
-    case "Read": return "file-text";
-    case "Edit":
-    case "apply_patch": return "file-pen";
-    case "Write": return "file";
-    case "Bash": return "terminal";
-    case "ProcessStatus": return "activity";
-    case "KillShell": return "stop";
-    case "Task": return "bot";
-    case "Skill": return "wand";
-    case "WidgetRenderer": return "chart";
-    default: return fallback;
-  }
 }
 
 function matches(query: string, ...parts: Array<string | undefined>): boolean {

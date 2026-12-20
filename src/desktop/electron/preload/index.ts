@@ -289,6 +289,7 @@ const api: DesktopApi = {
   getWorkspaceMediaUrl: async (projectId, relativePath) => await ipcRenderer.invoke(desktopIpc.getWorkspaceMediaUrl, projectId, relativePath),
   readInlineImage: async (projectId, relativePath, thumbnail) => await ipcRenderer.invoke(desktopIpc.readInlineImage, projectId, relativePath, thumbnail),
   openWorkspaceFile: async (projectId, relativePath) => await ipcRenderer.invoke(desktopIpc.openWorkspaceFile, projectId, relativePath),
+  activitySummary: async (projectId, sessionId, anchor) => await ipcRenderer.invoke(desktopIpc.activitySummary, projectId, sessionId, anchor),
   recipeSuggestions: async (projectId, sessionId) => await ipcRenderer.invoke(desktopIpc.recipeSuggestions, projectId, sessionId),
   setRecipeState: async (projectId, sessionId, recipeId, state) => await ipcRenderer.invoke(desktopIpc.recipeState, projectId, sessionId, recipeId, state),
   skillCatalog: async (projectId) => await readRequest(desktopIpc.skillCatalog, projectId),

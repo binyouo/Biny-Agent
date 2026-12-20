@@ -20,6 +20,7 @@ import type {
 import { MemoryStorage } from "../../../agent/context/memoryStorage.js";
 import { AgentMemoryClient } from "../../../runtime/memory/client.js";
 import { resolveToolModelAlias } from "../../../llm/toolModel.js";
+import { DesktopActivitySummary } from "./DesktopActivitySummary.js";
 import { IdentityStorage } from "../../../agent/context/identityStorage.js";
 import { randomUUID } from "node:crypto";
 import path from "node:path";
@@ -713,6 +714,15 @@ export class DesktopAgentManager {
       runtimeError,
       runtimeSnapshot
     };
+  }
+
+  private readonly activitySummaries = new DesktopActivitySummary();
+
+  async activitySummary(projectId: string, sessionId: string, anchor: string): Promise<Record<string, string>> {
+    const project = this.projects.requireProject(projectId);
+    const root = await this.projects.dataRoot(project);
+    const file = await resolveSessionFile(root, sessionId);
+    return await this.activitySummaries.read(root, file, anchor, await this.configStore.load(project.path));
   }
 
   async recipeSuggestions(projectId: string, sessionId: string): Promise<DesktopRecipeSuggestion[]> {
