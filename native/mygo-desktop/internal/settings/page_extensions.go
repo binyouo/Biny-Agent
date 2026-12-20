@@ -491,6 +491,7 @@ func (c *Center) pluginsPage() {
 
 	extensionList(func() {
 		ui.Dynamic(func() {
+			q := query.Get()
 			installed := tab.Get() == "installed"
 			source := catalog
 			if !installed {
@@ -525,7 +526,7 @@ func (c *Center) pluginsPage() {
 			ui.Column().Style(st.Width(st.Fill), st.Gap(12)).Children(func() {
 				for _, item := range data.Plugins {
 					item := item
-					if !matchesQuery(query.Get(), item.Name, item.Description, item.ID) {
+					if !matchesQuery(q, item.Name, item.Description, item.ID) {
 						continue
 					}
 					count++

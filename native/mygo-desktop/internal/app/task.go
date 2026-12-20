@@ -63,7 +63,11 @@ func (s *Store) taskCard(row *Row, parents []string) {
 			hintText("已在上层显示此子代理的执行记录。")
 			return
 		}
-		card := &taskCard{s: s, row: row, parents: append(slices.Clone(parents), key.id), open: ui.NewSignal(!row.taskCollapsed && s.toolDetailExpansion.Peek() != "never"), selected: ui.NewSignal(""), failure: ui.NewSignal(""), view: ui.NewSignal(&TaskView{}), rows: ui.NewSignalFunc([]*Row(nil), nil), reload: ui.NewSignal(0)}
+		initialOpen := !row.taskCollapsed && s.toolDetailExpansion.Peek() != "never"
+		if bulk := row.bulkOpen.Peek(); bulk != nil {
+			initialOpen = *bulk
+		}
+		card := &taskCard{s: s, row: row, parents: append(slices.Clone(parents), key.id), open: ui.NewSignal(initialOpen), selected: ui.NewSignal(""), failure: ui.NewSignal(""), view: ui.NewSignal(&TaskView{}), rows: ui.NewSignalFunc([]*Row(nil), nil), reload: ui.NewSignal(0)}
 		if key.id != "" && !key.deferred {
 			card.observe(key.id)
 		}
@@ -199,9 +203,6 @@ func taskAccent(color string) st.Color {
 }
 
 func (t *taskCard) header() {
-	if bulk := t.row.bulkOpen.Peek(); bulk != nil {
-		t.open.Set(*bulk)
-	}
 	ui.Watch(t.row.bulkOpen.Get, func(bulk, _ *bool) {
 		if bulk != nil {
 			t.row.taskCollapsed = !*bulk

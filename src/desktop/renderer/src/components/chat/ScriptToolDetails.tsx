@@ -25,7 +25,7 @@ export function ScriptToolDetails({ tool }: { tool: TimelineTool }): React.JSX.E
     <section className="script-result" aria-label="脚本结果">
       <div className="script-result-summary">
         <h4 className="tool-section-label">结果</h4>
-        <ToolExecutionStatus status={tool.status} />
+        <ToolExecutionStatus status={tool.status} hideFailed />
         {count > 0 ? <button type="button" className="script-calls-toggle" aria-expanded={showCalls} aria-controls={callsId} onClick={() => setShowCalls(!showCalls)}>
           <Icon name="chevron" size={12} />{count} tool {count === 1 ? "call" : "calls"}
         </button> : null}

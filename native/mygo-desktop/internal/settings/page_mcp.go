@@ -266,6 +266,7 @@ func (c *Center) mcpProject(project string) {
 
 	extensionList(func() {
 		ui.Dynamic(func() {
+			q, loginName := query.Get(), loginServer.Get()
 			data := snapshot.get()
 			revision := str(data, "configRevision")
 			if tab.Get() == "market" {
@@ -291,7 +292,7 @@ func (c *Center) mcpProject(project string) {
 				ui.Column().Style(st.Width(st.Fill), st.Gap(12)).Children(func() {
 					for _, entry := range entries {
 						entry := entry
-						if !matchesQuery(query.Get(), str(entry, "name"), str(entry, "description"), str(entry, "author"), str(entry, "category")) {
+						if !matchesQuery(q, str(entry, "name"), str(entry, "description"), str(entry, "author"), str(entry, "category")) {
 							continue
 						}
 						matched++
@@ -341,7 +342,7 @@ func (c *Center) mcpProject(project string) {
 				for _, raw := range list(data, "servers") {
 					server := fields(raw)
 					name := str(server, "name")
-					if !matchesQuery(query.Get(), name, str(server, "description"), strings.Join(texts(server, "toolNames"), " ")) {
+					if !matchesQuery(q, name, str(server, "description"), strings.Join(texts(server, "toolNames"), " ")) {
 						continue
 					}
 					count++
@@ -387,7 +388,7 @@ func (c *Center) mcpProject(project string) {
 									}).Disabled(blocked)
 								}
 								if enabled && (hasOAuth || authRequired) {
-									if loginServer.Get() == name {
+									if loginName == name {
 										button("取消登录", secondary, func() { cancel(); work.finish(nil) })
 									} else {
 										button("登录授权", quiet, func() { startLogin(name) }).Disabled(blocked)
@@ -471,12 +472,13 @@ func (c *Center) mcpProject(project string) {
 					extra := fetch[doc](c, "mcpDetails", project, name)
 					failure(extra.err.Get, extra.load)
 					ui.Dynamic(func() {
+						ready, errText := extra.ready.Get(), extra.err.Get()
 						resources := list(extra.get(), "resources")
 						section(fmt.Sprintf("资源 (%d)", len(resources)), func() {
 							if len(resources) == 0 {
-								if extra.ready.Get() {
+								if ready {
 									note("暂无可用资源")
-								} else if extra.err.Get() == "" {
+								} else if errText == "" {
 									note("正在读取资源…")
 								}
 								return

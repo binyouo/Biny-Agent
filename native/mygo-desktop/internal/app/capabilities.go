@@ -368,14 +368,14 @@ func (m *capabilityMenu) mcp() {
 			ui.Column().Style(st.Width(st.Fill), st.Padding(0, 14, 12, 14)).Children(func() {
 				ui.Text("选择要为此对话启用的 MCP 服务器。").Style(st.MarginBottom(8), st.TextColor(kit.Tertiary), kit.Font(12))
 				ui.Dynamic(func() {
-					servers := m.servers.Get()
+					servers, loaded, loadErr := m.servers.Get(), m.loaded.Get(), m.loadErr.Get()
 					switch {
-					case !m.loaded.Get() && m.loadErr.Get() != "":
+					case !loaded && loadErr != "":
 						ui.Column().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(6), st.Padding(6, 0, 2, 0), st.TextColor(kit.Red), kit.Font(12)).Children(func() {
-							ui.Text("读取失败：" + m.loadErr.Get()).Style(st.MaxLines(2))
+							ui.Text("读取失败：" + loadErr).Style(st.MaxLines(2))
 							roundPill("重试", m.readServers, solidPill)
 						})
-					case !m.loaded.Get():
+					case !loaded:
 						ui.Row().Role(ui.RoleStatus).Style(st.Width(st.Fill), st.Justify(st.Center), st.Margin(8, 0)).Children(func() { kit.Ring(12, 1.5, kit.Secondary, kit.Border, 700*time.Millisecond) })
 					case len(servers) == 0:
 						ui.Column().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(6), st.Padding(6, 0, 2, 0), st.TextColor(kit.Tertiary), kit.Font(12)).Children(func() {

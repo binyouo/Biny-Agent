@@ -265,7 +265,7 @@ function CommandLog({ tool, command, error, status }: { tool: TimelineTool; comm
       <ToolCodeBlock text={command.command} language="bash" label="命令" copyLabel="复制命令" />
       <section className="command-result" aria-label="命令结果">
         <div className="command-result-summary">
-          <ToolExecutionStatus status={resultStatus} />
+          <ToolExecutionStatus status={resultStatus} hideFailed />
           {nonzeroExit ? <span className="command-exit-code">退出码 {command.exitCode}</span> : null}
         </div>
         {output ? <div className="chat-command-result tool-code-block">
