@@ -2,7 +2,7 @@
 
 由 `node scripts/audit-mygo-parity.mjs` 生成。功能结论、验收范围和优先级见 [日常替代审计](MYGO_PARITY.md)。
 
-共 276 项，同名引用 205，未检出 45，专用协议 16，原生路径 10。
+共 277 项，同名引用 205，未检出 46，专用协议 16，原生路径 10。
 
 以 `src/desktop/protocol.ts` 中的 desktopIpc 为全集，含事件和窗口操作。按声明顺序逐项列出。证据路径相对于 `native/mygo-desktop/internal`，顶层 Go 文件除外。
 
@@ -258,6 +258,7 @@
 | `terminalEvent` | `desktop:terminal:event` | 原生路径 | panels/terminal.go |
 | `event` | `desktop:agent:event` | 未检出 | — |
 | `menuAction` | `desktop:menu:action` | 未检出 | — |
+| `activitySummary` | `desktop:activity:summary` | 未检出 | — |
 | `recipeSuggestions` | `desktop:recipe:suggestions` | 未检出 | — |
 | `recipeState` | `desktop:recipe:state` | 同名引用 | app/chat_notices.go |
 | `skillCatalog` | `desktop:skill:catalog` | 同名引用 | settings/page_extensions.go |

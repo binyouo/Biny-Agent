@@ -697,7 +697,7 @@ export class DesktopProjectService {
     patch: SessionCatalogMetadataPatch,
     expectedRevision?: string
   ): Promise<SessionCatalogRecord> {
-    return await updateSessionCatalogMetadata(await this.dataRoot(project), sessionId, patch, expectedRevision);
+    return await updateSessionCatalogMetadata(this.projectRoot(project), sessionId, patch, expectedRevision);
   }
 
   async markSessionRead(
@@ -920,6 +920,10 @@ export class DesktopProjectService {
     const project = this.state.project(projectIdValue);
     if (!project) throw new Error(`Unknown project: ${projectIdValue}`);
     return project;
+  }
+
+  projectRoot(project: DesktopProject): string {
+    return this.storage.projectRoot(project);
   }
 
   async dataRoot(project: DesktopProject): Promise<string> {

@@ -2957,7 +2957,7 @@ export class DesktopAgentManager {
 
   private async currentPersonalizationState(projectId: string, sessionId?: string): Promise<AgentPersonalizationState> {
     const project = this.projects.requireProject(projectId);
-    const persistenceRoot = await this.projects.dataRoot(project);
+    const persistenceRoot = this.projects.projectRoot(project);
     const [current, record] = await Promise.all([
       this.requireVersionedConfig().loadVersioned(project.path),
       sessionId === undefined ? undefined : readSessionCatalogRecord(persistenceRoot, sessionId)

@@ -55,7 +55,8 @@ test("session transfer cancellation does not read source or workspace; accepted 
   } });
   try {
     const { registerDesktopIpc } = await import("../src/desktop/electron/main/ipc.js");
-    registerDesktopIpc({ agents: manager, projects, settings: {}, getWindow: () => undefined } as unknown as Parameters<typeof registerDesktopIpc>[0]);
+    const { ipcMain: ipc, dialog, shell, nativeTheme, systemPreferences } = await import("electron");
+    registerDesktopIpc({ host: { ipc, dialog, shell, nativeTheme, systemPreferences }, agents: manager, projects, settings: {}, getWindow: () => undefined } as unknown as Parameters<typeof registerDesktopIpc>[0]);
     await import("../src/desktop/electron/preload/index.js");
     const api = exposed.biny as DesktopApi;
     const projections = t.mock.method(manager, "workspaceSnapshot", async () => { throw new Error("unrelated workspace unavailable"); });

@@ -75,4 +75,3 @@ export async function runBridge({ environment, hostEntry, input, output }: Bridg
   clearTimeout(timeout);
   process.exit(exitCode);
 }
-

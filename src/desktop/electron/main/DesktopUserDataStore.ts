@@ -18,8 +18,12 @@ export class DesktopUserDataStore {
     return path.join(agentDir(project.path), "attachments");
   }
 
+  projectRoot(project: DesktopProject): string {
+    return path.resolve(project.path);
+  }
+
   async ensureProjectData(project: DesktopProject): Promise<string> {
-    const targetRoot = path.resolve(project.path);
+    const targetRoot = this.projectRoot(project);
     await ensureAgentDirs(targetRoot);
     return targetRoot;
   }

@@ -728,7 +728,7 @@ const TypewriterMarkdown = memo(function TypewriterMarkdown({ active, content, o
   );
 });
 
-export function ExecutionTimeline({ readOnly,
+export function ExecutionTimeline({ readOnly, keepActivitiesOpen = false,
   sessionId,
   onPreviewFile,
   onOpenExternal,
@@ -746,6 +746,7 @@ export function ExecutionTimeline({ readOnly,
   onResolvePermission(requestId: string, result: PermissionResult): Promise<void>;
   projectId: string;
   readOnly: boolean;
+  keepActivitiesOpen?: boolean;
   running: boolean;
   steps: TimelineStep[];
   thinkingSeconds?: number;
@@ -764,7 +765,7 @@ export function ExecutionTimeline({ readOnly,
               onPreviewFile={onPreviewFile}
               onResolvePermission={readOnly ? undefined : onResolvePermission}
               projectId={projectId}
-              running={running && index === entries.length - 1}
+              running={running && (keepActivitiesOpen || index === entries.length - 1)}
               steps={entry}
               sessionId={sessionId}
               summaryReady={summaryReady}

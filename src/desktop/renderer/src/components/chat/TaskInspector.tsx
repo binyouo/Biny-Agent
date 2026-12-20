@@ -153,7 +153,7 @@ export const TaskInspectionView = memo(function TaskInspectionView({ inspection,
   const turns = useMemo(() => projector.update(inspection, activity, recordedOutput), [projector, inspection, activity, recordedOutput]);
   const steps = useMemo(() => turns.flatMap(turn => turn.steps).filter(step => step.kind !== "user"), [turns]);
   return <div className="subagent-transcript">
-    {steps.length ? <ExecutionTimeline readOnly projectId={projectId} running={activeStatuses.has(inspection.attempts.find(attempt => attempt.attemptId === inspection.attemptId)?.status ?? inspection.status)} steps={steps}
+    {steps.length ? <ExecutionTimeline readOnly keepActivitiesOpen projectId={projectId} running={activeStatuses.has(inspection.attempts.find(attempt => attempt.attemptId === inspection.attemptId)?.status ?? inspection.status)} steps={steps}
       onPreviewFile={onPreviewFile} onOpenExternal={onOpenExternal} onResolvePermission={async () => {}} />
       : <p className="subagent-card-empty">{activeStatuses.has(inspection.status) ? "等待子代理输出…" : "没有执行正文。"}</p>}
     {inspection.messages.length ? <details className="subagent-messages"><summary>父子代理消息 · {inspection.messages.length}</summary><ol>{inspection.messages.map(message => <li key={message.id}>

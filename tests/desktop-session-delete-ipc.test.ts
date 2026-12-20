@@ -61,7 +61,8 @@ test("batch-delete IPC confirms once, cancels without side effects, validates ta
       await createSessionFile(project.path, id, Buffer.from('{"type":"user_message","content":"fixture","time":"2026-01-01T00:00:00.000Z"}\n'));
     }
     const { registerDesktopIpc } = await import("../src/desktop/electron/main/ipc.js");
-    registerDesktopIpc({ agents: manager, settings: {}, getWindow: () => undefined } as unknown as Parameters<typeof registerDesktopIpc>[0]);
+    const { ipcMain: ipc, dialog, shell, nativeTheme, systemPreferences } = await import("electron");
+    registerDesktopIpc({ host: { ipc, dialog, shell, nativeTheme, systemPreferences }, agents: manager, settings: {}, getWindow: () => undefined } as unknown as Parameters<typeof registerDesktopIpc>[0]);
     await import("../src/desktop/electron/preload/index.js");
     const api = exposed.biny as DesktopApi;
     const target = (sessionId: string) => ({ projectId: project.id, sessionId });
