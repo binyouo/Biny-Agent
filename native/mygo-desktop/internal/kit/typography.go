@@ -25,8 +25,8 @@ const (
 	SizeSidebar  float32 = 14   // 侧栏项目与会话条目
 	SizeBody     float32 = 14   // 界面正文、顶栏、按钮与菜单项
 	SizeSettings float32 = 14.5 // 设置导航、设置行标题、分组标题
-	SizeComposer float32 = 15.5 // 输入框正文
-	SizeProse    float32 = 16.5 // 对话 Markdown 阅读正文与用户消息
+	SizeComposer float32 = 16   // 输入框正文
+	SizeProse    float32 = 13   // 对话 Markdown 阅读正文与用户消息
 	SizeSubhead  float32 = 16   // 次级标题、空态副标题
 	SizeTitle    float32 = 18   // 弹窗标题、空态标题
 	SizeHeading  float32 = 22   // 设置页与页面主标题
@@ -53,7 +53,7 @@ var (
 	TextCaption = st.Of(Font(SizeCaption), st.LineHeight(1.4))
 	TextSmall   = st.Of(Font(SizeSmall), st.LineHeight(1.45))
 	TextBody    = st.Of(Font(SizeBody), st.LineHeight(1.45))
-	TextProse   = st.Of(Font(SizeProse), st.LineHeight(1.62))
+	TextProse   = st.Of(Font(SizeProse), st.LineHeight(1.6))
 	TextMono    = st.Of(Mono, Font(SizeSmall), st.LineHeight(1.5))
 
 	registerFontsOnce sync.Once
@@ -116,7 +116,7 @@ func Scale() float32 { return FontSize.Get() / DefaultFontSize }
 // BodySize 把偏好基准字号换算成默认界面控件字号（13px 基准下为 14px）。
 func BodySize(base float32) float32 { return (base * SizeBody) / DefaultFontSize }
 
-// ProseSize 把偏好基准字号换算成对话正文阅读字号（13px 基准下为 16.5px）。
+// ProseSize 把偏好基准字号换算成对话正文阅读字号（13px 基准下为 13px）。
 func ProseSize(base float32) float32 { return (base * SizeProse) / DefaultFontSize }
 
 // Font 是按默认字号设计的文字尺寸，对应 calc(Npx * var(--font-scale))。

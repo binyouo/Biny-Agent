@@ -42,6 +42,8 @@ type toolCodeOpts struct {
 	MaxHeight        float32
 	// Dashed 用于工具参数，IsError 用红色描边，Wrap 让文字折行而不是横向滚动。
 	Dashed, IsError, Wrap bool
+	// Child 对应子代理内部调用的紧凑参数/结果块。
+	Child bool
 	// Bare 去掉自身的边框和底色，用于嵌进外层输出框。
 	Bare bool
 	// ExpandKey 非空时将展开状态持久化在 Store.expanded 中，流式更新不回弹。
@@ -52,7 +54,7 @@ type toolCodeOpts struct {
 
 // toolCodeBlock 显示带语法高亮的只读文本，复制按钮悬停时出现在右上角。
 func (s *Store) toolCodeBlock(o toolCodeOpts) ui.Element {
-	size := max(10, kit.SizeSmall*(kit.FontSize.Peek()/kit.DefaultFontSize))
+	size := max(10, 12*(kit.FontSize.Peek()/kit.DefaultFontSize))
 	trimmed := strings.TrimRight(o.Text, "\n")
 	lines := strings.Split(trimmed, "\n")
 	lang := resolveCodeLanguage(o.Language, o.Target, o.Text)
@@ -60,7 +62,11 @@ func (s *Store) toolCodeBlock(o toolCodeOpts) ui.Element {
 	if maxHeight <= 0 {
 		maxHeight = 340
 	}
-	natural := float32(len(lines))*size*codeBlockLineRatio + 20
+	padTop, padBottom, padLeft := float32(12), float32(12), float32(14)
+	if o.Child {
+		padTop, padBottom, padLeft = 8, 8, 10
+	}
+	natural := float32(len(lines))*size*1.5 + padTop + padBottom + 2
 	virtual := len(o.Text) > codeVirtualBytes || len(lines) > codeVirtualLines
 
 	copied := ui.NewSignal(false)
@@ -95,7 +101,7 @@ func (s *Store) toolCodeBlock(o toolCodeOpts) ui.Element {
 		st.When(!o.Bare && o.Dashed, st.BorderStyle(st.Dashed), st.BorderColor(kit.Fade(kit.Border, 0.6))),
 		st.When(!o.Bare && o.IsError, st.BorderColor(kit.Fade(kit.Red, 0.35))),
 	)
-	if !o.Bare {
+	if !o.Bare || o.GroupLabel != "" {
 		box = box.Role(ui.RoleGroup).Label(firstOf(o.GroupLabel, "代码块"))
 	}
 	return box.Children(func() {
@@ -106,7 +112,7 @@ func (s *Store) toolCodeBlock(o toolCodeOpts) ui.Element {
 			}
 			state := &editor.State{
 				Buffer: buffer, ReadOnly: true, LineNumbers: editor.LineNumbersOff,
-				Font: editor.Font{Family: kit.MonoFont, Size: size}, LineHeight: codeBlockLineRatio,
+				Font: editor.Font{Family: kit.MonoFont, Size: size}, LineHeight: 1.5,
 				NoActiveLine: true, NoFolding: true, NoStickyScroll: true, NoScrollPastEnd: true, NoIndentGuides: true,
 				NoInputMethod: true, NoDefinitionClick: true, NoDefinitionLink: true,
 				Theme: &editor.Theme{Background: kit.Code, Text: base},
@@ -117,11 +123,11 @@ func (s *Store) toolCodeBlock(o toolCodeOpts) ui.Element {
 		} else {
 			chunks := chunkCodeSpans(highlightCodeLines(lines, lang, base), codeChunkLines)
 			text := func(attrs ...st.Attr) st.Attr {
-				return st.Of(append([]st.Attr{st.Font(kit.MonoFont), st.FontSize(size), st.LineHeight(codeBlockLineRatio), st.TabSize(4), st.TextColor(base)}, attrs...)...)
+				return st.Of(append([]st.Attr{st.Font(kit.MonoFont), st.FontSize(size), st.LineHeight(1.5), st.TabSize(4), st.TextColor(base)}, attrs...)...)
 			}
 			ui.ScrollView().Style(st.Width(st.Fill), st.MinWidth(0), st.MaxHeight(maxHeight)).Children(func() {
 				if o.Wrap {
-					ui.Column().Selectable().Style(st.Width(st.Fill), st.MinWidth(0), st.Padding(10, 36, 10, 14)).Children(func() {
+					ui.Column().Selectable().Style(st.Width(st.Fill), st.MinWidth(0), st.Padding(padTop, 36, padBottom, padLeft)).Children(func() {
 						for _, chunk := range chunks {
 							ui.Spans(chunk).PreserveSpaces().Style(st.Width(st.Fill), text())
 						}
@@ -129,7 +135,7 @@ func (s *Store) toolCodeBlock(o toolCodeOpts) ui.Element {
 					return
 				}
 				ui.Column().Style(st.Width(st.Fill), st.MinWidth(0), st.Overflow(st.ScrollX)).Children(func() {
-					ui.Column().Selectable().Style(st.Padding(10, 36, 10, 14), st.NoShrink(true), st.Align(st.Start)).Children(func() {
+					ui.Column().Selectable().Style(st.Padding(padTop, 36, padBottom, padLeft), st.NoShrink(true), st.Align(st.Start)).Children(func() {
 						for _, chunk := range chunks {
 							ui.Spans(chunk).PreserveSpaces().Style(st.NoWrap(true), text())
 						}

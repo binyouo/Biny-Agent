@@ -281,7 +281,7 @@ func TestChatFixture(t *testing.T) {
 			buttons := f.bounds(t, r, "回复工具栏")
 			boxes["toolbar"] = buttons
 			left := buttons.X
-			for _, label := range []string{"复制回复", "朗读回复", "添加回应", "回复操作", "重新生成"} {
+			for _, label := range []string{"添加回应", "复制回复", "朗读回复", "重新生成", "回复操作"} {
 				found := false
 				for _, node := range r.AccessAll() {
 					b := node.Bounds
@@ -300,6 +300,7 @@ func TestChatFixture(t *testing.T) {
 			r.backend.set("item.detail", f.Detail)
 			if f.Name == "script" || f.Name == "agent" {
 				r.click("展开活动")
+				r.Advance(time.Second)
 				items := r.store.rows.Peek()[1].data.Peek().Items
 				if f.Name == "agent" {
 					var view TaskView
@@ -317,6 +318,7 @@ func TestChatFixture(t *testing.T) {
 				r.want("300ms")
 				r.wantNo("package demo")
 				r.click("内部调用 Read")
+				r.Advance(time.Second)
 				for _, text := range []string{"demo.go", "package demo", "读取完成", "42", "ARGS", "RESULT"} {
 					r.want(text)
 				}
@@ -324,10 +326,12 @@ func TestChatFixture(t *testing.T) {
 				boxes["calls"] = f.bounds(t, r, "内部工具调用")
 			} else if f.Name == "thinking" {
 				r.click("展开活动")
+				r.Advance(time.Second)
 				r.want("先核对请求编号")
 				r.wantNo("**检查会话记录**")
 			} else {
 				r.click("展开活动")
+				r.Advance(time.Second)
 				r.want("检查会话记录")
 				if f.Name == "mixed" {
 					r.want("复查执行结果")
@@ -336,7 +340,8 @@ func TestChatFixture(t *testing.T) {
 						t.Fatal("缺少执行阶段")
 					}
 				}
-				r.click("运行 echo attempt-1")
+				r.click("执行 echo attempt-1")
+				r.Advance(time.Second)
 				r.want("命令输出")
 				if _, ok := r.Find("attempt-1"); !ok {
 					t.Fatal("命令正文缺失", r.Texts())

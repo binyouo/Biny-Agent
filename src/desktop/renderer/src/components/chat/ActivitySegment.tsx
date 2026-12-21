@@ -79,8 +79,10 @@ export const ActivitySegment = memo(function ActivitySegment({
     defaultOpenById.set(step.id, defaultOpen && running && toolDetailDefaultOpen(step.tool.tool, toolDetailExpansion));
     toggleKeyByToolId.set(step.tool.id, step.id);
   }
-  defaultOpenRef.current = defaultOpenById;
-  toggleKeyRef.current = toggleKeyByToolId;
+  useEffect(() => {
+    defaultOpenRef.current = defaultOpenById;
+    toggleKeyRef.current = toggleKeyByToolId;
+  });
   if (!phases.length) return null;
 
   return (

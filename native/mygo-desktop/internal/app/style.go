@@ -8,7 +8,7 @@ import (
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 )
 
-const contentWidth = 760
+const contentWidth = 1200
 
 func clamp(v, lo, hi float32) float32 { return min(max(v, lo), hi) }
 
@@ -41,7 +41,7 @@ func (s *Store) documentOptions(fontSize float32) *markdown.Options {
 			FontSize:            fontSize,
 			Font:                kit.UIStack(kit.FontFamily.Peek()),
 			CodeFont:            kit.MonoFont,
-			LineHeight:          1.62,
+			LineHeight:          1.6,
 			CodeLineHeight:      1.5,
 			Text:                kit.Text,
 			Muted:               kit.Tertiary,
@@ -54,8 +54,8 @@ func (s *Store) documentOptions(fontSize float32) *markdown.Options {
 			CodeSize:            0.88,
 			InlineCodeSize:      0.90,
 			InlineCodeMargin:    0.16,
-			BlockSpacing:        0.88,
-			ItemSpacing:         0.30,
+			BlockSpacing:        0.75,
+			ItemSpacing:         0.5,
 			Headings:            markdownHeadings(),
 			ListIndent:          1.6,
 			QuoteBar:            kit.BorderStrong,

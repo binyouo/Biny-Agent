@@ -56,7 +56,7 @@ func (v *timelineView) reactionStrip(row *Row) {
 	margin := st.Padding(2, 0, 4, 0)
 	if isUser {
 		justify = st.Justify(st.End)
-		margin = st.MarginTop(2)
+		margin = st.MarginTop(5)
 	}
 	ui.DynamicOn(func() string {
 		return reactionsKey(row.data.Get().MessageID, v.s.state.Get().Reactions)
@@ -104,7 +104,7 @@ func (v *timelineView) reactionMenu(row *Row, open *ui.Signal[bool]) {
 	size, icon := float32(28), float32(15)
 	align := st.Start
 	if row.Kind == "user" {
-		size, icon = 26, 14
+		size, icon = 28, 16
 		align = st.End
 	}
 	anchor := kit.FilledIconButton("smile", size, icon, "添加回应", func() { open.Set(!open.Peek()) }).
@@ -180,7 +180,7 @@ func (v *timelineView) copyTurnText(turn, side, format string) {
 
 func (v *timelineView) userMenu(row *Row, open *ui.Signal[bool]) {
 	s := v.s
-	anchor := kit.FilledIconButton("more", 26, 14, "更多消息操作", nil).
+	anchor := kit.FilledIconButton("more", 28, 16, "更多消息操作", nil).
 		Style(st.Radius(8), st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Text), st.Background(kit.Hover)), st.When(open, st.Background(kit.Hover), st.TextColor(kit.Text)))
 	kit.DropMenu(anchor, open, kit.MenuOption{Label: "消息操作", Width: 204, Place: ui.Placement{Side: ui.SideBottom, Align: st.End, Offset: 6, EdgeMargin: 8}}, func(m *kit.Menu) {
 		data := row.data.Peek()

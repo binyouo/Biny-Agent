@@ -217,7 +217,12 @@ func (t *taskCard) header() {
 	ui.ButtonBase().Label(func() string { return title() + " · " + status() }).Expanded(t.open.Get).OnClick(func() {
 		t.row.taskCollapsed = t.open.Peek()
 		t.open.Set(!t.row.taskCollapsed)
-	}).Style(st.Width(st.Fill), st.Direction(st.Horizontal), st.Align(st.Center), st.Gap(8), st.MinHeight(44), st.Padding(9, 14), st.Background(kit.Fade(kit.Soft, 0.72)), st.Hover(st.Background(kit.Hover)), st.When(t.open.Get, st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.BorderSubtle)), kit.FocusRing, kit.Colors(kit.Quick)).Children(func() {
+	}).Style(st.Width(st.Fill), st.Direction(st.Horizontal), st.Align(st.Center), st.Gap(8), st.MinHeight(func() float32 {
+		if t.open.Peek() {
+			return 45
+		}
+		return 46
+	}), st.Padding(10, 14), st.Background(kit.Fade(kit.Soft, 0.72)), st.Hover(st.Background(kit.Hover)), st.When(t.open.Get, st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.BorderSubtle)), kit.FocusRing, kit.Colors(kit.Quick)).Children(func() {
 		ui.Box().Style(st.Size(26), st.Radius(8), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center), st.Background(kit.Fade(color, 0.14))).Children(func() { kit.Icon("person", 15).Style(st.TextColor(color)) })
 		ui.Text(title).Tooltip(title).Style(kit.Font(13), st.FontWeight(st.Medium), st.SingleLine(true), st.MinWidth(0), st.MaxWidth(st.Percent(55)))
 		activityChevron(t.open.Get)

@@ -115,7 +115,7 @@ func TestLiveTour(t *testing.T) {
 	r.click("模型供应商")
 	r.until("供应商详情", func() bool { return r.has("添加供应商") || r.has("搜索供应商") || r.has("mock-model") })
 	r.shot("tour-models")
-	for _, v := range []struct{ tab, label, shot string }{{"技能", "详情", "skills"}, {"MCP 服务器", "computer-use", "mcp"}, {"插件", "搜索插件", "plugins"}, {"浏览器", "地址栏搜索引擎", "browser"}} {
+	for _, v := range []struct{ tab, label, shot string }{{"技能", "查看内容", "skills"}, {"MCP 服务器", "computer-use", "mcp"}, {"插件", "搜索插件", "plugins"}, {"浏览器", "地址栏搜索引擎", "browser"}} {
 		r.click(v.tab)
 		r.until(v.tab, func() bool { return r.has(v.label) })
 		r.settle()

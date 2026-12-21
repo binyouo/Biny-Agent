@@ -30,11 +30,21 @@ type dateCalendar struct {
 var factSource = regexp.MustCompile("^session://([A-Za-z0-9_-]+)/([A-Za-z0-9_-]+)$")
 
 func (s *Store) dateDialog(target reference, dismiss func()) {
-	ui.Row().Style(st.Align(st.Center), st.Gap(8), st.Padding(2, 4, 0, 8)).Children(func() {
-		ui.Text("日期详情").Role(ui.RoleHeading).Style(kit.Grow, kit.Font(16), st.FontWeight(st.Semibold))
-		kit.FilledIconButton("close", 22, 14, "关闭", dismiss)
-	})
 	detail := ui.NewSignal[*dateDetail](nil)
+	hint := func(text string) ui.Element {
+		return ui.Text(text).Style(kit.Font(11.375), st.LineHeight(1.4286), st.TextColor(kit.Secondary))
+	}
+	ui.Column().Style(st.Padding(0, 4, 0, 8), st.Gap(0)).Children(func() {
+		ui.Row().Style(st.Align(st.Center), st.Gap(8)).Children(func() {
+			ui.Text("日期详情").Role(ui.RoleHeading).Style(kit.Grow, kit.Font(16.25), st.LineHeight(1.4), st.FontWeight(st.Semibold))
+			kit.FilledIconButton("close", 22, 14, "关闭", dismiss)
+		})
+		ui.Dynamic(func() {
+			if d := detail.Get(); d != nil {
+				ui.Text(d.Range.StartDate+" 至 "+d.Range.EndDate+"（结束日期不含） · "+d.Range.TimeZone).Style(kit.Font(9.75), st.LineHeight(1.185), st.TextColor(kit.Secondary))
+			}
+		})
+	})
 	failure, status := ui.NewSignal(""), ui.NewSignal("")
 	calendar := ui.NewSignal[*dateCalendar](nil)
 	calendarBusy, calendarError := ui.NewSignal(false), ui.NewSignal("")
@@ -94,12 +104,18 @@ func (s *Store) dateDialog(target reference, dismiss func()) {
 		}, "referenceIndexOriginal", target.ProjectID, session, id)
 	}
 	action := func(label string, run func()) ui.Element {
-		return ui.ButtonBase().Label(label).Style(st.Direction(st.Horizontal), st.Align(st.Center), st.Justify(st.Start), st.MinHeight(20), st.Radius(4), st.Hover(st.Background(kit.Hover))).OnClick(run).Children(func() { ui.Text(label) })
+		return ui.ButtonBase().Label(label).Style(st.Direction(st.Horizontal), st.Align(st.Center), st.Justify(st.Start), st.MinHeight(18), st.Radius(4), st.Hover(st.Background(kit.Hover))).OnClick(run).Children(func() {
+			ui.Text(label).Style(kit.Font(13), st.LineHeight(1.4))
+		})
 	}
-	group := func(label, coverage string) {
-		ui.Text(label).Role(ui.RoleHeading).Style(kit.Font(12), st.FontWeight(st.Semibold), st.MarginTop(16))
+	group := func(label, coverage string, first bool) {
+		top := float32(20)
+		if first {
+			top = 0
+		}
+		ui.Text(label).Role(ui.RoleHeading).Style(kit.Font(12), st.LineHeight(1.4118), st.FontWeight(st.Semibold), st.MarginTop(top), st.MarginBottom(6))
 		if coverage != "" {
-			hintText(coverage)
+			hint(coverage)
 		}
 	}
 	source := func(title, quote, session, message string) {
@@ -111,11 +127,11 @@ func (s *Store) dateDialog(target reference, dismiss func()) {
 			dismiss()
 			s.openSource(target.ProjectID, session, message)
 		}).Children(func() {
-			ui.Text(title).Style(st.FontWeight(st.Medium))
-			ui.Text(quote).Style(st.Width(st.Fill), st.TextColor(kit.Secondary))
+			ui.Text(title).Style(kit.Font(13), st.LineHeight(1.4), st.FontWeight(st.Medium))
+			ui.Text(quote).Style(kit.Font(13), st.LineHeight(1.4), st.Width(st.Fill), st.TextColor(kit.Secondary))
 		})
 	}
-	ui.ScrollView().Style(st.MaxHeight(600), st.MinHeight(0), st.Padding(2, 24, 21, 24), st.Gap(5)).Children(func() {
+	ui.ScrollView().Style(st.MaxHeight(600), st.MinHeight(0), st.Padding(13, 24, 15, 24), st.Gap(0)).Children(func() {
 		ui.Dynamic(func() {
 			if msg := failure.Get(); msg != "" {
 				ui.Text("读取失败：" + msg).Role(ui.RoleAlert).Style(st.TextColor(kit.Red))
@@ -124,13 +140,12 @@ func (s *Store) dateDialog(target reference, dismiss func()) {
 			}
 			d := detail.Get()
 			if d == nil {
-				hintText("正在读取…")
+				hint("正在读取…")
 				return
 			}
-			ui.Text(d.Range.StartDate+" 至 "+d.Range.EndDate+"（结束日期不含） · "+d.Range.TimeZone).Style(kit.Font(10), st.TextColor(kit.Secondary))
-			group("对话", d.Coverage.Conversations)
+			group("对话", d.Coverage.Conversations, true)
 			if len(d.Conversations) == 0 {
-				hintText("此范围没有对话。")
+				hint("此范围没有对话。")
 			}
 			var sessions []string
 			seen := map[string]bool{}
@@ -142,21 +157,21 @@ func (s *Store) dateDialog(target reference, dismiss func()) {
 				}
 			}
 			if d.HasMore.Conversations {
-				hintText("仅显示前 100 条。")
+				hint("仅显示前 100 条。")
 			}
-			group("工作事实", d.Coverage.Facts)
+			group("工作事实", d.Coverage.Facts, false)
 			if len(d.Facts) == 0 {
-				hintText("尚无已索引工作事实。")
+				hint("尚无已索引工作事实。")
 			}
 			for _, v := range d.Facts {
 				if ids := factSource.FindStringSubmatch(v.SourceURI); ids != nil {
 					source(v.Title+" · "+v.State, v.Quote, ids[1], ids[2])
 				} else {
-					hintText(v.Title + " · 来源已不可用")
+					hint(v.Title + " · 来源已不可用")
 				}
 			}
 			if d.HasMore.Facts {
-				hintText("仅显示前 50 条。")
+				hint("仅显示前 50 条。")
 			}
 			busy := func() bool { return index.Get() != "" }
 			for _, session := range sessions {
@@ -164,9 +179,9 @@ func (s *Store) dateDialog(target reference, dismiss func()) {
 			}
 			ui.Show(busy, func() { kit.Button("取消索引", cancel) })
 			ui.Show(func() bool { return status.Get() != "" }, func() { ui.Text(status).Role(ui.RoleStatus) })
-			group("一次性任务", d.Coverage.Scheduled)
+			group("一次性任务", d.Coverage.Scheduled, false)
 			if len(d.Scheduled) == 0 {
-				hintText("此范围没有一次性任务。")
+				hint("此范围没有一次性任务。")
 			}
 			for _, v := range d.Scheduled {
 				text := v.Name + " · " + v.DueAt + " · " + v.Status
@@ -176,19 +191,19 @@ func (s *Store) dateDialog(target reference, dismiss func()) {
 				ui.Text(text)
 			}
 			if d.HasMore.Scheduled {
-				hintText("仅显示前 100 条。")
+				hint("仅显示前 100 条。")
 			}
-			group("运行记录", d.Coverage.Runs)
+			group("运行记录", d.Coverage.Runs, false)
 			if len(d.Runs) == 0 {
-				hintText("此范围没有运行记录。")
+				hint("此范围没有运行记录。")
 			}
 			for _, v := range d.Runs {
 				ui.Text(v.Kind + " · " + v.OccurredAt + " · " + v.Status)
 			}
 			if d.HasMore.Runs {
-				hintText("仅显示前 100 条。")
+				hint("仅显示前 100 条。")
 			}
-			group("本机日历", "只在点击后读取，不保存到记忆。")
+			group("本机日历", "只在点击后读取，不保存到记忆。", false)
 			ui.Dynamic(func() {
 				c := calendar.Get()
 				title := "读取本机日历"
@@ -204,13 +219,13 @@ func (s *Store) dateDialog(target reference, dismiss func()) {
 					return
 				}
 				if len(c.Events) == 0 {
-					hintText("此范围没有日历事件。")
+					hint("此范围没有日历事件。")
 				}
 				for _, v := range c.Events {
 					ui.Text(v.Title + " · " + v.StartDate + "–" + v.EndDate)
 				}
 				if c.HasMore {
-					hintText("仅显示部分日历事件。")
+					hint("仅显示部分日历事件。")
 				}
 			})
 		})

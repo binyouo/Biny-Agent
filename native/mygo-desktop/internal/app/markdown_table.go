@@ -240,9 +240,9 @@ func (s *Store) chatTable(doc *parser.Document, i int, streaming func() bool, ma
 	ui.Column().Style(st.Width(st.Fill), st.Gap(4)).Children(func() {
 		ui.Dynamic(func() {
 			streamingNow := streaming()
-			ui.Row().Style(st.Width(st.Fill), st.Justify(st.End), st.Align(st.Center), st.Gap(4), st.Padding(0, 0, 4, 0)).Children(func() {
+			ui.Row().Style(st.Width(st.Fill), st.Justify(st.End), st.Align(st.Center), st.Gap(4), st.Padding(0, 0, 3, 0)).Children(func() {
 				copyMenu := ui.NewSignal(false)
-				kit.DropMenu(kit.IconButton("copy", 24, 14, "复制表格", nil).Disabled(streamingNow), copyMenu, kit.MenuOption{Label: "复制表格", Width: 160}, func(m *kit.Menu) {
+				kit.DropMenu(kit.IconButton("copy", 20, 14, "复制表格", nil).Disabled(streamingNow), copyMenu, kit.MenuOption{Label: "复制表格", Width: 160}, func(m *kit.Menu) {
 					m.Item("copy", "CSV", func() {
 						if streaming() {
 							return
@@ -263,7 +263,7 @@ func (s *Store) chatTable(doc *parser.Document, i int, streaming func() bool, ma
 					})
 				})
 				saveMenu := ui.NewSignal(false)
-				kit.DropMenu(kit.IconButton("download", 24, 14, "下载表格", nil).Disabled(streamingNow), saveMenu, kit.MenuOption{Label: "下载表格", Width: 180}, func(m *kit.Menu) {
+				kit.DropMenu(kit.IconButton("download", 20, 14, "下载表格", nil).Disabled(streamingNow), saveMenu, kit.MenuOption{Label: "下载表格", Width: 180}, func(m *kit.Menu) {
 					m.Item("file-text", "CSV", func() {
 						if streaming() {
 							return

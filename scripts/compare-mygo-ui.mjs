@@ -62,9 +62,11 @@ async function captureWidget(turns, dir) {
   if (!widget.executable) throw Error("交互卡片未完成");
   const web = mkdtempSync(path.join(tmp, "webkit-"));
   writeFileSync(path.join(web, "card.html"), widget.document);
+  const expected = read(path.join(dir, "electron.json"));
+  const widgetWidth = Math.round(expected.frame.W);
   execFileSync("go", ["test", "-mod=readonly", "-count=1", "-run", "^TestNativeEmbeddedFrames$/^card$", "./internal/app"], {
     cwd: path.join(root, "native/mygo-desktop"), stdio: "inherit", timeout: 120000,
-    env: { ...process.env, BINY_MYGO_EMBED_ROOT: web }
+    env: { ...process.env, BINY_MYGO_EMBED_ROOT: web, BINY_MYGO_EMBED_WIDTH: String(widgetWidth) }
   });
   const image = sharp(path.join(web, "mygo.png"));
   const { width, height } = await image.metadata();
@@ -95,9 +97,11 @@ async function compare(f, dir) {
   if (f.name === "widget") {
     // 整张图的 5% 容差可能漏掉消失的按钮。单独核对夹具中标题、进度条、按钮的深色像素。
     report.widget = {};
+    const widgetWidth = Math.round(expected.frame.W);
+    const progressScale = (widgetWidth - 32) / (468 - 32);
     for (const name of ["electron", "mygo"]) {
       const { data, info } = await sharp(path.join(dir, name + ".png")).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-      if (info.width !== 468 || info.height !== 128) throw Error(name + " 卡片尺寸异常");
+      if (info.width !== widgetWidth || info.height !== 128) throw Error(name + " 卡片尺寸异常");
       const counts = { title: 0, progress: 0, button: 0 };
       for (let i = 0; i < data.length; i += 3) {
         if (data[i] >= 100 || data[i + 1] >= 160 || data[i + 2] >= 160) continue;
@@ -108,7 +112,8 @@ async function compare(f, dir) {
         else if (x < 124) counts.button++;
       }
       report.widget[name] = counts;
-      if (counts.title < 200 || counts.progress < 2400 || counts.progress > 2800 || counts.button < 1800)
+      const minProgress = Math.round(2400 * progressScale), maxProgress = Math.round(2800 * progressScale);
+      if (counts.title < 200 || counts.progress < minProgress || counts.progress > maxProgress || counts.button < 1800)
         report.failures.push(name + " 卡片内容缺失或进度异常");
     }
   }

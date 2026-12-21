@@ -23,13 +23,13 @@ func (s *Store) composerArea(hero func() bool) {
 			if hero() {
 				return 32
 			}
-			return 16
+			return 12
 		}),
 		st.PaddingRight(func() float32 {
 			if hero() {
 				return 32
 			}
-			return 16 + s.panels.RailInset()
+			return 12
 		}),
 		st.PaddingBottom(func() float32 {
 			if hero() {
@@ -448,7 +448,7 @@ func (a action) button(content func()) ui.Element {
 }
 
 func (v *composerView) toolbar() {
-	ui.Row().Style(st.Width(st.Fill), st.MinHeight(42), st.NoShrink(true), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(6), st.Padding(0, 8, 8, 8)).Children(func() {
+	ui.Row().Style(st.Width(st.Fill), st.MinHeight(44), st.NoShrink(true), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(6), st.Padding(0, 8, 8, 8)).Children(func() {
 		ui.Row().Style(kit.Grow, st.Align(st.Center), st.Gap(8), st.Overflow(st.Clip)).Children(func() {
 			v.addButton()
 			ui.Show(func() bool { model, _, ok := v.s.currentModel(); return !ok || model.UsesTools() }, v.toolsButton)

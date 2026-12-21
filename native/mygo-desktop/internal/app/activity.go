@@ -78,7 +78,7 @@ func (v *timelineView) activity(row *Row) {
 		})
 	})
 	live := func() bool { return row.data.Get().Header.Live }
-	ui.Column().Role(ui.RoleGroup).Label("思考与工具调用").Style(st.Width(st.Fill), st.MinWidth(0), st.Margin(2, 0)).Children(func() {
+	ui.Column().Role(ui.RoleGroup).Label("思考与工具调用").Style(st.Width(st.Fill), st.MinWidth(0), st.MarginTop(2)).Children(func() {
 		// 先赋值再挂 Children，确保子闭包读取 FocusVisible 时已指向按钮本身，
 		// 避免使用 GroupFocusWithin 导致鼠标点击收起后箭头和标题一直停留在高亮态。
 		headerBtn := ui.ButtonBase()

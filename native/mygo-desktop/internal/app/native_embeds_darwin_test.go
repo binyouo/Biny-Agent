@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -60,6 +61,12 @@ addEventListener("message",({data,source})=>{
 			failed := make(chan error, 1)
 			var win *mygo.Window
 			snapshots := make(chan widgetAction, 8)
+			width := 468
+			if raw := os.Getenv("BINY_MYGO_EMBED_WIDTH"); raw != "" {
+				if parsed, err := strconv.Atoi(raw); err == nil && parsed > 0 {
+					width = parsed
+				}
+			}
 			mygo.RunOnMain(func() {
 				s := &Store{post: func(fn func()) {
 					mygo.RunOnMain(func() {
@@ -77,7 +84,7 @@ addEventListener("message",({data,source})=>{
 					}
 					return v, e
 				}
-				win = mygo.NewWindow(mygo.WindowOptions{Title: "MyGo render test", Hidden: true, Width: 468, Height: 360, Content: ui.View(func() {
+				win = mygo.NewWindow(mygo.WindowOptions{Title: "MyGo render test", Hidden: true, Width: width, Height: 360, Content: ui.View(func() {
 					var host *widgetHost
 					if name == "card" {
 						host = newWidgetHost(true)

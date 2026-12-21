@@ -16,7 +16,7 @@ const (
 	caretBlink         = 1200 * time.Millisecond
 	caretIdleStop      = 10 * time.Second
 	composerFontSize   = kit.SizeComposer
-	composerLineHeight = float32(24)
+	composerLineHeight = float32(22)
 )
 
 var (
