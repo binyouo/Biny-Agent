@@ -83,7 +83,7 @@ func TestLiveTour(t *testing.T) {
 	r.want("README.md")
 	r.shot("tour-chat")
 	r.want("先确认 README")
-	r.click("运行 检查文档")
+	r.click("执行 检查文档")
 	r.until("命令退出码", func() bool { return r.has("退出码 3") && r.has("正在检查") })
 	r.shot("tour-command")
 	r.Scroll(ui.Point{X: 600, Y: 300}, 0, -3000)

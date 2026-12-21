@@ -59,6 +59,32 @@ export function waitsForPermission(tool: TimelineTool): boolean {
   return [tool, ...(tool.children ?? [])].some(({ permission }) => permission && !permission.resolved);
 }
 
+const toolDescriptionCache = new WeakMap<TimelineTool, string | undefined>();
+function cachedToolDescription(tool: TimelineTool): string | undefined {
+  if (toolDescriptionCache.has(tool)) return toolDescriptionCache.get(tool);
+  const value = toolDescription(tool);
+  toolDescriptionCache.set(tool, value);
+  return value;
+}
+
+const toolRowCache = new WeakMap<TimelineTool, ReturnType<typeof activityToolRow>>();
+function cachedToolRow(tool: TimelineTool): ReturnType<typeof activityToolRow> {
+  const cached = toolRowCache.get(tool);
+  if (cached) return cached;
+  const value = activityToolRow(tool);
+  toolRowCache.set(tool, value);
+  return value;
+}
+
+const toolPathCache = new WeakMap<TimelineTool, string | undefined>();
+function cachedToolPath(tool: TimelineTool): string | undefined {
+  if (toolPathCache.has(tool)) return toolPathCache.get(tool);
+  const value = tool.fileChange?.path ?? tool.path ?? (tool.display?.kind === "file_io" ? tool.display.path : undefined)
+    ?? (tool.args as { path?: string } | null)?.path;
+  toolPathCache.set(tool, value);
+  return value;
+}
+
 export function groupSummary(phases: ActivityPhase[], running: boolean, thinkingSeconds?: number) {
   const counts = new Map<string, number>();
   const files = new Set<string>();
@@ -87,18 +113,19 @@ export function groupSummary(phases: ActivityPhase[], running: boolean, thinking
       if (step.kind !== "tool") continue;
       const tool = step.tool;
       tools++;
-      if (tools === 1) description = toolDescription(tool);
+      if (tools === 1) description = cachedToolDescription(tool);
       waiting ||= waitsForPermission(tool);
       if (running && (tool.status === "running" || tool.status === "waiting")) liveStep = tools;
       const edit = tool.tool === "Edit" || tool.tool === "Write" || tool.tool === "apply_patch";
-      const path = tool.fileChange?.path ?? tool.path ?? (tool.display?.kind === "file_io" ? tool.display.path : undefined)
-        ?? (tool.args as { path?: string } | null)?.path;
-      if (edit && typeof path === "string" && path && tool.status === "success") {
-        files.add(path);
-        continue;
+      if (edit) {
+        const path = cachedToolPath(tool);
+        if (typeof path === "string" && path && tool.status === "success") {
+          files.add(path);
+          continue;
+        }
       }
       const verb = phase.kind === "exploring" ? "查看" : edit ? "修改"
-        : phase.kind === "running" || tool.tool === "run_script" || tool.tool === "exec" ? "运行" : activityToolRow(tool).verb;
+        : phase.kind === "running" || tool.tool === "run_script" || tool.tool === "exec" ? "运行" : cachedToolRow(tool).verb;
       counts.set(verb, (counts.get(verb) ?? 0) + 1);
     }
   }

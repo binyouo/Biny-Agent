@@ -35,6 +35,7 @@ const bootstrap = {
 };
 const doc = { session, liveEvents: [], events: f.events };
 const answers = {
+  activitySummary: {},
   taskInspection: f.inspection,
   referenceDateDetail: f.dateDetail,
   commitSelection: null,

@@ -170,6 +170,11 @@ async function buildRuntime() {
   })) cpSync(path.join(root, source), path.join(runtime, "embeds", file));
   const packages = importedPackages(path.join(runtime, "dist"));
   const count = installClosure(packages);
+  const ptyRoot = path.join(modules, "node-pty");
+  for (const helper of [
+    path.join(ptyRoot, "prebuilds", `${process.platform}-${process.arch}`, "spawn-helper"),
+    path.join(ptyRoot, "build/Release/spawn-helper")
+  ]) if (existsSync(helper)) chmodSync(helper, 0o755);
   bundleNode();
   bundleHelper();
   console.log(`运行时：Node ${process.version}（${platform}），直接依赖 ${packages.length} 个，共 ${count} 个包。`);

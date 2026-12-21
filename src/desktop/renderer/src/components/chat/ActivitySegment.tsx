@@ -1,4 +1,4 @@
-import React, { memo, useEffect, useId, useRef, useState } from "react";
+import React, { memo, useCallback, useEffect, useId, useRef, useState } from "react";
 import type { PermissionResult } from "../../../../../permission/PermissionManager.js";
 import { activityPhases, groupSummary, phaseText, type ActivityStep } from "../../activityGroup.js";
 import { useChatResponseSettings } from "../../chatResponseSettings.js";
@@ -32,6 +32,17 @@ export const ActivitySegment = memo(function ActivitySegment({
   const tools = steps.flatMap(step => step.kind === "tool" ? [step.tool] : []);
   const [toolChoices, setToolChoices] = useState<ReadonlyMap<string, boolean>>(() => new Map());
   const defaultOpen = running || (!collapseThinking && summary.thinking > 0);
+  const defaultOpenRef = useRef(new Map<string, boolean>());
+  const toggleKeyRef = useRef(new Map<string, string>());
+  const toggleTool = useCallback((id: string) => {
+    setToolChoices(current => {
+      const key = toggleKeyRef.current.get(id) ?? id;
+      const next = new Map(current);
+      const fallback = defaultOpenRef.current.get(key) ?? false;
+      next.set(key, !(current.get(key) ?? fallback));
+      return next;
+    });
+  }, []);
   const [choice, setChoice] = useState<{ open: boolean; bulk?: ActivitySegmentProps["bulk"] }>();
   const [previous, setPrevious] = useState({ running, collapseThinking });
   if (previous.running !== running || previous.collapseThinking !== collapseThinking) {
@@ -61,6 +72,15 @@ export const ActivitySegment = memo(function ActivitySegment({
     return () => { active = false; observer.disconnect(); };
   }, [summaryReady, running, anchor, projectId, sessionId]);
   const links = { projectId, onPreviewFile, onOpenExternal };
+  const defaultOpenById = new Map<string, boolean>();
+  const toggleKeyByToolId = new Map<string, string>();
+  for (const step of steps) {
+    if (step.kind !== "tool") continue;
+    defaultOpenById.set(step.id, defaultOpen && running && toolDetailDefaultOpen(step.tool.tool, toolDetailExpansion));
+    toggleKeyByToolId.set(step.tool.id, step.id);
+  }
+  defaultOpenRef.current = defaultOpenById;
+  toggleKeyRef.current = toggleKeyByToolId;
   if (!phases.length) return null;
 
   return (
@@ -82,9 +102,9 @@ export const ActivitySegment = memo(function ActivitySegment({
               ) : phase.items.map(({ step }) => {
                 if (step.kind !== "tool") return null;
                 const key = step.id;
-                const show = toolChoices.get(key) ?? (defaultOpen && running && toolDetailDefaultOpen(step.tool.tool, toolDetailExpansion));
+                const show = toolChoices.get(key) ?? defaultOpenById.get(key) ?? false;
                 return <ToolCallCard {...links} key={step.id} tool={step.tool} open={show}
-                  onToggle={() => setToolChoices(current => new Map(current).set(key, !show))} onResolvePermission={onResolvePermission} />;
+                  onToggle={toggleTool} onResolvePermission={onResolvePermission} />;
               })}
             </div>)}
           </div> : null}
