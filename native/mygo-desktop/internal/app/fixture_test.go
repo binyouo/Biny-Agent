@@ -170,9 +170,9 @@ func TestChatFixture(t *testing.T) {
 		title := row.Title
 		boxes["title"] = title
 		if detail := row.Header.Detail; detail != "" {
+			boxes["title"] = title + " " + detail
 			if row.Header.Live || row.Header.Waiting || isThinkingOnly(row) {
 				r.want(detail)
-				boxes["title"] = title + " " + detail
 			} else {
 				r.wantNo(detail)
 			}

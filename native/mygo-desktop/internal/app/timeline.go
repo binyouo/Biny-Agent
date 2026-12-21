@@ -1095,7 +1095,7 @@ func (v *timelineView) footer(row *Row) {
 						parts = append(parts, data.Duration)
 					}
 					return strings.Trim(strings.Join(parts, " · "), " ·")
-				}).Style(kit.Font(kit.SizeCaption), kit.Tabular, st.TextColor(kit.Tertiary), st.SingleLine(true), st.MinWidth(0)).Tooltip(func() string {
+				}).Style(kit.Font(11), kit.Tabular, st.TextColor(kit.Tertiary), st.SingleLine(true), st.MinWidth(0)).Tooltip(func() string {
 					data := row.data.Get()
 					if !s.showTokens.Get() {
 						return data.Model
