@@ -45,7 +45,11 @@ async function start(text: string): Promise<string> {
 
 const desktop = async (method: string, ...args: unknown[]): Promise<any> => await client.desktop(method, ...args);
 const row = (sessionId: string, kind: string): any => client.timeline(sessionId).findLast((item: any) => item.kind === kind);
-const idle = (sessionId: string): Promise<unknown> => client.until(() => client.sessions.get(sessionId)?.busy === false && row(sessionId, "user") && !row(sessionId, "status"), "回合结束");
+const idle = (sessionId: string): Promise<unknown> => client.until(() => {
+  const user = row(sessionId, "user");
+  const actions = row(sessionId, "actions");
+  return client.sessions.get(sessionId)?.busy === false && user && actions?.turn === user.turn && !row(sessionId, "status");
+}, "回合结束");
 // 新会话会先发出空闲快照，随后才进入推理。按同一轮已持久化的回复确认完成。
 async function answeredTurn(sessionId: string, messageId?: string): Promise<string> {
   return await client.until(() => {
