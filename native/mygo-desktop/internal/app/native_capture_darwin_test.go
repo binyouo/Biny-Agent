@@ -29,6 +29,7 @@ func TestNativeWindowCapture(t *testing.T) {
 		"render.pattern": map[string]any{"document": `<body style="margin:0;background:rgb(0,200,0)"></body>`},
 	}}
 	var win *mygo.Window
+	var card *mygo.WebView
 	var store *Store
 	post := func(fn func()) {
 		mygo.RunOnMain(func() {
@@ -50,11 +51,16 @@ func TestNativeWindowCapture(t *testing.T) {
 	}
 	mygo.RunOnMain(func() {
 		store = NewStore(backend, desk.OpenPrefs(""), Platform{TextReader: os.Getenv("BINY_MYGO_TEXT_READER"),
-			NewPage:       func(options mygo.WebViewOptions) (*mygo.WebView, error) { return win.NewWebView(options) },
+			NewPage: func(options mygo.WebViewOptions) (page *mygo.WebView, err error) {
+				page, err = win.NewWebView(options)
+				card = page
+				return
+			},
 			CaptureWindow: func(done func([]byte, error)) { go func() { done(win.CapturePage()) }() }}, post)
 		win = mygo.NewWindow(mygo.WindowOptions{Title: "MyGo capture test", Width: 1000, Height: 700, Hidden: true, Content: ui.View(store.View)})
 		win.SetIgnoreMouseEvents(true)
 		win.SetOpacity(0)
+		win.SetAlwaysOnTop(true) // 窗口被完全挡住时框架暂停布局和绘制
 		win.ShowInactive()
 		win.Update(func() {
 			store.OnPhase(bridge.Ready, nil)
@@ -70,7 +76,19 @@ func TestNativeWindowCapture(t *testing.T) {
 		store.OnEvent(frame)
 	})
 	wait("网页卡片", func() bool { return len(e.marks.webs) > 0 })
-	time.Sleep(time.Second) // 等进场动画结束，标题停在最终位置，网页也画完
+	// 网页首次绘制的快慢取决于机器，画出来之后再截图。
+	for deadline := time.Now().Add(15 * time.Second); ; time.Sleep(100 * time.Millisecond) {
+		data, err := card.CapturePage()
+		if err == nil {
+			if page, err := decodeCapture(data); err == nil && greenPixels(page) > 0 {
+				break
+			}
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("网页卡片一直没有画出来：%d 字节，%v", len(data), err)
+		}
+	}
+	time.Sleep(time.Second) // 等进场动画结束，标题停在最终位置
 	post(store.CaptureWindow)
 	wait("截图预览", func() bool { return e.shown.Peek() != nil && len(e.shot.private) > 0 && !e.checking.Peek() })
 
@@ -78,13 +96,7 @@ func TestNativeWindowCapture(t *testing.T) {
 	if ratio := float64(shot.image.Rect.Dx()) / float64(shot.image.Rect.Dy()); ratio < 1.3 || ratio > 1.55 {
 		t.Errorf("画面比例不对：%v", shot.image.Rect)
 	}
-	green := 0
-	for i := 0; i < len(shot.image.Pix); i += 4 {
-		if p := shot.image.Pix[i:]; p[0] < 60 && p[1] > 150 && p[2] < 60 {
-			green++
-		}
-	}
-	if green < shot.image.Rect.Dx()*20 {
+	if green := greenPixels(shot.image); green < shot.image.Rect.Dx()*20 {
 		t.Errorf("网页卡片没有进入截图，只有 %d 个像素", green)
 	}
 	if store.platform.TextReader != "" {
@@ -124,11 +136,22 @@ func TestNativeWindowCapture(t *testing.T) {
 	if dir := os.Getenv("BINY_MYGO_SHOTS"); dir != "" {
 		_ = os.WriteFile(filepath.Join(dir, "native-capture.png"), data, 0o600)
 	}
-	if saved, err := decodeCapture(data); err != nil || saved.Rect != shot.image.Rect {
-		t.Fatalf("保存的图片 %v", err)
+	if saved, err := decodeCapture(data); err != nil {
+		t.Fatal(err)
+	} else if saved.Rect != shot.image.Rect {
+		t.Fatalf("保存的图片尺寸 %v，预览是 %v", saved.Rect, shot.image.Rect)
 	}
 	blurred := composeCapture(shot.image, captureLayout{captureEdit: captureEdit{crop: shot.image.Rect}, blurs: shot.private})
 	if before, after := contrast(shot.image, title), contrast(blurred, title); after*2 > before {
 		t.Errorf("模糊前后明暗差 %d → %d，文字仍可分辨", before, after)
 	}
+}
+
+func greenPixels(img *image.RGBA) (count int) {
+	for i := 0; i < len(img.Pix); i += 4 {
+		if p := img.Pix[i:]; p[0] < 60 && p[1] > 150 && p[2] < 60 {
+			count++
+		}
+	}
+	return count
 }

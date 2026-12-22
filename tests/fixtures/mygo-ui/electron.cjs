@@ -7,6 +7,14 @@ const [html, input, output] = process.argv.slice(2);
 app.setPath("userData", process.env.HOME);
 app.on("window-all-closed", () => {});
 
+// Retina 屏上的截图是逻辑尺寸的 2 倍，统一缩到 1 倍，与确认过的基准一致。
+async function screenshot(page, region) {
+  const image = await page.capturePage(region);
+  const ratio = await page.executeJavaScript("devicePixelRatio");
+  const { width, height } = image.getSize();
+  return (ratio === 1 ? image : image.resize({ width: Math.round(width / ratio), height: Math.round(height / ratio), quality: "best" })).toPNG();
+}
+
 async function measure(f, expanded) {
   const waitFor = async (test) => {
     const stop = performance.now() + 8000;
@@ -227,16 +235,17 @@ app
       const capture = (expanded) => page.executeJavaScript(`(${measure.toString()})(${JSON.stringify(f)},${JSON.stringify(expanded)})`);
       const rects = await capture(false);
       // 等待窗口合成器提交切页后的画面，隐藏窗口的第一帧可能仍是对话页。
-      if (f.page) {
+      const settle = async () => {
         await page.capturePage();
         await page.executeJavaScript("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
-      }
+      };
+      if (f.page) await settle();
       const save = async (name) =>
-        fs.writeFileSync(path.join(dir, name + ".png"), (await page.capturePage()).toPNG({ scaleFactor: 1 }));
+        fs.writeFileSync(path.join(dir, name + ".png"), await screenshot(page));
       if (f.name === "widget") {
         const { X, Y, W, H } = rects.frame;
         const region = { x: Math.round(X), y: Math.round(Y), width: Math.round(W), height: Math.round(H) };
-        fs.writeFileSync(path.join(dir, "electron.png"), (await page.capturePage(region)).toPNG({ scaleFactor: 1 }));
+        fs.writeFileSync(path.join(dir, "electron.png"), await screenshot(page, region));
         await page.mainFrame.frames[0].executeJavaScript('document.querySelector("button").click()');
         await capture(true);
         await save("electron-window");
@@ -262,6 +271,8 @@ app
       if (f.name === "source" || f.name === "reply") await capture(true);
       if (f.activity || f.dateDetail || f.inspection) {
         Object.assign(rects, await capture(true));
+        // 弹窗的淡入在合成器里进行，隐藏窗口的第一帧可能仍是淡入途中的画面。
+        if (f.dateDetail) await settle();
         await save("electron-expanded");
       }
       if (f.inspection) {

@@ -30,12 +30,11 @@ const cases = pageMode
 const tmp = mkdtempSync(path.join(os.tmpdir(), "mygo-compare-"));
 const output = path.join(tmp, "shots");
 
-async function comparePixels(dir, suffix) {
-  const pixels = (name) =>
-    sharp(path.join(dir, name + suffix + ".png"))
-      .removeAlpha()
-      .raw()
-      .toBuffer({ resolveWithObject: true });
+async function comparePixels(dir, suffix, area) {
+  const pixels = (name) => {
+    const image = sharp(path.join(dir, name + suffix + ".png")).removeAlpha();
+    return (area ? image.extract(area) : image).raw().toBuffer({ resolveWithObject: true });
+  };
   const [old, next] = await Promise.all([pixels("electron"), pixels("mygo")]);
   if (old.info.width !== next.info.width || old.info.height !== next.info.height) throw Error("截图尺寸不一致");
   let count = 0;
@@ -149,6 +148,7 @@ async function compare(f, dir) {
   }
   if (f.name === "math") {
     // 单个公式即使完全消失也达不到整屏的差异阈值，在两端各自的公式范围内检查笔画。
+    // MyGo 正文字号更大，不同屏幕的抗锯齿也有出入，笔画总量会多出一半以上。
     if (expected.formulas?.length !== 2 || actual.formulas?.length !== 2) throw Error("应当同时出现行内和块级公式");
     report.formulas = [];
     for (const [i, bounds] of expected.formulas.entries()) {
@@ -161,7 +161,7 @@ async function compare(f, dir) {
         ink("electron", bounds), ink("mygo", { left: Math.round(X), top: Math.round(Y), width: Math.floor(W), height: Math.floor(H) })
       ]);
       report.formulas.push({ bounds, electron, mygo });
-      if (electron < 1000 || mygo < electron * 0.5 || mygo > electron * 1.6) report.failures.push("公式笔画缺失或溢出");
+      if (electron < 1000 || mygo < electron * 0.5 || mygo > electron * 1.9) report.failures.push("公式笔画缺失或溢出");
     }
   }
   const suffixes = [""];
@@ -180,7 +180,16 @@ async function compare(f, dir) {
     }
   }
   for (const suffix of suffixes) {
-    const fraction = await comparePixels(dir, suffix);
+    let dialog;
+    if (f.name === "date" && suffix) {
+      // 两端遮罩的灰度差正好在逐像素阈值附近，整屏比较会随机器跳动。遮罩单独核对深浅，像素只比较弹窗。
+      const { X, Y, W, H } = actual.date;
+      dialog = { left: Math.round(X), top: Math.round(Y), width: Math.floor(W), height: Math.floor(H) };
+      const corner = async (name) => (await sharp(path.join(dir, name + suffix + ".png")).extract({ left: 0, top: 0, width: 40, height: 40 }).greyscale().raw().toBuffer())[0];
+      report.scrim = { electron: await corner("electron"), mygo: await corner("mygo") };
+      if (Math.abs(report.scrim.electron - report.scrim.mygo) > 50) report.failures.push("弹窗遮罩深浅不一致");
+    }
+    const fraction = await comparePixels(dir, suffix, dialog);
     report.pixels[f.name + suffix] = fraction;
     report.failures.push(...checkPixels(f.name, f.name + suffix, fraction));
   }

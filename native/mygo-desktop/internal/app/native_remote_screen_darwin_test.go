@@ -96,6 +96,7 @@ func TestNativeRemoteScreen(t *testing.T) {
 		clients.open("biny://connect?test")
 		win.SetIgnoreMouseEvents(true)
 		win.SetOpacity(0)
+		win.SetAlwaysOnTop(true) // 窗口被完全挡住时框架暂停布局和绘制
 		win.ShowInactive()
 		win.Update(func() {
 			client.receive([]byte(`{"kind":"connected","hostName":"Studio Mac","relay":"relay.example"}`))

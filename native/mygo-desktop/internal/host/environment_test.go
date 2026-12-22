@@ -3,6 +3,7 @@ package host
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -10,6 +11,9 @@ import (
 
 func layoutAt(t *testing.T, env map[string]string) (Layout, error) {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("这里用的是 macOS 绝对路径，Windows 的规则由 TestWindowsLayout 检查")
+	}
 	return resolve(false, func(name string) string { return env[name] }, "/Applications/示例/Contents/MacOS/app", "/Users/someone")
 }
 

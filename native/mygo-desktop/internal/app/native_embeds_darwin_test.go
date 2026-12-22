@@ -97,6 +97,7 @@ addEventListener("message",({data,source})=>{
 				if name == "card" {
 					win.SetIgnoreMouseEvents(true)
 					win.SetOpacity(0)
+					win.SetAlwaysOnTop(true) // 窗口被完全挡住时框架暂停布局和绘制
 					win.ShowInactive()
 				}
 			})
