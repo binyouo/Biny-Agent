@@ -1,9 +1,13 @@
-// 构建可独立运行的 Biny MyGo Beta.app。产物只写入 out/mygo，不影响 Electron 版的 out/main、out/renderer 和 dist。
-// 用法：node scripts/build-mygo-beta.mjs [--runtime-only]
+// 构建可独立运行的 Biny MyGo Beta。产物只写入 out/mygo，不影响 Electron 版的 out/main、out/renderer 和 dist。
+// 用法：node scripts/build-mygo-beta.mjs [--runtime-only | --dmg | --installer]
+// 运行时含本机架构的原生模块，macOS 版和 Windows 版各自在对应系统上构建。
+// --installer 用于 Windows，额外生成 out/mygo/release/*-setup-*.exe，不签名。
+// --dmg 用于 macOS，额外生成 out/mygo/release/*.dmg。设置 BINY_MYGO_SIGN_IDENTITY 和 APPLE_* 后使用 Developer ID 签名并公证，否则为 ad-hoc 签名。
 import { execFileSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { notarize } from "./sign-mygo-app.mjs";
 
 const root = fileURLToPath(new URL("..", import.meta.url));
 const output = path.join(root, "out/mygo");
@@ -11,12 +15,28 @@ const runtime = path.join(output, "runtime");
 const modules = path.join(runtime, "node_modules");
 const appName = "Biny MyGo Beta";
 const platform = `${process.platform}-${process.arch}`;
+const windows = process.platform === "win32";
 
 function run(command, args, cwd = root) {
   execFileSync(command, args, { cwd, stdio: "inherit" });
 }
 
 const manifest = (directory) => JSON.parse(readFileSync(path.join(directory, "package.json"), "utf8"));
+
+// Node 的 rmSync 在递归删除时可能不按 maxRetries 重试 ENOTEMPTY；Finder 等程序在删除期间
+// 重新写入 .DS_Store 会让整个构建直接失败，因此在这里显式重试。
+const removableErrorCodes = new Set(["EBUSY", "EMFILE", "ENFILE", "ENOTEMPTY", "EPERM"]);
+function removeTree(target) {
+  for (let attempt = 0; ; attempt++) {
+    try {
+      rmSync(target, { recursive: true, force: true });
+      return;
+    } catch (error) {
+      if (!removableErrorCodes.has(error.code) || attempt >= 9) throw error;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100 * (attempt + 1));
+    }
+  }
+}
 
 /** 编译产物直接引用的包。只收集静态出现的裸模块名，其余依赖由各包的 package.json 继续展开。 */
 function importedPackages(directory) {
@@ -45,9 +65,13 @@ function resolvePackage(name, from) {
 const supported = (list, value) => !list?.length || (list.some((item) => item.startsWith("!")) ? !list.includes(`!${value}`) : list.includes(value));
 
 // 只去掉运行时不会读取的文件；许可证保留。
-const skippedFile = /\.(?:d\.[cm]?ts|map|tsbuildinfo|ts|tsx|mts|cts|flow)$|\.md$/u;
+const skippedFile = /\.(?:d\.[cm]?ts|map|pdb|tsbuildinfo|ts|tsx|mts|cts|flow)$|\.md$/u;
 const skippedDirectory = new Set([".bin", "test", "tests", "__tests__", "example", "examples", ".github"]);
+// 参数是用斜杠分隔的路径。
 const skippedPath = [
+  // node-pty 只需要本机架构的成品，不带编译中间文件。
+  (file) => file.includes("node-pty/build/Release/obj.target"),
+  (file) => file.includes("node-pty/prebuilds/") && !`${file}/`.includes(`/prebuilds/${platform}/`),
   // 只保留本机架构的推理库。浏览器版 wasm 在 Node 中不会加载。
   (file) => file.includes("onnxruntime-node/bin/") && /\/(?:linux|win32|darwin)(?:\/|$)/u.test(file) && !`${file}/`.includes(`/${process.platform}/`),
   (file) => file.includes("onnxruntime-node/bin/") && /\/(?:arm64|x64)(?:\/|$)/u.test(file) && !`${file}/`.includes(`/${process.arch}/`),
@@ -62,8 +86,8 @@ function copyPackage(source, target) {
     filter: (file) => {
       const relative = path.relative(source, file);
       if (relative === "") return true;
-      const name = path.basename(file);
-      if (relative.split(path.sep)[0] === "node_modules" || skippedPath.some((skip) => skip(file))) return false;
+      const name = path.basename(file), location = file.replaceAll(path.sep, "/");
+      if (relative.split(path.sep)[0] === "node_modules" || skippedPath.some((skip) => skip(location))) return false;
       return statSync(file).isDirectory() ? !skippedDirectory.has(name) : !skippedFile.test(name) || /licen[cs]e|notice/iu.test(name);
     }
   });
@@ -84,6 +108,13 @@ function installClosure(names) {
     if (copied.has(target)) return true;
     copied.add(target);
     copyPackage(source, target);
+    if (name === "node-pty") {
+      // 包管理器解压或从缓存恢复后可能丢失执行位，预编译版本和本机编译的都要补上。
+      for (const directory of [`prebuilds/${platform}`, "build/Release"]) {
+        const helper = path.join(target, directory, "spawn-helper");
+        if (existsSync(helper)) chmodSync(helper, 0o755);
+      }
+    }
     for (const dependency of Object.keys(info.dependencies ?? {})) {
       if (!visit(dependency, source, target)) throw new Error(`${info.name} 缺少依赖 ${dependency}`);
     }
@@ -96,15 +127,19 @@ function installClosure(names) {
 
 /** 随包的 Node 必须能脱离本机独立运行，Homebrew 版依赖外部动态库，不能分发。 */
 function bundleNode() {
+  const target = path.join(runtime, "bin", windows ? "node.exe" : "node");
+  mkdirSync(path.dirname(target), { recursive: true });
+  const license = ["LICENSE", "../LICENSE"].map((file) => path.join(path.dirname(realpathSync(process.execPath)), file)).find((file) => existsSync(file));
+  if (license) cpSync(license, path.join(runtime, "bin/LICENSE.node"));
+  if (windows) {
+    cpSync(realpathSync(process.execPath), target);
+    return;
+  }
   const libraries = execFileSync("otool", ["-L", process.execPath], { encoding: "utf8" }).split("\n").slice(1).map((line) => line.trim().split(" ")[0]).filter(Boolean);
   const external = libraries.filter((library) => !library.startsWith("/usr/lib/") && !library.startsWith("/System/"));
   if (external.length) throw new Error(`当前 Node 依赖 ${external.join("、")}，请改用 nodejs.org 的官方发行版构建。`);
-  const target = path.join(runtime, "bin/node");
-  mkdirSync(path.dirname(target), { recursive: true });
   cpSync(realpathSync(process.execPath), target);
   chmodSync(target, 0o755);
-  const license = path.join(path.dirname(realpathSync(process.execPath)), "../LICENSE");
-  if (existsSync(license)) cpSync(license, path.join(runtime, "bin/LICENSE.node"));
 }
 
 // 保留 Electron 的 app 名称、框架软链接和许可证。safeStorage、实例锁与
@@ -113,33 +148,40 @@ function bundleHelper() {
   const source = path.join(root, "node_modules/electron");
   const dist = path.join(source, "dist");
   const target = path.join(output, "electron");
-  const binary = "Electron.app/Contents/MacOS/Electron";
+  const binary = windows ? "electron.exe" : "Electron.app/Contents/MacOS/Electron";
   if (!existsSync(path.join(dist, binary))) run(process.execPath, [path.join(source, "install.js")]);
   const version = manifest(source).version;
   if (readFileSync(path.join(dist, "version"), "utf8").trim() !== version) throw new Error("Electron 运行时版本与依赖不匹配。");
-  run("lipo", [path.join(dist, binary), "-verify_arch", process.arch === "x64" ? "x86_64" : process.arch]);
-  rmSync(target, { recursive: true, force: true, maxRetries: 3 });
-  run("ditto", [dist, target]);
-  const helper = path.join(target, "Electron.app");
-  run("codesign", ["--force", "--deep", "--sign", "-", helper]);
-  run("codesign", ["--verify", "--deep", "--strict", helper]);
+  if (!windows) run("lipo", [path.join(dist, binary), "-verify_arch", process.arch === "x64" ? "x86_64" : process.arch]);
+  removeTree(target);
+  if (windows) {
+    cpSync(dist, target, { recursive: true });
+  } else {
+    run("ditto", [dist, target]);
+    const helper = path.join(target, "Electron.app");
+    run("codesign", ["--force", "--deep", "--sign", "-", helper]);
+    run("codesign", ["--verify", "--deep", "--strict", helper]);
+  }
   console.log(`共享数据辅助程序 Electron ${version}。`);
 }
 
 async function buildRuntime() {
-  if (process.platform !== "darwin") throw new Error("Beta 目前只支持在 macOS 上构建。");
+  if (process.platform !== "darwin" && !windows) throw new Error("Beta 只支持在 macOS 或 Windows 上构建。");
   const [major] = process.versions.node.split(".").map(Number);
   if (major < 22) throw new Error("需要 Node.js 22 或更高版本。");
-  rmSync(runtime, { recursive: true, force: true, maxRetries: 3 });
+  removeTree(runtime);
   run(process.execPath, [path.join(root, "node_modules/typescript/bin/tsc"), "-p", "config/tsconfig.bridge.json"]);
   run(process.execPath, ["scripts/copy-bundled-skills.mjs", "out/mygo/runtime/dist/bundled-skills"]);
   run(process.execPath, ["scripts/prepare-rtk.mjs"]);
-  run(process.execPath, ["scripts/build-activity-sidecar.mjs"]);
-  // NativeProcessDriver 在 dist/computer 下解析 ../../out/native，保留独立签名的辅助应用。
-  for (const name of ["computer-use.app", "activity-input-monitor", "activity-ocr"]) {
-    cpSync(path.join(root, "out/native", name), path.join(runtime, "out/native", name), { recursive: true });
+  if (!windows) {
+    run(process.execPath, ["scripts/build-activity-sidecar.mjs"]);
+    run(process.execPath, ["scripts/build-calendar-sidecar.mjs"]);
+    // 编译产物在 dist 下解析 ../../out/native，保留独立签名的辅助应用。
+    for (const name of ["computer-use.app", "activity-input-monitor", "activity-ocr", "calendar-reader"]) {
+      cpSync(path.join(root, "out/native", name), path.join(runtime, "out/native", name), { recursive: true });
+    }
+    run("codesign", ["--verify", "--deep", "--strict", path.join(runtime, "out/native/computer-use.app")]);
   }
-  run("codesign", ["--verify", "--deep", "--strict", path.join(runtime, "out/native/computer-use.app")]);
   const rtk = path.join(root, "out/rtk", process.arch);
   if (existsSync(rtk)) cpSync(rtk, path.join(runtime, "out/rtk", process.arch), { recursive: true });
   const { name, version, type, license } = manifest(root);
@@ -150,7 +192,7 @@ async function buildRuntime() {
   mkdirSync(shared, { recursive: true });
   writeFileSync(path.join(shared, "package.json"), JSON.stringify({ name: "Biny", version, type, main: "main.mjs" }));
   writeFileSync(path.join(shared, "main.mjs"), 'import "../dist/desktop/bridge/shared.js";\n');
-  // 接力窗口和沙盒图表页使用原版组件。只构建两个入口，不写 Electron 应用产物。
+  // 沙盒图表页使用原版组件。只构建这个入口，不写 Electron 应用产物。
   const { build } = await import("vite");
   const { default: react } = await import("@vitejs/plugin-react");
   const renderer = path.join(root, "src/desktop/renderer");
@@ -158,7 +200,15 @@ async function buildRuntime() {
     configFile: false, root: renderer, base: "./", plugins: [react()], logLevel: "warn",
     build: {
       outDir: path.join(shared, "out/renderer"), emptyOutDir: true, reportCompressedSize: false,
-      rollupOptions: { input: [path.join(renderer, "remote.html"), path.join(renderer, "mygo-diagram.html")] }
+      rollupOptions: { input: path.join(renderer, "mygo-diagram.html") }
+    }
+  });
+  // 远程窗口的画面区整页内联，打成一个脚本。
+  await build({
+    configFile: false, root: renderer, publicDir: false, logLevel: "warn",
+    build: {
+      outDir: path.join(runtime, "embeds"), emptyOutDir: false, reportCompressedSize: false,
+      lib: { entry: path.join(renderer, "src/remoteClient/screenPage.ts"), formats: ["iife"], name: "binyRemoteScreen", fileName: () => "remote-screen.js" }
     }
   });
   for (const [file, source] of Object.entries({
@@ -170,34 +220,70 @@ async function buildRuntime() {
   })) cpSync(path.join(root, source), path.join(runtime, "embeds", file));
   const packages = importedPackages(path.join(runtime, "dist"));
   const count = installClosure(packages);
-  const ptyRoot = path.join(modules, "node-pty");
-  for (const helper of [
-    path.join(ptyRoot, "prebuilds", `${process.platform}-${process.arch}`, "spawn-helper"),
-    path.join(ptyRoot, "build/Release/spawn-helper")
-  ]) if (existsSync(helper)) chmodSync(helper, 0o755);
   bundleNode();
   bundleHelper();
   console.log(`运行时：Node ${process.version}（${platform}），直接依赖 ${packages.length} 个，共 ${count} 个包。`);
 }
 
+const project = path.join(root, "native/mygo-desktop");
+
+// Windows 版把运行时和 Electron 放在程序旁边，配置因此与 macOS 不同，构建时从 mygo.json 生成。
+function buildWindows() {
+  const config = path.join(project, ".mygo/windows");
+  mkdirSync(config, { recursive: true });
+  const { name, slug, identifier, urlSchemes } = JSON.parse(readFileSync(path.join(project, "mygo.json"), "utf8"));
+  const from = (file) => path.relative(config, file).replaceAll(path.sep, "/");
+  cpSync(path.join(root, "build/icon-master.png"), path.join(config, "icon.png"));
+  writeFileSync(path.join(config, "mygo.json"), `${JSON.stringify({
+    name, slug, identifier, urlSchemes, version: manifest(root).version, icon: "icon.png", main: "../..",
+    out: from(path.join(output, "app")), resources: [from(runtime), from(path.join(output, "electron"))]
+  }, null, 2)}\n`);
+  const installer = process.argv.includes("--installer");
+  const arch = process.arch === "x64" ? "amd64" : process.arch;
+  const directory = path.join(output, "app", `windows-${arch}`);
+  // 旧版本的安装程序文件名不同，不清掉会被当成这次的产物。
+  removeTree(directory);
+  run("go", ["tool", "mygo", "build", "-platform", `windows/${arch}`, ...installer ? [] : ["-skip-installer"], ".mygo/windows"], project);
+  const files = readdirSync(directory);
+  if (!files.includes(`${appName}.exe`)) throw new Error("没有找到构建出的程序。");
+  if (installer) {
+    const setup = files.find((file) => /-setup-.*\.exe$/u.test(file));
+    if (!setup) throw new Error("没有找到构建出的安装程序。");
+    const release = path.join(output, "release");
+    removeTree(release);
+    mkdirSync(release, { recursive: true });
+    cpSync(path.join(directory, setup), path.join(release, setup));
+  }
+  console.log(`\n${path.join(directory, `${appName}.exe`)}`);
+}
+
 function buildApp() {
-  const project = path.join(root, "native/mygo-desktop");
   const resources = path.join(project, "resources");
   mkdirSync(resources, { recursive: true });
   // 图标沿用现版，由 build:icons 生成。
   cpSync(path.join(root, "build/icon-master.png"), path.join(resources, "icon.png"));
-  run("go", ["tool", "mygo", "build", "-sign", "-", "-skip-dmg", "-skip-notarize"], project);
-  const built = readdirSync(path.join(output, "app"), { recursive: true }).find((file) => file.endsWith(`${appName}.app`));
+  const identity = process.env.BINY_MYGO_SIGN_IDENTITY || "-";
+  const dmg = process.argv.includes("--dmg");
+  // 嵌入 Electron 辅助程序、签名和公证由 mygo.json 的 signCommand 完成，磁盘映像里的就是最终的应用。
+  run("go", ["tool", "mygo", "build", "-version", manifest(root).version, "-sign", identity, ...dmg ? [] : ["-skip-dmg"]], project);
+  const files = readdirSync(path.join(output, "app"), { recursive: true });
+  const built = files.find((file) => file.endsWith(`${appName}.app`));
   if (!built) throw new Error("没有找到构建出的 .app。");
   const target = path.join(output, `${appName}.app`);
-  rmSync(target, { recursive: true, force: true, maxRetries: 3 });
+  removeTree(target);
   run("ditto", [path.join(output, "app", built), target]);
-  // MyGo 的资源复制会展开 framework 中的符号链接，用 ditto 原样嵌入。
-  run("ditto", [path.join(output, "electron"), path.join(target, "Contents/Resources/electron")]);
-  run("codesign", ["--force", "--sign", "-", "--preserve-metadata=entitlements,flags", target]);
   run("codesign", ["--verify", "--deep", "--strict", target]);
+  if (dmg) {
+    const image = files.find((file) => file.endsWith(".dmg"));
+    if (!image) throw new Error("没有找到构建出的磁盘映像。");
+    if (identity !== "-") notarize(path.join(output, "app", image));
+    const release = path.join(output, "release");
+    removeTree(release);
+    mkdirSync(release, { recursive: true });
+    run("ditto", [path.join(output, "app", image), path.join(release, path.basename(image))]);
+  }
   console.log(`\n${target}`);
 }
 
 await buildRuntime();
-if (!process.argv.includes("--runtime-only")) buildApp();
+if (!process.argv.includes("--runtime-only")) (windows ? buildWindows : buildApp)();

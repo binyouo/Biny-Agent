@@ -210,6 +210,78 @@ jobs:
           path: release/*.dmg
           if-no-files-found: error
 
+  mygo:
+    name: Build MyGo Beta (arm64)
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      CC: /usr/bin/clang
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: native/mygo-desktop/go.mod
+          cache-dependency-path: native/mygo-desktop/go.sum
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.6.5
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies and Electron
+        run: pnpm install --frozen-lockfile && pnpm exec install-electron --no
+
+      - name: Import Developer ID certificate
+        if: env.RELEASE_UNSIGNED != 'true'
+        env:
+          CSC_LINK: ${{ secrets.MACOS_CERTIFICATE_BASE64 }}
+          CSC_KEY_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: |
+          test -n "$CSC_LINK" || { echo "Missing MACOS_CERTIFICATE_BASE64" >&2; exit 1; }
+          test -n "$CSC_KEY_PASSWORD" || { echo "Missing MACOS_CERTIFICATE_PASSWORD" >&2; exit 1; }
+          keychain="$RUNNER_TEMP/biny-signing.keychain-db"
+          certificate="$RUNNER_TEMP/biny-signing.p12"
+          password="$(openssl rand -hex 24)"
+          (umask 077 && printf '%s' "$CSC_LINK" | base64 --decode > "$certificate")
+          security create-keychain -p "$password" "$keychain"
+          security set-keychain-settings -lut 21600 "$keychain"
+          security unlock-keychain -p "$password" "$keychain"
+          security import "$certificate" -k "$keychain" -P "$CSC_KEY_PASSWORD" -T /usr/bin/codesign
+          rm -f "$certificate"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$password" "$keychain" > /dev/null
+          security list-keychains -d user -s "$keychain" login.keychain-db
+          identity="$(security find-identity -v -p codesigning "$keychain" | awk '/Developer ID Application/ { print $2; exit }')"
+          test -n "$identity" || { echo "The certificate holds no Developer ID Application identity" >&2; exit 1; }
+          echo "BINY_MYGO_SIGN_IDENTITY=$identity" >> "$GITHUB_ENV"
+
+      - name: Build MyGo disk image
+        env:
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: node scripts/build-mygo-beta.mjs --dmg
+
+      - name: Verify the installed app
+        run: node scripts/verify-mygo-dmg.mjs out/mygo/release/*.dmg
+
+      - name: Remove signing keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/biny-signing.keychain-db" 2> /dev/null || true
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-mygo-arm64
+          compression-level: 0
+          path: out/mygo/release/*.dmg
+          if-no-files-found: error
+
   tui:
     name: Verify TUI package (${{ matrix.os }})
     needs: build
@@ -240,7 +312,7 @@ jobs:
 
   publish:
     name: Publish GitHub Release
-    needs: [static, validate, runtime, build, tui]
+    needs: [static, validate, runtime, build, mygo, tui]
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -263,7 +335,8 @@ jobs:
           Biny 是本地优先、记忆优先的开发协作 Agent，提供 macOS Desktop、TUI 与 CLI，支持通过 MCP、Skills 和插件扩展。
 
           ### macOS 安装
-          - Apple Silicon 下载 `arm64.dmg`。打开 DMG 后将 Biny 拖入 Applications。
+          - Apple Silicon 下载 `Biny-` 开头的 `arm64.dmg`。打开 DMG 后将 Biny 拖入 Applications。
+          - `biny-mygo-beta-` 开头的 DMG 是用原生界面重写的 MyGo 测试版，可与 Biny 同时安装。已有 Biny 数据时两者共用会话与设置，请先退出其中一个再打开另一个。
           - 此安装包未使用 Apple Developer ID 签名或公证。首次打开可能被 macOS 拦截；确认下载来源后，在“系统设置 → 隐私与安全性”中选择“仍要打开”。[Apple 操作说明](https://support.apple.com/en-us/102445)
           - 首次使用请配置模型服务商；桌面观察与操作需要相应的 macOS 权限。配置入口见 [用户文档](https://github.com/binyouo/Biny-Agent/blob/main/docs/README.md)。
           - 安装、首次启动及界面交互待人工验收。

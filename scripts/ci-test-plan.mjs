@@ -325,7 +325,7 @@ export async function createPlan(root, changedFiles, { full = false } = {}) {
 
 export function checkResults(plan, needs) {
   const required = { plan: true, static: plan.documentationOnly !== true, test: plan.standard.length > 0, e2e: plan.e2e.length > 0,
-    build: plan.build, renderer: plan.renderer, mygo: plan.mygo, windows: plan.windows };
+    build: plan.build, renderer: plan.renderer, mygo: plan.mygo, mygo_windows: plan.mygo, windows: plan.windows };
   for (const [lane, selected] of Object.entries(required)) {
     const expected = selected ? "success" : "skipped";
     if (needs[lane]?.result !== expected) throw new Error(`${lane}: expected ${expected}, received ${needs[lane]?.result ?? "missing"}`);

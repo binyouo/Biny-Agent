@@ -8,8 +8,11 @@ import { fileURLToPath } from "node:url";
 const root = fileURLToPath(new URL("..", import.meta.url));
 const project = path.join(root, "native/mygo-desktop");
 const runtime = path.join(root, "out/mygo/runtime");
+const windows = process.platform === "win32";
+const electron = windows ? "../electron/electron.exe" : "../electron/Electron.app/Contents/MacOS/Electron";
+const appData = windows ? process.env.APPDATA ?? path.join(homedir(), "AppData/Roaming") : path.join(homedir(), "Library/Application Support");
 const shared = process.argv.includes("--shared");
-if (process.argv.includes("--rebuild") || shared && !["shared/main.mjs", "../electron/Electron.app/Contents/MacOS/Electron"].every((file) => existsSync(path.join(runtime, file))) || !["dist/desktop/bridge/main.js", "bin/node", "package.json", "node_modules"].every((file) => existsSync(path.join(runtime, file)))) {
+if (process.argv.includes("--rebuild") || shared && !["shared/main.mjs", electron].every((file) => existsSync(path.join(runtime, file))) || !["dist/desktop/bridge/main.js", windows ? "bin/node.exe" : "bin/node", "package.json", "node_modules"].every((file) => existsSync(path.join(runtime, file)))) {
   execFileSync(process.execPath, ["scripts/build-mygo-beta.mjs", "--runtime-only"], { cwd: root, stdio: "inherit" });
 }
 
@@ -27,7 +30,7 @@ execFileSync("go", ["tool", "mygo", "dev", "-sign", "-", ".mygo/preview"], {
     ...process.env,
     BINY_MYGO_RUNTIME: runtime,
     BINY_MYGO_MODE: shared ? "shared" : "isolated",
-    BINY_MYGO_DATA_DIR: process.env.BINY_MYGO_DATA_DIR || path.join(homedir(), "Library/Application Support/Biny MyGo Beta Dev"),
+    BINY_MYGO_DATA_DIR: process.env.BINY_MYGO_DATA_DIR || path.join(appData, "Biny MyGo Beta Dev"),
     BINY_MYGO_KEYCHAIN_SERVICE: process.env.BINY_MYGO_KEYCHAIN_SERVICE || "com.biny.mygo-beta.dev"
   }
 });

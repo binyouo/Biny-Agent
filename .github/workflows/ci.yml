@@ -316,6 +316,11 @@ jobs:
         env:
           BINY_MYGO_SHOTS: ${{ runner.temp }}/mygo-parity
         run: node scripts/compare-mygo-ui.mjs
+      - name: Compare personal routines and desktop settings
+        if: ${{ !cancelled() && steps.mygo_build.outcome == 'success' }}
+        env:
+          BINY_MYGO_SHOTS: ${{ runner.temp }}/mygo-parity/pages
+        run: node scripts/compare-mygo-ui.mjs --pages
       - name: Replay packaged bridge sessions in MyGo
         if: ${{ !cancelled() && steps.mygo_build.outcome == 'success' }}
         env:
@@ -394,10 +399,52 @@ jobs:
             release/*.zip
           if-no-files-found: error
 
+  mygo_windows:
+    needs: [plan]
+    if: needs.plan.outputs.mygo == 'true'
+    name: MyGo Windows package
+    runs-on: windows-2025
+    timeout-minutes: 40
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: native/mygo-desktop/go.mod
+          cache-dependency-path: native/mygo-desktop/go.sum
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.6.5
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies and Electron
+        shell: bash
+        run: pnpm install --frozen-lockfile && pnpm exec install-electron --no
+      - name: Test the bridge pipe and Windows layout
+        shell: bash
+        run: |
+          (cd native/mygo-desktop && go vet ./... && go test -mod=readonly -count=1 ./internal/bridge ./internal/host)
+          node scripts/run-tests.mjs mygo-bridge-channel
+      - name: Build MyGo installer
+        run: node scripts/build-mygo-beta.mjs --installer
+      - name: Verify install, startup and uninstall
+        shell: bash
+        run: node scripts/verify-mygo-setup.mjs out/mygo/release/*.exe
+      - uses: actions/upload-artifact@v7
+        if: needs.plan.outputs.windows_package == 'true'
+        with:
+          name: windows-mygo-x64
+          compression-level: 0
+          path: out/mygo/release/*.exe
+          if-no-files-found: error
+
   validate:
     name: Validate
     if: ${{ always() }}
-    needs: [plan, static, test, e2e, build, renderer, mygo, windows]
+    needs: [plan, static, test, e2e, build, renderer, mygo, mygo_windows, windows]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
