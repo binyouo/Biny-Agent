@@ -12,6 +12,7 @@ export const bridgeDesktopIpc = {
   computerTest: computerIpc.test, computerAccessibility: computerIpc.accessibility,
   appshotsState: appshotsIpc.state, appshotsSettings: appshotsIpc.settings, appshotsPrewarm: appshotsIpc.prewarm,
   appshotsCapture: appshotsIpc.capture, appshotsAttach: appshotsIpc.attach,
-  browserScreenshot: "desktop:browser:screenshot"
+  browserScreenshot: "desktop:browser:screenshot",
+  browserLiveShow: "mygo:browser:live-show", browserLiveNext: "mygo:browser:live-next", browserLiveInput: "mygo:browser:live-input"
 } as const;
-export type NativeNotification = "computerNavigate" | "appshotsEvent";
+export type NativeNotification = "computerNavigate" | "appshotsEvent" | "remoteClientWindow";

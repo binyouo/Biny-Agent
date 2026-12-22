@@ -60,10 +60,32 @@ createServer(socket => createInterface({input:socket}).on("line", line => {
     await bridge.until(() => bridge.events.some(event => event.method === "activityEvent" && event.payload.currentApplication === "Fixture"), "前台应用");
     for (const end = Date.now() + 15_000; ; ) {
       const results = await bridge.desktop("activitySearch", "mygoactivityfixture", 10);
-      if (results.length > 0) break;
+      if (results.length > 0) {
+        const { sessionId, snapshotId } = results[0];
+        assert.ok(sessionId);
+        const detail = await bridge.desktop("activitySessionDetail", sessionId);
+        assert.equal(detail.id, sessionId);
+        assert.ok(detail.events.length > 0);
+        assert.ok(detail.events.every((event: Record<string, unknown>) => !("snapshotPath" in event)));
+        const shot = detail.snapshots[0];
+        assert.equal(shot.sessionId, sessionId);
+        if (snapshotId) assert.equal(shot.id, snapshotId);
+        const preview = await bridge.desktop("activitySnapshotPreview", shot.id);
+        const prefix = "data:image/jpeg;base64,";
+        assert.ok(preview.startsWith(prefix));
+        const image = await sharp(Buffer.from(preview.slice(prefix.length), "base64")).metadata();
+        assert.deepEqual([image.format, image.width, image.height], ["jpeg", 320, 180]);
+        break;
+      }
       assert.ok(Date.now() < end, "未检索到截图 OCR 结果");
       await new Promise(resolve => setTimeout(resolve, 100));
     }
+    assert.equal(await bridge.desktop("activitySessionDetail", "missing-session"), undefined);
+    assert.equal(await bridge.desktop("activitySnapshotPreview", "missing-shot"), undefined);
+    await assert.rejects(bridge.desktop("activitySnapshotPreview", "../frame.jpg"));
+    const note = await bridge.desktop("dailyMemoryNote", "today");
+    assert.match(note.dateKey, /^\d{4}-\d{2}-\d{2}$/u);
+    assert.ok(!note.content);
     const snapshot = await bridge.desktop("activitySnapshot");
     assert.equal(snapshot.state, "running");
     assert.equal(snapshot.fallbackCaptures, 1);

@@ -70,7 +70,8 @@ export class DesktopRemoteClientService {
     await this.open({ hostId });
   }
 
-  private device(): RemoteDeviceInfo {
+  /** 本机在主机设备列表里的固定身份。 */
+  device(): RemoteDeviceInfo {
     if (!this.saved.deviceId) {
       this.saved = { ...this.saved, deviceId: randomUUID() };
       void this.persist().catch(() => undefined);

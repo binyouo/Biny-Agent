@@ -51,7 +51,6 @@ import { DesktopRemoteClientService } from "./DesktopRemoteClientService.js";
 import { DesktopRemoteStore } from "./DesktopRemoteStore.js";
 import { DesktopPersonalService, personalAssistantTitle } from "./DesktopPersonalService.js";
 import { DesktopPersonalOverview } from "./DesktopPersonalOverview.js";
-import { isPersonalQuietTime } from "../../../runtime/personalPolicy.js";
 import { renderRemoteThumbnail } from "./remoteThumbnails.js";
 import { electronSafeStorageCipher } from "./DesktopSafeStorageCredentialStore.js";
 import { findRemotePairingArgument, openRemoteClientWindow } from "./remoteClientWindow.js";
@@ -123,15 +122,6 @@ async function startDesktopApplication(): Promise<void> {
     pause: async (projectId, automationId) => await agents.runtimeMutation(projectId, "automation.pause", { automationId }),
     resume: async (projectId, automationId) => await agents.runtimeMutation(projectId, "automation.resume", { automationId })
   });
-  /** 这个项目是个人助手的工作区，而且现在是安静时段。读不到设置时按不安静处理，通知照常发。 */
-  const personalQuiet = async (projectId: string): Promise<boolean> => {
-    try {
-      if (!(await personal.workspaces()).some(workspace => workspace.id === projectId)) return false;
-      return isPersonalQuietTime((await personal.settings()).quietHours);
-    } catch {
-      return false;
-    }
-  };
   const personalOverview = new DesktopPersonalOverview({
     workspaces: async () => await personal.workspaces(),
     pastWorkspaces: () => personal.pastWorkspaces(),
@@ -243,7 +233,7 @@ async function startDesktopApplication(): Promise<void> {
     if (event && (event.type === "run.completed" || event.type === "run.blocked") && event.notification
       && (!mainWindow || !mainWindow.isFocused() || !mainWindow.isVisible()) && Notification.isSupported()) {
       const body = event.notification;
-      void personalQuiet(projectId).then((quiet) => {
+      void personal.isQuiet(projectId).then((quiet) => {
         if (!quiet) new Notification({ title: "Biny", body, silent: true }).show();
       });
     }

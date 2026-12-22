@@ -1,6 +1,9 @@
+import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { z } from "zod";
 import { createActivityMemoryPipeline } from "../../activity/memoryPipeline.js";
 import { getActivityPermissions, inputMonitorPath, isolatedCapture } from "./activity.js";
+import { computerDesktopEndpoint } from "../../computer/desktopActivity.js";
 import { globalAgentDir } from "../../config/paths.js";
 import type { FileConfigStore } from "../../config/store.js";
 import type { ApplicationImportSnapshot } from "../../imports/types.js";
@@ -9,11 +12,13 @@ import { LocalEmbeddingManager } from "../../llm/embedding/LocalEmbeddingRuntime
 import { RemoteAccess } from "../../remote/access.js";
 import { RemoteHostService } from "../../remoteHosts/service.js";
 import { createRemoteHostStore, createSshExecutor, readRemoteWorkspaceBinding } from "../../remoteHosts/workspace.js";
+import type { BrowserAutomationEndpoint } from "../../tools/browser.js";
 import { redactSecrets } from "../../utils/redaction.js";
 import { AppearancePreviewCoordinator } from "../appearanceCoordinator.js";
 import { ActivityRecorderService } from "../electron/main/ActivityRecorderService.js";
 import type { DesktopAgentManager } from "../electron/main/DesktopAgentManager.js";
 import { DesktopApplicationImports } from "../electron/main/DesktopApplicationImports.js";
+import { DesktopCommandService } from "../electron/main/DesktopCommandService.js";
 import { DesktopMcpService } from "../electron/main/DesktopMcpService.js";
 import { DesktopPersonalOverview } from "../electron/main/DesktopPersonalOverview.js";
 import { DesktopPersonalService, personalAssistantTitle } from "../electron/main/DesktopPersonalService.js";
@@ -31,6 +36,8 @@ import { DesktopThreadBriefService } from "../electron/main/DesktopThreadBriefSe
 import { registerDesktopIpc } from "../electron/main/ipc.js";
 import { StaticPreviewServer } from "../electron/main/StaticPreviewServer.js";
 import type { DesktopBootstrap } from "../protocol.js";
+import { windowCaptureOptionsSchema } from "../windowCaptureOptions.js";
+import type { RemoteDeviceInfo, RemoteHostProvider } from "../../remote/api.js";
 import { bridgeDesktopIpc as desktopIpc, type NativeNotification } from "./nativeIpc.js";
 import { createBridgeShell, type BridgeWindowPort, type DesktopHandler } from "./windowPort.js";
 
@@ -42,6 +49,8 @@ interface BridgeDesktopOptions {
   desktopRoot: string;
   userDataRoot: string;
   browser?: RegisterContext["browser"];
+  /** 命令行和 Agent 连接桌面应用的本地通道。 */
+  automation?: BrowserAutomationEndpoint;
   version: string;
   configStore: FileConfigStore;
   state: DesktopStateStore;
@@ -61,6 +70,10 @@ interface BridgeDesktopOptions {
  */
 export class BridgeDesktopApi {
   releaseComputer?: (sessionId: string) => void;
+  /** 会话完成一轮后在后台更新它的简报，项目建议由此产生。 */
+  briefThread?: (sessionId: string) => void;
+  /** 本机连接其他电脑时使用的设备身份。 */
+  remoteDevice!: () => RemoteDeviceInfo;
   private readonly disposers: Array<() => Promise<void> | void> = [];
 
   private constructor(
@@ -100,6 +113,12 @@ export class BridgeDesktopApi {
       read: () => ({ themePreference: state.themePreference(), fontPreference: state.fontPreference() }),
       publish: (snapshot) => emit("appearanceChanged", snapshot)
     });
+    // 识别前台应用会读取屏幕上的文字，隔离档案不采集真实内容。
+    const quickChatContext = options.shared
+      ? new (await import("../electron/main/QuickChatContextService.js")).QuickChatContextService({
+        cacheDirectory: path.join(userDataRoot, "cache", "quick-chat"), onContext: (context) => emit("quickChatContext", context)
+      })
+      : { cachedContext: () => ({}), recapture: async () => ({}), traverseApp: async () => ({}) } as unknown as RegisterContext["quickChatContext"];
     const threadBriefs = new DesktopThreadBriefService({
       configStore, state, projects,
       onChange: () => emit("threadBriefChanged", {}),
@@ -141,19 +160,47 @@ export class BridgeDesktopApi {
       : async () => ({ isAvailable: () => false, encrypt: () => { throw new Error("系统加密存储不可用。"); }, decrypt: () => { throw new Error("系统加密存储不可用。"); } }));
     await remoteStore.load();
     if (remoteStore.loadError) console.warn(`[RemoteAccess] ${remoteStore.loadError}`);
-    const remoteAccess = new RemoteAccess({
+    const remoteProvider: RemoteHostProvider = {
       list: async () => (await projects.remoteWorkspaces()).filter((workspace) => workspace.path !== personal.workspacePath),
       personal: async () => ({ ...await personal.main(), title: personalAssistantTitle }),
       listHidden: async () => (await projects.remoteWorkspaces()).filter((workspace) => workspace.path === personal.workspacePath),
       attach: (projectId) => agents.attachRemoteClient(projectId),
-      resident: () => agents.residentProjectIds()
-    }, () => emit("remoteAccessChanged", undefined), { saved: remoteStore.host(), save: remoteStore.persistent ? (state) => remoteStore.saveHost(state) : undefined, lan: {} });
+      resident: () => agents.residentProjectIds(),
+      pinSession: async (projectId, sessionId, pinned) => { await agents.pinSession(projectId, sessionId, pinned); },
+      deleteSession: async (projectId, sessionId) => {
+        const result = await agents.deleteSessions([{ projectId, sessionId }]);
+        if (result.failures.length > 0) throw new Error(result.failures[0]!.error);
+      },
+      thumbnail: async (bytes, maxSide) => await (await import("../electron/main/remoteThumbnails.js")).renderRemoteThumbnail(bytes, maxSide),
+      // 手机主页的「今日」「例行任务」与桌面同一份汇总和操作。
+      personalPages: {
+        subscribe: (listener) => personal.subscribe(listener),
+        overview: async () => await personalOverview.overview(),
+        act: async (action) => await personalOverview.act(action),
+        preferences: async ({ add, remove }) => add !== undefined ? await personalOverview.addPreference(add)
+          : remove !== undefined ? await personalOverview.removePreference(remove) : await personalOverview.preferences(),
+        settings: async (patch) => {
+          const next = patch.quietHours === undefined && patch.receiptEmoji === undefined ? await personal.settings() : await personal.updateSettings(patch);
+          return { quietHours: next.quietHours, receiptEmoji: next.receiptEmoji };
+        }
+      }
+    };
+    const remoteAccess: RemoteAccess = new RemoteAccess(remoteProvider, () => emit("remoteAccessChanged", undefined), { saved: remoteStore.host(), save: remoteStore.persistent ? (state) => remoteStore.saveHost(state) : undefined, lan: {} });
     const remoteClient = options.shared ? new DesktopRemoteClientService(remoteStore,
       () => ({ name: remoteAccess.status().hostName, app: `Biny MyGo ${options.version}` }),
-      (await import("../electron/main/remoteClientWindow.js")).openRemoteClientWindow
+      // 窗口由原生界面绘制，这里只告诉它要连接哪台电脑。启动时发出的通知会等界面就绪后再处理。
+      (link) => { emit("remoteClientWindow", { link }); }
     ) : undefined;
-    remoteAccess.resume();
     if (remoteClient) void remoteClient.openOnLaunch().catch((error: unknown) => console.error("[RemoteClient]", redactSecrets(String(error))));
+    if (options.shared) {
+      // 与原版相同：只在用户打开过对应开关时连接个人助手 Host，问候和例行检查才会按时执行。失败不影响启动。
+      const report = (what: string) => (error: unknown): void => console.warn(`[biny] ${what}：`, redactSecrets(error instanceof Error ? error.message : String(error)));
+      void personal.syncCheckIn().catch(report("主动问候同步失败"));
+      void (async () => {
+        if (!(await configStore.load()).heartbeat.enabled || !await personal.hasMain()) return;
+        await agents.connectRuntime((await personal.main()).projectId);
+      })().catch(report("个人助手例行检查连接失败"));
+    }
     let draftOpen = false;
     const imports = new DesktopApplicationImports(new ApplicationImportService({ configStore }), async () => {
       if (draftOpen) throw new Error("请先保存或取消其他设置更改，再导入内容。");
@@ -161,6 +208,7 @@ export class BridgeDesktopApi {
       agents.assertNoRunningTasks("任务运行期间不能导入内容。");
     }, async () => { await agents.refreshMcpRuntimes(); });
     const mcp = new DesktopMcpService(configStore, projects, agents, globalThis.fetch);
+    const preview = new DesktopPreviewService(projects, terminals, staticPreview);
     const handlers = new Map<string, DesktopHandler>();
     const host = createBridgeShell(options.port, handlers, options.systemDark);
     handlers.set(desktopIpc.remotePairingQRCode, async (_event, expected: unknown) => await pairingCode(() => remoteAccess.status(), expected));
@@ -168,7 +216,7 @@ export class BridgeDesktopApi {
       host,
       remoteAccess, personal, personalOverview, remoteHosts, appearance, threadBriefs, state, projects, agents, settings, activity, terminals, staticPreview,
       applicationImports: imports,
-      preview: new DesktopPreviewService(projects, terminals, staticPreview),
+      preview,
       skills: new DesktopSkillService(state, configStore, globalThis.fetch),
       mcp,
       getActivityPermissions,
@@ -176,11 +224,11 @@ export class BridgeDesktopApi {
       nativeWindowEvent: browserEvent,
       browser: options.browser ?? pending<RegisterContext["browser"]>("内置浏览器"),
       remoteClient: remoteClient ?? pending<RegisterContext["remoteClient"]>("远程连接窗口需要共享模式，隔离模式"),
-      quickChatContext: pending<RegisterContext["quickChatContext"]>("Quick Chat"),
+      quickChatContext,
       getWindow: () => undefined,
-      ensureQuickChatWindow: () => pending<ReturnType<RegisterContext["ensureQuickChatWindow"]>>("Quick Chat"),
+      ensureQuickChatWindow: () => pending<ReturnType<RegisterContext["ensureQuickChatWindow"]>>("快速对话窗口由原生界面控制，这个接口"),
       getQuickChatWindow: () => undefined,
-      toggleQuickChat: async () => { throw new Error("Quick Chat 尚未接入。"); },
+      toggleQuickChat: async () => { throw new Error("快速对话窗口由原生界面控制。"); },
       bootstrap: async () => await bootstrap(options, personal, appearance),
       updateSettingsDraftState: (draft) => { draftOpen = draft.dirty; },
       resolveSettingsCloseRequest: () => true
@@ -197,27 +245,61 @@ export class BridgeDesktopApi {
       });
     });
     const api = new BridgeDesktopApi(handlers, personal, imports, options.importProjects);
+    api.remoteDevice = () => {
+      if (!remoteClient) throw new Error("远程连接窗口需要共享模式。");
+      return remoteClient.device();
+    };
+    api.briefThread = (sessionId) => {
+      void threadBriefs.engine.enqueue(sessionId).catch((error: unknown) => {
+        console.warn("[ThreadBrief]", redactSecrets(error instanceof Error ? error.message : String(error)));
+      });
+    };
     if (options.browser) {
       const browser = options.browser;
       handlers.set(desktopIpc.browserScreenshot, async (_event, projectId, tabId) => {
         if (typeof projectId !== "string" || typeof tabId !== "string") throw new Error("浏览器标签不可用。");
         return await browser.captureEmbeddedPNG(projects.requireProject(projectId).id, tabId);
       });
+      const { BrowserLive } = await import("./browserLive.js");
+      const live = new BrowserLive(browser);
+      const liveTab = (projectId: unknown, tabId: unknown): [string, string] => {
+        if (typeof projectId !== "string" || typeof tabId !== "string") throw new Error("浏览器标签不可用。");
+        return [projects.requireProject(projectId).id, tabId];
+      };
+      handlers.set(desktopIpc.browserLiveShow, async (_event, projectId, tabId, area) => { await live.show(...liveTab(projectId, tabId), area); });
+      handlers.set(desktopIpc.browserLiveNext, async (_event, projectId, tabId) => await live.next(liveTab(projectId, tabId)[1]));
+      handlers.set(desktopIpc.browserLiveInput, async (_event, projectId, tabId, events) => { await live.input(liveTab(projectId, tabId)[1], events); });
       const { attachNativeServices } = await import("./nativeServices.js");
       const services = await attachNativeServices({
         ipc: host.ipc, event: browserEvent,
         appshot: event => emit("appshotsEvent", event),
         navigate: target => emit("computerNavigate", target),
         show: async visible => { await options.port.request(visible ? "window.show" : "window.hide", {}); }
-      }, options.browser, projects, configStore, () => settings.assertRuntimeReady(), activity);
+      }, options.browser, projects, configStore, () => settings.assertRuntimeReady(), activity, () => remoteAccess.iceServers());
+      remoteProvider.screen = services.screen;
       api.releaseComputer = services.release;
-      api.disposers.push(async () => agents.detachBrowserAutomation(), services.close, async () => options.browser?.dispose());
+      // Agent 和命令行通过浏览器服务的本地通道操作桌面应用，截图由原生窗口完成。
+      const commands = new DesktopCommandService({ state, projects, agents, terminals, preview, appearance, configStore, browser },
+        async (input) => {
+          const { options: capture, outputPath } = z.object({ options: windowCaptureOptionsSchema, outputPath: z.string().min(1) }).strict().parse(input);
+          return await options.port.request("window.capture", { ...capture, outputPath });
+        });
+      browser.attachDesktopCommands(async (args) => await commands.execute(args));
+      if (options.automation) {
+        const endpoint = computerDesktopEndpoint();
+        await mkdir(path.dirname(endpoint), { recursive: true, mode: 0o700 });
+        await writeFile(endpoint, JSON.stringify(options.automation), { mode: 0o600 });
+        api.disposers.push(async () => { await rm(endpoint, { force: true }); });
+      }
+      api.disposers.push(async () => agents.detachBrowserAutomation(), services.close, async () => { live.dispose(); await options.browser?.dispose(); });
     }
     api.disposers.push(
       async () => { await remoteAccess.shutdown(); }, () => { remoteHosts.dispose(); }, async () => { await imports.close(); },
       async () => { await threadBriefs.close(); }, async () => { await terminals.disposeAll(); }, async () => { await staticPreview.disposeAll(); },
       async () => { await activity.stop(); }, async () => { await embeddings.close(); }, async () => { await mcp.dispose(); }
     );
+    // 画面能力就绪后再接受连接，否则最先连上的手机会以为这台电脑不支持看画面。
+    remoteAccess.resume();
     return api;
   }
 

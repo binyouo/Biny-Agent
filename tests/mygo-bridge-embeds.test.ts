@@ -8,7 +8,7 @@ import { test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { TimelineTool } from "../src/desktop/renderer/src/sessionTimeline.js";
 import { buildActivity } from "../src/desktop/bridge/activityRows.js";
-import { widgetContent, patternPreview, widgetPreview } from "../src/desktop/bridge/embeds.js";
+import { widgetContent, patternPreview, remoteScreenDocument, widgetPreview } from "../src/desktop/bridge/embeds.js";
 
 const html = '<button onclick="this.textContent=42">demo</button><script>document.querySelector("button").textContent="ready";parent.postMessage({type:"test-drawn",untrusted:typeof window.mygo==="undefined" && typeof window.biny==="undefined"},"*")</script>';
 const result = { kind: "widget", title: "交互卡片", html };
@@ -41,9 +41,9 @@ test("等长修改也刷新卡片、内部调用和思考详情", () => {
 
 test("真实沙盒隔离交互卡片、未完成预览及音乐播放器", { skip: process.platform !== "darwin", timeout: 180_000 }, async () => {
   const runtime = process.env.BINY_MYGO_TEST_RUNTIME;
-  const engines: { widgetPreview: typeof widgetPreview; patternPreview: typeof patternPreview } = runtime
+  const engines: { widgetPreview: typeof widgetPreview; patternPreview: typeof patternPreview; remoteScreenDocument: typeof remoteScreenDocument } = runtime
     ? await import(pathToFileURL(path.resolve(runtime, "dist/desktop/bridge/embeds.js")).href)
-    : { widgetPreview, patternPreview };
+    : { widgetPreview, patternPreview, remoteScreenDocument };
   const root = mkdtempSync(path.join(tmpdir(), "mygo-embed-"));
   try {
     const card = JSON.parse(readFileSync(new URL("./fixtures/mygo-ui/widget.json", import.meta.url), "utf8"));
@@ -57,13 +57,15 @@ test("真实沙盒隔离交互卡片、未完成预览及音乐播放器", { ski
       assert.ok(value?.document.includes('sandbox="allow-scripts"'));
       writeFileSync(path.join(root, name + ".html"), value.document);
     }
+    // 画面区脚本只在打包时生成。
+    if (runtime) writeFileSync(path.join(root, "remote-screen.html"), await engines.remoteScreenDocument());
     execFileSync(createRequire(import.meta.url)("electron"), [
       fileURLToPath(new URL("./fixtures/mygo-ui/embeds.cjs", import.meta.url)), root
     ], { env: { HOME: root, PATH: process.env.PATH }, stdio: "inherit", timeout: 45_000 });
     if (runtime && process.env.BINY_MYGO_TEST_UI === "1") {
-      execFileSync("go", ["test", "-mod=readonly", "-count=1", "-run", "^TestNativeEmbeddedFrames$", "./internal/app"], {
+      execFileSync("go", ["test", "-mod=readonly", "-count=1", "-run", "^(TestNative(EmbeddedFrames|RemoteScreen|WindowCapture)|TestFindEmailsInText)$", "./internal/app"], {
         cwd: fileURLToPath(new URL("../native/mygo-desktop/", import.meta.url)),
-        env: { ...process.env, BINY_MYGO_EMBED_ROOT: root }, stdio: "inherit", timeout: 120_000
+        env: { ...process.env, BINY_MYGO_EMBED_ROOT: root, BINY_MYGO_TEXT_READER: path.resolve(runtime, "out/native/activity-ocr") }, stdio: "inherit", timeout: 120_000
       });
     }
   } finally {

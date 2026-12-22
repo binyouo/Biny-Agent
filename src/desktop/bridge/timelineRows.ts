@@ -5,6 +5,7 @@ import { summarizeToolOptimizations } from "../../session/toolOptimization.js";
 import {
   buildUsageDetailRows, finishReasonTone, formatDuration, generationErrorSummary, parseCompactionNotice, turnMetrics, type FinishReasonTone
 } from "../renderer/src/chatModel.js";
+import { markdownPlainText } from "../renderer/src/markdownPlainText.js";
 import { executionEntries, singleThinkingSeconds } from "../renderer/src/activityGroup.js";
 import { fileResourceLocation } from "../renderer/src/fileResourceLocation.js";
 import { skillActivities } from "../renderer/src/skillActivity.js";
@@ -151,6 +152,12 @@ export function buildTimelineRows(turns: readonly TimelineTurn[], cache: WeakMap
 
 export function timelineTurnKey(turn: TimelineTurn): string {
   return turn.userMessageId ?? turn.id;
+}
+
+export function turnText(turn: TimelineTurn | undefined, side: "user" | "assistant", format: "markdown" | "plain"): string | undefined {
+  if (!turn) return undefined;
+  const content = side === "assistant" ? turn.assistant : splitAttachmentReferences(turn.user).text;
+  return format === "plain" ? markdownPlainText(content) : content;
 }
 
 export function visibleSteps(turn: TimelineTurn): TimelineStep[] {

@@ -34,19 +34,20 @@ async function render({ code, dark, language }: DiagramInput) {
   ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
   const png = canvas.toDataURL("image/png");
   if (png.length > 12 * 1024 * 1024) throw new Error("图表过大，请拆分后重试");
-  return { image: png, resourceErrors: "resourceErrors" in diagram ? diagram.resourceErrors : 0 };
+  // 导出用原始矢量图。超长的只提供位图，避免超出桥接单帧上限。
+  return { image: png, svg: diagram.svg.length > 2 * 1024 * 1024 ? undefined : diagram.svg, resourceErrors: "resourceErrors" in diagram ? diagram.resourceErrors : 0 };
 }
 
 Object.assign(window, { renderDiagram: render });
 
-// 倍率固定为 2，与窗口所在屏幕的像素密度无关。探针顶部就是当前行的基线。
-async function layoutFormula({ tex, size, display }: { tex: string; size: number; display: boolean }, dark: boolean) {
+// 倍率由调用方指定，与窗口所在屏幕的像素密度无关。探针顶部就是当前行的基线。
+async function layoutFormula({ tex, size, display }: { tex: string; size: number; display: boolean }, dark: boolean, ratio: number) {
   const { default: katex } = await import("katex");
   await import("katex/dist/katex.min.css");
   document.documentElement.dataset.theme = dark ? "dark" : "light";
   document.body.style.cssText = "margin:0;background:transparent;color:var(--text);overflow:hidden";
   const box = document.createElement("span");
-  box.style.cssText = `display:inline-block;white-space:nowrap;padding:2px;font-size:${size * 2}px;line-height:normal;vertical-align:top`;
+  box.style.cssText = `display:inline-block;white-space:nowrap;padding:${ratio}px;font-size:${size * ratio}px;line-height:normal;vertical-align:top`;
   const content = document.createElement("span");
   const probe = document.createElement("span");
   probe.style.display = "inline-block";
@@ -64,7 +65,7 @@ async function layoutFormula({ tex, size, display }: { tex: string; size: number
   await document.fonts.ready;
   await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   const rect = box.getBoundingClientRect();
-  const baseline = display ? Math.ceil(rect.height) - 2 : Math.round(probe.getBoundingClientRect().top);
-  return { width: Math.ceil(rect.width) / 2, height: baseline / 2, depth: (Math.ceil(rect.height) - baseline) / 2 };
+  const baseline = display ? Math.ceil(rect.height) - ratio : Math.round(probe.getBoundingClientRect().top);
+  return { width: Math.ceil(rect.width) / ratio, height: baseline / ratio, depth: (Math.ceil(rect.height) - baseline) / ratio };
 }
 Object.assign(window, { layoutFormula });

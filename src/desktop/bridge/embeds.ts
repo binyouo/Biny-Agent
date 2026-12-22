@@ -46,6 +46,21 @@ panel.srcdoc=${literal(document)};
 </script>`;
 }
 
+/** 远程窗口里的画面区。脚本由打包时生成；页面只画主机送来的画面，不能访问网络地址或其他页面。 */
+export async function remoteScreenDocument(): Promise<string> {
+  const script = await resource("remote-screen.js", "out/mygo/runtime/embeds/remote-screen.js");
+  return `<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src blob: mediastream:; base-uri 'none'; form-action 'none'">
+<style>
+html,body{margin:0;height:100%;background:transparent;overflow:hidden}
+video,img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;user-select:none;-webkit-user-select:none}
+textarea{position:absolute;left:0;top:0;width:1px;height:1px;opacity:0;border:0;padding:0;resize:none;pointer-events:none}
+[hidden]{display:none}
+</style>
+<video autoplay playsinline hidden></video><img alt="电脑画面" draggable="false" hidden>
+<textarea aria-label="发送到电脑的键盘输入" tabindex="-1" autocomplete="off" spellcheck="false"></textarea>
+<script>${script.replace(/<\/script/giu, "<\\/script")}</script></html>`;
+}
+
 export function widgetContent(tool: TimelineTool) {
   if (tool.tool !== "WidgetRenderer") return;
   const result = tool.result && typeof tool.result === "object" ? tool.result as Record<string, unknown> : undefined;

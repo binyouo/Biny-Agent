@@ -57,3 +57,35 @@ test("脚本子调用图标和耗时不收缩，工具名保持单行", () => {
     assert.equal(get(".script-child-chevron").marginLeft, "auto");
   });
 });
+
+test("活动摘要箭头与详情同步显隐，不留透明过渡残影，也不保留旧行头样式", () => {
+  const dom = new JSDOM(`<style>${css}</style><div class="biny-chat-scroll">
+    <section class="chat-activity">
+      <button id="closed" class="chat-activity-summary" type="button" aria-expanded="false">
+        <span class="chat-activity-verb">用了 2 个工具</span>
+        <span class="chat-activity-rest">运行 2</span>
+        <span class="chat-activity-chevron"></span>
+      </button>
+      <button id="open" class="chat-activity-summary" type="button" aria-expanded="true">
+        <span class="chat-activity-verb">用了 2 个工具</span>
+        <span class="chat-activity-rest">运行 2</span>
+        <span class="chat-activity-chevron"></span>
+      </button>
+      <button id="disabled" class="chat-activity-summary" type="button" aria-expanded="true" disabled>
+        <span class="chat-activity-verb">等待你批准</span>
+        <span class="chat-activity-chevron"></span>
+      </button>
+    </section>
+  </div>`);
+  try {
+    const get = (selector: string) => dom.window.getComputedStyle(dom.window.document.querySelector(selector)!);
+    assert.equal(get("#closed .chat-activity-rest").display, "none");
+    assert.equal(get("#closed .chat-activity-chevron").display, "none");
+    assert.equal(get("#open .chat-activity-chevron").display, "inline-flex");
+    assert.equal(get("#disabled .chat-activity-chevron").display, "none");
+    assert.doesNotMatch(get("#open .chat-activity-chevron").transition, /opacity/u);
+    assert.doesNotMatch(css, /\.chat-row-(header|leading|meta|chevron)\b/u);
+  } finally {
+    dom.window.close();
+  }
+});

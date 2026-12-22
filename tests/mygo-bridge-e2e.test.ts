@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync, spawnSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { existsSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -98,6 +99,42 @@ test("桌面接口与 Electron 版共用处理函数，窗口动作转成反向�
   await opening;
 });
 
+test("自动交付读取工作区的 PR，在会话里发出请求并跟随回合结束", { timeout: 60_000 }, async () => {
+  assert.deepEqual(await client.call("git.changes", { projectId }), {}, "不是 Git 仓库时没有改动信息");
+  const { sessionId } = await client.send(projectId, "先聊一句") as { sessionId: string };
+  await client.call("session.open", { projectId, sessionId });
+  await idle(sessionId);
+  const options = { fixCi: true, resolveConflicts: true, merge: true, method: "auto" };
+  await assert.rejects(client.call("delivery.start", { projectId, sessionId, options }), /不在任何分支/u);
+
+  const gitDirectory = path.join(sandbox.project, ".git");
+  const git = (...args: string[]): void => { execFileSync("/usr/bin/git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: sandbox.project, stdio: "ignore" }); };
+  const gh = path.join(sandbox.root, "bin", "gh");
+  const pull = {
+    number: 7, title: "示例", url: "https://github.com/o/r/pull/7", state: "OPEN", isDraft: false, headRefOid: "a".repeat(40), headRefName: "feature",
+    mergeable: "MERGEABLE", mergeStateStatus: "UNSTABLE", reviewDecision: "", statusCheckRollup: [{ name: "unit", status: "COMPLETED", conclusion: "FAILURE" }]
+  };
+  try {
+    git("init", "-b", "feature"); git("add", "."); git("commit", "-m", "init");
+    git("update-ref", "refs/remotes/origin/feature", "HEAD"); git("remote", "add", "origin", "https://github.com/o/r.git");
+    writeFileSync(gh, `#!/bin/sh\ncat <<'JSON'\n${JSON.stringify(pull)}\nJSON\n`, { mode: 0o755 });
+    const found: any = await client.call("git.pull", { projectId, sessionId });
+    assert.deepEqual([found.status, found.pull.ci, found.pull.checks[0].name], ["found", "failed", "unit"]);
+    await client.call("delivery.start", { projectId, sessionId, options });
+    await client.until(() => client.timeline(sessionId).some((item: any) => item.kind === "user" && JSON.stringify(item).includes("修复 o/r PR #7 未通过的 CI 检查")), "请求出现在会话里");
+    await client.until(() => client.events.findLast((event: any) => event.type === "delivery")?.delivery?.steps[0]?.state === "settled", "回合结束后记为完成");
+    const { delivery }: any = await client.call("delivery.read", { projectId, sessionId });
+    assert.deepEqual([delivery.pull, delivery.status], [7, { state: "waiting", for: "github" }]);
+    await client.call("delivery.stop", { projectId, sessionId });
+    assert.deepEqual(await client.call("delivery.read", { projectId, sessionId }), {});
+  } finally {
+    await client.call("delivery.stop", { projectId, sessionId });
+    await idle(sessionId);
+    rmSync(gitDirectory, { recursive: true, force: true });
+    rmSync(gh, { force: true });
+  }
+});
+
 test("输入区目录按菜单分组返回，发送带上能力选择和用量", { timeout: 60_000 }, async () => {
   const catalog: any = await client.call("composer.catalog", { projectId });
   const names = catalog.tools.map((tool: any) => tool.name);
@@ -109,7 +146,7 @@ test("输入区目录按菜单分组返回，发送带上能力选择和用量",
     projectId, text: "只用读取工具", messageId: "capability-1", capabilities: { tools: ["Read"], skills: [] }, memory: { useMemories: false, contributeMemories: false }
   }) as { sessionId: string };
   await client.call("session.open", { projectId, sessionId });
-  await idle(sessionId);
+  await answeredTurn(sessionId, "capability-1");
   const sent = model.requests.findLast((request: any) => request.input.tools?.length);
   const tools = sent.input.tools.map((tool: any) => tool.name ?? tool.function?.name);
   assert.ok(tools.includes("Read"));
@@ -433,6 +470,30 @@ test("复制为分支保留父会话和历史，继续聊天不改变原记录",
   await idle(child);
   await client.call("session.open", { projectId, sessionId: parent });
   assert.equal(row(parent, "user").user.text, "分支原文");
+});
+
+test("快速对话与主窗口各看各的会话，离开时互不影响", { timeout: 60_000 }, async () => {
+  const main = await start("主窗口的问题");
+  await idle(main);
+  const receipt = await client.call("send", {
+    projectId, text: "浮窗里的问题", messageId: randomUUID(), window: "quick", promptContext: "<front-app name=\"测试前台\"/>"
+  });
+  const quick = receipt.sessionId as string;
+  await client.call("session.open", { projectId, sessionId: quick, window: "quick" });
+  await idle(quick);
+  // 回合结束后还会另发一次生成标题的请求，所以在全部请求里找。
+  assert.ok(model.requests.some(({ input }: { input: unknown }) => /测试前台/u.test(JSON.stringify(input))), "前台上下文应随提问发给模型");
+  assert.equal((await desktop("bootstrap")).selectedSessionId, main);
+  // 主窗口的会话仍然打开着，可以继续重发完整时间线。
+  await client.call("session.resync", { projectId, sessionId: main });
+
+  // 两个窗口看同一个会话时，只有都离开才停止推送。
+  await client.call("session.open", { projectId, sessionId: quick });
+  await assert.rejects(client.call("session.resync", { projectId, sessionId: main }), /尚未打开/u);
+  await client.call("session.close", { projectId, sessionId: quick, window: "quick" });
+  await client.call("session.resync", { projectId, sessionId: quick });
+  await client.call("session.close", { projectId, sessionId: quick });
+  await assert.rejects(client.call("session.resync", { projectId, sessionId: quick }), /尚未打开/u);
 });
 
 test("会话包从原生保存对话框导出，重新导入后可打开独立历史", { timeout: 60_000 }, async () => {

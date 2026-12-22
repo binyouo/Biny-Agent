@@ -9,7 +9,7 @@ import { createSessionId } from "../../../session/recorder.js";
 import { createSessionFile, listSessionFiles } from "../../../session/store.js";
 import { writePersonalMainPointer } from "../../../runtime/personalMain.js";
 import {
-  defaultPersonalRunSettings, personalEmojiSchema, personalPermissionsSchema, personalQuietHoursSchema, storedReceiptEmojiSchema, writePersonalRunSettings, type PersonalRunSettings
+  defaultPersonalRunSettings, isPersonalQuietTime, personalEmojiSchema, personalPermissionsSchema, personalQuietHoursSchema, storedReceiptEmojiSchema, writePersonalRunSettings, type PersonalRunSettings
 } from "../../../runtime/personalPolicy.js";
 import type { DesktopPersonalPastMain, DesktopPersonalSettings, DesktopPersonalSettingsPatch } from "../../protocol.js";
 
@@ -155,6 +155,16 @@ export class DesktopPersonalService {
   }
 
   /** 只读状态文件，不为查看设置创建主对话。 */
+  /** 这个项目是个人助手的工作区，而且现在是安静时段。读不到设置时按不安静处理，通知照常发。 */
+  async isQuiet(projectId: string): Promise<boolean> {
+    try {
+      if (!(await this.workspaces()).some(workspace => workspace.id === projectId)) return false;
+      return isPersonalQuietTime((await this.settings()).quietHours);
+    } catch {
+      return false;
+    }
+  }
+
   async settings(): Promise<DesktopPersonalSettings> {
     const state = await this.read();
     return { checkIn: state?.checkIn === true, ...runSettings(state) };

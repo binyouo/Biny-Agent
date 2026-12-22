@@ -1,10 +1,11 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { defaultConfig } from "../src/config/schema.js";
+import { requestBrowser } from "../src/tools/browser.js";
 import { startMockModel } from "./fixtures/mygo-mock-model.mjs";
 import { BridgeClient } from "./fixtures/mygo-bridge-client.mjs";
 
@@ -51,10 +52,11 @@ test("共享模式互斥、浏览器环境持久化和 MCP 服务管理", {
     assert.deepEqual((await active.desktop("remoteClientStatus")).hosts, []);
     await assert.rejects(active.desktop("remoteClientOpen", { link: "not-a-pairing-link", remember: false }));
     await assert.rejects(active.desktop("remotePairingQRCode", "not-a-pairing-link"));
-    const remote = readFileSync(path.join(runtime!, "shared/out/renderer/remote.html"), "utf8");
-    const script = /src="(\.\/assets\/remote-[^"]+\.js)"/u.exec(remote)?.[1];
-    assert.ok(script);
-    assert.ok(readFileSync(path.join(runtime!, "shared/out/renderer", script)).length > 0);
+    const { document } = await active.call("remote.page", {});
+    assert.match(document, /<video[^>]*><\/video>/u);
+    assert.match(document, /RemoteScreen\.Post/u, "画面区脚本随应用打包");
+    assert.doesNotMatch(document, /https?:\/\/|<script src/u, "画面区不引用外部资源");
+    await assert.rejects(active.call("remote.request", { window: "w1", input: { method: "projects" } }), /已断开/u);
     const history = await active.desktop("activitySnapshot");
     assert.equal(history.state, "paused");
     assert.equal(history.collectorAvailable, true);
@@ -71,10 +73,25 @@ test("共享模式互斥、浏览器环境持久化和 MCP 服务管理", {
     const directory = path.join(root, "project");
     mkdirSync(directory);
     const { project } = await active.openProject(directory);
+    // 命令行和 Agent 用同一条本地通道操作桌面应用，截图交给原生窗口完成。
+    const desktop = JSON.parse(readFileSync(path.join(root, ".config/biny/computer-desktop.json"), "utf8"));
+    const listed = await requestBrowser(desktop, "desktop_command", { action: "project.list" }) as { projects: Array<{ id: string }> };
+    assert.deepEqual(listed.projects.map(({ id }) => id), [project.id]);
+    const outputPath = path.join(root, "shot.png");
+    const shot = requestBrowser(desktop, "desktop_command", { action: "capture", outputPath, options: { scope: "content" } });
+    const asked = await active.until(() => active.events.find((event: { action?: string }) => event.action === "window.capture"), "截图请求");
+    assert.deepEqual(asked.params, { scope: "content", privacy: true, outputPath });
+    await active.call("window.reply", { id: asked.id, result: { path: outputPath, width: 10, height: 5 } });
+    assert.deepEqual(await shot, { path: outputPath, width: 10, height: 5 });
+    await assert.rejects(requestBrowser(desktop, "desktop_command", { action: "capture", outputPath, options: { scope: "screen" } }));
+    const trial = await active.call("privacy.preview", { text: "联系 dev@acme-corp.test" });
+    assert.ok(trial.samples.length > 0);
+    assert.deepEqual(trial.tokens.map(({ type }: { type: string }) => type), ["text", "masked"]);
     const profile = await active.desktop("browserEnvironmentCreate", { name: "fixture", proxy: { mode: "direct" } });
     await active.desktop("browserEnvironmentUpdate", profile.id, { name: "updated", proxy: { mode: "system" } });
     const before = readFileSync(config);
     await active.close();
+    assert.equal(existsSync(path.join(root, ".config/biny/computer-desktop.json")), false, "退出后不留下失效的入口");
     active = launch();
     await active.call("hello", { protocol: 2 });
     const restored = await active.call("bootstrap");

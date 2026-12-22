@@ -15,7 +15,7 @@ export async function requestDesktopCommand(action: string, input: Record<string
 export function registerDesktopCommands(program: Command, session: Command, workspaceRoot: string, wrap: (action: () => Promise<void>) => () => Promise<void>): void {
   program.command("capture").description("Capture the current Biny window to a PNG")
     .option("--scope <scope>", "window or content", "window")
-    .option("--no-privacy", "include project and session titles")
+    .option("--no-privacy", "include session titles and email addresses")
     .option("--rect <x,y,width,height>", "capture a rectangle in viewport coordinates")
     .option("-o, --out <path>", "save PNG to this new file")
     .option("--json", "print capture metadata as JSON")

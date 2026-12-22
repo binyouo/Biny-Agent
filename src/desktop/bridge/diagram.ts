@@ -1,4 +1,5 @@
-import { execFile } from "node:child_process";
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -7,10 +8,22 @@ import type { BridgeInput } from "./protocol.js";
 
 type Input = BridgeInput<"render.diagram">;
 type Formula = { width: number; height: number; depth: number };
-type Result = { image: string; resourceErrors: number } | { formulas: (Formula & { image: string } | null)[] };
+type Result = { image: string; svg?: string; resourceErrors: number } | { formulas: (Formula & { image: string } | null)[] };
 const entry = fileURLToPath(import.meta.url);
 const runtime = path.resolve(path.dirname(entry), "../../..");
+// 公式图片的边长和总像素上限。超过时降低倍率，仍放不下才退回 TeX 源码。
+const formulaSide = 8_192;
+const formulaPixels = 24_000_000;
+const formulaBytes = 12 * 1024 * 1024;
 const renderer = path.join(runtime, "shared/out/renderer");
+
+function painted(pixels: Buffer): boolean {
+  let clear = false, ink = false;
+  for (let i = 3; i < pixels.length && !(clear && ink); i += 4) {
+    if (pixels[i] === 0) clear = true; else ink = true;
+  }
+  return clear && ink;
+}
 
 async function renderInWindow(input: Input): Promise<Result> {
   const { app, BrowserWindow, session } = await import("electron");
@@ -23,7 +36,7 @@ async function renderInWindow(input: Input): Promise<Result> {
   isolated.webRequest.onBeforeRequest(({ url }, done) => done({ cancel: !url.startsWith(allowed) && !url.startsWith("data:") }));
   const win = new BrowserWindow({
     show: false, focusable: false, width: 800, height: 600,
-    ...(input.language === "math" && { transparent: true, frame: false, width: 2048, height: 768 }),
+    ...(input.language === "math" && { transparent: true, frame: false, width: 2048, height: 768, enableLargerThanScreen: true }),
     webPreferences: { session: isolated, sandbox: true, contextIsolation: true, nodeIntegration: false, backgroundThrottling: false }
   });
   win.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
@@ -35,19 +48,30 @@ async function renderInWindow(input: Input): Promise<Result> {
       const formulas = [];
       let bytes = 0;
       for (const formula of input.formulas) {
-        const layout: Formula | null = await win.webContents.executeJavaScript(
-          `window.layoutFormula(${JSON.stringify(formula)},${input.dark})`);
-        if (!layout) { formulas.push(null); continue; }
-        const { width, height, depth } = layout;
-        if (!(width > 0 && width <= 1024 && height > 0 && depth >= 0 && height + depth <= 384)) {
-          formulas.push(null);
-          continue;
+        const measure = (ratio: number): Promise<Formula | null> => win.webContents.executeJavaScript(
+          `window.layoutFormula(${JSON.stringify(formula)},${input.dark},${ratio})`);
+        const fits = ({ width, height, depth }: Formula, ratio: number): boolean => width > 0 && height > 0 && depth >= 0
+          && Math.max(width, height + depth) * ratio <= formulaSide && width * (height + depth) * ratio * ratio <= formulaPixels;
+        let ratio = 2;
+        let layout = await measure(ratio);
+        if (layout && !fits(layout, ratio)) layout = await measure(ratio = 1);
+        if (!layout || !fits(layout, ratio)) { formulas.push(null); continue; }
+        const area = { width: Math.ceil(layout.width * ratio), height: Math.ceil((layout.height + layout.depth) * ratio) };
+        const [width = 0, height = 0] = win.getContentSize();
+        if (area.width > width || area.height > height) {
+          win.setContentSize(Math.max(width, area.width), Math.max(height, area.height));
+          await win.webContents.executeJavaScript("new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => done())))");
         }
-        const bitmap = await win.webContents.capturePage({ x: 0, y: 0, width: width * 2, height: (height + depth) * 2 });
-        if (bitmap.isEmpty()) { formulas.push(null); continue; }
-        const image = "data:image/png;base64," + bitmap.toPNG({ scaleFactor: 1 }).toString("base64");
+        let bitmap = await win.webContents.capturePage({ x: 0, y: 0, ...area });
+        // 窗口首次绘制可能还没就绪。公式四周留了透明边，画好后必然同时有透明和不透明的像素。
+        for (let retry = 0; retry < 5 && !painted(bitmap.toBitmap()); retry++) {
+          await new Promise(resolve => setTimeout(resolve, 50));
+          bitmap = await win.webContents.capturePage({ x: 0, y: 0, ...area });
+        }
+        const image = bitmap.isEmpty() ? "" : "data:image/png;base64," + bitmap.toPNG({ scaleFactor: 1 }).toString("base64");
+        // 一项太大只影响它自己，同一批的其他公式照常返回。
+        if (!image || bytes + image.length > formulaBytes) { formulas.push(null); continue; }
         bytes += image.length;
-        if (bytes > 12 * 1024 * 1024) throw new Error("公式图像过大。");
         formulas.push({ ...layout, image });
       }
       return { formulas };
@@ -67,24 +91,29 @@ async function renderInWindow(input: Input): Promise<Result> {
   }
 }
 
-// 隔离版由 Node 托管。按需启动同包的 Electron，源码只经管道传递，不接触共享档案。
+// 隔离版由 Node 托管。按需启动同包的 Electron，源码只经进程通道传递，不接触共享档案。
 async function renderIsolated(input: Input): Promise<Result> {
   const home = await mkdtemp(path.join(tmpdir(), "biny-diagram-"));
-  const electron = path.resolve(runtime, "../electron/Electron.app/Contents/MacOS/Electron");
+  const windows = process.platform === "win32";
+  const electron = path.resolve(runtime, "../electron", windows ? "electron.exe" : "Electron.app/Contents/MacOS/Electron");
   try {
-    const stdout = await new Promise<string>((resolve, reject) => {
-      const child = execFile(electron, [entry, "--biny-diagram", `--user-data-dir=${home}`], {
-        env: { HOME: home, PATH: "/usr/bin:/bin", LANG: "zh_CN.UTF-8" },
-        timeout: 20_000, maxBuffer: 14 * 1024 * 1024, encoding: "utf8"
-      }, (error, result) => error ? reject(error) : resolve(result));
-      child.stdin?.on("error", () => { /* 进程启动失败由 execFile 报错。 */ });
-      child.stdin?.end(JSON.stringify(input));
+    const result = await new Promise<Result | { error: string }>((resolve, reject) => {
+      // Windows 上 Electron 主进程读不到标准输入，用 Node 的进程通道收发。
+      const child = spawn(electron, [entry, "--biny-diagram", `--user-data-dir=${home}`], {
+        env: windows ? { SystemRoot: process.env.SystemRoot, TEMP: home, TMP: home, USERPROFILE: home, APPDATA: home, LOCALAPPDATA: home }
+          : { HOME: home, PATH: "/usr/bin:/bin", LANG: "zh_CN.UTF-8" },
+        stdio: ["ignore", "ignore", "ignore", "ipc"], timeout: 20_000
+      });
+      child.once("error", reject);
+      child.once("message", (message) => resolve(message as Result | { error: string }));
+      // 通道在消息全部送达后才断开，不会丢掉退出前发出的结果。
+      child.once("disconnect", () => reject(new Error("图表渲染进程没有返回结果。")));
+      child.send(input, (error) => { if (error) reject(error); });
     });
-    const result: Result | { error: string } = JSON.parse(stdout);
     if ("error" in result) throw new Error(result.error);
     return result;
   } finally {
-    await rm(home, { recursive: true, force: true, maxRetries: 3 });
+    await rm(home, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
   }
 }
 
@@ -101,13 +130,12 @@ export async function renderDiagram(input: Input): Promise<Result> {
 if (process.versions.electron && process.argv[1] === entry && process.argv.includes("--biny-diagram")) {
   const { app } = await import("electron");
   app.on("window-all-closed", () => {});
-  app.setActivationPolicy("prohibited");
+  if (process.platform === "darwin") app.setActivationPolicy("prohibited");
   const run = async () => {
-    let json = "";
-    for await (const chunk of process.stdin.setEncoding("utf8")) json += chunk;
+    const [message] = await once(process, "message") as [unknown];
     const { bridgeOperations } = await import("./protocol.js");
-    return renderInWindow(bridgeOperations["render.diagram"].parse(JSON.parse(json)));
+    return renderInWindow(bridgeOperations["render.diagram"].parse(message));
   };
   void run().catch((error: unknown) => ({ error: error instanceof Error ? error.message : String(error) }))
-    .then(result => process.stdout.write(JSON.stringify(result), () => app.exit(0)));
+    .then(result => process.send!(result, () => app.exit(0)));
 }

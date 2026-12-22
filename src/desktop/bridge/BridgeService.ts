@@ -5,13 +5,16 @@ import path from "node:path";
 import { globalConfigDir } from "../../config/paths.js";
 import { FileConfigStore } from "../../config/store.js";
 import { providerDefinition } from "../../ai/provider.js";
-import { permissionScopeForAlways } from "../../permission/permissionScope.js";
+import { permissionPresentation } from "../../permission/presentation.js";
 import {
   activeRun, isTerminalRunEvent, pendingPermission, runtimeIsBusy, type AgentHostEvent, type AgentRuntimeUpdate, type InteractiveRuntimeSnapshot
 } from "../../runtime/agentEvents.js";
+import { WorktreeManager } from "../../runtime/host/worktree.js";
 import { isTransientHostError } from "../../runtime/host/validation.js";
 import { isSessionWriterConflictError } from "../../runtime/SessionLease.js";
 import { redactSecrets } from "../../utils/redaction.js";
+import { readGitChanges } from "../../git/changes.js";
+import { readPullRequest } from "../../git/pullRequest.js";
 import type { ModelProvider } from "../../config/schema.js";
 import { DesktopAgentManager } from "../electron/main/DesktopAgentManager.js";
 import { DesktopProjectService } from "../electron/main/DesktopProjectService.js";
@@ -26,14 +29,17 @@ import type {
 } from "../protocol.js";
 import { buildSessionTimeline } from "../renderer/src/sessionTimeline.js";
 import { composerCatalog } from "./composerCatalog.js";
+import { DeliveryRunner } from "./delivery.js";
 import { BridgeDesktopApi } from "./desktopApi.js";
 import { BridgeDraftStore } from "./draftStore.js";
 import { highlightCode } from "./highlight.js";
 import type { BridgeEnvironment } from "./isolation.js";
 import { findTool, timelineItemDetail, timelineItemImages, timelineItemOutput } from "./itemDetail.js";
 import type { BridgeOutbox } from "./outbox.js";
+import { permissionDecision } from "./permissionDecision.js";
+import { isRemoteProject, RemoteClientWindows } from "./remoteClient.js";
 import {
-  bridgeOperations, bridgeProtocolVersion, type BridgeFailure, type BridgeInput, type BridgeOperation, type BridgeProviderInput
+  bridgeOperations, bridgeProtocolVersion, type BridgeFailure, type BridgeInput, type BridgeOperation, type BridgeProviderInput, type BridgeViewWindow
 } from "./protocol.js";
 import { BridgeSessionView } from "./sessionView.js";
 import { DesktopConfigStore } from "../electron/main/DesktopConfigStore.js";
@@ -42,10 +48,13 @@ import { BridgeUserDataStore } from "./storage.js";
 import type { BridgeAttachment, BridgeRunState } from "./timelineRows.js";
 import { turnTrace } from "./turnTrace.js";
 import { BridgeWindowPort } from "./windowPort.js";
+import { PRIVACY_PREVIEW_PRESETS, previewPrivacyMask } from "../renderer/src/components/settings/privacyPreview.js";
 import { providerAliasFor, providerCatalog } from "../renderer/src/providerCatalog.js";
 
 type Handlers = { [Operation in BridgeOperation]: (input: BridgeInput<Operation>) => Promise<unknown> };
 
+/** 只读取已收到的会话记录，本机与远程会话走同一份处理。 */
+const remoteRecordOperations = new Set<BridgeOperation>(["item.detail", "item.widget", "item.images", "item.output", "turn.text", "change.read"]);
 const attachmentLimitBytes = 50 * 1024 * 1024;
 const settledReloadDelayMs = 260;
 const runtimeStartupWaitMs = 20_000;
@@ -59,6 +68,8 @@ export class BridgeOperationError extends Error {
 /** 把界面需要的少量操作接到现有桌面服务。业务规则、幂等和持久化都留在被调用的一侧。 */
 export class BridgeService {
   private readonly views = new Map<string, BridgeSessionView>();
+  /** 每个窗口正在看的会话。两个窗口可以看同一个会话，都离开后才停止推送。 */
+  private readonly viewed = new Map<BridgeViewWindow, string>();
   private readonly snapshots = new Map<string, InteractiveRuntimeSnapshot>();
   private readonly reloadTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly titles = new Map<string, string>();
@@ -66,6 +77,8 @@ export class BridgeService {
   private readonly budgets = new Map<string, SessionContextUsage>();
   /** 界面最近读到的模型目录，用来换算上下文容量。 */
   private readonly models = new Map<string, DesktopWorkspaceSnapshot["models"]>();
+  private readonly delivery: DeliveryRunner;
+  private readonly remote: RemoteClientWindows;
   private viewCounter = 0;
   private closed = false;
 
@@ -81,7 +94,25 @@ export class BridgeService {
     private readonly window: BridgeWindowPort,
     private readonly appearance: { dark: boolean },
     private readonly requestShutdown: () => void
-  ) {}
+  ) {
+    this.remote = new RemoteClientWindows({ outbox, device: () => this.desktop.remoteDevice(), nextView: () => ++this.viewCounter });
+    this.delivery = new DeliveryRunner({
+      file: path.join(environment.desktopRoot, "auto-delivery.json"),
+      directory: async (projectId, sessionId) => await this.checkout(projectId, sessionId),
+      busy: async (projectId, sessionId) => await this.agents.sessionBusy(projectId, sessionId),
+      send: async (projectId, sessionId, text, messageId) => await this.desktop.imports.withRuntimeAdmission(async () => {
+        await this.settings.assertRuntimeReady();
+        return await this.agents.sendPrompt(projectId, sessionId, text, [], undefined, undefined, messageId, undefined, undefined, undefined, undefined, true);
+      }),
+      changed: (projectId, sessionId) => {
+        this.outbox.publish(`delivery:${viewKey(projectId, sessionId)}`, () => ({ type: "delivery", projectId, sessionId, delivery: this.delivery.view(projectId, sessionId) ?? null }));
+      },
+      notify: (projectId, sessionId, title, body) => {
+        this.outbox.send({ type: "desktop", method: "notify", payload: { projectId, sessionId, title, body } });
+      },
+      report: (error) => { this.report(error); }
+    });
+  }
 
   static async create(environment: BridgeEnvironment, outbox: BridgeOutbox, hostEntry: string, requestShutdown: () => void): Promise<BridgeService> {
     const storage = environment.shared ? new DesktopUserDataStore(environment.desktopRoot) : new BridgeUserDataStore(environment.desktopRoot);
@@ -110,8 +141,8 @@ export class BridgeService {
       );
       await browser.initializeBrowserEnvironments();
       const socket = path.join(environment.desktopRoot, "browser-control.sock");
-      // macOS 限制本地套接字路径长度。超长主目录仍可使用原生浏览器和其他桌面功能。
-      if (Buffer.byteLength(socket) < 104) automation = await browser.startAutomationServer(socket);
+      // macOS 限制本地套接字路径长度。超长主目录仍可使用原生浏览器和其他桌面功能。Windows 用命名管道，没有这个限制。
+      if (process.platform === "win32" || Buffer.byteLength(socket) < 104) automation = await browser.startAutomationServer(socket);
       else console.warn("[Browser] 数据目录路径过长，未开启 Agent 浏览器自动化。");
       await browser.startRelay().catch((error: unknown) => console.warn("[BrowserRelay]", redactSecrets(String(error))));
     }
@@ -123,7 +154,7 @@ export class BridgeService {
     const appearance = { dark: false };
     const desktop = await BridgeDesktopApi.create({
       shared: environment.shared === true,
-      desktopRoot: environment.desktopRoot, userDataRoot, browser, version: (createRequire(import.meta.url)("../../../package.json") as { version: string }).version, configStore, state, projects, agents, settings, port: window,
+      desktopRoot: environment.desktopRoot, userDataRoot, browser, automation, version: (createRequire(import.meta.url)("../../../package.json") as { version: string }).version, configStore, state, projects, agents, settings, port: window,
       // 导入服务保存的是实际数据目录。隔离档案的数据目录与用户打开的项目路径不同。
       importProjects: async () => new Map(await Promise.all(state.projects().map(async (project) => {
         const root = storage instanceof BridgeUserDataStore ? storage.projectRoot(project) : project.path;
@@ -131,12 +162,20 @@ export class BridgeService {
       }))),
       systemDark: () => appearance.dark,
       emit: (method, payload) => {
-        // 终端输出、截图、导航事件和导入增量必须逐条送达；其余只是“有变化”或最新快照，积压时合并。
-        if (method === "terminalEvent" || method === "appshotsEvent" || method === "computerNavigate" || method === "applicationImportsChanged") outbox.send({ type: "desktop", method, payload });
-        else outbox.publish(`desktop:${method}`, () => ({ type: "desktop", method, payload }));
+        // 终端输出、截图、导航事件、远程窗口和导入增量必须逐条送达；其余只是“有变化”或最新快照，积压时合并。
+        if (method === "terminalEvent" || method === "appshotsEvent" || method === "computerNavigate" || method === "applicationImportsChanged" || method === "remoteClientWindow") {
+          try {
+            outbox.send({ type: "desktop", method, payload });
+          } catch (error) {
+            console.error("[bridge]", redactSecrets(error instanceof Error ? error.message : String(error)));
+          }
+        } else {
+          outbox.publish(`desktop:${method}`, () => ({ type: "desktop", method, payload }));
+        }
       }
     });
     created.service = new BridgeService(environment, state, projects, agents, settings, drafts, outbox, desktop, window, appearance, requestShutdown);
+    await created.service.delivery.load();
     return created.service;
   }
 
@@ -146,6 +185,8 @@ export class BridgeService {
     const parsed = bridgeOperations[name].safeParse(params ?? undefined);
     if (!parsed.success) throw new BridgeOperationError("invalid_request", parsed.error.issues[0]?.message ?? "请求参数无效。");
     const invoke = () => (this.handlers[name] as (input: unknown) => Promise<unknown>)(parsed.data);
+    // 另一台电脑上的会话不经过本机的项目和运行时。
+    if (isRemoteProject(parsed.data) && !remoteRecordOperations.has(name)) return await this.remote.handle(name, parsed.data);
     // 这些原生操作绕过桌面 IPC，仍需和导入互斥，避免任务启动或保存配置时发生自动同步。
     switch (name) {
       case "send": case "run.retry": case "run.edit": case "run.resume": case "message.version":
@@ -162,7 +203,9 @@ export class BridgeService {
     for (const timer of this.reloadTimers.values()) clearTimeout(timer);
     this.reloadTimers.clear();
     this.views.clear();
+    await this.delivery.close();
     this.window.close();
+    this.remote.close();
     await this.drafts.flush().catch(() => undefined);
     await this.desktop.close();
     await this.agents.closeAll();
@@ -189,8 +232,13 @@ export class BridgeService {
       this.rememberModels(value.workspace);
       return { ...value, drafts: this.drafts.all() };
     },
-    "session.open": async ({ projectId, sessionId, paged }) => await this.openSession(projectId, sessionId, paged === true),
-    "session.close": async ({ projectId, sessionId }) => { this.closeView(viewKey(projectId, sessionId)); return {}; },
+    "session.open": async ({ projectId, sessionId, paged, window }) => await this.openSession(projectId, sessionId, paged === true, window),
+    "session.close": async ({ projectId, sessionId, window }) => {
+      if (this.viewed.get(window) === viewKey(projectId, sessionId)) this.viewed.delete(window);
+      this.closeUnviewed();
+      return {};
+    },
+    "session.handoff": async ({ path: directory }) => ({ project: await this.projects.createProject(directory) }),
     "session.resync": async ({ projectId, sessionId }) => {
       const view = this.requireView(projectId, sessionId);
       view.requireReset();
@@ -208,14 +256,14 @@ export class BridgeService {
       this.requireView(projectId, sessionId);
       return await this.agents.activitySummary(projectId, sessionId, anchor);
     },
-    "item.detail": async ({ projectId, sessionId, itemId, turn, task, attemptId }) => present(timelineItemDetail(this.requireView(projectId, sessionId).turnsOf(task, turn, attemptId), itemId)),
+    "item.detail": async ({ projectId, sessionId, itemId, turn, task, attemptId }) => present(timelineItemDetail(this.records(projectId, sessionId).turnsOf(task, turn, attemptId), itemId)),
     "item.widget": async ({ projectId, sessionId, itemId, turn, task, attemptId, dark }) => {
-      const tool = present(findTool(this.requireView(projectId, sessionId).turnsOf(task, turn, attemptId), itemId));
+      const tool = present(findTool(this.records(projectId, sessionId).turnsOf(task, turn, attemptId), itemId));
       return present(await (await import("./embeds.js")).widgetPreview(tool, dark));
     },
     "render.pattern": async ({ code, dark }) => (await import("./embeds.js")).patternPreview(code, dark),
-    "item.images": async ({ projectId, sessionId, itemId, turn, task, attemptId }) => ({ images: present(timelineItemImages(this.requireView(projectId, sessionId).turnsOf(task, turn, attemptId), itemId)) }),
-    "item.output": async ({ projectId, sessionId, itemId, turn, task, attemptId }) => ({ text: present(timelineItemOutput(this.requireView(projectId, sessionId).turnsOf(task, turn, attemptId), itemId)) }),
+    "item.images": async ({ projectId, sessionId, itemId, turn, task, attemptId }) => ({ images: present(timelineItemImages(this.records(projectId, sessionId).turnsOf(task, turn, attemptId), itemId)) }),
+    "item.output": async ({ projectId, sessionId, itemId, turn, task, attemptId }) => ({ text: present(timelineItemOutput(this.records(projectId, sessionId).turnsOf(task, turn, attemptId), itemId)) }),
     "task.read": async ({ projectId, sessionId, taskRunId, attemptId, name, revision, summary }) => {
       const { transcript, tool } = this.requireView(projectId, sessionId).task(taskRunId, attemptId,
         async (id, options) => await this.agents.taskInspection(projectId, sessionId, id, options));
@@ -224,8 +272,8 @@ export class BridgeService {
       const current = createHash("sha1").update(JSON.stringify(view)).digest("hex");
       return current === revision ? { revision: current } : { revision: current, view };
     },
-    "turn.text": async ({ projectId, sessionId, turn, side, format }) => ({ text: present(this.requireView(projectId, sessionId).text(turn, side, format)) }),
-    "change.read": async ({ projectId, sessionId, path, revision, offset }) => this.requireView(projectId, sessionId).changes().read(path, revision, offset),
+    "turn.text": async ({ projectId, sessionId, turn, side, format }) => ({ text: present(this.records(projectId, sessionId).text(turn, side, format)) }),
+    "change.read": async ({ projectId, sessionId, path, revision, offset }) => this.records(projectId, sessionId).changes().read(path, revision, offset),
     "turn.trace": async ({ projectId, sessionId, turn }) => {
       const shown = present(this.requireView(projectId, sessionId).turn(turn));
       const stored = buildSessionTimeline(await this.desktop.invoke("readSessionTrace", [projectId, sessionId]) as SessionEvent[], [])
@@ -250,14 +298,15 @@ export class BridgeService {
       this.publishView(view);
       return {};
     },
+    "privacy.preview": async ({ text }) => ({ samples: PRIVACY_PREVIEW_PRESETS, tokens: previewPrivacyMask(text).tokens }),
     "render.diagram": async input => (await import("./diagram.js")).renderDiagram(input),
     "highlight": async ({ code, language, path: file }) => await highlightCode(code, language, file),
-    "send": async ({ projectId, sessionId, text, attachments, messageId, delivery, expectedRunId, memory, capabilities, fastMode }) => {
+    "send": async ({ projectId, sessionId, text, attachments, messageId, delivery, expectedRunId, memory, capabilities, fastMode, window, promptContext }) => {
       if (delivery === "steer" && !expectedRunId) throw new BridgeOperationError("invalid_request", "插话需要指明目标回合。");
       await this.settings.assertRuntimeReady();
       try {
         return await this.agents.sendPrompt(projectId, sessionId, text, attachments, delivery, memory, messageId,
-          undefined, capabilities, fastMode, delivery === "steer" ? expectedRunId : undefined);
+          promptContext, capabilities, fastMode, delivery === "steer" ? expectedRunId : undefined, window === "quick");
       } catch (error) {
         // 连接在提交途中断开时 Host 可能已经收下。先按事实核对，仍无法判断就如实告诉界面。
         if (!isTransientHostError(error)) throw error;
@@ -275,28 +324,24 @@ export class BridgeService {
     },
     "run.resume": async ({ projectId, sessionId }) => {
       await this.settings.assertRuntimeReady();
-      const receipt = await this.agents.resumeInterruptedTurn(projectId, sessionId);
+      const receipt = await this.agents.resumeInterruptedTurn(projectId, sessionId, this.viewedOnlyByQuick(projectId, sessionId));
       if (!receipt) throw new BridgeOperationError("failed", "没有可以继续的任务。");
       return receipt;
     },
     "run.retry": async ({ projectId, sessionId, messageId, requestKey }) => {
       await this.settings.assertRuntimeReady();
       return await this.rewrite(projectId, sessionId, messageId, "retry", undefined,
-        async (source) => await this.agents.retryPrompt(projectId, sessionId, messageId, source.text, source.attachments, requestKey));
+        async (source) => await this.agents.retryPrompt(projectId, sessionId, messageId, source.text, source.attachments, requestKey, this.viewedOnlyByQuick(projectId, sessionId)));
     },
     "run.edit": async ({ projectId, sessionId, messageId, text, attachments, requestKey }) => {
       await this.settings.assertRuntimeReady();
       return await this.rewrite(projectId, sessionId, messageId, "edit", text,
-        async () => await this.agents.editPrompt(projectId, sessionId, messageId, text, attachments, requestKey));
+        async () => await this.agents.editPrompt(projectId, sessionId, messageId, text, attachments, requestKey, this.viewedOnlyByQuick(projectId, sessionId)));
     },
-    "permission.resolve": async ({ projectId, sessionId, requestId, decision, message, confirmation }) => {
+    "permission.resolve": async ({ projectId, sessionId, requestId, ...decision }) => {
       const pending = pendingPermission(this.snapshots.get(viewKey(projectId, sessionId)));
       if (pending && pending.requestId !== requestId) throw new BridgeOperationError("failed", "这个授权请求已经处理过。");
-      await this.agents.resolvePermission(projectId, requestId, decision === "deny"
-        ? { approved: false, action: message ? "deny_with_reason" : "deny", scope: "once", message, confirmation: undefined }
-        : decision === "always"
-          ? { approved: true, action: "allow_always", scope: pending ? permissionScopeForAlways(pending.request) : "tool", confirmation }
-          : { approved: true, action: "allow_once", scope: "once", confirmation });
+      await this.agents.resolvePermission(projectId, requestId, permissionDecision(decision, pending?.request));
       return {};
     },
     "question.answer": async ({ projectId, sessionId, runId, toolCallId, response }) => {
@@ -309,11 +354,22 @@ export class BridgeService {
       ]) as [DesktopToolCatalogEntry[], { skills: DesktopSkillCatalogEntry[] }, DesktopSkillSettings];
       return composerCatalog(tools, catalog.skills, settings);
     },
+    "git.changes": async ({ projectId, sessionId }) => ({ changes: await readGitChanges(await this.checkout(projectId, sessionId)) }),
+    "git.pull": async ({ projectId, sessionId }) => await readPullRequest(await this.checkout(projectId, sessionId)),
+    "delivery.read": async ({ projectId, sessionId }) => ({ delivery: this.delivery.view(projectId, sessionId) }),
+    "delivery.start": async ({ projectId, sessionId, options }) => { await this.delivery.start(projectId, sessionId, options); return {}; },
+    "delivery.update": async ({ projectId, sessionId, options }) => { await this.delivery.update(projectId, sessionId, options); return {}; },
+    "delivery.stop": async ({ projectId, sessionId }) => { await this.delivery.stop(projectId, sessionId); return {}; },
     "attachment.add": async ({ projectId, path: source, name, consume }) => await this.addAttachment(projectId, source, name, consume === true),
     "attachment.thumbnail": async ({ projectId, path: source }) => ({
       image: await this.thumbnail(projectId, source)
     }),
     "draft.save": async ({ key, draft }) => { this.drafts.set(key, draft); return {}; },
+    "remote.connect": async ({ window, link }) => { await this.remote.connect(window, link); return {}; },
+    "remote.disconnect": async ({ window }) => { this.remote.disconnect(window); return {}; },
+    "remote.request": async ({ window, input }) => await this.remote.window(window).request(input),
+    "remote.screen": async ({ window, requests }) => { this.remote.window(window).screen(requests); return {}; },
+    "remote.page": async () => ({ document: await (await import("./embeds.js")).remoteScreenDocument() }),
     "provider.list": async ({ projectId }) => {
       const workspace = await this.agents.workspaceSnapshot(projectId, false);
       this.rememberModels(workspace);
@@ -349,7 +405,12 @@ export class BridgeService {
     } else if (event?.type === "skill_extraction.updated" && event.sessionId) {
       this.outbox.send({ type: "desktop", method: "skillExtraction", payload: { projectId, sessionId: event.sessionId, runId: event.runId, stage: event.stage, skillName: event.skillName, skillDescription: event.skillDescription, updated: event.updated } });
     }
-    if (event?.type === "run.completed" && sessionId) this.desktop.releaseComputer?.(sessionId);
+    if (event?.type === "run.completed" && sessionId) {
+      this.desktop.releaseComputer?.(sessionId);
+      this.desktop.briefThread?.(sessionId);
+    }
+    if (event) this.notify(projectId, sessionId, event);
+    if (event) this.delivery.receive(projectId, sessionId, event);
     const key = viewKey(projectId, sessionId);
     const before = this.snapshots.get(key);
     this.snapshots.set(key, update.snapshot);
@@ -369,15 +430,44 @@ export class BridgeService {
     if (event && isTerminalRunEvent(event) && !view) this.snapshots.delete(key);
   }
 
-  private async openSession(projectId: string, sessionId: string, paged: boolean): Promise<unknown> {
+  /** 会话实际执行的检出目录。 */
+  private async checkout(projectId: string, sessionId: string | undefined): Promise<string> {
+    const project = this.projects.requireProject(projectId);
+    const worktree = sessionId && await new WorktreeManager(project.path, await this.projects.dataRoot(project)).get(sessionId);
+    return worktree ? worktree.worktreePath : project.path;
+  }
+
+  /** 是否真的弹出由界面按窗口是否在前台决定。 */
+  private notify(projectId: string, sessionId: string | undefined, event: AgentHostEvent): void {
+    const send = (title: string, body: string): void => {
+      if (!this.closed) this.outbox.send({ type: "desktop", method: "notify", payload: { projectId, sessionId, title, body } });
+    };
+    if (event.type === "permission.requested") {
+      send("Biny 等待权限", `${permissionPresentation(event.request).title} · ${event.request.tool}`);
+    } else if ((event.type === "run.completed" || event.type === "run.blocked") && event.notification) {
+      const body = event.notification;
+      void this.desktop.personal.isQuiet(projectId).then((quiet) => { if (!quiet) send("Biny", body); });
+    }
+  }
+
+  private async openSession(projectId: string, sessionId: string, paged: boolean, window: BridgeViewWindow): Promise<unknown> {
     const key = viewKey(projectId, sessionId);
-    for (const other of [...this.views.keys()]) if (other !== key) this.closeView(other);
+    this.viewed.set(window, key);
+    this.closeUnviewed();
+    const shared = this.views.get(key);
+    if (shared?.loaded && [...this.viewed].some(([other, viewed]) => other !== window && viewed === key)) {
+      // 另一个窗口正看着同一个会话：沿用它的视图，只重发一次完整时间线。
+      if (window === "main") await this.state.commitSelection(projectId, sessionId, "chat");
+      shared.requireReset();
+      this.publishView(shared);
+      return { view: shared.view, title: shared.current?.session.title };
+    }
     this.closeView(key);
     const view = new BridgeSessionView(projectId, sessionId, ++this.viewCounter, paged);
     this.views.set(key, view);
     try {
-      if (this.state.activeProjectId() !== projectId || this.state.selectedSessionId(projectId) !== sessionId ||
-          this.state.activeView() !== "chat") {
+      if (window === "main" && (this.state.activeProjectId() !== projectId || this.state.selectedSessionId(projectId) !== sessionId ||
+          this.state.activeView() !== "chat")) {
         await this.state.commitSelection(projectId, sessionId, "chat");
       }
       await this.load(view);
@@ -424,6 +514,17 @@ export class BridgeService {
     }, settledReloadDelayMs));
   }
 
+  /** 只有快速对话在看的会话继续执行时，不改变主窗口选中的会话。 */
+  private viewedOnlyByQuick(projectId: string, sessionId: string): boolean {
+    const key = viewKey(projectId, sessionId);
+    return this.viewed.get("quick") === key && this.viewed.get("main") !== key;
+  }
+
+  private closeUnviewed(): void {
+    const viewed = new Set(this.viewed.values());
+    for (const key of [...this.views.keys()]) if (!viewed.has(key)) this.closeView(key);
+  }
+
   private closeView(key: string): void {
     if (!this.views.delete(key)) return;
     clearTimeout(this.reloadTimers.get(key));
@@ -433,6 +534,11 @@ export class BridgeService {
     this.outbox.discard(`timeline:${key}`);
     this.outbox.discard(`session:${key}`);
     this.outbox.discard(`plan:${key}`);
+  }
+
+  /** 会话里可供查看的记录，来自本机或另一台电脑。 */
+  private records(projectId: string, sessionId: string): Pick<BridgeSessionView, "turnsOf" | "text" | "changes"> {
+    return isRemoteProject({ projectId }) ? this.remote.session(projectId, sessionId) : this.requireView(projectId, sessionId);
   }
 
   private requireView(projectId: string, sessionId: string): BridgeSessionView {

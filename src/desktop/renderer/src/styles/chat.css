@@ -72,68 +72,6 @@
   border: 0;
 }
 
-.biny-chat-scroll .chat-row-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: fit-content;
-  max-width: calc(100% + 16px);
-  margin-inline: -8px;
-  padding: 5px 8px;
-  border: none;
-  border-radius: var(--biny-radius-control, 8px);
-  background: transparent;
-  color: var(--biny-text);
-  font: inherit;
-  font-size: calc(13px * var(--font-scale, 1));
-  text-align: left;
-  cursor: pointer;
-  transition: background var(--biny-motion-quick, 120ms) ease;
-}
-
-.biny-chat-scroll .chat-row-header:disabled {
-  cursor: default;
-}
-
-.biny-chat-scroll .chat-row-header:focus-visible {
-  outline: 1px solid var(--biny-focus);
-  outline-offset: -2px;
-}
-
-.chat-row-leading {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  width: 16px;
-  height: 16px;
-  color: var(--biny-text-tertiary);
-}
-
-.chat-row-meta {
-  flex: none;
-  font-size: calc(11px * var(--font-scale, 1));
-  color: var(--biny-text-tertiary);
-  font-variant-numeric: tabular-nums;
-}
-
-.chat-row-chevron {
-  display: inline-flex;
-  align-items: center;
-  flex: none;
-  color: var(--biny-text-tertiary);
-  transition: transform var(--biny-motion-quick, 120ms) ease;
-}
-
-.chat-row-chevron > svg {
-  transform: rotate(0deg);
-}
-
-.is-open > .chat-row-header .chat-row-chevron,
-.chat-row-header[aria-expanded="true"] .chat-row-chevron {
-  transform: rotate(180deg);
-}
-
 .chat-activity {
   min-width: 0;
   width: 100%;
@@ -185,9 +123,9 @@
   font-variant-numeric: tabular-nums;
 }
 
-.chat-activity-chevron { display: inline-flex; flex: none; transition: transform 150ms ease, opacity 120ms ease; }
-.chat-activity-summary .chat-activity-chevron { opacity: 0; }
-.chat-activity-summary:is(:hover, :focus-visible, [aria-expanded="true"]):not(:disabled) .chat-activity-chevron { opacity: 1; }
+.chat-activity-chevron { display: inline-flex; flex: none; transition: transform 150ms ease; }
+.chat-activity-summary:not(:hover):not(:focus-visible):not([aria-expanded="true"]) .chat-activity-chevron,
+.chat-activity-summary:disabled .chat-activity-chevron { display: none; }
 :is(.chat-activity-summary, .chat-tool-row)[aria-expanded="true"] .chat-activity-chevron { transform: rotate(180deg); }
 .chat-activity-spinner {
   width: 14px;

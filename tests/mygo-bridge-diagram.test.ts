@@ -19,6 +19,7 @@ test("MyGo 图表仅返回静态非空位图，换主题重新排版，出错后
     const render = async (code: string, dark = false, language = "mermaid") => {
       const result = await client.call("render.diagram", { code, dark, language });
       assert.match(result.image, /^data:image\/png;base64,/u);
+      assert.match(result.svg, /<svg[\s\S]*<\/svg>\s*$/u);
       const image = sharp(Buffer.from(result.image.split(",")[1], "base64"));
       const { width, height } = await image.metadata();
       assert.ok(width > 30 && height > 30 && width <= 4096 && height <= 4096);
@@ -42,6 +43,24 @@ test("MyGo 图表仅返回静态非空位图，换主题重新排版，出错后
     }
     assert.ok(display.height + display.depth > inline.height + inline.depth);
     assert.notEqual((await math(true))[0].image, inline.image);
+    // 很宽和很高的公式按实际尺寸画出，末尾不能被窗口裁掉。单独一项放不下时不影响同一批的其他公式。
+    const sum = Array.from({ length: 90 }, (_, i) => `x_{${i}}`).join("+");
+    const matrix = `\\begin{pmatrix}${Array.from({ length: 40 }, (_, i) => `a_{${i}} & b_{${i}}`).join("\\\\")}\\end{pmatrix}`;
+    const [wide, tall, huge, normal] = (await client.call("render.diagram", { language: "math", dark: false, formulas: [
+      { tex: sum, display: true, size: 16 }, { tex: matrix, display: true, size: 16 },
+      { tex: Array.from({ length: 400 }, () => "WWWWW").join(""), display: true, size: 96 }, formulas[0]
+    ] })).formulas;
+    assert.ok(wide.width > 2_000 && tall.height + tall.depth > 700);
+    assert.equal(huge, null);
+    assert.equal(normal.width, inline.width);
+    for (const [formula, edge] of [[wide, "right"], [tall, "bottom"]] as const) {
+      const png = sharp(Buffer.from(formula.image.split(",")[1], "base64"));
+      const { width = 0, height = 0 } = await png.metadata();
+      assert.ok(width >= formula.width && height >= formula.height + formula.depth);
+      const strip = edge === "right" ? { left: width - 60, top: 0, width: 60, height } : { left: 0, top: height - 60, width, height: 60 };
+      const alpha = (await sharp(await png.extract(strip).png().toBuffer()).stats()).channels[3];
+      assert.ok(alpha && alpha.max > 100, `公式${edge}端没有画出来`);
+    }
     await assert.rejects(client.call("render.diagram", { language: "math", dark: false, formulas: Array(33).fill(formulas[0]) }),
       { code: "invalid_request" });
     const flow = "flowchart LR\n A[输入] --> B[输出]";

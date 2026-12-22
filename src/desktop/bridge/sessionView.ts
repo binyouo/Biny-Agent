@@ -1,34 +1,14 @@
 import { createChangeReader } from "./changes.js";
 import { isTerminalRunEvent, type AgentHostEvent } from "../../runtime/agentEvents.js";
-import { splitAttachmentReferences } from "../../attachments/references.js";
 import type { TaskInspection, TaskInspectionOptions } from "../../runtime/TaskCommunication.js";
 import { messageReactions, type MessageReaction } from "../../session/reactions.js";
 import type { SessionEvent } from "../../session/recorder.js";
-import { markdownPlainText } from "../renderer/src/markdownPlainText.js";
 import { appendLiveTimelineEvents, checkpointPageStart, createSessionTimelineProjector, liveTimelineEvents, type TimelineTool, type TimelineTurn } from "../renderer/src/sessionTimeline.js";
 import type { DesktopSessionDocument } from "../protocol.js";
 import { subagentTaskRunId } from "../renderer/src/subagentPresentation.js";
 import { BridgeTaskTranscript } from "./taskView.js";
-import { attachmentViews, buildTimelineRows, timelineTurnKey, type BridgeAttachment, type BridgeRow, type BridgeTimelineContext } from "./timelineRows.js";
-
-export interface BridgeTimelineFrame {
-  type: "timeline";
-  projectId: string;
-  sessionId: string;
-  view: number;
-  seq: number;
-  reset?: true;
-  /** 已读入但还没发出的更早回合数。 */
-  hidden: number;
-  /** 磁盘上还有更早的记录没有读入。 */
-  stored?: true;
-  /** 新增或整行变化的内容。 */
-  rows?: BridgeRow[];
-  /** 正文只追加：长回复流式时不重发已有文字。 */
-  append?: { key: string; text: string }[];
-  /** 行的增删或换序时给出完整顺序；只有尾部新增时省略。 */
-  order?: string[];
-}
+import { BridgeTimelineFrames, type BridgeTimelineFrame } from "./timelineFrames.js";
+import { attachmentViews, timelineTurnKey, turnText, type BridgeAttachment, type BridgeTimelineContext } from "./timelineRows.js";
 
 const initialTurns = 40;
 const earlierTurns = 60;
@@ -54,8 +34,7 @@ export class BridgeSessionView {
   changes() { return this.changeReader(this.rewritten(this.turns())); }
 
   private readonly projector = createSessionTimelineProjector();
-  private cache = new WeakMap<TimelineTurn, BridgeRow[]>();
-  private cachedReadOnly = false;
+  private readonly frames = new BridgeTimelineFrames();
   private rewrite: PendingRewrite | undefined;
   /** 编辑被接受后，磁盘历史重读之前先撤下原消息及其后的内容。 */
   private cut: { document: DesktopSessionDocument; messageId: string } | undefined;
@@ -71,10 +50,6 @@ export class BridgeSessionView {
   private expandedTurns = 0;
   /** 从磁盘补读的更早事件，接在 base 这个位置之前。 */
   private earlier: { base: string; events: SessionEvent[]; cursor?: string } | undefined;
-  private sent: BridgeRow[] = [];
-  private sentStart = 0;
-  private seq = 0;
-  private needsReset = true;
   private sentState: string | undefined;
 
   constructor(readonly projectId: string, readonly sessionId: string, readonly view: number, private readonly pagedFromCheckpoint: boolean) {}
@@ -149,7 +124,7 @@ export class BridgeSessionView {
   }
 
   requireReset(): void {
-    this.needsReset = true;
+    this.frames.requireReset();
   }
 
   /** 主时间线的回合，或某个子代理记录里的回合。 */
@@ -168,10 +143,7 @@ export class BridgeSessionView {
   }
 
   text(key: string, side: "user" | "assistant", format: "markdown" | "plain"): string | undefined {
-    const turn = this.turn(key);
-    if (!turn) return undefined;
-    const content = side === "assistant" ? turn.assistant : splitAttachmentReferences(turn.user).text;
-    return format === "plain" ? markdownPlainText(content) : content;
+    return turnText(this.turn(key), side, format);
   }
 
   reactions(): Record<string, MessageReaction[]> {
@@ -229,44 +201,8 @@ export class BridgeSessionView {
   /** 与上次发出的画面比较，没有变化时返回 undefined。 */
   frame(context: Omit<BridgeTimelineContext, "sessionId">): BridgeTimelineFrame | undefined {
     if (!this.document) return undefined;
-    if (context.readOnly !== this.cachedReadOnly) {
-      this.cachedReadOnly = context.readOnly;
-      this.cache = new WeakMap();
-    }
     const turns = this.rewritten(this.turns());
-    const start = this.startOf(turns);
-    const rows = uniqueKeys(buildTimelineRows(turns.slice(start), this.cache, { ...context, sessionId: this.sessionId }));
-    const header = { type: "timeline" as const, projectId: this.projectId, sessionId: this.sessionId, view: this.view, hidden: start, stored: this.hasStored() };
-    if (this.needsReset) {
-      this.needsReset = false;
-      this.sent = rows;
-      this.sentStart = start;
-      this.seq = 1;
-      return { ...header, seq: this.seq, reset: true, rows };
-    }
-    const previous = new Map(this.sent.map((row) => [row.key, row]));
-    const changed: BridgeRow[] = [];
-    const append: { key: string; text: string }[] = [];
-    for (const row of rows) {
-      const before = previous.get(row.key);
-      if (before === row) continue;
-      if (!before) { changed.push(row); continue; }
-      if (row.kind === "assistant" && before.kind === "assistant" && row.done === before.done
-        && row.text !== before.text && row.text?.startsWith(before.text ?? "")) {
-        append.push({ key: row.key, text: row.text.slice((before.text ?? "").length) });
-      } else if (JSON.stringify(before) !== JSON.stringify(row)) changed.push(row);
-    }
-    const keptPrefix = rows.length >= this.sent.length && this.sent.every((row, index) => rows[index]!.key === row.key);
-    this.sent = rows;
-    if (!changed.length && !append.length && keptPrefix && start === this.sentStart) return undefined;
-    this.sentStart = start;
-    this.seq += 1;
-    return {
-      ...header, seq: this.seq,
-      rows: changed.length ? changed : undefined,
-      append: append.length ? append : undefined,
-      order: keptPrefix ? undefined : rows.map((row) => row.key)
-    };
+    return this.frames.next({ projectId: this.projectId, sessionId: this.sessionId, view: this.view, stored: this.hasStored() }, turns, this.startOf(turns), context);
   }
 
   private startOf(turns: readonly TimelineTurn[]): number {
@@ -335,13 +271,4 @@ export class BridgeSessionView {
     }
     return this.merged.events;
   }
-}
-
-function uniqueKeys(rows: BridgeRow[]): BridgeRow[] {
-  const seen = new Map<string, number>();
-  return rows.map((row) => {
-    const count = seen.get(row.key) ?? 0;
-    seen.set(row.key, count + 1);
-    return count === 0 ? row : { ...row, key: `${row.key}#${String(count)}` };
-  });
 }

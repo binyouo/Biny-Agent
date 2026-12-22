@@ -548,6 +548,12 @@ export class DesktopAgentManager {
     return managed === undefined ? [] : [managed];
   }
 
+  /** 会话是否正在执行。会先接上项目的 Host，重启后也能看到仍在运行的回合。 */
+  async sessionBusy(projectId: string, sessionId: string): Promise<boolean> {
+    await this.ensureRuntime(projectId);
+    return this.runtimeSnapshots(projectId).some((snapshot) => snapshot.info.sessionId === sessionId && runtimeIsBusy(snapshot));
+  }
+
   private runtimeSnapshots(projectId: string): InteractiveRuntimeSnapshot[] {
     const managed = this.residentRuntime(projectId);
     if (managed === undefined) return [];
@@ -802,7 +808,9 @@ export class DesktopAgentManager {
     promptContext?: string,
     capabilitySelection?: AgentCapabilitySelection,
     fastMode?: boolean,
-    expectedRunId?: string
+    expectedRunId?: string,
+    /** 快速对话发送时为真：不占用主窗口准备好的草稿会话，也不改变主窗口选中的会话。 */
+    keepSelection = false
   ): Promise<DesktopRunReceipt> {
     try {
       return await this.runIdempotently(projectId, "send", idempotencyKey, async () => await this.sendPromptOnce(
@@ -816,7 +824,8 @@ export class DesktopAgentManager {
         capabilitySelection,
         idempotencyKey?.trim() || undefined,
         fastMode,
-        expectedRunId
+        expectedRunId,
+        keepSelection
       ));
     } catch (error) {
       if (isSessionWriterConflictError(error)) this.recordRuntimeFailure(projectId, error);
@@ -835,11 +844,12 @@ export class DesktopAgentManager {
     capabilitySelection?: AgentCapabilitySelection,
     messageId?: string,
     fastMode?: boolean,
-    expectedRunId?: string
+    expectedRunId?: string,
+    keepSelection = false
   ): Promise<DesktopRunReceipt> {
     const sendPerfStartedAt = perfNow();
     const selectedBeforeSend = this.state.selectedSessionId(projectId);
-    const requestedSessionId = sessionId ?? this.draftSessionIds.get(projectId);
+    const requestedSessionId = sessionId ?? (keepSelection ? undefined : this.draftSessionIds.get(projectId));
     const runtimeForPromptPerfStartedAt = perfNow();
     const { managed, snapshot } = await this.runtimeForPrompt(projectId, requestedSessionId, personalization);
     const runtime = managed.runtime;
@@ -858,7 +868,7 @@ export class DesktopAgentManager {
         throw errorFromHostOperation(queued);
       }
       if (this.draftSessionIds.get(projectId) === targetSessionId) this.draftSessionIds.delete(projectId);
-      if (this.state.selectedSessionId(projectId) === selectedBeforeSend) await this.state.setSelectedSession(projectId, targetSessionId);
+      if (!keepSelection && this.state.selectedSessionId(projectId) === selectedBeforeSend) await this.state.setSelectedSession(projectId, targetSessionId);
       recordPerfPhase("desktop.sendPrompt", sendPerfStartedAt, { projectId, queued: true }, project.path);
       return {
         sessionId: targetSessionId,
@@ -878,7 +888,7 @@ export class DesktopAgentManager {
     );
     if (!accepted.accepted || accepted.result === undefined) throw errorFromHostOperation(accepted);
     if (this.draftSessionIds.get(projectId) === targetSessionId) this.draftSessionIds.delete(projectId);
-    if (this.state.selectedSessionId(projectId) === selectedBeforeSend) await this.state.setSelectedSession(projectId, info.sessionId);
+    if (!keepSelection && this.state.selectedSessionId(projectId) === selectedBeforeSend) await this.state.setSelectedSession(projectId, info.sessionId);
     recordPerfPhase("desktop.sendPrompt", sendPerfStartedAt, { projectId, queued: false }, project.path);
     return {
       sessionId: info.sessionId,
@@ -932,11 +942,11 @@ export class DesktopAgentManager {
     }
   }
 
-  async resumeInterruptedTurn(projectId: string, sessionId: string): Promise<DesktopRunReceipt | undefined> {
+  async resumeInterruptedTurn(projectId: string, sessionId: string, keepSelection = false): Promise<DesktopRunReceipt | undefined> {
     const { runtime } = await this.resolveSessionRuntime(projectId, sessionId);
     const submitted = await runtime.startInterruptedTurnForSession(sessionId, undefined, "newTurn");
     if (!submitted) return undefined;
-    await this.state.setSelectedSession(projectId, sessionId);
+    if (!keepSelection) await this.state.setSelectedSession(projectId, sessionId);
     this.observeRunCompletion(projectId, submitted.completion);
     return {
       sessionId,
@@ -951,14 +961,16 @@ export class DesktopAgentManager {
     userMessageIndex: number | string,
     input: string,
     attachments: DesktopAttachment[],
-    idempotencyKey?: string
+    idempotencyKey?: string,
+    keepSelection = false
   ): Promise<DesktopRunReceipt> {
     return await this.runIdempotently(projectId, "edit", idempotencyKey, async () => await this.editPromptOnce(
       projectId,
       sessionId,
       userMessageIndex,
       input,
-      attachments
+      attachments,
+      keepSelection
     ));
   }
 
@@ -968,7 +980,8 @@ export class DesktopAgentManager {
     targetMessageId: string,
     input: string,
     attachments: DesktopAttachment[],
-    idempotencyKey?: string
+    idempotencyKey?: string,
+    keepSelection = false
   ): Promise<DesktopRunReceipt> {
     return await this.runIdempotently(projectId, "retry", idempotencyKey, async () => {
       const managed = await this.resolveSessionRuntime(projectId, sessionId);
@@ -994,7 +1007,7 @@ export class DesktopAgentManager {
       const requestIds = { retryOfMessageId: targetMessageId };
       const accepted = await runtime.submitRunForSession(sessionId, prompt, agentAttachments, requestIds);
       if (!accepted.accepted || accepted.result === undefined) throw errorFromHostOperation(accepted);
-      await this.state.setSelectedSession(projectId, sessionId);
+      if (!keepSelection) await this.state.setSelectedSession(projectId, sessionId);
       return { sessionId, runId: accepted.result.runId, messageId: accepted.result.messageId };
     });
   }
@@ -1015,7 +1028,8 @@ export class DesktopAgentManager {
     sessionId: string,
     userMessageIndex: number | string,
     input: string,
-    attachments: DesktopAttachment[]
+    attachments: DesktopAttachment[],
+    keepSelection: boolean
   ): Promise<DesktopRunReceipt> {
     const managed = await this.resolveSessionRuntime(projectId, sessionId);
     const { runtime } = managed;
@@ -1037,7 +1051,7 @@ export class DesktopAgentManager {
     };
     const accepted = await runtime.submitRunForSession(sessionId, prompt, agentAttachments, requestIds);
     if (!accepted.accepted || accepted.result === undefined) throw errorFromHostOperation(accepted);
-    await this.state.setSelectedSession(projectId, sessionId);
+    if (!keepSelection) await this.state.setSelectedSession(projectId, sessionId);
     return {
       sessionId,
       runId: accepted.result.runId,

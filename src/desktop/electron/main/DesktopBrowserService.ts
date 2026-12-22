@@ -113,6 +113,7 @@ export class DesktopBrowserService {
     try { return await action(); } finally { this.relayChanging = false; }
   }
   private window: BrowserWindow | undefined;
+  private watched: { tabId: string; release(): void } | undefined;
   private desktopWindow: BrowserWindow | undefined;
   private readonly embeddedProjects = new Map<string, EmbeddedProject>();
   private readonly environmentWindows = new Map<string, BrowserWindow>();
@@ -384,7 +385,7 @@ export class DesktopBrowserService {
       });
       contents.on("render-process-gone", () => { tab.state = { ...tab.state, error: "网页进程已退出，请重新加载。", loading: false }; this.emitBrowserState(projectId); });
       contents.setWindowOpenHandler(({ url }) => {
-        if (isHttpUrl(url) && this.shownBrowser?.tabId === id) {
+        if (isHttpUrl(url) && (this.shownBrowser?.tabId === id || this.watched?.tabId === id)) {
           try { this.browserAction(projectId, { type: "new", url, environmentId }); }
           catch (error) { tab.state.error = String(error); this.emitBrowserState(projectId); }
         }
@@ -413,6 +414,7 @@ export class DesktopBrowserService {
         else {
           if (!tab.state.url) throw new Error("请先打开网页。");
           this.hideEmbeddedBrowser();
+          if (this.watched?.tabId === tab.state.id) this.watched.release();
           host?.contentView.removeChildView(tab.view);
           const popup = new BrowserWindow({ width: 960, height: 680, minWidth: 320, minHeight: 240, title: tab.state.title, alwaysOnTop: true, show: false, webPreferences: { contextIsolation: true, nodeIntegration: false, sandbox: true } });
           tab.popup = popup; tab.state.floating = true;
@@ -529,6 +531,18 @@ export class DesktopBrowserService {
     if (this.shownBrowser?.tabId !== tabId) this.hideEmbeddedBrowser();
     tab.view.setBounds({ x, y, width, height }); tab.view.setVisible(true);
     this.shownBrowser = { projectId, tabId };
+  }
+
+  /** MyGo 面板自己绘制网页画面，拿到标签的视图后放进隐藏的宿主窗口。用户正看着它，网页可以打开新标签。移到浮窗前调用 release 交还视图。 */
+  watchEmbeddedTab(projectId: string, tabId: string, release: () => void): WebContentsView {
+    const tab = this.embeddedProjects.get(projectId)?.tabs.get(tabId);
+    if (!tab || tab.popup || !tab.state.url || tab.view.webContents.isDestroyed()) throw new Error("浏览器标签不可用。");
+    this.watched = { tabId, release };
+    return tab.view;
+  }
+
+  leaveEmbeddedTab(tabId: string): void {
+    if (this.watched?.tabId === tabId) this.watched = undefined;
   }
 
   private hideEmbeddedBrowser(): void {
