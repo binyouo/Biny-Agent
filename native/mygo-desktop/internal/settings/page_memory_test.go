@@ -246,3 +246,36 @@ func TestNextSleep(t *testing.T) {
 		t.Error(got)
 	}
 }
+
+func TestEmbeddingRemoveOnlyUnusedLocalModels(t *testing.T) {
+	r := memoryRig(t, 2)
+	local := func(id string) doc { return doc{"kind": "local", "model": id} }
+	installed := func(id, name string) doc {
+		return doc{"installed": true, "descriptor": doc{"ref": local(id), "displayName": name}}
+	}
+	inUse := installed("multilingual-e5-small", "当前模型")
+	status := doc{"activeModel": local("multilingual-e5-small"), "localModels": []any{inUse, installed("all-MiniLM-L6-v2", "MiniLM")}}
+	r.backend.set("memoryEmbeddingStatus", status)
+	r.open("记忆")
+	r.want("移除本地模型 MiniLM")
+	r.wantNo("移除本地模型 当前模型")
+	r.click("移除本地模型 MiniLM")
+	r.clickIn("移除本地嵌入模型？", "取消")
+	if len(r.backend.named("deleteMemoryEmbeddingModel")) != 0 {
+		t.Fatal("取消后删除了模型")
+	}
+	r.backend.holdOp("deleteMemoryEmbeddingModel")
+	r.click("移除本地模型 MiniLM")
+	r.clickIn("移除本地嵌入模型？", "确认移除")
+	if args := r.last("deleteMemoryEmbeddingModel"); len(args) != 2 || args[0] != r.c.draft.project || args[1] != "all-MiniLM-L6-v2" {
+		t.Fatal(args)
+	}
+	r.reply("deleteMemoryEmbeddingModel", nil, errors.New("模型正在使用"))
+	r.want("模型正在使用", "移除本地模型 MiniLM")
+	r.click("移除本地模型 MiniLM")
+	r.clickIn("移除本地嵌入模型？", "确认移除")
+	r.reply("deleteMemoryEmbeddingModel", doc{"filesDeleted": 1, "bytesFreed": 1024, "status": doc{"localModels": []any{inUse}}}, nil)
+	r.want("已移除 MiniLM，释放 1.0 KB")
+	r.wantNo("移除本地模型 MiniLM")
+	r.wantNo("模型正在使用")
+}

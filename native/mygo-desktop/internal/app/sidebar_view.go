@@ -5,15 +5,82 @@ import (
 
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/shader"
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 )
 
 const (
-	hoverTime = 120 * time.Millisecond
-	rowTime   = 160 * time.Millisecond
+	hoverTime      = 120 * time.Millisecond
+	rowTime        = 160 * time.Millisecond
+	hoverSweepTime = 1800 * time.Millisecond
+	hoverSweepMove = 1500 * time.Millisecond
+	hoverBandWide  = float32(28)
 )
+
+// sessionHoverPeak 是悬停标题亮带的峰值颜色，浅色往墨黑压深，深色往近白提亮。
+var sessionHoverPeak = st.LightDark(st.Hex("#0a0a0a"), st.Hex("#f8f8f8"))
+
+var (
+	titleShimmerShader = shader.MustCompile(`package main
+
+var Center float
+var Radius float
+var Strength float
+var Peak vec4
+
+func ColorEffect(pos vec2, color vec4) vec4 {
+	if color.a <= 0 || Strength <= 0 {
+		return color
+	}
+	// 图层像素为预乘色，还原后再混合亮带，避免字形抗锯齿边缘发暗。
+	rgb := color.rgb / color.a
+	d := (pos.x - Center) / Radius
+	lit := mix(rgb, Peak.rgb, exp(-d*d)*Strength)
+	return vec4(lit * color.a, color.a)
+}
+`)
+	shimmerCenter   = titleShimmerShader.Uniform("Center")
+	shimmerRadius   = titleShimmerShader.Uniform("Radius")
+	shimmerStrength = titleShimmerShader.Uniform("Strength")
+	shimmerPeak     = titleShimmerShader.Uniform("Peak")
+)
+
+type titleShimmer struct {
+	values   *shader.Values
+	fx       shader.Effect
+	started  time.Time
+	progress func() float32
+}
+
+func (h *titleShimmer) EffectMargin() ui.Point { return ui.Point{} }
+
+func (h *titleShimmer) PaintEffect(p *ui.Painter, box ui.Rect, content *ui.Bitmap, inset ui.Point) {
+	radius := max(hoverBandWide, 1)
+	center := box.W * 0.5
+	strength := float32(0.85)
+	if p.ReduceMotion() {
+		// 减弱动态效果时改为整段均匀提亮，不播放移动扫光。
+		radius = max(box.W, 1) * 10
+	} else {
+		if h.started.IsZero() {
+			h.started = p.Now()
+		}
+		elapsed := p.Now().Sub(h.started)
+		strength = min(max(float32(elapsed)/float32(hoverTime), 0), 1)
+		cycle := h.progress() * float32(hoverSweepTime)
+		if cycle >= float32(hoverSweepMove) {
+			strength = 0
+		} else {
+			margin := hoverBandWide * 1.8
+			t := cycle / float32(hoverSweepMove)
+			center = -margin + (box.W+margin*2)*t
+		}
+	}
+	h.values.Float(shimmerCenter, center).Float(shimmerRadius, radius).Float(shimmerStrength, strength).Color(shimmerPeak, sessionHoverPeak)
+	h.fx.PaintEffect(p, box, content, inset)
+}
 
 // hoverFade 是侧栏文字和图标的悬停过渡。
 var hoverFade = ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: hoverTime, Ease: kit.EaseHover}, Colors: true, Opacity: true})
@@ -76,7 +143,7 @@ func (d *sidebar) card() {
 		})
 		// 列表比卡片内侧宽 2，右侧的数字和按钮与顶部按钮对齐。
 		ui.ScrollView().Style(st.Grow(1), st.MinHeight(0), st.Width(func() float32 { return l.width.Get() - 20 }), st.Padding(14, 0, 12, 0)).Children(d.sections)
-		ui.Row().Style(st.Height(46), st.NoShrink(true), st.Width(func() float32 { return l.width.Get() - 20 }), st.Align(st.Center), st.Padding(6, 8), st.BorderWidth(1, 0, 0, 0), st.BorderColor(kit.SidebarBorder)).Children(func() {
+		ui.Row().Style(st.Height(46), st.NoShrink(true), st.Width(st.Fill), st.Align(st.Center), st.Padding(6, 8), st.BorderWidth(1, 0, 0, 0), st.BorderColor(kit.SidebarBorder)).Children(func() {
 			ui.ButtonBase().Label("设置").FocusRing(false).OnClick(func() { d.s.OpenSettings("") }).Style(
 				st.Grow(1), st.Height(32), st.Justify(st.Start), st.Align(st.Center), st.Gap(8), st.Padding(0, 8), st.Radius(8), kit.Font(kit.SizeSidebar), st.TextColor(kit.Secondary),
 				st.Hover(st.TextColor(kit.Text)), st.Pressed(st.Scale(0.98)), kit.FocusRing, kit.Interactive(hoverTime),
@@ -233,7 +300,9 @@ func (d *sidebar) projectRow(project *ui.Memo[desk.Project], section string, ope
 	menu := ui.NewSignal(false)
 	active := func() bool { at := s.active(); return at.ProjectID == id && at.SessionID == "" }
 	lit := st.Of(st.GroupHover(st.TextColor(kit.Text)), st.When(active, st.TextColor(kit.Text)), hoverFade)
-	ui.Row().Group().Style(st.Width(st.Fill), st.Align(st.Center), st.Radius(8)).Drag(draggedProject{id, section}).OnDragging(func(on bool) {
+	row := ui.Row().Group().Style(st.Width(st.Fill), st.Align(st.Center), st.Radius(8))
+	d.scrollTo(row, desk.SessionRef{ProjectID: id})
+	row.Drag(draggedProject{id, section}).OnDragging(func(on bool) {
 		if on {
 			menu.Set(false)
 			d.dragging.Set(id)
@@ -271,7 +340,7 @@ func (d *sidebar) projectRow(project *ui.Memo[desk.Project], section string, ope
 				st.GroupHover(st.Opacity(0)), st.GroupFocusWithin(st.Opacity(0)), st.When(menu, st.Opacity(0)), hoverFade)
 		})
 		ui.Row().Style(st.Position(st.Absolute), st.Top(4), st.Right(4), st.Align(st.Center), st.Gap(1), st.Opacity(0), st.GroupHover(st.Opacity(1)), st.GroupFocusWithin(st.Opacity(1)), st.When(menu, st.Opacity(1)), hoverFade).Children(func() {
-			kit.IconButton("compose", 24, 14, "新建任务 "+project.Peek().Name, func() { s.NewTask(id, false, "") }).Tooltip("新建任务")
+			kit.IconButton("compose", 24, 14, "新建任务 "+project.Peek().Name, func() { s.NewTask(id, false, false) }).Tooltip("新建任务")
 			more := kit.IconButton("more", 24, 14, project.Peek().Name+" 项目操作", nil).Tooltip("项目操作")
 			kit.DropMenu(more, menu, kit.MenuOption{Label: "项目操作菜单"}, func(m *kit.Menu) { d.projectMenu(m, project.Peek()) })
 		})
@@ -284,11 +353,11 @@ func (d *sidebar) projectMenu(m *kit.Menu, project desk.Project) {
 	if project.Pinned {
 		pin = "取消置顶项目"
 	}
-	m.Item("compose", "新建隔离任务", func() { s.NewTask(id, false, "worktree") }).Tooltip("在独立 Git 工作树中修改文件").Disabled(project.Missing)
+	m.Item("compose", "新建隔离任务", func() { s.NewTask(id, false, true) }).Tooltip("在独立 Git 工作树中修改文件").Disabled(project.Missing)
 	m.Item("pin", pin, func() { d.arm(); s.PinProject(id, !project.Pinned) })
 	m.Item("download", "导入会话…", func() { s.ImportSession(id) })
 	m.Item("refresh", "刷新项目状态", func() { s.RefreshProject(id) })
-	m.Item("external", "在 Finder 中显示", func() { s.client.Run(s.fail, "revealProject", id) })
+	m.Item("external", kit.RevealLabel(), func() { s.client.Run(s.fail, "revealProject", id) })
 	m.Item("terminal", "在终端中打开", func() { s.client.Run(s.fail, "openProjectTerminal", id) })
 	m.Item("edit", "重命名项目", func() {
 		s.dialogs.rename.Set(renameTarget{Kind: "project", Ref: desk.SessionRef{ProjectID: id}, Title: project.Name})
@@ -373,6 +442,8 @@ func (d *sidebar) sessionRow(ref desk.SessionRef, session *ui.Memo[desk.Session]
 	s := d.s
 	current := func() bool { return s.active() == ref }
 	selected := func() bool { return current() && !d.selecting.Get() }
+	hovered := ui.NewSignal(false)
+	lit := func() bool { return hovered.Get() && !d.selecting.Get() && !current() }
 	phase := func() deletion { return d.deletions.Get()[ref] }
 	running := func() bool { return session.Get().Running() }
 	title := func() string { return sessionTitle(session.Get()) }
@@ -383,7 +454,11 @@ func (d *sidebar) sessionRow(ref desk.SessionRef, session *ui.Memo[desk.Session]
 	if flat {
 		enter = st.Enter(st.Opacity(0))
 	}
-	ui.Row().Group().Busy(func() bool { return phase() != 0 }).IgnoreInput(func() bool { return phase() != 0 }).Style(
+	row := ui.Row()
+	if !flat {
+		d.scrollTo(row, ref)
+	}
+	row.Group().OnHover(hovered.Set).Busy(func() bool { return phase() != 0 }).IgnoreInput(func() bool { return phase() != 0 }).Style(
 		st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Radius(8), st.When(func() bool { return d.selecting.Get() && d.selected.Has(ref) }, st.Background(kit.Selected)),
 		st.When(func() bool { return phase() == deleteExiting }, st.Opacity(0), st.Scale(0.98), ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 160 * time.Millisecond, Ease: ui.EaseOut}, Opacity: true, Pose: true})),
 		enter, d.reflow(),
@@ -406,6 +481,7 @@ func (d *sidebar) sessionRow(ref desk.SessionRef, session *ui.Memo[desk.Session]
 			chosen := func() bool { return d.selected.Has(ref) }
 			kit.CheckBox(chosen, func() string { return "选择 " + title() }, func() { d.selected.Toggle(ref) }).Style(st.Margin(0, 4))
 		})
+		var label ui.Element
 		item := ui.ButtonBase().FocusRing(false).AccessSelected(selected).Label(func() string {
 			if session.Get().Isolation == "worktree" {
 				return title() + " · Git 工作树 · " + fullTime(session.Get().UpdatedAt)
@@ -418,7 +494,8 @@ func (d *sidebar) sessionRow(ref desk.SessionRef, session *ui.Memo[desk.Session]
 			}
 			s.OpenSession(ref)
 		}).Style(kit.Grow, st.MinHeight(31), st.Padding(4, 8), st.Gap(8), st.Align(st.Center), st.Justify(st.Start), st.Radius(8), st.Overflow(st.Clip), st.TextColor(kit.Secondary), kit.FocusRing,
-			st.When(func() bool { return !d.selecting.Get() && !current() }, st.GroupHover(st.Background(kit.Fade(kit.Text, 0.05)))),
+			// 悬停不换底色，只让右侧操作出现并在标题上扫过亮带；选中行保留圆角底。
+			st.When(deletable, st.GroupHover(st.PaddingRight(50)), st.GroupFocusWithin(st.PaddingRight(50))),
 			st.When(selected, st.Background(kit.Selected)), hoverFade,
 			st.When(func() bool { return session.Get().Archived }, st.Opacity(0.72))).Children(func() {
 			ui.DynamicOn(func() string {
@@ -437,8 +514,12 @@ func (d *sidebar) sessionRow(ref desk.SessionRef, session *ui.Memo[desk.Session]
 					ui.Box().Label("未读").Style(st.Size(6), st.Radius(3), st.NoShrink(true), st.Background(kit.Accent))
 				}
 			})
-			ui.Text(title).Style(st.SingleLine(true), st.MinWidth(0), kit.Grow, kit.Font(kit.SizeSidebar),
-				st.When(selected, st.TextColor(kit.Text), st.FontWeight(st.Medium)), hoverFade)
+			// 外层负责占满剩余宽度，内层标题按字形实际宽度收拢，确保扫光长度贴合文本。
+			ui.Row().Style(kit.Grow, st.MinWidth(0), st.Align(st.Center), st.Overflow(st.Clip)).Children(func() {
+				label = ui.Text(title).Style(st.SingleLine(true), st.MinWidth(0), st.Shrink(1), kit.Font(kit.SizeSidebar),
+					st.When(selected, st.TextColor(kit.Text), st.FontWeight(st.Medium)), hoverFade)
+				s.markTitle(label)
+			})
 			ui.DynamicOn(func() string {
 				if running() {
 					return session.Get().Status
@@ -451,7 +532,23 @@ func (d *sidebar) sessionRow(ref desk.SessionRef, session *ui.Memo[desk.Session]
 				}
 				full := func() string { return fullTime(session.Get().UpdatedAt) }
 				ui.Text(func() string { s.clock.Get(); return sessionAge(session.Get().UpdatedAt, time.Now()) }).Label(func() string { return "上次活动：" + full() }).Tooltip(full).Style(
-					st.SingleLine(true), st.NoShrink(true), st.MaxWidth(kit.Scaled(55)), st.LineHeight(1), kit.Font(kit.SizeCaption), st.FontFeatures("tnum"), st.TextColor(kit.Tertiary), st.When(deletable, st.GroupHover(st.Opacity(0)), st.GroupFocusWithin(st.Opacity(0))))
+					st.SingleLine(true), st.NoShrink(true), st.MaxWidth(kit.Scaled(55)), st.LineHeight(1), kit.Font(kit.SizeCaption), st.FontFeatures("tnum"), st.TextColor(kit.Tertiary),
+					st.When(deletable, st.GroupHover(st.Opacity(0), st.Width(0), st.Overflow(st.Clip)), st.GroupFocusWithin(st.Opacity(0), st.Width(0), st.Overflow(st.Clip))))
+			})
+		})
+		ui.Show(lit, func() {
+			turn := ui.Loop(hoverSweepTime, ui.Linear)
+			values := titleShimmerShader.NewValues()
+			shimmer := &titleShimmer{
+				values:   values,
+				fx:       titleShimmerShader.Effect(shader.Options{Values: values}),
+				progress: turn.Peek,
+			}
+			label.Effect(shimmer)
+			ui.OnCleanup(func() { label.Effect(nil) })
+			ui.Effect(func() {
+				turn.Get()
+				label.Repaint()
 			})
 		})
 		kit.ContextMenu(item, ui.NewSignal(false), kit.MenuOption{Label: "会话操作菜单", Width: 208, Session: true}, func(m *kit.Menu) { d.sessionMenu(m, session.Peek()) })
@@ -461,7 +558,7 @@ func (d *sidebar) sessionRow(ref desk.SessionRef, session *ui.Memo[desk.Session]
 
 // actionButton 是会话行右侧的图标按钮，悬停或键盘聚焦时随行出现，悬停只提亮底色和图标。
 var actionButton = st.Of(
-	st.Direction(st.Horizontal), st.Align(st.Center), st.Justify(st.Center), st.Gap(3), st.MinWidth(21), st.Height(21), st.Padding(0, 6), st.Radius(8), kit.Font(11), st.FontWeight(st.Medium), st.LineHeight(1),
+	st.Direction(st.Horizontal), st.Align(st.Center), st.Justify(st.Center), st.Gap(3), st.MinWidth(22), st.Height(22), st.Padding(0, 4), st.Radius(8), kit.Font(11), st.FontWeight(st.Medium), st.LineHeight(1),
 	st.TextColor(kit.DeleteMuted), st.Opacity(0), st.GroupHover(st.Opacity(1)), st.GroupFocusWithin(st.Opacity(1)),
 	kit.FocusRing, kit.Colors(200*time.Millisecond),
 )
@@ -521,7 +618,7 @@ func (d *sidebar) deleteButton(title func() string, run func()) {
 		}
 	}).Style(
 		actionButton, st.Hover(st.Background(kit.Fade(kit.Text, 0.1)), st.TextColor(kit.DeleteHover)),
-		st.When(confirming, st.Opacity(1), st.Background(kit.DeleteConfirm), st.TextColor(st.Hex("#ffffff")), st.Hover(st.Background(kit.DeleteConfirm), st.TextColor(st.Hex("#ffffff"))), st.Shadow(st.BoxShadow{Y: 1, Blur: 2, Color: kit.Shadow})),
+		st.When(confirming, st.Opacity(1), st.Padding(0, 6), st.Background(kit.DeleteConfirm), st.TextColor(st.Hex("#ffffff")), st.Hover(st.Background(kit.DeleteConfirm), st.TextColor(st.Hex("#ffffff"))), st.Shadow(st.BoxShadow{Y: 1, Blur: 2, Color: kit.Shadow})),
 	).Children(func() {
 		kit.Icon("circle-close", 14)
 		ui.Show(confirming, func() { ui.Text("删除").Style(st.NoWrap(true)) })
@@ -563,7 +660,7 @@ func (d *sidebar) sessionMenu(m *kit.Menu, session desk.Session) {
 // chrome 是始终停在左上角的三个按钮，侧栏收起后仍可使用。
 func (d *sidebar) chrome() {
 	l, s := &d.layout, d.s
-	ui.Row().DragWindow().Style(st.Position(st.Absolute), st.Top(0), st.Left(0), st.Height(titlebarHeight), st.Align(st.Center), st.Justify(st.End), st.Gap(4), st.Padding(10, 18, 0, 78),
+	ui.Row().DragWindow().Style(st.Position(st.Absolute), st.Top(0), st.Left(0), st.Height(titlebarHeight), st.Align(st.Center), st.Justify(st.End), st.Gap(4), st.Padding(10, 18, 0, 78), st.When(!kit.Mac, st.Justify(st.Start), st.PaddingLeft(14)),
 		st.Width(func() float32 { return max(minSidebarWidth, l.visual.Get()) })).Children(func() {
 		toggle := func() string {
 			if l.visible() {

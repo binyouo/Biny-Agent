@@ -279,3 +279,28 @@ func TestSubagentIndependentCardsAndDeferredHistory(t *testing.T) {
 	r.wantNo("核对结果a")
 	r.want("核对结果b")
 }
+
+func TestSubagentBulkStateBeforeFirstRead(t *testing.T) {
+	r := started(t)
+	r.open("s1", 1)
+	r.backend.holdOp("task.read")
+	apply := func(version int, id string) {
+		r.timeline("s1", 1, version, params{"reset": true, "rows": []params{
+			{"key": "m/user", "turn": "m", "kind": "user", "user": params{"text": "检查界面", "messageId": "m"}},
+			{"key": "m/task", "turn": "m", "kind": "task", "task": params{"id": "a", "title": "核对", "taskRunId": id, "statusLabel": "执行中"}},
+		}})
+		r.settle()
+	}
+	apply(2, "")
+	r.click("展开全部")
+	r.click("收起全部")
+	apply(3, "first")
+	if calls := r.backend.named("task.read"); len(calls) != 1 || calls[0].Params["summary"] != true {
+		t.Fatalf("折叠的任务只能读取摘要：%v", calls)
+	}
+	r.click("核对 · 执行中")
+	apply(4, "second")
+	if calls := r.backend.named("task.read"); len(calls) != 3 || calls[2].Params["summary"] != nil || calls[2].Params["taskRunId"] != "second" {
+		t.Fatalf("手动展开后新尝试应直接读取正文：%v", calls)
+	}
+}

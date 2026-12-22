@@ -8,6 +8,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/panels"
 )
 
@@ -15,12 +16,17 @@ var lineSuffix = regexp.MustCompile(`(?::\d+(?:-\d+)?(?::\d+)?|#L\d+(?:-L?\d+)?)
 
 // openLink 处理回复里的链接：网页交给浏览器，项目文件在检查器里打开，本地引用和应用深链接转到对应入口。
 func (s *Store) openLink(target string) {
+	if s.remote && !isWebLink(target) {
+		// 路径和本地引用指的都是那台电脑上的内容，不能拿到本机来打开。
+		s.warn(remoteUnsupported)
+		return
+	}
 	if strings.HasPrefix(target, "biny://") {
 		s.openBinyLink(target)
 		return
 	}
 	if s.browserLinks && s.project.Peek() != "" && browserLink(target) {
-		s.panels.OpenBrowser(target)
+		s.inspect(func(p *panels.Panels) { p.OpenBrowser(target) })
 		return
 	}
 	if isWebLink(target) {
@@ -41,6 +47,10 @@ var deepReferenceKinds = map[string]bool{
 }
 
 func (s *Store) openBinyLink(target string) {
+	if q := s.quick; q != nil {
+		q.inMain(func() { q.main.openBinyLink(target) })
+		return
+	}
 	s.referenceRequest++
 	request, nav := s.referenceRequest, s.nav
 	parsed, err := url.Parse(target)
@@ -78,6 +88,7 @@ func (s *Store) openBinyLink(target string) {
 		return
 	case "connect":
 		s.OpenSettings("远程访问")
+		s.settings.PrefillRemoteLink(target)
 		return
 	}
 	if !deepReferenceKinds[parsed.Host] {
@@ -127,13 +138,13 @@ func (s *Store) openBinyLink(target string) {
 }
 
 func (s *Store) linkMenu(m *ui.Menu, target string) {
-	if browserLink(target) && s.project.Peek() != "" {
+	if browserLink(target) && s.project.Peek() != "" && !s.remote {
 		m.Item("在系统浏览器中打开").OnClick(func() { s.platform.OpenURL(target) })
-		m.Item("在项目浏览器中打开").OnClick(func() { s.panels.OpenBrowser(target) })
+		m.Item("在项目浏览器中打开").OnClick(func() { s.inspect(func(p *panels.Panels) { p.OpenBrowser(target) }) })
 	}
 	m.Item("复制链接").OnClick(func() { ui.Current().WriteClipboard(target) })
-	if path, ok := projectPath(target, s.workspace.Peek().Project.Path); ok && !isWebLink(target) {
-		m.Item("在 Finder 中显示").OnClick(func() { s.platform.RevealPath(s.workspace.Peek().Project.Path + "/" + path) })
+	if path, ok := projectPath(target, s.workspace.Peek().Project.Path); ok && !isWebLink(target) && !s.remote {
+		m.Item(kit.RevealLabel()).OnClick(func() { s.platform.RevealPath(s.workspace.Peek().Project.Path + "/" + path) })
 	}
 	m.Separator()
 	m.EditItems()
@@ -144,13 +155,24 @@ func isWebLink(target string) bool {
 	return err == nil && (parsed.Scheme == "http" || parsed.Scheme == "https" || parsed.Scheme == "mailto")
 }
 
+var windowsPath = regexp.MustCompile(`^[A-Za-z]:[\\/]`)
+
 // projectPath 把文件引用换成项目内相对路径。带协议、绝对且在项目外、或含 .. 的一律拒绝。
 func projectPath(target, root string) (string, bool) {
 	path := lineSuffix.ReplaceAllString(strings.TrimPrefix(target, "file://"), "")
 	if decoded, err := url.PathUnescape(path); err == nil {
 		path = decoded
 	}
-	if rest, ok := strings.CutPrefix(path, root+"/"); ok && root != "" {
+	if windowsPath.MatchString(root) {
+		// 盘符路径不区分大小写，回复里两种分隔符都会出现，file:// 地址还会多一个开头的斜杠。
+		path, root = strings.ReplaceAll(path, `\`, "/"), strings.ReplaceAll(root, `\`, "/")
+		if rest := strings.TrimPrefix(path, "/"); windowsPath.MatchString(rest) {
+			path = rest
+		}
+		if len(path) > len(root) && strings.EqualFold(path[:len(root)+1], root+"/") {
+			path = path[len(root)+1:]
+		}
+	} else if rest, ok := strings.CutPrefix(path, root+"/"); ok && root != "" {
 		path = rest
 	}
 	path = strings.TrimPrefix(path, "./")
@@ -193,7 +215,7 @@ func (s *Store) openResolvedReference(ref panels.Reference) {
 		s.OpenSettings(map[string]string{"skill": "技能", "mcp": "MCP 服务器", "model": "模型", "provider": "模型", "memory": "记忆"}[ref.Kind])
 		return
 	}
-	s.panels.PreviewReference(ref)
+	s.inspect(func(p *panels.Panels) { p.PreviewReference(ref) })
 }
 
 // 回复可能由多个正文块组成。较早的记录只在操作栏或版本行保存回复 ID。

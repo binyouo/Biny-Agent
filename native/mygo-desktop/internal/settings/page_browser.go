@@ -83,7 +83,7 @@ func (c *Center) browserPage() {
 					}
 					return "已连接 " + strings.Join(names, "、")
 				})
-				iconButton("refresh", "刷新连接状态", secondary, status.load).Disabled(status.loading.Get)
+				refreshButton("刷新连接状态", status.load, status.loading.Get)
 			})
 		})
 		note("在 Chrome 扩展管理中开启开发者模式，加载扩展目录，再将配对地址粘贴到扩展。请勿分享配对地址。")
@@ -93,22 +93,26 @@ func (c *Center) browserPage() {
 				ui.Text(extensionPath).Selectable().Style(caption, st.SingleLine(true), st.TextColor(kit.Secondary))
 			})
 		})
-		extensionToolbar(func() {
-			button("打开扩展目录", secondary, func() {
-				work.run("install", func(result doc) {
-					if path := str(result, "extensionPath"); path != "" {
-						extensionPath.Set(path)
-					}
-					notice.Set("扩展目录已打开。在 Chrome 中开启开发者模式，选择「加载已解压的扩展程序」并加载此目录。")
-					refresh(result)
-				}, "browserRelayInstall")
-			}).Disabled(work.busy)
-			button("打开扩展管理", secondary, func() {
-				work.run("chrome", func(result any) {
-					notice.Set("Chrome 扩展管理已打开。加载扩展后，继续复制配对地址。")
-					refresh(result)
-				}, "browserRelayOpenChrome")
-			}).Disabled(work.busy)
+		rows(func() {
+			row("安装扩展", "开启开发者模式后加载扩展目录。", func() {
+				ui.Row().Style(st.NoShrink(true), st.Align(st.Center), st.Gap(6)).Children(func() {
+					button("打开扩展目录", secondary, func() {
+						work.run("install", func(result doc) {
+							if path := str(result, "extensionPath"); path != "" {
+								extensionPath.Set(path)
+							}
+							notice.Set("扩展目录已打开。在 Chrome 中开启开发者模式，选择「加载已解压的扩展程序」并加载此目录。")
+							refresh(result)
+						}, "browserRelayInstall")
+					}).Disabled(work.busy)
+					button("打开扩展管理", secondary, func() {
+						work.run("chrome", func(result any) {
+							notice.Set("Chrome 扩展管理已打开。加载扩展后，继续复制配对地址。")
+							refresh(result)
+						}, "browserRelayOpenChrome")
+					}).Disabled(work.busy)
+				})
+			})
 			pair := func(reset bool) {
 				work.run("pair", func(result doc) {
 					if path := str(result, "extensionPath"); path != "" {
@@ -122,18 +126,22 @@ func (c *Center) browserPage() {
 					}
 				}, "browserRelaySetup", reset)
 			}
-			button("复制配对地址", secondary, func() { pair(false) }).Disabled(work.busy)
-			button("重新配对", quiet, func() {
-				c.ask(question{title: "重新生成配对地址？", text: "重新生成会断开全部 Chrome 配置，旧配对地址立即失效。继续并复制新地址？", action: "确认并复制新地址", yes: func() { pair(true) }})
-			}).Disabled(work.busy)
-			button("断开连接", quiet, func() {
-				c.ask(question{title: "撤销全部连接？", text: "撤销会断开全部 Chrome 配置，旧配对地址立即失效。确认撤销？", action: "确认撤销", yes: func() {
-					work.run("disconnect", func(result any) {
-						notice.Set("连接已撤销，旧配对地址已失效。")
-						refresh(result)
-					}, "browserRelayDisconnect")
-				}})
-			}).Disabled(work.busy)
+			row("配对", "复制地址后粘贴到扩展设置，然后保存并连接。", func() {
+				ui.Row().Style(st.NoShrink(true), st.Align(st.Center), st.Gap(4)).Children(func() {
+					button("复制配对地址", secondary, func() { pair(false) }).Disabled(work.busy)
+					squareButton("refresh", "重新配对", quiet, func() {
+						c.ask(question{title: "重新生成配对地址？", text: "重新生成会断开全部 Chrome 配置，旧配对地址立即失效。继续并复制新地址？", action: "确认并复制新地址", yes: func() { pair(true) }})
+					}).Disabled(work.busy)
+					plainButton("", "断开连接", quietDanger, func() {
+						c.ask(question{title: "撤销全部连接？", text: "撤销会断开全部 Chrome 配置，旧配对地址立即失效。确认撤销？", action: "确认撤销", yes: func() {
+							work.run("disconnect", func(result any) {
+								notice.Set("连接已撤销，旧配对地址已失效。")
+								refresh(result)
+							}, "browserRelayDisconnect")
+						}})
+					}).Disabled(work.busy)
+				})
+			})
 		})
 	})
 }
@@ -156,12 +164,14 @@ func (c *Center) browserEnvironments(work *task) {
 					if id == "default" {
 						return
 					}
-					button("编辑", quiet, func() { editing.Set(profile) }).Disabled(work.busy)
-					for _, op := range []struct{ label, method string }{{"清空", "browserEnvironmentClear"}, {"删除", "browserEnvironmentDelete"}} {
-						button(op.label, quiet, func() {
-							c.ask(question{title: op.label + "环境「" + name + "」？", text: "此操作会移除环境中的网站数据，无法撤销。", action: op.label, yes: func() { work.run("profile", changed, op.method, id) }})
-						}).Disabled(work.busy)
+					squareButton("edit", "编辑环境 "+name, quiet, func() { editing.Set(profile) }).Disabled(work.busy)
+					remove := func(action, method string) func() {
+						return func() {
+							c.ask(question{title: action + "环境「" + name + "」？", text: "此操作会移除环境中的网站数据，无法撤销。", action: action, yes: func() { work.run("profile", changed, method, id) }})
+						}
 					}
+					button("清空数据", quiet, remove("清空", "browserEnvironmentClear")).Label("清空环境 " + name).Disabled(work.busy)
+					squareButton("trash", "删除环境 "+name, quietDanger, remove("删除", "browserEnvironmentDelete")).Disabled(work.busy)
 				})
 			}
 		})
@@ -169,14 +179,14 @@ func (c *Center) browserEnvironments(work *task) {
 	ui.Dynamic(func() {
 		v := editing.Get()
 		if v == nil {
-			button("新建浏览器环境", secondary, func() { editing.Set(doc{"proxy": doc{"mode": "system"}}) }).Disabled(work.busy)
+			iconButton("add", "新建浏览器环境", secondary, func() { editing.Set(doc{"proxy": doc{"mode": "system"}}) }).Disabled(work.busy).Style(st.AlignSelf(st.Start))
 			return
 		}
 		name, mode := ui.NewSignal(str(v, "name")), ui.NewSignal(str(v, "proxy", "mode"))
 		rules, bypass := ui.NewSignal(str(v, "proxy", "proxyRules")), ui.NewSignal(str(v, "proxy", "proxyBypassRules"))
 		form(func() {
 			input("环境名称", "环境名称", name)
-			segmented("代理模式", []option{{"system", "系统代理"}, {"direct", "直连"}, {"fixed_servers", "手动代理"}}, mode.Get, mode.Set, never)
+			segmented("代理模式", []option{{"system", "系统代理"}, {"direct", "直连"}, {"fixed_servers", "手动代理"}}, mode.Get, mode.Set, never).Style(st.AlignSelf(st.Start))
 			ui.Show(func() bool { return mode.Get() == "fixed_servers" }, func() {
 				input("代理规则", "例如 http://127.0.0.1:8080", rules)
 				input("不使用代理的地址", "例如 localhost,127.0.0.1", bypass)

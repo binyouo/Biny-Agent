@@ -147,7 +147,7 @@ func (a *automations) card(key string) {
 			}))
 		})
 	}, func() {
-		iconButton("play", "立即运行", secondary, func() {
+		squareButton("play", "立即运行", secondary, func() {
 			a.mutate(key, first.ProjectID, "automation.run", id, func(result doc, err error) {
 				if a.failed(nil, err); err == nil {
 					a.notify("定时任务", runFeedback(str(result, "status")), str(result, "status") == "failed")

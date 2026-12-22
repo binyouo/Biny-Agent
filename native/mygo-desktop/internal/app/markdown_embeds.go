@@ -100,12 +100,12 @@ func (s *Store) embeddedPageStream(document func() string, height float32, host 
 	}()
 	ui.Dynamic(func() {
 		if web := view.Get(); web != nil {
-			ui.WebView(web).Style(st.Width(st.Fill), st.Height(func() float32 {
+			s.markWeb(ui.WebView(web).Style(st.Width(st.Fill), st.Height(func() float32 {
 				if host != nil {
 					return host.height.Get()
 				}
 				return height
-			}))
+			})), web)
 		} else if msg := message.Get(); msg != "" {
 			if host == nil {
 				hintText(msg)

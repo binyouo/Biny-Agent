@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -58,5 +59,43 @@ func TestChangeRevisionAndFilter(t *testing.T) {
 	r.click("复制差异 b.txt")
 	if r.Clipboard() != "-deleted" {
 		t.Fatal(r.Clipboard())
+	}
+}
+
+func TestCompactDiff(t *testing.T) {
+	var lines []string
+	for i := range 20 {
+		lines = append(lines, " line"+strconv.Itoa(i))
+	}
+	lines[10] = "+++added"
+	text := "--- a/x.go\n+++ b/x.go\n@@ -1,20 +1,20 @@\n" + strings.Join(lines, "\n") + "\n"
+	near, marks, trimmed := compactDiff(text)
+	want := "--- a/x.go\n+++ b/x.go\n@@ -1,20 +1,20 @@\n⋯ 7 行未变更\n line7\n line8\n line9\n+++added\n line11\n line12\n line13\n⋯ 6 行未变更"
+	if !trimmed || near != want || marks != "mmhhcccaccch" {
+		t.Fatalf("%v %q\n%s", trimmed, marks, near)
+	}
+	if _, _, trimmed := compactDiff("@@ -1 +1 @@\n a\n-b\n+c\n d\n"); trimmed {
+		t.Fatal("短差异不需要收起")
+	}
+
+	r := loadFixture(t).mount(t)
+	r.backend.holdOp("change.read")
+	r.state("s1", func(s *SessionState) {
+		s.Changes = []ChangedFile{{Path: "x.go", Status: "completed", Operation: "update", Revision: "1", ChangeCount: 1}}
+	})
+	r.settle()
+	r.store.panels.OpenChanges()
+	r.settle()
+	r.Advance(time.Second)
+	r.click("变更 x.go")
+	r.answer("change.read", 0, params{"text": text}, nil)
+	r.want("⋯ 7 行未变更")
+	r.click("显示完整上下文")
+	r.wantNo("⋯ 7 行未变更")
+	r.click("只显示变更附近")
+	r.want("⋯ 7 行未变更")
+	r.click("复制差异 x.go")
+	if r.Clipboard() != text {
+		t.Fatal("复制的差异应保持完整")
 	}
 }

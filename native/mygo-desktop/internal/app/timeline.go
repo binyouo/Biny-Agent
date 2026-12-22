@@ -2,6 +2,8 @@ package app
 
 import (
 	"fmt"
+	"net/url"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -13,6 +15,7 @@ import (
 	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/panels"
 )
 
 type selectionQuote struct {
@@ -44,17 +47,7 @@ func (s *Store) timelineView() {
 			view.list = ui.List(s.rows, func(row *Row) string { return row.Key }, func(row *Row, _ ui.ListRow) { view.row(row) }).
 				RowStyle(st.Of(st.Padding(0), st.Width(st.Fill), st.Align(st.Center), st.Direction(st.Vertical))).
 				EstimatedRowHeight(72).FollowEnd().Label("对话")
-			scroll := ui.NewScrollState()
-			overflows := ui.NewSignal(false)
-			view.list.TrackScroll(scroll)
-			ui.Watch(func() bool { return scroll.MaxY() > 0 }, func(over, _ bool) { overflows.Set(over) })
-			view.list.Style(st.Width(st.Fill), st.Height(st.Fill), st.PaddingTop(titlebarHeight+8), st.PaddingBottom(32), st.PaddingRight(func() float32 {
-				inset := s.panels.RailInset()
-				if overflows.Get() {
-					inset += 11
-				}
-				return inset
-			}))
+			view.list.Style(st.Width(st.Fill), st.Height(st.Fill), st.PaddingTop(8), st.PaddingBottom(32), st.PaddingRight(s.railInset))
 		})
 		c, sent := ui.Current(), s.toEnd.Peek()
 		type focusTarget struct {
@@ -104,10 +97,8 @@ func (s *Store) timelineView() {
 				ui.Text("正在恢复会话…").Style(kit.Font(13))
 			})
 		})
-		ui.Box().IgnoreInput(true).Style(st.Position(st.Absolute), st.Top(0), st.Left(0), st.Right(0), st.Height(titlebarHeight+10)).Material(kit.EdgeFade{Solid: titlebarHeight - 6})
-		ui.Box().IgnoreInput(true).Style(st.Position(st.Absolute), st.Bottom(0), st.Left(0), st.Right(0), st.Height(28)).Material(kit.EdgeFade{Bottom: true})
 		ui.Show(func() bool { return view.list.Valid() && len(s.rows.Get()) > 0 && !view.list.AtEnd() }, func() {
-			ui.Column().PassThrough(true).Style(st.Width(st.Fill), st.Height(st.Fill), st.Align(st.Center), st.Justify(st.End), st.PaddingBottom(10), st.PaddingRight(s.panels.RailInset)).Children(func() {
+			ui.Column().PassThrough(true).Style(st.Width(st.Fill), st.Height(st.Fill), st.Align(st.Center), st.Justify(st.End), st.PaddingBottom(10), st.PaddingRight(s.railInset)).Children(func() {
 				busy := func() bool { return s.state.Get().Busy }
 				ui.ButtonBase().Label("回到底部").Tooltip("回到底部").FocusRing(false).Style(
 					st.Size(34), st.Radius(17), st.Align(st.Center), st.Justify(st.Center),
@@ -133,7 +124,7 @@ var rowFrame = st.Of(st.Width(st.Fill), st.MaxWidth(contentWidth+32), st.Padding
 func (v *timelineView) row(row *Row) {
 	frame := rowFrame
 	if row.Kind == "task" {
-		frame = st.Of(rowFrame, st.Padding(7, 16, 5, 16))
+		frame = st.Of(rowFrame, st.Padding(3, 16))
 	}
 	if row.Kind == "assistant" {
 		frame = st.Of(rowFrame, st.PaddingTop(9))
@@ -220,7 +211,9 @@ func (v *timelineView) row(row *Row) {
 			v.notice(row)
 		case "outcome":
 			v.notice(row)
-			ui.Show(func() bool { return !v.s.state.Get().Busy && (row.data.Get().CanContinue || row.data.Get().CanRetry) }, func() {
+			ui.Show(func() bool {
+				return !v.s.remote && !v.s.state.Get().Busy && (row.data.Get().CanContinue || row.data.Get().CanRetry)
+			}, func() {
 				ui.Row().Style(st.Align(st.Center), st.Gap(8), st.Padding(6, 0, 2, 22)).Children(func() {
 					ui.Show(func() bool { return row.data.Get().CanContinue }, func() { kit.PrimaryButton("继续执行", v.s.Resume) })
 					ui.Show(func() bool { return row.data.Get().CanRetry }, func() {
@@ -410,15 +403,17 @@ func (v *timelineView) selectionQuoteBar() {
 					st.Shadow(st.BoxShadow{Y: 6, Blur: 20, Color: kit.ShadowHeavy}),
 					kit.PopIn(kit.Quick),
 				).Children(func() {
-					ui.ButtonBase().KeepFocus().Label("引用所选文字").Tooltip("引用所选文字到输入框").FocusRing(false).OnClick(func() {
-						text, mid := q.text, q.messageID
-						q.dismiss()
-						v.s.quoteMessage(mid, text)
-					}).Style(actionBtn).Children(func() {
-						kit.Icon("quote", 13).Style(st.TextColor(kit.Accent))
-						ui.Text("引用所选文字").Style(st.NoWrap(true))
-					})
-					ui.Box().Style(st.Width(1), st.Height(14), st.Background(kit.BorderSubtle))
+					if !v.s.remote {
+						ui.ButtonBase().KeepFocus().Label("引用所选文字").Tooltip("引用所选文字到输入框").FocusRing(false).OnClick(func() {
+							text, mid := q.text, q.messageID
+							q.dismiss()
+							v.s.quoteMessage(mid, text)
+						}).Style(actionBtn).Children(func() {
+							kit.Icon("quote", 13).Style(st.TextColor(kit.Accent))
+							ui.Text("引用所选文字").Style(st.NoWrap(true))
+						})
+						ui.Box().Style(st.Width(1), st.Height(14), st.Background(kit.BorderSubtle))
+					}
 					ui.ButtonBase().KeepFocus().Label("复制所选文字").Tooltip("复制所选文字").FocusRing(false).OnClick(func() {
 						c.WriteClipboard(q.text)
 						q.dismiss()
@@ -441,7 +436,7 @@ func (v *timelineView) user(row *Row) {
 	if entering {
 		enterAttr = kit.FadeRise(260*time.Millisecond, 10)
 	}
-	ui.Column().Group().Style(st.Width(st.Fill), st.Align(st.End), st.Gap(0), st.Padding(7, 0, 0, 0), enterAttr).Children(func() {
+	ui.Column().Group().Style(st.Width(st.Fill), st.Align(st.End), st.Gap(5), st.Padding(7, 0, 0, 0), enterAttr).Children(func() {
 		ui.Dynamic(func() {
 			if files := row.data.Get().Attachments; len(files) > 0 {
 				ui.Row().Style(st.Wrap(true), st.Gap(6), st.Justify(st.End), st.MaxWidth(st.Percent(86))).Children(func() {
@@ -456,12 +451,12 @@ func (v *timelineView) user(row *Row) {
 				ui.Row().Style(st.Width(st.Fill), st.Justify(st.End)).Children(func() {
 					style := st.Of(
 						st.Background(kit.ChatUserBg), st.TextColor(kit.ChatUserText),
-						st.Padding(12, 16), st.Radius(18, 4, 18, 18), st.MaxWidth(st.Percent(80)), kit.Font(kit.SizeProse), st.LineHeight(1.6),
+						st.Padding(11, 16), st.Radius(18, 4, 18, 18), st.MaxWidth(st.Percent(80)), kit.Font(kit.SizeProse), st.LineHeight(1.62),
 						st.Shadow(st.BoxShadow{Y: 2, Blur: 10, Color: kit.ShadowSoft}),
 					)
 					menu := func(m *ui.Menu) {
 						m.Item("复制").OnClick(func() { ui.Current().WriteClipboard(row.text.Peek()) })
-						if data := row.data.Peek(); data.MessageID != "" {
+						if data := row.data.Peek(); data.MessageID != "" && !s.remote {
 							m.Item("引用消息").OnClick(func() { s.referenceMessage(data.MessageID) })
 						}
 						m.EditItems()
@@ -470,63 +465,15 @@ func (v *timelineView) user(row *Row) {
 						opts := s.documentOptions(kit.ProseSize(kit.FontSize.Peek()))
 						opts.Theme.Text, opts.Theme.Link, opts.Theme.Code = kit.ChatUserText, kit.ChatUserText, kit.ChatUserText
 						opts.Theme.CodeBackground = st.RGBA(255, 255, 255, 0.14)
-						ui.Column().Style(style).ContextMenu(menu).Children(func() { v.s.withMath(opts, func(o *markdown.Options) { markdown.View(row.text, o) }) })
+						ui.Column().Style(style).ContextMenu(menu).Children(func() {
+							v.s.withMath(opts, func(o *markdown.Options) { markdown.View(func() string { return groupHTML(row.text.Get()) }, o) })
+						})
 					}, func() { ui.Text(row.text).Style(style).ContextMenu(menu) })
 				})
 			})
 		})
 		ui.Show(func() bool { return !row.data.Get().Pending }, func() {
 			v.reactionStrip(row)
-		})
-		ui.Show(func() bool {
-			data := row.data.Get()
-			return data.MessageID != "" && !data.Inline && !data.Pending && data.Delivery == ""
-		}, func() {
-			keepShown := func() bool { return menuOpen.Get() || reactionsOpen.Get() }
-			btnStyle := st.Of(st.Radius(8), st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Text), st.Background(kit.Hover)))
-			ui.Row().Style(
-				st.Align(st.Center), st.Justify(st.End), st.Gap(8),
-				st.Opacity(0), st.GroupHover(st.Opacity(1)), st.GroupFocusWithin(st.Opacity(1)),
-				st.When(keepShown, st.Opacity(1)), hoverFade,
-			).Children(func() {
-				ui.Show(func() bool { return clockTime(row.data.Get().Time) != "" }, func() {
-					ui.Text(func() string { return clockTime(row.data.Get().Time) }).Style(kit.Font(11), kit.Tabular, st.TextColor(kit.Tertiary), st.MarginRight(4))
-				})
-				v.reactionMenu(row, reactionsOpen)
-				ui.ButtonBase().Label("复制消息").Tooltip(func() string {
-					if copied.Get() {
-						return "已复制"
-					}
-					return "复制消息"
-				}).FocusRing(false).OnClick(func() {
-					c := ui.Current()
-					c.WriteClipboard(row.text.Peek())
-					copied.Set(true)
-					c.After(1200*time.Millisecond, func() { copied.Set(false) })
-				}).Style(
-					st.Size(28), st.NoShrink(true), st.Radius(8), st.Align(st.Center), st.Justify(st.Center),
-					st.TextColor(kit.Tertiary), st.When(copied, st.TextColor(kit.Green)),
-					st.Hover(st.TextColor(kit.Text), st.Background(kit.Hover)), st.Pressed(st.Scale(0.94)),
-					kit.FocusRing, kit.Interactive(kit.Quick),
-				).Children(func() {
-					kit.IconOf(func() string {
-						if copied.Get() {
-							return "check"
-						}
-						return "copy"
-					}, 16)
-				})
-				ui.Show(s.canRewrite, func() {
-					ui.Show(func() bool { return row.data.Get().RetryID != "" }, func() {
-						kit.FilledIconButton("refresh", 28, 16, "重新生成此消息的回复", func() { s.Retry(row.data.Peek().RetryID) }).Style(btnStyle)
-					})
-					kit.FilledIconButton("edit", 28, 16, "编辑消息", func() {
-						data := row.data.Peek()
-						s.EditMessage(data.MessageID, row.text.Peek(), data.Attachments)
-					}).Style(btnStyle)
-				})
-				v.userMenu(row, menuOpen)
-			})
 		})
 		members := func(rows []*Row, turn string) []*Row {
 			var activities []*Row
@@ -556,7 +503,57 @@ func (v *timelineView) user(row *Row) {
 				for _, other := range members(s.rows.Peek(), row.data.Peek().Turn) {
 					other.bulkOpen.Set(&open)
 				}
-			}).Style(kit.Font(12), st.Height(func() float32 { return kit.FontSize.Peek()*1.4 + 6 }), st.MarginTop(10), st.Padding(0, 6), st.Align(st.Center), st.TextColor(kit.Tertiary), st.Hover(st.Background(kit.Hover)), kit.FocusRing).Children(func() { ui.Text(label) })
+			}).Style(kit.Font(12), st.Padding(3, 6), st.TextColor(kit.Tertiary), st.Hover(st.Background(kit.Hover)), kit.FocusRing).Children(func() { ui.Text(label) })
+		})
+		ui.Show(func() bool {
+			data := row.data.Get()
+			return data.MessageID != "" && !data.Inline && !data.Pending && data.Delivery == ""
+		}, func() {
+			keepShown := func() bool { return menuOpen.Get() || reactionsOpen.Get() }
+			btnStyle := st.Of(st.Radius(8), st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Text), st.Background(kit.Hover)))
+			ui.Row().Style(
+				st.Align(st.Center), st.Justify(st.End), st.Gap(4),
+				st.Opacity(0), st.GroupHover(st.Opacity(1)), st.GroupFocusWithin(st.Opacity(1)),
+				st.When(keepShown, st.Opacity(1)), hoverFade,
+			).Children(func() {
+				ui.Show(func() bool { return clockTime(row.data.Get().Time) != "" }, func() {
+					ui.Text(func() string { return clockTime(row.data.Get().Time) }).Style(kit.Font(11), kit.Tabular, st.TextColor(kit.Tertiary), st.MarginRight(4))
+				})
+				v.reactionMenu(row, reactionsOpen)
+				ui.ButtonBase().Label("复制消息").Tooltip(func() string {
+					if copied.Get() {
+						return "已复制"
+					}
+					return "复制消息"
+				}).FocusRing(false).OnClick(func() {
+					c := ui.Current()
+					c.WriteClipboard(row.text.Peek())
+					copied.Set(true)
+					c.After(1200*time.Millisecond, func() { copied.Set(false) })
+				}).Style(
+					st.Size(26), st.NoShrink(true), st.Radius(8), st.Align(st.Center), st.Justify(st.Center),
+					st.TextColor(kit.Tertiary), st.When(copied, st.TextColor(kit.Green)),
+					st.Hover(st.TextColor(kit.Text), st.Background(kit.Hover)), st.Pressed(st.Scale(0.94)),
+					kit.FocusRing, kit.Interactive(kit.Quick),
+				).Children(func() {
+					kit.IconOf(func() string {
+						if copied.Get() {
+							return "check"
+						}
+						return "copy"
+					}, 14)
+				})
+				ui.Show(s.canRewrite, func() {
+					ui.Show(func() bool { return row.data.Get().RetryID != "" }, func() {
+						kit.FilledIconButton("refresh", 26, 14, "重新生成此消息的回复", func() { s.Retry(row.data.Peek().RetryID) }).Style(btnStyle)
+					})
+					kit.FilledIconButton("edit", 26, 14, "编辑消息", func() {
+						data := row.data.Peek()
+						s.EditMessage(data.MessageID, row.text.Peek(), data.Attachments)
+					}).Style(btnStyle)
+				})
+				v.userMenu(row, menuOpen)
+			})
 		})
 		ui.Show(func() bool { data := row.data.Get(); return data.Pending || data.Delivery != "" }, func() {
 			ui.Text(func() string {
@@ -706,7 +703,7 @@ func (v *timelineView) thinkingMarkdown(content string) {
 		opts.Theme.Headings[i].Bottom = 0.25
 	}
 	ui.Column().Role(ui.RoleGroup).Label("思考正文").Selectable().CopyData(markdown.CopyData).Style(st.Width(st.Fill)).Children(func() {
-		s.withMath(opts, func(o *markdown.Options) { markdown.View(content, o) })
+		s.withMath(opts, func(o *markdown.Options) { markdown.View(groupHTML(content), o) })
 	})
 }
 
@@ -769,7 +766,14 @@ func (v *timelineView) itemDetail(item *ui.Memo[ActivityItem]) {
 				ui.Text(value.Error).Selectable().Style(kit.Font(12), st.TextColor(kit.Red))
 			}
 			if value.Error == "" && len(value.Sections) == 0 {
-				ui.Text("没有更多内容").Style(kit.Font(12), st.TextColor(kit.Tertiary))
+				if item.Get().Running {
+					ui.Row().Role(ui.RoleStatus).Style(st.Align(st.Center), st.Gap(6), st.TextColor(kit.Tertiary)).Children(func() {
+						kit.Ring(12, 1.5, kit.Accent, kit.Border, 800*time.Millisecond)
+						ui.Text("等待输出…").Style(kit.Font(12))
+					})
+				} else {
+					ui.Text("没有更多内容").Style(kit.Font(12), st.TextColor(kit.Tertiary))
+				}
 			}
 			for i, section := range value.Sections {
 				if section.Kind == "parameters" && (i == 0 || value.Sections[i-1].Kind != "parameters") {
@@ -801,14 +805,27 @@ func (v *timelineView) section(id string, section DetailSection) {
 		return
 	}
 	if section.Kind == "markdown" {
-		s.withMath(v.md, func(o *markdown.Options) { markdown.View(section.Text, o) })
+		s.withMath(v.md, func(o *markdown.Options) { markdown.View(groupHTML(section.Text), o) })
+		return
+	}
+	if section.Kind == "search" && section.Target == "" && section.Query != "" {
+		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8), st.TextColor(kit.Tertiary), kit.Font(12)).Children(func() {
+			kit.Icon("search", 14)
+			ui.Text(section.Query).Selectable().Style(kit.Grow, st.TextColor(kit.Text), st.FontWeight(st.Medium))
+			ui.Text(section.Title).Style(st.NoShrink(true), kit.Tabular)
+		})
 		return
 	}
 	if section.Kind == "search" && section.Target != "" {
 		ui.ButtonBase().Label(section.Title).Tooltip(section.Target).Style(listRow).OnClick(func() { s.openLink(section.Target) }).Children(func() {
 			kit.Icon("arrow-up-right", 14)
 			ui.Column().Style(kit.Grow, st.Gap(3)).Children(func() {
-				ui.Text(section.Title).Style(st.TextColor(kit.Accent), st.SingleLine(true))
+				ui.Row().Style(st.Width(st.Fill), st.Align(st.Baseline), st.Gap(8)).Children(func() {
+					ui.Text(section.Title).Style(kit.Grow, st.TextColor(kit.Accent), st.SingleLine(true))
+					if address, err := url.Parse(section.Target); err == nil {
+						ui.Text(strings.TrimPrefix(address.Hostname(), "www.")).Style(kit.Font(11), st.NoShrink(true), st.TextColor(kit.Tertiary))
+					}
+				})
 				if section.Text != "" {
 					ui.Text(section.Text).Style(kit.Font(12), st.MaxLines(3), st.TextColor(kit.Secondary))
 				}
@@ -835,9 +852,7 @@ func (v *timelineView) section(id string, section DetailSection) {
 			}
 			ui.Text(title).Style(kit.Font(11), st.TextColor(kit.Tertiary), st.SingleLine(true), st.MinWidth(0), st.Grow(1))
 			if change := section.Diff; change != nil {
-				if len(change.Files) > 0 {
-					ui.Text(fmt.Sprintf("%d 个文件", len(change.Files))).Tooltip(strings.Join(change.Files, "\n")).Style(kit.Font(11), st.TextColor(kit.Secondary))
-				}
+				s.diffFiles(change.Files)
 				ui.Text(fmt.Sprintf("+%d", change.Additions)).Style(kit.Font(11), st.TextColor(kit.Green))
 				ui.Text(fmt.Sprintf("−%d", change.Deletions)).Style(kit.Font(11), st.TextColor(kit.Red))
 			}
@@ -849,12 +864,28 @@ func (v *timelineView) section(id string, section DetailSection) {
 		})
 		if section.Text != "" {
 			if section.Diff != nil {
-				ui.Show(s.showEditDiffPreview.Get, func() { diffBlock(section.Text, section.Diff.Marks, 340) })
+				ui.Show(s.showEditDiffPreview.Get, func() {
+					diffBlock(section.Text, section.Diff.Marks, firstOf(append(section.Diff.Files, section.Target)...), 340)
+				})
 				return
 			}
 			s.codeBlock(section.Text, section.Kind == "diff", "", 340)
 		}
 	})
+}
+
+// diffFiles 列出补丁涉及的文件，项目内的可以点开预览。
+func (s *Store) diffFiles(files []string) {
+	shown := files[:min(2, len(files))]
+	for _, name := range shown {
+		label := ui.Text(path.Base(name)).Style(kit.Font(11), st.Font(kit.MonoFont), st.TextColor(kit.Secondary), st.NoWrap(true))
+		if target, ok := projectPath(name, s.workspace.Peek().Project.Path); ok {
+			label.Role(ui.RoleButton).Label("预览 "+target).Tooltip(target).Focusable().OnClick(func() { s.PreviewFile(target) }).Style(st.Radius(4), st.Hover(st.TextColor(kit.Accent)), kit.FocusRing)
+		}
+	}
+	if rest := len(files) - len(shown); rest > 0 {
+		ui.Text(fmt.Sprintf("另 %d 个文件", rest)).Tooltip(strings.Join(files[len(shown):], "\n")).Style(kit.Font(11), st.TextColor(kit.Tertiary), st.NoWrap(true))
+	}
 }
 
 // codeSection 显示参数、命令输出、文件内容和结果这类文本块：
@@ -863,7 +894,7 @@ func (v *timelineView) codeSection(id string, section DetailSection) {
 	s := v.s
 	command, parameter := section.Kind == "command", section.Kind == "parameters"
 	failed := section.Kind == "error" || section.Title == "错误"
-	ui.Column().Group().Style(st.Gap(6), st.When(command, st.MarginTop(8), st.Gap(8)), st.MinWidth(0)).Children(func() {
+	ui.Column().Group().Style(st.Gap(6), st.When(command, st.MarginTop(12), st.Gap(8)), st.MinWidth(0)).Children(func() {
 		ui.Row().Style(st.Align(st.Center), st.Gap(8), st.MinWidth(0)).Children(func() {
 			if path, ok := projectPath(section.Target, s.workspace.Peek().Project.Path); section.Kind == "file" && ok {
 				kit.FilledIconButton("file", 22, 14, "预览 "+path, func() { s.PreviewFile(path) })
@@ -924,7 +955,7 @@ func (v *timelineView) codeSection(id string, section DetailSection) {
 // codeBlock 显示只读文本。只排版视口内的行，几十万字的输出也不会卡住界面。
 func (s *Store) codeBlock(text string, diff bool, filename string, maxHeight float32) ui.Element {
 	if diff {
-		return diffBlock(text, "", maxHeight)
+		return diffBlock(text, "", filename, maxHeight)
 	}
 	size, _, height, box := codeDimensions(text, maxHeight)
 	if filename == "" && len(text) <= 8192 {
@@ -953,51 +984,6 @@ func codeDimensions(text string, maxHeight float32) (float32, float32, float32, 
 	height := min(float32(lines)*lineHeight+16, maxHeight)
 	box := st.Of(st.Width(st.Fill), st.Radius(10), st.Background(kit.Code), st.BorderWidth(1), st.BorderColor(kit.BorderSubtle), st.Overflow(st.Clip))
 	return size, lineHeight, height, box
-}
-
-func diffBlock(text, marks string, maxHeight float32) ui.Element {
-	size, lineHeight, height, box := codeDimensions(text, maxHeight)
-	type line struct {
-		index int
-		text  string
-	}
-	var items []line
-	for i, text := range strings.Split(strings.TrimRight(text, "\n"), "\n") {
-		items = append(items, line{i, text})
-	}
-	return ui.Column().Style(box, st.Height(height), st.Padding(8, 0)).Children(func() {
-		ui.List(items, func(l line) int { return l.index }, func(l line, r ui.ListRow) {
-			ui.Text(strings.ReplaceAll(l.text, "\t", "    ")).PreserveSpaces().Style(st.Font(kit.MonoFont), st.FontSize(size), st.Width(st.Fill), st.MinHeight(lineHeight), st.LineHeight(1.55), st.Padding(0, 12), diffLine(l.text, marks, l.index))
-		}).EstimatedRowHeight(lineHeight).RowStyle(st.Of(st.Padding(0), st.Width(st.Fill), st.Align(st.Stretch))).Label("差异").Style(st.Grow(1))
-	})
-}
-
-// 补丁正文可能恰好以 +++ 或 --- 开头，优先采用共享解析器给出的行类型。
-func diffMark(text, marks string, index int) byte {
-	if index < len(marks) {
-		return marks[index]
-	}
-	switch {
-	case strings.HasPrefix(text, "+") && !strings.HasPrefix(text, "+++"):
-		return 'a'
-	case strings.HasPrefix(text, "-") && !strings.HasPrefix(text, "---"):
-		return 'd'
-	case strings.HasPrefix(text, "@@"):
-		return 'h'
-	}
-	return 'c'
-}
-
-func diffLine(text, marks string, index int) st.Attr {
-	switch diffMark(text, marks, index) {
-	case 'a':
-		return st.Of(st.Background(kit.GreenBg), st.TextColor(kit.Green))
-	case 'd':
-		return st.Of(st.Background(kit.RedBg), st.TextColor(kit.Red))
-	case 'h', 'm':
-		return st.TextColor(kit.Tertiary)
-	}
-	return st.TextColor(kit.Text)
 }
 
 func (v *timelineView) replyTo(row *Row) {
@@ -1072,7 +1058,7 @@ func (v *timelineView) footer(row *Row) {
 			for i, file := range files {
 				// 一轮改动很多文件时只列出前几个，其余在检查器里查看。
 				if i == maxFileCards {
-					kit.Button(fmt.Sprintf("查看全部 %d 个文件", len(files)), s.panels.OpenChanges).Style(st.AlignSelf(st.Start))
+					kit.Button(fmt.Sprintf("查看全部 %d 个文件", len(files)), func() { s.inspect((*panels.Panels).OpenChanges) }).Style(st.AlignSelf(st.Start))
 					break
 				}
 				s.fileCard(file)
@@ -1095,7 +1081,7 @@ func (v *timelineView) footer(row *Row) {
 						parts = append(parts, data.Duration)
 					}
 					return strings.Trim(strings.Join(parts, " · "), " ·")
-				}).Style(kit.Font(11), kit.Tabular, st.TextColor(kit.Tertiary), st.SingleLine(true), st.MinWidth(0)).Tooltip(func() string {
+				}).Style(kit.Font(kit.SizeCaption), kit.Tabular, st.TextColor(kit.Tertiary), st.SingleLine(true), st.MinWidth(0)).Tooltip(func() string {
 					data := row.data.Get()
 					if !s.showTokens.Get() {
 						return data.Model
@@ -1111,7 +1097,7 @@ func (v *timelineView) footer(row *Row) {
 			}
 			btnStyle := st.Of(st.Radius(8), st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Text), st.Background(kit.Hover)))
 			// 按钮顺序与 Electron 对齐：表情回应 → 复制 → 朗读 → 重新生成 → 版本切换 → 更多。
-			ui.Row().Role(ui.RoleGroup).Label("回复工具栏").Style(st.Align(st.Center), st.Gap(4), st.Wrap(true), st.MinWidth(0),
+			ui.Row().Role(ui.RoleGroup).Label("回复工具栏").Style(st.Align(st.Center), st.Gap(2), st.Wrap(true), st.MinWidth(0),
 				st.Opacity(0), st.When(visible, st.Opacity(1)), st.GroupFocusWithin(st.Opacity(1)), hoverFade).Children(func() {
 				ui.Show(func() bool { return row.data.Get().MessageID != "" }, func() {
 					v.reactionMenu(row, reactionsOpen)
@@ -1212,7 +1198,13 @@ func (v *timelineView) assistant(row *Row) {
 		raw := ui.NewSignal(false)
 		v.selectableMessage(row, false, func() {
 			ui.Show(func() bool { return v.s.renderMarkdown.Get() && !raw.Get() }, func() {
-				display := ui.NewMemo(func() string { return strings.ReplaceAll(row.text.Get(), "<--Christmas-->", "🎄") })
+				display := ui.NewMemo(func() string {
+					text := strings.ReplaceAll(row.text.Get(), "<--Christmas-->", "🎄")
+					if row.done.Get() {
+						return groupHTML(text)
+					}
+					return text
+				})
 				ui.DynamicOn(row.done.Get, func(done bool) {
 					opts := v.streamOptions(row)
 					show := func(o *markdown.Options) {
@@ -1229,7 +1221,7 @@ func (v *timelineView) assistant(row *Row) {
 					}
 				})
 			}, func() {
-				ui.Text(row.text).PreserveSpaces().Style(st.Width(st.Fill), kit.Font(kit.SizeProse), st.LineHeight(1.6)).ContextMenu(func(m *ui.Menu) {
+				ui.Text(row.text).PreserveSpaces().Style(st.Width(st.Fill), kit.Font(kit.SizeProse), st.LineHeight(1.62)).ContextMenu(func(m *ui.Menu) {
 					if v.s.renderMarkdown.Peek() {
 						m.Item("恢复 Markdown 渲染").OnClick(func() { raw.Set(false) })
 					}

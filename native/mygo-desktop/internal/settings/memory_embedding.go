@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"strings"
@@ -373,6 +374,7 @@ func (m *memories) embeddingModel() {
 					}).Disabled(func() bool { return m.index.busy() || d.hooks.running() }).Style(st.AlignSelf(st.Start))
 				})
 			})
+			m.unusedLocalModels()
 			ui.Show(rebuilding, func() {
 				ui.Row().Style(st.Align(st.Center), st.Gap(8)).Children(func() {
 					ui.Text("正在重建嵌入向量...").Role(ui.RoleStatus).Style(small)
@@ -388,4 +390,37 @@ func (m *memories) embeddingModel() {
 			ui.Show(func() bool { return d.dirtyCount() > 0 && changed() }, func() { ui.Text("模型选择还在草稿中，请先保存设置。").Style(small) })
 		})
 	})
+}
+
+// 只为已下载、未使用的本地模型提供清理入口。后端仍会在执行时复核活跃模型和索引任务。
+func (m *memories) unusedLocalModels() {
+	ui.Dynamic(func() {
+		status := m.embedding.get()
+		active := embeddingKey(fields(status, "activeModel"))
+		chosen := embeddingKey(m.embeddingRef())
+		saved := embeddingKey(fields(m.draft.saved("memory", "embeddingModel")))
+		for _, item := range list(status, "localModels") {
+			ref := fields(item, "descriptor", "ref")
+			id, key := str(ref, "model"), embeddingKey(ref)
+			if !yes(item, "installed") || str(ref, "kind") != "local" || id == "" || key == active || key == chosen || key == saved {
+				continue
+			}
+			name := cmp.Or(str(item, "descriptor", "displayName"), id)
+			iconButton("trash", "移除本地模型 "+name, quiet, func() {
+				m.ask(question{
+					title: "移除本地嵌入模型？", action: "确认移除",
+					text: "将删除此档案下载的 " + name + " 模型文件。记忆内容会保留，再次使用需要重新下载。",
+					yes: func() {
+						m.index.run("delete", func(result doc) {
+							m.embedding.use(fields(result, "status"))
+							m.notify("记忆", "已移除 "+name+"，释放 "+formatBytes(int64(num(result, "bytesFreed"))), false)
+						}, "deleteMemoryEmbeddingModel", m.draft.project, id)
+					},
+				})
+			}).Style(st.AlignSelf(st.Start)).Disabled(func() bool {
+				return m.index.busy() || m.draft.hooks.running() || str(m.embedding.get(), "operation", "state") == "running" || m.embedding.loading.Get()
+			})
+		}
+	})
+	alert(m.index.err.Get)
 }

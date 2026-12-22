@@ -269,7 +269,13 @@ func (d *ItemDetail) UnmarshalJSON(body []byte) error {
 			}})
 			continue
 		case "search":
-			add(firstOf(b.Provider, "搜索"), b.Query)
+			about := []string{firstOf(b.Provider, "搜索")}
+			if len(b.Results) > 0 {
+				about = append(about, fmt.Sprintf("%d 条结果", len(b.Results)))
+			}
+			if b.Query != "" {
+				d.Sections = append(d.Sections, DetailSection{Kind: "search", Title: strings.Join(about, " · "), Query: b.Query})
+			}
 			if len(b.Running) > 0 {
 				var progress string
 				if err := json.Unmarshal(b.Running, &progress); err != nil {

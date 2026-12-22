@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -148,6 +149,19 @@ func TestChatFixture(t *testing.T) {
 		t.Fatal("missing user bubble")
 	}
 	boxes := map[string]any{"user": bubble, "answer": f.bounds(t, r, "回复正文")}
+	if f.Name == "chat" {
+		boxes["table"] = f.bounds(t, r, "消息表格")
+	}
+	if f.Name == "math" {
+		// 行内公式排在「行内公式 」之后，块级公式独占一行，分别给出范围供截图核对笔画。
+		answer := boxes["answer"].(ui.Rect)
+		for _, node := range r.AccessAll() {
+			if block := node.Bounds; strings.HasPrefix(node.Name, "公式 ") {
+				lead := 4.5 * kit.ProseSize(f.Font)
+				boxes["formulas"] = []ui.Rect{{X: answer.X + lead, Y: answer.Y, W: answer.W - lead, H: block.Y - answer.Y}, block}
+			}
+		}
+	}
 	if f.Name == "agent" || f.Name == "agentFailure" {
 		r.until("子代理执行记录", func() bool { return r.has("demo-1") })
 		status := "已完成"
@@ -170,9 +184,9 @@ func TestChatFixture(t *testing.T) {
 		title := row.Title
 		boxes["title"] = title
 		if detail := row.Header.Detail; detail != "" {
-			boxes["title"] = title + " " + detail
 			if row.Header.Live || row.Header.Waiting || isThinkingOnly(row) {
 				r.want(detail)
+				boxes["title"] = title + " " + detail
 			} else {
 				r.wantNo(detail)
 			}
@@ -293,14 +307,13 @@ func TestChatFixture(t *testing.T) {
 				if !found {
 					t.Fatalf("回复工具栏第 %.0f px 处缺少 %s", left, label)
 				}
-				left += 32
+				left += 30
 			}
 		}
 		if len(f.Detail) > 0 {
 			r.backend.set("item.detail", f.Detail)
 			if f.Name == "script" || f.Name == "agent" {
 				r.click("展开活动")
-				r.Advance(time.Second)
 				items := r.store.rows.Peek()[1].data.Peek().Items
 				if f.Name == "agent" {
 					var view TaskView
@@ -318,7 +331,6 @@ func TestChatFixture(t *testing.T) {
 				r.want("300ms")
 				r.wantNo("package demo")
 				r.click("内部调用 Read")
-				r.Advance(time.Second)
 				for _, text := range []string{"demo.go", "package demo", "读取完成", "42", "ARGS", "RESULT"} {
 					r.want(text)
 				}
@@ -326,12 +338,10 @@ func TestChatFixture(t *testing.T) {
 				boxes["calls"] = f.bounds(t, r, "内部工具调用")
 			} else if f.Name == "thinking" {
 				r.click("展开活动")
-				r.Advance(time.Second)
 				r.want("先核对请求编号")
 				r.wantNo("**检查会话记录**")
 			} else {
 				r.click("展开活动")
-				r.Advance(time.Second)
 				r.want("检查会话记录")
 				if f.Name == "mixed" {
 					r.want("复查执行结果")
@@ -341,7 +351,6 @@ func TestChatFixture(t *testing.T) {
 					}
 				}
 				r.click("执行 echo attempt-1")
-				r.Advance(time.Second)
 				r.want("命令输出")
 				if _, ok := r.Find("attempt-1"); !ok {
 					t.Fatal("命令正文缺失", r.Texts())

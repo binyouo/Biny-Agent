@@ -4,7 +4,9 @@ import (
 	"encoding/json"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
+	"time"
 
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/transfer"
@@ -227,43 +229,57 @@ func writeTableClipboard(text string, data sheet) {
 	)))
 }
 
-func (s *Store) chatTable(doc *parser.Document, i int, streaming func() bool, math func(string, float32) (markdown.InlineObject, bool)) {
-	b := doc.Block(i)
+func (s *Store) chatTable(doc *parser.Document, i int, streaming func() bool, o *markdown.Options) {
 	data := tableSlices(doc, i)
-	raw := strings.TrimSpace(doc.Source()[b.Start:b.End])
 	copyText := func(format string) string {
 		if streaming() {
 			return ""
 		}
 		return serializeTable(data, format)
 	}
-	ui.Column().Style(st.Width(st.Fill), st.Gap(4)).Children(func() {
+	ui.Column().Style(st.Width(st.Fill), st.Gap(kit.Scaled(6.5))).Children(func() {
 		ui.Dynamic(func() {
 			streamingNow := streaming()
-			ui.Row().Style(st.Width(st.Fill), st.Justify(st.End), st.Align(st.Center), st.Gap(4), st.Padding(0, 0, 3, 0)).Children(func() {
-				copyMenu := ui.NewSignal(false)
-				kit.DropMenu(kit.IconButton("copy", 20, 14, "复制表格", nil).Disabled(streamingNow), copyMenu, kit.MenuOption{Label: "复制表格", Width: 160}, func(m *kit.Menu) {
+			ui.Row().Style(st.Width(st.Fill), st.Justify(st.End), st.Align(st.Center), st.Gap(kit.Scaled(3.25))).Children(func() {
+				copyMenu, copied := ui.NewSignal(false), ui.NewSignal(false)
+				stop := func() {}
+				ui.OnCleanup(func() { stop() })
+				done := func() {
+					stop()
+					copied.Set(true)
+					stop = ui.Current().After(1500*time.Millisecond, func() { copied.Set(false) })
+				}
+				trigger := kit.IconButtonOf(func() string {
+					if copied.Get() {
+						return "check"
+					}
+					return "copy"
+				}, 24, 14, "复制表格", nil).Disabled(streamingNow).Style(st.When(copied, st.TextColor(kit.Green)))
+				kit.DropMenu(trigger, copyMenu, kit.MenuOption{Label: "复制表格", Width: 160}, func(m *kit.Menu) {
 					m.Item("copy", "CSV", func() {
 						if streaming() {
 							return
 						}
 						writeTableClipboard(copyText("csv"), data)
+						done()
 					})
 					m.Item("copy", "TSV", func() {
 						if streaming() {
 							return
 						}
 						writeTableClipboard(copyText("tsv"), data)
+						done()
 					})
 					m.Item("file-text", "Markdown", func() {
 						if streaming() {
 							return
 						}
 						ui.Current().WriteClipboard(copyText("markdown"))
+						done()
 					})
 				})
 				saveMenu := ui.NewSignal(false)
-				kit.DropMenu(kit.IconButton("download", 20, 14, "下载表格", nil).Disabled(streamingNow), saveMenu, kit.MenuOption{Label: "下载表格", Width: 180}, func(m *kit.Menu) {
+				kit.DropMenu(kit.IconButton("download", 24, 14, "下载表格", nil).Disabled(streamingNow), saveMenu, kit.MenuOption{Label: "下载表格", Width: 180}, func(m *kit.Menu) {
 					m.Item("file-text", "CSV", func() {
 						if streaming() {
 							return
@@ -279,10 +295,169 @@ func (s *Store) chatTable(doc *parser.Document, i int, streaming func() bool, ma
 				})
 			})
 		})
-		opts := s.documentOptions(kit.ProseSize(kit.FontSize.Peek()))
-		opts.InlineMath = math
-		ui.Column().Style(st.Width(st.Fill), st.Overflow(st.ScrollX), st.Align(st.Start)).Children(func() {
-			markdown.View(raw, opts)
+		s.markdownTable(doc, i, o).show()
+	})
+}
+
+// tableGrid 是一张待排版的表格，Markdown 与 HTML 表格共用。
+type tableGrid struct {
+	aligns []parser.Align
+	rows   []tableRow
+}
+
+type tableRow struct {
+	head  bool
+	cells []tableCell
+}
+
+// tableCell 的 text 用于估算列宽和无障碍名称。show 为空时直接显示 text。
+type tableCell struct {
+	text  string
+	extra float32
+	span  int
+	show  func(st.Attr)
+}
+
+func tableFont() (unit float32, font st.Attr) {
+	unit = kit.ProseSize(kit.FontSize.Peek())
+	return unit, st.Of(st.FontSize(unit*.875), st.LineHeight(1.25/.875), st.Font(kit.UIStack(kit.FontFamily.Peek())))
+}
+
+// blockMarker 匹配会被当成标题、列表等块级语法的开头。单元格只有行内内容，要转义后再排版。
+var blockMarker = regexp.MustCompile(`^(?:\d{1,9}[.)]|[-+*#>=_~` + "`" + `]|\[[^\]]*\]:)`)
+
+// markdownTable 逐格取出内容。只有带格式的单元格才交给 Markdown 组件，纯文字直接排版。
+func (s *Store) markdownTable(doc *parser.Document, i int, o *markdown.Options) tableGrid {
+	unit, font := tableFont()
+	cell := *s.documentOptions(unit * .875)
+	cell.Theme.LineHeight = 1.25 / .875
+	if o != nil {
+		cell.Block, cell.Code, cell.OnLink, cell.LinkMenu = o.Block, o.Code, o.OnLink, o.LinkMenu
+		if o.InlineMath != nil {
+			// Markdown 组件按正文字号要过一份公式，缩小它即可，不再按表格字号另画一份。
+			cell.InlineMath = func(tex string, _ float32) (markdown.InlineObject, bool) {
+				object, ok := o.InlineMath(tex, o.Theme.FontSize)
+				scale := cell.Theme.FontSize / o.Theme.FontSize
+				object.Width, object.Height, object.Depth = object.Width*scale, object.Height*scale, object.Depth*scale
+				return object, ok
+			}
+		}
+	}
+	b := doc.Block(i)
+	grid := tableGrid{aligns: b.Align}
+	for r := i + 1; r < b.Next; r = doc.Block(r).Next {
+		row := tableRow{head: doc.Block(r).Header}
+		for c := r + 1; c < doc.Block(r).Next; c = doc.Block(c).Next {
+			in := doc.Inlines(c)
+			item := tableCell{text: tableCellText(in), span: 1}
+			if slices.ContainsFunc(in, func(span parser.Inline) bool { return span.Kind != parser.Text }) {
+				for _, span := range in {
+					switch span.Kind {
+					case parser.Code:
+						item.extra += unit * .4
+					case parser.Math:
+						if cell.InlineMath == nil {
+							continue
+						}
+						if object, ok := cell.InlineMath(span.Text, cell.Theme.FontSize); ok {
+							item.extra += object.Width - ui.Current().ShapeText(span.Text, font, 0).Width
+						}
+					}
+				}
+				source := strings.ReplaceAll(strings.TrimSpace(doc.Source()[doc.Block(c).Start:doc.Block(c).End]), `\|`, "|")
+				if in[0].Kind == parser.Text {
+					if at := blockMarker.FindStringIndex(source); at != nil {
+						source = source[:at[1]-1] + `\` + source[at[1]-1:]
+					}
+				}
+				item.show = func(style st.Attr) {
+					ui.Column().Style(style).Children(func() { markdown.View(source, &cell) })
+				}
+			}
+			row.cells = append(row.cells, item)
+		}
+		grid.rows = append(grid.rows, row)
+	}
+	return grid
+}
+
+// show 按每列的内容比例分配剩余宽度，放不下时横向滚动。
+func (grid tableGrid) show() {
+	unit, font := tableFont()
+	header := st.Of(font, st.FontWeight(st.Semibold))
+	columns := len(grid.aligns)
+	for _, row := range grid.rows {
+		count := 0
+		for _, cell := range row.cells {
+			count += cell.span
+		}
+		if grid.aligns == nil {
+			columns = max(columns, count)
+		}
+	}
+	widths := make([]float32, columns)
+	c := ui.Current()
+	for _, row := range grid.rows {
+		at, style := 0, font
+		if row.head {
+			style = header
+		}
+		for _, cell := range row.cells {
+			if at < columns && cell.span == 1 {
+				widths[at] = max(widths[at], min(c.ShapeText(cell.text, style, 0).Width+cell.extra, 30*unit)+2*unit+1)
+			}
+			at += cell.span
+		}
+	}
+	minWidth := float32(2)
+	for i := range widths {
+		widths[i] = max(widths[i], 3*unit)
+		minWidth += widths[i]
+	}
+	show := func(index int, row tableRow) {
+		ui.Row().Role(ui.RoleRow).Style(st.Width(st.Fill), st.Align(st.Stretch),
+			st.When(row.head, st.Background(kit.Fade(kit.Soft, .8))),
+			st.When(index > 0, st.BorderWidth(1, 0, 0, 0), st.BorderColor(kit.Border))).Children(func() {
+			cells := row.cells
+			for i := 0; i < columns; {
+				cell := tableCell{span: 1}
+				if len(cells) > 0 {
+					cell, cells = cells[0], cells[1:]
+				}
+				width := float32(0)
+				for end := min(i+cell.span, columns); i < end; i++ {
+					width += widths[i]
+				}
+				role, style := ui.RoleCell, font
+				if row.head {
+					role, style = ui.RoleColumnHeader, header
+				}
+				if i <= len(grid.aligns) {
+					switch grid.aligns[i-1] {
+					case parser.AlignCenter:
+						style = st.Of(style, st.TextAlign(st.Center))
+					case parser.AlignRight:
+						style = st.Of(style, st.TextAlign(st.End))
+					}
+				}
+				ui.Column().Role(role).Label(cell.text).Style(st.Width(width), st.Grow(width), st.NoShrink(true), st.Padding(unit/2, unit)).Children(func() {
+					style = st.Of(style, st.Width(st.Fill))
+					if cell.show != nil {
+						cell.show(style)
+					} else {
+						ui.Text(cell.text).PreserveSpaces().Style(style)
+					}
+				})
+			}
+		})
+	}
+	port := ui.Column().Style(st.Width(st.Fill), st.MinWidth(0), st.Overflow(st.ScrollX), st.Align(st.Start))
+	size := port.Size()
+	port.Children(func() {
+		ui.Column().Role(ui.RoleTable).Label("消息表格").Selectable().Style(st.Width(func() float32 { return max(size.Get().Width, minWidth) }), st.NoShrink(true), st.BorderWidth(1), st.BorderColor(kit.Border), st.Background(kit.Fade(kit.Soft, .4))).Children(func() {
+			for i, row := range grid.rows {
+				show(i, row)
+			}
 		})
 	})
 }

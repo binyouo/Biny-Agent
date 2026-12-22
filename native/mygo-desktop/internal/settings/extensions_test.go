@@ -34,7 +34,7 @@ func TestPluginScope(t *testing.T) {
 	if len(args) != 4 || args[1] != "demo" || args[2] != false || args[3] != "global" {
 		t.Fatal(args)
 	}
-	r.click("卸载")
+	r.click("卸载 sample")
 	r.want("卸载 sample？")
 	r.click("取消")
 	if len(r.backend.named("pluginUninstall")) != 0 {
@@ -70,12 +70,14 @@ func TestBrowserSettings(t *testing.T) {
 	r.backend.set("browserRelayStatus", doc{"running": true})
 	r.open("浏览器")
 	r.want("等待连接", "默认", "系统代理")
+	r.shot("browser")
 	r.click("默认使用无痕标签页")
 	if !r.c.Prefs.Bool("browser.private") {
 		t.Fatal("无痕设置未保存")
 	}
 	r.click("新建浏览器环境")
 	r.enter("环境名称", "demo")
+	r.shot("browser-new")
 	r.click("保存环境")
 	args := r.last("browserEnvironmentCreate")
 	if str(args[0], "name") != "demo" || str(args[0], "proxy", "mode") != "system" {
@@ -271,4 +273,127 @@ func TestImportsLastErrorUpdatesReactively(t *testing.T) {
 	r.wantNo("同步失败：权限不足")
 	r.click("立即检查")
 	r.want("同步失败：权限不足")
+}
+
+func TestExtensionsLiveSearchAndLogin(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.backend.set("pluginCatalog", doc{"plugins": []doc{
+		{"name": "first plugin", "description": "searchable"}, {"name": "second plugin"},
+	}})
+	r.open("插件")
+	r.want("first plugin", "second plugin")
+	r.enter("搜索插件", "searchable")
+	r.want("first plugin")
+	r.wantNo("second plugin")
+	r.enter("搜索插件", "")
+	r.want("second plugin")
+
+	r.backend.set("mcpSnapshot", doc{"configRevision": "v1", "servers": []doc{
+		{"name": "files", "toolNames": []string{"read_local"}, "hasResources": true},
+		{"name": "cloud", "enabled": true, "authRequired": true, "transport": "remote"},
+	}})
+	r.backend.set("mcpCatalog", doc{"entries": []doc{
+		{"name": "archive", "author": "demo"}, {"name": "calendar"},
+	}})
+	r.backend.set("mcpLoginStart", doc{"id": "flow", "url": "https://example.com/mock"})
+	r.backend.holdOp("mcpLoginFinish")
+	r.backend.holdOp("mcpDetails")
+	r.open("MCP 服务器")
+	r.want("files", "cloud")
+	r.enter("搜索 MCP", "read_local")
+	r.want("files")
+	r.wantNo("cloud")
+	r.click("1 个工具")
+	r.want("正在读取资源")
+	r.reply("mcpDetails", doc{"resources": []doc{}}, nil)
+	r.want("暂无可用资源")
+	r.wantNo("正在读取资源")
+	r.clickIn("files 详情", "关闭")
+	r.enter("搜索 MCP", "")
+	r.click("登录授权")
+	r.want("取消登录")
+	r.click("取消登录")
+	r.want("登录授权")
+	if calls := r.backend.named("mcpLoginCancel"); len(calls) != 1 || r.last("mcpLoginCancel")[0] != "flow" {
+		t.Fatalf("取消登录没有定位到当前请求：%v", calls)
+	}
+	r.reply("mcpLoginFinish", doc{}, nil)
+	r.want("files", "cloud")
+	r.click("服务目录")
+	r.want("archive", "calendar")
+	r.enter("搜索 MCP", "demo")
+	r.want("archive")
+	r.wantNo("calendar")
+}
+
+func TestMCPClipboardImport(t *testing.T) {
+	r := newRig(t, 1440, 920)
+	r.backend.set("mcpSnapshot", doc{"configRevision": "v2", "servers": []any{}})
+	r.open("MCP 服务器")
+	r.click("添加服务器")
+	r.SetClipboard("不是配置")
+	r.click("从剪贴板导入")
+	r.want("剪贴板里没有可识别的 MCP 配置")
+	r.SetClipboard(`{"mcpServers":{"zeta":{"command":"npx","args":["-y","pkg a"],"env":{"TOKEN":"secret"},"startupTimeoutMs":30000},"alpha":{"url":"https://example.com/sse","type":"sse"}}}`)
+	r.click("从剪贴板导入")
+	r.want("已填入第一个")
+	r.click("保存服务器")
+	args := r.last("mcpUpsertServer")
+	body := args[2]
+	if str(body, "name") != "zeta" || str(body, "command") != "npx" || texts(body, "args")[1] != "pkg a" || args[3] != "v2" || num(body, "startupTimeoutMs") != 30000 {
+		t.Fatal(args)
+	}
+	if env := list(body, "env"); len(env) != 1 || str(env[0], "key") != "TOKEN" || str(env[0], "value") != "secret" {
+		t.Fatal(env)
+	}
+	m, more, err := mcpFromClipboard(`{"alpha":{"url":"https://example.com/sse","type":"sse"}}`)
+	if err != nil || more {
+		t.Fatal(more, err)
+	}
+	if got, err := m.payload(); err != nil || got["url"] != "https://example.com/sse" || got["remoteProtocol"] != "sse" {
+		t.Fatal(got, err)
+	}
+}
+
+func TestMarketCategories(t *testing.T) {
+	r := newRig(t, 1440, 920)
+	r.backend.set("mcpSnapshot", doc{"configRevision": "v2", "servers": []any{}})
+	r.backend.set("mcpCatalog", doc{"categories": []any{"数据", "开发"}, "entries": []any{
+		doc{"name": "db", "category": "数据", "featured": true, "repositoryUrl": "https://example.com/db"}, doc{"name": "dev", "category": "开发"},
+	}})
+	r.open("MCP 服务器")
+	r.click("服务目录")
+	r.want("db", "dev", "精选")
+	r.pick("筛选分类", "数据")
+	r.want("db", "打开 db 的项目页面")
+	r.wantNo("dev")
+}
+
+func TestPluginUpdateAll(t *testing.T) {
+	r := newRig(t, 1440, 920)
+	r.backend.set("pluginCatalog", doc{"plugins": []any{
+		doc{"name": "old", "pluginId": "a", "scope": "global", "managed": true, "version": "1.9.0", "category": "工具"},
+		doc{"name": "old2", "pluginId": "b", "scope": "project", "managed": true, "version": "2.0.0-beta.2", "category": "主题"},
+		doc{"name": "ahead", "pluginId": "c", "scope": "global", "managed": true, "version": "3.0.0", "category": "工具"},
+	}})
+	r.backend.set("pluginRegistry", doc{"plugins": []any{
+		doc{"id": "a", "name": "old", "version": "1.10.0"}, doc{"id": "b", "name": "old2", "version": "2.0.0"}, doc{"id": "c", "name": "ahead", "version": "2.9.0"},
+	}})
+	r.open("插件")
+	r.wantNo("全部更新")
+	r.click("插件市场")
+	r.click("已安装")
+	r.pick("筛选分类", "主题")
+	r.want("old2")
+	r.wantNo("ahead")
+	r.click("全部更新（2）")
+	calls := r.backend.named("pluginInstall")
+	if len(calls) != 2 {
+		t.Fatal(calls)
+	}
+	for _, pair := range [][2]string{{"1.0.0", "1.0.0"}, {"1.0.0-rc.1", "1.0.0"}, {"", "1.0.0"}, {"abc", "1.0.0"}, {"1.0.0-beta.2", "1.0.0-beta.10"}} {
+		if newerVersion(pair[0], pair[1]) {
+			t.Errorf("%s 不应比 %s 新", pair[0], pair[1])
+		}
+	}
 }

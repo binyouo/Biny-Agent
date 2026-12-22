@@ -18,28 +18,40 @@ import (
 
 // Platform 是需要系统窗口参与的动作，测试用空实现代替。
 type Platform struct {
-	Shared      bool
-	NewPage     panels.PageFactory
-	ChooseFiles func(done func([]string))
-	OpenURL     func(string)
-	RevealPath  func(string)
+	Shared  bool
+	NewPage panels.PageFactory
+	// WindowOrigin 是主窗口内容区左上角在屏幕上的位置。
+	WindowOrigin func() (x, y float32)
+	ChooseFiles  func(done func([]string))
+	OpenURL      func(string)
+	RevealPath   func(string)
+	// Notify 在窗口不在前台时发一条系统通知，点按后执行 open。
+	Notify func(title, body string, open func())
+	// ActivityState 更新菜单栏里 Computer History 的状态，没有菜单栏图标时为空。
+	ActivityState func(state string)
 	// Speak 用系统语音朗读文本，并返回停止函数。
 	Speak func(text string, done func()) (stop func())
+	// CaptureWindow 拍下主窗口当前的画面，结果是 PNG，可能在后台线程回调。
+	CaptureWindow func(done func(png []byte, err error))
+	// CaptureBackgrounds 是截图背景图所在的目录。
+	CaptureBackgrounds string
+	// TextReader 是本机文字识别程序的路径，为空时截图不识别邮箱。
+	TextReader string
 	// Window 执行适配器转来的窗口请求，例如打开系统文件面板。
 	Window func(action string, params json.RawMessage, done func(result any, err error))
 }
 
 // Row 是时间线的一行。整行变化写 data，正文增量只写 text，互不牵连。
 type Row struct {
-	selection     *ui.Signal[activitySelection]
-	bulkOpen      *ui.Signal[*bool]
-	activityTitle *ui.Signal[string]
-	taskCollapsed bool
-	Key           string
-	Kind          string
-	data          *ui.Signal[RowData]
-	text          *ui.Signal[string]
-	done          *ui.Signal[bool]
+	selection      *ui.Signal[activitySelection]
+	bulkOpen       *ui.Signal[*bool]
+	activityTitle  *ui.Signal[string]
+	summaryRequest *string
+	Key            string
+	Kind           string
+	data           *ui.Signal[RowData]
+	text           *ui.Signal[string]
+	done           *ui.Signal[bool]
 }
 
 func newRow(data RowData) *Row {
@@ -47,6 +59,10 @@ func newRow(data RowData) *Row {
 }
 
 func (r *Row) update(data RowData) {
+	if key := r.summaryRequest; key != nil && (*key != data.Header.SummaryAnchor || data.Live || !data.Header.SummaryReady) {
+		r.summaryRequest = nil
+		r.activityTitle.Set("")
+	}
 	r.data.Set(data)
 	r.text.Set(data.Text)
 	r.done.Set(data.Done)
@@ -76,6 +92,18 @@ type Store struct {
 	recipeNotices                            *ui.Signal[[]recipeNotice]
 	skillExtraction                          *ui.Signal[*skillExtractionState]
 	limitDismissed                           *ui.Signal[string]
+	handledRecipes                           map[string]bool
+	projects                                 *projectSuggestions
+	runtime                                  *runtimeView
+	delivery                                 *deliveryView
+	capture                                  *captureEditor
+	// launches 是启动参数和系统链接要打开的内容，首次读取完成后依次执行。
+	booted   bool
+	launches []func()
+	// quick 不为空表示这是快速对话里的会话，不是主窗口。
+	quick *QuickChat
+	// remote 表示这是远程窗口里的会话：内容在另一台电脑上，只能查看、发送、停止、授权和回答。
+	remote bool
 
 	phase      *ui.Signal[bridge.Phase]
 	phaseError *ui.Signal[string]
@@ -119,6 +147,7 @@ type Store struct {
 	details   map[string]*detail
 	forms     map[string]*questionForm
 	approvals map[string]*approvalForm
+	diagrams  map[string]diagramPicture
 	stopping  *ui.Signal[string]
 	composers map[string]*Composer
 	tools     *ui.Signal[composerCatalog]
@@ -178,7 +207,7 @@ func NewStore(backend desk.Backend, prefs *desk.Prefs, platform Platform, post f
 		state: ui.NewSignalFunc(SessionState{}, nil), rows: ui.NewSignalFunc[[]*Row](nil, slices.Equal),
 		historyBusy: ui.NewSignal(false), branching: map[desk.SessionRef]bool{}, earlierBusy: ui.NewSignal(false),
 		rowIndex: map[string]*Row{}, hasEarlier: ui.NewSignal(false), loading: ui.NewSignal(true),
-		expanded: ui.NewSet[string](), details: map[string]*detail{}, forms: map[string]*questionForm{}, approvals: map[string]*approvalForm{},
+		expanded: ui.NewSet[string](), details: map[string]*detail{}, forms: map[string]*questionForm{}, approvals: map[string]*approvalForm{}, diagrams: map[string]diagramPicture{},
 		stopping: ui.NewSignal(""), composers: map[string]*Composer{}, theme: ui.NewSignal("system"),
 
 		renderMarkdown: ui.NewSignal(true), streaming: ui.NewSignal(true), pointer: ui.NewSignal(kit.PointerAt{}), dialogs: newDialogs(),
@@ -203,6 +232,11 @@ func NewStore(backend desk.Backend, prefs *desk.Prefs, platform Platform, post f
 	s.client.On("appearanceChanged", s.useAppearance)
 	s.listenNativeServices()
 	s.listenChatNotices()
+	s.handledRecipes, s.projects, s.runtime = map[string]bool{}, newProjectSuggestions(s), newRuntimeView(s)
+	s.delivery = newDeliveryView(s)
+	s.capture = newCaptureEditor(s)
+	s.client.On("notify", s.notify)
+	s.watchActivity()
 	s.client.On("applicationImportsChanged", func(change struct {
 		Projects []struct {
 			ProjectID  string
@@ -321,6 +355,8 @@ func (s *Store) OnEvent(body json.RawMessage) {
 			}
 			s.state.Set(state)
 		}
+	case "delivery":
+		s.delivery.receive(desk.SessionRef{ProjectID: head.ProjectID, SessionID: head.SessionID}, body)
 	case "plan":
 		if s.isCurrent(head.ProjectID, head.SessionID) {
 			s.schedulePlan()
@@ -488,6 +524,8 @@ func (s *Store) bootstrap() {
 		}
 		s.applyResponse(boot.ChatResponse)
 		s.catalog.start(boot.Bootstrap)
+		s.projects.load()
+		s.loadActivityState()
 		if !first {
 			// 适配器重启：保留当前选择和草稿，重新读取事实。
 			s.reconnect(boot.Bootstrap)
@@ -500,6 +538,7 @@ func (s *Store) bootstrap() {
 			s.composer(key).restore(draft)
 		}
 		s.heroStart.Set(boot.SelectedSessionID == "")
+		defer s.finishBoot()
 		if boot.Workspace == nil {
 			s.loading.Set(false)
 			return
@@ -556,6 +595,7 @@ func (s *Store) resetTimeline() {
 	s.dialogs.date.Set(reference{})
 	s.referenceTarget.Set(sourceLocation{})
 	s.recipeNotices.Set(nil)
+	s.handledRecipes = map[string]bool{}
 	s.skillExtraction.Set(nil)
 }
 
@@ -602,7 +642,7 @@ func (s *Store) Resume() { s.run("run.resume", s.target()) }
 
 func (s *Store) canRewrite() bool {
 	state := s.state.Get()
-	return !s.historyBusy.Get() && !s.loading.Get() && !state.Busy && !state.Compacting && !state.Rewriting && !state.ExternalAgent && state.Conflict == "" && state.RuntimeError == "" && !s.currentComposer().editing()
+	return !s.remote && !s.historyBusy.Get() && !s.loading.Get() && !state.Busy && !state.Compacting && !state.Rewriting && !state.ExternalAgent && state.Conflict == "" && state.RuntimeError == "" && !s.currentComposer().editing()
 }
 
 func (s *Store) historyAction(op, messageID string, extra params) {
@@ -737,7 +777,7 @@ func (s *Store) loadDetail(scope activityScope, entry *detail, item ActivityItem
 
 // PreviewFile 在检查器中显示项目内文件。路径是否可读由适配器判断。
 func (s *Store) PreviewFile(path string) {
-	s.panels.PreviewFile(path)
+	s.inspect(func(p *panels.Panels) { p.PreviewFile(path) })
 }
 
 func (s *Store) setFontSize(size float32) {

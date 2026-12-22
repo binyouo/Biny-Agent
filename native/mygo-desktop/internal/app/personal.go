@@ -169,6 +169,9 @@ func (s *Store) sessionOpenParams(ref desk.SessionRef) params {
 	if ref.SessionID != "" && ref == s.personalMain.Peek() {
 		in["paged"] = true
 	}
+	if s.quick != nil {
+		in["window"] = "quick"
+	}
 	return in
 }
 

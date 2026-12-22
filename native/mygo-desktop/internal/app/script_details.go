@@ -42,7 +42,7 @@ func (v *timelineView) scriptDetails(id string, result scriptResult) {
 		}
 		return result.Status == "running" || v.s.expanded.Has(key)
 	}
-	ui.Column().Role(ui.RoleGroup).Label("脚本结果").Style(st.MarginTop(20), st.Gap(8), st.MinWidth(0)).Children(func() {
+	ui.Column().Role(ui.RoleGroup).Label("脚本结果").Style(st.MarginTop(14), st.Gap(8), st.MinWidth(0)).Children(func() {
 		ui.Row().Style(st.Align(st.Center), st.Gap(8), st.Wrap(true)).Children(func() {
 			ui.Text("结果").Style(kit.Font(11), st.FontWeight(st.Semibold), st.TextColor(kit.Secondary))
 			executionStatus(result.Status)
@@ -142,5 +142,5 @@ func (v *timelineView) scriptCode(value, language, label, copyLabel string, chil
 		ui.Text(title).Style(kit.Font(10), st.FontWeight(st.Medium), st.LineHeight(1.5), st.TextColor(kit.Tertiary))
 	}
 	failed := label == "脚本错误"
-	v.s.toolCodeBlock(toolCodeOpts{Text: value, Language: language, GroupLabel: label, CopyLabel: copyLabel, MaxHeight: limit, IsError: failed, Wrap: failed, Child: child})
+	v.s.toolCodeBlock(toolCodeOpts{Text: value, Language: language, GroupLabel: label, CopyLabel: copyLabel, MaxHeight: limit, IsError: failed, Wrap: failed})
 }

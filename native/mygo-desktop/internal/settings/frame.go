@@ -31,7 +31,8 @@ func (c *Center) View() {
 		c.modal(kit.Frost{Blur: 6, Tint: kit.Overlay}, c.requestClose, func() {
 			size := ui.Current().Size()
 			window := func() float32 { return size.Get().Width }
-			ui.Row().Role(ui.RoleDialog).Label("Biny 设置").Style(body,
+			c.panel = ui.Row().Role(ui.RoleDialog).Label("Biny 设置")
+			c.panel.Style(body,
 				st.Width(func() float32 { return dialogWidth(window()) }), st.Height(func() float32 { return min(740, size.Get().Height-48) }), st.Overflow(st.Clip),
 				st.Radius(26), st.BorderWidth(1), st.BorderColor(kit.BorderStrong), st.Background(kit.Bg), st.Shadow(st.BoxShadow{Y: 12, Blur: 36, Color: kit.ShadowHeavy}),
 				ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: 220 * time.Millisecond, Ease: easeOut}, Opacity: true, Pose: true}),
@@ -49,6 +50,15 @@ func (c *Center) View() {
 		c.toastView()
 	})
 	c.questionView()
+}
+
+// PanelBounds 是设置窗口在主窗口里的位置，没有打开时第二个值为 false。
+func (c *Center) PanelBounds() (ui.Rect, bool) {
+	if !ui.Untrack(c.open.Get) {
+		return ui.Rect{}, false
+	}
+	b := c.panel.Bounds()
+	return b, b.W > 0 && b.H > 0
 }
 
 func dialogWidth(window float32) float32 {

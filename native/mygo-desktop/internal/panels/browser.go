@@ -16,10 +16,7 @@ import (
 type PageFactory func(mygo.WebViewOptions) (*mygo.WebView, error)
 
 type managedPage struct {
-	page        *ui.Signal[environmentPage]
-	image       *ui.Signal[ui.ImageSource]
-	autoFloated bool
-	userDocked  bool
+	page *ui.Signal[environmentPage]
 }
 
 type browser struct {
@@ -28,6 +25,7 @@ type browser struct {
 	previews     map[string]*projectPreview
 	environments *ui.Signal[[]browserEnvironment]
 	envOpen      *ui.Signal[bool]
+	profiles     *profilePicker
 	envLoaded    bool
 	envLoading   bool
 }
@@ -53,6 +51,7 @@ type webTab struct {
 func newBrowser(p *Panels) *browser {
 	b := &browser{p: p, byProject: map[string]*browserTabs{}, previews: map[string]*projectPreview{},
 		environments: ui.NewSignalFunc[[]browserEnvironment](nil, nil), envOpen: ui.NewSignal(false)}
+	b.profiles = newProfilePicker(b)
 	if p.shell.Client != nil {
 		p.shell.Client.On("browserState", func(state browserSnapshot) { b.receive(state) })
 	}
@@ -77,6 +76,14 @@ func (g *browserTabs) add(private bool) *webTab {
 	g.tabs.Set(append(slices.Clone(g.tabs.Peek()), t))
 	g.current.Set(t)
 	return t
+}
+
+// pick 切换到用户选中的标签。共享标签同时成为 Agent 操作的当前页。
+func (b *browser) pick(g *browserTabs, t *webTab) {
+	g.current.Set(t)
+	if t.managed != nil {
+		b.action(g.project, map[string]any{"type": "select", "tabId": t.managed.page.Peek().ID})
+	}
 }
 
 func (g *browserTabs) remove(t *webTab) {
@@ -188,7 +195,7 @@ func (b *browser) apply(g *browserTabs, next browserSnapshot) {
 			locals = append(locals, tab)
 		}
 	}
-	var active, autoFloat *webTab
+	var active *webTab
 	activeIsNew := false
 	for _, page := range next.Tabs {
 		var tab *webTab
@@ -206,7 +213,7 @@ func (b *browser) apply(g *browserTabs, next browserSnapshot) {
 			tab = &webTab{
 				title: ui.NewSignal(page.Title), location: ui.NewSignal(page.URL), address: ui.NewSignal(page.URL),
 				draft: ui.NewSignal(page.URL), problem: ui.NewSignal(page.Error), private: false,
-				managed: &managedPage{page: ui.NewSignal(page), image: ui.NewSignal[ui.ImageSource](nil)},
+				managed: &managedPage{page: ui.NewSignal(page)},
 			}
 		} else {
 			tab.title.Set(page.Title)
@@ -220,9 +227,6 @@ func (b *browser) apply(g *browserTabs, next browserSnapshot) {
 		if page.ID == next.ActiveID {
 			active = tab
 			activeIsNew = !found
-			if page.URL != "" && !page.Floating && page.Error == "" && !tab.managed.autoFloated && !tab.managed.userDocked {
-				autoFloat = tab
-			}
 		}
 	}
 	all := append(slices.Clone(locals), managed...)
@@ -243,11 +247,6 @@ func (b *browser) apply(g *browserTabs, next browserSnapshot) {
 		} else {
 			g.current.Set(nil)
 		}
-	}
-	if autoFloat != nil && b.p.Showing(Browser) && b.p.scope.Peek().project == g.project {
-		autoFloat.managed.autoFloated = true
-		page := autoFloat.managed.page.Peek()
-		b.action(g.project, map[string]any{"type": "float", "tabId": page.ID})
 	}
 }
 
@@ -297,9 +296,6 @@ func (b *browser) screenshot(project string, tab *webTab, source *scope, attach 
 		if err != nil {
 			b.group(project).err.Set(err.Error())
 			return
-		}
-		if bitmap, err := ui.DecodeBitmap(data); err == nil && tab.managed != nil {
-			tab.managed.image.Set(bitmap)
 		}
 		if source != b.p.scope.Peek() {
 			return
@@ -428,6 +424,10 @@ func (p *Panels) browserView(project string) {
 			b.loadEnvironments()
 			b.envOpen.Set(!b.envOpen.Peek())
 		})
+		if kit.Mac {
+			// 读取本机浏览器的 Cookie 目前只支持 macOS。
+			toolButton("key", 26, 15, "复用浏览器登录态", b.profiles.toggle)
+		}
 		toolButton("add", 26, 15, "新建标签页", func() { g.add(p.shell.Prefs.Bool("browser.private")) })
 		toolButton("globe", 26, 15, "新建无痕标签页", func() { g.add(true) })
 		ui.Box().Style(kit.Grow, st.MinWidth(0)).Children(func() {
@@ -449,7 +449,7 @@ func (p *Panels) browserView(project string) {
 			tabs := g.tabs.Peek()
 			if len(tabs) > 1 {
 				if at := slices.Index(tabs, g.current.Peek()); at >= 0 {
-					g.current.Set(tabs[(at+1)%len(tabs)])
+					b.pick(g, tabs[(at+1)%len(tabs)])
 				}
 			}
 		})
@@ -459,7 +459,7 @@ func (p *Panels) browserView(project string) {
 			if !ok {
 				return false
 			}
-			g.current.Set(tabs[next])
+			b.pick(g, tabs[next])
 			return true
 		})
 		toolButton("expand", 26, 15, "切换浏览器宽度", func() { p.expanded.Set(!p.expanded.Peek()) })
@@ -488,6 +488,7 @@ func (p *Panels) browserView(project string) {
 			})
 		})
 	})
+	b.profiles.view(g)
 	ui.Show(func() bool { return g.err.Get() != "" }, func() {
 		ui.Text(g.err).Role(ui.RoleAlert).Style(text12, st.TextColor(kit.Red), st.Padding(6, 10))
 	})
@@ -554,11 +555,6 @@ func (p *Panels) managedBrowserView(g *browserTabs, t *webTab) {
 				floatLabel = "收回浮动窗口"
 			}
 			toolButton("pip", 24, 14, floatLabel, func() {
-				if page.Floating {
-					t.managed.userDocked = true
-				} else {
-					t.managed.userDocked = false
-				}
 				b.action(project, map[string]any{"type": "float", "tabId": page.ID})
 			})
 		})
@@ -581,25 +577,28 @@ func (p *Panels) managedBrowserView(g *browserTabs, t *webTab) {
 				ui.Text("已选取 "+page.Selection.Tag+"："+firstNonEmpty(page.Selection.Text, page.Selection.Selector)).Style(kit.Grow, st.SingleLine(true))
 			})
 		}
-		ui.Dynamic(func() {
-			if src := t.managed.image.Get(); src != nil {
-				ui.Box().Style(kit.Grow, st.MinHeight(0), st.Width(st.Fill), st.Background(kit.Code), st.Overflow(st.Clip)).Children(func() {
-					ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain).Style(st.Width(st.Fill), st.Height(st.Fill))
-				})
-				return
-			}
-			ui.Box().Style(rest, st.Align(st.Center), st.Justify(st.Center), st.Padding(18)).Children(func() {
-				ui.Column().Style(st.Align(st.Center), st.Gap(8), st.TextColor(kit.Tertiary)).Children(func() {
-					kit.Icon("globe", 28)
-					text := "在浮动窗口中浏览"
-					if page.URL == "" {
-						text = "输入网址或搜索"
-					} else if !page.Floating {
-						text = "页面已收回"
-					}
-					ui.Text(text).Style(text12, st.TextAlign(st.Center))
-				})
+	})
+	// 标题和加载状态变化很频繁，网页区只在显示方式改变时重建，输入焦点才不会丢。
+	c := ui.Current()
+	ui.DynamicOn(func() string {
+		switch page := t.managed.page.Get(); {
+		case page.URL == "":
+			return "输入网址或搜索"
+		case page.Floating:
+			return "正在浮动窗口中浏览"
+		}
+		return ""
+	}, func(hint string) {
+		if hint != "" {
+			ui.Column().Style(rest, st.Align(st.Center), st.Justify(st.Center), st.Gap(8), st.Padding(18), st.TextColor(kit.Tertiary)).Children(func() {
+				kit.Icon("globe", 28)
+				ui.Text(hint).Style(text12, st.TextAlign(st.Center))
 			})
+			return
+		}
+		ui.Show(func() bool { return p.active(Browser) && !c.WindowHidden().Get() }, func() {
+			page := t.managed.page.Peek()
+			p.liveView(project, page.ID, page.Title)
 		})
 	})
 }
@@ -679,7 +678,10 @@ func (p *Panels) localBrowserView(g *browserTabs, t *webTab) {
 		})
 		ui.Show(func() bool { return p.active(Browser) }, func() {
 			if t.view != nil && !t.view.IsDestroyed() {
-				ui.WebView(t.view).Style(rest)
+				page := ui.WebView(t.view).Style(rest)
+				if p.MarkWeb != nil {
+					p.MarkWeb(page, t.view)
+				}
 			}
 		})
 	}, func() {

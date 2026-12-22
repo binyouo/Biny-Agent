@@ -67,18 +67,25 @@ func (v *timelineView) activity(row *Row) {
 	ui.Effect(func() {
 		d := row.data.Get()
 		anchor := d.Header.SummaryAnchor
-		if !d.Header.SummaryReady || d.Live || anchor == "" || row.activityTitle.Peek() != "" || v.scope.task != "" || session == "" {
+		if !d.Header.SummaryReady || d.Live || anchor == "" || row.summaryRequest != nil || v.scope.task != "" || session == "" {
 			return
 		}
+		// 同一行可被复用。用本次请求的身份校验返回值，避免 A → B → A 时接受第一次的结果。
+		row.summaryRequest = &anchor
 		var titles map[string]string
 		v.s.call("activity.summary", params{"projectId": project, "sessionId": session, "anchor": anchor}, &titles, func(err error) {
-			if err == nil && row.data.Peek().Header.SummaryAnchor == anchor {
-				row.activityTitle.Set(titles[anchor])
+			if row.summaryRequest != &anchor {
+				return
 			}
+			if err != nil {
+				row.summaryRequest = nil
+				return
+			}
+			row.activityTitle.Set(titles[anchor])
 		})
 	})
 	live := func() bool { return row.data.Get().Header.Live }
-	ui.Column().Role(ui.RoleGroup).Label("思考与工具调用").Style(st.Width(st.Fill), st.MinWidth(0), st.MarginTop(2)).Children(func() {
+	ui.Column().Role(ui.RoleGroup).Label("思考与工具调用").Style(st.Width(st.Fill), st.MinWidth(0), st.Margin(2, 0)).Children(func() {
 		// 先赋值再挂 Children，确保子闭包读取 FocusVisible 时已指向按钮本身，
 		// 避免使用 GroupFocusWithin 导致鼠标点击收起后箭头和标题一直停留在高亮态。
 		headerBtn := ui.ButtonBase()
@@ -134,7 +141,10 @@ func (v *timelineView) activity(row *Row) {
 					return header.Detail
 				}).Style(kit.Font(13), kit.Tabular, st.TextColor(kit.Tertiary), st.MinWidth(0), st.MarginLeft(-3), st.SingleLine(true))
 			})
-			kit.Chevron180(open, 12).Style(st.TextColor(kit.Tertiary), st.Opacity(0), st.When(showChevron, st.Opacity(1)))
+			// 与详情同步挂载/卸载，避免移出悬停时详情立刻消失而箭头跳回标题旁并滞留淡出。
+			ui.Show(showChevron, func() {
+				kit.Chevron180(open, 12).Style(st.TextColor(kit.Tertiary))
+			})
 		})
 		kit.Reveal(open, func() {
 			ui.Column().Role(ui.RoleGroup).Label("执行时间线").Style(

@@ -102,6 +102,8 @@ type Center struct {
 
 	open *ui.Signal[bool]
 	tab  *ui.Signal[string]
+	// panel 是当前打开的设置窗口，截图时据此定位。
+	panel ui.Element
 	// query 是设置搜索，chosen 是键盘选中的结果。
 	query  *ui.Signal[string]
 	chosen *ui.Signal[int]
@@ -113,6 +115,8 @@ type Center struct {
 	kept   map[string]any
 	// importsVersion、remoteVersion 在适配器推送后递增，对应页面据此重新读取。
 	importsVersion, remoteVersion *ui.Signal[int]
+	// remoteLink 是外部链接带来的配对地址，只预填，由用户决定是否连接。
+	remoteLink *ui.Signal[string]
 }
 
 // question 是一次确认。no 在取消时执行，可以为空。
@@ -127,7 +131,7 @@ func New(shell desk.Shell, hooks Hooks) *Center {
 	c := &Center{
 		Shell: shell, hooks: hooks, mcpEditor: ui.NewSignal[*mcpEditor](nil), open: ui.NewSignal(false), tab: ui.NewSignal(pages[0].tab), query: ui.NewSignal(""), chosen: ui.NewSignal(0),
 		toast: ui.NewSignal(toast{}), asking: ui.NewSignal[*question](nil), scroll: ui.NewScrollState(), kept: map[string]any{},
-		importsVersion: ui.NewSignal(0), remoteVersion: ui.NewSignal(0),
+		importsVersion: ui.NewSignal(0), remoteVersion: ui.NewSignal(0), remoteLink: ui.NewSignal(""),
 	}
 	c.draft = newDraft(shell.Client, &c.hooks, shell.Fail)
 	shell.Client.On("applicationImportsChanged", func(change doc) {

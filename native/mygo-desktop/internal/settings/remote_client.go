@@ -22,13 +22,17 @@ func (s remoteAccessStatus) activePairing() string {
 	return s.PairingURL
 }
 
+// PrefillRemoteLink 把配对链接填进「连接另一台电脑」。
+func (c *Center) PrefillRemoteLink(link string) { c.remoteLink.Set(link) }
+
 func (c *Center) remoteClientSection() {
 	if !c.hooks.Shared {
 		note("使用共享模式可在独立接力窗口连接另一台电脑。")
 		return
 	}
 	status := fetch[remoteClientStatus](c, "remoteClientStatus")
-	link, remember := ui.NewSignal(""), ui.NewSignal(false)
+	link, remember := c.remoteLink, ui.NewSignal(false)
+	ui.OnCleanup(func() { link.Set("") })
 	work := c.task()
 	submit := func() {
 		value := strings.TrimSpace(link.Peek())

@@ -8,7 +8,7 @@ import (
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 )
 
-const contentWidth = 1200
+const contentWidth = 760
 
 func clamp(v, lo, hi float32) float32 { return min(max(v, lo), hi) }
 
@@ -36,12 +36,12 @@ func (s *Store) documentOptions(fontSize float32) *markdown.Options {
 	if s.dollarMath.Peek() {
 		extensions |= parser.ExtDollarMath
 	}
-	return &markdown.Options{Extensions: extensions, ShareSelection: true,
+	options := &markdown.Options{Extensions: extensions, ShareSelection: true,
 		Theme: &markdown.Theme{
 			FontSize:            fontSize,
 			Font:                kit.UIStack(kit.FontFamily.Peek()),
 			CodeFont:            kit.MonoFont,
-			LineHeight:          1.6,
+			LineHeight:          1.62,
 			CodeLineHeight:      1.5,
 			Text:                kit.Text,
 			Muted:               kit.Tertiary,
@@ -54,8 +54,8 @@ func (s *Store) documentOptions(fontSize float32) *markdown.Options {
 			CodeSize:            0.88,
 			InlineCodeSize:      0.90,
 			InlineCodeMargin:    0.16,
-			BlockSpacing:        0.75,
-			ItemSpacing:         0.5,
+			BlockSpacing:        0.88,
+			ItemSpacing:         0.30,
 			Headings:            markdownHeadings(),
 			ListIndent:          1.6,
 			QuoteBar:            kit.BorderStrong,
@@ -69,10 +69,12 @@ func (s *Store) documentOptions(fontSize float32) *markdown.Options {
 			TableHeader:         kit.Soft,
 			TableCellPadding:    [2]float32{0.6, 0.4},
 		},
-		HTML: s.chatHTML, OnLink: s.openLink, LinkMenu: s.linkMenu, PreserveLineBreaks: true,
+		OnLink: s.openLink, LinkMenu: s.linkMenu, PreserveLineBreaks: true,
 		// 远程图片不自动加载，只显示说明文字；模型输出不能借此发起请求。
 		LoadImage: nil,
 	}
+	options.HTML = func(raw string) { s.chatHTML(raw, options) }
+	return options
 }
 
 // text 是固定不变的文字。

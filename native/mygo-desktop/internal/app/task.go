@@ -43,7 +43,6 @@ type taskCard struct {
 	s                 *Store
 	row               *Row
 	parents           []string
-	open              *ui.Signal[bool]
 	selected, failure *ui.Signal[string]
 	view              *ui.Signal[*TaskView]
 	rows              *ui.Signal[[]*Row]
@@ -63,11 +62,7 @@ func (s *Store) taskCard(row *Row, parents []string) {
 			hintText("已在上层显示此子代理的执行记录。")
 			return
 		}
-		initialOpen := !row.taskCollapsed && s.toolDetailExpansion.Peek() != "never"
-		if bulk := row.bulkOpen.Peek(); bulk != nil {
-			initialOpen = *bulk
-		}
-		card := &taskCard{s: s, row: row, parents: append(slices.Clone(parents), key.id), open: ui.NewSignal(initialOpen), selected: ui.NewSignal(""), failure: ui.NewSignal(""), view: ui.NewSignal(&TaskView{}), rows: ui.NewSignalFunc([]*Row(nil), nil), reload: ui.NewSignal(0)}
+		card := &taskCard{s: s, row: row, parents: append(slices.Clone(parents), key.id), selected: ui.NewSignal(""), failure: ui.NewSignal(""), view: ui.NewSignal(&TaskView{}), rows: ui.NewSignalFunc([]*Row(nil), nil), reload: ui.NewSignal(0)}
 		if key.id != "" && !key.deferred {
 			card.observe(key.id)
 		}
@@ -77,7 +72,7 @@ func (s *Store) taskCard(row *Row, parents []string) {
 			kit.FadeRise(kit.Base, 4),
 		).Children(func() {
 			card.header()
-			kit.Reveal(card.open.Get, card.body)
+			kit.Reveal(card.open, card.body)
 		})
 	})
 }
@@ -90,7 +85,7 @@ func (t *taskCard) observe(id string) {
 		retry   int
 		summary bool
 	}
-	ui.DynamicOn(func() selection { return selection{t.selected.Get(), t.reload.Get(), !t.open.Get()} }, func(sel selection) {
+	ui.DynamicOn(func() selection { return selection{t.selected.Get(), t.reload.Get(), !t.open()} }, func(sel selection) {
 		if v := t.view.Peek(); sel.summary && v.StatusLabel != "" && !v.Running {
 			return
 		}
@@ -202,30 +197,27 @@ func taskAccent(color string) st.Color {
 	return kit.Accent
 }
 
+// 首次读取和卡片重建都沿用最近一次手动或整轮选择，收起时只请求摘要。
+func (t *taskCard) open() bool {
+	if open := t.row.bulkOpen.Get(); open != nil {
+		return *open
+	}
+	return t.s.toolDetailExpansion.Get() != "never"
+}
+
 func (t *taskCard) header() {
-	ui.Watch(t.row.bulkOpen.Get, func(bulk, _ *bool) {
-		if bulk != nil {
-			t.row.taskCollapsed = !*bulk
-			t.open.Set(*bulk)
-		}
-	})
 	data := t.row.data.Get
 	title := func() string { return firstOf(t.view.Get().Title, data().Title, "子代理") }
 	name := func() string { return firstOf(t.view.Get().Name, data().TaskName) }
 	status := func() string { return firstOf(t.view.Get().StatusLabel, data().TaskLabel, "正在读取…") }
 	color := taskAccent(t.row.data.Peek().TaskColor)
-	ui.ButtonBase().Label(func() string { return title() + " · " + status() }).Expanded(t.open.Get).OnClick(func() {
-		t.row.taskCollapsed = t.open.Peek()
-		t.open.Set(!t.row.taskCollapsed)
-	}).Style(st.Width(st.Fill), st.Direction(st.Horizontal), st.Align(st.Center), st.Gap(8), st.MinHeight(func() float32 {
-		if t.open.Peek() {
-			return 45
-		}
-		return 46
-	}), st.Padding(10, 14), st.Background(kit.Fade(kit.Soft, 0.72)), st.Hover(st.Background(kit.Hover)), st.When(t.open.Get, st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.BorderSubtle)), kit.FocusRing, kit.Colors(kit.Quick)).Children(func() {
+	ui.ButtonBase().Label(func() string { return title() + " · " + status() }).Expanded(t.open).OnClick(func() {
+		open := !t.open()
+		t.row.bulkOpen.Set(&open)
+	}).Style(st.Width(st.Fill), st.Direction(st.Horizontal), st.Align(st.Center), st.Gap(8), st.MinHeight(44), st.Padding(9, 14), st.Background(kit.Fade(kit.Soft, 0.72)), st.Hover(st.Background(kit.Hover)), st.When(t.open, st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.BorderSubtle)), kit.FocusRing, kit.Colors(kit.Quick)).Children(func() {
 		ui.Box().Style(st.Size(26), st.Radius(8), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center), st.Background(kit.Fade(color, 0.14))).Children(func() { kit.Icon("person", 15).Style(st.TextColor(color)) })
 		ui.Text(title).Tooltip(title).Style(kit.Font(13), st.FontWeight(st.Medium), st.SingleLine(true), st.MinWidth(0), st.MaxWidth(st.Percent(55)))
-		activityChevron(t.open.Get)
+		activityChevron(t.open)
 		ui.Show(func() bool { return name() != "" && name() != title() }, func() {
 			ui.Text(name).Tooltip(name).Style(kit.Font(11), st.TextColor(kit.Secondary), st.MinWidth(0), st.SingleLine(true))
 		})
@@ -309,7 +301,7 @@ func (t *taskCard) body() {
 }
 
 func (t *taskCard) markdown(text string) {
-	t.s.withMath(t.s.markdownOptions(kit.FontSize.Peek()), func(o *markdown.Options) { markdown.View(text, o) })
+	t.s.withMath(t.s.markdownOptions(kit.FontSize.Peek()), func(o *markdown.Options) { markdown.View(groupHTML(text), o) })
 }
 
 func (t *taskCard) empty() {

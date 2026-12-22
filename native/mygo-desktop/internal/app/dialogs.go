@@ -31,16 +31,9 @@ func (d *dialogs) showNewProject()    { d.newProject.Set(true) }
 func (d *dialogs) showRemoteProject() { d.project.Set(true) }
 
 func (s *Store) dialogViews() {
-	dateOpen := ui.NewSignal(false)
-	ui.Watch(s.dialogs.date.Get, func(target, _ reference) { dateOpen.Set(target.URI != "") })
-	ui.Watch(dateOpen.Get, func(open, was bool) {
-		if !open && was {
-			s.dialogs.date.Set(reference{})
-		}
-	})
-	kit.Dialog(dateOpen, 600, "日期详情", nil, func() {
-		s.dateDialog(s.dialogs.date.Peek(), func() { dateOpen.Set(false) })
-	})
+	s.projects.dialog()
+	s.runtime.dialog()
+	kit.DialogFor(s.dialogs.date, 600, func(reference) string { return "日期详情" }, s.dateDialog)
 	kit.DialogFor(s.dialogs.sources, 520, func(reference) string { return "引用来源" }, s.referenceSourcesDialog)
 	kit.DialogFor(s.dialogs.rename, 440, renameTitle, s.renameDialog)
 	creating, opening := ui.NewSignal(false), ui.NewSignal(false)

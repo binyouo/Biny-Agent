@@ -296,7 +296,7 @@ func (f *search) palette() {
 			kit.Icon("search", 13).Style(st.TextColor(kit.Secondary))
 			input = ui.TextInputBase(f.query).Placeholder("搜索项目、任务或当前项目文件…").OnTextKey(key)
 			input.Label("搜索项目、任务或当前项目文件").FocusRing(false).AutoFocus().Style(kit.Grow, st.PlaceholderColor(kit.Secondary))
-			ui.Text("⌘K").Style(st.NoShrink(true))
+			ui.Text(kit.Shortcut("K")).Style(st.NoShrink(true))
 		})
 		results := ui.NewMemoFunc(f.results, slices.Equal)
 		ui.Show(func() bool { return len(results.Get()) == 0 }, func() {

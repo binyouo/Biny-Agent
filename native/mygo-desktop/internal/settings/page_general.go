@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,6 +26,13 @@ var (
 		{"Kaiti SC", "楷体"},
 		{"Yuanti SC", "圆体"},
 	}
+	windowsFontFamilies = []option{
+		{"system", "系统默认"},
+		{"Microsoft YaHei UI", "微软雅黑"},
+		{"Noto Sans SC", "思源黑体"},
+		{"SimSun", "宋体"},
+		{"KaiTi", "楷体"},
+	}
 	fontFamiliesOnce sync.Once
 	cachedFontList   []option
 )
@@ -32,7 +40,11 @@ var (
 // availableFontFamilies 把常用中文字体放在最前，再补充系统已安装的界面字体。
 func availableFontFamilies() []option {
 	fontFamiliesOnce.Do(func() {
-		out := append([]option(nil), curatedFontFamilies...)
+		curated := curatedFontFamilies
+		if !kit.Mac {
+			curated = windowsFontFamilies
+		}
+		out := slices.Clone(curated)
 		seen := make(map[string]bool, len(out))
 		for _, item := range out {
 			seen[strings.ToLower(item.value)] = true
@@ -121,11 +133,11 @@ func (c *Center) appearance() {
 						})
 					}
 					stepBtn("缩小字号", -1, func() bool { return locked() || font().Size <= kit.MinFontSize })
-					field, text := numberText("字体大小", "", func() (float64, bool) { return float64(font().Size), true }, func(value float64, ok bool) {
+					box, field, text := numberText("字体大小", "", func() (float64, bool) { return float64(font().Size), true }, func(value float64, ok bool) {
 						if ok && whole(value) && within(value, kit.MinFontSize, kit.MaxFontSize) {
 							size(float32(value))
 						}
-					}, kit.MinFontSize, kit.MaxFontSize, 1)
+					}, kit.MinFontSize, kit.MaxFontSize, 1, false)
 					commit := func() {
 						typed, err := strconv.ParseFloat(strings.TrimSpace(text.Peek()), 32)
 						if err != nil {
@@ -139,7 +151,8 @@ func (c *Center) appearance() {
 						if !in {
 							commit()
 						}
-					}).Disabled(locked).Style(st.Width(64), st.TextAlign(st.Center), kit.Tabular)
+					}).Style(st.PaddingLeft(0), st.TextAlign(st.Center))
+					box.Disabled(locked).Style(st.Width(56))
 					stepBtn("放大字号", 1, func() bool { return locked() || font().Size >= kit.MaxFontSize })
 					ui.Text("px").Style(faint)
 				})
@@ -521,6 +534,9 @@ func (d *draft) restrictions() string {
 }
 
 func (c *Center) systemPermissions() {
+	if !kit.Mac {
+		return
+	}
 	app := ui.NewSignalFunc[doc](nil, nil)
 	work := c.task()
 	permissions := func(value doc) { app.Set(value) }
@@ -552,7 +568,7 @@ func (c *Center) systemPermissions() {
 	}
 	section("系统权限", func() {
 		rows(func() {
-			row("屏幕录制与辅助功能", "普通聊天无需授权。修改权限后请手动刷新；Computer Use 组件的权限尚未接入 MyGo。", func() {
+			row("屏幕录制与辅助功能", "普通聊天无需授权。修改权限后请手动刷新。桌面控制组件的权限在「Computer Use」页管理。", func() {
 				button(func() string {
 					if app.Get() != nil {
 						return "刷新权限"

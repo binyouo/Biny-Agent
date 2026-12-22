@@ -40,11 +40,18 @@ func (s *Store) newSettings() *settings.Center {
 				s.loadTools()
 			}
 		},
-		Committed: s.settingsCommitted,
+		QuickChatChanged: func(body json.RawMessage) { s.client.Emit("quickChatSettings", body) },
+		Committed:        s.settingsCommitted,
 	})
 }
 
-func (s *Store) OpenSettings(tab string) { s.settings.Open(tab) }
+func (s *Store) OpenSettings(tab string) {
+	if q := s.quick; q != nil {
+		q.raise(func() { q.main.OpenSettings(tab) })
+		return
+	}
+	s.settings.Open(tab)
+}
 
 // 设置回执不包含完整的模型列表与运行状态，按项目重读，保留当前会话和输入框。
 func (s *Store) settingsCommitted(body json.RawMessage, scope string, applied []string) {

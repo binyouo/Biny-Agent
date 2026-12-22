@@ -11,6 +11,7 @@ import (
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/bridge"
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/panels"
 )
 
 type gitBranch struct {
@@ -78,19 +79,15 @@ func (s *Store) composerProject() (desk.Project, bool) {
 	return desk.Project{}, false
 }
 
-// chooseProject 在新任务页只改目标项目，在会话里则切换过去。
+// chooseProject 改变新任务的目标项目，发送时才切换过去。
 func (s *Store) chooseProject(id string) {
-	if s.session.Peek() != "" {
-		s.SelectProject(id)
-		return
-	}
 	if id == s.project.Peek() {
 		id = ""
 	}
 	s.draftProject.Set(id)
 }
 
-// titleBar 盖在对话上方，内容滚到它下面时逐渐虚化。
+// titleBar 位于对话区顶部，承载当前位置与连接状态。
 func (s *Store) titleBar() {
 	layout := &s.side.layout
 	c := ui.Current()
@@ -100,80 +97,188 @@ func (s *Store) titleBar() {
 		}
 		return 18
 	}
-	// 侧栏收起后，左侧要给红绿灯和三个常驻按钮留出位置；右侧与对话列同样让出浮动工具条宽度，保持视觉居中对齐。
+	// 侧栏收起后，左侧要给红绿灯和三个常驻按钮留出位置；右侧让出浮动工具条，或 Windows 的窗口按钮。
 	lead := func() float32 {
 		return inline() + max(0, max(sidebarChromeWidth, layout.visual.Get())-layout.flow.Get())
 	}
 	trail := func() float32 {
-		return inline() + s.panels.RailInset()
+		if s.panels.Open() {
+			return inline()
+		}
+		return inline() + max(s.panels.RailInset(), kit.WindowControls())
 	}
-	ui.Row().DragWindow().Style(st.Position(st.Absolute), st.Top(0), st.Left(0), st.Right(0), st.Height(titlebarHeight), st.Align(st.Center), st.Justify(st.Center), st.PaddingTop(10), st.PaddingLeft(lead), st.PaddingRight(trail)).Children(func() {
+	ui.Row().DragWindow().Style(st.Position(st.Absolute), st.Top(0), st.Left(0), st.Right(0), st.Height(titlebarHeight), st.Align(st.Center), st.When(func() bool { return s.personal.Get() != nil }, st.Justify(st.Center)), st.PaddingTop(10), st.PaddingLeft(lead), st.PaddingRight(trail)).Children(func() {
 		ui.DynamicOn(s.personal.Get, func(p *personalUI) {
 			if p != nil {
 				p.tabs()
 				return
 			}
-			ui.Column().Style(st.MinWidth(0), st.MaxWidth(560), st.Align(st.Center), st.Gap(1)).Children(func() {
-				ui.Show(func() bool { return layout.collapsed.Get() && s.title() != "" }, func() {
-					ui.Text(s.title).Style(st.SingleLine(true), st.MaxWidth(st.Fill), kit.Font(kit.SizeBody), st.FontWeight(st.Medium), st.LineHeight(1.38))
-				})
-				s.contextBar()
-			})
+			s.breadcrumb()
 		})
 		s.connectionStatus()
 	})
 }
 
-var contextTrigger = st.Of(
-	st.Direction(st.Horizontal), st.Height(24), st.MaxWidth(220), st.Align(st.Center), st.Gap(4), st.Padding(0, 6), st.Radius(7), kit.Font(kit.SizeSmall), st.TextColor(kit.Secondary),
-	st.Hover(st.TextColor(kit.Text), st.Background(kit.Hover)), st.Pressed(st.Scale(0.97)), kit.Interactive(kit.Quick), kit.FocusRing,
-)
-
-func (s *Store) contextBar() {
-	dot := func() {
-		ui.Text("·").AccessHidden(true).Style(kit.Font(12), st.TextColor(kit.Tertiary), st.Opacity(0.6))
+// breadcrumb 是「项目 / 会话」。点项目在侧栏里找到当前会话，首页的项目在输入框上方选择，这里留空。
+func (s *Store) breadcrumb() {
+	project := ui.NewMemo(func() desk.Project { project, _ := s.composerProject(); return project })
+	title := func() string {
+		if s.session.Get() == "" {
+			return "新任务"
+		}
+		return s.title()
 	}
-	target := ui.NewMemo(func() desk.Project { project, _ := s.composerProject(); return project })
-	ui.Watch(func() string { return target.Get().ID }, func(id, _ string) { s.branches.load(id) })
-	ui.Show(func() bool { return target.Get().ID != "" }, func() {
-		ui.Row().Style(st.Align(st.Center), st.MinWidth(0), st.MaxWidth(st.Fill)).Children(func() {
-			open := ui.NewSignal(false)
-			lit := func(open *ui.Signal[bool]) st.Attr {
-				return st.When(open, st.TextColor(kit.Text), st.Background(kit.Hover))
-			}
-			name := func() string {
-				if project := target.Get(); project.Missing {
-					return project.Name + "（路径不可用）"
+	ui.Show(func() bool { return project.Get().ID != "" && !s.hero() }, func() {
+		ui.Row().Role(ui.RoleGroup).Label("当前位置").Style(st.MinWidth(0), st.MaxWidth(st.Fill), st.Align(st.Center), st.Gap(2), kit.Font(kit.SizeBody)).Children(func() {
+			ui.ButtonBase().Label(func() string { return "在项目中显示 " + project.Get().Name }).Tooltip(func() string {
+				if project.Get().Missing {
+					return "在项目中显示（路径不可用：" + project.Get().Path + "）"
 				}
-				return target.Get().Name
-			}
-			trigger := ui.ButtonBase().Label(name).Tooltip(func() string {
-				if project := target.Get(); project.Missing {
-					return "选择项目（当前路径不可用：" + project.Path + "）"
-				}
-				return "选择项目"
-			}).FocusRing(false).OnClick(func() { open.Set(!open.Peek()) }).Style(contextTrigger, lit(open)).Children(func() {
-				kit.Icon("folder", 12).Style(st.Opacity(0.8))
-				ui.Text(name).Style(st.SingleLine(true), st.MinWidth(0))
+				return "在项目中显示"
+			}).FocusRing(false).OnClick(func() { s.side.reveal(desk.SessionRef{ProjectID: project.Peek().ID, SessionID: s.session.Peek()}) }).Style(
+				st.Height(24), st.MaxWidth(200), st.NoShrink(true), st.Align(st.Center), st.Padding(0, 6), st.Radius(7), st.TextColor(kit.Secondary),
+				st.Hover(st.TextColor(kit.Text), st.Background(kit.Hover)), st.Pressed(st.Scale(0.97)), kit.Interactive(kit.Quick), kit.FocusRing,
+			).Children(func() {
+				ui.Text(func() string { return project.Get().Name }).Style(st.SingleLine(true), st.MinWidth(0), st.When(func() bool { return project.Get().Missing }, st.TextColor(kit.Red)))
 			})
-			kit.Popover(trigger, open, "选择项目", 300, ui.Placement{}, func(ui.Element) { s.projectPicker(target.Peek().ID, func() { open.Set(false) }) })
-			ui.Show(func() bool { return target.Get().Branch != "" }, func() {
-				dot()
-				choosing := ui.NewSignal(false)
-				branch := ui.ButtonBase().Label(func() string { return target.Get().Branch }).Tooltip("选择分支").FocusRing(false).OnClick(func() {
-					choosing.Set(!choosing.Peek())
-					s.branches.load(target.Peek().ID)
-				}).Style(contextTrigger, lit(choosing)).Children(func() {
-					kit.Icon("branch", 12).Style(st.Opacity(0.8))
-					ui.Text(func() string { return target.Get().Branch }).Style(st.SingleLine(true), st.MinWidth(0))
-					ui.Show(func() bool { return target.Get().Dirty }, func() {
-						ui.Text("*").Label("有未提交更改").Style(st.MarginLeft(-2), st.TextColor(kit.Tertiary))
-					})
-				})
-				kit.Popover(branch, choosing, "选择 Git 分支", 300, ui.Placement{}, func(ui.Element) { s.branchPicker(target.Peek(), func() { choosing.Set(false) }) })
+			ui.Show(func() bool { return title() != "" }, func() {
+				ui.Text("/").AccessHidden(true).Style(st.NoShrink(true), st.TextColor(kit.Tertiary), st.Opacity(0.6))
+				s.markTitle(ui.Text(title).Style(st.SingleLine(true), st.MinWidth(0), st.Padding(0, 6), st.FontWeight(st.Medium)))
 			})
 		})
 	})
+}
+
+var contextTrigger = st.Of(
+	st.Direction(st.Horizontal), st.Height(24), st.MaxWidth(260), st.MinWidth(0), st.Align(st.Center), st.Gap(5), st.Padding(0, 6), st.Radius(7), kit.Font(kit.SizeSmall), st.TextColor(kit.Tertiary),
+	st.Hover(st.TextColor(kit.Text), st.Background(kit.Hover)), st.Pressed(st.Scale(0.97)), kit.Interactive(kit.Quick), kit.FocusRing,
+)
+
+var stripFill = kit.Mix(kit.Soft, kit.Surface, 0.6)
+
+// contextStrip 在输入框上方说明下一条消息在哪里执行：新任务可以选项目、分支和是否使用独立工作树，
+// 已有会话显示分支的 PR、CI 和未提交改动，并给出交付入口。
+func (s *Store) contextStrip() {
+	target := ui.NewMemo(func() desk.Project { project, _ := s.composerProject(); return project })
+	drafting := func() bool { return s.session.Get() == "" }
+	onBranch := func() bool { return target.Get().Branch != "" }
+	isolated := func() bool { return s.composer(s.composerKey()).isolated.Get() }
+	d := s.delivery
+	ui.Watch(func() string { return target.Get().ID }, func(id, _ string) { s.branches.load(id) })
+	d.mount()
+	d.dialog()
+	ui.Show(func() bool {
+		return s.personal.Get() == nil && target.Get().ID != "" && (drafting() || onBranch() || s.inWorktree())
+	}, func() {
+		ui.Row().Role(ui.RoleGroup).Label("执行位置").Style(
+			// 只用浅底色区分，不画边框：紧挨着输入框再描一圈会显得重。左边距让图标和输入框里的文字对齐。
+			st.Width(st.Fill), st.MinWidth(0), st.Height(34), st.NoShrink(true), st.Align(st.Center), st.Gap(2), st.Padding(0, 6, 0, 9),
+			st.Radius(12), st.Background(stripFill),
+		).Children(func() {
+			ui.Show(drafting, func() { s.projectTrigger(target) }, d.pullChips)
+			ui.Show(func() bool { return onBranch() && !s.inWorktree() }, func() { s.branchTrigger(target) })
+			ui.Show(func() bool { return drafting() && (onBranch() || isolated()) }, func() { s.placeTrigger(target, isolated) })
+			ui.Show(s.inWorktree, func() {
+				ui.ButtonBase().Tooltip("这个会话在独立的 Git 工作树中修改文件，不受项目当前分支影响。单击查看状态、合并或清理").FocusRing(false).OnClick(s.OpenRuntime).Style(contextTrigger).Children(func() {
+					kit.Icon("folder-git", 12)
+					ui.Text("独立工作树").Style(st.SingleLine(true), st.MinWidth(0))
+				})
+			})
+			ui.Show(func() bool { return !drafting() }, func() {
+				ui.Box().Style(st.Grow(1), st.MinWidth(4))
+				d.autoChip()
+				d.changeCount()
+				d.actionButton()
+			})
+		})
+	})
+}
+
+// placeTrigger 选择新任务直接修改项目目录，还是在独立工作树里修改。
+func (s *Store) placeTrigger(target *ui.Memo[desk.Project], isolated func() bool) {
+	open := ui.NewSignal(false)
+	label := func() string {
+		if isolated() {
+			return "独立工作树"
+		}
+		return "当前目录"
+	}
+	trigger := ui.ButtonBase().Label(func() string { return "修改位置：" + label() }).Tooltip("选择在哪里修改文件").FocusRing(false).Style(contextTrigger, st.NoShrink(true), litWhen(open)).Children(func() {
+		kit.IconOf(func() string {
+			if isolated() {
+				return "folder-git"
+			}
+			return "folder-open"
+		}, 12)
+		ui.Text(label).Style(st.NoWrap(true))
+		kit.Chevron180(open.Get, 10)
+	})
+	kit.DropMenu(trigger, open, kit.MenuOption{Label: "修改位置菜单", Width: 260, Place: above}, func(m *kit.Menu) {
+		c, project := s.currentComposer(), target.Peek()
+		m.Heading("在哪里修改文件")
+		m.Choice("当前目录", !c.isolated.Peek(), func() { c.setIsolated(false) }).Tooltip(project.Path)
+		m.Choice("独立工作树", c.isolated.Peek(), func() { c.setIsolated(true) }).Tooltip("发送时从当前分支的最新提交创建，和项目目录互不影响")
+		if project.Dirty {
+			m.Heading("未提交的更改不会带进独立工作树")
+		}
+	})
+}
+
+func litWhen(open *ui.Signal[bool]) st.Attr {
+	return st.When(open, st.TextColor(kit.Text), st.Background(kit.Hover))
+}
+
+func (s *Store) projectTrigger(target *ui.Memo[desk.Project]) {
+	open := ui.NewSignal(false)
+	name := func() string {
+		if project := target.Get(); project.Missing {
+			return project.Name + "（路径不可用）"
+		}
+		return target.Get().Name
+	}
+	trigger := ui.ButtonBase().Label(name).Tooltip(func() string {
+		if project := target.Get(); project.Missing {
+			return "选择项目（当前路径不可用：" + project.Path + "）"
+		}
+		return "选择项目"
+	}).FocusRing(false).OnClick(func() { open.Set(!open.Peek()) }).Style(contextTrigger, litWhen(open)).Children(func() {
+		kit.Icon("folder", 12)
+		ui.Text(name).Style(st.SingleLine(true), st.MinWidth(0))
+		kit.Chevron180(open.Get, 10)
+	})
+	kit.Popover(trigger, open, "选择项目", 300, above, func(ui.Element) { s.projectPicker(target.Peek().ID, func() { open.Set(false) }) })
+}
+
+func (s *Store) branchTrigger(target *ui.Memo[desk.Project]) {
+	open := ui.NewSignal(false)
+	dirty := func() bool { return target.Get().Dirty }
+	running := func() bool { return s.session.Get() != "" && s.state.Get().Busy }
+	trigger := ui.ButtonBase().Label(func() string {
+		if dirty() {
+			return "分支 " + target.Get().Branch + "，有未提交更改"
+		}
+		return "分支 " + target.Get().Branch
+	}).Disabled(running).Tooltip(func() string {
+		if running() {
+			return "Biny 正在运行，结束后才能切换分支"
+		}
+		if dirty() {
+			return "选择分支（有未提交更改）"
+		}
+		return "选择分支"
+	}).FocusRing(false).OnClick(func() {
+		open.Set(!open.Peek())
+		if open.Peek() {
+			s.branches.load(target.Peek().ID)
+		}
+	}).Style(contextTrigger, litWhen(open)).Children(func() {
+		kit.Icon("branch", 12)
+		ui.Text(func() string { return target.Get().Branch }).Style(st.SingleLine(true), st.MinWidth(0))
+		// 已有会话在右侧显示改动行数，不重复提示。
+		ui.Show(func() bool { return dirty() && s.session.Get() == "" }, func() { ui.Box().Style(st.Size(5), st.Radius(2.5), st.NoShrink(true), st.Background(kit.Amber)) })
+		kit.Chevron180(open.Get, 10)
+	})
+	kit.Popover(trigger, open, "选择 Git 分支", 300, above, func(ui.Element) { s.branchPicker(target.Peek(), func() { open.Set(false) }) })
 }
 
 var homePath = regexp.MustCompile(`^(?:/Users/[^/]+|/home/[^/]+)(/|$)`)
@@ -303,6 +408,18 @@ func (s *Store) branchPicker(project desk.Project, dismiss func()) {
 		}
 	})
 	ui.Show(func() bool { return failure.Get() != "" }, func() { kit.PickEmpty(failure.Get).Role(ui.RoleAlert) })
+	// 有未提交更改时后台会拒绝切换，先说明原因并给出处理入口。提交面板只跟随当前项目。
+	if project.Dirty {
+		kit.PickFooter(func() {
+			ui.Text("有未提交更改，提交或清理后才能切换").Style(st.Width(st.Fill), st.Padding(4, 8), kit.Font(12), st.TextColor(kit.Amber))
+			if project.ID == s.project.Peek() {
+				list.Option("查看更改", 32, func() { dismiss(); s.panels.Show(panels.Commit) }, func() {
+					kit.Icon("commit", 14).Style(st.TextColor(kit.Tertiary))
+					ui.Text("查看更改")
+				}).Style(st.TextColor(kit.Secondary))
+			}
+		})
+	}
 	ui.Show(creatable, func() {
 		kit.PickFooter(func() {
 			list.Option("创建并检出分支", 32, create, func() {
@@ -316,7 +433,7 @@ func (s *Store) branchPicker(project desk.Project, dismiss func()) {
 // connectionStatus 只在后台没有就绪时出现。
 func (s *Store) connectionStatus() {
 	ui.Show(func() bool { return s.phase.Get() == bridge.Restarting }, func() {
-		ui.Row().Role(ui.RoleStatus).Style(st.Position(st.Absolute), st.Top(10), st.Right(60), st.Height(titlebarHeight-10), st.Align(st.Center), st.Gap(6), st.TextColor(kit.Tertiary), kit.FadeRise(kit.Base, -4)).Children(func() {
+		ui.Row().Role(ui.RoleStatus).Style(st.Position(st.Absolute), st.Top(10), st.Right(func() float32 { return max(60, kit.WindowControls()+12) }), st.Height(titlebarHeight-10), st.Align(st.Center), st.Gap(6), st.TextColor(kit.Tertiary), kit.FadeRise(kit.Base, -4)).Children(func() {
 			kit.Orb(kit.OrbConnecting, 14)
 			kit.Shimmer(func() string { return "连接中断，正在重新连接…" }, kit.Font(12), st.NoWrap(true))
 		})

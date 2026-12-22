@@ -51,7 +51,7 @@ func iconPicker(value func() string, set func(string), disabled func() bool) {
 				text, current := strings.ToLower(strings.TrimSpace(query.Get())), value()
 				cell := func(id, name string, tint st.Color, icon func()) {
 					ui.ButtonBase().Label(name).Tooltip(name).Selected(id == current).FocusRing(false).OnClick(pick(id)).Style(
-						st.Height(38), st.Align(st.Center), st.Justify(st.Center), st.Radius(999), st.TextColor(tint), st.Hover(st.Background(kit.Soft)), chosenLook(kit.AccentSoft, tint), focusOutline).Children(icon)
+						st.Height(38), st.Align(st.Center), st.Justify(st.Center), st.Radius(8), st.TextColor(tint), st.Hover(st.Background(kit.Soft)), chosenLook(kit.Selected, tint), focusOutline).Children(icon)
 				}
 				found := 0
 				ui.Box().Role(ui.RoleGroup).Label("图标").Style(st.Width(st.Fill), st.Columns(st.Repeat(7, st.Fr(1))), st.Gap(4)).Children(func() {

@@ -377,6 +377,40 @@ func TestActivityUsesGeneratedSummaryTitle(t *testing.T) {
 	}
 }
 
+func TestActivitySummaryFollowsAnchorAndReadiness(t *testing.T) {
+	r := started(t)
+	r.open("s1", 1)
+	r.backend.holdOp("activity.summary")
+	update := func(seq int, anchor string, ready bool) {
+		r.timeline("s1", 1, seq, params{"reset": seq == 2, "rows": []params{{"key": "m/a0", "turn": "m", "kind": "activity", "activity": params{
+			"header": params{"title": "用了 1 个工具"}, "summaryAnchor": anchor, "summaryReady": ready, "toolCount": 1,
+			"phases": []params{{"id": anchor, "kind": "exploring", "verb": "已探索", "tools": []params{
+				{"id": anchor, "tool": "Read", "verb": "读取", "object": "a.ts", "status": "success", "revision": "v1"},
+			}}},
+		}}}})
+		r.settle()
+	}
+	update(2, "a", true)
+	update(3, "a", true)
+	if n := len(r.backend.named("activity.summary")); n != 1 {
+		t.Fatalf("相同记录重复请求摘要 %d 次", n)
+	}
+	update(4, "b", true)
+	update(5, "a", true)
+	r.answer("activity.summary", 0, params{"a": "旧摘要"}, nil)
+	r.answer("activity.summary", 1, params{"b": "无关摘要"}, nil)
+	r.wantNo("旧摘要")
+	r.wantNo("无关摘要")
+	r.answer("activity.summary", 2, params{"a": "当前摘要"}, nil)
+	r.want("当前摘要")
+	update(6, "a", false)
+	r.wantNo("当前摘要")
+	r.want("用了 1 个工具")
+	update(7, "b", true)
+	r.answer("activity.summary", 3, params{"b": "新摘要"}, nil)
+	r.want("新摘要")
+}
+
 func TestActivityDiffPreviewToggle(t *testing.T) {
 	r := started(t)
 	r.open("s1", 1)
@@ -482,6 +516,51 @@ func TestActivityChevronHidesAfterCollapse(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("悬停时箭头未出现")
+	}
+}
+
+func TestActivityChevronDoesNotGhostOnUnhover(t *testing.T) {
+	r := newRig(t, 1180, 760)
+	r.ready(sessionOne)
+	r.open("s1", 1)
+	r.SetDark(true)
+	r.timeline("s1", 1, 2, params{"reset": true, "rows": []params{{
+		"key": "tools", "kind": "activity", "turn": "m",
+		"activity": params{
+			"header": params{"title": "用了 2 个工具", "detail": "运行 2 · 思考 1 · 3 秒", "thinking": 1},
+			"phases": []params{
+				{"id": "r1", "kind": "thinking", "verb": "已思考", "rest": "1 秒", "preview": "先检查环境"},
+				{"id": "c1", "kind": "running", "verb": "已执行", "tools": []params{{"id": "c1", "tool": "Bash", "verb": "运行", "object": "ls", "status": "success"}}},
+			},
+		},
+	}}})
+	r.settle()
+	r.MoveTo(ui.Point{X: 12, Y: 420})
+	r.Advance(time.Second)
+	title, ok := r.Find("用了 2 个工具")
+	if !ok {
+		t.Fatal("缺少活动标题")
+	}
+	button, ok := r.AccessByRole(ui.RoleButton, "展开活动")
+	if !ok {
+		t.Fatal("缺少展开按钮")
+	}
+	idle := r.Image()
+	edge, y := int(title.X+title.W), int(button.Bounds.Y+button.Bounds.H/2)
+	r.MoveTo(ui.Point{X: button.Bounds.X + 20, Y: button.Bounds.Y + button.Bounds.H/2})
+	r.Advance(time.Second)
+	r.want("运行 2 · 思考 1 · 3 秒")
+	// 移出悬停后仅推进 40ms（短于 180ms 动效时长），标题旁不能出现跳回后滞留淡出的箭头残影。
+	r.MoveTo(ui.Point{X: 12, Y: 420})
+	r.Advance(40 * time.Millisecond)
+	r.wantNo("运行 2 · 思考 1 · 3 秒")
+	after := r.Image()
+	for x := edge + 2; x < edge+24; x++ {
+		for dy := -5; dy <= 5; dy++ {
+			if int(after.RGBAAt(x, y+dy).R)-int(idle.RGBAAt(x, y+dy).R) > 15 {
+				t.Fatalf("移出悬停后标题旁出现箭头残影 (%d,%d): %v -> %v", x, y+dy, idle.RGBAAt(x, y+dy), after.RGBAAt(x, y+dy))
+			}
+		}
 	}
 }
 

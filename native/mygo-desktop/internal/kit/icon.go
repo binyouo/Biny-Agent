@@ -38,3 +38,9 @@ func PaintIcon(p *ui.Painter, name string, r ui.Rect, color st.Color) { p.Icon(S
 
 // AppIcon 是 Biny 的应用图标。
 var AppIcon = sync.OnceValue(func() *ui.Bitmap { return asset("app-icon.png") })
+
+// AppIconPNG 是应用图标的原始数据，供菜单栏使用。
+func AppIconPNG() []byte {
+	data, _ := assets.ReadFile("assets/app-icon.png")
+	return data
+}

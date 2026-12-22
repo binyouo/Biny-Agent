@@ -553,7 +553,7 @@ func (r *remotePage) pairing() {
 								}
 								return "ask"
 							}, func(value string) { r.setRemoteControl(ui.Untrack(deviceOf), value) }, busy)
-							button(func() string { return "移除 " + deviceOf().Name }, quiet, func() { r.removeDevice(ui.Untrack(deviceOf)) }).Disabled(busy)
+							squareButton("trash", func() string { return "移除 " + deviceOf().Name }, danger, func() { r.removeDevice(ui.Untrack(deviceOf)) }).Disabled(busy)
 						})
 					})
 				})
@@ -574,23 +574,24 @@ func (r *remotePage) pairing() {
 							return strings.Repeat("•", 36)
 						}
 						ui.Text(text).Selectable().Style(fontMono, kit.Grow, st.SingleLine(true))
-						button(func() string {
-							if r.secretVisible.Get() {
-								return "隐藏"
+						ui.DynamicOn(r.secretVisible.Get, func(visible bool) {
+							icon, label := "eye", "显示"
+							if visible {
+								icon, label = "eye-off", "隐藏"
 							}
-							return "显示"
-						}, secondary, func() { r.secretVisible.Set(!r.secretVisible.Peek()) })
-						button(func() string {
+							squareButton(icon, label, quiet, func() { r.secretVisible.Set(!visible) })
+						})
+						kit.IconButtonOf(func() string {
 							if r.copied.Get() {
-								return "已复制"
+								return "check"
 							}
-							return "复制"
-						}, secondary, func() {
+							return "copy"
+						}, 28, 15, "复制", func() {
 							ui.Current().WriteClipboard(r.status.value.Peek().PairingURL)
 							r.copied.Set(true)
 							ui.Current().After(2*time.Second, func() { r.copied.Set(false) })
-						})
-						button("重新生成", quiet, r.regenerate).Disabled(busy)
+						}).Style(st.Size(px(28)), st.Radius(7), st.TextColor(kit.Tertiary), st.Hover(st.Background(actionBg)))
+						squareButton("refresh", "重新生成", quiet, r.regenerate).Disabled(busy)
 					})
 					r.pairingImage(link)
 				})
@@ -674,7 +675,7 @@ func (r *remotePage) hostsSection() {
 					}, func() {
 						button("测试连接", secondary, func() { r.hostAction("host", "remoteHostTest", ui.Untrack(hostOf)) }).Disabled(busy)
 						button("浏览目录", secondary, func() { r.openBrowse(ui.Untrack(hostOf)) }).Disabled(busy)
-						button("移除", quiet, func() { r.removeHost(ui.Untrack(hostOf)) }).Disabled(func() bool { return busy() || hostOf().ProjectCount > 0 }).Tooltip(func() string {
+						squareButton("trash", func() string { return "移除 " + hostOf().Name }, danger, func() { r.removeHost(ui.Untrack(hostOf)) }).Disabled(func() bool { return busy() || hostOf().ProjectCount > 0 }).Tooltip(func() string {
 							if hostOf().ProjectCount > 0 {
 								return "先移除使用这台主机的项目"
 							}

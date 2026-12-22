@@ -4,9 +4,12 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"os"
+	"strconv"
 	"strings"
+	"time"
 
 	st "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 
@@ -20,12 +23,25 @@ type diagramKey struct {
 	attempt    int
 }
 
+// diagramPicture 是一张画好的图。切换主题和滚动回来时直接复用，不再显示一遍加载过程。
+type diagramPicture struct {
+	raw, svg string
+	image    ui.ImageSource
+}
+
+// diagramCacheSize 限制缓存的图表数，超出后整体清空。
+const diagramCacheSize = 24
+
 type diagramResult struct {
 	Image          string `json:"image"`
+	SVG            string `json:"svg"`
 	ResourceErrors int    `json:"resourceErrors"`
 }
 
-// chatDiagram 把 Mermaid 和信息图交给 TS 渲染器，只在围栏闭合后请求静态位图。
+// diagramDraftInterval 是流式输出时两次试画的最短间隔。
+const diagramDraftInterval = 800 * time.Millisecond
+
+// chatDiagram 把 Mermaid 和信息图交给 TS 渲染器。围栏闭合前按间隔试画，画不出来就保留上一张图；
 // 源码保留在本机，图表随主题重绘，旧请求的迟到结果不会覆盖新内容。
 func (s *Store) chatDiagram(block *markdown.CodeBlockView) {
 	language := strings.ToLower(block.Language)
@@ -36,10 +52,13 @@ func (s *Store) chatDiagram(block *markdown.CodeBlockView) {
 	c := ui.Current()
 	image := ui.NewSignal[ui.ImageSource](nil)
 	rawImage := ui.NewSignal("")
+	svg := ui.NewSignal("")
 	errMsg := ui.NewSignal("")
 	loading := ui.NewSignal(false)
 	attempt := ui.NewSignal(0)
+	view := kit.NewPanZoom()
 	var seq int
+	drafting := false
 	alive := true
 	ui.OnCleanup(func() {
 		alive = false
@@ -49,19 +68,73 @@ func (s *Store) chatDiagram(block *markdown.CodeBlockView) {
 	current := func() diagramKey {
 		return diagramKey{code: strings.TrimRight(block.Code(), "\n"), open: block.Open(), dark: c.Theme().Dark, attempt: attempt.Get()}
 	}
+	// draft 画出未写完的图。同一时间只画一次，半截源码画不出来很正常，不提示错误。
+	var draft func()
+	draft = func() {
+		if drafting {
+			return
+		}
+		drafting = true
+		c.After(diagramDraftInterval, func() {
+			key := ui.Untrack(current)
+			if !alive || !key.open || key.code == "" {
+				drafting = false
+				return
+			}
+			var result diagramResult
+			s.call("render.diagram", params{"language": language, "code": key.code, "dark": key.dark}, &result, func(err error) {
+				drafting = false
+				now := ui.Untrack(current)
+				if !alive || !now.open {
+					return
+				}
+				if src := dataImage(result.Image); err == nil && src != nil {
+					rawImage.Set(result.Image)
+					svg.Set(result.SVG)
+					image.Set(src)
+				}
+				if now.code != key.code {
+					draft()
+				}
+			})
+		})
+	}
 	request := func(key diagramKey) {
 		seq++
 		my := seq
-		if key.open || key.code == "" {
+		if key.open && key.code != "" {
+			loading.Set(false)
+			errMsg.Set("")
+			draft()
+			return
+		}
+		if key.code == "" {
 			loading.Set(false)
 			image.Set(nil)
 			rawImage.Set("")
+			svg.Set("")
 			errMsg.Set("")
 			return
 		}
-		loading.Set(true)
 		errMsg.Set("")
-		image.Set(nil)
+		cacheAs := func(dark bool) string {
+			return strings.Join([]string{language, strconv.FormatBool(dark), key.code}, "\x00")
+		}
+		cacheKey := cacheAs(key.dark)
+		if cached, ok := s.diagrams[cacheKey]; ok {
+			loading.Set(false)
+			rawImage.Set(cached.raw)
+			svg.Set(cached.svg)
+			image.Set(cached.image)
+			return
+		}
+		// 切换主题会重建消息，重绘期间先显示另一主题的图，避免高度跳动。
+		if other, ok := s.diagrams[cacheAs(!key.dark)]; ok {
+			rawImage.Set(other.raw)
+			svg.Set(other.svg)
+			image.Set(other.image)
+		}
+		loading.Set(true)
 		var result diagramResult
 		s.call("render.diagram", params{"language": language, "code": key.code, "dark": key.dark}, &result, func(err error) {
 			if !alive || my != seq {
@@ -77,7 +150,12 @@ func (s *Store) chatDiagram(block *markdown.CodeBlockView) {
 				errMsg.Set("图表不是有效的图像")
 				return
 			}
+			if len(s.diagrams) >= diagramCacheSize {
+				clear(s.diagrams)
+			}
+			s.diagrams[cacheKey] = diagramPicture{result.Image, result.SVG, src}
 			rawImage.Set(result.Image)
+			svg.Set(result.SVG)
 			image.Set(src)
 		})
 	}
@@ -106,16 +184,23 @@ func (s *Store) chatDiagram(block *markdown.CodeBlockView) {
 				s.saveChartFile("diagram.png", "PNG 图像", []string{"png"}, bytes)
 			},
 		}
-		s.panels.OpenRendering(panel)
+		s.inspect(func(p *panels.Panels) { p.OpenRendering(panel) })
 	}
 
-	ui.Dynamic(func() {
-		key := current()
-		if key.open || key.code == "" {
+	// 源码每次增加几个字都会触发这里，只在显示方式改变时才重建。
+	type mode struct {
+		source, picture bool
+		failure         string
+	}
+	ui.DynamicOn(func() mode {
+		key, picture := current(), image.Get() != nil
+		return mode{source: key.code == "" || key.open && !picture, picture: picture, failure: errMsg.Get()}
+	}, func(now mode) {
+		if now.source {
 			markdown.DefaultCodeBlock(block)
 			return
 		}
-		if msg := errMsg.Get(); msg != "" {
+		if msg := now.failure; msg != "" {
 			ui.Column().Style(st.Width(st.Fill), st.Gap(8)).Children(func() {
 				ui.Row().Style(st.Align(st.Center), st.Gap(8)).Children(func() {
 					ui.Text("图表绘制失败："+msg).Role(ui.RoleAlert).Selectable().Style(st.Grow(1), st.MinHeight(0), kit.Font(12), st.TextColor(kit.Red))
@@ -125,16 +210,27 @@ func (s *Store) chatDiagram(block *markdown.CodeBlockView) {
 			})
 			return
 		}
-		if src := image.Get(); src != nil {
-			ui.Column().Style(st.Width(st.Fill), st.Gap(6)).Children(func() {
-				ui.ButtonBase().Label("展开图表").Tooltip("在右侧面板查看图表").FocusRing(false).OnClick(func() { openPanel(ui.Untrack(current)) }).Style(
-					st.AlignSelf(st.Start), st.MaxWidth(st.Fill), st.Padding(2), st.Radius(10), st.BorderWidth(1), st.BorderColor(kit.BorderSubtle), st.Background(kit.Code), st.Overflow(st.Clip), kit.FocusRing,
-				).Children(func() {
-					ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain).Style(st.MaxWidth(st.Fill), st.MaxHeight(360), st.MinWidth(40), st.MinHeight(24))
-				})
-				ui.Row().Style(st.Align(st.Center), st.Gap(8)).Children(func() {
-					ui.Text(language+" 图表").Style(kit.Font(11), st.TextColor(kit.Tertiary))
-					kit.FilledIconButton("copy", 24, 14, "复制图表代码", func() { ui.Current().WriteClipboard(ui.Untrack(current).code) })
+		if now.picture {
+			ui.Column().Style(st.Width(st.Fill), st.Gap(4)).Children(func() {
+				view.View(image.Get, "图表", 360, st.Radius(10), st.BorderWidth(1), st.BorderColor(kit.BorderSubtle), st.Background(kit.Code), st.When(loading, st.Opacity(0.5))).
+					Tooltip("拖动查看，按住 " + strings.TrimSuffix(kit.Shortcut(""), "+") + " 滚动缩放")
+				ui.Row().Style(st.Align(st.Center), st.Gap(2)).Children(func() {
+					ui.Text(language+" 图表").Style(kit.Grow, kit.Font(11), st.TextColor(kit.Tertiary))
+					view.Controls("对话中的图表")
+					kit.IconButton("copy", 24, 13, "复制图表代码", func() { ui.Current().WriteClipboard(ui.Untrack(current).code) })
+					kit.IconButton("image", 24, 13, "复制图表图片", func() {
+						data, err := decodeDiagramImage(rawImage.Peek())
+						if err != nil {
+							s.warn("这张图表暂时无法复制，请重试绘制。")
+							return
+						}
+						ui.Current().Clipboard().SetData(transfer.New(transfer.NewItem(transfer.Bytes(transfer.PNG, data))))
+						s.tell("图片已复制")
+					})
+					kit.IconButton("download", 24, 13, "导出 SVG", func() {
+						s.saveChartFile(language+".svg", "SVG 图像", []string{"svg"}, []byte(svg.Peek()))
+					}).Disabled(func() bool { return svg.Get() == "" })
+					kit.IconButton("expand", 24, 13, "展开图表", func() { openPanel(ui.Untrack(current)) }).Tooltip("在右侧面板查看图表")
 				})
 			})
 			return

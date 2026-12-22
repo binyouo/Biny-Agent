@@ -37,12 +37,14 @@ func (c *Center) chatPage() {
 	})
 	section("回复显示", func() {
 		rows(func() {
-			segmented("执行时展开工具详情", []option{{"auto", "自动"}, {"always", "全部展开"}, {"never", "全部收起"}}, func() string {
-				if mode := str(d.get("chatParams", "response", "toolDetailExpansion")); mode != "" {
-					return mode
-				}
-				return "auto"
-			}, func(mode string) { d.set(mode, "chatParams", "response", "toolDetailExpansion") }, d.locked)
+			row("执行时展开工具详情", "自动模式只展开命令和文件改动。", func() {
+				segmented("执行时展开工具详情", []option{{"auto", "自动"}, {"always", "全部展开"}, {"never", "全部收起"}}, func() string {
+					if mode := str(d.get("chatParams", "response", "toolDetailExpansion")); mode != "" {
+						return mode
+					}
+					return "auto"
+				}, func(mode string) { d.set(mode, "chatParams", "response", "toolDetailExpansion") }, d.locked)
+			})
 			response := func(key string) bool {
 				value := d.get("chatParams", "response", key)
 				return value == true || value == nil && key != "openLinksInBrowser"
@@ -126,13 +128,6 @@ func gauge(label string, value func() string) {
 	})
 }
 
-// textButton 是说明文字里的动作。
-func textButton(label string, run func()) ui.Element {
-	return ui.ButtonBase().Label(label).FocusRing(false).OnClick(run).Style(st.AlignSelf(st.Start), st.NoShrink(true), st.Radius(4), st.TextColor(kit.Accent), st.Hover(st.TextColor(kit.AccentHover)), st.Disabled(st.Opacity(0.5)), focusOutline).Children(func() {
-		ui.Text(label).Style(kit.Font(12), st.LineHeight(1.5))
-	})
-}
-
 // optionalField 描述一个可以留空的整数，留空表示自动。
 type optionalField struct {
 	label, unit      string
@@ -188,19 +183,24 @@ func optionalNumber(f optionalField) ui.Element {
 	}
 	return ui.Column().Style(st.Width(st.Fill), st.Gap(8)).Children(func() {
 		ui.Text(f.label).Style(fieldTitle)
-		box := unitInput(f.label, "自动", f.unit, text, f.disabled, live, commit)
+		box := unitInput(f.label, "自动", f.unit, text, f.disabled, live, commit, &stepper{label: f.label, text: text, low: float64(f.low), high: float64(f.high), step: 1, apply: func(float64) { live() }})
 		if f.width > 0 {
 			box.Style(st.Width(px(f.width)))
 		}
 	})
 }
 
-// unitInput 是右侧带单位的输入框，change 在输入合法值时即时同步，commit 在回车或失去焦点时规整。
-func unitInput(label, placeholder, unit string, text *ui.Signal[string], disabled func() bool, change, commit func()) ui.Element {
+// unitInput 是右侧带单位的输入框，change 在输入合法值时即时同步，commit 在回车或失去焦点时规整。by 不为空时可以步进。
+func unitInput(label, placeholder, unit string, text *ui.Signal[string], disabled func() bool, change, commit func(), by *stepper) ui.Element {
 	if disabled == nil {
 		disabled = never
 	}
-	return ui.Row().Style(fieldBase, st.Padding(0), st.Width(st.Fill), st.MinHeight(px(34)), st.Align(st.Center), st.FocusWithin(fieldRing), st.When(disabled, st.Opacity(0.5))).Children(func() {
+	unitPad := float32(9)
+	if by != nil {
+		unitPad = 3
+	}
+	box := ui.Row().Group()
+	return box.Style(fieldBase, st.Padding(0), st.Width(st.Fill), st.MinHeight(px(34)), st.Align(st.Center), st.FocusWithin(fieldRing), st.When(disabled, st.Opacity(0.5))).Children(func() {
 		field := ui.TextInputBase(text).Placeholder(placeholder).OnSubmit(commit)
 		if change != nil {
 			field.OnChange(change)
@@ -212,7 +212,11 @@ func unitInput(label, placeholder, unit string, text *ui.Signal[string], disable
 		})
 		field.Label(label).Disabled(disabled).FocusRing(false).Style(kit.Grow, st.MinWidth(0), st.Padding(0, 9), kit.Font(12), st.TextColor(kit.Text), st.PlaceholderColor(kit.Tertiary))
 		if unit != "" {
-			ui.Text(unit).Style(st.NoShrink(true), st.PaddingRight(9), kit.Font(10), st.TextColor(kit.Tertiary))
+			ui.Text(unit).Style(st.NoShrink(true), st.PaddingRight(unitPad), kit.Font(10), st.TextColor(kit.Tertiary))
+		}
+		if by != nil {
+			by.keys(box, field.Element)
+			by.arrows(field.Element)
 		}
 	})
 }

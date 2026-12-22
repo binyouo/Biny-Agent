@@ -3,7 +3,10 @@ package settings
 import (
 	"fmt"
 	"strings"
+	"time"
 
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -11,12 +14,18 @@ type computerStatus struct {
 	State, Owner, Diagnostic, LastOutcome string
 	Preview, ActionLogging                bool
 }
+
 type computerReport struct {
-	HelperPresent, RuntimeReady, StrictApproval bool
-	WorkerPath, DriverVersion, Error            string
-	Permissions                                 struct{ Accessibility, ScreenRecording string }
-	Approvals                                   []struct{ AppName, BundleID, ApprovedAt, RevokedAt string }
-	Audit                                       []struct {
+	HelperPresent, SDKLoaded, RuntimeReady, StrictApproval bool
+	FocusGuard                                             string
+	UptimeSeconds                                          float64
+	WorkerPath, DriverVersion, Error                       string
+	Permissions                                            struct{ Accessibility, ScreenRecording string }
+	Approvals                                              []struct {
+		AppName, BundleID, ApprovedAt, RevokedAt, LastUsedAt string
+		UseCount                                             int
+	}
+	Audit []struct {
 		Action, Outcome, BundleID, ErrorCode string
 		DurationMs                           int64
 	}
@@ -46,104 +55,237 @@ func permissionState(state string) string {
 	return "未知"
 }
 
+var computerField = st.Of(st.Width(st.Fill), st.Background(kit.Surface), st.BorderColor(kit.BorderSubtle), st.BorderWidth(1), st.Radius(12), st.Align(st.Center), st.Gap(px(8)), pad(5.6, 12.6), st.MinHeight(px(36)))
+
 func (c *Center) computerPage() {
+	if !kit.Mac {
+		note("桌面控制目前只支持 macOS。")
+		return
+	}
 	if !c.hooks.Shared {
 		note("电脑控制需要共享模式下的桌面辅助进程。请使用 pnpm mygo:shared 启动。")
 		return
 	}
+	// 只读取状态。权限诊断、授权和可能截图的测试均由用户主动触发。
 	status := fetch[computerStatus](c, "computerStatus")
 	diagnostics := newRemote[computerReport](c, computerDiagnostics, nil)
 	work := c.task()
+	tested := ui.NewSignal(false)
 	change := func(method string, args ...any) { work.run(method, status.use, method, args...) }
-	inspect := func(method string, args ...any) { work.run(method, diagnostics.use, method, args...) }
-	failure(status.err.Get, status.load)
-	ui.Show(status.ready.Get, func() {
-		section("桌面控制", func() {
-			ui.Dynamic(func() {
-				current := status.get()
-				note(computerState(current.State))
-				if current.Owner != "" {
-					note("当前会话 · " + current.Owner)
-				}
-				if current.Diagnostic != "" {
-					alert(fixed(current.Diagnostic))
-				}
-				extensionToolbar(func() {
-					control := func(label, op string, k kind) {
-						button(label, k, func() { change("computerControl", op) }).Disabled(work.busy)
-					}
-					if current.State == "disabled" {
-						button("启用控制", primary, func() { change("computerEnable") }).Disabled(work.busy)
+	inspect := func(method string, args ...any) {
+		if work.busy() {
+			return
+		}
+		tested.Set(false)
+		work.run(method, func(d computerReport) {
+			diagnostics.use(d)
+			if method == "computerTest" {
+				tested.Set(true)
+			}
+			if method == "computerTest" || method == computerAccessibility {
+				status.load()
+			}
+		}, method, args...)
+	}
+	refresh := func() { inspect(computerDiagnostics) }
+	poll(fixed(1500*time.Millisecond), func(done func()) {
+		if !work.busy() && !status.loading.Peek() {
+			status.load()
+		}
+		done()
+	})
+	disabled := func() bool { return work.busy() || !status.ready.Get() }
+	desktopSection("cpu", "Computer Use", nil, func() {
+		form(func() {
+			ui.Row().Style(st.Width(st.Fill), st.Gap(px(16)), st.Align(st.Center), st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.BorderSubtle), st.PaddingBottom(px(12))).Children(func() {
+				ui.Column().Style(kit.Grow, st.Gap(4)).Children(func() {
+					ui.Text("桌面控制").Style(kit.Font(14), st.FontWeight(st.Medium), st.LineHeight(1.4))
+					ui.Text("在后台操作原生 Mac 应用，需要桌面控制组件及 macOS 权限；截图会发送给当前模型。关闭会停止控制。").Style(kit.Font(12), st.TextColor(kit.Secondary), st.LineHeight(1.4), st.LetterSpacing(.08), st.Y(-1))
+				})
+				toggle("桌面控制", func() bool { return status.ready.Get() && status.get().State != "disabled" }, func(on bool) {
+					if on {
+						change("computerEnable")
 					} else {
-						if current.State == "ready" {
-							control("暂停控制", "pause", secondary)
-						} else {
-							control("恢复控制", "resume", secondary)
-						}
-						if current.State != "taken-over" {
-							control("接管控制", "takeover", secondary)
-						}
-						control("停止控制", "stop", danger)
+						change("computerControl", "stop")
 					}
-					button("刷新状态", quiet, status.load).Disabled(func() bool { return work.busy() || status.loading.Get() })
-				})
+				}, disabled)
 			})
-			rows(func() {
-				switchRow("实时预览", "通过画中画显示当前操作的窗口。", func() bool { return status.get().Preview }, func(on bool) { change("computerPreview", on) }, work.busy)
-				switchRow("记录操作", "保留动作、应用和结果，输入文字只记录长度。", func() bool { return status.get().ActionLogging }, func(on bool) { change("computerLogging", on) }, work.busy)
-			})
-		})
-		sectionAbout("系统权限", "请为 Biny Computer Use 辅助应用授权。只有在检查权限或使用相关功能时才会启动它。", func() {
-			extensionToolbar(func() {
-				button("检查权限", secondary, func() { inspect(computerDiagnostics) }).Disabled(work.busy)
-				button("测试组件", secondary, func() { inspect("computerTest") }).Disabled(work.busy)
-				button("设置辅助功能", secondary, func() { inspect(computerAccessibility) }).Disabled(work.busy)
-				button("屏幕录制设置", secondary, func() { c.OpenURL("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") })
-			})
+			failure(status.err.Get, status.load)
+			ui.Text("桌面控制组件").Style(desktopHeading, st.LineHeight(1.45))
 			ui.Dynamic(func() {
-				if !diagnostics.ready.Get() {
-					return
-				}
 				d := diagnostics.get()
-				if !d.HelperPresent {
-					note("未找到辅助应用，请重新构建安装包。")
-				} else if d.RuntimeReady {
-					note("组件已连接 · " + d.DriverVersion)
-				} else {
-					note("组件尚未就绪")
+				present := d.HelperPresent || d.SDKLoaded
+				path, icon, tone := "点击检查权限查看组件状态", "help", kit.Tertiary
+				if present {
+					path, icon, tone = d.WorkerPath, "circle-check", kit.Green
+				} else if diagnostics.ready.Get() {
+					path = "未找到"
+				} else if diagnostics.err.Get() != "" {
+					path = "检查失败"
+				} else if work.doing(computerDiagnostics) {
+					path = "正在检查…"
 				}
-				note("辅助功能 · " + permissionState(d.Permissions.Accessibility) + "    屏幕录制 · " + permissionState(d.Permissions.ScreenRecording))
-				if d.Error != "" {
-					alert(fixed(d.Error))
-				}
-				rows(func() {
-					switchRow("逐个应用授权", "只允许已明确授权的应用。", fixed(d.StrictApproval), func(on bool) { inspect("computerStrict", on) }, work.busy)
-					for _, app := range d.Approvals {
-						app := app
-						row(app.AppName, app.BundleID, func() {
-							if app.ApprovedAt != "" && app.RevokedAt == "" {
-								button("撤销", danger, func() {
-									c.ask(question{title: "撤销该应用的授权？", text: "撤销 " + app.BundleID + " 的授权。严格审批开启时，重新批准前将无法操作；关闭严格审批时，下次使用会自动授权。", action: "确认撤销", yes: func() { inspect("computerRevoke", app.BundleID) }})
-								}).Label("撤销 " + app.AppName).Disabled(work.busy)
-							} else {
-								button("允许", secondary, func() { inspect("computerApprove", app.BundleID) }).Label("允许 " + app.AppName).Disabled(work.busy)
-							}
-						})
+				ui.Row().Style(computerField).Children(func() {
+					kit.Icon(icon, 16).Style(st.TextColor(tone))
+					ui.Text(path).Selectable().Style(kit.Grow, st.Font("SF Mono, Menlo, monospace"), kit.Font(12.25), st.LineHeight(1.4), st.LetterSpacing(-.04))
+					if present {
+						label := "已安装"
+						if d.DriverVersion != "" {
+							label += " · v" + d.DriverVersion
+						}
+						ui.Text(label).Style(kit.Font(11.2), st.TextColor(kit.Secondary), st.NoShrink(true))
 					}
 				})
-				if len(d.Audit) > 0 {
-					section("最近操作", func() {
-						rows(func() {
-							for _, entry := range d.Audit {
-								row(entry.Action+" · "+entry.BundleID, fmt.Sprintf("%s · %d ms %s", entry.Outcome, entry.DurationMs, entry.ErrorCode), func() {})
-							}
+			})
+			ui.Text("权限").Style(desktopHeading, st.LineHeight(1.4))
+			ui.Dynamic(func() {
+				d := diagnostics.get()
+				ui.Row().Style(st.Width(st.Fill), st.Wrap(true), st.Gap(px(12))).Children(func() {
+					permission := func(label, state string) {
+						icon, tone := "help", kit.Tertiary
+						if state == "granted" {
+							icon, tone = "circle-check", kit.Green
+						} else if state == "denied" {
+							icon, tone = "close", kit.Red
+						}
+						ui.Row().Role(ui.RoleStatus).Label(label+" · "+permissionState(state)).Style(computerField, kit.Grow, st.MinWidth(px(150))).Children(func() {
+							ui.Text(label).Style(kit.Grow, kit.Font(13))
+							kit.Icon(icon, 16).Style(st.TextColor(tone)).Tooltip(permissionState(state))
 						})
+					}
+					permission("辅助功能", d.Permissions.Accessibility)
+					permission("屏幕录制", d.Permissions.ScreenRecording)
+				})
+				if d.FocusGuard == "unavailable" {
+					ui.Column().Style(computerField, st.Align(st.Start), st.BorderColor(kit.Red), st.TextColor(kit.Red)).Children(func() {
+						ui.Text("焦点保护未生效").Style(kit.Font(12), st.FontWeight(st.Semibold))
+						ui.Text("后台输入不可用。请重新授予辅助功能权限后重试。").Style(kit.Font(12))
+					})
+				}
+			})
+			ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(px(10)), st.Wrap(true)).Children(func() {
+				iconButton("shield", "授权辅助功能", secondary, func() { inspect(computerAccessibility) }).Disabled(work.busy)
+				iconButton("refresh", func() string {
+					if diagnostics.ready.Get() {
+						return "刷新"
+					}
+					return "检查权限"
+				}, secondary, refresh).Label("检查权限").Disabled(work.busy)
+				iconButton("eye", "测试我的配置", secondary, func() { inspect("computerTest") }).Disabled(work.busy)
+			})
+			alert(work.err.Get)
+			failure(diagnostics.err.Get, diagnostics.load)
+			alert(func() string { return diagnostics.get().Error })
+			alert(func() string { return status.get().Diagnostic })
+			ui.Show(tested.Get, func() {
+				ui.Dynamic(func() {
+					d := diagnostics.get()
+					if d.SDKLoaded && d.RuntimeReady {
+						note(fmt.Sprintf("桌面控制组件 v%s 已运行 %.0f 秒", d.DriverVersion, d.UptimeSeconds))
+					} else {
+						note("桌面控制组件尚未就绪")
+					}
+					for _, p := range [][2]string{{"辅助功能", d.Permissions.Accessibility}, {"屏幕录制", d.Permissions.ScreenRecording}} {
+						mark := "✗ "
+						if p[1] == "granted" {
+							mark = "✓ "
+						}
+						note(mark + p[0] + permissionState(p[1]))
+					}
+				})
+			})
+			option := func(icon, title, detail string, value func() bool, set func(bool), busy func() bool) {
+				ui.Row().Style(computerField).Children(func() {
+					kit.Icon(icon, 14).Style(st.TextColor(kit.Secondary), st.AlignSelf(st.Start), st.Margin(3, 0, 0, 0))
+					ui.Column().Style(kit.Grow, st.Gap(4)).Children(func() {
+						ui.Text(title).Style(kit.Font(13), st.LineHeight(1.4))
+						ui.Text(detail).Style(kit.Font(12), st.TextColor(kit.Secondary), st.LineHeight(1.4))
+					})
+					toggle(title, value, set, busy)
+				})
+			}
+			option("lock", "严格应用审批", "仅允许已批准的应用；关闭时首次使用自动授权。", func() bool { return diagnostics.get().StrictApproval }, func(on bool) { inspect("computerStrict", on) }, func() bool { return work.busy() || !diagnostics.ready.Get() })
+			option("shield", "记录操作日志", "本地记录动作、参数与结果；输入的文字只记长度，不保存截图。", func() bool { return status.get().ActionLogging }, func(on bool) { change("computerLogging", on) }, disabled)
+			option("eye", "画中画", "操控时在桌面与全屏空间悬浮显示，空闲自动收起；显示期间暂停活动截图。", func() bool { return status.get().Preview }, func(on bool) { change("computerPreview", on) }, disabled)
+		}).Style(st.BorderWidth(0))
+	})
+	ui.Dynamic(func() {
+		d := diagnostics.get()
+		ready := diagnostics.ready.Get()
+		if !ready {
+			return
+		}
+		sectionWith(fmt.Sprintf("应用授权（%d）", len(d.Approvals)), func() { refreshButton("刷新应用授权", refresh, work.busy) }, func() {
+			form(func() {
+				note("严格模式下在此批准应用。关闭严格审批后，撤销的应用会在下次使用时自动重新授权。")
+				if len(d.Approvals) == 0 {
+					note("尚无应用授权记录。")
+				}
+				for _, app := range d.Approvals {
+					approved := app.ApprovedAt != "" && app.RevokedAt == ""
+					state := "待批准"
+					if approved {
+						state = "已批准"
+					} else if app.RevokedAt != "" {
+						state = "已撤销"
+					}
+					last := "从未"
+					if app.LastUsedAt != "" {
+						last = formatActivityRelative(app.LastUsedAt)
+					}
+					extensionToolbar(func() {
+						labels(app.AppName, app.BundleID+" · "+state)
+						note(fmt.Sprintf("使用 %d 次 · 最近 %s", app.UseCount, last))
+						if approved {
+							button("撤销授权", danger, func() {
+								c.ask(question{title: "撤销该应用的授权？", text: "撤销 " + app.BundleID + " 的授权。严格审批开启时，重新批准前将无法操作；关闭严格审批时，下次使用会自动授权。", action: "确认撤销", yes: func() { inspect("computerRevoke", app.BundleID) }})
+							}).Label("撤销 " + app.AppName).Disabled(work.busy)
+						} else {
+							button("批准应用", secondary, func() { inspect("computerApprove", app.BundleID) }).Label("允许 " + app.AppName).Disabled(work.busy)
+						}
 					})
 				}
 			})
 		})
+		if len(d.Audit) > 0 {
+			section("最近操作", func() {
+				rows(func() {
+					for _, entry := range d.Audit {
+						row(entry.Action+" · "+entry.BundleID, fmt.Sprintf("%s · %d ms %s", entry.Outcome, entry.DurationMs, entry.ErrorCode), func() {})
+					}
+				})
+			})
+		}
 	})
-	alert(work.err.Get)
+	section("控制状态", func() {
+		note(func() string {
+			current := status.get()
+			label := computerState(current.State)
+			if current.Owner != "" {
+				label += " · " + current.Owner
+			}
+			return label
+		})
+		extensionToolbar(func() {
+			ui.DynamicOn(func() string { return status.get().State }, func(state string) {
+				control := func(label, op string, k kind) {
+					button(label, k, func() { change("computerControl", op) }).Disabled(disabled)
+				}
+				if state != "" && state != "disabled" {
+					if state == "ready" {
+						control("暂停控制", "pause", secondary)
+					} else {
+						control("恢复控制", "resume", secondary)
+					}
+					if state != "taken-over" {
+						control("接管控制", "takeover", secondary)
+					}
+					control("停止控制", "stop", danger)
+				}
+			})
+			button("屏幕录制设置", secondary, func() { c.OpenURL("x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") })
+		})
+	})
 }
 
 type appshotsState struct {
@@ -181,6 +323,10 @@ func appshotNeedsAccessibility(message string) bool {
 }
 
 func (c *Center) appshotsPage() {
+	if !kit.Mac {
+		note("应用截图目前只支持 macOS。")
+		return
+	}
 	if !c.hooks.Shared {
 		note("应用截图需要共享模式下的桌面辅助进程。请使用 pnpm mygo:shared 启动。")
 		return

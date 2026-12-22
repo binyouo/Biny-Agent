@@ -56,7 +56,7 @@ func (v *timelineView) reactionStrip(row *Row) {
 	margin := st.Padding(2, 0, 4, 0)
 	if isUser {
 		justify = st.Justify(st.End)
-		margin = st.MarginTop(5)
+		margin = st.MarginTop(2)
 	}
 	ui.DynamicOn(func() string {
 		return reactionsKey(row.data.Get().MessageID, v.s.state.Get().Reactions)
@@ -82,7 +82,7 @@ func (v *timelineView) reactionStrip(row *Row) {
 					bg = kit.Fade(kit.Text, 0.09)
 					border = kit.Fade(kit.Text, 0.24)
 				}
-				ui.ButtonBase().Label("移除回应 "+reaction.Emoji).Tooltip(tip).FocusRing(false).OnClick(func() {
+				ui.ButtonBase().Label("移除回应 "+reaction.Emoji).Tooltip(tip).Disabled(v.s.remote).FocusRing(false).OnClick(func() {
 					v.react(id, reaction.Emoji, true)
 				}).Style(
 					st.MinWidth(32), st.Height(24), st.Padding(0, 8), st.Radius(999),
@@ -101,10 +101,13 @@ func (v *timelineView) reactionStrip(row *Row) {
 
 // reactionMenu 打开 20 表情网格选择弹窗，对应 MessageReactions.tsx 的 Picker。
 func (v *timelineView) reactionMenu(row *Row, open *ui.Signal[bool]) {
+	if v.s.remote {
+		return
+	}
 	size, icon := float32(28), float32(15)
 	align := st.Start
 	if row.Kind == "user" {
-		size, icon = 28, 16
+		size, icon = 26, 14
 		align = st.End
 	}
 	anchor := kit.FilledIconButton("smile", size, icon, "添加回应", func() { open.Set(!open.Peek()) }).
@@ -180,7 +183,7 @@ func (v *timelineView) copyTurnText(turn, side, format string) {
 
 func (v *timelineView) userMenu(row *Row, open *ui.Signal[bool]) {
 	s := v.s
-	anchor := kit.FilledIconButton("more", 28, 16, "更多消息操作", nil).
+	anchor := kit.FilledIconButton("more", 26, 14, "更多消息操作", nil).
 		Style(st.Radius(8), st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Text), st.Background(kit.Hover)), st.When(open, st.Background(kit.Hover), st.TextColor(kit.Text)))
 	kit.DropMenu(anchor, open, kit.MenuOption{Label: "消息操作", Width: 204, Place: ui.Placement{Side: ui.SideBottom, Align: st.End, Offset: 6, EdgeMargin: 8}}, func(m *kit.Menu) {
 		data := row.data.Peek()
@@ -193,6 +196,9 @@ func (v *timelineView) userMenu(row *Row, open *ui.Signal[bool]) {
 			}
 			ui.Current().WriteClipboard(text)
 		})
+		if s.remote {
+			return
+		}
 		m.Item("copy", "复制整个会话", func() { s.BranchSession(s.here()) }).Disabled(s.state.Peek().Busy)
 		if data.MessageID != "" {
 			m.Item("at", "引用消息", func() { s.referenceMessage(data.MessageID) })
@@ -310,46 +316,14 @@ func (v *timelineView) replyMenu(row *Row, open *ui.Signal[bool]) {
 		m.Separator()
 		m.Item("copy", "复制为 Markdown", func() { v.copyTurnText(data.Turn, "assistant", "markdown") })
 		m.Item("file-text", "复制为纯文本", func() { v.copyTurnText(data.Turn, "assistant", "plain") })
+		if s.remote {
+			return
+		}
 		m.Item("activity", "执行详情", func() { s.showTrace(data.Turn) })
 		m.Item("copy", "复制整个会话", func() { s.BranchSession(s.here()) }).Disabled(s.state.Peek().Busy)
 		if data.MessageID != "" {
 			m.Item("at", "引用消息", func() { s.referenceMessage(data.MessageID) })
 			m.Item("network", "查看引用来源", func() { s.showMessageReferences(data.MessageID) })
 		}
-	})
-}
-
-func (s *Store) showTrace(turn string) {
-	in, nav := s.target(), s.nav
-	in["turn"] = turn
-	var trace struct {
-		Model, Reason, Totals, Error string
-		Steps                        []struct {
-			Reason, Usage, Preview, Error string
-			Calls                         []string
-		}
-	}
-	s.call("turn.trace", in, &trace, func(err error) {
-		if nav != s.nav {
-			return
-		}
-		if err != nil {
-			s.fail(err)
-			return
-		}
-		var lines []string
-		lines = append(lines, trace.Totals, "结束原因  "+trace.Reason)
-		if trace.Error != "" {
-			lines = append(lines, trace.Error)
-		}
-		for i, step := range trace.Steps {
-			lines = append(lines, "", fmt.Sprintf("%d  %s  ·  %s", i+1, step.Reason, step.Usage))
-			for _, text := range []string{strings.Join(step.Calls, "、"), step.Preview, step.Error} {
-				if text != "" {
-					lines = append(lines, text)
-				}
-			}
-		}
-		s.slashResult.Set(&slashResult{Title: "执行详情", Command: trace.Model, Content: strings.Join(lines, "\n")})
 	})
 }

@@ -370,6 +370,12 @@ func (v *projectPreview) toolbar() {
 				}
 				v.refreshStatus()
 			}).Disabled(func() bool { return v.busy.Get() || v.checking.Get() })
+			if v.p.Draft != nil && v.failure.Peek() != "" {
+				textButton("wand", "让 Biny 修复", 24, func() {
+					why := []rune(failure)
+					v.p.Draft("当前项目的预览服务无法启动。请检查项目实际文件和启动方式，修复后验证预览可运行。\n\n错误：" + string(why[:min(2000, len(why))]))
+				})
+			}
 		})
 	})
 	ui.Show(func() bool { return a != nil && !a.Available && failure == "" && notice == "" && !running && !starting }, func() {

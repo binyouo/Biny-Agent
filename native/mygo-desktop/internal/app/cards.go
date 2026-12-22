@@ -145,7 +145,7 @@ func (s *Store) pendingPermission(permission Permission) {
 			ui.Text(permission.Details).Selectable().Style(kit.Font(12), st.TextColor(kit.Secondary), st.MaxLines(12))
 		}
 		if permission.Diff != "" {
-			s.codeBlock(permission.Diff, true, "", 260)
+			s.codeBlock(permission.Diff, true, permission.Path, 260)
 		}
 		if permission.Reason != "" {
 			ui.Text(permission.Reason).Style(kit.Font(12), st.TextColor(kit.Secondary))

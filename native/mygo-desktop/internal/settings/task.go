@@ -110,6 +110,16 @@ func (r *remote[T]) use(value T) {
 	r.ready.Set(true)
 }
 
+// reset 在查询条件变更或关闭预览时丢弃旧数据，旧请求返回后不再写回。
+func (r *remote[T]) reset() {
+	var zero T
+	r.seq++
+	r.loading.Set(false)
+	r.ready.Set(false)
+	r.err.Set("")
+	r.value.Set(zero)
+}
+
 func (r *remote[T]) get() T { return r.value.Get() }
 
 // autosave 在停止输入一会儿后写入一个文本，同一时间只有一次写入。

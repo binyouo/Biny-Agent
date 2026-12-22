@@ -55,7 +55,7 @@ func TestComputerHistoryPage(t *testing.T) {
 	r.backend.set("activityRequestPermission", func([]any) any { return nil })
 	r.backend.set("openSystemSettings", func([]any) any { return nil })
 	r.backend.set("activitySearch", []activitySearchResult{{ID: "e1", Application: "Xcode", Summary: "编辑 MyGo 设置页", OccurredAt: "2026-12-17T08:00:00Z"}})
-	r.backend.set("activityReport", activityReport{Date: "today", Markdown: "## 今日总结\n- 完成 Computer History 设置页", SessionCount: 1})
+	r.backend.set("activityReport", ActivityReport{Date: "today", Markdown: "## 今日总结\n- 完成 Computer History 设置页", SessionCount: 1})
 
 	r.open("Computer History")
 	r.want("已暂停", "会话数", "3", "Xcode", "需授权")

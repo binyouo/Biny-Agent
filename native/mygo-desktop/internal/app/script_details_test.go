@@ -84,7 +84,7 @@ func TestExecutionDiffSummary(t *testing.T) {
 	r := executionRig(t)
 	const diff = "diff --git a/demo.go b/demo.go\n--- a/demo.go\n+++ b/demo.go\n@@ -1 +1 @@\n--- old\n+++ new"
 	r.executionDetail(2, params{"kind": "diff", "files": []string{"demo.go"}, "text": diff, "marks": "mmmhda", "additions": 1, "deletions": 1})
-	for _, label := range []string{"文件变更", "1 个文件", "+1", "−1", "+++ new", "--- old"} {
+	for _, label := range []string{"文件变更", "预览 demo.go", "+1", "−1", "+++ new", "--- old"} {
 		r.want(label)
 	}
 	r.click("复制文件变更")

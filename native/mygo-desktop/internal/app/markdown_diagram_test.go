@@ -1,10 +1,16 @@
 package app
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"github.com/egoist/mygo/transfer"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
@@ -22,17 +28,33 @@ func TestChatDiagramStreamingAndRetry(t *testing.T) {
 	r.state("s1",func(*SessionState){})
 	r.Advance(time.Second)
 	r.settle()
-	if len(r.backend.named("render.diagram"))!=0 {t.Fatal("unfinished code was rendered")}
+	// 未写完时试画一次，画不出来继续显示源码，不报错。
+	if len(r.backend.named("render.diagram"))!=1 {t.Fatal("streaming draft was not rendered")}
+	r.answer("render.diagram",0,nil,errors.New("incomplete"))
+	r.wantNo("图表绘制失败")
 	row:=r.store.rows.Peek()[0]
 	row.text.Set(diagramMarkdown)
 	row.done.Set(true)
 	r.Advance(time.Second)
 	r.settle()
 	calls:=r.backend.named("render.diagram")
-	if len(calls)!=1 || calls[0].Params["code"]!=diagramFixture || calls[0].Params["language"]!="mermaid" {t.Fatalf("requests: %+v",calls)}
-	r.answer("render.diagram",0,nil,errors.New("bad diagram"))
+	if len(calls)!=2 || calls[1].Params["code"]!=diagramFixture || calls[1].Params["language"]!="mermaid" {t.Fatalf("requests: %+v",calls)}
+	r.answer("render.diagram",1,nil,errors.New("bad diagram"))
 	r.click("重试绘制图表")
-	r.answer("render.diagram",1,params{"image":mediaTestImage},nil)
+	r.answer("render.diagram",2,params{"image":mediaTestImage,"svg":"<svg/>"},nil)
+	target := filepath.Join(t.TempDir(), "flow.svg")
+	r.store.platform.Window = func(action string, body json.RawMessage, done func(any, error)) {
+		if action != "dialog.save" || !strings.Contains(string(body), "mermaid.svg") { t.Fatal(action, string(body)) }
+		done(map[string]any{"filePath": target}, nil)
+	}
+	r.click("导出 SVG")
+	if data, err := os.ReadFile(target); err != nil || string(data) != "<svg/>" { t.Fatal(string(data), err) }
+	r.click("复制图表图片")
+	if data, err := r.ClipboardData().Read(transfer.PNG); err != nil || !bytes.HasPrefix(data, []byte("\x89PNG")) { t.Fatal(err) }
+	r.click("放大对话中的图表")
+	r.want("125%")
+	r.click("还原对话中的图表")
+	r.want("100%")
 	r.click("展开图表")
 	r.Advance(time.Second)
 	p:=r.store.panels
@@ -51,9 +73,9 @@ func TestChatDiagramStreamingAndRetry(t *testing.T) {
 	if p.Focused(){t.Fatal("still fullscreen")}
 	r.SetDark(true)
 	r.settle()
-	if req:=r.backend.named("render.diagram");len(req)!=3||req[2].Params["dark"]!=true {t.Fatalf("theme requests: %+v",req)}
+	if req:=r.backend.named("render.diagram");len(req)!=4||req[3].Params["dark"]!=true {t.Fatalf("theme requests: %+v",req)}
 	r.open("s2",2,RowData{Key:"b",Kind:"assistant",Text:"other",Done:true})
-	r.answer("render.diagram",2,params{"image":mediaTestImage},nil)
+	r.answer("render.diagram",3,params{"image":mediaTestImage},nil)
 	r.Advance(time.Second)
 	if p.Showing(panels.Rendering){t.Fatal("previous session diagram still visible")}
 	p.ToggleInspector()

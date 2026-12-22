@@ -114,14 +114,17 @@ func (c *Center) memoryPage() {
 		}, "memorySleepStatus", project)
 	})
 	poll(func() time.Duration { return 750 * time.Millisecond }, func(done func()) {
-		if m.index.name.Peek() == "" {
+		action := m.index.name.Peek()
+		if action != "download" && action != "rebuild" && str(m.embedding.value.Peek(), "operation", "state") != "running" {
 			done()
 			return
 		}
+		seq := m.embedding.seq
 		c.Client.Invoke(func(next doc, err error) {
 			defer done()
-			if err == nil {
-				m.embedding.value.Set(next)
+			// 操作回执可能先于进度轮询到达。已完成的下载、取消或删除不能被旧状态覆盖。
+			if err == nil && seq == m.embedding.seq {
+				m.embedding.use(next)
 			}
 		}, "memoryEmbeddingStatus", project)
 	})

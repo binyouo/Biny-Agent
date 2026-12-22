@@ -543,9 +543,9 @@ func TestLongHistoryKeepsReadingPosition(t *testing.T) {
 	}
 	// 入口贴着输入区上方，不能挡在正文中间。
 	button, _ := r.AccessNamed("回到底部")
-	input, _ := r.AccessNamed("任务输入")
-	if gap := input.Bounds.Y - (button.Bounds.Y + button.Bounds.H); gap < 0 || gap > 40 {
-		t.Fatalf("回到底部的位置不对：按钮 %v，输入框 %v", button.Bounds, input.Bounds)
+	strip, _ := r.AccessByRole(ui.RoleGroup, "执行位置")
+	if gap := strip.Bounds.Y - (button.Bounds.Y + button.Bounds.H); gap < 0 || gap > 40 {
+		t.Fatalf("回到底部的位置不对：按钮 %v，信息条 %v", button.Bounds, strip.Bounds)
 	}
 	r.click("回到底部")
 	r.Advance(time.Second)

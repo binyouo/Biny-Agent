@@ -60,6 +60,11 @@ func (b *fakeBackend) Call(ctx context.Context, op string, in, out any) error {
 	}
 	body, _ := json.Marshal(in)
 	_ = json.Unmarshal(body, &params)
+	if op != "desktop" {
+		var input doc
+		_ = json.Unmarshal(body, &input)
+		params.Method, params.Args = op, []any{input}
+	}
 	c := &call{method: params.Method, args: params.Args, reply: make(chan response, 1)}
 	b.mu.Lock()
 	b.calls = append(b.calls, c)
@@ -85,7 +90,10 @@ func (b *fakeBackend) Call(ctx context.Context, op string, in, out any) error {
 	if value == nil {
 		return nil
 	}
-	body, _ = json.Marshal(map[string]any{"value": value})
+	if op == "desktop" {
+		value = map[string]any{"value": value}
+	}
+	body, _ = json.Marshal(value)
 	return json.Unmarshal(body, out)
 }
 

@@ -66,25 +66,23 @@ func (c *Center) webSearchPage() {
 	ui.Show(func() bool { return running() }, func() {
 		note("当前任务运行中，登录和 Cookie 操作将在任务结束后可用。")
 	})
-	section("Google 搜索设置", func() {
-		extensionToolbar(func() {
-			button("打开 Google 设置", secondary, func() { openBrowser("https://www.google.com/preferences", "google", "") }).Disabled(disabled)
-		})
-	})
-	sectionAbout("小红书设置", "登录小红书以使用账户的搜索结果。", func() {
-		extensionToolbar(func() {
-			button("打开小红书设置", secondary, func() { openBrowser("https://www.xiaohongshu.com/", "xiaohongshu", "") }).Disabled(disabled)
-		})
+	section("Google 与小红书", func() {
 		rows(func() {
-			row("Cookie 管理", "通过剪贴板导入或导出 Cookie，共享登录状态。", func() {
-				ui.Row().Style(st.Align(st.Center), st.Gap(6)).Children(func() {
-					button("导出 Cookie", secondary, func() {
+			row("Google 搜索设置", "在内置浏览器里调整语言、地区等搜索偏好。", func() {
+				iconButton("external", "打开", secondary, func() { openBrowser("https://www.google.com/preferences", "google", "") }).Label("打开 Google 设置").Disabled(disabled)
+			})
+			row("小红书账户", "登录小红书以使用账户的搜索结果。", func() {
+				iconButton("external", "打开", secondary, func() { openBrowser("https://www.xiaohongshu.com/", "xiaohongshu", "") }).Label("打开小红书设置").Disabled(disabled)
+			})
+			row("小红书 Cookie", "通过剪贴板导入或导出 Cookie，共享登录状态。", func() {
+				ui.Row().Style(st.NoShrink(true), st.Align(st.Center), st.Gap(2), headerAlign).Children(func() {
+					plainButton("", "导出", quiet, func() {
 						work.run("export", func(_ json.RawMessage) { notice.Set("小红书 Cookie 已复制到剪贴板") }, "exportCookies")
-					}).Disabled(disabled)
-					button("导入 Cookie", secondary, func() {
+					}).Label("导出 Cookie").Disabled(disabled)
+					plainButton("", "导入", quiet, func() {
 						work.run("import", func(_ json.RawMessage) { notice.Set("已从剪贴板导入小红书 Cookie") }, "importCookies")
-					}).Disabled(disabled)
-					button("清除 Cookie", secondary, func() {
+					}).Label("导入 Cookie").Disabled(disabled)
+					plainButton("", "清除", quietDanger, func() {
 						c.ask(question{
 							title:  "清除小红书 Cookie？",
 							text:   "清除后需要重新登录小红书才能使用账户搜索结果。",
@@ -93,7 +91,7 @@ func (c *Center) webSearchPage() {
 								work.run("clear", func(_ json.RawMessage) { notice.Set("已清除小红书 Cookie") }, "clearCookies")
 							},
 						})
-					}).Disabled(disabled)
+					}).Label("清除 Cookie").Disabled(disabled)
 				})
 			})
 		})

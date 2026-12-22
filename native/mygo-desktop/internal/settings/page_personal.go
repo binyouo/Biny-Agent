@@ -31,11 +31,6 @@ func itemCard(label string, title func() string, about func(), actions, more fun
 	})
 }
 
-// squareButton 是列表项右侧只有图标的动作。
-func squareButton[L ui.StringValue](icon string, label L, k kind, run func()) ui.Element {
-	return ui.ButtonBase().Label(label).Tooltip(label).FocusRing(false).OnClick(run).Style(buttonStyle(k), st.Padding(0), st.Width(px(32)), st.Height(px(32))).Children(func() { kit.Icon(icon, 16) })
-}
-
 var cardNote = st.Of(kit.Font(12), st.LineHeight(1.667), st.SingleLine(true), st.TextColor(kit.Secondary))
 
 // emptyBox 是列表为空时的说明。
@@ -143,15 +138,19 @@ func (c *Center) personalPage() {
 				}
 			}, disabled)
 			ui.Show(func() bool { return quiet() != nil }, func() {
-				line(func() {
-					for _, side := range []struct{ key, word, label string }{{"start", "从", "安静时段开始"}, {"end", "到", "安静时段结束"}} {
-						ui.Text(side.word).Style(kit.Grow)
-						timeField(side.label, func() string { return str(quiet(), side.key) }, func(value string) {
-							if current := fields(settings.value.Peek(), "quietHours"); current != nil {
-								update(put(current, value, side.key), "quietHours")
+				row("起止时间", "", func() {
+					ui.Row().Style(st.NoShrink(true), st.Align(st.Center), st.Gap(8)).Children(func() {
+						for i, side := range []struct{ key, label string }{{"start", "安静时段开始"}, {"end", "安静时段结束"}} {
+							if i > 0 {
+								ui.Text("至").Style(caption)
 							}
-						}, disabled)
-					}
+							timeField(side.label, func() string { return str(quiet(), side.key) }, func(value string) {
+								if current := fields(settings.value.Peek(), "quietHours"); current != nil {
+									update(put(current, value, side.key), "quietHours")
+								}
+							}, disabled)
+						}
+					})
 				})
 			})
 			row("回执表情", "主对话里 Biny 开始动手做你交代的事时，在你那条消息上挂一个表情。消息上已经有表情时不加。", func() {
@@ -227,7 +226,7 @@ func (c *Center) personalPreferences(report func(error)) {
 			paragraph("Biny 主动联系你和做例行任务时按这些来。在对话里说「以后别提醒我…」也会记到这里。")
 			ui.For(preferences.get, func(item struct{ ID, Text string }) string { return item.ID }, func(item struct{ ID, Text string }) {
 				row(item.Text, "", func() {
-					squareButton("trash", "删除「"+item.Text+"」", secondary, func() { change("personalRemovePreference", item.ID) })
+					squareButton("trash", "删除「"+item.Text+"」", danger, func() { change("personalRemovePreference", item.ID) })
 				})
 			})
 			line(func() {

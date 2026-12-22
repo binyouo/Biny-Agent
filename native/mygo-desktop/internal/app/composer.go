@@ -149,6 +149,8 @@ type Composer struct {
 	tools      *ui.Signal[*toolSelection]
 	toolWrite  int
 	fast       *ui.Signal[*bool]
+	// isolated 表示新任务要在独立工作树里执行，发送时才创建工作树。
+	isolated   *ui.Signal[bool]
 	touch      func()
 	flushDraft func()
 }
@@ -174,6 +176,7 @@ func (s *Store) composer(key string) *Composer {
 		rejected: ui.NewSignalFunc[[]outgoing](nil, nil), unsure: ui.NewSignalFunc[[]outgoing](nil, nil), edit: ui.NewSignal[*editTarget](nil),
 		working: ui.NewSignal(false), waiting: ui.NewSignal(false), memoryBusy: ui.NewSignal(false),
 		memory: ui.NewSignal[*desk.Personalization](nil), tools: ui.NewSignal[*toolSelection](nil), fast: ui.NewSignal[*bool](nil),
+		isolated: ui.NewSignal(false),
 		skills: ui.NewSignalFunc[*capability](nil, func(a, b *capability) bool {
 			if a == nil || b == nil {
 				return a == b
@@ -238,6 +241,10 @@ func (c *Composer) setSkills(next capability) {
 }
 
 func (c *Composer) save() {
+	// 快速对话的草稿只留在内存：它的键和主窗口相同，写出去会互相覆盖。
+	if c.s.quick != nil {
+		return
+	}
 	c.s.call("draft.save", c.saved(), nil, func(err error) {
 		var failure *bridge.Error
 		if errors.As(err, &failure) {
@@ -466,22 +473,72 @@ func (c *Composer) submit(delivery string, suggestion *string) {
 		s.refocus()
 	}
 	command := commandOf(item.Text)
+	unchanged := func() bool {
+		if suggestion != nil || c.draft.draft().equal(item.Draft) && len(c.draft.history) == len(history) && slices.Equal(c.files.Peek(), files) && len(c.uploads.Peek()) == 0 {
+			return true
+		}
+		s.warn("准备期间草稿已更新，内容已保留，请重新发送。")
+		done(nil)
+		return false
+	}
+	deliver := func() {
+		c.isolate(func() {
+			if unchanged() {
+				c.deliver(item, delivery, suggestion == nil, done)
+			}
+		}, done)
+	}
 	c.prepare(command == "/memories", func() {
 		switch {
-		case suggestion == nil && (!c.draft.draft().equal(item.Draft) || len(c.draft.history) != len(history) || !slices.Equal(c.files.Peek(), files) || len(c.uploads.Peek()) > 0):
-			s.warn("准备期间草稿已更新，内容已保留，请重新发送。")
-			done(nil)
+		case !unchanged():
+		case !resume && command == "/goal":
+			// 目标会直接创建会话，其余命令不需要工作树。
+			c.isolate(func() {
+				if unchanged() {
+					c.runCommand(item.Text, suggestion == nil, done)
+				}
+			}, done)
 		case !resume && command != "":
 			c.runCommand(item.Text, suggestion == nil, done)
 		case resume:
 			c.resume(done)
 		case c.sessionID == "" && c.projectID != s.project.Peek():
 			// 新任务页选了别的项目：先切过去，失败时草稿原样保留。
-			s.selectProject(c.projectID, func() { c.deliver(item, delivery, suggestion == nil, done) }, done)
+			s.selectProject(c.projectID, deliver, done)
 		default:
-			c.deliver(item, delivery, suggestion == nil, done)
+			deliver()
 		}
 	}, done)
+}
+
+// isolate 在新任务选了独立工作树时先创建它，随后的发送会用这个会话。重试时后台复用已创建的工作树。
+func (c *Composer) isolate(ready func(), failed func(error)) {
+	if c.sessionID != "" || !c.isolated.Peek() {
+		ready()
+		return
+	}
+	s, nav := c.s, c.s.nav
+	s.client.Invoke(func(_ json.RawMessage, err error) {
+		switch {
+		case err != nil:
+			failed(err)
+		case nav != s.nav || !c.isTarget() || !c.isolated.Peek():
+			failed(nil)
+		default:
+			ready()
+		}
+	}, "startDraft", c.projectID, "worktree")
+}
+
+// setIsolated 切换新任务的执行位置。发送失败时工作树可能已经建好，改回当前目录要让后台放弃它。
+func (c *Composer) setIsolated(isolated bool) {
+	if c.isolated.Peek() == isolated {
+		return
+	}
+	c.isolated.Set(isolated)
+	if !isolated {
+		c.s.client.Run(c.s.fail, "startDraft", c.projectID, nil, true)
+	}
 }
 
 func (c *Composer) resume(done func(error)) {
@@ -513,6 +570,12 @@ func (c *Composer) deliver(item outgoing, delivery string, consume bool, done fu
 	}
 	if delivery == "steer" {
 		in["expectedRunId"] = ui.Untrack(c.state).RunID
+	}
+	if s.quick != nil {
+		in["window"] = "quick"
+		if context := s.quick.promptContext(); context != "" && delivery == "" {
+			in["promptContext"] = context
+		}
 	}
 	if consume {
 		c.draft.reset(draftText{})
@@ -573,8 +636,11 @@ func (c *Composer) accepted(sessionID string, nav int, memory *desk.Personalizat
 	if c.isVisible() && nav == c.s.nav {
 		c.move(sessionID)
 		c.s.adoptSession(c.projectID, sessionID)
-	} else if c.tools.Peek() == tools {
-		c.tools.Set(nil)
+	} else {
+		if c.tools.Peek() == tools {
+			c.tools.Set(nil)
+		}
+		c.isolated.Set(false)
 	}
 }
 
@@ -584,7 +650,9 @@ func (c *Composer) move(sessionID string) {
 	if c.s.composers[key] != nil {
 		return
 	}
-	c.s.run("draft.save", params{"key": c.key})
+	if c.s.quick == nil {
+		c.s.run("draft.save", params{"key": c.key})
+	}
 	delete(c.s.composers, c.key)
 	c.key, c.sessionID = key, sessionID
 	c.s.composers[key] = c

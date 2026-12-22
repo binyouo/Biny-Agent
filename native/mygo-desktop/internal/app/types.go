@@ -287,6 +287,7 @@ type DetailSection struct {
 	Script                  *scriptResult `json:"script,omitempty"`
 	Scalar                  bool          `json:"scalar,omitempty"`
 	Target, Status, Command string
+	Query                   string `json:"query,omitempty"`
 	Language                string `json:"language,omitempty"`
 	Title                   string `json:"title"`
 	Kind                    string `json:"kind"`

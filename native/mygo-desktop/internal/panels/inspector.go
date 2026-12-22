@@ -40,15 +40,18 @@ func (p *Panels) maxWidth() float32 {
 	return filePanelMaxWidth(p.window.Get(), p.sidebar())
 }
 
+// lowestWidth 在 Windows 上多留出窗口按钮的位置，标题行才放得下全部工具图标。
+func lowestWidth() float32 { return minWidth + kit.WindowControls() }
+
 func filePanelWidth(width, window, sidebar float32) float32 {
-	return min(filePanelMaxWidth(window, sidebar), max(minWidth, round(width)))
+	return min(filePanelMaxWidth(window, sidebar), max(lowestWidth(), round(width)))
 }
 
 func filePanelMaxWidth(window, reserve float32) float32 {
 	if reserve <= 0 {
 		reserve = collapsedReserve
 	}
-	return max(min(minWidth, window), float32(int(window-reserve-minChatWidth)))
+	return max(min(lowestWidth(), window), float32(int(window-reserve-minChatWidth)))
 }
 
 // Width 是检查器展开后的宽度。
@@ -200,13 +203,13 @@ func (p *Panels) compactTabs() *ui.Signal[bool] {
 		}
 		return total
 	}
-	compact := ui.NewSignal(ui.Untrack(func() bool { return p.Width()-80 < measure() }))
+	compact := ui.NewSignal(ui.Untrack(func() bool { return p.Width()-80-kit.WindowControls() < measure() }))
 	ui.Watch(func() bool {
 		need := measure()
 		if compact.Get() {
 			need += 24
 		}
-		return p.Width()-80 < need
+		return p.Width()-80-kit.WindowControls() < need
 	}, func(small, _ bool) { compact.Set(small) })
 	return compact
 }
@@ -214,7 +217,7 @@ func (p *Panels) compactTabs() *ui.Signal[bool] {
 func (p *Panels) header() {
 	compact := p.compactTabs()
 	tabs := map[View]ui.Element{}
-	ui.Row().DragWindow().Style(st.Width(st.Fill), st.NoShrink(true), st.Height(headerHeight), st.Align(st.Center), st.Gap(4), st.Padding(0, 8), st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.Fade(kit.Border, 0.55)), st.Background(kit.Surface)).Children(func() {
+	ui.Row().DragWindow().Style(st.Width(st.Fill), st.NoShrink(true), st.Height(headerHeight), st.Align(st.Center), st.Gap(4), st.Padding(0, 8), st.PaddingRight(func() float32 { return 8 + kit.WindowControls() }), st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.Fade(kit.Border, 0.55)), st.Background(kit.Surface)).Children(func() {
 		move := func(e ui.KeyEvent) bool {
 			views := ui.Untrack(p.views)
 			at := 0
@@ -299,7 +302,7 @@ func (p *Panels) resizer() {
 	dragging := ui.NewSignal(false)
 	rendering := func() bool { return p.view.Peek() == Rendering }
 	bounds := func() (lo, hi float32) {
-		lo, hi = minWidth, ui.Untrack(p.maxWidth)
+		lo, hi = ui.Untrack(lowestWidth), ui.Untrack(p.maxWidth)
 		return min(lo, hi), hi
 	}
 	clamp := func(width float32) float32 {

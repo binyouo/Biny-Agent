@@ -28,12 +28,28 @@ func TestMaskingAudit(t *testing.T) {
 		{ID: "old", Provider: "archive", Model: "old-model", Time: time.Now().AddDate(0, 0, -10), Count: 1, Kinds: map[string]int{"TOKEN": 1}},
 	}})
 	r.backend.set("maskingDetail", doc{"preview": []any{doc{"role": "user", "path": "messages.0", "original": "PRIVATE-EXAMPLE", "masked": "[EMAIL_1]"}}})
+	r.backend.set("privacy.preview", func(args []any) any {
+		tokens := []any{doc{"type": "text", "text": "邮箱 "}, doc{"type": "masked", "kind": "EMAIL", "original": "a@b.test", "masked": "{{EMAIL_x}}"}}
+		if str(args[0], "text") == "" {
+			tokens = []any{}
+		}
+		return doc{"samples": []any{doc{"id": "context", "label": "手机号与订单", "text": "邮箱 a@b.test"}}, "tokens": tokens}
+	})
 	r.open("隐私脱敏")
+	r.want("命中 1 处", "邮箱 a@b.test", "邮箱 {{EMAIL_x}}")
+	r.click("自己输入")
+	r.enter("试测文字", "")
+	r.want("未命中")
 	r.want("new-model")
 	r.wantNo("old-model")
 	r.click("30 天")
 	r.want("old-model")
-	r.pick("类型", "EMAIL")
+	today := time.Now().Format(time.DateOnly)
+	r.click(today + "，2 处替换")
+	r.wantNo("old-model")
+	r.click("清除筛选")
+	r.want("old-model")
+	r.pick("类型", "邮箱")
 	r.wantNo("old-model")
 	r.shot("privacy-records")
 	r.click("查看记录 new")

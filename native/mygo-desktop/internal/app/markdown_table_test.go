@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/transfer"
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
@@ -59,6 +60,33 @@ func tableRig(t *testing.T, source string, done bool) *rig {
 	r.Advance(time.Second)
 	r.settle()
 	return r
+}
+
+func TestTableFillsChatColumnAndKeepsWideCellsAligned(t *testing.T) {
+	for _, wide := range []bool{false, true} {
+		name, status := "示例名称", "进行中"
+		if wide {
+			name, status = strings.Repeat("甲", 90), strings.Repeat("乙", 90)
+		}
+		r := tableRig(t, "| 名称 | 状态 |\n| --- | ---: |\n| "+name+" | "+status+" |", true)
+		table, ok := r.AccessByRole(ui.RoleTable, "消息表格")
+		body, _ := r.AccessByRole(ui.RoleGroup, "回复正文")
+		if !ok || table.Bounds.X != body.Bounds.X || (!wide && table.Bounds.W != body.Bounds.W) {
+			t.Fatalf("wide=%t table=%v body=%v", wide, table.Bounds, body.Bounds)
+		}
+		cell, ok := r.AccessByRole(ui.RoleCell, status)
+		head, found := r.AccessByRole(ui.RoleColumnHeader, "状态")
+		if !ok || !found || cell.Bounds.X != head.Bounds.X || cell.Bounds.W != head.Bounds.W {
+			t.Fatalf("wide=%t cell=%v head=%v", wide, cell.Bounds, head.Bounds)
+		}
+		at := ui.Point{X: body.Bounds.X + 60, Y: table.Bounds.Y + 10}
+		r.Scroll(at, 1200, 0)
+		r.Advance(time.Second)
+		after, ok := r.AccessByRole(ui.RoleColumnHeader, "状态")
+		if !ok || wide != (after.Bounds.X < head.Bounds.X) {
+			t.Fatalf("wide=%t head=%v after=%v", wide, head.Bounds, after.Bounds)
+		}
+	}
 }
 
 func TestTableActionsAndSave(t *testing.T) {

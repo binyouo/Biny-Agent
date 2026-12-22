@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"fmt"
 	"math"
 	"strconv"
 	"strings"
@@ -62,12 +63,44 @@ func sectionAbout(title, about string, content func()) ui.Element {
 // sectionWith 的标题右侧带控件。
 func sectionWith(title string, control, content func()) ui.Element {
 	return ui.Column().Role(ui.RoleGroup).Label(title).Style(st.Width(st.Fill), st.Gap(px(8))).Children(func() {
-		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(px(8)), st.Padding(0, 20, 0, 2)).Children(func() {
+		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(px(8)), st.MinHeight(px(28)), st.Padding(0, 12, 0, 2)).Children(func() {
 			ui.Text(title).Role(ui.RoleHeading).Style(heading)
 			control()
 		})
 		content()
 	})
+}
+
+func formatBytes(size int64) string {
+	switch {
+	case size < 1024:
+		return fmt.Sprintf("%d B", size)
+	case size < 1024*1024:
+		return fmt.Sprintf("%.1f KB", float64(size)/1024)
+	case size < 1024*1024*1024:
+		return fmt.Sprintf("%.1f MB", float64(size)/(1024*1024))
+	default:
+		return fmt.Sprintf("%.1f GB", float64(size)/(1024*1024*1024))
+	}
+}
+
+var desktopHeading = st.Of(kit.Font(12), st.LineHeight(1.5), st.FontWeight(st.Semibold), st.TextColor(kit.Secondary))
+
+func desktopSection(icon, title string, action, body func()) {
+	ui.Column().Role(ui.RoleGroup).Label(title).Style(st.Width(st.Fill), st.Gap(px(8))).Children(func() {
+		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Padding(0, 2), st.Gap(8), desktopHeading, st.When(icon == "trash", st.TextColor(kit.Red))).Children(func() {
+			kit.Icon(icon, 16)
+			ui.Text(title).Role(ui.RoleHeading).Style(kit.Grow)
+			if action != nil {
+				action()
+			}
+		})
+		body()
+	})
+}
+
+func refreshButton(label string, run func(), busy func() bool) {
+	squareButton("refresh", label, quiet, run).Disabled(busy)
 }
 
 var card = st.Of(st.Width(st.Fill), st.Radius(12), st.Background(kit.Raised), st.BorderWidth(1), st.BorderColor(kit.BorderSubtle))
@@ -169,7 +202,7 @@ func segmented(label string, options []option, value func() string, set func(str
 		disabled = never
 	}
 	thumb := new(int)
-	return ui.Row().Role(ui.RoleRadioGroup).Label(label).FocusGroup(ui.Horizontal).Style(st.MaxWidth(st.Percent(100)), st.NoShrink(true), st.Gap(2), st.Padding(3), st.Radius(999), st.Background(kit.SegmentTrack)).Children(func() {
+	return ui.Row().Role(ui.RoleRadioGroup).Label(label).FocusGroup(ui.Horizontal).Style(st.MaxWidth(st.Percent(100)), st.AlignSelf(st.Center), st.NoShrink(true), st.Gap(2), st.Padding(3), st.Radius(999), st.Background(kit.SegmentTrack)).Children(func() {
 		for _, item := range options {
 			selected := func() bool { return value() == item.value }
 			ui.ButtonBase().Role(ui.RoleRadio).Label(item.label).Checked(selected).Disabled(disabled).FocusRing(false).OnClick(func() { set(item.value) }).Style(
@@ -181,6 +214,15 @@ func segmented(label string, options []option, value func() string, set func(str
 			})
 		}
 	})
+}
+
+// Segmented 供远程窗口共用设置里的分段单选。
+func Segmented(label string, options []kit.SelectOption, value func() string, set func(string), disabled func() bool) ui.Element {
+	items := make([]option, 0, len(options))
+	for _, item := range options {
+		items = append(items, option{item.Value, item.Label})
+	}
+	return segmented(label, items, value, set, disabled)
 }
 
 func segmentThumb(match any) {
@@ -257,6 +299,49 @@ func iconButton[L ui.StringValue](icon string, label L, k kind, run func()) ui.E
 			kit.Icon(icon, 16)
 		}
 		ui.Text(label).Style(buttonText)
+	})
+}
+
+// squareButton 是列表项和标题旁只有图标的动作。平时不带底色，一排动作不会抢过正文；删除类动作悬停时才变红。
+func squareButton[L ui.StringValue](icon string, label L, k kind, run func()) ui.Element {
+	look := st.Of(st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Text), st.Background(actionBg)))
+	if k == danger || k == quietDanger {
+		look = st.Of(st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Red), st.Background(kit.RedBg)))
+	}
+	return ui.ButtonBase().Label(label).Tooltip(label).FocusRing(false).OnClick(run).Style(
+		st.Size(px(28)), st.NoShrink(true), st.Radius(7), st.Align(st.Center), st.Justify(st.Center), look,
+		st.Pressed(st.Scale(0.94)), st.Disabled(st.Opacity(0.4)), focusOutline, colors(fast),
+	).Children(func() { kit.Icon(icon, 15) })
+}
+
+// textButton 是标题旁和说明里的轻量动作，只有文字，悬停时才出现底色。
+func textButton(label string, run func()) ui.Element { return plainButton("", label, quiet, run) }
+
+// plainButton 与 textButton 相同，可以带图标，删除类动作用 quietDanger。
+func plainButton(icon, label string, k kind, run func()) ui.Element {
+	look := st.Of(st.TextColor(kit.Secondary), st.Hover(st.TextColor(kit.Text), st.Background(actionBg)))
+	if k == danger || k == quietDanger {
+		look = st.Of(st.TextColor(kit.Secondary), st.Hover(st.TextColor(kit.Red), st.Background(kit.RedBg)))
+	}
+	return ui.ButtonBase().Label(label).FocusRing(false).OnClick(run).Style(
+		st.Direction(st.Horizontal), st.AlignSelf(st.Center), st.NoShrink(true), st.Align(st.Center), st.Justify(st.Center), st.Gap(5), st.MinHeight(px(26)), pad(2, 8), st.Radius(7), look,
+		st.Pressed(st.Scale(0.97)), st.Disabled(st.Opacity(0.45)), focusOutline, colors(fast),
+	).Children(func() {
+		if icon != "" {
+			kit.Icon(icon, 13)
+		}
+		ui.Text(label).Style(st.NoWrap(true), kit.Font(12), st.FontWeight(st.Medium), st.LineHeight(1.4))
+	})
+}
+
+// headerAlign 抵消轻量按钮的内边距，让它的文字与标题或卡片内容对齐。
+var headerAlign = st.Margin(0, -8)
+
+// commandBar 显示一条可在终端执行的命令，右侧复制。
+func commandBar(command, label string, copy func(), disabled func() bool) {
+	ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8), st.Padding(4, 5, 4, 11), st.Radius(8), st.Background(kit.Code), st.BorderWidth(1), st.BorderColor(kit.BorderSubtle)).Children(func() {
+		ui.Text(command).Selectable().Style(kit.Grow, kit.Font(11.5), st.Font(kit.MonoFont), st.LineHeight(1.5), st.TextColor(kit.Secondary))
+		squareButton("copy", label, quiet, copy).Disabled(disabled)
 	})
 }
 
@@ -358,14 +443,14 @@ func textArea(label, placeholder string, text *ui.Signal[string]) *ui.TextAreaEl
 
 func formatNumber(value float64) string { return strconv.FormatFloat(value, 'f', -1, 64) }
 
-// number 是数值输入框。清空时回调 false；上下方向键按 step 调整，超出范围的值不写出但保留文字，由保存前的检查提示。
-func number(label, placeholder string, value func() (float64, bool), set func(float64, bool), low, high, step float64) *ui.TextInputElement {
-	field, _ := numberText(label, placeholder, value, set, low, high, step)
-	return field
+// number 是带步进箭头的数值输入框。清空时回调 false；超出范围的值不写出但保留文字，由保存前的检查提示。
+func number(label, placeholder string, value func() (float64, bool), set func(float64, bool), low, high, step float64) ui.Element {
+	box, _, _ := numberText(label, placeholder, value, set, low, high, step, true)
+	return box
 }
 
-// numberText 同时返回正在编辑的文字，供失去焦点时规整。
-func numberText(label, placeholder string, value func() (float64, bool), set func(float64, bool), low, high, step float64) (*ui.TextInputElement, *ui.Signal[string]) {
+// numberText 同时返回外框里的输入框和正在编辑的文字，供失去焦点时规整。
+func numberText(label, placeholder string, value func() (float64, bool), set func(float64, bool), low, high, step float64, arrows bool) (ui.Element, *ui.TextInputElement, *ui.Signal[string]) {
 	shown := func() string {
 		if current, ok := value(); ok {
 			return formatNumber(current)
@@ -378,35 +463,25 @@ func numberText(label, placeholder string, value func() (float64, bool), set fun
 			text.Set(next)
 		}
 	})
-	field := input(label, placeholder, text).OnChange(func() {
-		typed := strings.TrimSpace(text.Peek())
-		if typed == "" {
-			set(0, false)
-		} else if next, err := strconv.ParseFloat(typed, 64); err == nil && !math.IsNaN(next) && !math.IsInf(next, 0) {
-			set(next, true)
+	var field *ui.TextInputElement
+	box := ui.Row().Group()
+	box.Style(fieldBase, st.Padding(0), st.NoShrink(true), st.FocusWithin(fieldRing)).Children(func() {
+		field = ui.TextInputBase(text).Placeholder(placeholder).OnChange(func() {
+			typed := strings.TrimSpace(text.Peek())
+			if typed == "" {
+				set(0, false)
+			} else if next, err := strconv.ParseFloat(typed, 64); err == nil && !math.IsNaN(next) && !math.IsInf(next, 0) {
+				set(next, true)
+			}
+		})
+		field.Label(label).FocusRing(false).Style(kit.Grow, pad(5.6, 0), st.PaddingLeft(px(12)), kit.Tabular, st.PlaceholderColor(kit.Tertiary))
+		by := stepper{label: label, text: text, low: low, high: high, step: step, apply: func(next float64) { set(next, true) }}
+		by.keys(box, field.Element)
+		if arrows {
+			by.arrows(field.Element)
 		}
 	})
-	field.OnKey(func(e ui.KeyEvent) bool {
-		change := step
-		switch e.Key {
-		case ui.KeyUp:
-		case ui.KeyDown:
-			change = -step
-		default:
-			return false
-		}
-		var current float64
-		var ok bool
-		ui.Untrack(func() bool { current, ok = value(); return ok })
-		if !ok {
-			current = low - change
-		}
-		next := math.Round(min(max(current+change, low), high)*1e6) / 1e6
-		text.Set(formatNumber(next))
-		set(next, true)
-		return true
-	})
-	return field, text
+	return box, field, text
 }
 
 // slider 是带进度底色的滑杆。
@@ -532,6 +607,11 @@ func (c *Center) link(label, url string) ui.Element {
 		ui.Text(label).Style(kit.Font(12), st.NoWrap(true))
 		kit.Icon("external", 12)
 	})
+}
+
+// Switch 是设置以外的弹窗使用的开关，状态变化时原地过渡。
+func Switch(label string, on func() bool, set func(bool), disabled func() bool) ui.Element {
+	return toggle(label, on, set, disabled)
 }
 
 // Toggle 供个人助手页面共用设置里的开关样式和无障碍状态。

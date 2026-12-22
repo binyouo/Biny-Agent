@@ -1,6 +1,7 @@
 package app
 
 import (
+	"slices"
 	"strings"
 
 	st "github.com/egoist/mygo/style"
@@ -76,6 +77,7 @@ func (s *Store) extractRecipe(notice recipeNotice) {
 }
 
 func (s *Store) dropRecipe(id string) {
+	s.handledRecipes[id] = true
 	notices := s.recipeNotices.Peek()
 	next := make([]recipeNotice, 0, len(notices))
 	for _, notice := range notices {
@@ -86,9 +88,38 @@ func (s *Store) dropRecipe(id string) {
 	s.recipeNotices.Set(next)
 }
 
+// restoreRecipes 取回会话里还没处理的提取建议。期间可能已收到同一条推送，按 ID 去重。
+func (s *Store) restoreRecipes() {
+	nav, here := s.nav, s.here()
+	s.client.Invoke(func(saved []recipeNotice, err error) {
+		if nav != s.nav || here != s.here() {
+			return
+		}
+		if err != nil {
+			s.fail(err)
+			return
+		}
+		notices := slices.Clone(s.recipeNotices.Peek())
+		for _, notice := range saved {
+			if s.handledRecipes[notice.ID] || slices.ContainsFunc(notices, func(existing recipeNotice) bool { return existing.ID == notice.ID }) {
+				continue
+			}
+			notice.SessionID = here.SessionID
+			notices = append(notices, notice)
+		}
+		s.recipeNotices.Set(notices)
+	}, "recipeSuggestions", here.ProjectID, here.SessionID)
+}
+
 func (s *Store) chatNotices() {
 	s.recipeBanner()
+	s.projects.banner()
 	s.skillExtractionCard()
+}
+
+// noticeCard 是输入区上方提示共用的外框。
+func noticeCard(content func()) ui.Element {
+	return ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(12), st.Padding(10, 12), st.Radius(12), st.BorderWidth(1), st.BorderColor(kit.Border), st.Background(kit.Raised), kit.FadeRise(kit.Base, 4)).Children(content)
 }
 
 func (s *Store) recipeBanner() {
@@ -98,7 +129,7 @@ func (s *Store) recipeBanner() {
 			ui.Column().Style(st.Width(st.Fill), st.Gap(8)).Children(func() {
 				for _, item := range notices {
 					item := item
-					ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(12), st.Padding(10, 12), st.Radius(12), st.BorderWidth(1), st.BorderColor(kit.Border), st.Background(kit.Raised), kit.FadeRise(kit.Base, 4)).Children(func() {
+					noticeCard(func() {
 						ui.Column().Style(kit.Grow, st.MinWidth(0), st.Gap(3)).Children(func() {
 							ui.Text("「"+item.Title+"」— 这些材料现在可以提取成一个可重复任务").Style(kit.Font(12), st.FontWeight(st.Semibold), st.SingleLine(true))
 							if item.Description != "" {

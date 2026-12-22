@@ -39,7 +39,7 @@ func (v *composerView) toolsButton() {
 		},
 		blocked: v.toolsBlocked, run: v.tools.click,
 	}.button(func() {
-		kit.Icon("sliders", 16)
+		kit.Icon("tools", 18)
 		ui.Show(degraded, func() {
 			ui.Box().Style(st.Position(st.Absolute), st.Top(7), st.Right(6), st.Size(4), st.Radius(2), st.Background(kit.Tertiary))
 		})
@@ -49,7 +49,7 @@ func (v *composerView) toolsButton() {
 	}).Style(pill, st.Position(st.Relative), st.MinWidth(32), st.NoShrink(true), st.When(func() bool { return count() == 0 }, st.Width(32), st.Padding(0), st.Radius(16)), st.When(v.tools.open, st.Background(kit.Hover), st.TextColor(kit.Text)))
 	v.tools.hover(button)
 	kit.Popover(button, v.tools.open, "工具与技能", 320, ui.Placement{Side: ui.SideTop}, func(panel ui.Element) {
-		v.tools.hover(panel).Style(st.Padding(0), st.Radius(14), st.Direction(st.Vertical), st.Height(func() float32 { return min(560, ui.Current().Size().Get().Height-32) }))
+		v.tools.hoverPanel(panel).Style(st.Padding(0), st.Radius(14), st.Direction(st.Vertical), st.Height(func() float32 { return min(560, ui.Current().Size().Get().Height-32) }))
 		v.capabilityMenu()
 	})
 }
@@ -368,14 +368,14 @@ func (m *capabilityMenu) mcp() {
 			ui.Column().Style(st.Width(st.Fill), st.Padding(0, 14, 12, 14)).Children(func() {
 				ui.Text("选择要为此对话启用的 MCP 服务器。").Style(st.MarginBottom(8), st.TextColor(kit.Tertiary), kit.Font(12))
 				ui.Dynamic(func() {
-					servers, loaded, loadErr := m.servers.Get(), m.loaded.Get(), m.loadErr.Get()
+					servers, loadErr := m.servers.Get(), m.loadErr.Get()
 					switch {
-					case !loaded && loadErr != "":
+					case !m.loaded.Get() && loadErr != "":
 						ui.Column().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(6), st.Padding(6, 0, 2, 0), st.TextColor(kit.Red), kit.Font(12)).Children(func() {
 							ui.Text("读取失败：" + loadErr).Style(st.MaxLines(2))
 							roundPill("重试", m.readServers, solidPill)
 						})
-					case !loaded:
+					case !m.loaded.Get():
 						ui.Row().Role(ui.RoleStatus).Style(st.Width(st.Fill), st.Justify(st.Center), st.Margin(8, 0)).Children(func() { kit.Ring(12, 1.5, kit.Secondary, kit.Border, 700*time.Millisecond) })
 					case len(servers) == 0:
 						ui.Column().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(6), st.Padding(6, 0, 2, 0), st.TextColor(kit.Tertiary), kit.Font(12)).Children(func() {

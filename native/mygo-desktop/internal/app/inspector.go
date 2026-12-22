@@ -2,8 +2,10 @@ package app
 
 import (
 	"path"
+	"slices"
 	"strings"
 
+	"github.com/egoist/mygo"
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
@@ -22,28 +24,44 @@ type panelSource[T any] func() T
 func (f panelSource[T]) Get() T  { return f() }
 func (f panelSource[T]) Peek() T { return ui.Untrack(f) }
 
+// gitStatusChanged 用刚读到的分支和改动状态更新项目，在外部切换分支后界面也能跟上。
+func (s *Store) gitStatusChanged(projectID, branch string, dirty bool) {
+	workspace := s.workspace.Peek()
+	projects := s.catalog.projects.Peek()
+	index := slices.IndexFunc(projects, func(p desk.Project) bool { return p.ID == projectID })
+	project := workspace.Project
+	if project.ID != projectID {
+		if index < 0 {
+			return
+		}
+		project = projects[index]
+	}
+	if project.Branch == branch && project.Dirty == dirty {
+		return
+	}
+	project.Branch, project.Dirty = branch, dirty
+	if workspace.Project.ID == projectID {
+		workspace.Project = project
+		s.workspace.Set(workspace)
+	}
+	s.catalog.putProject(project)
+}
+
 func (s *Store) newPanels() *panels.Panels {
 	project := panelSource[desk.Project](func() desk.Project { return s.workspace.Get().Project })
 	session := panelSource[desk.SessionRef](func() desk.SessionRef { return desk.SessionRef{ProjectID: s.project.Get(), SessionID: s.session.Get()} })
 	p := panels.New(s.shell, project, session)
 	p.SidebarWidth = func() float32 { return s.side.layout.flow.Get() }
 	p.SidebarResizing = s.side.layout.resizing.Get
-	p.NewPage = s.platform.NewPage
+	p.NewPage, p.WindowOrigin = s.platform.NewPage, s.platform.WindowOrigin
+	p.MarkWeb = func(el ui.Element, page *mygo.WebView) { s.markWeb(el, page) }
 	p.Draft = func(text string) { s.currentComposer().AppendText(text) }
 	p.AttachImage = func(data []byte) { s.currentComposer().addPNG(data, "capture.png") }
 	p.Document = s.document
 	p.ChangeCount = func() int { return len(s.changedFiles()) }
 	p.ChangesView = s.changedFilesView
 	p.ToolsView = s.toolsView
-	p.GitStatusChanged = func(projectID, branch string, dirty bool) {
-		workspace := s.workspace.Peek()
-		if workspace.Project.ID != projectID || (workspace.Project.Branch == branch && workspace.Project.Dirty == dirty) {
-			return
-		}
-		workspace.Project.Branch, workspace.Project.Dirty = branch, dirty
-		s.workspace.Set(workspace)
-		s.catalog.putProject(workspace.Project)
-	}
+	p.GitStatusChanged = s.gitStatusChanged
 	p.SwitchBranch = func(projectID, branch string, done func(error)) {
 		s.branches.change("switchProjectBranch", projectID, branch, "已切换到分支", done)
 	}
@@ -74,7 +92,7 @@ func (s *Store) document(name, content string, render bool) {
 		}
 		options.OnLink = func(target string) { s.openLink(resolve(target)) }
 		options.LinkMenu = func(menu *ui.Menu, target string) { s.linkMenu(menu, resolve(target)) }
-		ui.ScrollView().Style(st.Grow(1), st.MinHeight(0), st.Padding(12, 18, 24, 18)).Children(func() { s.withMath(options, func(o *markdown.Options) { markdown.View(content, o) }) })
+		ui.ScrollView().Style(st.Grow(1), st.MinHeight(0), st.Padding(12, 18, 24, 18)).Children(func() { s.withMath(options, func(o *markdown.Options) { markdown.View(groupHTML(content), o) }) })
 	})
 }
 

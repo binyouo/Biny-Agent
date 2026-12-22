@@ -140,6 +140,69 @@ func TestHoverMenusOpenAndCloseWithDelay(t *testing.T) {
 	r.wantNo("选择推理强度")
 }
 
+func TestComposerMenusClickPinsAndToggles(t *testing.T) {
+	r := chatting(t, func(s *SessionState) {
+		s.Usage = &Usage{
+			CapacityUnknown: true,
+			Used:            "43,600",
+			CompactUsed:     "43.6K",
+			CacheHitRate:    "0.0%",
+		}
+	})
+	away := ui.Point{X: 700, Y: 200}
+
+	// 工具与技能：悬停展开后点击应固定打开且移入焦点，移开鼠标不收起，再点一次关闭。
+	toolsBtn, ok := r.AccessNamed("工具与技能")
+	if !ok {
+		t.Fatal("缺少工具与技能按钮")
+	}
+	r.MoveTo(toolsBtn.Bounds.Center())
+	r.Advance(120 * time.Millisecond)
+	r.want("搜索工具与技能")
+	r.ClickAt(toolsBtn.Bounds.Center())
+	r.settle()
+	r.want("搜索工具与技能")
+	if !r.Focused("搜索工具与技能") {
+		t.Fatal("悬停展开后点击工具与技能应把焦点移进搜索框")
+	}
+	r.MoveTo(away)
+	r.Advance(500 * time.Millisecond)
+	r.want("搜索工具与技能")
+	r.ClickAt(toolsBtn.Bounds.Center())
+	r.Advance(500 * time.Millisecond)
+	r.wantNo("搜索工具与技能")
+
+	// 推理强度：直接点击打开后移开鼠标不收起，再次点击关闭。
+	thinkBtn, ok := r.AccessNamed("推理强度 High")
+	if !ok {
+		t.Fatal("缺少推理强度按钮")
+	}
+	r.ClickAt(thinkBtn.Bounds.Center())
+	r.settle()
+	r.want("选择推理强度")
+	r.MoveTo(away)
+	r.Advance(500 * time.Millisecond)
+	r.want("选择推理强度")
+	r.ClickAt(thinkBtn.Bounds.Center())
+	r.Advance(500 * time.Millisecond)
+	r.wantNo("选择推理强度")
+
+	// 上下文占用：点击即可固定打开组成明细，移开鼠标不收起，再次点击关闭。
+	usageBtn, ok := r.AccessNamed("模型容量未知，最近请求输入 43,600 tokens")
+	if !ok {
+		t.Fatal("缺少上下文占用按钮")
+	}
+	r.ClickAt(usageBtn.Bounds.Center())
+	r.settle()
+	r.want("平均缓存命中率")
+	r.MoveTo(away)
+	r.Advance(500 * time.Millisecond)
+	r.want("平均缓存命中率")
+	r.ClickAt(usageBtn.Bounds.Center())
+	r.Advance(500 * time.Millisecond)
+	r.wantNo("平均缓存命中率")
+}
+
 func TestQueueRowsReorderEditAndSteer(t *testing.T) {
 	r := chatting(t, func(s *SessionState) {
 		s.Busy, s.RunID = true, "run-1"

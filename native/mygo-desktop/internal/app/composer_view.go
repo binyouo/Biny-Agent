@@ -23,13 +23,13 @@ func (s *Store) composerArea(hero func() bool) {
 			if hero() {
 				return 32
 			}
-			return 12
+			return 16
 		}),
 		st.PaddingRight(func() float32 {
 			if hero() {
 				return 32
 			}
-			return 12
+			return 16 + s.panels.RailInset()
 		}),
 		st.PaddingBottom(func() float32 {
 			if hero() {
@@ -59,6 +59,7 @@ func (s *Store) composerArea(hero func() bool) {
 					}
 				})
 			})
+			s.contextStrip()
 			// 以草稿对象为准重建：新会话拿到正式 ID 后仍是同一份草稿，输入区不会中断。
 			ui.DynamicOn(func() *Composer { return s.composer(s.composerKey()) }, (*Composer).view)
 		})
@@ -132,17 +133,18 @@ func runtimeMessage(workspace desk.Workspace) string {
 // composerView 是输入区一次显示期间的状态：打开的菜单、光标位置和补全。
 type composerView struct {
 	*Composer
-	thinking, models, tools *hoverMenu
-	dragging                *ui.Signal[bool]
-	complete                *completion
+	thinking, models, tools, usageMenu *hoverMenu
+	dragging                           *ui.Signal[bool]
+	complete                           *completion
 }
 
 func (c *Composer) view() {
 	s := c.s
 	v := &composerView{Composer: c, dragging: ui.NewSignal(false)}
-	v.thinking, v.models, v.tools = newHoverMenu(), newHoverMenu(), newHoverMenu()
-	for _, menu := range []*hoverMenu{v.thinking, v.tools} {
-		menu.others = []*hoverMenu{v.thinking, v.models, v.tools}
+	v.thinking, v.models, v.tools, v.usageMenu = newHoverMenu(), newHoverMenu(), newHoverMenu(), newHoverMenu()
+	menus := []*hoverMenu{v.thinking, v.models, v.tools, v.usageMenu}
+	for _, menu := range menus {
+		menu.others = menus
 	}
 	v.complete = newCompletion(v)
 	droppable := func() bool { return ui.Untrack(c.addBlocked) == "" }
@@ -256,9 +258,10 @@ func (v *composerView) form() {
 	chatting := func() bool { return !v.s.hero() }
 	ui.Column().Style(
 		st.Width(st.Fill), st.MinHeight(104), st.When(chatting, st.MinHeight(128)),
-		st.BorderWidth(1), st.BorderColor(kit.Border), st.Radius(16), st.Background(kit.Raised), st.TextColor(kit.Text),
-		st.Shadow(st.BoxShadow{Y: 2, Blur: 12, Color: kit.ShadowSoft}),
-		st.FocusWithin(st.BorderColor(kit.BorderStrong), st.Shadow(st.BoxShadow{Y: 4, Blur: 18, Color: kit.Shadow})),
+		st.BorderWidth(1), st.Radius(16), st.Background(kit.Raised), st.TextColor(kit.Text),
+		// 聚焦时只把边框提亮一点。更亮的描边加上更大的阴影，在深色背景上像一圈白边。
+		st.BorderColor(kit.BorderSubtle), st.Shadow(st.BoxShadow{Y: 1, Blur: 6, Color: kit.Fade(kit.ShadowSoft, 0.05)}),
+		st.FocusWithin(st.BorderColor(kit.Border)),
 		kit.Interactive(kit.Quick),
 	).Children(func() {
 		ui.Show(func() bool { return v.attachments() > 0 }, v.attachmentList)
@@ -292,7 +295,10 @@ func (v *composerView) editor(f *field) {
 			st.Width(st.Fill), st.Padding(0), st.MinHeight(64), st.MaxHeight(176),
 			kit.Font(composerFontSize), st.FixedLineHeight(kit.Scaled(composerLineHeight)),
 			st.TextColor(kit.Text), st.PlaceholderColor(kit.Tertiary), st.When(c.locked, st.Opacity(0.68)),
+			// 空输入框右上角显示快捷键，占位文字让开它的宽度。
+			st.When(func() bool { return f.text.Get() == "" }, st.PaddingRight(52)),
 		)
+		ui.Show(func() bool { return f.text.Get() == "" }, focusKeys)
 		newDecorations(v, f, input).attach()
 		v.complete.attach(box, input)
 		if !ui.Untrack(s.settings.IsOpen) && s.project.Peek() != "" {
@@ -301,17 +307,32 @@ func (v *composerView) editor(f *field) {
 	})
 }
 
+// focusKeys 提示把焦点移到输入框的快捷键。
+func focusKeys() {
+	ui.Row().AccessHidden(true).IgnoreInput(true).Style(st.Position(st.Absolute), st.Top(12), st.Right(14), st.Gap(3)).Children(func() {
+		command := "⌘"
+		if !kit.Mac {
+			command = "Ctrl"
+		}
+		for _, key := range []string{command, "L"} {
+			ui.Text(key).Style(st.When(!kit.Mac, st.Padding(0, 4)), st.MinWidth(18), st.Height(18), st.TextAlign(st.Center), st.FixedLineHeight(18), st.Radius(5), st.Background(kit.Fade(kit.Text, 0.06)), kit.Font(11), st.TextColor(kit.Tertiary))
+		}
+	})
+}
+
 func (c *Composer) placeholder() string {
 	state := c.state()
 	switch {
 	case state.ExternalAgent && state.Busy:
-		return "等待 Agent 完成，可先撰写下一条消息…"
+		return "Agent 正在运行，可以先写下一条"
 	case c.resuming() && state.Recovery.CanContinue:
-		return "任务已暂停 · 按 Enter 继续，或输入新指令…"
+		return "任务已暂停，按 Enter 继续，或输入新要求"
 	case state.Busy:
-		return "输入下一条消息…"
+		return "继续输入，Enter 排队，" + kit.Shortcut("Enter") + " 补充本轮"
+	case c.sessionID == "":
+		return "描述任务，/ 使用命令和技能，@ 引用文件或会话"
 	}
-	return "输入消息…"
+	return "输入 / 使用命令和技能，@ 引用文件或会话"
 }
 
 // onKey 处理输入区快捷键。输入法组字时的按键由系统处理，不会走到这里。
@@ -448,12 +469,17 @@ func (a action) button(content func()) ui.Element {
 }
 
 func (v *composerView) toolbar() {
-	ui.Row().Style(st.Width(st.Fill), st.MinHeight(44), st.NoShrink(true), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(6), st.Padding(0, 8, 8, 8)).Children(func() {
+	ui.Row().Style(st.Width(st.Fill), st.MinHeight(42), st.NoShrink(true), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(6), st.Padding(0, 8, 8, 5)).Children(func() {
 		ui.Row().Style(kit.Grow, st.Align(st.Center), st.Gap(8), st.Overflow(st.Clip)).Children(func() {
 			v.addButton()
 			ui.Show(func() bool { model, _, ok := v.s.currentModel(); return !ok || model.UsesTools() }, v.toolsButton)
-			ui.Show(func() bool { _, level, _ := v.s.currentModel(); return level != "" }, v.thinkingButton)
-			v.modelButton()
+			ui.Row().Style(st.MinWidth(0), st.Align(st.Center)).Children(func() {
+				v.modelButton()
+				ui.Show(func() bool { _, level, _ := v.s.currentModel(); return level != "" }, func() {
+					ui.Box().Style(st.Width(1), st.Height(14), st.NoShrink(true), st.Background(kit.Border))
+					v.thinkingButton()
+				})
+			})
 			ui.Show(func() bool { model, _, _ := v.s.currentModel(); return model.Fast() }, v.fastButton)
 			ui.DynamicOn(v.s.personal.Get, func(p *personalUI) {
 				if p != nil {
@@ -477,7 +503,7 @@ func (v *composerView) addButton() {
 		label: text("添加附件"), blocked: func() bool { return v.addBlocked() != "" },
 		tip: func() string { return firstOf(v.addBlocked(), "添加附件") },
 		run: func() { v.s.platform.ChooseFiles(func(files []string) { v.AddFiles(files, false) }) },
-	}.button(func() { kit.Icon("add", 16) }).Style(st.Size(32), st.Radius(16), st.NoShrink(true))
+	}.button(func() { kit.Icon("add-bold", 18) }).Style(st.Size(32), st.Radius(16), st.NoShrink(true))
 }
 
 func (v *composerView) memoryButton() {
@@ -548,7 +574,7 @@ func (v *composerView) sendButton() {
 		case v.editing():
 			return "替换这条消息并重新生成"
 		case v.running():
-			return "Enter 排队，⌘Enter 补充本轮"
+			return "Enter 排队，" + kit.Shortcut("Enter") + " 补充本轮"
 		}
 		return "发送消息"
 	}).FocusRing(false).DimDisabled(false).Disabled(blocked).OnClick(func() { v.Send("") }).Style(

@@ -9,6 +9,7 @@ import (
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 )
 
@@ -102,8 +103,24 @@ func (s *Store) slashDialog() {
 				kit.FilledIconButton("close", 28, 16, "关闭", dismiss)
 			})
 			ui.ScrollView().Style(st.Width(st.Fill), st.MinHeight(0), st.Padding(16)).Children(func() {
+				if r.body != nil {
+					r.body()
+					return
+				}
 				ui.Text(r.Content).Selectable().Style(st.Width(st.Fill), st.Font(kit.MonoFont), kit.Font(13), st.LineHeight(1.5))
 			})
 		})
+	})
+}
+
+// notify 转交后台给出的通知。点按后打开对应会话。
+func (s *Store) notify(note struct{ Title, Body, ProjectID, SessionID string }) {
+	if s.platform.Notify == nil {
+		return
+	}
+	s.platform.Notify(note.Title, note.Body, func() {
+		if note.SessionID != "" && !s.isCurrent(note.ProjectID, note.SessionID) {
+			s.OpenSession(desk.SessionRef{ProjectID: note.ProjectID, SessionID: note.SessionID})
+		}
 	})
 }

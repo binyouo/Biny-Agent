@@ -28,6 +28,7 @@ type mathResult struct{ Formulas []*equation }
 // Markdown 的行内对象是同步构造的，Draw 可能每帧调用，绘制期间不能再发请求。
 func (s *Store) withMath(opts *markdown.Options, render func(*markdown.Options)) {
 	c := ui.Current()
+	open := map[string]*ui.Signal[bool]{}
 	ui.DynamicOn(func() bool { return c.Theme().Dark }, func(dark bool) {
 		cache := map[formula]*equation{}
 		var pending []formula
@@ -89,7 +90,8 @@ func (s *Store) withMath(opts *markdown.Options, render func(*markdown.Options))
 			}
 			return nil
 		}
-		options := &markdown.Options{Extensions: opts.Extensions, Theme: opts.Theme, ShareSelection: opts.ShareSelection, OnLink: opts.OnLink, LinkMenu: opts.LinkMenu, PreserveLineBreaks: opts.PreserveLineBreaks, Block: opts.Block, Code: opts.Code, HTML: opts.HTML}
+		options := &markdown.Options{Extensions: opts.Extensions, Theme: opts.Theme, ShareSelection: opts.ShareSelection, OnLink: opts.OnLink, LinkMenu: opts.LinkMenu, PreserveLineBreaks: opts.PreserveLineBreaks, Block: opts.Block, Code: opts.Code}
+		options.HTML = func(raw string) { (&htmlView{s: s, o: options, open: open, key: raw}).show(raw) }
 		options.InlineMath = func(tex string, size float32) (markdown.InlineObject, bool) {
 			item := lookup(formula{tex, size, false})
 			if item == nil {
@@ -97,15 +99,18 @@ func (s *Store) withMath(opts *markdown.Options, render func(*markdown.Options))
 			}
 			return markdown.InlineObject{Width: item.Width, Height: item.Height, Depth: item.Depth, Draw: func(p *ui.Painter, r ui.Rect) { p.Image(item.source, r, ui.Contain) }}, true
 		}
-		// 表格的工具栏会另建 Markdown 视图，单元格需要复用当前文档的公式缓存。
-		if opts.Block != nil {
-			options.Block = func(doc *parser.Document, i int) bool {
-				if doc.Block(i).Kind == parser.Table {
-					s.chatTable(doc, i, func() bool { return false }, options.InlineMath)
-					return true
-				}
-				return opts.Block(doc, i)
+		// 单元格和 HTML 里的 Markdown 会另建视图，复用当前文档的公式缓存和折叠状态。
+		options.Block = func(doc *parser.Document, i int) bool {
+			switch {
+			case (&htmlView{s: s, o: options, open: open}).inlineSection(doc, i):
+				return true
+			case opts.Block == nil:
+				return false
+			case doc.Block(i).Kind == parser.Table:
+				s.chatTable(doc, i, func() bool { return false }, options)
+				return true
 			}
+			return opts.Block(doc, i)
 		}
 		options.Math = func(tex string) {
 			item := lookup(formula{tex, opts.Theme.FontSize, true})

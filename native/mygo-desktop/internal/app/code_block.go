@@ -15,8 +15,8 @@ import (
 	"github.com/egoist/mygo/ui/syntax"
 )
 
-// 工具调用代码块的版式对应 Alma 的 CodeBlock / BashOutputDisplay（alma-reverse notes/40）
-// 和 Electron 的 .tool-code-block：无标题条、无行号，参数块用虚线边框，
+// 工具调用代码块分为参数代码块和命令输出两类，版式对应
+// Electron 的 .tool-code-block：无标题条、无行号，参数块用虚线边框，
 // 复制按钮悬停时出现在右上角；命令输出首屏只给 10 行，其余按需展开。
 const (
 	codeBlockLineRatio = 1.55
@@ -24,9 +24,9 @@ const (
 	codeVirtualBytes = 16384
 	codeVirtualLines = 400
 	codeChunkLines   = 32
-	// outputPreviewLines 对应 Alma 的 STREAMING_LINE_LIMIT。
+	// outputPreviewLines 是输出过程中最多显示的行数。
 	outputPreviewLines = 10
-	// outputExpandedHeight 近似 Alma 展开输出的 max-h-[60vh]。
+	// outputExpandedHeight 是展开后输出区的最大高度，约为窗口高度的六成。
 	outputExpandedHeight = 480
 )
 
@@ -42,10 +42,10 @@ type toolCodeOpts struct {
 	MaxHeight        float32
 	// Dashed 用于工具参数，IsError 用红色描边，Wrap 让文字折行而不是横向滚动。
 	Dashed, IsError, Wrap bool
-	// Child 对应子代理内部调用的紧凑参数/结果块。
-	Child bool
 	// Bare 去掉自身的边框和底色，用于嵌进外层输出框。
 	Bare bool
+	// Output 让命令输出折行并保留略宽的行距。
+	Output bool
 	// ExpandKey 非空时将展开状态持久化在 Store.expanded 中，流式更新不回弹。
 	ExpandKey string
 	// OnCopy 替换默认的复制整段文本，如输出被截断时复制完整输出。
@@ -54,7 +54,11 @@ type toolCodeOpts struct {
 
 // toolCodeBlock 显示带语法高亮的只读文本，复制按钮悬停时出现在右上角。
 func (s *Store) toolCodeBlock(o toolCodeOpts) ui.Element {
-	size := max(10, 12*(kit.FontSize.Peek()/kit.DefaultFontSize))
+	size := max(10, kit.SizeSmall*(kit.FontSize.Peek()/kit.DefaultFontSize))
+	ratio := float32(codeBlockLineRatio)
+	if o.Output {
+		ratio = 1.6
+	}
 	trimmed := strings.TrimRight(o.Text, "\n")
 	lines := strings.Split(trimmed, "\n")
 	lang := resolveCodeLanguage(o.Language, o.Target, o.Text)
@@ -62,11 +66,7 @@ func (s *Store) toolCodeBlock(o toolCodeOpts) ui.Element {
 	if maxHeight <= 0 {
 		maxHeight = 340
 	}
-	padTop, padBottom, padLeft := float32(12), float32(12), float32(14)
-	if o.Child {
-		padTop, padBottom, padLeft = 8, 8, 10
-	}
-	natural := float32(len(lines))*size*1.5 + padTop + padBottom + 2
+	natural := float32(len(lines))*size*ratio + 20
 	virtual := len(o.Text) > codeVirtualBytes || len(lines) > codeVirtualLines
 
 	copied := ui.NewSignal(false)
@@ -112,7 +112,7 @@ func (s *Store) toolCodeBlock(o toolCodeOpts) ui.Element {
 			}
 			state := &editor.State{
 				Buffer: buffer, ReadOnly: true, LineNumbers: editor.LineNumbersOff,
-				Font: editor.Font{Family: kit.MonoFont, Size: size}, LineHeight: 1.5,
+				Font: editor.Font{Family: kit.MonoFont, Size: size}, LineHeight: ratio,
 				NoActiveLine: true, NoFolding: true, NoStickyScroll: true, NoScrollPastEnd: true, NoIndentGuides: true,
 				NoInputMethod: true, NoDefinitionClick: true, NoDefinitionLink: true,
 				Theme: &editor.Theme{Background: kit.Code, Text: base},
@@ -123,11 +123,11 @@ func (s *Store) toolCodeBlock(o toolCodeOpts) ui.Element {
 		} else {
 			chunks := chunkCodeSpans(highlightCodeLines(lines, lang, base), codeChunkLines)
 			text := func(attrs ...st.Attr) st.Attr {
-				return st.Of(append([]st.Attr{st.Font(kit.MonoFont), st.FontSize(size), st.LineHeight(1.5), st.TabSize(4), st.TextColor(base)}, attrs...)...)
+				return st.Of(append([]st.Attr{st.Font(kit.MonoFont), st.FontSize(size), st.LineHeight(ratio), st.TabSize(4), st.TextColor(base)}, attrs...)...)
 			}
 			ui.ScrollView().Style(st.Width(st.Fill), st.MinWidth(0), st.MaxHeight(maxHeight)).Children(func() {
 				if o.Wrap {
-					ui.Column().Selectable().Style(st.Width(st.Fill), st.MinWidth(0), st.Padding(padTop, 36, padBottom, padLeft)).Children(func() {
+					ui.Column().Selectable().Style(st.Width(st.Fill), st.MinWidth(0), st.Padding(10, 36, 10, 14)).Children(func() {
 						for _, chunk := range chunks {
 							ui.Spans(chunk).PreserveSpaces().Style(st.Width(st.Fill), text())
 						}
@@ -135,7 +135,7 @@ func (s *Store) toolCodeBlock(o toolCodeOpts) ui.Element {
 					return
 				}
 				ui.Column().Style(st.Width(st.Fill), st.MinWidth(0), st.Overflow(st.ScrollX)).Children(func() {
-					ui.Column().Selectable().Style(st.Padding(padTop, 36, padBottom, padLeft), st.NoShrink(true), st.Align(st.Start)).Children(func() {
+					ui.Column().Selectable().Style(st.Padding(10, 36, 10, 14), st.NoShrink(true), st.Align(st.Start)).Children(func() {
 						for _, chunk := range chunks {
 							ui.Spans(chunk).PreserveSpaces().Style(st.NoWrap(true), text())
 						}
@@ -167,6 +167,7 @@ func (s *Store) toolCodeBlock(o toolCodeOpts) ui.Element {
 
 // commandOutputBlock 显示命令输出：首屏只给前 10 行，其余按需展开，展开后限高滚动。
 func (s *Store) commandOutputBlock(o toolCodeOpts) {
+	o.Output, o.Wrap = true, true
 	lines := strings.Split(strings.TrimRight(o.Text, "\n"), "\n")
 	if len(lines) <= outputPreviewLines {
 		s.toolCodeBlock(o)
@@ -187,7 +188,7 @@ func (s *Store) commandOutputBlock(o toolCodeOpts) {
 	}
 	ui.Column().Role(ui.RoleGroup).Label(firstOf(o.GroupLabel, "命令输出")).Style(
 		st.Width(st.Fill), st.MinWidth(0), st.Overflow(st.Clip),
-		st.Radius(8), st.BorderWidth(1), st.BorderColor(kit.Border), st.Background(kit.Fade(kit.Soft, 0.4)),
+		st.When(!o.Bare, st.Radius(8), st.BorderWidth(1), st.BorderColor(kit.Border), st.Background(kit.Fade(kit.Soft, 0.4))),
 	).Children(func() {
 		ui.DynamicOn(expanded, func(open bool) {
 			part := o
@@ -232,21 +233,25 @@ func highlightCodeLines(lines []string, lang *syntax.Language, base st.Color) []
 			continue
 		}
 		toks, state = lang.Tokenizer.Tokenize(line, state, toks[:0])
-		spans := make([]ui.Span, 0, len(toks)+1)
-		start := 0
-		for _, t := range toks {
-			end := min(t.End, len(line))
-			if end > start {
-				spans = append(spans, ui.Span{Text: line[start:end], Style: tokenStyle(codeSyntaxColors, t.Kind, base)})
-			}
-			start = max(start, end)
-		}
-		if start < len(line) {
-			spans = append(spans, ui.Span{Text: line[start:], Style: st.TextColor(base)})
-		}
-		out[i] = spans
+		out[i] = tokenSpans(line, toks, base)
 	}
 	return out
+}
+
+func tokenSpans(line string, toks []syntax.Token, base st.Color) []ui.Span {
+	spans := make([]ui.Span, 0, len(toks)+1)
+	start := 0
+	for _, t := range toks {
+		end := min(t.End, len(line))
+		if end > start {
+			spans = append(spans, ui.Span{Text: line[start:end], Style: tokenStyle(codeSyntaxColors, t.Kind, base)})
+		}
+		start = max(start, end)
+	}
+	if start < len(line) {
+		spans = append(spans, ui.Span{Text: line[start:], Style: st.TextColor(base)})
+	}
+	return spans
 }
 
 func tokenStyle(cc *markdown.CodeColors, kind syntax.TokenKind, base st.Color) st.Attr {
@@ -286,7 +291,7 @@ func chunkCodeSpans(lines [][]ui.Span, size int) [][]ui.Span {
 }
 
 // resolveCodeLanguage 依次采用适配器给出的语言、文件路径，最后只认 JSON。
-// 与 Alma 一样不去猜其他语言：普通命令输出就是纯文本。
+// 不去猜其他语言：普通命令输出就是纯文本。
 func resolveCodeLanguage(hint, target, text string) *syntax.Language {
 	if name := strings.ToLower(strings.TrimSpace(hint)); name != "" && name != "text" && name != "plaintext" {
 		if lang := syntax.LanguageNamed(name); lang != nil {

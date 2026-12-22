@@ -291,15 +291,12 @@ func (p *providers) acpPanel() {
 			group("首次使用：安装与登录", func() {
 				ui.Text("在终端依次执行，登录完成后回到这里连接。安装需要 Node.js 和 npm。").Style(about)
 				for _, step := range []option{{setup.InstallCommand, "复制安装命令"}, {setup.LoginCommand, "复制登录命令"}} {
-					ui.Column().Style(st.Width(st.Fill), st.Align(st.Start), st.Gap(8)).Children(func() {
-						ui.Text(step.value).Selectable().Style(st.Font(kit.MonoFont), kit.Font(10.5), st.TextColor(kit.Secondary))
-						button(step.label, secondary, func() {
-							ui.Current().WriteClipboard(step.value)
-							say("已复制，请在终端粘贴并执行。", false)
-						}).Disabled(busy)
-					})
+					commandBar(step.value, step.label, func() {
+						ui.Current().WriteClipboard(step.value)
+						say("已复制，请在终端粘贴并执行。", false)
+					}, busy.Get)
 				}
-				ui.Row().Children(func() { button("安装说明", secondary, func() { p.c.OpenURL(setup.DocsURL) }).Disabled(busy) })
+				plainButton("external", "安装说明", quiet, func() { p.c.OpenURL(setup.DocsURL) }).Disabled(busy).Style(st.AlignSelf(st.Start), headerAlign)
 			})
 		})
 		group("启动配置", func() {

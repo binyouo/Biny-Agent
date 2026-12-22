@@ -65,7 +65,7 @@ func TestTableFormulasAfterStreaming(t *testing.T) {
 	r.settle()
 	calls := r.backend.named("render.diagram")
 	if len(calls) != 1 || len(calls[0].Params["formulas"].([]any)) != 1 {
-		t.Fatalf("完成的表格应请求一次公式，实际 %v", calls)
+		t.Fatalf("完成的表格应请求一次公式，实际 %d %v", len(calls), calls[0].Params)
 	}
 	r.answer("render.diagram", 0, params{"formulas": []any{params{"image": formulaStripe(t, 16, 14), "width": 16, "height": 12, "depth": 2}}}, nil)
 	r.Advance(time.Second)

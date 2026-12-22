@@ -9,7 +9,6 @@ import (
 	"io"
 	"log"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
@@ -33,6 +32,11 @@ type desktop struct {
 	supervisor    *bridge.Supervisor
 	queue         *mainqueue.Queue
 	window        *mygo.Window
+	quick         *app.QuickChat
+	quickWindow   *mygo.Window
+	remotes       *app.RemoteClients
+	remoteWindows []*mygo.Window
+	tray          *mygo.Tray
 	quitting      bool
 	confirming    bool
 	captureHidden bool
@@ -68,18 +72,32 @@ func main() {
 						d.show()
 					}
 					d.store.OnPhase(phase, err)
+					d.quick.OnPhase(phase)
+					d.remotes.OnPhase(phase)
 				})
 			},
-			func(event json.RawMessage) { d.queue.PostEvent(func() { d.store.OnEvent(event) }) })
+			func(event json.RawMessage) {
+				d.queue.PostEvent(func() {
+					d.store.OnEvent(event)
+					d.quick.OnEvent(event)
+					d.remotes.OnEvent(event)
+				})
+			})
 		backend = d.supervisor
 	}
-	d.store = app.NewStore(backend, desk.OpenPrefs(filepath.Join(layout.DataDir, "ui", "preferences.json")), d.platform(layout.Shared), func(fn func()) { d.queue.Post(fn) })
+	d.store = app.NewStore(backend, desk.OpenPrefs(filepath.Join(layout.DataDir, "ui", "preferences.json")), d.platform(layout), func(fn func()) { d.queue.Post(fn) })
+	d.quick = app.NewQuickChat(d.store, backend, d.quickActions())
+	d.remotes = app.NewRemoteClients(d.store, backend, d.showRemote)
 	d.lifecycle()
 	mygo.App.WhenReady(func() {
 		mygo.App.SetMenu(d.menu())
 		d.store.SetSystemDark(mygo.Theme.IsDark())
 		mygo.Theme.OnUpdated(func() { d.store.SetSystemDark(mygo.Theme.IsDark()) })
 		d.show()
+		d.registerQuickChat(layout.Shared)
+		d.startTray(layout.Shared)
+		dir, _ := os.Getwd()
+		d.store.Launch(os.Args[1:], dir)
 		if d.supervisor != nil {
 			d.supervisor.Start()
 		} else {
@@ -94,11 +112,17 @@ func main() {
 // dispatch 让一批更新在界面线程执行。有窗口时经由窗口刷新，没有窗口时只更新状态。
 func (d *desktop) dispatch(run func()) {
 	mygo.RunOnMain(func() {
-		if d.window != nil && !d.window.IsDestroyed() {
-			d.window.Update(run)
-			return
+		// 各窗口共用状态：更新只执行一次，之后每个窗口各自重画。
+		ran := false
+		for _, window := range append([]*mygo.Window{d.window, d.quickWindow}, d.remoteWindows...) {
+			if window != nil && !window.IsDestroyed() {
+				window.Update(run)
+				run, ran = func() {}, true
+			}
 		}
-		run()
+		if !ran {
+			run()
+		}
 	})
 }
 
@@ -111,9 +135,18 @@ func (d *desktop) show() {
 	}
 	window := mygo.NewWindow(mygo.WindowOptions{
 		Title: appName, Width: 1480, Height: 920, MinWidth: 800, MinHeight: 600, StateKey: "main",
-		TitleBarStyle: mygo.TitleBarHiddenInset, TrafficLightPosition: &mygo.Point{X: 24, Y: 25}, Content: ui.View(d.store.View),
+		TitleBarStyle: mygo.TitleBarHiddenInset, TrafficLightPosition: &mygo.Point{X: 24, Y: 25}, TitleBarHeight: 40, Content: ui.View(d.store.View),
 	})
 	d.window = window
+	if !kit.Mac {
+		// Windows 上关闭主窗口就是退出。先走退出确认，取消时窗口还在。
+		window.OnClose(func(e *mygo.CloseEvent) {
+			if !d.quitting {
+				e.PreventDefault()
+				mygo.App.Quit()
+			}
+		})
+	}
 	window.OnClosed(func() {
 		d.store.FlushDrafts()
 		if d.window == window {
@@ -123,11 +156,31 @@ func (d *desktop) show() {
 }
 
 func (d *desktop) lifecycle() {
-	// 关闭窗口只收起界面：任务、草稿和选中会话都保留，从 Dock 重新打开即可接上。
+	// 在 macOS 上关闭窗口只收起界面：任务、草稿和选中会话都保留，从 Dock 重新打开即可接上。
 	mygo.App.OnWindowAllClosed(func() {})
 	mygo.App.OnActivate(func(bool) { d.show() })
-	mygo.App.OnSecondInstance(func([]string, string) { d.show() })
+	mygo.App.OnSecondInstance(func(args []string, dir string) {
+		d.show()
+		d.window.Update(func() { d.store.Launch(args, dir) })
+	})
+	mygo.App.OnOpenURL(func(url string) {
+		d.show()
+		d.window.Update(func() { d.store.OpenURL(url) })
+	})
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
+		if !d.quitting && !e.SessionEnding && d.store.SettingsOpen() {
+			// 设置里可能有未保存的更改，先在窗口里问清楚；确认后设置关闭，再走一遍退出。
+			e.PreventDefault()
+			d.show()
+			d.window.Update(func() {
+				d.store.CloseSettings(func(closed bool) {
+					if closed {
+						mygo.App.Quit()
+					}
+				})
+			})
+			return
+		}
 		if d.quitting || e.SessionEnding || !d.store.HasRunningTasks() {
 			d.quitting = true
 			return
@@ -165,11 +218,13 @@ func (d *desktop) lifecycle() {
 		if d.supervisor != nil {
 			d.supervisor.Stop()
 		}
+		d.remotes.Close()
+		d.quick.Close()
 		d.store.Close()
 	})
 }
 
-func (d *desktop) platform(shared bool) app.Platform {
+func (d *desktop) platform(layout host.Layout) app.Platform {
 	open := func(options mygo.OpenDialogOptions, done func([]string)) {
 		options.Parent = d.window
 		// 系统面板会阻塞到用户选择，不能占用界面线程。
@@ -184,12 +239,28 @@ func (d *desktop) platform(shared bool) app.Platform {
 		}()
 	}
 	return app.Platform{
-		Shared: shared,
+		Shared: layout.Shared, CaptureBackgrounds: layout.CaptureBackgrounds, TextReader: layout.TextReader,
+		CaptureWindow: func(done func([]byte, error)) {
+			window := d.window
+			if window == nil || window.IsDestroyed() {
+				done(nil, fmt.Errorf("当前窗口已关闭"))
+				return
+			}
+			// 画面在界面线程上重绘，编码放到后台，窗口不会卡住。
+			go func() { done(window.CapturePage()) }()
+		},
 		NewPage: func(options mygo.WebViewOptions) (*mygo.WebView, error) {
 			if d.window == nil || d.window.IsDestroyed() {
 				return nil, fmt.Errorf("当前窗口已关闭")
 			}
 			return d.window.NewWebView(options)
+		},
+		WindowOrigin: func() (float32, float32) {
+			if d.window == nil || d.window.IsDestroyed() {
+				return 0, 0
+			}
+			bounds := d.window.ContentBounds()
+			return float32(bounds.X), float32(bounds.Y)
 		},
 		ChooseFiles: func(done func([]string)) {
 			open(mygo.OpenDialogOptions{Title: "添加附件", ButtonLabel: "添加", Multiple: true}, done)
@@ -199,10 +270,28 @@ func (d *desktop) platform(shared bool) app.Platform {
 				log.Printf("打开链接失败：%v", err)
 			}
 		},
-		RevealPath: func(path string) { _ = mygo.Shell.RevealItem(path) },
+		// 项目内的相对路径用斜杠拼接，Windows 的文件资源管理器只认反斜杠。
+		RevealPath: func(path string) { _ = mygo.Shell.RevealItem(filepath.FromSlash(path)) },
+		Notify: func(title, body string, open func()) {
+			if d.window != nil && !d.window.IsDestroyed() && d.window.IsFocused() {
+				return
+			}
+			note := mygo.NewNotification(mygo.NotificationOptions{Title: title, Body: body, Silent: true})
+			note.OnClick(func() {
+				d.show()
+				d.window.Update(open)
+			})
+			// 首次发送会等用户决定是否允许通知，不能占用界面线程。
+			go func() {
+				if err := note.Show(); err != nil && !errors.Is(err, mygo.ErrNotificationsDenied) {
+					log.Printf("发送通知失败：%v", err)
+				}
+			}()
+		},
+		ActivityState: d.setTrayState,
 		Speak: func(text string, done func()) func() {
 			ctx, cancel := context.WithCancel(context.Background())
-			cmd := exec.CommandContext(ctx, "/usr/bin/say")
+			cmd := speechCommand(ctx)
 			cmd.Stdin = strings.NewReader(text)
 			if err := cmd.Start(); err != nil {
 				cancel()
@@ -223,6 +312,10 @@ func (d *desktop) platform(shared bool) app.Platform {
 
 func (d *desktop) menu() *mygo.Menu {
 	item := func(label, accelerator string, run func()) *mygo.MenuItem {
+		if !kit.Mac {
+			// Windows 的菜单快捷键先于内容处理，会抢走终端里的 Ctrl+K、Ctrl+L 等。界面自己登记了同样的组合键，焦点在终端时让给终端。
+			accelerator = ""
+		}
 		return &mygo.MenuItem{Label: label, Accelerator: accelerator, Click: func(*mygo.MenuItem, *mygo.Window) {
 			d.show()
 			d.window.Update(func() {
@@ -249,6 +342,7 @@ func (d *desktop) menu() *mygo.Menu {
 		{Label: "文件", Submenu: []*mygo.MenuItem{
 			item("新建任务", "CmdOrCtrl+N", d.store.NewTopLevelTask),
 			item("打开项目…", "CmdOrCtrl+O", d.store.OpenProject),
+			{Label: "快速对话", Click: func(*mygo.MenuItem, *mygo.Window) { d.toggleQuickChat() }},
 			mygo.Separator(),
 			role(mygo.RoleClose, "关闭窗口"),
 		}},
@@ -263,6 +357,12 @@ func (d *desktop) menu() *mygo.Menu {
 			item("快速搜索", "CmdOrCtrl+K", d.store.OpenSearch),
 			item("显示或隐藏侧边栏", "CmdOrCtrl+B", d.store.ToggleSidebar),
 			item("聚焦任务输入", "CmdOrCtrl+L", d.store.FocusInput),
+			item("后台运行…", "", d.store.OpenRuntime),
+			// 设置窗口也可以截取，不避让弹窗。
+			{Label: "截取窗口…", Accelerator: "CmdOrCtrl+Shift+S", Click: func(*mygo.MenuItem, *mygo.Window) {
+				d.show()
+				d.window.Update(d.store.CaptureWindow)
+			}},
 			mygo.Separator(),
 			item("实际大小", "CmdOrCtrl+0", func() { d.store.ChangeFontSize(0) }),
 			item("放大", "CmdOrCtrl+Plus", func() { d.store.ChangeFontSize(1) }),

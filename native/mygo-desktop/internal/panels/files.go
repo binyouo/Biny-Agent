@@ -6,7 +6,6 @@ import (
 	"net/url"
 	"path"
 	"strings"
-	"time"
 
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -386,23 +385,16 @@ func (f *files) imageDocument(file *preview) {
 				failure.Set("图片无法内联预览，请使用系统应用打开。")
 			}
 		}, "readInlineImage", f.project, file.Path, false)
-		fit := ui.NewSignal(true)
-		zoom := ui.NewSignal(100)
-		rotation := ui.NewSignal(0)
 		ui.Dynamic(func() {
 			src := source.Get()
 			why := failure.Get()
+			view := kit.NewImageView(src)
 			toolbar(func() {
 				ui.Text(ext).Style(kit.Font(11), st.TextColor(kit.Tertiary))
 				if src != nil {
 					w, h := ui.ImageSize(src)
 					ui.Text(fmt.Sprintf("%d × %d", int(w), int(h))).Style(kit.Font(11), st.TextColor(kit.Tertiary), kit.Tabular)
-					toolButton("minus", 24, 14, "缩小图片", func() { fit.Set(false); zoom.Update(func(v int) int { return max(25, int(float32(v)/1.25)) }) }).Disabled(func() bool { return !fit.Get() && zoom.Get() <= 25 })
-					ui.Text(func() string { return fmt.Sprintf("%d%%", zoom.Get()) }).Style(kit.Font(11), st.TextColor(kit.Secondary), kit.Tabular)
-					toolButton("add", 24, 14, "放大图片", func() { fit.Set(false); zoom.Update(func(v int) int { return min(400, int(float32(v)*1.25)) }) }).Disabled(func() bool { return !fit.Get() && zoom.Get() >= 400 })
-					toolButton("undo", 24, 14, "向左旋转图片", func() { rotation.Update(func(v int) int { return v - 90 }) })
-					toolButton("redo", 24, 14, "向右旋转图片", func() { rotation.Update(func(v int) int { return v + 90 }) })
-					toolButton("expand", 24, 14, "适应窗口", func() { fit.Set(true); zoom.Set(100); rotation.Set(0) })
+					view.Controls(24)
 				}
 			})
 			switch {
@@ -411,36 +403,7 @@ func (f *files) imageDocument(file *preview) {
 			case src == nil:
 				progress("正在读取图片…")
 			default:
-				w, h := ui.ImageSize(src)
-				scale := func() float32 { return float32(zoom.Get()) / 100 }
-				swapped := func() bool {
-					deg := rotation.Get() % 180
-					return deg == 90 || deg == -90
-				}
-				ui.Box().Style(kit.Grow, st.MinHeight(0), st.Width(st.Fill), st.Overflow(st.Scroll), st.Background(kit.Code), st.Align(st.Center), st.Justify(st.Center)).Children(func() {
-					ui.Show(fit.Get, func() {
-						ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain).Style(
-							st.MaxWidth(st.Percent(100)), st.MaxHeight(st.Percent(100)), st.Width(st.Fill), st.Height(st.Fill),
-							st.Rotate(func() float32 { return float32(rotation.Get()) }),
-						)
-					}, func() {
-						ui.Image(func() ui.ImageSource { return src }).Fit(ui.Contain).Style(
-							st.Width(func() float32 {
-								if swapped() {
-									return max(24, h*scale())
-								}
-								return max(24, w*scale())
-							}),
-							st.Height(func() float32 {
-								if swapped() {
-									return max(16, w*scale())
-								}
-								return max(16, h*scale())
-							}),
-							st.Rotate(func() float32 { return float32(rotation.Get()) }),
-						)
-					})
-				})
+				view.Canvas(kit.Grow)
 			}
 		})
 	})
@@ -532,18 +495,16 @@ func fileMediaControls(p *ui.VideoPlayer, kind, name string) {
 	ui.Row().Style(st.Align(st.Center), st.Gap(6)).Children(func() {
 		ui.Show(p.IsPlaying, func() { kit.FilledIconButton("pause", 28, 14, "暂停播放", p.Pause) }, func() { kit.FilledIconButton("play", 28, 14, "继续播放", p.Play) })
 		kit.Ellipsis(name).Style(kit.Grow)
-		stamp := func(d time.Duration) string { return fmt.Sprintf("%d:%02d", int(d/time.Minute), int(d/time.Second)%60) }
-		ui.Text(func() string { return stamp(p.Position()) + " / " + stamp(p.Duration()) }).Style(st.FontSize(11), st.TextColor(kit.Secondary), kit.Tabular)
+		ui.Text(func() string { return kit.VideoTime(p.Position()) + " / " + kit.VideoTime(p.Duration()) }).Style(st.FontSize(11), st.TextColor(kit.Secondary), kit.Tabular)
 		muted := ui.NewSignal(p.Muted())
 		ui.Show(muted, func() {
 			kit.FilledIconButton("volume-off", 28, 14, "取消静音", func() { p.SetMuted(false); muted.Set(false) })
 		}, func() { kit.FilledIconButton("volume", 28, 14, "静音", func() { p.SetMuted(true); muted.Set(true) }) })
+		if kind == "video" {
+			kit.VideoFull(p, name)
+		}
 	})
-	ui.Show(func() bool { return p.Duration() > 0 }, func() {
-		elapsed := ui.NewSignal(float64(0))
-		ui.Watch(p.Position, func(now, _ time.Duration) { elapsed.Set(float64(now) / float64(ui.Untrack(p.Duration))) })
-		ui.Slider(elapsed, 0, 1).Label("播放进度").Style(st.Width(st.Fill)).OnChange(func() { p.Seek(time.Duration(elapsed.Peek() * float64(ui.Untrack(p.Duration)))) })
-	})
+	ui.Show(func() bool { return p.Duration() > 0 }, func() { kit.VideoSeek(p).Style(st.Width(st.Fill)) })
 }
 
 func (f *files) document(file *preview) {

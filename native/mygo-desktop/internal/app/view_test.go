@@ -143,27 +143,20 @@ func TestChatColumnWidth(t *testing.T) {
 		if !ok || info.Bounds.W != tc.want {
 			t.Fatalf("window %.0f: column %.1f, want %.1f", tc.window, info.Bounds.W, tc.want)
 		}
-		// 输入框外框（内边距 14 + 边框 1）在让出右侧检查器轨道的主区域居中；
-		// 对话列在关闭检查器时还会为轨道卡片留出宽度，因此中心向左偏移 RailInset/2。
+		// 输入框外框（内边距 14 + 边框 1）应与对话列左右精确对齐。
 		input, ok := r.AccessNamed("任务输入")
 		if !ok {
 			t.Fatalf("window %.0f: missing composer input", tc.window)
 		}
 		compLeft := input.Bounds.X - 15
 		compRight := input.Bounds.X + input.Bounds.W + 15
-		chatCenter := info.Bounds.X + info.Bounds.W/2
-		sidebar := r.store.side.layout.flow.Get()
-		mainWidth := tc.window - sidebar
-		mainCenter := sidebar + mainWidth/2
-		if diff := chatCenter - (mainCenter - r.store.panels.RailInset()/2); diff < -1 || diff > 1 {
-			t.Fatalf("window %.0f: chat center %.1f off %.1f", tc.window, chatCenter, diff)
+		chatLeft := info.Bounds.X
+		chatRight := info.Bounds.X + info.Bounds.W
+		if diff := compLeft - chatLeft; diff < -1 || diff > 1 {
+			t.Fatalf("window %.0f: composer left %.1f != chat left %.1f", tc.window, compLeft, chatLeft)
 		}
-		wantComp := min(contentWidth, mainWidth-24)
-		if diff := (compRight - compLeft) - wantComp; diff < -1 || diff > 1 {
-			t.Fatalf("window %.0f: composer width %.1f, want %.1f", tc.window, compRight-compLeft, wantComp)
-		}
-		if diff := (compLeft+compRight)/2 - mainCenter; diff < -1 || diff > 1 {
-			t.Fatalf("window %.0f: composer center %.1f off %.1f", tc.window, (compLeft+compRight)/2, diff)
+		if diff := compRight - chatRight; diff < -1 || diff > 1 {
+			t.Fatalf("window %.0f: composer right %.1f != chat right %.1f", tc.window, compRight, chatRight)
 		}
 	}
 }

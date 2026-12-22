@@ -2,6 +2,8 @@ package app
 
 import (
 	"net/url"
+	"path"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -12,7 +14,18 @@ type mediaReference struct {
 	path, remote string
 }
 
+// name 是播放条上显示的名称，联网地址完整显示。
+func (r mediaReference) name() string {
+	if r.remote != "" {
+		return r.remote
+	}
+	return path.Base(r.path)
+}
+
 func chatMediaReference(raw, root string) (mediaReference, bool) {
+	if windowsPath.MatchString(raw) && windowsPath.MatchString(root) {
+		raw = (&url.URL{Scheme: "file", Path: "/" + strings.ReplaceAll(raw, `\`, "/")}).String()
+	}
 	if raw == "" || strings.HasPrefix(raw, "//") || strings.Contains(raw, "\\") {
 		return mediaReference{}, false
 	}
@@ -41,6 +54,9 @@ type chatMedia struct {
 	kind        string
 	sources     []mediaReference
 	loop, muted bool
+	// poster 是播放前的封面。项目里的图片直接显示，联网图片点按后才加载。width、height 是作者声明的尺寸，未声明时为零。
+	poster        mediaReference
+	width, height float32
 }
 
 // 只接管完整的媒体段落，避免吞掉混排正文或把未写完的标签交给播放器。
@@ -81,6 +97,18 @@ func parseChatMedia(source, root string) (chatMedia, bool) {
 				result.loop = token.Data == result.kind
 			case "muted":
 				result.muted = token.Data == result.kind
+			case "poster":
+				if ref, ok := chatMediaReference(attr.Val, root); ok && token.Data == "video" {
+					result.poster = ref
+				}
+			case "width", "height":
+				if size, err := strconv.ParseFloat(strings.TrimSuffix(attr.Val, "px"), 32); err == nil && size > 0 && token.Data == "video" {
+					if attr.Key == "width" {
+						result.width = float32(size)
+					} else {
+						result.height = float32(size)
+					}
+				}
 			}
 		}
 	}

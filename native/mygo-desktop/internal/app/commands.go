@@ -14,6 +14,8 @@ import (
 
 // slashResult 是一条命令的输出，在弹窗里显示。
 type slashResult struct {
+	// body 不为空时代替纯文字的 Content。
+	body       func()
 	Command    string `json:"command"`
 	Title      string `json:"title"`
 	Content    string `json:"content"`

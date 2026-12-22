@@ -10,6 +10,7 @@ import (
 	"github.com/egoist/mygo/ui"
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 )
 
 const (
@@ -18,6 +19,8 @@ const (
 	// reflowWindow 内的列表变化播放位移动画，其余刷新直接到位。
 	reflowWindow   = 1500 * time.Millisecond
 	sortPreference = "biny:sidebar:project-sort"
+	// listSettleTime 略长于 kit.Collapse 的展开动画。列表高度稳定后再滚动，否则只能滚到旧的底部。
+	listSettleTime = 260 * time.Millisecond
 )
 
 // deletion 是一条会话被删除时的显示阶段。
@@ -56,6 +59,9 @@ type sidebar struct {
 	armed                      *ui.Signal[bool]
 	disarm                     func()
 	tree                       *ui.Memo[*sideTree]
+	// revealed 是标题栏要求滚到可见处的行，会话为空时指项目。
+	revealed *ui.Signal[desk.SessionRef]
+	unreveal func()
 }
 
 func newSidebar(s *Store) *sidebar {
@@ -69,7 +75,7 @@ func newSidebar(s *Store) *sidebar {
 		openProjects: ui.NewSet[string](), openSessions: ui.NewSet[desk.SessionRef](), showAll: ui.NewSet[string](),
 		selecting: ui.NewSignal(false), selected: ui.NewSet[desk.SessionRef](),
 		deletions: ui.NewSignalFunc(map[desk.SessionRef]deletion{}, nil), deleteError: ui.NewSignal(""),
-		dragging: ui.NewSignal(""), drop: ui.NewSignal(dropMark{}), armed: ui.NewSignal(false),
+		dragging: ui.NewSignal(""), drop: ui.NewSignal(dropMark{}), armed: ui.NewSignal(false), revealed: ui.NewSignal(desk.SessionRef{}),
 	}
 }
 
@@ -176,6 +182,75 @@ func (d *sidebar) canLoadRoots(projectID string) bool {
 		}
 	}
 	return count >= sessionPageSize
+}
+
+// reveal 展开侧栏、分区和项目，把当前会话滚到可见处。新任务还没有会话，滚到项目。
+func (d *sidebar) reveal(ref desk.SessionRef) {
+	tree, id := ui.Untrack(d.tree.Get), ref.ProjectID
+	project, ok := tree.projects[id]
+	if !ok {
+		return
+	}
+	if l := &d.layout; l.collapsed.Peek() && l.phase.Peek() != peekPinning {
+		l.toggle()
+	}
+	section, wait := d.projects, time.Duration(0)
+	if project.Pinned {
+		section = d.pinned
+	}
+	if !section.Peek() || !d.openProjects.Has(id) {
+		wait = listSettleTime
+	}
+	section.Set(true)
+	d.openProjects.Add(id)
+	// 子会话要逐级展开父会话，排在后面的一级会话要先显示全部。
+	root := ref
+	for depth := 0; depth < len(tree.sessions); depth++ {
+		parent := desk.SessionRef{ProjectID: id, SessionID: tree.sessions[root].ParentSessionID}
+		if _, loaded := tree.sessions[parent]; !loaded {
+			break
+		}
+		if !ui.Untrack(func() bool { return d.sessionOpen(parent) }) {
+			d.toggleSession(parent)
+			wait = listSettleTime
+		}
+		root = parent
+	}
+	switch at := slices.Index(tree.roots[id], root); {
+	case at < 0:
+		ref.SessionID = ""
+	case at >= projectSessionLimit && !d.showAll.Has(id):
+		d.showAll.Add(id)
+		wait = listSettleTime
+	}
+	stop(&d.unreveal)
+	d.revealed.Set(desk.SessionRef{})
+	d.unreveal = d.layout.after(wait, func() {
+		d.revealed.Set(ref)
+		// 留一点时间给刚加载出来的行，之后重建的行不再滚动。
+		d.unreveal = d.layout.after(time.Second, func() {
+			d.unreveal = nil
+			d.revealed.Set(desk.SessionRef{})
+		})
+	})
+}
+
+// scrollTo 在 reveal 指向这一行时把它滚到可见处。
+func (d *sidebar) scrollTo(row ui.Element, ref desk.SessionRef) {
+	// 挂载时就已指向它，说明这一行刚加载出来，列表还在长高。
+	wait := listSettleTime
+	ui.Watch(func() bool { return d.revealed.Get() == ref }, func(on, _ bool) {
+		delay := wait
+		wait = 0
+		if !on {
+			return
+		}
+		d.layout.after(delay, func() {
+			if row.Valid() {
+				row.ScrollIntoView(ui.ScrollIntoViewOptions{NearestContainer: true, Animation: &ui.Animation{Duration: kit.Base, Ease: kit.EaseStandard}})
+			}
+		})
+	})
 }
 
 func countLabel(count int, more bool) string {

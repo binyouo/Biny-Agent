@@ -36,7 +36,7 @@ func (s *Store) listenNativeServices() {
 			if event.Target == "new" {
 				targets[event.ID] = draftKey(c.projectID, "")
 				if c.sessionID != "" {
-					s.NewTask(c.projectID, false, "")
+					s.NewTask(c.projectID, false, false)
 				}
 			} else {
 				targets[event.ID] = c.key
@@ -84,7 +84,7 @@ func (s *Store) listenNativeServices() {
 				}
 				if event.Target == "current" && s.currentComposer() != c {
 					if c.sessionID == "" {
-						s.NewTask(c.projectID, false, "")
+						s.NewTask(c.projectID, false, false)
 					} else {
 						s.OpenSession(desk.SessionRef{ProjectID: c.projectID, SessionID: c.sessionID})
 					}

@@ -30,10 +30,15 @@ var FocusRing = st.FocusVisible(st.Shadow(st.BoxShadow{Spread: 1, Color: Accent}
 
 // IconButton 是只有图标的圆形按钮，悬停只提亮图标。名称同时是提示和无障碍名称。
 func IconButton(name string, size, icon float32, label string, run func()) ui.Element {
+	return IconButtonOf(func() string { return name }, size, icon, label, run)
+}
+
+// IconButtonOf 的图标随 name 变化，用于复制成功等短暂反馈。
+func IconButtonOf(name func() string, size, icon float32, label string, run func()) ui.Element {
 	return ui.ButtonBase().Label(label).Tooltip(label).FocusRing(false).OnClick(run).Style(
 		st.Size(size), st.NoShrink(true), st.Radius(size/2), st.Align(st.Center), st.Justify(st.Center), st.TextColor(Secondary),
 		st.Hover(st.TextColor(Text)), st.Pressed(st.Scale(0.94)), st.Disabled(st.Opacity(0.4)), FocusRing, Interactive(120*time.Millisecond),
-	).Children(func() { Icon(name, icon) })
+	).Children(func() { IconOf(name, icon) })
 }
 
 // FilledIconButton 悬停时带底色，用于工具条和面板。
@@ -58,6 +63,9 @@ func PrimaryButton(label string, run func()) ui.Element {
 
 // Grow 让元素占满剩余宽度并允许内容截断。
 var Grow = st.Of(st.Grow(1), st.Basis(0), st.MinWidth(0))
+
+// GrowDown 让元素占满剩余高度并允许内部滚动。
+var GrowDown = st.Of(st.Grow(1), st.Basis(0), st.MinHeight(0))
 
 // Ellipsis 是单行截断的文字，截断时悬停显示全文。
 func Ellipsis[V ui.StringValue](text V) ui.Element {

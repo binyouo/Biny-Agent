@@ -184,7 +184,7 @@ func previewText(p doc) string {
 func foldout(icon string, label func() string, open *ui.Signal[bool], content func()) {
 	ui.Column().Style(st.Width(st.Fill), st.Gap(8)).Children(func() {
 		ui.ButtonBase().Role(ui.RoleDisclosure).Label(label).Expanded(open).FocusRing(false).OnClick(func() { open.Set(!open.Peek()) }).Style(
-			st.Direction(st.Horizontal), st.AlignSelf(st.Start), st.MinHeight(px(32)), pad(0, 8), st.Align(st.Center), st.Gap(6), st.Radius(8), st.TextColor(kit.Secondary), st.Hover(st.TextColor(kit.Text), st.Background(kit.Hover)), focusOutline, colors(fast),
+			st.Direction(st.Horizontal), st.AlignSelf(st.Start), st.MinHeight(px(32)), pad(0, 8), st.Align(st.Center), st.Gap(6), st.Radius(7), headerAlign, st.TextColor(kit.Secondary), st.Hover(st.TextColor(kit.Text), st.Background(actionBg)), focusOutline, colors(fast),
 		).Children(func() {
 			ui.Box().Style(st.Size(12), st.When(open, st.Rotate(180)), colors(fast)).Children(func() { kit.Icon("chevron", 12) })
 			kit.Icon(icon, 12)

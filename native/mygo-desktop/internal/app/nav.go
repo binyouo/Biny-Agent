@@ -105,6 +105,7 @@ func (s *Store) arrive(going *navigation) {
 	if going.state != nil {
 		s.state.Set(*going.state)
 	}
+	s.restoreRecipes()
 	s.schedulePlan()
 	for _, frame := range going.frames {
 		s.applyTimeline(frame)
@@ -171,7 +172,7 @@ func (s *Store) adoptWorkspace(workspace desk.Workspace) {
 
 func (s *Store) showDraft() {
 	if session := s.session.Peek(); session != "" {
-		s.client.Op("session.close", s.here(), nil, nil)
+		s.client.Op("session.close", s.sessionOpenParams(s.here()), nil, nil)
 	}
 	s.resetTimeline()
 	s.session.Set("")
@@ -189,12 +190,14 @@ func (s *Store) commitSelection() {
 }
 
 // NewTask 进入新任务页。hero 为真时显示居中的欢迎页；没有项目时先让用户选择文件夹。
-func (s *Store) NewTask(projectID string, hero bool, isolation string) {
+// isolated 为真时预选独立工作树，发送时才创建。
+func (s *Store) NewTask(projectID string, hero, isolated bool) {
 	s.heroStart.Set(hero)
 	if projectID == "" {
 		s.OpenProject()
 		return
 	}
+	s.composer(draftKey(projectID, "")).isolated.Set(isolated)
 	nav := s.begin(desk.SessionRef{ProjectID: projectID})
 	reuse := projectID == s.project.Peek()
 	if reuse {
@@ -202,11 +205,7 @@ func (s *Store) NewTask(projectID string, hero bool, isolation string) {
 	} else {
 		s.loading.Set(true)
 	}
-	var mode, same any
-	if isolation != "" {
-		mode = isolation
-	}
-	reuse = reuse && isolation != "worktree"
+	var same any
 	if reuse {
 		same = true
 	}
@@ -228,11 +227,11 @@ func (s *Store) NewTask(projectID string, hero bool, isolation string) {
 			s.adoptWorkspace(*workspace)
 		}
 		s.FocusInput()
-	}, "startDraft", projectID, mode, same)
+	}, "startDraft", projectID, nil, same)
 }
 
 // NewTopLevelTask 是菜单、快捷键和侧栏顶部的「新建任务」。
-func (s *Store) NewTopLevelTask() { s.NewTask(s.project.Peek(), true, "") }
+func (s *Store) NewTopLevelTask() { s.NewTask(s.project.Peek(), true, false) }
 
 // SelectProject 切换项目并进入新任务页。
 func (s *Store) SelectProject(projectID string) {
@@ -300,4 +299,10 @@ func (s *Store) openWorkspace(failed func(error), method string, args ...any) {
 }
 
 // OpenProject 让用户选择文件夹并打开。
-func (s *Store) OpenProject() { s.openWorkspace(nil, "openProject") }
+func (s *Store) OpenProject() {
+	if q := s.quick; q != nil {
+		q.raise(q.main.OpenProject)
+		return
+	}
+	s.openWorkspace(nil, "openProject")
+}

@@ -2,6 +2,10 @@ package app
 
 import (
 	"errors"
+	"image/color"
+	"image/png"
+	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -20,6 +24,12 @@ func TestChatMediaReferences(t *testing.T) {
 		if ref, ok := chatMediaReference(source, "/demo"); !ok || ref.path != want {
 			t.Errorf("%q: %#v", source, ref)
 		}
+	}
+	if sized, ok := parseChatMedia(`<video src="a.mp4" poster="cover.png" width="320" height="180px"></video>`, "/demo"); !ok || sized.poster.path != "cover.png" || sized.frameHeight(0, 0) != 180 {
+		t.Fatalf("封面或尺寸不对：%+v", sized)
+	}
+	if remote, ok := parseChatMedia(`<video src="a.mp4" poster="https://example.com/c.png" width="320"></video>`, "/demo"); !ok || remote.poster.path != "" || remote.poster.remote == "" || remote.frameHeight(640, 480) != 240 {
+		t.Fatalf("不应加载联网封面：%+v", remote)
 	}
 	m, ok := parseChatMedia(`<video src="clip.mov" muted loop autoplay onerror="alert(1)"><source src="javascript:x"><source src='./A%20B.webm'></video>`, "/demo")
 	if !ok || !m.muted || !m.loop || len(m.sources) != 2 || m.sources[1].path != "A B.webm" {
@@ -99,4 +109,83 @@ func TestChatMediaAudioAndVideo(t *testing.T) {
 			t.Fatal("stale player mounted")
 		}
 	}
+}
+
+func TestChatImageFitsRotatesAndPans(t *testing.T) {
+	r := mediaRig(t, "![长图](./wide.png)")
+	r.answer("readInlineImage", 0, formulaStripe(t, 1600, 240), nil)
+	r.click("预览图片 长图")
+	r.Advance(time.Second)
+	r.settle()
+	area, ok := r.AccessByRole(ui.RoleGroup, "图片查看区")
+	if !ok || area.Bounds.W < 400 || area.Bounds.H < 200 {
+		t.Fatal(area.Bounds)
+	}
+	b := area.Bounds
+	center := ui.Point{X: b.X + b.W/2, Y: b.Y + b.H/2}
+	sample := func(x, y float32, red bool) {
+		t.Helper()
+		pixel := r.Image().RGBAAt(int(center.X+x), int(center.Y+y))
+		if red && (pixel.R < 245 || pixel.B > 10) || !red && (pixel.B < 245 || pixel.R > 10) {
+			t.Fatalf("查看区 %v，相对位置 %v %v，期望红色 %t，实际 %v", b, x, y, red, pixel)
+		}
+	}
+	sample(-b.W/2+30, 0, true)
+	sample(b.W/2-30, 0, false)
+	r.click("原始大小")
+	r.Advance(time.Second)
+	r.want("100%")
+	r.Drag(center, ui.Point{X: center.X + 160, Y: center.Y})
+	r.Advance(time.Second)
+	sample(100, 0, true)
+	r.Drag(center, ui.Point{X: center.X - 320, Y: center.Y})
+	r.Advance(time.Second)
+	sample(-100, 0, false)
+	r.click("向右旋转图片")
+	r.Advance(time.Second)
+	sample(0, -95, true)
+	sample(0, 95, false)
+	r.Drag(center, ui.Point{X: center.X, Y: center.Y - 160})
+	r.Advance(time.Second)
+	sample(0, -95, false)
+	r.click("适应窗口")
+	r.Advance(time.Second)
+	sample(-100, 0, true)
+	sample(100, 0, false)
+	if len(r.backend.named("readInlineImage")) != 1 {
+		t.Fatal("缩放或拖动不应重新读取图片")
+	}
+}
+
+func TestRemotePosterLoadsOnClick(t *testing.T) {
+	requests := make(chan string, 4)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests <- r.URL.Path
+		if r.URL.Path != "/cover.png" {
+			http.NotFound(w, r)
+			return
+		}
+		_ = png.Encode(w, solid(64, 36, color.RGBA{R: 220, A: 255}))
+	}))
+	defer server.Close()
+	show := func(name string) *rig {
+		r := newRig(t, 1000, 700)
+		r.ready(sessionOne)
+		r.open("s1", 1, RowData{Key: "v", Kind: "assistant", Turn: "t", Text: `<video src="a.mp4" poster="` + server.URL + name + `"></video>`, Done: true})
+		r.Advance(time.Second)
+		r.settle()
+		return r
+	}
+	r := show("/cover.png")
+	r.want("加载封面（联网）")
+	if len(requests) != 0 {
+		t.Fatal("没有点按就请求了联网封面")
+	}
+	r.click("加载封面（联网）")
+	r.until("联网封面", func() bool { return r.has("视频封面") })
+	r.wantNo("加载封面（联网）")
+	r = show("/missing.png")
+	r.click("加载封面（联网）")
+	r.until("封面失败提示", func() bool { return r.has("服务器返回 404") })
+	r.want("加载封面（联网）")
 }

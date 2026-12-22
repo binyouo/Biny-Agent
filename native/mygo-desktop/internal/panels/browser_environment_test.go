@@ -115,6 +115,8 @@ func TestBrowserEnvironmentActions(t *testing.T) {
 	state.Tabs[0].URL = "http://localhost:8000"
 	nav.reply <- response{value: state}
 	r.settle()
+	r.count("browserAction", 2)
+	r.click("在浮动窗口浏览")
 	popup := r.count("browserAction", 3)
 	if popup.Args[1].(map[string]any)["type"] != "float" {
 		t.Fatal(popup.Args)
@@ -169,7 +171,7 @@ func TestBrowserEnvironmentActions(t *testing.T) {
 	state.Tabs[0].Floating = false
 	closeWindow.reply <- response{value: state}
 	r.settle()
-	if g.current.Peek() != tab || tab.managed.image.Peek() == nil {
+	if g.current.Peek() != tab || len(r.nodes("网页 新标签页"))+len(r.nodes("网页 ")) == 0 {
 		t.Fatal("浮窗未回到同一标签")
 	}
 	r.click("关闭标签页")
@@ -201,27 +203,22 @@ func TestBrowserToolbarMatrix(t *testing.T) {
 	}
 }
 
-func TestBrowserDoesNotHijackLocalTabOrRefloatAfterDock(t *testing.T) {
+func TestBrowserDoesNotHijackLocalTab(t *testing.T) {
 	r := newRig(t, 960, 640)
 	defer r.clean()
 	r.open(Browser)
 	g := r.panels.browser.group("p1")
 	local := g.add(false)
 	r.settle()
-	// 后台首次推入受管标签（新建且成为 ActiveID），然后用户切回自己的本地标签。
 	state := browserSnapshot{ProjectID: "p1", Revision: 1, ActiveID: "m1", Tabs: []environmentPage{{ID: "m1", URL: "https://example.org", Title: "Agent"}}}
 	r.emitBrowser(state)
-	r.count("browserAction", 1) // 首次自动浮动一次
 	g.current.Set(local)
 	r.settle()
-	// 后端再次推送同一 ActiveID 的状态更新，不应把用户从本地标签拽走，也不应再次自动浮动。
 	state.Revision = 2
 	state.Tabs[0].URL = "https://example.org/next"
 	r.emitBrowser(state)
 	if g.current.Peek() != local {
-		t.Fatal("常规后台推送不应强行切换用户正在浏览的本地标签")
+		t.Fatal("后台推送不应切走用户正在浏览的本地标签")
 	}
-	if len(r.backend.named("browserAction")) != 1 {
-		t.Fatalf("同一标签不应重复自动浮动，实际调用次数：%d", len(r.backend.named("browserAction")))
-	}
+	r.count("browserAction", 0)
 }

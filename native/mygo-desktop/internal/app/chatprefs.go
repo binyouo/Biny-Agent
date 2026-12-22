@@ -40,6 +40,9 @@ func (s *Store) SelectModel(alias, thinking string) {
 			workspace.SelectedModel = &selected
 			s.workspace.Set(workspace)
 			s.generationError.Set("")
+			if s.quick != nil {
+				s.quick.modelChanged(project, selected)
+			}
 		}
 		s.model.pending.Set(nil)
 		if err != nil {

@@ -57,6 +57,7 @@ type activityApplication struct {
 type activitySearchResult struct {
 	ID           string `json:"id"`
 	SessionID    string `json:"sessionId"`
+	SnapshotID   string `json:"snapshotId"`
 	OccurredAt   string `json:"occurredAt"`
 	Source       string `json:"source"`
 	EventType    string `json:"eventType"`
@@ -68,11 +69,31 @@ type activitySearchResult struct {
 	FallbackText string `json:"fallbackReason"`
 }
 
-type activityReport struct {
+// ActivityReport 是活动报告的生成结果。
+type ActivityReport struct {
 	Date         string `json:"date"`
 	Markdown     string `json:"markdown"`
 	SessionCount int    `json:"sessionCount"`
 	Message      string `json:"message"`
+	Blocked      bool   `json:"blocked"`
+	PendingModel int    `json:"pendingModel"`
+}
+
+// Text 是展示用的报告正文。报告不完整时在末尾说明原因，避免把部分内容当成全天记录。
+func (r ActivityReport) Text() string {
+	text := r.Markdown
+	if text == "" {
+		text = r.Message
+	} else if r.Blocked && r.Message != "" {
+		text += "\n\n" + r.Message
+	}
+	if text == "" {
+		text = "今天还没有可汇总的活动记录。"
+	}
+	if r.PendingModel > 0 {
+		text += fmt.Sprintf("\n\n还有 %d 个已结束会话尚未分析，报告只覆盖已分析的部分。", r.PendingModel)
+	}
+	return text
 }
 
 type activityPage struct {
@@ -86,7 +107,8 @@ type activityPage struct {
 	picker       *ui.Signal[bool]
 	appQuery     *ui.Signal[string]
 	query        *ui.Signal[string]
-	results      *ui.Signal[[]activitySearchResult]
+	results      *remote[[]activitySearchResult]
+	reading      *ui.Signal[activityReading]
 	report       *ui.Signal[string]
 }
 
@@ -98,15 +120,19 @@ func (c *Center) activityPage() {
 		applications: newRemote[[]activityApplication](c, "activityApplications", nil),
 		work:         c.task(), clear: c.task(),
 		picker: ui.NewSignal(false), appQuery: ui.NewSignal(""), query: ui.NewSignal(""),
-		results: ui.NewSignalFunc[[]activitySearchResult](nil, nil), report: ui.NewSignal(""),
+		report: ui.NewSignal(""), reading: ui.NewSignal(activityReading{}),
 	}
+	a.results = newRemote[[]activitySearchResult](c, "activitySearch", func() []any { return []any{strings.TrimSpace(a.query.Peek()), 50} })
+	ui.Watch(a.query.Get, func(string, string) { a.results.reset() })
 	ui.Current().After(0, func() {
 		a.runtime.load()
 		a.permissions.load()
 		a.applications.load()
 	})
 	poll(fixed(5*time.Second), func(done func()) {
-		a.runtime.load()
+		if !a.runtime.loading.Peek() {
+			a.runtime.load()
+		}
 		done()
 	})
 	// 推送已包含完整快照，直接替换并使较早发出的轮询失效。
@@ -188,6 +214,7 @@ func (a *activityPage) view() {
 		a.recordingScope()
 		a.searchSection()
 	})
+	ui.DynamicOn(a.reading.Get, a.readingDialog)
 }
 
 func (a *activityPage) overview() {
@@ -241,13 +268,14 @@ func (a *activityPage) overview() {
 					})
 				})
 			})
-			button("清除全部数据", danger, func() {
+			plainButton("trash", "清除全部数据", quietDanger, func() {
 				a.ask(question{title: "清除全部 Computer History 数据？", text: "会删除本机采集的会话、截图、OCR 与事件记录，此操作无法撤销。", action: "清除", yes: func() {
 					a.clear.run("clear", func(next activityRuntime) {
 						a.runtime.use(next)
-						a.results.Set(nil)
+						a.results.reset()
 						a.query.Set("")
 						a.report.Set("")
+						a.reading.Set(activityReading{})
 					}, "activityClear")
 				}})
 			}).Disabled(func() bool { return a.clear.busy() || a.work.busy() || a.runtime.get().Sessions == 0 })
@@ -299,9 +327,12 @@ func activityStats(get func() activityRuntime) {
 }
 
 func (a *activityPage) permissionsSection() {
+	if !kit.Mac {
+		return
+	}
 	ready := func() bool { return a.permissions.ready.Get() && a.permissions.err.Get() == "" }
 	sectionWith("macOS 权限", func() {
-		iconButton("refresh", "刷新权限状态", quiet, func() { a.permissions.load() }).Disabled(a.permissions.loading.Get)
+		refreshButton("刷新权限状态", a.permissions.load, a.permissions.loading.Get)
 	}, func() {
 		ui.Show(func() bool { return !ready() && a.permissions.err.Get() == "" }, func() { note("正在检查系统权限…") })
 		failure(a.permissions.err.Get, a.permissions.load)
@@ -379,7 +410,7 @@ func (a *activityPage) sensitiveApps() {
 							}
 						}
 						row(label, detail, func() {
-							button("恢复记录 "+label, quiet, func() {
+							squareButton("close", "恢复记录 "+label, quiet, func() {
 								next := slices.DeleteFunc(slices.Clone(apps), func(item string) bool { return item == bundle })
 								a.update(doc{"sensitiveApplications": next}, nil)
 							}).Disabled(func() bool { return a.work.busy() })
@@ -387,13 +418,13 @@ func (a *activityPage) sensitiveApps() {
 					}
 				})
 			}
-			ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
-				button("添加应用", secondary, func() {
+			ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(4)).Children(func() {
+				iconButton("add", "添加应用", secondary, func() {
 					a.appQuery.Set("")
 					a.work.err.Set("")
 					a.picker.Set(true)
 				}).Disabled(func() bool { return a.work.busy() || len(apps) >= 256 })
-				button("刷新列表", secondary, a.applications.load).Disabled(func() bool { return a.applications.loading.Get() || a.work.busy() })
+				refreshButton("刷新应用列表", a.applications.load, func() bool { return a.applications.loading.Get() || a.work.busy() })
 			})
 			ui.Show(func() bool { return len(apps) >= 256 }, func() {
 				note("最多排除 256 个应用，请先移除已有条目。")
@@ -479,10 +510,10 @@ const (
 	maxStorageMB = 200_000
 )
 
-func (a *activityPage) numberField(label, key string, low, high, step float64, disabled func() bool) *ui.TextInputElement {
+func (a *activityPage) numberField(label, key string, low, high, step float64, disabled func() bool) ui.Element {
 	pending := ui.NewSignal(0.0)
 	dirty := ui.NewSignal(false)
-	field, _ := numberText(label, "", func() (float64, bool) {
+	box, field, _ := numberText(label, "", func() (float64, bool) {
 		return num(a.draft.activity(), key), true
 	}, func(value float64, ok bool) {
 		if ok {
@@ -491,7 +522,7 @@ func (a *activityPage) numberField(label, key string, low, high, step float64, d
 		} else {
 			dirty.Set(false)
 		}
-	}, low, high, step)
+	}, low, high, step, true)
 	commit := func() {
 		if !dirty.Peek() {
 			return
@@ -508,11 +539,8 @@ func (a *activityPage) numberField(label, key string, low, high, step float64, d
 		if !in {
 			commit()
 		}
-	}).Style(fieldBase, st.Width(140))
-	if disabled != nil {
-		field.Disabled(disabled)
-	}
-	return field
+	})
+	return box.Disabled(disabled).Style(st.Width(140))
 }
 
 func (a *activityPage) storage() {
@@ -557,13 +585,12 @@ func (a *activityPage) recordingScope() {
 
 func (a *activityPage) recentSessions() {
 	ui.Dynamic(func() {
-		activity := a.draft.activity()
 		runtime := a.runtime.get()
-		if !yes(activity, "enabled") || len(runtime.RecentSessions) == 0 {
+		if len(runtime.RecentSessions) == 0 {
 			return
 		}
 		sectionWith("最近会话", func() {
-			iconButton("refresh", "刷新最近会话", quiet, a.runtime.load).Disabled(a.runtime.loading.Get)
+			refreshButton("刷新最近会话", a.runtime.load, a.runtime.loading.Get)
 		}, func() {
 			rows(func() {
 				for i, session := range runtime.RecentSessions {
@@ -586,7 +613,10 @@ func (a *activityPage) recentSessions() {
 					}
 					meta += fmt.Sprintf(" · %d 张快照 · %d 个事件", session.SnapshotCount, session.EventCount)
 					ui.Column().Style(st.Width(st.Fill), st.Padding(10, 20), st.Gap(4)).Children(func() {
-						ui.Text(title).Style(kit.Font(13), st.FontWeight(st.Medium), st.SingleLine(true))
+						ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
+							ui.Text(title).Style(kit.Font(13), st.FontWeight(st.Medium), st.SingleLine(true), kit.Grow)
+							a.openSessionButton(activityReading{session: session.ID})
+						})
 						ui.Text(meta).Style(caption)
 						if session.AnalysisDescription != "" {
 							ui.Text(session.AnalysisDescription).Style(caption)
@@ -637,70 +667,48 @@ func formatActivityDuration(start, end string) string {
 }
 
 func (a *activityPage) searchSection() {
-	search := func() {
-		query := strings.TrimSpace(a.query.Peek())
-		if query == "" || a.clear.busy() || !a.work.start("search") {
-			return
-		}
-		a.Client.Invoke(func(results []activitySearchResult, err error) {
-			a.work.finish(err)
-			if err == nil {
-				a.results.Set(results)
-			}
-		}, "activitySearch", query, 50)
-	}
 	loadReport := func() {
 		if a.clear.busy() || !a.work.start("report") {
 			return
 		}
-		a.Client.Invoke(func(result activityReport, err error) {
+		a.Client.Invoke(func(result ActivityReport, err error) {
 			a.work.finish(err)
 			if err == nil {
-				text := result.Markdown
-				if text == "" {
-					text = result.Message
-				}
-				if text == "" {
-					text = "今天还没有可汇总的活动记录。"
-				}
-				a.report.Set(text)
+				a.report.Set(result.Text())
 			}
 		}, "activityReport", "today")
 	}
 	section("历史搜索与报告", func() {
 		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
 			searchBox("搜索 Computer History", "搜索活动、窗口标题或 OCR 文本", a.query).Style(kit.Grow)
-			button("搜索", secondary, search).Disabled(func() bool { return a.work.busy() || a.clear.busy() || strings.TrimSpace(a.query.Get()) == "" })
+			button("搜索", secondary, a.results.load).Disabled(func() bool {
+				return a.results.loading.Get() || a.clear.busy() || strings.TrimSpace(a.query.Get()) == ""
+			})
 			button("生成今日报告", secondary, loadReport).Disabled(func() bool { return a.work.busy() || a.clear.busy() })
+			button("查看今日记忆", secondary, func() { a.reading.Set(activityReading{daily: true}) }).Disabled(a.clear.busy)
 		})
 		alert(func() string { return a.work.err.Get() })
+		alert(a.results.err.Get)
 		ui.Dynamic(func() {
-			results := a.results.Get()
-			if len(results) > 0 {
-				rows(func() {
-					for _, result := range results {
-						result := result
-						detail := result.Summary
-						if detail == "" {
-							detail = result.WindowTitle
-						}
-						if detail == "" {
-							detail = result.URL
-						}
-						if detail == "" {
-							detail = result.OCRText
-						}
-						meta := []string{}
-						if result.Application != "" {
-							meta = append(meta, result.Application)
-						}
-						if result.OccurredAt != "" {
-							meta = append(meta, formatImportTime(result.OccurredAt))
-						}
-						row(detail, strings.Join(meta, " · "), func() {})
-					}
-				})
+			if a.results.loading.Get() {
+				note("正在搜索…")
+				return
 			}
+			if !a.results.ready.Get() || a.results.err.Get() != "" {
+				return
+			}
+			results := a.results.get()
+			if len(results) == 0 {
+				note("没有匹配的活动记录。")
+				return
+			}
+			rows(func() {
+				for _, result := range results {
+					row(result.title(), result.meta(), func() {
+						a.openSessionButton(activityReading{session: result.SessionID, event: result.ID, snapshot: result.SnapshotID})
+					})
+				}
+			})
 		})
 		ui.Dynamic(func() {
 			text := a.report.Get()

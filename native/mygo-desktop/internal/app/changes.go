@@ -96,6 +96,7 @@ func (s *Store) changedFilesView() {
 
 func (s *Store) changeDetails(file ChangedFile) {
 	text, errMsg, ready := ui.NewSignal(""), ui.NewSignal(""), ui.NewSignal(false)
+	full := ui.NewSignal(false)
 	active := true
 	ui.OnCleanup(func() { active = false })
 	var buf strings.Builder
@@ -141,7 +142,19 @@ func (s *Store) changeDetails(file ChangedFile) {
 			case !ready.Get():
 				kit.Ring(12, 1.5, kit.Accent, kit.Border, 750*time.Millisecond)
 			case text.Get() != "":
-				s.codeBlock(text.Get(), true, "", 360)
+				near, marks, trimmed := compactDiff(text.Get())
+				if full.Get() || !trimmed {
+					s.codeBlock(text.Get(), true, "", 360)
+				} else {
+					diffBlock(near, marks, "", 360)
+				}
+				if trimmed {
+					label := "显示完整上下文"
+					if full.Get() {
+						label = "只显示变更附近"
+					}
+					kit.Button(label, func() { full.Set(!full.Peek()) }).Style(st.AlignSelf(st.Start))
+				}
 			case file.Status == "writing":
 				ui.Text("正在等待写入结果…").Style(st.TextColor(kit.Secondary))
 			default:

@@ -1,7 +1,9 @@
 package app
 
 import (
+	"fmt"
 	"math"
+	"slices"
 	"time"
 
 	st "github.com/egoist/mygo/style"
@@ -16,7 +18,7 @@ const (
 	caretBlink         = 1200 * time.Millisecond
 	caretIdleStop      = 10 * time.Second
 	composerFontSize   = kit.SizeComposer
-	composerLineHeight = float32(22)
+	composerLineHeight = float32(24)
 )
 
 var (
@@ -25,6 +27,14 @@ var (
 	chipBorder  = kit.Fade(kit.Accent, 0.45)
 	tokenFill   = kit.Fade(kit.Text, 0.06)
 	tokenBorder = kit.Fade(kit.Text, 0.16)
+	// 完全透明的颜色会被输入框当作没有设置，这里用看不见的最小不透明度。
+	hiddenText = st.RGBA(0, 0, 0, 0.004)
+)
+
+// 标签的字重和内边距会推开后面的文字，排版图标和光标时要按同样的值计算。
+const (
+	skillWeight = st.Medium
+	chipPadding = 4
 )
 
 type trail struct {
@@ -35,6 +45,7 @@ type trail struct {
 
 type layoutKey struct {
 	text       string
+	chips      string
 	width      float32
 	fontSize   float32
 	fontFamily string
@@ -75,17 +86,22 @@ func (d *decorations) attach() {
 	calm := func() bool { return c.Preferences().ReduceMotion }
 	breathing := func() bool { return focused.Get() && !d.plain.Get() && !d.locked() && !calm() }
 	d.input.TextRanges(func() []ui.TextRange {
-		// 引用的 @ 和技能的原文只占位置，图标和标签画在上面。
+		// 引用的 @ 只占位置，图标画在上面。
 		var ranges []ui.TextRange
-		for _, token := range (draftText{d.f.text.Get(), d.f.tokens.Get()}).live() {
-			ranges = append(ranges, ui.TextRange{Start: token.Start, End: token.Start + 1, Color: st.Transparent})
+		for i, token := range (draftText{d.f.text.Get(), d.f.tokens.Get()}).live() {
+			border := tokenBorder
+			if i == d.hover.Get() {
+				border = kit.Accent
+			}
+			ranges = append(ranges, ui.TextRange{Start: token.Start, End: token.End, Background: tokenFill, BorderWidth: 1, BorderColor: border, Radius: 4, PaddingX: chipPadding})
+			ranges = append(ranges, ui.TextRange{Start: token.Start, End: token.Start + 1, Color: hiddenText})
 		}
 		for _, token := range d.skills() {
 			ranges = append(ranges, ui.TextRange{
 				Start: token.Start, End: token.End,
-				Color: kit.Accent, Weight: st.Medium,
+				Color: kit.Accent, Weight: skillWeight,
 				Background: chipFill, BorderWidth: 1, BorderColor: chipBorder,
-				Radius: 4, PaddingX: 4,
+				Radius: 4, PaddingX: chipPadding,
 			})
 		}
 		return ranges
@@ -116,13 +132,35 @@ func (d *decorations) layout() *ui.TextLayout {
 		return nil
 	}
 	fontSize := kit.FontSize.Peek()
-	key := layoutKey{text: d.f.text.Peek(), width: width, fontSize: fontSize, fontFamily: kit.FontFamily.Peek()}
+	type chip struct {
+		start, end int
+		weight     st.Weight
+	}
+	var chips []chip
+	for _, token := range d.f.draft().live() {
+		chips = append(chips, chip{token.Start, token.End, st.Regular})
+	}
+	for _, token := range ui.Untrack(d.skills) {
+		chips = append(chips, chip{token.Start, token.End, skillWeight})
+	}
+	slices.SortFunc(chips, func(a, b chip) int { return a.start - b.start })
+	key := layoutKey{text: d.f.text.Peek(), chips: fmt.Sprint(chips), width: width, fontSize: fontSize, fontFamily: kit.FontFamily.Peek()}
 	if d.lastLayout != nil && key == d.lastKey {
 		return d.lastLayout
 	}
 	scale := fontSize / kit.DefaultFontSize
 	d.lastKey = key
-	d.lastLayout = ui.ShapeText(key.text, st.Of(kit.Drawn(composerFontSize), st.FixedLineHeight(composerLineHeight*scale)), width)
+	value, at := []rune(key.text), 0
+	var spans []ui.Span
+	for _, chip := range chips {
+		if chip.start < at {
+			continue
+		}
+		spans = append(spans, ui.Span{Text: string(value[at:chip.start])}, ui.Span{Text: string(value[chip.start:chip.end]), Style: st.Of(st.FontWeight(chip.weight), st.Padding(0, chipPadding))})
+		at = chip.end
+	}
+	spans = append(spans, ui.Span{Text: string(value[at:])})
+	d.lastLayout = ui.Current().ShapeRichText(spans, st.Of(kit.Drawn(composerFontSize), st.FixedLineHeight(composerLineHeight*scale)), width)
 	return d.lastLayout
 }
 
@@ -180,22 +218,10 @@ func (d *decorations) draw(p *ui.Painter, r ui.Rect, breathing bool) {
 	x, y := r.X+lines.Origin.X, r.Y+lines.Origin.Y-lines.ScrollY
 	p.Clip(r, 0, func() {
 		scale := kit.Scale()
-		for i, token := range tokens {
-			border := tokenBorder
-			if i == d.hover.Peek() {
-				border = kit.Accent
-			}
-			for j, box := range layout.Selection(token.Start, token.End) {
-				area := ui.Rect{X: x + box.X, Y: y + box.Y + 1, W: box.W, H: box.H - 2}
-				p.Fill(area, tokenFill, 4)
-				p.Border(area, border, 1, 4)
-				if j > 0 {
-					continue
-				}
-				box.W, _, _ = layout.Caret(token.Start + 1)
-				box.W -= box.X
-				kit.PaintIcon(p, kit.ReferenceInfo(token.Kind).Icon, ui.Rect{X: x + box.X + (box.W-12)/2, Y: y + box.Y + (box.H-12)/2, W: 12, H: 12}, kit.Secondary)
-			}
+		for _, token := range tokens {
+			// 图标盖在 @ 的位置上，紧贴名称。
+			right, top, height := layout.Caret(token.Start + 1)
+			kit.PaintIcon(p, kit.ReferenceInfo(token.Kind).Icon, ui.Rect{X: x + right - 13, Y: y + top + (height-12)/2, W: 12, H: 12}, kit.Secondary)
 		}
 		if !breathing || start != end {
 			d.shown, d.trails = false, nil

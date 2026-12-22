@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/panels"
@@ -102,10 +103,19 @@ func TestReplyPreferencesAndActions(t *testing.T) {
 	r.wantNo("用量")
 	r.want("结束原因")
 	r.want("stop")
+	r.backend.set("turn.trace", params{"model": "mock/model", "reason": "error", "tone": "error", "source": "step", "totals": "2 步 · 3.0s · 1.2k tok · ctx 900", "steps": []any{
+		params{"tool": true, "reason": "tool-calls", "tone": "tool", "usage": "in 800 · out 40 · 1.0s", "calls": []string{"执行命令", "读取文件"}, "preview": "先看目录，再读配置。"},
+		params{"reason": "error", "tone": "error", "usage": "in 900 · out — · 2.0s", "calls": []string{}, "error": "请求超时"},
+	}})
 	r.click("执行详情")
 	if calls := r.backend.named("turn.trace"); len(calls) != 1 || calls[0].Params["turn"] != "u" {
 		t.Fatal(calls)
 	}
+	for _, text := range []string{"mock/model", "2 步 · 3.0s", "取自最后一步", "tool-calls", "执行命令、读取文件", "先看目录", "请求超时"} {
+		r.want(text)
+	}
+	r.Advance(time.Second)
+	r.shot("trace-dialog")
 }
 
 func TestReplyMenuContextUsageAndFinishReason(t *testing.T) {

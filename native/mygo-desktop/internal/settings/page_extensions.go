@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"cmp"
 	"fmt"
 	"maps"
 	"slices"
@@ -126,7 +127,7 @@ func (c *Center) skillsPage() {
 				importOpen.Set(true)
 			}).Disabled(work.busy)
 		})
-		iconButton("refresh", "刷新技能", secondary, catalog.load).Disabled(catalog.loading.Get)
+		refreshButton("刷新技能", catalog.load, catalog.loading.Get)
 	})
 	failure(catalog.err.Get, catalog.load)
 	alert(work.err.Get)
@@ -439,9 +440,9 @@ func (c *Center) skillCard(s skillEntry, project string, selected *ui.Signal[str
 }
 
 type pluginEntry struct {
-	ID, PluginID, Name, Description, Scope, Version, Status, Error, Path, Repository, Homepage string
-	Enabled, Managed                                                                           bool
-	Configuration, Settings                                                                    doc
+	ID, PluginID, Name, Description, Details, Category, Scope, Version, Status, Error, Path, Repository, Homepage string
+	Enabled, Managed, Featured                                                                                    bool
+	Configuration, Settings                                                                                       doc
 }
 type pluginList struct {
 	Plugins      []pluginEntry
@@ -454,7 +455,15 @@ func (c *Center) pluginsPage() {
 	catalog := fetch[pluginList](c, "pluginCatalog", project)
 	market := newRemote[pluginList](c, "pluginRegistry", func() []any { return []any{project} })
 	tab, query, scope, selected := ui.NewSignal("installed"), ui.NewSignal(""), ui.NewSignal("global"), ui.NewSignal("")
+	category := ui.NewSignal("")
 	work := c.task()
+	shown := func() []pluginEntry {
+		if tab.Get() == "installed" {
+			return catalog.get().Plugins
+		}
+		return market.get().Plugins
+	}
+	outdated := func() []pluginEntry { return outdatedPlugins(catalog.get().Plugins, market.get().Plugins) }
 	changed := func(_ any, scope string) {
 		catalog.load()
 		if scope == "project" {
@@ -471,14 +480,40 @@ func (c *Center) pluginsPage() {
 			}
 		}, never)
 		toolbarSearch("搜索插件", "名称或描述", query).Style(kit.Grow)
-		button("刷新", secondary, func() {
+		refreshButton("刷新插件", func() {
 			if tab.Peek() == "installed" {
 				catalog.load()
 			} else {
 				work.run("refresh", market.use, "pluginRegistryRefresh", project)
 			}
-		}).Disabled(func() bool { return work.busy() || tab.Get() == "installed" && catalog.loading.Get() })
+		}, func() bool { return work.busy() || tab.Get() == "installed" && catalog.loading.Get() })
 	})
+	extensionToolbar(func() {
+		categoryFilter(func() []string {
+			var names []string
+			for _, p := range shown() {
+				if p.Category != "" && !slices.Contains(names, p.Category) {
+					names = append(names, p.Category)
+				}
+			}
+			slices.Sort(names)
+			return names
+		}, category)
+		ui.Show(func() bool { return len(outdated()) > 0 }, func() {
+			button(func() string { return fmt.Sprintf("全部更新（%d）", len(outdated())) }, secondary, func() {
+				var next func([]pluginEntry)
+				next = func(rest []pluginEntry) {
+					if len(rest) == 0 {
+						return
+					}
+					// 逐个更新，失败时停在这一个，错误留在页面上。
+					work.run("update", func(v any) { changed(v, rest[0].Scope); next(rest[1:]) }, "pluginInstall", project, rest[0].PluginID, rest[0].Scope)
+				}
+				next(ui.Untrack(outdated))
+			}).Disabled(work.busy)
+		})
+	})
+	ui.Watch(tab.Get, func(string, string) { category.Set("") })
 	ui.Show(func() bool { return tab.Get() == "market" }, func() {
 		extensionToolbar(func() {
 			note("安装位置")
@@ -491,7 +526,6 @@ func (c *Center) pluginsPage() {
 
 	extensionList(func() {
 		ui.Dynamic(func() {
-			q := query.Get()
 			installed := tab.Get() == "installed"
 			source := catalog
 			if !installed {
@@ -522,11 +556,15 @@ func (c *Center) pluginsPage() {
 					}
 				}
 			}
+			filter, chosen := query.Get(), category.Get()
 			count := 0
 			ui.Column().Style(st.Width(st.Fill), st.Gap(12)).Children(func() {
 				for _, item := range data.Plugins {
 					item := item
-					if !matchesQuery(q, item.Name, item.Description, item.ID) {
+					if chosen != "" && item.Category != chosen {
+						continue
+					}
+					if !matchesQuery(filter, item.Name, item.Description, item.Details, item.ID) {
 						continue
 					}
 					count++
@@ -560,9 +598,18 @@ func (c *Center) pluginsPage() {
 									} else if _, ok := installedByID[item.ID]; ok {
 										pill("已安装", "ok")
 									}
+									if item.Category != "" {
+										pill(item.Category, "")
+									}
+									if item.Featured {
+										pill("精选", "accent")
+									}
 								})
 								if item.Description != "" {
 									ui.Text(item.Description).Style(caption, st.MaxLines(2))
+								}
+								if item.Details != "" {
+									ui.Text(item.Details).Style(caption, st.MaxLines(3))
 								}
 							})
 							if installed {
@@ -621,7 +668,7 @@ func (c *Center) pluginsPage() {
 									work.run("update", func(v any) { changed(v, item.Scope) }, "pluginInstall", project, item.PluginID, item.Scope)
 								}).Disabled(work.busy)
 							})
-							button("卸载", quietDanger, func() {
+							squareButton("trash", "卸载 "+item.Name, quietDanger, func() {
 								c.ask(question{title: "卸载 " + item.Name + "？", text: item.Path, action: "卸载", yes: func() {
 									work.run("remove", func(v any) { changed(v, item.Scope) }, "pluginUninstall", project, item.PluginID, item.Scope)
 								}})
@@ -719,4 +766,63 @@ func pluginSettings(item pluginEntry, work *task, save func(doc)) {
 			save(maps.Clone(values))
 		}).Disabled(work.busy)
 	})
+}
+
+// outdatedPlugins 找出市场里有更新版本的已安装插件。
+func outdatedPlugins(installed, market []pluginEntry) []pluginEntry {
+	latest := map[string]string{}
+	for _, p := range market {
+		latest[p.ID] = p.Version
+	}
+	var out []pluginEntry
+	for _, p := range installed {
+		if p.Managed && p.PluginID != "" && newerVersion(latest[p.PluginID], p.Version) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// newerVersion 按语义化版本比较，任何一边认不出时都不算更新。
+func newerVersion(next, current string) bool {
+	split := func(v string) ([]int, []string, bool) {
+		v, _, _ = strings.Cut(strings.TrimPrefix(v, "v"), "+")
+		core, pre, tagged := strings.Cut(v, "-")
+		numbers := make([]int, 3)
+		for i, part := range strings.Split(core, ".") {
+			n, err := strconv.Atoi(part)
+			if err != nil || i > 2 {
+				return nil, nil, false
+			}
+			numbers[i] = n
+		}
+		if !tagged {
+			return numbers, nil, true
+		}
+		return numbers, strings.Split(pre, "."), true
+	}
+	a, aPre, ok := split(next)
+	b, bPre, known := split(current)
+	if !ok || !known {
+		return false
+	}
+	if order := slices.Compare(a, b); order != 0 {
+		return order > 0
+	}
+	if aPre == nil || bPre == nil {
+		return aPre == nil && bPre != nil // 正式版比预发布版新。
+	}
+	return slices.CompareFunc(aPre, bPre, func(x, y string) int {
+		m, errM := strconv.Atoi(x)
+		n, errN := strconv.Atoi(y)
+		switch {
+		case errM == nil && errN == nil:
+			return cmp.Compare(m, n)
+		case errM == nil:
+			return -1
+		case errN == nil:
+			return 1
+		}
+		return strings.Compare(x, y)
+	}) > 0
 }

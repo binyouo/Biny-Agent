@@ -1,6 +1,8 @@
 package panels
 
 import (
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
@@ -127,4 +129,19 @@ func TestPreviewWaitsForEntryCheck(t *testing.T) {
 	r.settle()
 	r.click("运行预览")
 	r.want("选择要预览的 HTML 页面")
+}
+
+func TestPreviewFailureCanBeHandedToTheAgent(t *testing.T) {
+	r := newRig(t, 1440, 900)
+	r.backend.results["projectPreviewAvailability"] = previewAvailability{Available: true, Command: "npm run dev"}
+	r.backend.results["projectPreviewStatus"] = previewStatus{Kind: "stopped"}
+	r.backend.results["startProjectPreview"] = errors.New("端口 5173 已被占用")
+	draft := ""
+	r.panels.Draft = func(text string) { draft = text }
+	r.open(Browser)
+	r.click("运行预览")
+	r.click("让 Biny 修复")
+	if !strings.Contains(draft, "端口 5173 已被占用") {
+		t.Errorf("交给对话的内容是 %q", draft)
+	}
 }

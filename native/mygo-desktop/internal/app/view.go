@@ -19,6 +19,49 @@ import (
 // View 是主窗口内容。窗口关闭后整棵视图销毁，Store 留在内存，重开时直接接上。
 func (s *Store) View() {
 	c := ui.Current()
+	s.mountTheme()
+	s.mountPersonal()
+	s.shortcuts()
+	layout := &s.side.layout
+	layout.mount()
+	ui.Watch(c.WindowActive().Get, func(active, _ bool) {
+		if !active {
+			layout.blur()
+		}
+	})
+	ui.Box().Style(fill(), st.Background(kit.Surface)).OnPointerMove(func(x, y float32) {
+		s.pointer.Set(kit.PointerAt{X: x, Y: y, Inside: true})
+		layout.pointer(x, y)
+	}).OnHover(func(in bool) {
+		if !in {
+			s.pointer.Set(kit.PointerAt{})
+		}
+	}).Children(func() {
+		ui.Row().Style(fill()).Children(func() {
+			ui.Box().Style(st.NoShrink(true), st.Width(func() float32 { return layout.flow.Get() }))
+			s.mainColumn()
+			s.panels.View()
+		})
+		s.side.view()
+	})
+	s.dialogViews()
+	s.slashDialog()
+	s.settings.View()
+	s.goalDialogView()
+	s.search.view()
+	s.capture.mount()
+	s.notices.View()
+	var tick func()
+	tick = func() {
+		s.clock.Set(s.clock.Peek() + 1)
+		c.After(time.Minute, tick)
+	}
+	c.After(time.Minute, tick)
+}
+
+// mountTheme 让窗口跟随主题、字号和字体偏好。主窗口和快速对话各挂载一次。
+func (s *Store) mountTheme() {
+	c := ui.Current()
 	ui.Effect(func() {
 		size, family := kit.FontSize.Get(), kit.FontFamily.Get()
 		light, dark := kit.Theme(false, size, family), kit.Theme(true, size, family)
@@ -54,42 +97,6 @@ func (s *Store) View() {
 		}
 		c.SetTooltipStyle(st.Of(tip...))
 	})
-	s.mountPersonal()
-	s.shortcuts()
-	layout := &s.side.layout
-	layout.mount()
-	ui.Watch(c.WindowActive().Get, func(active, _ bool) {
-		if !active {
-			layout.blur()
-		}
-	})
-	ui.Box().Style(fill(), st.Background(kit.Surface)).OnPointerMove(func(x, y float32) {
-		s.pointer.Set(kit.PointerAt{X: x, Y: y, Inside: true})
-		layout.pointer(x, y)
-	}).OnHover(func(in bool) {
-		if !in {
-			s.pointer.Set(kit.PointerAt{})
-		}
-	}).Children(func() {
-		ui.Row().Style(fill()).Children(func() {
-			ui.Box().Style(st.NoShrink(true), st.Width(func() float32 { return layout.flow.Get() }))
-			s.mainColumn()
-			s.panels.View()
-		})
-		s.side.view()
-	})
-	s.dialogViews()
-	s.slashDialog()
-	s.settings.View()
-	s.goalDialogView()
-	s.search.view()
-	s.notices.View()
-	var tick func()
-	tick = func() {
-		s.clock.Set(s.clock.Peek() + 1)
-		c.After(time.Minute, tick)
-	}
-	c.After(time.Minute, tick)
 }
 
 // ModalOpen 报告当前是否有设置、快速搜索或弹窗遮罩打开。系统菜单快捷键据此避让弹窗。
@@ -98,7 +105,7 @@ func (s *Store) ModalOpen() bool {
 		return true
 	}
 	d := s.dialogs
-	return d.date.Peek().URI != "" || d.sources.Peek().URI != "" || d.rename.Peek().Kind != "" || d.newProject.Peek() || d.project.Peek()
+	return d.date.Peek().URI != "" || d.sources.Peek().URI != "" || d.rename.Peek().Kind != "" || d.newProject.Peek() || d.project.Peek() || s.projects.open.Peek() || s.runtime.open.Peek() || s.delivery.open.Peek() || s.capture.open.Peek()
 }
 
 func (s *Store) shortcuts() {
@@ -122,25 +129,44 @@ func (s *Store) shortcuts() {
 	bind(ui.Cmd, ui.Key0, func() { s.setFontSize(kit.DefaultFontSize) })
 }
 
-func (s *Store) title() string {
+// current 是目录里正在显示的会话。
+func (s *Store) current() (desk.Session, bool) {
 	here := desk.SessionRef{ProjectID: s.project.Get(), SessionID: s.session.Get()}
-	if here.SessionID == "" {
+	for _, session := range s.catalog.sessions.Get() {
+		if here.SessionID != "" && session.Ref() == here {
+			return session, true
+		}
+	}
+	return desk.Session{}, false
+}
+
+func (s *Store) title() string {
+	if s.session.Get() == "" {
 		return ""
 	}
-	for _, session := range s.catalog.sessions.Get() {
-		if session.Ref() == here {
-			return sessionTitle(session)
-		}
+	if session, ok := s.current(); ok {
+		return sessionTitle(session)
 	}
 	return s.state.Get().Title
 }
 
-// mainColumn 是对话区。滚动内容铺到标题栏下方，首页则让输入区居中。
+// inWorktree 表示当前会话在独立的 Git 工作树里执行。刚创建的会话还没进目录时，沿用发送前的选择。
+func (s *Store) inWorktree() bool {
+	if s.session.Get() == "" {
+		return false
+	}
+	session, _ := s.current()
+	return session.Isolation == "worktree" || s.composer(s.composerKey()).isolated.Get()
+}
+
+// mainColumn 是对话区。内容位于标题栏下方，首页让输入区居中。
 func (s *Store) mainColumn() {
 	ui.ZStack().Role(ui.RoleMain).Style(st.Grow(1), st.Basis(0), st.MinWidth(0), st.Height(st.Fill), st.Background(kit.Surface)).Children(func() {
 		ui.Show(func() bool { return s.phase.Get() == bridge.Failed }, s.failedView, func() {
 			ui.Show(s.personalPageOpen, func() { s.personal.Peek().page() })
-			ui.Column().Hidden(s.personalPageOpen).Style(fill(), st.Align(st.Center), st.When(s.hero, st.Justify(st.Center), st.PaddingTop(titlebarHeight))).Children(func() {
+			content := ui.Column().Hidden(s.personalPageOpen).Style(fill(), st.PaddingTop(titlebarHeight), st.Align(st.Center), st.When(s.hero, st.Justify(st.Center)))
+			s.markContent(content)
+			content.Children(func() {
 				s.sessionLimitBanner()
 				ui.Show(s.hero, s.heroView, func() { ui.Show(s.emptyChat, s.emptyView, s.timelineView) })
 				s.composerArea(s.hero)
@@ -231,6 +257,12 @@ func (s *Store) picture(projectID, path string, small bool) *picture {
 	return entry
 }
 
+// SettingsOpen 报告设置中心是否打开。
+func (s *Store) SettingsOpen() bool { return ui.Untrack(s.settings.IsOpen) }
+
+// CloseSettings 关闭设置中心，有未保存的更改时先询问。用户取消时回调 false。
+func (s *Store) CloseSettings(done func(closed bool)) { s.settings.RequestClose(done) }
+
 // HasRunningTasks 汇总当前会话和侧栏里仍在运行或等待确认的任务。
 func (s *Store) HasRunningTasks() bool {
 	return s.state.Peek().Busy || slices.ContainsFunc(s.catalog.sessions.Peek(), desk.Session.Running)
@@ -266,7 +298,7 @@ func (s *Store) sessionLimitBanner() {
 			if limits == nil || !limits.NearSizeLimit || s.limitDismissed.Get() == state.SessionID {
 				return
 			}
-			ui.Row().Role(ui.RoleStatus).Style(st.Width(st.Fill), st.NoShrink(true), st.MarginTop(titlebarHeight), st.Align(st.Center), st.Gap(10), st.Padding(8, 14), st.PaddingRight(func() float32 { return 14 + s.panels.RailInset() }), st.Background(kit.AmberBg), st.BorderWidth(1, 0, 1, 0), st.BorderColor(kit.Amber)).Children(func() {
+			ui.Row().Role(ui.RoleStatus).Style(st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Gap(10), st.Padding(8, 14), st.PaddingRight(func() float32 { return 14 + s.panels.RailInset() }), st.Background(kit.AmberBg), st.BorderWidth(1, 0, 1, 0), st.BorderColor(kit.Amber)).Children(func() {
 				kit.Icon("warning", 14).Style(st.TextColor(kit.Amber), st.NoShrink(true))
 				ui.Column().Style(kit.Grow, st.MinWidth(0), st.Gap(2)).Children(func() {
 					ui.Text(fmt.Sprintf("这个会话已写入 %.1f MB / %d MB（%d 个事件）。", float64(limits.SizeBytes)/1048576, limits.MaxSizeBytes/1048576, limits.EventCount)).Style(kit.Font(12), st.TextColor(kit.Amber), st.FontWeight(st.Medium))

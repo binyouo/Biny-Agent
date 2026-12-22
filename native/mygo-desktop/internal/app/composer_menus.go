@@ -18,49 +18,118 @@ const (
 	hoverClose = 180 * time.Millisecond
 )
 
-// hoverMenu 是鼠标停留就展开的菜单。移进面板保持打开，离开按钮和面板后稍等再收起；别的菜单开着时不抢。
+// hoverMenu 同时支持悬停与点击开合。悬停展开后移进面板保持打开，离开后稍等收起；
+// 点击打开（或在悬停展开后点击）会固定打开态，不因鼠标移开而收起，再次点击按钮、点击外部或按 Esc 关闭。
 type hoverMenu struct {
 	open *ui.Signal[bool]
 	// focus 为真时打开后把焦点移进面板，悬停展开则把焦点留在输入框。
 	focus   *ui.Signal[bool]
+	pinned  bool
+	panel   ui.Element
 	others  []*hoverMenu
 	enabled func() bool
+	after   func(time.Duration, func()) func()
 	cancel  func()
 }
 
 func newHoverMenu() *hoverMenu {
-	return &hoverMenu{open: ui.NewSignal(false), focus: ui.NewSignal(false), enabled: func() bool { return true }, cancel: func() {}}
+	m := &hoverMenu{
+		open: ui.NewSignal(false), focus: ui.NewSignal(false),
+		enabled: func() bool { return true }, after: ui.Current().After, cancel: func() {},
+	}
+	ui.Watch(m.open.Get, func(now, _ bool) {
+		if !now {
+			m.cancel()
+			m.cancel = func() {}
+			m.pinned = false
+			m.focus.Set(false)
+			m.panel = ui.Element{}
+		}
+	})
+	ui.OnCleanup(func() { m.cancel() })
+	return m
 }
 
-func (m *hoverMenu) hover(el ui.Element) ui.Element {
-	c := ui.Current()
-	return el.OnHover(func(in bool) {
-		m.cancel()
-		if in && !ui.Untrack(m.enabled) {
+func (m *hoverMenu) close() {
+	m.cancel()
+	m.cancel = func() {}
+	m.pinned = false
+	m.focus.Set(false)
+	m.open.Set(false)
+}
+
+func (m *hoverMenu) closeOthers() {
+	for _, other := range m.others {
+		if other != m {
+			other.close()
+		}
+	}
+}
+
+func (m *hoverMenu) keepOpen() bool {
+	return m.pinned || (m.panel.Valid() && m.panel.FocusWithin())
+}
+
+func (m *hoverMenu) onHover(in bool) {
+	m.cancel()
+	m.cancel = func() {}
+	if in {
+		if !ui.Untrack(m.enabled) || m.open.Peek() {
 			return
 		}
-		delay := hoverClose
-		if in {
-			delay = hoverOpen
-		}
-		m.cancel = c.After(delay, func() {
-			if !in {
-				m.open.Set(false)
+		m.cancel = m.after(hoverOpen, func() {
+			if m.open.Peek() || !ui.Untrack(m.enabled) {
 				return
 			}
 			for _, other := range m.others {
-				if other.open.Peek() {
+				if other != m && other.open.Peek() {
 					return
 				}
 			}
+			m.pinned = false
 			m.focus.Set(false)
 			m.open.Set(true)
 		})
+		return
+	}
+	if m.keepOpen() {
+		return
+	}
+	m.cancel = m.after(hoverClose, func() {
+		if m.keepOpen() {
+			return
+		}
+		m.open.Set(false)
 	})
+}
+
+func (m *hoverMenu) hover(el ui.Element) ui.Element {
+	return el.OnHover(m.onHover)
+}
+
+func (m *hoverMenu) hoverPanel(panel ui.Element) ui.Element {
+	m.panel = panel
+	return panel.OnHover(m.onHover)
 }
 
 func (m *hoverMenu) click() {
 	m.cancel()
+	m.cancel = func() {}
+	if !ui.Untrack(m.enabled) {
+		return
+	}
+	if m.open.Peek() {
+		if m.pinned {
+			m.close()
+			return
+		}
+		// 悬停已展开时点击不立刻收起，转为点击固定态并把焦点移进面板。
+		m.pinned = true
+		m.focus.Set(true)
+		return
+	}
+	m.closeOthers()
+	m.pinned = true
 	m.focus.Set(true)
 	m.open.Set(true)
 }
@@ -111,12 +180,11 @@ func (v *composerView) thinkingButton() {
 			return v.switchBlocked()
 		},
 	}.button(func() {
-		kit.Icon("lightbulb", 14)
 		ui.Text(func() string { return thinkingLabel(level()) }).Style(st.NoWrap(true))
 	}).Style(pill, st.NoShrink(true), st.When(v.thinking.open, st.Background(kit.AccentSoft), st.TextColor(kit.Accent)))
 	v.thinking.hover(button)
 	kit.Popover(button, v.thinking.open, "推理强度", 168, ui.Placement{Side: ui.SideTop}, func(panel ui.Element) {
-		v.thinking.hover(panel).Style(st.Padding(4), st.Shadow(st.BoxShadow{Y: 12, Blur: 36, Color: kit.ShadowHeavy}))
+		v.thinking.hoverPanel(panel).Style(st.Padding(4), st.Shadow(st.BoxShadow{Y: 12, Blur: 36, Color: kit.ShadowHeavy}))
 		v.thinkingMenu(level())
 	})
 }
@@ -207,7 +275,13 @@ func (v *composerView) modelButton() {
 		return "未配置模型"
 	}
 	button := action{
-		label: name, blocked: blocked, run: func() { v.models.open.Set(!v.models.open.Peek()) },
+		label: name, blocked: blocked, run: func() {
+			next := !v.models.open.Peek()
+			if next {
+				v.models.closeOthers()
+			}
+			v.models.open.Set(next)
+		},
 		tip: func() string {
 			switch {
 			case blocked():
@@ -227,7 +301,6 @@ func (v *composerView) modelButton() {
 			}
 		})
 		ui.Text(name).Style(st.SingleLine(true), st.MinWidth(0))
-		kit.Icon("chevron", 12)
 	}).Style(pill, st.When(v.models.open, st.Background(kit.AccentSoft), st.TextColor(kit.Accent)))
 	parts.ModelPicker{
 		Models: func() []desk.Model {
@@ -278,8 +351,9 @@ func (v *composerView) fastButton() {
 
 func percent(value float64) string { return strconv.FormatFloat(value, 'f', -1, 64) + "%" }
 
-// usage 是上下文占用，悬停显示组成。
+// usage 是上下文占用，悬停或点击均展示组成明细。
 func (v *composerView) usage() {
+	ui.OnCleanup(v.usageMenu.close)
 	usage := func() Usage {
 		if usage := v.state().Usage; usage != nil {
 			return *usage
@@ -300,20 +374,29 @@ func (v *composerView) usage() {
 		return "上下文已使用 " + percent(u.Percent)
 	}
 	hovered, focused := ui.NewSignal(false), ui.NewSignal(false)
-	row := ui.Row().Role(ui.RoleStatus).Label(label).Focusable().FocusRing(false).
-		OnHover(hovered.Set).OnFocus(focused.Set).Style(
-		st.Height(30), st.Align(st.Center), st.Gap(4), st.Padding(0, 6), st.Radius(8), st.TextColor(kit.Tertiary), kit.Font(11), kit.Tabular, st.Hover(st.TextColor(kit.Secondary)), st.FocusVisible(st.TextColor(kit.Secondary)), kit.FocusRing,
+	button := ui.ButtonBase().Label(label).FocusRing(false).
+		OnClick(v.usageMenu.click).
+		OnHover(func(in bool) {
+			hovered.Set(in)
+			v.usageMenu.onHover(in)
+		}).
+		OnFocus(focused.Set).Style(
+		st.Height(30), st.Align(st.Center), st.Gap(4), st.Padding(0, 6), st.Radius(8), st.TextColor(kit.Tertiary), kit.Font(11), kit.Tabular,
+		st.Hover(st.Background(kit.Hover), st.TextColor(kit.Secondary)),
+		st.FocusVisible(st.TextColor(kit.Secondary)),
+		st.When(v.usageMenu.open, st.Background(kit.Hover), st.TextColor(kit.Secondary)),
+		st.Pressed(st.Scale(0.96)), kit.FocusRing, kit.Interactive(160*time.Millisecond),
 	).Children(func() {
 		ui.Show(func() bool { return !usage().CapacityUnknown }, func() {
 			ring := ui.Box().Style(st.Size(17), st.NoShrink(true))
 			ringColor := func() st.Color {
-				if hovered.Peek() || focused.Peek() {
+				if hovered.Peek() || focused.Peek() || v.usageMenu.open.Peek() {
 					return kit.Secondary
 				}
 				return kit.Tertiary
 			}
 			ring.Draw(func(p *ui.Painter, r ui.Rect) { drawRing(p, r, usage().FillPercent, ringColor()) })
-			ui.Effect(func() { usage(); hovered.Get(); focused.Get(); ring.Repaint() })
+			ui.Effect(func() { usage(); hovered.Get(); focused.Get(); v.usageMenu.open.Get(); ring.Repaint() })
 		})
 		ui.Text(func() string {
 			u := usage()
@@ -323,19 +406,10 @@ func (v *composerView) usage() {
 			return percent(u.Percent)
 		}).Style(st.NoWrap(true))
 	})
-	ui.TooltipBase(row, label, func(tip ui.Element) {
-		tip.Style(
-			st.MaxWidth(380), st.Padding(14), st.BorderWidth(1), st.BorderColor(kit.BorderStrong), st.Radius(12),
-			st.TextColor(kit.Secondary), st.Background(kit.Raised), st.Shadow(st.BoxShadow{Y: 8, Blur: 24, Color: kit.ShadowHeavy}),
-			ui.Animate(&ui.Transition{
-				Animation:    ui.Animation{Duration: kit.Quick, Ease: kit.EaseEmphasized},
-				Opacity:      true,
-				Pose:         true,
-				ExitDuration: 90 * time.Millisecond,
-				Flip:         true,
-			}),
-			st.Enter(st.Opacity(0), st.Y(4), st.Scale(0.97)),
-			st.Exit(st.Opacity(0), st.Y(2), st.Scale(0.98)),
+	kit.Popover(button, v.usageMenu.open, "上下文容量", 350, ui.Placement{Side: ui.SideTop, Align: st.End}, func(panel ui.Element) {
+		v.usageMenu.hoverPanel(panel).Style(
+			st.Padding(14), st.BorderColor(kit.BorderStrong), st.TextColor(kit.Secondary),
+			st.Shadow(st.BoxShadow{Y: 8, Blur: 24, Color: kit.ShadowHeavy}),
 		)
 		ui.Dynamic(func() { usageDetail(usage(), approx(usage())) })
 	})

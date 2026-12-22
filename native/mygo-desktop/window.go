@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"slices"
 
 	"github.com/egoist/mygo"
@@ -61,6 +62,8 @@ func (d *desktop) windowRequest(action string, body json.RawMessage, done func(r
 	case "window.show":
 		d.show()
 		done(nil, nil)
+	case "window.capture":
+		d.store.SaveWindowCapture(body, done)
 	case "shell.external":
 		done(nil, mygo.Shell.OpenExternal(target.URL))
 	case "shell.path":
@@ -70,7 +73,7 @@ func (d *desktop) windowRequest(action string, body json.RawMessage, done func(r
 		}
 		done(failure, nil)
 	case "shell.reveal":
-		done(nil, mygo.Shell.RevealItem(target.Path))
+		done(nil, mygo.Shell.RevealItem(filepath.FromSlash(target.Path)))
 	case "theme":
 		mygo.Theme.SetSource(mygo.ThemeSource(target.Theme))
 		done(nil, nil)

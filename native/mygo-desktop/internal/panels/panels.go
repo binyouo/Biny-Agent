@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
@@ -65,7 +66,11 @@ type Host struct {
 	OpenSource, Backlinks func(Reference)
 	SearchZone            func() string
 	// NewPage 在当前窗口建立网页视图，没有窗口时返回错误。
-	NewPage     PageFactory
+	NewPage PageFactory
+	// WindowOrigin 是窗口内容区左上角在屏幕上的位置。
+	WindowOrigin func() (x, y float32)
+	// MarkWeb 登记正在显示的网页视图，窗口截图时单独拍下。
+	MarkWeb     func(ui.Element, *mygo.WebView)
 	AttachImage func([]byte)
 }
 
