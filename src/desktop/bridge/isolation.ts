@@ -11,6 +11,11 @@ export interface BridgeEnvironment {
   keychainService: string;
 }
 
+/** 正式版桌面端的数据目录，与 Electron 的默认位置一致。界面进程按同样的规则查找。 */
+export function formalDesktopRoot(homeDir = os.homedir(), platform: NodeJS.Platform = process.platform, env: NodeJS.ProcessEnv = process.env): string {
+  return path.join(platform === "win32" ? env.APPDATA || path.join(homeDir, "AppData", "Roaming") : path.join(homeDir, "Library", "Application Support"), "Biny");
+}
+
 /**
  * 在读取任何配置之前核对隔离条件。缺一项就拒绝启动：
  * 回落到默认目录或默认 Keychain 服务会直接读写正式版的数据。
@@ -19,7 +24,7 @@ export function requireIsolatedEnvironment(env: NodeJS.ProcessEnv = process.env,
   const agentDir = env.BINY_AGENT_DIR?.trim();
   if (!agentDir || !path.isAbsolute(agentDir)) throw new Error("Beta 需要用绝对路径设置 BINY_AGENT_DIR。");
   const resolved = path.resolve(agentDir);
-  const formal = [path.dirname(DEFAULT_AGENT_DIR), DEFAULT_CONFIG_DIR, path.join("Library", "Application Support", "Biny")].map((directory) => path.join(homeDir, directory));
+  const formal = [path.join(homeDir, path.dirname(DEFAULT_AGENT_DIR)), path.join(homeDir, DEFAULT_CONFIG_DIR), formalDesktopRoot(homeDir, process.platform, env)];
   // 符号链接也要按真实位置核对，否则链接到正式版目录仍会写进去。
   if ([resolved, realLocation(resolved)].some((location) => formal.some((root) => isInside(location, root) || isInside(location, realLocation(root))))) {
     throw new Error("Beta 的 BINY_AGENT_DIR 不能位于正式版数据目录。");
@@ -40,5 +45,7 @@ function realLocation(location: string): string {
 }
 
 function isInside(location: string, root: string): boolean {
-  return location === root || location.startsWith(`${root}${path.sep}`);
+  // Windows 的路径不区分大小写，relative 会按平台规则比较。
+  const relative = path.relative(root, location);
+  return relative === "" || relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"sync"
 )
@@ -46,6 +47,7 @@ type Conn struct {
 	next    uint64
 	pending map[uint64]chan reply
 	closed  bool
+	err     error
 	done    chan struct{}
 }
 
@@ -60,11 +62,20 @@ func NewConn(r io.Reader, w io.WriteCloser, onEvent func(json.RawMessage)) *Conn
 // Done 在连接断开后关闭。
 func (c *Conn) Done() <-chan struct{} { return c.done }
 
+// Err 返回导致连接关闭的首个错误，正常主动关闭时为 nil。
+func (c *Conn) Err() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.err
+}
+
 func (c *Conn) read(r io.Reader, onEvent func(json.RawMessage)) {
-	defer c.fail()
+	var readErr error
+	defer func() { c.fail(readErr) }()
 	for {
 		body, err := ReadFrame(r)
 		if err != nil {
+			readErr = fmt.Errorf("read frame: %w", err)
 			return
 		}
 		var head struct {
@@ -73,7 +84,8 @@ func (c *Conn) read(r io.Reader, onEvent func(json.RawMessage)) {
 			Result json.RawMessage `json:"result"`
 			Error  *Error          `json:"error"`
 		}
-		if json.Unmarshal(body, &head) != nil {
+		if err := json.Unmarshal(body, &head); err != nil {
+			readErr = fmt.Errorf("decode frame: %w", err)
 			return
 		}
 		if head.Type != "response" {
@@ -95,13 +107,14 @@ func (c *Conn) read(r io.Reader, onEvent func(json.RawMessage)) {
 	}
 }
 
-func (c *Conn) fail() {
+func (c *Conn) fail(cause error) {
 	c.mu.Lock()
 	if c.closed {
 		c.mu.Unlock()
 		return
 	}
 	c.closed = true
+	c.err = cause
 	pending := c.pending
 	c.pending = nil
 	c.mu.Unlock()
@@ -113,7 +126,7 @@ func (c *Conn) fail() {
 }
 
 // Close 直接关闭管道，唤醒正在写入的协程和等待回执的调用方。
-func (c *Conn) Close() { c.fail() }
+func (c *Conn) Close() { c.fail(nil) }
 
 // 单个写入方保证帧不会交错。管道写满时，调用方仍能取消等待。
 func (c *Conn) write() {
@@ -123,7 +136,7 @@ func (c *Conn) write() {
 			return
 		case frame := <-c.frames:
 			if _, err := c.w.Write(frame); err != nil {
-				c.fail()
+				c.fail(fmt.Errorf("write frame: %w", err))
 				return
 			}
 		}

@@ -47,7 +47,7 @@ func ReadFrame(r io.Reader) ([]byte, error) {
 	}
 	size := binary.BigEndian.Uint32(head[:])
 	if size == 0 || size > MaxFrameBytes {
-		return nil, ErrFrameSize
+		return nil, fmt.Errorf("%w (head=%q, size=%d)", ErrFrameSize, head[:], size)
 	}
 	body := make([]byte, size)
 	if _, err := io.ReadFull(r, body); err != nil {

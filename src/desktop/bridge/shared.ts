@@ -1,23 +1,33 @@
 // 共享模式复用 Electron 的实例锁、系统密钥和 Agent 浏览器。主窗口由 MyGo 绘制。
 import { app } from "electron";
-import { realpathSync } from "node:fs";
+import { mkdirSync, realpathSync } from "node:fs";
 import { setDesktopMemoryEntry } from "../../runtime/memory/transport.js";
 import { Console } from "node:console";
-import { Socket } from "node:net";
-import os from "node:os";
 import path from "node:path";
 import { globalAgentDir, globalConfigDir } from "../../config/paths.js";
 import { DesktopConfigStore } from "../electron/main/DesktopConfigStore.js";
 import { configureSafeStorageForHome } from "../electron/main/DesktopSafeStorageCredentialStore.js";
 import { startRuntimeHostApp } from "../electron/main/runtimeHostStartup.js";
+import { takeBridgeChannel } from "./channel.js";
+import { formalDesktopRoot } from "./isolation.js";
 
 app.setName("Biny");
 configureSafeStorageForHome(app);
-const userDataRoot = path.join(os.homedir(), "Library", "Application Support", "Biny");
+const userDataRoot = formalDesktopRoot();
+// 没装过正式版时目录还不存在，setPath 会报错。
+mkdirSync(userDataRoot, { recursive: true });
 app.setPath("userData", userDataRoot);
 globalThis.console = new Console(process.stderr, process.stderr);
 
+const fatal = (label: string, error: unknown): never => {
+  const message = error instanceof Error ? error.stack ?? error.message : String(error);
+  process.stderr.write(`[fatal] ${label}: ${message}\n`);
+  app.exit(1);
+  throw error;
+};
+
 async function start(): Promise<void> {
+  const openChannel = takeBridgeChannel();
   const host = process.argv.indexOf("--biny-runtime-host");
   const memory = process.argv.indexOf("--biny-memory-owner");
   // Memory Owner 的启动器会显式传入解析过软链接的共享数据目录。
@@ -43,6 +53,12 @@ async function start(): Promise<void> {
     });
     return;
   }
+  process.on("uncaughtException", (error) => { fatal("uncaughtException", error); });
+  process.on("unhandledRejection", (reason) => {
+    const message = reason instanceof Error ? reason.stack ?? reason.message : String(reason);
+    process.stderr.write(`[bridge] unhandledRejection: ${message}\n`);
+  });
+  Object.defineProperty(process, "stdout", { configurable: true, get: () => process.stderr });
   if (!app.requestSingleInstanceLock()) {
     console.error("Biny 正在使用原有数据。请完全退出另一版本后重试。");
     app.exit(73);
@@ -50,16 +66,14 @@ async function start(): Promise<void> {
   }
   app.on("window-all-closed", () => {});
   await startRuntimeHostApp(app, async () => {
-    app.setActivationPolicy("accessory");
+    if (process.platform === "darwin") app.setActivationPolicy("accessory");
     const { runBridge } = await import("./server.js");
-    const output = new Socket({ fd: 1, readable: false, writable: true });
-    Object.defineProperty(process, "stdout", { configurable: true, get: () => process.stderr });
     await runBridge({
       environment: {
         agentDir: globalAgentDir(), desktopRoot: path.join(userDataRoot, "workspaces", "default"),
         shared: true, keychainService: "electron-safe-storage"
       },
-      hostEntry: app.getAppPath(), input: process.stdin, output
+      hostEntry: app.getAppPath(), ...await openChannel()
     });
   });
 }

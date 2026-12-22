@@ -6,11 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
@@ -99,6 +97,13 @@ func (s *Supervisor) Stop() {
 	<-s.done
 }
 
+func (s *Supervisor) logf(format string, args ...any) {
+	if s.command.Log == nil {
+		return
+	}
+	fmt.Fprintf(s.command.Log, "[supervisor %s] %s\n", time.Now().Format("15:04:05.000"), fmt.Sprintf(format, args...))
+}
+
 func (s *Supervisor) run() {
 	defer close(s.done)
 	defer s.onPhase(Stopped, nil)
@@ -118,6 +123,7 @@ func (s *Supervisor) run() {
 		restarts++
 		var failure *Error
 		if restarts > maxRestarts || errors.As(err, &failure) && (failure.Code == "protocol_mismatch" || failure.Code == "profile_busy") {
+			s.logf("后台进入失败态 (restarts=%d): %v", restarts, err)
 			s.onPhase(Failed, err)
 			select {
 			case <-s.retry:
@@ -127,6 +133,7 @@ func (s *Supervisor) run() {
 				return
 			}
 		}
+		s.logf("后台断开，准备第 %d 次重连: %v", restarts, err)
 		s.onPhase(Restarting, err)
 		select {
 		case <-time.After(time.Duration(restarts*restarts) * 300 * time.Millisecond):
@@ -139,38 +146,40 @@ func (s *Supervisor) run() {
 // session 运行一个适配器进程直到它退出，返回退出原因。
 func (s *Supervisor) session() error {
 	cmd := exec.Command(s.command.Node, s.command.Entry)
-	cmd.Env = s.command.Env
-	// 独立进程组：终端里的 Ctrl-C 不会绕过收尾直接打断它；退出后如有孙进程继承了 stderr，WaitDelay 防止 Wait 无限阻塞。
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd.Env = append([]string(nil), s.command.Env...)
+	// 退出后如有孙进程继承了输出管道，WaitDelay 防止 Wait 无限阻塞。
 	cmd.WaitDelay = 3 * time.Second
 	tail := &tailBuffer{next: s.command.Log}
+	cmd.Stdout = tail
 	cmd.Stderr = tail
-	stdin, err := cmd.StdinPipe()
+	link, err := newLink(cmd)
 	if err != nil {
 		return err
 	}
-	// 自行管理读端：exec 的 StdoutPipe 会在 Wait 时关闭，可能丢掉末尾的帧。
-	reader, writer, err := os.Pipe()
-	if err != nil {
-		return err
-	}
-	defer reader.Close()
-	cmd.Stdout = writer
-	err = cmd.Start()
-	_ = writer.Close()
-	if err != nil {
+	defer link.close()
+	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("无法启动后台：%w", err)
 	}
-	exited := make(chan error, 1)
-	go func() { exited <- cmd.Wait() }()
-	conn := NewConn(reader, stdin, s.onEvent)
+	exited, gone := make(chan error, 1), make(chan struct{})
+	go func() {
+		exited <- cmd.Wait()
+		close(gone)
+	}()
 
 	handshake, cancel := context.WithTimeout(s.ctx, handshakeTimeout)
-	err = conn.Call(handshake, "hello", map[string]any{"protocol": ProtocolVersion, "client": "mygo-beta"}, nil)
+	conn, err := link.connect(handshake, gone, s.onEvent)
+	if err == nil {
+		err = conn.Call(handshake, "hello", map[string]any{"protocol": ProtocolVersion, "client": "mygo-beta"}, nil)
+	}
 	cancel()
 	if err != nil {
-		conn.Close()
+		var connErr error
+		if conn != nil {
+			connErr = conn.Err()
+			conn.Close()
+		}
 		exit := waitOrKill(cmd, exited, time.Second)
+		s.logf("握手失败 (pid=%d): err=%v connErr=%v exit=%v", cmd.Process.Pid, err, connErr, exit)
 		var status *exec.ExitError
 		if errors.As(exit, &status) && status.ExitCode() == 73 {
 			return &Error{Code: "profile_busy", Message: "Biny 正在使用原有数据。请完全退出另一版本后重试。"}
@@ -184,11 +193,15 @@ func (s *Supervisor) session() error {
 		if message := tail.String(); message != "" && errors.Is(err, ErrDisconnected) {
 			return errors.New(message)
 		}
+		if connErr != nil && errors.Is(err, ErrDisconnected) {
+			return connErr
+		}
 		return err
 	}
 	s.mu.Lock()
 	s.conn, s.pid = conn, cmd.Process.Pid
 	s.mu.Unlock()
+	s.logf("后台已就绪 (pid=%d)", cmd.Process.Pid)
 	s.onPhase(Ready, nil)
 
 	var hasExit bool
@@ -200,11 +213,18 @@ func (s *Supervisor) session() error {
 	case <-s.ctx.Done():
 		conn.Close()
 	}
+	connErr := conn.Err()
 	s.mu.Lock()
 	s.conn, s.pid = nil, 0
 	s.mu.Unlock()
 	if !hasExit {
 		err = waitOrKill(cmd, exited, stopTimeout)
+	}
+	if s.ctx.Err() == nil {
+		s.logf("会话结束 (pid=%d, hasExit=%t): connErr=%v exitErr=%v", cmd.Process.Pid, hasExit, connErr, err)
+	}
+	if err == nil && connErr != nil {
+		err = connErr
 	}
 	if message := tail.String(); err != nil && message != "" {
 		return errors.New(message)
@@ -217,14 +237,7 @@ func waitOrKill(cmd *exec.Cmd, exited <-chan error, timeout time.Duration) error
 	case err := <-exited:
 		return err
 	case <-time.After(timeout):
-		// 启动时设了 Setpgid，杀整组以清理继承了管道的孙进程。
-		if cmd.Process != nil && cmd.Process.Pid > 0 {
-			if err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL); err != nil {
-				_ = cmd.Process.Kill()
-			}
-		} else if cmd.Process != nil {
-			_ = cmd.Process.Kill()
-		}
+		kill(cmd.Process)
 		return <-exited
 	}
 }

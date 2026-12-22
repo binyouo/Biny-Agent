@@ -4,6 +4,10 @@ import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFil
 import os from "node:os";
 import path from "node:path";
 import { randomUUID } from "node:crypto";
+import { createServer } from "node:net";
+import { PassThrough } from "node:stream";
+
+const windows = process.platform === "win32";
 
 export function createSandbox(name = "biny-mygo-test-") {
   const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), name)));
@@ -26,11 +30,15 @@ else if (args[0] === "delete-generic-password") { delete items[key]; fs.writeFil
 else process.stdout.write(items[key] + "\\n");
 `);
   chmodSync(security, 0o755);
+  const home = path.join(root, "home");
+  const system = windows
+    ? { SystemRoot: process.env.SystemRoot, PATH: process.env.PATH, TEMP: os.tmpdir(), TMP: os.tmpdir(), USERPROFILE: home, APPDATA: path.join(home, "AppData", "Roaming"), LOCALAPPDATA: path.join(home, "AppData", "Local") }
+    : { PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: home, TMPDIR: `${os.tmpdir()}/` };
   return {
     root, project, agentDir: path.join(root, "data", "agent"), desktopRoot: path.join(root, "data", "desktop"),
     keychainCalls: () => existsSync(keychain) ? readFileSync(keychain, "utf8").trim().split("\n").map((line) => JSON.parse(line)) : [],
     env: {
-      PATH: `${bin}:/usr/bin:/bin:/usr/sbin:/sbin`, HOME: path.join(root, "home"), TMPDIR: `${os.tmpdir()}/`, LANG: "zh_CN.UTF-8",
+      ...system, LANG: "zh_CN.UTF-8",
       BINY_AGENT_DIR: path.join(root, "data", "agent"), BINY_KEYCHAIN_SERVICE: "com.biny.mygo-beta.test"
     }
   };
@@ -38,7 +46,16 @@ else process.stdout.write(items[key] + "\\n");
 
 export class BridgeClient {
   constructor(entry, sandbox, { node = process.execPath, env = {} } = {}) {
-    this.child = spawn(node, [entry], { env: { ...sandbox.env, ...env }, cwd: sandbox.root, stdio: ["pipe", "pipe", "pipe"] });
+    // Windows 上和界面进程一样走命名管道：Electron 会把标准输入换成空流。
+    const pipe = windows ? `\\\\.\\pipe\\biny-bridge-test-${randomUUID()}` : undefined;
+    this.input = pipe ? new PassThrough() : undefined;
+    const server = pipe && createServer((socket) => {
+      server.close();
+      this.input.pipe(socket);
+      socket.on("data", (chunk) => this.receive(chunk)).on("error", () => {});
+    }).listen(pipe);
+    this.child = spawn(node, [entry], { env: { ...sandbox.env, ...env, ...pipe ? { BINY_BRIDGE_PIPE: pipe } : {} }, cwd: sandbox.root, stdio: ["pipe", "pipe", "pipe"] });
+    this.input ??= this.child.stdin;
     this.pending = new Map();
     this.events = [];
     this.waiters = new Set();
@@ -48,8 +65,10 @@ export class BridgeClient {
     this.rows = new Map();
     this.sessions = new Map();
     this.child.stderr.on("data", (chunk) => { this.stderr += chunk; });
-    this.child.stdout.on("data", (chunk) => this.receive(chunk));
+    if (pipe) this.child.stdout.resume();
+    else this.child.stdout.on("data", (chunk) => this.receive(chunk));
     this.exited = new Promise((resolve) => this.child.once("exit", (code, signal) => {
+      if (server?.listening) server.close();
       for (const { reject } of this.pending.values()) reject(new Error(`bridge exited: ${this.stderr}`));
       this.pending.clear();
       resolve({ code, signal });
@@ -87,7 +106,7 @@ export class BridgeClient {
   encode(message) { const body = Buffer.from(JSON.stringify(message)); const head = Buffer.alloc(4); head.writeUInt32BE(body.length); return Buffer.concat([head, body]); }
   call(op, params = {}) {
     const id = this.nextId++;
-    return new Promise((resolve, reject) => { this.pending.set(id, { resolve, reject }); this.child.stdin.write(this.encode({ id, op, params })); });
+    return new Promise((resolve, reject) => { this.pending.set(id, { resolve, reject }); this.input.write(this.encode({ id, op, params })); });
   }
   async until(check, label = "condition", timeoutMs = 20_000) {
     const found = check(); if (found) return found;
@@ -120,5 +139,5 @@ export class BridgeClient {
     });
   }
   send(projectId, text, extra = {}) { return this.call("send", { projectId, text, messageId: randomUUID(), ...extra }); }
-  async close() { this.child.stdin.end(); return await this.exited; }
+  async close() { this.input.end(); return await this.exited; }
 }

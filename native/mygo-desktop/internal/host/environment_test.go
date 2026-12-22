@@ -10,7 +10,7 @@ import (
 
 func layoutAt(t *testing.T, env map[string]string) (Layout, error) {
 	t.Helper()
-	return Resolve(func(name string) string { return env[name] }, "/Applications/示例/Contents/MacOS/app", "/Users/someone")
+	return resolve(false, func(name string) string { return env[name] }, "/Applications/示例/Contents/MacOS/app", "/Users/someone")
 }
 
 func TestDefaultsStayInsideTheBundleAndBetaDirectory(t *testing.T) {
@@ -81,14 +81,14 @@ func TestSharedProfileAndIsolation(t *testing.T) {
 		}
 	}
 	vars := map[string]string{"BINY_MYGO_RUNTIME": runtime}
-	resolve := func() Layout {
-		l, err := Resolve(func(k string) string { return vars[k] }, "/app", home)
+	at := func() Layout {
+		l, err := resolve(false, func(k string) string { return vars[k] }, "/app", home)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return l
 	}
-	l := resolve()
+	l := at()
 	if !l.Shared || l.Node != electron || l.Entry != filepath.Join(runtime, "shared") || l.AgentDir != filepath.Join(home, ".biny", "agent") {
 		t.Fatal(l)
 	}
@@ -97,20 +97,59 @@ func TestSharedProfileAndIsolation(t *testing.T) {
 		t.Fatal(env)
 	}
 	vars["BINY_MYGO_MODE"] = "isolated"
-	if resolve().Shared {
+	if at().Shared {
 		t.Fatal("未优先采用隔离模式")
 	}
 	delete(vars, "BINY_MYGO_MODE")
 	vars["BINY_MYGO_DATA_DIR"] = filepath.Join(home, "test")
-	if resolve().Shared {
+	if at().Shared {
 		t.Fatal("自定义测试目录应默认隔离")
 	}
 	vars["BINY_MYGO_MODE"] = "shared"
-	if !resolve().Shared {
+	if !at().Shared {
 		t.Fatal("显式共享未生效")
 	}
 	vars["BINY_MYGO_MODE"] = "share"
-	if _, err := Resolve(func(k string) string { return vars[k] }, "/app", home); err == nil || !strings.Contains(err.Error(), "无效的 BINY_MYGO_MODE") {
+	if _, err := resolve(false, func(k string) string { return vars[k] }, "/app", home); err == nil || !strings.Contains(err.Error(), "无效的 BINY_MYGO_MODE") {
 		t.Fatalf("未知模式值应报错，得到 %v", err)
+	}
+}
+
+// Windows 的规则在每个平台上都检查：数据目录、程序名、默认模式和环境变量。
+func TestWindowsLayout(t *testing.T) {
+	home := t.TempDir()
+	appData, install := filepath.Join(home, "AppData", "Roaming"), filepath.Join(home, "Programs", "Biny MyGo Beta")
+	for _, name := range []string{"runtime/bin/node.exe", "runtime/dist/desktop/bridge/main.js", "runtime/shared/main.mjs", "electron/electron.exe"} {
+		file := filepath.Join(install, name)
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(file, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	vars := map[string]string{}
+	at := func() Layout {
+		l, err := resolve(true, func(name string) string { return vars[name] }, filepath.Join(install, "Biny MyGo Beta.exe"), home)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return l
+	}
+	l := at()
+	if !l.Shared || l.Node != filepath.Join(install, "electron", "electron.exe") || l.Entry != filepath.Join(install, "runtime", "shared") {
+		t.Fatalf("没有钥匙串，新用户也应使用共享模式：%+v", l)
+	}
+	if l.DataDir != filepath.Join(appData, "Biny MyGo Beta") {
+		t.Fatalf("数据目录 %q", l.DataDir)
+	}
+	env := l.Environment([]string{`Path=C:\Windows;C:\Tools`, "Biny_Agent_Dir=x", "Node_Options=--require evil", "npm_config_x=1", "NODE_EXTRA_CA_CERTS=ca.pem", `=C:=C:\work`})
+	if want := []string{`Path=C:\Windows;C:\Tools`, "NODE_EXTRA_CA_CERTS=ca.pem", `=C:=C:\work`, "BINY_MYGO_SHARED=1"}; !slices.Equal(env, want) {
+		t.Fatalf("环境变量 %q", env)
+	}
+	vars["APPDATA"], vars["BINY_MYGO_MODE"] = filepath.Join(home, "漫游"), "isolated"
+	l = at()
+	if l.Shared || l.DataDir != filepath.Join(home, "漫游", "Biny MyGo Beta") || l.Node != filepath.Join(install, "runtime", "bin", "node.exe") {
+		t.Fatalf("隔离模式 %+v", l)
 	}
 }

@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -107,6 +108,9 @@ func TestConnCancelledCallIgnoresLateReply(t *testing.T) {
 
 // 用 shell 脚本代替适配器，验证监管循环本身。
 func scriptCommand(t *testing.T, script string) Command {
+	if runtime.GOOS == "windows" {
+		t.Skip("用 shell 脚本模拟适配器")
+	}
 	path := filepath.Join(t.TempDir(), "adapter.sh")
 	if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
@@ -220,4 +224,61 @@ func TestTailBufferSkipsNodeVersionAndStackFrames(t *testing.T) {
 	if got := f.String(); got != "缺少必需凭据" {
 		t.Fatalf("应优先取 [fatal] 原因，得到 %q", got)
 	}
+}
+
+func TestSupervisorIsolatesStdoutFromBridgeFrames(t *testing.T) {
+	var logs bytes.Buffer
+	var logMu sync.Mutex
+	cmd := scriptCommand(t, `
+echo "noisy stdout before hello"
+python3 -c '
+import json, os, struct, sys
+fd = int(os.environ["BINY_BRIDGE_FD"])
+raw = sys.stdin.buffer.read(4)
+n = struct.unpack(">I", raw)[0]
+req = json.loads(sys.stdin.buffer.read(n))
+sys.stdout.write("noisy stdout after hello\n")
+sys.stdout.flush()
+body = json.dumps({"type": "response", "id": req["id"], "result": {"ok": True}}).encode("utf-8")
+os.write(fd, struct.pack(">I", len(body)) + body)
+sys.stdin.buffer.read()
+'
+`)
+	cmd.Log = &lockedWriter{mu: &logMu, buf: &logs}
+	ready := make(chan struct{}, 1)
+	s := NewSupervisor(cmd, func(p Phase, _ error) {
+		if p == Ready {
+			select {
+			case ready <- struct{}{}:
+			default:
+			}
+		}
+	}, func(json.RawMessage) {})
+	s.Start()
+	defer s.Stop()
+	select {
+	case <-ready:
+	case <-time.After(5 * time.Second):
+		logMu.Lock()
+		out := logs.String()
+		logMu.Unlock()
+		t.Fatalf("标准输出杂讯不应阻断 fd 3 协议握手，日志：\n%s", out)
+	}
+	logMu.Lock()
+	out := logs.String()
+	logMu.Unlock()
+	if !strings.Contains(out, "noisy stdout before hello") {
+		t.Fatalf("杂散 stdout 应被重定向到日志，实际：\n%s", out)
+	}
+}
+
+type lockedWriter struct {
+	mu  *sync.Mutex
+	buf *bytes.Buffer
+}
+
+func (w *lockedWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.Write(p)
 }
