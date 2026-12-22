@@ -8,7 +8,6 @@ import (
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
-	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/bridge"
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/panels"
@@ -432,10 +431,17 @@ func (s *Store) branchPicker(project desk.Project, dismiss func()) {
 
 // connectionStatus 只在后台没有就绪时出现。
 func (s *Store) connectionStatus() {
-	ui.Show(func() bool { return s.phase.Get() == bridge.Restarting }, func() {
+	text := ""
+	ui.Show(func() bool { return s.connecting.Get() != "" }, func() {
 		ui.Row().Role(ui.RoleStatus).Style(st.Position(st.Absolute), st.Top(10), st.Right(func() float32 { return max(60, kit.WindowControls()+12) }), st.Height(titlebarHeight-10), st.Align(st.Center), st.Gap(6), st.TextColor(kit.Tertiary), kit.FadeRise(kit.Base, -4)).Children(func() {
 			kit.Orb(kit.OrbConnecting, 14)
-			kit.Shimmer(func() string { return "连接中断，正在重新连接…" }, kit.Font(12), st.NoWrap(true))
+			kit.Shimmer(func() string {
+				// 退场动画期间保留原文。
+				if now := s.connecting.Get(); now != "" {
+					text = now
+				}
+				return text
+			}, kit.Font(12), st.NoWrap(true))
 		})
 	})
 }

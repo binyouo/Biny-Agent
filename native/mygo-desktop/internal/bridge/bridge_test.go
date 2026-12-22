@@ -224,6 +224,11 @@ func TestTailBufferSkipsNodeVersionAndStackFrames(t *testing.T) {
 	if got := f.String(); got != "缺少必需凭据" {
 		t.Fatalf("应优先取 [fatal] 原因，得到 %q", got)
 	}
+	var w tailBuffer
+	_, _ = w.Write([]byte("数据目录不可用\n(node:7924) ExperimentalWarning: SQLite is an experimental feature and might change at any time\n(Use `node --trace-warnings ...` to show where the warning was created)\n[startup] 程序已加载，用时 812 ms\n"))
+	if got := w.String(); got != "数据目录不可用" {
+		t.Fatalf("应跳过 Node 警告和启动计时，得到 %q", got)
+	}
 }
 
 func TestSupervisorIsolatesStdoutFromBridgeFrames(t *testing.T) {

@@ -80,7 +80,8 @@ export class BridgeDesktopApi {
     private readonly handlers: ReadonlyMap<string, DesktopHandler>,
     readonly personal: DesktopPersonalService,
     readonly imports: DesktopApplicationImports,
-    private readonly importProjects: BridgeDesktopOptions["importProjects"]
+    private readonly importProjects: BridgeDesktopOptions["importProjects"],
+    private readonly activityReady: Promise<void>
   ) {}
 
   static async create(options: BridgeDesktopOptions): Promise<BridgeDesktopApi> {
@@ -154,7 +155,8 @@ export class BridgeDesktopApi {
       getEmbeddingRuntime,
       emit: (snapshot) => emit("activityEvent", snapshot)
     });
-    await activity.initialize();
+    // 要先核对已有截图，记录多时较慢，不挡着界面启动。只有读写 Computer History 的接口才等它。
+    const activityReady = activity.initialize().catch((error: unknown) => console.warn("[Activity]", redactSecrets(String(error))));
     const remoteStore = new DesktopRemoteStore(desktopRoot, options.shared
       ? electronSafeStorageCipher
       : async () => ({ isAvailable: () => false, encrypt: () => { throw new Error("系统加密存储不可用。"); }, decrypt: () => { throw new Error("系统加密存储不可用。"); } }));
@@ -244,7 +246,7 @@ export class BridgeDesktopApi {
         mcpChanged: effects.mcpImported
       });
     });
-    const api = new BridgeDesktopApi(handlers, personal, imports, options.importProjects);
+    const api = new BridgeDesktopApi(handlers, personal, imports, options.importProjects, activityReady);
     api.remoteDevice = () => {
       if (!remoteClient) throw new Error("远程连接窗口需要共享模式。");
       return remoteClient.device();
@@ -307,6 +309,7 @@ export class BridgeDesktopApi {
     const handler = this.handlers.get(desktopIpc[method]);
     if (!handler && /^desktop:(computer|appshots):/u.test(desktopIpc[method])) throw new Error("桌面控制和应用截图需要共享模式，请使用 pnpm mygo:shared 启动。");
     if (!handler) throw new Error(`桌面接口 ${method} 不可调用。`);
+    if (desktopIpc[method].startsWith("desktop:activity:")) await this.activityReady;
     const result = await handler(browserEvent, ...args);
     if (method === "applicationImports" || method === "configureApplicationImportSync" || method === "setApplicationImportSync" || method === "syncApplicationImports") {
       const snapshot = result as ApplicationImportSnapshot;

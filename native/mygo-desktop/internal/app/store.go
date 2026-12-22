@@ -70,6 +70,9 @@ func (r *Row) update(data RowData) {
 
 type params map[string]any
 
+// slowStart 之后后台还没就绪才显示提示，正常启动不闪出文字。
+var slowStart = 3 * time.Second
+
 // Store 是界面的全部状态，只在界面线程读写。窗口关闭后它继续存在，重开窗口直接沿用。
 type Store struct {
 	browserLinks                             bool
@@ -107,6 +110,8 @@ type Store struct {
 
 	phase      *ui.Signal[bridge.Phase]
 	phaseError *ui.Signal[string]
+	// connecting 是标题栏里的连接提示，后台就绪或启动正常时为空。
+	connecting *ui.Signal[string]
 	notices    *kit.Notices
 	version    string
 
@@ -200,7 +205,7 @@ func NewStore(backend desk.Backend, prefs *desk.Prefs, platform Platform, post f
 	s := &Store{
 		client: desk.NewClient(backend, post), prefs: prefs, platform: platform, post: post, speakingKey: ui.NewSignal(""),
 		recipeNotices: ui.NewSignalFunc[[]recipeNotice](nil, nil), skillExtraction: ui.NewSignal[*skillExtractionState](nil), limitDismissed: ui.NewSignal(""),
-		phase: ui.NewSignal(bridge.Starting), phaseError: ui.NewSignal(""), notices: kit.NewNotices(),
+		phase: ui.NewSignal(bridge.Starting), phaseError: ui.NewSignal(""), connecting: ui.NewSignal(""), notices: kit.NewNotices(),
 		project: ui.NewSignal(""), workspace: ui.NewSignalFunc(desk.Workspace{}, nil), session: ui.NewSignal(""), draftProject: ui.NewSignal(""),
 		heroStart: ui.NewSignal(false), pending: ui.NewSignal(desk.SessionRef{}), personalMain: ui.NewSignal(desk.SessionRef{}), personal: ui.NewSignal[*personalUI](nil),
 		referenceTarget: ui.NewSignal(sourceLocation{}), showTokens: ui.NewSignal(true), toolDetailExpansion: ui.NewSignal("auto"), showEditDiffPreview: ui.NewSignal(true), collapseThinking: ui.NewSignal(true), dollarMath: ui.NewSignal(true), clock: ui.NewSignal(0), focusInput: ui.NewSignal(0), toEnd: ui.NewSignal(0),
@@ -286,7 +291,16 @@ func (s *Store) OnPhase(phase bridge.Phase, err error) {
 	if err != nil {
 		s.phaseError.Set(err.Error())
 	}
+	s.connecting.Set("")
 	switch phase {
+	case bridge.Starting:
+		time.AfterFunc(slowStart, func() {
+			s.client.Post(func() {
+				if s.phase.Peek() == bridge.Starting {
+					s.connecting.Set("正在启动后台…")
+				}
+			})
+		})
 	case bridge.Ready:
 		s.phaseError.Set("")
 		s.SetSystemDark(s.systemDark)
@@ -294,6 +308,9 @@ func (s *Store) OnPhase(phase bridge.Phase, err error) {
 	case bridge.Restarting, bridge.Failed:
 		// 断线期间的停止、审批都会得到明确失败；运行事实等重连后重新读取。
 		s.stopping.Set("")
+		if phase == bridge.Restarting {
+			s.connecting.Set("连接中断，正在重新连接…")
+		}
 	}
 }
 

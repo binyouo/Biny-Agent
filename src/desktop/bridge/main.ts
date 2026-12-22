@@ -25,6 +25,8 @@ try {
   } else {
     Object.defineProperty(process, "stdout", { configurable: true, get: () => process.stderr });
     const { runBridge } = await import("./server.js");
+    // 启动慢时要能从日志看出时间花在读取程序文件上，还是花在恢复数据上。
+    process.stderr.write(`[startup] 程序已加载，用时 ${Math.round(performance.now())} ms\n`);
     await runBridge({ environment, hostEntry: fileURLToPath(import.meta.url), ...await openChannel() });
   }
 } catch (error) {

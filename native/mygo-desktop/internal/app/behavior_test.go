@@ -767,6 +767,29 @@ func TestReduceMotionShowsTextWithoutFading(t *testing.T) {
 	}
 }
 
+func TestSlowStartExplainsTheWait(t *testing.T) {
+	previous := slowStart
+	slowStart = 20 * time.Millisecond
+	defer func() { slowStart = previous }()
+	r := newRig(t, 1000, 700)
+	r.store.OnPhase(bridge.Starting, nil)
+	r.settle()
+	if r.countText("正在启动后台…") != 0 {
+		t.Fatal("刚开始启动就显示了提示")
+	}
+	time.Sleep(2 * slowStart)
+	r.settle()
+	r.want("正在启动后台…")
+	r.store.OnPhase(bridge.Restarting, bridge.ErrDisconnected)
+	r.settle()
+	r.want("连接中断，正在重新连接…")
+	r.ready(sessionOne)
+	r.Advance(time.Second)
+	if r.countText("连接中断，正在重新连接…") != 0 || r.countText("正在启动后台…") != 0 {
+		t.Fatal("就绪后提示没有消失")
+	}
+}
+
 func TestReconnectKeepsDraftAndReopensOnce(t *testing.T) {
 	r := started(t)
 	r.open("s1", 1, userRow("m1", "断线前"))

@@ -27,6 +27,7 @@ export async function runBridge({ environment, hostEntry, input, output }: Bridg
   }, { onError: (error) => { console.error("[bridge]", bridgeFailure(error).message); } });
   output.on("error", failStop);
   const service = await BridgeService.create(environment, outbox, hostEntry, stop);
+  console.info(`[startup] 服务已就绪，用时 ${String(Math.round(performance.now()))} ms`);
   const decoder = new BridgeFrameDecoder();
   let inFlight = 0;
 

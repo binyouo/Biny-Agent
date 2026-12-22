@@ -22,13 +22,15 @@ const root = realpathSync(mkdtempSync(path.join(os.tmpdir(), "biny-setup-")));
 const install = path.join(root, "安装 目录");
 const sandboxes = [];
 
-async function hello(entry, node, sandbox, env) {
+async function hello(name, entry, node, sandbox, env) {
+  const started = Date.now();
   const client = new BridgeClient(entry, sandbox, { node, env });
   try {
     await Promise.race([
       client.call("hello", { protocol: 2 }), client.exited.then(() => { throw new Error(`后台进程提前退出：${client.stderr}`); }),
       delay(90_000).then(() => { throw new Error(`后台进程没有响应：${client.stderr}`); })
     ]);
+    console.log(`${name}后台启动用时 ${Date.now() - started} ms\n${client.stderr}`);
   } finally {
     client.child.kill();
     await Promise.race([client.exited, delay(5_000)]);
@@ -48,8 +50,8 @@ try {
   const isolated = createSandbox(), shared = createSandbox(), ui = createSandbox();
   sandboxes.push(isolated.root, shared.root, ui.root);
   const { BINY_AGENT_DIR: _agent, BINY_KEYCHAIN_SERVICE: _service, ...clean } = shared.env;
-  await hello(path.join(runtime, "dist", "desktop", "bridge", "main.js"), node, isolated);
-  await hello(path.join(runtime, "shared"), electron, { root: shared.root, env: clean }, { BINY_MYGO_SHARED: "1" });
+  await hello("隔离模式", path.join(runtime, "dist", "desktop", "bridge", "main.js"), node, isolated);
+  await hello("共享模式", path.join(runtime, "shared"), electron, { root: shared.root, env: clean }, { BINY_MYGO_SHARED: "1" });
 
   const { BINY_AGENT_DIR: _uiAgent, BINY_KEYCHAIN_SERVICE: _uiService, ...uiEnv } = ui.env;
   const data = path.join(root, "data"), log = path.join(data, "logs", "adapter.log");
@@ -66,6 +68,7 @@ try {
     for (let waited = 0; waited < 90_000 && !output().includes("后台已就绪") && child.exitCode === null; waited += 200) await delay(200);
     assert.ok(output().includes("后台已就绪"), `应用没有启动成功：${stderr.slice(-4_000)}\n${output().slice(-4_000)}`);
     assert.equal(child.exitCode, null, `应用启动后退出：${stderr.slice(-4_000)}`);
+    console.log(`应用已启动：\n${output()}`);
   } finally {
     child.kill();
     await Promise.race([exited, delay(8_000)]);

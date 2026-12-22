@@ -16,7 +16,8 @@ import (
 const ProtocolVersion = 2
 
 const (
-	handshakeTimeout = 20 * time.Second
+	// 安装后第一次启动时，系统要扫描几千个文件，慢的电脑上会超过半分钟。提前结束只会从头再来；进程退出会单独发现，不用等到超时。
+	handshakeTimeout = 90 * time.Second
 	stopTimeout      = 6 * time.Second
 	maxRestarts      = 3
 	// 稳定运行这么久之后，再次退出重新计数。
@@ -166,6 +167,7 @@ func (s *Supervisor) session() error {
 		close(gone)
 	}()
 
+	started := time.Now()
 	handshake, cancel := context.WithTimeout(s.ctx, handshakeTimeout)
 	conn, err := link.connect(handshake, gone, s.onEvent)
 	if err == nil {
@@ -179,15 +181,12 @@ func (s *Supervisor) session() error {
 			conn.Close()
 		}
 		exit := waitOrKill(cmd, exited, time.Second)
-		s.logf("握手失败 (pid=%d): err=%v connErr=%v exit=%v", cmd.Process.Pid, err, connErr, exit)
+		s.logf("握手失败 (pid=%d, 用时 %s, 已连接=%t): err=%v connErr=%v exit=%v", cmd.Process.Pid, time.Since(started).Round(time.Millisecond), conn != nil, err, connErr, exit)
 		var status *exec.ExitError
 		if errors.As(exit, &status) && status.ExitCode() == 73 {
 			return &Error{Code: "profile_busy", Message: "Biny 正在使用原有数据。请完全退出另一版本后重试。"}
 		}
 		if errors.Is(err, context.DeadlineExceeded) {
-			if message := tail.String(); message != "" {
-				return fmt.Errorf("后台启动超时：%s", message)
-			}
 			return errors.New("后台启动超时，请检查日志后重试。")
 		}
 		if message := tail.String(); message != "" && errors.Is(err, ErrDisconnected) {
@@ -201,7 +200,7 @@ func (s *Supervisor) session() error {
 	s.mu.Lock()
 	s.conn, s.pid = conn, cmd.Process.Pid
 	s.mu.Unlock()
-	s.logf("后台已就绪 (pid=%d)", cmd.Process.Pid)
+	s.logf("后台已就绪 (pid=%d, 用时 %s)", cmd.Process.Pid, time.Since(started).Round(time.Millisecond))
 	s.onPhase(Ready, nil)
 
 	var hasExit bool
@@ -266,7 +265,7 @@ func (t *tailBuffer) String() string {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	lines := strings.Split(strings.TrimSpace(strings.ToValidUTF8(string(t.last), "")), "\n")
-	// 优先取明确的 [fatal] 原因，否则跳过空行、Node 版本尾行与堆栈帧。
+	// 优先取明确的 [fatal] 原因，否则跳过空行、启动计时、堆栈帧、Node 的版本尾行和警告。
 	for i := len(lines) - 1; i >= 0; i-- {
 		line := strings.TrimSpace(lines[i])
 		if msg, ok := strings.CutPrefix(line, "[fatal]"); ok {
@@ -277,7 +276,8 @@ func (t *tailBuffer) String() string {
 	}
 	for i := len(lines) - 1; i >= 0; i-- {
 		line := strings.TrimSpace(lines[i])
-		if line == "" || strings.HasPrefix(line, "Node.js v") || strings.HasPrefix(line, "at ") {
+		if line == "" || strings.HasPrefix(line, "Node.js v") || strings.HasPrefix(line, "at ") || strings.HasPrefix(line, "(node:") ||
+			strings.HasPrefix(line, "(Use `node ") || strings.HasPrefix(line, "[startup]") {
 			continue
 		}
 		return line
