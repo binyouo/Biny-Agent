@@ -97,9 +97,9 @@ export function parsePullRequest(body: string): PullRequest {
   };
 }
 
-/** 从 Finder 启动的应用拿不到终端里的 PATH，补上常见的安装位置。 */
+/** 从 Finder 启动的应用拿不到终端里的 PATH，补上常见的安装位置。后台轮询不代表用户在使用 gh，不发送它的遥测。 */
 function environment(): NodeJS.ProcessEnv {
-  const env: NodeJS.ProcessEnv = { ...process.env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", NO_COLOR: "1" };
+  const env: NodeJS.ProcessEnv = { ...process.env, GH_PROMPT_DISABLED: "1", GH_NO_UPDATE_NOTIFIER: "1", GH_TELEMETRY: "false", NO_COLOR: "1" };
   for (const key of Object.keys(env)) if (key.startsWith("GIT_")) delete env[key];
   env.PATH = [process.env.PATH, "/opt/homebrew/bin", "/usr/local/bin", path.join(homedir(), ".local", "bin")].filter(Boolean).join(path.delimiter);
   return env;

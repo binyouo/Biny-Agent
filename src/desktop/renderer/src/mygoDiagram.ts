@@ -40,7 +40,7 @@ async function render({ code, dark, language }: DiagramInput) {
 
 Object.assign(window, { renderDiagram: render });
 
-// 倍率由调用方指定，与窗口所在屏幕的像素密度无关。探针顶部就是当前行的基线。
+// 倍率由调用方按窗口所在屏幕的像素密度折算。宽高取整到页面像素，截图才不会裁掉边缘。探针顶部就是当前行的基线，按屏幕像素取整。
 async function layoutFormula({ tex, size, display }: { tex: string; size: number; display: boolean }, dark: boolean, ratio: number) {
   const { default: katex } = await import("katex");
   await import("katex/dist/katex.min.css");
@@ -65,7 +65,7 @@ async function layoutFormula({ tex, size, display }: { tex: string; size: number
   await document.fonts.ready;
   await new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
   const rect = box.getBoundingClientRect();
-  const baseline = display ? Math.ceil(rect.height) - ratio : Math.round(probe.getBoundingClientRect().top);
+  const baseline = display ? Math.ceil(rect.height) - ratio : Math.round(probe.getBoundingClientRect().top * devicePixelRatio) / devicePixelRatio;
   return { width: Math.ceil(rect.width) / ratio, height: baseline / ratio, depth: (Math.ceil(rect.height) - baseline) / ratio };
 }
 Object.assign(window, { layoutFormula });

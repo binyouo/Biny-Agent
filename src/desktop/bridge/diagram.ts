@@ -45,18 +45,20 @@ async function renderInWindow(input: Input): Promise<Result> {
     await win.loadFile(path.join(renderer, "mygo-diagram.html"));
     if (input.language === "math") {
       // 同一批次共用隔离页面。返回逻辑尺寸和基线，单个 TeX 解析失败时只回退这一项。
+      // 截图的像素数还要乘上窗口所在屏幕的缩放，排版时先除掉，图片大小才不随屏幕变化。
+      const screen: number = await win.webContents.executeJavaScript("window.devicePixelRatio");
       const formulas = [];
       let bytes = 0;
       for (const formula of input.formulas) {
         const measure = (ratio: number): Promise<Formula | null> => win.webContents.executeJavaScript(
-          `window.layoutFormula(${JSON.stringify(formula)},${input.dark},${ratio})`);
+          `window.layoutFormula(${JSON.stringify(formula)},${input.dark},${ratio / screen})`);
         const fits = ({ width, height, depth }: Formula, ratio: number): boolean => width > 0 && height > 0 && depth >= 0
           && Math.max(width, height + depth) * ratio <= formulaSide && width * (height + depth) * ratio * ratio <= formulaPixels;
         let ratio = 2;
         let layout = await measure(ratio);
         if (layout && !fits(layout, ratio)) layout = await measure(ratio = 1);
         if (!layout || !fits(layout, ratio)) { formulas.push(null); continue; }
-        const area = { width: Math.ceil(layout.width * ratio), height: Math.ceil((layout.height + layout.depth) * ratio) };
+        const area = { width: Math.round(layout.width * ratio / screen), height: Math.round((layout.height + layout.depth) * ratio / screen) };
         const [width = 0, height = 0] = win.getContentSize();
         if (area.width > width || area.height > height) {
           win.setContentSize(Math.max(width, area.width), Math.max(height, area.height));
