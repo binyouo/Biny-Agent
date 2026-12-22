@@ -8,6 +8,7 @@ import path from "node:path";
 import os from "node:os";
 import sharp from "sharp";
 import { tsImport } from "tsx/esm/api";
+import { pages } from "../tests/fixtures/mygo-ui/pages.mjs";
 import { scenarios } from "../tests/fixtures/mygo-ui/scenarios.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -17,7 +18,15 @@ const { buildSessionTimeline } = await tsImport("../src/desktop/renderer/src/ses
 const { buildTimelineRows } = await tsImport("../src/desktop/bridge/timelineRows.ts", import.meta.url);
 const { BridgeTaskTranscript } = await tsImport("../src/desktop/bridge/taskView.ts", import.meta.url);
 const { timelineItemDetail, findTool } = await tsImport("../src/desktop/bridge/itemDetail.ts", import.meta.url);
-const cases = scenarios(read(path.join(fixtures, "chat.json")));
+const chat = read(path.join(fixtures, "chat.json"));
+const pageMode = process.argv.includes("--pages");
+const updating = process.argv.includes("--update");
+const layoutFile = path.join(fixtures, "layout.json");
+const layout = read(layoutFile);
+const measured = {};
+const cases = pageMode
+  ? pages(scenarios(chat).find((f) => f.name === "chat"), read(path.join(root, "native/mygo-desktop/internal/settings/testdata/settings.json")).snapshot)
+  : scenarios(chat);
 const tmp = mkdtempSync(path.join(os.tmpdir(), "mygo-compare-"));
 const output = path.join(tmp, "shots");
 
@@ -39,17 +48,19 @@ async function comparePixels(dir, suffix) {
 // A transparent toolbar still has bounds and accessible buttons. Compare each
 // button with its own resting pixels so a missing icon cannot hide in a full frame.
 async function hoverChanges(dir, name, toolbar) {
+  const pitch = Math.round((toolbar.W - 28) / 4);
+  const width = pitch * 4 + 28;
   const crop = (suffix) =>
     sharp(path.join(dir, name + suffix + ".png"))
-      .extract({ left: Math.round(toolbar.X), top: Math.round(toolbar.Y), width: 156, height: 28 })
+      .extract({ left: Math.round(toolbar.X), top: Math.round(toolbar.Y), width, height: 28 })
       .removeAlpha()
       .raw()
       .toBuffer();
   const [rest, hover] = await Promise.all([crop(""), crop("-hover")]);
   const counts = Array(5).fill(0);
   for (let i = 0; i < rest.length; i += 3) {
-    const x = (i / 3) % 156;
-    if (x % 32 < 28 && Math.abs(rest[i] - hover[i]) > 24) counts[Math.floor(x / 32)]++;
+    const x = (i / 3) % width;
+    if (x % pitch < 28 && Math.abs(rest[i] - hover[i]) > 24) counts[Math.floor(x / pitch)]++;
   }
   return counts;
 }
@@ -62,11 +73,9 @@ async function captureWidget(turns, dir) {
   if (!widget.executable) throw Error("交互卡片未完成");
   const web = mkdtempSync(path.join(tmp, "webkit-"));
   writeFileSync(path.join(web, "card.html"), widget.document);
-  const expected = read(path.join(dir, "electron.json"));
-  const widgetWidth = Math.round(expected.frame.W);
   execFileSync("go", ["test", "-mod=readonly", "-count=1", "-run", "^TestNativeEmbeddedFrames$/^card$", "./internal/app"], {
     cwd: path.join(root, "native/mygo-desktop"), stdio: "inherit", timeout: 120000,
-    env: { ...process.env, BINY_MYGO_EMBED_ROOT: web, BINY_MYGO_EMBED_WIDTH: String(widgetWidth) }
+    env: { ...process.env, BINY_MYGO_EMBED_ROOT: web }
   });
   const image = sharp(path.join(web, "mygo.png"));
   const { width, height } = await image.metadata();
@@ -76,32 +85,54 @@ async function captureWidget(turns, dir) {
   writeFileSync(path.join(dir, "mygo.json"), JSON.stringify({ frame: { W: width / scale, H: height / scale } }));
 }
 
+// MyGo 的消息列宽、正文字号、标题栏和输入区有意与 Electron 不同，版面以 layout.json 里确认过的结果为准。
+// 内容、标题、折叠状态和控件是否存在仍与 Electron 核对。有意改版后先看截图，再用 --update 更新。
+function checkLayout(name, actual, keys, tolerance) {
+  const boxes = (measured[name] ??= { boxes: {}, pixels: {} }).boxes;
+  const deltas = {};
+  const failures = [];
+  for (const key of keys) {
+    if (!actual[key]) {
+      failures.push("缺少 " + key);
+      continue;
+    }
+    boxes[key] = Object.fromEntries(Object.entries(actual[key]).map(([dimension, value]) => [dimension, Math.round(value * 10) / 10]));
+    if (updating) continue;
+    for (const [dimension, value] of Object.entries(actual[key])) {
+      const delta = value - layout[name]?.boxes[key]?.[dimension];
+      deltas[key + "." + dimension] = Math.round(delta * 10) / 10;
+      if (!Number.isFinite(delta) || Math.abs(delta) > tolerance(key, dimension)) failures.push(key + "." + dimension + " 偏差 " + delta);
+    }
+  }
+  return { deltas, failures };
+}
+
+// 与 Electron 的像素差应当稳定在确认过的水平，突然变大或变小都说明画面变了。
+function checkPixels(name, state, fraction) {
+  measured[name].pixels[state] = Math.round(fraction * 10000) / 10000;
+  if (updating || Math.abs(fraction - layout[name]?.pixels[state]) <= 0.02) return [];
+  return [`${state} 像素差 ${(fraction * 100).toFixed(2)}%，确认过的是 ${((layout[name]?.pixels[state] ?? NaN) * 100).toFixed(2)}%`];
+}
+
 async function compare(f, dir) {
   const expected = read(path.join(dir, "electron.json"));
   const actual = read(path.join(dir, "mygo.json"));
   const report = { deltas: {}, pixels: {}, failures: [] };
   if (expected.title !== actual.title) report.failures.push("活动标题不匹配");
-  for (const [key, box] of Object.entries(expected)) {
-    if (key === "title" || key === "formulas") continue;
-    for (const [dimension, value] of Object.entries(box)) {
-      if (f.name === "widget" && ["X", "Y"].includes(dimension)) continue;
-      const delta = actual[key]?.[dimension] - value;
-      report.deltas[key + "." + dimension] = Math.round(delta * 10) / 10;
-      // System text shaping differs for CJK. Keep the bubble's right edge pinned separately.
-      const tolerance = key === "user" && ["X", "W"].includes(dimension) ? 12 : 3;
-      if (!Number.isFinite(delta) || Math.abs(delta) > tolerance) report.failures.push(key + "." + dimension);
-    }
-  }
-  const right = (bubble) => bubble.X + bubble.W;
-  if (f.name !== "widget" && Math.abs(right(expected.user) - right(actual.user)) > 3) report.failures.push("用户气泡右边缘");
+  // 系统排版的中文宽度略有出入，气泡左侧和宽度放宽，右边缘单独核对。
+  const { deltas, failures } = checkLayout(f.name, actual, Object.keys(expected).filter((key) => key !== "title" && key !== "formulas"),
+    (key, dimension) => key === "user" && ["X", "W"].includes(dimension) ? 12 : 3);
+  report.deltas = deltas;
+  report.failures.push(...failures);
+  if (f.name === "widget") {
+    for (const side of ["W", "H"]) if (Math.abs(actual.frame[side] - expected.frame[side]) > 3) report.failures.push("卡片尺寸 " + side);
+  } else if (Math.abs(actual.user.X + actual.user.W - actual.answer.X - actual.answer.W) > 3) report.failures.push("用户气泡未与正文右边缘对齐");
   if (f.name === "widget") {
     // 整张图的 5% 容差可能漏掉消失的按钮。单独核对夹具中标题、进度条、按钮的深色像素。
     report.widget = {};
-    const widgetWidth = Math.round(expected.frame.W);
-    const progressScale = (widgetWidth - 32) / (468 - 32);
     for (const name of ["electron", "mygo"]) {
       const { data, info } = await sharp(path.join(dir, name + ".png")).removeAlpha().raw().toBuffer({ resolveWithObject: true });
-      if (info.width !== widgetWidth || info.height !== 128) throw Error(name + " 卡片尺寸异常");
+      if (info.width !== 468 || info.height !== 128) throw Error(name + " 卡片尺寸异常");
       const counts = { title: 0, progress: 0, button: 0 };
       for (let i = 0; i < data.length; i += 3) {
         if (data[i] >= 100 || data[i + 1] >= 160 || data[i + 2] >= 160) continue;
@@ -112,21 +143,23 @@ async function compare(f, dir) {
         else if (x < 124) counts.button++;
       }
       report.widget[name] = counts;
-      const minProgress = Math.round(2400 * progressScale), maxProgress = Math.round(2800 * progressScale);
-      if (counts.title < 200 || counts.progress < minProgress || counts.progress > maxProgress || counts.button < 1800)
+      if (counts.title < 200 || counts.progress < 2400 || counts.progress > 2800 || counts.button < 1800)
         report.failures.push(name + " 卡片内容缺失或进度异常");
     }
   }
   if (f.name === "math") {
-    // 单个公式即使完全消失也达不到整屏的差异阈值。按 Electron 的真实字形范围检查两端笔画。
-    if (expected.formulas?.length !== 2) throw Error("应当同时出现行内和块级公式");
+    // 单个公式即使完全消失也达不到整屏的差异阈值，在两端各自的公式范围内检查笔画。
+    if (expected.formulas?.length !== 2 || actual.formulas?.length !== 2) throw Error("应当同时出现行内和块级公式");
     report.formulas = [];
-    for (const bounds of expected.formulas) {
-      const ink = async (name) => {
+    for (const [i, bounds] of expected.formulas.entries()) {
+      const { X, Y, W, H } = actual.formulas[i];
+      const ink = async (name, bounds) => {
         const pixels = await sharp(path.join(dir, name + ".png")).extract(bounds).greyscale().raw().toBuffer();
         return pixels.reduce((sum, pixel) => sum + Math.max(0, 220 - pixel), 0);
       };
-      const [electron, mygo] = await Promise.all([ink("electron"), ink("mygo")]);
+      const [electron, mygo] = await Promise.all([
+        ink("electron", bounds), ink("mygo", { left: Math.round(X), top: Math.round(Y), width: Math.floor(W), height: Math.floor(H) })
+      ]);
       report.formulas.push({ bounds, electron, mygo });
       if (electron < 1000 || mygo < electron * 0.5 || mygo > electron * 1.6) report.failures.push("公式笔画缺失或溢出");
     }
@@ -149,7 +182,7 @@ async function compare(f, dir) {
   for (const suffix of suffixes) {
     const fraction = await comparePixels(dir, suffix);
     report.pixels[f.name + suffix] = fraction;
-    if (fraction > 0.05) report.failures.push(f.name + suffix + " 像素差超过 5%");
+    report.failures.push(...checkPixels(f.name, f.name + suffix, fraction));
   }
   writeFileSync(path.join(dir, "comparison.json"), JSON.stringify(report, null, 2) + "\n");
   console.log(f.name, report);
@@ -190,6 +223,46 @@ function checkReport() {
   }
 }
 
+// 使用同一组模拟响应，裁出有实际内容的区域，单独检查卡片和开关的位置。
+async function comparePages() {
+  const fixture = path.join(tmp, "pages.json");
+  writeFileSync(fixture, JSON.stringify(cases[0]));
+  execFileSync("go", ["test", "./internal/app", "./internal/settings", "-run", "^Test(Routines|SettingsPage)Fixture$", "-count=1"], {
+    cwd: path.join(root, "native/mygo-desktop"),
+    stdio: "inherit",
+    env: { ...process.env, BINY_MYGO_PAGE_FIXTURE: fixture, BINY_MYGO_SHOTS: tmp }
+  });
+  const html = [];
+  for (const { name } of cases) {
+    const title = { routines: "例行任务", history: "Computer History", computer: "Computer Use" }[name];
+    const dir = path.join(output, name);
+    const crop = name === "routines"
+      ? { left: 502, top: 0, width: 730, height: 920 }
+      : { left: 463, top: 91, width: 766, height: 738 };
+    const source = name === "routines" ? "routines.png" : "settings-" + name + "-dark-new.png";
+    cpSync(path.join(tmp, source), path.join(dir, "mygo.png"));
+    const expected = read(path.join(dir, "electron.json"));
+    const actual = read(path.join(tmp, name + ".json"));
+    const failures = [];
+    const labels = Object.keys(actual);
+    if (labels.length !== { routines: 2, history: 1, computer: 4 }[name]) throw Error("缺少测量项 " + name);
+    for (const label of labels) if (!expected[label]) failures.push("Electron 缺少 " + label);
+    const checked = checkLayout(name, actual, labels, () => 3);
+    failures.push(...checked.failures);
+    for (const engine of ["electron", "mygo"]) {
+      await sharp(path.join(dir, engine + ".png")).extract(crop).png().toFile(path.join(dir, engine + "-page.png"));
+    }
+    const pixels = await comparePixels(dir, "-page");
+    failures.push(...checkPixels(name, name, pixels));
+    if (failures.length) process.exitCode = 1;
+    writeFileSync(path.join(dir, "comparison.json"), JSON.stringify({ crop, expected, actual, deltas: checked.deltas, pixels, failures }, null, 2) + "\n");
+    console.log(name, { deltas: checked.deltas, pixels, failures });
+    html.push(`<section><h2>${title} · 像素差 ${(pixels * 100).toFixed(2)}% · <a href="${name}/comparison.json">查看测量结果</a></h2>
+      <div>${["electron", "mygo"].map(engine => `<a href="${name}/${engine}.png"><img src="${name}/${engine}-page.png" alt="${engine} ${title}"></a>`).join("")}</div></section>`);
+  }
+  return html;
+}
+
 try {
   const renderer = path.join(root, "src/desktop/renderer");
   const input = path.join(tmp, "input.json");
@@ -223,8 +296,8 @@ try {
     [path.join(fixtures, "electron.cjs"), path.join(tmp, "renderer/index.html"), input, output],
     { env: { HOME: tmp, PATH: process.env.PATH, LANG: "zh_CN.UTF-8" }, stdio: "inherit", timeout: 60000 }
   );
-  const sections = [];
-  for (const f of cases) {
+  const sections = pageMode ? await comparePages() : [];
+  if (!pageMode) for (const f of cases) {
     const dir = path.join(output, f.name);
     const turns = buildSessionTimeline(f.events, []);
     if (f.name === "widget") {
@@ -258,14 +331,15 @@ try {
   writeFileSync(
     path.join(output, "index.html"),
     `<!doctype html>
-    <html lang="zh-CN"><meta charset="utf-8"><title>聊天界面对拍</title>
+    <html lang="zh-CN"><meta charset="utf-8"><title>MyGo 界面对拍</title>
     <style>body{font:14px system-ui;margin:2vw;color:#282828}h1,h2{font-size:16px}a{color:#256b72}
     div{display:grid;grid-template-columns:1fr 1fr;gap:1vw}img{width:100%}section{margin:32px 0}</style>
     <h1>左侧 Electron · 右侧 MyGo</h1>
-    <p>点击截图查看原图。原生交互截图包括 <a href="chat/mygo-reference.png">引用预览</a>、<a href="chat/mygo-backlinks.png">反向引用</a>、<a href="chat/mygo-selection.png">选区引用</a>。</p>
+    ${pageMode ? "<p>1480 × 920 深色窗口，使用相同模拟数据。点击截图查看完整窗口。差异按内容区内任一颜色通道相差超过 24 的像素计算。</p>" : `<p>点击截图查看原图。原生交互截图包括 <a href="chat/mygo-reference.png">引用预览</a>、<a href="chat/mygo-backlinks.png">反向引用</a>、<a href="chat/mygo-selection.png">选区引用</a>。</p>`}
     ${sections.join("")}</html>`
   );
-  checkReport();
+  if (!pageMode) checkReport();
+  if (updating && !process.exitCode) writeFileSync(layoutFile, JSON.stringify({ ...layout, ...measured }, null, 2) + "\n");
 } finally {
   if (process.env.BINY_MYGO_SHOTS) cpSync(output, path.resolve(process.env.BINY_MYGO_SHOTS), { recursive: true });
   rmSync(tmp, { recursive: true, force: true });

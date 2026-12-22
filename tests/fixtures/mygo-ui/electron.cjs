@@ -25,6 +25,28 @@ async function measure(f, expanded) {
   };
   const find = (selector) => document.querySelector(selector);
   await waitFor(() => document.body.innerText.includes(f.user) && find(".execution-assistant-step .markdown-body"));
+  if (f.page) {
+    const button = (text) => [...document.querySelectorAll("button")].find((el) => el.innerText.trim() === text);
+    await waitFor(() => button("例行任务") && window.fixtureMenu);
+    if (f.name === "routines") button("例行任务").click();
+    else {
+      window.fixtureMenu("activity-settings");
+      if (f.name === "computer") {
+        await waitFor(() => button("Computer Use"));
+        button("Computer Use").click();
+      }
+    }
+    const target = { routines: "主动问候", history: "2235", computer: "1.2.3" }[f.name];
+    await waitFor(() => document.body.innerText.includes(target));
+    const selector = f.name === "routines" ? ".biny-personal-box"
+      : f.name === "computer" ? ".computer-use-settings [role=switch]" : ".activity-switch";
+    const boxes = {};
+    for (const element of document.querySelectorAll(selector)) {
+      const { x: X, y: Y, width: W, height: H } = element.getBoundingClientRect();
+      boxes[element.getAttribute("aria-label")] = { X, Y, W, H };
+    }
+    return boxes;
+  }
   if (f.reference) {
     await waitFor(() => find(".markdown-deeplink")?.title === "打开本地引用");
     const link = find(".markdown-deeplink");
@@ -118,6 +140,7 @@ async function measure(f, expanded) {
     }
   }
   box("answer", answer);
+  if (f.name === "chat") box("table", ".markdown-table-block table");
   for (const n of ["主导航", "任务输入", "发送消息", "设置", "添加附件"]) box(n, '[aria-label="' + n + '"]');
   if (f.name === "date" && expanded) {
     find(".markdown-deeplink").click();
@@ -170,7 +193,9 @@ async function measure(f, expanded) {
     }
     box("activity", ".chat-activity");
     result.titleStart = { X: find(".chat-activity-verb").getBoundingClientRect().x };
-    result.title = [find(".chat-activity-verb").innerText, find(".chat-activity-rest").innerText].join(" ").trim();
+    const rest = find(".chat-activity-rest");
+    // 隐藏元素的 innerText 会回退到 textContent，不能把悬停详情算进静止状态的标题。
+    result.title = [find(".chat-activity-verb").innerText, rest.getClientRects().length ? rest.innerText : ""].join(" ").trim();
     if (find(".chat-activity-rail")) throw Error("初始活动未折叠");
   }
   return result;
@@ -201,6 +226,11 @@ app
       await win.loadFile(html, { search: f.name });
       const capture = (expanded) => page.executeJavaScript(`(${measure.toString()})(${JSON.stringify(f)},${JSON.stringify(expanded)})`);
       const rects = await capture(false);
+      // 等待窗口合成器提交切页后的画面，隐藏窗口的第一帧可能仍是对话页。
+      if (f.page) {
+        await page.capturePage();
+        await page.executeJavaScript("new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve(true))))");
+      }
       const save = async (name) =>
         fs.writeFileSync(path.join(dir, name + ".png"), (await page.capturePage()).toPNG({ scaleFactor: 1 }));
       if (f.name === "widget") {

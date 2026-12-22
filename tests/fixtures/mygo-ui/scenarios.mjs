@@ -77,7 +77,8 @@ ${base.assistant}`;
       { type: "tool_result", ...script, result: { ok: true, childCalls: [], stdout: "读取完成", value: 42 }, time: "2026-01-01T08:00:03.000Z" },
       answer
     ] },
-    { ...base, name: "widget", events: [
+    // 预留侧栏、工具栏与两侧内边距，保证内嵌卡片和 WebKit 视口同为 468px。
+    { ...base, name: "widget", width: base.sidebarWidth + 48 + 32 + 468, events: [
       user,
       { type: "tool_call", tool: "WidgetRenderer", toolCallId: "widget", args: { title: card.title, html: card.html }, time: "2026-01-01T08:00:01.000Z" },
       { type: "tool_result", tool: "WidgetRenderer", toolCallId: "widget", result: card, time: "2026-01-01T08:00:02.000Z" },

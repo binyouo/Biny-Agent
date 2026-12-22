@@ -8,7 +8,7 @@
 | SettingsAppshots、appshots-settings-ui、computer-use-appshots-settings | 只改动选中的字段，快捷键是否生效取决于监听状态。截图目标可切换当前或新对话 | 目标更新不覆盖快捷键，未启动监听不能显示为已启动 |
 | App、appshot-draft-capacity-pure | 开始截图时固定草稿，按事件 ID 消费一次；附件上限同时计算上传中项 | 切换会话仍写入原草稿；失败、重复或已满不新增附件；只把附件引用传回 Go |
 | SettingsRemoteAccess | 已连接才显示本机生成的二维码，换码或断开后旧结果失效 | 两次请求逆序完成时只显示新码，不把密钥写入提示或日志 |
-| SettingsRemoteClient、DesktopRemoteClientService、remoteClientWindow | 用配对链接或已保存主机打开隔离窗口；加密存储不可用时不能记住主机 | 打开成功后清空输入，失败保留；移除需确认，启动恢复使用后端保存的选择 |
+| SettingsRemoteClient、DesktopRemoteClientService、remoteClientWindow | 用配对链接或已保存主机打开独立的原生窗口，同时只连接一台电脑；加密存储不可用时不能记住主机 | 打开成功后清空输入，失败保留；移除需确认，启动恢复使用后端保存的选择 |
 
 在本地无窗测试使用模拟后端。共享运行时测试使用临时 HOME，不发送真实桌面输入、不触发辅助功能授权、不连接外部主机。
 

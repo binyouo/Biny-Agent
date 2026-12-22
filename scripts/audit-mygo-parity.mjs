@@ -26,15 +26,17 @@ for (const [, alias, method] of preload.matchAll(/^ {2}(\w+): .*?desktopIpc\.(\w
   }
 }
 const bridge = {
-  openSession: "session.open", readEarlierHistory: "session.earlier", readSessionTrace: "turn.trace",
+  activitySummary: "activity.summary", openSession: "session.open", readEarlierHistory: "session.earlier", readSessionTrace: "turn.trace",
   sendPrompt: "send", cancelRun: "run.stop", answerUserInput: "question.answer",
-  resolvePermission: "permission.resolve", resumeInterruptedTurn: "run.resume", editPrompt: "run.edit",
+  resolvePermission: "permission.resolve", resumeInterruptedTurn: "run.resume", sessionHandoff: "session.handoff", taskInspection: "task.read", editPrompt: "run.edit",
   retryPrompt: "run.retry", switchMessageVersion: "message.version",
   toolCatalog: "composer.catalog", skillSettings: "composer.catalog", messageReact: "message.react", saveAttachment: "attachment.add",
   resolveDroppedFile: "attachment.add"
 };
 const native = {
   ...Object.fromEntries(["createTerminal", "listTerminals", "writeTerminal", "resizeTerminal", "disposeTerminal", "terminalEvent"].map(key => [key, "panels/terminal.go"])),
+  ...Object.fromEntries(["quickChatToggle", "quickChatHide", "quickChatClose", "quickChatOpenInMain", "quickChatGetClickThrough", "quickChatSetClickThrough", "quickChatFocusInput", "quickChatClickThroughChanged"].map(key => [key, "app/quick_chat.go"])),
+  quickChatScreenContext: "app/quick_chat.go", referenceOpen: "app/launch.go", settingsCloseRequest: "settings/center.go", settingsCloseResponse: "settings/center.go", browserSnapshot: "panels/browser.go",
   openBrowser: "panels/browser.go", browserAction: "panels/browser.go", browserBounds: "panels/browser.go", browserState: "panels/browser.go"
 };
 const tally = new Map();

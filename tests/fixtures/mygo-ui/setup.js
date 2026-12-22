@@ -53,18 +53,30 @@ const answers = {
   remoteAccessStatus: { state: "disabled" },
   browserEnvironments: []
 };
+if (f.page) {
+  bootstrap.personalMain = { projectId: project.id, sessionId: session.id };
+  Object.assign(answers, f.answers);
+  window.binyComputer = new Proxy(
+    { onNavigate: () => () => {}, status: async () => answers.computerStatus, diagnostics: async () => answers.computerDiagnostics },
+    { get: (api, key) => api[key] ?? (async () => { throw Error("unexpected control " + key); }) }
+  );
+}
 window.biny = new Proxy(
   {},
   {
-    get: (_, key) =>
-      key.startsWith("on")
-        ? () => () => {}
-        : async () => {
-            if (key === "referenceResolve" && f.reference) return f.reference;
-            if (key === "threadBriefRequest") throw Error("disabled in fixture");
-            if (!(key in answers)) console.error("missing: " + key);
-            return answers[key];
-          }
+    get: (_, key) => {
+      if (f.page && key === "onMenuAction") return (callback) => {
+        window.fixtureMenu = callback;
+        return () => {};
+      };
+      if (key.startsWith("on")) return () => () => {};
+      return async () => {
+        if (key === "referenceResolve" && f.reference) return f.reference;
+        if (key === "threadBriefRequest") throw Error("disabled in fixture");
+        if (!(key in answers)) console.error("missing: " + key);
+        return answers[key];
+      };
+    }
   }
 );
 window.addEventListener("error", (e) => console.error(e.error?.stack));

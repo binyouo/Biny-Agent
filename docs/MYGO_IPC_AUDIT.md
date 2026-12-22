@@ -2,7 +2,7 @@
 
 由 `node scripts/audit-mygo-parity.mjs` 生成。功能结论、验收范围和优先级见 [日常替代审计](MYGO_PARITY.md)。
 
-共 277 项，同名引用 205，未检出 46，专用协议 16，原生路径 10。
+共 277 项，同名引用 218，未检出 17，专用协议 19，原生路径 23。
 
 以 `src/desktop/protocol.ts` 中的 desktopIpc 为全集，含事件和窗口操作。按声明顺序逐项列出。证据路径相对于 `native/mygo-desktop/internal`，顶层 Go 文件除外。
 
@@ -34,16 +34,16 @@
 | `createProjectBranch` | `desktop:project:branch:create` | 同名引用 | app/titlebar.go |
 | `revealProject` | `desktop:project:reveal` | 同名引用 | app/sidebar_view.go |
 | `openProjectTerminal` | `desktop:project:terminal` | 同名引用 | app/sidebar_view.go |
-| `startDraft` | `desktop:session:draft` | 同名引用 | app/nav.go |
+| `startDraft` | `desktop:session:draft` | 同名引用 | app/composer.go |
 | `readEarlierHistory` | `desktop:session:earlier` | 专用协议 | session.earlier · app/links.go |
-| `readSessionTrace` | `desktop:session:trace` | 专用协议 | turn.trace · app/message_actions.go |
+| `readSessionTrace` | `desktop:session:trace` | 专用协议 | turn.trace · app/trace_view.go |
 | `toolOptimizationStats` | `desktop:tools:optimization-stats` | 同名引用 | settings/page_tokens.go |
 | `toolOptimizationDetail` | `desktop:tools:optimization-detail` | 同名引用 | settings/page_tokens.go |
 | `rtkStatus` | `desktop:tools:rtk-status` | 未检出 | — |
 | `openSession` | `desktop:session:open` | 专用协议 | session.open · app/nav.go |
 | `retryRuntime` | `desktop:runtime:retry` | 同名引用 | app/store.go |
-| `sessionHandoff` | `desktop:session:handoff` | 未检出 | — |
-| `referenceOpen` | `desktop:references:open` | 未检出 | — |
+| `sessionHandoff` | `desktop:session:handoff` | 专用协议 | session.handoff · app/launch.go |
+| `referenceOpen` | `desktop:references:open` | 原生路径 | app/launch.go |
 | `listSessionTreePage` | `desktop:session:tree-page` | 同名引用 | app/catalog.go |
 | `searchSessions` | `desktop:session:search` | 同名引用 | app/search.go |
 | `renameSession` | `desktop:session:rename` | 同名引用 | app/dialogs.go |
@@ -72,7 +72,7 @@
 | `editPrompt` | `desktop:agent:edit` | 专用协议 | run.edit · app/composer.go |
 | `retryPrompt` | `desktop:agent:retry` | 专用协议 | run.retry · app/store.go |
 | `switchMessageVersion` | `desktop:agent:message-version` | 专用协议 | message.version · app/timeline.go |
-| `cancelRun` | `desktop:agent:cancel` | 专用协议 | run.stop · app/store.go |
+| `cancelRun` | `desktop:agent:cancel` | 专用协议 | run.stop · app/remote_client.go |
 | `runSlashCommand` | `desktop:agent:slash` | 同名引用 | app/commands.go |
 | `resolvePermission` | `desktop:permission:resolve` | 专用协议 | permission.resolve · app/cards.go |
 | `answerUserInput` | `desktop:input:answer` | 专用协议 | question.answer · app/cards.go |
@@ -84,8 +84,8 @@
 | `startModelLogin` | `desktop:model:login:start` | 同名引用 | settings/providers.go |
 | `cancelModelLogin` | `desktop:model:login:cancel` | 同名引用 | settings/providers.go |
 | `compact` | `desktop:agent:compact` | 未检出 | — |
-| `runtimeProjection` | `desktop:runtime:projection` | 未检出 | — |
-| `taskInspection` | `desktop:task:inspection` | 未检出 | — |
+| `runtimeProjection` | `desktop:runtime:projection` | 同名引用 | app/runtime_view.go |
+| `taskInspection` | `desktop:task:inspection` | 专用协议 | task.read · app/task.go |
 | `readBackgroundProcessOutput` | `desktop:process:output` | 同名引用 | app/background.go |
 | `stopBackgroundProcess` | `desktop:process:stop` | 同名引用 | app/background.go |
 | `planProjection` | `desktop:runtime:plans` | 同名引用 | app/plan.go |
@@ -93,7 +93,7 @@
 | `automationOverview` | `desktop:automation:overview` | 同名引用 | settings/page_automations.go |
 | `runtimeEvents` | `desktop:runtime:events` | 未检出 | — |
 | `openBrowser` | `desktop:browser:open` | 原生路径 | panels/browser.go |
-| `browserSnapshot` | `desktop:browser:snapshot` | 未检出 | — |
+| `browserSnapshot` | `desktop:browser:snapshot` | 原生路径 | panels/browser.go |
 | `browserInspect` | `desktop:browser:inspect` | 同名引用 | panels/browser.go |
 | `browserCapture` | `desktop:browser:capture` | 同名引用 | panels/browser.go |
 | `browserRelayStatus` | `desktop:browser:relay-status` | 同名引用 | settings/page_browser.go |
@@ -151,8 +151,8 @@
 | `cookieJarStatus` | `desktop:browser:cookies:status` | 未检出 | — |
 | `exportCookies` | `desktop:browser:cookies:export` | 同名引用 | settings/page_search.go |
 | `importCookies` | `desktop:browser:cookies:import` | 同名引用 | settings/page_search.go |
-| `listBrowserProfiles` | `desktop:browser:profiles:list` | 未检出 | — |
-| `importBrowserProfile` | `desktop:browser:profiles:import` | 未检出 | — |
+| `listBrowserProfiles` | `desktop:browser:profiles:list` | 同名引用 | panels/browser_profiles.go |
+| `importBrowserProfile` | `desktop:browser:profiles:import` | 同名引用 | panels/browser_profiles.go |
 | `clearCookies` | `desktop:browser:cookies:clear` | 同名引用 | settings/page_search.go |
 | `personalizationOverview` | `desktop:personalization:overview` | 未检出 | — |
 | `saveChatPersonalization` | `desktop:personalization:save-chat` | 同名引用 | app/chatprefs.go |
@@ -180,26 +180,26 @@
 | `completeModelLoginForSettings` | `desktop:settings:model-login:complete` | 同名引用 | settings/providers.go |
 | `releaseSettingsCredentials` | `desktop:settings:credential:release` | 同名引用 | settings/draft.go |
 | `settingsDraftState` | `desktop:settings:draft-state` | 同名引用 | settings/draft.go |
-| `settingsCloseRequest` | `desktop:settings:close-request` | 未检出 | — |
-| `settingsCloseResponse` | `desktop:settings:close-response` | 未检出 | — |
-| `activitySnapshot` | `desktop:activity:snapshot` | 同名引用 | settings/page_activity.go |
+| `settingsCloseRequest` | `desktop:settings:close-request` | 原生路径 | settings/center.go |
+| `settingsCloseResponse` | `desktop:settings:close-response` | 原生路径 | settings/center.go |
+| `activitySnapshot` | `desktop:activity:snapshot` | 同名引用 | app/tray.go |
 | `maskingOverview` | `desktop:masking:overview` | 同名引用 | settings/page_privacy.go |
 | `maskingDetail` | `desktop:masking:detail` | 同名引用 | settings/page_privacy.go |
 | `maskingClear` | `desktop:masking:clear` | 同名引用 | settings/page_privacy.go |
 | `activityPermissions` | `desktop:activity:permissions` | 同名引用 | settings/page_activity.go |
-| `activitySettings` | `desktop:activity:settings` | 同名引用 | settings/draft.go |
+| `activitySettings` | `desktop:activity:settings` | 同名引用 | app/tray.go |
 | `activityApplications` | `desktop:activity:applications` | 同名引用 | settings/page_activity.go |
-| `activityUpdateSettings` | `desktop:activity:update-settings` | 同名引用 | settings/draft.go |
+| `activityUpdateSettings` | `desktop:activity:update-settings` | 同名引用 | app/tray.go |
 | `activityRequestPermission` | `desktop:activity:request-permission` | 同名引用 | settings/page_activity.go |
 | `activitySearch` | `desktop:activity:search` | 同名引用 | settings/page_activity.go |
-| `activitySessionDetail` | `desktop:activity:session-detail` | 未检出 | — |
-| `activitySnapshotPreview` | `desktop:activity:snapshot-preview` | 未检出 | — |
-| `activityReport` | `desktop:activity:report` | 同名引用 | settings/page_activity.go |
-| `threadBriefRequest` | `desktop:thread-brief:request` | 未检出 | — |
-| `threadBriefChanged` | `desktop:thread-brief:changed` | 未检出 | — |
-| `dailyMemoryNote` | `desktop:memory:daily-note` | 未检出 | — |
+| `activitySessionDetail` | `desktop:activity:session-detail` | 同名引用 | settings/activity_detail.go |
+| `activitySnapshotPreview` | `desktop:activity:snapshot-preview` | 同名引用 | settings/activity_detail.go |
+| `activityReport` | `desktop:activity:report` | 同名引用 | app/tray.go |
+| `threadBriefRequest` | `desktop:thread-brief:request` | 同名引用 | app/project_suggestions.go |
+| `threadBriefChanged` | `desktop:thread-brief:changed` | 同名引用 | app/project_suggestions.go |
+| `dailyMemoryNote` | `desktop:memory:daily-note` | 同名引用 | settings/activity_detail.go |
 | `activityClear` | `desktop:activity:clear` | 同名引用 | settings/page_activity.go |
-| `activityEvent` | `desktop:activity:event` | 同名引用 | settings/page_activity.go |
+| `activityEvent` | `desktop:activity:event` | 同名引用 | app/tray.go |
 | `searchMemory` | `desktop:memory:search` | 同名引用 | settings/page_memory.go |
 | `addMemoryEntry` | `desktop:memory:add` | 同名引用 | settings/page_memory.go |
 | `updateMemoryEntry` | `desktop:memory:update` | 同名引用 | settings/page_memory.go |
@@ -215,7 +215,7 @@
 | `memoryEmbeddingStatus` | `desktop:memory:embedding-status` | 同名引用 | settings/memory_embedding.go |
 | `downloadMemoryEmbeddingModel` | `desktop:memory:embedding-download` | 同名引用 | settings/memory_embedding.go |
 | `cancelMemoryEmbeddingDownload` | `desktop:memory:embedding-cancel-download` | 同名引用 | settings/memory_embedding.go |
-| `deleteMemoryEmbeddingModel` | `desktop:memory:embedding-delete` | 未检出 | — |
+| `deleteMemoryEmbeddingModel` | `desktop:memory:embedding-delete` | 同名引用 | settings/memory_embedding.go |
 | `rebuildMemoryEmbeddingIndex` | `desktop:memory:embedding-rebuild` | 同名引用 | settings/memory_embedding.go |
 | `cancelMemoryEmbeddingRebuild` | `desktop:memory:embedding-cancel-rebuild` | 同名引用 | settings/memory_embedding.go |
 | `saveAttachment` | `desktop:attachment:save` | 专用协议 | attachment.add · app/composer.go |
@@ -228,27 +228,27 @@
 | `readInlineImage` | `desktop:file:read-image` | 同名引用 | app/markdown_media_view.go |
 | `openWorkspaceFile` | `desktop:file:open` | 同名引用 | app/attachments.go |
 | `openExternal` | `desktop:external:open` | 同名引用 | settings/page_mcp.go |
-| `openSystemSettings` | `desktop:system-settings:open` | 同名引用 | settings/page_activity.go |
+| `openSystemSettings` | `desktop:system-settings:open` | 同名引用 | app/quick_chat.go |
 | `setSidebarWidth` | `desktop:ui:sidebar-width` | 同名引用 | app/sidebar_view.go |
 | `setFilePanelWidth` | `desktop:ui:file-panel-width` | 同名引用 | panels/inspector.go |
 | `setThemePreference` | `desktop:ui:theme` | 同名引用 | settings/draft.go |
 | `setFontPreference` | `desktop:ui:font` | 同名引用 | app/store.go |
 | `previewAppearance` | `desktop:ui:appearance-preview` | 同名引用 | settings/draft.go |
 | `appearanceChanged` | `desktop:ui:appearance-changed` | 同名引用 | app/store.go |
-| `quickChatToggle` | `desktop:quickchat:toggle` | 未检出 | — |
-| `quickChatHide` | `desktop:quickchat:hide` | 未检出 | — |
-| `quickChatClose` | `desktop:quickchat:close` | 未检出 | — |
-| `quickChatOpenInMain` | `desktop:quickchat:open-in-main` | 未检出 | — |
-| `quickChatScreenContext` | `desktop:quickchat:screen-context` | 未检出 | — |
-| `quickChatRecaptureContext` | `desktop:quickchat:recapture-context` | 未检出 | — |
-| `quickChatTraverseApp` | `desktop:quickchat:traverse-app` | 未检出 | — |
-| `quickChatGetClickThrough` | `desktop:quickchat:get-clickthrough` | 未检出 | — |
-| `quickChatSetClickThrough` | `desktop:quickchat:set-clickthrough` | 未检出 | — |
-| `quickChatContext` | `desktop:quickchat:context` | 未检出 | — |
-| `quickChatFocusInput` | `desktop:quickchat:focus-input` | 未检出 | — |
-| `quickChatClickThroughChanged` | `desktop:quickchat:clickthrough-changed` | 未检出 | — |
-| `quickChatSettings` | `desktop:quickchat:settings` | 同名引用 | settings/page_general.go |
-| `setQuickChatSettings` | `desktop:quickchat:set-settings` | 同名引用 | settings/page_general.go |
+| `quickChatToggle` | `desktop:quickchat:toggle` | 原生路径 | app/quick_chat.go |
+| `quickChatHide` | `desktop:quickchat:hide` | 原生路径 | app/quick_chat.go |
+| `quickChatClose` | `desktop:quickchat:close` | 原生路径 | app/quick_chat.go |
+| `quickChatOpenInMain` | `desktop:quickchat:open-in-main` | 原生路径 | app/quick_chat.go |
+| `quickChatScreenContext` | `desktop:quickchat:screen-context` | 原生路径 | app/quick_chat.go |
+| `quickChatRecaptureContext` | `desktop:quickchat:recapture-context` | 同名引用 | app/quick_chat.go |
+| `quickChatTraverseApp` | `desktop:quickchat:traverse-app` | 同名引用 | app/quick_chat.go |
+| `quickChatGetClickThrough` | `desktop:quickchat:get-clickthrough` | 原生路径 | app/quick_chat.go |
+| `quickChatSetClickThrough` | `desktop:quickchat:set-clickthrough` | 原生路径 | app/quick_chat.go |
+| `quickChatContext` | `desktop:quickchat:context` | 同名引用 | app/quick_chat.go |
+| `quickChatFocusInput` | `desktop:quickchat:focus-input` | 原生路径 | app/quick_chat.go |
+| `quickChatClickThroughChanged` | `desktop:quickchat:clickthrough-changed` | 原生路径 | app/quick_chat.go |
+| `quickChatSettings` | `desktop:quickchat:settings` | 同名引用 | app/provider.go |
+| `setQuickChatSettings` | `desktop:quickchat:set-settings` | 同名引用 | app/quick_chat.go |
 | `createTerminal` | `desktop:terminal:create` | 原生路径 | panels/terminal.go |
 | `listTerminals` | `desktop:terminal:list` | 原生路径 | panels/terminal.go |
 | `runInspectorCommand` | `desktop:inspector:command` | 未检出 | — |
@@ -258,8 +258,8 @@
 | `terminalEvent` | `desktop:terminal:event` | 原生路径 | panels/terminal.go |
 | `event` | `desktop:agent:event` | 未检出 | — |
 | `menuAction` | `desktop:menu:action` | 未检出 | — |
-| `activitySummary` | `desktop:activity:summary` | 未检出 | — |
-| `recipeSuggestions` | `desktop:recipe:suggestions` | 未检出 | — |
+| `activitySummary` | `desktop:activity:summary` | 专用协议 | activity.summary · app/activity.go |
+| `recipeSuggestions` | `desktop:recipe:suggestions` | 同名引用 | app/chat_notices.go |
 | `recipeState` | `desktop:recipe:state` | 同名引用 | app/chat_notices.go |
 | `skillCatalog` | `desktop:skill:catalog` | 同名引用 | settings/page_extensions.go |
 | `skillImportExisting` | `desktop:skill:import-existing` | 同名引用 | settings/page_extensions.go |
