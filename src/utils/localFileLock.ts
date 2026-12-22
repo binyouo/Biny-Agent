@@ -125,7 +125,7 @@ async function tryAcquireAuthority(lockPath: string, directoryIdentity: FileIden
     if (!sameIdentity(identity, identityAtPath())) throw new Error("Local file lock authority changed during access.");
   };
   if (process.platform === "win32") {
-    await restrictWindowsPathAccess(databasePath, "file");
+    await restrictOnce(databasePath, "file", identity);
     assertBinding();
   }
   const database = new DatabaseSync(databasePath, { timeout: 0 });
@@ -162,8 +162,22 @@ async function ensureRealDirectory(root: string): Promise<void> {
   if (stat.isSymbolicLink() || !stat.isDirectory()) {
     throw new Error("Local storage root must be a real directory.");
   }
-  if (process.platform === "win32") await restrictWindowsPathAccess(root, "directory");
+  if (process.platform === "win32") await restrictOnce(root, "directory", stat);
   else await fs.chmod(root, 0o700);
+}
+
+const restrictedPaths = new Map<string, { identity: FileIdentity; done: Promise<void> }>();
+/** 设置 Windows 权限要启动一次 PowerShell。同一进程里每个目录和锁库只设一次，路径换成别的文件后重新设置。 */
+async function restrictOnce(target: string, kind: "directory" | "file", identity: FileIdentity): Promise<void> {
+  let restricted = restrictedPaths.get(target);
+  if (!restricted || !sameIdentity(restricted.identity, identity)) {
+    restricted = { identity: { dev: identity.dev, ino: identity.ino }, done: restrictWindowsPathAccess(target, kind) };
+    restrictedPaths.set(target, restricted);
+  }
+  try { await restricted.done; } catch (error) {
+    if (restrictedPaths.get(target) === restricted) restrictedPaths.delete(target);
+    throw error;
+  }
 }
 
 async function removeDeadOwnerLock(lockPath: string, authority: LockAuthority, legacyGraceMs: number): Promise<boolean> {
