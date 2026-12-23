@@ -215,6 +215,28 @@ export async function createSessionFile(
   }
 }
 
+/** 把整理好的记录接到会话末尾。大小和读取时不同，说明期间有别的写入，不再追加；写到一半失败时退回原样。 */
+export async function appendSessionFile(workspaceRoot: string, session: string, expectedSize: number, bytes: Uint8Array): Promise<void> {
+  const location = await resolveSessionStorage(workspaceRoot);
+  const filePath = await resolveSessionFileAt(location, session);
+  const handle = await openSessionHandle(location, filePath, true);
+  try {
+    const { size } = await assertSessionBinding(location, filePath, handle);
+    if (size !== expectedSize) throw new Error(`Session changed before the update: ${path.basename(filePath)}`);
+    try {
+      for (let offset = 0; offset < bytes.byteLength;) {
+        offset += (await handle.write(bytes, offset, bytes.byteLength - offset, size + offset)).bytesWritten;
+      }
+      await handle.sync();
+    } catch (error) {
+      await handle.truncate(size);
+      throw error;
+    }
+  } finally {
+    await handle.close();
+  }
+}
+
 export async function deleteSessionFile(
   workspaceRoot: string,
   session: string,

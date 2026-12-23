@@ -6,8 +6,9 @@ import { z } from "zod";
 import { globalConfigDir } from "../config/paths.js";
 import type { AgentConfigStore } from "../config/store.js";
 import { withLocalFileWriteLock } from "../utils/localFileLock.js";
-import { parseSessionImport, parsePreparedChatGptImport, persistImportedSession, SessionImportCleanupError, type ParsedSessionImport } from "../session/transfer.js";
-import { ensureAgentDirs } from "../session/store.js";
+import { extendImportedSession, parseSessionImport, parsePreparedChatGptImport, persistImportedSession, SessionImportCleanupError, type ParsedSessionImport } from "../session/transfer.js";
+import { ensureAgentDirs, resolveSessionFile, SessionNotFoundError } from "../session/store.js";
+import { isSessionWriterConflictError, SessionLeaseStore } from "../runtime/SessionLease.js";
 import { prepareChatGptSource, type PreparedChatGptSource } from "../session/import/chatgpt.js";
 import { discoverConfigurationImports, type ConfigurationImportCandidate } from "./configuration.js";
 import { applicationImportSources, type ApplicationImportHistory, type ApplicationImportPreview, type ApplicationImportResult, type ApplicationImportSnapshot, type ApplicationImportSource, type ApplicationImportSyncOutcome } from "./types.js";
@@ -17,6 +18,8 @@ const maxStateBytes = 32 * 1024 * 1024;
 const maxItems = 256;
 const maxScanEntries = 4_096;
 const maxReceipts = 4_096;
+/** 自动检查时，刚写过的会话可能停在一轮回答的中间，等来源安静下来再读。 */
+const quietMs = 2 * 60_000;
 const sourceSchema = z.enum(["claude", "codex", "chatgpt"]);
 const categorySchema = z.enum(["settings", "mcp", "sessions"]);
 const resultSchema = z.object({ id: z.string().max(256), category: categorySchema, label: z.string().max(512),
@@ -32,12 +35,22 @@ const stateSchema = z.object({ version: z.literal(1), previews: z.array(previewS
   sync: z.object({ enabled: z.boolean(), selections: z.array(selectionSchema).max(256), lastError: z.string().max(2_048).optional() }) });
 type StoredPreview = z.infer<typeof previewSchema>;
 type ImportState = z.infer<typeof stateSchema>;
-interface ScannedSource { preview: StoredPreview; configurations: Map<string, ConfigurationImportCandidate>; contents: Map<string, Buffer>; preparedChatGpt?: PreparedChatGptSource }
+type StoredItem = StoredPreview["items"][number];
+interface ScannedSource {
+  preview: StoredPreview;
+  configurations: Map<string, ConfigurationImportCandidate>;
+  contents: Map<string, Buffer>;
+  /** 每个来源项目现在的版本。文件没有变化、不需要读取时也会记录。 */
+  versions: Map<string, string>;
+  preparedChatGpt?: PreparedChatGptSource;
+}
 
 export class ApplicationImportService {
   private readonly configStore: AgentConfigStore;
   private readonly homeDir: string;
   private stateRoot: string;
+  /** 同步时已经处理过的来源版本，没有变化就不再读取。只留在内存里，重新启动后会完整检查一次。 */
+  private readonly checked = new Map<string, { version: string; failed: boolean }>();
 
   constructor(options: { configStore: AgentConfigStore; homeDir?: string; stateRoot?: string }) {
     this.configStore = options.configStore;
@@ -106,12 +119,18 @@ export class ApplicationImportService {
     return (await this.syncWithEffects()).snapshot;
   }
 
-  async syncWithEffects(): Promise<ApplicationImportSyncOutcome> {
+  async syncWithEffects(automatic = false): Promise<ApplicationImportSyncOutcome> {
     const effects: ApplicationImportSyncOutcome["effects"] = { mcpImported: false, settingsImported: false, sessions: [], stateChanged: false };
     const snapshot = await this.withState(async (state) => {
       if (!state.sync.enabled) return await this.toSnapshot(state);
       const previous = JSON.stringify(state);
       const sources = new Map<string, ScannedSource>();
+      const checkKey = (workspaceRoot: string, itemId: string) => JSON.stringify([workspaceRoot, itemId]);
+      // 自动检查不重复处理失败过的内容，否则每分钟都会多一条相同的失败记录；手动检查时再试一次。
+      const settled = (workspaceRoot: string, itemId: string, version: string) => {
+        const last = this.checked.get(checkKey(workspaceRoot, itemId));
+        return last?.version === version && (automatic || !last.failed);
+      };
       state.sync.lastError = undefined;
       for (const selection of state.sync.selections) {
         try {
@@ -120,22 +139,63 @@ export class ApplicationImportService {
           let scanned = sources.get(sourceKey);
           if (!scanned) {
             const matching = state.sync.selections.filter(item => item.source === selection.source && item.filePath === selection.filePath);
-            scanned = await this.scan(selection.source, selection.filePath, matching.flatMap(item => item.itemIds), matching.flatMap(item => item.files ?? []));
+            scanned = await this.scan(selection.source, selection.filePath, matching.flatMap(item => item.itemIds), matching.flatMap(item => item.files ?? []), (ids, version, modifiedAt) => {
+              const age = Date.now() - modifiedAt;
+              return automatic && age >= 0 && age < quietMs
+                || matching.every((entry) => ids.every((id) => !entry.itemIds.includes(id) || settled(entry.workspaceRoot, id, version)));
+            });
             sources.set(sourceKey, scanned);
           }
-          const items = scanned.preview.items.filter((item) => selection.itemIds.includes(item.id));
-          if (!items.length) { state.sync.lastError = "已选择的来源项目不可用，请重新预览。"; continue; }
+          const { versions } = scanned;
+          if (!selection.itemIds.some((id) => versions.has(id))) { state.sync.lastError = "已选择的来源项目不可用，请重新预览。"; continue; }
+          const items: StoredItem[] = [];
+          for (const item of scanned.preview.items) {
+            const version = versions.get(item.id)!;
+            if (!selection.itemIds.includes(item.id) || settled(selection.workspaceRoot, item.id, version)) continue;
+            const followed = item.category === "sessions" ? await this.followSession(state, item, workspaceRoot, scanned, effects) : "new";
+            if (followed === "new") items.push(item);
+            else if (followed !== "busy") this.checked.set(checkKey(selection.workspaceRoot, item.id), { version, failed: followed === "failed" });
+          }
+          if (!items.length) continue;
           const previousHistory = state.history;
           const receiptCount = state.receipts.length;
           const history = await this.execute(state, { ...scanned.preview, items }, items.map((item) => item.id), workspaceRoot, scanned, effects);
           if (state.receipts.length === receiptCount && history.results.every(result => result.status === "skipped")) state.history = previousHistory;
-          if (history.results.some((result) => result.status === "unknown" || result.status === "failed")) state.sync.lastError = "部分同步项目未完成，请查看导入历史。";
+          for (const result of history.results) {
+            this.checked.set(checkKey(selection.workspaceRoot, result.id), { version: versions.get(result.id)!, failed: result.status === "unknown" || result.status === "failed" });
+          }
         } catch { state.sync.lastError = "同步来源或目标不可用，请重新预览并检查导入历史。"; }
+      }
+      if (state.sync.selections.some((selection) => selection.itemIds.some((id) => this.checked.get(checkKey(selection.workspaceRoot, id))?.failed))) {
+        state.sync.lastError ??= "部分同步项目未完成，请查看导入历史。";
       }
       effects.stateChanged = previous !== JSON.stringify(state);
       return await this.toSnapshot(state);
     });
     return { snapshot, effects };
+  }
+
+  /** 来源在导入后又有变化：把新内容接到原来那份会话里，不再另存一份。返回 "new" 时按新会话导入。 */
+  private async followSession(state: ImportState, item: StoredItem, workspaceRoot: string, scanned: ScannedSource, effects: ApplicationImportSyncOutcome["effects"]): Promise<"new" | "done" | "busy" | "failed"> {
+    const scope = digest(`${scanned.preview.source}\0${item.id}\0${workspaceRoot}`);
+    const receipt = state.receipts.findLast((entry) => entry.scope === scope);
+    if (receipt?.status !== "imported" || !receipt.sessionId) return "new";
+    const key = digest(`${scope}\0${item.digest}`);
+    if (receipt.key === key) return "done";
+    const record = state.history.find((history) => history.id === receipt.historyId)?.results.find((result) => result.id === item.id);
+    try {
+      const outcome = await extendSession(workspaceRoot, receipt.sessionId, parseSessionItem(scanned.preview.source, item, scanned));
+      if (outcome === "new" || outcome === "busy") return outcome;
+      if (outcome === "extended") {
+        receipt.key = key;
+        addImportedSession(effects, workspaceRoot, receipt.sessionId);
+      }
+      if (record) record.detail = outcome === "extended" ? "来源的新内容已接到这份会话。" : "这份会话已在 Biny 中删除，不再同步。";
+      return "done";
+    } catch {
+      if (record) record.detail = "来源的新内容没有同步成功，这份会话保持不变。";
+      return "failed";
+    }
   }
 
   private async execute(state: ImportState, preview: StoredPreview, ids: string[], workspaceRoot: string, scannedSource?: ScannedSource, effects?: ApplicationImportSyncOutcome["effects"]): Promise<ApplicationImportHistory> {
@@ -158,23 +218,17 @@ export class ApplicationImportService {
       const uncertain = state.receipts.find((receipt) => receipt.scope === scope && (receipt.status === "unknown" || receipt.status === "attempting"));
       if (uncertain) { result.status = "unknown"; result.detail = "此前写入结果未知，禁止自动重试，请检查目标内容。"; continue; }
       const imported = state.receipts.find((receipt) => receipt.key === key && (receipt.status === "imported" || receipt.status === "skipped"));
-      if (imported) { result.status = "skipped"; result.detail = imported.status === "imported" ? "相同内容已导入。" : "相同内容已处理，保留此前跳过结果。"; result.sessionId = imported.sessionId; continue; }
-      if (state.receipts.length >= maxReceipts) { result.detail = "导入收据已达上限，请保留历史并检查存储。"; continue; }
-      const bytes = current.sourcePath === undefined ? undefined : scanned?.contents.get(current.sourcePath);
+      // 导入的会话已经在 Biny 中删除时，用户可以重新导入。
+      if (imported && !(imported.sessionId && await sessionDeleted(workspaceRoot, imported.sessionId))) { result.status = "skipped"; result.detail = imported.status === "imported" ? "相同内容已导入。" : "相同内容已处理，保留此前跳过结果。"; result.sessionId = imported.sessionId; continue; }
+      const others = state.receipts.filter((receipt) => receipt.scope !== scope);
+      if (others.length >= maxReceipts) { result.detail = "导入收据已达上限，请保留历史并检查存储。"; continue; }
       let preparedImport: ParsedSessionImport | undefined;
       try {
-        if (current.category === "sessions") {
-          if (!bytes || !current.sourcePath) throw new Error("Missing source.");
-          if (preview.source === "chatgpt") {
-            if (!scanned?.preparedChatGpt) throw new Error("Missing prepared source.");
-            preparedImport = parsePreparedChatGptImport(scanned.preparedChatGpt, current.conversationId);
-          } else {
-            preparedImport = parseSessionImport(bytes.toString("utf8"), current.sourcePath, { format: preview.source, conversationId: current.conversationId });
-          }
-        }
+        if (current.category === "sessions") preparedImport = parseSessionItem(preview.source, current, scanned!);
       } catch { result.detail = "源会话格式无效或没有可导入内容。"; continue; }
       const receipt: ImportState["receipts"][number] = { key, scope, status: "attempting", historyId: history.id, itemId: id };
-      state.receipts.push(receipt);
+      // 每个来源项目只留最近一次的收据，来源经常变化时不会把数量用完。
+      state.receipts = [...others, receipt];
       result.status = "unknown";
       result.detail = "导入已开始，写入结果尚未确认。";
       await this.writeState(state);
@@ -199,11 +253,7 @@ export class ApplicationImportService {
         if (effects && result.status === "imported") {
           if (result.category === "mcp") effects.mcpImported = true;
           else if (result.category === "settings") effects.settingsImported = true;
-          else if (result.sessionId) {
-            let project = effects.sessions.find(item => item.workspaceRoot === workspaceRoot);
-            if (!project) { project = { workspaceRoot, sessionIds: [] }; effects.sessions.push(project); }
-            project.sessionIds.push(result.sessionId);
-          }
+          else if (result.sessionId) addImportedSession(effects, workspaceRoot, result.sessionId);
         }
       } catch (error) {
         receipt.status = "unknown";
@@ -222,13 +272,15 @@ export class ApplicationImportService {
     return history;
   }
 
-  private async scan(source: ApplicationImportSource, filePath?: string, itemIds?: string[], knownFiles: Array<z.infer<typeof selectedFileSchema>> = []): Promise<ScannedSource> {
+  private async scan(source: ApplicationImportSource, filePath?: string, itemIds?: string[], knownFiles: Array<z.infer<typeof selectedFileSchema>> = [],
+    skip?: (itemIds: string[], version: string, modifiedAt: number) => boolean): Promise<ScannedSource> {
     const itemLimit = itemIds?.length ?? maxItems;
     const preview: StoredPreview = { id: randomUUID(), source,
       label: source === "chatgpt" && filePath !== undefined ? `${applicationImportSources.chatgpt.label} · ${path.basename(filePath).slice(0, 256)}` : applicationImportSources[source].label,
       filePath: filePath === undefined ? undefined : path.resolve(filePath), items: [], warnings: [] };
     const configurations = new Map<string, ConfigurationImportCandidate>();
     const contents = new Map<string, Buffer>();
+    const versions = new Map<string, string>();
     let preparedChatGpt: PreparedChatGptSource | undefined;
     if (source !== "chatgpt" && (!itemIds || itemIds.some(id => id.startsWith("configuration:")))) {
       try {
@@ -237,6 +289,7 @@ export class ApplicationImportService {
           if (preview.items.length >= itemLimit) { preview.warnings.push("设置项目超过 256 项，只显示前 256 项。"); break; }
           const id = `configuration:${candidate.id}`;
           configurations.set(candidate.id, candidate);
+          versions.set(id, candidate.fingerprint);
           preview.items.push({ id, category: candidate.category, label: candidate.label, detail: candidate.detail, configurationId: candidate.id, sourceHash: candidate.fingerprint, digest: candidate.fingerprint });
         }
       } catch { preview.warnings.push("部分源设置不可读取或格式无效，未列为可导入项目。"); }
@@ -248,6 +301,13 @@ export class ApplicationImportService {
     for (const sourcePath of files) {
       if (preview.items.length >= itemLimit) { preview.warnings.push("来源项目超过 256 项，请缩小来源范围后重试。"); break; }
       try {
+        const { size, mtimeMs } = await fs.lstat(sourcePath);
+        const version = `${String(size)}:${String(mtimeMs)}`;
+        const fileItems = source === "chatgpt" ? itemIds ?? [] : [`session:${digest(sourcePath)}`];
+        if (skip?.(fileItems, version, mtimeMs)) {
+          for (const id of fileItems) versions.set(id, version);
+          continue;
+        }
         const bytes = await readRegularFile(sourcePath, maxSourceBytes);
         totalBytes += bytes.length;
         if (totalBytes > 256 * 1024 * 1024) { preview.warnings.push("来源总大小超过扫描上限，请缩小来源范围。"); break; }
@@ -261,15 +321,19 @@ export class ApplicationImportService {
             if (!stableId) preview.warnings.push("部分对话缺少稳定来源身份；内容变化后需重新选择，不自动同步其他记录。");
             if (conversation.importError) preview.warnings.push(`对话不可导入：${conversation.title.slice(0, 256)}`);
             const id = `session:${digest(`${sourcePath}\0${conversation.id}\0${stableId ? "" : contentHash}`)}`;
-            if (!itemIds || itemIds.includes(id)) preview.items.push({ id, category: "sessions", label: conversation.title.slice(0, 512), detail: `${conversation.messageCount} 条消息 · ${path.basename(sourcePath).slice(0, 256)}`, sourcePath, conversationId: conversation.id, sourceHash, digest: contentHash });
+            if (itemIds && !itemIds.includes(id)) continue;
+            versions.set(id, version);
+            preview.items.push({ id, category: "sessions", label: conversation.title.slice(0, 512), detail: `${conversation.messageCount} 条消息 · ${path.basename(sourcePath).slice(0, 256)}`, sourcePath, conversationId: conversation.id, sourceHash, digest: contentHash });
           }
         } else {
-          preview.items.push({ id: `session:${digest(sourcePath)}`, category: "sessions", label: path.basename(sourcePath, ".jsonl").slice(0, 512), detail: sourcePath.slice(0, 2_048), sourcePath, sourceHash, digest: sourceHash });
+          versions.set(fileItems[0]!, version);
+          preview.items.push({ id: fileItems[0]!, category: "sessions", label: firstUserText(bytes) ?? path.basename(sourcePath, ".jsonl").slice(0, 512),
+            detail: `${new Date(mtimeMs).toLocaleString("zh-CN", { dateStyle: "short", timeStyle: "short" })} · ${sourcePath}`.slice(0, 2_048), sourcePath, sourceHash, digest: sourceHash });
         }
       } catch { preview.warnings.push(`跳过不可读取、不安全或格式无效的来源：${path.basename(sourcePath).slice(0, 256)}`); }
     }
     preview.warnings = preview.warnings.slice(0, 256);
-    return { preview, configurations, contents, preparedChatGpt };
+    return { preview, configurations, contents, versions, preparedChatGpt };
   }
 
   private async localSessionFiles(source: "claude" | "codex", warnings: string[], itemIds?: string[], knownFiles: Array<z.infer<typeof selectedFileSchema>> = []): Promise<string[]> {
@@ -289,25 +353,29 @@ export class ApplicationImportService {
     }
     if (selected && files.length === selected.size) return files;
     let scanned = 0;
+    const found: string[] = [];
     const visit = async (directory: string, depth: number): Promise<void> => {
-      if (depth > (source === "claude" ? 1 : 8) || scanned >= maxScanEntries || files.length >= maxItems) return;
+      if (depth > (source === "claude" ? 1 : 8) || scanned >= maxScanEntries) return;
       const stat = await fs.lstat(directory);
       if (stat.isSymbolicLink() || !stat.isDirectory()) { warnings.push("跳过不安全的来源目录。"); return; }
-      const entries = (await fs.readdir(directory, { withFileTypes: true })).sort((a, b) => a.name.localeCompare(b.name));
+      // 按日期分的目录从最近的看起，数量到上限时留下的才是近期会话。
+      const entries = (await fs.readdir(directory, { withFileTypes: true })).sort((a, b) => b.name.localeCompare(a.name));
       for (const entry of entries) {
-        if (++scanned > maxScanEntries || files.length >= maxItems) break;
+        if (++scanned > maxScanEntries) break;
         const file = path.join(directory, entry.name);
         if (entry.isSymbolicLink()) { warnings.push("跳过来源中的符号链接。"); continue; }
         if (entry.isDirectory()) await visit(file, depth + 1);
         else if (entry.isFile() && entry.name.endsWith(".jsonl") && (source === "claude" || entry.name.startsWith("rollout-"))
-          && (!selected || selected.has(`session:${digest(file)}`)) && !files.includes(file)) files.push(file);
+          && (!selected || selected.has(`session:${digest(file)}`)) && !files.includes(file)) found.push(file);
       }
     };
     try {
       const stat = await fs.lstat(sourceRoot);
       if (stat.isSymbolicLink() || !stat.isDirectory()) { warnings.push("跳过不安全的应用来源目录。"); return []; }
       await visit(root, 0);
-      if (scanned >= maxScanEntries || files.length >= maxItems) warnings.push("来源扫描已达到数量上限。");
+      const modified = await Promise.all(found.map(async (file) => ({ file, time: (await fs.lstat(file).catch(() => undefined))?.mtimeMs ?? 0 })));
+      files.push(...modified.sort((a, b) => b.time - a.time).slice(0, maxItems - files.length).map(({ file }) => file));
+      if (scanned >= maxScanEntries || found.length > maxItems) warnings.push("会话较多，只列出最近更新的一部分。");
     } catch (error) { if (!isNotFound(error)) warnings.push("无法完整读取本机来源目录。"); }
     return files;
   }
@@ -385,6 +453,51 @@ function publicPreview(preview: StoredPreview): ApplicationImportPreview {
 }
 function selectedFiles(preview: StoredPreview, ids: string[]): Array<z.infer<typeof selectedFileSchema>> {
   return preview.items.filter(item => ids.includes(item.id) && item.sourcePath !== undefined).map(item => ({ id: item.id, path: item.sourcePath! }));
+}
+/** 来源的文件名只是编号，用第一条用户消息让人认出是哪个会话。 */
+function firstUserText(bytes: Buffer): string | undefined {
+  for (const line of bytes.toString("utf8", 0, 512 * 1024).split("\n")) {
+    let record: { message?: unknown; payload?: unknown };
+    try { record = JSON.parse(line) as typeof record; } catch { continue; }
+    const message = (record?.message ?? record?.payload) as { role?: unknown; content?: unknown } | undefined;
+    if (message?.role !== "user") continue;
+    const text = typeof message.content === "string" ? message.content
+      : Array.isArray(message.content) ? message.content.map((part: { text?: unknown } | null) => typeof part?.text === "string" ? part.text : "").join("\n") : "";
+    const title = text.trim().split("\n")[0]!.trim();
+    // 尖括号开头的是应用自己写入的环境说明，不是用户说的话。
+    if (title && !title.startsWith("<")) return title.slice(0, 120);
+  }
+  return undefined;
+}
+function parseSessionItem(source: ApplicationImportSource, item: StoredItem, scanned: ScannedSource): ParsedSessionImport {
+  if (source === "chatgpt") {
+    if (!scanned.preparedChatGpt) throw new Error("Missing prepared source.");
+    return parsePreparedChatGptImport(scanned.preparedChatGpt, item.conversationId);
+  }
+  const bytes = item.sourcePath === undefined ? undefined : scanned.contents.get(item.sourcePath);
+  if (!bytes) throw new Error("Missing source.");
+  return parseSessionImport(bytes.toString("utf8"), item.sourcePath!, { format: source, conversationId: item.conversationId });
+}
+function addImportedSession(effects: ApplicationImportSyncOutcome["effects"], workspaceRoot: string, sessionId: string): void {
+  let project = effects.sessions.find(item => item.workspaceRoot === workspaceRoot);
+  if (!project) { project = { workspaceRoot, sessionIds: [] }; effects.sessions.push(project); }
+  project.sessionIds.push(sessionId);
+}
+async function extendSession(workspaceRoot: string, sessionId: string, source: ParsedSessionImport): Promise<"extended" | "deleted" | "busy" | "new"> {
+  if (await sessionDeleted(workspaceRoot, sessionId)) return "deleted";
+  const leases = await SessionLeaseStore.open(workspaceRoot);
+  try {
+    leases.acquire(sessionId);
+    return await extendImportedSession(workspaceRoot, sessionId, source) ? "extended" : "new";
+  } catch (error) {
+    if (isSessionWriterConflictError(error)) return "busy";
+    throw error;
+  } finally { leases.close(); }
+}
+async function sessionDeleted(workspaceRoot: string, sessionId: string): Promise<boolean> {
+  await ensureAgentDirs(workspaceRoot);
+  try { await resolveSessionFile(workspaceRoot, sessionId); return false; }
+  catch (error) { if (error instanceof SessionNotFoundError) return true; throw error; }
 }
 function digest(value: string | Buffer): string { return createHash("sha256").update(value).digest("hex"); }
 function isNotFound(error: unknown): boolean { return typeof error === "object" && error !== null && "code" in error && error.code === "ENOENT"; }

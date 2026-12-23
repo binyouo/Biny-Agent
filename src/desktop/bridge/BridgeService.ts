@@ -163,6 +163,12 @@ export class BridgeService {
       systemDark: () => appearance.dark,
       emit: (method, payload) => {
         // 终端输出、截图、导航事件、远程窗口和导入增量必须逐条送达；其余只是“有变化”或最新快照，积压时合并。
+        // 正在看的会话跟着来源更新了，重新读取内容。
+        if (method === "applicationImportsChanged") {
+          for (const { projectId, sessionIds } of (payload as { projects: Array<{ projectId: string; sessionIds: string[] }> }).projects) {
+            for (const sessionId of sessionIds) created.service?.reload(projectId, sessionId);
+          }
+        }
         if (method === "terminalEvent" || method === "appshotsEvent" || method === "computerNavigate" || method === "applicationImportsChanged" || method === "remoteClientWindow") {
           try {
             outbox.send({ type: "desktop", method, payload });

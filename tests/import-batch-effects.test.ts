@@ -40,7 +40,7 @@ const { ApplicationImportService } = load('src/imports/service.ts', {
   '../config/paths.js': { globalConfigDir: deny('global config') },
   '../utils/localFileLock.js': { withLocalFileWriteLock: async (root: string, name: string, action: () => Promise<unknown>) => { guard(root); assert.equal(name, '.imports.lock'); return action(); } },
   '../session/transfer.js': { ...forbiddenProxy, SessionImportCleanupError: class extends Error {} },
-  '../session/store.js': forbiddenProxy, '../session/import/chatgpt.js': forbiddenProxy,
+  '../session/store.js': forbiddenProxy, '../session/import/chatgpt.js': forbiddenProxy, '../runtime/SessionLease.js': forbiddenProxy,
   './configuration.js': forbiddenProxy, './types.js': types
 });
 const { DesktopApplicationImports } = load('src/desktop/electron/main/DesktopApplicationImports.ts');
@@ -64,7 +64,7 @@ async function fixture(count: number, position: 'early' | 'late', outcome: 'impo
  assert.ok(state.history.length <= 50); assert.ok(state.sync.selections.length <= 256); persisted = structuredClone(state); };
   const item = (id: string) => ({ id, configurationId: id, category: 'mcp', label: id, detail: 'synthetic', sourceHash: 'a'.repeat(64), digest: 'a'.repeat(64) });
   const skippedIds = Array.from({ length: count }, (_, index) => `skip-${index}`);
-  service.scan = async () => { syncStarted = true; return ({ preview: { id: crypto.randomUUID(), source: 'claude', label: 'fixture', items: [item('effect'), ...skippedIds.map(item)], warnings: [] }, contents: new Map(), configurations: new Map([
+  service.scan = async () => { syncStarted = true; return ({ preview: { id: crypto.randomUUID(), source: 'claude', label: 'fixture', items: [item('effect'), ...skippedIds.map(item)], warnings: [] }, contents: new Map(), versions: new Map(['effect', ...skippedIds].map(id => [id, 'v1'])), configurations: new Map([
     ...skippedIds.map(id => [id, { apply: async () => ({ status: 'skipped' }) }]),
     ['effect', { apply: async (_workspace: string, store: any) => {
       applications++;

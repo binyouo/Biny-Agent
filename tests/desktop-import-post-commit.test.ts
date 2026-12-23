@@ -34,14 +34,18 @@ test("successful MCP imports refresh after commit while holding admission until 
   const finish = deferred();
   const { controller } = fixture(async () => { started.resolve(); await finish.promise; });
   const importing = controller.run(input);
+  let admitted = false;
+  let waiting: Promise<void> | undefined;
   try {
     assert.equal(await Promise.race([started.promise.then(() => true), importing.then(() => false)]), true,
       "the import must not finish before its MCP refresh begins");
     const committed = await controller.snapshot();
     assert.equal(committed.history[0]?.results[0]?.status, "imported");
-    await assert.rejects(controller.withRuntimeAdmission(async () => "run"), /导入正在进行/u);
+    waiting = controller.withRuntimeAdmission(async () => { admitted = true; });
     await assert.rejects(controller.run(input), /导入正在进行/u);
-  } finally { finish.resolve(); await importing; await controller.close(); }
+    assert.equal(admitted, false);
+  } finally { finish.resolve(); await importing; await waiting; await controller.close(); }
+  assert.equal(admitted, true);
 });
 
 test("post-commit refresh failure retains success and exposes only a safe independent warning", { timeout: 2_000 }, async () => {
