@@ -176,6 +176,9 @@ func (r *references) view() {
 				box := ui.Column().Selectable().Style(st.Width(st.Fill)).Children(func() {
 					ui.Text(content).PreserveSpaces().Style(text12, st.Width(st.Fill), st.LineHeight(1.6))
 				})
+				if item.Truncated {
+					ui.Text("文件较长，仅显示开头部分。").Style(text11, st.TextColor(kit.Tertiary))
+				}
 				if item.Kind == "message" && item.Content != "" && r.p.AttachReference != nil {
 					ui.Watch(func() snippetRange {
 						parts := box.SelectedTexts()

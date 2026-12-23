@@ -246,7 +246,7 @@ func TestIsolatedSessionUsesItsCheckout(t *testing.T) {
 	}
 
 	// 引用里的文件也按它的目录查找，不把消息限制在这个会话里。
-	ref := Reference{URI: "biny://file/README.md", Label: "README.md", Kind: "file", ProjectID: "p1"}
+	ref := Reference{URI: "biny://file/README.md", Label: "README.md", Kind: "file", ProjectID: "p1", Content: "# 说明", Truncated: true}
 	r.backend.results["referenceSearch"], r.backend.results["referenceResolve"] = []Reference{ref}, ref
 	r.panels.Show(References)
 	r.settle()
@@ -261,6 +261,7 @@ func TestIsolatedSessionUsesItsCheckout(t *testing.T) {
 	if args := r.count("referenceResolve", 1).Args; len(args) != 3 || args[1] != ref.URI || args[2] != "s1" {
 		t.Fatalf("读取引用没有带上会话：%v", args)
 	}
+	r.want("# 说明", "文件较长，仅显示开头部分。")
 
 	// 换到同一项目里不在工作树的会话，回到项目目录。
 	isolated.Set(false)

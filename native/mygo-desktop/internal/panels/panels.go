@@ -46,6 +46,8 @@ type Reference struct {
 	Content   string `json:"content,omitempty"`
 	ThreadID  string `json:"threadId,omitempty"`
 	MessageID string `json:"messageId,omitempty"`
+	// Truncated 表示 Content 只有文件的开头部分。
+	Truncated bool `json:"truncated,omitempty"`
 }
 
 // Host 是主窗口提供的能力，未设置的动作不显示或直接忽略。

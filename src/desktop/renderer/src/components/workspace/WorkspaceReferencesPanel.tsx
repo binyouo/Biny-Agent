@@ -56,7 +56,7 @@ export function WorkspaceReferencesPanel({ projectId, reference, onSelect }: {
       {results.length === 0 ? <p className="inspector-muted">没有匹配的引用，试试其他名称。</p> : results.map((item) => <button className="inspector-reference-result" key={item.uri} onClick={() => void select(item.uri)} type="button"><strong>{item.label}</strong><small>{item.kind}</small></button>)}
     </div> : detail ? <>
       <header className="inspector-utility-heading inspector-reference-heading"><div><h2>{detail.label}</h2><p>{detail.kind}</p></div><CopyButton value={detail.uri} label="复制引用链接" /></header>
-      <div className="inspector-result-scroll"><pre className="inspector-reference-content">{detail.content || "此引用没有可显示的内容。"}</pre></div>
+      <div className="inspector-result-scroll"><pre className="inspector-reference-content">{detail.content || "此引用没有可显示的内容。"}</pre>{detail.truncated ? <p className="inspector-muted">文件较长，仅显示开头部分。</p> : null}</div>
     </> : <div className="inspector-empty"><Icon name="search" size={28} /><p>选择要查看的引用</p><small>查找本地对象，查看其内容或功能用法。</small></div>}
   </section>;
 }
