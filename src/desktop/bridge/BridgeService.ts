@@ -12,6 +12,7 @@ import {
 import { WorktreeManager } from "../../runtime/host/worktree.js";
 import { isTransientHostError } from "../../runtime/host/validation.js";
 import { isSessionWriterConflictError } from "../../runtime/SessionLease.js";
+import { sharedCookieJar } from "../../tools/web/cookieJar.js";
 import { redactSecrets } from "../../utils/redaction.js";
 import { readGitChanges } from "../../git/changes.js";
 import { readPullRequest } from "../../git/pullRequest.js";
@@ -130,15 +131,21 @@ export class BridgeService {
     let browser: import("../electron/main/DesktopBrowserService.js").DesktopBrowserService | undefined;
     let automation: import("../../tools/browser.js").BrowserAutomationEndpoint | undefined;
     if (environment.shared) {
+      const { installHelperMenu } = await import("./helperMenu.js");
+      installHelperMenu(() => { outbox.send({ type: "desktop", method: "quitRequested", payload: null }); });
       const { BrowserEnvironmentStore } = await import("../browserEnvironments.js");
       const { DesktopBrowserService } = await import("../electron/main/DesktopBrowserService.js");
       const profiles = new BrowserEnvironmentStore(path.join(userDataRoot, "browser-environments.json"));
       await profiles.load();
       browser = new DesktopBrowserService(
-        async () => (await configStore.load()).web.cookies.path ?? path.join(environment.desktopRoot, "cookies.json"),
+        async () => await sharedCookieJar((await configStore.load()).web.cookies, path.join(environment.desktopRoot, "cookies.json")),
         () => created.service?.agents.assertNoRunningTasks("任务运行期间不能修改浏览器环境。"), undefined, profiles,
         (payload) => outbox.publish(`desktop:browserState:${payload.projectId}`, () => ({ type: "desktop", method: "browserState", payload }))
       );
+      const { guardWebPermissions } = await import("../electron/main/webPermissions.js");
+      guardWebPermissions((contents) => browser!.viewer(contents));
+      const { saveBrowserDownloads } = await import("./browserDownloads.js");
+      saveBrowserDownloads((contents) => browser!.downloadPolicy(contents), (payload) => { outbox.send({ type: "desktop", method: "browserDownload", payload }); });
       await browser.initializeBrowserEnvironments();
       const socket = path.join(environment.desktopRoot, "browser-control.sock");
       // macOS 限制本地套接字路径长度。超长主目录仍可使用原生浏览器和其他桌面功能。Windows 用命名管道，没有这个限制。

@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { isNotFound } from "../utils/fs.js";
 
 export type BrowserProxyMode = "system" | "direct" | "fixed_servers";
 
@@ -67,16 +68,14 @@ export class BrowserEnvironmentStore {
 
   async load(): Promise<void> {
     if (!this.filePath) return;
-    let source: string;
     try {
-      source = await fs.readFile(this.filePath, "utf8");
+      const parsed = z.array(storedEnvironmentSchema).parse(JSON.parse(await fs.readFile(this.filePath, "utf8")));
+      this.assertUniqueNames(parsed);
+      this.environments = parsed;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
-      throw error;
+      // 损坏的列表留在旁边备查，先用默认环境启动，不能让整个应用打不开。
+      if (!isNotFound(error)) await fs.rename(this.filePath, `${this.filePath}.corrupt-${String(Date.now())}`).catch(() => undefined);
     }
-    const parsed = z.array(storedEnvironmentSchema).parse(JSON.parse(source));
-    this.assertUniqueNames(parsed);
-    this.environments = parsed;
   }
 
   list(): BrowserEnvironment[] {

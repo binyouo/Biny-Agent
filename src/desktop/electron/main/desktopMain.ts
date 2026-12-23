@@ -15,6 +15,7 @@ import { globalAgentDir, globalConfigDir } from "../../../config/paths.js";
 import { LocalEmbeddingManager } from "../../../llm/embedding/LocalEmbeddingRuntime.js";
 import { permissionPresentation } from "../../../permission/presentation.js";
 import { registerDesktopRuntimeHost } from "../../../runtime/host/lifecycle.js";
+import { sharedCookieJar } from "../../../tools/web/cookieJar.js";
 import { redactSecrets } from "../../../utils/secrets.js";
 import { AppearancePreviewCoordinator } from "../../appearanceCoordinator.js";
 import { BrowserEnvironmentStore } from "../../browserEnvironments.js";
@@ -57,6 +58,7 @@ import { electronSafeStorageCipher } from "./DesktopSafeStorageCredentialStore.j
 import { findRemotePairingArgument, openRemoteClientWindow } from "./remoteClientWindow.js";
 import { createQuickChatWindow, type QuickChatWindowController } from "./quickChatWindow.js";
 import { StaticPreviewServer } from "./StaticPreviewServer.js";
+import { guardWebPermissions } from "./webPermissions.js";
 import { createDesktopWindow, sendToDesktopWindow, syncDesktopWindowAppearance, type WindowCloseDecision } from "./window.js";
 
 app.setAboutPanelOptions({
@@ -200,15 +202,15 @@ async function startDesktopApplication(): Promise<void> {
   await threadBriefs.initialize();
   const settingsClose = new DesktopSettingsCloseCoordinator();
   let importDraftOpen = false;
-  const defaultCookieJarPath = path.join(desktopRoot, "cookies.json");
   const browserEnvironments = new BrowserEnvironmentStore(path.join(userDataRoot, "browser-environments.json"));
   await browserEnvironments.load();
   const browser = new DesktopBrowserService(
-    async () => (await configStore.load()).web.cookies.path ?? defaultCookieJarPath,
+    async () => await sharedCookieJar((await configStore.load()).web.cookies, path.join(desktopRoot, "cookies.json")),
     () => agents.assertNoRunningTasks("任务运行期间不能修改 Cookie 或驱动浏览器。"),
     undefined,
     browserEnvironments
   );
+  guardWebPermissions((contents) => browser.viewer(contents));
   await browser.initializeBrowserEnvironments();
   const browserAutomation = await browser.startAutomationServer(path.join(desktopRoot, "browser-control.sock"));
   await fs.mkdir(path.dirname(computerDesktopEndpoint()), { recursive: true, mode: 0o700 });

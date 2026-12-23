@@ -288,7 +288,7 @@ function createBrowserCdpTool(endpoint: BrowserAutomationEndpoint): Tool<{ metho
 function createBrowserDialogStatusTool(endpoint: BrowserAutomationEndpoint): Tool<BrowserDialogStatusArgs> {
   return {
     name: "BrowserDialogStatus",
-    description: "Start, inspect, or stop observation of JavaScript dialogs on this Agent session's built-in browser page.",
+    description: "Start, inspect, or stop observation of JavaScript dialogs on this Agent session's built-in browser page. Start before an action whose dialog needs an answer; unobserved dialogs are dismissed while the user is not viewing the page.",
     promptSnippet: "Inspect JavaScript dialog state in the built-in browser",
     parameters: {
       type: "object",

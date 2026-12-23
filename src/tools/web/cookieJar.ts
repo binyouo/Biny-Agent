@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import type { WebCookiesConfig } from "../../config/schema.js";
 
 export interface StoredCookie {
   name: string;
@@ -25,6 +26,16 @@ export interface CookieJarSummary {
 
 export function defaultCookieJarPath(): string {
   return path.join(userDataRoot(), "workspaces", "default", "cookies.json");
+}
+
+/**
+ * 桌面浏览器写给命令行的登录状态文件，明文保存，所以只在用户开启共享后才写。
+ * 用户自己指定的文件由用户维护，Biny 只读不写。
+ */
+export async function sharedCookieJar(cookies: WebCookiesConfig, file: string): Promise<string | undefined> {
+  if (cookies.enabled && !cookies.path) return file;
+  if (!cookies.enabled) await fs.rm(file, { force: true });
+  return undefined;
 }
 
 function userDataRoot(): string {

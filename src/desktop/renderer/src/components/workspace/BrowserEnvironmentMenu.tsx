@@ -93,7 +93,7 @@ export function BrowserEnvironmentMenu({ current, disabled, onOpen, onNotice }: 
       setBusy(true); setError(undefined);
       try {
         const result = await window.biny.importBrowserEnvironmentCookies("default", environment.id);
-        onNotice(`已复制 ${result.imported} 个 Cookie 到“${environment.name}”。`);
+        onNotice(`已复制 ${result.imported} 个 Cookie 到“${environment.name}”${result.failed ? `，${result.failed} 个未能写入` : ""}。`);
       } catch (reason) { setError(String(reason)); }
       finally { setBusy(false); }
     });

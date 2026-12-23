@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import path from "node:path";
@@ -7,6 +7,7 @@ import { test } from "node:test";
 import { defaultConfig } from "../src/config/schema.js";
 import type { BrowserLiveUpdate } from "../src/desktop/bridge/browserLive.js";
 import type { DesktopBrowserSnapshot } from "../src/desktop/protocol.js";
+import { requestBrowser } from "../src/tools/browser.js";
 import { BridgeClient } from "./fixtures/mygo-bridge-client.mjs";
 
 // 使用真实 Electron 和临时 HOME，只在显式指定已打包的运行时时执行。
@@ -20,6 +21,8 @@ const page = `<!doctype html><meta charset="utf-8"><title>实时页面</title><b
 <div id="drop" style="position:absolute;left:250px;top:100px;width:80px;height:40px;background:blue"></div>
 <a id="open" href="/next" target="_blank" style="position:absolute;left:20px;top:160px">新标签</a>
 <button id="ask" style="position:absolute;left:20px;top:200px;width:80px;height:30px">确认</button>
+<button id="notify" style="position:absolute;left:20px;top:240px;width:80px;height:30px">通知</button>
+<a id="save" href="/report.txt" style="position:absolute;left:20px;top:280px">下载</a>
 <script>
 window.log = [];
 drag.ondragstart = e => e.dataTransfer.setData("text/plain", "拖动内容");
@@ -27,6 +30,10 @@ drop.ondragover = e => e.preventDefault();
 drop.ondrop = e => { e.preventDefault(); log.push("drop " + e.dataTransfer.getData("text/plain")); };
 pick.onchange = () => log.push("pick " + pick.value);
 ask.onclick = () => log.push("confirm " + confirm("继续吗？"));
+const request = async () => log.push("notify " + await Notification.requestPermission());
+notify.onclick = request;
+if (location.pathname === "/unwatched") request();
+if (location.pathname === "/guard") onbeforeunload = e => { e.preventDefault(); };
 field.onkeydown = e => { if (e.key === "Enter") log.push("enter"); };
 setInterval(() => { document.title = JSON.stringify([field.value, Math.round(scrollY), innerWidth, innerHeight, log]); }, 30);
 </script>`;
@@ -41,22 +48,38 @@ async function until<T>(find: () => T, what: string): Promise<NonNullable<T>> {
   }
 }
 
-test("共享浏览器标签在面板里实时显示并接受操作", {
-  skip: process.platform !== "darwin" || !runtime || !electron, timeout: 60_000
-}, async () => {
+const options = { skip: process.platform !== "darwin" || !runtime || !electron, timeout: 60_000 };
+
+/** 在临时主目录里启动共享模式的后台，打开一个项目，结束后清理。 */
+async function withBrowser(run: (context: { client: InstanceType<typeof BridgeClient>; root: string; url: string; project: { id: string } }) => Promise<void>): Promise<void> {
   const root = mkdtempSync("/tmp/biny-live-");
-  const server = createServer((_request, response) => { response.setHeader("content-type", "text/html"); response.end(page); });
+  const server = createServer((request, response) => {
+    if (request.url === "/report.txt") response.setHeader("content-disposition", "attachment");
+    response.setHeader("content-type", request.url === "/report.txt" ? "text/plain" : "text/html");
+    response.end(request.url === "/report.txt" ? "报告正文" : page);
+  });
   await new Promise<void>((resolve) => { server.listen(0, "127.0.0.1", resolve); });
   const url = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}/`;
   mkdirSync(path.join(root, "Library/Application Support/Biny"), { recursive: true });
+  mkdirSync(path.join(root, "Downloads"));
   mkdirSync(path.join(root, ".config/biny"), { recursive: true });
   writeFileSync(path.join(root, ".config/biny/config.json"), JSON.stringify(defaultConfig), { mode: 0o600 });
-  const env = { HOME: root, PATH: process.env.PATH, LANG: "zh_CN.UTF-8", BINY_MYGO_SHARED: "1" };
+  // Electron 的“下载”等系统目录不看 HOME，要用 CFFIXED_USER_HOME 才会落在临时目录。
+  const env = { HOME: root, CFFIXED_USER_HOME: root, PATH: process.env.PATH, LANG: "zh_CN.UTF-8", BINY_MYGO_SHARED: "1" };
   const client = new BridgeClient(path.join(runtime!, "shared"), { root, env }, { node: electron });
   try {
     await client.call("hello", { protocol: 2 });
     mkdirSync(path.join(root, "project"));
-    const { project } = await client.openProject(path.join(root, "project"));
+    await run({ client, root, url, project: (await client.openProject(path.join(root, "project"))).project });
+  } finally {
+    await client.close();
+    server.close();
+    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  }
+}
+
+test("共享浏览器标签在面板里实时显示并接受操作", options, async () => {
+  await withBrowser(async ({ client, root, url, project }) => {
     const opened = await client.desktop("browserAction", project.id, { type: "new", url }) as DesktopBrowserSnapshot;
     const tabId = opened.activeId!;
     const latest = (): DesktopBrowserSnapshot | undefined => client.events.findLast((event: { method?: string }) => event.method === "browserState")?.payload;
@@ -117,6 +140,39 @@ test("共享浏览器标签在面板里实时显示并接受操作", {
     await input({ type: "dialog", accept: true });
     await pageShows(([, , , , log]) => log.includes("confirm true"), "回答弹窗");
 
+    await click(60, 255);
+    const { host } = new URL(url);
+    const asked = await until(() => seen.dialog?.agree && seen.dialog, "网页申请权限时在面板里询问");
+    assert.deepEqual(asked, { confirm: true, message: `${host} 想发送系统通知，要允许吗？`, refuse: "不允许", agree: "允许" });
+    await input({ type: "dialog", accept: true });
+    await pageShows(([, , , , log]) => log.includes("notify granted"), "允许后网页得到权限");
+
+    const downloads = () => client.events.filter((event: { method?: string }) => event.method === "browserDownload").map(({ payload }: { payload: object }) => payload);
+    for (const [index, name] of ["report.txt", "report (2).txt"].entries()) {
+      await click(35, 290);
+      await until(() => downloads().length === (index + 1) * 2, "下载完成");
+      const file = path.join(root, "Downloads", name);
+      assert.deepEqual(downloads().slice(index * 2), [{ path: file, state: "started" }, { path: file, state: "completed" }]);
+      assert.equal(readFileSync(file, "utf8"), "报告正文");
+    }
+
+    const address = () => latest()!.tabs.find(({ id }) => id === tabId)!.url.slice(url.length);
+    const navigate = async (name: string): Promise<void> => { await client.desktop("browserAction", project.id, { type: "navigate", tabId, url: `${url}${name}` }); };
+    await navigate("guard");
+    await pageShows(([, , , , log]) => address() === "guard" && log.length === 0, "打开会拦着离开的网页");
+    await click(60, 32);
+    await input({ type: "text", text: "没保存" });
+    await pageShows(([name]) => name === "没保存", "填写内容");
+    for (const accept of [false, true]) {
+      seen.dialog = undefined;
+      await navigate("left");
+      const leaving = await until(() => seen.dialog, "离开前询问");
+      assert.deepEqual(leaving, { confirm: true, message: "离开此网页？你所做的更改可能不会保存。", refuse: "取消", agree: "离开" });
+      await until(() => address() === "guard", "回答前留在原来的网页");
+      await input({ type: "dialog", accept });
+    }
+    await until(() => address() === "left", "同意后离开");
+
     await input({ type: "wheel", x: 200, y: 300, modifiers: 0, deltaX: 0, deltaY: 120 });
     await pageShows(([, scroll]) => scroll === 120, "滚动");
     await client.desktop("browserLiveShow", project.id, tabId, { x: 100, y: 100, width: 640, height: 300 });
@@ -139,9 +195,49 @@ test("共享浏览器标签在面板里实时显示并接受操作", {
     await last;
     await assert.rejects(client.desktop("browserLiveShow", project.id, "missing", { x: 0, y: 0, width: 100, height: 100 }), /标签不可用/u);
     await assert.rejects(client.desktop("browserLiveInput", project.id, tabId, [{ type: "script", code: "1" }]));
-  } finally {
-    await client.close();
-    server.close();
-    rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-  }
+  });
+});
+
+test("Agent 在没有显示出来的标签里操作和截图，网页申请权限一律拒绝", options, async () => {
+  await withBrowser(async ({ client, root, url, project }) => {
+    const endpoint = JSON.parse(readFileSync(path.join(root, ".config/biny/computer-desktop.json"), "utf8")) as { endpoint: string; token: string };
+    const agent = async (method: string, args: object = {}): Promise<any> => await requestBrowser(endpoint, method, { ...args, projectId: project.id, sessionId: "agent-1" });
+    const shot = async (): Promise<Buffer> => Buffer.from((await agent("screenshot")).data, "base64");
+    const shows = async (check: (value: [string, number, number, number, string[]]) => boolean, what: string): Promise<void> => {
+      await until(() => {
+        const { tabs } = client.events.findLast((event: { method?: string }) => event.method === "browserState").payload as DesktopBrowserSnapshot;
+        const title = tabs.find((tab) => tab.url.endsWith("/unwatched"))?.title;
+        return title?.startsWith("[") && check(JSON.parse(title));
+      }, what);
+    };
+    await agent("navigate", { url: `${url}unwatched` });
+    await shows(([, , , , log]) => log.includes("notify denied"), "没有人在看的网页得不到权限");
+    const { dialog: dismissed } = await agent("click", { selector: "#ask" });
+    assert.deepEqual(dismissed, { state: "dismissed", type: "confirm", message: "继续吗？" }, "没有人能回答的弹窗按取消处理，并告诉 Agent");
+    await agent("dialog", { action: "watch" });
+    assert.equal((await agent("click", { selector: "#ask" })).dialog.state, "open", "点击不等弹窗关闭");
+    await assert.rejects(agent("read_dom"), /停在弹窗上/u);
+    await agent("dialog", { action: "accept" });
+    await agent("dialog_auto", { action: "arm", behavior: "accept" });
+    assert.equal((await agent("click", { selector: "#ask" })).dialog, undefined);
+    await shows(([, , , , log]) => log.join() === "notify denied,confirm false,confirm true,confirm true", "三次弹窗的回答");
+    await agent("dialog", { action: "stop" });
+    await agent("dialog", { action: "watch" });
+    await agent("click", { selector: "#ask" });
+    await agent("navigate", { url: `${url}guard` });
+    await agent("fill", { selector: "#field", value: "没保存" });
+    await agent("cua", { action: { action: "click", x: 60, y: 255 } });
+    await agent("navigate", { url: `${url}unwatched` });
+    await shows(([, , , , log]) => log.join() === "notify denied", "弹窗没回答、网页拦着离开时都能换网页");
+    const before = await shot();
+    assert.equal(before.subarray(1, 4).toString(), "PNG");
+    assert.equal(before.readUInt32BE(16) % 1180, 0, "截图与网页视口等宽");
+    await agent("fill", { selector: "#field", value: "由 Agent 填写" });
+    await agent("press", { selector: "#field", key: "Enter" });
+    await agent("cua", { action: { action: "click", x: 60, y: 255 } });
+    await agent("cua", { action: { action: "scroll", x: 200, y: 300, deltaX: 0, deltaY: 120 } });
+    await shows(([name, scroll, , , log]) => name === "由 Agent 填写" && scroll === 120 && log.join() === "notify denied,enter,notify denied", "填写、按键、点击和滚动");
+    assert.match(JSON.stringify(await agent("read_dom")), /下载/u);
+    assert.equal((await shot()).equals(before), false, "截图是当时的画面");
+  });
 });

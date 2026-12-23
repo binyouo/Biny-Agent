@@ -1906,7 +1906,7 @@ export interface DesktopApi {
   updateBrowserEnvironment(id: string, input: DesktopBrowserEnvironmentInput): Promise<DesktopBrowserEnvironment>;
   deleteBrowserEnvironment(id: string): Promise<void>;
   clearBrowserEnvironment(id: string): Promise<void>;
-  importBrowserEnvironmentCookies(sourceId: string, targetId: string): Promise<{ imported: number }>;
+  importBrowserEnvironmentCookies(sourceId: string, targetId: string): Promise<{ imported: number; failed: number }>;
   browserInspect(projectId: string, tabId: string, enabled: boolean): Promise<DesktopBrowserSnapshot>;
   browserCapture(projectId: string, tabId: string, selection?: boolean): Promise<LocalReferenceResult>;
   browserRelayStatus(): Promise<{ running: boolean; connected: boolean; browsers: Array<{ browserId: string; browserName: string }> }>;

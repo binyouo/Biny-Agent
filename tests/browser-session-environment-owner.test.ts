@@ -96,11 +96,11 @@ test("session environment changes transfer only the current action target", { ti
   } });
   try {
     const { DesktopBrowserService } = await import("../src/desktop/electron/main/DesktopBrowserService.js");
-    const fixture = async (run: (browser: Service, work: string) => Promise<void>) => {
+    const fixture = async (run: (browser: Service, work: string) => Promise<void>, onState?: () => void) => {
       const root = await mkdtemp(path.join(os.tmpdir(), "biny-session-owner-"));
       Page.pages = [];
-      const browser = new DesktopBrowserService(async () => path.join(root, "cookies.json"), undefined, undefined, new BrowserEnvironmentStore());
-      browser.attachDesktopWindow(Object.assign(new EventEmitter(), {
+      const browser = new DesktopBrowserService(async () => path.join(root, "cookies.json"), undefined, undefined, new BrowserEnvironmentStore(), onState);
+      if (!onState) browser.attachDesktopWindow(Object.assign(new EventEmitter(), {
         isDestroyed: () => false, getContentBounds: () => ({ width: 1200, height: 800 }),
         contentView: { addChildView() {}, removeChildView() {} }, webContents: { send() {}, getZoomFactor: () => 1 }
       }) as unknown as Electron.BrowserWindow);
@@ -137,6 +137,27 @@ test("session environment changes transfer only the current action target", { ti
       assert.equal(personal.destroyed, false);
       assert.equal(other.destroyed, false);
     }));
+    // MyGo 自己绘制标签，没有可附着的 Electron 窗口。
+    await t.test("tabs drawn outside an Electron window still belong to the session that opened them", () => fixture(async (browser) => {
+      await navigate(browser, "default", "agent");
+      const agent = Page.pages.at(-1)!;
+      await navigate(browser, "default", "other", "other");
+      const other = Page.pages.at(-1)!;
+      browser.browserAction("project", { type: "new", url: "https://example.invalid/user" });
+      const user = Page.pages.at(-1)!;
+      await assertOwner(browser, agent);
+      await assertOwner(browser, other, "other");
+      assert.deepEqual(user.inputs, [], "用户正在看的网页不会收到 Agent 的输入");
+      assert.equal(browser.downloadPolicy(user as never), "save", "用户自己打开的标签可以下载");
+      assert.equal(browser.downloadPolicy(agent as never), "deny", "没有人在看时，Agent 打开的网页不能往磁盘写文件");
+      const shown = browser.browserSnapshot("project").tabs.find((tab) => tab.url.endsWith("/agent"))!;
+      browser.watchEmbeddedTab("project", shown.id, { release: () => {}, confirm: async () => true, dialogOpened: () => {} });
+      assert.equal(browser.downloadPolicy(agent as never), "save");
+      browser.leaveEmbeddedTab(shown.id);
+      await navigate(browser, "default", "agent-next");
+      assert.equal(agent.url, "https://example.invalid/agent-next", "同一会话继续使用自己的标签");
+      assert.equal(browser.browserSnapshot("project").tabs.length, 3);
+    }, () => {}));
     await t.test("invalid environment leaves the previous owner available", () => fixture(async (browser) => {
       await navigate(browser, "default", "personal");
       const personal = Page.pages.at(-1)!;

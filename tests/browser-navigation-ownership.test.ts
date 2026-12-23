@@ -70,6 +70,7 @@ class NavigationContents extends EventEmitter {
         if (method === "Input.insertText") assert.equal(typeof params.text, "string");
         else assert.equal(method, "Input.dispatchMouseEvent");
       } else {
+        if (method === "Page.captureScreenshot" && this.captureError) throw new Error(this.captureError);
         assert.equal(method, "Runtime.evaluate");
         assert.equal(typeof params.expression, "string");
         this.evaluations.push(params.expression as string);

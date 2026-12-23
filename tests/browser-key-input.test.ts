@@ -51,6 +51,9 @@ interface Subject {
   ensureContents(owner?: Owner): Promise<Owner>;
   pageOperation(operation: string, args: unknown, signal: AbortSignal | undefined, owner: Owner): Promise<unknown>;
   pageState(owner: Owner): Promise<unknown>;
+  /** 页面上没有弹窗，弹窗打开时的处理见 mygo-bridge-browser-live。 */
+  tabOf(owner: Owner): undefined;
+  untilDialog(owner: Owner, command: Promise<unknown>): Promise<unknown>;
   press(selector: string | undefined, key: string, signal?: AbortSignal): Promise<unknown>;
   performCoordinateAction(action: { action: "keypress"; key: string; modifiers: string[] },
     signal: AbortSignal | undefined, onAction: ((owner: Owner) => void) | undefined, owner: Owner): Promise<unknown>;
@@ -75,6 +78,8 @@ function fixture(onCommand?: (command: Command) => void) {
   subject.ensureContents = async requested => { assert.ok(requested === undefined || requested === owner); return owner; };
   subject.pageOperation = async (operation, _args, _signal, requested) => { assert.equal(requested, owner); operations.push(operation); };
   subject.pageState = async requested => { assert.equal(requested, owner); return { url: "about:blank", title: "Fixture" }; };
+  subject.tabOf = () => undefined;
+  subject.untilDialog = async (_owner, command) => await command;
   return { subject, owner, commands, operations };
 }
 

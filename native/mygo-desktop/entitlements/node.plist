@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- Node 与 Electron：V8 需要 JIT；用户安装的插件可能带有其他签名的原生模块。 -->
+<!-- Node 与 Electron：V8 需要 JIT；用户安装的插件可能带有其他签名的原生模块；共享浏览器的网页经用户同意后可以使用摄像头和麦克风。 -->
 <plist version="1.0">
 <dict>
   <key>com.apple.security.cs.allow-jit</key><true/>
@@ -8,5 +8,7 @@
   <key>com.apple.security.cs.disable-library-validation</key><true/>
   <key>com.apple.security.personal-information.calendars</key><true/>
   <key>com.apple.security.automation.apple-events</key><true/>
+  <key>com.apple.security.device.camera</key><true/>
+  <key>com.apple.security.device.audio-input</key><true/>
 </dict>
 </plist>

@@ -1,4 +1,4 @@
-import { BaseWindow, type WebContents, type WebContentsView } from "electron";
+import { BaseWindow, type WebContents } from "electron";
 import { setTimeout as delay } from "node:timers/promises";
 import { z } from "zod";
 import { describeBrowserKey } from "../../browser/keyInput.js";
@@ -23,8 +23,8 @@ type LiveInput = z.infer<typeof inputSchema>[number];
 
 interface Box { x: number; y: number; width: number; height: number }
 interface Choices extends Box { selected: number; items: Array<{ label: string; group?: string; disabled: boolean }> }
-/** Electron 不支持 prompt，只会有提示和确认。 */
-interface PageDialog { confirm: boolean; message: string }
+/** Electron 不支持 prompt，只会有提示和确认。替网页向用户提出请求时带上两个按钮的名字。 */
+interface PageDialog { confirm: boolean; message: string; refuse?: string; agree?: string }
 /** 一次交给界面的变化。choices 和 dialog 为 null 表示已经消失。 */
 export interface BrowserLiveUpdate {
   frame?: { image: string; width: number; height: number };
@@ -89,7 +89,7 @@ const chooseScript = (index: number): string => `(() => {
   for (const type of ["input", "change"]) select.dispatchEvent(new Event(type, { bubbles: true, composed: true }));
 })()`;
 
-type DialogListener = (info: { dialogType: string; messageText: string }, callback: (accept: boolean, text: string) => void) => void;
+type WatchedTab = ReturnType<DesktopBrowserService["watchEmbeddedTab"]>;
 
 class LiveTab {
   private readonly contents: WebContents;
@@ -99,29 +99,25 @@ class LiveTab {
   private drag: { data: unknown; entered: boolean } | undefined;
   private pressed = false;
   private swallowRelease = false;
-  private answer: ((accept: boolean, text: string) => void) | undefined;
-  private dialogListeners: DialogListener[] = [];
+  private question: ((accept: boolean) => void) | undefined;
   private stopped = false;
 
-  constructor(readonly tabId: string, private readonly view: WebContentsView, private readonly host: BaseWindow, private readonly onStop: (tab: LiveTab) => void) {
-    this.contents = view.webContents;
+  constructor(readonly tabId: string, private readonly tab: WatchedTab, private readonly host: BaseWindow, private readonly onStop: (tab: LiveTab) => void) {
+    this.contents = tab.view.webContents;
   }
 
   async start(area: Box): Promise<void> {
     const contents = this.contents;
-    this.host.contentView.addChildView(this.view);
-    this.view.setVisible(true);
+    this.host.contentView.addChildView(this.tab.view);
+    this.tab.view.setVisible(true);
     this.resize(area);
     contents.on("cursor-changed", this.onCursor);
+    contents.on("did-navigate", this.withdraw);
     contents.once("destroyed", this.stop);
     if (!contents.debugger.isAttached()) contents.debugger.attach("1.3");
     contents.debugger.on("message", this.onMessage);
     contents.debugger.on("detach", this.stop);
-    // 系统弹窗会挂到宿主窗口上，把本该隐藏的窗口带出来，改由面板显示。
-    const dialogs = contents as unknown as NodeJS.EventEmitter;
-    this.dialogListeners = dialogs.listeners("-run-dialog") as DialogListener[];
-    dialogs.removeAllListeners("-run-dialog");
-    dialogs.on("-run-dialog", this.onDialog);
+    this.showDialog();
     await this.send("Page.enable");
     await this.send("Emulation.setFocusEmulationEnabled", { enabled: true });
     // 网页里的拖放若交给系统，会从看不见的窗口开始拖动。
@@ -131,9 +127,9 @@ class LiveTab {
 
   /** 宿主窗口与面板重合，画面才会用面板所在显示器的清晰度，系统选择器也会出现在对的位置。 */
   resize(area: Box): boolean {
-    const before = this.view.getBounds();
+    const before = this.tab.view.getBounds();
     this.host.setBounds({ x: Math.round(area.x), y: Math.round(area.y), width: area.width, height: area.height });
-    this.view.setBounds({ x: 0, y: 0, width: area.width, height: area.height });
+    this.tab.view.setBounds({ x: 0, y: 0, width: area.width, height: area.height });
     return before.width !== area.width || before.height !== area.height;
   }
 
@@ -156,25 +152,48 @@ class LiveTab {
     }
   }
 
+  /** 在面板里询问用户，与网页弹窗共用一处。已经有一个没回答时不叠加，按不同意处理。 */
+  async confirm(message: string, refuse: string, agree: string): Promise<boolean> {
+    if (this.stopped || this.question || this.tab.dialog) return false;
+    return await new Promise((resolve) => {
+      this.question = resolve;
+      this.push({ dialog: { confirm: true, message, refuse, agree } });
+    });
+  }
+
+  /** 网页停在弹窗上，先回答它。 */
+  showDialog(): void {
+    const { dialog } = this.tab;
+    if (!dialog) return;
+    this.withdraw();
+    this.push({ dialog: { confirm: dialog.type === "confirm", message: dialog.message } });
+  }
+
+  /** 换了网页，或网页自己弹窗时，还没回答的提问作废。 */
+  private readonly withdraw = (): void => {
+    if (!this.question) return;
+    this.question(false);
+    this.question = undefined;
+    this.push({ dialog: null });
+  };
+
   readonly stop = (): void => {
     if (this.stopped) return;
     this.stopped = true;
     const contents = this.contents;
     if (!contents.isDestroyed()) {
       contents.off("cursor-changed", this.onCursor);
+      contents.off("did-navigate", this.withdraw);
       contents.off("destroyed", this.stop);
       contents.debugger.off("message", this.onMessage);
       contents.debugger.off("detach", this.stop);
-      const dialogs = contents as unknown as NodeJS.EventEmitter;
-      dialogs.off("-run-dialog", this.onDialog);
-      for (const listener of this.dialogListeners) dialogs.on("-run-dialog", listener);
       if (contents.debugger.isAttached()) {
         for (const [method, params] of [["Page.stopScreencast", {}], ["Input.setInterceptDrags", { enabled: false }], ["Emulation.setFocusEmulationEnabled", { enabled: false }]] as const) void this.send(method, params);
       }
-      this.answer?.(false, "");
       // 浮窗打开时网页已经移过去了，只收回仍在宿主窗口里的。
-      if (!this.host.isDestroyed() && this.host.contentView.children.includes(this.view)) this.host.contentView.removeChildView(this.view);
+      if (!this.host.isDestroyed() && this.host.contentView.children.includes(this.tab.view)) this.host.contentView.removeChildView(this.tab.view);
     }
+    this.question?.(false);
     this.waiting?.(null);
     this.waiting = undefined;
     this.onStop(this);
@@ -182,23 +201,14 @@ class LiveTab {
 
   private readonly onCursor = (_event: unknown, cursor: string): void => { this.push({ cursor }); };
 
-  private readonly onDialog: DialogListener = (info, callback) => {
-    this.answer?.(false, "");
-    this.answer = callback;
-    this.push({ dialog: { confirm: info.dialogType === "confirm", message: info.messageText.slice(0, 4_000) } });
-  };
-
   private readonly onMessage = (_event: unknown, method: string, params: Record<string, unknown>): void => {
     if (method === "Page.screencastFrame") {
       const { data, sessionId, metadata } = params as { data: string; sessionId: number; metadata: { deviceWidth: number; deviceHeight: number } };
       this.acknowledgements.push(sessionId);
       this.push({ frame: { image: data, width: metadata.deviceWidth, height: metadata.deviceHeight } });
     } else if (method === "Input.dragIntercepted") { if (this.pressed) this.drag = { data: params.data, entered: false }; }
-    else if (method === "Page.javascriptDialogClosed") {
-      // Agent 也可能替用户回答了弹窗。
-      this.answer = undefined;
-      this.push({ dialog: null });
-    }
+    // Agent 也可能替用户回答了弹窗。
+    else if (method === "Page.javascriptDialogClosed" && !this.question) this.push({ dialog: null });
   };
 
   private push(update: BrowserLiveUpdate): void {
@@ -305,9 +315,10 @@ class LiveTab {
         await this.evaluate(chooseScript(event.index));
         return;
       case "dialog": {
-        const answer = this.answer;
-        this.answer = undefined;
-        answer?.(event.accept, "");
+        const { question } = this;
+        this.question = undefined;
+        if (question) question(event.accept);
+        else this.tab.dialog?.answer(event.accept);
         return;
       }
       default: {
@@ -337,14 +348,20 @@ export class BrowserLive {
       return;
     }
     this.current?.stop();
-    const view = this.browser.watchEmbeddedTab(projectId, tabId, () => { if (this.current?.tabId === tabId) this.current.stop(); });
+    const shown = (): LiveTab | undefined => this.current?.tabId === tabId ? this.current : undefined;
+    const watched = this.browser.watchEmbeddedTab(projectId, tabId, {
+      release: () => { shown()?.stop(); },
+      confirm: async (...question) => await shown()?.confirm(...question) ?? false,
+      dialogOpened: () => { shown()?.showDialog(); }
+    });
     this.host ??= new BaseWindow({ show: false, frame: false, focusable: false, skipTaskbar: true, enableLargerThanScreen: true, width: area.width, height: area.height });
-    const tab = new LiveTab(tabId, view, this.host, (stopped) => {
+    const tab = new LiveTab(tabId, watched, this.host, (stopped) => {
       this.browser.leaveEmbeddedTab(stopped.tabId);
       if (this.current === stopped) this.current = undefined;
     });
     this.current = tab;
-    await tab.start(area);
+    try { await tab.start(area); }
+    catch (error) { tab.stop(); throw error; }
   }
 
   async next(tabId: string): Promise<BrowserLiveUpdate | null> {

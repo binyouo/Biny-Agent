@@ -30,7 +30,7 @@ async function fixture(t: TestContext) {
     browserEnvironments: async () => [{ id: "default", name: "默认", color: "#aeb5c2", proxy: { mode: "system" } }, structuredClone(work)],
     clearBrowserEnvironment: async (id: string) => { calls.push(`clear:${id}`); },
     deleteBrowserEnvironment: async (id: string) => { calls.push(`delete:${id}`); },
-    importBrowserEnvironmentCookies: async (from: string, to: string) => { calls.push(`import:${from}->${to}`); return { imported: 3 }; }
+    importBrowserEnvironmentCookies: async (from: string, to: string) => { calls.push(`import:${from}->${to}`); return { imported: 3, failed: 0 }; }
   });
   const React = await import("react");
   replace(globalThis, "React", React);

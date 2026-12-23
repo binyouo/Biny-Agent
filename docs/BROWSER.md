@@ -43,6 +43,8 @@ flowchart LR
 内置浏览器提供独立的「环境（Environment）」概念，用于多账号隔离与测试：
 - **环境隔离**：每个环境独占 Cookie 与本地存储，标签页标有专属环境颜色；内置默认环境可直接使用。
 - **环境管理**：支持在环境菜单中新建、更名、配置代理或清空自定义环境数据（默认环境受保护，不可删除或清空）。
+- **复制登录状态**：可以把一个环境的 Cookie 复制到另一个环境。目标环境原有的 Cookie 会先清除；个别 Cookie 写入失败时继续复制其余的，并说明数量。
+- **网页权限**：网页要使用摄像头、麦克风、位置、通知、剪贴板读取或打开其他应用时，先询问正在看这个网页的人。同意在应用退出前对同一网站有效，拒绝在页面重新加载前有效。没有人在看的页面（例如 Agent 在后台打开的）一律拒绝。
 - **Agent 调用绑定**：Agent 可通过 `BrowserListEnvironments` 查看已有环境并在 `BrowserOpen` 时指定；未指定时自动沿用当前标签的环境设置。
 
 ## 连接 Chrome 扩展（Chrome Relay）
@@ -89,7 +91,8 @@ biny browser press <browser-id> <tab-id> Enter --json
 ## 弹窗处理与剪贴板
 
 - **网页对话框（Alert / Confirm / Prompt）**：
-  * 默认通过 `dialog watch` 监听弹窗状态；支持人工授权后通过 `dialog auto accept` / `dismiss` 自动化响应，主页面跳转后自动撤销授权。
+  * 用户正在面板或浮窗里看这个网页时，由用户回答。用户没在看时，Agent 要先用 `dialog watch` 监听才能回答；没有监听的弹窗按“取消”处理，并写进这次操作的结果。
+  * 操作打开了弹窗会立即返回，网页等弹窗回答后才继续；支持人工授权后通过 `dialog auto accept` / `dismiss` 自动化响应，主页面跳转后自动撤销授权。
 - **系统剪贴板（`BrowserClipboardRead` / `BrowserClipboardWrite`）**：
   * 直接读写操作系统级剪贴板，严格遵循 Biny 权限审批，敏感文本不写入持久化聊天历史。
 
