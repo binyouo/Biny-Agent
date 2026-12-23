@@ -8,7 +8,7 @@ import type { BridgeInput } from "./protocol.js";
 
 type Input = BridgeInput<"render.diagram">;
 type Formula = { width: number; height: number; depth: number };
-type Result = { image: string; svg?: string; resourceErrors: number } | { formulas: (Formula & { image: string } | null)[] };
+type Result = { image: string; svg?: string; remoteResources: number; resourceErrors: number } | { formulas: (Formula & { image: string } | null)[] };
 const entry = fileURLToPath(import.meta.url);
 const runtime = path.resolve(path.dirname(entry), "../../..");
 // 公式图片的边长和总像素上限。超过时降低倍率，仍放不下才退回 TeX 源码。
@@ -28,12 +28,13 @@ function painted(pixels: Buffer): boolean {
 async function renderInWindow(input: Input): Promise<Result> {
   const { app, BrowserWindow, session } = await import("electron");
   await app.whenReady();
-  // 独立的内存分区，既不与浏览器共享登录态，也不允许图表引用网络或本地项目资源。
+  // 独立的内存分区，既不与浏览器共享登录态，也不允许图表引用本地项目资源。图表依次渲染，用户点按加载图标的那一次才放行 https。
   const isolated = session.fromPartition("biny-diagram");
   const allowed = pathToFileURL(renderer + path.sep).href;
   isolated.setPermissionRequestHandler((_contents, _permission, callback) => callback(false));
   isolated.setPermissionCheckHandler(() => false);
-  isolated.webRequest.onBeforeRequest(({ url }, done) => done({ cancel: !url.startsWith(allowed) && !url.startsWith("data:") }));
+  const network = input.language === "infographic" && input.network === true;
+  isolated.webRequest.onBeforeRequest(({ url }, done) => done({ cancel: !url.startsWith(allowed) && !url.startsWith("data:") && !(network && url.startsWith("https://")) }));
   const win = new BrowserWindow({
     show: false, focusable: false, width: 800, height: 600,
     ...(input.language === "math" && { transparent: true, frame: false, width: 2048, height: 768, enableLargerThanScreen: true }),

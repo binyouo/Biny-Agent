@@ -1,18 +1,18 @@
-// 独立沙盒页面，仅复用图表引擎和主题。没有 preload、桌面 API 或网络访问。
+// 独立沙盒页面，仅复用图表引擎和主题。没有 preload 和桌面 API，联网由主进程按每次请求放行。
 import "./styles/theme.css";
 import { readDiagramColors, renderBeautifulDiagram, renderStandardDiagram } from "./components/diagram/diagramRendering.js";
-import { renderInfographic } from "./components/infographicRendering.js";
+import { renderInfographic, type RenderedInfographic } from "./components/infographicRendering.js";
 import { readThemeColors } from "./themeColors.js";
 
-interface DiagramInput { language: "mermaid" | "infographic"; code: string; dark: boolean }
+interface DiagramInput { language: "mermaid" | "infographic"; code: string; dark: boolean; network?: boolean }
 
-async function render({ code, dark, language }: DiagramInput) {
+async function render({ code, dark, language, network }: DiagramInput) {
   document.documentElement.dataset.theme = dark ? "dark" : "light";
   const signal = AbortSignal.timeout(10_000);
   const theme = { dark, colors: readDiagramColors() };
   const palette = readThemeColors(document.body, { primary: "--accent", green: "--green", purple: "--file-purple", red: "--red", yellow: "--amber" });
   const diagram = language === "infographic"
-    ? await renderInfographic(code, 760, { dark, background: theme.colors.background, primary: palette.primary, palette: Object.values(palette), font: "system-ui" }, signal)
+    ? await renderInfographic(code, 760, { dark, background: theme.colors.background, primary: palette.primary, palette: Object.values(palette), font: "system-ui" }, signal, network)
     : renderBeautifulDiagram(code, theme) ?? await renderStandardDiagram(code, theme, signal);
   const svg = new DOMParser().parseFromString(diagram.svg, "image/svg+xml").documentElement;
   const [,, w = 0, h = 0] = svg.getAttribute("viewBox")?.split(/[\s,]+/u).map(Number) ?? [];
@@ -35,7 +35,8 @@ async function render({ code, dark, language }: DiagramInput) {
   const png = canvas.toDataURL("image/png");
   if (png.length > 12 * 1024 * 1024) throw new Error("图表过大，请拆分后重试");
   // 导出用原始矢量图。超长的只提供位图，避免超出桥接单帧上限。
-  return { image: png, svg: diagram.svg.length > 2 * 1024 * 1024 ? undefined : diagram.svg, resourceErrors: "resourceErrors" in diagram ? diagram.resourceErrors : 0 };
+  const { remoteResources = 0, resourceErrors = 0 }: Partial<RenderedInfographic> = diagram;
+  return { image: png, svg: diagram.svg.length > 2 * 1024 * 1024 ? undefined : diagram.svg, remoteResources, resourceErrors };
 }
 
 Object.assign(window, { renderDiagram: render });

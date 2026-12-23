@@ -2,8 +2,11 @@ import type { Data, InfographicOptions, ItemDatum } from "@antv/infographic";
 import createDOMPurify from "dompurify";
 
 export interface InfographicTheme { dark: boolean; background: string; primary: string; palette: string[]; font: string }
-export interface RenderedInfographic { code: string; svg: string; background: string; resourceErrors: number }
+/** remoteResources 是没有联网、因此还没显示的图标和图片数，resourceErrors 是加载失败的。 */
+export interface RenderedInfographic { code: string; svg: string; background: string; remoteResources: number; resourceErrors: number }
 const RESOURCE_LIMIT = 2 * 1024 * 1024;
+const ICON_SERVICE = "https://www.weavefox.cn/api/v1/infographic/icon";
+const networkRequired = new Error("信息图资源需要联网加载");
 let libraryPromise: Promise<typeof import("@antv/infographic")> | undefined;
 
 async function infographicLibrary() {
@@ -91,7 +94,7 @@ export async function sanitizeInfographicSvg(source: string): Promise<string> {
 
 async function readResource(url: string, signal: AbortSignal): Promise<{ bytes: Uint8Array; type: string }> {
   const parsed = new URL(url);
-  if (!/^https?:$/u.test(parsed.protocol) || parsed.username || parsed.password) throw new Error("不支持的信息图资源地址");
+  if (parsed.protocol !== "https:" || parsed.username || parsed.password) throw new Error("不支持的信息图资源地址");
   const response = await fetch(parsed.href, { credentials: "omit", redirect: "error", signal: AbortSignal.any([signal, AbortSignal.timeout(6_000)]) });
   if (!response.ok || !response.body || Number(response.headers.get("content-length")) > RESOURCE_LIMIT) throw new Error("信息图资源无法读取");
   const reader = response.body.getReader();
@@ -112,7 +115,7 @@ async function readResource(url: string, signal: AbortSignal): Promise<{ bytes: 
   return { bytes, type: response.headers.get("content-type")?.split(";")[0]?.trim() ?? "" };
 }
 
-async function resourceSvg(value: string, label: string, signal: AbortSignal, depth = 0): Promise<string> {
+async function resourceSvg(value: string, label: string, signal: AbortSignal, network: boolean, depth = 0): Promise<string> {
   signal.throwIfAborted();
   if (depth > 1) throw new Error("信息图资源引用过深");
   if (value.startsWith("ref:svg:")) value = value.slice(8);
@@ -128,6 +131,7 @@ async function resourceSvg(value: string, label: string, signal: AbortSignal, de
   }
   const remote = value.replace(/^ref:(?:url|remote):(?:svg:|png:|jpg:|jpeg:|webp:|gif:)?/u, "");
   if (/^https?:\/\//u.test(remote)) {
+    if (!network) throw networkRequired;
     const { bytes, type } = await readResource(remote, signal);
     if (type === "image/svg+xml" || new TextDecoder().decode(bytes.slice(0, 200)).trim().startsWith("<svg")) return sanitizeInfographicSvg(new TextDecoder().decode(bytes));
     if (!/^image\/(?:png|jpeg|webp|gif)$/u.test(type)) throw new Error("不支持的信息图资源格式");
@@ -136,17 +140,18 @@ async function resourceSvg(value: string, label: string, signal: AbortSignal, de
     return sanitizeInfographicSvg(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><image width="100" height="100" href="data:${type};base64,${btoa(binary)}"/></svg>`);
   }
   if (/^ref:(?:url|remote):/u.test(value) || /^(?:javascript|data|file|blob):/iu.test(value) || /[<>"'\\]/u.test(value)) throw new Error("不支持的信息图资源地址");
+  if (!network) throw networkRequired;
   const query = value.startsWith("ref:search:") ? value.replace(/^ref:search:(?:svg:)?/u, "") : label || value;
-  const url = `https://www.weavefox.cn/api/open/v1/icon?${new URLSearchParams({ text: query, topK: "1" })}`;
-  const { bytes } = await readResource(url, signal);
-  const result = JSON.parse(new TextDecoder().decode(bytes)) as { status?: boolean; data?: { data?: unknown[] } };
-  const icon = result.status ? result.data?.data?.[0] : undefined;
-  if (typeof icon !== "string" || !/^(?:<svg|<symbol|data:image\/|https?:\/\/)/u.test(icon.trim())) throw new Error("信息图图标无法读取");
-  return resourceSvg(icon, "", signal, depth + 1);
+  const { bytes } = await readResource(`${ICON_SERVICE}?${new URLSearchParams({ text: query, topK: "1" })}`, signal);
+  const result = JSON.parse(new TextDecoder().decode(bytes)) as { success?: boolean; data?: unknown[] };
+  const icon = result.success ? result.data?.[0] : undefined;
+  if (typeof icon !== "string" || !/^(?:<svg|<symbol|data:image\/|https:\/\/)/u.test(icon.trim())) throw new Error("信息图图标无法读取");
+  return resourceSvg(icon, "", signal, network, depth + 1);
 }
 
-async function prepareData(data: Data, signal: AbortSignal): Promise<{ data: Data; resourceErrors: number }> {
+async function prepareData(data: Data, signal: AbortSignal, network: boolean): Promise<{ data: Data; remoteResources: number; resourceErrors: number }> {
   const assets = new Map<string, Promise<ItemDatum["icon"]>>();
+  let remoteResources = 0;
   let resourceErrors = 0;
   const asset = (value: ItemDatum["icon"], label: string): Promise<ItemDatum["icon"]> => {
     if (!value) return Promise.resolve(undefined);
@@ -154,9 +159,9 @@ async function prepareData(data: Data, signal: AbortSignal): Promise<{ data: Dat
     const key = `${source}\n${label}`;
     if (!assets.has(key)) {
       if (assets.size >= 64) { resourceErrors++; return Promise.resolve(undefined); }
-      assets.set(key, resourceSvg(source, label, signal).then(svg => ({ source: "inline" as const, format: "svg", encoding: "raw", data: svg })).catch(() => {
+      assets.set(key, resourceSvg(source, label, signal, network).then(svg => ({ source: "inline" as const, format: "svg", encoding: "raw", data: svg })).catch((error: unknown) => {
         signal.throwIfAborted();
-        resourceErrors++;
+        if (error === networkRequired) remoteResources++; else resourceErrors++;
         return undefined;
       }));
     }
@@ -165,10 +170,11 @@ async function prepareData(data: Data, signal: AbortSignal): Promise<{ data: Dat
   const item = async (value: ItemDatum): Promise<ItemDatum> => ({ ...value, icon: await asset(value.icon, value.label ?? ""), illus: await asset(value.illus, value.label ?? ""), children: value.children ? await Promise.all(value.children.map(item)) : undefined });
   const illus = data.illus ? Object.fromEntries((await Promise.all(Object.entries(data.illus).map(async ([key, value]) => [key, await asset(value, key)] as const))).filter((entry): entry is readonly [string, NonNullable<ItemDatum["icon"]>] => entry[1] !== undefined)) : undefined;
   const items = await Promise.all((data.items ?? []).map(item));
-  return { data: { ...data, items, illus }, resourceErrors };
+  return { data: { ...data, items, illus }, remoteResources, resourceErrors };
 }
 
-export async function renderInfographic(code: string, width: number, theme: InfographicTheme, signal: AbortSignal): Promise<RenderedInfographic> {
+/** 图标名称和图片地址都由模型写出，默认不联网，只有用户点了加载才传 network。 */
+export async function renderInfographic(code: string, width: number, theme: InfographicTheme, signal: AbortSignal, network = false): Promise<RenderedInfographic> {
   signal.throwIfAborted();
   const library = await infographicLibrary();
   signal.throwIfAborted();
@@ -177,7 +183,7 @@ export async function renderInfographic(code: string, width: number, theme: Info
   if (parsed.errors.length || !parsed.options.data?.items?.length) throw new Error("信息图源码尚未完整");
   const designText = JSON.stringify(parsed.options.design);
   if (designText && /(?:\\\\|url\s*\(|(?:https?:|data:|javascript:)|@(?:import|font-face)|expression\s*\(|<\/?(?:script|iframe|object|embed))/iu.test(designText)) throw new Error("信息图设计包含不支持的主动引用");
-  const { data, resourceErrors } = await prepareData(parsed.options.data, signal);
+  const { data, remoteResources, resourceErrors } = await prepareData(parsed.options.data, signal, network);
   signal.throwIfAborted();
   const staging = document.createElement("div");
   staging.style.cssText = "position:absolute;left:-99999px;top:0;visibility:hidden;pointer-events:none";
@@ -231,7 +237,7 @@ export async function renderInfographic(code: string, width: number, theme: Info
     if (!svg) throw new Error("信息图渲染失败");
     const result = await sanitizeInfographicSvg(svg.outerHTML);
     signal.throwIfAborted();
-    return { code: code.trim(), svg: result, background: theme.background, resourceErrors };
+    return { code: code.trim(), svg: result, background: theme.background, remoteResources, resourceErrors };
   } finally { instance.destroy(); staging.remove(); }
 }
 

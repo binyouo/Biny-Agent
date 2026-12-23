@@ -63,6 +63,13 @@ test("MyGo 图表仅返回静态非空位图，换主题重新排版，出错后
     }
     await assert.rejects(client.call("render.diagram", { language: "math", dark: false, formulas: Array(33).fill(formulas[0]) }),
       { code: "invalid_request" });
+    // 图标默认不联网；点按加载后只放行 https，失败时单独计数，图照常画出。
+    const infographic = "infographic list-row-horizontal-icon-arrow\ndata\n  items\n    - label 图标\n      icon ref:url:svg:https://127.0.0.1:1/icon.svg";
+    for (const network of [false, true]) {
+      const { image, remoteResources, resourceErrors } = await client.call("render.diagram", { language: "infographic", code: infographic, dark: false, network });
+      assert.match(image, /^data:image\/png;base64,/u);
+      assert.deepEqual([remoteResources, resourceErrors], network ? [0, 1] : [1, 0]);
+    }
     const flow = "flowchart LR\n A[输入] --> B[输出]";
     const light = await render(flow);
     assert.notEqual(await render(flow, true), light);
