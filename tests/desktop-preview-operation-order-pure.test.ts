@@ -11,12 +11,12 @@ const source = ts.createSourceFile("DesktopPreviewService.ts", readFileSync(
 const declaration = source.statements.find(node => ts.isClassDeclaration(node) && node.name?.text === "DesktopPreviewService");
 assert.ok(declaration);
 const allowedCalls = new Set([
-  "this.enqueue", "this.startNow", "this.stopNow", "this.projects.requireProject",
-  "this.projects.projectPreviewAvailability", "this.staticPreview.status", "this.staticPreview.start", "this.staticPreview.stop",
+  "this.enqueue", "this.startNow", "this.stopNow", "this.projects.checkout",
+  "this.projects.projectPreviewAvailability", "this.staticPreview.status", "this.staticPreview.start", "this.staticPreview.stopPage", "this.staticPreview.dispose",
   "availability.entries.includes", "this.terminals.clearPreviewFailure", "this.terminals.startPreview", "this.terminals.previewStatus",
-  "this.terminals.list", "this.terminals.list(projectId).find", "this.terminals.dispose",
-  "this.operations.get", "this.operations.set", "this.operations.delete", "Promise.resolve",
-  "(this.operations.get(projectId) ?? Promise.resolve()).then", "result.then", "tail.then"
+  "this.terminals.list", "this.terminals.list(id).find", "this.terminals.dispose", "this.terminals.disposeCheckout",
+  "this.operations.get", "this.operations.set", "this.operations.delete", "Promise.resolve", "JSON.stringify",
+  "(this.operations.get(key) ?? Promise.resolve()).then", "result.then", "tail.then"
 ]);
 const allowedConstructors = new Set(["Map", "Error"]);
 function verifyBoundary(node: ts.Node): void {
@@ -35,7 +35,7 @@ type Status = { kind: string; terminalId?: string; url?: string };
 interface Service {
   start(id: string, entry?: string): Promise<Status>;
   stop(id: string): Promise<{ stopped: true }>;
-  status(id: string): Status;
+  status(id: string): Promise<Status>;
   operations?: Map<string, Promise<void>>;
 }
 function deferred<T>() {
@@ -63,7 +63,7 @@ function fixture(kind: "script" | "static" = "script") {
   new Script(emitted.outputText).runInContext(context, { timeout: 1_000 });
   const ServiceClass = context.Service as new (projects: unknown, terminals: unknown, staticPreview: unknown) => Service;
   const service = new ServiceClass({
-    requireProject: (id: string) => ({ id, path: `/inert/${id}` }),
+    checkout: async (id: string) => ({ id, path: `/inert/${id}` }),
     projectPreviewAvailability: async (id: string) => {
       events.push(`detect:${id}`);
       return await (gates.availability ?? Promise.resolve(answer));
@@ -101,7 +101,7 @@ function fixture(kind: "script" | "static" = "script") {
       try { return await operation; }
       finally { if (pendingServers.get(id) === operation) pendingServers.delete(id); }
     },
-    stop: async (id: string) => {
+    stopPage: async (id: string) => {
       events.push(`close-enter:${id}`);
       const pending = pendingServers.get(id);
       if (pending) await pending.catch(() => undefined);
@@ -120,7 +120,7 @@ for (const kind of ["script", "static"] as const) {
     const stop = f.service.stop("p").then(value => { stopped = true; return value; });
     await settle(); assert.equal(stopped, false); assert.equal(f.events.includes("close-enter:p"), false);
     gate.resolve(f.answer); await start; assert.equal((await stop).stopped, true);
-    assert.equal(f.service.status("p").kind, "stopped"); assert.equal(f.sessions.size + f.servers.size, 0);
+    assert.equal((await f.service.status("p")).kind, "stopped"); assert.equal(f.sessions.size + f.servers.size, 0);
     await settle(); if (f.service.operations) assert.equal(f.service.operations.size, 0);
   });
 }
@@ -132,7 +132,7 @@ test("stop waits for a pending static listen and closes the resulting server", a
   const stop = f.service.stop("p").then(value => { stopped = true; return value; });
   await settle(); assert.equal(stopped, false);
   listening.resolve(); await start; await stop;
-  assert.equal(f.servers.size, 0); assert.equal(f.service.status("p").kind, "stopped");
+  assert.equal(f.servers.size, 0); assert.equal((await f.service.status("p")).kind, "stopped");
   assert.ok(f.events.indexOf("static-create:p") < f.events.indexOf("close-done:p"));
 });
 
@@ -177,10 +177,10 @@ for (const kind of ["script", "static"] as const) {
   });
 }
 
-test("a blocked project does not serialize another project, and status stays synchronous", async () => {
+test("a blocked project does not serialize another project or status", async () => {
   const f = fixture(), gate = deferred<Availability>(); f.gates.availability = gate.promise;
   const blocked = f.service.start("p"); await settle(); f.gates.availability = undefined;
   const independent = await f.service.start("q"); assert.equal(independent.kind, "script");
-  const status = f.service.status("q"); assert.equal(status.kind, "starting"); assert.equal("then" in status, false);
+  assert.equal((await f.service.status("q")).kind, "starting"); assert.equal((await f.service.status("p")).kind, "stopped");
   gate.resolve(f.answer); await blocked;
 });

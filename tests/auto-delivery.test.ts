@@ -1,12 +1,12 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { DeliveryRunner, type DeliveryPort } from "../src/desktop/bridge/delivery.js";
 import {
-  decideDelivery, deliveryAttemptLimit, deliveryNoChecksMs, deliveryResultGraceMs, newDelivery,
+  decideDelivery, deliveryAttemptLimit, deliveryChecksStableMs, deliveryNoChecksMs, deliveryResultGraceMs, newDelivery,
   type DeliveryOptions, type DeliveryProgress
 } from "../src/git/autoDelivery.js";
 import { readGitChanges, type GitChanges } from "../src/git/changes.js";
@@ -43,7 +43,7 @@ function play(observations: PullRequestLookup[], options = all, changes = clean)
 }
 
 test("没有 PR 时先创建，CI 通过后合入，合入后结束", () => {
-  const { steps, last } = play([{ status: "none" }, found({ ci: "running" }), found(), found({ state: "merged" })], all, { ...clean, files: 3 });
+  const { steps, last } = play([{ status: "none" }, found({ ci: "running" }), found(), found(), found({ state: "merged" })], all, { ...clean, files: 3 });
   assert.deepEqual([steps, last.status], [["create", "merge"], { state: "merged" }]);
 });
 
@@ -63,7 +63,7 @@ test("修复 CI 有次数上限，没有推送新提交就停下", () => {
 
 test("关闭的选项、审查和保护规则都交还给人", () => {
   const reason = (lookup: PullRequestLookup, options = all): unknown => {
-    const { status } = play([lookup], options).last;
+    const { status } = play([lookup, lookup], options).last;
     return status.state === "stalled" ? status.reason : status.state;
   };
   assert.equal(reason(found({ ci: "failed" }), { ...all, fixCi: false }), "ci_failed");
@@ -72,7 +72,7 @@ test("关闭的选项、审查和保护规则都交还给人", () => {
   assert.equal(reason(found({ review: "required" })), "review");
   assert.equal(reason(found({ gate: "blocked" })), "merge_blocked");
   assert.equal(reason({ status: "unavailable", reason: "signed-out", message: "未登录" }), "github");
-  const merged = play([found(), found()]).last.status;
+  const merged = play([found(), found(), found()]).last.status;
   assert.equal(merged.state === "stalled" && merged.reason, "merge_failed");
 });
 
@@ -82,6 +82,26 @@ test("没有检查的新提交要等一段时间才当作没有 CI", () => {
   const first = decideDelivery({ ...input, progress, now: 0 });
   assert.deepEqual(first.status, { state: "waiting", for: "ci" });
   assert.equal(decideDelivery({ ...input, progress: first.progress, now: deliveryNoChecksMs }).request?.step, "merge");
+});
+
+test("检查没有登记齐时不当作通过", () => {
+  const check = (name: string) => ({ name, state: "passed" as const });
+  let progress = newDelivery("epoch", "feature");
+  const at = (now: number, over: Partial<PullRequest>) => {
+    const decision = decideDelivery({ options: all, progress, changes: clean, lookup: found(over), observedAt: now, now });
+    ({ progress } = decision);
+    return decision.request?.step ?? decision.status;
+  };
+  const waiting = { state: "waiting", for: "ci" };
+  // 先完成的检查全绿，后面的检查陆续出现；数量不再变化一段时间后才合入。
+  assert.deepEqual(at(0, { checks: [check("lint")] }), waiting);
+  assert.deepEqual(at(30_000, { checks: [check("lint"), check("unit")] }), waiting);
+  assert.deepEqual(at(80_000, { checks: [check("lint"), check("unit")] }), waiting);
+  assert.deepEqual(at(85_000, { ci: "running", checks: [check("lint"), check("unit")] }), waiting);
+  assert.deepEqual(at(100_000, { checks: [check("lint"), check("unit")] }), waiting);
+  // 必需的检查还没登记时 GitHub 显示为不允许合入，先等一阵再交还给人。
+  assert.deepEqual(at(100_000 + deliveryChecksStableMs, { gate: "blocked", checks: [check("lint"), check("unit")] }), waiting);
+  assert.equal(at(101_000 + deliveryChecksStableMs, { checks: [check("lint"), check("unit")] }), "merge");
 });
 
 test("开启前就已合入的 PR 不算这次的结果", () => {
@@ -140,9 +160,9 @@ test("统计改动行数、未跟踪文件和未推送提交", async () => {
 });
 
 function runner(name: string, over: Partial<DeliveryPort> = {}) {
-  const state = { now: 1_000_000, busy: false, lookup: found({ ci: "failed" }) as PullRequestLookup, sent: [] as string[], notices: [] as string[] };
+  const state = { now: 1_000_000, busy: false, deleted: false, lookup: found({ ci: "failed" }) as PullRequestLookup, sent: [] as string[], notices: [] as string[] };
   const port: DeliveryPort = {
-    file: path.join(root, name, "auto-delivery.json"), now: () => state.now, directory: async () => root, busy: async () => state.busy,
+    file: path.join(root, name, "auto-delivery.json"), now: () => state.now, directory: async () => root, exists: async () => !state.deleted, busy: async () => state.busy,
     send: async (_project, _session, text) => { state.sent.push(text); return { runId: `run-${String(state.sent.length)}` }; },
     changed: () => undefined, notify: (_project, _session, title) => { state.notices.push(title); }, report: (error) => { throw error; },
     readChanges: async () => clean, readPull: async () => state.lookup, ...over
@@ -166,6 +186,9 @@ test("等会话空闲才发请求，回合结束后继续，合入后自动关�
   await delivery.check("p", "s");
   state.now += 60_000;
   state.lookup = found({ head: "b".repeat(40) });
+  await delivery.check("p", "s");
+  assert.equal(state.sent.length, 1, "检查刚通过时先确认没有别的检查");
+  state.now += deliveryChecksStableMs;
   await delivery.check("p", "s");
   assert.match(state.sent[1]!, new RegExp(`只合入提交 ${"b".repeat(40)}`, "u"));
   delivery.receive("p", "s", ended("run.completed", "run-2"));
@@ -203,6 +226,81 @@ test("仓库一直读不到时停下，不无限重试", async () => {
   for (let count = 0; count < 5; count += 1) await delivery.check("p", "s");
   const { status } = delivery.view("p", "s")!;
   assert.deepEqual([status.state === "stalled" && status.reason, state.sent.length, state.notices.length], ["unreadable", 0, 1]);
+  await delivery.close();
+});
+
+test("会话删除后不再发送，也不留下记录", async () => {
+  const { state, delivery, port } = runner("deleted");
+  await delivery.start("p", "s", all);
+  state.deleted = true;
+  await delivery.check("p", "s");
+  await delivery.close();
+  assert.deepEqual([state.sent.length, delivery.view("p", "s"), readFileSync(port.file, "utf8"), state.notices.length], [0, undefined, "[]", 0]);
+});
+
+test("会话在决定之后又忙起来时不算发过，空闲后重新请求", async () => {
+  let taken = true;
+  const { state, delivery } = runner("taken", {
+    send: async (_project, _session, text) => { if (taken) return undefined; state.sent.push(text); return { runId: "run-1" }; }
+  });
+  await delivery.start("p", "s", all);
+  await delivery.check("p", "s");
+  assert.deepEqual(delivery.view("p", "s"), { options: all, status: { state: "waiting", for: "session" }, pull: undefined, steps: [] });
+  taken = false;
+  await delivery.check("p", "s");
+  const view = delivery.view("p", "s")!;
+  assert.deepEqual([state.sent.length, view.steps.map(({ step, attempt }) => [step, attempt])], [1, [["ci", 1]]]);
+  await delivery.close();
+});
+
+test("写不进磁盘时不发送，恢复后只发一次", async () => {
+  const reports: unknown[] = [];
+  const { state, delivery, port } = runner("unwritable", { report: (error) => { reports.push(error); } });
+  await delivery.start("p", "s", all);
+  const folder = path.dirname(port.file), aside = `${folder}-aside`;
+  renameSync(folder, aside);
+  writeFileSync(folder, "");
+  await delivery.check("p", "s");
+  assert.deepEqual([state.sent.length, reports.length, delivery.view("p", "s")!.steps.length], [0, 1, 0]);
+  rmSync(folder);
+  renameSync(aside, folder);
+  await delivery.check("p", "s");
+  await delivery.check("p", "s");
+  assert.equal(state.sent.length, 1);
+  await delivery.close();
+});
+
+test("一直写不进磁盘时停下并通知，不会悄悄结束", async () => {
+  const { state, delivery, port } = runner("full", { report: () => undefined });
+  await delivery.start("p", "s", all);
+  rmSync(path.dirname(port.file), { recursive: true });
+  writeFileSync(path.dirname(port.file), "");
+  for (let count = 0; count < 5; count += 1) await delivery.check("p", "s");
+  const { status } = delivery.view("p", "s")!;
+  assert.deepEqual([status.state === "stalled" && status.reason, state.sent.length, state.notices], ["unreadable", 0, ["自动交付等你处理"]]);
+  await delivery.close();
+});
+
+test("同一个提交只通知一次可以合入", async () => {
+  const { state, delivery } = runner("announce");
+  state.lookup = found();
+  await delivery.start("p", "s", { ...all, merge: false });
+  const observe = async (): Promise<unknown> => { state.now += deliveryChecksStableMs; await delivery.check("p", "s"); return delivery.view("p", "s")!.status.state; };
+  assert.deepEqual([await observe(), await observe()], ["waiting", "ready"]);
+  state.busy = true;
+  assert.equal(await observe(), "waiting");
+  state.busy = false;
+  assert.equal(await observe(), "ready");
+  assert.deepEqual(state.notices, ["PR 可以合入"]);
+  await delivery.close();
+});
+
+test("记录暂时读不到时保留原文件，也不允许开启新的交付", async () => {
+  const { delivery, port } = runner("unreadable", { report: () => undefined });
+  mkdirSync(port.file, { recursive: true });
+  await delivery.load();
+  await assert.rejects(delivery.start("p", "s", all));
+  assert.ok(statSync(port.file).isDirectory());
   await delivery.close();
 });
 

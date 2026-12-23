@@ -1624,6 +1624,10 @@ export interface DesktopWorktreeStatus {
   exists: boolean;
   dirty: boolean;
   mergedIntoBase: boolean;
+  /** 分支还停在创建时的提交。旧版后台不提供。 */
+  unchanged?: boolean;
+  /** 目录还在，但 Git 读不了它，或者它已经不在登记的分支上。 */
+  problem?: "unreadable" | "off-branch";
 }
 
 export type DesktopRuntimeMutation =
@@ -1898,7 +1902,7 @@ export interface DesktopApi {
   openBrowser(url?: string, purpose?: "google" | "xiaohongshu" | "webfetch"): Promise<void>;
   startProjectPreview(projectId: string, entry?: string): Promise<{ kind: "script"; terminalId: string; replay: string; sequence: number; command: string } | { kind: "static"; url: string }>;
   projectPreviewAvailability(projectId: string): Promise<{ available: true; command: string } | { available: true; kind: "static"; entry: string; entries: string[] } | { available: false; reason: string }>;
-  projectPreviewStatus(projectId: string): Promise<{ kind: "starting"; terminalId: string } | { kind: "script"; terminalId: string; url: string } | { kind: "static"; url: string } | { kind: "failed"; error: string } | { kind: "stopped" }>;
+  projectPreviewStatus(projectId: string): Promise<{ kind: "starting"; terminalId: string; message?: string } | { kind: "script"; terminalId: string; url: string } | { kind: "static"; url: string } | { kind: "failed"; error: string } | { kind: "stopped" }>;
   stopProjectPreview(projectId: string): Promise<void>;
   browserSnapshot(projectId: string): Promise<DesktopBrowserSnapshot>;
   browserEnvironments(): Promise<DesktopBrowserEnvironment[]>;
@@ -1930,8 +1934,9 @@ export interface DesktopApi {
   memoryStats(projectId: string): Promise<DesktopMemoryStats>;
   memoryEntries(projectId: string, offset: number, limit: number, includeArchived?: boolean): Promise<DesktopMemoryEntriesPage>;
   referenceKinds(): Promise<Array<{ kind: LocalReferenceKind; label: string }>>;
-  referenceSearch(projectId: string, query: string, kind?: LocalReferenceKind, timeZone?: string, scope?: LocalReferenceSearchScope): Promise<LocalReferenceResult[]>;
-  referenceResolve(projectId: string, uri: string): Promise<LocalReferenceResult>;
+  referenceSearch(projectId: string, query: string, kind?: LocalReferenceKind, timeZone?: string, scope?: LocalReferenceSearchScope, sessionId?: string): Promise<LocalReferenceResult[]>;
+  /** sessionId 是引用所在的会话，独立工作树的会话按自己的目录读取文件。 */
+  referenceResolve(projectId: string, uri: string, sessionId?: string): Promise<LocalReferenceResult>;
   referenceBacklinks(projectId: string, uri: string): Promise<LocalReferenceLink[]>;
   referenceCaptureSnippet(projectId: string, sourceUri: string, start: number, end: number): Promise<LocalReferenceResult>;
   referenceCaptureQuote(projectId: string, sourceUri: string, quote: string): Promise<LocalReferenceResult>;

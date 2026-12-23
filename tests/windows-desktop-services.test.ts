@@ -29,7 +29,7 @@ test("Windows Desktop terminal and preview use cmd syntax when PowerShell is una
       : next(url, context);
   } });
   const updates: unknown[] = [];
-  const manager = new DesktopTerminalManager((event) => updates.push(event));
+  const manager = new DesktopTerminalManager((event) => { updates.push(event); });
   try {
     const [first, second] = await Promise.all([
       manager.startPreview("project", "C:\\work\\中文 项目", "npm run dev"),

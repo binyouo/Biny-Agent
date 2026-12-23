@@ -9,7 +9,6 @@ import { permissionPresentation } from "../../permission/presentation.js";
 import {
   activeRun, isTerminalRunEvent, pendingPermission, runtimeIsBusy, type AgentHostEvent, type AgentRuntimeUpdate, type InteractiveRuntimeSnapshot
 } from "../../runtime/agentEvents.js";
-import { WorktreeManager } from "../../runtime/host/worktree.js";
 import { isTransientHostError } from "../../runtime/host/validation.js";
 import { isSessionWriterConflictError } from "../../runtime/SessionLease.js";
 import { sharedCookieJar } from "../../tools/web/cookieJar.js";
@@ -100,10 +99,11 @@ export class BridgeService {
     this.delivery = new DeliveryRunner({
       file: path.join(environment.desktopRoot, "auto-delivery.json"),
       directory: async (projectId, sessionId) => await this.checkout(projectId, sessionId),
+      exists: async (projectId, sessionId) => await this.projects.hasSession(projectId, sessionId),
       busy: async (projectId, sessionId) => await this.agents.sessionBusy(projectId, sessionId),
       send: async (projectId, sessionId, text, messageId) => await this.desktop.imports.withRuntimeAdmission(async () => {
         await this.settings.assertRuntimeReady();
-        return await this.agents.sendPrompt(projectId, sessionId, text, [], undefined, undefined, messageId, undefined, undefined, undefined, undefined, true);
+        return await this.agents.sendWhenIdle(projectId, sessionId, text, messageId);
       }),
       changed: (projectId, sessionId) => {
         this.outbox.publish(`delivery:${viewKey(projectId, sessionId)}`, () => ({ type: "delivery", projectId, sessionId, delivery: this.delivery.view(projectId, sessionId) ?? null }));
@@ -182,9 +182,9 @@ export class BridgeService {
           } catch (error) {
             console.error("[bridge]", redactSecrets(error instanceof Error ? error.message : String(error)));
           }
-        } else {
-          outbox.publish(`desktop:${method}`, () => ({ type: "desktop", method, payload }));
+          return outbox.drained();
         }
+        outbox.publish(`desktop:${method}`, () => ({ type: "desktop", method, payload }));
       }
     });
     created.service = new BridgeService(environment, state, projects, agents, settings, drafts, outbox, desktop, window, appearance, requestShutdown);
@@ -445,9 +445,7 @@ export class BridgeService {
 
   /** 会话实际执行的检出目录。 */
   private async checkout(projectId: string, sessionId: string | undefined): Promise<string> {
-    const project = this.projects.requireProject(projectId);
-    const worktree = sessionId && await new WorktreeManager(project.path, await this.projects.dataRoot(project)).get(sessionId);
-    return worktree ? worktree.worktreePath : project.path;
+    return (await this.projects.checkout(projectId, sessionId)).path;
   }
 
   /** 是否真的弹出由界面按窗口是否在前台决定。 */

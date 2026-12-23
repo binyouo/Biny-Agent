@@ -834,6 +834,16 @@ export class DesktopAgentManager {
     }
   }
 
+  /** 只在会话空闲时开始一轮，否则返回空：不插进用户的回合，也不替用户发出留着的排队消息。 */
+  async sendWhenIdle(projectId: string, sessionId: string, input: string, messageId: string): Promise<DesktopRunReceipt | undefined> {
+    const { managed, snapshot } = await this.runtimeForPrompt(projectId, sessionId);
+    if (sessionOccupied(snapshot)) return undefined;
+    const accepted = await managed.runtime.submitRunForSession(sessionId, input, [], { messageId });
+    if (accepted.accepted && accepted.result) return { sessionId, runId: accepted.result.runId, messageId: accepted.result.messageId };
+    if (sessionOccupied(managed.runtime.getSnapshot(sessionId))) return undefined;
+    throw errorFromHostOperation(accepted);
+  }
+
   private async sendPromptOnce(
     projectId: string,
     sessionId: string | undefined,
@@ -2502,6 +2512,15 @@ export class DesktopAgentManager {
     } finally { authority?.close(); }
   }
 
+  /** 只读一个会话的隔离工作树，不连带加载任务和自动化。 */
+  async sessionWorktree(projectId: string, sessionId: string): Promise<DesktopWorktreeStatus | undefined> {
+    const managed = await this.getRuntime(projectId, false);
+    const project = this.projects.requireProject(projectId);
+    const [status] = managed ? await managed.runtime.worktreeStatus(sessionId)
+      : await new WorktreeManager(project.path, await this.projects.dataRoot(project)).status(sessionId);
+    return status && toDesktopWorktreeStatus(status);
+  }
+
   private async readRuntimeProjection({ runtime }: ManagedRuntime): Promise<DesktopRuntimeProjection> {
     const [tasks, automations, pendingFires, graphs, capabilities, worktrees] = await Promise.all([
       runtime.taskList({ order: "desc" }),
@@ -3173,6 +3192,10 @@ export class DesktopAgentManager {
   }
 }
 
+function sessionOccupied(snapshot: InteractiveRuntimeSnapshot): boolean {
+  return runtimeIsBusy(snapshot) || Boolean(snapshot.queuedMessages?.length);
+}
+
 function sessionReadKey(projectId: string, sessionId: string): string {
   return `${projectId}\u0000${sessionId}`;
 }
@@ -3453,7 +3476,9 @@ function toDesktopWorktreeStatus(status: WorktreeStatusView): DesktopWorktreeSta
     status: status.status,
     exists: status.exists,
     dirty: status.dirty,
-    mergedIntoBase: status.mergedIntoBase
+    mergedIntoBase: status.mergedIntoBase,
+    unchanged: status.unchanged,
+    problem: status.problem
   };
 }
 

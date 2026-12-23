@@ -23,6 +23,7 @@ export class BridgeOutbox {
   private cancelFlush: (() => void) | undefined;
   private blocked = false;
   private closed = false;
+  private waiting: { drained: Promise<void>; resolve(): void } | undefined;
   private readonly schedule: (flush: () => void) => () => void;
 
   constructor(private readonly sink: BridgeSink, private readonly options: OutboxOptions = {}) {
@@ -32,8 +33,20 @@ export class BridgeOutbox {
     });
     sink.onDrain(() => {
       this.blocked = false;
+      this.release();
       this.arm();
     });
+  }
+
+  /** 对端还没读完时返回一个承诺，能停下来的来源（终端输出）据此暂停；对端跟得上时为空。 */
+  drained(): Promise<void> | undefined {
+    if (!this.blocked || this.closed) return undefined;
+    if (!this.waiting) {
+      let resolve!: () => void;
+      const drained = new Promise<void>((done) => { resolve = done; });
+      this.waiting = { drained, resolve };
+    }
+    return this.waiting.drained;
   }
 
   send(message: unknown): void {
@@ -75,6 +88,12 @@ export class BridgeOutbox {
     this.cancelFlush?.();
     this.cancelFlush = undefined;
     this.dirty.clear();
+    this.release();
+  }
+
+  private release(): void {
+    this.waiting?.resolve();
+    this.waiting = undefined;
   }
 
   private arm(): void {

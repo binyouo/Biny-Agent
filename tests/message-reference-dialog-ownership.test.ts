@@ -681,7 +681,7 @@ test("open source dialog retains its project through a real session-handoff even
   assert.equal(h.warning(), "");
   await h.openSource();
   assert.deepEqual(h.calls.projects, [PROJECT_C, PROJECT]);
-  assert.deepEqual(h.calls.resolved.at(-1), [PROJECT, referenceValue(SESSION_B, "assistant").uri]);
+  assert.deepEqual(h.calls.resolved.at(-1), [PROJECT, referenceValue(SESSION_B, "assistant").uri, undefined]);
   assert.deepEqual(h.calls.selection.at(-1), [PROJECT, SESSION_B, "chat"]);
   assert.deepEqual(h.calls.network, []);
 });

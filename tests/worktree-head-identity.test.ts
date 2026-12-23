@@ -29,7 +29,7 @@ for (const drift of ["detached", "different branch"] as const) {
       await fixture(async f => {
         await f.git(f.record.worktreePath, "checkout", ...(drift === "detached" ? ["--detach"] : ["-b", "other-branch"]));
         const head = await f.commit();
-        const status = (await f.manager.status(f.record.sessionId))[0]!; assert.equal(status.dirty, false);
+        const status = (await f.manager.status(f.record.sessionId))[0]!; assert.equal(status.dirty, false); assert.equal(status.problem, "off-branch");
         const operationResult = operation.startsWith("remove") ? f.manager.remove(f.record.sessionId, operation === "remove branch") : f.manager.merge(f.record.sessionId, { strategy: operation === "squash" ? "squash" : "merge", deleteAfter: true });
         await assert.rejects(operationResult, WorktreeUnavailableError); assert.equal(status.mergedIntoBase, false); await f.preserved(head);
         assert.deepEqual(await f.manager.get(f.record.sessionId), f.record);
@@ -60,6 +60,28 @@ for (const strategy of ["merge", "squash"] as const) {
     await fixture(async f => { await f.commit(); const result = await f.manager.merge(f.record.sessionId, { strategy, deleteAfter: true }); assert.equal(result.cleanup.status, "completed"); assert.equal(await readFile(path.join(f.repo, "important.txt"), "utf8"), "unmerged user work"); assert.equal(await f.manager.get(f.record.sessionId), undefined); await assert.rejects(access(f.record.worktreePath)); });
   });
 }
+
+test("a checkout without commits is reported as unchanged instead of merged", async () => {
+  await fixture(async f => {
+    const read = async () => { const { mergedIntoBase, unchanged } = (await f.manager.status(f.record.sessionId))[0]!; return { mergedIntoBase, unchanged }; };
+    assert.deepEqual(await read(), { mergedIntoBase: true, unchanged: true });
+    await f.commit(); assert.deepEqual(await read(), { mergedIntoBase: false, unchanged: false });
+    await f.manager.merge(f.record.sessionId, { deleteAfter: false }); assert.deepEqual(await read(), { mergedIntoBase: true, unchanged: false });
+  });
+});
+
+test("a checkout Git cannot read only marks itself", async () => {
+  await fixture(async f => {
+    const other = await f.manager.ensure("session-two");
+    await writeFile(path.join(f.record.worktreePath, ".git"), "gitdir: /nowhere\n");
+    const views = new Map((await f.manager.status()).map(view => [view.sessionId, view]));
+    assert.deepEqual([views.get(f.record.sessionId)!.exists, views.get(f.record.sessionId)!.problem], [true, "unreadable"]);
+    assert.deepEqual([views.get(other.sessionId)!.unchanged, views.get(other.sessionId)!.problem], [true, undefined]);
+    await rm(f.record.worktreePath, { recursive: true });
+    const [missing] = await f.manager.status(f.record.sessionId);
+    assert.deepEqual([missing!.exists, missing!.problem], [false, undefined]);
+  });
+});
 
 test("an unrelated same-named tag does not change the registered HEAD branch identity", async () => {
   await fixture(async f => { await f.git(f.repo, "tag", f.record.branch); assert.equal((await f.manager.status(f.record.sessionId))[0]!.mergedIntoBase, true); await f.manager.remove(f.record.sessionId, false); assert.equal(await f.manager.get(f.record.sessionId), undefined); });

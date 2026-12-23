@@ -2,7 +2,7 @@ import { readToolOptimizationSnapshot, type StoredToolOptimizationOverview } fro
 import { refreshToolOptimizationSnapshot } from "../../../session/toolOptimizationWorkerClient.js";
 import { createHash, randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
-import { promises as fs } from "node:fs";
+import { promises as fs, type Dirent } from "node:fs";
 import path from "node:path";
 import os from "node:os";
 import { promisify } from "node:util";
@@ -35,7 +35,7 @@ import { deleteSessionArtifacts } from "../../../session/cleanup.js";
 import { rebaseForkedSessionEvents } from "../../../session/fork.js";
 import { createSessionId, type SessionTurnStatus } from "../../../session/recorder.js";
 import { RuntimeEventAuthority, type RuntimeRunRecord } from "../../../runtime/RuntimeAuthority.js";
-import { createSessionFile, ensureAgentDirs, isHeartbeatSessionId } from "../../../session/store.js";
+import { createSessionFile, ensureAgentDirs, isHeartbeatSessionId, sessionFilePath } from "../../../session/store.js";
 import { TurnStore } from "../../../session/turnStore.js";
 import { replaySessionEvents } from "../../../session/replay.js";
 import { pausedTurnAvailable, resolveContinuationPlan } from "../../../session/recoveryPlan.js";
@@ -46,7 +46,8 @@ import {
   type ExportedSessionFile,
   type ImportedSession
 } from "../../../session/transfer.js";
-import { gitInspectionEnvironment } from "../../../tools/git/environment.js";
+import { WorktreeManager } from "../../../runtime/host/worktree.js";
+import { gitUserEnvironment } from "../../../tools/git/environment.js";
 import { resolveWorkspaceDirectory, resolveWorkspacePath, toWorkspaceRelative } from "../../../workspace/resolvePath.js";
 import { readDesktopWorkspaceFileIndex } from "../../workspaceFileIndex.js";
 import { saveAttachmentContext, savePendingAttachmentContext, updatePendingAttachmentContext, attachmentFilePath, attachmentPathPrefix, saveAttachment as saveProjectAttachment } from "../../../attachments/store.js";
@@ -70,6 +71,17 @@ import { DesktopStateStore } from "./DesktopStateStore.js";
 import { DesktopUserDataStore } from "./DesktopUserDataStore.js";
 
 const execFileAsync = promisify(execFile);
+type GitDirectory = Pick<DesktopProject, "path" | "missing">;
+
+/** 会话执行时所在的代码目录。独立工作树会话有自己的 id 和目录，附件与数据仍归原项目。 */
+export interface DesktopCheckout extends GitDirectory {
+  id: string;
+  project: DesktopProject;
+}
+
+/** 用户在提交面板里等着看结果，大仓库也要读得完；侧栏的后台检查用 runGit 的默认时限。 */
+const gitStatusTimeoutMs = 30_000;
+const gitCommandTimeoutMs = 120_000;
 
 export type RuntimeSnapshotsInput = InteractiveRuntimeSnapshot | readonly InteractiveRuntimeSnapshot[] | undefined;
 
@@ -142,16 +154,16 @@ export class DesktopProjectService {
     const missing = !await directoryExists(project.path);
     if (missing) return { ...project, branch: undefined, dirty: false, missing: true };
     if (!refreshGit) return { ...project, missing: false };
-    const [branch, status] = await Promise.all([
-      gitOutput(project.path, ["branch", "--show-current"]),
-      gitOutput(project.path, ["status", "--porcelain", "--ignore-submodules=all"])
-    ]);
-    return {
-      ...project,
-      branch: branch?.trim() || undefined,
-      dirty: Boolean(status?.trim()),
-      missing: false
-    };
+    try {
+      const [branch, status] = await Promise.all([
+        runGit(project.path, ["branch", "--show-current"]),
+        runGit(project.path, ["status", "--porcelain", "--ignore-submodules=all"])
+      ]);
+      return { ...project, branch: branch.stdout.trim() || undefined, dirty: Boolean(status.stdout.trim()), missing: false };
+    } catch (error) {
+      // 大仓库读取超时不代表没有改动，沿用上次的结果。
+      return isGitRepositoryMissing(error) ? { ...project, branch: undefined, dirty: false, missing: false } : { ...project, missing: false };
+    }
   }
 
   async refreshStoredProject(projectIdValue: string, refreshGit = true): Promise<DesktopProject> {
@@ -196,57 +208,64 @@ export class DesktopProjectService {
     const project = this.requireProject(projectIdValue);
     const name = normalizeBranchName(branchName);
     await assertValidBranchName(name);
-    await assertGitRepository(project);
-    await assertCleanGitWorkspace(project);
-    const branches = await this.listProjectBranches(project.id);
-    if (!branches.some((branch) => branch.name === name)) {
-      throw new Error(`本地分支不存在：${name}`);
-    }
-    try {
-      await runGit(project.path, ["switch", name], 10_000);
-    } catch (error) {
-      throw new Error(`切换分支失败：${gitErrorText(error)}`);
-    }
+    await this.mutateGit(project, async () => {
+      await assertGitRepository(project);
+      await assertCleanGitWorkspace(project);
+      const branches = await this.listProjectBranches(project.id);
+      if (!branches.some((branch) => branch.name === name)) throw new Error(`本地分支不存在：${name}`);
+      await switchGitBranch(project, [name], "切换分支");
+    });
   }
 
   async createProjectBranch(projectIdValue: string, branchName: string): Promise<void> {
     const project = this.requireProject(projectIdValue);
     const name = normalizeBranchName(branchName);
     await assertValidBranchName(name);
-    await assertGitRepository(project);
-    await assertCleanGitWorkspace(project);
-    const branches = await this.listProjectBranches(project.id);
-    if (branches.some((branch) => branch.name === name)) {
-      throw new Error(`本地分支已存在：${name}`);
-    }
+    await this.mutateGit(project, async () => {
+      await assertGitRepository(project);
+      await assertCleanGitWorkspace(project);
+      const branches = await this.listProjectBranches(project.id);
+      if (branches.some((branch) => branch.name === name)) throw new Error(`本地分支已存在：${name}`);
+      await switchGitBranch(project, ["-c", name], "创建并检出分支");
+    });
+  }
+
+  /** 同一个仓库同时只做一件会改动它的事。 */
+  private async mutateGit<T>(project: GitDirectory, work: () => Promise<T>): Promise<T> {
+    if (this.gitMutations.has(project.path)) throw new Error("Git 操作进行中，请等待完成。");
+    this.gitMutations.add(project.path);
     try {
-      await runGit(project.path, ["switch", "-c", name], 10_000);
-    } catch (error) {
-      throw new Error(`创建并检出分支失败：${gitErrorText(error)}`);
+      return await work();
+    } finally {
+      this.gitMutations.delete(project.path);
     }
   }
 
-  async projectGitStatus(projectIdValue: string): Promise<DesktopGitStatus> {
-    const project = this.requireProject(projectIdValue);
+  async projectGitStatus(projectIdValue: string, sessionId?: string): Promise<DesktopGitStatus> {
+    const project = await this.checkout(projectIdValue, sessionId);
     // 一次 rev-parse --show-toplevel 同时校验仓库存在与顶层路径，省去独立的 rev-parse --git-dir 子进程。
     const top = await assertGitRepositoryTopLevel(project);
     const [realTop, realProject] = await Promise.all([fs.realpath(top), fs.realpath(project.path)]);
     if (realTop !== realProject) throw new Error("请打开 Git 仓库根目录后操作提交。");
     const [status, branch, head] = await Promise.all([
-      runGit(project.path, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=all"]),
+      runGit(project.path, ["status", "--porcelain=v1", "-z", "--untracked-files=all", "--no-renames", "--ignore-submodules=all"], gitStatusTimeoutMs),
       runGit(project.path, ["branch", "--show-current"]),
       gitOutput(project.path, ["rev-parse", "--verify", "HEAD"])
     ]);
+    const files = new Map<string, DesktopGitStatus["files"][number]>();
+    for (const entry of status.stdout.split("\0").filter(Boolean)) {
+      const file = { path: entry.slice(3), status: entry.slice(0, 2) };
+      // 取消跟踪后仍留在磁盘上的文件会再列一次未跟踪，以已暂存的删除为准。
+      if (!files.has(file.path)) files.set(file.path, file);
+    }
     return { branch: branch.stdout.trim() || "分离 HEAD", revision: createHash("sha256").update(`${head ?? "unborn"}\0${branch.stdout}\0${status.stdout}`).digest("hex"),
-      files: status.stdout.split("\0").filter(Boolean).map((entry) => ({ path: entry.slice(3), status: entry.slice(0, 2) })) };
+      files: [...files.values()] };
   }
 
   async initializeProjectGit(projectIdValue: string): Promise<DesktopGitStatus> {
     const project = this.requireProject(projectIdValue);
     if (project.missing || !await directoryExists(project.path)) throw new Error("项目目录不可用，无法初始化 Git 仓库。");
-    if (this.gitMutations.has(project.path)) throw new Error("Git 操作进行中，请等待完成。");
-    this.gitMutations.add(project.path);
-    try {
+    return await this.mutateGit(project, async () => {
       try {
         await runGit(project.path, ["rev-parse", "--git-dir"]);
         throw new Error("当前项目已经是 Git 仓库。");
@@ -255,61 +274,73 @@ export class DesktopProjectService {
       }
       await runGit(project.path, ["init"], 10_000);
       return await this.projectGitStatus(project.id);
-    } finally { this.gitMutations.delete(project.path); }
+    });
   }
 
-  async commitProjectFiles(projectIdValue: string, input: DesktopGitCommitInput): Promise<DesktopGitStatus> {
-    const project = this.requireProject(projectIdValue);
-    if (this.gitMutations.has(project.path)) throw new Error("Git 操作进行中，请等待完成。");
-    this.gitMutations.add(project.path);
-    let temp: string | undefined;
-    try {
-      if (!input.message.trim() || input.message.length > 10_000 || !input.paths.length || input.paths.length > 10_000) throw new Error("请选择文件并填写提交说明。");
-      const snapshot = await this.projectGitStatus(project.id);
+  async commitProjectFiles(projectIdValue: string, input: DesktopGitCommitInput, sessionId?: string): Promise<DesktopGitStatus> {
+    const project = await this.checkout(projectIdValue, sessionId);
+    return await this.mutateGit(project, async () => {
+      const message = input.message.trim();
+      if (!message || input.message.length > 10_000 || !input.paths.length || input.paths.length > 10_000) throw new Error("请选择文件并填写提交说明。");
+      const snapshot = await this.projectGitStatus(projectIdValue, sessionId);
       if (snapshot.revision !== input.revision) throw new Error("Git 状态已变化，请刷新后重新选择文件。");
       const files = new Map(snapshot.files.map((file) => [file.path, file]));
       const paths = [...new Set(input.paths)];
+      // 已从仓库移除、但仍留在磁盘上的文件：按文件提交会读取磁盘内容，把它重新加回去。
+      const untracked = new Set<string>();
       for (const file of paths) {
-        if (!files.has(file) || file.includes("\0") || path.isAbsolute(file) || file.split("/").includes("..")) throw new Error("选择的文件路径无效，请刷新。");
-        if (/U|AA|DD/u.test(files.get(file)!.status)) throw new Error("请先解决合并冲突再提交。");
+        const status = files.get(file)?.status;
+        if (!status || file.includes("\0") || path.isAbsolute(file) || file.split("/").includes("..")) throw new Error("选择的文件路径无效，请刷新。");
+        if (/U|AA|DD/u.test(status)) throw new Error("请先解决合并冲突再提交。");
         const current = await fs.lstat(path.join(project.path, file)).catch((error: unknown) => {
           if (isNotFound(error)) return undefined;
           throw error;
         });
         if (current?.isDirectory()) throw new Error("所选文件已变为目录，无法安全地按单文件提交；请在终端核对处理，尚未修改暂存区。");
+        if (current && status.startsWith("D")) untracked.add(file);
       }
-      temp = await fs.mkdtemp(path.join(os.tmpdir(), "biny-git-paths-"));
-      const pathspec = path.join(temp, "paths");
-      await fs.writeFile(pathspec, `${paths.join("\0")}\0`, { mode: 0o600 });
-      await runGit(project.path, ["--literal-pathspecs", "add", `--pathspec-from-file=${pathspec}`, "--pathspec-file-nul"], 30_000);
+      const chosen = new Set(paths);
+      if (untracked.size && snapshot.files.some((file) => !/^[ ?]/u.test(file.status) && !chosen.has(file.path))) {
+        throw new Error("取消跟踪的文件要和其他已暂存的改动一起提交，请全部选中，或在终端处理。");
+      }
+      const temp = await fs.mkdtemp(path.join(os.tmpdir(), "biny-git-paths-"));
       try {
-        await runGit(project.path, ["--literal-pathspecs", "commit", "--only", "-m", input.message.trim(), `--pathspec-from-file=${pathspec}`, "--pathspec-file-nul"], 120_000);
-      } catch (error) {
-        throw new Error(`提交失败或未确认完成，请检查 Git 状态；不自动重试，所选文件的暂存内容予以保留。${gitErrorText(error)}`);
+        const git = async (args: string[], selected: string[], timeout: number): Promise<void> => {
+          const list = path.join(temp, "paths");
+          await fs.writeFile(list, `${selected.join("\0")}\0`, { mode: 0o600 });
+          await runGit(project.path, ["--literal-pathspecs", ...args, `--pathspec-from-file=${list}`, "--pathspec-file-nul"], timeout);
+        };
+        // 按文件提交时只有新文件需要先登记；已暂存的删除在暂存区里已经没有这个路径，再登记会报错。
+        const added = paths.filter((file) => untracked.size ? files.get(file)!.status[1] !== " " : files.get(file)!.status === "??");
+        if (added.length) await git(["add"], added, gitStatusTimeoutMs);
+        try {
+          if (untracked.size) await runGit(project.path, ["commit", "-m", message], gitCommandTimeoutMs);
+          else await git(["commit", "--only", "-m", message], paths, gitCommandTimeoutMs);
+        } catch (error) {
+          throw new Error(`提交失败或未确认完成，请检查 Git 状态；不自动重试，所选文件的暂存内容予以保留。${gitErrorText(error)}`);
+        }
+      } finally {
+        await fs.rm(temp, { recursive: true, force: true });
       }
-      return await this.projectGitStatus(project.id);
-    } finally {
-      try { if (temp) await fs.rm(temp, { recursive: true, force: true }); }
-      finally { this.gitMutations.delete(project.path); }
-    }
+      return await this.projectGitStatus(projectIdValue, sessionId);
+    });
   }
 
-  async projectGitRemote(projectIdValue: string, action: "pull" | "push"): Promise<DesktopGitStatus> {
-    const project = this.requireProject(projectIdValue);
-    if (this.gitMutations.has(project.path)) throw new Error("Git 操作进行中，请等待完成。");
-    this.gitMutations.add(project.path);
-    try {
-      await this.projectGitStatus(project.id);
+  async projectGitRemote(projectIdValue: string, action: "pull" | "push", sessionId?: string): Promise<DesktopGitStatus> {
+    const project = await this.checkout(projectIdValue, sessionId);
+    return await this.mutateGit(project, async () => {
+      await this.projectGitStatus(projectIdValue, sessionId);
       if (action === "pull") await assertCleanGitWorkspace(project);
-      try { await runGit(project.path, action === "pull" ? ["pull", "--ff-only"] : ["push"], 120_000); }
+      const args = action === "pull" ? ["pull", "--ff-only"] : await pushArguments(project.path);
+      try { await runGit(project.path, args, gitCommandTimeoutMs); }
       catch (error) { throw new Error(`Git ${action} 未确认成功，请检查状态后决定是否重试：${gitErrorText(error)}`); }
-      return await this.projectGitStatus(project.id);
-    } finally { this.gitMutations.delete(project.path); }
+      return await this.projectGitStatus(projectIdValue, sessionId);
+    });
   }
 
-  async projectPreviewAvailability(projectIdValue: string): Promise<{ available: true; command: string } | { available: true; kind: "static"; entry: string; entries: string[] } | { available: false; reason: string }> {
-    const project = this.requireProject(projectIdValue);
-    if (project.missing || !await directoryExists(project.path)) throw new Error("项目目录不可用，无法检查开发服务器。");
+  async projectPreviewAvailability(projectIdValue: string, sessionId?: string): Promise<{ available: true; command: string } | { available: true; kind: "static"; entry: string; entries: string[] } | { available: false; reason: string }> {
+    const { project, path: root } = await this.checkout(projectIdValue, sessionId);
+    if (project.missing || !await directoryExists(root)) throw new Error("项目目录不可用，无法检查开发服务器。");
     const staticEntry = async (): Promise<{ available: true; kind: "static"; entry: string; entries: string[] } | undefined> => {
       const files: string[] = [];
       const pending = [""];
@@ -317,7 +348,7 @@ export class DesktopProjectService {
       while (pending.length && files.length < 100 && scanned < 500) {
         const relative = pending.shift()!;
         scanned++;
-        const entries = await fs.readdir(path.join(project.path, relative), { withFileTypes: true });
+        const entries = await fs.readdir(path.join(root, relative), { withFileTypes: true });
         for (const item of entries) {
           if (files.length >= 100 || pending.length >= 500) break;
           const next = relative ? `${relative}/${item.name}` : item.name;
@@ -330,7 +361,7 @@ export class DesktopProjectService {
       return entry ? { available: true, kind: "static", entry, entries: files } : undefined;
     };
     let file: DesktopWorkspaceFilePreview;
-    try { file = await this.readWorkspaceFile(project, "package.json"); }
+    try { file = await this.readWorkspaceFile(project, "package.json", root); }
     catch (error) {
       if (isNotFound(error)) return await staticEntry() ?? { available: false, reason: "项目没有 package.json 或 HTML 页面，无法自动运行预览。" };
       throw error;
@@ -345,7 +376,7 @@ export class DesktopProjectService {
     let manager = typeof manifest.packageManager === "string" ? /^(npm|pnpm|yarn|bun)@/u.exec(manifest.packageManager)?.[1] : undefined;
     if (!manager) {
       for (const [lockfile, candidate] of [["pnpm-lock.yaml", "pnpm"], ["yarn.lock", "yarn"], ["bun.lock", "bun"], ["bun.lockb", "bun"]] as const) {
-        try { await fs.access(path.join(project.path, lockfile)); manager = candidate; break; }
+        try { await fs.access(path.join(root, lockfile)); manager = candidate; break; }
         catch (error) { if (!isNotFound(error)) throw error; }
       }
     }
@@ -747,6 +778,20 @@ export class DesktopProjectService {
     throw new Error("要编辑的消息已不在当前会话中。");
   }
 
+  /** 会话记录是否还在。数据目录暂时读不到时报错，不当作已删除。 */
+  async hasSession(projectId: string, sessionId: string): Promise<boolean> {
+    const project = this.state.projects().find((item) => item.id === projectId);
+    if (!project) return false;
+    const file = sessionFilePath(await this.dataRoot(project), sessionId);
+    try {
+      await fs.access(file);
+      return true;
+    } catch (error) {
+      if (isNotFound(error)) return false;
+      throw error;
+    }
+  }
+
   async deleteSession(project: DesktopProject, sessionId: string): Promise<void> {
     const dataRoot = await this.storage.ensureProjectData(project);
     await deleteSessionArtifacts(dataRoot, sessionId);
@@ -817,36 +862,38 @@ export class DesktopProjectService {
     return await updatePendingAttachmentContext(this.attachmentsRoot(project), attachmentPath, context);
   }
 
-  async listWorkspaceDirectory(project: DesktopProject, relativePath: string): Promise<DesktopWorkspaceDirectory> {
-    const directoryPath = this.workspaceDirectory(project, relativePath);
+  async listWorkspaceDirectory(project: DesktopProject, relativePath: string, root = project.path): Promise<DesktopWorkspaceDirectory> {
+    const directoryPath = this.workspaceDirectory(project, relativePath, root);
     const stat = await fs.stat(directoryPath);
     if (!stat.isDirectory()) throw new Error(`Path is not a directory: ${relativePath}`);
-    const directoryRelativePath = toWorkspaceRelative(project.path, directoryPath);
-    const dirEntries = await fs.readdir(directoryPath, { withFileTypes: true });
-    const entries: DesktopWorkspaceDirectoryEntry[] = dirEntries
-      .map((entry) => ({
-        name: entry.name,
-        path: directoryRelativePath === "." ? entry.name : `${directoryRelativePath.split(path.sep).join("/")}/${entry.name}`,
-        kind: entry.isDirectory() ? "directory" : "file"
-      } satisfies DesktopWorkspaceDirectoryEntry))
-      .sort((left, right) => {
-        if (left.kind !== right.kind) return left.kind === "directory" ? -1 : 1;
-        return left.name.localeCompare(right.name);
-      });
-    return {
-      path: directoryRelativePath.split(path.sep).join("/"),
-      entries
+    // 路径沿用请求里的写法：经符号链接进入的目录，条目留在链接名下，不会和原目录里的重复。
+    const directory = slashed(path.relative(path.resolve(root), path.resolve(root, relativePath))) || ".";
+    const child = (name: string): string => directory === "." ? name : `${directory}/${name}`;
+    const isDirectory = async (entry: Dirent): Promise<boolean> => {
+      if (!entry.isSymbolicLink()) return entry.isDirectory();
+      // 指向工作区外的链接打不开，仍按文件列出。
+      try { return (await fs.stat(this.workspaceDirectory(project, child(entry.name), root))).isDirectory(); }
+      catch { return false; }
     };
+    const entries = await Promise.all((await fs.readdir(directoryPath, { withFileTypes: true }))
+      .map(async (entry): Promise<DesktopWorkspaceDirectoryEntry> => ({
+        name: entry.name, path: child(entry.name), kind: await isDirectory(entry) ? "directory" : "file"
+      })));
+    entries.sort((left, right) => {
+      if (left.kind !== right.kind) return left.kind === "directory" ? -1 : 1;
+      return left.name.localeCompare(right.name);
+    });
+    return { path: directory, entries };
   }
 
-  async workspaceFileIndex(project: DesktopProject): Promise<Awaited<ReturnType<typeof readDesktopWorkspaceFileIndex>>> {
-    if (project.missing || !await directoryExists(project.path)) return { files: [], incomplete: true };
+  async workspaceFileIndex(project: DesktopProject, root = project.path): Promise<Awaited<ReturnType<typeof readDesktopWorkspaceFileIndex>>> {
+    if (project.missing || !await directoryExists(root)) return { files: [], incomplete: true };
     const config = await this.configStore.load(project.path);
-    return await readDesktopWorkspaceFileIndex(project.path, config.workspace.ignore);
+    return await readDesktopWorkspaceFileIndex(root, config.workspace.ignore);
   }
 
-  async readWorkspaceFile(project: DesktopProject, relativePath: string): Promise<DesktopWorkspaceFilePreview> {
-    const filePath = this.workspaceFile(project, relativePath);
+  async readWorkspaceFile(project: DesktopProject, relativePath: string, root = project.path): Promise<DesktopWorkspaceFilePreview> {
+    const filePath = this.workspaceFile(project, relativePath, root);
     const isDailyNote = path.isAbsolute(relativePath) && path.dirname(relativePath) === path.join(globalConfigDir(), "memory");
     const stat = await fs.stat(filePath);
     if (!stat.isFile()) throw new Error(`Path is not a file: ${relativePath}`);
@@ -869,7 +916,7 @@ export class DesktopProjectService {
     const binary = content.includes(0);
     const truncated = stat.size > bytesRead;
     return {
-      path: isDailyNote || relativePath.startsWith(attachmentPathPrefix) ? relativePath : toWorkspaceRelative(project.path, filePath),
+      path: isDailyNote || relativePath.startsWith(attachmentPathPrefix) ? relativePath : slashed(toWorkspaceRelative(root, filePath)),
       content: binary ? undefined : truncated && bytesRead === filePreviewLimit
         ? new TextDecoder("utf-8", { ignoreBOM: true }).decode(content, { stream: true })
         : content.toString("utf8"),
@@ -879,11 +926,11 @@ export class DesktopProjectService {
     };
   }
 
-  async readInlineImage(project: DesktopProject, relativePath: string, thumbnail = false): Promise<string | undefined> {
+  async readInlineImage(project: DesktopProject, relativePath: string, thumbnail = false, root = project.path): Promise<string | undefined> {
     const mediaType = imageMediaTypes[relativePath.toLowerCase().split(".").at(-1) ?? ""];
     if (!mediaType) return undefined;
     try {
-      const filePath = this.workspaceFile(project, relativePath);
+      const filePath = this.workspaceFile(project, relativePath, root);
       const stat = await fs.stat(filePath);
       if (!stat.isFile() || stat.size > inlineImageLimit) return undefined;
       if (thumbnail) {
@@ -897,29 +944,39 @@ export class DesktopProjectService {
     }
   }
 
-  workspaceFile(project: DesktopProject, relativePath: string): string {
+  workspaceFile(project: DesktopProject, relativePath: string, root = project.path): string {
     const configRoot = globalConfigDir();
     const globalRelative = path.relative(configRoot, relativePath);
     if (path.isAbsolute(relativePath) && /^memory[/\\]\d{4}-\d{2}-\d{2}\.md$/u.test(globalRelative)) {
       return resolveWorkspacePath(configRoot, globalRelative, []);
     }
     if (relativePath.startsWith(attachmentPathPrefix)) {
-      const root = this.storage.attachmentsRoot(project);
-      const target = attachmentFilePath(root, relativePath);
+      const attachments = this.storage.attachmentsRoot(project);
+      const target = attachmentFilePath(attachments, relativePath);
       if (!target) throw new Error("Invalid attachment path.");
-      return resolveWorkspacePath(root, path.relative(root, target), []);
+      return resolveWorkspacePath(attachments, path.relative(attachments, target), []);
     }
-    return resolveWorkspacePath(project.path, relativePath, ["node_modules", ".git"]);
+    return resolveWorkspacePath(root, relativePath, ["node_modules", ".git"]);
   }
 
-  workspaceDirectory(project: DesktopProject, relativePath: string): string {
-    return resolveWorkspaceDirectory(project.path, relativePath, ["node_modules", ".git"]);
+  workspaceDirectory(project: DesktopProject, relativePath: string, root = project.path): string {
+    return resolveWorkspaceDirectory(root, relativePath, ["node_modules", ".git"]);
   }
 
   requireProject(projectIdValue: string): DesktopProject {
     const project = this.state.project(projectIdValue);
     if (!project) throw new Error(`Unknown project: ${projectIdValue}`);
     return project;
+  }
+
+  /** 会话实际使用的代码目录。会话的工作树已经合并或清理时回到项目目录。 */
+  async checkout(projectIdValue: string, sessionId?: string): Promise<DesktopCheckout> {
+    const project = this.requireProject(projectIdValue);
+    const worktree = sessionId === undefined ? undefined
+      : await new WorktreeManager(project.path, this.projectRoot(project)).get(sessionId);
+    return worktree
+      ? { id: `${project.id}:${worktree.sessionId}`, path: worktree.worktreePath, missing: false, project }
+      : { id: project.id, path: project.path, missing: project.missing, project };
   }
 
   projectRoot(project: DesktopProject): string {
@@ -934,7 +991,7 @@ export class DesktopProjectService {
     const entries = await Promise.all(this.state.projects()
       .filter(project => !project.missing)
       .map(async project => await directoryExists(project.path)
-        ? { id: project.id, name: project.name, path: project.path, workspaceRoot: await this.dataRoot(project) }
+        ? await this.dataRoot(project).then(workspaceRoot => ({ id: project.id, name: project.name, path: project.path, workspaceRoot }), () => undefined)
         : undefined));
     return entries.filter((entry): entry is { id: string; name: string; path: string; workspaceRoot: string } => entry !== undefined);
   }
@@ -946,6 +1003,11 @@ export class DesktopProjectService {
   attachmentsRoot(project: DesktopProject): string {
     return this.storage.attachmentsRoot(project);
   }
+}
+
+/** 界面统一用斜杠写项目内的路径，Windows 也一样。 */
+function slashed(value: string): string {
+  return value.split(path.sep).join("/");
 }
 
 function branchSessionTitle(title: string | undefined): string | undefined {
@@ -966,12 +1028,24 @@ function projectId(projectPath: string): string {
   return createHash("sha256").update(projectPath).digest("hex").slice(0, 20);
 }
 
+const directoryChecks = new Map<string, Promise<boolean>>();
+
+/**
+ * 读不到的目录一律当作不可用，一个项目出问题不能连累其他项目。
+ * 失联的网络卷会让检查一直没有答复：到时间先按不可用处理，答复之前不再重复检查同一路径。
+ */
 async function directoryExists(directory: string): Promise<boolean> {
+  let check = directoryChecks.get(directory);
+  if (!check) {
+    check = fs.stat(directory).then((stat) => stat.isDirectory(), () => false).finally(() => { directoryChecks.delete(directory); });
+    directoryChecks.set(directory, check);
+  }
+  let timer: NodeJS.Timeout | undefined;
+  const expired = new Promise<boolean>((resolve) => { timer = setTimeout(resolve, 3_000, false); });
   try {
-    return (await fs.stat(directory)).isDirectory();
-  } catch (error) {
-    if (isNotFound(error)) return false;
-    throw error;
+    return await Promise.race([check, expired]);
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -1035,10 +1109,19 @@ async function runGit(cwd: string, args: string[], timeout = 4_000): Promise<{ s
     "-c",
     "core.fsmonitor=false",
     ...args
-  ], { cwd, env: gitInspectionEnvironment(), timeout, maxBuffer: 512 * 1024 });
+  ], { cwd, env: gitUserEnvironment(), timeout, maxBuffer: 16 * 1024 * 1024 });
 }
 
-async function assertGitRepository(project: DesktopProject): Promise<void> {
+/** 中途终止会留下一半新一半旧的文件，时限按大仓库和 LFS 下载给足。 */
+async function switchGitBranch(project: GitDirectory, args: string[], action: string): Promise<void> {
+  try {
+    await runGit(project.path, ["switch", ...args], 10 * 60_000);
+  } catch (error) {
+    throw new Error(`${action}失败，请检查 Git 状态：${gitErrorText(error)}`);
+  }
+}
+
+async function assertGitRepository(project: GitDirectory): Promise<void> {
   if (project.missing || !await directoryExists(project.path)) throw new Error("项目目录不可用，无法操作 Git 分支。");
   try {
     await runGit(project.path, ["rev-parse", "--git-dir"]);
@@ -1048,7 +1131,7 @@ async function assertGitRepository(project: DesktopProject): Promise<void> {
   }
 }
 
-async function assertGitRepositoryTopLevel(project: DesktopProject): Promise<string> {
+async function assertGitRepositoryTopLevel(project: GitDirectory): Promise<string> {
   if (project.missing || !await directoryExists(project.path)) throw new Error("项目目录不可用，无法操作 Git 分支。");
   try {
     // Git appends one LF; any other trailing whitespace belongs to the path.
@@ -1059,9 +1142,17 @@ async function assertGitRepositoryTopLevel(project: DesktopProject): Promise<str
   }
 }
 
-async function assertCleanGitWorkspace(project: DesktopProject): Promise<void> {
+/** 新建的分支还没有上游，直接推送会被拒绝，第一次推送时顺便建立。 */
+async function pushArguments(cwd: string): Promise<string[]> {
+  if (await gitOutput(cwd, ["rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{upstream}"])) return ["push"];
+  const remotes = (await gitOutput(cwd, ["remote"]) ?? "").split(/\r?\n/u).filter(Boolean);
+  const remote = remotes.includes("origin") ? "origin" : remotes.length === 1 ? remotes[0] : undefined;
+  return remote ? ["push", "--set-upstream", remote, "HEAD"] : ["push"];
+}
+
+async function assertCleanGitWorkspace(project: GitDirectory): Promise<void> {
   try {
-    const status = await runGit(project.path, ["status", "--porcelain", "--ignore-submodules=all"]);
+    const status = await runGit(project.path, ["status", "--porcelain", "--ignore-submodules=all"], gitStatusTimeoutMs);
     if (status.stdout.trim()) throw new Error("工作区有未提交改动，不能切换分支。请先提交或清理改动。");
   } catch (error) {
     if (error instanceof Error && error.message.startsWith("工作区有未提交改动")) throw error;

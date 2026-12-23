@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { lstatSync, mkdirSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
-import { localReferenceUri, parseLocalReferenceUri, type LocalReferenceKind, type LocalReferenceResult, type LocalReferenceSearchScope, type LocalReferenceService } from "./localReferences.js";
+import { LocalReferenceUnavailableError, localReferenceUri, parseLocalReferenceUri, type LocalReferenceKind, type LocalReferenceResult, type LocalReferenceSearchScope, type LocalReferenceService } from "./localReferences.js";
 
 export interface LocalReferenceLink { sourceUri: string; targetUri: string; kind: "explicit" | "automatic" }
 
@@ -177,11 +177,11 @@ export class LocalReferenceGraph {
     if (ref.kind === "snippet") {
       const row = this.open().prepare("SELECT source_uri,start_offset,end_offset,quote FROM ref_snippets WHERE id=? AND project_id=?")
         .get(ref.id, projectId) as { source_uri: string; start_offset: number; end_offset: number; quote: string } | undefined;
-      if (!row) throw new Error("Snippet is not available.");
+      if (!row) throw new LocalReferenceUnavailableError("Snippet is not available.");
       const source = await this.service.resolve(row.source_uri, projectId);
       if (row.start_offset !== -1 || row.end_offset !== -1) {
         if (row.start_offset < 0 || row.end_offset <= row.start_offset || source.content.slice(row.start_offset, row.end_offset) !== row.quote) {
-          throw new Error("Snippet source has changed.");
+          throw new LocalReferenceUnavailableError("Snippet source has changed.");
         }
       }
       return { kind: "snippet", uri, label: row.quote.slice(0, 80), content: row.quote,
@@ -190,7 +190,7 @@ export class LocalReferenceGraph {
     if (ref.kind === "scratch") {
       const row = this.open().prepare("SELECT content,expires_at,promoted FROM ref_scratch WHERE id=? AND project_id=?")
         .get(ref.id, projectId) as { content: string; expires_at: string; promoted: number } | undefined;
-      if (!row || (!row.promoted && Date.parse(row.expires_at) <= now.getTime())) throw new Error("Temporary reference has expired or is unavailable.");
+      if (!row || (!row.promoted && Date.parse(row.expires_at) <= now.getTime())) throw new LocalReferenceUnavailableError("Temporary reference has expired or is unavailable.");
       return { kind: "scratch", uri, label: row.content.slice(0, 80), content: row.content, projectId };
     }
     throw new Error("Reference is not stored in the graph.");

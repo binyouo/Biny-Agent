@@ -2208,7 +2208,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
         try {
           await selection;
           if (!request.current() || projectRef.current !== projectId) { request.cancel(); return; }
-          const reference = await window.biny.referenceResolve(projectId, url);
+          const reference = await window.biny.referenceResolve(projectId, url, selectedRef.current);
           if (reference.kind === "file") request.open(reference.label);
         } catch (error) {
           if (request.current() && projectRef.current === projectId) { request.cancel(); setWarning(errorMessage(error)); }
@@ -2225,7 +2225,7 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
       try {
         await selection;
         if (!isCurrent()) return;
-        const reference = await window.biny.referenceResolve(projectId, url);
+        const reference = await window.biny.referenceResolve(projectId, url, selectedRef.current);
         if (!isCurrent()) return;
         if ((reference.kind === "message" || reference.kind === "snippet") && reference.threadId && reference.messageId) {
           setTemporalSourceTarget({ sessionId: reference.threadId, messageId: reference.messageId });

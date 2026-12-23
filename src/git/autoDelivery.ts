@@ -13,8 +13,10 @@ export const deliveryAttemptLimit = 3;
 export const deliverySettleMs = 15_000;
 /** 创建或合入请求结束后，等这么久仍看不到结果才算没有成功。 */
 export const deliveryResultGraceMs = 60_000;
-/** 新提交超过这么久没有任何检查，才当作仓库没有 CI。 */
+/** 新提交超过这么久没有任何检查，才当作仓库没有 CI；检查通过后规则仍不放行，也等这么久再停下。 */
 export const deliveryNoChecksMs = 5 * 60_000;
+/** GitHub 逐个登记检查，先完成的几项全绿不代表齐了。检查数量这么久没有变化才算全部通过。 */
+export const deliveryChecksStableMs = 60_000;
 
 export const deliveryOptionsSchema = z.object({
   fixCi: z.boolean(), resolveConflicts: z.boolean(), merge: z.boolean(), method: z.enum(["auto", "squash", "merge", "rebase"])
@@ -38,6 +40,9 @@ export const deliveryProgressSchema = z.object({
   opened: z.boolean(),
   fixed: z.array(z.string()), resolved: z.array(z.string()), merged: z.array(z.string()),
   unchecked: z.object({ head: z.string(), since: z.number() }).optional(),
+  passed: z.object({ head: z.string(), checks: z.number().int(), since: z.number() }).optional(),
+  /** 已经通知过「可以合入」的提交。 */
+  announced: z.string().optional(),
   requests: z.array(requestSchema)
 });
 export type DeliveryProgress = z.infer<typeof deliveryProgressSchema>;
@@ -138,6 +143,7 @@ export function decideDelivery(input: {
   }
   const { pull } = lookup;
   progress.pull = pull.number;
+  if (pull.ci !== "passed") progress.passed = undefined;
   if (pull.state === "merged") return result({ state: "merged" });
   if (pull.state === "closed") return stall("pr_closed");
   if (!progress.opened) {
@@ -165,11 +171,16 @@ export function decideDelivery(input: {
   if (pull.ci === "none") {
     if (progress.unchecked?.head !== pull.head) progress.unchecked = { head: pull.head, since: now };
     if (now - progress.unchecked.since < deliveryNoChecksMs) return wait("ci");
+  } else if (progress.passed?.head !== pull.head || progress.passed.checks !== pull.checks.length) {
+    progress.passed = { head: pull.head, checks: pull.checks.length, since: now };
   }
+  const settled = now - (progress.passed?.since ?? now);
+  if (pull.ci === "passed" && settled < deliveryChecksStableMs) return wait("ci");
   if (!options.merge) return result({ state: "ready" });
   if (progress.merged.includes(pull.head)) return recent ? wait("github") : stall("merge_failed");
   if (pull.review) return stall(pull.review === "changes" ? "changes" : "review");
-  if (pull.gate === "blocked") return stall("merge_blocked");
+  // 必需的检查还没登记时也是这个状态，先等一阵。
+  if (pull.gate === "blocked") return pull.ci === "passed" && settled < deliveryNoChecksMs ? wait("ci") : stall("merge_blocked");
   if (pull.gate === "behind") return stall("merge_behind");
   if (pull.mergeable === "unknown" || pull.gate === "unknown") return wait("github");
   progress.merged.push(pull.head);

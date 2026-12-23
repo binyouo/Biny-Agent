@@ -33,6 +33,33 @@ test("分帧：超限、空帧与坏 JSON 立即报错，上限高于 Host 单�
   assert.throws(() => encodeBridgeFrame({ text: "x".repeat(bridgeMaxFrameBytes) }), BridgeFrameError);
 });
 
+test("界面没读完时，能停下来的来源等它读完再继续，关闭时也不会一直等", async () => {
+  let accept = true;
+  let drain = (): void => {};
+  const outbox = new BridgeOutbox({ write: () => accept, onDrain: (listener) => { drain = listener; } });
+  outbox.send({ id: 1 });
+  assert.equal(outbox.drained(), undefined);
+  accept = false;
+  outbox.send({ id: 2 });
+  let resumed = 0;
+  const waiting = outbox.drained();
+  assert.ok(waiting);
+  void waiting.then(() => { resumed += 1; });
+  await Promise.resolve();
+  assert.equal(resumed, 0);
+  accept = true;
+  drain();
+  await waiting;
+  assert.equal(resumed, 1);
+  assert.equal(outbox.drained(), undefined);
+  accept = false;
+  outbox.send({ id: 3 });
+  const closing = outbox.drained();
+  outbox.close();
+  await closing;
+  assert.equal(outbox.drained(), undefined);
+});
+
 test("慢消费者只收到合并后的最新状态，回执不排在状态后面", () => {
   const written: unknown[] = [];
   let accept = true;

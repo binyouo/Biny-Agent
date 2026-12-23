@@ -10,6 +10,7 @@ import type { TimelineTurn } from "../sessionTimeline.js";
 import { Icon } from "./Icon.js";
 import { GenerationErrorBanner } from "./chat/GenerationErrorBanner.js";
 import { MessageTimeline } from "./MessageTimeline.js";
+import { SessionContext } from "./SessionContext.js";
 import { WidgetContext } from "./WidgetContext.js";
 import { RuntimePanel } from "./RuntimePanel.js";
 import { RecipeReadyBanner } from "./RecipeReadyBanner.js";
@@ -191,7 +192,7 @@ export function Workspace({
   }, [onCreateBranch, onRuntimeError]);
 
   return (
-    <WidgetContext.Provider value={widgetContext}><div className="workspace biny-workspace biny-workspace-chat">
+    <SessionContext.Provider value={sessionId}><WidgetContext.Provider value={widgetContext}><div className="workspace biny-workspace biny-workspace-chat">
       <div className={`biny-workspace-main${showHero ? " is-hero" : ""}`}>
         {runtimePanelOpen ? null : inspectorRail}
         <header className="biny-chat-toolbar">
@@ -329,7 +330,7 @@ export function Workspace({
         </div>
       </div>
       {streaming ? <span className="biny-streaming-state" aria-hidden="true" /> : null}
-    </div></WidgetContext.Provider>
+    </div></WidgetContext.Provider></SessionContext.Provider>
   );
 }
 

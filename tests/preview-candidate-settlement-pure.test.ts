@@ -27,7 +27,7 @@ const branches = callback.body.statements.filter((node): node is ts.IfStatement 
 assert.equal(branches.length, 1);
 const branch = branches[0]!;
 const allowedCalls = new Set([
-  "this.previews.get", "Date.now", "this.dispose", "this.previewFailures.set", "fetch", "AbortSignal.timeout",
+  "this.previews.get", "Date.now", "fetch", "AbortSignal.timeout",
   "this.schedulePreviewProbe", "this.previewFailures.get", "session.replay.slice", "session.replay.slice(-8_000).replace",
   "clean.matchAll", "[...matches].at"
 ]);
@@ -48,7 +48,7 @@ const emitted = ts.transpileModule(extracted, { compilerOptions: { target: ts.Sc
 assert.equal(emitted.diagnostics?.length ?? 0, 0);
 
 interface Launch { terminalId: string; status: "starting" | "running"; url?: string; candidate?: string; deadline: number }
-type Status = { kind: "starting" | "running" | "failed" | "stopped"; terminalId?: string; url?: string; error?: string };
+type Status = { kind: "starting" | "running" | "failed" | "stopped"; terminalId?: string; url?: string; error?: string; message?: string };
 interface Manager {
   previews: Map<string, Launch>;
   previewFailures: Map<string, string>;
@@ -119,11 +119,14 @@ for (const transition of ["replacement", "removal"] as const) {
     });
   }
 }
-test("deadline preserves bounded failure and calls only fake disposal", async () => {
-  const f = fixture(); f.setNow(60000); await f.run();
-  assert.deepEqual(f.disposed, ["terminal"]); assert.equal(f.state().kind, "failed");
-  assert.equal(f.state().error, "开发服务器在 60 秒内未提供可访问的本地地址，请检查终端输出。");
-  assert.equal(f.requests.length, 0); assert.equal(f.scheduled.length, 0);
+test("a slow server keeps running past the deadline and is still found", async () => {
+  const f = fixture(); delete f.launch.candidate; await f.run();
+  assert.equal(f.state().message, undefined);
+  f.setNow(60000); await f.retry();
+  assert.equal(f.state().kind, "starting"); assert.match(f.state().message ?? "", /服务器仍在运行/u);
+  assert.equal(f.disposed.length, 0); assert.equal(f.manager.previewFailures.size, 0); assert.equal(f.scheduled.length, 1);
+  f.log(A); const pending = f.retry(); f.requests[0]!.resolve(); await pending;
+  assert.equal(f.state().kind, "running"); assert.equal(f.state().url, A); assert.equal(f.scheduled.length, 0);
 });
 test("missing candidate stays starting and schedules without fetching", async () => {
   const f = fixture(); delete f.launch.candidate; await f.run();

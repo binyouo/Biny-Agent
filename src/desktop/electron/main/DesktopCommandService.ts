@@ -104,7 +104,7 @@ export class DesktopCommandService {
       case "session.duplicate": return await agents.duplicateSession(project.id, idSchema.parse(args.sessionId));
       case "preview.detect": return await projects.projectPreviewAvailability(project.id);
       case "preview.start": return await preview.start(project.id, z.string().min(1).max(2_000).optional().parse(args.entry));
-      case "preview.status": return preview.status(project.id);
+      case "preview.status": return await preview.status(project.id);
       case "preview.stop": return await preview.stop(project.id);
       case "terminal.list": return { terminals: terminals.list(project.id) };
       case "terminal.create":

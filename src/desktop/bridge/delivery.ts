@@ -4,7 +4,7 @@ import path from "node:path";
 import { z } from "zod";
 import {
   decideDelivery, deliveryOptionsSchema, deliveryProgressSchema, deliverySettleMs, deliveryStatusSchema, newDelivery,
-  type DeliveryOptions, type DeliveryRequest, type DeliveryStatus, type DeliveryStep
+  type DeliveryOptions, type DeliveryProgress, type DeliveryRequest, type DeliveryStatus, type DeliveryStep
 } from "../../git/autoDelivery.js";
 import { readGitChanges } from "../../git/changes.js";
 import { readPullRequest } from "../../git/pullRequest.js";
@@ -36,8 +36,11 @@ export interface DeliveryPort {
   file: string;
   /** 会话实际执行的检出目录：独立工作树或项目目录。 */
   directory(projectId: string, sessionId: string): Promise<string>;
+  /** 会话是否还在。目录暂时读不到时应当报错，不能当作已删除。 */
+  exists(projectId: string, sessionId: string): Promise<boolean>;
   busy(projectId: string, sessionId: string): Promise<boolean>;
-  send(projectId: string, sessionId: string, text: string, messageId: string): Promise<{ runId: string }>;
+  /** 会话正忙、没有发出时返回空。 */
+  send(projectId: string, sessionId: string, text: string, messageId: string): Promise<{ runId: string } | undefined>;
   changed(projectId: string, sessionId: string): void;
   notify(projectId: string, sessionId: string, title: string, body: string): void;
   report(error: unknown): void;
@@ -59,6 +62,7 @@ export class DeliveryRunner {
   private readonly failures = new Map<string, number>();
   private writes: Promise<void> = Promise.resolve();
   private closed = false;
+  private restored = false;
   private readonly now: () => number;
 
   constructor(private readonly port: DeliveryPort) {
@@ -66,13 +70,24 @@ export class DeliveryRunner {
   }
 
   async load(): Promise<void> {
+    await this.restore().catch((error: unknown) => { this.port.report(error); });
+  }
+
+  /** 读取失败时文件原样保留，开启新的交付前再读一次，不能用空列表盖掉它。 */
+  private async restore(): Promise<void> {
+    if (this.restored) return;
+    const text = await fs.readFile(this.port.file, "utf8").catch((error: unknown) => {
+      if (isNotFound(error)) return "[]";
+      throw error;
+    });
+    this.restored = true;
     try {
-      for (const raw of z.array(z.unknown()).parse(JSON.parse(await fs.readFile(this.port.file, "utf8")))) {
+      for (const raw of z.array(z.unknown()).parse(JSON.parse(text))) {
         const entry = entrySchema.safeParse(raw);
         if (entry.success) this.entries.set(key(entry.data), entry.data);
       }
-    } catch (error) {
-      if (!isNotFound(error)) await fs.rename(this.port.file, `${this.port.file}.corrupt-${String(this.now())}`).catch(() => undefined);
+    } catch {
+      await fs.rename(this.port.file, `${this.port.file}.corrupt-${String(this.now())}`).catch(() => undefined);
     }
     for (const entry of this.entries.values()) this.schedule(entry, 5_000);
   }
@@ -86,6 +101,7 @@ export class DeliveryRunner {
   }
 
   async start(projectId: string, sessionId: string, options: DeliveryOptions): Promise<void> {
+    await this.restore();
     const directory = await this.port.directory(projectId, sessionId);
     const [changes, lookup] = await Promise.all([(this.port.readChanges ?? readGitChanges)(directory), (this.port.readPull ?? readPullRequest)(directory)]);
     if (!changes?.branch) throw new Error("当前不在任何分支上，无法自动交付。");
@@ -137,18 +153,11 @@ export class DeliveryRunner {
         await this.advance(entry);
         this.failures.delete(id);
       } catch (error) {
-        this.port.report(error);
-        const count = (this.failures.get(id) ?? 0) + 1;
-        this.failures.set(id, count);
-        if (count >= failureLimit && this.active(entry)) {
-          this.failures.delete(id);
-          const message = redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 300);
-          await this.show(entry, { state: "stalled", reason: "unreadable", message: `无法继续：${message}` });
-          this.port.notify(entry.projectId, entry.sessionId, "自动交付等你处理", message);
-        }
+        await this.recover(entry, error);
       }
       const { status } = this.entries.get(id) ?? {};
-      if (this.active(entry) && status && status.state !== "stalled") {
+      // 推进期间可能已经收到回合结束，那次安排更早，不要推迟它。
+      if (this.active(entry) && status && status.state !== "stalled" && !this.timers.has(id)) {
         this.schedule(entry, status.state === "waiting" && status.for === "github" ? deliverySettleMs : pollMs);
       }
     });
@@ -163,7 +172,27 @@ export class DeliveryRunner {
     await this.writes;
   }
 
+  /** 连续失败到上限才停下。磁盘写不进去时也要停下并告诉用户，所以状态先在内存里生效。 */
+  private async recover(entry: Entry, error: unknown): Promise<void> {
+    this.port.report(error);
+    const id = key(entry);
+    const count = (this.failures.get(id) ?? 0) + 1;
+    this.failures.set(id, count);
+    if (count < failureLimit || !this.active(entry)) return;
+    this.failures.delete(id);
+    const message = redactSecrets(error instanceof Error ? error.message : String(error)).slice(0, 300);
+    entry.status = { state: "stalled", reason: "unreadable", message: `无法继续：${message}` };
+    this.port.changed(entry.projectId, entry.sessionId);
+    this.port.notify(entry.projectId, entry.sessionId, "自动交付等你处理", message);
+    await this.save().catch((failure: unknown) => { this.port.report(failure); });
+  }
+
   private async advance(entry: Entry): Promise<void> {
+    // 会话可能在这里、手机或命令行里被删除，继续发送会凭空重建它。
+    if (!await this.port.exists(entry.projectId, entry.sessionId)) {
+      if (this.active(entry)) await this.remove(entry);
+      return;
+    }
     const last = entry.progress.requests.at(-1);
     if (last?.state === "running") {
       if (!this.settle(entry, last)) {
@@ -186,27 +215,28 @@ export class DeliveryRunner {
     if (await this.port.busy(entry.projectId, entry.sessionId)) return await this.show(entry, { state: "waiting", for: "session" });
     if (!this.active(entry)) return;
     const decision = decideDelivery({ options: entry.options, progress: entry.progress, changes, lookup, observedAt, now: this.now() });
-    entry.progress = decision.progress;
+    const { progress } = decision;
     const pull = lookup.status === "found" ? `#${String(lookup.pull.number)}` : "当前分支";
     if (decision.status.state === "merged") {
-      await this.remove(entry);
       this.port.notify(entry.projectId, entry.sessionId, "自动交付已完成", `${pull} 已合入。`);
+      await this.remove(entry);
       return;
     }
-    const before = entry.status.state;
-    await this.show(entry, decision.status, true);
+    const before = entry.progress;
+    const head = decision.status.state === "ready" && lookup.status === "found" ? lookup.pull.head : undefined;
+    const announce = head !== undefined && progress.announced !== head;
+    if (announce) progress.announced = head;
+    await this.show(entry, decision.status, true, progress);
     if (decision.status.state === "stalled") this.port.notify(entry.projectId, entry.sessionId, "自动交付等你处理", `${pull}：${decision.status.message}。`);
-    if (decision.status.state === "ready" && before !== "ready") this.port.notify(entry.projectId, entry.sessionId, "PR 可以合入", `${pull} 的 CI 已通过。`);
-    if (decision.request && this.active(entry)) await this.request(entry, decision.request);
+    if (announce) this.port.notify(entry.projectId, entry.sessionId, "PR 可以合入", `${pull} 的 CI 已通过。`);
+    if (decision.request && this.active(entry)) await this.request(entry, decision.request, before);
   }
 
-  /** 发送前已经落盘：中途退出最多少发一次，不会重复提交或合入。 */
-  private async request(entry: Entry, request: DeliveryRequest): Promise<void> {
+  /** 发送前已经落盘：中途退出最多少发一次，不会重复提交或合入。before 是作出这次决定前的进度。 */
+  private async request(entry: Entry, request: DeliveryRequest, before: DeliveryProgress): Promise<void> {
+    let sent: { runId: string } | undefined;
     try {
-      const { runId } = await this.port.send(entry.projectId, entry.sessionId, request.text, request.messageId);
-      request.runId = runId || undefined;
-      if (this.active(entry)) await this.commit(entry);
-      if (this.outcomes.get(key(entry))?.has(runId)) this.schedule(entry, 0);
+      sent = await this.port.send(entry.projectId, entry.sessionId, request.text, request.messageId);
     } catch (error) {
       if (!this.active(entry)) return;
       request.state = "failed";
@@ -214,7 +244,14 @@ export class DeliveryRunner {
       const message = `上一次请求没有完成：${request.error}`;
       await this.show(entry, { state: "stalled", reason: "request_failed", message }, true);
       this.port.notify(entry.projectId, entry.sessionId, "自动交付等你处理", message);
+      return;
     }
+    if (!this.active(entry)) return;
+    // 决定之后会话又忙了起来，这次没有发出，空闲后重新判断。
+    if (!sent) return await this.show(entry, { state: "waiting", for: "session" }, true, before);
+    request.runId = sent.runId || undefined;
+    if (this.outcomes.get(key(entry))?.has(sent.runId)) this.schedule(entry, 0);
+    await this.commit(entry);
   }
 
   private settle(entry: Entry, request: DeliveryRequest): boolean {
@@ -237,10 +274,17 @@ export class DeliveryRunner {
     return !this.closed && this.entries.get(key(entry)) === entry;
   }
 
-  private async show(entry: Entry, status: DeliveryStatus, force = false): Promise<void> {
+  /** 没有写进磁盘的决定不算数，否则会把没发出的请求当成已经发过。 */
+  private async show(entry: Entry, status: DeliveryStatus, force = false, progress = entry.progress): Promise<void> {
     if (!force && JSON.stringify(status) === JSON.stringify(entry.status)) return;
-    entry.status = status;
-    await this.commit(entry);
+    const before = { status: entry.status, progress: entry.progress };
+    Object.assign(entry, { status, progress });
+    try {
+      await this.commit(entry);
+    } catch (error) {
+      Object.assign(entry, before);
+      throw error;
+    }
   }
 
   private async commit(entry: Entry): Promise<void> {

@@ -3,11 +3,11 @@ import { promises as fs } from "node:fs";
 import { execFile } from "node:child_process";
 import path from "node:path";
 import { promisify } from "node:util";
-import { gitInspectionEnvironment } from "../../tools/git/environment.js";
+import { gitUserEnvironment } from "../../tools/git/environment.js";
 import { listSessionCatalog, readSessionCatalogRecord } from "../../session/catalog.js";
 import { agentDir, listSessionFiles } from "../../session/store.js";
 import type { RuntimeHostFactoryOptions } from "./types.js";
-import { isNotFound } from "../../utils/fs.js";
+import { isAlreadyExists, isNotFound } from "../../utils/fs.js";
 
 const execFileAsync = promisify(execFile);
 const registryVersion = 1 as const;
@@ -42,10 +42,16 @@ export interface WorktreeMergeResult {
   };
 }
 
+/** 目录还在，但不能合并或清理：Git 读不了它，或者它已经不在登记的分支上。 */
+export type WorktreeProblem = "unreadable" | "off-branch";
+
 export interface WorktreeStatusView extends WorktreeRecord {
   exists: boolean;
   dirty: boolean;
   mergedIntoBase: boolean;
+  /** 分支还停在创建时的提交。这时 mergedIntoBase 也为真，但没有内容合并过。 */
+  unchanged: boolean;
+  problem?: WorktreeProblem;
 }
 
 export interface WorktreeReconcileResult {
@@ -199,11 +205,19 @@ export class WorktreeManager {
   async status(sessionId?: string): Promise<WorktreeStatusView[]> {
     const records = await this.readRecords();
     const selected = sessionId === undefined ? records : records.filter((record) => record.sessionId === sessionId);
-    return await Promise.all(selected.map(async (record) => {
-      const exists = await pathExists(record.worktreePath);
-      const dirty = exists ? Boolean((await this.git(["status", "--porcelain", "--ignore-submodules=all"], record.worktreePath)).trim()) : false;
-      const mergedIntoBase = exists && await this.isMergedIntoBase(record);
-      return { ...record, exists, dirty, mergedIntoBase };
+    return await Promise.all(selected.map(async (record): Promise<WorktreeStatusView> => {
+      const view = { ...record, exists: true, dirty: false, mergedIntoBase: false, unchanged: false };
+      try {
+        if (!(await pathExists(record.worktreePath))) return { ...view, exists: false };
+        const dirty = !(await this.isClean(record.worktreePath));
+        if (!(await this.hasRegisteredBranch(record))) return { ...view, dirty, problem: "off-branch" };
+        const mergedIntoBase = await this.isMergedIntoBase(record);
+        const unchanged = mergedIntoBase && (await this.git(["rev-parse", `refs/heads/${record.branch}`])).trim() === record.baseCommit;
+        return { ...view, dirty, mergedIntoBase, unchanged };
+      } catch {
+        // 一个读不了的工作树只标记它自己，不能让其他会话和后台任务的状态也读不出来。
+        return { ...view, problem: "unreadable" };
+      }
     }));
   }
 
@@ -299,6 +313,7 @@ export class WorktreeManager {
     return await this.enqueue(async () => {
       const records = await this.readRecords();
       if (!(await this.isRepository())) return { available: false, records, removed: [], orphaned: [] };
+      await this.ignoreWorktreeDirectory();
       const gitWorktrees = await this.listGitWorktrees();
       const removed: string[] = [];
       const orphaned: string[] = [];
@@ -332,7 +347,7 @@ export class WorktreeManager {
         if (record.taskRunId || record.status === "kept" || record.sessionId.startsWith("orphan:") || !present.has(path.resolve(record.worktreePath))) continue;
         if (catalogIds.has(record.sessionId) || await this.catalogRecordExists(record.sessionId)) continue;
         const clean = await this.isClean(record.worktreePath) && !(await this.hasHiddenIndexEntries(record.worktreePath));
-        const merged = clean && await this.isMergedIntoBase(record);
+        const merged = clean && await this.hasRegisteredBranch(record) && await this.isMergedIntoBase(record);
         if (merged) {
           await this.removeRecord(records, record, true);
           removed.push(record.sessionId);
@@ -399,7 +414,6 @@ export class WorktreeManager {
   }
 
   private async isMergedIntoBase(record: WorktreeRecord): Promise<boolean> {
-    if (!(await this.hasRegisteredBranch(record))) return false;
     return await this.isBranchAncestor(record.branch, record.baseBranch) || await this.hasSquashMergeEvidence(record);
   }
 
@@ -439,6 +453,15 @@ export class WorktreeManager {
     const stat = await fs.lstat(this.worktreeDirectory);
     if (!stat.isDirectory() || stat.isSymbolicLink()) throw new WorktreeUnavailableError("The worktree directory must be a real directory.");
     await fs.chmod(this.worktreeDirectory, 0o700);
+    await this.ignoreWorktreeDirectory();
+  }
+
+  /** 工作树放在项目目录里，不忽略的话主检出会一直显示有改动，也就没法切换分支或合并。 */
+  private async ignoreWorktreeDirectory(): Promise<void> {
+    await fs.writeFile(path.join(this.worktreeDirectory, ".gitignore"), "*\n", { flag: "wx" }).catch((error: unknown) => {
+      // 目录还没建过，或已经写过。
+      if (!isNotFound(error) && !isAlreadyExists(error)) throw error;
+    });
   }
 
   private async listGitWorktrees(): Promise<Array<{ path: string; head: string; branch: string }>> {
@@ -504,13 +527,8 @@ export class WorktreeManager {
   }
 
   private async git(args: readonly string[], cwd = this.repoRoot, timeout = 10_000): Promise<string> {
-    const env = gitInspectionEnvironment();
-    for (const key of ["GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_AUTHOR_DATE", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_DATE"] as const) {
-      const value = process.env[key];
-      if (value !== undefined) env[key] = value;
-    }
     try {
-      const result = await execFileAsync("git", [...args], { cwd, env, timeout, maxBuffer: 4 * 1024 * 1024 });
+      const result = await execFileAsync("git", [...args], { cwd, env: gitUserEnvironment(), timeout, maxBuffer: 4 * 1024 * 1024 });
       return result.stdout;
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);

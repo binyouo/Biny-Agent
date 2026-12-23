@@ -61,7 +61,8 @@ interface BridgeDesktopOptions {
   importProjects(): Promise<Map<string, string>>;
   systemDark(): boolean;
   /** 推送与 Electron 版同名的桌面事件。 */
-  emit(method: DesktopMethod | NativeNotification, payload: unknown): void;
+  /** 返回承诺表示界面还没读完，能停下来的来源应等它完成。 */
+  emit(method: DesktopMethod | NativeNotification, payload: unknown): void | Promise<void>;
 }
 
 /**

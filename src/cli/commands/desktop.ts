@@ -23,7 +23,8 @@ export function registerDesktopCommands(program: Command, session: Command, work
       const values = options.rect?.split(",").map(Number);
       if (values && (values.length !== 4 || values.some(value => !Number.isFinite(value)))) throw new Error("rect must be x,y,width,height");
       const outputPath = path.resolve(options.out ?? path.join(os.tmpdir(), `biny-capture-${Date.now()}.png`));
-      const result = await requestDesktopCommand("capture", { outputPath, options: { scope: options.scope, privacy: options.privacy, rect: values ? { x: values[0], y: values[1], width: values[2], height: values[3] } : undefined } }) as { path: string; width: number; height: number };
+      const result = await requestDesktopCommand("capture", { outputPath, options: { scope: options.scope, privacy: options.privacy, rect: values ? { x: values[0], y: values[1], width: values[2], height: values[3] } : undefined } }) as { path: string; width: number; height: number; warning?: string };
+      if (result.warning && !options.json) console.error(result.warning);
       console.log(options.json ? JSON.stringify(result) : result.path);
     })());
   const project = program.command("project").description("Manage projects registered in Desktop");
