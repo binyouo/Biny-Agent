@@ -241,6 +241,7 @@ async function testLocalEmbeddingLifecycle(modelId: LocalEmbeddingModelId): Prom
         assert.equal(_model, `Xenova/${modelId}`);
         assert.equal(options.revision, revision);
         assert.equal(options.dtype, "q8");
+        assert.deepEqual(options.session_options, { enableCpuMemArena: false, enableMemPattern: false });
         assert.equal(options.local_files_only, installed, "only the explicit download may use the network");
         options.progress_callback?.({
           status: "progress_total",

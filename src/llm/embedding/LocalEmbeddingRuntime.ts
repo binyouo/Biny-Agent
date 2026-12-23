@@ -14,7 +14,10 @@ import type {
 import { normalizeEmbedding } from "./vector.js";
 import { defaultLocalEmbeddingModel } from "./types.js";
 
-const localEmbeddingBatchSize = 32;
+// 注意力矩阵的内存随批次线性增长，32 条长文本一批会让进程占用超过 2 GB。
+const localEmbeddingBatchSize = 4;
+// 内存池会按历史峰值长期占用内存，记忆进程只是偶尔计算，用完就该归还。
+const localEmbeddingSessionOptions = { enableCpuMemArena: false, enableMemPattern: false };
 
 interface LocalModelDefinition {
   id: LocalEmbeddingModelId;
@@ -50,6 +53,7 @@ interface TransformersModule {
       revision: string;
       dtype: "q8";
       local_files_only: boolean;
+      session_options: { enableCpuMemArena: boolean; enableMemPattern: boolean };
       progress_callback?: (progress: ProgressInfo) => void;
     }
   ): Promise<FeatureExtractor>;
@@ -257,6 +261,7 @@ export class LocalEmbeddingManager {
       revision: model.revision,
       dtype: model.dtype,
       local_files_only: localFilesOnly,
+      session_options: localEmbeddingSessionOptions,
       progress_callback: onProgress === undefined ? undefined : (progress) => {
         signal?.throwIfAborted();
         const normalized = normalizeDownloadProgress(model.id, progress);
