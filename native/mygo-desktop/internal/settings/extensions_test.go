@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -275,6 +276,26 @@ func TestSkillImportDialog(t *testing.T) {
 	r.want("刚导入的技能")
 	if !slices.Equal(scopes, []string{"skills:"}) {
 		t.Errorf("导入到全局目录后应刷新全部项目：%v", scopes)
+	}
+
+	// 只导入了一部分时说明哪些没有导入，列表照样刷新。
+	pending := func(ids ...string) (items []any) {
+		for _, id := range ids {
+			items = append(items, doc{"id": id, "name": id, "path": "/tmp/skills/" + id})
+		}
+		return items
+	}
+	r.backend.set("skillCatalog", doc{"skills": []any{}, "unmanagedSkills": pending("unsafe", "later")})
+	r.click("刷新技能")
+	r.click("导入已有 (2)")
+	r.click("选择 unsafe")
+	r.click("选择 later")
+	r.backend.set("skillImportExisting", errors.New("以下技能没有导入：\nunsafe：资源不能是符号链接"))
+	r.backend.set("skillCatalog", doc{"skills": []any{}, "unmanagedSkills": pending("unsafe")})
+	r.click("导入已选")
+	r.want("以下技能没有导入：\nunsafe：资源不能是符号链接", "导入已有 (1)")
+	if len(scopes) != 2 {
+		t.Errorf("部分导入后也应刷新全部项目：%v", scopes)
 	}
 }
 

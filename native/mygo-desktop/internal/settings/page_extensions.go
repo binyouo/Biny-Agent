@@ -101,6 +101,17 @@ func (c *Center) skillsPage() {
 	importOpen, importPicked := ui.NewSignal(false), ui.NewSet[string]()
 	// 导入的技能和能更新的技能都在全局目录里，影响全部项目。
 	changed := func(any) { catalog.load(); c.hooks.capabilities("skills", "") }
+	// 选中的技能可能只有一部分能导入，失败时也刷新列表。
+	importSkills := func(ids []string) {
+		if !work.start("import") {
+			return
+		}
+		c.Client.Invoke(func(result any, err error) {
+			work.finish(err)
+			importOpen.Set(false)
+			changed(result)
+		}, "skillImportExisting", ids)
+	}
 
 	extensionToolbar(func() {
 		segmented("技能来源", []option{{"skills", "已安装"}, {"import", "可导入"}}, tab.Get, func(v string) { tab.Set(v); selected.Set("") }, never)
@@ -170,7 +181,7 @@ func (c *Center) skillsPage() {
 					ui.For(filteredUnmanaged, func(item struct{ ID, Name, Description, Path string }) string { return item.ID }, func(item struct{ ID, Name, Description, Path string }) {
 						rows(func() {
 							row(item.Name, item.Path, func() {
-								button("导入", secondary, func() { work.run("import", changed, "skillImportExisting", []string{item.ID}) }).Disabled(work.busy)
+								button("导入", secondary, func() { importSkills([]string{item.ID}) }).Disabled(work.busy)
 							})
 						})
 					})
@@ -242,17 +253,14 @@ func (c *Center) skillsPage() {
 						})
 					})
 				}
-				alert(work.err.Get)
 			})
 			detailFooter(func() {
 				ui.Text(func() string { return fmt.Sprintf("%d 项已选", importPicked.Len()) }).Style(caption, kit.Grow)
 				button("取消", secondary, close).Disabled(work.busy)
 				button("导入已选", primary, func() {
-					ids := importPicked.PeekKeys()
-					if len(ids) == 0 {
-						return
+					if ids := importPicked.PeekKeys(); len(ids) > 0 {
+						importSkills(ids)
 					}
-					work.run("import", func(result any) { importOpen.Set(false); changed(result) }, "skillImportExisting", ids)
 				}).Disabled(func() bool { return work.busy() || importPicked.Len() == 0 }).Busy(work.busy)
 			})
 		})

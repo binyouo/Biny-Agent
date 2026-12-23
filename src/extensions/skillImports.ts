@@ -55,11 +55,15 @@ export async function importUnmanagedSkills(options: {
     const candidates = listUnmanagedSkillCandidates(snapshot).filter((candidate) => selected.has(candidate.id));
     await ensureManagedRoot(managedRoot);
     const results: SkillImportResult[] = [];
+    const failures: string[] = [];
     for (const candidate of candidates) {
       const entry = snapshot.inventory.find((item) => item.id === candidate.id);
       if (!entry) continue;
-      results.push(await importSkillDirectory(entry, managedRoot));
+      // 一个技能不合规不影响其余的，最后一起说明。
+      try { results.push(await importSkillDirectory(entry, managedRoot)); }
+      catch (error) { failures.push(`${entry.name}：${error instanceof Error ? error.message : String(error)}`); }
     }
+    if (failures.length) throw new Error(`以下技能没有导入：\n${failures.join("\n")}`);
     return results;
   });
 }

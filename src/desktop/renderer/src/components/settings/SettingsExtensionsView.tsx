@@ -327,6 +327,9 @@ function SettingsExtensionsContent({ active = true, kind, onError, onCapabilitie
       if (mounted.current) setImportDialogOpen(false);
     } catch (error) {
       reportError(error);
+      // 选中的技能可能已经导入了一部分。
+      onCapabilitiesChanged?.("skills");
+      await load();
     } finally {
       if (mounted.current) setImporting(false);
     }
