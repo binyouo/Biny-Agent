@@ -3,6 +3,8 @@ package settings
 import (
 	"encoding/json"
 	"errors"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/egoist/mygo/ui"
@@ -191,7 +193,7 @@ func (d *draft) load() {
 		}
 		// 读取期间保存过的内容更新，旧结果不再覆盖。
 		if err == nil && same(d.snapshot.Peek(), before) {
-			d.adopt(next, draftOf(before), before != nil)
+			d.adopt(next, draftOf(before))
 		}
 		finish(err)
 	}, "settingsSnapshot", d.project, optional(d.session))
@@ -224,8 +226,17 @@ func (d *draft) keep(next doc) {
 	}
 }
 
+// follow 换上在别处改过的快照，草稿里没动过的设置随之更新，之后保存才不会写回旧值。
+func (d *draft) follow(next doc) {
+	before, edits := d.snapshot.Peek(), d.edits.Peek()
+	d.keep(next)
+	if edits != nil {
+		d.edits.Set(rebase(edits, draftOf(before), draftOf(next)))
+	}
+}
+
 // adopt 换上新快照。用户没有动过的设置跟随新值，改过的保留；submitted 为空时整份草稿重来。
-func (d *draft) adopt(next, submitted doc, refreshing bool) {
+func (d *draft) adopt(next, submitted doc) {
 	d.keep(next)
 	fresh := draftOf(next)
 	if early := d.early.Peek(); early != nil {
@@ -238,12 +249,7 @@ func (d *draft) adopt(next, submitted doc, refreshing bool) {
 		d.early.Set(nil)
 	}
 	if current := d.edits.Peek(); current != nil && submitted != nil {
-		rebased := rebase(current, submitted, fresh)
-		rebased["models"] = fresh["models"]
-		if refreshing && !same(current["models"], submitted["models"]) {
-			rebased["models"] = current["models"]
-		}
-		fresh = rebased
+		fresh = rebase(current, submitted, fresh)
 	}
 	d.edits.Set(fresh)
 	d.saveError.Set("")
@@ -358,10 +364,10 @@ func (d *draft) setAppearance(change func(*desk.Appearance)) {
 // updateActivity 立即写入屏幕采集设置，不经过底部的「保存」。
 func (d *draft) updateActivity(patch doc, done func(error)) {
 	d.activityQueue.add(func(next func()) {
-		current := d.snapshot.Peek()
+		current, project := d.snapshot.Peek(), d.project
 		global := current == nil
 		if global {
-			current = d.global.Peek()
+			current, project = d.global.Peek(), ""
 		}
 		if current == nil {
 			done(errors.New("Activity 设置尚未加载完成。"))
@@ -371,22 +377,17 @@ func (d *draft) updateActivity(patch doc, done func(error)) {
 		d.client.Invoke(func(result doc, err error) {
 			if err == nil {
 				if holder := d.snapshot.Peek(); !global && holder != nil {
-					merged := holder
-					for key, value := range result {
-						merged = put(merged, value, key)
-					}
-					d.keep(merged)
+					d.follow(merge(holder, result))
 				} else if global {
 					d.global.Set(result)
 				}
-				if edits := d.edits.Peek(); edits != nil {
-					d.edits.Set(put(edits, result["activity"], "activity"))
-				}
 				d.settle()
+			} else {
+				d.reload()
 			}
 			done(err)
 			next()
-		}, "activityUpdateSettings", patch, current["configRevision"])
+		}, "activityUpdateSettings", patch, current["configRevision"], optional(project))
 	})
 }
 
@@ -444,7 +445,7 @@ func (d *draft) discard() {
 	d.releaseAll()
 	d.early.Set(nil)
 	if snapshot := d.snapshot.Peek(); snapshot != nil {
-		d.adopt(snapshot, nil, false)
+		d.adopt(snapshot, nil)
 	}
 	d.client.Run(d.fail, "previewAppearance", desk.Null)
 	d.settle()
@@ -564,21 +565,12 @@ func (d *draft) modelsSaved(before, models, result doc) {
 	switch str(result, "status") {
 	case "committed":
 		next := committed(current, result)
-		d.keep(next)
+		d.follow(next)
 		d.state.Set(stateOf(next))
-		if edits := d.edits.Peek(); edits != nil && result["modelSelection"] == nil {
-			rebased := rebase(edits, draftOf(before), draftOf(next))
-			if !selection {
-				var kept []any
-				used := list(models, "oauthCredentialHandles")
-				for _, handle := range list(edits, "models", "oauthCredentialHandles") {
-					if !same(contains(used, handle.(string)), true) {
-						kept = append(kept, handle)
-					}
-				}
-				rebased["models"] = put(fields(draftOf(next), "models"), orEmpty(kept), "oauthCredentialHandles")
-			}
-			d.edits.Set(rebased)
+		// 已提交的登录凭据不再属于草稿。
+		if used := list(models, "oauthCredentialHandles"); len(used) > 0 && d.edits.Peek() != nil {
+			kept := slices.DeleteFunc(slices.Clone(list(d.edits.Peek(), "models", "oauthCredentialHandles")), func(handle any) bool { return slices.Contains(used, handle) })
+			d.edits.Set(put(d.edits.Peek(), orEmpty(kept), "models", "oauthCredentialHandles"))
 		}
 		scope := "model-config"
 		if selection {
@@ -586,7 +578,7 @@ func (d *draft) modelsSaved(before, models, result doc) {
 		}
 		d.hooks.committed(next, scope, nil)
 	case "rolled_back":
-		d.keep(restored(current, result))
+		d.follow(restored(current, result))
 		if !selection {
 			d.fail(errors.New(reason(result, "模型设置已在其他位置更改，请重试", "模型设置保存失败，已恢复原设置")))
 		}
@@ -653,7 +645,7 @@ func (d *draft) allSaved(snapshot, edits, result doc) {
 	case "committed":
 		next := committed(current, result)
 		clear(d.credentials)
-		d.adopt(next, edits, false)
+		d.adopt(next, edits)
 		scope := ""
 		switch {
 		case result["preferences"] != nil:
@@ -664,7 +656,7 @@ func (d *draft) allSaved(snapshot, edits, result doc) {
 		d.hooks.committed(next, scope, texts(result, "appliedFields"))
 	case "rolled_back":
 		next := restored(current, result)
-		d.keep(next)
+		d.follow(next)
 		d.preview(as[desk.Appearance](next))
 		message := reason(result, "设置已在其他位置更改，请检查冲突后重试", "保存失败，已恢复原设置")
 		d.saveError.Set(message)
@@ -705,7 +697,12 @@ func restored(base, result doc) doc {
 
 func committed(base, result doc) doc {
 	if selection := fields(result, "modelSelection"); selection != nil && result["snapshot"] == nil {
-		return put(merge(base, selection), merge(fields(base, "models"), selection["models"]), "models")
+		// 没有选择的模型在回执里是省略的，先去掉原来的值，否则改回自动选择后仍显示旧模型。
+		models := maps.Clone(fields(base, "models"))
+		for _, key := range []string{"toolModel", "visionModel", "resolvedToolModel"} {
+			delete(models, key)
+		}
+		return put(merge(base, selection), merge(models, selection["models"]), "models")
 	}
 	return restored(base, result)
 }
@@ -768,14 +765,22 @@ func skillInput(snapshot doc) doc {
 	return doc{"globalDefaults": orDoc(at(snapshot, "skills", "globalDefaults")), "projectOverrides": orDoc(at(snapshot, "skills", "projectOverrides"))}
 }
 
+// rebase 把草稿移到新内容上：没改过的值跟随 after，改过的保留。逐项比较到最内层，列表当作一个整体。
 func rebase(current, before, after doc) doc {
-	next := doc{}
-	for key, value := range current {
-		next[key] = value
-	}
-	for key := range before {
-		if key != "models" && same(current[key], before[key]) {
-			next[key] = after[key]
+	next, keys := maps.Clone(after), maps.Clone(before)
+	maps.Copy(keys, current)
+	for key := range keys {
+		mine, kept := current[key]
+		old, had := before[key]
+		if kept == had && same(mine, old) {
+			continue
+		}
+		if a, b, c := fields(mine), fields(old), fields(after[key]); a != nil && b != nil && c != nil {
+			next[key] = rebase(a, b, c)
+		} else if kept {
+			next[key] = mine
+		} else {
+			delete(next, key)
 		}
 	}
 	return next
@@ -839,7 +844,7 @@ func (d *draft) runtimeBlocked() bool {
 		return false
 	}
 	projectSkills := len(shared) == 1 && shared[0] == "skills" && same(d.get("skills", "globalDefaults"), orDoc(d.saved("skills", "globalDefaults")))
-	return d.hooks.running() || yes(d.saved("hasRunningTasks")) && !projectSkills
+	return d.hooks.running() || read(d.hooks.TasksRunning) && !projectSkills
 }
 
 func (d *draft) isInvalid() bool {
@@ -853,7 +858,7 @@ func (d *draft) canSave() bool {
 }
 
 // busy 表示任务运行中，共享的运行设置暂时不能改。
-func (d *draft) busy() bool { return d.hooks.running() || yes(d.saved("hasRunningTasks")) }
+func (d *draft) busy() bool { return d.hooks.running() || read(d.hooks.TasksRunning) }
 
 // locked 表示正在保存或等待恢复，立即生效的设置暂时不能改。只切换模型选择时不锁定。
 func (d *draft) locked() bool {
@@ -870,7 +875,7 @@ type limit struct {
 var (
 	compactionLimits = []limit{{"triggerPercent", 0.5, 0.95, false}, {"keepRecentMessages", 1, 500, true}, {"reserveTokens", 256, 262_144, true}, {"keepRecentTokens", 256, 1_000_000, true}, {"maxSummaryTokens", 256, 32_768, true}}
 	chatLimits       = []limit{{"temperature", 0, 2, false}, {"maxOutputTokens", 256, 131_072, true}}
-	activityLimits   = []limit{{"captureDebounceMs", 0, 30_000, false}, {"heartbeatMs", 0, 300_000, false}, {"idleTimeoutMs", 0, 600_000, false}, {"inputPauseMs", 0, 5_000, false}, {"visualPollMs", 0, 30_000, false}, {"browserPollIntervalMs", 0, 30_000, false}, {"jpegQuality", 0, 100, false}, {"ocrEveryNFrames", 0, 20, false}}
+	activityLimits   = []limit{{"captureDebounceMs", 0, 30_000, false}, {"heartbeatMs", 0, 300_000, false}, {"idleTimeoutMs", 0, 600_000, false}, {"inputPauseMs", 0, 5_000, false}, {"visualPollMs", 0, 30_000, false}, {"browserPollIntervalMs", 0, 600_000, false}, {"jpegQuality", 0, 100, false}, {"ocrEveryNFrames", 0, 20, false}}
 )
 
 func inLimits(content doc, limits []limit) bool {

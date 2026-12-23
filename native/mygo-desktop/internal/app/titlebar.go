@@ -78,12 +78,35 @@ func (s *Store) composerProject() (desk.Project, bool) {
 	return desk.Project{}, false
 }
 
-// chooseProject 改变新任务的目标项目，发送时才切换过去。
+// chooseProject 改变新任务的目标项目，发送时才切换过去。写好的文字跟着走，那个项目已有草稿时各留各的。
 func (s *Store) chooseProject(id string) {
 	if id == s.project.Peek() {
 		id = ""
 	}
+	from := s.currentComposer()
+	s.setDraftProject(id)
+	to := s.currentComposer()
+	if from == to {
+		return
+	}
+	if text := from.draft.draft(); text.Value != "" && !ui.Untrack(to.filled) {
+		to.draft.reset(text)
+		from.draft.reset(draftText{})
+		if len(from.files.Peek())+len(from.uploads.Peek()) > 0 {
+			s.tell("附件属于原来的项目，没有一起带过去。")
+		}
+	}
+	to.isolated.Set(from.isolated.Peek())
+}
+
+// setDraftProject 换新任务的目标项目，工具和技能目录随之更换。
+func (s *Store) setDraftProject(id string) {
+	before := s.targetProject()
 	s.draftProject.Set(id)
+	if s.targetProject() != before {
+		s.tools.Set(composerCatalog{})
+		s.loadTools()
+	}
 }
 
 // titleBar 位于对话区顶部，承载当前位置与连接状态。
@@ -177,12 +200,7 @@ func (s *Store) contextStrip() {
 			ui.Show(drafting, func() { s.projectTrigger(target) }, d.pullChips)
 			ui.Show(func() bool { return onBranch() && !s.inWorktree() }, func() { s.branchTrigger(target) })
 			ui.Show(func() bool { return drafting() && (onBranch() || isolated()) }, func() { s.placeTrigger(target, isolated) })
-			ui.Show(s.inWorktree, func() {
-				ui.ButtonBase().Tooltip("这个会话在独立的 Git 工作树中修改文件，不受项目当前分支影响。单击查看状态、合并或清理").FocusRing(false).OnClick(s.OpenRuntime).Style(contextTrigger).Children(func() {
-					kit.Icon("folder-git", 12)
-					ui.Text("独立工作树").Style(st.SingleLine(true), st.MinWidth(0))
-				})
-			})
+			ui.Show(s.inWorktree, s.runtime.worktreeLabel)
 			ui.Show(func() bool { return !drafting() }, func() {
 				ui.Box().Style(st.Grow(1), st.MinWidth(4))
 				d.autoChip()

@@ -84,28 +84,26 @@ func TestNewTaskCreatesWorktreeOnlyWhenSending(t *testing.T) {
 	if calls := r.backend.named("startDraft"); len(calls) != 0 {
 		t.Fatalf("选择时不应创建工作树：%d", len(calls))
 	}
-	r.backend.set("startDraft", errors.New("无法创建工作树"))
+	r.backend.set("send", errors.New("无法创建工作树"))
 	r.typeMessage("隔离执行")
 	r.Key(0, ui.KeyEnter)
 	r.settle()
-	if len(r.backend.named("send")) != 0 || r.input() != "隔离执行" {
-		t.Fatalf("创建失败时不应发送，草稿应保留：%q", r.input())
+	if sends := r.backend.named("send"); len(sends) != 1 || sends[0].Params["isolated"] != true || r.input() != "隔离执行" {
+		t.Fatalf("应由发送请求说明执行位置，创建失败时草稿应保留：%+v %q", sends, r.input())
 	}
 	r.click("修改位置：独立工作树")
 	r.click("当前目录")
-	calls := r.backend.named("startDraft")
-	if len(calls) != 2 || calls[0].Args[1] != "worktree" || calls[1].Args[1] != nil || calls[1].Args[2] != true {
+	if calls := r.backend.named("startDraft"); len(calls) != 1 || calls[0].Args[1] != nil || calls[0].Args[2] != true {
 		t.Fatalf("改回当前目录应放弃后台草稿：%+v", calls)
 	}
 
-	r.backend.set("startDraft", nil)
 	r.click("修改位置：当前目录")
 	r.click("独立工作树")
 	r.backend.set("send", Receipt{SessionID: "s9"})
 	r.click("发送消息")
 	r.settle()
-	if calls = r.backend.named("startDraft"); len(calls) != 3 || calls[2].Args[1] != "worktree" || len(r.backend.named("send")) != 1 {
-		t.Fatalf("发送前应创建工作树：%+v", calls)
+	if sends := r.backend.named("send"); len(sends) != 2 || sends[1].Params["isolated"] != true {
+		t.Fatalf("应在独立工作树里执行：%+v", sends)
 	}
 	if r.store.session.Peek() != "s9" || !ui.Untrack(r.store.inWorktree) {
 		t.Fatal("新会话应标明独立工作树")
@@ -154,6 +152,28 @@ func TestContextStripHidesWithoutBranchAndMarksWorktree(t *testing.T) {
 	r.want("独立工作树")
 	if _, ok := r.AccessNamed("分支 main"); ok {
 		t.Fatal("工作树会话不应显示项目分支")
+	}
+	// 刚建好的工作树不算合并过；需要处理的状态在任务结束后直接写出来。
+	reads := len(r.backend.named("worktree.read"))
+	for _, step := range []struct {
+		status params
+		want   string
+	}{
+		{params{"sessionId": "s1", "status": "active", "exists": true, "mergedIntoBase": true, "unchanged": true}, "独立工作树"},
+		{params{"sessionId": "s1", "status": "conflicted", "exists": true}, "有合并冲突"},
+		{params{"sessionId": "s1", "status": "active", "exists": false}, "工作树不可用"},
+		{params{"sessionId": "s1", "status": "active", "exists": true, "problem": "unreadable"}, "读不了状态"},
+		{params{"sessionId": "s1", "status": "active", "exists": true, "problem": "off-branch"}, "不在原来的分支"},
+		{params{"sessionId": "s1", "status": "active", "exists": true, "mergedIntoBase": true}, "已合并"},
+	} {
+		r.backend.set("worktree.read", params{"status": step.status})
+		r.state("s1", func(state *SessionState) { state.Busy = true })
+		r.state("s1", func(state *SessionState) { state.Busy = false })
+		r.settle()
+		r.want(step.want)
+	}
+	if now := len(r.backend.named("worktree.read")); reads != 1 || now != 7 {
+		t.Errorf("工作树状态读取了 %d、%d 次", reads, now)
 	}
 
 	r = started(t)

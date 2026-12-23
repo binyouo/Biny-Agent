@@ -38,6 +38,8 @@ type PlanBlock struct {
 	TaskKey string `json:"taskKey"`
 	Title   string `json:"title"`
 	Kind    string `json:"kind"`
+	// Rework 标记评审要求返工后新增的步骤。
+	Rework bool `json:"rework"`
 }
 
 type PlanApproval struct {
@@ -53,16 +55,18 @@ type PlanApproval struct {
 }
 
 type PlanNode struct {
-	NodeID         string          `json:"nodeId"`
-	Key            string          `json:"key"`
-	Title          string          `json:"title"`
-	Status         string          `json:"status"`
-	TaskStatus     string          `json:"taskStatus"`
-	Dependencies   []string        `json:"dependencies"`
-	ReplacesNodeID string          `json:"replacesNodeId"`
-	Approval       *PlanApproval   `json:"approval"`
-	Block          *PlanBlock      `json:"block"`
-	Report         json.RawMessage `json:"report"`
+	NodeID         string   `json:"nodeId"`
+	Key            string   `json:"key"`
+	Title          string   `json:"title"`
+	Status         string   `json:"status"`
+	TaskStatus     string   `json:"taskStatus"`
+	Dependencies   []string `json:"dependencies"`
+	ReplacesNodeID string   `json:"replacesNodeId"`
+	// CompletionBasis 为 report 时，步骤只交了报告，没有经过独立验证。
+	CompletionBasis string          `json:"completionBasis"`
+	Approval        *PlanApproval   `json:"approval"`
+	Block           *PlanBlock      `json:"block"`
+	Report          json.RawMessage `json:"report"`
 }
 
 type TodoItem struct {
@@ -320,40 +324,57 @@ func (s *Store) todoBar(todos []TodoItem) {
 	} else if current != "" {
 		summary = current
 	}
-	ui.Column().Style(st.Width(st.Fill), st.Padding(8, 12), st.Radius(10), st.Background(kit.Soft), st.Gap(4)).Children(func() {
-		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(6)).Children(func() {
+	key := "todo:"
+	for _, todo := range todos {
+		key += todo.Content + "\n"
+	}
+	ui.Column().Style(st.Width(st.Fill), st.Padding(8, 12), st.Radius(10), st.Background(kit.Soft)).Children(func() {
+		open := s.progressHeading("任务进度", key, allCompleted, func(func() bool) {
 			kit.Icon("list-todo", 14).Style(st.TextColor(kit.Secondary))
 			ui.Text(summary).Style(kit.Font(12), st.FontWeight(st.Medium), kit.Grow, st.SingleLine(true))
 			ui.Text(fmt.Sprintf("%d/%d", completed, len(todos))).Style(kit.Font(11), st.TextColor(kit.Tertiary), kit.Tabular)
 		})
-		if !allCompleted {
-			for _, todo := range todos {
-				todo := todo
-				ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(6), st.PaddingLeft(2)).Children(func() {
-					switch todo.Status {
-					case "completed":
-						kit.Icon("check", 12).Style(st.TextColor(kit.Green))
-					case "in_progress":
-						ui.Dynamic(func() {
-							if s.state.Get().Busy {
-								kit.Ring(10, 1.5, kit.Accent, kit.Border, 800*time.Millisecond)
-							} else {
-								kit.Icon("circle", 12).Style(st.TextColor(kit.Accent))
+		kit.Reveal(open, func() {
+			ui.Column().Style(st.Width(st.Fill), st.Gap(4), st.PaddingTop(4)).Children(func() {
+				for _, todo := range todos {
+					ui.Row().Style(st.Width(st.Fill), st.Gap(6), st.PaddingLeft(2)).Children(func() {
+						color := kit.Text
+						ui.Row().Style(st.Height(17), st.NoShrink(true), st.Align(st.Center)).Children(func() {
+							switch todo.Status {
+							case "completed":
+								color = kit.Tertiary
+								kit.Icon("check", 12).Style(st.TextColor(kit.Green))
+							case "in_progress":
+								s.runningMark(12, func() bool { return s.state.Get().Busy })
+							default:
+								kit.Icon("circle", 12).Style(st.TextColor(kit.Tertiary))
 							}
 						})
-					default:
-						kit.Icon("circle", 12).Style(st.TextColor(kit.Tertiary))
-					}
-					text := todo.Content
-					ui.Text(text).Style(kit.Font(12), st.TextColor(func() st.Color {
-						if todo.Status == "completed" {
-							return kit.Tertiary
-						}
-						return kit.Text
-					}()), st.SingleLine(true), kit.Grow)
-				})
-			}
-		}
+						ui.Text(todo.Content).Style(kit.Font(12), st.TextColor(color), kit.Grow, st.MinWidth(0))
+					})
+				}
+			})
+		})
+	})
+}
+
+// progressHeading 是进度条目的标题，点按展开或收起。没完成时默认展开，完成后默认收起，状态变化后恢复默认。
+func (s *Store) progressHeading(label, key string, done bool, content func(open func() bool)) func() bool {
+	key = fmt.Sprintf("%s\x00%t", key, done)
+	open := func() bool { return s.expanded.Has(key) == done }
+	ui.ButtonBase().Label(label).Expanded(open).FocusRing(false).OnClick(func() { s.expanded.Toggle(key) }).Style(
+		st.Direction(st.Horizontal), st.Width(st.Fill), st.MinWidth(0), st.Align(st.Center), st.Gap(6), st.Radius(5), kit.FocusRing,
+	).Children(func() {
+		content(open)
+		activityChevron(open)
+	})
+	return open
+}
+
+// runningMark 是进行中的标记，没有任务在运行时不转动。
+func (s *Store) runningMark(size float32, running func() bool) {
+	ui.Show(running, func() { kit.Ring(size-2, 1.5, kit.Accent, kit.Border, 800*time.Millisecond) }, func() {
+		kit.Icon("circle", size).Style(st.TextColor(kit.Accent))
 	})
 }
 
@@ -393,6 +414,33 @@ func planNodeStatus(node PlanNode, dependency func(string) *PlanNode) string {
 		}
 	}
 	return "ready"
+}
+
+// planNodeState 用文字说明步骤的状态。
+func planNodeState(node PlanNode, status string) string {
+	switch {
+	case node.Approval != nil || node.TaskStatus == "needs_approval":
+		return "等待验收授权"
+	case node.Status == "completed" && node.CompletionBasis == "report":
+		return "报告已产出（未独立验证）"
+	case node.Status == "completed":
+		return "验收已通过"
+	case status == "ready":
+		return "待执行"
+	}
+	return firstOf(map[string]string{"running": "执行中", "pending": "等待依赖", "blocked": "受阻", "failed": "失败", "cancelled": "已停止"}[node.Status], node.Status)
+}
+
+func planBlockLabel(node PlanNode) string {
+	if node.Block != nil {
+		switch node.Block.Kind {
+		case "review":
+			return "独立评审"
+		case "report":
+			return "只读分析"
+		}
+	}
+	return "实施"
 }
 
 func reviewVerdict(node PlanNode) string {
@@ -526,7 +574,7 @@ func presentPlan(plan Plan) planDisplay {
 		}
 		for _, depKey := range review.Dependencies {
 			repair := dependency(depKey)
-			if repair != nil && repair.Block != nil && repair.Block.Kind == "implementation" && repair.Status != "completed" && repair.ReplacesNodeID != "" {
+			if repair != nil && repair.Block != nil && repair.Block.Rework && repair.Status != "completed" {
 				result.feedback = node.Key
 				break
 			}
@@ -540,20 +588,48 @@ func presentPlan(plan Plan) planDisplay {
 
 func (s *Store) planBar(plan Plan, busy bool) {
 	view := presentPlan(plan)
-	title := plan.Objective
-	if strings.TrimSpace(title) == "" {
-		title = "执行计划"
+	title := firstOf(strings.TrimSpace(plan.Objective), "执行计划")
+	doing := view.active
+	if view.feedback != "" {
+		doing = "正在返工 " + view.feedback + " 的评审反馈"
+	}
+	generating := func() bool {
+		return s.state.Get().Busy || slices.ContainsFunc(plan.Nodes, func(node PlanNode) bool { return node.TaskStatus == "running" })
+	}
+	mark := func(status string, size float32) {
+		switch status {
+		case "done":
+			kit.Icon("check", size).Style(st.TextColor(kit.Green))
+		case "in_progress":
+			s.runningMark(size, generating)
+		case "blocked":
+			kit.Icon("ban", size).Style(st.TextColor(kit.Red))
+		case "ready":
+			kit.Icon("circle", size).Style(st.TextColor(kit.Secondary))
+		default:
+			kit.Icon("circle", size).Style(st.TextColor(kit.Tertiary))
+		}
 	}
 	ui.Column().Style(st.Width(st.Fill), st.Padding(8, 12), st.Radius(10), st.Background(kit.Soft), st.Gap(6)).Children(func() {
+		var open func() bool
 		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(6)).Children(func() {
-			kit.Icon("waypoints", 14).Style(st.TextColor(kit.Accent))
-			ui.Text(title).Style(kit.Font(12), st.FontWeight(st.Medium), kit.Grow, st.SingleLine(true)).Tooltip(title)
-			ui.Text(fmt.Sprintf("(%d/%d)", view.done, view.total)).Style(kit.Font(11), st.TextColor(kit.Tertiary), kit.Tabular)
+			open = s.progressHeading("执行计划", "plan:"+plan.GraphID, view.total > 0 && view.done == view.total, func(open func() bool) {
+				kit.Icon("waypoints", 14).Style(st.TextColor(kit.Accent))
+				// 收起后标题改为正在做的步骤。
+				label := func() string {
+					if !open() && doing != "" {
+						return doing
+					}
+					return title
+				}
+				ui.Text(label).Style(kit.Font(12), st.FontWeight(st.Medium), kit.Grow, st.SingleLine(true)).Tooltip(label)
+				ui.Text(fmt.Sprintf("(%d/%d)", view.done, view.total)).Style(kit.Font(11), st.TextColor(kit.Tertiary), kit.Tabular)
+			})
 			if plan.Status == "draft" {
 				ui.ButtonBase().Label("确认并开始").FocusRing(false).Disabled(func() bool { return busy || s.state.Get().Busy }).OnClick(func() {
 					s.runtimeMutation("plan.start", params{"graphId": plan.GraphID, "revision": plan.Revision}, nil)
 				}).Style(
-					st.Height(24), st.Padding(0, 10), st.Radius(6), st.Background(kit.Accent), st.TextColor(kit.OnAccent), kit.Font(12), st.FontWeight(st.Medium),
+					st.Height(24), st.Padding(0, 10), st.Radius(6), st.NoShrink(true), st.Background(kit.Accent), st.TextColor(kit.OnAccent), kit.Font(12), st.FontWeight(st.Medium),
 					st.Hover(st.Background(kit.AccentHover)), st.Disabled(st.Opacity(0.4)), kit.FocusRing, kit.Colors(kit.Quick),
 				).Children(func() { ui.Text("确认并开始") })
 			}
@@ -564,66 +640,26 @@ func (s *Store) planBar(plan Plan, busy bool) {
 				ui.Text("评审 "+view.feedback+" 要求返工").Style(kit.Font(11), st.TextColor(kit.Amber))
 			})
 		}
-		for _, task := range view.tasks {
-			task := task
-			ui.Column().Style(st.Width(st.Fill), st.Gap(2)).Children(func() {
-				ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(6), st.PaddingLeft(2)).Children(func() {
-					icon, color := "circle", kit.Tertiary
-					switch task.status {
-					case "done":
-						icon, color = "check", kit.Green
-					case "in_progress":
-						icon, color = "loader", kit.Accent
-					case "blocked":
-						icon, color = "ban", kit.Red
-					case "ready":
-						icon, color = "circle", kit.Secondary
-					}
-					kit.Icon(icon, 12).Style(st.TextColor(color))
-					ui.Text(task.title).Style(kit.Font(12), st.FontWeight(st.Medium), kit.Grow, st.SingleLine(true)).Tooltip(task.title)
-					if task.status == "pending" && len(task.dependencies) > 0 {
-						ui.Text("先做 "+strings.Join(task.dependencies, ", ")).Style(kit.Font(10), st.TextColor(kit.Tertiary), st.NoShrink(true))
-					}
-				})
-				ui.Row().Style(st.Wrap(true), st.Gap(4), st.PaddingLeft(16)).Children(func() {
-					for _, display := range task.nodes {
-						display := display
-						label := display.node.Title
-						if label == "" && display.node.Block != nil {
-							label = display.node.Block.Title
-						}
-						if label == "" && display.node.Block != nil {
-							switch display.node.Block.Kind {
-							case "review":
-								label = "独立评审"
-							case "report":
-								label = "只读分析"
-							default:
-								label = "实施"
+		kit.Reveal(open, func() {
+			ui.Column().Style(st.Width(st.Fill), st.Gap(6)).Children(func() {
+				for _, task := range view.tasks {
+					ui.Column().Style(st.Width(st.Fill), st.Gap(2)).Children(func() {
+						ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(6), st.PaddingLeft(2)).Children(func() {
+							mark(task.status, 12)
+							ui.Text(task.title).Style(kit.Font(12), st.FontWeight(st.Medium), kit.Grow, st.SingleLine(true)).Tooltip(task.title)
+							if task.status == "pending" && len(task.dependencies) > 0 {
+								ui.Text("先做 "+strings.Join(task.dependencies, ", ")).Style(kit.Font(10), st.TextColor(kit.Tertiary), st.NoShrink(true))
 							}
-						}
-						if label == "" {
-							label = display.node.Key
-						}
-						icon, color := "circle", kit.Tertiary
-						switch display.status {
-						case "done":
-							icon, color = "check", kit.Green
-						case "in_progress":
-							icon, color = "loader", kit.Accent
-						case "blocked":
-							icon, color = "ban", kit.Red
-						case "ready":
-							icon, color = "circle", kit.Secondary
-						}
-						ui.Row().Style(st.Align(st.Center), st.Gap(3), st.Padding(2, 5), st.Radius(6), st.Background(kit.Raised), st.BorderWidth(1), st.BorderColor(kit.BorderSubtle)).Children(func() {
-							kit.Icon(icon, 10).Style(st.TextColor(color))
-							ui.Text(label).Style(kit.Font(11), st.TextColor(kit.Secondary), st.NoWrap(true))
 						})
-					}
-				})
+						ui.Row().Style(st.Wrap(true), st.Gap(4), st.PaddingLeft(16)).Children(func() {
+							for _, display := range task.nodes {
+								planStep(plan, task.title, display, mark)
+							}
+						})
+					})
+				}
 			})
-		}
+		})
 		for _, approval := range plan.PendingApprovals {
 			approval := approval
 			ui.Column().Style(st.Width(st.Fill), st.Padding(8, 10), st.Radius(8), st.Background(kit.Raised), st.BorderWidth(1), st.BorderColor(kit.BorderSubtle), st.Gap(4)).Children(func() {
@@ -654,6 +690,35 @@ func (s *Store) planBar(plan Plan, busy bool) {
 					).Children(func() { ui.Text("复制 CLI 命令") })
 				})
 			})
+		}
+	})
+}
+
+// planStep 是任务里的一个步骤。受阻、失败和没有独立验证的步骤直接写出状态，其余状态悬停可见。
+func planStep(plan Plan, task string, display planNodeDisplay, mark func(string, float32)) {
+	node, state := display.node, planNodeState(display.node, display.status)
+	kind := planBlockLabel(node)
+	review := node.Block != nil && node.Block.Kind == "review"
+	exhausted := review && display.status == "blocked" && plan.Replans.Used >= plan.Replans.Max
+	tip := fmt.Sprintf("%s · %s：%s", task, kind, state)
+	if exhausted {
+		tip += "，整个计划的调整次数已用完"
+	}
+	ui.Row().Role(ui.RoleGroup).Label(tip).Tooltip(tip).Style(st.Align(st.Center), st.Gap(3), st.Padding(2, 5), st.Radius(6), st.Background(kit.Raised), st.BorderWidth(1), st.BorderColor(kit.BorderSubtle)).Children(func() {
+		if exhausted {
+			kit.Icon("warning", 10).Style(st.TextColor(kit.Amber))
+		} else {
+			mark(display.status, 10)
+		}
+		ui.Text(firstOf(node.Title, kind)).Style(kit.Font(11), st.TextColor(kit.Secondary), st.NoWrap(true))
+		switch {
+		case display.status == "blocked":
+			ui.Text(state).Style(kit.Font(11), st.TextColor(kit.Red), st.NoWrap(true))
+		case node.Status == "completed" && node.CompletionBasis == "report":
+			ui.Text("未独立验证").Style(kit.Font(11), st.TextColor(kit.Tertiary), st.NoWrap(true))
+		}
+		if review && node.ReplacesNodeID != "" {
+			ui.Text(fmt.Sprintf("%d/%d", plan.Replans.Used, plan.Replans.Max)).Label("整个计划共用的调整次数").Style(kit.Font(10), st.TextColor(kit.Tertiary), kit.Tabular)
 		}
 	})
 }

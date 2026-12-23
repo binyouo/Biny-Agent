@@ -13,11 +13,15 @@ import (
 type Notice struct {
 	Text  string
 	Error bool
-	seq   int
+	// Path 是刚保存的文件，提示里多一个定位按钮。
+	Path string
+	seq  int
 }
 
 // Notices 保存当前提示及待展示队列；错误优先展示，后续提示依次排队不丢弃。
 type Notices struct {
+	// Reveal 在系统文件管理器里定位文件。
+	Reveal  func(path string)
 	current *ui.Signal[Notice]
 	queue   []Notice
 	seq     int
@@ -25,22 +29,26 @@ type Notices struct {
 
 func NewNotices() *Notices { return &Notices{current: ui.NewSignal(Notice{})} }
 
-func (n *Notices) Info(text string)  { n.show(text, false) }
-func (n *Notices) Error(text string) { n.show(text, true) }
-func (n *Notices) Current() Notice   { return n.current.Get() }
+func (n *Notices) Info(text string)  { n.show(Notice{Text: text}) }
+func (n *Notices) Error(text string) { n.show(Notice{Text: text, Error: true}) }
 
-func (n *Notices) show(text string, failed bool) {
-	body := compactNotice(text)
-	if body == "" {
+// Saved 提示文件已经保存，并可以直接定位到它。
+func (n *Notices) Saved(text, path string) { n.show(Notice{Text: text, Path: path}) }
+func (n *Notices) Current() Notice         { return n.current.Get() }
+
+func (n *Notices) show(next Notice) {
+	next.Text = compactNotice(next.Text)
+	if next.Text == "" {
 		return
 	}
 	previous := n.current.Peek()
-	if previous.Text != "" && !failed && previous.Error {
-		n.queue = append(n.queue, Notice{Text: body, Error: failed})
+	if previous.Text != "" && !next.Error && previous.Error {
+		n.queue = append(n.queue, next)
 		return
 	}
 	n.seq++
-	n.current.Set(Notice{Text: body, Error: failed, seq: n.seq})
+	next.seq = n.seq
+	n.current.Set(next)
 }
 
 func (n *Notices) dismiss(seq int) {
@@ -87,7 +95,7 @@ func (n *Notices) View() {
 			return
 		}
 		hide := 2 * time.Second
-		if notice.Error {
+		if notice.Error || notice.Path != "" {
 			hide = 6 * time.Second
 		}
 		cancel = c.After(hide, func() { n.dismiss(notice.seq) })
@@ -131,6 +139,9 @@ func (n *Notices) View() {
 						ui.Text(notice.Text).Selectable().Style(Grow, st.MaxLines(4)).TooltipTruncated()
 						if notice.Error {
 							IconButton("copy", 20, 13, "复制错误信息", func() { c.WriteClipboard(notice.Text) }).Style(st.TextColor(noticeText), st.Hover(st.TextColor(noticeText)), st.Margin(-2, 0))
+						}
+						if notice.Path != "" && n.Reveal != nil {
+							IconButton("folder", 20, 13, RevealLabel(), func() { n.Reveal(notice.Path) }).Style(st.TextColor(noticeText), st.Hover(st.TextColor(noticeText)), st.Margin(-2, 0))
 						}
 						IconButton("close", 20, 13, "关闭提示", func() { n.dismiss(notice.seq) }).Style(st.TextColor(noticeText), st.Hover(st.TextColor(noticeText)), st.Margin(-2, -4, -2, 0))
 					})

@@ -3,6 +3,7 @@ package settings
 import (
 	"cmp"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -18,10 +19,12 @@ type maskSummary struct {
 	ID, Provider, Model, SessionID, Operation string
 	Time                                      time.Time
 	Count, UniqueValues                       int
+	RequestBytes                              int64
 	Kinds                                     map[string]int
 }
 type maskOverview struct{ Records []maskSummary }
 type maskRecord struct {
+	maskSummary
 	Preview []struct {
 		Path, Role, Original, Masked string
 		Truncated                    bool
@@ -38,6 +41,8 @@ func (c *Center) privacyPage() {
 	provider, session, kind := ui.NewSignal(""), ui.NewSignal(""), ui.NewSignal("")
 	page, day := ui.NewSignal(0), ui.NewSignal("")
 	selected := ui.NewSignal("")
+	// shown 是当前筛选出的记录，详情里按这个顺序前后翻看。
+	var shown []string
 	reset := func() { provider.Set(""); session.Set(""); kind.Set(""); day.Set(""); page.Set(0) }
 	rows(func() {
 		switchRow("启用隐私脱敏", "发送给模型前替换密钥、邮箱、手机号等敏感信息。", func() bool { return yes(d.get("redaction", "enabled")) }, func(on bool) { d.set(on, "redaction", "enabled") }, d.locked)
@@ -97,7 +102,7 @@ func (c *Center) privacyPage() {
 					}
 					ui.Row().Style(st.Width(st.Fill), st.Gap(8), st.Align(st.Center)).Children(func() {
 						filters("服务商", provider, func(v string) string { return v }, func(r maskSummary) []string { return []string{r.Provider} })
-						filters("会话", session, func(v string) string { return "会话 " + v[max(0, len(v)-6):] }, func(r maskSummary) []string { return []string{r.SessionID} })
+						filters("会话", session, maskSession, func(r maskSummary) []string { return []string{r.SessionID} })
 						filters("类型", kind, maskKind, func(r maskSummary) []string {
 							var keys []string
 							for k := range r.Kinds {
@@ -137,6 +142,10 @@ func (c *Center) privacyPage() {
 							metric("check", "violet", "替换次数", fixed(strconv.Itoa(total)), "")
 						})
 					})
+					shown = nil
+					for _, r := range matches {
+						shown = append(shown, r.ID)
+					}
 					if len(matches) == 0 {
 						note("没有匹配的记录")
 						return
@@ -145,7 +154,7 @@ func (c *Center) privacyPage() {
 					index := min(last, page.Get())
 					rows(func() {
 						for _, r := range matches[index*20 : min(len(matches), (index+1)*20)] {
-							row(r.Provider+" · "+r.Model, strings.Join(withoutBlank([]string{r.Time.Local().Format("01-02 15:04:05"), r.Operation}), " · "), func() {
+							row(r.Provider+" · "+r.Model, strings.Join(withoutBlank([]string{r.Time.Local().Format("01-02 15:04:05"), maskOperation(r.Operation), maskSession(r.SessionID), maskKindsText(r.Kinds)}), " · "), func() {
 								button(fmt.Sprintf("替换 %d 处", r.Count), secondary, func() { selected.Set(r.ID) }).Label("查看记录 " + r.ID)
 							})
 						}
@@ -159,56 +168,107 @@ func (c *Center) privacyPage() {
 			}, func() { form(func() { labels("暂无请求记录", "发起对话后可在此查看脱敏记录。") }) })
 		})
 	})
-	ui.DynamicOn(selected.Get, func(id string) {
-		if id != "" {
-			c.maskDetail(project, id, func() { selected.Set("") })
-		}
-	})
+	ui.Show(func() bool { return selected.Get() != "" }, func() { c.maskDetail(project, selected, shown) })
 }
 
-// 审计原文只在用户主动查看后显示，关闭详情即释放本次读取的状态。
-func (c *Center) maskDetail(project, id string, close func()) {
-	record := fetch[*maskRecord](c, "maskingDetail", project, id)
-	original := ui.NewSignal(false)
-	index := ui.NewSignal(0)
+func maskSession(id string) string {
+	if id == "" {
+		return "辅助请求"
+	}
+	return "会话 " + id[max(0, len(id)-6):]
+}
+
+func maskOperation(name string) string {
+	if name == "agent" {
+		return "对话"
+	}
+	return name
+}
+
+// maskKindsText 列出命中的类型和次数，多的在前。
+func maskKindsText(kinds map[string]int) string {
+	names := slices.SortedFunc(maps.Keys(kinds), func(a, b string) int { return cmp.Or(cmp.Compare(kinds[b], kinds[a]), strings.Compare(a, b)) })
+	for i, name := range names {
+		names[i] = fmt.Sprintf("%s ×%d", maskKind(name), kinds[name])
+	}
+	return strings.Join(names, "、")
+}
+
+func (r maskSummary) about() string {
+	if r.Count == 0 {
+		return "未命中敏感内容，原样发送。"
+	}
+	return fmt.Sprintf("发现 %d 个值（%s），替换 %d 处。", r.UniqueValues, maskKindsText(r.Kinds), r.Count)
+}
+
+// 审计原文只在用户主动查看后显示，换一条记录或关闭详情即释放本次读取的状态。
+func (c *Center) maskDetail(project string, selected *ui.Signal[string], shown []string) {
+	close := func() { selected.Set("") }
 	c.layer(detail{label: "脱敏对照", width: 720, close: close}, func() {
 		detailHeader("脱敏对照", "原文可能包含敏感信息，请谨慎展示。", close)
 		detailBody(func() {
-			failure(record.err.Get, record.load)
-			ui.Dynamic(func() {
-				value := record.get()
-				if !record.ready.Get() {
-					if record.err.Get() == "" {
-						note("正在读取记录…")
-					}
+			ui.DynamicOn(selected.Get, func(id string) {
+				if id == "" {
 					return
 				}
-				if value == nil {
-					note("记录已清除或过期。")
-					return
-				}
-				if len(value.Preview) == 0 {
-					note("没有可供对照的内容。")
-					return
-				}
-				i := index.Get()
-				entry := value.Preview[i]
+				place := slices.Index(shown, id)
 				ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
-					pager("对照内容", func() (int, int) { return i, len(value.Preview) }, never, index.Set)
-					ui.Spacer()
-					toggle("显示原文", original.Get, func(on bool) { original.Set(on) }, nil)
-					ui.Text("显示原文")
+					ui.Text(fmt.Sprintf("第 %d 条，共 %d 条", place+1, len(shown))).Style(caption, kit.Grow)
+					button("上一条", secondary, func() { selected.Set(shown[place-1]) }).Disabled(place <= 0)
+					button("下一条", secondary, func() { selected.Set(shown[place+1]) }).Disabled(place < 0 || place+1 >= len(shown))
 				})
-				note(entry.Role + " · " + entry.Path)
-				if entry.Truncated || value.Truncated {
-					note("记录较长，仅展示保留的部分。")
-				}
-				ui.Show(original, func() {
-					section("原文", func() { ui.Text(entry.Original).Selectable().PreserveSpaces().Style(st.Width(st.Fill)) })
-				})
-				section("发送内容", func() { ui.Text(entry.Masked).Selectable().PreserveSpaces().Style(st.Width(st.Fill)) })
+				c.maskComparison(project, id)
 			})
 		})
+	})
+}
+
+func (c *Center) maskComparison(project, id string) {
+	record := fetch[*maskRecord](c, "maskingDetail", project, id)
+	original := ui.NewSignal(false)
+	index := ui.NewSignal(0)
+	failure(record.err.Get, record.load)
+	ui.Dynamic(func() {
+		value := record.get()
+		if !record.ready.Get() {
+			if record.err.Get() == "" {
+				note("正在读取记录…")
+			}
+			return
+		}
+		if value == nil {
+			note("记录已清除或过期。")
+			return
+		}
+		size := ""
+		if value.RequestBytes > 0 {
+			size = "请求 " + formatActivityBytes(value.RequestBytes)
+		}
+		ui.Column().Style(st.Width(st.Fill), st.Gap(4)).Children(func() {
+			ui.Text(value.Provider + " · " + value.Model).Style(fieldTitle)
+			note(strings.Join(withoutBlank([]string{value.Time.Local().Format("2006-01-02 15:04:05"), maskOperation(value.Operation), maskSession(value.SessionID), size}), " · "))
+			note(value.about())
+		})
+		if len(value.Preview) == 0 {
+			note("没有可供对照的内容。")
+			return
+		}
+		i := index.Get()
+		entry := value.Preview[i]
+		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(8)).Children(func() {
+			pager("对照内容", func() (int, int) { return i, len(value.Preview) }, never, index.Set)
+			ui.Spacer()
+			toggle("显示原文", original.Get, func(on bool) { original.Set(on) }, nil)
+			ui.Text("显示原文")
+		})
+		note(entry.Role + " · " + entry.Path)
+		if entry.Truncated || value.Truncated {
+			note("记录较长，仅展示保留的部分。")
+		}
+		ui.Show(original, func() {
+			section("原文", func() { ui.Text(entry.Original).Selectable().PreserveSpaces().Style(st.Width(st.Fill)) })
+		})
+		section("发送内容", func() { ui.Text(entry.Masked).Selectable().PreserveSpaces().Style(st.Width(st.Fill)) })
 	})
 }
 

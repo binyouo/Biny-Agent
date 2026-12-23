@@ -124,7 +124,8 @@ func (s *Store) PinProject(id string, pinned bool) {
 }
 
 func (s *Store) ReorderProjects(ids []string) {
-	projects := slices.Clone(s.catalog.projects.Peek())
+	before := s.catalog.projects.Peek()
+	projects := slices.Clone(before)
 	slices.SortStableFunc(projects, func(a, b desk.Project) int { return slices.Index(ids, a.ID) - slices.Index(ids, b.ID) })
 	s.catalog.projects.Set(projects)
 	// 侧栏不含个人助手项目，提交时补上，目录顺序才完整。
@@ -133,9 +134,15 @@ func (s *Store) ReorderProjects(ids []string) {
 		all = append(all, project.ID)
 	}
 	s.client.Invoke(func(saved []desk.Project, err error) {
-		if err == nil {
-			s.catalog.projects.Set(saved)
+		if err != nil {
+			// 期间又有别的变化时不动它，等下一次读取。
+			if slices.EqualFunc(s.catalog.projects.Peek(), projects, func(a, b desk.Project) bool { return a.ID == b.ID }) {
+				s.catalog.projects.Set(before)
+			}
+			s.fail(err)
+			return
 		}
+		s.catalog.projects.Set(saved)
 	}, "reorderProjects", all)
 }
 
@@ -165,7 +172,7 @@ func (s *Store) RemoveProject(id string) {
 			}
 		}
 		if s.draftProject.Peek() == id {
-			s.draftProject.Set("")
+			s.setDraftProject("")
 		}
 		if s.pending.Peek().ProjectID == id {
 			s.cancelNavigation()

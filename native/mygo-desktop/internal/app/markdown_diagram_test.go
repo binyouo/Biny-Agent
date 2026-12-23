@@ -82,6 +82,38 @@ func TestChatDiagramStreamingAndRetry(t *testing.T) {
 	if !p.Showing(panels.Files){t.Fatal("empty preview blocked reopening inspector")}
 }
 
+// 图标地址由模型写出：默认不联网，说明缺了什么，点按后才加载，之后换主题沿用。
+func TestInfographicIconsLoadOnRequest(t *testing.T) {
+	r := newRig(t, 1000, 700)
+	r.ready(sessionOne)
+	r.backend.set("render.diagram", params{"image": mediaTestImage, "svg": "<svg/>", "remoteResources": 2})
+	r.open("s1", 1, RowData{Key: "a", Kind: "assistant", Turn: "t", Text: "```infographic\nlist-row\ndata\n```", Done: true})
+	r.state("s1", func(*SessionState) {})
+	r.Advance(time.Second)
+	r.settle()
+	r.want("图标和图片需要联网加载")
+	if calls := r.backend.named("render.diagram"); len(calls) != 1 || calls[0].Params["network"] != nil {
+		t.Fatalf("没有点按就请求了联网：%+v", calls)
+	}
+	r.backend.set("render.diagram", params{"image": mediaTestImage, "svg": "<svg/>", "resourceErrors": 1})
+	r.click("加载")
+	r.Advance(time.Second)
+	r.settle()
+	r.want("部分图标或图片未能加载")
+	r.backend.set("render.diagram", params{"image": mediaTestImage, "svg": "<svg/>"})
+	r.click("重试")
+	r.Advance(time.Second)
+	r.settle()
+	r.wantNo("未能加载")
+	r.SetDark(true)
+	r.settle()
+	calls := r.backend.named("render.diagram")
+	if len(calls) != 4 || calls[1].Params["network"] != true || calls[2].Params["network"] != true || calls[3].Params["network"] != true || calls[3].Params["dark"] != true {
+		t.Fatalf("加载图标的请求不对：%+v", calls)
+	}
+	r.wantNo("需要联网加载")
+}
+
 func TestChatDiagramGeometry(t *testing.T) {
 	for _,size:=range []float32{10,13,32}{
 		for _,dark:=range []bool{false,true}{

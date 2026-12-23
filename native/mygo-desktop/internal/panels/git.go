@@ -30,7 +30,7 @@ type gitBranch struct {
 
 type commit struct {
 	p               *Panels
-	project         string
+	at              checkout
 	status          *ui.Signal[*gitStatus]
 	branches        *ui.Signal[[]gitBranch]
 	selected        *ui.Set[string]
@@ -45,9 +45,9 @@ type commit struct {
 	seq             int
 }
 
-func newCommit(p *Panels, project string) *commit {
+func newCommit(p *Panels, at checkout) *commit {
 	return &commit{
-		p: p, project: project,
+		p: p, at: at,
 		status: ui.NewSignal[*gitStatus](nil), branches: ui.NewSignalFunc[[]gitBranch](nil, slices.Equal),
 		selected: ui.NewSet[string](), message: ui.NewSignal(""),
 		loading: ui.NewSignal(false), busy: ui.NewSignal(false), failure: ui.NewSignal(""), notice: ui.NewSignal(""),
@@ -55,13 +55,14 @@ func newCommit(p *Panels, project string) *commit {
 	}
 }
 
+// current 表示面板正针对这份目录。切走后结果照常写进自己的状态，回来时直接可用。
 func (c *commit) current() bool { return c.p.scope.Peek().commit == c }
 
 // BranchChanged 让已打开过的提交面板丢弃切换分支前的查询结果。
 // 面板自己发起的切换由完成回调刷新。
 func (p *Panels) BranchChanged(project string) {
 	c := p.scope.Peek().commit
-	if c.project == project && !c.busy.Peek() && (c.loading.Peek() || c.status.Peek() != nil || c.notRepo.Peek()) {
+	if c.at == (checkout{project: project}) && !c.busy.Peek() && (c.loading.Peek() || c.status.Peek() != nil || c.notRepo.Peek()) {
 		c.load()
 	}
 }
@@ -72,7 +73,7 @@ func (c *commit) load() {
 	c.loading.Set(true)
 	c.failure.Set("")
 	c.p.shell.Client.Invoke(func(status gitStatus, err error) {
-		if seq != c.seq || !c.current() {
+		if seq != c.seq {
 			return
 		}
 		c.loading.Set(false)
@@ -91,24 +92,33 @@ func (c *commit) load() {
 		}
 		c.adopt(status)
 		c.loadBranches(seq)
-	}, "projectGitStatus", c.project)
+	}, "projectGitStatus", c.at.args()...)
 }
 
 func (c *commit) loadBranches(seq int) {
+	// 工作树固定在自己的分支上，不提供切换。
+	if c.at.session != "" {
+		return
+	}
 	c.p.shell.Client.Invoke(func(branches []gitBranch, err error) {
-		if seq != c.seq || !c.current() {
-			return
-		}
-		if err == nil {
+		if seq == c.seq && err == nil {
 			c.branches.Set(branches)
 		}
-	}, "listProjectBranches", c.project)
+	}, "listProjectBranches", c.at.project)
+}
+
+// reload 在操作失败后重读状态：钩子可能改了文件，推送也可能已经成功一半。失败原因一直留到下次操作。
+func (c *commit) reload(cause error) {
+	c.load()
+	c.failure.Set(cause.Error())
 }
 
 func (c *commit) publishStatus(branch string, count int) {
-	c.p.gitCount.Set(count)
-	if c.p.GitStatusChanged != nil {
-		c.p.GitStatusChanged(c.project, branch, count > 0)
+	if c.current() {
+		c.p.gitCount.Set(count)
+	}
+	if c.p.GitStatusChanged != nil && c.at.session == "" {
+		c.p.GitStatusChanged(c.at.project, branch, count > 0)
 	}
 }
 
@@ -144,17 +154,17 @@ func (c *commit) initialize() {
 	c.seq++
 	seq := c.seq
 	c.p.shell.Client.Invoke(func(status gitStatus, err error) {
-		if seq != c.seq || !c.current() {
+		c.busy.Set(false)
+		if seq != c.seq {
 			return
 		}
-		c.busy.Set(false)
 		if err != nil {
 			c.failure.Set(err.Error())
 			return
 		}
 		c.adopt(status)
 		c.loadBranches(seq)
-	}, "initializeProjectGit", c.project)
+	}, "initializeProjectGit", c.at.project)
 }
 
 func gitSelectable(file gitFile) bool {
@@ -199,24 +209,21 @@ func (c *commit) run(action, branch string) {
 		c.failure.Set("")
 		c.notice.Set("")
 		done := func(err error) {
-			if !c.current() {
-				return
-			}
 			c.busy.Set(false)
 			if err != nil {
-				c.failure.Set(err.Error())
+				c.reload(err)
 				return
 			}
 			c.notice.Set("已切换到分支 " + branch)
 			c.load()
 		}
 		if c.p.SwitchBranch != nil {
-			c.p.SwitchBranch(c.project, branch, done)
+			c.p.SwitchBranch(c.at.project, branch, done)
 			return
 		}
 		c.p.shell.Client.Invoke(func(_ gitStatus, err error) {
 			done(err)
-		}, "switchProjectBranch", c.project, branch)
+		}, "switchProjectBranch", c.at.project, branch)
 		return
 	}
 	message := strings.TrimSpace(c.message.Peek())
@@ -229,12 +236,9 @@ func (c *commit) run(action, branch string) {
 	c.failure.Set("")
 	c.notice.Set("")
 	adopt := func(next gitStatus, err error) {
-		if !c.current() {
-			return
-		}
 		c.busy.Set(false)
 		if err != nil {
-			c.failure.Set(err.Error())
+			c.reload(err)
 			return
 		}
 		c.adopt(next)
@@ -264,11 +268,11 @@ func (c *commit) run(action, branch string) {
 	}
 	switch action {
 	case "commit":
-		c.p.shell.Client.Invoke(adopt, "commitProjectFiles", c.project, map[string]any{
+		c.p.shell.Client.Invoke(adopt, "commitProjectFiles", c.at.args(map[string]any{
 			"message": message, "paths": paths, "revision": status.Revision,
-		})
+		})...)
 	case "pull", "push":
-		c.p.shell.Client.Invoke(adopt, "projectGitRemote", c.project, action)
+		c.p.shell.Client.Invoke(adopt, "projectGitRemote", c.at.args(action)...)
 	}
 }
 
@@ -310,8 +314,12 @@ func (c *commit) toolbar() {
 		return "读取分支…"
 	}
 	busy := func() bool { return c.busy.Get() || c.loading.Get() || c.status.Get() == nil }
+	tooltip := "选择 Git 分支"
+	if c.at.session != "" {
+		tooltip = "这个会话的独立工作树固定在这个分支"
+	}
 	toolbar(func() {
-		trigger := ui.ButtonBase().Label(func() string { return "当前分支 " + branch() }).Tooltip("选择 Git 分支").Disabled(busy).FocusRing(false).OnClick(func() {
+		trigger := ui.ButtonBase().Label(func() string { return "当前分支 " + branch() }).Tooltip(tooltip).Disabled(func() bool { return busy() || c.at.session != "" }).FocusRing(false).OnClick(func() {
 			c.menu.Set(!c.menu.Peek())
 		}).Style(
 			st.Direction(st.Horizontal), st.Height(24), st.MaxWidth(190), st.NoShrink(true), st.Align(st.Center), st.Gap(5), st.Padding(0, 7), st.Radius(8),

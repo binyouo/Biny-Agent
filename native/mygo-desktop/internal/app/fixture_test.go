@@ -233,7 +233,8 @@ func TestChatFixture(t *testing.T) {
 		}
 		if ref := f.Reference; ref != nil {
 			r.wantNo(ref.URI)
-			wantResolves := 1
+			// 引用显示出来时核对一次是否还在，点击时再读一次最新内容。
+			wantResolves := 2
 			r.backend.set("referenceResolve", *ref)
 			if f.Name == "date" {
 				r.backend.set("referenceDateDetail", f.DateDetail)

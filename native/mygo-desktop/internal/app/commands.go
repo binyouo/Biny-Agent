@@ -59,15 +59,16 @@ func (r slashResult) goalNotice() string {
 }
 
 // runCommand 执行一条斜杠命令。失败时命令回到输入框。
-func (c *Composer) runCommand(command string, consume bool, done func(error)) {
-	s := c.s
+func (c *Composer) runCommand(item outgoing, consume bool, done func(error)) {
+	s, command := c.s, item.Text
 	if consume {
 		c.draft.reset(draftText{})
 	}
 	finish := func(err error) {
 		if err != nil {
-			if consume && !ui.Untrack(c.filled) {
-				c.draft.reset(draftText{Value: command})
+			// 命令没有带走附件，只看文字是否已经改写。
+			if consume && c.text.Peek() == "" {
+				c.draft.reset(item.Draft)
 			}
 			s.fail(err)
 		}
@@ -104,6 +105,10 @@ func (c *Composer) runCommand(command string, consume bool, done func(error)) {
 		}
 		if result.Goal != nil {
 			if c.sessionID == "" && result.SessionID != "" {
+				// 设置已经写进新会话，下一个新任务从默认值开始。
+				c.memory.Set(nil)
+				c.tools.Set(nil)
+				c.isolated.Set(false)
 				s.OpenSession(desk.SessionRef{ProjectID: c.projectID, SessionID: result.SessionID})
 				s.catalog.Refresh(c.projectID, "", result.SessionID)
 			} else if c.sessionID == s.session.Peek() {
@@ -117,7 +122,25 @@ func (c *Composer) runCommand(command string, consume bool, done func(error)) {
 			s.slashResult.Set(&result)
 		}
 		finish(nil)
-	}, "runSlashCommand", c.projectID, optional(c.sessionID), command)
+	}, "runSlashCommand", c.projectID, optional(c.sessionID), command, c.goalSettings(name))
+}
+
+// goalSettings 是目标开始前要写进会话的设置。后台自动续跑时没有输入框可读，只认会话里保存的。
+func (c *Composer) goalSettings(command string) any {
+	if command != "/goal" {
+		return nil
+	}
+	settings := params{"fastMode": ui.Untrack(c.fastMode)}
+	if tools := c.tools.Peek(); tools != nil {
+		settings["toolSelection"] = tools.saved()
+	}
+	if c.sessionID == "" {
+		settings["isolated"] = c.isolated.Peek()
+		if memory := c.memory.Peek(); memory != nil {
+			settings["personalization"] = memory
+		}
+	}
+	return settings
 }
 
 func optional(id string) any {

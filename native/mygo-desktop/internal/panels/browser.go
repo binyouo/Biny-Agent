@@ -1,9 +1,11 @@
 package panels
 
 import (
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -22,12 +24,13 @@ type managedPage struct {
 type browser struct {
 	p            *Panels
 	byProject    map[string]*browserTabs
-	previews     map[string]*projectPreview
+	previews     map[checkout]*projectPreview
 	environments *ui.Signal[[]browserEnvironment]
 	envOpen      *ui.Signal[bool]
+	envFailure   *ui.Signal[string]
 	profiles     *profilePicker
-	envLoaded    bool
-	envLoading   bool
+	// area 是浏览器面板，address 是其中的地址栏，用于 ⌘L。
+	area, address ui.Element
 }
 
 type browserTabs struct {
@@ -49,13 +52,54 @@ type webTab struct {
 }
 
 func newBrowser(p *Panels) *browser {
-	b := &browser{p: p, byProject: map[string]*browserTabs{}, previews: map[string]*projectPreview{},
-		environments: ui.NewSignalFunc[[]browserEnvironment](nil, nil), envOpen: ui.NewSignal(false)}
+	b := &browser{p: p, byProject: map[string]*browserTabs{}, previews: map[checkout]*projectPreview{},
+		environments: ui.NewSignalFunc[[]browserEnvironment](nil, nil), envOpen: ui.NewSignal(false), envFailure: ui.NewSignal("")}
 	b.profiles = newProfilePicker(b)
 	if p.shell.Client != nil {
 		p.shell.Client.On("browserState", func(state browserSnapshot) { b.receive(state) })
+		p.shell.Client.On("browserDownload", func(download struct{ Path, State string }) { b.downloaded(download.Path, download.State) })
 	}
 	return b
+}
+
+// downloaded 提示网页下载的进度，本地标签和共享标签都存进系统的“下载”文件夹。
+func (b *browser) downloaded(path, state string) {
+	name := filepath.Base(path)
+	switch state {
+	case "started":
+		b.p.shell.Tell("正在下载“" + name + "”…")
+	case "completed":
+		b.p.shell.Saved("已下载“"+name+"”", path)
+	default:
+		b.p.shell.Fail(fmt.Errorf("“%s”没有下载完成，请重试。", name))
+	}
+}
+
+// drop 去掉上一个后台进程里的共享标签，返回是否有。本地标签由界面进程持有，不受影响。
+func (b *browser) drop() (lost bool) {
+	b.environments.Set(nil)
+	for _, g := range b.byProject {
+		// 新进程从头编号，沿用旧序号会把它的状态全部当成过期的。
+		g.revision, g.lastActiveID = 0, ""
+		g.err.Set("")
+		for _, t := range g.tabs.Peek() {
+			if t.managed != nil {
+				lost = true
+				g.remove(t)
+			}
+		}
+	}
+	return lost
+}
+
+// FocusAddress 在键盘焦点位于浏览器面板时转到地址栏，返回是否已处理。
+func (p *Panels) FocusAddress() bool {
+	b := p.browser
+	if !p.isActive(Browser) || !b.address.Valid() || !b.area.Valid() || !ui.Untrack(b.area.FocusWithin) {
+		return false
+	}
+	b.address.Focus()
+	return true
 }
 
 func (b *browser) group(id string) *browserTabs {
@@ -160,17 +204,14 @@ func browserAddress(raw, engine string) (string, error) {
 	return base + url.QueryEscape(text), nil
 }
 
+// loadEnvironments 每次展开都重读，设置里可能刚增删过环境。读到之前先显示上次的列表。
 func (b *browser) loadEnvironments() {
-	if b.envLoaded || b.envLoading {
-		return
-	}
-	b.envLoading = true
+	b.envFailure.Set("")
 	b.p.shell.Client.Invoke(func(list []browserEnvironment, err error) {
-		b.envLoading = false
 		if err != nil {
+			b.envFailure.Set("读取浏览器环境失败：" + err.Error())
 			return
 		}
-		b.envLoaded = true
 		b.environments.Set(list)
 	}, "browserEnvironments")
 }
@@ -386,6 +427,16 @@ func (p *Panels) navigate(g *browserTabs, t *webTab, address string) {
 		page.OnPageTitleUpdated(func(e *mygo.TitleEvent) {
 			if t.view == view && e.Title != "" {
 				t.title.Set(e.Title)
+				t.here()
+			}
+		})
+		page.OnWillDownload(func(e *mygo.DownloadEvent) { p.browser.downloaded(e.Path, "started") })
+		page.OnDownloadDone(func(d *mygo.Download) {
+			switch {
+			case d.Err == nil:
+				p.browser.downloaded(d.Path, "completed")
+			case !errors.Is(d.Err, mygo.ErrDownloadCanceled):
+				p.browser.downloaded(d.Path, "failed")
 			}
 		})
 		page.OnDidFailLoad(func(e *mygo.LoadError) {
@@ -411,6 +462,20 @@ func (p *Panels) navigate(g *browserTabs, t *webTab, address string) {
 	t.address.Set(target)
 	t.draft.Set(target)
 	t.edited = false
+}
+
+// here 返回标签当前的网址。网页用脚本换地址时没有导航通知，要向网页取。
+func (t *webTab) here() string {
+	if t.view != nil && !t.view.IsDestroyed() {
+		if address, previous := t.view.Page().URL(), t.location.Peek(); address != previous && webURL(address) {
+			t.location.Set(address)
+			t.address.Set(updatedAddress(previous, t.address.Peek(), address))
+			if !t.edited {
+				t.draft.Set(address)
+			}
+		}
+	}
+	return t.location.Peek()
 }
 
 func (p *Panels) browserView(project string) {
@@ -441,6 +506,9 @@ func (p *Panels) browserView(project string) {
 				if t.managed != nil {
 					page := t.managed.page.Get()
 					title = page.Title
+					if page.EnvironmentID != "default" && page.EnvironmentName != "" {
+						title += " · " + page.EnvironmentName
+					}
 				}
 				ui.Text(fmt.Sprintf("%d/%d  %s", slices.Index(tabs, t)+1, len(tabs), title)).Style(st.SingleLine(true), st.Width(st.Fill), st.TextColor(kit.Secondary))
 			})
@@ -471,6 +539,11 @@ func (p *Panels) browserView(project string) {
 		}
 		ui.Row().Style(st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Gap(6), st.Padding(6, 8), st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.BorderSubtle), st.Background(kit.Soft), st.Wrap(true)).Children(func() {
 			ui.Dynamic(func() {
+				if failure := b.envFailure.Get(); failure != "" {
+					ui.Text(failure).Role(ui.RoleAlert).Style(kit.Grow, text12, st.TextColor(kit.Red))
+					textButton("refresh", "重试", 24, b.loadEnvironments)
+					return
+				}
 				envs := b.environments.Get()
 				if len(envs) == 0 {
 					ui.Text("正在读取浏览器环境…").Style(text12, st.TextColor(kit.Tertiary))
@@ -492,7 +565,7 @@ func (p *Panels) browserView(project string) {
 	ui.Show(func() bool { return g.err.Get() != "" }, func() {
 		ui.Text(g.err).Role(ui.RoleAlert).Style(text12, st.TextColor(kit.Red), st.Padding(6, 10))
 	})
-	ui.Dynamic(func() { p.browser.preview(project).toolbar() })
+	ui.Dynamic(func() { p.browser.preview(p.scope.Get().checkout).toolbar() })
 	ui.DynamicOn(g.current.Get, func(t *webTab) {
 		if t == nil {
 			emptyState("globe", "新建标签页", "打开项目预览、本地服务或网站。", func() {
@@ -511,31 +584,29 @@ func (p *Panels) browserView(project string) {
 func (p *Panels) managedBrowserView(g *browserTabs, t *webTab) {
 	project := g.project
 	b := p.browser
-	ui.Dynamic(func() {
-		page := t.managed.page.Get()
-		toolbar(func() {
-			toolButton("arrow-left", 24, 14, "后退", func() {
-				if page.CanGoBack {
-					b.action(project, map[string]any{"type": "back", "tabId": page.ID})
-				}
-			}).Disabled(!page.CanGoBack)
-			toolButton("arrow-right", 24, 14, "前进", func() {
-				if page.CanGoForward {
-					b.action(project, map[string]any{"type": "forward", "tabId": page.ID})
-				}
-			}).Disabled(!page.CanGoForward)
-			visit := func() { p.navigate(g, t, t.address.Peek()) }
-			input := ui.TextInput(t.address).Placeholder("输入网址或搜索").OnSubmit(visit).Label("浏览器地址").Style(kit.Grow, text12)
-			input.OnChange(func() { t.edited = true }).OnKey(func(e ui.KeyEvent) bool {
-				if e.Key != ui.KeyEscape {
-					return false
-				}
-				t.address.Set(firstNonEmpty(t.location.Peek(), t.address.Peek()))
-				t.edited = false
-				return true
-			})
-			toolButton("arrow-up-right", 24, 14, "访问", visit)
+	current := t.managed.page
+	act := func(kind string) func() {
+		return func() { b.action(project, map[string]any{"type": kind, "tabId": current.Peek().ID}) }
+	}
+	// 地址栏不跟着网页状态重建，加载途中输入的内容和焦点才不会丢。
+	toolbar(func() {
+		toolButton("arrow-left", 24, 14, "后退", act("back")).Disabled(func() bool { return !current.Get().CanGoBack })
+		toolButton("arrow-right", 24, 14, "前进", act("forward")).Disabled(func() bool { return !current.Get().CanGoForward })
+		ui.DynamicOn(func() bool { return current.Get().Loading }, func(loading bool) {
+			if loading {
+				toolButton("close", 24, 14, "停止加载", act("stop"))
+				return
+			}
+			toolButton("refresh", 24, 14, "重新加载网页", act("reload")).Disabled(func() bool { return current.Get().URL == "" })
 		})
+		p.addressInput(g, t)
+		ui.Show(func() bool { return current.Get().Loading }, func() {
+			miniSpinner().Role(ui.RoleStatus).Label("网页加载中")
+		})
+		toolButton("arrow-up-right", 24, 14, "访问", func() { p.navigate(g, t, t.address.Peek()) })
+	})
+	ui.Dynamic(func() {
+		page := current.Get()
 		toolbar(func() {
 			toolButton("inspect", 24, 14, "检查元素", func() { b.inspect(project, page.ID, !page.Inspecting) }).
 				Style(st.When(page.Inspecting, st.Background(kit.Fade(kit.Accent, 0.16)), st.TextColor(kit.Accent)))
@@ -554,14 +625,17 @@ func (p *Panels) managedBrowserView(g *browserTabs, t *webTab) {
 			if page.Floating {
 				floatLabel = "收回浮动窗口"
 			}
-			toolButton("pip", 24, 14, floatLabel, func() {
-				b.action(project, map[string]any{"type": "float", "tabId": page.ID})
-			})
+			toolButton("pip", 24, 14, floatLabel, act("float"))
+			if page.URL != "" {
+				toolButton("external", 24, 14, "在系统浏览器中打开", func() { p.shell.OpenURL(page.URL) })
+				toolButton("copy", 24, 14, "复制网址", func() { ui.Current().WriteClipboard(page.URL) })
+			}
 		})
 		if page.Error != "" {
 			ui.Row().Role(ui.RoleAlert).Style(st.Gap(8), st.Padding(8, 10), st.TextColor(kit.Red), text12).Children(func() {
 				kit.Icon("warning", 14)
 				ui.Text("网页加载失败：" + page.Error).Selectable().Style(kit.Grow)
+				textButton("refresh", "重新加载", 24, act("reload"))
 			})
 		}
 		if page.Inspecting {
@@ -603,6 +677,21 @@ func (p *Panels) managedBrowserView(g *browserTabs, t *webTab) {
 	})
 }
 
+// addressInput 是地址栏，Esc 还原成当前网址。
+func (p *Panels) addressInput(g *browserTabs, t *webTab) ui.Element {
+	input := ui.TextInput(t.address).Placeholder("输入网址或搜索").OnSubmit(func() { p.navigate(g, t, t.address.Peek()) }).Label("浏览器地址").Style(kit.Grow, text12)
+	input.OnChange(func() { t.edited = true }).OnKey(func(e ui.KeyEvent) bool {
+		if e.Key != ui.KeyEscape {
+			return false
+		}
+		t.address.Set(firstNonEmpty(t.location.Peek(), t.address.Peek()))
+		t.edited = false
+		return true
+	})
+	p.browser.address = input
+	return input
+}
+
 func (p *Panels) localBrowserView(g *browserTabs, t *webTab) {
 	ui.Current().After(0, func() {
 		if t.view != nil && t.view.IsDestroyed() {
@@ -621,35 +710,25 @@ func (p *Panels) localBrowserView(g *browserTabs, t *webTab) {
 			}
 		}
 	}
-	visit := func() { p.navigate(g, t, t.address.Peek()) }
 	toolbar(func() {
 		toolButton("arrow-left", 24, 14, "后退", withPage((*mygo.Page).GoBack))
 		toolButton("arrow-right", 24, 14, "前进", withPage((*mygo.Page).GoForward))
 		toolButton("refresh", 24, 14, "重新加载网页", withPage((*mygo.Page).Reload))
-		address := ui.TextInput(t.address).Placeholder("输入网址或搜索").OnSubmit(visit).Label("浏览器地址")
-		address.OnChange(func() { t.edited = true }).OnKey(func(e ui.KeyEvent) bool {
-			if e.Key != ui.KeyEscape {
-				return false
-			}
-			t.address.Set(firstNonEmpty(t.location.Peek(), t.address.Peek()))
-			t.edited = false
-			return true
-		})
+		address := p.addressInput(g, t)
 		if t.focusAddress {
 			address.AutoFocus()
 			t.focusAddress = false
 			ui.Current().After(0, func() { address.Focus() })
 		}
-		address.Style(kit.Grow, text12)
-		toolButton("arrow-up-right", 24, 14, "访问", visit)
+		toolButton("arrow-up-right", 24, 14, "访问", func() { p.navigate(g, t, t.address.Peek()) })
 	})
 	ui.Show(func() bool { return t.problem.Get() != "" }, func() {
 		ui.Text(t.problem).Role(ui.RoleAlert).Style(text12, st.TextColor(kit.Red), st.Padding(8))
 	})
 	ui.Show(func() bool { return t.location.Get() != "" }, func() {
 		toolbar(func() {
-			toolButton("arrow-up-right", 24, 14, "在系统浏览器中打开", func() { p.shell.OpenURL(t.location.Peek()) })
-			toolButton("copy", 24, 14, "复制网址", func() { ui.Current().WriteClipboard(t.location.Peek()) })
+			toolButton("external", 24, 14, "在系统浏览器中打开", func() { p.shell.OpenURL(t.here()) })
+			toolButton("copy", 24, 14, "复制网址", func() { ui.Current().WriteClipboard(t.here()) })
 			toolButton("camera", 24, 14, "截图添加到草稿", func() {
 				if t.view == nil || p.AttachImage == nil {
 					return
@@ -672,7 +751,7 @@ func (p *Panels) localBrowserView(g *browserTabs, t *webTab) {
 			toolButton("wrench", 24, 14, "开发者工具", withPage((*mygo.Page).OpenDevTools))
 			textButton("", "引用网址", 24, func() {
 				if p.Draft != nil {
-					p.Draft(t.location.Peek())
+					p.Draft(t.here())
 				}
 			})
 		})

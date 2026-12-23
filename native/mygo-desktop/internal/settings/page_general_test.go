@@ -97,6 +97,48 @@ func TestToolModel(t *testing.T) {
 	r.want("磁盘已满")
 }
 
+// 改回自动选择时，后台的回执里没有 toolModel，界面要跟着显示自动选出的模型。
+func TestToolModelBackToAutomatic(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	models := fields(r.snapshot, "models")
+	models["toolModel"], models["resolvedToolModel"] = "mock/mock-model", "mock/mock-model"
+	r.backend.set("saveSettings", doc{"status": "committed", "modelSelection": doc{"projectId": "p1", "hasRunningTasks": false, "preferenceRevision": 1, "configRevision": "config:2", "models": doc{"visionModelEnabled": false}}})
+	r.open("通用")
+	r.click("工具模型")
+	r.Advance(300 * time.Millisecond)
+	r.click("自动选择")
+	if input := fields(fields(r.last("saveSettings")[1]), "models"); !same(input["toolModel"], doc{}) {
+		t.Fatalf("应提交空的工具模型：%v", input)
+	}
+	saved := fields(r.c.draft.snapshot.Peek(), "models")
+	if has(saved, "toolModel") || has(saved, "resolvedToolModel") || len(list(saved, "configured")) == 0 || at(saved, "visionModelEnabled") != false {
+		t.Errorf("保存后的模型设置不对：%v", saved)
+	}
+	if str(r.c.draft.snapshot.Peek(), "configRevision") != "config:2" {
+		t.Error("没有换上新的配置版本")
+	}
+	r.want("暂无可用工具模型，请先在「模型供应商」中配置。")
+}
+
+// 换掉模型后，之前那个模型的测试结果不再出现。
+func TestLateModelTestIsDropped(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.open("通用")
+	var test *modelTest
+	ui.Untrack(func() any { test = r.c.modelTest(); return nil })
+	r.backend.holdOp("testModelConfiguration")
+	test.run(doc{"alias": "first"})
+	r.settle()
+	test.clear()
+	if test.running.Peek() {
+		t.Error("换模型后应能立即测试新的模型")
+	}
+	r.reply("testModelConfiguration", doc{"ok": false, "message": "旧模型的错误"}, nil)
+	if test.last.Peek() != nil {
+		t.Errorf("显示了旧模型的结果：%v", test.last.Peek())
+	}
+}
+
 func TestCodingAgent(t *testing.T) {
 	r := newRig(t, 1240, 820)
 	r.open("通用")

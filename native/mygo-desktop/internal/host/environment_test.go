@@ -66,6 +66,30 @@ func TestEnvironmentDropsFormalSettings(t *testing.T) {
 	}
 }
 
+// 从 Finder 启动时没有语言设置，终端里的中文要靠 UTF-8 才能正常显示；用户自己设过的不改。
+func TestEnvironmentLocale(t *testing.T) {
+	for _, tc := range []struct {
+		current []string
+		want    string
+	}{
+		{nil, "LANG=en_US.UTF-8"},
+		{[]string{"LANG="}, "LANG=en_US.UTF-8"},
+		{[]string{"LANG=zh_CN.UTF-8"}, "LANG=zh_CN.UTF-8"},
+		{[]string{"LC_ALL=ja_JP.UTF-8"}, ""},
+		{[]string{"LC_CTYPE=UTF-8"}, ""},
+	} {
+		got := ""
+		for _, entry := range (Layout{}).Environment(tc.current) {
+			if strings.HasPrefix(entry, "LANG=") {
+				got = entry
+			}
+		}
+		if got != tc.want {
+			t.Errorf("%q 得到 %q，想要 %q", tc.current, got, tc.want)
+		}
+	}
+}
+
 func TestSharedProfileAndIsolation(t *testing.T) {
 	home := t.TempDir()
 	runtime := filepath.Join(home, "runtime")

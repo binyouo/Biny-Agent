@@ -25,6 +25,10 @@ type references struct {
 func newReferences(p *Panels, project string) *references {
 	return &references{p: p, project: project, query: ui.NewSignal(""), kind: ui.NewSignal(""), kinds: ui.NewSignalFunc[[]kit.SelectOption]([]kit.SelectOption{{Label: "全部类型"}}, nil), loading: ui.NewSignal(false), failure: ui.NewSignal(""), found: ui.NewSignalFunc[[]Reference](nil, nil), selected: ui.NewSignal[*Reference](nil)}
 }
+
+// at 是文件引用所在的目录。同一个会话可能稍后才换到自己的工作树，用的时候再取。
+func (r *references) at() checkout { return r.p.scope.Peek().checkout }
+
 func (r *references) begin(retry func()) int {
 	r.request++
 	r.retry = retry
@@ -60,13 +64,17 @@ func (r *references) search() {
 		if r.finish(id, err) {
 			r.found.Set(found)
 		}
-	}, "referenceSearch", r.project, query, kind, zone)
+	}, "referenceSearch", r.at().args(query, kind, zone, nil)...)
 }
 func (r *references) choose(ref Reference) {
 	id := r.begin(func() { r.choose(ref) })
 	project := ref.ProjectID
 	if project == "" {
 		project = r.project
+	}
+	at := checkout{project: project}
+	if project == r.project {
+		at = r.at()
 	}
 	r.p.shell.Client.Invoke(func(value Reference, err error) {
 		if r.finish(id, err) {
@@ -75,7 +83,7 @@ func (r *references) choose(ref Reference) {
 			}
 			r.selected.Set(&value)
 		}
-	}, "referenceResolve", project, ref.URI)
+	}, "referenceResolve", at.args(ref.URI)...)
 }
 func (r *references) view() {
 	if len(r.kinds.Peek()) == 1 {

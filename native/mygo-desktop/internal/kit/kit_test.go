@@ -84,6 +84,24 @@ func TestWorkingIndicatorStopsAfterUnmount(t *testing.T) {
 	}
 }
 
+// 保存好的文件可以从提示里直接定位，提示也比普通提示留得久。
+func TestSavedNoticeReveals(t *testing.T) {
+	n, revealed := NewNotices(), ""
+	n.Reveal = func(path string) { revealed = path }
+	tt := ui.NewTester(n.View, 600, 300)
+	defer tt.Close()
+	n.Saved("已下载“a.pdf”", "/Users/me/Downloads/a.pdf")
+	tt.Advance(3 * time.Second)
+	if err := tt.Click(RevealLabel()); err != nil || revealed != "/Users/me/Downloads/a.pdf" {
+		t.Fatalf("%v %q", err, revealed)
+	}
+	tt.MoveTo(ui.Point{X: 1, Y: 299})
+	tt.Advance(8 * time.Second)
+	if n.Current().Text != "" {
+		t.Fatal("提示没有自动消失")
+	}
+}
+
 func TestNoticesQueueInsteadOfDropping(t *testing.T) {
 	n := NewNotices()
 	n.Error("出错了")

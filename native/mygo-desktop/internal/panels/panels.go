@@ -69,6 +69,8 @@ type Host struct {
 	NewPage PageFactory
 	// WindowOrigin 是窗口内容区左上角在屏幕上的位置。
 	WindowOrigin func() (x, y float32)
+	// Isolated 表示当前会话在独立的 Git 工作树里执行，文件、终端和提交都针对那份目录。
+	Isolated func() bool
 	// MarkWeb 登记正在显示的网页视图，窗口截图时单独拍下。
 	MarkWeb     func(ui.Element, *mygo.WebView)
 	AttachImage func([]byte)
@@ -100,13 +102,28 @@ type Panels struct {
 	renderResizing *ui.Signal[bool]
 	renderFull     *ui.Signal[bool]
 
-	terminals map[string]*terminals
-	browser   *browser
+	terminals map[checkout]*terminals
+	// commits 让写了一半的提交说明和勾选在切换会话后仍然保留。
+	commits map[checkout]*commit
+	browser *browser
+}
+
+// checkout 是面板操作的代码目录。独立工作树会话有自己的一份，其余会话共用项目目录。
+type checkout struct{ project, session string }
+
+// args 把会话附在参数末尾，后端据此找到工作树。
+func (c checkout) args(args ...any) []any {
+	args = append([]any{c.project}, args...)
+	if c.session != "" {
+		args = append(args, c.session)
+	}
+	return args
 }
 
 // scope 是一个会话范围内的面板状态。切换会话或项目时整体换新，迟到的结果只会写进旧范围。
 type scope struct {
 	project, source string
+	checkout        checkout
 	files           *files
 	commit          *commit
 	references      *references
@@ -120,7 +137,7 @@ func New(shell desk.Shell, project ui.Reader[desk.Project], session ui.Reader[de
 		open: ui.NewSignal(false), pinned: ui.NewSignal(false), view: ui.NewSignal(Files), visited: map[View]*ui.Signal[bool]{}, ready: ui.NewSignal(false),
 		width: ui.NewSignal[float32](defaultWidth), resizing: ui.NewSignal(false), snapping: ui.NewSignal(false), expanded: ui.NewSignal(false), window: ui.NewSignal[float32](1240),
 		gitCount: ui.NewSignal(0), rail: newRailState(), renderWidth: ui.NewSignal[float32](renderDefaultWidth), renderResizing: ui.NewSignal(false), renderFull: ui.NewSignal(false),
-		terminals: map[string]*terminals{},
+		terminals: map[checkout]*terminals{}, commits: map[checkout]*commit{},
 	}
 	for _, info := range viewInfos {
 		p.visited[info.id] = ui.NewSignal(false)
@@ -133,9 +150,30 @@ func New(shell desk.Shell, project ui.Reader[desk.Project], session ui.Reader[de
 
 func (p *Panels) newScope() *scope {
 	project, source := p.source(ui.Untrack(p.project.Get), ui.Untrack(p.session.Get))
-	s := &scope{project: project, source: source, renderings: ui.NewSignalFunc(renderings{}, func(a, b renderings) bool { return false })}
-	s.files, s.commit, s.references = newFiles(p, s), newCommit(p, project), newReferences(p, project)
+	s := &scope{project: project, source: source, checkout: p.checkout(), renderings: ui.NewSignalFunc(renderings{}, func(a, b renderings) bool { return false })}
+	if p.commits[s.checkout] == nil {
+		p.commits[s.checkout] = newCommit(p, s.checkout)
+	}
+	s.files, s.commit, s.references = newFiles(p, s), p.commits[s.checkout], newReferences(p, project)
 	return s
+}
+
+// adopt 换上新范围，工具条上的变更数先沿用这份目录上次读到的状态。
+func (p *Panels) adopt(s *scope) {
+	p.scope.Set(s)
+	count := 0
+	if status := s.commit.status.Peek(); status != nil {
+		count = len(status.Files)
+	}
+	p.gitCount.Set(count)
+}
+
+func (p *Panels) checkout() checkout {
+	at := checkout{project: ui.Untrack(p.project.Get).ID}
+	if at.project != "" && p.Isolated != nil && ui.Untrack(p.Isolated) {
+		at.session = ui.Untrack(p.session.Get).SessionID
+	}
+	return at
 }
 
 func (p *Panels) source(project desk.Project, session desk.SessionRef) (id, source string) {
@@ -154,12 +192,20 @@ func (p *Panels) sync() {
 	project, source := p.source(ui.Untrack(p.project.Get), ui.Untrack(p.session.Get))
 	before := p.scope.Peek()
 	if before.project == project && before.source == source {
+		// 会话目录稍后才读到时，同一个会话也可能从项目目录换到工作树，已打开的面板原地重读。
+		if before.checkout != p.checkout() {
+			next := p.newScope()
+			next.renderings, next.references = before.renderings, before.references
+			p.adopt(next)
+			if p.open.Peek() {
+				p.entered(p.view.Peek())
+			}
+		}
 		return
 	}
 	changed := before.project != project
 	if changed {
 		p.pinned.Set(false)
-		p.gitCount.Set(0)
 	}
 	if changed || !p.pinned.Peek() || p.view.Peek() == Rendering {
 		p.setOpen(false)
@@ -167,7 +213,7 @@ func (p *Panels) sync() {
 	p.renderFull.Set(false)
 	p.renderResizing.Set(false)
 	p.rail.reset()
-	p.scope.Set(p.newScope())
+	p.adopt(p.newScope())
 	if p.view.Peek() == Rendering {
 		p.view.Set(Files)
 	}
@@ -259,7 +305,7 @@ func (p *Panels) entered(view View) {
 		if g.current.Peek() == nil {
 			g.add(p.shell.Prefs.Bool("browser.private"))
 		}
-		p.browser.preview(p.scope.Peek().project).enter()
+		p.browser.preview(p.scope.Peek().checkout).enter()
 	}
 	if view == Files {
 		p.scope.Peek().files.load()
@@ -320,20 +366,20 @@ func (p *Panels) PreviewReference(reference Reference) {
 	p.Show(References)
 }
 
-// PreviewFile 在文件面板预览项目内的文件，已经显示同一文件时不重复读取。
+// PreviewFile 在文件面板预览项目内的文件。已经显示同一文件时也重读一次，任务可能刚改过它。
 func (p *Panels) PreviewFile(path string) {
 	p.sync()
 	p.cancelReservation()
-	p.previewFile(path, false)
+	p.previewFile(path)
 }
 
-func (p *Panels) previewFile(path string, refresh bool) {
+func (p *Panels) previewFile(path string) {
 	s := p.scope.Peek()
 	if s.project == "" {
 		return
 	}
 	p.enter(Files)
-	s.files.preview(path, refresh)
+	s.files.preview(path)
 }
 
 // Reservation 为异步解析的文件引用占位：期间用户打开了别的内容，结果就不再抢占面板。
@@ -379,10 +425,34 @@ func (r *Reservation) Open(path string) {
 		return
 	}
 	p.reserved = nil
-	p.previewFile(path, false)
+	p.previewFile(path)
 }
 
 func (p *Panels) cancelReservation() { p.reserved = nil }
+
+// Restarted 在后台进程就绪时调用。终端、预览服务和共享网页都随上一个进程结束，不能再连着旧编号。
+func (p *Panels) Restarted() {
+	var lost []string
+	add := func(name string, gone bool) {
+		if gone && !slices.Contains(lost, name) {
+			lost = append(lost, name)
+		}
+	}
+	for _, g := range p.terminals {
+		add("终端", g.drop())
+	}
+	for _, v := range p.browser.previews {
+		add("预览服务", v.drop())
+	}
+	add("共享网页", p.browser.drop())
+	if len(lost) == 0 {
+		return
+	}
+	p.shell.Tell("后台重新启动过，之前的" + strings.Join(lost, "、") + "已经结束。")
+	if p.open.Peek() {
+		p.entered(p.view.Peek())
+	}
+}
 
 // views 是当前可用的面板，预览只在有内容时出现。
 func (p *Panels) views() []viewInfo {
@@ -405,6 +475,9 @@ func (p *Panels) mount() {
 	c := ui.Current()
 	source := func() string {
 		_, source := p.source(p.project.Get(), p.session.Get())
+		if p.Isolated != nil && p.Isolated() {
+			source += ":isolated"
+		}
 		return source
 	}
 	ui.Watch(source, func(_, _ string) { p.sync() })

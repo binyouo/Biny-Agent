@@ -6,6 +6,8 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
 )
 
 func TestProjectTree(t *testing.T) {
@@ -191,5 +193,81 @@ func TestMessageSnippetRange(t *testing.T) {
 	if args[1] != ref.URI || args[2] != float64(0) || args[3] != float64(8) || attached.URI != "biny://snippet/q" {
 		t.Fatalf("%+v %+v", args, attached)
 	}
+	r.clean()
+}
+
+// 独立工作树会话看到的文件、终端、预览和提交都来自它自己的目录，不是项目目录。
+func TestIsolatedSessionUsesItsCheckout(t *testing.T) {
+	isolated := ui.NewSignal(false)
+	branches := map[string]string{}
+	r := newRig(t, 1480, 920, func(r *rig) {
+		r.panels.Isolated = isolated.Get
+		r.panels.GitStatusChanged = func(project, branch string, dirty bool) { branches[project] = branch }
+	})
+	last := func(args []any) any { return args[len(args)-1] }
+	r.backend.results["listWorkspaceDirectory"] = answer(func(args []any) (any, error) {
+		return directory{Entries: []fileEntry{{Name: "README.md", Path: "README.md", Kind: "file"}}}, nil
+	})
+	r.backend.results["readWorkspaceFile"] = answer(func(args []any) (any, error) {
+		return preview{Path: "README.md", Content: map[bool]string{true: "工作树里的内容", false: "项目里的内容"}[last(args) == "s1"]}, nil
+	})
+	r.backend.results["projectGitStatus"] = answer(func(args []any) (any, error) {
+		if last(args) == "s1" {
+			return gitStatus{Branch: "biny/wt", Revision: "w1", Files: []gitFile{{Path: "README.md", Status: " M"}}}, nil
+		}
+		return gitStatus{Branch: "main", Revision: "m1"}, nil
+	})
+	r.backend.results["projectPreviewAvailability"] = previewAvailability{Available: true, Command: "npm run dev"}
+	r.backend.results["projectPreviewStatus"] = previewStatus{Kind: "stopped"}
+	r.panels.PreviewFile("README.md")
+	r.run(400 * time.Millisecond)
+	r.want("项目里的内容")
+
+	// 会话在工作树里执行这件事稍后才读到，打开着的面板换到新目录。
+	isolated.Set(true)
+	r.settle()
+	r.click("README.md")
+	r.want("工作树里的内容")
+	r.wantNo("项目里的内容")
+
+	r.panels.Show(Commit)
+	r.settle()
+	r.want("当前分支 biny/wt", "变更（1）")
+	if node := r.node(ui.RoleButton, "当前分支 biny/wt"); !node.Disabled {
+		t.Fatal("工作树固定在自己的分支上，不应能切换")
+	}
+	if len(r.backend.named("listProjectBranches")) != 0 || branches["p1"] == "biny/wt" {
+		t.Fatalf("工作树的分支不能当成项目的分支：%v", branches)
+	}
+	r.panels.Show(Browser)
+	r.settle()
+	if args := r.backend.named("projectPreviewStatus"); len(args) == 0 || last(args[len(args)-1].Args) != "s1" {
+		t.Fatalf("预览应针对工作树：%+v", args)
+	}
+
+	// 引用里的文件也按它的目录查找，不把消息限制在这个会话里。
+	ref := Reference{URI: "biny://file/README.md", Label: "README.md", Kind: "file", ProjectID: "p1"}
+	r.backend.results["referenceSearch"], r.backend.results["referenceResolve"] = []Reference{ref}, ref
+	r.panels.Show(References)
+	r.settle()
+	r.focus("查找引用")
+	r.Type("README")
+	r.KeyPress(0, ui.KeyEnter)
+	r.settle()
+	r.click("README.md")
+	if args := r.count("referenceSearch", 1).Args; len(args) != 6 || args[4] != nil || args[5] != "s1" {
+		t.Fatalf("查找引用没有带上会话：%v", args)
+	}
+	if args := r.count("referenceResolve", 1).Args; len(args) != 3 || args[1] != ref.URI || args[2] != "s1" {
+		t.Fatalf("读取引用没有带上会话：%v", args)
+	}
+
+	// 换到同一项目里不在工作树的会话，回到项目目录。
+	isolated.Set(false)
+	r.session.Set(desk.SessionRef{ProjectID: "p1", SessionID: "s2"})
+	r.settle()
+	r.panels.Show(Commit)
+	r.settle()
+	r.want("当前分支 main")
 	r.clean()
 }

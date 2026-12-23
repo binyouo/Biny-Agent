@@ -393,7 +393,7 @@ func (d *deliveryView) blocked() string {
 	switch {
 	case state.Busy:
 		return "Biny 正在运行，结束后再操作"
-	case state.Conflict != "":
+	case state.Conflict != nil:
 		return "会话已在另一个应用中打开"
 	}
 	return ""

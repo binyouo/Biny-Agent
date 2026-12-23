@@ -101,18 +101,19 @@ func fileLocation(name string) string {
 
 type files struct {
 	p                        *Panels
-	project                  string
+	at                       checkout
 	dirs                     map[string]*directory
 	revision                 *ui.Signal[int]
 	expanded                 *ui.Set[string]
 	selected                 *ui.Signal[*preview]
+	reading                  *preview
 	filter, hidden, hideTree *ui.Signal[bool]
 	query                    *ui.Signal[string]
 	treeWidth                *ui.Signal[float32]
 }
 
 func newFiles(p *Panels, s *scope) *files {
-	return &files{p: p, project: s.project, dirs: map[string]*directory{}, revision: ui.NewSignal(0), expanded: ui.NewSet[string](), selected: ui.NewSignal[*preview](nil), filter: ui.NewSignal(false), hidden: ui.NewSignal(false), hideTree: ui.NewSignal(false), query: ui.NewSignal(""), treeWidth: ui.NewSignal[float32](200)}
+	return &files{p: p, at: s.checkout, dirs: map[string]*directory{}, revision: ui.NewSignal(0), expanded: ui.NewSet[string](), selected: ui.NewSignal[*preview](nil), filter: ui.NewSignal(false), hidden: ui.NewSignal(false), hideTree: ui.NewSignal(false), query: ui.NewSignal(""), treeWidth: ui.NewSignal[float32](200)}
 }
 func (f *files) load() { f.readDir(".", false) }
 func (f *files) readDir(name string, refresh bool) {
@@ -138,7 +139,7 @@ func (f *files) readDir(name string, refresh bool) {
 			d.Entries = result.Entries
 		}
 		f.revision.Set(f.revision.Peek() + 1)
-	}, "listWorkspaceDirectory", f.project, name)
+	}, "listWorkspaceDirectory", f.at.args(name)...)
 }
 func (f *files) refresh() {
 	for name := range f.dirs {
@@ -149,7 +150,7 @@ func (f *files) refresh() {
 		}
 	}
 	if current := f.selected.Peek(); current != nil {
-		f.preview(current.Path, true)
+		f.preview(current.Path)
 	}
 }
 func (f *files) abandonLoading() {
@@ -157,14 +158,17 @@ func (f *files) abandonLoading() {
 		f.selected.Set(nil)
 	}
 }
-func (f *files) preview(name string, refresh bool) {
-	if current := f.selected.Peek(); !refresh && current != nil && current.Path == name && current.failure == "" {
-		return
+
+// preview 读取并显示一个文件。重读时先留着已有内容，文字没有变化就不重建，滚动位置随之保留。
+func (f *files) preview(name string) {
+	request, shown := &preview{Path: name, loading: true}, f.selected.Peek()
+	if shown == nil || shown.Path != name || shown.failure != "" {
+		shown = request
+		f.selected.Set(request)
 	}
-	request := &preview{Path: name, loading: true}
-	f.selected.Set(request)
+	f.reading = request
 	f.p.shell.Client.Invoke(func(result preview, err error) {
-		if f.selected.Peek() != request || f.p.scope.Peek().files != f {
+		if f.reading != request || f.selected.Peek() != shown || f.p.scope.Peek().files != f {
 			return
 		}
 		if err != nil {
@@ -173,8 +177,11 @@ func (f *files) preview(name string, refresh bool) {
 		if result.Path == "" {
 			result.Path = name
 		}
-		f.selected.Set(&result)
-	}, "readWorkspaceFile", f.project, name)
+		// 图片和音视频按路径另外读取，每次都重建。
+		if result != *shown || result.Binary || fileImageExt(path.Ext(name)) {
+			f.selected.Set(&result)
+		}
+	}, "readWorkspaceFile", f.at.args(name)...)
 }
 func (f *files) toggle(name string) {
 	if f.expanded.PeekHas(name) {
@@ -260,7 +267,7 @@ func (f *files) visible() []treeRow {
 		status := func(text string, retry bool) {
 			items = append(items, treeRow{fileEntry: fileEntry{Path: name, Kind: "state"}, depth: depth, message: text, retry: retry})
 		}
-		if d == nil || d.loading {
+		if d == nil || d.loading && d.Entries == nil {
 			status("正在读取目录…", false)
 			return
 		}
@@ -360,12 +367,12 @@ func (f *files) runHtml(name string) {
 			f.p.shell.Fail(fmt.Errorf("没有可运行的 HTML 预览地址"))
 			return
 		}
-		if f.p.scope.Peek().project != f.project {
+		if f.p.scope.Peek().checkout != f.at {
 			return
 		}
-		f.p.browser.action(f.project, map[string]any{"type": "new", "url": result.URL})
+		f.p.browser.action(f.at.project, map[string]any{"type": "new", "url": result.URL})
 		f.p.Show(Browser)
-	}, "htmlPreviewUrl", f.project, name)
+	}, "htmlPreviewUrl", f.at.args(name)...)
 }
 
 func (f *files) imageDocument(file *preview) {
@@ -384,7 +391,7 @@ func (f *files) imageDocument(file *preview) {
 			} else {
 				failure.Set("图片无法内联预览，请使用系统应用打开。")
 			}
-		}, "readInlineImage", f.project, file.Path, false)
+		}, "readInlineImage", f.at.args(file.Path, false)...)
 		ui.Dynamic(func() {
 			src := source.Get()
 			why := failure.Get()
@@ -433,7 +440,7 @@ func (f *files) mediaDocument(file *preview, kind string) {
 				return
 			}
 			address.Set(a)
-		}, "getWorkspaceMediaUrl", f.project, file.Path)
+		}, "getWorkspaceMediaUrl", f.at.args(file.Path)...)
 		open := func() {
 			if p := player.Peek(); p != nil {
 				p.Play()
@@ -509,7 +516,7 @@ func fileMediaControls(p *ui.VideoPlayer, kind, name string) {
 
 func (f *files) document(file *preview) {
 	closeFile := func() { f.selected.Set(nil); f.hideTree.Set(false) }
-	refresh := func() { f.preview(file.Path, true) }
+	refresh := func() { f.preview(file.Path) }
 	toolbar(func() {
 		ui.Show(f.narrow, func() { toolButton("arrow-left", 24, 14, "返回文件列表", closeFile) })
 		ui.Text(file.Path).Tooltip(file.Path).TruncateStart().Style(kit.Grow, st.SingleLine(true))
@@ -518,7 +525,7 @@ func (f *files) document(file *preview) {
 			if ext == ".html" || ext == ".htm" {
 				textButton("globe", "运行页面", 24, func() { f.runHtml(file.Path) })
 			}
-			toolButton("external", 24, 14, "使用系统应用打开", func() { f.p.shell.Client.Run(f.p.shell.Fail, "openWorkspaceFile", f.project, file.Path) })
+			toolButton("external", 24, 14, "使用系统应用打开", func() { f.p.shell.Client.Run(f.p.shell.Fail, "openWorkspaceFile", f.at.args(file.Path)...) })
 		}
 		toolButton("refresh", 24, 14, "重新读取", refresh)
 		ui.Show(func() bool { return !f.narrow() }, func() {

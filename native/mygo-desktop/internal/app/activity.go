@@ -202,7 +202,7 @@ func (v *timelineView) activityImages(group ActivityImages) {
 				continue
 			}
 			if strings.HasPrefix(src, "data:image/") {
-				v.s.chatImage(parser.Inline{Text: label, Dest: src}, "")
+				v.s.chatImage(parser.Inline{Text: label, Dest: src}, mediaRoot{})
 			}
 		}
 		if group.Caption != "" {

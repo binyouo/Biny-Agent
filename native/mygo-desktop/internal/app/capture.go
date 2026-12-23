@@ -73,10 +73,14 @@ type captureOptions struct {
 	Rect    *struct{ X, Y, Width, Height float32 }
 }
 
+const blankWebNotice = "有网页内容没有拍到，那一块是空白的"
+
 type captureShot struct {
 	image *image.RGBA
 	// private 是会话标题和邮箱的位置。
 	private []image.Rectangle
+	// blank 表示有网页没有拍到，画面里那一块是空的。
+	blank bool
 }
 
 // captureEditor 是「截取窗口」：拍下当前窗口，裁剪、打码、换背景后复制或保存。
@@ -278,16 +282,18 @@ func cutCapture(data []byte, window ui.Size, area ui.Rect, titles []ui.Rect, web
 		ceil := func(v float32) int { return int(math.Ceil(float64(v))) }
 		return image.Rect(floor(r.X*sx), floor(r.Y*sy), ceil((r.X+r.W)*sx), ceil((r.Y+r.H)*sy)).Intersect(full.Rect)
 	}
-	for _, web := range webs {
-		if picture, err := decodeCapture(<-web.data); err == nil {
-			underlayCapture(full, picture, pixels(web.bounds))
-		}
-	}
 	keep := pixels(area)
 	if keep.Empty() {
 		return nil, errors.New("要截取的区域不在窗口里")
 	}
 	shot := &captureShot{image: image.NewRGBA(image.Rect(0, 0, keep.Dx(), keep.Dy()))}
+	for _, web := range webs {
+		if picture, err := decodeCapture(<-web.data); err == nil {
+			underlayCapture(full, picture, pixels(web.bounds))
+		} else if pixels(web.bounds).Overlaps(keep) {
+			shot.blank = true
+		}
+	}
 	for y := range keep.Dy() {
 		copy(shot.image.Pix[y*shot.image.Stride:], full.Pix[full.PixOffset(keep.Min.X, keep.Min.Y+y):full.PixOffset(keep.Min.X, keep.Min.Y+y)+keep.Dx()*4])
 	}
@@ -330,7 +336,11 @@ func (s *Store) SaveWindowCapture(body json.RawMessage, done func(any, error)) {
 						done(nil, err)
 						return
 					}
-					done(map[string]any{"path": input.OutputPath, "width": shot.image.Rect.Dx(), "height": shot.image.Rect.Dy()}, nil)
+					saved := map[string]any{"path": input.OutputPath, "width": shot.image.Rect.Dx(), "height": shot.image.Rect.Dy()}
+					if shot.blank {
+						saved["warning"] = blankWebNotice
+					}
+					done(saved, nil)
 				})
 			}()
 		}
@@ -381,6 +391,9 @@ func (e *captureEditor) take(wait time.Duration) {
 				e.history.Set(nil)
 				e.fail(err)
 				return
+			}
+			if shot.blank {
+				e.notice.Set(blankWebNotice)
 			}
 			e.hasPrivate.Set(len(shot.private) > 0)
 			e.history.Set([]captureEdit{{crop: shot.image.Rect}})
@@ -885,7 +898,11 @@ func (e *captureEditor) sidebar() {
 			})
 		}
 		option("阴影", e.shadow)
-		ui.Show(e.hasPrivate, func() { option("模糊会话标题和邮箱", e.hidePrivate) })
-		ui.Text("邮箱、账号等其他内容不会自动遮住，请用「打码」框选。").Style(kit.Font(11), st.LineHeight(1.5), st.TextColor(kit.Tertiary))
+		hide, hint := "模糊会话标题和邮箱", "账号等其他内容不会自动遮住，很小的邮箱也可能漏掉。分享前请检查，需要时用「打码」框选。"
+		if e.s.platform.TextReader == "" {
+			hide, hint = "模糊会话标题", "邮箱、账号等其他内容不会自动遮住，请用「打码」框选。"
+		}
+		ui.Show(e.hasPrivate, func() { option(hide, e.hidePrivate) })
+		ui.Text(hint).Style(kit.Font(11), st.LineHeight(1.5), st.TextColor(kit.Tertiary))
 	})
 }

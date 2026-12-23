@@ -166,8 +166,8 @@ func (d automationDraft) input(original *automation, session string, now time.Ti
 			}
 		}
 		next := schedule{IntervalMs: every * length}
-		if next.IntervalMs < 60_000 {
-			return bad("间隔至少为 1 分钟")
+		if next.IntervalMs < 100 {
+			return bad("间隔至少为 100 毫秒")
 		}
 		if next.IntervalMs > 8.64e15-float64(now.UnixMilli()) || next.IntervalMs > 1<<53-1 {
 			return bad("间隔太长")

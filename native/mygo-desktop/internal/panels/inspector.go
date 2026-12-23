@@ -150,13 +150,13 @@ func (p *Panels) column() {
 // page 是一个打开过的面板，切走后保留内容和滚动位置，只是不再显示。
 func (p *Panels) page(info viewInfo) {
 	hidden := func() bool { return p.view.Get() != info.id }
-	ui.Column().Role(ui.RoleTabPanel).Label(info.label).IgnoreInput(hidden).AccessHidden(hidden).Style(
+	area := ui.Column().Role(ui.RoleTabPanel).Label(info.label).IgnoreInput(hidden).AccessHidden(hidden).Style(
 		st.Position(st.Absolute), st.Insets(0), st.Overflow(st.Clip), st.When(hidden, st.Opacity(0), st.X(8)), st.Enter(st.Opacity(0), st.X(8)),
 		ui.Animate(&ui.Transition{Animation: ui.Animation{Duration: kit.Base, Ease: kit.EaseEmphasized}, Opacity: true, Pose: true}),
 	).Children(func() {
 		switch info.id {
 		case Terminal:
-			ui.DynamicOn(func() string { return p.project.Get().ID }, p.terminalView)
+			ui.DynamicOn(func() checkout { return p.scope.Get().checkout }, p.terminalView)
 		case Browser:
 			ui.DynamicOn(func() string { return p.project.Get().ID }, p.browserView)
 		default:
@@ -185,6 +185,9 @@ func (p *Panels) page(info viewInfo) {
 			})
 		}
 	})
+	if info.id == Browser {
+		p.browser.area = area
+	}
 }
 
 var tabLabel = st.Of(text12, st.FontWeight(st.Medium))

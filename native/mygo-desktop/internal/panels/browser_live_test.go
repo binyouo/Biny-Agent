@@ -195,6 +195,13 @@ func TestLiveBrowserPopups(t *testing.T) {
 		t.Fatal(answered)
 	}
 	r.wantNo("继续吗？")
+	r.update(map[string]any{"dialog": map[string]any{"confirm": true, "message": "meet.example 想使用摄像头，要允许吗？", "refuse": "不允许", "agree": "允许"}})
+	r.want("不允许", "允许")
+	r.Key(0, ui.KeyEnter)
+	refused, _ := r.events()
+	if len(refused) != 1 || refused[0]["accept"] != false {
+		t.Fatal("网页的请求不能被一次回车同意", refused)
+	}
 	r.update(map[string]any{"dialog": map[string]any{"confirm": false, "message": "完成"}})
 	r.wantNo("取消")
 	r.update(map[string]any{"cursor": "hand"})

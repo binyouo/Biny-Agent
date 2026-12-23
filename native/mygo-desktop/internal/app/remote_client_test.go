@@ -226,6 +226,47 @@ func TestRemoteWindowConversation(t *testing.T) {
 	}
 }
 
+// 离开会话后才失败的发送要有提示，写好的文字留在那个会话里。
+func TestRemoteWindowKeepsDraftsPerSession(t *testing.T) {
+	q := newRemoteRig(t)
+	q.connect(false)
+	q.chat(remoteTurn...)
+	q.backend.holdOp("send")
+	q.typeDraft("Unsent work")
+	q.click("发送")
+	q.click("返回")
+	q.want("新建会话")
+	q.backend.named("send")[0].reply <- response{err: errors.New("主机拒绝了这条消息")}
+	q.settle()
+	q.want("主机拒绝了这条消息")
+	if q.remote.draft.Peek() == "Unsent work" && q.remote.page.Peek().kind == remoteChat {
+		t.Fatal("应停留在会话列表")
+	}
+	q.backend.set("remote.request", params{"items": []params{{"id": "s1", "title": "Earlier work"}, {"id": "s2", "title": "Second"}}})
+	q.click("Earlier work")
+	if q.remote.draft.Peek() != "Unsent work" {
+		t.Fatalf("回到会话后草稿丢失：%q", q.remote.draft.Peek())
+	}
+}
+
+// 新建会话的答复迟到时，不能把已经离开的用户拉进别的项目。
+func TestRemoteWindowIgnoresLateNewSession(t *testing.T) {
+	q := newRemoteRig(t)
+	q.connect(false)
+	q.backend.set("remote.request", params{"items": []params{{"id": "s1", "title": "Earlier work"}}})
+	q.click("Demo")
+	q.backend.holdOp("remote.request")
+	q.click("新建会话")
+	creating := q.backend.named("remote.request")
+	q.remote.back()
+	q.settle()
+	creating[len(creating)-1].reply <- response{value: params{"sessionId": "s9"}}
+	q.settle()
+	if page := q.remote.page.Peek(); page.kind != remoteProjects {
+		t.Fatalf("不应打开已经放弃的新会话：%+v", page)
+	}
+}
+
 func TestRemoteWindowReconnect(t *testing.T) {
 	saved := remoteRetryDelays
 	remoteRetryDelays = []time.Duration{time.Hour, time.Hour}

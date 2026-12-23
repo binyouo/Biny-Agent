@@ -175,9 +175,10 @@ func (d *sidebar) canLoadRoots(projectID string) bool {
 	if root.Initialized || root.Loading || root.Failed {
 		return !root.Initialized || root.Cursor != ""
 	}
+	// 首页也包含侧栏不显示的后台会话，按读到的总数判断还有没有下一页。
 	count := 0
-	for ref := range tree.sessions {
-		if ref.ProjectID == projectID {
+	for _, session := range d.s.catalog.sessions.Get() {
+		if session.ProjectID == projectID {
 			count++
 		}
 	}

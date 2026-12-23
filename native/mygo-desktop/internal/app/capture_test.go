@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"image"
 	"image/color"
 	"image/png"
@@ -120,6 +121,32 @@ func TestCaptureUnderlaysWebPages(t *testing.T) {
 			t.Errorf("(%d,%d) 是 %v，应为 %v", c.x, c.y, got, c.want)
 		}
 	}
+	if !shot.blank {
+		t.Error("没有拍到的网页没有标出来")
+	}
+	failed <- nil
+	if shot, err = cutCapture(encoded(t, window), ui.Size{Width: 100, Height: 50}, ui.Rect{W: 60, H: 50}, nil, []capturedWeb{{ui.Rect{X: 70, Y: 5, W: 10, H: 10}, failed}}); err != nil || shot.blank {
+		t.Errorf("截取范围以外的网页不影响结果：%v %v", shot, err)
+	}
+}
+
+func TestWindowCaptureTellsMissingWebContent(t *testing.T) {
+	r, _ := captureRig(t)
+	r.store.capture.marks.webs = map[int]captureWeb{0: {r.store.capture.marks.contents[firstKey(r.store.capture.marks.contents)], failingPage{}}}
+	r.store.CaptureWindow()
+	r.until("截图预览", func() bool { return r.store.capture.shown.Peek() != nil })
+	r.want("有网页内容没有拍到，那一块是空白的")
+}
+
+type failingPage struct{}
+
+func (failingPage) CapturePage() ([]byte, error) { return nil, errors.New("网页没有响应") }
+
+func firstKey[V any](values map[int]V) int {
+	for key := range values {
+		return key
+	}
+	return -1
 }
 
 // 找不到或读不出邮箱位置时不能当作没有邮箱。
@@ -185,6 +212,7 @@ func TestCaptureEditorWaitsForEmailCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	r.until("邮箱检查", func() bool { return !e.checking.Peek() })
+	r.want("模糊会话标题和邮箱", "很小的邮箱也可能漏掉")
 	if len(e.shot.private) != before+1 || len(e.layout().blurs) != before+1 {
 		t.Fatal("邮箱没有加进遮盖区域", e.shot.private)
 	}
@@ -245,7 +273,8 @@ func TestWindowCaptureEditor(t *testing.T) {
 	r.store.CaptureWindow()
 	r.until("截图预览", func() bool { return e.shown.Peek() != nil && len(e.shot.private) > 0 })
 	r.want("截取窗口")
-	r.want("模糊会话标题和邮箱")
+	r.want("模糊会话标题", "邮箱、账号等其他内容不会自动遮住")
+	r.wantNo("模糊会话标题和邮箱")
 	r.shot("capture")
 	if background := e.background.Peek(); background != "mist" {
 		t.Errorf("没有内置图片时应使用渐变背景，实际是 %q", background)

@@ -24,10 +24,16 @@ func TestSearchSettingsSave(t *testing.T) {
 func TestMaskingAudit(t *testing.T) {
 	r := newRig(t, 1240, 820)
 	r.backend.set("maskingOverview", maskOverview{Records: []maskSummary{
-		{ID: "new", Provider: "mock", Model: "new-model", Time: time.Now(), Count: 2, Kinds: map[string]int{"EMAIL": 2}},
+		{ID: "new", Provider: "mock", Model: "new-model", Time: time.Now(), Count: 2, Operation: "agent", SessionID: "session-123456", Kinds: map[string]int{"EMAIL": 2}},
 		{ID: "old", Provider: "archive", Model: "old-model", Time: time.Now().AddDate(0, 0, -10), Count: 1, Kinds: map[string]int{"TOKEN": 1}},
 	}})
-	r.backend.set("maskingDetail", doc{"preview": []any{doc{"role": "user", "path": "messages.0", "original": "PRIVATE-EXAMPLE", "masked": "[EMAIL_1]"}}})
+	r.backend.set("maskingDetail", func(args []any) any {
+		if args[1] == "old" {
+			return doc{"id": "old", "provider": "archive", "model": "old-model", "time": time.Now(), "count": 0, "preview": []any{doc{"role": "user", "path": "messages.0", "original": "PLAIN", "masked": "PLAIN-SENT"}}}
+		}
+		return doc{"id": "new", "provider": "mock", "model": "new-model", "time": time.Now(), "count": 2, "uniqueValues": 1, "kinds": doc{"EMAIL": 2}, "requestBytes": 2048, "operation": "agent", "sessionId": "session-123456",
+			"preview": []any{doc{"role": "user", "path": "messages.0", "original": "PRIVATE-EXAMPLE", "masked": "[EMAIL_1]"}}}
+	})
 	r.backend.set("privacy.preview", func(args []any) any {
 		tokens := []any{doc{"type": "text", "text": "邮箱 "}, doc{"type": "masked", "kind": "EMAIL", "original": "a@b.test", "masked": "{{EMAIL_x}}"}}
 		if str(args[0], "text") == "" {
@@ -49,6 +55,16 @@ func TestMaskingAudit(t *testing.T) {
 	r.wantNo("old-model")
 	r.click("清除筛选")
 	r.want("old-model")
+	// 详情里按列表顺序翻看，翻到别的记录后原文重新隐藏。
+	r.click("查看记录 new")
+	r.want("第 1 条，共 2 条", "发现 1 个值（邮箱 ×2），替换 2 处。")
+	r.click("显示原文")
+	r.click("下一条")
+	r.want("第 2 条，共 2 条", "PLAIN-SENT", "未命中敏感内容，原样发送。")
+	r.click("上一条")
+	r.want("[EMAIL_1]")
+	r.wantNo("PRIVATE-EXAMPLE")
+	r.press(ui.KeyEscape)
 	r.pick("类型", "邮箱")
 	r.wantNo("old-model")
 	r.shot("privacy-records")

@@ -114,6 +114,7 @@ type rig struct {
 	backend *fakeBackend
 	posts   chan func()
 	opened  []string
+	quits   int
 }
 
 func testModel(alias, name string, efforts ...string) desk.Model {
@@ -141,6 +142,7 @@ func newRig(t *testing.T, width, height float32) *rig {
 		ChooseFiles: func(done func([]string)) { done([]string{"/tmp/a.txt"}) },
 		OpenURL:     func(url string) { r.opened = append(r.opened, url) }, RevealPath: func(string) {},
 		Window: func(_ string, _ json.RawMessage, done func(any, error)) { done(nil, nil) },
+		Quit:   func() { r.quits++ },
 	}
 	r.store = NewStore(r.backend, desk.OpenPrefs(""), platform, func(fn func()) { r.posts <- fn })
 	r.Tester = ui.NewTester(r.store.View, width, height)
@@ -235,10 +237,12 @@ func (r *rig) has(text string) bool {
 	return r.HasText(text) || slices.ContainsFunc(r.AccessAll(), func(a ui.AccessInfo) bool { return strings.Contains(a.Name, text) })
 }
 
-func (r *rig) want(text string) {
+func (r *rig) want(texts ...string) {
 	r.t.Helper()
-	if !r.has(text) {
-		r.t.Fatalf("画面缺少「%s」：%q", text, r.Texts())
+	for _, text := range texts {
+		if !r.has(text) {
+			r.t.Fatalf("画面缺少「%s」：%q", text, r.Texts())
+		}
 	}
 }
 

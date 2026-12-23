@@ -22,24 +22,25 @@ type shellTab struct {
 	unsubscribe func()
 }
 type terminals struct {
-	p                  *Panels
-	project, requested string
-	tabs               *ui.Signal[[]*shellTab]
-	current            *ui.Signal[*shellTab]
-	err                *ui.Signal[string]
-	busy               *ui.Signal[bool]
+	p         *Panels
+	at        checkout
+	requested string
+	tabs      *ui.Signal[[]*shellTab]
+	current   *ui.Signal[*shellTab]
+	err       *ui.Signal[string]
+	busy      *ui.Signal[bool]
 }
 
-func (p *Panels) shells(id string) *terminals {
-	if p.terminals[id] == nil {
-		p.terminals[id] = &terminals{p: p, project: id, tabs: ui.NewSignalFunc[[]*shellTab](nil, nil), current: ui.NewSignal[*shellTab](nil), err: ui.NewSignal(""), busy: ui.NewSignal(false)}
+func (p *Panels) shells(at checkout) *terminals {
+	if p.terminals[at] == nil {
+		p.terminals[at] = &terminals{p: p, at: at, tabs: ui.NewSignalFunc[[]*shellTab](nil, nil), current: ui.NewSignal[*shellTab](nil), err: ui.NewSignal(""), busy: ui.NewSignal(false)}
 	}
-	return p.terminals[id]
+	return p.terminals[at]
 }
 
 func (p *Panels) ensureTerminal() {
-	project := ui.Untrack(p.project.Get)
-	g := p.shells(project.ID)
+	at := p.scope.Peek().checkout
+	g := p.shells(at)
 	if g.busy.Peek() {
 		return
 	}
@@ -47,7 +48,7 @@ func (p *Panels) ensureTerminal() {
 	g.busy.Set(true)
 	p.shell.Client.Invoke(func(entries []terminalSlot, err error) {
 		g.busy.Set(false)
-		if !p.open.Peek() || p.view.Peek() != Terminal || p.scope.Peek().project != project.ID {
+		if !p.open.Peek() || p.view.Peek() != Terminal || p.scope.Peek().checkout != at {
 			return
 		}
 		if err != nil {
@@ -92,7 +93,7 @@ func (p *Panels) ensureTerminal() {
 			selected = tabs[0]
 		}
 		g.selectTab(selected)
-	}, "listTerminals", project.ID)
+	}, "listTerminals", at.args()...)
 }
 func newShellTab(entry terminalSlot) *shellTab {
 	title := "终端"
@@ -100,6 +101,18 @@ func newShellTab(entry terminalSlot) *shellTab {
 		title = "开发服务器"
 	}
 	return &shellTab{terminalSlot: entry, title: ui.NewSignal(title), exit: ui.NewSignal[*int](nil)}
+}
+
+// drop 放弃上一个后台进程里的全部终端，返回是否有还在运行的。
+func (g *terminals) drop() (running bool) {
+	for _, tab := range g.tabs.Peek() {
+		running = running || tab.exit.Peek() == nil
+		tab.detach()
+	}
+	g.tabs.Set(nil)
+	g.current.Set(nil)
+	g.err.Set("")
+	return running
 }
 
 func (t *shellTab) detach() {
@@ -126,13 +139,15 @@ func (g *terminals) connect(previous *shellTab, slot string, restart bool) {
 	}
 	g.busy.Set(true)
 	g.err.Set("")
-	method, args := "createTerminal", []any{g.project, 80, 24, slot}
+	method, args := "createTerminal", []any{80, 24, slot}
 	expected := ""
 	if previous != nil && !restart {
 		expected = previous.TerminalID
 		args = append(args, expected)
 	} else if restart && slot == "preview" {
-		method, args = "startProjectPreview", []any{g.project}
+		method, args = "startProjectPreview", []any{nil}
+	} else if g.at.session != "" {
+		args = append(args, nil)
 	}
 	tab := newShellTab(terminalSlot{SlotID: slot})
 	var sequence int64
@@ -226,7 +241,7 @@ func (g *terminals) connect(previous *shellTab, slot string, restart bool) {
 		}
 		g.tabs.Set(tabs)
 		g.current.Set(tab)
-	}, method, args...)
+	}, method, g.at.args(args...)...)
 }
 
 func (g *terminals) closeCurrent() {
@@ -251,11 +266,11 @@ func (g *terminals) closeCurrent() {
 	}, "disposeTerminal", tab.TerminalID)
 }
 
-func (p *Panels) terminalView(project string) {
-	if project == "" {
+func (p *Panels) terminalView(at checkout) {
+	if at.project == "" {
 		return
 	}
-	g := p.shells(project)
+	g := p.shells(at)
 	move := func(key ui.Key) bool {
 		tabs := g.tabs.Peek()
 		if len(tabs) < 2 || g.busy.Peek() {

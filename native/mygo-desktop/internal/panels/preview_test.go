@@ -21,7 +21,7 @@ func TestPreviewStaticAndStop(t *testing.T) {
 	if args := r.count("startProjectPreview", 1).Args; len(args) != 2 || args[0] != "p1" {
 		t.Fatal(args)
 	}
-	v := r.panels.browser.preview("p1")
+	v := r.panels.browser.preview(checkout{project: "p1"})
 	if v.staticURL.Peek() != "http://127.0.0.1:4173/" || !v.opened["http://127.0.0.1:4173/"] {
 		t.Fatalf("预览状态不正确：%q %v", v.staticURL.Peek(), v.opened)
 	}
@@ -53,7 +53,7 @@ func TestPreviewScriptAndHtmlEntry(t *testing.T) {
 	r.want("运行预览")
 	r.click("运行预览")
 	r.want("停止预览", "预览服务已启动。")
-	v := r.panels.browser.preview("p1")
+	v := r.panels.browser.preview(checkout{project: "p1"})
 	if v.serverID.Peek() != "t1" || !v.opened["http://localhost:5173/"] {
 		t.Fatalf("脚本预览状态不正确：%q %v", v.serverID.Peek(), v.opened)
 	}
@@ -90,7 +90,7 @@ func TestPreviewSwitchProjectsDuringRequests(t *testing.T) {
 	r.backend.hold["startProjectPreview"] = true
 	r.backend.results["projectPreviewStatus"] = previewStatus{Kind: "stopped"}
 	r.open(Browser)
-	v := r.panels.browser.preview("p1")
+	v := r.panels.browser.preview(checkout{project: "p1"})
 	r.project.Set(away)
 	r.settle()
 	r.count("projectPreviewAvailability", 1).reply <- response{value: previewAvailability{Available: true, Command: "npm run dev"}}
@@ -121,7 +121,7 @@ func TestPreviewWaitsForEntryCheck(t *testing.T) {
 	r.backend.hold["projectPreviewAvailability"] = true
 	r.backend.results["projectPreviewStatus"] = previewStatus{Kind: "stopped"}
 	r.open(Browser)
-	v := r.panels.browser.preview("p1")
+	v := r.panels.browser.preview(checkout{project: "p1"})
 	v.toggle("")
 	r.settle()
 	r.count("startProjectPreview", 0)

@@ -69,6 +69,17 @@ func TestRuntimeViewTasksAndWorktree(t *testing.T) {
 		t.Fatalf("合并参数不对：%#v", merged)
 	}
 	r.want("隔离工作树有未提交改动，已保留；请先手动处理后再试。")
+
+	// 问题出在项目目录时不能说成工作树的问题。
+	for reason, message := range map[string]string{
+		"The target checkout has uncommitted changes; merge was not started.":                                "项目目录有未提交改动，没有开始合并；请先提交或处理项目目录里的改动。",
+		"Worktree s1 was created from main, but the main checkout is now on feature; merge was not started.": "项目目录已切换到别的分支，没有开始合并；请先切回创建工作树时所在的分支。",
+	} {
+		r.backend.set("runtimeMutation", errors.New(reason))
+		r.click("合并到项目")
+		r.click("确认合并")
+		r.want(message)
+	}
 }
 
 func TestRuntimeViewWorktreeStates(t *testing.T) {

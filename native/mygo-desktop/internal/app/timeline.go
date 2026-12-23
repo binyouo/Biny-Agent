@@ -12,7 +12,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/editor"
 	"github.com/egoist/mygo/ui/markdown"
-	"github.com/egoist/mygo/ui/markdown/parser"
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/panels"
@@ -197,17 +196,20 @@ func (v *timelineView) row(row *Row) {
 		case "versions":
 			ui.Row().Style(st.Align(st.Center), st.Gap(5)).Children(func() { v.versions(row) })
 		case "label":
-			ui.Row().Role(ui.RoleGroup).Label("消息来源").Style(st.Width(st.Fill)).Children(func() {
+			ui.Row().Role(ui.RoleGroup).Label("消息来源").Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(6)).Children(func() {
 				ui.Text(func() string {
 					if stamp := clockTime(row.data.Get().Time); stamp != "" {
 						return row.text.Get() + " · " + stamp
 					}
 					return row.text.Get()
-				}).Style(kit.Font(12), st.LineHeight(1.4), st.TextColor(kit.Secondary))
+				}).Tooltip(func() string { return row.data.Get().Tip }).Style(kit.Font(12), st.LineHeight(1.4), st.TextColor(kit.Secondary), st.MinWidth(0))
+				v.bulkToggle(row)
 			})
 		case "reply":
 			ui.Row().Style(st.Width(st.Fill)).Children(func() { v.replyTo(row) })
-		case "notice", "compaction", "empty", "saved", "steering":
+		case "compaction":
+			v.compactionRow(row)
+		case "notice", "empty", "saved", "steering":
 			v.notice(row)
 		case "outcome":
 			v.notice(row)
@@ -236,9 +238,6 @@ func (v *timelineView) streamOptions(row *Row) *markdown.Options {
 		return v.md
 	}
 	options, reveal := v.s.markdownOptions(kit.ProseSize(kit.FontSize.Peek())), &markdown.Reveal{Unit: markdown.AtOnce, Fade: -1}
-	options.Block = func(doc *parser.Document, i int) bool {
-		return v.s.chatBlockStream(doc, i, func() bool { return !row.done.Get() })
-	}
 	options.Reveal = reveal
 	ui.Current().After(50*time.Millisecond, func() { *reveal = markdown.DefaultReveal })
 	return options
@@ -427,6 +426,41 @@ func (v *timelineView) selectionQuoteBar() {
 	})
 }
 
+// bulkToggle 一次展开或收起这一轮的全部执行过程，放在这一轮开头的消息或来源说明旁边。
+func (v *timelineView) bulkToggle(row *Row) {
+	s := v.s
+	members := func(rows []*Row, turn string) []*Row {
+		var activities []*Row
+		for _, other := range rows {
+			if (other.Kind == "activity" || other.Kind == "task") && other.data.Peek().Turn == turn {
+				activities = append(activities, other)
+			}
+		}
+		return activities
+	}
+	ui.Show(func() bool {
+		d := row.data.Get()
+		return d.Turn != "" && !d.Inline && len(members(s.rows.Get(), d.Turn)) != 0
+	}, func() {
+		label := func() string {
+			if open := row.bulkOpen.Get(); open != nil && *open {
+				return "收起全部"
+			}
+			return "展开全部"
+		}
+		ui.ButtonBase().Label(label).OnClick(func() {
+			open := label() == "展开全部"
+			if v.list != nil {
+				v.list.HoldPlace()
+			}
+			row.bulkOpen.Set(&open)
+			for _, other := range members(s.rows.Peek(), row.data.Peek().Turn) {
+				other.bulkOpen.Set(&open)
+			}
+		}).Style(kit.Font(12), st.Padding(3, 6), st.TextColor(kit.Tertiary), st.Hover(st.Background(kit.Hover)), kit.FocusRing).Children(func() { ui.Text(label) })
+	})
+}
+
 func (v *timelineView) user(row *Row) {
 	s := v.s
 	menuOpen, reactionsOpen := ui.NewSignal(false), ui.NewSignal(false)
@@ -462,11 +496,13 @@ func (v *timelineView) user(row *Row) {
 						m.EditItems()
 					}
 					ui.Show(func() bool { return strings.ContainsAny(row.text.Get(), "[*_`#>$\n") }, func() {
-						opts := s.documentOptions(kit.ProseSize(kit.FontSize.Peek()))
+						opts := s.markdownOptions(kit.ProseSize(kit.FontSize.Peek()))
 						opts.Theme.Text, opts.Theme.Link, opts.Theme.Code = kit.ChatUserText, kit.ChatUserText, kit.ChatUserText
 						opts.Theme.CodeBackground = st.RGBA(255, 255, 255, 0.14)
 						ui.Column().Style(style).ContextMenu(menu).Children(func() {
-							v.s.withMath(opts, func(o *markdown.Options) { markdown.View(func() string { return groupHTML(row.text.Get()) }, o) })
+							body := s.newChatDoc()
+							body.plainTables = true
+							body.document(opts, func(o *markdown.Options) { markdown.View(func() string { return groupHTML(row.text.Get()) }, o) })
 						})
 					}, func() { ui.Text(row.text).Style(style).ContextMenu(menu) })
 				})
@@ -475,36 +511,12 @@ func (v *timelineView) user(row *Row) {
 		ui.Show(func() bool { return !row.data.Get().Pending }, func() {
 			v.reactionStrip(row)
 		})
-		members := func(rows []*Row, turn string) []*Row {
-			var activities []*Row
-			for _, other := range rows {
-				if (other.Kind == "activity" || other.Kind == "task") && other.data.Peek().Turn == turn {
-					activities = append(activities, other)
-				}
-			}
-			return activities
+		if q := s.quick; q != nil {
+			ui.Show(func() bool { return q.attached.Has(row.data.Get().MessageID) }, func() {
+				ui.Text("已附带前台上下文").Style(kit.Font(11), st.TextColor(kit.Tertiary))
+			})
 		}
-		ui.Show(func() bool {
-			d := row.data.Get()
-			return d.Turn != "" && !d.Inline && len(members(s.rows.Get(), d.Turn)) != 0
-		}, func() {
-			label := func() string {
-				if open := row.bulkOpen.Get(); open != nil && *open {
-					return "收起全部"
-				}
-				return "展开全部"
-			}
-			ui.ButtonBase().Label(label).OnClick(func() {
-				open := label() == "展开全部"
-				if v.list != nil {
-					v.list.HoldPlace()
-				}
-				row.bulkOpen.Set(&open)
-				for _, other := range members(s.rows.Peek(), row.data.Peek().Turn) {
-					other.bulkOpen.Set(&open)
-				}
-			}).Style(kit.Font(12), st.Padding(3, 6), st.TextColor(kit.Tertiary), st.Hover(st.Background(kit.Hover)), kit.FocusRing).Children(func() { ui.Text(label) })
-		})
+		v.bulkToggle(row)
 		ui.Show(func() bool {
 			data := row.data.Get()
 			return data.MessageID != "" && !data.Inline && !data.Pending && data.Delivery == ""
@@ -543,10 +555,10 @@ func (v *timelineView) user(row *Row) {
 						return "copy"
 					}, 14)
 				})
-				ui.Show(s.canRewrite, func() {
-					ui.Show(func() bool { return row.data.Get().RetryID != "" }, func() {
-						kit.FilledIconButton("refresh", 26, 14, "重新生成此消息的回复", func() { s.Retry(row.data.Peek().RetryID) }).Style(btnStyle)
-					})
+				ui.Show(func() bool { return row.data.Get().RetryID != "" && s.canRewrite() }, func() {
+					kit.FilledIconButton("refresh", 26, 14, "重新生成此消息的回复", func() { s.Retry(row.data.Peek().RetryID) }).Style(btnStyle)
+				})
+				ui.Show(func() bool { data := row.data.Get(); return !data.Pending && data.Delivery == "" && s.canEdit() }, func() {
 					kit.FilledIconButton("edit", 26, 14, "编辑消息", func() {
 						data := row.data.Peek()
 						s.EditMessage(data.MessageID, row.text.Peek(), data.Attachments)
@@ -685,15 +697,34 @@ func (v *timelineView) thinking(item *ui.Memo[ActivityItem], showLabel func() bo
 				})
 			})
 		})
-		ui.Show(func() bool { return item.Get().Truncated }, func() { v.itemDetail(item) }, func() {
-			ui.Dynamic(func() { v.thinkingMarkdown(item.Get().Object) })
+		// 时间线只带开头一段，长思考显示时再读全文，读到之前先显示开头。
+		full := ui.NewSignal[*detail](nil)
+		ui.Watch(func() string {
+			if item := item.Get(); item.Truncated {
+				return item.Revision
+			}
+			return ""
+		}, func(revision, _ string) {
+			if revision != "" {
+				full.Set(v.loadedDetail(item))
+			}
+		})
+		ui.Show(func() bool { entry := full.Get(); return entry != nil && entry.failed() }, func() { v.detailFailure(full.Peek(), item) }, func() {
+			v.thinkingMarkdown(ui.NewMemo(func() string {
+				if entry := full.Get(); entry != nil {
+					if value := entry.value.Get(); len(value.Sections) > 0 {
+						return value.Sections[0].Text
+					}
+				}
+				return item.Get().Object
+			}), func() bool { return !item.Get().Running })
 		})
 	})
 }
 
-func (v *timelineView) thinkingMarkdown(content string) {
+func (v *timelineView) thinkingMarkdown(content *ui.Memo[string], done func() bool) {
 	s := v.s
-	opts := s.markdownOptions(kit.FontSize.Get())
+	opts := s.markdownOptions(kit.FontSize.Peek())
 	opts.Theme.Text, opts.Theme.Strong = kit.Tertiary, kit.Secondary
 	opts.Theme.LineHeight, opts.Theme.BlockSpacing = 1.55, 0.35
 	for i := range opts.Theme.Headings {
@@ -703,7 +734,15 @@ func (v *timelineView) thinkingMarkdown(content string) {
 		opts.Theme.Headings[i].Bottom = 0.25
 	}
 	ui.Column().Role(ui.RoleGroup).Label("思考正文").Selectable().CopyData(markdown.CopyData).Style(st.Width(st.Fill)).Children(func() {
-		s.withMath(opts, func(o *markdown.Options) { markdown.View(groupHTML(content), o) })
+		ui.DynamicOn(done, func(done bool) {
+			if done {
+				ui.Dynamic(func() { s.markdownView(content.Get(), opts) })
+				return
+			}
+			// 边写边追加，不重排已经显示的内容。
+			opts.Reveal = &markdown.Reveal{Unit: markdown.AtOnce, Fade: -1}
+			s.newChatDoc().stream(opts, func() bool { return true }, func(o *markdown.Options) { markdown.Stream(content, false, o) })
+		})
 	})
 }
 
@@ -725,67 +764,81 @@ func itemLabel(item ActivityItem) string {
 	return label
 }
 
-func (v *timelineView) itemDetail(item *ui.Memo[ActivityItem]) {
-	s := v.s
-	entry := s.itemDetail(v.scope, item.Peek())
-	ui.Watch(func() string { return item.Get().Revision }, func(string, string) { s.itemDetail(v.scope, item.Peek()) })
+// loadedDetail 读取一项的详情，内容到达或失败时让点击的那一行留在原处。
+func (v *timelineView) loadedDetail(item *ui.Memo[ActivityItem]) *detail {
+	entry := v.s.itemDetail(v.scope, item.Peek())
 	ui.Watch(entry.state.Get, func(now, before string) {
 		if now != before && now != "loading" && v.list != nil {
 			v.list.HoldPlace()
 		}
 	})
-	ui.Column().Style(
-		st.Width(st.Fill), st.Gap(8), st.Padding(16),
-		st.When(func() bool { return item.Get().Type == "reasoning" }, st.Padding(0)),
-	).Children(func() {
-		ui.Dynamic(func() {
-			switch state := entry.state.Get(); state {
-			case "loading":
-				if item.Get().Type == "reasoning" && item.Get().Object != "" {
-					v.thinkingMarkdown(item.Get().Object)
-					return
-				}
-				ui.Row().Style(st.Align(st.Center), st.Gap(6), st.TextColor(kit.Tertiary)).Children(func() {
-					kit.Ring(12, 1.5, kit.Accent, kit.Border, 800*time.Millisecond)
-					ui.Text("正在读取…").Style(kit.Font(12))
-				})
-				return
-			case "ready":
-			default:
-				ui.Row().Style(st.Align(st.Center), st.Gap(8)).Children(func() {
-					ui.Text(state).Style(kit.Font(12), st.TextColor(kit.Red))
-					kit.Button("重试", func() {
-						entry.state.Set("loading")
-						v.s.loadDetail(v.scope, entry, item.Peek())
-					})
-				})
-				return
-			}
-			value := entry.value.Get()
-			if value.Error != "" {
-				ui.Text(value.Error).Selectable().Style(kit.Font(12), st.TextColor(kit.Red))
-			}
-			if value.Error == "" && len(value.Sections) == 0 {
-				if item.Get().Running {
-					ui.Row().Role(ui.RoleStatus).Style(st.Align(st.Center), st.Gap(6), st.TextColor(kit.Tertiary)).Children(func() {
-						kit.Ring(12, 1.5, kit.Accent, kit.Border, 800*time.Millisecond)
-						ui.Text("等待输出…").Style(kit.Font(12))
-					})
-				} else {
-					ui.Text("没有更多内容").Style(kit.Font(12), st.TextColor(kit.Tertiary))
-				}
-			}
-			for i, section := range value.Sections {
-				if section.Kind == "parameters" && (i == 0 || value.Sections[i-1].Kind != "parameters") {
-					ui.Text("参数").Style(kit.Font(11), st.FontWeight(st.Semibold), st.TextColor(kit.Secondary))
-				}
-				v.section(item.Peek().ID, section)
-			}
+	return entry
+}
+
+func (v *timelineView) detailFailure(entry *detail, item *ui.Memo[ActivityItem]) {
+	ui.Row().Style(st.Align(st.Center), st.Gap(8)).Children(func() {
+		ui.Text(entry.state).Style(kit.Font(12), st.TextColor(kit.Red))
+		kit.Button("重试", func() {
+			entry.state.Set("loading")
+			v.s.loadDetail(v.scope, entry, item.Peek())
 		})
 	})
 }
 
-func (v *timelineView) section(id string, section DetailSection) {
+// detailPart 是详情里的一段。内容没变的部分在更新时保持不动。
+type detailPart struct {
+	DetailSection
+	index   int
+	heading bool
+}
+
+func detailParts(value ItemDetail) []detailPart {
+	parts := make([]detailPart, len(value.Sections))
+	for i, section := range value.Sections {
+		parts[i] = detailPart{section, i, section.Kind == "parameters" && (i == 0 || value.Sections[i-1].Kind != "parameters")}
+	}
+	return parts
+}
+
+func (v *timelineView) itemDetail(item *ui.Memo[ActivityItem]) {
+	entry := v.loadedDetail(item)
+	ui.Watch(func() string { return item.Get().Revision }, func(string, string) { v.s.itemDetail(v.scope, item.Peek()) })
+	waiting := func(text string) {
+		ui.Row().Role(ui.RoleStatus).Style(st.Align(st.Center), st.Gap(6), st.TextColor(kit.Tertiary)).Children(func() {
+			kit.Ring(12, 1.5, kit.Accent, kit.Border, 800*time.Millisecond)
+			ui.Text(text).Style(kit.Font(12))
+		})
+	}
+	output := &outputFollow{}
+	ui.Column().Style(st.Width(st.Fill), st.Gap(8), st.Padding(16)).Children(func() {
+		ui.DynamicOn(entry.state.Get, func(state string) {
+			if state == "loading" {
+				waiting("正在读取…")
+				return
+			}
+			if state != "ready" {
+				v.detailFailure(entry, item)
+				return
+			}
+			ui.Show(func() bool { return entry.value.Get().Error != "" }, func() {
+				ui.Text(func() string { return entry.value.Get().Error }).Selectable().Style(kit.Font(12), st.TextColor(kit.Red))
+			})
+			ui.Show(func() bool { value := entry.value.Get(); return value.Error == "" && len(value.Sections) == 0 }, func() {
+				ui.Show(func() bool { return item.Get().Running }, func() { waiting("等待输出…") }, func() {
+					ui.Text("没有更多内容").Style(kit.Font(12), st.TextColor(kit.Tertiary))
+				})
+			})
+			ui.For(func() []detailPart { return detailParts(entry.value.Get()) }, func(part detailPart) int { return part.index }, func(part detailPart) {
+				if part.heading {
+					ui.Text("参数").Style(kit.Font(11), st.FontWeight(st.Semibold), st.TextColor(kit.Secondary))
+				}
+				v.section(item.Peek().ID, part.DetailSection, output)
+			})
+		})
+	})
+}
+
+func (v *timelineView) section(id string, section DetailSection, output *outputFollow) {
 	s := v.s
 	if section.Script != nil {
 		v.scriptDetails(id, *section.Script)
@@ -800,12 +853,8 @@ func (v *timelineView) section(id string, section DetailSection) {
 		})
 		return
 	}
-	if section.Kind == "thinking" {
-		v.thinkingMarkdown(section.Text)
-		return
-	}
 	if section.Kind == "markdown" {
-		s.withMath(v.md, func(o *markdown.Options) { markdown.View(groupHTML(section.Text), o) })
+		s.markdownView(section.Text, v.md)
 		return
 	}
 	if section.Kind == "search" && section.Target == "" && section.Query != "" {
@@ -838,7 +887,7 @@ func (v *timelineView) section(id string, section DetailSection) {
 		return
 	}
 	if section.Text != "" && section.Diff == nil && section.Kind != "diff" {
-		v.codeSection(id, section)
+		v.codeSection(id, section, output)
 		return
 	}
 	ui.Column().Group().Style(st.Gap(6), st.When(section.Kind == "command", st.MarginTop(12), st.Gap(8))).Children(func() {
@@ -847,7 +896,7 @@ func (v *timelineView) section(id string, section DetailSection) {
 			if section.Truncated {
 				title += "（内容过长，仅显示一部分）"
 			}
-			if path, ok := projectPath(section.Target, s.workspace.Peek().Project.Path); section.Kind == "file" && ok {
+			if path, ok := s.localPath(section.Target); section.Kind == "file" && ok {
 				kit.FilledIconButton("file", 22, 14, "预览 "+path, func() { s.PreviewFile(path) })
 			}
 			ui.Text(title).Style(kit.Font(11), st.TextColor(kit.Tertiary), st.SingleLine(true), st.MinWidth(0), st.Grow(1))
@@ -879,24 +928,31 @@ func (s *Store) diffFiles(files []string) {
 	shown := files[:min(2, len(files))]
 	for _, name := range shown {
 		label := ui.Text(path.Base(name)).Style(kit.Font(11), st.Font(kit.MonoFont), st.TextColor(kit.Secondary), st.NoWrap(true))
-		if target, ok := projectPath(name, s.workspace.Peek().Project.Path); ok {
+		if target, ok := s.localPath(name); ok {
 			label.Role(ui.RoleButton).Label("预览 "+target).Tooltip(target).Focusable().OnClick(func() { s.PreviewFile(target) }).Style(st.Radius(4), st.Hover(st.TextColor(kit.Accent)), kit.FocusRing)
 		}
 	}
-	if rest := len(files) - len(shown); rest > 0 {
-		ui.Text(fmt.Sprintf("另 %d 个文件", rest)).Tooltip(strings.Join(files[len(shown):], "\n")).Style(kit.Font(11), st.TextColor(kit.Tertiary), st.NoWrap(true))
+	if rest := files[len(shown):]; len(rest) > 0 {
+		label := fmt.Sprintf("另 %d 个文件", len(rest))
+		more := ui.ButtonBase().Label(label).Style(kit.Font(11), st.Radius(4), st.TextColor(kit.Tertiary), st.Hover(st.TextColor(kit.Accent)), kit.FocusRing).Children(func() { ui.Text(label).Style(st.NoWrap(true)) })
+		kit.DropMenu(more, ui.NewSignal(false), kit.MenuOption{Label: "其余文件", Width: 320}, func(m *kit.Menu) {
+			for _, name := range rest {
+				target, ok := s.localPath(name)
+				m.Item("file", name, func() { s.PreviewFile(target) }).Tooltip(name).Disabled(!ok)
+			}
+		})
 	}
 }
 
 // codeSection 显示参数、命令输出、文件内容和结果这类文本块：
-// 上方一行标签，下方是带语法高亮的代码框（参数用虚线框，命令输出首屏只给 10 行，错误用红框折行）。
-func (v *timelineView) codeSection(id string, section DetailSection) {
+// 上方一行标签，下方是带语法高亮的代码框（参数用虚线框，命令输出没有展开时只给 10 行，错误用红框折行）。
+func (v *timelineView) codeSection(id string, section DetailSection, output *outputFollow) {
 	s := v.s
 	command, parameter := section.Kind == "command", section.Kind == "parameters"
 	failed := section.Kind == "error" || section.Title == "错误"
 	ui.Column().Group().Style(st.Gap(6), st.When(command, st.MarginTop(12), st.Gap(8)), st.MinWidth(0)).Children(func() {
 		ui.Row().Style(st.Align(st.Center), st.Gap(8), st.MinWidth(0)).Children(func() {
-			if path, ok := projectPath(section.Target, s.workspace.Peek().Project.Path); section.Kind == "file" && ok {
+			if path, ok := s.localPath(section.Target); section.Kind == "file" && ok {
 				kit.FilledIconButton("file", 22, 14, "预览 "+path, func() { s.PreviewFile(path) })
 			}
 			if command && section.Status != "" {
@@ -922,6 +978,9 @@ func (v *timelineView) codeSection(id string, section DetailSection) {
 		if !command {
 			s.toolCodeBlock(opts)
 			return
+		}
+		if output.live = output.live || section.Running; output.live {
+			opts.Follow = output
 		}
 		opts.GroupLabel = "命令正文"
 		opts.ExpandKey = v.scope.key(id) + "#out"
@@ -1205,6 +1264,7 @@ func (v *timelineView) assistant(row *Row) {
 					}
 					return text
 				})
+				body := v.s.newChatDoc()
 				ui.DynamicOn(row.done.Get, func(done bool) {
 					opts := v.streamOptions(row)
 					show := func(o *markdown.Options) {
@@ -1215,9 +1275,9 @@ func (v *timelineView) assistant(row *Row) {
 						})
 					}
 					if done {
-						v.s.withMath(opts, show)
+						body.document(opts, show)
 					} else {
-						show(opts)
+						body.stream(opts, func() bool { return !row.done.Get() }, show)
 					}
 				})
 			}, func() {

@@ -20,7 +20,7 @@ type mcpServer struct {
 
 func (v *composerView) toolsBlocked() bool {
 	state := v.state()
-	return state.ExternalAgent || v.projectID == "" || v.busy() || state.Conflict != "" || state.Busy
+	return state.ExternalAgent || v.projectID == "" || v.busy() || state.Conflict != nil || state.Busy
 }
 
 func (v *composerView) toolsButton() {
@@ -336,6 +336,12 @@ func (m *capabilityMenu) openServers() {
 
 func (m *capabilityMenu) mcp() {
 	open := m.s.mcpExpanded
+	// 上次展开的状态会保留，每次显示都要重新读取；工具目录更新后服务的状态也可能变了。
+	ui.WatchFunc(func() bool { m.s.tools.Get(); return open.Get() }, func(shown, _ bool) {
+		if shown {
+			m.readServers()
+		}
+	}, nil)
 	chosen := func() []string { return m.toolSelection().MCPServers }
 	set := func(servers []string, enabled bool) {
 		m.setTools(ui.Untrack(m.toolSelection).withServers(servers, enabled, m.s.tools.Peek()))
@@ -345,13 +351,7 @@ func (m *capabilityMenu) mcp() {
 	}
 	ui.Column().Style(st.Width(st.Fill), st.NoShrink(true), st.BorderWidth(1, 0, 0, 0), st.BorderColor(kit.Border), section(2)).Children(func() {
 		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(4), st.Padding(6, 10, 6, 6)).Children(func() {
-			ui.ButtonBase().Label("MCP 服务器").Expanded(open).FocusRing(false).OnClick(func() {
-				next := !open.Peek()
-				open.Set(next)
-				if next && !m.loaded.Peek() {
-					m.readServers()
-				}
-			}).Style(
+			ui.ButtonBase().Label("MCP 服务器").Expanded(open).FocusRing(false).OnClick(func() { open.Set(!open.Peek()) }).Style(
 				st.Direction(st.Horizontal), kit.Grow, st.Align(st.Center), st.Justify(st.Start), st.Gap(8), st.Padding(4, 6), st.Radius(6), kit.Font(14), st.FontWeight(st.Semibold), kit.FocusRing,
 			).Children(func() {
 				kit.Turn(open, 14, 250*time.Millisecond).Style(st.TextColor(kit.Tertiary))

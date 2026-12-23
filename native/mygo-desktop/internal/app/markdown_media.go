@@ -10,6 +10,18 @@ import (
 	"golang.org/x/net/html"
 )
 
+// mediaRoot 决定正文里的地址指向哪个文件。project 是项目目录；base 是相对路径的起点，空值表示项目根目录。
+type mediaRoot struct{ project, base string }
+
+// resolve 把相对路径换成从项目根目录开始的路径，其余地址原样返回。
+func (r mediaRoot) resolve(target string) string {
+	scheme, _, found := strings.Cut(target, ":")
+	if r.base == "" || r.base == "." || target == "" || strings.HasPrefix(target, "/") || strings.HasPrefix(target, "#") || found && !strings.ContainsAny(scheme, "/.") {
+		return target
+	}
+	return path.Join((&url.URL{Path: r.base}).EscapedPath(), target)
+}
+
 type mediaReference struct {
 	path, remote string
 }
@@ -22,8 +34,9 @@ func (r mediaReference) name() string {
 	return path.Base(r.path)
 }
 
-func chatMediaReference(raw, root string) (mediaReference, bool) {
-	if windowsPath.MatchString(raw) && windowsPath.MatchString(root) {
+func chatMediaReference(raw string, root mediaRoot) (mediaReference, bool) {
+	raw = root.resolve(raw)
+	if windowsPath.MatchString(raw) && windowsPath.MatchString(root.project) {
 		raw = (&url.URL{Scheme: "file", Path: "/" + strings.ReplaceAll(raw, `\`, "/")}).String()
 	}
 	if raw == "" || strings.HasPrefix(raw, "//") || strings.Contains(raw, "\\") {
@@ -43,7 +56,7 @@ func chatMediaReference(raw, root string) (mediaReference, bool) {
 	} else if parsed.Scheme != "" || parsed.Host != "" {
 		return mediaReference{}, false
 	}
-	local, ok := projectPath(parsed.EscapedPath(), root)
+	local, ok := projectPath(parsed.EscapedPath(), root.project)
 	if !ok || strings.Contains(local, "\\") || strings.Contains(local, ":") {
 		return mediaReference{}, false
 	}
@@ -61,7 +74,7 @@ type chatMedia struct {
 
 // 只接管完整的媒体段落，避免吞掉混排正文或把未写完的标签交给播放器。
 // src 和 source 使用同一套地址校验，绝不执行 HTML 里的脚本、事件和自动播放属性。
-func parseChatMedia(source, root string) (chatMedia, bool) {
+func parseChatMedia(source string, root mediaRoot) (chatMedia, bool) {
 	var result chatMedia
 	z := html.NewTokenizer(strings.NewReader(source))
 	closed := false

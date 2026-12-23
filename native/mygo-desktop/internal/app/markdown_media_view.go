@@ -3,12 +3,11 @@ package app
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
-	"os"
+	"net/url"
 	"path"
 	"slices"
 	"strings"
@@ -22,144 +21,140 @@ import (
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 )
 
-func (s *Store) chatBlock(doc *parser.Document, i int) bool {
-	return s.chatBlockStream(doc, i, func() bool { return false })
+// chatPicture 是一张已读到的图片。raw 是原图的 data URL，用于保存。
+type chatPicture struct {
+	source ui.ImageSource
+	raw    string
 }
 
-func (s *Store) chatBlockStream(doc *parser.Document, i int, streaming func() bool) bool {
-	b := doc.Block(i)
-	if b.Kind == parser.Table {
-		s.chatTable(doc, i, streaming, nil)
-		return true
-	}
-	if b.Kind != parser.Paragraph && b.Kind != parser.HTMLBlock {
-		return false
-	}
-	root := s.workspace.Peek().Project.Path
-	raw := strings.TrimSpace(doc.Source()[b.Start:b.End])
-	if strings.HasPrefix(raw, "<") {
-		if media, ok := parseChatMedia(raw, root); ok {
-			s.chatPlayer(media)
-			return true
-		}
-	}
-	if b.Kind != parser.Paragraph {
-		return false
-	}
-	in := doc.Inlines(i)
-	if name, ok := singleFileLink(in, root); ok {
-		s.chatFileCard(name)
-		return true
-	}
-	var images []parser.Inline
-	for k := 0; k < len(in); k = in[k].Next {
-		item := in[k]
-		if item.Kind == parser.SoftBreak || item.Kind == parser.LineBreak || item.Kind == parser.Text && strings.TrimSpace(item.Text) == "" {
-			continue
-		}
-		if item.Kind == parser.Link && k+1 < len(in) && in[k+1].Kind == parser.Image && item.Next == in[k+1].Next {
-			k++
-			item = in[k]
-		}
-		if item.Kind != parser.Image || item.Pending {
-			return false
-		}
-		item.Text = parser.PlainText(in[k+1 : item.Next])
-		images = append(images, item)
-	}
-	for _, img := range images {
-		s.chatImage(img, root)
-	}
-	return len(images) > 0
-}
+const (
+	// remoteImageLimit 是保留的联网图片数。滚走再回来时不用重新点，也不再次联网。
+	remoteImageLimit = 12
+	// imageSizeLimit 是记住的图片尺寸数，重新读取期间按原尺寸留出位置。
+	imageSizeLimit = 512
+)
 
-func (s *Store) chatImage(img parser.Inline, root string) {
+func (s *Store) chatImage(img parser.Inline, root mediaRoot) {
 	ref, ok := chatMediaReference(img.Dest, root)
 	embedded := strings.HasPrefix(img.Dest, "data:image/")
-	if !embedded && (!ok || ref.remote != "") {
-		hint := "图片路径不在当前项目内"
-		if ref.remote != "" {
-			hint = "外部图片未自动加载"
-		}
-		ui.Text(firstOf(img.Text, "图片")+" · "+hint).Style(st.TextColor(kit.Tertiary), st.FontSize(12))
+	label := firstOf(img.Text, "图片")
+	if !embedded && !ok {
+		ui.Text(label+" · 图片路径不在当前项目内").Style(st.TextColor(kit.Tertiary), st.FontSize(12))
 		return
 	}
-	project := s.project.Peek()
-	label := firstOf(img.Text, "图片")
 	if img.Text == "" && ref.path != "" {
 		label = path.Base(ref.path)
 	}
+	project := s.project.Peek()
+	key, fileName := project+"|"+ref.path+"|"+ref.remote, imageFileName(img.Dest, firstOf(ref.path, ref.remote), label)
 	attempt := ui.NewSignal(0)
-	fileName := imageFileName(img.Dest, ref.path, label)
 	ui.DynamicOn(attempt.Get, func(n int) {
-		var initial ui.ImageSource
-		initialFailure := ""
-		rawData := ""
+		initial, cached := s.remoteImages[ref.remote]
+		problem := ""
 		if embedded {
-			if src := dataImage(img.Dest); src != nil {
-				initial = src
-				rawData = img.Dest
-			} else {
-				initialFailure = "无法解码内嵌图片"
+			if initial = (chatPicture{dataImage(img.Dest), img.Dest}); initial.source == nil {
+				problem = "无法解码内嵌图片"
 			}
 		}
-		source := ui.NewSignal(initial)
-		raw := ui.NewSignal(rawData)
-		failed := ui.NewSignal(initialFailure)
-		if !embedded {
+		picture, failed := ui.NewSignal(initial), ui.NewSignal(problem)
+		// 联网图片要读者点一下才下载，模型写出的地址不能自动发起请求。
+		asking := ref.remote != "" && n == 0 && !cached
+		switch {
+		case embedded, cached, asking:
+		case ref.remote != "":
+			ctx, cancel := context.WithCancel(context.Background())
+			ui.OnCleanup(cancel)
+			go func() {
+				loaded, err := downloadImage(ctx, ref.remote, 4096)
+				s.post(func() {
+					if ctx.Err() != nil {
+						return
+					}
+					if err != nil {
+						failed.Set(err.Error())
+						return
+					}
+					if len(s.remoteImages) >= remoteImageLimit {
+						clear(s.remoteImages)
+					}
+					s.remoteImages[ref.remote] = loaded
+					picture.Set(loaded)
+				})
+			}()
+		default:
 			s.client.Invoke(func(data string, err error) {
 				if err != nil {
 					failed.Set(err.Error())
-					return
-				}
-				if src := dataImage(data); src != nil {
-					raw.Set(data)
-					source.Set(src)
+				} else if src := dataImage(data); src != nil {
+					picture.Set(chatPicture{src, data})
 				} else {
 					failed.Set("图片不存在、过大或格式不支持")
 				}
-			}, "readInlineImage", project, ref.path, false)
+			}, "readInlineImage", s.fileArgs(project, ref.path, false)...)
 		}
 		ui.Dynamic(func() {
-			src := source.Get()
-			if src == nil {
-				if why := failed.Get(); why != "" {
-					ui.Row().Style(st.Align(st.Center), st.Gap(8)).Children(func() {
-						ui.Text(label+" · "+why).Role(ui.RoleAlert).Style(kit.Grow, st.TextColor(kit.Red), st.FontSize(12))
-						if !embedded {
-							kit.FilledIconButton("refresh", 28, 14, "重新加载图片", func() { attempt.Set(n + 1) })
-						}
-					})
-				} else {
-					ui.Spinner().Style(st.Size(16))
+			why, src := failed.Get(), picture.Get().source
+			switch {
+			case src != nil:
+				w, h := ui.ImageSize(src)
+				if len(s.imageSizes) >= imageSizeLimit {
+					clear(s.imageSizes)
 				}
-				return
-			}
-			open := ui.NewSignal(false)
-			w, h := ui.ImageSize(src)
-			ui.ButtonBase().Label("预览图片 "+label).Tooltip(firstOf(img.Title, label)).OnClick(func() { open.Set(true) }).Style(st.AlignSelf(st.Start), st.Width(max(32, w)), st.MaxWidth(st.Fill), st.MinHeight(32), st.MaxHeight(360), st.AspectRatio(max(1, w)/max(1, h)), st.Radius(8), st.Overflow(st.Clip), kit.FocusRing).Children(func() {
-				ui.Image(source.Get).Fit(ui.Contain).Style(st.Width(st.Fill), st.Height(st.Fill))
-			})
-			kit.Dialog(open, 960, label, nil, func() {
-				kit.Header(label, func() { open.Set(false) })
-				view := kit.NewImageView(src)
-				ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(6), st.Padding(8, 12), st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.Border)).Children(func() {
-					view.Controls(26)
-					ui.Spacer()
-					ui.Show(func() bool { return raw.Get() != "" }, func() {
-						kit.FilledIconButton("download", 26, 14, "下载图片", func() { s.saveInlineImage(fileName, label, raw.Peek()) })
-					})
+				s.imageSizes[key] = ui.Size{Width: w, Height: h}
+				s.showChatImage(picture.Peek(), label, firstOf(img.Title, label), fileName, imageFrame(w, h))
+			case why != "":
+				ui.Row().Style(st.Align(st.Center), st.Gap(8)).Children(func() {
+					ui.Text(label+" · "+why).Role(ui.RoleAlert).Style(kit.Grow, st.TextColor(kit.Red), st.FontSize(12))
+					if !embedded {
+						kit.FilledIconButton("refresh", 28, 14, "重新加载图片", func() { attempt.Set(n + 1) })
+					}
 				})
-				size := ui.Current().Size()
-				view.Canvas(st.Height(func() float32 { return size.Get().Height * .72 }))
-			})
+			case asking:
+				ui.Row().Style(st.Align(st.Center), st.Gap(8), st.FontSize(12)).Children(func() {
+					ui.Text(label + " · 外部图片未自动加载").Style(st.TextColor(kit.Tertiary))
+					kit.Button("加载图片（联网）", func() { attempt.Set(1) }).Tooltip(ref.remote)
+				})
+			default:
+				size := s.imageSizes[key]
+				ui.Column().Role(ui.RoleGroup).Label("正在加载 "+label).Style(imageFrame(size.Width, size.Height), st.Align(st.Center), st.Justify(st.Center), st.Background(kit.Soft)).Children(func() {
+					ui.Spinner().Style(st.Size(16))
+				})
+			}
 		})
 	})
 }
 
-func imageFileName(src, refPath, label string) string {
-	if refPath != "" {
-		return path.Base(refPath)
+// imageFrame 是正文里图片占的位置：不超过正文宽度，太高时缩小。
+func imageFrame(w, h float32) st.Attr {
+	return st.Of(st.AlignSelf(st.Start), st.Width(max(32, w)), st.MaxWidth(st.Fill), st.MinHeight(32), st.MaxHeight(360), st.AspectRatio(max(1, w)/max(1, h)), st.Radius(8), st.Overflow(st.Clip))
+}
+
+func (s *Store) showChatImage(picture chatPicture, label, title, fileName string, frame st.Attr) {
+	open := ui.NewSignal(false)
+	save := func() { s.saveInlineImage(fileName, label, picture.raw) }
+	source := func() ui.ImageSource { return picture.source }
+	ui.ButtonBase().Label("预览图片 "+label).Tooltip(title).OnClick(func() { open.Set(true) }).ContextMenu(func(m *ui.Menu) {
+		m.Item("打开图片").OnClick(func() { open.Set(true) })
+		m.Item("下载图片").OnClick(save)
+	}).Style(frame, kit.FocusRing).Children(func() {
+		ui.Image(source).Fit(ui.Contain).Style(st.Width(st.Fill), st.Height(st.Fill))
+	})
+	kit.Dialog(open, 960, label, nil, func() {
+		kit.Header(label, func() { open.Set(false) })
+		view := kit.NewImageView(picture.source)
+		ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(6), st.Padding(8, 12), st.BorderWidth(0, 0, 1, 0), st.BorderColor(kit.Border)).Children(func() {
+			view.Controls(26)
+			ui.Spacer()
+			kit.FilledIconButton("download", 26, 14, "下载图片", save)
+		})
+		size := ui.Current().Size()
+		view.Canvas(st.Height(func() float32 { return size.Get().Height * .72 }))
+	})
+}
+
+func imageFileName(src, address, label string) string {
+	if parsed, err := url.Parse(address); address != "" && err == nil && path.Ext(parsed.Path) != "" {
+		return path.Base(parsed.Path)
 	}
 	ext := ".png"
 	switch {
@@ -184,45 +179,14 @@ func imageFileName(src, refPath, label string) string {
 
 // saveInlineImage 把已读取的 data URL 解码后交给系统保存面板。
 func (s *Store) saveInlineImage(name, label, src string) {
-	if name == "" {
-		name = "image.png"
-	}
-	if label == "" {
-		label = "图片"
-	}
-	body, err := json.Marshal(params{
-		"title": "保存图片", "defaultPath": name,
-		"filters": []params{{"name": label, "extensions": []string{strings.TrimPrefix(path.Ext(name), ".")}}},
-	})
-	if err != nil {
+	_, encoded, _ := strings.Cut(src, ",")
+	data, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil || len(data) == 0 {
+		s.warn("图片数据无效")
 		return
 	}
-	s.platform.Window("dialog.save", body, func(result any, err error) {
-		if err != nil {
-			s.warn(err.Error())
-			return
-		}
-		fields, _ := result.(map[string]any)
-		target, _ := fields["filePath"].(string)
-		if target == "" {
-			return
-		}
-		_, encoded, found := strings.Cut(src, ",")
-		if !found {
-			s.warn("图片数据无效")
-			return
-		}
-		data, err := base64.StdEncoding.DecodeString(encoded)
-		if err != nil {
-			s.warn("图片数据无效")
-			return
-		}
-		if err := os.WriteFile(target, data, 0o600); err != nil {
-			s.warn("保存图片失败：" + err.Error())
-			return
-		}
-		s.tell("图片已保存")
-	})
+	name = firstOf(name, "image.png")
+	s.saveFile("保存图片", name, firstOf(label, "图片"), []string{strings.TrimPrefix(path.Ext(name), ".")}, data, "图片已保存")
 }
 
 func (s *Store) chatPlayer(media chatMedia) {
@@ -258,7 +222,7 @@ func (s *Store) chatPlayer(media chatMedia) {
 						if src := dataImage(data); err == nil && src != nil {
 							poster.Set(src)
 						}
-					}, "readInlineImage", project, media.poster.path, false)
+					}, "readInlineImage", s.fileArgs(project, media.poster.path, false)...)
 				}
 				media.posterView(poster)
 				ui.Row().Style(st.Align(st.Center), st.Gap(6)).Children(func() {
@@ -317,7 +281,7 @@ func (s *Store) chatPlayer(media chatMedia) {
 					default:
 						start(a.URL)
 					}
-				}, "getWorkspaceMediaUrl", project, ref.path)
+				}, "getWorkspaceMediaUrl", s.fileArgs(project, ref.path)...)
 			}
 			ui.Dynamic(func() {
 				p, why := player.Get(), failure.Get()
@@ -346,7 +310,7 @@ func (s *Store) remotePoster(address string, poster *ui.Signal[ui.ImageSource]) 
 		kit.FilledIconButton("image", 28, 14, "加载封面（联网）", func() {
 			loading.Set(true)
 			go func() {
-				src, err := downloadPoster(ctx, address)
+				loaded, err := downloadImage(ctx, address, 1920)
 				s.post(func() {
 					if ctx.Err() != nil {
 						return
@@ -356,42 +320,48 @@ func (s *Store) remotePoster(address string, poster *ui.Signal[ui.ImageSource]) 
 						s.warn("封面加载失败：" + err.Error())
 						return
 					}
-					poster.Set(src)
+					poster.Set(loaded.source)
 				})
 			}()
 		}).Disabled(loading)
 	})
 }
 
-const posterBytes = 12 << 20
+const downloadBytes = 12 << 20
 
-func downloadPoster(ctx context.Context, address string) (ui.ImageSource, error) {
+// downloadImage 下载联网图片，边长超过 side 时缩小。
+func downloadImage(ctx context.Context, address string, side int) (chatPicture, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
-		return nil, errors.New("地址无效")
+		return chatPicture{}, errors.New("地址无效")
 	}
 	response, err := http.DefaultClient.Do(request)
 	if err != nil {
-		return nil, errors.New("无法连接")
+		return chatPicture{}, errors.New("无法连接")
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("服务器返回 %d", response.StatusCode)
+		return chatPicture{}, fmt.Errorf("服务器返回 %d", response.StatusCode)
 	}
-	data, err := io.ReadAll(io.LimitReader(response.Body, posterBytes+1))
+	data, err := io.ReadAll(io.LimitReader(response.Body, downloadBytes+1))
 	if err != nil {
-		return nil, errors.New("下载中断")
+		return chatPicture{}, errors.New("下载中断")
 	}
-	if len(data) > posterBytes {
-		return nil, errors.New("图片过大")
+	if len(data) > downloadBytes {
+		return chatPicture{}, errors.New("图片过大")
 	}
-	bitmap, err := ui.DecodeBitmapScaled(data, 1920)
-	if err != nil {
-		return nil, errors.New("图片格式不支持")
+	kind := http.DetectContentType(data)
+	var source ui.ImageSource
+	if bitmap, err := ui.DecodeBitmapScaled(data, side); err == nil {
+		source = bitmap
+	} else if svg, err := ui.ParseSVG(data); err == nil {
+		source, kind = svg, "image/svg+xml"
+	} else {
+		return chatPicture{}, errors.New("图片格式不支持")
 	}
-	return bitmap, nil
+	return chatPicture{source, "data:" + kind + ";base64," + base64.StdEncoding.EncodeToString(data)}, nil
 }
 
 // posterView 在播放前显示封面。没有封面时照常可以播放。

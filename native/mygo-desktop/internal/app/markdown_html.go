@@ -17,14 +17,12 @@ import (
 
 // HTML 按标签的含义用原生组件排版。不执行脚本，不解析 CSS，也不向网页视图传入原文。
 type htmlView struct {
-	s *Store
-	o *markdown.Options
+	doc *chatDoc
+	o   *markdown.Options
 	// nested 是夹在标签之间的 Markdown，由占位标签按序号引用。
 	nested []string
-	// open 记住折叠内容的开合。公式排好后整份文档会重建，不能把读者展开的内容收回去。
-	open  map[string]*ui.Signal[bool]
-	key   string
-	count int
+	key    string
+	count  int
 }
 
 const (
@@ -77,10 +75,6 @@ func htmlText(node *html.Node) string {
 	return text.String()
 }
 
-func (s *Store) chatHTML(raw string, o *markdown.Options) {
-	(&htmlView{s: s, o: o}).show(raw)
-}
-
 func (v *htmlView) show(raw string) {
 	nodes, err := html.ParseFragment(strings.NewReader(v.ungroup(raw)), &html.Node{Type: html.ElementNode, Data: "div", DataAtom: atom.Div})
 	if err != nil {
@@ -89,9 +83,6 @@ func (v *htmlView) show(raw string) {
 	}
 	v.flow(nodes, htmlStyle{}, v.em(v.o.Theme.BlockSpacing))
 }
-
-// media 判断能否加载图片和音视频。文件预览里的地址相对那份文件，与 Markdown 图片一样只显示说明。
-func (v *htmlView) media() bool { return v.o.Code != nil }
 
 func (v *htmlView) em(n float32) float32 { return v.o.Theme.FontSize * n }
 
@@ -182,15 +173,11 @@ func (v *htmlView) images(nodes []*html.Node, h htmlStyle) {
 		for _, node := range nodes {
 			picture := htmlPicture(node)
 			img := parser.Inline{Kind: parser.Image, Dest: htmlAttr(picture, "src"), Text: htmlAttr(picture, "alt"), Title: htmlAttr(picture, "title")}
-			if !v.media() {
-				ui.Text(firstOf(img.Text, "图片")).Style(st.TextColor(kit.Tertiary))
-				continue
-			}
 			size := st.Of(st.MaxWidth(st.Fill))
 			if width, err := strconv.ParseFloat(strings.TrimSuffix(htmlAttr(picture, "width"), "px"), 32); err == nil && width > 0 {
 				size = st.Of(size, st.Width(float32(width)))
 			}
-			ui.Column().Style(size).Children(func() { v.s.chatImage(img, v.s.workspace.Peek().Project.Path) })
+			ui.Column().Style(size).Children(func() { v.doc.s.chatImage(img, v.doc.root) })
 		}
 	})
 }
@@ -296,7 +283,7 @@ func (v *htmlView) inline(node *html.Node, h htmlStyle) htmlStyle {
 	switch node.DataAtom {
 	case atom.A:
 		url := htmlAttr(node, "href")
-		_, local := projectPath(url, v.s.workspace.Peek().Project.Path)
+		_, local := projectPath(v.doc.root.resolve(url), v.doc.root.project)
 		if isWebLink(url) || strings.HasPrefix(url, "biny://") || local {
 			h.href = url
 		}
@@ -333,7 +320,7 @@ func (v *htmlView) block(node *html.Node, h htmlStyle) {
 	case atom.Hr:
 		ui.Box().Style(st.Width(st.Fill), st.Height(1), st.Background(kit.Border))
 	case atom.Pre:
-		v.s.codeBlock(strings.TrimSuffix(htmlText(node), "\n"), false, "", 480)
+		v.doc.s.codeBlock(strings.TrimSuffix(htmlText(node), "\n"), false, "", 480)
 	case atom.Ul, atom.Ol:
 		v.list(node, h)
 	case atom.Blockquote:
@@ -355,9 +342,9 @@ func (v *htmlView) block(node *html.Node, h htmlStyle) {
 		v.details(node, h)
 	case atom.Video, atom.Audio:
 		var source strings.Builder
-		if err := html.Render(&source, node); err == nil && v.media() {
-			if media, ok := parseChatMedia(source.String(), v.s.workspace.Peek().Project.Path); ok {
-				v.s.chatPlayer(media)
+		if err := html.Render(&source, node); err == nil {
+			if media, ok := parseChatMedia(source.String(), v.doc.root); ok {
+				v.doc.s.chatPlayer(media)
 			}
 		}
 	default:
@@ -409,12 +396,10 @@ func (v *htmlView) details(node *html.Node, h htmlStyle) {
 	}
 	key := v.key + "/" + strconv.Itoa(v.count)
 	v.count++
-	open := v.open[key]
+	open := v.doc.open[key]
 	if open == nil {
 		open = ui.NewSignal(slices.ContainsFunc(node.Attr, func(attr html.Attribute) bool { return attr.Key == "open" }))
-		if v.open != nil {
-			v.open[key] = open
-		}
+		v.doc.open[key] = open
 	}
 	label := "折叠内容"
 	if len(title) > 0 {

@@ -67,10 +67,10 @@ func TestWindowsProjectPaths(t *testing.T) {
 			t.Errorf("projectPath(%q) = %q, %t，应为 %q", target, got, ok, want)
 		}
 	}
-	if ref, ok := chatMediaReference(`C:\work\biny\图片 1.png`, `C:\work\biny`); !ok || ref.path != "图片 1.png" {
+	if ref, ok := chatMediaReference(`C:\work\biny\图片 1.png`, mediaRoot{project: `C:\work\biny`}); !ok || ref.path != "图片 1.png" {
 		t.Errorf("本地图片 %+v %t", ref, ok)
 	}
-	if _, ok := chatMediaReference(`C:\Users\me\secret.png`, `C:\work\biny`); ok {
+	if _, ok := chatMediaReference(`C:\Users\me\secret.png`, mediaRoot{project: `C:\work\biny`}); ok {
 		t.Error("项目外的图片不应显示")
 	}
 }

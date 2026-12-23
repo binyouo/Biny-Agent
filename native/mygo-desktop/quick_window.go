@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"log"
 
 	"github.com/egoist/mygo"
@@ -46,6 +47,13 @@ func (d *desktop) quickActions() app.QuickWindow {
 				d.quickWindow.Blur()
 			}
 		},
+		NewPage: func(options mygo.WebViewOptions) (*mygo.WebView, error) {
+			if d.quickWindow == nil || d.quickWindow.IsDestroyed() {
+				return nil, fmt.Errorf("当前窗口已关闭")
+			}
+			return d.quickWindow.NewWebView(options)
+		},
+		ChooseFiles: func(done func([]string)) { d.chooseFiles(d.quickWindow, done) },
 	}
 }
 

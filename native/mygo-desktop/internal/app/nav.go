@@ -92,6 +92,7 @@ func (s *Store) arrive(going *navigation) {
 	}
 	s.resetTimeline()
 	s.session.Set(going.target.SessionID)
+	s.claimStray()
 	// openSession 已排队写入已读状态。等首帧到达再更新侧栏，避免失败或取消时误清。
 	if session, ok := s.catalog.session(going.target); ok && session.Unread {
 		s.catalog.update(going.target, func(item desk.Session) desk.Session {
@@ -100,7 +101,7 @@ func (s *Store) arrive(going *navigation) {
 		})
 	}
 	s.heroStart.Set(false)
-	s.draftProject.Set("")
+	s.setDraftProject("")
 	s.finish(s.nav)
 	if going.state != nil {
 		s.state.Set(*going.state)
@@ -120,6 +121,7 @@ func (s *Store) navigationFailed(nav int, err error) {
 	if s.session.Peek() != "" {
 		s.reopen()
 	}
+	s.claimStray()
 	s.fail(err)
 }
 
@@ -165,8 +167,10 @@ func (s *Store) mergeWorkspace(workspace desk.Workspace) {
 
 // adoptWorkspace 切到项目的新任务页。
 func (s *Store) adoptWorkspace(workspace desk.Workspace) {
-	s.useWorkspace(workspace)
+	// 先按原来的项目关掉会话，再换项目；反过来后台对不上要关的是哪一个。
 	s.showDraft()
+	s.useWorkspace(workspace)
+	s.claimStray()
 	s.commitSelection()
 }
 
@@ -176,7 +180,7 @@ func (s *Store) showDraft() {
 	}
 	s.resetTimeline()
 	s.session.Set("")
-	s.draftProject.Set("")
+	s.setDraftProject("")
 	s.loading.Set(false)
 }
 
@@ -237,7 +241,7 @@ func (s *Store) NewTopLevelTask() { s.NewTask(s.project.Peek(), true, false) }
 func (s *Store) SelectProject(projectID string) {
 	if projectID == s.project.Peek() {
 		s.cancelNavigation()
-		s.draftProject.Set("")
+		s.setDraftProject("")
 		return
 	}
 	s.selectProject(projectID, nil, nil)

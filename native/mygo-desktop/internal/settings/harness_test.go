@@ -136,6 +136,7 @@ type rig struct {
 	project   *ui.Signal[bool]
 	session   *ui.Signal[string]
 	running   *ui.Signal[bool]
+	tasks     *ui.Signal[bool]
 	files     []string
 }
 
@@ -144,7 +145,7 @@ func newRig(t *testing.T, width, height float32) *rig {
 	t.Helper()
 	kit.FontSize.Set(13)
 	bootstrap, snapshot := fixture(t)
-	r := &rig{t: t, posts: make(chan func(), 10_000), snapshot: snapshot, project: ui.NewSignal(true), session: ui.NewSignal("s1"), running: ui.NewSignal(false),
+	r := &rig{t: t, posts: make(chan func(), 10_000), snapshot: snapshot, project: ui.NewSignal(true), session: ui.NewSignal("s1"), running: ui.NewSignal(false), tasks: ui.NewSignal(false),
 		backend: &fakeBackend{hold: map[string]bool{}, results: map[string]any{"settingsSnapshot": snapshot, "activitySettings": doc{"activity": snapshot["activity"], "configRevision": snapshot["configRevision"]}}}}
 	r.backend.results["saveSettings"] = func(args []any) any { return r.save(fields(args[1])) }
 	r.backend.results["quickChatSettings"] = bootstrap["quickChatSettings"]
@@ -161,6 +162,7 @@ func newRig(t *testing.T, width, height float32) *rig {
 		Workspace:         func() (desk.Workspace, bool) { return workspace, r.project.Get() },
 		SessionID:         r.session.Get,
 		SessionRunning:    r.running.Get,
+		TasksRunning:      r.tasks.Get,
 		Projects:          func() []desk.Project { return projects },
 		PersonalProjectID: fixed("personal"),
 		Version:           fixed("0.1.3"),
@@ -190,6 +192,7 @@ func newRig(t *testing.T, width, height float32) *rig {
 
 // save 模拟保存事务：写入传来的字段，版本号加一。
 func (r *rig) save(input doc) doc {
+	input = fields(received(input))
 	next := r.snapshot
 	applied := []any{}
 	for key, value := range input {
@@ -209,6 +212,28 @@ func (r *rig) save(input doc) doc {
 	next = put(next, str(next, "configRevision")+"+", "configRevision")
 	r.snapshot = next
 	return doc{"status": "committed", "journalId": "j", "appliedFields": applied, "snapshot": next}
+}
+
+// received 是适配器交给服务的内容：明确的空值还原成 null。
+func received(value any) any {
+	switch value := value.(type) {
+	case doc:
+		if value["$null"] == true {
+			return nil
+		}
+		out := doc{}
+		for key, item := range value {
+			out[key] = received(item)
+		}
+		return out
+	case []any:
+		out := make([]any, len(value))
+		for i, item := range value {
+			out[i] = received(item)
+		}
+		return out
+	}
+	return value
 }
 
 func (r *rig) open(tab string) {

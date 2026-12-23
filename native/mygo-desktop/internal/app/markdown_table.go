@@ -1,8 +1,6 @@
 package app
 
 import (
-	"encoding/json"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -284,13 +282,13 @@ func (s *Store) chatTable(doc *parser.Document, i int, streaming func() bool, o 
 						if streaming() {
 							return
 						}
-						s.saveTableFile("table.csv", "CSV 表格", []string{"csv"}, copyText("csv"))
+						s.saveFile("保存表格", "table.csv", "CSV 表格", []string{"csv"}, []byte(copyText("csv")), "表格已保存")
 					})
 					m.Item("file-text", "Markdown", func() {
 						if streaming() {
 							return
 						}
-						s.saveTableFile("table.md", "Markdown 表格", []string{"md"}, copyText("markdown"))
+						s.saveFile("保存表格", "table.md", "Markdown 表格", []string{"md"}, []byte(copyText("markdown")), "表格已保存")
 					})
 				})
 			})
@@ -326,13 +324,21 @@ func tableFont() (unit float32, font st.Attr) {
 // blockMarker 匹配会被当成标题、列表等块级语法的开头。单元格只有行内内容，要转义后再排版。
 var blockMarker = regexp.MustCompile(`^(?:\d{1,9}[.)]|[-+*#>=_~` + "`" + `]|\[[^\]]*\]:)`)
 
+// escapeBlockStart 转义开头的块级标记，让单独取出的一段文字仍按行内内容排版。
+func escapeBlockStart(source string) string {
+	if at := blockMarker.FindStringIndex(source); at != nil {
+		return source[:at[1]-1] + `\` + source[at[1]-1:]
+	}
+	return source
+}
+
 // markdownTable 逐格取出内容。只有带格式的单元格才交给 Markdown 组件，纯文字直接排版。
 func (s *Store) markdownTable(doc *parser.Document, i int, o *markdown.Options) tableGrid {
 	unit, font := tableFont()
-	cell := *s.documentOptions(unit * .875)
+	cell := *s.markdownOptions(unit * .875)
 	cell.Theme.LineHeight = 1.25 / .875
 	if o != nil {
-		cell.Block, cell.Code, cell.OnLink, cell.LinkMenu = o.Block, o.Code, o.OnLink, o.LinkMenu
+		cell.Block, cell.Code, cell.OnLink, cell.LinkMenu, cell.LinkColor, cell.Preview = o.Block, o.Code, o.OnLink, o.LinkMenu, o.LinkColor, o.Preview
 		if o.InlineMath != nil {
 			// Markdown 组件按正文字号要过一份公式，缩小它即可，不再按表格字号另画一份。
 			cell.InlineMath = func(tex string, _ float32) (markdown.InlineObject, bool) {
@@ -356,7 +362,8 @@ func (s *Store) markdownTable(doc *parser.Document, i int, o *markdown.Options) 
 					case parser.Code:
 						item.extra += unit * .4
 					case parser.Math:
-						if cell.InlineMath == nil {
+						// 正在写的单元格里可能是半个公式，不为它发起渲染。
+						if cell.InlineMath == nil || doc.Block(c).Healed() {
 							continue
 						}
 						if object, ok := cell.InlineMath(span.Text, cell.Theme.FontSize); ok {
@@ -366,9 +373,7 @@ func (s *Store) markdownTable(doc *parser.Document, i int, o *markdown.Options) 
 				}
 				source := strings.ReplaceAll(strings.TrimSpace(doc.Source()[doc.Block(c).Start:doc.Block(c).End]), `\|`, "|")
 				if in[0].Kind == parser.Text {
-					if at := blockMarker.FindStringIndex(source); at != nil {
-						source = source[:at[1]-1] + `\` + source[at[1]-1:]
-					}
+					source = escapeBlockStart(source)
 				}
 				item.show = func(style st.Attr) {
 					ui.Column().Style(style).Children(func() { markdown.View(source, &cell) })
@@ -459,32 +464,5 @@ func (grid tableGrid) show() {
 				show(i, row)
 			}
 		})
-	})
-}
-
-func (s *Store) saveTableFile(name, label string, extensions []string, data string) {
-	body, err := json.Marshal(params{
-		"title":       "保存表格",
-		"defaultPath": name,
-		"filters":     []params{{"name": label, "extensions": extensions}},
-	})
-	if err != nil {
-		return
-	}
-	s.platform.Window("dialog.save", body, func(result any, err error) {
-		if err != nil {
-			s.warn(err.Error())
-			return
-		}
-		fields, _ := result.(map[string]any)
-		target, _ := fields["filePath"].(string)
-		if target == "" {
-			return
-		}
-		if err := os.WriteFile(target, []byte(data), 0o600); err != nil {
-			s.warn("保存表格失败：" + err.Error())
-			return
-		}
-		s.tell("表格已保存")
 	})
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"maps"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,14 +17,17 @@ import (
 )
 
 type mcpEditor struct {
-	work               *task
-	notice             *ui.Signal[string]
-	original, revision string
-	persisted          map[string][]string
-	field              map[string]*ui.Signal[string]
-	oauth              *ui.Signal[bool]
-	env, headers       *ui.Signal[[]*mcpSecret]
-	edited             *ui.Signal[bool]
+	work     *task
+	notice   *ui.Signal[string]
+	original string
+	// server 是打开编辑器时的配置，保存前用来发现别处的改动。
+	server       doc
+	args         []string
+	persisted    map[string][]string
+	field        map[string]*ui.Signal[string]
+	oauth        *ui.Signal[bool]
+	env, headers *ui.Signal[[]*mcpSecret]
+	edited       *ui.Signal[bool]
 }
 type mcpSecret struct {
 	key, value      *ui.Signal[string]
@@ -38,11 +42,12 @@ func mcpFields(names []string) *ui.Signal[[]*mcpSecret] {
 	return ui.NewSignalFunc(items, nil)
 }
 
-func newMCPEditor(server doc, original, revision string) *mcpEditor {
+func newMCPEditor(server doc, original string) *mcpEditor {
 	m := &mcpEditor{
 		persisted: map[string][]string{"env": texts(server, "environmentKeys"), "headers": texts(server, "headerNames")},
 		original:  original,
-		revision:  revision,
+		server:    server,
+		args:      append([]string{}, texts(server, "args")...),
 		field:     map[string]*ui.Signal[string]{},
 		oauth:     ui.NewSignal(fields(server, "oauth") != nil),
 		env:       mcpFields(texts(server, "environmentKeys")),
@@ -68,7 +73,7 @@ func newMCPEditor(server doc, original, revision string) *mcpEditor {
 		}
 		m.field[key] = ui.NewSignal(target)
 	}
-	m.field["args"] = ui.NewSignal(strings.Join(texts(server, "args"), "\n"))
+	m.field["args"] = ui.NewSignal(mcpArgumentsText(m.args))
 	m.field["clientId"] = ui.NewSignal(str(server, "oauth", "clientId"))
 	m.field["scopes"] = ui.NewSignal(strings.Join(texts(server, "oauth", "scopes"), " "))
 	port := ""
@@ -112,8 +117,8 @@ func (m *mcpEditor) payload() (doc, error) {
 		for _, key := range []string{"command", "cwd", "stderr"} {
 			optionalField(key)
 		}
-		if args := get("args"); args != "" {
-			out["args"] = parseMcpArguments(args)
+		if out["args"] = m.args; m.field["args"].Peek() != mcpArgumentsText(m.args) {
+			out["args"] = parseMcpArguments(get("args"))
 		}
 	} else {
 		if get("url") == "" {
@@ -141,16 +146,21 @@ func (m *mcpEditor) payload() (doc, error) {
 	}
 	for name, items := range map[string][]*mcpSecret{"env": m.env.Peek(), "headers": m.headers.Peek()} {
 		mutations := []doc{}
-		seen := map[string]bool{}
+		seen, sent := map[string]bool{}, map[string]bool{}
 		for _, item := range items {
 			key, value := strings.TrimSpace(item.key.Peek()), item.value.Peek()
 			if key == "" && value == "" && !item.required {
 				continue
 			}
-			if key == "" || seen[strings.ToLower(key)] {
+			// 请求头不区分大小写，环境变量区分。
+			unique := key
+			if name == "headers" {
+				unique = strings.ToLower(key)
+			}
+			if key == "" || seen[unique] {
 				return nil, fmt.Errorf("请填写唯一的字段名")
 			}
-			seen[strings.ToLower(key)] = true
+			seen[unique], sent[key] = true, true
 			switch {
 			case value != "":
 				mutations = append(mutations, doc{"key": key, "action": "set", "value": value})
@@ -161,7 +171,7 @@ func (m *mcpEditor) payload() (doc, error) {
 			}
 		}
 		for _, key := range m.persisted[name] {
-			if !seen[strings.ToLower(key)] {
+			if !sent[key] {
 				mutations = append(mutations, doc{"key": key, "action": "clear"})
 			}
 		}
@@ -182,12 +192,13 @@ func (c *Center) mcpProject(project string) {
 	work := c.task()
 	editor := c.mcpEditor
 	tab, query, detailServer, notice := ui.NewSignal("installed"), ui.NewSignal(""), ui.NewSignal(""), ui.NewSignal("")
-	catalog := newRemote[doc](c, "mcpCatalog", nil)
+	catalog := newRemote[doc](c, "mcpRefreshCatalog", nil)
 	category := ui.NewSignal("")
 	changed := func(next doc) {
 		snapshot.use(next)
 		tab.Set("installed")
 		notice.Set(str(next, "saved", "message"))
+		c.draft.reload()
 		c.hooks.capabilities("tools", project)
 	}
 	login, loginServer := ui.NewSignal(""), ui.NewSignal("")
@@ -238,10 +249,22 @@ func (c *Center) mcpProject(project string) {
 	blocked := func() bool {
 		return work.busy() || login.Get() != "" || !snapshot.ready.Get() || snapshot.loading.Get()
 	}
+	// write 读到最新配置后再写入。其他设置的保存也会推进配置版本，不该让这里的操作失败。check 可以拒绝写入。
+	write := func(t *task, name string, check func(latest doc) error, done func(doc), method string, args ...any) {
+		t.run(name, func(latest doc) {
+			if check != nil {
+				if err := check(latest); err != nil {
+					t.err.Set(err.Error())
+					return
+				}
+			}
+			t.run(name, done, method, append(args, str(latest, "configRevision"))...)
+		}, "mcpSnapshot", project)
+	}
 	open := func(server doc, original string) {
 		notice.Set("")
 		work.err.Set("")
-		m := newMCPEditor(server, original, str(snapshot.value.Peek(), "configRevision"))
+		m := newMCPEditor(server, original)
 		m.work, m.notice = c.task(), ui.NewSignal("")
 		editor.Set(m)
 	}
@@ -249,14 +272,20 @@ func (c *Center) mcpProject(project string) {
 	extensionToolbar(func() {
 		segmented("MCP 来源", []option{{"installed", "已配置"}, {"market", "服务目录"}}, tab.Get, func(v string) {
 			tab.Set(v)
-			if v == "market" && !catalog.ready.Peek() {
+			if v != "market" || catalog.ready.Peek() || catalog.loading.Peek() {
+				return
+			}
+			// 这次启动读取过的目录直接显示，第一次打开时才联网。
+			if known := fields(snapshot.value.Peek(), "catalog"); len(list(known, "entries")) > 0 {
+				catalog.use(known)
+			} else {
 				catalog.load()
 			}
 		}, never)
 		toolbarSearch("搜索 MCP", "名称或工具", query).Style(kit.Grow)
 		refreshButton("刷新 MCP", func() {
 			if tab.Peek() == "market" {
-				work.run("market", catalog.use, "mcpRefreshCatalog")
+				catalog.load()
 			} else {
 				snapshot.load()
 			}
@@ -275,7 +304,6 @@ func (c *Center) mcpProject(project string) {
 	extensionList(func() {
 		ui.Dynamic(func() {
 			data := snapshot.get()
-			revision := str(data, "configRevision")
 			filter, chosen := query.Get(), category.Get()
 			if tab.Get() == "market" {
 				failure(catalog.err.Get, catalog.load)
@@ -385,7 +413,7 @@ func (c *Center) mcpProject(project string) {
 							})
 							if !builtin {
 								ui.Box().Style(st.NoShrink(true), st.MarginTop(px(1))).Children(func() {
-									toggle("启用 "+name, fixed(enabled), func(on bool) { work.run("enable", changed, "mcpSetEnabled", project, name, on, revision) }, blocked)
+									toggle("启用 "+name, fixed(enabled), func(on bool) { write(work, "enable", nil, changed, "mcpSetEnabled", project, name, on) }, blocked)
 								})
 							}
 						})
@@ -420,7 +448,7 @@ func (c *Center) mcpProject(project string) {
 								ui.Row().Style(st.Align(st.Center), st.Gap(4)).Children(func() {
 									squareButton("edit", "编辑 "+name, quiet, func() { open(server, name) }).Disabled(blocked)
 									squareButton("trash", "删除 "+name, quietDanger, func() {
-										c.ask(question{title: "删除 " + name + "？", text: "将移除服务器配置和已保存的连接参数。", action: "删除", yes: func() { work.run("delete", changed, "mcpDeleteServer", project, name, revision) }})
+										c.ask(question{title: "删除 " + name + "？", text: "将移除服务器配置和已保存的连接参数。", action: "删除", yes: func() { write(work, "delete", nil, changed, "mcpDeleteServer", project, name) }})
 									}).Disabled(blocked)
 								})
 							}
@@ -560,14 +588,14 @@ func (c *Center) mcpProject(project string) {
 					} else {
 						m.work.err.Set(strings.TrimSpace("连接失败 " + str(result, "error") + " " + str(result, "message")))
 					}
-				}, "mcpTestServer", project, body)
+				}, "mcpTestServer", project, body, optional(m.original))
 			} else {
-				m.work.run("save", func(next doc) {
+				write(m.work, "save", m.conflict, func(next doc) {
 					changed(next)
 					if editor.Peek() == m {
 						editor.Set(nil)
 					}
-				}, "mcpUpsertServer", project, optional(m.original), body, m.revision)
+				}, "mcpUpsertServer", project, optional(m.original), body)
 			}
 		}
 		c.layer(detail{label: title, width: 640, busy: m.work.busy, edited: m.edited.Get, close: closeEditor}, func() {
@@ -583,7 +611,7 @@ func (c *Center) mcpProject(project string) {
 								m.work.err.Set(err.Error())
 								return
 							}
-							imported.revision, imported.work, imported.notice = m.revision, c.task(), ui.NewSignal("已填入剪贴板里的配置，请检查后保存。")
+							imported.work, imported.notice = c.task(), ui.NewSignal("已填入剪贴板里的配置，请检查后保存。")
 							if more {
 								imported.notice.Set("剪贴板里有多个服务器，已填入第一个，请检查后保存。")
 							}
@@ -695,7 +723,7 @@ func (m *mcpEditor) form() {
 			ui.Column().Style(st.Width(st.Fill), st.Gap(14)).Children(func() {
 				textInput("command", "命令", "可执行文件路径或命令名")
 				fieldGroup("参数", func() {
-					textArea("参数", "每行一个参数，含空格的路径写在同一行", f["args"]).OnChange(m.markEdited)
+					textArea("参数", "每行一个参数。只写一行时按空格拆分，含空格的路径用引号括起来", f["args"]).OnChange(m.markEdited)
 				})
 				textInput("cwd", "工作目录", "默认使用项目目录")
 				fieldGroup("标准错误", func() {
@@ -772,21 +800,65 @@ func (m *mcpEditor) form() {
 	})
 }
 
-// parseMcpArguments 与 Electron 版一致：多行按行拆，单行按空白拆，忽略空行。
+var (
+	mcpArgument = regexp.MustCompile(`(?:[^\s"']+|"[^"]*"|'[^']*'|["'])+`)
+	mcpQuoted   = regexp.MustCompile(`"([^"]*)"|'([^']*)'`)
+)
+
+// parseMcpArguments 解析参数框，忽略空行：多行时一行一个参数，只有一行时按空格拆分，引号里的空格保留。
 func parseMcpArguments(value string) []string {
-	var lines []string
-	for _, line := range strings.Split(strings.ReplaceAll(value, "\r\n", "\n"), "\n") {
+	lines := []string{}
+	for line := range strings.Lines(value) {
 		if trimmed := strings.TrimSpace(line); trimmed != "" {
 			lines = append(lines, trimmed)
 		}
 	}
-	if len(lines) <= 1 {
-		if len(lines) == 0 {
-			return []string{}
+	if len(lines) == 1 {
+		lines = mcpArgument.FindAllString(lines[0], -1)
+		for i, part := range lines {
+			lines[i] = mcpQuoted.ReplaceAllString(part, "$1$2")
 		}
-		return strings.Fields(lines[0])
+		return lines
+	}
+	for i, line := range lines {
+		if last := len(line) - 1; last > 0 && line[0] == line[last] && (line[0] == '"' || line[0] == '\'') {
+			lines[i] = line[1:last]
+		}
 	}
 	return lines
+}
+
+// mcpArgumentsText 是参数在编辑框里的写法。唯一的参数含空格时加引号，避免再次读取时被拆开。
+func mcpArgumentsText(args []string) string {
+	if len(args) != 1 || !strings.ContainsAny(args[0], " \t\n\"'") {
+		return strings.Join(args, "\n")
+	}
+	if strings.Contains(args[0], `"`) {
+		return "'" + args[0] + "'"
+	}
+	return `"` + args[0] + `"`
+}
+
+// conflict 检查编辑期间这台服务器有没有在别处改动过。连接状态的变化不算。
+func (m *mcpEditor) conflict(latest doc) error {
+	if m.original == "" {
+		return nil
+	}
+	config := func(server any) doc {
+		out := doc{}
+		for _, key := range []string{"description", "transport", "remoteProtocol", "commandOrUrl", "args", "cwd", "stderr", "startupTimeoutMs", "timeoutMs", "environmentKeys", "headerNames", "oauth"} {
+			if value := at(server, key); value != nil {
+				out[key] = value
+			}
+		}
+		return out
+	}
+	for _, server := range list(latest, "servers") {
+		if str(server, "name") == m.original && same(config(server), config(m.server)) {
+			return nil
+		}
+	}
+	return fmt.Errorf("「%s」刚在别处改动过。请记下这里的修改，关闭后重新打开再编辑", m.original)
 }
 
 // mcpFromClipboard 读取其他客户端常用的 mcpServers 配置，取第一个服务器。more 表示后面还有。
@@ -833,7 +905,7 @@ func mcpFromClipboard(text string) (editor *mcpEditor, more bool, err error) {
 				server[key] = v
 			}
 		}
-		editor = newMCPEditor(server, "", "")
+		editor = newMCPEditor(server, "")
 		for name, items := range map[string]*ui.Signal[[]*mcpSecret]{"env": editor.env, "headers": editor.headers} {
 			values := fields(config, name)
 			for _, key := range slices.Sorted(maps.Keys(values)) {

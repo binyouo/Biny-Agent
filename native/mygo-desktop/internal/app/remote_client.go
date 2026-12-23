@@ -163,10 +163,12 @@ type RemoteClient struct {
 	projects *remoteList[remoteProject]
 	sessions *remoteList[remoteSession]
 	draft    *ui.Signal[string]
-	sending  *ui.Signal[bool]
-	problem  *ui.Signal[string]
-	screen   *ui.Signal[*remoteScreen]
-	full     *ui.Signal[bool]
+	// drafts 是各会话还没发出去的文字，只留在内存里。
+	drafts  map[desk.SessionRef]string
+	sending *ui.Signal[bool]
+	problem *ui.Signal[string]
+	screen  *ui.Signal[*remoteScreen]
+	full    *ui.Signal[bool]
 }
 
 func newRemoteClient(owner *RemoteClients, link string) *RemoteClient {
@@ -176,7 +178,7 @@ func newRemoteClient(owner *RemoteClients, link string) *RemoteClient {
 		input: ui.NewSignal(link), paired: ui.NewSignal(false), online: ui.NewSignal(false), connecting: ui.NewSignal(false),
 		host: ui.NewSignal(remoteComputer{}), pairError: ui.NewSignal(""), reason: ui.NewSignal(""), scheduled: ui.NewSignal(false),
 		confirming: ui.NewSignal(false), page: ui.NewSignal(remotePage{}), projects: newRemoteList[remoteProject](), sessions: newRemoteList[remoteSession](),
-		draft: ui.NewSignal(""), sending: ui.NewSignal(false), problem: ui.NewSignal(""), screen: ui.NewSignal[*remoteScreen](nil), full: ui.NewSignal(false),
+		draft: ui.NewSignal(""), drafts: map[desk.SessionRef]string{}, sending: ui.NewSignal(false), problem: ui.NewSignal(""), screen: ui.NewSignal[*remoteScreen](nil), full: ui.NewSignal(false),
 	}
 	platform := main.platform
 	platform.Notify, platform.ActivityState = nil, nil
@@ -422,6 +424,7 @@ func (r *RemoteClient) disconnect() {
 	r.leaveScreen()
 	r.closeChat()
 	r.drop()
+	clear(r.drafts)
 	r.paired.Set(false)
 	r.reason.Set("")
 	r.host.Set(remoteComputer{})
@@ -440,6 +443,8 @@ func (r *RemoteClient) back() {
 		r.closeChat()
 		r.openProject(page.project)
 	case remoteSessions:
+		// 正在新建的会话迟到时不再打开，下次进列表能看到它。
+		r.sessions.seq++
 		r.page.Set(remotePage{})
 		r.loadProjects()
 	}
@@ -529,7 +534,8 @@ func (r *RemoteClient) createSession() {
 	list.err.Set("")
 	list.busy.Set(true)
 	var created struct{ SessionID string }
-	r.request(params{"method": "create", "projectId": r.page.Peek().project.ID}, &created, func(err error) {
+	project := r.page.Peek().project
+	r.request(params{"method": "create", "projectId": project.ID}, &created, func(err error) {
 		if seq != list.seq {
 			return
 		}
@@ -538,36 +544,41 @@ func (r *RemoteClient) createSession() {
 			list.err.Set(err.Error())
 			return
 		}
-		r.openSession(remoteSession{ID: created.SessionID, Title: "新会话"})
+		r.openSession(project, remoteSession{ID: created.SessionID, Title: "新会话"})
 	})
 }
 
-func (r *RemoteClient) openSession(session remoteSession) {
+func (r *RemoteClient) openSession(project remoteProject, session remoteSession) {
 	// 途中的列表读取不再需要，返回时重新读取。
 	r.sessions.seq++
-	project := r.page.Peek().project
-	r.draft.Set("")
+	ref := desk.SessionRef{ProjectID: r.projectID(project.ID), SessionID: session.ID}
+	r.draft.Set(r.drafts[ref])
 	r.problem.Set("")
 	r.page.Set(remotePage{kind: remoteChat, project: project, sessionID: session.ID, title: session.Title})
-	id := r.projectID(project.ID)
-	r.chat.useWorkspace(desk.Workspace{Project: desk.Project{ID: id, Name: project.Name, Path: project.Path}})
-	r.chat.OpenSession(desk.SessionRef{ProjectID: id, SessionID: session.ID})
+	r.chat.useWorkspace(desk.Workspace{Project: desk.Project{ID: ref.ProjectID, Name: project.Name, Path: project.Path}})
+	r.chat.OpenSession(ref)
 }
 
 func (r *RemoteClient) closeChat() {
 	if r.page.Peek().kind != remoteChat {
 		return
 	}
+	r.drafts[r.viewing()] = r.draft.Peek()
 	r.chat.begin(desk.SessionRef{})
 	r.chat.finish(r.chat.nav)
 	r.chat.showDraft()
 }
 
+// viewing 是当前页面的会话，内容还没到齐时也有值。
+func (r *RemoteClient) viewing() desk.SessionRef {
+	page := r.page.Peek()
+	return desk.SessionRef{ProjectID: r.projectID(page.project.ID), SessionID: page.sessionID}
+}
+
 // refresh 重新打开当前会话，已显示的内容保留到新内容到达。
 func (r *RemoteClient) refresh() {
 	r.problem.Set("")
-	page := r.page.Peek()
-	target := desk.SessionRef{ProjectID: r.projectID(page.project.ID), SessionID: page.sessionID}
+	target := r.viewing()
 	if r.chat.here() != target {
 		r.chat.OpenSession(target)
 		return
@@ -585,12 +596,17 @@ func (r *RemoteClient) send() {
 	}
 	r.sending.Set(true)
 	r.problem.Set("")
-	draft, here := r.draft.Peek(), r.chat.here()
+	draft, here, title := r.draft.Peek(), r.chat.here(), r.page.Peek().title
 	in := r.chat.target()
 	in["text"], in["messageId"] = text, newID()
 	r.chat.call("send", in, nil, func(err error) {
 		r.sending.Set(false)
-		if here != r.chat.here() {
+		if here != r.viewing() {
+			if err != nil {
+				r.chat.warn("「" + title + "」里的消息没有发送成功，文字还在那个会话的输入框：" + err.Error())
+			} else if r.drafts[here] == draft {
+				delete(r.drafts, here)
+			}
 			return
 		}
 		if err != nil {

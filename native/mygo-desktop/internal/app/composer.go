@@ -137,7 +137,9 @@ type Composer struct {
 	uploads   *ui.Signal[[]upload]
 	rejected  *ui.Signal[[]outgoing]
 	unsure    *ui.Signal[[]outgoing]
-	edit *ui.Signal[*editTarget]
+	edit      *ui.Signal[*editTarget]
+	// failure 是这份草稿最近一次没有成功的发送或继续。
+	failure *ui.Signal[string]
 	// skills 为 nil 时跟随工作区的默认技能设置；非 nil 表示本轮由用户显式覆盖。
 	skills *ui.Signal[*capability]
 	// working 表示发送、命令或附件正在处理；waiting 表示消息已交出、正在等回执，此时仍可输入。
@@ -174,7 +176,7 @@ func (s *Store) composer(key string) *Composer {
 		s: s, key: key, projectID: projectID, sessionID: sessionID,
 		files: ui.NewSignalFunc[[]Attachment](nil, slices.Equal), uploads: ui.NewSignalFunc[[]upload](nil, slices.Equal),
 		rejected: ui.NewSignalFunc[[]outgoing](nil, nil), unsure: ui.NewSignalFunc[[]outgoing](nil, nil), edit: ui.NewSignal[*editTarget](nil),
-		working: ui.NewSignal(false), waiting: ui.NewSignal(false), memoryBusy: ui.NewSignal(false),
+		failure: ui.NewSignal(""), working: ui.NewSignal(false), waiting: ui.NewSignal(false), memoryBusy: ui.NewSignal(false),
 		memory: ui.NewSignal[*desk.Personalization](nil), tools: ui.NewSignal[*toolSelection](nil), fast: ui.NewSignal[*bool](nil),
 		isolated: ui.NewSignal(false),
 		skills: ui.NewSignalFunc[*capability](nil, func(a, b *capability) bool {
@@ -194,6 +196,21 @@ func (s *Store) composer(key string) *Composer {
 // composerKey 是当前输入区对应的草稿。新任务页可以先选别的项目，草稿跟着目标项目走。
 func (s *Store) composerKey() string {
 	return draftKey(firstOf(s.draftProject.Get(), s.project.Get()), s.session.Get())
+}
+
+func (s *Store) targetProject() string { return firstOf(s.draftProject.Peek(), s.project.Peek()) }
+
+// claimStray 把项目加载前写下的内容接到现在显示的输入区。
+func (s *Store) claimStray() {
+	key := draftKey("", "")
+	stray := s.composers[key]
+	if stray == nil || s.project.Peek() == "" {
+		return
+	}
+	delete(s.composers, key)
+	if ui.Untrack(stray.filled) {
+		s.currentComposer().reject(outgoing{MessageID: newID(), Draft: stray.draft.draft(), Attachments: stray.files.Peek()})
+	}
 }
 
 func (s *Store) currentComposer() *Composer { return s.composer(ui.Untrack(s.composerKey)) }
@@ -219,6 +236,22 @@ func (s *Store) FlushDrafts() {
 	for _, c := range s.composers {
 		c.flushDraft()
 	}
+}
+
+// WindowClosed 在主窗口关闭后调用。应用留在后台时任务照常运行，只有电脑控制会暂停。
+func (s *Store) WindowClosed() {
+	s.FlushDrafts()
+	s.call("window.closed", nil, nil, func(error) {})
+}
+
+// PauseTasks 在退出前暂停正在运行的任务。没有全部暂停时说明原因并留在应用里。
+func (s *Store) PauseTasks(done func(paused bool)) {
+	s.call("tasks.pause", nil, nil, func(err error) {
+		if err != nil {
+			s.warn("任务没有全部暂停：" + err.Error())
+		}
+		done(err == nil)
+	})
 }
 
 func (c *Composer) restore(draft Draft) {
@@ -331,7 +364,7 @@ func (c *Composer) busy() bool {
 
 // locked 表示输入框不可编辑。等待回执时可以先写下一条。
 func (c *Composer) locked() bool {
-	return c.state().Conflict != "" || c.compacting() || c.busy() && (!c.waiting.Get() || c.edit.Get() != nil)
+	return c.state().Conflict != nil || c.compacting() || c.busy() && (!c.waiting.Get() || c.edit.Get() != nil)
 }
 
 // filled 表示草稿里有内容。
@@ -378,7 +411,7 @@ func (c *Composer) blocked() string {
 		return "还没有可用的模型连接，请先配置模型。"
 	case c.memoryBusy.Get():
 		return "正在确认当前聊天的记忆状态，请稍候。"
-	case state.Conflict != "":
+	case state.Conflict != nil:
 		return "会话已在另一个应用中打开，请先在那里关闭后重试。"
 	case c.compacting():
 		return "正在压缩上下文，请稍候。"
@@ -405,9 +438,9 @@ func (c *Composer) Send(delivery string) {
 	c.submit(delivery, nil)
 }
 
-// prepare 等模型切换完成，再让后台做好接收准备。准备期间离开了这个会话就不再继续。
+// prepare 等模型切换完成，再让后台做好接收准备。准备期间可以去看别的会话，消息照常发往这里。
 func (c *Composer) prepare(skip bool, ready func(), failed func(error)) {
-	s, nav := c.s, c.s.nav
+	s := c.s
 	s.afterModel(func(ok bool) {
 		if !ok {
 			failed(nil)
@@ -418,14 +451,11 @@ func (c *Composer) prepare(skip bool, ready func(), failed func(error)) {
 			return
 		}
 		s.client.Invoke(func(_ json.RawMessage, err error) {
-			switch {
-			case err != nil:
+			if err != nil {
 				failed(err)
-			case nav != s.nav || !c.isTarget():
-				failed(nil)
-			default:
-				ready()
+				return
 			}
+			ready()
 		}, "preparePrompt", c.projectID)
 	})
 }
@@ -452,12 +482,14 @@ func (c *Composer) submit(delivery string, suggestion *string) {
 	}
 	resume := suggestion == nil && ui.Untrack(c.resuming)
 	ready := ui.Untrack(func() bool {
-		return s.phase.Get() == bridge.Ready && c.projectID != "" && (item.Text != "" || resume) && !c.busy() && state.Conflict == "" && !c.needsModel(item.Text) && !c.memoryBusy.Get() && len(c.uploads.Get()) == 0
+		return s.phase.Get() == bridge.Ready && c.projectID != "" && (item.Text != "" || resume) && !c.busy() && state.Conflict == nil && !c.needsModel(item.Text) && !c.memoryBusy.Get() && len(c.uploads.Get()) == 0
 	})
 	if !ready {
 		switch {
 		case s.phase.Peek() != bridge.Ready:
 			s.warn("后台尚未就绪，内容已保留。")
+		case c.projectID == "":
+			s.warn("先打开一个项目再发送，内容已保留。")
 		case c.waiting.Peek():
 			s.warn("上一条消息正在送达，请稍候再发。")
 		}
@@ -468,7 +500,7 @@ func (c *Composer) submit(delivery string, suggestion *string) {
 	done := func(err error) {
 		c.working.Set(false)
 		if err != nil {
-			s.generationError.Set(err.Error())
+			c.fail(err)
 		}
 		s.refocus()
 	}
@@ -481,53 +513,21 @@ func (c *Composer) submit(delivery string, suggestion *string) {
 		done(nil)
 		return false
 	}
-	deliver := func() {
-		c.isolate(func() {
-			if unchanged() {
-				c.deliver(item, delivery, suggestion == nil, done)
-			}
-		}, done)
-	}
+	deliver := func() { c.deliver(item, delivery, suggestion == nil, done) }
 	c.prepare(command == "/memories", func() {
 		switch {
 		case !unchanged():
-		case !resume && command == "/goal":
-			// 目标会直接创建会话，其余命令不需要工作树。
-			c.isolate(func() {
-				if unchanged() {
-					c.runCommand(item.Text, suggestion == nil, done)
-				}
-			}, done)
 		case !resume && command != "":
-			c.runCommand(item.Text, suggestion == nil, done)
+			c.runCommand(item, suggestion == nil, done)
 		case resume:
 			c.resume(done)
-		case c.sessionID == "" && c.projectID != s.project.Peek():
+		case c.sessionID == "" && c.projectID != s.project.Peek() && c.isTarget():
 			// 新任务页选了别的项目：先切过去，失败时草稿原样保留。
 			s.selectProject(c.projectID, deliver, done)
 		default:
 			deliver()
 		}
 	}, done)
-}
-
-// isolate 在新任务选了独立工作树时先创建它，随后的发送会用这个会话。重试时后台复用已创建的工作树。
-func (c *Composer) isolate(ready func(), failed func(error)) {
-	if c.sessionID != "" || !c.isolated.Peek() {
-		ready()
-		return
-	}
-	s, nav := c.s, c.s.nav
-	s.client.Invoke(func(_ json.RawMessage, err error) {
-		switch {
-		case err != nil:
-			failed(err)
-		case nav != s.nav || !c.isTarget() || !c.isolated.Peek():
-			failed(nil)
-		default:
-			ready()
-		}
-	}, "startDraft", c.projectID, "worktree")
 }
 
 // setIsolated 切换新任务的执行位置。发送失败时工作树可能已经建好，改回当前目录要让后台放弃它。
@@ -547,7 +547,7 @@ func (c *Composer) resume(done func(error)) {
 		done(errors.New("当前任务无法继续。"))
 		return
 	}
-	c.s.generationError.Set("")
+	c.failure.Set("")
 	c.s.call("run.resume", params{"projectId": c.projectID, "sessionId": c.sessionID}, nil, done)
 }
 
@@ -556,14 +556,18 @@ func (c *Composer) deliver(item outgoing, delivery string, consume bool, done fu
 	s := c.s
 	in := params{
 		"projectId": c.projectID, "text": item.Text, "messageId": item.MessageID, "attachments": append([]Attachment{}, item.Attachments...),
-		"capabilities": params{"tools": ui.Untrack(c.toolSelection).Tools, "skills": ui.Untrack(c.skillSelection)}, "fastMode": ui.Untrack(c.fastMode),
+		"capabilities": c.capabilities(), "fastMode": ui.Untrack(c.fastMode),
 	}
 	memory, tools := c.memory.Peek(), c.tools.Peek()
 	if c.sessionID != "" {
 		in["sessionId"] = c.sessionID
 		tools = nil
-	} else if memory != nil {
-		in["memory"] = memory
+	} else {
+		// 独立工作树在发送时创建，没有送达时后台留着它给下一次发送用。
+		in["isolated"] = c.isolated.Peek()
+		if memory != nil {
+			in["memory"] = memory
+		}
 	}
 	if delivery != "" {
 		in["delivery"] = delivery
@@ -575,6 +579,7 @@ func (c *Composer) deliver(item outgoing, delivery string, consume bool, done fu
 		in["window"] = "quick"
 		if context := s.quick.promptContext(); context != "" && delivery == "" {
 			in["promptContext"] = context
+			s.quick.attached.Add(item.MessageID)
 		}
 	}
 	if consume {
@@ -582,7 +587,7 @@ func (c *Composer) deliver(item outgoing, delivery string, consume bool, done fu
 		c.files.Set(nil)
 		c.waiting.Set(true)
 	}
-	s.generationError.Set("")
+	c.failure.Set("")
 	if c.isVisible() && delivery == "" {
 		s.addPending(item.MessageID, item.Text, item.Attachments)
 		s.toEnd.Set(s.toEnd.Peek() + 1)
@@ -612,8 +617,21 @@ func (c *Composer) deliver(item outgoing, delivery string, consume bool, done fu
 	})
 }
 
+// capabilities 是这一轮回复可用的工具和技能。
+func (c *Composer) capabilities() params {
+	return params{"tools": ui.Untrack(c.toolSelection).Tools, "skills": ui.Untrack(c.skillSelection)}
+}
+
 func (c *Composer) isVisible() bool {
 	return c.projectID == c.s.project.Peek() && c.sessionID == c.s.session.Peek()
+}
+
+// fail 说明这份草稿没有发出去。已经去看别的会话时另外提示，回来后仍能看到原因。
+func (c *Composer) fail(err error) {
+	c.failure.Set(err.Error())
+	if !c.isTarget() {
+		c.s.warn("有一条消息没有发送成功，内容保留在原来的输入框：" + err.Error())
+	}
 }
 
 // isTarget 表示输入区仍在显示这份草稿。
@@ -727,7 +745,7 @@ func (c *Composer) verify(messageID string) {
 			return
 		}
 		c.reject(items[at])
-		c.s.generationError.Set("后台没有收到这条消息，内容已放回输入框。")
+		c.fail(errors.New("后台没有收到这条消息，内容已放回输入框。"))
 	})
 }
 
@@ -758,7 +776,7 @@ func (c *Composer) submitEdit() {
 		c.working.Set(false)
 		if err != nil && c.edit.Peek() == edit {
 			edit.reset(draft)
-			s.generationError.Set(err.Error())
+			c.fail(err)
 		}
 		s.refocus()
 	}
@@ -768,12 +786,16 @@ func (c *Composer) submitEdit() {
 			return
 		}
 		edit.reset(draftText{})
-		s.generationError.Set("")
+		c.failure.Set("")
 		var receipt Receipt
 		s.call("run.edit", params{
 			"projectId": c.projectID, "sessionId": c.sessionID, "messageId": edit.MessageID,
 			"text": text, "attachments": append([]Attachment{}, edit.Attachments...), "requestKey": newID(),
+			"capabilities": c.capabilities(), "fastMode": ui.Untrack(c.fastMode),
 		}, &receipt, func(err error) {
+			if err == nil {
+				c.skills.Set(nil)
+			}
 			if err == nil && c.edit.Peek() == edit {
 				c.edit.Set(nil)
 				s.toEnd.Set(s.toEnd.Peek() + 1)
@@ -901,7 +923,7 @@ func (c *Composer) addBlocked() string {
 		return "编辑历史消息时保留原草稿附件"
 	case c.projectID == "":
 		return "请先打开项目"
-	case c.state().Conflict != "":
+	case c.state().Conflict != nil:
 		return "会话已在另一个应用中打开"
 	case c.busy():
 		return "正在处理附件，请稍候"

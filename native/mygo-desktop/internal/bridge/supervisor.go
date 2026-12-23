@@ -56,6 +56,8 @@ type Supervisor struct {
 	cancel context.CancelFunc
 	done   chan struct{}
 	pid    int
+	// readyAt 是这次运行就绪的时刻，没有就绪时为零值，只在监管循环里读写。
+	readyAt time.Time
 }
 
 func NewSupervisor(command Command, onPhase func(Phase, error), onEvent func(json.RawMessage)) *Supervisor {
@@ -64,7 +66,7 @@ func NewSupervisor(command Command, onPhase func(Phase, error), onEvent func(jso
 }
 
 // Start 启动监管循环，只能调用一次。
-func (s *Supervisor) Start() { go s.run() }
+func (s *Supervisor) Start() { go s.run(s.session) }
 
 // Retry 在失败后由用户触发重新启动。
 func (s *Supervisor) Retry() {
@@ -105,7 +107,8 @@ func (s *Supervisor) logf(format string, args ...any) {
 	fmt.Fprintf(s.command.Log, "[supervisor %s] %s\n", time.Now().Format("15:04:05.000"), fmt.Sprintf(format, args...))
 }
 
-func (s *Supervisor) run() {
+// run 反复执行 session。测试用替身代替真实进程。
+func (s *Supervisor) run(session func() error) {
 	defer close(s.done)
 	defer s.onPhase(Stopped, nil)
 	restarts := 0
@@ -113,12 +116,13 @@ func (s *Supervisor) run() {
 		if restarts == 0 {
 			s.onPhase(Starting, nil)
 		}
-		started := time.Now()
-		err := s.session()
+		s.readyAt = time.Time{}
+		err := session()
 		if s.ctx.Err() != nil {
 			return
 		}
-		if time.Since(started) > stableAfter {
+		// 只算就绪之后的时间。启动超时本身就要等 90 秒，不能当成稳定运行过，否则会一直重启下去。
+		if !s.readyAt.IsZero() && time.Since(s.readyAt) > stableAfter {
 			restarts = 0
 		}
 		restarts++
@@ -200,6 +204,7 @@ func (s *Supervisor) session() error {
 	s.mu.Lock()
 	s.conn, s.pid = conn, cmd.Process.Pid
 	s.mu.Unlock()
+	s.readyAt = time.Now()
 	s.logf("后台已就绪 (pid=%d, 用时 %s)", cmd.Process.Pid, time.Since(started).Round(time.Millisecond))
 	s.onPhase(Ready, nil)
 

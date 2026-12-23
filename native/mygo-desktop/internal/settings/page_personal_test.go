@@ -9,6 +9,9 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
+// null 是桌面接口里明确的空值，省略表示不改。
+var null = any(doc{"$null": true})
+
 func personalRig(t *testing.T) *rig {
 	r := newRig(t, 1240, 820)
 	state := doc{"checkIn": true, "reportResults": true, "quietHours": doc{"start": "22:00", "end": "08:00"}, "receiptEmoji": "👀", "permissions": doc{"web": "allow", "browser": "ask", "files": "ask", "send": "never", "spend": "never"}}
@@ -16,6 +19,9 @@ func personalRig(t *testing.T) *rig {
 	r.backend.set("personalUpdateSettings", func(args []any) any {
 		next := state
 		for key, value := range fields(args[0]) {
+			if same(value, null) {
+				value = nil
+			}
 			if levels := fields(value); key == "permissions" {
 				for level, choice := range levels {
 					next = put(next, choice, "permissions", level)
@@ -53,12 +59,12 @@ func TestPersonalPage(t *testing.T) {
 		t.Errorf("安静时段没有写入：%q", got)
 	}
 	r.click("安静时段")
-	if args := r.last("personalUpdateSettings"); at(args[0], "quietHours") != nil || !has(args[0], "quietHours") {
-		t.Errorf("关闭安静时段应写入空值：%v", args)
+	if args := r.last("personalUpdateSettings"); !same(at(args[0], "quietHours"), null) {
+		t.Errorf("关闭安静时段应写入明确的空值，省略会被当成不改：%v", args)
 	}
 	r.wantNo("安静时段开始")
 	r.click("不加")
-	if args := r.last("personalUpdateSettings"); !has(args[0], "receiptEmoji") || at(args[0], "receiptEmoji") != nil {
+	if args := r.last("personalUpdateSettings"); !same(at(args[0], "receiptEmoji"), null) {
 		t.Errorf("回执表情参数不对：%v", args)
 	}
 	r.clickIn("搜索和阅读网页", "不可以")

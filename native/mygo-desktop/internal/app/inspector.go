@@ -4,6 +4,7 @@ import (
 	"path"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/egoist/mygo"
 	st "github.com/egoist/mygo/style"
@@ -54,6 +55,7 @@ func (s *Store) newPanels() *panels.Panels {
 	p.SidebarWidth = func() float32 { return s.side.layout.flow.Get() }
 	p.SidebarResizing = s.side.layout.resizing.Get
 	p.NewPage, p.WindowOrigin = s.platform.NewPage, s.platform.WindowOrigin
+	p.Isolated = s.inWorktree
 	p.MarkWeb = func(el ui.Element, page *mygo.WebView) { s.markWeb(el, page) }
 	p.Draft = func(text string) { s.currentComposer().AppendText(text) }
 	p.AttachImage = func(data []byte) { s.currentComposer().addPNG(data, "capture.png") }
@@ -83,16 +85,14 @@ func (s *Store) document(name, content string, render bool) {
 			s.codeBlock(content, false, name, 1e6).Style(st.Height(st.Auto), st.Grow(1), st.MinHeight(0), st.Radius(0), st.BorderWidth(0))
 			return
 		}
-		options := s.documentOptions(size)
-		resolve := func(target string) string {
-			if isWebLink(target) || strings.HasPrefix(target, "/") || strings.HasPrefix(target, "#") || strings.Contains(target, ":") {
-				return target
-			}
-			return path.Join(path.Dir(name), target)
-		}
-		options.OnLink = func(target string) { s.openLink(resolve(target)) }
-		options.LinkMenu = func(menu *ui.Menu, target string) { s.linkMenu(menu, resolve(target)) }
-		ui.ScrollView().Style(st.Grow(1), st.MinHeight(0), st.Padding(12, 18, 24, 18)).Children(func() { s.withMath(options, func(o *markdown.Options) { markdown.View(groupHTML(content), o) }) })
+		body := s.newChatDoc()
+		body.root.base, body.plainLinks = path.Dir(name), true
+		options := s.markdownOptions(size)
+		options.OnLink = func(target string) { s.openLink(body.root.resolve(target)) }
+		options.LinkMenu = func(menu *ui.Menu, target string) { s.linkMenu(menu, body.root.resolve(target)) }
+		ui.ScrollView().Style(st.Grow(1), st.MinHeight(0), st.Padding(12, 18, 24, 18)).Children(func() {
+			body.document(options, func(o *markdown.Options) { markdown.View(groupHTML(content), o) })
+		})
 	})
 }
 
@@ -128,9 +128,45 @@ func (s *Store) toolsView() {
 	}
 	ui.Text("工具运行").Style(kit.Font(14), st.FontWeight(st.Medium), st.Padding(12, 14))
 	ui.ScrollView().Style(st.Grow(1), st.MinHeight(0), st.Padding(0, 8, 16, 8), st.Gap(6)).Children(func() {
+		ui.Show(func() bool { return len(s.loadedSkills()) > 0 }, func() {
+			ui.Column().Role(ui.RoleGroup).Label("技能状态").Style(st.Width(st.Fill), st.Gap(4), st.Padding(0, 6, 6, 6)).Children(func() {
+				ui.For(s.loadedSkills, func(name string) string { return name }, func(name string) {
+					ui.Row().Style(st.Width(st.Fill), st.Align(st.Center), st.Gap(7), kit.Font(13)).Children(func() {
+						kit.Icon("wand", 14).Style(st.TextColor(kit.Tertiary))
+						ui.Text(name).Selectable().Style(kit.Grow, st.MinWidth(0), st.SingleLine(true))
+						ui.Text("技能已加载").Style(kit.Font(12), st.TextColor(kit.Tertiary), st.NoWrap(true))
+					})
+				})
+			})
+		})
 		ui.Show(func() bool { return len(calls()) == 0 }, func() { s.inspectorMessage("还没有工具调用") })
 		ui.For(calls, func(c call) call { return c }, func(c call) {
-			ui.Column().Style(st.Width(st.Fill), st.Radius(10), st.BorderWidth(1), st.BorderColor(kit.BorderSubtle), st.Padding(6)).Children(func() { view.activityItem(c.row, c.id) })
+			ui.Column().Style(st.Width(st.Fill), st.Radius(10), st.BorderWidth(1), st.BorderColor(kit.BorderSubtle), st.Padding(6)).Children(func() {
+				view.activityItem(c.row, c.id)
+				ui.Text(func() string {
+					item := activityByID(c.row, c.id)
+					started := ""
+					if at, err := time.Parse(time.RFC3339, item.Time); err == nil {
+						started = at.Local().Format("15:04:05") + " 开始"
+					}
+					return strings.Join(slices.DeleteFunc([]string{started, item.Type, item.ID}, func(part string) bool { return part == "" }), " · ")
+				}).Selectable().Style(kit.Font(11), st.Font(kit.MonoFont), st.TextColor(kit.Tertiary), st.Width(st.Fill), st.BreakAll(true))
+			})
 		})
 	})
+}
+
+// loadedSkills 是当前会话各轮加载过的技能。
+func (s *Store) loadedSkills() []string {
+	var names []string
+	for _, row := range s.rows.Get() {
+		if row.Kind == "actions" {
+			for _, name := range row.data.Get().TurnSkills {
+				if !slices.Contains(names, name) {
+					names = append(names, name)
+				}
+			}
+		}
+	}
+	return names
 }

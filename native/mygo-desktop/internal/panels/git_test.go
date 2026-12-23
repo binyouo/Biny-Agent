@@ -109,3 +109,24 @@ func TestGitLateCommitDoesNotAffectOtherProject(t *testing.T) {
 		t.Fatal("迟到的提交结果覆盖了另一项目的变更数")
 	}
 }
+
+// 提交失败时文件可能已经被钩子改过，状态要重读，失败原因仍然留着。
+func TestFailedCommitReloadsStatus(t *testing.T) {
+	r := newRig(t, 1440, 900)
+	files := []gitFile{{Path: "a.go", Status: " M"}}
+	r.backend.results["projectGitStatus"] = answer(func([]any) (any, error) {
+		return gitStatus{Branch: "main", Revision: "r", Files: files}, nil
+	})
+	r.backend.results["commitProjectFiles"] = answer(func([]any) (any, error) {
+		files = append(files, gitFile{Path: "formatted.go", Status: " M"})
+		return nil, errors.New("提交前检查没有通过")
+	})
+	r.open(Commit)
+	r.click("选择 a.go")
+	r.focus("提交说明")
+	r.Type("修复")
+	r.settle()
+	r.click("提交 1 个文件")
+	r.want("提交前检查没有通过", "变更（2）", "formatted.go")
+	r.clean()
+}

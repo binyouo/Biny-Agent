@@ -120,8 +120,8 @@ func profileOf(model, saved any, format string) modelProfile {
 	return p
 }
 
-// saved 是写入模型档案的内容，留空的字段不写。
-func (p modelProfile) saved(before any, reasons bool) doc {
+// saved 是写入模型档案的内容，留空的字段不写。auto 是推荐配置，与它相同时清掉全部自定义内容。
+func (p modelProfile) saved(before any, auto modelProfile) doc {
 	amount := func(text string) any {
 		if value, err := strconv.ParseFloat(strings.TrimSpace(text), 64); err == nil && value > 0 && value == math.Trunc(value) {
 			return value
@@ -132,6 +132,8 @@ func (p modelProfile) saved(before any, reasons bool) doc {
 	for i, level := range thinkingLevels {
 		if text := strings.TrimSpace(p.thinking[i]); text != "" {
 			levels[level.value] = text
+		} else if has(before, "thinkingLevelMap", level.value) && at(before, "thinkingLevelMap", level.value) == nil && p != auto {
+			levels[level.value] = desk.Null // 配置文件里声明模型不支持这一档，表单没有对应的写法。
 		}
 	}
 	traits := maps.Clone(fields(before, "capabilities"))
@@ -147,7 +149,7 @@ func (p modelProfile) saved(before any, reasons bool) doc {
 	if !p.tools {
 		traits["tools"] = false
 	}
-	if p.reasoning != reasons {
+	if p.reasoning != auto.reasoning {
 		traits["reasoning"] = p.reasoning
 	}
 	next := given(doc{"contextWindow": amount(p.context), "maxInputTokens": amount(p.input), "maxOutputTokens": amount(p.output), "capabilities": traits})
@@ -162,19 +164,21 @@ func parseHeaders(text string) (doc, error) {
 	if blank(text) {
 		return headers, nil
 	}
-	var parsed any
-	if err := json.Unmarshal([]byte(text), &parsed); err != nil {
+	if !json.Valid([]byte(text)) {
 		return nil, errors.New("自定义请求头格式有误，请检查 JSON 的引号和逗号。")
 	}
-	values, ok := parsed.(doc)
-	if !ok {
+	var values map[string]any
+	reader := json.NewDecoder(strings.NewReader(text))
+	reader.UseNumber() // 数字按填写的原文发送。
+	if err := reader.Decode(&values); err != nil || values == nil {
 		return nil, errors.New(`自定义请求头需要填写 JSON 对象，如 {"X-Custom-Header": "value"}。`)
 	}
 	for key, value := range values {
-		if text, ok := value.(string); ok {
-			headers[key] = text
-		} else {
+		switch value.(type) {
+		case string, json.Number, bool:
 			headers[key] = fmt.Sprint(value)
+		default:
+			return nil, fmt.Errorf("请求头「%s」的值需要是文本。", key)
 		}
 	}
 	return headers, nil
@@ -235,7 +239,7 @@ func (p *providers) optionsDialog(alias string) {
 		}
 		busy.Set(true)
 		failed.Set("")
-		p.saveOptions(e, model, next, headers, initial.reasoning, func(err error) {
+		p.saveOptions(e, model, next, headers, initial, func(err error) {
 			busy.Set(false)
 			if err != nil {
 				failed.Set(cleaned(err.Error()))
@@ -362,18 +366,17 @@ func thinkingHint(model any, level string) string {
 }
 
 // saveOptions 写入一个模型的选项。测试结果对应旧的选项，写入后清除。
-func (p *providers) saveOptions(e providerEntry, model any, next modelProfile, headers doc, reasons bool, done func(error)) {
+func (p *providers) saveOptions(e providerEntry, model any, next modelProfile, headers doc, auto modelProfile, done func(error)) {
 	input := e.choiceInput(model)
 	delete(input, "apiBackend")
 	input["supportsTools"], input["supportsThinking"], input["headers"] = next.tools, next.reasoning, headers
 	if next.format != "provider_default" {
-		chosen := apiFormat(next.format)
-		input["protocol"], input["apiBackend"] = chosen.Protocol, chosen.APIBackend
+		input["apiBackend"] = apiFormat(next.format).APIBackend
 	}
 	alias, id := e.group.alias, str(model, "model")
 	p.c.draft.saveModels(func(snapshot doc) doc {
 		before := at(snapshot, "models", "modelProfiles", alias, id)
-		profile := next.saved(before, reasons)
+		profile := next.saved(before, auto)
 		if shown := at(before, "showInPicker"); shown != nil {
 			profile["showInPicker"] = shown
 		}

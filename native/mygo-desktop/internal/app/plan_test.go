@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 )
@@ -92,6 +93,66 @@ func TestPlanGroupingAndFeedback(t *testing.T) {
 	for _, text := range []string{"任务 A", "实现 A", "评审 A", "任务 B", "先做 a", "评审 a:review 要求返工", "用量不完整"} {
 		r.want(text)
 	}
+}
+
+func showPlan(r *rig, projection PlanProjection) {
+	r.t.Helper()
+	projection.SessionID = "s1"
+	r.backend.set("planProjection", projection)
+	r.store.loadPlan()
+	r.settle()
+}
+
+// 返工安排好之后，修复步骤没有 replacesNodeId，只有 rework 标记。修复完成前要一直说明原因。
+func TestPlanReworkAndStates(t *testing.T) {
+	r := newRig(t, 1480, 920)
+	r.ready(sessionOne)
+	r.open("s1", 1)
+	plan := Plan{GraphID: "g3", Objective: "登录改造", Status: "running", Nodes: []PlanNode{
+		{NodeID: "n1", Key: "a", Title: "实现登录", Status: "completed", CompletionBasis: "verification", Block: &PlanBlock{TaskKey: "a", Title: "登录", Kind: "implementation"}},
+		{NodeID: "n2", Key: "a:review", Title: "检查登录", Status: "blocked", Dependencies: []string{"a"}, Block: &PlanBlock{TaskKey: "a", Title: "登录", Kind: "review"}, Report: json.RawMessage(`{"review":{"verdict":"needs_changes"}}`)},
+		{NodeID: "n3", Key: "a:repair-1", Title: "修复登录", Status: "running", Block: &PlanBlock{TaskKey: "a", Title: "登录", Kind: "implementation", Rework: true}},
+		{NodeID: "n4", Key: "a:review:retry-1", Title: "再次检查", Status: "pending", Dependencies: []string{"a:repair-1"}, ReplacesNodeID: "n2", Block: &PlanBlock{TaskKey: "a", Title: "登录", Kind: "review", Rework: true}},
+		{NodeID: "n5", Key: "b", Title: "梳理接口", Status: "completed", CompletionBasis: "report", Block: &PlanBlock{TaskKey: "b", Title: "调研", Kind: "report"}},
+		{NodeID: "n6", Key: "c", Title: "迁移数据", Status: "failed", Block: &PlanBlock{TaskKey: "c", Title: "迁移", Kind: "implementation"}},
+	}}
+	plan.Replans.Used, plan.Replans.Max = 1, 3
+	showPlan(r, PlanProjection{Plans: []Plan{plan}})
+	r.want("评审 a:review 要求返工", "登录 · 实施：执行中", "登录 · 独立评审：等待依赖", "调研 · 只读分析：报告已产出（未独立验证）", "未独立验证", "迁移 · 实施：失败", "1/3")
+	r.shot("plan-rework")
+	r.click("执行计划")
+	r.Advance(time.Second)
+	r.want("正在返工 a:review 的评审反馈")
+	r.wantNo("修复登录")
+	// 返工还在进行时收起状态要保留，全部完成后恢复默认的收起。
+	plan.Nodes[2].Status = "completed"
+	showPlan(r, PlanProjection{Plans: []Plan{plan}})
+	r.wantNo("要求返工")
+	r.wantNo("修复登录")
+	plan.Nodes[3].Status, plan.Nodes[5].Status = "completed", "completed"
+	showPlan(r, PlanProjection{Plans: []Plan{plan}})
+	r.want("(5/5)")
+	r.wantNo("修复登录")
+	r.click("执行计划")
+	r.want("修复登录")
+}
+
+func TestFinishedTodosCanBeReopened(t *testing.T) {
+	r := newRig(t, 1480, 920)
+	r.ready(sessionOne)
+	r.open("s1", 1)
+	todos := []TodoItem{{Content: "整理需求", Status: "completed"}, {Content: "写测试", Status: "in_progress"}}
+	showPlan(r, PlanProjection{Todos: todos})
+	r.want("整理需求")
+	r.click("任务进度")
+	r.Advance(time.Second)
+	r.wantNo("整理需求")
+	todos[1].Status = "completed"
+	showPlan(r, PlanProjection{Todos: todos})
+	r.want("任务已完成")
+	r.wantNo("整理需求")
+	r.click("任务进度")
+	r.want("整理需求", "写测试")
 }
 
 func TestGoalEditDialog(t *testing.T) {

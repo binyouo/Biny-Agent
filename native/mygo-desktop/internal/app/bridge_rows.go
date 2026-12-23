@@ -57,13 +57,9 @@ func (r *RowData) UnmarshalJSON(body []byte) error {
 			Deferred                                                                  bool
 			Permission                                                                *Permission
 		}
-		Compaction *struct {
-			Summary     string
-			SavedTokens int
-		}
-		Reply *struct{ MessageID, Text string }
-		Saved *struct {
-			Unknown  bool
+		Compaction *struct{ Title, Summary string }
+		Reply      *struct{ MessageID, Text string }
+		Saved      *struct {
 			Messages []struct {
 				Label, Text string
 				Attachments []Attachment
@@ -141,10 +137,7 @@ func (r *RowData) UnmarshalJSON(body []byte) error {
 		r.TaskLabel, r.TaskColor, r.TaskRecorded, r.TaskFailure, r.TaskDeferred = t.StatusLabel, t.Color, t.Recorded, t.Failure, t.Deferred
 	}
 	if c := wire.Compaction; c != nil {
-		r.Title, r.Text = "上下文已压缩", c.Summary
-		if c.SavedTokens > 0 {
-			r.Title += fmt.Sprintf(" · 节省 %d tokens", c.SavedTokens)
-		}
+		r.Title, r.Text = c.Title, c.Summary
 	}
 	if wire.Reply != nil {
 		r.Text = wire.Reply.Text
@@ -154,15 +147,12 @@ func (r *RowData) UnmarshalJSON(body []byte) error {
 		r.Text = "本轮没有文字回复"
 	}
 	if wire.Saved != nil {
-		r.Title = "已保存的消息"
-		if wire.Saved.Unknown {
-			r.Title = "发送状态待确认"
-		}
-		var lines []string
+		r.Title = "以下消息已保存，但没有发出"
+		lines := []string{"不会自动执行，需要时请复制后重新发送。"}
 		for _, m := range wire.Saved.Messages {
-			lines = append(lines, strings.TrimSpace(m.Label+" "+m.Text))
+			lines = append(lines, m.Label, strings.TrimSpace(m.Text))
 			for _, f := range m.Attachments {
-				lines = append(lines, f.Name)
+				lines = append(lines, "附件 "+f.Name+" "+f.Path)
 			}
 		}
 		r.Text = strings.Join(lines, "\n")
@@ -201,7 +191,7 @@ func (d *ItemDetail) UnmarshalJSON(body []byte) error {
 		Blocks []struct {
 			detailDiff
 			Kind, Title, Text, Path, Language, Error, Empty, Output, Query, Saved, Count, Provider, Status, Command string
-			Failed                                                                                                  bool
+			Failed, Done                                                                                            bool
 			Running                                                                                                 json.RawMessage
 			Truncated                                                                                               bool
 			ExitCode                                                                                                *int
@@ -262,7 +252,7 @@ func (d *ItemDetail) UnmarshalJSON(body []byte) error {
 			if b.ExitCode != nil {
 				title += fmt.Sprintf(" · 退出码 %d", *b.ExitCode)
 			}
-			d.Sections = append(d.Sections, DetailSection{Kind: b.Kind, Title: title, Text: firstOf(b.Output, b.Empty), Truncated: b.Truncated, Status: b.Status, Command: b.Command})
+			d.Sections = append(d.Sections, DetailSection{Kind: b.Kind, Title: title, Text: firstOf(b.Output, b.Empty), Truncated: b.Truncated, Status: b.Status, Command: b.Command, Running: string(b.Running) == "true"})
 		case "script":
 			d.Sections = append(d.Sections, DetailSection{Kind: b.Kind, Script: &scriptResult{
 				CallCount: b.CallCount, Calls: b.Calls, Saved: b.Saved, Empty: b.Empty, Status: b.Status, Error: b.Error, Stdout: b.Stdout, Value: b.Value,
@@ -270,7 +260,7 @@ func (d *ItemDetail) UnmarshalJSON(body []byte) error {
 			continue
 		case "search":
 			about := []string{firstOf(b.Provider, "搜索")}
-			if len(b.Results) > 0 {
+			if len(b.Results) > 0 || b.Done {
 				about = append(about, fmt.Sprintf("%d 条结果", len(b.Results)))
 			}
 			if b.Query != "" {
@@ -289,6 +279,9 @@ func (d *ItemDetail) UnmarshalJSON(body []byte) error {
 				} else {
 					add(result.Title, strings.TrimSpace(result.URL+"\n"+result.Snippet))
 				}
+			}
+			if b.Done && len(b.Results) == 0 {
+				d.Sections = append(d.Sections, DetailSection{Kind: "note", Text: "没有找到搜索结果"})
 			}
 		case "file":
 			d.Sections = append(d.Sections, DetailSection{Kind: "file", Target: b.Path, Language: b.Language, Title: strings.TrimSpace(firstOf(b.Path, "文件内容") + " " + b.Count), Text: b.Text})

@@ -2,6 +2,7 @@ package settings
 
 import (
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -102,10 +103,43 @@ func TestProviderAddress(t *testing.T) {
 	r.enter("服务地址", "")
 	r.press(ui.KeyEnter)
 	r.want("请填写完整的服务地址。")
+	// 写不进去时先问，可以留下继续改，也可以放弃。
+	const stuck = "密钥或地址没有保存，确定要离开吗？"
 	r.click("DeepSeek")
+	r.clickIn(stuck, "取消")
 	r.want("请填写完整的服务地址。")
+	r.click("通用")
+	r.clickIn(stuck, "取消")
 	if r.c.tab.Peek() != "模型" {
 		t.Error("不应离开")
+	}
+	r.click("通用")
+	r.clickIn(stuck, "离开")
+	if r.c.tab.Peek() != "通用" || r.c.draft.pendingEdits.Peek() {
+		t.Error("放弃后应能离开")
+	}
+}
+
+// 任务运行期间不能改模型配置。这时输入的密钥写不进去，仍要能关闭设置和退出应用。
+func TestUnsavedKeyDoesNotBlockClosing(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.backend.set("stageSettingsCredential", doc{"handle": "h1"})
+	r.backend.set("saveSettings", errors.New("请先停止当前任务，再更改模型。"))
+	r.open("模型")
+	r.enter("API Key", "test-key-1")
+	const question = "有未保存的更改，确定要关闭吗？"
+	r.click("关闭设置")
+	r.want("请先停止当前任务，再更改模型。")
+	r.clickIn(question, "取消")
+	if !r.c.IsOpen() || !r.c.draft.pendingEdits.Peek() {
+		t.Fatal("取消后应留在设置里，密钥仍在编辑")
+	}
+	closed := []bool{}
+	r.c.RequestClose(func(ok bool) { closed = append(closed, ok) })
+	r.settle()
+	r.clickIn(question, "关闭")
+	if r.c.IsOpen() || !slices.Equal(closed, []bool{true}) {
+		t.Fatalf("同意放弃后应关闭：%v", closed)
 	}
 }
 
@@ -180,6 +214,13 @@ func TestProviderLifecycle(t *testing.T) {
 	}
 	r.want("已添加自定义服务商 我的 Gateway", "尚未选择模型")
 	r.shot("models-custom")
+	// 换回默认图标是明确的清空，省略会被当成不改。
+	r.click("图标")
+	r.Advance(300 * time.Millisecond)
+	r.clickIn("选择图标", "默认图标")
+	if patch := list(r.models(), "customProviders")[0]; !same(at(patch, "icon"), null) {
+		t.Errorf("没有清除图标：%v", patch)
+	}
 	// 手动添加模型。
 	r.enter("手动添加模型 ID", "my-model")
 	r.click("添加模型")
@@ -241,6 +282,32 @@ func TestModelOptions(t *testing.T) {
 	r.wantNo("文本容量")
 }
 
+// 配置文件可以声明模型不支持某一档思考强度，切换显示和保存选项都不能丢掉它。
+func TestModelProfileKeepsUnsupportedLevels(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.snapshot = put(r.snapshot, doc{"deepseek": doc{"deepseek-v4-flash": doc{"thinkingLevelMap": doc{"max": nil, "high": "high"}}}}, "models", "modelProfiles")
+	r.backend.set("settingsSnapshot", r.snapshot)
+	r.open("模型")
+	level := func(profile any) any { return at(profile, "thinkingLevelMap", "max") }
+	r.click("停用 DeepSeek V4 Flash")
+	if profile := at(r.models(), "modelProfiles", "deepseek", "deepseek-v4-flash"); !same(level(profile), null) {
+		t.Errorf("切换显示后的档案 = %v", profile)
+	}
+	options := func() any { return at(list(r.models(), "upserts")[0], "modelProfile") }
+	r.click("DeepSeek V4 Flash 模型选项")
+	r.enter("上下文容量", "200000")
+	r.clickIn("模型设置", "保存")
+	if profile := options(); !same(level(profile), null) || num(profile, "contextWindow") != 200000 {
+		t.Errorf("保存选项后的档案 = %v", profile)
+	}
+	r.click("DeepSeek V4 Flash 模型选项")
+	r.click("恢复推荐配置")
+	r.clickIn("模型设置", "保存")
+	if profile := options(); has(profile, "thinkingLevelMap") {
+		t.Errorf("恢复推荐配置后的档案 = %v", profile)
+	}
+}
+
 func TestModelLogin(t *testing.T) {
 	r := newRig(t, 1240, 820)
 	r.backend.set("startModelLogin", doc{"method": "paste-code", "authRequestId": "a1", "stateHint": "abcd"})
@@ -262,8 +329,8 @@ func TestModelLogin(t *testing.T) {
 		t.Errorf("登录参数不对：%v", args)
 	}
 	models := r.models()
-	if !same(list(models, "oauthCredentialHandles"), []any{"oauth1"}) || str(list(models, "upserts")[0], "model") != "claude-x" {
-		t.Errorf("登录后的配置不对：%v", models)
+	if !same(list(models, "oauthCredentialHandles"), []any{"oauth1"}) || len(list(models, "upserts")) != 0 {
+		t.Errorf("登录只应提交凭据，已配置的模型不能被改写：%v", models)
 	}
 	// 离开页面时取消等待中的授权。
 	r.backend.set("startModelLogin", doc{"method": "paste-code", "authRequestId": "a2", "stateHint": "efgh"})
@@ -273,6 +340,41 @@ func TestModelLogin(t *testing.T) {
 	if args := r.last("cancelModelLogin"); args[2] != "a2" {
 		t.Errorf("没有取消授权：%v", args)
 	}
+}
+
+// 浏览器自动返回的登录可以取消，也只属于发起它的服务商。
+func TestModelLoginBelongsToItsProvider(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.backend.set("startModelLogin", doc{"method": "browser-callback", "authRequestId": "b1", "stateHint": "abcd"})
+	r.backend.holdOp("completeModelLoginForSettings")
+	cancelled := func(provider, id string) {
+		t.Helper()
+		if args := r.last("cancelModelLogin"); args[1] != provider || args[2] != id {
+			t.Errorf("取消了错误的授权：%v", args)
+		}
+	}
+	r.open("模型")
+	r.click("OpenAI Codex")
+	r.click("登录 OpenAI Codex")
+	r.want("等待登录...", "请在弹出的浏览器窗口完成登录，浏览器会自动返回此应用。")
+	r.wantNo("正在验证...")
+	r.click("取消登录")
+	cancelled("openai-codex", "b1")
+	r.want("未登录", "登录 OpenAI Codex")
+
+	r.backend.set("startModelLogin", doc{"method": "browser-callback", "authRequestId": "b2", "stateHint": "abcd"})
+	r.click("登录 OpenAI Codex")
+	r.want("等待登录...")
+	r.click("Claude Code")
+	cancelled("openai-codex", "b2")
+	r.want("未登录", "登录 Claude Code")
+	r.wantNo("等待登录...")
+
+	r.backend.set("startModelLogin", doc{"method": "browser-callback", "authRequestId": "b3", "stateHint": "abcd"})
+	r.click("OpenAI Codex")
+	r.click("登录 OpenAI Codex")
+	r.reply("completeModelLoginForSettings", nil, errors.New("登录没有完成：授权已被拒绝或取消。"))
+	r.want("登录没有完成：授权已被拒绝或取消。", "未登录", "登录 OpenAI Codex")
 }
 
 func TestACPProvider(t *testing.T) {
@@ -300,6 +402,24 @@ func TestACPProvider(t *testing.T) {
 	}
 }
 
+// 已有连接换模型时改的是原来那个模型，不会多出一个。
+func TestACPModelChangeKeepsAlias(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	models := fields(r.snapshot, "models")
+	models["connections"] = append(list(models, "connections"), doc{"providerAlias": "claude-code-acp", "providerType": "acp", "displayName": "Claude Code", "enabled": true, "acp": doc{"command": "claude-code-acp", "args": []any{}, "env": doc{}, "mcpServers": []any{}}})
+	models["configured"] = append(list(models, "configured"), doc{"alias": "claude-code-acp/default", "provider": "claude-code-acp", "providerType": "acp", "displayName": "Claude Code · 默认", "model": "default", "available": true})
+	r.backend.set("testModelConfiguration", doc{"ok": true, "acp": doc{"models": []any{doc{"id": "opus", "name": "Opus"}}, "modes": []any{}}})
+	r.open("模型")
+	r.click("Claude Code（ACP）")
+	r.click("测试连接")
+	r.pick("模型", "Opus")
+	r.click("连接并保存")
+	upsert := list(r.models(), "upserts")[0]
+	if str(upsert, "alias") != "claude-code-acp/default" || str(upsert, "model") != "opus" || str(upsert, "displayName") != "opus" {
+		t.Errorf("换模型应沿用原来的标识：%v", upsert)
+	}
+}
+
 func TestProviderKeyReveal(t *testing.T) {
 	r := newRig(t, 1240, 820)
 	r.backend.set("readModelApiKey", "saved-secret")
@@ -311,4 +431,16 @@ func TestProviderKeyReveal(t *testing.T) {
 		t.Fatalf("读取密钥参数 %v", args)
 	}
 	r.want("saved-secret")
+}
+
+func TestCustomHeadersKeepWhatWasTyped(t *testing.T) {
+	headers, err := parseHeaders(`{"X-Account": 1234567, "X-Ratio": 1.50, "X-Flag": true, "X-Text": "a b"}`)
+	if want := (doc{"X-Account": "1234567", "X-Ratio": "1.50", "X-Flag": "true", "X-Text": "a b"}); err != nil || !same(headers, want) {
+		t.Errorf("请求头 = %v（%v），应为 %v", headers, err, want)
+	}
+	for text, want := range map[string]string{`{"X": `: "格式有误", `["X"]`: "JSON 对象", `null`: "JSON 对象", `{"X": null}`: "「X」", `{"X": {"a": 1}}`: "「X」"} {
+		if _, err := parseHeaders(text); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s 的提示 = %v，应包含 %q", text, err, want)
+		}
+	}
 }

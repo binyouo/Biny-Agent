@@ -7,7 +7,6 @@ import (
 
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/egoist/mygo/ui/markdown"
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 )
@@ -124,6 +123,10 @@ func (t *taskCard) observe(id string) {
 				}
 				if err != nil {
 					t.failure.Set(err.Error())
+					// 任务还在跑，一次读取失败不代表结束，稍后再读。
+					if t.view.Peek().Running || t.row.data.Peek().TaskStatus == "running" {
+						cancel = c.After(5*time.Second, load)
+					}
 					return
 				}
 				t.failure.Set("")
@@ -301,7 +304,7 @@ func (t *taskCard) body() {
 }
 
 func (t *taskCard) markdown(text string) {
-	t.s.withMath(t.s.markdownOptions(kit.FontSize.Peek()), func(o *markdown.Options) { markdown.View(groupHTML(text), o) })
+	t.s.markdownView(text, t.s.markdownOptions(kit.FontSize.Peek()))
 }
 
 func (t *taskCard) empty() {

@@ -105,7 +105,7 @@ func TestLiveTerminalProjectSwitch(t *testing.T) {
 	r.client.Backend = supervisor
 	wait := func() {
 		t.Helper()
-		g := r.panels.shells(r.project.Peek().ID)
+		g := r.panels.shells(checkout{project: r.project.Peek().ID})
 		for deadline := time.Now().Add(8 * time.Second); g.busy.Peek(); {
 			if time.Now().After(deadline) {
 				t.Fatal("terminal request timeout")
@@ -118,7 +118,7 @@ func TestLiveTerminalProjectSwitch(t *testing.T) {
 	}
 	r.open(Terminal)
 	wait()
-	g := r.panels.shells(first.ID)
+	g := r.panels.shells(checkout{project: first.ID})
 	original := g.current.Peek()
 	if original == nil || original.term == nil {
 		t.Fatal("未能启动终端")
@@ -136,7 +136,7 @@ func TestLiveTerminalProjectSwitch(t *testing.T) {
 	r.settle()
 	r.open(Terminal)
 	wait()
-	if r.panels.shells("p2").current.Peek() == original {
+	if r.panels.shells(checkout{project: "p2"}).current.Peek() == original {
 		t.Fatal("项目间复用了终端")
 	}
 	r.project.Set(first)

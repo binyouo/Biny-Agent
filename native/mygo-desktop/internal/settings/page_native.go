@@ -71,7 +71,9 @@ func (c *Center) computerPage() {
 	diagnostics := newRemote[computerReport](c, computerDiagnostics, nil)
 	work := c.task()
 	tested := ui.NewSignal(false)
-	change := func(method string, args ...any) { work.run(method, status.use, method, args...) }
+	change := func(method string, args ...any) {
+		work.run(method, func(next computerStatus) { status.use(next); c.draft.reload() }, method, args...)
+	}
 	inspect := func(method string, args ...any) {
 		if work.busy() {
 			return
@@ -334,7 +336,9 @@ func (c *Center) appshotsPage() {
 	status := fetch[appshotsState](c, "appshotsState")
 	work := c.task()
 	patch := func(key string) func(string) {
-		return func(value string) { work.run(key, status.use, "appshotsSettings", doc{key: value}) }
+		return func(value string) {
+			work.run(key, func(next appshotsState) { status.use(next); c.draft.reload() }, "appshotsSettings", doc{key: value})
+		}
 	}
 	failure(status.err.Get, status.load)
 	ui.Show(status.ready.Get, func() {

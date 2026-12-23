@@ -6,6 +6,7 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 	"time"
 
@@ -15,28 +16,29 @@ import (
 const mediaTestImage = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAADAAAAAgCAIAAADbtmxLAAAACXBIWXMAAAPoAAAD6AG1e1JrAAAASUlEQVRYhe2WAQkAQAwCF8VidruoH2PPOFgAET03KV/drCuIgtChmqHYMtbxE8GIDtUMxZaxDqH4oKFDNUOxZcghBGOdjhwe1wd+J65bwD35GQAAAABJRU5ErkJggg=="
 
 func TestChatMediaReferences(t *testing.T) {
+	demo := mediaRoot{project: "/demo"}
 	for _, source := range []string{"file:///tmp/secret.png", "//outside/image", "https://user:pass@example.com/file.mp3", "javascript:alert(0)", "data:audio/mp3;base64,AA", "file://host/demo/song", "%2E%2E/escape", "./%00name", "a/%5c/b", "bad%zz", "file:relative/path"} {
-		if ref, ok := chatMediaReference(source, "/demo"); ok {
+		if ref, ok := chatMediaReference(source, demo); ok {
 			t.Errorf("accepted %q: %#v", source, ref)
 		}
 	}
 	for source, want := range map[string]string{"./A%20B.mp3": "A B.mp3", "file://localhost/demo/sound/a.mp3": "sound/a.mp3", "/demo/logo.png": "logo.png"} {
-		if ref, ok := chatMediaReference(source, "/demo"); !ok || ref.path != want {
+		if ref, ok := chatMediaReference(source, demo); !ok || ref.path != want {
 			t.Errorf("%q: %#v", source, ref)
 		}
 	}
-	if sized, ok := parseChatMedia(`<video src="a.mp4" poster="cover.png" width="320" height="180px"></video>`, "/demo"); !ok || sized.poster.path != "cover.png" || sized.frameHeight(0, 0) != 180 {
+	if sized, ok := parseChatMedia(`<video src="a.mp4" poster="cover.png" width="320" height="180px"></video>`, demo); !ok || sized.poster.path != "cover.png" || sized.frameHeight(0, 0) != 180 {
 		t.Fatalf("封面或尺寸不对：%+v", sized)
 	}
-	if remote, ok := parseChatMedia(`<video src="a.mp4" poster="https://example.com/c.png" width="320"></video>`, "/demo"); !ok || remote.poster.path != "" || remote.poster.remote == "" || remote.frameHeight(640, 480) != 240 {
+	if remote, ok := parseChatMedia(`<video src="a.mp4" poster="https://example.com/c.png" width="320"></video>`, demo); !ok || remote.poster.path != "" || remote.poster.remote == "" || remote.frameHeight(640, 480) != 240 {
 		t.Fatalf("不应加载联网封面：%+v", remote)
 	}
-	m, ok := parseChatMedia(`<video src="clip.mov" muted loop autoplay onerror="alert(1)"><source src="javascript:x"><source src='./A%20B.webm'></video>`, "/demo")
+	m, ok := parseChatMedia(`<video src="clip.mov" muted loop autoplay onerror="alert(1)"><source src="javascript:x"><source src='./A%20B.webm'></video>`, demo)
 	if !ok || !m.muted || !m.loop || len(m.sources) != 2 || m.sources[1].path != "A B.webm" {
 		t.Fatalf("parsed video: %#v", m)
 	}
 	for _, source := range []string{`<video src="clip.mov">`, `<audio src="x.mp3"></audio>后续正文`, `<iframe src="file:///etc/passwd"></iframe>`} {
-		if _, ok := parseChatMedia(source, "/demo"); ok {
+		if _, ok := parseChatMedia(source, demo); ok {
 			t.Errorf("unexpected media block %q", source)
 		}
 	}
@@ -81,6 +83,98 @@ func TestChatMediaImage(t *testing.T) {
 	}
 	if len(r.opened) != 0 || len(r.backend.named("readInlineImage")) != 2 {
 		t.Fatal("image click performed another operation")
+	}
+}
+
+func TestImagesInsideText(t *testing.T) {
+	r := mediaRig(t, "> 先看 ![甲](a.png)，再看 ![乙](b.png)。\n\n# 标题 ![丙](c.png)\n\n1. 步骤 [![丁](d.png)](https://example.com)")
+	var paths []string
+	for _, call := range r.backend.named("readInlineImage") {
+		paths = append(paths, call.Args[1].(string))
+	}
+	if !slices.Equal(paths, []string{"a.png", "b.png", "c.png", "d.png"}) {
+		t.Fatalf("图文混排的段落应读取每张图片：%q", paths)
+	}
+	for i := range paths {
+		r.answer("readInlineImage", i, mediaTestImage, nil)
+	}
+	for _, text := range []string{"先看", "，再看", "。", "标题", "步骤", "预览图片 甲", "预览图片 乙", "预览图片 丙", "预览图片 丁"} {
+		r.want(text)
+	}
+	r.wantNo("[甲]")
+}
+
+func TestStreamingImageLoadsOnce(t *testing.T) {
+	r := newRig(t, 800, 600)
+	r.ready(sessionOne)
+	r.backend.holdOp("readInlineImage")
+	r.open("s1", 1, RowData{Key: "t", Kind: "assistant", Turn: "a", Text: "截图 ![甲](a.png) 说"})
+	row := r.store.rows.Peek()[0]
+	for _, text := range []string{"明", "文字\n\n后", "文", "还在写"} {
+		row.text.Set(row.text.Peek() + text)
+		r.wait()
+	}
+	if calls := r.backend.named("readInlineImage"); len(calls) != 1 {
+		t.Fatalf("输出过程中图片读取了 %d 次", len(calls))
+	}
+}
+
+func TestRemoteImageLoadsOnClick(t *testing.T) {
+	requests := make(chan string, 4)
+	fail := true
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests <- r.URL.Path
+		if fail {
+			http.Error(w, "busy", http.StatusServiceUnavailable)
+			return
+		}
+		_ = png.Encode(w, solid(64, 36, color.RGBA{R: 220, A: 255}))
+	}))
+	defer server.Close()
+	r := mediaRig(t, "看这张 ![外部图]("+server.URL+"/pic.png)")
+	r.want("外部图片未自动加载")
+	if len(requests) != 0 {
+		t.Fatal("没有点击就联网读取了图片")
+	}
+	r.click("加载图片（联网）")
+	r.until("加载失败的说明", func() bool { return r.has("服务器返回 503") })
+	fail = false
+	r.click("重新加载图片")
+	r.until("图片", func() bool { return r.has("预览图片 外部图") })
+	r.open("s2", 2, userRow("q", "另一条会话"))
+	r.open("s1", 3, RowData{Key: "t", Kind: "assistant", Turn: "a", Done: true, Text: "看这张 ![外部图](" + server.URL + "/pic.png)"})
+	r.wait()
+	r.want("预览图片 外部图")
+	if len(requests) != 2 {
+		t.Fatalf("再次显示时又联网读取：%d 次", len(requests))
+	}
+}
+
+func TestFilePreviewShowsLocalContent(t *testing.T) {
+	r := newRig(t, 900, 700)
+	r.ready(sessionOne)
+	r.backend.holdOp("readInlineImage")
+	r.backend.holdOp("render.diagram")
+	document := ui.NewTester(func() {
+		r.store.document("docs/guide/a.md", "说明 ![图](../img/x.png)\n\n![越界](../../../y.png)\n\n[下一篇](b.md)\n\n```mermaid\ngraph TD; A-->B\n```\n\n| 甲 |\n|---|\n| 乙 |", true)
+	}, 900, 700)
+	defer document.Close()
+	document.Frame()
+	document.Advance(time.Second)
+	document.Frame()
+	r.settle()
+	calls := r.backend.named("readInlineImage")
+	if len(calls) != 1 || calls[0].Args[1] != "docs/img/x.png" {
+		t.Fatalf("图片应按文件所在目录读取：%#v", calls)
+	}
+	if len(r.backend.named("render.diagram")) != 1 {
+		t.Fatal("没有绘制 Mermaid 图")
+	}
+	if !document.HasText("图片路径不在当前项目内") {
+		t.Fatalf("项目外的图片应说明原因：%q", document.Texts())
+	}
+	if _, ok := document.AccessNamed("下载表格"); !ok {
+		t.Fatal("表格缺少导出按钮")
 	}
 }
 

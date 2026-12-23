@@ -2,6 +2,7 @@ package settings
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -52,7 +53,7 @@ func TestMCPEditPreservesSecrets(t *testing.T) {
 	if len(args) != 4 || args[1] != "mock" || args[2] != true || args[3] != "v2" {
 		t.Fatal(args)
 	}
-	m := newMCPEditor(server, "mock", "v2")
+	m := newMCPEditor(server, "mock")
 	m.env.Set(m.env.Peek()[:1])
 	body, err := m.payload()
 	if err != nil {
@@ -63,6 +64,75 @@ func TestMCPEditPreservesSecrets(t *testing.T) {
 		t.Fatal(body)
 	}
 }
+
+// 环境变量区分大小写；请求头不区分，只改大小写时要清掉旧的一份。
+func TestMCPFieldNames(t *testing.T) {
+	m := newMCPEditor(doc{"name": "mock", "transport": "remote", "commandOrUrl": "https://example.com/mcp", "headerNames": []any{"Authorization"}}, "mock")
+	add := func(items *ui.Signal[[]*mcpSecret], key string) {
+		items.Set(append(items.Peek(), &mcpSecret{ui.NewSignal(key), ui.NewSignal("value"), false, false}))
+	}
+	add(m.env, "PATH")
+	add(m.env, "path")
+	add(m.headers, "authorization")
+	if _, err := m.payload(); err == nil {
+		t.Error("重复的请求头应提示")
+	}
+	m.headers.Set(m.headers.Peek()[1:])
+	body, err := m.payload()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env := body["env"].([]doc); len(env) != 2 {
+		t.Errorf("环境变量 = %v", env)
+	}
+	if headers := body["headers"].([]doc); len(headers) != 2 || headers[0]["action"] != "set" || headers[1]["key"] != "Authorization" || headers[1]["action"] != "clear" {
+		t.Errorf("请求头 = %v", headers)
+	}
+}
+
+// 其他设置的保存会推进配置版本，不影响编辑；这台服务器自己被改过时先提示。
+func TestMCPSaveAfterOtherChanges(t *testing.T) {
+	r := newRig(t, 1440, 920)
+	server := func(target, state string) doc {
+		return doc{"name": "mock", "enabled": true, "transport": "stdio", "commandOrUrl": target, "args": []any{"/Users/me/My Folder/server.js"}, "state": state}
+	}
+	r.backend.set("mcpSnapshot", doc{"configRevision": "v1", "servers": []any{server("node", "connecting")}})
+	r.open("MCP 服务器")
+	r.click("编辑 mock")
+	r.enter("说明", "改过的说明")
+	r.click("测试连接")
+	if args := r.last("mcpTestServer"); len(args) != 3 || args[2] != "mock" {
+		t.Errorf("测试连接没有带上原来的服务器：%v", args)
+	}
+	r.backend.set("mcpSnapshot", doc{"configRevision": "v2", "servers": []any{server("bun", "connected")}})
+	r.click("保存服务器")
+	r.want("「mock」刚在别处改动过")
+	if calls := r.backend.named("mcpUpsertServer"); len(calls) != 0 {
+		t.Fatalf("不应覆盖别处的改动：%v", calls)
+	}
+	r.backend.set("mcpSnapshot", doc{"configRevision": "v3", "servers": []any{server("node", "connected")}})
+	r.click("保存服务器")
+	args := r.last("mcpUpsertServer")
+	if args[1] != "mock" || args[3] != "v3" || !same(texts(args[2], "args"), []string{"/Users/me/My Folder/server.js"}) {
+		t.Errorf("提交内容错误：%v", args)
+	}
+}
+
+func TestMCPMarketLoadsOnFirstVisit(t *testing.T) {
+	r := newRig(t, 1440, 920)
+	r.backend.set("mcpSnapshot", doc{"configRevision": "v1", "servers": []any{}, "catalog": doc{"status": "idle", "entries": []any{}}})
+	r.backend.holdOp("mcpRefreshCatalog")
+	r.open("MCP 服务器")
+	r.click("服务目录")
+	r.want("正在加载服务目录…")
+	r.reply("mcpRefreshCatalog", doc{"status": "ready", "entries": []any{doc{"name": "archive"}}}, nil)
+	r.want("archive")
+	r.click("已配置")
+	r.click("服务目录")
+	if calls := r.backend.named("mcpRefreshCatalog"); len(calls) != 1 {
+		t.Errorf("再次打开不应重新联网：%d 次", len(calls))
+	}
+}
 func TestBrowserSettings(t *testing.T) {
 	r := newRig(t, 1440, 920)
 	r.c.hooks.Shared = true
@@ -71,6 +141,11 @@ func TestBrowserSettings(t *testing.T) {
 	r.open("浏览器")
 	r.want("等待连接", "默认", "系统代理")
 	r.shot("browser")
+	// 在 Chrome 里装好扩展后，不用手动刷新。
+	r.backend.set("browserRelayStatus", doc{"running": true, "connected": true, "browsers": []any{doc{"browserName": "Chrome"}}})
+	r.Advance(4 * time.Second)
+	r.settle()
+	r.want("已连接 Chrome")
 	r.click("默认使用无痕标签页")
 	if !r.c.Prefs.Bool("browser.private") {
 		t.Fatal("无痕设置未保存")
@@ -83,6 +158,29 @@ func TestBrowserSettings(t *testing.T) {
 	if str(args[0], "name") != "demo" || str(args[0], "proxy", "mode") != "system" {
 		t.Fatal(args)
 	}
+}
+
+// 替换登录状态和清空数据都先确认，完成后说明结果。
+func TestBrowserEnvironmentData(t *testing.T) {
+	r := newRig(t, 1440, 920)
+	r.c.hooks.Shared = true
+	r.backend.set("browserRelayStatus", doc{"running": true})
+	r.backend.set("browserEnvironments", []doc{{"name": "默认", "id": "default", "proxy": doc{"mode": "system"}}, {"name": "Work", "id": "w1", "proxy": doc{"mode": "direct"}}})
+	r.backend.set("browserEnvironmentImportCookies", doc{"imported": 12, "failed": 1})
+	r.open("浏览器")
+	r.shot("browser-environments")
+	r.click("把默认环境的登录状态复制到 Work")
+	if len(r.backend.named("browserEnvironmentImportCookies")) != 0 {
+		t.Fatal("确认前不应替换登录状态")
+	}
+	r.clickIn("替换「Work」的登录状态？", "替换")
+	if args := r.last("browserEnvironmentImportCookies"); len(args) != 2 || args[0] != "default" || args[1] != "w1" {
+		t.Fatalf("复制方向不对：%v", args)
+	}
+	r.want("已复制 12 个 Cookie 到「Work」，1 个未能写入。")
+	r.click("清空环境 Work")
+	r.clickIn("清空环境「Work」？", "清空")
+	r.want("已清空「Work」的网站数据。")
 }
 
 func TestPluginGlobalCapabilities(t *testing.T) {
@@ -113,6 +211,19 @@ func TestMCPArguments(t *testing.T) {
 	}
 	if got := parseMcpArguments("   \n  "); len(got) != 0 {
 		t.Fatalf("空参数 %v", got)
+	}
+	for text, want := range map[string][]string{
+		`--root "/Users/me/My Folder" --name='a b' it's`: {"--root", "/Users/me/My Folder", "--name=a b", "it's"},
+		"\"/Users/me/My Folder\"\n--flag":                {"/Users/me/My Folder", "--flag"},
+	} {
+		if got := parseMcpArguments(text); !slices.Equal(got, want) {
+			t.Errorf("%q = %q，应为 %q", text, got, want)
+		}
+	}
+	for _, args := range [][]string{{"/Users/me/My Folder/server.js"}, {`{"a": 1}`}, {"-y", "a b"}, {"plain"}, {}} {
+		if got := parseMcpArguments(mcpArgumentsText(args)); !slices.Equal(got, args) {
+			t.Errorf("%q 写回后变成 %q", args, got)
+		}
 	}
 }
 
@@ -146,17 +257,72 @@ func TestSkillImportDialog(t *testing.T) {
 	r.backend.set("skillCatalog", doc{"skills": []any{}, "unmanagedSkills": []any{
 		doc{"id": "u1", "name": "existing", "description": "已有技能", "path": "/tmp/skills/existing"},
 	}})
-	r.backend.set("skillImportExisting", doc{"skills": []any{doc{"id": "s1", "name": "existing", "ref": "global:existing", "description": "已有技能"}}})
+	r.backend.set("skillImportExisting", []any{doc{"id": "u1", "name": "existing", "installedPath": "/tmp/managed/existing", "alreadyInstalled": false}})
+	var scopes []string
+	r.c.hooks.CapabilitiesChanged = func(scope, project string) { scopes = append(scopes, scope+":"+project) }
 	r.open("技能")
 	r.click("导入已有 (1)")
 	r.want("导入已有", "选择要导入到 Biny 统一管理的技能", "existing")
 	r.want("0 项已选")
 	r.click("选择 existing")
 	r.want("1 项已选")
+	r.backend.set("skillCatalog", doc{"skills": []any{doc{"id": "s1", "name": "existing", "ref": "global:existing", "description": "刚导入的技能"}}, "unmanagedSkills": []any{}})
 	r.click("导入已选")
 	if ids, ok := r.last("skillImportExisting")[0].([]any); !ok || len(ids) != 1 || ids[0] != "u1" {
 		t.Fatalf("import ids: %#v", r.last("skillImportExisting"))
 	}
+	r.wantNo("选择要导入到 Biny 统一管理的技能")
+	r.want("刚导入的技能")
+	if !slices.Equal(scopes, []string{"skills:"}) {
+		t.Errorf("导入到全局目录后应刷新全部项目：%v", scopes)
+	}
+}
+
+func TestSkillVersionUpdate(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	version := func(id, revision string) doc {
+		return doc{"id": id, "name": "demo", "revision": strings.Repeat(revision, 40), "source": doc{"owner": "example", "repository": "skills", "branch": "main", "directory": "demo"}}
+	}
+	r.backend.set("skillCatalog", doc{"skills": []any{doc{"id": "s", "name": "demo", "ref": "global:demo", "description": "示例", "files": []any{doc{"path": "SKILL.md"}}}}})
+	r.backend.set("skillVersion", version("v1", "a"))
+	r.backend.set("skillFileRead", doc{"path": "SKILL.md", "content": "旧内容"})
+	r.open("技能")
+	r.click("查看内容")
+	r.want("example/skills · aaaaaaaaaaaa", "旧内容")
+	r.backend.set("skillVersionUpdate", doc{"name": "demo", "version": version("v1", "a")})
+	r.click("检查并更新")
+	r.want("已是最新版本")
+	r.backend.set("skillVersion", version("v2", "b"))
+	r.backend.set("skillFileRead", doc{"path": "SKILL.md", "content": "新内容"})
+	r.backend.set("skillVersionUpdate", doc{"name": "demo", "version": version("v2", "b")})
+	r.click("检查并更新")
+	r.want("技能已更新", "example/skills · bbbbbbbbbbbb", "新内容")
+	if args := r.last("skillVersionUpdate"); args[0] != "s" || args[1] != "v1" {
+		t.Errorf("更新应带上看到的版本：%v", args)
+	}
+}
+
+// 全局和项目各装一份，市场只按选中的安装位置显示已安装和更新。
+func TestPluginMarketScopeAndLinks(t *testing.T) {
+	r := newRig(t, 1440, 920)
+	r.backend.set("pluginCatalog", doc{"plugins": []any{doc{"name": "sample", "pluginId": "demo", "scope": "global", "managed": true, "enabled": true, "version": "2.0.0", "author": "示例作者", "entry": "index.js",
+		"installedAt": "2026-12-01T02:03:04.000Z", "homepage": "file:///etc/hosts", "source": doc{"repository": "https://github.com/example/plugins", "path": "demo", "branch": "release"}}}})
+	r.backend.set("pluginRegistry", doc{"plugins": []any{doc{"id": "demo", "name": "sample", "version": "1.0.0", "author": doc{"name": "市场作者"}, "tags": []any{"工具", "示例"},
+		"repository": "https://github.com/example/plugins", "path": "demo", "homepage": "https://example.com/demo"}}})
+	r.open("插件")
+	r.want("作者 示例作者 · ID demo · 入口 index.js · 安装于 " + time.Date(2026, 12, 1, 2, 3, 4, 0, time.UTC).Local().Format("2006-01-02 15:04"))
+	r.wantNo("主页")
+	r.click("查看源码")
+	r.click("插件市场")
+	r.want("已安装", "重新安装", "作者 市场作者 · #工具 · #示例")
+	r.click("主页")
+	r.click("查看源码")
+	if want := []string{"https://github.com/example/plugins/tree/release/demo", "https://example.com/demo", "https://github.com/example/plugins/tree/main/demo"}; !slices.Equal(r.opened, want) {
+		t.Errorf("打开的地址 %q", r.opened)
+	}
+	r.click("当前项目")
+	r.want("安装")
+	r.wantNo("重新安装")
 }
 
 func TestSkillLongDescriptionLayout(t *testing.T) {
@@ -292,7 +458,7 @@ func TestExtensionsLiveSearchAndLogin(t *testing.T) {
 		{"name": "files", "toolNames": []string{"read_local"}, "hasResources": true},
 		{"name": "cloud", "enabled": true, "authRequired": true, "transport": "remote"},
 	}})
-	r.backend.set("mcpCatalog", doc{"entries": []doc{
+	r.backend.set("mcpRefreshCatalog", doc{"entries": []doc{
 		{"name": "archive", "author": "demo"}, {"name": "calendar"},
 	}})
 	r.backend.set("mcpLoginStart", doc{"id": "flow", "url": "https://example.com/mock"})
@@ -358,7 +524,7 @@ func TestMCPClipboardImport(t *testing.T) {
 func TestMarketCategories(t *testing.T) {
 	r := newRig(t, 1440, 920)
 	r.backend.set("mcpSnapshot", doc{"configRevision": "v2", "servers": []any{}})
-	r.backend.set("mcpCatalog", doc{"categories": []any{"数据", "开发"}, "entries": []any{
+	r.backend.set("mcpRefreshCatalog", doc{"categories": []any{"数据", "开发"}, "entries": []any{
 		doc{"name": "db", "category": "数据", "featured": true, "repositoryUrl": "https://example.com/db"}, doc{"name": "dev", "category": "开发"},
 	}})
 	r.open("MCP 服务器")

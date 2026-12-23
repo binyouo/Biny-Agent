@@ -25,6 +25,8 @@ type Platform struct {
 	ChooseFiles  func(done func([]string))
 	OpenURL      func(string)
 	RevealPath   func(string)
+	// Quit 走一遍正常的退出流程，有任务在运行时会先询问。
+	Quit func()
 	// Notify 在窗口不在前台时发一条系统通知，点按后执行 open。
 	Notify func(title, body string, open func())
 	// ActivityState 更新菜单栏里 Computer History 的状态，没有菜单栏图标时为空。
@@ -110,6 +112,8 @@ type Store struct {
 
 	phase      *ui.Signal[bridge.Phase]
 	phaseError *ui.Signal[string]
+	// bootError 是后台已经启动、但读不出设置或项目时的原因。
+	bootError *ui.Signal[string]
 	// connecting 是标题栏里的连接提示，后台就绪或启动正常时为空。
 	connecting *ui.Signal[string]
 	notices    *kit.Notices
@@ -153,13 +157,21 @@ type Store struct {
 	forms     map[string]*questionForm
 	approvals map[string]*approvalForm
 	diagrams  map[string]diagramPicture
-	stopping  *ui.Signal[string]
-	composers map[string]*Composer
-	tools     *ui.Signal[composerCatalog]
-	// generationError 是当前会话最近一次没有成功的发送或继续。
-	generationError *ui.Signal[string]
-	slashResult     *ui.Signal[*slashResult]
-	compactions     *compactions
+	// diagramNetwork 记下用户已允许联网加载图标的图表。
+	diagramNetwork map[string]bool
+	// deadReferences 是已经找不到目标的本地引用，checkedReferences 是核对过的。
+	deadReferences    *ui.Set[string]
+	checkedReferences map[string]bool
+	math              *mathPress
+	// remoteImages 是读者点开过的联网图片，imageSizes 是图片的原始尺寸。
+	remoteImages map[string]chatPicture
+	imageSizes   map[string]ui.Size
+	stopping     *ui.Signal[string]
+	stopAsked    string
+	composers    map[string]*Composer
+	tools        *ui.Signal[composerCatalog]
+	slashResult  *ui.Signal[*slashResult]
+	compactions  *compactions
 	// editQueued 递增时就地修改最后一条排队消息。
 	editQueued      *ui.Signal[int]
 	dismissedTasks  *ui.Signal[string]
@@ -198,8 +210,11 @@ type detail struct {
 	revision string
 	loading  bool
 	value    *ui.Signal[ItemDetail]
-	state    *ui.Signal[string]
+	// state 是 loading、ready 或读取失败的原因。
+	state *ui.Signal[string]
 }
+
+func (d *detail) failed() bool { state := d.state.Get(); return state != "loading" && state != "ready" }
 
 func NewStore(backend desk.Backend, prefs *desk.Prefs, platform Platform, post func(func())) *Store {
 	s := &Store{
@@ -213,15 +228,17 @@ func NewStore(backend desk.Backend, prefs *desk.Prefs, platform Platform, post f
 		historyBusy: ui.NewSignal(false), branching: map[desk.SessionRef]bool{}, earlierBusy: ui.NewSignal(false),
 		rowIndex: map[string]*Row{}, hasEarlier: ui.NewSignal(false), loading: ui.NewSignal(true),
 		expanded: ui.NewSet[string](), details: map[string]*detail{}, forms: map[string]*questionForm{}, approvals: map[string]*approvalForm{}, diagrams: map[string]diagramPicture{},
+		diagramNetwork: map[string]bool{}, deadReferences: ui.NewSet[string](), checkedReferences: map[string]bool{},
 		stopping: ui.NewSignal(""), composers: map[string]*Composer{}, theme: ui.NewSignal("system"),
 
 		renderMarkdown: ui.NewSignal(true), streaming: ui.NewSignal(true), pointer: ui.NewSignal(kit.PointerAt{}), dialogs: newDialogs(),
 		plan: ui.NewSignal[*PlanProjection](nil), planBusy: ui.NewSignal(false),
 		goalOpen: ui.NewSignal(false), goalEdit: ui.NewSignal[*goalEdit](nil), goalText: ui.NewSignal(""), goalSaving: ui.NewSignal(false), goalErr: ui.NewSignal(""),
 	}
-	s.shell = desk.Shell{Client: s.client, Prefs: prefs, Tell: s.tell, Fail: s.fail, OpenURL: platform.OpenURL, RevealPath: platform.RevealPath, ChooseFiles: platform.ChooseFiles}
+	s.notices.Reveal = platform.RevealPath
+	s.shell = desk.Shell{Client: s.client, Prefs: prefs, Tell: s.tell, Fail: s.fail, Saved: s.notices.Saved, OpenURL: platform.OpenURL, RevealPath: platform.RevealPath, ChooseFiles: platform.ChooseFiles}
 	s.tools = ui.NewSignalFunc(composerCatalog{}, nil)
-	s.generationError, s.slashResult = ui.NewSignal(""), ui.NewSignal[*slashResult](nil)
+	s.slashResult, s.bootError = ui.NewSignal[*slashResult](nil), ui.NewSignal("")
 	s.compactions = newCompactions(s)
 	s.editQueued, s.dismissedTasks, s.mcpExpanded = ui.NewSignal(0), ui.NewSignal(""), ui.NewSignal(false)
 	s.collapsedModels, s.pictures = ui.NewSet[string](), map[string]*picture{}
@@ -240,7 +257,11 @@ func NewStore(backend desk.Backend, prefs *desk.Prefs, platform Platform, post f
 	s.handledRecipes, s.projects, s.runtime = map[string]bool{}, newProjectSuggestions(s), newRuntimeView(s)
 	s.delivery = newDeliveryView(s)
 	s.capture = newCaptureEditor(s)
+	s.math = newMathPress(s)
+	s.remoteImages, s.imageSizes = map[string]chatPicture{}, map[string]ui.Size{}
 	s.client.On("notify", s.notify)
+	// 网页浮窗属于后台进程，在那里按 ⌘Q 由后台转告。
+	s.client.On("quitRequested", func(json.RawMessage) { platform.Quit() })
 	s.watchActivity()
 	s.client.On("applicationImportsChanged", func(change struct {
 		Projects []struct {
@@ -304,6 +325,7 @@ func (s *Store) OnPhase(phase bridge.Phase, err error) {
 	case bridge.Ready:
 		s.phaseError.Set("")
 		s.SetSystemDark(s.systemDark)
+		s.panels.Restarted()
 		s.bootstrap()
 	case bridge.Restarting, bridge.Failed:
 		// 断线期间的停止、审批都会得到明确失败；运行事实等重连后重新读取。
@@ -369,6 +391,10 @@ func (s *Store) OnEvent(body json.RawMessage) {
 			}
 			if state.ResourceRevision != s.state.Peek().ResourceRevision {
 				s.loadTools()
+			}
+			// 发送时后台正忙会改为排队，消息已经列在队列里，不再显示「正在发送」。
+			for _, queued := range state.Queued {
+				s.removePending(queued.MessageID)
 			}
 			s.state.Set(state)
 		}
@@ -530,9 +556,10 @@ func (s *Store) bootstrap() {
 	s.call("bootstrap", params{}, &boot, func(err error) {
 		if err != nil {
 			s.loading.Set(false)
-			s.warn("Biny 启动失败：" + err.Error())
+			s.bootError.Set(err.Error())
 			return
 		}
+		s.bootError.Set("")
 		s.version, s.personalPath = boot.Version, boot.PersonalWorkspacePath
 		if boot.PersonalMain != nil {
 			s.personalMain.Set(*boot.PersonalMain)
@@ -563,6 +590,7 @@ func (s *Store) bootstrap() {
 		s.useWorkspace(*boot.Workspace)
 		if boot.SelectedSessionID == "" {
 			s.loading.Set(false)
+			s.claimStray()
 			return
 		}
 		s.OpenSession(desk.SessionRef{ProjectID: boot.Workspace.Project.ID, SessionID: boot.SelectedSessionID})
@@ -583,6 +611,10 @@ func (s *Store) reconnect(boot desk.Bootstrap) {
 	}
 	for _, composer := range s.composers {
 		composer.verifyUnsure()
+		// 断线期间写下的内容没有存成，补存一次。
+		if ui.Untrack(composer.filled) {
+			composer.touch()
+		}
 	}
 }
 
@@ -606,6 +638,8 @@ func (s *Store) resetTimeline() {
 	s.state.Set(SessionState{})
 	s.hasEarlier.Set(false)
 	s.stopping.Set("")
+	s.historyBusy.Set(false)
+	s.earlierBusy.Set(false)
 	s.details = map[string]*detail{}
 	s.expanded.Clear()
 	s.dialogs.sources.Set(reference{})
@@ -627,7 +661,7 @@ func (s *Store) adoptSession(projectID, sessionID string) {
 	s.clearPlan()
 	s.session.Set(sessionID)
 	s.heroStart.Set(false)
-	s.draftProject.Set("")
+	s.setDraftProject("")
 	s.reopen()
 	s.catalog.Refresh(projectID, "", sessionID)
 }
@@ -639,13 +673,18 @@ func (s *Store) target() params {
 // Stop 停止当前回合，只作用于发出时的 runId。
 func (s *Store) Stop() {
 	run := s.state.Peek().RunID
-	if run == "" || s.stopping.Peek() == run {
+	if run == "" || s.stopAsked == run {
 		return
 	}
+	s.stopAsked = run
 	s.stopping.Set(run)
 	in := s.target()
 	in["runId"] = run
 	s.call("run.stop", in, nil, func(err error) {
+		// 后台已经答复而任务还没停下时，可以再按一次。
+		if s.stopAsked == run {
+			s.stopAsked = ""
+		}
 		if err != nil {
 			if s.stopping.Peek() == run {
 				s.stopping.Set("")
@@ -657,9 +696,13 @@ func (s *Store) Stop() {
 
 func (s *Store) Resume() { s.run("run.resume", s.target()) }
 
-func (s *Store) canRewrite() bool {
+// canRewrite 判断能否重新生成或切换回复版本，任务运行时不行。
+func (s *Store) canRewrite() bool { return !s.state.Get().Busy && s.canEdit() }
+
+// canEdit 判断能否修改已发送的消息。任务运行时也可以，提交后停止当前任务并替换这条消息。
+func (s *Store) canEdit() bool {
 	state := s.state.Get()
-	return !s.remote && !s.historyBusy.Get() && !s.loading.Get() && !state.Busy && !state.Compacting && !state.Rewriting && !state.ExternalAgent && state.Conflict == "" && state.RuntimeError == "" && !s.currentComposer().editing()
+	return !s.remote && !s.historyBusy.Get() && !s.loading.Get() && !state.Compacting && !state.Rewriting && !state.ExternalAgent && state.Conflict == nil && state.RuntimeError == nil && !s.currentComposer().editing()
 }
 
 func (s *Store) historyAction(op, messageID string, extra params) {
@@ -670,8 +713,11 @@ func (s *Store) historyAction(op, messageID string, extra params) {
 	in["messageId"] = messageID
 	maps.Copy(in, extra)
 	s.historyBusy.Set(true)
+	here := s.here()
 	s.call(op, in, nil, func(err error) {
-		s.historyBusy.Set(false)
+		if here == s.here() {
+			s.historyBusy.Set(false)
+		}
 		if err != nil {
 			s.fail(err)
 		}
@@ -679,7 +725,7 @@ func (s *Store) historyAction(op, messageID string, extra params) {
 }
 
 func (s *Store) Retry(messageID string) {
-	s.historyAction("run.retry", messageID, params{"requestKey": newID()})
+	s.historyAction("run.retry", messageID, params{"requestKey": newID(), "fastMode": ui.Untrack(s.currentComposer().fastMode)})
 }
 
 func (s *Store) ShowEarlier() {
@@ -687,8 +733,11 @@ func (s *Store) ShowEarlier() {
 		return
 	}
 	s.earlierBusy.Set(true)
+	here := s.here()
 	s.call("session.earlier", s.target(), nil, func(err error) {
-		s.earlierBusy.Set(false)
+		if here == s.here() {
+			s.earlierBusy.Set(false)
+		}
 		if err != nil {
 			s.fail(err)
 		}
@@ -776,13 +825,14 @@ func (s *Store) loadDetail(scope activityScope, entry *detail, item ActivityItem
 		if s.details[scope.key(item.ID)] != entry {
 			return
 		}
-		if entry.latest.Revision != item.Revision {
-			s.loadDetail(scope, entry, entry.latest)
-			return
+		// 输出更新得比读取快时，先显示已经读到的，再读最新的。
+		stale := entry.latest.Revision != item.Revision
+		if stale {
+			defer s.loadDetail(scope, entry, entry.latest)
 		}
 		if err != nil {
 			entry.revision = ""
-			if entry.state.Peek() != "ready" {
+			if !stale && entry.state.Peek() != "ready" {
 				entry.state.Set(err.Error())
 			}
 			return

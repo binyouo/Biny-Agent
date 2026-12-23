@@ -148,7 +148,7 @@ func (d *desktop) show() {
 		})
 	}
 	window.OnClosed(func() {
-		d.store.FlushDrafts()
+		d.store.WindowClosed()
 		if d.window == window {
 			d.window = nil
 		}
@@ -164,8 +164,11 @@ func (d *desktop) lifecycle() {
 		d.window.Update(func() { d.store.Launch(args, dir) })
 	})
 	mygo.App.OnOpenURL(func(url string) {
-		d.show()
-		d.window.Update(func() { d.store.OpenURL(url) })
+		// 由链接启动时，macOS 15 及更早版本会在启动完成前就送来网址，那时还不能建窗口。
+		mygo.App.WhenReady(func() {
+			d.show()
+			d.window.Update(func() { d.store.OpenURL(url) })
+		})
 	})
 	mygo.App.OnBeforeQuit(func(e *mygo.QuitEvent) {
 		if !d.quitting && !e.SessionEnding && d.store.SettingsOpen() {
@@ -194,14 +197,27 @@ func (d *desktop) lifecycle() {
 		go func() {
 			result, err := mygo.Dialog.Message(mygo.MessageOptions{
 				Parent: parent, Title: appName, Message: "退出 Biny MyGo Beta？",
-				Detail:  "退出后任务会由后台 Runtime Host 继续运行。需要人工授权的步骤会等你重新打开应用。",
-				Buttons: []string{"在后台继续并退出", "取消"}, CancelButton: 1,
+				Detail:  "任务可以由后台 Runtime Host 继续运行，需要人工授权的步骤会等你重新打开应用。也可以先暂停，下次打开后从已保存的进度继续。",
+				Buttons: []string{"在后台继续并退出", "暂停并退出", "取消"}, CancelButton: 2,
 			})
 			mygo.RunOnMain(func() {
-				d.confirming = false
-				if err == nil && result.Button == 0 {
-					d.quitting = true
+				quit := func() {
+					d.confirming, d.quitting = false, true
 					mygo.App.Quit()
+				}
+				switch {
+				case err == nil && result.Button == 0:
+					quit()
+				case err == nil && result.Button == 1:
+					d.store.PauseTasks(func(paused bool) {
+						if paused {
+							quit()
+							return
+						}
+						d.confirming = false
+					})
+				default:
+					d.confirming = false
 				}
 			})
 		}()
@@ -224,20 +240,19 @@ func (d *desktop) lifecycle() {
 	})
 }
 
+// chooseFiles 在 parent 上打开系统文件面板。取消时 done 收到空列表。
+func (d *desktop) chooseFiles(parent *mygo.Window, done func([]string)) {
+	// 系统面板会阻塞到用户选择，不能占用界面线程。
+	go func() {
+		paths, err := mygo.Dialog.Open(mygo.OpenDialogOptions{Parent: parent, Title: "添加附件", ButtonLabel: "添加", Multiple: true})
+		if err != nil && !errors.Is(err, io.EOF) {
+			log.Printf("选择文件失败：%v", err)
+		}
+		d.queue.Post(func() { done(paths) })
+	}()
+}
+
 func (d *desktop) platform(layout host.Layout) app.Platform {
-	open := func(options mygo.OpenDialogOptions, done func([]string)) {
-		options.Parent = d.window
-		// 系统面板会阻塞到用户选择，不能占用界面线程。
-		go func() {
-			paths, err := mygo.Dialog.Open(options)
-			if err != nil && !errors.Is(err, io.EOF) {
-				log.Printf("选择文件失败：%v", err)
-			}
-			if len(paths) > 0 {
-				d.queue.Post(func() { done(paths) })
-			}
-		}()
-	}
 	return app.Platform{
 		Shared: layout.Shared, CaptureBackgrounds: layout.CaptureBackgrounds, TextReader: layout.TextReader,
 		CaptureWindow: func(done func([]byte, error)) {
@@ -263,7 +278,11 @@ func (d *desktop) platform(layout host.Layout) app.Platform {
 			return float32(bounds.X), float32(bounds.Y)
 		},
 		ChooseFiles: func(done func([]string)) {
-			open(mygo.OpenDialogOptions{Title: "添加附件", ButtonLabel: "添加", Multiple: true}, done)
+			d.chooseFiles(d.window, func(paths []string) {
+				if len(paths) > 0 {
+					done(paths)
+				}
+			})
 		},
 		OpenURL: func(url string) {
 			if err := mygo.Shell.OpenExternal(url); err != nil {
@@ -272,6 +291,7 @@ func (d *desktop) platform(layout host.Layout) app.Platform {
 		},
 		// 项目内的相对路径用斜杠拼接，Windows 的文件资源管理器只认反斜杠。
 		RevealPath: func(path string) { _ = mygo.Shell.RevealItem(filepath.FromSlash(path)) },
+		Quit:       func() { mygo.App.Quit() },
 		Notify: func(title, body string, open func()) {
 			if d.window != nil && !d.window.IsDestroyed() && d.window.IsFocused() {
 				return
@@ -311,20 +331,23 @@ func (d *desktop) platform(layout host.Layout) app.Platform {
 }
 
 func (d *desktop) menu() *mygo.Menu {
-	item := func(label, accelerator string, run func()) *mygo.MenuItem {
+	// always 的菜单项在设置和弹窗打开时也可用，item 的会避让。
+	always := func(label, accelerator string, run func()) *mygo.MenuItem {
 		if !kit.Mac {
 			// Windows 的菜单快捷键先于内容处理，会抢走终端里的 Ctrl+K、Ctrl+L 等。界面自己登记了同样的组合键，焦点在终端时让给终端。
 			accelerator = ""
 		}
 		return &mygo.MenuItem{Label: label, Accelerator: accelerator, Click: func(*mygo.MenuItem, *mygo.Window) {
 			d.show()
-			d.window.Update(func() {
-				if d.store.ModalOpen() {
-					return
-				}
-				run()
-			})
+			d.window.Update(run)
 		}}
+	}
+	item := func(label, accelerator string, run func()) *mygo.MenuItem {
+		return always(label, accelerator, func() {
+			if !d.store.ModalOpen() {
+				run()
+			}
+		})
 	}
 	role := func(role mygo.MenuRole, label string) *mygo.MenuItem { return &mygo.MenuItem{Role: role, Label: label} }
 	return mygo.NewMenu([]*mygo.MenuItem{
@@ -364,9 +387,9 @@ func (d *desktop) menu() *mygo.Menu {
 				d.window.Update(d.store.CaptureWindow)
 			}},
 			mygo.Separator(),
-			item("实际大小", "CmdOrCtrl+0", func() { d.store.ChangeFontSize(0) }),
-			item("放大", "CmdOrCtrl+Plus", func() { d.store.ChangeFontSize(1) }),
-			item("缩小", "CmdOrCtrl+-", func() { d.store.ChangeFontSize(-1) }),
+			always("实际大小", "CmdOrCtrl+0", func() { d.store.ChangeFontSize(0) }),
+			always("放大", "CmdOrCtrl+Plus", func() { d.store.ChangeFontSize(1) }),
+			always("缩小", "CmdOrCtrl+-", func() { d.store.ChangeFontSize(-1) }),
 			mygo.Separator(),
 			role(mygo.RoleToggleFullScreen, "切换全屏"),
 		}},

@@ -2,6 +2,7 @@ package settings
 
 import (
 	"encoding/json"
+	"errors"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -162,5 +163,60 @@ func TestComputerHistoryBrowserReadingOff(t *testing.T) {
 	r.click("定期读取浏览器网址")
 	if patch := fields(r.last("activityUpdateSettings")[0]); !same(patch, doc{"browserPollIntervalMs": 12_000.0}) {
 		t.Fatalf("手动开启时应使用默认间隔：%v", patch)
+	}
+}
+
+// 填完上限直接点开关：失去焦点先保存上限，开关排在后面，两项都写入。
+func TestActivityChangesQueue(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	activity := fields(r.snapshot, "activity")
+	activity["enabled"], activity["ocrEnabled"] = true, false
+	r.backend.holdOp("activityUpdateSettings")
+	r.open("Computer History")
+	r.enter("最大存储（MB）", "20480")
+	r.click("本地截图文字识别（OCR）")
+	if calls := r.backend.named("activityUpdateSettings"); len(calls) != 1 || num(calls[0].args[0], "maxStorageMb") != 20480 {
+		t.Fatalf("应先保存上限：%v", calls)
+	}
+	r.reply("activityUpdateSettings", doc{"activity": put(activity, 20480.0, "maxStorageMb"), "configRevision": "v2"}, nil)
+	args := r.last("activityUpdateSettings")
+	if !same(args[0], doc{"ocrEnabled": true}) || args[1] != "v2" {
+		t.Fatalf("开关应排在后面并用新版本保存：%v", args)
+	}
+}
+
+// 申请失败时仍打开系统设置，并说明原因。
+func TestActivityPermissionFailureStillOpensSettings(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	fields(r.snapshot, "activity")["enabled"] = true
+	r.backend.set("activityPermissions", activityPermissions{Platform: "darwin", ScreenRecording: "denied", Accessibility: true, OpenSettingsCapable: true})
+	r.backend.set("activityRequestPermission", errors.New("采集组件没有响应。"))
+	r.open("Computer History")
+	r.click("申请并打开设置")
+	if args := r.last("openSystemSettings"); args[0] != "screen-recording" {
+		t.Fatal(args)
+	}
+	r.want("采集组件没有响应。")
+}
+
+// 版本属于当前项目，要连同项目一起提交。被拒绝后重新读取，再点一次就用新版本。
+func TestActivitySettingsUseProjectRevision(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	activity := fields(r.snapshot, "activity")
+	activity["enabled"], activity["browserPollIntervalMs"] = true, 0.0
+	r.backend.set("activityUpdateSettings", errors.New("设置刚在别处更改过，这次修改没有保存，请再试一次。"))
+	r.open("Computer History")
+	before, project := r.snapshot["configRevision"], r.c.draft.project
+	fresh := plain(r.snapshot).(map[string]any)
+	fresh["configRevision"] = "config:elsewhere"
+	r.backend.set("settingsSnapshot", doc(fresh))
+	r.click("定期读取浏览器网址")
+	if args := r.last("activityUpdateSettings"); project == "" || args[1] != before || args[2] != project {
+		t.Fatalf("应按项目提交版本：%v", args)
+	}
+	r.backend.set("activityUpdateSettings", doc{"activity": put(activity, 12_000.0, "browserPollIntervalMs"), "configRevision": "v3"})
+	r.click("定期读取浏览器网址")
+	if args := r.last("activityUpdateSettings"); args[1] != "config:elsewhere" {
+		t.Fatalf("重试应使用重新读取的版本：%v", args)
 	}
 }

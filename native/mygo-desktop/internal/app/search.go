@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -45,7 +46,7 @@ type search struct {
 	historyPartial *ui.Signal[bool]
 	fileState      *ui.Signal[string]
 	index          []workspaceFile
-	indexProject   string
+	indexKey       string
 	indexRead      time.Time
 	indexPartial   bool
 }
@@ -158,7 +159,10 @@ func (f *search) searchFiles(seq int, project, query string) {
 		}
 		f.files.Set(items)
 	}
-	if f.indexProject == project && time.Since(f.indexRead) < fileIndexMaxAge {
+	args := f.s.fileArgs(project)
+	// 独立工作树会话的文件和项目目录不同，索引分开保存。
+	key := fmt.Sprint(args...)
+	if f.indexKey == key && time.Since(f.indexRead) < fileIndexMaxAge {
 		show()
 		return
 	}
@@ -168,7 +172,7 @@ func (f *search) searchFiles(seq int, project, query string) {
 		Incomplete bool            `json:"incomplete"`
 	}, err error) {
 		if err == nil {
-			f.index, f.indexPartial, f.indexProject, f.indexRead = index.Files, index.Incomplete, project, time.Now()
+			f.index, f.indexPartial, f.indexKey, f.indexRead = index.Files, index.Incomplete, key, time.Now()
 		}
 		if seq != f.seq {
 			return
@@ -178,7 +182,7 @@ func (f *search) searchFiles(seq int, project, query string) {
 			return
 		}
 		show()
-	}, "workspaceFileIndex", project)
+	}, "workspaceFileIndex", args...)
 }
 
 // matchFiles 要求路径包含每个词，文件名命中的排在前面。

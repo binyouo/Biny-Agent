@@ -122,8 +122,13 @@ func (r *remotePage) loadPairing(link string) {
 func (r *remotePage) pairingImage(link string) {
 	ui.Row().Style(st.Width(st.Fill), st.NoShrink(true), st.Justify(st.Center)).Children(func() {
 		ui.Dynamic(func() {
-			if image := r.qr.Get(); image != nil {
+			if image := r.qr.Get(); image != nil && r.secretVisible.Get() {
 				ui.Image(image).Fit(ui.Contain).Label("配对二维码").Style(st.Width(220), st.Height(220), st.NoShrink(true), st.MaxWidth(st.Fill), st.Radius(8))
+			} else if image != nil {
+				// 二维码与链接是同一份密钥，截图或共享屏幕时都不应直接露出。
+				ui.Column().Style(st.Size(px(220)), st.NoShrink(true), st.MaxWidth(st.Fill), st.Align(st.Center), st.Justify(st.Center), st.Radius(8), st.Background(kit.Soft)).Children(func() {
+					button("显示二维码", secondary, func() { r.secretVisible.Set(true) })
+				})
 			} else if r.qrError.Get() != "" {
 				button("重新生成二维码", secondary, func() { r.loadPairing(link) })
 			} else {

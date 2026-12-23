@@ -1,6 +1,7 @@
 package app
 
 import (
+	"encoding/json"
 	"testing"
 	"time"
 
@@ -96,4 +97,41 @@ func TestSessionLimitBanner(t *testing.T) {
 	}
 	r.click("忽略会话大小提示")
 	r.wantNo("分叉新会话")
+}
+
+func TestCompactionSummaryOpensOnClick(t *testing.T) {
+	r := started(t)
+	var row, bare RowData
+	for body, into := range map[string]*RowData{
+		`{"key":"c1","kind":"compaction","turn":"t1","compaction":{"title":"上下文已压缩 · 12 条消息已摘要","summary":"## 已完成\n\n- 搬完**数据库**"}}`: &row,
+		`{"key":"c2","kind":"compaction","turn":"t2","compaction":{"title":"上下文已压缩"}}`:                                               &bare,
+	} {
+		if err := json.Unmarshal([]byte(body), into); err != nil {
+			t.Fatal(err)
+		}
+	}
+	r.open("s1", 1, row, bare)
+	r.state("s1", func(*SessionState) {})
+	r.want("上下文已压缩 · 12 条消息已摘要")
+	r.wantNo("搬完")
+	r.click("上下文已压缩 · 12 条消息已摘要")
+	r.settle()
+	r.want("搬完")
+	r.wantNo("**")
+	r.click("上下文已压缩 · 12 条消息已摘要")
+	r.wait()
+	r.wantNo("搬完")
+}
+
+func TestSavedMessagesExplainThatNothingWasSent(t *testing.T) {
+	r := started(t)
+	var row RowData
+	if err := json.Unmarshal([]byte(`{"key":"saved","kind":"saved","turn":"t1","saved":{"messages":[
+		{"id":"m1","label":"排队消息","text":"第二步","attachments":[{"name":"图.png","path":"@attachments/图.png"}]}]}}`), &row); err != nil {
+		t.Fatal(err)
+	}
+	r.open("s1", 1, row)
+	r.state("s1", func(*SessionState) {})
+	r.want("以下消息已保存，但没有发出")
+	r.want("不会自动执行，需要时请复制后重新发送。\n排队消息\n第二步\n附件 图.png @attachments/图.png")
 }

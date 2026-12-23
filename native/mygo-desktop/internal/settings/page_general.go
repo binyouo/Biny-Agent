@@ -259,7 +259,7 @@ func (c *Center) toolModel() {
 	section("工具模型", func() {
 		form(func() {
 			ui.Text("在保证生成质量的前提下尽可能快的模型，用于对话标题生成、记忆相关操作等自动化任务。").Style(caption)
-			ui.Show(func() bool { return yes(d.saved("hasRunningTasks")) }, func() { ui.Text("下回合生效。").Style(caption) })
+			ui.Show(d.busy, func() { ui.Text("下回合生效。").Style(caption) })
 			ui.Row().Style(st.Width(st.Fill), st.Gap(8), st.Align(st.Center)).Children(func() {
 				modelPicker{
 					label: "工具模型", placeholder: "自动选择", inherit: "自动选择",
@@ -309,21 +309,31 @@ type modelTest struct {
 	c       *Center
 	running *ui.Signal[bool]
 	last    *ui.Signal[doc]
+	seq     int
 }
 
 func (c *Center) modelTest() *modelTest {
 	return &modelTest{c: c, running: ui.NewSignal(false), last: ui.NewSignalFunc[doc](nil, nil)}
 }
 
-func (t *modelTest) clear() { t.last.Set(nil) }
+// clear 丢弃结果。还在进行的测试属于换掉之前的模型，返回后不再显示。
+func (t *modelTest) clear() {
+	t.seq++
+	t.running.Set(false)
+	t.last.Set(nil)
+}
 
 func (t *modelTest) run(configuration doc) {
 	if t.running.Peek() {
 		return
 	}
+	t.clear()
 	t.running.Set(true)
-	t.last.Set(nil)
+	seq := t.seq
 	t.c.Client.Invoke(func(result doc, err error) {
+		if seq != t.seq {
+			return
+		}
 		t.running.Set(false)
 		if err != nil {
 			result = doc{"ok": false, "message": err.Error()}

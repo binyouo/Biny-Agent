@@ -171,7 +171,7 @@ func (p *Panels) renderingView(s *scope) {
 					return
 				}
 				canvas := ui.Box().Style(st.Grow(1), st.MinHeight(0), st.Width(st.Fill), st.Background(kit.Code))
-				kit.PanSurface(canvas)
+				kit.PanSurface(canvas, nil)
 				canvas.Children(func() {
 					if tab.Draw != nil {
 						tab.Draw(tab.zoom)

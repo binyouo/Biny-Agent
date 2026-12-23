@@ -1,12 +1,17 @@
 package app
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
 
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/bridge"
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/panels"
@@ -25,7 +30,8 @@ func (s *Store) openLink(target string) {
 		s.openBinyLink(target)
 		return
 	}
-	if s.browserLinks && s.project.Peek() != "" && browserLink(target) {
+	// 按住 Cmd（Windows 上是 Ctrl）单击时改用系统浏览器。
+	if s.browserLinks && s.project.Peek() != "" && browserLink(target) && ui.Current().Modifiers()&ui.Cmd == 0 {
 		s.inspect(func(p *panels.Panels) { p.OpenBrowser(target) })
 		return
 	}
@@ -33,7 +39,7 @@ func (s *Store) openLink(target string) {
 		s.platform.OpenURL(target)
 		return
 	}
-	if path, ok := projectPath(target, s.workspace.Peek().Project.Path); ok {
+	if path, ok := s.localPath(target); ok {
 		s.PreviewFile(path)
 		return
 	}
@@ -84,7 +90,14 @@ func (s *Store) openBinyLink(target string) {
 				return
 			}
 		}
-		s.warn("找不到对应的会话：" + id)
+		// 侧栏只读到最近的一页，更早的会话到各项目里找，从当前项目找起。
+		projects := []string{s.project.Peek()}
+		for _, project := range s.catalog.projects.Peek() {
+			if project.ID != projects[0] {
+				projects = append(projects, project.ID)
+			}
+		}
+		s.findSession(id, slices.DeleteFunc(projects, func(id string) bool { return id == "" }), func() bool { return request == s.referenceRequest && nav == s.nav })
 		return
 	case "connect":
 		s.OpenSettings("远程访问")
@@ -105,7 +118,9 @@ func (s *Store) openBinyLink(target string) {
 	if parsed.Host == "file" {
 		file = s.panels.Reserve(project, s.session.Peek(), current)
 	}
+	args := s.fileArgs(project, target)
 	s.client.Invoke(func(ref panels.Reference, callErr error) {
+		s.noteReference(fmt.Sprint(args), callErr)
 		if file != nil {
 			if !file.Current() {
 				file.Cancel()
@@ -121,7 +136,11 @@ func (s *Store) openBinyLink(target string) {
 			return
 		}
 		if callErr != nil {
-			s.warn("引用已失效：" + target)
+			if missingTarget(callErr) {
+				s.warn("引用已失效：" + target)
+			} else {
+				s.warn("暂时打不开这个引用：" + callErr.Error())
+			}
 			return
 		}
 		if ref.ProjectID == "" {
@@ -134,7 +153,65 @@ func (s *Store) openBinyLink(target string) {
 			ref.Label = target
 		}
 		s.openResolvedReference(ref)
-	}, "referenceResolve", project, target)
+	}, "referenceResolve", args...)
+}
+
+// findSession 依次到各项目里找会话，找到就打开。
+func (s *Store) findSession(id string, projects []string, current func() bool) {
+	if len(projects) == 0 {
+		s.warn("找不到对应的会话：" + id)
+		return
+	}
+	s.client.Invoke(func(_ json.RawMessage, err error) {
+		if !current() {
+			return
+		}
+		if err == nil {
+			s.OpenSession(desk.SessionRef{ProjectID: projects[0], SessionID: id})
+			return
+		}
+		if !missingTarget(err) {
+			s.warn("暂时打不开这个会话：" + err.Error())
+			return
+		}
+		s.findSession(id, projects[1:], current)
+	}, "referenceResolve", projects[0], "biny://thread/"+url.PathEscape(id))
+}
+
+// missingTarget 报告引用的目标是否已经不在了。后台没有答复、正在恢复等暂时的原因不算。
+func missingTarget(err error) bool {
+	var failure *bridge.Error
+	return errors.As(err, &failure) && failure.Code == "not_found"
+}
+
+// deadReference 报告回复里的本地引用是否已经找不到目标。引用显示出来时才核对，每条只查一次，点开时再以最新结果为准。
+func (s *Store) deadReference(target string) bool {
+	project := s.project.Peek()
+	if s.remote || project == "" || !strings.HasPrefix(target, "biny://") {
+		return false
+	}
+	if parsed, err := url.Parse(target); err != nil || !deepReferenceKinds[parsed.Host] {
+		return false
+	}
+	args := s.fileArgs(project, target)
+	key := fmt.Sprint(args)
+	if !s.checkedReferences[key] {
+		s.checkedReferences[key] = true
+		s.client.Invoke(func(_ json.RawMessage, err error) { s.noteReference(key, err) }, "referenceResolve", args...)
+	}
+	return s.deadReferences.Has(key)
+}
+
+// noteReference 记下一次核对的结果，key 是核对时的参数。暂时查不到的不算失效，下次显示再查。
+func (s *Store) noteReference(key string, err error) {
+	switch {
+	case err == nil:
+		s.deadReferences.Delete(key)
+	case missingTarget(err):
+		s.deadReferences.Add(key)
+	default:
+		delete(s.checkedReferences, key)
+	}
 }
 
 func (s *Store) linkMenu(m *ui.Menu, target string) {
@@ -143,8 +220,8 @@ func (s *Store) linkMenu(m *ui.Menu, target string) {
 		m.Item("在项目浏览器中打开").OnClick(func() { s.inspect(func(p *panels.Panels) { p.OpenBrowser(target) }) })
 	}
 	m.Item("复制链接").OnClick(func() { ui.Current().WriteClipboard(target) })
-	if path, ok := projectPath(target, s.workspace.Peek().Project.Path); ok && !isWebLink(target) && !s.remote {
-		m.Item(kit.RevealLabel()).OnClick(func() { s.platform.RevealPath(s.workspace.Peek().Project.Path + "/" + path) })
+	if path, ok := s.localPath(target); ok && !isWebLink(target) && !s.remote {
+		m.Item(kit.RevealLabel()).OnClick(func() { s.platform.RevealPath(s.root() + "/" + path) })
 	}
 	m.Separator()
 	m.EditItems()

@@ -8,6 +8,7 @@ import (
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 )
 
@@ -32,11 +33,7 @@ func (c *Center) modelsPage() {
 	ui.Row().Style(st.Width(st.Fill), st.NoShrink(true), st.Align(st.Center), st.Justify(st.SpaceBetween), st.Gap(20)).Children(func() {
 		searchBox("搜索服务商", "搜索服务商", p.query).Style(st.Width(listWidth))
 		iconButton("add", "添加自定义服务商", primary, func() {
-			p.flush(func(ok bool) {
-				if ok {
-					p.creating.Set(true)
-				}
-			})
+			c.settle(func() { p.creating.Set(true) })
 		})
 	})
 	ui.Row().Style(st.Width(st.Fill), kit.Grow, st.Basis(0), st.MinHeight(0), st.Align(st.Stretch), gap, st.MarginTop(-4)).Children(func() {
@@ -413,7 +410,7 @@ func (p *providers) connectedPanel(narrow func() bool) {
 				iconPicker(icon.Get, func(next string) {
 					before, value := icon.Peek(), any(next)
 					if next == "" {
-						value = nil
+						value = desk.Null
 					}
 					icon.Set(next)
 					p.patch(doc{"alias": e.alias(), "icon": value}, func(committed bool, err error) {

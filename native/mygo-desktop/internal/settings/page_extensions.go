@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/kit"
 	st "github.com/egoist/mygo/style"
@@ -73,25 +74,8 @@ func stripFrontmatter(content string) string {
 }
 
 func formatSkillVersion(v doc) string {
-	rev := str(v, "revision")
-	if len(rev) > 12 {
-		rev = rev[:12]
-	}
-	repo := strings.TrimSpace(str(v, "repository"))
-	if repo == "" {
-		owner, name := strings.TrimSpace(str(v, "owner")), strings.TrimSpace(str(v, "repo"))
-		if owner != "" && name != "" {
-			repo = owner + "/" + name
-		}
-	}
-	switch {
-	case repo != "" && rev != "":
-		return repo + " · " + rev
-	case rev != "":
-		return "版本 " + rev
-	default:
-		return repo
-	}
+	revision := str(v, "revision")
+	return str(v, "source", "owner") + "/" + str(v, "source", "repository") + " · " + revision[:min(12, len(revision))]
 }
 
 type skillEntry struct {
@@ -115,7 +99,8 @@ func (c *Center) skillsPage() {
 	})
 	work := c.task()
 	importOpen, importPicked := ui.NewSignal(false), ui.NewSet[string]()
-	changed := func(any) { catalog.load(); c.hooks.capabilities("skills", project) }
+	// 导入的技能和能更新的技能都在全局目录里，影响全部项目。
+	changed := func(any) { catalog.load(); c.hooks.capabilities("skills", "") }
 
 	extensionToolbar(func() {
 		segmented("技能来源", []option{{"skills", "已安装"}, {"import", "可导入"}}, tab.Get, func(v string) { tab.Set(v); selected.Set("") }, never)
@@ -267,11 +252,7 @@ func (c *Center) skillsPage() {
 					if len(ids) == 0 {
 						return
 					}
-					work.run("import", func(next skillCatalog) {
-						catalog.use(next)
-						importOpen.Set(false)
-						c.hooks.capabilities("skills", project)
-					}, "skillImportExisting", ids)
+					work.run("import", func(result any) { importOpen.Set(false); changed(result) }, "skillImportExisting", ids)
 				}).Disabled(func() bool { return work.busy() || importPicked.Len() == 0 }).Busy(work.busy)
 			})
 		})
@@ -360,22 +341,26 @@ func (c *Center) skillCard(s skillEntry, project string, selected *ui.Signal[str
 				})
 				version := fetch[doc](c, "skillVersion", s.ID, project)
 				failure(version.err.Get, version.load)
+				// 换了版本后重新读取正在看的文件。
+				contents := ui.NewSignal(0)
+				replaced := func(result any) {
+					changed(result)
+					version.load()
+					contents.Set(contents.Peek() + 1)
+				}
 				ui.Dynamic(func() {
 					v := version.get()
 					id := str(v, "id")
 					if id == "" {
 						return
 					}
-					prevRev := str(v, "revision")
 					extensionToolbar(func() {
 						note(formatSkillVersion(v))
 						ui.Box().Style(kit.Grow)
 						button("检查并更新", secondary, func() {
-							work.run("skillVersionUpdate", func(res doc) {
-								changed(res)
-								version.load()
-								nextRev := str(res, "revision")
-								if nextRev == "" || nextRev == prevRev {
+							work.run("skillVersionUpdate", func(result doc) {
+								replaced(result)
+								if str(result, "version", "id") == id {
 									c.notify("技能", "已是最新版本", false)
 								} else {
 									c.notify("技能", "技能已更新", false)
@@ -384,9 +369,8 @@ func (c *Center) skillCard(s skillEntry, project string, selected *ui.Signal[str
 						}).Disabled(work.busy)
 						if at(v, "previous") != nil {
 							button("回滚上一版本", secondary, func() {
-								work.run("skillVersionRollback", func(res doc) {
-									changed(res)
-									version.load()
+								work.run("skillVersionRollback", func(result any) {
+									replaced(result)
 									c.notify("技能", "已回滚到上一版本", false)
 								}, "skillVersionRollback", s.ID, id, project)
 							}).Disabled(work.busy)
@@ -406,7 +390,9 @@ func (c *Center) skillCard(s skillEntry, project string, selected *ui.Signal[str
 					if len(options) > 1 {
 						choose("技能文件", fixed(options), file.Get, file.Set, never).Style(st.AlignSelf(st.Start))
 					}
-					ui.DynamicOn(file.Get, func(name string) {
+					ui.Dynamic(func() {
+						contents.Get()
+						name := file.Get()
 						preview := fetch[doc](c, "skillFileRead", s.ID, name, project)
 						failure(preview.err.Get, preview.load)
 						ui.Dynamic(func() {
@@ -440,10 +426,63 @@ func (c *Center) skillCard(s skillEntry, project string, selected *ui.Signal[str
 }
 
 type pluginEntry struct {
-	ID, PluginID, Name, Description, Details, Category, Scope, Version, Status, Error, Path, Repository, Homepage string
-	Enabled, Managed, Featured                                                                                    bool
-	Configuration, Settings                                                                                       doc
+	ID, PluginID, Name, Description, Details, Category, Scope, Version, Status, Error, Path, Repository, Branch, Homepage, Entry string
+	Enabled, Managed, Featured                                                                                                   bool
+	Configuration, Settings                                                                                                      doc
+	Tags                                                                                                                         []string
+	InstalledAt                                                                                                                  time.Time
+	// Author 在市场里是带姓名的对象，已安装的插件只有姓名。
+	Author any
+	Source struct{ Repository, Path, Branch string }
 }
+
+// facts 是卡片里的一行附加信息。
+func (p pluginEntry) facts() string {
+	author, _ := p.Author.(string)
+	if name := str(p.Author, "name"); name != "" {
+		author = name
+	}
+	var parts []string
+	add := func(label, value string) {
+		if value != "" {
+			parts = append(parts, label+value)
+		}
+	}
+	add("作者 ", author)
+	for _, tag := range p.Tags[:min(3, len(p.Tags))] {
+		add("#", tag)
+	}
+	if p.PluginID != "" {
+		add("ID ", p.PluginID)
+	}
+	add("入口 ", p.Entry)
+	if !p.InstalledAt.IsZero() {
+		add("安装于 ", p.InstalledAt.Local().Format("2006-01-02 15:04"))
+	}
+	return strings.Join(parts, " · ")
+}
+
+// sourceURL 是插件代码所在的目录，装好的插件用安装时记下的位置。
+func (p pluginEntry) sourceURL() string {
+	repository, path, branch := p.Source.Repository, p.Source.Path, p.Source.Branch
+	if repository == "" {
+		repository, path, branch = p.Repository, p.Path, p.Branch
+	}
+	if repository == "" {
+		return ""
+	}
+	return repository + "/tree/" + cmp.Or(branch, "main") + "/" + path
+}
+
+func (c *Center) pluginLinks(p pluginEntry) {
+	for _, item := range []option{{p.sourceURL(), "查看源码"}, {p.Homepage, "主页"}} {
+		// 插件清单由作者填写，只打开网页地址。
+		if strings.HasPrefix(item.value, "https://") || strings.HasPrefix(item.value, "http://") {
+			c.link(item.label, item.value)
+		}
+	}
+}
+
 type pluginList struct {
 	Plugins      []pluginEntry
 	Warnings     []string
@@ -545,14 +584,12 @@ func (c *Center) pluginsPage() {
 			for _, w := range data.Warnings {
 				note(w)
 			}
+			// 全局和项目各装各的，只看当前选择的安装位置。
 			installedByID := map[string]pluginEntry{}
 			if !installed {
 				for _, p := range catalog.get().Plugins {
-					if p.PluginID != "" {
+					if p.Managed && p.PluginID != "" && p.Scope == scope.Get() {
 						installedByID[p.PluginID] = p
-					}
-					if p.ID != "" {
-						installedByID[p.ID] = p
 					}
 				}
 			}
@@ -611,6 +648,9 @@ func (c *Center) pluginsPage() {
 								if item.Details != "" {
 									ui.Text(item.Details).Style(caption, st.MaxLines(3))
 								}
+								if facts := item.facts(); facts != "" {
+									ui.Text(facts).Selectable().Style(faint)
+								}
 							})
 							if installed {
 								if item.Managed && item.PluginID != "" {
@@ -625,7 +665,7 @@ func (c *Center) pluginsPage() {
 								btnLabel := "安装"
 								btnKind := primary
 								if exists {
-									if item.Version != "" && existing.Version != "" && item.Version != existing.Version {
+									if newerVersion(item.Version, existing.Version) {
 										btnLabel = "更新到 v" + strings.TrimPrefix(item.Version, "v")
 									} else {
 										btnLabel = "重新安装"
@@ -642,6 +682,7 @@ func (c *Center) pluginsPage() {
 						})
 						if !installed {
 							codeBar(item.Repository)
+							ui.Row().Style(st.Align(st.Center), st.Gap(12)).Children(func() { c.pluginLinks(item) })
 							return
 						}
 						if item.Error != "" {
@@ -650,6 +691,7 @@ func (c *Center) pluginsPage() {
 						codeBar(item.Path)
 						if !item.Managed || item.PluginID == "" {
 							note("由配置文件管理")
+							c.pluginLinks(item)
 							return
 						}
 						key := item.Scope + ":" + item.PluginID
@@ -667,6 +709,7 @@ func (c *Center) pluginsPage() {
 								button("检查并更新", quiet, func() {
 									work.run("update", func(v any) { changed(v, item.Scope) }, "pluginInstall", project, item.PluginID, item.Scope)
 								}).Disabled(work.busy)
+								c.pluginLinks(item)
 							})
 							squareButton("trash", "卸载 "+item.Name, quietDanger, func() {
 								c.ask(question{title: "卸载 " + item.Name + "？", text: item.Path, action: "卸载", yes: func() {

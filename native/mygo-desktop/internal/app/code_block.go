@@ -24,7 +24,7 @@ const (
 	codeVirtualBytes = 16384
 	codeVirtualLines = 400
 	codeChunkLines   = 32
-	// outputPreviewLines 是输出过程中最多显示的行数。
+	// outputPreviewLines 是没有展开时最多显示的行数：执行中取最后几行，结束后取开头几行。
 	outputPreviewLines = 10
 	// outputExpandedHeight 是展开后输出区的最大高度，约为窗口高度的六成。
 	outputExpandedHeight = 480
@@ -50,6 +50,40 @@ type toolCodeOpts struct {
 	ExpandKey string
 	// OnCopy 替换默认的复制整段文本，如输出被截断时复制完整输出。
 	OnCopy func()
+	// Follow 非空时停在输出末尾，并在内容更新后保持滚动位置。
+	Follow *outputFollow
+}
+
+// outputFollow 记住一段输出滚到了哪里。每次更新都会重建输出框：看着末尾时继续跟随，往上翻过就停在原处。
+// 命令结束后仍沿用，免得正在看的内容突然跳回开头。
+type outputFollow struct {
+	live   bool
+	scroll *ui.ScrollState
+	editor *editor.State
+}
+
+func (f *outputFollow) track(view ui.Element) {
+	if last := f.scroll; last != nil && ui.Untrack(func() bool { return last.MaxY()-last.Y() >= 32 }) {
+		view.TrackScroll(last)
+		return
+	}
+	f.scroll = ui.NewScrollState()
+	view.TrackScroll(f.scroll).FollowEnd()
+}
+
+func (f *outputFollow) edit(state *editor.State) {
+	last := f.editor
+	f.editor = state
+	ui.Untrack(func() any {
+		if last != nil {
+			if _, shown := last.VisibleLines(); shown < last.Buffer.LineCount()-1 {
+				state.SetScrollY(last.ScrollY())
+				return nil
+			}
+		}
+		state.ScrollTo(state.Buffer.LineCount() - 1)
+		return nil
+	})
 }
 
 // toolCodeBlock 显示带语法高亮的只读文本，复制按钮悬停时出现在右上角。
@@ -117,6 +151,9 @@ func (s *Store) toolCodeBlock(o toolCodeOpts) ui.Element {
 				NoInputMethod: true, NoDefinitionClick: true, NoDefinitionLink: true,
 				Theme: &editor.Theme{Background: kit.Code, Text: base},
 			}
+			if o.Follow != nil {
+				o.Follow.edit(state)
+			}
 			ui.Column().Style(st.Width(st.Fill), st.Height(min(natural, maxHeight)), st.Padding(6, 24, 6, 4)).Children(func() {
 				editor.View(state).Style(st.Grow(1), st.Width(st.Fill))
 			})
@@ -125,7 +162,11 @@ func (s *Store) toolCodeBlock(o toolCodeOpts) ui.Element {
 			text := func(attrs ...st.Attr) st.Attr {
 				return st.Of(append([]st.Attr{st.Font(kit.MonoFont), st.FontSize(size), st.LineHeight(ratio), st.TabSize(4), st.TextColor(base)}, attrs...)...)
 			}
-			ui.ScrollView().Style(st.Width(st.Fill), st.MinWidth(0), st.MaxHeight(maxHeight)).Children(func() {
+			view := ui.ScrollView().Style(st.Width(st.Fill), st.MinWidth(0), st.MaxHeight(maxHeight))
+			if o.Follow != nil {
+				o.Follow.track(view)
+			}
+			view.Children(func() {
 				if o.Wrap {
 					ui.Column().Selectable().Style(st.Width(st.Fill), st.MinWidth(0), st.Padding(10, 36, 10, 14)).Children(func() {
 						for _, chunk := range chunks {
@@ -165,7 +206,43 @@ func (s *Store) toolCodeBlock(o toolCodeOpts) ui.Element {
 	})
 }
 
-// commandOutputBlock 显示命令输出：首屏只给前 10 行，其余按需展开，展开后限高滚动。
+// chatCode 显示正文里的代码块。标题行吸顶，代码比窗口高时往下滚动仍能看到语言和复制按钮。
+func chatCode(block *markdown.CodeBlockView, theme *markdown.Theme) {
+	em := func(n float32) float32 { return theme.FontSize * n }
+	c, copied := ui.Current(), ui.NewSignal(false)
+	stop := func() {}
+	ui.OnCleanup(func() { stop() })
+	ui.Column().Role(ui.RoleGroup).Label(strings.TrimSpace("代码块 "+block.Language)).Style(
+		st.Background(theme.CodeBlockBackground), st.BorderWidth(1), st.BorderColor(theme.CodeBlockBorder), st.Radius(theme.CodeBlockRadius), st.Overflow(st.Clip),
+	).Children(func() {
+		ui.Row().Style(st.Position(st.Sticky), st.Top(0), st.Background(theme.CodeBlockBackground), st.Align(st.Center), st.Padding(em(0.35), em(0.4), 0, em(theme.CodeBlockPadding))).Children(func() {
+			ui.Text(block.Language).Style(st.FontSize(em(0.8)), st.TextColor(theme.Muted)).Unselectable()
+			ui.Spacer()
+			ui.ButtonBase().Label("复制代码").FocusRing(false).OnClick(func() {
+				c.WriteClipboard(block.Code())
+				copied.Set(true)
+				stop()
+				stop = c.After(2*time.Second, func() { copied.Set(false) })
+			}).Style(st.Direction(st.Horizontal), st.Align(st.Center), st.Padding(em(0.2), em(0.45)), st.Radius(5), st.Gap(em(0.3)), st.TextColor(theme.Muted), st.FontSize(em(0.8)), st.Hover(st.Background(kit.Hover)), kit.FocusRing).Children(func() {
+				kit.IconOf(func() string {
+					if copied.Get() {
+						return "check"
+					}
+					return "copy"
+				}, em(0.95))
+				ui.Text(func() string {
+					if copied.Get() {
+						return "已复制"
+					}
+					return "复制"
+				})
+			})
+		})
+		block.Body()
+	})
+}
+
+// commandOutputBlock 显示命令输出：没有展开时只给 10 行，展开后限高滚动。
 func (s *Store) commandOutputBlock(o toolCodeOpts) {
 	o.Output, o.Wrap = true, true
 	lines := strings.Split(strings.TrimRight(o.Text, "\n"), "\n")
@@ -174,7 +251,10 @@ func (s *Store) commandOutputBlock(o toolCodeOpts) {
 		return
 	}
 	hidden := len(lines) - outputPreviewLines
-	preview := strings.Join(lines[:outputPreviewLines], "\n")
+	preview, more := lines[:outputPreviewLines], "其余"
+	if o.Follow != nil {
+		preview, more = lines[hidden:], "前面"
+	}
 	var expanded func() bool
 	var toggleExpanded func()
 	if o.ExpandKey != "" {
@@ -196,7 +276,7 @@ func (s *Store) commandOutputBlock(o toolCodeOpts) {
 			if open {
 				part.MaxHeight = outputExpandedHeight
 			} else {
-				part.Text, part.MaxHeight = preview, 1e6
+				part.Text, part.MaxHeight, part.Follow = strings.Join(preview, "\n"), 1e6, nil
 				if part.OnCopy == nil {
 					full := o.Text
 					part.OnCopy = func() { ui.Current().WriteClipboard(full) }
@@ -208,7 +288,7 @@ func (s *Store) commandOutputBlock(o toolCodeOpts) {
 			if expanded() {
 				return "收起输出"
 			}
-			return fmt.Sprintf("显示其余 %d 行…", hidden)
+			return fmt.Sprintf("显示%s %d 行…", more, hidden)
 		}
 		ui.ButtonBase().Label(label).Expanded(expanded).FocusRing(false).OnClick(toggleExpanded).Style(
 			st.Width(st.Fill), st.Direction(st.Horizontal), st.Align(st.Center), st.Padding(6, 14),

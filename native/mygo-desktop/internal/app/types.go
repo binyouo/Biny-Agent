@@ -63,9 +63,21 @@ type SessionState struct {
 	ExternalAgent    bool           `json:"externalAgent"`
 	Usage            *Usage         `json:"usage"`
 	Recovery         *Recovery      `json:"recovery"`
-	Conflict         string         `json:"conflict"`
-	RuntimeError     string         `json:"runtimeError"`
 	Limits           *SessionLimits `json:"limits,omitempty"`
+	// Conflict 是正在别处写入这个会话的进程，RuntimeError 是后台没能加载它的原因。
+	Conflict     *WriterConflict    `json:"conflict"`
+	RuntimeError *desk.RuntimeError `json:"runtimeError"`
+	// Checkout 是独立工作树会话的代码目录，在项目目录里执行时为空。
+	Checkout string `json:"checkout"`
+}
+
+// WriterConflict 说明会话正由哪个进程写入或执行。
+type WriterConflict struct {
+	SessionID    string `json:"sessionId"`
+	OwnerSurface string `json:"ownerSurface"`
+	OwnerPID     int    `json:"ownerPid"`
+	ConflictKind string `json:"conflictKind"`
+	RunID        string `json:"runId"`
 }
 
 // SessionLimits 是一个会话接近本地上限时的用量摘要。
@@ -129,17 +141,18 @@ type ActivityImages struct {
 type ActivityItem struct {
 	Truncated bool
 	Icon      string `json:"icon"`
-	ID                  string `json:"id"`
-	Type                string `json:"type"`
-	Verb                string `json:"verb"`
-	Object              string `json:"object"`
-	Status              string `json:"status"`
-	Running             bool   `json:"running"`
-	Nested              bool   `json:"nested"`
-	Plus                int    `json:"plus"`
-	Minus               int    `json:"minus"`
-	Duration            string `json:"duration"`
-	Revision            string `json:"revision"`
+	ID        string `json:"id"`
+	Type      string `json:"type"`
+	Verb      string `json:"verb"`
+	Object    string `json:"object"`
+	Status    string `json:"status"`
+	Running   bool   `json:"running"`
+	Nested    bool   `json:"nested"`
+	Plus      int    `json:"plus"`
+	Minus     int    `json:"minus"`
+	Duration  string `json:"duration"`
+	Time      string `json:"time"`
+	Revision  string `json:"revision"`
 }
 
 type Permission struct {
@@ -233,6 +246,7 @@ type RowData struct {
 	Turn                            string         `json:"turn"`
 	Text                            string         `json:"text"`
 	Time                            string         `json:"time"`
+	Tip                             string         `json:"tip"`
 	MessageID                       string         `json:"messageId"`
 	Attachments                     []Attachment   `json:"attachments"`
 	Delivery                        string         `json:"delivery"`
@@ -293,6 +307,8 @@ type DetailSection struct {
 	Kind                    string `json:"kind"`
 	Text                    string `json:"text"`
 	Truncated               bool   `json:"truncated"`
+	// Running 表示命令还在执行，输出会继续增加。
+	Running bool `json:"running,omitempty"`
 }
 
 type ItemDetail struct {

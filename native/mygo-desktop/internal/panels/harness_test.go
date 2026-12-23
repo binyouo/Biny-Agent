@@ -115,6 +115,7 @@ type rig struct {
 	client  *desk.Client
 	posts   chan func()
 	told    []string
+	saved   []string
 	failed  []string
 	opened  []string
 	side    float32
@@ -130,6 +131,7 @@ func newRig(t *testing.T, width, height float32, prepare ...func(*rig)) *rig {
 	r.session = ui.NewSignal(desk.SessionRef{ProjectID: "p1", SessionID: "s1"})
 	shell := desk.Shell{
 		Client: r.client, Prefs: desk.OpenPrefs(""), Tell: func(text string) { r.told = append(r.told, text) }, Fail: func(err error) { r.failed = append(r.failed, err.Error()) },
+		Saved:   func(text, path string) { r.saved = append(r.saved, text+" "+path) },
 		OpenURL: func(url string) { r.opened = append(r.opened, url) }, RevealPath: func(path string) { r.opened = append(r.opened, "reveal:"+path) },
 	}
 	r.panels = New(shell, r.project, r.session)

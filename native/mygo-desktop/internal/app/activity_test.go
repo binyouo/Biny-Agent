@@ -1,6 +1,8 @@
 package app
 
 import (
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -248,6 +250,56 @@ func TestActivityLoadsFullThinkingWhenGroupOpens(t *testing.T) {
 	r.wantNo("**末尾内容**")
 	r.click("收起活动")
 	r.wantNo("末尾内容")
+}
+
+// 长思考还在输出时追加显示，正文区域不重建。读取比更新慢时也要显示已读到的内容。
+func TestLiveThinkingAppends(t *testing.T) {
+	r := started(t)
+	r.open("s1", 1)
+	thought := func(revision string, live bool) params {
+		return params{"id": "r", "kind": "thinking", "preview": "开头内容", "truncated": true, "live": live, "revision": revision}
+	}
+	full := func(text string) params {
+		return params{"id": "r", "blocks": []params{{"kind": "thinking", "text": text}}}
+	}
+	r.backend.holdOp("item.detail")
+	sendActivity(r, 2, true, thought("v1", true))
+	r.want("开头内容")
+	sendActivity(r, 3, true, thought("v2", true))
+	r.answer("item.detail", 0, full("开头内容\n\n第二段"), nil)
+	r.settle()
+	r.want("第二段")
+	if calls := r.backend.named("item.detail"); len(calls) != 2 {
+		t.Fatalf("读到旧版本后应再读一次最新的：%d", len(calls))
+	}
+	before := len(r.Remakes())
+	r.answer("item.detail", 1, full("开头内容\n\n第二段\n\n第三段"), nil)
+	r.settle()
+	r.want("第三段")
+	for _, remake := range r.Remakes()[before:] {
+		if strings.Contains(remake.At, "timeline.go") {
+			t.Errorf("追加内容时重建了 %s 的 %d 个元素", remake.At, remake.Made)
+		}
+	}
+	sendActivity(r, 4, false, thought("v3", false))
+	r.click("展开活动")
+	r.answer("item.detail", 2, full("开头内容\n\n第二段\n\n第三段\n\n**结论**"), nil)
+	r.settle()
+	r.want("结论")
+	r.wantNo("**结论**")
+}
+
+func TestThinkingLoadFailureCanRetry(t *testing.T) {
+	r := started(t)
+	r.open("s1", 1)
+	r.backend.set("item.detail", errors.New("读取超时"))
+	sendActivity(r, 2, false, params{"id": "r", "kind": "thinking", "preview": "开头内容", "truncated": true, "revision": "v1"})
+	r.click("展开活动")
+	r.want("读取超时")
+	r.backend.set("item.detail", params{"id": "r", "blocks": []params{{"kind": "thinking", "text": "全部思考"}}})
+	r.click("重试")
+	r.want("全部思考")
+	r.wantNo("读取超时")
 }
 
 func TestActivitySummaryHover(t *testing.T) {

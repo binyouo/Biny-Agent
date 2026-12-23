@@ -39,7 +39,7 @@ func (s *Store) SelectModel(alias, thinking string) {
 			workspace := s.workspace.Peek()
 			workspace.SelectedModel = &selected
 			s.workspace.Set(workspace)
-			s.generationError.Set("")
+			s.currentComposer().failure.Set("")
 			if s.quick != nil {
 				s.quick.modelChanged(project, selected)
 			}
@@ -163,9 +163,6 @@ func (c *Composer) setTools(value toolSelection) {
 
 // saveTools 写回会话的工具选择。调用按发出顺序执行，后写覆盖先写。
 func (s *Store) saveTools(ref desk.SessionRef, value toolSelection, done func()) {
-	if value.MCPServers == nil {
-		value.MCPServers = []string{}
-	}
 	s.client.Invoke(func(receipt desk.MetadataReceipt, err error) {
 		if err != nil {
 			s.warn("工具选择未能保存：" + err.Error())
@@ -173,19 +170,19 @@ func (s *Store) saveTools(ref desk.SessionRef, value toolSelection, done func())
 			s.catalog.update(ref, receipt.Merge)
 		}
 		done()
-	}, "setSessionToolSelection", ref.ProjectID, ref.SessionID, value)
+	}, "setSessionToolSelection", ref.ProjectID, ref.SessionID, value.saved())
 }
 
-// loadTools 读取工具和技能目录，项目或资源版本变化后重读。
+// loadTools 读取工具和技能目录，项目或资源版本变化后重读。新任务页选了别的项目时读那个项目的。
 func (s *Store) loadTools() {
-	project := s.project.Peek()
+	project := s.targetProject()
 	if project == "" {
 		return
 	}
 	var catalog composerCatalog
 	s.call("composer.catalog", params{"projectId": project}, &catalog, func(err error) {
 		switch {
-		case project != s.project.Peek():
+		case project != s.targetProject():
 		case err != nil:
 			s.warn("无法加载工具与技能：" + err.Error())
 		default:

@@ -58,7 +58,7 @@ func TestTerminalPreviewReplayAndRestart(t *testing.T) {
 	r.backend.results["listTerminals"] = []terminalSlot{{SlotID: "default", TerminalID: "one"}, {SlotID: "preview", TerminalID: "web"}}
 	r.backend.holdOp("createTerminal")
 	r.backend.results["startProjectPreview"] = terminalHandle{TerminalID: "web2", Kind: "script", Replay: "boot"}
-	r.panels.shells("p1").requested = "preview"
+	r.panels.shells(checkout{project: "p1"}).requested = "preview"
 	r.open(Terminal)
 	request := r.count("createTerminal", 1)
 	if len(request.Args) != 5 || request.Args[3] != "preview" || request.Args[4] != "web" {
@@ -68,7 +68,7 @@ func TestTerminalPreviewReplayAndRestart(t *testing.T) {
 	r.emitTerminal(terminalEvent{TerminalID: "web", Sequence: 2, Type: "data", Data: "-new"})
 	request.reply <- response{value: terminalHandle{TerminalID: "web", Replay: "old", Sequence: 1}}
 	r.settle()
-	group := r.panels.shells("p1")
+	group := r.panels.shells(checkout{project: "p1"})
 	tab := group.current.Peek()
 	if tab.term == nil || !strings.Contains(tab.term.Text(), "old-new") || strings.Contains(tab.term.Text(), "oldold") {
 		t.Fatalf("replay mismatch: %v", group.err.Peek())

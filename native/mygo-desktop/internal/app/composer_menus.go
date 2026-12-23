@@ -139,7 +139,7 @@ func (v *composerView) switchBlocked() string {
 	switch {
 	case v.projectID == "":
 		return "请先打开一个项目。"
-	case v.state().Conflict != "":
+	case v.state().Conflict != nil:
 		return "会话已在另一个应用中打开。"
 	case v.busy():
 		return "当前附件或命令正在处理，请稍候。"

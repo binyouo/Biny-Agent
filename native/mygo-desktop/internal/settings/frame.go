@@ -168,7 +168,7 @@ func (c *Center) openProject() {
 			ui.Text("此设置页需要关联本地项目文件夹。").Style(st.TextColor(kit.Secondary), st.LineHeight(1.5))
 		})
 		if c.hooks.OpenProject != nil {
-			button("打开项目…", primary, func() { c.leave(c.hooks.OpenProject) })
+			button("打开项目…", primary, func() { c.closeThen(c.hooks.OpenProject) })
 		}
 	})
 }

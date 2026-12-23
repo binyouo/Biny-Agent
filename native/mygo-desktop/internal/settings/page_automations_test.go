@@ -110,7 +110,7 @@ func TestAutomationInput(t *testing.T) {
 		want  string
 	}{
 		"空内容":   {with(func(d *automationDraft) { d.prompt = " " }), "请填写要做什么"},
-		"间隔太短":  {with(func(d *automationDraft) { d.when, d.unit, d.every = "interval", "seconds", "30" }), "间隔至少为 1 分钟"},
+		"间隔太短":  {with(func(d *automationDraft) { d.when, d.unit, d.every = "interval", "milliseconds", "50" }), "间隔至少为 100 毫秒"},
 		"间隔非整数": {with(func(d *automationDraft) { d.when, d.every = "interval", "1.5" }), "请输入整数"},
 		"间隔太长":  {with(func(d *automationDraft) { d.when, d.unit, d.every = "interval", "days", "999999999" }), "间隔太长"},
 		"已过时间":  {with(func(d *automationDraft) { d.when, d.at = "once", "2026-12-16 09:00" }), "这个时间已经过了"},
@@ -124,6 +124,12 @@ func TestAutomationInput(t *testing.T) {
 	input, err := with(func(d *automationDraft) { d.when, d.at = "once", "2026-12-17 9:05" }).input(nil, "s1", now)
 	if err != nil || input["triggerType"] != "once" || input["name"] != "第一行特别长的内容需要在二十四个字之后截断所以继…" {
 		t.Errorf("一次性任务不对：%v %v", input, err)
+	}
+	// 命令行或 Agent 可以创建不到一分钟的间隔，在这里也能打开修改。
+	frequent := draftOfAutomation(automation{TriggerType: "interval", Prompt: "x", Schedule: schedule{IntervalMs: 30_000}})
+	frequent.prompt = "改过的内容"
+	if input, err := frequent.input(nil, "", now); err != nil || input["schedule"] != (schedule{IntervalMs: 30_000}) {
+		t.Errorf("30 秒的间隔应能保存：%v %v", input, err)
 	}
 	// 只改名称时，时间设置原样沿用。
 	original := automation{TriggerType: "cron", Prompt: "x", Schedule: schedule{Cron: "0 9 * * *", Timezone: "Asia/Tokyo"}}

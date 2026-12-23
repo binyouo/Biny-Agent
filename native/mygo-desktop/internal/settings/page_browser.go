@@ -1,7 +1,9 @@
 package settings
 
 import (
+	"fmt"
 	"strings"
+	"time"
 
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -59,10 +61,19 @@ func (c *Center) browserPage() {
 				button(site.label, secondary, func() { work.run("login", func(any) {}, "openBrowser", site.url, site.purpose) }).Disabled(work.busy)
 			}
 		})
-		c.browserEnvironments(work)
+		c.browserEnvironments(work, notice)
 	})
 	section("Chrome 扩展", func() {
 		status := fetch[doc](c, "browserRelayStatus")
+		// 在 Chrome 里装好或停用扩展后，这里自己更新。
+		poll(fixed(3*time.Second), func(done func()) {
+			c.Client.Invoke(func(next doc, err error) {
+				if err == nil {
+					status.use(next)
+				}
+				done()
+			}, "browserRelayStatus")
+		})
 		failure(status.err.Get, status.load)
 		refresh := func(any) { status.load() }
 		rows(func() {
@@ -146,7 +157,7 @@ func (c *Center) browserPage() {
 	})
 }
 
-func (c *Center) browserEnvironments(work *task) {
+func (c *Center) browserEnvironments(work *task, notice *ui.Signal[string]) {
 	profiles := fetch[[]doc](c, "browserEnvironments")
 	editing := ui.NewSignalFunc[doc](nil, nil)
 	changed := func(any) { editing.Set(nil); profiles.load() }
@@ -165,13 +176,26 @@ func (c *Center) browserEnvironments(work *task) {
 						return
 					}
 					squareButton("edit", "编辑环境 "+name, quiet, func() { editing.Set(profile) }).Disabled(work.busy)
-					remove := func(action, method string) func() {
+					remove := func(action, method, done string) func() {
 						return func() {
-							c.ask(question{title: action + "环境「" + name + "」？", text: "此操作会移除环境中的网站数据，无法撤销。", action: action, yes: func() { work.run("profile", changed, method, id) }})
+							c.ask(question{title: action + "环境「" + name + "」？", text: "此操作会移除环境中的网站数据，无法撤销。", action: action, yes: func() {
+								work.run("profile", func(result any) { notice.Set(done); changed(result) }, method, id)
+							}})
 						}
 					}
-					button("清空数据", quiet, remove("清空", "browserEnvironmentClear")).Label("清空环境 " + name).Disabled(work.busy)
-					squareButton("trash", "删除环境 "+name, quietDanger, remove("删除", "browserEnvironmentDelete")).Disabled(work.busy)
+					button("复制登录状态", quiet, func() {
+						c.ask(question{title: "替换「" + name + "」的登录状态？", text: "会用默认环境的 Cookie 替换「" + name + "」现有的 Cookie。", action: "替换", yes: func() {
+							work.run("profile", func(result doc) {
+								text := fmt.Sprintf("已复制 %d 个 Cookie 到「%s」", int(num(result, "imported")), name)
+								if failed := int(num(result, "failed")); failed > 0 {
+									text += fmt.Sprintf("，%d 个未能写入", failed)
+								}
+								notice.Set(text + "。")
+							}, "browserEnvironmentImportCookies", "default", id)
+						}})
+					}).Label("把默认环境的登录状态复制到 " + name).Disabled(work.busy)
+					button("清空数据", quiet, remove("清空", "browserEnvironmentClear", "已清空「"+name+"」的网站数据。")).Label("清空环境 " + name).Disabled(work.busy)
+					squareButton("trash", "删除环境 "+name, quietDanger, remove("删除", "browserEnvironmentDelete", "已删除「"+name+"」。")).Disabled(work.busy)
 				})
 			}
 		})

@@ -30,6 +30,7 @@ func (p *providers) loginPanel(narrow func() bool) {
 	if e.item.ID == "claude-code" {
 		name, host = "Claude 订阅 (Pro / Max)", "Claude.ai"
 	}
+	cancel := func() { button("取消登录", secondary, func() { login.reset(true) }) }
 	pasting := func() bool { return login.stage.Get() != "" && str(login.request.Get(), "method") == "paste-code" }
 	ui.Column().Style(panelCard, st.Gap(10), st.When(signed, st.BorderColor(kit.Mix(kit.Green, kit.Border, 0.35)))).Children(func() {
 		ui.Row().Style(st.Width(st.Fill), st.Align(st.Start), st.Justify(st.SpaceBetween), st.Gap(12)).Children(func() {
@@ -87,14 +88,12 @@ func (p *providers) loginPanel(narrow func() bool) {
 				})
 			default:
 				ui.Text(func() string {
-					switch {
-					case pasting():
+					if pasting() {
 						return "请在浏览器完成登录后粘贴授权码。"
-					case stage == "submitted":
-						return "已收到浏览器回调，正在自动验证账号。"
 					}
 					return "请在弹出的浏览器窗口完成登录，浏览器会自动返回此应用。"
 				}).Style(text)
+				ui.Show(func() bool { return !pasting() }, func() { actions(cancel) })
 			}
 		})
 		ui.Show(pasting, func() {
@@ -107,6 +106,7 @@ func (p *providers) loginPanel(narrow func() bool) {
 				actions(func() {
 					button("提交授权码", primary, func() { login.submit(p.peek()) }).Disabled(func() bool { return blank(login.code.Get()) || login.stage.Get() == "submitted" })
 					button("重新开始登录", secondary, func() { login.again(p.peek()) })
+					cancel()
 				})
 			})
 		})
@@ -140,6 +140,11 @@ func (f acpForm) input(e providerEntry) (doc, error) {
 	if model == "default" {
 		name = e.item.Label + " · 默认"
 	}
+	id := modelAlias(alias, model)
+	if e.group != nil && len(e.group.models) > 0 {
+		// 已有连接换模型时沿用原来的标识，正在使用它的会话和设置跟着换，不会多出一个模型。
+		id = str(e.group.models[0], "alias")
+	}
 	servers := []string{}
 	for line := range strings.Lines(f.mcp.Peek()) {
 		if line = strings.TrimSpace(line); line != "" {
@@ -151,7 +156,7 @@ func (f acpForm) input(e providerEntry) (doc, error) {
 		args = []string{}
 	}
 	return doc{
-		"alias": modelAlias(alias, model), "displayName": name, "providerAlias": alias, "providerType": "acp", "model": model, "requiresApiKey": false, "supportsTools": true,
+		"alias": id, "displayName": name, "providerAlias": alias, "providerType": "acp", "model": model, "requiresApiKey": false, "supportsTools": true,
 		"acp": given(doc{"command": strings.TrimSpace(f.command.Peek()), "args": args, "env": env, "mcpServers": servers, "allowMemory": f.memory.Peek(), "promptTimeoutMs": saved["promptTimeoutMs"], "maxOutputBytes": saved["maxOutputBytes"],
 			"authMethodId": strings.TrimSpace(f.auth.Peek()), "modeId": f.mode.Peek()}),
 	}, nil

@@ -204,10 +204,11 @@ func TestChatSentReferenceOpensWithoutExposingURI(t *testing.T) {
 	if !ok {
 		t.Fatal(r.Texts())
 	}
+	checked := len(r.backend.named("referenceResolve"))
 	r.ClickAt(ui.Point{X: box.X + 78, Y: box.Y + box.H/2})
 	r.settle()
 	r.want("链接预览正文")
-	if got := r.backend.named("referenceResolve"); len(got) != 1 {
+	if got := r.backend.named("referenceResolve"); len(got) != checked+1 {
 		t.Fatalf("预览重复解析引用 %#v", got)
 	}
 }

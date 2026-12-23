@@ -18,9 +18,10 @@ type Hooks struct {
 	ClearBrowser func(string)
 	// Workspace 是当前项目，没有打开项目时第二个值为 false。
 	Workspace func() (desk.Workspace, bool)
-	// SessionID 是当前会话，SessionRunning 表示它正在执行任务。
+	// SessionID 是当前会话，SessionRunning 表示它正在执行任务，TasksRunning 表示有任何会话在执行任务。
 	SessionID      func() string
 	SessionRunning func() bool
+	TasksRunning   func() bool
 	// Projects 是全部项目，PersonalProjectID 是个人助手工作区对应的项目。
 	Projects          func() []desk.Project
 	PersonalProjectID func() string
@@ -194,10 +195,7 @@ func (c *Center) chooseThen(tab string, done func()) {
 	if tab == current {
 		return
 	}
-	move := func(ok bool) {
-		if !ok {
-			return
-		}
+	move := func() {
 		c.tab.Set(tab)
 		c.toast.Set(toast{})
 		c.scroll.ScrollTo(0, 0)
@@ -207,10 +205,21 @@ func (c *Center) chooseThen(tab string, done func()) {
 		}
 	}
 	if current == "模型" && (c.draft.pendingEdits.Peek() || c.draft.state.Peek() == saving && !c.draft.selecting.Peek()) {
-		c.draft.flush(move)
+		c.settle(move)
 		return
 	}
-	move(true)
+	move()
+}
+
+// settle 先写完正在编辑的密钥和地址再继续。写不进去时由用户决定放弃还是留下，不能把人困在这一页。
+func (c *Center) settle(next func()) {
+	c.draft.flush(func(ok bool) {
+		if ok {
+			next()
+		} else if c.draft.pendingEdits.Peek() {
+			c.ask(question{title: "密钥或地址没有保存，确定要离开吗？", text: "离开后，没有保存的内容将丢失。", action: "离开", yes: next})
+		}
+	})
 }
 
 // RequestClose 在窗口关闭前调用。没有未保存的更改，或用户同意放弃时，关闭设置并回调 true。
@@ -226,7 +235,7 @@ func (c *Center) RequestClose(done func(closed bool)) {
 // requestClose 关闭设置中心，有未保存的更改时先询问。
 func (c *Center) requestClose() {
 	c.draft.flush(func(ok bool) {
-		if ok {
+		if ok || c.draft.pendingEdits.Peek() {
 			c.guard()
 		} else {
 			c.answer(false)
@@ -241,7 +250,7 @@ func (c *Center) guard() {
 	switch {
 	case state == saving || editor != nil && editor.work.name.Peek() == "save":
 		after(c.Client, 50*time.Millisecond, c.guard)
-	case editor == nil && ui.Untrack(c.draft.dirtyCount) == 0 && state != recoveryRequired:
+	case editor == nil && ui.Untrack(c.draft.dirtyCount) == 0 && !c.draft.pendingEdits.Peek() && state != recoveryRequired:
 		c.discardAndClose()
 	default:
 		c.ask(question{title: "有未保存的更改，确定要关闭吗？", text: "未保存的更改将丢失。", action: "关闭", yes: c.discardAndClose, no: func() { c.answer(false) }})
@@ -249,7 +258,20 @@ func (c *Center) guard() {
 }
 
 func (c *Center) discardAndClose() {
-	c.leave(func() { c.answer(true) })
+	c.mcpEditor.Set(nil)
+	c.draft.discard()
+	c.open.Set(false)
+	c.enter()
+	c.answer(true)
+}
+
+// closeThen 关闭设置后再去别处，有未保存的更改时先询问。
+func (c *Center) closeThen(next func()) {
+	c.RequestClose(func(closed bool) {
+		if closed {
+			next()
+		}
+	})
 }
 
 func (c *Center) answer(closed bool) {
@@ -266,15 +288,6 @@ func (c *Center) notify(tab, message string, warn bool) {
 	if c.tab.Peek() == tab && c.open.Peek() {
 		c.toast.Set(toast{text: message, warn: warn, seq: c.toast.Peek().seq + 1})
 	}
-}
-
-// leave 先关闭设置中心，再去做别的事。
-func (c *Center) leave(next func()) {
-	c.mcpEditor.Set(nil)
-	c.draft.discard()
-	c.open.Set(false)
-	c.enter()
-	next()
 }
 
 // keep 返回页面在切换后仍保留的状态，换项目时清空。

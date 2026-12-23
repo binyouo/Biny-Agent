@@ -126,7 +126,7 @@ func (s *Store) shortcuts() {
 	bind(ui.Cmd, ui.KeyPeriod, s.Stop)
 	ui.Shortcut(ui.Cmd, ui.KeyEqual, func() { s.setFontSize(kit.FontSize.Peek() + 1) })
 	ui.Shortcut(ui.Cmd, ui.KeyMinus, func() { s.setFontSize(kit.FontSize.Peek() - 1) })
-	bind(ui.Cmd, ui.Key0, func() { s.setFontSize(kit.DefaultFontSize) })
+	ui.Shortcut(ui.Cmd, ui.Key0, func() { s.setFontSize(kit.DefaultFontSize) })
 }
 
 // current 是目录里正在显示的会话。
@@ -159,10 +159,32 @@ func (s *Store) inWorktree() bool {
 	return session.Isolation == "worktree" || s.composer(s.composerKey()).isolated.Get()
 }
 
+// root 是当前会话执行时所在的目录。
+func (s *Store) root() string {
+	return firstOf(s.state.Peek().Checkout, s.workspace.Peek().Project.Path)
+}
+
+// localPath 把回复里的路径换成会话目录内的相对路径。工作树放在项目目录里，先按它自己的位置截取。
+func (s *Store) localPath(target string) (string, bool) {
+	if path, ok := projectPath(target, s.root()); ok {
+		return path, true
+	}
+	return projectPath(target, s.workspace.Peek().Project.Path)
+}
+
+// fileArgs 是读取文件的参数。独立工作树会话附上会话编号，读它自己的检出。
+func (s *Store) fileArgs(project string, args ...any) []any {
+	args = append([]any{project}, args...)
+	if project == s.project.Peek() && ui.Untrack(s.inWorktree) {
+		args = append(args, s.session.Peek())
+	}
+	return args
+}
+
 // mainColumn 是对话区。内容位于标题栏下方，首页让输入区居中。
 func (s *Store) mainColumn() {
 	ui.ZStack().Role(ui.RoleMain).Style(st.Grow(1), st.Basis(0), st.MinWidth(0), st.Height(st.Fill), st.Background(kit.Surface)).Children(func() {
-		ui.Show(func() bool { return s.phase.Get() == bridge.Failed }, s.failedView, func() {
+		ui.Show(func() bool { return s.phase.Get() == bridge.Failed || s.bootError.Get() != "" }, s.failedView, func() {
 			ui.Show(s.personalPageOpen, func() { s.personal.Peek().page() })
 			content := ui.Column().Hidden(s.personalPageOpen).Style(fill(), st.PaddingTop(titlebarHeight), st.Align(st.Center), st.When(s.hero, st.Justify(st.Center)))
 			s.markContent(content)
@@ -198,9 +220,15 @@ func (s *Store) emptyView() {
 func (s *Store) failedView() {
 	ui.Column().Style(st.Grow(1), st.Align(st.Center), st.Justify(st.Center), st.Gap(10), st.Padding(24)).Children(func() {
 		kit.Icon("circle-alert", 22).Style(st.TextColor(kit.Red))
-		ui.Text("后台没有启动").Style(kit.Font(15), st.FontWeight(st.Semibold))
-		ui.Text(s.phaseError).Selectable().Style(st.TextColor(kit.Secondary), st.MaxWidth(520), st.TextAlign(st.Center))
-		kit.PrimaryButton("重新启动", s.client.Retry)
+		ui.Show(func() bool { return s.phase.Get() == bridge.Failed }, func() {
+			ui.Text("后台没有启动").Style(kit.Font(15), st.FontWeight(st.Semibold))
+			ui.Text(s.phaseError).Selectable().Style(st.TextColor(kit.Secondary), st.MaxWidth(520), st.TextAlign(st.Center))
+			kit.PrimaryButton("重新启动", s.client.Retry)
+		}, func() {
+			ui.Text("无法读取设置和项目").Style(kit.Font(15), st.FontWeight(st.Semibold))
+			ui.Text(s.bootError).Selectable().Style(st.TextColor(kit.Secondary), st.MaxWidth(520), st.TextAlign(st.Center))
+			kit.PrimaryButton("重试", s.bootstrap)
+		})
 	})
 }
 
@@ -265,10 +293,13 @@ func (s *Store) CloseSettings(done func(closed bool)) { s.settings.RequestClose(
 
 // HasRunningTasks 汇总当前会话和侧栏里仍在运行或等待确认的任务。
 func (s *Store) HasRunningTasks() bool {
-	return s.state.Peek().Busy || slices.ContainsFunc(s.catalog.sessions.Peek(), desk.Session.Running)
+	return s.state.Get().Busy || slices.ContainsFunc(s.catalog.sessions.Get(), desk.Session.Running)
 }
 
 func (s *Store) FocusInput() {
+	if s.panels.FocusAddress() {
+		return
+	}
 	if p := s.personal.Peek(); p != nil {
 		p.chat()
 	}

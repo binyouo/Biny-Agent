@@ -65,6 +65,10 @@ func TestPairingQRRejectsStaleResults(t *testing.T) {
 	}
 	calls[1].reply <- response{value: qrPlaceholder(t)}
 	r.settle()
+	if _, ok := r.AccessNamed("配对二维码"); ok {
+		t.Fatal("二维码应默认遮住")
+	}
+	r.click("显示二维码")
 	if _, ok := r.control("配对二维码", ui.RoleImage); !ok {
 		t.Fatal("新二维码未显示")
 	}
@@ -133,8 +137,9 @@ func TestRemoteClientBounds(t *testing.T) {
 				if !ok || !remember.Disabled {
 					t.Fatal("加密存储不可用时不能记住连接")
 				}
+				r.click("显示二维码")
 				var previous ui.Rect
-				for _, label := range []string{"打开接力窗口", "显示", "复制", "重新生成", "配对二维码"} {
+				for _, label := range []string{"打开接力窗口", "隐藏", "复制", "重新生成", "配对二维码"} {
 					info, ok := r.control(label, ui.RoleImage, ui.RoleButton)
 					// 可滚动区边缘的节点可能只露出几像素，先滚至中部再检查可操作区域。
 					if ok {

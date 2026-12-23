@@ -3,6 +3,7 @@ package app
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -65,10 +66,18 @@ func (g runtimeGraph) progress() string {
 type worktreeStatus struct {
 	SessionID, Status             string
 	Exists, Dirty, MergedIntoBase bool
+	// Unchanged 表示分支还停在创建时的提交，没有内容合并过。
+	Unchanged bool
+	// Problem 说明目录还在却不能合并或清理的原因：unreadable 是 Git 读不了，off-branch 是切到了别的分支。
+	Problem string
 }
 
 type runtimeProjection struct {
-	Tasks        struct{ Tasks []runtimeTask }
+	Tasks struct {
+		Tasks []runtimeTask
+		// HasMore 表示还有更早的任务没有列出。
+		HasMore bool
+	}
 	Graphs       []runtimeGraph
 	Capabilities []json.RawMessage
 	Worktrees    []worktreeStatus
@@ -131,14 +140,20 @@ func (w *worktreeStatus) view() worktreeView {
 		return worktreeView{label: "没有登记", detail: "后台没有这个会话的工作树记录。", color: kit.Tertiary}
 	case !w.Exists:
 		return worktreeView{label: "工作树不可用", detail: "目录不存在，Biny 未自动删除登记。", color: kit.Amber}
+	case w.Problem == "unreadable":
+		return worktreeView{label: "读不了状态", detail: "Git 现在读不了这个目录，Biny 没有改动它。", color: kit.Amber}
 	case w.Dirty:
 		return worktreeView{label: "有未提交改动", detail: "工作树已保留；提交或手动处理后再合并。", color: kit.Amber}
+	case w.Problem != "":
+		return worktreeView{label: "不在原来的分支", detail: "工作树已经切到别的分支或提交，切回原来的分支后才能合并或清理。", color: kit.Amber}
 	case w.Status == "conflicted":
 		return worktreeView{label: "有合并冲突", detail: "隔离工作树已保留，请手动处理冲突。", color: kit.Red}
 	case w.Status == "orphaned":
 		return worktreeView{label: "待人工处理", detail: "无法证明可以安全回收，Biny 不会自动删除。", color: kit.Amber}
 	case w.Status == "kept":
 		return worktreeView{label: "已保留", detail: "此前清理未执行，用户改动仍在。", color: kit.Amber}
+	case w.Unchanged:
+		return worktreeView{label: "还没有提交", detail: "工作树里没有可合并的内容。不再需要时可以清理。", color: kit.Secondary, remove: true, removeWithBranch: true}
 	case w.MergedIntoBase:
 		return worktreeView{label: "已合并", detail: "改动已进入项目主分支，可以清理隔离环境。", color: kit.Green, remove: true, removeWithBranch: true}
 	}
@@ -147,6 +162,10 @@ func (w *worktreeStatus) view() worktreeView {
 
 func worktreeFailure(err error) string {
 	switch text := err.Error(); {
+	case strings.Contains(text, "target checkout has uncommitted"):
+		return "项目目录有未提交改动，没有开始合并；请先提交或处理项目目录里的改动。"
+	case strings.Contains(text, "main checkout is now on"):
+		return "项目目录已切换到别的分支，没有开始合并；请先切回创建工作树时所在的分支。"
 	case strings.Contains(text, "uncommitted") || strings.Contains(text, "未提交"):
 		return "隔离工作树有未提交改动，已保留；请先手动处理后再试。"
 	case strings.Contains(text, "merge") || strings.Contains(text, "合并"):
@@ -163,10 +182,58 @@ type runtimeView struct {
 	data                *ui.Signal[runtimeProjection]
 	failure, confirm    *ui.Signal[string]
 	seq                 int
+	// worktrees 是各会话隔离工作树上次读到的状态，切换会话时先用它显示。
+	worktrees *ui.Signal[map[string]worktreeStatus]
 }
 
 func newRuntimeView(s *Store) *runtimeView {
-	return &runtimeView{s: s, open: ui.NewSignal(false), loading: ui.NewSignal(false), busy: ui.NewSignal(false), loaded: ui.NewSignal(false), data: ui.NewSignalFunc(runtimeProjection{}, nil), failure: ui.NewSignal(""), confirm: ui.NewSignal("")}
+	return &runtimeView{s: s, open: ui.NewSignal(false), loading: ui.NewSignal(false), busy: ui.NewSignal(false), loaded: ui.NewSignal(false), data: ui.NewSignalFunc(runtimeProjection{}, nil), failure: ui.NewSignal(""), confirm: ui.NewSignal(""), worktrees: ui.NewSignalFunc(map[string]worktreeStatus(nil), nil)}
+}
+
+// worktreeMoment 变化时重读当前会话的工作树：换了会话，或任务刚结束。
+type worktreeMoment struct {
+	desk.SessionRef
+	busy bool
+}
+
+func (v *runtimeView) remember(found ...worktreeStatus) {
+	next := maps.Clone(v.worktrees.Peek())
+	if next == nil {
+		next = map[string]worktreeStatus{}
+	}
+	for _, status := range found {
+		next[status.SessionID] = status
+	}
+	v.worktrees.Set(next)
+}
+
+// worktreeLabel 是输入框上方的说明。工作树一切正常时只写名称，冲突、缺失等需要处理时直接写明。
+func (v *runtimeView) worktreeLabel() {
+	s := v.s
+	ui.Watch(func() worktreeMoment {
+		return worktreeMoment{desk.SessionRef{ProjectID: s.project.Get(), SessionID: s.session.Get()}, s.state.Get().Busy}
+	}, func(now, _ worktreeMoment) {
+		if now.busy || now.SessionID == "" {
+			return
+		}
+		var out struct{ Status *worktreeStatus }
+		s.call("worktree.read", params{"projectId": now.ProjectID, "sessionId": now.SessionID}, &out, func(err error) {
+			// 读不到时保留上次的状态，单击可以在后台运行里看到原因。
+			if err == nil && out.Status != nil {
+				v.remember(*out.Status)
+			}
+		})
+	})
+	view := func() worktreeView {
+		if status, ok := v.worktrees.Get()[s.session.Get()]; ok && (!status.Exists || status.Problem != "" || status.Status != "active" || status.MergedIntoBase && !status.Unchanged) {
+			return status.view()
+		}
+		return worktreeView{label: "独立工作树", detail: "这个会话在独立的 Git 工作树中修改文件，不受项目当前分支影响。", color: kit.Tertiary}
+	}
+	ui.ButtonBase().Tooltip(func() string { return view().detail + "单击查看状态、合并或清理" }).FocusRing(false).OnClick(s.OpenRuntime).Style(contextTrigger).Children(func() {
+		kit.Icon("folder-git", 12).Style(st.TextColor(func() st.Color { return view().color }))
+		ui.Text(func() string { return view().label }).Style(st.SingleLine(true), st.MinWidth(0))
+	})
 }
 
 // OpenRuntime 打开「后台运行」。
@@ -199,6 +266,7 @@ func (v *runtimeView) load() {
 		}
 		v.loaded.Set(true)
 		v.data.Set(data)
+		v.remember(data.Worktrees...)
 	}, "runtimeProjection", project)
 }
 
@@ -227,7 +295,11 @@ func (v *runtimeView) dialog() {
 					return ""
 				}
 				data := v.data.Get()
-				return fmt.Sprintf("任务 %d · 任务流 %d", len(data.Tasks.Tasks), len(data.Graphs))
+				count := fmt.Sprint(len(data.Tasks.Tasks))
+				if data.Tasks.HasMore {
+					count = "最近 " + count
+				}
+				return fmt.Sprintf("任务 %s · 任务流 %d", count, len(data.Graphs))
 			}).Style(kit.Grow, st.PaddingLeft(4), kit.Font(12), st.TextColor(kit.Tertiary))
 			kit.IconButton("refresh", 28, 15, "刷新后台运行状态", v.load).Disabled(func() bool { return v.loading.Get() || v.busy.Get() })
 			kit.IconButton("close", 28, 16, "关闭", func() { v.open.Set(false) })

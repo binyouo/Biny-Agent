@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -155,6 +156,42 @@ func TestSupervisorGivesUpAfterBoundedRestarts(t *testing.T) {
 	}
 	s.Stop()
 	s.Stop()
+}
+
+// 启动超时要等 90 秒，比“稳定运行”的一分钟还长。它不能清空重启次数，否则界面永远停在“正在重新连接”。
+func TestSupervisorCountsOnlyTimeAfterReady(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		ready bool
+		want  []Phase
+	}{
+		{"启动超时", false, []Phase{Starting, Restarting, Restarting, Restarting, Failed}},
+		{"稳定运行后退出", true, []Phase{Starting, Restarting, Restarting, Restarting, Restarting, Restarting, Restarting}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var phases []Phase
+				s := NewSupervisor(Command{}, func(p Phase, _ error) { phases = append(phases, p) }, func(json.RawMessage) {})
+				go s.run(func() error {
+					if test.ready {
+						s.readyAt = time.Now()
+					}
+					select {
+					case <-time.After(handshakeTimeout):
+					case <-s.ctx.Done():
+					}
+					return errors.New("后台启动超时，请检查日志后重试。")
+				})
+				// 前六次之间的等待都不到 3 秒。
+				time.Sleep(6*handshakeTimeout + 30*time.Second)
+				synctest.Wait()
+				if !slices.Equal(phases, test.want) {
+					t.Errorf("phases = %v，应为 %v", phases, test.want)
+				}
+				s.Stop()
+			})
+		})
+	}
 }
 
 // 只取帧头，让写入方确定卡在正文上。

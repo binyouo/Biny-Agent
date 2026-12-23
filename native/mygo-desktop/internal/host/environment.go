@@ -90,7 +90,7 @@ func resolve(windows bool, getenv func(string) string, executable, home string) 
 // Environment 生成子进程环境。丢弃所有 BINY_*、Electron 和 Node 注入项（保留证书相关变量），根据当前模式写入共享标记或隔离设置。
 func (l Layout) Environment(current []string) []string {
 	service := KeychainService
-	path, home := "", ""
+	path, home, locale := "", "", false
 	env := slices.DeleteFunc(slices.Clone(current), func(entry string) bool {
 		name, value, _ := strings.Cut(entry, "=")
 		// Windows 的变量名不区分大小写。
@@ -107,12 +107,18 @@ func (l Layout) Environment(current []string) []string {
 		case "PATH":
 			path = value
 			return !l.windows
+		case "LC_ALL", "LC_CTYPE", "LANG":
+			locale = locale || value != ""
 		}
 		return slices.ContainsFunc([]string{"BINY_", "ELECTRON_", "NODE_", "NPM_", "MYGO_"}, func(prefix string) bool { return strings.HasPrefix(name, prefix) })
 	})
 	// 从开始菜单启动的 Windows 程序已有完整的 PATH。
 	if !l.windows {
 		env = append(env, "PATH="+searchPath(path, home))
+		// 从 Finder 启动时没有语言设置，终端会按 ASCII 处理中文，显示成乱码或转义字符。
+		if !locale {
+			env = append(env, "LANG=en_US.UTF-8")
+		}
 	}
 	if l.Shared {
 		return append(env, "BINY_MYGO_SHARED=1")

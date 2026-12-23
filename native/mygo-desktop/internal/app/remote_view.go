@@ -168,7 +168,7 @@ func (r *RemoteClient) sessionsView() {
 		ui.Show(func() bool { return list.loaded.Get() && len(list.items.Get()) == 0 }, func() { remoteHint("这个项目还没有会话。") })
 		ui.For(list.items.Get, func(session remoteSession) remoteSession { return session }, func(session remoteSession) {
 			title := firstOf(session.Title, "未命名会话")
-			ui.ButtonBase().Label(title).FocusRing(false).Disabled(blocked).OnClick(func() { r.openSession(session) }).Style(remoteRow).Children(func() {
+			ui.ButtonBase().Label(title).FocusRing(false).Disabled(blocked).OnClick(func() { r.openSession(r.page.Peek().project, session) }).Style(remoteRow).Children(func() {
 				kit.Ellipsis(title).Style(st.FontWeight(st.Medium))
 			})
 		})

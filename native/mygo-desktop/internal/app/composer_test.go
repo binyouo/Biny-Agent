@@ -2,7 +2,9 @@ package app
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -120,6 +122,17 @@ func TestCapabilityMenuWritesSelection(t *testing.T) {
 	r.Key(0, ui.KeyEscape)
 	r.Advance(time.Second)
 	r.wantNo("选择要为此对话启用的 MCP 服务器。")
+	// 再次打开时列表仍是展开的，要直接看到服务而不是一直转圈。
+	r.click("工具与技能")
+	r.Advance(time.Second)
+	r.settle()
+	r.want("坏的")
+	reads := len(r.backend.named("mcpSnapshot"))
+	r.state("s1", func(state *SessionState) { state.ResourceRevision = 7 })
+	r.settle()
+	if got := len(r.backend.named("mcpSnapshot")); got != reads+1 {
+		t.Errorf("服务变化后应重新读取一次：%d → %d", reads, got)
+	}
 }
 
 func TestHoverMenusOpenAndCloseWithDelay(t *testing.T) {
@@ -275,6 +288,49 @@ func TestEditingMessageKeepsDraft(t *testing.T) {
 	r.settle()
 	if r.input() != "原来的草稿" {
 		t.Fatalf("取消编辑后草稿丢失：%q", r.input())
+	}
+}
+
+// 任务运行时也能改已发送的消息，提交后停止当前任务。重新生成仍要等任务结束。
+func TestEditDuringRun(t *testing.T) {
+	r := chatting(t, func(state *SessionState) { state.Busy, state.RunID = true, "run-1" })
+	r.backend.set("run.edit", Receipt{SessionID: "s1"})
+	r.wantNo("重新生成此消息的回复")
+	r.click("编辑消息")
+	r.settle()
+	r.want("保存并重新生成")
+	r.store.currentComposer().edit.Peek().text.Set("改过的问题")
+	r.settle()
+	r.Key(0, ui.KeyEnter)
+	r.settle()
+	if calls := r.backend.named("run.edit"); len(calls) != 1 || calls[0].Params["messageId"] != "m1" {
+		t.Fatalf("运行中没有提交编辑：%v", calls)
+	}
+}
+
+func TestWindowCloseAndPauseBeforeQuit(t *testing.T) {
+	r := chatting(t, func(*SessionState) {})
+	r.store.WindowClosed()
+	r.settle()
+	if len(r.backend.named("window.closed")) != 1 {
+		t.Error("关闭窗口后没有通知后台")
+	}
+	paused := []bool{}
+	done := func(ok bool) { paused = append(paused, ok) }
+	r.store.PauseTasks(done)
+	r.settle()
+	r.backend.set("tasks.pause", errors.New("后台没有响应"))
+	r.store.PauseTasks(done)
+	r.settle()
+	if !slices.Equal(paused, []bool{true, false}) {
+		t.Errorf("暂停结果不对：%v", paused)
+	}
+	r.want("任务没有全部暂停：后台没有响应")
+
+	// 在后台辅助程序的菜单里退出时，同样走应用自己的退出流程。
+	r.event(params{"type": "desktop", "method": "quitRequested", "payload": nil})
+	if r.quits != 1 {
+		t.Errorf("退出请求执行了 %d 次", r.quits)
 	}
 }
 

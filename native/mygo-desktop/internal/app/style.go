@@ -2,6 +2,7 @@ package app
 
 import (
 	st "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown"
 	"github.com/egoist/mygo/ui/markdown/parser"
 
@@ -31,7 +32,8 @@ func markdownHeadings() [6]markdown.HeadingStyle {
 	return headings
 }
 
-func (s *Store) documentOptions(fontSize float32) *markdown.Options {
+// markdownOptions 是正文的字体、颜色和代码块样式。图片、公式、表格和 HTML 由 chatDoc 处理。
+func (s *Store) markdownOptions(fontSize float32) *markdown.Options {
 	extensions := parser.Default
 	if s.dollarMath.Peek() {
 		extensions |= parser.ExtDollarMath
@@ -70,19 +72,17 @@ func (s *Store) documentOptions(fontSize float32) *markdown.Options {
 			TableCellPadding:    [2]float32{0.6, 0.4},
 		},
 		OnLink: s.openLink, LinkMenu: s.linkMenu, PreserveLineBreaks: true,
+		LinkColor: func(target string) (st.Color, bool) { return kit.Tertiary, s.deadReference(target) },
+		Preview: func(target string) func(ui.Element) {
+			if !s.deadReference(target) {
+				return nil
+			}
+			return func(ui.Element) { ui.Text("引用已失效：" + target) }
+		},
 		// 远程图片不自动加载，只显示说明文字；模型输出不能借此发起请求。
 		LoadImage: nil,
 	}
-	options.HTML = func(raw string) { s.chatHTML(raw, options) }
-	return options
-}
-
-// text 是固定不变的文字。
-func text(value string) func() string { return func() string { return value } }
-
-func (s *Store) markdownOptions(fontSize float32) *markdown.Options {
-	options := s.documentOptions(fontSize)
-	options.Block = s.chatBlock
+	options.CodeBlock = func(block *markdown.CodeBlockView) { chatCode(block, options.Theme) }
 	options.Code = map[string]func(*markdown.CodeBlockView){
 		"mermaid": s.chatDiagram,
 		"strudel": s.chatPattern, "tidal": s.chatPattern,
@@ -90,3 +90,6 @@ func (s *Store) markdownOptions(fontSize float32) *markdown.Options {
 	}
 	return options
 }
+
+// text 是固定不变的文字。
+func text(value string) func() string { return func() string { return value } }

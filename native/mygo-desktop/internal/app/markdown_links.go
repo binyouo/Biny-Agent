@@ -12,7 +12,7 @@ import (
 )
 
 // singleFileLink 找出整段只有一个项目内文件链接的段落，用于显示文件卡片。
-func singleFileLink(in []parser.Inline, root string) (string, bool) {
+func singleFileLink(in []parser.Inline, root mediaRoot) (string, bool) {
 	var link *parser.Inline
 	count := 0
 	for k := 0; k < len(in); k = in[k].Next {
@@ -29,7 +29,7 @@ func singleFileLink(in []parser.Inline, root string) (string, bool) {
 	if count != 1 || link == nil || link.Dest == "" {
 		return "", false
 	}
-	return projectPath(link.Dest, root)
+	return projectPath(root.resolve(link.Dest), root.project)
 }
 
 func (s *Store) chatFileCard(name string) {

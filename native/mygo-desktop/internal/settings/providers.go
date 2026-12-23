@@ -436,6 +436,8 @@ func (c *Center) newProviders() *providers {
 		}
 		p.testSeq++
 	})
+	// 登录只属于正在查看的服务商，切换后放弃等待中的授权。
+	ui.Watch(func() string { return p.current().item.ID }, func(_, _ string) { p.login.reset(true) })
 	// 连接变化后，之前的测试结果不再可信。
 	ui.Watch(func() string {
 		e := p.current()
@@ -478,14 +480,9 @@ func (p *providers) flush(done func(bool)) {
 
 // selectEntry 切换服务商，先写完正在编辑的地址和密钥。
 func (p *providers) selectEntry(key string) {
-	if key == p.peek().key {
-		return
+	if key != p.peek().key {
+		p.c.settle(func() { p.active.Set(key) })
 	}
-	p.flush(func(ok bool) {
-		if ok {
-			p.active.Set(key)
-		}
-	})
 }
 
 // write 保存一次模型配置，期间锁定列表。done 只在写入成功后执行。
@@ -629,7 +626,7 @@ func (p *providers) toggle(models []doc, on bool) {
 		for _, model := range models {
 			profiles = put(profiles, on, str(model, "id"), "showInPicker")
 		}
-		return doc{"upserts": upserts, "modelProfiles": doc{e.group.alias: profiles}}
+		return doc{"upserts": upserts, "modelProfiles": doc{e.group.alias: desk.KeepNull(profiles)}}
 	}, nil)
 }
 
@@ -662,7 +659,7 @@ func (p *providers) addManual(id, name string, done func(added bool)) {
 
 func (p *providers) removeManual(model any) {
 	e, name := p.peek(), str(model, "displayName")
-	p.c.ask(question{title: "确定要删除手动模型「" + name + "」吗？", action: "删除", yes: func() {
+	p.c.ask(question{title: "确定要删除手动模型「" + name + "」吗？", text: "正在使用它的设置会改回默认选择。", action: "删除", yes: func() {
 		p.write(func(doc) doc { return doc{"removeAliases": []any{str(model, "alias")}} }, func() { p.notify(e.key, "已删除 "+name) })
 	}})
 }
@@ -678,11 +675,10 @@ func (p *providers) remove() {
 		p.notify(e.key, "至少需要保留一个模型连接")
 		return
 	}
-	p.c.ask(question{title: "确定要删除服务商「" + e.item.Label + "」吗？", text: "将删除此连接的模型与本地凭据引用，此操作无法撤销。", action: "删除", yes: func() {
-		p.flush(func(ok bool) {
-			if ok {
-				p.write(func(doc) doc { return doc{"removeProviderAliases": []any{e.group.alias}} }, func() { p.login.reset(true) })
-			}
+	p.c.ask(question{title: "确定要删除服务商「" + e.item.Label + "」吗？", text: "将删除此连接的模型与本地凭据引用，正在使用这些模型的设置会改回默认选择。此操作无法撤销。", action: "删除", yes: func() {
+		// 只等正在进行的写入结束；写不进去的密钥和地址随连接一起删除。
+		p.flush(func(bool) {
+			p.write(func(doc) doc { return doc{"removeProviderAliases": []any{e.group.alias}} }, func() { p.login.reset(true) })
 		})
 	}})
 }
@@ -921,17 +917,20 @@ func (l *modelLogin) submit(e providerEntry) {
 	}
 }
 
-// complete 用授权换取凭据，再把账号可用的模型写入配置。
+// complete 用授权换取凭据并写入配置。账号新返回的模型由后端补齐，已配置的模型和参数不受影响。
 func (l *modelLogin) complete(e providerEntry, request doc, code string) {
-	seq, draft := l.seq, l.p.c.draft
+	seq, draft, paste := l.seq, l.p.c.draft, str(request, "method") == "paste-code"
 	l.stage.Set("submitted")
+	if !paste {
+		l.stage.Set("waiting")
+	}
 	l.err.Set("")
 	failed := func(err error) {
 		if seq != l.seq {
 			return
 		}
 		message := err.Error()
-		retry := str(request, "method") == "paste-code" && (strings.Contains(message, "授权码格式不正确") || strings.Contains(message, "state 校验失败"))
+		retry := paste && (strings.Contains(message, "授权码格式不正确") || strings.Contains(message, "state 校验失败"))
 		if retry {
 			l.stage.Set("waiting")
 		} else {
@@ -940,7 +939,7 @@ func (l *modelLogin) complete(e providerEntry, request doc, code string) {
 		l.err.Set(cleaned(message))
 	}
 	var pasted any
-	if str(request, "method") == "paste-code" {
+	if paste {
 		pasted = code
 	}
 	l.p.c.Client.Invoke(func(result doc, err error) {
@@ -953,15 +952,9 @@ func (l *modelLogin) complete(e providerEntry, request doc, code string) {
 			draft.releaseCredential(handle)
 			return
 		}
-		alias, upserts := e.item.Alias, []any{}
-		unset := str(ui.Untrack(func() any { return draft.saved("models") }), "defaultModel") == ""
-		for i, model := range list(result, "models") {
-			input := e.catalogInput(doc{"id": str(model, "id"), "displayName": str(model, "displayName"), "supportsThinking": yes(model, "supportsThinking")})
-			input["alias"], input["providerAlias"], input["makeDefault"] = modelAlias(alias, str(model, "id")), alias, i == 0 && unset
-			upserts = append(upserts, input)
-		}
+		alias := e.item.Alias
 		draft.saveModels(func(doc) doc {
-			return doc{"upserts": upserts, "removeAliases": []any{}, "oauthCredentialHandles": []any{handle}}
+			return doc{"upserts": []any{}, "removeAliases": []any{}, "oauthCredentialHandles": []any{handle}}
 		}, func(saved doc, err error) {
 			draft.releaseCredential(handle)
 			if err == nil && str(saved, "status") != "committed" {

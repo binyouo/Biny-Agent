@@ -155,6 +155,43 @@ func TestSaveAndConflict(t *testing.T) {
 	}
 }
 
+// 设置打开期间别处收紧了权限、改了模型：没动过的项跟随最新值，再次保存不会写回旧值。
+func TestConflictKeepsChangesMadeElsewhere(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.snapshot = put(put(r.snapshot, "full-access", "permission", "mode"), 0.5, "chatParams", "temperature")
+	r.backend.set("settingsSnapshot", r.snapshot)
+	r.open("聊天")
+	r.c.draft.set(4096.0, "chatParams", "maxOutputTokens")
+	r.settle()
+
+	profiles := doc{"p": doc{"m": doc{"contextWindow": 1000.0}}}
+	r.snapshot = put(put(put(put(r.snapshot, "read-only", "permission", "mode"), 0.9, "chatParams", "temperature"), profiles, "models", "modelProfiles"), "rev2", "configRevision")
+	r.backend.set("saveSettings", doc{"status": "rolled_back", "conflicts": []any{doc{}}, "snapshot": r.snapshot})
+	r.click("保存")
+	r.want("设置已在其他位置更改，请检查冲突后重试", "有未保存更改")
+	if mode := r.c.draft.edits.Peek()["permission"].(doc)["mode"]; mode != "read-only" {
+		t.Errorf("草稿没有跟随收紧后的权限：%v", mode)
+	}
+
+	r.backend.set("saveSettings", func(args []any) any { return r.save(fields(args[1])) })
+	r.click("保存")
+	input := fields(r.last("saveSettings")[1])
+	if has(input, "permission") || has(input, "models") || num(input, "chatParams", "temperature") != 0.9 || num(input, "chatParams", "maxOutputTokens") != 4096 {
+		t.Errorf("再次保存写回了旧值：%v", input)
+	}
+	r.want("无待保存更改")
+}
+
+func TestRebaseKeepsOnlyEditedValues(t *testing.T) {
+	before := doc{"mode": "ask", "rules": []any{"a"}, "nested": doc{"left": 1.0, "right": 1.0}, "cleared": 1.0, "removed": 1.0}
+	current := doc{"mode": "ask", "rules": []any{"a", "mine"}, "nested": doc{"left": 2.0, "right": 1.0}, "removed": 1.0, "added": true}
+	after := doc{"mode": "auto", "rules": []any{"a", "theirs"}, "nested": doc{"left": 1.0, "right": 3.0, "new": 4.0}, "cleared": 1.0, "elsewhere": 5.0}
+	want := doc{"mode": "auto", "rules": []any{"a", "mine"}, "nested": doc{"left": 2.0, "right": 3.0, "new": 4.0}, "added": true, "elsewhere": 5.0}
+	if got := rebase(current, before, after); !same(got, want) {
+		t.Errorf("got %v\nwant %v", got, want)
+	}
+}
+
 func TestSaveBlockedWhileRunning(t *testing.T) {
 	r := newRig(t, 1240, 820)
 	r.open("聊天")
@@ -171,6 +208,24 @@ func TestSaveBlockedWhileRunning(t *testing.T) {
 	r.c.draft.set("dark", "themePreference")
 	if !ui.Untrack(r.c.draft.canSave) {
 		t.Error("外观应当可以保存")
+	}
+}
+
+// 打开设置时有任务在跑，跑完后不用重新打开设置就能保存。
+func TestSaveAfterTasksFinish(t *testing.T) {
+	r := newRig(t, 1240, 820)
+	r.snapshot["hasRunningTasks"] = true
+	r.tasks.Set(true)
+	r.open("聊天")
+	r.c.draft.set(0.7, "chatParams", "temperature")
+	r.settle()
+	r.want("任务运行中，共享设置暂不能保存。更改已保留。")
+	r.tasks.Set(false)
+	r.settle()
+	r.wantNo("任务运行中，共享设置暂不能保存。更改已保留。")
+	r.click("保存")
+	if input := fields(r.last("saveSettings")[1]); num(input, "chatParams", "temperature") != 0.7 {
+		t.Errorf("保存内容不对：%v", input)
 	}
 }
 

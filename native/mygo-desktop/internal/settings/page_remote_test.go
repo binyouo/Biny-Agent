@@ -85,6 +85,8 @@ func TestRemoteAccessPage(t *testing.T) {
 	var opened desk.Workspace
 	r.c.hooks.OpenWorkspace = func(workspace desk.Workspace) { opened = workspace }
 
+	r.open("聊天")
+	r.c.draft.set(4096.0, "chatParams", "maxOutputTokens")
 	r.open("远程访问")
 	r.want("已停用", "允许手机连接", "devbox", "dev@box:2222", "nas")
 	r.click("允许手机连接")
@@ -139,7 +141,12 @@ func TestRemoteAccessPage(t *testing.T) {
 	r.want("/home/dev", "src")
 	r.click("进入")
 	r.want("/home/dev/src")
+	// 打开项目会关掉设置，有未保存的更改时先问。
 	r.click("打开此目录为项目")
+	if opened.Project.ID != "" {
+		t.Fatal("没有询问就丢掉了未保存的更改")
+	}
+	r.clickIn("有未保存的更改，确定要关闭吗？", "关闭")
 	if opened.Project.ID != "p1" {
 		t.Fatalf("未打开远程项目：%+v", opened)
 	}

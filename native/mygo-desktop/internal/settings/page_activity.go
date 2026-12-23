@@ -140,6 +140,7 @@ func (c *Center) activityPage() {
 	a.view()
 }
 
+// update 保存依赖当前内容的改动，完成前不接受下一次操作。
 func (a *activityPage) update(patch doc, after func()) {
 	if !a.work.start("update") {
 		return
@@ -152,6 +153,18 @@ func (a *activityPage) update(patch doc, after func()) {
 				after()
 			}
 		}
+	})
+}
+
+// change 保存一项独立的设置。上一项还在保存时排在它后面，填完数字接着点开关也不会丢。
+func (a *activityPage) change(key string, value any) {
+	a.work.err.Set("")
+	a.draft.updateActivity(doc{key: value}, func(err error) {
+		if err != nil {
+			a.work.err.Set(err.Error())
+			return
+		}
+		a.runtime.load()
 	})
 }
 
@@ -372,12 +385,12 @@ func (a *activityPage) requestPermission(pane string) {
 	if !a.work.start("permission") {
 		return
 	}
-	a.Client.Invoke(func(_ struct{}, err error) {
-		if err != nil {
-			a.work.finish(err)
-			return
-		}
+	// 申请没有成功时更需要打开系统设置，由用户自己授权。
+	a.Client.Invoke(func(_ struct{}, failure error) {
 		a.Client.Invoke(func(_ struct{}, err error) {
+			if err == nil {
+				err = failure
+			}
 			a.work.finish(err)
 			a.permissions.load()
 			a.runtime.load()
@@ -386,7 +399,7 @@ func (a *activityPage) requestPermission(pane string) {
 }
 
 func (a *activityPage) sensitiveApps() {
-	sectionAbout("不记录的应用", "这些应用在前台时，暂停记录其活动和截图。移除后恢复记录，不影响已有历史。", func() {
+	sectionAbout("不记录的应用", "这些应用在前台时，暂停记录其活动和截图。移除后恢复记录，不影响已有历史。Chrome、Edge 等浏览器的无痕窗口也不截图；Safari 的无痕浏览识别不了，需要时先暂停记录。", func() {
 		ui.Dynamic(func() {
 			apps := activityStringList(a.draft.activity(), "sensitiveApplications")
 			catalog := a.applications.get()
@@ -532,7 +545,7 @@ func (a *activityPage) numberField(label, key string, low, high, step float64, d
 		if value == num(a.draft.activity(), key) {
 			return
 		}
-		a.update(doc{key: value}, nil)
+		a.change(key, value)
 	}
 	field.OnSubmit(commit)
 	field.OnFocus(func(in bool) {
@@ -544,7 +557,7 @@ func (a *activityPage) numberField(label, key string, low, high, step float64, d
 }
 
 func (a *activityPage) storage() {
-	disabled := func() bool { return a.work.busy() || !yes(a.draft.activity(), "enabled") }
+	disabled := func() bool { return !yes(a.draft.activity(), "enabled") }
 	section("存储配额", func() {
 		rows(func() {
 			row("最大存储（MB）", "只限制截图 JPEG；10240 = 10 GB。事件和脱敏摘要不受容量上限影响。", func() {
@@ -558,17 +571,17 @@ func (a *activityPage) storage() {
 }
 
 func (a *activityPage) recordingScope() {
-	disabled := func() bool { return a.work.busy() || !yes(a.draft.activity(), "enabled") }
+	disabled := func() bool { return !yes(a.draft.activity(), "enabled") }
 	interval := func() float64 { return num(a.draft.activity(), "browserPollIntervalMs") }
 	// 关闭时原字段写入 0。当前项目内记住自定义间隔，首次开启沿用 activity 默认值。
 	previous := keep(a.Center, "activityBrowserInterval", func() *float64 { return new(12_000.0) })
 	section("记录范围", func() {
 		rows(func() {
 			switchRow("本地截图文字识别（OCR）", "在本机识别截图里的文字。", func() bool { return yes(a.draft.activity(), "ocrEnabled") }, func(on bool) {
-				a.update(doc{"ocrEnabled": on}, nil)
+				a.change("ocrEnabled", on)
 			}, disabled)
 			switchRow("全局键盘与鼠标监听", "记录点击和键盘活动类型，不记录键值。", func() bool { return yes(a.draft.activity(), "inputMonitoringEnabled") }, func(on bool) {
-				a.update(doc{"inputMonitoringEnabled": on}, nil)
+				a.change("inputMonitoringEnabled", on)
 			}, disabled)
 			switchRow("定期读取浏览器网址", "关闭后停止定期读取网址，截图中仍可能包含网页内容。", func() bool { return interval() > 0 }, func(on bool) {
 				next := 0.0
@@ -577,7 +590,7 @@ func (a *activityPage) recordingScope() {
 				} else {
 					*previous = interval()
 				}
-				a.update(doc{"browserPollIntervalMs": next}, nil)
+				a.change("browserPollIntervalMs", next)
 			}, disabled)
 		})
 	})

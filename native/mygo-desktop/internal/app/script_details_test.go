@@ -2,8 +2,10 @@ package app
 
 import (
 	"testing"
+	"time"
 
 	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/desk"
+	"github.com/binyouo/Biny-Agent/native/mygo-desktop/internal/panels"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -27,6 +29,70 @@ func (r *rig) executionDetail(seq int, blocks ...params) {
 		r.click("执行 脚本")
 	}
 	r.settle()
+}
+
+func TestSearchWithoutResults(t *testing.T) {
+	r := executionRig(t)
+	r.executionDetail(2, params{"kind": "search", "query": "冷门问题", "provider": "Brave", "running": "正在搜索网页…", "done": false, "results": []params{}})
+	r.want("冷门问题", "正在搜索网页…")
+	r.wantNo("没有找到搜索结果")
+	r.executionDetail(3, params{"kind": "search", "query": "冷门问题", "provider": "Brave", "done": true, "results": []params{}})
+	r.want("Brave · 0 条结果", "没有找到搜索结果")
+}
+
+// 一次改动涉及很多文件时，标题里放不下的文件收进菜单，仍然能逐个打开。
+func TestDiffListsEveryFile(t *testing.T) {
+	r := executionRig(t)
+	r.backend.set("readWorkspaceFile", map[string]any{"path": "d.go", "content": "package d", "bytes": 9})
+	r.executionDetail(2, params{"kind": "diff", "text": "+a", "files": []string{"a.go", "b.go", "src/c.go", "d.go"}, "additions": 1, "deletions": 0})
+	r.want("预览 a.go", "预览 b.go")
+	r.click("另 2 个文件")
+	r.want("src/c.go")
+	r.click("d.go")
+	r.settle()
+	if reads := r.backend.named("readWorkspaceFile"); len(reads) != 1 || !r.store.panels.Showing(panels.Files) {
+		t.Fatalf("没有打开选中的文件：%+v", reads)
+	}
+}
+
+// 定时任务和通知触发的回合没有用户消息，开头写明来源，悬停能看到提示词，也能一次展开全部过程。
+func TestAutomatedTurnShowsPromptAndExpandsAll(t *testing.T) {
+	r := executionRig(t)
+	r.backend.set("item.detail", params{"id": "e", "blocks": []params{{"kind": "text", "title": "输出", "text": "完整输出"}}})
+	r.timeline("s1", 1, 2, params{"reset": true, "rows": []params{
+		{"key": "u/auto", "turn": "u", "kind": "label", "text": "定时触发", "tip": "每天早上整理待办"},
+		{"key": "u/a0", "turn": "u", "kind": "activity", "activity": params{"toolCount": 1, "header": params{"title": "用了 1 个工具"}, "phases": []params{
+			{"id": "e", "kind": "tools", "tools": []params{{"id": "e", "tool": "Bash", "verb": "执行", "object": "go test", "status": "success", "revision": "a"}}},
+		}}},
+	}})
+	r.settle()
+	r.want("定时触发")
+	r.wantNo("go test")
+	source, _ := r.Find("定时触发")
+	r.MoveTo(source.Center())
+	r.Advance(time.Second)
+	r.want("每天早上整理待办")
+	r.click("展开全部")
+	r.Advance(time.Second)
+	r.want("go test", "收起全部")
+	r.click("收起全部")
+	r.Advance(time.Second)
+	r.wantNo("go test")
+}
+
+func TestToolsPanelShowsSkillsAndCallDetails(t *testing.T) {
+	r := executionRig(t)
+	r.timeline("s1", 1, 2, params{"reset": true, "rows": []params{
+		{"key": "u/a0", "turn": "u", "kind": "activity", "activity": params{"toolCount": 1, "header": params{"title": "用了 1 个工具"}, "phases": []params{
+			{"id": "e", "kind": "tools", "tools": []params{{"id": "call_42", "tool": "Bash", "verb": "执行", "object": "go test", "status": "success", "revision": "a", "time": "2026-12-20T08:05:09Z"}}},
+		}}},
+		{"key": "u/actions", "turn": "u", "kind": "actions", "actions": params{"messageId": "m", "skills": []string{"review"}}},
+	}})
+	r.settle()
+	r.click("工具")
+	r.Advance(time.Second)
+	started := time.Date(2026, 12, 20, 8, 5, 9, 0, time.UTC).Local().Format("15:04:05")
+	r.want("review", "技能已加载", started+" 开始 · Bash · call_42")
 }
 
 func TestScriptDetails(t *testing.T) {

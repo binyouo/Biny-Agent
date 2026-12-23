@@ -233,7 +233,7 @@ func (c *Center) importsPage() {
 				case !sync().HasSelection:
 					return "首次导入后，可开启已选内容的自动同步。"
 				case sync().Enabled:
-					return "每分钟检查已选内容；变化的会话创建新副本。"
+					return "每分钟检查。来源的新消息会接到已导入的会话里；已在 Biny 里继续的会话不变，新内容另存一份。"
 				default:
 					return "同步已暂停。所选内容与导入历史保留。"
 				}
@@ -395,7 +395,22 @@ func (c *Center) importsPage() {
 				alert(work.err.Get)
 			})
 			detailFooter(func() {
-				ui.Text(func() string { return fmt.Sprintf("%d 项已选", selected.Len()) }).Style(caption, kit.Grow)
+				ui.Text(func() string { return fmt.Sprintf("%d 项已选", selected.Len()) }).Style(caption)
+				button(func() string {
+					if selected.Len() > 0 {
+						return "全部取消"
+					}
+					return "全选"
+				}, secondary, func() {
+					if selected.PeekLen() > 0 {
+						selected.Clear()
+						return
+					}
+					for _, item := range preview.Items {
+						selected.Add(item.ID)
+					}
+				}).Disabled(func() bool { return work.busy() || len(preview.Items) == 0 })
+				ui.Column().Style(kit.Grow)
 				button(func() string {
 					if selectionOnly.Get() {
 						return "保存同步选择"

@@ -109,6 +109,14 @@ type toolSelection struct {
 	Layout     string     `json:"layout,omitempty"`
 }
 
+// saved 是写给后台的形式，服务器列表不能为空值。
+func (t toolSelection) saved() toolSelection {
+	if t.MCPServers == nil {
+		t.MCPServers = []string{}
+	}
+	return t
+}
+
 func (t toolSelection) equal(other toolSelection) bool {
 	return t.Tools.equal(other.Tools) && slices.Equal(t.MCPServers, other.MCPServers) && t.Layout == other.Layout
 }

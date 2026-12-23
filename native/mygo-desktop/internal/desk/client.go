@@ -59,6 +59,21 @@ func (c *Client) Op(op string, in, out any, done func(error)) {
 // Null 表示参数确实是 null；Go 的 nil 在桌面接口里等于省略。
 var Null = map[string]bool{"$null": true}
 
+// KeepNull 把读到的 null 换成 Null，原样写回一份含有空值的设置时使用。
+func KeepNull(value any) any {
+	switch value := value.(type) {
+	case nil:
+		return Null
+	case map[string]any:
+		out := make(map[string]any, len(value))
+		for key, item := range value {
+			out[key] = KeepNull(item)
+		}
+		return out
+	}
+	return value
+}
+
 // Bytes 是二进制参数。
 func Bytes(data []byte) any { return map[string][]byte{"$bytes": data} }
 

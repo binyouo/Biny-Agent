@@ -2,6 +2,7 @@ package panels
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"image"
 	"image/draw"
@@ -33,9 +34,10 @@ type liveChoices struct {
 	}
 }
 
+// liveDialog 是网页自己的弹窗。Agree 不为空时是替网页提出的请求，例如使用摄像头。
 type liveDialog struct {
-	Confirm bool
-	Message string
+	Confirm                bool
+	Message, Refuse, Agree string
 }
 
 type liveUpdate struct {
@@ -470,10 +472,18 @@ func (l *livePage) dialogCard(dialog liveDialog) {
 		ui.Column().Role(ui.RoleDialog).Label("网页提示").Style(st.MaxWidth(360), st.Width(st.Fill), st.Gap(14), st.Padding(16), st.Radius(12), st.Background(kit.Raised), st.BorderWidth(1), st.BorderColor(kit.Border), st.TextColor(kit.Text)).Children(func() {
 			ui.Text(dialog.Message).Selectable().PreserveSpaces().Style(text13, st.LineHeight(1.5), st.MaxHeight(240), st.Overflow(st.Scroll))
 			kit.Actions(func() {
-				if dialog.Confirm {
-					boxButton("", "取消", 12, st.Edges{Top: 5, Right: 12, Bottom: 5, Left: 12}, func() { answer(false) })
+				option := func(label string, accept, focused bool) {
+					button := boxButton("", label, 12, st.Edges{Top: 5, Right: 12, Bottom: 5, Left: 12}, func() { answer(accept) })
+					if focused {
+						button.AutoFocus()
+					}
 				}
-				boxButton("", "确定", 12, st.Edges{Top: 5, Right: 12, Bottom: 5, Left: 12}, func() { answer(true) }).AutoFocus()
+				// 请求可能在用户打字时弹出，不能被一次回车同意。
+				request := dialog.Agree != ""
+				if dialog.Confirm {
+					option(cmp.Or(dialog.Refuse, "取消"), false, request)
+				}
+				option(cmp.Or(dialog.Agree, "确定"), true, !request)
 			})
 		}).OnShortcut(0, ui.KeyEscape, func() { answer(false) })
 	})

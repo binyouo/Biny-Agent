@@ -19,6 +19,7 @@ func (s *Store) newSettings() *settings.Center {
 		},
 		SessionID:      s.session.Get,
 		SessionRunning: func() bool { return s.state.Get().Busy || s.state.Get().Compacting },
+		TasksRunning:   s.HasRunningTasks,
 		Projects:       s.catalog.projects.Get,
 		PersonalProjectID: func() string {
 			for _, p := range s.catalog.projects.Get() {

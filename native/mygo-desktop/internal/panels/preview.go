@@ -23,6 +23,8 @@ type previewStatus struct {
 	TerminalID string `json:"terminalId"`
 	URL        string `json:"url"`
 	Error      string `json:"error"`
+	// Message 说明为什么迟迟没有就绪，服务仍在运行。
+	Message string `json:"message"`
 }
 
 type previewStart struct {
@@ -34,7 +36,7 @@ type previewStart struct {
 
 type projectPreview struct {
 	p             *Panels
-	project       string
+	at            checkout
 	available     *ui.Signal[*previewAvailability]
 	checking      *ui.Signal[bool]
 	serverID      *ui.Signal[string]
@@ -52,20 +54,33 @@ type projectPreview struct {
 	seq           int
 }
 
-func (b *browser) preview(project string) *projectPreview {
-	if b.previews[project] == nil {
-		b.previews[project] = &projectPreview{
-			p: b.p, project: project,
+func (b *browser) preview(at checkout) *projectPreview {
+	if b.previews[at] == nil {
+		b.previews[at] = &projectPreview{
+			p: b.p, at: at,
 			available: ui.NewSignal[*previewAvailability](nil), checking: ui.NewSignal(false),
 			serverID: ui.NewSignal(""), staticURL: ui.NewSignal(""), starting: ui.NewSignal(false), busy: ui.NewSignal(false),
 			failure: ui.NewSignal(""), statusError: ui.NewSignal(""), notice: ui.NewSignal(""), choosing: ui.NewSignal(false), selectedEntry: ui.NewSignal(""), opened: map[string]bool{},
 		}
 	}
-	return b.previews[project]
+	return b.previews[at]
 }
 
 func (v *projectPreview) running() bool {
 	return v.serverID.Peek() != "" || v.staticURL.Peek() != ""
+}
+
+// drop 忘掉上一个后台进程里的服务，返回是否有正在运行的。
+func (v *projectPreview) drop() bool {
+	running := v.running() || v.starting.Peek()
+	v.nextRequest()
+	v.serverID.Set("")
+	v.staticURL.Set("")
+	v.starting.Set(false)
+	v.busy.Set(false)
+	v.notice.Set("")
+	v.opened = map[string]bool{}
+	return running
 }
 
 // enter 在浏览器面板显示时读取预览入口和当前状态。
@@ -101,11 +116,11 @@ func (v *projectPreview) refreshAvailability() {
 				v.selectedEntry.Set("")
 			}
 		}
-	}, "projectPreviewAvailability", v.project)
+	}, "projectPreviewAvailability", v.at.args()...)
 }
 
 func (v *projectPreview) visible() bool {
-	return v.p.scope.Peek().project == v.project && v.p.open.Peek() && v.p.view.Peek() == Browser
+	return v.p.scope.Peek().checkout == v.at && v.p.open.Peek() && v.p.view.Peek() == Browser
 }
 
 // 每次状态查询、启动和停止都取代上一次轮询。入口检查独立完成。
@@ -142,7 +157,7 @@ func (v *projectPreview) refreshStatus() {
 				})
 			})
 		}
-	}, "projectPreviewStatus", v.project)
+	}, "projectPreviewStatus", v.at.args()...)
 }
 
 func (v *projectPreview) applyStatus(status previewStatus) {
@@ -153,6 +168,9 @@ func (v *projectPreview) applyStatus(status previewStatus) {
 		}
 		v.staticURL.Set("")
 		v.starting.Set(true)
+		if status.Message != "" {
+			v.notice.Set(status.Message)
+		}
 	case "script":
 		v.notice.Set("预览服务已启动。")
 		v.serverID.Set(status.TerminalID)
@@ -192,7 +210,7 @@ func (v *projectPreview) openURL(target string) {
 		return
 	}
 	v.opened[target] = true
-	g := v.p.browser.group(v.project)
+	g := v.p.browser.group(v.at.project)
 	for _, t := range g.tabs.Peek() {
 		if t.location.Peek() == target {
 			g.current.Set(t)
@@ -267,7 +285,7 @@ func (v *projectPreview) start(entry string) {
 			v.notice.Set("正在启动 " + result.Command + "…")
 			v.refreshStatus()
 		}
-	}, "startProjectPreview", v.project, argument)
+	}, "startProjectPreview", v.at.args(argument)...)
 }
 
 func (v *projectPreview) stop() {
@@ -293,7 +311,7 @@ func (v *projectPreview) stop() {
 		v.starting.Set(false)
 		v.opened = map[string]bool{}
 		v.notice.Set("预览服务已停止。")
-	}, "stopProjectPreview", v.project)
+	}, "stopProjectPreview", v.at.args()...)
 }
 
 func containsString(items []string, target string) bool {
@@ -349,13 +367,13 @@ func (v *projectPreview) toolbar() {
 		}).Disabled(func() bool { return v.checking.Get() || busy })
 		ui.Show(func() bool { return v.serverID.Get() != "" }, func() {
 			toolButton("terminal", 24, 14, "查看开发服务器终端", func() {
-				v.p.shells(v.project).requested = "preview"
+				v.p.shells(v.at).requested = "preview"
 				v.p.Show(Terminal)
 			})
 		})
 		ui.Box().Style(kit.Grow).Children(func() {
 			ui.Show(func() bool { return v.notice.Get() != "" }, func() {
-				ui.Text(v.notice).Style(text11, st.TextColor(kit.Tertiary), st.SingleLine(true))
+				ui.Text(v.notice).TooltipTruncated().Style(text11, st.TextColor(kit.Tertiary), st.SingleLine(true))
 			})
 		})
 	})

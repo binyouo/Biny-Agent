@@ -134,7 +134,7 @@ func (c *Center) personalPage() {
 				if on {
 					update(doc{"start": "22:00", "end": "08:00"}, "quietHours")
 				} else {
-					update(nil, "quietHours")
+					update(desk.Null, "quietHours")
 				}
 			}, disabled)
 			ui.Show(func() bool { return quiet() != nil }, func() {
@@ -161,7 +161,7 @@ func (c *Center) personalPage() {
 					return "off"
 				}, func(value string) {
 					if value == "off" {
-						update(nil, "receiptEmoji")
+						update(desk.Null, "receiptEmoji")
 					} else {
 						update(value, "receiptEmoji")
 					}
@@ -201,11 +201,7 @@ func (c *Center) openSession(project, session string) bool {
 	if c.hooks.OpenSession == nil || project == "" || session == "" {
 		return false
 	}
-	c.RequestClose(func(closed bool) {
-		if closed {
-			c.hooks.OpenSession(desk.SessionRef{ProjectID: project, SessionID: session})
-		}
-	})
+	c.closeThen(func() { c.hooks.OpenSession(desk.SessionRef{ProjectID: project, SessionID: session}) })
 	return true
 }
 

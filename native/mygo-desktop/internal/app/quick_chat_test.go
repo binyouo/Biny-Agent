@@ -18,6 +18,8 @@ type quickRig struct {
 	hidden  int
 	raised  int
 	through bool
+	// picked 结束浮窗里打开的文件面板。
+	picked func([]string)
 }
 
 func newQuickRig(t *testing.T) *quickRig {
@@ -29,6 +31,7 @@ func newQuickRig(t *testing.T) *quickRig {
 	q := &quickRig{main: main}
 	q.quick = NewQuickChat(main.store, main.backend, QuickWindow{
 		Hide: func() { q.hidden++ }, ShowMain: func() { q.raised++ }, SetClickThrough: func(on bool) { q.through = on },
+		ChooseFiles: func(done func([]string)) { q.picked = done },
 	})
 	q.rig = &rig{t: t, posts: main.posts, backend: main.backend, store: q.quick.chat, Tester: ui.NewTester(q.quick.View, 600, 460)}
 	t.Cleanup(func() { q.quick.Close(); q.Tester.Close() })
@@ -75,9 +78,9 @@ func TestQuickChatConversation(t *testing.T) {
 		t.Fatalf("浮窗应以自己的身份打开会话：%#v", last)
 	}
 	q.push(map[string]any{"type": "timeline", "projectId": "p1", "sessionId": "s9", "view": 2, "seq": 1, "reset": true, "rows": []RowData{
-		{Key: sent[0].Params["messageId"].(string) + "/user", Kind: "user", Text: "这页讲了什么", Turn: "t9"}, {Key: "a", Kind: "assistant", Text: "这是一份说明", Turn: "t9", Done: true},
+		{Key: sent[0].Params["messageId"].(string) + "/user", MessageID: sent[0].Params["messageId"].(string), Kind: "user", Text: "这页讲了什么", Turn: "t9"}, {Key: "a", Kind: "assistant", Text: "这是一份说明", Turn: "t9", Done: true},
 	}})
-	q.want("这是一份说明")
+	q.want("这是一份说明", "已附带前台上下文")
 	q.shot("quick-answer")
 	// 两个窗口各看各的会话。
 	if q.main.has("这是一份说明") || !q.main.has("主窗口内容") {
@@ -107,6 +110,7 @@ func TestQuickChatContextToggle(t *testing.T) {
 	if _, attached := q.backend.named("send")[0].Params["promptContext"]; attached {
 		t.Error("关闭附带后不应再发送前台内容")
 	}
+	q.wantNo("已附带前台上下文")
 }
 
 func TestQuickChatWindowBehaviour(t *testing.T) {
@@ -138,5 +142,40 @@ func TestQuickChatWindowBehaviour(t *testing.T) {
 	last := opened[len(opened)-1].Params
 	if q.raised != 1 || last["sessionId"] != "s2" || last["window"] != nil {
 		t.Fatalf("应由主窗口打开同一个会话：%#v", last)
+	}
+}
+
+// 文件面板会拿走浮窗的键盘。选文件期间不能按失焦收起，否则面板也一起消失。
+func TestQuickChatFilePicker(t *testing.T) {
+	q := newQuickRig(t)
+	q.main.store.client.Emit("quickChatSettings", json.RawMessage(`{"autoHideOnBlur":true}`))
+	q.backend.set("attachment.add", Attachment{Name: "a.txt", Path: "/data/a.txt", MimeType: "text/plain", Size: 12})
+	q.click("添加附件")
+	q.quick.Blurred()
+	if q.hidden != 0 {
+		t.Error("选择文件时浮窗不应收起")
+	}
+	q.picked([]string{"/tmp/a.txt"})
+	q.settle()
+	q.want("a.txt")
+	q.click("添加附件")
+	q.picked(nil)
+	q.quick.Blurred()
+	if q.hidden != 1 {
+		t.Error("取消选择后应恢复按失焦收起")
+	}
+}
+
+// 换到另一个应用后重新唤起，识别完成前发送的消息不带上一个应用的内容。
+func TestQuickChatReopenDropsOldContext(t *testing.T) {
+	q := newQuickRig(t)
+	q.want("Safari")
+	q.backend.holdOp("quickChatRecaptureContext")
+	q.quick.Opened()
+	q.settle()
+	q.wantNo("Safari")
+	q.send("这是什么")
+	if _, attached := q.backend.named("send")[0].Params["promptContext"]; attached {
+		t.Error("不应附带上一次唤起时的内容")
 	}
 }

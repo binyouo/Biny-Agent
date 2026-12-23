@@ -17,6 +17,10 @@ import (
 type QuickWindow struct {
 	Hide, ShowMain  func()
 	SetClickThrough func(bool)
+	// NewPage 和 ChooseFiles 让网页内容和文件面板出现在浮窗上，而不是主窗口。
+	NewPage panels.PageFactory
+	// ChooseFiles 取消时也要回调，参数为空。
+	ChooseFiles func(func([]string))
 }
 
 // QuickSettings 是设置里「悬浮窗口」的三个开关。
@@ -48,18 +52,23 @@ type QuickChat struct {
 	context      *ui.Signal[screenContext]
 	reading      *ui.Signal[bool]
 	clickThrough *ui.Signal[bool]
+	// attached 是这次打开以来附带了前台内容的消息。
+	attached *ui.Set[string]
+	// choosing 表示文件面板开着。它会拿走浮窗的键盘，此时不能按失焦收起。
+	choosing bool
 }
 
 func NewQuickChat(main *Store, backend desk.Backend, window QuickWindow) *QuickChat {
 	platform := main.platform
-	platform.Notify, platform.ActivityState = nil, nil
-	chat := NewStore(backend, main.prefs, platform, main.post)
+	platform.Notify, platform.ActivityState, platform.NewPage = nil, nil, window.NewPage
 	q := &QuickChat{
-		main: main, chat: chat, window: window,
+		main: main, window: window,
 		settings: ui.NewSignal(QuickSettings{InjectScreenContext: true}), context: ui.NewSignalFunc(screenContext{}, nil),
-		reading: ui.NewSignal(false), clickThrough: ui.NewSignal(false),
+		reading: ui.NewSignal(false), clickThrough: ui.NewSignal(false), attached: ui.NewSet[string](),
 	}
-	chat.quick = q
+	platform.ChooseFiles = q.chooseFiles
+	chat := NewStore(backend, main.prefs, platform, main.post)
+	q.chat, chat.quick = chat, q
 	chat.catalog = main.catalog
 	chat.follow(main)
 	main.client.On("quickChatContext", q.context.Set)
@@ -103,9 +112,21 @@ func (q *QuickChat) OnPhase(phase bridge.Phase) {
 	}
 }
 
+func (q *QuickChat) chooseFiles(done func([]string)) {
+	q.choosing = true
+	q.window.ChooseFiles(func(files []string) {
+		q.choosing = false
+		if len(files) > 0 {
+			done(files)
+		}
+	})
+}
+
 // Opened 在浮窗显示时调用。浮窗不会激活应用，此时前台仍是用户原来的应用。
 func (q *QuickChat) Opened() {
 	q.setClickThrough(false)
+	// 上次唤起时的应用可能已经不在前台，识别完成前不能把它的内容附带出去。
+	q.context.Set(screenContext{})
 	q.adopt()
 	q.chat.focusComposer()
 	if q.main.phase.Peek() != bridge.Ready {
@@ -126,6 +147,9 @@ func (q *QuickChat) Opened() {
 
 // Blurred 在浮窗失去键盘后按设置收起，或转为不挡鼠标的悬浮显示。
 func (q *QuickChat) Blurred() {
+	if q.choosing {
+		return
+	}
 	switch settings := q.settings.Peek(); {
 	case settings.AutoHideOnBlur:
 		q.window.Hide()
@@ -177,7 +201,7 @@ func (q *QuickChat) NewChat() {
 	q.chat.nav++
 	q.chat.finish(q.chat.nav)
 	q.chat.showDraft()
-	q.chat.generationError.Set("")
+	q.chat.currentComposer().failure.Set("")
 	q.adopt()
 	q.chat.focusComposer()
 }
@@ -288,11 +312,11 @@ func (q *QuickChat) View() {
 			s.statusBanner()
 			ui.Show(func() bool {
 				state := s.state.Get()
-				return s.generationError.Get() != "" && state.Conflict == "" && state.RuntimeError == ""
+				return s.composer(s.composerKey()).failure.Get() != "" && state.Conflict == nil && state.RuntimeError == nil
 			}, func() {
-				ui.DynamicOn(s.generationError.Get, func(text string) {
+				ui.DynamicOn(func() string { return s.composer(s.composerKey()).failure.Get() }, func(text string) {
 					if text != "" {
-						errorBar("生成错误", text, "", func() { s.generationError.Set("") })
+						errorBar("生成错误", text, "", func() { s.currentComposer().failure.Set("") })
 					}
 				})
 			})
