@@ -85,6 +85,7 @@ biny browser press <browser-id> <tab-id> Enter --json
   * 默认直接将图像数据交由大模型视觉解析（最长边等比缩放至 1600 像素，大小 ≤1 MiB），不额外写入磁盘。
   * 支持传 `path` 将原始 PNG 保存至工作区；支持 `fullPage: true` 截取整页（上限 3200 万像素）。
 - **文件上传与下载**：
+  * **网页下载**：在 MyGo 的浏览器面板里触发的下载直接存进系统的「下载」文件夹，完成后可以从提示里定位文件；浮动窗口里的下载先选择保存位置。Agent 在后台打开、没有人在看的页面不能下载。
   * **上传（`BrowserUpload`）**：通过文件 input 控件上传工作区文件，单次总量限制 8 MiB。
   * **下载与导出（`BrowserExport`）**：支持将页面导出为 PDF、HTML、MHTML 或 Markdown；支持 Google Docs、Sheets、Slides 的原生格式导出，单文件上限 8 MiB。
 
