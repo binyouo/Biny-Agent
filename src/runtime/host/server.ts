@@ -48,6 +48,9 @@ interface PendingOwnerNotification {
   timeout: ReturnType<typeof setTimeout>;
 }
 
+/** 高频流式事件攒批落盘。其余事件标志状态变化，立即写入。 */
+const streamedEventTypes: ReadonlySet<string> = new Set(["assistant.delta", "reasoning.delta", "tool.input", "tool.progress"]);
+
 export class RuntimeHostServer {
   private readonly server = net.createServer((socket) => this.accept(socket));
   readonly connections = new Set<HostConnection>();
@@ -928,7 +931,10 @@ export class RuntimeHostServer {
     }
     this.history.push({ sequence, update });
     if (this.history.length > eventHistoryLimit) this.history.splice(0, this.history.length - eventHistoryLimit);
-    if (this.sequenceRecovered) void this.journal.persist(sequence, () => this.history);
+    if (this.sequenceRecovered) {
+      if (update.event && streamedEventTypes.has(update.event.type)) this.journal.persistSoon(sequence, () => this.history);
+      else void this.journal.persist(sequence, () => this.history);
+    }
     for (const connection of this.connections) {
       if (connection.authenticated && connection.subscribed && !connection.eventReplay && this.matchesSessionFilter(connection, update)) {
         this.sendEvent(connection, sequence, update);
