@@ -17,14 +17,25 @@ export function isUndeliveredMessageNotice(event: SessionEvent): event is Extrac
     && "queuedMessageId" in event.detail && typeof event.detail.queuedMessageId === "string";
 }
 
+/** 追加消息的收件凭据。投递后另有一条同编号的正式消息，按编号查找或导出时要跳过它。 */
+export function isQueuedMessageReceipt(event: SessionEvent): boolean {
+  return event.type === "user_message" && event.auditOnly === true
+    && (event.metadata?.queuedDelivery === "steer" || event.metadata?.queuedDelivery === "queue");
+}
+
+/** 收件凭据，以及对它的编辑、撤回和改投。这些记录随时可能写入，不属于任何一轮的执行过程。 */
+export function isQueuedMessageRecord(event: SessionEvent): boolean {
+  return isQueuedMessageReceipt(event) || event.type === "message_metadata"
+    && ["queuedContent", "queuedState", "queuedDelivery"].some((key) => key in event.metadata);
+}
+
 function pendingQueuedMessages(events: readonly SessionEvent[]): SavedQueuedMessage[] {
-  if (!events.some((event) => event.type === "user_message" && event.auditOnly
-    && (event.metadata?.queuedDelivery === "steer" || event.metadata?.queuedDelivery === "queue"))) return [];
+  if (!events.some(isQueuedMessageReceipt)) return [];
   const settled = new Set<string>();
   const receipts = new Map<string, SavedQueuedMessage>();
   for (const event of events) {
     if (event.type === "user_message" && event.messageId) {
-      if (!event.auditOnly) settled.add(event.messageId);
+      if (!event.auditOnly) for (const id of [event.messageId, ...mergedQueuedMessageIds(event)]) settled.add(id);
       else if ((event.metadata?.queuedDelivery === "steer" || event.metadata?.queuedDelivery === "queue") && !receipts.has(event.messageId)) {
         receipts.set(event.messageId, { messageId: event.messageId, content: event.content,
           attachments: validSavedAttachments(event.attachments), delivery: event.metadata.queuedDelivery, runId: event.runtime?.runId });
@@ -34,10 +45,20 @@ function pendingQueuedMessages(events: readonly SessionEvent[]): SavedQueuedMess
       const receipt = receipts.get(event.messageId);
       if (!receipt) continue;
       if (typeof event.metadata.queuedContent === "string") receipt.content = event.metadata.queuedContent;
-      if (event.metadata.queuedDelivery === "steer" || event.metadata.queuedDelivery === "queue") receipt.delivery = event.metadata.queuedDelivery;
+      if (event.metadata.queuedDelivery === "steer" || event.metadata.queuedDelivery === "queue") {
+        receipt.delivery = event.metadata.queuedDelivery;
+        // 暂停后留下的排队消息可能插进后面的一轮，归属跟着改投时的那一轮走。
+        receipt.runId = event.runtime?.runId ?? receipt.runId;
+      }
     }
   }
   return [...receipts.values()].filter((receipt) => !settled.has(receipt.messageId));
+}
+
+/** 和这条消息合并成一轮发送的排队消息。 */
+export function mergedQueuedMessageIds(event: Extract<SessionEvent, { type: "user_message" }>): string[] {
+  const ids = event.metadata?.queuedMessageIds;
+  return Array.isArray(ids) ? ids.filter((id): id is string => typeof id === "string") : [];
 }
 
 function validSavedAttachments(value: unknown): AttachmentReference[] {
@@ -92,9 +113,10 @@ export function savedQueuedMessages(events: readonly SessionEvent[]): SavedQueue
   });
 }
 
-export function undeliveredMessageNotices(events: readonly SessionEvent[]): SessionEvent[] {
+/** 还在队列里等下一轮的消息不算未投递，由 lost 排除。 */
+export function undeliveredMessageNotices(events: readonly SessionEvent[], lost: (messageId: string) => boolean = () => true): SessionEvent[] {
   const noticed = new Set(events.flatMap((event) => isUndeliveredMessageNotice(event) ? [event.detail.queuedMessageId] : []));
-  return pendingQueuedMessages(events).filter((message) => !noticed.has(message.messageId)).map((message) => ({
+  return pendingQueuedMessages(events).filter((message) => !noticed.has(message.messageId) && lost(message.messageId)).map((message) => ({
     type: "error", message: `以下追加消息已保存，但运行结束前未投递；不会自动执行，请按需复制重发：\n\n${message.content}`,
     detail: { queuedMessageId: message.messageId, attachments: message.attachments }
   }));

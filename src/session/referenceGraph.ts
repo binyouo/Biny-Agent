@@ -22,7 +22,7 @@ export class LocalReferenceGraph {
     catch (cause) { if ((cause as NodeJS.ErrnoException).code !== "ENOENT") throw cause; }
     const db = new DatabaseSync(file);
     try {
-      db.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON");
+      db.exec("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON");
       db.exec(`
         CREATE TABLE IF NOT EXISTS ref_links(project_id TEXT NOT NULL, source_uri TEXT NOT NULL, target_uri TEXT NOT NULL, kind TEXT NOT NULL, PRIMARY KEY(project_id,source_uri,target_uri,kind));
         CREATE INDEX IF NOT EXISTS ref_links_target ON ref_links(project_id,target_uri);

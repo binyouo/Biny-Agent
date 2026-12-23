@@ -204,7 +204,8 @@ export async function updateSessionCatalogMetadata(
   sessionId: string,
   patch: SessionCatalogMetadataPatch,
   expectedRevision?: string,
-  options: { indexRefresh?: "background" | "wait"; onIndexRefresh?: (completion: Promise<void>) => void } = {}
+  /** draft 表示会话还没有内容，先写下创建时选好的设置。 */
+  options: { indexRefresh?: "background" | "wait"; onIndexRefresh?: (completion: Promise<void>) => void; draft?: boolean } = {}
 ): Promise<SessionCatalogRecord> {
   assertSessionId(sessionId);
   const directory = await ensureCatalogDirectory(workspaceRoot);
@@ -220,7 +221,7 @@ export async function updateSessionCatalogMetadata(
             throw error;
           })
         : undefined;
-      if (!summary && !existing) throw new Error(`Session not found: ${sessionId}`);
+      if (!summary && !existing && !options.draft) throw new Error(`Session not found: ${sessionId}`);
       const now = new Date().toISOString();
       const base = existing ?? {
         version: catalogVersion,

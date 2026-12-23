@@ -37,6 +37,7 @@ export function RuntimeRecoveryBanner({ writerConflict, runtimeError, onRetry, o
     : runtimeError?.kind === "startup_timeout" ? "运行时启动超时"
     : runtimeError?.kind === "protocol_mismatch" ? "运行时版本不一致"
     : runtimeError?.kind === "host_unavailable" ? "运行时连接不可用"
+    : runtimeError?.kind === "session_failed" ? "此会话暂时无法加载"
     : "暂时无法启动运行时";
   const description = writerConflict ? executing
     ? `${owner}正在执行此会话。等待本轮结束后刷新状态，或创建聊天分支继续；同目录的其他会话仍可使用。`

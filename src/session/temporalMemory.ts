@@ -426,7 +426,7 @@ export class TemporalMemoryIndex {
     }
     const db = new DatabaseSync(databasePath);
     try {
-      db.exec("PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000; PRAGMA foreign_keys=ON");
+      db.exec("PRAGMA busy_timeout=5000; PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON");
       db.exec(`
         CREATE TABLE IF NOT EXISTS temporal_sources(id TEXT PRIMARY KEY,session_id TEXT NOT NULL,message_id TEXT NOT NULL,source_path TEXT,source_hash TEXT NOT NULL,sent_at TEXT,time_zone TEXT,facts_indexed INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS temporal_session_files(session_id TEXT PRIMARY KEY,file_path TEXT NOT NULL);

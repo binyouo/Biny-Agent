@@ -124,14 +124,15 @@ interface TurnMaterial {
 }
 
 function collectTurnMaterial(events: readonly SessionEvent[], messageId: string): TurnMaterial | undefined {
-  const start = events.findIndex(event => event.type === "user_message" && event.messageId === messageId);
+  // 排过队的消息在上一轮里有一条同编号的收件凭据，正式消息在后面。
+  const start = events.findLastIndex(event => event.type === "user_message" && event.messageId === messageId);
   if (start < 0) return undefined;
   const next = events.findIndex((event, index) => index > start && event.type === "user_message" && !event.auditOnly);
   const bounded = events.slice(0, next < 0 ? events.length : next);
   const messages: Array<{ role: string; text: string; tools: string[] }> = [];
   let toolCalls = 0;
   let analyzedToolCalls = 0;
-  const messageIds = new Set(bounded.flatMap(event => event.type === "user_message" && event.messageId ? [event.messageId] : []));
+  const messageIds = new Set(bounded.flatMap(event => event.type === "user_message" && !event.auditOnly && event.messageId ? [event.messageId] : []));
   for (const event of events) {
     if (event.type === "message_metadata" && messageIds.has(event.messageId) && event.metadata.skillExtractionAnalyzed === true) {
       const count = event.metadata.skillExtractionToolCallCount;

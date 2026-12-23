@@ -28,12 +28,14 @@ after(async () => {
 
 const [{ AgentSession }, { defaultConfig }, { PermissionManager }, { InteractiveAgentRuntime },
   { SessionLeaseStore, SessionWriterConflictError }, { SessionRecorder }, { readSessionEvents },
-  { ensureAgentDirs, sessionFilePath }, { ToolRegistry }, { refreshSessionIndex }] = await Promise.all([
+  { ensureAgentDirs, sessionFilePath }, { ToolRegistry }, { refreshSessionIndex },
+  { isUndeliveredMessageNotice, savedQueuedMessages }, { queuedMessageIds }] = await Promise.all([
   import("../src/agent/AgentSession.js"), import("../src/config/schema.js"),
   import("../src/permission/PermissionManager.js"), import("../src/runtime/InteractiveAgentRuntime.js"),
   import("../src/runtime/SessionLease.js"), import("../src/session/recorder.js"),
   import("../src/session/events.js"), import("../src/session/store.js"),
-  import("../src/tools/registry.js"), import("../src/session/catalog.js")
+  import("../src/tools/registry.js"), import("../src/session/catalog.js"),
+  import("../src/session/queuedMessages.js"), import("../src/runtime/agentEvents.js")
 ]);
 
 function deferred() {
@@ -166,20 +168,24 @@ async function fixture(t: TestContext) {
   };
   const model: AgentModel = { provider: "fixture", modelId: "queue-ownership",
     runtime: "builtin-llama.cpp", dataResidency: "local", supportsTools: true, vercelModel: provider };
-  const agent = new AgentSession({ workspaceRoot: root, config, model,
-    recorder: new SessionRecorder(root, a), toolRegistry: new ToolRegistry(),
-    permissionManager: new PermissionManager(config.permission) });
-  resources.agent = agent;
-  await agent.initialize();
-  const leases = await SessionLeaseStore.open(root);
-  resources.leases = leases;
   const observer = await SessionLeaseStore.open(root);
   resources.observer = observer;
-  const runtime = new InteractiveAgentRuntime({ agent, persistenceRoot: root,
-    refreshSkills: async () => {}, setSubagentParentRunId: () => {}, close: async () => await agent.close()
-  } as unknown as ConstructorParameters<typeof InteractiveAgentRuntime>[0], { sessionLeases: leases });
-  resources.runtime = runtime;
-  resources.unsubscribe = runtime.subscribe(update => { if (update.event) events.push(update.event); });
+  async function open(sessionId?: string) {
+    const agent = new AgentSession({ workspaceRoot: root, config, model,
+      recorder: new SessionRecorder(root, sessionId), toolRegistry: new ToolRegistry(),
+      permissionManager: new PermissionManager(config.permission) });
+    resources.agent = agent;
+    await agent.initialize();
+    const leases = await SessionLeaseStore.open(root);
+    resources.leases = leases;
+    const runtime = new InteractiveAgentRuntime({ agent, persistenceRoot: root,
+      refreshSkills: async () => {}, setSubagentParentRunId: () => {}, close: async () => await agent.close()
+    } as unknown as ConstructorParameters<typeof InteractiveAgentRuntime>[0], { sessionLeases: leases });
+    resources.runtime = runtime;
+    resources.unsubscribe = runtime.subscribe(update => { if (update.event) events.push(update.event); });
+    return { agent, runtime };
+  }
+  const { agent, runtime } = await open(a);
   await runtime.claimSession(a);
   function track<T>(completion: Promise<T>): Promise<T> {
     completions.push(completion);
@@ -213,7 +219,7 @@ async function fixture(t: TestContext) {
     await bounded(runtime.waitForIdle(), "automatic queue delivery");
     assert.equal(runtime.getSnapshot().queuedMessages?.length, 0);
   }
-  return { root, runtime, agent, observer, a, b, aPath, bPath, bBefore, events,
+  return { root, runtime, agent, observer, a, b, aPath, bPath, bBefore, events, entered, open,
     pauseWithQueue, continueAndDrain, submit, release, track,
     get pausedRun() { return pausedRun; },
     get requests() { return requests; } };
@@ -254,6 +260,7 @@ test("same-session resume preserves and later delivers pending input", { timeout
   await f.continueAndDrain();
   const events = await readSessionEvents(f.aPath);
   assert.equal(events.filter(event => event.type === "user_message" && event.content === queuedText && !event.auditOnly).length, 1);
+  assert.equal(events.some(isUndeliveredMessageNotice), false, "还在队列里的消息不能写成未投递");
   assert.deepEqual(await fs.readFile(f.bPath), f.bBefore);
   assert.equal(f.requests, 3);
 });
@@ -393,3 +400,80 @@ for (const kind of ["retry", "edit"] as const) {
     assert.equal(f.requests, 3);
   });
 }
+
+test("queued input is saved with its run, follows edits, and settles once merged into the next turn", { timeout: 30_000 }, async t => {
+  const f = await fixture(t);
+  const first = f.submit("Start A and wait at the synthetic provider");
+  await bounded(f.entered.promise, "first model request");
+  const [one, two, removed] = [await f.runtime.enqueue("one"), await f.runtime.enqueue("two"), await f.runtime.enqueue("removed")];
+  await f.runtime.updateQueuedRunMessage(two.messageId, "two, edited");
+  await f.runtime.removeQueuedRunMessage(removed.messageId);
+  // 此刻进程若退出，磁盘上已经有这些内容。
+  const saved = savedQueuedMessages(await readSessionEvents(f.aPath));
+  assert.deepEqual(saved.map(({ messageId, content, delivery, runId }) => [messageId, content, delivery, runId]), [
+    [one.messageId, "one", "queue", first.runId], [two.messageId, "two, edited", "queue", first.runId]
+  ]);
+  const delivered: string[][] = [];
+  const missing: string[] = [];
+  const stop = f.runtime.subscribe(({ event, snapshot }) => {
+    if (event?.type === "message.user" && "queuedMessageIds" in event && event.queuedMessageIds) delivered.push([event.messageId, ...event.queuedMessageIds]);
+    if (!delivered.length && queuedMessageIds(snapshot).length !== 2) missing.push(event?.type ?? "snapshot");
+  });
+  f.release.resolve();
+  assert.equal((await bounded(first.completion, "first turn")).status, "completed");
+  await bounded(f.runtime.waitForIdle(), "merged turn");
+  stop();
+  assert.deepEqual(missing, [], "离开队列到写进会话之间，消息始终算在发送中");
+  assert.deepEqual(delivered, [[one.messageId, one.messageId, two.messageId]]);
+  const events = await readSessionEvents(f.aPath);
+  const users = events.filter(event => event.type === "user_message" && !event.auditOnly);
+  assert.deepEqual(users.map(event => event.type === "user_message" && [event.messageId, event.content]), [
+    [first.messageId, "Start A and wait at the synthetic provider"], [one.messageId, "one\n\ntwo, edited"]
+  ]);
+  assert.deepEqual(savedQueuedMessages(events), []);
+  assert.equal(events.some(isUndeliveredMessageNotice), false);
+});
+
+test("steering a queued message reuses its saved receipt", { timeout: 30_000 }, async t => {
+  const f = await fixture(t);
+  const first = f.submit("Start A and wait at the synthetic provider");
+  await bounded(f.entered.promise, "first model request");
+  const queued = await f.runtime.enqueue("steer me");
+  await f.runtime.steerQueuedRunMessage(queued.messageId);
+  f.release.resolve();
+  assert.equal((await bounded(first.completion, "steered turn")).status, "completed");
+  await bounded(f.runtime.waitForIdle(), "idle after steering");
+  const records = (await readSessionEvents(f.aPath)).filter(event => event.type === "user_message" && event.messageId === queued.messageId);
+  assert.deepEqual(records.map(event => event.type === "user_message" && [event.auditOnly === true, event.runtime?.runId]), [[true, first.runId], [false, first.runId]]);
+});
+
+test("a rebuilt runtime takes over the held queue", { timeout: 30_000 }, async t => {
+  const f = await fixture(t);
+  const queued = await f.pauseWithQueue();
+  const held = f.runtime.takeHeldQueue();
+  assert.ok(held);
+  assert.equal(f.runtime.getSnapshot().queuedMessages?.length, 0);
+  await f.runtime.close();
+  const { runtime } = await f.open();
+  runtime.restoreHeldQueue(held);
+  await runtime.resumeSession(f.a);
+  assert.deepEqual(runtime.getSnapshot().queuedMessages?.map(message => message.messageId), [queued.messageId]);
+  await assert.rejects(runtime.resumeSession(f.b), /queued messages/iu);
+  await runtime.sendQueuedRunMessagesNow();
+  await bounded(runtime.waitForIdle(), "held queue delivery after rebuild");
+  const events = await readSessionEvents(f.aPath);
+  assert.equal(events.filter(event => event.type === "user_message" && event.content === queuedText && !event.auditOnly).length, 1);
+  assert.equal(events.some(isUndeliveredMessageNotice), false, "仍会发送的消息不能写成未投递");
+});
+
+test("a queue lost with its process stays readable in the session", { timeout: 30_000 }, async t => {
+  const f = await fixture(t);
+  const queued = await f.pauseWithQueue();
+  await f.runtime.close();
+  const { runtime } = await f.open();
+  await runtime.resumeSession(f.a);
+  assert.equal(runtime.getSnapshot().queuedMessages?.length, 0);
+  const events = await readSessionEvents(f.aPath);
+  assert.deepEqual(savedQueuedMessages(events).map(({ messageId, content }) => [messageId, content]), [[queued.messageId, queuedText]]);
+  assert.equal(events.filter(isUndeliveredMessageNotice).length, 1);
+});

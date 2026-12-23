@@ -216,7 +216,9 @@ export class RuntimeHostExecution {
     this.registry = new SessionRuntimeRegistry({ runtime, commands }, {
       createRuntime: this.createRuntime,
       sessionRuntimeCacheTarget: options.sessionRuntimeCacheTarget,
+      // 回合结束后仍在后台运行子代理、提取记忆或技能的会话先留着：关闭它会中断子代理，新会话也要等提取做完才能打开。
       canEvict: (entry) => !this.oneShotSessions.has(entry.sessionId)
+        && !entry.commands.hasBackgroundWork()
         && !this.host.hasSessionWriter(entry.sessionId)
         && !this.host.dispatcher.hasPendingSession(entry.sessionId)
         && !entry.commands.managedProcesses.hasRetainingWork(),
@@ -681,7 +683,6 @@ export class RuntimeHostExecution {
         }
       }
       case "queue": {
-        this.assertRevision(payload, runtime);
         await this.host.ensureSessionWriter(connection, runtime);
         this.host.assertRequestAdmission(connection, admissionOperation);
         const ids = readRequestIds(payload);
@@ -695,7 +696,6 @@ export class RuntimeHostExecution {
       }
       case "run.queue":
         return await this.host.executeAdmission(async () => {
-          this.assertRevision(payload, runtime);
           await this.host.ensureSessionWriter(connection, runtime);
           this.host.assertRequestAdmission(connection, admissionOperation);
           const ids = readRequestIds(payload);
@@ -708,10 +708,13 @@ export class RuntimeHostExecution {
           }
           return delivery === "steer"
             ? runtime.steer(input, attachments, ids)
-            : runtime.enqueue(input, attachments, ids);
+            : runtime.enqueue(input, attachments, ids, {
+              promptContext: readPromptContext(payload.promptContext),
+              capabilitySelection: readCapabilitySelection(payload.capabilitySelection),
+              fastMode: readFastMode(payload.fastMode)
+            });
         }, runtime);
       case "run.queue.mutate": {
-        this.assertRevision(payload, runtime);
         const action = requiredString(payload.action, "action");
         if (action === "send-all" || action === "steer") this.host.assertEventSequenceAvailable();
         await this.host.ensureSessionWriter(connection, runtime);
@@ -792,7 +795,6 @@ export class RuntimeHostExecution {
         );
       }
       case "permission":
-        this.assertRevision(payload, runtime);
         runtime.answerPermission(requiredString(payload.requestId, "requestId"), readPermissionResult(payload.result));
         return undefined;
       case "run.cancel":
@@ -806,7 +808,6 @@ export class RuntimeHostExecution {
         }, runtime);
       case "run.permission":
         return await this.host.executeControl(async () => {
-          this.assertRevision(payload, runtime);
           runtime.answerPermission(requiredString(payload.requestId, "requestId"), readPermissionResult(payload.result));
           return { requestId: requiredString(payload.requestId, "requestId") };
         }, runtime);
@@ -1536,14 +1537,15 @@ export class RuntimeHostExecution {
     const target = sessionId === undefined
       ? this.registry.primary()
       : await this.registry.ensure(sessionId, await this.factoryOptionsForSession(sessionId));
-    if (target.runtime.getSnapshot().state.kind !== "idle") {
-      throw new Error(`Cannot rebuild the Runtime Host while session ${target.sessionId} is busy.`);
-    }
+    const busy = (): Error => new Error(`Cannot rebuild the Runtime Host while session ${target.sessionId} is busy.`);
+    if (target.runtime.getSnapshot().state.kind !== "idle") throw busy();
+    const queue = target.runtime.takeHeldQueue?.();
+    if (target.runtime.getSnapshot().queuedMessages?.length) throw busy();
     const previousSessionId = target.sessionId;
     if (target.primary) this.primaryGoalSchedulingReady = false;
     await target.runtime.close();
     const factoryOptions = await this.factoryOptionsForSession(previousSessionId);
-    const next = await this.createRuntime(previousSessionId, factoryOptions);
+    const next = await this.createRuntime(previousSessionId, queue ? { ...factoryOptions, heldQueue: queue } : factoryOptions);
     const managed = await this.registry.replace(previousSessionId, next);
     if (managed.primary) this.primaryGoalSchedulingReady = true;
     if (this.host.hasSessionWriter(previousSessionId)) await managed.runtime.claimSession(previousSessionId);

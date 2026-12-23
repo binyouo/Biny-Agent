@@ -9,6 +9,7 @@ import { maxSessionEventLineBytes } from "./limits.js";
 import { parseSessionEvents, type SessionEvent } from "./events.js";
 import { listAllSessionFiles, sessionIdFromFile } from "./store.js";
 import { publicAssistantMessage } from "./publicMessage.js";
+import { isQueuedMessageReceipt } from "./queuedMessages.js";
 import { deleteSessionSearchRows, type SessionSearchCleanupScope } from "./searchCleanup.js";
 
 export interface SessionTranscriptHit {
@@ -294,7 +295,7 @@ export class SessionSearchStore {
         for (const { event, endOffset } of batch.events) {
           signal?.throwIfAborted();
           offset = endOffset;
-          if (event?.type !== "user_message" && event?.type !== "assistant_message") continue;
+          if (event?.type !== "user_message" && event?.type !== "assistant_message" || isQueuedMessageReceipt(event)) continue;
           const content = event.type === "assistant_message" ? publicAssistantMessage(event.content) : event.content;
           if (!content.trim()) continue;
           const inserted = insert.run(

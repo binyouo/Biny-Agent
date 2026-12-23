@@ -567,7 +567,8 @@ export interface DesktopSessionDocument {
 }
 
 export interface DesktopRuntimeError {
-  kind: "startup_timeout" | "startup_failed" | "protocol_mismatch" | "host_unavailable";
+  /** session_failed 只属于一个会话，其他几种影响整个项目。 */
+  kind: "startup_timeout" | "startup_failed" | "protocol_mismatch" | "host_unavailable" | "session_failed";
   message: string;
   retryable: boolean;
 }
@@ -1535,6 +1536,14 @@ export type DesktopSlashCommand = SlashCommandDefinition;
 
 export const DESKTOP_SLASH_COMMANDS: DesktopSlashCommand[] = slashCommandsForSurface("desktop");
 
+/** 输入框里选好的设置。目标会自动续跑，后续回合没有输入框可读，所以执行前先写进会话。isolated 只用于新任务。 */
+export interface DesktopGoalSettings {
+  isolated?: boolean;
+  personalization?: DesktopChatPersonalizationOverride;
+  toolSelection?: SessionToolSelection;
+  fastMode?: boolean;
+}
+
 export interface DesktopSlashResult {
   command: string;
   title: string;
@@ -1878,7 +1887,7 @@ export interface DesktopApi {
   retryPrompt(projectId: string, sessionId: string, targetMessageId: string, input: string, attachments: DesktopAttachment[], idempotencyKey?: string): Promise<DesktopRunReceipt>;
   switchMessageVersion(projectId: string, sessionId: string, messageId: string, direction: "prev" | "next"): Promise<DesktopSessionDocument>;
   cancelRun(projectId: string, runId: string): Promise<void>;
-  runSlashCommand(projectId: string, sessionId: string | undefined, command: string): Promise<DesktopSlashResult>;
+  runSlashCommand(projectId: string, sessionId: string | undefined, command: string, settings?: DesktopGoalSettings): Promise<DesktopSlashResult>;
   runInspectorCommand(projectId: string, owner: string, kind: "review" | "side-chat", input: string, history: import("./inspectorTask.js").InspectorMessage[]): Promise<DesktopSlashResult>;
   resolvePermission(projectId: string, requestId: string, result: PermissionResult): Promise<void>;
   answerUserInput(projectId: string, sessionId: string, runId: string, toolCallId: string, response: UserInputResponse): Promise<void>;

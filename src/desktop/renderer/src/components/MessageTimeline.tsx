@@ -17,7 +17,7 @@ import { markdownPlainText } from "../markdownPlainText.js";
 import { copyToClipboard } from "../copyToClipboard.js";
 import { AttachmentCard } from "./AttachmentCard.js";
 import { checkpointPageStart, listChangedFiles, type TimelineStep, type TimelineTurn } from "../sessionTimeline.js";
-import { generationErrorSummary, hasSubmittedUserMessage, buildUsageDetailRows, finishReasonTone, formatDuration, formatMessageClock, parseCompactionNotice, turnMetrics, type TurnMetrics } from "../chatModel.js";
+import { generationErrorSummary, hasSubmittedUserMessage, buildUsageDetailRows, finishReasonTone, formatDuration, formatMessageClock, parseCompactionNotice, turnMetrics, unknownToolOutcome, type TurnMetrics } from "../chatModel.js";
 import { speak, speechSupported } from "../speech.js";
 import { CopyButton } from "./CopyButton.js";
 import { Icon } from "./Icon.js";
@@ -74,8 +74,8 @@ const earlierPageSize = 30;
 const RevealMessageContext = createContext<(messageId: string) => void>(() => undefined);
 
 /** 失败、阻塞和无正文的未完成回合在时间线内保留原因；重发新消息后仍能看出上一条为何没有回复。 */
-function turnOutcomeNotice(turn: Pick<TimelineTurn, "status" | "error" | "assistant">): string | undefined {
-  if (turn.status === "failed") return generationErrorSummary(turn.error ?? "");
+function turnOutcomeNotice(turn: TimelineTurn): string | undefined {
+  if (turn.status === "failed") return unknownToolOutcome(turn) ?? generationErrorSummary(turn.error ?? "");
   if (turn.status === "blocked") return turn.error?.trim() || "本轮已阻塞，需要处理后再继续。";
   if (turn.status === "incomplete" && !turn.assistant.trim()) return turn.error || "本轮未完成，尚未生成回复正文。";
   return undefined;

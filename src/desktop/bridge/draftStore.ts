@@ -12,6 +12,7 @@ export class BridgeDraftStore {
 
   constructor(private readonly filePath: string) {}
 
+  /** 读不到或内容损坏时把原文件留在旁边，之后的保存不会盖掉它。 */
   async load(): Promise<void> {
     try {
       const raw = JSON.parse(await fs.readFile(this.filePath, "utf8")) as Record<string, unknown>;

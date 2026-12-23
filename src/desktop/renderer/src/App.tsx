@@ -11,7 +11,7 @@ import type { ContextBudgetStatus } from "../../../agent/context/types.js";
 import type { PermissionResult } from "../../../permission/PermissionManager.js";
 import { defaultChatPersonalizationOverride, formatPersonalizationState, memoryPolicyPatch, mergeChatPersonalizationOverride,
   resolveChatPersonalization } from "../../../personalization/index.js";
-import { activeRun, pendingPermission } from "../../../runtime/agentEvents.js";
+import { activeRun, pendingPermission, queuedMessageIds } from "../../../runtime/agentEvents.js";
 import type {
   DesktopActiveView,
   DesktopAttachment,
@@ -1829,7 +1829,11 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     void window.biny.openWorkspaceFile(projectId, path).catch((error) => setWarning(errorMessage(error)));
   }, []);
 
-  const turns = useSessionTimeline(document);
+  const selectedRuntimeSnapshot = selectedSessionId !== undefined
+    ? workspace?.sessionRuntimes?.[selectedSessionId]
+      ?? (workspace?.runtime?.info.sessionId === selectedSessionId ? workspace.runtime : undefined)
+    : workspace?.runtime;
+  const turns = useSessionTimeline(document, queuedMessageIds(selectedRuntimeSnapshot));
   const projectInspectorSession = useMemo(() => createInspectorSessionProjector(), []);
   const { changes: sessionChanges, tools: sessionTools, loadedSkills } = projectInspectorSession(turns);
   const sessionSkills = useMemo(() => skillActivities(loadedSkills, undefined, [], skillLabels), [loadedSkills, skillLabels]);
@@ -1961,10 +1965,6 @@ function DesktopApp({ settingsEnabled }: { settingsEnabled: boolean }): React.JS
     if (replaced) setEditInFlight(undefined);
   }, [editInFlight, turns]);
 
-  const selectedRuntimeSnapshot = selectedSessionId !== undefined
-    ? workspace?.sessionRuntimes?.[selectedSessionId]
-      ?? (workspace?.runtime?.info.sessionId === selectedSessionId ? workspace.runtime : undefined)
-    : workspace?.runtime;
   const sessionBackgroundProcesses = selectedSessionId !== undefined
     && selectedRuntimeSnapshot?.info.sessionId === selectedSessionId
     ? selectedRuntimeSnapshot.backgroundProcesses

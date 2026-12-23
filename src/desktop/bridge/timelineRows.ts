@@ -3,7 +3,7 @@ import { splitAttachmentReferences } from "../../attachments/references.js";
 import type { AgentPermissionEventRequest } from "../../runtime/agentEvents.js";
 import { summarizeToolOptimizations } from "../../session/toolOptimization.js";
 import {
-  buildUsageDetailRows, finishReasonTone, formatDuration, generationErrorSummary, parseCompactionNotice, turnMetrics, type FinishReasonTone
+  buildUsageDetailRows, finishReasonTone, formatDuration, generationErrorSummary, parseCompactionNotice, turnMetrics, unknownToolOutcome, type FinishReasonTone
 } from "../renderer/src/chatModel.js";
 import { markdownPlainText } from "../renderer/src/markdownPlainText.js";
 import { executionEntries, singleThinkingSeconds } from "../renderer/src/activityGroup.js";
@@ -83,14 +83,14 @@ export type BridgeRowContent =
   | { kind: "task"; task: BridgeTask }
   | { kind: "question"; question: BridgeQuestion; permission?: BridgePermission }
   | { kind: "permission"; permission: BridgePermission }
-  | { kind: "compaction"; compaction: { count?: number; savedTokens?: number; summary?: string } }
+  | { kind: "compaction"; compaction: { title: string; summary?: string } }
   | { kind: "empty" }
   | { kind: "status"; status: BridgeRunStatus }
   | { kind: "files"; files: { path: string; description: string; location?: string }[] }
   | { kind: "reactions"; messageId: string }
   | { kind: "actions"; actions: BridgeTurnActions }
   | { kind: "outcome"; outcome: { text: string; canContinue: boolean; retry?: string } }
-  | { kind: "saved"; saved: { unknown: boolean; messages: { id: string; label: string; text: string; attachments: { name: string; path: string }[] }[] } }
+  | { kind: "saved"; saved: { messages: { id: string; label: string; text: string; attachments: { name: string; path: string }[] }[] } }
   | { kind: "steering"; messages: { id: string; text: string }[] }
   | { kind: "versions"; messageId: string; version: { index: number; count: number } };
 
@@ -167,7 +167,7 @@ export function visibleSteps(turn: TimelineTurn): TimelineStep[] {
 function turnRows(turn: TimelineTurn, context: BridgeTimelineContext, active: BridgeRunState | undefined, resume: string | undefined): BridgeRow[] {
   const writer = new RowWriter(timelineTurnKey(turn), "turn");
   if (turn.recoveryOnly) {
-    writer.push("section", "saved", savedMessages(turn, true));
+    writer.push("section", "saved", savedMessages(turn));
     return writer.rows;
   }
   const running = active !== undefined || turn.status === "running" || turn.status === "waiting_permission";
@@ -221,7 +221,7 @@ function turnRows(turn: TimelineTurn, context: BridgeTimelineContext, active: Br
       text: outcome, canContinue: resume !== undefined && !(turn.status === "failed" && !turn.tools.length && !hasText), retry: turn.status === "failed" ? retry : undefined
     } });
   }
-  if (turn.savedMessages?.length) writer.push("section", "saved", savedMessages(turn, false));
+  if (turn.savedMessages?.length) writer.push("section", "saved", savedMessages(turn));
   if (!withActions && version && turn.assistantMessageId && !context.readOnly) writer.push("section", "versions", { kind: "versions", messageId: turn.assistantMessageId, version });
   return writer.rows;
 }
@@ -250,7 +250,8 @@ export function executionRows(writer: RowWriter, steps: readonly TimelineStep[],
       writer.push("step", `a${String(activities++)}`, { kind: "activity", activity: { ...buildActivity(entry, running && last, !readOnly, options.thinkingSeconds), summaryReady: options.summaryReady } });
     } else if (entry.kind === "reasoning") {
       const { count, savedTokens } = entry.compaction ?? parseCompactionNotice(entry.status);
-      writer.push("step", entry.id, { kind: "compaction", compaction: { count, savedTokens, summary: entry.content.trim() || undefined } });
+      const title = ["上下文已压缩", count !== undefined && `${String(count)} 条消息已摘要`, savedTokens !== undefined && savedTokens > 0 && `节省约 ${savedTokens.toLocaleString("en-US")} tokens`].filter(Boolean).join(" · ");
+      writer.push("step", entry.id, { kind: "compaction", compaction: { title, summary: entry.content.trim() || undefined } });
     } else if (entry.kind === "user") {
       writer.push("step", `s:${entry.messageId}`, { kind: "user", user: {
         text: entry.content, attachments: attachmentViews(entry.attachments), messageId: entry.messageId, label: entry.delivery === "steer" ? "↳ 补充本轮" : undefined, inline: true
@@ -327,7 +328,7 @@ function runStatus(turn?: TimelineTurn): BridgeRunStatus {
 
 /** 失败、阻塞和无正文的未完成回合在时间线内保留原因；重发新消息后仍能看出上一条为何没有回复。 */
 function outcomeNotice(turn: TimelineTurn): string | undefined {
-  if (turn.status === "failed") return generationErrorSummary(turn.error ?? "");
+  if (turn.status === "failed") return unknownToolOutcome(turn) ?? generationErrorSummary(turn.error ?? "");
   if (turn.status === "blocked") return turn.error?.trim() || "本轮已阻塞，需要处理后再继续。";
   if (turn.status === "incomplete" && !turn.assistant.trim()) return turn.error || "本轮未完成，尚未生成回复正文。";
   return undefined;
@@ -368,11 +369,9 @@ function noticeLabel({ kind, title }: TimelineNotice): string {
   return title ? `来自${source} · ${title}` : `来自${source}`;
 }
 
-function savedMessages(turn: TimelineTurn, detached: boolean): BridgeRowContent {
-  const messages = turn.savedMessages ?? [];
+function savedMessages(turn: TimelineTurn): BridgeRowContent {
   return { kind: "saved", saved: {
-    unknown: detached && messages.some((message) => message.targetMessageId === undefined),
-    messages: messages.map((message) => ({
+    messages: (turn.savedMessages ?? []).map((message) => ({
       id: message.messageId, label: `${message.targetMessageId === undefined ? "原目标未知 · " : ""}${message.delivery === "steer" ? "插话" : "排队消息"}`,
       text: message.content, attachments: message.attachments.map(({ name, path }) => ({ name, path }))
     }))

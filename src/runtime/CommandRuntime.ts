@@ -1477,7 +1477,7 @@ async function initializeCommandRuntime(
       toolRegistry.unregister("AskUserQuestion");
       if (run) toolRegistry.registerBuiltinTool(createAskUserQuestionTool(userInput));
     },
-    hasBackgroundWork: () => agent.hasPendingMemoryWork()
+    hasBackgroundWork: () => agent.hasPendingExtraction()
       || heartbeat.status().running
       || durableTaskPromises.size > 0
       || workerResumeAdmissions.size > 0

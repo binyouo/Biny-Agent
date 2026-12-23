@@ -52,7 +52,6 @@ import type { BrowserAutomationEndpoint } from "../../../tools/browser.js";
 import { createToolRegistry } from "../../../tools/registry.js";
 import { runtimeCommandOperation } from "../../../runtime/commands.js";
 import { SessionGoalStore, type SessionGoalExpected } from "../../../runtime/SessionGoalStore.js";
-import type { AgentRunOutcome } from "../../../runtime/InteractiveAgentRuntime.js";
 import { SubagentTaskManager } from "../../../runtime/SubagentTaskManager.js";
 import { buildInspectorTask, type InspectorMessage } from "../../inspectorTask.js";
 import {
@@ -146,6 +145,7 @@ import type {
   DesktopSessionMetadataReceipt,
   DesktopSessionTreePage,
   DesktopSessionTreePageOptions,
+  DesktopGoalSettings,
   DesktopSlashResult,
   DesktopWebSearchSettings,
   DesktopWorktreeStatus,
@@ -167,6 +167,7 @@ import { redactSecrets } from "../../../utils/secrets.js";
 import { GoalGraphStore } from "../../../runtime/GoalGraphStore.js";
 import { CapabilityStore } from "../../../runtime/CapabilityStore.js";
 import { WorktreeManager, type WorktreeStatusView } from "../../../runtime/host/worktree.js";
+import { compactLiveTimelineEvents } from "../../renderer/src/sessionTimeline.js";
 import { DesktopProjectService } from "./DesktopProjectService.js";
 import { DesktopModelLoginService, type AuthenticatedModelLogin } from "./DesktopModelLoginService.js";
 import { DesktopStateStore } from "./DesktopStateStore.js";
@@ -242,6 +243,8 @@ export class DesktopAgentManager {
   private activeProjectId?: string;
   private readonly liveEvents = new Map<string, Map<string, AgentHostEvent[]>>();
   private readonly runtimeErrors = new Map<string, DesktopRuntimeError>();
+  /** 后台可用、只是某个会话加载失败时按会话记录，不影响项目里的其他会话。 */
+  private readonly sessionErrors = new Map<string, DesktopRuntimeError>();
   private readonly writerConflicts = new Map<string, DesktopSessionWriterConflict>();
   private readonly draftSessionIds = new Map<string, string>();
   private readonly inspectorSessions = new Map<string, Promise<string>>();
@@ -296,7 +299,8 @@ export class DesktopAgentManager {
       ? path.dirname(this.configStore.configPath()) : undefined);
   }
 
-  async prepareWorkspace(projectId: string): Promise<DesktopWorkspaceSnapshot> {
+  /** 切换当前项目。它的 Host 保持常驻，原来的项目空闲后可以退出。 */
+  activateProject(projectId: string): void {
     const previousProjectId = this.activeProjectId;
     const previous = previousProjectId === projectId ? undefined : this.residentRuntime(previousProjectId ?? "");
     this.activeProjectId = projectId;
@@ -312,6 +316,10 @@ export class DesktopAgentManager {
     } catch (error) {
       this.recordRuntimeFailure(projectId, error);
     }
+  }
+
+  async prepareWorkspace(projectId: string): Promise<DesktopWorkspaceSnapshot> {
+    this.activateProject(projectId);
     return await this.workspaceSnapshot(projectId, false);
   }
 
@@ -336,29 +344,29 @@ export class DesktopAgentManager {
     const persistenceRoot = await this.projects.dataRoot(project);
     await this.runtimeInitializations.get(projectId)?.catch(() => undefined);
     if (!this.isRuntimeLifetimeCurrent(projectId, lifetime)) throw new Error("Project runtime was disposed.");
-    const hadRuntimeFailure = this.runtimeErrors.has(projectId);
+    const hadRuntimeFailure = this.runtimeErrors.has(projectId) || this.sessionErrors.has(`${projectId}\0${sessionId ?? ""}`);
+    let loading: string | undefined;
     runtimeHostSpawnCircuitFor(runtimeHostPaths(persistenceRoot).endpoint).reset();
     try {
       await this.configStore.load();
       const resident = this.residentRuntime(projectId);
       if (resident?.runtime instanceof RuntimeHostClient) await resident.runtime.retryConnection();
       if (!this.isRuntimeLifetimeCurrent(projectId, lifetime)) throw new Error("Project runtime was disposed.");
-      const managed = sessionId === undefined
-        ? await this.ensureRuntime(projectId)
-        : await this.resolveSessionRuntime(projectId, sessionId, false);
-      if (hadRuntimeFailure) {
-        await managed.runtime.restartRuntime(sessionId);
-      }
-      if (this.isRuntimeLifetimeCurrent(projectId, lifetime)) this.runtimeErrors.delete(projectId);
+      const managed = await this.ensureRuntime(projectId);
+      loading = sessionId;
+      if (sessionId !== undefined) await this.loadSession(projectId, sessionId, true);
+      // 会话正在执行说明后台可用，不必重建。
+      if (hadRuntimeFailure && !(sessionId !== undefined && runtimeIsBusy(managed.runtime.getSnapshot(sessionId)))) await managed.runtime.restartRuntime(sessionId);
+      if (this.isRuntimeLifetimeCurrent(projectId, lifetime)) this.clearRuntimeFailure(projectId, sessionId);
     } catch (error) {
-      if (this.isRuntimeLifetimeCurrent(projectId, lifetime)) this.recordRuntimeFailure(projectId, error);
+      if (this.isRuntimeLifetimeCurrent(projectId, lifetime)) this.recordRuntimeFailure(projectId, error, loading);
     }
     if (!this.isRuntimeLifetimeCurrent(projectId, lifetime)) throw new Error("Project runtime was disposed.");
     const document = sessionId === undefined ? undefined : await this.openSession(projectId, sessionId);
     return { workspace: await this.workspaceSnapshot(projectId, false), document };
   }
 
-  private recordRuntimeFailure(projectId: string, error: unknown): void {
+  private recordRuntimeFailure(projectId: string, error: unknown, sessionId?: string): void {
     if (isSessionWriterConflictError(error)) {
       this.writerConflicts.set(`${projectId}\0${error.sessionId}`, {
         sessionId: error.sessionId,
@@ -371,7 +379,20 @@ export class DesktopAgentManager {
       });
       return;
     }
-    this.runtimeErrors.set(projectId, formatRuntimeInitializationError(error));
+    const failure = formatRuntimeInitializationError(error);
+    if (sessionId === undefined) this.runtimeErrors.set(projectId, failure);
+    else this.sessionErrors.set(`${projectId}\0${sessionId}`, failure.kind === "startup_failed" ? { ...failure, kind: "session_failed" } : failure);
+  }
+
+  private clearRuntimeFailure(projectId: string, sessionId: string | undefined): void {
+    this.runtimeErrors.delete(projectId);
+    this.sessionErrors.delete(`${projectId}\0${sessionId ?? ""}`);
+  }
+
+  /** 妨碍继续这个会话的原因：别处正在写入，或后台没能加载它。 */
+  sessionIssue(projectId: string, sessionId: string): Pick<DesktopSessionDocument, "writerConflict" | "runtimeError"> {
+    const key = `${projectId}\0${sessionId}`;
+    return { writerConflict: this.writerConflicts.get(key), runtimeError: this.sessionErrors.get(key) ?? this.runtimeErrors.get(projectId) };
   }
 
   async workspaceSnapshot(projectId: string, refreshDetails = true): Promise<DesktopWorkspaceSnapshot> {
@@ -501,7 +522,7 @@ export class DesktopAgentManager {
   async startDraft(projectId: string, isolation: "shared" | "worktree" = "shared", reuseWorkspace = false): Promise<DesktopWorkspaceSnapshot | undefined> {
     this.projects.requireProject(projectId);
     this.runtimeErrors.delete(projectId);
-    if (isolation === "worktree") await this.ensureWorktreeDraft(projectId);
+    if (isolation === "worktree") await this.worktreeDraft(projectId);
     else {
       this.draftSessionIds.delete(projectId);
       const runtime = this.residentRuntime(projectId)?.runtime;
@@ -513,7 +534,8 @@ export class DesktopAgentManager {
     return reuseWorkspace ? undefined : await this.workspaceSnapshot(projectId, false);
   }
 
-  private async ensureWorktreeDraft(projectId: string): Promise<void> {
+  /** 准备独立工作树并返回它的会话。没有发出去的草稿会沿用已创建的工作树。 */
+  async worktreeDraft(projectId: string): Promise<string> {
     const managed = await this.ensureRuntime(projectId);
     const existingDraftSessionId = this.draftSessionIds.get(projectId);
     if (existingDraftSessionId !== undefined) {
@@ -521,7 +543,7 @@ export class DesktopAgentManager {
       const matchesIsolation = existingDraft && path.resolve(existingDraft.snapshot.info.workspaceRoot) !== path.resolve(this.projects.requireProject(projectId).path);
       if (existingDraft && !runtimeIsBusy(existingDraft.snapshot) && matchesIsolation) {
         await managed.runtime.focusSession(existingDraftSessionId);
-        return;
+        return existingDraftSessionId;
       }
       this.draftSessionIds.delete(projectId);
     }
@@ -536,6 +558,7 @@ export class DesktopAgentManager {
       await managed.runtime.releaseSessionClaim(previousSessionId);
     }
     this.draftSessionIds.set(projectId, info.sessionId);
+    return info.sessionId;
   }
 
   private residentRuntime(projectId: string): ManagedRuntime | undefined {
@@ -548,10 +571,10 @@ export class DesktopAgentManager {
     return managed === undefined ? [] : [managed];
   }
 
-  /** 会话是否正在执行。会先接上项目的 Host，重启后也能看到仍在运行的回合。 */
+  /** 会话正在执行，或还有用户留着没发的排队消息。会先接上项目的 Host，重启后也能看到仍在运行的回合。 */
   async sessionBusy(projectId: string, sessionId: string): Promise<boolean> {
     await this.ensureRuntime(projectId);
-    return this.runtimeSnapshots(projectId).some((snapshot) => snapshot.info.sessionId === sessionId && runtimeIsBusy(snapshot));
+    return this.runtimeSnapshots(projectId).some((snapshot) => snapshot.info.sessionId === sessionId && sessionOccupied(snapshot));
   }
 
   private runtimeSnapshots(projectId: string): InteractiveRuntimeSnapshot[] {
@@ -573,6 +596,8 @@ export class DesktopAgentManager {
         observed.set(id, { runId: running.runId, readEpoch: this.sessionReadEpochs.get(key) ?? 0, pending: false });
       }
       if (event && isTerminalRunEvent(event)) observed.delete(event.sessionId);
+      // 后台反复启动失败后不再重连，会话随之变为空闲，原因要一起告诉用户。
+      if (!event && runtime.connectionFailure) this.recordRuntimeFailure(projectId, runtime.connectionFailure);
       if (!event && update.snapshot.state.kind === "idle") {
         this.projectEvents(projectId).delete(id);
         const candidate = observed.get(id);
@@ -609,12 +634,12 @@ export class DesktopAgentManager {
         if (isTerminalRunEvent(event)) {
           projectEvents.delete(event.sessionId);
         } else {
-          const sessionEvents = projectEvents.get(event.sessionId) ?? [];
+          let sessionEvents = projectEvents.get(event.sessionId) ?? [];
           const previous = sessionEvents.at(-1);
           if (event.type === "tool.input" && previous?.type === "tool.input" && previous.runId === event.runId
             && previous.toolCallId === event.toolCallId && previous.tool === event.tool) sessionEvents[sessionEvents.length - 1] = event;
           else sessionEvents.push(event);
-          if (sessionEvents.length > 4_000) sessionEvents.splice(0, sessionEvents.length - 4_000);
+          if (sessionEvents.length > 4_000) sessionEvents = compactLiveTimelineEvents(sessionEvents);
           projectEvents.set(event.sessionId, sessionEvents);
         }
         if (!this.closing && isTerminalRunEvent(event) && (this.state.activeProjectId() !== projectId || this.state.selectedSessionId(projectId) !== event.sessionId)) {
@@ -702,8 +727,7 @@ export class DesktopAgentManager {
     const snapshots = this.runtimeSnapshots(projectId);
     const document = await this.projects.openSession(project, sessionId, snapshots, this.projectEvents(projectId), true);
     const runtimeSnapshot = this.runtimeSnapshots(projectId).find((snapshot) => snapshot.info.sessionId === sessionId);
-    const runtimeError = this.runtimeErrors.get(projectId);
-    const writerConflict = this.writerConflicts.get(`${projectId}\0${sessionId}`);
+    const issue = this.sessionIssue(projectId, sessionId);
     if (this.isRuntimeLifetimeCurrent(projectId, lifetime)) {
       this.scheduleSessionRead(project, sessionId, document.session.metadataRevision);
       if (this.residentRuntime(projectId) === undefined && !this.runtimeInitializations.has(projectId)) {
@@ -716,8 +740,7 @@ export class DesktopAgentManager {
         ...document.session,
         unread: false
       },
-      writerConflict,
-      runtimeError,
+      ...issue,
       runtimeSnapshot
     };
   }
@@ -874,18 +897,20 @@ export class DesktopAgentManager {
     const requestIds = { messageId };
     if (delivery === "steer" && !runtimeIsBusy(snapshot)) throw new Error("当前任务已结束，补充未发送。");
     if (runtimeIsBusy(snapshot)) {
-      const queued: HostOperationResult<import("../../../runtime/InteractiveAgentRuntime.js").QueuedAgentMessage> = await runtime.queueRunMessageForSession(targetSessionId, prompt, delivery === "steer" ? "steer" : "queue", agentAttachments, requestIds, expectedRunId);
-      if (!queued.accepted || queued.result === undefined) {
-        throw errorFromHostOperation(queued);
+      const queued: HostOperationResult<import("../../../runtime/InteractiveAgentRuntime.js").QueuedAgentMessage> = await runtime.queueRunMessageForSession(
+        targetSessionId, prompt, delivery === "steer" ? "steer" : "queue", agentAttachments, requestIds, expectedRunId, { promptContext, capabilitySelection, fastMode });
+      if (queued.accepted && queued.result) {
+        if (this.draftSessionIds.get(projectId) === targetSessionId) this.draftSessionIds.delete(projectId);
+        if (!keepSelection && this.state.selectedSessionId(projectId) === selectedBeforeSend) await this.rememberSelection(projectId, targetSessionId);
+        recordPerfPhase("desktop.sendPrompt", sendPerfStartedAt, { projectId, queued: true }, project.path);
+        return {
+          sessionId: targetSessionId,
+          runId: queued.result.runId,
+          messageId: queued.result.messageId
+        };
       }
-      if (this.draftSessionIds.get(projectId) === targetSessionId) this.draftSessionIds.delete(projectId);
-      if (!keepSelection && this.state.selectedSessionId(projectId) === selectedBeforeSend) await this.state.setSelectedSession(projectId, targetSessionId);
-      recordPerfPhase("desktop.sendPrompt", sendPerfStartedAt, { projectId, queued: true }, project.path);
-      return {
-        sessionId: targetSessionId,
-        runId: queued.result.runId,
-        messageId: queued.result.messageId
-      };
+      // 回合恰好在这之间结束时改为直接发送。
+      if (delivery === "steer" || runtimeIsBusy(runtime.getSnapshot(targetSessionId))) throw errorFromHostOperation(queued);
     }
     const info = snapshot.info;
     const accepted = await runtime.submitRunForSession(
@@ -899,7 +924,7 @@ export class DesktopAgentManager {
     );
     if (!accepted.accepted || accepted.result === undefined) throw errorFromHostOperation(accepted);
     if (this.draftSessionIds.get(projectId) === targetSessionId) this.draftSessionIds.delete(projectId);
-    if (!keepSelection && this.state.selectedSessionId(projectId) === selectedBeforeSend) await this.state.setSelectedSession(projectId, info.sessionId);
+    if (!keepSelection && this.state.selectedSessionId(projectId) === selectedBeforeSend) await this.rememberSelection(projectId, info.sessionId);
     recordPerfPhase("desktop.sendPrompt", sendPerfStartedAt, { projectId, queued: false }, project.path);
     return {
       sessionId: info.sessionId,
@@ -924,41 +949,49 @@ export class DesktopAgentManager {
     sessionId: string | undefined,
     personalization?: DesktopChatPersonalizationOverride
   ): Promise<{ managed: ManagedRuntime; snapshot: InteractiveRuntimeSnapshot }> {
+    const { managed, sessionId: target } = await this.loadSession(projectId, sessionId, false);
+    if (personalization !== undefined) await this.applyPersonalization(managed.runtime, target, personalization);
+    return { managed, snapshot: managed.runtime.getSnapshot(target) };
+  }
+
+  /** 让后台加载会话。后台本身启动失败由 getRuntime 记录，这里的失败只属于这个会话。 */
+  private async loadSession(projectId: string, sessionId: string | undefined, focus: boolean): Promise<{ managed: ManagedRuntime; sessionId: string }> {
     const lifetime = this.runtimeLifetime(projectId);
+    const managed = await this.ensureRuntime(projectId);
     try {
-      const primary = await this.ensureRuntime(projectId);
-      const target = await primary.runtime.ensureSession({ sessionId, writeIntent: true, focus: false });
+      const target = await managed.runtime.ensureSession({ sessionId, writeIntent: true, focus });
       this.writerConflicts.delete(`${projectId}\0${target.sessionId}`);
-      if (personalization !== undefined) {
-        const state = await primary.runtime.getPersonalizationState(target.sessionId);
-        await primary.runtime.updateChatPersonalization(personalization, state.catalogRevision, target.sessionId);
-      }
-      return { managed: primary, snapshot: primary.runtime.getSnapshot(target.sessionId) };
+      this.clearRuntimeFailure(projectId, target.sessionId);
+      return { managed, sessionId: target.sessionId };
     } catch (error) {
-      if (this.isRuntimeLifetimeCurrent(projectId, lifetime)) this.recordRuntimeFailure(projectId, error);
+      if (this.isRuntimeLifetimeCurrent(projectId, lifetime)) this.recordRuntimeFailure(projectId, error, sessionId);
       throw error;
     }
   }
 
-  private async resolveSessionRuntime(projectId: string, sessionId: string, focus = true): Promise<ManagedRuntime> {
-    const lifetime = this.runtimeLifetime(projectId);
-    try {
-      const primary = await this.ensureRuntime(projectId);
-      await primary.runtime.ensureSession({ sessionId, writeIntent: true, focus });
-      this.writerConflicts.delete(`${projectId}\0${sessionId}`);
-      return primary;
-    } catch (error) {
-      if (this.isRuntimeLifetimeCurrent(projectId, lifetime)) this.recordRuntimeFailure(projectId, error);
-      throw error;
-    }
+  private async applyPersonalization(runtime: ManagedRuntime["runtime"], sessionId: string, personalization: DesktopChatPersonalizationOverride): Promise<void> {
+    const state = await runtime.getPersonalizationState(sessionId);
+    await runtime.updateChatPersonalization(personalization, state.catalogRevision, sessionId);
+  }
+
+  private async resolveSessionRuntime(projectId: string, sessionId: string): Promise<ManagedRuntime> {
+    return (await this.loadSession(projectId, sessionId, true)).managed;
+  }
+
+  /** 消息已经交给后台，只是没记住当前会话，不能让界面当作发送失败而再发一次。 */
+  private async rememberSelection(projectId: string, sessionId: string): Promise<void> {
+    await this.state.setSelectedSession(projectId, sessionId).catch((error: unknown) => {
+      console.warn("[Desktop] 没有保存当前会话：", redactSecrets(error instanceof Error ? error.message : String(error)));
+    });
   }
 
   async resumeInterruptedTurn(projectId: string, sessionId: string, keepSelection = false): Promise<DesktopRunReceipt | undefined> {
     const { runtime } = await this.resolveSessionRuntime(projectId, sessionId);
     const submitted = await runtime.startInterruptedTurnForSession(sessionId, undefined, "newTurn");
     if (!submitted) return undefined;
-    if (!keepSelection) await this.state.setSelectedSession(projectId, sessionId);
-    this.observeRunCompletion(projectId, submitted.completion);
+    if (!keepSelection) await this.rememberSelection(projectId, sessionId);
+    // 结果从会话事件里取；后台中途退出由 wireRuntimeEvents 处理。
+    void submitted.completion.catch(() => undefined);
     return {
       sessionId,
       runId: submitted.runId,
@@ -973,7 +1006,9 @@ export class DesktopAgentManager {
     input: string,
     attachments: DesktopAttachment[],
     idempotencyKey?: string,
-    keepSelection = false
+    keepSelection = false,
+    capabilitySelection?: AgentCapabilitySelection,
+    fastMode?: boolean
   ): Promise<DesktopRunReceipt> {
     return await this.runIdempotently(projectId, "edit", idempotencyKey, async () => await this.editPromptOnce(
       projectId,
@@ -981,7 +1016,9 @@ export class DesktopAgentManager {
       userMessageIndex,
       input,
       attachments,
-      keepSelection
+      keepSelection,
+      capabilitySelection,
+      fastMode
     ));
   }
 
@@ -992,7 +1029,8 @@ export class DesktopAgentManager {
     input: string,
     attachments: DesktopAttachment[],
     idempotencyKey?: string,
-    keepSelection = false
+    keepSelection = false,
+    fastMode?: boolean
   ): Promise<DesktopRunReceipt> {
     return await this.runIdempotently(projectId, "retry", idempotencyKey, async () => {
       const managed = await this.resolveSessionRuntime(projectId, sessionId);
@@ -1016,9 +1054,9 @@ export class DesktopAgentManager {
       const prompt = splitAttachmentReferences(input).text;
       const agentAttachments = await loadAgentAttachments(await this.projects.dataRoot(project), retryAttachments);
       const requestIds = { retryOfMessageId: targetMessageId };
-      const accepted = await runtime.submitRunForSession(sessionId, prompt, agentAttachments, requestIds);
+      const accepted = await runtime.submitRunForSession(sessionId, prompt, agentAttachments, requestIds, undefined, undefined, fastMode);
       if (!accepted.accepted || accepted.result === undefined) throw errorFromHostOperation(accepted);
-      if (!keepSelection) await this.state.setSelectedSession(projectId, sessionId);
+      if (!keepSelection) await this.rememberSelection(projectId, sessionId);
       return { sessionId, runId: accepted.result.runId, messageId: accepted.result.messageId };
     });
   }
@@ -1040,7 +1078,9 @@ export class DesktopAgentManager {
     userMessageIndex: number | string,
     input: string,
     attachments: DesktopAttachment[],
-    keepSelection: boolean
+    keepSelection: boolean,
+    capabilitySelection?: AgentCapabilitySelection,
+    fastMode?: boolean
   ): Promise<DesktopRunReceipt> {
     const managed = await this.resolveSessionRuntime(projectId, sessionId);
     const { runtime } = managed;
@@ -1060,9 +1100,9 @@ export class DesktopAgentManager {
       retryOfMessageId: targetMessageId,
       replaceUserMessageId: targetMessageId
     };
-    const accepted = await runtime.submitRunForSession(sessionId, prompt, agentAttachments, requestIds);
+    const accepted = await runtime.submitRunForSession(sessionId, prompt, agentAttachments, requestIds, undefined, capabilitySelection, fastMode);
     if (!accepted.accepted || accepted.result === undefined) throw errorFromHostOperation(accepted);
-    if (!keepSelection) await this.state.setSelectedSession(projectId, sessionId);
+    if (!keepSelection) await this.rememberSelection(projectId, sessionId);
     return {
       sessionId,
       runId: accepted.result.runId,
@@ -2271,7 +2311,7 @@ export class DesktopAgentManager {
     return await (await this.ensureRuntime(projectId)).runtime.compactConversation(hint);
   }
 
-  async runSlashCommand(projectId: string, sessionId: string | undefined, input: string): Promise<DesktopSlashResult> {
+  async runSlashCommand(projectId: string, sessionId: string | undefined, input: string, settings: DesktopGoalSettings = {}): Promise<DesktopSlashResult> {
     const [command, action] = input.trim().split(/\s+/u);
     if (command === "/memories") {
       const patch = memoryPolicyPatch(action);
@@ -2294,15 +2334,26 @@ export class DesktopAgentManager {
       throw new Error("请先用 /goal set <目标> 设置当前会话目标。");
     }
     this.projects.requireProject(projectId);
-    const targetSessionId = sessionId ?? this.draftSessionIds.get(projectId) ?? randomUUID();
-    if (sessionId === undefined) this.draftSessionIds.set(projectId, targetSessionId);
     if (!["session.goal.get", "session.goal.pause", "session.goal.clear"].includes(operation ?? "")) await this.requireConfiguredModel(projectId);
+    const targetSessionId = sessionId ?? (settings.isolated ? await this.worktreeDraft(projectId) : this.draftSessionIds.get(projectId) ?? randomUUID());
+    if (sessionId === undefined) this.draftSessionIds.set(projectId, targetSessionId);
     const managed = await this.ensureRuntime(projectId);
     if (sessionId === undefined) {
       await managed.runtime.ensureSession({ sessionId: targetSessionId, focus: false, writeIntent: operation === "session.goal.set" });
     } else await managed.runtime.focusSession(sessionId);
+    if (operation === "session.goal.set") {
+      // 目标会自动续跑，后续每一轮都没有输入框可读。先把选好的设置写进会话，再开始第一轮。
+      const { personalization, toolSelection, fastMode } = settings;
+      if (personalization) await this.applyPersonalization(managed.runtime, targetSessionId, personalization);
+      // 新会话在第一条消息写入前靠这条记录才能打开。
+      if (sessionId === undefined || toolSelection || fastMode !== undefined) {
+        await this.projects.updateSessionMetadata(this.projects.requireProject(projectId), targetSessionId, { toolSelection, fastMode }, undefined, true);
+      }
+    }
     const result = await managed.runtime.executeCommand(input, "desktop", targetSessionId);
     if (!result) throw new Error(`未知命令：${input.trim().split(/\s+/, 1)[0] ?? input}`);
+    // 会话已经建好，下一个新任务不能再落到它里面。
+    if (operation === "session.goal.set" && this.draftSessionIds.get(projectId) === targetSessionId) this.draftSessionIds.delete(projectId);
     return operation?.startsWith("session.goal.") ? { ...result, sessionId: targetSessionId } : result;
   }
 
@@ -2538,12 +2589,12 @@ export class DesktopAgentManager {
     return await runtime.subscribeRuntimeEvents({ afterSequence, limit });
   }
 
-  /** 连上（必要时启动）项目 Host 后读取定时任务；连接随后保留，Host 才会按时触发。 */
   /** 只建立到项目 Host 的连接，不读取工作区；Host 是否常驻由它自己的后台职责决定。 */
   async connectRuntime(projectId: string): Promise<void> {
     await this.ensureRuntime(projectId);
   }
 
+  /** 连上（必要时启动）项目 Host 后读取定时任务；连接随后保留，Host 才会按时触发。 */
   async listAutomations(projectId: string): Promise<unknown> {
     const { runtime } = await this.ensureRuntime(projectId);
     return await runtime.automationList();
@@ -2621,8 +2672,8 @@ export class DesktopAgentManager {
     this.liveEvents.delete(projectId);
     this.draftSessionIds.delete(projectId);
     this.runtimeErrors.delete(projectId);
-    for (const key of this.writerConflicts.keys()) {
-      if (key.startsWith(`${projectId}\0`)) this.writerConflicts.delete(key);
+    for (const sessions of [this.writerConflicts, this.sessionErrors]) for (const key of sessions.keys()) {
+      if (key.startsWith(`${projectId}\0`)) sessions.delete(key);
     }
     const managed = this.runtimes.get(projectId);
     this.runtimes.delete(projectId);
@@ -2680,15 +2731,25 @@ export class DesktopAgentManager {
     }
   }
 
-  async pauseAllForExit(timeoutMs = 2_500): Promise<void> {
-    const projectIds = new Set(this.runtimes.keys());
-    await Promise.all([...projectIds].flatMap((projectId) => this.runtimeEntries(projectId).map(async ({ runtime }) => {
+  /**
+   * 暂停应用启动的任务。`exiting` 表示应用随后退出，后台不再接收它的新任务；应用会留下来时必须为假，否则之后发不出消息。
+   * 有任务的后台没有收到暂停请求时报错。已经收到的由后台自己收尾，这里只等一小会儿。
+   */
+  async pauseTasks(exiting: boolean, timeoutMs = 2_500): Promise<void> {
+    const entries = [...this.runtimes.keys()].flatMap((projectId) => this.runtimeEntries(projectId).map(({ runtime }) => ({ projectId, runtime })));
+    const unreachable = (await Promise.all(entries.map(async ({ projectId, runtime }) => {
       const deadline = Date.now() + timeoutMs;
-      const runs = await waitForRuntimeOperation(runtime.pauseOwnedRunsForExit(), remainingTimeout(deadline));
+      const running = this.isProjectRunning(projectId);
+      const runs = await waitForRuntimeOperation(runtime.pauseOwnedRuns(exiting), timeoutMs);
       await Promise.all((runs ?? []).map(async ({ sessionId }) => {
         await waitForRuntimeIdle(runtime, remainingTimeout(deadline), sessionId);
       }));
-    })));
+      return !runs && running ? [this.projects.requireProject(projectId).name] : [];
+    }))).flat();
+    if (unreachable.length === 0) return;
+    // 应用会留下来，撤回退出标记。
+    if (exiting) for (const { runtime } of entries) void runtime.pauseOwnedRuns(false).catch(() => undefined);
+    throw new Error(`${unreachable.map((name) => `“${name}”`).join("、")}的后台没有回应，任务可能仍在运行。`);
   }
 
   async detachBrowserAutomation(): Promise<void> {
@@ -2851,18 +2912,6 @@ export class DesktopAgentManager {
     }
   }
 
-  private observeRunCompletion(projectId: string, completion: Promise<AgentRunOutcome>): void {
-    void completion.then(
-      (outcome) => {
-        if (outcome.status === "completed") this.runtimeErrors.delete(projectId);
-      },
-      (error: unknown) => {
-        if (isBusyAdmissionError(error)) return;
-        this.recordRuntimeFailure(projectId, error);
-      }
-    );
-  }
-
   private async initializeRuntime(projectId: string, allowSpawn: boolean, lifetime: symbol): Promise<ManagedRuntime | undefined> {
     const project = this.projects.requireProject(projectId);
     if (project.missing) throw new Error(`Project path is unavailable: ${project.path}`);
@@ -2946,7 +2995,7 @@ export class DesktopAgentManager {
       this.runtimes.set(projectId, managed);
       published = true;
       for (const entry of runtime.runtimeSnapshots()) {
-        this.emit(projectId, { snapshot: entry.snapshot }, { sessionId: entry.sessionId, primary: entry.primary });
+        this.emit(projectId, { snapshot: entry.snapshot, resync: true }, { sessionId: entry.sessionId, primary: entry.primary });
       }
       this.runtimeErrors.delete(projectId);
       return managed;
@@ -3556,10 +3605,6 @@ function formatModelConnectionError(error: unknown): string {
     parts.push(cause.message);
   }
   return parts.filter(Boolean).join(" · ") || "连接失败";
-}
-
-function isBusyAdmissionError(error: unknown): boolean {
-  return error instanceof Error && error.message.includes("while the runtime is busy");
 }
 
 function formatRuntimeInitializationError(error: unknown): DesktopRuntimeError {

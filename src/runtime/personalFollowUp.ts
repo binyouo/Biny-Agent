@@ -58,7 +58,7 @@ export class PersonalFollowUps {
     const event = update.event;
     if (!event) return;
     if (event.type === "message.user") {
-      // 运行中插入或排队的消息归原来那一轮；source 为 auto 的是不在场时的回合。
+      // 运行中插入的消息归原来那一轮；source 为 auto 的不是你写的。
       // Telegram 进主对话的私信由桥接进程把这一轮的回复发回去；跟进的那一轮发不回 Telegram，所以只挂回执、不跟进。
       if (!("source" in event && event.source)) {
         // 快速连发时串行放行，避免旧快照覆盖已经投递的状态。

@@ -51,6 +51,9 @@ export class BridgeSessionView {
   /** 从磁盘补读的更早事件，接在 base 这个位置之前。 */
   private earlier: { base: string; events: SessionEvent[]; cursor?: string } | undefined;
   private sentState: string | undefined;
+  private queued: readonly string[] = [];
+  /** 独立工作树会话的代码目录，在项目目录里执行时没有。 */
+  checkout: string | undefined;
 
   constructor(readonly projectId: string, readonly sessionId: string, readonly view: number, private readonly pagedFromCheckpoint: boolean) {}
 
@@ -123,8 +126,10 @@ export class BridgeSessionView {
     this.expandedTurns = target === undefined ? this.expandedTurns + checkpointPageTurns : Number.MAX_SAFE_INTEGER;
   }
 
+  /** 重新发送完整画面，包括运行状态。 */
   requireReset(): void {
     this.frames.requireReset();
+    this.sentState = undefined;
   }
 
   /** 主时间线的回合，或某个子代理记录里的回合。 */
@@ -198,9 +203,10 @@ export class BridgeSessionView {
     return true;
   }
 
-  /** 与上次发出的画面比较，没有变化时返回 undefined。 */
-  frame(context: Omit<BridgeTimelineContext, "sessionId">): BridgeTimelineFrame | undefined {
+  /** 与上次发出的画面比较，没有变化时返回 undefined。queued 是后台仍会发送的排队消息。 */
+  frame(context: Omit<BridgeTimelineContext, "sessionId">, queued: readonly string[]): BridgeTimelineFrame | undefined {
     if (!this.document) return undefined;
+    this.queued = queued;
     const turns = this.rewritten(this.turns());
     return this.frames.next({ projectId: this.projectId, sessionId: this.sessionId, view: this.view, stored: this.hasStored() }, turns, this.startOf(turns), context);
   }
@@ -222,7 +228,7 @@ export class BridgeSessionView {
   private hasEditedTurn(turns: TimelineTurn[], runId: string): boolean {
     // 消息可能在回执之前已落盘。用同一轮的用户事件关联实时流和历史快照。
     const live = this.live.find((event) => event.runId === runId && event.type === "message.user");
-    const saved = live ? undefined : this.events().findLast((event) => event.type === "user_message" && event.runtime?.runId === runId);
+    const saved = live ? undefined : this.events().findLast((event) => event.type === "user_message" && !event.auditOnly && event.runtime?.runId === runId);
     const id = live?.type === "message.user" ? live.messageId : saved?.type === "user_message" ? saved.messageId : undefined;
     return id !== undefined && turns.some((turn) => turn.userMessageId === id);
   }
@@ -253,7 +259,7 @@ export class BridgeSessionView {
       this.live = appendLiveTimelineEvents(this.live, this.incoming);
       this.incoming = [];
     }
-    return this.projector.update({ sessionId: this.sessionId, events: this.events(), liveEvents: this.live });
+    return this.projector.update({ sessionId: this.sessionId, events: this.events(), liveEvents: this.live, queued: this.queued });
   }
 
   private merged: { document: DesktopSessionDocument; earlier?: object; cut?: object; events: SessionEvent[] } | undefined;
@@ -266,7 +272,7 @@ export class BridgeSessionView {
     // 投影器按数组身份识别历史有没有变，合并结果要保持稳定。
     if (this.merged?.document !== document || this.merged.earlier !== earlier || this.merged.cut !== cut) {
       const events = [...earlier?.events ?? [], ...document.events];
-      const end = cut ? events.findIndex((event) => event.type === "user_message" && event.messageId === cut.messageId) : -1;
+      const end = cut ? events.findIndex((event) => event.type === "user_message" && !event.auditOnly && event.messageId === cut.messageId) : -1;
       this.merged = { document, earlier, cut, events: end < 0 ? events : events.slice(0, end) };
     }
     return this.merged.events;

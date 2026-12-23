@@ -21,7 +21,7 @@ export class ThreadBriefStore {
     await mkdir(this.directory, { recursive: true, mode: 0o700 });
     const file = path.join(this.directory, "thread-briefs.sqlite");
     this.database = new DatabaseSync(file);
-    this.database.exec(`PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;
+    this.database.exec(`PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS brief_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS thread_briefs (id TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS brief_suggestions (id TEXT PRIMARY KEY, signature TEXT UNIQUE NOT NULL, value TEXT NOT NULL);

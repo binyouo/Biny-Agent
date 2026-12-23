@@ -8,6 +8,7 @@ import { listAllSessionFiles, sessionIdFromFile } from "./store.js";
 import { withLocalFileWriteLock } from "../utils/localFileLock.js";
 import { maxSessionFileBytes } from "./limits.js";
 import { publicAssistantMessage } from "./publicMessage.js";
+import { isQueuedMessageReceipt } from "./queuedMessages.js";
 
 const generatedMarker = "<!-- biny:conversation-markdown -->\n";
 export const conversationMirrorIntervalMs = 30 * 60 * 1_000;
@@ -50,7 +51,7 @@ export async function archiveConversationMarkdown(agentDir = globalAgentDir()): 
           text = bytes.subarray(0, offset).toString("utf8");
         } finally { await handle.close(); }
         const events = parseSessionEvents(text.slice(0, text.lastIndexOf("\n") + 1));
-        const messages = events.filter((event) => event.type === "user_message" || event.type === "assistant_message");
+        const messages = events.filter((event) => event.type === "user_message" || event.type === "assistant_message").filter((event) => !isQueuedMessageReceipt(event));
         const target = path.join(directory, `${id}.md`);
         if (!messages.length) {
           if (await removeGeneratedFile(target)) result.removed += 1;

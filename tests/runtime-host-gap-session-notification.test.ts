@@ -79,7 +79,7 @@ function fixture(focus = "b") {
   const state = Object.create(methods) as State;
   Object.assign(state, {
     focusedSessionId: focus, hostEpoch: "epoch-a", consumedHostEpoch: "epoch-a",
-    consumedSequence: 1, sequence: 1, snapshots: new Map(), snapshotSequences: new Map(),
+    consumedSequence: 1, sequence: 1, snapshots: new Map(), previousSnapshots: new Map(), snapshotSequences: new Map(),
     runtimeSessions: [], pendingUpdates: [], listeners: new Set(), allListeners: new Set(), sessionListReads: new Set()
   });
   state.applySessionSummaries(summaries(snap("a"), snap("b", 1, "runs")), 1);

@@ -201,3 +201,39 @@ test("只读附件展示支持固定导入命名空间，拒绝任意嵌套与�
     assert.ok(!entry?.textContent?.includes("路径穿越"));
   });
 });
+
+test("后台仍会发送的排队消息不算未投递，丢失后才进入恢复展示", async () => {
+  await persisted(async (file) => {
+    const events = await roundTrip(file, [user, { ...receipt("held", "original", 2), metadata: { queuedDelivery: "queue" } }, ...answer("answer", "original", 3)]);
+    const projector = createSessionTimelineProjector();
+    const shown = (queued?: string[]): boolean => render(projector.update({ sessionId: "held", events, liveEvents: [], queued }))
+      .querySelector('[data-saved-message-id="held"]') !== null;
+    assert.deepEqual([shown(["held"]), shown(), shown(["held"])], [false, true, false]);
+  });
+});
+
+test("合并发送的排队消息落在新一轮里，不截断上一轮，也不再列为未投递", async () => {
+  await persisted(async (file) => {
+    const queued = (id: string, seq: number) => ({ ...receipt(id, "original", seq), metadata: { queuedDelivery: "queue" } });
+    const events = await roundTrip(file, [user, queued("one", 2), queued("two", 3), ...answer("answer", "original", 4)]);
+    const content = "已保存 one\n\n已保存 two";
+    const live: AgentHostEvent = { sessionId: "merged", runId: "next", timestamp: "2026-10-07T00:00:00Z", type: "message.user", messageId: "one", content, queuedMessageIds: ["one", "two"] };
+    const delivered = await roundTrip(file, [...events,
+      { type: "user_message", messageId: "one", parentMessageId: "answer", slotId: "one", content, metadata: { queuedMessageIds: ["one", "two"] }, runtime: runtime("next", 6) }]);
+    for (const turns of [createSessionTimelineProjector().update({ sessionId: "merged", events, liveEvents: [live] }), buildSessionTimeline(delivered, []), buildSessionTimeline(delivered, [live])]) {
+      assert.deepEqual(turns.map((turn) => [turn.user, turn.assistant, turn.savedMessages]), [["原始任务", "回答 answer", undefined], [content, "", undefined]]);
+    }
+  });
+});
+
+test("暂停后留下的排队消息插进新一轮时，显示在那一轮的待补充里", async () => {
+  await persisted(async (file) => {
+    const events = await roundTrip(file, [user, { ...receipt("held", "original", 2), metadata: { queuedDelivery: "queue" } }, ...answer("answer", "original", 3), terminal("original", 5),
+      { type: "user_message", messageId: "next", parentMessageId: "answer", slotId: "next", content: "继续", runtime: runtime("next-run", 6) },
+      { type: "message_metadata", messageId: "held", metadata: { queuedDelivery: "steer" }, runtime: runtime("next-run", 7) }]);
+    const base = { sessionId: "held", runId: "next-run", timestamp: "2026-10-07T00:00:00Z" };
+    const turns = createSessionTimelineProjector().update({ sessionId: "held", events, liveEvents: [{ ...base, type: "message.user", messageId: "next", content: "继续" },
+      { ...base, type: "run.started", input: "继续", messageId: "reserved", skills: [], model: { alias: "fake", provider: "fake", label: "fake", reasoning: "off" } }] });
+    assert.deepEqual(turns.map((turn) => [turn.user, turn.savedMessages, turn.pendingSteering?.map((item) => item.messageId)]), [["原始任务", undefined, undefined], ["继续", undefined, ["held"]]]);
+  });
+});

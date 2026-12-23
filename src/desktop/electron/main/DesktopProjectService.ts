@@ -650,9 +650,9 @@ export class DesktopProjectService {
     });
     if (!stored) throw new Error(`Session not found: ${sessionId}`);
     const catalogRecord = await readSessionCatalogRecord(dataRoot, sessionId);
-    // 主对话先建目录记录和空文件。第一条用户消息到达前还没有事件摘要。
-    const summary = stored.summary ?? (paged && stored.sizeBytes === 0 && catalogRecord ? {
-      fileName: `${sessionId}.jsonl`, firstUserMessage: "", lastAssistantMessage: "", eventCount: 0,
+    // 主对话和刚设好目标的会话先有目录记录，第一条用户消息写入前还没有事件摘要。
+    const summary = stored.summary ?? (catalogRecord ? {
+      fileName: `${sessionId}.jsonl`, firstUserMessage: "", lastAssistantMessage: "", eventCount: stored.events.length,
       createdAt: catalogRecord.createdAt, updatedAt: catalogRecord.updatedAt
     } : undefined);
     if (!summary) throw new Error(`Session not found: ${sessionId}`);
@@ -726,9 +726,10 @@ export class DesktopProjectService {
     project: DesktopProject,
     sessionId: string,
     patch: SessionCatalogMetadataPatch,
-    expectedRevision?: string
+    expectedRevision?: string,
+    draft = false
   ): Promise<SessionCatalogRecord> {
-    return await updateSessionCatalogMetadata(this.projectRoot(project), sessionId, patch, expectedRevision);
+    return await updateSessionCatalogMetadata(this.projectRoot(project), sessionId, patch, expectedRevision, { draft });
   }
 
   async markSessionRead(
@@ -760,6 +761,19 @@ export class DesktopProjectService {
       }
     });
     return targetSessionId;
+  }
+
+  /** 会话是否收到过这条消息，包括还在排队的。读不到内容时报错，不能当成没有收到。 */
+  async hasUserMessage(projectId: string, sessionId: string, messageId: string): Promise<boolean> {
+    const project = this.requireProject(projectId);
+    if (project.missing) throw new Error(`Session not found: ${sessionId}`);
+    try {
+      const { events } = await readStoredSessionEvents(await this.storage.ensureProjectData(project), sessionId);
+      return events.some((event) => event.type === "user_message" && event.messageId === messageId);
+    } catch (error) {
+      if (isNotFound(error)) return false;
+      throw error;
+    }
   }
 
   /** 分页时用消息 ID 定位；未分页的旧调用仍按整段历史里的序号解析。 */

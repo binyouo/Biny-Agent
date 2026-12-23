@@ -131,6 +131,8 @@ export interface TimelineTurn {
   /** 这一轮是后台贴回来的结论，不是对某条消息的回复。 */
   notice?: TimelineNotice;
   pendingSteering?: { messageId: string; content: string }[];
+  /** 和这条用户消息合并发送的排队消息。 */
+  queuedMessageIds?: string[];
   userSteering?: boolean;
   savedMessages?: SavedQueuedMessage[];
   userAttachments?: AttachmentReference[];
@@ -210,6 +212,23 @@ export function liveTimelineEvents(events: AgentHostEvent[]): AgentHostEvent[] {
   return appendLiveTimelineEvents([], events);
 }
 
+/**
+ * 实时事件太多时收短：合并较早的正文增量，去掉已结束工具的过程输出；仍然太多就丢掉最早的步骤，它们已经落盘。
+ * 最近的事件保持原对象，读取会话时靠它判断哪些事件已经包含在内。
+ */
+export function compactLiveTimelineEvents(events: AgentHostEvent[]): AgentHostEvent[] {
+  const recent = Math.max(0, events.length - 1_000);
+  const started = new Set(events.flatMap((event) => event.type === "tool.started" ? [event.toolCallId] : []));
+  const finished = new Set(events.flatMap((event) => event.type === "tool.completed" || event.type === "tool.failed" ? [event.toolCallId] : []));
+  const merged = liveTimelineEvents(events.slice(0, recent).filter((event) => {
+    if (event.type === "tool.input") return !started.has(event.toolCallId);
+    return !(event.type === "tool.progress" && (event.update.kind === "stdout" || event.update.kind === "stderr") && finished.has(event.toolCallId));
+  }));
+  const dropped = Math.max(0, merged.length - 2_000);
+  const start = merged.slice(0, dropped).filter((event) => event.type === "run.started" || event.type === "message.user" && !event.delivery);
+  return [...start, ...merged.slice(dropped), ...events.slice(recent)];
+}
+
 function appendLiveReasoning(existing: string, next: string): string {
   return next ? existing + next : existing;
 }
@@ -249,13 +268,9 @@ function isSubagentNotice(event: SessionEvent): boolean {
 
 export function buildSessionTimeline(events: SessionEvent[], liveEvents: AgentHostEvent[]): TimelineTurn[] {
   events = traceOutputEvents(events);
-  const history = historicalPrefix(events.filter((event) => !isUndeliveredMessageNotice(event)), liveEvents);
-  const historicalTurns = hasVersionMetadata(history)
-    ? buildVersionedHistoricalTurns(history)
-    : buildHistoricalTurns(history);
-  const historicalUserMessages = history.filter((event) => event.type === "user_message" && !event.auditOnly && !isSubagentNotice(event)).length;
-  const liveTurns = buildLiveTurns(liveEvents, historicalUserMessages).map(attachLiveRequestMetrics(events));
-  return appendSavedMessageRecovery(mergeLiveRetryTurns(historicalTurns, liveTurns, activeSessionMessageIds(events)), savedQueuedMessages(events), liveTurns)
+  const { history, fold } = splitTimeline(events, liveEvents);
+  const liveTurns = fold.snapshot().map(attachLiveRequestMetrics(events));
+  return appendSavedMessageRecovery(mergeLiveRetryTurns(history, liveTurns, activeSessionMessageIds(events)), savedQueuedMessages(events), liveTurns)
     .map((turn) => publicTimelineTurn(turn))
     .filter(isVisibleTimelineTurn);
 }
@@ -269,7 +284,7 @@ function appendSavedMessageRecovery(turns: TimelineTurn[], saved: SavedQueuedMes
   const users = new Set(turns.flatMap((turn) => turn.userMessageId ? [turn.userMessageId] : []));
   for (const message of saved) {
     const run = message.runId ? activeRuns.get(message.runId) : undefined;
-    if (liveTurns.some(turn => turn.userMessageId === message.messageId || turn.steps.some(step => step.kind === "user" && step.messageId === message.messageId))) continue;
+    if (liveTurns.some(turn => turn.userMessageId === message.messageId || turn.queuedMessageIds?.includes(message.messageId) || turn.steps.some(step => step.kind === "user" && step.messageId === message.messageId))) continue;
     if (run) {
       if (message.delivery === "steer" && !run.pendingSteering?.some(item => item.messageId === message.messageId)) {
         const pending = pendingByRun.get(run.id) ?? [];
@@ -321,12 +336,83 @@ function hasVersionMetadata(events: SessionEvent[]): boolean {
   ));
 }
 
+/** 已结束的回合来自磁盘，进行中的回合来自实时事件。 */
+function splitTimeline(events: SessionEvent[], liveEvents: AgentHostEvent[]): { history: TimelineTurn[]; fold: LiveTimelineFold } {
+  const recorded = events.filter((event) => !isUndeliveredMessageNotice(event));
+  const resumed = resumeSavedRun(recorded, liveEvents);
+  const prefix = resumed ? recorded.slice(0, resumed.start) : historicalPrefix(recorded, liveEvents);
+  const history = hasVersionMetadata(prefix) ? buildVersionedHistoricalTurns(prefix) : buildHistoricalTurns(prefix);
+  const users = prefix.filter(isTurnMessage).length;
+  if (resumed?.turn.userMessageIndex !== undefined) resumed.turn.userMessageIndex += users;
+  const fold = createLiveTimelineFold(users + (resumed?.users ?? 0), resumed?.turn);
+  for (const event of resumed?.live ?? liveEvents) fold.apply(event);
+  return { history, fold };
+}
+
+function isTurnMessage(event: SessionEvent): boolean {
+  return event.type === "user_message" && !event.auditOnly && !isSubagentNotice(event);
+}
+
+/**
+ * 实时事件可能缺了回合的前半段：应用在执行中途重新打开，或回合太长、较早的事件已经丢弃。
+ * 缺的部分从磁盘补上，之后的实时事件接在同一轮后面。
+ */
+function resumeSavedRun(events: SessionEvent[], liveEvents: AgentHostEvent[]): { start: number; users: number; turn: TimelineTurn; live: AgentHostEvent[] } | undefined {
+  const runId = liveEvents.find(isConversationLiveEvent)?.runId;
+  const start = runId === undefined ? -1 : events.findIndex((event) => event.runtime?.runId === runId);
+  if (runId === undefined || start < 0) return undefined;
+  const end = events.findIndex((event, index) => index > start && event.runtime?.runId !== undefined && event.runtime.runId !== runId);
+  const saved = events.slice(start, end < 0 ? undefined : end);
+  const received = new Set<string>();
+  let begun = false;
+  for (const event of liveEvents) {
+    if (event.runId !== runId) continue;
+    if ("toolCallId" in event) received.add(event.toolCallId);
+    else if (event.type === "message.user" && !event.delivery) begun = true;
+  }
+  const complete = (begun || !saved.some(isTurnMessage))
+    && saved.every((event) => event.type !== "tool_call" || event.auditOnly || event.toolCallId === undefined || received.has(event.toolCallId));
+  if (complete) return undefined;
+
+  const [first, ...inserted] = scopeHistoricalLoadedSkills(saved, createHistoricalTimelineFold(saved, runId).append(saved));
+  if (!first) return undefined;
+  const turn: TimelineTurn = {
+    ...first, id: runId, startedAt: saved[0]?.time, assistantMessageId: undefined, usage: undefined, durationMs: undefined,
+    status: saved.some((event) => event.type === "turn_status") ? (inserted.at(-1) ?? first).status : "running"
+  };
+  // 执行中途插入的消息留在同一轮里，与实时画面一致。
+  for (const part of inserted) {
+    if (part.userMessageId !== undefined) turn.steps.push({
+      kind: "user", id: `${runId}:user:${part.userMessageId}`, messageId: part.userMessageId, content: part.user, attachments: part.userAttachments,
+      delivery: part.userSteering ? "steer" : "queue"
+    });
+    turn.steps.push(...part.steps);
+    turn.tools.push(...part.tools);
+    turn.skills = [...new Set([...turn.skills, ...part.skills])];
+  }
+  const finished = new Set(saved.flatMap((event) => event.type === "tool_result" ? [event.toolCallId] : []));
+  const messages = new Set(saved.flatMap((event) => event.type === "user_message" && !event.auditOnly ? [event.messageId] : []));
+  // 一步的正文和思考在它发起工具时一起落盘，此前的增量都已包含在内。
+  const writtenAt = saved.findLast((event) => event.type === "tool_call" || event.type === "assistant_message")?.time;
+  const live = liveEvents.filter((event) => {
+    if (event.runId !== runId) return true;
+    if ("toolCallId" in event) return !finished.has(event.toolCallId);
+    if (event.type === "message.user" || event.type === "steering.accepted") return !messages.has(event.messageId);
+    return writtenAt === undefined || event.timestamp > writtenAt || !savedWithStep.has(event.type);
+  });
+  return { start, users: saved.filter(isTurnMessage).length, turn, live };
+}
+
+const savedWithStep: ReadonlySet<AgentHostEvent["type"]> = new Set([
+  "assistant.delta", "assistant.completed", "reasoning.started", "reasoning.delta", "reasoning.completed", "context.retrying"
+]);
+
 function historicalPrefix(events: SessionEvent[], liveEvents: AgentHostEvent[]): SessionEvent[] {
   const firstLiveUser = liveEvents.find((event): event is Extract<AgentHostEvent, { type: "message.user" }> => event.type === "message.user");
   if (firstLiveUser) {
     for (let index = events.length - 1; index >= 0; index -= 1) {
       const event = events[index];
-      if (event?.type === "user_message" && event.messageId === firstLiveUser.messageId) return events.slice(0, index);
+      if (event?.type === "user_message" && !event.auditOnly && event.messageId === firstLiveUser.messageId) return events.slice(0, index);
     }
     const liveTimestamp = Date.parse(firstLiveUser.timestamp);
     if (!Number.isNaN(liveTimestamp)) {
@@ -346,9 +432,7 @@ function historicalPrefix(events: SessionEvent[], liveEvents: AgentHostEvent[]):
     const runId = event.runtime?.runId;
     return runId !== undefined && liveRunIds.has(runId);
   });
-  if (firstLiveRunEvent < 0) return events;
-  const keepUserMessage = !firstLiveUser && events[firstLiveRunEvent]?.type === "user_message";
-  return events.slice(0, firstLiveRunEvent + (keepUserMessage ? 1 : 0));
+  return firstLiveRunEvent < 0 ? events : events.slice(0, firstLiveRunEvent);
 }
 
 function isConversationLiveEvent(event: AgentHostEvent): boolean {
@@ -393,7 +477,7 @@ function applyHistoricalToolResult(turn: TimelineTurn, event: Extract<SessionEve
   appendLoadedSkill(turn, tool);
 }
 
-function createHistoricalTimelineFold(initialEvents: SessionEvent[]): { append(events: SessionEvent[]): TimelineTurn[] } {
+function createHistoricalTimelineFold(initialEvents: SessionEvent[], idPrefix = "history"): { append(events: SessionEvent[]): TimelineTurn[] } {
   const appendAssistant = createHistoricalAssistantAppender();
   const appendModelRequest = createHistoricalModelRequestAppender();
   const findExecutionTool = createHistoricalToolLookup();
@@ -405,7 +489,7 @@ function createHistoricalTimelineFold(initialEvents: SessionEvent[]): { append(e
   const ensureTurn = (timestamp?: string): TimelineTurn => {
     if (current) return current;
     anonymousIndex += 1;
-    current = emptyTurn(`history-${String(anonymousIndex)}`, timestamp);
+    current = emptyTurn(`${idPrefix}-${String(anonymousIndex)}`, timestamp);
     turns.push(current);
     return current;
   };
@@ -422,7 +506,7 @@ function createHistoricalTimelineFold(initialEvents: SessionEvent[]): { append(e
           if (event.auditOnly || isSubagentNotice(event)) continue;
           priorEventAt = undefined;
           anonymousIndex += 1;
-          current = emptyTurn(`history-${String(anonymousIndex)}`, event.time);
+          current = emptyTurn(`${idPrefix}-${String(anonymousIndex)}`, event.time);
           current.user = publicUserMessage(event.content);
           current.userAttachments = event.type === "user_message" ? event.attachments : undefined;
           current.userMessageIndex = userMessageIndex;
@@ -441,7 +525,7 @@ function createHistoricalTimelineFold(initialEvents: SessionEvent[]): { append(e
           if (notice) {
             // 后台结论自成一轮：没有用户消息，不能并进上一轮的回复里。
             anonymousIndex += 1;
-            current = emptyTurn(`history-${String(anonymousIndex)}`, event.time);
+            current = emptyTurn(`${idPrefix}-${String(anonymousIndex)}`, event.time);
             current.automated = true;
             current.notice = notice;
             turns.push(current);
@@ -770,11 +854,20 @@ interface LiveTimelineFold {
   snapshot(): TimelineTurn[];
 }
 
-function createLiveTimelineFold(initialUserMessageIndex: number): LiveTimelineFold {
+/** resumed 是已从磁盘读出前半段的回合，它的事件继续加在后面。 */
+function createLiveTimelineFold(initialUserMessageIndex: number, resumed?: TimelineTurn): LiveTimelineFold {
   const turns = new Map<string, TimelineTurn>();
   const order: string[] = [];
   const toolMaps = new Map<string, Map<string, TimelineTool>>();
   const stepCounts = new Map<string, { reasoning: number; assistant: number }>();
+  const addTurn = (turn: TimelineTurn): TimelineTurn => {
+    turns.set(turn.id, turn);
+    toolMaps.set(turn.id, new Map(turn.tools.map((tool) => [tool.id, tool])));
+    stepCounts.set(turn.id, { reasoning: 0, assistant: 0 });
+    order.push(turn.id);
+    return turn;
+  };
+  if (resumed) addTurn(resumed);
   const activeReasoning = new Map<string, TimelineReasoningStep>();
   const activeAssistant = new Map<string, TimelineAssistantStep>();
   let userMessageIndex = initialUserMessageIndex;
@@ -785,14 +878,7 @@ function createLiveTimelineFold(initialUserMessageIndex: number): LiveTimelineFo
   const publishedTools = new Map<string, TimelineTool>();
   const publishedSteps = new WeakMap<TimelineStep, TimelineStep>();
   const turnFor = (event: AgentHostEvent): TimelineTurn => {
-    const current = turns.get(event.runId);
-    if (current) return current;
-    const turn = emptyTurn(event.runId, event.timestamp);
-    turns.set(event.runId, turn);
-    toolMaps.set(event.runId, new Map());
-    stepCounts.set(event.runId, { reasoning: 0, assistant: 0 });
-    order.push(event.runId);
-    return turn;
+    return turns.get(event.runId) ?? addTurn(emptyTurn(event.runId, event.timestamp));
   };
   const toolFor = (event: AgentHostEvent & { toolCallId: string }, toolName = "tool"): TimelineTool => {
     const turn = turnFor(event);
@@ -938,6 +1024,7 @@ function createLiveTimelineFold(initialUserMessageIndex: number): LiveTimelineFo
         turn.userAttachments = event.attachments;
         turn.userMessageIndex = userMessageIndex;
         turn.userMessageId = event.messageId;
+        turn.queuedMessageIds = "queuedMessageIds" in event ? event.queuedMessageIds : undefined;
         turn.userSteering = event.delivery === "steer";
         turn.automated = ("source" in event && event.source === "auto") || undefined;
       }
@@ -1200,12 +1287,6 @@ function liveAssistantText(turn: TimelineTurn): string {
     .join("\n\n");
 }
 
-function buildLiveTurns(events: AgentHostEvent[], initialUserMessageIndex: number): TimelineTurn[] {
-  const fold = createLiveTimelineFold(initialUserMessageIndex);
-  for (const event of events) fold.apply(event);
-  return fold.snapshot();
-}
-
 function mergeLiveRetryTurns(history: TimelineTurn[], live: TimelineTurn[], activeIds: ReadonlySet<string>): TimelineTurn[] {
   const result = [...history];
   for (const liveTurn of live) {
@@ -1252,7 +1333,8 @@ export type TimelineActivityEvent =
   | Extract<SessionEvent, { type: "tool_execution" }>;
 
 export interface SessionTimelineProjector {
-  update(input: { sessionId: string; events: SessionEvent[]; liveEvents: AgentHostEvent[] }): TimelineTurn[];
+  /** queued 是后台仍会发送的排队消息编号，不算未投递。 */
+  update(input: { sessionId: string; events: SessionEvent[]; liveEvents: AgentHostEvent[]; queued?: readonly string[] }): TimelineTurn[];
   appendHistory(events: TimelineActivityEvent[]): TimelineTurn[];
 }
 
@@ -1267,6 +1349,7 @@ export function createSessionTimelineProjector(): SessionTimelineProjector {
   let processedTail: AgentHostEvent | undefined;
   let attachRequests = attachLiveRequestMetrics([]);
   let savedMessages: SavedQueuedMessage[] = [];
+  let queuedIds: readonly string[] = [];
   let published: TimelineTurn[] = [];
   const activityFold = createHistoricalTimelineFold([]);
   const publishedActivity = new WeakMap<object, object>();
@@ -1284,13 +1367,10 @@ export function createSessionTimelineProjector(): SessionTimelineProjector {
     events = traceOutputEvents(events);
     activeIds = activeSessionMessageIds(events);
     savedMessages = savedQueuedMessages(events);
-    const history = historicalPrefix(events.filter((event) => !isUndeliveredMessageNotice(event)), liveEvents);
+    const source = splitTimeline(events, liveEvents);
     attachRequests = attachLiveRequestMetrics(events);
-    historyTurns = (hasVersionMetadata(history) ? buildVersionedHistoricalTurns(history) : buildHistoricalTurns(history)).map((turn) => publicTimelineTurn(turn)).filter(isVisibleTimelineTurn);
-    const historicalUserMessages = history.filter((event) => event.type === "user_message" && !event.auditOnly && !isSubagentNotice(event)).length;
-    const nextFold = createLiveTimelineFold(historicalUserMessages);
-    for (const event of liveEvents) nextFold.apply(event);
-    fold = nextFold;
+    historyTurns = source.history.map((turn) => publicTimelineTurn(turn)).filter(isVisibleTimelineTurn);
+    fold = source.fold;
     processedLive = liveEvents.length;
     processedTail = liveEvents.at(-1);
   };
@@ -1307,7 +1387,7 @@ export function createSessionTimelineProjector(): SessionTimelineProjector {
       }).filter(isVisibleTimelineTurn);
       return activityTurns;
     },
-    update({ sessionId: nextSessionId, events, liveEvents }): TimelineTurn[] {
+    update({ sessionId: nextSessionId, events, liveEvents, queued = [] }): TimelineTurn[] {
       const firstUser = liveEvents.find((event) => event.type === "message.user");
       const nextTail = liveEvents[processedLive - 1];
       const changedTail = processedTail !== nextTail;
@@ -1328,8 +1408,12 @@ export function createSessionTimelineProjector(): SessionTimelineProjector {
         || events !== eventsRef
         || liveEvents.length < processedLive
         || firstUser !== firstLiveUser
+        // 第一条实时事件可能接在磁盘上已有的回合后面。
+        || processedLive === 0 && liveEvents.length > 0
         || (changedTail && tailSuffix === undefined && widgetTail === undefined);
-      if (!mustReset && !changedTail && liveEvents.length === processedLive) return published;
+      const sameQueue = queued.length === queuedIds.length && queued.every((id, index) => id === queuedIds[index]);
+      if (!mustReset && !changedTail && liveEvents.length === processedLive && sameQueue) return published;
+      queuedIds = queued;
       if (mustReset) {
         sessionId = nextSessionId;
         eventsRef = events;
@@ -1351,7 +1435,8 @@ export function createSessionTimelineProjector(): SessionTimelineProjector {
       if (!savedMessages.length && !liveTurns.some(turn => turn.retryOfMessageId !== undefined)) {
         published = historyTurns.concat(liveWithMetrics);
       } else {
-        published = appendSavedMessageRecovery(mergeLiveRetryTurns(historyTurns, liveWithMetrics, activeIds), savedMessages, liveTurns).filter(isVisibleTimelineTurn);
+        const undelivered = savedMessages.filter((message) => !queuedIds.includes(message.messageId));
+        published = appendSavedMessageRecovery(mergeLiveRetryTurns(historyTurns, liveWithMetrics, activeIds), undelivered, liveTurns).filter(isVisibleTimelineTurn);
       }
       return published;
     }

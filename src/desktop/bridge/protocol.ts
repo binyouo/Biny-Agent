@@ -36,6 +36,10 @@ export const bridgeOperations = {
   "hello": z.object({ protocol: z.number().int(), client: z.string().max(120).optional() }),
   "bootstrap": z.object({}).default({}),
   "ping": z.object({}).default({}),
+  /** 主窗口已关闭，应用可能仍在后台运行。 */
+  "window.closed": z.object({}).default({}),
+  /** 退出前暂停正在运行的任务，进度保留在会话里。 */
+  "tasks.pause": z.object({}).default({}),
   "shutdown": z.object({}).default({}),
   // 桌面接口按名称调用，参数顺序与 DesktopApi 相同，由同一份处理函数校验。
   "desktop": z.object({ method: z.string().refine((value): value is keyof typeof desktopIpc => Object.hasOwn(desktopIpc, value), "未知的桌面接口。"), args: z.array(z.unknown()).max(12).default([]) }),
@@ -64,7 +68,8 @@ export const bridgeOperations = {
   // 用当前规则在本机试测一段文字，内容不保存也不外发。省略文字时只返回样例。
   "privacy.preview": z.object({ text: z.string().max(20_000).default("") }),
   "render.diagram": z.union([
-    z.object({ language: z.enum(["mermaid", "infographic"]), code: z.string().trim().min(1).max(64_000), dark: z.boolean() }),
+    // network 只在用户点按加载图标后为真。
+    z.object({ language: z.enum(["mermaid", "infographic"]), code: z.string().trim().min(1).max(64_000), dark: z.boolean(), network: z.boolean().optional() }),
     z.object({ language: z.literal("math"), dark: z.boolean(), formulas: z.array(z.object({
       tex: z.string().min(1).max(4096), size: z.number().min(6).max(96), display: z.boolean()
     })).min(1).max(32) })
@@ -74,6 +79,8 @@ export const bridgeOperations = {
     sessionId: id.optional(), text: prompt, attachments: z.array(attachment).max(20).default([]),
     messageId: id, delivery: z.enum(["steer", "queue"]).optional(), expectedRunId: id.optional(),
     memory: chatPersonalizationSchema.optional(), capabilities: agentCapabilitySelectionSchema.optional(), fastMode: z.boolean().optional(),
+    // 新任务在独立工作树里执行。由发送请求说明，不依赖后台记住的草稿。
+    isolated: z.boolean().default(false),
     // 快速对话新建会话时还没有视图可查，由界面说明来自哪个窗口。
     window: viewWindow,
     // 快速对话附带的前台应用内容，只进入这一轮的提示。
@@ -82,8 +89,11 @@ export const bridgeOperations = {
   "send.verify": project.extend({ sessionId: id.optional(), messageId: id }),
   "run.stop": session.extend({ runId: id }),
   "run.resume": session,
-  "run.retry": session.extend({ messageId: id, requestKey: id }),
-  "run.edit": session.extend({ messageId: id, text: prompt, attachments: z.array(attachment).max(20).default([]), requestKey: id }),
+  "run.retry": session.extend({ messageId: id, requestKey: id, fastMode: z.boolean().optional() }),
+  "run.edit": session.extend({
+    messageId: id, text: prompt, attachments: z.array(attachment).max(20).default([]), requestKey: id,
+    capabilities: agentCapabilitySelectionSchema.optional(), fastMode: z.boolean().optional()
+  }),
   "permission.resolve": session.extend({
     requestId: id, decision: z.enum(["once", "always", "deny"]), message: z.string().max(500).optional(), confirmation: z.string().max(16).optional()
   }),
@@ -92,6 +102,7 @@ export const bridgeOperations = {
   // 本地改动读得快，PR 要访问网络，分成两次读取，互不等待。
   "git.changes": project.extend({ sessionId: id.optional() }),
   "git.pull": project.extend({ sessionId: id.optional() }),
+  "worktree.read": session,
   "delivery.read": session,
   "delivery.start": session.extend({ options: deliveryOptionsSchema }),
   "delivery.update": session.extend({ options: deliveryOptionsSchema }),
@@ -130,6 +141,6 @@ export const bridgeRequestSchema = z.object({
 });
 
 export interface BridgeFailure {
-  code: "invalid_request" | "unknown_operation" | "protocol_mismatch" | "overloaded" | "outcome_unknown" | "writer_conflict" | "failed";
+  code: "invalid_request" | "unknown_operation" | "protocol_mismatch" | "overloaded" | "outcome_unknown" | "writer_conflict" | "not_found" | "failed";
   message: string;
 }

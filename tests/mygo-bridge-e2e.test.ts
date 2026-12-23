@@ -8,6 +8,7 @@ import { after, before, test as base, type TestContext } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { BridgeClient, createSandbox } from "./fixtures/mygo-bridge-client.mjs";
 import { startMockModel } from "./fixtures/mygo-mock-model.mjs";
+import { SessionLeaseStore } from "../src/runtime/SessionLease.js";
 
 // 真实 Runtime Host 与 Memory Owner，模型是本地模拟服务，Keychain 是沙箱里的假命令。
 // Beta 只面向 macOS，其他平台的凭据后端不同，整组跳过。
@@ -60,6 +61,17 @@ async function answeredTurn(sessionId: string, messageId?: string): Promise<stri
     if (client.sessions.get(sessionId)?.busy === false && !row(sessionId, "status")) return actions.actions.messageId;
   }, "目标消息的回复已落盘") as string;
 }
+/** 与应用共用同一份会话占用记录，扮演另一个正在写入的进程。 */
+async function leases(): Promise<SessionLeaseStore> {
+  const previous = process.env.BINY_AGENT_DIR;
+  process.env.BINY_AGENT_DIR = sandbox.agentDir;
+  try {
+    return await SessionLeaseStore.open(path.join(sandbox.desktopRoot, "projects", projectId));
+  } finally {
+    if (previous === undefined) delete process.env.BINY_AGENT_DIR;
+    else process.env.BINY_AGENT_DIR = previous;
+  }
+}
 const calls = (sessionId: string): any[] => client.timeline(sessionId).flatMap((item: any) => item.kind === "activity" ? item.activity.phases.flatMap((phase: any) => phase.tools ?? []) : []);
 const approval = (sessionId: string): any => calls(sessionId).flatMap((tool) => tool.permissions ?? []).find((permission) => !permission.resolved) ?? row(sessionId, "permission")?.permission;
 
@@ -90,6 +102,10 @@ test("桌面接口与 Electron 版共用处理函数，窗口动作转成反向�
   // 省略的参数用 null 占位，处理函数看到的是 undefined。
   assert.ok(Array.isArray((await desktop("listSessionTreePage", projectId, null)).sessions));
   await assert.rejects(desktop("renameProject", projectId, ""), /too_small|至少|>=1/u);
+  // 清空一项设置要带上明确的空值，省略表示不改。
+  assert.equal((await desktop("personalUpdateSettings", { receiptEmoji: "👍" })).receiptEmoji, "👍");
+  assert.equal((await desktop("personalUpdateSettings", { receiptEmoji: null })).receiptEmoji, "👍");
+  assert.equal((await desktop("personalUpdateSettings", { receiptEmoji: { $null: true } })).receiptEmoji, null);
   await assert.rejects(client.call("desktop", { method: "constructor", args: [] }), { code: "invalid_request" });
   await assert.rejects(desktop("browserSnapshot", projectId), /主窗口|尚未接入/u);
   const opening = desktop("openExternal", "https://example.com/");
@@ -147,11 +163,37 @@ test("输入区目录按菜单分组返回，发送带上能力选择和用量",
   }) as { sessionId: string };
   await client.call("session.open", { projectId, sessionId });
   await answeredTurn(sessionId, "capability-1");
-  const sent = model.requests.findLast((request: any) => request.input.tools?.length);
-  const tools = sent.input.tools.map((tool: any) => tool.name ?? tool.function?.name);
-  assert.ok(tools.includes("Read"));
-  assert.equal(tools.includes("Bash"), false);
+  const offered = (): string[] => model.requests.findLast((request: any) => request.input.tools?.length).input.tools.map((tool: any) => tool.name ?? tool.function?.name);
+  assert.ok(offered().includes("Read"));
+  assert.equal(offered().includes("Bash"), false);
   assert.ok(client.sessions.get(sessionId).usage, "会话状态带有格式化后的上下文用量");
+
+  // 会话保存的工具选择对没有单独指定的回合同样有效，例如手机或目标续跑发起的修改。
+  await desktop("setSessionToolSelection", projectId, sessionId, { tools: ["Read"], mcpServers: [] });
+  const turns = userTurns();
+  await client.call("run.edit", { projectId, sessionId, messageId: row(sessionId, "user").user.messageId, text: "改成这样问", attachments: [], requestKey: "edit-tools" });
+  await client.until(() => userTurns() > turns, "修改后的请求");
+  assert.deepEqual([offered().includes("Read"), offered().includes("Bash")], [true, false]);
+  await answeredTurn(sessionId);
+});
+
+test("目标按输入框里选好的工具执行；之后的新任务是另一个会话", { timeout: 60_000 }, async () => {
+  const { sessionId } = await desktop("runSlashCommand", projectId, null, "/goal set 整理说明文档 [[slow 40]]", { toolSelection: { tools: ["Read"], mcpServers: [] } });
+  // 第一轮还没开始写记录时就能打开，随后的内容照常推送。
+  await client.call("session.open", { projectId, sessionId });
+  await client.until(() => client.sessions.get(sessionId)?.busy && /整理说明文档/u.test(row(sessionId, "user")?.user.text) && row(sessionId, "assistant")?.text, "目标的第一轮");
+  const request = model.requests.findLast(({ input }: any) => input.tools?.length && JSON.stringify(input.messages).includes("整理说明文档")) as any;
+  const tools = request.input.tools.map((tool: any) => tool.name ?? tool.function?.name);
+  // 进行中的目标固定带 Bash，用来核对完成证据。
+  assert.deepEqual(["Read", "Bash", "Write", "Edit"].map((name) => tools.includes(name)), [true, true, false, false]);
+  await desktop("runSlashCommand", projectId, sessionId, "/goal clear");
+  const { runId } = client.sessions.get(sessionId);
+  if (runId) await client.call("run.stop", { projectId, sessionId, runId });
+  await client.until(() => client.sessions.get(sessionId)?.busy === false, "目标停下");
+  const next = await client.send(projectId, "另一件事") as { sessionId: string };
+  assert.notEqual(next.sessionId, sessionId, "新任务不能落进目标会话");
+  await client.call("session.open", { projectId, sessionId: next.sessionId });
+  await idle(next.sessionId);
 });
 
 test("凭据只进入测试 Keychain 服务，不落明文也不回传", { timeout: 60_000 }, async () => {
@@ -234,6 +276,35 @@ test("同一 messageId 重复发送只执行一次；回执丢失后按事实核
   await answeredTurn(sessionId, lostId);
   assert.equal(client.timeline(sessionId).filter((item: any) => item.user?.messageId === lostId && item.kind === "user").length, 1);
   assert.equal(userTurns(), before + 2);
+});
+
+test("排队消息合并送达；后台进程中途退出时能找回原文，核对结果不当成没收到", { timeout: 90_000 }, async () => {
+  const queue = async (sessionId: string, text: string): Promise<string> => {
+    const messageId = randomUUID();
+    await client.send(projectId, text, { sessionId, messageId });
+    return messageId;
+  };
+  const running = (sessionId: string): Promise<unknown> => client.until(() => client.sessions.get(sessionId)?.busy && (row(sessionId, "assistant")?.text.length ?? 0) > 0, "运行中");
+  const merged = await start("[[slow 30]]");
+  await running(merged);
+  const [first, second] = [await queue(merged, "排队一"), await queue(merged, "排队二")];
+  await answeredTurn(merged, first);
+  assert.equal(row(merged, "user").user.text, "排队一\n\n排队二");
+  assert.deepEqual(client.timeline(merged).filter((item: any) => item.kind === "saved"), [], "已送达的消息不再列为未投递");
+  assert.equal((await client.call("send.verify", { projectId, sessionId: merged, messageId: second })).state, "accepted");
+
+  const lost = await start("[[slow 400]]");
+  await running(lost);
+  const messageId = await queue(lost, "后台退出前排的队");
+  const hosts = processes().filter((line) => line.includes("runtime-host") || line.includes("runtimeHost"));
+  assert.ok(hosts.length, processes().join("\n"));
+  for (const line of hosts) process.kill(Number.parseInt(line, 10), "SIGKILL");
+  client.child.kill("SIGKILL");
+  await client.exited;
+  await reconnect(lost);
+  assert.equal((await client.call("send.verify", { projectId, sessionId: lost, messageId })).state, "accepted");
+  const saved: any = await client.until(() => client.timeline(lost).find((item: any) => item.kind === "saved"), "找回排队消息");
+  assert.deepEqual(saved.saved.messages.map(({ id, text }: any) => [id, text]), [[messageId, "后台退出前排的队"]]);
 });
 
 test("审批：适配器被杀后仍能批准，文件只写一次；拒绝没有写入", { timeout: 90_000 }, async () => {
@@ -457,6 +528,34 @@ test("重新生成和编辑立即改写画面，完成后由真实回合取代�
   assert.equal(client.timeline(sessionId).filter((item: any) => item.kind === "user").length, 1);
 });
 
+test("任务运行时修改已发送的消息：停止当前任务并替换，不留下两条消息", { timeout: 60_000 }, async () => {
+  const sessionId = await start("[[long 200]] 写得太长的要求");
+  const user = await client.until(() => { const item = row(sessionId, "user")?.user; return item?.messageId && row(sessionId, "assistant")?.text && item; }, "开始输出") as any;
+  const first = client.sessions.get(sessionId).runId;
+  assert.ok(first);
+  await client.call("run.edit", { projectId, sessionId, messageId: user.messageId, text: "短一些", attachments: [], requestKey: "edit-running" });
+  await client.until(() => row(sessionId, "user")?.user.text === "短一些", "画面换成新消息");
+  await answeredTurn(sessionId);
+  await client.until(() => client.sessions.get(sessionId)?.rewriting === undefined, "改写结束");
+  assert.equal(client.timeline(sessionId).filter((item: any) => item.kind === "user").length, 1);
+  assert.notEqual(client.sessions.get(sessionId).runId, first);
+  assert.doesNotMatch(row(sessionId, "assistant").text, /写得太长/u);
+});
+
+test("退出前暂停任务，重新打开后可以继续", { timeout: 60_000 }, async () => {
+  const sessionId = await start("[[long 400]] 暂停后继续");
+  await client.until(() => row(sessionId, "assistant")?.text, "开始输出");
+  await client.call("tasks.pause", {});
+  const state = await client.until(() => { const value = client.sessions.get(sessionId); return value?.busy === false && value.recovery && value; }, "任务已暂停") as any;
+  assert.equal(state.recovery.canContinue, true);
+  assert.equal((await client.call("ping") as { running: boolean }).running, false);
+  // 暂停后应用随即退出，后台不再接收这个连接的新任务。
+  await assert.rejects(client.send(projectId, "退出途中的消息"), /exiting/u);
+  await client.close();
+  await reconnect(sessionId);
+  await client.until(() => client.sessions.get(sessionId)?.recovery?.canContinue, "重新打开后仍可继续");
+});
+
 test("复制为分支保留父会话和历史，继续聊天不改变原记录", { timeout: 60_000 }, async () => {
   const parent = await start("分支原文");
   await idle(parent);
@@ -470,6 +569,33 @@ test("复制为分支保留父会话和历史，继续聊天不改变原记录",
   await idle(child);
   await client.call("session.open", { projectId, sessionId: parent });
   assert.equal(row(parent, "user").user.text, "分支原文");
+});
+
+test("会话正被别处写入时，发送失败后立即说明占用方；对方退出后重试恢复", { timeout: 60_000 }, async () => {
+  const parent = await start("占用前的问题");
+  await idle(parent);
+  const child = (await desktop("duplicateSession", projectId, parent)).selectedSessionId as string;
+  await client.call("session.open", { projectId, sessionId: child });
+  assert.equal((await client.until(() => client.sessions.get(child), "会话状态") as any).conflict, undefined);
+  const owner = await leases();
+  try {
+    owner.acquire(child);
+    await assert.rejects(client.send(projectId, "占用时的追问", { sessionId: child }), { code: "writer_conflict" });
+    const { conflict }: any = await client.until(() => client.sessions.get(child).conflict && client.sessions.get(child), "占用状态");
+    assert.deepEqual([conflict.sessionId, conflict.ownerPid, conflict.conflictKind], [child, process.pid, "external_writer"]);
+    // 其他会话照常使用。
+    await client.send(projectId, "不受影响的追问", { sessionId: parent });
+    await client.call("session.open", { projectId, sessionId: parent });
+    await idle(parent);
+  } finally {
+    owner.close();
+  }
+  await desktop("retryRuntime", projectId, child);
+  await client.call("session.open", { projectId, sessionId: child });
+  await client.until(() => !client.sessions.get(child).conflict, "占用解除");
+  await client.send(projectId, "释放后的追问", { sessionId: child });
+  await client.until(() => row(child, "user")?.user.text === "释放后的追问", "恢复后可以继续");
+  await idle(child);
 });
 
 test("快速对话与主窗口各看各的会话，离开时互不影响", { timeout: 60_000 }, async () => {
@@ -487,8 +613,10 @@ test("快速对话与主窗口各看各的会话，离开时互不影响", { tim
   // 主窗口的会话仍然打开着，可以继续重发完整时间线。
   await client.call("session.resync", { projectId, sessionId: main });
 
-  // 两个窗口看同一个会话时，只有都离开才停止推送。
+  // 两个窗口看同一个会话时，后打开的也要收到运行状态，只有都离开才停止推送。
+  const seen = client.events.length;
   await client.call("session.open", { projectId, sessionId: quick });
+  await client.until(() => client.events.slice(seen).some((event: any) => event.type === "session" && event.sessionId === quick), "主窗口收到会话状态");
   await assert.rejects(client.call("session.resync", { projectId, sessionId: main }), /尚未打开/u);
   await client.call("session.close", { projectId, sessionId: quick, window: "quick" });
   await client.call("session.resync", { projectId, sessionId: quick });
@@ -500,9 +628,10 @@ test("会话包从原生保存对话框导出，重新导入后可打开独立�
   const source = await start("导出再导入");
   await idle(source);
   const file = path.join(sandbox.root, "roundtrip.biny.json");
+  const seen = client.events.length;
   const save = desktop("exportSession", projectId, source, "biny");
   const dialog = async (action: string, result: unknown) => {
-    const request: any = await client.until(() => client.events.find((event: any) => event.type === "window" && event.action === action), action);
+    const request: any = await client.until(() => client.events.slice(seen).find((event: any) => event.type === "window" && event.action === action), action);
     await client.call("window.reply", { id: request.id, result });
   };
   await dialog("dialog.save", { canceled: false, filePath: file });
@@ -543,10 +672,11 @@ test("远程访问清除令牌和恢复默认中继使用显式 null", { timeout
 
 test("隔离档案导入 ChatGPT 后通知对应项目，并可移除同步选择", { timeout: 30_000 }, async () => {
   const file = path.join(sandbox.root, "conversations.json");
-  writeFileSync(file, JSON.stringify([{ id: "one", title: "导入测试", current_node: "a", mapping: {
-    u: { parent: null, message: { id: "u", author: { role: "user" }, create_time: 1791337600, content: { content_type: "text", parts: ["问题"] } } },
-    a: { parent: "u", message: { id: "a", author: { role: "assistant" }, create_time: 1791337601, content: { content_type: "text", parts: ["回答"] } } }
-  } }]));
+  const exported = (...texts: string[]) => JSON.stringify([{ id: "one", title: "导入测试", current_node: `m${String(texts.length)}`,
+    mapping: Object.fromEntries(texts.map((text, index) => [`m${String(index + 1)}`, { parent: index ? `m${String(index)}` : null, message: {
+      id: `m${String(index + 1)}`, author: { role: index % 2 ? "assistant" : "user" }, create_time: 1791337600 + index, content: { content_type: "text", parts: [text] }
+    } }])) }]);
+  writeFileSync(file, exported("问题", "回答"));
   const seen = client.events.length;
   const preview = desktop("previewApplicationImport", "chatgpt");
   const request: any = await client.until(() => client.events.slice(seen).find((event: any) => event.action === "dialog.open"), "选择导出文件");
@@ -559,9 +689,48 @@ test("隔离档案导入 ChatGPT 后通知对应项目，并可移除同步选�
   const changed: any = await client.until(() => client.events.slice(seen).find((event: any) => event.method === "applicationImportsChanged"), "通知导入结果");
   assert.deepEqual(changed.payload.projects, [{ projectId, sessionIds: [history.results[0].sessionId] }]);
   assert.equal((await desktop("setApplicationImportSync", true)).sync.enabled, true);
+  const imported = history.results[0].sessionId as string;
+  await client.call("session.open", { projectId, sessionId: imported });
+  writeFileSync(file, exported("问题", "回答", "追问", "新的回答"));
+  await desktop("syncApplicationImports");
+  await client.until(() => row(imported, "assistant")?.text === "新的回答", "正在看的导入会话跟着来源更新");
   const cleared = await desktop("configureApplicationImportSync", { projectId, previewId, itemIds: [] });
   assert.equal(cleared.sync.hasSelection, false);
   assert.equal(cleared.sync.enabled, false);
+});
+
+test("独立工作树的会话：单独读取工作树状态，@ 文件按它自己的目录查找和读取", { timeout: 60_000 }, async () => {
+  const gitDirectory = path.join(sandbox.project, ".git");
+  const git = (...args: string[]): void => { execFileSync("/usr/bin/git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: sandbox.project, stdio: "ignore" }); };
+  try {
+    git("init", "-b", "main"); git("add", "."); git("commit", "-m", "init");
+    const other = await start("不隔离");
+    await idle(other);
+    // 发送途中重新打开别的会话，新任务仍要落在自己的工作树里。
+    const [{ sessionId }] = await Promise.all([
+      client.send(projectId, "在工作树里", { isolated: true }) as Promise<{ sessionId: string }>,
+      client.call("session.open", { projectId, sessionId: other })
+    ]);
+    await client.call("session.open", { projectId, sessionId });
+    await idle(sessionId);
+    const { checkout } = await client.until(() => client.sessions.get(sessionId)?.checkout && client.sessions.get(sessionId), "会话状态带上自己的目录") as any;
+    const read = async () => (await client.call("worktree.read", { projectId, sessionId }) as any).status;
+    const created = await read();
+    assert.deepEqual([created.status, created.exists, created.dirty, created.unchanged], ["active", true, false, true]);
+    writeFileSync(path.join(checkout, "只在工作树.md"), `开头${"长".repeat(40_000)}`);
+    assert.equal((await read()).dirty, true);
+    const [found] = await desktop("referenceSearch", projectId, "只在工作树", "file", null, { sessionId });
+    assert.equal(found.label, "只在工作树.md");
+    assert.deepEqual(await desktop("referenceSearch", projectId, "只在工作树", "file"), [], "项目目录里没有这个文件");
+    assert.equal((await desktop("referenceSearch", projectId, "只在工作树", "file", null, null, sessionId)).length, 1);
+    const resolved = await desktop("referenceResolve", projectId, found.uri, sessionId);
+    assert.deepEqual([resolved.truncated, resolved.content.startsWith("开头长"), resolved.content.includes("\ufffd")], [true, true, false]);
+    await assert.rejects(desktop("referenceResolve", projectId, found.uri), { code: "not_found" });
+    await assert.rejects(desktop("referenceResolve", projectId, "biny://file/%"), { code: "not_found" });
+    assert.deepEqual(await client.call("worktree.read", { projectId, sessionId: other }), {});
+  } finally {
+    rmSync(gitDirectory, { recursive: true, force: true });
+  }
 });
 
 test("坏帧使适配器退出而不是错位继续；界面关闭管道后不残留", { timeout: 60_000 }, async () => {

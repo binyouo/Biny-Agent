@@ -422,8 +422,13 @@ async function startDesktopApplication(): Promise<void> {
       return "close";
     }
     if (response.response === 1) {
-      await agents.pauseAllForExit();
-      return "close";
+      try {
+        // macOS 上关掉窗口后应用还在，之后要能继续发起任务。
+        await agents.pauseTasks(process.platform !== "darwin");
+        return "close";
+      } catch (error) {
+        dialog.showErrorBox("任务没有全部暂停", error instanceof Error ? error.message : String(error));
+      }
     }
     return "cancel";
   };

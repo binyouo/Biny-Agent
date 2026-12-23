@@ -129,3 +129,20 @@ test("大批追加按有界批次提交；失败后从最后提交偏移继续",
     await fs.rm(root, { recursive: true, force: true });
   }
 });
+
+test("排队时存下的收件凭据不重复进入搜索结果", async () => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), "biny-session-search-receipt-"));
+  await fs.mkdir(path.join(root, "sessions"), { recursive: true });
+  const message = { type: "user_message", messageId: "m-1", content: "queued marker" };
+  await fs.writeFile(path.join(root, "sessions", "s-1.jsonl"), [
+    { ...message, auditOnly: true, metadata: { queuedDelivery: "queue" } }, message
+  ].map((event) => `${JSON.stringify(event)}\n`).join(""));
+  const index = new SessionSearchIndex(root);
+  try {
+    await index.refreshAll();
+    assert.equal(index.search("queued marker").length, 1);
+  } finally {
+    index.close();
+    await fs.rm(root, { recursive: true, force: true });
+  }
+});

@@ -232,7 +232,9 @@ async function hostFixture(t: TestContext) {
   const info: AgentSessionInfo = { workspaceRoot: root, sessionId: "session", sessionFile: path.join(root, "session.jsonl"),
     provider: "test", modelAlias: "test", modelLabel: "Test", reasoningLabel: "Off", thinking: "off" };
   const agent = { getInfo: () => info, admitUserMessage: async () => undefined, getPermissionMode: () => "ask" as const,
-    recordError: () => undefined, contextStatus: async () => ({ budget: { usedTokens: 0, maxTokens: 1_000, source: "estimated" } }),
+    recordError: () => undefined, saveQueuedMessage: async () => undefined, updateSavedQueuedMessage: async () => undefined,
+    ensureTerminalOutcome: async (runId: string, turnId: string) => ({ eventId: `terminal-${runId}`, eventSeq: 1, runId, turnId }),
+    contextStatus: async () => ({ budget: { usedTokens: 0, maxTokens: 1_000, source: "estimated" } }),
     async *prompt(_input: string, options: AgentRunOptions): AsyncGenerator<AgentSessionEvent> {
       const result = await options.confirmPermission!({ toolCallId: "fake-tool", tool: "Bash", title: "Synthetic permission", details: "No real command", actionType: "shell", riskLevel: "medium", requireFullYes: false } as Parameters<NonNullable<AgentRunOptions["confirmPermission"]>>[0]);
       options.abortSignal?.throwIfAborted(); if (result.approved) effects++;
@@ -306,17 +308,16 @@ async function until(check: () => boolean): Promise<void> {
   while (!check()) { assert.ok(Date.now() < deadline, "Expected permission state did not settle."); await flush(); }
 }
 
-test("production Host stale-revision rejection restores the card without resending", async t => {
+test("production Host accepts an answer although the queue changed in the meantime", async t => {
   const f = await hostFixture(t);
   let queued: string | undefined;
   f.setBeforeAnswer(async () => { queued = (await f.runtime.enqueue("supported snapshot-only queue change")).messageId; });
-  dialog(f.app).handleInput("\u001b");
-  await until(() => errors(f.app).some(message => message.includes("revision conflict")));
-  assert.equal(f.app["permissionDialogRequestId"], f.request.requestId);
-  assert.equal(pendingPermission(f.runtime.getSnapshot())?.requestId, f.request.requestId);
-  assert.equal(f.effects, 0); assert.equal(f.calls.length, 1);
+  dialog(f.app).handleInput("\r");
+  await until(() => f.effects === 1);
+  await f.runtime.removeQueuedRunMessage(queued!); await f.run.completion;
+  assert.equal(f.calls.length, 1);
   assert.equal((f.calls[0]!.payload as { requestId: string }).requestId, f.request.requestId);
-  await f.runtime.removeQueuedRunMessage(queued!); f.runtime.cancelCurrentRun("cancelled"); await f.run.completion;
+  assert.equal(f.app["permissionDialog"], undefined); assert.deepEqual(errors(f.app), []);
 });
 
 test("accepted answer with a lost transport response stays uncertain until authoritative reconciliation", async t => {

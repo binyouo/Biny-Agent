@@ -451,6 +451,14 @@ export function activityToolRow(tool: TimelineTool): ActivityToolRowModel {
   }
 }
 
+/** 工具有没有生效不确定时回合会停下，先让用户核对实际结果，再决定要不要重试。 */
+export function unknownToolOutcome(turn: TimelineTurn | undefined): string | undefined {
+  if (turn?.status !== "failed") return undefined;
+  const tool = turn.tools.find((candidate) => candidate.executionStatus === "unknown" && candidate.operationId && candidate.error
+    && turn.error?.trim() === `Cannot continue: tool ${candidate.tool} (${candidate.operationId}) has an unknown side effect. Inspect its outcome before retrying.`);
+  return tool && `工具 ${toolDisplayName(tool.tool)} 的执行结果未知，请先检查实际结果，再决定是否重试。\n原因：${tool.error}`;
+}
+
 export function generationErrorSummary(error: string): string {
   const lines = error.split("\n");
   const end = lines.findIndex((line) => /^(at\s|file:\/\/|node:|requestBody:|url:)/.test(line.trim()));

@@ -518,7 +518,7 @@ test("正文流结束但轮次未结束时恢复等待反馈，下一次输出�
 
 test("messageId 对齐不受时间戳偏差影响：同一回合不渲染两遍", () => {
   const history: SessionEvent[] = [
-    { type: "user_message", content: "构建一个harness agent", messageId: "user-message", time: "2026-09-18T03:34:07.000Z" },
+    { type: "user_message", content: "构建一个harness agent", messageId: "user-message", time: "2026-09-18T03:34:07.000Z", runtime: { eventId: "e1", eventSeq: 1, runId: "run" } },
     { type: "tool_call", tool: "Write", args: { path: "harness/errors.py" }, toolCallId: "call-1", time: "2026-09-18T03:38:14.000Z", runtime: { eventId: "e2", eventSeq: 2, runId: "run" } }
   ];
   const live: AgentHostEvent[] = [
@@ -528,10 +528,10 @@ test("messageId 对齐不受时间戳偏差影响：同一回合不渲染两遍"
   const turns = buildSessionTimeline(history, live);
   assert.equal(turns.length, 1);
   assert.equal(turns[0]?.user, "构建一个harness agent");
-  assert.deepEqual(turns[0]?.tools.map((tool) => tool.id), ["call-2"], "落盘的工具调用由实时流接管，不重复出现");
+  assert.deepEqual(turns[0]?.tools.map((tool) => tool.id), ["call-1", "call-2"], "实时流缺少的工具调用由磁盘补上，不重复出现");
 });
 
-test("实时流丢失 message.user 锚点时按 runId 截断，用户气泡保留在历史段", () => {
+test("实时流丢失开头时按 runId 接上磁盘里的同一回合", () => {
   const history: SessionEvent[] = [
     { type: "user_message", content: "构建一个harness agent", messageId: "user-message", time: "2026-09-18T03:34:07.000Z", runtime: { eventId: "e1", eventSeq: 1, runId: "run" } },
     { type: "tool_call", tool: "Write", args: { path: "harness/errors.py" }, toolCallId: "call-1", time: "2026-09-18T03:38:14.000Z", runtime: { eventId: "e2", eventSeq: 2, runId: "run" } }
@@ -541,9 +541,9 @@ test("实时流丢失 message.user 锚点时按 runId 截断，用户气泡保�
     { ...base, type: "tool.completed", toolCallId: "call-2", tool: "Write", result: { status: "succeeded" } }
   ];
   const turns = buildSessionTimeline(history, live);
-  assert.deepEqual(turns.flatMap((turn) => turn.tools.map((tool) => tool.id)), ["call-2"], "runId 对齐截断后工具调用不重复出现");
+  assert.equal(turns.length, 1);
+  assert.deepEqual(turns[0]?.tools.map((tool) => tool.id), ["call-1", "call-2"]);
   assert.equal(turns[0]?.user, "构建一个harness agent");
-  assert.equal(turns[1]?.user, "");
 });
 
 test("回合状态停在 idle 时由 runtime 活动 run 兜底，不渲染完成态操作栏", () => {

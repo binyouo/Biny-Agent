@@ -132,6 +132,13 @@ const sessionTreePageOptionsSchema = z.object({
 const permissionModeSchema = z.enum(["ask", "read-only", "auto", "full-access"]);
 const activeViewSchema = z.enum(["chat", "runtime"]);
 const systemSettingsPaneSchema = z.enum(["screen-recording", "accessibility"]);
+const goalSettingsSchema = z.object({
+  isolated: z.boolean().optional(),
+  personalization: chatPersonalizationSchema.optional(),
+  toolSelection: sessionToolSelectionSchema.optional(),
+  fastMode: z.boolean().optional()
+}).strict();
+
 const quickChatSettingsSchema = z.object({
   autoHideOnBlur: z.boolean(),
   injectScreenContext: z.boolean(),
@@ -668,13 +675,14 @@ export function registerDesktopIpc(context: IpcContext): void {
   });
 
 
-  handle(desktopIpc.runSlashCommand, async (_event, projectId: unknown, sessionId: unknown, command: unknown) => {
+  handle(desktopIpc.runSlashCommand, async (_event, projectId: unknown, sessionId: unknown, command: unknown, draftSettings: unknown) => {
     const operation = typeof command === "string" ? runtimeCommandOperation(command) : undefined;
     if (!["session.goal.get", "session.goal.pause", "session.goal.clear"].includes(operation ?? "")) await settings.assertRuntimeReady();
     return await context.agents.runSlashCommand(
       idSchema.parse(projectId),
       sessionId === undefined ? undefined : idSchema.parse(sessionId),
-      z.string().trim().min(1).max(operation === "session.goal.set" ? 21_000 : 200).parse(command)
+      z.string().trim().min(1).max(operation === "session.goal.set" ? 21_000 : 200).parse(command),
+      goalSettingsSchema.optional().parse(draftSettings)
     );
   });
 

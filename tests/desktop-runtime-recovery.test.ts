@@ -87,6 +87,32 @@ test("真实配置故障与会话占用分开；显式重试只重新装配，�
   assert.deepEqual(await readSessionEvents(sessionFilePath(dataRoot, sessionId)), before);
 });
 
+test("一个会话加载失败只挡住它自己；重试成功后其他会话和它都恢复正常", { timeout: 30_000 }, async (context) => {
+  const { project, dataRoot, manager, sessionId } = await fixture(context);
+  const recorder = new SessionRecorder(dataRoot, "damaged-history");
+  recorder.record({ type: "user_message", content: "打不开的会话" });
+  await recorder.close();
+  const damaged = recorder.sessionId;
+  await manager.retryRuntime(project.id, sessionId);
+  const { runtime } = manager["runtimes"].get(project.id)!;
+  const ensureSession = runtime.ensureSession.bind(runtime);
+  const failing = context.mock.method(runtime, "ensureSession", async (options: Parameters<typeof ensureSession>[0]) => {
+    if (options?.sessionId === damaged) throw new Error("session record is damaged");
+    return await ensureSession(options);
+  });
+  await assert.rejects(manager.sendPrompt(project.id, damaged, "未接收输入", []), /damaged/u);
+  const failure = { kind: "session_failed", message: "session record is damaged", retryable: true };
+  assert.deepEqual(manager.sessionIssue(project.id, damaged), { writerConflict: undefined, runtimeError: failure });
+  assert.deepEqual((await manager.openSession(project.id, damaged)).runtimeError, failure);
+  assert.equal((await manager.workspaceSnapshot(project.id, false)).runtimeError, undefined, "其他会话不受影响");
+  assert.equal((await manager.openSession(project.id, sessionId)).runtimeError, undefined);
+  assert.equal((await manager.retryRuntime(project.id, damaged)).document?.runtimeError?.kind, "session_failed", "没修好时重试仍说明原因");
+  failing.mock.restore();
+  const ready = await manager.retryRuntime(project.id, damaged);
+  assert.equal(ready.document?.runtimeError, undefined);
+  assert.equal(ready.document?.runtimeSnapshot?.info.sessionId, damaged);
+});
+
 test("被占用的会话仍可创建历史分支，原会话及其 writer 不变", { timeout: 30_000 }, async (context) => {
   const { project, dataRoot, manager, sessionId } = await fixture(context);
   const before = await readSessionEvents(sessionFilePath(dataRoot, sessionId));

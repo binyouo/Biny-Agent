@@ -7,7 +7,7 @@ import { FileConfigStore } from "../../config/store.js";
 import { providerDefinition } from "../../ai/provider.js";
 import { permissionPresentation } from "../../permission/presentation.js";
 import {
-  activeRun, isTerminalRunEvent, pendingPermission, runtimeIsBusy, type AgentHostEvent, type AgentRuntimeUpdate, type InteractiveRuntimeSnapshot
+  activeRun, isTerminalRunEvent, pendingPermission, queuedMessageIds, runtimeIsBusy, type AgentHostEvent, type AgentRuntimeUpdate, type InteractiveRuntimeSnapshot
 } from "../../runtime/agentEvents.js";
 import { isTransientHostError } from "../../runtime/host/validation.js";
 import { isSessionWriterConflictError } from "../../runtime/SessionLease.js";
@@ -23,7 +23,7 @@ import { DesktopStateStore } from "../electron/main/DesktopStateStore.js";
 import { hasContextStatus, shouldRefreshPlan } from "../renderer/src/app/desktopState.js";
 import { formatContextUsage, resolveSessionContextUsage } from "../renderer/src/usagePresentation.js";
 import type { SessionContextUsage } from "../../session/metadata.js";
-import type { SessionEvent } from "../../session/recorder.js";
+import { createSessionId, type SessionEvent } from "../../session/recorder.js";
 import type {
   DesktopBootstrap, DesktopModelConfigurationInput, DesktopSkillCatalogEntry, DesktopSkillSettings, DesktopToolCatalogEntry, DesktopWorkspaceSnapshot
 } from "../protocol.js";
@@ -204,7 +204,13 @@ export class BridgeService {
     switch (name) {
       case "send": case "run.retry": case "run.edit": case "run.resume": case "message.version":
       case "provider.save": case "provider.remove":
-        return await this.desktop.imports.withRuntimeAdmission(invoke);
+        try {
+          return await this.desktop.imports.withRuntimeAdmission(invoke);
+        } finally {
+          // 会话加载失败或恢复后，提示要跟着变。
+          const { projectId } = parsed.data as { projectId?: string };
+          for (const view of this.views.values()) if (view.projectId === projectId && view.loaded) this.publishView(view);
+        }
       default:
         return await invoke();
     }
@@ -233,9 +239,16 @@ export class BridgeService {
     },
     "ping": async () => ({ now: Date.now(), running: this.agents.hasRunningTasks() }),
     "shutdown": async () => { this.requestShutdown(); return {}; },
+    "window.closed": async () => { this.desktop.pauseComputer?.(); return {}; },
+    "tasks.pause": async () => { await this.agents.pauseTasks(true); return {}; },
+    "worktree.read": async ({ projectId, sessionId }) => ({ status: await this.agents.sessionWorktree(projectId, sessionId) }),
     "desktop": async ({ method, args }) => {
       const value = await this.desktop.invoke(method, args.map(desktopArgument));
       this.rememberModels(value);
+      // 合并或清理工作树后会话回到项目目录，打开着的会话要重读它所在的位置。
+      if (method === "runtimeMutation" && String(args[1]).startsWith("worktree.")) {
+        for (const view of this.views.values()) if (view.projectId === args[0]) this.reload(view.projectId, view.sessionId);
+      }
       return { value };
     },
     "window.reply": async ({ id, result, error }) => { this.window.settle(id, result, error); return {}; },
@@ -314,11 +327,12 @@ export class BridgeService {
     "privacy.preview": async ({ text }) => ({ samples: PRIVACY_PREVIEW_PRESETS, tokens: previewPrivacyMask(text).tokens }),
     "render.diagram": async input => (await import("./diagram.js")).renderDiagram(input),
     "highlight": async ({ code, language, path: file }) => await highlightCode(code, language, file),
-    "send": async ({ projectId, sessionId, text, attachments, messageId, delivery, expectedRunId, memory, capabilities, fastMode, window, promptContext }) => {
+    "send": async ({ projectId, sessionId, text, attachments, messageId, delivery, expectedRunId, memory, capabilities, fastMode, isolated, window, promptContext }) => {
       if (delivery === "steer" && !expectedRunId) throw new BridgeOperationError("invalid_request", "插话需要指明目标回合。");
       await this.settings.assertRuntimeReady();
       try {
-        return await this.agents.sendPrompt(projectId, sessionId, text, attachments, delivery, memory, messageId,
+        const target = sessionId ?? (isolated ? await this.agents.worktreeDraft(projectId) : createSessionId());
+        return await this.agents.sendPrompt(projectId, target, text, attachments, delivery, memory, messageId,
           promptContext, capabilities, fastMode, delivery === "steer" ? expectedRunId : undefined, window === "quick");
       } catch (error) {
         // 连接在提交途中断开时 Host 可能已经收下。先按事实核对，仍无法判断就如实告诉界面。
@@ -341,15 +355,15 @@ export class BridgeService {
       if (!receipt) throw new BridgeOperationError("failed", "没有可以继续的任务。");
       return receipt;
     },
-    "run.retry": async ({ projectId, sessionId, messageId, requestKey }) => {
+    "run.retry": async ({ projectId, sessionId, messageId, requestKey, fastMode }) => {
       await this.settings.assertRuntimeReady();
       return await this.rewrite(projectId, sessionId, messageId, "retry", undefined,
-        async (source) => await this.agents.retryPrompt(projectId, sessionId, messageId, source.text, source.attachments, requestKey, this.viewedOnlyByQuick(projectId, sessionId)));
+        async (source) => await this.agents.retryPrompt(projectId, sessionId, messageId, source.text, source.attachments, requestKey, this.viewedOnlyByQuick(projectId, sessionId), fastMode));
     },
-    "run.edit": async ({ projectId, sessionId, messageId, text, attachments, requestKey }) => {
+    "run.edit": async ({ projectId, sessionId, messageId, text, attachments, requestKey, capabilities, fastMode }) => {
       await this.settings.assertRuntimeReady();
       return await this.rewrite(projectId, sessionId, messageId, "edit", text,
-        async () => await this.agents.editPrompt(projectId, sessionId, messageId, text, attachments, requestKey, this.viewedOnlyByQuick(projectId, sessionId)));
+        async () => await this.agents.editPrompt(projectId, sessionId, messageId, text, attachments, requestKey, this.viewedOnlyByQuick(projectId, sessionId), capabilities, fastMode));
     },
     "permission.resolve": async ({ projectId, sessionId, requestId, ...decision }) => {
       const pending = pendingPermission(this.snapshots.get(viewKey(projectId, sessionId)));
@@ -439,7 +453,7 @@ export class BridgeService {
     if (!event ? update.snapshot.state.kind !== before?.state.kind : changesSidebar(event)) this.publishSidebar(projectId);
     const settled = event ? isTerminalRunEvent(event) || event.type === "compact.completed" || event.type === "compact.failed"
       : update.snapshot.state.kind === "idle" && before !== undefined && before.state.kind !== "idle";
-    if (settled && view) this.scheduleReload(projectId, sessionId);
+    if (view && (settled || update.resync && update.snapshot.state.kind !== "idle")) this.scheduleReload(projectId, sessionId);
     if (event && isTerminalRunEvent(event) && !view) this.snapshots.delete(key);
   }
 
@@ -463,6 +477,7 @@ export class BridgeService {
 
   private async openSession(projectId: string, sessionId: string, paged: boolean, window: BridgeViewWindow): Promise<unknown> {
     const key = viewKey(projectId, sessionId);
+    if (window === "main" && this.state.activeProjectId() !== projectId) this.agents.activateProject(projectId);
     this.viewed.set(window, key);
     this.closeUnviewed();
     const shared = this.views.get(key);
@@ -494,12 +509,21 @@ export class BridgeService {
     const key = viewKey(view.projectId, view.sessionId);
     for (let attempt = 0; attempt < 3; attempt += 1) {
       view.beginLoad();
-      const document = await this.agents.openSession(view.projectId, view.sessionId).catch((error: unknown) => {
+      const before = this.snapshots.get(key);
+      const [document, checkout] = await Promise.all([
+        this.agents.openSession(view.projectId, view.sessionId),
+        this.projects.checkout(view.projectId, view.sessionId).catch(() => undefined)
+      ]).catch((error: unknown) => {
         view.abortLoad();
         throw error;
       });
       if (this.views.get(key) !== view) return;
-      if (document.runtimeSnapshot) this.snapshots.set(key, document.runtimeSnapshot);
+      view.checkout = checkout?.path === checkout?.project.path ? undefined : checkout?.path;
+      // 读取期间到达的状态更新。后台没有加载这个会话时，也不能留着以前的运行状态。
+      if (this.snapshots.get(key) === before) {
+        if (document.runtimeSnapshot) this.snapshots.set(key, document.runtimeSnapshot);
+        else this.snapshots.delete(key);
+      }
       this.titles.set(key, document.session.title);
       const complete = view.completeLoad(document);
       this.publishView(view);
@@ -560,14 +584,14 @@ export class BridgeService {
 
   private publishView(view: BridgeSessionView): void {
     const key = viewKey(view.projectId, view.sessionId);
-    this.outbox.publish(`timeline:${key}`, () => {
-      const document = view.current;
-      const readOnly = Boolean(document?.writerConflict ?? document?.runtimeError);
-      const { recovery } = document ?? {};
-      const resumable = recovery?.canContinue && !recovery.paused && !readOnly && !view.rewriting && !runtimeIsBusy(this.snapshots.get(key)) && !this.usesExternalAgent(view, key);
-      return view.frame({ run: this.runState(key), readOnly, resume: resumable ? recovery.message : undefined });
-    });
+    // 先给会话状态：正文里的文件和图片要按会话所在的目录解析。
     this.outbox.publish(`session:${key}`, () => view.loaded ? this.sessionState(view, key) : undefined);
+    this.outbox.publish(`timeline:${key}`, () => {
+      const readOnly = this.agents.sessionIssue(view.projectId, view.sessionId).writerConflict !== undefined;
+      const recovery = view.current?.recovery;
+      const resumable = recovery?.canContinue && !recovery.paused && !readOnly && !view.rewriting && !runtimeIsBusy(this.snapshots.get(key)) && !this.usesExternalAgent(view, key);
+      return view.frame({ run: this.runState(key), readOnly, resume: resumable ? recovery.message : undefined }, queuedMessageIds(this.snapshots.get(key)));
+    });
   }
 
   /** 先把画面改成进行中再提交；提交失败时恢复原样。 */
@@ -616,6 +640,7 @@ export class BridgeService {
     const snapshot = this.snapshots.get(key);
     const run = activeRun(snapshot);
     const document = view.current;
+    const { writerConflict, runtimeError } = this.agents.sessionIssue(view.projectId, view.sessionId);
     const next = {
       changes: view.changes().summaries,
       type: "session", projectId: view.projectId, sessionId: view.sessionId, view: view.view, title: this.titles.get(key),
@@ -629,8 +654,9 @@ export class BridgeService {
         sessionId: view.sessionId, document, runtimeInfo: snapshot?.info, models: this.models.get(view.projectId) ?? [], liveBudget: this.budgets.get(key)
       })),
       recovery: runtimeIsBusy(snapshot) ? undefined : document?.recovery,
-      conflict: document?.writerConflict ? "这个会话正由另一个 Biny 进程写入，当前只能查看。" : undefined,
-      runtimeError: document?.runtimeError?.message
+      conflict: writerConflict,
+      runtimeError: runtimeError && { ...runtimeError, message: redactSecrets(runtimeError.message) },
+      checkout: view.checkout
     };
     return view.changedState(JSON.stringify(next)) ? next : undefined;
   }
@@ -653,10 +679,8 @@ export class BridgeService {
       ? (await this.agents.listSessionTreePage(projectId, { limit: 5 })).sessions.map((session) => session.id)
       : [sessionId];
     for (const candidate of candidates) {
-      const project = this.projects.requireProject(projectId);
-      const document = await this.projects.openSession(project, candidate, undefined, new Map()).catch(() => undefined);
-      if (document?.events.some((event) => event.type === "user_message" && event.messageId === messageId)
-        || this.views.get(viewKey(projectId, candidate))?.hasUserMessage(messageId)) return { state: "accepted", sessionId: candidate };
+      if (this.views.get(viewKey(projectId, candidate))?.hasUserMessage(messageId)
+        || await this.projects.hasUserMessage(projectId, candidate, messageId)) return { state: "accepted", sessionId: candidate };
     }
     return { state: "absent" };
   }
@@ -748,6 +772,8 @@ export function bridgeFailure(error: unknown): BridgeFailure {
   const message = redactSecrets(error instanceof Error ? error.message : String(error));
   if (error instanceof BridgeOperationError) return { code: error.code, message };
   if (isSessionWriterConflictError(error)) return { code: "writer_conflict", message };
+  // 本地引用的目标已经不在了，见 LocalReferenceUnavailableError。
+  if (error instanceof Error && "code" in error && error.code === "not_found") return { code: "not_found", message };
   return { code: "failed", message };
 }
 

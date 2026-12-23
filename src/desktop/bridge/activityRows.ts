@@ -47,6 +47,8 @@ export interface BridgeToolCall {
   plus?: number;
   minus?: number;
   status: TimelineToolStatus;
+  /** 开始时间，工具面板用来核对先后。 */
+  time?: string;
   duration?: string;
   /** 内容指纹。界面展开时据此决定是否重新取详情，正文不随时间线推送。 */
   revision: string;
@@ -127,7 +129,7 @@ function toolCall(tool: TimelineTool, interactive: boolean): BridgeToolCall {
     id: tool.id, tool: tool.tool,
     icon: toolIcon(tool.tool),
     verb: toolActivityVerb(tool, row.verb), object: row.object,
-    plus: row.plus || undefined, minus: row.minus || undefined, status: tool.status, duration: toolDuration(tool),
+    plus: row.plus || undefined, minus: row.minus || undefined, status: tool.status, time: tool.timestamp, duration: toolDuration(tool),
     revision: [tool, ...(tool.children ?? [])].map(toolRevision).join("|"), permissions: permissions.length ? permissions : undefined
   };
 }
@@ -141,10 +143,20 @@ function fingerprint(text: string): string {
   return createHash("sha256").update(text).digest("hex").slice(0, 16);
 }
 
+const contentHashes = new WeakMap<object, string>();
+
+/** 参数和结果取自事件，不会原地改写。回复流式输出时每次都要核对整轮工具，同一份内容只算一次。 */
+function contentHash(value: unknown): unknown {
+  if (typeof value !== "object" || value === null) return value;
+  let hash = contentHashes.get(value);
+  if (hash === undefined) contentHashes.set(value, hash = fingerprint(JSON.stringify(value)));
+  return hash;
+}
+
 function toolRevision(tool: TimelineTool): string {
   // 重连、切换版本和补发结果时，状态、长度或更新条数不变也可能替换正文。
   return fingerprint(JSON.stringify([
-    tool.id, tool.tool, tool.status, tool.args, tool.result, tool.modelResult, tool.error, tool.durationMs,
+    tool.id, tool.tool, tool.status, contentHash(tool.args), contentHash(tool.result), contentHash(tool.modelResult), tool.error, tool.durationMs,
     tool.optimization, tool.updates, tool.command, tool.fileChange, tool.display, tool.path, tool.permission?.resolved
   ]));
 }

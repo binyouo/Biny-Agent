@@ -52,6 +52,21 @@ const bash = ["before", "after"].map(stdout => {
   return { rows, detail: timelineItemDetail(turns, "c") };
 });
 
+test("工具有没有生效不确定而停下的回合，说明是哪个工具和原因", () => {
+  const call = { tool: "ComputerAction", toolCallId: "c" };
+  const stop = "Cannot continue: tool ComputerAction (op_1) has an unknown side effect. Inspect its outcome before retrying.";
+  const outcome = (message: string) => {
+    const { turns } = timeline([user(1), { type: "tool_call", ...call, args: {} },
+      { type: "tool_result", ...call, result: { status: "unknown", error: "输入参数被拒绝" }, executionStatus: "unknown", operationId: "op_1" },
+      { type: "error", message }, { type: "turn_status", status: "failed", stopReason: "provider_error", steps: 1, summary: message }]);
+    const row = buildTimelineRows(turns, new WeakMap(), { sessionId: "s1", readOnly: false }).find((candidate) => candidate.kind === "outcome");
+    assert.ok(row?.kind === "outcome");
+    return row.outcome.text;
+  };
+  assert.match(outcome(stop), /执行结果未知，请先检查实际结果，再决定是否重试。\n原因：输入参数被拒绝$/u);
+  assert.equal(outcome("另一个失败"), "另一个失败");
+});
+
 test("普通命令的结果变化会使执行详情失效", () => {
   const versions = bash.map(v => v.rows[0]!.activity.phases[0]!.tools![0]!.revision);
   assert.notEqual(versions[0], versions[1]);

@@ -496,7 +496,7 @@ export class RuntimeHostServer {
       connection.socket.destroy(new Error("Invalid Runtime Host request."));
       return;
     }
-    if (frame.operation === "client.pause-owned-runs") connection.exitingForPause = true;
+    if (frame.operation === "client.pause-owned-runs") connection.exitingForPause = asRecord(frame.payload).exiting !== false;
     this.pendingRequests += 1;
     this.activityRevision += 1;
     this.idleSince = undefined;
@@ -882,7 +882,14 @@ export class RuntimeHostServer {
     if (!owner || owner.clientId !== connection.clientId || owner.pendingCompletions > 0) return;
     const managed = this.registry.get(sessionId);
     if (managed?.runtime.getSnapshot().state.kind !== "idle") return;
-    await this.releaseIdleSessionWriter(sessionId, managed);
+    await this.settleSessionWriter(sessionId, managed);
+  }
+
+  /** 还有排队消息时转到后台等它们跑完：调用方占着会话的操作队列，等下去会挡住停止和授权。 */
+  private async settleSessionWriter(sessionId: string, managed: ManagedSessionRuntime): Promise<void> {
+    const releasing = this.releaseIdleSessionWriter(sessionId, managed);
+    if (!managed.runtime.getSnapshot().queuedMessages?.length) return await releasing;
+    void releasing.catch(() => undefined);
   }
 
   async releaseSessionWriters(clientId: string): Promise<void> {
@@ -891,7 +898,7 @@ export class RuntimeHostServer {
     for (const sessionId of owned) {
       const managed = this.registry.get(sessionId);
       if (managed?.runtime.getSnapshot().state.kind !== "idle" || this.dispatcher.hasPendingSession(sessionId)) continue;
-      await this.releaseIdleSessionWriter(sessionId, managed);
+      await this.settleSessionWriter(sessionId, managed);
     }
   }
 

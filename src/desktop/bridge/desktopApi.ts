@@ -71,6 +71,8 @@ interface BridgeDesktopOptions {
  */
 export class BridgeDesktopApi {
   releaseComputer?: (sessionId: string) => void;
+  /** 主窗口关闭后没有界面可以看着电脑控制，先暂停，用户在设置里继续。 */
+  pauseComputer?: () => void;
   /** 会话完成一轮后在后台更新它的简报，项目建议由此产生。 */
   briefThread?: (sessionId: string) => void;
   /** 本机连接其他电脑时使用的设备身份。 */
