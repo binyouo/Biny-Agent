@@ -2,6 +2,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { constants, promises as fs, type Stats } from "node:fs";
 import type { FileHandle } from "node:fs/promises";
 import path from "node:path";
+import { ZodError } from "zod";
 import type { DeferredCredentialTransactionStatus } from "../../../config/credentials.js";
 import { configSchema, type AgentConfig } from "../../../config/schema.js";
 import { resolveToolModelAlias } from "../../../llm/toolModel.js";
@@ -42,6 +43,7 @@ const recoveryPayloadVersion = 1 as const;
 const maxRecoveryPayloadBytes = 8 * 1024 * 1024;
 
 type SegmentState = "pending" | "committed" | "rolling_back" | "rolled_back";
+type SaveReadback = "preferences" | "settings" | "snapshot";
 
 interface DesktopSettingsRecoveryPayloadReference {
   fileName: string;
@@ -189,7 +191,7 @@ export class DesktopSettingsTransaction {
           status: "rolled_back",
           conflicts: preflightConflicts,
           draftRetained: true,
-          ...await this.saveReadback(projectId, input.chat?.sessionId, readback)
+          ...await this.saveReadback(projectId, input.chat?.sessionId, conflictReadback(preflightConflicts, readback))
         };
       }
 
@@ -215,7 +217,7 @@ export class DesktopSettingsTransaction {
           status: "rolled_back",
           conflicts,
           draftRetained: true,
-          ...await this.saveReadback(projectId, input.chat?.sessionId, readback)
+          ...await this.saveReadback(projectId, input.chat?.sessionId, conflictReadback(conflicts, readback))
         };
       }
 
@@ -368,13 +370,14 @@ export class DesktopSettingsTransaction {
           };
         }
         const conflict = conflictFromError(error);
+        const conflicts = conflict === undefined ? undefined : [conflict];
         return {
           status: "rolled_back",
           journalId: journal.id,
-          conflicts: conflict === undefined ? undefined : [conflict],
+          conflicts,
           message: safeMessage(error),
           draftRetained: true,
-          ...await this.saveReadback(projectId, input.chat?.sessionId, readback)
+          ...await this.saveReadback(projectId, input.chat?.sessionId, conflictReadback(conflicts, readback))
         };
       }
     });
@@ -708,15 +711,15 @@ export class DesktopSettingsTransaction {
     };
   }
 
-  private saveReadback(projectId: string, sessionId: string | undefined, mode: "preferences" | "settings" | "snapshot"): Promise<
+  private saveReadback(projectId: string, sessionId: string | undefined, mode: SaveReadback): Promise<
     { snapshot: DesktopSettingsSnapshot; preferences?: undefined; settings?: undefined }
     | { snapshot?: undefined; preferences: DesktopSettingsPreferencesReceipt; settings?: undefined }
     | { snapshot?: undefined; preferences?: undefined; settings: DesktopSettingsNonModelReceipt }
   >;
-  private saveReadback(projectId: string, sessionId: string | undefined, mode: "preferences" | "settings" | "snapshot", pendingRecovery: DesktopSettingsPendingRecovery): Promise<
+  private saveReadback(projectId: string, sessionId: string | undefined, mode: SaveReadback, pendingRecovery: DesktopSettingsPendingRecovery): Promise<
     { snapshot?: DesktopSettingsSnapshot; preferences?: DesktopSettingsPreferencesReceipt; settings?: DesktopSettingsNonModelReceipt }
   >;
-  private async saveReadback(projectId: string, sessionId: string | undefined, mode: "preferences" | "settings" | "snapshot", pendingRecovery?: DesktopSettingsPendingRecovery): Promise<
+  private async saveReadback(projectId: string, sessionId: string | undefined, mode: SaveReadback, pendingRecovery?: DesktopSettingsPendingRecovery): Promise<
     { snapshot?: DesktopSettingsSnapshot; preferences?: DesktopSettingsPreferencesReceipt; settings?: DesktopSettingsNonModelReceipt }
   > {
     if (mode === "preferences") return { preferences: this.preferenceReceipt(projectId, pendingRecovery) };
@@ -1230,6 +1233,11 @@ function inputConflicts(
   return conflicts;
 }
 
+/** 配置已在别处改过时，模型也要一起交回：只给新版本号，下一次保存模型会用旧内容覆盖它们。 */
+function conflictReadback(conflicts: DesktopSettingsConflict[] | undefined, readback: SaveReadback): SaveReadback {
+  return conflicts?.some((conflict) => conflict.segment === "config") ? "snapshot" : readback;
+}
+
 function listAppliedFields(input: DesktopSettingsSaveInput): string[] {
   const fields: string[] = [];
   if (input.themePreference !== undefined) fields.push("themePreference");
@@ -1407,5 +1415,6 @@ function conflictFromError(error: unknown): DesktopSettingsConflict | undefined 
 }
 
 function safeMessage(error: unknown): string {
+  if (error instanceof ZodError) return error.issues.map((issue) => issue.message).join("；");
   return error instanceof Error ? error.message : "未知错误";
 }

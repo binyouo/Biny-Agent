@@ -42,6 +42,8 @@ function completion(text: string): Response {
   ].join("\n\n"), { status: 200, headers: { "Content-Type": "text/event-stream" } });
 }
 
+const credentials = { write: () => { throw new Error("API key 连接不续期。"); } };
+
 test("工具组摘要按相邻批生成并持久化缓存", { timeout: 30_000 }, async context => {
   const root = await mkdtemp(path.join(os.tmpdir(), "biny-activity-summary-"));
   const previousAgentDir = process.env.BINY_AGENT_DIR;
@@ -60,7 +62,7 @@ test("工具组摘要按相邻批生成并持久化缓存", { timeout: 30_000 },
       return completion(JSON.stringify(["排查输入框宽度"]));
     });
     const summary = new DesktopActivitySummary();
-    const first = await summary.read(workspace, file, "t1", config());
+    const first = await summary.read(workspace, file, "t1", config(), credentials);
     assert.deepEqual({ ...first }, { t1: "排查输入框宽度" });
     assert.equal(requests, 1);
     const cacheDir = path.join(workspace, ".activity-summaries");
@@ -68,11 +70,11 @@ test("工具组摘要按相邻批生成并持久化缓存", { timeout: 30_000 },
     assert.equal(files.length, 1);
     assert.deepEqual(Object.keys(JSON.parse(await readFile(path.join(cacheDir, files[0]!), "utf8")) as object), ["t1"]);
 
-    const second = await new DesktopActivitySummary().read(workspace, file, "t1", config());
+    const second = await new DesktopActivitySummary().read(workspace, file, "t1", config(), credentials);
     assert.deepEqual({ ...second }, { t1: "排查输入框宽度" });
     assert.equal(requests, 1, "再次读取复用已落盘摘要");
 
-    const single = await summary.read(workspace, file, "t3", config());
+    const single = await summary.read(workspace, file, "t3", config(), credentials);
     assert.deepEqual({ ...single }, {}, "单个工具调用组不生成模型摘要");
     assert.equal(requests, 1);
   } finally {
@@ -95,7 +97,7 @@ test("未配置工具模型时不发起摘要请求", { timeout: 30_000 }, async
       requests += 1;
       return completion("[]");
     });
-    const titles = await new DesktopActivitySummary().read(await realpath(workspace), file, "t1", config(false));
+    const titles = await new DesktopActivitySummary().read(await realpath(workspace), file, "t1", config(false), credentials);
     assert.equal(await resolveSessionFile(workspace, "s1"), file);
     assert.deepEqual({ ...titles }, {});
     assert.equal(requests, 0);

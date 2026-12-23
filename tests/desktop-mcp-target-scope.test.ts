@@ -87,9 +87,9 @@ for (const operation of ["details", "reconnect"] as const) {
     assert.deepEqual(server.headerNames, ["Authorization"]);
     assert.deepEqual(server.environmentKeys, ["TOKEN"]);
     const endpoint = new URL(server.commandOrUrl);
-    assert.equal(endpoint.username, "");
-    assert.equal(endpoint.password, "");
-    assert.equal(endpoint.searchParams.get("token"), "[REDACTED]");
+    assert.equal(endpoint.username, "***");
+    assert.equal(endpoint.password, "***");
+    assert.equal(endpoint.searchParams.get("token"), "***");
     assert.doesNotMatch(JSON.stringify(server), /secret-header|secret-env/u);
     if ("resources" in result) assert.deepEqual(result.resources, [
       { uri: "memory://one", name: "One", description: "Description", mimeType: "text/plain" },

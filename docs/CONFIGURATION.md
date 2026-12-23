@@ -158,7 +158,8 @@ Biny 将凭据正文与普通配置文件分离保存：
 
 复用同一 Provider 实例的并发文本请求共享进行中的凭据准备：
 - 单个请求取消不会阻断其他正在等待的调用；仅当全部等待者均取消时才终止共享凭据准备。
-- 实现见 [ProviderRuntime.ts](../src/llm/ProviderRuntime.ts) 与 [nativeJson.ts](../src/llm/nativeJson.ts)，回归测试见 [provider-credential-cancellation.test.ts](../tests/provider-credential-cancellation.test.ts)。
+- 账号登录续期会换发刷新令牌，旧令牌随即作废。聊天、后台任务、子任务、模型测试和模型列表都经 `createProviderCredentialPersistence` 续期并写回配置；跨实例、跨进程用数据目录中的 `.credential-renewal.lock` 排队，等到后重新读取，别处已续期就直接使用。
+- 实现见 [ProviderRuntime.ts](../src/llm/ProviderRuntime.ts) 与 [nativeJson.ts](../src/llm/nativeJson.ts)，回归测试见 [provider-credential-cancellation.test.ts](../tests/provider-credential-cancellation.test.ts) 与 [tool-model-oauth.test.ts](../tests/tool-model-oauth.test.ts)。
 
 ### 聊天输出额度与截断
 

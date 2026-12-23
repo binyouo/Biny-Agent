@@ -32,6 +32,9 @@ class OwnerMarkerChangedError extends Error {
 
 export interface LocalFileWriteLockOptions {
   unownedLegacyMarkerGraceMs?: number;
+  /** 默认等 5 秒；持有者要等网络时放宽。 */
+  waitMs?: number;
+  signal?: AbortSignal;
 }
 
 export async function withLocalFileWriteLock<T>(root: string, lockFileName: string, operation: () => Promise<T>, options: LocalFileWriteLockOptions = {}): Promise<T> {
@@ -42,9 +45,10 @@ export async function withLocalFileWriteLock<T>(root: string, lockFileName: stri
   const directory = await fs.realpath(path.resolve(root));
   const directoryIdentity = await fs.lstat(directory);
   const lockPath = path.join(directory, lockFileName);
-  const deadline = Date.now() + lockTimeoutMs;
+  const deadline = Date.now() + (options.waitMs ?? lockTimeoutMs);
   let authority: LockAuthority | undefined;
   while (!authority) {
+    options.signal?.throwIfAborted();
     authority = await tryAcquireAuthority(lockPath, directoryIdentity);
     if (!authority) await waitForLock(deadline);
   }
@@ -60,6 +64,7 @@ export async function withLocalFileWriteLock<T>(root: string, lockFileName: stri
         if (!isAlreadyExists(error)) throw error;
         if (await removeDeadOwnerLock(lockPath, authority, legacyGraceMs)) continue;
         await waitForLock(deadline);
+        options.signal?.throwIfAborted();
       }
     }
     // 锁标记只在当前进程存活期间存在，并在释放时立即 unlink；写入 OS 页缓存后同机进程立即可见，

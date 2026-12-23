@@ -11,7 +11,7 @@ import type {
   DesktopMcpTestResult
 } from "../../../protocol.js";
 import { errorMessage } from "../app/desktopApi.js";
-import { EMPTY_DRAFT, parameterValues, parseClipboardConfig, toProtocolDraft, type FieldRow, type McpDraftForm } from "../mcpFormDraft.js";
+import { EMPTY_DRAFT, parameterValues, parseClipboardConfig, savedArguments, toProtocolDraft, type FieldRow, type McpDraftForm } from "../mcpFormDraft.js";
 import { McpOAuthControls } from "./McpOAuthControls.js";
 import { Icon } from "./Icon.js";
 import { TopToast } from "./overlays/TopToast.js";
@@ -179,7 +179,7 @@ export function McpServersView({ projectId, onError, onSuccess, onCapabilitiesCh
       description: server.description ?? "",
       transport: server.transport,
       command: server.transport === "stdio" ? server.commandOrUrl : "",
-      argsText: server.args.join("\n"),
+      ...savedArguments(server.args),
       cwd: server.cwd ?? "",
       stderr: server.stderr ?? "ignore",
       url: server.transport === "remote" ? server.commandOrUrl : "",
@@ -213,7 +213,7 @@ export function McpServersView({ projectId, onError, onSuccess, onCapabilitiesCh
       description: entry.description,
       transport: installation.transport,
       command: installation.command ?? "",
-      argsText: installation.args.join("\n"),
+      ...savedArguments(installation.args),
       url: installation.url ?? "",
       remoteProtocol: installation.remoteProtocol ?? "streamable-http",
       env: installation.parameters.map((parameter) => ({
@@ -284,14 +284,14 @@ export function McpServersView({ projectId, onError, onSuccess, onCapabilitiesCh
     const requestId = ++testRequestRef.current;
     try {
       setTestResult(undefined);
-      const result = await window.biny.mcpTestServer(projectId, toProtocolDraft(draft));
+      const result = await window.biny.mcpTestServer(projectId, toProtocolDraft(draft), editingName);
       if (requestId !== testRequestRef.current) return;
       setTestResult(result);
       if (result.success) onSuccess(result.message ?? "MCP 服务器连接成功。");
     } catch (error) {
       if (requestId === testRequestRef.current) onError(errorMessage(error));
     }
-  }, [draft, onError, onSuccess, projectId]);
+  }, [draft, editingName, onError, onSuccess, projectId]);
 
   const setEnabled = useCallback(async (server: DesktopMcpServerSummary): Promise<void> => {
     if (!snapshot) return;
@@ -741,7 +741,7 @@ const McpServerDialog = memo(function McpServerDialog({ dirty, draft, editing, s
         <div className="biny-mcp-dialog-scroll">
           <button className="settings-action settings-secondary-button biny-mcp-clipboard-button" onClick={onImportClipboard} type="button"><Icon name="copy" size={16} />从剪贴板导入</button>
           <McpFormSection icon="settings" title="基本信息"><div className="biny-mcp-form-grid"><McpInput label="服务器名称" required onChange={(value) => setValue("name", value)} placeholder="例如：filesystem" value={draft.name} /><McpInput label="描述" onChange={(value) => setValue("description", value)} placeholder="可选描述" value={draft.description} wide /></div><div className="biny-mcp-form-label">传输类型</div><div className="settings-choice-tabs biny-mcp-segmented"><button aria-pressed={draft.transport === "stdio"} className={draft.transport === "stdio" ? "is-active" : ""} onClick={() => onChange({ ...draft, transport: "stdio" })} type="button"><Icon name="terminal" size={16} />Stdio</button><button aria-pressed={draft.transport === "remote"} className={draft.transport === "remote" ? "is-active" : ""} onClick={() => onChange({ ...draft, transport: "remote" })} type="button"><Icon name="remote" size={16} />Remote</button></div></McpFormSection>
-          {draft.transport === "stdio" ? <McpFormSection icon="terminal" title="启动命令"><McpInput label="命令" required onChange={(value) => setValue("command", value)} placeholder="npx -y @modelcontextprotocol/server-filesystem" value={draft.command} /><McpInput label="参数" hint="每行一个参数；也支持空格分隔" multiline onChange={(value) => setValue("argsText", value)} placeholder="/path/to/folder" value={draft.argsText} /><div className="biny-mcp-form-grid"><McpInput label="工作目录" onChange={(value) => setValue("cwd", value)} placeholder="默认使用项目目录" value={draft.cwd} /><label className="biny-mcp-field"><span>stderr</span><NativeSelect className="settings-field" onChange={(event) => onChange({ ...draft, stderr: event.target.value as McpDraftForm["stderr"] })} value={draft.stderr}><option value="ignore">忽略</option><option value="inherit">继承到终端</option><option value="pipe">捕获</option></NativeSelect></label></div></McpFormSection> : <McpFormSection icon="remote" title="远程连接"><McpInput label="URL" required onChange={(value) => setValue("url", value)} placeholder="https://api.example.com/mcp/" value={draft.url} /><div className="biny-mcp-form-label">传输协议</div><div className="settings-choice-tabs biny-mcp-segmented"><button className={draft.remoteProtocol === "streamable-http" ? "is-active" : ""} onClick={() => onChange({ ...draft, remoteProtocol: "streamable-http" })} type="button">Streamable HTTP</button><button className={draft.remoteProtocol === "sse" ? "is-active" : ""} onClick={() => onChange({ ...draft, remoteProtocol: "sse" })} type="button">SSE</button></div><p className="biny-mcp-form-hint">推荐使用 Streamable HTTP；对于不支持的服务，请选择 SSE。</p><SettingsSwitch checked={draft.oauthEnabled ?? false} label="使用 OAuth 登录" detail="保存后点击“登录授权”；凭据保存在系统 Keychain。" onChange={oauthEnabled => onChange({ ...draft, oauthEnabled })} />{draft.oauthEnabled ? <><McpInput label="Client ID" hint="留空时使用服务端动态客户端注册" value={draft.oauthClientId ?? ""} onChange={(value) => setValue("oauthClientId", value)} /><McpInput label="Scopes" hint="可选，以空格分隔；留空由服务器声明" value={draft.oauthScopes ?? ""} onChange={(value) => setValue("oauthScopes", value)} /><McpInput label="回调端口" hint="预注册客户端可以指定端口；留空分配空闲端口。回调路径为 /mcp/callback。" value={draft.oauthRedirectPort ?? ""} onChange={(value) => setValue("oauthRedirectPort", value)} /></> : null}</McpFormSection>}
+          {draft.transport === "stdio" ? <McpFormSection icon="terminal" title="启动命令"><McpInput label="命令" required onChange={(value) => setValue("command", value)} placeholder="npx -y @modelcontextprotocol/server-filesystem" value={draft.command} /><McpInput label="参数" hint="每行一个参数；只写一行时按空格拆分，含空格的路径用引号括起来" multiline onChange={(value) => setValue("argsText", value)} placeholder="/path/to/folder" value={draft.argsText} /><div className="biny-mcp-form-grid"><McpInput label="工作目录" onChange={(value) => setValue("cwd", value)} placeholder="默认使用项目目录" value={draft.cwd} /><label className="biny-mcp-field"><span>stderr</span><NativeSelect className="settings-field" onChange={(event) => onChange({ ...draft, stderr: event.target.value as McpDraftForm["stderr"] })} value={draft.stderr}><option value="ignore">忽略</option><option value="inherit">继承到终端</option><option value="pipe">捕获</option></NativeSelect></label></div></McpFormSection> : <McpFormSection icon="remote" title="远程连接"><McpInput label="URL" required onChange={(value) => setValue("url", value)} placeholder="https://api.example.com/mcp/" value={draft.url} /><div className="biny-mcp-form-label">传输协议</div><div className="settings-choice-tabs biny-mcp-segmented"><button className={draft.remoteProtocol === "streamable-http" ? "is-active" : ""} onClick={() => onChange({ ...draft, remoteProtocol: "streamable-http" })} type="button">Streamable HTTP</button><button className={draft.remoteProtocol === "sse" ? "is-active" : ""} onClick={() => onChange({ ...draft, remoteProtocol: "sse" })} type="button">SSE</button></div><p className="biny-mcp-form-hint">推荐使用 Streamable HTTP；对于不支持的服务，请选择 SSE。</p><SettingsSwitch checked={draft.oauthEnabled ?? false} label="使用 OAuth 登录" detail="保存后点击“登录授权”；凭据保存在系统 Keychain。" onChange={oauthEnabled => onChange({ ...draft, oauthEnabled })} />{draft.oauthEnabled ? <><McpInput label="Client ID" hint="留空时使用服务端动态客户端注册" value={draft.oauthClientId ?? ""} onChange={(value) => setValue("oauthClientId", value)} /><McpInput label="Scopes" hint="可选，以空格分隔；留空由服务器声明" value={draft.oauthScopes ?? ""} onChange={(value) => setValue("oauthScopes", value)} /><McpInput label="回调端口" hint="预注册客户端可以指定端口；留空分配空闲端口。回调路径为 /mcp/callback。" value={draft.oauthRedirectPort ?? ""} onChange={(value) => setValue("oauthRedirectPort", value)} /></> : null}</McpFormSection>}
           <McpSecretFields label="环境变量" location="env" rows={draft.env} onAdd={onAddField} onRemove={onRemoveField} onUpdate={onUpdateField} />
           {draft.transport === "remote" ? <McpSecretFields label="请求头" location="headers" rows={draft.headers} onAdd={onAddField} onRemove={onRemoveField} onUpdate={onUpdateField} /> : null}
           <McpInput label="启动超时（毫秒）" onChange={(value) => setValue("startupTimeoutMs", value)} placeholder="默认 30000" value={draft.startupTimeoutMs} />

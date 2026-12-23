@@ -557,7 +557,7 @@ export class AgentSession {
         return cached.model;
       }
       try {
-        const registry = new ProviderRegistry(config);
+        const registry = new ProviderRegistry(config, [], undefined, undefined, undefined, providerCredentials);
         const created = registry.createModelSettings(alias).model;
         const resolved = registry.forModel(alias).model;
         const usage = this.usageModelInfo(alias, config, created, resolved);

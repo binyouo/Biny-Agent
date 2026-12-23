@@ -1,5 +1,5 @@
 import type { AgentConfigStore } from "../../../config/store.js";
-import { resolveToolModel } from "../../../llm/toolModel.js";
+import { loadToolModel } from "../../../llm/toolModel.js";
 import type { EmbeddingModelRuntime } from "../../../llm/embedding/types.js";
 import type { ActivityAnalyzerDeps } from "../../../activity/analyzer.js";
 import type { ActivityHttpApiDependencies, ActivityPermissionStatus } from "../../../activity/httpServer.js";
@@ -19,7 +19,7 @@ export function createDesktopActivityHttpDependencies(options: {
     agentDir: options.agentDir,
     loadSettings: () => options.activity.runtimeSettingsSnapshot(),
     setConfig: (patch) => options.activity.updateRuntimeSettings(patch),
-    getModel: async () => resolveToolModel(await options.configStore.load()),
+    getModel: async () => await loadToolModel(options.configStore),
     getRuntimeSnapshot: () => options.activity.snapshot(),
     isCaptureRunning: () => options.activity.httpCaptureStatus().running,
     getFrontmost: () => options.activity.httpCaptureStatus().frontmost,

@@ -216,7 +216,7 @@ export class BridgeDesktopApi {
     handlers.set(desktopIpc.remotePairingQRCode, async (_event, expected: unknown) => await pairingCode(() => remoteAccess.status(), expected));
     registerDesktopIpc({
       host,
-      remoteAccess, personal, personalOverview, remoteHosts, appearance, threadBriefs, state, projects, agents, settings, activity, terminals, staticPreview,
+      remoteAccess, personal, personalOverview, remoteHosts, appearance, threadBriefs, configStore, state, projects, agents, settings, activity, terminals, staticPreview,
       applicationImports: imports,
       preview,
       skills: new DesktopSkillService(state, configStore, globalThis.fetch),

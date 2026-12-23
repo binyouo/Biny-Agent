@@ -2,7 +2,7 @@ import { z } from "zod";
 import { createHash } from "node:crypto";
 import { stat } from "node:fs/promises";
 import type { AgentConfigStore } from "../../../config/store.js";
-import { resolveToolModel } from "../../../llm/toolModel.js";
+import { loadToolModel } from "../../../llm/toolModel.js";
 import { readSessionEvents, readSessionSummary } from "../../../session/events.js";
 import { listSessionCatalog, readSessionCatalogRecord } from "../../../session/catalog.js";
 import { activeSessionMessageIds, sessionMessageTree } from "../../../session/messageTree.js";
@@ -46,7 +46,7 @@ export class DesktopThreadBriefService {
     this.engine = new ThreadBriefService({
       store: options.store ?? new ThreadBriefStore(),
       readThread: (sessionId, minimumCreatedAt) => this.readThread(sessionId, minimumCreatedAt),
-      getModel: async () => resolveToolModel(await options.configStore.load()),
+      getModel: async () => await loadToolModel(options.configStore),
       canPersist: async (threads) => await this.canPersist(threads),
       onChange: options.onChange
     });

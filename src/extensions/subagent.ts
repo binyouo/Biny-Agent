@@ -361,8 +361,7 @@ async function runNativeSubagentTask(
   session?: WorkerSession,
   communication?: WorkerCommunication
 ): Promise<string> {
-  const model = modelSettings.model;
-  if (model.supportsTools === false) {
+  if (modelSettings.model.supportsTools === false) {
     throw new Error(`Subagent model ${modelAlias} does not support tools.`);
   }
   const scheduler = new ToolScheduler<unknown>({
@@ -390,6 +389,9 @@ async function runNativeSubagentTask(
     editing: { mode: resolveEditingMode(options.config.chat.hashlineEdit, modelSettings.applyPatchProtocol), context: { workspaceRoot: options.workspaceRoot, ignore: options.config.workspace.ignore } }
   });
   if (communication) tools.push(createWorkerReportTool(communication, session));
+  // 账号登录的访问令牌会在长任务中途过期，每一步请求前都先准备好。
+  const prepareModel = modelSettings.model.prepareTextRequest && (async () => await modelSettings.model.prepareTextRequest!(signal));
+  const prepared = await prepareModel?.();
   const instructions = buildSubagentSystemPrompt(accessMode, definition);
   const previousUsages = session?.usages ?? [];
   const usages: AgentUsage[] = [];
@@ -404,10 +406,11 @@ async function runNativeSubagentTask(
     messages: session?.messages ?? [{ role: "user", content: task }],
     tools
   }, {
-    model,
-    vercelModel: modelSettings.vercelModel,
+    model: prepared ?? modelSettings.model,
+    vercelModel: prepared?.vercelModel ?? modelSettings.vercelModel,
     maxRetries: modelSettings.maxRetries,
     tools,
+    prepareNextTurn: prepareModel && (async () => ({ model: await prepareModel() })),
     modelOptions: {
       maxOutputTokens: subagentMaxOutputTokens(options.config, modelSettings.maxOutputTokens, modelAlias),
       reasoning: modelSettings.reasoning,

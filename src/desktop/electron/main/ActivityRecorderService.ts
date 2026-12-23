@@ -23,7 +23,7 @@ import {
 } from "../../../activity/analyzer.js";
 import { buildActivitySummary, refreshActivitySummaryWithNarrative } from "../../../activity/summary.js";
 import { narrateActivityReport } from "../../../activity/reportNarrative.js";
-import { resolveToolModel } from "../../../llm/toolModel.js";
+import { loadToolModel } from "../../../llm/toolModel.js";
 import { generateActivitySuggestions, type ActivitySuggestionsResult } from "../../../activity/suggestions.js";
 import { ActivityAnalysisScheduler } from "../../../activity/analysisScheduler.js";
 import { ActivityModelBackoff } from "../../../activity/modelBackoff.js";
@@ -317,8 +317,7 @@ export class ActivityRecorderService {
 
   async retryFailedAnalysis(): Promise<{ queued: number; snapshot: ActivityRuntimeSnapshot }> {
     return await this.enqueue(async () => {
-      const config = await this.configStore.load();
-      if (!resolveToolModel(config)) throw new Error("暂无可用工具模型，请先在通用设置中选择工具模型。");
+      if (!await loadToolModel(this.configStore)) throw new Error("暂无可用工具模型，请先在通用设置中选择工具模型。");
       const queued = this.store.retryFailedAnalysis();
       this.invalidateStoreSnapshot();
       const snapshot = this.snapshot();
@@ -516,7 +515,7 @@ export class ActivityRecorderService {
   async buildReport(date?: string): Promise<ActivityReportResult> {
     const signal = this.analysisAbort.signal;
     signal.throwIfAborted();
-    const config = await this.configStore.load();
+    const model = await loadToolModel(this.configStore);
     signal.throwIfAborted();
     const settings = await this.runtimeSettingsSnapshot();
 
@@ -525,8 +524,7 @@ export class ActivityRecorderService {
     try {
       const operation = createActivityOperation(store, settings, () => this.runtimeSettingsSnapshot(), signal);
       const skeleton = await buildActivityReport({ store, ...operation }, date ?? "today");
-      const model = skeleton.cached ? undefined : resolveToolModel(config);
-      const result = await narrateActivityReport(skeleton, { model, store, ...operation });
+      const result = await narrateActivityReport(skeleton, { model: skeleton.cached ? undefined : model, store, ...operation });
       await operation.checkpoint();
       await this.writeDailyNote(result.date, formatActivityDailyNote(result), { checkpoint: operation.checkpoint });
       return result;
@@ -538,14 +536,14 @@ export class ActivityRecorderService {
   async suggestions(): Promise<ActivitySuggestionsResult> {
     const signal = this.analysisAbort.signal;
     signal.throwIfAborted();
-    const config = await this.configStore.load();
+    const model = await loadToolModel(this.configStore);
     signal.throwIfAborted();
     const settings = await this.runtimeSettingsSnapshot();
     const store = new ActivityStore();
     await store.open(settings.outputDirectory, this.agentDir);
     try {
       const operation = createActivityOperation(store, settings, () => this.runtimeSettingsSnapshot(), signal);
-      return await generateActivitySuggestions({ store, model: resolveToolModel(config), ...operation });
+      return await generateActivitySuggestions({ store, model, ...operation });
     } finally {
       await store.close();
     }
@@ -573,11 +571,10 @@ export class ActivityRecorderService {
   private async runAnalysisSweep(): Promise<void> {
     const signal = this.analysisAbort.signal;
     signal.throwIfAborted();
-    const config = await this.configStore.load();
+    const model = await loadToolModel(this.configStore);
     signal.throwIfAborted();
     const settings = await this.runtimeSettingsSnapshot();
 
-    const model = resolveToolModel(config);
     if (model && this.modelBackoff.blocked(model)) return;
     const store = new ActivityStore();
     await store.open(settings.outputDirectory, this.agentDir);
@@ -1342,9 +1339,8 @@ export class ActivityRecorderService {
         const yesterday = new Date(now.getTime());
         yesterday.setDate(yesterday.getDate() - 1);
         const dateKey = formatLocalDateKey(yesterday);
-        const config = await this.configStore.load();
+        const model = await loadToolModel(this.configStore);
         signal.throwIfAborted();
-        const model = resolveToolModel(config);
         if (model && this.modelBackoff.blocked(model)) return;
         const settings = await this.runtimeSettingsSnapshot();
 

@@ -483,6 +483,7 @@ async function startDesktopApplication(): Promise<void> {
     applicationImports,
     appearance,
     threadBriefs,
+    configStore,
     state,
     projects,
     agents,

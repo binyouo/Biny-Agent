@@ -3,6 +3,7 @@ import { mkdir, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { AgentConfig } from "../../../config/schema.js";
 import { generateNativeText, nativeJsonMessages } from "../../../llm/nativeJson.js";
+import type { ProviderCredentialPersistence } from "../../../llm/ProviderRuntime.js";
 import { resolveToolModel } from "../../../llm/toolModel.js";
 import { readSessionEvents } from "../../../session/events.js";
 import { redactSecrets } from "../../../utils/secrets.js";
@@ -36,7 +37,7 @@ export class DesktopActivitySummary {
     }
   }
 
-  async read(root: string, file: string, anchor: string, config: AgentConfig): Promise<Titles> {
+  async read(root: string, file: string, anchor: string, config: AgentConfig, credentials: ProviderCredentialPersistence): Promise<Titles> {
     const turns = await this.turns(file);
     const turn = turns.findLast(candidate => candidate.tools.some(tool => tool.id === anchor));
     if (!turn || turn.status !== "completed") return {};
@@ -67,7 +68,7 @@ export class DesktopActivitySummary {
     if (pending) return pending;
     // 只有用户配置了工具模型，才为展示文案发额外的模型请求。
     if (!config.toolModel || this.inFlight.size >= 2 || Date.now() < this.retryAfter) return {};
-    const model = resolveToolModel(config);
+    const model = resolveToolModel(config, credentials);
     if (!model) return {};
     const job = (async (): Promise<Titles> => {
       const result = await generateNativeText(model, nativeJsonMessages(prompt, JSON.stringify(batch.map(group => group.actions))), {

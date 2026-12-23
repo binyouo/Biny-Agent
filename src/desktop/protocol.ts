@@ -1029,7 +1029,6 @@ export interface DesktopModelConfigurationInput {
   maxOutputTokens?: number;
   limits?: ModelLimits;
   apiBackend?: ModelApiBackend;
-  providerApiBackend?: ModelApiBackend;
   thinkingLevelMap?: ThinkingLevelMap;
   modelProfile?: ModelProfile;
   compatibility?: ModelCompatibility;
@@ -2053,7 +2052,7 @@ export interface DesktopApi {
   ): Promise<DesktopMcpSnapshot>;
   mcpSetEnabled(projectId: string | undefined, name: string, enabled: boolean, expectedConfigRevision: string): Promise<DesktopMcpSnapshot>;
   mcpDeleteServer(projectId: string | undefined, name: string, expectedConfigRevision: string): Promise<DesktopMcpSnapshot>;
-  mcpTestServer(projectId: string | undefined, draft: DesktopMcpServerDraft): Promise<DesktopMcpTestResult>;
+  mcpTestServer(projectId: string | undefined, draft: DesktopMcpServerDraft, originalName?: string): Promise<DesktopMcpTestResult>;
   mcpReconnect(projectId: string, name: string): Promise<DesktopMcpServerSummary>;
   mcpDetails(projectId: string, name: string): Promise<DesktopMcpServerDetails>;
   mcpLoginStart(projectId: string | undefined, name: string): Promise<import("../extensions/mcpOAuth.js").McpOAuthLogin>;

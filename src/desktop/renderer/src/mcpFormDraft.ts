@@ -21,6 +21,7 @@ export interface McpDraftForm {
   transport: DesktopMcpTransport;
   command: string;
   argsText: string;
+  savedArgs?: string[];
   cwd: string;
   stderr: "ignore" | "inherit" | "pipe";
   url: string;
@@ -69,7 +70,7 @@ export function toProtocolDraft(draft: McpDraftForm): DesktopMcpServerDraft {
     description: draft.description.trim() || undefined,
     transport: draft.transport,
     command: draft.transport === "stdio" ? draft.command.trim() || undefined : undefined,
-    args: parseArguments(draft.argsText),
+    args: draft.savedArgs && draft.argsText === argumentsText(draft.savedArgs) ? draft.savedArgs : parseArguments(draft.argsText),
     cwd: draft.cwd.trim() || undefined,
     stderr: draft.stderr,
     url: draft.transport === "remote" ? draft.url.trim() || undefined : undefined,
@@ -107,10 +108,18 @@ export function toFieldMutations(rows: FieldRow[], persistedKeys: string[]): Des
   return mutations;
 }
 
+/** 多行时一行一个参数；只有一行时按空格拆分，引号里的空格保留。 */
 export function parseArguments(value: string): string[] {
   const lines = value.split(/\r?\n/).map((line) => line.trim()).filter((line) => line.length > 0);
-  if (lines.length <= 1) return lines[0]?.split(/\s+/) ?? [];
-  return lines;
+  if (lines.length > 1) return lines.map((line) => line.replace(/^(["'])(.*)\1$/u, "$2"));
+  return (lines[0]?.match(/(?:[^\s"']+|"[^"]*"|'[^']*'|["'])+/gu) ?? []).map((part) => part.replace(/"([^"]*)"|'([^']*)'/gu, "$1$2"));
+}
+
+/** 参数在编辑框里的写法。唯一的参数含空格时加引号，避免再次读取时被拆开。 */
+export function argumentsText(args: string[]): string {
+  const [only] = args;
+  if (args.length !== 1 || !only || !/[\s"']/u.test(only)) return args.join("\n");
+  return only.includes('"') ? `'${only}'` : `"${only}"`;
 }
 
 export function parameterValues(installation: DesktopMcpCatalogInstallation): Record<string, string> {
@@ -130,7 +139,7 @@ export function parseClipboardConfig(value: unknown): McpDraftForm | undefined {
     description: typeof config.description === "string" ? config.description : "",
     transport,
     command: typeof config.command === "string" ? config.command : "",
-    argsText: Array.isArray(config.args) ? config.args.filter((item): item is string => typeof item === "string").join("\n") : "",
+    ...savedArguments(Array.isArray(config.args) ? config.args.filter((item): item is string => typeof item === "string") : []),
     cwd: typeof config.cwd === "string" ? config.cwd : "",
     stderr: config.stderr === "inherit" || config.stderr === "pipe" ? config.stderr : "ignore",
     url: typeof config.url === "string" ? config.url : "",
@@ -144,6 +153,10 @@ export function parseClipboardConfig(value: unknown): McpDraftForm | undefined {
     env: recordRows(config.env),
     headers: recordRows(config.headers)
   };
+}
+
+export function savedArguments(args: string[]): Pick<McpDraftForm, "argsText" | "savedArgs"> {
+  return { argsText: argumentsText(args), savedArgs: args };
 }
 
 function recordRows(value: unknown): FieldRow[] {

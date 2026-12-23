@@ -36,7 +36,7 @@ import { configSchema, type AgentConfig, type ProviderConfig } from "../../../co
 import { AcpClient, acpMcpServers } from "../../../acp/client.js";
 import type { AgentConfigStore } from "../../../config/store.js";
 import { configChangeRequiresRuntimeRestart, configDocumentRevision, isProjectSkillOverrideChange } from "../../../config/versioned.js";
-import { createModelSettings, validateModelConfiguration } from "../../../llm/modelFactory.js";
+import { createModelSettings, createProviderCredentialPersistence, validateModelConfiguration } from "../../../llm/modelFactory.js";
 import { ModelRuntime } from "../../../llm/ModelRuntime.js";
 import { LocalEmbeddingManager, listLocalEmbeddingModels } from "../../../llm/embedding/LocalEmbeddingRuntime.js";
 import { listProviderEmbeddingModels } from "../../../llm/embedding/ProviderEmbeddingRuntime.js";
@@ -45,7 +45,7 @@ import { selectMemoryEmbeddingModel } from "../../../llm/embedding/selectMemoryM
 import { MemoryVectorIndex } from "../../../agent/context/MemoryVectorIndex.js";
 import { MemoryEmbeddingService, type MemoryEmbeddingRuntimeStatus } from "../../../agent/context/MemoryEmbeddingService.js";
 import { FileModelsStore, restoreProviderCatalogs, type ModelsStore } from "../../../llm/ModelsStore.js";
-import { filterPickerModelChoices, listConfiguredModelChoices, listPickerModelChoices, modelRuntimeInfo, resolveThinkingSelection, saveModelSelection, type ModelRuntimeInfo, type ThinkingSelection } from "../../../llm/ModelManager.js";
+import { filterPickerModelChoices, hasUsableModelConfiguration, listConfiguredModelChoices, listPickerModelChoices, modelRuntimeInfo, resolveThinkingSelection, saveModelSelection, type ModelRuntimeInfo, type ThinkingSelection } from "../../../llm/ModelManager.js";
 import type { PermissionMode, PermissionResult } from "../../../permission/PermissionManager.js";
 import type { UserInputResponse } from "../../../runtime/userInput.js";
 import type { BrowserAutomationEndpoint } from "../../../tools/browser.js";
@@ -728,7 +728,8 @@ export class DesktopAgentManager {
     const project = this.projects.requireProject(projectId);
     const root = await this.projects.dataRoot(project);
     const file = await resolveSessionFile(root, sessionId);
-    return await this.activitySummaries.read(root, file, anchor, await this.configStore.load(project.path));
+    return await this.activitySummaries.read(root, file, anchor, await this.configStore.load(project.path),
+      createProviderCredentialPersistence(this.configStore, project.path));
   }
 
   async recipeSuggestions(projectId: string, sessionId: string): Promise<DesktopRecipeSuggestion[]> {
@@ -1308,7 +1309,7 @@ export class DesktopAgentManager {
       ]) {
         const alias = resolveConfiguredModelAlias(next, requestedAlias);
         if (!alias) throw new Error(`未知模型：${requestedAlias}`);
-        if (projectSettings.defaultModel === alias) {
+        if (projectSettings.defaultModel === alias || projectSettings.context?.compaction?.summaryModel === alias) {
           throw new Error(`不能删除项目 .biny/settings.json 当前引用的模型：${alias}`);
         }
         removeAliases.add(alias);
@@ -1327,10 +1328,8 @@ export class DesktopAgentManager {
         }
         const defaultRemoved = removeAliases.has(next.defaultModel);
         let candidate = {
-          ...next,
+          ...withModelReferences(next, (alias) => removeAliases.has(alias) ? undefined : alias),
           defaultModel: defaultRemoved ? firstRemaining : next.defaultModel,
-          toolModel: next.toolModel && removeAliases.has(next.toolModel) ? undefined : next.toolModel,
-          visionModel: next.visionModel && removeAliases.has(next.visionModel) ? undefined : next.visionModel,
           models,
           providers
         };
@@ -1984,12 +1983,13 @@ export class DesktopAgentManager {
   }
 
   async fetchModelCatalog(projectId: string, providerAlias: string, force = false): Promise<DesktopModelCatalogResult> {
-    this.projects.requireProject(projectId);
+    const project = this.projects.requireProject(projectId);
     const config = await this.loadProjectConfig(projectId);
     const provider = config.providers[providerAlias];
     if (!provider) return { providerAlias, source: "static", fetchedAt: new Date().toISOString(), models: [] };
     const catalogs = await restoreProviderCatalogs([providerAlias], this.modelsStore, config.providers);
-    const runtime = new ModelRuntime(config, catalogs, undefined, this.modelsStore, this.fetcher);
+    const runtime = new ModelRuntime(config, catalogs, undefined, this.modelsStore, this.fetcher,
+      createProviderCredentialPersistence(this.configStore, project.path));
     try {
       const models = await runtime.refreshModels(providerAlias, undefined, force);
       return { providerAlias, source: "fetched", fetchedAt: new Date().toISOString(), models };
@@ -1999,7 +1999,7 @@ export class DesktopAgentManager {
   }
 
   async testModelConfiguration(projectId: string, input: DesktopModelConfigurationInput): Promise<DesktopModelConnectionTestResult> {
-    this.projects.requireProject(projectId);
+    const project = this.projects.requireProject(projectId);
     const current = await this.loadProjectConfig(projectId);
     const candidate = this.buildConfigWithModel(current, input);
     if (input.providerType === "acp") {
@@ -2008,13 +2008,13 @@ export class DesktopAgentManager {
       const started = Date.now();
       let client: AcpClient | undefined;
       try {
-        client = new AcpClient({ launch, cwd: this.projects.requireProject(projectId).path, mcpServers: acpMcpServers(candidate, launch), timeoutMs: candidate.providers[input.providerAlias]?.timeoutMs });
+        client = new AcpClient({ launch, cwd: project.path, mcpServers: acpMcpServers(candidate, launch), timeoutMs: candidate.providers[input.providerAlias]?.timeoutMs });
         const acp = await client.connect();
         return { ok: true, message: "ACP 会话连接成功", latencyMs: Date.now() - started, acp };
       } catch (error) { return { ok: false, message: formatModelConnectionError(error) }; }
       finally { await client?.close(); }
     }
-    return await this.testCandidate(candidate, input.alias);
+    return await this.testCandidate(project.path, candidate, input.alias);
   }
 
   async readModelApiKey(projectId: string, providerAlias: string): Promise<string | undefined> {
@@ -2024,7 +2024,7 @@ export class DesktopAgentManager {
     return provider.apiKey ?? (apiKeyEnv ? process.env[apiKeyEnv] : undefined);
   }
 
-  private async testCandidate(candidate: AgentConfig, alias: string): Promise<DesktopModelConnectionTestResult> {
+  private async testCandidate(workspaceRoot: string, candidate: AgentConfig, alias: string): Promise<DesktopModelConnectionTestResult> {
     const model = candidate.models[alias];
     if (!model) return { ok: false, message: `未知模型：${alias}` };
     const provider = candidate.providers[model.provider];
@@ -2039,8 +2039,10 @@ export class DesktopAgentManager {
     }
     const started = Date.now();
     try {
-      const settings = createModelSettings(candidate, alias, this.fetcher);
-      if (!settings.vercelModel) throw new Error("Vercel model is unavailable.");
+      const settings = createModelSettings(candidate, alias, this.fetcher, createProviderCredentialPersistence(this.configStore, workspaceRoot));
+      // 账号登录过期时和聊天一样先续期，否则会把能用的登录报成失效。
+      const { vercelModel } = await settings.model.prepareTextRequest?.() ?? settings;
+      if (!vercelModel) throw new Error("Vercel model is unavailable.");
       const timeout = settings.timeoutMs === undefined ? undefined : new AbortController();
       const timer = timeout === undefined ? undefined : setTimeout(
         () => timeout.abort(new DOMException("Model connection test timed out.", "TimeoutError")),
@@ -2048,7 +2050,7 @@ export class DesktopAgentManager {
       );
       try {
         await generateText({
-          model: settings.vercelModel,
+          model: vercelModel,
           messages: [{ role: "user", content: "ping" }],
           maxOutputTokens: 16,
           providerOptions: settings.providerOptions as LanguageModelV4CallOptions["providerOptions"],
@@ -2174,6 +2176,7 @@ export class DesktopAgentManager {
     const providers: Record<string, AgentConfig["providers"][string]> = { ...current.providers };
     const aliasesByModelKey = new Map<string, Set<string>>();
     const modelKeyByAlias = new Map<string, string>();
+    const replacedAliases = new Map<string, string>();
     for (const [alias, model] of Object.entries(models)) {
       const key = `${model.provider}\u0000${model.model}`;
       modelKeyByAlias.set(alias, key);
@@ -2186,35 +2189,22 @@ export class DesktopAgentManager {
     for (const input of inputs) {
       const existingProvider = providers[input.providerAlias];
       const profile = providerDefinition(input.providerType);
-      const sameProvider = existingProvider?.type === input.providerType;
-      const modelProfiles = input.modelProfile === undefined
-        ? (sameProvider ? existingProvider?.modelProfiles : undefined)
-        : Object.assign({}, sameProvider ? existingProvider?.modelProfiles : undefined, { [input.model]: input.modelProfile });
-      providers[input.providerAlias] = {
+      // 已有连接的类型、协议、地址和是否需要密钥只在连接设置里改。界面按地址推断的类型可能与保存的不同，不能反过来改写它。
+      const connection: ProviderConfig = existingProvider ?? {
         type: input.providerType,
-        acp: input.acp ?? (sameProvider ? existingProvider.acp : undefined),
-        enabled: existingProvider?.enabled,
-        icon: sameProvider ? existingProvider.icon : undefined,
-        dataResidency: sameProvider ? existingProvider.dataResidency : undefined,
-        displayName: sameProvider ? existingProvider.displayName : undefined,
         protocol: input.protocol,
-        baseUrl: input.baseUrl ?? existingProvider?.baseUrl ?? profile.baseUrl,
-        apiKey: input.apiKey ?? existingProvider?.apiKey,
-        apiKeyEnv: input.apiKeyEnv ?? existingProvider?.apiKeyEnv ?? profile.apiKeyEnv,
+        baseUrl: input.baseUrl ?? profile.baseUrl,
+        apiKeyEnv: profile.apiKeyEnv,
         requiresApiKey: input.requiresApiKey,
-        modelsRequiresApiKey: input.modelsRequiresApiKey ?? (sameProvider ? existingProvider.modelsRequiresApiKey : undefined),
-        authMode: existingProvider?.authMode,
-        oauth: existingProvider?.oauth,
-        timeoutMs: sameProvider ? existingProvider.timeoutMs : undefined,
-        retry: sameProvider ? existingProvider.retry : undefined,
-        modelsEndpoint: sameProvider ? existingProvider.modelsEndpoint : undefined,
-        headers: sameProvider ? existingProvider.headers : undefined,
-        apiBackend: input.providerApiBackend
-          ?? (sameProvider ? existingProvider.apiBackend : input.apiBackend),
-        compatibility: sameProvider ? existingProvider.compatibility : undefined,
-        applyPatchProtocol: sameProvider ? existingProvider.applyPatchProtocol : undefined,
-        embeddingModels: sameProvider ? existingProvider.embeddingModels : undefined,
-        modelProfiles
+        modelsRequiresApiKey: input.modelsRequiresApiKey,
+        apiBackend: input.apiBackend
+      };
+      providers[input.providerAlias] = {
+        ...connection,
+        acp: input.acp ?? connection.acp,
+        apiKey: input.apiKey ?? connection.apiKey,
+        apiKeyEnv: input.apiKeyEnv ?? connection.apiKeyEnv,
+        modelProfiles: input.modelProfile === undefined ? connection.modelProfiles : { ...connection.modelProfiles, [input.model]: input.modelProfile }
       };
       const existingModel = models[input.alias];
       const sameModel = existingModel?.provider === input.providerAlias && existingModel.model === input.model;
@@ -2225,6 +2215,7 @@ export class DesktopAgentManager {
       if (occupying) {
         for (const alias of occupying) {
           if (alias === input.alias) continue;
+          replacedAliases.set(alias, input.alias);
           delete models[alias];
           modelKeyByAlias.delete(alias);
         }
@@ -2258,7 +2249,7 @@ export class DesktopAgentManager {
       };
     }
     return {
-      ...current,
+      ...withModelReferences(current, (alias) => replacedAliases.get(alias) ?? alias),
       defaultModel,
       providers,
       models,
@@ -3070,57 +3061,41 @@ export class DesktopAgentManager {
     finally { service.close(); storage.close(); await localManager.close(); }
   }
 
+  /** 登录只换凭据：已有的模型、参数、默认模型和连接选项都保留，再补上账号新返回的模型。 */
   private buildConfigWithAuthenticatedLogin(current: AgentConfig, authenticated: AuthenticatedModelLogin): AgentConfig {
     const providerAlias = authenticated.provider;
     const providerType = authenticated.provider === "claude-code" ? "claude-subscription" : "openai-codex";
     const profile = providerDefinition(providerType);
     const existingProvider = current.providers[providerAlias];
-    const models = Object.fromEntries(Object.entries(current.models).filter(([, model]) => model.provider !== providerAlias));
-    const existingModels = Object.entries(current.models)
-      .filter(([, model]) => model.provider === providerAlias)
-      .map(([, model]) => ({
-        id: model.model,
-        displayName: model.displayName ?? model.model,
-        supportsThinking: model.capabilities?.reasoning === true
-      }));
-    const fallbackSource = providerType === "openai-codex"
-      ? builtinProviderModels["openai-codex"] ?? []
-      : builtinProviderModels.anthropic ?? [];
-    const fallbackModels = fallbackSource.map((model) => ({
+    const models = { ...current.models };
+    const configured = new Set(Object.values(models).flatMap((model) => model.provider === providerAlias ? [model.model] : []));
+    const fallback = configured.size ? [] : builtinProviderModels[providerType === "openai-codex" ? "openai-codex" : "anthropic"] ?? [];
+    const available = authenticated.models?.length ? authenticated.models : fallback.map((model) => ({
       id: model.id,
       displayName: model.displayName,
       supportsThinking: model.capabilities.reasoning === true
     }));
-    const authenticatedModels = authenticated.models?.length
-      ? authenticated.models
-      : existingModels.length ? existingModels : fallbackModels;
-    const aliases = new Set<string>();
-    const configuredModels = authenticatedModels.map((model) => {
+    for (const model of available) {
+      if (configured.has(model.id)) continue;
+      configured.add(model.id);
       const baseAlias = modelAliasForAuthenticatedModel(providerAlias, model.id);
       let alias = baseAlias;
-      let suffix = 2;
-      while (aliases.has(alias)) alias = `${baseAlias}-${String(suffix++)}`;
-      aliases.add(alias);
-      return [alias, {
+      for (let suffix = 2; models[alias]; suffix += 1) alias = `${baseAlias}-${String(suffix)}`;
+      models[alias] = {
         provider: providerAlias,
         model: model.id,
         displayName: model.displayName,
         supportsTools: true,
         capabilities: { tools: true, reasoning: model.supportsThinking }
-      }] as const;
-    });
-    const defaultModel = configuredModels[0]?.[0];
-    if (!defaultModel) throw new Error("账号没有返回可用模型。");
-    return configSchema.parse({
+      };
+    }
+    const next = configSchema.parse({
       ...current,
-      defaultModel,
       providers: {
         ...current.providers,
         [providerAlias]: {
+          ...(existingProvider?.type === providerType ? existingProvider : undefined),
           type: providerType,
-          enabled: existingProvider?.enabled,
-          icon: existingProvider?.icon,
-          displayName: existingProvider?.displayName,
           baseUrl: profile.baseUrl,
           apiKey: authenticated.accessToken,
           apiKeyEnv: undefined,
@@ -3130,15 +3105,15 @@ export class DesktopAgentManager {
             refreshToken: authenticated.refreshToken,
             expiresAt: authenticated.expiresAt,
             accountId: authenticated.accountId
-          },
-          timeoutMs: existingProvider?.timeoutMs,
-          applyPatchProtocol: existingProvider?.applyPatchProtocol,
-          modelProfiles: existingProvider?.modelProfiles
+          }
         }
       },
-      models: { ...models, ...Object.fromEntries(configuredModels) },
-      thinking: { enabled: false, effort: "high" }
+      models
     });
+    if (hasUsableModelConfiguration(next)) return next;
+    const defaultModel = Object.keys(models).find((alias) => models[alias]!.provider === providerAlias);
+    if (!defaultModel) throw new Error("账号没有返回可用模型。");
+    return configSchema.parse({ ...next, defaultModel, thinking: { enabled: false, effort: "high" } });
   }
 
   private async loadProjectConfig(projectId: string): Promise<AgentConfig> {
@@ -3602,6 +3577,28 @@ async function loadAgentAttachments(persistenceRoot: string, attachments: Deskto
     }
   }
   return loadedAttachments;
+}
+
+/** 模型被删除或换了标识后，更新引用它的设置。resolve 返回 undefined 表示改回默认选择；默认模型由调用方决定。 */
+function withModelReferences(config: AgentConfig, resolve: (alias: string) => string | undefined): AgentConfig {
+  const next = (alias?: string): string | undefined => alias === undefined ? undefined : resolve(alias);
+  const { compaction, memory } = config.context;
+  const { subagent } = config.extensions;
+  return {
+    ...config,
+    toolModel: next(config.toolModel),
+    visionModel: next(config.visionModel),
+    context: {
+      ...config.context,
+      compaction: { ...compaction, summaryModel: next(compaction.summaryModel) },
+      memory: { ...memory, memoryModel: next(memory.memoryModel), rewriteModel: next(memory.rewriteModel), extractModel: next(memory.extractModel) }
+    },
+    extensions: {
+      ...config.extensions,
+      // Codex 和 Claude Code 的模型名由它们自己解释，不是这里的模型。
+      subagent: subagent.runtime === "codex" || subagent.runtime === "claude-code" ? subagent : { ...subagent, model: next(subagent.model) }
+    }
+  };
 }
 
 function isModelSelectionChange(before: AgentConfig, after: AgentConfig): boolean {

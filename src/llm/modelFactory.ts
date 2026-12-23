@@ -2,7 +2,9 @@ import type { AgentModel } from "../agent/core/types.js";
 import type { AgentConfig, ProviderConfig } from "../config/schema.js";
 import { configSchema } from "../config/schema.js";
 import { updateConfig, type AgentConfigStore } from "../config/store.js";
+import path from "node:path";
 import { createProxyAwareFetch } from "../network/proxyFetch.js";
+import { withLocalFileWriteLock } from "../utils/localFileLock.js";
 import { ProviderRegistry, ProviderAuthenticationError, type ModelSettings, type ProviderCredentialPersistence } from "./ProviderRuntime.js";
 
 export type { ModelSettings } from "./ProviderRuntime.js";
@@ -20,7 +22,10 @@ export function createModelSettings(
   return new ProviderRegistry(config, [], undefined, undefined, fetcher, credentials).createModelSettings(alias);
 }
 
-export function createProviderCredentialPersistence(store: AgentConfigStore, workspaceRoot: string): ProviderCredentialPersistence {
+// 续期请求最多 15 秒，再加上写入配置的时间。
+const credentialRenewalWaitMs = 25_000;
+
+export function createProviderCredentialPersistence(store: AgentConfigStore, workspaceRoot?: string): ProviderCredentialPersistence {
   const requireSameConnection = (alias: string, previous: ProviderConfig, current: ProviderConfig | undefined): ProviderConfig => {
     if (!current || current.type !== previous.type || current.baseUrl !== previous.baseUrl
       || current.authMode !== previous.authMode || current.apiKeyEnv !== previous.apiKeyEnv
@@ -49,6 +54,11 @@ export function createProviderCredentialPersistence(store: AgentConfigStore, wor
       });
       const current = saved.providers[alias]!;
       return { ...previous, apiKey: current.apiKey, oauth: current.oauth };
+    },
+    async exclusive(operation, signal) {
+      const file = store.configPath?.();
+      return file === undefined ? await operation()
+        : await withLocalFileWriteLock(path.dirname(file), ".credential-renewal.lock", operation, { waitMs: credentialRenewalWaitMs, signal });
     }
   };
 }

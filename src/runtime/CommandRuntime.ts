@@ -38,6 +38,7 @@ import { buildSubagentDefinitionsPrompt, findSubagentDefinition, loadSubagentDef
 import { createCheckpointEvidenceTool } from "../extensions/checkpointEvidence.js";
 import { createToolCounts, formatExtensionReport, type ExtensionSection, type ExtensionStatus } from "../extensions/report.js";
 import { createModelSettings, createProviderCredentialPersistence, type ModelSettings } from "../llm/modelFactory.js";
+import type { ProviderCredentialPersistence } from "../llm/ProviderRuntime.js";
 import {
   SubagentTaskIncompleteError,
   SubagentTaskManager,
@@ -480,7 +481,7 @@ async function initializeCommandRuntime(
     workspaceRoot,
     permissionManager,
     config,
-    getModelSettings: (modelAlias?: string) => subagentModelSettings(config, requireModelManager(modelManager), modelAlias),
+    getModelSettings: (modelAlias?: string) => subagentModelSettings(config, requireModelManager(modelManager), providerCredentials, modelAlias),
     loadAgentDefinitions,
     toolRegistry,
     onUsage: async (usage, operation, modelAlias) => agent?.observeModelUsage(usage, operation, modelAlias),
@@ -1915,7 +1916,7 @@ async function buildHeartbeatTaskReview(
   return heartbeatTaskReviewPrompt(items);
 }
 
-function subagentModelSettings(config: AgentConfig, modelManager: ModelManager, modelAlias?: string): ModelSettings {
+function subagentModelSettings(config: AgentConfig, modelManager: ModelManager, credentials: ProviderCredentialPersistence, modelAlias?: string): ModelSettings {
   const alias = modelAlias ?? config.extensions.subagent.model;
   if (!alias) return modelManager.getModelSettings();
   const model = config.models[alias];
@@ -1929,7 +1930,7 @@ function subagentModelSettings(config: AgentConfig, modelManager: ModelManager, 
       ? { enabled: true, effort: reasoning.defaultEffort }
       : { enabled: false, effort: "high" as const }
   };
-  return createModelSettings(modelConfig, alias);
+  return createModelSettings(modelConfig, alias, undefined, credentials);
 }
 
 function requireModelManager(modelManager: ModelManager | undefined): ModelManager {

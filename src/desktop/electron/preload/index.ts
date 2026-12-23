@@ -331,7 +331,7 @@ const api: DesktopApi = {
     name,
     expectedConfigRevision
   ),
-  mcpTestServer: async (projectId, draft) => await ipcRenderer.invoke(desktopIpc.mcpTestServer, projectId, draft),
+  mcpTestServer: async (projectId, draft, originalName) => await ipcRenderer.invoke(desktopIpc.mcpTestServer, projectId, draft, originalName),
   mcpReconnect: async (projectId, name) => await ipcRenderer.invoke(desktopIpc.mcpReconnect, projectId, name),
   mcpDetails: async (projectId, name) => await ipcRenderer.invoke(desktopIpc.mcpDetails, projectId, name),
   mcpLoginStart: async (projectId, name) => await ipcRenderer.invoke(desktopIpc.mcpLoginStart, projectId, name),

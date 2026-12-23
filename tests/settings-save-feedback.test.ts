@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { registerHooks } from "node:module";
 import { test } from "node:test";
 import { defaultConfig } from "../src/config/schema.js";
-import type { DesktopSettingsSaveResult, DesktopSettingsSnapshot } from "../src/desktop/protocol.js";
+import type { DesktopSettingsSaveInput, DesktopSettingsSaveResult, DesktopSettingsSnapshot } from "../src/desktop/protocol.js";
 import type { SettingsDraftContextValue } from "../src/desktop/renderer/src/components/settings/SettingsDraftContext.js";
 
 function snapshot(): DesktopSettingsSnapshot {
@@ -29,12 +29,13 @@ async function fixture(withProject = true, maxStorageMb = defaultConfig.activity
   const base = snapshot();
   base.activity.maxStorageMb = maxStorageMb;
   const writes: Array<ReturnType<typeof Promise.withResolvers<DesktopSettingsSaveResult>>> = [];
+  const inputs: DesktopSettingsSaveInput[] = [];
   const preferences: Array<ReturnType<typeof Promise.withResolvers<"light">>> = [];
   const notifications: string[] = [];
   Object.assign(dom.window, { biny: {
     settingsSnapshot: async () => base, activitySettings: async () => ({ activity: base.activity }),
     previewAppearance: async () => {}, updateSettingsDraftState: async () => {}, releaseSettingsCredentials: async () => {},
-    saveSettings: async () => { const gate = Promise.withResolvers<DesktopSettingsSaveResult>(); writes.push(gate); return await gate.promise; },
+    saveSettings: async (_projectId: string, input: DesktopSettingsSaveInput) => { inputs.push(input); const gate = Promise.withResolvers<DesktopSettingsSaveResult>(); writes.push(gate); return await gate.promise; },
     setThemePreference: async () => { const gate = Promise.withResolvers<"light">(); preferences.push(gate); return await gate.promise; }
   } });
   const saved = new Map<string, PropertyDescriptor | undefined>();
@@ -62,7 +63,7 @@ async function fixture(withProject = true, maxStorageMb = defaultConfig.activity
       React.createElement(SettingsToolModel, { onTest: async () => ({ ok: true, message: "inert" }), onNotify: message => notifications.push(message) }),
       React.createElement(SettingsVisionModel, { onNotify: message => notifications.push(message) }))
   })));
-  return { React, base, writes, preferences, notifications, current: () => current,
+  return { React, base, writes, inputs, preferences, notifications, current: () => current,
     async click(selector: string) {
       const element = document.querySelector<HTMLElement>(selector); assert.ok(element, selector);
       await React.act(async () => element.click());
@@ -88,6 +89,24 @@ test("100 MB 存储上限不阻止其他设置保存", async () => {
     await h.React.act(() => h.current().setChatParams({ ...h.base.chatParams, temperature: 0.2 }));
     assert.equal(h.current().saveState, "dirty");
     assert.equal(h.current().invalid, false);
+  } finally { await h.close(); }
+});
+
+test("保存冲突后没动过的设置跟随最新值，再次保存不写回旧权限", async () => {
+  const h = await fixture();
+  try {
+    await h.React.act(() => h.current().setChatParams({ ...h.base.chatParams, maxOutputTokens: 4096 }));
+    const latest: DesktopSettingsSnapshot = { ...h.base, configRevision: "config:2", permission: { ...h.base.permission, mode: "read-only" },
+      chatParams: { ...h.base.chatParams, temperature: 0.9 }, models: { ...h.base.models, modelProfiles: { provider: { model: { contextWindow: 1000 } } } } };
+    let saving!: ReturnType<SettingsDraftContextValue["saveAll"]>;
+    await h.React.act(() => { saving = h.current().saveAll(); });
+    await h.React.act(async () => { h.writes[0]!.resolve({ status: "rolled_back", conflicts: [], draftRetained: true, snapshot: latest }); await saving; });
+    assert.equal(h.current().draft?.permission.mode, "read-only");
+    assert.deepEqual(h.current().draft?.chatParams, { ...h.base.chatParams, temperature: 0.9, maxOutputTokens: 4096 });
+    await h.React.act(() => { void h.current().saveAll(); });
+    const { expectedPreferenceRevision: _preference, expectedConfigRevision, ...submitted } = h.inputs[1]!;
+    assert.equal(expectedConfigRevision, "config:2");
+    assert.deepEqual(Object.entries(submitted).flatMap(([key, value]) => value === undefined ? [] : [key]), ["chatParams"]);
   } finally { await h.close(); }
 });
 

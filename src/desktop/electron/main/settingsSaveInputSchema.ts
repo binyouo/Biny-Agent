@@ -43,9 +43,9 @@ export const modelConfigurationSchema = z.object({
   maxOutputTokens: z.number().int().min(1).max(2_000_000).optional(),
   limits: modelLimitsSchema.optional(),
   apiBackend: modelApiBackendSchema.optional(),
-  providerApiBackend: modelApiBackendSchema.optional(),
   thinkingLevelMap: z.record(z.string().min(1), z.string().min(1).nullable()).optional(),
   modelProfile: modelProfileSchema.optional(),
+  headers: z.record(z.string().min(1).max(200), z.string().max(8_000)).refine((headers) => Object.keys(headers).length <= 64, "自定义请求头最多 64 项。").optional(),
   compatibility: modelCompatibilitySchema.optional(),
   makeDefault: z.boolean().optional()
 });

@@ -61,8 +61,9 @@ import { globalAgentDir } from "../../../config/paths.js";
 import { DateReferenceDetailService } from "../../../session/dateReferenceDetail.js";
 import { readNativeCalendar } from "../../../session/nativeCalendar.js";
 import { parseLocalReferenceUri } from "../../../session/localReferences.js";
-import { createFileConfigStore } from "../../../config/store.js";
-import { resolveToolModel } from "../../../llm/toolModel.js";
+import type { AgentConfigStore } from "../../../config/store.js";
+import { ConfigRevisionConflictError } from "../../../config/versioned.js";
+import { loadToolModel } from "../../../llm/toolModel.js";
 import { createTemporalModelExtractor } from "../../../session/temporalModelExtractor.js";
 import { TemporalMemoryIndex } from "../../../session/temporalMemory.js";
 import { resolveSessionFile } from "../../../session/store.js";
@@ -82,6 +83,7 @@ interface IpcContext {
   applicationImports: DesktopApplicationImports;
   appearance: AppearancePreviewCoordinator;
   threadBriefs: DesktopThreadBriefService;
+  configStore: AgentConfigStore;
   state: DesktopStateStore;
   projects: DesktopProjectService;
   agents: DesktopAgentManager;
@@ -1180,8 +1182,7 @@ export function registerDesktopIpc(context: IpcContext): void {
     const controller = new AbortController();
     referenceIndexRequests.set(request, controller);
     try {
-      const config = await createFileConfigStore(project.path).load();
-      const model = resolveToolModel(config);
+      const model = await loadToolModel(context.configStore, project.path);
       if (!model) throw new Error("No configured tool model is available for dated work facts.");
       const file = await resolveSessionFile(await context.projects.dataRoot(project), threadId);
       const index = new TemporalMemoryIndex(globalAgentDir(), createTemporalModelExtractor(model));
@@ -1603,8 +1604,8 @@ export function registerDesktopIpc(context: IpcContext): void {
     );
   });
 
-  handleRecoveryGated(desktopIpc.mcpTestServer, async (_event, projectId: unknown, draft: unknown) => {
-    return await context.mcp.testServer(mcpProjectIdSchema.parse(projectId), mcpDraftSchema.parse(draft));
+  handleRecoveryGated(desktopIpc.mcpTestServer, async (_event, projectId: unknown, draft: unknown, originalName: unknown) => {
+    return await context.mcp.testServer(mcpProjectIdSchema.parse(projectId), mcpDraftSchema.parse(draft), idSchema.optional().parse(originalName));
   });
 
   handleRecoveryGated(desktopIpc.mcpReconnect, async (_event, projectId: unknown, name: unknown) => {

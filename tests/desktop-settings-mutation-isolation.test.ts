@@ -235,9 +235,9 @@ test("non-model settings receipts preserve transaction authority without reading
 
     const conflict = await transaction.save(h.project.id, input);
     assert.equal(conflict.status, "rolled_back");
-    assert.ok(conflict.settings);
-    assert.equal(conflict.settings.configRevision, committed.settings.configRevision);
-    assert.equal(catalogs.mock.callCount(), 0, "conflict projection does not consume Provider catalogs");
+    assert.ok(conflict.snapshot, "a newer revision comes with the models it covers");
+    assert.equal(conflict.snapshot.configRevision, committed.settings.configRevision);
+    catalogs.mock.resetCalls();
 
     const commit = h.manager.commitSettingsConfig.bind(h.manager);
     context.mock.method(h.manager, "commitSettingsConfig", async (prepared, transactionId) => {
