@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
-import { mkdtemp, rm } from "node:fs/promises";
+import { execFile } from "node:child_process";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { registerHooks } from "node:module";
 import os from "node:os";
 import path from "node:path";
@@ -17,30 +18,35 @@ import type { DesktopBrowserService } from "../src/desktop/electron/main/Desktop
 const handlers = new Map<string, (event: IpcMainInvokeEvent, value?: unknown) => unknown>();
 let windows: WindowFixture[] = [];
 let previewUserData = "";
+const openedUrls: string[] = [];
 class WindowFixture extends EventEmitter {
   destroyed = false;
   bounds = { x: 0, y: 0, width: 480, height: 400 };
   paints: string[] = [];
+  shown = false;
+  loaded?: string;
   webContents = Object.assign(new EventEmitter(), {
     setWindowOpenHandler: () => undefined,
     isLoading: () => false,
     executeJavaScript: async (script: string) => { this.paints.push(script); }
   });
-  constructor() { super(); windows.push(this); }
+  constructor(readonly options?: { focusable?: boolean }) { super(); windows.push(this); }
   isDestroyed() { return this.destroyed; }
-  showInactive() {}
+  showInactive() { this.shown = true; }
+  setOpacity() {}
   setVisibleOnAllWorkspaces() {}
   setAlwaysOnTop() {}
   setBounds(bounds: typeof this.bounds) { this.bounds = { ...bounds }; }
   getBounds() { return { ...this.bounds }; }
   destroy() { if (!this.destroyed) { this.destroyed = true; this.emit("closed"); } }
-  async loadURL() {}
+  async loadURL(url: string) { this.loaded = url; }
 }
 Object.assign(globalThis, { __computerServiceLifecycleElectron: {
   BrowserWindow: WindowFixture,
   app: { getPath: () => previewUserData },
   nativeImage: { createFromBuffer: () => ({ getSize: () => ({ width: 0, height: 0 }) }) },
-  screen: { getDisplayMatching: () => ({ id: 1, workArea: { x: 0, y: 0, width: 1920, height: 1080 } }), getCursorScreenPoint: () => ({ x: 500, y: 500 }), getDisplayNearestPoint: () => ({ id: 1, workArea: { x: 0, y: 0, width: 1920, height: 1080 } }) },
+  shell: { openExternal: async (url: string) => { openedUrls.push(url); } },
+  screen: { getPrimaryDisplay: () => ({ bounds: { x: 0, y: 0, width: 1920, height: 1080 } }), getDisplayMatching: () => ({ id: 1, workArea: { x: 0, y: 0, width: 1920, height: 1080 } }), getCursorScreenPoint: () => ({ x: 500, y: 500 }), getDisplayNearestPoint: () => ({ id: 1, workArea: { x: 0, y: 0, width: 1920, height: 1080 } }) },
   ipcMain: { handle: (channel: string, handler: (event: IpcMainInvokeEvent, value?: unknown) => unknown) => handlers.set(channel, handler), removeHandler: (channel: string) => handlers.delete(channel) },
   powerSaveBlocker: { start: () => 1, stop: () => undefined },
   systemPreferences: { getMediaAccessStatus: () => "granted", isTrustedAccessibilityClient: () => true }
@@ -63,7 +69,7 @@ function deferred<T = void>() {
   return { promise, resolve };
 }
 type Stage = "work" | "config" | "identity" | "authorization" | "authorization-commit";
-type DriverFixture = Pick<NativeProcessDriver, "start" | "stop" | "dispose" | "workerPath" | "list" | "launchApp" | "observe" | "act" | "mirror" | "daemonCommand" | "capturePreview" | "diagnostics" | "onNativeEvent">;
+type DriverFixture = Pick<NativeProcessDriver, "start" | "stop" | "dispose" | "workerPath" | "list" | "launchApp" | "observe" | "act" | "mirror" | "daemonCommand" | "capturePreview" | "diagnostics" | "onNativeEvent"> & Partial<Pick<NativeProcessDriver, "grantAccessibility" | "captureScreen">>;
 async function fixture(t: TestContext, overrides: Partial<DriverFixture> = {}, mockDate = false) {
   if (mockDate) t.mock.timers.enable({ apis: ["Date", "setInterval", "setTimeout"], now: 1_000_000 });
   else t.mock.timers.enable({ apis: ["setInterval", "setTimeout"] });
@@ -140,6 +146,51 @@ async function fixture(t: TestContext, overrides: Partial<DriverFixture> = {}, m
     listener: () => listener
   };
 }
+
+test("the accessibility guide points at the Biny row in System Settings until access is granted", { skip: process.platform !== "darwin" }, async t => {
+  let settingsRunning = false, granted = false, row = "300,200,120,20";
+  const captured: Array<number | undefined> = [];
+  const f = await fixture(t, {
+    grantAccessibility: async () => ({ data: {}, images: [] }),
+    diagnostics: async () => ({ data: { accessibility: granted ? "granted" : "denied" }, images: [] }),
+    list: async () => ({ data: { apps: [{ pid: 7, name: "Finder", bundleId: "com.apple.finder", running: true },
+      ...settingsRunning ? [{ pid: 88, name: "System Settings", bundleId: "com.apple.systempreferences", running: true }] : []] }, images: [] }),
+    captureScreen: async (pid?: number) => { captured.push(pid); return { data: { width: 960, height: 540 }, images: [image] }; }
+  });
+  const ocr = path.join(path.dirname(f.driver.workerPath()), "activity-ocr");
+  const recognise = async () => { await writeFile(ocr, `#!/bin/sh\ncat > /dev/null\nprintf '10,10,60,16\\tFinder\\n${row}\\tBiny Computer Use\\n'\n`, { mode: 0o700 }); };
+  await recognise();
+  const step = async (ms: number, done: () => boolean) => {
+    t.mock.timers.tick(ms);
+    for (let turn = 0; turn < 400 && !done(); turn++) await new Promise<void>(resolve => execFile("/bin/sleep", ["0.01"], () => resolve()));
+    assert.ok(done());
+  };
+  const before = f.windows().length;
+  const guide = () => f.windows()[before];
+  const opened = openedUrls.length;
+  await f.ipc(computerIpc.accessibility);
+  await step(0, () => openedUrls.length === opened + 1);
+  assert.match(openedUrls.at(-1)!, /Privacy_Accessibility/u);
+  await flush();
+  t.mock.timers.tick(1_500);
+  for (let turn = 0; turn < 20; turn++) await flush();
+  assert.deepEqual([captured, guide()], [[], undefined], "nothing is captured before System Settings is running");
+  settingsRunning = true;
+  await step(1_500, () => guide() !== undefined);
+  assert.deepEqual(captured, [88], "only System Settings is captured");
+  const shown = guide()!;
+  assert.equal(shown.options?.focusable, false, "the guide never takes the focus away from System Settings");
+  assert.deepEqual([shown.shown, shown.loaded?.startsWith("data:text/html")], [true, true]);
+  // 截图宽 960，屏幕宽 1920：识别到的位置要放大一倍。
+  assert.equal(shown.bounds.x, 600 + 120 - 260);
+  assert.ok(shown.bounds.y > 440);
+  const previous = shown.bounds.y;
+  row = "300,300,120,20"; await recognise();
+  await step(1_200, () => shown.bounds.y > previous + 100);
+  granted = true;
+  await step(1_200, () => shown.destroyed);
+  assert.equal(captured.length, 2);
+});
 
 test("a conflicting session cannot redirect the current computer preview, and release permits a new project", async t => {
   const f = await fixture(t);

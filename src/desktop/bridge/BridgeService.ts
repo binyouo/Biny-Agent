@@ -432,9 +432,10 @@ export class BridgeService {
     } else if (event?.type === "skill_extraction.updated" && event.sessionId) {
       this.outbox.send({ type: "desktop", method: "skillExtraction", payload: { projectId, sessionId: event.sessionId, runId: event.runId, stage: event.stage, skillName: event.skillName, skillDescription: event.skillDescription, updated: event.updated } });
     }
-    if (event?.type === "run.completed" && sessionId) {
+    if (sessionId && isTerminalRunEvent(event)) {
+      // 停止或失败的任务也要交还电脑控制，别的会话才能接着用。
       this.desktop.releaseComputer?.(sessionId);
-      this.desktop.briefThread?.(sessionId);
+      if (event.type === "run.completed") this.desktop.briefThread?.(sessionId);
     }
     if (event) this.notify(projectId, sessionId, event);
     if (event) this.delivery.receive(projectId, sessionId, event);

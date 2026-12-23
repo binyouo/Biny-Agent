@@ -286,6 +286,7 @@ export class BridgeDesktopApi {
       }, options.browser, projects, configStore, () => settings.assertRuntimeReady(), activity, () => remoteAccess.iceServers());
       remoteProvider.screen = services.screen;
       api.releaseComputer = services.release;
+      api.pauseComputer = services.pause;
       // Agent 和命令行通过浏览器服务的本地通道操作桌面应用，截图由原生窗口完成。
       const commands = new DesktopCommandService({ state, projects, agents, terminals, preview, appearance, configStore, browser },
         async (input) => {

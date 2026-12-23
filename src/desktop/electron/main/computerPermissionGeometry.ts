@@ -2,7 +2,6 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 
 export interface OverlayRect { x: number; y: number; width: number; height: number }
-export interface OverlayPoint { x: number; y: number }
 export interface OcrLine { text: string; rect: OverlayRect }
 
 export const ACCESSIBILITY_SETTINGS_URL = "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility";

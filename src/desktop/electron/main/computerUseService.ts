@@ -1,10 +1,10 @@
 import type { NativeServicePort } from "./nativeServicePort.js";
-import { ipcMain, powerSaveBlocker, shell, systemPreferences, type BrowserWindow } from "electron";
+import { ipcMain, powerSaveBlocker, screen, shell, systemPreferences, type BrowserWindow } from "electron";
 import { z } from "zod";
 import { existsSync } from "node:fs";
 import { execFile } from "node:child_process";
-import { ComputerPermissionOverlay, type OverlayRect } from "./ComputerPermissionOverlay.js";
-import { ACCESSIBILITY_SETTINGS_URL, findTargetRow, parseOcrLines, resolveOcrBinary } from "./computerPermissionGeometry.js";
+import { ComputerPermissionOverlay } from "./ComputerPermissionOverlay.js";
+import { ACCESSIBILITY_SETTINGS_URL, findTargetRow, parseOcrLines, resolveOcrBinary, type OverlayRect } from "./computerPermissionGeometry.js";
 import path from "node:path";
 import { globalAgentDir } from "../../../config/paths.js";
 import { ComputerAuditStore } from "../../../computer/auditStore.js";
@@ -18,7 +18,6 @@ import { ComputerPreviewWindow } from "./ComputerPreviewWindow.js";
 import type { DesktopBrowserService } from "./DesktopBrowserService.js";
 import { createDesktopRemoteScreenHost, type AgentWindow } from "./remoteScreenHost.js";
 
-const guideOverlays = new Set<ComputerPermissionOverlay>();
 const nativeAppsSchema = z.object({ apps: z.array(z.object({
   pid: windowTargetSchema.shape.pid.optional(),
   name: z.string().min(1).max(256),
@@ -42,13 +41,14 @@ function previewCursor(data: unknown, now: number): ComputerPreview["cursor"] {
   return { ...point, expiresAt: now + remainingMs };
 }
 
-function runOcr(imagePath: string, workerPath: string): Promise<string> {
+function runOcr(image: Buffer, workerPath: string): Promise<string> {
   return new Promise((resolve, reject) => {
     const binary = resolveOcrBinary(workerPath);
     if (!binary) { reject(new Error("ocr_unavailable")); return; }
-    execFile(binary, [imagePath, "zh-Hans", "en-US", "--coords"], { timeout: 20_000, maxBuffer: 4 * 1024 * 1024 }, (error, stdout) => {
+    const child = execFile(binary, ["-", "zh-Hans", "en-US", "--coords"], { timeout: 20_000, maxBuffer: 4 * 1024 * 1024 }, (error, stdout) => {
       if (error) reject(error); else resolve(stdout);
     });
+    child.stdin?.on("error", () => undefined).end(image);
   });
 }
 
@@ -327,33 +327,41 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
     return await diagnostics();
   });
   ipc.handle(computerIpc.diagnostics, async event => { assertSender(event); return await diagnostics(); });
+  const guide = new ComputerPermissionOverlay();
+  let guideRequest = 0;
+  /** 打开「辅助功能」设置，并指出要开启的那一行。看不到系统设置（例如没有屏幕录制权限）时只打开页面。 */
+  async function guideAccessibility(): Promise<void> {
+    const request = ++guideRequest;
+    guide.close();
+    await shell.openExternal(ACCESSIBILITY_SETTINGS_URL);
+    // 系统设置可能一直开着，两分钟后不再跟踪。
+    const until = Date.now() + 120_000;
+    let settings: number | undefined;
+    const locate = async (): Promise<OverlayRect | undefined> => {
+      if (Date.now() > until || (await driver.diagnostics()).data.accessibility === "granted") return undefined;
+      settings ??= nativeAppsSchema.parse((await driver.list("permission-guide", undefined)).data).apps.find(app => app.bundleId === "com.apple.systempreferences")?.pid;
+      if (settings === undefined) return undefined;
+      const { images: [image], data } = await driver.captureScreen(settings);
+      const row = image && findTargetRow(parseOcrLines(await runOcr(Buffer.from(image.dataBase64, "base64"), driver.workerPath())), "Biny");
+      // 截图是等比缩小的主屏幕，换算回屏幕坐标。
+      const scale = screen.getPrimaryDisplay().bounds.width / Number(data.width);
+      return row && { x: row.x * scale, y: row.y * scale, width: row.width * scale, height: row.height * scale };
+    };
+    // 系统设置启动要几秒。
+    for (let attempt = 0; attempt < 6; attempt++) {
+      await new Promise(resolve => setTimeout(resolve, 1500));
+      if (closed || request !== guideRequest) return;
+      const row = await locate();
+      if (closed || request !== guideRequest) return;
+      if (row) { guide.reveal(row, locate); return; }
+    }
+  }
   ipc.handle(computerIpc.accessibility, async event => {
     assertSender(event);
     if (process.platform !== "darwin") throw new Error("Accessibility setup is available on macOS only");
     await driver.grantAccessibility().catch(() => undefined);
     const result = await diagnostics();
-    if (result.permissions.accessibility !== "granted") {
-      const overlay = new ComputerPermissionOverlay(undefined, { intervalMs: 1200 });
-      guideOverlays.add(overlay);
-      void (async () => {
-        try {
-          await shell.openExternal(ACCESSIBILITY_SETTINGS_URL);
-          await new Promise(resolve => setTimeout(resolve, 1500));
-          const locate = async (): Promise<OverlayRect | undefined> => {
-            const shot = await driver.captureScreen();
-            const path = (shot.data as { path?: string }).path;
-            if (!path) return undefined;
-            const output = await runOcr(path, driver.workerPath());
-            return findTargetRow(parseOcrLines(output), "Biny");
-          };
-          const rect = await locate();
-          if (!rect) { overlay.close(); guideOverlays.delete(overlay); return; }
-          overlay.track(locate);
-        } catch {
-          overlay.close(); guideOverlays.delete(overlay);
-        }
-      })();
-    }
+    if (result.permissions.accessibility !== "granted") void guideAccessibility().catch(() => undefined);
     return result;
   });
   ipc.handle(computerIpc.test, async event => {
@@ -434,8 +442,7 @@ export async function createComputerUseService(browser: DesktopBrowserService, g
     closed = true; keepAwake(false); nativeSourceEpoch++; clearInterval(sourceTimer); for (const timer of pendingSources.values()) clearTimeout(timer); pendingSources.clear(); browser.attachPreviewActivity(undefined); sources.clear(); dismissed.clear(); sessionProjects.clear();
     const cleanup: Promise<unknown>[] = [controller.disable()];
     try { preview.close(); } catch (error) { cleanup.push(Promise.reject(error)); }
-    for (const overlay of guideOverlays) { try { overlay.close(); } catch {} }
-    guideOverlays.clear();
+    guide.close();
     cleanup.push(driver.dispose(), ...[...probes].map(probe => probe.dispose()), ...intentWrites);
     const results = await Promise.allSettled(cleanup);
     for (const channel of Object.values(computerIpc)) ipc.removeHandler(channel);

@@ -14,6 +14,7 @@ import type { ActivityServiceState } from "../../../activity/types.js";
 import { globalAgentDir, globalConfigDir } from "../../../config/paths.js";
 import { LocalEmbeddingManager } from "../../../llm/embedding/LocalEmbeddingRuntime.js";
 import { permissionPresentation } from "../../../permission/presentation.js";
+import { isTerminalRunEvent } from "../../../runtime/agentEvents.js";
 import { registerDesktopRuntimeHost } from "../../../runtime/host/lifecycle.js";
 import { sharedCookieJar } from "../../../tools/web/cookieJar.js";
 import { redactSecrets } from "../../../utils/secrets.js";
@@ -221,7 +222,7 @@ async function startDesktopApplication(): Promise<void> {
   const agents = new DesktopAgentManager(state, projects, configStore, (projectId, update, meta) => {
     broadcastToWindows(desktopIpc.event, { projectId, ...update, ...meta });
     const event = update.event;
-    if (event?.type === "run.completed" && event.sessionId) computerUse?.controller.release(event.sessionId);
+    if (isTerminalRunEvent(event) && event.sessionId) computerUse?.controller.release(event.sessionId);
     if (event?.type === "run.completed" && event.sessionId) {
       void threadBriefs.engine.enqueue(event.sessionId).catch((error: unknown) => {
         console.warn("[ThreadBrief]", redactSecrets(error instanceof Error ? error.message : String(error)));

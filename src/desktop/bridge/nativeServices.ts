@@ -36,6 +36,7 @@ export async function attachNativeServices(port: NativeServicePort, browser: Des
   return {
     screen,
     release: (sessionId: string) => computer.controller.release(sessionId),
+    pause,
     async close() {
       powerMonitor.off("lock-screen", lock);
       powerMonitor.off("unlock-screen", unlock);
