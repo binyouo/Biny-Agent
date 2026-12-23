@@ -15,6 +15,9 @@ export type RuntimeHostJournalStatus =
 
 const journalFailureMessage = "Runtime Host event journal persistence failed; recent events may be unavailable after a process restart.";
 
+/** 流式片段最多攒这么久再落盘。进程崩溃时只会少回放这段时间内的片段。 */
+const streamFlushDelayMs = 200;
+
 interface WidgetPreviewDelta {
   baseSequence: number;
   prefixLength: number;
@@ -68,6 +71,10 @@ export class RuntimeHostEventJournal {
   private pendingRewrite = false;
   private pendingReadHistory: (() => readonly RuntimeHostJournalRecord[]) | undefined;
   private draining = false;
+  private flushTimer: ReturnType<typeof setTimeout> | undefined;
+  private deferred: { sequence: number; readHistory: () => readonly RuntimeHostJournalRecord[] } | undefined;
+  /** 最近一次完整落盘的快照（不含 revision），后续相同的快照只写 revision。 */
+  private storedSnapshot: string | undefined;
   private readonly widgetPreviews = new Map<string, { sequence: number; html: string }>();
 
   constructor(
@@ -107,7 +114,12 @@ export class RuntimeHostEventJournal {
         }
         const sequence = value.sequence as number;
         highWaterSequence = Math.max(highWaterSequence, sequence);
-        const update = value.widgetPreview === undefined ? value.update : this.restoreWidgetPreview(sequence, value.widgetPreview);
+        const previousSnapshot = records.at(-1)?.update.snapshot;
+        const update = value.widgetPreview === undefined
+          ? this.restoreSnapshot(value.update, previousSnapshot)
+          : this.restoreWidgetPreview(sequence, {
+              ...value.widgetPreview, update: this.restoreSnapshot(value.widgetPreview.update, previousSnapshot)
+            });
         if (!isRuntimeUpdate(update) || value.widgetPreview !== undefined && value.update !== undefined) {
           malformed = true;
           continue;
@@ -152,6 +164,20 @@ export class RuntimeHostEventJournal {
     return this.tail;
   }
 
+  /** 流式片段逐条落盘会让每个 token 写一次磁盘。攒批写入，其他事件的立即写入会把它们一并带上。 */
+  persistSoon(sequence: number, readHistory: () => readonly RuntimeHostJournalRecord[]): void {
+    this.deferred = { sequence, readHistory };
+    this.flushTimer ??= setTimeout(() => { void this.flushDeferred(); }, streamFlushDelayMs);
+  }
+
+  private flushDeferred(): Promise<void> {
+    if (this.flushTimer) clearTimeout(this.flushTimer);
+    this.flushTimer = undefined;
+    const deferred = this.deferred;
+    this.deferred = undefined;
+    return deferred ? this.persist(deferred.sequence, deferred.readHistory) : this.tail;
+  }
+
   private async drainPending(): Promise<void> {
     while (this.pendingSequence > this.persistedSequence || this.pendingRewrite) {
       const target = this.pendingSequence;
@@ -179,9 +205,10 @@ export class RuntimeHostEventJournal {
           }
           const records = [...history];
           const latestSequence = records.at(-1)?.sequence ?? target;
+          this.storedSnapshot = undefined;
           await writeRuntimeHostJournalAtomically(
             this.filePath,
-            records.map((item) => JSON.stringify(item)).join("\n") + (records.length ? "\n" : "")
+            records.map((item) => JSON.stringify(this.withStoredSnapshot(item))).join("\n") + (records.length ? "\n" : "")
           );
           this.persistedSequence = latestSequence;
           this.widgetPreviews.clear();
@@ -194,7 +221,7 @@ export class RuntimeHostEventJournal {
             if (item?.sequence !== firstSequence! + index) {
               throw new Error("Runtime Host event is missing from the in-memory replay history.");
             }
-            lines.push(JSON.stringify(this.encodeWidgetPreview(item)));
+            lines.push(JSON.stringify(this.encodeWidgetPreview(this.withStoredSnapshot(item))));
             this.rememberWidgetPreview(item);
           }
           await fs.appendFile(this.filePath, `${lines.join("\n")}\n`, { mode: 0o600 });
@@ -218,7 +245,24 @@ export class RuntimeHostEventJournal {
   }
 
   async close(): Promise<void> {
-    await this.tail;
+    await this.flushDeferred();
+  }
+
+  /** 相邻事件的快照通常只有 revision 不同。正文只写一次，避免快照占去日志的大部分体积。 */
+  private withStoredSnapshot(record: RuntimeHostJournalRecord): RuntimeHostJournalRecord {
+    const { revision, ...rest } = record.update.snapshot;
+    const content = JSON.stringify(rest);
+    if (content !== this.storedSnapshot) {
+      this.storedSnapshot = content;
+      return record;
+    }
+    return { ...record, update: { ...record.update, snapshot: { revision } as AgentRuntimeUpdate["snapshot"] } };
+  }
+
+  private restoreSnapshot(update: AgentRuntimeUpdate | undefined, previous: AgentRuntimeUpdate["snapshot"] | undefined): AgentRuntimeUpdate | undefined {
+    const snapshot = update?.snapshot;
+    if (!previous || !snapshot || Object.keys(snapshot).join() !== "revision") return update;
+    return { ...update, snapshot: { ...previous, revision: snapshot.revision } };
   }
 
   private encodeWidgetPreview(record: RuntimeHostJournalRecord): RuntimeHostJournalRecord | { sequence: number; widgetPreview: WidgetPreviewDelta } {
