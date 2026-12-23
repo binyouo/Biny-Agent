@@ -159,6 +159,16 @@ test("unsubscribe and resubscribe keep the latest cache and continue receiving e
   } finally { await client.close(); }
 });
 
+/** 重连的等待不阻止进程退出，这里的计时器让测试等到它完成。 */
+async function reconnected(work: Promise<void>): Promise<void> {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([work, new Promise<never>((_resolve, reject) => {
+      timeout = setTimeout(() => reject(new Error("In-memory reconnect did not complete")), 2_000);
+    })]);
+  } finally { clearTimeout(timeout); }
+}
+
 for (const newEpoch of [false, true]) {
   test(`reconnect ${newEpoch ? "resets the new Host generation" : "retains the same Host generation"} ordering`, async (context) => {
     const root = await mkdtemp(path.join(os.tmpdir(), "biny-client-ordering-"));
@@ -195,13 +205,8 @@ for (const newEpoch of [false, true]) {
       const reconnectedEvent = new Promise<void>((resolve) => client!.subscribeAllRuntimeEvents(() => resolve()));
       sockets[0]!.destroy();
       await once(sockets[0]!, "close");
-      let timeout: ReturnType<typeof setTimeout> | undefined;
-      try {
-        await Promise.race([reconnectedEvent, new Promise<never>((_resolve, reject) => {
-          timeout = setTimeout(() => reject(new Error("In-memory reconnect did not complete")), 2_000);
-        })]);
-        await new Promise<void>((resolve) => setImmediate(resolve));
-      } finally { clearTimeout(timeout); }
+      await reconnected(reconnectedEvent);
+      await new Promise<void>((resolve) => setImmediate(resolve));
       assert.equal(sockets.length, 2);
       assert.equal(client.hostInfo?.hostEpoch, changedRegistration.hostEpoch);
       assert.equal(client.hostInfo?.sequence, newEpoch ? 1 : 11);
@@ -251,7 +256,7 @@ test("a session the replacement Host did not load is reported idle once", async 
     const idle = client.waitForIdle("secondary");
     await writeFile(paths.registrationPath, JSON.stringify({ ...hostRegistration, hostEpoch: "epoch-b" }), { mode: 0o600 });
     sockets[0]!.destroy();
-    await idle;
+    await reconnected(idle);
     assert.deepEqual(updates, [{ id: "secondary", state: "idle", queued: undefined }]);
     assert.deepEqual(client.runtimeSnapshots().map((entry) => entry.sessionId), ["primary"], "an unloaded session must not look resident");
   } finally {
