@@ -121,12 +121,13 @@ MainActor.assumeIsolated {
     let unit = ActionIndicatorView.makeAppearance(scale: 1)
     let bitmap = NSBitmapImageRep(cgImage: unit.image!)
     precondition(bitmap.pixelsWide == Int(system.image.size.width * 2) && bitmap.pixelsHigh == Int(system.image.size.height * 2))
-    // 2x 位图中的点位：尖端热点为白色描边，尖端左上方透明，箭身内部为强调色 #D97757。
+    // 2x 位图中的点位：从左上方斜着走向热点，先是透明，再是白色描边；箭身内部为强调色 #D97757。描边伸出热点多少随系统版本变化。
     let hot = CGPoint(x: system.hotSpot.x * 2, y: system.hotSpot.y * 2)
-    let tip = bitmap.colorAt(x: Int(hot.x), y: Int(hot.y))!, outside = bitmap.colorAt(x: Int(hot.x) - 2, y: Int(hot.y) - 2)!
+    let approach = (0...6).map { bitmap.colorAt(x: Int(hot.x) - 6 + $0, y: Int(hot.y) - 6 + $0)! }
     let body = bitmap.colorAt(x: Int(hot.x) + 4, y: Int(hot.y) + 12)!
-    precondition(outside.alphaComponent < 0.1, "nothing is drawn above and left of the tip")
-    precondition(tip.alphaComponent > 0.9 && tip.redComponent > 0.95 && tip.greenComponent > 0.95 && tip.blueComponent > 0.95, "a white outline keeps the arrow visible on dark and accent backgrounds")
+    precondition(approach[0].alphaComponent < 0.1, "nothing is drawn above and left of the tip")
+    let tip = approach.first { $0.alphaComponent > 0.9 }
+    precondition(tip != nil && tip!.redComponent > 0.95 && tip!.greenComponent > 0.95 && tip!.blueComponent > 0.95, "a white outline keeps the arrow visible on dark and accent backgrounds")
     precondition(body.alphaComponent > 0.99 && abs(body.redComponent - 217.0/255) < 0.02 && abs(body.greenComponent - 119.0/255) < 0.02 && abs(body.blueComponent - 87.0/255) < 0.02, "the arrow is filled with the agent color")
     view.hide()
     precondition(view.cursorLayer.opacity == 0 && view.pulseLayer.opacity == 0)
