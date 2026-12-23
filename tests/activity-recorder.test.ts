@@ -6,13 +6,15 @@ import os from "node:os";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { AgentModel } from "../src/agent/core/types.js";
+import { saveProjectSettings } from "../src/config/projectSettings.js";
 import { defaultConfig } from "../src/config/schema.js";
 import type { AgentConfigStore } from "../src/config/store.js";
 import { createFileConfigStore } from "../src/config/store.js";
 import { defaultActivitySettings } from "../src/activity/settings.js";
 import { ActivityStore } from "../src/activity/store.js";
 import { refreshActivitySummary, refreshActivitySummaryWithNarrative } from "../src/activity/summary.js";
-import { ActivityRecorderService, defaultActivityInputMonitorPath } from "../src/desktop/electron/main/ActivityRecorderService.js";
+import { ActivityRecorderService } from "../src/desktop/electron/main/ActivityRecorderService.js";
+import { nativeHelperPath } from "../src/desktop/electron/main/nativeHelper.js";
 
 testDefaultActivitySidecarPath();
 await testCanonicalActivitySchema();
@@ -45,7 +47,7 @@ function testDefaultActivitySidecarPath(): void {
     ? "/tmp/biny-project/out/native/activity-input-monitor"
     : undefined;
   assert.equal(
-    defaultActivityInputMonitorPath({
+    nativeHelperPath("activity-input-monitor", {
       packaged: false,
       resourcesPath: "/tmp/biny-resources",
       appPath: "/tmp/biny-project/out/main"
@@ -53,7 +55,7 @@ function testDefaultActivitySidecarPath(): void {
     expectedPath
   );
   assert.equal(
-    defaultActivityInputMonitorPath({
+    nativeHelperPath("activity-input-monitor", {
       packaged: false,
       resourcesPath: "/tmp/biny-resources",
       appPath: "/tmp/biny-project"
@@ -79,6 +81,17 @@ async function testGlobalActivitySettingsUseVersionedSnapshot(): Promise<void> {
     const copy = await service.settingsSnapshot();
     copy.activity.sensitiveApplications.length = 0;
     assert.ok((await service.settingsSnapshot()).activity.sensitiveApplications.length > 0, "读取结果不能修改配置权威");
+
+    const workspace = path.join(root, "project");
+    await mkdir(workspace);
+    await saveProjectSettings(workspace, { agent: { maxToolCalls: 7 } });
+    const project = await configStore.loadVersioned(workspace);
+    assert.notEqual(project.revision, copy.configRevision, "项目配置让项目看到的版本不同于全局版本");
+    const fromProject = await service.updateSettings({ jpegQuality: 70 }, project.revision, workspace);
+    assert.equal(fromProject.activity.jpegQuality, 70);
+    assert.equal(fromProject.configRevision, (await configStore.loadVersioned(workspace)).revision, "返回的版本可以接着用于下一次修改");
+    assert.notEqual((await configStore.load()).agent.maxToolCalls, 7, "项目的覆盖值不写进全局配置");
+    await assert.rejects(service.updateSettings({ jpegQuality: 65 }, project.revision, workspace), /revision/iu);
     assert.equal(service.snapshot().state, "paused", "全局设置读写不应启动采集或聊天");
   } finally {
     await service.stop();
@@ -421,7 +434,7 @@ async function testSnapshotOrphanRecovery(): Promise<void> {
   try {
     await store.open(root, root);
     await store.close();
-    const orphanPath = path.join(root, "snapshots", "2026-09-07", "orphan.jpg");
+    const orphanPath = path.join(root, "snapshots", "2026-09-07", "2026-09-07T01-02-03.004Z-0123abcd.jpg");
     await mkdir(path.dirname(orphanPath), { recursive: true });
     await writeFile(orphanPath, Buffer.from("orphan"));
     await mkdir(path.join(root, ".capture-tmp"), { recursive: true });

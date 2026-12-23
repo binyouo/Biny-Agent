@@ -264,7 +264,7 @@ export function SettingsDraftProvider({
     const operation = activityUpdateTailRef.current.then(async () => {
       const current = snapshotRef.current ?? globalActivityRef.current;
       if (!current) throw new Error("Activity 设置尚未加载完成。");
-      const result = await window.biny.updateActivitySettings(patch, current.configRevision);
+      const result = await window.biny.updateActivitySettings(patch, current.configRevision, snapshotRef.current?.projectId);
       const projectSnapshot = snapshotRef.current;
       if (projectSnapshot && projectSnapshot === current) {
         const nextSnapshot = { ...projectSnapshot, ...result };

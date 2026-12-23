@@ -9,7 +9,7 @@ import { app, BrowserWindow, dialog, globalShortcut, ipcMain, Menu, nativeImage,
 import path from "node:path";
 import { formatActivityReportResult } from "../../../activity/analyzer.js";
 import { startActivityHttpEndpoint } from "../../../activity/httpEndpoint.js";
-import { createActivityMemoryPipeline } from "../../../activity/memoryPipeline.js";
+import { createActivityMemoryPipeline, matchActivityProject } from "../../../activity/memoryPipeline.js";
 import type { ActivityServiceState } from "../../../activity/types.js";
 import { globalAgentDir, globalConfigDir } from "../../../config/paths.js";
 import { LocalEmbeddingManager } from "../../../llm/embedding/LocalEmbeddingRuntime.js";
@@ -22,7 +22,8 @@ import type { DesktopBootstrap, DesktopSessionHandoff } from "../../protocol.js"
 import { desktopIpc } from "../../protocol.js";
 import { captureActivityDesktopScreen, encodeActivityFrame, recompressActivitySnapshot } from "./activityCapture.js";
 import { createDesktopActivityHttpDependencies } from "./activityHttpApi.js";
-import { ActivityRecorderService, defaultActivityInputMonitorPath } from "./ActivityRecorderService.js";
+import { ActivityRecorderService } from "./ActivityRecorderService.js";
+import { nativeHelperPath } from "./nativeHelper.js";
 import { activityTrayItems } from "./activityTrayMenu.js";
 import { createComputerUseService } from "./computerUseService.js";
 import { createElectronRemoteRtcHost, type RemoteIceServer } from "./remoteRtcHost.js";
@@ -141,8 +142,9 @@ async function startDesktopApplication(): Promise<void> {
   let preparingQuit = false;
   let quitCommitted = false;
   let quickChatWindow: QuickChatWindowController | undefined;
+  const nativePaths = { packaged: app.isPackaged, resourcesPath: process.resourcesPath, appPath: app.getAppPath() };
   const quickChatContext = new QuickChatContextService({
-    cacheDirectory: path.join(userDataRoot, "cache", "quick-chat"),
+    probePath: nativeHelperPath("focused-window-probe", nativePaths),
     onContext: (context) => quickChatWindow?.send(desktopIpc.quickChatContext, context)
   });
   const ensureQuickChatWindow = (): QuickChatWindowController => {
@@ -248,7 +250,10 @@ async function startDesktopApplication(): Promise<void> {
   const activityEmbeddingModels = new LocalEmbeddingManager(path.join(globalAgentDir(), "models", "embeddings"));
   const activityMemoryPipeline = await createActivityMemoryPipeline({
     workspaceRoot: globalDataRoot,
-    resolveWorkspace: async (projectName) => resolveActivityProject(projectName, state.projects())?.path,
+    resolveWorkspace: async (projectName) => {
+      const project = matchActivityProject(projectName, state.projects());
+      return project && await projects.dataRoot(project);
+    },
     skipUnknownWorkspace: true,
     indexEntry: async (entry) => await agents.indexActivityMemoryEntry(entry),
     findSimilarEntries: async (query, options) => await agents.findMemorySimilarEntries(query, options)
@@ -258,11 +263,7 @@ async function startDesktopApplication(): Promise<void> {
     captureDesktopScreen: captureActivityDesktopScreen,
     encodeFrame: encodeActivityFrame,
     recompressSnapshot: recompressActivitySnapshot,
-    inputMonitorPath: defaultActivityInputMonitorPath({
-      packaged: app.isPackaged,
-      resourcesPath: process.resourcesPath,
-      appPath: app.getAppPath()
-    }),
+    inputMonitorPath: nativeHelperPath("activity-input-monitor", nativePaths),
     writeMemories: activityMemoryPipeline.writeMemories,
     getEmbeddingRuntime: async () => await activityEmbeddingModels.createRuntime("multilingual-e5-small").catch(() => undefined),
     emit: (snapshot) => {
@@ -676,23 +677,6 @@ function parseDesktopLaunchHandoff(argv: readonly string[]): DesktopLaunchHandof
   const sessionId = sessionIndex >= 0 ? argv[sessionIndex + 1] : undefined;
   if (!workspaceRoot || !sessionId || sessionId.includes("\0") || sessionId.length > 240) return undefined;
   return { workspaceRoot: path.resolve(workspaceRoot), sessionId };
-}
-
-function resolveActivityProject(
-  projectName: string | undefined,
-  candidates: readonly { name: string; path: string; missing: boolean }[]
-): { name: string; path: string; missing: boolean } | undefined {
-  const trimmed = projectName?.trim();
-  const normalized = trimmed?.toLocaleLowerCase();
-  if (!normalized) return undefined;
-  const absolute = trimmed?.startsWith("/")
-    ? path.resolve(trimmed).toLocaleLowerCase()
-    : undefined;
-  return candidates.find((project) => !project.missing && (
-    project.name.trim().toLocaleLowerCase() === normalized
-    || path.basename(project.path).toLocaleLowerCase() === normalized
-    || absolute === path.resolve(project.path).toLocaleLowerCase()
-  ));
 }
 
 /** 开发运行时 Dock 默认显示 Electron 图标，换成 Biny 图标；打包后由 icon.icns 提供。 */

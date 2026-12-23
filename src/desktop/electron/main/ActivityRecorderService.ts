@@ -443,9 +443,11 @@ export class ActivityRecorderService {
     });
   }
 
+  /** 采集设置只存在全局配置里。从项目的设置页修改时，前后的版本都按这个项目实际生效的配置计算。 */
   async updateSettings(
     patch: DesktopActivitySettingsPatch,
-    expectedConfigRevision: string
+    expectedConfigRevision: string,
+    workspaceRoot?: string
   ): Promise<DesktopActivitySettingsUpdate> {
     const stopEpoch = this.stopEpoch;
     const loadVersioned = this.configStore.loadVersioned?.bind(this.configStore);
@@ -454,8 +456,9 @@ export class ActivityRecorderService {
       throw new Error("当前配置存储不支持 Activity 即时更新。");
     }
     const current = await loadVersioned();
-    if (current.revision !== expectedConfigRevision) {
-      throw new ConfigRevisionConflictError(expectedConfigRevision, current.revision);
+    const seen = workspaceRoot === undefined ? current : await loadVersioned(workspaceRoot);
+    if (seen.revision !== expectedConfigRevision) {
+      throw new ConfigRevisionConflictError(expectedConfigRevision, seen.revision);
     }
     const next = {
       ...current.config,
@@ -474,7 +477,7 @@ export class ActivityRecorderService {
     }
     return {
       activity: structuredClone(saved.config.activity),
-      configRevision: saved.revision
+      configRevision: workspaceRoot === undefined ? saved.revision : (await loadVersioned(workspaceRoot)).revision
     };
   }
 
@@ -608,13 +611,17 @@ export class ActivityRecorderService {
     this.analysisAbort.abort();
     await this.enqueue(async () => {
       await this.stopInternal();
-      await this.store.clear();
-      this.invalidateStoreSnapshot();
-      if (shouldRestart && this.settings) {
-        await this.applySettings(this.settings);
-      } else if (previousState !== "stopped") {
-        this.resetAbortControllerIfNeeded();
-        this.setState(previousState);
+      try {
+        await this.store.clear();
+      } finally {
+        // 有截图没删掉时也要恢复原来的记录状态，失败原因照常返回。
+        this.invalidateStoreSnapshot();
+        if (shouldRestart && this.settings) {
+          await this.applySettings(this.settings);
+        } else if (previousState !== "stopped") {
+          this.resetAbortControllerIfNeeded();
+          this.setState(previousState);
+        }
       }
     });
     this.publish();
@@ -645,7 +652,7 @@ export class ActivityRecorderService {
     try {
       await this.store.open(nextSettings.outputDirectory, this.agentDir);
       await this.store.reconcileSnapshotFiles();
-      this.store.closeOpenSessions(new Date().toISOString());
+      this.store.closeOpenSessions();
       this.recordingRevision = this.store.clearRevision();
     } catch (error) {
       this.analysisScheduler.stop();
@@ -1003,6 +1010,9 @@ export class ActivityRecorderService {
       const frame = await this.captureEngine.capture(settings, trigger);
       if (epoch !== this.captureEpoch) { this.captureEngine.resetBaseline(); return; }
       if (!frame) return;
+      // 没有人操作、画面也没变时，心跳截图不开始新的活动会话，否则无人的时间会被拼成一段活动。
+      if (trigger === "heartbeat" && !this.sessionId && frame.pixelDiff !== undefined && frame.pixelDiff < settings.pixelDiffThreshold) return;
+      if (await this.showsPrivateWindow(bundleId, epoch)) { this.captureEngine.resetBaseline(); return; }
       if (frame.privacyEpoch === undefined || !desktopCaptureSchedule.canPersistActivity(frame.privacyEpoch)) { this.captureEngine.resetBaseline(); return; }
       if (independentBundle && await this.verifiedIndependentBundle(epoch, settings) !== independentBundle) {
         this.captureEngine.resetBaseline(); return;
@@ -1083,6 +1093,24 @@ export class ActivityRecorderService {
     return bundleId;
   }
 
+  /** 无痕窗口和排除的应用一样不截图。没有授权或浏览器不提供窗口类型时无从判断，按普通窗口记录。 */
+  private async showsPrivateWindow(bundleId: string | undefined, epoch: number): Promise<boolean> {
+    if (!bundleId || this.browserPollDisabled.has(bundleId) || !reportsPrivateWindows(bundleId)) return false;
+    try {
+      return (await this.readBrowser(activityBrowserScript(bundleId)!)).trim() === privateWindowMark;
+    } catch (error) {
+      if (epoch === this.captureEpoch) this.recordBrowserFailure(bundleId, error);
+      return false;
+    }
+  }
+
+  private recordBrowserFailure(bundleId: string, error: unknown): void {
+    const failures = (this.browserPollFailures.get(bundleId) ?? 0) + 1;
+    this.browserPollFailures.set(bundleId, failures);
+    const timedOut = error instanceof Error && "killed" in error && error.killed === true;
+    if (timedOut || safeError(error).includes("-1743") || failures >= 3) this.browserPollDisabled.add(bundleId);
+  }
+
   private async pollBrowser(): Promise<void> {
     if (!this.settings?.enabled || !this.captureTimers.length || !this.sessionId || this.screenLocked || !this.foregroundBundle) return;
     const bundleId = this.foregroundBundle;
@@ -1112,10 +1140,7 @@ export class ActivityRecorderService {
       });
     } catch (error) {
       if (this.browserPollRequest !== request || epoch !== this.captureEpoch || sessionId !== this.sessionId) return;
-      const failures = (this.browserPollFailures.get(bundleId) ?? 0) + 1;
-      this.browserPollFailures.set(bundleId, failures);
-      const timedOut = error instanceof Error && "killed" in error && error.killed === true;
-      if (timedOut || safeError(error).includes("-1743") || failures >= 3) this.browserPollDisabled.add(bundleId);
+      this.recordBrowserFailure(bundleId, error);
     } finally {
       if (this.browserPollRequest === request) this.browserPollRequest = undefined;
     }
@@ -1440,15 +1465,6 @@ export class ActivityRecorderService {
   }
 }
 
-export function defaultActivityInputMonitorPath(options: { packaged: boolean; resourcesPath: string; appPath: string }): string | undefined {
-  if (process.platform !== "darwin") return undefined;
-  if (options.packaged) return path.join(options.resourcesPath, "native/activity-input-monitor");
-  const appPath = path.resolve(options.appPath);
-  return path.basename(appPath) === "main" && path.basename(path.dirname(appPath)) === "out"
-    ? path.join(appPath, "../native/activity-input-monitor")
-    : path.join(appPath, "out/native/activity-input-monitor");
-}
-
 function toIso(value: number): string {
   return new Date(value).toISOString();
 }
@@ -1514,6 +1530,14 @@ async function requestStandalonePermission(inputMonitorPath: string, permission:
   });
 }
 
+const privateWindowMark = "private window";
+
+/** Safari 没有提供窗口是否为无痕浏览的接口。 */
+function reportsPrivateWindows(bundleId: string): boolean {
+  return !bundleId.startsWith("com.apple.") && activityBrowserScript(bundleId) !== undefined;
+}
+
+/** 读取前台浏览器的标签；最前面是无痕窗口时只返回标记，不读地址和标题。 */
 export function activityBrowserScript(bundleId: string): string | undefined {
   const browsers: Record<string,string> = {
     "com.apple.Safari":"Safari", "com.apple.SafariTechnologyPreview":"Safari Technology Preview",
@@ -1526,7 +1550,14 @@ export function activityBrowserScript(bundleId: string): string | undefined {
   const tab = safari ? "current tab of front window" : "active tab of front window";
   return `tell application id "${bundleId}"
     if it is running then
-      try
+      ${safari ? "" : `try
+        if mode of front window is "incognito" then return "${privateWindowMark}"
+      on error
+        try
+          if incognito of front window then return "${privateWindowMark}"
+        end try
+      end try
+      `}try
         return (URL of ${tab}) & tab & (${safari ? "name" : "title"} of ${tab})
       on error
         return ""

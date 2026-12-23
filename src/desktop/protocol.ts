@@ -1953,7 +1953,8 @@ export interface DesktopApi {
   activityPermissions(): Promise<ActivityPermissionStatus>;
   activitySettings(): Promise<DesktopActivitySettingsUpdate>;
   activityApplications(): Promise<DesktopActivityApplication[]>;
-  updateActivitySettings(patch: DesktopActivitySettingsPatch, expectedConfigRevision: string): Promise<DesktopActivitySettingsUpdate>;
+  /** projectId 是版本所属的项目，来自 activitySettings 的版本不用传。 */
+  updateActivitySettings(patch: DesktopActivitySettingsPatch, expectedConfigRevision: string, projectId?: string): Promise<DesktopActivitySettingsUpdate>;
   requestActivityPermission(pane: DesktopSystemSettingsPane): Promise<void>;
   searchActivity(query: string, limit?: number): Promise<ActivitySearchResult[]>;
   activitySessionDetail(sessionId: string): Promise<DesktopActivitySessionDetail | undefined>;

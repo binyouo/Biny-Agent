@@ -15,7 +15,7 @@ test("隔离档案通过打包的桥接服务记录模拟前台事件、截图�
   let client: BridgeClient | undefined;
   try {
     // 只替换临时副本的系统输入及截图来源，不读取用户屏幕或监听真实输入。
-    for (const name of ["activity-input-monitor", "activity-ocr", "computer-use.app/Contents/MacOS/computer-use"]) {
+    for (const name of ["activity-input-monitor", "activity-ocr", "focused-window-probe", "computer-use.app/Contents/MacOS/computer-use"]) {
       await access(path.join(runtime!, "out/native", name), constants.X_OK);
     }
     await mkdir(native, { recursive: true });

@@ -1238,12 +1238,14 @@ export function registerDesktopIpc(context: IpcContext): void {
   handle(desktopIpc.activitySettings, async () => context.activity.settingsSnapshot());
   handle(desktopIpc.activityApplications, async () => context.activity.applications());
 
-  handle(desktopIpc.activityUpdateSettings, async (_event, patch: unknown, expectedConfigRevision: unknown) => (
-    await context.activity.updateSettings(
-      activitySettingsPatchSchema.parse(patch),
-      configRevisionSchema.parse(expectedConfigRevision)
-    )
-  ));
+  handle(desktopIpc.activityUpdateSettings, async (_event, patch: unknown, expectedConfigRevision: unknown, projectId: unknown) => {
+    const project = projectId === undefined ? undefined : context.projects.requireProject(idSchema.parse(projectId));
+    try {
+      return await context.activity.updateSettings(activitySettingsPatchSchema.parse(patch), configRevisionSchema.parse(expectedConfigRevision), project?.path);
+    } catch (error) {
+      throw error instanceof ConfigRevisionConflictError ? new Error("设置刚在别处更改过，这次修改没有保存，请再试一次。") : error;
+    }
+  });
 
   handle(desktopIpc.activityRequestPermission, async (_event, pane: unknown) => {
     const selected = systemSettingsPaneSchema.parse(pane) as DesktopSystemSettingsPane;

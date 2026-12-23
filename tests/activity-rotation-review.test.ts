@@ -189,5 +189,5 @@ async function createFixture(capturedAt: string) {
 }
 
 async function assertUnlocked(root: string): Promise<void> {
-  await assert.rejects(fs.access(path.join(root, ".activity.files.lock")), { code: "ENOENT" });
+  await assert.rejects(fs.access(path.join(root, "activity-records", ".activity.files.lock")), { code: "ENOENT" });
 }

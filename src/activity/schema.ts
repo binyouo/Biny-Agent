@@ -14,6 +14,7 @@ CREATE INDEX IF NOT EXISTS activity_events_session_idx ON activity_events(sessio
           timestamp INTEGER,
           captured_at TEXT NOT NULL,
           file_path TEXT,
+          directory TEXT,
           bytes INTEGER NOT NULL DEFAULT 0,
           size_bytes INTEGER,
           width INTEGER,
@@ -59,7 +60,7 @@ export function ensureActivityTables(db: DatabaseSync): void {
   const columns = db.prepare("PRAGMA table_info(activity_events)").all() as { name: string }[];
   if (!columns.some(row => row.name === "occurred_at")) {
     db.exec(schema);
-    ensureSnapshotHistogramColumn(db);
+    ensureSnapshotColumns(db);
     migrateEventData(db);
     return;
   }
@@ -121,15 +122,16 @@ export function ensureActivityTables(db: DatabaseSync): void {
     db.exec("COMMIT;");
   } catch (error) { db.exec("ROLLBACK;"); throw error; }
   finally { db.exec("PRAGMA foreign_keys = ON;"); }
-  ensureSnapshotHistogramColumn(db);
+  ensureSnapshotColumns(db);
   migrateEventData(db);
 }
 
-function ensureSnapshotHistogramColumn(db: DatabaseSync): void {
+function ensureSnapshotColumns(db: DatabaseSync): void {
   const columns = db.prepare("PRAGMA table_info(activity_snapshots)").all() as Array<{ name: string }>;
-  if (!columns.some((column) => column.name === "histogram")) {
-    db.exec("ALTER TABLE activity_snapshots ADD COLUMN histogram TEXT;");
+  for (const name of ["histogram", "directory"]) {
+    if (!columns.some((column) => column.name === name)) db.exec(`ALTER TABLE activity_snapshots ADD COLUMN ${name} TEXT;`);
   }
+  db.exec("CREATE INDEX IF NOT EXISTS activity_snapshots_directory_idx ON activity_snapshots(directory, file_path);");
 }
 
 export function activityEventData(kind: string, input: Record<string, unknown>): Record<string, unknown> {

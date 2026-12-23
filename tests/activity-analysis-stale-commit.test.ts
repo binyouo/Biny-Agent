@@ -468,6 +468,7 @@ function callers(outcome: Outcome) {
     createFileConfigStore: () => ({ load: async () => ({ activity: {} }) }),
     openActivityStore: async () => store, createActivityOperation: () => operation,
     createCliActivityMemoryPipeline: async () => ({ close: async () => { closed.push("memory"); } }),
+    createProviderCredentialPersistence: () => ({}),
     resolveToolModel: () => ({ modelId: "inert-model" }), analyzeActivitySession: async () => outcome
   }, { timeout: 1_000, contextCodeGeneration: { strings: false, wasm: false } }) as CallerApi;
   return { ...api, logs, closed, saved };

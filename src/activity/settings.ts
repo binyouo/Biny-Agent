@@ -5,6 +5,25 @@ export const activityDataResidencySchema = z.enum(["local", "external"]);
 /** 默认值表示“当前数据目录下的 activity-records”，读取时按实际数据目录解析，不固定指向主目录。 */
 export const defaultActivityDirectory = "~/.biny/agent/activity-records";
 
+const defaultSensitiveApplications = [
+  "com.apple.keychainaccess",
+  "com.apple.Passwords",
+  "com.1password.1password",
+  "com.agilebits.onepassword7",
+  "com.bitwarden.desktop",
+  "com.lastpass.LastPass",
+  "com.dashlane.dashlanephonefinal"
+];
+
+/**
+ * 早期默认清单里的 Bitwarden 标识是错的，也没有系统自带的“密码”应用。带着旧标识的清单保存于那时，读取时一并改正；
+ * 重新保存后旧标识消失，用户之后移除的应用不会被加回来。等不再支持从那些版本升级时删除。
+ */
+function correctedSensitiveApplications(applications: string[]): string[] {
+  if (!applications.includes("org.bitwarden.desktop")) return applications;
+  return [...new Set([...applications.map((id) => id === "org.bitwarden.desktop" ? "com.bitwarden.desktop" : id), "com.apple.Passwords"])];
+}
+
 export const defaultActivitySettings = {
   enabled: false,
   captureDebounceMs: 4_000,
@@ -21,14 +40,7 @@ export const defaultActivitySettings = {
   inputMonitoringEnabled: true,
   ocrLanguages: ["en-US", "zh-Hans", "zh-Hant", "ja"],
   ocrEveryNFrames: 3,
-  sensitiveApplications: [
-    "com.apple.keychainaccess",
-    "com.1password.1password",
-    "com.agilebits.onepassword7",
-    "org.bitwarden.desktop",
-    "com.lastpass.LastPass",
-    "com.dashlane.dashlanephonefinal"
-  ],
+  sensitiveApplications: defaultSensitiveApplications,
   maxStorageMb: 10_240,
   outputDirectory: defaultActivityDirectory,
 };
@@ -42,6 +54,7 @@ interface ActivitySettingsNormalizationFields {
   browserPollIntervalMs: number;
   jpegQuality: number;
   ocrEveryNFrames: number;
+  sensitiveApplications: string[];
 }
 
 function normalizeActivitySettingsValue<T extends ActivitySettingsNormalizationFields>(value: T): T {
@@ -58,7 +71,8 @@ function normalizeActivitySettingsValue<T extends ActivitySettingsNormalizationF
     visualPollMs: optionalInterval(value.visualPollMs, 10_000),
     browserPollIntervalMs: optionalInterval(value.browserPollIntervalMs, 10_000),
     jpegQuality: Math.max(30, Math.min(95, Math.round(value.jpegQuality || 55))),
-    ocrEveryNFrames: Math.max(1, Math.min(20, Math.round(value.ocrEveryNFrames || 3)))
+    ocrEveryNFrames: Math.max(1, Math.min(20, Math.round(value.ocrEveryNFrames || 3))),
+    sensitiveApplications: correctedSensitiveApplications(value.sensitiveApplications)
   } as T;
 }
 
@@ -87,14 +101,7 @@ const activitySettingsObjectSchema = z.object({
   inputMonitoringEnabled: z.boolean().default(true),
   ocrLanguages: z.array(z.string().trim().min(2).max(32)).min(1).max(16).default(["en-US", "zh-Hans", "zh-Hant", "ja"]),
   ocrEveryNFrames: z.number().int().min(0).max(20).default(3),
-  sensitiveApplications: z.array(z.string().trim().min(1).max(256)).max(256).default([
-    "com.apple.keychainaccess",
-    "com.1password.1password",
-    "com.agilebits.onepassword7",
-    "org.bitwarden.desktop",
-    "com.lastpass.LastPass",
-    "com.dashlane.dashlanephonefinal"
-  ]),
+  sensitiveApplications: z.array(z.string().trim().min(1).max(256)).max(256).default(defaultSensitiveApplications),
   maxStorageMb: z.number().int().min(100).max(200_000).default(10_240),
   outputDirectory: z.string().trim().min(1).max(2_048).default(defaultActivityDirectory),
 }).strict();

@@ -3,12 +3,13 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { z } from "zod";
 import type { ActivityPermissionStatus } from "../../activity/httpServer.js";
-import { defaultActivityInputMonitorPath, type ActivityRecorderServiceOptions } from "../electron/main/ActivityRecorderService.js";
+import type { ActivityRecorderServiceOptions } from "../electron/main/ActivityRecorderService.js";
+import { nativeHelperPath } from "../electron/main/nativeHelper.js";
 
 // shared 是 Electron 的启动目录，两个模式的原生组件实际都位于 runtime/out/native。
-export const inputMonitorPath = defaultActivityInputMonitorPath({
-  appPath: fileURLToPath(new URL("../../../", import.meta.url)), packaged: false, resourcesPath: ""
-});
+const nativePaths = { appPath: fileURLToPath(new URL("../../../", import.meta.url)), packaged: false, resourcesPath: "" };
+export const inputMonitorPath = nativeHelperPath("activity-input-monitor", nativePaths);
+export const focusedWindowProbePath = nativeHelperPath("focused-window-probe", nativePaths);
 
 const permissionSchema = z.object({ screenRecordingGranted: z.boolean(), accessibilityGranted: z.boolean() });
 

@@ -1,8 +1,8 @@
 import { mkdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { z } from "zod";
-import { createActivityMemoryPipeline } from "../../activity/memoryPipeline.js";
-import { getActivityPermissions, inputMonitorPath, isolatedCapture } from "./activity.js";
+import { createActivityMemoryPipeline, matchActivityProject } from "../../activity/memoryPipeline.js";
+import { focusedWindowProbePath, getActivityPermissions, inputMonitorPath, isolatedCapture } from "./activity.js";
 import { computerDesktopEndpoint } from "../../computer/desktopActivity.js";
 import { globalAgentDir } from "../../config/paths.js";
 import type { FileConfigStore } from "../../config/store.js";
@@ -117,7 +117,7 @@ export class BridgeDesktopApi {
     // 识别前台应用会读取屏幕上的文字，隔离档案不采集真实内容。
     const quickChatContext = options.shared
       ? new (await import("../electron/main/QuickChatContextService.js")).QuickChatContextService({
-        cacheDirectory: path.join(userDataRoot, "cache", "quick-chat"), onContext: (context) => emit("quickChatContext", context)
+        probePath: focusedWindowProbePath, onContext: (context) => emit("quickChatContext", context)
       })
       : { cachedContext: () => ({}), recapture: async () => ({}), traverseApp: async () => ({}) } as unknown as RegisterContext["quickChatContext"];
     const threadBriefs = new DesktopThreadBriefService({
@@ -138,7 +138,10 @@ export class BridgeDesktopApi {
     const getEmbeddingRuntime = async () => await embeddings.createRuntime("multilingual-e5-small").catch(() => undefined);
     const memoryPipeline = await createActivityMemoryPipeline({
       workspaceRoot: await projects.globalDataRoot(),
-      resolveWorkspace: async (projectName) => state.projects().find((project) => project.name === projectName)?.path,
+      resolveWorkspace: async (projectName) => {
+        const project = matchActivityProject(projectName, state.projects());
+        return project && await projects.dataRoot(project);
+      },
       skipUnknownWorkspace: true,
       indexEntry: async (entry) => await agents.indexActivityMemoryEntry(entry),
       findSimilarEntries: async (query, search) => await agents.findMemorySimilarEntries(query, search)

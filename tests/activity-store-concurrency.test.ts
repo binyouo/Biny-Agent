@@ -46,7 +46,7 @@ try {
   const fixture = path.join(root, "owner.mjs");
   await writeFile(fixture, `
 import { withLocalFileWriteLock } from ${JSON.stringify(pathToFileURL(path.resolve("src/utils/localFileLock.ts")).href)};
-await withLocalFileWriteLock(${JSON.stringify(root)}, '.activity.files.lock', async () => {
+await withLocalFileWriteLock(${JSON.stringify(path.join(root, "activity-records"))}, '.activity.files.lock', async () => {
   process.stdout.write('locked\\n');
   await new Promise(resolve => process.stdin.once('data', resolve));
 });
