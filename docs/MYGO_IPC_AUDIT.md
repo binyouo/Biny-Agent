@@ -139,7 +139,7 @@
 | `browserEnvironmentUpdate` | `desktop:browser:environment:update` | 同名引用 | settings/page_browser.go |
 | `browserEnvironmentDelete` | `desktop:browser:environment:delete` | 同名引用 | settings/page_browser.go |
 | `browserEnvironmentClear` | `desktop:browser:environment:clear` | 同名引用 | settings/page_browser.go |
-| `browserEnvironmentImportCookies` | `desktop:browser:environment:import-cookies` | 未检出 | — |
+| `browserEnvironmentImportCookies` | `desktop:browser:environment:import-cookies` | 同名引用 | settings/page_browser.go |
 | `browserAction` | `desktop:browser:action` | 原生路径 | panels/browser.go |
 | `browserBounds` | `desktop:browser:bounds` | 原生路径 | panels/browser.go |
 | `browserState` | `desktop:browser:state` | 原生路径 | panels/browser.go |
@@ -278,7 +278,7 @@
 | `pluginUninstall` | `desktop:plugin:uninstall` | 同名引用 | settings/page_extensions.go |
 | `pluginOpenDirectory` | `desktop:plugin:open-directory` | 同名引用 | settings/page_extensions.go |
 | `mcpSnapshot` | `desktop:mcp:snapshot` | 同名引用 | app/capabilities.go |
-| `mcpCatalog` | `desktop:mcp:catalog` | 同名引用 | settings/page_mcp.go |
+| `mcpCatalog` | `desktop:mcp:catalog` | 未检出 | — |
 | `mcpRefreshCatalog` | `desktop:mcp:catalog-refresh` | 同名引用 | settings/page_mcp.go |
 | `mcpUpsertServer` | `desktop:mcp:server-upsert` | 同名引用 | settings/page_mcp.go |
 | `mcpSetEnabled` | `desktop:mcp:server-enabled` | 同名引用 | settings/page_mcp.go |
