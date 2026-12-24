@@ -1596,10 +1596,10 @@ struct ThreadsView: View {
 
     /// The list in steps: as one chain Xcode 26 gives up type-checking it.
     private var threadList: some View {
-        listSheets(listBand(listLifecycle(listOverlays(listToolbar(listEvents(binyListBody))))))
+        listSheets(listBand(listLifecycle(listOverlays(listToolbar(listEvents(listOpening(listBackdrop(binyListBody))))))))
     }
 
-    private func listEvents(_ page: some View) -> some View {
+    private func listBackdrop(_ page: some View) -> some View {
         page
         // In an iPad's sidebar the system's glass panel is the background.
         .background {
@@ -1619,6 +1619,10 @@ struct ThreadsView: View {
                 projectsScroll.active = false
             }
         }
+    }
+
+    private func listOpening(_ page: some View) -> some View {
+        page
         .task {
             #if DEBUG
             // Headless screenshot runs: open a thread straight away.
@@ -1645,6 +1649,10 @@ struct ThreadsView: View {
             // A notification tapped before this list existed (cold launch).
             openRequestedThread()
         }
+    }
+
+    private func listEvents(_ page: some View) -> some View {
+        page
         .onChange(of: app.requestedThreadId) { _, _ in openRequestedThread() }
         .onDisappear { forgetRevealed() }
         .onAppear { if path.isEmpty || usesSplit { listUncovered() } }

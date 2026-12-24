@@ -601,7 +601,16 @@ struct AgentsHomeView: View {
         let _ = frozen.index(snapshot, at: clock, needsYou: active ? agents?.needsYou ?? [] : nil)
         let _ = frozen.nest = workOutSwarmNest(snapshot)
         let hits = AgentSearch.terms(query).isEmpty ? nil : searchHits(snapshot, urgent: urgent)
-        scrollingList(agents: agents, snapshot: snapshot, urgent: urgent, later: later, hits: hits)
+        // In steps: as one chain Xcode 26 gives up type-checking it.
+        let list = pageBackdrop(scrollingList(agents: agents, snapshot: snapshot, urgent: urgent, later: later, hits: hits), snapshot: snapshot, urgent: urgent)
+        let live = pageWatch(list, agents: agents, snapshot: snapshot, active: active)
+        let framed = pageBar(pageChrome(live, agents: agents, snapshot: snapshot), agents: agents, snapshot: snapshot)
+        let opened = pageSheets(pageDev(pageProbes(framed, active: active)), agents: agents, snapshot: snapshot)
+        pageDialogs(pageSearch(opened, agents: agents, snapshot: snapshot, hits: hits), agents: agents, snapshot: snapshot)
+    }
+
+    private func pageBackdrop(_ page: some View, snapshot: HerdrSnapshot, urgent: [HerdrPane]) -> some View {
+        page
         // A long press opens a row's menu, so dragging waits for Reorder.
         .environment(\.editMode, $editMode)
         .scrollContentBackground(.hidden)
@@ -618,6 +627,10 @@ struct AgentsHomeView: View {
             let now = route.flatMap { pinned(route: $0, snapshot: snapshot, urgent: urgent) }
             if now?.tab != pin?.tab || now?.working != pin?.working { pin = now }
         }
+    }
+
+    private func pageWatch(_ page: some View, agents: AgentFleet?, snapshot: HerdrSnapshot, active: Bool) -> some View {
+        page
         // A pin whose tab the snapshot lacks is only left out of Pinned
         // (pinnedTabs), never dropped: Herdr Core shows no tab until its
         // terminals are back, and a phone that just reconnected can see a
@@ -652,6 +665,10 @@ struct AgentsHomeView: View {
             guard active else { return nil }
             return Set(new).isSubset(of: Set(old)) ? nil : .warning
         }
+    }
+
+    private func pageChrome(_ page: some View, agents: AgentFleet?, snapshot: HerdrSnapshot) -> some View {
+        page
         .modifier(AgentsStandaloneChrome(
             standalone: !embeddedInPhoneHost,
             title: asSide ? deviceTitle : title(snapshot),
@@ -672,6 +689,10 @@ struct AgentsHomeView: View {
             },
             sideSwitch: { sideSwitch(agents) }
         ))
+    }
+
+    private func pageBar(_ page: some View, agents: AgentFleet?, snapshot: HerdrSnapshot) -> some View {
+        page
         .toolbar {
             if !embeddedInPhoneHost || showToolbar {
                 if editMode.isEditing {
@@ -722,6 +743,10 @@ struct AgentsHomeView: View {
                 }
             }
         }
+    }
+
+    private func pageProbes(_ page: some View, active: Bool) -> some View {
+        page
         .simulatorLauncher(pickerShown: $simulatorsShown, device: $simulator)
         .pageSheet(isPresented: $gamesShown) { BubbleWrapSheet() }
         .computerCover(item: $desktop) { desktop in
@@ -744,6 +769,10 @@ struct AgentsHomeView: View {
             }
             if let squads = try? await LegionAPI(backend: b).squads() { legionSquads = squads.count }
         }
+    }
+
+    private func pageDev(_ page: some View) -> some View {
+        page
         #if DEBUG
         // A search already typed, for a simulator run: BINY_DEV_HERDR_SEARCH=<query>.
         .onAppear { if let q = ProcessInfo.processInfo.environment["BINY_DEV_HERDR_SEARCH"], query.isEmpty { query = q } }
@@ -775,6 +804,10 @@ struct AgentsHomeView: View {
             }
         }
         #endif
+    }
+
+    private func pageSheets(_ page: some View, agents: AgentFleet?, snapshot: HerdrSnapshot) -> some View {
+        page
         .sheet(isPresented: $creatingWorkspace) {
             // On the computer on screen, or the one the list is filtered
             // to; with several listed, the sheet picks among them.
@@ -800,6 +833,10 @@ struct AgentsHomeView: View {
                 return try await fleet.setWorktree(ws, on: on, base: base)
             }
         }
+    }
+
+    private func pageSearch(_ page: some View, agents: AgentFleet?, snapshot: HerdrSnapshot, hits: [SearchHit]?) -> some View {
+        page
         .modifier(AgentListSearch(query: $query, sidebar: sidebarSelection != nil, openPage: sidebarSelection?.wrappedValue, focusRequest: searchFocus, on: !asSide))
         .onChange(of: searchFocus) { _, _ in
             guard asSide else { return }
@@ -847,6 +884,10 @@ struct AgentsHomeView: View {
                 }
             }
         }
+    }
+
+    private func pageDialogs(_ page: some View, agents: AgentFleet?, snapshot: HerdrSnapshot) -> some View {
+        page
         .modifier(TabDialogs(agents: agents, renaming: $renaming, closing: $closing, renamingSpace: $renamingSpace, closingSpace: $closingSpace, startError: $startError))
         .modifier(PRMergeDialog(agents: agents?.primary?.model, merging: $merging))
         .leadHandOff(context: handOff, isPresented: $handOffShown)
@@ -2229,6 +2270,14 @@ struct AgentsHomeView: View {
         }
     }
 
+    /// The room the header leaves its title.
+    private var headerTitleWidth: CGFloat? {
+        guard headerWidth > 0 else { return nil }
+        let back: CGFloat = inTabs && onBack == nil ? 0 : 48
+        let buttons: CGFloat = asSide && !inTabs ? 0 : (inTabs ? 136 : 92)
+        return max(100, headerWidth - back - 16 - buttons)
+    }
+
     /// The bar's items as the page's own header (`headerInPage`): back, the
     /// title with its spaces, then More and New Tab, as round glass.
     private func pageHeader(_ snapshot: HerdrSnapshot, _ agents: AgentFleet?) -> some View {
@@ -2247,8 +2296,7 @@ struct AgentsHomeView: View {
             }
             // Back, the gaps and More and New Tab's capsule on the right.
             RouteTitleMenu(title: asSide ? deviceTitle : title(snapshot), menuShown: asSide || menuShown(snapshot), mark: asSide ? nil : "HerdrMark",
-                           subtitle: linkNote(agents, snapshot),
-                           maxWidth: headerWidth > 0 ? max(100, headerWidth - (inTabs && onBack == nil ? 0 : 44 + 4) - 8 - 8 - (asSide && !inTabs ? 0 : (inTabs ? 3 : 2) * 44 + 4)) : nil) {
+                           subtitle: linkNote(agents, snapshot), maxWidth: headerTitleWidth) {
                 titleMenu(snapshot)
             }
             .padding(.leading, inTabs && onBack == nil ? 0 : 4)

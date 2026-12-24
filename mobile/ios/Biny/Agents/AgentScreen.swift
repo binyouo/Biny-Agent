@@ -2633,7 +2633,12 @@ struct AgentScreenView: View {
             .onEnded { _ in wheelSent = 0 }
     }
 
+    // In steps: as one chain Xcode 26 gives up type-checking it.
     var body: some View {
+        selection(feeding(keyboardWatch(showKeyboardButton(keyStrip(sized)))))
+    }
+
+    private var sized: some View {
         // The size comes from a reader, which takes the room it is offered
         // and nothing more. Read off the scroll view, it was a loop: the
         // grid is as wide as the size says, so after a turn from landscape
@@ -2666,6 +2671,10 @@ struct AgentScreenView: View {
             }
         }
         .onChange(of: shownPaneSize, initial: true) { _, size in paneSize.wrappedValue = size }
+    }
+
+    private func keyStrip(_ page: some View) -> some View {
+        page
         // The keys ride on the keyboard and go with it: with it away, the
         // screen runs to the bottom edge and only a button to bring it
         // back floats over the corner.
@@ -2694,6 +2703,10 @@ struct AgentScreenView: View {
                 .background { if #unavailable(iOS 26) { Rectangle().fill(.bar).ignoresSafeArea() } }
             }
         }
+    }
+
+    private func showKeyboardButton(_ page: some View) -> some View {
+        page
         .overlay(alignment: .bottomTrailing) {
             // The page knows it stands by the rail; the probe only says
             // where the rail's buttons are. Gated on the probe alone, a
@@ -2736,6 +2749,10 @@ struct AgentScreenView: View {
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)
         }
+    }
+
+    private func keyboardWatch(_ page: some View) -> some View {
+        page
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { note in
             guard let end = note.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect else { return }
             // A hardware keyboard leaves only a slim bar, or nothing, on screen.
@@ -2746,6 +2763,10 @@ struct AgentScreenView: View {
         .onReceive(NotificationCenter.default.publisher(for: .GCKeyboardDidDisconnect)) { _ in
             hardwareKeyboard = GCKeyboard.coalesced != nil
         }
+    }
+
+    private func feeding(_ page: some View) -> some View {
+        page
         .task(id: pane.id) { await feed.run(agents, paneID: pane.id) }
         .task(id: pane.id) { await feed.watchWheel(agents, paneID: pane.id) }
         // While typing, the pane is as tall as the rows above the keyboard,
@@ -2765,6 +2786,10 @@ struct AgentScreenView: View {
             try? await Task.sleep(for: .milliseconds(350))
             keyboardUp = true
         }
+    }
+
+    private func selection(_ page: some View) -> some View {
+        page
         .onChange(of: selectRequest) { _, _ in
             selectingText = ANSIText.strip(feed.shownText).replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
         }
