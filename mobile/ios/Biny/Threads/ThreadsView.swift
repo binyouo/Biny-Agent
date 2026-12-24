@@ -1599,26 +1599,30 @@ struct ThreadsView: View {
         listSheets(listBand(listLifecycle(listOverlays(listToolbar(listEvents(listOpening(listBackdrop(binyListBody))))))))
     }
 
-    private func listBackdrop(_ page: some View) -> some View {
-        page
-        // In an iPad's sidebar the system's glass panel is the background.
-        .background {
-            if !split {
-                (personalHomeShown ? Theme.Personal.page : Theme.Surface.background).ignoresSafeArea()
-            }
+    /// In an iPad's sidebar the system's glass panel is the background.
+    @ViewBuilder
+    private var listBackground: some View {
+        if !split {
+            let page: Color = personalHomeShown ? Theme.Personal.page : Theme.Surface.background
+            page.ignoresSafeArea()
+        } else if Self.folds {
             // A Duo's list paints its own sidebar tone, as lody's does: no
             // system material behind it to go black in the book posture.
-            else if Self.folds { Theme.Surface.grouped.ignoresSafeArea() }
+            Theme.Surface.grouped.ignoresSafeArea()
         }
+    }
+
+    private func showLayout(_ new: ThreadsLayout) {
+        projectsScroll.armed = false
+        projectsScroll.active = false
+        if new == .projects { projectsScroll.arm() }
+    }
+
+    private func listBackdrop(_ page: some View) -> some View {
+        page
+        .background { listBackground }
         .animation(Motion.snappy, value: layout)
-        .onChange(of: layout) { _, new in
-            if new == .projects {
-                projectsScroll.arm()
-            } else {
-                projectsScroll.armed = false
-                projectsScroll.active = false
-            }
-        }
+        .onChange(of: layout) { _, new in showLayout(new) }
     }
 
     private func listOpening(_ page: some View) -> some View {
