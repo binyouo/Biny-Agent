@@ -1,12 +1,10 @@
 package settings
 
-import "github.com/egoist/mygo/ui"
-
 // pages 是导航顺序。搜索同时匹配名称、说明和关键词。
 var pages = []page{
 	{tab: "通用", icon: "settings", snapshot: true, about: "外观、字体、工具模型、视觉模型、Coding Agent 与快速对话。", keywords: "用户界面 外观 主题 浅色 深色 跟随系统 字体 字号 阅读 视觉模型 vision Coding Agent 子代理 subagent runtime Codex Claude Code ACP 工具模型 后台 标题 记忆整理 快速对话 悬浮 小窗 失焦 隐藏 点击穿透 macOS 系统权限 辅助功能 屏幕录制"},
 	{tab: "模型", label: "模型供应商", icon: "bot", snapshot: true, project: true, wide: true, about: "管理模型连接、登录凭据和可用模型。", keywords: "供应商 服务商 API Key 密钥 base URL 登录 默认模型"},
-	{tab: "聊天", label: "聊天偏好", icon: "message-text", snapshot: true, project: true, about: "设置回复的显示方式，以及新对话的默认能力。", keywords: "流式 令牌 token Markdown 数学公式 思考 链接 默认工具 技能 压缩 Hashline 安全 权限 工具审批 确认 自动 批准 工具权限 温度 输出上限"},
+	{tab: "聊天", label: "聊天偏好", icon: "message-text", snapshot: true, project: true, about: "设置回复的显示方式，以及新对话的默认能力。", keywords: "流式 令牌 token Markdown 数学公式 思考 链接 默认工具 技能 压缩 Hashline 安全 权限 工具审批 确认 自动 批准 工具权限"},
 	{tab: "Token 节省", icon: "gauge", instant: true, about: "查看命令压缩与脚本处理减少的上下文。", keywords: "RTK PTC run_script token 统计 节省 用量 沙箱"},
 	{tab: "记忆", icon: "brain", snapshot: true, project: true, about: "管理长期记忆、检索与后台整理。", keywords: "记忆 memory 向量 embedding 模型 下载 索引 睡眠 整理 归档 自动总结 清理"},
 	{tab: "个人助手", icon: "smile", instant: true, about: "主动问候、结果回报、你不在时能做的事和后台任务。", keywords: "个人助手 主对话 主动问候 check-in 提醒 打扰 后台 任务 回报 权限 发消息 邮件 付款 购买 预订 网页 浏览器 文件 personal assistant"},
@@ -49,13 +47,5 @@ func init() {
 	}
 	for i := range pages {
 		pages[i].view = views[pages[i].tab]
-		if pages[i].view == nil {
-			pages[i].view = func(*Center) {
-				stateBox(func() {
-					ui.Text(pages[i].name() + "尚未接入 MyGo 测试版").Style(stateTitle)
-					note(pages[i].about)
-				})
-			}
-		}
 	}
 }
