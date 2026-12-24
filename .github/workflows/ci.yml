@@ -448,6 +448,40 @@ jobs:
           path: out/mygo/release/*.exe
           if-no-files-found: error
 
+  # 临时：在 Windows 上完整跑一遍标准测试，不影响结果，整理完问题后删除。
+  windows_survey:
+    name: Windows survey (${{ matrix.shard }}/4)
+    runs-on: windows-2025
+    timeout-minutes: 60
+    continue-on-error: true
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.6.5
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: Install dependencies and Electron
+        shell: bash
+        run: pnpm install --frozen-lockfile && pnpm exec install-electron --no
+      - name: Run the standard tests and keep going
+        shell: bash
+        run: node scripts/windows-survey.mjs ${{ matrix.shard }} 4
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: windows-survey-${{ matrix.shard }}
+          path: |
+            survey/*.log
+            survey/*.json*
+          retention-days: 3
+
   validate:
     name: Validate
     if: ${{ always() }}
