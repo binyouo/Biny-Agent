@@ -34,13 +34,14 @@ export function configureSafeStorageForHome(
  * 返回 true 表示当前就是那个临时进程，入口不用再做别的。
  */
 export function prepareEncryptionKey(
-  app: Pick<App, "exit" | "getAppPath" | "getPath" | "setPath" | "whenReady">,
+  app: Pick<App, "getAppPath" | "getPath" | "quit" | "setPath" | "whenReady">,
   platform: NodeJS.Platform = process.platform
 ): boolean {
   const index = process.argv.indexOf(encryptionKeySwitch);
   if (index >= 0) {
     app.setPath("userData", process.argv[index + 1]!);
-    void app.whenReady().then(() => { app.exit(0); });
+    // Windows 上就绪早于消息循环，这时用 exit 会直接结束进程，来不及写文件。
+    void app.whenReady().then(() => { app.quit(); });
     return true;
   }
   const userData = app.getPath("userData");

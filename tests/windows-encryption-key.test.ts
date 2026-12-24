@@ -72,13 +72,13 @@ test("临时进程只在自己的目录里生成密钥，就绪后退出", async
   process.argv.push(encryptionKeySwitch, "C:\\Users\\me\\AppData\\Roaming\\Biny\\key-1");
   try {
     assert.equal(prepareEncryptionKey({
-      ...app, setPath: (name, directory) => { calls.push([name, directory]); }, whenReady: async () => { calls.push("ready"); }, exit: (code) => { calls.push(["exit", code]); }
+      ...app, setPath: (name, directory) => { calls.push([name, directory]); }, whenReady: async () => { calls.push("ready"); }, quit: () => { calls.push("quit"); }
     }, "win32"), true);
   } finally {
     process.argv.splice(-2);
   }
   await Promise.resolve();
-  assert.deepEqual(calls, [["userData", "C:\\Users\\me\\AppData\\Roaming\\Biny\\key-1"], "ready", ["exit", 0]]);
+  assert.deepEqual(calls, [["userData", "C:\\Users\\me\\AppData\\Roaming\\Biny\\key-1"], "ready", "quit"]);
 });
 
 test("其他系统的密钥在钥匙串里，不需要预先生成", async (t) => {
