@@ -1596,7 +1596,7 @@ struct ThreadsView: View {
 
     /// The list in steps: as one chain Xcode 26 gives up type-checking it.
     private var threadList: some View {
-        listSheets(listBand(listLifecycle(listOverlays(listToolbar(listEvents(listOpening(listBackdrop(binyListBody))))))))
+        listSheets(listBand(listLifecycle(listOverlays(listToolbar(listHeading(listEvents(listOpening(listBackdrop(binyListBody)))))))))
     }
 
     /// In an iPad's sidebar the system's glass panel is the background.
@@ -1667,10 +1667,20 @@ struct ThreadsView: View {
         }
     }
 
-    private func listToolbar(_ page: some View) -> some View {
+    private var searchFade: Color? {
+        guard split else { return bandFill }
+        return Self.folds ? Theme.Surface.grouped : nil
+    }
+
+    private var listTitle: String {
+        if sidebarLike { return deviceTitle }
+        if let name = app.switcherTitle { return name }
+        return personalHomeShown ? String(localized: "Chats") : "Biny"
+    }
+
+    private func listHeading(_ page: some View) -> some View {
         page
-        .modifier(ListSearch(query: $query, openPage: path.last, on: !bottomBar && !sidebarLike, focusRequest: searchFocus,
-                             fadeColor: split && !Self.folds ? nil : (Self.folds && split ? Theme.Surface.grouped : bandFill)))
+        .modifier(ListSearch(query: $query, openPage: path.last, on: !bottomBar && !sidebarLike, focusRequest: searchFocus, fadeColor: searchFade))
         // A sidebar's bar has no room for the title beside its buttons,
         // and the road glyph alone between the groups looked stranded:
         // there the road is a badge on the computer's button instead.
@@ -1681,123 +1691,147 @@ struct ThreadsView: View {
         // Over Biny's home the list has a back button: the title stands
         // beside it and the gear so a swipe back from a chat brings them
         // in as one (see RouteTitle.leading).
-        .routeTitle(sidebarLike ? deviceTitle : app.switcherTitle ?? (personalHomeShown ? String(localized: "Chats") : "Biny"), menuShown: true, inHeading: split,
+        .routeTitle(listTitle, menuShown: true, inHeading: split,
                     leading: personalHomeShown && !split) {
             MacSwitcherItems { addingMac = true }
         }
+    }
+
+    private func listToolbar(_ page: some View) -> some View {
+        page
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             // With no chat open the gear menu's tools are on the empty page
             // (emptyPageTools), and the split view's own sidebar button stays.
-            if narrowBar, !toolsBeside {
-                // Settings, the computer and hiding the list share one
-                // menu, the sidebar button steps out (below), so the Agents
-                // and new-chat buttons keep their place in the bar: at 260
-                // points there is room for three things, not four.
-                ToolbarItem(placement: .topBarLeading) {
-                    Menu {
-                        Button { showSettings = true } label: { Label("Settings", systemImage: "gearshape") }
-                        Menu {
-                            MacSwitcherItems { addingMac = true }
-                        } label: {
-                            Label(app.switcherTitle ?? String(localized: "Devices"), systemImage: "desktopcomputer")
-                        }
-                        if app.hasScreen() {
-                            Button {
-                                Haptics.selection()
-                                desktop = ScreenLiveModel(app: app)
-                            } label: {
-                                Label("Control Computer", systemImage: "display")
-                            }
-                            .disabled(!app.status.isOnline)
-                        }
-                        Button {
-                            if Self.folds { DuoHomeController.current?.toggleSidebar() } else { withAnimation(Motion.snappy) { columns = .detailOnly } }
-                        } label: {
-                            Label("Hide Sidebar", systemImage: "sidebar.left")
-                        }
-                    } label: {
-                        Image(systemName: "gearshape").desktopUpdateDot()
-                    }
-                    .accessibilityLabel("Settings")
-                }
-            } else if rail, !narrowBar {
-                // With the bar stood up along the right edge, a leading
-                // button stays alone up top while the rest go down the
-                // side: all of them go to the side. The computer goes
-                // without its road badge here (the title shows the road):
-                // an overlaid label keeps a button out of the rail, up top.
-                // No device button: the title up top is the switcher, and
-                // a "desktopcomputer" over a "display" read as one icon twice.
-                ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button { showSettings = true } label: { Image(systemName: "gearshape").desktopUpdateDot() }
-                    // Down the rail the computer is the tab bar's Remote Desktop.
-                    if !duoTabs, app.hasScreen() {
-                        Button {
-                            Haptics.selection()
-                            desktop = ScreenLiveModel(app: app)
-                        } label: {
-                            Image(systemName: "display")
-                        }
-                        .accessibilityLabel("Control Computer")
-                        .disabled(!app.status.isOnline)
-                    }
-                }
-            } else if split, !narrowBar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { showSettings = true } label: { Image(systemName: "gearshape").desktopUpdateDot() }
-                }
-                if app.hasScreen() { ToolbarItem(placement: .topBarLeading) { desktopButton } }
-                // The sidebar's bar has no title to open it from.
-                ToolbarItem(placement: .topBarLeading) { deviceMenu }
-            } else if !split, !sidebarLike {
-                // A phone: one circle a side of the title, so it sits in
-                // the middle. Settings and the computer in one capsule on
-                // the left, beside the back button, pushed the title off
-                // centre, and the road glyph showed on the screen icon
-                // and again beside the title.
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { showSettings = true } label: { Image(systemName: "gearshape").desktopUpdateDot() }
-                        .accessibilityLabel("Settings")
+            if narrowBar, !toolsBeside { narrowTools }
+            else if rail, !narrowBar { railTools }
+            else if split, !narrowBar { splitTools }
+            else if !split, !sidebarLike { phoneTools }
+            composeTools
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var narrowTools: some ToolbarContent {
+        // Settings, the computer and hiding the list share one
+        // menu, the sidebar button steps out (below), so the Agents
+        // and new-chat buttons keep their place in the bar: at 260
+        // points there is room for three things, not four.
+        ToolbarItem(placement: .topBarLeading) {
+            Menu {
+                Button { showSettings = true } label: { Label("Settings", systemImage: "gearshape") }
+                Menu {
+                    MacSwitcherItems { addingMac = true }
+                } label: {
+                    Label(app.switcherTitle ?? String(localized: "Devices"), systemImage: "desktopcomputer")
                 }
                 if app.hasScreen() {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button {
-                            Haptics.selection()
-                            desktop = ScreenLiveModel(app: app)
-                        } label: {
-                            Image(systemName: "display")
+                    Button {
+                        Haptics.selection()
+                        desktop = ScreenLiveModel(app: app)
+                    } label: {
+                        Label("Control Computer", systemImage: "display")
+                    }
+                    .disabled(!app.status.isOnline)
+                }
+                Button {
+                    if Self.folds { DuoHomeController.current?.toggleSidebar() } else { withAnimation(Motion.snappy) { columns = .detailOnly } }
+                } label: {
+                    Label("Hide Sidebar", systemImage: "sidebar.left")
+                }
+            } label: {
+                Image(systemName: "gearshape").desktopUpdateDot()
+            }
+            .accessibilityLabel("Settings")
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var railTools: some ToolbarContent {
+        // With the bar stood up along the right edge, a leading
+        // button stays alone up top while the rest go down the
+        // side: all of them go to the side. The computer goes
+        // without its road badge here (the title shows the road):
+        // an overlaid label keeps a button out of the rail, up top.
+        // No device button: the title up top is the switcher, and
+        // a "desktopcomputer" over a "display" read as one icon twice.
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            Button { showSettings = true } label: { Image(systemName: "gearshape").desktopUpdateDot() }
+            // Down the rail the computer is the tab bar's Remote Desktop.
+            if !duoTabs, app.hasScreen() {
+                Button {
+                    Haptics.selection()
+                    desktop = ScreenLiveModel(app: app)
+                } label: {
+                    Image(systemName: "display")
+                }
+                .accessibilityLabel("Control Computer")
+                .disabled(!app.status.isOnline)
+            }
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var splitTools: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button { showSettings = true } label: { Image(systemName: "gearshape").desktopUpdateDot() }
+        }
+        if app.hasScreen() { ToolbarItem(placement: .topBarLeading) { desktopButton } }
+        // The sidebar's bar has no title to open it from.
+        ToolbarItem(placement: .topBarLeading) { deviceMenu }
+    }
+
+    @ToolbarContentBuilder
+    private var phoneTools: some ToolbarContent {
+        // A phone: one circle a side of the title, so it sits in
+        // the middle. Settings and the computer in one capsule on
+        // the left, beside the back button, pushed the title off
+        // centre, and the road glyph showed on the screen icon
+        // and again beside the title.
+        ToolbarItem(placement: .topBarLeading) {
+            Button { showSettings = true } label: { Image(systemName: "gearshape").desktopUpdateDot() }
+                .accessibilityLabel("Settings")
+        }
+        if app.hasScreen() {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    Haptics.selection()
+                    desktop = ScreenLiveModel(app: app)
+                } label: {
+                    Image(systemName: "display")
+                }
+                .accessibilityLabel("Control Computer")
+                .disabled(!app.status.isOnline)
+            }
+        }
+        if herdrShown, #available(iOS 26.0, *) {
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var composeTools: some ToolbarContent {
+        if sidebarLike, !headerInPage {
+            // A phone whose home is the list: its bar has what the
+            // header over Biny's home has (listHeader).
+            ToolbarItem(placement: .topBarLeading) { settingsButton.labelStyle(.iconOnly) }
+            ToolbarItem(placement: .topBarTrailing) { layoutMenu.labelStyle(.iconOnly) }
+            ToolbarItem(placement: .topBarTrailing) { composeMenu }
+        }
+        if herdrShown, !sidebarLike, !duoTabs {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { path = Self.agentsPath(path, overList: personalHomeShown) } label: {
+                    // The herdr ram (herdr.dev logo), cut to a circle.
+                    Image("HerdrMark")
+                        .overlay(alignment: .topTrailing) {
+                            HerdrBlockedDot()
                         }
-                        .accessibilityLabel("Control Computer")
-                        .disabled(!app.status.isOnline)
-                    }
                 }
-                if herdrShown, #available(iOS 26.0, *) {
-                    ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                }
+                .accessibilityLabel("Agents")
             }
-            if sidebarLike, !headerInPage {
-                // A phone whose home is the list: its bar has what the
-                // header over Biny's home has (listHeader).
-                ToolbarItem(placement: .topBarLeading) { settingsButton.labelStyle(.iconOnly) }
-                ToolbarItem(placement: .topBarTrailing) { layoutMenu.labelStyle(.iconOnly) }
-                ToolbarItem(placement: .topBarTrailing) { composeMenu }
-            }
-            if herdrShown, !sidebarLike, !duoTabs {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button { path = Self.agentsPath(path, overList: personalHomeShown) } label: {
-                        // The herdr ram (herdr.dev logo), cut to a circle.
-                        Image("HerdrMark")
-                            .overlay(alignment: .topTrailing) {
-                                HerdrBlockedDot()
-                            }
-                    }
-                    .accessibilityLabel("Agents")
-                }
-            }
-            if !bottomBar, !sidebarLike {
-                ToolbarItem(placement: .topBarTrailing) { composeMenu }
-            }
+        }
+        if !bottomBar, !sidebarLike {
+            ToolbarItem(placement: .topBarTrailing) { composeMenu }
         }
     }
 

@@ -171,12 +171,14 @@ export class BridgeDesktopApi {
     await remoteStore.load();
     if (remoteStore.loadError) console.warn(`[RemoteAccess] ${remoteStore.loadError}`);
     const remoteProvider: RemoteHostProvider = {
+      appVersion: options.version,
       list: async () => (await projects.remoteWorkspaces()).filter((workspace) => workspace.path !== personal.workspacePath),
       personal: async () => ({ ...await personal.main(), title: personalAssistantTitle }),
       listHidden: async () => (await projects.remoteWorkspaces()).filter((workspace) => workspace.path === personal.workspacePath),
       attach: (projectId) => agents.attachRemoteClient(projectId),
       resident: () => agents.residentProjectIds(),
       pinSession: async (projectId, sessionId, pinned) => { await agents.pinSession(projectId, sessionId, pinned); },
+      renameSession: async (projectId, sessionId, title) => { await agents.renameSession(projectId, sessionId, title); },
       deleteSession: async (projectId, sessionId) => {
         const result = await agents.deleteSessions([{ projectId, sessionId }]);
         if (result.failures.length > 0) throw new Error(result.failures[0]!.error);
@@ -189,6 +191,10 @@ export class BridgeDesktopApi {
         act: async (action) => await personalOverview.act(action),
         preferences: async ({ add, remove }) => add !== undefined ? await personalOverview.addPreference(add)
           : remove !== undefined ? await personalOverview.removePreference(remove) : await personalOverview.preferences(),
+        rules: async () => {
+          const { reportResults, checkIn, permissions } = await personal.settings();
+          return { reportResults, proactive: checkIn, permissions };
+        },
         settings: async (patch) => {
           const next = patch.quietHours === undefined && patch.receiptEmoji === undefined ? await personal.settings() : await personal.updateSettings(patch);
           return { quietHours: next.quietHours, receiptEmoji: next.receiptEmoji };
