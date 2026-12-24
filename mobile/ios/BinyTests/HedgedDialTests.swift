@@ -93,13 +93,16 @@ final class HedgedDialTests: XCTestCase {
         XCTAssertEqual(winner, 1)
     }
 
+    /// Outside the test's `Task`: Swift 6.2 can't check the nested closures inline.
+    private static func hangingDial() async throws -> Int {
+        try await HedgedDial.run(attempts: 2, stagger: .milliseconds(50), deadline: .seconds(30)) { _ in
+            await hang()
+        }
+    }
+
     func testCancellingTheCallerReturnsAtOnce() async {
         let started = ContinuousClock.now
-        let dial = Task {
-            try await HedgedDial.run(attempts: 2, stagger: .milliseconds(50), deadline: .seconds(30)) { _ in
-                await Self.hang()
-            }
-        }
+        let dial = Task<Int, Error> { try await Self.hangingDial() }
         try? await Task.sleep(for: .milliseconds(200))
         dial.cancel()
         do {
